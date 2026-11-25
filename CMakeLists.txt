@@ -21,6 +21,7 @@ add_library(DS2Fix SHARED
     src/memory.cpp
     src/crashlog.cpp
     src/fixes/worldmap.cpp
+    src/fixes/damagenumbers.cpp
     src/dinput8.def)
 target_include_directories(DS2Fix PRIVATE src)
 target_link_libraries(DS2Fix PRIVATE safetyhook dbghelp psapi)
