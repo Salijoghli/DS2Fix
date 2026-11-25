@@ -19,9 +19,10 @@ add_library(DS2Fix SHARED
     src/config.cpp
     src/log.cpp
     src/memory.cpp
+    src/crashlog.cpp
     src/fixes/worldmap.cpp
     src/dinput8.def)
 target_include_directories(DS2Fix PRIVATE src)
-target_link_libraries(DS2Fix PRIVATE safetyhook)
+target_link_libraries(DS2Fix PRIVATE safetyhook dbghelp psapi)
 target_compile_definitions(DS2Fix PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")

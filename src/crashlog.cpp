@@ -1,0 +1,109 @@
+#include "crashlog.h"
+
+#include <windows.h>
+#include <dbghelp.h>
+#include <psapi.h>
+#include <atomic>
+
+#include "config.h"
+#include "log.h"
+#include "memory.h"
+
+namespace crashlog {
+namespace {
+std::wstring g_dumpPath;
+LPTOP_LEVEL_EXCEPTION_FILTER g_prevFilter = nullptr;
+std::atomic<int> g_firstChanceLogged{0};
+std::atomic<bool> g_dumped{false};
+
+std::string Describe(uintptr_t addr) {
+    HMODULE mod = nullptr;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(addr), &mod) && mod) {
+        char name[MAX_PATH]{};
+        GetModuleBaseNameA(GetCurrentProcess(), mod, name, MAX_PATH);
+        return std::format("{}+{:#x}", name, addr - reinterpret_cast<uintptr_t>(mod));
+    }
+    return std::format("{:#x}", addr);
+}
+
+bool IsFatalCode(DWORD code) {
+    switch (code) {
+        case EXCEPTION_ACCESS_VIOLATION:
+        case EXCEPTION_ILLEGAL_INSTRUCTION:
+        case EXCEPTION_PRIV_INSTRUCTION:
+        case EXCEPTION_STACK_OVERFLOW:
+        case EXCEPTION_INT_DIVIDE_BY_ZERO:
+        case EXCEPTION_ARRAY_BOUNDS_EXCEEDED:
+        case EXCEPTION_IN_PAGE_ERROR:
+        case STATUS_HEAP_CORRUPTION:
+        case STATUS_STACK_BUFFER_OVERRUN:
+            return true;
+        default:
+            return false;
+    }
+}
+
+void LogException(const char* kind, EXCEPTION_POINTERS* ep) {
+    auto* er = ep->ExceptionRecord;
+    auto* c = ep->ContextRecord;
+    std::string extra;
+    if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2)
+        extra = std::format(" ({} {:#x})", er->ExceptionInformation[0] == 1 ? "write" : er->ExceptionInformation[0] == 8 ? "execute" : "read",
+                            er->ExceptionInformation[1]);
+    logger::Info("{}: code {:#010x}{} at {}", kind, er->ExceptionCode, extra, Describe(c->Rip));
+    logger::Info("  rax={:016x} rbx={:016x} rcx={:016x} rdx={:016x}", c->Rax, c->Rbx, c->Rcx, c->Rdx);
+    logger::Info("  rsi={:016x} rdi={:016x} rbp={:016x} rsp={:016x}", c->Rsi, c->Rdi, c->Rbp, c->Rsp);
+    logger::Info("  r8 ={:016x} r9 ={:016x} r10={:016x} r11={:016x}", c->R8, c->R9, c->R10, c->R11);
+    // Return addresses found on the stack inside the game exe: a cheap call-stack hint.
+    auto base = memory::ModuleBase();
+    auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    uintptr_t end = base + nt->OptionalHeader.SizeOfImage;
+    std::string stack;
+    int found = 0;
+    for (int i = 0; i < 512 && found < 12; ++i) {
+        uintptr_t v;
+        if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(c->Rsp + i * 8), &v, 8, nullptr)) break;
+        if (v > base + 0x1000 && v < end) {
+            stack += std::format(" +{:#x}", v - base);
+            ++found;
+        }
+    }
+    if (!stack.empty()) logger::Info("  stack (exe offsets):{}", stack);
+}
+
+void WriteDump(EXCEPTION_POINTERS* ep) {
+    if (g_dumped.exchange(true)) return;
+    HANDLE f = CreateFileW(g_dumpPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    MINIDUMP_EXCEPTION_INFORMATION mei{GetCurrentThreadId(), ep, FALSE};
+    BOOL ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), f,
+                                static_cast<MINIDUMP_TYPE>(MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithThreadInfo),
+                                &mei, nullptr, nullptr);
+    CloseHandle(f);
+    logger::Write(ok ? "Crash dump written: DS2Fix_crash.dmp" : "Crash dump failed");
+}
+
+// First-chance: the game might handle some exceptions itself, so only log (a few) and continue the search.
+LONG CALLBACK Vectored(EXCEPTION_POINTERS* ep) {
+    if (IsFatalCode(ep->ExceptionRecord->ExceptionCode) && g_firstChanceLogged.fetch_add(1) < 5)
+        LogException("Exception (first chance)", ep);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+// Unhandled: the process is about to crash.
+LONG WINAPI Unhandled(EXCEPTION_POINTERS* ep) {
+    LogException("CRASH", ep);
+    WriteDump(ep);
+    return g_prevFilter ? g_prevFilter(ep) : EXCEPTION_CONTINUE_SEARCH;
+}
+}  // namespace
+
+void Install(const std::wstring& gameDir) {
+    if (!config::GetBool(L"General", L"CrashLog", true)) return;
+    g_dumpPath = gameDir + L"DS2Fix_crash.dmp";
+    AddVectoredExceptionHandler(1, Vectored);
+    g_prevFilter = SetUnhandledExceptionFilter(Unhandled);
+    logger::Info("Crash logger installed");
+}
+}  // namespace crashlog
