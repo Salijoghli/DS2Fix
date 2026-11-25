@@ -2,6 +2,7 @@
 #include <string>
 
 #include "config.h"
+#include "crashlog.h"
 #include "fixes/worldmap.h"
 #include "log.h"
 
@@ -18,6 +19,7 @@ static DWORD WINAPI Init(LPVOID self) {
     config::Init(dir + L"DS2Fix.ini");
     logger::Info("DS2Fix loaded");
 
+    crashlog::Install(dir);
     fixes::worldmap::Install();
     return 0;
 }

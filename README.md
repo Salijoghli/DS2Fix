@@ -10,6 +10,7 @@ No game files are modified. To uninstall, delete `dinput8.dll` and `DS2Fix.ini`.
 | Fix | Status | Notes |
 |---|---|---|
 | World map zoom | Working | The full map has no zoom control and shows too little at high resolutions. Hold **Page Down** / **Page Up** on the map to zoom out/in, **Home** to reset. The level is saved to the ini. |
+| Crash logger | Untested | Logs crash address and registers to `DS2Fix.log` and writes `DS2Fix_crash.dmp`. `[General] CrashLog`. |
 | High-FPS menu/loading freeze | Researching | |
 | Damage-numbers crash | Researching | |
 
