@@ -33,6 +33,7 @@ add_library(DS2Fix SHARED
     src/crashlog.cpp
     src/fixes/worldmap.cpp
     src/fixes/damagenumbers.cpp
+    src/fixes/framelimiter.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook dbghelp psapi)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")

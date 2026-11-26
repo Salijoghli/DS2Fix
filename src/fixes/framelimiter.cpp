@@ -1,0 +1,145 @@
+// Frame limiter with a lower cap on loading screens and while paused.
+//
+// Players on high-refresh monitors report the game getting stuck in menus and loading screens when the frame
+// rate goes above ~120, and capping fixes it. The root cause wasn't found statically (the engine's own frame
+// timing, loading budgets and Scaleform timers all handle tiny frame times), so we cap where it matters:
+// SafeFps on loading screens and while paused, MaxFps (default: uncapped) the rest of the time.
+//
+// Hook: Game::Tick(Game*) at 0x1409E5A5C runs once per frame on the main thread. With multithreaded rendering
+// the main thread waits for the render thread each frame, so delaying Tick paces Present as well.
+//
+// State, read the same way the game does:
+//   loading: req = game->[+0x20]->[+0x38]; req->state (+0x20) is 2 or 3   (Game::Tick 0x1409E5BEE)
+//   paused:  game->pauseCount (+0x188) > 0                                 (script isPaused 0x140143074)
+
+#include "fixes/framelimiter.h"
+
+#include <windows.h>
+#include <atomic>
+
+#include <safetyhook.hpp>
+
+#include "config.h"
+#include "log.h"
+#include "memory.h"
+#include "patches.h"
+
+namespace fixes::framelimiter {
+namespace {
+constexpr const wchar_t* kSection = L"FrameLimiter";
+
+enum class State { Gameplay, Paused, Loading };
+const char* Name(State s) { return s == State::Loading ? "loading" : s == State::Paused ? "paused" : "gameplay"; }
+
+SafetyHookInline g_hook;
+double g_maxFps = 0;   // gameplay cap, 0 = none
+double g_safeFps = 60; // loading/paused cap, 0 = none
+LARGE_INTEGER g_freq;
+int64_t g_next = 0;  // QPC time the next frame may start
+
+// Stats for the log: average fps per state stretch.
+State g_state = State::Gameplay;
+bool g_haveState = false;
+int64_t g_stateStart = 0;
+uint64_t g_stateFrames = 0;
+
+template <class T>
+T Read(uintptr_t addr) {
+    return *reinterpret_cast<const T*>(addr);
+}
+
+State Detect(uintptr_t game) {
+    if (uintptr_t loader = Read<uintptr_t>(game + 0x20)) {
+        if (uintptr_t req = Read<uintptr_t>(loader + 0x38)) {
+            uint32_t st = Read<uint32_t>(req + 0x20);
+            if (st == 2 || st == 3) return State::Loading;
+        }
+    }
+    if (Read<int32_t>(game + 0x188) > 0) return State::Paused;
+    return State::Gameplay;
+}
+
+int64_t Now() {
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return t.QuadPart;
+}
+
+// Waits until the next frame slot for `fps`. Sleeps in 1 ms steps (the game sets timeBeginPeriod(1)) and
+// spins for the last stretch for accuracy.
+void Pace(double fps) {
+    if (fps <= 0) {
+        g_next = 0;
+        return;
+    }
+    const int64_t period = static_cast<int64_t>(g_freq.QuadPart / fps);
+    const int64_t spinWindow = g_freq.QuadPart * 2 / 1000;  // 2 ms
+    int64_t now = Now();
+    // First frame, cap just enabled, or we fell far behind (hitch, alt-tab): restart the schedule instead of
+    // running a burst of uncapped frames to catch up.
+    if (g_next == 0 || now - g_next > period * 4) g_next = now;
+    while (g_next - now > spinWindow) {
+        Sleep(1);
+        now = Now();
+    }
+    while (now < g_next) {
+        YieldProcessor();
+        now = Now();
+    }
+    g_next += period;
+}
+
+void TrackState(State s, int64_t now) {
+    if (!g_haveState) {
+        g_haveState = true;
+        g_state = s;
+        g_stateStart = now;
+        logger::Info("FrameLimiter: state {}", Name(s));
+    }
+    if (s != g_state) {
+        double secs = static_cast<double>(now - g_stateStart) / g_freq.QuadPart;
+        logger::Info("FrameLimiter: {} -> {} (was {:.1f} s at {:.1f} fps)", Name(g_state), Name(s), secs,
+                     secs > 0 ? g_stateFrames / secs : 0.0);
+        g_state = s;
+        g_stateStart = now;
+        g_stateFrames = 0;
+    }
+    ++g_stateFrames;
+}
+
+void __fastcall TickDetour(void* game) {
+    State s = Detect(reinterpret_cast<uintptr_t>(game));
+    TrackState(s, Now());
+    Pace(s == State::Gameplay ? g_maxFps : g_safeFps);
+    g_hook.call<void>(game);
+}
+}  // namespace
+
+void Install() {
+    if (!config::GetBool(kSection, L"Enabled", true)) {
+        logger::Info("FrameLimiter: disabled in ini");
+        return;
+    }
+    g_maxFps = config::GetFloat(kSection, L"MaxFps", 0.0f);
+    g_safeFps = config::GetFloat(kSection, L"SafeFps", 60.0f);
+    if (g_maxFps < 0) g_maxFps = 0;
+    if (g_safeFps < 0) g_safeFps = 0;
+    if (g_maxFps > 0 && g_maxFps < 15) g_maxFps = 15;
+    if (g_safeFps > 0 && g_safeFps < 15) g_safeFps = 15;
+    QueryPerformanceFrequency(&g_freq);
+
+    uintptr_t addr = memory::Resolve(patches::kGameTick);
+    if (!addr) {
+        logger::Info("FrameLimiter: NOT applied");
+        return;
+    }
+    g_hook = safetyhook::create_inline(reinterpret_cast<void*>(addr), reinterpret_cast<void*>(&TickDetour));
+    if (!g_hook) {
+        logger::Info("FrameLimiter: failed to hook {:#x}", addr);
+        return;
+    }
+    logger::Info("FrameLimiter: hooked at {:#x}, gameplay cap {}, loading/paused cap {}", addr,
+                 g_maxFps > 0 ? std::format("{:g} fps", g_maxFps) : std::string("off"),
+                 g_safeFps > 0 ? std::format("{:g} fps", g_safeFps) : std::string("off"));
+}
+}  // namespace fixes::framelimiter
