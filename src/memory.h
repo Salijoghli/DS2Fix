@@ -14,4 +14,6 @@ uintptr_t FindPattern(std::string_view pattern);
 // Resolves a PatchSpec to the hooked instruction's address (0 on failure) and logs a warning if it differs
 // from the expected address.
 uintptr_t Resolve(const PatchSpec& spec);
+// Target of a rip-relative instruction at `insn` (call rel32, lea/mov [rip+disp32]): disp32 at insn+dispOffset.
+uintptr_t RelTarget(uintptr_t insn, int dispOffset, int insnLength);
 }  // namespace memory

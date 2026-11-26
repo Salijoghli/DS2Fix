@@ -87,9 +87,44 @@ inline constexpr PatchSpec kGfxInvoke{
 inline constexpr PatchSpec kGfxSetVariable{
     "gfx.SetVariable", "48 8B C4 55 48 8B EC 48 83 EC 70 48 C7 45 D8 FE FF FF FF", 0, 0xB9DA40, 0};
 
+// Active gear (the item middle click uses; top-right HUD icon). Member functions of the gear owner, bound to
+// script as getActiveGear / getGearByHotKey / canSetActiveGear; kSetActiveGear is the setter behind script
+// setActiveGear(slot): (this, Handle* gear, int flag); the handle is passed by value (one reference consumed). Handles are intrusive
+// ref-counted pointers (refcount at +8). Only getActiveGear is hooked (to learn the owner); the rest are called.
+inline constexpr PatchSpec kGetActiveGear{
+    "gear.getActiveGear",
+    "40 57 48 83 EC 30 48 C7 44 24 28 FE FF FF FF 48 89 5C 24 40 48 8B DA 48 8B F9 83 64 24 20 00 8B 05 ?? ?? ?? ?? "
+    "A8 01 75 2C 83 C8 01 89 05 ?? ?? ?? ?? 45 33 C0 48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D "
+    "0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 90 4C 8D 05 ?? ?? ?? ?? 48 8B D7 48 8B CB E8 ?? ?? ?? ?? 48 8B C3 48 8B 5C 24 40 "
+    "48 83 C4 30 5F C3 CC CC CC 40 57",
+    0, 0x4A2B3C, 0};
+inline constexpr PatchSpec kGetGearByHotKey{
+    "gear.getGearByHotKey",
+    "48 8B C4 48 89 50 10 57 48 83 EC 30 48 C7 40 F0 FE FF FF FF 48 89 58 08 48 89 70 18 41 8B F8", 0, 0x4A2DAC, 0};
+inline constexpr PatchSpec kSetActiveGear{
+    "gear.setActiveGear", "48 89 54 24 10 55 56 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 50 41 8B E8", 0,
+    0x4A2648, 0};
+inline constexpr PatchSpec kCanSetActiveGear{
+    "gear.canSetActiveGear",
+    "48 8B C4 57 48 83 EC 30 48 C7 40 E8 FE FF FF FF 48 89 58 18 48 89 70 20 48 8B F9 48 8D 91 B0 03 00 00",
+    0, 0x4A24FC, 0};
+
+// The game's gear-by-hotkey lookup (0x140715868): calls the inventory getter at +0x39 and the container getter
+// (by Name) at +0x8B. Its item scan (0x14071596C) reads the gear item class global at +0x53 (mov rdx,[rip+X]).
+inline constexpr PatchSpec kGearLookup{
+    "gear.lookup",
+    "48 8B C4 41 56 48 83 EC 50 48 C7 40 E8 FE FF FF FF 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 8B E9",
+    0, 0x715868, 0};
+inline constexpr PatchSpec kGearFind{
+    "gear.find",
+    "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 30 83 64 24 20 00 45 8B F1", 0,
+    0x71596C, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom,   kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
                                  kGameTick,       kVideoEndCheck,  kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
-                                 kGfxGetVariable, kGfxInvoke,     kGfxSetVariable};
+                                 kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGetActiveGear,
+                                 kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
+                                 kGearFind};
 }  // namespace patches

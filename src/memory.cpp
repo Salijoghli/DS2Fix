@@ -39,4 +39,7 @@ uintptr_t Resolve(const PatchSpec& spec) {
                      spec.expectedRva);
     return at;
 }
+uintptr_t RelTarget(uintptr_t insn, int dispOffset, int insnLength) {
+    return insn + insnLength + *reinterpret_cast<const int32_t*>(insn + dispOffset);
+}
 }  // namespace memory
