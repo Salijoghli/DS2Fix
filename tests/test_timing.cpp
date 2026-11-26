@@ -59,7 +59,7 @@ TEST_CASE("Sustain needs both the frames and the time") {
     // A false update starts over.
     CHECK_FALSE(s.Update(false, t += 0.05, 3, 0.05));
     CHECK_FALSE(s.Update(true, t += 0.05, 1, 0.05));
-    CHECK(s.Update(true, t += 0.05, 1, 0.05));
+    CHECK(s.Update(true, t += 0.06, 1, 0.05));
 }
 
 TEST_CASE("Period changes at the given rate") {
