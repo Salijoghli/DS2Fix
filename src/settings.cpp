@@ -49,7 +49,8 @@ std::vector<Setting> Build() {
          L"H", {}, false, fixes::hud::Reload});
     for (auto [key, label] : {std::pair{L"HideMinimap", "Hide minimap"}, {L"HideButtonPrompts", "Hide button prompts"},
                               {L"HideBossHealth", "Hide boss health"}, {L"HideComboCounter", "Hide combo counter"},
-                              {L"HideSouls", "Hide souls counter"}, {L"HideReticle", "Hide target reticle"}})
+                              {L"HideSouls", "Hide souls counter"}, {L"HideReticle", "Hide target reticle"},
+                              {L"HideSplitterPrompt", "Hide Soul Splitter prompt"}})
         add({"HUD", L"HUD", key, label, nullptr, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
 
     // ---- HUD layout (X/Y/Scale per part)
@@ -61,7 +62,8 @@ std::vector<Setting> Build() {
                    Part{L"ActiveGearX", L"ActiveGearY", L"ActiveGearScale", "Top-right icon"},
                    Part{L"BossHealthX", L"BossHealthY", L"BossHealthScale", "Boss health"},
                    Part{L"ButtonPromptsX", L"ButtonPromptsY", L"ButtonPromptsScale", "Button prompts"},
-                   Part{L"SoulsX", L"SoulsY", L"SoulsScale", "Souls counter"}}) {
+                   Part{L"SoulsX", L"SoulsY", L"SoulsScale", "Souls counter"},
+                   Part{L"SplitterPromptX", L"SplitterPromptY", L"SplitterPromptScale", "Soul Splitter prompt"}}) {
         add({"HUD Layout", L"HUDLayout", p.x, p.name, "Move right (+) or left (-).", K::Float, 0, -1280, 1280, "X %.0f", nullptr, {},
              false, fixes::hud::Reload});
         add({"HUD Layout", L"HUDLayout", p.y, p.name, "Move down (+) or up (-).", K::Float, 0, -720, 720, "Y %.0f", nullptr, {}, false,
