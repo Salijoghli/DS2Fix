@@ -282,7 +282,7 @@ void AddIcons(void* root, void* menu) {
             ++failed;
             continue;
         }
-        std::string html = std::string("<img src='img://ui_icons_small/") + icon + "' width='24' height='24' vspace='6'> " + name;
+        std::string html = std::string("<img src='img://ui_icons_small/") + icon + "' width='24' height='24' align='left' hspace='4'>" + name;
         if (gfx::SetString(root, path, html.c_str())) ++added;
     }
     if (restore) gfx::SetString(root, (std::string(kScratch) + ".htmlText").c_str(), saved.c_str());
