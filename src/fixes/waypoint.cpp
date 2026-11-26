@@ -55,6 +55,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "timing.h"
 
 namespace fixes::waypoint {
 namespace {
@@ -96,7 +97,10 @@ constexpr float kIconSize = 48.0f;    // MapTileIcon default, same as the quest 
 // Fallback only (HUD pass unavailable): out-of-range marker drawn into the minimap picture at this normalized
 // radius. Edge-clamped markers in the picture were never seen in game, so this is a last resort.
 constexpr float kMinimapEdge = 0.82f;
-constexpr int kHudStaleRenders = 30;  // minimap renders without a HUD pass draw before the fallback is used
+// The fallback is used once the minimap has rendered this many times AND this long without a HUD pass draw (a count
+// alone is only 0.125 s at 240 fps; time alone would trip on the first render after a long pause).
+constexpr int kHudStaleRenders = 30;
+constexpr double kHudStaleSeconds = 0.5;
 
 using NameCtor_t = uint64_t*(__fastcall*)(uint64_t* out, const char* s, bool flag);
 using CreateTile_t = void**(__fastcall*)(void** out, const uint64_t* className);
@@ -118,6 +122,7 @@ bool g_failed = false;   // creating or drawing it failed: waypoint drawing is o
 bool g_loggedFull = false, g_loggedMini = false, g_loggedFallback = false, g_loggedBadRadius = false;
 bool g_hudFailed = false;   // the HUD pass draw failed: the minimap uses the fallback
 int g_rendersSinceHud = 0;  // minimap renders since the HUD pass last drew the marker
+double g_lastHudDraw = 0;   // timing::Seconds() of that draw
 
 template <class T>
 T& At(void* p, int off) {
@@ -261,7 +266,9 @@ void OnIconsDrawn(safetyhook::Context& ctx) {
     int level = static_cast<int>(ctx.rsi);
     if (!full) {
         // The minimap marker is drawn by the HUD pass (OnHudIcons) as long as that runs.
-        if (g_hudHook && !g_hudFailed && ++g_rendersSinceHud <= kHudStaleRenders) return;
+        if (g_hudHook && !g_hudFailed &&
+            (++g_rendersSinceHud <= kHudStaleRenders || timing::Seconds() - g_lastHudDraw < kHudStaleSeconds))
+            return;
         if (!g_loggedFallback) {
             g_loggedFallback = true;
             logger::Write("Waypoint: minimap HUD pass not available, marker drawn inside the minimap picture instead");
@@ -306,6 +313,7 @@ void OnHudIcons(safetyhook::Context& ctx) {
         return;
     }
     g_rendersSinceHud = 0;
+    g_lastHudDraw = timing::Seconds();
     if (!g_loggedMini) {
         g_loggedMini = true;
         logger::Info("Waypoint: drawn on the minimap (HUD pass, ring radius {:.1f} px)", radius);
