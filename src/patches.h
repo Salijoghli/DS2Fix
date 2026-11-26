@@ -208,6 +208,22 @@ inline constexpr PatchSpec kPostBloomToneMap{
     "postfx.bloomToneMap", "F3 0F 10 47 38 48 8B 87 88 01 00 00 F3 0F 11 40 20 F3 0F 10 4F 28", 5, 0xD79318, 0};
 inline constexpr PatchSpec kPostBloomFinal{
     "postfx.bloomFinal", "F3 0F 10 47 38 48 8B 87 88 01 00 00 F3 0F 11 40 20 48 8B 8F 78 01 00 00", 5, 0xD79490, 0};
+// Draw distance (see fixes/drawdistance.cpp).
+// Visual fade update (0x14093ED10): `mov rax,[rip+X]` loads the static pointer to the Renderer/FadeDistanceModifier
+// cvar (float, default 1.0) that the fade start/end and near fade start/end distances are multiplied by. Not hooked:
+// DS2Fix reads the pointer slot (disp32 at +3) and points it at its own value.
+inline constexpr PatchSpec kFadeModifierRef{
+    "drawdistance.fadeModifierRef",
+    "48 8B 05 ?? ?? ?? ?? F3 0F 10 53 3C F3 0F 10 25 ?? ?? ?? ?? 0F 57 DB 0F 2F D3 F3 0F 10 28", 0, 0x93ED74, 0};
+// Visual visibility update (0x14093D958): `comiss xmm0, [rbx-0x10]` compares the camera distance (xmm0) with
+// CullDistance (Visual+0x90). Mid hook: xmm0 /= multiplier.
+inline constexpr PatchSpec kVisualCullCompare{
+    "drawdistance.cullCompare", "45 84 FF 74 1A F3 0F 10 83 BC 00 00 00 0F 2F 43 F0 76 07 0F BA 6B 98 16", 13,
+    0x93DA44, 0};
+// SkinMeshVisual LOD pick (0x1408DCDF4): the sqrtf call on the squared camera distance (xmm0) that is then compared
+// with the LODDistances array. Mid hook: xmm0 /= multiplier^2.
+inline constexpr PatchSpec kSkinLodDistance{
+    "drawdistance.skinLod", "F3 0F 59 D2 F3 0F 58 C2 E8 ?? ?? ?? ?? 39 5F 68 76 1B 48 8B 4F 60", 8, 0x8DCE83, 0};
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
@@ -217,5 +233,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kKeyRemapFindConflict, kKeyRemapSetBinding,
                                  kKeyRemapGetMoveList, kShadowSize, kLightFade,
-                                 kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostBloomToneMap, kPostBloomFinal};
+                                 kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostBloomToneMap, kPostBloomFinal,
+                                 kFadeModifierRef, kVisualCullCompare, kSkinLodDistance};
 }  // namespace patches

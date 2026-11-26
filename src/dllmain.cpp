@@ -9,6 +9,7 @@
 #include "menu/native.h"
 #include "fixes/borderless.h"
 #include "fixes/damagenumbers.h"
+#include "fixes/drawdistance.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
@@ -42,6 +43,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::framelimiter::Install();
     fixes::introvideos::InstallHooks();
     fixes::fov::Install();
+    fixes::drawdistance::Install();
     fixes::hud::Install();
     fixes::radialmenu::Install();
     fixes::gearscroll::Install();
