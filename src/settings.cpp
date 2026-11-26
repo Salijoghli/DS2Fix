@@ -19,8 +19,6 @@ std::vector<Setting> Build() {
     // ---- FOV
     add({"Field of View", L"FOV", L"Scale", "Field of view", "1.0 = game default. 1.2 = 20% wider view.", K::Float, 1, 0.5f, 2.5f,
          "%.2f", nullptr, {}, false, fixes::fov::Reload});
-    add({"Field of View", L"FOV", L"SkipCutscenes", "Keep cutscene framing", "Leave cutscene cameras at their original FOV.",
-         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::fov::Reload});
 
     // ---- Controls
     add({"Controls", L"Gear", L"ScrollWheel", "Mouse wheel switches gear",
