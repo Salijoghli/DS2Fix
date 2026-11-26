@@ -33,7 +33,7 @@ alongside it; that launches the game a second time for nothing.
 ## Drive the test
 
 The steps are in the header of `tools/play.ps1`: `key:`, `hold:<key>:<ms>`, `wheel:<n>`, `mmid`,
-`mmove:`, `mclick`, `click:`, `wait:`, `shot:<name>`, `waitlog:<regex>`, `close`. Always end with `close`.
+`mmove:`, `drag:`, `mclick`, `click:`, `wait:`, `shot:<name>`, `waitlog:<regex>`, `close`. Always end with `close`.
 
 Useful in-game keys (the user's bindings, from `%LOCALAPPDATA%\Darksiders2\controls.dcon`):
 
