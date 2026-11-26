@@ -3,9 +3,9 @@
 #include <cstring>
 
 #include "fixes/fov.h"
+#include "fixes/gearscroll.h"
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
-#include "fixes/worldmap.h"
 #include "menu/menu.h"
 
 namespace settings {
@@ -16,27 +16,25 @@ std::vector<Setting> Build() {
     std::vector<Setting> s;
     auto add = [&](Setting x) { s.push_back(std::move(x)); };
 
-    // ---- World map
-    add({"World Map", L"WorldMap", L"Enabled", "Enable map zoom", "Adds zoom to the full-screen world map.", K::Bool, 1, 0, 0,
-         nullptr, nullptr, {}, true});
-    add({"World Map", L"WorldMap", L"Scale", "Zoom", "How much of the world the map shows. 1.0 = game default, higher = zoomed out.",
-         K::Float, 1, 0.25f, 6, "%.2f", nullptr, {}, false, fixes::worldmap::Reload});
-    add({"World Map", L"WorldMap", L"DefaultScale", "Reset zoom to", "The zoom the reset key returns to.", K::Float, 1, 0.25f, 6,
-         "%.2f", nullptr, {}, false, fixes::worldmap::Reload});
-    add({"World Map", L"WorldMap", L"RememberScale", "Remember zoom", "Save the zoom you set on the map for next time.", K::Bool, 1,
-         0, 0, nullptr, nullptr, {}, false, fixes::worldmap::Reload});
-    add({"World Map", L"WorldMap", L"ZoomOutKey", "Zoom out key", "Hold on the map to zoom out.", K::Key, 0, 0, 0, nullptr,
-         L"PageDown", {}, false, fixes::worldmap::Reload});
-    add({"World Map", L"WorldMap", L"ZoomInKey", "Zoom in key", "Hold on the map to zoom in.", K::Key, 0, 0, 0, nullptr, L"PageUp",
-         {}, false, fixes::worldmap::Reload});
-    add({"World Map", L"WorldMap", L"ResetKey", "Reset zoom key", "Press on the map to reset the zoom.", K::Key, 0, 0, 0, nullptr,
-         L"Home", {}, false, fixes::worldmap::Reload});
-
     // ---- FOV
     add({"Field of View", L"FOV", L"Scale", "Field of view", "1.0 = game default. 1.2 = 20% wider view.", K::Float, 1, 0.5f, 2.5f,
          "%.2f", nullptr, {}, false, fixes::fov::Reload});
     add({"Field of View", L"FOV", L"SkipCutscenes", "Keep cutscene framing", "Leave cutscene cameras at their original FOV.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::fov::Reload});
+
+    // ---- Controls
+    add({"Controls", L"Gear", L"ScrollWheel", "Mouse wheel switches gear",
+         "Scroll during gameplay to step through your gear (the item middle click uses), in a loop.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::gearscroll::Reload});
+    {
+        const std::vector<const wchar_t*> pad = {L"None", L"DPadUp", L"DPadDown", L"DPadLeft", L"DPadRight", L"LB", L"RB", L"LeftStick", L"RightStick", L"Back", L"A", L"B", L"X", L"Y"};
+        add({"Controls", L"Gear", L"ControllerNext", "Controller: next gear",
+             "Button that picks the next gear during gameplay (it does nothing else then; menus are unaffected).",
+             K::Choice, 0, 0, 0, nullptr, L"DPadRight", pad, false, fixes::gearscroll::Reload});
+        add({"Controls", L"Gear", L"ControllerPrev", "Controller: previous gear",
+             "Button that picks the previous gear during gameplay.", K::Choice, 0, 0, 0, nullptr, L"DPadLeft", pad,
+             false, fixes::gearscroll::Reload});
+    }
 
     // ---- HUD
     add({"HUD", L"HUD", L"HideAll", "Hide the whole HUD", "Menus and important pop-ups stay visible.", K::Bool, 0, 0, 0, nullptr,
