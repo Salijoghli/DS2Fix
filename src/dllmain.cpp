@@ -13,6 +13,7 @@
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
 #include "fixes/radialmenu.h"
+#include "fixes/gearscroll.h"
 #include "fixes/worldmap.h"
 #include "log.h"
 
@@ -35,6 +36,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::fov::Install();
     fixes::hud::Install();
     fixes::radialmenu::Install();
+    fixes::gearscroll::Install();
     return 0;
 }
 

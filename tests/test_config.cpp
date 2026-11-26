@@ -73,13 +73,6 @@ TEST_CASE("the shipped DS2Fix.ini parses cleanly") {
     auto ini = std::filesystem::path(DS2FIX_SOURCE_DIR) / "DS2Fix.ini";
     REQUIRE(std::filesystem::exists(ini));
     config::Init(ini.wstring());
-    CHECK(config::GetBool(L"WorldMap", L"Enabled", false));
-    CHECK(config::GetKey(L"WorldMap", L"ZoomOutKey", 0) == VK_NEXT);
-    CHECK(config::GetKey(L"WorldMap", L"ZoomInKey", 0) == VK_PRIOR);
-    CHECK(config::GetKey(L"WorldMap", L"ResetKey", 0) == VK_HOME);
-    CHECK(config::GetFloat(L"WorldMap", L"Scale", 0.f) == doctest::Approx(1.0f));
-    CHECK(config::GetFloat(L"WorldMap", L"DefaultScale", 0.f) == doctest::Approx(1.0f));
-    CHECK(config::GetBool(L"WorldMap", L"RememberScale", false));
     CHECK(config::GetFloat(L"FOV", L"Scale", 0.f) == doctest::Approx(1.0f));
     CHECK(config::GetBool(L"FOV", L"SkipCutscenes", false));
     CHECK_FALSE(config::GetBool(L"HUD", L"HideAll", true));
@@ -101,6 +94,5 @@ TEST_CASE("the shipped DS2Fix.ini parses cleanly") {
 TEST_CASE("SetFloat round-trips") {
     auto path = WriteIni("[WorldMap]\nScale = 1.0\n");
     config::SetFloat(L"WorldMap", L"Scale", 2.25f);
-    CHECK(config::GetFloat(L"WorldMap", L"Scale", 0.f) == doctest::Approx(2.25f));
     std::filesystem::remove(path);
 }

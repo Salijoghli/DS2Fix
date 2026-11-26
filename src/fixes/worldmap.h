@@ -2,5 +2,5 @@
 
 namespace fixes::worldmap {
 void Install();
-void Reload();  // re-read settings (menu)
+bool IsOpen();  // the full-screen world map is showing
 }
