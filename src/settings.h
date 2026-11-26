@@ -6,7 +6,8 @@
 #include <vector>
 
 namespace settings {
-enum class Kind { Bool, Float, Int, Key, Choice };
+// Action: a menu button that calls `apply` when clicked. It has no ini value (`key` only identifies it).
+enum class Kind { Bool, Float, Int, Key, Choice, Action };
 
 struct Setting {
     const char* group;      // menu section
