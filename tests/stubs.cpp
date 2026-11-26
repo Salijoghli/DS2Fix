@@ -7,3 +7,4 @@ namespace fixes::gearscroll { void Reload() {} }
 namespace fixes::introvideos { void Reload() {} }
 namespace menu { void Reload() {} }
 namespace fixes::waypoint { void Reload() {} }
+namespace fixes::cheats { void Reload() {} void AddGold10k() {} void AddGold100k() {} void AddSkillPoint() {} void AddSkillPoints5() {} void LevelUp() {} }
