@@ -14,7 +14,9 @@
 //
 // The view center (+0x1C0 x, +0x1C4 y) is what a mouse drag moves; the selection rectangle sits in the middle of
 // the screen, so whatever is under the center is selected (its name shows, you can fast travel there). Panning
-// and clicking therefore move that center: the keys shift it, a click glides it to the clicked point.
+// and clicking therefore move that center: the keys shift it, a click glides it to the clicked point. A double
+// click also fast travels there: once the point is under the rectangle, DS2Fix presses Enter (the game's own fast
+// travel key; it does nothing where there is no fast travel point).
 //
 // Byte +0x10 of the map object is 0 when it renders the full map; the hooks act only then, so the minimap is
 // untouched. The zoom is kept for the session.
@@ -52,6 +54,8 @@ std::atomic<bool> g_glide{false};           // gliding the center to a clicked p
 std::atomic<float> g_targetX{0}, g_targetY{0};
 std::atomic<float> g_view[4] = {};          // last visible world rect (min x, min y, max x, max y)
 std::atomic<void*> g_mapMovie{nullptr};     // the map screen movie root (ChronicleMenu_Quest)
+bool g_travel = false;                      // game thread: press Enter once the glide has arrived
+ULONGLONG g_arrivedAt = 0;                  // game thread: when the glide arrived (0 = still moving)
 std::atomic<ULONGLONG> g_lastFullmapTick{0};
 
 bool FullMap(const safetyhook::Context& ctx) { return reinterpret_cast<const uint8_t*>(ctx.rdi)[0x10] == 0; }
@@ -110,11 +114,24 @@ bool OnMapArea(double x, double y) {
     return true;
 }
 
-// A click (press and release without dragging) glides the view center to the clicked point.
+// Taps Enter for the game (raw input sees it like a real key press).
+void PressEnter() {
+    INPUT in[2] = {};
+    for (auto& i : in) {
+        i.type = INPUT_KEYBOARD;
+        i.ki.wScan = 0x1C;  // Enter
+        i.ki.dwFlags = KEYEVENTF_SCANCODE;
+    }
+    in[1].ki.dwFlags |= KEYEVENTF_KEYUP;
+    SendInput(2, in, sizeof(INPUT));
+}
+
+// A click (press and release without dragging) glides the view center to the clicked point; a second click on the
+// same spot soon after keeps that target and fast travels there.
 void PollClick() {
     static bool wasDown = false;
-    static double downX = 0, downY = 0;
-    static ULONGLONG downAt = 0;
+    static double downX = 0, downY = 0, clickX = -100, clickY = -100;
+    static ULONGLONG downAt = 0, clickAt = 0;
     void* movie = g_mapMovie;
     bool down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
     double mx = 0, my = 0;
@@ -124,16 +141,27 @@ void PollClick() {
         downY = my;
         downAt = GetTickCount64();
         g_glide = false;  // a new press (maybe a drag) takes over
+        g_travel = false;
     } else if (!down && wasDown && have) {
-        bool click = std::abs(mx - downX) < 8 && std::abs(my - downY) < 8 && GetTickCount64() - downAt < 400;
+        ULONGLONG now = GetTickCount64();
+        bool click = std::abs(mx - downX) < 8 && std::abs(my - downY) < 8 && now - downAt < 400;
+        bool second = click && now - clickAt < 500 && std::abs(mx - clickX) < 12 && std::abs(my - clickY) < 12;
         float nx = static_cast<float>(mx / kStageW), ny = static_cast<float>(my / kStageH);
         float x0 = g_view[0], y0 = g_view[1], x1 = g_view[2], y1 = g_view[3];
-        if (click && OnMapArea(mx, my) && x1 > x0 && y1 > y0) {
+        if (second) {
+            g_glide = true;  // same target as the first click: the map has moved under the pointer since
+            g_travel = true;
+            g_arrivedAt = 0;
+            clickAt = 0;
+            logger::Write("WorldMap: double click -> fast travel there");
+        } else if (click && OnMapArea(mx, my) && x1 > x0 && y1 > y0) {
             g_targetX = x0 + nx * (x1 - x0);
             g_targetY = y1 - ny * (y1 - y0);
             g_glide = true;
+            clickAt = now;
+            clickX = mx;
+            clickY = my;
         }
-        logger::Info("WorldMap: release at ({:.0f}, {:.0f}) {}", mx, my, g_glide ? "-> moving there" : "(not a map click)");
     }
     wasDown = down;
 }
@@ -170,6 +198,7 @@ void OnTick() {
             logger::Info("WorldMap: closed (zoom {:.2f})", g_scale.load());
             g_pendX = g_pendY = 0;
             g_glide = false;
+            g_travel = false;
         }
         wasOpen = false;
         return;
@@ -190,11 +219,19 @@ void OnTick() {
     float width = g_view[2] - g_view[0];
     if ((x != 0 || y != 0) && width > 0) {
         g_glide = false;
+        g_travel = false;
         float step = width * kPanSpeed * dt;
         g_pendX = g_pendX + x * step;
         g_pendY = g_pendY + y * step;
     }
     PollClick();
+    if (g_travel && !g_glide) {  // arrived: give the game a moment to select the point, then fast travel
+        if (!g_arrivedAt) g_arrivedAt = now;
+        if (now - g_arrivedAt >= 200) {
+            g_travel = false;
+            PressEnter();
+        }
+    }
 }
 }  // namespace
 
