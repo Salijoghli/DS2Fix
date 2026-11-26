@@ -4,4 +4,6 @@ namespace fixes::fov { void Reload() {} }
 namespace fixes::hud { void Reload() {} }
 namespace fixes::framelimiter { void Reload() {} }
 namespace fixes::gearscroll { void Reload() {} }
+namespace fixes::introvideos { void Reload() {} }
 namespace menu { void Reload() {} }
+namespace fixes::waypoint { void Reload() {} }

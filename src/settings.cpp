@@ -3,9 +3,11 @@
 #include <cstring>
 
 #include "fixes/fov.h"
+#include "fixes/waypoint.h"
 #include "fixes/gearscroll.h"
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
+#include "fixes/introvideos.h"
 #include "menu/menu.h"
 
 namespace settings {
@@ -15,6 +17,12 @@ using K = Kind;
 std::vector<Setting> Build() {
     std::vector<Setting> s;
     auto add = [&](Setting x) { s.push_back(std::move(x)); };
+
+    // ---- World map
+    add({"World Map", L"Waypoint", L"Color", "Waypoint colour", "Colour of the waypoint you place with a right click on the world map.",
+         K::Choice, 0, 0, 0, nullptr, L"Red",
+         {L"Red", L"Orange", L"Yellow", L"Green", L"Cyan", L"Blue", L"Purple", L"Pink", L"White"}, false,
+         fixes::waypoint::Reload});
 
     // ---- FOV
     add({"Field of View", L"FOV", L"Scale", "Field of view", "1.0 = game default. 1.2 = 20% wider view.", K::Float, 1, 0.5f, 2.5f,
@@ -73,6 +81,9 @@ std::vector<Setting> Build() {
     // ---- Startup
     add({"Startup", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,
          nullptr, nullptr, {}, true});
+    add({"Startup", L"IntroVideos", L"SkipRecap", "Skip story recap on load",
+         "Skips the narrated \"story so far\" painting shown when a save loads; the normal loading screen shows instead.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::introvideos::Reload});
 
     // ---- Stability
     add({"Stability", L"CrashLog", L"Enabled", "Crash log", "Writes the crash location and a dump if the game crashes.", K::Bool,
