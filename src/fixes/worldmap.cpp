@@ -24,6 +24,7 @@
 #include "config.h"
 #include "log.h"
 #include "memory.h"
+#include "patches.h"
 
 namespace fixes::worldmap {
 namespace {
@@ -92,13 +93,12 @@ void Install() {
     g_keyIn = config::GetKey(kSection, L"ZoomInKey", VK_PRIOR);
     g_keyReset = config::GetKey(kSection, L"ResetKey", VK_HOME);
 
-    // movss xmm6,[rax+18] ; mulss xmm6,[rax+14] ; movss xmm7,[rax+50] ; movaps xmm9,xmm7
-    uintptr_t addr = memory::FindPattern("F3 0F 10 70 18 F3 0F 59 70 14 F3 0F 10 78 50 44 0F 28 CF");
+    // movss xmm6,[rax+18] ; mulss xmm6,[rax+14] ; <hook> movss xmm7,[rax+50] ; movaps xmm9,xmm7
+    uintptr_t addr = memory::Resolve(patches::kWorldMapZoom);
     if (!addr) {
-        logger::Info("WorldMap: pattern not found, fix NOT applied");
+        logger::Info("WorldMap: fix NOT applied");
         return;
     }
-    addr += 10;  // after the mulss, xmm6 holds Zoom * ZoomMultiplier
     g_hook = safetyhook::create_mid(reinterpret_cast<void*>(addr), OnMapView);
     if (!g_hook) {
         logger::Info("WorldMap: failed to create hook at {:#x}", addr);
