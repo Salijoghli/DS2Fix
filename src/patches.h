@@ -165,6 +165,12 @@ inline constexpr PatchSpec kKeyRemapSetBinding{
 inline constexpr PatchSpec kKeyRemapGetMoveList{
     "keybinds.getMoveList", "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 38 FE FF FF 48 81 EC 90 02 00 00", 0,
     0x1A7A90, 0};
+// Key Bindings: CharacterMenu requestKeyRemapping(menu, movie, callbackName, row) (0x1401A843C), the script call
+// that opens the "press a key" prompt: stores the callback (+0x308, name +0x310) and the row (+0x330). The game
+// then feeds key presses to its remap handler (0x1401A8488) until it answers CallbackKeyRemapResponse. Inline hook.
+inline constexpr PatchSpec kKeyRemapRequest{
+    "keybinds.requestKeyRemapping", "48 89 5C 24 08 57 48 83 EC 20 83 64 24 48 00 48 8B D9 48 89 91 08 03 00 00", 0,
+    0x1A843C, 0};
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
@@ -173,5 +179,5 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kKeyRemapFindConflict, kKeyRemapSetBinding,
-                                 kKeyRemapGetMoveList};
+                                 kKeyRemapGetMoveList, kKeyRemapRequest};
 }  // namespace patches
