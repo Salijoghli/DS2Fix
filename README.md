@@ -25,13 +25,14 @@ while the game is closed; each setting is explained there.
 | Fix | Status | What it does |
 |---|---|---|
 | High-FPS menu/loading freeze | Working | Loading screens and pause menus are always held at 60 FPS, so the game no longer hangs there on high-refresh monitors. Gameplay stays uncapped, or set your own cap with `[FrameLimiter] MaxFps`. |
-| World map zoom | Working | The full map has no zoom and shows too little at high resolutions. Hold **Page Down** / **Page Up** on the map to zoom out/in, **Home** to reset (keys configurable). The zoom is remembered. `[WorldMap]` |
+| World map zoom and pan | Working | The full map has no zoom and shows too little at high resolutions. On the map, scroll the mouse wheel to zoom and use **W A S D** (or the arrow keys) to move around, click a spot to move the selection there (its name shows), and double-click a fast-travel point to travel there (same as Enter). Always on. |
 | Damage numbers crash | Working | Fixes the crash with very high damage while the game's damage display is on (reproduced and fixed in game), and guards other unchecked steps in the damage numbers. Always on. |
 | Borderless fullscreen | Working | A borderless window covering the screen instead of exclusive fullscreen: instant Alt-Tab, overlays work. `[Borderless]` |
 | Field of view | Working | Widens the cramped gameplay camera. Cutscenes keep their framing. `[FOV]` |
 | HUD | Working (partly verified) | Hide the whole HUD (toggle key **H**) or parts of it: minimap, button prompts, boss health, combo counter, souls, reticle. Menus and key pop-ups stay. Verified in game: toggle key and minimap. `[HUD]` |
 | HUD layout | Working (partly verified) | Move and resize the health bars, potions, top-right icon, boss health, button prompts and souls counter. Verified in game: health, potions, top-right icon. The minimap can't be moved. `[HUDLayout]` |
 | Radial menu (Tab) | Working | The skills and items wheel follows the mouse freely, like Witcher 3's wheel, instead of jumping between items. The scroll wheel steps to the next/previous item. Pressing **Tab** again closes it. Gamepad unchanged. |
+| Gear switching (mouse wheel, controller) | Working (controller untested) | Scroll during gameplay, or press the configured controller buttons (default D-pad right/left), to step through your gear in a loop (the item middle click uses: Redemption, Deathgrip, Voidwalker, ...); the top-right HUD icon follows. Soul Splitter is included: when it is selected, middle click splits, and pressing it again rejoins (it stays selected). `[Gear]` |
 | Intro videos | Working | Skips the studio logo videos at startup. Story cutscenes untouched. `[IntroVideos]` |
 | Crash log | Working | If the game crashes, writes the location to `DS2Fix.log` and saves `DS2Fix_crash.dmp`. `[CrashLog]` |
 

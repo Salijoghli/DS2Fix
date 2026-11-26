@@ -9,10 +9,14 @@
     click:<x>,<y>   left-click at full-resolution screen coordinates (screenshots are half size)
     mmove:<dx>,<dy> relative mouse move (seen by DirectInput; use this in game, e.g. for the DS2Fix menu)
     mclick          left-click at the current position
+    drag:<dx>,<dy>  hold the left button, move the mouse relatively, release
+    mmid            middle-click at the current position
     wheel:<n>       scroll the mouse wheel n notches (positive = up/away, negative = down)
     key:<name>      tap a key (Enter, Escape, Space, Up, Down, Left, Right, W, A, S, D, E, Q, Tab, F1..F12, ...)
     hold:<name>:<ms> hold a key for <ms> milliseconds
     shot:<name>     save a screenshot to build\shots\<name>.png
+    ingame          after launch: tap Space through menus/loading until the log says 'HUD: in world'
+                    (skips an opening cutscene too), then stop. Use it once, right after launch.
     waitlog:<regex> wait (up to 120 s) until DS2Fix.log has a line matching <regex> after launch
     close           close the game (gracefully, then forced)
 
@@ -155,6 +159,16 @@ foreach ($raw in $Steps -split ';') {
             'wait' { Start-Sleep -Milliseconds ([int]([double]$parts[1] * 1000)) }
             'key' { Send-Key $parts[1] }
             'hold' { Send-Key $parts[1] ([int]$parts[2]) }
+            'drag' {
+                # drag:dx,dy hold the left button while moving the mouse relatively, then release
+                Focus-Game
+                $xy = $parts[1] -split ','
+                $dx = [int]$xy[0]; $dy = [int]$xy[1]; $steps = [Math]::Max(1, [int]([Math]::Max([Math]::Abs($dx), [Math]::Abs($dy)) / 10))
+                [Native]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 100
+                for ($k = 0; $k -lt $steps; $k++) { [Native]::mouse_event(0x0001, [int]($dx / $steps), [int]($dy / $steps), 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 15 }
+                Start-Sleep -Milliseconds 100
+                [Native]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 150
+            }
             'mmove' {
                 # mmove:dx,dy relative mouse movement in small steps (what DirectInput sees)
                 Focus-Game
@@ -162,6 +176,10 @@ foreach ($raw in $Steps -split ';') {
                 $dx = [int]$xy[0]; $dy = [int]$xy[1]; $steps = [Math]::Max(1, [int]([Math]::Max([Math]::Abs($dx), [Math]::Abs($dy)) / 20))
                 for ($k = 0; $k -lt $steps; $k++) { [Native]::mouse_event(0x0001, [int]($dx / $steps), [int]($dy / $steps), 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 10 }
                 Start-Sleep -Milliseconds 150
+            }
+            'mmid' {
+                [Native]::mouse_event(0x0020, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80
+                [Native]::mouse_event(0x0040, 0, 0, 0, [IntPtr]::Zero)
             }
             'wheel' {
                 # wheel:N scrolls N notches (positive = up/away), one notch at a time
@@ -186,6 +204,29 @@ foreach ($raw in $Steps -split ';') {
                 $deadline = (Get-Date).AddSeconds(120)
                 while ((Get-Date) -lt $deadline -and -not ((Read-Log) -match $rx)) { Start-Sleep -Milliseconds 500 }
                 if (-not ((Read-Log) -match $rx)) { throw "log never matched '$rx'" }
+            }
+            'ingame' {
+                # Get from the main menu into the world. Taps Space (skips intros, picks Continue, skips the
+                # loading screen) only until DS2Fix logs 'HUD: in world', then stops: Space in the world is jump.
+                # If the save opens on a cutscene, taps Space until the gameplay camera is back (max 30 s).
+                # A missing game process just means wait: Steam starts the exe twice.
+                function New-Lines { $t = Read-Log; if ($script:logMark -le $t.Length) { $t.Substring($script:logMark) } else { $t } }
+                $script:logMark = 0
+                $deadline = (Get-Date).AddSeconds(120)
+                while (-not ((Read-Log) -match 'HUD: in world')) {
+                    if ((Get-Date) -gt $deadline) { throw "never got into the world (no 'HUD: in world' in the log)" }
+                    if (Get-Game) { try { Send-Key 'Space' } catch { } }
+                    Start-Sleep -Milliseconds 1500
+                }
+                $t = Read-Log; $script:logMark = $t.LastIndexOf('HUD: in world')
+                Start-Sleep -Seconds 3
+                $cut = (Get-Date).AddSeconds(30)
+                while ((New-Lines) -match 'cinematic camera' -and -not ((New-Lines) -match 'gameplay camera') -and (Get-Date) -lt $cut) {
+                    try { Send-Key 'Space' } catch { }
+                    Start-Sleep -Milliseconds 1500
+                }
+                Write-Host 'in world'
+                Start-Sleep -Seconds 1
             }
             'close' {
                 $p = Get-Game

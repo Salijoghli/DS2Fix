@@ -36,7 +36,7 @@ $required = @(
     'Borderless: game window .* created',
     'D3D9: device created .* windowed',
     'Menu: ready',
-    'WorldMap: hooked at',
+    'WorldMap: installed',
     'DamageNumbers: guard damagenumbers\.addDamageIndicator',
     'DamageNumbers: guard damagenumbers\.AttachMovie',
     'DamageNumbers: guard damagenumbers\._parent',
@@ -45,6 +45,7 @@ $required = @(
     'FrameLimiter: loading -> gameplay',
     'IntroVideos: installed',
     'RadialMenu: installed',
+    'GearScroll: installed',
     'FOV: ',
     'HUD: hooked at'
 ) + $Expect
