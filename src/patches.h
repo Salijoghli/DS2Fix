@@ -115,6 +115,13 @@ inline constexpr PatchSpec kGfxInvoke{
     "gfx.Invoke", "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 4C 8B 11", 0, 0xB9F088, 0};
 inline constexpr PatchSpec kGfxSetVariable{
     "gfx.SetVariable", "48 8B C4 55 48 8B EC 48 83 EC 70 48 C7 45 D8 FE FF FF FF", 0, 0xB9DA40, 0};
+// Scaleform GFx::MovieImpl::SetViewport(movie, const Viewport*) (vtable 0x141678978 slot 0x50). Every UIFlashControl
+// draw (0x140A0458C) calls it each frame with the control's screen rectangle in pixels; the movie is fitted (ShowAll)
+// into that rectangle and clipped to it.
+inline constexpr PatchSpec kGfxSetViewport{
+    "gfx.SetViewport",
+    "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 54 41 56 41 57 48 81 EC 80 00 00 00", 0, 0xA202D0,
+    0};
 
 // Active gear (the item middle click uses; top-right HUD icon). Member functions of the gear owner, bound to
 // script as getActiveGear / getGearByHotKey / canSetActiveGear; kSetActiveGear is the setter behind script
@@ -153,7 +160,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
                                  kGameTick,       kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
-                                 kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGetActiveGear,
+                                 kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind};
 }  // namespace patches
