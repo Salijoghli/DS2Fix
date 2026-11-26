@@ -42,7 +42,8 @@ $required = @(
     'DamageNumbers: guard damagenumbers\.evict',
     'FrameLimiter: hooked at',
     'FrameLimiter: loading -> gameplay',
-    'IntroVideos: installed'
+    'IntroVideos: installed',
+    'FOV: '
 ) + $Expect
 
 # Lines that mean something is wrong. Matched case-sensitively, so "Crash logger installed" doesn't trip "CRASH:".

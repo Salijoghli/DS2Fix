@@ -80,6 +80,8 @@ TEST_CASE("the shipped DS2Fix.ini parses cleanly") {
     CHECK(config::GetFloat(L"WorldMap", L"Scale", 0.f) == doctest::Approx(1.0f));
     CHECK(config::GetFloat(L"WorldMap", L"DefaultScale", 0.f) == doctest::Approx(1.0f));
     CHECK(config::GetBool(L"WorldMap", L"RememberScale", false));
+    CHECK(config::GetFloat(L"FOV", L"Scale", 0.f) == doctest::Approx(1.0f));
+    CHECK(config::GetBool(L"FOV", L"SkipCutscenes", false));
     CHECK(config::GetBool(L"Borderless", L"Enabled", false));
     CHECK(config::GetFloat(L"FrameLimiter", L"MaxFps", -1.f) == doctest::Approx(0.0f));
     CHECK(config::GetString(L"IntroVideos", L"Mode") == L"Skip");
