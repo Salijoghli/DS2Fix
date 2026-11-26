@@ -1,0 +1,102 @@
+#include "d3d9hook.h"
+
+#include <windows.h>
+#include <d3d9.h>
+
+#include "iat.h"
+#include "log.h"
+
+namespace d3d9hook {
+namespace {
+using Direct3DCreate9_t = IDirect3D9*(WINAPI*)(UINT);
+using CreateDevice_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*,
+                                                   IDirect3DDevice9**);
+using Reset_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
+using Present_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
+
+constexpr int kD3D9CreateDevice = 16;  // IDirect3D9
+constexpr int kDeviceReset = 16;       // IDirect3DDevice9
+constexpr int kDevicePresent = 17;
+
+Direct3DCreate9_t g_Direct3DCreate9;
+CreateDevice_t g_CreateDevice;
+Reset_t g_Reset;
+Present_t g_Present;
+bool g_forceWindowed = false;
+Callbacks g_cb;
+
+void* SwapVtable(void* object, int slot, void* replacement) {
+    void** vtbl = *reinterpret_cast<void***>(object);
+    void* original = vtbl[slot];
+    if (original == replacement) return nullptr;
+    DWORD old;
+    VirtualProtect(&vtbl[slot], sizeof(void*), PAGE_READWRITE, &old);
+    vtbl[slot] = replacement;
+    VirtualProtect(&vtbl[slot], sizeof(void*), old, &old);
+    return original;
+}
+
+// Returns true if the game asked for exclusive fullscreen.
+bool MakeWindowed(D3DPRESENT_PARAMETERS* pp) {
+    bool wasFullscreen = !pp->Windowed;
+    pp->Windowed = TRUE;
+    pp->FullScreen_RefreshRateInHz = 0;  // must be 0 when windowed
+    return wasFullscreen;
+}
+
+HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* pp) {
+    bool fs = g_forceWindowed && pp && MakeWindowed(pp);
+    if (g_cb.onBeforeReset) g_cb.onBeforeReset();
+    HRESULT hr = g_Reset(device, pp);
+    if (pp)
+        logger::Info("D3D9: device reset {}x{} {} -> {:#x}", pp->BackBufferWidth, pp->BackBufferHeight,
+                     std::string(g_forceWindowed ? (fs ? "windowed (game asked for fullscreen)" : "windowed")
+                                                 : (pp->Windowed ? "windowed" : "fullscreen")),
+                     static_cast<uint32_t>(hr));
+    if (SUCCEEDED(hr) && g_cb.onAfterReset) g_cb.onAfterReset(device);
+    return hr;
+}
+
+HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* src, const RECT* dst, HWND wnd,
+                                      const RGNDATA* dirty) {
+    if (g_cb.onPresent) g_cb.onPresent(device);
+    return g_Present(device, src, dst, wnd, dirty);
+}
+
+HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEVTYPE type, HWND focus, DWORD flags,
+                                           D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** out) {
+    bool fs = g_forceWindowed && pp && MakeWindowed(pp);
+    HRESULT hr = g_CreateDevice(d3d, adapter, type, focus, flags, pp, out);
+    if (pp)
+        logger::Info("D3D9: device created {}x{} {} -> {:#x}", pp->BackBufferWidth, pp->BackBufferHeight,
+                     std::string(g_forceWindowed ? (fs ? "windowed (game asked for fullscreen)" : "windowed (game asked for windowed)")
+                                                 : (pp->Windowed ? "windowed" : "fullscreen")),
+                     static_cast<uint32_t>(hr));
+    if (SUCCEEDED(hr) && out && *out) {
+        if (auto o = SwapVtable(*out, kDeviceReset, reinterpret_cast<void*>(&HookReset))) g_Reset = reinterpret_cast<Reset_t>(o);
+        if (auto o = SwapVtable(*out, kDevicePresent, reinterpret_cast<void*>(&HookPresent)))
+            g_Present = reinterpret_cast<Present_t>(o);
+        HWND window = pp && pp->hDeviceWindow ? pp->hDeviceWindow : focus;
+        if (g_cb.onDeviceCreated) g_cb.onDeviceCreated(*out, window);
+    }
+    return hr;
+}
+
+IDirect3D9* WINAPI HookDirect3DCreate9(UINT sdk) {
+    IDirect3D9* d3d = g_Direct3DCreate9(sdk);
+    if (d3d)
+        if (auto o = SwapVtable(d3d, kD3D9CreateDevice, reinterpret_cast<void*>(&HookCreateDevice)))
+            g_CreateDevice = reinterpret_cast<CreateDevice_t>(o);
+    return d3d;
+}
+}  // namespace
+
+void InstallEarly() {
+    g_Direct3DCreate9 =
+        reinterpret_cast<Direct3DCreate9_t>(iat::Hook("d3d9.dll", "Direct3DCreate9", reinterpret_cast<void*>(&HookDirect3DCreate9)));
+    logger::Write(g_Direct3DCreate9 ? "D3D9: hooks installed" : "D3D9: import d3d9.dll!Direct3DCreate9 not found");
+}
+
+void SetForceWindowed(bool on) { g_forceWindowed = on; }
+void SetCallbacks(const Callbacks& cb) { g_cb = cb; }
+}  // namespace d3d9hook

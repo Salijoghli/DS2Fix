@@ -1,0 +1,21 @@
+#pragma once
+// Blocks the game's input while the DS2Fix menu is open and hands the mouse to the menu. The game reads mouse
+// and keyboard through Raw Input (exe import of GetRawInputData) and pads through XInput (XInputGetState).
+// DirectInput is wrapped too (we are the game's dinput8.dll), though this build of the game doesn't use it.
+
+struct IUnknown;
+
+namespace input {
+void InstallEarly();                 // Raw Input and XInput import hooks
+void WrapDirectInput(void* dinput);  // called by the dinput8 proxy with the IDirectInput8 it returns
+void SetBlocked(bool blocked);
+bool Blocked();
+
+// Mouse input captured from the game's raw input while blocked (it registers raw input without legacy
+// messages, so the window gets no WM_MOUSEMOVE). Returns the movement since the last call and the current button state.
+struct MouseInput {
+    long dx = 0, dy = 0, wheel = 0;
+    bool buttons[3] = {};
+};
+MouseInput TakeMouse();
+}  // namespace input

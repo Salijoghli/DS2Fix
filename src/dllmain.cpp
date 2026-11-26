@@ -3,6 +3,9 @@
 
 #include "config.h"
 #include "crashlog.h"
+#include "d3d9hook.h"
+#include "input.h"
+#include "menu/menu.h"
 #include "fixes/borderless.h"
 #include "fixes/damagenumbers.h"
 #include "fixes/fov.h"
@@ -43,7 +46,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
 
         // Import-table hooks must be in place before the game creates its window, D3D9 device and first video, so they're
         // installed here, synchronously. They only rewrite pointers, which is safe under the loader lock.
-        fixes::borderless::Install();
+        fixes::borderless::Install();      // window hooks; asks d3d9hook for a windowed device
+        d3d9hook::InstallEarly();          // Direct3DCreate9 -> CreateDevice/Reset/Present
+        input::InstallEarly();             // XInput; DirectInput is wrapped by the dinput8 proxy
+        menu::InstallEarly();              // overlay draws at Present
         fixes::introvideos::InstallEarly();
 
         if (HANDLE t = CreateThread(nullptr, 0, InitHooks, nullptr, 0, nullptr)) CloseHandle(t);

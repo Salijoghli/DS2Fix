@@ -17,6 +17,20 @@ FetchContent_Declare(safetyhook
     GIT_TAG v0.6.4)
 FetchContent_MakeAvailable(safetyhook)
 
+FetchContent_Declare(imgui
+    GIT_REPOSITORY https://github.com/ocornut/imgui.git
+    GIT_TAG v1.91.9)
+FetchContent_MakeAvailable(imgui)
+add_library(imgui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_dx9.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp)
+target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR})
+target_compile_definitions(imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
+
 # Code with no game/hook dependencies, shared by the DLL, tests and tools.
 add_library(ds2fix_core STATIC
     src/pattern.cpp
@@ -31,6 +45,10 @@ add_library(DS2Fix SHARED
     src/proxy.cpp
     src/memory.cpp
     src/iat.cpp
+    src/d3d9hook.cpp
+    src/input.cpp
+    src/settings.cpp
+    src/menu/menu.cpp
     src/crashlog.cpp
     src/fixes/worldmap.cpp
     src/fixes/damagenumbers.cpp
@@ -40,7 +58,7 @@ add_library(DS2Fix SHARED
     src/fixes/fov.cpp
     src/fixes/hud.cpp
     src/dinput8.def)
-target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook dbghelp psapi)
+target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")
 
 if(DS2FIX_BUILD_TOOLS)
@@ -59,7 +77,10 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_pattern.cpp
         tests/test_patches.cpp
         tests/test_config.cpp
-        tests/test_borderless.cpp)
+        tests/test_borderless.cpp
+        tests/test_settings.cpp
+        tests/stubs.cpp
+        src/settings.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)
     target_compile_definitions(ds2fix_tests PRIVATE DS2FIX_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME unit COMMAND ds2fix_tests)
