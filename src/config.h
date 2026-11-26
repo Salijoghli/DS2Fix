@@ -14,7 +14,13 @@ float GetFloat(const wchar_t* section, const wchar_t* key, float def);
 int GetInt(const wchar_t* section, const wchar_t* key, int def);
 int GetKey(const wchar_t* section, const wchar_t* key, int def);  // key name (PageDown, F5, A, Numpad3) or 0x22
 void SetFloat(const wchar_t* section, const wchar_t* key, float value);
+void SetBool(const wchar_t* section, const wchar_t* key, bool value);
+void SetInt(const wchar_t* section, const wchar_t* key, int value);
+void SetKey(const wchar_t* section, const wchar_t* key, int vk);  // writes the key name, e.g. PageDown
+void SetString(const wchar_t* section, const wchar_t* key, const std::wstring& value);
 
 // Key name or "0x.." hex virtual-key code -> virtual-key code.
 std::optional<int> ParseKey(const std::wstring& s);
+// Virtual-key code -> the name ParseKey accepts (PageDown, F5, A, 0x2C for unnamed keys). Empty for 0.
+std::wstring KeyName(int vk);
 }  // namespace config
