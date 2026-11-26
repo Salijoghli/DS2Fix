@@ -18,6 +18,9 @@
 // lower the live limit while numbers are long, keeping the total digit count at normal levels, and show an
 // overflowed value as 2147483647. Reproduced with [Test] ForceDamage = 2000000000 and the guard off.
 
+// Always on: it only acts when the game was about to crash. [Test] DisableCrashGuard = 1 turns it off, to
+// reproduce the crashes (developer only, not in the shipped ini).
+//
 // Test mode: [Test] FailDamageNumbers = N makes every Nth addDamageIndicator result "undefined", which is
 // exactly the state the real crash needs. With the guard off the game should crash; with it on it must not.
 
@@ -37,7 +40,6 @@
 
 namespace fixes::damagenumbers {
 namespace {
-constexpr const wchar_t* kSection = L"DamageNumbers";
 
 struct Guard {
     const PatchSpec& spec;
@@ -170,10 +172,8 @@ void OnValue(safetyhook::Context& ctx) {
 }
 }  // namespace
 
-void Reload() { g_guardOn = config::GetBool(kSection, L"Enabled", true); }
-
 void Install() {
-    g_guardOn = config::GetBool(kSection, L"Enabled", true);
+    g_guardOn = !config::GetBool(L"Test", L"DisableCrashGuard", false);
     uintptr_t evictStep = memory::Resolve(patches::kDmgEvictStep);
     if (uintptr_t at = evictStep ? memory::Resolve(patches::kDmgAfterEvict) : 0) {
         g_evictPath = evictStep;
@@ -188,7 +188,7 @@ void Install() {
     g_forceValue = config::GetInt(L"Test", L"ForceDamage", 0);
     g_forceOn = g_forceValue != 0;
     // Guards are always installed so the menu can switch them on and off; Enabled is checked at runtime.
-    if (!g_guardOn) logger::Write("DamageNumbers: guard disabled in ini");
+    if (!g_guardOn) logger::Write("DamageNumbers TEST MODE: crash guard disabled");
     if (g_failEvery)
         logger::Info("DamageNumbers TEST MODE: failing every {} damage number(s), guard {}", g_failEvery,
                      g_guardOn ? "ON" : "OFF (expect a crash)");

@@ -2,7 +2,6 @@
 
 #include <cstring>
 
-#include "fixes/damagenumbers.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
@@ -80,9 +79,6 @@ std::vector<Setting> Build() {
          nullptr, nullptr, {}, true});
 
     // ---- Stability
-    add({"Stability", L"DamageNumbers", L"Enabled", "Damage numbers crash guard",
-         "Blocks the likely cause of the crash with damage display on.", K::Bool, 1, 0, 0, nullptr, nullptr, {}, false,
-         fixes::damagenumbers::Reload});
     add({"Stability", L"CrashLog", L"Enabled", "Crash log", "Writes the crash location and a dump if the game crashes.", K::Bool,
          1, 0, 0, nullptr, nullptr, {}, true});
 
