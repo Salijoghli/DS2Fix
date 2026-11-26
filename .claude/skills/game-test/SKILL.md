@@ -35,13 +35,14 @@ alongside it; that launches the game a second time for nothing.
 The steps are in the header of `tools/play.ps1`: `key:`, `hold:<key>:<ms>`, `wheel:<n>`, `mmid`,
 `mmove:`, `drag:`, `mclick`, `click:`, `wait:`, `shot:<name>`, `waitlog:<regex>`, `close`. Always end with `close`.
 
-Useful in-game keys (the user's bindings, from `%LOCALAPPDATA%\Darksiders2\controls.dcon`):
+Useful in-game keys (the user's bindings, from `%LOCALAPPDATA%\Darksiders2\controls.dcon`). Ask the user rather
+than guess a key from one test run:
 
 | Key | Action |
 |---|---|
 | W A S D / arrows | move (on the world map: pan) |
 | Space | jump; in menus: confirm/skip; on the map screen: toggle the overworld map |
-| Z | map screen (Quest tab) |
+| O | the game menu: every tab (character, items, skills, map, ...) lives there; switch tabs to reach the map |
 | Tab | radial menu (gear/abilities wheel); on the map screen: quest display |
 | Escape | back / pause menu |
 | middle click | use the active gear |
@@ -50,7 +51,7 @@ Useful in-game keys (the user's bindings, from `%LOCALAPPDATA%\Darksiders2\contr
 Example: test the world map.
 
 ```
-powershell -ExecutionPolicy Bypass -File tools/play.ps1 "launch; waitlog:Menu: ready; ingame; key:Z; wait:2.5; shot:map_0; wheel:-3; wait:1; shot:map_1; hold:W:600; wait:0.5; shot:map_2; key:Escape; wait:1.5; close"
+powershell -ExecutionPolicy Bypass -File tools/play.ps1 "launch; waitlog:Menu: ready; ingame; key:O; waitlog:WorldMap: opened; wait:1; shot:map_0; wheel:-3; wait:1; shot:map_1; hold:W:600; wait:0.5; shot:map_2; key:Escape; wait:1.5; close"
 ```
 
 Use a 300000 ms timeout on the Bash call. If the user interrupts or says the test misbehaves, stop at once:
