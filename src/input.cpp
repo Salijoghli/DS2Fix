@@ -98,10 +98,58 @@ void (*g_keyFilters[4])(RAWKEYBOARD&) = {};
 void (*g_padFilter)(DWORD, WORD&) = nullptr;
 void (*g_mouseFilter)(RAWMOUSE&) = nullptr;
 
+using RegisterRawInputDevices_t = BOOL(WINAPI*)(PCRAWINPUTDEVICE, UINT, UINT);
+RegisterRawInputDevices_t g_RegisterRawInputDevices;
+
+// The game registers keyboard and mouse with RIDEV_NOHOTKEYS (Windows key disabled while it has focus) and
+// RIDEV_INPUTSINK (input keeps arriving while another window has focus). DS2Fix clears NOHOTKEYS, so the Windows
+// key works; INPUTSINK stays (without it, key releases made after switching away would be lost and keys could
+// stick), and the input is dropped below while the game isn't the active window instead.
+BOOL WINAPI HookRegisterRawInputDevices(PCRAWINPUTDEVICE devices, UINT count, UINT size) {
+    RAWINPUTDEVICE copy[8];
+    if (!devices || count == 0 || count > 8 || size != sizeof(RAWINPUTDEVICE))
+        return g_RegisterRawInputDevices(devices, count, size);
+    for (UINT i = 0; i < count; ++i) {
+        copy[i] = devices[i];
+        logger::Info("Input: game registers raw input usage {:#x}/{:#x}, flags {:#x}", devices[i].usUsagePage,
+                     devices[i].usUsage, devices[i].dwFlags);
+        copy[i].dwFlags &= ~static_cast<DWORD>(RIDEV_NOHOTKEYS);
+    }
+    return g_RegisterRawInputDevices(copy, count, size);
+}
+
+// True while one of the game's windows is the active (foreground) window.
+bool GameActive() {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    return pid == GetCurrentProcessId();
+}
+
+// Removes presses, movement and the wheel from a raw input event, keeping releases (so nothing stays held).
+void KeepReleasesOnly(RAWINPUT* in) {
+    if (in->header.dwType == RIM_TYPEMOUSE) {
+        auto& m = in->data.mouse;
+        m.lLastX = m.lLastY = 0;
+        m.usButtonFlags &= RI_MOUSE_LEFT_BUTTON_UP | RI_MOUSE_RIGHT_BUTTON_UP | RI_MOUSE_MIDDLE_BUTTON_UP |
+                           RI_MOUSE_BUTTON_4_UP | RI_MOUSE_BUTTON_5_UP;
+        m.usButtonData = 0;
+    } else if (in->header.dwType == RIM_TYPEKEYBOARD) {
+        auto& k = in->data.keyboard;
+        if (!(k.Flags & RI_KEY_BREAK)) {
+            k.VKey = 0xFF;
+            k.MakeCode = 0;
+        }
+    }
+}
+
 UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT header) {
     UINT r = g_GetRawInputData(h, cmd, data, size, header);
     if (cmd != RID_INPUT || !data || r == static_cast<UINT>(-1)) return r;
     auto* in = static_cast<RAWINPUT*>(data);
+    if (!GameActive()) {  // typing or using the mouse in another window: the game sees only releases
+        KeepReleasesOnly(in);
+        return r;
+    }
     if (in->header.dwType == RIM_TYPEMOUSE && !(in->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
         g_totalX += in->data.mouse.lLastX;
         g_totalY += in->data.mouse.lLastY;
@@ -143,6 +191,10 @@ UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, 
 
 DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
     DWORD r = g_XInputGetState(user, state);
+    if (r == ERROR_SUCCESS && state && !GameActive()) {  // another window is active: the pad looks idle
+        std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
+        return r;
+    }
     if (g_padFilter && !g_blocked && r == ERROR_SUCCESS && state) g_padFilter(user, state->Gamepad.wButtons);
     if (g_blocked && r == ERROR_SUCCESS && state) std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
     return r;
@@ -153,6 +205,9 @@ void InstallEarly() {
     g_GetRawInputData = reinterpret_cast<GetRawInputData_t>(
         iat::Hook("USER32.dll", "GetRawInputData", reinterpret_cast<void*>(&HookGetRawInputData)));
     if (!g_GetRawInputData) logger::Write("Input: import USER32.dll!GetRawInputData not found");
+    g_RegisterRawInputDevices = reinterpret_cast<RegisterRawInputDevices_t>(
+        iat::Hook("USER32.dll", "RegisterRawInputDevices", reinterpret_cast<void*>(&HookRegisterRawInputDevices)));
+    if (!g_RegisterRawInputDevices) logger::Write("Input: import USER32.dll!RegisterRawInputDevices not found");
     // The exe imports XInputGetState by ordinal (#2), not by name.
     g_XInputGetState = reinterpret_cast<XInputGetState_t>(
         iat::Hook("XINPUT1_3.dll", "XInputGetState", reinterpret_cast<void*>(&HookXInputGetState), 2));
