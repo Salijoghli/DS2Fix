@@ -15,6 +15,7 @@ No game files are modified. To uninstall, delete `dinput8.dll` and `DS2Fix.ini`.
 | Borderless fullscreen | Working | Forces a borderless window covering the monitor, and a windowed Direct3D 9 device (the game renders with D3D9) so it never takes exclusive fullscreen. Hooks the exe's imports (no patterns). `[Borderless]`. |
 | Intro videos | Working (Skip) | Skips the studio logo videos at startup (`Mode = Skip`), or lets a key skip each one (`Mode = Key`, default Space). Cutscenes untouched. `[IntroVideos]`. |
 | Field of view | Working | Widens the gameplay camera (`[FOV] Scale`, tangent-scaled so the game's own zooms stay intact). Cinematic cameras keep their framing (`SkipCutscenes`). Verified by in-game screenshots at 1.0 vs 1.4. |
+| HUD | Working (partly verified) | Hide the whole HUD (`[HUD] HideAll`, or the toggle key, default **H**) via the game's own hide-UI flag; menus and key pop-ups stay. Hide individual parts: minimap, button prompts, boss health, combo counter, souls, reticle. Verified in game: toggle key and minimap; the other parts use the same code but weren't on screen to check. |
 | High-FPS menu/loading freeze | Working | Loading screens and pause menus are always held at 60 FPS (not configurable; it is the fix). Gameplay stays uncapped unless `[FrameLimiter] MaxFps` is set. State changes and measured FPS are logged. |
 
 ## Install
