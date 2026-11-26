@@ -20,6 +20,9 @@
 //
 // Byte +0x10 of the map object is 0 when it renders the full map; the hooks act only then, so the minimap is
 // untouched. The zoom is kept for the session.
+//
+// A right click on the map places a waypoint there (a red quest-style marker, see waypoint.cpp); a right click
+// elsewhere moves it, a right click on the marker removes it.
 
 #include "fixes/worldmap.h"
 
@@ -32,6 +35,7 @@
 #include <safetyhook.hpp>
 
 #include "fixes/framelimiter.h"
+#include "fixes/waypoint.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -46,6 +50,7 @@ constexpr float kWheelStep = 1.15f;  // zoom factor per wheel notch
 constexpr float kPanSpeed = 0.35f;   // visible map widths per second
 constexpr float kGlideRate = 20.0f;  // click glide speed (higher = faster)
 constexpr float kStageW = 1280, kStageH = 720;  // the map screen movie's stage
+constexpr double kWaypointHit = 20;  // right click this close to the waypoint (stage pixels) removes it
 
 SafetyHookMid g_zoomHook, g_centerHook;
 std::atomic<float> g_scale{1.0f};
@@ -54,6 +59,7 @@ std::atomic<bool> g_glide{false};           // gliding the center to a clicked p
 std::atomic<float> g_targetX{0}, g_targetY{0};
 std::atomic<float> g_view[4] = {};          // last visible world rect (min x, min y, max x, max y)
 std::atomic<void*> g_mapMovie{nullptr};     // the map screen movie root (ChronicleMenu_Quest)
+std::atomic<void*> g_mapObject{nullptr};    // the map object last seen rendering the full map
 bool g_travel = false;                      // game thread: press Enter once the glide has arrived
 ULONGLONG g_travelAt = 0;                   // game thread: when the double click happened
 ULONGLONG g_arrivedAt = 0;                  // game thread: when the glide arrived (0 = still moving)
@@ -75,6 +81,7 @@ void OnMapCenter(safetyhook::Context& ctx) {
     float dt = last ? std::min((now - last) / 1000.0f, 0.1f) : 0;
     last = now;
     auto obj = reinterpret_cast<uint8_t*>(ctx.rdi);
+    g_mapObject.store(obj, std::memory_order_relaxed);
     auto& cx = *reinterpret_cast<float*>(obj + 0x1C0);
     auto& cy = *reinterpret_cast<float*>(obj + 0x1C4);
     auto view = reinterpret_cast<const float*>(obj + 0x17C);  // from the previous frame
@@ -169,6 +176,46 @@ void PollClick() {
 
 bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
+// A right click (press and release without dragging) on the map places the waypoint at the clicked point, or
+// moves it there; a right click on the waypoint removes it.
+void PollRightClick() {
+    static bool wasDown = false;
+    static double downX = 0, downY = 0;
+    static ULONGLONG downAt = 0;
+    void* movie = g_mapMovie;
+    bool down = Down(VK_RBUTTON);
+    double mx = 0, my = 0;
+    bool have = movie && gfx::GetNumber(movie, "_root._xmouse", mx) && gfx::GetNumber(movie, "_root._ymouse", my);
+    if (down && !wasDown) {
+        downX = mx;
+        downY = my;
+        downAt = GetTickCount64();
+    } else if (!down && wasDown && have) {
+        bool click = std::abs(mx - downX) < 8 && std::abs(my - downY) < 8 && GetTickCount64() - downAt < 400;
+        float x0 = g_view[0], y0 = g_view[1], x1 = g_view[2], y1 = g_view[3];
+        void* map = g_mapObject;
+        if (click && map && OnMapArea(mx, my) && x1 > x0 && y1 > y0) {
+            void* wpMap = nullptr;
+            float wx = 0, wy = 0;
+            bool onMarker = false;
+            if (waypoint::Get(wpMap, wx, wy) && wpMap == map) {
+                double sx = (wx - x0) / (x1 - x0) * kStageW, sy = (y1 - wy) / (y1 - y0) * kStageH;
+                onMarker = std::hypot(sx - mx, sy - my) < kWaypointHit;
+            }
+            if (onMarker) {
+                waypoint::Clear();
+                logger::Write("WorldMap: waypoint removed");
+            } else {
+                float x = x0 + static_cast<float>(mx / kStageW) * (x1 - x0);
+                float y = y1 - static_cast<float>(my / kStageH) * (y1 - y0);
+                waypoint::Set(map, x, y);
+                logger::Info("WorldMap: waypoint set at ({:.0f}, {:.0f})", x, y);
+            }
+        }
+    }
+    wasDown = down;
+}
+
 bool PanKey(USHORT vk) {
     return vk == 'W' || vk == 'A' || vk == 'S' || vk == 'D' || vk == VK_UP || vk == VK_DOWN || vk == VK_LEFT ||
            vk == VK_RIGHT;
@@ -230,6 +277,7 @@ void OnTick() {
         g_pendY = g_pendY + y * step;
     }
     PollClick();
+    PollRightClick();
     // Arrived (or the game stopped the glide short, e.g. at the map's edge): give the game a moment to select the
     // point under the rectangle, then fast travel.
     if (g_travel && (!g_glide || now - g_travelAt > 1500)) {
