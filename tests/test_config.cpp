@@ -87,6 +87,7 @@ TEST_CASE("the shipped DS2Fix.ini parses cleanly") {
     CHECK(config::GetBool(L"DamageNumbers", L"Enabled", false));
     CHECK(config::GetBool(L"CrashLog", L"Enabled", false));
     CHECK(config::GetInt(L"Test", L"FailDamageNumbers", -1) == 0);
+    CHECK(config::GetInt(L"Test", L"ForceDamage", -1) == 0);
 }
 
 TEST_CASE("SetFloat round-trips") {
