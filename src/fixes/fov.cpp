@@ -63,6 +63,7 @@ bool IsCinematic(uintptr_t world) {
 
 float __fastcall GetFovDetour(void* world) {
     float f = g_hook.call<float>(world);
+    if (g_scale == 1.0f) return f;  // game default
     // Log the first value once a camera exists (without one the engine returns a 20 deg fallback).
     if (!g_loggedFirst.load() && *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(world) + 0x1D8) &&
         !g_loggedFirst.exchange(true))
@@ -79,16 +80,17 @@ float __fastcall GetFovDetour(void* world) {
     float t = std::tan(f * 0.5f * kDegToRad) * g_scale;
     return std::clamp(2.0f * std::atan(t) / kDegToRad, 1.0f, 150.0f);
 }
+void LoadSettings() {
+    g_scale = std::clamp(config::GetFloat(kSection, L"Scale", 1.0f), 0.5f, 2.5f);
+    g_skipCutscenes = config::GetBool(kSection, L"SkipCutscenes", true);
+}
 }  // namespace
 
+void Reload() { LoadSettings(); }
+
 void Install() {
-    g_scale = config::GetFloat(kSection, L"Scale", 1.0f);
-    g_skipCutscenes = config::GetBool(kSection, L"SkipCutscenes", true);
-    g_scale = std::clamp(g_scale, 0.5f, 2.5f);
-    if (g_scale == 1.0f) {
-        logger::Write("FOV: Scale = 1.0, game default");
-        return;
-    }
+    // Always hooked (pass-through at Scale = 1.0) so the menu can change the FOV live.
+    LoadSettings();
     uintptr_t at = memory::Resolve(patches::kWorldGetFov);
     if (!at) {
         logger::Write("FOV: NOT applied");

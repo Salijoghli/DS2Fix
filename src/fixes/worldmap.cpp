@@ -79,19 +79,24 @@ void InputThread() {
         }
     }
 }
-}  // namespace
-
-void Install() {
-    if (!config::GetBool(kSection, L"Enabled", true)) {
-        logger::Info("WorldMap: disabled in ini");
-        return;
-    }
+void LoadSettings() {
     g_default = config::GetFloat(kSection, L"DefaultScale", 1.0f);
     g_remember = config::GetBool(kSection, L"RememberScale", true);
     g_scale = std::clamp(config::GetFloat(kSection, L"Scale", g_default), kMinScale, kMaxScale);
     g_keyOut = config::GetKey(kSection, L"ZoomOutKey", VK_NEXT);
     g_keyIn = config::GetKey(kSection, L"ZoomInKey", VK_PRIOR);
     g_keyReset = config::GetKey(kSection, L"ResetKey", VK_HOME);
+}
+}  // namespace
+
+void Reload() { LoadSettings(); }
+
+void Install() {
+    if (!config::GetBool(kSection, L"Enabled", true)) {
+        logger::Info("WorldMap: disabled in ini");
+        return;
+    }
+    LoadSettings();
 
     // movss xmm6,[rax+18] ; mulss xmm6,[rax+14] ; <hook> movss xmm7,[rax+50] ; movaps xmm9,xmm7
     uintptr_t addr = memory::Resolve(patches::kWorldMapZoom);
