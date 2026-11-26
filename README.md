@@ -22,13 +22,28 @@ Copy `dinput8.dll` and `DS2Fix.ini` next to `Darksiders2.exe`.
 ## Build
 
 Requires Visual Studio 2022 Build Tools (C++ workload, includes CMake and Ninja). Dependencies
-([safetyhook](https://github.com/cursey/safetyhook) and Zydis) are fetched by CMake.
+([safetyhook](https://github.com/cursey/safetyhook), Zydis, doctest) are fetched by CMake.
 
 ```
-build.bat
+build.bat [path\to\Darksiders2.exe]
 ```
 
-Output: `build/dinput8.dll`.
+This builds `build/dinput8.dll`, runs the unit tests, and runs the patch check against the game exe
+(default: the Steam install path). Any failure stops the script with a non-zero exit code.
+
+## Testing
+
+| Check | Where | What it catches |
+|---|---|---|
+| Unit tests (`ds2fix_tests`) | `build.bat` and GitHub Actions | Pattern parsing/scanning, ini parsing, a malformed or overlapping patch table |
+| Patch check (`patchcheck`) | `build.bat` (needs the game exe, so not on CI) | A pattern that no longer matches or matches twice, a hook at the wrong address, a skip target that isn't an instruction boundary or leaves the function |
+| Fault injection (`[Test] FailDamageNumbers`) | In game, manual | Simulates the failure behind the damage display crash, so the guard can be tested without waiting for the real bug |
+
+All hook locations live in `src/patches.h`. Fix code resolves them from there, and `patchcheck` verifies the
+same table, so the two can't drift apart. Add new hooks to that table.
+
+GitHub Actions builds and tests every push. Pushing a tag like `v0.1.0` also publishes a release with
+`DS2Fix.zip`.
 
 ## How the world map fix works
 
