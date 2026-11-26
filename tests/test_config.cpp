@@ -80,6 +80,9 @@ TEST_CASE("the shipped DS2Fix.ini parses cleanly") {
     CHECK(config::GetFloat(L"WorldMap", L"Scale", 0.f) == doctest::Approx(1.0f));
     CHECK(config::GetFloat(L"WorldMap", L"DefaultScale", 0.f) == doctest::Approx(1.0f));
     CHECK(config::GetBool(L"WorldMap", L"RememberScale", false));
+    CHECK(config::GetBool(L"FrameLimiter", L"Enabled", false));
+    CHECK(config::GetFloat(L"FrameLimiter", L"SafeFps", -1.f) == doctest::Approx(60.0f));
+    CHECK(config::GetFloat(L"FrameLimiter", L"MaxFps", -1.f) == doctest::Approx(0.0f));
     CHECK(config::GetBool(L"DamageNumbers", L"Enabled", false));
     CHECK(config::GetBool(L"CrashLog", L"Enabled", false));
     CHECK(config::GetInt(L"Test", L"FailDamageNumbers", -1) == 0);
