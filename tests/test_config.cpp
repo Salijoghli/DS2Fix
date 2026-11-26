@@ -74,7 +74,6 @@ TEST_CASE("the shipped DS2Fix.ini parses cleanly") {
     REQUIRE(std::filesystem::exists(ini));
     config::Init(ini.wstring());
     CHECK(config::GetFloat(L"FOV", L"Scale", 0.f) == doctest::Approx(1.0f));
-    CHECK(config::GetBool(L"FOV", L"SkipCutscenes", false));
     CHECK_FALSE(config::GetBool(L"HUD", L"HideAll", true));
     CHECK(config::GetKey(L"HUD", L"ToggleKey", 0) == 'H');
     for (auto k : {L"HideMinimap", L"HideButtonPrompts", L"HideBossHealth", L"HideComboCounter", L"HideSouls", L"HideReticle"})

@@ -31,7 +31,6 @@ constexpr float kDegToRad = 3.14159265358979f / 180.0f;
 
 SafetyHookInline g_hook;
 float g_scale = 1.0f;
-bool g_skipCutscenes = true;
 void** g_attachObjClass = nullptr;  // address of the global holding the class meta pointer
 void** g_animClass = nullptr;
 
@@ -69,20 +68,18 @@ float __fastcall GetFovDetour(void* world) {
         !g_loggedFirst.exchange(true))
         logger::Info("FOV: game camera FOV {:.1f} deg, scaling x{:.2f}", f, g_scale);
 
-    if (g_skipCutscenes) {
-        bool cine = IsCinematic(reinterpret_cast<uintptr_t>(world));
-        if (cine != g_inCinematic) {
-            g_inCinematic = cine;
-            logger::Write(cine ? "FOV: cinematic camera, FOV left unchanged" : "FOV: gameplay camera, scaling again");
-        }
-        if (cine) return f;
+    // Cutscenes always keep their original framing.
+    bool cine = IsCinematic(reinterpret_cast<uintptr_t>(world));
+    if (cine != g_inCinematic) {
+        g_inCinematic = cine;
+        logger::Write(cine ? "FOV: cinematic camera, FOV left unchanged" : "FOV: gameplay camera, scaling again");
     }
+    if (cine) return f;
     float t = std::tan(f * 0.5f * kDegToRad) * g_scale;
     return std::clamp(2.0f * std::atan(t) / kDegToRad, 1.0f, 150.0f);
 }
 void LoadSettings() {
     g_scale = std::clamp(config::GetFloat(kSection, L"Scale", 1.0f), 0.5f, 2.5f);
-    g_skipCutscenes = config::GetBool(kSection, L"SkipCutscenes", true);
 }
 }  // namespace
 
@@ -98,7 +95,7 @@ void Install() {
     }
     if (uintptr_t r = memory::Resolve(patches::kAttachObjectCamClassRef)) g_attachObjClass = RipGlobal(r);
     if (uintptr_t r = memory::Resolve(patches::kAnimCamClassRef)) g_animClass = RipGlobal(r);
-    if (g_skipCutscenes && (!g_attachObjClass || !g_animClass))
+    if (!g_attachObjClass || !g_animClass)
         logger::Write("FOV: cinematic camera classes not found, cutscenes will be scaled too");
 
     g_hook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&GetFovDetour));
@@ -106,6 +103,6 @@ void Install() {
         logger::Info("FOV: failed to hook {:#x}", at);
         return;
     }
-    logger::Info("FOV: hooked at {:#x}, scale x{:.2f}{}", at, g_scale, std::string(g_skipCutscenes ? ", cutscenes unchanged" : ""));
+    logger::Info("FOV: hooked at {:#x}, scale x{:.2f}, cutscenes unchanged", at, g_scale);
 }
 }  // namespace fixes::fov
