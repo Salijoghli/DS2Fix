@@ -7,6 +7,7 @@
 #include "fixes/damagenumbers.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
+#include "fixes/hud.h"
 #include "fixes/introvideos.h"
 #include "fixes/worldmap.h"
 #include "log.h"
@@ -28,6 +29,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::framelimiter::Install();
     fixes::introvideos::InstallHooks();
     fixes::fov::Install();
+    fixes::hud::Install();
     return 0;
 }
 
