@@ -46,6 +46,7 @@ $required = @(
     'IntroVideos: installed',
     'RadialMenu: installed',
     'GearScroll: installed',
+    'MenuScroll: installed',
     'FOV: ',
     'HUD: hooked at'
 ) + $Expect
