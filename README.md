@@ -9,9 +9,9 @@ No game files are modified. To uninstall, delete `dinput8.dll` and `DS2Fix.ini`.
 
 | Fix | Status | Notes |
 |---|---|---|
-| World map zoom | Working | The full map has no zoom control and shows too little at high resolutions. Hold **Page Down** / **Page Up** on the map to zoom out/in, **Home** to reset. The level is saved to the ini. |
-| Damage-numbers crash | Untested | Guards four unchecked Scaleform calls in the floating damage numbers, so the in-game damage display option can stay on. `[DamageNumbers] CrashGuard`. |
-| Crash logger | Untested | Logs crash address and registers to `DS2Fix.log` and writes `DS2Fix_crash.dmp`. `[General] CrashLog`. |
+| World map zoom | Working | The full map has no zoom control and shows too little at high resolutions. Hold **Page Down** / **Page Up** on the map to zoom out/in, **Home** to reset (keys configurable). The zoom is remembered. |
+| Damage-numbers crash | Untested | Guards four unchecked Scaleform calls in the floating damage numbers, so the in-game damage display option can stay on. `[DamageNumbers] Enabled`. |
+| Crash logger | Untested | Logs crash address and registers to `DS2Fix.log` and writes `DS2Fix_crash.dmp`. `[CrashLog] Enabled`. |
 | High-FPS menu/loading freeze | Researching | |
 
 ## Install

@@ -23,7 +23,12 @@ TEST_CASE("config reads values, comments, hex keys and defaults") {
         "Word = true ; inline comment\n"
         "F = 0.929\n"
         "Key = 0x22\n"
-        "Dec = 34\n");
+        "Named = PageDown\n"
+        "Int = 3\n"
+        "BadBool = maybe\n"
+        "BadFloat = 1.5x\n"
+        "BadInt = three\n"
+        "BadKey = Banana\n");
     CHECK(config::GetBool(L"A", L"On", false));
     CHECK_FALSE(config::GetBool(L"A", L"Off", true));
     CHECK(config::GetBool(L"A", L"Word", false));
@@ -31,9 +36,53 @@ TEST_CASE("config reads values, comments, hex keys and defaults") {
     CHECK(config::GetFloat(L"A", L"F", 1.0f) == doctest::Approx(0.929f));
     CHECK(config::GetFloat(L"A", L"Missing", 1.5f) == doctest::Approx(1.5f));
     CHECK(config::GetKey(L"A", L"Key", 0) == 0x22);
-    CHECK(config::GetKey(L"A", L"Dec", 0) == 34);
+    CHECK(config::GetKey(L"A", L"Named", 0) == VK_NEXT);
+    CHECK(config::GetInt(L"A", L"Int", 0) == 3);
     CHECK(config::GetKey(L"Nope", L"Key", 7) == 7);
+    // invalid values fall back to the default
+    CHECK(config::GetBool(L"A", L"BadBool", true));
+    CHECK(config::GetFloat(L"A", L"BadFloat", 2.0f) == doctest::Approx(2.0f));
+    CHECK(config::GetInt(L"A", L"BadInt", 9) == 9);
+    CHECK(config::GetKey(L"A", L"BadKey", VK_HOME) == VK_HOME);
     std::filesystem::remove(path);
+}
+
+TEST_CASE("ParseKey understands key names and hex codes") {
+    CHECK(config::ParseKey(L"PageUp") == VK_PRIOR);
+    CHECK(config::ParseKey(L"pagedown") == VK_NEXT);  // case-insensitive
+    CHECK(config::ParseKey(L"Home") == VK_HOME);
+    CHECK(config::ParseKey(L"F1") == VK_F1);
+    CHECK(config::ParseKey(L"F12") == VK_F12);
+    CHECK(config::ParseKey(L"a") == 'A');
+    CHECK(config::ParseKey(L"7") == '7');
+    CHECK(config::ParseKey(L"Numpad3") == VK_NUMPAD3);
+    CHECK(config::ParseKey(L"NumpadPlus") == VK_ADD);
+    CHECK(config::ParseKey(L"Mouse4") == VK_XBUTTON1);
+    CHECK(config::ParseKey(L"0x24") == VK_HOME);
+    CHECK(!config::ParseKey(L""));
+    CHECK(!config::ParseKey(L"F0"));
+    CHECK(!config::ParseKey(L"F25"));
+    CHECK(!config::ParseKey(L"F1x"));
+    CHECK(!config::ParseKey(L"Banana"));
+    CHECK(!config::ParseKey(L"0x"));
+    CHECK(!config::ParseKey(L"0x1FF"));
+}
+
+TEST_CASE("the shipped DS2Fix.ini parses cleanly") {
+    // Guards against typos in the default ini: every value must parse to what the code expects.
+    auto ini = std::filesystem::path(DS2FIX_SOURCE_DIR) / "DS2Fix.ini";
+    REQUIRE(std::filesystem::exists(ini));
+    config::Init(ini.wstring());
+    CHECK(config::GetBool(L"WorldMap", L"Enabled", false));
+    CHECK(config::GetKey(L"WorldMap", L"ZoomOutKey", 0) == VK_NEXT);
+    CHECK(config::GetKey(L"WorldMap", L"ZoomInKey", 0) == VK_PRIOR);
+    CHECK(config::GetKey(L"WorldMap", L"ResetKey", 0) == VK_HOME);
+    CHECK(config::GetFloat(L"WorldMap", L"Scale", 0.f) == doctest::Approx(1.0f));
+    CHECK(config::GetFloat(L"WorldMap", L"DefaultScale", 0.f) == doctest::Approx(1.0f));
+    CHECK(config::GetBool(L"WorldMap", L"RememberScale", false));
+    CHECK(config::GetBool(L"DamageNumbers", L"Enabled", false));
+    CHECK(config::GetBool(L"CrashLog", L"Enabled", false));
+    CHECK(config::GetInt(L"Test", L"FailDamageNumbers", -1) == 0);
 }
 
 TEST_CASE("SetFloat round-trips") {
