@@ -153,8 +153,10 @@ void InstallEarly() {
     g_GetRawInputData = reinterpret_cast<GetRawInputData_t>(
         iat::Hook("USER32.dll", "GetRawInputData", reinterpret_cast<void*>(&HookGetRawInputData)));
     if (!g_GetRawInputData) logger::Write("Input: import USER32.dll!GetRawInputData not found");
+    // The exe imports XInputGetState by ordinal (#2), not by name.
     g_XInputGetState = reinterpret_cast<XInputGetState_t>(
-        iat::Hook("XINPUT1_3.dll", "XInputGetState", reinterpret_cast<void*>(&HookXInputGetState)));
+        iat::Hook("XINPUT1_3.dll", "XInputGetState", reinterpret_cast<void*>(&HookXInputGetState), 2));
+    if (!g_XInputGetState) logger::Write("Input: import XINPUT1_3.dll!XInputGetState not found");
 }
 
 void WrapDirectInput(void* dinput) {
