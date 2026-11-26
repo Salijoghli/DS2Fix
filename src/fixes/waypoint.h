@@ -5,6 +5,7 @@
 // it's out of range, so it points the way).
 namespace fixes::waypoint {
 void Install();
+void Reload();  // re-read [Waypoint] Color (menu)
 // The waypoint belongs to one map object (the game's DSMapManager, shared by full map and minimap); a different
 // map object (new area) clears it. Game thread.
 void Set(void* map, float x, float y);

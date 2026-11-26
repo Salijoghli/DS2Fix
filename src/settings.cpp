@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "fixes/fov.h"
+#include "fixes/waypoint.h"
 #include "fixes/gearscroll.h"
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
@@ -15,6 +16,12 @@ using K = Kind;
 std::vector<Setting> Build() {
     std::vector<Setting> s;
     auto add = [&](Setting x) { s.push_back(std::move(x)); };
+
+    // ---- World map
+    add({"World Map", L"Waypoint", L"Color", "Waypoint colour", "Colour of the waypoint you place with a right click on the world map.",
+         K::Choice, 0, 0, 0, nullptr, L"Red",
+         {L"Red", L"Orange", L"Yellow", L"Green", L"Cyan", L"Blue", L"Purple", L"Pink", L"White"}, false,
+         fixes::waypoint::Reload});
 
     // ---- FOV
     add({"Field of View", L"FOV", L"Scale", "Field of view", "1.0 = game default. 1.2 = 20% wider view.", K::Float, 1, 0.5f, 2.5f,
