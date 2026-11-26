@@ -72,7 +72,7 @@ constexpr Tint kTints[] = {
 };
 std::atomic<int> g_tint{0};  // index into kTints
 constexpr float kIconSize = 48.0f;    // MapTileIcon default, same as the quest markers
-constexpr float kMinimapEdge = 0.95f;  // minimap: out-of-range marker sits on the ring, like the quest marker (beyond ~1 it is cut off)
+constexpr float kMinimapEdge = 0.86f;  // minimap: out-of-range marker at the edge (the minimap picture is masked to a circle at ~0.9)
 
 using NameCtor_t = uint64_t*(__fastcall*)(uint64_t* out, const char* s, bool flag);
 using CreateTile_t = void**(__fastcall*)(void** out, const uint64_t* className);
