@@ -55,6 +55,23 @@ bool Invoke(void* root, const char* path, const Value* args, unsigned n) {
     return ok;
 }
 
+bool InvokeString(void* root, const char* path, const Value* args, unsigned n, std::string& out) {
+    if (!g_invokeHook || !root) return false;
+    Value result;
+    g_selfCall = true;
+    bool ok = g_invokeHook.call<bool>(root, path, &result, args, n);
+    g_selfCall = false;
+    const char* s = ok ? result.Str() : nullptr;
+    if (s) out = s;
+    // A managed value holds a reference: release it through its ObjectInterface (vtable slot 0x10), as the game does.
+    if ((result.type & 0x40) && result.objif) {
+        using Release_t = void(__fastcall*)(void*, Value*, void*);
+        auto release = reinterpret_cast<Release_t>((*reinterpret_cast<void***>(result.objif))[0x10 / 8]);
+        release(result.objif, &result, reinterpret_cast<void*>(result.ms));
+    }
+    return s != nullptr;
+}
+
 bool GetNumber(void* root, const char* path, double& out) {
     Value v;
     using GetVariable_t = bool(__fastcall*)(void*, Value*, const char*);  // MovieRoot vtable slot 0x128
