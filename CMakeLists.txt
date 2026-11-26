@@ -49,6 +49,7 @@ add_library(DS2Fix SHARED
     src/input.cpp
     src/settings.cpp
     src/menu/menu.cpp
+    src/menu/native.cpp
     src/crashlog.cpp
     src/fixes/worldmap.cpp
     src/fixes/waypoint.cpp
