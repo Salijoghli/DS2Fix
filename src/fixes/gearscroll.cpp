@@ -27,6 +27,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/radialmenu.h"
+#include "fixes/worldmap.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -126,7 +127,7 @@ Handle* __fastcall GetActiveGearDetour(void* self, Handle* out) {
     return g_getActiveHook.call<Handle*>(self, out);
 }
 
-bool InGameplay() { return !framelimiter::Paused() && !radialmenu::Open() && !input::Blocked(); }
+bool InGameplay() { return !framelimiter::Paused() && !radialmenu::Open() && !worldmap::IsOpen() && !input::Blocked(); }
 
 void* CanActivateFn(void* item) { return (*reinterpret_cast<void***>(item))[0x5A8 / 8]; }
 

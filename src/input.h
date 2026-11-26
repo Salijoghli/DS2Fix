@@ -23,8 +23,9 @@ MouseInput TakeMouse();
 void MouseTotal(long& x, long& y);
 // Total mouse wheel movement since startup (120 per notch, positive = away from the user).
 long WheelTotal();
-// Optional filter run on every raw keyboard event before the game sees it (game window thread).
-void SetKeyFilter(void (*fn)(RAWKEYBOARD& k));
+// Filters run on every raw keyboard event before the game sees it (game window thread; up to 4). A filter can
+// remap the key, or hide it by setting VKey to 0xFF.
+void AddKeyFilter(void (*fn)(RAWKEYBOARD& k));
 // Optional filter run on every successful XInputGetState result before the game sees it (may clear buttons).
 void SetPadFilter(void (*fn)(DWORD user, WORD& buttons));
 // Optional filter run on every raw mouse event before the game sees it (game window thread; may clear buttons).

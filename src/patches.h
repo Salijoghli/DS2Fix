@@ -17,6 +17,9 @@ namespace patches {
 // World map: right after xmm6 = ZoomMultiplier * Zoom in the map view function (0x140918B38).
 inline constexpr PatchSpec kWorldMapZoom{
     "worldmap.zoom", "F3 0F 10 70 18 F3 0F 59 70 14 F3 0F 10 78 50 44 0F 28 CF", 10, 0x918D6B, 0};
+// World map: right after the map center is fetched (rax = center x, y), before it is added to the view origin.
+inline constexpr PatchSpec kWorldMapCenter{
+    "worldmap.center", "F3 0F 58 38 F3 44 0F 58 58 04 F3 0F 11 BD 80 00 00 00", 0, 0x918E01, 0};
 
 // Damage numbers: before each unchecked GFx::Value dereference. Skip = the game's cleanup path for that step.
 inline constexpr PatchSpec kDmgAddResult{
@@ -120,7 +123,7 @@ inline constexpr PatchSpec kGearFind{
     "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 30 83 64 24 20 00 45 8B F1", 0,
     0x71596C, 0};
 
-inline constexpr std::array kAll{kWorldMapZoom,   kDmgAddResult,  kDmgAttachDigit, kDmgParent,
+inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter,   kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
                                  kGameTick,       kVideoEndCheck,  kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
