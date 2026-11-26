@@ -188,6 +188,26 @@ inline constexpr PatchSpec kShadowSize{
 // the final intensity factor about to be multiplied into the light colour (rsi = light component, rdi = record).
 inline constexpr PatchSpec kLightFade{
     "lightfade.factor", "4C 8D BE A0 00 00 00 8B 86 70 01 00 00 89 87 D0 00 00 00 80 A7 E8 02 00 00 FB", 7, 0x8C00E9, 0};
+// Post effects (fixes/postfx.cpp), in the D3D9 renderer's post chain.
+// DoF pass (0x140D5F8A4): after xmm1 = MaxBlur ([renderer+0x62C]), before it goes into BlurParams.z.
+inline constexpr PatchSpec kPostDofBlur{
+    "postfx.dofBlur", "F3 0F 10 8F 2C 06 00 00 F3 0F 10 87 24 06 00 00 F3 0F 11 45 E7 F3 0F 5E 97 28 06 00 00", 8,
+    0xD5F9FD, 0};
+// DoF pass: `shr eax, 5` on the renderer flags; bit 5 picks the colour grading (CLUT) materials.
+inline constexpr PatchSpec kPostClut{
+    "postfx.clut", "8B 47 24 C1 E8 05 41 84 C4 74 ?? 80 BF B0 03 00 00 00", 3, 0xD5FA37, 0};
+// Post chain (0x140D68330): `shr ecx, 0x12` on the renderer flags; bit 0x12 runs the god rays passes.
+inline constexpr PatchSpec kPostGodRays{
+    "postfx.godRays", "C1 E9 12 F6 C1 01 74 ?? 40 38 AB 68 04 00 00", 0, 0xD68390, 0};
+// Post chain: `shr eax, 0xB` on the renderer flags; bit 0xB runs the distortion (heat haze) composite.
+inline constexpr PatchSpec kPostDistortion{
+    "postfx.distortion", "8B 43 24 C1 E8 0B A8 01 74 ?? 48 8B CB E8", 3, 0xD68447, 0};
+// HDR final pass (0x140D79234), tone-mapped and plain paths: before the bloom scale in xmm0 is stored into the
+// g_fBloomScale parameter (`mov rax, [rdi+0x188]; movss [rax+0x20], xmm0`).
+inline constexpr PatchSpec kPostBloomToneMap{
+    "postfx.bloomToneMap", "F3 0F 10 47 38 48 8B 87 88 01 00 00 F3 0F 11 40 20 F3 0F 10 4F 28", 5, 0xD79318, 0};
+inline constexpr PatchSpec kPostBloomFinal{
+    "postfx.bloomFinal", "F3 0F 10 47 38 48 8B 87 88 01 00 00 F3 0F 11 40 20 48 8B 8F 78 01 00 00", 5, 0xD79490, 0};
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
@@ -196,5 +216,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kKeyRemapFindConflict, kKeyRemapSetBinding,
-                                 kKeyRemapGetMoveList, kShadowSize, kLightFade};
+                                 kKeyRemapGetMoveList, kShadowSize, kLightFade,
+                                 kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostBloomToneMap, kPostBloomFinal};
 }  // namespace patches
