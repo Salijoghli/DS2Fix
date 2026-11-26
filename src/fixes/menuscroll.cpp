@@ -5,9 +5,11 @@
 // over it. The game just never passes the wheel to its movies, so the scroll bars have to be dragged.
 //
 // DS2Fix delivers it: every live movie is advanced once per frame (GFx::MovieImpl::Advance), and when the wheel
-// has moved since the last frame, the movie's own Mouse object broadcasts onMouseWheel to its listeners right at
-// the start of that Advance (so the movie is certainly alive). CLIK then hit-tests the pointer and scrolls the
-// list or scroll bar under it, exactly as with real wheel support.
+// has moved since the last frame, DS2Fix does at the start of that Advance (so the movie is certainly alive) what a
+// real wheel event would: it finds the element under the pointer (Mouse.getTopMostEntity, turned into its path
+// with String()) and calls onMouseWheel(delta) on it and each parent. Each CLIK component there checks that the
+// pointer is over it and scrolls itself, as its Mouse listener would. (Mouse.broadcastMessage doesn't reach the
+// native Mouse listeners in GFx 4, so that simpler route does nothing.)
 //
 // On a controller, the right stick up/down scrolls too (one notch on a push, then repeating while held, faster
 // when pushed all the way). A controller has no pointer for CLIK to hit-test, so the stick scrolls the focused
@@ -119,6 +121,25 @@ bool TakeDelivery(void* movie, uint32_t frame) {
     return true;
 }
 
+// Mouse wheel: onMouseWheel(delta) on the element under the pointer and its parents (CLIK's listener logic).
+bool WheelAtPointer(void* root, int dir) {
+    gfx::Value entity;
+    if (!gfx::InvokeValue(root, "Mouse.getTopMostEntity", nullptr, 0, entity)) return false;
+    std::string path;
+    bool named = (entity.type & 0x8F) >= 7 && gfx::InvokeString(root, "String", &entity, 1, path);  // object types
+    gfx::Release(entity);
+    if (!named || path.empty()) return false;
+    gfx::Value arg = gfx::Value::Number(dir);
+    bool any = false;
+    for (int up = 0; up < 12 && !path.empty(); ++up) {
+        any = gfx::Invoke(root, (path + ".onMouseWheel").c_str(), &arg, 1) || any;
+        size_t dot = path.rfind('.');
+        if (dot == std::string::npos) break;
+        path.resize(dot);
+    }
+    return any;
+}
+
 // Scrolls the focused element of a movie (controller): its own scrollWheel, else its parent's (an item renderer's
 // parent chain leads to its list).
 bool ScrollFocused(void* root, int dir) {
@@ -144,9 +165,7 @@ void OnAdvance(safetyhook::Context& ctx) {
     if (!root) return;
     bool ok = true;
     if (notches) {
-        gfx::Value args[2] = {gfx::Value::String("onMouseWheel"), gfx::Value::Number(notches > 0 ? 1 : -1)};
-        for (int k = notches > 0 ? notches : -notches; k > 0; --k)
-            ok = gfx::Invoke(root, "Mouse.broadcastMessage", args, 2) && ok;
+        for (int k = notches > 0 ? notches : -notches; k > 0; --k) ok = WheelAtPointer(root, notches > 0 ? 1 : -1) && ok;
     }
     if (pad) {
         for (int k = pad > 0 ? pad : -pad; k > 0; --k) ok = ScrollFocused(root, pad > 0 ? 1 : -1) && ok;
