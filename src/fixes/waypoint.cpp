@@ -56,9 +56,9 @@ constexpr int kVtDraw = 0x248;        // (icon, float dt, map)
 constexpr int kVtLoadTexture = 0x298; // (icon): material from package +0x100, texture +0x108
 
 constexpr const char* kTextureName = "icon_quest";  // the primary (gold) quest marker
-constexpr float kTint[4] = {1.0f, 0.16f, 0.14f, 1.0f};
+constexpr float kTint[4] = {1.8f, 0.42f, 0.38f, 1.0f};  // above 1: the gold texture times red alone is too dark
 constexpr float kIconSize = 48.0f;    // MapTileIcon default, same as the quest markers
-constexpr float kMinimapEdge = 0.82f; // minimap: keep the marker inside this radius (normalized device coords)
+constexpr float kMinimapEdge = 1.1f;  // minimap: out-of-range marker sits just outside the circle, like the quest marker
 
 using NameCtor_t = uint64_t*(__fastcall*)(uint64_t* out, const char* s, bool flag);
 using CreateTile_t = void**(__fastcall*)(void** out, const uint64_t* className);
