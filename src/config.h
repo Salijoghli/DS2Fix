@@ -18,6 +18,7 @@ void SetBool(const wchar_t* section, const wchar_t* key, bool value);
 void SetInt(const wchar_t* section, const wchar_t* key, int value);
 void SetKey(const wchar_t* section, const wchar_t* key, int vk);  // writes the key name, e.g. PageDown
 void SetString(const wchar_t* section, const wchar_t* key, const std::wstring& value);
+void RemoveKey(const wchar_t* section, const wchar_t* key);  // deletes the line (no-op if missing)
 
 // Key name or "0x.." hex virtual-key code -> virtual-key code.
 std::optional<int> ParseKey(const std::wstring& s);
