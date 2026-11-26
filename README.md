@@ -34,7 +34,7 @@ while the game is closed; each setting is explained there.
 | Radial menu (Tab) | Working | The skills and items wheel follows the mouse freely, like Witcher 3's wheel, instead of jumping between items. The scroll wheel steps to the next/previous item. Pressing **Tab** again closes it. Gamepad unchanged. |
 | Menu scrolling | Working | In the game's menus (settings, key bindings, quests, ...), the mouse wheel, **W / S** and the right stick on a controller move up and down the lists, which otherwise need the arrow keys or dragging the scroll bar. |
 | Gear switching (mouse wheel, controller) | Working (controller untested) | Scroll during gameplay, or press the configured controller buttons (default D-pad right/left), to step through your gear in a loop (the item middle click uses: Redemption, Deathgrip, Voidwalker, ...); the top-right HUD icon follows. Soul Splitter is included: when it is selected, middle click splits, and pressing it again rejoins (it stays selected). `[Gear]` |
-| Intro videos | Working | Skips the studio logo videos at startup. Story cutscenes untouched. `[IntroVideos]` |
+| Intro videos | Working (recap skip untested) | Skips the studio logo videos at startup (`Skip`), and, as a separate option, the narrated "story so far" recap shown when a save loads (`SkipRecap`; the normal loading screen shows instead). Story cutscenes untouched. `[IntroVideos]` |
 | Crash log | Working | If the game crashes, writes the location to `DS2Fix.log` and saves `DS2Fix_crash.dmp`. `[CrashLog]` |
 
 ## Build

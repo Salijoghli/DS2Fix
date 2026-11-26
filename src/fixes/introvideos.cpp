@@ -9,6 +9,15 @@
 //
 // [IntroVideos] Skip = 1 finishes each logo on its first frame check (at most one frame may show); 0 leaves
 // them alone. Only the logo files are affected; story cutscenes are untouched.
+//
+// Story recap ("story so far" painting + narration when a save loads) is the engine's storyboard load screen,
+// not a video: the StoryboardMenu Scaleform screen (package ui_core/storyboardloading; natives displayStoryboard
+// 0x14020E40C, onStoryboardComplete 0x14020E7D4). The load state's update (0x14015CC9C) decides to show it once
+// the save's SaveGameHelper.AllowStoryboardLoadScreen (+0x3F) is set and the storyboard ID is > 0: it sets its
+// storyboard flag (+0x72) and adds that package. With the flag set, "world loaded" is forwarded to the movie
+// (onMenuWorldLoaded) and the load only finishes when the movie calls onStoryboardComplete; without it the state
+// finishes as soon as the world is loaded. [IntroVideos] SkipRecap = 1 jumps over the flag store to the game's
+// own no-storyboard branch, so the load runs exactly as a load without a recap (normal loading screen).
 
 #include "fixes/introvideos.h"
 
@@ -36,6 +45,19 @@ uintptr_t g_skipTo = 0;  // finish call in the end check
 
 // Handles of logo videos currently open (only ever a few).
 std::atomic<void*> g_logoHandles[4];
+
+SafetyHookMid g_recapHook;
+uintptr_t g_recapSkipTo = 0;  // no-storyboard branch of the load-state update
+std::atomic<bool> g_skipRecap{true};
+
+void LoadSettings() { g_skipRecap = config::GetBool(kSection, L"SkipRecap", true); }
+
+// At `mov byte [rbx+0x72], 1` (show storyboard); r14 = storyboard object, [r14+0x30] = its ID.
+void OnStoryboardLoad(safetyhook::Context& ctx) {
+    if (!g_skipRecap) return;
+    logger::Info("IntroVideos: skipping story recap (storyboard {})", *reinterpret_cast<int*>(ctx.r14 + 0x30));
+    ctx.rip = g_recapSkipTo;
+}
 
 bool ContainsNoCase(const char* hay, const char* needle) {
     size_t n = std::strlen(needle);
@@ -89,6 +111,23 @@ void OnEndCheck(safetyhook::Context& ctx) {
     ctx.rip = g_skipTo;
 }
 
+// Always hooked (the hook does nothing while SkipRecap = 0), so the menu toggle works without a restart.
+void InstallRecap() {
+    LoadSettings();
+    uintptr_t at = memory::Resolve(patches::kStoryboardLoad);
+    if (!at) {
+        logger::Write("IntroVideos: story recap skip NOT applied");
+        return;
+    }
+    g_recapSkipTo = at + patches::kStoryboardLoad.skipOffset;
+    g_recapHook = safetyhook::create_mid(reinterpret_cast<void*>(at), OnStoryboardLoad);
+    if (!g_recapHook) {
+        logger::Info("IntroVideos: failed to hook {:#x}", at);
+        return;
+    }
+    logger::Info("IntroVideos: story recap hook installed (skip {})", g_skipRecap ? "on" : "off");
+}
+
 }  // namespace
 
 void InstallEarly() {
@@ -104,7 +143,10 @@ void InstallEarly() {
     logger::Write("IntroVideos: installed (skipping logo videos)");
 }
 
+void Reload() { LoadSettings(); }
+
 void InstallHooks() {
+    InstallRecap();
     if (!g_BinkOpen) return;
     uintptr_t at = memory::Resolve(patches::kVideoEndCheck);
     if (!at) {
