@@ -7,7 +7,8 @@
 // Instant-use gear (Soul Splitter) can't be held: the game's setter uses it on the spot. When the loop reaches it,
 // DS2Fix selects it itself: the real active gear stays as it was, the top-right icon shows the instant item
 // (HudActiveGear's setGearIcon), and middle click triggers it through the setter instead of using the real gear.
-// Moving on restores the real gear (re-activated so the HUD redraws its icon).
+// Moving on restores the real gear (re-activated so the HUD redraws its icon). While split, the game controls a
+// different gear owner (each split body has its own copy of the gear); the selection follows the body you control.
 //
 // The game's gear hotkey slots are empty on PC, so the owned gear is read from the inventory the same way the
 // game's getGearByHotKey does. The gear owner (`this`) is captured from the game's own getActiveGear calls.
@@ -83,6 +84,9 @@ int g_logged = 0;
 // DS2Fix-selected instant gear (Soul Splitter): the item, and the real active gear underneath it.
 std::atomic<void*> g_virtual{nullptr};
 void* g_virtualOver = nullptr;    // game thread
+std::atomic<void*> g_virtualOwner{nullptr};  // the gear owner it belongs to (Soul Splitter's split bodies are others)
+void* g_lastOwner = nullptr;      // game thread: owner seen last tick
+uint64_t g_iconUntil = 0;         // game thread: keep re-applying the icon until then (the HUD redraws late)
 std::atomic<int> g_useQueued{0};  // middle clicks to turn into "use the instant gear"
 
 struct PadButton {
@@ -170,9 +174,9 @@ void CallSetter(void* owner, void* item) {
 
 // setGearIcon(iconName, rarity, init) on the top-right gear display: rarity undefined keeps the frame, init false
 // plays the same flash as a real gear change.
-void ShowIcon(const char* icon) {
+void ShowIcon(const char* icon, bool flash = true) {
     void* root = hud::ActiveGearRoot();
-    gfx::Value args[3] = {gfx::Value::String(icon), gfx::Value(), gfx::Value::Bool(false)};
+    gfx::Value args[3] = {gfx::Value::String(icon), gfx::Value(), gfx::Value::Bool(!flash)};
     if (root) gfx::Invoke(root, "_root.setGearIcon", args, 3);
 }
 
@@ -184,7 +188,8 @@ void Step(void* owner, int dir) {
     g_getActiveHook.call<Handle*>(owner, &active);
     if (n == 0) return;
     void* holdable = active.p ? CanActivateFn(active.p) : nullptr;
-    void* selected = g_virtual ? g_virtual.load() : active.p;
+    bool mine = g_virtual && g_virtualOwner == owner;
+    void* selected = mine ? g_virtual.load() : active.p;
     int current = -1;
     for (int i = 0; i < n; ++i)
         if (gear[i].p == selected) current = i;
@@ -195,13 +200,36 @@ void Step(void* owner, int dir) {
     if (instant) {
         g_virtual = item;
         g_virtualOver = active.p;
+        g_virtualOwner = owner;
         ShowIcon(kInstantIcon);
     } else {
-        g_virtual = nullptr;
+        if (mine) g_virtual = nullptr;
         CallSetter(owner, item);  // also redraws the HUD icon when coming back to the same gear
     }
     if (g_logged++ < 8)
         logger::Info("GearScroll: gear {} of {}{}", next + 1, n, instant ? " (instant-use, middle click uses it)" : "");
+}
+
+// The controlled body changed (Soul Splitter's split bodies are separate gear owners, each with its own copy of
+// the gear): carry the instant-gear selection over, so middle click still uses it (and rejoins the split).
+void FollowOwner(void* owner) {
+    g_virtual = nullptr;
+    Handle gear[kMaxGear];
+    int n = OwnedGear(owner, gear);
+    Handle active;
+    g_getActiveHook.call<Handle*>(owner, &active);
+    if (!active.p) return;
+    void* holdable = CanActivateFn(active.p);
+    for (int i = 0; i < n; ++i)
+        if (CanActivateFn(gear[i].p) != holdable) {
+            g_virtualOver = active.p;
+            g_virtualOwner = owner;
+            g_virtual = gear[i].p;
+            ShowIcon(kInstantIcon);
+            g_iconUntil = GetTickCount64() + 2000;
+            logger::Write("GearScroll: Soul Splitter stays selected on the body you control");
+            return;
+        }
 }
 
 // Game thread, start of every frame.
@@ -215,7 +243,13 @@ void OnTick() {
         g_lastWheel = wheel;
         return;
     }
-    if (void* v = g_virtual) {
+    if (owner != g_lastOwner) {
+        g_lastOwner = owner;
+        if (g_virtual && owner != g_virtualOwner) FollowOwner(owner);
+    }
+    if (void* v = g_virtual; v && owner == g_virtualOwner) {
+        if (g_iconUntil && GetTickCount64() < g_iconUntil) ShowIcon(kInstantIcon, false);
+        else g_iconUntil = 0;
         Handle active;
         g_getActiveHook.call<Handle*>(owner, &active);
         if (active.p != g_virtualOver) {
@@ -244,7 +278,7 @@ void OnPad(DWORD user, WORD& buttons) {
 
 // Window thread: while instant gear is selected, middle click uses it instead of the real gear.
 void OnMouse(RAWMOUSE& m) {
-    if (!g_virtual || !InGameplay()) return;
+    if (!g_virtual || g_owner != g_virtualOwner || !InGameplay()) return;
     if (m.usButtonFlags & RI_MOUSE_MIDDLE_BUTTON_DOWN) ++g_useQueued;
     m.usButtonFlags &= static_cast<USHORT>(~(RI_MOUSE_MIDDLE_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_UP));
 }
