@@ -41,6 +41,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "timing.h"
 
 namespace fixes::worldmap {
 namespace {
@@ -48,7 +49,7 @@ constexpr float kMinScale = 0.25f;
 constexpr float kMaxScale = 6.0f;
 constexpr float kWheelStep = 1.15f;  // zoom factor per wheel notch
 constexpr float kPanSpeed = 0.35f;   // visible map widths per second
-constexpr float kGlideRate = 20.0f;  // click glide speed (higher = faster)
+constexpr float kGlideRate = 24.0f;  // click glide speed, 1/s (exponential; the same feel at any frame rate)
 constexpr float kStageW = 1280, kStageH = 720;  // the map screen movie's stage
 constexpr double kWaypointHit = 20;  // right click this close to the waypoint (stage pixels) removes it
 
@@ -76,10 +77,8 @@ void OnMapZoom(safetyhook::Context& ctx) {
 
 void OnMapCenter(safetyhook::Context& ctx) {
     if (!FullMap(ctx)) return;
-    static ULONGLONG last = 0;
-    ULONGLONG now = GetTickCount64();
-    float dt = last ? std::min((now - last) / 1000.0f, 0.1f) : 0;
-    last = now;
+    static timing::DeltaTimer timer;
+    float dt = timer.Step();
     auto obj = reinterpret_cast<uint8_t*>(ctx.rdi);
     g_mapObject.store(obj, std::memory_order_relaxed);
     auto& cx = *reinterpret_cast<float*>(obj + 0x1C0);
@@ -89,7 +88,7 @@ void OnMapCenter(safetyhook::Context& ctx) {
     cx += g_pendX.exchange(0);
     cy += g_pendY.exchange(0);
     if (g_glide) {
-        float tx = g_targetX, ty = g_targetY, k = std::min(1.0f, kGlideRate * dt);
+        float tx = g_targetX, ty = g_targetY, k = timing::SmoothFactor(kGlideRate, dt);
         cx += (tx - cx) * k;
         cy += (ty - cy) * k;
         float w = view[2] - view[0];
@@ -231,12 +230,11 @@ void OnKey(RAWKEYBOARD& k) {
 
 // Game thread, every frame.
 void OnTick() {
-    static ULONGLONG last = 0;
+    static timing::DeltaTimer timer;
     static long lastWheel = 0;
     static bool wasOpen = false;
-    ULONGLONG now = GetTickCount64();
-    float dt = last ? std::min((now - last) / 1000.0f, 0.1f) : 0;
-    last = now;
+    ULONGLONG now = GetTickCount64();  // coarse: only for the 100 ms+ waits below
+    float dt = timer.Step();
     long wheel = input::WheelTotal();
     long dw = wheel - lastWheel;
     if (g_enterUpAt && now >= g_enterUpAt) {  // before the open check: fast travel closes the map
