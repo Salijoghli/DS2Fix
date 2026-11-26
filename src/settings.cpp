@@ -43,6 +43,9 @@ std::vector<Setting> Build() {
     add({"Controls", L"Gear", L"ScrollWheel", "Mouse wheel switches gear",
          "Scroll during gameplay to pick the active gear (the item middle click uses) from your four gear hotkeys.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::gearscroll::Reload});
+    add({"Controls", L"Gear", L"ControllerDpad", "D-pad left/right switches gear",
+         "On a controller, D-pad right/left pick the next/previous gear during gameplay (menus are unaffected).",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::gearscroll::Reload});
 
     // ---- HUD
     add({"HUD", L"HUD", L"HideAll", "Hide the whole HUD", "Menus and important pop-ups stay visible.", K::Bool, 0, 0, 0, nullptr,
