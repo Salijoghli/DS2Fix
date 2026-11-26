@@ -2,9 +2,16 @@
 #include <cstdint>
 #include <string_view>
 
+struct PatchSpec;
+
 namespace memory {
-// IDA-style pattern, e.g. "F3 0F 10 70 ?? F3 0F 59". Scans the main module's image. Returns 0 if not found
-// or if the pattern matches more than once.
-uintptr_t FindPattern(std::string_view pattern);
 uintptr_t ModuleBase();
+
+// IDA-style pattern scanned over the main module's executable sections. Returns 0 if not found or if the
+// pattern matches more than once.
+uintptr_t FindPattern(std::string_view pattern);
+
+// Resolves a PatchSpec to the hooked instruction's address (0 on failure) and logs a warning if it differs
+// from the expected address.
+uintptr_t Resolve(const PatchSpec& spec);
 }  // namespace memory
