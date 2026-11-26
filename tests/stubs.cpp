@@ -4,5 +4,4 @@ namespace fixes::worldmap { void Reload() {} }
 namespace fixes::fov { void Reload() {} }
 namespace fixes::hud { void Reload() {} }
 namespace fixes::framelimiter { void Reload() {} }
-namespace fixes::damagenumbers { void Reload() {} }
 namespace menu { void Reload() {} }
