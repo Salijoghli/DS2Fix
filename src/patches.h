@@ -149,26 +149,30 @@ inline constexpr PatchSpec kGearFind{
     "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 30 83 64 24 20 00 45 8B F1", 0,
     0x71596C, 0};
 
-// Post effects (fixes/postfx.cpp), in the D3D9 renderer's post chain.
-// DoF pass (0x140D5F8A4): after xmm1 = MaxBlur ([renderer+0x62C]), before it goes into BlurParams.z.
+// Post effects (fixes/postfx.cpp), in the D3D9 renderer (vtable 0x1415DE3D0). The exe also has an unused D3D11
+// renderer with near-identical code (0x140D4xxxx-0x140D7xxxx); these patterns are extended so they match only the
+// D3D9 copy.
+// DoF pass (0x14076943C): after xmm1 = MaxBlur ([renderer+0x62C]), before it goes into BlurParams.z.
 inline constexpr PatchSpec kPostDofBlur{
-    "postfx.dofBlur", "F3 0F 10 8F 2C 06 00 00 F3 0F 10 87 24 06 00 00 F3 0F 11 45 E7 F3 0F 5E 97 28 06 00 00", 8,
-    0xD5F9FD, 0};
+    "postfx.dofBlur", "F3 0F 10 8F 2C 06 00 00 F3 0F 10 87 24 06 00 00 F3 0F 11 45 D7 F3 0F 5E B7 28 06 00 00", 8,
+    0x769677, 0};
 // DoF pass: `shr eax, 5` on the renderer flags; bit 5 picks the colour grading (CLUT) materials.
-inline constexpr PatchSpec kPostClut{
-    "postfx.clut", "8B 47 24 C1 E8 05 41 84 C4 74 ?? 80 BF B0 03 00 00 00", 3, 0xD5FA37, 0};
-// Post chain (0x140D68330): `shr ecx, 0x12` on the renderer flags; bit 0x12 runs the god rays passes.
+inline constexpr PatchSpec kPostClut{"postfx.clut", "8B 47 24 C1 E8 05 48 8B 5D 67 A8 01 74 ??", 3, 0x7694E8, 0};
+// Post chain: `shr ecx, 0x12` on the renderer flags; bit 0x12 runs the god rays passes.
 inline constexpr PatchSpec kPostGodRays{
-    "postfx.godRays", "C1 E9 12 F6 C1 01 74 ?? 40 38 AB 68 04 00 00", 0, 0xD68390, 0};
+    "postfx.godRays", "C1 E9 12 41 84 CE 74 ?? 44 38 BE 68 04 00 00", 0, 0x76BE22, 0};
 // Post chain: `shr eax, 0xB` on the renderer flags; bit 0xB runs the distortion (heat haze) composite.
 inline constexpr PatchSpec kPostDistortion{
-    "postfx.distortion", "8B 43 24 C1 E8 0B A8 01 74 ?? 48 8B CB E8", 3, 0xD68447, 0};
-// HDR final pass (0x140D79234), tone-mapped and plain paths: before the bloom scale in xmm0 is stored into the
-// g_fBloomScale parameter (`mov rax, [rdi+0x188]; movss [rax+0x20], xmm0`).
-inline constexpr PatchSpec kPostBloomToneMap{
-    "postfx.bloomToneMap", "F3 0F 10 47 38 48 8B 87 88 01 00 00 F3 0F 11 40 20 F3 0F 10 4F 28", 5, 0xD79318, 0};
-inline constexpr PatchSpec kPostBloomFinal{
-    "postfx.bloomFinal", "F3 0F 10 47 38 48 8B 87 88 01 00 00 F3 0F 11 40 20 48 8B 8F 78 01 00 00", 5, 0xD79490, 0};
+    "postfx.distortion", "8B 46 24 C1 E8 0B 41 84 C6 74 ?? 48 8B CE E8", 3, 0x76BF19, 0};
+// HDR final pass (0x14077A8C0): after `movss xmm0, [rsi+0x38]` (bloom scale), before it goes to pixel shader c6.
+inline constexpr PatchSpec kPostBloom{
+    "postfx.bloom", "F3 0F 10 46 38 F3 0F 11 45 B7 F3 0F 10 4E 24", 5, 0x77AA1D, 0};
+// The post chain itself (renderer, called once per rendered view). Inline hook: DS2Fix's sharpen runs after it,
+// before the HUD is drawn.
+inline constexpr PatchSpec kPostChain{
+    "postfx.postChain",
+    "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 48 8B F1 E8 ?? ?? ?? ?? 41 BE 01 00 00 00",
+    0, 0x76BD74, 0};
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
@@ -177,5 +181,5 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,
-                                 kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostBloomToneMap, kPostBloomFinal};
+                                 kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostBloom, kPostChain};
 }  // namespace patches

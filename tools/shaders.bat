@@ -1,0 +1,11 @@
+@echo off
+rem Recompiles DS2Fix's embedded shaders (src\fixes\shaders\*.hlsl -> *_ps.h). Needs fxc.exe from the Windows SDK.
+rem The generated headers are committed, so a normal build doesn't need this.
+setlocal
+set "ROOT=%~dp0.."
+set "FXC=C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\fxc.exe"
+if not exist "%FXC%" (
+    echo fxc.exe not found at "%FXC%"
+    exit /b 1
+)
+"%FXC%" /nologo /O3 /T ps_2_0 /E main /Vn kSharpenPS /Fh "%ROOT%\src\fixes\shaders\sharpen_ps.h" "%ROOT%\src\fixes\shaders\sharpen.hlsl" || exit /b 1
