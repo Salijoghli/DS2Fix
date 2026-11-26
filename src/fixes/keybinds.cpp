@@ -157,9 +157,41 @@ Result TrySwapGuarded(void* menu, int conflict, int device, int key, int context
     }
 }
 
+// Two-step swap: the first press of a taken key gets the game's "already mapped to <action>" message, with a
+// line added that pressing the same key again swaps them; the second press of that key (same row, same prompt)
+// swaps. Game thread.
+struct Pending {
+    void* menu = nullptr;
+    int row = -1, device = -1, key = -1;
+};
+Pending g_pending;
+bool g_addHint = false;  // add the "press again" line to the next AlreadyMapped message
+
+int RemapRow(void* menu) {
+    __try {
+        return At<int>(menu, kRemapIndex);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
 int __fastcall FindConflictDetour(void* menu, int device, int key, int context) {
     int conflict = g_findConflict(menu, device, key, context);
-    if (conflict < 0) return conflict;
+    if (conflict < 0) {
+        g_pending = {};
+        return conflict;
+    }
+    int row = RemapRow(menu);
+    if (conflict != row) {
+        bool confirmed = g_pending.menu == menu && g_pending.row == row && g_pending.device == device &&
+                         g_pending.key == (key & 0xFFFF);
+        if (!confirmed) {  // first press: let the game warn, and remember the key
+            g_pending = {menu, row, device, key & 0xFFFF};
+            g_addHint = true;
+            return conflict;
+        }
+    }
+    g_pending = {};
     Swap s;
     switch (TrySwapGuarded(menu, conflict, device, key & 0xFFFF, context, s)) {
         case Result::kSameAction:
@@ -291,8 +323,19 @@ void AddIcons(void* root, void* menu) {
     g_iconsLogged = true;
 }
 
-// The game answering getMoveList on the Key Bindings category: forward it, then decorate the rows.
+// The game answering getMoveList on the Key Bindings category: forward it, then decorate the rows. Also adds the
+// "press again to swap" line under the game's AlreadyMapped message.
 bool OnInvoke(void* root, const char* path, const gfx::Value* args, unsigned n) {
+    if (g_addHint && std::strcmp(path, "CallbackKeyRemapResponse") == 0) {
+        g_addHint = false;
+        gfx::Invoke(root, path, args, n);  // the movie fills in "already mapped to: <action>"
+        const char* field = "_root.m_PageMC.m_RemapWindow.m_ErrorReason2.htmlText";
+        std::string name;
+        gfx::GetString(root, field, name);
+        name += "<br><font color='#ffcc66'>Press it again to swap</font>";
+        gfx::SetString(root, field, name.c_str());
+        return true;
+    }
     if (!g_listMenu || std::strcmp(path, "CallbackMoveList") != 0) return false;
     void* menu = g_listMenu;
     g_listMenu = nullptr;  // once per getMoveList
@@ -323,8 +366,8 @@ void Install() {
     if (list && gfx::Install())
         g_moveListHook =
             safetyhook::create_inline(reinterpret_cast<void*>(list), reinterpret_cast<void*>(&GetMoveListDetour));
-    if (g_moveListHook) gfx::AddInvokeFilter(OnInvoke);
-    logger::Info("KeyBinds: hooked at {:#x}, a taken key swaps the two actions' keys; skill icons {}", at,
+    if (gfx::Install()) gfx::AddInvokeFilter(OnInvoke);
+    logger::Info("KeyBinds: hooked at {:#x}, pressing a taken key twice swaps the two actions' keys; skill icons {}", at,
                  std::string(g_moveListHook ? "on" : "NOT applied"));
 }
 }  // namespace fixes::keybinds
