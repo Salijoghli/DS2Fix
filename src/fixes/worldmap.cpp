@@ -95,6 +95,7 @@ void OnTick() {
         wasOpen = false;
         return;
     }
+    if (!wasOpen) logger::Write("WorldMap: opened");
     wasOpen = true;
     if (dw <= -120 || dw >= 120) {  // scroll up = zoom in
         lastWheel = wheel - dw % 120;
