@@ -20,7 +20,10 @@ skill (types: `docs` for README-only, `chore`/`update` for the ini).
 
 Remove:
 - **Developer or test switches** (`[Test]`, diagnostics, fault injection, anything that only changes logging or
-  fakes values). The code may keep reading them; document them in README's developer section instead.
+  fakes values). Players never need them. Once the fix they test is confirmed working, remove them from the
+  code as well, not just the ini.
+- **On/off switches for fixes that only prevent a crash or freeze** (crash guards, the loading-screen FPS cap).
+  These are fixes, not preferences: make them always on and drop the setting.
 - **Dead keys**: keys no code reads anymore (renamed or removed settings).
 - **Implementation detail** in comments: addresses, function names, hook mechanics, "likely cause" guesses that
   have since been confirmed or disproved.
@@ -40,8 +43,6 @@ Keep and check:
   notes name the ini section. No rows for removed features, no option names that no longer exist.
 - **Player sections first** (what it fixes, install, in-game menu), developer sections after (build, testing,
   how each fix works).
-- **Developer test switches** (e.g. `[Test] ForceDamage`) are documented here, with how to add them by hand,
-  since they aren't in the shipped ini.
 - "How it works" sections describe the current code (addresses, hooks); delete sections for code that was
   removed.
 - Build requirements and dependencies match `CMakeLists.txt`.
@@ -50,7 +51,7 @@ Keep and check:
 ## 4. Verify
 
 - `build.bat` passes. The settings tests enforce that every shipped ini key is in the menu registry (and vice
-  versa) with matching defaults, and that the shipped ini has no `[Test]` section.
+  versa) with matching defaults, so any leftover developer key in the shipped ini fails the build.
 - Update the player's installed ini the same way (keep their values, drop removed keys), only while the game is
   not running.
 - Show the user a short list of what was removed or rewritten, then commit, merge, and release per the commit
