@@ -5,6 +5,9 @@
 namespace config {
 void Init(const std::wstring& iniPath);
 
+// Raw value, trimmed, inline ; comment removed. Empty if missing.
+std::wstring GetString(const wchar_t* section, const wchar_t* key);
+
 // Readers return `def` when the key is missing, and log a warning and return `def` when the value is invalid.
 bool GetBool(const wchar_t* section, const wchar_t* key, bool def);  // 1/0, true/false, on/off, yes/no
 float GetFloat(const wchar_t* section, const wchar_t* key, float def);

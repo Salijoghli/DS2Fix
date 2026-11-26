@@ -23,7 +23,7 @@ static void Warn(const wchar_t* section, const wchar_t* key, const std::wstring&
                  Narrow(value), expected);
 }
 
-static std::wstring GetString(const wchar_t* section, const wchar_t* key) {
+std::wstring GetString(const wchar_t* section, const wchar_t* key) {
     wchar_t buf[256]{};
     GetPrivateProfileStringW(section, key, L"", buf, 256, g_ini.c_str());
     if (auto* c = std::wcschr(buf, L';')) *c = 0;  // inline comment
