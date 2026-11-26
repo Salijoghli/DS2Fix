@@ -6,6 +6,7 @@
 #include "fixes/borderless.h"
 #include "fixes/damagenumbers.h"
 #include "fixes/framelimiter.h"
+#include "fixes/introvideos.h"
 #include "fixes/worldmap.h"
 #include "log.h"
 
@@ -24,6 +25,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::worldmap::Install();
     fixes::damagenumbers::Install();
     fixes::framelimiter::Install();
+    fixes::introvideos::InstallHooks();
     return 0;
 }
 
@@ -35,9 +37,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         config::Init(g_dir + L"DS2Fix.ini");
         logger::Info("DS2Fix loaded");
 
-        // Import-table hooks must be in place before the game creates its window and DXGI factory, so they're
+        // Import-table hooks must be in place before the game creates its window, D3D9 device and first video, so they're
         // installed here, synchronously. They only rewrite pointers, which is safe under the loader lock.
         fixes::borderless::Install();
+        fixes::introvideos::InstallEarly();
 
         if (HANDLE t = CreateThread(nullptr, 0, InitHooks, nullptr, 0, nullptr)) CloseHandle(t);
     }
