@@ -13,6 +13,7 @@
 #include "fixes/hud.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
 #include <format>
 #include <mutex>
@@ -36,6 +37,7 @@ struct Element {
     const char* name;
     int idOffset;        // offset of the widget ID in the Hud object
     bool hide = false;
+    bool reshow = false;  // was hidden, now shown again: SetVisible(true) once
 };
 Element g_elements[] = {
     {L"HideMinimap", "minimap", 0x210},
@@ -52,7 +54,6 @@ bool g_hideAll = false;           // current state (ini HideAll, flipped by the 
 bool g_weHid = false;             // we forced the flag on last frame
 int g_toggleKey = 'H';
 bool g_keyWasDown = false;
-bool g_anyElement = false;
 
 using FindById_t = void*(__fastcall*)(void*, int);
 using IsVisible_t = bool(__fastcall*)(void*);
@@ -93,10 +94,15 @@ void ApplyHideAll() {
 void ApplyElements(void* hud) {
     auto findById = reinterpret_cast<FindById_t>(Vtbl(hud)[0x238 / 8]);
     for (auto& e : g_elements) {
-        if (!e.hide) continue;
+        if (!e.hide && !e.reshow) continue;
         int id = *reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(hud) + e.idOffset);
         void* w = findById(hud, id);
         if (!w) continue;
+        if (e.reshow) {
+            reinterpret_cast<SetVisible_t>(Vtbl(w)[0x68 / 8])(w, true);
+            e.reshow = false;
+            continue;
+        }
         if (reinterpret_cast<IsVisible_t>(Vtbl(w)[0x70 / 8])(w))
             reinterpret_cast<SetVisible_t>(Vtbl(w)[0x68 / 8])(w, false);
     }
@@ -234,6 +240,7 @@ struct LayoutElem {
     float dx = 0, dy = 0, scale = 100;
     void* cachedRoot = nullptr;
     double baseX = 0, baseY = 0, baseSX = 100, baseSY = 100;
+    bool restore = false;  // was moved, now default again: write the original transform once
     bool active() const { return dx != 0 || dy != 0 || scale != 100; }
 };
 LayoutElem g_layout[] = {
@@ -245,10 +252,20 @@ LayoutElem g_layout[] = {
     {L"ButtonPrompts", 0, "_root.cinemaHelper"},
     {L"Souls", 5005, "_root"},
 };
-bool g_anyLayout = false;
 
 void ApplyLayout(void* hud) {
     for (auto& e : g_layout) {
+        if (e.restore) {
+            if (void* root = RootForId(hud, e.controlId); root && root == e.cachedRoot) {
+                std::string p(e.path);
+                SetNumber(root, p + "._x", e.baseX);
+                SetNumber(root, p + "._y", e.baseY);
+                SetNumber(root, p + "._xscale", e.baseSX);
+                SetNumber(root, p + "._yscale", e.baseSY);
+            }
+            e.restore = false;
+            e.cachedRoot = nullptr;
+        }
         if (!e.active()) continue;
         void* root = RootForId(hud, e.controlId);
         if (!root) continue;
@@ -281,8 +298,8 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     PollToggle();
     ApplyHideAll();
     g_hook.call<void>(hud, dt);
-    if (g_anyElement) ApplyElements(hud);
-    if (g_anyLayout) ApplyLayout(hud);
+    ApplyElements(hud);
+    ApplyLayout(hud);
     ApplyDebugHide(hud);
 }
 
@@ -290,36 +307,36 @@ void** RipGlobal(uintptr_t insn) {  // mov rax, [rip+disp32]
     int32_t disp = *reinterpret_cast<const int32_t*>(insn + 3);
     return reinterpret_cast<void**>(insn + 7 + disp);
 }
-}  // namespace
-
-void Install() {
+std::string LoadSettings() {
     g_hideAll = config::GetBool(kSection, L"HideAll", false);
     g_toggleKey = config::GetKey(kSection, L"ToggleKey", 'H');
-    std::string hidden;
+    std::string summary;
     for (auto& e : g_elements) {
+        bool was = e.hide;
         e.hide = config::GetBool(kSection, e.key, false);
-        if (e.hide) {
-            g_anyElement = true;
-            hidden += hidden.empty() ? e.name : std::string(", ") + e.name;
-        }
+        if (was && !e.hide) e.reshow = true;
+        if (e.hide) summary += (summary.empty() ? "hidden: " : ", ") + std::string(e.name);
     }
-
-    if (config::GetBool(kSection, L"LogClipPaths", false)) InstallPathLogging();
     std::string moved;
     for (auto& e : g_layout) {
+        bool was = e.active();
         std::wstring k(e.key);
         e.dx = config::GetFloat(L"HUDLayout", (k + L"X").c_str(), 0.0f);
         e.dy = config::GetFloat(L"HUDLayout", (k + L"Y").c_str(), 0.0f);
-        e.scale = config::GetFloat(L"HUDLayout", (k + L"Scale").c_str(), 100.0f);
-        if (e.scale < 10) e.scale = 10;
-        if (e.scale > 400) e.scale = 400;
-        if (e.active()) {
-            g_anyLayout = true;
-            std::string n(k.begin(), k.end());
-            moved += (moved.empty() ? "" : ", ") + n;
-        }
+        e.scale = std::clamp(config::GetFloat(L"HUDLayout", (k + L"Scale").c_str(), 100.0f), 10.0f, 400.0f);
+        if (was && !e.active()) e.restore = true;
+        if (e.active()) moved += (moved.empty() ? "" : ", ") + std::string(k.begin(), k.end());
     }
-    if (g_anyLayout) logger::Info("HUD: layout changed for {}", moved);
+    if (!moved.empty()) summary += (summary.empty() ? "" : "; ") + std::string("moved: ") + moved;
+    return summary.empty() ? std::string("no changes") : summary;
+}
+}  // namespace
+
+void Reload() { LoadSettings(); }
+
+void Install() {
+    std::string summary = LoadSettings();
+    if (config::GetBool(kSection, L"LogClipPaths", false)) InstallPathLogging();
     {
         std::string spec;
         for (wchar_t c : config::GetString(kSection, L"DebugHidePath")) spec += static_cast<char>(c);
@@ -348,8 +365,7 @@ void Install() {
         logger::Info("HUD: failed to hook {:#x}", at);
         return;
     }
-    logger::Info("HUD: hooked at {:#x}, {}, toggle key {:#x}, hidden elements: {}", at,
-                 std::string(g_hideAll ? "whole HUD hidden" : "HUD shown"), g_toggleKey,
-                 hidden.empty() ? std::string("none") : hidden);
+    logger::Info("HUD: hooked at {:#x}, {}, toggle key {:#x}, {}", at,
+                 std::string(g_hideAll ? "whole HUD hidden" : "HUD shown"), g_toggleKey, summary);
 }
 }  // namespace fixes::hud
