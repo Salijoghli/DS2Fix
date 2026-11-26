@@ -1,6 +1,7 @@
 #include "log.h"
 
 #include <windows.h>
+#include <share.h>
 #include <cstdio>
 #include <mutex>
 
@@ -9,7 +10,8 @@ static FILE* g_file = nullptr;
 static std::mutex g_mutex;
 
 void Init(const std::wstring& path) {
-    _wfopen_s(&g_file, path.c_str(), L"w");
+    // Deny writes only, so the log can be read (Notepad, tail) while the game is running.
+    g_file = _wfsopen(path.c_str(), L"w", _SH_DENYWR);
 }
 
 void Write(const std::string& line) {
