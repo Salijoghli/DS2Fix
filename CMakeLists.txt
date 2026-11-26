@@ -51,6 +51,7 @@ add_library(DS2Fix SHARED
     src/menu/menu.cpp
     src/crashlog.cpp
     src/fixes/worldmap.cpp
+    src/fixes/waypoint.cpp
     src/fixes/damagenumbers.cpp
     src/fixes/framelimiter.cpp
     src/fixes/borderless.cpp
@@ -58,6 +59,7 @@ add_library(DS2Fix SHARED
     src/fixes/fov.cpp
     src/fixes/hud.cpp
     src/fixes/radialmenu.cpp
+    src/fixes/menuscroll.cpp
     src/gfx.cpp
     src/fixes/gearscroll.cpp
     src/fixes/keybinds.cpp
