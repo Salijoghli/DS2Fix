@@ -4,6 +4,7 @@
 #include "config.h"
 #include "crashlog.h"
 #include "fixes/damagenumbers.h"
+#include "fixes/framelimiter.h"
 #include "fixes/worldmap.h"
 #include "log.h"
 
@@ -23,6 +24,7 @@ static DWORD WINAPI Init(LPVOID self) {
     crashlog::Install(dir);
     fixes::worldmap::Install();
     fixes::damagenumbers::Install();
+    fixes::framelimiter::Install();
     return 0;
 }
 

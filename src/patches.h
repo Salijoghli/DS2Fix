@@ -28,5 +28,11 @@ inline constexpr PatchSpec kDmgParent{
 inline constexpr PatchSpec kDmgEvict{
     "damagenumbers.evict", "48 8B 4D 98 4C 8B 11 88 44 24 20 4C 8D 4D C0", 0, 0x2A1B61, 0x70};
 
-inline constexpr std::array kAll{kWorldMapZoom, kDmgAddResult, kDmgAttachDigit, kDmgParent, kDmgEvict};
+// Frame limiter: Game::Tick(Game*) entry, called once per frame by the main loop (0x1409E4142). Inline hook.
+inline constexpr PatchSpec kGameTick{
+    "framelimiter.GameTick",
+    "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 58 48 C7 45 E0 FE FF FF FF 48 8B D9 45 33 E4 EB 0B",
+    0, 0x9E5A5C, 0};
+
+inline constexpr std::array kAll{kWorldMapZoom, kDmgAddResult, kDmgAttachDigit, kDmgParent, kDmgEvict, kGameTick};
 }  // namespace patches
