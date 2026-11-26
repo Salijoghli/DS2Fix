@@ -43,7 +43,8 @@ TEST_CASE("every ini setting is in the menu, and every menu setting is in the in
     auto ini = ReadIni();
     REQUIRE(!ini.empty());
     std::set<std::pair<std::wstring, std::wstring>> registry;
-    for (auto& s : settings::All()) registry.insert({s.section, s.key});
+    for (auto& s : settings::All())
+        if (s.kind != settings::Kind::Action) registry.insert({s.section, s.key});
 
     for (auto& [section, keys] : ini) {
         for (auto& [key, value] : keys) {
@@ -53,6 +54,11 @@ TEST_CASE("every ini setting is in the menu, and every menu setting is in the in
     }
     for (auto& s : settings::All()) {
         CAPTURE(N(std::wstring(s.section) + L"." + s.key));
+        if (s.kind == settings::Kind::Action) {  // menu buttons: no ini value, but they must do something
+            CHECK(ini[s.section].count(s.key) == 0);
+            CHECK(s.apply != nullptr);
+            continue;
+        }
         CHECK(ini[s.section].count(s.key) == 1);
     }
 }
@@ -60,6 +66,7 @@ TEST_CASE("every ini setting is in the menu, and every menu setting is in the in
 TEST_CASE("menu defaults match the shipped ini") {
     auto ini = ReadIni();
     for (auto& s : settings::All()) {
+        if (s.kind == settings::Kind::Action) continue;
         std::wstring raw = ini[s.section][s.key];
         CAPTURE(N(std::wstring(s.section) + L"." + s.key + L" = " + raw));
         switch (s.kind) {
@@ -68,6 +75,7 @@ TEST_CASE("menu defaults match the shipped ini") {
             case settings::Kind::Int: CHECK(std::stof(raw) == doctest::Approx(s.def)); break;
             case settings::Kind::Key: CHECK(config::ParseKey(raw) == config::ParseKey(s.defText)); break;
             case settings::Kind::Choice: CHECK(raw == s.defText); break;
+            case settings::Kind::Action: break;
         }
         if (s.kind == settings::Kind::Float || s.kind == settings::Kind::Int) {
             CHECK(s.min < s.max);
