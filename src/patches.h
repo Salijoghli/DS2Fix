@@ -87,10 +87,6 @@ inline constexpr PatchSpec kGfxGetVariable{
     "gfx.GetVariable", "48 8B C4 57 48 83 EC 70 48 C7 40 C8 FE FF FF FF 48 89 58 08 48 89 68 10", 0, 0xB9D92C, 0};
 inline constexpr PatchSpec kGfxInvoke{
     "gfx.Invoke", "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 4C 8B 11", 0, 0xB9F088, 0};
-// GFx::MovieImpl::Advance(dt, frameCatchUp, capture): every live movie, once per frame (rcx = movie).
-inline constexpr PatchSpec kGfxAdvance{
-    "gfx.Advance", "48 8B C4 55 41 54 41 55 41 56 41 57 48 8D 68 A8 48 81 EC 30 01 00 00 48 C7 45 88 FE FF FF FF", 0,
-    0xA21408, 0};
 inline constexpr PatchSpec kGfxSetVariable{
     "gfx.SetVariable", "48 8B C4 55 48 8B EC 48 83 EC 70 48 C7 45 D8 FE FF FF FF", 0, 0xB9DA40, 0};
 
@@ -131,7 +127,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter,   kDmgAddResult
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
                                  kGameTick,       kVideoEndCheck,  kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
-                                 kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxAdvance, kGetActiveGear,
+                                 kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind};
 }  // namespace patches
