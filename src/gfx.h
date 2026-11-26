@@ -2,6 +2,7 @@
 // Shared access to the game's Scaleform movies: one hook on AS2 MovieRoot::Invoke (the game calling ActionScript
 // functions), with filters other modules can register, plus helpers to call into a movie ourselves.
 #include <cstdint>
+#include <string>
 
 namespace gfx {
 struct Value {  // Scaleform GFx::Value (32 bytes)
@@ -30,5 +31,7 @@ using InvokeFilter = bool (*)(void* root, const char* path, const Value* args, u
 bool Install();  // hooks Invoke; safe to call more than once
 void AddInvokeFilter(InvokeFilter fn);
 bool Invoke(void* root, const char* path, const Value* args, unsigned n);  // calls ActionScript; game thread only
+// Same, returning the result when it is a string (copied; the movie's value is released).
+bool InvokeString(void* root, const char* path, const Value* args, unsigned n, std::string& out);
 bool GetNumber(void* root, const char* path, double& out);                // reads a number/bool variable
 }  // namespace gfx
