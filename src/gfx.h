@@ -33,5 +33,8 @@ void AddInvokeFilter(InvokeFilter fn);
 bool Invoke(void* root, const char* path, const Value* args, unsigned n);  // calls ActionScript; game thread only
 // Same, returning the result when it is a string (copied; the movie's value is released).
 bool InvokeString(void* root, const char* path, const Value* args, unsigned n, std::string& out);
+// Same, keeping the result; the caller must Release() it.
+bool InvokeValue(void* root, const char* path, const Value* args, unsigned n, Value& out);
+void Release(Value& v);  // drops the movie's reference held by a managed value
 bool GetNumber(void* root, const char* path, double& out);                // reads a number/bool variable
 }  // namespace gfx
