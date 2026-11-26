@@ -22,8 +22,8 @@
 //
 // A modifier bound to an action itself (e.g. Shift): while a combo with that modifier exists, its press is held back
 // and decided when it is clear. A combo key -> the modifier never reaches the game (nor its release). Another key,
-// or held for 200 ms -> the modifier press is sent then. Released before that -> pressed then, released a frame
-// later (a tap). So that action fires on release of a short tap (or 200 ms late when held), and never with Shift+1.
+// or held for 200 ms -> the modifier press is sent then. Released before that -> pressed then, released a couple of
+// frames and at least 30 ms later (a tap). So that action fires on release of a short tap (or 200 ms late when held), and never with Shift+1.
 // Modifiers no action uses pass straight through.
 //
 // Display: the game names the spare key ("F13") in the Key Bindings rows and in the prompt; keybinds.cpp asks
@@ -47,12 +47,19 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "timing.h"
 
 namespace fixes::keycombos {
 namespace {
 constexpr int kSpares = 12;                    // VK_F13 .. VK_F24
 constexpr ULONG_PTR kMarker = 0x44533246;      // dwExtraInfo of the keys DS2Fix sends
-constexpr ULONGLONG kHoldMs = 200;             // a held-back modifier is sent after this long
+constexpr uint64_t kHoldMs = 200;              // a held-back modifier is sent after this long
+// Waits counted in frames shrink as the frame rate rises (3 frames = 12 ms at 240 fps), so they are also given a
+// minimum time: at least that many frames and at least this long.
+constexpr double kTapSeconds = 0.03;           // a modifier tap: press, then release this much later
+constexpr double kLostReleaseSeconds = 0.05;   // a key seen up this long without its release event: release lost
+constexpr double kPromptGoneSeconds = 1.0;     // out of the menus this long: the key prompt is gone
+constexpr double kRefreshSeconds = 2.0;        // re-read which keys are bound this often
 constexpr const wchar_t* kSection = L"KeyCombos";
 
 enum Mod : uint8_t { kNone, kShift, kCtrl, kAlt };
@@ -68,15 +75,16 @@ enum class Side : uint8_t { kUp, kPassed, kWithheld, kUsed };
 struct SideState {
     Side st = Side::kUp;
     bool rec = false;  // held back by the remap prompt (not by a bound modifier)
-    int upTicks = 0;
-    ULONGLONG since = 0;
+    timing::Sustain up;  // kUsed: how long the key has been seen up (its release may have been lost)
+    uint64_t since = 0;  // timing::Ms() of the press
 };
 Mod ModOf(int side) { return static_cast<Mod>(side / 2 + 1); }
 
 struct Send {
     uint8_t vk;
     bool up;
-    int ticks;  // delayed sends: frames to wait
+    int ticks;   // delayed sends: frames to wait at least
+    double at;   // ... and the timing::Seconds() not to send before
 };
 
 // All guarded by g_lock (raw input thread and game thread).
@@ -85,15 +93,16 @@ Combo g_combos[kSpares];        // spare index -> combo
 bool g_dirty = false;           // ini needs saving
 SideState g_sides[6];
 uint8_t g_active[256] = {};     // raw VKey -> spare key the game got for its press (0 = none)
-uint8_t g_activeUp[256] = {};   // frames that key has been seen up while still active
+timing::Sustain g_activeUp[256];  // how long that key has been seen up while still active
 uint8_t g_plain[256] = {};      // raw VKey -> its press reached the game as itself (key repeats stay plain)
+timing::Sustain g_plainUp[256];   // how long a plain key has been seen up without its release event
 Send g_later[16];
 int g_laterCount = 0;
 
 std::atomic<bool> g_recording{false};
 std::atomic<uint32_t> g_boundSpares{0};    // bit i: some action has F13 + i
 std::atomic<uint32_t> g_boundSides{0x3F};  // bit i: some action has VK_LSHIFT + i (all until the map was read)
-int g_notInMenu = 0;                       // game thread
+timing::Sustain g_notInMenu;               // game thread: out of the menus while recording
 const void* (*g_inputMap)() = nullptr;
 SafetyHookInline g_requestHook;
 
@@ -353,8 +362,9 @@ void ToPress(RAWKEYBOARD& k, int side) {  // a modifier side's press, given stra
     k.Message = WM_KEYDOWN;
 }
 
-void Later(uint8_t vk, bool up, int ticks) {
-    if (g_laterCount < static_cast<int>(sizeof g_later / sizeof g_later[0])) g_later[g_laterCount++] = {vk, up, ticks};
+void Later(uint8_t vk, bool up, int ticks, double seconds) {
+    if (g_laterCount < static_cast<int>(sizeof g_later / sizeof g_later[0]))
+        g_later[g_laterCount++] = {vk, up, ticks, timing::Seconds() + seconds};
 }
 
 bool Held(Mod mod) {
@@ -371,8 +381,8 @@ void ModifierEvent(RAWKEYBOARD& k, int side, bool up, bool recording) {
     SideState& s = g_sides[side];
     if (!up) {
         if (s.st == Side::kUp) {
-            if (recording) s = {Side::kWithheld, true, 0, GetTickCount64()};
-            else if (ModInUse(ModOf(side)) && (g_boundSides & (1u << side))) s = {Side::kWithheld, false, 0, GetTickCount64()};
+            if (recording) s = {Side::kWithheld, true, {}, timing::Ms()};
+            else if (ModInUse(ModOf(side)) && (g_boundSides & (1u << side))) s = {Side::kWithheld, false, {}, timing::Ms()};
             else s.st = Side::kPassed;
         }
         if (s.st == Side::kWithheld || s.st == Side::kUsed) Hide(k);  // key repeat included
@@ -381,10 +391,10 @@ void ModifierEvent(RAWKEYBOARD& k, int side, bool up, bool recording) {
     SideState was = s;
     s = {};
     if (was.st == Side::kWithheld && (!was.rec || recording)) {
-        // Nothing used it: the modifier on its own. Pressed now, released a couple of frames later (the game reads
-        // key state once per frame and misses a press and release that arrive together).
+        // Nothing used it: the modifier on its own. Pressed now, released a couple of frames and kTapSeconds later
+        // (the game reads key state once per frame and misses a press and release that arrive together).
         ToPress(k, side);
-        Later(static_cast<uint8_t>(VK_LSHIFT + side), true, 2);
+        Later(static_cast<uint8_t>(VK_LSHIFT + side), true, 2, kTapSeconds);
     } else if (was.st == Side::kWithheld || was.st == Side::kUsed) {
         Hide(k);  // the game never saw its press
     }
@@ -395,7 +405,10 @@ void KeyEvent(RAWKEYBOARD& k, bool up, bool recording, Send* now, int& n) {
     if (g_active[vk]) {  // release or key repeat of a key that went down as a spare key
         int spare = g_active[vk];
         ToSpare(k, spare);
-        if (up) g_active[vk] = g_activeUp[vk] = 0;
+        if (up) {
+            g_active[vk] = 0;
+            g_activeUp[vk].Reset();
+        }
         return;
     }
     if (up) {
@@ -411,7 +424,7 @@ void KeyEvent(RAWKEYBOARD& k, bool up, bool recording, Send* now, int& n) {
             return;
         }
         g_active[vk] = static_cast<uint8_t>(VK_F13 + i);
-        g_activeUp[vk] = 0;
+        g_activeUp[vk].Reset();
         ToSpare(k, VK_F13 + i);
         MarkUsed(kNone);
         return;
@@ -422,7 +435,7 @@ void KeyEvent(RAWKEYBOARD& k, bool up, bool recording, Send* now, int& n) {
             int i = FindCombo(mod, vk);
             if (i < 0) continue;
             g_active[vk] = static_cast<uint8_t>(VK_F13 + i);
-            g_activeUp[vk] = 0;
+            g_activeUp[vk].Reset();
             ToSpare(k, VK_F13 + i);
             MarkUsed(mod);
             return;
@@ -433,7 +446,7 @@ void KeyEvent(RAWKEYBOARD& k, bool up, bool recording, Send* now, int& n) {
     for (int s = 0; s < 6; ++s) {
         if (g_sides[s].st != Side::kWithheld || g_sides[s].rec) continue;
         g_sides[s].st = Side::kPassed;
-        if (n < 6) now[n++] = {static_cast<uint8_t>(VK_LSHIFT + s), false, 0};
+        if (n < 6) now[n++] = {static_cast<uint8_t>(VK_LSHIFT + s), false, 0, 0};
     }
 }
 
@@ -475,12 +488,16 @@ void OnKey(RAWKEYBOARD& k) {
 bool InMenu() { return framelimiter::Paused() || !hud::ActiveGearRoot(); }
 
 void OnTick() {
-    static int ticks = 0;
-    if (++ticks % 120 == 0 && !g_recording) RefreshBound();
-    if (g_recording) {  // the prompt can only be open in a menu; don't stay in recording mode if it vanished
-        if (InMenu()) {
-            g_notInMenu = 0;
-        } else if (++g_notInMenu > 60) {
+    double secs = timing::Seconds();
+    static double refreshAt = 0;
+    if (secs >= refreshAt && !g_recording) {
+        if (refreshAt != 0) RefreshBound();
+        refreshAt = secs + kRefreshSeconds;
+    }
+    if (!g_recording) {
+        g_notInMenu.Reset();
+    } else {  // the prompt can only be open in a menu; don't stay in recording mode if it vanished
+        if (g_notInMenu.Update(!InMenu(), secs, 60, kPromptGoneSeconds)) {
             g_recording = false;
             logger::Write("KeyCombos: key prompt gone without an answer, recording stopped");
         }
@@ -492,39 +509,38 @@ void OnTick() {
     Combo combos[kSpares];
     {
         Lock lock;
-        ULONGLONG now = GetTickCount64();
+        uint64_t now = timing::Ms();
         for (int s = 0; s < 6; ++s) {
             SideState& st = g_sides[s];
             if (st.st == Side::kWithheld && !st.rec && now - st.since >= kHoldMs) {  // held: it's for real
                 if (active) {
                     st.st = Side::kPassed;
-                    out[n++] = {static_cast<uint8_t>(VK_LSHIFT + s), false, 0};
+                    out[n++] = {static_cast<uint8_t>(VK_LSHIFT + s), false, 0, 0};
                 } else {
                     st = {};
                 }
             }
             if (st.st == Side::kUsed) {  // its release was lost: forget it
                 bool down = (GetAsyncKeyState(VK_LSHIFT + s) & 0x8000) != 0;
-                st.upTicks = down ? 0 : st.upTicks + 1;
-                if (st.upTicks >= 3) st = {};
+                if (st.up.Update(!down, secs, 3, kLostReleaseSeconds)) st = {};
             }
         }
         for (int vk = 1; vk < 256; ++vk)  // a plain key's release was lost: forget it
-            if (g_plain[vk] && !(GetAsyncKeyState(vk) & 0x8000) && ++g_plain[vk] > 3) g_plain[vk] = 0;
+            if (g_plainUp[vk].Update(g_plain[vk] && !(GetAsyncKeyState(vk) & 0x8000), secs, 3, kLostReleaseSeconds))
+                g_plain[vk] = 0;
         if (active) {  // a combo key's release was lost (focus change): release the spare key
             for (int vk = 1; vk < 256 && n < 18; ++vk) {
                 if (!g_active[vk]) continue;
-                if (GetAsyncKeyState(vk) & 0x8000) {
-                    g_activeUp[vk] = 0;
-                } else if (++g_activeUp[vk] >= 3) {
-                    out[n++] = {g_active[vk], true, 0};
-                    g_active[vk] = g_activeUp[vk] = 0;
+                if (g_activeUp[vk].Update(!(GetAsyncKeyState(vk) & 0x8000), secs, 3, kLostReleaseSeconds)) {
+                    out[n++] = {g_active[vk], true, 0, 0};
+                    g_active[vk] = 0;
+                    g_activeUp[vk].Reset();
                 }
             }
         }
         int kept = 0;
         for (int i = 0; i < g_laterCount; ++i) {
-            if (--g_later[i].ticks > 0) {
+            if (--g_later[i].ticks > 0 || secs < g_later[i].at) {
                 g_later[kept++] = g_later[i];
             } else if (active && n < 24) {
                 out[n++] = g_later[i];
@@ -546,7 +562,7 @@ using Request_t = void(__fastcall*)(void* menu, void* movie, void* callbackName,
 void __fastcall RequestDetour(void* menu, void* movie, void* callbackName, int row) {
     g_requestHook.call<void>(menu, movie, callbackName, row);
     RefreshBound();
-    g_notInMenu = 0;
+    g_notInMenu.Reset();
     g_recording = true;
 }
 }  // namespace
