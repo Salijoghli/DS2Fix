@@ -84,10 +84,19 @@ void WriteDump(EXCEPTION_POINTERS* ep) {
     logger::Write(ok ? "Crash dump written: DS2Fix_crash.dmp" : "Crash dump failed");
 }
 
-// First-chance: the game might handle some exceptions itself, so only log (a few) and continue the search.
+bool InGameExe(uintptr_t addr) {
+    auto base = memory::ModuleBase();
+    auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    return addr >= base && addr < base + nt->OptionalHeader.SizeOfImage;
+}
+
+// First-chance: the game might handle some exceptions itself, so log (a few) and continue the search. The game
+// replaces or bypasses our unhandled filter (the real crashes only ever reached this handler), so also dump on
+// the first fatal exception inside the exe; those don't happen in normal play.
 LONG CALLBACK Vectored(EXCEPTION_POINTERS* ep) {
-    if (IsFatalCode(ep->ExceptionRecord->ExceptionCode) && g_firstChanceLogged.fetch_add(1) < 5)
-        LogException("Exception (first chance)", ep);
+    if (!IsFatalCode(ep->ExceptionRecord->ExceptionCode)) return EXCEPTION_CONTINUE_SEARCH;
+    if (g_firstChanceLogged.fetch_add(1) < 5) LogException("Exception (first chance)", ep);
+    if (InGameExe(ep->ContextRecord->Rip)) WriteDump(ep);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
