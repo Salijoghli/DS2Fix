@@ -9,6 +9,7 @@
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
 #include "fixes/lightfade.h"
+#include "fixes/postfx.h"
 #include "menu/menu.h"
 
 namespace settings {
@@ -91,6 +92,23 @@ std::vector<Setting> Build() {
          "choice (4096 at the highest Shadow quality on most PCs). 8192 is sharper but uses about 3 GB more video "
          "memory. Overrides the in-game Shadow quality. Takes effect after restarting the game.",
          K::Choice, 0, 0, 0, nullptr, L"4096", {L"Game", L"2048", L"4096", L"8192"}, true});
+    // ---- Graphics: post effects
+    add({"Graphics", L"PostFX", L"FilmGrain", "Film grain",
+         "Adds animated film grain over the picture (the game has none). 0 = off.", K::Float, 0, 0, 100, "%.0f%%",
+         nullptr, {}, false, fixes::postfx::Reload});
+    add({"Graphics", L"PostFX", L"DepthOfField", "Depth of field strength",
+         "Blur of distant (or near) areas. 1.0 = game default, 0 = always sharp.", K::Float, 1, 0, 2, "%.2f", nullptr,
+         {}, false, fixes::postfx::Reload});
+    add({"Graphics", L"PostFX", L"Bloom", "Bloom strength", "Glow around bright light. 1.0 = game default, 0 = off.",
+         K::Float, 1, 0, 3, "%.2f", nullptr, {}, false, fixes::postfx::Reload});
+    add({"Graphics", L"PostFX", L"ColorGrading", "Colour grading",
+         "The colour tint each area applies to the picture. Off shows the unfiltered colours.", K::Bool, 1, 0, 0,
+         nullptr, nullptr, {}, false, fixes::postfx::Reload});
+    add({"Graphics", L"PostFX", L"GodRays", "God rays", "Light shafts from the sun and bright lights.", K::Bool, 1, 0, 0,
+         nullptr, nullptr, {}, false, fixes::postfx::Reload});
+    add({"Graphics", L"PostFX", L"HeatHaze", "Heat haze / distortion",
+         "Shimmer and refraction effects (heat, fire, magic).", K::Bool, 1, 0, 0, nullptr, nullptr, {}, false,
+         fixes::postfx::Reload});
 
     // ---- Startup
     add({"Startup", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,

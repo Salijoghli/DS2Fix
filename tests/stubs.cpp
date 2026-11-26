@@ -8,3 +8,4 @@ namespace fixes::introvideos { void Reload() {} }
 namespace menu { void Reload() {} }
 namespace fixes::waypoint { void Reload() {} }
 namespace fixes::lightfade { void Reload() {} }
+namespace fixes::postfx { void Reload() {} }
