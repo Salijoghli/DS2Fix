@@ -149,11 +149,82 @@ inline constexpr PatchSpec kGearFind{
     "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 30 83 64 24 20 00 45 8B F1", 0,
     0x71596C, 0};
 
+// Cheats (src/fixes/cheats.cpp). Damage events: float damage at +0x28, attacker at +0x160 / +0x168. Characters keep
+// their stats at [this+0x3D0] (+0 health, +4 wrath, floats).
+// Player::applyDamage(this, DamageEvent*), vtable slot 0x2D8 of the player classes. Inline hook.
+inline constexpr PatchSpec kPlayerApplyDamage{
+    "cheats.playerApplyDamage",
+    "40 55 53 56 57 41 55 41 56 41 57 48 8B EC 48 83 EC 60 48 C7 45 E0 FE FF FF FF 0F 29 74 24 50 48 8B F2", 0,
+    0x49BEC0, 0};
+// Character::applyDamage (slot 0x2D8, base characters). Inline hook.
+inline constexpr PatchSpec kCharApplyDamage{
+    "cheats.charApplyDamage",
+    "48 89 5C 24 10 48 89 6C 24 18 56 57 41 56 48 83 EC 30 48 8B D9 48 8B 8A 60 01 00 00 0F 29 74 24 20", 0, 0x5426FC,
+    0};
+// Creature::applyDamage (slot 0x2D8, monsters and bosses; script registerBoss sets bit 10 of [this+0xCE4]). Inline hook.
+inline constexpr PatchSpec kCreatureApplyDamage{
+    "cheats.creatureApplyDamage",
+    "48 8B C4 48 89 50 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC D8 00 00 00 48 C7 45 E7 FE FF FF FF",
+    0, 0x57B8D4, 0};
+// Player::addExperience(this, int) (script addExperience, vtable slot 0x5F8). Inline hook. Calls at +0x3CA (character
+// desc getter: this, Handle* out) and +0x3E4 (required XP: desc, level) are used for Level up.
+inline constexpr PatchSpec kAddExperience{
+    "cheats.addExperience",
+    "48 8B C4 89 50 10 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 70 48 C7 45 F0 FE FF FF FF", 0, 0x4A73D8, 0};
+// Player::addCurrency(this, int gold, bool applyGoldBonus) (script addCurrency). Inline hook.
+inline constexpr PatchSpec kAddCurrency{
+    "cheats.addCurrency",
+    "40 56 57 41 56 48 83 EC 40 48 C7 44 24 38 FE FF FF FF 48 89 5C 24 60 48 89 6C 24 68 41 8A F0 8B DA", 0, 0x4A3578,
+    0};
+// The merchant's sell path calling addCurrency (0x14025020C); hook offset = its return address. Not hooked.
+inline constexpr PatchSpec kSellGoldReturn{
+    "cheats.sellGoldReturn",
+    "8B D0 0F AF D6 45 33 C0 49 8B CF E8 ?? ?? ?? ?? 44 89 A3 14 03 00 00 44 89 B3 18 03 00 00", 0x10, 0x250211, 0};
+// Player::addBonusSkillPoints(this, int) (script addBonusSkillPoints). Not hooked.
+inline constexpr PatchSpec kAddSkillPoints{
+    "cheats.addBonusSkillPoints",
+    "48 89 5C 24 08 57 48 83 EC 20 48 8B 0D ?? ?? ?? ?? 8B FA 48 85 C9 75 0C E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 8D "
+    "54 24 40 E8 ?? ?? ?? ?? 48 8B 4C 24 40 48 8B 18 48 85 C9 74 17 F0 FF 49 08 75 11 C7 41 08 AD DE AD DE 48 8B 01 BA "
+    "01 00 00 00 FF 10 48 85 DB 74 3C",
+    0, 0x4A72E0, 0};
+// Character::addWrath / addHealth(this, float, bool) (script bindings); both clamp to the maximum. addHealth calls
+// getMaxHealth(this) -> int at +0x9D. Not hooked.
+inline constexpr PatchSpec kAddWrath{
+    "cheats.addWrath",
+    "48 89 5C 24 08 57 48 83 EC 30 0F 29 74 24 20 0F 57 C0 0F 28 F1 41 8A F8 48 8B D9 0F 2F C6 76 13 48 8B 81 D0 03 00 "
+    "00 F3 0F 58 70 04",
+    0, 0x54359C, 0};
+inline constexpr PatchSpec kAddHealth{
+    "cheats.addHealth",
+    "48 89 5C 24 08 57 48 83 EC 30 0F 29 74 24 20 0F 57 C0 0F 28 F1 41 8A F8 48 8B D9 0F 2F C6 76 11 48 8B 81 D0 03 00 "
+    "00 F3 0F 58 30",
+    0, 0x543380, 0};
+// Character::getPlayer (vtable slot 0x338 of non-player characters; ignores `this`): the player character. Not hooked.
+// (An identical copy of it exists; the bytes after its end tell them apart.)
+inline constexpr PatchSpec kGetPlayer{
+    "cheats.getPlayer",
+    "40 53 48 83 EC 20 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 0C E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 8D 54 24 38 E8 ?? ?? "
+    "?? ?? 48 8B 4C 24 38 48 8B 18 48 85 C9 74 18 F0 FF 49 08 75 12 C7 41 08 AD DE AD DE 4C 8B 01 BA 01 00 00 00 41 FF "
+    "10 48 8B C3 48 83 C4 20 5B C3 CC CC 40 55",
+    0, 0x51E81C, 0};
+// Consumable::use (0x14066784C): `add [quantity], ebx` with ebx = -1. Mid hook on the load before it.
+inline constexpr PatchSpec kConsumableTake{
+    "cheats.consumableTake",
+    "48 8B 86 F0 03 00 00 01 18 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 2F 88 0D ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ??", 0,
+    0x66795E, 0};
+// Consumable cooldown check (this) -> bool, used by both consumable can-use checks. Inline hook.
+inline constexpr PatchSpec kConsumableCooldown{
+    "cheats.consumableCooldown",
+    "48 89 5C 24 08 48 89 74 24 18 57 48 83 EC 20 48 8D 54 24 38 48 8B F1 E8 ?? ?? ?? ?? 48 8B 4C 24 38", 0,
+    0x6679CC, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
                                  kGameTick,       kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
-                                 kGearFind};
+                                 kGearFind, kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
+                                 kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
+                                 kAddHealth, kGetPlayer, kConsumableTake, kConsumableCooldown};
 }  // namespace patches

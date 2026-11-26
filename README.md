@@ -36,6 +36,17 @@ while the game is closed; each setting is explained there.
 | Gear switching (mouse wheel, controller) | Working (controller untested) | Scroll during gameplay, or press the configured controller buttons (default D-pad right/left), to step through your gear in a loop (the item middle click uses: Redemption, Deathgrip, Voidwalker, ...); the top-right HUD icon follows. Soul Splitter is included: when it is selected, middle click splits, and pressing it again rejoins (it stays selected). `[Gear]` |
 | Intro videos | Working | Skips the studio logo videos at startup (`Skip`), and, as a separate option, the narrated "story so far" recap shown when a save loads (`SkipRecap`; the normal loading screen shows instead). Story cutscenes untouched. `[IntroVideos]` |
 | Crash log | Working | If the game crashes, writes the location to `DS2Fix.log` and saves `DS2Fix_crash.dmp`. `[CrashLog]` |
+| Cheats | Untested in game | Off by default, **Cheats** tab in the F2 menu. Toggles: god mode, infinite wrath, infinite potions, no potion cooldown, one-hit kills (bosses as a separate option), XP and gold multipliers. Buttons: add 10,000 / 100,000 gold, add 1 / 5 skill points, level up. **Cheats change your save**: gold, XP, levels and skill points gained are kept after you turn them off. The game has no cheat detection, so Steam achievements still unlock as normal, including ones the cheats make easy (levels, gold, kills). `[Cheats]` |
+
+## How the cheats work
+
+They go through the game's own functions, so the HUD and the save stay consistent: the add-gold button calls the
+game's `addCurrency`, skill points its `addBonusSkillPoints`, and level up calls `addExperience` with the XP the
+current level needs (the game then levels up normally, with the skill point and effect). God mode zeroes the damage
+in the player's damage handler, one-hit kills raise the damage of the player's hits in the enemies' damage
+handlers (bosses are the characters the game registers with `registerBoss`), infinite potions stop the consumable
+from being subtracted, and the XP/gold multipliers scale what `addExperience` / `addCurrency` receive (selling to a
+merchant is left alone). `DS2Fix.log` lists which cheats were found (`Cheats: installed: ...`) and logs each button.
 
 ## Build
 
