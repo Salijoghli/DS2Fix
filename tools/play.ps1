@@ -9,6 +9,7 @@
     click:<x>,<y>   left-click at full-resolution screen coordinates (screenshots are half size)
     mmove:<dx>,<dy> relative mouse move (seen by DirectInput; use this in game, e.g. for the DS2Fix menu)
     mclick          left-click at the current position
+    drag:<dx>,<dy>  hold the left button, move the mouse relatively, release
     mmid            middle-click at the current position
     wheel:<n>       scroll the mouse wheel n notches (positive = up/away, negative = down)
     key:<name>      tap a key (Enter, Escape, Space, Up, Down, Left, Right, W, A, S, D, E, Q, Tab, F1..F12, ...)
@@ -158,6 +159,16 @@ foreach ($raw in $Steps -split ';') {
             'wait' { Start-Sleep -Milliseconds ([int]([double]$parts[1] * 1000)) }
             'key' { Send-Key $parts[1] }
             'hold' { Send-Key $parts[1] ([int]$parts[2]) }
+            'drag' {
+                # drag:dx,dy hold the left button while moving the mouse relatively, then release
+                Focus-Game
+                $xy = $parts[1] -split ','
+                $dx = [int]$xy[0]; $dy = [int]$xy[1]; $steps = [Math]::Max(1, [int]([Math]::Max([Math]::Abs($dx), [Math]::Abs($dy)) / 10))
+                [Native]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 100
+                for ($k = 0; $k -lt $steps; $k++) { [Native]::mouse_event(0x0001, [int]($dx / $steps), [int]($dy / $steps), 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 15 }
+                Start-Sleep -Milliseconds 100
+                [Native]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 150
+            }
             'mmove' {
                 # mmove:dx,dy relative mouse movement in small steps (what DirectInput sees)
                 Focus-Game
