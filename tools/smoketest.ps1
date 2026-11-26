@@ -43,7 +43,8 @@ $required = @(
     'FrameLimiter: hooked at',
     'FrameLimiter: loading -> gameplay',
     'IntroVideos: installed',
-    'FOV: '
+    'FOV: ',
+    'HUD: hooked at'
 ) + $Expect
 
 # Lines that mean something is wrong. Matched case-sensitively, so "Crash logger installed" doesn't trip "CRASH:".
