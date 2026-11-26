@@ -154,6 +154,10 @@ inline constexpr PatchSpec kGearFind{
 // created.
 inline constexpr PatchSpec kShadowSize{
     "shadows.size", "0F B7 08 66 89 4C 24 30 66 3B 8F 3A 0D 00 00 75 0D 48 39 B7 D8 0A 00 00 0F 85", 8, 0x763C24, 0};
+// Lighting: in the light submit (0x1408BF930), `mov eax, [rsi+0x170]` where all the LOD fade paths join; xmm6 =
+// the final intensity factor about to be multiplied into the light colour (rsi = light component, rdi = record).
+inline constexpr PatchSpec kLightFade{
+    "lightfade.factor", "4C 8D BE A0 00 00 00 8B 86 70 01 00 00 89 87 D0 00 00 00 80 A7 E8 02 00 00 FB", 7, 0x8C00E9, 0};
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
@@ -161,5 +165,5 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
-                                 kGearFind,       kShadowSize};
+                                 kGearFind,       kShadowSize,    kLightFade};
 }  // namespace patches
