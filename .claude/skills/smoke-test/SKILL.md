@@ -10,7 +10,8 @@ description: Launch Darksiders II with the current DS2Fix build, wait for the ma
 
 It proves the mod loads, every hook installs, the D3D9 device is created windowed, the frame limiter sees
 loading -> gameplay, and nothing crashed or failed. It does **not** test gameplay (loading a save, combat,
-opening the map); those still need the user.
+opening the map): use the `game-test` skill for those, and don't run both (a gameplay test checks the
+same log).
 
 ## Before running
 
