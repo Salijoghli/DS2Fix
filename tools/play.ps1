@@ -14,7 +14,8 @@
     key:<name>      tap a key (Enter, Escape, Space, Up, Down, Left, Right, W, A, S, D, E, Q, Tab, F1..F12, ...)
     hold:<name>:<ms> hold a key for <ms> milliseconds
     shot:<name>     save a screenshot to build\shots\<name>.png
-    ingame          after launch: tap Space through the menus until the save has loaded, then stop
+    ingame          after launch: tap Space through menus/loading until the log says 'HUD: in world'
+                    (skips an opening cutscene too), then stop. Use it once, right after launch.
     waitlog:<regex> wait (up to 120 s) until DS2Fix.log has a line matching <regex> after launch
     close           close the game (gracefully, then forced)
 
@@ -194,21 +195,27 @@ foreach ($raw in $Steps -split ';') {
                 if (-not ((Read-Log) -match $rx)) { throw "log never matched '$rx'" }
             }
             'ingame' {
-                # Steam starts the exe twice (the first one exits early), so a missing game just means wait.
-                # 1) tap Space (skips intros, picks Continue) until the save starts loading (first world camera);
-                # 2) tap Space (skips the opening cutscene) until gameplay control, at most 30 s. Then stop:
-                #    Space in gameplay is jump.
-                function Tap-Until([string]$rx, [int]$seconds) {
-                    $deadline = (Get-Date).AddSeconds($seconds)
-                    while ((Get-Date) -lt $deadline -and -not ((Read-Log) -match $rx)) {
-                        if (Get-Game) { try { Send-Key 'Space' } catch { } }
-                        Start-Sleep -Milliseconds 1500
-                    }
-                    return ((Read-Log) -match $rx)
+                # Get from the main menu into the world. Taps Space (skips intros, picks Continue, skips the
+                # loading screen) only until DS2Fix logs 'HUD: in world', then stops: Space in the world is jump.
+                # If the save opens on a cutscene, taps Space until the gameplay camera is back (max 30 s).
+                # A missing game process just means wait: Steam starts the exe twice.
+                function New-Lines { $t = Read-Log; if ($script:logMark -le $t.Length) { $t.Substring($script:logMark) } else { $t } }
+                $script:logMark = 0
+                $deadline = (Get-Date).AddSeconds(120)
+                while (-not ((Read-Log) -match 'HUD: in world')) {
+                    if ((Get-Date) -gt $deadline) { throw "never got into the world (no 'HUD: in world' in the log)" }
+                    if (Get-Game) { try { Send-Key 'Space' } catch { } }
+                    Start-Sleep -Milliseconds 1500
                 }
-                if (-not (Tap-Until 'FOV: game camera' 90)) { throw 'the save never started loading' }
-                [void](Tap-Until 'FOV: gameplay camera' 30)
-                Start-Sleep -Seconds 2
+                $t = Read-Log; $script:logMark = $t.LastIndexOf('HUD: in world')
+                Start-Sleep -Seconds 3
+                $cut = (Get-Date).AddSeconds(30)
+                while ((New-Lines) -match 'cinematic camera' -and -not ((New-Lines) -match 'gameplay camera') -and (Get-Date) -lt $cut) {
+                    try { Send-Key 'Space' } catch { }
+                    Start-Sleep -Milliseconds 1500
+                }
+                Write-Host 'in world'
+                Start-Sleep -Seconds 1
             }
             'close' {
                 $p = Get-Game
