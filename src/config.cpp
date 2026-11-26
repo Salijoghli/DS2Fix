@@ -113,6 +113,32 @@ int GetKey(const wchar_t* section, const wchar_t* key, int def) {
 }
 
 void SetFloat(const wchar_t* section, const wchar_t* key, float value) {
-    WritePrivateProfileStringW(section, key, std::format(L"{:.2f}", value).c_str(), g_ini.c_str());
+    std::wstring v = std::format(L"{:.3f}", value);
+    while (v.size() > 1 && v.back() == L'0' && v[v.size() - 2] != L'.') v.pop_back();  // 1.250 -> 1.25, 1.000 -> 1.0
+    WritePrivateProfileStringW(section, key, v.c_str(), g_ini.c_str());
+}
+
+void SetBool(const wchar_t* section, const wchar_t* key, bool value) {
+    WritePrivateProfileStringW(section, key, value ? L"1" : L"0", g_ini.c_str());
+}
+
+void SetInt(const wchar_t* section, const wchar_t* key, int value) {
+    WritePrivateProfileStringW(section, key, std::to_wstring(value).c_str(), g_ini.c_str());
+}
+
+void SetString(const wchar_t* section, const wchar_t* key, const std::wstring& value) {
+    WritePrivateProfileStringW(section, key, value.c_str(), g_ini.c_str());
+}
+
+void SetKey(const wchar_t* section, const wchar_t* key, int vk) { SetString(section, key, KeyName(vk)); }
+
+std::wstring KeyName(int vk) {
+    if (vk <= 0) return L"";
+    for (auto& k : kKeyNames)
+        if (k.vk == vk) return k.name;
+    if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) return std::wstring(1, static_cast<wchar_t>(vk));
+    if (vk >= VK_F1 && vk <= VK_F24) return L"F" + std::to_wstring(vk - VK_F1 + 1);
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return L"Numpad" + std::to_wstring(vk - VK_NUMPAD0);
+    return std::format(L"{:#04x}", vk);
 }
 }  // namespace config
