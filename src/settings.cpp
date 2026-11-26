@@ -83,6 +83,9 @@ std::vector<Setting> Build() {
     add({"Graphics", L"PostFX", L"FilmGrain", "Film grain",
          "Adds animated film grain over the picture (the game has none). 0 = off.", K::Float, 0, 0, 100, "%.0f%%",
          nullptr, {}, false, fixes::postfx::Reload});
+    add({"Graphics", L"PostFX", L"Sharpen", "Sharpen",
+         "Contrast-adaptive sharpening of the 3D picture (the game has none). 0 = off.", K::Float, 0, 0, 100, "%.0f%%",
+         nullptr, {}, false, fixes::postfx::Reload});
     add({"Graphics", L"PostFX", L"DepthOfField", "Depth of field strength",
          "Blur of distant (or near) areas. 1.0 = game default, 0 = always sharp.", K::Float, 1, 0, 2, "%.2f", nullptr,
          {}, false, fixes::postfx::Reload});
