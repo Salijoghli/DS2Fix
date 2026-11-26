@@ -3,6 +3,8 @@
 namespace fixes::introvideos {
 // Import hook on BinkOpen; must run before the first video opens, i.e. from DllMain.
 void InstallEarly();
-// Code hook for skipping with a key; runs on the hook thread.
+// Code hooks (logo end check, story recap); run on the hook thread.
 void InstallHooks();
+// Re-read settings (menu).
+void Reload();
 }  // namespace fixes::introvideos

@@ -15,6 +15,8 @@
 #include "fixes/keybinds.h"
 #include "fixes/radialmenu.h"
 #include "fixes/gearscroll.h"
+#include "fixes/menuscroll.h"
+#include "fixes/waypoint.h"
 #include "fixes/worldmap.h"
 #include "log.h"
 
@@ -31,6 +33,7 @@ static std::wstring g_dir;
 static DWORD WINAPI InitHooks(LPVOID) {
     crashlog::Install(g_dir);
     fixes::worldmap::Install();
+    fixes::waypoint::Install();
     fixes::damagenumbers::Install();
     fixes::framelimiter::Install();
     fixes::introvideos::InstallHooks();
@@ -38,6 +41,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::hud::Install();
     fixes::radialmenu::Install();
     fixes::gearscroll::Install();
+    fixes::menuscroll::Install();
     fixes::keybinds::Install();
     return 0;
 }

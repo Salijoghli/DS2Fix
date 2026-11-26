@@ -37,6 +37,7 @@ $required = @(
     'D3D9: device created .* windowed',
     'Menu: ready',
     'WorldMap: installed',
+    'Waypoint: installed',
     'DamageNumbers: guard damagenumbers\.addDamageIndicator',
     'DamageNumbers: guard damagenumbers\.AttachMovie',
     'DamageNumbers: guard damagenumbers\._parent',
@@ -46,6 +47,7 @@ $required = @(
     'IntroVideos: installed',
     'RadialMenu: installed',
     'GearScroll: installed',
+    'MenuScroll: installed',
     'FOV: ',
     'HUD: hooked at'
 ) + $Expect
