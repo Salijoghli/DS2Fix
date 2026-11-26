@@ -298,6 +298,12 @@ inline constexpr PatchSpec kConsumableCooldown{
     "cheats.consumableCooldown",
     "48 89 5C 24 08 48 89 74 24 18 57 48 83 EC 20 48 8D 54 24 38 48 8B F1 E8 ?? ?? ?? ?? 48 8B 4C 24 38", 0,
     0x6679CC, 0};
+// Key Bindings: CharacterMenu requestKeyRemapping(menu, movie, callbackName, row) (0x1401A843C), the script call
+// that opens the "press a key" prompt: stores the callback (+0x308, name +0x310) and the row (+0x330). The game
+// then feeds key presses to its remap handler (0x1401A8488) until it answers CallbackKeyRemapResponse. Inline hook.
+inline constexpr PatchSpec kKeyRemapRequest{
+    "keybinds.requestKeyRemapping", "48 89 5C 24 08 57 48 83 EC 20 83 64 24 48 00 48 8B D9 48 89 91 08 03 00 00", 0,
+    0x1A843C, 0};
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
@@ -306,7 +312,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kKeyRemapFindConflict, kKeyRemapSetBinding,
-                                 kKeyRemapGetMoveList, kShadowSize, kLightFade,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kShadowSize, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostBloom, kPostChain,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
