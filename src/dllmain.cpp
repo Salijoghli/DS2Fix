@@ -15,6 +15,7 @@
 #include "fixes/keybinds.h"
 #include "fixes/radialmenu.h"
 #include "fixes/shadows.h"
+#include "fixes/lightfade.h"
 #include "fixes/gearscroll.h"
 #include "fixes/menuscroll.h"
 #include "fixes/waypoint.h"
@@ -44,6 +45,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::gearscroll::Install();
     fixes::menuscroll::Install();
     fixes::keybinds::Install();
+    fixes::lightfade::Install();
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
     return 0;
 }
