@@ -5,6 +5,7 @@
 #include "crashlog.h"
 #include "fixes/borderless.h"
 #include "fixes/damagenumbers.h"
+#include "fixes/fov.h"
 #include "fixes/framelimiter.h"
 #include "fixes/introvideos.h"
 #include "fixes/worldmap.h"
@@ -26,6 +27,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::damagenumbers::Install();
     fixes::framelimiter::Install();
     fixes::introvideos::InstallHooks();
+    fixes::fov::Install();
     return 0;
 }
 
