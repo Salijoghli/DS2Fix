@@ -2,43 +2,43 @@
 
 Quality-of-life fixes for **Darksiders II Deathinitive Edition** (Steam, 64-bit).
 
-DS2Fix is a `dinput8.dll` proxy: the game loads it at startup, and it patches the game in memory.
-No game files are modified. To uninstall, delete `dinput8.dll` and `DS2Fix.ini`.
-
-## In-game menu
-
-Press **F2** in game (configurable: `[Menu] Key`) to open the DS2Fix menu. Every setting in `DS2Fix.ini` is
-there, grouped in tabs; changes are saved to the ini immediately and most apply live (FOV, HUD, HUD layout, map
-zoom, FPS cap, crash guard). Settings marked *(restart)* apply the next time the game starts. While the menu is
-open the game doesn't receive mouse, keyboard or gamepad input.
-
-The menu is a Dear ImGui overlay drawn at `IDirect3DDevice9::Present`. It is generated from the settings
-registry in `src/settings.cpp`; a unit test fails if any key in the shipped `DS2Fix.ini` is missing from the
-registry (or the other way round), so new settings always show up in the menu.
-
-## Fixes
-
-| Fix | Status | Notes |
-|---|---|---|
-| World map zoom | Working | The full map has no zoom control and shows too little at high resolutions. Hold **Page Down** / **Page Up** on the map to zoom out/in, **Home** to reset (keys configurable). The zoom is remembered. |
-| Damage-numbers crash | Working (high damage) | Fixes the crash with very high damage while the damage display is on (reproduced and fixed in game), and guards four unchecked Scaleform calls in the floating damage numbers. `[DamageNumbers] Enabled`. |
-| Crash logger | Working | Logs crash address, registers and a stack hint to `DS2Fix.log` and writes `DS2Fix_crash.dmp`. `[CrashLog] Enabled`. |
-| Borderless fullscreen | Working | Forces a borderless window covering the monitor, and a windowed Direct3D 9 device (the game renders with D3D9) so it never takes exclusive fullscreen. Hooks the exe's imports (no patterns). `[Borderless]`. |
-| Intro videos | Working | Skips the studio logo videos at startup (`[IntroVideos] Skip`). Cutscenes untouched. |
-| Field of view | Working | Widens the gameplay camera (`[FOV] Scale`, tangent-scaled so the game's own zooms stay intact). Cinematic cameras keep their framing (`SkipCutscenes`). Verified by in-game screenshots at 1.0 vs 1.4. |
-| HUD | Working (partly verified) | Hide the whole HUD (`[HUD] HideAll`, or the toggle key, default **H**) via the game's own hide-UI flag; menus and key pop-ups stay. Hide individual parts: minimap, button prompts, boss health, combo counter, souls, reticle. Verified in game: toggle key and minimap; the other parts use the same code but weren't on screen to check. |
-| HUD layout | Working (partly verified) | Move and resize HUD parts (`[HUDLayout]` X/Y/Scale): health block, potions, top-right icon, boss health, button prompts, souls. Applied through the HUD's Flash movies (`_x/_y/_xscale/_yscale` via Scaleform SetVariable). Verified in game: health, potions, top-right icon. The minimap can't be moved (its markers are engine-drawn). |
-| High-FPS menu/loading freeze | Working | Loading screens and pause menus are always held at 60 FPS (not configurable; it is the fix). Gameplay stays uncapped unless `[FrameLimiter] MaxFps` is set. State changes and measured FPS are logged. |
+DS2Fix patches the game in memory while it runs. No game files are modified.
 
 ## Install
 
-Copy `dinput8.dll` and `DS2Fix.ini` next to `Darksiders2.exe`.
-`DS2Fix.log` is written there on startup.
+1. Download `DS2Fix.zip` from the [Releases](https://github.com/Salijoghli/DS2Fix/releases) page.
+2. Extract `dinput8.dll` and `DS2Fix.ini` next to `Darksiders2.exe` (Steam: right-click the game → Manage →
+   Browse local files).
+3. Start the game.
+
+To uninstall, delete `dinput8.dll` and `DS2Fix.ini`. DS2Fix writes `DS2Fix.log` next to the game on startup.
+
+## Settings
+
+Press **F2** in game to open the DS2Fix menu. Every setting is there, grouped in tabs. Changes are saved to
+`DS2Fix.ini` immediately and most apply right away; settings marked *(restart)* apply the next time the game
+starts. While the menu is open the game doesn't receive input. You can also edit `DS2Fix.ini` with a text editor
+while the game is closed; each setting is explained there.
+
+## Fixes
+
+| Fix | Status | What it does |
+|---|---|---|
+| High-FPS menu/loading freeze | Working | Loading screens and pause menus are always held at 60 FPS, so the game no longer hangs there on high-refresh monitors. Gameplay stays uncapped, or set your own cap with `[FrameLimiter] MaxFps`. |
+| World map zoom | Working | The full map has no zoom and shows too little at high resolutions. Hold **Page Down** / **Page Up** on the map to zoom out/in, **Home** to reset (keys configurable). The zoom is remembered. `[WorldMap]` |
+| Damage numbers crash | Working | Fixes the crash with very high damage while the game's damage display is on (reproduced and fixed in game), and guards other unchecked steps in the damage numbers. `[DamageNumbers]` |
+| Borderless fullscreen | Working | A borderless window covering the screen instead of exclusive fullscreen: instant Alt-Tab, overlays work. `[Borderless]` |
+| Field of view | Working | Widens the cramped gameplay camera. Cutscenes keep their framing. `[FOV]` |
+| HUD | Working (partly verified) | Hide the whole HUD (toggle key **H**) or parts of it: minimap, button prompts, boss health, combo counter, souls, reticle. Menus and key pop-ups stay. Verified in game: toggle key and minimap. `[HUD]` |
+| HUD layout | Working (partly verified) | Move and resize the health bars, potions, top-right icon, boss health, button prompts and souls counter. Verified in game: health, potions, top-right icon. The minimap can't be moved. `[HUDLayout]` |
+| Intro videos | Working | Skips the studio logo videos at startup. Story cutscenes untouched. `[IntroVideos]` |
+| Crash log | Working | If the game crashes, writes the location to `DS2Fix.log` and saves `DS2Fix_crash.dmp`. `[CrashLog]` |
 
 ## Build
 
 Requires Visual Studio 2022 Build Tools (C++ workload, includes CMake and Ninja). Dependencies
-([safetyhook](https://github.com/cursey/safetyhook), Zydis, doctest) are fetched by CMake.
+([safetyhook](https://github.com/cursey/safetyhook), Zydis, [Dear ImGui](https://github.com/ocornut/imgui),
+doctest) are fetched by CMake.
 
 ```
 build.bat [path\to\Darksiders2.exe]
@@ -55,13 +55,31 @@ This builds `build/dinput8.dll`, runs the unit tests, and runs the patch check a
 | Patch check (`patchcheck`) | `build.bat` (needs the game exe, so not on CI) | A pattern that no longer matches or matches twice, a hook at the wrong address, a skip target that isn't an instruction boundary or leaves the function |
 | Game driver (`tools/play.ps1`) | Local, launches the game | Scripted launch, key presses (DirectInput-visible scan codes), mouse clicks and screenshots, e.g. to load the save and compare a setting visually |
 | Smoke test (`tools/smoketest.ps1`) | Local, launches the game | Launches via Steam, waits for the main menu, closes the game, and checks `DS2Fix.log` for every expected hook/startup line and for crash or failure lines |
-| Fault injection (`[Test] FailDamageNumbers`) | In game, manual | Simulates the failure behind the damage display crash, so the guard can be tested without waiting for the real bug |
+| Test switches (`[Test]`, below) | In game, manual | Reproduce the damage numbers crashes on demand, to check the guard |
+
+### Developer test switches
+
+Not in the shipped `DS2Fix.ini`; add a `[Test]` section by hand to use them, and remove it afterwards.
+
+| Key | Effect |
+|---|---|
+| `FailDamageNumbers = N` | Every Nth damage number fails the way the original damage display crash does. With `[DamageNumbers] Enabled = 0` the game should crash; with `1` it must keep running and log "blocked" lines. |
+| `ForceDamage = N` | Every damage number *displays* N (real damage is unchanged). `2000000000` reproduces the high-damage crash with `[DamageNumbers] Enabled = 0`. |
+
+### Code layout
 
 All hook locations live in `src/patches.h`. Fix code resolves them from there, and `patchcheck` verifies the
 same table, so the two can't drift apart. Add new hooks to that table.
 
 GitHub Actions builds and tests every push. Pushing a tag like `v0.1.0` also publishes a release with
 `DS2Fix.zip`.
+
+## How the menu works
+
+The menu is a Dear ImGui overlay drawn at `IDirect3DDevice9::Present`. Mouse input comes from the game's Raw
+Input stream (`GetRawInputData` is hooked and blanked for the game while the menu is open). The menu is generated
+from the settings registry in `src/settings.cpp`; unit tests fail if the shipped `DS2Fix.ini` and the registry
+differ (keys or defaults), or if the ini contains a `[Test]` section.
 
 ## How the world map fix works
 
@@ -83,8 +101,9 @@ own cleanup path so only that number or digit is skipped. Blocked cases are logg
 ## How the high-damage fix works
 
 Every digit of a floating damage number is its own animated Flash clip, and the HUD movie has a fixed-size
-Scaleform heap. Long numbers fill it after a few hits (damage above 2^31 overflows to `-2147483648`, 11
-characters). Scaleform's character factory (`0x140AC855C`) then gets null from the allocator but still
-constructs a sub-object at `null+0x140`, which crashes at `0x140BB5B64`. DS2Fix hooks the three affected factory
-cases and returns null instead, like the factory's other cases do: that digit isn't drawn, and the heap frees up
-as older numbers fade. Reproduce with `[Test] ForceDamage = 2000000000` and `[DamageNumbers] Enabled = 0`.
+Scaleform heap. The game keeps up to 5 numbers alive (`cmp [r14+0x200], 5` at `0x1402A1A96`, evicting the oldest),
+which is about 20 digit clips normally but 50+ with very high damage (damage above 2^31 overflows to
+`-2147483648`, 11 characters). That fills the heap within a few hits; Scaleform's character factory gets null from
+the allocator and crashes at `0x140BB5B64` (its callers don't check for failure either, so it can't be guarded
+there). DS2Fix hooks right after the evict step (`0x1402A1BF1`) and evicts more numbers while they are long,
+keeping about 25 digits on screen (unchanged up to 5-digit damage). An overflowed value is shown as `2147483647`.
