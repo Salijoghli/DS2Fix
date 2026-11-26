@@ -37,6 +37,7 @@ add_library(DS2Fix SHARED
     src/fixes/framelimiter.cpp
     src/fixes/borderless.cpp
     src/fixes/introvideos.cpp
+    src/fixes/fov.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook dbghelp psapi)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")
