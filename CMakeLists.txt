@@ -57,6 +57,7 @@ add_library(DS2Fix SHARED
     src/fixes/introvideos.cpp
     src/fixes/fov.cpp
     src/fixes/hud.cpp
+    src/fixes/radialmenu.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")

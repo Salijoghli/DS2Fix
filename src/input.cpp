@@ -93,10 +93,19 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(void* di, REFGUID guid, void** out, v
 using GetRawInputData_t = UINT(WINAPI*)(HRAWINPUT, UINT, LPVOID, PUINT, UINT);
 GetRawInputData_t g_GetRawInputData;
 
+std::atomic<long> g_totalX{0}, g_totalY{0};
+void (*g_keyFilter)(RAWKEYBOARD&) = nullptr;
+
 UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT header) {
     UINT r = g_GetRawInputData(h, cmd, data, size, header);
-    if (!g_blocked || cmd != RID_INPUT || !data || r == static_cast<UINT>(-1)) return r;
+    if (cmd != RID_INPUT || !data || r == static_cast<UINT>(-1)) return r;
     auto* in = static_cast<RAWINPUT*>(data);
+    if (in->header.dwType == RIM_TYPEMOUSE && !(in->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
+        g_totalX += in->data.mouse.lLastX;
+        g_totalY += in->data.mouse.lLastY;
+    }
+    if (in->header.dwType == RIM_TYPEKEYBOARD && g_keyFilter && !g_blocked) g_keyFilter(in->data.keyboard);
+    if (!g_blocked) return r;
     if (in->header.dwType == RIM_TYPEMOUSE) {
         auto& m = in->data.mouse;
         if (!(m.usFlags & MOUSE_MOVE_ABSOLUTE)) {
@@ -156,4 +165,10 @@ MouseInput TakeMouse() {
     return m;
 }
 bool Blocked() { return g_blocked; }
+
+void MouseTotal(long& x, long& y) {
+    x = g_totalX;
+    y = g_totalY;
+}
+void SetKeyFilter(void (*fn)(RAWKEYBOARD& k)) { g_keyFilter = fn; }
 }  // namespace input
