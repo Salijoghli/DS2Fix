@@ -157,7 +157,7 @@ void Install() {
     }
     gfx::AddInvokeFilter(OnInvoke);
     framelimiter::AddTickListener(OnTick);
-    input::SetKeyFilter(OnKey);
+    input::AddKeyFilter(OnKey);
     logger::Write("RadialMenu: installed (free mouse, Tab closes)");
 }
 }  // namespace fixes::radialmenu

@@ -25,7 +25,7 @@ while the game is closed; each setting is explained there.
 | Fix | Status | What it does |
 |---|---|---|
 | High-FPS menu/loading freeze | Working | Loading screens and pause menus are always held at 60 FPS, so the game no longer hangs there on high-refresh monitors. Gameplay stays uncapped, or set your own cap with `[FrameLimiter] MaxFps`. |
-| World map zoom | Working | The full map has no zoom and shows too little at high resolutions. Hold **Page Down** / **Page Up** on the map to zoom out/in, **Home** to reset (keys configurable). The zoom is remembered. `[WorldMap]` |
+| World map zoom and pan | Working | The full map has no zoom and shows too little at high resolutions. On the map, scroll the mouse wheel to zoom and use **W A S D** (or the arrow keys) to move around. Always on. |
 | Damage numbers crash | Working | Fixes the crash with very high damage while the game's damage display is on (reproduced and fixed in game), and guards other unchecked steps in the damage numbers. Always on. |
 | Borderless fullscreen | Working | A borderless window covering the screen instead of exclusive fullscreen: instant Alt-Tab, overlays work. `[Borderless]` |
 | Field of view | Working | Widens the cramped gameplay camera. Cutscenes keep their framing. `[FOV]` |
