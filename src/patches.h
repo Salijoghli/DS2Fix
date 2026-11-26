@@ -149,11 +149,28 @@ inline constexpr PatchSpec kGearFind{
     "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 30 83 64 24 20 00 45 8B F1", 0,
     0x71596C, 0};
 
+// Draw distance (see fixes/drawdistance.cpp).
+// Visual fade update (0x14093ED10): `mov rax,[rip+X]` loads the static pointer to the Renderer/FadeDistanceModifier
+// cvar (float, default 1.0) that the fade start/end and near fade start/end distances are multiplied by. Not hooked:
+// DS2Fix reads the pointer slot (disp32 at +3) and points it at its own value.
+inline constexpr PatchSpec kFadeModifierRef{
+    "drawdistance.fadeModifierRef",
+    "48 8B 05 ?? ?? ?? ?? F3 0F 10 53 3C F3 0F 10 25 ?? ?? ?? ?? 0F 57 DB 0F 2F D3 F3 0F 10 28", 0, 0x93ED74, 0};
+// Visual visibility update (0x14093D958): `comiss xmm0, [rbx-0x10]` compares the camera distance (xmm0) with
+// CullDistance (Visual+0x90). Mid hook: xmm0 /= multiplier.
+inline constexpr PatchSpec kVisualCullCompare{
+    "drawdistance.cullCompare", "45 84 FF 74 1A F3 0F 10 83 BC 00 00 00 0F 2F 43 F0 76 07 0F BA 6B 98 16", 13,
+    0x93DA44, 0};
+// SkinMeshVisual LOD pick (0x1408DCDF4): the sqrtf call on the squared camera distance (xmm0) that is then compared
+// with the LODDistances array. Mid hook: xmm0 /= multiplier^2.
+inline constexpr PatchSpec kSkinLodDistance{
+    "drawdistance.skinLod", "F3 0F 59 D2 F3 0F 58 C2 E8 ?? ?? ?? ?? 39 5F 68 76 1B 48 8B 4F 60", 8, 0x8DCE83, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
                                  kGameTick,       kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
-                                 kGearFind};
+                                 kGearFind,       kFadeModifierRef, kVisualCullCompare, kSkinLodDistance};
 }  // namespace patches
