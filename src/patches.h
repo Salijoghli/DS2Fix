@@ -56,6 +56,13 @@ inline constexpr PatchSpec kVideoEndCheck{
     "introvideos.endCheck", "48 8B 8B 90 00 00 00 8B 41 08 39 41 0C 72 09 48 8B 03 48 8B CB FF 50 30", 0, 0x74391D,
     0x0F};
 
+// Story recap ("storyboard" load screen) shown when a save loads. In the load-state update (0x14015CC9C), when
+// SaveGameHelper.AllowStoryboardLoadScreen (+0x3F) is set and the storyboard object's ID (+0x30) is > 0, the
+// state sets its storyboard flag (+0x72) and adds the ui_core/storyboardloading package. Hook at that flag store;
+// skip = the `jle` target used when there is no storyboard (normal loading screen only).
+inline constexpr PatchSpec kStoryboardLoad{
+    "introvideos.storyboardLoad", "41 39 76 30 7E 2E C6 43 72 01 41 B0 01 48 8D 15 ?? ?? ?? ??", 6, 0x15CEBD, 0x2E};
+
 // FOV: World::GetFOV(World*) -> float vertical degrees. Every FOV consumer (render projection, culling
 // frustum, picking) reads it. Inline hook.
 inline constexpr PatchSpec kWorldGetFov{
@@ -125,7 +132,7 @@ inline constexpr PatchSpec kGearFind{
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter,   kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
-                                 kGameTick,       kVideoEndCheck,  kWorldGetFov,
+                                 kGameTick,       kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
