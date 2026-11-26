@@ -20,6 +20,8 @@
 // that call itself, then prefixes the icon to each hotkey row's name and has the list redraw (invalidateData).
 // Icons load through the img:// protocol from the ui_icons_small texture package, as the HUD's gear icon does.
 //
+// Modifier combos (Shift+1, ...) live in keycombos.cpp; this file shows their names in the rows and the prompt.
+//
 // Input map layout (from FindConflict / SetBinding): +0x88 std::map<int command, Action*>. Action +0x10/+0x18:
 // array of context entries; entry +0x10/+0x18 array of bindings, +0x20 byte context; binding +0x10 int key code,
 // +0x14 byte device. An action with a single context entry of context 0 applies in every context.
@@ -34,6 +36,7 @@
 
 #include <safetyhook.hpp>
 
+#include "fixes/keycombos.h"
 #include "gfx.h"
 #include "log.h"
 #include "memory.h"
@@ -58,6 +61,16 @@ void** g_inputOwner = nullptr;
 template <class T>
 T At(const void* p, int off) {
     return *reinterpret_cast<const T*>(static_cast<const char*>(p) + off);
+}
+
+// The input map (nullptr if not readable).
+const void* InputMap() {
+    __try {
+        void* owner = g_inputOwner ? *g_inputOwner : nullptr;
+        return owner ? At<const void*>(owner, kOwnerInputMap) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
 }
 
 // The game's device code for a key event's device (same mapping FindConflict and the remap use).
@@ -249,6 +262,7 @@ bool g_iconsLogged = false;
 void __fastcall GetMoveListDetour(void* menu, void* movie, void* callback, int category) {
     void* outer = g_listMenu;
     g_listMenu = category == kKeyBindingsCategory ? menu : nullptr;
+    if (category == kKeyBindingsCategory) keycombos::OnKeyBindingsList();
     g_moveListHook.call<void>(menu, movie, callback, category);
     g_listMenu = outer;
 }
@@ -289,16 +303,17 @@ bool Translate(void* root, const std::string& key, std::string& out) {
     return !out.empty();
 }
 
-void AddIcons(void* root, void* menu) {
+// Returns the number of rows changed.
+int AddIcons(void* root, void* menu) {
     constexpr int kMax = 512;
     int commands[kMax];
     int count = 0;
-    if (!ReadCommands(menu, commands, kMax, count)) return;
+    if (!ReadCommands(menu, commands, kMax, count)) return 0;
     double length = 0;
     if (!gfx::GetNumber(root, "_root.m_PageMC.m_List._dataProvider.length", length) || length != count) {
         if (!g_iconsLogged) logger::Info("KeyBinds: icons not added, list has {} rows, menu {}", length, count);
         g_iconsLogged = true;
-        return;
+        return 0;
     }
     std::string saved;
     bool restore = gfx::GetString(root, (std::string(kScratch) + ".htmlText").c_str(), saved);
@@ -318,29 +333,62 @@ void AddIcons(void* root, void* menu) {
         if (gfx::SetString(root, path, html.c_str())) ++added;
     }
     if (restore) gfx::SetString(root, (std::string(kScratch) + ".htmlText").c_str(), saved.c_str());
-    if (added) gfx::Invoke(root, "_root.m_PageMC.m_List.invalidateData", nullptr, 0);
     if (!g_iconsLogged) logger::Info("KeyBinds: added {} skill icons to the Key Bindings list ({} names not read)", added, failed);
     g_iconsLogged = true;
+    return added;
+}
+
+// Key combos: the rows' key text shows the combo instead of its spare key ("F13" -> "Shift + 1"). Returns the
+// number of rows changed.
+int ShowCombos(void* root) {
+    if (!keycombos::Any()) return 0;
+    double length = 0;
+    if (!gfx::GetNumber(root, "_root.m_PageMC.m_List._dataProvider.length", length) || length <= 0 || length > 512)
+        return 0;
+    static int lastShown = -1;
+    int changed = 0;
+    char path[96];
+    for (int i = 0; i < static_cast<int>(length); ++i) {
+        std::snprintf(path, sizeof path, "_root.m_PageMC.m_List._dataProvider.%d.move", i);
+        std::string move;
+        if (!gfx::GetString(root, path, move)) continue;
+        if (keycombos::RewriteKeyText(move) && gfx::SetString(root, path, move.c_str())) ++changed;
+    }
+    if (changed != lastShown) logger::Info("KeyCombos: {} Key Bindings rows show a combo", changed);
+    lastShown = changed;
+    return changed;
 }
 
 // The game answering getMoveList on the Key Bindings category: forward it, then decorate the rows. Also adds the
-// "press again to swap" line under the game's AlreadyMapped message.
+// "press again to swap" line under the game's AlreadyMapped message, and shows a combo's name as the prompt's key.
 bool OnInvoke(void* root, const char* path, const gfx::Value* args, unsigned n) {
-    if (g_addHint && std::strcmp(path, "CallbackKeyRemapResponse") == 0) {
+    if (std::strcmp(path, "CallbackKeyRemapResponse") == 0) {
+        keycombos::OnRemapResponse();  // before the movie runs: it may open the next prompt right away
+        bool hint = g_addHint, combos = keycombos::Any();
         g_addHint = false;
+        if (!hint && !combos) return false;
         gfx::Invoke(root, path, args, n);  // the movie fills in "already mapped to: <action>"
-        const char* field = "_root.m_PageMC.m_RemapWindow.m_ErrorReason2.htmlText";
-        std::string name;
-        gfx::GetString(root, field, name);
-        name += "<br><font color='#ffcc66'>Press it again to swap</font>";
-        gfx::SetString(root, field, name.c_str());
+        if (hint) {
+            const char* field = "_root.m_PageMC.m_RemapWindow.m_ErrorReason2.htmlText";
+            std::string name;
+            gfx::GetString(root, field, name);
+            name += "<br><font color='#ffcc66'>Press it again to swap</font>";
+            gfx::SetString(root, field, name.c_str());
+        }
+        if (combos) {
+            const char* field = "_root.m_PageMC.m_RemapWindow.m_MoveKey.htmlText";
+            std::string key;
+            if (gfx::GetString(root, field, key) && keycombos::RewriteKeyText(key)) gfx::SetString(root, field, key.c_str());
+        }
         return true;
     }
     if (!g_listMenu || std::strcmp(path, "CallbackMoveList") != 0) return false;
     void* menu = g_listMenu;
     g_listMenu = nullptr;  // once per getMoveList
     gfx::Invoke(root, path, args, n);
-    AddIcons(root, menu);
+    int changed = AddIcons(root, menu);
+    changed += ShowCombos(root);
+    if (changed) gfx::Invoke(root, "_root.m_PageMC.m_List.invalidateData", nullptr, 0);
     return true;
 }
 }  // namespace
@@ -369,5 +417,6 @@ void Install() {
     if (gfx::Install()) gfx::AddInvokeFilter(OnInvoke);
     logger::Info("KeyBinds: hooked at {:#x}, pressing a taken key twice swaps the two actions' keys; skill icons {}", at,
                  std::string(g_moveListHook ? "on" : "NOT applied"));
+    keycombos::Install(&InputMap);
 }
 }  // namespace fixes::keybinds

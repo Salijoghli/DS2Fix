@@ -63,6 +63,7 @@ add_library(DS2Fix SHARED
     src/gfx.cpp
     src/fixes/gearscroll.cpp
     src/fixes/keybinds.cpp
+    src/fixes/keycombos.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")

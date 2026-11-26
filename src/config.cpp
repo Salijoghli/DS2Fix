@@ -130,6 +130,10 @@ void SetString(const wchar_t* section, const wchar_t* key, const std::wstring& v
     WritePrivateProfileStringW(section, key, value.c_str(), g_ini.c_str());
 }
 
+void RemoveKey(const wchar_t* section, const wchar_t* key) {
+    WritePrivateProfileStringW(section, key, nullptr, g_ini.c_str());
+}
+
 void SetKey(const wchar_t* section, const wchar_t* key, int vk) { SetString(section, key, KeyName(vk)); }
 
 std::wstring KeyName(int vk) {
