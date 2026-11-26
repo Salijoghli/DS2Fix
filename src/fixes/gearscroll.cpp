@@ -1,8 +1,9 @@
-// Mouse wheel switches the active gear during gameplay.
+// Mouse wheel (and controller D-pad left/right) switch the active gear during gameplay.
 //
 // The active gear is the item middle click uses (Deathgrip, Redemption, ...; shown top right on the HUD).
 // Scrolling activates the next (scroll down) or previous gear item you own, in inventory order, through the game's
-// own getActiveGear / setActiveGear / canSetActiveGear, so the HUD icon follows. (The game's gear hotkey slots
+// own getActiveGear / setActiveGear / canSetActiveGear, so the HUD icon follows. On a controller D-pad right/left
+// do the same; during gameplay those two buttons are taken from the game (menus still get them). (The game's gear hotkey slots
 // are empty on PC, so the owned gear is read from the inventory the same way getGearByHotKey does.)
 //
 // The gear owner (`this` for those functions) is captured from the game's own getActiveGear calls (the HUD asks
@@ -12,6 +13,7 @@
 
 #include <windows.h>
 #include <atomic>
+#include <xinput.h>
 
 #include <safetyhook.hpp>
 
@@ -64,6 +66,9 @@ void* g_refused[kMaxGear] = {};  // item vtables the setter used instead of acti
 int g_refusedCount = 0;
 std::atomic<void*> g_owner{nullptr};
 std::atomic<bool> g_enabled{true};
+std::atomic<bool> g_padEnabled{true};
+std::atomic<int> g_padSteps{0};  // pending D-pad steps (+ = next)
+WORD g_padPrev = 0;               // XInput thread
 long g_lastWheel = 0;  // game thread
 int g_logged = 0;
 
@@ -146,23 +151,42 @@ void Step(void* owner, int dir) {
     }
 }
 
+bool InGameplay() { return !framelimiter::Paused() && !radialmenu::Open() && !input::Blocked(); }
+
+// XInput: D-pad right/left during gameplay = next/previous gear. The buttons are hidden from the game then.
+void OnPad(DWORD user, WORD& buttons) {
+    if (user != 0 || !g_padEnabled || !g_owner || !InGameplay()) {
+        if (user == 0) g_padPrev = buttons;
+        return;
+    }
+    WORD pressed = buttons & ~g_padPrev;
+    g_padPrev = buttons;
+    if (pressed & XINPUT_GAMEPAD_DPAD_RIGHT) ++g_padSteps;
+    if (pressed & XINPUT_GAMEPAD_DPAD_LEFT) --g_padSteps;
+    buttons &= static_cast<WORD>(~(XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT));
+}
+
 // Game thread, start of every frame.
 void OnTick() {
     long wheel = input::WheelTotal();
     long dw = wheel - g_lastWheel;
     void* owner = g_owner;
-    bool gameplay = g_enabled && owner && !framelimiter::Paused() && !radialmenu::Open() && !input::Blocked();
-    if (!gameplay) {
+    int pad = g_padSteps.exchange(0);
+    if (!owner || !InGameplay()) {
         g_lastWheel = wheel;
         return;
     }
-    if (dw > -120 && dw < 120) return;
+    for (; pad != 0; pad += pad > 0 ? -1 : 1) Step(owner, pad > 0 ? 1 : -1);
+    if (!g_enabled || (dw > -120 && dw < 120)) return;
     g_lastWheel = wheel - dw % 120;
     for (long n = dw / 120; n != 0; n += n > 0 ? -1 : 1) Step(owner, n > 0 ? -1 : 1);  // scroll down = next
 }
 }  // namespace
 
-void Reload() { g_enabled = config::GetBool(kSection, L"ScrollWheel", true); }
+void Reload() {
+    g_enabled = config::GetBool(kSection, L"ScrollWheel", true);
+    g_padEnabled = config::GetBool(kSection, L"ControllerDpad", true);
+}
 
 void Install() {
     Reload();
@@ -187,6 +211,7 @@ void Install() {
         return;
     }
     framelimiter::AddTickListener(OnTick);
-    logger::Info("GearScroll: installed ({})", g_enabled ? "on" : "off");
+    input::SetPadFilter(OnPad);
+    logger::Info("GearScroll: installed (mouse wheel {}, D-pad {})", g_enabled ? "on" : "off", g_padEnabled ? "on" : "off");
 }
 }  // namespace fixes::gearscroll
