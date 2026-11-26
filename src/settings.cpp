@@ -8,6 +8,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
+#include "fixes/lightfade.h"
 #include "menu/menu.h"
 
 namespace settings {
@@ -79,6 +80,10 @@ std::vector<Setting> Build() {
          {}, false, fixes::framelimiter::Reload});
 
     // ---- Graphics
+    add({"Graphics", L"Lighting", L"StableLights", "Stop lights popping with the camera",
+         "The game dims lights by where the camera points (their depth along the view, and their size on screen), so "
+         "whole areas switch between lit and dark when you turn the camera. This keeps every light at full brightness.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::lightfade::Reload});
     add({"Graphics", L"Shadows", L"Resolution", "Shadow resolution",
          "Size of the real-time shadow maps (point lights get half). Game = the game's own "
          "choice (4096 at the highest Shadow quality on most PCs). 8192 is sharper but uses about 3 GB more video "
