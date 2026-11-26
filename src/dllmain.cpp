@@ -8,6 +8,7 @@
 #include "menu/menu.h"
 #include "menu/native.h"
 #include "fixes/borderless.h"
+#include "fixes/cheats.h"
 #include "fixes/damagenumbers.h"
 #include "fixes/drawdistance.h"
 #include "fixes/fov.h"
@@ -53,6 +54,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
     menu::native::Install();
     fixes::postfx::Install();
+    fixes::cheats::Install();
     return 0;
 }
 

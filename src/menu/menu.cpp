@@ -78,6 +78,7 @@ void LoadValues() {
                 if (!valid) v.text = s.defText;
                 break;
             }
+            case settings::Kind::Action: break;
         }
     }
 }
@@ -91,6 +92,7 @@ void Commit(size_t i) {
         case settings::Kind::Int: config::SetInt(s.section, s.key, static_cast<int>(v.f)); break;
         case settings::Kind::Key:
         case settings::Kind::Choice: config::SetString(s.section, s.key, v.text); break;
+        case settings::Kind::Action: return;  // buttons have no value
     }
     if (s.restart) g_restartPending = true;
     if (s.apply) s.apply();
@@ -99,6 +101,7 @@ void Commit(size_t i) {
 void ResetToDefault(size_t i) {
     auto& s = settings::All()[i];
     auto& v = g_values[i];
+    if (s.kind == settings::Kind::Action) return;
     if (s.kind == settings::Kind::Key || s.kind == settings::Kind::Choice)
         v.text = s.defText;
     else
@@ -177,6 +180,9 @@ void DrawSetting(size_t i) {
             ImGui::TextUnformatted(label);
             break;
         }
+        case settings::Kind::Action:
+            if (ImGui::Button(label, ImVec2(ImGui::GetContentRegionAvail().x * 0.55f, 0)) && s.apply) s.apply();
+            break;
     }
     if (s.restart) {
         ImGui::SameLine();
