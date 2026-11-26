@@ -1,0 +1,32 @@
+#pragma once
+// Every code location DS2Fix hooks, in one table. The DLL locates hooks from these specs at runtime, and
+// tools/patchcheck verifies them offline against Darksiders2.exe (unique match, expected address, skip
+// targets on instruction boundaries). Add new hooks here, never as inline patterns in fix code.
+#include <array>
+#include <cstdint>
+
+struct PatchSpec {
+    const char* name;
+    const char* pattern;
+    int hookOffset;        // pattern start -> hooked instruction
+    uint32_t expectedRva;  // RVA of the hooked instruction in the v1.0 Steam exe (ImageBase 0x140000000)
+    int skipOffset;        // hooked instruction -> jump target used when skipping, 0 = none
+};
+
+namespace patches {
+// World map: right after xmm6 = ZoomMultiplier * Zoom in the map view function (0x140918B38).
+inline constexpr PatchSpec kWorldMapZoom{
+    "worldmap.zoom", "F3 0F 10 70 18 F3 0F 59 70 14 F3 0F 10 78 50 44 0F 28 CF", 10, 0x918D6B, 0};
+
+// Damage numbers: before each unchecked GFx::Value dereference. Skip = the game's cleanup path for that step.
+inline constexpr PatchSpec kDmgAddResult{
+    "damagenumbers.addDamageIndicator", "FF 90 60 01 00 00 49 8D 8E F8 01 00 00 48 8D 55 F0 E8", 6, 0x2A1DFC, 0x26};
+inline constexpr PatchSpec kDmgAttachDigit{
+    "damagenumbers.AttachMovie", "48 8B 4C 24 78 48 8B 01 4C 8D 45 10 48 8B 55 88", 0, 0x2A240E, 0x105};
+inline constexpr PatchSpec kDmgParent{
+    "damagenumbers._parent", "66 89 9D 04 01 00 00 48 8B 4D 98 48 8B 01 4C 8D 45 30", 7, 0x2A25CC, 0x4A};
+inline constexpr PatchSpec kDmgEvict{
+    "damagenumbers.evict", "48 8B 4D 98 4C 8B 11 88 44 24 20 4C 8D 4D C0", 0, 0x2A1B61, 0x70};
+
+inline constexpr std::array kAll{kWorldMapZoom, kDmgAddResult, kDmgAttachDigit, kDmgParent, kDmgEvict};
+}  // namespace patches
