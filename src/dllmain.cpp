@@ -6,6 +6,7 @@
 #include "d3d9hook.h"
 #include "input.h"
 #include "menu/menu.h"
+#include "menu/native.h"
 #include "fixes/borderless.h"
 #include "fixes/damagenumbers.h"
 #include "fixes/fov.h"
@@ -47,6 +48,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::keybinds::Install();
     fixes::lightfade::Install();
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
+    menu::native::Install();
     return 0;
 }
 

@@ -1,0 +1,230 @@
+# Native "Mod Settings" menu: research and plan
+
+Goal: the Esc pause menu (Resume / Save / Options / Key Bindings / Quit Game) gets a **Mod Settings** entry. It opens
+a screen built from the game's own Scaleform UI that lists DS2Fix's settings from the registry (`src/settings.h`) and
+applies changes the way the F2 menu does. The F2 ImGui menu stays as the fallback.
+
+Status: research done. The prototype for step (a) is in `src/menu/native.cpp`: it adds the entry and logs when it
+is chosen. It has not been tested in game yet.
+
+Confidence tags: **[C]** confirmed (decompiled AS, disassembly or script bytecode strings), **[L]** likely,
+**[U]** unverified.
+
+Sources: decompiled movies in `D:\dev\re\as\038_genericselection` and `041_CharacterMenu_MoveList`, the game's script
+bytecode `media\scripts.obsp` (string dumps around the class definitions; offsets below), and `Darksiders2.exe`
+(VAs; ImageBase 0x140000000).
+
+---
+
+## 1. The pause menu
+
+**Movie: `ui_core/genericselection`** (SWF `038_genericselection`, export prefix `ui_GenericSelection`). It is a
+generic list dialog, and the pause menu is just one of its users. **[C]**
+
+- The pause menu is the script class **`PauseMenu`**, window `ui_core/pausemenu` (scripts.obsp around 0x9F567A). Its
+  `realSetupPauseMenu` does `WindowManager.setOverlayWindow("ui_core/genericselection")` and then sets fields on the
+  overlay. **[C]**
+  - `TitleText = "$UI.Paused"`.
+  - `ButtonText[idx] =` `$UI.PauseMenu.Resume`, `$UI.PauseMenu.Save` (only if `getShowSaveOption`, not in dialogue or
+    a cinematic), `$UI.PauseMenu.Options`, `$UI.CombatMove.Header.Remappable` (Key Bindings; PC button platform
+    only), `$UI.PauseMenu.Quit`. Each button's index is stored in `ResumeButton`, `SaveButton`, `OptionsButton`,
+    `KeyBindingsButton` and `QuitButton`.
+  - `DefaultButton`, then `overlay.initFlash()`.
+- **The item list comes from script, not from the SWF.** The `GenericSelection` script class (scripts.obsp around
+  0x9D3165, a `UIFlashControl` with `FlashFile` `genericselection`) runs `initFlash`, which invokes into the movie through
+  `invoke1P0R` / `invoke2P0R`. **[C]**
+  `Callback_SetTitleText(text)`, `Callback_SetButtonCount(n)`, `Callback_SetButtonText(i, text)` for each button,
+  `Callback_SetDefaultButton(i)`, `Callback_ShowDialog()`. The strings are the raw `$` keys. The movie puts them into
+  CLIK `ListItemRenderer` labels, and GFx's translator localizes them. **[L]** (raw keys passed: [C]; translation at
+  text assignment: [L])
+- **Movie → game.** `OnListClick` calls `ExternalInterface.call("A","parent","returnSelection", selectedIndex)`, on
+  highlight `"onSelectionChanged"`, and on Back (CANCEL keyUp) `"returnCancel"`. **[C]**
+  `GenericSelection.returnSelection` plays a sound and calls `WindowManager.dialogResult(index)`. That reaches
+  `PauseMenu.setDialogResults(result)` (C++ binding name at 0x1414202B0), which compares the result with the stored
+  button indices. **[C]**
+- **Native dispatcher.** Every `ExternalInterface.call` goes to the game's `GFx::ExternalInterface::Callback` at
+  **0x140A12FE8** (vtable 0x14140A850, slot 1). Its arguments are `(this, MovieImpl* movie, const char* method,
+  const Value* args, unsigned n)`. **[C]**
+  - It handles the methods `REGISTER`, `EVENT`, `A`, `B`, ….
+  - `A` → 0x140A137A0. That function resolves `args[0]` (`"parent"`, `"this"` or a global script object such as
+    `Sound` or `Platform`) with 0x140A1339C, looks up the script function named by `args[1]` (0x1400FC418), and
+    calls it with the remaining args (0x140A1486C).
+  - The movie's `AS2::MovieRoot` (the `root` that `gfx::Invoke` takes) is at `movie+0x18`.
+  - DS2Fix hooks this function as `gfx::InstallExternal` / `gfx::AddExternalFilter` (patch `gfx.ExternalCall`).
+- **Layout.** In `m_PageMC`, five row clips `m_Renderer1..5` (x 472 px, y 256 / 293 / 330 / 367 / 405) feed the
+  `ScrollingList` `m_List` through `inspectableRendererInstanceName = "m_Renderer"`. A list with more items than rows
+  scrolls. Behind them are a full-screen dim shape and a frame ornament that reaches down to about y 532 px, so 6 to 7
+  rows fit. There is no scroll bar and no description field. The only other text is `m_TitleText` (htmlText). **[C]**
+
+## 2. The Options screen
+
+- Pause → Options does the following. **[C]**
+  - `WindowManager.clearOverlayWindow()`
+  - `pushWindow("ui_core/transitionscreen")`
+  - `pushWindow("ui_inventory/charactermenu_optionsfrompausemenu")`
+  - `setUITransition("Inventory")`
+- That window (class `CharacterMenu_OptionsFromPauseMenu` → `charactermenu_optionsbase` → `charactermenu_base`) has
+  these children. **[C]**
+  - A `UIFlashControl` named `optionsFlash` with `FlashFile` **`ui_inventory/CharacterMenu_Options`**.
+  - `SH_NavigationBar` and `SH_CategoryHeader`.
+  - The C++ `OptionsMenu` control (`mOptionsMenu`). It is a `DSFlashFocusManager` with the script methods
+    `updateOptions`, `refreshOptions`, `setOption`, `commitOptions`, `resetOption` and `hasDifficultyChanged`
+    (strings around 0x141427D38).
+- Rows are script **OptionNodes** (`ui_inventory/optionnode_*`: `game_rumble`, `audio_musicvolume`,
+  `video_gamma`, …). Each node has `getValue`, `setValue`, `getDefaultValue` and **`getFocusManagerID`** (for
+  example `"game_gamepadlayout"`), and reads and writes `Game.getOptions().<Field>`. **[C]**
+  - The C++ focus items are `OptionsFocusItem`, `OptionsSliderFocusItem`, `OptionsToggleFocusItem` and
+    `OptionsButtonFocusItem`. They use the clip members `sliderInternal`, `sliderToggle`, `button` and
+    `txtDescription`, and the IDs `PanelID` / `OptionsID` (around 0x14142F0C8).
+  - So each row is bound **by name/ID to a clip that is laid out in the CharacterMenu_Options SWF**. It is not a
+    data provider. **[L]** (the SWF has not been dumped)
+- Value changes: the focus items call `OptionsMenu.setOption(optionName, value)` and the node's `setValue`.
+  `commitOptions` runs on exit and writes the options file. **[C for names, L for flow]**
+- Back from Options runs `onExit` → `commitOptions` (plus an autosave if the difficulty changed) → `goback`. That
+  calls `swapWindow("ui_core/transitionscreenOut")` and `setUITransition("ui_hud/hud")`, so it **returns to gameplay,
+  not to the pause menu**. **[L]**
+- The `Page_Options` / `ControllerSettingsMC` in `041_CharacterMenu_MoveList` is a leftover page of the move-list
+  movie, not the real Options screen. **[L]**
+
+**Conclusion.** You can't simply hand the Options page a new data provider. It is a fixed SWF layout driven by C++
+focus items and script OptionNodes. Reusing it would mean creating clips at runtime in a movie we haven't seen and
+bypassing `OptionsMenu`.
+
+## 3. Approach
+
+### (a) Entry in the pause menu (prototype, committed)
+
+`src/menu/native.cpp`:
+
+1. An Invoke filter records the `Callback_*` calls the game sends to any genericselection movie: title, count, texts
+   and default.
+2. At `Callback_ShowDialog`, if one of the texts is `$UI.PauseMenu.Quit`, it re-sends the list with "Mod Settings"
+   **inserted before Quit**: `SetButtonCount(n+1)`, all texts, and the remapped default. Then it lets `ShowDialog`
+   through.
+3. Later `SetButtonText` / `SetDefaultButton` calls to that movie are remapped (index ≥ ours → +1).
+4. An ExternalInterface filter on that movie handles `returnSelection` / `onSelectionChanged`:
+   - Our index: the selection is dropped and logged. A highlight is reported as Quit, so the cursor sound plays.
+   - Higher indices are decremented in place.
+   - The game never sees the extra row.
+5. Rows: if the list has fewer row clips than items, DS2Fix duplicates the last clip one row lower
+   (`m_Renderer5.duplicateMovieClip("m_Renderer6", …)`, sets `_y`), registers it with
+   `m_List.setUpRenderer(clip)` and `m_List.renderers.push(clip)`, and redraws (`invalidate` / `validateNow`). If
+   that fails, the list scrolls instead. The log says which.
+
+Detection uses the Quit key. That list is the only genericselection list with it (the Save/Load chooser uses
+`$UI.LoadSave.*`). If the game ever passed already-translated text, nothing would be added, so it fails safe.
+
+### (b) The settings screen: reuse the same dialog in place (recommended)
+
+When Mod Settings is chosen, DS2Fix repopulates **the same genericselection movie** instead of opening a new window.
+The script still thinks the pause dialog is up, so the game's menu stack doesn't change.
+
+- **Level 1, groups:** title "Mod Settings", one row per `settings::Groups()` (World Map, Field of View, Controls, HUD,
+  HUD Layout, Display, Startup, Stability, Menu).
+- **Level 2, a group's settings:** one row per setting, `"<label>: <value>"`. The value comes from the `format`, the
+  choice text, the key name, or On/Off. Restart-only settings get a trailing `*` and a note in the title. The list
+  scrolls past 7 rows, so HUD Layout (18) scrolls. menuscroll already turns the wheel and right stick into Up/Down.
+- **Editing:**
+  - Accept or click: Bool toggles, Choice steps forward, Key shows "Press a key… (Esc cancels)" in the title and
+    captures the next key through `input::AddKeyFilter`. Float/Int step up by one step and wrap.
+  - Left/Right (arrow keys, A/D, D-pad, left stick X; read by DS2Fix on the game tick while the page is shown) step
+    the highlighted row down or up. The highlighted row is read from `_root.m_PageMC.m_List.selectedIndex`.
+  - Float/Int step: derived from `format` (`%.0f` → 1, `%.2f` → 0.05), or a new optional `step` field in `Setting`.
+  - Hold to repeat.
+- After each change the row text is re-sent with `Callback_SetButtonText(i, text)`. The list keeps its selection.
+- **Help text:** the movie has no description field. The title (htmlText) can show the highlighted setting's help
+  under the heading in a smaller `<font size>` **[U, layout to check]**. Otherwise leave it out and keep F2 for
+  details.
+
+Why not the Options page: see section 2. Why not a new SWF: the game loads movies from `media.upak` through its own
+loader. Whether a loose file can be loaded is unknown **[U]**, and it would be a big extra piece.
+
+### (c) Applying changes and going back
+
+- Move the F2 menu's value code (`LoadValues` / `Commit` / `ResetToDefault` in `src/menu/menu.cpp`) into the
+  registry, for example `settings::Read(const Setting&) -> Value` and `settings::Write(const Setting&, const Value&)`
+  (ini write + `apply()`). The native page and F2 then share it, and F2 reloads values when it opens.
+- Back:
+  - DS2Fix drops `returnCancel` from our pages: level 2 goes to level 1, and level 1 goes back to the pause list. It
+    re-sends the recorded game texts plus our entry and selects Mod Settings.
+  - On the pause list, `returnCancel` passes through as usual (resume).
+- State is cleared on every `Callback_SetButtonCount` from the game and **whenever the game is not paused**
+  (`framelimiter::Paused()`). The pause menu can close without telling us (controller Start → `PauseMenu.onButtonUp`
+  → `resumeGame`), and the tick code must never Invoke into a movie that is gone.
+
+## 4. Risks
+
+- **Index remapping**
+  - Danger: a wrong mapping would trigger the wrong pause action, such as Quit instead of Save.
+  - Mitigation: the mapping is only active for the exact movie root where the entry was inserted, and it resets when
+    the game rebuilds the list (after Save, `realSetupPauseMenu` runs again on a timer).
+  - Test: each button once.
+- **Controller navigation**
+  - Same CLIK list, so Up/Down/Accept/Back work natively.
+  - A duplicated row clip might not take mouse hover or click if CLIK's init differs for duplicated clips **[U]**.
+  - Left/Right are not seen by the movie (genericselection ignores them), so DS2Fix must read them itself.
+- **Esc / Start**
+  - The script resumes the game on pad Start. If Esc also maps to Start for the window, Esc on our pages closes the
+    whole pause menu instead of going back **[U]**.
+  - Acceptable, but test it. Back (B / Backspace?) is the movie's CANCEL.
+- **Localization**
+  - Game rows are `$Loc.Keys` (translated by GFx).
+  - Our plain text has no `$`, so it is shown as is. Every language gets English labels.
+  - Keep labels ASCII: the dialog's font (gfxfontlib import) may not have every glyph **[L]**.
+  - Never start a label with `$`.
+- **Text width**
+  - The row text field is about 340 px wide (`DefineEditText` 6789 twips).
+  - Long "label: value" strings may be cut off. Check, and shorten labels or add a short-label field.
+- **Save/Quit flow**
+  - The game's own flow is untouched as long as remapping is right.
+  - Mod Settings never calls game script functions.
+- **Other genericselection users** (Save/Load chooser, …): untouched (no Quit key).
+- **ExternalInterface hook:** every movie call passes through one more function, which costs nothing measurable.
+
+## 5. Implementation plan
+
+1. **Done (prototype):**
+   - `gfx` additions: `InstallExternal`, `AddExternalFilter`, `SetNumber`, `GetString`/`SetString` (same as the
+     keybinds branch), `GetValue`/`ReleaseValue`, `Value::Num`.
+   - Patch spec `gfx.ExternalCall`.
+   - `menu::native` adds the entry, remaps indices and logs the selection.
+2. User test of step 1 (see below). Check the log lines `Native menu: dialog '…': [...]`, `added 1 pause menu
+   row(s), list has 6 rows`, `added 'Mod Settings' …`, `'Mod Settings' selected`.
+3. Registry value API: `settings::Read/Write/Format(value text)/Step`, and switch F2 to it. Unit tests for the
+   formatting and stepping.
+4. Page state machine in `menu::native`: `Pause → Groups → Group(i)`, `Show(page)` (title, count, texts, default
+   row), and `returnSelection` / `returnCancel` handling per page. Clear state when not paused.
+5. Left/Right and key capture: a tick listener (`framelimiter::AddTickListener`) plus `input::AddKeyFilter` /
+   XInput state, only while our page is shown and the game is paused.
+6. Polish:
+   - Restart note in the title.
+   - Help text in the title if it fits.
+   - Sounds through the movie's own `_root.PlaySound(true, "UI_item_cursor_move")`.
+   - Selecting Mod Settings plays the select sound (the movie already does).
+7. Optional, later: a real checkbox/slider look. Dump `ui_inventory/CharacterMenu_Options`, see whether its row
+   clips are exported symbols that can be attached into a movie and driven directly, and decide.
+
+## 6. Open questions
+
+- Does GFx translate `$` keys at label assignment, or does the script binding translate before invoking? The
+  prototype's log shows the raw strings it receives, which settles it.
+- Does `duplicateMovieClip` produce a working CLIK row (hover, click, focus highlight)?
+- Does Esc go to the movie as CANCEL only, or also close the pause menu through the script?
+- Is the genericselection movie instance reused between pause openings? It doesn't matter for correctness: the row
+  check counts existing `m_RendererN`.
+- Movie still to dump (only for step 7): **`ui_inventory/CharacterMenu_Options`**. Use the research build
+  (`research::swfdump` on branch `research/map`), create `DS2Fix_dumpswf` in the game folder, then open Esc →
+  Options in game. The dump goes to the usual SWF dump folder.
+
+## 7. What to test (prototype)
+
+1. In game, press Esc. The list should read Resume / Save / Options / Key Bindings / **Mod Settings** / Quit Game.
+   All six rows should be visible without scrolling, and the frame should still look right.
+2. Move over every row with the keyboard (W/S, arrows), the mouse (hover and wheel) and a controller (D-pad and
+   stick). Each row should highlight and play the cursor sound.
+3. Choose Mod Settings (Enter / click / A). Nothing should happen except the log line `Native menu: 'Mod Settings'
+   selected`.
+4. Choose each game entry once and check it does the right thing: Resume, Save (the menu comes back and still has
+   the entry), Options and Back, Key Bindings and Back, Quit Game → Cancel. Do Quit → Confirm last.
+5. Open the pause menu during an NPC conversation. Fewer entries, with Mod Settings still before Quit.
+6. Send `DS2Fix.log`, especially every line that starts with `Native menu:`.
