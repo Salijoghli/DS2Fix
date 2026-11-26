@@ -59,7 +59,19 @@ inline constexpr PatchSpec kAnimCamClassRef{
     "fov.AnimCameraStateRef", "48 8B 15 ?? ?? ?? ?? 48 8B C8 41 FF 50 20 84 C0 74 1E 80 BF 65 01 00 00 00", 0,
     0x11FF30, 0};
 
+// HUD: Hud::Update(Hud*, float dt), once per frame on the game thread before the HUD movie advances. Inline hook.
+inline constexpr PatchSpec kHudUpdate{
+    "hud.HudUpdate",
+    "48 8B C4 55 53 56 57 41 55 41 56 41 57 48 8D 68 A1 48 81 EC B0 00 00 00 48 C7 45 07 FE FF FF FF", 0, 0x29D760,
+    0};
+// HUD: `mov rax, [rip+X]` in the UIManager getter (0x140124C24); X holds the UIManager pointer. Not hooked.
+inline constexpr PatchSpec kUiManagerRef{
+    "hud.UIManagerRef",
+    "48 83 EC 28 48 8B 05 ?? ?? ?? ?? 48 85 C0 75 0C E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 83 C4 28 C3 CC CC CC 48 89 4C 24 08",
+    4, 0x124C28, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kDmgAddResult,  kDmgAttachDigit,          kDmgParent,
                                  kDmgEvict,     kDmgValue,      kGameTick,                kVideoEndCheck,
-                                 kWorldGetFov,  kAttachObjectCamClassRef, kAnimCamClassRef};
+                                 kWorldGetFov,  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate,
+                                 kUiManagerRef};
 }  // namespace patches
