@@ -21,8 +21,8 @@ registry (or the other way round), so new settings always show up in the menu.
 | Fix | Status | Notes |
 |---|---|---|
 | World map zoom | Working | The full map has no zoom control and shows too little at high resolutions. Hold **Page Down** / **Page Up** on the map to zoom out/in, **Home** to reset (keys configurable). The zoom is remembered. |
-| Damage-numbers crash | Untested | Guards four unchecked Scaleform calls in the floating damage numbers, so the in-game damage display option can stay on. `[DamageNumbers] Enabled`. |
-| Crash logger | Untested | Logs crash address and registers to `DS2Fix.log` and writes `DS2Fix_crash.dmp`. `[CrashLog] Enabled`. |
+| Damage-numbers crash | Working (high damage) | Fixes the crash with very high damage while the damage display is on (reproduced and fixed in game), and guards four unchecked Scaleform calls in the floating damage numbers. `[DamageNumbers] Enabled`. |
+| Crash logger | Working | Logs crash address, registers and a stack hint to `DS2Fix.log` and writes `DS2Fix_crash.dmp`. `[CrashLog] Enabled`. |
 | Borderless fullscreen | Working | Forces a borderless window covering the monitor, and a windowed Direct3D 9 device (the game renders with D3D9) so it never takes exclusive fullscreen. Hooks the exe's imports (no patterns). `[Borderless]`. |
 | Intro videos | Working | Skips the studio logo videos at startup (`[IntroVideos] Skip`). Cutscenes untouched. |
 | Field of view | Working | Widens the gameplay camera (`[FOV] Scale`, tangent-scaled so the game's own zooms stay intact). Cinematic cameras keep their framing (`SkipCutscenes`). Verified by in-game screenshots at 1.0 vs 1.4. |
@@ -79,3 +79,12 @@ the returned `GFx::Value` without checking that the call worked. If the HUD movi
 cutscenes during combat) that is a null read. DS2Fix mid-hooks before each of the four dereferences
 (`0x1402A1DFC`, `0x1402A240E`, `0x1402A25CC`, `0x1402A1B61`) and, when the value is invalid, jumps to the game's
 own cleanup path so only that number or digit is skipped. Blocked cases are logged to `DS2Fix.log`.
+
+## How the high-damage fix works
+
+Every digit of a floating damage number is its own animated Flash clip, and the HUD movie has a fixed-size
+Scaleform heap. Long numbers fill it after a few hits (damage above 2^31 overflows to `-2147483648`, 11
+characters). Scaleform's character factory (`0x140AC855C`) then gets null from the allocator but still
+constructs a sub-object at `null+0x140`, which crashes at `0x140BB5B64`. DS2Fix hooks the three affected factory
+cases and returns null instead, like the factory's other cases do: that digit isn't drawn, and the heap frees up
+as older numbers fade. Reproduce with `[Test] ForceDamage = 2000000000` and `[DamageNumbers] Enabled = 0`.

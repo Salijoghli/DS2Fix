@@ -32,6 +32,15 @@ inline constexpr PatchSpec kDmgEvict{
 inline constexpr PatchSpec kDmgValue{
     "damagenumbers.value", "F3 44 0F 2C F8 41 8B F4 0F 28 05", 5, 0x2A2051, 0};
 
+// Damage numbers live limit. The spawn keeps at most 5 numbers (`cmp [r14+0x200], 5` at 0x1402A1A96) and evicts
+// one when full. kDmgEvictStep = start of that evict step (a jump target, not hooked); kDmgAfterEvict = right
+// after it, where DS2Fix jumps back to the evict step to remove more than one when numbers are long.
+inline constexpr PatchSpec kDmgEvictStep{
+    "damagenumbers.evictStep", "41 83 BE 00 02 00 00 05 0F 8C 4D 01 00 00 4D 8D A6 F8 01 00 00", 14, 0x2A1AA4, 0};
+inline constexpr PatchSpec kDmgAfterEvict{
+    "damagenumbers.afterEvict", "48 8B 4D 98 48 8B 01 4C 8B 45 A8 48 8D 55 98 FF 50 10 E8 ?? ?? ?? ?? 48 8B 98 A8 00 00 00",
+    0x12, 0x2A1BF1, 0};
+
 // Frame limiter: Game::Tick(Game*) entry, called once per frame by the main loop (0x1409E4142). Inline hook.
 inline constexpr PatchSpec kGameTick{
     "framelimiter.GameTick",
@@ -78,8 +87,9 @@ inline constexpr PatchSpec kGfxInvoke{
 inline constexpr PatchSpec kGfxSetVariable{
     "gfx.SetVariable", "48 8B C4 55 48 8B EC 48 83 EC 70 48 C7 45 D8 FE FF FF FF", 0, 0xB9DA40, 0};
 
-inline constexpr std::array kAll{kWorldMapZoom, kDmgAddResult,  kDmgAttachDigit,          kDmgParent,
-                                 kDmgEvict,     kDmgValue,      kGameTick,                kVideoEndCheck,
-                                 kWorldGetFov,  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate,
-                                 kUiManagerRef, kGfxGetVariable, kGfxInvoke,              kGfxSetVariable};
+inline constexpr std::array kAll{kWorldMapZoom,   kDmgAddResult,  kDmgAttachDigit, kDmgParent,
+                                 kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
+                                 kGameTick,       kVideoEndCheck,  kWorldGetFov,
+                                 kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
+                                 kGfxGetVariable, kGfxInvoke,     kGfxSetVariable};
 }  // namespace patches
