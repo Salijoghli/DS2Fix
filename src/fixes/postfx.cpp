@@ -22,7 +22,8 @@
 //                   sharpened. If that never works (other thread, unexpected target format), it runs on the back
 //                   buffer at Present instead, HUD included, and the log says so.
 //   Film grain      Not in the game (its NoiseTexture is the SSAO rotation noise). DS2Fix draws its own: a tiling
-//                   random texture over the frame at Present, modulate-2x blended, offset randomly every frame.
+//                   random texture over the frame at Present, modulate-2x blended, offset randomly 30 times a second
+//                   (not every frame: the grain would flicker faster, and look finer, the higher the frame rate).
 //
 // Our passes save and restore all device state with a state block (plus render target, depth surface and stream
 // 0, which state blocks don't cover), so the engine's own state cache stays valid.
@@ -46,6 +47,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "timing.h"
 
 #include "fixes/shaders/sharpen_ps.h"
 
@@ -295,11 +297,14 @@ void __fastcall PostChainDetour(void* renderer) {
 // ---- film grain
 
 constexpr UINT kNoiseSize = 256;
+constexpr double kGrainHz = 30;  // new grain pattern this many times a second, at any frame rate
 IDirect3DTexture9* g_noise = nullptr;  // managed pool: survives Reset
 IDirect3DDevice9* g_noiseDevice = nullptr;
 bool g_grainFailed = false;
 bool g_grainLogged = false;
 uint32_t g_rng = 0x9E3779B9u;
+int64_t g_grainPeriod = -1;  // timing::Period of the current offset
+float g_grainU = 0, g_grainV = 0;
 
 uint32_t Rand() {
     g_rng ^= g_rng << 13;
@@ -387,8 +392,12 @@ void DrawGrain(IDirect3DDevice9* dev, IDirect3DSurface9* back, float strength) {
         float w = static_cast<float>(desc.Width), h = static_cast<float>(desc.Height);
         float cell = std::max(1.0f, h / 1080.0f);
         float su = w / (kNoiseSize * cell), sv = h / (kNoiseSize * cell);
-        float ou = static_cast<float>(Rand() % kNoiseSize) / kNoiseSize;
-        float ov = static_cast<float>(Rand() % kNoiseSize) / kNoiseSize;
+        if (int64_t period = timing::Period(timing::Seconds(), kGrainHz); period != g_grainPeriod) {
+            g_grainPeriod = period;
+            g_grainU = static_cast<float>(Rand() % kNoiseSize) / kNoiseSize;
+            g_grainV = static_cast<float>(Rand() % kNoiseSize) / kNoiseSize;
+        }
+        float ou = g_grainU, ov = g_grainV;
         InScene(dev, [&] { DrawQuad(dev, w, h, D3DCOLOR_ARGB(255, half, half, half), ou, ov, ou + su, ov + sv); });
     }
     if (!g_grainLogged) {
