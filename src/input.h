@@ -21,6 +21,8 @@ MouseInput TakeMouse();
 
 // Total relative mouse movement the game has received (or would have, while blocked), since startup.
 void MouseTotal(long& x, long& y);
+// Total mouse wheel movement since startup (120 per notch, positive = away from the user).
+long WheelTotal();
 // Optional filter run on every raw keyboard event before the game sees it (game window thread).
 void SetKeyFilter(void (*fn)(RAWKEYBOARD& k));
 }  // namespace input
