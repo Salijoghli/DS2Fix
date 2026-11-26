@@ -12,7 +12,7 @@ No game files are modified. To uninstall, delete `dinput8.dll` and `DS2Fix.ini`.
 | World map zoom | Working | The full map has no zoom control and shows too little at high resolutions. Hold **Page Down** / **Page Up** on the map to zoom out/in, **Home** to reset (keys configurable). The zoom is remembered. |
 | Damage-numbers crash | Untested | Guards four unchecked Scaleform calls in the floating damage numbers, so the in-game damage display option can stay on. `[DamageNumbers] Enabled`. |
 | Crash logger | Untested | Logs crash address and registers to `DS2Fix.log` and writes `DS2Fix_crash.dmp`. `[CrashLog] Enabled`. |
-| Borderless fullscreen | Partly verified | Forces a borderless window covering the monitor, and a windowed Direct3D 9 device (the game renders with D3D9) so it never takes exclusive fullscreen. Hooks the exe's imports (no patterns). `[Borderless]`. |
+| Borderless fullscreen | Working | Forces a borderless window covering the monitor, and a windowed Direct3D 9 device (the game renders with D3D9) so it never takes exclusive fullscreen. Hooks the exe's imports (no patterns). `[Borderless]`. |
 | High-FPS menu/loading freeze | Working | Loading screens and pause menus are always held at 60 FPS (not configurable; it is the fix). Gameplay stays uncapped unless `[FrameLimiter] MaxFps` is set. State changes and measured FPS are logged. |
 
 ## Install
@@ -38,6 +38,7 @@ This builds `build/dinput8.dll`, runs the unit tests, and runs the patch check a
 |---|---|---|
 | Unit tests (`ds2fix_tests`) | `build.bat` and GitHub Actions | Pattern parsing/scanning, ini parsing, a malformed or overlapping patch table |
 | Patch check (`patchcheck`) | `build.bat` (needs the game exe, so not on CI) | A pattern that no longer matches or matches twice, a hook at the wrong address, a skip target that isn't an instruction boundary or leaves the function |
+| Smoke test (`tools/smoketest.ps1`) | Local, launches the game | Launches via Steam, waits for the main menu, closes the game, and checks `DS2Fix.log` for every expected hook/startup line and for crash or failure lines |
 | Fault injection (`[Test] FailDamageNumbers`) | In game, manual | Simulates the failure behind the damage display crash, so the guard can be tested without waiting for the real bug |
 
 All hook locations live in `src/patches.h`. Fix code resolves them from there, and `patchcheck` verifies the
