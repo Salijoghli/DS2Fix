@@ -108,8 +108,13 @@ void TrackState(State s, int64_t now) {
     ++g_stateFrames;
 }
 
+std::atomic<bool> g_paused{false};
+void (*g_tickListener)() = nullptr;
+
 void __fastcall TickDetour(void* game) {
     State s = Detect(reinterpret_cast<uintptr_t>(game));
+    g_paused = s == State::Paused;
+    if (g_tickListener) g_tickListener();
     TrackState(s, Now());
     Pace(s == State::Gameplay ? g_maxFps : g_safeFps);
     g_hook.call<void>(game);
@@ -125,6 +130,9 @@ void LoadSettings() {
     g_safeFps = (maxFps > 0 && maxFps < kSafeFps) ? maxFps : kSafeFps;
 }
 }  // namespace
+
+bool Paused() { return g_paused; }
+void SetTickListener(void (*fn)()) { g_tickListener = fn; }
 
 void Reload() { LoadSettings(); }
 
