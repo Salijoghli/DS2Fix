@@ -27,6 +27,10 @@ inline constexpr PatchSpec kDmgParent{
     "damagenumbers._parent", "66 89 9D 04 01 00 00 48 8B 4D 98 48 8B 01 4C 8D 45 30", 7, 0x2A25CC, 0x4A};
 inline constexpr PatchSpec kDmgEvict{
     "damagenumbers.evict", "48 8B 4D 98 4C 8B 11 88 44 24 20 4C 8D 4D C0", 0, 0x2A1B61, 0x70};
+// Damage value: right after `r15d = (int)round(event->damage)` in Populate (0x1402A204C). Used to log huge
+// values and, in test mode, to force one.
+inline constexpr PatchSpec kDmgValue{
+    "damagenumbers.value", "F3 44 0F 2C F8 41 8B F4 0F 28 05", 5, 0x2A2051, 0};
 
 // Frame limiter: Game::Tick(Game*) entry, called once per frame by the main loop (0x1409E4142). Inline hook.
 inline constexpr PatchSpec kGameTick{
@@ -40,6 +44,6 @@ inline constexpr PatchSpec kVideoEndCheck{
     "introvideos.endCheck", "48 8B 8B 90 00 00 00 8B 41 08 39 41 0C 72 09 48 8B 03 48 8B CB FF 50 30", 0, 0x74391D,
     0x0F};
 
-inline constexpr std::array kAll{kWorldMapZoom, kDmgAddResult, kDmgAttachDigit, kDmgParent, kDmgEvict, kGameTick,
+inline constexpr std::array kAll{kWorldMapZoom, kDmgAddResult, kDmgAttachDigit, kDmgParent, kDmgEvict, kDmgValue, kGameTick,
                                  kVideoEndCheck};
 }  // namespace patches
