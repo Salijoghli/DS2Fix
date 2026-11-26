@@ -94,7 +94,9 @@ using GetRawInputData_t = UINT(WINAPI*)(HRAWINPUT, UINT, LPVOID, PUINT, UINT);
 GetRawInputData_t g_GetRawInputData;
 
 std::atomic<long> g_totalX{0}, g_totalY{0}, g_totalWheel{0};
-void (*g_keyFilter)(RAWKEYBOARD&) = nullptr;
+void (*g_keyFilters[4])(RAWKEYBOARD&) = {};
+void (*g_padFilter)(DWORD, WORD&) = nullptr;
+void (*g_mouseFilter)(RAWMOUSE&) = nullptr;
 
 UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT header) {
     UINT r = g_GetRawInputData(h, cmd, data, size, header);
@@ -106,7 +108,10 @@ UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, 
     }
     if (in->header.dwType == RIM_TYPEMOUSE && (in->data.mouse.usButtonFlags & RI_MOUSE_WHEEL))
         g_totalWheel += static_cast<SHORT>(in->data.mouse.usButtonData);
-    if (in->header.dwType == RIM_TYPEKEYBOARD && g_keyFilter && !g_blocked) g_keyFilter(in->data.keyboard);
+    if (in->header.dwType == RIM_TYPEKEYBOARD && !g_blocked)
+        for (auto fn : g_keyFilters)
+            if (fn) fn(in->data.keyboard);
+    if (in->header.dwType == RIM_TYPEMOUSE && g_mouseFilter && !g_blocked) g_mouseFilter(in->data.mouse);
     if (!g_blocked) return r;
     if (in->header.dwType == RIM_TYPEMOUSE) {
         auto& m = in->data.mouse;
@@ -138,6 +143,7 @@ UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, 
 
 DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
     DWORD r = g_XInputGetState(user, state);
+    if (g_padFilter && !g_blocked && r == ERROR_SUCCESS && state) g_padFilter(user, state->Gamepad.wButtons);
     if (g_blocked && r == ERROR_SUCCESS && state) std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
     return r;
 }
@@ -147,8 +153,10 @@ void InstallEarly() {
     g_GetRawInputData = reinterpret_cast<GetRawInputData_t>(
         iat::Hook("USER32.dll", "GetRawInputData", reinterpret_cast<void*>(&HookGetRawInputData)));
     if (!g_GetRawInputData) logger::Write("Input: import USER32.dll!GetRawInputData not found");
+    // The exe imports XInputGetState by ordinal (#2), not by name.
     g_XInputGetState = reinterpret_cast<XInputGetState_t>(
-        iat::Hook("XINPUT1_3.dll", "XInputGetState", reinterpret_cast<void*>(&HookXInputGetState)));
+        iat::Hook("XINPUT1_3.dll", "XInputGetState", reinterpret_cast<void*>(&HookXInputGetState), 2));
+    if (!g_XInputGetState) logger::Write("Input: import XINPUT1_3.dll!XInputGetState not found");
 }
 
 void WrapDirectInput(void* dinput) {
@@ -173,5 +181,13 @@ void MouseTotal(long& x, long& y) {
     y = g_totalY;
 }
 long WheelTotal() { return g_totalWheel; }
-void SetKeyFilter(void (*fn)(RAWKEYBOARD& k)) { g_keyFilter = fn; }
+void SetPadFilter(void (*fn)(DWORD user, WORD& buttons)) { g_padFilter = fn; }
+void SetMouseFilter(void (*fn)(RAWMOUSE& m)) { g_mouseFilter = fn; }
+void AddKeyFilter(void (*fn)(RAWKEYBOARD& k)) {
+    for (auto& slot : g_keyFilters)
+        if (!slot) {
+            slot = fn;
+            return;
+        }
+}
 }  // namespace input
