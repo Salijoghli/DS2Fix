@@ -149,11 +149,29 @@ inline constexpr PatchSpec kGearFind{
     "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 30 83 64 24 20 00 45 8B F1", 0,
     0x71596C, 0};
 
+// Key Bindings: CharacterMenu FindConflict(menu, device, key, context) -> list index of another action bound to
+// the key, or -1 (0x1401A8C00). Inline hook. Its `mov rcx, [rip+X]` at +0x32 reads the object holding the input
+// map. SetBinding(inputMap, command, context, device, key) replaces a command's keys in one context (0x14016E940);
+// called, not hooked.
+inline constexpr PatchSpec kKeyRemapFindConflict{
+    "keybinds.FindConflict",
+    "48 8B C4 44 89 48 20 48 89 48 08 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 50 48 C7 45 E0 FE FF FF FF "
+    "48 89 58 10 41 8B F1 41 0F B7 F8 8B DA 48 8B 0D ?? ?? ?? ?? 45 33 E4",
+    0, 0x1A8C00, 0};
+inline constexpr PatchSpec kKeyRemapSetBinding{
+    "keybinds.SetBinding", "48 8B C4 89 50 10 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 50", 0, 0x16E940, 0};
+// Key Bindings: CharacterMenu getMoveList(menu, movie, callbackName, category) (0x1401A7A90), the script call that
+// fills the list and answers with CallbackMoveList. Inline hook (to know the menu during that answer).
+inline constexpr PatchSpec kKeyRemapGetMoveList{
+    "keybinds.getMoveList", "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 38 FE FF FF 48 81 EC 90 02 00 00", 0,
+    0x1A7A90, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
                                  kGameTick,       kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
-                                 kGearFind};
+                                 kGearFind,       kKeyRemapFindConflict, kKeyRemapSetBinding,
+                                 kKeyRemapGetMoveList};
 }  // namespace patches
