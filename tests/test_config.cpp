@@ -76,9 +76,9 @@ TEST_CASE("the shipped DS2Fix.ini parses cleanly") {
     CHECK(config::GetFloat(L"FOV", L"Scale", 0.f) == doctest::Approx(1.0f));
     CHECK_FALSE(config::GetBool(L"HUD", L"HideAll", true));
     CHECK(config::GetKey(L"HUD", L"ToggleKey", 0) == 'H');
-    for (auto k : {L"HideMinimap", L"HideButtonPrompts", L"HideBossHealth", L"HideComboCounter", L"HideSouls", L"HideReticle"})
+    for (auto k : {L"HideMinimap", L"HideButtonPrompts", L"HideBossHealth", L"HideComboCounter", L"HideSouls", L"HideReticle", L"HideSplitterPrompt"})
         CHECK_FALSE(config::GetBool(L"HUD", k, true));
-    for (auto part : {L"Health", L"Potions", L"ActiveGear", L"BossHealth", L"ButtonPrompts", L"Souls"}) {
+    for (auto part : {L"Health", L"Potions", L"ActiveGear", L"BossHealth", L"ButtonPrompts", L"Souls", L"SplitterPrompt"}) {
         std::wstring p(part);
         CHECK(config::GetFloat(L"HUDLayout", (p + L"X").c_str(), -1.f) == doctest::Approx(0.0f));
         CHECK(config::GetFloat(L"HUDLayout", (p + L"Y").c_str(), -1.f) == doctest::Approx(0.0f));

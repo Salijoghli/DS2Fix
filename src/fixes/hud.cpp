@@ -15,6 +15,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <format>
 #include <mutex>
 #include <set>
@@ -24,6 +25,7 @@
 #include <safetyhook.hpp>
 
 #include "config.h"
+#include "gfx.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -39,6 +41,7 @@ struct Element {
     bool hide = false;
     bool reshow = false;  // was hidden, now shown again: SetVisible(true) once
 };
+std::atomic<bool> g_hideSplitter{false};  // [HUD] HideSplitterPrompt
 Element g_elements[] = {
     {L"HideMinimap", "minimap", 0x210},
     {L"HideButtonPrompts", "button prompts", 0x20C},
@@ -250,6 +253,7 @@ LayoutElem g_layout[] = {
     // Minimap is not movable: its markers are drawn by the engine at a fixed position and would not follow.
     {L"BossHealth", 0, "_root.bosshealth"},
     {L"ButtonPrompts", 0, "_root.cinemaHelper"},
+    {L"SplitterPrompt", 0, "_root.splitterprompt"},  // "Switch Forms (Hold)" while split by Soul Splitter
     {L"Souls", 5005, "_root"},
 };
 
@@ -316,6 +320,7 @@ void** RipGlobal(uintptr_t insn) {  // mov rax, [rip+disp32]
 }
 std::string LoadSettings() {
     g_hideAll = config::GetBool(kSection, L"HideAll", false);
+    g_hideSplitter = config::GetBool(kSection, L"HideSplitterPrompt", false);
     g_toggleKey = config::GetKey(kSection, L"ToggleKey", 'H');
     std::string summary;
     for (auto& e : g_elements) {
@@ -343,8 +348,15 @@ void* ActiveGearRoot() { return g_activeGearRoot; }
 
 void Reload() { LoadSettings(); }
 
+// The Soul Splitter "Switch Forms (Hold)" prompt: the game shows it by calling SplitterPrompt_Show() on the main
+// HUD movie (hudcanvas: _root.splitterprompt.gotoAndPlay("show")). [HUD] HideSplitterPrompt drops that call.
+bool OnInvoke(void*, const char* path, const gfx::Value*, unsigned) {
+    return g_hideSplitter && std::strcmp(path, "SplitterPrompt_Show") == 0;
+}
+
 void Install() {
     std::string summary = LoadSettings();
+    if (gfx::Install()) gfx::AddInvokeFilter(OnInvoke);
     if (config::GetBool(kSection, L"LogClipPaths", false)) InstallPathLogging();
     {
         std::string spec;
