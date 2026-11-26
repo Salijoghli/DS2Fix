@@ -55,7 +55,9 @@ std::atomic<float> g_targetX{0}, g_targetY{0};
 std::atomic<float> g_view[4] = {};          // last visible world rect (min x, min y, max x, max y)
 std::atomic<void*> g_mapMovie{nullptr};     // the map screen movie root (ChronicleMenu_Quest)
 bool g_travel = false;                      // game thread: press Enter once the glide has arrived
+ULONGLONG g_travelAt = 0;                   // game thread: when the double click happened
 ULONGLONG g_arrivedAt = 0;                  // game thread: when the glide arrived (0 = still moving)
+ULONGLONG g_enterUpAt = 0;                  // game thread: release Enter then (0 = not held)
 std::atomic<ULONGLONG> g_lastFullmapTick{0};
 
 bool FullMap(const safetyhook::Context& ctx) { return reinterpret_cast<const uint8_t*>(ctx.rdi)[0x10] == 0; }
@@ -114,16 +116,14 @@ bool OnMapArea(double x, double y) {
     return true;
 }
 
-// Taps Enter for the game (raw input sees it like a real key press).
-void PressEnter() {
-    INPUT in[2] = {};
-    for (auto& i : in) {
-        i.type = INPUT_KEYBOARD;
-        i.ki.wScan = 0x1C;  // Enter
-        i.ki.dwFlags = KEYEVENTF_SCANCODE;
-    }
-    in[1].ki.dwFlags |= KEYEVENTF_KEYUP;
-    SendInput(2, in, sizeof(INPUT));
+// Presses or releases Enter for the game (raw input sees it like a real key). It is held for a few frames: the
+// game reads key state once per frame and misses a press and release that arrive together.
+void SendEnter(bool up) {
+    INPUT in = {};
+    in.type = INPUT_KEYBOARD;
+    in.ki.wScan = 0x1C;  // Enter
+    in.ki.dwFlags = KEYEVENTF_SCANCODE | (up ? KEYEVENTF_KEYUP : 0);
+    SendInput(1, &in, sizeof(INPUT));
 }
 
 // A click (press and release without dragging) glides the view center to the clicked point; a second click on the
@@ -151,6 +151,7 @@ void PollClick() {
         if (second) {
             g_glide = true;  // same target as the first click: the map has moved under the pointer since
             g_travel = true;
+            g_travelAt = now;
             g_arrivedAt = 0;
             clickAt = 0;
             logger::Write("WorldMap: double click -> fast travel there");
@@ -191,6 +192,10 @@ void OnTick() {
     last = now;
     long wheel = input::WheelTotal();
     long dw = wheel - lastWheel;
+    if (g_enterUpAt && now >= g_enterUpAt) {  // before the open check: fast travel closes the map
+        SendEnter(true);
+        g_enterUpAt = 0;
+    }
     bool open = IsOpen() && !input::Blocked();
     if (!open) {
         lastWheel = wheel;
@@ -225,11 +230,16 @@ void OnTick() {
         g_pendY = g_pendY + y * step;
     }
     PollClick();
-    if (g_travel && !g_glide) {  // arrived: give the game a moment to select the point, then fast travel
+    // Arrived (or the game stopped the glide short, e.g. at the map's edge): give the game a moment to select the
+    // point under the rectangle, then fast travel.
+    if (g_travel && (!g_glide || now - g_travelAt > 1500)) {
         if (!g_arrivedAt) g_arrivedAt = now;
         if (now - g_arrivedAt >= 200) {
             g_travel = false;
-            PressEnter();
+            g_glide = false;
+            SendEnter(false);
+            g_enterUpAt = now + 100;
+            logger::Write("WorldMap: pressing Enter (fast travel)");
         }
     }
 }
