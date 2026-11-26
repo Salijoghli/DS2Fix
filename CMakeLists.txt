@@ -92,6 +92,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_config.cpp
         tests/test_borderless.cpp
         tests/test_settings.cpp
+        tests/test_timing.cpp
         tests/stubs.cpp
         src/settings.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)
