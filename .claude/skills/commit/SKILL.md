@@ -26,10 +26,12 @@ Check the diff for:
 
 - **Correctness**: logic errors, wrong offsets or registers in hooks, skip targets that don't land on an
   instruction boundary, unchecked pointers, races between the input thread and hooks.
-- **Hook safety (this project specifically)**: every hook is located by a byte pattern that is verified
-  unique (the code returns 0 on ambiguous matches), and every fix can be disabled from `DS2Fix.ini`.
-  Addresses in comments match the pattern offsets.
-- **Build**: run `build.bat` (from PowerShell: `cmd /c build.bat`). A commit must build.
+- **Hook safety (this project specifically)**: every hook location is a `PatchSpec` in `src/patches.h`
+  (no inline patterns in fix code), and every fix can be disabled from `DS2Fix.ini`. Addresses in comments
+  match the table.
+- **Build and tests**: run `build.bat` (from PowerShell: `cmd /c build.bat`). It builds, runs the unit tests
+  and runs `patchcheck` against the game exe. All three must pass; a `patchcheck` FAIL blocks the commit.
+  Changes to hooks or the patch table need a new or updated entry checked by `patchcheck`.
 - **Leftovers**: debug logging spam, commented-out code, hard-coded local paths, secrets.
 - **Docs**: new fixes or ini keys are reflected in `README.md` and the default `DS2Fix.ini`.
 
