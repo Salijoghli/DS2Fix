@@ -41,7 +41,7 @@ namespace {
 constexpr float kMinScale = 0.25f;
 constexpr float kMaxScale = 6.0f;
 constexpr float kWheelStep = 1.15f;  // zoom factor per wheel notch
-constexpr float kPanSpeed = 0.2f;    // visible map widths per second
+constexpr float kPanSpeed = 0.35f;   // visible map widths per second
 constexpr float kGlideRate = 12.0f;  // click glide speed (higher = faster)
 constexpr float kStageW = 1280, kStageH = 720;  // the map screen movie's stage
 
