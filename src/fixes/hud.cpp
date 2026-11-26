@@ -9,6 +9,13 @@
 // Elements: the Hud object stores each widget's ID (minimap +0x210, prompts +0x20C, ...). Widgets are found
 // with UIElement::FindByID (vtable 0x238) and hidden with SetVisible(false) (vtable 0x68), the same path as
 // the script setControlVisible. Done after Hud::Update each frame so the game can't re-show them in between.
+//
+// Layout: parts with their own SWF (health, souls, top-right icon) are UIFlashControls. Each frame the control's
+// draw (0x140A0458C) gives its movie a viewport = the control's screen rectangle (position +0x114, size +0x11C *
+// scale +0x130, in pixels), and the movie (stage 600x256 / 550x85 / 300x300, ShowAll) is drawn and clipped inside
+// it. Moving the clip inside the movie cut it off at the box edge, so these parts are moved and scaled by moving and
+// scaling the viewport itself (hook on MovieImpl::SetViewport). The other parts are clips of the full-screen
+// hudcanvas movie (1280x720 stage) and are still moved with _x/_y/_xscale/_yscale.
 
 #include "fixes/hud.h"
 
@@ -244,6 +251,9 @@ struct LayoutElem {
     void* cachedRoot = nullptr;
     double baseX = 0, baseY = 0, baseSX = 100, baseSY = 100;
     bool restore = false;  // was moved, now default again: write the original transform once
+    std::atomic<void*> movie{nullptr};  // own-SWF parts: the control's GFx::MovieImpl (moved via its viewport)
+    void* loggedMovie = nullptr;        // movie whose viewport was logged
+    bool badMovieLogged = false;
     bool active() const { return dx != 0 || dy != 0 || scale != 100; }
 };
 LayoutElem g_layout[] = {
@@ -257,8 +267,94 @@ LayoutElem g_layout[] = {
     {L"Souls", 5005, "_root"},
 };
 
+// ---- layout through the movie viewport (own-SWF parts) ----
+struct Viewport {  // Scaleform Render::Viewport, as the control draw fills it (0x140A0476F)
+    int32_t bufferWidth, bufferHeight;
+    int32_t left, top, width, height;  // the control's rectangle in pixels
+    int32_t scissorLeft, scissorTop, scissorWidth, scissorHeight;
+    uint32_t flags;
+    float scale, aspectRatio;
+};
+static_assert(sizeof(Viewport) == 0x34);
+
+SafetyHookInline g_viewportHook;
+uintptr_t g_setViewport = 0;          // hooked MovieImpl::SetViewport; 0 = viewport layout off (clip fallback)
+std::atomic<void*> g_mainMovie{nullptr};  // hudcanvas movie (parent movie of the minimap clip)
+void* g_loggedMainMovie = nullptr;
+
+std::string Narrow(const wchar_t* w) {
+    std::string s;
+    for (; *w; ++w) s += static_cast<char>(*w);
+    return s;
+}
+
+void LogViewport(const char* what, const Viewport& v) {
+    bool full = v.left <= 0 && v.top <= 0 && v.left + v.width >= v.bufferWidth && v.top + v.height >= v.bufferHeight;
+    logger::Info("HUD: {} viewport {},{} {}x{} on {}x{}{}", what, v.left, v.top, v.width, v.height, v.bufferWidth,
+                 v.bufferHeight, full ? " (full screen)" : "");
+}
+
+void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
+    if (movie && vp && vp->bufferWidth > 0 && vp->bufferHeight > 0 && vp->bufferHeight < 32768) {
+        if (movie == g_mainMovie.load(std::memory_order_relaxed) && movie != g_loggedMainMovie) {
+            g_loggedMainMovie = movie;
+            LogViewport("main HUD movie", *vp);
+        }
+        for (auto& e : g_layout) {
+            if (e.controlId == 0 || movie != e.movie.load(std::memory_order_relaxed)) continue;
+            if (e.loggedMovie != movie) {
+                e.loggedMovie = movie;
+                LogViewport(Narrow(e.key).c_str(), *vp);
+            }
+            if (!e.active()) break;
+            // HUD units: 1 unit = 1 pixel at 720p. The box scales from its top-left corner, like _xscale on _root did.
+            Viewport v = *vp;
+            double k = vp->bufferHeight / 720.0;
+            double s = e.scale / 100.0;
+            v.width = std::max(1, static_cast<int32_t>(std::lround(vp->width * s)));
+            v.height = std::max(1, static_cast<int32_t>(std::lround(vp->height * s)));
+            // Keep at least one pixel of the box on screen.
+            v.left = std::clamp(static_cast<int32_t>(std::lround(vp->left + e.dx * k)), 1 - v.width, vp->bufferWidth - 1);
+            v.top = std::clamp(static_cast<int32_t>(std::lround(vp->top + e.dy * k)), 1 - v.height, vp->bufferHeight - 1);
+            g_viewportHook.call<void>(movie, &v);
+            return;
+        }
+    }
+    g_viewportHook.call<void>(movie, vp);
+}
+
+// A control's movie, if it is a GFx::MovieImpl whose SetViewport is the function we hooked (else nullptr).
+void* CheckedMovie(void* movie) {
+    if (!movie || !InImage(Vtbl(movie))) return nullptr;
+    return reinterpret_cast<uintptr_t>(Vtbl(movie)[0x50 / 8]) == g_setViewport ? movie : nullptr;
+}
+
+// Each frame on the game thread: publish the movies whose viewport the SetViewport hook adjusts.
+void UpdateLayoutMovies(void* hud) {
+    if (!g_setViewport) return;
+    auto findById = reinterpret_cast<FindById_t>(Vtbl(hud)[0x238 / 8]);
+    int mapId = *reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(hud) + 0x210);
+    auto map = reinterpret_cast<uint8_t*>(findById(hud, mapId));
+    g_mainMovie = map ? CheckedMovie(*reinterpret_cast<void**>(map + 0x190)) : nullptr;
+    for (auto& e : g_layout) {
+        if (e.controlId == 0) continue;
+        auto c = reinterpret_cast<uint8_t*>(findById(hud, e.controlId));
+        void* raw = c ? *reinterpret_cast<void**>(c + 0x188) : nullptr;
+        void* movie = CheckedMovie(raw);
+        if (raw && !movie && !e.badMovieLogged) {
+            e.badMovieLogged = true;
+            logger::Info("HUD: {} control has no recognised movie at +0x188, it can't be moved", Narrow(e.key));
+        }
+        e.movie = movie;
+    }
+}
+
 void ApplyLayout(void* hud) {
     for (auto& e : g_layout) {
+        if (e.controlId != 0 && g_setViewport) {  // moved through its viewport (SetViewportDetour)
+            e.restore = false;
+            continue;
+        }
         if (e.restore) {
             if (void* root = RootForId(hud, e.controlId); root && root == e.cachedRoot) {
                 std::string p(e.path);
@@ -310,6 +406,7 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     ApplyHideAll();
     g_hook.call<void>(hud, dt);
     ApplyElements(hud);
+    UpdateLayoutMovies(hud);
     ApplyLayout(hud);
     ApplyDebugHide(hud);
 }
@@ -381,6 +478,11 @@ void Install() {
         return;
     }
     g_uiManagerPtr = RipGlobal(ref);
+    if (uintptr_t vp = memory::Resolve(patches::kGfxSetViewport)) {
+        g_viewportHook = safetyhook::create_inline(reinterpret_cast<void*>(vp), reinterpret_cast<void*>(&SetViewportDetour));
+        if (g_viewportHook) g_setViewport = vp;
+    }
+    if (!g_setViewport) logger::Write("HUD: viewport hook missing, health/souls/top-right icon move inside their box only");
     g_hook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&HudUpdateDetour));
     if (!g_hook) {
         logger::Info("HUD: failed to hook {:#x}", at);
