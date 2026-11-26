@@ -2,6 +2,7 @@
 
 #include <cstring>
 
+#include "fixes/cheats.h"
 #include "fixes/fov.h"
 #include "fixes/waypoint.h"
 #include "fixes/gearscroll.h"
@@ -88,6 +89,35 @@ std::vector<Setting> Build() {
     // ---- Stability
     add({"Stability", L"CrashLog", L"Enabled", "Crash log", "Writes the crash location and a dump if the game crashes.", K::Bool,
          1, 0, 0, nullptr, nullptr, {}, true});
+
+    // ---- Cheats
+    {
+        using namespace fixes::cheats;
+        auto cheat = [&](const wchar_t* key, const char* label, const char* help) {
+            add({"Cheats", L"Cheats", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload});
+        };
+        cheat(L"GodMode", "God mode", "Death takes no damage.");
+        cheat(L"InfiniteWrath", "Infinite wrath", "Wrath stays full.");
+        cheat(L"InfinitePotions", "Infinite potions", "Using a potion (or any consumable) doesn't use it up.");
+        cheat(L"NoCooldowns", "No potion cooldown",
+              "Potions can be used again right away. (Wrath abilities have no cooldown in this game; they cost wrath.)");
+        cheat(L"OneHitKills", "One-hit kills", "Your hits kill enemies at once (bosses only with the option below).");
+        cheat(L"OneHitKillsBosses", "One-hit kills: include bosses",
+              "Also bosses. Scripted boss phases can behave oddly when skipped.");
+        add({"Cheats", L"Cheats", L"XpMultiplier", "XP multiplier", "1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
+             nullptr, {}, false, Reload});
+        add({"Cheats", L"Cheats", L"GoldMultiplier", "Gold multiplier",
+             "Gold from pickups, loot and rewards (not from selling). 1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
+             nullptr, {}, false, Reload});
+        auto action = [&](const wchar_t* key, const char* label, void (*fn)()) {
+            add({"Cheats", L"Cheats", key, label, "Changes your save.", K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fn});
+        };
+        action(L"AddGold10k", "Add 10,000 gold", AddGold10k);
+        action(L"AddGold100k", "Add 100,000 gold", AddGold100k);
+        action(L"AddSkillPoint", "Add 1 skill point", AddSkillPoint);
+        action(L"AddSkillPoints5", "Add 5 skill points", AddSkillPoints5);
+        action(L"LevelUp", "Level up (+1)", LevelUp);
+    }
 
     // ---- Menu
     add({"Menu", L"Menu", L"Key", "Open menu key", "Opens and closes this menu.", K::Key, 0, 0, 0, nullptr, L"F2", {}, false,

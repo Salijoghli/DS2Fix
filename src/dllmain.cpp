@@ -7,6 +7,7 @@
 #include "input.h"
 #include "menu/menu.h"
 #include "fixes/borderless.h"
+#include "fixes/cheats.h"
 #include "fixes/damagenumbers.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
@@ -41,6 +42,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::radialmenu::Install();
     fixes::gearscroll::Install();
     fixes::menuscroll::Install();
+    fixes::cheats::Install();
     return 0;
 }
 
