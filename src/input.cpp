@@ -96,6 +96,7 @@ GetRawInputData_t g_GetRawInputData;
 std::atomic<long> g_totalX{0}, g_totalY{0}, g_totalWheel{0};
 void (*g_keyFilter)(RAWKEYBOARD&) = nullptr;
 void (*g_padFilter)(DWORD, WORD&) = nullptr;
+void (*g_mouseFilter)(RAWMOUSE&) = nullptr;
 
 UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT header) {
     UINT r = g_GetRawInputData(h, cmd, data, size, header);
@@ -108,6 +109,7 @@ UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, 
     if (in->header.dwType == RIM_TYPEMOUSE && (in->data.mouse.usButtonFlags & RI_MOUSE_WHEEL))
         g_totalWheel += static_cast<SHORT>(in->data.mouse.usButtonData);
     if (in->header.dwType == RIM_TYPEKEYBOARD && g_keyFilter && !g_blocked) g_keyFilter(in->data.keyboard);
+    if (in->header.dwType == RIM_TYPEMOUSE && g_mouseFilter && !g_blocked) g_mouseFilter(in->data.mouse);
     if (!g_blocked) return r;
     if (in->header.dwType == RIM_TYPEMOUSE) {
         auto& m = in->data.mouse;
@@ -176,5 +178,6 @@ void MouseTotal(long& x, long& y) {
 }
 long WheelTotal() { return g_totalWheel; }
 void SetPadFilter(void (*fn)(DWORD user, WORD& buttons)) { g_padFilter = fn; }
+void SetMouseFilter(void (*fn)(RAWMOUSE& m)) { g_mouseFilter = fn; }
 void SetKeyFilter(void (*fn)(RAWKEYBOARD& k)) { g_keyFilter = fn; }
 }  // namespace input
