@@ -5,7 +5,8 @@
 // every mouse event adds a fixed +-40 per axis to its own vector, whatever the real movement, so the selection
 // jumps between items. While the mouse is in use we replace those calls with our own every frame: a virtual
 // cursor from the real mouse movement (clamped to a circle), and the item is picked by its angle, like
-// Witcher 3's wheel. Gamepad input still goes through the game's calls.
+// Witcher 3's wheel. Gamepad input still goes through the game's calls. The mouse wheel steps to the next
+// (scroll down, clockwise) or previous usable item, reading the item positions from the movie.
 //
 // The wheel only closes with Escape (the movie's BACK input). While it's open, a new Tab press is turned into
 // Escape. The release of the Tab press that opened it is left alone, or the wheel would close at once.
@@ -18,6 +19,7 @@
 #include <windows.h>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 #include <safetyhook.hpp>
@@ -37,7 +39,7 @@ struct GfxValue {  // Scaleform GFx::Value (32 bytes)
     double n = 0;
     uintptr_t aux = 0;
 };
-using Invoke_t = bool(__fastcall*)(void*, const char*, GfxValue*, const GfxValue*, unsigned);
+using GetVariable_t = bool(__fastcall*)(void*, GfxValue*, const char*);  // MovieRoot vtable slot 0x128
 
 constexpr double kRadius = 200;    // mouse counts: the cursor is clamped to this circle
 constexpr double kDeadzone = 35;   // below this the selection doesn't change
@@ -49,6 +51,7 @@ std::atomic<bool> g_initSeen{false};
 bool g_wasOpen = false;                 // game thread
 double g_cx = 0, g_cy = 0;              // virtual cursor, game thread
 long g_lastX = 0, g_lastY = 0;          // mouse totals at the last frame, game thread
+long g_lastWheel = 0;                   // game thread
 std::atomic<int64_t> g_mouseAt{0};      // GetTickCount64 of the last mouse movement while open
 bool g_selfCall = false;                // game thread: our own Invoke
 bool g_tabRemap = false;                // window thread
@@ -81,6 +84,52 @@ void SendDirection(void* root, double x, double y) {
     g_selfCall = false;
 }
 
+bool GetNumber(void* root, const char* path, double& out) {
+    GfxValue v;
+    auto get = reinterpret_cast<GetVariable_t>((*reinterpret_cast<void***>(root))[0x128 / 8]);
+    if (!get(root, &v, path)) return false;
+    uint32_t t = v.type & 0x8F;
+    if (t == 5) out = v.n;
+    else if (t == 3) out = static_cast<double>(*reinterpret_cast<int32_t*>(&v.n));
+    else if (t == 4) out = static_cast<double>(*reinterpret_cast<uint32_t*>(&v.n));
+    else if (t == 2) out = *reinterpret_cast<bool*>(&v.n) ? 1 : 0;
+    else return false;
+    return true;
+}
+
+// Steps the cursor to the next usable item clockwise (dir > 0) or counter-clockwise from the current direction.
+void StepItem(void* root, int dir) {
+    constexpr double kPi = 3.14159265358979;
+    double cx, cy;
+    if (!GetNumber(root, "_root.m_PageMC.m_RadialBackground._x", cx) ||
+        !GetNumber(root, "_root.m_PageMC.m_RadialBackground._y", cy))
+        return;
+    // Current direction; with no selection yet, start from the top so the first step lands next to it.
+    double cur = std::hypot(g_cx, g_cy) >= kDeadzone ? std::atan2(g_cy, g_cx) : -kPi / 2 - dir * 0.2;
+    double best = 0;
+    double bestDelta = 10;
+    char path[64];
+    for (int i = 1; i <= 16; ++i) {
+        double active = 0, x, y;
+        std::snprintf(path, sizeof path, "_root.m_PageMC.m_Option%d.data.isactive", i);
+        if (!GetNumber(root, path, active) || active == 0) continue;
+        std::snprintf(path, sizeof path, "_root.m_PageMC.m_Option%d._x", i);
+        if (!GetNumber(root, path, x)) continue;
+        std::snprintf(path, sizeof path, "_root.m_PageMC.m_Option%d._y", i);
+        if (!GetNumber(root, path, y)) continue;
+        double a = std::atan2(y - cy, x - cx);
+        double delta = (a - cur) * dir;  // angle to travel in the step direction (screen y is down: + = clockwise)
+        while (delta <= 0.05) delta += 2 * kPi;  // skip the current item
+        while (delta > 2 * kPi + 0.05) delta -= 2 * kPi;
+        if (delta < bestDelta) bestDelta = delta, best = a;
+    }
+    if (bestDelta > 2 * kPi + 0.05) return;  // no usable items
+    g_cx = std::cos(best) * kRadius;
+    g_cy = std::sin(best) * kRadius;
+    g_mouseAt = GetTickCount64();
+    SendDirection(root, std::cos(best), std::sin(best));
+}
+
 // Game thread, start of every frame.
 void OnTick() {
     long tx, ty;
@@ -88,6 +137,9 @@ void OnTick() {
     long dx = tx - g_lastX, dy = ty - g_lastY;
     g_lastX = tx;
     g_lastY = ty;
+    long wheel = input::WheelTotal();
+    long dw = wheel - g_lastWheel;
+    if (dw >= 120 || dw <= -120 || !Open()) g_lastWheel = wheel - (Open() ? dw % 120 : 0);
 
     bool open = Open();
     if (!open) {
@@ -101,7 +153,9 @@ void OnTick() {
         return;  // ignore movement from before it opened
     }
     void* root = g_root;
-    if (!root || (dx == 0 && dy == 0)) return;
+    if (!root) return;
+    for (long n = dw / 120; n != 0; n += n > 0 ? -1 : 1) StepItem(root, n > 0 ? -1 : 1);  // scroll down = clockwise
+    if (dx == 0 && dy == 0) return;
     g_mouseAt = GetTickCount64();
     g_cx += dx;
     g_cy += dy;
