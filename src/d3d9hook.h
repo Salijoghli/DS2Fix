@@ -21,4 +21,8 @@ struct Callbacks {
     void (*onPresent)(IDirect3DDevice9* device) = nullptr;
 };
 void SetCallbacks(const Callbacks& cb);
+
+// Called on the game's thread when it calls CreateDevice, before the device exists, i.e. before the renderer
+// creates its resources. For code hooks that must be in place by then.
+void SetBeforeCreateDevice(void (*fn)());
 }  // namespace d3d9hook
