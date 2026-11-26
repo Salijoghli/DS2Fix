@@ -3,7 +3,7 @@
 // and keyboard through Raw Input (exe import of GetRawInputData) and pads through XInput (XInputGetState).
 // DirectInput is wrapped too (we are the game's dinput8.dll), though this build of the game doesn't use it.
 
-struct IUnknown;
+#include <windows.h>
 
 namespace input {
 void InstallEarly();                 // Raw Input and XInput import hooks
@@ -18,4 +18,9 @@ struct MouseInput {
     bool buttons[3] = {};
 };
 MouseInput TakeMouse();
+
+// Total relative mouse movement the game has received (or would have, while blocked), since startup.
+void MouseTotal(long& x, long& y);
+// Optional filter run on every raw keyboard event before the game sees it (game window thread).
+void SetKeyFilter(void (*fn)(RAWKEYBOARD& k));
 }  // namespace input

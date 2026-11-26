@@ -12,6 +12,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
+#include "fixes/radialmenu.h"
 #include "fixes/worldmap.h"
 #include "log.h"
 
@@ -33,6 +34,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::introvideos::InstallHooks();
     fixes::fov::Install();
     fixes::hud::Install();
+    fixes::radialmenu::Install();
     return 0;
 }
 
