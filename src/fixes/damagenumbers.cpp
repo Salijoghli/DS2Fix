@@ -11,13 +11,22 @@
 // invalid we redirect execution to the game's own cleanup path for that step, skipping just that number or
 // digit. Locations live in patches.h.
 //
+// High damage: the HUD movie has a fixed-size Scaleform heap and every digit is its own animated clip. The game
+// keeps up to 5 numbers alive, which is ~20 digit clips normally but 50+ with very high damage (anything above
+// 2^31 overflows to -2147483648, 11 characters). That fills the heap within a few hits, and Scaleform crashes on
+// the failed allocation (0x140BB5B64; its callers don't check either, so it can't be guarded there). Instead we
+// lower the live limit while numbers are long, keeping the total digit count at normal levels, and show an
+// overflowed value as 2147483647. Reproduced with [Test] ForceDamage = 2000000000 and the guard off.
+
 // Test mode: [Test] FailDamageNumbers = N makes every Nth addDamageIndicator result "undefined", which is
 // exactly the state the real crash needs. With the guard off the game should crash; with it on it must not.
 
 #include "fixes/damagenumbers.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
+#include <climits>
 
 #include <safetyhook.hpp>
 
@@ -98,6 +107,45 @@ void OnEvict(safetyhook::Context& ctx) {
     if (Read64(ctx.rbp - 0x68) == 0) Block(g_guards[3], ctx);
 }
 
+// Live limit. Digit counts of the most recent numbers (the next number's value isn't known yet when the game
+// decides what to evict, so the recent ones stand in for it).
+constexpr int kDigitBudget = 25;  // 5 numbers of 5 digits: the game's own limit is unchanged up to 5-digit damage
+constexpr int kGameMaxLive = 5;
+std::atomic<int> g_recentDigits[kGameMaxLive];
+std::atomic<unsigned> g_recentPos{0};
+SafetyHookMid g_afterEvictHook;
+uintptr_t g_evictPath = 0;
+int g_evictLoops = 0;  // HUD thread only
+std::atomic<unsigned> g_limitLogged{0};
+
+void RecordDigits(int64_t mag) {
+    int d = 1;
+    while (mag >= 10) mag /= 10, ++d;
+    g_recentDigits[g_recentPos.fetch_add(1) % kGameMaxLive] = d;
+}
+
+int MaxLive() {
+    int digits = 1;
+    for (auto& d : g_recentDigits) digits = (std::max)(digits, d.load());
+    return std::clamp(kDigitBudget / digits, 1, kGameMaxLive);
+}
+
+// After the spawn's evict-oldest step (r14 = HudDamageIndicator, [r14+0x200] = live count). If more numbers are
+// alive than the digit budget allows, run the evict step again (bounded, in case it can't find one to remove).
+void OnAfterEvict(safetyhook::Context& ctx) {
+    if (!g_guardOn) return;
+    int live = *reinterpret_cast<const int32_t*>(ctx.r14 + 0x200);
+    int max = MaxLive();
+    if (live >= max && live > 0 && g_evictLoops < kGameMaxLive) {
+        ++g_evictLoops;
+        if (max < kGameMaxLive && g_limitLogged.fetch_add(1) < 5)
+            logger::Info("DamageNumbers: long numbers, keeping at most {} on screen (was {})", max, live);
+        ctx.rip = g_evictPath;
+        return;
+    }
+    g_evictLoops = 0;
+}
+
 // Damage value about to be formatted (r15d = (int)round(event->damage)). Players report the crash happens
 // when damage gets very high; log such values so a crash can be tied to the number, and let a test force one.
 SafetyHookMid g_valueHook;
@@ -111,7 +159,12 @@ void OnValue(safetyhook::Context& ctx) {
         v = g_forceValue;
         ctx.r15 = static_cast<uint32_t>(v);  // r15d write zero-extends, as cvttss2si did
     }
+    if (v == INT32_MIN && g_guardOn) {
+        v = INT32_MAX;  // overflowed huge damage; otherwise drawn as "02147483648" (the '-' renders as a 0)
+        ctx.r15 = static_cast<uint32_t>(v);
+    }
     int64_t mag = v < 0 ? -static_cast<int64_t>(v) : v;
+    RecordDigits(mag);
     if (mag >= 1000000 && g_largeLogged.fetch_add(1) < 20)
         logger::Info("DamageNumbers: large damage number {}{}", v, g_forceOn ? " (forced by test)" : "");
 }
@@ -121,6 +174,15 @@ void Reload() { g_guardOn = config::GetBool(kSection, L"Enabled", true); }
 
 void Install() {
     g_guardOn = config::GetBool(kSection, L"Enabled", true);
+    uintptr_t evictStep = memory::Resolve(patches::kDmgEvictStep);
+    if (uintptr_t at = evictStep ? memory::Resolve(patches::kDmgAfterEvict) : 0) {
+        g_evictPath = evictStep;
+        g_afterEvictHook = safetyhook::create_mid(reinterpret_cast<void*>(at), OnAfterEvict);
+        if (g_afterEvictHook)
+            logger::Info("DamageNumbers: live limit at {:#x} (evict -> {:#x})", at, g_evictPath);
+        else
+            logger::Info("DamageNumbers: failed to hook {} at {:#x}", patches::kDmgAfterEvict.name, at);
+    }
     int failEvery = config::GetInt(L"Test", L"FailDamageNumbers", 0);
     g_failEvery = failEvery > 0 ? static_cast<unsigned>(failEvery) : 0;
     g_forceValue = config::GetInt(L"Test", L"ForceDamage", 0);
