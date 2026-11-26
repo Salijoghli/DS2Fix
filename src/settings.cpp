@@ -2,6 +2,7 @@
 
 #include <cstring>
 
+#include "fixes/drawdistance.h"
 #include "fixes/fov.h"
 #include "fixes/waypoint.h"
 #include "fixes/gearscroll.h"
@@ -27,6 +28,12 @@ std::vector<Setting> Build() {
     // ---- FOV
     add({"Field of View", L"FOV", L"Scale", "Field of view", "1.0 = game default. 1.2 = 20% wider view.", K::Float, 1, 0.5f, 2.5f,
          "%.2f", nullptr, {}, false, fixes::fov::Reload});
+
+    // ---- Graphics
+    add({"Graphics", L"Graphics", L"DrawDistance", "Draw distance",
+         "1.0 = game default. 2.0 = objects fade out, disappear and switch to low detail twice as far away. "
+         "Higher values cost performance.",
+         K::Float, 1, 0.5f, 3.0f, "%.2f", nullptr, {}, false, fixes::drawdistance::Reload});
 
     // ---- Controls
     add({"Controls", L"Gear", L"ScrollWheel", "Mouse wheel switches gear",

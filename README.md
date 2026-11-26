@@ -29,6 +29,7 @@ while the game is closed; each setting is explained there.
 | Damage numbers crash | Working | Fixes the crash with very high damage while the game's damage display is on (reproduced and fixed in game), and guards other unchecked steps in the damage numbers. Always on. |
 | Borderless fullscreen | Working | A borderless window covering the screen instead of exclusive fullscreen: instant Alt-Tab, overlays work. `[Borderless]` |
 | Field of view | Working | Widens the cramped gameplay camera. Cutscenes keep their framing. `[FOV]` |
+| Draw distance | Untested | The game has no draw distance option. Pushes pop-in further away: scenery that fades out or disappears in the distance, and characters switching to low-detail models. 1.0 = game default, up to 3.0. Applies right away; higher values cost performance. `[Graphics] DrawDistance` |
 | HUD | Working (partly verified) | Hide the whole HUD (toggle key **H**) or parts of it: minimap, button prompts, boss health, combo counter, souls, reticle. Menus and key pop-ups stay. Verified in game: toggle key and minimap. `[HUD]` |
 | HUD layout | Working (partly verified) | Move and resize the health bars, potions, top-right icon, boss health, button prompts and souls counter. Verified in game: health, potions, top-right icon. The minimap can't be moved. `[HUDLayout]` |
 | Radial menu (Tab) | Working | The skills and items wheel follows the mouse freely, like Witcher 3's wheel, instead of jumping between items. The scroll wheel steps to the next/previous item. Pressing **Tab** again closes it. Gamepad unchanged. |
