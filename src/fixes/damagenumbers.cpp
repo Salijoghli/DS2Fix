@@ -97,19 +97,47 @@ void OnParent(safetyhook::Context& ctx) {
 void OnEvict(safetyhook::Context& ctx) {
     if (Read64(ctx.rbp - 0x68) == 0) Block(g_guards[3], ctx);
 }
+
+// Damage value about to be formatted (r15d = (int)round(event->damage)). Players report the crash happens
+// when damage gets very high; log such values so a crash can be tied to the number, and let a test force one.
+SafetyHookMid g_valueHook;
+bool g_forceOn = false;
+int32_t g_forceValue = 0;
+std::atomic<unsigned> g_largeLogged{0};
+
+void OnValue(safetyhook::Context& ctx) {
+    int32_t v = static_cast<int32_t>(ctx.r15);
+    if (g_forceOn) {
+        v = g_forceValue;
+        ctx.r15 = static_cast<uint32_t>(v);  // r15d write zero-extends, as cvttss2si did
+    }
+    int64_t mag = v < 0 ? -static_cast<int64_t>(v) : v;
+    if (mag >= 1000000 && g_largeLogged.fetch_add(1) < 20)
+        logger::Info("DamageNumbers: large damage number {}{}", v, g_forceOn ? " (forced by test)" : "");
+}
 }  // namespace
 
 void Install() {
     g_guardOn = config::GetBool(kSection, L"Enabled", true);
     int failEvery = config::GetInt(L"Test", L"FailDamageNumbers", 0);
     g_failEvery = failEvery > 0 ? static_cast<unsigned>(failEvery) : 0;
-    if (!g_guardOn && !g_failEvery) {
+    g_forceValue = config::GetInt(L"Test", L"ForceDamage", 0);
+    g_forceOn = g_forceValue != 0;
+    if (!g_guardOn && !g_failEvery && !g_forceOn) {
         logger::Info("DamageNumbers: guard disabled in ini");
         return;
     }
     if (g_failEvery)
         logger::Info("DamageNumbers TEST MODE: failing every {} damage number(s), guard {}", g_failEvery,
                      g_guardOn ? "ON" : "OFF (expect a crash)");
+    if (g_forceOn)
+        logger::Info("DamageNumbers TEST MODE: every damage number shows {}, guard {}", g_forceValue,
+                     g_guardOn ? "ON" : "OFF");
+
+    if (uintptr_t at = memory::Resolve(patches::kDmgValue)) {
+        g_valueHook = safetyhook::create_mid(reinterpret_cast<void*>(at), OnValue);
+        if (!g_valueHook) logger::Info("DamageNumbers: failed to hook {} at {:#x}", patches::kDmgValue.name, at);
+    }
     for (auto& g : g_guards) {
         uintptr_t at = memory::Resolve(g.spec);
         if (!at) {
