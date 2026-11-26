@@ -1,12 +1,14 @@
 #pragma once
 // Shared access to the game's Scaleform movies: one hook on AS2 MovieRoot::Invoke (the game calling ActionScript
-// functions), with filters other modules can register, plus helpers to call into a movie ourselves.
+// functions) and one on the game's ExternalInterface handler (ActionScript calling the game), with filters other
+// modules can register, plus helpers to call into a movie ourselves.
 #include <cstdint>
+#include <string>
 
 namespace gfx {
 struct Value {  // Scaleform GFx::Value (32 bytes)
     void* objif = nullptr;
-    uint32_t type = 0;  // & 0x8F: 0 undefined, 2 bool, 3 int, 4 uint, 5 number, 6 string
+    uint32_t type = 0;  // & 0x8F: 0 undefined, 2 bool, 3 int, 4 uint, 5 number, 6 string, 10 display object
     uint32_t pad = 0;
     union {
         double n = 0;
@@ -14,21 +16,36 @@ struct Value {  // Scaleform GFx::Value (32 bytes)
         int32_t i;
         const char* s;    // type 6, unmanaged
         const char** ms;  // type 6 with 0x40 (managed)
+        void* p;
     };
     uintptr_t aux = 0;
 
     static Value Number(double v) { Value x; x.type = 5; x.n = v; return x; }
     static Value Bool(bool v) { Value x; x.type = 2; x.b = v; return x; }
     static Value String(const char* v) { Value x; x.type = 6; x.s = v; return x; }
-    const char* Str() const;  // string contents or nullptr
+    const char* Str() const;      // string contents or nullptr
+    bool Num(double& out) const;  // number / int / uint contents
 };
 
 // Return true to drop the call (the movie never sees it). Called on the game thread, for calls made by the game
 // (not for our own Invoke).
 using InvokeFilter = bool (*)(void* root, const char* path, const Value* args, unsigned n);
+// ActionScript `flash.external.ExternalInterface.call(method, args...)` reaching the game (game thread). The menus
+// use method "A" with args (target, function, ...): target "parent" = the movie's owning UI control (a script
+// class), "Sound", "Platform", ... = global script objects. Return true to drop the call (ActionScript then gets
+// undefined back). Number args may be changed in place.
+using ExternalFilter = bool (*)(void* root, const char* method, Value* args, unsigned n);
 
-bool Install();  // hooks Invoke; safe to call more than once
+bool Install();          // hooks Invoke; safe to call more than once
+bool InstallExternal();  // hooks the ExternalInterface handler; safe to call more than once
 void AddInvokeFilter(InvokeFilter fn);
+void AddExternalFilter(ExternalFilter fn);
 bool Invoke(void* root, const char* path, const Value* args, unsigned n);  // calls ActionScript; game thread only
 bool GetNumber(void* root, const char* path, double& out);                // reads a number/bool variable
+bool GetString(void* root, const char* path, std::string& out);           // reads a string variable
+bool SetString(void* root, const char* path, const char* value);          // sets a variable to a string
+bool SetNumber(void* root, const char* path, double value);               // sets a variable to a number
+// Reads any variable (e.g. a movie clip to pass back into Invoke). Release it with ReleaseValue.
+bool GetValue(void* root, const char* path, Value& out);
+void ReleaseValue(Value& v);
 }  // namespace gfx
