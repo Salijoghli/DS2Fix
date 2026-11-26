@@ -32,7 +32,7 @@ while the game is closed; each setting is explained there.
 | HUD | Working (partly verified) | Hide the whole HUD (toggle key **H**) or parts of it: minimap, button prompts, boss health, combo counter, souls, reticle. Menus and key pop-ups stay. Verified in game: toggle key and minimap. `[HUD]` |
 | HUD layout | Working (partly verified) | Move and resize the health bars, potions, top-right icon, boss health, button prompts and souls counter. Verified in game: health, potions, top-right icon. The minimap can't be moved. `[HUDLayout]` |
 | Radial menu (Tab) | Working | The skills and items wheel follows the mouse freely, like Witcher 3's wheel, instead of jumping between items. The scroll wheel steps to the next/previous item. Pressing **Tab** again closes it. Gamepad unchanged. |
-| Gear switching (mouse wheel) | Working | Scroll during gameplay to switch the active gear (the item middle click uses: Redemption, Deathgrip, Voidwalker, ...); the top-right HUD icon follows. Instant-use gear like Soul Splitter is skipped. `[Gear]` |
+| Gear switching (mouse wheel, D-pad) | Working (D-pad untested) | Scroll during gameplay, or press D-pad right/left on a controller, to switch the active gear (the item middle click uses: Redemption, Deathgrip, Voidwalker, ...); the top-right HUD icon follows. Instant-use gear like Soul Splitter is skipped. `[Gear]` |
 | Intro videos | Working | Skips the studio logo videos at startup. Story cutscenes untouched. `[IntroVideos]` |
 | Crash log | Working | If the game crashes, writes the location to `DS2Fix.log` and saves `DS2Fix_crash.dmp`. `[CrashLog]` |
 
