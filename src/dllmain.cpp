@@ -12,6 +12,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
+#include "fixes/postfx.h"
 #include "fixes/radialmenu.h"
 #include "fixes/gearscroll.h"
 #include "fixes/menuscroll.h"
@@ -41,6 +42,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::radialmenu::Install();
     fixes::gearscroll::Install();
     fixes::menuscroll::Install();
+    fixes::postfx::Install();
     return 0;
 }
 
