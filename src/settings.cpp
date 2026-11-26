@@ -76,10 +76,8 @@ std::vector<Setting> Build() {
          {}, false, fixes::framelimiter::Reload});
 
     // ---- Startup
-    add({"Startup", L"IntroVideos", L"Mode", "Intro logo videos", "Skip: never shown. Key: press the skip key. Play: game default.",
-         K::Choice, 0, 0, 0, nullptr, L"Skip", {L"Skip", L"Key", L"Play"}, true});
-    add({"Startup", L"IntroVideos", L"SkipKey", "Skip key", "Skips a logo video when the mode is Key.", K::Key, 0, 0, 0, nullptr,
-         L"Space", {}, true});
+    add({"Startup", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,
+         nullptr, nullptr, {}, true});
 
     // ---- Stability
     add({"Stability", L"DamageNumbers", L"Enabled", "Damage numbers crash guard",

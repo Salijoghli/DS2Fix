@@ -94,8 +94,7 @@ TEST_CASE("the shipped DS2Fix.ini parses cleanly") {
     }
     CHECK(config::GetBool(L"Borderless", L"Enabled", false));
     CHECK(config::GetFloat(L"FrameLimiter", L"MaxFps", -1.f) == doctest::Approx(0.0f));
-    CHECK(config::GetString(L"IntroVideos", L"Mode") == L"Skip");
-    CHECK(config::GetKey(L"IntroVideos", L"SkipKey", 0) == VK_SPACE);
+    CHECK(config::GetBool(L"IntroVideos", L"Skip", false));
     CHECK(config::GetBool(L"DamageNumbers", L"Enabled", false));
     CHECK(config::GetBool(L"CrashLog", L"Enabled", false));
     CHECK(config::GetInt(L"Test", L"FailDamageNumbers", -1) == 0);
