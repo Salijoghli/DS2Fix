@@ -3,7 +3,7 @@
 // Players on high-refresh monitors report the game getting stuck in menus and loading screens when the frame
 // rate goes above ~120, and capping fixes it. The root cause wasn't found statically (the engine's own frame
 // timing, loading budgets and Scaleform timers all handle tiny frame times), so we cap where it matters:
-// SafeFps on loading screens and while paused, MaxFps (default: uncapped) the rest of the time.
+// 60 fps on loading screens and while paused (always on), MaxFps (default: uncapped) the rest of the time.
 //
 // Hook: Game::Tick(Game*) at 0x1409E5A5C runs once per frame on the main thread. With multithreaded rendering
 // the main thread waits for the render thread each frame, so delaying Tick paces Present as well.
@@ -27,6 +27,7 @@
 namespace fixes::framelimiter {
 namespace {
 constexpr const wchar_t* kSection = L"FrameLimiter";
+constexpr double kSafeFps = 60.0;  // loading screens and paused; well under the ~120 fps where freezes start
 
 enum class State { Gameplay, Paused, Loading };
 const char* Name(State s) { return s == State::Loading ? "loading" : s == State::Paused ? "paused" : "gameplay"; }
@@ -116,16 +117,12 @@ void __fastcall TickDetour(void* game) {
 }  // namespace
 
 void Install() {
-    if (!config::GetBool(kSection, L"Enabled", true)) {
-        logger::Info("FrameLimiter: disabled in ini");
-        return;
-    }
+    // The loading/paused cap is the fix itself, so it is always on and not configurable. Only the optional
+    // gameplay cap is exposed in the ini.
+    g_safeFps = kSafeFps;
     g_maxFps = config::GetFloat(kSection, L"MaxFps", 0.0f);
-    g_safeFps = config::GetFloat(kSection, L"SafeFps", 60.0f);
     if (g_maxFps < 0) g_maxFps = 0;
-    if (g_safeFps < 0) g_safeFps = 0;
     if (g_maxFps > 0 && g_maxFps < 15) g_maxFps = 15;
-    if (g_safeFps > 0 && g_safeFps < 15) g_safeFps = 15;
     QueryPerformanceFrequency(&g_freq);
 
     uintptr_t addr = memory::Resolve(patches::kGameTick);
