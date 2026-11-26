@@ -54,5 +54,6 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_patches.cpp
         tests/test_config.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)
+    target_compile_definitions(ds2fix_tests PRIVATE DS2FIX_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME unit COMMAND ds2fix_tests)
 endif()
