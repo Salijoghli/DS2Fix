@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "fixes/fov.h"
+#include "fixes/gearscroll.h"
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/worldmap.h"
@@ -37,6 +38,11 @@ std::vector<Setting> Build() {
          "%.2f", nullptr, {}, false, fixes::fov::Reload});
     add({"Field of View", L"FOV", L"SkipCutscenes", "Keep cutscene framing", "Leave cutscene cameras at their original FOV.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::fov::Reload});
+
+    // ---- Controls
+    add({"Controls", L"Gear", L"ScrollWheel", "Mouse wheel switches gear",
+         "Scroll during gameplay to pick the active gear (the item middle click uses) from your four gear hotkeys.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::gearscroll::Reload});
 
     // ---- HUD
     add({"HUD", L"HUD", L"HideAll", "Hide the whole HUD", "Menus and important pop-ups stay visible.", K::Bool, 0, 0, 0, nullptr,
