@@ -16,6 +16,7 @@ No game files are modified. To uninstall, delete `dinput8.dll` and `DS2Fix.ini`.
 | Intro videos | Working (Skip) | Skips the studio logo videos at startup (`Mode = Skip`), or lets a key skip each one (`Mode = Key`, default Space). Cutscenes untouched. `[IntroVideos]`. |
 | Field of view | Working | Widens the gameplay camera (`[FOV] Scale`, tangent-scaled so the game's own zooms stay intact). Cinematic cameras keep their framing (`SkipCutscenes`). Verified by in-game screenshots at 1.0 vs 1.4. |
 | HUD | Working (partly verified) | Hide the whole HUD (`[HUD] HideAll`, or the toggle key, default **H**) via the game's own hide-UI flag; menus and key pop-ups stay. Hide individual parts: minimap, button prompts, boss health, combo counter, souls, reticle. Verified in game: toggle key and minimap; the other parts use the same code but weren't on screen to check. |
+| HUD layout | Working (partly verified) | Move and resize HUD parts (`[HUDLayout]` X/Y/Scale): health block, potions, top-right icon, boss health, button prompts, souls. Applied through the HUD's Flash movies (`_x/_y/_xscale/_yscale` via Scaleform SetVariable). Verified in game: health, potions, top-right icon. The minimap can't be moved (its markers are engine-drawn). |
 | High-FPS menu/loading freeze | Working | Loading screens and pause menus are always held at 60 FPS (not configurable; it is the fix). Gameplay stays uncapped unless `[FrameLimiter] MaxFps` is set. State changes and measured FPS are logged. |
 
 ## Install

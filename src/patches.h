@@ -70,8 +70,16 @@ inline constexpr PatchSpec kUiManagerRef{
     "48 83 EC 28 48 8B 05 ?? ?? ?? ?? 48 85 C0 75 0C E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 83 C4 28 C3 CC CC CC 48 89 4C 24 08",
     4, 0x124C28, 0};
 
+// Scaleform AS2::MovieRoot methods (vtable 0x141695D28 slots 0x128 / 0x160 / 0x120).
+inline constexpr PatchSpec kGfxGetVariable{
+    "gfx.GetVariable", "48 8B C4 57 48 83 EC 70 48 C7 40 C8 FE FF FF FF 48 89 58 08 48 89 68 10", 0, 0xB9D92C, 0};
+inline constexpr PatchSpec kGfxInvoke{
+    "gfx.Invoke", "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 4C 8B 11", 0, 0xB9F088, 0};
+inline constexpr PatchSpec kGfxSetVariable{
+    "gfx.SetVariable", "48 8B C4 55 48 8B EC 48 83 EC 70 48 C7 45 D8 FE FF FF FF", 0, 0xB9DA40, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kDmgAddResult,  kDmgAttachDigit,          kDmgParent,
                                  kDmgEvict,     kDmgValue,      kGameTick,                kVideoEndCheck,
                                  kWorldGetFov,  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate,
-                                 kUiManagerRef};
+                                 kUiManagerRef, kGfxGetVariable, kGfxInvoke,              kGfxSetVariable};
 }  // namespace patches

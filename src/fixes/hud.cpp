@@ -14,6 +14,11 @@
 
 #include <windows.h>
 #include <atomic>
+#include <format>
+#include <mutex>
+#include <set>
+#include <string>
+#include <vector>
 
 #include <safetyhook.hpp>
 
@@ -97,11 +102,188 @@ void ApplyElements(void* hud) {
     }
 }
 
+// ---- diagnostic: log the Flash paths the game reads/calls ([HUD] LogClipPaths = 1, undocumented) ----
+SafetyHookInline g_getVarHook;
+SafetyHookInline g_invokeHook;
+std::mutex g_pathMutex;
+std::set<std::string> g_seenPaths;
+
+void LogPath(const char* kind, void* root, const char* path) {
+    if (!path) return;
+    std::lock_guard lock(g_pathMutex);
+    if (g_seenPaths.size() > 2000) return;
+    std::string key = std::string(kind) + path;
+    if (!g_seenPaths.insert(key).second) return;
+    logger::Info("HUD[paths]: {} root={:#x} {}", kind, reinterpret_cast<uintptr_t>(root), path);
+}
+
+bool __fastcall GetVariableDetour(void* root, void* out, const char* path) {
+    LogPath("get", root, path);
+    return g_getVarHook.call<bool>(root, out, path);
+}
+
+bool __fastcall InvokeDetour(void* root, const char* path, void* result, const void* args, unsigned n) {
+    LogPath("invoke", root, path);
+    return g_invokeHook.call<bool>(root, path, result, args, n);
+}
+
+// Probe likely clip names on the main HUD movie once, and log the AS2 ObjectInterface vtable.
+struct GfxValue {
+    void* objif;
+    uint32_t type;
+    uint32_t pad;
+    union {
+        double n;
+        bool b;
+        void* p;
+        const char* s;
+    };
+};
+using GetVariable_t = bool(__fastcall*)(void*, GfxValue*, const char*);
+// ---- Flash clip helpers ----
+// True if p points into the game exe's image (used to sanity-check vtable pointers before calling through them).
+bool InImage(const void* p) {
+    static uintptr_t lo = 0, hi = 0;
+    if (!lo) {
+        lo = memory::ModuleBase();
+        auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(lo + reinterpret_cast<IMAGE_DOS_HEADER*>(lo)->e_lfanew);
+        hi = lo + nt->OptionalHeader.SizeOfImage;
+    }
+    auto v = reinterpret_cast<uintptr_t>(p);
+    return v >= lo && v < hi;
+}
+
+using SetVariable_t = bool(__fastcall*)(void*, const char*, const GfxValue*, int);
+
+// AS2::MovieRoot of the main HUD movie (ui_core/HudHealth), reached through the minimap clip widget.
+void* MainHudRoot(void* hud) {
+    auto findById = reinterpret_cast<FindById_t>(Vtbl(hud)[0x238 / 8]);
+    int id = *reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(hud) + 0x210);
+    auto w = reinterpret_cast<uint8_t*>(findById(hud, id));
+    if (!w) return nullptr;
+    void* movie = *reinterpret_cast<void**>(w + 0x190);
+    return movie ? *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(movie) + 0x18) : nullptr;
+}
+
+void ReleaseValue(GfxValue& v) {
+    if ((v.type & 0x40) && v.objif)
+        reinterpret_cast<void(__fastcall*)(void*, GfxValue*, void*)>(Vtbl(v.objif)[2])(v.objif, &v, v.p);
+    v = {};
+}
+
+bool GetNumber(void* root, const std::string& path, double& out) {
+    GfxValue v{};
+    bool ok = reinterpret_cast<GetVariable_t>(Vtbl(root)[0x128 / 8])(root, &v, path.c_str());
+    uint32_t t = v.type & 0x8F;
+    bool num = ok && (t == 3 || t == 4 || t == 5);
+    if (num) out = t == 5 ? v.n : t == 3 ? static_cast<double>(*reinterpret_cast<int32_t*>(&v.n)) : static_cast<double>(*reinterpret_cast<uint32_t*>(&v.n));
+    ReleaseValue(v);
+    return num;
+}
+
+void SetNumber(void* root, const std::string& path, double n) {
+    GfxValue v{};
+    v.type = 5;
+    v.n = n;
+    reinterpret_cast<SetVariable_t>(Vtbl(root)[0x120 / 8])(root, path.c_str(), &v, 1);
+}
+
+void SetBool(void* root, const std::string& path, bool b) {
+    GfxValue v{};
+    v.type = 2;
+    v.b = b;
+    reinterpret_cast<SetVariable_t>(Vtbl(root)[0x120 / 8])(root, path.c_str(), &v, 1);
+}
+
+// [HUD] DebugHidePath = "id:path, id:path, ..." (diagnostic). id 0 = main HUD movie. F9 cycles which one is hidden.
+std::vector<std::pair<int, std::string>> g_debugList;
+size_t g_debugIndex = 0;
+bool g_f9WasDown = false;
+
+// Root of the movie owned by the control with this id (family A: own SWF at +0x188), or the main HUD movie for 0.
+void* RootForId(void* hud, int id) {
+    if (id == 0) return MainHudRoot(hud);
+    auto findById = reinterpret_cast<FindById_t>(Vtbl(hud)[0x238 / 8]);
+    auto c = reinterpret_cast<uint8_t*>(findById(hud, id));
+    if (!c) return nullptr;
+    void* movie = *reinterpret_cast<void**>(c + 0x188);
+    if (!movie || !InImage(Vtbl(movie))) return nullptr;
+    void* root = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(movie) + 0x18);
+    return root && InImage(Vtbl(root)) ? root : nullptr;
+}
+
+void ApplyDebugHide(void* hud) {
+    if (g_debugList.empty()) return;
+    bool down = (GetAsyncKeyState(VK_F9) & 0x8000) != 0;
+    if (down && !g_f9WasDown) {
+        auto& [oid, opath] = g_debugList[g_debugIndex];
+        if (void* r = RootForId(hud, oid)) SetBool(r, opath + "._visible", true);  // restore previous
+        g_debugIndex = (g_debugIndex + 1) % g_debugList.size();
+        logger::Info("HUD[debug]: hiding {}:{}", g_debugList[g_debugIndex].first, g_debugList[g_debugIndex].second);
+    }
+    g_f9WasDown = down;
+    auto& [id, path] = g_debugList[g_debugIndex];
+    if (void* r = RootForId(hud, id)) SetBool(r, path + "._visible", false);
+}
+
+// ---- layout: move / scale elements ([HUDLayout]) ----
+struct LayoutElem {
+    const wchar_t* key;   // ini key prefix: <key>X, <key>Y, <key>Scale
+    int controlId;        // 0 = main HUD movie, else the control owning its own movie
+    const char* path;     // clip path in that movie
+    float dx = 0, dy = 0, scale = 100;
+    void* cachedRoot = nullptr;
+    double baseX = 0, baseY = 0, baseSX = 100, baseSY = 100;
+    bool active() const { return dx != 0 || dy != 0 || scale != 100; }
+};
+LayoutElem g_layout[] = {
+    {L"Health", 5000, "_root"},
+    {L"Potions", 0, "_root.gearmenu"},
+    {L"ActiveGear", 5017, "_root"},
+    // Minimap is not movable: its markers are drawn by the engine at a fixed position and would not follow.
+    {L"BossHealth", 0, "_root.bosshealth"},
+    {L"ButtonPrompts", 0, "_root.cinemaHelper"},
+    {L"Souls", 5005, "_root"},
+};
+bool g_anyLayout = false;
+
+void ApplyLayout(void* hud) {
+    for (auto& e : g_layout) {
+        if (!e.active()) continue;
+        void* root = RootForId(hud, e.controlId);
+        if (!root) continue;
+        std::string p(e.path);
+        if (root != e.cachedRoot) {  // new movie instance (level load): read the clip's original transform
+            if (!GetNumber(root, p + "._x", e.baseX) || !GetNumber(root, p + "._y", e.baseY)) continue;
+            GetNumber(root, p + "._xscale", e.baseSX);
+            GetNumber(root, p + "._yscale", e.baseSY);
+            e.cachedRoot = root;
+            std::wstring k(e.key);
+            logger::Info("HUD: {} original x {:.1f} y {:.1f} scale {:.1f}/{:.1f}", std::string(k.begin(), k.end()), e.baseX,
+                         e.baseY, e.baseSX, e.baseSY);
+        }
+        SetNumber(root, p + "._x", e.baseX + e.dx);
+        SetNumber(root, p + "._y", e.baseY + e.dy);
+        SetNumber(root, p + "._xscale", e.baseSX * e.scale / 100.0);
+        SetNumber(root, p + "._yscale", e.baseSY * e.scale / 100.0);
+    }
+}
+
+void InstallPathLogging() {
+    if (uintptr_t a = memory::Resolve(patches::kGfxGetVariable))
+        g_getVarHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&GetVariableDetour));
+    if (uintptr_t a = memory::Resolve(patches::kGfxInvoke))
+        g_invokeHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&InvokeDetour));
+    logger::Write("HUD: logging Flash paths (diagnostic)");
+}
+
 void __fastcall HudUpdateDetour(void* hud, float dt) {
     PollToggle();
     ApplyHideAll();
     g_hook.call<void>(hud, dt);
     if (g_anyElement) ApplyElements(hud);
+    if (g_anyLayout) ApplyLayout(hud);
+    ApplyDebugHide(hud);
 }
 
 void** RipGlobal(uintptr_t insn) {  // mov rax, [rip+disp32]
@@ -120,6 +302,38 @@ void Install() {
             g_anyElement = true;
             hidden += hidden.empty() ? e.name : std::string(", ") + e.name;
         }
+    }
+
+    if (config::GetBool(kSection, L"LogClipPaths", false)) InstallPathLogging();
+    std::string moved;
+    for (auto& e : g_layout) {
+        std::wstring k(e.key);
+        e.dx = config::GetFloat(L"HUDLayout", (k + L"X").c_str(), 0.0f);
+        e.dy = config::GetFloat(L"HUDLayout", (k + L"Y").c_str(), 0.0f);
+        e.scale = config::GetFloat(L"HUDLayout", (k + L"Scale").c_str(), 100.0f);
+        if (e.scale < 10) e.scale = 10;
+        if (e.scale > 400) e.scale = 400;
+        if (e.active()) {
+            g_anyLayout = true;
+            std::string n(k.begin(), k.end());
+            moved += (moved.empty() ? "" : ", ") + n;
+        }
+    }
+    if (g_anyLayout) logger::Info("HUD: layout changed for {}", moved);
+    {
+        std::string spec;
+        for (wchar_t c : config::GetString(kSection, L"DebugHidePath")) spec += static_cast<char>(c);
+        size_t pos = 0;
+        while (pos < spec.size()) {
+            size_t end = spec.find(',', pos);
+            std::string item = spec.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
+            pos = end == std::string::npos ? spec.size() : end + 1;
+            while (!item.empty() && item.front() == ' ') item.erase(item.begin());
+            size_t colon = item.find(':');
+            if (colon == std::string::npos) continue;
+            g_debugList.push_back({std::atoi(item.substr(0, colon).c_str()), item.substr(colon + 1)});
+        }
+        if (!g_debugList.empty()) logger::Info("HUD[debug]: {} hide candidates, F9 cycles", g_debugList.size());
     }
 
     uintptr_t at = memory::Resolve(patches::kHudUpdate);
