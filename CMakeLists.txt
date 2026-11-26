@@ -9,6 +9,8 @@ option(DS2FIX_BUILD_TESTS "Build unit tests" ON)
 option(DS2FIX_BUILD_TOOLS "Build patchcheck (offline patch verifier)" ON)
 
 include(FetchContent)
+# Some dependencies (doctest, zycore) declare cmake_minimum_required below 3.5, which CMake 4 rejects.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 set(SAFETYHOOK_FETCH_ZYDIS ON CACHE BOOL "" FORCE)
 FetchContent_Declare(safetyhook
     GIT_REPOSITORY https://github.com/cursey/safetyhook.git
