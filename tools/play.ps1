@@ -14,6 +14,7 @@
     key:<name>      tap a key (Enter, Escape, Space, Up, Down, Left, Right, W, A, S, D, E, Q, Tab, F1..F12, ...)
     hold:<name>:<ms> hold a key for <ms> milliseconds
     shot:<name>     save a screenshot to build\shots\<name>.png
+    ingame          after launch: tap Space until the save has loaded (log: second loading -> gameplay)
     waitlog:<regex> wait (up to 120 s) until DS2Fix.log has a line matching <regex> after launch
     close           close the game (gracefully, then forced)
 
@@ -191,6 +192,17 @@ foreach ($raw in $Steps -split ';') {
                 $deadline = (Get-Date).AddSeconds(120)
                 while ((Get-Date) -lt $deadline -and -not ((Read-Log) -match $rx)) { Start-Sleep -Milliseconds 500 }
                 if (-not ((Read-Log) -match $rx)) { throw "log never matched '$rx'" }
+            }
+            'ingame' {
+                # tap Space (skips intros, picks Continue, skips the loading screen) until the save has loaded
+                $deadline = (Get-Date).AddSeconds(120)
+                while ((Get-Date) -lt $deadline -and [regex]::Matches((Read-Log), 'loading -> gameplay').Count -lt 2) {
+                    # Steam starts the exe twice: the first one exits early, so wait out the gap
+                    if (Get-Game) { try { Send-Key 'Space' } catch { } }
+                    Start-Sleep -Milliseconds 1200
+                }
+                if ([regex]::Matches((Read-Log), 'loading -> gameplay').Count -lt 2) { throw 'never got into gameplay' }
+                Start-Sleep -Seconds 2
             }
             'close' {
                 $p = Get-Game
