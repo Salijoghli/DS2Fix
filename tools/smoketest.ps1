@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Launches Darksiders II, waits until the main menu is reached, closes the game and checks DS2Fix.log.
 
@@ -34,7 +34,8 @@ $required = @(
     'DS2Fix loaded',
     'Borderless: installed',
     'Borderless: game window .* created',
-    'Borderless: device created .* windowed',
+    'D3D9: device created .* windowed',
+    'Menu: ready',
     'WorldMap: hooked at',
     'DamageNumbers: guard damagenumbers\.addDamageIndicator',
     'DamageNumbers: guard damagenumbers\.AttachMovie',

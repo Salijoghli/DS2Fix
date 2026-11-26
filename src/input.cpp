@@ -1,0 +1,159 @@
+#include "input.h"
+
+#define DIRECTINPUT_VERSION 0x0800
+#include <windows.h>
+#include <atomic>
+#include <string>
+#include <cstring>
+#include <dinput.h>
+#include <xinput.h>
+
+#include "iat.h"
+#include "log.h"
+
+namespace input {
+namespace {
+std::atomic<bool> g_blocked{false};
+void* g_mouseDevice = nullptr;  // the DirectInput device created with GUID_SysMouse
+// GUID_SysMouse (normally from dxguid.lib)
+constexpr GUID kSysMouse = {0x6F1D2B60, 0xD5A0, 0x11CF, {0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00}};
+std::atomic<long> g_dx{0}, g_dy{0}, g_wheel{0};
+std::atomic<bool> g_btn[3];
+
+using CreateDevice_t = HRESULT(STDMETHODCALLTYPE*)(void*, REFGUID, void**, void*);
+using GetDeviceState_t = HRESULT(STDMETHODCALLTYPE*)(void*, DWORD, void*);
+using GetDeviceData_t = HRESULT(STDMETHODCALLTYPE*)(void*, DWORD, DIDEVICEOBJECTDATA*, DWORD*, DWORD);
+using XInputGetState_t = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
+
+CreateDevice_t g_CreateDevice;
+GetDeviceState_t g_GetDeviceState;
+GetDeviceData_t g_GetDeviceData;
+XInputGetState_t g_XInputGetState;
+
+// vtable slots: IDirectInput8 CreateDevice = 3; IDirectInputDevice8 GetDeviceState = 9, GetDeviceData = 10
+void* SwapVtable(void* object, int slot, void* replacement) {
+    void** vtbl = *reinterpret_cast<void***>(object);
+    void* original = vtbl[slot];
+    if (original == replacement) return nullptr;
+    DWORD old;
+    VirtualProtect(&vtbl[slot], sizeof(void*), PAGE_READWRITE, &old);
+    vtbl[slot] = replacement;
+    VirtualProtect(&vtbl[slot], sizeof(void*), old, &old);
+    return original;
+}
+
+HRESULT STDMETHODCALLTYPE HookGetDeviceState(void* dev, DWORD size, void* data) {
+    HRESULT hr = g_GetDeviceState(dev, size, data);
+    if (g_blocked && data) {
+        if (SUCCEEDED(hr) && dev == g_mouseDevice && size >= sizeof(DIMOUSESTATE)) {
+            auto* m = static_cast<DIMOUSESTATE*>(data);
+            g_dx += m->lX;
+            g_dy += m->lY;
+            g_wheel += m->lZ;
+            for (int i = 0; i < 3; ++i) g_btn[i] = (m->rgbButtons[i] & 0x80) != 0;
+        }
+        std::memset(data, 0, size);  // nothing pressed, no movement
+    }
+    return hr;
+}
+
+HRESULT STDMETHODCALLTYPE HookGetDeviceData(void* dev, DWORD objSize, DIDEVICEOBJECTDATA* buf, DWORD* inOut, DWORD flags) {
+    HRESULT hr = g_GetDeviceData(dev, objSize, buf, inOut, flags);  // still drain the buffer
+    if (g_blocked && inOut) {
+        if (SUCCEEDED(hr) && dev == g_mouseDevice && buf && !(flags & DIGDD_PEEK)) {
+            for (DWORD i = 0; i < *inOut; ++i) {
+                auto& e = *reinterpret_cast<DIDEVICEOBJECTDATA*>(reinterpret_cast<uint8_t*>(buf) + i * objSize);
+                if (e.dwOfs == DIMOFS_X) g_dx += static_cast<LONG>(e.dwData);
+                else if (e.dwOfs == DIMOFS_Y) g_dy += static_cast<LONG>(e.dwData);
+                else if (e.dwOfs == DIMOFS_Z) g_wheel += static_cast<LONG>(e.dwData);
+                else if (e.dwOfs >= DIMOFS_BUTTON0 && e.dwOfs <= DIMOFS_BUTTON2) g_btn[e.dwOfs - DIMOFS_BUTTON0] = (e.dwData & 0x80) != 0;
+            }
+        }
+        *inOut = 0;
+    }
+    return hr;
+}
+
+HRESULT STDMETHODCALLTYPE HookCreateDevice(void* di, REFGUID guid, void** out, void* outer) {
+    HRESULT hr = g_CreateDevice(di, guid, out, outer);
+    if (SUCCEEDED(hr) && out && *out && IsEqualGUID(guid, kSysMouse)) g_mouseDevice = *out;
+    if (SUCCEEDED(hr) && out && *out) {
+        // All DirectInput devices share one vtable, so hooking the first covers keyboard, mouse and pads.
+        if (auto o = SwapVtable(*out, 9, reinterpret_cast<void*>(&HookGetDeviceState)))
+            g_GetDeviceState = reinterpret_cast<GetDeviceState_t>(o);
+        if (auto o = SwapVtable(*out, 10, reinterpret_cast<void*>(&HookGetDeviceData)))
+            g_GetDeviceData = reinterpret_cast<GetDeviceData_t>(o);
+    }
+    return hr;
+}
+
+// The game reads mouse and keyboard through Raw Input (RegisterRawInputDevices + GetRawInputData on WM_INPUT).
+// While blocked we take the mouse for the menu and blank the event for the game. Key-up / button-up events
+// still pass, so a key held when the menu opened can't get stuck down in the game.
+using GetRawInputData_t = UINT(WINAPI*)(HRAWINPUT, UINT, LPVOID, PUINT, UINT);
+GetRawInputData_t g_GetRawInputData;
+
+UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT header) {
+    UINT r = g_GetRawInputData(h, cmd, data, size, header);
+    if (!g_blocked || cmd != RID_INPUT || !data || r == static_cast<UINT>(-1)) return r;
+    auto* in = static_cast<RAWINPUT*>(data);
+    if (in->header.dwType == RIM_TYPEMOUSE) {
+        auto& m = in->data.mouse;
+        if (!(m.usFlags & MOUSE_MOVE_ABSOLUTE)) {
+            g_dx += m.lLastX;
+            g_dy += m.lLastY;
+        }
+        USHORT f = m.usButtonFlags;
+        if (f & RI_MOUSE_LEFT_BUTTON_DOWN) g_btn[0] = true;
+        if (f & RI_MOUSE_LEFT_BUTTON_UP) g_btn[0] = false;
+        if (f & RI_MOUSE_RIGHT_BUTTON_DOWN) g_btn[1] = true;
+        if (f & RI_MOUSE_RIGHT_BUTTON_UP) g_btn[1] = false;
+        if (f & RI_MOUSE_MIDDLE_BUTTON_DOWN) g_btn[2] = true;
+        if (f & RI_MOUSE_MIDDLE_BUTTON_UP) g_btn[2] = false;
+        if (f & RI_MOUSE_WHEEL) g_wheel += static_cast<SHORT>(m.usButtonData);
+        m.lLastX = m.lLastY = 0;
+        m.usButtonFlags = f & (RI_MOUSE_LEFT_BUTTON_UP | RI_MOUSE_RIGHT_BUTTON_UP | RI_MOUSE_MIDDLE_BUTTON_UP |
+                               RI_MOUSE_BUTTON_4_UP | RI_MOUSE_BUTTON_5_UP);  // keep releases only
+        m.usButtonData = 0;
+    } else if (in->header.dwType == RIM_TYPEKEYBOARD) {
+        auto& k = in->data.keyboard;
+        if (!(k.Flags & RI_KEY_BREAK)) {  // key down: hide it from the game
+            k.VKey = 0xFF;
+            k.MakeCode = 0;
+        }
+    }
+    return r;
+}
+
+DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
+    DWORD r = g_XInputGetState(user, state);
+    if (g_blocked && r == ERROR_SUCCESS && state) std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
+    return r;
+}
+}  // namespace
+
+void InstallEarly() {
+    g_GetRawInputData = reinterpret_cast<GetRawInputData_t>(
+        iat::Hook("USER32.dll", "GetRawInputData", reinterpret_cast<void*>(&HookGetRawInputData)));
+    if (!g_GetRawInputData) logger::Write("Input: import USER32.dll!GetRawInputData not found");
+    g_XInputGetState = reinterpret_cast<XInputGetState_t>(
+        iat::Hook("XINPUT1_3.dll", "XInputGetState", reinterpret_cast<void*>(&HookXInputGetState)));
+}
+
+void WrapDirectInput(void* dinput) {
+    if (!dinput) return;
+    if (auto o = SwapVtable(dinput, 3, reinterpret_cast<void*>(&HookCreateDevice))) g_CreateDevice = reinterpret_cast<CreateDevice_t>(o);
+}
+
+void SetBlocked(bool blocked) { g_blocked = blocked; }
+
+MouseInput TakeMouse() {
+    MouseInput m;
+    m.dx = g_dx.exchange(0);
+    m.dy = g_dy.exchange(0);
+    m.wheel = g_wheel.exchange(0);
+    for (int i = 0; i < 3; ++i) m.buttons[i] = g_btn[i];
+    return m;
+}
+bool Blocked() { return g_blocked; }
+}  // namespace input
