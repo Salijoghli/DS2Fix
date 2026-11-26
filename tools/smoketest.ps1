@@ -24,6 +24,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# With `powershell -File`, -Expect 'a','b' arrives as one string "a,b"; split it back into patterns.
+$Expect = @($Expect | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $root = Split-Path -Parent $PSScriptRoot
 $log = Join-Path $GameDir 'DS2Fix.log'
 
@@ -39,7 +41,8 @@ $required = @(
     'DamageNumbers: guard damagenumbers\._parent',
     'DamageNumbers: guard damagenumbers\.evict',
     'FrameLimiter: hooked at',
-    'FrameLimiter: loading -> gameplay'
+    'FrameLimiter: loading -> gameplay',
+    'IntroVideos: installed'
 ) + $Expect
 
 # Lines that mean something is wrong. Matched case-sensitively, so "Crash logger installed" doesn't trip "CRASH:".
