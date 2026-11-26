@@ -80,6 +80,13 @@ std::vector<Setting> Build() {
          "0 = no cap. Loading screens and pauses are always held at 60 to prevent the freeze.", K::Float, 0, 0, 360, "%.0f", nullptr,
          {}, false, fixes::framelimiter::Reload});
 
+    // ---- Graphics
+    add({"Graphics", L"Shadows", L"Resolution", "Shadow resolution",
+         "Size of the real-time shadow maps (point lights get half). Game = the game's own "
+         "choice (4096 at the highest Shadow quality on most PCs). 8192 is sharper but uses about 3 GB more video "
+         "memory. Overrides the in-game Shadow quality. Takes effect after restarting the game.",
+         K::Choice, 0, 0, 0, nullptr, L"4096", {L"Game", L"2048", L"4096", L"8192"}, true});
+
     // ---- Startup
     add({"Startup", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,
          nullptr, nullptr, {}, true});
