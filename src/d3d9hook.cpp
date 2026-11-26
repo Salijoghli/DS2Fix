@@ -24,6 +24,7 @@ Reset_t g_Reset;
 Present_t g_Present;
 bool g_forceWindowed = false;
 Callbacks g_cb;
+void (*g_beforeCreateDevice)() = nullptr;
 
 void* SwapVtable(void* object, int slot, void* replacement) {
     void** vtbl = *reinterpret_cast<void***>(object);
@@ -65,6 +66,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* src,
 
 HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEVTYPE type, HWND focus, DWORD flags,
                                            D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** out) {
+    if (g_beforeCreateDevice) g_beforeCreateDevice();
     bool fs = g_forceWindowed && pp && MakeWindowed(pp);
     HRESULT hr = g_CreateDevice(d3d, adapter, type, focus, flags, pp, out);
     if (pp)
@@ -99,4 +101,5 @@ void InstallEarly() {
 
 void SetForceWindowed(bool on) { g_forceWindowed = on; }
 void SetCallbacks(const Callbacks& cb) { g_cb = cb; }
+void SetBeforeCreateDevice(void (*fn)()) { g_beforeCreateDevice = fn; }
 }  // namespace d3d9hook
