@@ -27,4 +27,6 @@ long WheelTotal();
 void SetKeyFilter(void (*fn)(RAWKEYBOARD& k));
 // Optional filter run on every successful XInputGetState result before the game sees it (may clear buttons).
 void SetPadFilter(void (*fn)(DWORD user, WORD& buttons));
+// Optional filter run on every raw mouse event before the game sees it (game window thread; may clear buttons).
+void SetMouseFilter(void (*fn)(RAWMOUSE& m));
 }  // namespace input

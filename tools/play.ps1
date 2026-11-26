@@ -9,6 +9,7 @@
     click:<x>,<y>   left-click at full-resolution screen coordinates (screenshots are half size)
     mmove:<dx>,<dy> relative mouse move (seen by DirectInput; use this in game, e.g. for the DS2Fix menu)
     mclick          left-click at the current position
+    mmid            middle-click at the current position
     wheel:<n>       scroll the mouse wheel n notches (positive = up/away, negative = down)
     key:<name>      tap a key (Enter, Escape, Space, Up, Down, Left, Right, W, A, S, D, E, Q, Tab, F1..F12, ...)
     hold:<name>:<ms> hold a key for <ms> milliseconds
@@ -162,6 +163,10 @@ foreach ($raw in $Steps -split ';') {
                 $dx = [int]$xy[0]; $dy = [int]$xy[1]; $steps = [Math]::Max(1, [int]([Math]::Max([Math]::Abs($dx), [Math]::Abs($dy)) / 20))
                 for ($k = 0; $k -lt $steps; $k++) { [Native]::mouse_event(0x0001, [int]($dx / $steps), [int]($dy / $steps), 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 10 }
                 Start-Sleep -Milliseconds 150
+            }
+            'mmid' {
+                [Native]::mouse_event(0x0020, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80
+                [Native]::mouse_event(0x0040, 0, 0, 0, [IntPtr]::Zero)
             }
             'wheel' {
                 # wheel:N scrolls N notches (positive = up/away), one notch at a time

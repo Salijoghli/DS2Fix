@@ -294,7 +294,10 @@ void InstallPathLogging() {
     logger::Write("HUD: logging Flash paths (diagnostic)");
 }
 
+std::atomic<void*> g_activeGearRoot{nullptr};
+
 void __fastcall HudUpdateDetour(void* hud, float dt) {
+    g_activeGearRoot = RootForId(hud, 5017);
     PollToggle();
     ApplyHideAll();
     g_hook.call<void>(hud, dt);
@@ -331,6 +334,8 @@ std::string LoadSettings() {
     return summary.empty() ? std::string("no changes") : summary;
 }
 }  // namespace
+
+void* ActiveGearRoot() { return g_activeGearRoot; }
 
 void Reload() { LoadSettings(); }
 
