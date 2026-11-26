@@ -26,7 +26,7 @@ while the game is closed; each setting is explained there.
 |---|---|---|
 | High-FPS menu/loading freeze | Working | Loading screens and pause menus are always held at 60 FPS, so the game no longer hangs there on high-refresh monitors. Gameplay stays uncapped, or set your own cap with `[FrameLimiter] MaxFps`. |
 | World map zoom | Working | The full map has no zoom and shows too little at high resolutions. Hold **Page Down** / **Page Up** on the map to zoom out/in, **Home** to reset (keys configurable). The zoom is remembered. `[WorldMap]` |
-| Damage numbers crash | Working | Fixes the crash with very high damage while the game's damage display is on (reproduced and fixed in game), and guards other unchecked steps in the damage numbers. `[DamageNumbers]` |
+| Damage numbers crash | Working | Fixes the crash with very high damage while the game's damage display is on (reproduced and fixed in game), and guards other unchecked steps in the damage numbers. Always on. |
 | Borderless fullscreen | Working | A borderless window covering the screen instead of exclusive fullscreen: instant Alt-Tab, overlays work. `[Borderless]` |
 | Field of view | Working | Widens the cramped gameplay camera. Cutscenes keep their framing. `[FOV]` |
 | HUD | Working (partly verified) | Hide the whole HUD (toggle key **H**) or parts of it: minimap, button prompts, boss health, combo counter, souls, reticle. Menus and key pop-ups stay. Verified in game: toggle key and minimap. `[HUD]` |
@@ -63,8 +63,9 @@ Not in the shipped `DS2Fix.ini`; add a `[Test]` section by hand to use them, and
 
 | Key | Effect |
 |---|---|
-| `FailDamageNumbers = N` | Every Nth damage number fails the way the original damage display crash does. With `[DamageNumbers] Enabled = 0` the game should crash; with `1` it must keep running and log "blocked" lines. |
-| `ForceDamage = N` | Every damage number *displays* N (real damage is unchanged). `2000000000` reproduces the high-damage crash with `[DamageNumbers] Enabled = 0`. |
+| `DisableCrashGuard = 1` | Turns off the damage numbers crash guard (always on otherwise), to reproduce the crashes. |
+| `FailDamageNumbers = N` | Every Nth damage number fails the way the original damage display crash does. With `DisableCrashGuard = 1` the game should crash; without it the game must keep running and log "blocked" lines. |
+| `ForceDamage = N` | Every damage number *displays* N (real damage is unchanged). `2000000000` reproduces the high-damage crash with `DisableCrashGuard = 1`. |
 
 ### Code layout
 
