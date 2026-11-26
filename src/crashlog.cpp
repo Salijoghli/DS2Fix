@@ -100,7 +100,7 @@ LONG WINAPI Unhandled(EXCEPTION_POINTERS* ep) {
 }  // namespace
 
 void Install(const std::wstring& gameDir) {
-    if (!config::GetBool(L"General", L"CrashLog", true)) return;
+    if (!config::GetBool(L"CrashLog", L"Enabled", true)) return;
     g_dumpPath = gameDir + L"DS2Fix_crash.dmp";
     AddVectoredExceptionHandler(1, Vectored);
     g_prevFilter = SetUnhandledExceptionFilter(Unhandled);

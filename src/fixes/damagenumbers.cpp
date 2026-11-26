@@ -100,8 +100,8 @@ void OnEvict(safetyhook::Context& ctx) {
 }  // namespace
 
 void Install() {
-    g_guardOn = config::GetBool(kSection, L"CrashGuard", true);
-    int failEvery = config::GetKey(L"Test", L"FailDamageNumbers", 0);
+    g_guardOn = config::GetBool(kSection, L"Enabled", true);
+    int failEvery = config::GetInt(L"Test", L"FailDamageNumbers", 0);
     g_failEvery = failEvery > 0 ? static_cast<unsigned>(failEvery) : 0;
     if (!g_guardOn && !g_failEvery) {
         logger::Info("DamageNumbers: guard disabled in ini");

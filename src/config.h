@@ -1,11 +1,17 @@
 #pragma once
+#include <optional>
 #include <string>
 
 namespace config {
 void Init(const std::wstring& iniPath);
 
-bool GetBool(const wchar_t* section, const wchar_t* key, bool def);
+// Readers return `def` when the key is missing, and log a warning and return `def` when the value is invalid.
+bool GetBool(const wchar_t* section, const wchar_t* key, bool def);  // 1/0, true/false, on/off, yes/no
 float GetFloat(const wchar_t* section, const wchar_t* key, float def);
-int GetKey(const wchar_t* section, const wchar_t* key, int def);  // virtual-key code, accepts hex like 0x21
+int GetInt(const wchar_t* section, const wchar_t* key, int def);
+int GetKey(const wchar_t* section, const wchar_t* key, int def);  // key name (PageDown, F5, A, Numpad3) or 0x22
 void SetFloat(const wchar_t* section, const wchar_t* key, float value);
+
+// Key name or "0x.." hex virtual-key code -> virtual-key code.
+std::optional<int> ParseKey(const std::wstring& s);
 }  // namespace config
