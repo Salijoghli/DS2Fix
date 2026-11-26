@@ -13,6 +13,7 @@ No game files are modified. To uninstall, delete `dinput8.dll` and `DS2Fix.ini`.
 | Damage-numbers crash | Untested | Guards four unchecked Scaleform calls in the floating damage numbers, so the in-game damage display option can stay on. `[DamageNumbers] Enabled`. |
 | Crash logger | Untested | Logs crash address and registers to `DS2Fix.log` and writes `DS2Fix_crash.dmp`. `[CrashLog] Enabled`. |
 | Borderless fullscreen | Working | Forces a borderless window covering the monitor, and a windowed Direct3D 9 device (the game renders with D3D9) so it never takes exclusive fullscreen. Hooks the exe's imports (no patterns). `[Borderless]`. |
+| Intro videos | Working (Skip) | Skips the studio logo videos at startup (`Mode = Skip`), or lets a key skip each one (`Mode = Key`, default Space). Cutscenes untouched. `[IntroVideos]`. |
 | High-FPS menu/loading freeze | Working | Loading screens and pause menus are always held at 60 FPS (not configurable; it is the fix). Gameplay stays uncapped unless `[FrameLimiter] MaxFps` is set. State changes and measured FPS are logged. |
 
 ## Install

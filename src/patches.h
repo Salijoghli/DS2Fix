@@ -34,5 +34,12 @@ inline constexpr PatchSpec kGameTick{
     "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 58 48 C7 45 E0 FE FF FF FF 48 8B D9 45 33 E4 EB 0B",
     0, 0x9E5A5C, 0};
 
-inline constexpr std::array kAll{kWorldMapZoom, kDmgAddResult, kDmgAttachDigit, kDmgParent, kDmgEvict, kGameTick};
+// Intro videos: per-frame end check in the Bink video player, `if (bink->FrameNum >= bink->Frames) finish()`.
+// Hook at the load of the Bink handle; skip = the finish call (same path as a video ending by itself).
+inline constexpr PatchSpec kVideoEndCheck{
+    "introvideos.endCheck", "48 8B 8B 90 00 00 00 8B 41 08 39 41 0C 72 09 48 8B 03 48 8B CB FF 50 30", 0, 0x74391D,
+    0x0F};
+
+inline constexpr std::array kAll{kWorldMapZoom, kDmgAddResult, kDmgAttachDigit, kDmgParent, kDmgEvict, kGameTick,
+                                 kVideoEndCheck};
 }  // namespace patches
