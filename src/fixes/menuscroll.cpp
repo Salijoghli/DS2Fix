@@ -9,12 +9,19 @@
 // the start of that Advance (so the movie is certainly alive). CLIK then hit-tests the pointer and scrolls the
 // list or scroll bar under it, exactly as with real wheel support.
 //
+// On a controller, the right stick up/down scrolls too (one notch on a push, then repeating while held, faster
+// when pushed all the way). A controller has no pointer for CLIK to hit-test, so the stick scrolls the focused
+// element instead: Selection.getFocus() names it, and its scrollWheel (or its parent's, for a list's item
+// renderer) is called. The stick isn't taken from the game: in gameplay it still turns the camera.
+//
 // The radial menu is skipped while open (DS2Fix steps through it with the wheel itself).
 
 #include "fixes/menuscroll.h"
 
 #include <windows.h>
 #include <atomic>
+#include <string>
+#include <xinput.h>
 
 #include <safetyhook.hpp>
 
@@ -32,7 +39,8 @@ constexpr int kMaxMovies = 32;
 
 SafetyHookMid g_advanceHook;
 std::atomic<uint32_t> g_frame{0};  // bumped each game frame that has wheel notches to deliver
-std::atomic<int> g_notches{0};     // + = away from the user (scroll up)
+std::atomic<int> g_notches{0};     // mouse wheel, + = away from the user (scroll up)
+std::atomic<int> g_padNotches{0};  // right stick, + = up
 long g_lastWheel = 0;              // game thread
 
 struct Delivered {
@@ -42,17 +50,57 @@ struct Delivered {
 Delivered g_delivered[kMaxMovies] = {};  // game thread
 int g_logged = 0;
 
-// Game thread, start of every frame: turn wheel movement into notches for this frame's Advance calls.
+// Right stick up/down on the first controller as wheel notches. Reads XInput directly (the game's own reads are
+// unchanged); a disconnected controller is only re-checked every 2 s, since polling an empty slot is slow.
+int PadNotches() {
+    using GetState_t = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
+    static GetState_t getState = [] {
+        HMODULE m = LoadLibraryW(L"xinput1_3.dll");
+        return m ? reinterpret_cast<GetState_t>(GetProcAddress(m, MAKEINTRESOURCEA(2))) : nullptr;
+    }();
+    static ULONGLONG retryAt = 0, nextRepeat = 0;
+    static int held = 0;  // -1 / 0 / +1
+    if (!getState) return 0;
+    ULONGLONG now = GetTickCount64();
+    if (now < retryAt) return 0;
+    XINPUT_STATE st = {};
+    if (getState(0, &st) != ERROR_SUCCESS) {
+        retryAt = now + 2000;
+        held = 0;
+        return 0;
+    }
+    int y = st.Gamepad.sThumbRY;  // + = up
+    int dir = y > 16000 ? 1 : y < -16000 ? -1 : 0;
+    if (dir == 0) {
+        held = 0;
+        return 0;
+    }
+    bool full = y > 30000 || y < -30000;
+    if (dir != held) {  // fresh push: one notch now, repeat after a pause
+        held = dir;
+        nextRepeat = now + 350;
+        return dir;
+    }
+    if (now < nextRepeat) return 0;
+    nextRepeat = now + (full ? 70 : 140);
+    return dir;
+}
+
+// Game thread, start of every frame: turn wheel movement (and the right stick) into notches for this frame's
+// Advance calls.
 void OnTick() {
     long wheel = input::WheelTotal();
     long dw = wheel - g_lastWheel;
-    if (dw > -120 && dw < 120) {
-        g_notches = 0;
-        return;
+    int notches = 0;
+    int pad = PadNotches();
+    if (dw <= -120 || dw >= 120) {
+        g_lastWheel = wheel - dw % 120;
+        notches = static_cast<int>(dw / 120);
     }
-    g_lastWheel = wheel - dw % 120;
-    g_notches = (input::Blocked() || radialmenu::Open()) ? 0 : static_cast<int>(dw / 120);
-    if (g_notches) ++g_frame;
+    bool off = input::Blocked() || radialmenu::Open();
+    g_notches = off ? 0 : notches;
+    g_padNotches = off ? 0 : pad;
+    if (g_notches || g_padNotches) ++g_frame;
 }
 
 bool TakeDelivery(void* movie, uint32_t frame) {
@@ -71,21 +119,42 @@ bool TakeDelivery(void* movie, uint32_t frame) {
     return true;
 }
 
+// Scrolls the focused element of a movie (controller): its own scrollWheel, else its parent's (an item renderer's
+// parent chain leads to its list).
+bool ScrollFocused(void* root, int dir) {
+    std::string path;
+    if (!gfx::InvokeString(root, "Selection.getFocus", nullptr, 0, path) || path.empty()) return false;
+    gfx::Value arg = gfx::Value::Number(dir);
+    for (int up = 0; up < 4 && !path.empty(); ++up) {
+        if (gfx::Invoke(root, (path + ".scrollWheel").c_str(), &arg, 1)) return true;
+        size_t dot = path.rfind('.');
+        if (dot == std::string::npos) break;
+        path.resize(dot);
+    }
+    return false;
+}
+
 // Start of GFx::MovieImpl::Advance(dt, frameCatchUp, capture): rcx = the movie.
 void OnAdvance(safetyhook::Context& ctx) {
-    int notches = g_notches;
-    if (!notches) return;
+    int notches = g_notches, pad = g_padNotches;
+    if (!notches && !pad) return;
     void* movie = reinterpret_cast<void*>(ctx.rcx);
     if (!movie || !TakeDelivery(movie, g_frame)) return;
     void* root = *reinterpret_cast<void**>(static_cast<char*>(movie) + 0x18);  // AS2::MovieRoot
     if (!root) return;
-    gfx::Value args[2] = {gfx::Value::String("onMouseWheel"), gfx::Value::Number(notches > 0 ? 1 : -1)};
     bool ok = true;
-    for (int k = notches > 0 ? notches : -notches; k > 0; --k)
-        ok = gfx::Invoke(root, "Mouse.broadcastMessage", args, 2) && ok;
-    if (g_logged < 6) {
+    if (notches) {
+        gfx::Value args[2] = {gfx::Value::String("onMouseWheel"), gfx::Value::Number(notches > 0 ? 1 : -1)};
+        for (int k = notches > 0 ? notches : -notches; k > 0; --k)
+            ok = gfx::Invoke(root, "Mouse.broadcastMessage", args, 2) && ok;
+    }
+    if (pad) {
+        for (int k = pad > 0 ? pad : -pad; k > 0; --k) ok = ScrollFocused(root, pad > 0 ? 1 : -1) && ok;
+    }
+    if (g_logged < 8) {
         ++g_logged;
-        logger::Info("MenuScroll: wheel {} delivered to movie {} ({})", notches, movie, ok ? "ok" : "Invoke failed");
+        logger::Info("MenuScroll: {} {} delivered to movie {} ({})", notches ? "wheel" : "stick", notches ? notches : pad,
+                     movie, ok ? "ok" : "nothing to scroll / Invoke failed");
     }
 }
 }  // namespace
@@ -103,6 +172,6 @@ void Install() {
     }
     g_lastWheel = input::WheelTotal();
     framelimiter::AddTickListener(OnTick);
-    logger::Write("MenuScroll: installed (mouse wheel scrolls menus)");
+    logger::Write("MenuScroll: installed (mouse wheel and right stick scroll menus)");
 }
 }  // namespace fixes::menuscroll
