@@ -9,7 +9,10 @@
 //
 // Each guard below is a mid hook placed right before one of those unchecked dereferences. If the Value is
 // invalid we redirect execution to the game's own cleanup path for that step, skipping just that number or
-// digit. Addresses in comments are for the v1.0 Steam exe; hooks are located by pattern.
+// digit. Locations live in patches.h.
+//
+// Test mode: [Test] FailDamageNumbers = N makes every Nth addDamageIndicator result "undefined", which is
+// exactly the state the real crash needs. With the guard off the game should crash; with it on it must not.
 
 #include "fixes/damagenumbers.h"
 
@@ -21,30 +24,32 @@
 #include "config.h"
 #include "log.h"
 #include "memory.h"
+#include "patches.h"
 
 namespace fixes::damagenumbers {
 namespace {
 constexpr const wchar_t* kSection = L"DamageNumbers";
 
 struct Guard {
-    const char* name;
-    const char* pattern;
-    ptrdiff_t hookOffset;  // from pattern start to the hooked instruction
-    ptrdiff_t skipOffset;  // from the hooked instruction to the cleanup path we jump to when invalid
+    const PatchSpec& spec;
     safetyhook::MidHookFn callback;
     SafetyHookMid hook;
     uintptr_t skipTo = 0;
     std::atomic<unsigned> hits{0};
 };
 
-void Report(Guard& g, uintptr_t rip) {
-    unsigned n = ++g.hits;
-    if (n <= 10 || (n & (n - 1)) == 0)  // first 10, then powers of two
-        logger::Info("DamageNumbers: blocked invalid Scaleform value at {} ({:#x}), count {}", g.name, rip, n);
-}
+bool g_guardOn = true;
+unsigned g_failEvery = 0;  // test: fail every Nth addDamageIndicator result, 0 = off
+std::atomic<unsigned> g_spawnCount{0};
 
 uint64_t Read64(uintptr_t addr) { return *reinterpret_cast<const uint64_t*>(addr); }
 uint32_t Read32(uintptr_t addr) { return *reinterpret_cast<const uint32_t*>(addr); }
+
+void Report(Guard& g, uintptr_t rip) {
+    unsigned n = ++g.hits;
+    if (n <= 10 || (n & (n - 1)) == 0)  // first 10, then powers of two
+        logger::Info("DamageNumbers: blocked invalid Scaleform value at {} ({:#x}), count {}", g.spec.name, rip, n);
+}
 
 void OnAddResult(safetyhook::Context& ctx);
 void OnAttachDigit(safetyhook::Context& ctx);
@@ -52,67 +57,71 @@ void OnParent(safetyhook::Context& ctx);
 void OnEvict(safetyhook::Context& ctx);
 
 Guard g_guards[] = {
-    // A: result of movie->Invoke("_root.addDamageIndicator") at 0x1402A1DFC, before arr.PushBack + Populate.
-    //    Skip to 0x1402A1E22, which releases the result/args/movie.
-    {"addDamageIndicator", "FF 90 60 01 00 00 49 8D 8E F8 01 00 00 48 8D 55 F0 E8", 6, 0x26, OnAddResult},
-    // B: AttachMovie result for one digit at 0x1402A240E. Skip to 0x1402A2513 (free name string, next digit).
-    {"AttachMovie", "48 8B 4C 24 78 48 8B 01 4C 8D 45 10 48 8B 55 88", 0, 0x105, OnAttachDigit},
-    // C: result._parent at 0x1402A25CC. Skip to 0x1402A2616 (end of scaling, release Value).
-    {"_parent", "66 89 9D 04 01 00 00 48 8B 4D 98 48 8B 01 4C 8D 45 30", 7, 0x4A, OnParent},
-    // D: evicting the oldest number at 0x1402A1B61. Skip to 0x1402A1BD1 (release path).
-    {"evict", "48 8B 4D 98 4C 8B 11 88 44 24 20 4C 8D 4D C0", 0, 0x70, OnEvict},
+    {patches::kDmgAddResult, OnAddResult},
+    {patches::kDmgAttachDigit, OnAttachDigit},
+    {patches::kDmgParent, OnParent},
+    {patches::kDmgEvict, OnEvict},
 };
+
+// Redirects to the cleanup path if the guard is enabled.
+void Block(Guard& g, safetyhook::Context& ctx) {
+    if (!g_guardOn) return;
+    Report(g, ctx.rip);
+    ctx.rip = g.skipTo;
+}
 
 void OnAddResult(safetyhook::Context& ctx) {
     // al = Invoke() succeeded; result GFx::Value at [rbp-0x10]: +0 object interface, +8 type (mask 0x8F).
-    bool ok = (ctx.rax & 0xFF) != 0 && (Read32(ctx.rbp - 8) & 0x8F) == 0x0A && Read64(ctx.rbp - 0x10) != 0;
-    if (!ok) {
-        Report(g_guards[0], ctx.rip);
-        ctx.rip = g_guards[0].skipTo;
+    if (g_failEvery && ++g_spawnCount % g_failEvery == 0) {
+        // Simulate the HUD movie failing the call: result becomes undefined with no object. The clip the HUD
+        // did create is leaked (test mode only).
+        *reinterpret_cast<uint64_t*>(ctx.rbp - 0x10) = 0;
+        *reinterpret_cast<uint32_t*>(ctx.rbp - 8) = 0;
+        logger::Info("DamageNumbers TEST: injected failed addDamageIndicator (spawn #{})", g_spawnCount.load());
     }
+    bool ok = (ctx.rax & 0xFF) != 0 && (Read32(ctx.rbp - 8) & 0x8F) == 0x0A && Read64(ctx.rbp - 0x10) != 0;
+    if (!ok) Block(g_guards[0], ctx);
 }
 
 void OnAttachDigit(safetyhook::Context& ctx) {
-    if (Read64(ctx.rsp + 0x78) == 0) {
-        Report(g_guards[1], ctx.rip);
+    if (Read64(ctx.rsp + 0x78) == 0 && g_guardOn) {
         ctx.rbx = 0;  // the skipped path stores ebx into [rbp-0x80] as "undefined"; later code relies on it being 0
-        ctx.rip = g_guards[1].skipTo;
+        Block(g_guards[1], ctx);
     }
 }
 
 void OnParent(safetyhook::Context& ctx) {
-    if (Read64(ctx.rbp - 0x68) == 0) {
-        Report(g_guards[2], ctx.rip);
-        ctx.rip = g_guards[2].skipTo;
-    }
+    if (Read64(ctx.rbp - 0x68) == 0) Block(g_guards[2], ctx);
 }
 
 void OnEvict(safetyhook::Context& ctx) {
-    if (Read64(ctx.rbp - 0x68) == 0) {
-        Report(g_guards[3], ctx.rip);
-        ctx.rip = g_guards[3].skipTo;
-    }
+    if (Read64(ctx.rbp - 0x68) == 0) Block(g_guards[3], ctx);
 }
 }  // namespace
 
 void Install() {
-    if (!config::GetBool(kSection, L"CrashGuard", true)) {
+    g_guardOn = config::GetBool(kSection, L"CrashGuard", true);
+    int failEvery = config::GetKey(L"Test", L"FailDamageNumbers", 0);
+    g_failEvery = failEvery > 0 ? static_cast<unsigned>(failEvery) : 0;
+    if (!g_guardOn && !g_failEvery) {
         logger::Info("DamageNumbers: guard disabled in ini");
         return;
     }
+    if (g_failEvery)
+        logger::Info("DamageNumbers TEST MODE: failing every {} damage number(s), guard {}", g_failEvery,
+                     g_guardOn ? "ON" : "OFF (expect a crash)");
     for (auto& g : g_guards) {
-        uintptr_t p = memory::FindPattern(g.pattern);
-        if (!p) {
-            logger::Info("DamageNumbers: pattern for {} not found, guard skipped", g.name);
+        uintptr_t at = memory::Resolve(g.spec);
+        if (!at) {
+            logger::Info("DamageNumbers: guard {} skipped", g.spec.name);
             continue;
         }
-        uintptr_t at = p + g.hookOffset;
-        g.skipTo = at + g.skipOffset;
+        g.skipTo = at + g.spec.skipOffset;
         g.hook = safetyhook::create_mid(reinterpret_cast<void*>(at), g.callback);
         if (g.hook)
-            logger::Info("DamageNumbers: guard {} at {:#x} (skip -> {:#x})", g.name, at, g.skipTo);
+            logger::Info("DamageNumbers: guard {} at {:#x} (skip -> {:#x})", g.spec.name, at, g.skipTo);
         else
-            logger::Info("DamageNumbers: failed to hook {} at {:#x}", g.name, at);
+            logger::Info("DamageNumbers: failed to hook {} at {:#x}", g.spec.name, at);
     }
 }
 }  // namespace fixes::damagenumbers
