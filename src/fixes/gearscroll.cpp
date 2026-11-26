@@ -1,25 +1,32 @@
-// Mouse wheel (and controller D-pad left/right) switch the active gear during gameplay.
+// Switch the active gear with the mouse wheel or controller buttons during gameplay.
 //
-// The active gear is the item middle click uses (Deathgrip, Redemption, ...; shown top right on the HUD).
-// Scrolling activates the next (scroll down) or previous gear item you own, in inventory order, through the game's
-// own getActiveGear / setActiveGear / canSetActiveGear, so the HUD icon follows. On a controller D-pad right/left
-// do the same; during gameplay those two buttons are taken from the game (menus still get them). (The game's gear hotkey slots
-// are empty on PC, so the owned gear is read from the inventory the same way getGearByHotKey does.)
+// The active gear is the item middle click uses (Redemption, Deathgrip, Voidwalker, ...; shown top right on the
+// HUD). Scrolling (or the configured controller buttons) steps through every gear item you own, in inventory
+// order, in a loop. Holdable gear is made active through the game's own setter, so the HUD icon follows.
 //
-// The gear owner (`this` for those functions) is captured from the game's own getActiveGear calls (the HUD asks
-// for the active gear regularly).
+// Instant-use gear (Soul Splitter) can't be held: the game's setter uses it on the spot. When the loop reaches it,
+// DS2Fix selects it itself: the real active gear stays as it was, the top-right icon shows the instant item
+// (HudActiveGear's setGearIcon), and middle click triggers it through the setter instead of using the real gear.
+// Moving on restores the real gear (re-activated so the HUD redraws its icon).
+//
+// The game's gear hotkey slots are empty on PC, so the owned gear is read from the inventory the same way the
+// game's getGearByHotKey does. The gear owner (`this`) is captured from the game's own getActiveGear calls.
 
 #include "fixes/gearscroll.h"
 
 #include <windows.h>
 #include <atomic>
+#include <cstring>
+#include <string>
 #include <xinput.h>
 
 #include <safetyhook.hpp>
 
 #include "config.h"
 #include "fixes/framelimiter.h"
+#include "fixes/hud.h"
 #include "fixes/radialmenu.h"
+#include "gfx.h"
 #include "input.h"
 #include "log.h"
 #include "memory.h"
@@ -29,6 +36,7 @@ namespace fixes::gearscroll {
 namespace {
 constexpr const wchar_t* kSection = L"Gear";
 constexpr int kMaxGear = 16;
+constexpr const char* kInstantIcon = "ui_icons_small/ui_hudicon_splitter";  // the only instant-use gear
 
 struct Handle {  // the game's intrusive ref-counted pointer (refcount at +8)
     void* p = nullptr;
@@ -46,6 +54,7 @@ struct Handle {  // the game's intrusive ref-counted pointer (refcount at +8)
         p = nullptr;
     }
 };
+void AddRef(void* p) { _InterlockedIncrement(reinterpret_cast<volatile long*>(static_cast<char*>(p) + 8)); }
 
 using GetGearByHotKey_t = Handle*(__fastcall*)(void*, Handle*, int);
 using SetActiveGear_t = bool(__fastcall*)(void*, Handle*, int);
@@ -62,24 +71,69 @@ ContainerGet_t g_containerGet = nullptr;
 void** g_gearClass = nullptr;  // global holding the gear item class
 void* g_gearName = nullptr;    // cached Name("Gear") used by getGearByHotKey
 bool g_nameReady = false;
-void* g_refused[kMaxGear] = {};  // item vtables the setter used instead of activating
-int g_refusedCount = 0;
+
 std::atomic<void*> g_owner{nullptr};
-std::atomic<bool> g_enabled{true};
-std::atomic<bool> g_padEnabled{true};
-std::atomic<int> g_padSteps{0};  // pending D-pad steps (+ = next)
-WORD g_padPrev = 0;               // XInput thread
-long g_lastWheel = 0;  // game thread
+std::atomic<bool> g_wheelOn{true};
+std::atomic<WORD> g_padNext{XINPUT_GAMEPAD_DPAD_RIGHT}, g_padPrev{XINPUT_GAMEPAD_DPAD_LEFT};
+std::atomic<int> g_padSteps{0};  // pending controller steps (+ = next)
+WORD g_padLast = 0;              // XInput thread
+long g_lastWheel = 0;            // game thread
 int g_logged = 0;
+
+// DS2Fix-selected instant gear (Soul Splitter): the item, and the real active gear underneath it.
+std::atomic<void*> g_virtual{nullptr};
+void* g_virtualOver = nullptr;    // game thread
+std::atomic<int> g_useQueued{0};  // middle clicks to turn into "use the instant gear"
+
+struct PadButton {
+    const wchar_t* name;
+    WORD bit;
+};
+constexpr PadButton kPadButtons[] = {
+    {L"None", 0},
+    {L"DPadUp", XINPUT_GAMEPAD_DPAD_UP},
+    {L"DPadDown", XINPUT_GAMEPAD_DPAD_DOWN},
+    {L"DPadLeft", XINPUT_GAMEPAD_DPAD_LEFT},
+    {L"DPadRight", XINPUT_GAMEPAD_DPAD_RIGHT},
+    {L"LB", XINPUT_GAMEPAD_LEFT_SHOULDER},
+    {L"RB", XINPUT_GAMEPAD_RIGHT_SHOULDER},
+    {L"LeftStick", XINPUT_GAMEPAD_LEFT_THUMB},
+    {L"RightStick", XINPUT_GAMEPAD_RIGHT_THUMB},
+    {L"Back", XINPUT_GAMEPAD_BACK},
+    {L"A", XINPUT_GAMEPAD_A},
+    {L"B", XINPUT_GAMEPAD_B},
+    {L"X", XINPUT_GAMEPAD_X},
+    {L"Y", XINPUT_GAMEPAD_Y},
+};
+
+WORD ReadPadButton(const wchar_t* key, const wchar_t* def) {
+    std::wstring v = config::GetString(kSection, key);
+    if (v.empty()) v = def;
+    for (auto& b : kPadButtons)
+        if (_wcsicmp(v.c_str(), b.name) == 0) return b.bit;
+    logger::Write("Config: [Gear] controller button name not valid, using the default");
+    for (auto& b : kPadButtons)
+        if (_wcsicmp(def, b.name) == 0) return b.bit;
+    return 0;
+}
 
 Handle* __fastcall GetActiveGearDetour(void* self, Handle* out) {
     g_owner = self;
     return g_getActiveHook.call<Handle*>(self, out);
 }
 
+bool InGameplay() { return !framelimiter::Paused() && !radialmenu::Open() && !input::Blocked(); }
+
+void* CanActivateFn(void* item) { return (*reinterpret_cast<void***>(item))[0x5A8 / 8]; }
+
 // Owned gear in inventory order: the player's "Gear" container, filtered like the game's own getGearByHotKey
 // (gear class, and available), without the hotkey check.
 int OwnedGear(void* owner, Handle (&out)[kMaxGear]) {
+    if (!g_nameReady) {  // getGearByHotKey initializes the cached "Gear" name on its first call
+        Handle unused;
+        g_getByHotKey(owner, &unused, 0);
+        g_nameReady = true;
+    }
     Handle inv, gear;
     g_invGet(owner, &inv);
     if (!inv.p) return 0;
@@ -98,72 +152,56 @@ int OwnedGear(void* owner, Handle (&out)[kMaxGear]) {
         if (!isA(cls, *g_gearClass)) continue;
         if (!reinterpret_cast<bool(__fastcall*)(void*)>(vt[0x5B0 / 8])(item)) continue;
         out[n].p = item;
-        _InterlockedIncrement(reinterpret_cast<volatile long*>(static_cast<char*>(item) + 8));
+        AddRef(item);
         ++n;
     }
     return n;
 }
 
-void* CanActivateFn(void* item) { return (*reinterpret_cast<void***>(item))[0x5A8 / 8]; }
+// The setter takes its handle argument by value: it consumes one reference (the game's own callers add one for
+// it and never release it).
+void CallSetter(void* owner, void* item) {
+    Handle arg;
+    arg.p = item;
+    AddRef(item);
+    g_setActive(owner, &arg, 0);
+    arg.p = nullptr;  // consumed
+}
+
+// setGearIcon(iconName, rarity, init) on the top-right gear display: rarity undefined keeps the frame, init false
+// plays the same flash as a real gear change.
+void ShowIcon(const char* icon) {
+    void* root = hud::ActiveGearRoot();
+    gfx::Value args[3] = {gfx::Value::String(icon), gfx::Value(), gfx::Value::Bool(false)};
+    if (root) gfx::Invoke(root, "_root.setGearIcon", args, 3);
+}
 
 void Step(void* owner, int dir) {
     if (!g_canSet(owner)) return;
-    if (!g_nameReady) {  // getGearByHotKey initializes the cached "Gear" name on its first call
-        Handle unused;
-        g_getByHotKey(owner, &unused, 0);
-        g_nameReady = true;
-    }
-    Handle all[kMaxGear];
-    int total = OwnedGear(owner, all);
+    Handle gear[kMaxGear];
+    int n = OwnedGear(owner, gear);
     Handle active;
     g_getActiveHook.call<Handle*>(owner, &active);
-    // Only gear that can be held active. Instant-use gear (Soul Splitter) has its own "can activate" virtual and
-    // would be used on the spot by the setter, so keep the items that share the active gear's implementation,
-    // minus any item type the setter has already refused to make active.
+    if (n == 0) return;
     void* holdable = active.p ? CanActivateFn(active.p) : nullptr;
-    void* list[kMaxGear];
-    int n = 0, current = -1;
-    for (int i = 0; i < total; ++i) {
-        void* item = all[i].p;
-        void* vt = *reinterpret_cast<void**>(item);
-        bool refused = false;
-        for (int k = 0; k < g_refusedCount; ++k) refused |= g_refused[k] == vt;
-        if (item != active.p && (refused || (holdable && CanActivateFn(item) != holdable))) continue;
-        if (item == active.p) current = n;
-        list[n++] = item;
-    }
-    if (n == 0 || (n == 1 && current == 0)) return;
+    void* selected = g_virtual ? g_virtual.load() : active.p;
+    int current = -1;
+    for (int i = 0; i < n; ++i)
+        if (gear[i].p == selected) current = i;
     int next = current < 0 ? (dir > 0 ? 0 : n - 1) : (current + dir + n) % n;
-    // The setter takes its handle argument by value: it consumes one reference (the game's own callers add one
-    // for it and never release it). Give it a fresh reference to the item.
-    Handle arg;
-    arg.p = list[next];
-    _InterlockedIncrement(reinterpret_cast<volatile long*>(static_cast<char*>(arg.p) + 8));
-    g_setActive(owner, &arg, 0);
-    arg.p = nullptr;  // consumed
-    Handle now;
-    g_getActiveHook.call<Handle*>(owner, &now);
-    if (now.p != list[next] && g_refusedCount < kMaxGear) {
-        g_refused[g_refusedCount++] = *reinterpret_cast<void**>(list[next]);
-        logger::Write("GearScroll: the game didn't make that gear active; skipping it from now on");
-    } else if (g_logged++ < 5) {
-        logger::Info("GearScroll: active gear -> {} of {}", next + 1, n);
+    if (next == current) return;
+    void* item = gear[next].p;
+    bool instant = holdable && CanActivateFn(item) != holdable;
+    if (instant) {
+        g_virtual = item;
+        g_virtualOver = active.p;
+        ShowIcon(kInstantIcon);
+    } else {
+        g_virtual = nullptr;
+        CallSetter(owner, item);  // also redraws the HUD icon when coming back to the same gear
     }
-}
-
-bool InGameplay() { return !framelimiter::Paused() && !radialmenu::Open() && !input::Blocked(); }
-
-// XInput: D-pad right/left during gameplay = next/previous gear. The buttons are hidden from the game then.
-void OnPad(DWORD user, WORD& buttons) {
-    if (user != 0 || !g_padEnabled || !g_owner || !InGameplay()) {
-        if (user == 0) g_padPrev = buttons;
-        return;
-    }
-    WORD pressed = buttons & ~g_padPrev;
-    g_padPrev = buttons;
-    if (pressed & XINPUT_GAMEPAD_DPAD_RIGHT) ++g_padSteps;
-    if (pressed & XINPUT_GAMEPAD_DPAD_LEFT) --g_padSteps;
-    buttons &= static_cast<WORD>(~(XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT));
+    if (g_logged++ < 8)
+        logger::Info("GearScroll: gear {} of {}{}", next + 1, n, instant ? " (instant-use, middle click uses it)" : "");
 }
 
 // Game thread, start of every frame.
@@ -172,20 +210,50 @@ void OnTick() {
     long dw = wheel - g_lastWheel;
     void* owner = g_owner;
     int pad = g_padSteps.exchange(0);
+    int use = g_useQueued.exchange(0);
     if (!owner || !InGameplay()) {
         g_lastWheel = wheel;
         return;
     }
+    if (void* v = g_virtual) {
+        Handle active;
+        g_getActiveHook.call<Handle*>(owner, &active);
+        if (active.p != g_virtualOver) {
+            g_virtual = nullptr;  // the gear was changed some other way (the wheel); drop our selection
+        } else if (use > 0 && g_canSet(owner)) {
+            CallSetter(owner, v);  // instant gear: the setter uses it
+        }
+    }
     for (; pad != 0; pad += pad > 0 ? -1 : 1) Step(owner, pad > 0 ? 1 : -1);
-    if (!g_enabled || (dw > -120 && dw < 120)) return;
+    if (!g_wheelOn || (dw > -120 && dw < 120)) return;
     g_lastWheel = wheel - dw % 120;
-    for (long n = dw / 120; n != 0; n += n > 0 ? -1 : 1) Step(owner, n > 0 ? -1 : 1);  // scroll down = next
+    for (long k = dw / 120; k != 0; k += k > 0 ? -1 : 1) Step(owner, k > 0 ? -1 : 1);  // scroll down = next
+}
+
+// XInput thread: the configured next/previous buttons during gameplay. They're hidden from the game then.
+void OnPad(DWORD user, WORD& buttons) {
+    if (user != 0) return;
+    WORD next = g_padNext, prev = g_padPrev, mask = next | prev;
+    WORD pressed = buttons & ~g_padLast;
+    g_padLast = buttons;
+    if (!mask || !g_owner || !InGameplay()) return;
+    if (pressed & next) ++g_padSteps;
+    if (pressed & prev) --g_padSteps;
+    buttons &= static_cast<WORD>(~mask);
+}
+
+// Window thread: while instant gear is selected, middle click uses it instead of the real gear.
+void OnMouse(RAWMOUSE& m) {
+    if (!g_virtual || !InGameplay()) return;
+    if (m.usButtonFlags & RI_MOUSE_MIDDLE_BUTTON_DOWN) ++g_useQueued;
+    m.usButtonFlags &= static_cast<USHORT>(~(RI_MOUSE_MIDDLE_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_UP));
 }
 }  // namespace
 
 void Reload() {
-    g_enabled = config::GetBool(kSection, L"ScrollWheel", true);
-    g_padEnabled = config::GetBool(kSection, L"ControllerDpad", true);
+    g_wheelOn = config::GetBool(kSection, L"ScrollWheel", true);
+    g_padNext = ReadPadButton(L"ControllerNext", L"DPadRight");
+    g_padPrev = ReadPadButton(L"ControllerPrev", L"DPadLeft");
 }
 
 void Install() {
@@ -201,7 +269,7 @@ void Install() {
         g_gearClass = reinterpret_cast<void**>(memory::RelTarget(find + 0x53, 3, 7));
         g_gearName = reinterpret_cast<void*>(memory::RelTarget(reinterpret_cast<uintptr_t>(g_getByHotKey) + 0x62, 3, 7));
     }
-    if (!get || !g_getByHotKey || !g_setActive || !g_canSet || !g_invGet) {
+    if (!get || !g_getByHotKey || !g_setActive || !g_canSet || !g_invGet || !gfx::Install()) {
         logger::Write("GearScroll: NOT applied");
         return;
     }
@@ -212,6 +280,7 @@ void Install() {
     }
     framelimiter::AddTickListener(OnTick);
     input::SetPadFilter(OnPad);
-    logger::Info("GearScroll: installed (mouse wheel {}, D-pad {})", g_enabled ? "on" : "off", g_padEnabled ? "on" : "off");
+    input::SetMouseFilter(OnMouse);
+    logger::Info("GearScroll: installed (mouse wheel {})", g_wheelOn ? "on" : "off");
 }
 }  // namespace fixes::gearscroll

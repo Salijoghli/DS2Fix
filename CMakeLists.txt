@@ -58,6 +58,7 @@ add_library(DS2Fix SHARED
     src/fixes/fov.cpp
     src/fixes/hud.cpp
     src/fixes/radialmenu.cpp
+    src/gfx.cpp
     src/fixes/gearscroll.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi)
