@@ -122,3 +122,18 @@ Then, without waiting to be asked:
 5. Tell the user in one line what was merged and deleted. CI runs on `main` automatically; report if it fails.
 
 If a branch is stacked on another unmerged branch, merge the chain in order once the whole chain is proven.
+
+## 7. Publish a release after a merge
+
+Players download the zip from GitHub Releases, so keep it current. After a merge to `main` that contains a
+`feat` or `fix` commit (not for docs/chore/build/refactor-only merges), and once CI on `main` passes:
+
+1. Pick the next version from the latest tag (`git describe --tags --abbrev=0`): a `feat` bumps the minor
+   (v0.1.0 -> v0.2.0), only `fix` commits bump the patch (v0.1.0 -> v0.1.1).
+2. Make sure README.md's fix table reflects the merged change (it ships in the zip).
+3. `git tag -a vX.Y.Z -m "DS2Fix vX.Y.Z"` on `main`, then `git push origin vX.Y.Z`. CI builds and publishes
+   the release with `DS2Fix.zip`.
+4. Wait for the run (`gh run watch <id> --exit-status`), then replace the auto-generated notes with
+   player-facing notes (`gh release edit vX.Y.Z --notes-file <file>`): what's new or fixed in plain words,
+   what is still unverified, and install steps.
+5. Give the user the release link.
