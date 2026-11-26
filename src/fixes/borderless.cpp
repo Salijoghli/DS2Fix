@@ -13,7 +13,7 @@
 #include "fixes/borderless.h"
 
 #include <windows.h>
-#include <dxgi.h>
+#include <dxgi1_2.h>
 #include <cstring>
 
 #include "config.h"
@@ -45,9 +45,6 @@ SetWindowPos_t g_SetWindowPos;
 GetProcAddress_t g_GetProcAddress;
 CreateDXGIFactory_t g_CreateDXGIFactory;
 CreateDXGIFactory_t g_CreateDXGIFactory1;
-CreateSwapChain_t g_CreateSwapChain;
-SetFullscreenState_t g_SetFullscreenState;
-ResizeTarget_t g_ResizeTarget;
 
 HWND g_window = nullptr;
 
@@ -143,41 +140,133 @@ HRESULT STDMETHODCALLTYPE HookResizeTarget(IDXGISwapChain*, const DXGI_MODE_DESC
     return S_OK;
 }
 
+// Different factory objects can have different vtables, so originals are remembered per vtable.
+struct VtblOriginal {
+    void** vtbl;
+    void* original;
+};
+VtblOriginal g_createSwapChain[8];
+VtblOriginal g_createSwapChainForHwnd[8];
+
+void* OriginalFor(VtblOriginal (&table)[8], void* object) {
+    void** vtbl = *reinterpret_cast<void***>(object);
+    for (auto& e : table)
+        if (e.vtbl == vtbl) return e.original;
+    return nullptr;
+}
+
+// Hooks `slot` on the object's vtable once and remembers the original for that vtable.
+bool HookSlot(VtblOriginal (&table)[8], void* object, int slot, void* replacement) {
+    void** vtbl = *reinterpret_cast<void***>(object);
+    for (auto& e : table)
+        if (e.vtbl == vtbl) return false;  // already hooked
+    for (auto& e : table) {
+        if (e.vtbl) continue;
+        void* orig = SwapVtable(object, slot, replacement);
+        if (!orig) return false;
+        e = {vtbl, orig};
+        return true;
+    }
+    return false;
+}
+
+void AfterSwapChainCreated(IDXGIFactory* factory, IDXGISwapChain* swap, HWND hwnd) {
+    SwapVtable(swap, kSwapChainSetFullscreenState, reinterpret_cast<void*>(&HookSetFullscreenState));
+    SwapVtable(swap, kSwapChainResizeTarget, reinterpret_cast<void*>(&HookResizeTarget));
+    factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+    if (hwnd == g_window && g_window) FitToMonitor(g_window);
+}
+
 HRESULT STDMETHODCALLTYPE HookCreateSwapChain(IDXGIFactory* factory, IUnknown* device, DXGI_SWAP_CHAIN_DESC* desc,
                                               IDXGISwapChain** out) {
+    auto original = reinterpret_cast<CreateSwapChain_t>(OriginalFor(g_createSwapChain, factory));
+    if (!original) return E_FAIL;  // can't happen: we only install on vtables we recorded
     DXGI_SWAP_CHAIN_DESC d = *desc;
     d.Windowed = TRUE;
     d.Flags &= ~DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
-    HRESULT hr = g_CreateSwapChain(factory, device, &d, out);
+    HRESULT hr = original(factory, device, &d, out);
     if (FAILED(hr) || !*out) {
         logger::Info("Borderless: CreateSwapChain failed ({:#x})", static_cast<uint32_t>(hr));
         return hr;
     }
-    if (auto o = SwapVtable(*out, kSwapChainSetFullscreenState, reinterpret_cast<void*>(&HookSetFullscreenState)))
-        g_SetFullscreenState = reinterpret_cast<SetFullscreenState_t>(o);
-    if (auto o = SwapVtable(*out, kSwapChainResizeTarget, reinterpret_cast<void*>(&HookResizeTarget)))
-        g_ResizeTarget = reinterpret_cast<ResizeTarget_t>(o);
-    factory->MakeWindowAssociation(d.OutputWindow, DXGI_MWA_NO_ALT_ENTER);
-    if (d.OutputWindow == g_window && g_window) FitToMonitor(g_window);
+    AfterSwapChainCreated(factory, *out, d.OutputWindow);
     logger::Info("Borderless: windowed swap chain {}x{} (game asked for {})", d.BufferDesc.Width, d.BufferDesc.Height,
                  desc->Windowed ? "windowed" : "fullscreen");
     return hr;
 }
 
-void HookFactory(void* factory) {
-    if (auto o = SwapVtable(factory, kFactoryCreateSwapChain, reinterpret_cast<void*>(&HookCreateSwapChain)))
-        g_CreateSwapChain = reinterpret_cast<CreateSwapChain_t>(o);
+using CreateSwapChainForHwnd_t = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnknown*, HWND, const DXGI_SWAP_CHAIN_DESC1*,
+                                                             const DXGI_SWAP_CHAIN_FULLSCREEN_DESC*, IDXGIOutput*,
+                                                             IDXGISwapChain1**);
+constexpr int kFactory2CreateSwapChainForHwnd = 15;
+
+HRESULT STDMETHODCALLTYPE HookCreateSwapChainForHwnd(IDXGIFactory2* factory, IUnknown* device, HWND hwnd,
+                                                     const DXGI_SWAP_CHAIN_DESC1* desc,
+                                                     const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fs, IDXGIOutput* output,
+                                                     IDXGISwapChain1** out) {
+    auto original = reinterpret_cast<CreateSwapChainForHwnd_t>(OriginalFor(g_createSwapChainForHwnd, factory));
+    if (!original) return E_FAIL;
+    DXGI_SWAP_CHAIN_DESC1 d = *desc;
+    d.Flags &= ~DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
+    bool askedFullscreen = fs && !fs->Windowed;
+    HRESULT hr = original(factory, device, hwnd, &d, nullptr /* windowed */, output, out);
+    if (FAILED(hr) || !*out) {
+        logger::Info("Borderless: CreateSwapChainForHwnd failed ({:#x})", static_cast<uint32_t>(hr));
+        return hr;
+    }
+    AfterSwapChainCreated(factory, *out, hwnd);
+    logger::Info("Borderless: windowed swap chain (ForHwnd) {}x{} (game asked for {})", d.Width, d.Height,
+                 askedFullscreen ? "fullscreen" : "windowed");
+    return hr;
+}
+
+void HookFactory(void* factory, const char* source) {
+    bool a = HookSlot(g_createSwapChain, factory, kFactoryCreateSwapChain, reinterpret_cast<void*>(&HookCreateSwapChain));
+    bool b = false;
+    IDXGIFactory2* f2 = nullptr;
+    if (SUCCEEDED(static_cast<IUnknown*>(factory)->QueryInterface(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(&f2))) && f2) {
+        b = HookSlot(g_createSwapChainForHwnd, f2, kFactory2CreateSwapChainForHwnd,
+                     reinterpret_cast<void*>(&HookCreateSwapChainForHwnd));
+        f2->Release();
+    }
+    logger::Info("Borderless: factory from {} {}", source, a || b ? "hooked" : "already hooked");
 }
 
 HRESULT WINAPI HookCreateDXGIFactory(REFIID riid, void** out) {
     HRESULT hr = g_CreateDXGIFactory(riid, out);
-    if (SUCCEEDED(hr) && *out) HookFactory(*out);
+    if (SUCCEEDED(hr) && *out) HookFactory(*out, "CreateDXGIFactory");
     return hr;
 }
 
 HRESULT WINAPI HookCreateDXGIFactory1(REFIID riid, void** out) {
     HRESULT hr = g_CreateDXGIFactory1(riid, out);
-    if (SUCCEEDED(hr) && *out) HookFactory(*out);
+    if (SUCCEEDED(hr) && *out) HookFactory(*out, "CreateDXGIFactory1");
+    return hr;
+}
+
+// The swap chain is normally created on the factory that owns the D3D11 device (device -> adapter -> parent),
+// not the one from CreateDXGIFactory1 (which the game uses to enumerate adapters), so hook that one too.
+using D3D11CreateDevice_t = HRESULT(WINAPI*)(IDXGIAdapter*, UINT, HMODULE, UINT, const void*, UINT, UINT, IUnknown**,
+                                            void*, IUnknown**);
+D3D11CreateDevice_t g_D3D11CreateDevice;
+
+HRESULT WINAPI HookD3D11CreateDevice(IDXGIAdapter* adapter, UINT driver, HMODULE sw, UINT flags, const void* levels,
+                                     UINT numLevels, UINT sdk, IUnknown** device, void* level, IUnknown** context) {
+    HRESULT hr = g_D3D11CreateDevice(adapter, driver, sw, flags, levels, numLevels, sdk, device, level, context);
+    if (FAILED(hr) || !device || !*device) return hr;
+    IDXGIDevice* dxgiDevice = nullptr;
+    IDXGIAdapter* devAdapter = nullptr;
+    IDXGIFactory* factory = nullptr;
+    if (SUCCEEDED((*device)->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgiDevice))) &&
+        SUCCEEDED(dxgiDevice->GetAdapter(&devAdapter)) &&
+        SUCCEEDED(devAdapter->GetParent(__uuidof(IDXGIFactory), reinterpret_cast<void**>(&factory)))) {
+        HookFactory(factory, "D3D11 device");
+    } else {
+        logger::Write("Borderless: could not get the D3D11 device's DXGI factory");
+    }
+    if (factory) factory->Release();
+    if (devAdapter) devAdapter->Release();
+    if (dxgiDevice) dxgiDevice->Release();
     return hr;
 }
 
@@ -191,6 +280,10 @@ FARPROC WINAPI HookGetProcAddress(HMODULE mod, LPCSTR name) {
     if (std::strcmp(name, "CreateDXGIFactory") == 0) {
         g_CreateDXGIFactory = reinterpret_cast<CreateDXGIFactory_t>(p);
         return reinterpret_cast<FARPROC>(&HookCreateDXGIFactory);
+    }
+    if (std::strcmp(name, "D3D11CreateDevice") == 0) {
+        g_D3D11CreateDevice = reinterpret_cast<D3D11CreateDevice_t>(p);
+        return reinterpret_cast<FARPROC>(&HookD3D11CreateDevice);
     }
     return p;
 }
