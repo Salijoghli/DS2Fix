@@ -44,7 +44,7 @@ constexpr float kMinScale = 0.25f;
 constexpr float kMaxScale = 6.0f;
 constexpr float kWheelStep = 1.15f;  // zoom factor per wheel notch
 constexpr float kPanSpeed = 0.35f;   // visible map widths per second
-constexpr float kGlideRate = 12.0f;  // click glide speed (higher = faster)
+constexpr float kGlideRate = 20.0f;  // click glide speed (higher = faster)
 constexpr float kStageW = 1280, kStageH = 720;  // the map screen movie's stage
 
 SafetyHookMid g_zoomHook, g_centerHook;
@@ -86,7 +86,7 @@ void OnMapCenter(safetyhook::Context& ctx) {
         cx += (tx - cx) * k;
         cy += (ty - cy) * k;
         float w = view[2] - view[0];
-        if (std::abs(tx - cx) < w * 0.002f && std::abs(ty - cy) < w * 0.002f) {
+        if (std::abs(tx - cx) < w * 0.004f && std::abs(ty - cy) < w * 0.004f) {
             cx = tx;
             cy = ty;
             g_glide = false;
@@ -234,7 +234,7 @@ void OnTick() {
     // point under the rectangle, then fast travel.
     if (g_travel && (!g_glide || now - g_travelAt > 1500)) {
         if (!g_arrivedAt) g_arrivedAt = now;
-        if (now - g_arrivedAt >= 200) {
+        if (now - g_arrivedAt >= 100) {
             g_travel = false;
             g_glide = false;
             SendEnter(false);
