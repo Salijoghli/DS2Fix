@@ -76,9 +76,10 @@ void Pace(double fps) {
     const int64_t period = static_cast<int64_t>(g_freq.QuadPart / fps);
     const int64_t spinWindow = g_freq.QuadPart * 2 / 1000;  // 2 ms
     int64_t now = Now();
-    // First frame, cap just enabled, or we fell far behind (hitch, alt-tab): restart the schedule instead of
-    // running a burst of uncapped frames to catch up.
-    if (g_next == 0 || now - g_next > period * 4) g_next = now;
+    // First frame, cap just enabled, or a frame ran long (hitch, alt-tab, a slow frame): restart the schedule instead
+    // of running back-to-back uncapped frames to catch up, which shows as uneven frame pacing right after the slow
+    // frame. Up to one period late is still caught up, so small jitter doesn't lower the average.
+    if (g_next == 0 || now - g_next > period) g_next = now;
     while (g_next - now > spinWindow) {
         Sleep(1);
         now = Now();
