@@ -134,6 +134,11 @@ inline constexpr PatchSpec kKeyRemapFindConflict{
     0, 0x1A8C00, 0};
 inline constexpr PatchSpec kKeyRemapSetBinding{
     "keybinds.SetBinding", "48 8B C4 89 50 10 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 50", 0, 0x16E940, 0};
+// Key Bindings: CharacterMenu getMoveList(menu, movie, callbackName, category) (0x1401A7A90), the script call that
+// fills the list and answers with CallbackMoveList. Inline hook (to know the menu during that answer).
+inline constexpr PatchSpec kKeyRemapGetMoveList{
+    "keybinds.getMoveList", "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 38 FE FF FF 48 81 EC 90 02 00 00", 0,
+    0x1A7A90, 0};
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter,   kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
@@ -141,5 +146,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter,   kDmgAddResult
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
-                                 kGearFind,       kKeyRemapFindConflict, kKeyRemapSetBinding};
+                                 kGearFind,       kKeyRemapFindConflict, kKeyRemapSetBinding,
+                                 kKeyRemapGetMoveList};
 }  // namespace patches
