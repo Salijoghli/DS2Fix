@@ -117,16 +117,16 @@ void OnValue(safetyhook::Context& ctx) {
 }
 }  // namespace
 
+void Reload() { g_guardOn = config::GetBool(kSection, L"Enabled", true); }
+
 void Install() {
     g_guardOn = config::GetBool(kSection, L"Enabled", true);
     int failEvery = config::GetInt(L"Test", L"FailDamageNumbers", 0);
     g_failEvery = failEvery > 0 ? static_cast<unsigned>(failEvery) : 0;
     g_forceValue = config::GetInt(L"Test", L"ForceDamage", 0);
     g_forceOn = g_forceValue != 0;
-    if (!g_guardOn && !g_failEvery && !g_forceOn) {
-        logger::Info("DamageNumbers: guard disabled in ini");
-        return;
-    }
+    // Guards are always installed so the menu can switch them on and off; Enabled is checked at runtime.
+    if (!g_guardOn) logger::Write("DamageNumbers: guard disabled in ini");
     if (g_failEvery)
         logger::Info("DamageNumbers TEST MODE: failing every {} damage number(s), guard {}", g_failEvery,
                      g_guardOn ? "ON" : "OFF (expect a crash)");

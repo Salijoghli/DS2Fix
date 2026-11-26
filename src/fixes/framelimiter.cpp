@@ -114,16 +114,22 @@ void __fastcall TickDetour(void* game) {
     Pace(s == State::Gameplay ? g_maxFps : g_safeFps);
     g_hook.call<void>(game);
 }
-}  // namespace
-
-void Install() {
+void LoadSettings() {
     // The loading/paused cap is the fix itself, so it is always on and not configurable. Only the optional
     // gameplay cap is exposed in the ini.
-    g_maxFps = config::GetFloat(kSection, L"MaxFps", 0.0f);
-    if (g_maxFps < 0) g_maxFps = 0;
-    if (g_maxFps > 0 && g_maxFps < 15) g_maxFps = 15;
+    double maxFps = config::GetFloat(kSection, L"MaxFps", 0.0f);
+    if (maxFps < 0) maxFps = 0;
+    if (maxFps > 0 && maxFps < 15) maxFps = 15;
+    g_maxFps = maxFps;
     // Never let loading/paused run faster than the player's own gameplay cap.
-    g_safeFps = (g_maxFps > 0 && g_maxFps < kSafeFps) ? g_maxFps : kSafeFps;
+    g_safeFps = (maxFps > 0 && maxFps < kSafeFps) ? maxFps : kSafeFps;
+}
+}  // namespace
+
+void Reload() { LoadSettings(); }
+
+void Install() {
+    LoadSettings();
     QueryPerformanceFrequency(&g_freq);
 
     uintptr_t addr = memory::Resolve(patches::kGameTick);
