@@ -1,0 +1,30 @@
+#pragma once
+// Every user-facing setting, described once. The in-game menu is generated from this list, and a unit test
+// checks that every key in the shipped DS2Fix.ini is listed here (except the developer [Test] section), so a
+// new setting can't be added to the ini without showing up in the menu.
+#include <string>
+#include <vector>
+
+namespace settings {
+enum class Kind { Bool, Float, Int, Key, Choice };
+
+struct Setting {
+    const char* group;      // menu section
+    const wchar_t* section; // ini section
+    const wchar_t* key;     // ini key
+    const char* label;
+    const char* help;
+    Kind kind;
+    float def = 0;          // default for Bool/Float/Int (Bool: 0/1)
+    float min = 0, max = 0; // Float/Int range
+    const char* format = nullptr;            // Float/Int display format, e.g. "%.2f"
+    const wchar_t* defText = nullptr;        // default for Key/Choice
+    std::vector<const wchar_t*> choices = {};  // Choice values (ini text)
+    bool restart = false;   // takes effect after restarting the game
+    void (*apply)() = nullptr;  // called after the value is written (live settings)
+};
+
+const std::vector<Setting>& All();
+// Groups in display order.
+std::vector<const char*> Groups();
+}  // namespace settings

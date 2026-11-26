@@ -3,6 +3,8 @@
 #include <unknwn.h>
 #include <string>
 
+#include "input.h"
+
 using DirectInput8Create_t = HRESULT(WINAPI*)(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN);
 
 static DirectInput8Create_t LoadReal() {
@@ -19,5 +21,7 @@ static DirectInput8Create_t LoadReal() {
 extern "C" HRESULT WINAPI Proxy_DirectInput8Create(HINSTANCE inst, DWORD ver, REFIID riid, LPVOID* out, LPUNKNOWN outer) {
     auto real = LoadReal();
     if (!real) return E_FAIL;
-    return real(inst, ver, riid, out, outer);
+    HRESULT hr = real(inst, ver, riid, out, outer);
+    if (SUCCEEDED(hr) && out) input::WrapDirectInput(*out);  // lets the menu block game input
+    return hr;
 }

@@ -5,6 +5,17 @@ Quality-of-life fixes for **Darksiders II Deathinitive Edition** (Steam, 64-bit)
 DS2Fix is a `dinput8.dll` proxy: the game loads it at startup, and it patches the game in memory.
 No game files are modified. To uninstall, delete `dinput8.dll` and `DS2Fix.ini`.
 
+## In-game menu
+
+Press **F2** in game (configurable: `[Menu] Key`) to open the DS2Fix menu. Every setting in `DS2Fix.ini` is
+there, grouped in tabs; changes are saved to the ini immediately and most apply live (FOV, HUD, HUD layout, map
+zoom, FPS cap, crash guard). Settings marked *(restart)* apply the next time the game starts. While the menu is
+open the game doesn't receive mouse, keyboard or gamepad input.
+
+The menu is a Dear ImGui overlay drawn at `IDirect3DDevice9::Present`. It is generated from the settings
+registry in `src/settings.cpp`; a unit test fails if any key in the shipped `DS2Fix.ini` is missing from the
+registry (or the other way round), so new settings always show up in the menu.
+
 ## Fixes
 
 | Fix | Status | Notes |

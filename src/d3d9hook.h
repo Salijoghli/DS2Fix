@@ -1,0 +1,24 @@
+#pragma once
+// Shared Direct3D 9 hooks. The game renders with D3D9 (Direct3DCreate9 at 0x14074E2E1). We wrap
+// Direct3DCreate9 (exe import), then IDirect3D9::CreateDevice and IDirect3DDevice9::Reset / Present.
+// Borderless uses them to force a windowed device; the overlay uses them to draw the menu.
+
+struct IDirect3DDevice9;
+struct HWND__;
+
+namespace d3d9hook {
+// Import hook; must run from DllMain before the game creates its device.
+void InstallEarly();
+
+// Set by borderless before the device is created: present parameters are forced to windowed.
+void SetForceWindowed(bool on);
+
+// Callbacks (set by the overlay).
+struct Callbacks {
+    void (*onDeviceCreated)(IDirect3DDevice9* device, HWND__* window) = nullptr;
+    void (*onBeforeReset)() = nullptr;
+    void (*onAfterReset)(IDirect3DDevice9* device) = nullptr;
+    void (*onPresent)(IDirect3DDevice9* device) = nullptr;
+};
+void SetCallbacks(const Callbacks& cb);
+}  // namespace d3d9hook
