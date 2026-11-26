@@ -149,11 +149,17 @@ inline constexpr PatchSpec kGearFind{
     "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 30 83 64 24 20 00 45 8B F1", 0,
     0x71596C, 0};
 
+// Shadows: in the D3D9 renderer's shadow map setup (0x1407639F0), `cmp cx, [rdi+0xD3A]` right after the shadow map
+// size is computed (cx = size, rdi = renderer, r15d = shadow quality option) and before it is stored and the maps are
+// created.
+inline constexpr PatchSpec kShadowSize{
+    "shadows.size", "0F B7 08 66 89 4C 24 30 66 3B 8F 3A 0D 00 00 75 0D 48 39 B7 D8 0A 00 00 0F 85", 8, 0x763C24, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
                                  kGameTick,       kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
-                                 kGearFind};
+                                 kGearFind,       kShadowSize};
 }  // namespace patches
