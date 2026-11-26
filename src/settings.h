@@ -1,6 +1,6 @@
 #pragma once
 // Every user-facing setting, described once. The in-game menu is generated from this list, and a unit test
-// checks that every key in the shipped DS2Fix.ini is listed here (except the developer [Test] section), so a
+// checks that every key in the shipped DS2Fix.ini is listed here (developer [Test] switches must not ship), so a
 // new setting can't be added to the ini without showing up in the menu.
 #include <string>
 #include <vector>
