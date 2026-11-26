@@ -14,6 +14,7 @@
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
 #include "fixes/keybinds.h"
+#include "fixes/postfx.h"
 #include "fixes/radialmenu.h"
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
@@ -49,6 +50,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::lightfade::Install();
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
     menu::native::Install();
+    fixes::postfx::Install();
     return 0;
 }
 

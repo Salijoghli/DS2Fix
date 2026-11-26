@@ -66,6 +66,7 @@ add_library(DS2Fix SHARED
     src/fixes/keybinds.cpp
     src/fixes/shadows.cpp
     src/fixes/lightfade.cpp
+    src/fixes/postfx.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")

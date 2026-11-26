@@ -25,4 +25,7 @@ void SetCallbacks(const Callbacks& cb);
 // Called on the game's thread when it calls CreateDevice, before the device exists, i.e. before the renderer
 // creates its resources. For code hooks that must be in place by then.
 void SetBeforeCreateDevice(void (*fn)());
+// Extra listeners (e.g. post effects drawn before the overlay). Present listeners run before the overlay draws;
+// before-reset listeners must release D3DPOOL_DEFAULT resources and state blocks. Safe to call from any thread.
+void AddListener(void (*onPresent)(IDirect3DDevice9* device), void (*onBeforeReset)());
 }  // namespace d3d9hook
