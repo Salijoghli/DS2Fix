@@ -26,9 +26,12 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
+#include <string>
 
 #include <safetyhook.hpp>
 
+#include "config.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -56,9 +59,20 @@ constexpr int kVtDraw = 0x248;        // (icon, float dt, map)
 constexpr int kVtLoadTexture = 0x298; // (icon): material from package +0x100, texture +0x108
 
 constexpr const char* kTextureName = "icon_quest";  // the primary (gold) quest marker
-constexpr float kTint[4] = {1.8f, 0.42f, 0.38f, 1.0f};  // above 1: the gold texture times red alone is too dark
+// Colours: tints multiplied with the gold quest circle (roughly r 0.9, g 0.7, b 0.2), so values go above 1,
+// especially blue. [Waypoint] Color picks one.
+struct Tint {
+    const wchar_t* name;
+    float rgb[3];
+};
+constexpr Tint kTints[] = {
+    {L"Red", {1.8f, 0.42f, 0.38f}},  {L"Orange", {1.6f, 0.9f, 0.3f}},  {L"Yellow", {1.3f, 1.4f, 0.5f}},
+    {L"Green", {0.4f, 1.5f, 0.6f}},  {L"Cyan", {0.3f, 1.4f, 4.0f}},    {L"Blue", {0.35f, 0.7f, 4.5f}},
+    {L"Purple", {1.3f, 0.4f, 4.0f}}, {L"Pink", {1.8f, 0.6f, 3.0f}},    {L"White", {1.3f, 1.5f, 4.5f}},
+};
+std::atomic<int> g_tint{0};  // index into kTints
 constexpr float kIconSize = 48.0f;    // MapTileIcon default, same as the quest markers
-constexpr float kMinimapEdge = 1.1f;  // minimap: out-of-range marker sits just outside the circle, like the quest marker
+constexpr float kMinimapEdge = 0.95f;  // minimap: out-of-range marker sits on the ring, like the quest marker (beyond ~1 it is cut off)
 
 using NameCtor_t = uint64_t*(__fastcall*)(uint64_t* out, const char* s, bool flag);
 using CreateTile_t = void**(__fastcall*)(void** out, const uint64_t* className);
@@ -105,7 +119,7 @@ void* CreateTileRaw() {
     At<uint16_t>(tile, kTilePulse) = 0;
     At<float>(tile, kTileBlinkRate) = 0;
     for (int i = 0; i < 4; ++i) {
-        At<float>(tile, kTileTint + 4 * i) = kTint[i];
+        At<float>(tile, kTileTint + 4 * i) = 1.0f;  // set per draw from the chosen colour
         At<float>(tile, kTileColor + 4 * i) = 1.0f;
     }
     At<float>(tile, kTileFadeTime) = 1e9f;  // no fade-in
@@ -130,6 +144,8 @@ bool DrawSafe(void* tile, void* map, float x, float y, int level, float dt) {
         pos[1] = y;
         pos[2] = 0;  // the quad drawer uses the level's height instead
         At<int>(tile, kTileLevel) = level;
+        const float* rgb = kTints[g_tint.load(std::memory_order_relaxed)].rgb;
+        for (int i = 0; i < 3; ++i) At<float>(tile, kTileTint + 4 * i) = rgb[i];
         reinterpret_cast<IconDraw_t>(Vfn(tile, kVtDraw))(tile, dt, map);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -230,7 +246,16 @@ bool Get(void*& map, float& x, float& y) {
     return true;
 }
 
+void Reload() {
+    std::wstring c = config::GetString(L"Waypoint", L"Color");
+    int pick = 0;
+    for (int i = 0; i < static_cast<int>(std::size(kTints)); ++i)
+        if (_wcsicmp(c.c_str(), kTints[i].name) == 0) pick = i;
+    g_tint = pick;
+}
+
 void Install() {
+    Reload();
     uintptr_t draw = memory::Resolve(patches::kWaypointDraw), create = memory::Resolve(patches::kMapTileCreate);
     if (!draw || !create) {
         logger::Write("Waypoint: NOT applied");
@@ -243,6 +268,6 @@ void Install() {
         logger::Write("Waypoint: failed to create hook");
         return;
     }
-    logger::Write("Waypoint: installed (right click on the world map places a red marker, shown on the map and minimap)");
+    logger::Write("Waypoint: installed (right click on the world map places a marker, shown on the map and minimap)");
 }
 }  // namespace fixes::waypoint
