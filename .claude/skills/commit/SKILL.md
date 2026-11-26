@@ -89,7 +89,36 @@ Co-Authored-By: ...
 EOF
 ```
 
-## 5. Finish
+(If the temp drive is full, heredocs fail; pass paragraphs as repeated `-m "..."` arguments instead.)
 
-Show `git log --oneline -n <count>` for the new commits. Do not push unless the user asks. If on `main` and
-the change is experimental or untested in-game, suggest a branch first.
+## 5. Branches
+
+New fixes and features are developed on a branch off `main` (`feat/<name>`, `fix/<name>`), never directly on
+`main`. Small docs/skill/housekeeping changes may go straight to `main`.
+
+Show `git log --oneline -n <count>` for the new commits and push the branch (`git push -u origin <branch>`).
+
+## 6. Merge when proven working
+
+A branch is **proven working** when all of these hold:
+
+- `build.bat` passes (build, unit tests, patchcheck) on the branch tip.
+- The smoke test passes (`tools/smoketest.ps1`, see the smoke-test skill) if the change touches startup,
+  hooks, the window, the renderer or videos.
+- For behaviour the smoke test can't reach (gameplay: map, combat, menus, key presses), the user has
+  confirmed it works in game. Ask if unsure; untested-in-game is not proven.
+
+Then, without waiting to be asked:
+
+1. Check the working tree is clean and `main` is an ancestor of the branch
+   (`git merge-base --is-ancestor main <branch>`).
+2. Merge: `git checkout main`, `git merge --ff-only <branch>`. If fast-forward isn't possible (main moved),
+   `git merge --no-ff <branch>` with a message `merge: <branch>`; resolve conflicts only if trivial, otherwise
+   stop and ask.
+3. `git push origin main`, and confirm `git rev-parse main` equals `git rev-parse origin/main`.
+4. Delete the branch only after confirming it is contained in `main`
+   (`git merge-base --is-ancestor <branch> main`): `git branch -d <branch>` and
+   `git push origin --delete <branch>`. Never use `git branch -D` here.
+5. Tell the user in one line what was merged and deleted. CI runs on `main` automatically; report if it fails.
+
+If a branch is stacked on another unmerged branch, merge the chain in order once the whole chain is proven.
