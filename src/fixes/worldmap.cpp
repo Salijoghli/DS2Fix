@@ -1,4 +1,4 @@
-// World map: zoom with the mouse wheel, pan with the movement keys.
+// World map: zoom with the mouse wheel, pan with the movement keys, click to move the selection there.
 //
 // The game's map object (shared by minimap and full map) computes its view each frame in a function at
 // 0x140918B38 (v1.0 Steam exe). It fetches the active MapParams (MinimapParams or FullmapParams from the
@@ -8,21 +8,29 @@
 //     xmm7 = params->ViewWidth (+0x50)                 <-- zoom hook: scale xmm6
 //     xmm9 = ViewWidth * xmm6                           // world-space width the map shows
 //     ...
-//     center = this->vtbl[0x110]()                      <-- pan hook: offset the returned center (x, y)
+//     center = this->vtbl[0x110]()                      <-- center hook (returns a copy of +0x1C0)
+//     ...
+//     +0x17C..+0x188 = visible world rect (min x, min y, max x, max y), y up on screen
 //
-// Byte +0x10 of the map object is 0 when it renders the full map; both hooks act only then, so the minimap is
-// untouched. The pan resets each time the map is opened (it starts centered as usual); the zoom is kept for the
-// session.
+// The view center (+0x1C0 x, +0x1C4 y) is what a mouse drag moves; the selection rectangle sits in the middle of
+// the screen, so whatever is under the center is selected (its name shows, you can fast travel there). Panning
+// and clicking therefore move that center: the keys shift it, a click glides it to the clicked point.
+//
+// Byte +0x10 of the map object is 0 when it renders the full map; the hooks act only then, so the minimap is
+// untouched. The zoom is kept for the session.
 
 #include "fixes/worldmap.h"
 
 #include <windows.h>
 #include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <cstring>
 
 #include <safetyhook.hpp>
 
 #include "fixes/framelimiter.h"
+#include "gfx.h"
 #include "input.h"
 #include "log.h"
 #include "memory.h"
@@ -34,12 +42,16 @@ constexpr float kMinScale = 0.25f;
 constexpr float kMaxScale = 6.0f;
 constexpr float kWheelStep = 1.15f;  // zoom factor per wheel notch
 constexpr float kPanSpeed = 0.2f;    // visible map widths per second
-constexpr float kPanLimit = 3.0f;    // max pan, in default map widths
+constexpr float kGlideRate = 12.0f;  // click glide speed (higher = faster)
+constexpr float kStageW = 1280, kStageH = 720;  // the map screen movie's stage
 
-SafetyHookMid g_zoomHook, g_panHook;
+SafetyHookMid g_zoomHook, g_centerHook;
 std::atomic<float> g_scale{1.0f};
-std::atomic<float> g_panX{0}, g_panY{0};
-std::atomic<float> g_baseWidth{0};  // world width the full map shows at scale 1
+std::atomic<float> g_pendX{0}, g_pendY{0};  // key pan not yet applied to the map (world units)
+std::atomic<bool> g_glide{false};           // gliding the center to a clicked point
+std::atomic<float> g_targetX{0}, g_targetY{0};
+std::atomic<float> g_view[4] = {};          // last visible world rect (min x, min y, max x, max y)
+std::atomic<void*> g_mapMovie{nullptr};     // the map screen movie root (ChronicleMenu_Quest)
 std::atomic<ULONGLONG> g_lastFullmapTick{0};
 
 bool FullMap(const safetyhook::Context& ctx) { return reinterpret_cast<const uint8_t*>(ctx.rdi)[0x10] == 0; }
@@ -47,16 +59,83 @@ bool FullMap(const safetyhook::Context& ctx) { return reinterpret_cast<const uin
 void OnMapZoom(safetyhook::Context& ctx) {
     if (!FullMap(ctx)) return;
     g_lastFullmapTick.store(GetTickCount64(), std::memory_order_relaxed);
-    auto params = reinterpret_cast<const float*>(ctx.rax);
-    g_baseWidth.store(params[0x50 / 4] * ctx.xmm6.f32[0], std::memory_order_relaxed);
     ctx.xmm6.f32[0] *= g_scale.load(std::memory_order_relaxed);
 }
 
 void OnMapCenter(safetyhook::Context& ctx) {
     if (!FullMap(ctx)) return;
-    auto center = reinterpret_cast<float*>(ctx.rax);
-    center[0] += g_panX.load(std::memory_order_relaxed);
-    center[1] += g_panY.load(std::memory_order_relaxed);
+    static ULONGLONG last = 0;
+    ULONGLONG now = GetTickCount64();
+    float dt = last ? std::min((now - last) / 1000.0f, 0.1f) : 0;
+    last = now;
+    auto obj = reinterpret_cast<uint8_t*>(ctx.rdi);
+    auto& cx = *reinterpret_cast<float*>(obj + 0x1C0);
+    auto& cy = *reinterpret_cast<float*>(obj + 0x1C4);
+    auto view = reinterpret_cast<const float*>(obj + 0x17C);  // from the previous frame
+    for (int i = 0; i < 4; ++i) g_view[i].store(view[i], std::memory_order_relaxed);
+    cx += g_pendX.exchange(0);
+    cy += g_pendY.exchange(0);
+    if (g_glide) {
+        float tx = g_targetX, ty = g_targetY, k = std::min(1.0f, kGlideRate * dt);
+        cx += (tx - cx) * k;
+        cy += (ty - cy) * k;
+        float w = view[2] - view[0];
+        if (std::abs(tx - cx) < w * 0.002f && std::abs(ty - cy) < w * 0.002f) {
+            cx = tx;
+            cy = ty;
+            g_glide = false;
+        }
+    }
+    auto center = reinterpret_cast<float*>(ctx.rax);  // this frame's copy
+    center[0] = cx;
+    center[1] = cy;
+}
+
+// The map screen movie: remembered from the game's calls into it, forgotten when it's destroyed.
+bool OnInvoke(void* root, const char* path, const gfx::Value*, unsigned) {
+    if (std::strncmp(path, "CallbackUpdateMap", 17) == 0 || std::strcmp(path, "SetMapFloorsVisible") == 0)
+        g_mapMovie = root;
+    else if (root == g_mapMovie && std::strcmp(path, "_root.onDestroy") == 0)
+        g_mapMovie = nullptr;
+    return false;
+}
+
+// Clicks on the map itself, not on the screen's own controls (stage pixels, 1280x720): the tab icons top left,
+// the button bar, the legend and the floor list on the right. Everything else, edges included, is map.
+bool OnMapArea(double x, double y) {
+    if (x < 600 && y < 150) return false;                // title and tab icons
+    if (y > 615) return false;                           // button bar
+    if (x > 1000 && y > 390 && y < 605) return false;    // legend
+    if (x > 1100 && y > 270 && y < 355) return false;    // floor list (dungeons)
+    return true;
+}
+
+// A click (press and release without dragging) glides the view center to the clicked point.
+void PollClick() {
+    static bool wasDown = false;
+    static double downX = 0, downY = 0;
+    static ULONGLONG downAt = 0;
+    void* movie = g_mapMovie;
+    bool down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    double mx = 0, my = 0;
+    bool have = movie && gfx::GetNumber(movie, "_root._xmouse", mx) && gfx::GetNumber(movie, "_root._ymouse", my);
+    if (down && !wasDown) {
+        downX = mx;
+        downY = my;
+        downAt = GetTickCount64();
+        g_glide = false;  // a new press (maybe a drag) takes over
+    } else if (!down && wasDown && have) {
+        bool click = std::abs(mx - downX) < 8 && std::abs(my - downY) < 8 && GetTickCount64() - downAt < 400;
+        float nx = static_cast<float>(mx / kStageW), ny = static_cast<float>(my / kStageH);
+        float x0 = g_view[0], y0 = g_view[1], x1 = g_view[2], y1 = g_view[3];
+        if (click && OnMapArea(mx, my) && x1 > x0 && y1 > y0) {
+            g_targetX = x0 + nx * (x1 - x0);
+            g_targetY = y1 - ny * (y1 - y0);
+            g_glide = true;
+        }
+        logger::Info("WorldMap: release at ({:.0f}, {:.0f}) {}", mx, my, g_glide ? "-> moving there" : "(not a map click)");
+    }
+    wasDown = down;
 }
 
 bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
@@ -88,9 +167,9 @@ void OnTick() {
     if (!open) {
         lastWheel = wheel;
         if (wasOpen) {
-            logger::Info("WorldMap: closed (zoom {:.2f}, pan {:.0f}, {:.0f}, map width {:.0f})", g_scale.load(), g_panX.load(),
-                         g_panY.load(), g_baseWidth.load());
-            g_panX = g_panY = 0;  // next opening starts centered
+            logger::Info("WorldMap: closed (zoom {:.2f})", g_scale.load());
+            g_pendX = g_pendY = 0;
+            g_glide = false;
         }
         wasOpen = false;
         return;
@@ -108,12 +187,14 @@ void OnTick() {
     if (Down('S') || Down(VK_DOWN)) y -= 1;
     if (Down('D') || Down(VK_RIGHT)) x += 1;
     if (Down('A') || Down(VK_LEFT)) x -= 1;
-    float base = g_baseWidth;
-    if ((x != 0 || y != 0) && base > 0) {
-        float step = base * g_scale * kPanSpeed * dt, limit = base * kPanLimit;
-        g_panX = std::clamp(g_panX + x * step, -limit, limit);
-        g_panY = std::clamp(g_panY + y * step, -limit, limit);
+    float width = g_view[2] - g_view[0];
+    if ((x != 0 || y != 0) && width > 0) {
+        g_glide = false;
+        float step = width * kPanSpeed * dt;
+        g_pendX = g_pendX + x * step;
+        g_pendY = g_pendY + y * step;
     }
+    PollClick();
 }
 }  // namespace
 
@@ -126,13 +207,14 @@ void Install() {
         return;
     }
     g_zoomHook = safetyhook::create_mid(reinterpret_cast<void*>(zoom), OnMapZoom);
-    g_panHook = safetyhook::create_mid(reinterpret_cast<void*>(center), OnMapCenter);
-    if (!g_zoomHook || !g_panHook) {
+    g_centerHook = safetyhook::create_mid(reinterpret_cast<void*>(center), OnMapCenter);
+    if (!g_zoomHook || !g_centerHook || !gfx::Install()) {
         logger::Write("WorldMap: failed to create hooks");
         return;
     }
     framelimiter::AddTickListener(OnTick);
     input::AddKeyFilter(OnKey);
-    logger::Write("WorldMap: installed (mouse wheel zoom, movement keys pan)");
+    gfx::AddInvokeFilter(OnInvoke);
+    logger::Write("WorldMap: installed (mouse wheel zoom, movement keys pan, click to select)");
 }
 }  // namespace fixes::worldmap
