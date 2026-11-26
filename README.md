@@ -55,17 +55,6 @@ This builds `build/dinput8.dll`, runs the unit tests, and runs the patch check a
 | Patch check (`patchcheck`) | `build.bat` (needs the game exe, so not on CI) | A pattern that no longer matches or matches twice, a hook at the wrong address, a skip target that isn't an instruction boundary or leaves the function |
 | Game driver (`tools/play.ps1`) | Local, launches the game | Scripted launch, key presses (DirectInput-visible scan codes), mouse clicks and screenshots, e.g. to load the save and compare a setting visually |
 | Smoke test (`tools/smoketest.ps1`) | Local, launches the game | Launches via Steam, waits for the main menu, closes the game, and checks `DS2Fix.log` for every expected hook/startup line and for crash or failure lines |
-| Test switches (`[Test]`, below) | In game, manual | Reproduce the damage numbers crashes on demand, to check the guard |
-
-### Developer test switches
-
-Not in the shipped `DS2Fix.ini`; add a `[Test]` section by hand to use them, and remove it afterwards.
-
-| Key | Effect |
-|---|---|
-| `DisableCrashGuard = 1` | Turns off the damage numbers crash guard (always on otherwise), to reproduce the crashes. |
-| `FailDamageNumbers = N` | Every Nth damage number fails the way the original damage display crash does. With `DisableCrashGuard = 1` the game should crash; without it the game must keep running and log "blocked" lines. |
-| `ForceDamage = N` | Every damage number *displays* N (real damage is unchanged). `2000000000` reproduces the high-damage crash with `DisableCrashGuard = 1`. |
 
 ### Code layout
 
@@ -80,7 +69,7 @@ GitHub Actions builds and tests every push. Pushing a tag like `v0.1.0` also pub
 The menu is a Dear ImGui overlay drawn at `IDirect3DDevice9::Present`. Mouse input comes from the game's Raw
 Input stream (`GetRawInputData` is hooked and blanked for the game while the menu is open). The menu is generated
 from the settings registry in `src/settings.cpp`; unit tests fail if the shipped `DS2Fix.ini` and the registry
-differ (keys or defaults), or if the ini contains a `[Test]` section.
+differ (keys or defaults).
 
 ## How the world map fix works
 

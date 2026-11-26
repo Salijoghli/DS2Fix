@@ -16,13 +16,9 @@
 // 2^31 overflows to -2147483648, 11 characters). That fills the heap within a few hits, and Scaleform crashes on
 // the failed allocation (0x140BB5B64; its callers don't check either, so it can't be guarded there). Instead we
 // lower the live limit while numbers are long, keeping the total digit count at normal levels, and show an
-// overflowed value as 2147483647. Reproduced with [Test] ForceDamage = 2000000000 and the guard off.
-
-// Always on: it only acts when the game was about to crash. [Test] DisableCrashGuard = 1 turns it off, to
-// reproduce the crashes (developer only, not in the shipped ini).
+// overflowed value as 2147483647. Reproduced and verified in game with forced 10-digit values.
 //
-// Test mode: [Test] FailDamageNumbers = N makes every Nth addDamageIndicator result "undefined", which is
-// exactly the state the real crash needs. With the guard off the game should crash; with it on it must not.
+// Always on: every part only acts when the game was about to crash.
 
 #include "fixes/damagenumbers.h"
 
@@ -33,7 +29,6 @@
 
 #include <safetyhook.hpp>
 
-#include "config.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -48,10 +43,6 @@ struct Guard {
     uintptr_t skipTo = 0;
     std::atomic<unsigned> hits{0};
 };
-
-bool g_guardOn = true;
-unsigned g_failEvery = 0;  // test: fail every Nth addDamageIndicator result, 0 = off
-std::atomic<unsigned> g_spawnCount{0};
 
 uint64_t Read64(uintptr_t addr) { return *reinterpret_cast<const uint64_t*>(addr); }
 uint32_t Read32(uintptr_t addr) { return *reinterpret_cast<const uint32_t*>(addr); }
@@ -74,28 +65,20 @@ Guard g_guards[] = {
     {patches::kDmgEvict, OnEvict},
 };
 
-// Redirects to the cleanup path if the guard is enabled.
+// Redirects to the game's cleanup path for this step.
 void Block(Guard& g, safetyhook::Context& ctx) {
-    if (!g_guardOn) return;
     Report(g, ctx.rip);
     ctx.rip = g.skipTo;
 }
 
 void OnAddResult(safetyhook::Context& ctx) {
     // al = Invoke() succeeded; result GFx::Value at [rbp-0x10]: +0 object interface, +8 type (mask 0x8F).
-    if (g_failEvery && ++g_spawnCount % g_failEvery == 0) {
-        // Simulate the HUD movie failing the call: result becomes undefined with no object. The clip the HUD
-        // did create is leaked (test mode only).
-        *reinterpret_cast<uint64_t*>(ctx.rbp - 0x10) = 0;
-        *reinterpret_cast<uint32_t*>(ctx.rbp - 8) = 0;
-        logger::Info("DamageNumbers TEST: injected failed addDamageIndicator (spawn #{})", g_spawnCount.load());
-    }
     bool ok = (ctx.rax & 0xFF) != 0 && (Read32(ctx.rbp - 8) & 0x8F) == 0x0A && Read64(ctx.rbp - 0x10) != 0;
     if (!ok) Block(g_guards[0], ctx);
 }
 
 void OnAttachDigit(safetyhook::Context& ctx) {
-    if (Read64(ctx.rsp + 0x78) == 0 && g_guardOn) {
+    if (Read64(ctx.rsp + 0x78) == 0) {
         ctx.rbx = 0;  // the skipped path stores ebx into [rbp-0x80] as "undefined"; later code relies on it being 0
         Block(g_guards[1], ctx);
     }
@@ -135,7 +118,6 @@ int MaxLive() {
 // After the spawn's evict-oldest step (r14 = HudDamageIndicator, [r14+0x200] = live count). If more numbers are
 // alive than the digit budget allows, run the evict step again (bounded, in case it can't find one to remove).
 void OnAfterEvict(safetyhook::Context& ctx) {
-    if (!g_guardOn) return;
     int live = *reinterpret_cast<const int32_t*>(ctx.r14 + 0x200);
     int max = MaxLive();
     if (live >= max && live > 0 && g_evictLoops < kGameMaxLive) {
@@ -148,32 +130,25 @@ void OnAfterEvict(safetyhook::Context& ctx) {
     g_evictLoops = 0;
 }
 
-// Damage value about to be formatted (r15d = (int)round(event->damage)). Players report the crash happens
-// when damage gets very high; log such values so a crash can be tied to the number, and let a test force one.
+// Damage value about to be formatted (r15d = (int)round(event->damage)): feeds the live limit, fixes the
+// overflowed value, and logs huge numbers so a crash report can be tied to them.
 SafetyHookMid g_valueHook;
-bool g_forceOn = false;
-int32_t g_forceValue = 0;
 std::atomic<unsigned> g_largeLogged{0};
 
 void OnValue(safetyhook::Context& ctx) {
     int32_t v = static_cast<int32_t>(ctx.r15);
-    if (g_forceOn) {
-        v = g_forceValue;
-        ctx.r15 = static_cast<uint32_t>(v);  // r15d write zero-extends, as cvttss2si did
-    }
-    if (v == INT32_MIN && g_guardOn) {
+    if (v == INT32_MIN) {
         v = INT32_MAX;  // overflowed huge damage; otherwise drawn as "02147483648" (the '-' renders as a 0)
-        ctx.r15 = static_cast<uint32_t>(v);
+        ctx.r15 = static_cast<uint32_t>(v);  // r15d write zero-extends, as cvttss2si did
     }
     int64_t mag = v < 0 ? -static_cast<int64_t>(v) : v;
     RecordDigits(mag);
     if (mag >= 1000000 && g_largeLogged.fetch_add(1) < 20)
-        logger::Info("DamageNumbers: large damage number {}{}", v, g_forceOn ? " (forced by test)" : "");
+        logger::Info("DamageNumbers: large damage number {}", v);
 }
 }  // namespace
 
 void Install() {
-    g_guardOn = !config::GetBool(L"Test", L"DisableCrashGuard", false);
     uintptr_t evictStep = memory::Resolve(patches::kDmgEvictStep);
     if (uintptr_t at = evictStep ? memory::Resolve(patches::kDmgAfterEvict) : 0) {
         g_evictPath = evictStep;
@@ -183,19 +158,6 @@ void Install() {
         else
             logger::Info("DamageNumbers: failed to hook {} at {:#x}", patches::kDmgAfterEvict.name, at);
     }
-    int failEvery = config::GetInt(L"Test", L"FailDamageNumbers", 0);
-    g_failEvery = failEvery > 0 ? static_cast<unsigned>(failEvery) : 0;
-    g_forceValue = config::GetInt(L"Test", L"ForceDamage", 0);
-    g_forceOn = g_forceValue != 0;
-    // Guards are always installed so the menu can switch them on and off; Enabled is checked at runtime.
-    if (!g_guardOn) logger::Write("DamageNumbers TEST MODE: crash guard disabled");
-    if (g_failEvery)
-        logger::Info("DamageNumbers TEST MODE: failing every {} damage number(s), guard {}", g_failEvery,
-                     g_guardOn ? "ON" : "OFF (expect a crash)");
-    if (g_forceOn)
-        logger::Info("DamageNumbers TEST MODE: every damage number shows {}, guard {}", g_forceValue,
-                     g_guardOn ? "ON" : "OFF");
-
     if (uintptr_t at = memory::Resolve(patches::kDmgValue)) {
         g_valueHook = safetyhook::create_mid(reinterpret_cast<void*>(at), OnValue);
         if (!g_valueHook) logger::Info("DamageNumbers: failed to hook {} at {:#x}", patches::kDmgValue.name, at);

@@ -45,8 +45,6 @@ TEST_CASE("every ini setting is in the menu, and every menu setting is in the in
     std::set<std::pair<std::wstring, std::wstring>> registry;
     for (auto& s : settings::All()) registry.insert({s.section, s.key});
 
-    // Developer switches ([Test]) are documented in README.md and must not ship in the player's ini.
-    CHECK(ini.count(L"Test") == 0);
     for (auto& [section, keys] : ini) {
         for (auto& [key, value] : keys) {
             CAPTURE(N(section + L"." + key));
