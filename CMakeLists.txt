@@ -30,10 +30,12 @@ add_library(DS2Fix SHARED
     src/dllmain.cpp
     src/proxy.cpp
     src/memory.cpp
+    src/iat.cpp
     src/crashlog.cpp
     src/fixes/worldmap.cpp
     src/fixes/damagenumbers.cpp
     src/fixes/framelimiter.cpp
+    src/fixes/borderless.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook dbghelp psapi)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")
@@ -53,7 +55,8 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_main.cpp
         tests/test_pattern.cpp
         tests/test_patches.cpp
-        tests/test_config.cpp)
+        tests/test_config.cpp
+        tests/test_borderless.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)
     target_compile_definitions(ds2fix_tests PRIVATE DS2FIX_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME unit COMMAND ds2fix_tests)
