@@ -32,6 +32,13 @@ inline constexpr PatchSpec kMapTileCreate{
     "45 33 C0 48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 90 48 8D "
     "15 ?? ?? ?? ?? 48 8D 4D 58 E8 ?? ?? ?? ?? 90 48 8B 38 48 3B BB 28 02 00 00",
     0, 0x5E0D09, 0};
+// Waypoint: in the map's HUD icon pass (0x140919730, called by HudMinimap's draw 0x140289688), after the icon list
+// at +0x70 is drawn with vtbl[0x250], at the setup of the map's vtbl[0xD8] call. rbx = map, rsi = canvas,
+// xmm8 = dt, xmm6 = ring radius (pixels), [rsp+0x30] = view matrix, r12d = shown level.
+inline constexpr PatchSpec kWaypointHud{
+    "waypoint.hud",
+    "F3 0F 11 74 24 28 48 8D 4C 24 30 48 89 4C 24 20 4C 8B CE 4D 8B C7 41 0F 28 C8 48 8B CB FF 90 D8 00 00 00", 0,
+    0x919A5D, 0};
 
 // Damage numbers: before each unchecked GFx::Value dereference. Skip = the game's cleanup path for that step.
 inline constexpr PatchSpec kDmgAddResult{
@@ -135,7 +142,7 @@ inline constexpr PatchSpec kGearFind{
     "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 30 83 64 24 20 00 45 8B F1", 0,
     0x71596C, 0};
 
-inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
+inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
                                  kGameTick,       kVideoEndCheck,  kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
