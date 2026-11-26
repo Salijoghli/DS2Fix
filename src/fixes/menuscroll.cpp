@@ -1,9 +1,11 @@
-// Mouse wheel (and right stick) scrolling in the game's menus.
+// Mouse wheel, right stick and W / S scrolling in the game's menus.
 //
 // The menus' lists scroll with the arrow keys / D-pad but ignore the mouse wheel: the scroll bar has to be
 // dragged. While a menu is open, DS2Fix turns each wheel notch into an Up / Down arrow key press (and the right
 // stick on a controller into the same presses: one on a push, repeating while held, faster when pushed all the
-// way), so the highlighted row moves and the list follows it.
+// way), so the highlighted row moves and the list follows it. W and S do the same as Up and Down (an extra arrow
+// press after each W / S press, key repeat included); W / S themselves still reach the game, so binding W or S in
+// the Key Bindings prompt still works (the highlight then also moves one row).
 //
 // Why not deliver a real wheel event: the game's CLIK lists do have wheel handlers, but the game never passes the
 // wheel to Scaleform, and the menu screens are stacked movies (background, header, list) whose full-screen layers
@@ -16,6 +18,7 @@
 #include "fixes/menuscroll.h"
 
 #include <windows.h>
+#include <atomic>
 #include <xinput.h>
 
 #include "fixes/framelimiter.h"
@@ -28,7 +31,8 @@
 namespace fixes::menuscroll {
 namespace {
 long g_lastWheel = 0;  // game thread
-int g_pending = 0;     // queued presses: + = Up, - = Down
+int g_pending = 0;     // queued presses: + = Up, - = Down (game thread)
+std::atomic<int> g_keyNotches{0};  // W / S presses from the window thread
 WORD g_heldScan = 0;   // arrow currently held down by us (0 = none)
 
 // Right stick up/down on the first controller as notches. Reads XInput directly (the game's own reads are
@@ -80,12 +84,20 @@ bool MenuOpen() {
     return framelimiter::Paused() || !hud::ActiveGearRoot();
 }
 
+// Window thread: W / S in a menu queue an Up / Down press.
+void OnKey(RAWKEYBOARD& k) {
+    if (k.Flags & RI_KEY_BREAK) return;
+    if (k.VKey != 'W' && k.VKey != 'S') return;
+    if (!MenuOpen()) return;
+    g_keyNotches += k.VKey == 'W' ? 1 : -1;
+}
+
 // Game thread, start of every frame. One press per two frames: down this frame, up the next (the game reads key
 // state once per frame and would miss a press and release that arrive together).
 void OnTick() {
     long wheel = input::WheelTotal();
     long dw = wheel - g_lastWheel;
-    int notches = PadNotches();
+    int notches = PadNotches() + g_keyNotches.exchange(0);
     if (dw <= -120 || dw >= 120) {
         g_lastWheel = wheel - dw % 120;
         notches += static_cast<int>(dw / 120);
@@ -108,6 +120,7 @@ void OnTick() {
 void Install() {
     g_lastWheel = input::WheelTotal();
     framelimiter::AddTickListener(OnTick);
-    logger::Write("MenuScroll: installed (mouse wheel and right stick scroll menus)");
+    input::AddKeyFilter(OnKey);
+    logger::Write("MenuScroll: installed (mouse wheel, right stick and W / S scroll menus)");
 }
 }  // namespace fixes::menuscroll
