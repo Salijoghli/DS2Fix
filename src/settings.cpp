@@ -41,11 +41,17 @@ std::vector<Setting> Build() {
 
     // ---- Controls
     add({"Controls", L"Gear", L"ScrollWheel", "Mouse wheel switches gear",
-         "Scroll during gameplay to pick the active gear (the item middle click uses) from your four gear hotkeys.",
+         "Scroll during gameplay to step through your gear (the item middle click uses), in a loop.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::gearscroll::Reload});
-    add({"Controls", L"Gear", L"ControllerDpad", "D-pad left/right switches gear",
-         "On a controller, D-pad right/left pick the next/previous gear during gameplay (menus are unaffected).",
-         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::gearscroll::Reload});
+    {
+        const std::vector<const wchar_t*> pad = {L"None", L"DPadUp", L"DPadDown", L"DPadLeft", L"DPadRight", L"LB", L"RB", L"LeftStick", L"RightStick", L"Back", L"A", L"B", L"X", L"Y"};
+        add({"Controls", L"Gear", L"ControllerNext", "Controller: next gear",
+             "Button that picks the next gear during gameplay (it does nothing else then; menus are unaffected).",
+             K::Choice, 0, 0, 0, nullptr, L"DPadRight", pad, false, fixes::gearscroll::Reload});
+        add({"Controls", L"Gear", L"ControllerPrev", "Controller: previous gear",
+             "Button that picks the previous gear during gameplay.", K::Choice, 0, 0, 0, nullptr, L"DPadLeft", pad,
+             false, fixes::gearscroll::Reload});
+    }
 
     // ---- HUD
     add({"HUD", L"HUD", L"HideAll", "Hide the whole HUD", "Menus and important pop-ups stay visible.", K::Bool, 0, 0, 0, nullptr,
