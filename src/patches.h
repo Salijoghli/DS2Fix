@@ -44,6 +44,22 @@ inline constexpr PatchSpec kVideoEndCheck{
     "introvideos.endCheck", "48 8B 8B 90 00 00 00 8B 41 08 39 41 0C 72 09 48 8B 03 48 8B CB FF 50 30", 0, 0x74391D,
     0x0F};
 
-inline constexpr std::array kAll{kWorldMapZoom, kDmgAddResult, kDmgAttachDigit, kDmgParent, kDmgEvict, kDmgValue, kGameTick,
-                                 kVideoEndCheck};
+// FOV: World::GetFOV(World*) -> float vertical degrees. Every FOV consumer (render projection, culling
+// frustum, picking) reads it. Inline hook.
+inline constexpr PatchSpec kWorldGetFov{
+    "fov.WorldGetFov", "48 8B 89 D8 01 00 00 48 85 C9 74 0A 48 8B 01 48 FF A0 98 00 00 00 F3 0F 10 05 ?? ?? ?? ?? C3",
+    0, 0x11CB58, 0};
+// FOV: references to the cinematic camera-state class globals inside World::GetNear (0x14011FEA8), which uses
+// the same IsA checks to tell cinematics apart. Not hooked; the rip-relative operand gives the global.
+inline constexpr PatchSpec kAttachObjectCamClassRef{
+    "fov.AttachObjectCameraStateRef",
+    "48 8B 15 ?? ?? ?? ?? 48 8B C8 41 FF 50 20 84 C0 74 1B 48 8B 87 80 00 00 00 48 85 C0 74 0A F3 0F 10 B0 90 00 00 00",
+    0, 0x11FEF7, 0};
+inline constexpr PatchSpec kAnimCamClassRef{
+    "fov.AnimCameraStateRef", "48 8B 15 ?? ?? ?? ?? 48 8B C8 41 FF 50 20 84 C0 74 1E 80 BF 65 01 00 00 00", 0,
+    0x11FF30, 0};
+
+inline constexpr std::array kAll{kWorldMapZoom, kDmgAddResult,  kDmgAttachDigit,          kDmgParent,
+                                 kDmgEvict,     kDmgValue,      kGameTick,                kVideoEndCheck,
+                                 kWorldGetFov,  kAttachObjectCamClassRef, kAnimCamClassRef};
 }  // namespace patches
