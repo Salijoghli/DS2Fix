@@ -13,6 +13,7 @@
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
 #include "fixes/radialmenu.h"
+#include "fixes/shadows.h"
 #include "fixes/gearscroll.h"
 #include "fixes/menuscroll.h"
 #include "fixes/waypoint.h"
@@ -41,6 +42,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::radialmenu::Install();
     fixes::gearscroll::Install();
     fixes::menuscroll::Install();
+    fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
     return 0;
 }
 
@@ -56,6 +58,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         // installed here, synchronously. They only rewrite pointers, which is safe under the loader lock.
         fixes::borderless::Install();      // window hooks; asks d3d9hook for a windowed device
         d3d9hook::InstallEarly();          // Direct3DCreate9 -> CreateDevice/Reset/Present
+        // The shadow maps are created right after the device, possibly before InitHooks gets to it.
+        d3d9hook::SetBeforeCreateDevice(&fixes::shadows::Install);
         input::InstallEarly();             // XInput; DirectInput is wrapped by the dinput8 proxy
         menu::InstallEarly();              // overlay draws at Present
         fixes::introvideos::InstallEarly();
