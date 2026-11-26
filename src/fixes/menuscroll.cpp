@@ -27,13 +27,20 @@
 #include "fixes/worldmap.h"
 #include "input.h"
 #include "log.h"
+#include "timing.h"
 
 namespace fixes::menuscroll {
 namespace {
+// Each half of a press (key down, then key up before the next press) lasts at least one frame and at least this
+// long: one frame each at 60 fps as before, a few frames at 144-240 fps so the game can't miss either half.
+constexpr double kPhaseSeconds = 0.015;
+
 long g_lastWheel = 0;  // game thread
 int g_pending = 0;     // queued presses: + = Up, - = Down (game thread)
 std::atomic<int> g_keyNotches{0};  // W / S presses from the window thread
 WORD g_heldScan = 0;   // arrow currently held down by us (0 = none)
+timing::Sustain g_phase;  // how long the current half (down, or up after a release) has lasted
+bool g_inPhase = false;   // a press or its release gap is running
 
 // Right stick up/down on the first controller as notches. Reads XInput directly (the game's own reads are
 // unchanged); a disconnected controller is only re-checked every 2 s, since polling an empty slot is slow.
@@ -43,10 +50,10 @@ int PadNotches() {
         HMODULE m = LoadLibraryW(L"xinput1_3.dll");
         return m ? reinterpret_cast<GetState_t>(GetProcAddress(m, MAKEINTRESOURCEA(2))) : nullptr;
     }();
-    static ULONGLONG retryAt = 0, nextRepeat = 0;
+    static uint64_t retryAt = 0, nextRepeat = 0;
     static int held = 0;  // -1 / 0 / +1
     if (!getState) return 0;
-    ULONGLONG now = GetTickCount64();
+    uint64_t now = timing::Ms();  // GetTickCount64's 15.6 ms steps would make the 70 ms repeat uneven
     if (now < retryAt) return 0;
     XINPUT_STATE st = {};
     if (getState(0, &st) != ERROR_SUCCESS) {
@@ -79,6 +86,12 @@ void SendArrow(WORD scan, bool up) {
     SendInput(1, &in, sizeof(INPUT));
 }
 
+void StartPhase(double now) {
+    g_phase.Reset();
+    g_phase.Update(true, now, 2, kPhaseSeconds);  // this frame is the phase's first
+    g_inPhase = true;
+}
+
 bool MenuOpen() {
     if (input::Blocked() || radialmenu::Open() || worldmap::IsOpen()) return false;
     return framelimiter::Paused() || !hud::ActiveGearRoot();
@@ -92,9 +105,13 @@ void OnKey(RAWKEYBOARD& k) {
     g_keyNotches += k.VKey == 'W' ? 1 : -1;
 }
 
-// Game thread, start of every frame. One press per two frames: down this frame, up the next (the game reads key
-// state once per frame and would miss a press and release that arrive together).
+// Game thread, start of every frame. A press is held down for a while, then released, and the next one waits a while
+// after the release (the game reads key state once per frame and would miss a press and release that arrive
+// together, or a release and the next press). "A while" = at least one frame and kPhaseSeconds: counting frames
+// alone made a press only ~4 ms long at 240 fps.
 void OnTick() {
+    double now = timing::Seconds();
+    bool phaseDone = !g_inPhase || g_phase.Update(true, now, 2, kPhaseSeconds);
     long wheel = input::WheelTotal();
     long dw = wheel - g_lastWheel;
     int notches = PadNotches() + g_keyNotches.exchange(0);
@@ -105,15 +122,19 @@ void OnTick() {
     bool menu = MenuOpen();
     if (menu) g_pending += notches;
     else g_pending = 0;
+    if (!phaseDone) return;
+    g_inPhase = false;
     if (g_heldScan) {
         SendArrow(g_heldScan, true);
         g_heldScan = 0;
+        StartPhase(now);  // the gap before the next press
         return;
     }
     if (!menu || g_pending == 0) return;
     g_heldScan = g_pending > 0 ? 0x48 : 0x50;  // Up / Down
     g_pending += g_pending > 0 ? -1 : 1;
     SendArrow(g_heldScan, false);
+    StartPhase(now);
 }
 }  // namespace
 
