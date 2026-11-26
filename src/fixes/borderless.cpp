@@ -1,20 +1,20 @@
 // Borderless fullscreen.
 //
-// The game creates its window with CreateWindowExA and changes its style with SetWindowLongA /
-// SetWindowLongPtrW / SetWindowPos. The renderer loads dxgi.dll at runtime and gets CreateDXGIFactory1 via
-// GetProcAddress (0x140D6C7DE), then creates its swap chain through IDXGIFactory::CreateSwapChain.
+// The game renders with Direct3D 9: the renderer calls Direct3DCreate9 (0x14074E2E1) and fills
+// D3DPRESENT_PARAMETERS with Windowed = !fullscreen option. (dxgi.dll / d3d11.dll are only used to query the
+// adapter.) It creates its window with CreateWindowExA and changes the style with SetWindowLongA /
+// SetWindowLongPtrW / SetWindowPos.
 //
 // We hook those imports:
-//   - the main window always gets a popup style (no frame) and covers the whole monitor, never topmost
-//   - CreateDXGIFactory(1) is wrapped so CreateSwapChain always creates a windowed swap chain
-//   - IDXGISwapChain::SetFullscreenState / ResizeTarget become no-ops, and Alt+Enter is disabled
-// The game's resolution setting becomes the render resolution; Windows scales it to the monitor.
+//   - the main window always gets a popup style (no frame), covers its whole monitor and is never topmost
+//   - Direct3DCreate9 is wrapped so IDirect3D9::CreateDevice and IDirect3DDevice9::Reset always use
+//     Windowed = TRUE, i.e. the device never takes exclusive fullscreen
+// The game's resolution setting becomes the back buffer size; Present scales it to the window.
 
 #include "fixes/borderless.h"
 
 #include <windows.h>
-#include <dxgi1_2.h>
-#include <cstring>
+#include <d3d9.h>
 
 #include "config.h"
 #include "fixes/borderless_style.h"
@@ -27,27 +27,24 @@ using CreateWindowExA_t = HWND(WINAPI*)(DWORD, LPCSTR, LPCSTR, DWORD, int, int, 
 using SetWindowLongA_t = LONG(WINAPI*)(HWND, int, LONG);
 using SetWindowLongPtrW_t = LONG_PTR(WINAPI*)(HWND, int, LONG_PTR);
 using SetWindowPos_t = BOOL(WINAPI*)(HWND, HWND, int, int, int, int, UINT);
-using GetProcAddress_t = FARPROC(WINAPI*)(HMODULE, LPCSTR);
-using CreateDXGIFactory_t = HRESULT(WINAPI*)(REFIID, void**);
-using CreateSwapChain_t = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory*, IUnknown*, DXGI_SWAP_CHAIN_DESC*, IDXGISwapChain**);
-using SetFullscreenState_t = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, BOOL, IDXGIOutput*);
-using ResizeTarget_t = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, const DXGI_MODE_DESC*);
+using Direct3DCreate9_t = IDirect3D9*(WINAPI*)(UINT);
+using CreateDevice_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*,
+                                                   IDirect3DDevice9**);
+using Reset_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
 
-// vtable slots (IUnknown 0-2, IDXGIObject 3-6, ...)
-constexpr int kFactoryCreateSwapChain = 10;
-constexpr int kSwapChainSetFullscreenState = 10;
-constexpr int kSwapChainResizeTarget = 14;
+// vtable slots
+constexpr int kD3D9CreateDevice = 16;  // IDirect3D9
+constexpr int kDeviceReset = 16;       // IDirect3DDevice9
 
 CreateWindowExA_t g_CreateWindowExA;
 SetWindowLongA_t g_SetWindowLongA;
 SetWindowLongPtrW_t g_SetWindowLongPtrW;
 SetWindowPos_t g_SetWindowPos;
-GetProcAddress_t g_GetProcAddress;
-CreateDXGIFactory_t g_CreateDXGIFactory;
-CreateDXGIFactory_t g_CreateDXGIFactory1;
+Direct3DCreate9_t g_Direct3DCreate9;
+CreateDevice_t g_CreateDevice;
+Reset_t g_Reset;
 
 HWND g_window = nullptr;
-bool g_verbose = false;  // [Borderless] DiagnosticLog
 
 RECT MonitorRect(HWND hwnd, POINT fallback) {
     HMONITOR mon = hwnd ? MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY)
@@ -62,10 +59,11 @@ void FitToMonitor(HWND hwnd) {
     g_SetWindowPos(hwnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOACTIVATE);
 }
 
+// Replaces one vtable entry; returns the original, or nullptr if it was already ours.
 void* SwapVtable(void* object, int slot, void* replacement) {
     void** vtbl = *reinterpret_cast<void***>(object);
     void* original = vtbl[slot];
-    if (original == replacement) return nullptr;  // already hooked
+    if (original == replacement) return nullptr;
     DWORD old;
     VirtualProtect(&vtbl[slot], sizeof(void*), PAGE_READWRITE, &old);
     vtbl[slot] = replacement;
@@ -125,183 +123,48 @@ BOOL WINAPI HookSetWindowPos(HWND hwnd, HWND after, int x, int y, int cx, int cy
     return g_SetWindowPos(hwnd, after, x, y, cx, cy, flags);
 }
 
-// ---- DXGI ----
+// ---- Direct3D 9 ----
 
-HRESULT STDMETHODCALLTYPE HookSetFullscreenState(IDXGISwapChain*, BOOL fullscreen, IDXGIOutput*) {
-    static bool logged = false;
-    if (fullscreen && !logged) {
-        logged = true;
-        logger::Info("Borderless: ignored request for exclusive fullscreen");
-    }
-    return S_OK;
+// Returns true if the game asked for exclusive fullscreen.
+bool MakeWindowed(D3DPRESENT_PARAMETERS* pp) {
+    bool wasFullscreen = !pp->Windowed;
+    pp->Windowed = TRUE;
+    pp->FullScreen_RefreshRateInHz = 0;  // must be 0 when windowed
+    return wasFullscreen;
 }
 
-HRESULT STDMETHODCALLTYPE HookResizeTarget(IDXGISwapChain*, const DXGI_MODE_DESC*) {
-    if (g_window) FitToMonitor(g_window);
-    return S_OK;
-}
-
-// Different factory objects can have different vtables, so originals are remembered per vtable.
-struct VtblOriginal {
-    void** vtbl;
-    void* original;
-};
-VtblOriginal g_createSwapChain[8];
-VtblOriginal g_createSwapChainForHwnd[8];
-
-void* OriginalFor(VtblOriginal (&table)[8], void* object) {
-    void** vtbl = *reinterpret_cast<void***>(object);
-    for (auto& e : table)
-        if (e.vtbl == vtbl) return e.original;
-    return nullptr;
-}
-
-// Hooks `slot` on the object's vtable once and remembers the original for that vtable.
-bool HookSlot(VtblOriginal (&table)[8], void* object, int slot, void* replacement) {
-    void** vtbl = *reinterpret_cast<void***>(object);
-    for (auto& e : table)
-        if (e.vtbl == vtbl) return false;  // already hooked
-    for (auto& e : table) {
-        if (e.vtbl) continue;
-        void* orig = SwapVtable(object, slot, replacement);
-        if (!orig) return false;
-        e = {vtbl, orig};
-        return true;
-    }
-    return false;
-}
-
-void AfterSwapChainCreated(IDXGIFactory* factory, IDXGISwapChain* swap, HWND hwnd) {
-    SwapVtable(swap, kSwapChainSetFullscreenState, reinterpret_cast<void*>(&HookSetFullscreenState));
-    SwapVtable(swap, kSwapChainResizeTarget, reinterpret_cast<void*>(&HookResizeTarget));
-    factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
-    if (hwnd == g_window && g_window) FitToMonitor(g_window);
-}
-
-HRESULT STDMETHODCALLTYPE HookCreateSwapChain(IDXGIFactory* factory, IUnknown* device, DXGI_SWAP_CHAIN_DESC* desc,
-                                              IDXGISwapChain** out) {
-    auto original = reinterpret_cast<CreateSwapChain_t>(OriginalFor(g_createSwapChain, factory));
-    if (!original) return E_FAIL;  // can't happen: we only install on vtables we recorded
-    DXGI_SWAP_CHAIN_DESC d = *desc;
-    d.Windowed = TRUE;
-    d.Flags &= ~DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
-    HRESULT hr = original(factory, device, &d, out);
-    if (FAILED(hr) || !*out) {
-        logger::Info("Borderless: CreateSwapChain failed ({:#x})", static_cast<uint32_t>(hr));
-        return hr;
-    }
-    AfterSwapChainCreated(factory, *out, d.OutputWindow);
-    logger::Info("Borderless: windowed swap chain {}x{} (game asked for {})", d.BufferDesc.Width, d.BufferDesc.Height,
-                 desc->Windowed ? "windowed" : "fullscreen");
+HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* pp) {
+    bool fs = pp && MakeWindowed(pp);
+    HRESULT hr = g_Reset(device, pp);
+    if (pp)
+        logger::Info("Borderless: device reset {}x{} windowed (game asked for {}) -> {:#x}", pp->BackBufferWidth,
+                     pp->BackBufferHeight, fs ? "fullscreen" : "windowed", static_cast<uint32_t>(hr));
+    if (SUCCEEDED(hr) && g_window) FitToMonitor(g_window);
     return hr;
 }
 
-using CreateSwapChainForHwnd_t = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnknown*, HWND, const DXGI_SWAP_CHAIN_DESC1*,
-                                                             const DXGI_SWAP_CHAIN_FULLSCREEN_DESC*, IDXGIOutput*,
-                                                             IDXGISwapChain1**);
-constexpr int kFactory2CreateSwapChainForHwnd = 15;
-
-HRESULT STDMETHODCALLTYPE HookCreateSwapChainForHwnd(IDXGIFactory2* factory, IUnknown* device, HWND hwnd,
-                                                     const DXGI_SWAP_CHAIN_DESC1* desc,
-                                                     const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fs, IDXGIOutput* output,
-                                                     IDXGISwapChain1** out) {
-    auto original = reinterpret_cast<CreateSwapChainForHwnd_t>(OriginalFor(g_createSwapChainForHwnd, factory));
-    if (!original) return E_FAIL;
-    DXGI_SWAP_CHAIN_DESC1 d = *desc;
-    d.Flags &= ~DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
-    bool askedFullscreen = fs && !fs->Windowed;
-    HRESULT hr = original(factory, device, hwnd, &d, nullptr /* windowed */, output, out);
-    if (FAILED(hr) || !*out) {
-        logger::Info("Borderless: CreateSwapChainForHwnd failed ({:#x})", static_cast<uint32_t>(hr));
-        return hr;
+HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEVTYPE type, HWND focus, DWORD flags,
+                                           D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** out) {
+    bool fs = pp && MakeWindowed(pp);
+    HRESULT hr = g_CreateDevice(d3d, adapter, type, focus, flags, pp, out);
+    if (pp)
+        logger::Info("Borderless: device created {}x{} windowed (game asked for {}) -> {:#x}", pp->BackBufferWidth,
+                     pp->BackBufferHeight, fs ? "fullscreen" : "windowed", static_cast<uint32_t>(hr));
+    if (SUCCEEDED(hr) && out && *out) {
+        if (auto o = SwapVtable(*out, kDeviceReset, reinterpret_cast<void*>(&HookReset)))
+            g_Reset = reinterpret_cast<Reset_t>(o);
+        if (g_window) FitToMonitor(g_window);
     }
-    AfterSwapChainCreated(factory, *out, hwnd);
-    logger::Info("Borderless: windowed swap chain (ForHwnd) {}x{} (game asked for {})", d.Width, d.Height,
-                 askedFullscreen ? "fullscreen" : "windowed");
     return hr;
 }
 
-void HookFactory(void* factory, const char* source) {
-    bool a = HookSlot(g_createSwapChain, factory, kFactoryCreateSwapChain, reinterpret_cast<void*>(&HookCreateSwapChain));
-    bool b = false;
-    IDXGIFactory2* f2 = nullptr;
-    if (SUCCEEDED(static_cast<IUnknown*>(factory)->QueryInterface(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(&f2))) && f2) {
-        b = HookSlot(g_createSwapChainForHwnd, f2, kFactory2CreateSwapChainForHwnd,
-                     reinterpret_cast<void*>(&HookCreateSwapChainForHwnd));
-        f2->Release();
+IDirect3D9* WINAPI HookDirect3DCreate9(UINT sdk) {
+    IDirect3D9* d3d = g_Direct3DCreate9(sdk);
+    if (d3d) {
+        if (auto o = SwapVtable(d3d, kD3D9CreateDevice, reinterpret_cast<void*>(&HookCreateDevice)))
+            g_CreateDevice = reinterpret_cast<CreateDevice_t>(o);
     }
-    logger::Info("Borderless: factory from {} {}", source, a || b ? "hooked" : "already hooked");
-}
-
-HRESULT WINAPI HookCreateDXGIFactory(REFIID riid, void** out) {
-    HRESULT hr = g_CreateDXGIFactory(riid, out);
-    if (SUCCEEDED(hr) && *out) HookFactory(*out, "CreateDXGIFactory");
-    return hr;
-}
-
-HRESULT WINAPI HookCreateDXGIFactory1(REFIID riid, void** out) {
-    HRESULT hr = g_CreateDXGIFactory1(riid, out);
-    if (SUCCEEDED(hr) && *out) HookFactory(*out, "CreateDXGIFactory1");
-    return hr;
-}
-
-// The swap chain is normally created on the factory that owns the D3D11 device (device -> adapter -> parent),
-// not the one from CreateDXGIFactory1 (which the game uses to enumerate adapters), so hook that one too.
-using D3D11CreateDevice_t = HRESULT(WINAPI*)(IDXGIAdapter*, UINT, HMODULE, UINT, const void*, UINT, UINT, IUnknown**,
-                                            void*, IUnknown**);
-D3D11CreateDevice_t g_D3D11CreateDevice;
-
-HRESULT WINAPI HookD3D11CreateDevice(IDXGIAdapter* adapter, UINT driver, HMODULE sw, UINT flags, const void* levels,
-                                     UINT numLevels, UINT sdk, IUnknown** device, void* level, IUnknown** context) {
-    HRESULT hr = g_D3D11CreateDevice(adapter, driver, sw, flags, levels, numLevels, sdk, device, level, context);
-    if (g_verbose)
-        logger::Info("Borderless[diag]: D3D11CreateDevice(adapter={}, driver={}) -> {:#x}, device={}", adapter ? "set" : "null",
-                     driver, static_cast<uint32_t>(hr), device && *device ? "yes" : "no");
-    if (FAILED(hr) || !device || !*device) return hr;
-    IDXGIDevice* dxgiDevice = nullptr;
-    IDXGIAdapter* devAdapter = nullptr;
-    IDXGIFactory* factory = nullptr;
-    if (SUCCEEDED((*device)->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgiDevice))) &&
-        SUCCEEDED(dxgiDevice->GetAdapter(&devAdapter)) &&
-        SUCCEEDED(devAdapter->GetParent(__uuidof(IDXGIFactory), reinterpret_cast<void**>(&factory)))) {
-        HookFactory(factory, "D3D11 device");
-    } else {
-        logger::Write("Borderless: could not get the D3D11 device's DXGI factory");
-    }
-    if (factory) factory->Release();
-    if (devAdapter) devAdapter->Release();
-    if (dxgiDevice) dxgiDevice->Release();
-    return hr;
-}
-
-FARPROC WINAPI HookGetProcAddress(HMODULE mod, LPCSTR name) {
-    FARPROC p = g_GetProcAddress(mod, name);
-    static int logged = 0;
-    if (g_verbose && logged < 200) {
-        ++logged;
-        char modName[MAX_PATH] = "?";
-        GetModuleFileNameA(mod, modName, MAX_PATH);
-        const char* base = std::strrchr(modName, '\\');
-        if (IS_INTRESOURCE(name))
-            logger::Info("Borderless[diag]: GetProcAddress({}, #{}) -> {}", base ? base + 1 : modName,
-                         reinterpret_cast<uintptr_t>(name), p ? "ok" : "null");
-        else
-            logger::Info("Borderless[diag]: GetProcAddress({}, {}) -> {}", base ? base + 1 : modName, name, p ? "ok" : "null");
-    }
-    if (!p || IS_INTRESOURCE(name)) return p;  // ordinal lookup
-    if (std::strcmp(name, "CreateDXGIFactory1") == 0) {
-        g_CreateDXGIFactory1 = reinterpret_cast<CreateDXGIFactory_t>(p);
-        return reinterpret_cast<FARPROC>(&HookCreateDXGIFactory1);
-    }
-    if (std::strcmp(name, "CreateDXGIFactory") == 0) {
-        g_CreateDXGIFactory = reinterpret_cast<CreateDXGIFactory_t>(p);
-        return reinterpret_cast<FARPROC>(&HookCreateDXGIFactory);
-    }
-    if (std::strcmp(name, "D3D11CreateDevice") == 0) {
-        g_D3D11CreateDevice = reinterpret_cast<D3D11CreateDevice_t>(p);
-        return reinterpret_cast<FARPROC>(&HookD3D11CreateDevice);
-    }
-    return p;
+    return d3d;
 }
 
 template <class T>
@@ -317,12 +180,11 @@ void Install() {
         logger::Info("Borderless: disabled in ini");
         return;
     }
-    g_verbose = config::GetBool(L"Borderless", L"DiagnosticLog", false);
     bool ok = HookImport("USER32.dll", "CreateWindowExA", &HookCreateWindowExA, g_CreateWindowExA);
     ok &= HookImport("USER32.dll", "SetWindowLongA", &HookSetWindowLongA, g_SetWindowLongA);
     ok &= HookImport("USER32.dll", "SetWindowLongPtrW", &HookSetWindowLongPtrW, g_SetWindowLongPtrW);
     ok &= HookImport("USER32.dll", "SetWindowPos", &HookSetWindowPos, g_SetWindowPos);
-    ok &= HookImport("KERNEL32.dll", "GetProcAddress", &HookGetProcAddress, g_GetProcAddress);
+    ok &= HookImport("d3d9.dll", "Direct3DCreate9", &HookDirect3DCreate9, g_Direct3DCreate9);
     logger::Write(ok ? "Borderless: installed" : "Borderless: installed with missing imports (see above)");
 }
 }  // namespace fixes::borderless
