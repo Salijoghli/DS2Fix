@@ -47,6 +47,7 @@ CreateDXGIFactory_t g_CreateDXGIFactory;
 CreateDXGIFactory_t g_CreateDXGIFactory1;
 
 HWND g_window = nullptr;
+bool g_verbose = false;  // [Borderless] DiagnosticLog
 
 RECT MonitorRect(HWND hwnd, POINT fallback) {
     HMONITOR mon = hwnd ? MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY)
@@ -253,6 +254,9 @@ D3D11CreateDevice_t g_D3D11CreateDevice;
 HRESULT WINAPI HookD3D11CreateDevice(IDXGIAdapter* adapter, UINT driver, HMODULE sw, UINT flags, const void* levels,
                                      UINT numLevels, UINT sdk, IUnknown** device, void* level, IUnknown** context) {
     HRESULT hr = g_D3D11CreateDevice(adapter, driver, sw, flags, levels, numLevels, sdk, device, level, context);
+    if (g_verbose)
+        logger::Info("Borderless[diag]: D3D11CreateDevice(adapter={}, driver={}) -> {:#x}, device={}", adapter ? "set" : "null",
+                     driver, static_cast<uint32_t>(hr), device && *device ? "yes" : "no");
     if (FAILED(hr) || !device || !*device) return hr;
     IDXGIDevice* dxgiDevice = nullptr;
     IDXGIAdapter* devAdapter = nullptr;
@@ -272,6 +276,18 @@ HRESULT WINAPI HookD3D11CreateDevice(IDXGIAdapter* adapter, UINT driver, HMODULE
 
 FARPROC WINAPI HookGetProcAddress(HMODULE mod, LPCSTR name) {
     FARPROC p = g_GetProcAddress(mod, name);
+    static int logged = 0;
+    if (g_verbose && logged < 200) {
+        ++logged;
+        char modName[MAX_PATH] = "?";
+        GetModuleFileNameA(mod, modName, MAX_PATH);
+        const char* base = std::strrchr(modName, '\\');
+        if (IS_INTRESOURCE(name))
+            logger::Info("Borderless[diag]: GetProcAddress({}, #{}) -> {}", base ? base + 1 : modName,
+                         reinterpret_cast<uintptr_t>(name), p ? "ok" : "null");
+        else
+            logger::Info("Borderless[diag]: GetProcAddress({}, {}) -> {}", base ? base + 1 : modName, name, p ? "ok" : "null");
+    }
     if (!p || IS_INTRESOURCE(name)) return p;  // ordinal lookup
     if (std::strcmp(name, "CreateDXGIFactory1") == 0) {
         g_CreateDXGIFactory1 = reinterpret_cast<CreateDXGIFactory_t>(p);
@@ -301,6 +317,7 @@ void Install() {
         logger::Info("Borderless: disabled in ini");
         return;
     }
+    g_verbose = config::GetBool(L"Borderless", L"DiagnosticLog", false);
     bool ok = HookImport("USER32.dll", "CreateWindowExA", &HookCreateWindowExA, g_CreateWindowExA);
     ok &= HookImport("USER32.dll", "SetWindowLongA", &HookSetWindowLongA, g_SetWindowLongA);
     ok &= HookImport("USER32.dll", "SetWindowLongPtrW", &HookSetWindowLongPtrW, g_SetWindowLongPtrW);
