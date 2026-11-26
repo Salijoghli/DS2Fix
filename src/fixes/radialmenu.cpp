@@ -56,7 +56,11 @@ std::atomic<int64_t> g_mouseAt{0};      // GetTickCount64 of the last mouse move
 bool g_selfCall = false;                // game thread: our own Invoke
 bool g_tabRemap = false;                // window thread
 
+}  // namespace
+
 bool Open() { return g_initSeen && framelimiter::Paused(); }
+
+namespace {
 
 bool __fastcall InvokeDetour(void* root, const char* path, GfxValue* result, const GfxValue* args, unsigned n) {
     if (path && !g_selfCall) {
@@ -192,7 +196,7 @@ void Install() {
         logger::Info("RadialMenu: failed to hook {:#x}", at);
         return;
     }
-    framelimiter::SetTickListener(OnTick);
+    framelimiter::AddTickListener(OnTick);
     input::SetKeyFilter(OnKey);
     logger::Write("RadialMenu: installed (free mouse, Tab closes)");
 }

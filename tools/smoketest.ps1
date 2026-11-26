@@ -45,6 +45,7 @@ $required = @(
     'FrameLimiter: loading -> gameplay',
     'IntroVideos: installed',
     'RadialMenu: installed',
+    'GearScroll: installed',
     'FOV: ',
     'HUD: hooked at'
 ) + $Expect
