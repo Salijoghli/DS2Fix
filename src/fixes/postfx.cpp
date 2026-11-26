@@ -1,23 +1,34 @@
 // Post-processing options.
 //
-// The game's D3D9 renderer runs its post chain in one function (0x140D68330, renderer vtable 0x1412D6438 slot
-// 0x13), gated by a bit field at renderer+0x24. The engine bits come from Renderer/* config values and level
-// scripts, refreshed every frame (0x1409E75A0, from Game::Tick). DS2Fix changes values at the point the game
-// reads them, every frame, so all options apply live and the defaults change nothing:
+// The exe contains two renderers: Direct3D 11 (code around 0x140D4xxxx-0x140D7xxxx, never created on PC) and
+// the Direct3D 9 one the game actually uses (renderer vtable 0x1415DE3D0, a View subclass). All hooks below are in
+// the D3D9 renderer. Its post chain is one function (0x14076BD74), gated by a bit field at renderer+0x24 that is
+// refreshed every frame from Renderer/* config values and level scripts (0x1409E75A0, from Game::Tick). DS2Fix
+// changes values at the point the game reads them, every frame, so all options apply live and the defaults
+// change nothing:
 //
-//   Depth of field  The DoF pass (0x140D5F8A4) builds BlurParams = {BlurStart, 1/BlurRange, MaxBlur, 1} from the
+//   Depth of field  The DoF pass (0x14076943C) builds BlurParams = {BlurStart, 1/BlurRange, MaxBlur, 1} from the
 //                   renderer copy of the level/camera DepthOfFieldDesc (+0x624/+0x628/+0x62C, written each frame
 //                   by 0x14011C764). We scale MaxBlur; 0 = sharp. The same pass also applies colour grading, so
 //                   the pass itself is never skipped.
 //   Colour grading  The DoF pass uses its CLUT materials when bit 5 (Renderer/CLUT) is set and a CLUT is loaded;
 //                   clearing the bit in the pass picks the plain DoF material (no colour lookup).
-//   God rays        Bit 0x12 in the post chain gates the ray pass (0x140D610CC) and the ray composite.
-//   Heat haze       Bit 0xB gates the distortion composite (0x140D5DB60): heat haze and other refraction effects.
-//   Bloom           The HDR final pass (0x140D79234) copies the bloom scale (HDR object +0x38) into the
-//                   g_fBloomScale shader parameter every frame, on both the tone-mapped and plain paths.
+//   God rays        Bit 0x12 in the post chain gates the ray pass (0x140768538) and the ray composite.
+//   Heat haze       Bit 0xB gates the distortion composite (0x14076A620): heat haze and other refraction effects.
+//   Bloom           The HDR final pass (0x14077A8C0) passes the bloom scale (HDR object +0x38) to the pixel shader
+//                   (c6) every frame.
+//   Sharpen         Not used by the D3D9 renderer. DS2Fix's own contrast-adaptive sharpen (CAS), run right after the
+//                   post chain returns, on the render target it left bound, so the HUD (drawn later) isn't
+//                   sharpened. If that never works (other thread, unexpected target format), it runs on the back
+//                   buffer at Present instead, HUD included, and the log says so.
 //   Film grain      Not in the game (its NoiseTexture is the SSAO rotation noise). DS2Fix draws its own: a tiling
 //                   random texture over the frame at Present, modulate-2x blended, offset randomly every frame.
-//                   Fixed function only, all device state saved and restored with a state block.
+//
+// Our passes save and restore all device state with a state block (plus render target, depth surface and stream
+// 0, which state blocks don't cover), so the engine's own state cache stays valid.
+//
+// Motion blur: the D3D9 renderer sets up MotionBlur/CameraBlur materials but never renders them, and DS2Fix can't
+// reach the scene depth (an engine-owned colour target, no readable depth surface), so it isn't offered.
 
 #include "fixes/postfx.h"
 
@@ -36,49 +47,255 @@
 #include "memory.h"
 #include "patches.h"
 
+#include "fixes/shaders/sharpen_ps.h"
+
 namespace fixes::postfx {
 namespace {
 constexpr const wchar_t* kSection = L"PostFX";
 
 std::atomic<float> g_dof{1.0f};
 std::atomic<float> g_bloom{1.0f};
-std::atomic<float> g_grain{0.0f};  // 0..1
+std::atomic<float> g_grain{0.0f};    // 0..1
+std::atomic<float> g_sharpen{0.0f};  // 0..1
 std::atomic<bool> g_clut{true};
 std::atomic<bool> g_godRays{true};
 std::atomic<bool> g_heatHaze{true};
 
-SafetyHookMid g_dofHook, g_clutHook, g_godRaysHook, g_distortionHook, g_bloomToneHook, g_bloomFinalHook;
+SafetyHookMid g_dofHook, g_clutHook, g_godRaysHook, g_distortionHook, g_bloomHook;
+SafetyHookInline g_chainHook;
 
 // ---- engine hooks (render thread)
 
-// At 0x140D5F9FD: xmm1 = MaxBlur, stored into BlurParams.z a few instructions later.
+// At 0x140769677: xmm1 = MaxBlur, stored into BlurParams.z a few instructions later.
 void OnDofBlur(safetyhook::Context& ctx) {
     float k = g_dof.load(std::memory_order_relaxed);
     if (k != 1.0f) ctx.xmm1.f32[0] *= k;
 }
-// At 0x140D5FA37 `shr eax, 5`: eax = renderer flags, bit 5 = colour grading.
+// At 0x1407694E8 `shr eax, 5`: eax = renderer flags, bit 5 = colour grading.
 void OnClut(safetyhook::Context& ctx) {
     if (!g_clut.load(std::memory_order_relaxed)) ctx.rax &= ~uintptr_t{1u << 5};
 }
-// At 0x140D68390 `shr ecx, 0x12`: ecx = renderer flags, bit 0x12 = god rays.
+// At 0x14076BE22 `shr ecx, 0x12`: ecx = renderer flags, bit 0x12 = god rays.
 void OnGodRays(safetyhook::Context& ctx) {
     if (!g_godRays.load(std::memory_order_relaxed)) ctx.rcx &= ~uintptr_t{1u << 0x12};
 }
-// At 0x140D68447 `shr eax, 0xB`: eax = renderer flags, bit 0xB = distortion.
+// At 0x14076BF19 `shr eax, 0xB`: eax = renderer flags, bit 0xB = distortion.
 void OnDistortion(safetyhook::Context& ctx) {
     if (!g_heatHaze.load(std::memory_order_relaxed)) ctx.rax &= ~uintptr_t{1u << 0xB};
 }
-// Before `mov rax, [rdi+0x188]; movss [rax+0x20], xmm0`: xmm0 = bloom scale for this frame.
+// At 0x14077AA1D, after `movss xmm0, [rsi+0x38]`: xmm0 = bloom scale for this frame.
 void OnBloom(safetyhook::Context& ctx) {
     float k = g_bloom.load(std::memory_order_relaxed);
     if (k != 1.0f) ctx.xmm0.f32[0] *= k;
 }
 
-// ---- film grain (Present, render thread)
+// ---- shared D3D9 state (render thread)
+
+IDirect3DDevice9* g_device = nullptr;          // the game's device, seen at Present
+std::atomic<DWORD> g_renderThread{0};          // thread that calls Present
+IDirect3DStateBlock9* g_state = nullptr;       // released before Reset
+bool g_stateFailed = false;
+
+// Saves all device state on construction and restores it on destruction.
+class SavedState {
+public:
+    explicit SavedState(IDirect3DDevice9* dev) : dev_(dev) {
+        if (!g_state && !g_stateFailed && FAILED(dev->CreateStateBlock(D3DSBT_ALL, &g_state))) {
+            g_stateFailed = true;
+            logger::Write("PostFX: state block could not be created, DS2Fix post effects disabled");
+        }
+        if (!g_state) return;
+        g_state->Capture();
+        dev->GetRenderTarget(0, &rt_);
+        dev->GetDepthStencilSurface(&ds_);
+        dev->GetStreamSource(0, &vb_, &vbOffset_, &vbStride_);
+        ok_ = true;
+    }
+    ~SavedState() {
+        if (!ok_) return;
+        dev_->SetRenderTarget(0, rt_);
+        dev_->SetDepthStencilSurface(ds_);
+        dev_->SetStreamSource(0, vb_, vbOffset_, vbStride_);
+        g_state->Apply();  // after SetRenderTarget, which resets the viewport
+        if (rt_) rt_->Release();
+        if (ds_) ds_->Release();
+        if (vb_) vb_->Release();
+    }
+    bool ok() const { return ok_; }
+    SavedState(const SavedState&) = delete;
+    SavedState& operator=(const SavedState&) = delete;
+
+private:
+    IDirect3DDevice9* dev_;
+    IDirect3DSurface9* rt_ = nullptr;
+    IDirect3DSurface9* ds_ = nullptr;
+    IDirect3DVertexBuffer9* vb_ = nullptr;
+    UINT vbOffset_ = 0, vbStride_ = 0;
+    bool ok_ = false;
+};
+
+// Full-screen quad states shared by our passes: no depth, stencil, culling, fog or blending; RGB writes only.
+void CommonStates(IDirect3DDevice9* dev, IDirect3DSurface9* target) {
+    dev->SetRenderTarget(0, target);  // also resets the viewport to the whole target
+    dev->SetDepthStencilSurface(nullptr);
+    dev->SetVertexShader(nullptr);
+    dev->SetRenderState(D3DRS_ZENABLE, FALSE);
+    dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+    dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+    dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+    dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+    dev->SetRenderState(D3DRS_LIGHTING, FALSE);
+    dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
+    dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+    dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
+    dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+    dev->SetRenderState(D3DRS_FILLMODE, D3DFILL_SOLID);
+    dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+    dev->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+    dev->SetRenderState(D3DRS_COLORWRITEENABLE,
+                        D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
+}
+
+struct Vertex {
+    float x, y, z, rhw;
+    D3DCOLOR color;
+    float u, v;
+};
+
+void DrawQuad(IDirect3DDevice9* dev, float w, float h, D3DCOLOR c, float u0, float v0, float u1, float v1) {
+    Vertex v[4] = {{-0.5f, -0.5f, 0, 1, c, u0, v0},
+                   {w - 0.5f, -0.5f, 0, 1, c, u1, v0},
+                   {-0.5f, h - 0.5f, 0, 1, c, u0, v1},
+                   {w - 0.5f, h - 0.5f, 0, 1, c, u1, v1}};
+    dev->SetFVF(D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1);
+    dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(Vertex));
+}
+
+// Inside the game's scene BeginScene fails; outside (at Present) we need our own.
+template <class F>
+void InScene(IDirect3DDevice9* dev, F&& draw) {
+    bool began = SUCCEEDED(dev->BeginScene());
+    draw();
+    if (began) dev->EndScene();
+}
+
+// ---- sharpen
+
+IDirect3DPixelShader9* g_sharpenPS = nullptr;  // not a pool resource: survives Reset
+IDirect3DTexture9* g_copy = nullptr;           // default pool: released before Reset
+UINT g_copyW = 0, g_copyH = 0;
+D3DFORMAT g_copyFormat = D3DFMT_UNKNOWN;
+bool g_sharpenFailed = false;
+bool g_chainWorks = false;       // sharpened before the HUD at least once
+bool g_sharpenedThisFrame = false;
+bool g_loggedChainMode = false, g_loggedPresentMode = false, g_loggedSkip = false;
+
+bool SharpenableFormat(D3DFORMAT f) {
+    return f == D3DFMT_A8R8G8B8 || f == D3DFMT_X8R8G8B8 || f == D3DFMT_A2R10G10B10 || f == D3DFMT_A2B10G10R10;
+}
+
+void ReleaseCopy() {
+    if (g_copy) g_copy->Release();
+    g_copy = nullptr;
+    g_copyW = g_copyH = 0;
+}
+
+// Sharpens `target` in place (copy it, then draw the CAS pass from the copy back into it). Returns false if the
+// target isn't suitable.
+bool Sharpen(IDirect3DDevice9* dev, IDirect3DSurface9* target, float strength, bool beforeHud) {
+    D3DSURFACE_DESC desc;
+    if (FAILED(target->GetDesc(&desc)) || !SharpenableFormat(desc.Format)) return false;
+
+    if (!g_sharpenPS && FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(kSharpenPS), &g_sharpenPS))) {
+        g_sharpenFailed = true;
+        logger::Write("PostFX: sharpen shader could not be created, sharpening disabled");
+        return false;
+    }
+    if (!g_copy || g_copyW != desc.Width || g_copyH != desc.Height || g_copyFormat != desc.Format) {
+        ReleaseCopy();
+        if (FAILED(dev->CreateTexture(desc.Width, desc.Height, 1, D3DUSAGE_RENDERTARGET, desc.Format, D3DPOOL_DEFAULT,
+                                      &g_copy, nullptr))) {
+            logger::Info("PostFX: sharpen copy texture {}x{} format {} could not be created", desc.Width, desc.Height,
+                         static_cast<int>(desc.Format));
+            g_copy = nullptr;
+            return false;
+        }
+        g_copyW = desc.Width;
+        g_copyH = desc.Height;
+        g_copyFormat = desc.Format;
+    }
+    IDirect3DSurface9* copySurf = nullptr;
+    if (FAILED(g_copy->GetSurfaceLevel(0, &copySurf))) return false;
+    HRESULT hr = dev->StretchRect(target, nullptr, copySurf, nullptr, D3DTEXF_NONE);
+    copySurf->Release();
+    if (FAILED(hr)) return false;
+
+    {
+        SavedState saved(dev);
+        if (!saved.ok()) return false;
+        CommonStates(dev, target);
+        dev->SetPixelShader(g_sharpenPS);
+        dev->SetTexture(0, g_copy);
+        dev->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+        dev->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+        dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+        dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+        dev->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+        dev->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, FALSE);
+        float s = std::clamp(strength, 0.0f, 1.0f);
+        // CAS sharpness 0..1, faded in over the first 25% so low values are subtle.
+        float c0[4] = {1.0f / desc.Width, 1.0f / desc.Height, s, std::min(1.0f, s * 4.0f)};
+        dev->SetPixelShaderConstantF(0, c0, 1);
+        InScene(dev, [&] {
+            DrawQuad(dev, static_cast<float>(desc.Width), static_cast<float>(desc.Height), 0xFFFFFFFF, 0, 0, 1, 1);
+        });
+    }
+    if (!g_loggedChainMode && beforeHud) {
+        g_loggedChainMode = true;
+        logger::Info("PostFX: sharpening the 3D scene before the HUD ({}x{}, format {})", desc.Width, desc.Height,
+                     static_cast<int>(desc.Format));
+    }
+    if (!g_loggedPresentMode && !beforeHud) {
+        g_loggedPresentMode = true;
+        logger::Info("PostFX: sharpening at Present, the HUD is sharpened too ({}x{})", desc.Width, desc.Height);
+    }
+    return true;
+}
+
+// Detour for the post chain (0x14076BD74): run it, then sharpen the render target it leaves bound.
+void __fastcall PostChainDetour(void* renderer) {
+    g_chainHook.call(renderer);
+    float s = g_sharpen.load(std::memory_order_relaxed);
+    if (s <= 0.0f || g_sharpenFailed || g_sharpenedThisFrame) return;
+    IDirect3DDevice9* dev = g_device;
+    if (!dev || GetCurrentThreadId() != g_renderThread.load(std::memory_order_relaxed)) return;
+
+    IDirect3DSurface9* rt = nullptr;
+    IDirect3DSurface9* back = nullptr;
+    bool done = false;
+    if (SUCCEEDED(dev->GetRenderTarget(0, &rt)) && rt && SUCCEEDED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back))) {
+        D3DSURFACE_DESC rd, bd;
+        // Only a full-size target: smaller ones are render-to-texture views (reflections, previews).
+        if (SUCCEEDED(rt->GetDesc(&rd)) && SUCCEEDED(back->GetDesc(&bd)) && rd.Width == bd.Width && rd.Height == bd.Height)
+            done = Sharpen(dev, rt, s, true);
+        else if (!g_loggedSkip) {
+            g_loggedSkip = true;
+            logger::Info("PostFX: post chain ended on a {}x{} target (back buffer {}x{}), not sharpened there", rd.Width,
+                         rd.Height, bd.Width, bd.Height);
+        }
+    }
+    if (back) back->Release();
+    if (rt) rt->Release();
+    if (done) {
+        g_sharpenedThisFrame = true;
+        g_chainWorks = true;
+    }
+}
+
+// ---- film grain
 
 constexpr UINT kNoiseSize = 256;
 IDirect3DTexture9* g_noise = nullptr;  // managed pool: survives Reset
-IDirect3DStateBlock9* g_state = nullptr;  // released before Reset
 IDirect3DDevice9* g_noiseDevice = nullptr;
 bool g_grainFailed = false;
 bool g_grainLogged = false;
@@ -113,67 +330,27 @@ bool CreateNoise(IDirect3DDevice9* dev) {
     return true;
 }
 
-struct Vertex {
-    float x, y, z, rhw;
-    D3DCOLOR color;
-    float u, v;
-};
-
-void DrawGrain(IDirect3DDevice9* dev, float strength) {
+void DrawGrain(IDirect3DDevice9* dev, IDirect3DSurface9* back, float strength) {
     if (g_noiseDevice != dev) {  // first use, or a new device
         if (g_noise) g_noise->Release();
         g_noise = nullptr;
-        if (g_state) g_state->Release();
-        g_state = nullptr;
         if (!CreateNoise(dev)) {
             g_grainFailed = true;
             logger::Write("PostFX: film grain texture could not be created, grain disabled");
             return;
         }
     }
-    if (!g_state && FAILED(dev->CreateStateBlock(D3DSBT_ALL, &g_state))) {
-        g_grainFailed = true;
-        logger::Write("PostFX: film grain state block could not be created, grain disabled");
-        return;
-    }
-
-    IDirect3DSurface9* back = nullptr;
-    if (FAILED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) || !back) return;
     D3DSURFACE_DESC desc;
-    back->GetDesc(&desc);
+    if (FAILED(back->GetDesc(&desc))) return;
 
-    g_state->Capture();
-    IDirect3DSurface9* oldRt = nullptr;
-    IDirect3DSurface9* oldDs = nullptr;
-    IDirect3DVertexBuffer9* oldVb = nullptr;
-    UINT oldVbOffset = 0, oldVbStride = 0;
-    dev->GetRenderTarget(0, &oldRt);
-    dev->GetDepthStencilSurface(&oldDs);
-    dev->GetStreamSource(0, &oldVb, &oldVbOffset, &oldVbStride);
-
-    if (SUCCEEDED(dev->BeginScene())) {
-        dev->SetRenderTarget(0, back);  // also resets the viewport to the whole back buffer
-        dev->SetDepthStencilSurface(nullptr);
+    {
+        SavedState saved(dev);
+        if (!saved.ok()) return;
+        CommonStates(dev, back);
         dev->SetPixelShader(nullptr);
-        dev->SetVertexShader(nullptr);
-        dev->SetFVF(D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1);
-        dev->SetRenderState(D3DRS_ZENABLE, FALSE);
-        dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
-        dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
-        dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
-        dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
-        dev->SetRenderState(D3DRS_LIGHTING, FALSE);
-        dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
-        dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
-        dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
-        dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
-        dev->SetRenderState(D3DRS_FILLMODE, D3DFILL_SOLID);
         dev->SetRenderState(D3DRS_SHADEMODE, D3DSHADE_GOURAUD);
-        dev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN |
-                                                        D3DCOLORWRITEENABLE_BLUE);
         // Modulate 2x: out = 2 * src * dst, src = 0.5 + k * (noise - 0.5)  ->  dst * (1 + 2k * (noise - 0.5)).
         dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
-        dev->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
         dev->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
         dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_DESTCOLOR);
         dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR);
@@ -212,39 +389,43 @@ void DrawGrain(IDirect3DDevice9* dev, float strength) {
         float su = w / (kNoiseSize * cell), sv = h / (kNoiseSize * cell);
         float ou = static_cast<float>(Rand() % kNoiseSize) / kNoiseSize;
         float ov = static_cast<float>(Rand() % kNoiseSize) / kNoiseSize;
-        D3DCOLOR c = D3DCOLOR_ARGB(255, half, half, half);
-        Vertex v[4] = {{-0.5f, -0.5f, 0, 1, c, ou, ov},
-                       {w - 0.5f, -0.5f, 0, 1, c, ou + su, ov},
-                       {-0.5f, h - 0.5f, 0, 1, c, ou, ov + sv},
-                       {w - 0.5f, h - 0.5f, 0, 1, c, ou + su, ov + sv}};
-        dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(Vertex));
-        dev->EndScene();
+        InScene(dev, [&] { DrawQuad(dev, w, h, D3DCOLOR_ARGB(255, half, half, half), ou, ov, ou + su, ov + sv); });
     }
-
-    dev->SetRenderTarget(0, oldRt);
-    dev->SetDepthStencilSurface(oldDs);
-    dev->SetStreamSource(0, oldVb, oldVbOffset, oldVbStride);
-    g_state->Apply();  // after SetRenderTarget, which resets the viewport
-    if (oldRt) oldRt->Release();
-    if (oldDs) oldDs->Release();
-    if (oldVb) oldVb->Release();
-    back->Release();
-
     if (!g_grainLogged) {
         g_grainLogged = true;
         logger::Info("PostFX: film grain drawing at {}x{}", desc.Width, desc.Height);
     }
 }
 
+// ---- Present / Reset listeners
+
 void OnPresent(IDirect3DDevice9* dev) {
-    float s = g_grain.load(std::memory_order_relaxed);
-    if (s <= 0.0f || g_grainFailed || !dev) return;
-    DrawGrain(dev, s);
+    if (!dev) return;
+    g_device = dev;
+    g_renderThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
+    bool sharpenedBeforeHud = g_sharpenedThisFrame;
+    g_sharpenedThisFrame = false;
+
+    float sharpen = g_sharpen.load(std::memory_order_relaxed);
+    float grain = g_grain.load(std::memory_order_relaxed);
+    // Present fallback for sharpening only while the before-HUD path has never worked (frames without a 3D scene,
+    // e.g. menus, are then left alone).
+    bool sharpenHere = sharpen > 0.0f && !g_sharpenFailed && !sharpenedBeforeHud && !g_chainWorks;
+    bool grainHere = grain > 0.0f && !g_grainFailed;
+    if (!sharpenHere && !grainHere) return;
+    if (g_stateFailed) return;
+
+    IDirect3DSurface9* back = nullptr;
+    if (FAILED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) || !back) return;
+    if (sharpenHere) Sharpen(dev, back, sharpen, false);
+    if (grainHere) DrawGrain(dev, back, grain);
+    back->Release();
 }
 
 void OnBeforeReset() {
     if (g_state) g_state->Release();
     g_state = nullptr;
+    ReleaseCopy();
 }
 
 // ---- setup
@@ -253,6 +434,7 @@ void LoadSettings() {
     g_dof = std::clamp(config::GetFloat(kSection, L"DepthOfField", 1.0f), 0.0f, 2.0f);
     g_bloom = std::clamp(config::GetFloat(kSection, L"Bloom", 1.0f), 0.0f, 3.0f);
     g_grain = std::clamp(config::GetFloat(kSection, L"FilmGrain", 0.0f), 0.0f, 100.0f) / 100.0f;
+    g_sharpen = std::clamp(config::GetFloat(kSection, L"Sharpen", 0.0f), 0.0f, 100.0f) / 100.0f;
     g_clut = config::GetBool(kSection, L"ColorGrading", true);
     g_godRays = config::GetBool(kSection, L"GodRays", true);
     g_heatHaze = config::GetBool(kSection, L"HeatHaze", true);
@@ -285,9 +467,17 @@ void Install() {
     add(Hook(g_clutHook, patches::kPostClut, OnClut), "colour grading");
     add(Hook(g_godRaysHook, patches::kPostGodRays, OnGodRays), "god rays");
     add(Hook(g_distortionHook, patches::kPostDistortion, OnDistortion), "heat haze");
-    bool bloomA = Hook(g_bloomToneHook, patches::kPostBloomToneMap, OnBloom);
-    bool bloomB = Hook(g_bloomFinalHook, patches::kPostBloomFinal, OnBloom);
-    add(bloomA && bloomB, "bloom");
+    add(Hook(g_bloomHook, patches::kPostBloom, OnBloom), "bloom");
+
+    bool chain = false;
+    if (uintptr_t at = memory::Resolve(patches::kPostChain)) {
+        g_chainHook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&PostChainDetour));
+        chain = static_cast<bool>(g_chainHook);
+        if (!chain) logger::Info("PostFX: failed to hook {} at {:#x}", patches::kPostChain.name, at);
+    }
+    add(chain, "sharpen before HUD");
+    if (!chain) logger::Write("PostFX: sharpening will run at Present (HUD included)");
+
     d3d9hook::AddListener(&OnPresent, &OnBeforeReset);
     add(true, "film grain");
     logger::Info("PostFX: hooked {}{}{}", ok, missing.empty() ? "" : "; NOT found (unchanged): ", missing);
