@@ -122,6 +122,13 @@ inline constexpr PatchSpec kGfxSetViewport{
     "gfx.SetViewport",
     "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 54 41 56 41 57 48 81 EC 80 00 00 00", 0, 0xA202D0,
     0};
+// The game's GFx::ExternalInterface::Callback(this, Movie*, const char* method, const Value* args, unsigned n)
+// (0x140A12FE8, vtable 0x14140A850 slot 1): every ActionScript ExternalInterface.call. Method "A" goes to
+// 0x140A137A0, which resolves args[0] (target: "parent", "this" or a global script object such as "Sound") and
+// calls the script function named by args[1] with the rest. Inline hook.
+inline constexpr PatchSpec kGfxExternalCall{
+    "gfx.ExternalCall", "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 40 48 89 74 24 48 49 8B F9", 0,
+    0xA12FE8, 0};
 
 // Active gear (the item middle click uses; top-right HUD icon). Member functions of the gear owner, bound to
 // script as getActiveGear / getGearByHotKey / canSetActiveGear; kSetActiveGear is the setter behind script
@@ -186,7 +193,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
                                  kGameTick,       kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
-                                 kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGetActiveGear,
+                                 kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kKeyRemapFindConflict, kKeyRemapSetBinding,
                                  kKeyRemapGetMoveList, kShadowSize, kLightFade};
