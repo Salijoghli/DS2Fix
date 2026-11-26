@@ -14,6 +14,7 @@
 #include "fixes/introvideos.h"
 #include "fixes/radialmenu.h"
 #include "fixes/gearscroll.h"
+#include "fixes/waypoint.h"
 #include "fixes/worldmap.h"
 #include "log.h"
 
@@ -30,6 +31,7 @@ static std::wstring g_dir;
 static DWORD WINAPI InitHooks(LPVOID) {
     crashlog::Install(g_dir);
     fixes::worldmap::Install();
+    fixes::waypoint::Install();
     fixes::damagenumbers::Install();
     fixes::framelimiter::Install();
     fixes::introvideos::InstallHooks();
