@@ -6,6 +6,7 @@
 #include "fixes/gearscroll.h"
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
+#include "fixes/introvideos.h"
 #include "menu/menu.h"
 
 namespace settings {
@@ -73,6 +74,9 @@ std::vector<Setting> Build() {
     // ---- Startup
     add({"Startup", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,
          nullptr, nullptr, {}, true});
+    add({"Startup", L"IntroVideos", L"SkipRecap", "Skip story recap on load",
+         "Skips the narrated \"story so far\" painting shown when a save loads; the normal loading screen shows instead.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::introvideos::Reload});
 
     // ---- Stability
     add({"Stability", L"CrashLog", L"Enabled", "Crash log", "Writes the crash location and a dump if the game crashes.", K::Bool,
