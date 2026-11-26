@@ -68,4 +68,25 @@ bool GetNumber(void* root, const char* path, double& out) {
     else return false;
     return true;
 }
+
+bool GetString(void* root, const char* path, std::string& out) {
+    Value v;
+    using GetVariable_t = bool(__fastcall*)(void*, Value*, const char*);  // MovieRoot vtable slot 0x128
+    auto get = reinterpret_cast<GetVariable_t>((*reinterpret_cast<void***>(root))[0x128 / 8]);
+    if (!get(root, &v, path)) return false;
+    const char* s = v.Str();
+    if (s) out = s;
+    if ((v.type & 0x40) && v.objif) {  // managed value: release our reference (ObjectInterface slot 0x10)
+        using Release_t = void(__fastcall*)(void*, Value*, void*);
+        reinterpret_cast<Release_t>((*reinterpret_cast<void***>(v.objif))[0x10 / 8])(v.objif, &v, v.ms);
+    }
+    return s != nullptr;
+}
+
+bool SetString(void* root, const char* path, const char* value) {
+    Value v = Value::String(value);  // the movie copies the string
+    using SetVariable_t = bool(__fastcall*)(void*, const char*, const Value*, int);  // MovieRoot vtable slot 0x120
+    auto set = reinterpret_cast<SetVariable_t>((*reinterpret_cast<void***>(root))[0x120 / 8]);
+    return set(root, path, &v, 0);
+}
 }  // namespace gfx
