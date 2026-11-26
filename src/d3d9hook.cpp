@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <d3d9.h>
+#include <atomic>
 
 #include "iat.h"
 #include "log.h"
@@ -25,6 +26,14 @@ Present_t g_Present;
 bool g_forceWindowed = false;
 Callbacks g_cb;
 
+struct Listener {
+    void (*onPresent)(IDirect3DDevice9*);
+    void (*onBeforeReset)();
+};
+constexpr int kMaxListeners = 8;
+Listener g_listeners[kMaxListeners];
+std::atomic<int> g_listenerCount{0};
+
 void* SwapVtable(void* object, int slot, void* replacement) {
     void** vtbl = *reinterpret_cast<void***>(object);
     void* original = vtbl[slot];
@@ -46,6 +55,8 @@ bool MakeWindowed(D3DPRESENT_PARAMETERS* pp) {
 
 HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* pp) {
     bool fs = g_forceWindowed && pp && MakeWindowed(pp);
+    for (int i = 0, n = g_listenerCount.load(); i < n; ++i)
+        if (g_listeners[i].onBeforeReset) g_listeners[i].onBeforeReset();
     if (g_cb.onBeforeReset) g_cb.onBeforeReset();
     HRESULT hr = g_Reset(device, pp);
     if (pp)
@@ -59,6 +70,8 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMET
 
 HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* src, const RECT* dst, HWND wnd,
                                       const RGNDATA* dirty) {
+    for (int i = 0, n = g_listenerCount.load(); i < n; ++i)
+        if (g_listeners[i].onPresent) g_listeners[i].onPresent(device);
     if (g_cb.onPresent) g_cb.onPresent(device);
     return g_Present(device, src, dst, wnd, dirty);
 }
@@ -99,4 +112,12 @@ void InstallEarly() {
 
 void SetForceWindowed(bool on) { g_forceWindowed = on; }
 void SetCallbacks(const Callbacks& cb) { g_cb = cb; }
+
+void AddListener(void (*onPresent)(IDirect3DDevice9*), void (*onBeforeReset)()) {
+    static std::atomic<int> next{0};
+    int i = next.fetch_add(1);
+    if (i >= kMaxListeners) return;
+    g_listeners[i] = {onPresent, onBeforeReset};
+    g_listenerCount.fetch_add(1);  // published after the slot is written
+}
 }  // namespace d3d9hook

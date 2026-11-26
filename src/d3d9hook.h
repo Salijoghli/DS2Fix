@@ -21,4 +21,8 @@ struct Callbacks {
     void (*onPresent)(IDirect3DDevice9* device) = nullptr;
 };
 void SetCallbacks(const Callbacks& cb);
+
+// Extra listeners (e.g. post effects drawn before the overlay). Present listeners run before the overlay draws;
+// before-reset listeners must release D3DPOOL_DEFAULT resources and state blocks. Safe to call from any thread.
+void AddListener(void (*onPresent)(IDirect3DDevice9* device), void (*onBeforeReset)());
 }  // namespace d3d9hook
