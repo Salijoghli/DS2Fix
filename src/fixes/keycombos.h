@@ -19,4 +19,7 @@ bool RewriteKeyText(std::string& html, const int* spares, int count);
 bool RewriteKeyText(std::string& html);
 // Game thread: the spare key DS2Fix gave the current key prompt for a combo, 0 if the last key was a plain key.
 int PromptSpare();
+// True while the Key Bindings prompt waits for a key (from requestKeyRemapping until the game answers it). Nothing
+// may send keys then: the prompt would take them (menuscroll's W / S -> arrow presses).
+bool PromptOpen();
 }  // namespace fixes::keycombos
