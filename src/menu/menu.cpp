@@ -248,6 +248,7 @@ void DrawMenu() {
             ImGui::BeginChild("scroll", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() * 1.4f));
             const char* lastPart = nullptr;
             const char* lastGroup = nullptr;
+            const char* lastHint = nullptr;  // hint shown above the current run of disabled rows
             for (size_t i = 0; i < all.size(); ++i) {
                 if (settings::TabOf(all[i].group) != group) continue;
                 auto section = settings::SectionOf(all[i].group);
@@ -257,12 +258,18 @@ void DrawMenu() {
                     lastGroup = all[i].group;
                     lastPart = nullptr;
                 }
+                bool disabled = all[i].enabled && !all[i].enabled();
+                if (disabled && all[i].disabledHint && all[i].disabledHint != lastHint)
+                    ImGui::TextDisabled("%s", all[i].disabledHint);
+                lastHint = disabled ? all[i].disabledHint : nullptr;
+                if (disabled) ImGui::BeginDisabled();
                 bool layout = section == "HUD layout";  // X / Y / size per HUD part, under the part's name
                 if (layout && (!lastPart || std::strcmp(lastPart, all[i].label) != 0)) {
                     ImGui::TextDisabled("%s", all[i].label);
                     lastPart = all[i].label;
                 }
                 DrawSetting(i);
+                if (disabled) ImGui::EndDisabled();
             }
             ImGui::EndChild();
             if (ImGui::Button("Reset this tab to defaults"))

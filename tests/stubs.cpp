@@ -10,4 +10,4 @@ namespace menu { void Reload() {} }
 namespace fixes::waypoint { void Reload() {} }
 namespace fixes::lightfade { void Reload() {} }
 namespace fixes::postfx { void Reload() {} }
-namespace fixes::cheats { void Reload() {} void AddGilt100k() {} void AddSkillPoint() {} void LevelUp() {} void MaxLevel() {} void AddBoatmanCoins20() {} }
+namespace fixes::cheats { void Reload() {} void AddGilt100k() {} void AddSkillPoint() {} void LevelUp() {} void MaxLevel() {} void AddBoatmanCoins20() {} bool Enabled() { return false; } void CollectBookOfTheDead() {} void CollectLostRelics() {} void CollectStonebites() {} void CollectGnomes() {} void CollectArbiterScrolls() {} }
