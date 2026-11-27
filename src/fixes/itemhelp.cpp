@@ -75,38 +75,38 @@ struct Ability {
 };
 constexpr Ability kAbilities[] = {
     {"BheithirsFire", "Adds Fire damage to every hit. 10% chance per hit, and every critical hit, to set the enemy "
-                      "on fire (burns for 5 s)."},
-    {"Demonfire", "Adds Fire damage to every hit. Critical hits set the enemy on fire (5 s) and set off a fire "
+                      "on fire (burns for 5s)."},
+    {"Demonfire", "Adds Fire damage to every hit. Critical hits set the enemy on fire (5s) and set off a fire "
                   "burst that hits enemies around it."},
     {"Lifebane", "Adds Ice damage. Each hit slows the enemy a little more (up to 70%), and it can end up frozen."},
-    {"Absolution", "Adds Ice damage. 20% chance per hit to chill the enemy for 4 s: slowed, and hit for extra Ice "
+    {"Absolution", "Adds Ice damage. 20% chance per hit to chill the enemy for 4s: slowed, and hit for extra Ice "
                    "damage."},
     {"DarkTalons", "Hits on a frozen enemy shatter it for extra damage. (Its Ice damage has a 15% chance per hit "
                    "to freeze.)"},
     {"Arcing", "Adds Lightning damage. 10-20% chance per hit to arc to 2 nearby enemies. Critical hits electrify "
-               "the enemy for 4 s."},
-    {"StaticShock", "Adds Lightning damage. Critical hits electrify the enemy for 3 s; the shock can jump to "
+               "the enemy for 4s."},
+    {"StaticShock", "Adds Lightning damage. Critical hits electrify the enemy for 3s; the shock can jump to "
                     "another enemy."},
-    {"LichLightning", "Adds Lightning damage. Critical hits strike extra lightning and raise your Arcane for 5 s "
+    {"LichLightning", "Adds Lightning damage. Critical hits strike extra lightning and raise your Arcane for 5s "
                       "(stacks up to 3)."},
-    {"Shielding", "Critical hits raise your Defense and Resistance for 7 s."},
-    {"Defile", "Critical hits have a 50% chance to defile the enemy: it deals less damage for 10 s."},
+    {"Shielding", "Critical hits raise your Defense and Resistance for 7s."},
+    {"Defile", "Critical hits have a 50% chance to defile the enemy: it deals less damage for 10s."},
     {"Skeletal", "Critical hits heal you for part of the damage they deal."},
     {"SearingVenom", "Adds Fire damage. Critical hits heal you for part of the damage they deal."},
     {"Bloodlust", "Widens the weapon's damage range: hits vary more and can roll much higher."},
     {"Execution", "A maximum-damage hit makes your next hit a guaranteed critical (with a short cooldown)."},
     {"Fate", "Your Critical Chance rises with your current combo count."},
-    {"MightOfSaron", "Each hit adds +3% Critical Chance for 5 s, stacking. A critical hit uses up the stacks."},
+    {"MightOfSaron", "Each hit adds +3% Critical Chance for 5s, stacking. A critical hit uses up the stacks."},
     {"GazeOfSaron", "Critical hits unleash Saron's gaze: extra fire damage, stronger with more Might of Saron "
                     "stacks."},
     {"Gnomad", "Hits can trigger a random effect: burn, freeze, shock, or a double-damage knockback blast."},
-    {"MidasTouch", "Hits on enemies can knock gold out of them."},
-    {"BlackenedHeart", "Your Wrath does not regenerate while this is equipped (it relies on Life Steal instead)."},
-    {"Mortis", "Can fire a homing soul projectile when you hit or guard with it."},
+    {"MidasTouch", "Hits on enemies can knock gilt out of them."},
+    {"BlackenedHeart", "Your Wrath doesn't regenerate while equipped; it relies on Life Steal instead."},
+    {"Mortis", "Hitting or guarding with it can fire a homing soul projectile."},
     {"Grim", "Changes how much Reaper energy you gain from hits, whatever weapon you use."},
     {"Demonheart", "Ordinary weapons you find can drop as Possessed weapons."},
     {"Hoardseeker", "Enemies you kill drop extra loot."},
-    {"Blademaster", "Unlocks a set of trainer combat moves while equipped."},
+    {"Blademaster", "While equipped, unlocks extra trainer combat moves."},
 };
 constexpr const char* kSpecialKey = "$Item.Attributes.SpecialAbility";
 
