@@ -164,8 +164,14 @@ std::string FindFrame(void* root) {
     return "";
 }
 
-// Makes the frame tall enough for `rows` rows (vanilla size for up to five). Setting the clip's transform from script
-// also stops the intro / outro zoom from moving it, so it shows at its final size straight away.
+// Makes the frame tall enough for `rows` rows (vanilla size for up to five).
+// The movie's intro (m_PageMC frames 1-10) places the frame at alpha 0 and scale 1.18 and fades / zooms it in; the
+// outro (18-22) does the reverse. Setting any of the clip's properties from script detaches it from the timeline (GFx
+// as Flash: no more timeline moves, including colour), and ShowDialog arrives on frame 1, so the frame would stay at
+// alpha 0, invisible. So alpha and visibility are set along with the transform: the frame then shows at its final
+// size and full opacity right away (without the short fade / zoom) while the dim behind it still fades in.
+// (Scaling m_PageMC and counter-scaling its other children instead would keep the animation, but the CLIK rows
+// reset their own size in draw() and their text constraints follow the clip scale, so that isn't reliable.)
 void FitFrame(void* root, int rows) {
     if (rows <= kVanillaRows && root != g_fittedRoot) return;  // untouched vanilla frame
     std::string frame = FindFrame(root);
@@ -184,12 +190,17 @@ void FitFrame(void* root, int rows) {
     gfx::SetNumber(root, (frame + "._yscale").c_str(), scale * 100);
     gfx::SetNumber(root, (frame + "._x").c_str(), x);
     gfx::SetNumber(root, (frame + "._y").c_str(), bottom);
+    gfx::SetNumber(root, (frame + "._alpha").c_str(), 100);
+    gfx::SetNumber(root, (frame + "._visible").c_str(), 1);
     g_fittedRoot = rows > kVanillaRows ? root : nullptr;
-    double h = 0, y = 0;
+    double h = 0, y = 0, alpha = -1, visible = -1;
     gfx::GetNumber(root, (frame + "._height").c_str(), h);
     gfx::GetNumber(root, (frame + "._y").c_str(), y);
-    logger::Info("Native menu: pause menu frame {:.0f} px tall, bottom at {:.0f} (scale {:.3f}, {} rows)", h, y, scale,
-                 rows);
+    gfx::GetNumber(root, (frame + "._alpha").c_str(), alpha);
+    gfx::GetNumber(root, (frame + "._visible").c_str(), visible);
+    logger::Info("Native menu: pause menu frame {:.0f} px tall, bottom at {:.0f}, alpha {:.0f}, visible {:.0f} "
+                 "(scale {:.3f}, {} rows)",
+                 h, y, alpha, visible, scale, rows);
 }
 
 // Selects row i again (via no selection), so a row left in its pressed / released look shows the normal highlight.
