@@ -37,6 +37,16 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Enemy level scaling: earlier areas scale to the player's level; design open (loot, bosses, XP, setting).
   (2026-11-27)
 
+- [ ] **Renderers, ray tracing and graphics presets** (research first; plan in chat 2026-11-28):
+  - Vulkan: ship/support DXVK (D3D9 -> Vulkan) next to dinput8, with a renderer option; check DS2Fix hooks still
+    work through it (D3D9 hooks sit above DXVK, so they should). Also look at the exe's unused D3D11 renderer.
+  - OpenGL: no real benefit for this game (wined3d is slower); likely dropped unless the user wants it anyway.
+  - Ray tracing: true RT needs scene geometry (RTX Remix targets fixed-function D3D9; this game uses shaders, so
+    compatibility is doubtful, to be tested). Realistic path: screen-space ray-traced effects in our post-FX chain
+    using the depth buffer: RT-style global illumination, reflections (SSR), ambient occlusion, contact shadows.
+  - Presets Original / Low / Medium / High / Ultra / Ultra RT setting shadows, draw distance, stable lights, post-FX,
+    game graphics options, and the RT effects. Avoid the NVIDIA "RTX" trademark in the name. (2026-11-28)
+
 ## Low priority
 - [ ] Floating props (vanilla bug): upside-down car hovering above the street in the rainy city area. Needs the prop
   found in level data and lowered; collect more cases first. (2026-11-28)
