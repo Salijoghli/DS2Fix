@@ -21,6 +21,14 @@
 //
 // If anything is missing (no description member, a key the language table does not have, an exception) the entry
 // is left exactly as the game built it.
+//
+// Comparison rows: when an item is compared with the equipped one, the item details builder (0x1402BE52C) first adds
+// a row per property of the highlighted item, then a row per property only the equipped item has, with value 0 and
+// a red "worse" arrow ("Health Per Kill 0", "Critical Damage 0%"). DS2Fix keeps only the rows whose label is one of
+// the highlighted item's own modifier labels, so real comparisons (Damage 78-90 with its arrow) stay.
+//
+// Active window: the hooks on the WindowManager's get-window-by-name / set-active-window functions record which menu
+// window is in front, so menuscroll can leave the inventory grid alone (InventoryOpen()).
 
 #include "fixes/itemhelp.h"
 
@@ -39,7 +47,10 @@
 
 namespace fixes::itemhelp {
 namespace {
-SafetyHookInline g_hook;
+SafetyHookInline g_hook;         // item list entry builder
+SafetyHookInline g_detailsHook;  // item details builder
+SafetyHookInline g_byNameHook;   // WindowManager get-window-by-name
+SafetyHookInline g_activateHook; // WindowManager set-active-window
 
 // ---- Explanations --------------------------------------------------------------------------------------------
 // Named special abilities ($Item.Attributes.Legendary.<Name>). Numbers are from the item and enhancement data in
@@ -165,6 +176,30 @@ bool SetMember(const Value& obj, const char* name, const Value& v) {
     return Slot<bool(__fastcall*)(void*, void*, const char*, const Value*, bool)>(obj, 0x28)(obj.objif, Data(obj),
                                                                                               name, &v, IsDObj(obj));
 }
+// Array slots (GFx 4.1 layout; ArraySize / GetElement worked in game in v1, PushBack is the builder's own call).
+unsigned ArraySize(const Value& arr) {
+    return Slot<unsigned(__fastcall*)(void*, void*)>(arr, 0x50)(arr.objif, Data(arr));
+}
+bool GetElement(const Value& arr, unsigned i, Value& out) {
+    return Slot<bool(__fastcall*)(void*, void*, unsigned, Value*)>(arr, 0x60)(arr.objif, Data(arr), i, &out);
+}
+bool PushBack(const Value& arr, const Value& v) {
+    return Slot<bool(__fastcall*)(void*, void*, const Value*)>(arr, 0x78)(arr.objif, Data(arr), &v);
+}
+// MovieRoot::CreateArray (vtable 0x110), as the details builder calls it.
+bool CreateArray(void* root, Value& out) {
+    using Fn = void(__fastcall*)(void*, Value*);
+    reinterpret_cast<Fn>((*reinterpret_cast<void***>(root))[0x110 / 8])(root, &out);
+    return out.objif != nullptr && (out.type & 0x8F) == 9;
+}
+std::string MemberString(const Value& obj, const char* name) {
+    Value v;
+    std::string s;
+    if (GetMember(obj, name, v))
+        if (const char* p = v.Str()) s = p;
+    Release(v);
+    return s;
+}
 
 // ---- The hook --------------------------------------------------------------------------------------------------
 int g_loggedMissing = 0;
@@ -226,6 +261,132 @@ bool SafeAugment(const void* item, Value* entry) {
     }
 }
 
+// ---- Comparison rows ---------------------------------------------------------------------------------------------
+bool g_loggedRows = false;
+
+// Rebuilds the rows array without the rows for properties the item does not have. The new array is complete before
+// it replaces the old one, so a failure part-way leaves the game's array in place.
+void DropForeignRows(const char* item, Value* arr, void* root) {
+    if ((arr->type & 0x8F) != 9 || !arr->objif) return;
+    int nmods = *reinterpret_cast<const int*>(item + 0x340);
+    void* const* mods = *reinterpret_cast<void* const* const*>(item + 0x338);
+    if (nmods <= 0 || nmods > 64 || !mods) return;
+    std::string labels[10];
+    int nl = 0;
+    for (int i = 0; i < nmods && nl < 10; ++i)  // the builder lists at most the first 10 modifiers
+        if (mods[i])
+            if (const char* l = g_cstr(static_cast<const char*>(mods[i]) + 0x330)) labels[nl++] = l;
+    if (nl == 0) return;
+
+    unsigned n = ArraySize(*arr);
+    if (n == 0 || n > 64) return;
+    bool keep[64];
+    unsigned kept = 0;
+    for (unsigned i = 0; i < n; ++i) {
+        keep[i] = true;  // anything unreadable is kept
+        Value row;
+        if (GetElement(*arr, i, row) && (row.type & 0x8F) >= 8) {
+            std::string name = MemberString(row, "name");
+            if (!name.empty()) {
+                bool own = false;
+                for (int k = 0; k < nl && !own; ++k) own = labels[k] == name;
+                keep[i] = own;
+            }
+        }
+        Release(row);
+        kept += keep[i];
+    }
+    if (kept == n || kept == 0) return;
+
+    Value fresh;
+    if (!CreateArray(root, fresh)) {
+        Release(fresh);
+        return;
+    }
+    for (unsigned i = 0; i < n; ++i) {
+        if (!keep[i]) continue;
+        Value row;
+        bool ok = GetElement(*arr, i, row) && PushBack(fresh, row);
+        Release(row);
+        if (!ok) {
+            Release(fresh);
+            return;
+        }
+    }
+    Release(*arr);
+    *arr = fresh;  // the caller passes it to the movie and releases it
+    if (!g_loggedRows) {
+        g_loggedRows = true;
+        logger::Info("ItemHelp: dropped {} comparison rows for properties the item does not have ({} kept)", n - kept,
+                     kept);
+    }
+}
+
+bool SafeDropForeignRows(const void* item, Value* arr, void* movie) {
+    __try {
+        void* root = *reinterpret_cast<void**>(static_cast<char*>(movie) + 0x18);
+        if (root) DropForeignRows(static_cast<const char*>(item), arr, root);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The item details builder: (owner, item, Value* outArray, movie, bool, bool). movie+0x18 is its MovieRoot.
+void __fastcall DetailsDetour(void* owner, void* item, Value* out, void* movie, bool a, bool b) {
+    g_detailsHook.call<void>(owner, item, out, movie, a, b);
+    if (!item || !out || !movie) return;
+    static bool logged = false;
+    if (!SafeDropForeignRows(item, out, movie) && !logged) {
+        logged = true;
+        logger::Write("ItemHelp: exception while filtering comparison rows; panel left as the game built it");
+    }
+}
+
+// ---- Active menu window ------------------------------------------------------------------------------------------
+// Window objects the WindowManager handed out for the inventory name (a few: one per CharacterMenu instance), and
+// the window that is in front. Pointers are only compared, never dereferenced. Game thread.
+void* g_inventoryWindows[4] = {};
+void* g_activeWindow = nullptr;
+bool g_loggedWindow = false;
+
+bool IsInventoryName(const char* name) { return _stricmp(name, "ui_inventory/charactermenu_inventory") == 0; }
+
+void NoteWindow(const void* nameHandle, void* window) {
+    __try {
+        const char* name = g_cstr(nameHandle);
+        if (!window || !name) return;
+        bool inv = IsInventoryName(name);
+        for (auto& w : g_inventoryWindows)
+            if (w == window && !inv) w = nullptr;  // a reused pointer now holds another window
+        if (!inv) return;
+        for (auto& w : g_inventoryWindows)
+            if (w == window) return;
+        for (auto& w : g_inventoryWindows)
+            if (!w) {
+                w = window;
+                return;
+            }
+        g_inventoryWindows[0] = window;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void* __fastcall WindowByNameDetour(void* wm, void** out, const void* name) {
+    void* r = g_byNameHook.call<void*>(wm, out, name);
+    if (out && name) NoteWindow(name, *out);
+    return r;
+}
+
+void __fastcall WindowActivateDetour(void* wm, void** windowRef) {
+    g_activeWindow = windowRef ? *windowRef : nullptr;  // read before the call: the callee releases the reference
+    if (!g_loggedWindow && InventoryOpen()) {
+        g_loggedWindow = true;
+        logger::Write("ItemHelp: inventory window active (menu scrolling off there)");
+    }
+    g_activateHook.call<void>(wm, windowRef);
+}
+
 // The item list entry builder: (item, GFx::Value* outObject, movie).
 void __fastcall EntryDetour(void* item, Value* out, void* movie) {
     g_hook.call<void>(item, out, movie);
@@ -237,6 +398,13 @@ void __fastcall EntryDetour(void* item, Value* out, void* movie) {
     }
 }
 }  // namespace
+
+bool InventoryOpen() {
+    if (!g_activeWindow) return false;
+    for (auto w : g_inventoryWindows)
+        if (w == g_activeWindow) return true;
+    return false;
+}
 
 void Install() {
     uintptr_t at = memory::Resolve(patches::kItemListEntry);
@@ -254,10 +422,21 @@ void Install() {
     g_cstr = reinterpret_cast<CStr_t>(memory::RelTarget(call, 1, 5));
     g_localize = reinterpret_cast<Localize_t>(loc);
     g_hook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&EntryDetour));
-    if (!g_hook) {
-        logger::Info("ItemHelp: failed to hook {:#x}", at);
-        return;
+    if (!g_hook) logger::Info("ItemHelp: failed to hook {:#x}", at);
+
+    if (uintptr_t d = memory::Resolve(patches::kItemDetails)) {
+        g_detailsHook = safetyhook::create_inline(reinterpret_cast<void*>(d), reinterpret_cast<void*>(&DetailsDetour));
+        if (!g_detailsHook) logger::Info("ItemHelp: failed to hook {:#x}", d);
     }
-    logger::Info("ItemHelp: installed");
+    uintptr_t byName = memory::Resolve(patches::kWindowByName), activate = memory::Resolve(patches::kWindowActivate);
+    if (byName && activate) {
+        g_byNameHook =
+            safetyhook::create_inline(reinterpret_cast<void*>(byName), reinterpret_cast<void*>(&WindowByNameDetour));
+        if (g_byNameHook)
+            g_activateHook = safetyhook::create_inline(reinterpret_cast<void*>(activate),
+                                                       reinterpret_cast<void*>(&WindowActivateDetour));
+    }
+    logger::Info("ItemHelp: installed (description {}, comparison rows {}, window tracking {})", g_hook ? "on" : "off",
+                 g_detailsHook ? "on" : "off", g_activateHook ? "on" : "off");
 }
 }  // namespace fixes::itemhelp
