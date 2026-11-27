@@ -1,0 +1,50 @@
+# DS2Fix to-do
+
+The one list of open work. Managed with the `todo` skill (`.claude/skills/todo/SKILL.md`): add, list, move and
+finish items here, never in scattered notes. Dates are when the user asked for it.
+
+## In progress
+- [ ] **Camera package** (agent, branch feat/camera): camera distance, height / side offset, auto-centering off,
+  aim camera change on/off + strength slider, camera shake slider, mouse smoothing check; all in Controls → Camera
+  with FOV. (2026-11-28)
+- [ ] **Inventory panel** (agent, fix/itemhelp-v2, uses the dump): mouse wheel scrolls the More Info text; special
+  ability explanation shown in the item panel without More Info (More Info keeps it too); clear marker on the
+  equipped item. (2026-11-28)
+- [ ] **One-hit kills**: log shows "killed by the raised hit"; user still to confirm on tough enemies and bosses
+  (toggle off / on). (2026-11-28)
+- [ ] **Book of the Dead cheat**: now grants only missing chapters from quest progress; user to confirm Vulgrim
+  accepts chapter 4. Possible one-time cleanup of duplicate chapters (offered, not decided). (2026-11-28)
+
+## Before 1.0
+- [ ] Mod Settings opens a native page styled like the game's Options screen (tab icons, checkbox rows, sliders),
+  built from settings::Groups() / SectionOf; dump of CharacterMenu_Options exists. (2026-11-28)
+- [ ] "Mod Settings" entry in the main title menu (DLC_MainMenu; research in docs/native-mod-menu.md §7). (2026-11-28)
+- [ ] Bottom navigation-bar prompts (Space Accept, Esc Back, Enter Toggle Stats, Tab More Info, ...) clickable with
+  the mouse in every menu (click = that key; the world map keeps ignoring clicks there). SH_NavigationBar is dumped.
+  (2026-11-28)
+- [ ] Controller test (gear buttons, menu scrolling, XInput, Steam Input in background); afterwards remove the
+  controller gear-button settings. (2026-11-28)
+- [ ] Per-modifier Instant / Wait setting when a modifier is also bound to an action (e.g. Alt = roll plus Alt
+  combos). Waiting for the user's go-ahead. Combos stay Shift / Ctrl / Alt only. (2026-11-28)
+- [ ] Turned-in awareness for Lost Relics (Ostegoth) and Stonebites (Blackroot) collect buttons. Nice to have.
+- [ ] No "untested" rows in the README; clean run from the release zip, ideally on the friend's PC.
+- [ ] Squash test/v05 into one commit per feature before merging to main.
+
+## After 1.0
+- [ ] Enemy randomizer: regular enemies only, never bosses, no loot randomizing. (2026-11-27)
+- [ ] Skin changing (armor appearance / transmog). (2026-11-27)
+- [ ] Inventory expansion (more slots). (2026-11-27)
+- [ ] Smooth keyboard movement: WASD snaps Death to 90° turns; ease the direction, turn-speed setting. (2026-11-27)
+- [ ] Enemy level scaling: earlier areas scale to the player's level; design open (loot, bosses, XP, setting).
+  (2026-11-27)
+
+## Low priority
+- [ ] Floating props (vanilla bug): upside-down car hovering above the street in the rainy city area. Needs the prop
+  found in level data and lowered; collect more cases first. (2026-11-28)
+
+## Done (recent)
+- [x] Reset Keys confirmation popup (Space confirms, Esc cancels). (2026-11-28)
+- [x] Mouse wheel gear switching always on (setting removed). (2026-11-28)
+- [x] Cheats: Enable cheats switch, collect-all buttons (Lost Relics, Stonebites, maze scrolls, gnome statues,
+  Book of the Dead), Boatman Coins, Max level, gilt naming. (2026-11-28)
+- [x] F2 menu: 5 tabs with sections; colour swatches. (2026-11-28)
