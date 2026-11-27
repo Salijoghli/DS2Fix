@@ -8,6 +8,7 @@
 #include "menu/menu.h"
 #include "menu/native.h"
 #include "fixes/borderless.h"
+#include "fixes/camera.h"
 #include "fixes/cheats.h"
 #include "fixes/damagenumbers.h"
 #include "fixes/drawdistance.h"
@@ -47,6 +48,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::gametiming::Install();
     fixes::introvideos::InstallHooks();
     fixes::fov::Install();
+    fixes::camera::Install();  // after fov: uses its cinematic camera check
     fixes::drawdistance::Install();
     fixes::hud::Install();
     fixes::radialmenu::Install();

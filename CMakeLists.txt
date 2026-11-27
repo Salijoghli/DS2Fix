@@ -59,6 +59,7 @@ add_library(DS2Fix SHARED
     src/fixes/borderless.cpp
     src/fixes/introvideos.cpp
     src/fixes/fov.cpp
+    src/fixes/camera.cpp
     src/fixes/drawdistance.cpp
     src/fixes/hud.cpp
     src/fixes/radialmenu.cpp

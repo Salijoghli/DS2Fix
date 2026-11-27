@@ -4,6 +4,7 @@
 #include <string>
 
 #include "fixes/drawdistance.h"
+#include "fixes/camera.h"
 #include "fixes/cheats.h"
 #include "fixes/fov.h"
 #include "fixes/waypoint.h"
@@ -29,9 +30,39 @@ std::vector<Setting> Build() {
          {L"Red", L"Orange", L"Yellow", L"Green", L"Cyan", L"Blue", L"Purple", L"Pink", L"White"}, false,
          fixes::waypoint::Reload});
 
-    // ---- FOV
-    add({"Graphics/Camera", L"FOV", L"Scale", "Field of view", "1.0 = game default. 1.2 = 20% wider view.", K::Float, 1, 0.5f, 2.5f,
-         "%.2f", nullptr, {}, false, fixes::fov::Reload});
+    // ---- Camera (FOV keeps its own [FOV] ini section)
+    {
+        using fixes::camera::Reload;
+        constexpr const char* kCam = "Controls/Camera";
+        add({kCam, L"FOV", L"Scale", "Field of view", "1.0 = game default. 1.2 = 20% wider view. Cutscenes keep their framing.",
+             K::Float, 1, 0.5f, 2.5f, "%.2f", nullptr, {}, false, fixes::fov::Reload});
+        add({kCam, L"Camera", L"Distance", "Camera distance",
+             "How far behind Death the camera follows. 1.0 = game default, 1.5 = half again as far. The camera still "
+             "pulls in at walls. Cutscenes, dialogue and the lock-on camera are unchanged.",
+             K::Float, 1, 0.6f, 2.0f, "x%.2f", nullptr, {}, false, Reload});
+        add({kCam, L"Camera", L"Height", "Camera height",
+             "Moves the camera up (+) or down (-). 0 = game default. Not in cutscenes or dialogue.", K::Float, 0, -40,
+             80, "%+.0f", nullptr, {}, false, Reload});
+        add({kCam, L"Camera", L"Side", "Camera side offset",
+             "Over-the-shoulder view: moves the camera right (+, Death on the left of the screen) or left (-). "
+             "0 = game default. Not in cutscenes or dialogue.",
+             K::Float, 0, -60, 60, "%+.0f", nullptr, {}, false, Reload});
+        add({kCam, L"Camera", L"NoAutoCenter", "Stop camera auto-centering",
+             "The camera never swings back behind Death by itself. Like turning off the game's Camera Autocenter "
+             "option (Options > Game), and also covers the wall-climbing camera, which ignores that option.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload});
+        add({kCam, L"Camera", L"AimChange", "Aim camera change",
+             "Off = aiming (Redemption, Deathgrip, ...) keeps the normal camera instead of zooming over the shoulder.",
+             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, Reload});
+        add({kCam, L"Camera", L"AimStrength", "Aim camera strength",
+             "How far the camera zooms and shifts when aiming. 100% = game default, 0% = the camera stays as it is.",
+             K::Float, 100, 0, 100, "%.0f%%", nullptr, {}, false, Reload, fixes::camera::AimChangeEnabled,
+             "Turn on Aim camera change to use this"});
+        add({kCam, L"Camera", L"Shake", "Camera shake",
+             "Screen shake from hits, landings, explosions and bosses. 100% = game default, 0% = none. Cutscenes "
+             "are unchanged.",
+             K::Float, 100, 0, 100, "%.0f%%", nullptr, {}, false, Reload});
+    }
 
     // ---- Graphics
     add({"Graphics/Detail", L"Graphics", L"DrawDistance", "Draw distance",
