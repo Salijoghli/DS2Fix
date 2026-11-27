@@ -13,6 +13,10 @@ cmake -S "%ROOT%." -B "%ROOT%build" -G Ninja -DCMAKE_BUILD_TYPE=Release || exit 
 cmake --build "%ROOT%build" || exit /b 1
 
 echo.
+echo === Input check ===
+powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%tools\inputcheck.ps1" || exit /b 1
+
+echo.
 echo === Unit tests ===
 ctest --test-dir "%ROOT%build" --output-on-failure || exit /b 1
 
