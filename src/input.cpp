@@ -216,6 +216,8 @@ bool IsGameActive() { return GameActive(); }
 
 bool KeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) && GameActive(); }
 
+bool PhysicalKeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+
 bool Send(const INPUT& in) {
     if (!GameActive()) return false;  // it would go to the other app
     INPUT copy = in;
