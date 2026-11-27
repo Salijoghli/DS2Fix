@@ -63,6 +63,7 @@ add_library(DS2Fix SHARED
     src/fixes/hud.cpp
     src/fixes/radialmenu.cpp
     src/fixes/menuscroll.cpp
+    src/fixes/itemhelp.cpp
     src/gfx.cpp
     src/fixes/gearscroll.cpp
     src/fixes/keybinds.cpp
