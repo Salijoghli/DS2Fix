@@ -315,6 +315,22 @@ inline constexpr PatchSpec kInventoryFind{
     "48 85 C9 74 1A 41 8B C7 F0 0F C1 41 08 41 03 C7 75 0D 44 89 69 08 48 8B 01 41 8B D4 FF 10 90 48 8B 4D 58 48 85 C9 "
     "74 1A 41 8B C7 F0 0F C1 41 08 41 03 C7 75 0D 44 89 69 08 48 8B 01 41 8B D4 FF 10 90 48 8D 4D B8 E8 ?? ?? ?? ??",
     0, 0x3E26A0, 0};
+// Quest progress: Death's code checking "The Judicator" (0x1406D6452): getQuestComponent(player, Handle* out)
+// (call at +0xA), QuestComponent::getQuestByID(component, Handle* out, Name* id) (call at +0x46; searches active and
+// completed quests). Quest vtable +0x78 = status. Not hooked.
+inline constexpr PatchSpec kQuestLookup{
+    "cheats.questLookup",
+    "48 8D 95 B0 01 00 00 49 8B CF E8 ?? ?? ?? ?? 48 8B 38 48 8B 8D B0 01 00 00 48 85 C9 74 11 F0 FF 49 08 75 0B 89 71 08 "
+    "48 8B 01 41 8B D5 FF 10 48 85 FF 0F 84 ?? ?? ?? ?? 4C 8D 05 ?? ?? ?? ?? 48 8D 55 20 48 8B CF E8 ?? ?? ?? ?? 48 8B 18",
+    0, 0x6D6452, 0};
+// The same function: Quest::getObjectiveByID(quest, Handle* out, Name* id) (call at +0xE), then the objective's
+// status (vtable +0x80, 2 = completed). Not hooked.
+inline constexpr PatchSpec kObjectiveLookup{
+    "cheats.objectiveLookup",
+    "4C 8D 05 ?? ?? ?? ?? 48 8D 55 40 48 8B CE E8 ?? ?? ?? ?? 48 8B 38 48 8B 4D 40 48 85 C9 74 1A 8B C3 F0 0F C1 41 08 03 "
+    "C3 75 0F C7 41 08 AD DE AD DE 48 8B 01 41 8B D5 FF 10 48 85 FF 0F 84 ?? ?? ?? ?? 48 8B 07 48 8B CF FF 90 80 00 00 00 "
+    "83 F8 02",
+    0, 0x6D65F4, 0};
 inline constexpr PatchSpec kAddWrath{
     "cheats.addWrath",
     "48 89 5C 24 08 57 48 83 EC 30 0F 29 74 24 20 0F 57 C0 0F 28 F1 41 8A F8 48 8B D9 0F 2F C6 76 13 48 8B 81 D0 03 00 "
@@ -404,6 +420,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
-                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind,
+                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate};
 }  // namespace patches
