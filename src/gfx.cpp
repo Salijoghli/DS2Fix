@@ -89,13 +89,19 @@ void AddExternalFilter(ExternalFilter fn) {
         }
 }
 
-bool Invoke(void* root, const char* path, const Value* args, unsigned n) {
+bool InvokeResult(void* root, const char* path, const Value* args, unsigned n, Value& result) {
+    result = Value();
     if (!g_invokeHook || !root) return false;
-    Value result;
     bool outer = g_selfCall;
     g_selfCall = true;
     bool ok = g_invokeHook.call<bool>(root, path, &result, args, n);
     g_selfCall = outer;
+    return ok;
+}
+
+bool Invoke(void* root, const char* path, const Value* args, unsigned n) {
+    Value result;
+    bool ok = InvokeResult(root, path, args, n, result);
     ReleaseValue(result);
     return ok;
 }
@@ -139,6 +145,11 @@ bool SetString(void* root, const char* path, const char* value) {
     Value v = Value::String(value);  // the movie copies the string
     using SetVariable_t = bool(__fastcall*)(void*, const char*, const Value*, int);  // MovieRoot vtable slot 0x120
     return reinterpret_cast<SetVariable_t>(Vtbl(root)[0x120 / 8])(root, path, &v, 0);
+}
+
+bool SetValue(void* root, const char* path, const Value& value) {
+    using SetVariable_t = bool(__fastcall*)(void*, const char*, const Value*, int);  // MovieRoot vtable slot 0x120
+    return reinterpret_cast<SetVariable_t>(Vtbl(root)[0x120 / 8])(root, path, &value, 0);
 }
 
 bool SetNumber(void* root, const char* path, double value) {
