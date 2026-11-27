@@ -61,7 +61,7 @@ Element g_elements[] = {
     {L"HideButtonPrompts", "button prompts", 0x20C},
     {L"HideBossHealth", "boss health", 0x1EC},
     {L"HideComboCounter", "combo counter", 0x1DC},
-    {L"HideSouls", "souls counter", 0x1D0},
+    {L"HideSouls", "gilt and XP pop-ups", 0x1D0},
     {L"HideReticle", "target reticle", 0x21C},
 };
 
