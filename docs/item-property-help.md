@@ -163,11 +163,13 @@ WeaponCombatEffectModifiers [...] }`.
   (`r15` = compared item, not the highlighted one): for each of its modifiers whose `attributeID` is not in the
   first loop's ID list (`rbp+0x1A0`), it adds a row with the compared item's label, value 0 and a negative `diff`
   ("Health Per Kill 0", red arrow) **[C]**.
-- DS2Fix hooks the builder again (`patches::kItemDetails`) and keeps only rows whose `name` is one of the
-  highlighted item's own modifier labels (first 10 modifiers, `item+0x338[i]+0x330`, exactly what the first loop
-  writes as `name`). The kept rows are copied into a new array (`root->CreateArray`, vtable 0x110, then GetElement
-  / PushBack) and the new array replaces the old one only when complete; rows without a readable name are kept.
-  Real comparisons (rows of the highlighted item with their `diff` arrow) are untouched. SEH guard as above.
+- DS2Fix hooks the builder again (`patches::kItemDetails`) and drops only the second loop's rows: `name` is not
+  one of the highlighted item's own modifier labels (first 10 modifiers, `item+0x338[i]+0x330`), **and** `value` is
+  zero ("0", "0%", ...), **and** `diff < 0`. (v1 dropped every row whose label was not a modifier label; that also
+  removed the base rows such as "Damage (Fast)" / "Defense", which the builder makes from the item itself, not from
+  a modifier. They have a real value, so they stay now, with their arrows.) The kept rows are copied into a new
+  array (`root->CreateArray`, vtable 0x110, then GetElement / PushBack) and the new array replaces the old one only
+  when complete; rows without a readable name are kept. Dropped labels are logged (first 10 panels). SEH guard.
 
 ## 7. Active menu window (menu scrolling off in the inventory)
 
@@ -214,14 +216,22 @@ probing drawn movies; the found root is forgotten on every window switch, and dr
 1. **Wheel scrolls More Info**: while `m_MoreInfoMC._visible`, each wheel notch moves `m_Text._y` by a quarter of
    `m_BaseHeight` (min 12 px) within the box's range and updates `m_Scrollbar.position` exactly as the component
    does. menuscroll stays off in the inventory.
-2. **Ability text in the panel**: a text field `m_ItemSelection.ds2Ability` (createTextField, depth 16100):
-   multi-line, word wrap, `autoSize = "left"`, not selectable, `embedFonts` as the description's `m_Text`, and the
-   description's own TextFormat (`m_Text.getTextFormat()`, kept as `m_ItemSelection.ds2AbilityFmt`). Placement is
-   measured from the live clips: x / width = leftmost / rightmost edge of `m_ItemStat1..8`, top = bottom of the
-   lowest row + 6 px, bottom limit = bottom of `m_MoreInfoMC`. If the text is taller than the area, the font size
-   steps down (to 60 % at the least). Text = `<translated ability name>: <explanation>`, set from the details
-   builder hook on every highlight change. Visible only when the item has a special ability, the panel and row 1 are
-   visible, More Info is closed and the possessed level-up popup is not shown. All measurements are logged.
+2. **Ability text in the panel**: a text field `m_ItemSelection.ds2Ability` (createTextField in the rows' own
+   clip, at `getNextHighestDepth()`): multi-line, word wrap, `autoSize = "left"`, not selectable, with the property
+   row label's own TextFormat and font embedding (`m_ItemStat1.m_TextField.getTextFormat()`, kept as
+   `m_ItemSelection.ds2AbilityFmt`; the More Info description's format is the fallback). Placement, from the
+   measured row clips and the panel background (unnamed clip; from the SWF: x -69..452, bottom 566 in
+   `m_ItemSelection` coordinates):
+   - 4 or fewer rows shown: the free right column, from row 5's position and width down to the panel bottom - 6;
+   - 5 or more: full row width under the lowest shown row + 4 px, down to the panel bottom - 6.
+   If the text is taller than that, the font size steps down to 75 %; if it still runs past the panel bottom, a
+   backing clip (`ds2AbilityBg`, drawn in the panel's black at 90 %) extends the panel under it, so nothing is cut.
+   Re-laid out when the item or the number of shown rows changes. Visible when the item has a special ability, a
+   row is shown, the panel is visible and More Info is closed.
+   v1 bug (field never visible): the "level-up popup shown" check used `m_PosssessedLevelUp._visible`, but that
+   clip is an animation parked on an empty frame 1 and is always `_visible`; the check is gone.
+   Logged: rows, background, parent path / depth / format, area and final field bounds per layout, and the
+   field's `_visible` / `_alpha` on show / hide.
 3. **Equipped marker**: in the item list entry hook (inventory only), an entry with `equipped = true` and no
    `quantity` / `text` gets `text = "E"`, which the slot shows in its corner text field (where stack counts go).
    The movie's own border is unchanged.

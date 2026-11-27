@@ -299,7 +299,8 @@ bool SafeAugment(const void* item, Value* entry) {
 // ---- Inventory movie (ui_inventory/CharacterMenu_Inventory) -------------------------------------------------------
 // Paths and behaviour from the decompiled movie (docs/item-property-help.md, section 9):
 //   kSel = the item panel (sprite 134): m_ItemHeader, m_ItemStat1..8 (rows 1-4 left column, 5-8 right column),
-//          m_MoreInfoMC (the "More Info" box, toggled with _visible by the movie), m_PosssessedLevelUp.
+//          m_MoreInfoMC (the "More Info" box, toggled with _visible by the movie). (m_PosssessedLevelUp is an
+//          animation parked on an empty frame 1, always _visible: not a usable "popup shown" flag.)
 //   kDesc = the More Info description, a com.darksiders.components.ScrollingTextBox: m_Text (html, autoSize,
 //          wordWrap), m_BaseHeight (visible height), m_Scrollbar; it scrolls by moving m_Text._y between
 //          -(m_Text._height - m_BaseHeight) and 0 and sets m_Scrollbar.position = |_y / range| * m_Text._height.
@@ -309,7 +310,12 @@ constexpr const char* kSel = "_root.m_PageMC.m_ItemSelection";
 constexpr const char* kDesc = "_root.m_PageMC.m_ItemSelection.m_MoreInfoMC.m_DescriptionText";
 constexpr const char* kField = "_root.m_PageMC.m_ItemSelection.ds2Ability";     // our text field
 constexpr const char* kFmt = "_root.m_PageMC.m_ItemSelection.ds2AbilityFmt";    // its TextFormat, kept in the movie
-constexpr double kGap = 6;  // px between the last property row and the explanation
+// Panel background (sprite 134's unnamed child, character 121 at (-129, 14), whose shape 118 sits at (69, 539) with
+// bounds x -9..511.9, y -174..13): in m_ItemSelection coordinates x -69..452, y 379..566. It has no instance name,
+// so these come from the SWF (docs section 8) and are logged next to the measured rows.
+constexpr double kPanelLeft = -69, kPanelRight = 452, kPanelBottom = 566;
+constexpr double kGap = 4;     // px between the rows and the explanation
+constexpr double kMargin = 6;  // px kept free above the panel's bottom edge
 
 std::atomic<DWORD> g_gameThread{0};
 void* g_invRoot = nullptr;  // inventory movie root, found by probing drawn movies; reset on every window switch
@@ -320,15 +326,22 @@ std::string g_panelText;
 bool g_panelHas = false;
 int g_panelSerial = 0;
 
+struct Rect {
+    double x = 0, y = 0, w = 0, h = 0;
+};
+
 struct PanelState {
     bool created = false;
     bool failed = false;
     double baseSize = 0;
-    double x = 0, y = 0, w = 0, bottom = 0;
+    Rect row[9];            // m_ItemStat1..8 (index 1..8), measured once
+    bool rowOk[9] = {};
     int shownSerial = -1;
+    int shownRows = -1;     // visible row count the field was laid out for
     bool visible = false;
-    bool loggedLayout = false;
+    bool bgVisible = false;
     bool loggedWheel = false;
+    int logs = 0;
 };
 PanelState g_ps;
 
@@ -340,73 +353,98 @@ bool Visible(void* root, const std::string& clip) {
     double v = 0;
     return Num(root, clip + "._visible", v) && v != 0;
 }
+std::string Row(int i) {
+    char b[24];
+    std::snprintf(b, sizeof b, "m_ItemStat%d", i);
+    return P(kSel, b);
+}
 
 void ResetInventoryRoot() {
     g_invRoot = nullptr;
     g_ps = PanelState();
 }
 
-// Measures the free area under the property rows: x / width from the eight row clips, top = bottom of the lowest
-// row + kGap, bottom = bottom of the More Info box (it covers the lower part of the panel when shown).
-bool MeasurePanel(void* root) {
-    double minX = 1e9, maxR = -1e9, maxB = -1e9;
-    char name[32];
-    int rows = 0;
+bool MeasureRows(void* root) {
+    int ok = 0;
     for (int i = 1; i <= 8; ++i) {
-        std::snprintf(name, sizeof name, "m_ItemStat%d", i);
-        std::string c = P(kSel, name);
-        double x, y, w, h;
-        if (!Num(root, c + "._x", x) || !Num(root, c + "._y", y) || !Num(root, c + "._width", w) ||
-            !Num(root, c + "._height", h))
-            continue;
-        ++rows;
-        minX = std::min(minX, x);
-        maxR = std::max(maxR, x + w);
-        maxB = std::max(maxB, y + h);
-        if (!g_ps.loggedLayout) logger::Info("ItemHelp: panel row {} at ({:.1f}, {:.1f}) size {:.1f} x {:.1f}", i, x, y, w, h);
+        Rect& r = g_ps.row[i];
+        std::string c = Row(i);
+        g_ps.rowOk[i] = Num(root, c + "._x", r.x) && Num(root, c + "._y", r.y) && Num(root, c + "._width", r.w) &&
+                        Num(root, c + "._height", r.h);
+        if (g_ps.rowOk[i]) {
+            ++ok;
+            logger::Info("ItemHelp: panel row {} at ({:.1f}, {:.1f}) size {:.1f} x {:.1f}", i, r.x, r.y, r.w, r.h);
+        }
     }
-    if (rows == 0) return false;
-    double mx = 0, my = 0, mw = 0, mh = 0;
-    bool more = Num(root, P(kSel, "m_MoreInfoMC._x"), mx) && Num(root, P(kSel, "m_MoreInfoMC._y"), my) &&
-                Num(root, P(kSel, "m_MoreInfoMC._width"), mw) && Num(root, P(kSel, "m_MoreInfoMC._height"), mh);
-    g_ps.x = minX;
-    g_ps.w = maxR - minX;
-    g_ps.y = maxB + kGap;
-    g_ps.bottom = (more && my + mh > g_ps.y + 40) ? my + mh : g_ps.y + 160;
-    if (!g_ps.loggedLayout) {
-        g_ps.loggedLayout = true;
-        logger::Info("ItemHelp: More Info box at ({:.1f}, {:.1f}) size {:.1f} x {:.1f}{}", mx, my, mw, mh,
-                     more ? "" : " (not found)");
-        logger::Info("ItemHelp: ability text area x {:.1f} y {:.1f} width {:.1f} bottom {:.1f}", g_ps.x, g_ps.y, g_ps.w,
-                     g_ps.bottom);
-    }
-    return g_ps.w > 40;
+    logger::Info("ItemHelp: panel background (from the SWF) x {:.0f}..{:.0f}, bottom {:.0f}", kPanelLeft, kPanelRight,
+                 kPanelBottom);
+    return g_ps.rowOk[1] && g_ps.rowOk[5];
 }
 
-// Creates the text field once per movie: multi-line, word-wrapped, auto-sized, with the More Info description's own
-// text format (font, size, colour) and font embedding.
+// The area for the text, for `rows` visible property rows: with 4 or fewer, the free right column (rows 5..8 down to
+// the panel's bottom); with more, the full width under the lowest visible row.
+Rect Area(int rows) {
+    Rect a;
+    if (rows <= 4) {
+        a.x = g_ps.row[5].x;
+        a.y = g_ps.row[5].y;
+        a.w = std::min(g_ps.row[5].w, kPanelRight - kMargin - a.x);
+    } else {
+        double minX = 1e9, maxR = -1e9, maxB = -1e9;
+        for (int i = 1; i <= 8; ++i) {
+            if (!g_ps.rowOk[i]) continue;
+            minX = std::min(minX, g_ps.row[i].x);
+            maxR = std::max(maxR, g_ps.row[i].x + g_ps.row[i].w);
+            if (i <= rows) maxB = std::max(maxB, g_ps.row[i].y + g_ps.row[i].h);  // rows 1..rows are the shown ones
+        }
+        a.x = minX;
+        a.y = maxB + kGap;
+        a.w = std::min(maxR, kPanelRight - kMargin) - minX;
+    }
+    a.h = kPanelBottom - kMargin - a.y;
+    return a;
+}
+
+// Creates the text field once per movie in m_ItemSelection (the rows' own clip), at the next free depth: multi-line,
+// word-wrapped, auto-sized, with the property row label's own text format (m_ItemStat1.m_TextField, font
+// $MenuFontSmall) and its font embedding; plus a backing clip drawn in the panel's black for text that has to run
+// past the panel's bottom edge.
 bool CreatePanelField(void* root) {
-    if (!MeasurePanel(root)) return false;
-    Value a[6] = {Value::String("ds2Ability"), Value::Number(16100), Value::Number(g_ps.x), Value::Number(g_ps.y),
-                  Value::Number(g_ps.w), Value::Number(24)};
+    if (!MeasureRows(root)) return false;
+    std::string label = Row(1) + ".m_TextField";
+    double depth = 0;
+    Value d;
+    if (gfx::InvokeResult(root, P(kSel, "getNextHighestDepth").c_str(), nullptr, 0, d)) d.Num(depth);
+    gfx::ReleaseValue(d);
+    if (depth <= 0) depth = 16100;
+    Value bgArgs[2] = {Value::String("ds2AbilityBg"), Value::Number(depth)};
+    gfx::Invoke(root, P(kSel, "createEmptyMovieClip").c_str(), bgArgs, 2);
+    Value a[6] = {Value::String("ds2Ability"), Value::Number(depth + 1), Value::Number(g_ps.row[5].x),
+                  Value::Number(g_ps.row[5].y), Value::Number(g_ps.row[5].w), Value::Number(24)};
     if (!gfx::Invoke(root, P(kSel, "createTextField").c_str(), a, 6)) return false;
     double probe = 0;
     if (!Num(root, std::string(kField) + "._x", probe)) return false;
-    SetBool(root, std::string(kField) + ".multiline", true);
-    SetBool(root, std::string(kField) + ".wordWrap", true);
-    SetBool(root, std::string(kField) + ".selectable", false);
-    SetBool(root, std::string(kField) + ".html", false);
-    gfx::SetString(root, (std::string(kField) + ".autoSize").c_str(), "left");
-    double embed = 0;
-    Num(root, P(kDesc, "m_Text.embedFonts"), embed);
-    SetBool(root, std::string(kField) + ".embedFonts", embed != 0);
+    std::string f = kField;
+    SetBool(root, f + ".multiline", true);
+    SetBool(root, f + ".wordWrap", true);
+    SetBool(root, f + ".selectable", false);
+    SetBool(root, f + ".html", false);
+    gfx::SetString(root, (f + ".autoSize").c_str(), "left");
+    double embed = 1;
+    Num(root, label + ".embedFonts", embed);
+    SetBool(root, f + ".embedFonts", embed != 0);
 
     Value fmt;
-    if (!gfx::InvokeResult(root, P(kDesc, "m_Text.getTextFormat").c_str(), nullptr, 0, fmt) ||
-        (fmt.type & 0x8F) < 8) {
+    const char* from = "row label";
+    if (!gfx::InvokeResult(root, (label + ".getTextFormat").c_str(), nullptr, 0, fmt) || (fmt.type & 0x8F) < 8) {
         gfx::ReleaseValue(fmt);
-        logger::Write("ItemHelp: no text format on the More Info description; panel text off");
-        return false;
+        from = "More Info description";
+        if (!gfx::InvokeResult(root, P(kDesc, "m_Text.getTextFormat").c_str(), nullptr, 0, fmt) ||
+            (fmt.type & 0x8F) < 8) {
+            gfx::ReleaseValue(fmt);
+            logger::Write("ItemHelp: no text format found; panel text off");
+            return false;
+        }
     }
     gfx::SetValue(root, kFmt, fmt);
     gfx::ReleaseValue(fmt);
@@ -415,24 +453,43 @@ bool CreatePanelField(void* root) {
     gfx::GetString(root, (std::string(kFmt) + ".font").c_str(), font);
     Num(root, std::string(kFmt) + ".size", size);
     Num(root, std::string(kFmt) + ".color", color);
-    if (size <= 0) {  // mixed sizes in the description: use the property rows' height as a guide
-        size = 18;
+    if (size <= 0) {
+        size = 14;
         SetNum(root, std::string(kFmt) + ".size", size);
     }
+    gfx::SetString(root, (std::string(kFmt) + ".align").c_str(), "left");
     g_ps.baseSize = size;
-    logger::Info("ItemHelp: panel text field created (font \"{}\", size {:.0f}, colour {:#08x}, embedded {})", font, size,
-                 static_cast<unsigned>(color), embed != 0);
-    SetBool(root, std::string(kField) + "._visible", false);
+    SetBool(root, f + "._visible", false);
+    SetBool(root, std::string(kSel) + ".ds2AbilityBg._visible", false);
+    logger::Info("ItemHelp: panel text field {} at depth {:.0f} (format from the {}: font \"{}\", size {:.0f}, colour "
+                 "{:#08x}, embedded {})",
+                 f, depth + 1, from, font, size, static_cast<unsigned>(color), embed != 0);
     return true;
 }
 
-// Puts the text in, at the base size; if it would reach below the panel area, steps the size down (to 60 % at the
-// least) so all of it shows.
-void FillPanelField(void* root, const std::string& text) {
+// The backing clip: the panel's black (alpha 90 %, as its shape) from the panel's bottom edge down to below the text.
+void DrawBacking(void* root, double bottom) {
+    std::string bg = std::string(kSel) + ".ds2AbilityBg";
+    gfx::Invoke(root, (bg + ".clear").c_str(), nullptr, 0);
+    Value fill[2] = {Value::Number(0x000000), Value::Number(90)};
+    gfx::Invoke(root, (bg + ".beginFill").c_str(), fill, 2);
+    double pts[5][2] = {{kPanelLeft, kPanelBottom - 1}, {kPanelRight, kPanelBottom - 1}, {kPanelRight, bottom},
+                        {kPanelLeft, bottom}, {kPanelLeft, kPanelBottom - 1}};
+    for (int i = 0; i < 5; ++i) {
+        Value xy[2] = {Value::Number(pts[i][0]), Value::Number(pts[i][1])};
+        gfx::Invoke(root, (bg + (i == 0 ? ".moveTo" : ".lineTo")).c_str(), xy, 2);
+    }
+    gfx::Invoke(root, (bg + ".endFill").c_str(), nullptr, 0);
+}
+
+// Lays the text out for `rows` visible rows: base size, stepping down to 75 % if it doesn't fit; if it still runs
+// past the panel's bottom, the backing clip extends the panel under it (nothing is ever cut).
+void FillPanelField(void* root, const std::string& text, int rows) {
     std::string f = kField;
-    SetNum(root, f + "._x", g_ps.x);
-    SetNum(root, f + "._y", g_ps.y);
-    SetNum(root, f + "._width", g_ps.w);
+    Rect a = Area(rows);
+    SetNum(root, f + "._x", a.x);
+    SetNum(root, f + "._y", a.y);
+    SetNum(root, f + "._width", a.w);
     double size = g_ps.baseSize, h = 0;
     for (int step = 0; step < 8; ++step) {
         SetNum(root, std::string(kFmt) + ".size", size);
@@ -443,15 +500,32 @@ void FillPanelField(void* root, const std::string& text) {
         }
         gfx::SetString(root, (f + ".text").c_str(), text.c_str());
         if (!Num(root, f + "._height", h)) break;
-        if (g_ps.y + h <= g_ps.bottom || size <= g_ps.baseSize * 0.6) break;
-        size = std::max(g_ps.baseSize * 0.6, size - 1);
+        if (h <= a.h || size <= g_ps.baseSize * 0.75) break;
+        size = std::max(g_ps.baseSize * 0.75, size - 1);
     }
-    static int logged = 0;
-    if (logged < 3) {
-        ++logged;
-        logger::Info("ItemHelp: panel text {:.1f} px high at size {:.0f} (area {:.1f} px){}", h, size,
-                     g_ps.bottom - g_ps.y, g_ps.y + h > g_ps.bottom ? " - DOES NOT FIT" : "");
+    double bottom = a.y + h;
+    g_ps.bgVisible = bottom > kPanelBottom - kMargin;
+    if (g_ps.bgVisible) DrawBacking(root, bottom + kMargin);
+    SetBool(root, std::string(kSel) + ".ds2AbilityBg._visible", g_ps.visible && g_ps.bgVisible);
+    if (g_ps.logs < 6) {
+        ++g_ps.logs;
+        double fx = 0, fy = 0, fw = 0, fh = 0;
+        Num(root, f + "._x", fx);
+        Num(root, f + "._y", fy);
+        Num(root, f + "._width", fw);
+        Num(root, f + "._height", fh);
+        logger::Info("ItemHelp: panel text for {} rows: {} area ({:.1f}, {:.1f}) {:.1f} x {:.1f}; field ({:.1f}, {:.1f}) "
+                     "{:.1f} x {:.1f} at size {:.0f}{}",
+                     rows, rows <= 4 ? "right column" : "under the rows", a.x, a.y, a.w, a.h, fx, fy, fw, fh, size,
+                     g_ps.bgVisible ? "; panel extended below" : "");
     }
+}
+
+int VisibleRows(void* root) {
+    int n = 0;
+    for (int i = 1; i <= 8; ++i)
+        if (g_ps.rowOk[i] && Visible(root, Row(i))) n = i;  // rows fill in order; the last visible one counts
+    return n;
 }
 
 void UpdatePanel(void* root) {
@@ -464,15 +538,26 @@ void UpdatePanel(void* root) {
             return;
         }
     }
-    if (g_ps.shownSerial != g_panelSerial) {
+    bool moreInfo = Visible(root, P(kSel, "m_MoreInfoMC"));
+    int rows = VisibleRows(root);
+    if (g_panelHas && rows > 0 && (g_ps.shownSerial != g_panelSerial || g_ps.shownRows != rows)) {
         g_ps.shownSerial = g_panelSerial;
-        if (g_panelHas) FillPanelField(root, g_panelText);
+        g_ps.shownRows = rows;
+        FillPanelField(root, g_panelText, rows);
     }
-    bool want = g_panelHas && Visible(root, kSel) && !Visible(root, P(kSel, "m_MoreInfoMC")) &&
-                Visible(root, P(kSel, "m_ItemStat1")) && !Visible(root, P(kSel, "m_PosssessedLevelUp"));
+    bool want = g_panelHas && rows > 0 && !moreInfo && Visible(root, kSel);
     if (want != g_ps.visible) {
         g_ps.visible = want;
         SetBool(root, std::string(kField) + "._visible", want);
+        SetBool(root, std::string(kSel) + ".ds2AbilityBg._visible", want && g_ps.bgVisible);
+        if (g_ps.logs < 12) {
+            ++g_ps.logs;
+            double vis = -1, alpha = -1;
+            Num(root, std::string(kField) + "._visible", vis);
+            Num(root, std::string(kField) + "._alpha", alpha);
+            logger::Info("ItemHelp: panel text {} (rows {}, More Info {}; field _visible {:.0f}, _alpha {:.0f})",
+                         want ? "shown" : "hidden", rows, moreInfo ? "open" : "closed", vis, alpha);
+        }
     }
 }
 
@@ -565,9 +650,27 @@ bool SafeNotePanelItem(const void* item) {
 }
 
 // ---- Comparison rows ---------------------------------------------------------------------------------------------
-bool g_loggedRows = false;
+int g_loggedRows = 0;
 
-// Rebuilds the rows array without the rows for properties the item does not have. The new array is complete before
+// "0", "0%", "+0", "0-0", "0.0": digits present and all zero.
+bool IsZeroValue(const std::string& v) {
+    bool digit = false;
+    for (char c : v) {
+        if (c >= '1' && c <= '9') return false;
+        if (c == '0') digit = true;
+    }
+    return digit;
+}
+
+double Diff(const Value& row) {
+    Value d;
+    double out = 0;
+    if (GetMember(row, "diff", d)) d.Num(out);
+    Release(d);
+    return out;
+}
+
+// Rebuilds the rows array without the second loop's rows (properties only the compared item has). The new array is complete before
 // it replaces the old one, so a failure part-way leaves the game's array in place.
 void DropForeignRows(const char* item, Value* arr, void* root) {
     if ((arr->type & 0x8F) != 9 || !arr->objif) return;
@@ -585,6 +688,7 @@ void DropForeignRows(const char* item, Value* arr, void* root) {
     if (n == 0 || n > 64) return;
     bool keep[64];
     unsigned kept = 0;
+    std::string dropped;
     for (unsigned i = 0; i < n; ++i) {
         keep[i] = true;  // anything unreadable is kept
         Value row;
@@ -593,7 +697,12 @@ void DropForeignRows(const char* item, Value* arr, void* root) {
             if (!name.empty()) {
                 bool own = false;
                 for (int k = 0; k < nl && !own; ++k) own = labels[k] == name;
-                keep[i] = own;
+                // The second loop's rows: a label the item has no modifier for, value 0, worse arrow. Base rows such
+                // as Damage / Defense also have no modifier label of the item, but a real value: they stay.
+                if (!own && IsZeroValue(MemberString(row, "value")) && Diff(row) < 0) {
+                    keep[i] = false;
+                    if (dropped.size() < 200) dropped += (dropped.empty() ? "" : ", ") + name;
+                }
             }
         }
         Release(row);
@@ -618,10 +727,9 @@ void DropForeignRows(const char* item, Value* arr, void* root) {
     }
     Release(*arr);
     *arr = fresh;  // the caller passes it to the movie and releases it
-    if (!g_loggedRows) {
-        g_loggedRows = true;
-        logger::Info("ItemHelp: dropped {} comparison rows for properties the item does not have ({} kept)", n - kept,
-                     kept);
+    if (g_loggedRows < 10) {
+        ++g_loggedRows;
+        logger::Info("ItemHelp: dropped {} comparison rows ({} kept): {}", n - kept, kept, dropped);
     }
 }
 
