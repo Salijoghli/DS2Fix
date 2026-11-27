@@ -13,6 +13,7 @@
 #include "fixes/drawdistance.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
+#include "fixes/gametiming.h"
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
 #include "fixes/keybinds.h"
@@ -42,6 +43,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::waypoint::Install();
     fixes::damagenumbers::Install();
     fixes::framelimiter::Install();
+    fixes::gametiming::Install();
     fixes::introvideos::InstallHooks();
     fixes::fov::Install();
     fixes::drawdistance::Install();
