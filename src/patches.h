@@ -409,13 +409,27 @@ inline constexpr PatchSpec kQuestLookup{
     "48 8B 01 41 8B D5 FF 10 48 85 FF 0F 84 ?? ?? ?? ?? 4C 8D 05 ?? ?? ?? ?? 48 8D 55 20 48 8B CF E8 ?? ?? ?? ?? 48 8B 18",
     0, 0x6D6452, 0};
 // The same function: Quest::getObjectiveByID(quest, Handle* out, Name* id) (call at +0xE), then the objective's
-// status (vtable +0x80, 2 = completed). Not hooked.
+// status (vtable +0x80; 0 locked, 1 active, 2 completed). QuestObjective (vtable 0x1414C6A28): +0x78 setStatus(int),
+// +0x88 setQuantity(int) (0x1403ED1C0: on an active objective, reaching RequiredQuantity ([+0x28]) sets status 2 and
+// fires onObjectiveQuantityChange, which is how quest scripts count collected items), +0x90 getQuantity. Not hooked.
 inline constexpr PatchSpec kObjectiveLookup{
     "cheats.objectiveLookup",
     "4C 8D 05 ?? ?? ?? ?? 48 8D 55 40 48 8B CE E8 ?? ?? ?? ?? 48 8B 38 48 8B 4D 40 48 85 C9 74 1A 8B C3 F0 0F C1 41 08 03 "
     "C3 75 0F C7 41 08 AD DE AD DE 48 8B 01 41 8B D5 FF 10 48 85 FF 0F 84 ?? ?? ?? ?? 48 8B 07 48 8B CF FF 90 80 00 00 00 "
     "83 F8 02",
     0, 0x6D65F4, 0};
+// Container::removeItemByName (0x140600074) followed by Container::removeItemByType(container, Name* class)
+// (0x1406000E0): find by class (call at +0x86, (container, Handle* out, Name*)) and Container::removeItem(container,
+// Handle* item) (call at +0xA7; the handle's reference is consumed). removeItem is the game's own removal (script
+// `item.getContainer().removeItem(item)`, what merchants use when they take an item). Not hooked.
+inline constexpr PatchSpec kContainerRemove{
+    "cheats.containerRemove",
+    "40 53 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 8B D9 4C 8B C2 48 8D 54 24 50 E8 ?? ?? ?? ?? 90 48 8B 44 24 50 48 "
+    "85 C0 74 1B 48 89 44 24 58 F0 FF 40 08 48 8D 54 24 58 48 8B CB E8 ?? ?? ?? ?? 48 8B 44 24 50 48 85 C0 74 1C F0 FF "
+    "48 08 75 16 C7 40 08 AD DE AD DE 48 8B 4C 24 50 48 8B 01 BA 01 00 00 00 FF 10 48 83 C4 30 5B C3 40 53 48 83 EC 30 "
+    "48 C7 44 24 20 FE FF FF FF 48 8B D9 4C 8B C2 48 8D 54 24 50 E8 ?? ?? ?? ?? 90 48 8B 44 24 50 48 85 C0 74 1B 48 89 "
+    "44 24 58 F0 FF 40 08 48 8D 54 24 58 48 8B CB E8 ?? ?? ?? ??",
+    0, 0x600074, 0};
 inline constexpr PatchSpec kAddWrath{
     "cheats.addWrath",
     "48 89 5C 24 08 57 48 83 EC 30 0F 29 74 24 20 0F 57 C0 0F 28 F1 41 8A F8 48 8B D9 0F 2F C6 76 13 48 8B 81 D0 03 00 "
@@ -508,6 +522,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
-                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup,
+                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate};
 }  // namespace patches
