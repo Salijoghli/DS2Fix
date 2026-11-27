@@ -3,6 +3,7 @@
 // checks that every key in the shipped DS2Fix.ini is listed here (and the other way round), so a new setting
 // can't be added to the ini without showing up in the menu.
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace settings {
@@ -10,7 +11,7 @@ namespace settings {
 enum class Kind { Bool, Float, Int, Key, Choice, Action };
 
 struct Setting {
-    const char* group;      // menu section
+    const char* group;      // "Tab/Section" in the menu
     const wchar_t* section; // ini section
     const wchar_t* key;     // ini key
     const char* label;
@@ -26,6 +27,9 @@ struct Setting {
 };
 
 const std::vector<Setting>& All();
-// Groups in display order.
+// Tabs in display order (the part of Setting::group before the '/').
 std::vector<const char*> Groups();
+// Setting::group is "Tab/Section": the tab, and the heading inside the tab (empty without a '/').
+std::string_view TabOf(const char* group);
+std::string_view SectionOf(const char* group);
 }  // namespace settings
