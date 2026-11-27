@@ -504,7 +504,7 @@ void OnTick() {
     {
         Lock lock;
         uint64_t now = timing::Ms();
-        // GetAsyncKeyState below is the physical key, also while another app is active: it only looks for keys up.
+        // PhysicalKeyDown below is the physical key, also while another app is active: it only looks for keys up.
         for (int s = 0; s < 6; ++s) {
             SideState& st = g_sides[s];
             if (st.st == Side::kWithheld && !st.rec && now - st.since >= kHoldMs) {  // held: it's for real
@@ -516,17 +516,17 @@ void OnTick() {
                 }
             }
             if (st.st == Side::kUsed) {  // its release was lost: forget it
-                bool down = (GetAsyncKeyState(VK_LSHIFT + s) & 0x8000) != 0;
+                bool down = input::PhysicalKeyDown(VK_LSHIFT + s);
                 if (st.up.Update(!down, secs, 3, kLostReleaseSeconds)) st = {};
             }
         }
         for (int vk = 1; vk < 256; ++vk)  // a plain key's release was lost: forget it
-            if (g_plainUp[vk].Update(g_plain[vk] && !(GetAsyncKeyState(vk) & 0x8000), secs, 3, kLostReleaseSeconds))
+            if (g_plainUp[vk].Update(g_plain[vk] && !input::PhysicalKeyDown(vk), secs, 3, kLostReleaseSeconds))
                 g_plain[vk] = 0;
         if (active) {  // a combo key's release was lost (focus change): release the spare key
             for (int vk = 1; vk < 256 && n < 18; ++vk) {
                 if (!g_active[vk]) continue;
-                if (g_activeUp[vk].Update(!(GetAsyncKeyState(vk) & 0x8000), secs, 3, kLostReleaseSeconds)) {
+                if (g_activeUp[vk].Update(!input::PhysicalKeyDown(vk), secs, 3, kLostReleaseSeconds)) {
                     out[n++] = {g_active[vk], true, 0, 0};
                     g_active[vk] = 0;
                     g_activeUp[vk].Reset();

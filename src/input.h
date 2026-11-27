@@ -38,6 +38,9 @@ void SetMouseFilter(void (*fn)(RAWMOUSE& m));
 bool IsGameActive();
 // GetAsyncKeyState(vk) is down, and the game is active (not a key typed in another app).
 bool KeyDown(int vk);
+// The physical key state, also while another app is active. Only for noticing keys that are up (lost releases),
+// never to act on a press.
+bool PhysicalKeyDown(int vk);
 // SendInput of one event, only while the game is active (it would go to the other app). True if sent.
 bool Send(const INPUT& in);
 // XInputGetState without DS2Fix's pad filter (what the pad really does), idle while another window is active.
