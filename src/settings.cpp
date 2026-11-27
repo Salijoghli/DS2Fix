@@ -40,9 +40,6 @@ std::vector<Setting> Build() {
          K::Float, 1, 0.5f, 3.0f, "%.2f", nullptr, {}, false, fixes::drawdistance::Reload});
 
     // ---- Controls
-    add({"Controls/Gear", L"Gear", L"ScrollWheel", "Mouse wheel switches gear",
-         "Scroll during gameplay to step through your gear (the item middle click uses), in a loop.",
-         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::gearscroll::Reload});
     {
         const std::vector<const wchar_t*> pad = {L"None", L"DPadUp", L"DPadDown", L"DPadLeft", L"DPadRight", L"LB", L"RB", L"LeftStick", L"RightStick", L"Back", L"A", L"B", L"X", L"Y"};
         add({"Controls/Gear", L"Gear", L"ControllerNext", "Controller: next gear",
