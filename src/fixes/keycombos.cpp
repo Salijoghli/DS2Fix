@@ -20,15 +20,24 @@
 // release whatever the modifier did meanwhile: presses and releases always pair up. Without the modifier the key is
 // untouched. If a release is lost anyway (focus change), the spare key is released once the key is seen up.
 //
+// Modifier state. Raw input stops while another window is active (input.cpp drops RIDEV_INPUTSINK), so a modifier
+// released there (Alt+Tab: Alt goes down in the game, up in the other app) never sends its release here. A modifier
+// therefore only counts as held while Windows also has it physically down (input::PhysicalKeyDown); a modifier seen
+// up without its release is forgotten after kLostReleaseSeconds, and losing focus forgets all of them. Otherwise a
+// stale Alt would turn every later key in the prompt into Alt + key.
+//
 // A modifier bound to an action itself (e.g. Shift): while a combo with that modifier exists, its press is held back
 // and decided when it is clear. A combo key -> the modifier never reaches the game (nor its release). Another key,
 // or held for 200 ms -> the modifier press is sent then. Released before that -> pressed then, released a couple of
 // frames and at least 30 ms later (a tap). So that action fires on release of a short tap (or 200 ms late when held), and never with Shift+1.
 // Modifiers no action uses pass straight through.
 //
-// Display: the game names the spare key ("F13") in the Key Bindings rows and in the prompt; keybinds.cpp asks
-// RewriteKeyText to replace it with the combo ("Shift + 1"). Every remap and Reset Keys reload the list; combos whose
-// spare key no action has any more are dropped then.
+// Display: the game names a key with GetKeyNameText of its scan code, and Windows has no name for F13-F24 on most
+// keyboard layouts, so the rows and the prompt show "Unlocalizable_Key" (code 0x14016E5B0) for every spare key: the
+// text alone can't tell which spare it is. keybinds.cpp passes the spare keys it knows are meant (a row's action's
+// keys from the input map, the key DS2Fix just gave the prompt) to RewriteKeyText, which replaces the game's name
+// with the combo ("Shift + 1"), or with the plain F13 name if no combo is known, so a spare key never shows raw.
+// Every remap and Reset Keys reload the list; combos whose spare key no action has any more are dropped then.
 
 #include "fixes/keycombos.h"
 
@@ -100,6 +109,7 @@ Send g_later[16];
 int g_laterCount = 0;
 
 std::atomic<bool> g_recording{false};
+std::atomic<int> g_promptSpare{0};         // spare key DS2Fix gave the current key prompt (0 = a plain key / none)
 std::atomic<uint32_t> g_boundSpares{0};    // bit i: some action has F13 + i
 std::atomic<uint32_t> g_boundSides{0x3F};  // bit i: some action has VK_LSHIFT + i (all until the map was read)
 timing::Sustain g_notInMenu;               // game thread: out of the menus while recording
@@ -367,9 +377,12 @@ void Later(uint8_t vk, bool up, int ticks, double seconds) {
         g_later[g_laterCount++] = {vk, up, ticks, timing::Seconds() + seconds};
 }
 
+// Held only while Windows has the key physically down too: a release lost to a focus change must not leave the
+// modifier "held" (see the top of the file).
 bool Held(Mod mod) {
-    int s = (mod - 1) * 2;
-    return g_sides[s].st != Side::kUp || g_sides[s + 1].st != Side::kUp;
+    for (int s = (mod - 1) * 2, end = s + 2; s < end; ++s)
+        if (g_sides[s].st != Side::kUp && input::PhysicalKeyDown(VK_LSHIFT + s)) return true;
+    return false;
 }
 
 void MarkUsed(Mod mod) {  // kNone = all modifiers
@@ -383,7 +396,7 @@ void ModifierEvent(RAWKEYBOARD& k, int side, bool up, bool recording) {
         if (s.st == Side::kUp) {
             if (recording) s = {Side::kWithheld, true, {}, timing::Ms()};
             else if (ModInUse(ModOf(side)) && (g_boundSides & (1u << side))) s = {Side::kWithheld, false, {}, timing::Ms()};
-            else s.st = Side::kPassed;
+            else s = {Side::kPassed, false, {}, timing::Ms()};
         }
         if (s.st == Side::kWithheld || s.st == Side::kUsed) Hide(k);  // key repeat included
         return;
@@ -421,8 +434,10 @@ void KeyEvent(RAWKEYBOARD& k, bool up, bool recording, Send* now, int& n) {
         int i = mod != kNone && Eligible(vk) ? Record(mod, vk) : -1;
         if (i < 0) {  // a plain key: the game binds it
             g_plain[vk] = 1;
+            g_promptSpare = 0;
             return;
         }
+        g_promptSpare = VK_F13 + i;
         g_active[vk] = static_cast<uint8_t>(VK_F13 + i);
         g_activeUp[vk].Reset();
         ToSpare(k, VK_F13 + i);
@@ -505,6 +520,15 @@ void OnTick() {
         Lock lock;
         uint64_t now = timing::Ms();
         // PhysicalKeyDown below is the physical key, also while another app is active: it only looks for keys up.
+        static bool wasActive = true;
+        if (wasActive && !active) {  // focus lost: releases now go to the other app; the game clears its own keys
+            for (auto& st : g_sides) st = {};
+            for (int vk = 0; vk < 256; ++vk) {
+                g_plain[vk] = 0;
+                g_plainUp[vk].Reset();
+            }
+        }
+        wasActive = active;
         for (int s = 0; s < 6; ++s) {
             SideState& st = g_sides[s];
             if (st.st == Side::kWithheld && !st.rec && now - st.since >= kHoldMs) {  // held: it's for real
@@ -515,16 +539,20 @@ void OnTick() {
                     st = {};
                 }
             }
-            if (st.st == Side::kUsed) {  // its release was lost: forget it
+            if (st.st != Side::kUp) {  // up without its release event (lost to a focus change): forget it
                 bool down = input::PhysicalKeyDown(VK_LSHIFT + s);
-                if (st.up.Update(!down, secs, 3, kLostReleaseSeconds)) st = {};
+                if (st.up.Update(!down, secs, 3, kLostReleaseSeconds)) {
+                    // The game got its press: release it there too (a release of a key it thinks is up does nothing).
+                    if (st.st == Side::kPassed && active) out[n++] = {static_cast<uint8_t>(VK_LSHIFT + s), true, 0, 0};
+                    st = {};
+                }
             }
         }
         for (int vk = 1; vk < 256; ++vk)  // a plain key's release was lost: forget it
             if (g_plainUp[vk].Update(g_plain[vk] && !input::PhysicalKeyDown(vk), secs, 3, kLostReleaseSeconds))
                 g_plain[vk] = 0;
         if (active) {  // a combo key's release was lost (focus change): release the spare key
-            for (int vk = 1; vk < 256 && n < 18; ++vk) {
+            for (int vk = 1; vk < 256 && n < 16; ++vk) {
                 if (!g_active[vk]) continue;
                 if (g_activeUp[vk].Update(!input::PhysicalKeyDown(vk), secs, 3, kLostReleaseSeconds)) {
                     out[n++] = {g_active[vk], true, 0, 0};
@@ -558,6 +586,7 @@ void __fastcall RequestDetour(void* menu, void* movie, void* callbackName, int r
     g_requestHook.call<void>(menu, movie, callbackName, row);
     RefreshBound();
     g_notInMenu.Reset();
+    g_promptSpare = 0;
     g_recording = true;
 }
 }  // namespace
@@ -583,35 +612,69 @@ bool Any() {
     return false;
 }
 
-bool RewriteKeyText(std::string& html) {
+int PromptSpare() { return g_promptSpare; }
+
+namespace {
+// Replaces whole-word occurrences of name (up to max of them) with label. Returns the number replaced.
+int ReplaceWord(std::string& html, const std::string& name, const std::string& label, bool anyCase, int max) {
+    if (name.empty()) return 0;
+    auto eq = [anyCase](char a, char b) {
+        return anyCase ? std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b))
+                       : a == b;
+    };
+    int done = 0;
+    for (size_t pos = 0; done < max && pos + name.size() <= html.size();) {
+        size_t i = 0;
+        while (i < name.size() && eq(html[pos + i], name[i])) ++i;
+        size_t end = pos + name.size();
+        bool word = i == name.size() && (pos == 0 || !std::isalnum(static_cast<unsigned char>(html[pos - 1]))) &&
+                    (end >= html.size() || !std::isalnum(static_cast<unsigned char>(html[end])));
+        if (!word) {
+            ++pos;
+            continue;
+        }
+        html.replace(pos, name.size(), label);
+        pos += label.size();
+        ++done;
+    }
+    return done;
+}
+}  // namespace
+
+bool RewriteKeyText(std::string& html, const int* spares, int count) {
     Combo combos[kSpares];
     {
         Lock lock;
         for (int i = 0; i < kSpares; ++i) combos[i] = g_combos[i];
     }
-    bool changed = false;
-    for (int i = 0; i < kSpares; ++i) {
-        if (combos[i].mod == kNone) continue;
-        std::string label = ComboLabel(combos[i]);
-        std::string names[2] = {Narrow(SpareName(i)), HtmlEscape(WindowsKeyName(VK_F13 + i))};
-        for (auto& name : names) {
-            if (name.empty()) continue;
-            for (size_t pos = 0; (pos = html.find(name, pos)) != std::string::npos;) {
-                size_t end = pos + name.size();
-                bool word = (pos == 0 || !std::isalnum(static_cast<unsigned char>(html[pos - 1]))) &&
-                            (end >= html.size() || !std::isalnum(static_cast<unsigned char>(html[end])));
-                if (!word) {
-                    pos = end;
-                    continue;
-                }
-                html.replace(pos, name.size(), label);
-                pos += label.size();
-                changed = true;
+    int changed = 0;
+    // The game's names for a key Windows can't name: one per spare key this text is known to show, in order.
+    static const char* const kNoName[] = {"Unlocalizable_Key", "Unknown_Key"};
+    for (int k = 0; k < count; ++k) {
+        int i = spares[k] - VK_F13;
+        if (i < 0 || i >= kSpares) continue;
+        std::string label = combos[i].mod != kNone ? ComboLabel(combos[i]) : Narrow(SpareName(i));
+        for (const char* name : kNoName)
+            if (int r = ReplaceWord(html, name, label, true, 1)) {
+                changed += r;
+                break;
             }
-        }
     }
-    return changed;
+    // Spare keys the game could name ("F13" on layouts that have it): unambiguous wherever they appear.
+    for (int i = 0; i < kSpares; ++i) {
+        bool listed = false;
+        for (int k = 0; k < count; ++k) listed |= spares[k] == VK_F13 + i;
+        if (combos[i].mod == kNone && !listed) continue;
+        std::string label = combos[i].mod != kNone ? ComboLabel(combos[i]) : Narrow(SpareName(i));
+        if (label == Narrow(SpareName(i))) continue;  // F13 without a combo stays F13
+        changed += ReplaceWord(html, Narrow(SpareName(i)), label, false, 1 << 20);
+        std::string win = HtmlEscape(WindowsKeyName(VK_F13 + i));
+        if (win != Narrow(SpareName(i))) changed += ReplaceWord(html, win, label, false, 1 << 20);
+    }
+    return changed > 0;
 }
+
+bool RewriteKeyText(std::string& html) { return RewriteKeyText(html, nullptr, 0); }
 
 void Install(const void* (*inputMap)()) {
     g_inputMap = inputMap;
