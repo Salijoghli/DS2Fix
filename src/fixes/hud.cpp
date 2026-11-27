@@ -33,6 +33,7 @@
 
 #include "config.h"
 #include "gfx.h"
+#include "input.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -71,15 +72,9 @@ using SetVisible_t = void(__fastcall*)(void*, bool);
 
 void** Vtbl(void* obj) { return *reinterpret_cast<void***>(obj); }
 
-bool GameHasFocus() {
-    DWORD pid = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-    return pid == GetCurrentProcessId();
-}
-
 void PollToggle() {
     if (!g_toggleKey) return;
-    bool down = (GetAsyncKeyState(g_toggleKey) & 0x8000) && GameHasFocus();
+    bool down = input::KeyDown(g_toggleKey);
     if (down && !g_keyWasDown) {
         g_hideAll = !g_hideAll;
         logger::Write(g_hideAll ? "HUD: hidden (toggle key)" : "HUD: shown (toggle key)");
@@ -230,7 +225,7 @@ void* RootForId(void* hud, int id) {
 
 void ApplyDebugHide(void* hud) {
     if (g_debugList.empty()) return;
-    bool down = (GetAsyncKeyState(VK_F9) & 0x8000) != 0;
+    bool down = input::KeyDown(VK_F9);
     if (down && !g_f9WasDown) {
         auto& [oid, opath] = g_debugList[g_debugIndex];
         if (void* r = RootForId(hud, oid)) SetBool(r, opath + "._visible", true);  // restore previous

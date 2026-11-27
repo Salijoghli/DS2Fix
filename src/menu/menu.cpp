@@ -50,12 +50,6 @@ std::string Narrow(const std::wstring& w) {
     return s;
 }
 
-bool GameHasFocus() {
-    DWORD pid = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-    return pid == GetCurrentProcessId();
-}
-
 void LoadValues() {
     auto& all = settings::All();
     g_values.assign(all.size(), {});
@@ -110,14 +104,14 @@ void ResetToDefault(size_t i) {
 }
 
 void PollKeyBinding() {
-    if (g_binding < 0 || !GameHasFocus()) return;  // keys typed in another app don't bind
-    if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) {  // cancel
+    if (g_binding < 0) return;
+    if (input::KeyDown(VK_ESCAPE)) {  // cancel (keys typed in another app don't count)
         g_binding = -1;
         return;
     }
     for (int vk = 3; vk < 255; ++vk) {  // skip left/right mouse buttons (used to click the button itself)
         if (vk == VK_ESCAPE || vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU) continue;
-        if (GetAsyncKeyState(vk) & 0x8000) {
+        if (input::KeyDown(vk)) {
             g_values[g_binding].text = config::KeyName(vk);
             Commit(g_binding);
             g_binding = -1;
@@ -314,7 +308,7 @@ float g_appliedScale = 0;
 
 void OnPresent(IDirect3DDevice9* device) {
     if (!g_initialized) return;
-    bool down = g_menuKey && (GetAsyncKeyState(g_menuKey) & 0x8000) && GameHasFocus();
+    bool down = g_menuKey && input::KeyDown(g_menuKey);
     if (down && !g_keyWasDown && g_binding < 0) SetOpen(!g_open);
     g_keyWasDown = down;
     if (!g_open) return;
