@@ -309,7 +309,13 @@ void LogViewport(const char* what, const Viewport& v) {
                  v.bufferHeight, full ? " (full screen)" : "");
 }
 
+void (*g_drawListeners[4])(void* root) = {};
+
 void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
+    if (movie)
+        if (void* root = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(movie) + 0x18))
+            for (auto fn : g_drawListeners)
+                if (fn) fn(root);
     if (movie && vp && vp->bufferWidth > 0 && vp->bufferHeight > 0 && vp->bufferHeight < 32768) {
         if (movie == g_mainMovie.load(std::memory_order_relaxed)) {
             StoreBox(g_mainBox, *vp);
@@ -565,6 +571,14 @@ std::string LoadSettings() {
 }  // namespace
 
 void* ActiveGearRoot() { return g_activeGearRoot; }
+
+void AddDrawListener(void (*fn)(void* root)) {
+    for (auto& slot : g_drawListeners)
+        if (!slot) {
+            slot = fn;
+            return;
+        }
+}
 
 void Reload() { LoadSettings(); }
 
