@@ -14,6 +14,7 @@
 #include "fixes/drawdistance.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
 #include "fixes/gametiming.h"
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
@@ -45,6 +46,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::waypoint::Install();
     fixes::damagenumbers::Install();
     fixes::framelimiter::Install();
+    fixes::gamestate::Install();  // right after framelimiter: its frame listener runs before the features asking it
     fixes::gametiming::Install();
     fixes::introvideos::InstallHooks();
     fixes::fov::Install();

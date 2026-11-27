@@ -12,6 +12,12 @@
 //
 // The game's gear hotkey slots are empty on PC, so the owned gear is read from the inventory the same way the
 // game's getGearByHotKey does. The gear owner (`this`) is captured from the game's own getActiveGear calls.
+//
+// Only in real gameplay (gamestate::InGameplay: not paused or loading, the gameplay HUD up, no menu window such as
+// the merchant / Vulgrim / trainer / tome / chronicle in front, no cutscene or NPC dialogue camera), and not while
+// the radial menu, the world map or the DS2Fix menu is open. Elsewhere the wheel and the controller buttons are left
+// to the game and the menus. (The merchant doesn't pause the game: switching gear there crashed, see hud.cpp.)
+// Every call into the game is guarded: the owner and the HUD movie are checked first and the calls run under SEH.
 
 #include "fixes/gearscroll.h"
 
@@ -25,6 +31,7 @@
 
 #include "config.h"
 #include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/radialmenu.h"
 #include "fixes/worldmap.h"
@@ -126,7 +133,53 @@ Handle* __fastcall GetActiveGearDetour(void* self, Handle* out) {
     return g_getActiveHook.call<Handle*>(self, out);
 }
 
-bool InGameplay() { return !framelimiter::Paused() && !radialmenu::Open() && !worldmap::IsOpen() && !input::Blocked(); }
+// Any thread (gamestate is worked out at the start of each frame).
+bool InGameplay() { return gamestate::InGameplay() && !radialmenu::Open() && !worldmap::IsOpen() && !input::Blocked(); }
+
+// Game thread: what's in the way, for the "ignored" log line.
+const char* BlockedBy() {
+    if (input::Blocked()) return "DS2Fix menu";
+    if (radialmenu::Open()) return "radial menu";
+    if (worldmap::IsOpen()) return "world map";
+    const char* r = gamestate::Reason();
+    return r && r[0] ? r : "not in gameplay";
+}
+
+// One log line per menu / state the input was ignored in (game thread).
+char g_ignoredIn[128] = "";
+std::atomic<bool> g_padIgnored{false};  // a gear button was pressed outside gameplay (XInput thread -> game thread)
+int g_ignoredLogs = 0;
+
+void NoteIgnored() {
+    const char* why = BlockedBy();
+    if (std::strcmp(why, g_ignoredIn) == 0) return;
+    strncpy_s(g_ignoredIn, why, _TRUNCATE);
+    if (g_ignoredLogs++ < 30) logger::Info("GearScroll: ignored, menu open ({})", why);
+}
+
+bool InImage(const void* p) {
+    static uintptr_t lo = 0, hi = 0;
+    if (!lo) {
+        lo = memory::ModuleBase();
+        auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(lo + reinterpret_cast<IMAGE_DOS_HEADER*>(lo)->e_lfanew);
+        hi = lo + nt->OptionalHeader.SizeOfImage;
+    }
+    auto v = reinterpret_cast<uintptr_t>(p);
+    return v >= lo && v < hi;
+}
+
+// The gear owner still looks like a live game object: a ref-counted script object, vtable in the exe and the
+// refcount not the 0xdeaddead the game writes when it frees one. It is captured from the game's calls and could be
+// left over from before a level load.
+bool OwnerAlive(void* owner) {
+    if (!owner) return false;
+    __try {
+        auto* p = static_cast<char*>(owner);
+        return InImage(*reinterpret_cast<void**>(p)) && *reinterpret_cast<uint32_t*>(p + 8) != 0xdeaddeadu;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 
 void* CanActivateFn(void* item) { return (*reinterpret_cast<void***>(item))[0x5A8 / 8]; }
 
@@ -172,12 +225,26 @@ void CallSetter(void* owner, void* item) {
     arg.p = nullptr;  // consumed
 }
 
+bool InvokeGuarded(void* root, const gfx::Value* args) {
+    __try {
+        gfx::Invoke(root, "_root.setGearIcon", args, 3);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 // setGearIcon(iconName, rarity, init) on the top-right gear display: rarity undefined keeps the frame, init false
 // plays the same flash as a real gear change.
 void ShowIcon(const char* icon, bool flash = true) {
-    void* root = hud::ActiveGearRoot();
+    void* root = hud::ActiveGearRoot();  // null unless the HUD is updating and the movie is alive
+    if (!root) return;
     gfx::Value args[3] = {gfx::Value::String(icon), gfx::Value(), gfx::Value::Bool(!flash)};
-    if (root) gfx::Invoke(root, "_root.setGearIcon", args, 3);
+    static bool logged = false;
+    if (!InvokeGuarded(root, args) && !logged) {
+        logged = true;
+        logger::Write("GearScroll: exception while setting the gear icon; skipped");
+    }
 }
 
 void Step(void* owner, int dir) {
@@ -232,17 +299,8 @@ void FollowOwner(void* owner) {
         }
 }
 
-// Game thread, start of every frame.
-void OnTick() {
-    long wheel = input::WheelTotal();
-    long dw = wheel - g_lastWheel;
-    void* owner = g_owner;
-    int pad = g_padSteps.exchange(0);
-    int use = g_useQueued.exchange(0);
-    if (!owner || !InGameplay()) {
-        g_lastWheel = wheel;
-        return;
-    }
+// Game thread, start of every frame, in gameplay with a live owner.
+void Tick(void* owner, long dw, int pad, int use) {
     if (owner != g_lastOwner) {
         g_lastOwner = owner;
         if (g_virtual && owner != g_virtualOwner) FollowOwner(owner);
@@ -259,9 +317,51 @@ void OnTick() {
         }
     }
     for (; pad != 0; pad += pad > 0 ? -1 : 1) Step(owner, pad > 0 ? 1 : -1);
-    if (dw > -120 && dw < 120) return;
-    g_lastWheel = wheel - dw % 120;
     for (long k = dw / 120; k != 0; k += k > 0 ? -1 : 1) Step(owner, k > 0 ? -1 : 1);  // scroll down = next
+}
+
+bool TickGuarded(void* owner, long dw, int pad, int use) {
+    __try {
+        Tick(owner, dw, pad, use);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Game thread, start of every frame.
+void OnTick() {
+    long wheel = input::WheelTotal();
+    long dw = wheel - g_lastWheel;
+    void* owner = g_owner;
+    int pad = g_padSteps.exchange(0);
+    int use = g_useQueued.exchange(0);
+    bool padIgnored = g_padIgnored.exchange(false);
+    if (!InGameplay()) {
+        g_lastWheel = wheel;
+        if (padIgnored || dw <= -120 || dw >= 120) NoteIgnored();
+        return;
+    }
+    g_ignoredIn[0] = 0;  // back in gameplay: log the next menu again
+    if (!owner) {
+        g_lastWheel = wheel;
+        return;
+    }
+    if (!OwnerAlive(owner)) {
+        g_lastWheel = wheel;
+        g_owner.compare_exchange_strong(owner, nullptr);  // the game hands us the new one with its next call
+        g_virtual = nullptr;
+        static int logs = 0;
+        if (logs++ < 3) logger::Write("GearScroll: the gear owner is gone (level change?), waiting for the new one");
+        return;
+    }
+    bool wheelStep = dw <= -120 || dw >= 120;
+    if (wheelStep) g_lastWheel = wheel - dw % 120;
+    static bool logged = false;
+    if (!TickGuarded(owner, wheelStep ? dw : 0, pad, use) && !logged) {
+        logged = true;
+        logger::Write("GearScroll: exception while switching gear; skipped");
+    }
 }
 
 // XInput thread: the configured next/previous buttons during gameplay. They're hidden from the game then.
@@ -270,7 +370,11 @@ void OnPad(DWORD user, WORD& buttons) {
     WORD next = g_padNext, prev = g_padPrev, mask = next | prev;
     WORD pressed = buttons & ~g_padLast;
     g_padLast = buttons;
-    if (!mask || !g_owner || !InGameplay()) return;
+    if (!mask || !g_owner) return;
+    if (!InGameplay()) {  // menus: the buttons are the game's (menu navigation)
+        if (pressed & mask) g_padIgnored = true;
+        return;
+    }
     if (pressed & next) ++g_padSteps;
     if (pressed & prev) --g_padSteps;
     buttons &= static_cast<WORD>(~mask);
