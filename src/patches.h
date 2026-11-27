@@ -149,11 +149,19 @@ inline constexpr PatchSpec kGearFind{
     "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 30 83 64 24 20 00 45 8B F1", 0,
     0x71596C, 0};
 
+// Item details builder (0x1402BE52C): (owner, item, GFx::Value* outArray, movie, bool, bool). Builds the property
+// rows { name, attributeID, value, possessable, diff } of an item info panel; called by the getItemDetails
+// handlers of the character / inventory, chronicle, merchant, tome and quick menus. Inline hook.
+inline constexpr PatchSpec kItemDetails{
+    "itemhelp.details",
+    "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 08 FE FF FF 48 81 EC F8 02 00 00 48 C7 85 50 01 00 00 FE FF FF FF",
+    0, 0x2BE52C, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
                                  kGameTick,       kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
-                                 kGearFind};
+                                 kGearFind,       kItemDetails};
 }  // namespace patches
