@@ -14,30 +14,36 @@
 // action being remapped has no key to give, or a third action also has the key.
 //
 // Skill icons: the list rows for the skill, potion and gear hotkeys get the icon the game's radial menu uses for
-// that item (the radial's option table at 0x14018ACxx names them), as an <img> in the row's HTML name. The rows
-// are the menu's remappable command list in order, so the row index gives the command (GameplayCommandId values,
-// table at 0x1402685F8). The game answers getMoveList (0x1401A7A90) with CallbackMoveList(rows); DS2Fix forwards
-// that call itself, then prefixes the icon to each hotkey row's name and has the list redraw (invalidateData).
-// Icons load through the img:// protocol from the ui_icons_small texture package, as the HUD's gear icon does.
+// that item (the radial's option table at 0x14018ACxx names them). The rows are the menu's remappable command list
+// in order, so the row index gives the command (GameplayCommandId values, table at 0x1402685F8). The game answers
+// getMoveList (0x1401A7A90) with CallbackMoveList(rows); DS2Fix forwards that call itself, then decorates the rows
+// and has the list redraw (invalidateData). Icons load through the img:// protocol from the ui_icons_small texture
+// package, as the HUD's gear icon does.
 //
-// Icon size. Scaleform puts an inline <img> with its bottom on the text baseline, and nothing in the <img> tag
-// moves it relative to the text: the HTML parser (0x140C17678) reads only SRC, WIDTH, HEIGHT, ALIGN (left / right /
-// baseline), VSPACE, HSPACE and ID. In game tests VSPACE only changed the room the image takes in the line (positive
-// made the line taller and pushed the text down, negative changed nothing visible), and ALIGN left/right floats the
-// image at the top of the paragraph. So the icon is centred on the text by its size: an image standing on the
-// baseline is centred on the text when it's about twice as tall as the middle of the capitals (~0.35 em). The rows
-// use a 20 px font, so 16 px. Smaller than the line's ascent, it also leaves the row's line height (and the text's
-// position) exactly as in an icon-less row, and doesn't make the remap prompt's lines taller when the prompt shows
-// the row's name.
+// Icon clips. An inline <img> in the row's HTML can't be centred on the text: Scaleform stands it on the text
+// baseline, and its HTML parser (0x140C17678) reads only SRC, WIDTH, HEIGHT, ALIGN (left / right / baseline),
+// VSPACE, HSPACE and ID, none of which moves the image against the text (in game tests VSPACE only changed the
+// room it takes in the line, ALIGN left/right floats it at the top of the paragraph). So each row clip (the list's
+// renderers m_Item1..N) gets its own movie clip, ds2Icon, made with createEmptyMovieClip and filled with
+// loadMovie("img://ui_icons_small/<icon>"), scaled to kIconSize and placed by code: left of the name, vertically
+// centred on the name's text field (the field centres its text vertically, verticalAlign "center"). The name gets a
+// block indent (<textformat blockindent>) to make room. The list recycles its renderers when it scrolls (wheel,
+// keys, scroll bar: all inside ActionScript), so every frame, when the movie is drawn (hud::AddDrawListener, the
+// SetViewport each control draw calls), each renderer's index (the row it shows) picks its icon, or hides it.
+// Drawing proves the movie is alive, so the root is never used after the movie is gone. This needs the draw to
+// happen on the game thread (where ActionScript runs); if the Key Bindings movie wasn't seen drawn there, the rows
+// fall back to a 20 px inline <img>.
 //
 // The remap prompt (m_RemapWindow in the CharacterMenu_MoveList movie) is a full-screen dimmer with fixed-size text
 // fields, none auto-sized. The "already mapped to" field m_ErrorReason2 is one line high (30.6 px); the added "press
 // it again to swap" line makes it two, so only while that line is shown the field is made as tall as its text (the
 // next field, the instructions, starts 61 px lower, room for two lines), and put back to its own height otherwise.
+// The prompt shows a row's name (m_MoveName, and the other action in m_ErrorReason2): the name's block indent is
+// taken out there, so the prompt looks as in the vanilla game.
 //
-// Reset Keys (not changed here): the movie's onResetKeyBindingsClick calls ExternalInterface "A", "Gamepad",
-// "resetKeyBindings" and then reloads the list (getMoveList). A confirmation would hook that ExternalInterface call
-// (gfx::AddExternalFilter): drop it on the first click and show a message, let it through on the second.
+// Reset Keys: the movie's onResetKeyBindingsClick calls ExternalInterface "A", "Gamepad", "resetKeyBindings" and
+// then reloads the list. The first click's call is dropped and the page's title (m_CategoryText) asks to click
+// again; a second click within kResetConfirmSeconds lets the call through. The title comes back after that time.
 //
 // Modifier combos (Shift+1, ...) live in keycombos.cpp; this file shows their names in the rows and the prompt.
 //
@@ -50,16 +56,22 @@
 #include <windows.h>
 #include <cstdint>
 #include <cstdio>
+#include <atomic>
+#include <cmath>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include <safetyhook.hpp>
 
+#include "fixes/framelimiter.h"
+#include "fixes/hud.h"
 #include "fixes/keycombos.h"
 #include "gfx.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "timing.h"
 
 namespace fixes::keybinds {
 namespace {
@@ -261,7 +273,10 @@ int __fastcall FindConflictDetour(void* menu, int device, int key, int context) 
 // ---- Skill icons ----
 
 constexpr int kKeyBindingsCategory = 4;  // the movie's isRemapScreen(): category 4 is Key Bindings
-constexpr const char* kIconPx = "16";     // icon size in the rows' 20 px font (see the top of the file)
+constexpr double kIconSize = 20;          // px: the icon next to the rows' 20 px text
+constexpr int kNameIndent = 26;           // px: the name's block indent, room for the icon and a gap
+constexpr double kIconLeft = 2;           // px: icon's left edge inside the name's text field (its gutter)
+constexpr int kMaxRenderers = 32;
 
 // GameplayCommandId -> icon (ui_icons_small package). Same pictures as the radial menu: Reaper Storm is the
 // radial's Bone Storm; Unstoppable, Teleport Slash and Aegis Guard use the passive-ability pictures the radial
@@ -296,7 +311,24 @@ const char* IconFor(int command) {
 void* g_listMenu = nullptr;  // game thread: the menu while getMoveList runs on the Key Bindings category
 bool g_iconsLogged = false;
 
+// Icon clips (game thread). g_rowIcons: Key Bindings row -> icon (nullptr: none); empty while another category
+// (or nothing) is listed, then every icon clip is hidden.
+std::atomic<DWORD> g_gameThread{0};
+void* g_iconRoot = nullptr;
+std::vector<const char*> g_rowIcons;
+struct RendererIcon {
+    const char* icon = nullptr;  // icon loaded into its clip
+    bool visible = false;
+};
+RendererIcon g_renderers[kMaxRenderers];
+struct Seen {
+    void* root = nullptr;
+    double at = 0;
+};
+Seen g_drawn[8];  // movies drawn on the game thread lately
+
 void __fastcall GetMoveListDetour(void* menu, void* movie, void* callback, int category) {
+    if (category != kKeyBindingsCategory) g_rowIcons.clear();
     void* outer = g_listMenu;
     g_listMenu = category == kKeyBindingsCategory ? menu : nullptr;
     if (category == kKeyBindingsCategory) keycombos::OnKeyBindingsList();
@@ -369,11 +401,19 @@ bool Translate(void* root, const std::string& key, std::string& out) {
     return !out.empty();
 }
 
+bool DrawnLately(void* root) {
+    double now = timing::Seconds();
+    for (auto& d : g_drawn)
+        if (d.root == root && now - d.at < 1.0) return true;
+    return false;
+}
+
 // Returns the number of rows changed.
 int AddIcons(void* root, void* menu) {
     constexpr int kMax = 512;
     int commands[kMax];
     int count = 0;
+    g_rowIcons.clear();
     if (!ReadCommands(menu, commands, kMax, count)) return 0;
     double length = 0;
     if (!gfx::GetNumber(root, "_root.m_PageMC.m_List._dataProvider.length", length) || length != count) {
@@ -381,28 +421,93 @@ int AddIcons(void* root, void* menu) {
         g_iconsLogged = true;
         return 0;
     }
+    bool clips = DrawnLately(root);
+    if (clips && root != g_iconRoot) {  // another movie: its renderers have no icon clips yet
+        g_iconRoot = root;
+        for (auto& r : g_renderers) r = {};
+    }
     std::string saved;
     bool restore = gfx::GetString(root, (std::string(kScratch) + ".htmlText").c_str(), saved);
     int added = 0, failed = 0;
     char path[96];
+    std::vector<const char*> rows(count, nullptr);
     for (int i = 0; i < count; ++i) {
         const char* icon = IconFor(commands[i]);
         if (!icon) continue;
         std::snprintf(path, sizeof path, "_root.m_PageMC.m_List._dataProvider.%d.name", i);
         std::string key, name;
-        if (!gfx::GetString(root, path, key) || key.compare(0, 4, "<img") == 0) continue;
+        if (!gfx::GetString(root, path, key) || key.compare(0, 1, "<") == 0) continue;
         if (!Translate(root, key, name)) {
             ++failed;
             continue;
         }
-        std::string html = std::string("<img src='img://ui_icons_small/") + icon + "' width='" + kIconPx + "' height='" +
-                           kIconPx + "'> " + name;
-        if (gfx::SetString(root, path, html.c_str())) ++added;
+        std::string html =
+            clips ? "<textformat blockindent='" + std::to_string(kNameIndent) + "'>" + name + "</textformat>"
+                  : std::string("<img src='img://ui_icons_small/") + icon + "' width='20' height='20'> " + name;
+        if (!gfx::SetString(root, path, html.c_str())) continue;
+        rows[i] = icon;
+        ++added;
     }
+    if (clips) g_rowIcons = std::move(rows);
     if (restore) gfx::SetString(root, (std::string(kScratch) + ".htmlText").c_str(), saved.c_str());
-    if (!g_iconsLogged) logger::Info("KeyBinds: added {} skill icons to the Key Bindings list ({} names not read)", added, failed);
+    if (!g_iconsLogged)
+        logger::Info("KeyBinds: added {} skill icons to the Key Bindings list as {} ({} names not read)", added,
+                     clips ? "icon clips" : "inline images (the movie isn't drawn on the game thread)", failed);
     g_iconsLogged = true;
     return added;
+}
+
+// Every frame the Key Bindings movie is drawn: each renderer's icon clip shows the icon of the row it shows now.
+void UpdateIconClips(void* root) {
+    double count = 0;
+    if (!gfx::GetNumber(root, "_root.m_PageMC.m_List.renderers.length", count)) return;
+    int n = static_cast<int>(count);
+    if (n > kMaxRenderers) n = kMaxRenderers;
+    char base[64];
+    for (int k = 0; k < n; ++k) {
+        std::snprintf(base, sizeof base, "_root.m_PageMC.m_Item%d", k + 1);
+        std::string b(base), clip = b + ".ds2Icon";
+        RendererIcon& r = g_renderers[k];
+        const char* icon = nullptr;
+        double index = -1;
+        if (!g_rowIcons.empty() && gfx::GetNumber(root, (b + ".index").c_str(), index) && index >= 0 &&
+            index < static_cast<double>(g_rowIcons.size()))
+            icon = g_rowIcons[static_cast<size_t>(index)];
+        double x = 0;
+        bool exists = gfx::GetNumber(root, (clip + "._x").c_str(), x);
+        if (!icon) {
+            if (exists && r.visible) gfx::SetValue(root, (clip + "._visible").c_str(), gfx::Value::Bool(false));
+            r.visible = false;
+            continue;
+        }
+        if (!exists) {
+            gfx::Value a[2] = {gfx::Value::String("ds2Icon"), gfx::Value::Number(16000)};
+            if (!gfx::Invoke(root, (b + ".createEmptyMovieClip").c_str(), a, 2)) continue;
+            if (!gfx::GetNumber(root, (clip + "._x").c_str(), x)) continue;
+            r = {};
+        }
+        if (r.icon != icon) {
+            std::string url = std::string("img://ui_icons_small/") + icon;
+            gfx::Value a = gfx::Value::String(url.c_str());
+            gfx::Invoke(root, (clip + ".loadMovie").c_str(), &a, 1);
+            r.icon = icon;
+        }
+        double w = 0, h = 0;  // 0 until the image has loaded; then scaled to kIconSize
+        if (gfx::GetNumber(root, (clip + "._width").c_str(), w) && gfx::GetNumber(root, (clip + "._height").c_str(), h) &&
+            w > 0 && h > 0 && (std::fabs(w - kIconSize) > 0.5 || std::fabs(h - kIconSize) > 0.5)) {
+            gfx::SetNumber(root, (clip + "._width").c_str(), kIconSize);
+            gfx::SetNumber(root, (clip + "._height").c_str(), kIconSize);
+        }
+        double tx = 0, ty = 0, th = 0;
+        std::string field = b + ".m_MoveNameText";
+        if (gfx::GetNumber(root, (field + "._x").c_str(), tx) && gfx::GetNumber(root, (field + "._y").c_str(), ty) &&
+            gfx::GetNumber(root, (field + "._height").c_str(), th)) {
+            gfx::SetNumber(root, (clip + "._x").c_str(), tx + kIconLeft);
+            gfx::SetNumber(root, (clip + "._y").c_str(), ty + (th - kIconSize) / 2);
+        }
+        if (!r.visible) gfx::SetValue(root, (clip + "._visible").c_str(), gfx::Value::Bool(true));
+        r.visible = true;
+    }
 }
 
 // Key combos: the rows' key text shows the combo instead of its spare key. The game names every spare key
@@ -429,6 +534,32 @@ int ShowCombos(void* root, void* menu) {
     if (changed != lastShown) logger::Info("KeyCombos: {} Key Bindings rows show a combo", changed);
     lastShown = changed;
     return changed;
+}
+
+// Takes the name's block indent (room for the row's icon clip) out of an HTML text: BLOCKINDENT="26" as Scaleform
+// writes it back, or blockindent='26' as DS2Fix set it.
+bool StripIndent(std::string& html) {
+    bool changed = false;
+    for (;;) {
+        size_t at = std::string::npos;
+        for (size_t i = 0; i + 11 < html.size(); ++i)
+            if (_strnicmp(html.c_str() + i, "blockindent", 11) == 0) {
+                at = i;
+                break;
+            }
+        if (at == std::string::npos) return changed;
+        size_t q = html.find_first_of("\"'", at);
+        size_t end = q == std::string::npos ? std::string::npos : html.find(html[q], q + 1);
+        if (end == std::string::npos) return changed;
+        size_t from = at > 0 && html[at - 1] == ' ' ? at - 1 : at;
+        html.erase(from, end + 1 - from);
+        changed = true;
+    }
+}
+
+void StripFieldIndent(void* root, const char* field) {
+    std::string path = std::string(field) + ".htmlText", html;
+    if (gfx::GetString(root, path.c_str(), html) && StripIndent(html)) gfx::SetString(root, path.c_str(), html.c_str());
 }
 
 // The prompt's "already mapped to" field: one line high in the movie; two lines while "press it again" is shown.
@@ -462,6 +593,7 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* args, unsigned n) 
         g_addHint = false;
         if (!hint) g_pending = {};  // a remap, Esc or another message: a later press of the same key warns again
         gfx::Invoke(root, path, args, n);  // the movie fills in "already mapped to: <action>"
+        StripFieldIndent(root, kErrorField);
         if (hint) {
             std::string html;
             gfx::GetString(root, (std::string(kErrorField) + ".htmlText").c_str(), html);
@@ -490,6 +622,70 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* args, unsigned n) 
     if (changed) gfx::Invoke(root, "_root.m_PageMC.m_List.invalidateData", nullptr, 0);
     return true;
 }
+// ---- Reset Keys confirmation, prompt name ----
+constexpr double kResetConfirmSeconds = 5;
+constexpr const char* kTitle = "_root.m_PageMC.m_CategoryText.htmlText";
+void* g_resetRoot = nullptr;  // movie whose Reset Keys was clicked once (game thread)
+double g_resetAt = 0;
+std::string g_resetTitle;
+
+void EndResetConfirm(void* root, bool restoreTitle) {
+    if (restoreTitle && root == g_resetRoot && !g_resetTitle.empty()) gfx::SetString(root, kTitle, g_resetTitle.c_str());
+    g_resetRoot = nullptr;
+    g_resetTitle.clear();
+}
+
+bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
+    if (std::strcmp(method, "A") != 0 || n < 2) return false;
+    const char* target = a[0].Str();
+    const char* fn = a[1].Str();
+    if (!target || !fn) return false;
+    double now = timing::Seconds();
+    if (std::strcmp(target, "Gamepad") == 0 && std::strcmp(fn, "resetKeyBindings") == 0) {
+        if (root == g_resetRoot && now - g_resetAt <= kResetConfirmSeconds) {
+            EndResetConfirm(root, true);
+            logger::Info("KeyBinds: Reset Keys confirmed");
+            return false;  // the game resets
+        }
+        EndResetConfirm(root, true);
+        gfx::GetString(root, kTitle, g_resetTitle);
+        gfx::SetString(root, kTitle, "<font color='#ffcc66'>Click Reset again to reset all keys</font>");
+        g_resetRoot = root;
+        g_resetAt = now;
+        logger::Info("KeyBinds: Reset Keys clicked once, waiting {} s for a second click", kResetConfirmSeconds);
+        return true;  // dropped: nothing reset yet
+    }
+    if (std::strcmp(target, "parent") != 0) return false;
+    if (std::strcmp(fn, "requestKeyRemapping") == 0) {
+        StripFieldIndent(root, "_root.m_PageMC.m_RemapWindow.m_MoveName");  // set by openRemapWindow just before
+        if (root == g_resetRoot) EndResetConfirm(root, true);
+    } else if (std::strcmp(fn, "getMoveList") == 0 && root == g_resetRoot) {
+        double category = -1;  // another category: the movie has just written its title
+        if (n >= 5 && a[4].Num(category) && category != kKeyBindingsCategory) EndResetConfirm(root, false);
+    } else if (std::strcmp(fn, "onExit") == 0 && root == g_resetRoot) {
+        EndResetConfirm(root, false);
+    }
+    return false;
+}
+
+void OnTick() { g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed); }
+
+// A UI control draws its movie (every frame). ActionScript may only be touched on the game thread.
+void OnDraw(void* root) {
+    if (GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return;
+    double now = timing::Seconds();
+    Seen* slot = &g_drawn[0];
+    for (auto& d : g_drawn) {
+        if (d.root == root) {
+            slot = &d;
+            break;
+        }
+        if (d.at < slot->at) slot = &d;
+    }
+    *slot = {root, now};
+    if (root == g_iconRoot) UpdateIconClips(root);
+    if (root == g_resetRoot && now - g_resetAt > kResetConfirmSeconds) EndResetConfirm(root, true);
+}
 }  // namespace
 
 void Install() {
@@ -514,6 +710,9 @@ void Install() {
         g_moveListHook =
             safetyhook::create_inline(reinterpret_cast<void*>(list), reinterpret_cast<void*>(&GetMoveListDetour));
     if (gfx::Install()) gfx::AddInvokeFilter(OnInvoke);
+    if (gfx::InstallExternal()) gfx::AddExternalFilter(OnExternal);
+    framelimiter::AddTickListener(OnTick);
+    hud::AddDrawListener(OnDraw);
     logger::Info("KeyBinds: hooked at {:#x}, pressing a taken key twice swaps the two actions' keys; skill icons {}", at,
                  std::string(g_moveListHook ? "on" : "NOT applied"));
     keycombos::Install(&InputMap);
