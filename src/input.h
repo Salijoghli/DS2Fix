@@ -4,6 +4,7 @@
 // DirectInput is wrapped too (we are the game's dinput8.dll), though this build of the game doesn't use it.
 
 #include <windows.h>
+#include <xinput.h>
 
 namespace input {
 void InstallEarly();                 // Raw Input and XInput import hooks
@@ -32,6 +33,13 @@ void AddKeyFilter(void (*fn)(RAWKEYBOARD& k));
 void SetPadFilter(void (*fn)(DWORD user, WORD& buttons));
 // Optional filter run on every raw mouse event before the game sees it (game window thread; may clear buttons).
 void SetMouseFilter(void (*fn)(RAWMOUSE& m));
-// True while one of the game's windows is the active (foreground) window.
+// True while one of the game's windows is the active (foreground) window. No input may reach the game or a DS2Fix
+// feature otherwise; the helpers below are the only way features read keys / the pad or send keys themselves.
 bool IsGameActive();
+// GetAsyncKeyState(vk) is down, and the game is active (not a key typed in another app).
+bool KeyDown(int vk);
+// SendInput of one event, only while the game is active (it would go to the other app). True if sent.
+bool Send(const INPUT& in);
+// XInputGetState without DS2Fix's pad filter (what the pad really does), idle while another window is active.
+DWORD ReadPad(DWORD user, XINPUT_STATE* state);
 }  // namespace input

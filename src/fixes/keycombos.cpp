@@ -457,13 +457,7 @@ void SendKey(int vk, bool up) {
     in.ki.wScan = static_cast<WORD>(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC));
     in.ki.dwFlags = (up ? KEYEVENTF_KEYUP : 0) | ((vk == VK_RCONTROL || vk == VK_RMENU) ? KEYEVENTF_EXTENDEDKEY : 0);
     in.ki.dwExtraInfo = kMarker;
-    SendInput(1, &in, sizeof(INPUT));
-}
-
-bool GameActive() {
-    DWORD pid = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-    return pid == GetCurrentProcessId();
+    input::Send(in);
 }
 
 void OnKey(RAWKEYBOARD& k) {
@@ -502,7 +496,7 @@ void OnTick() {
             logger::Write("KeyCombos: key prompt gone without an answer, recording stopped");
         }
     }
-    bool active = GameActive();
+    bool active = input::IsGameActive();
     Send out[24];
     int n = 0;
     bool save = false;
@@ -510,6 +504,7 @@ void OnTick() {
     {
         Lock lock;
         uint64_t now = timing::Ms();
+        // GetAsyncKeyState below is the physical key, also while another app is active: it only looks for keys up.
         for (int s = 0; s < 6; ++s) {
             SideState& st = g_sides[s];
             if (st.st == Side::kWithheld && !st.rec && now - st.since >= kHoldMs) {  // held: it's for real

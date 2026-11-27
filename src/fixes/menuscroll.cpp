@@ -43,20 +43,15 @@ timing::Sustain g_phase;  // how long the current half (down, or up after a rele
 bool g_inPhase = false;   // a press or its release gap is running
 
 // Right stick up/down on the first controller as notches. Reads XInput directly (the game's own reads are
-// unchanged); a disconnected controller is only re-checked every 2 s, since polling an empty slot is slow.
+// unchanged; idle while another window is active); a disconnected controller is only re-checked every 2 s, since
+// polling an empty slot is slow.
 int PadNotches() {
-    using GetState_t = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
-    static GetState_t getState = [] {
-        HMODULE m = LoadLibraryW(L"xinput1_3.dll");
-        return m ? reinterpret_cast<GetState_t>(GetProcAddress(m, MAKEINTRESOURCEA(2))) : nullptr;
-    }();
     static uint64_t retryAt = 0, nextRepeat = 0;
     static int held = 0;  // -1 / 0 / +1
-    if (!getState) return 0;
     uint64_t now = timing::Ms();  // GetTickCount64's 15.6 ms steps would make the 70 ms repeat uneven
     if (now < retryAt) return 0;
     XINPUT_STATE st = {};
-    if (getState(0, &st) != ERROR_SUCCESS) {
+    if (input::ReadPad(0, &st) != ERROR_SUCCESS) {
         retryAt = now + 2000;
         held = 0;
         return 0;
@@ -83,7 +78,7 @@ void SendArrow(WORD scan, bool up) {
     in.type = INPUT_KEYBOARD;
     in.ki.wScan = scan;
     in.ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_EXTENDEDKEY | (up ? KEYEVENTF_KEYUP : 0);
-    SendInput(1, &in, sizeof(INPUT));
+    input::Send(in);
 }
 
 void StartPhase(double now) {
