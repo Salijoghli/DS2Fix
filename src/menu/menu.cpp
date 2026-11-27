@@ -204,12 +204,19 @@ void DrawMenu() {
             if (!ImGui::BeginTabItem(group)) continue;
             ImGui::BeginChild("scroll", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() * 1.4f));
             const char* lastPart = nullptr;
-            bool layout = std::strcmp(group, "HUD Layout") == 0;
+            const char* lastGroup = nullptr;
             for (size_t i = 0; i < all.size(); ++i) {
-                if (std::strcmp(all[i].group, group) != 0) continue;
-                if (layout && (!lastPart || std::strcmp(lastPart, all[i].label) != 0)) {  // part header
-                    ImGui::Spacing();
-                    ImGui::SeparatorText(all[i].label);
+                if (settings::TabOf(all[i].group) != group) continue;
+                auto section = settings::SectionOf(all[i].group);
+                if (!lastGroup || std::strcmp(lastGroup, all[i].group) != 0) {  // section heading
+                    if (lastGroup) ImGui::Spacing();
+                    if (!section.empty()) ImGui::SeparatorText(std::string(section).c_str());
+                    lastGroup = all[i].group;
+                    lastPart = nullptr;
+                }
+                bool layout = section == "HUD layout";  // X / Y / size per HUD part, under the part's name
+                if (layout && (!lastPart || std::strcmp(lastPart, all[i].label) != 0)) {
+                    ImGui::TextDisabled("%s", all[i].label);
                     lastPart = all[i].label;
                 }
                 DrawSetting(i);
@@ -217,7 +224,7 @@ void DrawMenu() {
             ImGui::EndChild();
             if (ImGui::Button("Reset this tab to defaults"))
                 for (size_t i = 0; i < all.size(); ++i)
-                    if (std::strcmp(all[i].group, group) == 0) ResetToDefault(i);
+                    if (settings::TabOf(all[i].group) == group) ResetToDefault(i);
             ImGui::SameLine();
             ImGui::TextDisabled("Saved to DS2Fix.ini automatically.");
             ImGui::EndTabItem();
