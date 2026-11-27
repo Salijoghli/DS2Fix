@@ -11,15 +11,15 @@
 //                     Player (the same check the game makes there), the damage is raised above the victim's health.
 //                     Bosses (registered with the game's registerBoss, flag bit 10 of [creature+0xCE4]) only with the
 //                     separate boss toggle.
-//   XP / gold         Player::addExperience and Player::addCurrency scale positive amounts. The merchant's sell path
+//   XP / gilt         Player::addExperience and Player::addCurrency scale positive amounts. The merchant's sell path
 //                     (a direct call, recognised by its return address) is not scaled.
-//   Buttons           addCurrency (no gold bonus), addBonusSkillPoints, and addExperience with exactly the XP the
+//   Buttons           addCurrency (no gilt bonus), addBonusSkillPoints, and addExperience with exactly the XP the
 //                     current level needs (the game's own required-XP lookup), so the game levels up normally
 //                     (skill point, level-up effect, HUD). They run on the game thread at the start of the next frame.
 //
 // The player is the game's getPlayer (what scripts and the HUD use). "Is a player" is the game's own class check
 // (object->getClass()->isA(Player class)); vtable slot checks don't work because Death's class overrides
-// applyDamage. Gold and skill points live in the player data object ([[game+0x1D0]+0x20]+0x10), which the logs read
+// applyDamage. Gilt and skill points live in the player data object ([[game+0x1D0]+0x20]+0x10), which the logs read
 // to show the before / after values. Anything not found disables only the cheats that need it.
 
 #include "fixes/cheats.h"
@@ -51,7 +51,7 @@ constexpr int kBossFlagsOffset = 0xCE4;  // Creature: bit 10 set by registerBoss
 constexpr int kMaxWrathAttr = 0x1F;
 constexpr int kAddExpSlot = 0x5F8;       // Player::addExperience in every player-class vtable (fallback class check)
 constexpr int kGameDataOffset = 0x1D0;   // game object -> player data holder (+0x20) -> player data (+0x10)
-constexpr int kGoldOffset = 0x30;        // player data: gold (addCurrency adds here)
+constexpr int kGiltOffset = 0x30;        // player data: gilt (addCurrency adds here)
 constexpr int kSkillOffset = 0x44;       // player data: skill points (level up and addBonusSkillPoints add here)
 
 using ApplyDamage_t = uintptr_t(__fastcall*)(void*, void*);
@@ -68,7 +68,7 @@ using GetAttr_t = int*(__fastcall*)(void*, int);
 using GetClass_t = void*(__fastcall*)(void*);
 using IsA_t = bool(__fastcall*)(void*, void*);
 
-SafetyHookInline g_playerDmgHook, g_charDmgHook, g_creatureDmgHook, g_addExpHook, g_addGoldHook;
+SafetyHookInline g_playerDmgHook, g_charDmgHook, g_creatureDmgHook, g_addExpHook, g_addGiltHook;
 SafetyHookMid g_takeHook;
 
 void** g_playerClass = nullptr;  // the game's global holding the Player class (set at startup)
@@ -84,14 +84,14 @@ RequiredXp_t g_requiredXp = nullptr;
 
 // What is available (resolved and hooked).
 bool g_haveGod = false, g_haveWrath = false, g_havePotions = false, g_haveOneHit = false, g_haveXp = false,
-     g_haveGold = false, g_haveSkill = false, g_haveLevel = false;
+     g_haveGilt = false, g_haveSkill = false, g_haveLevel = false;
 
 // Settings.
 std::atomic<bool> g_god{false}, g_infWrath{false}, g_infPotions{false}, g_oneHit{false}, g_oneHitBoss{false};
-std::atomic<float> g_xpMult{1.f}, g_goldMult{1.f};
+std::atomic<float> g_xpMult{1.f}, g_giltMult{1.f};
 
 // Queued button actions (game thread drains them).
-std::atomic<int> g_goldQueued{0}, g_skillQueued{0}, g_levelQueued{0};
+std::atomic<int> g_giltQueued{0}, g_skillQueued{0}, g_levelQueued{0};
 
 std::atomic<void*> g_player{nullptr};  // last player seen by the game thread
 // Log limits (per session), so the next test shows what happened without flooding the log.
@@ -148,7 +148,7 @@ void* VTableOf(void* obj) {
     }
 }
 
-// Player data (gold, skill points), or null with no save loaded.
+// Player data (gilt, skill points), or null with no save loaded.
 char* PlayerData() {
     if (!g_game) return nullptr;
     __try {
@@ -284,7 +284,7 @@ uintptr_t __fastcall CreatureDamageDetour(void* self, void* event) {
     return r;
 }
 
-// ---- XP / gold
+// ---- XP / gilt
 
 int Scale(int amount, float mult) {
     if (amount <= 0 || mult == 1.f) return amount;
@@ -296,9 +296,9 @@ uintptr_t __fastcall AddExperienceDetour(void* self, int xp) {
     return g_addExpHook.call<uintptr_t>(self, Scale(xp, g_xpMult));
 }
 
-uintptr_t __fastcall AddCurrencyDetour(void* self, int gold, bool bonus) {
-    if (reinterpret_cast<uintptr_t>(_ReturnAddress()) != g_sellReturn) gold = Scale(gold, g_goldMult);
-    return g_addGoldHook.call<uintptr_t>(self, gold, bonus);
+uintptr_t __fastcall AddCurrencyDetour(void* self, int gilt, bool bonus) {
+    if (reinterpret_cast<uintptr_t>(_ReturnAddress()) != g_sellReturn) gilt = Scale(gilt, g_giltMult);
+    return g_addGiltHook.call<uintptr_t>(self, gilt, bonus);
 }
 
 // ---- potions
@@ -342,9 +342,9 @@ TopUpResult TopUp(void* p, bool health, bool wrath) {
     return r;
 }
 
-bool CallAddGold(void* p, int gold) {
+bool CallAddGilt(void* p, int gilt) {
     __try {
-        g_addGoldHook.call<uintptr_t>(p, gold, false);  // original: not scaled by the gold multiplier
+        g_addGiltHook.call<uintptr_t>(p, gilt, false);  // original: not scaled by the gilt multiplier
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -411,21 +411,21 @@ void DoLevelUp(void* p) {
 }
 
 void OnTick() {
-    int gold = g_goldQueued.exchange(0), skill = g_skillQueued.exchange(0), levels = g_levelQueued.exchange(0);
+    int gilt = g_giltQueued.exchange(0), skill = g_skillQueued.exchange(0), levels = g_levelQueued.exchange(0);
     bool god = g_god && g_haveGod && g_addHealth && g_getMaxHealth, wrath = g_infWrath && g_haveWrath;
     bool oneHit = g_oneHit && g_haveOneHit;  // only to know the player
-    if (!god && !wrath && !oneHit && !gold && !skill && !levels) return;
+    if (!god && !wrath && !oneHit && !gilt && !skill && !levels) return;
 
-    // Gold and skill points go to the player data; the functions don't need the player object.
-    if (gold || skill) {
+    // Gilt and skill points go to the player data; the functions don't need the player object.
+    if (gilt || skill) {
         if (!PlayerData()) {
-            logger::Write("Cheats: no player data right now (load a save first); add gold / skill points ignored");
+            logger::Write("Cheats: no player data right now (load a save first); add gilt / skill points ignored");
         } else {
-            if (gold) {
-                long long before = ReadDataInt(kGoldOffset);
-                if (CallAddGold(g_player, gold))
-                    logger::Info("Cheats: added {} gold (was {}, now {})", gold, before, ReadDataInt(kGoldOffset));
-                else { logger::Write("Cheats: add gold failed, button disabled"); g_haveGold = false; }
+            if (gilt) {
+                long long before = ReadDataInt(kGiltOffset);
+                if (CallAddGilt(g_player, gilt))
+                    logger::Info("Cheats: added {} gilt (was {}, now {})", gilt, before, ReadDataInt(kGiltOffset));
+                else { logger::Write("Cheats: add gilt failed, button disabled"); g_haveGilt = false; }
             }
             if (skill) {
                 long long before = ReadDataInt(kSkillOffset);
@@ -476,8 +476,7 @@ void Queue(std::atomic<int>& q, int n, bool available, const char* what) {
 const char* OnOff(bool b) { return b ? "on" : "off"; }
 }  // namespace
 
-void AddGold10k() { Queue(g_goldQueued, 10000, g_haveGold, "add gold"); }
-void AddGold100k() { Queue(g_goldQueued, 100000, g_haveGold, "add gold"); }
+void AddGilt100k() { Queue(g_giltQueued, 100000, g_haveGilt, "add gilt"); }
 void AddSkillPoint() { Queue(g_skillQueued, 1, g_haveSkill, "add skill points"); }
 void AddSkillPoints5() { Queue(g_skillQueued, 5, g_haveSkill, "add skill points"); }
 void LevelUp() { Queue(g_levelQueued, 1, g_haveLevel, "level up"); }
@@ -491,20 +490,20 @@ void Reload() {
          potions = config::GetBool(kSection, L"InfinitePotions", false),
          oneHit = config::GetBool(kSection, L"OneHitKills", false),
          oneHitBoss = config::GetBool(kSection, L"OneHitKillsBosses", false);
-    float xp = mult(L"XpMultiplier"), gold = mult(L"GoldMultiplier");
+    float xp = mult(L"XpMultiplier"), gilt = mult(L"GiltMultiplier");
     bool changed = god != g_god || wrath != g_infWrath || potions != g_infPotions || oneHit != g_oneHit ||
-                   oneHitBoss != g_oneHitBoss || xp != g_xpMult || gold != g_goldMult;
+                   oneHitBoss != g_oneHitBoss || xp != g_xpMult || gilt != g_giltMult;
     g_god = god;
     g_infWrath = wrath;
     g_infPotions = potions;
     g_oneHit = oneHit;
     g_oneHitBoss = oneHitBoss;
     g_xpMult = xp;
-    g_goldMult = gold;
+    g_giltMult = gilt;
     if (changed)
         logger::Info("Cheats: god mode {}, infinite wrath {}, infinite potions {}, one-hit kills {} (bosses {}), "
-                     "XP x{:.2f}, gold x{:.2f}",
-                     OnOff(god), OnOff(wrath), OnOff(potions), OnOff(oneHit), OnOff(oneHitBoss), xp, gold);
+                     "XP x{:.2f}, gilt x{:.2f}",
+                     OnOff(god), OnOff(wrath), OnOff(potions), OnOff(oneHit), OnOff(oneHitBoss), xp, gilt);
 }
 
 void Install() {
@@ -533,7 +532,7 @@ void Install() {
     g_game = movRip(getPlayer ? getPlayer + 6 : 0, 0x0D);  // mov rcx, [game]
     g_playerClass = movRip(memory::Resolve(patches::kPlayerClassRef), 0x15);  // mov rdx, [Player class]
     if (!g_playerClass) logger::Write("Cheats: Player class not found; using the vtable check instead");
-    if (!g_game) logger::Write("Cheats: game object not found; gold / skill point buttons disabled");
+    if (!g_game) logger::Write("Cheats: game object not found; gilt / skill point buttons disabled");
 
     // Before hooking addExperience (its address is the fallback class check).
     uintptr_t addExp = inl(g_addExpHook, patches::kAddExperience, reinterpret_cast<void*>(&AddExperienceDetour));
@@ -570,19 +569,19 @@ void Install() {
     g_haveLevel = player && g_haveXp && g_descGet && g_requiredXp;
 
     g_sellReturn = memory::Resolve(patches::kSellGoldReturn);  // 0 = selling is scaled too (only if it isn't found)
-    g_haveGold = inl(g_addGoldHook, patches::kAddCurrency, reinterpret_cast<void*>(&AddCurrencyDetour)) != 0;
-    if (!g_sellReturn) logger::Write("Cheats: merchant sell path not found; the gold multiplier also scales selling");
+    g_haveGilt = inl(g_addGiltHook, patches::kAddCurrency, reinterpret_cast<void*>(&AddCurrencyDetour)) != 0;
+    if (!g_sellReturn) logger::Write("Cheats: merchant sell path not found; the gilt multiplier also scales selling");
     g_addSkill = reinterpret_cast<AddInt_t>(memory::Resolve(patches::kAddSkillPoints));
     g_haveSkill = g_addSkill && g_game;
-    bool goldMult = g_haveGold;
-    g_haveGold = g_haveGold && g_game;  // the button needs the player data; the multiplier hook works regardless
+    bool giltMult = g_haveGilt;
+    g_haveGilt = g_haveGilt && g_game;  // the button needs the player data; the multiplier hook works regardless
 
     framelimiter::AddTickListener(OnTick);
     auto ok = [](bool b) { return b ? "ok" : "NOT available"; };
     logger::Info("Cheats: installed: god mode {}, infinite wrath {}, infinite potions {}, one-hit kills {}, "
-                 "XP multiplier {}, gold multiplier {}, add gold {}, skill points {}, level up {} (player check: {})",
-                 ok(g_haveGod), ok(g_haveWrath), ok(g_havePotions), ok(g_haveOneHit), ok(g_haveXp), ok(goldMult),
-                 ok(g_haveGold), ok(g_haveSkill), ok(g_haveLevel),
+                 "XP multiplier {}, gilt multiplier {}, add gilt {}, skill points {}, level up {} (player check: {})",
+                 ok(g_haveGod), ok(g_haveWrath), ok(g_havePotions), ok(g_haveOneHit), ok(g_haveXp), ok(giltMult),
+                 ok(g_haveGilt), ok(g_haveSkill), ok(g_haveLevel),
                  g_playerClass ? "game class" : (g_addExpFn ? "vtable" : "none"));
 }
 }  // namespace fixes::cheats
