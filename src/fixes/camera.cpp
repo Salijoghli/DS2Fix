@@ -45,6 +45,7 @@
 
 #include "config.h"
 #include "fixes/fov.h"
+#include "fixes/framelimiter.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -203,10 +204,22 @@ void OnShakeAdd(safetyhook::Context& ctx) {
 // ---- NPC dialogue camera
 void OnNpcUpdate(safetyhook::Context& ctx) { g_npcState.store(ctx.rcx, std::memory_order_relaxed); }
 
+// ---- Scripted camera state for other features (gamestate): sampled once per frame from the live World.
+std::atomic<bool> g_scripted{false};
+std::atomic<uint64_t> g_scriptedFrame{0};  // framelimiter frame it was sampled in (0 = never)
+
+void SampleScripted(uintptr_t world) {
+    uint64_t frame = framelimiter::Frame();
+    uint64_t seen = g_scriptedFrame.load(std::memory_order_relaxed);
+    if (seen == frame || !g_scriptedFrame.compare_exchange_strong(seen, frame)) return;
+    g_scripted.store(ScriptedCamera(world), std::memory_order_relaxed);
+}
+
 // ---- Height / side offset
 float* __fastcall MatrixDetour(uintptr_t world, float* out) {
     float* m = g_matrixHook.call<float*>(world, out);
     g_world.store(world, std::memory_order_relaxed);
+    if (world) SampleScripted(world);
     float h = g_height.load(std::memory_order_relaxed), sd = g_side.load(std::memory_order_relaxed);
     if (h == 0.0f && sd == 0.0f && g_curHeight == 0.0f && g_curSide == 0.0f) {
         g_offsetTimer.Reset();
@@ -316,6 +329,11 @@ bool HookMid(const PatchSpec& spec, SafetyHookMid& hook, safetyhook::MidHookFn f
 }  // namespace
 
 bool AimChangeEnabled() { return g_aimChange.load(std::memory_order_relaxed); }
+
+bool ScriptedCameraActive() {
+    uint64_t seen = g_scriptedFrame.load(std::memory_order_relaxed);
+    return seen && framelimiter::Frame() - seen <= 3 && g_scripted.load(std::memory_order_relaxed);
+}
 
 void Reload() {
     LoadSettings();
