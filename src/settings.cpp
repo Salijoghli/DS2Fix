@@ -8,6 +8,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
+#include "fixes/itemhelp.h"
 #include "menu/menu.h"
 
 namespace settings {
@@ -77,6 +78,12 @@ std::vector<Setting> Build() {
     add({"Display", L"FrameLimiter", L"MaxFps", "FPS cap (gameplay)",
          "0 = no cap. Loading screens and pauses are always held at 60 to prevent the freeze.", K::Float, 0, 0, 360, "%.0f", nullptr,
          {}, false, fixes::framelimiter::Reload});
+
+    // ---- Inventory
+    add({"Inventory", L"ItemHelp", L"Stats", "Explain item stats",
+         "In item info panels, adds a short line per property (Life Steal, Critical Chance, ...). Special abilities "
+         "are always explained.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::itemhelp::Reload});
 
     // ---- Startup
     add({"Startup", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,
