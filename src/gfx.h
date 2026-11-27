@@ -41,6 +41,8 @@ bool InstallExternal();  // hooks the ExternalInterface handler; safe to call mo
 void AddInvokeFilter(InvokeFilter fn);
 void AddExternalFilter(ExternalFilter fn);
 bool Invoke(void* root, const char* path, const Value* args, unsigned n);  // calls ActionScript; game thread only
+// Same, and hands back the function's return value (release it with ReleaseValue).
+bool InvokeResult(void* root, const char* path, const Value* args, unsigned n, Value& result);
 bool GetNumber(void* root, const char* path, double& out);                // reads a number/bool variable
 bool GetString(void* root, const char* path, std::string& out);           // reads a string variable
 bool SetString(void* root, const char* path, const char* value);          // sets a variable to a string
@@ -48,4 +50,5 @@ bool SetNumber(void* root, const char* path, double value);               // set
 // Reads any variable (e.g. a movie clip to pass back into Invoke). Release it with ReleaseValue.
 bool GetValue(void* root, const char* path, Value& out);
 void ReleaseValue(Value& v);
+bool SetValue(void* root, const char* path, const Value& value);  // sets a variable to any value
 }  // namespace gfx

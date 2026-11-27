@@ -4,8 +4,10 @@ Goal: the Esc pause menu (Resume / Save / Options / Key Bindings / Quit Game) ge
 a screen built from the game's own Scaleform UI that lists DS2Fix's settings from the registry (`src/settings.h`) and
 applies changes the way the F2 menu does. The F2 ImGui menu stays as the fallback.
 
-Status: research done. The prototype for step (a) is in `src/menu/native.cpp`: it adds the entry and logs when it
-is chosen. It has not been tested in game yet.
+Status: step (a) is in `src/menu/native.cpp`. The entry is in the pause menu (confirmed in game: row, highlight,
+sounds, the other rows). Choosing it opens the F2 settings menu on top of the pause menu; Esc, F2 or pad B close it
+and you are back in the pause menu. The frame of the dialog is enlarged so six rows fit. Those two parts are not yet
+tested in game. The settings screen in the game's own UI (b) is not started.
 
 Confidence tags: **[C]** confirmed (decompiled AS, disassembly or script bytecode strings), **[L]** likely,
 **[U]** unverified.
@@ -51,10 +53,19 @@ generic list dialog, and the pause menu is just one of its users. **[C]**
     calls it with the remaining args (0x140A1486C).
   - The movie's `AS2::MovieRoot` (the `root` that `gfx::Invoke` takes) is at `movie+0x18`.
   - DS2Fix hooks this function as `gfx::InstallExternal` / `gfx::AddExternalFilter` (patch `gfx.ExternalCall`).
-- **Layout.** In `m_PageMC`, five row clips `m_Renderer1..5` (x 472 px, y 256 / 293 / 330 / 367 / 405) feed the
-  `ScrollingList` `m_List` through `inspectableRendererInstanceName = "m_Renderer"`. A list with more items than rows
-  scrolls. Behind them are a full-screen dim shape and a frame ornament that reaches down to about y 532 px, so 6 to 7
-  rows fit. There is no scroll bar and no description field. The only other text is `m_TitleText` (htmlText). **[C]**
+- **Layout.** In `m_PageMC`, five row clips `m_Renderer1..5` (x 472 px, y 256 / 293.25 / 330.5 / 367.75 / 405, row
+  text field 41 px tall) feed the `ScrollingList` `m_List` through `inspectableRendererInstanceName = "m_Renderer"`. A
+  list with more items than rows scrolls. There is no scroll bar and no description field. The only other text is
+  `m_TitleText` (htmlText, at y 177). **[C]** (SWF tags of `<dev>\re\swf\038_genericselection`)
+  - Depth 1: a full-screen dim shape.
+  - Depth 3: the **frame**, an unnamed clip of sprite 16 holding one shape: a single 658 x 386 px rectangle filled
+    with a clipped bitmap from `ui_img_PopUp_texturesheet` (external image). No 9-slice pieces. Its registration point
+    is its **bottom-left corner** (shape bounds x 0..658, y -386..0).
+  - `m_PageMC` frames 1-11 are an intro zoom of the frame (scale 1.18 at (235.8, 531.95) down to scale 1.0 at
+    (299, 501)), frame 11 runs `OnPageLoop` and stops, frames 18-22 zoom it back out. So the frame finally covers
+    x 299..957, y 115..501. The old note "reaches down to about y 532" was the first intro frame.
+  - With five rows the last row (y 405) ends at about 442, 59 px above the frame's bottom edge. A sixth row at
+    y 442.25 ends at about 480, on the frame's bottom border: the user's "Quit Game sits on the border".
 
 ## 2. The Options screen
 
@@ -102,14 +113,35 @@ bypassing `OptionsMenu`.
    **inserted before Quit**: `SetButtonCount(n+1)`, all texts, and the remapped default. Then it lets `ShowDialog`
    through.
 3. Later `SetButtonText` / `SetDefaultButton` calls to that movie are remapped (index ≥ ours → +1).
-4. An ExternalInterface filter on that movie handles `returnSelection` / `onSelectionChanged`:
-   - Our index: the selection is dropped and logged. A highlight is reported as Quit, so the cursor sound plays.
+4. An ExternalInterface filter on that movie handles `returnSelection` / `onSelectionChanged` / `returnCancel`:
+   - Our index, chosen: the selection is dropped, the row is selected again (see below) and the F2 menu opens on top
+     of the pause menu (`menu::Open()`, picked up at the next Present). A highlight is reported as Quit, so the
+     cursor sound plays.
    - Higher indices are decremented in place.
+   - `returnCancel` is dropped while the F2 menu is open or input is still held blocked after it closed.
    - The game never sees the extra row.
+   - Why the row looked stuck in the first in-game test: the CLIK row goes to its "release" state when clicked
+     (`Button.handleRelease` sets `release` before dispatching `click`) and the movie relies on the dialog closing
+     after a choice. With the choice swallowed nothing changed it back. DS2Fix now calls
+     `Callback_SetDefaultButton(-1)` and then `Callback_SetDefaultButton(ours)`; the change events from that are
+     dropped so the game doesn't play cursor sounds.
+   - The F2 menu now also closes with Esc and with B on a controller. After an Esc / B close the game's input stays
+     blocked until the key / button is up, and the Esc release is hidden from the game, so the pause menu doesn't take
+     it as Back (the movie acts on CANCEL **keyUp**, the pause script on Start button-up).
 5. Rows: if the list has fewer row clips than items, DS2Fix duplicates the last clip one row lower
    (`m_Renderer5.duplicateMovieClip("m_Renderer6", …)`, sets `_y`), registers it with
    `m_List.setUpRenderer(clip)` and `m_List.renderers.push(clip)`, and redraws (`invalidate` / `validateNow`). If
    that fails, the list scrolls instead. The log says which.
+6. Frame: with more than five rows the frame clip is scaled **evenly** (no stretching, the art keeps its
+   proportions) so its top edge stays at y 115 and its centre at x 628, and its bottom edge sits the vanilla 58.75 px
+   plus 8 px below the last row. For six rows: scale 1.117, frame x 260..995, y 115..546 (vanilla 299..957,
+   115..501). The clip is found with `m_PageMC.getInstanceAtDepth(-16381)` (timeline depth 3), checked by its aspect
+   ratio, kept in `m_PageMC.ds2fixFrame` and addressed by its instance name. Setting `_xscale` / `_yscale` / `_x` /
+   `_y` from script detaches it from the timeline in GFx (as in Flash), so the frame no longer does the small intro
+   zoom; it shows at its final size while the dim fades in. Only the even scale keeps the art undistorted: the frame
+   is one bitmap rectangle, so its bottom piece can't be moved on its own. (A split with two masked copies would work
+   only if the art's middle band is plain, which can't be checked without the texture.) Log line:
+   `Native menu: pause menu frame N px tall, bottom at Y (scale S, R rows)`.
 
 Detection uses the Quit key. That list is the only genericselection list with it (the Save/Load chooser uses
 `$UI.LoadSave.*`). If the game ever passed already-translated text, nothing would be added, so it fails safe.
@@ -216,15 +248,69 @@ loader. Whether a loose file can be loaded is unknown **[U]**, and it would be a
   (`research::swfdump` on branch `research/map`), create `DS2Fix_dumpswf` in the game folder, then open Esc →
   Options in game. The dump goes to the usual SWF dump folder.
 
-## 7. What to test (prototype)
+## 7. Title menu entry (research only, not implemented)
 
-1. In game, press Esc. The list should read Resume / Save / Options / Key Bindings / **Mod Settings** / Quit Game.
-   All six rows should be visible without scrolling, and the frame should still look right.
-2. Move over every row with the keyboard (W/S, arrows), the mouse (hover and wheel) and a controller (D-pad and
-   stick). Each row should highlight and play the cursor sound.
-3. Choose Mod Settings (Enter / click / A). Nothing should happen except the log line `Native menu: 'Mod Settings'
-   selected`.
-4. Choose each game entry once and check it does the right thing: Resume, Save (the menu comes back and still has
-   the entry), Options and Back, Key Bindings and Back, Quit Game → Cancel. Do Quit → Confirm last.
-5. Open the pause menu during an NPC conversation. Fewer entries, with Mod Settings still before Quit.
-6. Send `DS2Fix.log`, especially every line that starts with `Native menu:`.
+Goal: a **Mod Settings** row in the title menu (Continue / Options / Credits / Additional Campaigns / Exit to
+Desktop).
+
+- **Movie:** `ui_dlc/DLC_MainMenu` (dump `<dev>\re\swf\022_DLC_MainMenu`, AS in
+  `<dev>\re\as\022_DLC_MainMenu`). It is the `FlashMenu` child of window `ui_dlc/dlc_mainmenu` (scripts.obsp
+  around 0xDDD72D). There is an older `ui_shell/mainmenu` window with `ui_shell/MainMenu` (around 0xA3576F) with
+  the same script methods; the Deathinitive Edition shows the DLC one ("Additional Campaigns"), but which one runs
+  should be confirmed from the log (see below). **[C]** for both windows, **[L]** for which one is used.
+  `001_startmenu` is only the "Press Start" screen.
+- **How the rows are built: in ActionScript, not by the game.** `OnPageStart` (root frame 2) pushes
+  `{label, action}` objects into `g_MainMenuDataProvider`: `$UI.MainMenu.ContinueGame` / `ContinueGamePlus`
+  (`continuegame` / `continuegameplus`, picked by `A parent getGameClassification`), `$UI.MainMenu.Options`
+  (`options`), `$UI.MainMenu.Credits` (`credits`), `$UI.MainMenu.DLC` (`campaignmenu`, only when one of the three
+  campaigns is unlocked, `A Game isDLCUnlocked`), `$UI.MainMenu.ExitToDesktop` (`exitdesktop`, `A Platform isPC`).
+  It assigns it to `m_PageMC.m_MainMenu.m_Menu.m_List.dataProvider` and hides unused row clips. **[C]**
+  So unlike the pause menu there is no `Callback_SetButton*` traffic from the game to rewrite.
+- **Click → game:** `OnMenuListItemClick` reads `selectedItem.action` and calls
+  `ExternalInterface.call("A","parent","handleMenuAction", action)` (except `campaignmenu`, which switches to the
+  sub-list in the movie). The window script's `handleMenuAction` maps the strings to `continueGame`,
+  `displayOptions`, `displayCredits`, `showExitConfirm`, …. Esc (keyUp, `DSConst.KEYBOARD_ESCAPE`) on the main list
+  calls `onReturnToStart`. **[C]**
+- **Layout:** `m_PageMC.m_MainMenu` (sprite 22, at (318, 509), slides in on its `show` label) → `m_Menu`
+  (sprite 21) with **five** row clips `m_Item1..5` (x -201, y -109 / -67 / -25 / 17 / 59, 42 px apart) and the
+  `ScrollingList` `m_List`. Five rows are exactly what a PC player with campaigns unlocked already has, so a sixth
+  row needs a duplicated row clip (the same `duplicateMovieClip` + `setUpRenderer` + `renderers.push` trick as the
+  pause menu, here at y 101) or the list scrolls. There is no frame behind this list, so no frame to resize; check
+  that y 101 + 509 = 610 doesn't collide with the ticker (`m_TickerMC` at y 627.5) or the navigation bar movie.
+  **[C]** positions, **[U]** visual fit.
+- **Hook point (plan):**
+  1. ExternalInterface filter: the first `A parent getDLCStatus` call comes from `OnPageLoop`, after `OnPageStart`
+     has filled the list, on the movie's own root. Use that (or `A Platform isPC`, the last call in `OnPageStart`,
+     but then the data provider isn't assigned yet) to recognise the movie: check that
+     `_root.m_PageMC.m_MainMenu.m_Menu.m_List` exists.
+  2. Insert the row: the list items are objects and the click handler reads `.action`, so a plain string row would
+     show but do nothing. Build an object without a CreateObject binding: `gfx::InvokeResult(root, "Object", …)`
+     (AS2 `Object()` called as a function returns a new object) **[U]**, store it with `gfx::SetValue` at
+     `_root.ds2fixItem`, set `.label = "Mod Settings"` and `.action = "ds2fix_settings"` with `SetString`, then
+     `_root.g_MainMenuDataProvider.splice(idx, 0, _root.ds2fixItem)` (passing the value back as an argument) and
+     re-assign `m_List.dataProvider` / `invalidateData`. Put it before Exit to Desktop. Make the row clip visible.
+  3. Same filter: `A parent handleMenuAction "ds2fix_settings"` → drop it, open the F2 menu (`menu::Open()`), and
+     re-select the row as in the pause menu. All other actions pass unchanged; the indices don't matter here because
+     the game gets action strings, not indices (simpler than the pause menu).
+  4. Esc in the F2 menu is already hidden from the game, so it won't trigger `onReturnToStart`.
+- **Risks:** `Object` as a callable path through `Invoke` is untested; fallback is a small CreateObject binding
+  (GFx `Movie::CreateObject`, needs the vtable slot). The data provider is rebuilt each time the menu page starts,
+  so insertion has to run every time (the `getDLCStatus` call does). The window is also reached from "Quit to main
+  menu" (fresh movie, same path).
+
+## 8. What to test
+
+1. In game, press Esc. The list reads Resume / Save / Options / Key Bindings / **Mod Settings** / Quit Game. All six
+   rows are inside the frame, with some space under Quit Game; the frame is a bit larger than before but not
+   stretched, still centred on the rows. It no longer zooms in when the menu opens (it just appears).
+2. Move over every row with the keyboard (W/S, arrows), the mouse (hover and wheel) and a controller. Each row
+   highlights and plays the cursor sound.
+3. Choose Mod Settings with Enter, with a mouse click and with A. The DS2Fix settings window opens over the pause
+   menu. Change something, then close it with **Esc**: you are back in the pause menu with Mod Settings highlighted
+   normally (not stuck), and the pause menu stays open. Repeat closing with F2, with the window's X, and with B on a
+   controller. Then press Esc once more in the pause menu: it resumes the game as usual.
+4. Choose each game entry once: Resume, Save (the menu comes back with the entry and the large frame), Options and
+   Back, Key Bindings and Back, Quit Game → Cancel. Do Quit → Confirm last.
+5. Pause during an NPC conversation (fewer entries, five rows): the frame is the vanilla size.
+6. Press F2 during gameplay and close it with Esc: the pause menu must not open.
+7. Send `DS2Fix.log`: lines starting with `Native menu:` (including `pause menu frame …`) and `Menu:`.
