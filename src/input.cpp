@@ -30,6 +30,13 @@ GetDeviceState_t g_GetDeviceState;
 GetDeviceData_t g_GetDeviceData;
 XInputGetState_t g_XInputGetState;
 
+// True while one of the game's windows is the active (foreground) window.
+bool GameActive() {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    return pid == GetCurrentProcessId();
+}
+
 // vtable slots: IDirectInput8 CreateDevice = 3; IDirectInputDevice8 GetDeviceState = 9, GetDeviceData = 10
 void* SwapVtable(void* object, int slot, void* replacement) {
     void** vtbl = *reinterpret_cast<void***>(object);
@@ -44,6 +51,10 @@ void* SwapVtable(void* object, int slot, void* replacement) {
 
 HRESULT STDMETHODCALLTYPE HookGetDeviceState(void* dev, DWORD size, void* data) {
     HRESULT hr = g_GetDeviceState(dev, size, data);
+    if (data && !GameActive()) {  // another window is active: nothing pressed (the game's pads are foreground-only anyway)
+        std::memset(data, 0, size);
+        return hr;
+    }
     if (g_blocked && data) {
         if (SUCCEEDED(hr) && dev == g_mouseDevice && size >= sizeof(DIMOUSESTATE)) {
             auto* m = static_cast<DIMOUSESTATE*>(data);
@@ -103,8 +114,10 @@ RegisterRawInputDevices_t g_RegisterRawInputDevices;
 
 // The game registers keyboard and mouse with RIDEV_NOHOTKEYS (Windows key disabled while it has focus) and
 // RIDEV_INPUTSINK (input keeps arriving while another window has focus). DS2Fix clears NOHOTKEYS, so the Windows
-// key works; INPUTSINK stays (without it, key releases made after switching away would be lost and keys could
-// stick), and the input is dropped below while the game isn't the active window instead.
+// key works, and INPUTSINK, so no input reaches the game while another window is active. Nothing needs those
+// background events: the game's WM_INPUT handler (0x1400A1CD7) skips them unless its window is the foreground
+// window, and it clears its key state when it loses focus (WM_KILLFOCUS / WM_ACTIVATE -> 0x1407452B0), so no key
+// stays held. A key still held when the game becomes active again arrives with the keyboard's auto-repeat.
 BOOL WINAPI HookRegisterRawInputDevices(PCRAWINPUTDEVICE devices, UINT count, UINT size) {
     RAWINPUTDEVICE copy[8];
     if (!devices || count == 0 || count > 8 || size != sizeof(RAWINPUTDEVICE))
@@ -113,16 +126,9 @@ BOOL WINAPI HookRegisterRawInputDevices(PCRAWINPUTDEVICE devices, UINT count, UI
         copy[i] = devices[i];
         logger::Info("Input: game registers raw input usage {:#x}/{:#x}, flags {:#x}", devices[i].usUsagePage,
                      devices[i].usUsage, devices[i].dwFlags);
-        copy[i].dwFlags &= ~static_cast<DWORD>(RIDEV_NOHOTKEYS);
+        copy[i].dwFlags &= ~static_cast<DWORD>(RIDEV_NOHOTKEYS | RIDEV_INPUTSINK | RIDEV_EXINPUTSINK);
     }
     return g_RegisterRawInputDevices(copy, count, size);
-}
-
-// True while one of the game's windows is the active (foreground) window.
-bool GameActive() {
-    DWORD pid = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-    return pid == GetCurrentProcessId();
 }
 
 // Removes presses, movement and the wheel from a raw input event, keeping releases (so nothing stays held).
@@ -146,7 +152,7 @@ UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, 
     UINT r = g_GetRawInputData(h, cmd, data, size, header);
     if (cmd != RID_INPUT || !data || r == static_cast<UINT>(-1)) return r;
     auto* in = static_cast<RAWINPUT*>(data);
-    if (!GameActive()) {  // typing or using the mouse in another window: the game sees only releases
+    if (!GameActive()) {  // input for another window (shouldn't arrive without INPUTSINK): the game sees only releases
         KeepReleasesOnly(in);
         if (in->header.dwType == RIM_TYPEKEYBOARD && (in->data.keyboard.Flags & RI_KEY_BREAK))
             for (auto fn : g_keyFilters)  // releases still pass the filters (a remapped key must be released too)
@@ -207,6 +213,26 @@ DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
 }  // namespace
 
 bool IsGameActive() { return GameActive(); }
+
+bool KeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) && GameActive(); }
+
+bool Send(const INPUT& in) {
+    if (!GameActive()) return false;  // it would go to the other app
+    INPUT copy = in;
+    return SendInput(1, &copy, sizeof(INPUT)) == 1;
+}
+
+DWORD ReadPad(DWORD user, XINPUT_STATE* state) {
+    static XInputGetState_t getState = [] {  // the real one, also if the import hook failed
+        if (g_XInputGetState) return g_XInputGetState;
+        HMODULE m = LoadLibraryW(L"xinput1_3.dll");
+        return m ? reinterpret_cast<XInputGetState_t>(GetProcAddress(m, MAKEINTRESOURCEA(2))) : nullptr;
+    }();
+    if (!getState) return ERROR_DEVICE_NOT_CONNECTED;
+    DWORD r = getState(user, state);
+    if (r == ERROR_SUCCESS && state && !GameActive()) std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
+    return r;
+}
 
 void InstallEarly() {
     g_GetRawInputData = reinterpret_cast<GetRawInputData_t>(
