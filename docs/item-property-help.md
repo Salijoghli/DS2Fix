@@ -1,5 +1,8 @@
 # Item special ability explanations
 
+Also here: dropping the comparison rows for properties only the equipped item has (section 6) and turning DS2Fix's
+menu scrolling off in the inventory grid (section 7).
+
 Goal: when an item is highlighted in the inventory (and the other item screens), explain what its named
 **Special Ability** does (Bheithir's Fire, Midas Touch, Execution, ...). Only special abilities: regular stats
 (Life Steal, Critical Damage, ...) are not explained, and items without a special ability stay vanilla.
@@ -153,24 +156,77 @@ WeaponCombatEffectModifiers [...] }`.
 - Crash guard: the post-processing runs under SEH; on an exception the entry stays as the game built it (logged
   once).
 
-## 6. To verify (in game, or after dumping `ui_inventory/CharacterMenu_Inventory`)
+## 6. Comparison rows
 
-1. Where the panel shows `description`: always under the properties, or only in the "More Info" view
-   (`context2`). Either way the explanation is the last paragraph of it.
-2. Whether the description text field renders `\n\n` as a paragraph break (plain `text` and `htmlText` in GFx both
-   do unless `condenseWhite` is set). If it shows on one line, switch the separator to a space.
-3. Whether the game's description arrives translated or as a `$` key (both handled).
-4. Merchant, chronicle and tome item panels use the same builder: check that their description box shows the
-   paragraph too and nothing overlaps.
+- The details builder's second loop (0x1402BEDCB) runs when the highlighted item is compared with another item
+  (`r15` = compared item, not the highlighted one): for each of its modifiers whose `attributeID` is not in the
+  first loop's ID list (`rbp+0x1A0`), it adds a row with the compared item's label, value 0 and a negative `diff`
+  ("Health Per Kill 0", red arrow) **[C]**.
+- DS2Fix hooks the builder again (`patches::kItemDetails`) and keeps only rows whose `name` is one of the
+  highlighted item's own modifier labels (first 10 modifiers, `item+0x338[i]+0x330`, exactly what the first loop
+  writes as `name`). The kept rows are copied into a new array (`root->CreateArray`, vtable 0x110, then GetElement
+  / PushBack) and the new array replaces the old one only when complete; rows without a readable name are kept.
+  Real comparisons (rows of the highlighted item with their `diff` arrow) are untouched. SEH guard as above.
 
-## 7. What the user should check in game
+## 7. Active menu window (menu scrolling off in the inventory)
 
-- Inventory: highlight an item with a special ability (Executioner's Hooks, Bheithir's Talons, Goldbringer, ...):
-  its description (press **More Info** if it is not visible) ends with e.g. "Execution: A maximum-damage hit makes
-  your next hit a guaranteed critical (with a short cooldown)." Text complete, wraps inside the box, scrolls with
-  "Scroll description" if long.
-- An item without a special ability: description and property list exactly as in the vanilla game; no extra rows
-  anywhere in the property list.
-- Merchant (Vulgrim) panel: same.
-- `DS2Fix.log`: `ItemHelp: installed`, `ItemHelp: explained special ability ... in an item description`; any
-  `no explanation for special ability` lines (send them so the table can be extended).
+- Script `WindowManager.pushWindow` / `swapWindow` / `popWindow` (bindings 0x140232D74 / 0x140232F08 /
+  0x140232DF8) all end in **set-active-window 0x140233930** `(wm, WindowRef)`; push and swap first get the window
+  with **get-window-by-name 0x140232F70** `(wm, WindowRef* out, const NameHandle* name)` **[C]**.
+- DS2Fix hooks both (`kWindowByName`, `kWindowActivate`): it remembers the window objects returned for
+  `ui_inventory/charactermenu_inventory` and which window was activated last. `itemhelp::InventoryOpen()` is true
+  while an inventory window is in front; `menuscroll` then sends no arrow presses (mouse wheel, W / S, right
+  stick), so the wheel no longer moves the item grid under "More Info". Pointers are only compared.
+- The description's own scroll: on PC the movie hides the `dpad13` "Scroll description" prompt
+  (`SH_NavigationBar.SetNavigationButton` returns early for `dpad13` when `getButtonPlatform` is PC), and the
+  button maps to the input action `UI_UPDOWN_SECONDARY` (icon table in `scripts.obsp` at 0x9DB7B5), which seems to
+  have no keyboard key **[L]**. Scrolling it with the wheel needs the description text field's path in the movie
+  (set its `scroll` property), so it waits for the dump (section 8).
+
+## 8. Next: dump the inventory movie
+
+Needed for: the special ability text directly in the panel (no More Info), a clear equipped marker in the grid,
+and wheel scrolling of the More Info description. The user approved runtime-created clips / text fields positioned
+from measured clip bounds; all of that needs the movie's clip paths, which only a dump gives.
+
+Quickest way (no special build): the memory dumper `D:\dev\re\dumpswf.py` reads every movie from the running
+game.
+
+1. Start the game normally (current DS2Fix is fine), load a save, open the menu (O) > Inventory.
+2. Highlight a weapon with a special ability, press **More Info**, leave the inventory open. Optionally also have
+   compared an item once (so the comparison layout is loaded).
+3. While the game stays on that screen, run:
+   `D:\dev\re\venv\Scripts\python.exe D:\dev\re\dumpswf.py D:\dev\re\swf_inventory`
+   (files are named `GFX_<size>_<hash>.swf`).
+4. Find the inventory movie: the one containing `getItemDetails` / `CharacterMenu_Inventory`, e.g.
+   `findstr /m getItemDetails D:\dev\re\swf_inventory\*.swf`.
+5. Decompile its ActionScript with FFDec:
+   `D:\dev\tools\ffdec\app\ffdec-cli.exe -export script D:\dev\re\as\CharacterMenu_Inventory <file>`
+   (the other folders in `D:\dev\re\as` were made the same way).
+
+Fallback: the research build (branch `research/map`, `src/research/swfdump.cpp`) dumps every movie file as the game
+opens it: build it, put its `dinput8.dll` in the game folder with an empty file `DS2Fix_dumpswf` next to the exe,
+open the inventory, quit; files are in `DS2Fix_swf\`. Restore the normal DS2Fix DLL afterwards.
+
+What to read in the movie: the item panel clip (property row clips and their text format, the description text
+field and its scroll bar, the More Info toggle), the grid item renderer (how `equipped`, `color`, `isNew` are drawn:
+the orange border), and the input handler for `UI_UPDOWN_SECONDARY`.
+
+## 9. To verify (in game)
+
+1. Where the panel shows `description` (confirmed: in the "More Info" view).
+2. Comparison: rows for properties only the equipped item has are gone; the highlighted item's rows keep their
+   arrows. Log: `ItemHelp: dropped N comparison rows ...`.
+3. Inventory: mouse wheel / W / S / right stick no longer move the grid; other menus still scroll. Log:
+   `ItemHelp: inventory window active (menu scrolling off there)`.
+4. Merchant, chronicle and tome item panels use the same builders: check they look right.
+
+## 10. What the user should check in game
+
+- Inventory, More Info on an item with a special ability: description ends with the ability paragraph (works).
+- Compare a weapon with the equipped one: no more "Health Per Kill 0" / "Critical Damage 0%" red rows; rows like
+  "Damage 78-90" with arrows still there.
+- Inventory: the mouse wheel does nothing to the grid (W / S and the right stick neither). Other menus (options,
+  key bindings, quests) still scroll with the wheel.
+- Merchant (Vulgrim) panel: comparisons look right.
+- `DS2Fix.log`: `ItemHelp: installed (description on, comparison rows on, window tracking on)`.
