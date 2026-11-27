@@ -11,3 +11,4 @@ namespace fixes::waypoint { void Reload() {} }
 namespace fixes::lightfade { void Reload() {} }
 namespace fixes::postfx { void Reload() {} }
 namespace fixes::cheats { void Reload() {} void AddGold10k() {} void AddGold100k() {} void AddSkillPoint() {} void AddSkillPoints5() {} void LevelUp() {} }
+namespace fixes::itemhelp { void Reload() {} }
