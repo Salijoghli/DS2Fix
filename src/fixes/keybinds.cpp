@@ -51,10 +51,13 @@
 // Reset Keys: the movie's onResetKeyBindingsClick calls ExternalInterface "A", "Gamepad", "resetKeyBindings" (then
 // reloads the list). DS2Fix drops that call and asks first, in the movie's own remap prompt window: header "Reset
 // Key Bindings", the question, and "Enter to confirm, Esc to cancel" in place of the remap instructions (the header
-// and the instructions are unnamed text fields, reached with getInstanceAtDepth at their timeline depths). While it
-// is open the movie's g_IsRemapping is set, so the page ignores input as it does for the remap prompt. Enter / pad A
-// / clicking Reset Keys again confirm: DS2Fix calls onResetKeyBindingsClick again and lets the call through. Esc /
-// pad B cancel. Keys act on release, after the page has swallowed their press.
+// and the instructions are unnamed text fields, reached with getInstanceAtDepth at their timeline depths). The
+// question has no key or warning lines, so header, question and instructions are moved together: the gap between
+// them is the movie's own gap between header and action name, and the block is centred where the prompt's full
+// block is (all put back on close). While it is open the movie's g_IsRemapping is set, so the page ignores input as
+// it does for the remap prompt. Space (the game's Accept key; Enter works too) / pad A / clicking Reset Keys again
+// confirm: DS2Fix calls onResetKeyBindingsClick again and lets the call through. Esc / pad B cancel. Keys act on
+// release, after the page has swallowed their press.
 //
 // Modifier combos (Shift+1, ...) live in keycombos.cpp; this file shows their names in the rows and the prompt.
 //
@@ -694,9 +697,31 @@ struct ResetQuestion {
     bool confirming = false;  // our own onResetKeyBindingsClick call: let its resetKeyBindings through
     bool header = false, help = false;  // the unnamed header / instructions fields were found
     std::string headerHtml, helpHtml;   // their text before
-    Edge enter, esc, padA, padB;
+    bool moved = false;                  // header, question and instructions moved (to put back on close)
+    double headerY = 0, nameY = 0, helpY = 0;
+    Edge space, enter, esc, padA, padB;
 };
 ResetQuestion g_reset;
+
+// Header, question (m_MoveName) and instructions as one block with even gaps, centred where the prompt's fields are.
+void LayoutResetQuestion(void* root) {
+    std::string w(kWindow);
+    double hY = Num(root, w + ".ds2Header._y"), hH = Num(root, w + ".ds2Header._height");
+    double qY = Num(root, w + ".m_MoveName._y"), qH = Num(root, w + ".m_MoveName._height");
+    double iY = Num(root, w + ".ds2Help._y"), iH = Num(root, w + ".ds2Help._height");
+    if (hH <= 0 || qH <= 0 || iH <= 0 || iY <= qY) return;
+    double gap = qY - (hY + hH);  // the movie's gap between header and action name
+    if (gap < 8) gap = 8;
+    double total = hH + gap + qH + gap + iH;
+    double top = (hY + iY + iH) / 2 - total / 2;
+    g_reset.moved = true;
+    g_reset.headerY = hY;
+    g_reset.nameY = qY;
+    g_reset.helpY = iY;
+    gfx::SetNumber(root, (w + ".ds2Header._y").c_str(), top);
+    gfx::SetNumber(root, (w + ".m_MoveName._y").c_str(), top + hH + gap);
+    gfx::SetNumber(root, (w + ".ds2Help._y").c_str(), top + hH + gap + qH + gap);
+}
 
 // Timeline depths (SWF depth - 16384) of the remap window's unnamed header and instructions text fields.
 constexpr int kHeaderDepth = 7 - 16384, kHelpDepth = 3 - 16384;
@@ -727,9 +752,10 @@ void OpenResetQuestion(void* root) {
     if (g_reset.help) gfx::GetString(root, (w + ".ds2Help.htmlText").c_str(), g_reset.helpHtml);
     LayoutWarning(root, false);
     if (g_reset.header) SetText(root, "ds2Header", "Reset Key Bindings");
-    if (g_reset.help) SetText(root, "ds2Help", "Press Enter to confirm, or Esc to cancel");
+    if (g_reset.help) SetText(root, "ds2Help", "Press Space to confirm, or Esc to cancel");
     SetText(root, "m_MoveName", "Reset all key bindings to their defaults?");
-    SetText(root, "m_MoveKey", g_reset.help ? "" : "<font color='#ffcc66'>Enter: reset    Esc: cancel</font>");
+    SetText(root, "m_MoveKey", g_reset.help ? "" : "<font color='#ffcc66'>Space: reset    Esc: cancel</font>");
+    if (g_reset.header && g_reset.help) LayoutResetQuestion(root);
     SetText(root, "m_ErrorReason1", "");
     SetText(root, "m_ErrorReason2", "");
     gfx::SetValue(root, "_root.g_IsRemapping", gfx::Value::Bool(true));  // the page ignores input, as for a remap
@@ -745,6 +771,11 @@ void CloseResetQuestion(bool reset, bool call = true) {
     if (!root) return;
     std::string w(kWindow);
     gfx::SetValue(root, (w + "._visible").c_str(), gfx::Value::Bool(false));
+    if (g_reset.moved) {
+        gfx::SetNumber(root, (w + ".ds2Header._y").c_str(), g_reset.headerY);
+        gfx::SetNumber(root, (w + ".m_MoveName._y").c_str(), g_reset.nameY);
+        gfx::SetNumber(root, (w + ".ds2Help._y").c_str(), g_reset.helpY);
+    }
     if (g_reset.header) SetText(root, "ds2Header", g_reset.headerHtml.c_str());
     if (g_reset.help) SetText(root, "ds2Help", g_reset.helpHtml.c_str());
     gfx::SetValue(root, "_root.g_IsRemapping", gfx::Value::Bool(false));
@@ -760,7 +791,8 @@ void CloseResetQuestion(bool reset, bool call = true) {
 void PollResetQuestion() {
     XINPUT_STATE pad = {};
     WORD buttons = input::ReadPad(0, &pad) == ERROR_SUCCESS ? pad.Gamepad.wButtons : 0;
-    bool yes = g_reset.enter.Update(input::KeyDown(VK_RETURN)) | g_reset.padA.Update((buttons & XINPUT_GAMEPAD_A) != 0);
+    bool yes = g_reset.space.Update(input::KeyDown(VK_SPACE)) | g_reset.enter.Update(input::KeyDown(VK_RETURN)) |
+               g_reset.padA.Update((buttons & XINPUT_GAMEPAD_A) != 0);
     bool no = g_reset.esc.Update(input::KeyDown(VK_ESCAPE)) | g_reset.padB.Update((buttons & XINPUT_GAMEPAD_B) != 0);
     if (yes) CloseResetQuestion(true);
     else if (no) CloseResetQuestion(false);
