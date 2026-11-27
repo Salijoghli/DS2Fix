@@ -7,9 +7,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] **Camera package** (agent, branch feat/camera): camera distance, height / side offset, auto-centering off,
   aim camera change on/off + strength slider, camera shake slider, mouse smoothing check; all in Controls → Camera
   with FOV. (2026-11-28)
-- [ ] **Inventory panel** (agent, fix/itemhelp-v2, uses the dump): mouse wheel scrolls the More Info text; special
-  ability explanation shown in the item panel without More Info (More Info keeps it too); clear marker on the
-  equipped item. (2026-11-28)
+- [ ] **Inventory panel** (built, waiting for the user's test): wheel scrolls the More Info text; special
+  ability explanation under the property rows without More Info; "E" in the corner of equipped grid slots. (2026-11-28)
 - [ ] **One-hit kills**: log shows "killed by the raised hit"; user still to confirm on tough enemies and bosses
   (toggle off / on). (2026-11-28)
 - [ ] **Book of the Dead cheat**: now grants only missing chapters from quest progress; user to confirm Vulgrim
