@@ -45,16 +45,16 @@ while the game is closed; each setting is explained there.
 | Intro videos | Working | Skips the studio logo videos at startup (`Skip`), and, as a separate option, the narrated "story so far" recap shown when a save loads (`SkipRecap`; the normal loading screen shows instead). Story cutscenes untouched. `[IntroVideos]` |
 | Post effects | Untested | **Film grain** (DS2Fix's own, the game has none; `FilmGrain`, off by default), **sharpening** (DS2Fix's own contrast-adaptive sharpen of the 3D picture, before the HUD; `Sharpen`, off by default), **depth of field** strength (`DepthOfField`, 0 = always sharp), **bloom** strength (`Bloom`, 0 = off), and on/off for the game's **colour grading** (`ColorGrading`), **god rays** (`GodRays`) and **heat haze** (`HeatHaze`). Defaults keep the game's look; changes apply right away. In the F2 menu under Graphics. `[PostFX]` |
 | Crash log | Working | If the game crashes, writes the location to `DS2Fix.log` and saves `DS2Fix_crash.dmp`. `[CrashLog]` |
-| Cheats | Untested in game | Off by default, **Cheats** tab in the F2 menu. Toggles: god mode, infinite wrath, infinite potions, one-hit kills (bosses as a separate option), XP and gold multipliers. Buttons: add 10,000 / 100,000 gold, add 1 / 5 skill points, level up. **Cheats change your save**: gold, XP, levels and skill points gained are kept after you turn them off. The game has no cheat detection, so Steam achievements still unlock as normal, including ones the cheats make easy (levels, gold, kills). `[Cheats]` |
+| Cheats | Untested in game | Off by default, **Cheats** tab in the F2 menu. Toggles: god mode, infinite wrath, infinite potions, one-hit kills (bosses as a separate option), XP and gilt multipliers. Buttons: add 100,000 gilt, add 1 / 5 skill points, level up. **Cheats change your save**: gilt, XP, levels and skill points gained are kept after you turn them off. The game has no cheat detection, so Steam achievements still unlock as normal, including ones the cheats make easy (levels, gilt, kills). `[Cheats]` |
 
 ## How the cheats work
 
-They go through the game's own functions, so the HUD and the save stay consistent: the add-gold button calls the
+They go through the game's own functions, so the HUD and the save stay consistent: the add-gilt button calls the
 game's `addCurrency`, skill points its `addBonusSkillPoints`, and level up calls `addExperience` with the XP the
 current level needs (the game then levels up normally, with the skill point and effect). God mode zeroes the damage
 in the player's damage handler, one-hit kills raise the damage of the player's hits in the enemies' damage
 handlers (bosses are the characters the game registers with `registerBoss`), infinite potions stop the consumable
-from being subtracted, and the XP/gold multipliers scale what `addExperience` / `addCurrency` receive (selling to a
+from being subtracted, and the XP/gilt multipliers scale what `addExperience` / `addCurrency` receive (selling to a
 merchant is left alone). `DS2Fix.log` lists which cheats were found (`Cheats: installed: ...`) and logs each button.
 
 ## Build
