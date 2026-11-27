@@ -206,6 +206,8 @@ DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
 }
 }  // namespace
 
+bool IsGameActive() { return GameActive(); }
+
 void InstallEarly() {
     g_GetRawInputData = reinterpret_cast<GetRawInputData_t>(
         iat::Hook("USER32.dll", "GetRawInputData", reinterpret_cast<void*>(&HookGetRawInputData)));

@@ -32,4 +32,6 @@ void AddKeyFilter(void (*fn)(RAWKEYBOARD& k));
 void SetPadFilter(void (*fn)(DWORD user, WORD& buttons));
 // Optional filter run on every raw mouse event before the game sees it (game window thread; may clear buttons).
 void SetMouseFilter(void (*fn)(RAWMOUSE& m));
+// True while one of the game's windows is the active (foreground) window.
+bool IsGameActive();
 }  // namespace input

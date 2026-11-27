@@ -110,7 +110,7 @@ void ResetToDefault(size_t i) {
 }
 
 void PollKeyBinding() {
-    if (g_binding < 0) return;
+    if (g_binding < 0 || !GameHasFocus()) return;  // keys typed in another app don't bind
     if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) {  // cancel
         g_binding = -1;
         return;

@@ -139,7 +139,7 @@ void PollClick() {
     static double downX = 0, downY = 0, clickX = -100, clickY = -100;
     static ULONGLONG downAt = 0, clickAt = 0;
     void* movie = g_mapMovie;
-    bool down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    bool down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) && input::IsGameActive();  // not clicks in other apps
     double mx = 0, my = 0;
     bool have = movie && gfx::GetNumber(movie, "_root._xmouse", mx) && gfx::GetNumber(movie, "_root._ymouse", my);
     if (down && !wasDown) {
@@ -173,7 +173,7 @@ void PollClick() {
     wasDown = down;
 }
 
-bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) && input::IsGameActive(); }  // not typing in other apps
 
 // A right click (press and release without dragging) on the map places the waypoint at the clicked point, or
 // moves it there; a right click on the waypoint removes it.
