@@ -1,6 +1,8 @@
 // In-game settings menu: a Dear ImGui overlay drawn at IDirect3DDevice9::Present, generated from the settings
-// registry (settings.cpp). Opened with [Menu] Key (default F2). While open it draws its own cursor and the game's
-// input is blocked (input.cpp). Changes are written to DS2Fix.ini immediately and applied live where possible.
+// registry (settings.cpp). Opened with [Menu] Key (default F2) or the pause menu's "Mod Settings" entry
+// (menu/native.cpp). Closed with the key again, Esc, B on a controller or the window's X. While open it draws its own
+// cursor and the game's input is blocked (input.cpp). Changes are written to DS2Fix.ini immediately and applied live
+// where possible.
 
 #include "menu/menu.h"
 
@@ -33,6 +35,15 @@ bool g_initialized = false;
 std::atomic<bool> g_open{false};
 int g_menuKey = VK_F2;
 bool g_keyWasDown = false;
+std::atomic<bool> g_openRequest{false};  // Open() was called
+bool g_escWasDown = false;
+bool g_padBWasDown = false;
+// Closed with Esc or pad B: the game's input stays blocked until that key / button is up, and the Esc release is
+// hidden from the game. Otherwise the game would get a lone release (or, for the pad, a fresh press of B) and treat it
+// as Back on whatever is under the menu, e.g. close the pause menu the user wanted to return to.
+bool g_holdBlock = false;
+std::atomic<bool> g_eatEscRelease{false};
+ULONGLONG g_closedAt = 0;
 
 // Cached values for the open menu, one per setting.
 struct Value {
@@ -226,7 +237,7 @@ void DrawMenu() {
                 for (size_t i = 0; i < all.size(); ++i)
                     if (settings::TabOf(all[i].group) == group) ResetToDefault(i);
             ImGui::SameLine();
-            ImGui::TextDisabled("Saved to DS2Fix.ini automatically.");
+            ImGui::TextDisabled("Saved to DS2Fix.ini automatically. Esc closes.");
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
@@ -275,9 +286,23 @@ void FeedMouse() {
     if (m.wheel) io.AddMouseWheelEvent(0, m.wheel / 120.0f);
 }
 
+bool PadBDown() {
+    XINPUT_STATE st{};
+    return input::ReadPad(0, &st) == ERROR_SUCCESS && (st.Gamepad.wButtons & XINPUT_GAMEPAD_B);
+}
+
+// Raw keyboard filter (game window thread): hides Esc releases while the menu is open (their press was hidden too)
+// and the release of the Esc press that closed it.
+void EscReleaseFilter(RAWKEYBOARD& k) {
+    if (k.VKey == VK_ESCAPE && (k.Flags & RI_KEY_BREAK) && (g_eatEscRelease.exchange(false) || g_open)) {
+        k.VKey = 0xFF;
+        k.MakeCode = 0;
+    }
+}
+
 void SetOpen(bool open) {
     g_open = open;
-    input::SetBlocked(open);
+    input::SetBlocked(open || g_holdBlock);
     if (open) {
         LoadValues();
         input::TakeMouse();  // discard movement from before the menu opened
@@ -318,6 +343,24 @@ void OnPresent(IDirect3DDevice9* device) {
     bool down = g_menuKey && input::KeyDown(g_menuKey);
     if (down && !g_keyWasDown && g_binding < 0) SetOpen(!g_open);
     g_keyWasDown = down;
+    if (g_openRequest.exchange(false) && !g_open) SetOpen(true);
+
+    // Esc (unless it cancels a key capture) and pad B close the menu, like Back in the game's own menus.
+    bool esc = input::KeyDown(VK_ESCAPE);
+    bool padB = (g_open || g_holdBlock) && PadBDown();  // XInput is slow on empty slots: only poll when needed
+    if (g_open && g_binding < 0 && ((esc && !g_escWasDown) || (padB && !g_padBWasDown))) {
+        g_holdBlock = true;
+        if (esc) g_eatEscRelease = true;
+        g_closedAt = GetTickCount64();
+        SetOpen(false);
+    }
+    g_escWasDown = esc;
+    g_padBWasDown = padB;
+    if (g_holdBlock && !g_open && !esc && !padB && (!g_eatEscRelease || GetTickCount64() - g_closedAt > 1000)) {
+        g_holdBlock = false;
+        g_eatEscRelease = false;  // the release never came (focus lost): don't eat a later one
+        input::SetBlocked(false);
+    }
     if (!g_open) return;
 
     PollKeyBinding();
@@ -348,6 +391,7 @@ void OnPresent(IDirect3DDevice9* device) {
 
 void InstallEarly() {
     Reload();
+    input::AddKeyFilter(&EscReleaseFilter);
     d3d9hook::Callbacks cb;
     cb.onDeviceCreated = &OnDeviceCreated;
     cb.onBeforeReset = &OnBeforeReset;
@@ -359,4 +403,6 @@ void InstallEarly() {
 void Reload() { g_menuKey = config::GetKey(L"Menu", L"Key", VK_F2); }
 
 bool IsOpen() { return g_open; }
+
+void Open() { g_openRequest = true; }
 }  // namespace menu

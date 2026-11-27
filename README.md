@@ -15,7 +15,9 @@ To uninstall, delete `dinput8.dll` and `DS2Fix.ini`. DS2Fix writes `DS2Fix.log` 
 
 ## Settings
 
-Press **F2** in game to open the DS2Fix menu. Every setting is there, grouped in tabs. Changes are saved to
+Press **F2** in game, or choose **Mod Settings** in the pause menu (Esc), to open the DS2Fix menu. **Esc**, F2 or B
+on a controller close it again (from the pause menu you return to the pause menu). Every setting is there, grouped
+in tabs. Changes are saved to
 `DS2Fix.ini` immediately and most apply right away; settings marked *(restart)* apply the next time the game
 starts. While the menu is open the game doesn't receive input. You can also edit `DS2Fix.ini` with a text editor
 while the game is closed; each setting is explained there.
