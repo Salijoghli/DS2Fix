@@ -24,6 +24,10 @@ struct Setting {
     std::vector<const wchar_t*> choices = {};  // Choice values (ini text)
     bool restart = false;   // takes effect after restarting the game
     void (*apply)() = nullptr;  // called after the value is written (live settings)
+    // Optional: while this returns false the row is shown disabled (greyed out, not editable) and `disabledHint` is
+    // shown once above a run of such rows. The value itself is kept.
+    bool (*enabled)() = nullptr;
+    const char* disabledHint = nullptr;
 };
 
 const std::vector<Setting>& All();

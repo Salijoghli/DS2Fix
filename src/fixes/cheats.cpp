@@ -25,6 +25,15 @@
 //                     Boatman Coins: Death's addBoatmanCurrency (vtable slot 0x708, called only when the player's
 //                     slot holds that function, i.e. Death himself and not a Soul Splitter body).
 //
+// Collectibles  each button gives every collectible of one type the player doesn't hold yet, one item at a time
+//               through the game's own Inventory::addItem (what the game's own scripts call, including the
+//               developers' "add all ..." test items this list is taken from), so the item's own add scripts run.
+//               The player then turns them in as usual (Ostegoth, Blackroot, Vulgrim, the mailbox, the maze).
+//               "Held" counts what is in the inventory; pieces already turned in can't be seen and are given again.
+//
+// Master switch: [Cheats] Enabled. While off, every toggle reads as off and multipliers as x1 (the saved values stay
+// as they are) and the buttons do nothing.
+//
 // The player is the game's getPlayer (what scripts and the HUD use). "Is a player" is the game's own class check
 // (object->getClass()->isA(Player class)); vtable slot checks don't work because Death's class overrides
 // applyDamage. Gilt and skill points live in the player data object ([[game+0x1D0]+0x20]+0x10), which the logs read
@@ -102,6 +111,7 @@ bool g_haveGod = false, g_haveWrath = false, g_havePotions = false, g_haveOneHit
      g_haveGilt = false, g_haveSkill = false, g_haveLevel = false, g_haveBoatman = false;
 
 // Settings.
+std::atomic<bool> g_enabled{false};
 std::atomic<bool> g_god{false}, g_infWrath{false}, g_infPotions{false}, g_oneHit{false}, g_oneHitBoss{false};
 std::atomic<float> g_xpMult{1.f}, g_giltMult{1.f};
 
@@ -115,6 +125,68 @@ std::atomic<bool> g_maxLevelQueued{false};
 // Victims the cheat brought to 0 health (game thread only), to log it if one comes back with health.
 void* g_killed[16] = {};
 int g_killedNext = 0;
+
+// ---- collectibles
+
+struct CollectPart {
+    const char* path;  // item class (package) name
+    int total;
+    bool stacks;       // consumable: one item with a quantity; otherwise one item each (counted as held or not)
+};
+struct Collectible {
+    const char* name;
+    CollectPart parts[20];
+};
+// Totals from the game's quest data (RequiredQuantity) and the developers' "add all" test items.
+const Collectible kCollectibles[] = {
+    {"Book of the Dead chapters",
+     {{"book_of_the_dead/item_bookofthedead_chapter", 1, false},
+      {"book_of_the_dead/item_bookofthedead_chapter02", 1, false},
+      {"book_of_the_dead/item_bookofthedead_chapter03", 1, false},
+      {"book_of_the_dead/item_bookofthedead_chapter04", 1, false}}},
+    {"Lost Relics",
+     {{"items/item_z2_sq3_ostegoth_relic_scarce", 15, true},
+      {"items/item_z2_sq3_ostegoth_relic_rare", 10, true},
+      {"items/item_z2_sq3_ostegoth_relic_extremely_rare", 5, true}}},
+    {"Stonebite stones",
+     {{"items/item_z1_sq11_enchantment_stone_blue", 35, true},
+      {"items/item_z1_sq11_enchantment_stone_red", 25, true},
+      {"items/item_z1_sq11_enchantment_stone_gold", 10, true}}},
+    {"gnome statues", {{"gbl_statue_gn/item_gbl_statue_gn", 4, true}}},
+    {"Soul Arbiter's Maze scrolls",
+     {{"items/item_arbiter_maze_scroll_level_01", 1, false}, {"items/item_arbiter_maze_scroll_level_01_special", 1, false},
+      {"items/item_arbiter_maze_scroll_level_02", 1, false}, {"items/item_arbiter_maze_scroll_level_02_special", 1, false},
+      {"items/item_arbiter_maze_scroll_level_03", 1, false}, {"items/item_arbiter_maze_scroll_level_03_special", 1, false},
+      {"items/item_arbiter_maze_scroll_level_04", 1, false}, {"items/item_arbiter_maze_scroll_level_04_special", 1, false},
+      {"items/item_arbiter_maze_scroll_level_05", 1, false}, {"items/item_arbiter_maze_scroll_level_05_special", 1, false},
+      {"items/item_arbiter_maze_scroll_level_06", 1, false}, {"items/item_arbiter_maze_scroll_level_06_special", 1, false},
+      {"items/item_arbiter_maze_scroll_level_07", 1, false}, {"items/item_arbiter_maze_scroll_level_07_special", 1, false},
+      {"items/item_arbiter_maze_scroll_level_08", 1, false}, {"items/item_arbiter_maze_scroll_level_08_special", 1, false},
+      {"items/item_arbiter_maze_scroll_level_09", 1, false}, {"items/item_arbiter_maze_scroll_level_09_special", 1, false},
+      {"items/item_arbiter_maze_scroll_level_10", 1, false}, {"items/item_arbiter_maze_scroll_level_10_special", 1, false}}},
+};
+enum { kCollectBotD, kCollectRelics, kCollectStones, kCollectGnomes, kCollectScrolls, kCollectCount };
+std::atomic<unsigned> g_collectQueued{0};
+bool g_haveCollect = false;
+
+constexpr int kQuantityOffset = 0x3F0;  // Consumable: int* quantity (Consumable::use subtracts from it)
+
+using NameCtor_t = void*(__fastcall*)(void*, const char*, bool);
+using NameDtor_t = void(__fastcall*)(void*);
+using FindClass_t = void*(__fastcall*)(void*, void*, bool);
+using CreateInstance_t = void**(__fastcall*)(void*, void**, void*);
+using CastItem_t = void**(__fastcall*)(void**, void**);
+using HandleOut_t = void**(__fastcall*)(void*, void**);
+using FindByName_t = void**(__fastcall*)(void*, void**, void*);
+using InvAdd_t = void(__fastcall*)(void*, void**);
+void** g_classRegistry = nullptr;
+NameCtor_t g_nameCtor = nullptr;
+NameDtor_t g_nameDtor = nullptr;
+FindClass_t g_findClass = nullptr;
+CastItem_t g_castItem = nullptr;
+HandleOut_t g_getInventory = nullptr;
+FindByName_t g_findItem = nullptr;
+InvAdd_t g_invAdd = nullptr;
 int g_wrathLogged = 0, g_healthLogged = 0, g_noPlayerLogged = 0;
 
 template <class T>
@@ -523,13 +595,117 @@ void DoMaxLevel(void* p) {
                      ReadDataInt(kSkillOffset));
 }
 
+// ---- collectibles (game thread)
+
+// How many of `part` the player holds (-1 = unknown).
+int CountHeld(void* inventory, const CollectPart& part) {
+    void* name[2] = {};
+    int n = -1;
+    __try {
+        g_nameCtor(name, part.path, false);
+        void* item = nullptr;
+        g_findItem(inventory, &item, name);
+        if (!item) n = 0;
+        else {
+            n = 1;
+            if (part.stacks) {
+                int* q = *reinterpret_cast<int**>(static_cast<char*>(item) + kQuantityOffset);
+                n = q ? *q : 1;
+            }
+            Release(item);
+        }
+        g_nameDtor(name);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        n = -1;
+    }
+    return n;
+}
+
+// Creates one item of class `path` and gives it to the inventory. false if the class isn't an item or failed.
+bool GiveOne(void* inventory, const char* path) {
+    void* name[2] = {};
+    bool ok = false;
+    __try {
+        g_nameCtor(name, path, false);
+        void* cls = g_findClass(*g_classRegistry, name, true);
+        g_nameDtor(name);
+        if (!cls) return false;
+        void* created = nullptr;
+        VFunc<CreateInstance_t>(cls, 0x30)(cls, &created, nullptr);
+        void* item = nullptr;
+        g_castItem(&item, &created);
+        Release(created);
+        if (!item) return false;
+        _InterlockedIncrement(reinterpret_cast<volatile long*>(static_cast<char*>(item) + 8));  // consumed by addItem
+        void* arg = item;
+        g_invAdd(inventory, &arg);
+        Release(item);
+        ok = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    return ok;
+}
+
+void* GetInventory(void* p) {
+    __try {
+        void* inv = nullptr;
+        g_getInventory(p, &inv);
+        return inv;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+void DoCollect(void* p, const Collectible& c) {
+    void* inv = GetInventory(p);
+    if (!inv) {
+        logger::Info("Cheats: collect {}: no inventory found", c.name);
+        return;
+    }
+    int total = 0, had = 0, given = 0;
+    bool failed = false;
+    for (const CollectPart& part : c.parts) {
+        if (!part.path) break;
+        total += part.total;
+        int held = CountHeld(inv, part);
+        if (held < 0) {
+            failed = true;
+            break;
+        }
+        had += std::min(held, part.total);
+        for (int i = held; i < part.total; ++i) {
+            if (!GiveOne(inv, part.path)) {
+                logger::Info("Cheats: collect {}: giving {} failed", c.name, part.path);
+                failed = true;
+                break;
+            }
+            ++given;
+        }
+        if (failed) break;
+    }
+    int now = 0;
+    for (const CollectPart& part : c.parts) {
+        if (!part.path) break;
+        now += std::max(0, std::min(CountHeld(inv, part), part.total));
+    }
+    Release(inv);
+    if (given == 0 && !failed)
+        logger::Info("Cheats: collected 0 of {} (already holding all {})", c.name, total);
+    else
+        logger::Info("Cheats: collected {} of {} (had {} of {}, now {}){}", given, c.name, had, total, now,
+                     failed ? " - stopped after an error" : "");
+}
+
 void OnTick() {
     int gilt = g_giltQueued.exchange(0), skill = g_skillQueued.exchange(0), levels = g_levelQueued.exchange(0),
         coins = g_boatmanQueued.exchange(0);
     if (g_maxLevelQueued.exchange(false)) levels = -1;  // -1 = up to the cap
+    unsigned collect = g_collectQueued.exchange(0);
+    if (!g_enabled) gilt = skill = levels = coins = 0, collect = 0;  // queued before the switch went off
     bool god = g_god && g_haveGod && g_addHealth && g_getMaxHealth, wrath = g_infWrath && g_haveWrath;
     bool oneHit = g_oneHit && g_haveOneHit;  // only to know the player
-    if (!god && !wrath && !oneHit && !gilt && !skill && !levels && !coins) return;
+    if (!god && !wrath && !oneHit && !gilt && !skill && !levels && !coins && !collect) return;
 
     // Gilt and skill points go to the player data; the functions don't need the player object.
     if (gilt || skill) {
@@ -551,16 +727,19 @@ void OnTick() {
             }
         }
     }
-    if (!god && !wrath && !oneHit && !levels && !coins) return;
+    if (!god && !wrath && !oneHit && !levels && !coins && !collect) return;
 
-    void* p = FindPlayer(levels != 0 || coins > 0);
+    void* p = FindPlayer(levels != 0 || coins > 0 || collect != 0);
     void* prev = g_player.exchange(p);
     if (p != prev && p) logger::Info("Cheats: player found (level {})", ReadLevel(p));
     if (!p) {
         if (levels) logger::Write("Cheats: no player right now (load a save first); level up ignored");
         if (coins) logger::Write("Cheats: no player right now (load a save first); add Boatman Coins ignored");
+        if (collect) logger::Write("Cheats: no player right now (load a save first); collect ignored");
         return;
     }
+    for (int i = 0; i < kCollectCount; ++i)
+        if (collect & (1u << i)) DoCollect(p, kCollectibles[i]);
     if (coins) {
         if (!IsDeath(p)) {
             logger::Write("Cheats: the player isn't Death himself right now (Soul Splitter?); add Boatman Coins ignored");
@@ -593,6 +772,10 @@ void OnTick() {
 }
 
 void Queue(std::atomic<int>& q, int n, bool available, const char* what) {
+    if (!g_enabled) {
+        logger::Info("Cheats: {} ignored: cheats are not enabled", what);
+        return;
+    }
     if (!available) {
         logger::Info("Cheats: {} is not available (see the install line above)", what);
         return;
@@ -607,6 +790,10 @@ void AddGilt100k() { Queue(g_giltQueued, 100000, g_haveGilt, "add gilt"); }
 void AddSkillPoint() { Queue(g_skillQueued, 1, g_haveSkill, "add skill points"); }
 void LevelUp() { Queue(g_levelQueued, 1, g_haveLevel, "level up"); }
 void MaxLevel() {
+    if (!g_enabled) {
+        logger::Write("Cheats: max level ignored: cheats are not enabled");
+        return;
+    }
     if (!g_haveLevel) {
         logger::Write("Cheats: max level is not available (see the install line above)");
         return;
@@ -614,6 +801,26 @@ void MaxLevel() {
     g_maxLevelQueued = true;
 }
 void AddBoatmanCoins20() { Queue(g_boatmanQueued, 20, g_haveBoatman, "add Boatman Coins"); }
+
+namespace {
+void QueueCollect(int which) {
+    if (!g_enabled) {
+        logger::Info("Cheats: collect {} ignored: cheats are not enabled", kCollectibles[which].name);
+        return;
+    }
+    if (!g_haveCollect) {
+        logger::Write("Cheats: collectibles are not available (see the install line above)");
+        return;
+    }
+    g_collectQueued |= 1u << which;
+}
+}  // namespace
+void CollectBookOfTheDead() { QueueCollect(kCollectBotD); }
+void CollectLostRelics() { QueueCollect(kCollectRelics); }
+void CollectStonebites() { QueueCollect(kCollectStones); }
+void CollectGnomes() { QueueCollect(kCollectGnomes); }
+void CollectArbiterScrolls() { QueueCollect(kCollectScrolls); }
+bool Enabled() { return g_enabled; }
 
 void Reload() {
     auto mult = [](const wchar_t* key) {
@@ -625,6 +832,12 @@ void Reload() {
          oneHit = config::GetBool(kSection, L"OneHitKills", false),
          oneHitBoss = config::GetBool(kSection, L"OneHitKillsBosses", false);
     float xp = mult(L"XpMultiplier"), gilt = mult(L"GiltMultiplier");
+    bool enabled = config::GetBool(kSection, L"Enabled", false);
+    if (enabled != g_enabled.exchange(enabled)) logger::Write(enabled ? "Cheats: enabled" : "Cheats: disabled");
+    if (!enabled) {  // saved values stay in the ini; nothing is active
+        god = wrath = potions = oneHit = oneHitBoss = false;
+        xp = gilt = 1.f;
+    }
     bool changed = god != g_god || wrath != g_infWrath || potions != g_infPotions || oneHit != g_oneHit ||
                    oneHitBoss != g_oneHitBoss || xp != g_xpMult || gilt != g_giltMult;
     g_god = god;
@@ -709,15 +922,30 @@ void Install() {
     g_haveSkill = g_addSkill && g_game;
     g_addBoatmanFn = memory::Resolve(patches::kAddBoatmanCoins);
     g_haveBoatman = player && g_addBoatmanFn;
+
+    if (uintptr_t site = memory::Resolve(patches::kItemCreate)) {
+        g_classRegistry = movRip(site, 0x0D);
+        g_findClass = reinterpret_cast<FindClass_t>(call(site + 22));
+        g_castItem = reinterpret_cast<CastItem_t>(call(site + 64));
+    }
+    if (uintptr_t site = memory::Resolve(patches::kInventoryAdd)) g_invAdd = reinterpret_cast<InvAdd_t>(call(site + 30));
+    if (uintptr_t site = memory::Resolve(patches::kInventoryFind)) {
+        g_getInventory = reinterpret_cast<HandleOut_t>(call(site + 7));
+        g_nameCtor = reinterpret_cast<NameCtor_t>(call(site + 0x4A));
+        g_findItem = reinterpret_cast<FindByName_t>(call(site + 0x5A));
+        g_nameDtor = reinterpret_cast<NameDtor_t>(call(site + 0xB9));
+    }
+    g_haveCollect = player && g_classRegistry && g_findClass && g_castItem && g_invAdd && g_getInventory && g_nameCtor &&
+                    g_findItem && g_nameDtor;
     bool giltMult = g_haveGilt;
     g_haveGilt = g_haveGilt && g_game;  // the button needs the player data; the multiplier hook works regardless
 
     framelimiter::AddTickListener(OnTick);
     auto ok = [](bool b) { return b ? "ok" : "NOT available"; };
     logger::Info("Cheats: installed: god mode {}, infinite wrath {}, infinite potions {}, one-hit kills {}, "
-                 "XP multiplier {}, gilt multiplier {}, add gilt {}, skill points {}, level up {}, Boatman Coins {} (player check: {})",
+                 "XP multiplier {}, gilt multiplier {}, add gilt {}, skill points {}, level up {}, Boatman Coins {}, collectibles {} (player check: {})",
                  ok(g_haveGod), ok(g_haveWrath), ok(g_havePotions), ok(g_haveOneHit), ok(g_haveXp), ok(giltMult),
-                 ok(g_haveGilt), ok(g_haveSkill), ok(g_haveLevel), ok(g_haveBoatman),
+                 ok(g_haveGilt), ok(g_haveSkill), ok(g_haveLevel), ok(g_haveBoatman), ok(g_haveCollect),
                  g_playerClass ? "game class" : (g_addExpFn ? "vtable" : "none"));
 }
 }  // namespace fixes::cheats
