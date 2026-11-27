@@ -131,8 +131,13 @@ std::vector<Setting> Build() {
     // ---- Cheats
     {
         using namespace fixes::cheats;
+        constexpr const char* kOff = "Turn on Enable cheats to use these";
+        add({"Cheats", L"Cheats", L"Enabled", "Enable cheats",
+             "Master switch. While off, every cheat below does nothing (their settings are kept).", K::Bool, 0, 0, 0,
+             nullptr, nullptr, {}, false, Reload});
         auto cheat = [&](const wchar_t* key, const char* label, const char* help) {
-            add({"Cheats/Toggles", L"Cheats", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload});
+            add({"Cheats/Toggles", L"Cheats", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload,
+                 Enabled, kOff});
         };
         cheat(L"GodMode", "God mode", "Death takes no damage.");
         cheat(L"InfiniteWrath", "Infinite wrath", "Wrath stays full.");
@@ -141,18 +146,29 @@ std::vector<Setting> Build() {
         cheat(L"OneHitKillsBosses", "One-hit kills: include bosses",
               "Also bosses. Scripted boss phases can behave oddly when skipped.");
         add({"Cheats/Multipliers", L"Cheats", L"XpMultiplier", "XP multiplier", "1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
-             nullptr, {}, false, Reload});
+             nullptr, {}, false, Reload, Enabled, kOff});
         add({"Cheats/Multipliers", L"Cheats", L"GiltMultiplier", "Gilt multiplier",
              "Gilt from pickups, loot and rewards (not from selling). 1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
-             nullptr, {}, false, Reload});
-        auto action = [&](const wchar_t* key, const char* label, void (*fn)()) {
-            add({"Cheats/Give", L"Cheats", key, label, "Changes your save.", K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fn});
+             nullptr, {}, false, Reload, Enabled, kOff});
+        auto action = [&](const wchar_t* key, const char* label, void (*fn)(), const char* help = "Changes your save.") {
+            add({"Cheats/Give", L"Cheats", key, label, help, K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fn, Enabled,
+                 kOff});
         };
         action(L"AddGilt100k", "Add 100,000 gilt", AddGilt100k);
         action(L"AddSkillPoint", "Add 1 skill point", AddSkillPoint);
         action(L"LevelUp", "Level up (+1)", LevelUp);
         action(L"MaxLevel", "Max level", MaxLevel);
         action(L"AddBoatmanCoins20", "Add 20 Boatman Coins", AddBoatmanCoins20);
+        action(L"CollectBookOfTheDead", "Collect all Book of the Dead chapters", CollectBookOfTheDead,
+               "Gives the 4 Book of the Dead chapters you don't have (40 pages' worth) for Vulgrim. Changes your save.");
+        action(L"CollectLostRelics", "Collect all Lost Relics", CollectLostRelics,
+               "Gives the missing Lost Relics (15 minor, 10 medium, 5 major) to trade to Ostegoth. Changes your save.");
+        action(L"CollectStonebites", "Collect all Stonebite stones", CollectStonebites,
+               "Gives the missing blue / red / gold stones (35 / 25 / 10) for Blackroot. Changes your save.");
+        action(L"CollectGnomes", "Collect all gnome statues", CollectGnomes,
+               "Gives the missing gnome statues (4) for Gnomad's mailbox. Changes your save.");
+        action(L"CollectArbiterScrolls", "Collect all Soul Arbiter's Maze scrolls", CollectArbiterScrolls,
+               "Gives the 20 maze scrolls you don't have. Changes your save.");
     }
 
     // ---- Menu
