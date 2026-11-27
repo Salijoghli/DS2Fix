@@ -283,6 +283,13 @@ inline constexpr PatchSpec kAddSkillPoints{
     0, 0x4A72E0, 0};
 // Character::addWrath / addHealth(this, float, bool) (script bindings); both clamp to the maximum. addHealth calls
 // getMaxHealth(this) -> int at +0x9D. Not hooked.
+// Death::addBoatmanCurrency(this, int) (script addBoatmanCurrency, vtable slot 0x708; only Death's own class has it,
+// the other player classes have an empty stub there): [[this+0xE18]+0x30] += n (the coin count) and the player
+// stats' coins-collected counter (+0xBC) += n. Not hooked.
+inline constexpr PatchSpec kAddBoatmanCoins{
+    "cheats.addBoatmanCurrency",
+    "40 53 48 83 EC 20 48 8B 81 18 0E 00 00 8B DA 01 50 30 48 8D 54 24 30 E8 ?? ?? ?? ?? 48 8B 08 01 99 BC 00 00 00", 0,
+    0x6DAA14, 0};
 inline constexpr PatchSpec kAddWrath{
     "cheats.addWrath",
     "48 89 5C 24 08 57 48 83 EC 30 0F 29 74 24 20 0F 57 C0 0F 28 F1 41 8A F8 48 8B D9 0F 2F C6 76 13 48 8B 81 D0 03 00 "
@@ -342,6 +349,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
-                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef,
+                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins,
                                  kItemDetails};
 }  // namespace patches
