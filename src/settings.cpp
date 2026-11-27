@@ -191,8 +191,9 @@ std::vector<Setting> Build() {
         action(L"MaxLevel", "Max level", MaxLevel);
         action(L"AddBoatmanCoins20", "Add 20 Boatman Coins", AddBoatmanCoins20);
         action(L"CollectBookOfTheDead", "Collect all Book of the Dead chapters", CollectBookOfTheDead,
-               "Gives the chapters still missing from the book (10 pages each; chapters already turned in to Vulgrim or "
-               "held are skipped). Changes your save.");
+               "Finishes every chapter still missing like its 10th page would: completes its quest step, takes the loose "
+               "pages and gives the chapter for Vulgrim (chapters held or already turned in are skipped). Changes your "
+               "save.");
         action(L"CollectLostRelics", "Collect all Lost Relics", CollectLostRelics,
                "Gives the missing Lost Relics (15 minor, 10 medium, 5 major) to trade to Ostegoth. Changes your save.");
         action(L"CollectStonebites", "Collect all Stonebite stones", CollectStonebites,

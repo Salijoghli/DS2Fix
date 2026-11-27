@@ -188,6 +188,11 @@ HandleOut_t g_getInventory = nullptr;
 FindByName_t g_findItem = nullptr;
 InvAdd_t g_invAdd = nullptr;
 HandleOut_t g_getQuestComponent = nullptr;
+FindByName_t g_findInContainer = nullptr;
+InvAdd_t g_containerRemove = nullptr;  // same shape as addItem: (container, Handle* item), reference consumed
+constexpr int kInvContainers = 0x18;   // Inventory: Container** (count int at +0x20)
+constexpr int kObjRequired = 0x28;     // QuestObjective: RequiredQuantity
+using SetInt_t = void(__fastcall*)(void*, int);
 FindByName_t g_getQuest = nullptr, g_getObjective = nullptr;
 int g_wrathLogged = 0, g_healthLogged = 0, g_noPlayerLogged = 0;
 
@@ -697,33 +702,121 @@ void* GetQuestComponent(void* p) {
     }
 }
 
-// Book of the Dead: 10 pages make a chapter (the game's level scripts do that when a page is picked up) and each
-// chapter completes the quest objective "find chapter N pages"; chapters are then turned in to Vulgrim for a bone key.
-// A chapter is still needed when its objective isn't completed and the chapter isn't held. Pages held stay as they are.
+// Removes every item of class `path` from all of the inventory's containers. Returns the count (-1 = failed).
+int RemoveAll(void* inventory, const char* path) {
+    if (!g_findInContainer || !g_containerRemove) return -1;
+    void* name[2] = {};
+    int removed = 0;
+    __try {
+        g_nameCtor(name, path, false);
+        auto* inv = static_cast<char*>(inventory);
+        int n = *reinterpret_cast<int*>(inv + kInvContainers + 8);
+        void** containers = n > 0 ? *reinterpret_cast<void***>(inv + kInvContainers) : nullptr;
+        for (int i = 0; i < n && i < 64; ++i) {
+            void* container = containers[i];
+            if (!container) continue;
+            for (int guard = 0; guard < 128; ++guard) {
+                void* item = nullptr;
+                g_findInContainer(container, &item, name);
+                if (!item) break;
+                _InterlockedIncrement(reinterpret_cast<volatile long*>(static_cast<char*>(item) + 8));  // consumed
+                void* arg = item;
+                g_containerRemove(container, &arg);
+                Release(item);
+                ++removed;
+            }
+        }
+        g_nameDtor(name);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        removed = -1;
+    }
+    return removed;
+}
+
+// Completes a quest objective the way quest scripts do: an active objective's Quantity set to its RequiredQuantity
+// (setQuantity then completes it, unlocks the next objectives and updates the quest log). A locked objective is made
+// active first. Returns the status afterwards (-1 = not found / failed).
+int CompleteObjective(void* questComponent, const char* questId, const char* objectiveId) {
+    void* qn[2] = {};
+    void* on[2] = {};
+    int status = -1;
+    __try {
+        g_nameCtor(qn, questId, false);
+        g_nameCtor(on, objectiveId, false);
+        void* quest = nullptr;
+        g_getQuest(questComponent, &quest, qn);
+        if (quest) {
+            void* obj = nullptr;
+            g_getObjective(quest, &obj, on);
+            if (obj) {
+                status = VFunc<VInt_t>(obj, 0x80)(obj);
+                if (status == 0) VFunc<SetInt_t>(obj, 0x78)(obj, 1);
+                if (status != 2) {
+                    int req = *reinterpret_cast<int*>(static_cast<char*>(obj) + kObjRequired);
+                    VFunc<SetInt_t>(obj, 0x88)(obj, req > 0 ? req : 1);
+                    if (VFunc<VInt_t>(obj, 0x80)(obj) != 2) VFunc<SetInt_t>(obj, 0x78)(obj, 2);  // no quantity: status
+                }
+                status = VFunc<VInt_t>(obj, 0x80)(obj);
+                Release(obj);
+            }
+            Release(quest);
+        }
+        g_nameDtor(on);
+        g_nameDtor(qn);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        status = -1;
+    }
+    return status;
+}
+
+constexpr const char* kBotDQuest = "quest_sq14_book_of_the_dead";
+constexpr const char* kBotDObjectives[4] = {"Z1SQ14_obj1_find_chapter1_pages", "Z1SQ14_obj2_find_chapter2_pages",
+                                            "Z1SQ14_obj3_find_chapter3_pages", "Z1SQ14_obj4_find_chapter4_pages"};
+constexpr const char* kBotDPage = "book_of_the_dead/item_bookofthedead_page";
+
+void ReadBotDObjectives(void* qc, char (&out)[5]) {
+    for (int i = 0; i < 4; ++i) {
+        int s = qc ? ObjectiveStatus(qc, kBotDQuest, kBotDObjectives[i]) : -1;
+        out[i] = s < 0 ? '?' : static_cast<char>('0' + std::min(s, 9));
+    }
+    out[4] = 0;
+}
+
+// Book of the Dead: in the game, the 10th page of a chapter completes the quest objective "find chapter N pages"
+// (its Quantity counts the pages), the 10 pages become that chapter's item, and the chapters are turned in to Vulgrim
+// for bone keys. For every chapter whose objective isn't completed this does the same: completes the objective
+// through the game's setQuantity, takes the loose pages (they belonged to the chapter in progress) and gives the
+// chapter item if it isn't held. Completed chapters (held or already turned in) are left alone.
 void DoCollectBookOfTheDead(void* p, const Collectible& c) {
     void* inv = GetInventory(p);
     if (!inv) {
         logger::Write("Cheats: Book of the Dead: no inventory found");
         return;
     }
-    static const char* const kObjectives[4] = {"Z1SQ14_obj1_find_chapter1_pages", "Z1SQ14_obj2_find_chapter2_pages",
-                                              "Z1SQ14_obj3_find_chapter3_pages", "Z1SQ14_obj4_find_chapter4_pages"};
-    CollectPart pages{"book_of_the_dead/item_bookofthedead_page", 0, true};
-    int pagesHeld = CountHeld(inv, pages);
+    int pagesHeld = CountHeld(inv, CollectPart{kBotDPage, 0, true});
     void* qc = GetQuestComponent(p);
-    int held = 0, turnedIn = 0, given = 0, formedKnown = 0;
-    bool failed = false;
-    char statuses[5] = "????";
+    char before[5], after[5];
+    ReadBotDObjectives(qc, before);
+    bool readable = before[0] != '?';
+    int held = 0, turnedIn = 0, given = 0, completed = 0, pagesTaken = 0;
+    bool failed = false, pagesDone = false;
     for (int i = 0; i < 4; ++i) {
         const CollectPart& part = c.parts[i];
         bool have = CountHeld(inv, part) > 0;
-        int status = qc ? ObjectiveStatus(qc, "quest_sq14_book_of_the_dead", kObjectives[i]) : -1;
-        statuses[i] = status < 0 ? '?' : static_cast<char>('0' + std::min(status, 9));
-        bool formed = status == 2;
-        if (status >= 0) ++formedKnown;
+        bool formed = before[i] == '2';
         held += have;
         if (formed && !have) ++turnedIn;
-        if (have || formed) continue;
+        if (formed) continue;
+        if (readable) {
+            if (CompleteObjective(qc, kBotDQuest, kBotDObjectives[i]) == 2) ++completed;
+            else logger::Info("Cheats: Book of the Dead: objective {} did not complete", kBotDObjectives[i]);
+            if (!pagesDone) {  // the loose pages were counting towards this chapter
+                pagesDone = true;
+                int n = RemoveAll(inv, kBotDPage);
+                if (n > 0) pagesTaken = pagesHeld;
+            }
+        }
+        if (have) continue;
         if (!GiveOne(inv, part.path)) {
             logger::Info("Cheats: Book of the Dead: giving {} failed", part.path);
             failed = true;
@@ -731,13 +824,18 @@ void DoCollectBookOfTheDead(void* p, const Collectible& c) {
         }
         ++given;
     }
+    ReadBotDObjectives(qc, after);
     if (qc) Release(qc);
     Release(inv);
-    logger::Info("Cheats: Book of the Dead: held {} pages, {} chapters, turned in {} chapters (quest objectives {}{}) "
-                 "-> granted {} chapter(s){}",
-                 pagesHeld, held, turnedIn, statuses,
-                 formedKnown ? "" : ", quest progress not readable: only held chapters were counted", given,
-                 failed ? " - stopped after an error" : "");
+    if (!readable)
+        logger::Info("Cheats: Book of the Dead: quest progress not readable (quest not started?): held {} pages, {} "
+                     "chapters -> granted {} chapter(s){}",
+                     pagesHeld, held, given, failed ? " - stopped after an error" : "");
+    else
+        logger::Info("Cheats: Book of the Dead: held {} pages, {} chapters, turned in {} chapters; objectives {} -> {}, "
+                     "completed {}, pages taken {}, granted {} chapter(s){}",
+                     pagesHeld, held, turnedIn, before, after, completed, pagesTaken, given,
+                     failed ? " - stopped after an error" : "");
 }
 
 void DoCollect(void* p, const Collectible& c) {
@@ -1025,6 +1123,10 @@ void Install() {
     }
     if (uintptr_t site = memory::Resolve(patches::kObjectiveLookup))
         g_getObjective = reinterpret_cast<FindByName_t>(call(site + 0xE));
+    if (uintptr_t site = memory::Resolve(patches::kContainerRemove)) {
+        g_findInContainer = reinterpret_cast<FindByName_t>(call(site + 0x86));
+        g_containerRemove = reinterpret_cast<InvAdd_t>(call(site + 0xA7));
+    }
     if (!g_getQuestComponent || !g_getQuest || !g_getObjective)
         logger::Write("Cheats: quest lookup not found; Book of the Dead counts only held chapters");
     g_haveCollect = player && g_classRegistry && g_findClass && g_castItem && g_invAdd && g_getInventory && g_nameCtor &&
