@@ -16,6 +16,8 @@
 //   Buttons           addCurrency (no gilt bonus), addBonusSkillPoints, and addExperience with exactly the XP the
 //                     current level needs (the game's own required-XP lookup), so the game levels up normally
 //                     (skill point, level-up effect, HUD). They run on the game thread at the start of the next frame.
+//                     Boatman Coins: Death's addBoatmanCurrency (vtable slot 0x708, called only when the player's
+//                     slot holds that function, i.e. Death himself and not a Soul Splitter body).
 //
 // The player is the game's getPlayer (what scripts and the HUD use). "Is a player" is the game's own class check
 // (object->getClass()->isA(Player class)); vtable slot checks don't work because Death's class overrides
@@ -53,6 +55,9 @@ constexpr int kAddExpSlot = 0x5F8;       // Player::addExperience in every playe
 constexpr int kGameDataOffset = 0x1D0;   // game object -> player data holder (+0x20) -> player data (+0x10)
 constexpr int kGiltOffset = 0x30;        // player data: gilt (addCurrency adds here)
 constexpr int kSkillOffset = 0x44;       // player data: skill points (level up and addBonusSkillPoints add here)
+constexpr int kBoatmanSlot = 0x708;      // Death::addBoatmanCurrency
+constexpr int kBoatmanHolder = 0xE18;    // Death: -> coin holder; +0x30 = Boatman Coins
+constexpr int kBoatmanCount = 0x30;
 
 using ApplyDamage_t = uintptr_t(__fastcall*)(void*, void*);
 using AddInt_t = uintptr_t(__fastcall*)(void*, int);
@@ -76,6 +81,7 @@ void** g_game = nullptr;         // the game's global holding the game object
 uintptr_t g_addExpFn = 0;
 uintptr_t g_sellReturn = 0;
 AddInt_t g_addSkill = nullptr;
+uintptr_t g_addBoatmanFn = 0;
 AddStat_t g_addWrath = nullptr, g_addHealth = nullptr;
 GetPlayer_t g_getPlayer = nullptr;
 GetMaxHealth_t g_getMaxHealth = nullptr;
@@ -84,14 +90,14 @@ RequiredXp_t g_requiredXp = nullptr;
 
 // What is available (resolved and hooked).
 bool g_haveGod = false, g_haveWrath = false, g_havePotions = false, g_haveOneHit = false, g_haveXp = false,
-     g_haveGilt = false, g_haveSkill = false, g_haveLevel = false;
+     g_haveGilt = false, g_haveSkill = false, g_haveLevel = false, g_haveBoatman = false;
 
 // Settings.
 std::atomic<bool> g_god{false}, g_infWrath{false}, g_infPotions{false}, g_oneHit{false}, g_oneHitBoss{false};
 std::atomic<float> g_xpMult{1.f}, g_giltMult{1.f};
 
 // Queued button actions (game thread drains them).
-std::atomic<int> g_giltQueued{0}, g_skillQueued{0}, g_levelQueued{0};
+std::atomic<int> g_giltQueued{0}, g_skillQueued{0}, g_levelQueued{0}, g_boatmanQueued{0};
 
 std::atomic<void*> g_player{nullptr};  // last player seen by the game thread
 // Log limits (per session), so the next test shows what happened without flooding the log.
@@ -179,6 +185,32 @@ int ReadLevel(void* p) {  // -1 = unknown
         return VFunc<VInt_t>(p, 0x250)(p);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
+    }
+}
+
+bool IsDeath(void* p) {  // the player class that has addBoatmanCurrency
+    __try {
+        return reinterpret_cast<uintptr_t>(VFunc<void*>(p, kBoatmanSlot)) == g_addBoatmanFn;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+long long ReadBoatmanCoins(void* p) {  // -1 = unknown
+    __try {
+        auto* holder = *reinterpret_cast<char**>(static_cast<char*>(p) + kBoatmanHolder);
+        return holder ? *reinterpret_cast<int*>(holder + kBoatmanCount) : -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+bool CallAddBoatman(void* p, int n) {
+    __try {
+        VFunc<AddInt_t>(p, kBoatmanSlot)(p, n);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
     }
 }
 
@@ -411,10 +443,11 @@ void DoLevelUp(void* p) {
 }
 
 void OnTick() {
-    int gilt = g_giltQueued.exchange(0), skill = g_skillQueued.exchange(0), levels = g_levelQueued.exchange(0);
+    int gilt = g_giltQueued.exchange(0), skill = g_skillQueued.exchange(0), levels = g_levelQueued.exchange(0),
+        coins = g_boatmanQueued.exchange(0);
     bool god = g_god && g_haveGod && g_addHealth && g_getMaxHealth, wrath = g_infWrath && g_haveWrath;
     bool oneHit = g_oneHit && g_haveOneHit;  // only to know the player
-    if (!god && !wrath && !oneHit && !gilt && !skill && !levels) return;
+    if (!god && !wrath && !oneHit && !gilt && !skill && !levels && !coins) return;
 
     // Gilt and skill points go to the player data; the functions don't need the player object.
     if (gilt || skill) {
@@ -436,14 +469,25 @@ void OnTick() {
             }
         }
     }
-    if (!god && !wrath && !oneHit && !levels) return;
+    if (!god && !wrath && !oneHit && !levels && !coins) return;
 
-    void* p = FindPlayer(levels > 0);
+    void* p = FindPlayer(levels > 0 || coins > 0);
     void* prev = g_player.exchange(p);
     if (p != prev && p) logger::Info("Cheats: player found (level {})", ReadLevel(p));
     if (!p) {
         if (levels) logger::Write("Cheats: no player right now (load a save first); level up ignored");
+        if (coins) logger::Write("Cheats: no player right now (load a save first); add Boatman Coins ignored");
         return;
+    }
+    if (coins) {
+        if (!IsDeath(p)) {
+            logger::Write("Cheats: the player isn't Death himself right now (Soul Splitter?); add Boatman Coins ignored");
+        } else {
+            long long before = ReadBoatmanCoins(p);
+            if (CallAddBoatman(p, coins))
+                logger::Info("Cheats: added {} Boatman Coins (was {}, now {})", coins, before, ReadBoatmanCoins(p));
+            else { logger::Write("Cheats: add Boatman Coins failed, button disabled"); g_haveBoatman = false; }
+        }
     }
     if (god || wrath) {
         TopUpResult r = TopUp(p, god, wrath);
@@ -480,6 +524,7 @@ void AddGilt100k() { Queue(g_giltQueued, 100000, g_haveGilt, "add gilt"); }
 void AddSkillPoint() { Queue(g_skillQueued, 1, g_haveSkill, "add skill points"); }
 void AddSkillPoints5() { Queue(g_skillQueued, 5, g_haveSkill, "add skill points"); }
 void LevelUp() { Queue(g_levelQueued, 1, g_haveLevel, "level up"); }
+void AddBoatmanCoins20() { Queue(g_boatmanQueued, 20, g_haveBoatman, "add Boatman Coins"); }
 
 void Reload() {
     auto mult = [](const wchar_t* key) {
@@ -573,15 +618,17 @@ void Install() {
     if (!g_sellReturn) logger::Write("Cheats: merchant sell path not found; the gilt multiplier also scales selling");
     g_addSkill = reinterpret_cast<AddInt_t>(memory::Resolve(patches::kAddSkillPoints));
     g_haveSkill = g_addSkill && g_game;
+    g_addBoatmanFn = memory::Resolve(patches::kAddBoatmanCoins);
+    g_haveBoatman = player && g_addBoatmanFn;
     bool giltMult = g_haveGilt;
     g_haveGilt = g_haveGilt && g_game;  // the button needs the player data; the multiplier hook works regardless
 
     framelimiter::AddTickListener(OnTick);
     auto ok = [](bool b) { return b ? "ok" : "NOT available"; };
     logger::Info("Cheats: installed: god mode {}, infinite wrath {}, infinite potions {}, one-hit kills {}, "
-                 "XP multiplier {}, gilt multiplier {}, add gilt {}, skill points {}, level up {} (player check: {})",
+                 "XP multiplier {}, gilt multiplier {}, add gilt {}, skill points {}, level up {}, Boatman Coins {} (player check: {})",
                  ok(g_haveGod), ok(g_haveWrath), ok(g_havePotions), ok(g_haveOneHit), ok(g_haveXp), ok(giltMult),
-                 ok(g_haveGilt), ok(g_haveSkill), ok(g_haveLevel),
+                 ok(g_haveGilt), ok(g_haveSkill), ok(g_haveLevel), ok(g_haveBoatman),
                  g_playerClass ? "game class" : (g_addExpFn ? "vtable" : "none"));
 }
 }  // namespace fixes::cheats
