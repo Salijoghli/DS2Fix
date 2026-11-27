@@ -4,8 +4,12 @@
 // dragged. While a menu is open, DS2Fix turns each wheel notch into an Up / Down arrow key press (and the right
 // stick on a controller into the same presses: one on a push, repeating while held, faster when pushed all the
 // way), so the highlighted row moves and the list follows it. W and S do the same as Up and Down (an extra arrow
-// press after each W / S press, key repeat included); W / S themselves still reach the game, so binding W or S in
-// the Key Bindings prompt still works (the highlight then also moves one row).
+// press after each W / S press, key repeat included); W / S themselves still reach the game.
+//
+// Nothing of this runs while the Key Bindings prompt waits for a key: the prompt binds the first key press it
+// gets, so S bound as itself and then its extra Down press bound the action again, to the arrow (which the game
+// names "Num 2": it looks key names up by scan code without the extended bit, 0x14016E5B0, so the arrow keys read
+// as the numpad keys; the presses sent here do carry KEYEVENTF_EXTENDEDKEY and reach the game as arrow keys).
 //
 // Why not deliver a real wheel event: the game's CLIK lists do have wheel handlers, but the game never passes the
 // wheel to Scaleform, and the menu screens are stacked movies (background, header, list) whose full-screen layers
@@ -23,6 +27,7 @@
 
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
+#include "fixes/keycombos.h"
 #include "fixes/radialmenu.h"
 #include "fixes/worldmap.h"
 #include "input.h"
@@ -88,7 +93,7 @@ void StartPhase(double now) {
 }
 
 bool MenuOpen() {
-    if (input::Blocked() || radialmenu::Open() || worldmap::IsOpen()) return false;
+    if (input::Blocked() || radialmenu::Open() || worldmap::IsOpen() || keycombos::PromptOpen()) return false;
     return framelimiter::Paused() || !hud::ActiveGearRoot();
 }
 
