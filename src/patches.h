@@ -315,13 +315,21 @@ inline constexpr PatchSpec kConsumableCooldown{
 inline constexpr PatchSpec kKeyRemapRequest{
     "keybinds.requestKeyRemapping", "48 89 5C 24 08 57 48 83 EC 20 83 64 24 48 00 48 8B D9 48 89 91 08 03 00 00", 0,
     0x1A843C, 0};
-// Item details builder (0x1402BE52C): (owner, item, GFx::Value* outArray, movie, bool, bool). Builds the property
-// rows { name, attributeID, value, possessable, diff } of an item info panel; called by the getItemDetails
-// handlers of the character / inventory, chronicle, merchant, tome and quick menus. Inline hook.
-inline constexpr PatchSpec kItemDetails{
-    "itemhelp.details",
-    "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 08 FE FF FF 48 81 EC F8 02 00 00 48 C7 85 50 01 00 00 FE FF FF FF",
-    0, 0x2BE52C, 0};
+// Item list entry builder (0x1402BD550): (item, GFx::Value* outObject, movie). Fills one item's list object
+// { name, description, image, rarity, levelRequirement, ... } for the character / inventory, chronicle, merchant,
+// tome and quick menus. Inline hook.
+inline constexpr PatchSpec kItemListEntry{
+    "itemhelp.listEntry",
+    "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 E8 FC FF FF 48 81 EC E0 03 00 00 48 C7 85 A0 02 00 00 FE FF FF FF",
+    0, 0x2BD550, 0};
+// Offset in kItemListEntry of `call 0x1400C1BFC` (name string handle -> C string) on the item name (0x1402BD5DD).
+inline constexpr int kItemListEntryCStrCall = 0x8D;
+// Localization lookup (0x1400BAB90): (const char* key, Entry** out) -> bool; Entry+8 = translated text. Called,
+// not hooked.
+inline constexpr PatchSpec kLocalize{
+    "itemhelp.localize",
+    "48 8B C4 55 57 41 56 48 8B EC 48 81 EC 80 00 00 00 48 C7 45 B0 FE FF FF FF 48 89 58 18",
+    0, 0xBAB90, 0};
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
@@ -336,5 +344,5 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kAddHealth, kGetPlayer, kConsumableTake, kConsumableCooldown,
-                                 kItemDetails};
+                                 kItemListEntry, kLocalize};
 }  // namespace patches
