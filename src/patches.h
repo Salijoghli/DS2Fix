@@ -315,6 +315,13 @@ inline constexpr PatchSpec kConsumableCooldown{
 inline constexpr PatchSpec kKeyRemapRequest{
     "keybinds.requestKeyRemapping", "48 89 5C 24 08 57 48 83 EC 20 83 64 24 48 00 48 8B D9 48 89 91 08 03 00 00", 0,
     0x1A843C, 0};
+// Item details builder (0x1402BE52C): (owner, item, GFx::Value* outArray, movie, bool, bool). Builds the property
+// rows { name, attributeID, value, possessable, diff } of an item info panel; called by the getItemDetails
+// handlers of the character / inventory, chronicle, merchant, tome and quick menus. Inline hook.
+inline constexpr PatchSpec kItemDetails{
+    "itemhelp.details",
+    "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 08 FE FF FF 48 81 EC F8 02 00 00 48 C7 85 50 01 00 00 FE FF FF FF",
+    0, 0x2BE52C, 0};
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
@@ -328,5 +335,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
-                                 kAddHealth, kGetPlayer, kConsumableTake, kConsumableCooldown};
+                                 kAddHealth, kGetPlayer, kConsumableTake, kConsumableCooldown,
+                                 kItemDetails};
 }  // namespace patches

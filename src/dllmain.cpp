@@ -22,6 +22,7 @@
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
 #include "fixes/gearscroll.h"
+#include "fixes/itemhelp.h"
 #include "fixes/menuscroll.h"
 #include "fixes/waypoint.h"
 #include "fixes/worldmap.h"
@@ -57,6 +58,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     menu::native::Install();
     fixes::postfx::Install();
     fixes::cheats::Install();
+    fixes::itemhelp::Install();
     return 0;
 }
 
