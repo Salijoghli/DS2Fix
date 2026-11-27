@@ -75,7 +75,6 @@ void* g_gearName = nullptr;    // cached Name("Gear") used by getGearByHotKey
 bool g_nameReady = false;
 
 std::atomic<void*> g_owner{nullptr};
-std::atomic<bool> g_wheelOn{true};
 std::atomic<WORD> g_padNext{XINPUT_GAMEPAD_DPAD_RIGHT}, g_padPrev{XINPUT_GAMEPAD_DPAD_LEFT};
 std::atomic<int> g_padSteps{0};  // pending controller steps (+ = next)
 WORD g_padLast = 0;              // XInput thread
@@ -260,7 +259,7 @@ void OnTick() {
         }
     }
     for (; pad != 0; pad += pad > 0 ? -1 : 1) Step(owner, pad > 0 ? 1 : -1);
-    if (!g_wheelOn || (dw > -120 && dw < 120)) return;
+    if (dw > -120 && dw < 120) return;
     g_lastWheel = wheel - dw % 120;
     for (long k = dw / 120; k != 0; k += k > 0 ? -1 : 1) Step(owner, k > 0 ? -1 : 1);  // scroll down = next
 }
@@ -286,7 +285,6 @@ void OnMouse(RAWMOUSE& m) {
 }  // namespace
 
 void Reload() {
-    g_wheelOn = config::GetBool(kSection, L"ScrollWheel", true);
     g_padNext = ReadPadButton(L"ControllerNext", L"DPadRight");
     g_padPrev = ReadPadButton(L"ControllerPrev", L"DPadLeft");
 }
@@ -316,6 +314,6 @@ void Install() {
     framelimiter::AddTickListener(OnTick);
     input::SetPadFilter(OnPad);
     input::SetMouseFilter(OnMouse);
-    logger::Info("GearScroll: installed (mouse wheel {})", g_wheelOn ? "on" : "off");
+    logger::Info("GearScroll: installed (mouse wheel switches gear)");
 }
 }  // namespace fixes::gearscroll
