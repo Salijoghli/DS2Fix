@@ -13,7 +13,8 @@
 //
 // "A menu is open" = the game is paused (pause menu, character / inventory / options screens) or not in the
 // world (main menu). Skipped where the wheel already does something: gameplay (gear switching), the world map
-// (zoom), the radial menu (stepping through items), and the DS2Fix menu.
+// (zoom), the radial menu (stepping through items), the inventory item grid (user request: the presses moved the
+// grid while "More Info" was open), and the DS2Fix menu.
 
 #include "fixes/menuscroll.h"
 
@@ -23,6 +24,7 @@
 
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
+#include "fixes/itemhelp.h"
 #include "fixes/radialmenu.h"
 #include "fixes/worldmap.h"
 #include "input.h"
@@ -89,6 +91,7 @@ void StartPhase(double now) {
 
 bool MenuOpen() {
     if (input::Blocked() || radialmenu::Open() || worldmap::IsOpen()) return false;
+    if (itemhelp::InventoryOpen()) return false;  // inventory grid: the wheel would move the grid under "More Info"
     return framelimiter::Paused() || !hud::ActiveGearRoot();
 }
 
