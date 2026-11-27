@@ -4,6 +4,8 @@ namespace fixes::hud {
 void Install();
 void Reload();  // re-read settings (menu)
 // Movie root of the top-right active gear display (HudActiveGear), as of the last HUD update; game thread.
+// nullptr while the HUD is not updating (out of the world, loading, menus that replace the HUD) or once that movie
+// was released, so non-null also means "the gameplay HUD is up".
 void* ActiveGearRoot();
 // fn(root) runs whenever a UI control draws its Scaleform movie (MovieImpl::SetViewport, every frame for every
 // visible control), with that movie's AS2 root, before the movie is drawn. Up to 4. Runs on whatever thread draws:

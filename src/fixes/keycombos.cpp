@@ -51,7 +51,7 @@
 
 #include "config.h"
 #include "fixes/framelimiter.h"
-#include "fixes/hud.h"
+#include "fixes/gamestate.h"
 #include "input.h"
 #include "log.h"
 #include "memory.h"
@@ -494,7 +494,7 @@ void OnKey(RAWKEYBOARD& k) {
 
 // ---- game thread ----
 
-bool InMenu() { return framelimiter::Paused() || !hud::ActiveGearRoot(); }
+bool InMenu() { return gamestate::InMenu(); }
 
 void OnTick() {
     double secs = timing::Seconds();

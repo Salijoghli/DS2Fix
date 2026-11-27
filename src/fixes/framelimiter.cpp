@@ -109,12 +109,15 @@ void TrackState(State s, int64_t now) {
     ++g_stateFrames;
 }
 
-std::atomic<bool> g_paused{false};
+std::atomic<bool> g_paused{false}, g_loading{false};
+std::atomic<uint64_t> g_frame{0};
 void (*g_tickListeners[16])() = {};
 
 void __fastcall TickDetour(void* game) {
     State s = Detect(reinterpret_cast<uintptr_t>(game));
     g_paused = s == State::Paused;
+    g_loading = s == State::Loading;
+    g_frame.fetch_add(1, std::memory_order_relaxed);
     for (auto fn : g_tickListeners)
         if (fn) fn();
     TrackState(s, Now());
@@ -134,6 +137,8 @@ void LoadSettings() {
 }  // namespace
 
 bool Paused() { return g_paused; }
+bool Loading() { return g_loading; }
+uint64_t Frame() { return g_frame.load(std::memory_order_relaxed); }
 void AddTickListener(void (*fn)()) {
     for (auto& slot : g_tickListeners)
         if (!slot) {

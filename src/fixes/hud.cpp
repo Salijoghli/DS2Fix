@@ -38,6 +38,7 @@
 #include <safetyhook.hpp>
 
 #include "config.h"
+#include "fixes/framelimiter.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -519,8 +520,22 @@ void InstallPathLogging() {
 }
 
 std::atomic<void*> g_activeGearRoot{nullptr};
+std::atomic<uint64_t> g_hudFrame{0};  // framelimiter frame of the last Hud::Update
+
+// The root is only good while the HUD keeps updating: menus that take over the screen (merchant, Vulgrim, ...)
+// stop Hud::Update, and the gear display's movie can be released meanwhile (a gear change rebuilds it), which left a
+// freed root here (crash in Invoke, DS2Fix 0.5 test build). So: no root unless the HUD updated in the last two
+// frames, and its vtable still points into the exe (a freed block's first qword is a heap link, not a vtable).
+bool LiveRoot(void* root) {
+    __try {
+        return InImage(Vtbl(root));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 
 void __fastcall HudUpdateDetour(void* hud, float dt) {
+    g_hudFrame.store(framelimiter::Frame(), std::memory_order_relaxed);
     void* gearRoot = RootForId(hud, 5017);
     // The gameplay HUD's gear display exists only while a level is loaded: log each arrival, so tests (and
     // anyone reading the log) know when the player is in the world.
@@ -570,7 +585,11 @@ std::string LoadSettings() {
 }
 }  // namespace
 
-void* ActiveGearRoot() { return g_activeGearRoot; }
+void* ActiveGearRoot() {
+    void* root = g_activeGearRoot;
+    if (!root || framelimiter::Frame() - g_hudFrame.load(std::memory_order_relaxed) > 2) return nullptr;
+    return LiveRoot(root) ? root : nullptr;
+}
 
 void AddDrawListener(void (*fn)(void* root)) {
     for (auto& slot : g_drawListeners)
