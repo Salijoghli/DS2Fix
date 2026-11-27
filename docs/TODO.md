@@ -9,8 +9,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   smoothing/acceleration in the game (nothing to remove). (2026-11-28)
 - [ ] **Inventory panel** (built, waiting for the user's test): wheel scrolls the More Info text; special
   ability explanation under the property rows without More Info; "E" in the corner of equipped grid slots. (2026-11-28)
-- [ ] **One-hit kills**: log shows "killed by the raised hit"; user still to confirm on tough enemies and bosses
-  (toggle off / on). (2026-11-28)
 - [ ] **Book of the Dead cheat**: now grants only missing chapters from quest progress; user to confirm Vulgrim
   accepts chapter 4. Possible one-time cleanup of duplicate chapters (offered, not decided). (2026-11-28)
 
@@ -52,6 +50,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   found in level data and lowered; collect more cases first. (2026-11-28)
 
 ## Done (recent)
+- [x] One-hit kills confirmed in game (bosses toggle still to try). (2026-11-28)
+- [x] Equipped "E" marker and More Info wheel scrolling confirmed. (2026-11-28)
 - [x] Reset Keys confirmation popup (Space confirms, Esc cancels). (2026-11-28)
 - [x] Mouse wheel gear switching always on (setting removed). (2026-11-28)
 - [x] Cheats: Enable cheats switch, collect-all buttons (Lost Relics, Stonebites, maze scrolls, gnome statues,
