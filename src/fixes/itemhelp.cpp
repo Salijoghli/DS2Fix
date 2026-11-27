@@ -34,7 +34,8 @@
 // slot's own corner text field (the one that shows stack counts) set to "E" in the inventory grid.
 //
 // Active window: the hooks on the WindowManager's get-window-by-name / set-active-window functions record which menu
-// window is in front, so menuscroll can leave the inventory grid alone (InventoryOpen()).
+// window is in front, so menuscroll can leave the inventory grid alone (InventoryOpen()). They also hand the
+// WindowManager and the window names to gamestate (gameplay vs menu check).
 
 #include "fixes/itemhelp.h"
 
@@ -51,6 +52,7 @@
 #include <safetyhook.hpp>
 
 #include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "gfx.h"
 #include "input.h"
@@ -768,6 +770,7 @@ void NoteWindow(const void* nameHandle, void* window) {
     __try {
         const char* name = g_cstr(nameHandle);
         if (!window || !name) return;
+        gamestate::NoteWindowName(window, name);
         bool inv = IsInventoryName(name);
         for (auto& w : g_inventoryWindows)
             if (w == window && !inv) w = nullptr;  // a reused pointer now holds another window
@@ -785,12 +788,14 @@ void NoteWindow(const void* nameHandle, void* window) {
 }
 
 void* __fastcall WindowByNameDetour(void* wm, void** out, const void* name) {
+    gamestate::NoteWindowManager(wm);
     void* r = g_byNameHook.call<void*>(wm, out, name);
     if (out && name) NoteWindow(name, *out);
     return r;
 }
 
 void __fastcall WindowActivateDetour(void* wm, void** windowRef) {
+    gamestate::NoteWindowManager(wm);
     void* next = windowRef ? *windowRef : nullptr;  // read before the call: the callee releases the reference
     if (next != g_activeWindow) ResetInventoryRoot();  // the inventory movie may be replaced: find it again
     g_activeWindow = next;
