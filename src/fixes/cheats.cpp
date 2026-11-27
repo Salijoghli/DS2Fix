@@ -187,6 +187,8 @@ CastItem_t g_castItem = nullptr;
 HandleOut_t g_getInventory = nullptr;
 FindByName_t g_findItem = nullptr;
 InvAdd_t g_invAdd = nullptr;
+HandleOut_t g_getQuestComponent = nullptr;
+FindByName_t g_getQuest = nullptr, g_getObjective = nullptr;
 int g_wrathLogged = 0, g_healthLogged = 0, g_noPlayerLogged = 0;
 
 template <class T>
@@ -657,6 +659,87 @@ void* GetInventory(void* p) {
     }
 }
 
+// Status of a quest objective (-1 = quest or objective not found / unreadable; 2 = completed).
+int ObjectiveStatus(void* questComponent, const char* questId, const char* objectiveId) {
+    void* qn[2] = {};
+    void* on[2] = {};
+    int status = -1;
+    __try {
+        g_nameCtor(qn, questId, false);
+        g_nameCtor(on, objectiveId, false);
+        void* quest = nullptr;
+        g_getQuest(questComponent, &quest, qn);
+        if (quest) {
+            void* obj = nullptr;
+            g_getObjective(quest, &obj, on);
+            if (obj) {
+                status = VFunc<VInt_t>(obj, 0x80)(obj);
+                Release(obj);
+            }
+            Release(quest);
+        }
+        g_nameDtor(on);
+        g_nameDtor(qn);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        status = -1;
+    }
+    return status;
+}
+
+void* GetQuestComponent(void* p) {
+    if (!g_getQuestComponent || !g_getQuest || !g_getObjective) return nullptr;
+    __try {
+        void* c = nullptr;
+        g_getQuestComponent(p, &c);
+        return c;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+// Book of the Dead: 10 pages make a chapter (the game's level scripts do that when a page is picked up) and each
+// chapter completes the quest objective "find chapter N pages"; chapters are then turned in to Vulgrim for a bone key.
+// A chapter is still needed when its objective isn't completed and the chapter isn't held. Pages held stay as they are.
+void DoCollectBookOfTheDead(void* p, const Collectible& c) {
+    void* inv = GetInventory(p);
+    if (!inv) {
+        logger::Write("Cheats: Book of the Dead: no inventory found");
+        return;
+    }
+    static const char* const kObjectives[4] = {"Z1SQ14_obj1_find_chapter1_pages", "Z1SQ14_obj2_find_chapter2_pages",
+                                              "Z1SQ14_obj3_find_chapter3_pages", "Z1SQ14_obj4_find_chapter4_pages"};
+    CollectPart pages{"book_of_the_dead/item_bookofthedead_page", 0, true};
+    int pagesHeld = CountHeld(inv, pages);
+    void* qc = GetQuestComponent(p);
+    int held = 0, turnedIn = 0, given = 0, formedKnown = 0;
+    bool failed = false;
+    char statuses[5] = "????";
+    for (int i = 0; i < 4; ++i) {
+        const CollectPart& part = c.parts[i];
+        bool have = CountHeld(inv, part) > 0;
+        int status = qc ? ObjectiveStatus(qc, "quest_sq14_book_of_the_dead", kObjectives[i]) : -1;
+        statuses[i] = status < 0 ? '?' : static_cast<char>('0' + std::min(status, 9));
+        bool formed = status == 2;
+        if (status >= 0) ++formedKnown;
+        held += have;
+        if (formed && !have) ++turnedIn;
+        if (have || formed) continue;
+        if (!GiveOne(inv, part.path)) {
+            logger::Info("Cheats: Book of the Dead: giving {} failed", part.path);
+            failed = true;
+            break;
+        }
+        ++given;
+    }
+    if (qc) Release(qc);
+    Release(inv);
+    logger::Info("Cheats: Book of the Dead: held {} pages, {} chapters, turned in {} chapters (quest objectives {}{}) "
+                 "-> granted {} chapter(s){}",
+                 pagesHeld, held, turnedIn, statuses,
+                 formedKnown ? "" : ", quest progress not readable: only held chapters were counted", given,
+                 failed ? " - stopped after an error" : "");
+}
+
 void DoCollect(void* p, const Collectible& c) {
     void* inv = GetInventory(p);
     if (!inv) {
@@ -739,7 +822,8 @@ void OnTick() {
         return;
     }
     for (int i = 0; i < kCollectCount; ++i)
-        if (collect & (1u << i)) DoCollect(p, kCollectibles[i]);
+        if (collect & (1u << i))
+            i == kCollectBotD ? DoCollectBookOfTheDead(p, kCollectibles[i]) : DoCollect(p, kCollectibles[i]);
     if (coins) {
         if (!IsDeath(p)) {
             logger::Write("Cheats: the player isn't Death himself right now (Soul Splitter?); add Boatman Coins ignored");
@@ -935,6 +1019,14 @@ void Install() {
         g_findItem = reinterpret_cast<FindByName_t>(call(site + 0x5A));
         g_nameDtor = reinterpret_cast<NameDtor_t>(call(site + 0xB9));
     }
+    if (uintptr_t site = memory::Resolve(patches::kQuestLookup)) {
+        g_getQuestComponent = reinterpret_cast<HandleOut_t>(call(site + 0xA));
+        g_getQuest = reinterpret_cast<FindByName_t>(call(site + 0x46));
+    }
+    if (uintptr_t site = memory::Resolve(patches::kObjectiveLookup))
+        g_getObjective = reinterpret_cast<FindByName_t>(call(site + 0xE));
+    if (!g_getQuestComponent || !g_getQuest || !g_getObjective)
+        logger::Write("Cheats: quest lookup not found; Book of the Dead counts only held chapters");
     g_haveCollect = player && g_classRegistry && g_findClass && g_castItem && g_invAdd && g_getInventory && g_nameCtor &&
                     g_findItem && g_nameDtor;
     bool giltMult = g_haveGilt;
