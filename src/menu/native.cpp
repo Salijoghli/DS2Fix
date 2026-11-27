@@ -22,8 +22,8 @@
 // The movie has five row clips (m_Renderer1..5 next to the list m_List in _root.m_PageMC); a CLIK list with more
 // items than rows scrolls. So all rows stay visible, DS2Fix duplicates the last row clip one row lower and registers
 // it with the list (setUpRenderer + renderers.push, then a redraw). If that fails the list still works, scrolling.
-// The dialog's frame (one bitmap, 658 x 386 px, unnamed clip at depth 3 of m_PageMC) is then scaled up evenly, top
-// edge and centre kept, so the extra row sits inside it with the vanilla bottom margin plus a little padding.
+// The dialog's frame (one bitmap, 658 x 386 px, unnamed clip at depth 3 of m_PageMC) is then made taller only (width,
+// x and top edge kept), so the extra row sits inside it with the same gap below the last row as above the first.
 
 #include "menu/native.h"
 
@@ -63,8 +63,14 @@ void* g_fittedRoot = nullptr; // the movie whose frame we resized
 constexpr double kFrameX = 299, kFrameBottom = 501, kFrameW = 657.95, kFrameH = 386;
 constexpr double kRowStep = 37.25, kLastVanillaRowY = 405;  // m_Renderer5
 constexpr int kVanillaRows = 5;
-// Space from the bottom of the last row to the frame's bottom edge: the vanilla 58.75 px plus some padding.
-constexpr double kBottomMargin = kFrameBottom - (kLastVanillaRowY + kRowStep) + 8;
+// Gap above the first row: the title text field (y 177, 48 px tall) ends at 225, Resume starts at 256.
+constexpr double kTitleBottom = 177 + 48, kFirstRowY = 256;
+constexpr double kTopGap = kFirstRowY - kTitleBottom;  // 31 px
+// The frame art's bottom border inside the bitmap's edge. Estimated from the in-game screenshot of the first version
+// (66.75 px from the last row to the bitmap edge looked like a ~56 px empty band).
+constexpr double kBottomBorder = 11;
+// From the end of the last row to the bitmap's bottom edge: the same visible gap as above the first row.
+constexpr double kBottomMargin = kTopGap + kBottomBorder;
 
 const char* FnName(const char* path) { return std::strncmp(path, "_root.", 6) == 0 ? path + 6 : path; }
 
@@ -156,9 +162,11 @@ std::string FindFrame(void* root) {
         if (gfx::GetString(root, "_root.m_PageMC.ds2fixFrame._name", name) && !name.empty() &&
             gfx::GetNumber(root, ("_root.m_PageMC." + name + "._height").c_str(), h))
             path = "_root.m_PageMC." + name;
-        // The frame is the 658 x 386 bitmap (scaled evenly by the intro zoom).
+        // The frame is the 658 x 386 bitmap: scaled evenly by the intro zoom, and up to 1.25 times taller by us if the
+        // movie is reused.
+        double ratio = kFrameH / kFrameW;
         if (gfx::GetNumber(root, (path + "._width").c_str(), w) && gfx::GetNumber(root, (path + "._height").c_str(), h) &&
-            w > 0 && std::fabs(h / w - kFrameH / kFrameW) < 0.02)
+            w > 0 && h / w > ratio - 0.02 && h / w < ratio * 1.25)
             return path;
     }
     return "";
@@ -179,28 +187,34 @@ void FitFrame(void* root, int rows) {
         logger::Write("Native menu: pause menu frame not found, left as is");
         return;
     }
-    double scale = 1, x = kFrameX, bottom = kFrameBottom;
+    // Only taller: the vanilla width and position are kept (x scale 1), the top edge stays where it is and the bottom
+    // edge moves down. The y scale stays small (about 1.05 for six rows), so the border art doesn't visibly stretch.
+    double scaleY = 1, bottom = kFrameBottom, lastRowEnd = kLastVanillaRowY + kRowStep;
     if (rows > kVanillaRows) {
         double top = kFrameBottom - kFrameH;
-        bottom = kLastVanillaRowY + kRowStep * (rows - kVanillaRows) + kRowStep + kBottomMargin;
-        scale = (bottom - top) / kFrameH;
-        x = kFrameX + kFrameW / 2 - kFrameW * scale / 2;  // same centre
+        lastRowEnd = kLastVanillaRowY + kRowStep * (rows - kVanillaRows) + kRowStep;
+        bottom = lastRowEnd + kBottomMargin;
+        scaleY = (bottom - top) / kFrameH;
     }
-    gfx::SetNumber(root, (frame + "._xscale").c_str(), scale * 100);
-    gfx::SetNumber(root, (frame + "._yscale").c_str(), scale * 100);
-    gfx::SetNumber(root, (frame + "._x").c_str(), x);
+    gfx::SetNumber(root, (frame + "._xscale").c_str(), 100);
+    gfx::SetNumber(root, (frame + "._yscale").c_str(), scaleY * 100);
+    gfx::SetNumber(root, (frame + "._x").c_str(), kFrameX);
     gfx::SetNumber(root, (frame + "._y").c_str(), bottom);
     gfx::SetNumber(root, (frame + "._alpha").c_str(), 100);
     gfx::SetNumber(root, (frame + "._visible").c_str(), 1);
     g_fittedRoot = rows > kVanillaRows ? root : nullptr;
-    double h = 0, y = 0, alpha = -1, visible = -1;
+    double w = 0, h = 0, x = 0, y = 0, alpha = -1, visible = -1;
+    gfx::GetNumber(root, (frame + "._width").c_str(), w);
     gfx::GetNumber(root, (frame + "._height").c_str(), h);
+    gfx::GetNumber(root, (frame + "._x").c_str(), x);
     gfx::GetNumber(root, (frame + "._y").c_str(), y);
     gfx::GetNumber(root, (frame + "._alpha").c_str(), alpha);
     gfx::GetNumber(root, (frame + "._visible").c_str(), visible);
-    logger::Info("Native menu: pause menu frame {:.0f} px tall, bottom at {:.0f}, alpha {:.0f}, visible {:.0f} "
-                 "(scale {:.3f}, {} rows)",
-                 h, y, alpha, visible, scale, rows);
+    logger::Info("Native menu: pause menu frame x {:.1f}..{:.1f}, y {:.1f}..{:.1f} ({:.1f} x {:.1f} px, scale x 1.000 "
+                 "y {:.3f}), last row ends at {:.2f}, gap to the frame edge {:.2f} (title gap {:.0f} + border {:.0f}), "
+                 "alpha {:.0f}, visible {:.0f}, {} rows",
+                 x, x + w, y - h, y, w, h, scaleY, lastRowEnd, y - lastRowEnd, kTopGap, kBottomBorder, alpha, visible,
+                 rows);
 }
 
 // Selects row i again (via no selection), so a row left in its pressed / released look shows the normal highlight.
