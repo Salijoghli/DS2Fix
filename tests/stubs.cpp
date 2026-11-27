@@ -10,4 +10,4 @@ namespace menu { void Reload() {} }
 namespace fixes::waypoint { void Reload() {} }
 namespace fixes::lightfade { void Reload() {} }
 namespace fixes::postfx { void Reload() {} }
-namespace fixes::cheats { void Reload() {} void AddGilt100k() {} void AddSkillPoint() {} void AddSkillPoints5() {} void LevelUp() {} }
+namespace fixes::cheats { void Reload() {} void AddGilt100k() {} void AddSkillPoint() {} void AddSkillPoints5() {} void LevelUp() {} void AddBoatmanCoins20() {} }
