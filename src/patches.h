@@ -108,6 +108,91 @@ inline constexpr PatchSpec kAnimCamClassRef{
     "fov.AnimCameraStateRef", "48 8B 15 ?? ?? ?? ?? 48 8B C8 41 FF 50 20 84 C0 74 1E 80 BF 65 01 00 00 00", 0,
     0x11FF30, 0};
 
+// Camera: PlatformCameraState (the normal on-foot / combat / climbing camera; GhostHookCameraState shares these)
+// getters for its follow distance. Each returns the World camera-settings override (script, -1 = none; +0x30 max,
+// +0x34 min) or else PlatformCameraStateDesc MaxFocusActorDistance (+0x44) / MinFocusActorDistance (+0x48). Their
+// only callers are the distance clamps (0x14017B880, and inside GhostHook's update 0x1401DF8E8) that keep the camera between min and max
+// from the focus point; the rest of the camera update (collision included) runs unchanged on the result. Inline hooks.
+inline constexpr PatchSpec kCamPlatformMaxDist{
+    "camera.platformMaxDistance",
+    "40 53 48 83 EC 40 48 C7 44 24 20 FE FF FF FF 0F 29 74 24 30 48 8B D9 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 0C E8 ?? ?? "
+    "?? ?? 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 89 44 24 58 BA 01 00 00 00 48 85 C0 74 09 F0 01 50 08 48 8B 44 24 58 "
+    "48 85 C0 74 10 F3 0F 10 70 30",
+    0, 0x17F5B4, 0};
+inline constexpr PatchSpec kCamPlatformMinDist{
+    "camera.platformMinDistance",
+    "40 53 48 83 EC 40 48 C7 44 24 20 FE FF FF FF 0F 29 74 24 30 48 8B D9 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 0C E8 ?? ?? "
+    "?? ?? 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 89 44 24 58 BA 01 00 00 00 48 85 C0 74 09 F0 01 50 08 48 8B 44 24 58 "
+    "48 85 C0 74 10 F3 0F 10 70 34",
+    0, 0x17F648, 0};
+// Camera: WallClimbCameraState's distance clamp (0x1401E2874) right after it fetched max (xmm7; override +0x30 or
+// WallClimbCameraStateDesc MaxFocusActorDistance +0x20) and min (xmm8; +0x34 or desc +0x24). rbx = state. Mid hooks.
+inline constexpr PatchSpec kCamWallClimbMaxDist{
+    "camera.wallClimbMaxDistance",
+    "48 8B 4B 40 F3 0F 10 79 20 48 85 C0 74 1E F0 FF 48 08 75 18 48 8B 8D 98 00 00 00 C7 40 08 AD DE AD DE 48 8B 01 BA "
+    "01 00 00 00 FF 10 48 8B 0D ?? ?? ?? ?? 48 85 C9",
+    0x2C, 0x1E299B, 0};
+inline constexpr PatchSpec kCamWallClimbMinDist{
+    "camera.wallClimbMinDistance",
+    "48 8B 4B 40 F3 44 0F 10 41 24 48 85 C0 74 1C F0 FF 48 08 75 16 48 8B 4C 24 50 C7 40 08 AD DE AD DE 48 8B 01 BA 01 "
+    "00 00 00 FF 10 F3 0F 10 17 F3 0F 10 4F 04 F3 0F 10 47 08",
+    0x2B, 0x1E2A0B, 0};
+// Camera: TargetCameraState (aiming: Redemption, Deathgrip, ...) blend step (state, float dt) (0x1401C51BC). Eases
+// the state's side offset (+0xC0), up offset (+0xC4), distance (+0xC8) and FOV (+0xCC, written to the camera's FOV)
+// toward TargetCameraStateDesc LeftRightOffset (+0x3C), UpDownOffset (+0x40), Zoom (+0x38), FieldOfView (+0x64).
+// The only reader of those desc fields besides the state constructor. Inline hook.
+inline constexpr PatchSpec kCamAimBlend{
+    "camera.aimBlend",
+    "48 89 5C 24 08 57 48 83 EC 20 48 8B 41 40 F3 0F 10 91 C0 00 00 00 0F 28 D9 F3 0F 10 89 C4 00 00 00 48 8D B9 CC 00 "
+    "00 00",
+    0, 0x1C51BC, 0};
+// Camera: TargetCameraState focus point (0x1401C3418) = player position + desc FocusActorHeightOffset (+0x44): at the
+// add, xmm0 = the height offset. Mid hook.
+inline constexpr PatchSpec kCamAimHeight{
+    "camera.aimHeight", "48 8B 43 40 F3 0F 10 40 44 F3 0F 58 83 88 00 00 00 F3 0F 11 83 88 00 00 00", 9, 0x1C34CB, 0};
+// Camera: CameraShakeManager add-shake (mgr, const Vec3* pos, float horizontalPower, float verticalPower, ...)
+// (0x140989438). Every shake goes through it: CameraShakeTrigger (hits, landings, explosions), the script functions
+// shake / shakeblur / shakeblurLoop / blur, and a few native callers. A shake whose powers are both ~0 is not added
+// (its blur part still is). Mid hook at the entry (xmm2, xmm3 = powers).
+inline constexpr PatchSpec kCamShakeAdd{
+    "camera.shakeAdd",
+    "48 81 EC 98 00 00 00 8A 84 24 08 01 00 00 F3 0F 10 84 24 F8 00 00 00 F3 0F 10 8C 24 F0 00 00 00", 0, 0x989438, 0};
+// Camera: World vtbl[0xF8] GetCameraMatrix(World*, Matrix* out) (0x14011CF18): copies the active camera's final
+// world matrix (camera +0xE0: rows right, up, back, position; Z up). World::GetViewMatrix (render view), picking and
+// the other camera-matrix users read it. The camera states write their own matrix (camera +0xA0), copied to +0xE0
+// each frame, so changing the returned copy never feeds back into the camera. Inline hook.
+inline constexpr PatchSpec kCamWorldMatrix{
+    "camera.worldCameraMatrix", "4C 8B 81 D8 01 00 00 4D 85 C0 0F 84 A1 00 00 00 41 8B 80 E0 00 00 00 89 02", 0,
+    0x11CF18, 0};
+// Camera: NPCCutsceneCameraState::Update(state, Matrix* out, float dt) (0x140173970), the NPC dialogue camera. Mid
+// hook at the entry, only to note which state is the dialogue camera (rcx).
+inline constexpr PatchSpec kCamNpcUpdate{
+    "camera.npcDialogueUpdate",
+    "48 89 5C 24 08 57 48 83 EC 20 F3 0F 10 89 98 00 00 00 0F 28 DA F3 0F 10 15 ?? ?? ?? ?? 48 8B FA 48 8B D9 E8 ?? ?? "
+    "?? ?? 0F 10 83 A0 00 00 00",
+    0, 0x173970, 0};
+// Camera auto-centering. The Options flag CameraAutoCenter (Options +0x39, the "Camera Autocenter" checkbox) is read
+// in two places, both in PlatformCameraState:
+//  - its update (0x140179EB8): when the option is off and the player moved, the camera is moved along with the
+//    player instead of being dragged behind (no swing). Hook at the instruction after the options pointer is loaded
+//    into rbx (`movss xmm11, [1.0]`); rbx is only used for that flag check until it is reloaded.
+//  - its auto-rotate step (0x14017CC04): yaw / tilt recentering (after AutoCenterDelay without camera input, or when
+//    a script forces it with setForceAutoCenter) is skipped when the option is off. Hook right after
+//    `mov r13, [options handle]`; r13 is only used for the flag checks.
+inline constexpr PatchSpec kCamAutoCenterFollow{
+    "camera.autoCenterFollow",
+    "E8 ?? ?? ?? ?? F3 44 0F 10 05 ?? ?? ?? ?? 0F 57 FF F3 44 0F 10 1D ?? ?? ?? ?? 84 C0 0F 84 32 02 00 00 48 85 DB 0F "
+    "84 29 02 00 00 44 38 63 39",
+    0x11, 0x17A000, 0};
+inline constexpr PatchSpec kCamAutoCenterRotate{
+    "camera.autoCenterRotate",
+    "48 8D 95 48 01 00 00 E8 ?? ?? ?? ?? 4C 8B 28 48 8B 8D 48 01 00 00 48 85 C9 74 17", 0xF, 0x17CE30, 0};
+// WallClimbCameraState (0x1401E31B8) recenters on its own (WallClimbCameraStateDesc AutoCenterDelay, ignores the
+// option): flag +0x130 = recenter now, checked here (`cmp byte [rbx+0x130], 0`). Mid hook.
+inline constexpr PatchSpec kCamAutoCenterWallClimb{
+    "camera.autoCenterWallClimb",
+    "44 88 A3 30 01 00 00 80 BB 30 01 00 00 00 0F 84 7F 03 00 00 F3 0F 10 83 24 01 00 00", 7, 0x1E334E, 0};
+
 // HUD: Hud::Update(Hud*, float dt), once per frame on the game thread before the HUD movie advances. Inline hook.
 inline constexpr PatchSpec kHudUpdate{
     "hud.HudUpdate",
@@ -411,7 +496,10 @@ inline constexpr PatchSpec kLocalize{
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
                                  kGameTick,       kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
-                                 kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
+                                 kAttachObjectCamClassRef, kAnimCamClassRef,
+                                 kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
+                                 kCamAimBlend, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,
+                                 kCamAutoCenterFollow, kCamAutoCenterRotate, kCamAutoCenterWallClimb, kHudUpdate, kUiManagerRef,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kKeyRemapFindConflict, kKeyRemapSetBinding,

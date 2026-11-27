@@ -1,0 +1,343 @@
+// Camera options: distance, height / side offset, auto-centering, aim camera strength, camera shake.
+//
+// The gameplay camera is a StateCamera (World +0x1D8) driven by its current CameraState (camera +0x180). Each frame
+// StateCamera::Update (0x14028B934) lets the state write the camera matrix at camera +0xA0, copies it to +0xE0 and
+// applies the shake (CameraShakeManager) on +0xE0. Everything else reads the camera through World::GetCameraMatrix.
+// The states read their tuning from data objects (CameraStateDesc subclasses in scripts.obsp, e.g.
+// base/defaultcamerastate: MinFocusActorDistance 120, MaxFocusActorDistance 200; base/targetcamerastate: Zoom 80,
+// LeftRightOffset 38, FieldOfView 40).
+//
+// Distance  PlatformCameraState (on foot, combat, climbing; GhostHook shares it) keeps the camera between a min and a
+//           max distance from the focus point. Its two getters (desc Min/MaxFocusActorDistance, or the area's script
+//           override) are scaled; the clamp and everything after it (collision avoidance, obstruction handling) run
+//           unchanged on the result, exactly as if the data asked for a longer / shorter camera. WallClimbCameraState
+//           has its own copy of the clamp, scaled the same way (mid hooks on the two loaded values).
+// Height /  Applied to the matrix World::GetCameraMatrix returns (render view, picking, ...): the camera is moved up
+// side      (world Z) and sideways (along its right vector, flattened). The camera states never read that copy, so
+//           the offset can't accumulate. Only while the active camera is the one our gameplay hooks have seen (so not
+//           the main menu camera) and its state is neither cinematic (fov::IsCinematicCamera) nor the NPC dialogue
+//           camera. Eased in with a frame-rate independent factor; dropped at once when a cinematic starts.
+// Auto-     The game's own "Camera Autocenter" option (Options +0x39) is read in two places, both in
+// centering PlatformCameraState: the follow step (off = the camera moves with Death instead of being dragged behind
+//           and swinging round) and the auto-rotate step (off = no yaw / tilt recentering after AutoCenterDelay
+//           without camera input, and none forced by scripts). It does not depend on mouse vs pad. It does not cover
+//           WallClimbCameraState, which recenters on its own timer. [Camera] NoAutoCenter makes both PlatformCamera
+//           checks see the option as off (they read a copy of Options with that flag cleared) and clears the
+//           wall-climb camera's "recenter now" flag before it is checked.
+// Aim       TargetCameraState (aiming Redemption, Deathgrip, ...) eases its side / up offset, distance and FOV toward
+//           its desc values in one function. Around that call the desc values are replaced by a blend between the
+//           on-foot camera (last seen platform distance and FOV, no side offset) and the aim values, by strength
+//           (100% = game), and restored right after; the focus height is blended the same way where it is read.
+// Shake     Every camera shake is added through one function; its horizontal / vertical power are scaled (0 = the
+//           shake is not added at all; its screen blur still plays). Shakes started during cinematics are left alone.
+//
+// All hooks are installed always and pass through at the defaults, so the menu can change everything live.
+
+#include "fixes/camera.h"
+
+#include <windows.h>
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+
+#include <safetyhook.hpp>
+
+#include "config.h"
+#include "fixes/fov.h"
+#include "log.h"
+#include "memory.h"
+#include "patches.h"
+#include "timing.h"
+
+namespace fixes::camera {
+namespace {
+constexpr const wchar_t* kSection = L"Camera";
+constexpr float kOffsetRate = 6.0f;  // 1/s, easing of the height / side offset
+
+// Settings (written by the menu thread, read by game hooks).
+std::atomic<float> g_distance{1.0f}, g_height{0.0f}, g_side{0.0f}, g_aimStrength{1.0f}, g_shake{1.0f};
+std::atomic<bool> g_noAutoCenter{false}, g_aimChange{true};
+
+SafetyHookInline g_maxHook, g_minHook, g_aimHook, g_matrixHook;
+SafetyHookMid g_wallMaxHook, g_wallMinHook, g_aimHeightHook, g_shakeHook, g_npcHook, g_followHook, g_rotateHook,
+    g_wallCenterHook;
+
+// What the hooks have seen (game thread).
+std::atomic<uintptr_t> g_world{0};        // World, from GetCameraMatrix
+std::atomic<uintptr_t> g_gameplayCam{0};  // camera object of the last gameplay camera state seen
+std::atomic<uintptr_t> g_npcState{0};     // the NPC dialogue camera state
+float g_platMaxGame = 200.0f;             // on-foot max distance (game value) and camera FOV, for the aim blend
+float g_platFov = 45.0f;
+float g_platHeight = NAN;                 // on-foot focus height (PlatformCameraStateDesc FocusActorHeightOffset)
+uintptr_t g_lastAimState = 0;
+
+// Offset easing (GetCameraMatrix).
+timing::DeltaTimer g_offsetTimer;
+float g_curHeight = 0.0f, g_curSide = 0.0f;
+
+// "Applied" log lines, once per setting change.
+std::atomic<bool> g_logDist{false}, g_logWallDist{false}, g_logOffset{false}, g_logAim{false}, g_logShake{false},
+    g_logFollow{false}, g_logRotate{false}, g_logWallCenter{false};
+
+// Copy of nothing but zeros: what the auto-centering checks read instead of Options (CameraAutoCenter, +0x39, = 0).
+alignas(16) uint8_t g_fakeOptions[0x100] = {};
+
+template <class T>
+T Read(uintptr_t p) {
+    return *reinterpret_cast<const T*>(p);
+}
+
+float AimFactor() { return g_aimChange.load(std::memory_order_relaxed) ? g_aimStrength.load(std::memory_order_relaxed) : 0.0f; }
+
+// A gameplay camera state (platform, wall climb, aim) ran: remember its camera (state +0x38 points back to it).
+void NoteGameplayState(uintptr_t state) {
+    if (!state) return;
+    if (uintptr_t cam = Read<uintptr_t>(state + 0x38)) g_gameplayCam.store(cam, std::memory_order_relaxed);
+    if (g_npcState.load(std::memory_order_relaxed) == state) g_npcState.store(0, std::memory_order_relaxed);
+}
+
+uintptr_t ActiveState(uintptr_t world) {
+    uintptr_t cam = world ? Read<uintptr_t>(world + 0x1D8) : 0;
+    return cam ? Read<uintptr_t>(cam + 0x180) : 0;
+}
+
+// Cinematic or NPC dialogue camera active.
+bool ScriptedCamera(uintptr_t world) {
+    if (!world) return false;
+    uintptr_t npc = g_npcState.load(std::memory_order_relaxed);
+    if (npc && ActiveState(world) == npc) return true;
+    return fov::IsCinematicCamera(world);
+}
+
+// ---- Distance
+float __fastcall MaxDistDetour(uintptr_t state) {
+    float f = g_maxHook.call<float>(state);
+    NoteGameplayState(state);
+    if (uintptr_t desc = Read<uintptr_t>(state + 0x40)) g_platHeight = Read<float>(desc + 0x74);
+    if (uintptr_t cam = Read<uintptr_t>(state + 0x38)) g_platFov = Read<float>(cam + 0x6C);
+    g_platMaxGame = f;
+    float k = g_distance.load(std::memory_order_relaxed);
+    if (k == 1.0f) return f;
+    if (!g_logDist.exchange(true)) logger::Info("Camera: distance x{:.2f} applied (game {:.0f} -> {:.0f})", k, f, f * k);
+    return f * k;
+}
+
+float __fastcall MinDistDetour(uintptr_t state) {
+    float f = g_minHook.call<float>(state);
+    return f * g_distance.load(std::memory_order_relaxed);
+}
+
+void OnWallClimbMax(safetyhook::Context& ctx) {
+    NoteGameplayState(ctx.rbx);
+    float k = g_distance.load(std::memory_order_relaxed);
+    if (k == 1.0f) return;
+    float f = ctx.xmm7.f32[0];
+    if (!g_logWallDist.exchange(true))
+        logger::Info("Camera: wall-climb distance x{:.2f} applied (game {:.0f} -> {:.0f})", k, f, f * k);
+    ctx.xmm7.f32[0] = f * k;
+}
+
+void OnWallClimbMin(safetyhook::Context& ctx) { ctx.xmm8.f32[0] *= g_distance.load(std::memory_order_relaxed); }
+
+// ---- Aim camera
+void __fastcall AimBlendDetour(uintptr_t state, float dt) {
+    NoteGameplayState(state);
+    float s = AimFactor();
+    uintptr_t desc = state ? Read<uintptr_t>(state + 0x40) : 0;
+    if (s >= 1.0f || !desc) {
+        g_aimHook.call<void>(state, dt);
+        return;
+    }
+    auto* d = reinterpret_cast<float*>(desc);
+    auto* st = reinterpret_cast<float*>(state);
+    const float zoom = d[0x38 / 4], lr = d[0x3C / 4], ud = d[0x40 / 4], fov = d[0x64 / 4];
+    const float nZoom = g_platMaxGame * g_distance.load(std::memory_order_relaxed);  // where the on-foot camera sits
+    const float nFov = g_platFov;
+    const float mZoom = nZoom + (zoom - nZoom) * s, mLr = lr * s, mUd = ud * s, mFov = nFov + (fov - nFov) * s;
+
+    // A new aim state starts at the desc values (constructor); start it at ours instead of easing over from there.
+    bool fresh = state != g_lastAimState || (st[0xC8 / 4] == zoom && st[0xC0 / 4] == lr && zoom != mZoom);
+    g_lastAimState = state;
+    if (fresh) {
+        st[0xC0 / 4] = mLr;
+        st[0xC4 / 4] = mUd;
+        st[0xC8 / 4] = mZoom;
+    }
+    if (!g_logAim.exchange(true))
+        logger::Info("Camera: aim camera at {:.0f}% applied (game distance {:.0f} -> {:.0f}, side {:.0f} -> {:.0f}, "
+                     "FOV {:.1f} -> {:.1f})",
+                     s * 100.0f, zoom, mZoom, lr, mLr, fov, mFov);
+
+    d[0x38 / 4] = mZoom;
+    d[0x3C / 4] = mLr;
+    d[0x40 / 4] = mUd;
+    d[0x64 / 4] = mFov;
+    g_aimHook.call<void>(state, dt);
+    d[0x38 / 4] = zoom;
+    d[0x3C / 4] = lr;
+    d[0x40 / 4] = ud;
+    d[0x64 / 4] = fov;
+}
+
+void OnAimHeight(safetyhook::Context& ctx) {
+    float s = AimFactor();
+    if (s >= 1.0f || std::isnan(g_platHeight)) return;
+    float h = ctx.xmm0.f32[0];
+    ctx.xmm0.f32[0] = g_platHeight + (h - g_platHeight) * s;
+}
+
+// ---- Shake
+void OnShakeAdd(safetyhook::Context& ctx) {
+    float k = g_shake.load(std::memory_order_relaxed);
+    if (k == 1.0f) return;
+    if (ScriptedCamera(g_world.load(std::memory_order_relaxed))) return;
+    float h = ctx.xmm2.f32[0], v = ctx.xmm3.f32[0];
+    if (!g_logShake.exchange(true))
+        logger::Info("Camera: shake x{:.2f} applied (game power {:.2f} / {:.2f} -> {:.2f} / {:.2f})", k, h, v, h * k,
+                     v * k);
+    ctx.xmm2.f32[0] = h * k;
+    ctx.xmm3.f32[0] = v * k;
+}
+
+// ---- NPC dialogue camera
+void OnNpcUpdate(safetyhook::Context& ctx) { g_npcState.store(ctx.rcx, std::memory_order_relaxed); }
+
+// ---- Height / side offset
+float* __fastcall MatrixDetour(uintptr_t world, float* out) {
+    float* m = g_matrixHook.call<float*>(world, out);
+    g_world.store(world, std::memory_order_relaxed);
+    float h = g_height.load(std::memory_order_relaxed), sd = g_side.load(std::memory_order_relaxed);
+    if (h == 0.0f && sd == 0.0f && g_curHeight == 0.0f && g_curSide == 0.0f) {
+        g_offsetTimer.Reset();
+        return m;
+    }
+    uintptr_t cam = world ? Read<uintptr_t>(world + 0x1D8) : 0;
+    bool gameplay = cam && cam == g_gameplayCam.load(std::memory_order_relaxed) && !ScriptedCamera(world);
+    float dt = g_offsetTimer.Step();
+    if (!gameplay) {
+        g_curHeight = g_curSide = 0.0f;  // cuts are instant: no offset from the first cinematic frame
+        return m;
+    }
+    float a = timing::SmoothFactor(kOffsetRate, dt);
+    g_curHeight += (h - g_curHeight) * a;
+    g_curSide += (sd - g_curSide) * a;
+    if (std::fabs(g_curHeight - h) < 0.01f) g_curHeight = h;
+    if (std::fabs(g_curSide - sd) < 0.01f) g_curSide = sd;
+    if (!m || (g_curHeight == 0.0f && g_curSide == 0.0f)) return m;
+
+    // Rows: right, up, back, position (Z up). Side moves along the right vector projected on the ground.
+    float rx = m[0], ry = m[1];
+    float len = std::sqrt(rx * rx + ry * ry);
+    if (len > 1e-4f) {
+        m[12] += rx / len * g_curSide;
+        m[13] += ry / len * g_curSide;
+    }
+    m[14] += g_curHeight;
+    if (!g_logOffset.exchange(true))
+        logger::Info("Camera: offset applied (height {:+.0f}, side {:+.0f})", h, sd);
+    return m;
+}
+
+// ---- Auto-centering
+void OnAutoCenterFollow(safetyhook::Context& ctx) {  // rbx = Options
+    if (!g_noAutoCenter.load(std::memory_order_relaxed) || !ctx.rbx || Read<uint8_t>(ctx.rbx + 0x39) == 0) return;
+    if (!g_logFollow.exchange(true))
+        logger::Write("Camera: auto-centering off applied (follow: the game's Camera Autocenter option is on, overridden)");
+    ctx.rbx = reinterpret_cast<uintptr_t>(g_fakeOptions);
+}
+
+void OnAutoCenterRotate(safetyhook::Context& ctx) {  // r13 = Options
+    if (!g_noAutoCenter.load(std::memory_order_relaxed) || !ctx.r13 || Read<uint8_t>(ctx.r13 + 0x39) == 0) return;
+    if (!g_logRotate.exchange(true))
+        logger::Write("Camera: auto-centering off applied (recentering: the game's Camera Autocenter option is on, overridden)");
+    ctx.r13 = reinterpret_cast<uintptr_t>(g_fakeOptions);
+}
+
+void OnAutoCenterWallClimb(safetyhook::Context& ctx) {  // rbx = WallClimbCameraState
+    NoteGameplayState(ctx.rbx);
+    if (!g_noAutoCenter.load(std::memory_order_relaxed)) return;
+    auto* flag = reinterpret_cast<uint8_t*>(ctx.rbx + 0x130);
+    if (!*flag) return;
+    if (!g_logWallCenter.exchange(true)) logger::Write("Camera: auto-centering off applied (wall-climb camera)");
+    *flag = 0;
+}
+
+void LoadSettings() {
+    g_distance.store(std::clamp(config::GetFloat(kSection, L"Distance", 1.0f), 0.6f, 2.0f));
+    g_height.store(std::clamp(config::GetFloat(kSection, L"Height", 0.0f), -40.0f, 80.0f));
+    g_side.store(std::clamp(config::GetFloat(kSection, L"Side", 0.0f), -60.0f, 60.0f));
+    g_noAutoCenter.store(config::GetBool(kSection, L"NoAutoCenter", false));
+    g_aimChange.store(config::GetBool(kSection, L"AimChange", true));
+    g_aimStrength.store(std::clamp(config::GetFloat(kSection, L"AimStrength", 100.0f), 0.0f, 100.0f) / 100.0f);
+    g_shake.store(std::clamp(config::GetFloat(kSection, L"Shake", 100.0f), 0.0f, 100.0f) / 100.0f);
+    for (auto* f : {&g_logDist, &g_logWallDist, &g_logOffset, &g_logAim, &g_logShake, &g_logFollow, &g_logRotate,
+                    &g_logWallCenter})
+        f->store(false);
+}
+
+void LogSettings() {
+    logger::Info("Camera: distance x{:.2f}, height {:+.0f}, side {:+.0f}, auto-centering {}, aim camera {}, shake {:.0f}%",
+                 g_distance.load(), g_height.load(), g_side.load(),
+                 g_noAutoCenter.load() ? "off (DS2Fix)" : "as the game's option",
+                 g_aimChange.load() ? std::format("{:.0f}%", g_aimStrength.load() * 100.0f) : std::string("off"),
+                 g_shake.load() * 100.0f);
+}
+
+bool HookInline(const PatchSpec& spec, SafetyHookInline& hook, void* detour, const char* what) {
+    uintptr_t at = memory::Resolve(spec);
+    if (!at) {
+        logger::Info("Camera: {} NOT applied (code not found)", what);
+        return false;
+    }
+    hook = safetyhook::create_inline(reinterpret_cast<void*>(at), detour);
+    if (!hook) {
+        logger::Info("Camera: {} failed to hook {:#x}", what, at);
+        return false;
+    }
+    logger::Info("Camera: {} hooked at {:#x}", what, at);
+    return true;
+}
+
+bool HookMid(const PatchSpec& spec, SafetyHookMid& hook, safetyhook::MidHookFn fn, const char* what) {
+    uintptr_t at = memory::Resolve(spec);
+    if (!at) {
+        logger::Info("Camera: {} NOT applied (code not found)", what);
+        return false;
+    }
+    hook = safetyhook::create_mid(reinterpret_cast<void*>(at), fn);
+    if (!hook) {
+        logger::Info("Camera: {} failed to hook {:#x}", what, at);
+        return false;
+    }
+    logger::Info("Camera: {} hooked at {:#x}", what, at);
+    return true;
+}
+}  // namespace
+
+bool AimChangeEnabled() { return g_aimChange.load(std::memory_order_relaxed); }
+
+void Reload() {
+    LoadSettings();
+    LogSettings();
+}
+
+void Install() {
+    LoadSettings();
+    // Detection first: the NPC dialogue camera is excluded from offsets and shake scaling.
+    HookMid(patches::kCamNpcUpdate, g_npcHook, OnNpcUpdate, "NPC dialogue camera");
+    HookInline(patches::kCamPlatformMaxDist, g_maxHook, reinterpret_cast<void*>(&MaxDistDetour), "distance (max)");
+    HookInline(patches::kCamPlatformMinDist, g_minHook, reinterpret_cast<void*>(&MinDistDetour), "distance (min)");
+    HookMid(patches::kCamWallClimbMaxDist, g_wallMaxHook, OnWallClimbMax, "wall-climb distance (max)");
+    HookMid(patches::kCamWallClimbMinDist, g_wallMinHook, OnWallClimbMin, "wall-climb distance (min)");
+    HookInline(patches::kCamWorldMatrix, g_matrixHook, reinterpret_cast<void*>(&MatrixDetour), "height/side offset");
+    HookInline(patches::kCamAimBlend, g_aimHook, reinterpret_cast<void*>(&AimBlendDetour), "aim camera");
+    HookMid(patches::kCamAimHeight, g_aimHeightHook, OnAimHeight, "aim camera height");
+    HookMid(patches::kCamShakeAdd, g_shakeHook, OnShakeAdd, "shake");
+    HookMid(patches::kCamAutoCenterFollow, g_followHook, OnAutoCenterFollow, "auto-centering (follow)");
+    HookMid(patches::kCamAutoCenterRotate, g_rotateHook, OnAutoCenterRotate, "auto-centering (recenter)");
+    HookMid(patches::kCamAutoCenterWallClimb, g_wallCenterHook, OnAutoCenterWallClimb, "auto-centering (wall climb)");
+    logger::Write("Camera: installed");
+    LogSettings();
+}
+}  // namespace fixes::camera
