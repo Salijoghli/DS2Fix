@@ -15,8 +15,9 @@
 // wheel to Scaleform, and the menu screens are stacked movies (background, header, list) whose full-screen layers
 // sit on top of the list, so calling the handlers under the pointer from outside doesn't reach it.
 //
-// "A menu is open" = the game is paused (pause menu, character / inventory / options screens) or not in the
-// world (main menu). Skipped where the wheel already does something: gameplay (gear switching), the world map
+// "A menu is open" = gamestate::InMenu(): the game is paused (pause menu, character / inventory / options screens),
+// not in the world (main menu, no gameplay HUD), or a menu window is in front (merchant, Vulgrim, trainer, tome,
+// chronicle: these don't pause the game). Not cutscenes or NPC dialogue. Skipped where the wheel already does something: gameplay (gear switching), the world map
 // (zoom), the radial menu (stepping through items), the inventory item grid (user request: the presses moved the
 // grid while "More Info" was open), and the DS2Fix menu.
 
@@ -27,7 +28,7 @@
 #include <xinput.h>
 
 #include "fixes/framelimiter.h"
-#include "fixes/hud.h"
+#include "fixes/gamestate.h"
 #include "fixes/itemhelp.h"
 #include "fixes/keycombos.h"
 #include "fixes/radialmenu.h"
@@ -97,7 +98,7 @@ void StartPhase(double now) {
 bool MenuOpen() {
     if (input::Blocked() || radialmenu::Open() || worldmap::IsOpen() || keycombos::PromptOpen()) return false;
     if (itemhelp::InventoryOpen()) return false;  // inventory grid: the wheel would move the grid under "More Info"
-    return framelimiter::Paused() || !hud::ActiveGearRoot();
+    return gamestate::InMenu();
 }
 
 // Window thread: W / S in a menu queue an Up / Down press.
