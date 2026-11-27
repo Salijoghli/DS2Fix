@@ -20,6 +20,25 @@
 // that call itself, then prefixes the icon to each hotkey row's name and has the list redraw (invalidateData).
 // Icons load through the img:// protocol from the ui_icons_small texture package, as the HUD's gear icon does.
 //
+// Icon size. Scaleform puts an inline <img> with its bottom on the text baseline, and nothing in the <img> tag
+// moves it relative to the text: the HTML parser (0x140C17678) reads only SRC, WIDTH, HEIGHT, ALIGN (left / right /
+// baseline), VSPACE, HSPACE and ID. In game tests VSPACE only changed the room the image takes in the line (positive
+// made the line taller and pushed the text down, negative changed nothing visible), and ALIGN left/right floats the
+// image at the top of the paragraph. So the icon is centred on the text by its size: an image standing on the
+// baseline is centred on the text when it's about twice as tall as the middle of the capitals (~0.35 em). The rows
+// use a 20 px font, so 16 px. Smaller than the line's ascent, it also leaves the row's line height (and the text's
+// position) exactly as in an icon-less row, and doesn't make the remap prompt's lines taller when the prompt shows
+// the row's name.
+//
+// The remap prompt (m_RemapWindow in the CharacterMenu_MoveList movie) is a full-screen dimmer with fixed-size text
+// fields, none auto-sized. The "already mapped to" field m_ErrorReason2 is one line high (30.6 px); the added "press
+// it again to swap" line makes it two, so only while that line is shown the field is made as tall as its text (the
+// next field, the instructions, starts 61 px lower, room for two lines), and put back to its own height otherwise.
+//
+// Reset Keys (not changed here): the movie's onResetKeyBindingsClick calls ExternalInterface "A", "Gamepad",
+// "resetKeyBindings" and then reloads the list (getMoveList). A confirmation would hook that ExternalInterface call
+// (gfx::AddExternalFilter): drop it on the first click and show a message, let it through on the second.
+//
 // Modifier combos (Shift+1, ...) live in keycombos.cpp; this file shows their names in the rows and the prompt.
 //
 // Input map layout (from FindConflict / SetBinding): +0x88 std::map<int command, Action*>. Action +0x10/+0x18:
@@ -188,6 +207,19 @@ int RemapRow(void* menu) {
     }
 }
 
+// The conflicting row is an action the player may remap (else the swap is refused and no "press again" is shown).
+bool CanSwapWith(void* menu, int conflict) {
+    __try {
+        int count = At<int>(menu, kEntryCount);
+        auto entries = At<const char*>(menu, kEntries);
+        if (!entries || conflict < 0 || conflict >= count) return false;
+        const char* b = entries + conflict * kEntrySize;
+        return At<uint8_t>(b, kEntryCanRemap) && !At<uint8_t>(b, kEntryLineBreak);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 int __fastcall FindConflictDetour(void* menu, int device, int key, int context) {
     int conflict = g_findConflict(menu, device, key, context);
     if (conflict < 0) {
@@ -195,6 +227,10 @@ int __fastcall FindConflictDetour(void* menu, int device, int key, int context) 
         return conflict;
     }
     int row = RemapRow(menu);
+    if (conflict != row && !CanSwapWith(menu, conflict)) {  // the game's message, no swap offered
+        g_pending = {};
+        return conflict;
+    }
     if (conflict != row) {
         bool confirmed = g_pending.menu == menu && g_pending.row == row && g_pending.device == device &&
                          g_pending.key == (key & 0xFFFF);
@@ -225,6 +261,7 @@ int __fastcall FindConflictDetour(void* menu, int device, int key, int context) 
 // ---- Skill icons ----
 
 constexpr int kKeyBindingsCategory = 4;  // the movie's isRemapScreen(): category 4 is Key Bindings
+constexpr const char* kIconPx = "16";     // icon size in the rows' 20 px font (see the top of the file)
 
 // GameplayCommandId -> icon (ui_icons_small package). Same pictures as the radial menu: Reaper Storm is the
 // radial's Bone Storm; Unstoppable, Teleport Slash and Aegis Guard use the passive-ability pictures the radial
@@ -265,6 +302,35 @@ void __fastcall GetMoveListDetour(void* menu, void* movie, void* callback, int c
     if (category == kKeyBindingsCategory) keycombos::OnKeyBindingsList();
     g_moveListHook.call<void>(menu, movie, callback, category);
     g_listMenu = outer;
+}
+
+// The spare keys (F13-F24, key combos) bound to a command, in any context; returns how many (up to max).
+int SpareKeysOf(int command, int* out, int max) {
+    int n = 0;
+    __try {
+        const void* map = InputMap();
+        const void* action = map ? FindAction(map, command) : nullptr;
+        if (!action) return 0;
+        auto entries = At<const void* const*>(action, 0x10);
+        int ne = At<int>(action, 0x18);
+        for (int i = 0; entries && i < ne && i < 64; ++i) {
+            const void* e = entries[i];
+            if (!e) continue;
+            auto binds = At<const void* const*>(e, 0x10);
+            int nb = At<int>(e, 0x18);
+            for (int j = 0; binds && j < nb && j < 64 && n < max; ++j) {
+                if (!binds[j]) continue;
+                int key = At<int>(binds[j], 0x10);
+                if (key < VK_F13 || key > VK_F24) continue;
+                bool dup = false;
+                for (int k = 0; k < n; ++k) dup |= out[k] == key;
+                if (!dup) out[n++] = key;
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+    return n;
 }
 
 // Command of each list row (-1 for headers); false if the menu's list doesn't look valid. Plain data (runs under SEH).
@@ -329,7 +395,8 @@ int AddIcons(void* root, void* menu) {
             ++failed;
             continue;
         }
-        std::string html = std::string("<img src='img://ui_icons_small/") + icon + "' width='24' height='24'> " + name;
+        std::string html = std::string("<img src='img://ui_icons_small/") + icon + "' width='" + kIconPx + "' height='" +
+                           kIconPx + "'> " + name;
         if (gfx::SetString(root, path, html.c_str())) ++added;
     }
     if (restore) gfx::SetString(root, (std::string(kScratch) + ".htmlText").c_str(), saved.c_str());
@@ -338,56 +405,88 @@ int AddIcons(void* root, void* menu) {
     return added;
 }
 
-// Key combos: the rows' key text shows the combo instead of its spare key ("F13" -> "Shift + 1"). Returns the
-// number of rows changed.
-int ShowCombos(void* root) {
-    if (!keycombos::Any()) return 0;
+// Key combos: the rows' key text shows the combo instead of its spare key. The game names every spare key
+// "Unlocalizable_Key", so each row's own spare keys are looked up in the input map. Returns the number of rows changed.
+int ShowCombos(void* root, void* menu) {
+    constexpr int kMax = 512;
+    int commands[kMax];
+    int count = 0;
+    if (!ReadCommands(menu, commands, kMax, count)) return 0;
     double length = 0;
-    if (!gfx::GetNumber(root, "_root.m_PageMC.m_List._dataProvider.length", length) || length <= 0 || length > 512)
-        return 0;
+    if (!gfx::GetNumber(root, "_root.m_PageMC.m_List._dataProvider.length", length) || length != count) return 0;
     static int lastShown = -1;
     int changed = 0;
     char path[96];
-    for (int i = 0; i < static_cast<int>(length); ++i) {
+    for (int i = 0; i < count; ++i) {
+        int spares[12];
+        int n = commands[i] >= 0 ? SpareKeysOf(commands[i], spares, 12) : 0;
+        if (n == 0) continue;
         std::snprintf(path, sizeof path, "_root.m_PageMC.m_List._dataProvider.%d.move", i);
         std::string move;
         if (!gfx::GetString(root, path, move)) continue;
-        if (keycombos::RewriteKeyText(move) && gfx::SetString(root, path, move.c_str())) ++changed;
+        if (keycombos::RewriteKeyText(move, spares, n) && gfx::SetString(root, path, move.c_str())) ++changed;
     }
     if (changed != lastShown) logger::Info("KeyCombos: {} Key Bindings rows show a combo", changed);
     lastShown = changed;
     return changed;
 }
 
+// The prompt's "already mapped to" field: one line high in the movie; two lines while "press it again" is shown.
+constexpr const char* kErrorField = "_root.m_PageMC.m_RemapWindow.m_ErrorReason2";
+double g_errorHeight = 0;  // the field's own height (read while not enlarged)
+bool g_errorTall = false;
+
+void SetErrorFieldTall(void* root, bool tall) {
+    std::string field(kErrorField);
+    if (!g_errorTall) {
+        double h = 0;
+        if (gfx::GetNumber(root, (field + "._height").c_str(), h) && h > 0) g_errorHeight = h;
+    }
+    if (g_errorHeight <= 0) return;
+    double want = g_errorHeight;
+    if (tall) {
+        double text = 0;  // textHeight leaves out the field's 2 px gutters
+        if (gfx::GetNumber(root, (field + ".textHeight").c_str(), text) && text + 4 > want) want = text + 4;
+    }
+    if (want != g_errorHeight || g_errorTall) gfx::SetNumber(root, (field + "._height").c_str(), want);
+    g_errorTall = want != g_errorHeight;
+}
+
 // The game answering getMoveList on the Key Bindings category: forward it, then decorate the rows. Also adds the
 // "press again to swap" line under the game's AlreadyMapped message, and shows a combo's name as the prompt's key.
 bool OnInvoke(void* root, const char* path, const gfx::Value* args, unsigned n) {
     if (std::strcmp(path, "CallbackKeyRemapResponse") == 0) {
-        keycombos::OnRemapResponse();  // before the movie runs: it may open the next prompt right away
-        bool hint = g_addHint, combos = keycombos::Any();
+        int spare = keycombos::PromptSpare();  // before the movie runs: it may open the next prompt right away
+        keycombos::OnRemapResponse();
+        bool hint = g_addHint;
         g_addHint = false;
-        if (!hint && !combos) return false;
+        if (!hint) g_pending = {};  // a remap, Esc or another message: a later press of the same key warns again
         gfx::Invoke(root, path, args, n);  // the movie fills in "already mapped to: <action>"
         if (hint) {
-            const char* field = "_root.m_PageMC.m_RemapWindow.m_ErrorReason2.htmlText";
-            std::string name;
-            gfx::GetString(root, field, name);
-            name += "<br><font color='#ffcc66'>Press it again to swap</font>";
-            gfx::SetString(root, field, name.c_str());
+            std::string html;
+            gfx::GetString(root, (std::string(kErrorField) + ".htmlText").c_str(), html);
+            html += "<p align='center'><font color='#ffcc66'>Press it again to swap</font></p>";
+            gfx::SetString(root, (std::string(kErrorField) + ".htmlText").c_str(), html.c_str());
         }
-        if (combos) {
-            const char* field = "_root.m_PageMC.m_RemapWindow.m_MoveKey.htmlText";
-            std::string key;
-            if (gfx::GetString(root, field, key) && keycombos::RewriteKeyText(key)) gfx::SetString(root, field, key.c_str());
-        }
+        SetErrorFieldTall(root, hint);
+        // The key the prompt shows: a combo's spare key reads "Unlocalizable_Key" (or F13); show the combo.
+        const char* field = "_root.m_PageMC.m_RemapWindow.m_MoveKey.htmlText";
+        std::string key;
+        if (gfx::GetString(root, field, key) &&
+            (spare ? keycombos::RewriteKeyText(key, &spare, 1) : keycombos::RewriteKeyText(key)))
+            gfx::SetString(root, field, key.c_str());
         return true;
+    }
+    if (std::strcmp(path, "CallbackMoveList") == 0) {
+        g_pending = {};
+        if (g_errorTall) SetErrorFieldTall(root, false);  // the prompt closed (the list reloads after every remap)
     }
     if (!g_listMenu || std::strcmp(path, "CallbackMoveList") != 0) return false;
     void* menu = g_listMenu;
     g_listMenu = nullptr;  // once per getMoveList
     gfx::Invoke(root, path, args, n);
     int changed = AddIcons(root, menu);
-    changed += ShowCombos(root);
+    changed += ShowCombos(root, menu);
     if (changed) gfx::Invoke(root, "_root.m_PageMC.m_List.invalidateData", nullptr, 0);
     return true;
 }
