@@ -78,12 +78,14 @@ TEST_CASE("the shipped DS2Fix.ini parses cleanly") {
     CHECK(config::GetKey(L"HUD", L"ToggleKey", 0) == 'H');
     for (auto k : {L"HideMinimap", L"HideButtonPrompts", L"HideBossHealth", L"HideComboCounter", L"HideSouls", L"HideReticle", L"HideSplitterPrompt"})
         CHECK_FALSE(config::GetBool(L"HUD", k, true));
-    for (auto part : {L"Health", L"Potions", L"ActiveGear", L"BossHealth", L"ButtonPrompts", L"Souls", L"SplitterPrompt"}) {
+    for (auto part : {L"Health", L"Potions", L"ActiveGear", L"BossHealth", L"ButtonPrompts", L"Souls"}) {
         std::wstring p(part);
         CHECK(config::GetFloat(L"HUDLayout", (p + L"X").c_str(), -1.f) == doctest::Approx(0.0f));
         CHECK(config::GetFloat(L"HUDLayout", (p + L"Y").c_str(), -1.f) == doctest::Approx(0.0f));
         CHECK(config::GetFloat(L"HUDLayout", (p + L"Scale").c_str(), -1.f) == doctest::Approx(100.0f));
     }
+    // The Soul Splitter prompt follows the gear icon; it has no layout keys.
+    CHECK(config::GetFloat(L"HUDLayout", L"SplitterPromptX", -1.f) == doctest::Approx(-1.0f));
     CHECK(config::GetBool(L"Borderless", L"Enabled", false));
     CHECK(config::GetFloat(L"FrameLimiter", L"MaxFps", -1.f) == doctest::Approx(0.0f));
     CHECK(config::GetBool(L"IntroVideos", L"Skip", false));

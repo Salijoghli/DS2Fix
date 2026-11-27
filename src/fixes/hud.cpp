@@ -16,11 +16,17 @@
 // it. Moving the clip inside the movie cut it off at the box edge, so these parts are moved and scaled by moving and
 // scaling the viewport itself (hook on MovieImpl::SetViewport). The other parts are clips of the full-screen
 // hudcanvas movie (1280x720 stage) and are still moved with _x/_y/_xscale/_yscale.
+//
+// Soul Splitter prompt (_root.splitterprompt, a hudcanvas clip): not user-movable. It is pinned under the top-right
+// gear icon (the ActiveGear control's box, as the SetViewport hook last drew it, moved or not), converted into
+// hudcanvas stage units, and scales with that box. [HUD] HideSplitterPrompt forces it invisible and off screen
+// every frame (dropping the SplitterPrompt_Show call alone did not hide it).
 
 #include "fixes/hud.h"
 
 #include <windows.h>
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <cstring>
 #include <format>
@@ -258,7 +264,6 @@ LayoutElem g_layout[] = {
     // Minimap is not movable: its markers are drawn by the engine at a fixed position and would not follow.
     {L"BossHealth", 0, "_root.bosshealth"},
     {L"ButtonPrompts", 0, "_root.cinemaHelper"},
-    {L"SplitterPrompt", 0, "_root.splitterprompt"},  // "Switch Forms (Hold)" while split by Soul Splitter
     {L"Souls", 5005, "_root"},
 };
 
@@ -277,6 +282,21 @@ uintptr_t g_setViewport = 0;          // hooked MovieImpl::SetViewport; 0 = view
 std::atomic<void*> g_mainMovie{nullptr};  // hudcanvas movie (parent movie of the minimap clip)
 void* g_loggedMainMovie = nullptr;
 
+// Last viewports drawn (pixels), for pinning the Soul Splitter prompt under the gear icon. Written by the
+// SetViewport hook, read by the HUD update.
+struct Box {
+    int32_t left = 0, top = 0, width = 0, height = 0;
+    bool valid = false;
+};
+std::mutex g_boxMutex;
+Box g_mainBox;  // hudcanvas movie
+Box g_gearBox;  // ActiveGear control, after our move/scale
+
+void StoreBox(Box& b, const Viewport& v) {
+    std::lock_guard lock(g_boxMutex);
+    b = {v.left, v.top, v.width, v.height, v.width > 0 && v.height > 0};
+}
+
 std::string Narrow(const wchar_t* w) {
     std::string s;
     for (; *w; ++w) s += static_cast<char>(*w);
@@ -291,9 +311,12 @@ void LogViewport(const char* what, const Viewport& v) {
 
 void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
     if (movie && vp && vp->bufferWidth > 0 && vp->bufferHeight > 0 && vp->bufferHeight < 32768) {
-        if (movie == g_mainMovie.load(std::memory_order_relaxed) && movie != g_loggedMainMovie) {
-            g_loggedMainMovie = movie;
-            LogViewport("main HUD movie", *vp);
+        if (movie == g_mainMovie.load(std::memory_order_relaxed)) {
+            StoreBox(g_mainBox, *vp);
+            if (movie != g_loggedMainMovie) {
+                g_loggedMainMovie = movie;
+                LogViewport("main HUD movie", *vp);
+            }
         }
         for (auto& e : g_layout) {
             if (e.controlId == 0 || movie != e.movie.load(std::memory_order_relaxed)) continue;
@@ -301,7 +324,11 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
                 e.loggedMovie = movie;
                 LogViewport(Narrow(e.key).c_str(), *vp);
             }
-            if (!e.active()) break;
+            bool gear = e.controlId == 5017;
+            if (!e.active()) {
+                if (gear) StoreBox(g_gearBox, *vp);
+                break;
+            }
             // HUD units: 1 unit = 1 pixel at 720p. The box scales from its top-left corner, like _xscale on _root did.
             Viewport v = *vp;
             double k = vp->bufferHeight / 720.0;
@@ -311,6 +338,7 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
             // Keep at least one pixel of the box on screen.
             v.left = std::clamp(static_cast<int32_t>(std::lround(vp->left + e.dx * k)), 1 - v.width, vp->bufferWidth - 1);
             v.top = std::clamp(static_cast<int32_t>(std::lround(vp->top + e.dy * k)), 1 - v.height, vp->bufferHeight - 1);
+            if (gear) StoreBox(g_gearBox, v);
             g_viewportHook.call<void>(movie, &v);
             return;
         }
@@ -381,6 +409,101 @@ void ApplyLayout(void* hud) {
     }
 }
 
+// ---- Soul Splitter "Switch Forms (Hold)" prompt: pinned under the gear icon, or hidden ----
+// Where the prompt's origin goes, as a fraction of the gear box (box top-left = 0,0, bottom-right = 1,1), and its
+// size relative to the original, for a gear box of kGearBoxUnits stage units (the default box: 300x300 units).
+// Taken from a hand placement under the default icon: box at 941.5,10.5 (300x300), prompt origin 994,169.7
+// (original 598,112.7 moved by 396,57) at 94% size.
+constexpr double kAnchorX = (994.0 - 941.5) / 300.0;
+constexpr double kAnchorY = (169.7 - 10.5) / 300.0;
+constexpr double kPromptScale = 0.94;
+constexpr double kGearBoxUnits = 300.0;
+constexpr double kStageW = 1280.0, kStageH = 720.0;  // hudcanvas stage
+const std::string kPromptPath = "_root.splitterprompt";
+
+struct {
+    void* root = nullptr;  // hudcanvas root the originals below belong to
+    double baseX = 0, baseY = 0, baseSX = 100, baseSY = 100, baseVisible = 1;
+    bool forcedHidden = false;  // we hid it last frame
+    bool pinned = false;        // we moved it last frame
+    bool noBoxLogged = false;
+    double loggedX = -1e9, loggedY = -1e9;
+} g_prompt;
+
+void RestorePrompt(void* root) {
+    SetNumber(root, kPromptPath + "._x", g_prompt.baseX);
+    SetNumber(root, kPromptPath + "._y", g_prompt.baseY);
+    SetNumber(root, kPromptPath + "._xscale", g_prompt.baseSX);
+    SetNumber(root, kPromptPath + "._yscale", g_prompt.baseSY);
+    g_prompt.pinned = false;
+}
+
+void ApplySplitterPrompt(void* hud) {
+    void* root = MainHudRoot(hud);
+    if (!root) {
+        g_prompt.root = nullptr;
+        return;
+    }
+    if (root != g_prompt.root) {  // new movie instance (level load): read the clip's original state
+        if (!GetNumber(root, kPromptPath + "._x", g_prompt.baseX) || !GetNumber(root, kPromptPath + "._y", g_prompt.baseY))
+            return;
+        GetNumber(root, kPromptPath + "._xscale", g_prompt.baseSX);
+        GetNumber(root, kPromptPath + "._yscale", g_prompt.baseSY);
+        if (!gfx::GetNumber(root, (kPromptPath + "._visible").c_str(), g_prompt.baseVisible)) g_prompt.baseVisible = 1;
+        g_prompt.root = root;
+        g_prompt.forcedHidden = g_prompt.pinned = false;
+        g_prompt.loggedX = g_prompt.loggedY = -1e9;
+        logger::Info("HUD: SplitterPrompt original x {:.1f} y {:.1f} scale {:.1f}/{:.1f} visible {}", g_prompt.baseX,
+                     g_prompt.baseY, g_prompt.baseSX, g_prompt.baseSY, g_prompt.baseVisible != 0);
+    }
+    if (g_hideSplitter) {
+        // Invisible and far off screen: whatever shows it (a call, its own timeline) can't bring it back into view.
+        SetBool(root, kPromptPath + "._visible", false);
+        SetNumber(root, kPromptPath + "._y", -10000.0);
+        g_prompt.forcedHidden = true;
+        g_prompt.pinned = true;  // the position is ours: restored or re-pinned below once shown again
+        return;
+    }
+    if (g_prompt.forcedHidden) {
+        SetBool(root, kPromptPath + "._visible", g_prompt.baseVisible != 0);
+        g_prompt.forcedHidden = false;
+    }
+    Box main, gear;
+    {
+        std::lock_guard lock(g_boxMutex);
+        main = g_mainBox;
+        gear = g_gearBox;
+    }
+    if (!main.valid || !gear.valid) {  // gear icon not drawn yet (or no viewport hook): leave it where the game has it
+        if (g_prompt.pinned) RestorePrompt(root);
+        if (!g_prompt.noBoxLogged && !g_setViewport) {
+            g_prompt.noBoxLogged = true;
+            logger::Write("HUD: no viewport hook, the Soul Splitter prompt stays at its original place");
+        }
+        return;
+    }
+    // Pixels -> hudcanvas stage units (the stage is shown whole and centred in its viewport).
+    double s = std::min(main.width / kStageW, main.height / kStageH);
+    double ox = main.left + (main.width - kStageW * s) / 2;
+    double oy = main.top + (main.height - kStageH * s) / 2;
+    double gx = (gear.left - ox) / s, gy = (gear.top - oy) / s;
+    double gw = gear.width / s, gh = gear.height / s;
+    double x = gx + kAnchorX * gw;
+    double y = gy + kAnchorY * gh;
+    double k = kPromptScale * gh / kGearBoxUnits;
+    SetNumber(root, kPromptPath + "._x", x);
+    SetNumber(root, kPromptPath + "._y", y);
+    SetNumber(root, kPromptPath + "._xscale", g_prompt.baseSX * k);
+    SetNumber(root, kPromptPath + "._yscale", g_prompt.baseSY * k);
+    g_prompt.pinned = true;
+    if (std::abs(x - g_prompt.loggedX) > 0.5 || std::abs(y - g_prompt.loggedY) > 0.5) {
+        g_prompt.loggedX = x;
+        g_prompt.loggedY = y;
+        logger::Info("HUD: SplitterPrompt under the gear icon (box {:.1f},{:.1f} {:.1f}x{:.1f}): x {:.1f} y {:.1f} scale {:.1f}%",
+                     gx, gy, gw, gh, x, y, k * 100.0);
+    }
+}
+
 void InstallPathLogging() {
     if (uintptr_t a = memory::Resolve(patches::kGfxGetVariable))
         g_getVarHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&GetVariableDetour));
@@ -396,6 +519,10 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     // The gameplay HUD's gear display exists only while a level is loaded: log each arrival, so tests (and
     // anyone reading the log) know when the player is in the world.
     if (gearRoot && !g_activeGearRoot) logger::Write("HUD: in world");
+    if (!gearRoot) {  // left the world: the next gear box comes from the next level's control
+        std::lock_guard lock(g_boxMutex);
+        g_gearBox.valid = false;
+    }
     g_activeGearRoot = gearRoot;
     PollToggle();
     ApplyHideAll();
@@ -403,6 +530,7 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     ApplyElements(hud);
     UpdateLayoutMovies(hud);
     ApplyLayout(hud);
+    ApplySplitterPrompt(hud);
     ApplyDebugHide(hud);
 }
 
@@ -440,8 +568,9 @@ void* ActiveGearRoot() { return g_activeGearRoot; }
 
 void Reload() { LoadSettings(); }
 
-// The Soul Splitter "Switch Forms (Hold)" prompt: the game shows it by calling SplitterPrompt_Show() on the main
-// HUD movie (hudcanvas: _root.splitterprompt.gotoAndPlay("show")). [HUD] HideSplitterPrompt drops that call.
+// The Soul Splitter "Switch Forms (Hold)" prompt: the game calls SplitterPrompt_Show() on the main HUD movie
+// (hudcanvas: _root.splitterprompt.gotoAndPlay("show")). [HUD] HideSplitterPrompt drops that call; it is not the
+// only way the prompt appears, so ApplySplitterPrompt also keeps the clip hidden every frame.
 bool OnInvoke(void*, const char* path, const gfx::Value*, unsigned) {
     return g_hideSplitter && std::strcmp(path, "SplitterPrompt_Show") == 0;
 }
