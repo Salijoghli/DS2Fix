@@ -152,14 +152,13 @@ std::vector<Setting> Build() {
               "Also bosses. Scripted boss phases can behave oddly when skipped.");
         add({"Cheats/Multipliers", L"Cheats", L"XpMultiplier", "XP multiplier", "1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
              nullptr, {}, false, Reload});
-        add({"Cheats/Multipliers", L"Cheats", L"GoldMultiplier", "Gold multiplier",
-             "Gold from pickups, loot and rewards (not from selling). 1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
+        add({"Cheats/Multipliers", L"Cheats", L"GiltMultiplier", "Gilt multiplier",
+             "Gilt from pickups, loot and rewards (not from selling). 1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
              nullptr, {}, false, Reload});
         auto action = [&](const wchar_t* key, const char* label, void (*fn)()) {
             add({"Cheats/Give", L"Cheats", key, label, "Changes your save.", K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fn});
         };
-        action(L"AddGold10k", "Add 10,000 gold", AddGold10k);
-        action(L"AddGold100k", "Add 100,000 gold", AddGold100k);
+        action(L"AddGilt100k", "Add 100,000 gilt", AddGilt100k);
         action(L"AddSkillPoint", "Add 1 skill point", AddSkillPoint);
         action(L"AddSkillPoints5", "Add 5 skill points", AddSkillPoints5);
         action(L"LevelUp", "Level up (+1)", LevelUp);
