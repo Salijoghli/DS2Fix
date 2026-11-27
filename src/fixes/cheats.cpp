@@ -9,12 +9,18 @@
 //                     it subtract 0. Covers every consumable (health and wrath potions, ...).
 //   One-hit kills     Character / Creature applyDamage: when the attacker in the damage event (+0x160 / +0x168) is a
 //                     Player (the same check the game makes there), the damage is raised above the victim's health.
-//                     Bosses (registered with the game's registerBoss, flag bit 10 of [creature+0xCE4]) only with the
-//                     separate boss toggle.
+//                     If the victim still has health afterwards (a script or resistance changed the hit), its health
+//                     is set to 0 and the game's own death handler (vtable slot 0x2E8, what applyDamage calls when
+//                     health reaches 0) runs with that hit (not when the game deliberately kept it at exactly 1
+//                     health, its rule for scripted fights). Bosses (registered with the game's registerBoss, flag
+//                     bit 10 of [creature+0xCE4]) only with the separate boss toggle. Hits from other creatures
+//                     (enemies hitting each other, summons) are left alone.
 //   XP / gilt         Player::addExperience and Player::addCurrency scale positive amounts. The merchant's sell path
 //                     (a direct call, recognised by its return address) is not scaled.
 //   Buttons           addCurrency (no gilt bonus), addBonusSkillPoints, and addExperience with exactly the XP the
-//                     current level needs (the game's own required-XP lookup), so the game levels up normally
+//                     current level needs (the game's own required-XP lookup), so the game levels up normally.
+//                     Max level repeats that until the game's own isMaxLevel says yes (the cap comes from the game's
+//                     config: 22, higher in New Game Plus).
 //                     (skill point, level-up effect, HUD). They run on the game thread at the start of the next frame.
 //                     Boatman Coins: Death's addBoatmanCurrency (vtable slot 0x708, called only when the player's
 //                     slot holds that function, i.e. Death himself and not a Soul Splitter body).
@@ -51,6 +57,8 @@ constexpr int kAttackerOffset = 0x160;   // DamageEvent: attacker (the game chec
 constexpr int kAttacker2Offset = 0x168;
 constexpr int kBossFlagsOffset = 0xCE4;  // Creature: bit 10 set by registerBoss
 constexpr int kMaxWrathAttr = 0x1F;
+constexpr int kDieSlot = 0x2E8;          // Character / Creature: death handler (this, DamageEvent*)
+constexpr int kDeadFlag = 0xA48;         // Creature: byte, set once its death was handled
 constexpr int kAddExpSlot = 0x5F8;       // Player::addExperience in every player-class vtable (fallback class check)
 constexpr int kGameDataOffset = 0x1D0;   // game object -> player data holder (+0x20) -> player data (+0x10)
 constexpr int kGiltOffset = 0x30;        // player data: gilt (addCurrency adds here)
@@ -72,6 +80,7 @@ using VInt_t = int(__fastcall*)(void*);
 using GetAttr_t = int*(__fastcall*)(void*, int);
 using GetClass_t = void*(__fastcall*)(void*);
 using IsA_t = bool(__fastcall*)(void*, void*);
+using Die_t = void(__fastcall*)(void*, void*);
 
 SafetyHookInline g_playerDmgHook, g_charDmgHook, g_creatureDmgHook, g_addExpHook, g_addGiltHook;
 SafetyHookMid g_takeHook;
@@ -101,7 +110,11 @@ std::atomic<int> g_giltQueued{0}, g_skillQueued{0}, g_levelQueued{0}, g_boatmanQ
 
 std::atomic<void*> g_player{nullptr};  // last player seen by the game thread
 // Log limits (per session), so the next test shows what happened without flooding the log.
-std::atomic<int> g_oneHitLogged{0}, g_oneHitSkipLogged{0};
+std::atomic<int> g_oneHitLogged{0}, g_oneHitSkipLogged{0}, g_oneHitBackLogged{0};
+std::atomic<bool> g_maxLevelQueued{false};
+// Victims the cheat brought to 0 health (game thread only), to log it if one comes back with health.
+void* g_killed[16] = {};
+int g_killedNext = 0;
 int g_wrathLogged = 0, g_healthLogged = 0, g_noPlayerLogged = 0;
 
 template <class T>
@@ -283,18 +296,57 @@ float OneHit(void* self, void* event, bool boss, float* healthBefore) {
     float health = ReadHealth(self);
     if (health <= 0.f) return 0.f;
     *healthBefore = health;
+    for (void*& k : g_killed)
+        if (k == self) {
+            k = nullptr;
+            if (g_oneHitBackLogged++ < 5)
+                logger::Info("Cheats: one-hit kills: an enemy the cheat brought to 0 health is back at {:.0f} "
+                             "(vtable RVA {:#x})", health, Rva(VTableOf(self)));
+        }
     float kill = std::min(std::max(damage, health * 4.f + 1000.f), 1e9f);
     damage = kill;
     return kill;
 }
 
-void Restore(void* self, void* event, float wrote, float original, float healthBefore, bool boss) {
+int ReadDeadFlag(void* creature) {  // -1 = unknown
+    __try {
+        return *reinterpret_cast<uint8_t*>(static_cast<char*>(creature) + kDeadFlag);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+// The game's own death path: what applyDamage does when health reaches 0.
+bool ForceKill(void* self, void* event) {
+    __try {
+        **reinterpret_cast<float**>(static_cast<char*>(self) + kStatsOffset) = 0.f;
+        VFunc<Die_t>(self, kDieSlot)(self, event);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void Restore(void* self, void* event, float wrote, float original, float healthBefore, bool boss, bool creature) {
     if (wrote == 0.f) return;
+    float after = ReadHealth(self);
+    const char* how = "killed by the raised hit";
+    // Exactly 1 health is the game's own "can't die from damage here" (e.g. the Samael fight): left alone.
+    if (after == 1.f) how = "kept at 1 health by the game (scripted), left alone";
+    else if (after > 0.f)
+        how = ForceKill(self, event) ? "hit didn't kill: forced death" : "hit didn't kill: forced death FAILED";
     float& damage = *reinterpret_cast<float*>(static_cast<char*>(event) + kDamageOffset);
     if (damage == wrote) damage = original;  // unless the game changed it itself
-    if (g_oneHitLogged++ < 5)
-        logger::Info("Cheats: one-hit kill: {}enemy health {:.0f} -> {:.0f} (hit {:.0f} raised to {:.0f})",
-                     boss ? "boss, " : "", healthBefore, ReadHealth(self), original, wrote);
+    if (ReadHealth(self) <= 0.f) {
+        g_killed[g_killedNext] = self;
+        g_killedNext = (g_killedNext + 1) % 16;
+    }
+    if (g_oneHitLogged++ < 20)
+        logger::Info("Cheats: one-hit kill: {}{} (vtable RVA {:#x}) health {:.0f} -> {:.0f}, {} (hit {:.0f} raised to "
+                     "{:.0f}){}",
+                     boss ? "boss, " : "", creature ? "creature" : "character", Rva(VTableOf(self)), healthBefore,
+                     after, how, original, wrote,
+                     creature ? (ReadDeadFlag(self) > 0 ? ", death handled" : ", death NOT handled yet") : "");
 }
 
 uintptr_t __fastcall CharDamageDetour(void* self, void* event) {
@@ -302,7 +354,7 @@ uintptr_t __fastcall CharDamageDetour(void* self, void* event) {
     float healthBefore = 0.f;
     float wrote = OneHit(self, event, false, &healthBefore);
     uintptr_t r = g_charDmgHook.call<uintptr_t>(self, event);
-    Restore(self, event, wrote, original, healthBefore, false);
+    Restore(self, event, wrote, original, healthBefore, false, false);
     return r;
 }
 
@@ -312,7 +364,7 @@ uintptr_t __fastcall CreatureDamageDetour(void* self, void* event) {
     float healthBefore = 0.f;
     float wrote = OneHit(self, event, boss, &healthBefore);
     uintptr_t r = g_creatureDmgHook.call<uintptr_t>(self, event);
-    Restore(self, event, wrote, original, healthBefore, boss);
+    Restore(self, event, wrote, original, healthBefore, boss, true);
     return r;
 }
 
@@ -417,34 +469,64 @@ bool CallAddXp(void* p, int xp) {
     }
 }
 
-void DoLevelUp(void* p) {
+// One level up through addExperience. Returns false at the cap or on failure (logged).
+bool DoLevelUp(void* p, bool log) {
     bool atMax = false;
     int level = 0;
     unsigned req = RequiredXp(p, &atMax, &level);
     if (atMax) {
-        logger::Info("Cheats: level up: already at the maximum level ({})", level);
-        return;
+        if (log)
+            logger::Info("Cheats: level up: already at the level cap for this playthrough ({}; higher caps need "
+                         "New Game Plus)", level);
+        return false;
     }
     if (req == 0 || req > 100000000) {
-        logger::Info("Cheats: level up: required XP not found (level {}, {}), button disabled", level, req);
+        logger::Info("Cheats: level up: required XP not found (level {}, {}), buttons disabled", level, req);
         g_haveLevel = false;
-        return;
+        return false;
     }
     // The game levels up while the XP into the level reaches the requirement and subtracts it each time, so one
     // full level's worth crosses the threshold once and keeps the progress made towards the next one.
     long long skillBefore = ReadDataInt(kSkillOffset);
     if (!CallAddXp(p, static_cast<int>(req))) {
-        logger::Write("Cheats: level up failed, button disabled");
+        logger::Write("Cheats: level up failed, buttons disabled");
         g_haveLevel = false;
-        return;
+        return false;
     }
-    logger::Info("Cheats: level up: level {} -> {} (+{} XP), skill points {} -> {}", level, ReadLevel(p), req,
-                 skillBefore, ReadDataInt(kSkillOffset));
+    int now = ReadLevel(p);
+    if (now <= level) {
+        logger::Info("Cheats: level up: level stayed at {} after +{} XP, buttons disabled", level, req);
+        g_haveLevel = false;
+        return false;
+    }
+    if (log)
+        logger::Info("Cheats: level up: level {} -> {} (+{} XP), skill points {} -> {}", level, now, req, skillBefore,
+                     ReadDataInt(kSkillOffset));
+    return true;
+}
+
+// Levels up until the game's own isMaxLevel says the cap is reached.
+void DoMaxLevel(void* p) {
+    int from = ReadLevel(p);
+    long long skillBefore = ReadDataInt(kSkillOffset);
+    int n = 0;
+    while (n < 200 && g_haveLevel && DoLevelUp(p, false)) ++n;
+    bool atMax = false;
+    int level = 0;
+    RequiredXp(p, &atMax, &level);
+    if (n == 0 && atMax)
+        logger::Info("Cheats: max level: already at the level cap for this playthrough ({}; higher caps need New Game "
+                     "Plus)", from);
+    else
+        logger::Info("Cheats: max level: level {} -> {} ({}), skill points {} -> {}", from, ReadLevel(p),
+                     atMax ? "the cap for this playthrough" : "cap NOT reached", skillBefore,
+                     ReadDataInt(kSkillOffset));
 }
 
 void OnTick() {
     int gilt = g_giltQueued.exchange(0), skill = g_skillQueued.exchange(0), levels = g_levelQueued.exchange(0),
         coins = g_boatmanQueued.exchange(0);
+    if (g_maxLevelQueued.exchange(false)) levels = -1;  // -1 = up to the cap
     bool god = g_god && g_haveGod && g_addHealth && g_getMaxHealth, wrath = g_infWrath && g_haveWrath;
     bool oneHit = g_oneHit && g_haveOneHit;  // only to know the player
     if (!god && !wrath && !oneHit && !gilt && !skill && !levels && !coins) return;
@@ -471,7 +553,7 @@ void OnTick() {
     }
     if (!god && !wrath && !oneHit && !levels && !coins) return;
 
-    void* p = FindPlayer(levels > 0 || coins > 0);
+    void* p = FindPlayer(levels != 0 || coins > 0);
     void* prev = g_player.exchange(p);
     if (p != prev && p) logger::Info("Cheats: player found (level {})", ReadLevel(p));
     if (!p) {
@@ -506,7 +588,8 @@ void OnTick() {
             logger::Info("Cheats: god mode: health topped up {:.0f} -> {:.0f}", r.healthFrom, r.healthTo);
         }
     }
-    for (; levels > 0 && g_haveLevel; --levels) DoLevelUp(p);
+    if (levels < 0 && g_haveLevel) DoMaxLevel(p);
+    for (; levels > 0 && g_haveLevel; --levels) DoLevelUp(p, true);
 }
 
 void Queue(std::atomic<int>& q, int n, bool available, const char* what) {
@@ -522,8 +605,14 @@ const char* OnOff(bool b) { return b ? "on" : "off"; }
 
 void AddGilt100k() { Queue(g_giltQueued, 100000, g_haveGilt, "add gilt"); }
 void AddSkillPoint() { Queue(g_skillQueued, 1, g_haveSkill, "add skill points"); }
-void AddSkillPoints5() { Queue(g_skillQueued, 5, g_haveSkill, "add skill points"); }
 void LevelUp() { Queue(g_levelQueued, 1, g_haveLevel, "level up"); }
+void MaxLevel() {
+    if (!g_haveLevel) {
+        logger::Write("Cheats: max level is not available (see the install line above)");
+        return;
+    }
+    g_maxLevelQueued = true;
+}
 void AddBoatmanCoins20() { Queue(g_boatmanQueued, 20, g_haveBoatman, "add Boatman Coins"); }
 
 void Reload() {
