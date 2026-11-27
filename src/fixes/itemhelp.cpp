@@ -27,20 +27,33 @@
 // a red "worse" arrow ("Health Per Kill 0", "Critical Damage 0%"). DS2Fix keeps only the rows whose label is one of
 // the highlighted item's own modifier labels, so real comparisons (Damage 78-90 with its arrow) stay.
 //
+// Inventory panel (from the decompiled movie, docs section 9): the explanation is also shown in the item panel itself,
+// in a text field DS2Fix creates under the property rows (createTextField on m_ItemSelection, the More Info
+// description's own TextFormat, placed from the measured row clips), hidden when the item has no special ability or
+// More Info is open. The mouse wheel scrolls the More Info description while it is open. Equipped items get the
+// slot's own corner text field (the one that shows stack counts) set to "E" in the inventory grid.
+//
 // Active window: the hooks on the WindowManager's get-window-by-name / set-active-window functions record which menu
 // window is in front, so menuscroll can leave the inventory grid alone (InventoryOpen()).
 
 #include "fixes/itemhelp.h"
 
 #include <windows.h>
+#include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <string>
 
 #include <safetyhook.hpp>
 
+#include "fixes/framelimiter.h"
+#include "fixes/hud.h"
 #include "gfx.h"
+#include "input.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -252,11 +265,301 @@ void Augment(const char* item, Value* entry) {
     }
 }
 
+// Equipped marker: the inventory slot (SH_CLIK_Library InventorySlot) shows `text` in its corner text field
+// m_TextField (bottom right, $MenuFontSmall 18 px, white; used for stack counts). Equipped equipment has no count, so
+// "E" goes there. Inventory only.
+bool g_loggedEquipped = false;
+void MarkEquipped(Value* entry) {
+    if ((entry->type & 0x8F) < 8 || !entry->objif) return;
+    Value eq, qty, txt;
+    bool equipped = GetMember(*entry, "equipped", eq) && (eq.type & 0x8F) == 2 && eq.b;
+    bool hasQty = GetMember(*entry, "quantity", qty) && (qty.type & 0x8F) != 0;
+    bool hasText = GetMember(*entry, "text", txt) && (txt.type & 0x8F) != 0;
+    Release(eq);
+    Release(qty);
+    Release(txt);
+    if (!equipped || hasQty || hasText) return;
+    SetMember(*entry, "text", Value::String("E"));
+    if (!g_loggedEquipped) {
+        g_loggedEquipped = true;
+        logger::Write("ItemHelp: marked an equipped item in the inventory grid");
+    }
+}
+
 bool SafeAugment(const void* item, Value* entry) {
     __try {
         Augment(static_cast<const char*>(item), entry);
+        if (InventoryOpen()) MarkEquipped(entry);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// ---- Inventory movie (ui_inventory/CharacterMenu_Inventory) -------------------------------------------------------
+// Paths and behaviour from the decompiled movie (docs/item-property-help.md, section 9):
+//   kSel = the item panel (sprite 134): m_ItemHeader, m_ItemStat1..8 (rows 1-4 left column, 5-8 right column),
+//          m_MoreInfoMC (the "More Info" box, toggled with _visible by the movie), m_PosssessedLevelUp.
+//   kDesc = the More Info description, a com.darksiders.components.ScrollingTextBox: m_Text (html, autoSize,
+//          wordWrap), m_BaseHeight (visible height), m_Scrollbar; it scrolls by moving m_Text._y between
+//          -(m_Text._height - m_BaseHeight) and 0 and sets m_Scrollbar.position = |_y / range| * m_Text._height.
+// Everything below runs on the game thread from the draw listener, only for the inventory movie's root while it is
+// being drawn (so the root is alive), and only while the inventory window is in front.
+constexpr const char* kSel = "_root.m_PageMC.m_ItemSelection";
+constexpr const char* kDesc = "_root.m_PageMC.m_ItemSelection.m_MoreInfoMC.m_DescriptionText";
+constexpr const char* kField = "_root.m_PageMC.m_ItemSelection.ds2Ability";     // our text field
+constexpr const char* kFmt = "_root.m_PageMC.m_ItemSelection.ds2AbilityFmt";    // its TextFormat, kept in the movie
+constexpr double kGap = 6;  // px between the last property row and the explanation
+
+std::atomic<DWORD> g_gameThread{0};
+void* g_invRoot = nullptr;  // inventory movie root, found by probing drawn movies; reset on every window switch
+long g_lastWheel = 0;
+
+// The panel text for the highlighted item, set by the details builder hook (game thread).
+std::string g_panelText;
+bool g_panelHas = false;
+int g_panelSerial = 0;
+
+struct PanelState {
+    bool created = false;
+    bool failed = false;
+    double baseSize = 0;
+    double x = 0, y = 0, w = 0, bottom = 0;
+    int shownSerial = -1;
+    bool visible = false;
+    bool loggedLayout = false;
+    bool loggedWheel = false;
+};
+PanelState g_ps;
+
+std::string P(const char* base, const char* member) { return std::string(base) + "." + member; }
+bool Num(void* root, const std::string& path, double& out) { return gfx::GetNumber(root, path.c_str(), out); }
+void SetNum(void* root, const std::string& path, double v) { gfx::SetNumber(root, path.c_str(), v); }
+void SetBool(void* root, const std::string& path, bool v) { gfx::SetValue(root, path.c_str(), Value::Bool(v)); }
+bool Visible(void* root, const std::string& clip) {
+    double v = 0;
+    return Num(root, clip + "._visible", v) && v != 0;
+}
+
+void ResetInventoryRoot() {
+    g_invRoot = nullptr;
+    g_ps = PanelState();
+}
+
+// Measures the free area under the property rows: x / width from the eight row clips, top = bottom of the lowest
+// row + kGap, bottom = bottom of the More Info box (it covers the lower part of the panel when shown).
+bool MeasurePanel(void* root) {
+    double minX = 1e9, maxR = -1e9, maxB = -1e9;
+    char name[32];
+    int rows = 0;
+    for (int i = 1; i <= 8; ++i) {
+        std::snprintf(name, sizeof name, "m_ItemStat%d", i);
+        std::string c = P(kSel, name);
+        double x, y, w, h;
+        if (!Num(root, c + "._x", x) || !Num(root, c + "._y", y) || !Num(root, c + "._width", w) ||
+            !Num(root, c + "._height", h))
+            continue;
+        ++rows;
+        minX = std::min(minX, x);
+        maxR = std::max(maxR, x + w);
+        maxB = std::max(maxB, y + h);
+        if (!g_ps.loggedLayout) logger::Info("ItemHelp: panel row {} at ({:.1f}, {:.1f}) size {:.1f} x {:.1f}", i, x, y, w, h);
+    }
+    if (rows == 0) return false;
+    double mx = 0, my = 0, mw = 0, mh = 0;
+    bool more = Num(root, P(kSel, "m_MoreInfoMC._x"), mx) && Num(root, P(kSel, "m_MoreInfoMC._y"), my) &&
+                Num(root, P(kSel, "m_MoreInfoMC._width"), mw) && Num(root, P(kSel, "m_MoreInfoMC._height"), mh);
+    g_ps.x = minX;
+    g_ps.w = maxR - minX;
+    g_ps.y = maxB + kGap;
+    g_ps.bottom = (more && my + mh > g_ps.y + 40) ? my + mh : g_ps.y + 160;
+    if (!g_ps.loggedLayout) {
+        g_ps.loggedLayout = true;
+        logger::Info("ItemHelp: More Info box at ({:.1f}, {:.1f}) size {:.1f} x {:.1f}{}", mx, my, mw, mh,
+                     more ? "" : " (not found)");
+        logger::Info("ItemHelp: ability text area x {:.1f} y {:.1f} width {:.1f} bottom {:.1f}", g_ps.x, g_ps.y, g_ps.w,
+                     g_ps.bottom);
+    }
+    return g_ps.w > 40;
+}
+
+// Creates the text field once per movie: multi-line, word-wrapped, auto-sized, with the More Info description's own
+// text format (font, size, colour) and font embedding.
+bool CreatePanelField(void* root) {
+    if (!MeasurePanel(root)) return false;
+    Value a[6] = {Value::String("ds2Ability"), Value::Number(16100), Value::Number(g_ps.x), Value::Number(g_ps.y),
+                  Value::Number(g_ps.w), Value::Number(24)};
+    if (!gfx::Invoke(root, P(kSel, "createTextField").c_str(), a, 6)) return false;
+    double probe = 0;
+    if (!Num(root, std::string(kField) + "._x", probe)) return false;
+    SetBool(root, std::string(kField) + ".multiline", true);
+    SetBool(root, std::string(kField) + ".wordWrap", true);
+    SetBool(root, std::string(kField) + ".selectable", false);
+    SetBool(root, std::string(kField) + ".html", false);
+    gfx::SetString(root, (std::string(kField) + ".autoSize").c_str(), "left");
+    double embed = 0;
+    Num(root, P(kDesc, "m_Text.embedFonts"), embed);
+    SetBool(root, std::string(kField) + ".embedFonts", embed != 0);
+
+    Value fmt;
+    if (!gfx::InvokeResult(root, P(kDesc, "m_Text.getTextFormat").c_str(), nullptr, 0, fmt) ||
+        (fmt.type & 0x8F) < 8) {
+        gfx::ReleaseValue(fmt);
+        logger::Write("ItemHelp: no text format on the More Info description; panel text off");
+        return false;
+    }
+    gfx::SetValue(root, kFmt, fmt);
+    gfx::ReleaseValue(fmt);
+    std::string font;
+    double size = 0, color = 0;
+    gfx::GetString(root, (std::string(kFmt) + ".font").c_str(), font);
+    Num(root, std::string(kFmt) + ".size", size);
+    Num(root, std::string(kFmt) + ".color", color);
+    if (size <= 0) {  // mixed sizes in the description: use the property rows' height as a guide
+        size = 18;
+        SetNum(root, std::string(kFmt) + ".size", size);
+    }
+    g_ps.baseSize = size;
+    logger::Info("ItemHelp: panel text field created (font \"{}\", size {:.0f}, colour {:#08x}, embedded {})", font, size,
+                 static_cast<unsigned>(color), embed != 0);
+    SetBool(root, std::string(kField) + "._visible", false);
+    return true;
+}
+
+// Puts the text in, at the base size; if it would reach below the panel area, steps the size down (to 60 % at the
+// least) so all of it shows.
+void FillPanelField(void* root, const std::string& text) {
+    std::string f = kField;
+    SetNum(root, f + "._x", g_ps.x);
+    SetNum(root, f + "._y", g_ps.y);
+    SetNum(root, f + "._width", g_ps.w);
+    double size = g_ps.baseSize, h = 0;
+    for (int step = 0; step < 8; ++step) {
+        SetNum(root, std::string(kFmt) + ".size", size);
+        Value fmt;
+        if (gfx::GetValue(root, kFmt, fmt)) {
+            gfx::Invoke(root, (f + ".setNewTextFormat").c_str(), &fmt, 1);
+            gfx::ReleaseValue(fmt);
+        }
+        gfx::SetString(root, (f + ".text").c_str(), text.c_str());
+        if (!Num(root, f + "._height", h)) break;
+        if (g_ps.y + h <= g_ps.bottom || size <= g_ps.baseSize * 0.6) break;
+        size = std::max(g_ps.baseSize * 0.6, size - 1);
+    }
+    static int logged = 0;
+    if (logged < 3) {
+        ++logged;
+        logger::Info("ItemHelp: panel text {:.1f} px high at size {:.0f} (area {:.1f} px){}", h, size,
+                     g_ps.bottom - g_ps.y, g_ps.y + h > g_ps.bottom ? " - DOES NOT FIT" : "");
+    }
+}
+
+void UpdatePanel(void* root) {
+    if (g_ps.failed) return;
+    if (!g_ps.created) {
+        if (!g_panelHas) return;  // create on first use
+        g_ps.created = CreatePanelField(root);
+        if (!g_ps.created) {
+            g_ps.failed = true;
+            return;
+        }
+    }
+    if (g_ps.shownSerial != g_panelSerial) {
+        g_ps.shownSerial = g_panelSerial;
+        if (g_panelHas) FillPanelField(root, g_panelText);
+    }
+    bool want = g_panelHas && Visible(root, kSel) && !Visible(root, P(kSel, "m_MoreInfoMC")) &&
+                Visible(root, P(kSel, "m_ItemStat1")) && !Visible(root, P(kSel, "m_PosssessedLevelUp"));
+    if (want != g_ps.visible) {
+        g_ps.visible = want;
+        SetBool(root, std::string(kField) + "._visible", want);
+    }
+}
+
+// Mouse wheel scrolls the More Info description while it is shown (on PC the movie has no key for it).
+void UpdateWheel(void* root) {
+    long total = input::WheelTotal();
+    long dw = total - g_lastWheel;
+    g_lastWheel = total;
+    if (dw == 0 || !Visible(root, P(kSel, "m_MoreInfoMC"))) return;
+    double th = 0, base = 0, ty = 0;
+    if (!Num(root, P(kDesc, "m_Text._height"), th) || !Num(root, P(kDesc, "m_BaseHeight"), base) ||
+        !Num(root, P(kDesc, "m_Text._y"), ty))
+        return;
+    double range = th - base;
+    if (!g_ps.loggedWheel) {
+        g_ps.loggedWheel = true;
+        logger::Info("ItemHelp: More Info wheel: text height {:.1f}, box height {:.1f}, y {:.1f}", th, base, ty);
+    }
+    if (range <= 0) return;
+    double step = std::max(12.0, base / 4);  // a quarter of the box per notch
+    double y = std::clamp(ty + (static_cast<double>(dw) / 120.0) * step, -range, 0.0);
+    SetNum(root, P(kDesc, "m_Text._y"), y);
+    SetNum(root, P(kDesc, "m_Scrollbar.position"), std::fabs(y / range) * th);
+}
+
+void OnTick() {
+    g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
+    if (!InventoryOpen()) g_lastWheel = input::WheelTotal();
+}
+
+void InventoryDraw(void* root) {
+    if (!g_invRoot) {
+        double v;
+        if (!gfx::GetNumber(root, "_root.m_PageMC.m_ItemSelection.m_MoreInfoMC._visible", v)) return;
+        g_invRoot = root;
+        g_lastWheel = input::WheelTotal();
+        logger::Write("ItemHelp: inventory movie found");
+    }
+    if (root != g_invRoot) return;
+    UpdateWheel(root);
+    UpdatePanel(root);
+}
+
+bool SafeInventoryDraw(void* root) {
+    __try {
+        InventoryDraw(root);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void OnDraw(void* root) {
+    if (GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed) || !InventoryOpen()) return;
+    static bool logged = false;
+    if (!SafeInventoryDraw(root)) {
+        g_ps.failed = true;
+        if (!logged) {
+            logged = true;
+            logger::Write("ItemHelp: exception in the inventory panel code; panel text off");
+        }
+    }
+}
+
+// Ability text for the highlighted item (details builder, inventory only).
+void NotePanelItem(const char* item) {
+    std::string key = SpecialAbilityKey(item);
+    const Ability* a = key.empty() ? nullptr : FindAbility(key.c_str());
+    std::string text;
+    if (a) {
+        const char* name = Translate(key.c_str());
+        text = std::string(name ? name : a->name) + ": " + a->text;
+    }
+    if ((a != nullptr) != g_panelHas || text != g_panelText) {
+        g_panelHas = a != nullptr;
+        g_panelText = text;
+        ++g_panelSerial;
+    }
+}
+
+bool SafeNotePanelItem(const void* item) {
+    __try {
+        NotePanelItem(static_cast<const char*>(item));
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_panelHas = false;
+        ++g_panelSerial;
         return false;
     }
 }
@@ -336,6 +639,7 @@ bool SafeDropForeignRows(const void* item, Value* arr, void* movie) {
 void __fastcall DetailsDetour(void* owner, void* item, Value* out, void* movie, bool a, bool b) {
     g_detailsHook.call<void>(owner, item, out, movie, a, b);
     if (!item || !out || !movie) return;
+    if (InventoryOpen()) SafeNotePanelItem(item);  // the panel text follows every highlight change
     static bool logged = false;
     if (!SafeDropForeignRows(item, out, movie) && !logged) {
         logged = true;
@@ -379,7 +683,9 @@ void* __fastcall WindowByNameDetour(void* wm, void** out, const void* name) {
 }
 
 void __fastcall WindowActivateDetour(void* wm, void** windowRef) {
-    g_activeWindow = windowRef ? *windowRef : nullptr;  // read before the call: the callee releases the reference
+    void* next = windowRef ? *windowRef : nullptr;  // read before the call: the callee releases the reference
+    if (next != g_activeWindow) ResetInventoryRoot();  // the inventory movie may be replaced: find it again
+    g_activeWindow = next;
     if (!g_loggedWindow && InventoryOpen()) {
         g_loggedWindow = true;
         logger::Write("ItemHelp: inventory window active (menu scrolling off there)");
@@ -435,6 +741,10 @@ void Install() {
         if (g_byNameHook)
             g_activateHook = safetyhook::create_inline(reinterpret_cast<void*>(activate),
                                                        reinterpret_cast<void*>(&WindowActivateDetour));
+    }
+    if (g_activateHook) {
+        framelimiter::AddTickListener(OnTick);
+        hud::AddDrawListener(OnDraw);
     }
     logger::Info("ItemHelp: installed (description {}, comparison rows {}, window tracking {})", g_hook ? "on" : "off",
                  g_detailsHook ? "on" : "off", g_activateHook ? "on" : "off");
