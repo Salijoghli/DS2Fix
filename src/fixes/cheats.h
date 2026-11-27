@@ -9,4 +9,5 @@ void AddGilt100k();
 void AddSkillPoint();
 void AddSkillPoints5();
 void LevelUp();
+void AddBoatmanCoins20();
 }  // namespace fixes::cheats
