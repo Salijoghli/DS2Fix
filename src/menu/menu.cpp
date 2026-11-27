@@ -88,6 +88,27 @@ void LoadValues() {
     }
 }
 
+// A colour choice (waypoint colour, ...) gets a swatch: the colour a choice name stands for, or false if it isn't one.
+bool ColorOf(const wchar_t* name, ImVec4& out) {
+    static const struct { const wchar_t* name; ImVec4 c; } kColors[] = {
+        {L"Red", {0.92f, 0.22f, 0.20f, 1}},   {L"Orange", {1.00f, 0.55f, 0.12f, 1}}, {L"Yellow", {1.00f, 0.90f, 0.22f, 1}},
+        {L"Green", {0.28f, 0.85f, 0.36f, 1}}, {L"Cyan", {0.22f, 0.85f, 0.95f, 1}},   {L"Blue", {0.28f, 0.48f, 1.00f, 1}},
+        {L"Purple", {0.62f, 0.32f, 0.95f, 1}}, {L"Pink", {1.00f, 0.45f, 0.75f, 1}},  {L"White", {1.00f, 1.00f, 1.00f, 1}},
+    };
+    for (auto& k : kColors)
+        if (_wcsicmp(k.name, name) == 0) {
+            out = k.c;
+            return true;
+        }
+    return false;
+}
+
+void Swatch(const ImVec4& c) {
+    float h = ImGui::GetTextLineHeight();
+    ImGui::ColorButton("##sw", c, ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop, ImVec2(h, h));
+    ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+}
+
 void Commit(size_t i) {
     auto& s = settings::All()[i];
     auto& v = g_values[i];
@@ -169,15 +190,26 @@ void DrawSetting(size_t i) {
             break;
         }
         case settings::Kind::Choice: {
-            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.55f);
+            ImVec4 col;
+            bool colors = !s.choices.empty() && ColorOf(s.choices[0], col);  // a colour list: show swatches
+            float width = ImGui::GetContentRegionAvail().x * 0.55f;
+            if (colors && ColorOf(v.text.c_str(), col)) {
+                Swatch(col);
+                width -= ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
+            }
+            ImGui::SetNextItemWidth(width);
             std::string cur = Narrow(v.text);
             if (ImGui::BeginCombo("##c", cur.c_str())) {
-                for (auto* c : s.choices) {
+                for (size_t k = 0; k < s.choices.size(); ++k) {
+                    auto* c = s.choices[k];
+                    ImGui::PushID(static_cast<int>(k));
+                    if (colors && ColorOf(c, col)) Swatch(col);
                     bool sel = _wcsicmp(c, v.text.c_str()) == 0;
                     if (ImGui::Selectable(Narrow(c).c_str(), sel)) {
                         v.text = c;
                         changed = true;
                     }
+                    ImGui::PopID();
                 }
                 ImGui::EndCombo();
             }
