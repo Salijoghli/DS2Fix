@@ -54,6 +54,7 @@ add_library(DS2Fix SHARED
     src/fixes/waypoint.cpp
     src/fixes/damagenumbers.cpp
     src/fixes/framelimiter.cpp
+    src/fixes/gametiming.cpp
     src/fixes/borderless.cpp
     src/fixes/introvideos.cpp
     src/fixes/fov.cpp
@@ -63,7 +64,7 @@ add_library(DS2Fix SHARED
     src/gfx.cpp
     src/fixes/gearscroll.cpp
     src/dinput8.def)
-target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi)
+target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")
 
 if(DS2FIX_BUILD_TOOLS)
