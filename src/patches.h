@@ -338,6 +338,28 @@ inline constexpr PatchSpec kItemListEntry{
     0, 0x2BD550, 0};
 // Offset in kItemListEntry of `call 0x1400C1BFC` (name string handle -> C string) on the item name (0x1402BD5DD).
 inline constexpr int kItemListEntryCStrCall = 0x8D;
+// Item details builder (0x1402BE52C): (owner, item, GFx::Value* outArray, movie, bool, bool). Builds the property
+// rows { name, attributeID, value, possessable, diff } of an item info panel: one per modifier of `item`, then, when
+// comparing, one per property that only the compared (equipped) item has. Inline hook.
+inline constexpr PatchSpec kItemDetails{
+    "itemhelp.details",
+    "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 08 FE FF FF 48 81 EC F8 02 00 00 48 C7 85 50 01 00 00 FE FF FF FF",
+    0, 0x2BE52C, 0};
+// WindowManager get-window-by-name (0x140232F70): (wm, WindowRef* out, const NameHandle* name). Used by the script
+// functions pushWindow / swapWindow to find the window they switch to. Inline hook.
+inline constexpr PatchSpec kWindowByName{
+    "itemhelp.windowByName",
+    "48 8B C4 48 89 50 10 53 48 83 EC 30 48 C7 40 F0 FE FF FF FF 48 8B DA 83 60 E8 00 49 8B D0",
+    0, 0x232F70, 0};
+// WindowManager set-active-window (0x140233930): (wm, WindowRef window). Every window switch goes through it
+// (pushWindow, swapWindow, popWindow, ...). Inline hook.
+inline constexpr PatchSpec kWindowActivate{
+    "itemhelp.windowActivate",
+    "48 89 54 24 10 53 56 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 8B F2 48 8B D9 8B 05 ?? ?? ?? ?? A8 01 75 32 83 "
+    "C8 01 89 05 ?? ?? ?? ?? 45 33 C0 48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 "
+    "?? ?? ?? ?? 90 8B 05 ?? ?? ?? ?? 48 8D 3D ?? ?? ?? ?? A8 02 75 28 83 C8 02 89 05 ?? ?? ?? ?? 45 33 C0 48 8D 15 ?? "
+    "?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 90 48 83 64 24 68 00",
+    0, 0x233930, 0};
 // Localization lookup (0x1400BAB90): (const char* key, Entry** out) -> bool; Entry+8 = translated text. Called,
 // not hooked.
 inline constexpr PatchSpec kLocalize{
@@ -358,5 +380,5 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins,
-                                 kItemListEntry, kLocalize};
+                                 kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate};
 }  // namespace patches
