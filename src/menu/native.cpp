@@ -1,5 +1,6 @@
-// "Mod Settings" entry in the game's own pause menu. Prototype: the entry is added and its selection is logged;
-// the settings screen itself comes next (plan in docs/native-mod-menu.md).
+// "Mod Settings" entry in the game's own pause menu. Choosing it opens the DS2Fix settings (the F2 menu) on top of
+// the pause menu; closing that (Esc, F2, pad B) returns to the pause menu. A settings screen built from the game's own
+// UI is planned (docs/native-mod-menu.md).
 //
 // The pause menu is the script class PauseMenu (window ui_core/pausemenu in media/scripts.obsp). It shows its buttons
 // through the generic list dialog ui_core/genericselection (movie ui_GenericSelection, script class
@@ -14,14 +15,19 @@
 //
 // DS2Fix watches those calls. When ShowDialog arrives for a list that holds the Quit button, it sends the list again
 // with "Mod Settings" inserted before Quit, and maps the movie's indices back to the game's on the way out, so the
-// game never sees the extra row. Choosing it is swallowed (and logged, for now).
+// game never sees the extra row. Choosing it is swallowed and opens the F2 menu. The movie expects the dialog to
+// close after a choice, so the chosen row is left in its pressed / "release" look; DS2Fix selects it again so it
+// shows the normal highlight when the user comes back.
 //
 // The movie has five row clips (m_Renderer1..5 next to the list m_List in _root.m_PageMC); a CLIK list with more
 // items than rows scrolls. So all rows stay visible, DS2Fix duplicates the last row clip one row lower and registers
 // it with the list (setUpRenderer + renderers.push, then a redraw). If that fails the list still works, scrolling.
+// The dialog's frame (one bitmap, 658 x 386 px, unnamed clip at depth 3 of m_PageMC) is then scaled up evenly, top
+// edge and centre kept, so the extra row sits inside it with the vanilla bottom margin plus a little padding.
 
 #include "menu/native.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
@@ -29,7 +35,9 @@
 #include <vector>
 
 #include "gfx.h"
+#include "input.h"
 #include "log.h"
+#include "menu/menu.h"
 
 namespace menu::native {
 namespace {
@@ -47,6 +55,16 @@ struct Dialog {
 Dialog g_dlg;                 // the list the game last set up in a genericselection movie (game thread)
 void* g_pauseRoot = nullptr;  // the pause menu movie while it shows our entry
 int g_insertAt = -1;          // our entry's index in the movie's list
+bool g_quiet = false;         // our own selection changes: don't report them to the game
+void* g_fittedRoot = nullptr; // the movie whose frame we resized
+
+// The frame clip as placed by the movie once its intro zoom ends (frame 11 of m_PageMC): left edge x, bottom edge y
+// (the bitmap's registration point is its bottom-left corner), size. Rows: m_Renderer1 at y 256, 37.25 px apart.
+constexpr double kFrameX = 299, kFrameBottom = 501, kFrameW = 657.95, kFrameH = 386;
+constexpr double kRowStep = 37.25, kLastVanillaRowY = 405;  // m_Renderer5
+constexpr int kVanillaRows = 5;
+// Space from the bottom of the last row to the frame's bottom edge: the vanilla 58.75 px plus some padding.
+constexpr double kBottomMargin = kFrameBottom - (kLastVanillaRowY + kRowStep) + 8;
 
 const char* FnName(const char* path) { return std::strncmp(path, "_root.", 6) == 0 ? path + 6 : path; }
 
@@ -123,6 +141,65 @@ void EnsureRows(void* root, int want) {
     logger::Info("Native menu: added {} pause menu row(s), list has {} rows", added, total);
 }
 
+// Finds the frame clip and stores a reference in m_PageMC.ds2fixFrame; returns a path to it ("" if not found).
+std::string FindFrame(void* root) {
+    // Timeline depth 3 is ActionScript depth 3 - 16384.
+    for (double depth : {-16381.0, 3.0}) {
+        gfx::Value clip;
+        gfx::Value arg = gfx::Value::Number(depth);
+        bool ok = gfx::InvokeResult(root, "_root.m_PageMC.getInstanceAtDepth", &arg, 1, clip) &&
+                  (clip.type & 0x8F) == 10 && gfx::SetValue(root, "_root.m_PageMC.ds2fixFrame", clip);
+        gfx::ReleaseValue(clip);
+        if (!ok) continue;
+        std::string path = "_root.m_PageMC.ds2fixFrame", name;
+        double w = 0, h = 0;
+        if (gfx::GetString(root, "_root.m_PageMC.ds2fixFrame._name", name) && !name.empty() &&
+            gfx::GetNumber(root, ("_root.m_PageMC." + name + "._height").c_str(), h))
+            path = "_root.m_PageMC." + name;
+        // The frame is the 658 x 386 bitmap (scaled evenly by the intro zoom).
+        if (gfx::GetNumber(root, (path + "._width").c_str(), w) && gfx::GetNumber(root, (path + "._height").c_str(), h) &&
+            w > 0 && std::fabs(h / w - kFrameH / kFrameW) < 0.02)
+            return path;
+    }
+    return "";
+}
+
+// Makes the frame tall enough for `rows` rows (vanilla size for up to five). Setting the clip's transform from script
+// also stops the intro / outro zoom from moving it, so it shows at its final size straight away.
+void FitFrame(void* root, int rows) {
+    if (rows <= kVanillaRows && root != g_fittedRoot) return;  // untouched vanilla frame
+    std::string frame = FindFrame(root);
+    if (frame.empty()) {
+        logger::Write("Native menu: pause menu frame not found, left as is");
+        return;
+    }
+    double scale = 1, x = kFrameX, bottom = kFrameBottom;
+    if (rows > kVanillaRows) {
+        double top = kFrameBottom - kFrameH;
+        bottom = kLastVanillaRowY + kRowStep * (rows - kVanillaRows) + kRowStep + kBottomMargin;
+        scale = (bottom - top) / kFrameH;
+        x = kFrameX + kFrameW / 2 - kFrameW * scale / 2;  // same centre
+    }
+    gfx::SetNumber(root, (frame + "._xscale").c_str(), scale * 100);
+    gfx::SetNumber(root, (frame + "._yscale").c_str(), scale * 100);
+    gfx::SetNumber(root, (frame + "._x").c_str(), x);
+    gfx::SetNumber(root, (frame + "._y").c_str(), bottom);
+    g_fittedRoot = rows > kVanillaRows ? root : nullptr;
+    double h = 0, y = 0;
+    gfx::GetNumber(root, (frame + "._height").c_str(), h);
+    gfx::GetNumber(root, (frame + "._y").c_str(), y);
+    logger::Info("Native menu: pause menu frame {:.0f} px tall, bottom at {:.0f} (scale {:.3f}, {} rows)", h, y, scale,
+                 rows);
+}
+
+// Selects row i again (via no selection), so a row left in its pressed / released look shows the normal highlight.
+void RefreshRow(void* root, int i) {
+    g_quiet = true;
+    Call(root, "_root.Callback_SetDefaultButton", {gfx::Value::Number(-1)});
+    Call(root, "_root.Callback_SetDefaultButton", {gfx::Value::Number(i)});
+    g_quiet = false;
+}
+
 void LogDialog() {
     std::string s = "Native menu: dialog '" + g_dlg.title + "':";
     for (auto& t : g_dlg.texts) s += " [" + t + "]";
@@ -146,6 +223,7 @@ void OnShowDialog(void* root) {
         SetText(root, j, j < k ? g_dlg.texts[j].c_str() : j == k ? kLabel : g_dlg.texts[j - 1].c_str());
     if (g_dlg.def >= 0) Call(root, "_root.Callback_SetDefaultButton", {gfx::Value::Number(ToMovie(g_dlg.def))});
     logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kLabel, k + 1, count + 1);
+    FitFrame(root, count + 1);
 }
 
 // The game's calls into movies (game thread).
@@ -187,17 +265,22 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
 
 // The movies' calls to the game (game thread).
 bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
-    if (root != g_pauseRoot || g_insertAt < 0 || std::strcmp(method, "A") != 0 || n < 3) return false;
+    if (root != g_pauseRoot || g_insertAt < 0 || std::strcmp(method, "A") != 0 || n < 2) return false;
     const char* target = a[0].Str();
     const char* fn = a[1].Str();
     if (!target || !fn || std::strcmp(target, "parent") != 0) return false;
+    // Back while the settings are open, or from the Esc / B that closed them, must not close the pause menu.
+    if (std::strcmp(fn, "returnCancel") == 0) return menu::IsOpen() || input::Blocked();
     bool select = std::strcmp(fn, "returnSelection") == 0;
     if (!select && std::strcmp(fn, "onSelectionChanged") != 0) return false;
+    if (!select && g_quiet) return true;
     double d;
-    if (!a[2].Num(d)) return false;
+    if (n < 3 || !a[2].Num(d)) return false;
     int i = static_cast<int>(d);
     if (i == g_insertAt && select) {
-        logger::Info("Native menu: '{}' selected", kLabel);
+        logger::Info("Native menu: '{}' selected, opening the settings", kLabel);
+        RefreshRow(root, i);
+        menu::Open();
         return true;
     }
     // Highlighting our row reports the next one (Quit) so the game plays its cursor sound.
