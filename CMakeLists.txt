@@ -55,6 +55,7 @@ add_library(DS2Fix SHARED
     src/fixes/waypoint.cpp
     src/fixes/damagenumbers.cpp
     src/fixes/framelimiter.cpp
+    src/fixes/gamestate.cpp
     src/fixes/gametiming.cpp
     src/fixes/borderless.cpp
     src/fixes/introvideos.cpp
