@@ -1,7 +1,8 @@
 # Item special ability explanations
 
-Also here: dropping the comparison rows for properties only the equipped item has (section 6) and turning DS2Fix's
-menu scrolling off in the inventory grid (section 7).
+Also here: dropping the comparison rows for properties only the equipped item has (section 6), turning DS2Fix's
+menu scrolling off in the inventory grid (section 7), and, from the dumped inventory movie (section 8), the
+explanation in the panel itself, wheel scrolling of More Info and an equipped marker in the grid.
 
 Goal: when an item is highlighted in the inventory (and the other item screens), explain what its named
 **Special Ability** does (Bheithir's Fire, Midas Touch, Execution, ...). Only special abilities: regular stats
@@ -183,50 +184,64 @@ WeaponCombatEffectModifiers [...] }`.
   have no keyboard key **[L]**. Scrolling it with the wheel needs the description text field's path in the movie
   (set its `scroll` property), so it waits for the dump (section 8).
 
-## 8. Next: dump the inventory movie
+## 8. The inventory movie (dumped 2026-11-28)
 
-Needed for: the special ability text directly in the panel (no More Info), a clear equipped marker in the grid,
-and wheel scrolling of the More Info description. The user approved runtime-created clips / text fields positioned
-from measured clip bounds; all of that needs the movie's clip paths, which only a dump gives.
+Dump: `<dev>\re\swf2\CharacterMenu_Inventory.swf` (+ `SH_CLIK_Library.swf`, which holds the shared components),
+decompiled to `<dev>\re\as2\CharacterMenu_Inventory`. Movie layout **[C]**:
 
-Quickest way (no special build): the memory dumper `<dev>\re\dumpswf.py` reads every movie from the running
-game.
+- Root timeline frame 2 script; everything under `_root.m_PageMC`. The item panel is
+  `m_PageMC.m_ItemSelection` (sprite 134): `m_ItemHeader` (-37.7, 405.4), `m_ItemStat1..4` at x -34.7 and
+  `m_ItemStat5..8` at x 201.3, y 439.4 / 461.4 / 483.4 / 505.4 (two columns of four, class `SubHeader`: `text` =
+  label, `subText` = value, `indicatorType` = diff), `m_LevelRequirement`, `m_MoreInfoMC` (-48, 438),
+  `m_Inventory` (the grid, class `Inventory`), `m_PosssessedLevelUp`.
+- `CallbackItemDetails(rows)` fills `m_ItemStat1..8` from the rows array (so at most 8 rows show; rows 9-10 of the
+  builder are never visible) and hides the unused ones.
+- `OnInventoryItemChange` (grid `itemChanged`): sets the header from `name`, `m_MoreInfoMC.m_DescriptionText.text`
+  from `description`, then calls `getItemDetails` (-> details builder -> `CallbackItemDetails`).
+- More Info: CONTEXT2 key-up toggles `m_MoreInfoMC._visible`. `m_DescriptionText` is a `ScrollingTextBox`
+  (`m_Text` htmlText/autoSize/wordWrap, `m_BaseHeight`, `m_Scrollbar`); it scrolls on DPAD_DOWN / DPAD_UP input
+  only (gamepad), by moving `m_Text._y` within `[-(m_Text._height - m_BaseHeight), 0]` and setting
+  `m_Scrollbar.position`. The navigation bar hides the `dpad13` prompt on PC.
+- Grid slots: `m_Inventory.m_InventoryListRenderer<i>.m_Slot`, class `InventorySlot` (SH_CLIK_Library sprite 253):
+  `m_Frame` / `m_HL` / `m_Equipped` all `gotoAndStop(rarity + 2)` (the orange border of the equipped item is the
+  `m_Equipped` clip in the rarity colour, shown when `equipped` and `displayStates`), `m_New`, `m_CanEquip`, and
+  `m_TextField` at (11, 39): right-aligned `$MenuFontSmall` 18 px white, shows `data.text` (or `data.quantity`).
 
-1. Start the game normally (current DS2Fix is fine), load a save, open the menu (O) > Inventory.
-2. Highlight a weapon with a special ability, press **More Info**, leave the inventory open. Optionally also have
-   compared an item once (so the comparison layout is loaded).
-3. While the game stays on that screen, run:
-   `<dev>\re\venv\Scripts\python.exe <dev>\re\dumpswf.py <dev>\re\swf_inventory`
-   (files are named `GFX_<size>_<hash>.swf`).
-4. Find the inventory movie: the one containing `getItemDetails` / `CharacterMenu_Inventory`, e.g.
-   `findstr /m getItemDetails <dev>\re\swf_inventory\*.swf`.
-5. Decompile its ActionScript with FFDec:
-   `<dev>\tools\ffdec\app\ffdec-cli.exe -export script <dev>\re\as\CharacterMenu_Inventory <file>`
-   (the other folders in `<dev>\re\as` were made the same way).
+What DS2Fix does with it (all on the game thread, from the draw listener `hud::AddDrawListener`, only while the
+inventory window is in front and only for the movie that has `_root.m_PageMC.m_ItemSelection.m_MoreInfoMC`, found by
+probing drawn movies; the found root is forgotten on every window switch, and drawing proves it is alive):
 
-Fallback: the research build (branch `research/map`, `src/research/swfdump.cpp`) dumps every movie file as the game
-opens it: build it, put its `dinput8.dll` in the game folder with an empty file `DS2Fix_dumpswf` next to the exe,
-open the inventory, quit; files are in `DS2Fix_swf\`. Restore the normal DS2Fix DLL afterwards.
-
-What to read in the movie: the item panel clip (property row clips and their text format, the description text
-field and its scroll bar, the More Info toggle), the grid item renderer (how `equipped`, `color`, `isNew` are drawn:
-the orange border), and the input handler for `UI_UPDOWN_SECONDARY`.
+1. **Wheel scrolls More Info**: while `m_MoreInfoMC._visible`, each wheel notch moves `m_Text._y` by a quarter of
+   `m_BaseHeight` (min 12 px) within the box's range and updates `m_Scrollbar.position` exactly as the component
+   does. menuscroll stays off in the inventory.
+2. **Ability text in the panel**: a text field `m_ItemSelection.ds2Ability` (createTextField, depth 16100):
+   multi-line, word wrap, `autoSize = "left"`, not selectable, `embedFonts` as the description's `m_Text`, and the
+   description's own TextFormat (`m_Text.getTextFormat()`, kept as `m_ItemSelection.ds2AbilityFmt`). Placement is
+   measured from the live clips: x / width = leftmost / rightmost edge of `m_ItemStat1..8`, top = bottom of the
+   lowest row + 6 px, bottom limit = bottom of `m_MoreInfoMC`. If the text is taller than the area, the font size
+   steps down (to 60 % at the least). Text = `<translated ability name>: <explanation>`, set from the details
+   builder hook on every highlight change. Visible only when the item has a special ability, the panel and row 1 are
+   visible, More Info is closed and the possessed level-up popup is not shown. All measurements are logged.
+3. **Equipped marker**: in the item list entry hook (inventory only), an entry with `equipped = true` and no
+   `quantity` / `text` gets `text = "E"`, which the slot shows in its corner text field (where stack counts go).
+   The movie's own border is unchanged.
 
 ## 9. To verify (in game)
 
-1. Where the panel shows `description` (confirmed: in the "More Info" view).
-2. Comparison: rows for properties only the equipped item has are gone; the highlighted item's rows keep their
-   arrows. Log: `ItemHelp: dropped N comparison rows ...`.
-3. Inventory: mouse wheel / W / S / right stick no longer move the grid; other menus still scroll. Log:
-   `ItemHelp: inventory window active (menu scrolling off there)`.
-4. Merchant, chronicle and tome item panels use the same builders: check they look right.
+1. Panel text: position under the rows, font matches the description, nothing cut, hidden for items without a
+   special ability and while More Info is open; follows mouse and keyboard / controller highlight changes. Log:
+   `ItemHelp: panel row i at ...`, `ability text area ...`, `panel text field created (font ...)`,
+   `panel text N px high at size S ...` (`DOES NOT FIT` if even 60 % was too big).
+2. More Info: the wheel scrolls the description and the scroll bar follows. Log: `More Info wheel: ...`.
+3. Grid: equipped items show "E" in the bottom-right corner. The overview page's category slots may show it too
+   (they show the equipped items).
+4. Comparison rows (confirmed working) and the More Info paragraph (confirmed) unchanged.
 
 ## 10. What the user should check in game
 
-- Inventory, More Info on an item with a special ability: description ends with the ability paragraph (works).
-- Compare a weapon with the equipped one: no more "Health Per Kill 0" / "Critical Damage 0%" red rows; rows like
-  "Damage 78-90" with arrows still there.
-- Inventory: the mouse wheel does nothing to the grid (W / S and the right stick neither). Other menus (options,
-  key bindings, quests) still scroll with the wheel.
-- Merchant (Vulgrim) panel: comparisons look right.
-- `DS2Fix.log`: `ItemHelp: installed (description on, comparison rows on, window tracking on)`.
+- Inventory, highlight a weapon with a special ability: the explanation shows under the property rows (no More
+  Info needed), complete, in the panel's font; moving to an item without one hides it; it follows mouse hover and
+  arrow keys / controller.
+- Press More Info: the explanation under the rows hides, the description shows; scroll it with the mouse wheel.
+- Grid: the equipped weapon / armour piece has a small "E" in its bottom-right corner.
+- Send `DS2Fix.log` (the `ItemHelp:` lines) so the placement can be tuned.
