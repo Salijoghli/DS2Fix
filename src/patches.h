@@ -243,7 +243,8 @@ inline constexpr PatchSpec kSkinLodDistance{
     "drawdistance.skinLod", "F3 0F 59 D2 F3 0F 58 C2 E8 ?? ?? ?? ?? 39 5F 68 76 1B 48 8B 4F 60", 8, 0x8DCE83, 0};
 // Cheats (src/fixes/cheats.cpp). Damage events: float damage at +0x28, attacker at +0x160 / +0x168. Characters keep
 // their stats at [this+0x3D0] (+0 health, +4 wrath, floats).
-// Player::applyDamage(this, DamageEvent*), vtable slot 0x2D8 of the player classes. Inline hook.
+// Player::applyDamage(this, DamageEvent*), vtable slot 0x2D8 of most player classes. Death's own class (vtable
+// 0x1415C4AC8) has its own slot 0x2D8 (0x1406D9858, Soul Splitter aware) that calls this one. Inline hook.
 inline constexpr PatchSpec kPlayerApplyDamage{
     "cheats.playerApplyDamage",
     "40 55 53 56 57 41 55 41 56 41 57 48 8B EC 48 83 EC 60 48 C7 45 E0 FE FF FF FF 0F 29 74 24 50 48 8B F2", 0,
@@ -272,7 +273,8 @@ inline constexpr PatchSpec kAddCurrency{
 inline constexpr PatchSpec kSellGoldReturn{
     "cheats.sellGoldReturn",
     "8B D0 0F AF D6 45 33 C0 49 8B CF E8 ?? ?? ?? ?? 44 89 A3 14 03 00 00 44 89 B3 18 03 00 00", 0x10, 0x250211, 0};
-// Player::addBonusSkillPoints(this, int) (script addBonusSkillPoints). Not hooked.
+// Player::addBonusSkillPoints(this, int) (script addBonusSkillPoints). Ignores `this`: adds to the player data
+// ([[game+0x1D0]+0x20]+0x10; +0x44 available, +0x48 total skill points; +0x30 is the gold). Not hooked.
 inline constexpr PatchSpec kAddSkillPoints{
     "cheats.addBonusSkillPoints",
     "48 89 5C 24 08 57 48 83 EC 20 48 8B 0D ?? ?? ?? ?? 8B FA 48 85 C9 75 0C E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 8D "
@@ -291,8 +293,10 @@ inline constexpr PatchSpec kAddHealth{
     "48 89 5C 24 08 57 48 83 EC 30 0F 29 74 24 20 0F 57 C0 0F 28 F1 41 8A F8 48 8B D9 0F 2F C6 76 11 48 8B 81 D0 03 00 "
     "00 F3 0F 58 30",
     0, 0x543380, 0};
-// Character::getPlayer (vtable slot 0x338 of non-player characters; ignores `this`): the player character. Not hooked.
-// (An identical copy of it exists; the bytes after its end tell them apart.)
+// Actor::getPlayer (script getPlayer, vtable slot 0x338 of non-player characters; ignores `this`): the player
+// character, from the game object (`mov rcx, [rip+X]` at +6, X = 0x141EEC2C0) -> current state -> vtable +0xD0. The HUD
+// and Player::isMainPlayer use the same call. Not hooked. (An identical copy of it exists; the bytes after its end
+// tell them apart.)
 inline constexpr PatchSpec kGetPlayer{
     "cheats.getPlayer",
     "40 53 48 83 EC 20 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 0C E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 8D 54 24 38 E8 ?? ?? "
@@ -304,11 +308,14 @@ inline constexpr PatchSpec kConsumableTake{
     "cheats.consumableTake",
     "48 8B 86 F0 03 00 00 01 18 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 2F 88 0D ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ??", 0,
     0x66795E, 0};
-// Consumable cooldown check (this) -> bool, used by both consumable can-use checks. Inline hook.
-inline constexpr PatchSpec kConsumableCooldown{
-    "cheats.consumableCooldown",
-    "48 89 5C 24 08 48 89 74 24 18 57 48 83 EC 20 48 8D 54 24 38 48 8B F1 E8 ?? ?? ?? ?? 48 8B 4C 24 38", 0,
-    0x6679CC, 0};
+// Creature::applyDamage (0x14057B8D4) asking whether the attacker ([event+0x160]) is a Player: attacker->getClass()
+// (vtable +8) -> isA(class, PlayerClass) (vtable +0x20). Hook offset = the `mov rdx, [rip+X]` loading the Player
+// class ("Player", parent "Character", registered at 0x140492FB0); X holds the class pointer. Not hooked.
+inline constexpr PatchSpec kPlayerClassRef{
+    "cheats.playerClassRef",
+    "49 8B 8E 60 01 00 00 48 85 C9 74 1E 48 8B 01 FF 50 08 4C 8B 00 48 8B 15 ?? ?? ?? ?? 48 8B C8 41 FF 50 20 84 C0 41 8A "
+    "DC",
+    0x15, 0x57B992, 0};
 // Key Bindings: CharacterMenu requestKeyRemapping(menu, movie, callbackName, row) (0x1401A843C), the script call
 // that opens the "press a key" prompt: stores the callback (+0x308, name +0x310) and the row (+0x330). The game
 // then feeds key presses to its remap handler (0x1401A8488) until it answers CallbackKeyRemapResponse. Inline hook.
@@ -335,6 +342,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
-                                 kAddHealth, kGetPlayer, kConsumableTake, kConsumableCooldown,
+                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef,
                                  kItemDetails};
 }  // namespace patches
