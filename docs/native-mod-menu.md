@@ -135,10 +135,14 @@ bypassing `OptionsMenu`.
    (`m_Renderer5.duplicateMovieClip("m_Renderer6", …)`, sets `_y`), registers it with
    `m_List.setUpRenderer(clip)` and `m_List.renderers.push(clip)`, and redraws (`invalidate` / `validateNow`). If
    that fails, the list scrolls instead. The log says which.
-6. Frame: with more than five rows the frame clip is scaled **evenly** (no stretching, the art keeps its
-   proportions) so its top edge stays at y 115 and its centre at x 628, and its bottom edge sits the vanilla 58.75 px
-   plus 8 px below the last row. For six rows: scale 1.117, frame x 260..995, y 115..546 (vanilla 299..957,
-   115..501). The clip is found with `m_PageMC.getInstanceAtDepth(-16381)` (timeline depth 3), checked by its aspect
+6. Frame: with more than five rows the frame clip is made **taller only**: x scale 1 (vanilla width and x), the top
+   edge stays at y 115 and the bottom edge moves down. The gap from the end of the last row to the frame's visible
+   bottom edge equals the gap above the first row: the title text field ends at y 225 and Resume starts at 256, so
+   31 px, plus about 11 px for the art's bottom border inside the bitmap (estimated from the screenshot of the
+   previous version). For six rows: last row ends at 479.5, frame y 115..521.5, y scale 1.053, x 299..957 (vanilla
+   115..501). History: the first version scaled evenly (1.117, wider frame) with the vanilla 58.75 px margin plus
+   8 px, which left a band of about 1.5 rows under Quit Game ("too much padding"). The clip is found with
+   `m_PageMC.getInstanceAtDepth(-16381)` (timeline depth 3), checked by its aspect
    ratio, kept in `m_PageMC.ds2fixFrame` and addressed by its instance name. Setting `_xscale` / `_yscale` / `_x` /
    `_y` from script detaches it from the timeline in GFx (as in Flash): no more timeline moves, **colour included**.
    ShowDialog arrives on frame 1, where the frame is at alpha 0, so the first version (scale values were right: the
@@ -150,9 +154,11 @@ bypassing `OptionsMenu`.
    `Constraints` follow the clip scale, so the rows would drift. Waiting for the intro to end needs a per-frame call
    into the movie, but nothing tells DS2Fix when the dialog movie is destroyed (pad Start resumes through script),
    so a tick could touch a freed movie. Only the even scale keeps the art undistorted: the frame
-   is one bitmap rectangle, so its bottom piece can't be moved on its own. (A split with two masked copies would work
-   only if the art's middle band is plain, which can't be checked without the texture.) Log line:
-   `Native menu: pause menu frame N px tall, bottom at Y, alpha A, visible V (scale S, R rows)`.
+   is one bitmap rectangle, so its bottom piece can't be moved on its own; a y scale around 1.05 doesn't visibly
+   stretch the border. (A split with two masked copies would work only if the art's middle band is plain, which
+   can't be checked without the texture.) If the gap still looks off, `kBottomBorder` in `native.cpp` is the one
+   number to tune. Log line: `Native menu: pause menu frame x …, y … (W x H px, scale x 1.000 y S), last row ends at
+   E, gap to the frame edge G (title gap 31 + border 11), alpha A, visible V, R rows`.
 
 Detection uses the Quit key. That list is the only genericselection list with it (the Save/Load chooser uses
 `$UI.LoadSave.*`). If the game ever passed already-translated text, nothing would be added, so it fails safe.
@@ -312,8 +318,9 @@ Desktop).
 ## 8. What to test
 
 1. In game, press Esc. The list reads Resume / Save / Options / Key Bindings / **Mod Settings** / Quit Game. All six
-   rows are inside the **visible** black frame, with some space under Quit Game; the frame is a bit larger than
-   before but not stretched, still centred on the rows. It no longer fades / zooms in when the menu opens (it just
+   rows are inside the **visible** black frame, which has the vanilla width and is only a little taller; the empty
+   space under Quit Game looks about the same as the space between the "Paused" title and Resume, and the border
+   doesn't look stretched. It no longer fades / zooms in when the menu opens (it just
    appears; the dark backdrop still fades).
 2. Move over every row with the keyboard (W/S, arrows), the mouse (hover and wheel) and a controller. Each row
    highlights and plays the cursor sound.
