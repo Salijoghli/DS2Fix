@@ -148,7 +148,7 @@ void KeepReleasesOnly(RAWINPUT* in) {
     }
 }
 
-UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT header) {
+UINT FilterRawInput(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT header) {
     UINT r = g_GetRawInputData(h, cmd, data, size, header);
     if (cmd != RID_INPUT || !data || r == static_cast<UINT>(-1)) return r;
     auto* in = static_cast<RAWINPUT*>(data);
@@ -196,6 +196,20 @@ UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, 
             k.VKey = 0xFF;
             k.MakeCode = 0;
         }
+    }
+    return r;
+}
+
+// A key hidden by VKey 0xFF must not reach the game at all: its raw input handler (0x140751B38) records a press of
+// whatever VKey the event has, 0xFF included, and the Key Bindings prompt takes the first press it gets, so a hidden
+// key (a modifier held for a combo, any key while the DS2Fix menu is open) bound the action to key 0xFF
+// ("Unknown_Key"). The handler acts only on Message WM_KEYDOWN / WM_KEYUP / WM_SYSKEYDOWN / WM_SYSKEYUP, so a
+// hidden key gets Message 0 and is skipped.
+UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT header) {
+    UINT r = FilterRawInput(h, cmd, data, size, header);
+    if (cmd == RID_INPUT && data && r != static_cast<UINT>(-1)) {
+        auto* in = static_cast<RAWINPUT*>(data);
+        if (in->header.dwType == RIM_TYPEKEYBOARD && in->data.keyboard.VKey >= 0xFF) in->data.keyboard.Message = 0;
     }
     return r;
 }
