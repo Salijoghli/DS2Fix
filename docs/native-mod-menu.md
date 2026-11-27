@@ -5,9 +5,10 @@ a screen built from the game's own Scaleform UI that lists DS2Fix's settings fro
 applies changes the way the F2 menu does. The F2 ImGui menu stays as the fallback.
 
 Status: step (a) is in `src/menu/native.cpp`. The entry is in the pause menu (confirmed in game: row, highlight,
-sounds, the other rows). Choosing it opens the F2 settings menu on top of the pause menu; Esc, F2 or pad B close it
-and you are back in the pause menu. The frame of the dialog is enlarged so six rows fit. Those two parts are not yet
-tested in game. The settings screen in the game's own UI (b) is not started.
+sounds, the other rows). Choosing it opens the F2 settings menu on top of the pause menu (confirmed in game); Esc, F2
+or pad B close it and you are back in the pause menu. The dialog frame is enlarged so six rows fit: the first try made
+the frame disappear (alpha, see 3(a) step 6), the fix is not yet tested in game. The settings screen in the game's own
+UI is not started; section 9 has the research for an Options-style page.
 
 Confidence tags: **[C]** confirmed (decompiled AS, disassembly or script bytecode strings), **[L]** likely,
 **[U]** unverified.
@@ -61,8 +62,10 @@ generic list dialog, and the pause menu is just one of its users. **[C]**
   - Depth 3: the **frame**, an unnamed clip of sprite 16 holding one shape: a single 658 x 386 px rectangle filled
     with a clipped bitmap from `ui_img_PopUp_texturesheet` (external image). No 9-slice pieces. Its registration point
     is its **bottom-left corner** (shape bounds x 0..658, y -386..0).
-  - `m_PageMC` frames 1-11 are an intro zoom of the frame (scale 1.18 at (235.8, 531.95) down to scale 1.0 at
-    (299, 501)), frame 11 runs `OnPageLoop` and stops, frames 18-22 zoom it back out. So the frame finally covers
+  - `m_PageMC` frames 1-11 are an intro of the frame: zoom from scale 1.18 at (235.8, 531.95) down to scale 1.0 at
+    (299, 501) **and a fade from alpha 0** (frame 1 places it with colour multiplier alpha 0/256, frames 2-9 raise it
+    174, 211, …, 255, frame 10 clears it). The dim at depth 1 fades from alpha 10/256 to 102/256. Frame 11 runs
+    `OnPageLoop` and stops; frames 18-22 zoom / fade it back out. So the frame finally covers
     x 299..957, y 115..501. The old note "reaches down to about y 532" was the first intro frame.
   - With five rows the last row (y 405) ends at about 442, 59 px above the frame's bottom edge. A sixth row at
     y 442.25 ends at about 480, on the frame's bottom border: the user's "Quit Game sits on the border".
@@ -137,11 +140,19 @@ bypassing `OptionsMenu`.
    plus 8 px below the last row. For six rows: scale 1.117, frame x 260..995, y 115..546 (vanilla 299..957,
    115..501). The clip is found with `m_PageMC.getInstanceAtDepth(-16381)` (timeline depth 3), checked by its aspect
    ratio, kept in `m_PageMC.ds2fixFrame` and addressed by its instance name. Setting `_xscale` / `_yscale` / `_x` /
-   `_y` from script detaches it from the timeline in GFx (as in Flash), so the frame no longer does the small intro
-   zoom; it shows at its final size while the dim fades in. Only the even scale keeps the art undistorted: the frame
+   `_y` from script detaches it from the timeline in GFx (as in Flash): no more timeline moves, **colour included**.
+   ShowDialog arrives on frame 1, where the frame is at alpha 0, so the first version (scale values were right: the
+   log said 431 px tall) left an invisible frame: user report "the frame is completely gone". DS2Fix now also sets
+   `_alpha = 100` and `_visible = true`, so the frame shows at its final size and opacity at once, without the short
+   fade / zoom, while the dim still fades in. The log line includes the alpha read back.
+   Alternatives looked at: scaling `m_PageMC` (which holds the frame) and counter-scaling the rows and title would
+   keep the timeline animation, but the CLIK rows reset `_width = __width` in `Button.draw()` and their text
+   `Constraints` follow the clip scale, so the rows would drift. Waiting for the intro to end needs a per-frame call
+   into the movie, but nothing tells DS2Fix when the dialog movie is destroyed (pad Start resumes through script),
+   so a tick could touch a freed movie. Only the even scale keeps the art undistorted: the frame
    is one bitmap rectangle, so its bottom piece can't be moved on its own. (A split with two masked copies would work
    only if the art's middle band is plain, which can't be checked without the texture.) Log line:
-   `Native menu: pause menu frame N px tall, bottom at Y (scale S, R rows)`.
+   `Native menu: pause menu frame N px tall, bottom at Y, alpha A, visible V (scale S, R rows)`.
 
 Detection uses the Quit key. That list is the only genericselection list with it (the Save/Load chooser uses
 `$UI.LoadSave.*`). If the game ever passed already-translated text, nothing would be added, so it fails safe.
@@ -301,8 +312,9 @@ Desktop).
 ## 8. What to test
 
 1. In game, press Esc. The list reads Resume / Save / Options / Key Bindings / **Mod Settings** / Quit Game. All six
-   rows are inside the frame, with some space under Quit Game; the frame is a bit larger than before but not
-   stretched, still centred on the rows. It no longer zooms in when the menu opens (it just appears).
+   rows are inside the **visible** black frame, with some space under Quit Game; the frame is a bit larger than
+   before but not stretched, still centred on the rows. It no longer fades / zooms in when the menu opens (it just
+   appears; the dark backdrop still fades).
 2. Move over every row with the keyboard (W/S, arrows), the mouse (hover and wheel) and a controller. Each row
    highlights and plays the cursor sound.
 3. Choose Mod Settings with Enter, with a mouse click and with A. The DS2Fix settings window opens over the pause
@@ -314,3 +326,95 @@ Desktop).
 5. Pause during an NPC conversation (fewer entries, five rows): the frame is the vanilla size.
 6. Press F2 during gameplay and close it with Esc: the pause menu must not open.
 7. Send `DS2Fix.log`: lines starting with `Native menu:` (including `pause menu frame …`) and `Menu:`.
+
+## 9. Research: a native page like the game's Options screen
+
+Wanted: Mod Settings opens a page that looks like Options: header "Options", sub-header ("Game Options"), a row of
+tab icons (controller / crosshair / sound / monitor), rows with a checkbox on the right (Invert Y Axis, Vibration),
+sliders (Aim Sensitivity), a choice slider (Difficulty "Normal"), bottom navigation "Space Toggle / Esc Back".
+DS2Fix tabs would be `settings::Groups()` (Graphics, Controls, Interface, General, Cheats) and the headings inside a
+tab `settings::SectionOf(group)`.
+
+### 9.1 The Options screen as the game builds it
+
+- **Window / movie.** Pause → Options pushes window `ui_inventory/charactermenu_optionsfrompausemenu`; from the
+  character menu tabs it is `ui_inventory/CharacterMenu_Options` (`SelectCategory "options"` → `swapWindow`). Both
+  derive from **`ui_inventory/charactermenu_optionsbase`** (scripts.obsp around 0x5143D4 and 0x51A5C6). Children:
+  `UIFlashControl` `Menu_BG`; **`UIFlashControl` `optionsFlash` with `FlashFile ui_inventory/CharacterMenu_Options`**;
+  `ui_core/SH_NavigationBar` (`NavigationBar`); and **`optionsmenubase`**, an instance of the C++ control
+  **`OptionsMenu`** (`mOptionsMenu`). **[C]**
+- **Rows come from script nodes, bound to the movie by ID.** `ui_inventory/optionsmenubase` has an `OptionNodes`
+  list: `optionnode_game_rumble, _inverty, _invertx, _damageindicators, _cameraautocenter, _aimsensitivity,
+  _autocollect, _playertracker, _ticker, _tutorials, _hints, _difficulty, optionnode_ui_subtitles, _maprotate,
+  _tutorials, optionnode_audio_musicvolume, _sfxvolume, _voicevolume, _dynamicrange, optionnode_video_vsync, _gamma,
+  _resolution, _shadowmap, _ssao, _aa`. Each node (`ui_inventory/optionnode_base`) has a `Name` (`"invertX"`,
+  `"aimSensitivity"`, `"rumble"`, …), a label and `getValue` / `setValue` / `getDefaultValue`, which read and write
+  `Game.getOptions().<Field>` (`InvertX`, `AimSpeedX`/`Y`, `Rumble`, `Gamma` through `getSliderValueRamped`, …).
+  **[C]**
+- **The movie side.** `OptionsMenu` is a `DSFlashFocusManager`. The exe registers a native AS function
+  **`addFocusItem`** next to the AS class name **`com.darksiders.focusmgmt.FocusItem`** (strings at 0x141674CE8):
+  clips of that class in the movie register themselves with the C++ focus manager. Options clips carry the members
+  **`PanelID`** (which tab page) and **`OptionsID`** (which node), and the C++ side makes an
+  **`OptionsToggleFocusItem`** (child clip `sliderToggle`), **`OptionsSliderFocusItem`** (`sliderInternal`) or
+  **`OptionsButtonFocusItem`** (`button`), plus `txtDescription` for the help line (strings at 0x14142E2C8).
+  **[C]** for the names, **[L]** for the wiring.
+  So **the rows, checkboxes, sliders and tab pages are laid out in the SWF**, one clip per game option, and the C++
+  focus manager finds them by ID. There is no data provider and no "add row" call.
+- **Values back to the game.** Focus items change the value in C++ and call the node's `setValue`; the window script
+  gets `updateOptions(optionName, value)` / `setOption`, plays `UI_options_value_confirm` / `UI_options_value_remove`,
+  and `commitOptions` writes the options on exit (`commitOptionsOnDeInit`). The window script also invokes into the
+  movie: `forceUpdate`, `revertDifficultySlider`, `setDifficultyConfirmationVisible(bool)`. Navigation bar buttons
+  are set with `SetNavigationButton(name, label)` (`$UI.Nav.Accept`, `$UI.Nav.Back`, `$UI.Nav.ScrollDescription`).
+  **[C]** names, **[L]** order.
+- **Tabs / header.** The category header (`SH_CategoryHeader`, dumped as `044_SH_CategoryHeader`) and the tab icons
+  are separate movies / clips; tab switching is a `DSCategoryFocusManager` (`catbuttons`, `tablockClips`, `pages`).
+  **[L]**
+
+**Dump needed:** `ui_inventory/CharacterMenu_Options` (not in `D:\dev\re\swf`). Use the research build
+(`research::swfdump`, branch `research/map`): create `DS2Fix_dumpswf` in the game folder, open Esc → Options in game,
+take the dump from the SWF dump folder, decompile it like the others. Without it, the clip names, row layout, how many
+rows a page holds, whether rows are exported symbols (attachable) and the tab-icon frames are unknown.
+
+### 9.2 Reusing it for DS2Fix
+
+The Options movie is the wrong shape for a generated list: every row is a hand-placed clip bound to one of the
+game's option nodes. Three ways, best first:
+
+1. **Reuse the Key Bindings movie instead (recommended to try first).** `ui_inventory/CharacterMenu_MoveList` (already
+   dumped: `041_CharacterMenu_MoveList`) is what Esc → Key Bindings shows. It has the same look family (header,
+   category text, row list, scroll bar, navigation bar) and is **data-provider driven over ExternalInterface**:
+   - `OnPageStart` asks `A parent getMoveListCategories ("this", "CallbackMoveListCategories")`; the game answers
+     by invoking `CallbackMoveListCategories(dataProvider)`. The page has five header tab clips `m_Header1..5`
+     (x 134 … 362, y 200) with left / right sub-category arrows (`m_SubCatLeftClip` / `m_SubCatRightClip`) and
+     `m_CategoryText`. Five tabs = DS2Fix's five groups.
+   - Choosing a tab asks `A parent getMoveList ("this", "CallbackMoveList", index)` → `CallbackMoveList(dp)` fills
+     the `ScrollingList` `m_List` (six visible rows `m_Item1..6`, 53 px apart, with `m_Scrollbar`). Each row
+     (`MoveListItemRenderer`) has a name field (`m_MoveNameText`, 388 px) and a value field (`m_MoveText`, 626 px).
+   - Accept on a row asks `requestKeyRemapping ("this", "CallbackKeyRemapResponse", index)`; Esc / Back calls
+     `A parent onExit`.
+   Plan: open it (as the pause menu's Key Bindings does: `clearOverlayWindow`, `pushWindow` of the key-binding
+   window) with a DS2Fix flag set, then in the ExternalInterface filter answer those calls ourselves for that
+   movie: drop the game's call and `Invoke` the named callback with our data. Categories = `Groups()`; rows =
+   settings of the tab with `SectionOf` headings as non-selectable label rows; value text = "On"/"Off", the choice,
+   the number with `format`, the key name. Accept toggles / steps (Left/Right read by DS2Fix like in plan (b)),
+   then re-send that row. Needs: creating AS objects / arrays for the data providers (`Object()` / `Array()` called
+   through `gfx::InvokeResult`, members set with `SetValue` / `SetString`, **[U]**, else a CreateObject binding),
+   and making sure the real key-binding script never runs on our page (the C++ / script side of the window would
+   still be alive: check what `onExit` and the window's own `onInit` do, and avoid `resetKeyBindings`). The icons
+   in `m_Header1..5` are the key-binding category icons; replacing them needs the clip's frames (check the dump).
+   No checkbox / slider look: values are text. **[L]**
+2. **Options movie with DS2Fix-driven focus items.** After the dump: if the row clips (toggle row, slider row) are
+   exported symbols, `attachMovie` them into a page clip at runtime, give them `PanelID` / `OptionsID` values that
+   no game node uses, and drive them from DS2Fix instead of `OptionsMenu`: the C++ focus manager would ignore or
+   mis-handle unknown IDs **[U]**, so DS2Fix would have to answer the focus items itself (hook
+   `OptionsMenu.setOption` / `updateOptions` for our IDs). This gives the real checkbox and slider look, but needs
+   RE of `DSFlashFocusManager` / `addFocusItem` and the dump. High effort, highest fidelity.
+3. **Plan (b) above**: reuse the genericselection dialog in place (list of groups, then "label: value" rows). Lowest
+   effort, plainest look.
+
+Mapping (any option): tab = `TabOf(group)` in `Groups()` order; inside a tab, a heading row whenever
+`SectionOf(group)` changes (the F2 menu does the same); Bool → checkbox / "On"/"Off"; Choice → choice slider /
+value text, Left/Right step; Float/Int → slider / number with `format`, step from the format or a new `step` field;
+Key → "press a key" capture like the F2 menu; Action → button row; restart-only settings marked "(restart)". Values go
+through the same read / write code as the F2 menu (move `LoadValues` / `Commit` into the registry first, plan (c)).
+Navigation bar: "Enter Toggle / Esc Back" through the page's own nav bar (`SetNavigationButton`).
