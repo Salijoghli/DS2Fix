@@ -155,6 +155,7 @@ std::vector<Setting> Build() {
         action(L"AddSkillPoint", "Add 1 skill point", AddSkillPoint);
         action(L"AddSkillPoints5", "Add 5 skill points", AddSkillPoints5);
         action(L"LevelUp", "Level up (+1)", LevelUp);
+        action(L"AddBoatmanCoins20", "Add 20 Boatman Coins", AddBoatmanCoins20);
     }
 
     // ---- Menu
