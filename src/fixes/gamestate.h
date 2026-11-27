@@ -1,0 +1,19 @@
+#pragma once
+
+namespace fixes::gamestate {
+// Is the player really in gameplay (in control of Death), or is a menu, NPC dialogue, cutscene or loading screen up?
+// Features that act on gameplay input (gear switching) ask InGameplay(); menu features (menu scrolling) ask InMenu().
+// Both are worked out once per frame on the game thread, from the game's own state; any thread may read them.
+void Install();  // before the features that ask (it registers its frame listener first)
+
+// From itemhelp's WindowManager hooks (game thread): the WindowManager, and the name a window object was looked up by.
+void NoteWindowManager(void* wm);
+void NoteWindowName(void* window, const char* name);
+
+bool InGameplay();
+// Paused (pause menu, character / inventory / options screens, radial menu), loading, out of the world (no HUD), or a
+// menu window in front (merchant, Vulgrim, trainer, tome, chronicle, ...). Not cutscenes / NPC dialogue.
+bool InMenu();
+// Game thread: why it's not gameplay ("paused", "menu window ui_vulgrim_menu/vendermenu", ...), "" in gameplay.
+const char* Reason();
+}  // namespace fixes::gamestate

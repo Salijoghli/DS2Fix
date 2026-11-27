@@ -9,6 +9,11 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   smoothing/acceleration in the game (nothing to remove). (2026-11-28)
 - [ ] **Inventory panel** (built, waiting for the user's test): wheel scrolls the More Info text; special
   ability explanation under the property rows without More Info; "E" in the corner of equipped grid slots. (2026-11-28)
+- [ ] **Gear switching in menus crash** (built on fix/gear-menu-crash, waiting for the user's test): the wheel
+  switched gear in Vulgrim's shop (not paused) and crashed on the freed HUD gear movie. Gear switching now only in
+  real gameplay (gamestate: paused / loading / no HUD / WindowManager menu window / cutscene or NPC dialogue camera);
+  the wheel and W / S scroll shop lists instead. Test: shop buy / sell with wheel and W / S, NPC dialogue,
+  inventory, gear switching in normal play; check the `GameState:` lines in the log. (2026-11-28)
 - [ ] **Book of the Dead cheat**: now grants only missing chapters from quest progress; user to confirm Vulgrim
   accepts chapter 4. Possible one-time cleanup of duplicate chapters (offered, not decided). (2026-11-28)
 
