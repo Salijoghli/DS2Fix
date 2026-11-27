@@ -614,6 +614,8 @@ bool Any() {
 
 int PromptSpare() { return g_promptSpare; }
 
+bool PromptOpen() { return g_recording; }
+
 namespace {
 // Replaces whole-word occurrences of name (up to max of them) with label. Returns the number replaced.
 int ReplaceWord(std::string& html, const std::string& name, const std::string& label, bool anyCase, int max) {

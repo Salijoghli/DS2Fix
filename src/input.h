@@ -26,7 +26,7 @@ void MouseTotal(long& x, long& y);
 long WheelTotal();
 // Filters run on every raw keyboard event before the game sees it (game window thread; up to 8, in the order they
 // were added; releases also while the DS2Fix menu is open). A filter can remap the key, or hide it by setting VKey
-// to 0xFF. The game reads RAWKEYBOARD.Message (key down / up) and VKey; a filter that turns a release into a press
+// to 0xFF (the game then doesn't see the event at all). The game reads RAWKEYBOARD.Message (key down / up) and VKey; a filter that turns a release into a press
 // must set Message too.
 void AddKeyFilter(void (*fn)(RAWKEYBOARD& k));
 // Optional filter run on every successful XInputGetState result before the game sees it (may clear buttons).
