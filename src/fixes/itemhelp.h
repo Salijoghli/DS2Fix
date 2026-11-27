@@ -1,5 +1,9 @@
 #pragma once
 
 namespace fixes::itemhelp {
-void Install();  // explains an item's special ability at the end of its description in the item info panels
+// Item info panels: explains an item's special ability at the end of its description, and drops the comparison
+// rows for properties only the compared (equipped) item has.
+void Install();
+// True while the inventory item grid is the active menu window (game thread).
+bool InventoryOpen();
 }
