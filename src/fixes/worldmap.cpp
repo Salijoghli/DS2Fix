@@ -129,7 +129,7 @@ void SendEnter(bool up) {
     in.type = INPUT_KEYBOARD;
     in.ki.wScan = 0x1C;  // Enter
     in.ki.dwFlags = KEYEVENTF_SCANCODE | (up ? KEYEVENTF_KEYUP : 0);
-    SendInput(1, &in, sizeof(INPUT));
+    input::Send(in);
 }
 
 // A click (press and release without dragging) glides the view center to the clicked point; a second click on the
@@ -139,7 +139,7 @@ void PollClick() {
     static double downX = 0, downY = 0, clickX = -100, clickY = -100;
     static ULONGLONG downAt = 0, clickAt = 0;
     void* movie = g_mapMovie;
-    bool down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) && input::IsGameActive();  // not clicks in other apps
+    bool down = input::KeyDown(VK_LBUTTON);  // not clicks in other apps
     double mx = 0, my = 0;
     bool have = movie && gfx::GetNumber(movie, "_root._xmouse", mx) && gfx::GetNumber(movie, "_root._ymouse", my);
     if (down && !wasDown) {
@@ -173,8 +173,6 @@ void PollClick() {
     wasDown = down;
 }
 
-bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) && input::IsGameActive(); }  // not typing in other apps
-
 // A right click (press and release without dragging) on the map places the waypoint at the clicked point, or
 // moves it there; a right click on the waypoint removes it.
 void PollRightClick() {
@@ -182,7 +180,7 @@ void PollRightClick() {
     static double downX = 0, downY = 0;
     static ULONGLONG downAt = 0;
     void* movie = g_mapMovie;
-    bool down = Down(VK_RBUTTON);
+    bool down = input::KeyDown(VK_RBUTTON);
     double mx = 0, my = 0;
     bool have = movie && gfx::GetNumber(movie, "_root._xmouse", mx) && gfx::GetNumber(movie, "_root._ymouse", my);
     if (down && !wasDown) {
@@ -262,10 +260,10 @@ void OnTick() {
         g_scale = std::clamp(s, kMinScale, kMaxScale);
     }
     float x = 0, y = 0;
-    if (Down('W') || Down(VK_UP)) y += 1;
-    if (Down('S') || Down(VK_DOWN)) y -= 1;
-    if (Down('D') || Down(VK_RIGHT)) x += 1;
-    if (Down('A') || Down(VK_LEFT)) x -= 1;
+    if (input::KeyDown('W') || input::KeyDown(VK_UP)) y += 1;
+    if (input::KeyDown('S') || input::KeyDown(VK_DOWN)) y -= 1;
+    if (input::KeyDown('D') || input::KeyDown(VK_RIGHT)) x += 1;
+    if (input::KeyDown('A') || input::KeyDown(VK_LEFT)) x -= 1;
     float width = g_view[2] - g_view[0];
     if ((x != 0 || y != 0) && width > 0) {
         g_glide = false;
