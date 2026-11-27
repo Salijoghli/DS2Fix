@@ -99,6 +99,17 @@ bool InvokeResult(void* root, const char* path, const Value* args, unsigned n, V
     return ok;
 }
 
+bool ForwardInvoke(void* root, const char* path, const Value* args, unsigned n) {
+    if (!g_invokeHook || !root) return false;
+    Value result;
+    bool outer = g_selfCall;
+    g_selfCall = false;
+    bool ok = g_invokeHook.call<bool>(root, path, &result, args, n);
+    g_selfCall = outer;
+    ReleaseValue(result);
+    return ok;
+}
+
 bool Invoke(void* root, const char* path, const Value* args, unsigned n) {
     Value result;
     bool ok = InvokeResult(root, path, args, n, result);
