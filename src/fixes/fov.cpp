@@ -46,7 +46,7 @@ void** RipGlobal(uintptr_t insn) {
     return reinterpret_cast<void**>(insn + 7 + disp);
 }
 
-bool IsCinematic(uintptr_t world) {
+bool IsCinematicImpl(uintptr_t world) {
     auto cam = *reinterpret_cast<uint8_t**>(world + 0x1D8);
     if (!cam) return false;
     void* state = *reinterpret_cast<void**>(cam + 0x180);
@@ -69,7 +69,7 @@ float __fastcall GetFovDetour(void* world) {
         logger::Info("FOV: game camera FOV {:.1f} deg, scaling x{:.2f}", f, g_scale);
 
     // Cutscenes always keep their original framing.
-    bool cine = IsCinematic(reinterpret_cast<uintptr_t>(world));
+    bool cine = IsCinematicImpl(reinterpret_cast<uintptr_t>(world));
     if (cine != g_inCinematic) {
         g_inCinematic = cine;
         logger::Write(cine ? "FOV: cinematic camera, FOV left unchanged" : "FOV: gameplay camera, scaling again");
@@ -84,6 +84,8 @@ void LoadSettings() {
 }  // namespace
 
 void Reload() { LoadSettings(); }
+
+bool IsCinematicCamera(uintptr_t world) { return world && IsCinematicImpl(world); }
 
 void Install() {
     // Always hooked (pass-through at Scale = 1.0) so the menu can change the FOV live.
