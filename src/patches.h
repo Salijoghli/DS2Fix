@@ -290,6 +290,31 @@ inline constexpr PatchSpec kAddBoatmanCoins{
     "cheats.addBoatmanCurrency",
     "40 53 48 83 EC 20 48 8B 81 18 0E 00 00 8B DA 01 50 30 48 8D 54 24 30 E8 ?? ?? ?? ?? 48 8B 08 01 99 BC 00 00 00", 0,
     0x6DAA14, 0};
+// Collectibles: Death's code creating a tarot card item and giving it to the player (0x1406D6E31):
+// `mov rcx, [registry]` (+0, class registry), findClass(registry, Name*, load) (call at +22),
+// class->createInstance (vtable +0x30), castToItem(Handle* out, Handle* in) (call at +64). Not hooked.
+inline constexpr PatchSpec kItemCreate{
+    "cheats.itemCreate",
+    "48 8B 0D ?? ?? ?? ?? 48 89 7C 24 20 41 B0 01 48 8D 15 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 0F 84 ?? ?? ?? ?? 4C 8B "
+    "08 45 33 C0 48 8D 95 B0 00 00 00 48 8B C8 41 FF 51 30 90 48 8B D0 48 8D 4D B8 E8 ?? ?? ?? ?? 90 48 8B 8D B0 00 00 00",
+    0, 0x6D6E31, 0};
+// The same function handing the new item to Inventory::addItem(inventory, Handle* item) (call at +30; the handle's
+// reference is consumed). Script `getInventory().addItem(...)` binds to the same function. Not hooked.
+inline constexpr PatchSpec kInventoryAdd{
+    "cheats.inventoryAdd",
+    "48 8B 45 B8 48 85 C0 74 1E 48 89 85 00 02 00 00 F0 FF 40 08 48 8D 95 00 02 00 00 49 8B CF E8 ?? ?? ?? ?? 48 8B 45 B8",
+    0, 0x6D6E9A, 0};
+// Blackroot's native stone count (0x1403E26A0): getInventory(player, Handle* out) (call at +7),
+// Name::Name(Name*, const char*, bool) (+0x4A), Inventory::getItemByName(inventory, Handle* out, Name*) (+0x5A),
+// Name::~Name (+0xB9). Not hooked.
+inline constexpr PatchSpec kInventoryFind{
+    "cheats.inventoryFind",
+    "48 8D 55 48 48 8B CB E8 ?? ?? ?? ?? 4C 8B 30 48 8B 4D 48 48 85 C9 74 19 41 8B C7 F0 0F C1 41 08 41 03 C7 75 0C 44 "
+    "89 69 08 48 8B 01 41 8B D4 FF 10 4D 85 F6 0F 84 ?? ?? ?? ?? 33 FF 45 33 C0 48 8D 15 ?? ?? ?? ?? 48 8D 4D B8 E8 ?? "
+    "?? ?? ?? 90 4C 8B C0 48 8D 55 58 49 8B CE E8 ?? ?? ?? ?? 90 48 8B D0 48 8D 4D 50 E8 ?? ?? ?? ?? 48 8B 30 48 8B 4D 50 "
+    "48 85 C9 74 1A 41 8B C7 F0 0F C1 41 08 41 03 C7 75 0D 44 89 69 08 48 8B 01 41 8B D4 FF 10 90 48 8B 4D 58 48 85 C9 "
+    "74 1A 41 8B C7 F0 0F C1 41 08 41 03 C7 75 0D 44 89 69 08 48 8B 01 41 8B D4 FF 10 90 48 8D 4D B8 E8 ?? ?? ?? ??",
+    0, 0x3E26A0, 0};
 inline constexpr PatchSpec kAddWrath{
     "cheats.addWrath",
     "48 89 5C 24 08 57 48 83 EC 30 0F 29 74 24 20 0F 57 C0 0F 28 F1 41 8A F8 48 8B D9 0F 2F C6 76 13 48 8B 81 D0 03 00 "
@@ -379,6 +404,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
-                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins,
+                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate};
 }  // namespace patches
