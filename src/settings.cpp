@@ -1,6 +1,7 @@
 #include "settings.h"
 
 #include <cstring>
+#include <string>
 
 #include "fixes/drawdistance.h"
 #include "fixes/cheats.h"
@@ -24,45 +25,45 @@ std::vector<Setting> Build() {
     auto add = [&](Setting x) { s.push_back(std::move(x)); };
 
     // ---- World map
-    add({"World Map", L"Waypoint", L"Color", "Waypoint colour", "Colour of the waypoint you place with a right click on the world map.",
+    add({"Interface/World map", L"Waypoint", L"Color", "Waypoint colour", "Colour of the waypoint you place with a right click on the world map.",
          K::Choice, 0, 0, 0, nullptr, L"Red",
          {L"Red", L"Orange", L"Yellow", L"Green", L"Cyan", L"Blue", L"Purple", L"Pink", L"White"}, false,
          fixes::waypoint::Reload});
 
     // ---- FOV
-    add({"Field of View", L"FOV", L"Scale", "Field of view", "1.0 = game default. 1.2 = 20% wider view.", K::Float, 1, 0.5f, 2.5f,
+    add({"Graphics/Camera", L"FOV", L"Scale", "Field of view", "1.0 = game default. 1.2 = 20% wider view.", K::Float, 1, 0.5f, 2.5f,
          "%.2f", nullptr, {}, false, fixes::fov::Reload});
 
     // ---- Graphics
-    add({"Graphics", L"Graphics", L"DrawDistance", "Draw distance",
+    add({"Graphics/Detail", L"Graphics", L"DrawDistance", "Draw distance",
          "1.0 = game default. 2.0 = objects fade out, disappear and switch to low detail twice as far away. "
          "Higher values cost performance.",
          K::Float, 1, 0.5f, 3.0f, "%.2f", nullptr, {}, false, fixes::drawdistance::Reload});
 
     // ---- Controls
-    add({"Controls", L"Gear", L"ScrollWheel", "Mouse wheel switches gear",
+    add({"Controls/Gear", L"Gear", L"ScrollWheel", "Mouse wheel switches gear",
          "Scroll during gameplay to step through your gear (the item middle click uses), in a loop.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::gearscroll::Reload});
     {
         const std::vector<const wchar_t*> pad = {L"None", L"DPadUp", L"DPadDown", L"DPadLeft", L"DPadRight", L"LB", L"RB", L"LeftStick", L"RightStick", L"Back", L"A", L"B", L"X", L"Y"};
-        add({"Controls", L"Gear", L"ControllerNext", "Controller: next gear",
+        add({"Controls/Gear", L"Gear", L"ControllerNext", "Controller: next gear",
              "Button that picks the next gear during gameplay (it does nothing else then; menus are unaffected).",
              K::Choice, 0, 0, 0, nullptr, L"DPadRight", pad, false, fixes::gearscroll::Reload});
-        add({"Controls", L"Gear", L"ControllerPrev", "Controller: previous gear",
+        add({"Controls/Gear", L"Gear", L"ControllerPrev", "Controller: previous gear",
              "Button that picks the previous gear during gameplay.", K::Choice, 0, 0, 0, nullptr, L"DPadLeft", pad,
              false, fixes::gearscroll::Reload});
     }
 
     // ---- HUD
-    add({"HUD", L"HUD", L"HideAll", "Hide the whole HUD", "Menus and important pop-ups stay visible.", K::Bool, 0, 0, 0, nullptr,
+    add({"Interface/HUD", L"HUD", L"HideAll", "Hide the whole HUD", "Menus and important pop-ups stay visible.", K::Bool, 0, 0, 0, nullptr,
          nullptr, {}, false, fixes::hud::Reload});
-    add({"HUD", L"HUD", L"ToggleKey", "Show/hide HUD key", "Shows or hides the whole HUD while playing.", K::Key, 0, 0, 0, nullptr,
+    add({"Interface/HUD", L"HUD", L"ToggleKey", "Show/hide HUD key", "Shows or hides the whole HUD while playing.", K::Key, 0, 0, 0, nullptr,
          L"H", {}, false, fixes::hud::Reload});
     for (auto [key, label] : {std::pair{L"HideMinimap", "Hide minimap"}, {L"HideButtonPrompts", "Hide button prompts"},
                               {L"HideBossHealth", "Hide boss health"}, {L"HideComboCounter", "Hide combo counter"},
                               {L"HideSouls", "Hide souls counter"}, {L"HideReticle", "Hide target reticle"},
                               {L"HideSplitterPrompt", "Hide Soul Splitter prompt"}})
-        add({"HUD", L"HUD", key, label, nullptr, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
+        add({"Interface/HUD", L"HUD", key, label, nullptr, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
 
     // ---- HUD layout (X/Y/Scale per part)
     struct Part {
@@ -74,74 +75,74 @@ std::vector<Setting> Build() {
                    Part{L"BossHealthX", L"BossHealthY", L"BossHealthScale", "Boss health"},
                    Part{L"ButtonPromptsX", L"ButtonPromptsY", L"ButtonPromptsScale", "Button prompts"},
                    Part{L"SoulsX", L"SoulsY", L"SoulsScale", "Souls counter"}}) {
-        add({"HUD Layout", L"HUDLayout", p.x, p.name, "Move right (+) or left (-).", K::Float, 0, -1280, 1280, "X %.0f", nullptr, {},
+        add({"Interface/HUD layout", L"HUDLayout", p.x, p.name, "Move right (+) or left (-).", K::Float, 0, -1280, 1280, "X %.0f", nullptr, {},
              false, fixes::hud::Reload});
-        add({"HUD Layout", L"HUDLayout", p.y, p.name, "Move down (+) or up (-).", K::Float, 0, -720, 720, "Y %.0f", nullptr, {}, false,
+        add({"Interface/HUD layout", L"HUDLayout", p.y, p.name, "Move down (+) or up (-).", K::Float, 0, -720, 720, "Y %.0f", nullptr, {}, false,
              fixes::hud::Reload});
-        add({"HUD Layout", L"HUDLayout", p.sc, p.name, "Size in percent.", K::Float, 100, 10, 400, "%.0f%%", nullptr, {}, false,
+        add({"Interface/HUD layout", L"HUDLayout", p.sc, p.name, "Size in percent.", K::Float, 100, 10, 400, "%.0f%%", nullptr, {}, false,
              fixes::hud::Reload});
     }
 
     // ---- Display
-    add({"Display", L"Borderless", L"Enabled", "Borderless fullscreen",
+    add({"Graphics/Display", L"Borderless", L"Enabled", "Borderless fullscreen",
          "Borderless window instead of exclusive fullscreen: instant Alt-Tab, overlays work.", K::Bool, 1, 0, 0, nullptr, nullptr, {},
          true});
-    add({"Display", L"FrameLimiter", L"MaxFps", "FPS cap (gameplay)",
+    add({"Graphics/Display", L"FrameLimiter", L"MaxFps", "FPS cap (gameplay)",
          "0 = no cap. Loading screens and pauses are always held at 60 to prevent the freeze.", K::Float, 0, 0, 360, "%.0f", nullptr,
          {}, false, fixes::framelimiter::Reload});
 
     // ---- Graphics
-    add({"Graphics", L"Lighting", L"StableLights", "Stop lights popping with the camera",
+    add({"Graphics/Detail", L"Lighting", L"StableLights", "Stop lights popping with the camera",
          "The game dims lights by where the camera points (their depth along the view, and their size on screen), so "
          "whole areas switch between lit and dark when you turn the camera. This keeps every light at full brightness.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::lightfade::Reload});
-    add({"Graphics", L"Shadows", L"Resolution", "Shadow resolution",
+    add({"Graphics/Detail", L"Shadows", L"Resolution", "Shadow resolution",
          "Size of the real-time shadow maps (point lights get half). Game = the game's own "
          "choice (4096 at the highest Shadow quality on most PCs). 8192 is sharper but uses about 3 GB more video "
          "memory. Overrides the in-game Shadow quality. Takes effect after restarting the game.",
          K::Choice, 0, 0, 0, nullptr, L"4096", {L"Game", L"2048", L"4096", L"8192"}, true});
     // ---- Graphics: post effects
-    add({"Graphics", L"PostFX", L"FilmGrain", "Film grain",
+    add({"Graphics/Effects", L"PostFX", L"FilmGrain", "Film grain",
          "Adds animated film grain over the picture (the game has none). 0 = off.", K::Float, 0, 0, 100, "%.0f%%",
          nullptr, {}, false, fixes::postfx::Reload});
-    add({"Graphics", L"PostFX", L"Sharpen", "Sharpen",
+    add({"Graphics/Effects", L"PostFX", L"Sharpen", "Sharpen",
          "Contrast-adaptive sharpening of the 3D picture (the game has none). 0 = off.", K::Float, 0, 0, 100, "%.0f%%",
          nullptr, {}, false, fixes::postfx::Reload});
-    add({"Graphics", L"PostFX", L"DepthOfField", "Depth of field strength",
+    add({"Graphics/Effects", L"PostFX", L"DepthOfField", "Depth of field strength",
          "Blur of distant (or near) areas. 1.0 = game default, 0 = always sharp.", K::Float, 1, 0, 2, "%.2f", nullptr,
          {}, false, fixes::postfx::Reload});
-    add({"Graphics", L"PostFX", L"Bloom", "Bloom strength", "Glow around bright light. 1.0 = game default, 0 = off.",
+    add({"Graphics/Effects", L"PostFX", L"Bloom", "Bloom strength", "Glow around bright light. 1.0 = game default, 0 = off.",
          K::Float, 1, 0, 3, "%.2f", nullptr, {}, false, fixes::postfx::Reload});
-    add({"Graphics", L"PostFX", L"ColorGrading", "Colour grading",
+    add({"Graphics/Effects", L"PostFX", L"ColorGrading", "Colour grading",
          "The colour tint each area applies to the picture. Off shows the unfiltered colours.", K::Bool, 1, 0, 0,
          nullptr, nullptr, {}, false, fixes::postfx::Reload});
-    add({"Graphics", L"PostFX", L"GodRays", "God rays", "Light shafts from the sun and bright lights.", K::Bool, 1, 0, 0,
+    add({"Graphics/Effects", L"PostFX", L"GodRays", "God rays", "Light shafts from the sun and bright lights.", K::Bool, 1, 0, 0,
          nullptr, nullptr, {}, false, fixes::postfx::Reload});
-    add({"Graphics", L"PostFX", L"HeatHaze", "Heat haze / distortion",
+    add({"Graphics/Effects", L"PostFX", L"HeatHaze", "Heat haze / distortion",
          "Shimmer and refraction effects (heat, fire, magic).", K::Bool, 1, 0, 0, nullptr, nullptr, {}, false,
          fixes::postfx::Reload});
     // ---- Inventory
-    add({"Inventory", L"ItemHelp", L"Stats", "Explain item stats",
+    add({"Interface/Inventory", L"ItemHelp", L"Stats", "Explain item stats",
          "In item info panels, adds a short line per property (Life Steal, Critical Chance, ...). Special abilities "
          "are always explained.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::itemhelp::Reload});
 
     // ---- Startup
-    add({"Startup", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,
+    add({"General/Startup", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,
          nullptr, nullptr, {}, true});
-    add({"Startup", L"IntroVideos", L"SkipRecap", "Skip story recap on load",
+    add({"General/Startup", L"IntroVideos", L"SkipRecap", "Skip story recap on load",
          "Skips the narrated \"story so far\" painting shown when a save loads; the normal loading screen shows instead.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::introvideos::Reload});
 
     // ---- Stability
-    add({"Stability", L"CrashLog", L"Enabled", "Crash log", "Writes the crash location and a dump if the game crashes.", K::Bool,
+    add({"General/Stability", L"CrashLog", L"Enabled", "Crash log", "Writes the crash location and a dump if the game crashes.", K::Bool,
          1, 0, 0, nullptr, nullptr, {}, true});
 
     // ---- Cheats
     {
         using namespace fixes::cheats;
         auto cheat = [&](const wchar_t* key, const char* label, const char* help) {
-            add({"Cheats", L"Cheats", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload});
+            add({"Cheats/Toggles", L"Cheats", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload});
         };
         cheat(L"GodMode", "God mode", "Death takes no damage.");
         cheat(L"InfiniteWrath", "Infinite wrath", "Wrath stays full.");
@@ -149,13 +150,13 @@ std::vector<Setting> Build() {
         cheat(L"OneHitKills", "One-hit kills", "Your hits kill enemies at once (bosses only with the option below).");
         cheat(L"OneHitKillsBosses", "One-hit kills: include bosses",
               "Also bosses. Scripted boss phases can behave oddly when skipped.");
-        add({"Cheats", L"Cheats", L"XpMultiplier", "XP multiplier", "1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
+        add({"Cheats/Multipliers", L"Cheats", L"XpMultiplier", "XP multiplier", "1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
              nullptr, {}, false, Reload});
-        add({"Cheats", L"Cheats", L"GoldMultiplier", "Gold multiplier",
+        add({"Cheats/Multipliers", L"Cheats", L"GoldMultiplier", "Gold multiplier",
              "Gold from pickups, loot and rewards (not from selling). 1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
              nullptr, {}, false, Reload});
         auto action = [&](const wchar_t* key, const char* label, void (*fn)()) {
-            add({"Cheats", L"Cheats", key, label, "Changes your save.", K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fn});
+            add({"Cheats/Give", L"Cheats", key, label, "Changes your save.", K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fn});
         };
         action(L"AddGold10k", "Add 10,000 gold", AddGold10k);
         action(L"AddGold100k", "Add 100,000 gold", AddGold100k);
@@ -165,7 +166,7 @@ std::vector<Setting> Build() {
     }
 
     // ---- Menu
-    add({"Menu", L"Menu", L"Key", "Open menu key", "Opens and closes this menu.", K::Key, 0, 0, 0, nullptr, L"F2", {}, false,
+    add({"Controls/DS2Fix menu", L"Menu", L"Key", "Open menu key", "Opens and closes this menu.", K::Key, 0, 0, 0, nullptr, L"F2", {}, false,
          menu::Reload});
     return s;
 }
@@ -176,13 +177,36 @@ const std::vector<Setting>& All() {
     return s;
 }
 
+std::string_view TabOf(const char* group) {
+    std::string_view g = group;
+    return g.substr(0, g.find('/'));
+}
+
+std::string_view SectionOf(const char* group) {
+    std::string_view g = group;
+    size_t slash = g.find('/');
+    return slash == g.npos ? std::string_view{} : g.substr(slash + 1);
+}
+
 std::vector<const char*> Groups() {
+    // Tabs in this order; any other tab follows in the order its settings were added.
+    static const std::vector<std::string> tabs = [] {
+        std::vector<std::string> t = {"Graphics", "Controls", "Interface", "General", "Cheats"};
+        for (auto& s : All()) {
+            std::string tab(TabOf(s.group));
+            bool seen = false;
+            for (auto& x : t) seen |= x == tab;
+            if (!seen) t.push_back(tab);
+        }
+        return t;
+    }();
     std::vector<const char*> g;
-    for (auto& s : All()) {
-        bool seen = false;
-        for (auto* x : g) seen |= std::strcmp(x, s.group) == 0;
-        if (!seen) g.push_back(s.group);
-    }
+    for (auto& t : tabs)
+        for (auto& s : All())
+            if (TabOf(s.group) == t) {
+                g.push_back(t.c_str());
+                break;
+            }
     return g;
 }
 }  // namespace settings
