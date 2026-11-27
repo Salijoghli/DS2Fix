@@ -69,6 +69,17 @@ inline constexpr PatchSpec kGameTick{
     "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 58 48 C7 45 E0 FE FF FF FF 48 8B D9 45 33 E4 EB 0B",
     0, 0x9E5A5C, 0};
 
+// Game timing: at the end of Game::Tick, the streaming manager (singleton 0x141EEC2D0) finishes queued resource
+// work until a deadline: `call 0x1409F10C8(mgr, edi ms)` with edi = max(5, 20 - ms spent in this tick), i.e. it
+// pads frames to ~20 ms (50 fps) while there is work. kStreamSlice = the `mov edx, edi` before that call
+// (edi = budget); kStreamSliceEnd = right after it (also reached when the slice is skipped).
+inline constexpr PatchSpec kStreamSlice{
+    "gametiming.streamSlice", "48 8B 0D ?? ?? ?? ?? 8B D7 E8 ?? ?? ?? ?? 48 8B 03 48 8B CB FF 90 B0 00 00 00", 7,
+    0x9E60EA, 0};
+inline constexpr PatchSpec kStreamSliceEnd{
+    "gametiming.streamSliceEnd", "48 8B 0D ?? ?? ?? ?? 8B D7 E8 ?? ?? ?? ?? 48 8B 03 48 8B CB FF 90 B0 00 00 00",
+    0x0E, 0x9E60F1, 0};
+
 // Intro videos: per-frame end check in the Bink video player, `if (bink->FrameNum >= bink->Frames) finish()`.
 // Hook at the load of the Bink handle; skip = the finish call (same path as a video ending by itself).
 inline constexpr PatchSpec kVideoEndCheck{
@@ -151,7 +162,7 @@ inline constexpr PatchSpec kGearFind{
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
-                                 kGameTick,       kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
+                                 kGameTick,       kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kHudUpdate, kUiManagerRef,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
