@@ -4,9 +4,9 @@ The one list of open work. Managed with the `todo` skill (`.claude/skills/todo/S
 finish items here, never in scattered notes. Dates are when the user asked for it.
 
 ## In progress
-- [ ] **Camera package** (agent, branch feat/camera): camera distance, height / side offset, auto-centering off,
-  aim camera change on/off + strength slider, camera shake slider, mouse smoothing check; all in Controls → Camera
-  with FOV. (2026-11-28)
+- [ ] **Camera package** (built, waiting for the user's test): Controls -> Camera with FOV, distance, height /
+  side offset, stop auto-centering (incl. wall climbing), aim camera on/off + strength, shake strength. Mouse has no
+  smoothing/acceleration in the game (nothing to remove). (2026-11-28)
 - [ ] **Inventory panel** (built, waiting for the user's test): wheel scrolls the More Info text; special
   ability explanation under the property rows without More Info; "E" in the corner of equipped grid slots. (2026-11-28)
 - [ ] **One-hit kills**: log shows "killed by the raised hit"; user still to confirm on tough enemies and bosses
