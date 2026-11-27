@@ -11,7 +11,12 @@ void OnRemapResponse();
 // whose spare key no action has any more.
 void OnKeyBindingsList();
 bool Any();
-// Replaces the game's name of each spare key that holds a combo (in a list row or the prompt's key text) with the
-// combo, e.g. "F13" -> "Shift + 1". Returns true if it changed anything.
+// Replaces the game's name of spare keys (in a list row or the prompt's key text) with the combo, e.g. "F13" ->
+// "Shift + 1". The game has no name for F13-F24 on most layouts and shows "Unlocalizable_Key" for each of them, so
+// the spare keys the text is known to show are passed in, in order: each replaces one such name (with its combo,
+// or "F13" if it has none). Spare names the game could spell are replaced wherever they appear. True if changed.
+bool RewriteKeyText(std::string& html, const int* spares, int count);
 bool RewriteKeyText(std::string& html);
+// Game thread: the spare key DS2Fix gave the current key prompt for a combo, 0 if the last key was a plain key.
+int PromptSpare();
 }  // namespace fixes::keycombos
