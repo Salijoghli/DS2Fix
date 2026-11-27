@@ -147,8 +147,6 @@ std::vector<Setting> Build() {
         cheat(L"GodMode", "God mode", "Death takes no damage.");
         cheat(L"InfiniteWrath", "Infinite wrath", "Wrath stays full.");
         cheat(L"InfinitePotions", "Infinite potions", "Using a potion (or any consumable) doesn't use it up.");
-        cheat(L"NoCooldowns", "No potion cooldown",
-              "Potions can be used again right away. (Wrath abilities have no cooldown in this game; they cost wrath.)");
         cheat(L"OneHitKills", "One-hit kills", "Your hits kill enemies at once (bosses only with the option below).");
         cheat(L"OneHitKillsBosses", "One-hit kills: include bosses",
               "Also bosses. Scripted boss phases can behave oddly when skipped.");
