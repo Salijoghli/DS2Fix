@@ -13,7 +13,6 @@
 #include "fixes/introvideos.h"
 #include "fixes/lightfade.h"
 #include "fixes/postfx.h"
-#include "fixes/itemhelp.h"
 #include "menu/menu.h"
 
 namespace settings {
@@ -121,12 +120,6 @@ std::vector<Setting> Build() {
     add({"Graphics/Effects", L"PostFX", L"HeatHaze", "Heat haze / distortion",
          "Shimmer and refraction effects (heat, fire, magic).", K::Bool, 1, 0, 0, nullptr, nullptr, {}, false,
          fixes::postfx::Reload});
-    // ---- Inventory
-    add({"Interface/Inventory", L"ItemHelp", L"Stats", "Explain item stats",
-         "In item info panels, adds a short line per property (Life Steal, Critical Chance, ...). Special abilities "
-         "are always explained.",
-         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::itemhelp::Reload});
-
     // ---- Startup
     add({"General/Startup", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,
          nullptr, nullptr, {}, true});
