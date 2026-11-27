@@ -49,6 +49,7 @@ $required = @(
     'GearScroll: installed',
     'MenuScroll: installed',
     'FOV: ',
+    'Camera: installed',
     'HUD: hooked at',
     'Shadows: hooked at',
     'Lighting: hooked at'
