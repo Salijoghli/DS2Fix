@@ -41,6 +41,10 @@ bool InstallExternal();  // hooks the ExternalInterface handler; safe to call mo
 void AddInvokeFilter(InvokeFilter fn);
 void AddExternalFilter(ExternalFilter fn);
 bool Invoke(void* root, const char* path, const Value* args, unsigned n);  // calls ActionScript; game thread only
+// Only from inside an ExternalFilter: makes another ExternalInterface call to the game for the same movie, as if the
+// movie had made it (not seen by the filters), e.g. ("A", {"Save", "loadContinueGame"}) runs that script function the
+// way the movies' own calls do. The return value goes to the movie and is lost. False if there is no call to borrow.
+bool CallGame(const char* method, Value* args, unsigned n);
 // For a filter that forwards the game's call itself: like Invoke, but calls the game makes into a movie while this
 // one runs (e.g. the CallbackMoveList that answers a getMoveList the movie makes meanwhile) still go through the
 // filters. Invoke hides them from the filters.

@@ -611,6 +611,14 @@ inline constexpr PatchSpec kSetSaveFlag{
     "48 33 C4 48 89 45 0F 49 8B F8",
     0, 0x2B34C4, 0};
 
+// Restart from checkpoint (src/menu/native.cpp): the native function behind script Save.loadContinueGame()
+// (this = the save manager): if the active save slot (0x1402B3F84, profile +0x50) holds a save and no load is under
+// way (+0x4D), it queues a load of that slot (+0x1E8 = slot, +0x1EC = 0) and returns true. Hooked only to log the call
+// and see its result; it is reached through the script call, like the game's "Load Last Save" script module does.
+inline constexpr PatchSpec kLoadContinueGame{
+    "restart.loadContinueGame",
+    "40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 48 63 D0 4C 8D 04 52 4D 03 C0 42 80 7C C3 78 01", 0, 0x2B1374, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kFocusSuspend,   kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
@@ -628,5 +636,5 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
-                                 kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag};
+                                 kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame};
 }  // namespace patches
