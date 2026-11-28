@@ -29,7 +29,11 @@
   -Baseline lets the game suspend itself on focus loss as it did before the fix (flag file content "baseline"), to
   show what the test measures without it. Expected result then: the world stops in the background.
 
-  Exit codes: 0 = PASS, 1 = FAIL, 3 = the game was already running (nothing done).
+  -Attach runs the checks as one section of a longer session: the game is already running in gameplay with the probe
+  on (DS2Fix_bgtest flag file at launch), and the caller backs up, installs, closes and restores. Nothing is launched,
+  closed, copied or restored, and the report goes to buildgtesteport.txt as usual.
+
+  Exit codes: 0 = PASS, 1 = FAIL, 3 = the game was already running (nothing done; not with -Attach).
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tools\bgtest.ps1 -Install
@@ -38,7 +42,8 @@ param(
     [string]$GameDir = 'D:\steam\steamapps\common\Darksiders II Deathinitive Edition',
     [string]$SaveDir = 'D:\steam\userdata\223282310\388410\remote',
     [switch]$Install,
-    [switch]$Baseline
+    [switch]$Baseline,
+    [switch]$Attach
 )
 
 $ErrorActionPreference = 'Stop'
@@ -199,7 +204,11 @@ function Note([string]$text) { $results.Add("NOTE  $text") }
 function Rate($a, $b) { $wall = $b.t - $a.t; if ($wall -le 0) { 0 } else { ($b.sim - $a.sim) / $wall } }
 function Span($a, $b, $what) { '{0}: {1:N1} s wall, {2:N2} s simulated ({3:P0}), {4} world frames, {5} frames, {6} presents, pause {7}->{8}' -f $what, ($b.t - $a.t), ($b.sim - $a.sim), (Rate $a $b), ($b.world - $a.world), ($b.frames - $a.frames), ($b.presents - $a.presents), $a.pause, $b.pause }
 
-if (Get-Game) { Write-Host 'The game is running; close it first.'; exit 3 }
+if ($Attach) {
+    if (-not (Get-Game)) { Write-Host 'The game is not running (-Attach needs a running session).'; exit 1 }
+    $Install = $false
+    $keep = @()
+} elseif (Get-Game) { Write-Host 'The game is running; close it first.'; exit 3 }
 
 # Back up what the run changes, with checksums.
 $backups = @{}
@@ -217,9 +226,11 @@ try {
         Copy-Item $build (Join-Path $GameDir 'dinput8.dll') -Force
         Write-Host "installed $build"
     }
-    Set-Content -Path $flag -Value $(if ($Baseline) { 'baseline' } else { 'fix' }) -NoNewline -Encoding ascii
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $play -RequireFresh -Steps 'launch;waitlog:Menu: ready;ingame' | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "getting into the game did not work (play.ps1 exit $LASTEXITCODE)" }
+    if (-not $Attach) {
+        Set-Content -Path $flag -Value $(if ($Baseline) { 'baseline' } else { 'fix' }) -NoNewline -Encoding ascii
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $play -RequireFresh -Steps 'launch;waitlog:Menu: ready;ingame' | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "getting into the game did not work (play.ps1 exit $LASTEXITCODE)" }
+    }
     $game = Get-Game
     $gh = $game.MainWindowHandle
     if (-not ((Read-Log) -match 'BgTest: probe on')) { throw 'the probe is not running (no "BgTest: probe on" in DS2Fix.log)' }
@@ -336,8 +347,8 @@ $t = New-Object System.Windows.Forms.TextBox; $t.Multiline = $true; $t.Dock = 'F
 } finally {
     if ($helper -and -not $helper.HasExited) { Stop-Process -Id $helper.Id -Force -ErrorAction SilentlyContinue }
     foreach ($k in 'W', 'S', 'Space', 'Escape') { try { Key-Up $k } catch { } }
-    if (Get-Game) { & powershell -NoProfile -ExecutionPolicy Bypass -File $play -Steps 'close' | Out-Null }
-    if (Test-Path $flag -PathType Leaf) { Remove-Item $flag -Force }
+    if ((Get-Game) -and -not $Attach) { & powershell -NoProfile -ExecutionPolicy Bypass -File $play -Steps 'close' | Out-Null }
+    if ((Test-Path $flag -PathType Leaf) -and -not $Attach) { Remove-Item $flag -Force }
     if (Test-Path $log) { Copy-Item $log (Join-Path $outDir 'DS2Fix_bgtest.log') -Force }
     foreach ($f in $keep) {
         $b = "$f.bgtest-backup"
@@ -349,8 +360,10 @@ $t = New-Object System.Windows.Forms.TextBox; $t.Multiline = $true; $t.Dock = 'F
         }
     }
     $saveAfter = Get-Hash $save
-    $results.Add("SAVE $(if ($saveAfter -eq $saveHash) { 'unchanged' } else { 'CHANGED' }): $save (SHA-256 $saveAfter)")
-    if ($saveAfter -ne $saveHash) { $exit = 1 }
+    if (-not $Attach) {
+        $results.Add("SAVE $(if ($saveAfter -eq $saveHash) { 'unchanged' } else { 'CHANGED' }): $save (SHA-256 $saveAfter)")
+        if ($saveAfter -ne $saveHash) { $exit = 1 }
+    }
     $results.Add($(if ($exit -eq 0) { 'BGTEST PASSED' } else { 'BGTEST FAILED' }))
     $results | Set-Content (Join-Path $outDir 'report.txt')
     $results | ForEach-Object { Write-Host $_ }
