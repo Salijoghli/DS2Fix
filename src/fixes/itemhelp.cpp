@@ -24,8 +24,11 @@
 //
 // Comparison rows: when an item is compared with the equipped one, the item details builder (0x1402BE52C) first adds
 // a row per property of the highlighted item, then a row per property only the equipped item has, with value 0 and
-// a red "worse" arrow ("Health Per Kill 0", "Critical Damage 0%"). DS2Fix keeps only the rows whose label is one of
-// the highlighted item's own modifier labels, so real comparisons (Damage 78-90 with its arrow) stay.
+// a red "worse" arrow ("Health Per Kill 0", "Critical Damage 0%"). DS2Fix drops those: a row with value 0 and a worse
+// arrow goes unless it is one of the highlighted item's own modifier rows. Labels are counted, not just matched:
+// several properties share a label ("Special Ability:"), so an item with one special ability compared with an
+// equipped item that has two showed "Special Ability: 0" for the second (each own label covers one row, and the
+// item's own rows come first). Real comparisons (Damage 78-90 with its arrow) stay.
 //
 // Inventory panel (from the decompiled movie, docs section 9): the explanation is also shown in the item panel itself,
 // in a text field DS2Fix creates under the property rows (createTextField on m_ItemSelection, the More Info
@@ -705,8 +708,12 @@ void DropForeignRows(const char* item, Value* arr, void* root) {
         if (GetElement(*arr, i, row) && (row.type & 0x8F) >= 8) {
             std::string name = MemberString(row, "name");
             if (!name.empty()) {
-                bool own = false;
-                for (int k = 0; k < nl && !own; ++k) own = labels[k] == name;
+                bool own = false;  // an own label not used up by an earlier row
+                for (int k = 0; k < nl && !own; ++k)
+                    if (labels[k] == name) {
+                        own = true;
+                        labels[k].clear();  // used: a second row with this label isn't the item's own
+                    }
                 // The second loop's rows: a label the item has no modifier for, value 0, worse arrow. Base rows such
                 // as Damage / Defense also have no modifier label of the item, but a real value: they stay.
                 if (!own && IsZeroValue(MemberString(row, "value")) && Diff(row) < 0) {
