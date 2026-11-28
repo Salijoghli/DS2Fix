@@ -5,7 +5,7 @@
 .DESCRIPTION
   Creates the DS2Fix_gfxtest flag file, starts the game with tools\play.ps1 (launch; Menu: ready; ingame), waits for
   the DLL's "GfxTest: done" log line, closes the game and prints DS2Fix_gfxtest.txt. The DLL changes settings only in
-  memory (DS2Fix.ini is never written) and deletes the flag file itself. Captures: <game>\DS2Fix_gfxtest\*.bmp.
+  memory (DS2Fix.ini is never written) and deletes the flag file itself. Captures: <game>\DS2Fix_gfxtest_captures\*.bmp.
 
   -Install copies build\dinput8.dll into the game folder first (the game's current dinput8.dll is kept as
   dinput8.dll.gfxtest-backup and put back at the end unless -KeepBuild).
@@ -50,11 +50,11 @@ function Invoke-Run([string]$mode) {
     if (Get-Game) { throw 'the game is running; close it first' }
     Remove-Item $report -ErrorAction SilentlyContinue
     Set-Content -Path $flag -Value $mode -NoNewline -Encoding ascii
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $play -RequireFresh -Steps 'launch;waitlog:Menu: ready;ingame'
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $play -RequireFresh -Steps 'launch;waitlog:Menu: ready;ingame' | Out-Host
     $code = $LASTEXITCODE
     if ($code -ne 0) {
         & powershell -NoProfile -ExecutionPolicy Bypass -File $play -Steps 'close' | Out-Null
-        Remove-Item $flag -ErrorAction SilentlyContinue
+        if (Test-Path $flag -PathType Leaf) { Remove-Item $flag -Force }
         throw "getting into the game did not work (play.ps1 exit $code)"
     }
     # The test itself waits for ~6 s of gameplay, then takes about a minute. Nothing is pressed meanwhile.
@@ -62,7 +62,7 @@ function Invoke-Run([string]$mode) {
     while ((Get-Date) -lt $deadline -and -not ((Read-Log) -match 'GfxTest: done') -and (Get-Game)) { Start-Sleep -Seconds 2 }
     $text = Read-Log
     & powershell -NoProfile -ExecutionPolicy Bypass -File $play -Steps 'close' | Out-Null
-    Remove-Item $flag -ErrorAction SilentlyContinue
+    if (Test-Path $flag -PathType Leaf) { Remove-Item $flag -Force }
     if (-not ($text -match 'GfxTest: done')) { throw 'the test never finished (no "GfxTest: done" in DS2Fix.log)' }
     return $text
 }
@@ -117,7 +117,7 @@ try {
             $sweep += "$res : $line"
             if ($line -notmatch '^STATE-ONLY') { $ok = $false }
             if ((Get-RunProblems $t).Count) { $ok = $false; $problems += Get-RunProblems $t }
-            $shotDir = Join-Path $GameDir 'DS2Fix_gfxtest'
+            $shotDir = Join-Path $GameDir 'DS2Fix_gfxtest_captures'
             $shot = Join-Path $shotDir '00_baseline.bmp'
             if (Test-Path $shot) { Copy-Item $shot (Join-Path $shotDir "shadows_$res.bmp") -Force }
         }
@@ -138,14 +138,14 @@ try {
     }
     Write-Host ''
     Write-Host ("Report: $report")
-    Write-Host ("Captures: " + (Join-Path $GameDir 'DS2Fix_gfxtest'))
+    Write-Host ("Captures: " + (Join-Path $GameDir 'DS2Fix_gfxtest_captures'))
     Write-Host ($(if ($ok) { 'GFXTEST PASSED' } else { 'GFXTEST FAILED' }))
     $exit = if ($ok) { 0 } else { 1 }
 } catch {
     Write-Host "GFXTEST FAILED: $($_.Exception.Message)"
     $exit = 1
 } finally {
-    Remove-Item $flag -ErrorAction SilentlyContinue
+    if (Test-Path $flag -PathType Leaf) { Remove-Item $flag -Force }
     if ($iniSaved) {
         if (Get-Game) { & powershell -NoProfile -ExecutionPolicy Bypass -File $play -Steps 'close' | Out-Null }
         Copy-Item $iniBackup $ini -Force

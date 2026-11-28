@@ -131,6 +131,74 @@ inline Diff Compare(const Image& a, const Image& b, int threshold = 12) {
     return d;
 }
 
+// Change from `base` to `value`, measured only where the picture was still: pixels whose largest channel difference
+// between `base` and `rest` (taken after `value`, with the setting back) is at most stableTol. Animated parts (the
+// character's idle animation, foliage, animated HUD icons) differ between base and rest and drop out, so a small,
+// local effect (a bloom halo, distant blur) stands out instead of drowning in that noise. stablePct is how much of the
+// picture was still: a low value means the scene moved, or the setting didn't come back.
+struct StableDiff {
+    float stablePct = 0;   // % of all pixels
+    float meanAbs = 0;     // mean |base - value| over stable pixels, all channels
+    float changedPct = 0;  // % of stable pixels whose largest channel difference exceeds changeTol
+    bool valid = false;
+};
+
+inline StableDiff CompareStable(const Image& base, const Image& value, const Image& rest, int stableTol = 6,
+                                int changeTol = 6) {
+    StableDiff d;
+    if (base.empty() || base.w != value.w || base.h != value.h || base.w != rest.w || base.h != rest.h) return d;
+    d.valid = true;
+    size_t n = static_cast<size_t>(base.w) * base.h, stable = 0, changed = 0;
+    uint64_t sum = 0;
+    for (size_t i = 0; i < n; ++i) {
+        int still = 0, diff = 0, s = 0;
+        for (int c = 0; c < 3; ++c) {
+            int b = base.rgb[i * 3 + c];
+            still = std::max(still, std::abs(b - static_cast<int>(rest.rgb[i * 3 + c])));
+            int v = std::abs(b - static_cast<int>(value.rgb[i * 3 + c]));
+            diff = std::max(diff, v);
+            s += v;
+        }
+        if (still > stableTol) continue;
+        ++stable;
+        sum += s;
+        if (diff > changeTol) ++changed;
+    }
+    d.stablePct = static_cast<float>(100.0 * stable / n);
+    if (stable) {
+        d.meanAbs = static_cast<float>(static_cast<double>(sum) / (stable * 3));
+        d.changedPct = static_cast<float>(100.0 * changed / stable);
+    }
+    return d;
+}
+
+// % of size x size blocks where the picture clearly changed from `base` to `value` while it stayed put from `base`
+// to `rest` (taken after `value`, with the setting back): mean |base - value| and mean |rest - value| both exceed
+// 2 * mean |base - rest| + t. Animated parts change in both directions and drop out; a local effect (a bloom halo, a
+// distant object fading out) fills whole blocks and stays. Partial blocks at the right / bottom edge are skipped.
+inline float BlockChangePct(const Image& base, const Image& value, const Image& rest, int size = 16, float t = 1.0f) {
+    if (base.empty() || base.w != value.w || base.h != value.h || base.w != rest.w || base.h != rest.h) return 0;
+    int bw = base.w / size, bh = base.h / size;
+    if (bw <= 0 || bh <= 0) return 0;
+    int changed = 0;
+    for (int by = 0; by < bh; ++by)
+        for (int bx = 0; bx < bw; ++bx) {
+            uint64_t bv = 0, rv = 0, br = 0;
+            for (int y = by * size; y < (by + 1) * size; ++y)
+                for (int x = bx * size; x < (bx + 1) * size; ++x)
+                    for (int c = 0; c < 3; ++c) {
+                        int b = base.px(x, y)[c], v = value.px(x, y)[c], r = rest.px(x, y)[c];
+                        bv += std::abs(b - v);
+                        rv += std::abs(r - v);
+                        br += std::abs(b - r);
+                    }
+            float n = static_cast<float>(size * size * 3);
+            float noise = 2 * (br / n) + t;
+            if (bv / n > noise && rv / n > noise) ++changed;
+        }
+    return 100.0f * changed / (bw * bh);
+}
+
 // Mean |4 * L(x,y) - L(left) - L(right) - L(up) - L(down)| / 4 over the interior: how much fine detail (edges, grain)
 // the picture has. Sharpening and film grain raise it; blur lowers it.
 inline float HighFreq(const Image& img) {
