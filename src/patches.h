@@ -74,10 +74,27 @@ inline constexpr PatchSpec kDmgSpawn{
     "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 28 FC FF FF 48 81 EC A0 04 00 00 48 C7 85 C0 00 00 00 FE FF FF "
     "FF 48 89 58 10 0F 29 70 B8",
     0, 0x2A1598, 0};
-// Damage numbers test only: `mov rcx, [rip+X]` loading Scaleform's global MemoryHeap (Memory::pGlobalHeap) in the
-// character factory. Its vtable: +0x78 GetAllocHeap(ptr), +0xA0 GetFootprint, +0xB0 GetUsedSpace; heap +0x60 = limit.
+// `mov rcx, [rip+X]` loading Scaleform's global MemoryHeap (Memory::pGlobalHeap) in the character factory. Not
+// hooked. MemoryHeap (HeapPT, vtable 0x1416785F8): +0x78 GetAllocHeap(ptr), +0xA0 GetFootprint, +0xA8
+// GetTotalFootprint, +0xB0 GetUsedSpace; fields +0x08/+0x10 sibling links, +0x60 limit, +0x70 arena, +0x88 child list
+// head, +0x98 CRITICAL_SECTION.
 inline constexpr PatchSpec kGfxGlobalHeap{
     "gfx.globalHeap", "48 8B 0D ?? ?? ?? ?? 48 8B 01 4C 8D 4D E0 41 B8 78 00 00 00 49 8B D7 FF 50 70", 0, 0xAC8777, 0};
+// DSMemoryArena acquire (0x14015EAFC), first use: right after it built the arena's Scaleform::SysAllocStatic over a
+// fixed block of game memory and before pGlobalHeap->CreateArena(id, sysAlloc). rbx = SysAllocStatic (or null),
+// rdi = DSMemoryArena ([+0x10] arena id), r14 = block, ebp = block size. Mid hook.
+inline constexpr PatchSpec kUiArenaCreate{
+    "uimemory.arenaCreate", "48 8B 0D ?? ?? ?? ?? 48 63 57 10 48 89 5F 20 48 8B 01 4C 8B C3 FF 50 08", 0, 0x15EBAF, 0};
+// Scaleform::SysAllocStatic::AddMemSegment(this, void* mem, size_t size) (up to 4 blocks per allocator). Not hooked.
+inline constexpr PatchSpec kSysAllocStaticAdd{
+    "uimemory.addMemSegment", "40 53 48 83 EC 20 48 8B 41 08 48 8B D9 48 8D 4A FF 48 03 C8 4C 8D 48 FF", 0, 0xA1B6F4,
+    0};
+// HudDamageIndicator destructor: `lea rax, [rip+X]` = its vtable. Not hooked; identifies the indicator the HUD
+// finds by its control id ([hud+0x1E4]).
+inline constexpr PatchSpec kDmgIndicatorVtbl{
+    "uimemory.indicatorVtbl",
+    "48 8D 05 ?? ?? ?? ?? 48 89 01 48 8D 05 ?? ?? ?? ?? 48 89 41 10 E8 ?? ?? ?? ?? 90 48 8D 8B F8 01 00 00", 0, 0x2A14EE,
+    0};
 
 // Frame limiter: Game::Tick(Game*) entry, called once per frame by the main loop (0x1409E4142). Inline hook.
 inline constexpr PatchSpec kGameTick{
@@ -524,7 +541,7 @@ inline constexpr PatchSpec kLocalize{
     0, 0xBAB90, 0};
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
-                                 kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap,
+                                 kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,

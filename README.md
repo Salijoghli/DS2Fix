@@ -29,7 +29,7 @@ while the game is closed; each setting is explained there.
 | High-FPS menu/loading freeze | Working | Loading screens and pause menus are always held at 60 FPS, so the game no longer hangs there on high-refresh monitors. Gameplay stays uncapped, or set your own cap with `[FrameLimiter] MaxFps`. |
 | High-FPS streaming stutter | Untested | Above about 100 FPS the game lets background loading stretch any frame to ~20 ms (50 FPS) while it streams in the world, which shows as stutter on high-refresh monitors. DS2Fix limits that work to the time of a normal frame instead (at 60 FPS and below nothing changes) and sets the Windows timer to 1 ms precision. Unusually long frames are noted in `DS2Fix.log` (`GameTiming: long frame ...`), which helps track down hitches. Always on. |
 | World map zoom, pan and waypoint | Working | The full map has no zoom and shows too little at high resolutions. On the map, scroll the mouse wheel to zoom and use **W A S D** (or the arrow keys) to move around, click a spot to move the selection there (its name shows), and double-click a fast-travel point to travel there (same as Enter). **Right-click** a spot to place a waypoint: a red marker in the style of the quest markers, shown on the map and on the minimap (at the minimap's edge when it's farther away, pointing the way). Right-click elsewhere to move it, right-click the marker to remove it. The waypoint lasts until you remove it, go to another area, or quit the game. Always on. |
-| Damage numbers crash | Working | Fixes the crash with very high damage while the game's damage display is on (reproduced and fixed in game), and guards other unchecked steps in the damage numbers. Always on. |
+| Damage numbers crash | Working (UI memory part in testing) | Fixes the crash with very high damage while the game's damage display is on (reproduced and fixed in game), guards other unchecked steps in the damage numbers, and gives the HUD more memory for long fights. Always on. |
 | Borderless fullscreen | Working | A borderless window covering the screen instead of exclusive fullscreen: instant Alt-Tab, overlays work. `[Borderless]` |
 | Stable lighting | Untested | The game dims lights depending on where the camera points, with sudden jumps, so whole areas (cliffs, walls) switch between lit and dark when you turn the camera. This keeps every light at full brightness so the lighting stays put. `[Lighting]` |
 | Shadow resolution | Untested | Sets the size of the game's real-time shadow maps instead of leaving it to the Shadow quality option: 4096 by default (the game's own best), 8192 for sharper shadow edges on cards with 8 GB or more video memory. Shadows baked into the levels don't change. Needs a game restart. `[Shadows]` |
@@ -134,6 +134,29 @@ create and drop numbers far faster than Death's own attacks. DS2Fix hooks that p
 numbers draw from a clip budget (a number costs its digits + 2; burst of 35, refilled at 50 per second); while it
 is empty, new numbers are skipped, using the check's own exit. Normal combat stays under the budget.
 
+The budget alone wasn't enough (the crash came back after 51 minutes); the memory the HUD runs out of is the UI
+arena, see below.
+
 Developer test: an empty file `DS2Fix_dmgtest` in the game folder makes every damage event spawn 5 numbers (the
-game's per-frame cap), each showing 5 digits, and logs the HUD movie's Scaleform heap (footprint, peak, limit)
-twice a second while numbers spawn. With `nofix` in the file the spawn budget is off. Delete the file afterwards.
+game's per-frame cap), each showing 5 digits. With `nofix` in the file the spawn budget and the UI arena extension
+are off. Delete the file afterwards.
+
+## How the UI memory fix works
+
+Each Scaleform movie has its own heap (Scaleform HeapPT), and the game puts UI heaps in memory arenas
+(`DSMemoryArena`, created on first use at `0x14015EAFC`): a `Scaleform::SysAllocStatic` over one fixed block of
+game memory. The heap's own limit (`+0x60`) is soft: its limit handler (`0x140BA0C68`) collects garbage and raises
+the limit, then the allocation retries. Only the arena can really fail: when its block is used up, the segment
+allocation (`0x140ACE814`) returns null and the character factory crashes at `0x140BB5B64`. Both crash dumps show
+the failing heap: the HUD movie's (MovieView heap id 3, arena 1), at a limit of about 3.3 MB, after 9 and 51 minutes
+of play.
+
+DS2Fix hooks the arena's creation right after the game builds its `SysAllocStatic` (`0x14015EBAF`) and adds a 64 MB
+block of its own with `SysAllocStatic::AddMemSegment` (`0x140A1B6F4`, up to 4 blocks), the same call the
+constructor makes for the game's block. Windows only backs the pages Scaleform touches. The block is reused when the
+game recreates the arena.
+
+Telemetry: about once a second during HUD updates, DS2Fix reads the HUD heap's footprint and the total footprint of
+the heaps in its arena (pGlobalHeap's children, under its lock). It logs a `UIMemory:` line once a minute and
+whenever arena use crosses a new 10% step of the game's block size (above 100% is where the game would have
+crashed), with the live, created (`_root.damageNumberID`) and skipped damage-number counts.
