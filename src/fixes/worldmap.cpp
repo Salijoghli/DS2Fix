@@ -24,16 +24,22 @@
 // A right click on the map places a waypoint there (a red quest-style marker, see waypoint.cpp); a right click
 // elsewhere moves it, a right click on the marker removes it.
 //
-// The map legend (bottom right: Death, Primary Quest, ... Fast Travel) gets a "Waypoint" row under Fast Travel. The
-// legend is static content of _root.m_PageMC.m_MapPreview (ChronicleMenu_Quest sprite 102): unnamed text fields at
-// depths 1..7, 10, 11 ($UI.Chronicle.Quest.Map.Death ... $UI.FastTravel; $MenuFontSmall 18 px, #cccccc, right
-// aligned, scaled 86.4 %, 2 px drop shadow) and ONE clip at depth 8 showing all nine icons as a single strip of the
-// QuestScreen texture sheet. DS2Fix reaches them with getInstanceAtDepth and adds, in m_MapPreview:
-//   - ds2WpLabel: a text field with Fast Travel's size, scale, text format, font embedding and filters, one row
-//     spacing (the legend's average) below it;
-//   - ds2WpIcon: a duplicate of the icon strip moved down so its primary quest circle (the same gold marker the
-//     waypoint is drawn with) sits on the new row, masked (ds2WpMask) to that one icon and tinted with the waypoint
-//     colour's tint, like the marker on the map. The tint is re-applied whenever the colour setting changes.
+// The map legend (bottom right: Death, Primary Quest, ... Fast Travel) gets a "Waypoint" row after Secondary Quest.
+// The legend is static content of _root.m_PageMC.m_MapPreview (ChronicleMenu_Quest sprite 102): unnamed text fields
+// at depths 1..7, 10, 11 ($UI.Chronicle.Quest.Map.Death ... $UI.FastTravel; $MenuFontSmall 18 px, #cccccc, right
+// aligned, scaled 86.4 %, 2 px drop shadow) and ONE clip at depth 8 (sprite 89 at (1158.5, 446): shape 88, a
+// 27 x 209 px strip of the ui_Master_ink_frame texture sheet) showing all nine icons. DS2Fix reaches them with
+// getInstanceAtDepth (SWF depth - 16384) and, in m_MapPreview:
+//   - ds2WpLabel: a text field with Fast Travel's size, scale, text format, font embedding and filters, in Key's
+//     old place; Key .. Fast Travel labels move down one row spacing (the legend's average);
+//   - ds2WpIcon: a copy of the icon strip moved so its primary quest circle (the gold quest marker art the waypoint
+//     is drawn with) sits on the new row, masked (ds2WpMask) to that one icon and tinted with the waypoint colour
+//     (colour transform multipliers = the marker's MulColor; the marker multiplies its gold texture the same way).
+//     The tint is re-applied whenever the colour setting changes;
+//   - ds2LegendLow: a copy of the strip one row down, masked (ds2LowMask) to Key .. Fast Travel; the original strip
+//     is masked (ds2TopMask) to Death .. Secondary Quest.
+// duplicateMovieClip does not keep the source's position here (the first version's copy reported (0, 0) and its
+// icon never showed), so the copies are positioned explicitly from the strip's _x/_y.
 // The row is (re)built whenever the map movie is drawn without it (a new map screen), from the draw listener. The
 // dark column behind the icons is the screen's background right of the map, it already runs past the new row.
 
@@ -43,6 +49,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <string>
 
@@ -85,15 +92,20 @@ std::atomic<DWORD> g_gameThread{0};
 
 // Legend row (game thread).
 constexpr const char* kPreview = "_root.m_PageMC.m_MapPreview";
-constexpr int kDepthDeath = 1, kDepthPrimary = 2, kDepthIcons = 8, kDepthFastTravel = 11;  // SWF depths
-constexpr double kSwfDeathY = 400.3, kSwfPrimaryY = 423.15;  // from the SWF (m_MapPreview coordinates)
-constexpr double kSwfRowGap = 22.875;                         // average legend row spacing
+// Legend labels top to bottom (SWF depths): Death, Primary Quest, Secondary Quest, Key, Chest, Open Door, Locked
+// Door, Dust, Fast Travel. The Waypoint row goes in after Secondary Quest.
+constexpr int kLegendDepths[] = {1, 2, 3, 4, 5, 6, 7, 10, 11};
+constexpr int kLegendRows = 9, kRowPrimary = 1, kRowSecondary = 2, kRowFirstMoved = 3;
+constexpr int kDepthIcons = 8;                     // the icon strip (sprite 89)
+constexpr double kIconLeft = -4, kIconRight = 23;  // its shape's bounds (shape 88) around its origin
+constexpr double kIconTop = -53, kIconBottom = 156;
+constexpr double kSwfRowGap = 22.875;              // average legend row spacing
 constexpr const char* kLegendLabel = "Waypoint";  // the game has no string for it (no such $UI key)
 void* g_legendRoot = nullptr;  // movie the row state below belongs to
 bool g_legendFailed = false;   // building the row failed in g_legendRoot: not retried there
 bool g_legendOff = false;      // exception: legend row off for the session
 int g_legendTint = -1;         // waypoint colour applied to the icon
-bool g_loggedLegendTint = false;
+int g_loggedLegendTint = -1;  // colour last logged
 
 bool FullMap(const safetyhook::Context& ctx) { return reinterpret_cast<const uint8_t*>(ctx.rdi)[0x10] == 0; }
 
@@ -259,110 +271,193 @@ bool RefAtDepth(void* root, int depth, const char* var) {
     return ok;
 }
 
+// Draws a filled rectangle (m_MapPreview coordinates) into the empty clip m_MapPreview.<clip>, for use as a mask.
+void FillRect(void* root, const std::string& clip, double x0, double y0, double x1, double y1) {
+    gfx::Value fill[2] = {gfx::Value::Number(0xFFFFFF), gfx::Value::Number(100)};
+    gfx::Invoke(root, (clip + ".beginFill").c_str(), fill, 2);
+    double pts[5][2] = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}, {x0, y0}};
+    for (int i = 0; i < 5; ++i) {
+        gfx::Value xy[2] = {gfx::Value::Number(pts[i][0]), gfx::Value::Number(pts[i][1])};
+        gfx::Invoke(root, (clip + (i == 0 ? ".moveTo" : ".lineTo")).c_str(), xy, 2);
+    }
+    gfx::Invoke(root, (clip + ".endFill").c_str(), nullptr, 0);
+}
+
+bool SetMask(void* root, const char* clip, const char* mask) {
+    gfx::Value m;
+    bool ok = gfx::GetValue(root, Pv(mask).c_str(), m) && (m.type & 0x8F) >= 8 &&
+              gfx::Invoke(root, (Pv(clip) + ".setMask").c_str(), &m, 1);
+    gfx::ReleaseValue(m);
+    return ok;
+}
+
+void ClearMask(void* root, const char* clip) {
+    gfx::Value none;
+    none.type = 1;  // null
+    gfx::Invoke(root, (Pv(clip) + ".setMask").c_str(), &none, 1);
+}
+
+void RemoveClip(void* root, const char* clip) {
+    gfx::Invoke(root, (Pv(clip) + ".removeMovieClip").c_str(), nullptr, 0);
+}
+
+// Undoes a partly built row (the labels are only moved once everything else worked).
+void RemoveLegendRow(void* root) {
+    ClearMask(root, "ds2IconStrip");
+    for (auto c : {"ds2WpIcon", "ds2LegendLow", "ds2WpMask", "ds2LowMask", "ds2TopMask"}) RemoveClip(root, c);
+    gfx::Invoke(root, Pv("ds2WpLabel.removeTextField").c_str(), nullptr, 0);
+}
+
 bool BuildLegendRow(void* root) {
-    if (!RefAtDepth(root, kDepthFastTravel, "ds2FtText") || !RefAtDepth(root, kDepthIcons, "ds2IconStrip")) {
-        logger::Write("WorldMap: legend clips not found, no waypoint row");
+    // Legend labels top to bottom, and the icon strip.
+    double y[kLegendRows];
+    for (int i = 0; i < kLegendRows; ++i) {
+        char var[16];
+        std::snprintf(var, sizeof(var), "ds2Lbl%d", i);
+        if (!RefAtDepth(root, kLegendDepths[i], var) || !Num(root, Pv(var) + "._y", y[i])) {
+            logger::Info("WorldMap: legend label {} (SWF depth {}) not found, no waypoint row", i, kLegendDepths[i]);
+            return false;
+        }
+    }
+    if (!RefAtDepth(root, kDepthIcons, "ds2IconStrip")) {
+        logger::Write("WorldMap: legend icons not found, no waypoint row");
         return false;
     }
-    double ftX = 0, ftY = 0, ftW = 0, ftH = 0, ftScale = 0;
-    if (!Num(root, Pv("ds2FtText._x"), ftX) || !Num(root, Pv("ds2FtText._y"), ftY) ||
-        !Num(root, Pv("ds2FtText._width"), ftW) || !Num(root, Pv("ds2FtText._height"), ftH) ||
-        !Num(root, Pv("ds2FtText._xscale"), ftScale) || ftW <= 0 || ftH <= 0 || ftScale <= 0) {
+    const std::string ft = Pv("ds2Lbl8");  // Fast Travel: the model for the new label
+    double ftX = 0, ftW = 0, ftH = 0, ftScale = 0;
+    if (!Num(root, ft + "._x", ftX) || !Num(root, ft + "._width", ftW) || !Num(root, ft + "._height", ftH) ||
+        !Num(root, ft + "._xscale", ftScale) || ftW <= 0 || ftH <= 0 || ftScale <= 0) {
         logger::Write("WorldMap: legend Fast Travel text not readable, no waypoint row");
         return false;
     }
     double s = ftScale / 100;
-    double deathY = kSwfDeathY, primY = kSwfPrimaryY;
-    if (RefAtDepth(root, kDepthDeath, "ds2DeathText")) Num(root, Pv("ds2DeathText._y"), deathY);
-    if (RefAtDepth(root, kDepthPrimary, "ds2PrimText")) Num(root, Pv("ds2PrimText._y"), primY);
-    double gap = (ftY - deathY) / 8;  // nine rows
+    double gap = (y[kLegendRows - 1] - y[0]) / (kLegendRows - 1);
     if (!(gap > 10 && gap < 40)) gap = kSwfRowGap;
-    double rowY = ftY + gap;
-    double center = ftH / 2 - 2 * s;  // text centre below _y (a field's box starts 2 px above its text)
+    double c = ftH / 2;              // a row's centre below its label's _y (the top of the field's box)
+    double wpY = y[kRowFirstMoved];  // the Waypoint row takes Key's place; Key and the rows below move down
+    double sx = 0, sy = 0;
+    if (!Num(root, Pv("ds2IconStrip._x"), sx) || !Num(root, Pv("ds2IconStrip._y"), sy) || !std::isfinite(sx) ||
+        !std::isfinite(sy)) {
+        logger::Write("WorldMap: legend icon position not readable, no waypoint row");
+        return false;
+    }
 
     double depth = 0;
     gfx::Value d;
     if (gfx::InvokeResult(root, Pv("getNextHighestDepth").c_str(), nullptr, 0, d)) d.Num(depth);
     gfx::ReleaseValue(d);
-    if (depth <= 0) depth = 1000;
+    if (!(depth > 0 && depth < 1048000)) depth = 1000;
 
-    // Icon: the strip, moved so its primary quest circle is on the new row, masked to that circle.
+    // Icons: copies of the strip. The copy made by duplicateMovieClip came out at (0, 0) in game (not at the
+    // strip's place), so every copy is placed explicitly.
+    //   ds2WpIcon: moved so its primary quest circle (the marker's art) is on the Waypoint row;
+    //   ds2LegendLow: one row down, shows Key .. Fast Travel in their new places;
+    //   the original strip keeps Death .. Secondary Quest.
+    double wpDy = wpY - y[kRowPrimary];
     gfx::Value dup[2] = {gfx::Value::String("ds2WpIcon"), gfx::Value::Number(depth)};
     gfx::Invoke(root, Pv("ds2IconStrip.duplicateMovieClip").c_str(), dup, 2);
-    double ix = 0, iy = 0;
-    if (!Num(root, Pv("ds2WpIcon._x"), ix) || !Num(root, Pv("ds2WpIcon._y"), iy)) {
+    dup[0] = gfx::Value::String("ds2LegendLow");
+    dup[1] = gfx::Value::Number(depth + 1);
+    gfx::Invoke(root, Pv("ds2IconStrip.duplicateMovieClip").c_str(), dup, 2);
+    double copyX = 0, copyY = 0, lowY = 0;
+    if (!Num(root, Pv("ds2WpIcon._x"), copyX) || !Num(root, Pv("ds2LegendLow._y"), lowY)) {
         logger::Write("WorldMap: could not copy the legend icons, no waypoint row");
+        RemoveLegendRow(root);
         return false;
     }
-    double dy = rowY - primY;
-    gfx::SetNumber(root, Pv("ds2WpIcon._y").c_str(), iy + dy);
-    gfx::Value mk[2] = {gfx::Value::String("ds2WpMask"), gfx::Value::Number(depth + 1)};
-    gfx::Invoke(root, Pv("createEmptyMovieClip").c_str(), mk, 2);
-    std::string mask = Pv("ds2WpMask");
-    gfx::Value fill[2] = {gfx::Value::Number(0xFFFFFF), gfx::Value::Number(100)};
-    gfx::Invoke(root, (mask + ".beginFill").c_str(), fill, 2);
-    double x0 = ix - 10, x1 = ix + 34, y0 = rowY + center - gap / 2, y1 = rowY + center + gap / 2;
-    double pts[5][2] = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}, {x0, y0}};
-    for (int i = 0; i < 5; ++i) {
-        gfx::Value xy[2] = {gfx::Value::Number(pts[i][0]), gfx::Value::Number(pts[i][1])};
-        gfx::Invoke(root, (mask + (i == 0 ? ".moveTo" : ".lineTo")).c_str(), xy, 2);
-    }
-    gfx::Invoke(root, (mask + ".endFill").c_str(), nullptr, 0);
-    gfx::Value m;
-    bool masked = gfx::GetValue(root, mask.c_str(), m) && gfx::Invoke(root, Pv("ds2WpIcon.setMask").c_str(), &m, 1);
-    gfx::ReleaseValue(m);
-    if (!masked) {  // the whole strip would show: give up rather than draw a second legend column
-        logger::Write("WorldMap: could not mask the legend icon copy, no waypoint row");
-        gfx::Invoke(root, Pv("ds2WpIcon.removeMovieClip").c_str(), nullptr, 0);
-        gfx::Invoke(root, (mask + ".removeMovieClip").c_str(), nullptr, 0);
-        return false;
+    Num(root, Pv("ds2WpIcon._y"), copyY);
+    gfx::SetNumber(root, Pv("ds2WpIcon._x").c_str(), sx);
+    gfx::SetNumber(root, Pv("ds2WpIcon._y").c_str(), sy + wpDy);
+    gfx::SetNumber(root, Pv("ds2LegendLow._x").c_str(), sx);
+    gfx::SetNumber(root, Pv("ds2LegendLow._y").c_str(), sy + gap);
+    double wx = 0, wy = 0;
+    Num(root, Pv("ds2WpIcon._x"), wx);
+    Num(root, Pv("ds2WpIcon._y"), wy);
+    Num(root, Pv("ds2LegendLow._y"), lowY);
+
+    // Masks (m_MapPreview coordinates), split halfway between rows.
+    double x0 = sx + kIconLeft - 6, x1 = sx + kIconRight + 11;
+    double split = (y[kRowSecondary] + y[kRowFirstMoved]) / 2 + c;          // Secondary Quest | Key (old places)
+    double wpTop = std::max(split, wpY + c - (y[kRowPrimary] - y[0]) / 2);  // not into the Death icon above
+    double wpBottom = wpY + c + gap / 2;
+    double lowTop = std::max(wpBottom, split + gap);
+    double top = sy + kIconTop - 10, bottom = sy + kIconBottom + gap + 10;
+    const struct {
+        const char* mask;
+        const char* clip;
+        double y0, y1;
+    } masks[] = {{"ds2WpMask", "ds2WpIcon", wpTop, wpBottom},
+                 {"ds2LowMask", "ds2LegendLow", lowTop, bottom},
+                 {"ds2TopMask", "ds2IconStrip", top, split}};
+    for (int i = 0; i < 3; ++i) {
+        gfx::Value mk[2] = {gfx::Value::String(masks[i].mask), gfx::Value::Number(depth + 2 + i)};
+        gfx::Invoke(root, Pv("createEmptyMovieClip").c_str(), mk, 2);
+        FillRect(root, Pv(masks[i].mask), x0, masks[i].y0, x1, masks[i].y1);
+        if (!SetMask(root, masks[i].clip, masks[i].mask)) {  // a copy would show the whole strip: give up
+            logger::Info("WorldMap: could not mask the legend icons ({}), no waypoint row", masks[i].clip);
+            RemoveLegendRow(root);
+            return false;
+        }
     }
 
-    // Label: Fast Travel's field, one row down.
-    gfx::Value tf[6] = {gfx::Value::String("ds2WpLabel"), gfx::Value::Number(depth + 2), gfx::Value::Number(0),
+    // Label: Fast Travel's field on the Waypoint row. _x/_y of the game's fields are their box's top left (Fast
+    // Travel reads x 914.0; its SWF origin is 915.75 and its box starts 2 px * scale left of that), and a created
+    // field's box starts at its _x/_y, so the same values put the text in the same place.
+    gfx::Value tf[6] = {gfx::Value::String("ds2WpLabel"), gfx::Value::Number(depth + 5), gfx::Value::Number(0),
                         gfx::Value::Number(0), gfx::Value::Number(ftW / s), gfx::Value::Number(ftH / s)};
     gfx::Invoke(root, Pv("createTextField").c_str(), tf, 6);
     std::string label = Pv("ds2WpLabel");
     double probe = 0;
     if (!Num(root, label + "._x", probe)) {
         logger::Write("WorldMap: could not create the legend label, no waypoint row");
-        gfx::Invoke(root, Pv("ds2WpIcon.removeMovieClip").c_str(), nullptr, 0);
-        gfx::Invoke(root, (mask + ".removeMovieClip").c_str(), nullptr, 0);
+        RemoveLegendRow(root);
         return false;
     }
     gfx::SetNumber(root, (label + "._xscale").c_str(), ftScale);
     gfx::SetNumber(root, (label + "._yscale").c_str(), ftScale);
-    gfx::SetNumber(root, (label + "._x").c_str(), ftX - 2 * s);  // a created field's box starts at its origin
-    gfx::SetNumber(root, (label + "._y").c_str(), rowY - 2 * s);
+    gfx::SetNumber(root, (label + "._x").c_str(), ftX);
+    gfx::SetNumber(root, (label + "._y").c_str(), wpY);
     gfx::SetValue(root, (label + ".selectable").c_str(), gfx::Value::Bool(false));
     gfx::SetValue(root, (label + ".multiline").c_str(), gfx::Value::Bool(false));
     gfx::SetValue(root, (label + ".wordWrap").c_str(), gfx::Value::Bool(false));
     gfx::SetValue(root, (label + ".html").c_str(), gfx::Value::Bool(false));
     double embed = 1;
-    Num(root, Pv("ds2FtText.embedFonts"), embed);
+    Num(root, ft + ".embedFonts", embed);
     gfx::SetValue(root, (label + ".embedFonts").c_str(), gfx::Value::Bool(embed != 0));
     gfx::Value fmt;
     bool haveFmt =
-        gfx::InvokeResult(root, Pv("ds2FtText.getTextFormat").c_str(), nullptr, 0, fmt) && (fmt.type & 0x8F) >= 8;
+        gfx::InvokeResult(root, (ft + ".getTextFormat").c_str(), nullptr, 0, fmt) && (fmt.type & 0x8F) >= 8;
     if (haveFmt) gfx::Invoke(root, (label + ".setNewTextFormat").c_str(), &fmt, 1);
     gfx::SetString(root, (label + ".text").c_str(), kLegendLabel);
     if (haveFmt) gfx::Invoke(root, (label + ".setTextFormat").c_str(), &fmt, 1);
     gfx::ReleaseValue(fmt);
     gfx::Value filters;
-    if (gfx::GetValue(root, Pv("ds2FtText.filters").c_str(), filters) && (filters.type & 0x8F) >= 8)
+    if (gfx::GetValue(root, (ft + ".filters").c_str(), filters) && (filters.type & 0x8F) >= 8)
         gfx::SetValue(root, (label + ".filters").c_str(), filters);
     gfx::ReleaseValue(filters);
 
-    double lx = 0, ly = 0, lw = 0, lh = 0;
+    // Key .. Fast Travel labels one row down (their icons are in ds2LegendLow).
+    for (int i = kRowFirstMoved; i < kLegendRows; ++i) {
+        char path[32];
+        std::snprintf(path, sizeof(path), "ds2Lbl%d._y", i);
+        gfx::SetNumber(root, Pv(path).c_str(), y[i] + gap);
+    }
+
+    double lx = 0, ly = 0, ftY = 0, keyY = 0;
     Num(root, label + "._x", lx);
     Num(root, label + "._y", ly);
-    Num(root, label + "._width", lw);
-    Num(root, label + "._height", lh);
-    logger::Info("WorldMap: legend waypoint row added (Fast Travel text at ({:.1f}, {:.1f}) {:.1f} x {:.1f} scale "
-                 "{:.1f} %; row spacing {:.2f}; label at ({:.1f}, {:.1f}) {:.1f} x {:.1f}, format {}, embedded {}; "
-                 "icon strip copy at ({:.1f}, {:.1f}) moved {:.1f}; depths {:.0f}..{:.0f})",
-                 ftX, ftY, ftW, ftH, ftScale, gap, lx, ly, lw, lh, haveFmt ? "copied" : "MISSING", embed != 0, ix,
-                 iy, dy, depth, depth + 2);
+    Num(root, ft + "._y", ftY);
+    Num(root, Pv("ds2Lbl3._y"), keyY);
+    logger::Info("WorldMap: legend waypoint row added after Secondary Quest (row spacing {:.2f}, scale {:.1f} %; "
+                 "label at ({:.1f}, {:.1f}), Fast Travel x {:.1f}, format {}, embedded {}; Key moved {:.1f} -> {:.1f}, "
+                 "Fast Travel {:.1f} -> {:.1f})",
+                 gap, ftScale, lx, ly, ftX, haveFmt ? "copied" : "MISSING", embed != 0, y[kRowFirstMoved], keyY,
+                 y[kLegendRows - 1], ftY);
+    logger::Info("WorldMap: legend icons: strip at ({:.1f}, {:.1f}); waypoint copy created at ({:.1f}, {:.1f}), "
+                 "placed at ({:.1f}, {:.1f}) (moved {:.1f}), mask y {:.1f}..{:.1f}; lower rows copy at y {:.1f}, mask "
+                 "y {:.1f}..{:.1f}; strip mask y {:.1f}..{:.1f}; mask x {:.1f}..{:.1f}; depths {:.0f}..{:.0f}",
+                 sx, sy, copyX, copyY, wx, wy, wpDy, wpTop, wpBottom, lowY, lowTop, bottom, top, split, x0, x1, depth,
+                 depth + 5);
     return true;
 }
 
@@ -408,9 +503,12 @@ void UpdateLegend(void* root) {
     if (tint == g_legendTint) return;
     g_legendTint = tint;
     bool ok = ApplyLegendTint(root);
-    if (!ok || !g_loggedLegendTint) {
-        g_loggedLegendTint = ok;
-        logger::Info("WorldMap: legend waypoint icon tint {}", ok ? "applied" : "FAILED (icon left gold)");
+    if (!ok || tint != g_loggedLegendTint) {  // once per colour (and every failure)
+        g_loggedLegendTint = ok ? tint : -1;
+        float rgb[3];
+        waypoint::TintRgb(rgb);
+        logger::Info("WorldMap: legend waypoint icon tint {} (multipliers {:.2f} {:.2f} {:.2f}, as the map marker)",
+                     ok ? "applied" : "FAILED (icon left gold)", rgb[0], rgb[1], rgb[2]);
     }
 }
 
