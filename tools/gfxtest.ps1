@@ -12,7 +12,8 @@
 
   -ShadowSweep also relaunches the game once per other shadow resolution (Game, 2048, 4096, 8192), since that setting
   needs a restart. For those launches only, [Shadows] Resolution in DS2Fix.ini is changed; the ini is backed up first
-  and restored byte for byte afterwards (also when the script is interrupted).
+  and restored byte for byte afterwards (also when the script is interrupted). Each adds shadows_<res>.bmp (and a
+  native-resolution _crop) to the captures, taken from the same spot, for comparing the shadows by eye.
 
   Exit codes: 0 = PASS, 1 = FAIL (or no report), 3 = the game was already running (nothing done).
 
@@ -117,9 +118,6 @@ try {
             $sweep += "$res : $line"
             if ($line -notmatch '^STATE-ONLY') { $ok = $false }
             if ((Get-RunProblems $t).Count) { $ok = $false; $problems += Get-RunProblems $t }
-            $shotDir = Join-Path $GameDir 'DS2Fix_gfxtest_captures'
-            $shot = Join-Path $shotDir '00_baseline.bmp'
-            if (Test-Path $shot) { Copy-Item $shot (Join-Path $shotDir "shadows_$res.bmp") -Force }
         }
         # The main report was overwritten by the sweep launches: put it back.
         Set-Content -Path $report -Value $main -NoNewline
