@@ -4,6 +4,8 @@ The one list of open work. Managed with the `todo` skill (`.claude/skills/todo/S
 finish items here, never in scattered notes. Dates are when the user asked for it.
 
 ## In progress
+- [ ] **Graphics test, camera-dependent settings** (agent working, automated): depth of field, god rays, heat haze and
+  StableLights verified from the picture, not only module state. (2026-11-28)
 - [ ] **Pause menu frame** (built, waiting for the user's test): shrinks when the game drops rows (no Save during a locked fight): the bottom gap stays the
   same as with all rows. Today FitFrame (src/menu/native.cpp) only makes the frame taller. (2026-11-28)
 
@@ -59,7 +61,7 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   found in level data and lowered; collect more cases first. (2026-11-28)
 
 ## Done (recent)
-- [x] Graphics settings verified by the automated test (tools/gfxtest.ps1 -Install -ShadowSweep): 12 pass, 8 state-only (DoF, god rays, heat haze, StableLights need a moving camera / other scene). Sharpen fixed to run before the HUD. (2026-11-28)
+- [x] Graphics settings verified by the automated test (tools/gfxtest.ps1 -Install -ShadowSweep): 12 pass, 8 state-only (DoF, god rays, heat haze, StableLights still open, see In progress). Sharpen fixed to run before the HUD. (2026-11-28)
 - [x] Inventory panel (ability text in panel and More Info, Damage rows back) and gear switching only in gameplay (shop crash fixed) confirmed. (2026-11-28)
 - [x] Camera package (distance, height / side, no auto-center, aim camera + strength, shake) confirmed. (2026-11-28)
 - [x] Book of the Dead cheat completes the quest steps and opens "return to Vulgrim"; user's quest finished. (2026-11-28)
