@@ -35,7 +35,7 @@
 
 namespace fixes::shadows {
 namespace {
-SafetyHookMid g_hook, g_sunAnglesHook, g_sunFitHook;
+SafetyHookMid g_hook, g_sunAnglesHook, g_sunFitHook, g_fitDoneHook;
 
 // Sun probes (GetSunState). Written by the game / render thread, read by the self-test; a torn read only blurs one
 // sample, so plain atomics per value are enough.
@@ -56,6 +56,39 @@ void OnSunCascadeFit(SafetyHookContext& ctx) {
         for (int c = 0; c < 3; ++c) g_sunRows[r * 3 + c].store(m[r * 4 + c], std::memory_order_relaxed);
     g_sunFits.fetch_add(1, std::memory_order_relaxed);
 }
+// Fit results per cascade, copied after each fit; published as a whole set once the last cascade is done.
+std::mutex g_fitMutex;
+FitSnapshot g_fitWork{}, g_fitDone{};
+
+void OnSunCascadeFitDone(SafetyHookContext& ctx) {
+    const uintptr_t light = *reinterpret_cast<const uintptr_t*>(ctx.rsi);
+    const uintptr_t view = ctx.r14;
+    const int index = static_cast<int>(ctx.r15 & 0xFFFFFFFF);
+    const int count = *reinterpret_cast<const int*>(ctx.rbx + 0x2A0);
+    if (!light || !view || index < 0 || index >= 4) return;
+    auto f = [](uintptr_t a, int off) { return *reinterpret_cast<const float*>(a + off); };
+    CascadeFit& c = g_fitWork.c[index];
+    c.splitNear = f(light, 0x2D0);
+    c.splitFar = f(light, 0x2D4);
+    for (int r = 0; r < 3; ++r)
+        for (int k = 0; k < 3; ++k) c.rows[r][k] = f(light, 0x40 + r * 0x10 + k * 4);
+    for (int k = 0; k < 3; ++k) c.eye[k] = f(light, 0x70 + k * 4);
+    c.nearZ = f(light, 0xDC);
+    c.farZ = f(light, 0xE0);
+    c.width = f(light, 0xF0);
+    c.height = f(light, 0xF8);
+    if (index + 1 < std::min(count, 4)) return;
+    for (int r = 0; r < 4; ++r)
+        for (int k = 0; k < 3; ++k) g_fitWork.cam[r][k] = f(view, 0x30 + r * 0x10 + k * 4);
+    const float p00 = f(view, 0xB0), p11 = f(view, 0xC4);
+    g_fitWork.tanX = p00 != 0 ? 1.0f / p00 : 0;
+    g_fitWork.tanY = p11 != 0 ? 1.0f / p11 : 0;
+    g_fitWork.count = std::min(count, 4);
+    std::lock_guard lock(g_fitMutex);
+    g_fitWork.serial = g_fitDone.serial + 1;
+    g_fitDone = g_fitWork;
+}
+
 int g_size = 0;  // 0 = keep the game's size
 std::once_flag g_once;
 std::atomic<int> g_computed{0}, g_gameSize{0}, g_usedSize{0}, g_maxTex{0};  // for GetTestState
@@ -118,6 +151,7 @@ void DoInstall() {
     // Read-only probes for the graphics self-test (sun direction during a camera orbit).
     if (uintptr_t a = memory::Resolve(patches::kSunAngles)) g_sunAnglesHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnSunAngles);
     if (uintptr_t a = memory::Resolve(patches::kSunCascadeFit)) g_sunFitHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnSunCascadeFit);
+    if (uintptr_t a = memory::Resolve(patches::kSunCascadeFitDone)) g_fitDoneHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnSunCascadeFitDone);
 }
 }  // namespace
 
@@ -132,6 +166,12 @@ SunState GetSunState() {
     s.angle2 = g_sunA2.load(std::memory_order_relaxed);
     for (int i = 0; i < 9; ++i) s.rows[i / 3][i % 3] = g_sunRows[i].load(std::memory_order_relaxed);
     return s;
+}
+
+bool GetFitSnapshot(FitSnapshot& out) {
+    std::lock_guard lock(g_fitMutex);
+    out = g_fitDone;
+    return g_fitDone.serial != 0;
 }
 
 TestState GetTestState() {

@@ -261,3 +261,27 @@ TEST_CASE("BMP decode reads what encode writes") {
     CHECK(back.rgb == img.rgb);
     CHECK_FALSE(DecodeBmp({1, 2, 3}, back));
 }
+
+TEST_CASE("cascade coverage: a box round the slice covers it, a near plane cut into it or a narrow box doesn't") {
+    // Camera at the origin looking along +y (back = -y), z up; 90 deg across, 60-ish up.
+    ViewCamera v{{{1, 0, 0}, {0, 0, 1}, {0, -1, 0}, {0, 0, 0}}, 1.0f, 0.5f};
+    // Sun straight down: the shadow camera 5000 above, looking along -z; x / y of the box along world x / y.
+    ShadowBox b{{{1, 0, 0}, {0, 1, 0}, {0, 0, -1}}, {0, 500, 5000}, 4000, 6000, 1200, 1200};
+    // Slice 100..500: x within +-500, y 100..500 (box y: eye 500 +-600), z within +-250 (depth 4750..5250).
+    auto ok = CoverSlice(v, 100, 500, b);
+    CHECK(ok.outsidePct == 0.0f);
+    CHECK(ok.behindMax == 0.0f);
+    // Near plane 4900: everything above z = 100 is in front of it (toward the sun).
+    ShadowBox cut = b;
+    cut.nearZ = 4900;
+    auto c = CoverSlice(v, 100, 500, cut);
+    CHECK(c.outsidePct > 10.0f);
+    CHECK(c.depthPct == doctest::Approx(c.outsidePct));
+    CHECK(c.behindMax == doctest::Approx(150.0f).epsilon(0.01));
+    // Box only 600 wide: the slice's sides stick out.
+    ShadowBox narrow = b;
+    narrow.width = 600;
+    auto s = CoverSlice(v, 100, 500, narrow);
+    CHECK(s.outsidePct > 10.0f);
+    CHECK(s.depthPct == 0.0f);
+}

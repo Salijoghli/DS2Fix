@@ -35,6 +35,9 @@
 //     cascades. Main run: at every angle the near-black area of the user's wide-FOV frame against the game-FOV frame.
 //     -ShadowSweep launches: every angle saved, each resolution compared block by block with the Game launch at the
 //     same angle (dark blocks that appear only with the override fail).
+//     Every orbit (and -Cascades launches, which only orbit): the sun cascades as fitted against the rendered view,
+//     geometrically: the share of each cascade's view slice that lies outside its shadow box (see "sun cascades"
+//     below). tools/gfxtest.ps1 -Cascades runs it at the user's FOV and again at FOV x1.0.
 //
 // Not an image check, and said so in the report (STATE-ONLY): draw distance when nothing changed on screen, settings
 // that need a restart (borderless, shadow resolution: tools/gfxtest.ps1 -ShadowSweep relaunches once per
@@ -93,6 +96,9 @@ constexpr float kTurnSkyPitch = 30.0f;
 
 std::wstring g_dir, g_flag, g_outDir;  // g_outDir: DS2Fix_gfxtest_captures (the flag file has the plain name)
 bool g_shadowsOnly = false;  // flag file says "shadows": only the shadow-map state (a -ShadowSweep launch)
+// Flag file says "cascades" (tools/gfxtest.ps1 -Cascades): only the camera orbit with the sun cascade coverage check
+// (also sets g_shadowsOnly: no setting cases, nothing compared with a Game launch).
+bool g_cascadesOnly = false;
 // Flag file says "bisect" (tools/gfxtest.ps1 -Bisect): only the camera orbit, looking for the shadow black-out, then
 // the orbit again over the bad angles with one DS2Fix feature at a time back at the game's own behaviour.
 // "bisect-baseline": the first orbit only (a relaunch with a restart-only setting changed in DS2Fix.ini).
@@ -1399,6 +1405,91 @@ std::string SunSeries() {
 
 constexpr float kSunLockedSpread = 10.0f;  // light rows turning more than this over an orbit: the sun follows the camera
 
+// ---- sun cascades against the rendered view (every orbit)
+//
+// What shows as shadows coming and going on world-fixed terrain while the camera turns: each sun cascade is an
+// orthographic shadow camera fitted to a slice of the view, and the parts of the slice outside its box are shaded
+// wrongly (no shadow, or a black area cut by the box's straight edge). At every orbit angle the cascades as the game
+// last fitted them (shadows::GetFitSnapshot: box, depth range, split distances) are checked against the view as it
+// is rendered (camera matrix and the projection's FOV): the share of each slice's sample points outside its box
+// (gfxmetrics::CoverSlice). The image checks above look for near-black blocks and miss a cascade that leaves
+// terrain lit; this one doesn't depend on what the scene looks like.
+constexpr float kCascadeMissFailPct = 0.5f;
+struct CascadeStats {
+    float worst = 0, worstDepth = 0, worstBehind = 0;
+    OrbitPose worstPose{};
+    float minNear = 1e30f, maxRadius = 0;
+};
+CascadeStats g_cascade[4];
+int g_cascadeCount = 0, g_cascadeAngles = 0;
+float g_cascadeFovDeg = 0;
+std::vector<float> g_cascadeSeries;  // worst cascade per angle (% outside)
+uint32_t g_cascadeSerial = 0;
+
+void SampleCascades(const OrbitPose& p) {
+    fixes::shadows::FitSnapshot s{};
+    if (!fixes::shadows::GetFitSnapshot(s) || s.serial == g_cascadeSerial || s.count <= 0) return;
+    g_cascadeSerial = s.serial;
+    ViewCamera v{};
+    std::memcpy(v.cam, s.cam, sizeof v.cam);
+    v.tanX = s.tanX;
+    v.tanY = s.tanY;
+    g_cascadeFovDeg = 2.0f * std::atan(s.tanY) * 57.29578f;
+    g_cascadeCount = std::max(g_cascadeCount, s.count);
+    ++g_cascadeAngles;
+    float angleWorst = 0;
+    for (int i = 0; i < s.count; ++i) {
+        const auto& c = s.c[i];
+        ShadowBox b{};
+        std::memcpy(b.rows, c.rows, sizeof b.rows);
+        std::memcpy(b.eye, c.eye, sizeof b.eye);
+        b.nearZ = c.nearZ;
+        b.farZ = c.farZ;
+        b.width = c.width;
+        b.height = c.height;
+        SliceCoverage cov = CoverSlice(v, c.splitNear, c.splitFar, b);
+        CascadeStats& st = g_cascade[i];
+        st.minNear = std::min(st.minNear, c.nearZ);
+        st.maxRadius = std::max(st.maxRadius, c.width * 0.5f);
+        st.worstBehind = std::max(st.worstBehind, cov.behindMax);
+        if (cov.outsidePct > st.worst || g_cascadeAngles == 1) {
+            st.worst = cov.outsidePct;
+            st.worstDepth = cov.depthPct;
+            st.worstPose = p;
+        }
+        angleWorst = std::max(angleWorst, cov.outsidePct);
+    }
+    g_cascadeSeries.push_back(angleWorst);
+}
+
+void ReportCascades() {
+    const char* name = "Sun cascades cover the view (camera orbit)";
+    if (!g_cascadeAngles) {
+        Report("FAIL", name, fixes::shadows::GetSunState().hooked ? "no cascade fit seen during the orbit" : "cascade probes not hooked");
+        return;
+    }
+    float worst = 0;
+    std::string per;
+    for (int i = 0; i < g_cascadeCount; ++i) {
+        const auto& st = g_cascade[i];
+        worst = std::max(worst, st.worst);
+        char b[260];
+        std::snprintf(b, sizeof b,
+                      "%scascade %d: up to %.1f%% of its view slice outside its shadow box (%.1f%% only in depth; yaw %.0f%s), slice "
+                      "reaches up to %.0f in front of the near plane, nearest near plane %.0f, box half-size up to %.0f",
+                      i ? "; " : "", i, st.worst, st.worstDepth, st.worstPose.yaw, st.worstPose.pitch < 0 ? " down" : "",
+                      st.worstBehind, st.minNear, st.maxRadius);
+        per += b;
+    }
+    char head[200];
+    std::snprintf(head, sizeof head, "%d angles, rendered vertical FOV %.1f deg (FOV x%s); fail above %.1f%%: ", g_cascadeAngles,
+                  g_cascadeFovDeg, Fmt(Original(kFovCheck)).c_str(), kCascadeMissFailPct);
+    bool bad = worst > kCascadeMissFailPct;
+    std::string text = head + per + "; worst cascade per angle (%): " + Series(g_cascadeSeries);
+    if (bad) text += "; parts of the view get their sun shadow from outside the cascade (terrain gains / loses shadow as the camera turns)";
+    Report(bad ? "FAIL" : "PASS", name, text);
+}
+
 // ---- shadow black-out bisect (flag "bisect")
 
 struct Override {
@@ -1875,7 +1966,8 @@ void Tick(IDirect3DDevice9* dev) {
                     Report(sun.rowSpread > kSunLockedSpread ? "FAIL" : "PASS", "Sun direction (camera orbit)",
                            SunText(sun) + "; camera yaw:light azimuth per angle: " + SunSeries());
                 }
-                if (g_bisect) {
+                if (!g_bisect) ReportCascades();
+                if (g_bisect || g_cascadesOnly) {
                 } else if (g_shadowsOnly) ReportShadowTurn();
                 else {
                     g_orbitFov.original = Original(kFovCheck);
@@ -1965,6 +2057,7 @@ void Tick(IDirect3DDevice9* dev) {
                     if (!WaitFrames()) return;
                     g_orbitBase = Grab(dev);
                     SampleSun(yaw);
+                    SampleCascades(g_orbit[g_orbitIdx]);
                     if (g_bisect) {
                         float black = g_orbitBase.ok() ? BlackPctAt(g_orbitBase.thumb, kBlackLuma) : 0;
                         g_bisectPassBlack.push_back(black);
@@ -1975,7 +2068,7 @@ void Tick(IDirect3DDevice9* dev) {
                         return;
                     }
                     if (g_shadowsOnly) {
-                        OrbitShadowPose(g_orbit[g_orbitIdx]);
+                        if (!g_cascadesOnly) OrbitShadowPose(g_orbit[g_orbitIdx]);
                         g_sub = 7;
                         return;
                     }
@@ -2031,11 +2124,12 @@ void Install(const std::wstring& gameDir) {
         buf[n] = 0;
         std::fclose(f);
     }
-    g_shadowsOnly = std::strstr(buf, "shadows") != nullptr;
+    g_cascadesOnly = std::strstr(buf, "cascades") != nullptr;
+    g_shadowsOnly = g_cascadesOnly || std::strstr(buf, "shadows") != nullptr;
     g_bisect = std::strstr(buf, "bisect") != nullptr;
     g_bisectBaselineOnly = std::strstr(buf, "bisect-baseline") != nullptr;
     d3d9hook::AddListener(&OnPresent, nullptr);
     logger::Info("GfxTest: DS2Fix_gfxtest found, the graphics self-test runs once in gameplay{}",
-                 g_shadowsOnly ? " (shadow map state only)" : "");
+                 g_cascadesOnly ? " (sun cascade coverage only)" : g_shadowsOnly ? " (shadow map state only)" : "");
 }
 }  // namespace gfxtest

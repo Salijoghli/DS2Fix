@@ -25,6 +25,11 @@
   stays through everything, once more with all of those features at their defaults in DS2Fix.ini. The ini is backed
   up and restored byte for byte, as for -ShadowSweep.
 
+  -Cascades checks only the sun shadow cascades: the DLL orbits the camera round Death (mouse look) and at every angle
+  checks each cascade's shadow box against its slice of the rendered view (share of the slice outside the box). Runs
+  at the user's settings, then relaunches with [FOV] Scale = 1.0 for comparison (the ini is backed up and restored
+  byte for byte, as for -ShadowSweep). Fails when the run at the user's settings fails.
+
   Exit codes: 0 = PASS, 1 = FAIL (or no report), 3 = the game was already running (nothing done).
 
 .EXAMPLE
@@ -36,6 +41,7 @@ param(
     [switch]$KeepBuild,
     [switch]$ShadowSweep,
     [switch]$Bisect,
+    [switch]$Cascades,
     [int]$TimeoutSec = 600
 )
 
@@ -118,7 +124,7 @@ try {
         Write-Host "installed $build"
     }
 
-    $text = Invoke-Run $(if ($Bisect) { 'bisect' } else { '' })
+    $text = Invoke-Run $(if ($Bisect) { 'bisect' } elseif ($Cascades) { 'cascades' } else { '' })
     $problems = Get-RunProblems $text
     if (-not (Test-Path $report)) { throw 'no DS2Fix_gfxtest.txt written' }
     $main = Get-Content $report -Raw
@@ -149,6 +155,22 @@ try {
         }
         Set-Content -Path $report -Value $main -NoNewline
         Add-Content -Path $report -Value ("`nBisect relaunches:`n" + (($extra | ForEach-Object { "  $_" }) -join "`n"))
+        $main = Get-Content $report -Raw
+    }
+
+    if ($Cascades) {
+        $pick = { @(Get-Content $report | Where-Object { $_ -cmatch '^[A-Z-]+ +(Sun cascades|Camera orbit)' }) }
+        $userLines = & $pick
+        Copy-Item $ini $iniBackup -Force
+        $iniSaved = $true
+        Write-IniChanges @(, @('FOV', 'Scale', '1.0'))
+        Write-Host '--- cascades relaunch: FOV x1.0'
+        $t = Invoke-Run 'cascades'
+        $fovLines = & $pick
+        if ((Get-RunProblems $t).Count) { $problems += Get-RunProblems $t }
+        Set-Content -Path $report -Value $main -NoNewline
+        Add-Content -Path $report -Value ("`nSun cascades, user's settings vs FOV x1.0 (one launch each):`n" +
+            ((@($userLines | ForEach-Object { "  user : $_" }) + @($fovLines | ForEach-Object { "  x1.0 : $_" })) -join "`n"))
         $main = Get-Content $report -Raw
     }
 

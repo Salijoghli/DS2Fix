@@ -24,4 +24,22 @@ struct SunState {
     float rows[3][3];       // cascade light rows (x, y, z each)
 };
 SunState GetSunState();
+
+// The sun cascades as last fitted, with the view they were fitted to (graphics self-test: does every cascade's shadow
+// camera box contain its slice of the rendered view?). World space; the shadow camera looks along rows[2] from eye,
+// and covers x / y within +-width/2 / +-height/2 of it (along rows[0] / rows[1]) and depth nearZ..farZ along rows[2].
+struct CascadeFit {
+    float splitNear, splitFar;  // the slice of the view (distance along the view direction)
+    float rows[3][3];
+    float eye[3];
+    float nearZ, farZ, width, height;
+};
+struct FitSnapshot {
+    uint32_t serial;     // counts up per completed set of fits
+    int count;           // cascades (up to 4)
+    CascadeFit c[4];
+    float cam[4][3];     // the view's camera: right, up, back rows and position (it looks along -back)
+    float tanX, tanY;    // the view's rendered projection: tan of the half FOV across / up (1 / P00, 1 / P11)
+};
+bool GetFitSnapshot(FitSnapshot& out);  // false before the first fit
 }
