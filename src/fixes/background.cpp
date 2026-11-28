@@ -16,8 +16,9 @@
 //   - WM_ACTIVATEAPP (deactivate) still calls ClipCursor(NULL). The game never confines the cursor otherwise, and it
 //     recentres it (SetCursorPos, 0x140752700) only while its window has the keyboard focus, so the cursor is free
 //     while another window is active;
-//   - minimized, Game::Tick still sleeps 50 ms per frame (game+0x18 bit 8, set by WM_SIZE), which keeps the world
-//     running at a low frame rate without drawing to a hidden window.
+//   - minimized, Game::Tick still sleeps 50 ms per frame (game+0x18 bit 8, set by WM_SIZE): measured about 4 fps and
+//     0.57 s of world time per 6 s, so the world nearly stands still. Kept on purpose (user, 2026-11-29: fine as it
+//     is; it saves power while minimized).
 // Input stays blocked by input.cpp (no raw input sink, keys / mouse / pad blanked while another window is active).
 // A pause the player opens (pause menu, inventory) is a pause count of its own and is not affected. The D3D9 device is
 // windowed (borderless), so focus changes never lose or reset it.
