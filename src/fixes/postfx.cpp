@@ -143,18 +143,23 @@ void OnDistortion(safetyhook::Context& ctx) {
 std::atomic<IDirect3DDevice9*> g_device{nullptr};  // the game's device, seen at Present
 
 // At 0x140768383 in the distortion pass, right after it cleared the distortion buffer (render target 0 now) to
-// "no offset". Self-test only: fill it with a constant offset, so the composite visibly shifts the whole picture.
+// "no offset". Self-test only: fill it with full offsets in vertical stripes (64 px on, 64 px off), so wherever the
+// composite runs the picture is torn at every stripe edge.
 void OnDistortionClear(safetyhook::Context&) {
     if (!g_testDistortion.load(std::memory_order_relaxed)) return;
     IDirect3DDevice9* dev = g_device.load();
     if (!dev) return;
     IDirect3DSurface9* rt = nullptr;
-    if (SUCCEEDED(dev->GetRenderTarget(0, &rt)) && rt) {
-        D3DSURFACE_DESC d;
-        if (SUCCEEDED(rt->GetDesc(&d))) g_distortionFormat.store(static_cast<int>(d.Format), std::memory_order_relaxed);
-        rt->Release();
-    }
-    if (SUCCEEDED(dev->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_ARGB(255, 64, 64, 64), 1.0f, 0)))
+    D3DSURFACE_DESC d{};
+    if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
+    bool desc = SUCCEEDED(rt->GetDesc(&d));
+    rt->Release();
+    if (!desc) return;
+    g_distortionFormat.store(static_cast<int>(d.Format), std::memory_order_relaxed);
+    D3DRECT stripes[64];
+    DWORD n = 0;
+    for (UINT x = 0; x < d.Width && n < 64; x += 128) stripes[n++] = {static_cast<LONG>(x), 0, static_cast<LONG>(std::min(x + 64, d.Width)), static_cast<LONG>(d.Height)};
+    if (SUCCEEDED(dev->Clear(n, stripes, D3DCLEAR_TARGET, D3DCOLOR_ARGB(255, 255, 255, 255), 1.0f, 0)))
         g_distortionFilled.fetch_add(1, std::memory_order_relaxed);
 }
 // At 0x14077AA1D, after `movss xmm0, [rsi+0x38]`: xmm0 = bloom scale for this frame.
