@@ -28,6 +28,12 @@
 // Our passes save and restore all device state with a state block (plus render target, depth surface and stream
 // 0, which state blocks don't cover), so the engine's own state cache stays valid.
 //
+// Threads: the game renders on its own render thread (the post chain runs there) and calls Present from another
+// thread; the device is created with D3DCREATE_MULTITHREADED. Sharpening runs on the render thread right after the
+// post chain, film grain on the Present thread. Each path has its own state block. (Sharpening used to require the
+// Present thread, so it never ran before the HUD and always fell back to Present, HUD included: found by the
+// graphics self-test, gfxtest.cpp.)
+//
 // Motion blur: the D3D9 renderer sets up MotionBlur/CameraBlur materials but never renders them, and DS2Fix can't
 // reach the scene depth (an engine-owned colour target, no readable depth surface), so it isn't offered.
 
@@ -108,21 +114,23 @@ void OnBloom(safetyhook::Context& ctx) {
 
 // ---- shared D3D9 state (render thread)
 
-IDirect3DDevice9* g_device = nullptr;          // the game's device, seen at Present
-std::atomic<DWORD> g_renderThread{0};          // thread that calls Present
-IDirect3DStateBlock9* g_state = nullptr;       // released before Reset
-bool g_stateFailed = false;
+std::atomic<IDirect3DDevice9*> g_device{nullptr};  // the game's device, seen at Present
+std::atomic<uint32_t> g_presents{0};               // Present calls so far
+IDirect3DStateBlock9* g_state = nullptr;       // Present thread (grain, sharpen fallback); released before Reset
+IDirect3DStateBlock9* g_chainState = nullptr;  // render thread (sharpen after the post chain); released before Reset
+std::atomic<bool> g_stateFailed{false};
 
 // Saves all device state on construction and restores it on destruction.
 class SavedState {
 public:
-    explicit SavedState(IDirect3DDevice9* dev) : dev_(dev) {
-        if (!g_state && !g_stateFailed && FAILED(dev->CreateStateBlock(D3DSBT_ALL, &g_state))) {
+    // `block`: the state block of the calling thread's path (g_state or g_chainState).
+    SavedState(IDirect3DDevice9* dev, IDirect3DStateBlock9*& block) : dev_(dev), block_(block) {
+        if (!block && !g_stateFailed && FAILED(dev->CreateStateBlock(D3DSBT_ALL, &block))) {
             g_stateFailed = true;
             logger::Write("PostFX: state block could not be created, DS2Fix post effects disabled");
         }
-        if (!g_state) return;
-        g_state->Capture();
+        if (!block) return;
+        block->Capture();
         dev->GetRenderTarget(0, &rt_);
         dev->GetDepthStencilSurface(&ds_);
         dev->GetStreamSource(0, &vb_, &vbOffset_, &vbStride_);
@@ -133,7 +141,7 @@ public:
         dev_->SetRenderTarget(0, rt_);
         dev_->SetDepthStencilSurface(ds_);
         dev_->SetStreamSource(0, vb_, vbOffset_, vbStride_);
-        g_state->Apply();  // after SetRenderTarget, which resets the viewport
+        block_->Apply();  // after SetRenderTarget, which resets the viewport
         if (rt_) rt_->Release();
         if (ds_) ds_->Release();
         if (vb_) vb_->Release();
@@ -144,6 +152,7 @@ public:
 
 private:
     IDirect3DDevice9* dev_;
+    IDirect3DStateBlock9*& block_;
     IDirect3DSurface9* rt_ = nullptr;
     IDirect3DSurface9* ds_ = nullptr;
     IDirect3DVertexBuffer9* vb_ = nullptr;
@@ -203,9 +212,10 @@ IDirect3DTexture9* g_copy = nullptr;           // default pool: released before 
 UINT g_copyW = 0, g_copyH = 0;
 D3DFORMAT g_copyFormat = D3DFMT_UNKNOWN;
 bool g_sharpenFailed = false;
-bool g_chainWorks = false;       // sharpened before the HUD at least once
-bool g_sharpenedThisFrame = false;
-bool g_loggedChainMode = false, g_loggedPresentMode = false, g_loggedSkip = false;
+std::atomic<bool> g_chainWorks{false};  // sharpened before the HUD at least once
+uint32_t g_lastChainPresent = ~0u;       // render thread: g_presents when the post chain last sharpened
+int g_sharpenOnFrames = 0;               // Present thread: frames in a row with sharpening on
+bool g_loggedChainMode = false, g_loggedPresentMode = false, g_loggedSkip = false, g_loggedFormat = false, g_loggedCopy = false;
 
 bool SharpenableFormat(D3DFORMAT f) {
     return f == D3DFMT_A8R8G8B8 || f == D3DFMT_X8R8G8B8 || f == D3DFMT_A2R10G10B10 || f == D3DFMT_A2B10G10R10;
@@ -221,7 +231,15 @@ void ReleaseCopy() {
 // target isn't suitable.
 bool Sharpen(IDirect3DDevice9* dev, IDirect3DSurface9* target, float strength, bool beforeHud) {
     D3DSURFACE_DESC desc;
-    if (FAILED(target->GetDesc(&desc)) || !SharpenableFormat(desc.Format)) return false;
+    if (FAILED(target->GetDesc(&desc))) return false;
+    if (!SharpenableFormat(desc.Format)) {
+        if (!g_loggedFormat) {
+            g_loggedFormat = true;
+            logger::Info("PostFX: {} target format {} can't be sharpened", beforeHud ? "post chain" : "back buffer",
+                         static_cast<int>(desc.Format));
+        }
+        return false;
+    }
 
     if (!g_sharpenPS && FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(kSharpenPS), &g_sharpenPS))) {
         g_sharpenFailed = true;
@@ -245,10 +263,17 @@ bool Sharpen(IDirect3DDevice9* dev, IDirect3DSurface9* target, float strength, b
     if (FAILED(g_copy->GetSurfaceLevel(0, &copySurf))) return false;
     HRESULT hr = dev->StretchRect(target, nullptr, copySurf, nullptr, D3DTEXF_NONE);
     copySurf->Release();
-    if (FAILED(hr)) return false;
+    if (FAILED(hr)) {
+        if (!g_loggedCopy) {
+            g_loggedCopy = true;
+            logger::Info("PostFX: copying the {} for sharpening didn't work ({:#x})", beforeHud ? "post chain target" : "back buffer",
+                         static_cast<uint32_t>(hr));
+        }
+        return false;
+    }
 
     {
-        SavedState saved(dev);
+        SavedState saved(dev, beforeHud ? g_chainState : g_state);
         if (!saved.ok()) return false;
         CommonStates(dev, target);
         dev->SetPixelShader(g_sharpenPS);
@@ -280,13 +305,16 @@ bool Sharpen(IDirect3DDevice9* dev, IDirect3DSurface9* target, float strength, b
     return true;
 }
 
-// Detour for the post chain (0x14076BD74): run it, then sharpen the render target it leaves bound.
+// Detour for the post chain (0x14076BD74, render thread): run it, then sharpen the render target it leaves bound.
+// At most once per presented frame: the render thread may run a frame ahead of Present, so "this frame" is "since
+// the Present count last changed".
 void __fastcall PostChainDetour(void* renderer) {
     g_chainHook.call(renderer);
     float s = g_sharpen.load(std::memory_order_relaxed);
-    if (s <= 0.0f || g_sharpenFailed || g_sharpenedThisFrame) return;
-    IDirect3DDevice9* dev = g_device;
-    if (!dev || GetCurrentThreadId() != g_renderThread.load(std::memory_order_relaxed)) return;
+    if (s <= 0.0f || g_sharpenFailed) return;
+    IDirect3DDevice9* dev = g_device.load();
+    uint32_t presents = g_presents.load(std::memory_order_relaxed);
+    if (!dev || presents == g_lastChainPresent) return;
 
     IDirect3DSurface9* rt = nullptr;
     IDirect3DSurface9* back = nullptr;
@@ -305,7 +333,7 @@ void __fastcall PostChainDetour(void* renderer) {
     if (back) back->Release();
     if (rt) rt->Release();
     if (done) {
-        g_sharpenedThisFrame = true;
+        g_lastChainPresent = presents;
         g_chainWorks = true;
     }
 }
@@ -365,7 +393,7 @@ void DrawGrain(IDirect3DDevice9* dev, IDirect3DSurface9* back, float strength) {
     if (FAILED(back->GetDesc(&desc))) return;
 
     {
-        SavedState saved(dev);
+        SavedState saved(dev, g_state);
         if (!saved.ok()) return;
         CommonStates(dev, back);
         dev->SetPixelShader(nullptr);
@@ -428,15 +456,14 @@ void DrawGrain(IDirect3DDevice9* dev, IDirect3DSurface9* back, float strength) {
 void OnPresent(IDirect3DDevice9* dev) {
     if (!dev) return;
     g_device = dev;
-    g_renderThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
-    bool sharpenedBeforeHud = g_sharpenedThisFrame;
-    g_sharpenedThisFrame = false;
+    g_presents.fetch_add(1, std::memory_order_relaxed);
 
     float sharpen = g_sharpen.load(std::memory_order_relaxed);
     float grain = g_grain.load(std::memory_order_relaxed);
-    // Present fallback for sharpening only while the before-HUD path has never worked (frames without a 3D scene,
-    // e.g. menus, are then left alone).
-    bool sharpenHere = sharpen > 0.0f && !g_sharpenFailed && !sharpenedBeforeHud && !g_chainWorks;
+    // Present fallback for sharpening only if the before-HUD path hasn't worked in the first 30 frames with sharpening
+    // on (once it has worked, frames without a 3D scene, e.g. menus, are left alone).
+    g_sharpenOnFrames = sharpen > 0.0f ? g_sharpenOnFrames + 1 : 0;
+    bool sharpenHere = sharpen > 0.0f && !g_sharpenFailed && !g_chainWorks && g_sharpenOnFrames > 30;
     bool grainHere = grain > 0.0f && !g_grainFailed;
     if (!sharpenHere && !grainHere) return;
     if (g_stateFailed) return;
@@ -451,6 +478,8 @@ void OnPresent(IDirect3DDevice9* dev) {
 void OnBeforeReset() {
     if (g_state) g_state->Release();
     g_state = nullptr;
+    if (g_chainState) g_chainState->Release();
+    g_chainState = nullptr;
     ReleaseCopy();
 }
 
