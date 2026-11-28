@@ -1301,6 +1301,104 @@ void OrbitFovPose(const OrbitPose& p, const Capture& gameFov) {
     }
 }
 
+// ---- sun direction along the orbit
+//
+// The sun shadows looked locked to the camera (Death's shadow pointing the same way on screen at every orbit angle).
+// Measured directly: at every orbit angle the sun angles and the cascade light rows (shadows::GetSunState) are read;
+// a sun fixed in the world keeps them constant, one that follows the camera turns them with the orbit.
+struct SunSample {
+    float camYaw;      // the game's camera yaw (degrees, world)
+    uint32_t fits;     // cascade fits so far (the probe really runs every frame, not once at load)
+    float azimuth[3];  // world azimuth of each light row (degrees; NAN if the row is near vertical)
+    float a1, a2;      // the sun's two angles
+};
+std::vector<SunSample> g_sun;  // the current orbit pass
+
+void SampleSun(float camYaw) {
+    auto s = fixes::shadows::GetSunState();
+    SunSample v{camYaw, s.fits, {NAN, NAN, NAN}, s.angle1, s.angle2};
+    for (int r = 0; r < 3; ++r) {
+        float x = s.rows[r][0], y = s.rows[r][1];
+        if (std::sqrt(x * x + y * y) > 0.2f) v.azimuth[r] = std::atan2(y, x) * 57.29578f;
+    }
+    g_sun.push_back(v);
+}
+
+// Largest wrapped spread of a list of angles (degrees).
+float Spread(const std::vector<float>& a) {
+    if (a.size() < 2) return 0;
+    float ref = a[0], lo = 0, hi = 0;
+    for (float v : a) {
+        float d = WrapDeg(v - ref);
+        lo = std::min(lo, d);
+        hi = std::max(hi, d);
+    }
+    return hi - lo;
+}
+
+struct SunResult {
+    float rowSpread = 0, angleSpread = 0;  // degrees over the pass
+    float follow = 0;                      // how much of the camera's turn the light turned with (1 = locked to it)
+    int samples = 0;
+};
+
+SunResult AnalyzeSun() {
+    SunResult r;
+    r.samples = static_cast<int>(g_sun.size());
+    if (g_sun.size() < 2) return r;
+    for (int row = 0; row < 3; ++row) {
+        std::vector<float> az;
+        for (auto& s : g_sun)
+            if (!std::isnan(s.azimuth[row])) az.push_back(s.azimuth[row]);
+        if (az.size() == g_sun.size()) r.rowSpread = std::max(r.rowSpread, Spread(az));
+    }
+    std::vector<float> a1, a2;
+    for (auto& s : g_sun) a1.push_back(s.a1), a2.push_back(s.a2);
+    // The angles may be radians or degrees: spread in their own unit, scaled to degrees if they look like radians.
+    auto spreadAny = [](const std::vector<float>& v) {
+        float lo = *std::min_element(v.begin(), v.end()), hi = *std::max_element(v.begin(), v.end());
+        return hi - lo;
+    };
+    r.angleSpread = std::max(spreadAny(a1), spreadAny(a2));
+    // Follow: mean of |change of the most horizontal row's azimuth| / |change of camera yaw| between samples.
+    int best = -1;
+    for (int row = 0; row < 3; ++row)
+        if (!std::isnan(g_sun[0].azimuth[row]) && (best < 0)) best = row;
+    if (best >= 0) {
+        double num = 0, den = 0;
+        for (size_t i = 1; i < g_sun.size(); ++i) {
+            if (std::isnan(g_sun[i].azimuth[best]) || std::isnan(g_sun[i - 1].azimuth[best])) continue;
+            num += std::fabs(WrapDeg(g_sun[i].azimuth[best] - g_sun[i - 1].azimuth[best]));
+            den += std::fabs(WrapDeg(g_sun[i].camYaw - g_sun[i - 1].camYaw));
+        }
+        r.follow = den > 0 ? static_cast<float>(num / den) : 0;
+    }
+    return r;
+}
+
+std::string SunText(const SunResult& r) {
+    char b[360];
+    uint32_t fits = g_sun.size() > 1 ? g_sun.back().fits - g_sun.front().fits : 0;
+    float a1 = g_sun.empty() ? 0 : g_sun.front().a1, a2 = g_sun.empty() ? 0 : g_sun.front().a2;
+    std::snprintf(b, sizeof b,
+                  "sun over %d angles: cascade light rows turned up to %.1f deg (%.2f of the camera's turn), sun angles (%.3f, %.3f) "
+                  "changed up to %.3f; %u cascade fits during the orbit",
+                  r.samples, r.rowSpread, r.follow, a1, a2, r.angleSpread, fits);
+    return b;
+}
+
+std::string SunSeries() {
+    std::string o;
+    char b[64];
+    for (auto& s : g_sun) {
+        std::snprintf(b, sizeof b, "%s%.0f:%.0f", o.empty() ? "" : " ", s.camYaw, std::isnan(s.azimuth[0]) ? -999.0f : s.azimuth[0]);
+        o += b;
+    }
+    return o;
+}
+
+constexpr float kSunLockedSpread = 10.0f;  // light rows turning more than this over an orbit: the sun follows the camera
+
 // ---- shadow black-out bisect (flag "bisect")
 
 struct Override {
@@ -1384,8 +1482,23 @@ std::string BisectFile(int pass, const OrbitPose& p) {
 }
 
 // End of one orbit pass. Returns true when another pass follows (g_orbit replaced by its angles).
+std::vector<float> g_bisectSunSpread;  // per pass
+
 bool BisectPassDone() {
     char b[300];
+    SunResult sun = AnalyzeSun();
+    g_bisectSunSpread.push_back(sun.rowSpread);
+    bool sunLocked = sun.rowSpread > kSunLockedSpread;
+    {
+        std::string what = g_bisectPass == 0 ? std::string("user settings") : BisectFeatures()[g_bisectPass - 1].name;
+        Note("BISECT SUN: " + what + ": " + SunText(sun) + (sunLocked ? " -> the sun FOLLOWS the camera" : " -> sun fixed in the world") +
+             "; camera yaw:light azimuth per angle: " + SunSeries());
+    }
+    g_sun.clear();
+    if (g_bisectPass == 0 && sunLocked)
+        Report("FAIL", "Sun direction (camera orbit)", SunText(sun) + "; the sun shadows turn with the camera");
+    else if (g_bisectPass == 0)
+        Report("PASS", "Sun direction (camera orbit)", SunText(sun));
     if (g_bisectPass == 0) {
         std::vector<float> sorted = g_bisectPassBlack;
         std::sort(sorted.begin(), sorted.end());
@@ -1404,8 +1517,15 @@ bool BisectPassDone() {
         std::string text = b + Series(g_bisectPassBlack);
         if (bad.empty()) {
             Report("PASS", "Shadow black-out (camera orbit)", text + "; no black-out at this spot");
-            return false;
-        }
+            if (!sunLocked || g_bisectBaselineOnly) return false;
+            // No black-out, but the sun follows the camera: bisect that, over every 5th angle of the level ring.
+            for (size_t i = 0; i < g_orbit.size(); i += 5) {
+                if (g_orbit[i].pitch != 0) continue;
+                g_bisectBad.push_back(g_orbit[i]);
+                g_bisectBadBlack.push_back(g_bisectPassBlack[i]);
+            }
+            Note("BISECT: the sun follows the camera; bisecting it over " + std::to_string(g_bisectBad.size()) + " angles");
+        } else {
         std::string list;
         for (auto& [v, i] : bad) {
             g_bisectBad.push_back(g_orbit[i]);
@@ -1416,6 +1536,7 @@ bool BisectPassDone() {
         }
         Report("FAIL", "Shadow black-out (camera orbit)", text + "; black-out at: " + list);
         Note("BISECT: black-out at " + list);
+        }
         if (g_bisectBaselineOnly) return false;
     } else {
         const BisectFeature& f = BisectFeatures()[g_bisectPass - 1];
@@ -1430,7 +1551,10 @@ bool BisectPassDone() {
             worstAfter = std::max(worstAfter, g_bisectPassBlack[i]);
             if (g_bisectPassBlack[i] >= g_bisectNeed) gone = false;
         }
-        if (gone) g_bisectGone.push_back(f.name);
+        if (gone && g_bisectBadBlack.size() && *std::max_element(g_bisectBadBlack.begin(), g_bisectBadBlack.end()) >= g_bisectNeed)
+            g_bisectGone.push_back(std::string(f.name) + " (black-out)");
+        if (g_bisectSunSpread.size() && g_bisectSunSpread[0] > kSunLockedSpread && !sunLocked)
+            g_bisectGone.push_back(std::string(f.name) + " (sun fixed again)");
         std::snprintf(b, sizeof b, "BISECT: %s: black-out %s (worst bad angle now %.1f%%, black-out = at least %.1f%%); ", f.name,
                       gone ? "GONE" : "still there", worstAfter, g_bisectNeed);
         Note(b + per);
@@ -1438,7 +1562,7 @@ bool BisectPassDone() {
     if (++g_bisectPass > static_cast<int>(BisectFeatures().size())) {
         std::string res = g_bisectGone.empty() ? "the black-out stays with every live feature at the game's behaviour (next: shadow "
                                                  "resolution Game, relaunch; then likely vanilla)"
-                                               : "the black-out goes away with: ";
+                                               : "the problem goes away with: ";
         for (size_t i = 0; i < g_bisectGone.size(); ++i) res += (i ? ", " : "") + g_bisectGone[i];
         Note("BISECT RESULT: " + res);
         return false;
@@ -1746,6 +1870,12 @@ void Tick(IDirect3DDevice9* dev) {
                 Note(OrbitSummary() + (g_orbitFailed ? "; ORBIT FAILED: " + g_orbitError : ""));
                 if (g_bisect) {
                     // reported pass by pass (BisectPassDone)
+                } else {
+                    SunResult sun = AnalyzeSun();
+                    Report(sun.rowSpread > kSunLockedSpread ? "FAIL" : "PASS", "Sun direction (camera orbit)",
+                           SunText(sun) + "; camera yaw:light azimuth per angle: " + SunSeries());
+                }
+                if (g_bisect) {
                 } else if (g_shadowsOnly) ReportShadowTurn();
                 else {
                     g_orbitFov.original = Original(kFovCheck);
@@ -1834,6 +1964,7 @@ void Tick(IDirect3DDevice9* dev) {
                 case 5:  // at the angle: the frame at the user's settings
                     if (!WaitFrames()) return;
                     g_orbitBase = Grab(dev);
+                    SampleSun(yaw);
                     if (g_bisect) {
                         float black = g_orbitBase.ok() ? BlackPctAt(g_orbitBase.thumb, kBlackLuma) : 0;
                         g_bisectPassBlack.push_back(black);
