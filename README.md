@@ -60,6 +60,17 @@ still has health afterwards, run the game's own death handler (bosses are the ch
 from being subtracted, and the XP/gilt multipliers scale what `addExperience` / `addCurrency` receive (selling to a
 merchant is left alone). `DS2Fix.log` lists which cheats were found (`Cheats: installed: ...`) and logs each button.
 
+### Undoing a level change in a save
+
+`tools/savelevel.py IN.dsav LEVEL OUT.dsav` writes a copy of a save with Death at another level (it never writes the
+input). Close the game first and keep the original. It sets the level and the load screen's XP fields (XP 0 at the
+start of the level, the requirement from the game's level table in `media/scripts.obsp`), removes the unspent skill
+points the dropped levels gave, sets Death's kick weapon (which follows the player's level) to the new level, and
+caps the stored health and wrath at the new level's base values. Base stats aren't stored; the game recomputes them
+from the level. The save has no checksum. If more skill points are spent than the new level grants, it refuses
+and prints how many ranks the in-game respec must give back first. Items found at a higher level keep their level.
+The format notes are at the top of the script.
+
 ## Build
 
 Requires Visual Studio 2022 Build Tools (C++ workload, includes CMake and Ninja). Dependencies
