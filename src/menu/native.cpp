@@ -27,9 +27,12 @@
 
 #include "menu/native.h"
 
+#include <windows.h>
+
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -57,6 +60,7 @@ void* g_pauseRoot = nullptr;  // the pause menu movie while it shows our entry
 int g_insertAt = -1;          // our entry's index in the movie's list
 bool g_quiet = false;         // our own selection changes: don't report them to the game
 void* g_fittedRoot = nullptr; // the movie whose frame we resized
+std::wstring g_testFlag;      // test mode (developer): the flag file DS2Fix_pausetest, read at every pause menu
 
 // The frame clip as placed by the movie once its intro zoom ends (frame 11 of m_PageMC): left edge x, bottom edge y
 // (the bitmap's registration point is its bottom-left corner), size. Rows: m_Renderer1 at y 256, 37.25 px apart.
@@ -231,9 +235,40 @@ void LogDialog() {
     logger::Write(s);
 }
 
+// Test mode (flag file DS2Fix_pausetest, read each time the pause menu opens): "3" keeps only Resume and Quit (as in a
+// cutscene), "4" Resume, Options and Quit, "raw" leaves the game's menu as it is (no Mod Settings, frame untouched);
+// anything else is the normal menu. The game's indices aren't mapped for the dropped rows: only Back works properly.
+// Returns false for "raw".
+bool ApplyTestRows() {
+    std::string mode;
+    std::getline(std::ifstream(g_testFlag), mode);
+    while (!mode.empty() && (mode.back() == '\r' || mode.back() == ' ')) mode.pop_back();
+    if (mode == "raw") {
+        logger::Info("Native menu TEST: raw game menu");
+        return false;
+    }
+    std::vector<std::string> keep;
+    if (mode == "3") keep = {"$UI.PauseMenu.Resume", kQuitText};
+    else if (mode == "4") keep = {"$UI.PauseMenu.Resume", "$UI.PauseMenu.Options", kQuitText};
+    else return true;
+    std::vector<std::string> texts;
+    for (auto& t : g_dlg.texts)
+        for (auto& k : keep)
+            if (t == k) texts.push_back(t);
+    g_dlg.texts = texts;
+    g_dlg.def = 0;
+    logger::Info("Native menu TEST: kept {} of the game's rows", texts.size());
+    return true;
+}
+
 // The game finished setting up a genericselection list (before ShowDialog reaches the movie).
 void OnShowDialog(void* root) {
     LogDialog();
+    if (!g_testFlag.empty() && GetFileAttributesW(g_testFlag.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        bool pause = false;
+        for (auto& t : g_dlg.texts) pause |= t == kQuitText;
+        if (pause && !ApplyTestRows()) return;
+    }
     int count = static_cast<int>(g_dlg.texts.size());
     int k = -1;
     for (int i = 0; i < count; ++i)
@@ -314,7 +349,12 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
 }
 }  // namespace
 
-void Install() {
+void Install(const std::wstring& gameDir) {
+    std::wstring flag = gameDir + L"DS2Fix_pausetest";
+    if (GetFileAttributesW(flag.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        g_testFlag = flag;
+        logger::Write("Native menu TEST MODE: DS2Fix_pausetest picks the pause menu rows");
+    }
     if (!gfx::Install() || !gfx::InstallExternal()) {
         logger::Write("Native menu: NOT applied");
         return;
