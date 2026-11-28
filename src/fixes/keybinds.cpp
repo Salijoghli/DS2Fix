@@ -741,6 +741,7 @@ constexpr PopupLine kPopupLines[3] = {{"ds2RkHead", "ds2Header", "Reset Key Bind
                                       {"ds2RkQuestion", "m_MoveName", "Reset all key bindings to their defaults?"},
                                       {"ds2RkHelp", "ds2Help", "Press Space to confirm, or Esc to cancel"}};
 constexpr double kPopupPadX = 56, kPopupPadY = 34, kPopupGap = 18;
+constexpr double kStageW = 1280, kStageH = 720;  // CharacterMenu_MoveList stage
 // Shape 51 of the window (sprite 58): its dimmer rect and the ink frame band within it (window coordinates).
 constexpr double kDimX = 652, kDimY = 373;
 constexpr double kBandL = -389.95, kBandR = 396.95, kBandT = -166, kBandB = 193.95;
@@ -854,11 +855,14 @@ bool BuildResetPopup(void* root) {
     }
     double textW = std::max(width[0], std::max(width[1], width[2]));
     double textH = height[0] + height[1] + height[2] + 2 * kPopupGap;
-    // Centred where the prompt's own block (header to instructions) is, horizontally on the action name.
-    double top0 = Num(root, w + ".ds2Header._y");
-    double bottom0 = Num(root, w + ".ds2Help._y") + Num(root, w + ".ds2Help._height");
-    double cy = bottom0 > top0 ? (top0 + bottom0) / 2 : 0;
-    double cx = Num(root, w + ".m_MoveName._x") + Num(root, w + ".m_MoveName._width") / 2;
+    // Centred on the screen (user: centring on the prompt's own fields left it ~100 px left of and below the middle).
+    // The stage centre (640, 360 of the 1280x720 stage) converted into the popup's coordinates: the popup sits at
+    // the window's _x/_y on m_PageMC, which may itself be moved or scaled.
+    double pageSx = Num(root, "_root.m_PageMC._xscale") / 100, pageSy = Num(root, "_root.m_PageMC._yscale") / 100;
+    if (pageSx <= 0) pageSx = 1;
+    if (pageSy <= 0) pageSy = 1;
+    double cx = (kStageW / 2 - Num(root, "_root.m_PageMC._x")) / pageSx - Num(root, pp + "._x");
+    double cy = (kStageH / 2 - Num(root, "_root.m_PageMC._y")) / pageSy - Num(root, pp + "._y");
     double y = cy - textH / 2;
     for (int i = 0; i < 3; ++i) {
         std::string f = pp + "." + kPopupLines[i].name;
