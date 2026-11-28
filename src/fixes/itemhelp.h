@@ -6,4 +6,6 @@ namespace fixes::itemhelp {
 void Install();
 // True while the inventory item grid is the active menu window (game thread).
 bool InventoryOpen();
+// True while the possessed weapon upgrade's sacrifice list is shown (More Info closed); the wheel may scroll it.
+bool FeedListOpen();
 }
