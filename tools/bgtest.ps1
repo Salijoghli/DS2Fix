@@ -326,11 +326,18 @@ $t = New-Object System.Windows.Forms.TextBox; $t.Multiline = $true; $t.Dock = 'F
     Check 'pause menu closed: world runs' ((Rate $p4 $p5) -gt 0.8 -and $p5.pause -eq 0) (Span $p4 $p5 'after the pause menu')
 
     # 5. Minimized.
-    [BgNative]::ShowWindow($gh, 6) | Out-Null; Start-Sleep -Milliseconds 1500
-    $m0 = Get-Sample; Start-Sleep -Seconds 4; $m1 = Get-Sample
-    if ($Baseline) { Note (Span $m0 $m1 'minimized') }
-    else { Check 'minimized: world keeps running' ((Rate $m0 $m1) -gt 0.8 -and [BgNative]::IsIconic($gh)) (Span $m0 $m1 'minimized') }
-    [BgNative]::ShowWindow($gh, 9) | Out-Null; [BgNative]::Foreground($gh); Start-Sleep -Seconds 2
+    # Judged from the last sample before minimizing to the first one after restoring: while minimized the game may
+    # not tick often enough for a sample (Get-Sample gives up after 5 s).
+    $m0 = Get-Sample
+    [BgNative]::ShowWindow($gh, 6) | Out-Null; Start-Sleep -Milliseconds 500
+    $iconic = [BgNative]::IsIconic($gh)
+    $mWall = Get-Date; Start-Sleep -Seconds 5
+    [BgNative]::ShowWindow($gh, 9) | Out-Null; [BgNative]::Foreground($gh)
+    $m1 = Get-Sample
+    $mSpan = (Span $m0 $m1 'before minimizing to after restoring') + (', minimized for {0:N1} s' -f ((Get-Date) - $mWall).TotalSeconds)
+    if ($Baseline) { Note $mSpan }
+    else { Check 'minimized: world keeps running' ((Rate $m0 $m1) -gt 0.8 -and $iconic) $mSpan }
+    Start-Sleep -Seconds 2
     $m2 = Get-Sample; Start-Sleep -Seconds 3; $m3 = Get-Sample
     Check 'restored: world runs, presenting, no device reset' ((Rate $m2 $m3) -gt 0.8 -and ($m3.presents - $m2.presents) -gt 20 -and $m3.resets -eq $f0.resets -and $m3.active -eq 1) ((Span $m2 $m3 'restored') + ", resets $($f0.resets)->$($m3.resets)")
 
