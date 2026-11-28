@@ -17,6 +17,9 @@ ExternalFilter g_externalFilters[8] = {};
 bool g_installed = false;
 bool g_externalInstalled = false;
 thread_local bool g_selfCall = false;
+// The ExternalInterface call being filtered on this thread (for CallGame).
+thread_local void* g_extSelf = nullptr;
+thread_local void* g_extMovie = nullptr;
 
 void** Vtbl(void* p) { return *reinterpret_cast<void***>(p); }
 
@@ -31,9 +34,21 @@ bool __fastcall InvokeDetour(void* root, const char* path, Value* result, const 
 // (vtable 0x14140A850 slot 1). movie is the GFx::MovieImpl; its AS2::MovieRoot (the root Invoke gets) is at +0x18.
 void __fastcall ExternalDetour(void* self, void* movie, const char* method, Value* args, unsigned n) {
     void* root = movie ? *reinterpret_cast<void**>(static_cast<char*>(movie) + 0x18) : nullptr;
-    if (method && root)
+    if (method && root) {
+        void* outerSelf = g_extSelf;
+        void* outerMovie = g_extMovie;
+        g_extSelf = self;
+        g_extMovie = movie;
+        bool drop = false;
         for (auto fn : g_externalFilters)
-            if (fn && fn(root, method, args, n)) return;
+            if (fn && fn(root, method, args, n)) {
+                drop = true;
+                break;
+            }
+        g_extSelf = outerSelf;
+        g_extMovie = outerMovie;
+        if (drop) return;
+    }
     g_externalHook.call(self, movie, method, args, n);
 }
 }  // namespace
@@ -71,6 +86,12 @@ bool InstallExternal() {
             safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&ExternalDetour));
     if (!g_externalHook) logger::Write("Gfx: failed to hook the ExternalInterface handler");
     return static_cast<bool>(g_externalHook);
+}
+
+bool CallGame(const char* method, Value* args, unsigned n) {
+    if (!g_externalHook || !g_extSelf || !g_extMovie || !method) return false;
+    g_externalHook.call(g_extSelf, g_extMovie, method, args, n);
+    return true;
 }
 
 void AddInvokeFilter(InvokeFilter fn) {

@@ -4,6 +4,11 @@ The one list of open work. Managed with the `todo` skill (`.claude/skills/todo/S
 finish items here, never in scattered notes. Dates are when the user asked for it.
 
 ## In progress
+- [ ] "Restart from checkpoint" row in the pause menu (reload the last checkpoint without going through the main
+  menu). Reason: Death fell out of the level geometry and the only way out was fast travel or Quit + Continue.
+  Built on work/pause-restart (game's Quit popup retitled as the confirmation; Save.loadContinueGame + loading screen,
+  as the game's "Load Last Save" script module). Waiting for the in-game check: tools/restarttest.ps1 (-Attach in a
+  shared session). (2026-11-28)
 - [ ] **Shadow black-out when the camera turns** (user screenshots build/shots/test_1-4, courtyard): big black areas
   with straight edges. Not the resolution override (game picks 4096 itself). Meadow case found and fixed on
   feat/gfx-test-motion: the cascade fit uses the scaled FOV, but its shadow camera sits a fixed 20000 units sunward,
@@ -23,8 +28,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   Fixed: offset eased out on TrackCameraState (and back after). Needs the in-game check: ride the chain elevator in
   Z2_MD2 room 3 (or Z1_LD rooms 2/10, Z0_CF room 6, Z2_LD Tn06) and look for "Camera: camera state TrackCameraState
   (rail camera ...)" then "(free camera again)" in DS2Fix.log.
-- [ ] "Restart from checkpoint" row in the pause menu (reload the last checkpoint without going through the main
-  menu). Reason: Death fell out of the level geometry and the only way out was fast travel or Quit + Continue. (2026-11-28)
 - [ ] Mod Settings opens a native page styled like the game's Options screen (tab icons, checkbox rows, sliders),
   built from settings::Groups() / SectionOf; dump of CharacterMenu_Options exists. (2026-11-28)
 - [ ] "Mod Settings" entry in the main title menu (DLC_MainMenu; research in docs/native-mod-menu.md §7). (2026-11-28)

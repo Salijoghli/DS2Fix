@@ -24,6 +24,23 @@
 // it with the list (setUpRenderer + renderers.push, then a redraw). If that fails the list still works, scrolling.
 // The dialog's frame (one bitmap, 658 x 386 px, unnamed clip at depth 3 of m_PageMC) is then fitted to the row count
 // (width, x and top edge kept, the bottom edge moved) without scaling it: see FitFrame.
+//
+// "Restart from checkpoint" goes between Mod Settings and Quit. It reloads the active save slot (the last checkpoint
+// autosave, or a later manual save) the way the game's own "Load Last Save" script module (base/loadlastsave, event
+// LoadAutosave, used by level scripts) does, without the main menu and without saving:
+//   Save.loadContinueGame()                        native 0x1402B1374 (patch restart.loadContinueGame): queues a load
+//                                                  of the active slot, false if there is none or a load is under way
+//   WindowManager.setWindow("ui_core/loadingscreen")   clears the window stack and the overlay (the pause menu and its
+//                                                  dialog close, the game unpauses) and shows the loading screen
+//   WindowManager.setUITransition("ui_hud/hud")    back to the HUD once loaded
+// DS2Fix makes these script calls through the game's own ExternalInterface handler ("A" with a global script object
+// as target, as movies call "Sound" or "Game"; gfx::CallGame), borrowing the movie call that confirmed. The main
+// menu's Continue (LoadingScreen_LoadGame.onInit) calls the same Save.loadContinueGame.
+// Choosing the row asks first with the game's own Quit confirmation (ui_core/genericpopup, Yes / No): DS2Fix hands
+// the game a Quit choice, so PauseMenu.confirmQuit opens its popup, and retitles that popup's texts. Yes (the popup's
+// "returnTrue") is kept from the game, which would quit, and runs the reload; No / Back go to the game, which shows
+// the pause menu again (with the Restart row highlighted). The row is left out when the game offers only Resume and
+// Quit (cutscene / dialogue), during a loading screen and when there is no player (main menu).
 
 #include "menu/native.h"
 
@@ -32,21 +49,32 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <initializer_list>
 #include <string>
 #include <vector>
 
+#include <safetyhook.hpp>
+
+#include "fixes/framelimiter.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
+#include "memory.h"
 #include "menu/menu.h"
+#include "patches.h"
 
 namespace menu::native {
 namespace {
 constexpr const char* kLabel = "Mod Settings";
+constexpr const char* kRestartLabel = "Restart from checkpoint";
+constexpr const char* kRestartTitle = "Restart from checkpoint";
+constexpr const char* kRestartDesc = "Reload the last checkpoint? Progress since then will be lost.";
 constexpr const char* kQuitText = "$UI.PauseMenu.Quit";
-// Rows that fit the dialog's frame: rows start at y 256 px, 37.25 px apart; the frame ends near y 532.
+constexpr const char* kQuitHeader = "$UI.QuitGame.Header";  // the game's Quit confirmation (genericpopup) texts
+constexpr const char* kQuitDesc = "$UI.QuitGame.Confirmation";
+// Row clips the list gets at most (the vanilla five, Mod Settings and Restart); FitFrame sizes the frame for any count.
 constexpr int kMaxRows = 7;
 
 struct Dialog {
@@ -57,7 +85,13 @@ struct Dialog {
 };
 Dialog g_dlg;                 // the list the game last set up in a genericselection movie (game thread)
 void* g_pauseRoot = nullptr;  // the pause menu movie while it shows our entry
-int g_insertAt = -1;          // our entry's index in the movie's list
+int g_insertAt = -1;          // our first entry's index in the movie's list (the game's Quit index)
+int g_extra = 0;              // rows we inserted before Quit: Mod Settings, and Restart unless it is left out
+int g_restartRow = -1;        // the Restart row's index in the movie's list, -1 = left out
+bool g_confirm = false;       // the game's Quit confirmation is up, asking for our Restart row
+void* g_popupRoot = nullptr;  // that confirmation's movie (genericpopup), once seen
+bool g_backFromConfirm = false;  // No / Back in it: highlight the Restart row when the pause menu comes back
+bool g_testRestart = false;   // test mode "restart": Restart row and Yes are preselected
 bool g_quiet = false;         // our own selection changes: don't report them to the game
 void* g_fittedRoot = nullptr; // the movie whose frame we resized
 std::wstring g_testFlag;      // test mode (developer): the flag file DS2Fix_pausetest, read at every pause menu
@@ -97,7 +131,7 @@ void SetNum(gfx::Value& v, int i) {
     else v.i = i;
 }
 
-int ToMovie(int gameIndex) { return gameIndex >= g_insertAt ? gameIndex + 1 : gameIndex; }
+int ToMovie(int gameIndex) { return gameIndex >= g_insertAt ? gameIndex + g_extra : gameIndex; }
 
 void Call(void* root, const char* fn, std::initializer_list<gfx::Value> args) {
     gfx::Invoke(root, fn, args.size() ? args.begin() : nullptr, static_cast<unsigned>(args.size()));
@@ -105,6 +139,127 @@ void Call(void* root, const char* fn, std::initializer_list<gfx::Value> args) {
 
 void SetText(void* root, int i, const char* text) {
     Call(root, "_root.Callback_SetButtonText", {gfx::Value::Number(i), gfx::Value::String(text)});
+}
+
+// ---- Restart from checkpoint ----
+using GetPlayer_t = void*(__fastcall*)(void*);
+using GetPos_t = float*(__fastcall*)(void*, float*);
+GetPlayer_t g_getPlayer = nullptr;  // the game's getPlayer (patch cheats.getPlayer)
+SafetyHookInline g_loadHook;        // Save.loadContinueGame
+int g_loadResult = -1;              // its last result while we watch: -1 not seen, 0 refused, 1 queued
+
+// The player's position (vtbl +0x70, Actor position getter; as src/bgtest.cpp). False if there is no player.
+bool PlayerPos(float out[3]) {
+    __try {
+        void* p = g_getPlayer ? g_getPlayer(nullptr) : nullptr;
+        if (!p) return false;
+        auto fn = reinterpret_cast<GetPos_t>((*reinterpret_cast<void***>(p))[0x70 / 8]);
+        float buf[4]{};
+        const float* r = fn(p, buf);
+        if (!r) return false;
+        std::memcpy(out, r, 3 * sizeof(float));
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool HavePlayer() {
+    __try {
+        return g_getPlayer && g_getPlayer(nullptr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+std::string PosText() {
+    float p[3];
+    if (!PlayerPos(p)) return "none";
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%.2f, %.2f, %.2f", p[0], p[1], p[2]);
+    return buf;
+}
+
+bool __fastcall LoadContinueDetour(void* save) {
+    bool ok = g_loadHook.call<bool>(save);
+    g_loadResult = ok ? 1 : 0;
+    int slot = -1;
+    if (ok) slot = *reinterpret_cast<const int*>(static_cast<const char*>(save) + 0x1E8);
+    logger::Info("Save.loadContinueGame (save manager {}): {}", save,
+                 ok ? std::format("load of save slot {} queued", slot)
+                    : std::string("refused (no save in the active slot, or a load is under way)"));
+    return ok;
+}
+
+// After a restart: logs the loading screen and the return to gameplay (game thread, every frame).
+struct ReloadWatch {
+    bool on = false;
+    bool sawLoading = false;
+    uint64_t startFrame = 0;
+    LARGE_INTEGER start{}, loading{};
+} g_watch;
+
+double Since(const LARGE_INTEGER& t) {
+    LARGE_INTEGER now, f;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&f);
+    return static_cast<double>(now.QuadPart - t.QuadPart) / f.QuadPart;
+}
+
+void OnTick() {
+    if (!g_watch.on) return;
+    bool loading = fixes::framelimiter::Loading();
+    if (loading && !g_watch.sawLoading) {
+        g_watch.sawLoading = true;
+        QueryPerformanceCounter(&g_watch.loading);
+        logger::Info("Restart from checkpoint: loading screen after {:.1f} s", Since(g_watch.start));
+        return;
+    }
+    if (g_watch.sawLoading && !loading && !fixes::framelimiter::Paused()) {
+        g_watch.on = false;
+        logger::Info("Restart from checkpoint: back in gameplay after {:.1f} s (loading {:.1f} s), player at {}",
+                     Since(g_watch.start), Since(g_watch.loading), PosText());
+        return;
+    }
+    double t = Since(g_watch.start);
+    if (!g_watch.sawLoading && t > 15) {
+        g_watch.on = false;
+        logger::Info("Restart from checkpoint: FAILED, no loading screen within 15 s (player at {})", PosText());
+    } else if (t > 180) {
+        g_watch.on = false;
+        logger::Info("Restart from checkpoint: FAILED, not back in gameplay within 180 s");
+    }
+}
+
+// Calls a script function on a global script object through the confirming movie's ExternalInterface call.
+bool Script(const char* object, const char* fn, const char* arg = nullptr) {
+    gfx::Value a[3] = {gfx::Value::String(object), gfx::Value::String(fn), gfx::Value::String(arg ? arg : "")};
+    bool ok = gfx::CallGame("A", a, arg ? 3 : 2);
+    logger::Info("Restart from checkpoint: script {}.{}({}{}{}){}", object, fn, arg ? "\"" : "", arg ? arg : "",
+                 arg ? "\"" : "", ok ? "" : " NOT called (no movie call to go through)");
+    return ok;
+}
+
+// Yes in the confirmation: reload the active save slot. False if the game refused (nothing changed then).
+bool Restart() {
+    logger::Info("Restart from checkpoint: confirmed, player at {}", PosText());
+    if (fixes::framelimiter::Loading()) {
+        logger::Info("Restart from checkpoint: a loading screen is up, not restarting");
+        return false;
+    }
+    g_loadResult = -1;
+    if (!Script("Save", "loadContinueGame")) return false;
+    if (g_loadResult == 0) return false;
+    if (g_loadResult < 0)
+        logger::Info("Restart from checkpoint: loadContinueGame's result not seen (hook missing); going on, as the "
+                     "game's own script does");
+    Script("WindowManager", "setWindow", "ui_core/loadingscreen");
+    Script("WindowManager", "setUITransition", "ui_hud/hud");
+    g_watch = ReloadWatch{};
+    g_watch.on = true;
+    g_watch.startFrame = fixes::framelimiter::Frame();
+    QueryPerformanceCounter(&g_watch.start);
+    return true;
 }
 
 // Gives the list at least `want` row clips (up to kMaxRows) by duplicating the last one.
@@ -287,13 +442,16 @@ void LogDialog() {
 }
 
 // Test mode (flag file DS2Fix_pausetest, read each time the pause menu opens): "3" keeps only Resume and Quit (as in a
-// cutscene), "4" Resume, Options and Quit, "raw" leaves the game's menu as it is (no Mod Settings, frame untouched);
-// anything else is the normal menu. The game's indices aren't mapped for the dropped rows: only Back works properly.
-// Returns false for "raw".
+// cutscene), "4" Resume, Options and Quit, "raw" leaves the game's menu as it is (no Mod Settings, frame untouched),
+// "restart" is the normal menu with the Restart row highlighted and Yes preselected in its confirmation (so Space,
+// Space restarts; tools/restarttest.ps1); anything else is the normal menu. The game's indices aren't mapped for the
+// dropped rows: only Back works properly. Returns false for "raw".
 bool ApplyTestRows() {
     std::string mode;
     std::getline(std::ifstream(g_testFlag), mode);
     while (!mode.empty() && (mode.back() == '\r' || mode.back() == ' ')) mode.pop_back();
+    g_testRestart = mode == "restart";
+    if (g_testRestart) logger::Info("Native menu TEST: Restart row and Yes preselected");
     if (mode == "raw") {
         logger::Info("Native menu TEST: raw game menu");
         return false;
@@ -315,26 +473,84 @@ bool ApplyTestRows() {
 // The game finished setting up a genericselection list (before ShowDialog reaches the movie).
 void OnShowDialog(void* root) {
     LogDialog();
-    if (!g_testFlag.empty() && GetFileAttributesW(g_testFlag.c_str()) != INVALID_FILE_ATTRIBUTES) {
-        bool pause = false;
-        for (auto& t : g_dlg.texts) pause |= t == kQuitText;
-        if (pause && !ApplyTestRows()) return;
-    }
+    bool pause = false;
+    for (auto& t : g_dlg.texts) pause |= t == kQuitText;
+    if (!pause) return;
+    g_testRestart = false;
+    if (!g_testFlag.empty() && GetFileAttributesW(g_testFlag.c_str()) != INVALID_FILE_ATTRIBUTES && !ApplyTestRows())
+        return;
     int count = static_cast<int>(g_dlg.texts.size());
     int k = -1;
     for (int i = 0; i < count; ++i)
         if (g_dlg.texts[i] == kQuitText) k = i;
-    if (k < 0) return;  // not the pause menu
+    if (k < 0) return;
 
-    EnsureRows(root, count + 1);
+    // Restart only where it makes sense: not when the game offers just Resume and Quit (cutscene, dialogue), not
+    // during a loading screen, not without a player (main menu).
+    const char* noRestart = count <= 2                       ? "the game offers only Resume and Quit"
+                            : fixes::framelimiter::Loading() ? "loading screen"
+                            : !HavePlayer()                  ? "no player"
+                                                             : nullptr;
+    bool back = g_backFromConfirm;
+    g_confirm = false;
+    g_popupRoot = nullptr;
+    g_backFromConfirm = false;
+    g_extra = noRestart ? 1 : 2;
+    g_restartRow = noRestart ? -1 : k + 1;
+    int rows = count + g_extra;
+    EnsureRows(root, rows);
     g_insertAt = k;
     g_pauseRoot = root;
-    Call(root, "_root.Callback_SetButtonCount", {gfx::Value::Number(count + 1)});
-    for (int j = 0; j <= count; ++j)
-        SetText(root, j, j < k ? g_dlg.texts[j].c_str() : j == k ? kLabel : g_dlg.texts[j - 1].c_str());
-    if (g_dlg.def >= 0) Call(root, "_root.Callback_SetDefaultButton", {gfx::Value::Number(ToMovie(g_dlg.def))});
-    logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kLabel, k + 1, count + 1);
-    FitFrame(root, count + 1);
+    Call(root, "_root.Callback_SetButtonCount", {gfx::Value::Number(rows)});
+    for (int j = 0; j < rows; ++j)
+        SetText(root, j,
+                j < k               ? g_dlg.texts[j].c_str()
+                : j == k            ? kLabel
+                : j == g_restartRow ? kRestartLabel
+                                    : g_dlg.texts[j - g_extra].c_str());
+    int def = g_dlg.def >= 0 ? ToMovie(g_dlg.def) : -1;
+    if (g_restartRow >= 0 && (back || g_testRestart)) def = g_restartRow;
+    if (def >= 0) Call(root, "_root.Callback_SetDefaultButton", {gfx::Value::Number(def)});
+    logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kLabel, k + 1, rows);
+    if (noRestart) logger::Info("Native menu: '{}' left out ({})", kRestartLabel, noRestart);
+    else logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kRestartLabel, g_restartRow + 1, rows);
+    FitFrame(root, rows);
+}
+
+// The game's Quit confirmation opened for our Restart row (while g_confirm is set): its title and text are replaced.
+// Returns true to drop the game's call.
+bool OnConfirmInvoke(void* root, const char* fn, const gfx::Value* a, unsigned n) {
+    if (std::strcmp(fn, "SetTitleText") == 0) {
+        std::string text = ArgStr(a, n, 0);
+        if (root != g_popupRoot && text != kQuitHeader) return false;
+        g_popupRoot = root;
+        Call(root, "_root.Callback_SetTitleText", {gfx::Value::String(kRestartTitle)});
+        logger::Info("Native menu: confirmation title '{}' -> '{}'", text, kRestartTitle);
+        return true;
+    }
+    if (std::strcmp(fn, "SetDescriptionText") == 0) {  // genericpopup only
+        if (g_popupRoot && root != g_popupRoot) return false;
+        std::string text = ArgStr(a, n, 0);
+        g_popupRoot = root;
+        Call(root, "_root.Callback_SetDescriptionText", {gfx::Value::String(kRestartDesc)});
+        logger::Info("Native menu: confirmation text '{}' -> '{}'{}", text, kRestartDesc,
+                     text == kQuitDesc ? "" : " (not the Quit text the game normally sends)");
+        return true;
+    }
+    bool list = root == g_dlg.root && !g_dlg.texts.empty();  // a genericselection list (the pause menu again)
+    if (std::strcmp(fn, "ShowDialog") == 0 && !g_popupRoot && !list) {
+        // The texts didn't come as expected: the first dialog shown now is the confirmation all the same (its Yes must
+        // never reach the game as a Quit), so it gets our texts here.
+        g_popupRoot = root;
+        Call(root, "_root.Callback_SetTitleText", {gfx::Value::String(kRestartTitle)});
+        Call(root, "_root.Callback_SetDescriptionText", {gfx::Value::String(kRestartDesc)});
+        logger::Info("Native menu: confirmation texts not seen, set at ShowDialog");
+    }
+    if (std::strcmp(fn, "ShowDialog") == 0 && root == g_popupRoot) {
+        logger::Info("Native menu: '{}' confirmation shown", kRestartLabel);
+        if (g_testRestart) Call(root, "_root.Callback_SetDefault", {gfx::Value::String("yes")});
+    }
+    return false;
 }
 
 // The game's calls into movies (game thread).
@@ -342,6 +558,7 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
     const char* fn = FnName(path);
     if (std::strncmp(fn, "Callback_", 9) != 0) return false;
     fn += 9;
+    if (g_confirm && OnConfirmInvoke(root, fn, a, n)) return true;
     if (std::strcmp(fn, "SetTitleText") == 0) {
         if (root != g_dlg.root) g_dlg = Dialog{root};
         g_dlg.title = ArgStr(a, n, 0);
@@ -370,16 +587,41 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
         Call(root, "_root.Callback_SetDefaultButton", {gfx::Value::Number(ToMovie(g_dlg.def))});
         return true;
     }
-    if (std::strcmp(fn, "ShowDialog") == 0 && root != g_pauseRoot) OnShowDialog(root);
+    if (std::strcmp(fn, "ShowDialog") == 0 && root != g_pauseRoot && root == g_dlg.root) OnShowDialog(root);
+    return false;
+}
+
+// Answers from the Restart confirmation (the game's Quit popup).
+bool OnConfirmExternal(void* root, const char* fn) {
+    if (!g_popupRoot) return false;  // not shown yet (the pause list's own last calls)
+    if (root != g_popupRoot) return false;
+    if (std::strcmp(fn, "returnTrue") == 0) {
+        g_confirm = false;
+        g_popupRoot = nullptr;
+        if (Restart()) return true;  // the game never sees Yes (it would quit)
+        logger::Info("Restart from checkpoint: not possible now, back to the pause menu");
+        g_backFromConfirm = true;
+        gfx::Value no[2] = {gfx::Value::String("parent"), gfx::Value::String("returnFalse")};
+        gfx::CallGame("A", no, 2);
+        return true;
+    }
+    if (std::strcmp(fn, "returnFalse") == 0 || std::strcmp(fn, "returnCancel") == 0) {
+        logger::Info("Native menu: '{}' cancelled ({})", kRestartLabel, fn);
+        g_confirm = false;
+        g_popupRoot = nullptr;
+        g_backFromConfirm = true;
+    }
     return false;
 }
 
 // The movies' calls to the game (game thread).
 bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
-    if (root != g_pauseRoot || g_insertAt < 0 || std::strcmp(method, "A") != 0 || n < 2) return false;
+    if (std::strcmp(method, "A") != 0 || n < 2) return false;
     const char* target = a[0].Str();
     const char* fn = a[1].Str();
     if (!target || !fn || std::strcmp(target, "parent") != 0) return false;
+    if (g_confirm) return OnConfirmExternal(root, fn);
+    if (root != g_pauseRoot || g_insertAt < 0) return false;
     // Back while the settings are open, or from the Esc / B that closed them, must not close the pause menu.
     if (std::strcmp(fn, "returnCancel") == 0) return menu::IsOpen() || input::Blocked();
     bool select = std::strcmp(fn, "returnSelection") == 0;
@@ -394,8 +636,22 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
         menu::Open();
         return true;
     }
-    // Highlighting our row reports the next one (Quit) so the game plays its cursor sound.
-    if (i > g_insertAt) SetNum(a[2], i - 1);
+    if (i == g_restartRow && select) {
+        // The game gets a Quit choice and opens its own Quit confirmation, which OnConfirmInvoke retitles. The pause
+        // list goes away with it.
+        logger::Info("Native menu: '{}' selected, asking with the game's Quit confirmation", kRestartLabel);
+        SetNum(a[2], g_insertAt);
+        g_confirm = true;
+        g_popupRoot = nullptr;
+        g_pauseRoot = nullptr;
+        g_insertAt = -1;
+        g_restartRow = -1;
+        g_dlg = Dialog{};
+        return false;
+    }
+    // Highlighting one of our rows reports the next one (Quit) so the game plays its cursor sound.
+    if (i >= g_insertAt + g_extra) SetNum(a[2], i - g_extra);
+    else if (i > g_insertAt) SetNum(a[2], g_insertAt);
     return false;
 }
 }  // namespace
@@ -412,5 +668,12 @@ void Install(const std::wstring& gameDir) {
     }
     gfx::AddInvokeFilter(OnInvoke);
     gfx::AddExternalFilter(OnExternal);
+
+    g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
+    if (uintptr_t at = memory::Resolve(patches::kLoadContinueGame))
+        g_loadHook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&LoadContinueDetour));
+    fixes::framelimiter::AddTickListener(&OnTick);
+    logger::Info("Native menu: Restart from checkpoint ready (getPlayer {}, loadContinueGame hook {})",
+                 g_getPlayer ? "found" : "NOT found", g_loadHook ? "on" : "NOT on");
 }
 }  // namespace menu::native
