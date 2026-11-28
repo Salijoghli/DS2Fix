@@ -39,6 +39,14 @@
 //     the gold quest marker (no halo: that is drawn by MapTileIconObjective's own vtbl[0x288]).
 //   If the HUD pass hook is missing or fails, or it hasn't run for a while although the minimap is rendered, the
 //   minimap falls back to drawing into the minimap picture (only visible in range; clamped to kMinimapEdge).
+//
+// Colour: both passes use the icon's MulColor (+0x170, the tint) * fade colour (+0x190) as a float vertex colour
+// that multiplies the texture. The full map quad drawer additionally multiplies it by the map's NonVisitedMulColor
+// (DSMapManager +0x20, a MapManager property) unless the tile's Visited flag is set (MapTile +0xF4 bit 2; bit 1 is
+// Revealed, 8 TransientTile, 0x10 Overworld); the HUD pass (vtbl[0x288], 0x140969de0) never does. The marker was
+// created without flags, so on the world map its colour was dimmed by NonVisitedMulColor and differed from the
+// minimap. It is now Revealed and Visited, so both show tint * texture, the same as the legend icon (colour
+// transform multipliers = tint on the same gold quest art).
 
 #include "fixes/waypoint.h"
 
@@ -63,10 +71,13 @@ namespace {
 constexpr int kMapIsMinimap = 0x10;   // byte: 0 = full map
 constexpr int kMapViewProj = 0x120;   // float[16], row-major, row vectors (p * M)
 constexpr int kMapIconPass = 0x160;   // int: 1 while icons are drawn in screen space
+constexpr int kMapNonVisitedMul = 0x20;  // float RGBA: full map icon colour multiplier for tiles not Visited
 constexpr int kParamsFloorHeight = 0x2C;  // MapParams: z per level
 // MapTileIcon fields (from its constructor 0x14096909C and draw code).
 constexpr int kTileLevel = 0x98;      // int
 constexpr int kTilePos = 0xD0;        // float x, y, z
+constexpr int kTileFlags = 0xF4;      // byte: 1 Revealed, 2 Visited, 8 TransientTile, 0x10 Overworld
+constexpr uint8_t kTileRevealed = 1, kTileVisited = 2;
 constexpr int kTileTexture = 0x108;   // Name (64-bit hash), in package +0x100 ("ui_core")
 constexpr int kTileSize = 0x110;      // float w, h (current), +0x118 base size it's reset to each frame
 constexpr int kTilePulse = 0x128;     // bytes: size pulse on/off
@@ -120,6 +131,7 @@ std::atomic<float> g_x{0}, g_y{0};
 void* g_tile = nullptr;  // our MapTileIcon (one reference held for the session)
 bool g_failed = false;   // creating or drawing it failed: waypoint drawing is off
 bool g_loggedFull = false, g_loggedMini = false, g_loggedFallback = false, g_loggedBadRadius = false;
+int g_loggedFullTint = -1, g_loggedMiniTint = -1;  // colour last logged per view
 bool g_hudFailed = false;   // the HUD pass draw failed: the minimap uses the fallback
 int g_rendersSinceHud = 0;  // minimap renders since the HUD pass last drew the marker
 double g_lastHudDraw = 0;   // timing::Seconds() of that draw
@@ -156,6 +168,9 @@ void* CreateTileRaw() {
         At<float>(tile, kTileColor + 4 * i) = 1.0f;
     }
     At<float>(tile, kTileFadeTime) = 1e9f;  // no fade-in
+    // Visited: the full map doesn't multiply the colour by the map's NonVisitedMulColor (the minimap HUD pass never
+    // does), so both show the same colour.
+    At<uint8_t>(tile, kTileFlags) |= kTileRevealed | kTileVisited;
     At<uint8_t>(tile, kTileFadeDone) = 0;
     reinterpret_cast<IconFn_t>(Vfn(tile, kVtLoadTexture))(tile);
     return tile;
@@ -178,6 +193,62 @@ void PlaceTile(void* tile, float x, float y, int level) {
     At<int>(tile, kTileLevel) = level;
     const float* rgb = kTints[g_tint.load(std::memory_order_relaxed)].rgb;
     for (int i = 0; i < 3; ++i) At<float>(tile, kTileTint + 4 * i) = rgb[i];
+}
+
+// The colour a draw used, read back from the tile (and the map / canvas multiplier), for the log. Plain data only.
+struct DrawColor {
+    float tint[4], fade[4], extra[4];
+    int flags;
+    bool extraValid;
+};
+
+bool ReadFullColorSafe(void* tile, void* map, DrawColor& c) {
+    __try {
+        for (int i = 0; i < 4; ++i) {
+            c.tint[i] = At<float>(tile, kTileTint + 4 * i);
+            c.fade[i] = At<float>(tile, kTileColor + 4 * i);
+            c.extra[i] = At<float>(map, kMapNonVisitedMul + 4 * i);
+        }
+        c.flags = At<uint8_t>(tile, kTileFlags);
+        c.extraValid = true;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The HUD canvas's colour stack (+0x20 entries of 32 bytes: colour, multiplier; count +0x28): the top multiplier.
+bool ReadHudColorSafe(void* tile, void* canvas, DrawColor& c) {
+    __try {
+        for (int i = 0; i < 4; ++i) {
+            c.tint[i] = At<float>(tile, kTileTint + 4 * i);
+            c.fade[i] = At<float>(tile, kTileColor + 4 * i);
+        }
+        c.flags = At<uint8_t>(tile, kTileFlags);
+        int n = At<int>(canvas, 0x28);
+        auto entries = At<uint8_t*>(canvas, 0x20);
+        c.extraValid = n > 0 && n < 256 && entries;
+        for (int i = 0; i < 4; ++i) c.extra[i] = c.extraValid ? At<float>(entries + (n - 1) * 32, 0x10 + 4 * i) : 1.0f;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+std::string TintName() {
+    std::string n;
+    for (const wchar_t* w = kTints[g_tint.load(std::memory_order_relaxed)].name; *w; ++w) n += static_cast<char>(*w);
+    return n;
+}
+
+void LogColor(const char* view, const DrawColor& c, const char* extraName, bool extraApplies) {
+    float out[3];
+    for (int i = 0; i < 3; ++i) out[i] = c.tint[i] * c.fade[i] * (extraApplies ? c.extra[i] : 1.0f);
+    logger::Info("Waypoint: {} colour {}: tint {:.2f} {:.2f} {:.2f} {:.2f} x fade {:.2f} {:.2f} {:.2f} {:.2f}, "
+                 "flags 0x{:02X}; {} {:.2f} {:.2f} {:.2f} {:.2f} ({}) -> texture x {:.2f} {:.2f} {:.2f}",
+                 view, TintName(), c.tint[0], c.tint[1], c.tint[2], c.tint[3], c.fade[0], c.fade[1], c.fade[2],
+                 c.fade[3], c.flags, extraName, c.extra[0], c.extra[1], c.extra[2], c.extra[3],
+                 extraApplies ? "applied" : "not applied", out[0], out[1], out[2]);
 }
 
 bool DrawSafe(void* tile, void* map, float x, float y, int level, float dt) {
@@ -288,6 +359,15 @@ void OnIconsDrawn(safetyhook::Context& ctx) {
         g_loggedFull = true;
         logger::Info("Waypoint: drawn on the full map");
     }
+    int tint = g_tint.load(std::memory_order_relaxed);
+    int& logged = full ? g_loggedFullTint : g_loggedMiniTint;
+    if (logged != tint) {
+        logged = tint;
+        DrawColor c{};
+        if (ReadFullColorSafe(g_tile, map, c))
+            LogColor(full ? "full map" : "minimap picture (fallback)", c, "map NonVisitedMulColor",
+                     !(c.flags & kTileVisited));
+    }
 }
 
 // The map's HUD icon pass for the minimap, right after the game drew its indicator icons (quest markers etc.).
@@ -317,6 +397,13 @@ void OnHudIcons(safetyhook::Context& ctx) {
     if (!g_loggedMini) {
         g_loggedMini = true;
         logger::Info("Waypoint: drawn on the minimap (HUD pass, ring radius {:.1f} px)", radius);
+    }
+    int tint = g_tint.load(std::memory_order_relaxed);
+    if (g_loggedMiniTint != tint) {
+        g_loggedMiniTint = tint;
+        DrawColor c{};
+        if (ReadHudColorSafe(g_tile, canvas, c))
+            LogColor("minimap HUD", c, c.extraValid ? "canvas multiplier" : "canvas multiplier (unread)", true);
     }
 }
 }  // namespace
