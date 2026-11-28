@@ -8,8 +8,7 @@
 // by name. Gear the radial doesn't show is skipped, such as the story's stand-in Interdiction stone
 // (items/item_interdictorstone, given before the real gear_deadlords/gear_deadlords: it has Interdiction's name and
 // icon but does nothing when used). If such an item is active (selected by an older DS2Fix), the next step goes to
-// the first (or last) radial gear. Redemption is in the radial but isn't a PlayerGear (it's a weapon the gear owner's
-// getActiveGear never reports), so the wheel still leaves it out.
+// the first (or last) radial gear.
 //
 // Instant-use gear (Soul Splitter) can't be held: the game's setter uses it on the spot. When the loop reaches it,
 // DS2Fix selects it itself: the real active gear stays as it was, the top-right icon shows the instant item
@@ -19,6 +18,15 @@
 //
 // The owned gear is read from the inventory the same way the game's getGearByHotKey does (gear class, available),
 // then picked like the radial does. The gear owner (`this`) is captured from the game's own getActiveGear calls.
+//
+// Not while riding Despair. Mounting, the horse's script makes Redemption the active gear (despair/despair: the
+// prior gear type is kept and set again on dismount), and the game's setActiveGear refuses every gear without
+// MountEquippable while the gear owner's "mounted" flag is set (owner +0x9F0 bit 5, read from the setter's own check):
+// only Redemption has it. So on the horse the wheel can't change anything, except that the loop would reach Soul
+// Splitter, which DS2Fix selects itself: the middle click then went to the setter (refused) instead of firing
+// Redemption, and the shot was lost. A wheel notch is easy to roll by accident when clicking the wheel to fire. While
+// mounted the wheel and the controller buttons are left alone (the game's own D-pad use passes), an instant-gear
+// selection is dropped and middle click goes to the game.
 //
 // Only in real gameplay (gamestate::InGameplay: not paused or loading, the gameplay HUD up, no menu window such as
 // the merchant / Vulgrim / trainer / tome / chronicle in front, no cutscene or NPC dialogue camera), and not while
@@ -90,6 +98,8 @@ ClassIsAName_t g_isAName = nullptr;
 void** g_gearClass = nullptr;  // global holding the gear item class
 void* g_gearName = nullptr;    // cached Name("Gear") used by getGearByHotKey
 bool g_nameReady = false;
+int g_mountedOff = 0;          // gear owner field with the "mounted on Despair" flag (0 = unknown)
+uint32_t g_mountedMask = 0;
 
 std::atomic<void*> g_owner{nullptr};
 std::atomic<WORD> g_padNext{XINPUT_GAMEPAD_DPAD_RIGHT}, g_padPrev{XINPUT_GAMEPAD_DPAD_LEFT};
@@ -105,6 +115,7 @@ std::atomic<void*> g_virtualOwner{nullptr};  // the gear owner it belongs to (So
 void* g_lastOwner = nullptr;      // game thread: owner seen last tick
 uint64_t g_iconUntil = 0;         // game thread: keep re-applying the icon until then (the HUD redraws late)
 std::atomic<int> g_useQueued{0};  // middle clicks to turn into "use the instant gear"
+std::atomic<bool> g_mounted{false};  // the gear owner rides Despair (game thread -> window / XInput threads)
 
 struct PadButton {
     const wchar_t* name;
@@ -189,6 +200,30 @@ bool OwnerAlive(void* owner) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+
+// The gear owner rides Despair (the flag the game's setActiveGear checks).
+bool Mounted(void* owner) {
+    if (!g_mountedOff) return false;
+    __try {
+        return (*reinterpret_cast<const uint32_t*>(static_cast<const char*>(owner) + g_mountedOff) & g_mountedMask) != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Game thread: the mounted state of the owner changed or was seen for the first time.
+void NoteMounted(bool mounted) {
+    if (g_mounted.exchange(mounted) == mounted) return;
+    if (mounted && g_virtual) {
+        g_virtual = nullptr;  // middle click must reach the game (Redemption)
+        logger::Write("GearScroll: Soul Splitter selection dropped (riding Despair)");
+    }
+    static int logs = 0;
+    if (logs++ < 20)
+        logger::Write(mounted ? "GearScroll: riding Despair, wheel and controller gear switching paused (only Redemption "
+                                "works on the horse)"
+                              : "GearScroll: off the horse, gear switching back on");
 }
 
 void* CanActivateFn(void* item) { return (*reinterpret_cast<void***>(item))[0x5A8 / 8]; }
@@ -392,7 +427,17 @@ void OnTick() {
         if (logs++ < 3) logger::Write("GearScroll: the gear owner is gone (level change?), waiting for the new one");
         return;
     }
+    bool mounted = Mounted(owner);
+    NoteMounted(mounted);
     bool wheelStep = dw <= -120 || dw >= 120;
+    if (mounted) {
+        g_lastWheel = wheel;
+        if (wheelStep || pad || use) {
+            static int logs = 0;
+            if (logs++ < 10) logger::Write("GearScroll: ignored while riding Despair");
+        }
+        return;
+    }
     if (wheelStep) g_lastWheel = wheel - dw % 120;
     static bool logged = false;
     if (!TickGuarded(owner, wheelStep ? dw : 0, pad, use) && !logged) {
@@ -407,7 +452,7 @@ void OnPad(DWORD user, WORD& buttons) {
     WORD next = g_padNext, prev = g_padPrev, mask = next | prev;
     WORD pressed = buttons & ~g_padLast;
     g_padLast = buttons;
-    if (!mask || !g_owner) return;
+    if (!mask || !g_owner || g_mounted) return;  // on the horse the buttons are the game's
     if (!InGameplay()) {  // menus: the buttons are the game's (menu navigation)
         if (pressed & mask) g_padIgnored = true;
         return;
@@ -419,11 +464,44 @@ void OnPad(DWORD user, WORD& buttons) {
 
 // Window thread: while instant gear is selected, middle click uses it instead of the real gear.
 void OnMouse(RAWMOUSE& m) {
-    if (!g_virtual || g_owner != g_virtualOwner || !InGameplay()) return;
+    if (!g_virtual || g_owner != g_virtualOwner || g_mounted || !InGameplay()) return;
     if (m.usButtonFlags & RI_MOUSE_MIDDLE_BUTTON_DOWN) ++g_useQueued;
     m.usButtonFlags &= static_cast<USHORT>(~(RI_MOUSE_MIDDLE_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_UP));
 }
 }  // namespace
+
+bool Riding() { return g_mounted; }
+bool InstantSelected() { return g_virtual != nullptr; }
+void* Owner() { return g_owner; }
+
+namespace {
+int ActiveSlotOf(void* owner) {
+    Handle active;
+    g_getActiveHook.call<Handle*>(owner, &active);
+    if (!active.p) return -1;
+    void* cls = ClassOf(active.p);
+    for (int slot = 0; slot < gearlist::kSlots; ++slot)
+        for (std::string_view name : gearlist::kRadialGear[slot]) {
+            if (name.empty()) break;
+            uint64_t h = gearlist::NameHash(name);
+            if (g_isAName(cls, &h)) return slot;
+        }
+    return -1;
+}
+
+int ActiveSlotGuarded(void* owner) {
+    __try {
+        return ActiveSlotOf(owner);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -2;
+    }
+}
+}  // namespace
+
+int ActiveRadialSlot() {
+    void* owner = g_owner;
+    return owner && OwnerAlive(owner) && g_isAName ? ActiveSlotGuarded(owner) : -2;
+}
 
 void Reload() {
     g_padNext = ReadPadButton(L"ControllerNext", L"DPadRight");
@@ -443,6 +521,18 @@ void Install() {
         g_containerGet = reinterpret_cast<ContainerGet_t>(memory::RelTarget(lookup + 0x8B, 1, 5));
         g_gearClass = reinterpret_cast<void**>(memory::RelTarget(find + 0x53, 3, 7));
         g_gearName = reinterpret_cast<void*>(memory::RelTarget(reinterpret_cast<uintptr_t>(g_getByHotKey) + 0x62, 3, 7));
+    }
+    // setActiveGear's mount check: mov al, [gear desc +0x3C0]; shr al, 5; test al, 1; jne; mov eax, [rdi + flags];
+    // shr eax, N; test al, 1 (refused while mounted unless the gear is MountEquippable).
+    if (auto* c = reinterpret_cast<const uint8_t*>(g_setActive)) {
+        const uint8_t* m = c + 0x58;
+        if (m[0] == 0x8A && m[1] == 0x81 && m[6] == 0xC0 && m[7] == 0xE8 && m[11] == 0x75 && m[13] == 0x8B &&
+            m[14] == 0x87 && m[19] == 0xC1 && m[20] == 0xE8 && m[21] < 32) {
+            g_mountedOff = *reinterpret_cast<const int32_t*>(m + 15);
+            g_mountedMask = 1u << m[21];
+        } else {
+            logger::Write("GearScroll: mounted check not found (wheel stays on while riding Despair)");
+        }
     }
     if (!get || !g_getByHotKey || !g_setActive || !g_canSet || !g_invGet || !g_isAName || !gfx::Install()) {
         logger::Write("GearScroll: NOT applied");
