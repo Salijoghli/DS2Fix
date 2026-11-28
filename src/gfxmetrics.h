@@ -399,4 +399,56 @@ inline bool DecodeBmp(const std::vector<uint8_t>& f, Image& out) {
     return true;
 }
 
+// ---- sun shadow cascades
+//
+// Each sun cascade is an orthographic shadow camera that has to contain its slice of the rendered view: a point of the
+// slice outside the box gets no shadow (or a wrong one) on screen. The box: from `eye`, x / y along rows[0] / rows[1]
+// within +-width/2 / +-height/2, depth along rows[2] within nearZ..farZ. The view: camera rows right, up, back and the
+// position (it looks along -back), and the rendered projection's tan of the half FOV across and up.
+struct ShadowBox {
+    float rows[3][3];
+    float eye[3];
+    float nearZ, farZ, width, height;
+};
+struct ViewCamera {
+    float cam[4][3];
+    float tanX, tanY;
+};
+struct SliceCoverage {
+    float outsidePct = 0;  // share of the slice's sample points outside the box
+    float depthPct = 0;    // ... of those, outside the depth range only (in front of the near plane or past the far)
+    float behindMax = 0;   // how far the slice reaches in front of the near plane, toward the sun (world units, >= 0)
+};
+// The slice between distances n and f along the view direction, sampled evenly across the screen (grid x grid) and
+// the slice's depth (grid steps). Points within a small tolerance of the box (0.2% of its size) count as inside.
+inline SliceCoverage CoverSlice(const ViewCamera& v, float n, float f, const ShadowBox& b, int grid = 11) {
+    SliceCoverage r;
+    if (grid < 2 || f <= n) return r;
+    const float tolXY = 0.002f * std::max(b.width, b.height) + 1.0f;
+    const float tolZ = 0.002f * std::fabs(b.farZ - b.nearZ) + 1.0f;
+    int total = 0, outside = 0, depthOnly = 0;
+    for (int iz = 0; iz < grid; ++iz) {
+        float d = n + (f - n) * iz / (grid - 1);
+        for (int iy = 0; iy < grid; ++iy)
+            for (int ix = 0; ix < grid; ++ix) {
+                float cx = (2.0f * ix / (grid - 1) - 1.0f) * v.tanX * d, cy = (2.0f * iy / (grid - 1) - 1.0f) * v.tanY * d, cz = -d;
+                float p[3], q[3];
+                for (int k = 0; k < 3; ++k) p[k] = cx * v.cam[0][k] + cy * v.cam[1][k] + cz * v.cam[2][k] + v.cam[3][k];
+                for (int k = 0; k < 3; ++k) q[k] = p[k] - b.eye[k];
+                float lx = q[0] * b.rows[0][0] + q[1] * b.rows[0][1] + q[2] * b.rows[0][2];
+                float ly = q[0] * b.rows[1][0] + q[1] * b.rows[1][1] + q[2] * b.rows[1][2];
+                float lz = q[0] * b.rows[2][0] + q[1] * b.rows[2][1] + q[2] * b.rows[2][2];
+                bool side = std::fabs(lx) > b.width * 0.5f + tolXY || std::fabs(ly) > b.height * 0.5f + tolXY;
+                bool depth = lz < b.nearZ - tolZ || lz > b.farZ + tolZ;
+                ++total;
+                if (side || depth) ++outside;
+                if (depth && !side) ++depthOnly;
+                if (lz < b.nearZ) r.behindMax = std::max(r.behindMax, b.nearZ - lz);
+            }
+    }
+    r.outsidePct = 100.0f * outside / total;
+    r.depthPct = 100.0f * depthOnly / total;
+    return r;
+}
+
 }  // namespace gfxmetrics
