@@ -85,7 +85,7 @@ std::atomic<DWORD> g_gameThread{0};
 
 // Legend row (game thread).
 constexpr const char* kPreview = "_root.m_PageMC.m_MapPreview";
-constexpr int kDepthDeath = 1, kDepthPrimary = 2, kDepthIcons = 8, kDepthFastTravel = 11;
+constexpr int kDepthDeath = 1, kDepthPrimary = 2, kDepthIcons = 8, kDepthFastTravel = 11;  // SWF depths
 constexpr double kSwfDeathY = 400.3, kSwfPrimaryY = 423.15;  // from the SWF (m_MapPreview coordinates)
 constexpr double kSwfRowGap = 22.875;                         // average legend row spacing
 constexpr const char* kLegendLabel = "Waypoint";  // the game has no string for it (no such $UI key)
@@ -251,7 +251,8 @@ bool Num(void* root, const std::string& path, double& out) { return gfx::GetNumb
 
 // Stores m_MapPreview's child at `depth` in m_MapPreview.<var> (a reference, so it can be used in paths).
 bool RefAtDepth(void* root, int depth, const char* var) {
-    gfx::Value d = gfx::Value::Number(depth), r;
+    // ActionScript sees timeline-placed objects at their SWF depth - 16384 (as in keybinds.cpp).
+    gfx::Value d = gfx::Value::Number(depth - 16384), r;
     bool ok = gfx::InvokeResult(root, Pv("getInstanceAtDepth").c_str(), &d, 1, r) && (r.type & 0x8F) >= 8;
     if (ok) ok = gfx::SetValue(root, Pv(var).c_str(), r);
     gfx::ReleaseValue(r);
