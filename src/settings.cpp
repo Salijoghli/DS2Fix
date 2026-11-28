@@ -171,7 +171,8 @@ std::vector<Setting> Build() {
         cheat(L"InfinitePotions", "Infinite potions", "Using a potion (or any consumable) doesn't use it up.");
         cheat(L"OneHitKills", "One-hit kills: enemies", "Your hits kill regular enemies at once (not bosses).");
         cheat(L"OneHitKillsBosses", "One-hit kills: bosses",
-              "Your hits kill bosses at once. Works on its own. Scripted boss phases can behave oddly when skipped.");
+              "Each hit takes a boss to the end of its current phase; the last one starts its death scene. Works on "
+              "its own.");
         add({"Cheats/Multipliers", L"Cheats", L"XpMultiplier", "XP multiplier", "1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
              nullptr, {}, false, Reload, Enabled, kOff});
         add({"Cheats/Multipliers", L"Cheats", L"GiltMultiplier", "Gilt multiplier",

@@ -13,8 +13,23 @@
 //                     is set to 0 and the game's own death handler (vtable slot 0x2E8, what applyDamage calls when
 //                     health reaches 0) runs with that hit (not when the game deliberately kept it at exactly 1
 //                     health, its rule for scripted fights). Bosses (registered with the game's registerBoss, flag
-//                     bit 10 of [creature+0xCE4]) only with the separate boss toggle. Hits from other creatures
-//                     (enemies hitting each other, summons) are left alone.
+//                     bit 10 of [creature+0xCE4]) only with the separate boss toggle, and never forced: see below.
+//                     Hits from other creatures (enemies hitting each other, summons) are left alone.
+//
+//                     Bosses. Creature::applyDamage asks the creature's script for the final damage
+//                     (onQueryDamage(hit), called at 0x14057BBCE; its int result replaces [event+0x28]) before it
+//                     subtracts it. Boss scripts use that for their fight: a phase gate ("if health - damage <
+//                     80% of max: damage = health - 80% of max; start the next phase", likewise at 60/50/40/30/20%
+//                     depending on the boss: the Arbiter's waves, the ice dragon's take-offs, the Mad Smith's
+//                     stages) and, at the end, "damage >= health: damage = health - 1; setState("Kill")": the boss
+//                     stays at 1 health and its Kill state plays the execution / death scene. The game itself has
+//                     no per-hit cap; a huge hit is simply cut to whatever is left of the current phase (one test
+//                     hit of 168256 became 1 damage: the boss was about 1 health above its phase threshold). So for
+//                     bosses the raised hit is passed through the script and its result is kept: each hit takes
+//                     the boss to the end of its current phase (the script starts the phase change itself), and
+//                     the hit after the last phase leaves it at 1 health with its death scene running. The death
+//                     handler is never called for a boss: doing that (as before) killed it in the middle of a phase
+//                     change and skipped its Kill state, so the execution scene never played.
 //   XP / gilt         Player::addExperience and Player::addCurrency scale positive amounts. The merchant's sell path
 //                     (a direct call, recognised by its return address) is not scaled.
 //   Buttons           addCurrency (no gilt bonus), addBonusSkillPoints, and addExperience with exactly the XP the
@@ -121,7 +136,7 @@ std::atomic<int> g_giltQueued{0}, g_skillQueued{0}, g_levelQueued{0}, g_boatmanQ
 
 std::atomic<void*> g_player{nullptr};  // last player seen by the game thread
 // Log limits (per session), so the next test shows what happened without flooding the log.
-std::atomic<int> g_oneHitLogged{0}, g_oneHitSkipLogged{0}, g_oneHitBackLogged{0};
+std::atomic<int> g_oneHitLogged{0}, g_oneHitSkipLogged{0}, g_oneHitBackLogged{0}, g_bossHitLogged{0};
 std::atomic<bool> g_maxLevelQueued{false};
 // Victims the cheat brought to 0 health (game thread only), to log it if one comes back with health.
 void* g_killed[16] = {};
@@ -408,9 +423,46 @@ bool ForceKill(void* self, void* event) {
     }
 }
 
+int MaxHealth(void* character) {  // 0 = unknown
+    if (!g_getMaxHealth) return 0;
+    __try {
+        return g_getMaxHealth(character);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+// Bosses: the hit went through the boss script's onQueryDamage (see the header); whatever it left is the game's own
+// decision and is kept. Only logs what happened.
+void BossResult(void* self, float wrote, float original, float healthBefore, float after) {
+    const char* how;
+    if (after <= 0.f) how = "killed by the hit (the game's own death)";
+    else if (after == healthBefore)
+        how = "no damage taken (invulnerable or waiting for its phase change; hit again once it fights back)";
+    else if (after == 1.f)
+        how = "held at 1 health by the boss script: its death / execution scene should start now";
+    else
+        how = "the boss script cut the hit at the end of the current phase (the next phase starts now; hit again "
+              "once it is over)";
+    if (g_bossHitLogged++ >= 100) return;
+    int max = MaxHealth(self);
+    float pct = max > 0 ? after * 100.f / static_cast<float>(max) : -1.f;
+    logger::Info("Cheats: one-hit kills, boss (vtable RVA {:#x}): health {:.0f} -> {:.0f} of {} ({:.1f}%), damage "
+                 "taken {:.0f} (hit {:.0f} raised to {:.0f}), {}{}",
+                 Rva(VTableOf(self)), healthBefore, after, max, pct, healthBefore - std::max(after, 0.f), original,
+                 wrote, how, after <= 0.f ? (ReadDeadFlag(self) > 0 ? ", death handled" : ", death NOT handled yet")
+                                          : "");
+}
+
 void Restore(void* self, void* event, float wrote, float original, float healthBefore, bool boss, bool creature) {
     if (wrote == 0.f) return;
     float after = ReadHealth(self);
+    if (boss) {
+        float& damage = *reinterpret_cast<float*>(static_cast<char*>(event) + kDamageOffset);
+        if (damage == wrote) damage = original;
+        BossResult(self, wrote, original, healthBefore, after);
+        return;
+    }
     const char* how = "killed by the raised hit";
     // Exactly 1 health is the game's own "can't die from damage here" (e.g. the Samael fight): left alone.
     if (after == 1.f) how = "kept at 1 health by the game (scripted), left alone";
