@@ -1,0 +1,162 @@
+<#
+.SYNOPSIS
+  Runs DS2Fix's in-game graphics self-test and prints its report.
+
+.DESCRIPTION
+  Creates the DS2Fix_gfxtest flag file, starts the game with tools\play.ps1 (launch; Menu: ready; ingame), waits for
+  the DLL's "GfxTest: done" log line, closes the game and prints DS2Fix_gfxtest.txt. The DLL changes settings only in
+  memory (DS2Fix.ini is never written) and deletes the flag file itself. Captures: <game>\DS2Fix_gfxtest\*.bmp.
+
+  -Install copies build\dinput8.dll into the game folder first (the game's current dinput8.dll is kept as
+  dinput8.dll.gfxtest-backup and put back at the end unless -KeepBuild).
+
+  -ShadowSweep also relaunches the game once per other shadow resolution (Game, 2048, 4096, 8192), since that setting
+  needs a restart. For those launches only, [Shadows] Resolution in DS2Fix.ini is changed; the ini is backed up first
+  and restored byte for byte afterwards (also when the script is interrupted).
+
+  Exit codes: 0 = PASS, 1 = FAIL (or no report), 3 = the game was already running (nothing done).
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File tools\gfxtest.ps1 -Install
+#>
+param(
+    [string]$GameDir = 'D:\steam\steamapps\common\Darksiders II Deathinitive Edition',
+    [switch]$Install,
+    [switch]$KeepBuild,
+    [switch]$ShadowSweep,
+    [int]$TimeoutSec = 420
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$play = Join-Path $PSScriptRoot 'play.ps1'
+$log = Join-Path $GameDir 'DS2Fix.log'
+$flag = Join-Path $GameDir 'DS2Fix_gfxtest'
+$report = Join-Path $GameDir 'DS2Fix_gfxtest.txt'
+$ini = Join-Path $GameDir 'DS2Fix.ini'
+$dll = Join-Path $GameDir 'dinput8.dll'
+$dllBackup = "$dll.gfxtest-backup"
+$iniBackup = "$ini.gfxtest-backup"
+
+function Get-Game { Get-Process Darksiders2 -ErrorAction SilentlyContinue | Select-Object -First 1 }
+function Read-Log {
+    if (-not (Test-Path $log)) { return '' }
+    $fs = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
+    try { (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Close() }
+}
+
+# One launch: flag file (content = mode), game start, wait for the done line, close. Returns the log text of the run.
+function Invoke-Run([string]$mode) {
+    if (Get-Game) { throw 'the game is running; close it first' }
+    Remove-Item $report -ErrorAction SilentlyContinue
+    Set-Content -Path $flag -Value $mode -NoNewline -Encoding ascii
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $play -RequireFresh -Steps 'launch;waitlog:Menu: ready;ingame'
+    $code = $LASTEXITCODE
+    if ($code -ne 0) {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $play -Steps 'close' | Out-Null
+        Remove-Item $flag -ErrorAction SilentlyContinue
+        throw "getting into the game did not work (play.ps1 exit $code)"
+    }
+    # The test itself waits for ~6 s of gameplay, then takes about a minute. Nothing is pressed meanwhile.
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline -and -not ((Read-Log) -match 'GfxTest: done') -and (Get-Game)) { Start-Sleep -Seconds 2 }
+    $text = Read-Log
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $play -Steps 'close' | Out-Null
+    Remove-Item $flag -ErrorAction SilentlyContinue
+    if (-not ($text -match 'GfxTest: done')) { throw 'the test never finished (no "GfxTest: done" in DS2Fix.log)' }
+    return $text
+}
+
+# Problems logged while the test ran (between its start and done lines).
+function Get-RunProblems([string]$text) {
+    $start = $text.IndexOf('GfxTest: start'); $end = $text.IndexOf('GfxTest: done')
+    if ($start -lt 0 -or $end -lt $start) { return @() }
+    $part = $text.Substring($start, $end - $start)
+    @($part -split "`n" | Where-Object { $_ -cmatch 'CRASH:|Exception \(first chance\)' })
+}
+
+if (Get-Game) { Write-Host 'The game is running; close it first.'; exit 3 }
+
+$installed = $false
+$iniSaved = $false
+$exit = 1
+try {
+    if ($Install) {
+        $build = Join-Path $root 'build\dinput8.dll'
+        if (-not (Test-Path $build)) { throw "no build at $build (run build.bat)" }
+        if ((Test-Path $dll) -and -not (Test-Path $dllBackup)) { Copy-Item $dll $dllBackup }
+        Copy-Item $build $dll -Force
+        $installed = $true
+        Write-Host "installed $build"
+    }
+
+    $text = Invoke-Run ''
+    $problems = Get-RunProblems $text
+    if (-not (Test-Path $report)) { throw 'no DS2Fix_gfxtest.txt written' }
+    $main = Get-Content $report -Raw
+    $ok = $main -match 'Result: PASS' -and $problems.Count -eq 0
+
+    $sweep = @()
+    if ($ShadowSweep) {
+        Copy-Item $ini $iniBackup -Force
+        $iniSaved = $true
+        $orig = (Get-Content $ini) -join "`n"
+        foreach ($res in 'Game', '2048', '4096', '8192') {
+            # Rewrite only the Resolution line of the [Shadows] section.
+            $lines = Get-Content $iniBackup
+            $sec = ''; $done = $false
+            $out = foreach ($l in $lines) {
+                if ($l -match '^\s*\[(.+)\]') { $sec = $Matches[1] }
+                if ($sec -eq 'Shadows' -and $l -match '^\s*Resolution\s*=') { "Resolution = $res"; $done = $true } else { $l }
+            }
+            if (-not $done) { $out = @($out) + '[Shadows]' + "Resolution = $res" }
+            [System.IO.File]::WriteAllLines($ini, [string[]]$out)
+            Write-Host "--- shadow resolution $res"
+            $t = Invoke-Run 'shadows'
+            $line = (Get-Content $report | Where-Object { $_ -match 'Shadows\.Resolution' } | Select-Object -First 1)
+            $sweep += "$res : $line"
+            if ($line -notmatch '^STATE-ONLY') { $ok = $false }
+            if ((Get-RunProblems $t).Count) { $ok = $false; $problems += Get-RunProblems $t }
+            $shotDir = Join-Path $GameDir 'DS2Fix_gfxtest'
+            $shot = Join-Path $shotDir '00_baseline.bmp'
+            if (Test-Path $shot) { Copy-Item $shot (Join-Path $shotDir "shadows_$res.bmp") -Force }
+        }
+        # The main report was overwritten by the sweep launches: put it back.
+        Set-Content -Path $report -Value $main -NoNewline
+    }
+
+    Write-Host ''
+    Write-Host $main
+    if ($sweep) {
+        Write-Host 'Shadow resolution sweep (one launch each):'
+        $sweep | ForEach-Object { Write-Host "  $_" }
+        Add-Content -Path $report -Value ("`nShadow resolution sweep (one launch each):`n" + (($sweep | ForEach-Object { "  $_" }) -join "`n"))
+    }
+    if ($problems.Count) {
+        Write-Host 'Logged during the test:'
+        $problems | ForEach-Object { Write-Host "  $_" }
+    }
+    Write-Host ''
+    Write-Host ("Report: $report")
+    Write-Host ("Captures: " + (Join-Path $GameDir 'DS2Fix_gfxtest'))
+    Write-Host ($(if ($ok) { 'GFXTEST PASSED' } else { 'GFXTEST FAILED' }))
+    $exit = if ($ok) { 0 } else { 1 }
+} catch {
+    Write-Host "GFXTEST FAILED: $($_.Exception.Message)"
+    $exit = 1
+} finally {
+    Remove-Item $flag -ErrorAction SilentlyContinue
+    if ($iniSaved) {
+        if (Get-Game) { & powershell -NoProfile -ExecutionPolicy Bypass -File $play -Steps 'close' | Out-Null }
+        Copy-Item $iniBackup $ini -Force
+        Remove-Item $iniBackup
+        Write-Host 'DS2Fix.ini restored'
+    }
+    if ($installed -and -not $KeepBuild -and (Test-Path $dllBackup)) {
+        if (Get-Game) { & powershell -NoProfile -ExecutionPolicy Bypass -File $play -Steps 'close' | Out-Null }
+        Copy-Item $dllBackup $dll -Force
+        Remove-Item $dllBackup
+        Write-Host 'previous dinput8.dll restored'
+    }
+}
+exit $exit

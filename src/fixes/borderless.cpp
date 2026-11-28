@@ -105,6 +105,8 @@ bool HookImport(const char* dll, const char* fn, void* replacement, T& original)
 }
 }  // namespace
 
+HWND__* Window() { return g_window; }
+
 void Install() {
     if (!config::GetBool(L"Borderless", L"Enabled", true)) {
         logger::Info("Borderless: disabled in ini");

@@ -137,6 +137,7 @@ void LoadSettings() {
 }  // namespace
 
 bool Paused() { return g_paused; }
+double GameplayCap() { return g_maxFps; }
 bool Loading() { return g_loading; }
 uint64_t Frame() { return g_frame.load(std::memory_order_relaxed); }
 void AddTickListener(void (*fn)()) {

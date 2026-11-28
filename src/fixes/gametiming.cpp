@@ -26,6 +26,7 @@
 
 #include <windows.h>
 #include <timeapi.h>
+#include <atomic>
 
 #include <safetyhook.hpp>
 
@@ -40,6 +41,7 @@ constexpr double kMinSliceMs = 2.0;
 constexpr int kMaxHitchLines = 200;  // per session, so a bad run can't fill the log
 
 SafetyHookMid g_sliceHook, g_sliceEndHook;
+std::atomic<uint32_t> g_slices{0}, g_shortened{0};  // for GetTestState
 LARGE_INTEGER g_freq;
 
 // Game thread only.
@@ -97,11 +99,15 @@ void OnTick() {
 // rdi = the game's budget in ms, max(5, 20 - ms spent in this tick).
 void OnSlice(SafetyHookContext& ctx) {
     g_sliceStart = Now();
+    g_slices.fetch_add(1, std::memory_order_relaxed);
     uint32_t orig = static_cast<uint32_t>(ctx.rdi);
     if (g_workEma <= 0 || orig == 0 || orig > 1000) return;  // not measured yet / unexpected value: leave it
     double cap = g_workEma > kMinSliceMs ? g_workEma : kMinSliceMs;
     uint32_t budget = static_cast<uint32_t>(cap + 0.5);
-    if (budget < orig) ctx.rdi = budget;  // edi; the upper half of rdi is zero (32-bit mov/cmova)
+    if (budget < orig) {
+        ctx.rdi = budget;
+        g_shortened.fetch_add(1, std::memory_order_relaxed);
+    }  // edi; the upper half of rdi is zero (32-bit mov/cmova)
 }
 
 void OnSliceEnd(SafetyHookContext&) {
@@ -111,6 +117,11 @@ void OnSliceEnd(SafetyHookContext&) {
     }
 }
 }  // namespace
+
+TestState GetTestState() {
+    return {static_cast<bool>(g_sliceHook), g_slices.load(std::memory_order_relaxed),
+            g_shortened.load(std::memory_order_relaxed), g_workEma};
+}
 
 void Install() {
     QueryPerformanceFrequency(&g_freq);
