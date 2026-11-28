@@ -33,6 +33,8 @@ namespace {
 SafetyHookMid g_hook;
 std::atomic<bool> g_enabled{true};
 std::atomic<uint32_t> g_submissions{0}, g_fadedTotal{0};  // for GetTestState
+std::atomic<float> g_lowestEver{1.0f};
+std::atomic<bool> g_testFadeAll{false};
 
 // Diagnostics: how often the game faded a light, reported every few seconds (a few times per session).
 int g_faded = 0;
@@ -46,10 +48,12 @@ void OnFadeFinal(SafetyHookContext& ctx) {
     g_submissions.fetch_add(1, std::memory_order_relaxed);
     if (f < 0.999f && f == f) {  // f == f: skip NaN
         g_fadedTotal.fetch_add(1, std::memory_order_relaxed);
+        if (f < g_lowestEver.load(std::memory_order_relaxed)) g_lowestEver.store(f, std::memory_order_relaxed);
         ++g_faded;
         if (f < g_lowest) g_lowest = f;
     }
     if (g_enabled.load(std::memory_order_relaxed)) ctx.xmm6.f32[0] = 1.0f;
+    else if (g_testFadeAll.load(std::memory_order_relaxed)) ctx.xmm6.f32[0] = 0.0f;
 
     if (g_faded && g_reports < kMaxReports) {
         ULONGLONG now = GetTickCount64();
@@ -70,9 +74,11 @@ void LoadSettings() { g_enabled = config::GetBool(L"Lighting", L"StableLights", 
 
 void Reload() { LoadSettings(); }
 
+void SetTestFadeAll(bool on) { g_testFadeAll = on; }
+
 TestState GetTestState() {
     return {static_cast<bool>(g_hook), g_enabled.load(), g_submissions.load(std::memory_order_relaxed),
-            g_fadedTotal.load(std::memory_order_relaxed)};
+            g_fadedTotal.load(std::memory_order_relaxed), g_lowestEver.load(std::memory_order_relaxed)};
 }
 
 void Install() {
