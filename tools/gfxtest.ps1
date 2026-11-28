@@ -118,7 +118,7 @@ try {
             Write-Host "--- shadow resolution $res"
             $t = Invoke-Run 'shadows'
             # The state line, and the camera turn compared with the Game launch at every angle.
-            $lines = @(Get-Content $report | Where-Object { $_ -match 'Shadows\.Resolution|Camera turn' })
+            $lines = @(Get-Content $report | Where-Object { $_ -cmatch '^[A-Z-]+ +(Shadows\.Resolution|Camera turn)' })
             foreach ($line in $lines) { $sweep += "$res : $line" }
             if (-not $lines.Count -or ($lines | Where-Object { $_ -match '^(FAIL|WARN)' })) { $ok = $false }
             if ((Get-RunProblems $t).Count) { $ok = $false; $problems += Get-RunProblems $t }
