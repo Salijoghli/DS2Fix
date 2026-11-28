@@ -159,7 +159,7 @@ try {
     }
 
     if ($Cascades) {
-        $pick = { @(Get-Content $report | Where-Object { $_ -cmatch '^[A-Z-]+ +(Sun cascades|Camera orbit)' }) }
+        $pick = { @(Get-Content $report | Where-Object { $_ -cmatch '^[A-Z-]+ +(Sun cascade|Camera orbit)' }) }
         $userLines = & $pick
         Copy-Item $ini $iniBackup -Force
         $iniSaved = $true
