@@ -21,21 +21,32 @@
 // (zoom), the radial menu (stepping through items), the inventory item grid (user request: the presses moved the
 // grid while "More Info" was open; the possessed weapon sacrifice list in it does scroll), and the DS2Fix menu.
 //
-// Description text boxes: on the Character page (ui_inventory/CharacterMenu_Character: Abilities row, Gear row, and
-// a long lore description with its own scroll bar) the Up / Down presses moved the highlighted icon to the Gear row
-// instead of scrolling the description. There, while the pointer is over the description (or its scroll bar) and
-// the text is longer than the box, the wheel scrolls the text directly and sends no arrow press; with the pointer
-// elsewhere the wheel moves the selection as before. Right stick and W / S are unchanged. The pointer comes from
-// the movie (box._xmouse / _ymouse: the game feeds the mouse to its menus, the world map clicks use _root._xmouse).
+// Description text boxes: on the Character page (Abilities row, Gear row, and a long lore description with its own
+// scroll bar) the Up / Down presses moved the highlighted icon to the Gear row instead of scrolling the description.
+// There, while the pointer is over the description (or its scroll bar) and the text is longer than the box, the
+// wheel scrolls the text directly and sends no arrow press; with the pointer elsewhere the wheel moves the selection
+// as before. Right stick and W / S are unchanged. The pointer comes from the movie (box._xmouse / _ymouse: the game
+// feeds the mouse to its menus, the world map clicks use _root._xmouse).
+// Which window is in front on that page: when the character menu opens, the WindowManager's active window is the
+// menu itself, ui_inventory/charactermenu, whichever page it opens on (the game remembers the last tab,
+// CharacterLastTabID); only switching tabs puts the page's own window, ui_inventory/CharacterMenu_Character, in
+// front (a session that opened the menu on the Character page logged only "menu window: ui_inventory/charactermenu",
+// and the first fix, keyed on CharacterMenu_Character alone, never ran there). Both windows count (kDescWindows).
+// The page's movie is then picked by its _root._url (CharacterMenu_Character); movies that are another page
+// (inventory, skills, ... when the menu opens on one of them) are skipped, by URL or, without one, by layout.
 // The description is the game's com.darksiders.components.ScrollingTextBox (the same component as the inventory's
 // More Info text, the skill description on the Skills page and the quest text in the Chronicle), scrolled the way
 // the component scrolls itself (textscroll.h). The Character movie has not been dumped, so the box is found at run
 // time: every ScrollingTextBox registers with its movie's CLIK InputDelegate
 // (_global.gfx.managers.InputDelegate._instance._listeners.input[i].listenerObject), and its _target gives its
 // path. If that finds none, a few likely paths are tried (the Skills page's is
-// _root.m_PageMC.m_Info.m_DescriptionText). Only the Character page does this (kDescWindows): on Skills and in the
-// Chronicle the description sits next to a skill tree / quest list the wheel already moves through, and those pages
-// stay as they were.
+// _root.m_PageMC.m_Info.m_DescriptionText). Only the Character page does this: on Skills and in the Chronicle the
+// description sits next to a skill tree / quest list the wheel already moves through, and those pages stay as they
+// were.
+//
+// Test (developer): an empty file DS2Fix_menuscrolltest in the game folder (deleted at start) makes the DLL move the
+// pointer onto the description once it is found and log the text's scroll position before and after every wheel
+// notch ("MenuScrollTest: ..."); the wheel itself comes from outside (tools/play.ps1 wheel:<n>).
 
 #include "fixes/menuscroll.h"
 
@@ -43,6 +54,9 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <xinput.h>
@@ -119,8 +133,15 @@ void StartPhase(double now) {
 }
 
 // ---- Description text boxes (game thread) ------------------------------------------------------------------------
-// Menu windows whose ScrollingTextBox description the wheel scrolls while the pointer is over it.
-constexpr const char* kDescWindows[] = {"ui_inventory/CharacterMenu_Character"};
+// Menu windows in front while the Character page shows (the menu itself when it opens on the page, the page's own
+// window after switching tabs). Its description is scrolled by the wheel while the pointer is over it.
+constexpr const char* kDescWindows[] = {"ui_inventory/charactermenu", "ui_inventory/CharacterMenu_Character"};
+// The Character page's movie, by _root._url (lower case), and the other pages' movies, which are never searched.
+constexpr const char* kPageUrl = "charactermenu_character";
+constexpr const char* kOtherPageUrls[] = {"charactermenu_inventory", "charactermenu_skills", "charactermenu_options",
+                                          "charactermenu_movelist",  "charactermenu_gamedata", "chronicle"};
+// Without a URL: the inventory (item panel) and skills (skill tree drop-down) layouts.
+constexpr const char* kOtherPageClips[] = {"_root.m_PageMC.m_ItemSelection", "_root.m_PageMC.m_DropdownMenu"};
 // Fallback paths when the InputDelegate lookup finds nothing (the Skills page's layout first).
 constexpr const char* kDescGuesses[] = {
     "_root.m_PageMC.m_Info.m_DescriptionText", "_root.m_PageMC.m_DescriptionText",
@@ -144,6 +165,8 @@ struct DescState {
     uint64_t overFrame = 0;
     int notches = 0;               // wheel notches for box `over` (+ = up)
     bool loggedNone = false;
+    std::string movies[8];         // movies searched so far, for the log ("url: what was found")
+    int movieCount = 0;
 };
 DescState g_desc;
 bool g_loggedScroll = false, g_loggedMiss = false;  // once per session
@@ -187,19 +210,55 @@ void FindRegisteredBoxes(void* root) {
     }
 }
 
+// The movie's _root._url in lower case ("" if it has none).
+std::string MovieUrl(void* root) {
+    std::string url;
+    if (!gfx::GetString(root, "_root._url", url)) return {};
+    for (char& c : url) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return url;
+}
+
+// Notes a searched movie for the "no description text box found" line (each URL once).
+void NoteMovie(const std::string& url, const char* what) {
+    std::string entry = (url.empty() ? std::string("(no url)") : url) + ": " + what;
+    for (int i = 0; i < g_desc.movieCount; ++i)
+        if (g_desc.movies[i] == entry) return;
+    if (g_desc.movieCount < 8) g_desc.movies[g_desc.movieCount++] = entry;
+}
+
+// A movie that is another character menu page (searched for nothing).
+bool OtherPage(void* root, const std::string& url) {
+    for (const char* u : kOtherPageUrls)
+        if (url.find(u) != std::string::npos) return true;
+    if (!url.empty()) return false;
+    double v;
+    for (const char* clip : kOtherPageClips)
+        if (Num(root, std::string(clip) + "._visible", v)) return true;
+    return false;
+}
+
 void Probe(void* root) {
     g_desc.boxes = 0;
+    std::string url = MovieUrl(root);
+    bool page = url.find(kPageUrl) != std::string::npos;
+    if (!page && OtherPage(root, url)) {
+        NoteMovie(url, "another page");
+        return;
+    }
     FindRegisteredBoxes(root);
     bool registered = g_desc.boxes > 0;
     if (!registered)
         for (const char* p : kDescGuesses)
             if (IsTextBox(root, p)) AddBox(p);
-    if (g_desc.boxes == 0) return;
+    if (g_desc.boxes == 0) {
+        NoteMovie(url, page ? "Character page, no text box" : "no text box");
+        return;
+    }
     g_desc.root = root;
     std::string list;
     for (int i = 0; i < g_desc.boxes; ++i) list += (i ? ", " : "") + g_desc.box[i];
-    logger::Info("MenuScroll: {}: description text box found ({}): {}", g_desc.window,
-                 registered ? "InputDelegate" : "known path", list);
+    logger::Info("MenuScroll: {}: description text box found in {} ({}): {}", g_desc.window,
+                 url.empty() ? "a movie without a URL" : url, registered ? "InputDelegate" : "known path", list);
 }
 
 // The clip and all its parents are visible (only the clip itself for a path that isn't under _root).
@@ -237,6 +296,84 @@ bool PointerOver(void* root, const std::string& b) {
                               kHoverMargin);
 }
 
+// ---- Test (flag file DS2Fix_menuscrolltest) ----------------------------------------------------------------------
+// Moves the pointer onto the found description in small relative mouse moves, steering on the box's own _xmouse /
+// _ymouse (the pixels per box unit are measured from each move), then logs the scroll position around every wheel
+// notch. Game thread.
+struct TestState {
+    bool on = false;
+    bool placed = false;    // pointer reached the description
+    int steps = 0;
+    uint64_t nextFrame = 0;
+    double lastX = 0, lastY = 0, sentX = 0, sentY = 0;
+    double gainX = 1, gainY = 1;  // screen px per box unit
+    bool moved = false;
+};
+TestState g_test;
+
+void SendMouseMove(long dx, long dy) {
+    INPUT in = {};
+    in.type = INPUT_MOUSE;
+    in.mi.dx = dx;
+    in.mi.dy = dy;
+    in.mi.dwFlags = MOUSEEVENTF_MOVE;
+    input::Send(in);
+}
+
+double TextY(void* root, const std::string& b) {
+    double y = 0;
+    Num(root, b + ".m_Text._y", y);
+    return y;
+}
+
+void TestDraw(void* root) {
+    if (!g_test.on || g_desc.boxes == 0) return;
+    const std::string& b = g_desc.box[0];
+    if (g_desc.over >= 0) {
+        if (!g_test.placed) {
+            g_test.placed = true;
+            double th = 0, base = 0;
+            Num(root, b + ".m_Text._height", th);
+            Num(root, b + ".m_BaseHeight", base);
+            logger::Info("MenuScrollTest: pointer over the description after {} moves: text y {:.1f} (range {:.1f}, "
+                         "text {:.1f} px in a {:.1f} px box)",
+                         g_test.steps, TextY(root, b), textscroll::Range(th, base), th, base);
+        }
+        return;
+    }
+    if (g_test.placed || g_frame < g_test.nextFrame) return;
+    if (g_test.steps >= 60) {
+        if (g_test.steps++ == 60) logger::Info("MenuScrollTest: FAIL: pointer never got over the description");
+        return;
+    }
+    double mx, my, tx, tw, base, ys = 100;
+    if (!Num(root, b + "._xmouse", mx) || !Num(root, b + "._ymouse", my) || !Num(root, b + ".m_Text._x", tx) ||
+        !Num(root, b + ".m_Text._width", tw) || !Num(root, b + ".m_BaseHeight", base))
+        return;
+    Num(root, b + "._yscale", ys);
+    double h = ys > 1 ? base * 100 / ys : base;
+    if (g_test.moved) {  // measure what the last move did
+        double ox = mx - g_test.lastX, oy = my - g_test.lastY;
+        if (std::fabs(ox) > 1 && std::fabs(g_test.sentX) > 2) g_test.gainX = std::clamp(g_test.sentX / ox, 0.1, 20.0);
+        if (std::fabs(oy) > 1 && std::fabs(g_test.sentY) > 2) g_test.gainY = std::clamp(g_test.sentY / oy, 0.1, 20.0);
+    }
+    double cx = tx + tw / 2, cy = h / 3;
+    double dx = std::clamp((cx - mx) * g_test.gainX, -300.0, 300.0);
+    double dy = std::clamp((cy - my) * g_test.gainY, -300.0, 300.0);
+    if (g_test.steps % 10 == 0)
+        logger::Info("MenuScrollTest: move {}: pointer at ({:.1f}, {:.1f}) in the box, target ({:.1f}, {:.1f}), "
+                     "sending ({:.0f}, {:.0f})",
+                     g_test.steps, mx, my, cx, cy, dx, dy);
+    g_test.lastX = mx;
+    g_test.lastY = my;
+    g_test.sentX = dx;
+    g_test.sentY = dy;
+    g_test.moved = true;
+    ++g_test.steps;
+    g_test.nextFrame = g_frame + 4;
+    SendMouseMove(static_cast<long>(dx), static_cast<long>(dy));
+}
+
 void Scroll(void* root, const std::string& b, int notches) {
     double th, base, ty;
     if (!Num(root, b + ".m_Text._height", th) || !Num(root, b + ".m_BaseHeight", base) ||
@@ -246,6 +383,9 @@ void Scroll(void* root, const std::string& b, int notches) {
     double y = textscroll::ScrolledY(ty, th, base, notches);
     gfx::SetNumber(root, (b + ".m_Text._y").c_str(), y);
     gfx::SetNumber(root, (b + ".m_Scrollbar.position").c_str(), textscroll::ScrollbarPosition(y, th, base));
+    if (g_test.on)
+        logger::Info("MenuScrollTest: wheel {} notch(es): text y {:.1f} -> {:.1f} (read back {:.1f}), scroll bar {:.1f}",
+                     notches, ty, y, TextY(root, b), textscroll::ScrollbarPosition(y, th, base));
     if (!g_loggedScroll) {
         g_loggedScroll = true;
         logger::Info("MenuScroll: {}: mouse wheel scrolls the description ({}; text {:.0f} px in a {:.0f} px box)",
@@ -261,8 +401,11 @@ void DescDraw(void* root) {
             g_desc.probedFrame = g_frame;
             if (++g_desc.probes == 40 && !g_desc.loggedNone) {
                 g_desc.loggedNone = true;
-                logger::Info("MenuScroll: {}: no description text box found; the wheel moves the selection there",
-                             g_desc.window);
+                std::string seen;
+                for (int i = 0; i < g_desc.movieCount; ++i) seen += (i ? "; " : "") + g_desc.movies[i];
+                logger::Info("MenuScroll: {}: no description text box found; the wheel moves the selection there "
+                             "(movies searched: {})",
+                             g_desc.window, seen.empty() ? "none drawn" : seen);
             }
         }
         Probe(root);
@@ -289,6 +432,7 @@ void DescDraw(void* root) {
         g_desc.overFrame = g_frame;
         break;
     }
+    TestDraw(root);
 }
 
 bool SafeDescDraw(void* root) {
@@ -319,6 +463,12 @@ void DescTick() {
     if (w == g_desc.window) return;
     g_desc = DescState();
     g_desc.window = w;
+    if (g_test.on) {  // place the pointer again on the next page
+        bool on = g_test.on;
+        g_test = TestState();
+        g_test.on = on;
+        logger::Info("MenuScrollTest: description window {}", w ? w : "none");
+    }
 }
 
 // Last frame's pointer was over a description with text to scroll.
@@ -361,6 +511,9 @@ void OnTick() {
             g_desc.notches += wheelNotches;  // scrolled by the page's next draw; no arrow press
         } else {
             notches += wheelNotches;
+            if (menu && g_test.on)
+                logger::Info("MenuScrollTest: wheel {} notch(es) sent as arrow presses (window {})", wheelNotches,
+                             gamestate::ActiveWindowName());
             if (menu && g_desc.root && !g_loggedMiss) {
                 g_loggedMiss = true;
                 logger::Info("MenuScroll: {}: wheel with the pointer off the description: moves the selection",
@@ -386,7 +539,13 @@ void OnTick() {
 }
 }  // namespace
 
-void Install() {
+void Install(const std::wstring& gameDir) {
+    std::wstring flag = gameDir + L"DS2Fix_menuscrolltest";
+    if (GetFileAttributesW(flag.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        DeleteFileW(flag.c_str());  // one run
+        g_test.on = true;
+        logger::Write("MenuScrollTest: on (moves the pointer onto the Character page description once found)");
+    }
     g_lastWheel = input::WheelTotal();
     framelimiter::AddTickListener(OnTick);
     hud::AddDrawListener(OnDraw);

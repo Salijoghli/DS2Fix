@@ -1,5 +1,7 @@
 #pragma once
+#include <string>
 
 namespace fixes::menuscroll {
-void Install();  // mouse wheel scrolls lists and scroll bars in the game's menus
+// Mouse wheel scrolls lists and scroll bars in the game's menus. gameDir: for the test flag file.
+void Install(const std::wstring& gameDir);
 }
