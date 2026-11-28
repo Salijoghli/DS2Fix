@@ -93,6 +93,10 @@ constexpr float kTurnSkyPitch = 30.0f;
 
 std::wstring g_dir, g_flag, g_outDir;  // g_outDir: DS2Fix_gfxtest_captures (the flag file has the plain name)
 bool g_shadowsOnly = false;  // flag file says "shadows": only the shadow-map state (a -ShadowSweep launch)
+// Flag file says "bisect" (tools/gfxtest.ps1 -Bisect): only the camera orbit, looking for the shadow black-out, then
+// the orbit again over the bad angles with one DS2Fix feature at a time back at the game's own behaviour.
+// "bisect-baseline": the first orbit only (a relaunch with a restart-only setting changed in DS2Fix.ini).
+bool g_bisect = false, g_bisectBaselineOnly = false;
 
 // ---- settings
 
@@ -1018,7 +1022,7 @@ void StateChecks(IDirect3DDevice9* dev) {
                       s.usedSize * 2, s.usedSize / 2, s.maxTexture);
         Report(ok ? "STATE-ONLY" : "FAIL", "Shadows.Resolution", b);
     }
-    if (g_shadowsOnly) return;
+    if (g_shadowsOnly || g_bisect) return;
     {
         D3DDEVICE_CREATION_PARAMETERS cp{};
         if (SUCCEEDED(dev->GetCreationParameters(&cp))) {
@@ -1126,9 +1130,10 @@ void Start() {
         FindClose(h);
     }
     IniStamp(g_iniTime, g_iniSize);
-    if (!g_shadowsOnly) BuildCases();
+    if (!g_shadowsOnly && !g_bisect) BuildCases();
     BuildOrbit();
-    logger::Info("GfxTest: start, {} value(s) to test{}", g_cases.size(), g_shadowsOnly ? " (shadow map state only)" : "");
+    logger::Info("GfxTest: start, {} value(s) to test{}", g_cases.size(),
+                 g_bisect ? " (shadow black-out bisect)" : g_shadowsOnly ? " (shadow map state only)" : "");
 }
 
 // Gameplay time: waits only count while the player is in gameplay. A menu, pause or cutscene mid-case interrupts it.
@@ -1175,12 +1180,12 @@ void NextVariant() {
 }
 
 Phase AfterCases() {
-    if (g_shadowsOnly) return Phase::Orbit;
+    if (g_shadowsOnly || g_bisect) return Phase::Orbit;
     return !g_poses.empty() && g_turn.size() >= 2 ? Phase::Turn : Phase::Orbit;
 }
 
 // Main run: the FOV shadow check needs a widened FOV; a sweep launch always orbits.
-bool OrbitWanted() { return g_shadowsOnly || std::fabs(Original(kFovCheck) - 1.0f) >= 0.05f; }
+bool OrbitWanted() { return g_shadowsOnly || g_bisect || std::fabs(Original(kFovCheck) - 1.0f) >= 0.05f; }
 
 // % of the scene's blocks that are close to pitch black (mean luma below 8).
 float BlackPct(const Image& img) {
@@ -1296,6 +1301,157 @@ void OrbitFovPose(const OrbitPose& p, const Capture& gameFov) {
     }
 }
 
+// ---- shadow black-out bisect (flag "bisect")
+
+struct Override {
+    const wchar_t* section;
+    const wchar_t* key;
+    const wchar_t* value;
+};
+struct BisectFeature {
+    const char* name;
+    std::vector<Override> set;  // applied live (config override + the setting's apply), like the F2 menu
+};
+// One DS2Fix feature at a time back at the game's own behaviour, then all of them together. Shadow resolution is
+// restart-only: tools/gfxtest.ps1 -Bisect relaunches with it at Game ("bisect-baseline").
+std::vector<BisectFeature> MakeBisectFeatures() {
+    std::vector<BisectFeature> f;
+    f.push_back({"StableLights off", {}});
+    f.back().set.push_back({L"Lighting", L"StableLights", L"0"});
+    f.push_back({"FOV x1.0", {}});
+    f.back().set.push_back({L"FOV", L"Scale", L"1"});
+    f.push_back({"DrawDistance x1.0", {}});
+    f.back().set.push_back({L"Graphics", L"DrawDistance", L"1"});
+    f.push_back({"PostFX at game defaults", {}});
+    for (auto [k, v] : {std::pair{L"DepthOfField", L"1"}, {L"Bloom", L"1"}, {L"FilmGrain", L"0"}, {L"Sharpen", L"0"},
+                        {L"ColorGrading", L"1"}, {L"GodRays", L"1"}, {L"HeatHaze", L"1"}})
+        f.back().set.push_back({L"PostFX", k, v});
+    f.push_back({"camera offsets at defaults", {}});
+    for (auto [k, v] : {std::pair{L"Distance", L"1"}, {L"Height", L"0"}, {L"Side", L"0"}, {L"AimStrength", L"100"}, {L"Shake", L"100"}})
+        f.back().set.push_back({L"Camera", k, v});
+    BisectFeature all{"all of the above", {}};
+    for (auto& x : f) all.set.insert(all.set.end(), x.set.begin(), x.set.end());
+    f.push_back(all);
+    return f;
+}
+
+const std::vector<BisectFeature>& BisectFeatures() {
+    static const std::vector<BisectFeature> f = MakeBisectFeatures();
+    return f;
+}
+
+constexpr float kBlackLuma = 10.0f;   // a block this dark (mean luma) counts as blacked out
+constexpr float kBisectBadMin = 5.0f; // an angle with at least this % of the scene blacked out ...
+constexpr float kBisectBadOver = 5.0f;  // ... and this much more than the launch's median angle shows the black-out
+
+int g_bisectPass = 0;                  // 0 = user settings over the full orbit, k = feature k-1 over the bad angles
+std::vector<OrbitPose> g_bisectBad;    // bad angles of pass 0
+std::vector<float> g_bisectBadBlack;   // their near-black % in pass 0
+std::vector<float> g_bisectPassBlack;  // the current pass, per angle of g_orbit
+float g_bisectMedian = 0, g_bisectNeed = 0;
+std::vector<std::string> g_bisectGone;  // features that made the black-out go away
+
+float BlackPctAt(const Image& img, float luma) {
+    if (img.empty()) return 0;
+    auto l = BlockLuma(img);
+    int bw = img.w / 16, bh = img.h / 16, in = 0, black = 0;
+    for (int by = 0; by < bh; ++by)
+        for (int bx = 0; bx < bw; ++bx) {
+            if (bx * 16 < kSceneX0 * img.w || (bx + 1) * 16 > kSceneX1 * img.w || by * 16 < kSceneY0 * img.h ||
+                (by + 1) * 16 > kSceneY1 * img.h)
+                continue;
+            ++in;
+            if (l[static_cast<size_t>(by) * bw + bx] < luma) ++black;
+        }
+    return in ? 100.0f * black / in : 0;
+}
+
+void ApplyBisectPass() {
+    if (g_bisectPass <= 0) return;
+    for (auto& o : BisectFeatures()[g_bisectPass - 1].set) {
+        const settings::Setting* s = Find(o.section, o.key);
+        if (!s) continue;
+        config::SetOverride(o.section, o.key, o.value);
+        if (std::find(g_touched.begin(), g_touched.end(), s) == g_touched.end()) g_touched.push_back(s);
+        Guard(CallApply, const_cast<settings::Setting*>(s));
+    }
+}
+
+std::string BisectFile(int pass, const OrbitPose& p) {
+    std::string tag = pass == 0 ? "user" : "off" + std::to_string(pass);
+    int size = fixes::shadows::GetTestState().configured;
+    return "bisect_" + std::string(size ? std::to_string(size) : "Game") + "_" + tag + "_" + OrbitTag(p);
+}
+
+// End of one orbit pass. Returns true when another pass follows (g_orbit replaced by its angles).
+bool BisectPassDone() {
+    char b[300];
+    if (g_bisectPass == 0) {
+        std::vector<float> sorted = g_bisectPassBlack;
+        std::sort(sorted.begin(), sorted.end());
+        g_bisectMedian = sorted.empty() ? 0 : sorted[sorted.size() / 2];
+        g_bisectNeed = std::max(kBisectBadMin, g_bisectMedian + kBisectBadOver);
+        std::vector<std::pair<float, size_t>> bad;
+        for (size_t i = 0; i < g_bisectPassBlack.size(); ++i)
+            if (g_bisectPassBlack[i] >= g_bisectNeed) bad.push_back({g_bisectPassBlack[i], i});
+        std::sort(bad.rbegin(), bad.rend());
+        if (bad.size() > 12) bad.resize(12);  // the worst dozen are enough to tell
+        float worst = sorted.empty() ? 0 : sorted.back();
+        std::snprintf(b, sizeof b,
+                      "user settings, %zu angles: near-black (block luma < %.0f) share of the scene per angle, median %.1f%%, worst "
+                      "%.1f%%; black-out = at least %.1f%%; %zu angle(s) over it; per angle: ",
+                      g_orbit.size(), kBlackLuma, g_bisectMedian, worst, g_bisectNeed, bad.size());
+        std::string text = b + Series(g_bisectPassBlack);
+        if (bad.empty()) {
+            Report("PASS", "Shadow black-out (camera orbit)", text + "; no black-out at this spot");
+            return false;
+        }
+        std::string list;
+        for (auto& [v, i] : bad) {
+            g_bisectBad.push_back(g_orbit[i]);
+            g_bisectBadBlack.push_back(v);
+            char t[48];
+            std::snprintf(t, sizeof t, "%s%s %.1f%%", list.empty() ? "" : ", ", OrbitTag(g_orbit[i]).c_str(), v);
+            list += t;
+        }
+        Report("FAIL", "Shadow black-out (camera orbit)", text + "; black-out at: " + list);
+        Note("BISECT: black-out at " + list);
+        if (g_bisectBaselineOnly) return false;
+    } else {
+        const BisectFeature& f = BisectFeatures()[g_bisectPass - 1];
+        std::string per;
+        bool gone = true;
+        float worstAfter = 0;
+        for (size_t i = 0; i < g_bisectBad.size() && i < g_bisectPassBlack.size(); ++i) {
+            char t[64];
+            std::snprintf(t, sizeof t, "%s%s %.1f -> %.1f", per.empty() ? "" : ", ", OrbitTag(g_bisectBad[i]).c_str(), g_bisectBadBlack[i],
+                          g_bisectPassBlack[i]);
+            per += t;
+            worstAfter = std::max(worstAfter, g_bisectPassBlack[i]);
+            if (g_bisectPassBlack[i] >= g_bisectNeed) gone = false;
+        }
+        if (gone) g_bisectGone.push_back(f.name);
+        std::snprintf(b, sizeof b, "BISECT: %s: black-out %s (worst bad angle now %.1f%%, black-out = at least %.1f%%); ", f.name,
+                      gone ? "GONE" : "still there", worstAfter, g_bisectNeed);
+        Note(b + per);
+    }
+    if (++g_bisectPass > static_cast<int>(BisectFeatures().size())) {
+        std::string res = g_bisectGone.empty() ? "the black-out stays with every live feature at the game's behaviour (next: shadow "
+                                                 "resolution Game, relaunch; then likely vanilla)"
+                                               : "the black-out goes away with: ";
+        for (size_t i = 0; i < g_bisectGone.size(); ++i) res += (i ? ", " : "") + g_bisectGone[i];
+        Note("BISECT RESULT: " + res);
+        return false;
+    }
+    g_orbit = g_bisectBad;
+    g_orbitIdx = 0;
+    g_bisectPassBlack.clear();
+    RestoreAll();
+    Apply(kNoAutoCenter, 1);
+    ApplyBisectPass();
+    return true;
+}
+
 std::string OrbitSummary() {
     char b[300];
     std::snprintf(b, sizeof b,
@@ -1398,7 +1554,7 @@ void Tick(IDirect3DDevice9* dev) {
                 g_baseStable = CompareStable(b[0].thumb, b[1].thumb, b[2].thumb).stablePct;
                 g_base = b[2];
                 g_baseFps = Frames(g_intervals);
-                if (g_shadowsOnly) {
+                if (g_shadowsOnly || g_bisect) {
                     int size = fixes::shadows::GetTestState().configured;
                     std::string tag = size ? std::to_string(size) : "Game";
                     SaveBmp(g_base.thumb, "shadows_" + tag);
@@ -1588,7 +1744,9 @@ void Tick(IDirect3DDevice9* dev) {
             auto finishOrbit = [&] {
                 RestoreAll();
                 Note(OrbitSummary() + (g_orbitFailed ? "; ORBIT FAILED: " + g_orbitError : ""));
-                if (g_shadowsOnly) ReportShadowTurn();
+                if (g_bisect) {
+                    // reported pass by pass (BisectPassDone)
+                } else if (g_shadowsOnly) ReportShadowTurn();
                 else {
                     g_orbitFov.original = Original(kFovCheck);
                     ReportFovShadows(g_orbitFov, !g_orbitFailed);
@@ -1599,6 +1757,7 @@ void Tick(IDirect3DDevice9* dev) {
             switch (g_sub) {
                 case 0:  // auto-centering off, then where the camera is now
                     Apply(kNoAutoCenter, 1);
+                    ApplyBisectPass();
                     g_framesLeft = kTurnPoseFrames;
                     g_sub = g_orbitStarted ? 4 : 1;
                     return;
@@ -1675,6 +1834,15 @@ void Tick(IDirect3DDevice9* dev) {
                 case 5:  // at the angle: the frame at the user's settings
                     if (!WaitFrames()) return;
                     g_orbitBase = Grab(dev);
+                    if (g_bisect) {
+                        float black = g_orbitBase.ok() ? BlackPctAt(g_orbitBase.thumb, kBlackLuma) : 0;
+                        g_bisectPassBlack.push_back(black);
+                        // Pass 0: every angle (to see the black-out and its edges); later passes: the bad angles.
+                        SaveBmp(g_orbitBase.thumb, BisectFile(g_bisectPass, g_orbit[g_orbitIdx]));
+                        g_framesLeft = 1;
+                        g_sub = 7;
+                        return;
+                    }
                     if (g_shadowsOnly) {
                         OrbitShadowPose(g_orbit[g_orbitIdx]);
                         g_sub = 7;
@@ -1698,7 +1866,13 @@ void Tick(IDirect3DDevice9* dev) {
                     if (!WaitFrames()) return;
                     g_steps = 0;
                     g_sub = 4;
-                    if (++g_orbitIdx >= g_orbit.size()) g_orbitReturning = true;
+                    if (++g_orbitIdx >= g_orbit.size()) {
+                        if (g_bisect && !g_orbitReturning && BisectPassDone()) {
+                            g_framesLeft = kTurnPoseFrames;  // the new pass's settings settle while steering
+                            return;
+                        }
+                        g_orbitReturning = true;
+                    }
                     return;
             }
         }
@@ -1727,6 +1901,8 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     g_shadowsOnly = std::strstr(buf, "shadows") != nullptr;
+    g_bisect = std::strstr(buf, "bisect") != nullptr;
+    g_bisectBaselineOnly = std::strstr(buf, "bisect-baseline") != nullptr;
     d3d9hook::AddListener(&OnPresent, nullptr);
     logger::Info("GfxTest: DS2Fix_gfxtest found, the graphics self-test runs once in gameplay{}",
                  g_shadowsOnly ? " (shadow map state only)" : "");
