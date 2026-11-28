@@ -55,8 +55,10 @@ game's `addCurrency`, skill points its `addBonusSkillPoints`, and level up calls
 current level needs (the game then levels up normally, with the skill point and effect; max level repeats that up
 to the game's own cap), Boatman Coins its `addBoatmanCurrency`, and the collectible buttons create each missing item and hand it to the game's `Inventory::addItem` (the call the game's own scripts and its developers' "add all" test items use). God mode zeroes the damage in the player's
 damage handler, one-hit kills raise the damage of the player's hits in the enemies' damage handlers and, if the enemy
-still has health afterwards, run the game's own death handler (bosses are the characters the game registers with
-`registerBoss`), infinite potions stop the consumable
+still has health afterwards, run the game's own death handler. Bosses (the characters the game registers with
+`registerBoss`) are never forced: the boss's own script limits each hit to the end of its current fight phase, so
+every hit takes the boss to its next phase and the last one leaves it to its own death / execution scene. Infinite
+potions stop the consumable
 from being subtracted, and the XP/gilt multipliers scale what `addExperience` / `addCurrency` receive (selling to a
 merchant is left alone). `DS2Fix.log` lists which cheats were found (`Cheats: installed: ...`) and logs each button.
 
