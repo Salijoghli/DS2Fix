@@ -6,10 +6,14 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 ## In progress
 - [ ] **Graphics test, camera-dependent settings** (agent working, automated): depth of field, god rays, heat haze and
   StableLights verified from the picture, not only module state. (2026-11-28)
-- [ ] **Pause menu frame** (built, waiting for the user's test): shrinks when the game drops rows (no Save during a locked fight): the bottom gap stays the
-  same as with all rows. Today FitFrame (src/menu/native.cpp) only makes the frame taller. (2026-11-28)
 
 ## Before 1.0
+- [ ] Keep running in the background, always on (user: no setting): today the game half-pauses when its window loses
+  focus (water and shaders keep animating, the world stops). Keep it running (gameplay, music, cutscenes) while input
+  stays blocked (DS2Fix already blocks keys / mouse / pad in the
+  background). Find the game's focus-loss pause (WM_ACTIVATE / WM_KILLFOCUS handling or its pause request). (2026-11-28)
+- [ ] "Restart from checkpoint" row in the pause menu (reload the last checkpoint without going through the main
+  menu). Reason: Death fell out of the level geometry and the only way out was fast travel or Quit + Continue. (2026-11-28)
 - [ ] Mod Settings opens a native page styled like the game's Options screen (tab icons, checkbox rows, sliders),
   built from settings::Groups() / SectionOf; dump of CharacterMenu_Options exists. (2026-11-28)
 - [ ] "Mod Settings" entry in the main title menu (DLC_MainMenu; research in docs/native-mod-menu.md §7). (2026-11-28)
@@ -61,6 +65,7 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   found in level data and lowered; collect more cases first. (2026-11-28)
 
 ## Done (recent)
+- [x] Pause menu frame fits the rows (no gap when the game drops Save in a locked fight), smaller bottom gap. (2026-11-28)
 - [x] Auto-centering through the game's Camera Autocenter option, wall-climb camera included, confirmed. Reset Keys popup in the game's ink frame confirmed (centring fixed after). (2026-11-28)
 - [x] Map legend Waypoint row (after Secondary Quest, with its icon) and the same waypoint colour on world map and minimap confirmed. (2026-11-28)
 - [x] Graphics settings verified by the automated test (tools/gfxtest.ps1 -Install -ShadowSweep): 12 pass, 8 state-only (DoF, god rays, heat haze, StableLights still open, see In progress). Sharpen fixed to run before the HUD. (2026-11-28)

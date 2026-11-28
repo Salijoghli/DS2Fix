@@ -362,7 +362,8 @@ uintptr_t __fastcall PlayerDamageDetour(void* self, void* event) {
 // Raises the damage above the victim's health when the player hits a non-player character. Returns the value it
 // wrote (0 = untouched) so the caller can restore the event afterwards.
 float OneHit(void* self, void* event, bool boss, float* healthBefore) {
-    if (!g_oneHit || !event || (boss && !g_oneHitBoss)) return 0.f;
+    // Two independent toggles (user: the boss toggle alone did nothing while it depended on the main one).
+    if (!event || !(boss ? g_oneHitBoss : g_oneHit)) return 0.f;
     float& damage = *reinterpret_cast<float*>(static_cast<char*>(event) + kDamageOffset);
     if (!(damage > 0.f) || self == g_player || IsPlayerClass(self)) return 0.f;
     if (!FromPlayer(event)) {
@@ -440,7 +441,7 @@ uintptr_t __fastcall CharDamageDetour(void* self, void* event) {
 
 uintptr_t __fastcall CreatureDamageDetour(void* self, void* event) {
     float original = event ? *reinterpret_cast<float*>(static_cast<char*>(event) + kDamageOffset) : 0.f;
-    bool boss = g_oneHit && IsBoss(self);
+    bool boss = (g_oneHit || g_oneHitBoss) && IsBoss(self);
     float healthBefore = 0.f;
     float wrote = OneHit(self, event, boss, &healthBefore);
     uintptr_t r = g_creatureDmgHook.call<uintptr_t>(self, event);
@@ -939,7 +940,7 @@ void OnTick() {
     unsigned collect = g_collectQueued.exchange(0);
     if (!g_enabled) gilt = skill = levels = coins = 0, collect = 0;  // queued before the switch went off
     bool god = g_god && g_haveGod && g_addHealth && g_getMaxHealth, wrath = g_infWrath && g_haveWrath;
-    bool oneHit = g_oneHit && g_haveOneHit;  // only to know the player
+    bool oneHit = (g_oneHit || g_oneHitBoss) && g_haveOneHit;  // only to know the player
     if (!god && !wrath && !oneHit && !gilt && !skill && !levels && !coins && !collect) return;
 
     // Gilt and skill points go to the player data; the functions don't need the player object.
