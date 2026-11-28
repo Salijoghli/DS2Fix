@@ -11,4 +11,7 @@ void Reload();  // re-read [Waypoint] Color (menu)
 void Set(void* map, float x, float y);
 void Clear();
 bool Get(void*& map, float& x, float& y);
+// The chosen colour: its index (changes when the setting does) and the tint multiplied onto the gold quest marker.
+int TintIndex();
+void TintRgb(float rgb[3]);
 }  // namespace fixes::waypoint
