@@ -199,6 +199,50 @@ inline float BlockChangePct(const Image& base, const Image& value, const Image& 
     return 100.0f * changed / (bw * bh);
 }
 
+// Mean luminance of each size x size block (row-major, bw = w / size by bh = h / size; partial blocks skipped).
+inline std::vector<float> BlockLuma(const Image& img, int size = 16) {
+    std::vector<float> out;
+    if (img.empty() || size <= 0) return out;
+    int bw = img.w / size, bh = img.h / size;
+    out.reserve(static_cast<size_t>(bw) * bh);
+    for (int by = 0; by < bh; ++by)
+        for (int bx = 0; bx < bw; ++bx) {
+            double sum = 0;
+            for (int y = by * size; y < (by + 1) * size; ++y)
+                for (int x = bx * size; x < (bx + 1) * size; ++x) sum += Luma(img.px(x, y));
+            out.push_back(static_cast<float>(sum / (size * size)));
+        }
+    return out;
+}
+
+// How much darker `value` is than the picture with the setting at the user's value (`base` before, `rest` after),
+// as mean luminance missing per block over the whole frame (0..255): per block max(0, (base + rest) / 2 - value -
+// |base - rest|), so animation (base and rest disagree) is discounted. Used for lights the game fades out.
+inline float Darkening(const Image& base, const Image& value, const Image& rest, int size = 16) {
+    auto b = BlockLuma(base, size), v = BlockLuma(value, size), r = BlockLuma(rest, size);
+    if (b.empty() || b.size() != v.size() || b.size() != r.size()) return 0;
+    double sum = 0;
+    for (size_t i = 0; i < b.size(); ++i) sum += std::max(0.0f, (b[i] + r[i]) / 2 - v[i] - std::fabs(b[i] - r[i]));
+    return static_cast<float>(sum / b.size());
+}
+
+// Light pops along a camera turn: steps where the darkening (above) jumps by more than `jump` between two
+// neighbouring camera angles. A light that fades smoothly changes it a little per step; one that switches on or off
+// changes it at once.
+struct Pops {
+    int count = 0;
+    float maxJump = 0;
+};
+inline Pops CountPops(const std::vector<float>& darkening, float jump) {
+    Pops p;
+    for (size_t i = 1; i < darkening.size(); ++i) {
+        float d = std::fabs(darkening[i] - darkening[i - 1]);
+        p.maxJump = std::max(p.maxJump, d);
+        if (d > jump) ++p.count;
+    }
+    return p;
+}
+
 // Mean |4 * L(x,y) - L(left) - L(right) - L(up) - L(down)| / 4 over the interior: how much fine detail (edges, grain)
 // the picture has. Sharpening and film grain raise it; blur lowers it.
 inline float HighFreq(const Image& img) {
