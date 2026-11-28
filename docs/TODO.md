@@ -41,6 +41,12 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 ## After 1.0
 - [ ] Enemy randomizer: regular enemies only, never bosses, no loot randomizing. (2026-11-27)
 - [ ] Skin changing (armor appearance / transmog). (2026-11-27)
+- [ ] Possessed weapon sacrifice: feeding a weapon that has a special ability (e.g. Midas Touch, Lich Lightning) gives
+  a small chance that the possessed weapon gains that ability. Kept small on purpose so weapons don't get
+  overpowered. Cap: the game's own limit of 4 special abilities per weapon (confirmed by the user from play).
+  Tell the player: when the weapon already has 4, say it can't gain more abilities; when a weapon with a special
+  ability is picked as a sacrifice, show a note that there's a small chance the ability carries over (e.g. a
+  line in the sacrifice panel or the confirm step). (2026-11-28)
 - [ ] Inventory expansion (more slots). (2026-11-27) User noted the grid already pages / scrolls to more items
   (scroll indicator in CharacterMenu_Inventory), so the UI likely needs no change; the work is finding the item cap
   in the game code and raising it, and checking saves still load with the extra items. (2026-11-28)
