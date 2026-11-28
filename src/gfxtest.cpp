@@ -697,8 +697,9 @@ void Start() {
     g_runStart = timing::Seconds();
     DeleteFileW(g_flag.c_str());  // runs once, also if the game dies during the run
     CreateDirectoryW(g_outDir.c_str(), nullptr);
+    // A -ShadowSweep launch adds its capture next to the main run's instead of clearing them.
     WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW((g_outDir + L"*.bmp").c_str(), &fd);
+    HANDLE h = g_shadowsOnly ? INVALID_HANDLE_VALUE : FindFirstFileW((g_outDir + L"*.bmp").c_str(), &fd);
     if (h != INVALID_HANDLE_VALUE) {
         do DeleteFileW((g_outDir + fd.cFileName).c_str());
         while (FindNextFileW(h, &fd));
@@ -808,8 +809,15 @@ void Tick(IDirect3DDevice9* dev) {
                 g_baseStable = CompareStable(b[0].thumb, b[1].thumb, b[2].thumb).stablePct;
                 g_base = b[2];
                 g_baseFps = Frames(g_intervals);
-                SaveBmp(g_base.thumb, "00_baseline");
-                SaveBmp(g_base.crop, "00_baseline_crop");
+                if (g_shadowsOnly) {
+                    int size = fixes::shadows::GetTestState().configured;
+                    std::string tag = size ? std::to_string(size) : "Game";
+                    SaveBmp(g_base.thumb, "shadows_" + tag);
+                    SaveBmp(g_base.crop, "shadows_" + tag + "_crop");
+                } else {
+                    SaveBmp(g_base.thumb, "00_baseline");
+                    SaveBmp(g_base.crop, "00_baseline_crop");
+                }
                 char t[200];
                 std::snprintf(t, sizeof t,
                               "baseline: %dx%d capture, %.0f%% of the picture still, frame-to-frame diff %.2f, detail %.1f%%, %.1f fps "
