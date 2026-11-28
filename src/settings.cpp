@@ -47,10 +47,6 @@ std::vector<Setting> Build() {
              "Over-the-shoulder view: moves the camera right (+, Death on the left of the screen) or left (-). "
              "0 = game default. Not in cutscenes or dialogue.",
              K::Float, 0, -60, 60, "%+.0f", nullptr, {}, false, Reload});
-        add({kCam, L"Camera", L"NoAutoCenter", "Stop camera auto-centering",
-             "The camera never swings back behind Death by itself. Like turning off the game's Camera Autocenter "
-             "option (Options > Game), and also covers the wall-climbing camera, which ignores that option.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload});
         add({kCam, L"Camera", L"AimChange", "Aim camera change",
              "Off = aiming (Redemption, Deathgrip, ...) keeps the normal camera instead of zooming over the shoulder.",
              K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, Reload});

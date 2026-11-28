@@ -63,7 +63,7 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 ## Done (recent)
 - [x] Graphics settings verified by the automated test (tools/gfxtest.ps1 -Install -ShadowSweep): 12 pass, 8 state-only (DoF, god rays, heat haze, StableLights still open, see In progress). Sharpen fixed to run before the HUD. (2026-11-28)
 - [x] Inventory panel (ability text in panel and More Info, Damage rows back) and gear switching only in gameplay (shop crash fixed) confirmed. (2026-11-28)
-- [x] Camera package (distance, height / side, no auto-center, aim camera + strength, shake) confirmed. (2026-11-28)
+- [x] Camera package (distance, height / side, auto-center via the game's option, aim camera + strength, shake) confirmed. (2026-11-28)
 - [x] Book of the Dead cheat completes the quest steps and opens "return to Vulgrim"; user's quest finished. (2026-11-28)
 - [x] One-hit kills confirmed in game (bosses toggle still to try). (2026-11-28)
 - [x] Equipped "E" marker and More Info wheel scrolling confirmed. (2026-11-28)

@@ -21,9 +21,10 @@
 // centering PlatformCameraState: the follow step (off = the camera moves with Death instead of being dragged behind
 //           and swinging round) and the auto-rotate step (off = no yaw / tilt recentering after AutoCenterDelay
 //           without camera input, and none forced by scripts). It does not depend on mouse vs pad. It does not cover
-//           WallClimbCameraState, which recenters on its own timer. [Camera] NoAutoCenter makes both PlatformCamera
-//           checks see the option as off (they read a copy of Options with that flag cleared) and clears the
-//           wall-climb camera's "recenter now" flag before it is checked.
+//           WallClimbCameraState, which recenters on its own timer. DS2Fix extends the game's option instead of
+//           adding its own (user: one switch, where the game already has it): while the option is off, the
+//           wall-climb camera's "recenter now" flag is cleared before it is checked. The Options pointer is taken
+//           from the two PlatformCamera checks (rbx / r13 there), which run every frame on foot.
 // Aim       TargetCameraState (aiming Redemption, Deathgrip, ...) eases its side / up offset, distance and FOV toward
 //           its desc values in one function. Around that call the desc values are replaced by a blend between the
 //           on-foot camera (last seen platform distance and FOV, no side offset) and the aim values, by strength
@@ -58,7 +59,7 @@ constexpr float kOffsetRate = 6.0f;  // 1/s, easing of the height / side offset
 
 // Settings (written by the menu thread, read by game hooks).
 std::atomic<float> g_distance{1.0f}, g_height{0.0f}, g_side{0.0f}, g_aimStrength{1.0f}, g_shake{1.0f};
-std::atomic<bool> g_noAutoCenter{false}, g_aimChange{true};
+std::atomic<bool> g_aimChange{true};
 
 SafetyHookInline g_maxHook, g_minHook, g_aimHook, g_matrixHook;
 SafetyHookMid g_wallMaxHook, g_wallMinHook, g_aimHeightHook, g_shakeHook, g_npcHook, g_followHook, g_rotateHook,
@@ -79,10 +80,10 @@ float g_curHeight = 0.0f, g_curSide = 0.0f;
 
 // "Applied" log lines, once per setting change.
 std::atomic<bool> g_logDist{false}, g_logWallDist{false}, g_logOffset{false}, g_logAim{false}, g_logShake{false},
-    g_logFollow{false}, g_logRotate{false}, g_logWallCenter{false};
+    g_logWallCenter{false};
 
-// Copy of nothing but zeros: what the auto-centering checks read instead of Options (CameraAutoCenter, +0x39, = 0).
-alignas(16) uint8_t g_fakeOptions[0x100] = {};
+// The game's Options object (CameraAutoCenter at +0x39), seen in the on-foot auto-centering checks.
+std::atomic<uintptr_t> g_options{0};
 
 template <class T>
 T Read(uintptr_t p) {
@@ -254,25 +255,21 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
 
 // ---- Auto-centering
 void OnAutoCenterFollow(safetyhook::Context& ctx) {  // rbx = Options
-    if (!g_noAutoCenter.load(std::memory_order_relaxed) || !ctx.rbx || Read<uint8_t>(ctx.rbx + 0x39) == 0) return;
-    if (!g_logFollow.exchange(true))
-        logger::Write("Camera: auto-centering off applied (follow: the game's Camera Autocenter option is on, overridden)");
-    ctx.rbx = reinterpret_cast<uintptr_t>(g_fakeOptions);
+    if (ctx.rbx) g_options.store(ctx.rbx, std::memory_order_relaxed);
 }
 
 void OnAutoCenterRotate(safetyhook::Context& ctx) {  // r13 = Options
-    if (!g_noAutoCenter.load(std::memory_order_relaxed) || !ctx.r13 || Read<uint8_t>(ctx.r13 + 0x39) == 0) return;
-    if (!g_logRotate.exchange(true))
-        logger::Write("Camera: auto-centering off applied (recentering: the game's Camera Autocenter option is on, overridden)");
-    ctx.r13 = reinterpret_cast<uintptr_t>(g_fakeOptions);
+    if (ctx.r13) g_options.store(ctx.r13, std::memory_order_relaxed);
 }
 
 void OnAutoCenterWallClimb(safetyhook::Context& ctx) {  // rbx = WallClimbCameraState
     NoteGameplayState(ctx.rbx);
-    if (!g_noAutoCenter.load(std::memory_order_relaxed)) return;
+    uintptr_t options = g_options.load(std::memory_order_relaxed);
+    if (!options || Read<uint8_t>(options + 0x39) != 0) return;  // game option on (or not seen yet): game behaviour
     auto* flag = reinterpret_cast<uint8_t*>(ctx.rbx + 0x130);
     if (!*flag) return;
-    if (!g_logWallCenter.exchange(true)) logger::Write("Camera: auto-centering off applied (wall-climb camera)");
+    if (!g_logWallCenter.exchange(true))
+        logger::Write("Camera: wall-climb camera recentering skipped (the game's Camera Autocenter option is off)");
     *flag = 0;
 }
 
@@ -280,19 +277,16 @@ void LoadSettings() {
     g_distance.store(std::clamp(config::GetFloat(kSection, L"Distance", 1.0f), 0.6f, 2.0f));
     g_height.store(std::clamp(config::GetFloat(kSection, L"Height", 0.0f), -40.0f, 80.0f));
     g_side.store(std::clamp(config::GetFloat(kSection, L"Side", 0.0f), -60.0f, 60.0f));
-    g_noAutoCenter.store(config::GetBool(kSection, L"NoAutoCenter", false));
     g_aimChange.store(config::GetBool(kSection, L"AimChange", true));
     g_aimStrength.store(std::clamp(config::GetFloat(kSection, L"AimStrength", 100.0f), 0.0f, 100.0f) / 100.0f);
     g_shake.store(std::clamp(config::GetFloat(kSection, L"Shake", 100.0f), 0.0f, 100.0f) / 100.0f);
-    for (auto* f : {&g_logDist, &g_logWallDist, &g_logOffset, &g_logAim, &g_logShake, &g_logFollow, &g_logRotate,
-                    &g_logWallCenter})
+    for (auto* f : {&g_logDist, &g_logWallDist, &g_logOffset, &g_logAim, &g_logShake, &g_logWallCenter})
         f->store(false);
 }
 
 void LogSettings() {
-    logger::Info("Camera: distance x{:.2f}, height {:+.0f}, side {:+.0f}, auto-centering {}, aim camera {}, shake {:.0f}%",
+    logger::Info("Camera: distance x{:.2f}, height {:+.0f}, side {:+.0f}, aim camera {}, shake {:.0f}%",
                  g_distance.load(), g_height.load(), g_side.load(),
-                 g_noAutoCenter.load() ? "off (DS2Fix)" : "as the game's option",
                  g_aimChange.load() ? std::format("{:.0f}%", g_aimStrength.load() * 100.0f) : std::string("off"),
                  g_shake.load() * 100.0f);
 }
