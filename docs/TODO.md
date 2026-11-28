@@ -6,6 +6,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 ## In progress
 
 ## Before 1.0
+- [ ] Pause menu frame shrinks when the game drops rows (no Save during a locked fight): the bottom gap stays the
+  same as with all rows. Today FitFrame (src/menu/native.cpp) only makes the frame taller. (2026-11-28)
 - [ ] Mod Settings opens a native page styled like the game's Options screen (tab icons, checkbox rows, sliders),
   built from settings::Groups() / SectionOf; dump of CharacterMenu_Options exists. (2026-11-28)
 - [ ] "Mod Settings" entry in the main title menu (DLC_MainMenu; research in docs/native-mod-menu.md §7). (2026-11-28)
