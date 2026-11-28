@@ -123,3 +123,17 @@ which is about 20 digit clips normally but 50+ with very high damage (damage abo
 the allocator and crashes at `0x140BB5B64` (its callers don't check for failure either, so it can't be guarded
 there). DS2Fix hooks right after the evict step (`0x1402A1BF1`) and evicts more numbers while they are long,
 keeping about 25 digits on screen (unchanged up to 5-digit damage). An overflowed value is shown as `2147483647`.
+
+The same heap also ran out with short numbers in a fight with Necromancer summons out (crash during the HUD
+movie's advance, no DS2Fix HUD calls in that session). The 5-number limit is already global: there is one
+`HudDamageIndicator` for the whole HUD (the HUD looks it up by its control id, `[hud+0x1E4]`), and `[r14+0x200]`
+counts its numbers. What nothing limits is churn: the game allows 5 new numbers per frame (`cmp [rcx+0x1F4], 5` at
+`0x1402A160C`, reset every frame), each new one past the fifth evicts the oldest, and each number is several clips
+(the number, its holder and one per digit) whose memory doesn't come back right away. Summons hitting many enemies
+create and drop numbers far faster than Death's own attacks. DS2Fix hooks that per-frame check and makes new
+numbers draw from a clip budget (a number costs its digits + 2; burst of 35, refilled at 50 per second); while it
+is empty, new numbers are skipped, using the check's own exit. Normal combat stays under the budget.
+
+Developer test: an empty file `DS2Fix_dmgtest` in the game folder makes every damage event spawn 5 numbers (the
+game's per-frame cap), each showing 5 digits, and logs the HUD movie's Scaleform heap (footprint, peak, limit)
+twice a second while numbers spawn. With `nofix` in the file the spawn budget is off. Delete the file afterwards.
