@@ -12,6 +12,7 @@
 #include "fixes/camera.h"
 #include "fixes/cheats.h"
 #include "fixes/damagenumbers.h"
+#include "fixes/uimemory.h"
 #include "fixes/drawdistance.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
@@ -46,6 +47,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::worldmap::Install();
     fixes::waypoint::Install();
     fixes::damagenumbers::Install(g_dir);
+    fixes::uimemory::Install();  // after damagenumbers (test switch)
     fixes::framelimiter::Install();
     fixes::gamestate::Install();  // right after framelimiter: its frame listener runs before the features asking it
     fixes::gametiming::Install();
