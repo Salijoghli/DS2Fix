@@ -340,7 +340,7 @@ inline constexpr PatchSpec kSunCascadeFit{
     0, 0x821400, 0};
 // Sun cascade fit (0x140821400): `movss [rbp+4], xmm2` where the shadow camera's position is stored: the cascade's
 // bounding-sphere centre minus the light direction (rdi+0x60) times 20000 (40000 * 0.5); xmm3 / xmm2 / xmm9 = x / y / z,
-// xmm13 = the sphere radius, rdi = cascade light. The depth range is then fitted to the view slice in front of it,
+// xmm13 = the sphere radius, rbp+0x70 + 16 * i = the slice's 8 corners (world), rdi = cascade light. The depth range is then fitted to the view slice in front of it,
 // with the near plane clamped at 0 (0x140821BCB).
 inline constexpr PatchSpec kSunCascadeEye{
     "shadows.sunCascadeEye", "F3 0F 5C D1 F3 0F 5C D8 F3 44 0F 5C CC F3 0F 11 55 04 F3 0F 11 5D 00 F3 44 0F 11 4D 08 E8",
