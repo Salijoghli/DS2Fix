@@ -338,6 +338,13 @@ bool Get(void*& map, float& x, float& y) {
     return true;
 }
 
+int TintIndex() { return g_tint.load(std::memory_order_relaxed); }
+
+void TintRgb(float rgb[3]) {
+    const float* t = kTints[TintIndex()].rgb;
+    for (int i = 0; i < 3; ++i) rgb[i] = t[i];
+}
+
 void Reload() {
     std::wstring c = config::GetString(L"Waypoint", L"Color");
     int pick = 0;
