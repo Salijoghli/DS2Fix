@@ -3,7 +3,10 @@
 #include <windows.h>
 #include <cwchar>
 #include <cwctype>
+#include <atomic>
 #include <format>
+#include <mutex>
+#include <vector>
 
 #include "log.h"
 
@@ -23,7 +26,45 @@ static void Warn(const wchar_t* section, const wchar_t* key, const std::wstring&
                  Narrow(value), expected);
 }
 
+namespace {
+struct Override {
+    std::wstring section, key, value;
+};
+std::mutex g_overrideMutex;
+std::vector<Override> g_overrides;
+std::atomic<bool> g_haveOverrides{false};  // keeps the normal path to a single load
+
+bool FindOverride(const wchar_t* section, const wchar_t* key, std::wstring& out) {
+    if (!g_haveOverrides.load(std::memory_order_acquire)) return false;
+    std::lock_guard lock(g_overrideMutex);
+    for (auto& o : g_overrides)
+        if (_wcsicmp(o.section.c_str(), section) == 0 && _wcsicmp(o.key.c_str(), key) == 0) {
+            out = o.value;
+            return true;
+        }
+    return false;
+}
+}  // namespace
+
+void SetOverride(const wchar_t* section, const wchar_t* key, const std::wstring& value) {
+    std::lock_guard lock(g_overrideMutex);
+    for (auto& o : g_overrides)
+        if (_wcsicmp(o.section.c_str(), section) == 0 && _wcsicmp(o.key.c_str(), key) == 0) {
+            o.value = value;
+            return;
+        }
+    g_overrides.push_back({section, key, value});
+    g_haveOverrides.store(true, std::memory_order_release);
+}
+
+void ClearOverrides() {
+    std::lock_guard lock(g_overrideMutex);
+    g_overrides.clear();
+    g_haveOverrides.store(false, std::memory_order_release);
+}
+
 std::wstring GetString(const wchar_t* section, const wchar_t* key) {
+    if (std::wstring o; FindOverride(section, key, o)) return o;
     wchar_t buf[256]{};
     GetPrivateProfileStringW(section, key, L"", buf, 256, g_ini.c_str());
     if (auto* c = std::wcschr(buf, L';')) *c = 0;  // inline comment

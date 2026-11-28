@@ -74,6 +74,7 @@ add_library(DS2Fix SHARED
     src/fixes/postfx.cpp
     src/fixes/cheats.cpp
     src/fixes/keycombos.cpp
+    src/gfxtest.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")
@@ -97,6 +98,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_borderless.cpp
         tests/test_settings.cpp
         tests/test_timing.cpp
+        tests/test_gfxmetrics.cpp
         tests/stubs.cpp
         src/settings.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)

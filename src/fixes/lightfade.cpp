@@ -32,6 +32,7 @@ namespace fixes::lightfade {
 namespace {
 SafetyHookMid g_hook;
 std::atomic<bool> g_enabled{true};
+std::atomic<uint32_t> g_submissions{0}, g_fadedTotal{0};  // for GetTestState
 
 // Diagnostics: how often the game faded a light, reported every few seconds (a few times per session).
 int g_faded = 0;
@@ -42,7 +43,9 @@ constexpr int kMaxReports = 8;
 
 void OnFadeFinal(SafetyHookContext& ctx) {
     float f = ctx.xmm6.f32[0];
+    g_submissions.fetch_add(1, std::memory_order_relaxed);
     if (f < 0.999f && f == f) {  // f == f: skip NaN
+        g_fadedTotal.fetch_add(1, std::memory_order_relaxed);
         ++g_faded;
         if (f < g_lowest) g_lowest = f;
     }
@@ -66,6 +69,11 @@ void LoadSettings() { g_enabled = config::GetBool(L"Lighting", L"StableLights", 
 }  // namespace
 
 void Reload() { LoadSettings(); }
+
+TestState GetTestState() {
+    return {static_cast<bool>(g_hook), g_enabled.load(), g_submissions.load(std::memory_order_relaxed),
+            g_fadedTotal.load(std::memory_order_relaxed)};
+}
 
 void Install() {
     // Always hooked (pass-through when off, still counting fades) so the menu can switch it live.

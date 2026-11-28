@@ -46,6 +46,7 @@ constexpr float kMin = 0.5f, kMax = 3.0f;
 
 SafetyHookMid g_cullHook, g_lodHook;
 std::atomic<float> g_scale{1.0f};
+std::atomic<uint32_t> g_cullHits{0}, g_lodHits{0};  // for GetTestState
 
 float** g_fadeSlot = nullptr;   // the engine's static `float* FadeDistanceModifier` pointer
 float* g_fadeOrig = nullptr;    // what it pointed to (the cvar storage)
@@ -59,11 +60,13 @@ bool InModule(uintptr_t p) {
 }
 
 void OnCullCompare(safetyhook::Context& ctx) {
+    g_cullHits.fetch_add(1, std::memory_order_relaxed);
     float s = g_scale.load(std::memory_order_relaxed);
     if (s != 1.0f) ctx.xmm0.f32[0] /= s;  // distance / s > cull  <=>  distance > cull * s
 }
 
 void OnLodDistance(safetyhook::Context& ctx) {
+    g_lodHits.fetch_add(1, std::memory_order_relaxed);
     float s = g_scale.load(std::memory_order_relaxed);
     if (s != 1.0f) ctx.xmm0.f32[0] /= s * s;  // squared distance, before sqrtf
 }
@@ -117,7 +120,28 @@ void InstallFadeModifier() {
     logger::Info("DrawDistance: Renderer/FadeDistanceModifier at {:#x} (game value {:.2f}) now x{:.2f}",
                  reinterpret_cast<uintptr_t>(g_fadeOrig), g_fadeBase, g_scale.load());
 }
+// SEH only: reads through the engine's pointer.
+float ReadFadeSeen() {
+    __try {
+        return g_fadeSlot && *g_fadeSlot ? **g_fadeSlot : 0.0f;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1.0f;
+    }
+}
 }  // namespace
+
+TestState GetTestState() {
+    TestState t{};
+    t.scale = g_scale.load();
+    t.fadeHooked = g_fadeSlot != nullptr;
+    t.fadeSeen = ReadFadeSeen();
+    t.fadeBase = g_fadeBase;
+    t.cullHooked = static_cast<bool>(g_cullHook);
+    t.lodHooked = static_cast<bool>(g_lodHook);
+    t.cullHits = g_cullHits.load(std::memory_order_relaxed);
+    t.lodHits = g_lodHits.load(std::memory_order_relaxed);
+    return t;
+}
 
 void Reload() {
     LoadSettings();

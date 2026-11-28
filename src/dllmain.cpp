@@ -4,6 +4,7 @@
 #include "config.h"
 #include "crashlog.h"
 #include "d3d9hook.h"
+#include "gfxtest.h"
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
@@ -63,6 +64,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::postfx::Install();
     fixes::cheats::Install();
     fixes::itemhelp::Install();
+    gfxtest::Install(g_dir);  // after postfx: its capture must see the film grain; nothing without the flag file
     return 0;
 }
 

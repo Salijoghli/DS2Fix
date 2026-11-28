@@ -1,0 +1,217 @@
+#pragma once
+// Image and frame-time metrics for the graphics self-test (gfxtest.cpp). Pure functions on plain buffers, so they are
+// unit tested (tests/test_gfxmetrics.cpp) without a game or a device.
+//
+// Images are RGB8, row-major, no padding. Luminance uses Rec. 709 weights on the stored (gamma-encoded) values: the
+// test only compares frames with each other, so a perceptual-ish scale is enough and keeps numbers in 0..255.
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace gfxmetrics {
+
+struct Image {
+    int w = 0, h = 0;
+    std::vector<uint8_t> rgb;  // w * h * 3
+    bool empty() const { return w <= 0 || h <= 0; }
+    const uint8_t* px(int x, int y) const { return &rgb[(static_cast<size_t>(y) * w + x) * 3]; }
+};
+
+inline float Luma(const uint8_t* p) { return 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]; }
+
+// Box-filtered downscale of a 32-bit BGRX/BGRA surface (D3DFMT_X8R8G8B8 / A8R8G8B8 memory layout) to outW pixels wide,
+// keeping the aspect ratio. Every source pixel lands in exactly one output pixel.
+inline Image DownscaleBgra(const uint8_t* bits, int pitch, int w, int h, int outW) {
+    Image out;
+    if (!bits || w <= 0 || h <= 0 || outW <= 0) return out;
+    outW = std::min(outW, w);
+    int outH = std::max(1, static_cast<int>(static_cast<int64_t>(h) * outW / w));
+    out.w = outW;
+    out.h = outH;
+    out.rgb.assign(static_cast<size_t>(outW) * outH * 3, 0);
+    std::vector<uint64_t> acc(static_cast<size_t>(outW) * 3);
+    std::vector<uint32_t> cnt(outW);
+    for (int oy = 0; oy < outH; ++oy) {
+        int y0 = static_cast<int>(static_cast<int64_t>(oy) * h / outH), y1 = static_cast<int>(static_cast<int64_t>(oy + 1) * h / outH);
+        std::fill(acc.begin(), acc.end(), 0);
+        std::fill(cnt.begin(), cnt.end(), 0);
+        for (int y = y0; y < y1; ++y) {
+            const uint8_t* row = bits + static_cast<size_t>(y) * pitch;
+            for (int x = 0; x < w; ++x) {
+                int ox = static_cast<int>(static_cast<int64_t>(x) * outW / w);
+                acc[ox * 3 + 0] += row[x * 4 + 2];  // R
+                acc[ox * 3 + 1] += row[x * 4 + 1];  // G
+                acc[ox * 3 + 2] += row[x * 4 + 0];  // B
+                ++cnt[ox];
+            }
+        }
+        for (int ox = 0; ox < outW; ++ox) {
+            uint32_t n = std::max<uint32_t>(1, cnt[ox]);
+            for (int c = 0; c < 3; ++c)
+                out.rgb[(static_cast<size_t>(oy) * outW + ox) * 3 + c] = static_cast<uint8_t>((acc[ox * 3 + c] + n / 2) / n);
+        }
+    }
+    return out;
+}
+
+// A native-resolution rectangle of a BGRX surface (no filtering): fine detail (grain, sharpening) survives.
+inline Image CropBgra(const uint8_t* bits, int pitch, int w, int h, int cx, int cy, int cw, int ch) {
+    Image out;
+    if (!bits || w <= 0 || h <= 0) return out;
+    cx = std::clamp(cx, 0, w - 1);
+    cy = std::clamp(cy, 0, h - 1);
+    cw = std::min(cw, w - cx);
+    ch = std::min(ch, h - cy);
+    if (cw <= 0 || ch <= 0) return out;
+    out.w = cw;
+    out.h = ch;
+    out.rgb.resize(static_cast<size_t>(cw) * ch * 3);
+    for (int y = 0; y < ch; ++y) {
+        const uint8_t* row = bits + static_cast<size_t>(cy + y) * pitch + static_cast<size_t>(cx) * 4;
+        uint8_t* o = &out.rgb[static_cast<size_t>(y) * cw * 3];
+        for (int x = 0; x < cw; ++x) {
+            o[x * 3 + 0] = row[x * 4 + 2];
+            o[x * 3 + 1] = row[x * 4 + 1];
+            o[x * 3 + 2] = row[x * 4 + 0];
+        }
+    }
+    return out;
+}
+
+struct Stats {
+    float luma = 0, r = 0, g = 0, b = 0;
+};
+
+inline Stats Measure(const Image& img) {
+    Stats s;
+    if (img.empty()) return s;
+    double l = 0, r = 0, g = 0, b = 0;
+    size_t n = static_cast<size_t>(img.w) * img.h;
+    for (size_t i = 0; i < n; ++i) {
+        const uint8_t* p = &img.rgb[i * 3];
+        l += Luma(p);
+        r += p[0];
+        g += p[1];
+        b += p[2];
+    }
+    s.luma = static_cast<float>(l / n);
+    s.r = static_cast<float>(r / n);
+    s.g = static_cast<float>(g / n);
+    s.b = static_cast<float>(b / n);
+    return s;
+}
+
+struct Diff {
+    float meanAbs = 0;       // mean |a - b| over all channels, 0..255
+    float changedPct = 0;    // % of pixels whose largest channel difference exceeds the threshold
+    bool valid = false;      // same size
+};
+
+inline Diff Compare(const Image& a, const Image& b, int threshold = 12) {
+    Diff d;
+    if (a.empty() || a.w != b.w || a.h != b.h) return d;
+    d.valid = true;
+    size_t n = static_cast<size_t>(a.w) * a.h;
+    uint64_t sum = 0, changed = 0;
+    for (size_t i = 0; i < n; ++i) {
+        int m = 0;
+        for (int c = 0; c < 3; ++c) {
+            int v = std::abs(static_cast<int>(a.rgb[i * 3 + c]) - static_cast<int>(b.rgb[i * 3 + c]));
+            sum += v;
+            m = std::max(m, v);
+        }
+        if (m > threshold) ++changed;
+    }
+    d.meanAbs = static_cast<float>(static_cast<double>(sum) / (n * 3));
+    d.changedPct = static_cast<float>(100.0 * changed / n);
+    return d;
+}
+
+// Mean |4 * L(x,y) - L(left) - L(right) - L(up) - L(down)| / 4 over the interior: how much fine detail (edges, grain)
+// the picture has. Sharpening and film grain raise it; blur lowers it.
+inline float HighFreq(const Image& img) {
+    if (img.w < 3 || img.h < 3) return 0;
+    std::vector<float> l(static_cast<size_t>(img.w) * img.h);
+    for (int y = 0; y < img.h; ++y)
+        for (int x = 0; x < img.w; ++x) l[static_cast<size_t>(y) * img.w + x] = Luma(img.px(x, y));
+    double sum = 0;
+    for (int y = 1; y < img.h - 1; ++y)
+        for (int x = 1; x < img.w - 1; ++x) {
+            size_t i = static_cast<size_t>(y) * img.w + x;
+            sum += std::fabs(4 * l[i] - l[i - 1] - l[i + 1] - l[i - img.w] - l[i + img.w]) / 4;
+        }
+    return static_cast<float>(sum / (static_cast<double>(img.w - 2) * (img.h - 2)));
+}
+
+// Frame pacing from a list of frame intervals in seconds.
+struct FrameStats {
+    int frames = 0;
+    double meanFps = 0;
+    double meanMs = 0, minMs = 0, maxMs = 0;
+    double p99Ms = 0;  // 99th percentile frame time
+};
+
+inline FrameStats Frames(std::vector<double> intervals) {
+    FrameStats f;
+    if (intervals.empty()) return f;
+    double sum = 0;
+    for (double v : intervals) sum += v;
+    std::sort(intervals.begin(), intervals.end());
+    f.frames = static_cast<int>(intervals.size());
+    f.meanMs = sum * 1000.0 / intervals.size();
+    f.meanFps = sum > 0 ? intervals.size() / sum : 0;
+    f.minMs = intervals.front() * 1000.0;
+    f.maxMs = intervals.back() * 1000.0;
+    size_t p = std::min(intervals.size() - 1, static_cast<size_t>(std::ceil(intervals.size() * 0.99)) - 1);
+    f.p99Ms = intervals[p] * 1000.0;
+    return f;
+}
+
+// Whether a measured fps holds a cap: the mean within tol (fraction) of the cap.
+inline bool HoldsCap(double meanFps, double cap, double tol = 0.05) { return meanFps > 0 && std::fabs(meanFps - cap) <= cap * tol; }
+
+// Image-change verdict. noise = the same comparison between two frames with nothing changed (animation, particles).
+// A change has to clear the noise clearly (3x, and at least `minAbs`) to count; a restore has to be back within the
+// noise band (2x plus a small margin).
+inline bool Changed(float d, float noise, float minAbs) { return d >= std::max(noise * 3.0f, noise + minAbs); }
+inline bool Restored(float d, float noise, float margin) { return d <= noise * 2.0f + margin; }
+
+// 24-bit bottom-up BMP file contents.
+inline std::vector<uint8_t> EncodeBmp(const Image& img) {
+    std::vector<uint8_t> f;
+    if (img.empty()) return f;
+    int rowBytes = (img.w * 3 + 3) & ~3;
+    uint32_t dataSize = static_cast<uint32_t>(rowBytes) * img.h;
+    uint32_t fileSize = 54 + dataSize;
+    f.assign(fileSize, 0);
+    auto put16 = [&](size_t at, uint16_t v) { std::memcpy(&f[at], &v, 2); };
+    auto put32 = [&](size_t at, uint32_t v) { std::memcpy(&f[at], &v, 4); };
+    f[0] = 'B';
+    f[1] = 'M';
+    put32(2, fileSize);
+    put32(10, 54);
+    put32(14, 40);
+    put32(18, static_cast<uint32_t>(img.w));
+    put32(22, static_cast<uint32_t>(img.h));
+    put16(26, 1);
+    put16(28, 24);
+    put32(34, dataSize);
+    put32(38, 2835);  // 72 dpi
+    put32(42, 2835);
+    for (int y = 0; y < img.h; ++y) {
+        uint8_t* row = &f[54 + static_cast<size_t>(img.h - 1 - y) * rowBytes];
+        for (int x = 0; x < img.w; ++x) {
+            const uint8_t* p = img.px(x, y);
+            row[x * 3 + 0] = p[2];
+            row[x * 3 + 1] = p[1];
+            row[x * 3 + 2] = p[0];
+        }
+    }
+    return f;
+}
+
+}  // namespace gfxmetrics

@@ -20,6 +20,11 @@ void SetKey(const wchar_t* section, const wchar_t* key, int vk);  // writes the 
 void SetString(const wchar_t* section, const wchar_t* key, const std::wstring& value);
 void RemoveKey(const wchar_t* section, const wchar_t* key);  // deletes the line (no-op if missing)
 
+// In-memory values that take precedence over the ini, for the graphics self-test (gfxtest.cpp): it switches settings
+// through the modules' normal Reload path without ever writing DS2Fix.ini. Nothing sets them in normal play.
+void SetOverride(const wchar_t* section, const wchar_t* key, const std::wstring& value);
+void ClearOverrides();
+
 // Key name or "0x.." hex virtual-key code -> virtual-key code.
 std::optional<int> ParseKey(const std::wstring& s);
 // Virtual-key code -> the name ParseKey accepts (PageDown, F5, A, 0x2C for unnamed keys). Empty for 0.
