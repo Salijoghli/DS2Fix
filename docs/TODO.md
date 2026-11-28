@@ -16,10 +16,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   inventory, gear switching in normal play; check the `GameState:` lines in the log. (2026-11-28)
   Shop scrolling confirmed, no crash; log shows the wheel ignored in the shop and world map. Normal gear switching
   still to confirm.
-- [ ] **Book of the Dead cheat**: now grants only missing chapters from quest progress; user to confirm Vulgrim
-  accepts chapter 4. Possible one-time cleanup of duplicate chapters (offered, not decided). (2026-11-28)
-  Vulgrim showed no turn-in: the cheat now also activates obj5 "return to Vulgrim" (pressing it again repairs the
-  save); user to confirm the option appears and the quest completes (log: objectives ... -> 22221).
 
 ## Before 1.0
 - [ ] Mod Settings opens a native page styled like the game's Options screen (tab icons, checkbox rows, sliders),
@@ -69,6 +65,7 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   found in level data and lowered; collect more cases first. (2026-11-28)
 
 ## Done (recent)
+- [x] Book of the Dead cheat completes the quest steps and opens "return to Vulgrim"; user's quest finished. (2026-11-28)
 - [x] One-hit kills confirmed in game (bosses toggle still to try). (2026-11-28)
 - [x] Equipped "E" marker and More Info wheel scrolling confirmed. (2026-11-28)
 - [x] Reset Keys confirmation popup (Space confirms, Esc cancels). (2026-11-28)
