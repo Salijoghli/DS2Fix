@@ -583,6 +583,34 @@ inline constexpr PatchSpec kLocalize{
     "48 8B C4 55 57 41 56 48 8B EC 48 81 EC 80 00 00 00 48 C7 45 B0 FE FF FF FF 48 89 58 18",
     0, 0xBAB90, 0};
 
+// Foundry second heartstone fix (src/fixes/foundry.cpp). All called, not hooked.
+// World::findObjectByName(world, const Name* name) -> WorldObject* (script World.findObjectByName; borrowed pointer).
+inline constexpr PatchSpec kFindObjectByName{
+    "foundry.findObjectByName",
+    "48 89 5C 24 08 48 89 6C 24 18 56 57 41 56 48 83 EC 20 48 83 3A 00 48 8B FA 48 8B F1 75 04 33 C0 EB 64 8B 69 38 33 "
+    "DB 85 ED",
+    0, 0x90D244, 0};
+// WorldObject::executeEvent(object, const Name* event) -> bool (script obj.executeEvent): runs the object's own script
+// handler and every listener attached to the object (VisScript AttachEventModules), as the objects' scripts do.
+inline constexpr PatchSpec kExecuteEvent{
+    "foundry.executeEvent",
+    "48 89 5C 24 10 48 89 6C 24 18 48 89 4C 24 08 56 57 41 56 48 83 EC 20 48 8B EA 48 8B F9 E8 ?? ?? ?? ?? FF 47 78 48 "
+    "8B 5F 70",
+    0, 0x118E70, 0};
+// Save flags (what VisScript SaveDataModule checks / sets): get(unused, Name* out, const Name* world, const Name* level,
+// const Name* flag) -> out; set(unused, const Name* world, const Name* level, const Name* flag, const Name* value,
+// bool newGamePlusPersistence). The save stores them under hash(level + flag) in the world's section.
+inline constexpr PatchSpec kGetSaveFlag{
+    "foundry.getSaveFlag",
+    "48 8B C4 55 57 41 56 48 8D 68 A9 48 81 EC C0 00 00 00 48 C7 45 CF FE FF FF FF 48 89 58 08 48 89 70 18 48 8B 05 ?? "
+    "?? ?? ?? 48 33 C4 48 89 45 37",
+    0, 0x2B3280, 0};
+inline constexpr PatchSpec kSetSaveFlag{
+    "foundry.setSaveFlag",
+    "40 55 53 56 57 41 54 41 56 41 57 48 8D 6C 24 E9 48 81 EC C0 00 00 00 48 C7 45 A7 FE FF FF FF 48 8B 05 ?? ?? ?? ?? "
+    "48 33 C4 48 89 45 0F 49 8B F8",
+    0, 0x2B34C4, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kFocusSuspend,   kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
@@ -599,5 +627,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove,
-                                 kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate};
+                                 kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
+                                 kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag};
 }  // namespace patches
