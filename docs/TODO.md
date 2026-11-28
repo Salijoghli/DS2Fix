@@ -19,6 +19,11 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Bug: aiming Redemption from the horse, the pistol sometimes doesn't shoot (user, 2026-11-28). Check whether
   it is ours (aim camera hook / AimStrength, mouse button handling in input.cpp, gear switching, key combos) or vanilla;
   try with the aim camera change off and with a controller. (2026-11-28)
+  Found (2026-11-29, branch work/horse-aim): on Despair the game allows only Redemption (setActiveGear refuses gear
+  without MountEquippable while mounted), but the DS2Fix wheel loop could still select Soul Splitter itself, and then
+  middle click was swallowed and sent to the (refused) setter: no shot. Fixed: wheel / pad gear switching paused and
+  Soul Splitter selection dropped while riding. Vanilla limits: 0.333 s cooldown, 10 ammo with timed regen. In-game
+  check: DS2Fix_horsetest flag file (see src/horsetest.h).
 - [ ] Elevator camera: riding an elevator the camera goes up (user, 2026-11-28). User has [Camera] Height=28, Side=16,
   FOV x1.7; the log shows cinematic/gameplay camera switches around elevator rides. Check whether our height/side
   offset or distance hook applies to the elevator camera state (should it be excluded like dialogue/cinematic?),
