@@ -10,6 +10,7 @@
 #include "fixes/borderless.h"
 #include "fixes/camera.h"
 #include "fixes/cheats.h"
+#include "fixes/foundry.h"
 #include "fixes/damagenumbers.h"
 #include "fixes/uimemory.h"
 #include "fixes/drawdistance.h"
@@ -64,6 +65,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     menu::native::Install();
     fixes::postfx::Install();
     fixes::cheats::Install();
+    fixes::foundry::Install();
     fixes::itemhelp::Install();
     return 0;
 }
