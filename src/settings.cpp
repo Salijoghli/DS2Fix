@@ -94,7 +94,7 @@ std::vector<Setting> Build() {
     };
     for (auto p : {Part{L"HealthX", L"HealthY", L"HealthScale", "Health bars"},
                    Part{L"PotionsX", L"PotionsY", L"PotionsScale", "Potion slots"},
-                   Part{L"ActiveGearX", L"ActiveGearY", L"ActiveGearScale", "Top-right icon"},
+                   Part{L"ActiveGearX", L"ActiveGearY", L"ActiveGearScale", "Gear"},
                    Part{L"BossHealthX", L"BossHealthY", L"BossHealthScale", "Boss health"},
                    Part{L"ButtonPromptsX", L"ButtonPromptsY", L"ButtonPromptsScale", "Button prompts"},
                    Part{L"SoulsX", L"SoulsY", L"SoulsScale", "Gilt and XP pop-ups"}}) {
