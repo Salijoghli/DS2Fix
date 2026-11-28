@@ -16,4 +16,6 @@ bool InGameplay();
 bool InMenu();
 // Game thread: why it's not gameplay ("paused", "menu window ui_vulgrim_menu/vendermenu", ...), "" in gameplay.
 const char* Reason();
+// Game thread: name of the menu window in front ("ui_inventory/CharacterMenu_Character", ...), "" if none or unknown.
+const char* ActiveWindowName();
 }  // namespace fixes::gamestate
