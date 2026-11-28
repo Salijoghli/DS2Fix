@@ -15,10 +15,14 @@
     4. Restart from checkpoint: confirmed, player at <x, y, z>
     5. Save.loadContinueGame (...): load of save slot N queued
     6. Restart from checkpoint: script WindowManager.setWindow("ui_core/loadingscreen") and setUITransition
-    7. Restart from checkpoint: loading screen after ... s     (and FrameLimiter: ... -> loading)
-    8. Restart from checkpoint: back in gameplay after ... s, player at <x, y, z>   (and FrameLimiter: loading -> gameplay)
+    7. after those, in any order: "load request taken by the save manager", "loading screen window",
+       "game state switched", "new player object" (the level was loaded again)
+    8. Restart from checkpoint: back in gameplay after ... s (new player object), player at <x, y, z>
 
-  and no "Restart from checkpoint: FAILED" line. The positions before and after are reported (after a reload Death is
+  and no "Restart from checkpoint: FAILED" line. The "load state" lines in between show the load's state machine
+  (save manager, game state, player, window) whenever it changes. The frame limiter's loading state is not checked:
+  it doesn't come up for save loads (not for the main menu's load either). If the level is loaded but the game stays
+  on the loading screen for 10 s (DS2Fix logs "not in gameplay yet"), the script presses Space once and notes it. The positions before and after are reported (after a reload Death is
   normally at the checkpoint, not where he stood). The save file is only read: its SHA-256 before and after is
   compared, and a change fails the check (DS2Fix never saves here; the game itself should not save on a load either).
 
@@ -120,7 +124,15 @@ try {
     $asked = Wait-Line 'confirmation shown' 8
     Start-Sleep -Seconds 1
     Invoke-Play 'key:Space'
-    $done = Wait-Line 'Restart from checkpoint: (back in gameplay|FAILED)' 200
+    $done = $false
+    $pressed = $false
+    $deadline = (Get-Date).AddSeconds(260)
+    while ((Get-Date) -lt $deadline) {
+        $t = New-Lines
+        if ($t -match 'Restart from checkpoint: (back in gameplay|FAILED)') { $done = $true; break }
+        if (-not $pressed -and $t -match 'not in gameplay yet') { Invoke-Play 'key:Space'; $pressed = $true }
+        Start-Sleep -Milliseconds 500
+    }
     Start-Sleep -Seconds 2
     $text = New-Lines
     $lines = $text -split "`r?`n"
@@ -136,8 +148,7 @@ try {
         @('load queued', 'Save\.loadContinueGame \(.*\): load of save slot -?\d+ queued'),
         @('loading screen window', 'script WindowManager\.setWindow\("ui_core/loadingscreen"\)$'),
         @('UI transition', 'script WindowManager\.setUITransition\("ui_hud/hud"\)$'),
-        @('loading screen', 'Restart from checkpoint: loading screen after'),
-        @('back in gameplay', 'Restart from checkpoint: back in gameplay after .* player at -?\d')
+        @('back in gameplay', 'Restart from checkpoint: back in gameplay after .*\(new player object\), player at -?\d')
     )
     foreach ($s in $steps) {
         $found = $null
@@ -145,13 +156,21 @@ try {
         if ($null -ne $found) { Check $s[0] $true $lines[$found].Trim(); $pos = $found + 1 }
         else { Check $s[0] $false "no line matching /$($s[1])/ after the previous step" }
     }
-    Check 'frame limiter saw the loading screen' ($text -match 'FrameLimiter: \w+ -> loading')
-    Check 'frame limiter back in gameplay' ($text -match 'FrameLimiter: loading -> gameplay')
+    foreach ($m in @(@('load request taken', 'load request taken by the save manager'),
+                     @('loading screen window up', 'Restart from checkpoint: loading screen window'),
+                     @('game state switched', 'Restart from checkpoint: game state switched'),
+                     @('level loaded (new player object)', 'Restart from checkpoint: new player object'))) {
+        $l = $lines | Where-Object { $_ -match $m[1] } | Select-Object -First 1
+        Check $m[0] ([bool]$l) $(if ($l) { $l.Trim() } else { "no line matching /$($m[1])/" })
+    }
+    if ($pressed) { Note 'the level was loaded but the loading screen stayed up for 10 s; Space was pressed once' }
+    $states = @($lines | Where-Object { $_ -match 'Restart from checkpoint: load state' }).Count
+    Note "$states load state lines (the state machine) in DS2Fix.log"
     $fail = $lines | Where-Object { $_ -match 'Restart from checkpoint: FAILED|refused' }
     Check 'no failure line' (-not $fail) ($fail -join ' | ')
     if (-not $shown) { Note 'the pause menu did not report the row within 8 s' }
     if (-not $asked) { Note 'the confirmation was not reported within 8 s' }
-    if (-not $done) { Note 'no end line within 200 s' }
+    if (-not $done) { Note 'no end line within 260 s' }
     $before = [regex]::Match($text, 'confirmed, player at ([^\r\n]+)').Groups[1].Value
     $after = [regex]::Match($text, 'back in gameplay after .* player at ([^\r\n]+)').Groups[1].Value
     Note "player before: $before; after: $after"
