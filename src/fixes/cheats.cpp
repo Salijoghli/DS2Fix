@@ -47,6 +47,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <string_view>
 
 #include <safetyhook.hpp>
 
@@ -769,17 +770,59 @@ int CompleteObjective(void* questComponent, const char* questId, const char* obj
     return status;
 }
 
+// Makes a locked quest objective active (status 0 -> 1) with the objective's own setStatus, which is what the quest
+// scripts' unlock step does. Other statuses are left alone. Returns the status afterwards (-1 = not found / failed).
+int ActivateObjective(void* questComponent, const char* questId, const char* objectiveId) {
+    void* qn[2] = {};
+    void* on[2] = {};
+    int status = -1;
+    __try {
+        g_nameCtor(qn, questId, false);
+        g_nameCtor(on, objectiveId, false);
+        void* quest = nullptr;
+        g_getQuest(questComponent, &quest, qn);
+        if (quest) {
+            void* obj = nullptr;
+            g_getObjective(quest, &obj, on);
+            if (obj) {
+                if (VFunc<VInt_t>(obj, 0x80)(obj) == 0) VFunc<SetInt_t>(obj, 0x78)(obj, 1);
+                status = VFunc<VInt_t>(obj, 0x80)(obj);
+                Release(obj);
+            }
+            Release(quest);
+        }
+        g_nameDtor(on);
+        g_nameDtor(qn);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        status = -1;
+    }
+    return status;
+}
+
+// quest_sq14_book_of_the_dead (media/scripts.obsp, decoded by hand): five VisibleQuestObjectives, all but the first
+// starting locked (Status 0). obj1..obj4 "find chapter N pages" (RequiredQuantity 10) each have
+// UnlockObjectives = [the next one]; obj4 unlocks obj5 "return to Vulgrim" (RequiredQuantity 1, no unlocks). The
+// unlock is script, not engine code: LocationQuestObjective::onObjectiveStatusChange sees its Status become 2 and
+// subscribes onUnlockObjectives to the world timer, which on a later tick sets Status = 1 on each listed objective
+// (a save made before that tick keeps obj5 locked for good: nothing unlocks it again).
+// Vulgrim's talk option DLG_VULGRIM_SQ14_TURN_IN ($UI.TalkOption.Z1SQ14.01) has one filter, HasQuestFilter{Quest =
+// quest_sq14_book_of_the_dead, Completed = false, ObjectiveFilters = [QuestObjectiveState{Id = obj5, ObjState = 1}]}:
+// it is offered only while the quest isn't completed and obj5 is active. It plays vo_botd_pages_enough_vulgrim_01,
+// runs dialogcompletequestobjective(quest, obj5) - the last open objective, so the quest completes - and opens the
+// shop. No other script completes obj5, so this option is the quest's only ending.
 constexpr const char* kBotDQuest = "quest_sq14_book_of_the_dead";
-constexpr const char* kBotDObjectives[4] = {"Z1SQ14_obj1_find_chapter1_pages", "Z1SQ14_obj2_find_chapter2_pages",
-                                            "Z1SQ14_obj3_find_chapter3_pages", "Z1SQ14_obj4_find_chapter4_pages"};
+constexpr const char* kBotDObjectives[5] = {"Z1SQ14_obj1_find_chapter1_pages", "Z1SQ14_obj2_find_chapter2_pages",
+                                            "Z1SQ14_obj3_find_chapter3_pages", "Z1SQ14_obj4_find_chapter4_pages",
+                                            "Z1SQ14_obj5_return_to_vulgrim"};
+constexpr int kBotDReturn = 4;  // index of obj5 "return to Vulgrim"
 constexpr const char* kBotDPage = "book_of_the_dead/item_bookofthedead_page";
 
-void ReadBotDObjectives(void* qc, char (&out)[5]) {
-    for (int i = 0; i < 4; ++i) {
+void ReadBotDObjectives(void* qc, char (&out)[6]) {
+    for (int i = 0; i < 5; ++i) {
         int s = qc ? ObjectiveStatus(qc, kBotDQuest, kBotDObjectives[i]) : -1;
         out[i] = s < 0 ? '?' : static_cast<char>('0' + std::min(s, 9));
     }
-    out[4] = 0;
+    out[5] = 0;
 }
 
 // Book of the Dead: in the game, the 10th page of a chapter completes the quest objective "find chapter N pages"
@@ -787,6 +830,9 @@ void ReadBotDObjectives(void* qc, char (&out)[5]) {
 // for bone keys. For every chapter whose objective isn't completed this does the same: completes the objective
 // through the game's setQuantity, takes the loose pages (they belonged to the chapter in progress) and gives the
 // chapter item if it isn't held. Completed chapters (held or already turned in) are left alone.
+// Once all four chapter objectives are completed, "return to Vulgrim" is made active right away instead of waiting
+// for the script's timer-deferred unlock (see above), so Vulgrim offers the turn-in. That step alone also repairs a
+// save where the chapters are done but obj5 stayed locked; it gives nothing.
 void DoCollectBookOfTheDead(void* p, const Collectible& c) {
     void* inv = GetInventory(p);
     if (!inv) {
@@ -795,7 +841,7 @@ void DoCollectBookOfTheDead(void* p, const Collectible& c) {
     }
     int pagesHeld = CountHeld(inv, CollectPart{kBotDPage, 0, true});
     void* qc = GetQuestComponent(p);
-    char before[5], after[5];
+    char before[6], after[6];
     ReadBotDObjectives(qc, before);
     bool readable = before[0] != '?';
     int held = 0, turnedIn = 0, given = 0, completed = 0, pagesTaken = 0;
@@ -824,6 +870,13 @@ void DoCollectBookOfTheDead(void* p, const Collectible& c) {
         }
         ++given;
     }
+    // Only when all four chapter objectives read completed now, and only a locked obj5: active is already right,
+    // completed means the quest is finished.
+    bool returnActivated = false;
+    char mid[6];
+    ReadBotDObjectives(qc, mid);
+    if (readable && std::string_view(mid, 5) == "22220")
+        returnActivated = ActivateObjective(qc, kBotDQuest, kBotDObjectives[kBotDReturn]) == 1;
     ReadBotDObjectives(qc, after);
     if (qc) Release(qc);
     Release(inv);
@@ -833,8 +886,9 @@ void DoCollectBookOfTheDead(void* p, const Collectible& c) {
                      pagesHeld, held, given, failed ? " - stopped after an error" : "");
     else
         logger::Info("Cheats: Book of the Dead: held {} pages, {} chapters, turned in {} chapters; objectives {} -> {}, "
-                     "completed {}, pages taken {}, granted {} chapter(s){}",
+                     "completed {}, pages taken {}, granted {} chapter(s){}{}",
                      pagesHeld, held, turnedIn, before, after, completed, pagesTaken, given,
+                     returnActivated ? ", \"return to Vulgrim\" activated" : "",
                      failed ? " - stopped after an error" : "");
 }
 

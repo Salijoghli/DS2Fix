@@ -18,6 +18,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   still to confirm.
 - [ ] **Book of the Dead cheat**: now grants only missing chapters from quest progress; user to confirm Vulgrim
   accepts chapter 4. Possible one-time cleanup of duplicate chapters (offered, not decided). (2026-11-28)
+  Vulgrim showed no turn-in: the cheat now also activates obj5 "return to Vulgrim" (pressing it again repairs the
+  save); user to confirm the option appears and the quest completes (log: objectives ... -> 22221).
 
 ## Before 1.0
 - [ ] Mod Settings opens a native page styled like the game's Options screen (tab icons, checkbox rows, sliders),
