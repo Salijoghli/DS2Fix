@@ -199,6 +199,97 @@ inline float BlockChangePct(const Image& base, const Image& value, const Image& 
     return 100.0f * changed / (bw * bh);
 }
 
+// Mean luminance of each size x size block (row-major, bw = w / size by bh = h / size; partial blocks skipped).
+inline std::vector<float> BlockLuma(const Image& img, int size = 16) {
+    std::vector<float> out;
+    if (img.empty() || size <= 0) return out;
+    int bw = img.w / size, bh = img.h / size;
+    out.reserve(static_cast<size_t>(bw) * bh);
+    for (int by = 0; by < bh; ++by)
+        for (int bx = 0; bx < bw; ++bx) {
+            double sum = 0;
+            for (int y = by * size; y < (by + 1) * size; ++y)
+                for (int x = bx * size; x < (bx + 1) * size; ++x) sum += Luma(img.px(x, y));
+            out.push_back(static_cast<float>(sum / (size * size)));
+        }
+    return out;
+}
+
+// How much darker `value` is than the picture with the setting at the user's value (`base` before, `rest` after),
+// as mean luminance missing per block over the whole frame (0..255): per block max(0, (base + rest) / 2 - value -
+// |base - rest|), so animation (base and rest disagree) is discounted. Used for lights the game fades out.
+inline float Darkening(const Image& base, const Image& value, const Image& rest, int size = 16) {
+    auto b = BlockLuma(base, size), v = BlockLuma(value, size), r = BlockLuma(rest, size);
+    if (b.empty() || b.size() != v.size() || b.size() != r.size()) return 0;
+    double sum = 0;
+    for (size_t i = 0; i < b.size(); ++i) sum += std::max(0.0f, (b[i] + r[i]) / 2 - v[i] - std::fabs(b[i] - r[i]));
+    return static_cast<float>(sum / b.size());
+}
+
+// Light pops along a camera turn: steps where the darkening (above) jumps by more than `jump` between two
+// neighbouring camera angles. A light that fades smoothly changes it a little per step; one that switches on or off
+// changes it at once.
+struct Pops {
+    int count = 0;
+    float maxJump = 0;
+};
+inline Pops CountPops(const std::vector<float>& darkening, float jump) {
+    Pops p;
+    for (size_t i = 1; i < darkening.size(); ++i) {
+        float d = std::fabs(darkening[i] - darkening[i - 1]);
+        p.maxJump = std::max(p.maxJump, d);
+        if (d > jump) ++p.count;
+    }
+    return p;
+}
+
+// The middle 1/k of the picture, scaled up to the full size (bilinear). With the FOV widened through the tangent
+// (fov.cpp: tan(f'/2) = k * tan(f/2)), the middle 1/k of the wide frame shows exactly what the game's own FOV shows,
+// so the two can be compared block by block (the HUD, which doesn't scale, has to be left out).
+inline Image CenterZoom(const Image& img, float k) {
+    Image out;
+    if (img.empty() || k <= 0) return out;
+    out.w = img.w;
+    out.h = img.h;
+    out.rgb.resize(img.rgb.size());
+    float cx = img.w * 0.5f, cy = img.h * 0.5f;
+    for (int y = 0; y < img.h; ++y)
+        for (int x = 0; x < img.w; ++x) {
+            float sx = std::clamp(cx + (x + 0.5f - cx) / k - 0.5f, 0.0f, img.w - 1.0f);
+            float sy = std::clamp(cy + (y + 0.5f - cy) / k - 0.5f, 0.0f, img.h - 1.0f);
+            int x0 = static_cast<int>(sx), y0 = static_cast<int>(sy);
+            int x1 = std::min(x0 + 1, img.w - 1), y1 = std::min(y0 + 1, img.h - 1);
+            float fx = sx - x0, fy = sy - y0;
+            uint8_t* o = &out.rgb[(static_cast<size_t>(y) * img.w + x) * 3];
+            for (int c = 0; c < 3; ++c) {
+                float top = img.px(x0, y0)[c] * (1 - fx) + img.px(x1, y0)[c] * fx;
+                float bot = img.px(x0, y1)[c] * (1 - fx) + img.px(x1, y1)[c] * fx;
+                o[c] = static_cast<uint8_t>(std::lround(top * (1 - fy) + bot * fy));
+            }
+        }
+    return out;
+}
+
+// Area where a shadow went wrong: % of size x size blocks inside the region (fractions of the picture: x0..x1,
+// y0..y1) that are much darker in `img` than in `ref` (luma below ratio * ref's and at least minDiff lower). Animation
+// and small camera differences move a few blocks a little; a shadow cascade that samples the wrong part of the
+// shadow map blacks out large areas outright.
+inline float DarkBlocksPct(const Image& ref, const Image& img, float x0, float y0, float x1, float y1, int size = 16,
+                           float ratio = 0.5f, float minDiff = 25.0f) {
+    if (ref.empty() || ref.w != img.w || ref.h != img.h) return 0;
+    auto lr = BlockLuma(ref, size), li = BlockLuma(img, size);
+    int bw = ref.w / size, bh = ref.h / size, in = 0, dark = 0;
+    for (int by = 0; by < bh; ++by)
+        for (int bx = 0; bx < bw; ++bx) {
+            if (bx * size < x0 * ref.w || (bx + 1) * size > x1 * ref.w || by * size < y0 * ref.h || (by + 1) * size > y1 * ref.h)
+                continue;
+            ++in;
+            float r = lr[static_cast<size_t>(by) * bw + bx], v = li[static_cast<size_t>(by) * bw + bx];
+            if (v < r * ratio && r - v >= minDiff) ++dark;
+        }
+    return in ? 100.0f * dark / in : 0;
+}
+
 // Mean |4 * L(x,y) - L(left) - L(right) - L(up) - L(down)| / 4 over the interior: how much fine detail (edges, grain)
 // the picture has. Sharpening and film grain raise it; blur lowers it.
 inline float HighFreq(const Image& img) {
@@ -280,6 +371,32 @@ inline std::vector<uint8_t> EncodeBmp(const Image& img) {
         }
     }
     return f;
+}
+
+// Reads what EncodeBmp writes (24-bit, uncompressed, bottom-up or top-down). False if it isn't that.
+inline bool DecodeBmp(const std::vector<uint8_t>& f, Image& out) {
+    if (f.size() < 54 || f[0] != 'B' || f[1] != 'M') return false;
+    auto get16 = [&](size_t at) { uint16_t v; std::memcpy(&v, &f[at], 2); return v; };
+    auto get32 = [&](size_t at) { int32_t v; std::memcpy(&v, &f[at], 4); return v; };
+    int32_t off = get32(10), w = get32(18), h = get32(22);
+    if (get16(28) != 24 || get32(30) != 0 || w <= 0 || h == 0 || w > 16384 || std::abs(h) > 16384) return false;
+    bool bottomUp = h > 0;
+    h = std::abs(h);
+    size_t rowBytes = (static_cast<size_t>(w) * 3 + 3) & ~size_t{3};
+    if (off < 54 || static_cast<size_t>(off) + rowBytes * h > f.size()) return false;
+    out.w = w;
+    out.h = h;
+    out.rgb.resize(static_cast<size_t>(w) * h * 3);
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* row = &f[off + rowBytes * (bottomUp ? h - 1 - y : y)];
+        for (int x = 0; x < w; ++x) {
+            uint8_t* o = &out.rgb[(static_cast<size_t>(y) * w + x) * 3];
+            o[0] = row[x * 3 + 2];
+            o[1] = row[x * 3 + 1];
+            o[2] = row[x * 3 + 0];
+        }
+    }
+    return true;
 }
 
 }  // namespace gfxmetrics
