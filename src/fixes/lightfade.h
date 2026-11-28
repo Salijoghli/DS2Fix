@@ -9,6 +9,11 @@ void Reload();  // re-read settings (menu)
 struct TestState {
     bool hooked, enabled;
     uint32_t submissions, faded;
+    float lowest;  // lowest factor the game faded a light to, since startup (1 = never faded)
 };
 TestState GetTestState();
+// Graphics self-test only: with stable lights off, every light submission gets the factor 0, as if the game had
+// faded all of them, so the test can see that the switch reaches the light colour in any scene (the fades the game
+// itself does may hit nothing in view). With stable lights on, lights stay at full brightness as always.
+void SetTestFadeAll(bool on);
 }

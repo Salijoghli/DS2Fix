@@ -72,17 +72,49 @@ std::atomic<bool> g_heatHaze{true};
 // Hook counters for GetTestState (render thread writes, any thread reads; a relaxed add per hook per frame).
 std::atomic<uint32_t> g_dofHits{0}, g_clutHits{0}, g_clutOn{0}, g_godRayHits{0}, g_godRayOn{0}, g_hazeHits{0},
     g_hazeOn{0}, g_bloomHits{0}, g_sharpenRuns{0}, g_grainDraws{0};
-std::atomic<float> g_gameMaxBlur{0}, g_gameBloom{0};
+std::atomic<float> g_gameMaxBlur{0}, g_gameBloom{0}, g_gameBlurStart{0}, g_gameBlurRange{0};
 
-SafetyHookMid g_dofHook, g_clutHook, g_godRaysHook, g_distortionHook, g_bloomHook;
+// Self-test overrides (SetTestFocus / SetTestDistortion).
+std::atomic<bool> g_testFocus{false}, g_testDistortion{false};
+std::atomic<uint32_t> g_focusForced{0}, g_distortionFilled{0};
+std::atomic<int> g_distortionFormat{0};
+constexpr float kTestBlurStart = 0.0f, kTestBlurRange = 1.0f;
+float g_savedBlurStart = 0, g_savedBlurRange = 0;  // render thread: the game's focus while ours is written
+bool g_focusWritten = false;
+
+SafetyHookMid g_dofHook, g_clutHook, g_godRaysHook, g_distortionHook, g_distortionClearHook, g_bloomHook;
 SafetyHookInline g_chainHook;
 
 // ---- engine hooks (render thread)
 
-// At 0x140769677: xmm1 = MaxBlur, stored into BlurParams.z a few instructions later.
+// At 0x140769677: xmm1 = MaxBlur, stored into BlurParams.z a few instructions later; rdi = renderer. The next
+// instructions read BlurStart / BlurRange from [rdi+0x624] / [rdi+0x628] (the game rewrites them every frame).
 void OnDofBlur(safetyhook::Context& ctx) {
     g_dofHits.fetch_add(1, std::memory_order_relaxed);
     g_gameMaxBlur.store(ctx.xmm1.f32[0], std::memory_order_relaxed);
+    auto* focus = reinterpret_cast<float*>(ctx.rdi + 0x624);
+    bool ours = g_focusWritten && focus[0] == kTestBlurStart && focus[1] == kTestBlurRange;
+    if (!ours) {  // what the game wrote this frame
+        g_savedBlurStart = focus[0];
+        g_savedBlurRange = focus[1];
+    }
+    g_gameBlurStart.store(g_savedBlurStart, std::memory_order_relaxed);
+    g_gameBlurRange.store(g_savedBlurRange, std::memory_order_relaxed);
+    if (g_testFocus.load(std::memory_order_relaxed)) {
+        // Self-test: blur everything in view, so the strength below shows in any scene.
+        focus[0] = kTestBlurStart;
+        focus[1] = kTestBlurRange;
+        g_focusWritten = true;
+        if (ctx.xmm1.f32[0] < 0.05f) ctx.xmm1.f32[0] = 0.5f;
+        g_focusForced.fetch_add(1, std::memory_order_relaxed);
+    } else if (g_focusWritten) {
+        // Put the game's focus back, in case it doesn't rewrite it every frame after all.
+        if (ours) {
+            focus[0] = g_savedBlurStart;
+            focus[1] = g_savedBlurRange;
+        }
+        g_focusWritten = false;
+    }
     float k = g_dof.load(std::memory_order_relaxed);
     if (k != 1.0f) ctx.xmm1.f32[0] *= k;
 }
@@ -98,11 +130,37 @@ void OnGodRays(safetyhook::Context& ctx) {
     if (ctx.rcx & (1u << 0x12)) g_godRayOn.fetch_add(1, std::memory_order_relaxed);
     if (!g_godRays.load(std::memory_order_relaxed)) ctx.rcx &= ~uintptr_t{1u << 0x12};
 }
-// At 0x14076BF19 `shr eax, 0xB`: eax = renderer flags, bit 0xB = distortion.
+// At 0x14076BF19 `shr eax, 0xB`: eax = renderer flags, bit 0xB = distortion. The distortion pass (0x1407682E0) sets
+// the bit only when it drew at least one distortion object this frame, so the bit is the game's own "something
+// distorts in view".
 void OnDistortion(safetyhook::Context& ctx) {
     g_hazeHits.fetch_add(1, std::memory_order_relaxed);
     if (ctx.rax & (1u << 0xB)) g_hazeOn.fetch_add(1, std::memory_order_relaxed);
+    if (g_testDistortion.load(std::memory_order_relaxed)) ctx.rax |= uintptr_t{1u << 0xB};  // self-test: buffer filled
     if (!g_heatHaze.load(std::memory_order_relaxed)) ctx.rax &= ~uintptr_t{1u << 0xB};
+}
+
+std::atomic<IDirect3DDevice9*> g_device{nullptr};  // the game's device, seen at Present
+
+// At 0x140768383 in the distortion pass, right after it cleared the distortion buffer (render target 0 now) to
+// "no offset". Self-test only: fill it with full offsets in vertical stripes (64 px on, 64 px off), so wherever the
+// composite runs the picture is torn at every stripe edge.
+void OnDistortionClear(safetyhook::Context&) {
+    if (!g_testDistortion.load(std::memory_order_relaxed)) return;
+    IDirect3DDevice9* dev = g_device.load();
+    if (!dev) return;
+    IDirect3DSurface9* rt = nullptr;
+    D3DSURFACE_DESC d{};
+    if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
+    bool desc = SUCCEEDED(rt->GetDesc(&d));
+    rt->Release();
+    if (!desc) return;
+    g_distortionFormat.store(static_cast<int>(d.Format), std::memory_order_relaxed);
+    D3DRECT stripes[64];
+    DWORD n = 0;
+    for (UINT x = 0; x < d.Width && n < 64; x += 128) stripes[n++] = {static_cast<LONG>(x), 0, static_cast<LONG>(std::min(x + 64, d.Width)), static_cast<LONG>(d.Height)};
+    if (SUCCEEDED(dev->Clear(n, stripes, D3DCLEAR_TARGET, D3DCOLOR_ARGB(255, 255, 255, 255), 1.0f, 0)))
+        g_distortionFilled.fetch_add(1, std::memory_order_relaxed);
 }
 // At 0x14077AA1D, after `movss xmm0, [rsi+0x38]`: xmm0 = bloom scale for this frame.
 void OnBloom(safetyhook::Context& ctx) {
@@ -114,7 +172,6 @@ void OnBloom(safetyhook::Context& ctx) {
 
 // ---- shared D3D9 state (render thread)
 
-std::atomic<IDirect3DDevice9*> g_device{nullptr};  // the game's device, seen at Present
 std::atomic<uint32_t> g_presents{0};               // Present calls so far
 IDirect3DStateBlock9* g_state = nullptr;       // Present thread (grain, sharpen fallback); released before Reset
 IDirect3DStateBlock9* g_chainState = nullptr;  // render thread (sharpen after the post chain); released before Reset
@@ -531,8 +588,20 @@ TestState GetTestState() {
     t.grainDraws = g_grainDraws.load(r);
     t.lastGameMaxBlur = g_gameMaxBlur.load(r);
     t.lastGameBloom = g_gameBloom.load(r);
+    t.lastGameBlurStart = g_gameBlurStart.load(r);
+    t.lastGameBlurRange = g_gameBlurRange.load(r);
     t.sharpenBeforeHud = g_chainWorks;
+    t.focusForced = g_focusForced.load(r);
+    t.distortionFilled = g_distortionFilled.load(r);
+    t.distortionFormat = g_distortionFormat.load(r);
     return t;
+}
+
+void SetTestFocus(bool on) { g_testFocus = on; }
+
+void SetTestDistortion(bool on) {
+    // Without the fill hook the bit alone would composite an empty buffer: nothing to see, so don't force it.
+    g_testDistortion = on && static_cast<bool>(g_distortionClearHook);
 }
 
 void Install() {
@@ -548,6 +617,7 @@ void Install() {
     add(Hook(g_clutHook, patches::kPostClut, OnClut), "colour grading");
     add(Hook(g_godRaysHook, patches::kPostGodRays, OnGodRays), "god rays");
     add(Hook(g_distortionHook, patches::kPostDistortion, OnDistortion), "heat haze");
+    add(Hook(g_distortionClearHook, patches::kPostDistortionClear, OnDistortionClear), "heat haze test fill");
     add(Hook(g_bloomHook, patches::kPostBloom, OnBloom), "bloom");
 
     bool chain = false;

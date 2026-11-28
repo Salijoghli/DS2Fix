@@ -334,6 +334,12 @@ inline constexpr PatchSpec kPostGodRays{
 // Post chain: `shr eax, 0xB` on the renderer flags; bit 0xB runs the distortion (heat haze) composite.
 inline constexpr PatchSpec kPostDistortion{
     "postfx.distortion", "8B 46 24 C1 E8 0B 41 84 C6 74 ?? 48 8B CE E8", 3, 0x76BF19, 0};
+// Distortion pass (0x1407682E0): right after the distortion buffer is cleared (`call [rax+0x110]`, to 0xFF000000)
+// while it is render target 0. The graphics self-test fills the buffer there (postfx::SetTestDistortion).
+inline constexpr PatchSpec kPostDistortionClear{
+    "postfx.distortionClear",
+    "C7 44 24 20 00 00 00 FF 45 33 C9 45 33 C0 B2 01 FF 90 10 01 00 00 45 33 C0 41 8D 50 02 48 8B CD E8", 22, 0x768383,
+    0};
 // HDR final pass (0x14077A8C0): after `movss xmm0, [rsi+0x38]` (bloom scale), before it goes to pixel shader c6.
 inline constexpr PatchSpec kPostBloom{
     "postfx.bloom", "F3 0F 10 46 38 F3 0F 11 45 B7 F3 0F 10 4E 24", 5, 0x77AA1D, 0};
@@ -551,7 +557,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kKeyRemapFindConflict, kKeyRemapSetBinding,
                                  kKeyRemapGetMoveList, kKeyRemapRequest, kShadowSize, kLightFade,
-                                 kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostBloom, kPostChain,
+                                 kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
