@@ -322,6 +322,9 @@ constexpr double kMargin = 6;  // px kept free above the panel's bottom edge
 std::atomic<DWORD> g_gameThread{0};
 void* g_invRoot = nullptr;  // inventory movie root, found by probing drawn movies; reset on every window switch
 long g_lastWheel = 0;
+// Possessed weapon upgrade: the list of items to sacrifice is open (feed interface, _root.m_FeedableInventory) and
+// More Info is closed, so menuscroll may turn the wheel into Up / Down there. Set by the draw listener.
+bool g_feedList = false;
 
 // The panel text for the highlighted item, set by the details builder hook (game thread).
 std::string g_panelText;
@@ -599,6 +602,11 @@ void InventoryDraw(void* root) {
         logger::Write("ItemHelp: inventory movie found");
     }
     if (root != g_invRoot) return;
+    bool feed = Visible(root, "_root.m_FeedableInventory") && !Visible(root, P(kSel, "m_MoreInfoMC"));
+    if (feed != g_feedList) {
+        g_feedList = feed;
+        logger::Info("ItemHelp: sacrifice list {}", feed ? "open (wheel scrolls it)" : "closed");
+    }
     UpdateWheel(root);
     UpdatePanel(root);
 }
@@ -818,8 +826,13 @@ void __fastcall EntryDetour(void* item, Value* out, void* movie) {
 }
 }  // namespace
 
+bool FeedListOpen() { return g_feedList && InventoryOpen(); }
+
 bool InventoryOpen() {
-    if (!g_activeWindow) return false;
+    if (!g_activeWindow) {
+        g_feedList = false;
+        return false;
+    }
     for (auto w : g_inventoryWindows)
         if (w == g_activeWindow) return true;
     return false;
