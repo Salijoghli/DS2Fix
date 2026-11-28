@@ -11,6 +11,13 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   in game. (2026-11-28)
 
 ## Before 1.0
+- [ ] Bug: aiming Redemption from the horse, the pistol sometimes doesn't shoot (user, 2026-11-28). Check whether
+  it is ours (aim camera hook / AimStrength, mouse button handling in input.cpp, gear switching, key combos) or vanilla;
+  try with the aim camera change off and with a controller. (2026-11-28)
+- [ ] Elevator camera: riding an elevator the camera goes up (user, 2026-11-28). User has [Camera] Height=28, Side=16,
+  FOV x1.7; the log shows cinematic/gameplay camera switches around elevator rides. Check whether our height/side
+  offset or distance hook applies to the elevator camera state (should it be excluded like dialogue/cinematic?),
+  or whether it is vanilla. (2026-11-28)
 - [ ] Keep running in the background, always on (user: no setting): today the game half-pauses when its window loses
   focus (water and shaders keep animating, the world stops). Keep it running (gameplay, music, cutscenes) while input
   stays blocked (DS2Fix already blocks keys / mouse / pad in the
@@ -34,6 +41,18 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Squash test/v05 into one commit per feature before merging to main.
 
 ## After 1.0
+- [ ] Cheat: unlimited horse stamina (Despair's sprint / dash meter never runs out). Cheats tab, under Enable cheats.
+  (2026-11-28)
+- [ ] Camera option: the camera follows Death up and down during jump attacks (aerial combos). Setting to keep it
+  steady instead; default on = game behaviour (camera follows). Camera tab, next to the other camera options. Check
+  the game's own options first (none known for this). (2026-11-28)
+- [ ] Cheat: unlimited ammo for Redemption (the pistol): no ammo use / no overheat. Cheats tab, under Enable cheats.
+  HUD pips: _root.gunPipsContainer / GunPips_SetAmmo in hudcanvas; find the game-side ammo counter. (2026-11-28)
+- [ ] Skip unskippable in-game cutscenes: the short scripted scenes tied to gameplay (camera pans to a door
+  opening, Karn walking, boss intros/phase scenes, ...) that the game gives no skip for. A key that ends the scene
+  and returns to gameplay, keeping whatever the scene's script sets at its end (doors open, flags, positions), so
+  nothing breaks. Research: how these run (scripted cinematic camera / sequence objects; FOV log shows "cinematic
+  camera"), and whether jumping to the sequence end is safe. (2026-11-28)
 - [ ] Enemy randomizer: regular enemies only, never bosses, no loot randomizing. (2026-11-27)
 - [ ] Skin changing (armor appearance / transmog). (2026-11-27)
 - [ ] Possessed weapon sacrifice: feeding a weapon that has a special ability (e.g. Midas Touch, Lich Lightning) gives
@@ -68,6 +87,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   found in level data and lowered; collect more cases first. (2026-11-28)
 
 ## Done (recent)
+- [x] Character page wheel scrolls the Dust text; ammo pips follow the gear icon (HUD part renamed to Gear); no crash
+  in a long session with the UI arena extension (arena 1 at 86% of the game's 10 MB within a minute). (2026-11-28)
 - [x] Graphics test covers DoF, heat haze, StableLights and god rays from the picture (17 pass, 4 state-only, 1 warn). (2026-11-28)
 - [x] Cheats: Max level button confirmed. (2026-11-28)
 - [x] Pause menu frame fits the rows (no gap when the game drops Save in a locked fight), smaller bottom gap, both confirmed. (2026-11-28)
