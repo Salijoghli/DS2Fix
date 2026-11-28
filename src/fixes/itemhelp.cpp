@@ -62,6 +62,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "textscroll.h"
 
 namespace fixes::itemhelp {
 namespace {
@@ -585,10 +586,9 @@ void UpdateWheel(void* root) {
         logger::Info("ItemHelp: More Info wheel: text height {:.1f}, box height {:.1f}, y {:.1f}", th, base, ty);
     }
     if (range <= 0) return;
-    double step = std::max(12.0, base / 4);  // a quarter of the box per notch
-    double y = std::clamp(ty + (static_cast<double>(dw) / 120.0) * step, -range, 0.0);
+    double y = textscroll::ScrolledY(ty, th, base, static_cast<double>(dw) / 120.0);
     SetNum(root, P(kDesc, "m_Text._y"), y);
-    SetNum(root, P(kDesc, "m_Scrollbar.position"), std::fabs(y / range) * th);
+    SetNum(root, P(kDesc, "m_Scrollbar.position"), textscroll::ScrollbarPosition(y, th, base));
 }
 
 void OnTick() {

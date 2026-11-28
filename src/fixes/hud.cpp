@@ -310,7 +310,7 @@ void LogViewport(const char* what, const Viewport& v) {
                  v.bufferHeight, full ? " (full screen)" : "");
 }
 
-void (*g_drawListeners[4])(void* root) = {};
+void (*g_drawListeners[8])(void* root) = {};
 void (*g_updateListeners[4])(void* hud, void* movie) = {};
 
 void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
