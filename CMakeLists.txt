@@ -74,6 +74,7 @@ add_library(DS2Fix SHARED
     src/fixes/lightfade.cpp
     src/fixes/postfx.cpp
     src/fixes/cheats.cpp
+    src/fixes/foundry.cpp
     src/fixes/keycombos.cpp
     src/gfxtest.cpp
     src/dinput8.def)
@@ -101,6 +102,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_timing.cpp
         tests/test_gfxmetrics.cpp
         tests/test_textscroll.cpp
+        tests/test_foundry.cpp
         tests/stubs.cpp
         src/settings.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)
