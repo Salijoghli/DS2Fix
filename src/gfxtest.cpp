@@ -99,6 +99,9 @@ bool g_shadowsOnly = false;  // flag file says "shadows": only the shadow-map st
 // Flag file says "cascades" (tools/gfxtest.ps1 -Cascades): only the camera orbit with the sun cascade coverage check
 // (also sets g_shadowsOnly: no setting cases, nothing compared with a Game launch).
 bool g_cascadesOnly = false;
+// Flag file also says "fov1": after the orbit at the user's FOV, the same orbit again with FOV x1.0 applied live (the
+// FOV setting applies without a restart), reported with an "x1.0" prefix that doesn't count towards the result.
+bool g_cascadeFov1 = false, g_fov1Pass = false;
 // Flag file says "bisect" (tools/gfxtest.ps1 -Bisect): only the camera orbit, looking for the shadow black-out, then
 // the orbit again over the bad angles with one DS2Fix feature at a time back at the game's own behaviour.
 // "bisect-baseline": the first orbit only (a relaunch with a restart-only setting changed in DS2Fix.ini).
@@ -469,6 +472,13 @@ std::vector<std::string> g_report;
 int g_pass = 0, g_fail = 0, g_stateOnly = 0, g_warn = 0;
 
 void Report(const char* status, const std::string& name, const std::string& text) {
+    if (g_fov1Pass) {  // the FOV x1.0 comparison pass: shown, not counted
+        char head[96];
+        std::snprintf(head, sizeof head, "x1.0-%-5s %-28s ", status, name.c_str());
+        g_report.push_back(head + text);
+        logger::Info("GfxTest: {}", g_report.back());
+        return;
+    }
     if (!std::strcmp(status, "PASS")) ++g_pass;
     else if (!std::strcmp(status, "FAIL")) ++g_fail;
     else if (!std::strcmp(status, "STATE-ONLY")) ++g_stateOnly;
@@ -1511,7 +1521,7 @@ void ReportCascades() {
     float worst = CascadeWorst(g_cascadeFixed);
     char head[240];
     std::snprintf(head, sizeof head, "%d angles, rendered vertical FOV %.1f deg (FOV x%s), shadow camera fix %s; fail above %.1f%%: ",
-                  g_cascadeFixed.angles, g_cascadeFixed.fovDeg, Fmt(Original(kFovCheck)).c_str(),
+                  g_cascadeFixed.angles, g_cascadeFixed.fovDeg, Fmt(g_fov1Pass ? 1.0f : Original(kFovCheck)).c_str(),
                   fixes::shadows::CascadeEyeHooked() ? "on" : "NOT hooked", kCascadeMissFailPct);
     bool bad = worst > kCascadeMissFailPct;
     std::string text = head + CascadeText(g_cascadeFixed);
@@ -2031,6 +2041,31 @@ void Tick(IDirect3DDevice9* dev) {
                     ReportFovShadows(g_orbitFov, !g_orbitFailed);
                 }
                 if (g_orbitFailed) Report("FAIL", "Camera orbit", g_orbitError);
+                if (g_cascadesOnly && g_cascadeFov1 && !g_fov1Pass && !g_orbitFailed &&
+                    std::fabs(Original(kFovCheck) - 1.0f) >= 0.05f) {
+                    // The same orbit once more at FOV x1.0 (applied live), from the start angle the camera is back at.
+                    g_fov1Pass = true;
+                    g_cascadeFixed = {};
+                    g_cascadeGame = {};
+                    g_cascadeRelit.clear();
+                    g_relitMissMax = g_relitCoveredMax = g_relitMissPct = 0;
+                    g_relitMissAngles = g_relitCoveredAngles = 0;
+                    g_fixDarkerNear.clear();
+                    g_fixDarkerNearMax = g_fixDarkerSceneMax = 0;
+                    g_sun.clear();
+                    g_orbitIdx = 0;
+                    g_orbitReturning = false;
+                    g_orbitMissed = 0;
+                    g_orbitWorstErr = 0;
+                    Apply(kFovCheck, 1.0f);
+                    Note("FOV x1.0 applied live: the orbit again for comparison (x1.0-* lines don't count)");
+                    g_framesLeft = kTurnPoseFrames * 3;
+                    g_sub = 0;
+                    return;
+                }
+                if (g_fov1Pass) RestoreAll();  // the user's FOV back; the Restore check below counts again
+                g_fov1Pass = false;
+                g_cascadeFov1 = false;
                 g_phase = Phase::Finish;
             };
             switch (g_sub) {
@@ -2229,6 +2264,7 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     g_cascadesOnly = std::strstr(buf, "cascades") != nullptr;
+    g_cascadeFov1 = g_cascadesOnly && std::strstr(buf, "fov1") != nullptr;
     g_shadowsOnly = g_cascadesOnly || std::strstr(buf, "shadows") != nullptr;
     g_bisect = std::strstr(buf, "bisect") != nullptr;
     g_bisectBaselineOnly = std::strstr(buf, "bisect-baseline") != nullptr;
