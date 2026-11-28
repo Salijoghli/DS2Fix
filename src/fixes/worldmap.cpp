@@ -42,6 +42,21 @@
 // icon never showed), so the copies are positioned explicitly from the strip's _x/_y.
 // The row is (re)built whenever the map movie is drawn without it (a new map screen), from the draw listener. The
 // dark column behind the icons is the screen's background right of the map, it already runs past the new row.
+//
+// Quest list (Tab on the map screen): ChronicleMenu_Quest's UpdateQuestDisplayState sets _root.g_QuestMenuVisible
+// and shows _root.m_PageMC's m_ActiveQuestsButton, m_CompletedQuestsButton, m_PrimaryList (quests) or
+// m_SecondaryList (a quest's steps, after clicking a quest) and m_Info (its description). While it is open, a press
+// whose point lies inside the stage bounds (getBounds(_root), a few pixels of margin) of one of those clips that is
+// _visible belongs to the panel: DS2Fix starts no glide, select, double-click fast travel or waypoint for it, and
+// holds the map's view center where it was until the button is released, so the game's own mouse drag of the map
+// doesn't move it either. The click itself still reaches the movie (the list selects / opens the quest). The wheel
+// over the panel moves the list's selection (selectedIndex, as the arrow keys do; the game never passes the wheel
+// to Scaleform, see menuscroll.cpp) instead of zooming.
+//
+// Test (developer): an empty file DS2Fix_mapquesttest in the game folder (deleted at start). Once the world map is
+// open (O, map tab) the DLL opens the quest list, moves the pointer onto the first list entry and clicks it, drags
+// on the panel, turns the wheel over it, then clicks the map beside the panel as a control, logging the view center
+// before and after each ("MapQuestTest: ..."), and ends with "MapQuestTest: PASS" or "MapQuestTest: FAIL ...".
 
 #include "fixes/worldmap.h"
 
@@ -89,6 +104,8 @@ ULONGLONG g_arrivedAt = 0;                  // game thread: when the glide arriv
 ULONGLONG g_enterUpAt = 0;                  // game thread: release Enter then (0 = not held)
 std::atomic<ULONGLONG> g_lastFullmapTick{0};
 std::atomic<DWORD> g_gameThread{0};
+std::atomic<bool> g_lockCenter{false};      // a press on the quest list is held: the view center stays put
+std::atomic<float> g_lockX{0}, g_lockY{0};  // where it stays
 
 // Legend row (game thread).
 constexpr const char* kPreview = "_root.m_PageMC.m_MapPreview";
@@ -125,9 +142,14 @@ void OnMapCenter(safetyhook::Context& ctx) {
     auto& cy = *reinterpret_cast<float*>(obj + 0x1C4);
     auto view = reinterpret_cast<const float*>(obj + 0x17C);  // from the previous frame
     for (int i = 0; i < 4; ++i) g_view[i].store(view[i], std::memory_order_relaxed);
+    if (g_lockCenter) {  // a press on the quest list: neither the game's drag nor anything else moves the map
+        g_pendX = g_pendY = 0;
+        cx = g_lockX;
+        cy = g_lockY;
+    }
     cx += g_pendX.exchange(0);
     cy += g_pendY.exchange(0);
-    if (g_glide) {
+    if (g_glide && !g_lockCenter) {
         float tx = g_targetX, ty = g_targetY, k = timing::SmoothFactor(kGlideRate, dt);
         cx += (tx - cx) * k;
         cy += (ty - cy) * k;
@@ -164,6 +186,114 @@ bool OnMapArea(double x, double y) {
     return true;
 }
 
+// ---- Quest list panel ----
+
+constexpr const char* kPage = "_root.m_PageMC.";
+// The panel's parts, in the order they're checked (the two lists are never visible together).
+constexpr const char* kPanelClips[] = {"m_PrimaryList", "m_SecondaryList", "m_Info", "m_ActiveQuestsButton",
+                                       "m_CompletedQuestsButton"};
+constexpr double kPanelMargin = 6;  // stage pixels around each part that still count as the panel
+bool g_panelLogged = false;         // game thread: panel bounds logged since the map opened
+bool g_panelClickLogged = false;    // game thread: "click left to the quest list" logged (once a session)
+bool g_panelWheelLogged = false;    // game thread: wheel over the list logged (once a session)
+
+struct Rect {
+    double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    bool Inside(double x, double y, double m) const { return x >= x0 - m && x <= x1 + m && y >= y0 - m && y <= y1 + m; }
+};
+
+// A clip's bounds in stage pixels (clip.getBounds(_root)), through the temporary _root.ds2Bounds.
+bool StageBounds(void* root, const std::string& clip, Rect& r) {
+    gfx::Value target, b;
+    bool ok = gfx::GetValue(root, "_root", target) && (target.type & 0x8F) >= 8 &&
+              gfx::InvokeResult(root, (clip + ".getBounds").c_str(), &target, 1, b) && (b.type & 0x8F) >= 8 &&
+              gfx::SetValue(root, "_root.ds2Bounds", b);
+    gfx::ReleaseValue(b);
+    gfx::ReleaseValue(target);
+    ok = ok && gfx::GetNumber(root, "_root.ds2Bounds.xMin", r.x0) && gfx::GetNumber(root, "_root.ds2Bounds.yMin", r.y0) &&
+         gfx::GetNumber(root, "_root.ds2Bounds.xMax", r.x1) && gfx::GetNumber(root, "_root.ds2Bounds.yMax", r.y1);
+    return ok && std::isfinite(r.x0) && std::isfinite(r.y0) && std::isfinite(r.x1) && std::isfinite(r.y1) &&
+           r.x1 > r.x0 && r.y1 > r.y0;
+}
+
+bool Visible(void* root, const std::string& clip) {
+    double v = 0;
+    return gfx::GetNumber(root, (clip + "._visible").c_str(), v) && v != 0;
+}
+
+bool QuestListOpen(void* root) {
+    double v = 0;
+    return root && gfx::GetNumber(root, "_root.g_QuestMenuVisible", v) && v != 0;
+}
+
+// True if the quest list is open and stage point (x, y) is on one of its visible parts. Game thread.
+bool OverQuestPanel(void* root, double x, double y) {
+    if (!QuestListOpen(root)) return false;
+    bool over = false, log = !g_panelLogged;
+    std::string parts;
+    for (auto name : kPanelClips) {
+        std::string clip = std::string(kPage) + name;
+        Rect r;
+        if (!Visible(root, clip) || !StageBounds(root, clip, r)) continue;
+        if (r.Inside(x, y, kPanelMargin)) over = true;
+        if (log) {
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "%s%s (%.0f, %.0f)-(%.0f, %.0f)", parts.empty() ? "" : ", ", name, r.x0,
+                          r.y0, r.x1, r.y1);
+            parts += buf;
+        } else if (over) {
+            break;
+        }
+    }
+    if (log) {
+        g_panelLogged = true;
+        logger::Info("WorldMap: quest list open; panel parts (stage px): {}", parts.empty() ? "none found" : parts);
+    }
+    return over;
+}
+
+// The visible list (quests, or a quest's steps) as a path ending in .m_Menu (its CLIK ScrollingList).
+std::string QuestMenu(void* root) {
+    bool steps = Visible(root, std::string(kPage) + "m_SecondaryList");
+    return std::string(kPage) + (steps ? "m_SecondaryList" : "m_PrimaryList") + ".m_Menu";
+}
+
+// The visible list's selection moves `notches` rows (positive = up), as the arrow keys move it.
+void StepQuestList(void* root, long notches) {
+    std::string menu = QuestMenu(root);
+    double sel = 0, len = 0;
+    if (!gfx::GetNumber(root, (menu + ".selectedIndex").c_str(), sel) ||
+        !gfx::GetNumber(root, (menu + ".dataProvider.length").c_str(), len) || len < 1)
+        return;
+    double to = std::clamp(sel - notches, 0.0, len - 1);
+    if (to != sel) gfx::SetNumber(root, (menu + ".selectedIndex").c_str(), to);
+    if (!g_panelWheelLogged) {
+        g_panelWheelLogged = true;
+        double now = -1;
+        gfx::GetNumber(root, (menu + ".selectedIndex").c_str(), now);
+        logger::Info("WorldMap: wheel over the quest list moves its selection, not the zoom ({}: {:.0f} -> {:.0f}, read "
+                     "back {:.0f}, {:.0f} rows)",
+                     menu.substr(std::strlen(kPage)), sel, to, now, len);
+    }
+}
+
+// Starts holding the view center for a press on the quest list.
+void LockCenter() {
+    if (auto obj = reinterpret_cast<const uint8_t*>(g_mapObject.load())) {
+        g_lockX = *reinterpret_cast<const float*>(obj + 0x1C0);
+        g_lockY = *reinterpret_cast<const float*>(obj + 0x1C4);
+        g_lockCenter = true;
+    }
+}
+
+void LogPanelClick(const char* button, double x, double y) {
+    if (g_panelClickLogged) return;
+    g_panelClickLogged = true;
+    logger::Info("WorldMap: {} click at ({:.0f}, {:.0f}) is on the quest list: left to the list (no pan, select, "
+                 "fast travel or waypoint; the map holds still until release)",
+                 button, x, y);
+}
+
 // Presses or releases Enter for the game (raw input sees it like a real key). It is held for a few frames: the
 // game reads key state once per frame and misses a press and release that arrive together.
 void SendEnter(bool up) {
@@ -180,6 +310,7 @@ void PollClick() {
     static bool wasDown = false;
     static double downX = 0, downY = 0, clickX = -100, clickY = -100;
     static ULONGLONG downAt = 0, clickAt = 0;
+    static bool onPanel = false;  // the press started on the quest list
     void* movie = g_mapMovie;
     bool down = input::KeyDown(VK_LBUTTON);  // not clicks in other apps
     double mx = 0, my = 0;
@@ -190,7 +321,15 @@ void PollClick() {
         downAt = GetTickCount64();
         g_glide = false;  // a new press (maybe a drag) takes over
         g_travel = false;
-    } else if (!down && wasDown && have) {
+        onPanel = have && OverQuestPanel(movie, mx, my);
+        if (onPanel) {
+            LockCenter();
+            LogPanelClick("left", mx, my);
+        }
+    } else if (!down && wasDown) {
+        g_lockCenter = false;
+    }
+    if (!down && wasDown && have && !onPanel) {
         ULONGLONG now = GetTickCount64();
         bool click = std::abs(mx - downX) < 8 && std::abs(my - downY) < 8 && now - downAt < 400;
         bool second = click && now - clickAt < 500 && std::abs(mx - clickX) < 12 && std::abs(my - clickY) < 12;
@@ -221,6 +360,7 @@ void PollRightClick() {
     static bool wasDown = false;
     static double downX = 0, downY = 0;
     static ULONGLONG downAt = 0;
+    static bool onPanel = false;  // the press started on the quest list
     void* movie = g_mapMovie;
     bool down = input::KeyDown(VK_RBUTTON);
     double mx = 0, my = 0;
@@ -229,7 +369,9 @@ void PollRightClick() {
         downX = mx;
         downY = my;
         downAt = GetTickCount64();
-    } else if (!down && wasDown && have) {
+        onPanel = have && OverQuestPanel(movie, mx, my);
+        if (onPanel) LogPanelClick("right", mx, my);
+    } else if (!down && wasDown && have && !onPanel) {
         bool click = std::abs(mx - downX) < 8 && std::abs(my - downY) < 8 && GetTickCount64() - downAt < 400;
         float x0 = g_view[0], y0 = g_view[1], x1 = g_view[2], y1 = g_view[3];
         void* map = g_mapObject;
@@ -532,6 +674,235 @@ void OnDraw(void* root) {
     }
 }
 
+// ---- Test (flag file DS2Fix_mapquesttest) ----
+// Game thread, from OnTick while the map is open. Drives the pointer with relative mouse moves, steering on
+// _root._xmouse / _ymouse (the stage pixels per sent unit are measured from each move, as menuscroll's test does).
+enum class TestStep { Off, Start, ListOpen, Aim, Press, Release, Drag, Check, Wheel, WheelCheck, Done };
+enum class TestCase { Click, Drag, Wheel, Control };
+struct QuestTest {
+    TestStep step = TestStep::Off;
+    TestCase what = TestCase::Click;
+    ULONGLONG at = 0;  // next action not before this tick
+    double tx = 0, ty = 0;
+    int moves = 0, dragMoves = 0;
+    double lastX = 0, lastY = 0, gainX = 1, gainY = 1;
+    long sentX = 0, sentY = 0;
+    bool moved = false;
+    float cx0 = 0, cy0 = 0, scale0 = 1;
+    long wheel0 = 0;
+    double sel0 = 0;
+    bool openedList = false;
+    int failures = 0;
+    std::string summary;
+};
+QuestTest g_qt;
+
+const char* CaseName(TestCase c) {
+    switch (c) {
+        case TestCase::Click: return "click on a list entry";
+        case TestCase::Drag: return "drag on the list";
+        case TestCase::Wheel: return "wheel over the list";
+        default: return "control click on the map";
+    }
+}
+
+void SendMouse(DWORD flags, long dx = 0, long dy = 0, DWORD data = 0) {
+    INPUT in = {};
+    in.type = INPUT_MOUSE;
+    in.mi.dx = dx;
+    in.mi.dy = dy;
+    in.mi.mouseData = data;
+    in.mi.dwFlags = flags;
+    input::Send(in);
+}
+
+bool Center(float& x, float& y) {
+    auto obj = reinterpret_cast<const uint8_t*>(g_mapObject.load());
+    if (!obj) return false;
+    x = *reinterpret_cast<const float*>(obj + 0x1C0);
+    y = *reinterpret_cast<const float*>(obj + 0x1C4);
+    return true;
+}
+
+void TestResult(bool ok, const std::string& line) {
+    logger::Info("MapQuestTest: {} -> {}", line, ok ? "ok" : "FAIL");
+    if (!ok) ++g_qt.failures;
+    g_qt.summary += std::string(g_qt.summary.empty() ? "" : "; ") + CaseName(g_qt.what) + (ok ? " ok" : " FAIL");
+}
+
+void TestFinish(void* movie, const char* why) {
+    if (why) {
+        ++g_qt.failures;
+        g_qt.summary += std::string(g_qt.summary.empty() ? "" : "; ") + why;
+    }
+    if (movie && g_qt.openedList) {  // leave the screen as it was
+        gfx::Value off = gfx::Value::Bool(false);
+        gfx::Invoke(movie, "_root.ShowSubMenu", &off, 1);
+        gfx::Invoke(movie, "_root.UpdateQuestDisplayState", &off, 1);
+    }
+    logger::Info("MapQuestTest: {} ({})", g_qt.failures ? "FAIL" : "PASS", g_qt.summary);
+    g_qt.step = TestStep::Done;
+}
+
+// Stage point of the first entry of the visible list (or the list's middle).
+bool EntryPoint(void* movie, double& x, double& y) {
+    std::string menu = QuestMenu(movie), list = menu.substr(0, menu.size() - std::strlen(".m_Menu"));
+    Rect r;
+    if (!(Visible(movie, list + ".m_Renderer1") && StageBounds(movie, list + ".m_Renderer1", r)) &&
+        !StageBounds(movie, list, r))
+        return false;
+    x = (r.x0 + r.x1) / 2;
+    y = (r.y0 + r.y1) / 2;
+    return true;
+}
+
+void Aim(double x, double y, TestCase what) {
+    g_qt.tx = x;
+    g_qt.ty = y;
+    g_qt.what = what;
+    g_qt.moves = 0;
+    g_qt.moved = false;
+    g_qt.step = TestStep::Aim;
+}
+
+// Picks the next case once one is done.
+void NextCase(void* movie, ULONGLONG now) {
+    g_qt.at = now + 300;
+    double x = 0, y = 0;
+    switch (g_qt.what) {
+        case TestCase::Click:  // the click opened the quest's steps: drag on that list
+            if (!EntryPoint(movie, x, y)) return TestFinish(movie, "no list entry for the drag");
+            return Aim(x, y, TestCase::Drag);
+        case TestCase::Drag:  // the pointer is still on the list
+            g_qt.what = TestCase::Wheel;
+            g_qt.step = TestStep::Wheel;
+            return;
+        case TestCase::Wheel: {  // a map point off the panel and off the screen's controls
+            const double pts[][2] = {{900, 250}, {640, 360}, {900, 500}, {450, 450}, {1000, 200}, {300, 300}};
+            for (auto& p : pts)
+                if (OnMapArea(p[0], p[1]) && !OverQuestPanel(movie, p[0], p[1])) return Aim(p[0], p[1], TestCase::Control);
+            logger::Write("MapQuestTest: no map point beside the panel, control click skipped");
+            return TestFinish(movie, nullptr);
+        }
+        default: return TestFinish(movie, nullptr);
+    }
+}
+
+void TestTick(ULONGLONG now) {
+    if (g_qt.step == TestStep::Off || g_qt.step == TestStep::Done || now < g_qt.at) return;
+    void* movie = g_mapMovie;
+    float cx = 0, cy = 0, width = g_view[2] - g_view[0];
+    if (!movie || !Center(cx, cy) || !(width > 0)) return;
+    double mx = 0, my = 0;
+    bool have = gfx::GetNumber(movie, "_root._xmouse", mx) && gfx::GetNumber(movie, "_root._ymouse", my);
+    switch (g_qt.step) {
+        case TestStep::Start:  // the map just opened: open the quest list (what Tab does)
+            if (!QuestListOpen(movie)) {
+                gfx::Value on = gfx::Value::Bool(true);
+                gfx::Invoke(movie, "_root.UpdateQuestDisplayState", &on, 1);
+                g_qt.openedList = true;
+            }
+            g_qt.step = TestStep::ListOpen;
+            g_qt.at = now + 1000;
+            return;
+        case TestStep::ListOpen: {
+            double x = 0, y = 0;
+            if (!QuestListOpen(movie)) return TestFinish(movie, "quest list did not open");
+            if (!EntryPoint(movie, x, y)) return TestFinish(movie, "no quest list entry found");
+            if (!OverQuestPanel(movie, x, y)) return TestFinish(movie, "entry not inside the panel bounds");
+            logger::Info("MapQuestTest: quest list open, first entry at ({:.0f}, {:.0f}); view center ({:.1f}, {:.1f}), "
+                         "view width {:.1f}",
+                         x, y, cx, cy, width);
+            return Aim(x, y, TestCase::Click);
+        }
+        case TestStep::Aim: {
+            if (!have) return;
+            if (std::abs(mx - g_qt.tx) <= 3 && std::abs(my - g_qt.ty) <= 3) {
+                g_qt.step = TestStep::Press;
+                g_qt.at = now + 150;
+                return;
+            }
+            if (g_qt.moves >= 60) return TestFinish(movie, "pointer never reached the target");
+            if (g_qt.moved) {  // what the last move did
+                double ox = mx - g_qt.lastX, oy = my - g_qt.lastY;
+                if (std::abs(ox) > 1 && std::abs(g_qt.sentX) > 2) g_qt.gainX = std::clamp(g_qt.sentX / ox, 0.1, 20.0);
+                if (std::abs(oy) > 1 && std::abs(g_qt.sentY) > 2) g_qt.gainY = std::clamp(g_qt.sentY / oy, 0.1, 20.0);
+            }
+            g_qt.sentX = static_cast<long>(std::clamp((g_qt.tx - mx) * g_qt.gainX, -300.0, 300.0));
+            g_qt.sentY = static_cast<long>(std::clamp((g_qt.ty - my) * g_qt.gainY, -300.0, 300.0));
+            if (g_qt.sentX == 0 && g_qt.sentY == 0) g_qt.sentX = g_qt.tx > mx ? 1 : -1;
+            g_qt.lastX = mx;
+            g_qt.lastY = my;
+            g_qt.moved = true;
+            ++g_qt.moves;
+            g_qt.at = now + 60;
+            SendMouse(MOUSEEVENTF_MOVE, g_qt.sentX, g_qt.sentY);
+            return;
+        }
+        case TestStep::Press:
+            g_qt.cx0 = cx;
+            g_qt.cy0 = cy;
+            logger::Info("MapQuestTest: {} at ({:.0f}, {:.0f}) (on the panel: {}): center before ({:.1f}, {:.1f})",
+                         CaseName(g_qt.what), mx, my, OverQuestPanel(movie, mx, my) ? "yes" : "no", cx, cy);
+            SendMouse(MOUSEEVENTF_LEFTDOWN);
+            g_qt.dragMoves = 0;
+            g_qt.step = g_qt.what == TestCase::Drag ? TestStep::Drag : TestStep::Release;
+            g_qt.at = now + (g_qt.what == TestCase::Drag ? 100 : 80);
+            return;
+        case TestStep::Drag:  // about 60 stage pixels to the right in 6 steps, button held
+            if (g_qt.dragMoves++ < 6) {
+                SendMouse(MOUSEEVENTF_MOVE, static_cast<long>(10 * g_qt.gainX), 0);
+                g_qt.at = now + 50;
+                return;
+            }
+            g_qt.step = TestStep::Release;
+            return;
+        case TestStep::Release:
+            SendMouse(MOUSEEVENTF_LEFTUP);
+            g_qt.step = TestStep::Check;
+            g_qt.at = now + 900;
+            return;
+        case TestStep::Check: {
+            double d = std::hypot(cx - g_qt.cx0, cy - g_qt.cy0);
+            char line[192];
+            std::snprintf(line, sizeof(line), "%s: center after (%.1f, %.1f), moved %.2f (view width %.1f), glide %s",
+                          CaseName(g_qt.what), cx, cy, d, width, g_glide ? "on" : "off");
+            if (g_qt.what == TestCase::Control)
+                TestResult(d > width * 0.01, std::string(line) + " [must move]");
+            else
+                TestResult(d <= width * 0.002 && !g_glide, std::string(line) + " [must stay]");
+            return NextCase(movie, now);
+        }
+        case TestStep::Wheel: {
+            g_qt.cx0 = cx;
+            g_qt.cy0 = cy;
+            g_qt.scale0 = g_scale;
+            g_qt.wheel0 = input::WheelTotal();
+            g_qt.sel0 = -1;
+            gfx::GetNumber(movie, (QuestMenu(movie) + ".selectedIndex").c_str(), g_qt.sel0);
+            SendMouse(MOUSEEVENTF_WHEEL, 0, 0, static_cast<DWORD>(-WHEEL_DELTA));  // one notch down
+            g_qt.step = TestStep::WheelCheck;
+            g_qt.at = now + 600;
+            return;
+        }
+        case TestStep::WheelCheck: {
+            double sel = -1;
+            gfx::GetNumber(movie, (QuestMenu(movie) + ".selectedIndex").c_str(), sel);
+            long seen = input::WheelTotal() - g_qt.wheel0;
+            float scale = g_scale;
+            double d = std::hypot(cx - g_qt.cx0, cy - g_qt.cy0);
+            char line[192];
+            std::snprintf(line, sizeof(line),
+                          "wheel over the list (wheel seen %ld): zoom %.3f -> %.3f, selection %.0f -> %.0f, center moved "
+                          "%.2f",
+                          seen, g_qt.scale0, scale, g_qt.sel0, sel, d);
+            TestResult(seen != 0 && scale == g_qt.scale0 && d <= width * 0.002, std::string(line) + " [zoom must stay]");
+            return NextCase(movie, now);
+        }
+        default: return;
+    }
+}
+
 bool PanKey(USHORT vk) {
     return vk == 'W' || vk == 'A' || vk == 'S' || vk == 'D' || vk == VK_UP || vk == VK_DOWN || vk == VK_LEFT ||
            vk == VK_RIGHT;
@@ -564,17 +935,31 @@ void OnTick() {
         lastWheel = wheel;
         if (wasOpen) {
             logger::Info("WorldMap: closed (zoom {:.2f})", g_scale.load());
+            if (g_qt.step != TestStep::Off && g_qt.step != TestStep::Start && g_qt.step != TestStep::Done)
+                TestFinish(nullptr, "map closed during the test");
             g_pendX = g_pendY = 0;
             g_glide = false;
             g_travel = false;
+            g_lockCenter = false;
         }
+        g_panelLogged = false;
         wasOpen = false;
         return;
     }
-    if (!wasOpen) logger::Write("WorldMap: opened");
+    if (!wasOpen) {
+        logger::Write("WorldMap: opened");
+        if (g_qt.step == TestStep::Start) g_qt.at = now + 1500;  // let the screen settle
+    }
     wasOpen = true;
     if (dw <= -120 || dw >= 120) {  // scroll up = zoom in
         lastWheel = wheel - dw % 120;
+        void* movie = g_mapMovie;
+        double mx = 0, my = 0;
+        if (movie && gfx::GetNumber(movie, "_root._xmouse", mx) && gfx::GetNumber(movie, "_root._ymouse", my) &&
+            OverQuestPanel(movie, mx, my)) {
+            StepQuestList(movie, dw / 120);
+            dw = 0;  // no zoom
+        }
         float s = g_scale;
         for (long k = dw / 120; k != 0; k += k > 0 ? -1 : 1) s = k > 0 ? s / kWheelStep : s * kWheelStep;
         g_scale = std::clamp(s, kMinScale, kMaxScale);
@@ -594,6 +979,7 @@ void OnTick() {
     }
     PollClick();
     PollRightClick();
+    TestTick(now);
     // Arrived (or the game stopped the glide short, e.g. at the map's edge): give the game a moment to select the
     // point under the rectangle, then fast travel.
     if (g_travel && (!g_glide || now - g_travelAt > 1500)) {
@@ -611,7 +997,13 @@ void OnTick() {
 
 bool IsOpen() { return GetTickCount64() - g_lastFullmapTick.load(std::memory_order_relaxed) < 250; }
 
-void Install() {
+void Install(const std::wstring& gameDir) {
+    std::wstring flag = gameDir + L"DS2Fix_mapquesttest";
+    if (GetFileAttributesW(flag.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        DeleteFileW(flag.c_str());  // one run
+        g_qt.step = TestStep::Start;
+        logger::Write("MapQuestTest: on (open the world map: the quest list click / drag / wheel check runs there)");
+    }
     uintptr_t zoom = memory::Resolve(patches::kWorldMapZoom), center = memory::Resolve(patches::kWorldMapCenter);
     if (!zoom || !center) {
         logger::Write("WorldMap: NOT applied");
