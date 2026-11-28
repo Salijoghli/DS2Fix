@@ -22,14 +22,17 @@
 // The movie has five row clips (m_Renderer1..5 next to the list m_List in _root.m_PageMC); a CLIK list with more
 // items than rows scrolls. So all rows stay visible, DS2Fix duplicates the last row clip one row lower and registers
 // it with the list (setUpRenderer + renderers.push, then a redraw). If that fails the list still works, scrolling.
-// The dialog's frame (one bitmap, 658 x 386 px, unnamed clip at depth 3 of m_PageMC) is then made taller only (width,
-// x and top edge kept), so the extra row sits inside it with the same gap below the last row as above the first.
+// The dialog's frame (one bitmap, 658 x 386 px, unnamed clip at depth 3 of m_PageMC) is then fitted to the row count
+// (width, x and top edge kept, the bottom edge moved) without scaling it: see FitFrame.
 
 #include "menu/native.h"
+
+#include <windows.h>
 
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -57,6 +60,7 @@ void* g_pauseRoot = nullptr;  // the pause menu movie while it shows our entry
 int g_insertAt = -1;          // our entry's index in the movie's list
 bool g_quiet = false;         // our own selection changes: don't report them to the game
 void* g_fittedRoot = nullptr; // the movie whose frame we resized
+std::wstring g_testFlag;      // test mode (developer): the flag file DS2Fix_pausetest, read at every pause menu
 
 // The frame clip as placed by the movie once its intro zoom ends (frame 11 of m_PageMC): left edge x, bottom edge y
 // (the bitmap's registration point is its bottom-left corner), size. Rows: m_Renderer1 at y 256, 37.25 px apart.
@@ -72,6 +76,9 @@ constexpr double kBottomBorder = 11;
 // From the end of the last row to the bitmap's bottom edge. The same gap as above the first row (42) still looked
 // too tall under Quit Game (the row box ends below the text), so 12 px less (user, 2026-11-28).
 constexpr double kBottomMargin = kTopGap + kBottomBorder - 12;
+// Where the frame's two pieces meet (see FitFrame): in the row area, below the title band and the first row, and high
+// enough that with three rows (bottom piece 103 px up) the bottom piece still starts above its border art.
+constexpr double kSeamY = 300;
 
 const char* FnName(const char* path) { return std::strncmp(path, "_root.", 6) == 0 ? path + 6 : path; }
 
@@ -174,7 +181,14 @@ std::string FindFrame(void* root) {
 }
 
 // Fits the frame to `rows` rows: the same gap below the last row whatever the count, taller with our extra row, shorter
-// when the game leaves rows out (no Save during a locked fight; user: no gap where Save was).
+// when the game leaves rows out (no Save during a locked fight, only Resume and Quit in a cutscene; user: no gap where
+// Save was).
+// The frame is one bitmap with a title band at the top and a border at the bottom, so it isn't scaled (that squashed
+// the title band to 0.73 with three rows): it is shown as two pieces at scale 1. The top piece is the frame itself in
+// its place, masked to end at kSeamY (title band and the start of the row area, so the title and the first row keep
+// their gaps). The bottom piece is a copy of it moved up or down by the change in height, masked to start at kSeamY
+// (rest of the row area and the bottom border). Around the seam the art is the plain row background, so cutting
+// out a band (fewer rows) or repeating one (more rows) doesn't show.
 // The movie's intro (m_PageMC frames 1-10) places the frame at alpha 0 and scale 1.18 and fades / zooms it in; the
 // outro (18-22) does the reverse. Setting any of the clip's properties from script detaches it from the timeline (GFx
 // as Flash: no more timeline moves, including colour), and ShowDialog arrives on frame 1, so the frame would stay at
@@ -182,6 +196,33 @@ std::string FindFrame(void* root) {
 // size and full opacity right away (without the short fade / zoom) while the dim behind it still fades in.
 // (Scaling m_PageMC and counter-scaling its other children instead would keep the animation, but the CLIK rows
 // reset their own size in draw() and their text constraints follow the clip scale, so that isn't reliable.)
+void PlaceFrame(void* root, const std::string& clip, double y) {
+    gfx::SetNumber(root, (clip + "._xscale").c_str(), 100);
+    gfx::SetNumber(root, (clip + "._yscale").c_str(), 100);
+    gfx::SetNumber(root, (clip + "._x").c_str(), kFrameX);
+    gfx::SetNumber(root, (clip + "._y").c_str(), y);
+    gfx::SetNumber(root, (clip + "._alpha").c_str(), 100);
+    gfx::SetNumber(root, (clip + "._visible").c_str(), 1);
+}
+
+// Masks `clip` with a new (or replaced) rectangle clip m_PageMC.<name> covering y0..y1 across the frame.
+bool MaskFrame(void* root, const std::string& clip, const char* name, double depth, double y0, double y1) {
+    Call(root, "_root.m_PageMC.createEmptyMovieClip", {gfx::Value::String(name), gfx::Value::Number(depth)});
+    std::string mask = std::string("_root.m_PageMC.") + name;
+    double x0 = kFrameX - 4, x1 = kFrameX + kFrameW + 4;
+    Call(root, (mask + ".beginFill").c_str(), {gfx::Value::Number(0xFFFFFF), gfx::Value::Number(100)});
+    Call(root, (mask + ".moveTo").c_str(), {gfx::Value::Number(x0), gfx::Value::Number(y0)});
+    Call(root, (mask + ".lineTo").c_str(), {gfx::Value::Number(x1), gfx::Value::Number(y0)});
+    Call(root, (mask + ".lineTo").c_str(), {gfx::Value::Number(x1), gfx::Value::Number(y1)});
+    Call(root, (mask + ".lineTo").c_str(), {gfx::Value::Number(x0), gfx::Value::Number(y1)});
+    Call(root, (mask + ".endFill").c_str(), {});
+    gfx::Value m;
+    bool ok = gfx::GetValue(root, mask.c_str(), m) && (m.type & 0x8F) == 10;
+    if (ok) ok = gfx::Invoke(root, (clip + ".setMask").c_str(), &m, 1);
+    gfx::ReleaseValue(m);
+    return ok;
+}
+
 void FitFrame(void* root, int rows) {
     if (rows <= 0) return;
     std::string frame = FindFrame(root);
@@ -189,32 +230,46 @@ void FitFrame(void* root, int rows) {
         logger::Write("Native menu: pause menu frame not found, left as is");
         return;
     }
-    // The vanilla width and position are kept (x scale 1), the top edge stays where it is and the bottom edge moves
-    // (rows sit at fixed heights from the top). The y scale stays near 1 (about 0.96 for five rows, 1.05 for six), so
-    // the border art doesn't visibly stretch.
+    // Rows sit at fixed heights from the top, so the top edge stays and the bottom edge moves (whole pixels, so the
+    // moved piece's bitmap isn't resampled between pixels).
     double top = kFrameBottom - kFrameH;
     double lastRowEnd = kLastVanillaRowY + kRowStep * (rows - kVanillaRows) + kRowStep;
-    double bottom = lastRowEnd + kBottomMargin;
-    double scaleY = (bottom - top) / kFrameH;
-    gfx::SetNumber(root, (frame + "._xscale").c_str(), 100);
-    gfx::SetNumber(root, (frame + "._yscale").c_str(), scaleY * 100);
-    gfx::SetNumber(root, (frame + "._x").c_str(), kFrameX);
-    gfx::SetNumber(root, (frame + "._y").c_str(), bottom);
-    gfx::SetNumber(root, (frame + "._alpha").c_str(), 100);
-    gfx::SetNumber(root, (frame + "._visible").c_str(), 1);
+    double shift = std::round(lastRowEnd + kBottomMargin - kFrameBottom);
+    double bottom = kFrameBottom + shift;
+    PlaceFrame(root, frame, kFrameBottom);
     g_fittedRoot = root;
-    double w = 0, h = 0, x = 0, y = 0, alpha = -1, visible = -1;
+    // The copy goes between the frame (depth 3, ActionScript -16381) and the rows (depth 5); masks don't draw.
+    const std::string low = "_root.m_PageMC.ds2fixFrameLow";
+    Call(root, (frame + ".duplicateMovieClip").c_str(),
+         {gfx::Value::String("ds2fixFrameLow"), gfx::Value::Number(-16380)});
+    double h = 0;
+    bool ok = gfx::GetNumber(root, (low + "._height").c_str(), h) && h > 0;
+    if (ok) {
+        PlaceFrame(root, low, bottom);
+        ok = MaskFrame(root, frame, "ds2fixMaskTop", 1001, top - 4, kSeamY) &&
+             MaskFrame(root, low, "ds2fixMaskLow", 1002, kSeamY, bottom + 4);
+    }
+    if (!ok) {
+        // Fallback: one piece, scaled (the title band shrinks or grows with it).
+        gfx::SetNumber(root, (low + "._visible").c_str(), 0);
+        gfx::Value none;
+        none.type = 1;  // null
+        gfx::Invoke(root, (frame + ".setMask").c_str(), &none, 1);
+        gfx::SetNumber(root, (frame + "._yscale").c_str(), (bottom - top) / kFrameH * 100);
+        gfx::SetNumber(root, (frame + "._y").c_str(), bottom);
+    }
+    double w = 0, x = 0, y = 0, yLow = 0, alpha = -1, visible = -1;
     gfx::GetNumber(root, (frame + "._width").c_str(), w);
-    gfx::GetNumber(root, (frame + "._height").c_str(), h);
     gfx::GetNumber(root, (frame + "._x").c_str(), x);
     gfx::GetNumber(root, (frame + "._y").c_str(), y);
+    gfx::GetNumber(root, (low + "._y").c_str(), yLow);
     gfx::GetNumber(root, (frame + "._alpha").c_str(), alpha);
     gfx::GetNumber(root, (frame + "._visible").c_str(), visible);
-    logger::Info("Native menu: pause menu frame x {:.1f}..{:.1f}, y {:.1f}..{:.1f} ({:.1f} x {:.1f} px, scale x 1.000 "
-                 "y {:.3f}), last row ends at {:.2f}, gap to the frame edge {:.2f} (title gap {:.0f} + border {:.0f}), "
-                 "alpha {:.0f}, visible {:.0f}, {} rows",
-                 x, x + w, y - h, y, w, h, scaleY, lastRowEnd, y - lastRowEnd, kTopGap, kBottomBorder, alpha, visible,
-                 rows);
+    logger::Info("Native menu: pause menu frame x {:.1f}..{:.1f}, y {:.1f}..{:.1f}, {} (top piece to y {:.0f}, bottom "
+                 "piece moved {:+.0f} px, at {:.1f}), last row ends at {:.2f}, gap to the frame edge {:.2f}, alpha {:.0f}, "
+                 "visible {:.0f}, {} rows",
+                 x, x + w, top, bottom, ok ? "two pieces at scale 1" : "FALLBACK scaled", kSeamY, shift, yLow,
+                 lastRowEnd, bottom - lastRowEnd, alpha, visible, rows);
 }
 
 // Selects row i again (via no selection), so a row left in its pressed / released look shows the normal highlight.
@@ -231,9 +286,40 @@ void LogDialog() {
     logger::Write(s);
 }
 
+// Test mode (flag file DS2Fix_pausetest, read each time the pause menu opens): "3" keeps only Resume and Quit (as in a
+// cutscene), "4" Resume, Options and Quit, "raw" leaves the game's menu as it is (no Mod Settings, frame untouched);
+// anything else is the normal menu. The game's indices aren't mapped for the dropped rows: only Back works properly.
+// Returns false for "raw".
+bool ApplyTestRows() {
+    std::string mode;
+    std::getline(std::ifstream(g_testFlag), mode);
+    while (!mode.empty() && (mode.back() == '\r' || mode.back() == ' ')) mode.pop_back();
+    if (mode == "raw") {
+        logger::Info("Native menu TEST: raw game menu");
+        return false;
+    }
+    std::vector<std::string> keep;
+    if (mode == "3") keep = {"$UI.PauseMenu.Resume", kQuitText};
+    else if (mode == "4") keep = {"$UI.PauseMenu.Resume", "$UI.PauseMenu.Options", kQuitText};
+    else return true;
+    std::vector<std::string> texts;
+    for (auto& t : g_dlg.texts)
+        for (auto& k : keep)
+            if (t == k) texts.push_back(t);
+    g_dlg.texts = texts;
+    g_dlg.def = 0;
+    logger::Info("Native menu TEST: kept {} of the game's rows", texts.size());
+    return true;
+}
+
 // The game finished setting up a genericselection list (before ShowDialog reaches the movie).
 void OnShowDialog(void* root) {
     LogDialog();
+    if (!g_testFlag.empty() && GetFileAttributesW(g_testFlag.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        bool pause = false;
+        for (auto& t : g_dlg.texts) pause |= t == kQuitText;
+        if (pause && !ApplyTestRows()) return;
+    }
     int count = static_cast<int>(g_dlg.texts.size());
     int k = -1;
     for (int i = 0; i < count; ++i)
@@ -314,7 +400,12 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
 }
 }  // namespace
 
-void Install() {
+void Install(const std::wstring& gameDir) {
+    std::wstring flag = gameDir + L"DS2Fix_pausetest";
+    if (GetFileAttributesW(flag.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        g_testFlag = flag;
+        logger::Write("Native menu TEST MODE: DS2Fix_pausetest picks the pause menu rows");
+    }
     if (!gfx::Install() || !gfx::InstallExternal()) {
         logger::Write("Native menu: NOT applied");
         return;
