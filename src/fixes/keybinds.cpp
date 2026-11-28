@@ -50,11 +50,12 @@
 //
 // Reset Keys: the movie's onResetKeyBindingsClick calls ExternalInterface "A", "Gamepad", "resetKeyBindings" (then
 // reloads the list). DS2Fix drops that call and asks first, in the movie's own remap prompt window: header "Reset
-// Key Bindings", the question, and "Press Space to confirm, or Esc to cancel" in a compact popup of DS2Fix's own: a
-// black box with a grey border, sized to the three lines, drawn on top of the window, with three text fields in it
-// that copy the text formats of the prompt's header, action name and instructions fields (the header and the
-// instructions are unnamed text fields, reached with getInstanceAtDepth at their timeline depths). The prompt's own
-// fields are hidden meanwhile (user: the full-size prompt had far too much empty space around three short lines).
+// Key Bindings", the question, and "Press Space to confirm, or Esc to cancel" in a compact popup of DS2Fix's own
+// instead of the prompt window (user: the full-size prompt had far too much empty space around three short lines,
+// and a framed box inside it looked worse): the prompt window stays hidden; a clip on m_PageMC, placed where the
+// window is, holds a light dimmer over the page, a borderless black box sized to the three lines, and three text
+// fields copying the text formats of the prompt's header, action name and instructions fields (the header and the
+// instructions are unnamed text fields, reached with getInstanceAtDepth at their timeline depths).
 // While it is open the movie's g_IsRemapping is set, so the page ignores input as it does for the remap prompt.
 // Space (the game's Accept key; Enter works too) / pad A / clicking Reset Keys again confirm: DS2Fix calls
 // onResetKeyBindingsClick again and lets the resetKeyBindings call it makes through. That call arrives a few frames
@@ -743,31 +744,37 @@ void Draw(void* root, const std::string& clip, const char* fn, std::initializer_
     gfx::Invoke(root, (clip + "." + fn).c_str(), v, n);
 }
 
-// Builds the popup on top of the window. False if any step fails (the caller then removes what was made).
+// Builds the popup (clip _root.m_PageMC.ds2RkPopup at the window's position, so the window's coordinates apply).
+// False if any step fails (the caller then removes what was made).
+constexpr const char* kPopup = "_root.m_PageMC.ds2RkPopup";
 bool BuildResetPopup(void* root) {
-    std::string w(kWindow);
+    std::string w(kWindow), pp(kPopup);
     double depth = 0;
     gfx::Value d;
-    if (gfx::InvokeResult(root, (w + ".getNextHighestDepth").c_str(), nullptr, 0, d)) d.Num(depth);
+    if (gfx::InvokeResult(root, "_root.m_PageMC.getNextHighestDepth", nullptr, 0, d)) d.Num(depth);
     gfx::ReleaseValue(d);
-    if (depth <= 0) depth = 100;
-    gfx::Value box[2] = {gfx::Value::String("ds2RkBox"), gfx::Value::Number(depth)};
-    if (!gfx::Invoke(root, (w + ".createEmptyMovieClip").c_str(), box, 2)) return false;
+    if (depth <= 0) depth = 1000;
+    gfx::Value clip[2] = {gfx::Value::String("ds2RkPopup"), gfx::Value::Number(depth)};
+    if (!gfx::Invoke(root, "_root.m_PageMC.createEmptyMovieClip", clip, 2)) return false;
+    gfx::SetNumber(root, (pp + "._x").c_str(), Num(root, w + "._x"));
+    gfx::SetNumber(root, (pp + "._y").c_str(), Num(root, w + "._y"));
+    gfx::Value bg[2] = {gfx::Value::String("bg"), gfx::Value::Number(1)};
+    if (!gfx::Invoke(root, (pp + ".createEmptyMovieClip").c_str(), bg, 2)) return false;
     double width[3] = {}, height[3] = {};
     for (int i = 0; i < 3; ++i) {
         const PopupLine& l = kPopupLines[i];
-        std::string f = w + "." + l.name, src = w + "." + l.from;
-        gfx::Value a[6] = {gfx::Value::String(l.name), gfx::Value::Number(depth + 1 + i), gfx::Value::Number(0),
+        std::string f = pp + "." + l.name, src = w + "." + l.from;
+        gfx::Value a[6] = {gfx::Value::String(l.name), gfx::Value::Number(2 + i), gfx::Value::Number(0),
                            gfx::Value::Number(0), gfx::Value::Number(10), gfx::Value::Number(10)};
-        if (!gfx::Invoke(root, (w + ".createTextField").c_str(), a, 6)) return false;
+        if (!gfx::Invoke(root, (pp + ".createTextField").c_str(), a, 6)) return false;
         gfx::Value fmt;
         if (!gfx::InvokeResult(root, (src + ".getTextFormat").c_str(), nullptr, 0, fmt) || (fmt.type & 0x8F) < 8) {
             gfx::ReleaseValue(fmt);
             return false;
         }
-        gfx::SetValue(root, (w + ".ds2RkFmt").c_str(), fmt);
+        gfx::SetValue(root, (pp + ".fmt").c_str(), fmt);
         gfx::ReleaseValue(fmt);
-        gfx::SetString(root, (w + ".ds2RkFmt.align").c_str(), "center");
+        gfx::SetString(root, (pp + ".fmt.align").c_str(), "center");
         double embed = 1;
         gfx::GetNumber(root, (src + ".embedFonts").c_str(), embed);
         gfx::SetValue(root, (f + ".embedFonts").c_str(), gfx::Value::Bool(embed != 0));
@@ -775,7 +782,7 @@ bool BuildResetPopup(void* root) {
         gfx::SetValue(root, (f + ".wordWrap").c_str(), gfx::Value::Bool(false));
         gfx::SetString(root, (f + ".autoSize").c_str(), "center");
         gfx::Value fv;
-        if (gfx::GetValue(root, (w + ".ds2RkFmt").c_str(), fv)) {
+        if (gfx::GetValue(root, (pp + ".fmt").c_str(), fv)) {
             gfx::Invoke(root, (f + ".setNewTextFormat").c_str(), &fv, 1);
             gfx::ReleaseValue(fv);
         }
@@ -793,37 +800,31 @@ bool BuildResetPopup(void* root) {
     double cx = Num(root, w + ".m_MoveName._x") + Num(root, w + ".m_MoveName._width") / 2;
     double y = cy - textH / 2;
     for (int i = 0; i < 3; ++i) {
-        std::string f = w + "." + kPopupLines[i].name;
+        std::string f = pp + "." + kPopupLines[i].name;
         gfx::SetNumber(root, (f + "._x").c_str(), cx - width[i] / 2);
         gfx::SetNumber(root, (f + "._y").c_str(), y);
         y += height[i] + kPopupGap;
     }
+    std::string b = pp + ".bg";
+    auto rect = [&](double l, double t, double r, double btm, double alpha) {
+        Draw(root, b, "beginFill", {0x000000, alpha});
+        Draw(root, b, "moveTo", {l, t});
+        Draw(root, b, "lineTo", {r, t});
+        Draw(root, b, "lineTo", {r, btm});
+        Draw(root, b, "lineTo", {l, btm});
+        Draw(root, b, "lineTo", {l, t});
+        gfx::Invoke(root, (b + ".endFill").c_str(), nullptr, 0);
+    };
+    rect(-4000, -4000, 4000, 4000, 45);  // light dimmer over the page, the list stays readable behind
     double l = cx - textW / 2 - kPopupPadX, r = cx + textW / 2 + kPopupPadX;
-    double t = cy - textH / 2 - kPopupPadY, b = cy + textH / 2 + kPopupPadY;
-    std::string bx = w + ".ds2RkBox";
-    Draw(root, bx, "lineStyle", {2, 0x5a5a5a, 100});
-    Draw(root, bx, "beginFill", {0x000000, 94});
-    Draw(root, bx, "moveTo", {l, t});
-    Draw(root, bx, "lineTo", {r, t});
-    Draw(root, bx, "lineTo", {r, b});
-    Draw(root, bx, "lineTo", {l, b});
-    Draw(root, bx, "lineTo", {l, t});
-    gfx::Invoke(root, (bx + ".endFill").c_str(), nullptr, 0);
-    logger::Info("KeyBinds: Reset Keys popup {:.0f} x {:.0f} at ({:.0f}, {:.0f})", r - l, b - t, l, t);
+    double t = cy - textH / 2 - kPopupPadY, btm = cy + textH / 2 + kPopupPadY;
+    rect(l, t, r, btm, 92);
+    logger::Info("KeyBinds: Reset Keys popup {:.0f} x {:.0f} at ({:.0f}, {:.0f})", r - l, btm - t, l, t);
     return true;
 }
 
 void RemoveResetPopup(void* root) {
-    std::string w(kWindow);
-    for (auto& l : kPopupLines) gfx::Invoke(root, (w + "." + l.name + ".removeTextField").c_str(), nullptr, 0);
-    gfx::Invoke(root, (w + ".ds2RkBox.removeMovieClip").c_str(), nullptr, 0);
-}
-
-// The prompt's own fields: hidden while DS2Fix's popup shows the question.
-void ShowPromptFields(void* root, bool show) {
-    std::string w(kWindow);
-    for (const char* f : {"ds2Header", "ds2Help", "m_MoveName", "m_MoveKey", "m_ErrorReason1", "m_ErrorReason2"})
-        gfx::SetValue(root, (w + "." + f + "._visible").c_str(), gfx::Value::Bool(show));
+    gfx::Invoke(root, (std::string(kPopup) + ".removeMovieClip").c_str(), nullptr, 0);
 }
 
 void OpenResetQuestion(void* root) {
@@ -836,16 +837,14 @@ void OpenResetQuestion(void* root) {
     SetText(root, "m_ErrorReason1", "");
     SetText(root, "m_ErrorReason2", "");
     g_reset.popup = g_reset.header && g_reset.help && BuildResetPopup(root);
-    if (g_reset.popup) {
-        ShowPromptFields(root, false);
-    } else {  // fallback: the question in the prompt's own fields
+    if (!g_reset.popup) {  // fallback: the question in the prompt's own fields
         RemoveResetPopup(root);
         SetText(root, "m_MoveName", "Reset all key bindings to their defaults?");
         SetText(root, "m_MoveKey", "<font color='#ffcc66'>Space: reset    Esc: cancel</font>");
     }
     gfx::SetValue(root, "_root.g_IsRemapping", gfx::Value::Bool(true));  // the page ignores input, as for a remap
     gfx::SetValue(root, "_root.m_PageMC.m_List.disabled", gfx::Value::Bool(true));
-    gfx::SetValue(root, (w + "._visible").c_str(), gfx::Value::Bool(true));
+    gfx::SetValue(root, (w + "._visible").c_str(), gfx::Value::Bool(!g_reset.popup));  // the popup replaces it
     logger::Info("KeyBinds: Reset Keys asks first ({})", g_reset.popup ? "popup" : "in the prompt's fields");
 }
 
@@ -856,11 +855,10 @@ void CloseResetQuestion(bool reset, bool call = true) {
     std::string w(kWindow);
     gfx::SetValue(root, (w + "._visible").c_str(), gfx::Value::Bool(false));
     RemoveResetPopup(root);
-    ShowPromptFields(root, true);
     gfx::SetValue(root, "_root.g_IsRemapping", gfx::Value::Bool(false));
     gfx::SetValue(root, "_root.m_PageMC.m_List.disabled", gfx::Value::Bool(false));
     if (reset && call) {
-        g_resetPassUntil = timing::Seconds() + 2.0;  // its resetKeyBindings call comes a few frames later
+        g_resetPassUntil = timing::Seconds() + 1.0;  // its resetKeyBindings calls go through
         gfx::ForwardInvoke(root, "_root.onResetKeyBindingsClick", nullptr, 0);
     }
     logger::Info("KeyBinds: Reset Keys {}", reset ? "confirmed" : "cancelled");
@@ -883,12 +881,13 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
     const char* fn = a[1].Str();
     if (!target || !fn) return false;
     if (std::strcmp(target, "Gamepad") != 0 || std::strcmp(fn, "resetKeyBindings") != 0) return false;
-    if (timing::Seconds() < g_resetPassUntil) {  // confirmed: the game resets
-        g_resetPassUntil = 0;
-        return false;
-    }
+    // Confirmed: the game resets. Every call within the window goes through: the movie makes a second
+    // resetKeyBindings call a frame after the first (log: "confirmed", then the question again 16 ms later), and
+    // resetting twice is harmless.
+    if (timing::Seconds() < g_resetPassUntil) return false;
     if (g_reset.root == root) {  // Reset Keys clicked again while asking: that's a yes, this very call resets
         CloseResetQuestion(true, false);
+        g_resetPassUntil = timing::Seconds() + 1.0;
         return false;
     }
     OpenResetQuestion(root);
