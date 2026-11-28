@@ -47,7 +47,7 @@ static std::wstring g_dir;
 // Code hooks (safetyhook allocates trampolines and suspends threads) run off the loader lock.
 static DWORD WINAPI InitHooks(LPVOID) {
     crashlog::Install(g_dir);
-    fixes::worldmap::Install();
+    fixes::worldmap::Install(g_dir);
     fixes::waypoint::Install();
     fixes::damagenumbers::Install(g_dir);
     fixes::uimemory::Install();  // after damagenumbers (test switch)
