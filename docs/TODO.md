@@ -11,7 +11,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   in game. (2026-11-28)
 
 ## Before 1.0
-- [ ] Gear wheel: Redemption is in the Tab radial (gear slot 6) but not in the wheel. It is a weapon (base/scriptedprojectileweapon), not a PlayerGear, so getActiveGear never reports it; find how the game tracks it as active (BFG container?) before adding it to the wheel list (src/gearlist.h). (2026-11-28)
 - [ ] Bug: aiming Redemption from the horse, the pistol sometimes doesn't shoot (user, 2026-11-28). Check whether
   it is ours (aim camera hook / AimStrength, mouse button handling in input.cpp, gear switching, key combos) or vanilla;
   try with the aim camera change off and with a controller. (2026-11-28)
@@ -19,10 +18,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   FOV x1.7; the log shows cinematic/gameplay camera switches around elevator rides. Check whether our height/side
   offset or distance hook applies to the elevator camera state (should it be excluded like dialogue/cinematic?),
   or whether it is vanilla. (2026-11-28)
-- [ ] Keep running in the background, always on (user: no setting): today the game half-pauses when its window loses
-  focus (water and shaders keep animating, the world stops). Keep it running (gameplay, music, cutscenes) while input
-  stays blocked (DS2Fix already blocks keys / mouse / pad in the
-  background). Find the game's focus-loss pause (WM_ACTIVATE / WM_KILLFOCUS handling or its pause request). (2026-11-28)
 - [ ] "Restart from checkpoint" row in the pause menu (reload the last checkpoint without going through the main
   menu). Reason: Death fell out of the level geometry and the only way out was fast travel or Quit + Continue. (2026-11-28)
 - [ ] Mod Settings opens a native page styled like the game's Options screen (tab icons, checkbox rows, sliders),
@@ -88,6 +83,9 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   found in level data and lowered; collect more cases first. (2026-11-28)
 
 ## Done (recent)
+- [x] Keep running in the background (Alt+Tab; minimized keeps the game's own near-pause), 3-row pause menu frame,
+  wheel offers exactly the Tab radial gear (Redemption + Deathgrip, no key items), Foundry heartstone auto-fix,
+  shadow cascade fix without near darkening: all verified in the combined test run. (2026-11-29)
 - [x] Character page wheel scrolls the Dust text; ammo pips follow the gear icon (HUD part renamed to Gear); no crash
   in a long session with the UI arena extension (arena 1 at 86% of the game's 10 MB within a minute). (2026-11-28)
 - [x] Graphics test covers DoF, heat haze, StableLights and god rays from the picture (17 pass, 4 state-only, 1 warn). (2026-11-28)
