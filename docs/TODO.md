@@ -4,9 +4,6 @@ The one list of open work. Managed with the `todo` skill (`.claude/skills/todo/S
 finish items here, never in scattered notes. Dates are when the user asked for it.
 
 ## In progress
-- [ ] **Camera package** (built, waiting for the user's test): Controls -> Camera with FOV, distance, height /
-  side offset, stop auto-centering (incl. wall climbing), aim camera on/off + strength, shake strength. Mouse has no
-  smoothing/acceleration in the game (nothing to remove). (2026-11-28)
 - [ ] **Inventory panel** (built, waiting for the user's test): wheel scrolls the More Info text; special
   ability explanation under the property rows without More Info; "E" in the corner of equipped grid slots. (2026-11-28)
 - [ ] **Gear switching in menus crash** (built on fix/gear-menu-crash, waiting for the user's test): the wheel
@@ -65,6 +62,7 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   found in level data and lowered; collect more cases first. (2026-11-28)
 
 ## Done (recent)
+- [x] Camera package (distance, height / side, no auto-center, aim camera + strength, shake) confirmed. (2026-11-28)
 - [x] Book of the Dead cheat completes the quest steps and opens "return to Vulgrim"; user's quest finished. (2026-11-28)
 - [x] One-hit kills confirmed in game (bosses toggle still to try). (2026-11-28)
 - [x] Equipped "E" marker and More Info wheel scrolling confirmed. (2026-11-28)
