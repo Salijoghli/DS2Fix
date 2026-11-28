@@ -58,6 +58,7 @@ add_library(DS2Fix SHARED
     src/fixes/framelimiter.cpp
     src/fixes/gamestate.cpp
     src/fixes/gametiming.cpp
+    src/fixes/background.cpp
     src/fixes/borderless.cpp
     src/fixes/introvideos.cpp
     src/fixes/fov.cpp

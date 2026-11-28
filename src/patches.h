@@ -113,6 +113,14 @@ inline constexpr PatchSpec kStreamSliceEnd{
     "gametiming.streamSliceEnd", "48 8B 0D ?? ?? ?? ?? 8B D7 E8 ?? ?? ?? ?? 48 8B 03 48 8B CB FF 90 B0 00 00 00",
     0x0E, 0x9E60F1, 0};
 
+// Background running: the game window's "suspend" (0x1400A18E0), called by the window procedure (0x1400A19E4) on
+// WM_ACTIVATEAPP (deactivate), WM_SIZE (minimized), WM_MOVE and WM_ENTERSIZEMOVE. It sets the inactive flag
+// (0x14074F828()->+0x40), pauses the game through the script pause object (0x140142EB8 -> Game::SetPaused
+// 0x1409E7B44: pauseCount +0x188 += 1) and pauses / fades the sound. Its counterpart (0x1400A196C, on activate,
+// restore and WM_EXITSIZEMOVE) only undoes it while that flag is set. Inline hook at the entry.
+inline constexpr PatchSpec kFocusSuspend{
+    "background.focusSuspend", "48 83 EC 28 E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? C6 40 40 01 48 85 C9", 0, 0xA18E0, 0};
+
 // Intro videos: per-frame end check in the Bink video player, `if (bink->FrameNum >= bink->Frames) finish()`.
 // Hook at the load of the Bink handle; skip = the finish call (same path as a video ending by itself).
 inline constexpr PatchSpec kVideoEndCheck{
@@ -569,7 +577,7 @@ inline constexpr PatchSpec kLocalize{
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
-                                 kGameTick,       kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
+                                 kGameTick,       kFocusSuspend,   kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,
