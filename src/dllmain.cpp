@@ -62,7 +62,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::keybinds::Install();
     fixes::lightfade::Install();
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
-    menu::native::Install();
+    menu::native::Install(g_dir);
     fixes::postfx::Install();
     fixes::cheats::Install();
     fixes::itemhelp::Install();
