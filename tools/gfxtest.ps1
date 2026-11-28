@@ -25,7 +25,7 @@ param(
     [switch]$Install,
     [switch]$KeepBuild,
     [switch]$ShadowSweep,
-    [int]$TimeoutSec = 420
+    [int]$TimeoutSec = 600
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,7 +58,8 @@ function Invoke-Run([string]$mode) {
         if (Test-Path $flag -PathType Leaf) { Remove-Item $flag -Force }
         throw "getting into the game did not work (play.ps1 exit $code)"
     }
-    # The test itself waits for ~6 s of gameplay, then takes about a minute. Nothing is pressed meanwhile.
+    # The test itself waits for ~6 s of gameplay, then takes about two minutes (the camera turn is the second). Nothing
+    # is pressed meanwhile.
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline -and -not ((Read-Log) -match 'GfxTest: done') -and (Get-Game)) { Start-Sleep -Seconds 2 }
     $text = Read-Log
