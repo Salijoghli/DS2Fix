@@ -58,7 +58,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::hud::Install();
     fixes::radialmenu::Install();
     fixes::gearscroll::Install();
-    fixes::menuscroll::Install();
+    fixes::menuscroll::Install(g_dir);
     fixes::keybinds::Install();
     fixes::lightfade::Install();
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
