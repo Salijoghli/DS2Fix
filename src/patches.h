@@ -62,6 +62,22 @@ inline constexpr PatchSpec kDmgEvictStep{
 inline constexpr PatchSpec kDmgAfterEvict{
     "damagenumbers.afterEvict", "48 8B 4D 98 48 8B 01 4C 8B 45 A8 48 8D 55 98 FF 50 10 E8 ?? ?? ?? ?? 48 8B 98 A8 00 00 00",
     0x12, 0x2A1BF1, 0};
+// Damage numbers spawn rate: the spawn's "at most 5 new numbers per frame" check (`cmp [rcx+0x1F4], 5`, rcx =
+// HudDamageIndicator) near the top of the spawn (0x1402A1598). Skip = that check's own exit (nothing created yet).
+inline constexpr PatchSpec kDmgSpawnCap{
+    "damagenumbers.spawnCap", "4D 8B E8 4C 8B F1 45 33 E4 44 89 64 24 60 83 B9 F4 01 00 00 05 0F 83", 14, 0x2A160C,
+    0x861};
+// Damage numbers test only (flag file DS2Fix_dmgtest): spawn entry (indicator, -, damage event), inline hook that
+// runs it several times per damage event.
+inline constexpr PatchSpec kDmgSpawn{
+    "damagenumbers.spawn",
+    "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 28 FC FF FF 48 81 EC A0 04 00 00 48 C7 85 C0 00 00 00 FE FF FF "
+    "FF 48 89 58 10 0F 29 70 B8",
+    0, 0x2A1598, 0};
+// Damage numbers test only: `mov rcx, [rip+X]` loading Scaleform's global MemoryHeap (Memory::pGlobalHeap) in the
+// character factory. Its vtable: +0x78 GetAllocHeap(ptr), +0xA0 GetFootprint, +0xB0 GetUsedSpace; heap +0x60 = limit.
+inline constexpr PatchSpec kGfxGlobalHeap{
+    "gfx.globalHeap", "48 8B 0D ?? ?? ?? ?? 48 8B 01 4C 8D 4D E0 41 B8 78 00 00 00 49 8B D7 FF 50 70", 0, 0xAC8777, 0};
 
 // Frame limiter: Game::Tick(Game*) entry, called once per frame by the main loop (0x1409E4142). Inline hook.
 inline constexpr PatchSpec kGameTick{
@@ -508,7 +524,7 @@ inline constexpr PatchSpec kLocalize{
     0, 0xBAB90, 0};
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
-                                 kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict,
+                                 kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap,
                                  kGameTick,       kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
