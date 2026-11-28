@@ -1436,6 +1436,13 @@ std::vector<float> g_cascadeRelit;
 float g_relitMissMax = 0, g_relitCoveredMax = 0, g_relitMissPct = 0;
 int g_relitMissAngles = 0, g_relitCoveredAngles = 0;
 OrbitPose g_relitWorstPose{};
+// The fix must not shade near ground darker: blocks round Death (bottom middle of the screen; the near cascades) that
+// are much darker with the fix than with the game's distance, per angle, and the same over the whole scene.
+constexpr float kNearX0 = 0.25f, kNearY0 = 0.50f, kNearX1 = 0.75f, kNearY1 = 0.95f;
+constexpr float kNearDarkFailPct = 2.0f;
+std::vector<float> g_fixDarkerNear;
+float g_fixDarkerNearMax = 0, g_fixDarkerSceneMax = 0;
+OrbitPose g_fixDarkerPose{};
 uint32_t g_cascadeSerial = 0;
 
 void SampleCascades(CascadeRun& run, const OrbitPose& p) {
@@ -1520,6 +1527,17 @@ void ReportCascades() {
                       g_relitMissMax, g_relitMissAngles, g_relitWorstPose.yaw, g_relitWorstPose.pitch < 0 ? " down" : "",
                       g_relitMissPct, g_relitCoveredMax, g_relitCoveredAngles);
         Note(b + Series(g_cascadeRelit));
+    }
+    if (!g_fixDarkerNear.empty()) {
+        auto e = fixes::shadows::GetEyeStats();
+        char b[400];
+        std::snprintf(b, sizeof b,
+                      "round Death (near cascades) up to %.1f%% of the blocks much darker with the fix than with the game's distance "
+                      "(yaw %.0f%s; fail above %.1f%%; cascades_*_neardark.bmp), whole scene up to %.1f%%; shadow camera moved in %u "
+                      "fits, at most %.0f units; per angle: ",
+                      g_fixDarkerNearMax, g_fixDarkerPose.yaw, g_fixDarkerPose.pitch < 0 ? " down" : "", kNearDarkFailPct,
+                      g_fixDarkerSceneMax, e.moves, e.extraMax);
+        Report(g_fixDarkerNearMax > kNearDarkFailPct ? "FAIL" : "PASS", "Sun cascade fix keeps near shadows", b + Series(g_fixDarkerNear));
     }
     if (g_cascadeGame.angles) {
         char b[200];
@@ -2143,6 +2161,17 @@ void Tick(IDirect3DDevice9* dev) {
                         float miss = g_cascadeGame.series.back();
                         float d = RelitBlocksPct(game.thumb, g_orbitBase.thumb, kSceneX0, kSceneY0, kSceneX1, kSceneY1);
                         g_cascadeRelit.push_back(d);
+                        // darker with the fix: DarkBlocksPct(ref = game, img = fix)
+                        float dn = DarkBlocksPct(game.thumb, g_orbitBase.thumb, kNearX0, kNearY0, kNearX1, kNearY1, 16, 0.75f, 12.0f);
+                        float ds = DarkBlocksPct(game.thumb, g_orbitBase.thumb, kSceneX0, kSceneY0, kSceneX1, kSceneY1, 16, 0.75f, 12.0f);
+                        g_fixDarkerNear.push_back(dn);
+                        g_fixDarkerSceneMax = std::max(g_fixDarkerSceneMax, ds);
+                        if (dn > g_fixDarkerNearMax) {
+                            g_fixDarkerNearMax = dn;
+                            g_fixDarkerPose = p;
+                            SaveBmp(game.thumb, "cascades_game_neardark");
+                            SaveBmp(g_orbitBase.thumb, "cascades_fix_neardark");
+                        }
                         if (miss > kCascadeMissFailPct) {
                             ++g_relitMissAngles;
                             if (d > g_relitMissMax || g_relitMissAngles == 1) {
