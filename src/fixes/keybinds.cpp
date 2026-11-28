@@ -985,6 +985,26 @@ void OnDraw(void* root) {
 }
 }  // namespace
 
+int BoundKey(int command) {
+    __try {
+        const void* map = InputMap();
+        const void* action = map ? FindAction(map, command) : nullptr;
+        if (!action) return 0;
+        auto entries = At<const void* const*>(action, 0x10);
+        int ne = At<int>(action, 0x18);
+        for (int i = 0; entries && i < ne && i < 64; ++i) {
+            const void* e = entries[i];
+            if (!e) continue;
+            auto binds = At<const void* const*>(e, 0x10);
+            int nb = At<int>(e, 0x18);
+            for (int j = 0; binds && j < nb && j < 64; ++j)
+                if (binds[j] && At<uint8_t>(binds[j], 0x14) == 1) return At<int>(binds[j], 0x10);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return 0;
+}
+
 void Install() {
     uintptr_t at = memory::Resolve(patches::kKeyRemapFindConflict);
     uintptr_t set = memory::Resolve(patches::kKeyRemapSetBinding);

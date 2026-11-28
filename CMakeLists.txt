@@ -78,6 +78,7 @@ add_library(DS2Fix SHARED
     src/fixes/foundry.cpp
     src/fixes/keycombos.cpp
     src/gfxtest.cpp
+    src/horsetest.cpp
     src/bgtest.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm)

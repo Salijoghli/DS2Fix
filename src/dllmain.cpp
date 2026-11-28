@@ -6,6 +6,7 @@
 #include "d3d9hook.h"
 #include "bgtest.h"
 #include "gfxtest.h"
+#include "horsetest.h"
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
@@ -73,6 +74,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::itemhelp::Install();
     gfxtest::Install(g_dir);  // after postfx: its capture must see the film grain; nothing without the flag file
     bgtest::Install(g_dir);   // background-running test probe; nothing without the flag file
+    horsetest::Install(g_dir);  // horse / Redemption test; nothing without the flag file
     return 0;
 }
 
