@@ -1,4 +1,4 @@
-// Shadow map resolution.
+// Shadow map resolution, and the sun cascade shadow camera fix for wide FOVs (below).
 //
 // How the D3D9 renderer sizes its dynamic shadow maps (all in one function, 0x1407639F0, run when the renderer
 // starts and again when the in-game Shadow quality option changes; edx = that option, 0..3):
@@ -16,6 +16,18 @@
 //
 // We hook the instruction that compares the new size with the current one (`cmp cx, [rdi+0xD3A]`) and replace cx.
 // The size must stay a power of two and 2*size must fit the device's max texture size (the atlas).
+//
+// Sun cascade shadow camera distance (always on, a fix). The cascade fit (0x140821400, once per cascade per frame) wraps
+// a sphere round the cascade's slice of the view (built from the view's FOV, aspect and split distances), puts the
+// shadow camera a fixed 20000 units (0x1416B4AE4 = 40000, times 0.5) toward the sun from the sphere's centre
+// (0x140821852..0x14082191E), fits the depth range to the slice's corners and clamps the near plane at 0 (0x140821BCB).
+// Width and height (2 x radius) always cover the slice; the depth range only does while the radius stays under 20000.
+// At the game's 45 deg FOV the last cascade (7796..20000) has a radius of about 17300; at FOV x1.7 (70 deg) about
+// 42000, so up to 22000 units of that slice lie on the sun side of the shadow camera, outside its depth range, and
+// are shaded wrongly: far cliffs lose their shadow (and areas can turn black behind the near plane's straight edge),
+// and which parts depends on where the camera looks. We move the shadow camera back along the light direction
+// to radius + 1000 when that is more than 20000; the depth range then follows the slice as it does at the game's FOV
+// (same size, so the same depth precision), and nothing changes while the radius fits.
 
 #include "fixes/shadows.h"
 
@@ -35,7 +47,7 @@
 
 namespace fixes::shadows {
 namespace {
-SafetyHookMid g_hook, g_sunAnglesHook, g_sunFitHook, g_fitDoneHook;
+SafetyHookMid g_hook, g_sunAnglesHook, g_sunFitHook, g_fitDoneHook, g_eyeHook;
 
 // Sun probes (GetSunState). Written by the game / render thread, read by the self-test; a torn read only blurs one
 // sample, so plain atomics per value are enough.
@@ -56,6 +68,22 @@ void OnSunCascadeFit(SafetyHookContext& ctx) {
         for (int c = 0; c < 3; ++c) g_sunRows[r * 3 + c].store(m[r * 4 + c], std::memory_order_relaxed);
     g_sunFits.fetch_add(1, std::memory_order_relaxed);
 }
+constexpr float kGameEyeDistance = 20000.0f;  // 40000 * 0.5 in the fit
+constexpr float kEyeMargin = 1000.0f;
+std::atomic<bool> g_testGameEye{false};
+
+// At the store of the shadow camera position: xmm3 / xmm2 / xmm9 = x / y / z, xmm13 = the slice's sphere radius,
+// rdi = cascade light (+0x60: the light direction the camera was pulled back along).
+void OnCascadeEye(SafetyHookContext& ctx) {
+    const float radius = ctx.xmm13.f32[0];
+    const float extra = radius + kEyeMargin - kGameEyeDistance;
+    if (!(extra > 0.0f) || g_testGameEye.load(std::memory_order_relaxed)) return;
+    const auto* dir = reinterpret_cast<const float*>(ctx.rdi + 0x60);
+    ctx.xmm3.f32[0] -= dir[0] * extra;
+    ctx.xmm2.f32[0] -= dir[1] * extra;
+    ctx.xmm9.f32[0] -= dir[2] * extra;
+}
+
 // Fit results per cascade, copied after each fit; published as a whole set once the last cascade is done.
 std::mutex g_fitMutex;
 FitSnapshot g_fitWork{}, g_fitDone{};
@@ -136,6 +164,10 @@ int ReadSetting() {
 }
 
 void DoInstall() {
+    // The cascade fix first: it doesn't depend on the resolution hook.
+    if (uintptr_t a = memory::Resolve(patches::kSunCascadeEye)) g_eyeHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnCascadeEye);
+    logger::Write(g_eyeHook ? "Shadows: sun cascade shadow camera kept behind the whole view slice (wide FOV)"
+                            : "Shadows: sun cascade fix NOT applied (wide FOV can lose far shadows)");
     g_size = ReadSetting();
     uintptr_t at = memory::Resolve(patches::kShadowSize);
     if (!at) {
@@ -167,6 +199,9 @@ SunState GetSunState() {
     for (int i = 0; i < 9; ++i) s.rows[i / 3][i % 3] = g_sunRows[i].load(std::memory_order_relaxed);
     return s;
 }
+
+void SetTestGameEye(bool on) { g_testGameEye.store(on); }
+bool CascadeEyeHooked() { return static_cast<bool>(g_eyeHook); }
 
 bool GetFitSnapshot(FitSnapshot& out) {
     std::lock_guard lock(g_fitMutex);
