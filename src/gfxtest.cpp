@@ -30,10 +30,11 @@
 //     when, at some angle, more blocks change than the control ever changes at any angle. The game's own light fades
 //     (with the darkening followed along the turn: sudden jumps between neighbouring angles are lights popping,
 //     gfxmetrics::CountPops) and natural heat haze are measured along the turn too and reported as notes.
-//   - Sun shadows: along the same turn, the frame at the game's FOV is compared with the middle of the user's wider
-//     frame (the same view); areas black only in the wide frame fail. The -ShadowSweep launches turn the view too,
-//     save every angle, and compare each resolution with the Game launch at the same angle (dark blocks that appear
-//     only with the override fail).
+//   - Sun shadows: the camera orbits Death the way mouse look does (mouse moves sent to the game, steered on the
+//     rendered view direction; see "camera orbit" below), so the game itself moves the camera and refits the
+//     cascades. Main run: at every angle the near-black area of the user's wide-FOV frame against the game-FOV frame.
+//     -ShadowSweep launches: every angle saved, each resolution compared block by block with the Game launch at the
+//     same angle (dark blocks that appear only with the override fail).
 //
 // Not an image check, and said so in the report (STATE-ONLY): draw distance when nothing changed on screen, settings
 // that need a restart (borderless, shadow resolution: tools/gfxtest.ps1 -ShadowSweep relaunches once per
@@ -54,6 +55,7 @@
 #include "config.h"
 #include "d3d9hook.h"
 #include "gfxmetrics.h"
+#include "input.h"
 #include "log.h"
 #include "settings.h"
 #include "timing.h"
@@ -128,11 +130,14 @@ const Target kTurnTargets[] = {
     {Id::StableLights, L"Lighting", L"StableLights", {0, 1}, true},
     {Id::GodRays, L"PostFX", L"GodRays", {0, 1}, true},
     {Id::HeatHaze, L"PostFX", L"HeatHaze", {0, 1}, true},
-    // Shadow check, not an FOV test: at every angle the frame at the game's FOV is compared with the middle of the
-    // user's wider frame (same view, gfxmetrics::CenterZoom). Black areas only in the wide frame mean the sun shadow
-    // cascades don't cover the widened view.
-    {Id::Fov, L"FOV", L"Scale", {1.0f}, false},
 };
+
+// Shadow check on the camera orbit, not an FOV test: at every angle the frame at the game's FOV is compared with the
+// middle of the user's wider frame (same view, gfxmetrics::CenterZoom). Black areas only in the wide frame mean the
+// sun shadow cascades don't cover the widened view.
+const Target kFovCheck = {Id::Fov, L"FOV", L"Scale", {1.0f}, false};
+// Held on during the orbit, so the game doesn't swing the camera back behind Death between steps.
+const Target kNoAutoCenter = {Id::HudHide, L"Camera", L"NoAutoCenter", {1}, true};
 
 // Where the 3D scene is compared block by block, as fractions of the frame: inside the HUD (portrait and bars top
 // left, gear top right, minimap bottom right, souls bottom left at the default layout).
@@ -477,7 +482,7 @@ struct Case {
     std::string file;  // capture name
 };
 
-enum class Phase { WaitGameplay, Still, Baseline, HudProbe, Cases, Turn, Finish, Done };
+enum class Phase { WaitGameplay, Still, Baseline, HudProbe, Cases, Turn, Orbit, Finish, Done };
 Phase g_phase = Phase::WaitGameplay;
 timing::Sustain g_gameplay;
 double g_lastPresent = 0, g_runStart = 0;
@@ -552,6 +557,58 @@ float g_shadowWorst = -1;
 Pose g_shadowWorstPose{};
 Image g_shadowWorstImg, g_shadowWorstRef;
 int g_shadowRefs = 0;
+
+// ---- camera orbit (shadow checks)
+//
+// The sun shadow cascades are fitted to where the camera is and where it looks, and in play the camera orbits Death
+// (mouse look). Turning the view in place (camera::SetTestView) keeps the camera position, so the shadow checks orbit
+// the real way instead: mouse movement is sent to the game (input::Send, the same raw input the game reads), and the
+// game's own camera state moves the camera round Death and fits the cascades itself. Steered in a closed loop on
+// the view direction the game renders (camera::GameView), since mouse sensitivity and camera smoothing are unknown:
+// a probe first measures mouse counts per degree, then each angle is approached until within a degree. Camera
+// auto-centering is held off meanwhile ([Camera] NoAutoCenter override), and the camera is steered back to where it
+// started at the end. Death doesn't move: mouse look only moves the camera.
+struct OrbitPose {
+    float yaw, pitch;  // relative to the start, degrees
+};
+std::vector<OrbitPose> g_orbit;
+size_t g_orbitIdx = 0;
+bool g_orbitStarted = false, g_orbitReturning = false, g_orbitFailed = false;
+std::string g_orbitError;
+float g_orbitYaw0 = 0, g_orbitPitch0 = 0;
+float g_gainX = 0, g_gainY = 0;  // mouse counts per degree of yaw / pitch (signed)
+float g_probeYaw = 0, g_probePitch = 0;
+int g_steps = 0;                 // mouse moves sent for the current angle
+float g_orbitWorstErr = 0;       // largest yaw / pitch miss accepted at an angle
+int g_orbitMissed = 0;           // angles not reached within the step limit (taken where the camera was)
+float g_orbitPitchMin = 0, g_orbitPitchMax = 0;
+Capture g_orbitBase;
+TurnVariant g_orbitFov{&kFovCheck, 1.0f, 1.0f, "FOV shadow check", "orbit_fov", false, true, "FOV x1 applied at every angle"};
+
+constexpr float kOrbitStep = 6.0f;
+constexpr float kOrbitDownStep = 12.0f;
+constexpr float kOrbitDownPitch = -15.0f;  // the tilted ring: looking down a bit more, as players do
+constexpr float kOrbitTolerance = 1.0f;
+constexpr int kOrbitMaxSteps = 14;
+constexpr int kOrbitStepFrames = 4;        // after a mouse move, before looking where the camera went
+
+float WrapDeg(float a) {
+    while (a > 180.0f) a -= 360.0f;
+    while (a < -180.0f) a += 360.0f;
+    return a;
+}
+
+void BuildOrbit() {
+    for (float yaw = 0; yaw < 359.0f; yaw += kOrbitStep) g_orbit.push_back({yaw, 0.0f});
+    for (float yaw = 0; yaw < 359.0f; yaw += kOrbitDownStep) g_orbit.push_back({yaw, kOrbitDownPitch});
+}
+
+std::string OrbitTag(const OrbitPose& p) {
+    char t[32];
+    std::snprintf(t, sizeof t, "yaw%03.0f%s", p.yaw, p.pitch < 0 ? "_down" : "");
+    return t;
+}
+
 
 bool IniStamp(FILETIME& t, ULONGLONG& size) {
     WIN32_FILE_ATTRIBUTE_DATA a;
@@ -854,22 +911,22 @@ void ReportFovShadows(const TurnVariant& v, bool turned) {
     float need = std::max(kDarkFailPct, worstRev * 2 + 1.0f);
     char b[400];
     std::snprintf(b, sizeof b,
-                  "shadows at FOV x%s vs the game's FOV (middle of the wide frame, same view): up to %.1f%% of the scene's blocks "
-                  "black only in the wide frame (yaw %.0f; fail above %.1f%%), the other way round up to %.1f%%; per level angle: ",
-                  Fmt(v.original).c_str(), std::max(0.0f, v.worstDark), v.worstPose.yaw, need, worstRev);
+                  "shadows at FOV x%s vs the game's FOV at the same orbit angle: the wide frame has up to %.1f%% more near-black "
+                  "scene blocks (yaw %.0f%s; fail above %.1f%%), the game-FOV frame up to %.1f%% more; per angle: ",
+                  Fmt(v.original).c_str(), std::max(0.0f, v.worstDark), v.worstPose.yaw, v.worstPose.pitch < 0 ? " down" : "", need,
+                  worstRev);
     std::string text = b + Series(v.dark) + "; state: " + v.stateText;
     bool bad = v.worstDark > need;
     if (bad || v.worstDark >= 1.0f) {
-        char yaw[48];
-        std::snprintf(yaw, sizeof yaw, "_yaw%03.0f", v.worstPose.yaw);
-        SaveBmp(v.worstWide, v.file + yaw + "_wide_middle");
-        SaveBmp(v.worstGame, v.file + yaw + "_game_fov");
+        std::string tag = "_" + OrbitTag({v.worstPose.yaw, v.worstPose.pitch});
+        SaveBmp(v.worstWide, v.file + tag + "_wide");
+        SaveBmp(v.worstGame, v.file + tag + "_game_fov");
     }
     const char* status = "PASS";
     if (!v.stateOk) status = "FAIL";
-    else if (!turned) status = "FAIL", text += "; the view did not turn, nothing judged";
+    else if (!turned) status = "FAIL", text += "; the camera did not orbit, nothing judged";
     else if (bad) status = "FAIL", text += "; the sun shadows black out parts of the widened view (cascades fitted to the game's FOV?)";
-    Report(status, "Shadows at FOV x" + Fmt(v.original) + " (camera turn)", text);
+    Report(status, "Shadows at FOV x" + Fmt(v.original) + " (camera orbit)", text);
 }
 
 void ReportTurn() {
@@ -1070,7 +1127,7 @@ void Start() {
     }
     IniStamp(g_iniTime, g_iniSize);
     if (!g_shadowsOnly) BuildCases();
-    else BuildPoses(true);
+    BuildOrbit();
     logger::Info("GfxTest: start, {} value(s) to test{}", g_cases.size(), g_shadowsOnly ? " (shadow map state only)" : "");
 }
 
@@ -1118,9 +1175,12 @@ void NextVariant() {
 }
 
 Phase AfterCases() {
-    if (g_poses.empty()) return Phase::Finish;
-    return g_shadowsOnly || g_turn.size() >= 2 ? Phase::Turn : Phase::Finish;
+    if (g_shadowsOnly) return Phase::Orbit;
+    return !g_poses.empty() && g_turn.size() >= 2 ? Phase::Turn : Phase::Orbit;
 }
+
+// Main run: the FOV shadow check needs a widened FOV; a sweep launch always orbits.
+bool OrbitWanted() { return g_shadowsOnly || std::fabs(Original(kFovCheck) - 1.0f) >= 0.05f; }
 
 // % of the scene's blocks that are close to pitch black (mean luma below 8).
 float BlackPct(const Image& img) {
@@ -1138,12 +1198,6 @@ float BlackPct(const Image& img) {
     return in ? 100.0f * black / in : 0;
 }
 
-std::string ShadowFile(const std::string& tag, float yaw) {
-    char f[64];
-    std::snprintf(f, sizeof f, "shadows_%s_yaw%03.0f", tag.c_str(), yaw);
-    return f;
-}
-
 bool LoadBmp(const std::string& name, Image& out) {
     std::ifstream f(g_outDir + std::wstring(name.begin(), name.end()) + L".bmp", std::ios::binary);
     if (!f) return false;
@@ -1151,42 +1205,17 @@ bool LoadBmp(const std::string& name, Image& out) {
     return DecodeBmp(bytes, out);
 }
 
-// Shadow sweep: one angle's frame.
-void ShadowPose(const Capture& c) {
-    const Pose& p = g_poses[g_pose];
-    if (g_shadowTag.empty()) {
-        int size = fixes::shadows::GetTestState().configured;
-        g_shadowTag = size ? std::to_string(size) : "Game";
-    }
-    if (!c.ok()) return;
-    SaveBmp(c.thumb, ShadowFile(g_shadowTag, p.yaw));
-    g_shadowBlack.push_back(BlackPct(c.thumb));
-    if (g_shadowTag == "Game") return;
-    Image ref;
-    if (!LoadBmp(ShadowFile("Game", p.yaw), ref) || ref.w != c.thumb.w || ref.h != c.thumb.h) return;
-    ++g_shadowRefs;
-    float d = DarkBlocksPct(ref, c.thumb, kSceneX0, kSceneY0, kSceneX1, kSceneY1);
-    g_shadowDark.push_back(d);
-    g_shadowDarkRev.push_back(DarkBlocksPct(c.thumb, ref, kSceneX0, kSceneY0, kSceneX1, kSceneY1));
-    if (d > g_shadowWorst) {
-        g_shadowWorst = d;
-        g_shadowWorstPose = p;
-        g_shadowWorstImg = c.thumb;
-        g_shadowWorstRef = std::move(ref);
-    }
-}
-
 void ReportShadowTurn() {
     float black = g_shadowBlack.empty() ? 0 : *std::max_element(g_shadowBlack.begin(), g_shadowBlack.end());
     char b[400];
-    std::snprintf(b, sizeof b, "%zu angles; near-black blocks per angle (scene area, %% ): ", g_poses.size());
+    std::snprintf(b, sizeof b, "%zu angles; near-black blocks per angle (scene area, %% ): ", g_orbit.size());
     std::string blackText = b + Series(g_shadowBlack);
     if (g_shadowTag == "Game") {
         std::snprintf(b, sizeof b, "reference for the other resolutions saved; most near-black %.1f%%; ", black);
-        Report("STATE-ONLY", "Shadows.Resolution Game (camera turn)", b + blackText);
+        Report("STATE-ONLY", "Shadows.Resolution Game (camera orbit)", b + blackText);
         return;
     }
-    std::string name = "Shadows.Resolution " + g_shadowTag + " (camera turn)";
+    std::string name = "Shadows.Resolution " + g_shadowTag + " (camera orbit)";
     if (!g_shadowRefs) {
         Report("WARN", name, "no Game frames to compare with (the sweep launches Game first); " + blackText);
         return;
@@ -1194,17 +1223,88 @@ void ReportShadowTurn() {
     float rev = *std::max_element(g_shadowDarkRev.begin(), g_shadowDarkRev.end());
     float need = std::max(kDarkFailPct, rev * 2 + 1.0f);
     std::snprintf(b, sizeof b,
-                  "vs Game at the same angle (%d angles): up to %.1f%% of the scene's blocks black only here (yaw %.0f; fail above "
-                  "%.1f%%), the other way round up to %.1f%%; per angle: ",
-                  g_shadowRefs, std::max(0.0f, g_shadowWorst), g_shadowWorstPose.yaw, need, rev);
+                  "vs Game at the same angle (%d angles): up to %.1f%% of the scene's blocks black only here (yaw %.0f%s; fail "
+                  "above %.1f%%), the other way round up to %.1f%%; per angle: ",
+                  g_shadowRefs, std::max(0.0f, g_shadowWorst), g_shadowWorstPose.yaw, g_shadowWorstPose.pitch < 0 ? " down" : "", need,
+                  rev);
     std::string text = b + Series(g_shadowDark) + "; " + blackText;
     bool bad = g_shadowWorst > need;
     if (bad || g_shadowWorst >= 1.0f) {
-        SaveBmp(g_shadowWorstImg, ShadowFile(g_shadowTag, g_shadowWorstPose.yaw) + "_worst");
-        SaveBmp(g_shadowWorstRef, ShadowFile("Game", g_shadowWorstPose.yaw) + "_ref_for_" + g_shadowTag);
+        std::string tag = OrbitTag({g_shadowWorstPose.yaw, g_shadowWorstPose.pitch});
+        SaveBmp(g_shadowWorstImg, "shadows_" + g_shadowTag + "_" + tag + "_worst");
+        SaveBmp(g_shadowWorstRef, "shadows_Game_" + tag + "_ref_for_" + g_shadowTag);
     }
     if (bad) text += "; large areas go black with this resolution that are lit at the game's";
     Report(bad ? "FAIL" : "PASS", name, text);
+}
+
+bool SendMouse(long dx, long dy) {
+    INPUT in{};
+    in.type = INPUT_MOUSE;
+    in.mi.dx = dx;
+    in.mi.dy = dy;
+    in.mi.dwFlags = MOUSEEVENTF_MOVE;
+    return input::Send(in);
+}
+
+void OrbitFail(const std::string& why) {
+    g_orbitFailed = true;
+    if (g_orbitError.empty()) g_orbitError = why;
+}
+
+// One orbit angle's frames are in (g_orbitBase, and for the main run the game-FOV frame).
+void OrbitShadowPose(const OrbitPose& p) {
+    if (!g_orbitBase.ok()) return;
+    if (g_shadowTag.empty()) {
+        int size = fixes::shadows::GetTestState().configured;
+        g_shadowTag = size ? std::to_string(size) : "Game";
+    }
+    std::string file = "shadows_" + g_shadowTag + "_" + OrbitTag(p);
+    SaveBmp(g_orbitBase.thumb, file);
+    g_shadowBlack.push_back(BlackPct(g_orbitBase.thumb));
+    if (g_shadowTag == "Game") return;
+    Image ref;
+    if (!LoadBmp("shadows_Game_" + OrbitTag(p), ref) || ref.w != g_orbitBase.thumb.w || ref.h != g_orbitBase.thumb.h) return;
+    ++g_shadowRefs;
+    float d = DarkBlocksPct(ref, g_orbitBase.thumb, kSceneX0, kSceneY0, kSceneX1, kSceneY1);
+    g_shadowDark.push_back(d);
+    g_shadowDarkRev.push_back(DarkBlocksPct(g_orbitBase.thumb, ref, kSceneX0, kSceneY0, kSceneX1, kSceneY1));
+    if (d > g_shadowWorst) {
+        g_shadowWorst = d;
+        g_shadowWorstPose = {p.yaw, p.pitch, p.pitch == 0};
+        g_shadowWorstImg = g_orbitBase.thumb;
+        g_shadowWorstRef = std::move(ref);
+    }
+}
+
+// The game reframes its camera when the FOV changes (the frames don't line up block by block as they do for a turn in
+// place), so the orbit compares how much of each frame is near-black: a cascade that misses the widened view leaves
+// pitch-black areas, which the game-FOV frame of the same angle doesn't have.
+void OrbitFovPose(const OrbitPose& p, const Capture& gameFov) {
+    TurnVariant& v = g_orbitFov;
+    if (!g_orbitBase.ok() || !gameFov.ok()) return;
+    const Image& wide = g_orbitBase.thumb;
+    float bw = BlackPct(wide), bg = BlackPct(gameFov.thumb);
+    float d = std::max(0.0f, bw - bg), rev = std::max(0.0f, bg - bw);
+    v.dark.push_back(d);
+    v.darkRev.push_back(rev);
+    if (d > v.worstDark) {
+        v.worstDark = d;
+        v.worstPose = {p.yaw, p.pitch, p.pitch == 0};
+        v.worstWide = wide;
+        v.worstGame = gameFov.thumb;
+    }
+}
+
+std::string OrbitSummary() {
+    char b[300];
+    std::snprintf(b, sizeof b,
+                  "camera orbit by mouse look: %zu angles (%.0f deg steps level, %.0f deg steps %.0f deg down), %.1f mouse counts "
+                  "per degree yaw, %.1f pitch; pitch seen %.0f..%.0f deg; %d angle(s) not reached within %.0f deg (worst miss %.1f "
+                  "deg)",
+                  g_orbit.size(), kOrbitStep, kOrbitDownStep, -kOrbitDownPitch, g_gainX, g_gainY, g_orbitPitchMin, g_orbitPitchMax,
+                  g_orbitMissed, kOrbitTolerance, g_orbitWorstErr);
+    return b;
 }
 
 void Tick(IDirect3DDevice9* dev) {
@@ -1449,17 +1549,6 @@ void Tick(IDirect3DDevice9* dev) {
                     if (!WaitFrames()) return;
                     if (fixes::camera::TestViewApplied() == g_viewAppliedAtPose) g_viewTurned = false;
                     g_turnBase = Grab(dev);
-                    if (g_shadowsOnly) {  // sweep launch: only this frame per angle
-                        ShadowPose(g_turnBase);
-                        g_sub = 0;
-                        if (++g_pose >= g_poses.size()) {
-                            fixes::camera::SetTestView(false);
-                            ReportShadowTurn();
-                            if (!g_viewTurned) Report("FAIL", "Camera turn", "the view did not turn");
-                            g_phase = Phase::Finish;
-                        }
-                        return;
-                    }
                     NextVariant();
                     return;
                 case 2:  // a variant has settled: capture, restore, next
@@ -1479,12 +1568,137 @@ void Tick(IDirect3DDevice9* dev) {
                     if (++g_pose >= g_poses.size()) {
                         fixes::camera::SetTestView(false);
                         ReportTurn();
-                        g_phase = Phase::Finish;
+                        g_phase = Phase::Orbit;
                     }
                     return;
                 }
                 default:
                     g_sub = 0;
+                    return;
+            }
+        }
+        case Phase::Orbit: {
+            // Decided once: the FOV check itself overrides the FOV while it takes the game-FOV frame.
+            if (!g_orbitStarted && g_sub == 0 && !OrbitWanted()) {
+                g_phase = Phase::Finish;
+                return;
+            }
+            float yaw = 0, pitch = 0;
+            bool seen = fixes::camera::GameView(yaw, pitch);
+            auto finishOrbit = [&] {
+                RestoreAll();
+                Note(OrbitSummary() + (g_orbitFailed ? "; ORBIT FAILED: " + g_orbitError : ""));
+                if (g_shadowsOnly) ReportShadowTurn();
+                else {
+                    g_orbitFov.original = Original(kFovCheck);
+                    ReportFovShadows(g_orbitFov, !g_orbitFailed);
+                }
+                if (g_orbitFailed) Report("FAIL", "Camera orbit", g_orbitError);
+                g_phase = Phase::Finish;
+            };
+            switch (g_sub) {
+                case 0:  // auto-centering off, then where the camera is now
+                    Apply(kNoAutoCenter, 1);
+                    g_framesLeft = kTurnPoseFrames;
+                    g_sub = g_orbitStarted ? 4 : 1;
+                    return;
+                case 1:  // probe: how far a known mouse move turns the camera
+                    if (!WaitFrames()) return;
+                    if (!seen) {
+                        OrbitFail("no gameplay camera seen");
+                        finishOrbit();
+                        return;
+                    }
+                    g_orbitYaw0 = g_probeYaw = yaw;
+                    g_orbitPitch0 = g_probePitch = pitch;
+                    g_orbitPitchMin = g_orbitPitchMax = pitch;
+                    if (!SendMouse(60, 30)) {
+                        OrbitFail("the game window is not the active window, mouse look can't be sent");
+                        finishOrbit();
+                        return;
+                    }
+                    g_framesLeft = kTurnPoseFrames * 2;
+                    g_sub = 2;
+                    return;
+                case 2: {
+                    if (!WaitFrames()) return;
+                    float dyaw = WrapDeg(yaw - g_probeYaw), dpitch = pitch - g_probePitch;
+                    char t[160];
+                    std::snprintf(t, sizeof t, "orbit probe: mouse (60, 30) turned the camera %.2f deg yaw, %.2f deg pitch", dyaw, dpitch);
+                    Note(t);
+                    if (std::fabs(dyaw) < 0.3f) {
+                        OrbitFail("mouse look did not turn the camera (probe moved it " + Fmt(dyaw) + " deg)");
+                        finishOrbit();
+                        return;
+                    }
+                    g_gainX = 60.0f / dyaw;
+                    // Pitch may sit at a limit; then use the yaw gain's size and a guess at the sign (mouse down = look down).
+                    g_gainY = std::fabs(dpitch) > 0.3f ? 30.0f / dpitch : -std::fabs(g_gainX);
+                    g_orbitStarted = true;
+                    g_sub = 4;
+                    g_steps = 0;
+                    return;
+                }
+                case 4: {  // steer toward the current angle (or back to the start)
+                    if (!WaitFrames()) return;
+                    OrbitPose target = g_orbitReturning ? OrbitPose{0, 0} : g_orbit[g_orbitIdx];
+                    float ey = WrapDeg(g_orbitYaw0 + target.yaw - yaw);
+                    float ep = g_orbitPitch0 + target.pitch - pitch;
+                    g_orbitPitchMin = std::min(g_orbitPitchMin, pitch);
+                    g_orbitPitchMax = std::max(g_orbitPitchMax, pitch);
+                    bool close = std::fabs(ey) <= kOrbitTolerance && std::fabs(ep) <= kOrbitTolerance;
+                    if (close || g_steps >= kOrbitMaxSteps) {
+                        if (g_orbitReturning) {
+                            char t[120];
+                            std::snprintf(t, sizeof t, "orbit: camera steered back to the start (off by %.1f deg yaw, %.1f pitch)", ey, ep);
+                            Note(t);
+                            finishOrbit();
+                            return;
+                        }
+                        if (!close) ++g_orbitMissed;
+                        g_orbitWorstErr = std::max({g_orbitWorstErr, close ? 0.0f : std::fabs(ey), close ? 0.0f : std::fabs(ep)});
+                        g_framesLeft = kTurnPoseFrames;  // let the cascades follow
+                        g_sub = 5;
+                        return;
+                    }
+                    long dx = std::lround(std::clamp(ey * g_gainX, -600.0f, 600.0f));
+                    long dy = std::fabs(ep) > kOrbitTolerance ? std::lround(std::clamp(ep * g_gainY, -300.0f, 300.0f)) : 0;
+                    if (!SendMouse(dx, dy)) {
+                        OrbitFail("the game window stopped being the active window during the orbit");
+                        finishOrbit();
+                        return;
+                    }
+                    ++g_steps;
+                    g_framesLeft = kOrbitStepFrames;
+                    return;
+                }
+                case 5:  // at the angle: the frame at the user's settings
+                    if (!WaitFrames()) return;
+                    g_orbitBase = Grab(dev);
+                    if (g_shadowsOnly) {
+                        OrbitShadowPose(g_orbit[g_orbitIdx]);
+                        g_sub = 7;
+                        return;
+                    }
+                    Apply(kFovCheck, 1.0f);
+                    g_framesLeft = kTurnSwitchFrames;
+                    g_sub = 6;
+                    return;
+                case 6: {  // main run: the same view at the game's FOV
+                    if (!WaitFrames()) return;
+                    Capture gameFov = Grab(dev);
+                    RestoreAll();
+                    Apply(kNoAutoCenter, 1);  // RestoreAll dropped it
+                    OrbitFovPose(g_orbit[g_orbitIdx], gameFov);
+                    g_framesLeft = kTurnSwitchFrames;
+                    g_sub = 7;
+                    return;
+                }
+                default:  // next angle
+                    if (!WaitFrames()) return;
+                    g_steps = 0;
+                    g_sub = 4;
+                    if (++g_orbitIdx >= g_orbit.size()) g_orbitReturning = true;
                     return;
             }
         }
