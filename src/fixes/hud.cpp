@@ -311,6 +311,7 @@ void LogViewport(const char* what, const Viewport& v) {
 }
 
 void (*g_drawListeners[4])(void* root) = {};
+void (*g_updateListeners[4])(void* hud, void* movie) = {};
 
 void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
     if (movie)
@@ -553,6 +554,9 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     ApplyLayout(hud);
     ApplySplitterPrompt(hud);
     ApplyDebugHide(hud);
+    void* movie = g_mainMovie.load(std::memory_order_relaxed);
+    for (auto fn : g_updateListeners)
+        if (fn) fn(hud, movie);
 }
 
 void** RipGlobal(uintptr_t insn) {  // mov rax, [rip+disp32]
@@ -593,6 +597,14 @@ void* ActiveGearRoot() {
 
 void AddDrawListener(void (*fn)(void* root)) {
     for (auto& slot : g_drawListeners)
+        if (!slot) {
+            slot = fn;
+            return;
+        }
+}
+
+void AddUpdateListener(void (*fn)(void* hud, void* movie)) {
+    for (auto& slot : g_updateListeners)
         if (!slot) {
             slot = fn;
             return;
