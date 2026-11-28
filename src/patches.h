@@ -313,6 +313,15 @@ inline constexpr PatchSpec kKeyRemapGetMoveList{
 // created.
 inline constexpr PatchSpec kShadowSize{
     "shadows.size", "0F B7 08 66 89 4C 24 30 66 3B 8F 3A 0D 00 00 75 0D 48 39 B7 D8 0A 00 00 0F 85", 8, 0x763C24, 0};
+// Sun (graphics self-test probes): in the sun shadow setup (0x1407CC8C8), `movss xmm1, [rdi+0x20]` where the sun's
+// two angles are read (rdi = sun light data: +0x1C / +0x20 the angles it builds the light rotation from).
+inline constexpr PatchSpec kSunAngles{
+    "shadows.sunAngles", "F3 0F 10 4F 20 83 65 C3 00 83 65 BF 00 F3 0F 5C 0D ?? ?? ?? ?? 83 65 BB 00 83 65 D3 00", 0, 0x7CC952, 0};
+// Sun cascade fit (0x140821400, once per cascade, rcx = cascade light, rdx = view): entry. The cascade's light
+// rotation rows are at rcx+0x40 / +0x50 / +0x60.
+inline constexpr PatchSpec kSunCascadeFit{
+    "shadows.sunCascadeFit", "48 8B C4 48 89 58 10 48 89 70 18 48 89 78 20 55 41 56 41 57 48 8D A8 48 FE FF FF 48 81 EC A0 02 00 00",
+    0, 0x821400, 0};
 // Lighting: in the light submit (0x1408BF930), `mov eax, [rsi+0x170]` where all the LOD fade paths join; xmm6 =
 // the final intensity factor about to be multiplied into the light colour (rsi = light component, rdi = record).
 inline constexpr PatchSpec kLightFade{
@@ -556,7 +565,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kKeyRemapFindConflict, kKeyRemapSetBinding,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kShadowSize, kLightFade,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kShadowSize, kSunAngles, kSunCascadeFit, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
