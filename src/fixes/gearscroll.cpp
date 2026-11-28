@@ -1,8 +1,15 @@
 // Switch the active gear with the mouse wheel or controller buttons during gameplay.
 //
 // The active gear is the item middle click uses (Redemption, Deathgrip, Voidwalker, ...; shown top right on the
-// HUD). Scrolling (or the configured controller buttons) steps through every gear item you own, in inventory
-// order, in a loop. Holdable gear is made active through the game's own setter, so the HUD icon follows.
+// HUD). Scrolling (or the configured controller buttons) steps through the gear the Tab radial menu shows, in the
+// radial's order, in a loop. Holdable gear is made active through the game's own setter, so the HUD icon follows.
+//
+// The list is the radial's own (gearlist.h): its fixed class names per gear slot, matched with the game's class isA
+// by name. Gear the radial doesn't show is skipped, such as the story's stand-in Interdiction stone
+// (items/item_interdictorstone, given before the real gear_deadlords/gear_deadlords: it has Interdiction's name and
+// icon but does nothing when used). If such an item is active (selected by an older DS2Fix), the next step goes to
+// the first (or last) radial gear. Redemption is in the radial but isn't a PlayerGear (it's a weapon the gear owner's
+// getActiveGear never reports), so the wheel still leaves it out.
 //
 // Instant-use gear (Soul Splitter) can't be held: the game's setter uses it on the spot. When the loop reaches it,
 // DS2Fix selects it itself: the real active gear stays as it was, the top-right icon shows the instant item
@@ -10,8 +17,8 @@
 // Moving on restores the real gear (re-activated so the HUD redraws its icon). While split, the game controls a
 // different gear owner (each split body has its own copy of the gear); the selection follows the body you control.
 //
-// The game's gear hotkey slots are empty on PC, so the owned gear is read from the inventory the same way the
-// game's getGearByHotKey does. The gear owner (`this`) is captured from the game's own getActiveGear calls.
+// The owned gear is read from the inventory the same way the game's getGearByHotKey does (gear class, available),
+// then picked like the radial does. The gear owner (`this`) is captured from the game's own getActiveGear calls.
 //
 // Only in real gameplay (gamestate::InGameplay: not paused or loading, the gameplay HUD up, no menu window such as
 // the merchant / Vulgrim / trainer / tome / chronicle in front, no cutscene or NPC dialogue camera), and not while
@@ -30,6 +37,7 @@
 #include <safetyhook.hpp>
 
 #include "config.h"
+#include "gearlist.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
@@ -70,6 +78,7 @@ using SetActiveGear_t = bool(__fastcall*)(void*, Handle*, int);
 using CanSetActiveGear_t = bool(__fastcall*)(void*);
 using InventoryGet_t = Handle*(__fastcall*)(void*, Handle*);
 using ContainerGet_t = Handle*(__fastcall*)(void*, Handle*, void*);
+using ClassIsAName_t = bool(__fastcall*)(void* cls, const uint64_t* nameHash);
 
 SafetyHookInline g_getActiveHook;
 GetGearByHotKey_t g_getByHotKey = nullptr;
@@ -77,6 +86,7 @@ SetActiveGear_t g_setActive = nullptr;
 CanSetActiveGear_t g_canSet = nullptr;
 InventoryGet_t g_invGet = nullptr;
 ContainerGet_t g_containerGet = nullptr;
+ClassIsAName_t g_isAName = nullptr;
 void** g_gearClass = nullptr;  // global holding the gear item class
 void* g_gearName = nullptr;    // cached Name("Gear") used by getGearByHotKey
 bool g_nameReady = false;
@@ -183,8 +193,27 @@ bool OwnerAlive(void* owner) {
 
 void* CanActivateFn(void* item) { return (*reinterpret_cast<void***>(item))[0x5A8 / 8]; }
 
-// Owned gear in inventory order: the player's "Gear" container, filtered like the game's own getGearByHotKey
-// (gear class, and available), without the hotkey check.
+void* ClassOf(void* item) { return reinterpret_cast<void*(__fastcall*)(void*)>((*reinterpret_cast<void***>(item))[1])(item); }
+
+// Game thread: log the wheel's list once whenever it changes (radial class names, plus how much gear was left out).
+void LogList(const std::string_view* names, int n, int skipped) {
+    static std::string last;
+    std::string line;
+    for (int i = 0; i < n; ++i) {
+        if (i) line += ", ";
+        line += names[i];
+    }
+    if (line.empty()) line = "none";
+    if (skipped) line += " (" + std::to_string(skipped) + " other gear item(s) not in the radial, left out)";
+    if (line == last) return;
+    last = line;
+    static int logs = 0;
+    if (logs++ < 20) logger::Info("GearScroll: wheel gear (as in the radial): {}", line);
+}
+
+// Owned gear the radial shows, in radial order: the player's "Gear" container filtered like the game's own
+// getGearByHotKey (gear class, and available, without the hotkey check), then picked per radial slot like the
+// radial's gear lookup (gearlist.h).
 int OwnedGear(void* owner, Handle (&out)[kMaxGear]) {
     if (!g_nameReady) {  // getGearByHotKey initializes the cached "Gear" name on its first call
         Handle unused;
@@ -199,19 +228,27 @@ int OwnedGear(void* owner, Handle (&out)[kMaxGear]) {
     auto* base = static_cast<char*>(gear.p);
     int count = *reinterpret_cast<int32_t*>(base + 0x38);
     void** items = count > 0 ? *reinterpret_cast<void***>(base + 0x30) : nullptr;
-    int n = 0;
-    for (int i = 0; i < count && n < kMaxGear; ++i) {
+    void* cand[kMaxGear];
+    int nc = 0;
+    for (int i = 0; i < count && nc < kMaxGear; ++i) {
         void* item = items[i];
         if (!item) continue;
         auto vt = *reinterpret_cast<void***>(item);
-        void* cls = reinterpret_cast<void*(__fastcall*)(void*)>(vt[1])(item);
+        void* cls = ClassOf(item);
         auto isA = reinterpret_cast<bool(__fastcall*)(void*, void*)>((*reinterpret_cast<void***>(cls))[4]);
         if (!isA(cls, *g_gearClass)) continue;
         if (!reinterpret_cast<bool(__fastcall*)(void*)>(vt[0x5B0 / 8])(item)) continue;
-        out[n].p = item;
-        AddRef(item);
-        ++n;
+        cand[nc++] = item;
     }
+    int pick[gearlist::kSlots];
+    std::string_view names[gearlist::kSlots];
+    int n = gearlist::RadialPick(
+        nc, [&](int i, uint64_t h) { return g_isAName(ClassOf(cand[i]), &h); }, pick, names);
+    for (int i = 0; i < n; ++i) {
+        out[i].p = cand[pick[i]];
+        AddRef(out[i].p);
+    }
+    LogList(names, n, nc - n);
     return n;
 }
 
@@ -400,13 +437,14 @@ void Install() {
     g_setActive = reinterpret_cast<SetActiveGear_t>(memory::Resolve(patches::kSetActiveGear));
     g_canSet = reinterpret_cast<CanSetActiveGear_t>(memory::Resolve(patches::kCanSetActiveGear));
     uintptr_t lookup = memory::Resolve(patches::kGearLookup), find = memory::Resolve(patches::kGearFind);
+    g_isAName = reinterpret_cast<ClassIsAName_t>(memory::Resolve(patches::kClassIsAName));
     if (lookup && find && g_getByHotKey) {
         g_invGet = reinterpret_cast<InventoryGet_t>(memory::RelTarget(lookup + 0x39, 1, 5));
         g_containerGet = reinterpret_cast<ContainerGet_t>(memory::RelTarget(lookup + 0x8B, 1, 5));
         g_gearClass = reinterpret_cast<void**>(memory::RelTarget(find + 0x53, 3, 7));
         g_gearName = reinterpret_cast<void*>(memory::RelTarget(reinterpret_cast<uintptr_t>(g_getByHotKey) + 0x62, 3, 7));
     }
-    if (!get || !g_getByHotKey || !g_setActive || !g_canSet || !g_invGet || !gfx::Install()) {
+    if (!get || !g_getByHotKey || !g_setActive || !g_canSet || !g_invGet || !g_isAName || !gfx::Install()) {
         logger::Write("GearScroll: NOT applied");
         return;
     }
