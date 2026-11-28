@@ -49,6 +49,10 @@ finish items here, never in scattered notes. Dates are when the user asked for i
     game graphics options, and the RT effects. Avoid the NVIDIA "RTX" trademark in the name. (2026-11-28)
 
 ## Low priority
+- [ ] Stuck enemies block arena fights (vanilla): a construct got stuck outside the arena wall over the lava
+  (Forge Lands), so the gate never opened. Ideas: an always-on fix that brings back or kills an enemy that has been
+  out of reach (off the walkable area) for a while during a locked fight; and/or a Cheats button "Kill enemies
+  near you". Cheats were off; not caused by DS2Fix. (2026-11-28)
 - [ ] Floating props (vanilla bug): upside-down car hovering above the street in the rainy city area. Needs the prop
   found in level data and lowered; collect more cases first. (2026-11-28)
 
