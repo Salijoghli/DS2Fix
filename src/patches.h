@@ -322,6 +322,13 @@ inline constexpr PatchSpec kSunAngles{
 inline constexpr PatchSpec kSunCascadeFit{
     "shadows.sunCascadeFit", "48 8B C4 48 89 58 10 48 89 70 18 48 89 78 20 55 41 56 41 57 48 8D A8 48 FE FF FF 48 81 EC A0 02 00 00",
     0, 0x821400, 0};
+// Sun cascade fit (0x140821400): `movss [rbp+4], xmm2` where the shadow camera's position is stored: the cascade's
+// bounding-sphere centre minus the light direction (rdi+0x60) times 20000 (40000 * 0.5); xmm3 / xmm2 / xmm9 = x / y / z,
+// xmm13 = the sphere radius, rdi = cascade light. The depth range is then fitted to the view slice in front of it,
+// with the near plane clamped at 0 (0x140821BCB).
+inline constexpr PatchSpec kSunCascadeEye{
+    "shadows.sunCascadeEye", "F3 0F 5C D1 F3 0F 5C D8 F3 44 0F 5C CC F3 0F 11 55 04 F3 0F 11 5D 00 F3 44 0F 11 4D 08 E8",
+    13, 0x821914, 0};
 // Sun shadow setup (0x1407CC8C8): right after each cascade's fit returns (`inc r15d`); [rsi] = cascade light, r14 = view,
 // r15d = cascade index.
 inline constexpr PatchSpec kSunCascadeFitDone{
@@ -570,7 +577,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kKeyRemapFindConflict, kKeyRemapSetBinding,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kShadowSize, kSunAngles, kSunCascadeFit, kSunCascadeFitDone, kLightFade,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kShadowSize, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
