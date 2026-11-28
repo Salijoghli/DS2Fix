@@ -14,6 +14,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   real gameplay (gamestate: paused / loading / no HUD / WindowManager menu window / cutscene or NPC dialogue camera);
   the wheel and W / S scroll shop lists instead. Test: shop buy / sell with wheel and W / S, NPC dialogue,
   inventory, gear switching in normal play; check the `GameState:` lines in the log. (2026-11-28)
+  Shop scrolling confirmed, no crash; log shows the wheel ignored in the shop and world map. Normal gear switching
+  still to confirm.
 - [ ] **Book of the Dead cheat**: now grants only missing chapters from quest progress; user to confirm Vulgrim
   accepts chapter 4. Possible one-time cleanup of duplicate chapters (offered, not decided). (2026-11-28)
 
@@ -24,6 +26,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Bottom navigation-bar prompts (Space Accept, Esc Back, Enter Toggle Stats, Tab More Info, ...) clickable with
   the mouse in every menu (click = that key; the world map keeps ignoring clicks there). SH_NavigationBar is dumped.
   (2026-11-28)
+- [ ] World map: with the quest list open, mouse clicks on the list also drag / move the map behind it. Clicks
+  over the quest panel should only go to the panel. (2026-11-28)
 - [ ] Controller test (gear buttons, menu scrolling, XInput, Steam Input in background); afterwards remove the
   controller gear-button settings. (2026-11-28)
 - [ ] Per-modifier Instant / Wait setting when a modifier is also bound to an action (e.g. Alt = roll plus Alt

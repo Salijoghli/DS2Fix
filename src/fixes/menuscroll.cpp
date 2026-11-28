@@ -19,7 +19,7 @@
 // not in the world (main menu, no gameplay HUD), or a menu window is in front (merchant, Vulgrim, trainer, tome,
 // chronicle: these don't pause the game). Not cutscenes or NPC dialogue. Skipped where the wheel already does something: gameplay (gear switching), the world map
 // (zoom), the radial menu (stepping through items), the inventory item grid (user request: the presses moved the
-// grid while "More Info" was open), and the DS2Fix menu.
+// grid while "More Info" was open; the possessed weapon sacrifice list in it does scroll), and the DS2Fix menu.
 
 #include "fixes/menuscroll.h"
 
@@ -97,7 +97,9 @@ void StartPhase(double now) {
 
 bool MenuOpen() {
     if (input::Blocked() || radialmenu::Open() || worldmap::IsOpen() || keycombos::PromptOpen()) return false;
-    if (itemhelp::InventoryOpen()) return false;  // inventory grid: the wheel would move the grid under "More Info"
+    // Inventory grid: the wheel would move the grid under "More Info". Except the possessed weapon upgrade's
+    // sacrifice list, which has no other wheel use.
+    if (itemhelp::InventoryOpen()) return itemhelp::FeedListOpen();
     return gamestate::InMenu();
 }
 
