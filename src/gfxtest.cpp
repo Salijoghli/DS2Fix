@@ -14,9 +14,30 @@
 // looks like in this scene, and every threshold is set above it. If the restored frame doesn't match the baseline
 // (the camera drifted), the case is retried; only a repeated mismatch counts as "did not come back".
 //
-// Not an image check, and said so in the report (STATE-ONLY): settings whose effect needs a moving camera or a far
-// view (stable lights, draw distance) when nothing changed on screen, settings that need a restart (borderless,
-// shadow resolution: tools/gfxtest.ps1 -ShadowSweep relaunches once per resolution), and the always-on timing fix.
+// Effects that a still camera at the save's start spot doesn't show are made to show, never only state-checked:
+//   - Depth of field, heat haze and stable lights (still cases with the effect forced into the scene; base, value
+//     and restored frames all taken with the same forcing, so only the option differs):
+//       postfx::SetTestFocus puts everything in the DoF blur range, so the strength must sharpen / blur the frame
+//         (judged by the detail of the native crop going the right way);
+//       postfx::SetTestDistortion fills the distortion buffer with offset stripes, so the composite tears the picture
+//         wherever HeatHaze lets it run;
+//       lightfade::SetTestFadeAll fades every light out while StableLights is off, so the switch must visibly reach
+//         the light colour (the game's own fades may light nothing in view).
+//   - God rays (camera turn): camera::SetTestView turns the rendered view where the camera stands (Death and the
+//     game state don't move), in 6 degree steps all the way round, and once more tilted up for the sky. At every
+//     angle: frame, then each setting switched (and a control re-applied at the user's value), then the restored
+//     frame, each after a few frames' settling, so the turn's timing can't mix into the comparison. A setting passes
+//     when, at some angle, more blocks change than the control ever changes at any angle. The game's own light fades
+//     (with the darkening followed along the turn: sudden jumps between neighbouring angles are lights popping,
+//     gfxmetrics::CountPops) and natural heat haze are measured along the turn too and reported as notes.
+//   - Sun shadows: along the same turn, the frame at the game's FOV is compared with the middle of the user's wider
+//     frame (the same view); areas black only in the wide frame fail. The -ShadowSweep launches turn the view too,
+//     save every angle, and compare each resolution with the Game launch at the same angle (dark blocks that appear
+//     only with the override fail).
+//
+// Not an image check, and said so in the report (STATE-ONLY): draw distance when nothing changed on screen, settings
+// that need a restart (borderless, shadow resolution: tools/gfxtest.ps1 -ShadowSweep relaunches once per
+// resolution), and the always-on timing fix.
 
 #include "gfxtest.h"
 
@@ -37,6 +58,7 @@
 #include "settings.h"
 #include "timing.h"
 #include "fixes/borderless.h"
+#include "fixes/camera.h"
 #include "fixes/drawdistance.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -53,19 +75,26 @@ constexpr double kStartGameplaySec = 6.0;  // in gameplay this long before start
 constexpr double kSettleSec = 0.7;         // after a change, before capturing
 constexpr double kFpsSettleSec = 1.0;
 constexpr double kFpsMeasureSec = 3.0;
-constexpr double kTimeoutSec = 300.0;      // from the start of the run; aborts (settings restored) after this
+constexpr double kTimeoutSec = 420.0;      // from the start of the run; aborts (settings restored) after this
 constexpr int kMaxInterruptions = 5;
 constexpr int kMaxRetries = 2;             // per case, when the scene moved during it
 constexpr double kStillMaxSec = 25.0;      // wait at most this long for the camera to come to rest
 constexpr int kThumbWidth = 480;
 constexpr int kCropSize = 512;
+// Camera turn: frames to wait after turning the view and after switching a setting (the game, render and Present
+// threads run up to a couple of frames apart, so a change shows 2-3 frames later).
+constexpr int kTurnPoseFrames = 8;
+constexpr int kTurnSwitchFrames = 5;
+constexpr float kTurnStep = 6.0f;       // degrees between angles, level ring
+constexpr float kTurnSkyStep = 30.0f;   // tilted-up ring (god rays need the sun in view)
+constexpr float kTurnSkyPitch = 30.0f;
 
 std::wstring g_dir, g_flag, g_outDir;  // g_outDir: DS2Fix_gfxtest_captures (the flag file has the plain name)
 bool g_shadowsOnly = false;  // flag file says "shadows": only the shadow-map state (a -ShadowSweep launch)
 
 // ---- settings
 
-enum class Id { Control, DrawDistance, StableLights, FilmGrain, Sharpen, DepthOfField, Bloom, ColorGrading, GodRays, HeatHaze, MaxFps };
+enum class Id { Control, DrawDistance, StableLights, FilmGrain, Sharpen, DepthOfField, Bloom, ColorGrading, GodRays, HeatHaze, MaxFps, Fov, HudHide };
 
 struct Target {
     Id id;
@@ -77,6 +106,9 @@ struct Target {
 
 // Re-applies Bloom at the user's own value: nothing may change. Measures the scene's noise for the thresholds.
 const Target kControl = {Id::Control, L"PostFX", L"Bloom", {}, false};
+// Hides the HUD for one frame before the cases: whether the health portrait (where the sharpen check looks for HUD
+// sharpening) is on screen at all. The game fades the health HUD out after a while without fighting.
+const Target kHudHide = {Id::HudHide, L"HUD", L"HideAll", {1}, true};
 
 const Target kTargets[] = {
     {Id::FilmGrain, L"PostFX", L"FilmGrain", {100, 0}, false},
@@ -84,12 +116,45 @@ const Target kTargets[] = {
     {Id::DepthOfField, L"PostFX", L"DepthOfField", {0, 2}, false},
     {Id::Bloom, L"PostFX", L"Bloom", {0, 3}, false},
     {Id::ColorGrading, L"PostFX", L"ColorGrading", {0, 1}, true},
-    {Id::GodRays, L"PostFX", L"GodRays", {0, 1}, true},
-    {Id::HeatHaze, L"PostFX", L"HeatHaze", {0, 1}, true},
-    {Id::StableLights, L"Lighting", L"StableLights", {0, 1}, true},
+    {Id::HeatHaze, L"PostFX", L"HeatHaze", {0, 1}, true},  // with the distortion buffer filled (Forced)
+    {Id::StableLights, L"Lighting", L"StableLights", {0, 1}, true},  // with every light faded while off (Forced)
     {Id::DrawDistance, L"Graphics", L"DrawDistance", {0.5f, 3.0f}, false},
     {Id::MaxFps, L"FrameLimiter", L"MaxFps", {30, 45, 0}, false},
 };
+
+// Switched at every angle of the camera turn (the first value that isn't the user's). Heat haze here is the natural
+// one (whatever distorts in view), reported as a note: its verdict is the still case's.
+const Target kTurnTargets[] = {
+    {Id::StableLights, L"Lighting", L"StableLights", {0, 1}, true},
+    {Id::GodRays, L"PostFX", L"GodRays", {0, 1}, true},
+    {Id::HeatHaze, L"PostFX", L"HeatHaze", {0, 1}, true},
+    // Shadow check, not an FOV test: at every angle the frame at the game's FOV is compared with the middle of the
+    // user's wider frame (same view, gfxmetrics::CenterZoom). Black areas only in the wide frame mean the sun shadow
+    // cascades don't cover the widened view.
+    {Id::Fov, L"FOV", L"Scale", {1.0f}, false},
+};
+
+// Where the 3D scene is compared block by block, as fractions of the frame: inside the HUD (portrait and bars top
+// left, gear top right, minimap bottom right, souls bottom left at the default layout).
+constexpr float kSceneX0 = 0.08f, kSceneY0 = 0.18f, kSceneX1 = 0.78f, kSceneY1 = 0.84f;
+// Dark blocks (gfxmetrics::DarkBlocksPct) above this % at one angle: a shadow blacked out part of the scene.
+constexpr float kDarkFailPct = 4.0f;
+
+// Still cases that need the effect forced into the scene (postfx test overrides), on for base, value and restore.
+bool Forced(Id id) { return id == Id::DepthOfField || id == Id::HeatHaze || id == Id::StableLights; }
+
+void SetForced(Id id, bool on) {
+    if (id == Id::DepthOfField) fixes::postfx::SetTestFocus(on);
+    if (id == Id::HeatHaze) fixes::postfx::SetTestDistortion(on);
+    if (id == Id::StableLights) fixes::lightfade::SetTestFadeAll(on);
+}
+
+void ClearTestOverrides() {
+    fixes::postfx::SetTestFocus(false);
+    fixes::postfx::SetTestDistortion(false);
+    fixes::lightfade::SetTestFadeAll(false);
+    fixes::camera::SetTestView(false);
+}
 
 const settings::Setting* Find(const wchar_t* section, const wchar_t* key) {
     for (auto& s : settings::All())
@@ -275,13 +340,16 @@ StateResult CheckState(Id id, float v, const Snap& s0, const Snap& s1) {
             if (v > 0 && p.sharpenRuns == s0.pfx.sharpenRuns) r.ok = false;
             if (v == 0 && p.sharpenRuns != s0.pfx.sharpenRuns) r.ok = false;
             break;
-        case Id::DepthOfField:
+        case Id::DepthOfField: {
             r.text = ran(s0.pfx.dofHits, p.dofHits, "DoF");
-            r.ok &= Near(p.dof, v);
+            uint32_t forced = p.focusForced - s0.pfx.focusForced;
+            r.ok &= Near(p.dof, v) && forced > 0;
             r.inScene = p.lastGameMaxBlur > 0.001f;
-            std::snprintf(b, sizeof b, ", x%.2f applied, game MaxBlur %.3f", p.dof, p.lastGameMaxBlur);
+            std::snprintf(b, sizeof b, ", x%.2f applied, game MaxBlur %.3f (focus %.0f, ramp %.0f), test focus forced %u x", p.dof,
+                          p.lastGameMaxBlur, p.lastGameBlurStart, p.lastGameBlurRange, forced);
             r.text += b;
             break;
+        }
         case Id::Bloom:
             r.text = ran(s0.pfx.bloomHits, p.bloomHits, "bloom");
             r.ok &= Near(p.bloom, v);
@@ -303,27 +371,34 @@ StateResult CheckState(Id id, float v, const Snap& s0, const Snap& s1) {
             std::snprintf(b, sizeof b, ", %s applied, game god-ray bit set %u x", p.godRays ? "on" : "off", p.godRayGameOn - s0.pfx.godRayGameOn);
             r.text += b;
             break;
-        case Id::HeatHaze:
+        case Id::HeatHaze: {
             r.text = ran(s0.pfx.hazeHits, p.hazeHits, "distortion");
             r.ok &= p.heatHaze == (v != 0);
             r.inScene = p.hazeGameOn != s0.pfx.hazeGameOn;
-            std::snprintf(b, sizeof b, ", %s applied, game distortion bit set %u x", p.heatHaze ? "on" : "off", p.hazeGameOn - s0.pfx.hazeGameOn);
+            uint32_t filled = p.distortionFilled - s0.pfx.distortionFilled;
+            std::snprintf(b, sizeof b, ", %s applied, game drew distortion objects in %u frames", p.heatHaze ? "on" : "off",
+                          p.hazeGameOn - s0.pfx.hazeGameOn);
             r.text += b;
+            if (fixes::postfx::GetTestState().distortionFilled || filled) {
+                std::snprintf(b, sizeof b, ", test fill %u x (buffer format %d)", filled, p.distortionFormat);
+                r.text += b;
+            }
             break;
+        }
         case Id::StableLights: {
             uint32_t subs = s1.lf.submissions - s0.lf.submissions, faded = s1.lf.faded - s0.lf.faded;
             r.ok = s1.lf.hooked && s1.lf.enabled == (v != 0) && subs > 0;
             r.inScene = faded > 0;
-            std::snprintf(b, sizeof b, "stable lights %s applied, %u light submissions, game faded %u of them", s1.lf.enabled ? "on" : "off",
-                          subs, faded);
+            std::snprintf(b, sizeof b, "stable lights %s applied, %u light submissions, game faded %u of them (lowest x%.2f so far)",
+                          s1.lf.enabled ? "on" : "off", subs, faded, s1.lf.lowest);
             r.text = b;
             break;
         }
         case Id::DrawDistance: {
             const auto& d = s1.dd;
             uint32_t cull = d.cullHits - s0.dd.cullHits, lod = d.lodHits - s0.dd.lodHits;
-            r.ok = Near(d.scale, v) && (!d.fadeHooked || Near(d.fadeSeen, d.fadeBase * v, 0.01f)) && (!d.cullHooked || cull > 0) &&
-                   d.fadeHooked && d.cullHooked;
+            // The cull check only runs for objects near the cull distance, so 0 calls in a small room is normal.
+            r.ok = Near(d.scale, v) && (!d.fadeHooked || Near(d.fadeSeen, d.fadeBase * v, 0.01f)) && d.fadeHooked && d.cullHooked;
             r.inScene = false;  // whether anything sits at the fade / cull edge is unknown: an image change is a bonus
             std::snprintf(b, sizeof b, "x%.2f applied, engine fade modifier %.3f (game %.2f), cull check ran %u x, character LOD %u x%s",
                           d.scale, d.fadeSeen, d.fadeBase, cull, lod, d.fadeHooked && d.cullHooked ? "" : " (a hook is missing)");
@@ -333,6 +408,11 @@ StateResult CheckState(Id id, float v, const Snap& s0, const Snap& s1) {
         case Id::Control:
             r.ok = Near(p.bloom, v);
             r.text = "bloom re-applied at the user's value";
+            break;
+        case Id::Fov:
+            r.text = "FOV x" + Fmt(v) + " applied";
+            break;
+        case Id::HudHide:
             break;
         case Id::MaxFps:
             r.ok = Near(static_cast<float>(s1.cap), v < 15 && v > 0 ? 15 : v);
@@ -357,6 +437,8 @@ bool StateAtOriginal(Id id, float orig) {
         case Id::HeatHaze: return p.heatHaze == (orig != 0);
         case Id::StableLights: return fixes::lightfade::GetTestState().enabled == (orig != 0);
         case Id::DrawDistance: return Near(fixes::drawdistance::GetTestState().scale, std::clamp(orig, 0.5f, 3.0f));
+        case Id::Fov: return true;  // no module state to read; the shadow check compares pictures
+        case Id::HudHide: return true;
         case Id::MaxFps: {
             float want = orig <= 0 ? 0 : std::max(orig, 15.0f);
             return Near(static_cast<float>(fixes::framelimiter::GameplayCap()), want);
@@ -395,7 +477,7 @@ struct Case {
     std::string file;  // capture name
 };
 
-enum class Phase { WaitGameplay, Still, Baseline, Cases, Finish, Done };
+enum class Phase { WaitGameplay, Still, Baseline, HudProbe, Cases, Turn, Finish, Done };
 Phase g_phase = Phase::WaitGameplay;
 timing::Sustain g_gameplay;
 double g_lastPresent = 0, g_runStart = 0;
@@ -420,6 +502,56 @@ FrameStats g_baseFps;
 std::string g_abort;
 FILETIME g_iniTime{};
 ULONGLONG g_iniSize = 0;
+bool g_forcedOn = false;  // the current still case's forced effect (postfx test override) is on
+int g_framesLeft = 0;     // camera turn: frames to wait
+
+// ---- camera turn state
+
+struct Pose {
+    float yaw, pitch;
+    bool level;  // level ring: every turn variant; tilted ring: god rays (and the control) only
+};
+
+struct TurnVariant {
+    const Target* t;  // nullptr = control (Bloom re-applied at the user's value)
+    float value, original;
+    std::string name, file;
+    bool levelOnly = false;  // switched on the level ring only
+    // Results over the turn
+    bool stateOk = true;
+    std::string stateText;  // first failing state, else the last one
+    float best = 0;         // most blocks changed at one angle
+    Pose bestPose{};
+    Capture bestBase, bestValue, bestRest;
+    std::vector<float> blocks;     // per level-ring angle (also kept for the report line)
+    std::vector<float> darkening;  // per level-ring angle (stable lights)
+    uint32_t inScene = 0;          // angles where the game had the effect (god-ray bit, faded lights, distortion objects)
+    // FOV shadow check: dark blocks in the wide frame's middle vs the game-FOV frame, and the other way round (noise)
+    std::vector<float> dark, darkRev;
+    float worstDark = -1;
+    Pose worstPose{};
+    Image worstWide, worstGame;
+};
+
+std::vector<Pose> g_poses;
+std::vector<TurnVariant> g_turn;
+size_t g_pose = 0, g_variant = 0;
+Capture g_turnBase, g_turnPrevBase;
+std::vector<Capture> g_turnCaps;
+std::vector<std::pair<Snap, Snap>> g_turnSnaps;
+unsigned g_viewAppliedAtPose = 0;
+bool g_viewTurned = true;
+float g_turnMoved = 0;  // mean picture difference between neighbouring angles (the view really turned)
+int g_turnMovedN = 0;
+
+// Shadow sweep launches (flag "shadows"): the turn's frames at this resolution, saved as shadows_<res>_yaw<angle>,
+// and compared with the Game launch's (the sweep runs Game first) at the same angle.
+std::string g_shadowTag;
+std::vector<float> g_shadowDark, g_shadowDarkRev, g_shadowBlack;
+float g_shadowWorst = -1;
+Pose g_shadowWorstPose{};
+Image g_shadowWorstImg, g_shadowWorstRef;
+int g_shadowRefs = 0;
 
 bool IniStamp(FILETIME& t, ULONGLONG& size) {
     WIN32_FILE_ATTRIBUTE_DATA a;
@@ -427,6 +559,12 @@ bool IniStamp(FILETIME& t, ULONGLONG& size) {
     t = a.ftLastWriteTime;
     size = (static_cast<ULONGLONG>(a.nFileSizeHigh) << 32) | a.nFileSizeLow;
     return true;
+}
+
+void BuildPoses(bool levelOnly) {
+    for (float yaw = 0; yaw < 359.0f; yaw += kTurnStep) g_poses.push_back({yaw, 0.0f, true});
+    if (!levelOnly)
+        for (float yaw = 0; yaw < 359.0f; yaw += kTurnSkyStep) g_poses.push_back({yaw, kTurnSkyPitch, false});
 }
 
 void BuildCases() {
@@ -446,6 +584,29 @@ void BuildCases() {
             g_cases.push_back(std::move(c));
         }
     }
+
+    // Camera turn: the control, then the first non-user value of each turn setting.
+    {
+        float orig = Original(kControl);
+        TurnVariant v{&kControl, orig, orig, "Control (camera turn)", "turn_control"};
+        g_turn.push_back(std::move(v));
+    }
+    for (auto& t : kTurnTargets) {
+        if (!Find(t.section, t.key)) continue;
+        float orig = Original(t);
+        for (float val : t.values) {
+            if (Near(val, orig)) continue;
+            TurnVariant v{&t, val, orig, Narrow(t.section) + "." + Narrow(t.key) + " = " + Fmt(val) + " (camera turn)", {}};
+            char f[96];
+            std::snprintf(f, sizeof f, "%02d_%s_%s_turn", n++, Narrow(t.key).c_str(), Fmt(val).c_str());
+            v.file = f;
+            v.levelOnly = t.id != Id::GodRays;
+            if (t.id == Id::Fov && std::fabs(orig - 1.0f) < 0.05f) continue;  // the game's FOV already: nothing to compare
+            g_turn.push_back(std::move(v));
+            break;
+        }
+    }
+    BuildPoses(false);
 }
 
 float HfChange(const Capture& a, const Capture& b) {
@@ -463,6 +624,13 @@ struct ImageResult {
 // Changed blocks % a real effect has to reach: above the control case. Calibrated on a still scene: no-change cases
 // give 0-0.4%, bloom halos 1.5-2%, colour grading off ~85%.
 float BlockNeed() { return std::max(0.6f, g_controlBlocks * 1.5f + 0.4f); }
+// The same at 8x8 blocks, for bloom: in a dark scene its halos are a few small spots that fill no 16x16 block.
+float g_controlBlocks8 = 0;
+float BlockNeed8() { return std::max(0.6f, g_controlBlocks8 * 1.5f + 0.4f); }
+
+bool g_dofSharper = false;  // the DoF case being judged lowers the strength (expects more detail)
+bool g_hudPresent = true;   // the health portrait is where the sharpen check looks (HUD probe)
+float g_hudProbeDiff = 0;
 
 float HudHfChange(const Capture& a, const Capture& b) {
     float ha = HighFreq(a.hud), hb = HighFreq(b.hud);
@@ -489,6 +657,23 @@ ImageResult CompareImages(Id id, const Capture& base, const Capture& cap, const 
     if (id == Id::FilmGrain || id == Id::Sharpen) {
         r.visible = std::fabs(hv) > std::max(0.08f, g_hfNoise * 3);
         r.restored = r.restored && std::fabs(hr) <= std::max(0.05f, g_hfNoise * 2 + 0.03f);
+    } else if (id == Id::DepthOfField) {
+        // With the forced focus everything is in the blur range: a lower strength must sharpen the frame, a higher one
+        // blur it. Judged on the detail of the native crop: blur hardly moves block averages, least in a dark scene.
+        r.visible = std::fabs(hv) > std::max(0.15f, g_hfNoise * 3) && (hv > 0) == g_dofSharper;
+    } else if (id == Id::Bloom) {
+        float blocks8 = BlockChangePct(base.thumb, cap.thumb, rest.thumb, 8);
+        char t[96];
+        std::snprintf(t, sizeof t, "; 8px blocks %.1f%% (need %.2f%%)", blocks8, BlockNeed8());
+        r.text += t;
+        r.visible = blocks >= BlockNeed() || blocks8 >= BlockNeed8();
+    } else if (id == Id::HeatHaze) {
+        // The filled buffer shifts the picture by a few pixels: plain in the native crop, faint in the thumbnail.
+        Diff cv = Compare(base.crop, cap.crop), cr = Compare(base.crop, rest.crop);
+        char t[160];
+        std::snprintf(t, sizeof t, "; native crop diff %.2f (restored %.2f)", cv.meanAbs, cr.meanAbs);
+        r.text += t;
+        r.visible = blocks >= BlockNeed() || (cv.valid && cv.meanAbs > std::max(1.5f, cr.meanAbs * 3));
     } else {
         r.visible = blocks >= BlockNeed();
     }
@@ -500,6 +685,11 @@ bool Evaluate(const Case& c, const Capture& rest) {
     Id id = c.t->id;
     StateResult st = CheckState(id, c.value, g_s0, g_s1);
     bool back = StateAtOriginal(id, c.original);
+    g_dofSharper = c.value < c.original;
+    if (id == Id::HeatHaze && g_s1.pfx.distortionFilled == g_s0.pfx.distortionFilled) {
+        st.ok = false;
+        st.text += "; the test fill of the distortion buffer never ran (postfx.distortionClear hook missing?)";
+    }
     if (!g_value.ok() || !rest.ok()) {
         Report("FAIL", c.name, "capture: " + (g_value.ok() ? rest.error : g_value.error) + "; state: " + st.text);
         return true;
@@ -513,6 +703,7 @@ bool Evaluate(const Case& c, const Capture& rest) {
     if (id == Id::Control) {
         float blocks = BlockChangePct(g_base.thumb, g_value.thumb, rest.thumb);
         g_controlBlocks = im.restored ? blocks : 0;
+        g_controlBlocks8 = im.restored ? BlockChangePct(g_base.thumb, g_value.thumb, rest.thumb, 8) : 0;
         SaveBmp(g_value.thumb, c.file);
         bool quiet = im.restored && blocks < 1.0f;
         Report(st.ok && quiet ? "PASS" : "WARN", c.name,
@@ -521,7 +712,8 @@ bool Evaluate(const Case& c, const Capture& rest) {
     }
     std::string text = im.text + "; state: " + st.text + (back ? "" : "; module NOT back at the user's value");
     SaveBmp(g_value.thumb, c.file);
-    if (id == Id::FilmGrain || id == Id::Sharpen) SaveBmp(g_value.crop, c.file + "_crop");
+    if (id == Id::FilmGrain || id == Id::Sharpen || id == Id::DepthOfField) SaveBmp(g_value.crop, c.file + "_crop");
+    if (id == Id::DepthOfField) SaveBmp(g_base.crop, c.file + "_a_base_crop");
     if (id == Id::Sharpen) {
         SaveBmp(g_base.hud, c.file + "_hud_a_base");
         SaveBmp(g_value.hud, c.file + "_hud_b_value");
@@ -532,15 +724,17 @@ bool Evaluate(const Case& c, const Capture& rest) {
     const char* status;
     if (!st.ok || !back) status = "FAIL";
     else if (!im.restored) status = "FAIL", text += "; picture did not return to the baseline";
-    else if (im.visible) status = "PASS";
-    else if (id == Id::FilmGrain || id == Id::Sharpen) status = "FAIL", text += "; no visible change";
-    else if (id == Id::StableLights || id == Id::DrawDistance) status = "STATE-ONLY", text += "; no visible change from a still camera";
+    else if (im.visible) status = "PASS", text += !Forced(id)                ? ""
+                                                 : id == Id::DepthOfField ? "; with the test focus (everything in the blur range)"
+                                                 : id == Id::HeatHaze     ? "; with the distortion buffer filled by the test"
+                                                                          : "; with every light faded out while the fix is off";
+    // The forced cases put the effect into every scene: no change there means the option doesn't reach the picture.
+    else if (id == Id::FilmGrain || id == Id::Sharpen || Forced(id)) {
+        status = "FAIL";
+        text += id == Id::DepthOfField ? "; no (or the wrong) change with everything in the blur range" : "; no visible change";
+    }
+    else if (id == Id::DrawDistance) status = "STATE-ONLY", text += "; no visible change from a still camera";
     else if (!st.inScene) status = "STATE-ONLY", text += "; effect not in this scene";
-    // The game sets these bits from its config every frame; whether anything in view is in the blur range, casts
-    // light shafts or distorts is unknown, so no change here doesn't mean the option is broken.
-    else if (id == Id::DepthOfField) status = "STATE-ONLY", text += "; the DoF pass runs with the new strength, but nothing in view is blurred";
-    else if (id == Id::GodRays) status = "STATE-ONLY", text += "; the ray pass is switched, but nothing in view casts light shafts";
-    else if (id == Id::HeatHaze) status = "STATE-ONLY", text += "; the distortion pass is switched, but nothing in view distorts";
     else status = "WARN", text += "; effect active in the scene but no visible change";
     if (id == Id::Sharpen && st.ok) {
         // Sharpening belongs before the HUD: the HUD corner's detail must stay where it was.
@@ -549,9 +743,11 @@ bool Evaluate(const Case& c, const Capture& rest) {
         std::snprintf(h, sizeof h, "; HUD corner detail %+.1f%% (restored %+.1f%%)", hud * 100, hudRest * 100);
         text += h;
         // Only where the portrait is where we look: default health layout, 16:9.
-        bool hudChecked = config::GetFloat(L"HUDLayout", L"HealthX", 0) == 0 && config::GetFloat(L"HUDLayout", L"HealthY", 0) == 0 &&
-                          config::GetFloat(L"HUDLayout", L"HealthScale", 100) == 100 && g_value.thumb.w * 9 == g_value.thumb.h * 16;
-        if (!hudChecked) text += " (not judged: HUD layout or aspect ratio not the default)";
+        bool layout = config::GetFloat(L"HUDLayout", L"HealthX", 0) == 0 && config::GetFloat(L"HUDLayout", L"HealthY", 0) == 0 &&
+                      config::GetFloat(L"HUDLayout", L"HealthScale", 100) == 100 && g_value.thumb.w * 9 == g_value.thumb.h * 16;
+        bool hudChecked = layout && g_hudPresent;
+        if (!layout) text += " (not judged: HUD layout or aspect ratio not the default)";
+        else if (!g_hudPresent) text += " (not judged: the health portrait isn't on screen, the 3D scene shows there)";
         bool hudSharpened = hudChecked && std::fabs(hud) > std::max(0.10f, std::fabs(hudRest) * 3);
         if (!fixes::postfx::GetTestState().sharpenBeforeHud || hudSharpened) {
             text += "; the HUD is sharpened too (sharpening ran at Present, see the PostFX lines in DS2Fix.log)";
@@ -581,6 +777,169 @@ void EvaluateFps(const Case& c) {
         // Uncapped: the frame rate must be free to go above the caps tested before.
         if (f.meanFps > 50) Report("PASS", c.name, std::string(b) + "; runs above the tested caps");
         else Report("STATE-ONLY", c.name, std::string(b) + "; the game can't run much faster here (GPU or vsync)");
+    }
+}
+
+// ---- camera turn
+
+bool RunsAt(const TurnVariant& v, const Pose& p) { return p.level || !v.levelOnly; }
+
+// All captures of one angle are in: base (g_turnBase), one per variant switched here (g_turnCaps), and `rest`.
+void EvaluatePose(const Capture& rest, const Capture& prevBase) {
+    const Pose& p = g_poses[g_pose];
+    if (p.level && prevBase.ok() && g_turnBase.ok() && g_pose > 0 && g_poses[g_pose - 1].level) {
+        g_turnMoved += Compare(prevBase.thumb, g_turnBase.thumb).meanAbs;
+        ++g_turnMovedN;
+    }
+    size_t k = 0;
+    for (auto& v : g_turn) {
+        if (!RunsAt(v, p)) continue;
+        if (k >= g_turnCaps.size()) break;
+        const Capture& cap = g_turnCaps[k];
+        const Snap& s0 = g_turnSnaps[k].first;
+        const Snap& s1 = g_turnSnaps[k].second;
+        ++k;
+        StateResult st = CheckState(v.t->id, v.value, s0, s1);
+        if (v.stateOk) v.stateText = st.text;
+        if (!st.ok) v.stateOk = false;
+        if (st.inScene) ++v.inScene;
+        if (!cap.ok() || !rest.ok() || !g_turnBase.ok()) {
+            v.stateOk = false;
+            v.stateText = "capture failed: " + (cap.ok() ? rest.error : cap.error);
+            continue;
+        }
+        if (v.t->id == Id::Fov) {
+            // The wide frame's middle against the game-FOV frame; both directions, the reverse is the noise.
+            Image wide = CenterZoom(g_turnBase.thumb, v.original);
+            float d = DarkBlocksPct(cap.thumb, wide, kSceneX0, kSceneY0, kSceneX1, kSceneY1);
+            float rev = DarkBlocksPct(wide, cap.thumb, kSceneX0, kSceneY0, kSceneX1, kSceneY1);
+            v.dark.push_back(d);
+            v.darkRev.push_back(rev);
+            if (d > v.worstDark) {
+                v.worstDark = d;
+                v.worstPose = p;
+                v.worstWide = std::move(wide);
+                v.worstGame = cap.thumb;
+            }
+            continue;
+        }
+        float blocks = BlockChangePct(g_turnBase.thumb, cap.thumb, rest.thumb);
+        if (p.level) {
+            v.blocks.push_back(blocks);
+            v.darkening.push_back(Darkening(g_turnBase.thumb, cap.thumb, rest.thumb));
+        }
+        if (blocks > v.best || v.bestBase.thumb.empty()) {
+            v.best = blocks;
+            v.bestPose = p;
+            v.bestBase = g_turnBase;
+            v.bestValue = cap;
+            v.bestRest = rest;
+        }
+    }
+}
+
+std::string Series(const std::vector<float>& s) {
+    std::string o;
+    char b[16];
+    for (float v : s) {
+        std::snprintf(b, sizeof b, "%s%.1f", o.empty() ? "" : " ", v);
+        o += b;
+    }
+    return o;
+}
+
+// FOV shadow check (see kTurnTargets).
+void ReportFovShadows(const TurnVariant& v, bool turned) {
+    float worstRev = v.darkRev.empty() ? 0 : *std::max_element(v.darkRev.begin(), v.darkRev.end());
+    float need = std::max(kDarkFailPct, worstRev * 2 + 1.0f);
+    char b[400];
+    std::snprintf(b, sizeof b,
+                  "shadows at FOV x%s vs the game's FOV (middle of the wide frame, same view): up to %.1f%% of the scene's blocks "
+                  "black only in the wide frame (yaw %.0f; fail above %.1f%%), the other way round up to %.1f%%; per level angle: ",
+                  Fmt(v.original).c_str(), std::max(0.0f, v.worstDark), v.worstPose.yaw, need, worstRev);
+    std::string text = b + Series(v.dark) + "; state: " + v.stateText;
+    bool bad = v.worstDark > need;
+    if (bad || v.worstDark >= 1.0f) {
+        char yaw[48];
+        std::snprintf(yaw, sizeof yaw, "_yaw%03.0f", v.worstPose.yaw);
+        SaveBmp(v.worstWide, v.file + yaw + "_wide_middle");
+        SaveBmp(v.worstGame, v.file + yaw + "_game_fov");
+    }
+    const char* status = "PASS";
+    if (!v.stateOk) status = "FAIL";
+    else if (!turned) status = "FAIL", text += "; the view did not turn, nothing judged";
+    else if (bad) status = "FAIL", text += "; the sun shadows black out parts of the widened view (cascades fitted to the game's FOV?)";
+    Report(status, "Shadows at FOV x" + Fmt(v.original) + " (camera turn)", text);
+}
+
+void ReportTurn() {
+    if (g_turn.empty()) return;
+    const TurnVariant& control = g_turn[0];
+    Pops controlPops = CountPops(control.darkening, 1e9f);
+    float need = std::max(BlockNeed(), control.best * 1.5f + 0.4f);
+    float moved = g_turnMovedN ? g_turnMoved / g_turnMovedN : 0;
+    char b[512];
+    std::snprintf(b, sizeof b,
+                  "camera turn: %zu angles (%.0f deg steps level, %.0f deg tilted up %.0f deg), picture diff between neighbouring "
+                  "angles %.1f (still noise %.2f), view turn %s",
+                  g_poses.size(), kTurnStep, kTurnSkyStep, kTurnSkyPitch, moved, g_noise, g_viewTurned ? "applied" : "NOT applied");
+    Note(b);
+    bool turned = g_viewTurned && moved > std::max(4.0f, g_noise * 3);
+    std::snprintf(b, sizeof b, "most blocks changed at one angle %.1f%% (yaw %.0f, pitch %.0f), darkening jumps up to %.2f; per level angle: ",
+                  control.best, control.bestPose.yaw, control.bestPose.pitch, controlPops.maxJump);
+    Report(control.stateOk && turned ? "PASS" : "WARN", control.name,
+           std::string(b) + Series(control.blocks) + "; state: " + control.stateText + (turned ? "" : "; the view did not turn"));
+    // Light pops: a jump in the darkening clearly above what the control shows between neighbouring angles.
+    float jump = std::max(0.25f, controlPops.maxJump * 2 + 0.1f);
+
+    for (size_t i = 1; i < g_turn.size(); ++i) {
+        const TurnVariant& v = g_turn[i];
+        Id id = v.t->id;
+        if (id == Id::Fov) {
+            ReportFovShadows(v, turned);
+            continue;
+        }
+        std::snprintf(b, sizeof b, "image: most blocks changed at one angle %.1f%% (need %.2f%%) at yaw %.0f, pitch %.0f; per level angle: ",
+                      v.best, need, v.bestPose.yaw, v.bestPose.pitch);
+        std::string text = b + Series(v.blocks);
+        if (id == Id::StableLights && v.value < v.original) {
+            Pops pops = CountPops(v.darkening, jump);
+            float most = v.darkening.empty() ? 0 : *std::max_element(v.darkening.begin(), v.darkening.end());
+            std::snprintf(b, sizeof b,
+                          "; without the fix the frame is darker by up to %.2f (mean luma per block), %d sudden jump(s) between "
+                          "neighbouring angles (up to %.2f, threshold %.2f from the control's %.2f); darkening per level angle: ",
+                          most, pops.count, pops.maxJump, jump, controlPops.maxJump);
+            text += b + Series(v.darkening);
+        }
+        std::snprintf(b, sizeof b, "; game had the effect at %u of %zu angles", v.inScene,
+                      v.levelOnly ? static_cast<size_t>(std::count_if(g_poses.begin(), g_poses.end(), [](const Pose& p) { return p.level; }))
+                                  : g_poses.size());
+        text += b;
+        text += "; state: " + v.stateText;
+        bool visible = v.best >= need;
+        if (visible) {
+            char yaw[48];
+            std::snprintf(yaw, sizeof yaw, "_yaw%03.0f_pitch%02.0f", v.bestPose.yaw, v.bestPose.pitch);
+            SaveBmp(v.bestBase.thumb, v.file + yaw + "_a_base");
+            SaveBmp(v.bestValue.thumb, v.file + yaw);
+            SaveBmp(v.bestRest.thumb, v.file + yaw + "_c_restored");
+        }
+        // Natural haze and the game's own light fades: informational, the verdicts are the forced still cases.
+        if (id == Id::HeatHaze || id == Id::StableLights) {
+            Note(std::string(id == Id::HeatHaze ? "heat haze" : "stable lights (the game's own fades)") +
+                 " along the turn (not counted): " + text + (visible ? "; visible" : "; not visible"));
+            continue;
+        }
+        const char* status;
+        if (!v.stateOk) status = "FAIL";
+        else if (!turned) status = "FAIL", text += "; the view did not turn, nothing judged";
+        else if (visible) status = "PASS";
+        else if (id == Id::StableLights && v.inScene == 0) status = "STATE-ONLY", text += "; the game faded no light at any angle";
+        else if (id == Id::StableLights && fixes::lightfade::GetTestState().lowest > 0.8f)
+            status = "STATE-ONLY", text += "; the game's fades here are too slight to see (no light below x0.8)";
+        else if (id == Id::StableLights) status = "WARN", text += "; the game faded lights but the picture didn't change";
+        else status = "WARN", text += "; no light shafts at any angle (sun never in view?)";
+        Report(status, v.name, text);
     }
 }
 
@@ -669,15 +1028,19 @@ void WriteReport() {
     text +=
         "PASS = the picture (or frame rate) changed as expected and came back; STATE-ONLY = only the module state could be\n"
         "checked (effect not visible from a still camera, not in this scene, or restart-only); WARN = state fine and the effect\n"
-        "is in the scene, but no visible change. Captures: DS2Fix_gfxtest_captures\\*.bmp (00_baseline = before any change).\n\n";
+        "is in the scene, but no visible change. \"(camera turn)\" = judged while the view turns all the way round where the\n"
+        "camera stands. Captures: DS2Fix_gfxtest_captures\\*.bmp (00_baseline = before any change).\n\n";
     for (auto& l : g_report) text += l + "\n";
     std::ofstream(g_dir + L"DS2Fix_gfxtest.txt", std::ios::binary) << text;
 }
 
 void Finish() {
+    ClearTestOverrides();
     bool restored = RestoreAll();
     bool allBack = true;
     for (auto& t : kTargets)
+        if (Find(t.section, t.key)) allBack &= StateAtOriginal(t.id, Original(t));
+    for (auto& t : kTurnTargets)
         if (Find(t.section, t.key)) allBack &= StateAtOriginal(t.id, Original(t));
     FILETIME ft{};
     ULONGLONG size = 0;
@@ -707,18 +1070,141 @@ void Start() {
     }
     IniStamp(g_iniTime, g_iniSize);
     if (!g_shadowsOnly) BuildCases();
+    else BuildPoses(true);
     logger::Info("GfxTest: start, {} value(s) to test{}", g_cases.size(), g_shadowsOnly ? " (shadow map state only)" : "");
 }
 
 // Gameplay time: waits only count while the player is in gameplay. A menu, pause or cutscene mid-case interrupts it.
+bool Interrupt() {
+    if (fixes::gamestate::InGameplay()) return false;
+    if (!g_interrupted) g_gameplay.Reset();
+    g_interrupted = true;
+    // A cutscene or menu must not get a turned view or a forced effect.
+    ClearTestOverrides();
+    g_forcedOn = false;
+    return true;
+}
+
 bool Wait(double dt) {
-    if (!fixes::gamestate::InGameplay()) {
-        if (!g_interrupted) g_gameplay.Reset();
-        g_interrupted = true;
-        return false;
-    }
+    if (Interrupt()) return false;
     g_waitLeft -= dt;
     return g_waitLeft <= 0;
+}
+
+// Camera turn: waits count frames (the turn and the switches show a fixed number of frames later).
+bool WaitFrames() {
+    if (Interrupt()) return false;
+    return --g_framesLeft <= 0;
+}
+
+// Camera turn: switch the next variant that runs at this angle, or go on to the restored frame.
+void NextVariant() {
+    const Pose& p = g_poses[g_pose];
+    while (g_variant < g_turn.size() && !RunsAt(g_turn[g_variant], p)) ++g_variant;
+    g_framesLeft = kTurnSwitchFrames;
+    if (g_variant >= g_turn.size()) {
+        g_sub = 3;
+        return;
+    }
+    const TurnVariant& v = g_turn[g_variant];
+    g_turnSnaps.push_back({TakeSnap(), {}});
+    if (!Apply(*v.t, v.value)) {
+        Report("FAIL", v.name, "exception while applying the value");
+        g_abort = "exception in " + v.name;
+        g_phase = Phase::Finish;
+        return;
+    }
+    g_sub = 2;
+}
+
+Phase AfterCases() {
+    if (g_poses.empty()) return Phase::Finish;
+    return g_shadowsOnly || g_turn.size() >= 2 ? Phase::Turn : Phase::Finish;
+}
+
+// % of the scene's blocks that are close to pitch black (mean luma below 8).
+float BlackPct(const Image& img) {
+    if (img.empty()) return 0;
+    auto l = BlockLuma(img);
+    int bw = img.w / 16, bh = img.h / 16, in = 0, black = 0;
+    for (int by = 0; by < bh; ++by)
+        for (int bx = 0; bx < bw; ++bx) {
+            if (bx * 16 < kSceneX0 * img.w || (bx + 1) * 16 > kSceneX1 * img.w || by * 16 < kSceneY0 * img.h ||
+                (by + 1) * 16 > kSceneY1 * img.h)
+                continue;
+            ++in;
+            if (l[static_cast<size_t>(by) * bw + bx] < 8.0f) ++black;
+        }
+    return in ? 100.0f * black / in : 0;
+}
+
+std::string ShadowFile(const std::string& tag, float yaw) {
+    char f[64];
+    std::snprintf(f, sizeof f, "shadows_%s_yaw%03.0f", tag.c_str(), yaw);
+    return f;
+}
+
+bool LoadBmp(const std::string& name, Image& out) {
+    std::ifstream f(g_outDir + std::wstring(name.begin(), name.end()) + L".bmp", std::ios::binary);
+    if (!f) return false;
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    return DecodeBmp(bytes, out);
+}
+
+// Shadow sweep: one angle's frame.
+void ShadowPose(const Capture& c) {
+    const Pose& p = g_poses[g_pose];
+    if (g_shadowTag.empty()) {
+        int size = fixes::shadows::GetTestState().configured;
+        g_shadowTag = size ? std::to_string(size) : "Game";
+    }
+    if (!c.ok()) return;
+    SaveBmp(c.thumb, ShadowFile(g_shadowTag, p.yaw));
+    g_shadowBlack.push_back(BlackPct(c.thumb));
+    if (g_shadowTag == "Game") return;
+    Image ref;
+    if (!LoadBmp(ShadowFile("Game", p.yaw), ref) || ref.w != c.thumb.w || ref.h != c.thumb.h) return;
+    ++g_shadowRefs;
+    float d = DarkBlocksPct(ref, c.thumb, kSceneX0, kSceneY0, kSceneX1, kSceneY1);
+    g_shadowDark.push_back(d);
+    g_shadowDarkRev.push_back(DarkBlocksPct(c.thumb, ref, kSceneX0, kSceneY0, kSceneX1, kSceneY1));
+    if (d > g_shadowWorst) {
+        g_shadowWorst = d;
+        g_shadowWorstPose = p;
+        g_shadowWorstImg = c.thumb;
+        g_shadowWorstRef = std::move(ref);
+    }
+}
+
+void ReportShadowTurn() {
+    float black = g_shadowBlack.empty() ? 0 : *std::max_element(g_shadowBlack.begin(), g_shadowBlack.end());
+    char b[400];
+    std::snprintf(b, sizeof b, "%zu angles; near-black blocks per angle (scene area, %% ): ", g_poses.size());
+    std::string blackText = b + Series(g_shadowBlack);
+    if (g_shadowTag == "Game") {
+        std::snprintf(b, sizeof b, "reference for the other resolutions saved; most near-black %.1f%%; ", black);
+        Report("STATE-ONLY", "Shadows.Resolution Game (camera turn)", b + blackText);
+        return;
+    }
+    std::string name = "Shadows.Resolution " + g_shadowTag + " (camera turn)";
+    if (!g_shadowRefs) {
+        Report("WARN", name, "no Game frames to compare with (the sweep launches Game first); " + blackText);
+        return;
+    }
+    float rev = *std::max_element(g_shadowDarkRev.begin(), g_shadowDarkRev.end());
+    float need = std::max(kDarkFailPct, rev * 2 + 1.0f);
+    std::snprintf(b, sizeof b,
+                  "vs Game at the same angle (%d angles): up to %.1f%% of the scene's blocks black only here (yaw %.0f; fail above "
+                  "%.1f%%), the other way round up to %.1f%%; per angle: ",
+                  g_shadowRefs, std::max(0.0f, g_shadowWorst), g_shadowWorstPose.yaw, need, rev);
+    std::string text = b + Series(g_shadowDark) + "; " + blackText;
+    bool bad = g_shadowWorst > need;
+    if (bad || g_shadowWorst >= 1.0f) {
+        SaveBmp(g_shadowWorstImg, ShadowFile(g_shadowTag, g_shadowWorstPose.yaw) + "_worst");
+        SaveBmp(g_shadowWorstRef, ShadowFile("Game", g_shadowWorstPose.yaw) + "_ref_for_" + g_shadowTag);
+    }
+    if (bad) text += "; large areas go black with this resolution that are lit at the game's";
+    Report(bad ? "FAIL" : "PASS", name, text);
 }
 
 void Tick(IDirect3DDevice9* dev) {
@@ -739,7 +1225,7 @@ void Tick(IDirect3DDevice9* dev) {
     }
     if (g_phase == Phase::Done) return;
     if (g_phase != Phase::Finish && now - g_runStart > kTimeoutSec) {
-        g_abort = "took longer than 300 s";
+        g_abort = "took longer than " + std::to_string(static_cast<int>(kTimeoutSec)) + " s";
         g_phase = Phase::Finish;
     }
 
@@ -756,8 +1242,11 @@ void Tick(IDirect3DDevice9* dev) {
             g_abort = "gameplay interrupted too often (menus, pause or cutscenes)";
             g_phase = Phase::Finish;
         } else {
+            ClearTestOverrides();
+            g_forcedOn = false;
             RestoreAll();
             Note("interrupted (not in gameplay: " + std::string(fixes::gamestate::Reason()) + "), case restarted");
+            if (g_phase == Phase::HudProbe) g_sub = 0;
             g_base = Grab(dev);
             g_sub = 0;
         }
@@ -827,7 +1316,7 @@ void Tick(IDirect3DDevice9* dev) {
                 if (g_baseStable < 60.0f) Note("less than 60% of the picture is still: image verdicts are less reliable");
             }
             StateChecks(dev);
-            g_phase = g_cases.empty() ? Phase::Finish : Phase::Cases;
+            g_phase = g_cases.empty() ? AfterCases() : Phase::HudProbe;
             g_case = 0;
             g_sub = 0;
             return;
@@ -837,6 +1326,14 @@ void Tick(IDirect3DDevice9* dev) {
             bool fps = c.t->id == Id::MaxFps;
             switch (g_sub) {
                 case 0:
+                    if (Forced(c.t->id) && !g_forcedOn) {
+                        // The effect forced into the scene first, then a fresh baseline with it.
+                        SetForced(c.t->id, true);
+                        g_forcedOn = true;
+                        g_waitLeft = kSettleSec;
+                        g_sub = 6;
+                        return;
+                    }
                     g_s0 = TakeSnap();
                     if (!Apply(*c.t, c.value)) {
                         Report("FAIL", c.name, "exception while applying the value");
@@ -876,6 +1373,13 @@ void Tick(IDirect3DDevice9* dev) {
                     bool done = Evaluate(c, rest);
                     if (rest.ok()) g_base = std::move(rest);  // the restored frame is the next (or repeated) case's baseline
                     g_sub = done ? 5 : 0;
+                    // Forcing ends after the last case of its setting: settle without it and take a fresh baseline.
+                    if (done && g_forcedOn && (g_case + 1 >= g_cases.size() || g_cases[g_case + 1].t->id != c.t->id)) {
+                        SetForced(c.t->id, false);
+                        g_forcedOn = false;
+                        g_waitLeft = kSettleSec;
+                        g_sub = 7;
+                    }
                     return;
                 }
                 case 4:  // settle after a frame-rate case before the next capture
@@ -883,10 +1387,104 @@ void Tick(IDirect3DDevice9* dev) {
                     g_base = Grab(dev);
                     g_sub = 5;
                     return;
+                case 6:  // forced effect on: baseline with it
+                    if (!Wait(dt)) return;
+                    g_base = Grab(dev);
+                    g_sub = 0;
+                    return;
+                case 7:  // forced effect off again: baseline without it
+                    if (!Wait(dt)) return;
+                    g_base = Grab(dev);
+                    g_sub = 5;
+                    return;
                 default:
                     g_sub = 0;
                     g_attempt = 0;
-                    if (++g_case >= g_cases.size()) g_phase = Phase::Finish;
+                    if (++g_case >= g_cases.size()) g_phase = AfterCases();
+                    return;
+            }
+        }
+        case Phase::HudProbe:
+            switch (g_sub) {
+                case 0:
+                    Apply(kHudHide, 1);
+                    g_waitLeft = kSettleSec;
+                    g_sub = 1;
+                    return;
+                case 1: {
+                    if (!Wait(dt)) return;
+                    Capture hidden = Grab(dev);
+                    RestoreAll();
+                    Diff d = Compare(g_base.hud, hidden.hud);
+                    g_hudProbeDiff = d.meanAbs;
+                    g_hudPresent = d.valid && d.meanAbs > 4.0f;
+                    char t[160];
+                    std::snprintf(t, sizeof t, "HUD probe: health portrait %s (patch diff %.1f with the HUD hidden)",
+                                  g_hudPresent ? "on screen" : "NOT on screen", g_hudProbeDiff);
+                    Note(t);
+                    g_waitLeft = kSettleSec;
+                    g_sub = 2;
+                    return;
+                }
+                default:
+                    if (!Wait(dt)) return;
+                    g_base = Grab(dev);
+                    g_sub = 0;
+                    g_phase = Phase::Cases;
+                    return;
+            }
+        case Phase::Turn: {
+            switch (g_sub) {
+                case 0:  // turn the view to this angle
+                    if (g_pose == 0 && g_turnCaps.empty()) logger::Info("GfxTest: camera turn, {} angles", g_poses.size());
+                    fixes::camera::SetTestView(true, g_poses[g_pose].yaw, g_poses[g_pose].pitch);
+                    g_viewAppliedAtPose = fixes::camera::TestViewApplied();
+                    g_framesLeft = kTurnPoseFrames;
+                    g_variant = 0;
+                    g_turnCaps.clear();
+                    g_turnSnaps.clear();
+                    g_sub = 1;
+                    return;
+                case 1:  // settled: base frame, then the first switch
+                    if (!WaitFrames()) return;
+                    if (fixes::camera::TestViewApplied() == g_viewAppliedAtPose) g_viewTurned = false;
+                    g_turnBase = Grab(dev);
+                    if (g_shadowsOnly) {  // sweep launch: only this frame per angle
+                        ShadowPose(g_turnBase);
+                        g_sub = 0;
+                        if (++g_pose >= g_poses.size()) {
+                            fixes::camera::SetTestView(false);
+                            ReportShadowTurn();
+                            if (!g_viewTurned) Report("FAIL", "Camera turn", "the view did not turn");
+                            g_phase = Phase::Finish;
+                        }
+                        return;
+                    }
+                    NextVariant();
+                    return;
+                case 2:  // a variant has settled: capture, restore, next
+                    if (!WaitFrames()) return;
+                    g_turnCaps.push_back(Grab(dev));
+                    g_turnSnaps.back().second = TakeSnap();
+                    RestoreAll();
+                    ++g_variant;
+                    NextVariant();
+                    return;
+                case 3: {  // restored frame; evaluate this angle
+                    if (!WaitFrames()) return;
+                    Capture rest = Grab(dev);
+                    EvaluatePose(rest, g_turnPrevBase);
+                    g_turnPrevBase = g_turnBase;  // for "did the view move" at the next angle
+                    g_sub = 0;
+                    if (++g_pose >= g_poses.size()) {
+                        fixes::camera::SetTestView(false);
+                        ReportTurn();
+                        g_phase = Phase::Finish;
+                    }
+                    return;
+                }
+                default:
+                    g_sub = 0;
                     return;
             }
         }
