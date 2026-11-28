@@ -17,6 +17,14 @@
   shadows_<res>_yaw<angle>.bmp per angle. Game runs first; every other resolution is compared with it at the same
   angle, and large areas that go black only with the override fail the sweep.
 
+  -Bisect hunts the sun-shadow black-out instead of running the normal test: the DLL orbits the camera round Death
+  (mouse look), finds angles where large parts of the scene go black (bisect_<res>_user_<angle>.bmp per angle), and
+  orbits those angles again with one DS2Fix feature at a time back at the game's behaviour (StableLights off, FOV
+  x1.0, DrawDistance x1.0, PostFX defaults, camera offsets defaults, then all together; bisect_<res>_off<n>_*.bmp).
+  If the black-out was found, the game is relaunched with [Shadows] Resolution = Game (restart-only), and if it
+  stays through everything, once more with all of those features at their defaults in DS2Fix.ini. The ini is backed
+  up and restored byte for byte, as for -ShadowSweep.
+
   Exit codes: 0 = PASS, 1 = FAIL (or no report), 3 = the game was already running (nothing done).
 
 .EXAMPLE
@@ -27,6 +35,7 @@ param(
     [switch]$Install,
     [switch]$KeepBuild,
     [switch]$ShadowSweep,
+    [switch]$Bisect,
     [int]$TimeoutSec = 600
 )
 
@@ -71,6 +80,21 @@ function Invoke-Run([string]$mode) {
     return $text
 }
 
+# Writes DS2Fix.ini as the backup with some values changed: @(@('Section','Key','Value'), ...).
+function Write-IniChanges($changes) {
+    $lines = @(Get-Content $iniBackup)
+    $out = New-Object System.Collections.Generic.List[string]
+    $sec = ''; $done = @{}
+    foreach ($l in $lines) {
+        if ($l -match '^\s*\[(.+)\]') { $sec = $Matches[1] }
+        $hit = $null
+        foreach ($c in $changes) { if ($sec -eq $c[0] -and $l -match ('^\s*' + [regex]::Escape($c[1]) + '\s*=')) { $hit = $c } }
+        if ($hit) { $out.Add("$($hit[1]) = $($hit[2])"); $done["$($hit[0]).$($hit[1])"] = $true } else { $out.Add($l) }
+    }
+    foreach ($c in $changes) { if (-not $done["$($c[0]).$($c[1])"]) { $out.Add("[$($c[0])]"); $out.Add("$($c[1]) = $($c[2])") } }
+    [System.IO.File]::WriteAllLines($ini, [string[]]$out)
+}
+
 # Problems logged while the test ran (between its start and done lines).
 function Get-RunProblems([string]$text) {
     $start = $text.IndexOf('GfxTest: start'); $end = $text.IndexOf('GfxTest: done')
@@ -94,11 +118,39 @@ try {
         Write-Host "installed $build"
     }
 
-    $text = Invoke-Run ''
+    $text = Invoke-Run $(if ($Bisect) { 'bisect' } else { '' })
     $problems = Get-RunProblems $text
     if (-not (Test-Path $report)) { throw 'no DS2Fix_gfxtest.txt written' }
     $main = Get-Content $report -Raw
     $ok = $main -match 'Result: PASS' -and $problems.Count -eq 0
+
+    if ($Bisect -and $main -match 'BISECT: black-out at') {
+        Copy-Item $ini $iniBackup -Force
+        $iniSaved = $true
+        $extra = @()
+        $relaunches = @(@('shadow resolution Game', @(@('Shadows', 'Resolution', 'Game'))))
+        if ($main -match 'BISECT RESULT: the black-out stays') {
+            $relaunches += , @('every feature at its default, shadow resolution Game', @(
+                    @('Shadows', 'Resolution', 'Game'), @('Lighting', 'StableLights', '0'), @('FOV', 'Scale', '1.0'),
+                    @('Graphics', 'DrawDistance', '1.0'), @('PostFX', 'DepthOfField', '1.0'), @('PostFX', 'Bloom', '1.0'),
+                    @('PostFX', 'FilmGrain', '0'), @('PostFX', 'Sharpen', '0'), @('PostFX', 'ColorGrading', '1'),
+                    @('PostFX', 'GodRays', '1'), @('PostFX', 'HeatHaze', '1'), @('Camera', 'Distance', '1.0'),
+                    @('Camera', 'Height', '0'), @('Camera', 'Side', '0'), @('Camera', 'AimStrength', '100'), @('Camera', 'Shake', '100')))
+        }
+        foreach ($r in $relaunches) {
+            Write-IniChanges $r[1]
+            Write-Host "--- bisect relaunch: $($r[0])"
+            $t = Invoke-Run 'bisect-baseline'
+            $line = (Get-Content $report | Where-Object { $_ -cmatch '^[A-Z-]+ +Shadow black-out' } | Select-Object -First 1)
+            $extra += "$($r[0]) : $line"
+            if ((Get-RunProblems $t).Count) { $problems += Get-RunProblems $t }
+            # Black-out in every relaunch too: nothing DS2Fix switches makes a difference.
+            if ($r[0] -like 'every feature*' -and $line -match '^FAIL') { $extra += '  -> the black-out stays with every DS2Fix feature at its default: likely the game itself' }
+        }
+        Set-Content -Path $report -Value $main -NoNewline
+        Add-Content -Path $report -Value ("`nBisect relaunches:`n" + (($extra | ForEach-Object { "  $_" }) -join "`n"))
+        $main = Get-Content $report -Raw
+    }
 
     $sweep = @()
     if ($ShadowSweep) {
