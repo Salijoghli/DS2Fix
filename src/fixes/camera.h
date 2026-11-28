@@ -14,4 +14,7 @@ bool ScriptedCameraActive();
 void SetTestView(bool on, float yawDeg = 0.0f, float pitchDeg = 0.0f);
 // Rendered-view matrices seen with the test view applied (counts up; the test checks the turn actually happened).
 unsigned TestViewApplied();
+// The game's own rendered view direction (before any test turn), in degrees: yaw around world Z (atan2 of the
+// forward vector), pitch above the horizon (negative = looking down). False until a gameplay frame was seen.
+bool GameView(float& yawDeg, float& pitchDeg);
 }
