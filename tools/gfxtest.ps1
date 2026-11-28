@@ -13,7 +13,9 @@
   -ShadowSweep also relaunches the game once per other shadow resolution (Game, 2048, 4096, 8192), since that setting
   needs a restart. For those launches only, [Shadows] Resolution in DS2Fix.ini is changed; the ini is backed up first
   and restored byte for byte afterwards (also when the script is interrupted). Each adds shadows_<res>.bmp (and a
-  native-resolution _crop) to the captures, taken from the same spot, for comparing the shadows by eye.
+  native-resolution _crop) to the captures, taken from the same spot, and turns the view all the way round:
+  shadows_<res>_yaw<angle>.bmp per angle. Game runs first; every other resolution is compared with it at the same
+  angle, and large areas that go black only with the override fail the sweep.
 
   Exit codes: 0 = PASS, 1 = FAIL (or no report), 3 = the game was already running (nothing done).
 
@@ -115,9 +117,10 @@ try {
             [System.IO.File]::WriteAllLines($ini, [string[]]$out)
             Write-Host "--- shadow resolution $res"
             $t = Invoke-Run 'shadows'
-            $line = (Get-Content $report | Where-Object { $_ -match 'Shadows\.Resolution' } | Select-Object -First 1)
-            $sweep += "$res : $line"
-            if ($line -notmatch '^STATE-ONLY') { $ok = $false }
+            # The state line, and the camera turn compared with the Game launch at every angle.
+            $lines = @(Get-Content $report | Where-Object { $_ -match 'Shadows\.Resolution|Camera turn' })
+            foreach ($line in $lines) { $sweep += "$res : $line" }
+            if (-not $lines.Count -or ($lines | Where-Object { $_ -match '^(FAIL|WARN)' })) { $ok = $false }
             if ((Get-RunProblems $t).Count) { $ok = $false; $problems += Get-RunProblems $t }
         }
         # The main report was overwritten by the sweep launches: put it back.
