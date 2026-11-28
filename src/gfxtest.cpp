@@ -28,6 +28,10 @@
 //     lights the darkening without the fix is also followed along the turn: sudden jumps between neighbouring
 //     angles are lights popping (gfxmetrics::CountPops). Heat haze is measured along the turn too (natural haze,
 //     reported as a note).
+//   - Sun shadows: along the same turn, the frame at the game's FOV is compared with the middle of the user's wider
+//     frame (the same view); areas black only in the wide frame fail. The -ShadowSweep launches turn the view too,
+//     save every angle, and compare each resolution with the Game launch at the same angle (dark blocks that appear
+//     only with the override fail).
 //
 // Not an image check, and said so in the report (STATE-ONLY): draw distance when nothing changed on screen, settings
 // that need a restart (borderless, shadow resolution: tools/gfxtest.ps1 -ShadowSweep relaunches once per
@@ -88,7 +92,7 @@ bool g_shadowsOnly = false;  // flag file says "shadows": only the shadow-map st
 
 // ---- settings
 
-enum class Id { Control, DrawDistance, StableLights, FilmGrain, Sharpen, DepthOfField, Bloom, ColorGrading, GodRays, HeatHaze, MaxFps };
+enum class Id { Control, DrawDistance, StableLights, FilmGrain, Sharpen, DepthOfField, Bloom, ColorGrading, GodRays, HeatHaze, MaxFps, Fov };
 
 struct Target {
     Id id;
@@ -118,7 +122,17 @@ const Target kTurnTargets[] = {
     {Id::StableLights, L"Lighting", L"StableLights", {0, 1}, true},
     {Id::GodRays, L"PostFX", L"GodRays", {0, 1}, true},
     {Id::HeatHaze, L"PostFX", L"HeatHaze", {0, 1}, true},
+    // Shadow check, not an FOV test: at every angle the frame at the game's FOV is compared with the middle of the
+    // user's wider frame (same view, gfxmetrics::CenterZoom). Black areas only in the wide frame mean the sun shadow
+    // cascades don't cover the widened view.
+    {Id::Fov, L"FOV", L"Scale", {1.0f}, false},
 };
+
+// Where the 3D scene is compared block by block, as fractions of the frame: inside the HUD (portrait and bars top
+// left, gear top right, minimap bottom right, souls bottom left at the default layout).
+constexpr float kSceneX0 = 0.08f, kSceneY0 = 0.18f, kSceneX1 = 0.78f, kSceneY1 = 0.84f;
+// Dark blocks (gfxmetrics::DarkBlocksPct) above this % at one angle: a shadow blacked out part of the scene.
+constexpr float kDarkFailPct = 4.0f;
 
 // Still cases that need the effect forced into the scene (postfx test overrides), on for base, value and restore.
 bool Forced(Id id) { return id == Id::DepthOfField || id == Id::HeatHaze; }
@@ -387,6 +401,9 @@ StateResult CheckState(Id id, float v, const Snap& s0, const Snap& s1) {
             r.ok = Near(p.bloom, v);
             r.text = "bloom re-applied at the user's value";
             break;
+        case Id::Fov:
+            r.text = "FOV x" + Fmt(v) + " applied";
+            break;
         case Id::MaxFps:
             r.ok = Near(static_cast<float>(s1.cap), v < 15 && v > 0 ? 15 : v);
             std::snprintf(b, sizeof b, "cap in use %g", s1.cap);
@@ -410,6 +427,7 @@ bool StateAtOriginal(Id id, float orig) {
         case Id::HeatHaze: return p.heatHaze == (orig != 0);
         case Id::StableLights: return fixes::lightfade::GetTestState().enabled == (orig != 0);
         case Id::DrawDistance: return Near(fixes::drawdistance::GetTestState().scale, std::clamp(orig, 0.5f, 3.0f));
+        case Id::Fov: return true;  // no module state to read; the shadow check compares pictures
         case Id::MaxFps: {
             float want = orig <= 0 ? 0 : std::max(orig, 15.0f);
             return Near(static_cast<float>(fixes::framelimiter::GameplayCap()), want);
@@ -497,6 +515,11 @@ struct TurnVariant {
     std::vector<float> blocks;     // per level-ring angle (also kept for the report line)
     std::vector<float> darkening;  // per level-ring angle (stable lights)
     uint32_t inScene = 0;          // angles where the game had the effect (god-ray bit, faded lights, distortion objects)
+    // FOV shadow check: dark blocks in the wide frame's middle vs the game-FOV frame, and the other way round (noise)
+    std::vector<float> dark, darkRev;
+    float worstDark = -1;
+    Pose worstPose{};
+    Image worstWide, worstGame;
 };
 
 std::vector<Pose> g_poses;
@@ -510,12 +533,27 @@ bool g_viewTurned = true;
 float g_turnMoved = 0;  // mean picture difference between neighbouring angles (the view really turned)
 int g_turnMovedN = 0;
 
+// Shadow sweep launches (flag "shadows"): the turn's frames at this resolution, saved as shadows_<res>_yaw<angle>,
+// and compared with the Game launch's (the sweep runs Game first) at the same angle.
+std::string g_shadowTag;
+std::vector<float> g_shadowDark, g_shadowDarkRev, g_shadowBlack;
+float g_shadowWorst = -1;
+Pose g_shadowWorstPose{};
+Image g_shadowWorstImg, g_shadowWorstRef;
+int g_shadowRefs = 0;
+
 bool IniStamp(FILETIME& t, ULONGLONG& size) {
     WIN32_FILE_ATTRIBUTE_DATA a;
     if (!GetFileAttributesExW((g_dir + L"DS2Fix.ini").c_str(), GetFileExInfoStandard, &a)) return false;
     t = a.ftLastWriteTime;
     size = (static_cast<ULONGLONG>(a.nFileSizeHigh) << 32) | a.nFileSizeLow;
     return true;
+}
+
+void BuildPoses(bool levelOnly) {
+    for (float yaw = 0; yaw < 359.0f; yaw += kTurnStep) g_poses.push_back({yaw, 0.0f, true});
+    if (!levelOnly)
+        for (float yaw = 0; yaw < 359.0f; yaw += kTurnSkyStep) g_poses.push_back({yaw, kTurnSkyPitch, false});
 }
 
 void BuildCases() {
@@ -552,12 +590,12 @@ void BuildCases() {
             std::snprintf(f, sizeof f, "%02d_%s_%s_turn", n++, Narrow(t.key).c_str(), Fmt(val).c_str());
             v.file = f;
             v.levelOnly = t.id != Id::GodRays;
+            if (t.id == Id::Fov && std::fabs(orig - 1.0f) < 0.05f) continue;  // the game's FOV already: nothing to compare
             g_turn.push_back(std::move(v));
             break;
         }
     }
-    for (float yaw = 0; yaw < 359.0f; yaw += kTurnStep) g_poses.push_back({yaw, 0.0f, true});
-    for (float yaw = 0; yaw < 359.0f; yaw += kTurnSkyStep) g_poses.push_back({yaw, kTurnSkyPitch, false});
+    BuildPoses(false);
 }
 
 float HfChange(const Capture& a, const Capture& b) {
@@ -737,6 +775,21 @@ void EvaluatePose(const Capture& rest, const Capture& prevBase) {
             v.stateText = "capture failed: " + (cap.ok() ? rest.error : cap.error);
             continue;
         }
+        if (v.t->id == Id::Fov) {
+            // The wide frame's middle against the game-FOV frame; both directions, the reverse is the noise.
+            Image wide = CenterZoom(g_turnBase.thumb, v.original);
+            float d = DarkBlocksPct(cap.thumb, wide, kSceneX0, kSceneY0, kSceneX1, kSceneY1);
+            float rev = DarkBlocksPct(wide, cap.thumb, kSceneX0, kSceneY0, kSceneX1, kSceneY1);
+            v.dark.push_back(d);
+            v.darkRev.push_back(rev);
+            if (d > v.worstDark) {
+                v.worstDark = d;
+                v.worstPose = p;
+                v.worstWide = std::move(wide);
+                v.worstGame = cap.thumb;
+            }
+            continue;
+        }
         float blocks = BlockChangePct(g_turnBase.thumb, cap.thumb, rest.thumb);
         if (p.level) {
             v.blocks.push_back(blocks);
@@ -762,6 +815,30 @@ std::string Series(const std::vector<float>& s) {
     return o;
 }
 
+// FOV shadow check (see kTurnTargets).
+void ReportFovShadows(const TurnVariant& v, bool turned) {
+    float worstRev = v.darkRev.empty() ? 0 : *std::max_element(v.darkRev.begin(), v.darkRev.end());
+    float need = std::max(kDarkFailPct, worstRev * 2 + 1.0f);
+    char b[400];
+    std::snprintf(b, sizeof b,
+                  "shadows at FOV x%s vs the game's FOV (middle of the wide frame, same view): up to %.1f%% of the scene's blocks "
+                  "black only in the wide frame (yaw %.0f; fail above %.1f%%), the other way round up to %.1f%%; per level angle: ",
+                  Fmt(v.original).c_str(), std::max(0.0f, v.worstDark), v.worstPose.yaw, need, worstRev);
+    std::string text = b + Series(v.dark) + "; state: " + v.stateText;
+    bool bad = v.worstDark > need;
+    if (bad || v.worstDark >= 1.0f) {
+        char yaw[48];
+        std::snprintf(yaw, sizeof yaw, "_yaw%03.0f", v.worstPose.yaw);
+        SaveBmp(v.worstWide, v.file + yaw + "_wide_middle");
+        SaveBmp(v.worstGame, v.file + yaw + "_game_fov");
+    }
+    const char* status = "PASS";
+    if (!v.stateOk) status = "FAIL";
+    else if (!turned) status = "FAIL", text += "; the view did not turn, nothing judged";
+    else if (bad) status = "FAIL", text += "; the sun shadows black out parts of the widened view (cascades fitted to the game's FOV?)";
+    Report(status, "Shadows at FOV x" + Fmt(v.original) + " (camera turn)", text);
+}
+
 void ReportTurn() {
     if (g_turn.empty()) return;
     const TurnVariant& control = g_turn[0];
@@ -785,6 +862,10 @@ void ReportTurn() {
     for (size_t i = 1; i < g_turn.size(); ++i) {
         const TurnVariant& v = g_turn[i];
         Id id = v.t->id;
+        if (id == Id::Fov) {
+            ReportFovShadows(v, turned);
+            continue;
+        }
         std::snprintf(b, sizeof b, "image: most blocks changed at one angle %.1f%% (need %.2f%%) at yaw %.0f, pitch %.0f; per level angle: ",
                       v.best, need, v.bestPose.yaw, v.bestPose.pitch);
         std::string text = b + Series(v.blocks);
@@ -952,6 +1033,7 @@ void Start() {
     }
     IniStamp(g_iniTime, g_iniSize);
     if (!g_shadowsOnly) BuildCases();
+    else BuildPoses(true);
     logger::Info("GfxTest: start, {} value(s) to test{}", g_cases.size(), g_shadowsOnly ? " (shadow map state only)" : "");
 }
 
@@ -998,7 +1080,95 @@ void NextVariant() {
     g_sub = 2;
 }
 
-Phase AfterCases() { return g_poses.empty() || g_turn.size() < 2 ? Phase::Finish : Phase::Turn; }
+Phase AfterCases() {
+    if (g_poses.empty()) return Phase::Finish;
+    return g_shadowsOnly || g_turn.size() >= 2 ? Phase::Turn : Phase::Finish;
+}
+
+// % of the scene's blocks that are close to pitch black (mean luma below 8).
+float BlackPct(const Image& img) {
+    if (img.empty()) return 0;
+    auto l = BlockLuma(img);
+    int bw = img.w / 16, bh = img.h / 16, in = 0, black = 0;
+    for (int by = 0; by < bh; ++by)
+        for (int bx = 0; bx < bw; ++bx) {
+            if (bx * 16 < kSceneX0 * img.w || (bx + 1) * 16 > kSceneX1 * img.w || by * 16 < kSceneY0 * img.h ||
+                (by + 1) * 16 > kSceneY1 * img.h)
+                continue;
+            ++in;
+            if (l[static_cast<size_t>(by) * bw + bx] < 8.0f) ++black;
+        }
+    return in ? 100.0f * black / in : 0;
+}
+
+std::string ShadowFile(const std::string& tag, float yaw) {
+    char f[64];
+    std::snprintf(f, sizeof f, "shadows_%s_yaw%03.0f", tag.c_str(), yaw);
+    return f;
+}
+
+bool LoadBmp(const std::string& name, Image& out) {
+    std::ifstream f(g_outDir + std::wstring(name.begin(), name.end()) + L".bmp", std::ios::binary);
+    if (!f) return false;
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    return DecodeBmp(bytes, out);
+}
+
+// Shadow sweep: one angle's frame.
+void ShadowPose(const Capture& c) {
+    const Pose& p = g_poses[g_pose];
+    if (g_shadowTag.empty()) {
+        int size = fixes::shadows::GetTestState().configured;
+        g_shadowTag = size ? std::to_string(size) : "Game";
+    }
+    if (!c.ok()) return;
+    SaveBmp(c.thumb, ShadowFile(g_shadowTag, p.yaw));
+    g_shadowBlack.push_back(BlackPct(c.thumb));
+    if (g_shadowTag == "Game") return;
+    Image ref;
+    if (!LoadBmp(ShadowFile("Game", p.yaw), ref) || ref.w != c.thumb.w || ref.h != c.thumb.h) return;
+    ++g_shadowRefs;
+    float d = DarkBlocksPct(ref, c.thumb, kSceneX0, kSceneY0, kSceneX1, kSceneY1);
+    g_shadowDark.push_back(d);
+    g_shadowDarkRev.push_back(DarkBlocksPct(c.thumb, ref, kSceneX0, kSceneY0, kSceneX1, kSceneY1));
+    if (d > g_shadowWorst) {
+        g_shadowWorst = d;
+        g_shadowWorstPose = p;
+        g_shadowWorstImg = c.thumb;
+        g_shadowWorstRef = std::move(ref);
+    }
+}
+
+void ReportShadowTurn() {
+    float black = g_shadowBlack.empty() ? 0 : *std::max_element(g_shadowBlack.begin(), g_shadowBlack.end());
+    char b[400];
+    std::snprintf(b, sizeof b, "%zu angles; near-black blocks per angle (scene area, %% ): ", g_poses.size());
+    std::string blackText = b + Series(g_shadowBlack);
+    if (g_shadowTag == "Game") {
+        std::snprintf(b, sizeof b, "reference for the other resolutions saved; most near-black %.1f%%; ", black);
+        Report("STATE-ONLY", "Shadows.Resolution Game (camera turn)", b + blackText);
+        return;
+    }
+    std::string name = "Shadows.Resolution " + g_shadowTag + " (camera turn)";
+    if (!g_shadowRefs) {
+        Report("WARN", name, "no Game frames to compare with (the sweep launches Game first); " + blackText);
+        return;
+    }
+    float rev = *std::max_element(g_shadowDarkRev.begin(), g_shadowDarkRev.end());
+    float need = std::max(kDarkFailPct, rev * 2 + 1.0f);
+    std::snprintf(b, sizeof b,
+                  "vs Game at the same angle (%d angles): up to %.1f%% of the scene's blocks black only here (yaw %.0f; fail above "
+                  "%.1f%%), the other way round up to %.1f%%; per angle: ",
+                  g_shadowRefs, std::max(0.0f, g_shadowWorst), g_shadowWorstPose.yaw, need, rev);
+    std::string text = b + Series(g_shadowDark) + "; " + blackText;
+    bool bad = g_shadowWorst > need;
+    if (bad || g_shadowWorst >= 1.0f) {
+        SaveBmp(g_shadowWorstImg, ShadowFile(g_shadowTag, g_shadowWorstPose.yaw) + "_worst");
+        SaveBmp(g_shadowWorstRef, ShadowFile("Game", g_shadowWorstPose.yaw) + "_ref_for_" + g_shadowTag);
+    }
+    if (bad) text += "; large areas go black with this resolution that are lit at the game's";
+    Report(bad ? "FAIL" : "PASS", name, text);
+}
 
 void Tick(IDirect3DDevice9* dev) {
     double now = timing::Seconds();
@@ -1212,6 +1382,17 @@ void Tick(IDirect3DDevice9* dev) {
                     if (!WaitFrames()) return;
                     if (fixes::camera::TestViewApplied() == g_viewAppliedAtPose) g_viewTurned = false;
                     g_turnBase = Grab(dev);
+                    if (g_shadowsOnly) {  // sweep launch: only this frame per angle
+                        ShadowPose(g_turnBase);
+                        g_sub = 0;
+                        if (++g_pose >= g_poses.size()) {
+                            fixes::camera::SetTestView(false);
+                            ReportShadowTurn();
+                            if (!g_viewTurned) Report("FAIL", "Camera turn", "the view did not turn");
+                            g_phase = Phase::Finish;
+                        }
+                        return;
+                    }
                     NextVariant();
                     return;
                 case 2:  // a variant has settled: capture, restore, next
