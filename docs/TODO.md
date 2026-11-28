@@ -4,8 +4,9 @@ The one list of open work. Managed with the `todo` skill (`.claude/skills/todo/S
 finish items here, never in scattered notes. Dates are when the user asked for it.
 
 ## In progress
-- [ ] **Graphics test, camera-dependent settings** (agent working, automated): depth of field, god rays, heat haze and
-  StableLights verified from the picture, not only module state. (2026-11-28)
+- [ ] **Shadow black-out when the camera turns** (user screenshots build/shots/test_1-4, courtyard): big black areas
+  with straight edges. Not the resolution override (game picks 4096 itself). Suspect: cascade fitting with the
+  unscaled FOV (FOV x1.7). gfxtest sweep + FOV check ready; needs a save at a sunny spot to reproduce. (2026-11-28)
 
 ## Before 1.0
 - [ ] Keep running in the background, always on (user: no setting): today the game half-pauses when its window loses
@@ -65,8 +66,10 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   found in level data and lowered; collect more cases first. (2026-11-28)
 
 ## Done (recent)
-- [x] Pause menu frame fits the rows (no gap when the game drops Save in a locked fight), smaller bottom gap. (2026-11-28)
-- [x] Auto-centering through the game's Camera Autocenter option, wall-climb camera included, confirmed. Reset Keys popup in the game's ink frame confirmed (centring fixed after). (2026-11-28)
+- [x] Graphics test covers DoF, heat haze, StableLights and god rays from the picture (17 pass, 4 state-only, 1 warn). (2026-11-28)
+- [x] Cheats: Max level button confirmed. (2026-11-28)
+- [x] Pause menu frame fits the rows (no gap when the game drops Save in a locked fight), smaller bottom gap, both confirmed. (2026-11-28)
+- [x] Auto-centering through the game's Camera Autocenter option, wall-climb camera included, confirmed. Reset Keys popup in the game's ink frame, centred on the screen, confirmed. (2026-11-28)
 - [x] Map legend Waypoint row (after Secondary Quest, with its icon) and the same waypoint colour on world map and minimap confirmed. (2026-11-28)
 - [x] Graphics settings verified by the automated test (tools/gfxtest.ps1 -Install -ShadowSweep): 12 pass, 8 state-only (DoF, god rays, heat haze, StableLights still open, see In progress). Sharpen fixed to run before the HUD. (2026-11-28)
 - [x] Inventory panel (ability text in panel and More Info, Damage rows back) and gear switching only in gameplay (shop crash fixed) confirmed. (2026-11-28)
