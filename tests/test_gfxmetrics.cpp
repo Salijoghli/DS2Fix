@@ -285,3 +285,18 @@ TEST_CASE("cascade coverage: a box round the slice covers it, a near plane cut i
     CHECK(s.outsidePct > 10.0f);
     CHECK(s.depthPct == 0.0f);
 }
+
+TEST_CASE("relit blocks: a darkened quarter counts either way, small changes don't") {
+    Image a;
+    a.w = 64;
+    a.h = 64;
+    a.rgb.assign(64 * 64 * 3, 150);
+    Image b = a;
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 32; ++x) std::memset(&b.rgb[(static_cast<size_t>(y) * 64 + x) * 3], 60, 3);
+    CHECK(RelitBlocksPct(a, b, 0, 0, 1, 1) == doctest::Approx(25.0f));
+    CHECK(RelitBlocksPct(b, a, 0, 0, 1, 1) == doctest::Approx(25.0f));
+    Image c = a;
+    for (auto& v : c.rgb) v = 158;
+    CHECK(RelitBlocksPct(a, c, 0, 0, 1, 1) == 0.0f);
+}

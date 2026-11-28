@@ -5,8 +5,10 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 
 ## In progress
 - [ ] **Shadow black-out when the camera turns** (user screenshots build/shots/test_1-4, courtyard): big black areas
-  with straight edges. Not the resolution override (game picks 4096 itself). Suspect: cascade fitting with the
-  unscaled FOV (FOV x1.7). gfxtest sweep + FOV check ready; needs a save at a sunny spot to reproduce. (2026-11-28)
+  with straight edges. Not the resolution override (game picks 4096 itself). Meadow case found and fixed on
+  feat/gfx-test-motion: the cascade fit uses the scaled FOV, but its shadow camera sits a fixed 20000 units sunward,
+  and at FOV x1.7 the last cascade's slice reaches past it (tools/gfxtest.ps1 -Cascades). Courtyard still to confirm
+  in game. (2026-11-28)
 
 ## Before 1.0
 - [ ] Keep running in the background, always on (user: no setting): today the game half-pauses when its window loses
