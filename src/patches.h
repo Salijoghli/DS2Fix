@@ -619,6 +619,13 @@ inline constexpr PatchSpec kLoadContinueGame{
     "restart.loadContinueGame",
     "40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 48 63 D0 4C 8D 04 52 4D 03 C0 42 80 7C C3 78 01", 0, 0x2B1374, 0};
 
+// Restart from checkpoint, diagnostics only: `mov rax, [rip+X]` in the save manager's update (0x1402B2070, state
+// machine: +0x1E4 state 0 idle / 1 autosave / 2 reading / 3, +0x1E8 requested slot, +0x1EC load mode, +0x4D busy).
+// X holds the save I/O object; a queued load starts only while its +0x18 is 0 (idle) and is finished once it is no
+// longer 1. Not hooked.
+inline constexpr PatchSpec kSaveIoRef{
+    "restart.saveIoRef", "83 BF E8 01 00 00 FF 7E ?? 48 8B 05 ?? ?? ?? ?? 48 85 C0", 9, 0x2B29D6, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kFocusSuspend,   kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
@@ -636,5 +643,5 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
-                                 kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame};
+                                 kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef};
 }  // namespace patches

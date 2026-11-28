@@ -33,6 +33,10 @@
 //   WindowManager.setWindow("ui_core/loadingscreen")   clears the window stack and the overlay (the pause menu and its
 //                                                  dialog close, the game unpauses) and shows the loading screen
 //   WindowManager.setUITransition("ui_hud/hud")    back to the HUD once loaded
+// The main menu's Continue and the in-game Load Game (Save.scriptLoadGame(slot, 0)) queue the same kind of load and
+// show the same loading screen window. The frame limiter's "loading" state (the map loader's request) does not come up
+// for save loads (not for the main menu's load either), so the reload is followed through the save manager, the game
+// state, the player object and the window in front instead (ReloadWatch, logged as "load state" lines).
 // DS2Fix makes these script calls through the game's own ExternalInterface handler ("A" with a global script object
 // as target, as movies call "Sound" or "Game"; gfx::CallGame), borrowing the movie call that confirmed. The main
 // menu's Continue (LoadingScreen_LoadGame.onInit) calls the same Save.loadContinueGame.
@@ -58,6 +62,7 @@
 #include <safetyhook.hpp>
 
 #include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -180,8 +185,13 @@ std::string PosText() {
     return buf;
 }
 
+void* g_saveMgr = nullptr;  // the save manager (static object; `this` of loadContinueGame)
+void** g_game = nullptr;    // the game object global (getPlayer's `mov rcx, [rip+X]`)
+void** g_saveIo = nullptr;  // the save I/O object global (patch restart.saveIoRef)
+
 bool __fastcall LoadContinueDetour(void* save) {
     bool ok = g_loadHook.call<bool>(save);
+    g_saveMgr = save;
     g_loadResult = ok ? 1 : 0;
     int slot = -1;
     if (ok) slot = *reinterpret_cast<const int*>(static_cast<const char*>(save) + 0x1E8);
@@ -191,12 +201,57 @@ bool __fastcall LoadContinueDetour(void* save) {
     return ok;
 }
 
-// After a restart: logs the loading screen and the return to gameplay (game thread, every frame).
+// What a reload goes through, read each frame while it runs. The save manager's update (0x1402B2070) takes the queued
+// request (+0x1E8 slot, +0x1EC mode) once the save I/O object is idle (+0x18 == 0): it reads the slot (+0x1E4 = 2),
+// then posts a "load save" game state to the game object (0x1409E3F60: game +0x10 pending, +0x1A1 switch flag), which
+// Game::Tick switches to (game +0x08 = current state); the level loads and a new player object appears.
+struct LoadState {
+    bool save = false, game = false;
+    int busy = -1, state = -1, slot = 0, mode = 0, io = -1, switching = -1;
+    void *current = nullptr, *pending = nullptr, *player = nullptr;
+    bool operator==(const LoadState&) const = default;
+};
+
+LoadState ReadLoadState() {
+    LoadState r;
+    __try {
+        if (auto* m = static_cast<const uint8_t*>(g_saveMgr)) {
+            r.busy = m[0x4D];
+            r.state = m[0x1E4];
+            r.slot = *reinterpret_cast<const int*>(m + 0x1E8);
+            r.mode = *reinterpret_cast<const int*>(m + 0x1EC);
+            r.save = true;
+        }
+        if (g_saveIo && *g_saveIo) r.io = *reinterpret_cast<const int*>(static_cast<const char*>(*g_saveIo) + 0x18);
+        if (g_game && *g_game) {
+            auto* g = static_cast<const uint8_t*>(*g_game);
+            r.current = *reinterpret_cast<void* const*>(g + 0x08);
+            r.pending = *reinterpret_cast<void* const*>(g + 0x10);
+            r.switching = g[0x1A1];
+            r.game = true;
+        }
+        r.player = g_getPlayer ? g_getPlayer(nullptr) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return r;
+}
+
+void* Vtbl(void* obj) {
+    __try {
+        return obj ? *static_cast<void**>(obj) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+// After a restart: logs the load state machine and the return to gameplay (game thread, every frame).
 struct ReloadWatch {
     bool on = false;
-    bool sawLoading = false;
-    uint64_t startFrame = 0;
-    LARGE_INTEGER start{}, loading{};
+    LARGE_INTEGER start{};
+    LoadState first, last;
+    int lines = 0;
+    bool taken = false, switched = false, loadingWindow = false, newPlayer = false, waitNoted = false;
+    double loadedAt = 0;
 } g_watch;
 
 double Since(const LARGE_INTEGER& t) {
@@ -206,28 +261,71 @@ double Since(const LARGE_INTEGER& t) {
     return static_cast<double>(now.QuadPart - t.QuadPart) / f.QuadPart;
 }
 
+bool LoadingWindow() {
+    const char* w = fixes::gamestate::ActiveWindowName();
+    return w && std::strstr(w, "loadingscreen");
+}
+
+const char* LimiterState() {
+    return fixes::framelimiter::Loading() ? "loading" : fixes::framelimiter::Paused() ? "paused" : "gameplay";
+}
+
+void LogLoadState(const char* what, const LoadState& s, double t) {
+    const char* window = fixes::gamestate::ActiveWindowName();
+    logger::Info("Restart from checkpoint: {} t={:.2f} s | save manager busy={} state={} slot={} mode={} io={} | game "
+                 "state {} (vtbl {}) pending {} switch={} | player {} | window '{}' | frame limiter {} | {}",
+                 what, t, s.busy, s.state, s.slot, s.mode, s.io, s.current, Vtbl(s.current), s.pending, s.switching,
+                 s.player, window ? window : "", LimiterState(), fixes::gamestate::Reason());
+}
+
 void OnTick() {
     if (!g_watch.on) return;
-    bool loading = fixes::framelimiter::Loading();
-    if (loading && !g_watch.sawLoading) {
-        g_watch.sawLoading = true;
-        QueryPerformanceCounter(&g_watch.loading);
-        logger::Info("Restart from checkpoint: loading screen after {:.1f} s", Since(g_watch.start));
+    auto& w = g_watch;
+    double t = Since(w.start);
+    LoadState s = ReadLoadState();
+    if (!(s == w.last) && w.lines < 120) {
+        ++w.lines;
+        LogLoadState("load state", s, t);
+    }
+    w.last = s;
+    if (!w.taken && s.save && (s.slot != w.first.slot || s.state != w.first.state)) {
+        w.taken = true;
+        logger::Info("Restart from checkpoint: load request taken by the save manager after {:.1f} s (state {}, "
+                     "slot {})", t, s.state, s.slot);
+    }
+    if (!w.switched && s.game && s.current != w.first.current) {
+        w.switched = true;
+        logger::Info("Restart from checkpoint: game state switched after {:.1f} s ({} -> {}, vtbl {})", t,
+                     w.first.current, s.current, Vtbl(s.current));
+    }
+    const char* window = fixes::gamestate::ActiveWindowName();
+    if (!w.loadingWindow && window && std::strstr(window, "loadingscreen")) {
+        w.loadingWindow = true;
+        logger::Info("Restart from checkpoint: loading screen window '{}' after {:.1f} s", window, t);
+    }
+    if (!w.newPlayer && s.player && s.player != w.first.player) {
+        w.newPlayer = true;
+        w.loadedAt = t;
+        logger::Info("Restart from checkpoint: new player object after {:.1f} s (level loaded), player at {}", t,
+                     PosText());
+    }
+    if ((w.switched || w.newPlayer) && s.player && fixes::gamestate::InGameplay()) {
+        w.on = false;
+        logger::Info("Restart from checkpoint: back in gameplay after {:.1f} s ({}new player object), player at {}", t,
+                     w.newPlayer ? "" : "NO ", PosText());
         return;
     }
-    if (g_watch.sawLoading && !loading && !fixes::framelimiter::Paused()) {
-        g_watch.on = false;
-        logger::Info("Restart from checkpoint: back in gameplay after {:.1f} s (loading {:.1f} s), player at {}",
-                     Since(g_watch.start), Since(g_watch.loading), PosText());
-        return;
+    if (w.newPlayer && !w.waitNoted && t - w.loadedAt > 10) {
+        w.waitNoted = true;
+        LogLoadState("level loaded 10 s ago but not in gameplay yet (waiting for a key on the loading screen?)", s,
+                     t);
     }
-    double t = Since(g_watch.start);
-    if (!g_watch.sawLoading && t > 15) {
-        g_watch.on = false;
-        logger::Info("Restart from checkpoint: FAILED, no loading screen within 15 s (player at {})", PosText());
-    } else if (t > 180) {
-        g_watch.on = false;
-        logger::Info("Restart from checkpoint: FAILED, not back in gameplay within 180 s");
+    if (!w.taken && !w.switched && t > 20) {
+        w.on = false;
+        LogLoadState("FAILED, the save manager did not take the load request within 20 s;", s, t);
+    } else if (t > 240) {
+        w.on = false;
+        LogLoadState("FAILED, not back in gameplay within 240 s;", s, t);
     }
 }
 
@@ -243,7 +341,7 @@ bool Script(const char* object, const char* fn, const char* arg = nullptr) {
 // Yes in the confirmation: reload the active save slot. False if the game refused (nothing changed then).
 bool Restart() {
     logger::Info("Restart from checkpoint: confirmed, player at {}", PosText());
-    if (fixes::framelimiter::Loading()) {
+    if (fixes::framelimiter::Loading() || LoadingWindow()) {
         logger::Info("Restart from checkpoint: a loading screen is up, not restarting");
         return false;
     }
@@ -253,12 +351,14 @@ bool Restart() {
     if (g_loadResult < 0)
         logger::Info("Restart from checkpoint: loadContinueGame's result not seen (hook missing); going on, as the "
                      "game's own script does");
+    g_watch = ReloadWatch{};
+    g_watch.first = ReadLoadState();
+    g_watch.last = g_watch.first;
+    QueryPerformanceCounter(&g_watch.start);
+    LogLoadState("load state", g_watch.first, 0);
     Script("WindowManager", "setWindow", "ui_core/loadingscreen");
     Script("WindowManager", "setUITransition", "ui_hud/hud");
-    g_watch = ReloadWatch{};
     g_watch.on = true;
-    g_watch.startFrame = fixes::framelimiter::Frame();
-    QueryPerformanceCounter(&g_watch.start);
     return true;
 }
 
@@ -488,7 +588,7 @@ void OnShowDialog(void* root) {
     // Restart only where it makes sense: not when the game offers just Resume and Quit (cutscene, dialogue), not
     // during a loading screen, not without a player (main menu).
     const char* noRestart = count <= 2                       ? "the game offers only Resume and Quit"
-                            : fixes::framelimiter::Loading() ? "loading screen"
+                            : fixes::framelimiter::Loading() || LoadingWindow() ? "loading screen"
                             : !HavePlayer()                  ? "no player"
                                                              : nullptr;
     bool back = g_backFromConfirm;
@@ -669,11 +769,19 @@ void Install(const std::wstring& gameDir) {
     gfx::AddInvokeFilter(OnInvoke);
     gfx::AddExternalFilter(OnExternal);
 
-    g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
+    uintptr_t getPlayer = memory::Resolve(patches::kGetPlayer);
+    g_getPlayer = reinterpret_cast<GetPlayer_t>(getPlayer);
+    auto* b = reinterpret_cast<const uint8_t*>(getPlayer + 6);  // mov rcx, [rip+X]: X = the game object global
+    if (getPlayer && b[0] == 0x48 && b[1] == 0x8B && b[2] == 0x0D)
+        g_game = reinterpret_cast<void**>(memory::RelTarget(getPlayer + 6, 3, 7));
+    if (uintptr_t io = memory::Resolve(patches::kSaveIoRef))
+        g_saveIo = reinterpret_cast<void**>(memory::RelTarget(io, 3, 7));
     if (uintptr_t at = memory::Resolve(patches::kLoadContinueGame))
         g_loadHook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&LoadContinueDetour));
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("Native menu: Restart from checkpoint ready (getPlayer {}, loadContinueGame hook {})",
-                 g_getPlayer ? "found" : "NOT found", g_loadHook ? "on" : "NOT on");
+    logger::Info("Native menu: Restart from checkpoint ready (getPlayer {}, loadContinueGame hook {}, game object {}, "
+                 "save I/O {})",
+                 g_getPlayer ? "found" : "NOT found", g_loadHook ? "on" : "NOT on", g_game ? "found" : "NOT found",
+                 g_saveIo ? "found" : "NOT found");
 }
 }  // namespace menu::native
