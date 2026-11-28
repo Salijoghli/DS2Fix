@@ -18,6 +18,11 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   FOV x1.7; the log shows cinematic/gameplay camera switches around elevator rides. Check whether our height/side
   offset or distance hook applies to the elevator camera state (should it be excluded like dialogue/cinematic?),
   or whether it is vanilla. (2026-11-28)
+  Cause found (work/camera-elevator): elevator rides use the level scripts' CameraTrackModule = TrackCameraState
+  (a designer camera path + look-at path); our height/side offset moved that placed camera up without re-aiming.
+  Fixed: offset eased out on TrackCameraState (and back after). Needs the in-game check: ride the chain elevator in
+  Z2_MD2 room 3 (or Z1_LD rooms 2/10, Z0_CF room 6, Z2_LD Tn06) and look for "Camera: camera state TrackCameraState
+  (rail camera ...)" then "(free camera again)" in DS2Fix.log.
 - [ ] "Restart from checkpoint" row in the pause menu (reload the last checkpoint without going through the main
   menu). Reason: Death fell out of the level geometry and the only way out was fast travel or Quit + Continue. (2026-11-28)
 - [ ] Mod Settings opens a native page styled like the game's Options screen (tab icons, checkbox rows, sliders),
