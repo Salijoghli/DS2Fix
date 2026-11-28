@@ -1,0 +1,296 @@
+// Horse / Redemption test probe (see horsetest.h).
+//
+// Riding: gearscroll's mounted flag (the gear owner's flag the game's setActiveGear checks). Active gear: its radial
+// slot (0 = Redemption). Shots: the gun's script updates the HUD after each shot (gear_gun updateHudAmmo ->
+// hud updateGearGunAmmo -> hudcanvas GunPips_SetAmmo(ammo)); every drop of that value is a shot. Input is sent with
+// SendInput like a real mouse / keyboard, on the game thread at the start of a frame, so the game sees it through
+// its normal raw input path (and DS2Fix's own filters see it too, as they must for the wheel check).
+
+#include "horsetest.h"
+
+#include <windows.h>
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+
+#include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
+#include "fixes/gearscroll.h"
+#include "fixes/keybinds.h"
+#include "gfx.h"
+#include "input.h"
+#include "log.h"
+#include "memory.h"
+#include "patches.h"
+#include "timing.h"
+
+namespace horsetest {
+namespace {
+namespace gs = fixes::gearscroll;
+
+// GameplayCommandId values (table at 0x1402685F8).
+constexpr int kCmdGearUp = 0x15, kCmdAimMode = 0x17, kCmdMount = 0x1D, kCmdFire = 0x20;
+constexpr double kClickHold = 0.08, kClickGap = 0.7, kWheelWait = 0.6;
+
+using GetPlayer_t = void*(__fastcall*)(void*);
+GetPlayer_t g_getPlayer = nullptr;
+int g_shots = 4;
+
+// Ammo from the HUD (game thread).
+int g_ammo = -1;
+int g_drops = 0;
+int g_ammoCalls = 0;
+
+bool OnInvoke(void*, const char* path, const gfx::Value* args, unsigned n) {
+    if (!path || !std::strstr(path, "GunPips_SetAmmo") || n < 1) return false;
+    double v = 0;
+    if (!args[0].Num(v)) return false;
+    int a = static_cast<int>(v);
+    if (g_ammo >= 0 && a < g_ammo) g_drops += g_ammo - a;
+    ++g_ammoCalls;
+    if (a != g_ammo) logger::Info("HorseTest: ammo {} ({})", a, path);
+    g_ammo = a;
+    return false;
+}
+
+// ---- input
+bool IsMouseVk(int vk) { return vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2; }
+
+void SendVk(int vk, bool up) {
+    INPUT in{};
+    if (IsMouseVk(vk)) {
+        in.type = INPUT_MOUSE;
+        switch (vk) {
+            case VK_LBUTTON: in.mi.dwFlags = up ? MOUSEEVENTF_LEFTUP : MOUSEEVENTF_LEFTDOWN; break;
+            case VK_RBUTTON: in.mi.dwFlags = up ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_RIGHTDOWN; break;
+            case VK_MBUTTON: in.mi.dwFlags = up ? MOUSEEVENTF_MIDDLEUP : MOUSEEVENTF_MIDDLEDOWN; break;
+            default:
+                in.mi.dwFlags = up ? MOUSEEVENTF_XUP : MOUSEEVENTF_XDOWN;
+                in.mi.mouseData = vk == VK_XBUTTON1 ? XBUTTON1 : XBUTTON2;
+        }
+    } else {
+        UINT scan = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC_EX);
+        in.type = INPUT_KEYBOARD;
+        in.ki.wScan = static_cast<WORD>(scan & 0xFF);
+        in.ki.dwFlags = KEYEVENTF_SCANCODE | ((scan >> 8) == 0xE0 ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0);
+    }
+    input::Send(in);
+}
+
+void SendWheel(int notches) {
+    INPUT in{};
+    in.type = INPUT_MOUSE;
+    in.mi.dwFlags = MOUSEEVENTF_WHEEL;
+    in.mi.mouseData = static_cast<DWORD>(notches * WHEEL_DELTA);
+    input::Send(in);
+}
+
+const char* SlotName(int slot) {
+    switch (slot) {
+        case 0: return "Redemption";
+        case 1: return "Deathgrip";
+        case 2: return "Interdiction/Soul Splitter";
+        case 3: return "Voidwalker";
+        case -1: return "none/other";
+        default: return "unknown (no gear owner)";
+    }
+}
+
+// ---- the check (game thread, start of each frame)
+enum class Step { WaitGameplay, Mount, WaitMounted, Settle, Wheel, WaitAmmo, Fire, ShortFire, Dismount, WaitDismount, Done };
+Step g_step = Step::WaitGameplay;
+double g_t = 0;  // time the current step (or its current action) started
+timing::Sustain g_steady;
+int g_mountKey = 0;
+int g_i = 0;  // index within the step
+bool g_down = false;
+uint64_t g_downFrame = 0;
+int g_wheelFails = 0, g_normalShots = 0, g_shortShots = 0, g_dropsAt = 0;
+uint64_t g_fireFrame0 = 0;
+double g_fireT0 = 0;
+bool g_wasRiding = false;
+bool g_ownerChecked = false;
+
+void* Player() {
+    __try {
+        return g_getPlayer ? g_getPlayer(nullptr) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+void Go(Step s, double now) {
+    g_step = s;
+    g_t = now;
+    g_i = 0;
+    g_down = false;
+}
+
+void Finish(const char* verdict, const char* why) {
+    logger::Info("HorseTest: RESULT {} {}", verdict, why);
+    g_step = Step::Done;
+}
+
+void CheckGear(const char* after) {
+    int slot = gs::ActiveRadialSlot();
+    bool instant = gs::InstantSelected();
+    bool ok = slot == 0 && !instant;
+    if (!ok) ++g_wheelFails;
+    logger::Info("HorseTest: after {}: active gear {}{}, riding {} -> {}", after, SlotName(slot),
+                 instant ? ", DS2Fix has Soul Splitter selected (middle click would not fire)" : "", gs::Riding() ? 1 : 0,
+                 ok ? "ok" : "WRONG");
+}
+
+void OnTick() {
+    if (g_step == Step::Done) return;
+    double now = timing::Seconds();
+    bool riding = gs::Riding();
+    if (riding != g_wasRiding) {
+        g_wasRiding = riding;
+        logger::Info("HorseTest: riding {} (active gear {})", riding ? 1 : 0, SlotName(gs::ActiveRadialSlot()));
+    }
+    switch (g_step) {
+        case Step::WaitGameplay:
+            if (!g_steady.Update(fixes::gamestate::InGameplay() && gs::Owner(), now, 30, 2.0)) return;
+            if (!g_ownerChecked) {
+                g_ownerChecked = true;
+                logger::Info("HorseTest: gear owner {} the player", gs::Owner() == Player() ? "is" : "is NOT");
+            }
+            g_mountKey = fixes::keybinds::BoundKey(kCmdMount);
+            logger::Info("HorseTest: keys (VK): mount {:#x}, gear {:#x}, aim {:#x}, fire {:#x}; middle click fires; {} shots",
+                         g_mountKey, fixes::keybinds::BoundKey(kCmdGearUp), fixes::keybinds::BoundKey(kCmdAimMode),
+                         fixes::keybinds::BoundKey(kCmdFire), g_shots);
+            if (riding) {
+                Go(Step::Settle, now);
+            } else if (!g_mountKey) {
+                Finish("SKIP", "no key bound to Mount");
+            } else {
+                Go(Step::Mount, now);
+            }
+            return;
+        case Step::Mount:
+            if (!g_down) {
+                SendVk(g_mountKey, false);
+                g_down = true;
+                g_t = now;
+            } else if (now - g_t >= 0.1) {
+                SendVk(g_mountKey, true);
+                Go(Step::WaitMounted, now);
+            }
+            return;
+        case Step::WaitMounted:
+            if (riding) Go(Step::Settle, now);
+            else if (now - g_t > 10.0) Finish("SKIP", "Despair did not come (summon not allowed here?)");
+            return;
+        case Step::Settle:  // mount animation; Despair's script switches the gear to Redemption on a timer
+            if (now - g_t < 3.0) return;
+            if (!riding) return Finish("SKIP", "not riding any more");
+            logger::Info("HorseTest: mounted, active gear {}, ammo {}", SlotName(gs::ActiveRadialSlot()), g_ammo);
+            Go(Step::Wheel, now);
+            return;
+        case Step::Wheel: {
+            static constexpr int kNotches[] = {1, -1, -1, 1};
+            if (g_i > 0 && now - g_t < kWheelWait) return;
+            if (g_i > 0) {
+                char what[32];
+                std::snprintf(what, sizeof what, "wheel %+d", kNotches[g_i - 1]);
+                CheckGear(what);
+            }
+            if (g_i == 4) {
+                Go(Step::WaitAmmo, now);
+                return;
+            }
+            SendWheel(kNotches[g_i++]);
+            g_t = now;
+            return;
+        }
+        case Step::WaitAmmo:  // fire with a full enough magazine (the gun regains ammo over time)
+            if (g_ammo >= 2 * g_shots || (g_ammo < 0 && now - g_t > 1.0) || now - g_t > 20.0) {
+                logger::Info("HorseTest: firing, ammo {}", g_ammo);
+                g_dropsAt = g_drops;
+                g_fireFrame0 = fixes::framelimiter::Frame();
+                g_fireT0 = now;
+                Go(Step::Fire, now);
+            }
+            return;
+        case Step::Fire:
+        case Step::ShortFire: {
+            bool shortClicks = g_step == Step::ShortFire;
+            if (!g_down) {
+                if (g_i > 0 && now - g_t < kClickGap) return;
+                if (g_i == g_shots) {
+                    int shots = g_drops - g_dropsAt;
+                    double fps = (fixes::framelimiter::Frame() - g_fireFrame0) / (now - g_fireT0);
+                    logger::Info("HorseTest: {} clicks: {} of {} shots counted, {:.0f} fps, ammo now {}",
+                                 shortClicks ? "one-frame" : "normal", shots, g_shots, fps, g_ammo);
+                    (shortClicks ? g_shortShots : g_normalShots) = shots;
+                    g_dropsAt = g_drops;
+                    g_fireFrame0 = fixes::framelimiter::Frame();
+                    g_fireT0 = now;
+                    Go(shortClicks ? Step::Dismount : Step::ShortFire, now);
+                    return;
+                }
+                SendVk(VK_MBUTTON, false);
+                g_down = true;
+                g_downFrame = fixes::framelimiter::Frame();
+                g_t = now;
+            } else if (shortClicks ? fixes::framelimiter::Frame() > g_downFrame : now - g_t >= kClickHold) {
+                SendVk(VK_MBUTTON, true);
+                g_down = false;
+                ++g_i;
+                g_t = now;
+            }
+            return;
+        }
+        case Step::Dismount:
+            if (now - g_t < 1.0) return;
+            if (!riding) {
+                Go(Step::WaitDismount, now);
+                return;
+            }
+            if (!g_down) {
+                SendVk(g_mountKey, false);
+                g_down = true;
+                g_t = now;
+            } else if (now - g_t >= 0.1) {
+                SendVk(g_mountKey, true);
+                Go(Step::WaitDismount, now);
+            }
+            return;
+        case Step::WaitDismount: {
+            if (riding && now - g_t < 6.0) return;
+            char why[256];
+            std::snprintf(why, sizeof why,
+                          "wheel checks %d/4 ok, normal clicks %d/%d shots, one-frame clicks %d/%d shots%s, ammo calls %d",
+                          4 - g_wheelFails, g_normalShots, g_shots, g_shortShots, g_shots,
+                          riding ? ", still riding" : ", dismounted", g_ammoCalls);
+            Finish(g_wheelFails == 0 && g_normalShots == g_shots ? "PASS" : "FAIL", why);
+            return;
+        }
+        case Step::Done:
+            return;
+    }
+}
+}  // namespace
+
+void Install(const std::wstring& gameDir) {
+    std::wstring flag = gameDir + L"DS2Fix_horsetest";
+    if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    char buf[64]{};
+    if (FILE* f = _wfopen(flag.c_str(), L"rb")) {
+        size_t n = std::fread(buf, 1, sizeof buf - 1, f);
+        buf[n] = 0;
+        std::fclose(f);
+    }
+    DeleteFileW(flag.c_str());
+    if (const char* s = std::strstr(buf, "shots=")) {
+        int n = std::atoi(s + 6);
+        if (n >= 1 && n <= 5) g_shots = n;
+    }
+    g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
+    bool hud = gfx::Install();
+    if (hud) gfx::AddInvokeFilter(OnInvoke);
+    fixes::framelimiter::AddTickListener(&OnTick);
+    logger::Info("HorseTest: probe on, {} shots per round{}", g_shots, hud ? "" : " (HUD hook missing: shots not counted)");
+}
+}  // namespace horsetest
