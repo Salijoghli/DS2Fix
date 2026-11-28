@@ -21,6 +21,11 @@
 // gear icon (the ActiveGear control's box, as the SetViewport hook last drew it, moved or not), converted into
 // hudcanvas stage units, and scales with that box. [HUD] HideSplitterPrompt forces it invisible and off screen
 // every frame (dropping the SplitterPrompt_Show call alone did not hide it).
+//
+// Gun ammo pips (_root.gunPipsContainer, "IIIIIIIIII" left of the icon) and the gun overheat meter
+// (_root.hudGunOverheat) are hudcanvas clips too, placed next to the gear icon but not part of its movie, so moving
+// the ActiveGear box left them behind. They follow the box: shifted by the box's move and scaled with it about its
+// top-left corner (box as the game draws it -> box as we draw it), which keeps their place relative to the icon.
 
 #include "fixes/hud.h"
 
@@ -292,6 +297,7 @@ struct Box {
 std::mutex g_boxMutex;
 Box g_mainBox;  // hudcanvas movie
 Box g_gearBox;  // ActiveGear control, after our move/scale
+Box g_gearDefaultBox;  // ActiveGear control, as the game draws it
 
 void StoreBox(Box& b, const Viewport& v) {
     std::lock_guard lock(g_boxMutex);
@@ -333,6 +339,7 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
                 LogViewport(Narrow(e.key).c_str(), *vp);
             }
             bool gear = e.controlId == 5017;
+            if (gear) StoreBox(g_gearDefaultBox, *vp);
             if (!e.active()) {
                 if (gear) StoreBox(g_gearBox, *vp);
                 break;
@@ -512,6 +519,95 @@ void ApplySplitterPrompt(void* hud) {
     }
 }
 
+// ---- Gun ammo pips and overheat meter: follow the gear icon's box ----
+struct Follower {
+    const char* path;  // hudcanvas clip
+    const char* name;  // for the log
+    void* root = nullptr;  // hudcanvas root the originals below belong to
+    double baseX = 0, baseY = 0, baseSX = 100, baseSY = 100;
+    bool pinned = false;  // we moved it last frame
+    double loggedX = -1e9, loggedY = -1e9, loggedK = 0;  // last place logged
+};
+Follower g_followers[] = {
+    {"_root.gunPipsContainer", "Ammo pips"},
+    {"_root.hudGunOverheat", "Gun overheat meter"},
+};
+
+struct StageRect {
+    double x, y, w, h;
+};
+
+// Pixels -> hudcanvas stage units (the stage is shown whole and centred in its viewport).
+StageRect ToStage(const Box& main, const Box& b) {
+    double s = std::min(main.width / kStageW, main.height / kStageH);
+    double ox = main.left + (main.width - kStageW * s) / 2;
+    double oy = main.top + (main.height - kStageH * s) / 2;
+    return {(b.left - ox) / s, (b.top - oy) / s, b.width / s, b.height / s};
+}
+
+void RestoreFollower(void* root, Follower& f) {
+    std::string p(f.path);
+    SetNumber(root, p + "._x", f.baseX);
+    SetNumber(root, p + "._y", f.baseY);
+    SetNumber(root, p + "._xscale", f.baseSX);
+    SetNumber(root, p + "._yscale", f.baseSY);
+    f.pinned = false;
+}
+
+void ApplyGearFollowers(void* hud) {
+    void* root = MainHudRoot(hud);
+    Box main, gear, def;
+    {
+        std::lock_guard lock(g_boxMutex);
+        main = g_mainBox;
+        gear = g_gearBox;
+        def = g_gearDefaultBox;
+    }
+    // Box not moved or scaled (or not drawn yet): the game's own place.
+    bool follow = main.valid && gear.valid && def.valid &&
+                  (gear.left != def.left || gear.top != def.top || gear.width != def.width || gear.height != def.height);
+    StageRect g{}, d{};
+    if (follow) {
+        g = ToStage(main, gear);
+        d = ToStage(main, def);
+    }
+    for (auto& f : g_followers) {
+        if (!root) {
+            f.root = nullptr;
+            continue;
+        }
+        std::string p(f.path);
+        if (root != f.root) {  // new movie instance (level load): read the clip's original transform
+            if (!GetNumber(root, p + "._x", f.baseX) || !GetNumber(root, p + "._y", f.baseY)) continue;
+            GetNumber(root, p + "._xscale", f.baseSX);
+            GetNumber(root, p + "._yscale", f.baseSY);
+            f.root = root;
+            f.pinned = false;
+            f.loggedX = f.loggedY = -1e9;
+        }
+        if (!follow) {
+            if (f.pinned) RestoreFollower(root, f);
+            continue;
+        }
+        double k = g.h / d.h;
+        double x = g.x + (f.baseX - d.x) * k;
+        double y = g.y + (f.baseY - d.y) * k;
+        SetNumber(root, p + "._x", x);
+        SetNumber(root, p + "._y", y);
+        SetNumber(root, p + "._xscale", f.baseSX * k);
+        SetNumber(root, p + "._yscale", f.baseSY * k);
+        f.pinned = true;
+        if (std::abs(x - f.loggedX) > 0.5 || std::abs(y - f.loggedY) > 0.5 || std::abs(k - f.loggedK) > 0.005) {
+            f.loggedX = x;
+            f.loggedY = y;
+            f.loggedK = k;
+            logger::Info("HUD: {} follow the gear icon (box {:.1f},{:.1f} {:.1f}x{:.1f}, game's {:.1f},{:.1f} {:.1f}x{:.1f}): "
+                         "x {:.1f} y {:.1f} (original {:.1f},{:.1f}) scale {:.1f}%",
+                         f.name, g.x, g.y, g.w, g.h, d.x, d.y, d.w, d.h, x, y, f.baseX, f.baseY, k * 100.0);
+        }
+    }
+}
+
 void InstallPathLogging() {
     if (uintptr_t a = memory::Resolve(patches::kGfxGetVariable))
         g_getVarHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&GetVariableDetour));
@@ -543,7 +639,7 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     if (gearRoot && !g_activeGearRoot) logger::Write("HUD: in world");
     if (!gearRoot) {  // left the world: the next gear box comes from the next level's control
         std::lock_guard lock(g_boxMutex);
-        g_gearBox.valid = false;
+        g_gearBox.valid = g_gearDefaultBox.valid = false;
     }
     g_activeGearRoot = gearRoot;
     PollToggle();
@@ -553,6 +649,7 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     UpdateLayoutMovies(hud);
     ApplyLayout(hud);
     ApplySplitterPrompt(hud);
+    ApplyGearFollowers(hud);
     ApplyDebugHide(hud);
     void* movie = g_mainMovie.load(std::memory_order_relaxed);
     for (auto fn : g_updateListeners)
