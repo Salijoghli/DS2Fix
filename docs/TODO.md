@@ -11,6 +11,7 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   in game. (2026-11-28)
 
 ## Before 1.0
+- [ ] Gear wheel: Redemption is in the Tab radial (gear slot 6) but not in the wheel. It is a weapon (base/scriptedprojectileweapon), not a PlayerGear, so getActiveGear never reports it; find how the game tracks it as active (BFG container?) before adding it to the wheel list (src/gearlist.h). (2026-11-28)
 - [ ] Bug: aiming Redemption from the horse, the pistol sometimes doesn't shoot (user, 2026-11-28). Check whether
   it is ours (aim camera hook / AimStrength, mouse button handling in input.cpp, gear switching, key combos) or vanilla;
   try with the aim camera change off and with a controller. (2026-11-28)
