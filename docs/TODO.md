@@ -39,7 +39,9 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 ## After 1.0
 - [ ] Enemy randomizer: regular enemies only, never bosses, no loot randomizing. (2026-11-27)
 - [ ] Skin changing (armor appearance / transmog). (2026-11-27)
-- [ ] Inventory expansion (more slots). (2026-11-27)
+- [ ] Inventory expansion (more slots). (2026-11-27) User noted the grid already pages / scrolls to more items
+  (scroll indicator in CharacterMenu_Inventory), so the UI likely needs no change; the work is finding the item cap
+  in the game code and raising it, and checking saves still load with the extra items. (2026-11-28)
 - [ ] Smooth keyboard movement: WASD snaps Death to 90° turns; ease the direction, turn-speed setting. (2026-11-27)
 - [ ] Enemy level scaling: earlier areas scale to the player's level; design open (loot, bosses, XP, setting).
   (2026-11-27)
