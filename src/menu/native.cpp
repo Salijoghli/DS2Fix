@@ -162,17 +162,18 @@ std::string FindFrame(void* root) {
         if (gfx::GetString(root, "_root.m_PageMC.ds2fixFrame._name", name) && !name.empty() &&
             gfx::GetNumber(root, ("_root.m_PageMC." + name + "._height").c_str(), h))
             path = "_root.m_PageMC." + name;
-        // The frame is the 658 x 386 bitmap: scaled evenly by the intro zoom, and up to 1.25 times taller by us if the
+        // The frame is the 658 x 386 bitmap: scaled evenly by the intro zoom, and 0.8 to 1.25 times as tall by us if the
         // movie is reused.
         double ratio = kFrameH / kFrameW;
         if (gfx::GetNumber(root, (path + "._width").c_str(), w) && gfx::GetNumber(root, (path + "._height").c_str(), h) &&
-            w > 0 && h / w > ratio - 0.02 && h / w < ratio * 1.25)
+            w > 0 && h / w > ratio * 0.8 && h / w < ratio * 1.25)
             return path;
     }
     return "";
 }
 
-// Makes the frame tall enough for `rows` rows (vanilla size for up to five).
+// Fits the frame to `rows` rows: the same gap below the last row whatever the count, taller with our extra row, shorter
+// when the game leaves rows out (no Save during a locked fight; user: no gap where Save was).
 // The movie's intro (m_PageMC frames 1-10) places the frame at alpha 0 and scale 1.18 and fades / zooms it in; the
 // outro (18-22) does the reverse. Setting any of the clip's properties from script detaches it from the timeline (GFx
 // as Flash: no more timeline moves, including colour), and ShowDialog arrives on frame 1, so the frame would stay at
@@ -181,28 +182,26 @@ std::string FindFrame(void* root) {
 // (Scaling m_PageMC and counter-scaling its other children instead would keep the animation, but the CLIK rows
 // reset their own size in draw() and their text constraints follow the clip scale, so that isn't reliable.)
 void FitFrame(void* root, int rows) {
-    if (rows <= kVanillaRows && root != g_fittedRoot) return;  // untouched vanilla frame
+    if (rows <= 0) return;
     std::string frame = FindFrame(root);
     if (frame.empty()) {
         logger::Write("Native menu: pause menu frame not found, left as is");
         return;
     }
-    // Only taller: the vanilla width and position are kept (x scale 1), the top edge stays where it is and the bottom
-    // edge moves down. The y scale stays small (about 1.05 for six rows), so the border art doesn't visibly stretch.
-    double scaleY = 1, bottom = kFrameBottom, lastRowEnd = kLastVanillaRowY + kRowStep;
-    if (rows > kVanillaRows) {
-        double top = kFrameBottom - kFrameH;
-        lastRowEnd = kLastVanillaRowY + kRowStep * (rows - kVanillaRows) + kRowStep;
-        bottom = lastRowEnd + kBottomMargin;
-        scaleY = (bottom - top) / kFrameH;
-    }
+    // The vanilla width and position are kept (x scale 1), the top edge stays where it is and the bottom edge moves
+    // (rows sit at fixed heights from the top). The y scale stays near 1 (about 0.96 for five rows, 1.05 for six), so
+    // the border art doesn't visibly stretch.
+    double top = kFrameBottom - kFrameH;
+    double lastRowEnd = kLastVanillaRowY + kRowStep * (rows - kVanillaRows) + kRowStep;
+    double bottom = lastRowEnd + kBottomMargin;
+    double scaleY = (bottom - top) / kFrameH;
     gfx::SetNumber(root, (frame + "._xscale").c_str(), 100);
     gfx::SetNumber(root, (frame + "._yscale").c_str(), scaleY * 100);
     gfx::SetNumber(root, (frame + "._x").c_str(), kFrameX);
     gfx::SetNumber(root, (frame + "._y").c_str(), bottom);
     gfx::SetNumber(root, (frame + "._alpha").c_str(), 100);
     gfx::SetNumber(root, (frame + "._visible").c_str(), 1);
-    g_fittedRoot = rows > kVanillaRows ? root : nullptr;
+    g_fittedRoot = root;
     double w = 0, h = 0, x = 0, y = 0, alpha = -1, visible = -1;
     gfx::GetNumber(root, (frame + "._width").c_str(), w);
     gfx::GetNumber(root, (frame + "._height").c_str(), h);
