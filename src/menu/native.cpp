@@ -69,8 +69,9 @@ constexpr double kTopGap = kFirstRowY - kTitleBottom;  // 31 px
 // The frame art's bottom border inside the bitmap's edge. Estimated from the in-game screenshot of the first version
 // (66.75 px from the last row to the bitmap edge looked like a ~56 px empty band).
 constexpr double kBottomBorder = 11;
-// From the end of the last row to the bitmap's bottom edge: the same visible gap as above the first row.
-constexpr double kBottomMargin = kTopGap + kBottomBorder;
+// From the end of the last row to the bitmap's bottom edge. The same gap as above the first row (42) still looked
+// too tall under Quit Game (the row box ends below the text), so 12 px less (user, 2026-11-28).
+constexpr double kBottomMargin = kTopGap + kBottomBorder - 12;
 
 const char* FnName(const char* path) { return std::strncmp(path, "_root.", 6) == 0 ? path + 6 : path; }
 
