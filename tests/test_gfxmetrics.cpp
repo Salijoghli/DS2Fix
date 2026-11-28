@@ -191,3 +191,34 @@ TEST_CASE("block change counts blocks that changed only with the setting") {
     CHECK(BlockChangePct(base, faint, base) == 0.0f);
     CHECK(BlockChangePct(base, value, Flat(8, 8, 0, 0, 0)) == 0.0f);
 }
+
+TEST_CASE("block luma and darkening: a darker block counts, animation doesn't") {
+    Image base = Flat(32, 16, 100, 100, 100), rest = base, value = base;
+    auto l = BlockLuma(base);
+    REQUIRE(l.size() == 2);
+    CHECK(l[0] == doctest::Approx(100).epsilon(0.01));
+    CHECK(Darkening(base, value, rest) == doctest::Approx(0));
+    // Left block 40 darker with the setting: 40 missing in one of two blocks -> 20 per block.
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x)
+            for (int c = 0; c < 3; ++c) value.rgb[(y * 32 + x) * 3 + c] = 60;
+    CHECK(Darkening(base, value, rest) == doctest::Approx(20).epsilon(0.02));
+    // The same block also animated by 40 between base and rest: discounted.
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x)
+            for (int c = 0; c < 3; ++c) rest.rgb[(y * 32 + x) * 3 + c] = 60;
+    CHECK(Darkening(base, value, rest) == doctest::Approx(0));
+    // Brighter with the setting is not darkening.
+    Image bright = Flat(32, 16, 150, 150, 150);
+    CHECK(Darkening(base, bright, base) == doctest::Approx(0));
+}
+
+TEST_CASE("pops: jumps between neighbouring steps above the threshold") {
+    Pops smooth = CountPops({0, 0.1f, 0.2f, 0.3f, 0.2f, 0.1f}, 0.5f);
+    CHECK(smooth.count == 0);
+    CHECK(smooth.maxJump == doctest::Approx(0.1f));
+    Pops popping = CountPops({0, 0, 2.0f, 2.0f, 0, 0.1f}, 0.5f);
+    CHECK(popping.count == 2);
+    CHECK(popping.maxJump == doctest::Approx(2.0f));
+    CHECK(CountPops({}, 0.5f).count == 0);
+}

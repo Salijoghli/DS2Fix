@@ -216,11 +216,40 @@ void SampleScripted(uintptr_t world) {
     g_scripted.store(ScriptedCamera(world), std::memory_order_relaxed);
 }
 
+// ---- Test view (gfxtest): a turn of the rendered view in place
+std::atomic<bool> g_testView{false};
+std::atomic<float> g_testYaw{0.0f}, g_testPitch{0.0f};
+std::atomic<unsigned> g_testViewApplied{0};
+
+// Rows right, up, back (Z up). Pitch around the camera's own right vector first, then yaw around world Z; the
+// position row stays, so the camera turns where it stands.
+void TurnView(float* m) {
+    float p = g_testPitch.load(std::memory_order_relaxed) * 0.017453293f;
+    float y = g_testYaw.load(std::memory_order_relaxed) * 0.017453293f;
+    float cp = std::cos(p), sp = std::sin(p), cy = std::cos(y), sy = std::sin(y);
+    float u[3], b[3];
+    for (int i = 0; i < 3; ++i) {
+        u[i] = m[4 + i] * cp + m[8 + i] * sp;  // the view direction (-back) tilts toward up
+        b[i] = m[8 + i] * cp - m[4 + i] * sp;
+    }
+    for (int i = 0; i < 3; ++i) {
+        m[4 + i] = u[i];
+        m[8 + i] = b[i];
+    }
+    for (int row = 0; row < 3; ++row) {
+        float x = m[row * 4], yy = m[row * 4 + 1];
+        m[row * 4] = x * cy - yy * sy;
+        m[row * 4 + 1] = x * sy + yy * cy;
+    }
+    g_testViewApplied.fetch_add(1, std::memory_order_relaxed);
+}
+
 // ---- Height / side offset
 float* __fastcall MatrixDetour(uintptr_t world, float* out) {
     float* m = g_matrixHook.call<float*>(world, out);
     g_world.store(world, std::memory_order_relaxed);
     if (world) SampleScripted(world);
+    if (m && g_testView.load(std::memory_order_relaxed)) TurnView(m);
     float h = g_height.load(std::memory_order_relaxed), sd = g_side.load(std::memory_order_relaxed);
     if (h == 0.0f && sd == 0.0f && g_curHeight == 0.0f && g_curSide == 0.0f) {
         g_offsetTimer.Reset();
@@ -328,6 +357,14 @@ bool ScriptedCameraActive() {
     uint64_t seen = g_scriptedFrame.load(std::memory_order_relaxed);
     return seen && framelimiter::Frame() - seen <= 3 && g_scripted.load(std::memory_order_relaxed);
 }
+
+void SetTestView(bool on, float yawDeg, float pitchDeg) {
+    g_testYaw.store(yawDeg, std::memory_order_relaxed);
+    g_testPitch.store(pitchDeg, std::memory_order_relaxed);
+    g_testView.store(on, std::memory_order_relaxed);
+}
+
+unsigned TestViewApplied() { return g_testViewApplied.load(std::memory_order_relaxed); }
 
 void Reload() {
     LoadSettings();
