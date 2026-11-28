@@ -50,12 +50,18 @@
 //
 // Reset Keys: the movie's onResetKeyBindingsClick calls ExternalInterface "A", "Gamepad", "resetKeyBindings" (then
 // reloads the list). DS2Fix drops that call and asks first, in the movie's own remap prompt window: header "Reset
-// Key Bindings", the question, and "Press Space to confirm, or Esc to cancel" in a compact popup of DS2Fix's own
-// instead of the prompt window (user: the full-size prompt had far too much empty space around three short lines,
-// and a framed box inside it looked worse): the prompt window stays hidden; a clip on m_PageMC, placed where the
-// window is, holds a light dimmer over the page, a borderless black box sized to the three lines, and three text
-// fields copying the text formats of the prompt's header, action name and instructions fields (the header and the
-// instructions are unnamed text fields, reached with getInstanceAtDepth at their timeline depths).
+// Key Bindings", the question, and "Press Space to confirm, or Esc to cancel" in a compact popup in the game's look
+// (user: the full-size prompt had far too much empty space around three short lines; a plain black box didn't match
+// the game's theme). The prompt window stays hidden. Its art is shape 51 of sprite 58: a black dimmer (alpha 91)
+// over the whole stage plus the ink-brush frame band (bitmap "ui_Master_ink_frame_texturesheet", two mirrored
+// halves, x -390..397, y -166..194). DS2Fix duplicates the window (duplicateMovieClip), hides the copy's text fields
+// and scales the copy so the band fits the three lines with some padding (about 0.6-0.7, so the brush edges keep
+// their look); the copy's dimmer shrinks with it, so a clip inside the copy draws the same dimmer around it (a
+// stage-sized rect with a hole exactly on the shape's dimmer rect, in the copy's coordinates, so the edges meet).
+// A clip on m_PageMC above it, placed where the window is, holds three text fields copying the text formats of the
+// prompt's header, action name and instructions fields (the header and the instructions are unnamed text fields,
+// reached with getInstanceAtDepth at their timeline depths). If the copy can't be made, that clip draws a dimmer
+// and a plain black box instead.
 // While it is open the movie's g_IsRemapping is set, so the page ignores input as it does for the remap prompt.
 // Space (the game's Accept key; Enter works too) / pad A / clicking Reset Keys again confirm: DS2Fix calls
 // onResetKeyBindingsClick again and lets the resetKeyBindings call it makes through. That call arrives a few frames
@@ -710,10 +716,9 @@ double g_resetPassUntil = 0;  // confirmed: the movie's resetKeyBindings call is
 // Timeline depths (SWF depth - 16384) of the remap window's unnamed header and instructions text fields.
 constexpr int kHeaderDepth = 7 - 16384, kHelpDepth = 3 - 16384;
 
-// Stores the window's child at a timeline depth in a variable of the window, so paths reach it. True if it's a field.
-bool RefChild(void* root, int depth, const char* var) {
+// Stores clip w's child at a timeline depth in a variable of w, so paths reach it. True if it's a text field.
+bool RefChild(void* root, const std::string& w, int depth, const char* var) {
     gfx::Value d = gfx::Value::Number(depth), child;
-    std::string w(kWindow);
     if (!gfx::InvokeResult(root, (w + ".getInstanceAtDepth").c_str(), &d, 1, child)) return false;
     int type = child.type & 0x8F;
     bool ok = (type == 8 || type == 10) && gfx::SetValue(root, (w + "." + var).c_str(), child);
@@ -736,6 +741,11 @@ constexpr PopupLine kPopupLines[3] = {{"ds2RkHead", "ds2Header", "Reset Key Bind
                                       {"ds2RkQuestion", "m_MoveName", "Reset all key bindings to their defaults?"},
                                       {"ds2RkHelp", "ds2Help", "Press Space to confirm, or Esc to cancel"}};
 constexpr double kPopupPadX = 56, kPopupPadY = 34, kPopupGap = 18;
+// Shape 51 of the window (sprite 58): its dimmer rect and the ink frame band within it (window coordinates).
+constexpr double kDimX = 652, kDimY = 373;
+constexpr double kBandL = -389.95, kBandR = 396.95, kBandT = -166, kBandB = 193.95;
+constexpr double kDimAlpha = 91 * 100.0 / 255;  // the shape's dimmer alpha (91 of 255) as a drawing API alpha
+constexpr double kFrameScaleMin = 0.45, kFrameScaleMax = 1.2;
 
 void Draw(void* root, const std::string& clip, const char* fn, std::initializer_list<double> args) {
     gfx::Value v[4];
@@ -744,16 +754,67 @@ void Draw(void* root, const std::string& clip, const char* fn, std::initializer_
     gfx::Invoke(root, (clip + "." + fn).c_str(), v, n);
 }
 
-// Builds the popup (clip _root.m_PageMC.ds2RkPopup at the window's position, so the window's coordinates apply).
-// False if any step fails (the caller then removes what was made).
-constexpr const char* kPopup = "_root.m_PageMC.ds2RkPopup";
-bool BuildResetPopup(void* root) {
-    std::string w(kWindow), pp(kPopup);
+double NextDepth(void* root) {
     double depth = 0;
     gfx::Value d;
     if (gfx::InvokeResult(root, "_root.m_PageMC.getNextHighestDepth", nullptr, 0, d)) d.Num(depth);
     gfx::ReleaseValue(d);
-    if (depth <= 0) depth = 1000;
+    return depth > 0 ? depth : 1000;
+}
+
+// A closed path through four corners, in order (inside a beginFill / endFill).
+void Path(void* root, const std::string& clip, std::initializer_list<std::pair<double, double>> pts) {
+    const auto* first = pts.begin();
+    Draw(root, clip, "moveTo", {first->first, first->second});
+    for (const auto* p = first + 1; p != pts.end(); ++p) Draw(root, clip, "lineTo", {p->first, p->second});
+    Draw(root, clip, "lineTo", {first->first, first->second});
+}
+
+// The game's prompt art for the popup: a copy of the window (_root.m_PageMC.ds2RkFrame, just below the popup clip)
+// with its text fields hidden, scaled so the frame band spans window coordinates l..r, t..btm. False if a step fails.
+constexpr const char* kFrame = "_root.m_PageMC.ds2RkFrame";
+bool BuildResetFrame(void* root, double depth, double l, double t, double r, double btm) {
+    std::string w(kWindow), fr(kFrame);
+    gfx::Value dup[2] = {gfx::Value::String("ds2RkFrame"), gfx::Value::Number(depth)};
+    if (!gfx::Invoke(root, (w + ".duplicateMovieClip").c_str(), dup, 2)) return false;
+    double ws = 0;
+    if (!gfx::GetNumber(root, (fr + "._xscale").c_str(), ws) || ws <= 0) return false;  // no copy
+    // Its text fields (timeline depths 3-8) show the movie's placeholder texts: hidden.
+    for (int at = 3; at <= 8; ++at) {
+        if (!RefChild(root, fr, at - 16384, "ds2Field")) return false;
+        gfx::SetValue(root, (fr + ".ds2Field._visible").c_str(), gfx::Value::Bool(false));
+    }
+    double sx = (r - l) / (kBandR - kBandL), sy = (btm - t) / (kBandB - kBandT);
+    double x0 = Num(root, w + "._x"), y0 = Num(root, w + "._y");
+    gfx::SetNumber(root, (fr + "._xscale").c_str(), sx * 100);
+    gfx::SetNumber(root, (fr + "._yscale").c_str(), sy * 100);
+    gfx::SetNumber(root, (fr + "._x").c_str(), x0 + l - kBandL * sx);
+    gfx::SetNumber(root, (fr + "._y").c_str(), y0 + t - kBandT * sy);
+    gfx::SetNumber(root, (fr + "._alpha").c_str(), 100);
+    gfx::SetValue(root, (fr + "._visible").c_str(), gfx::Value::Bool(true));
+    // The shape's dimmer shrank with the copy: the same dimmer around it, drawn in the copy's coordinates so its
+    // inner edges lie exactly on the shape's. The inner rect runs the other way: a hole under either fill rule.
+    gfx::Value dim[2] = {gfx::Value::String("ds2Dim"), gfx::Value::Number(1)};
+    if (!gfx::Invoke(root, (fr + ".createEmptyMovieClip").c_str(), dim, 2)) return false;
+    std::string dm = fr + ".ds2Dim";
+    double ox = 8000 / sx, oy = 8000 / sy;
+    Draw(root, dm, "beginFill", {0x000000, kDimAlpha});
+    Path(root, dm, {{-ox, -oy}, {ox, -oy}, {ox, oy}, {-ox, oy}});
+    Path(root, dm, {{-kDimX, -kDimY}, {-kDimX, kDimY}, {kDimX, kDimY}, {kDimX, -kDimY}});
+    gfx::Invoke(root, (dm + ".endFill").c_str(), nullptr, 0);
+    logger::Info("KeyBinds: Reset Keys popup in the game's ink frame: band scaled {:.3f} x {:.3f} to {:.0f} x {:.0f} "
+                 "at ({:.0f}, {:.0f}) (window coordinates), copy at ({:.1f}, {:.1f}), {:.0f} px wide",
+                 sx, sy, r - l, btm - t, l, t, Num(root, fr + "._x"), Num(root, fr + "._y"),
+                 Num(root, fr + "._width"));
+    return true;
+}
+
+// Builds the popup (clip _root.m_PageMC.ds2RkPopup at the window's position, so the window's coordinates apply,
+// above the frame copy). False if any step fails (the caller then removes what was made).
+constexpr const char* kPopup = "_root.m_PageMC.ds2RkPopup";
+bool BuildResetPopup(void* root) {
+    std::string w(kWindow), pp(kPopup);
+    double frameDepth = NextDepth(root), depth = frameDepth + 1;
     gfx::Value clip[2] = {gfx::Value::String("ds2RkPopup"), gfx::Value::Number(depth)};
     if (!gfx::Invoke(root, "_root.m_PageMC.createEmptyMovieClip", clip, 2)) return false;
     gfx::SetNumber(root, (pp + "._x").c_str(), Num(root, w + "._x"));
@@ -805,34 +866,40 @@ bool BuildResetPopup(void* root) {
         gfx::SetNumber(root, (f + "._y").c_str(), y);
         y += height[i] + kPopupGap;
     }
+    // The frame band around the lines, its scale kept within limits so the brush edges don't squash or stretch.
+    double bandW = kBandR - kBandL, bandH = kBandB - kBandT;
+    double fw = std::clamp(textW + 2 * kPopupPadX, bandW * kFrameScaleMin, bandW * kFrameScaleMax);
+    double fh = std::clamp(textH + 2 * kPopupPadY, bandH * kFrameScaleMin, bandH * kFrameScaleMax);
+    double l = cx - fw / 2, r = cx + fw / 2, t = cy - fh / 2, btm = cy + fh / 2;
+    if (BuildResetFrame(root, frameDepth, l, t, r, btm)) return true;
+    // No copy of the window: a dimmer and a plain black box of DS2Fix's own.
+    gfx::Invoke(root, (std::string(kFrame) + ".removeMovieClip").c_str(), nullptr, 0);
     std::string b = pp + ".bg";
     auto rect = [&](double l, double t, double r, double btm, double alpha) {
         Draw(root, b, "beginFill", {0x000000, alpha});
-        Draw(root, b, "moveTo", {l, t});
-        Draw(root, b, "lineTo", {r, t});
-        Draw(root, b, "lineTo", {r, btm});
-        Draw(root, b, "lineTo", {l, btm});
-        Draw(root, b, "lineTo", {l, t});
+        Path(root, b, {{l, t}, {r, t}, {r, btm}, {l, btm}});
         gfx::Invoke(root, (b + ".endFill").c_str(), nullptr, 0);
     };
-    rect(-4000, -4000, 4000, 4000, 45);  // light dimmer over the page, the list stays readable behind
-    double l = cx - textW / 2 - kPopupPadX, r = cx + textW / 2 + kPopupPadX;
-    double t = cy - textH / 2 - kPopupPadY, btm = cy + textH / 2 + kPopupPadY;
+    rect(-4000, -4000, 4000, 4000, kDimAlpha);
+    l = cx - textW / 2 - kPopupPadX, r = cx + textW / 2 + kPopupPadX;
+    t = cy - textH / 2 - kPopupPadY, btm = cy + textH / 2 + kPopupPadY;
     rect(l, t, r, btm, 92);
-    logger::Info("KeyBinds: Reset Keys popup {:.0f} x {:.0f} at ({:.0f}, {:.0f})", r - l, btm - t, l, t);
+    logger::Info("KeyBinds: Reset Keys popup in a plain box (no copy of the window's frame) {:.0f} x {:.0f} at "
+                 "({:.0f}, {:.0f})", r - l, btm - t, l, t);
     return true;
 }
 
 void RemoveResetPopup(void* root) {
     gfx::Invoke(root, (std::string(kPopup) + ".removeMovieClip").c_str(), nullptr, 0);
+    gfx::Invoke(root, (std::string(kFrame) + ".removeMovieClip").c_str(), nullptr, 0);
 }
 
 void OpenResetQuestion(void* root) {
     std::string w(kWindow);
     g_reset = {};
     g_reset.root = root;
-    g_reset.header = RefChild(root, kHeaderDepth, "ds2Header");
-    g_reset.help = RefChild(root, kHelpDepth, "ds2Help");
+    g_reset.header = RefChild(root, w, kHeaderDepth, "ds2Header");
+    g_reset.help = RefChild(root, w, kHelpDepth, "ds2Help");
     LayoutWarning(root, false);
     SetText(root, "m_ErrorReason1", "");
     SetText(root, "m_ErrorReason2", "");
