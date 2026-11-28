@@ -35,7 +35,27 @@
 
 namespace fixes::shadows {
 namespace {
-SafetyHookMid g_hook;
+SafetyHookMid g_hook, g_sunAnglesHook, g_sunFitHook;
+
+// Sun probes (GetSunState). Written by the game / render thread, read by the self-test; a torn read only blurs one
+// sample, so plain atomics per value are enough.
+std::atomic<uint32_t> g_sunSetups{0}, g_sunFits{0};
+std::atomic<float> g_sunA1{0}, g_sunA2{0};
+std::atomic<float> g_sunRows[9];
+
+void OnSunAngles(SafetyHookContext& ctx) {
+    const uintptr_t sun = ctx.rdi;
+    g_sunA1.store(*reinterpret_cast<const float*>(sun + 0x1C), std::memory_order_relaxed);
+    g_sunA2.store(*reinterpret_cast<const float*>(sun + 0x20), std::memory_order_relaxed);
+    g_sunSetups.fetch_add(1, std::memory_order_relaxed);
+}
+
+void OnSunCascadeFit(SafetyHookContext& ctx) {
+    const auto* m = reinterpret_cast<const float*>(ctx.rcx + 0x40);
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c) g_sunRows[r * 3 + c].store(m[r * 4 + c], std::memory_order_relaxed);
+    g_sunFits.fetch_add(1, std::memory_order_relaxed);
+}
 int g_size = 0;  // 0 = keep the game's size
 std::once_flag g_once;
 std::atomic<int> g_computed{0}, g_gameSize{0}, g_usedSize{0}, g_maxTex{0};  // for GetTestState
@@ -95,10 +115,24 @@ void DoInstall() {
         return;
     }
     logger::Info("Shadows: hooked at {:#x}, resolution {}", at, g_size ? std::to_string(g_size) : std::string("game"));
+    // Read-only probes for the graphics self-test (sun direction during a camera orbit).
+    if (uintptr_t a = memory::Resolve(patches::kSunAngles)) g_sunAnglesHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnSunAngles);
+    if (uintptr_t a = memory::Resolve(patches::kSunCascadeFit)) g_sunFitHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnSunCascadeFit);
 }
 }  // namespace
 
 void Install() { std::call_once(g_once, DoInstall); }
+
+SunState GetSunState() {
+    SunState s{};
+    s.hooked = g_sunAnglesHook && g_sunFitHook;
+    s.setups = g_sunSetups.load(std::memory_order_relaxed);
+    s.fits = g_sunFits.load(std::memory_order_relaxed);
+    s.angle1 = g_sunA1.load(std::memory_order_relaxed);
+    s.angle2 = g_sunA2.load(std::memory_order_relaxed);
+    for (int i = 0; i < 9; ++i) s.rows[i / 3][i % 3] = g_sunRows[i].load(std::memory_order_relaxed);
+    return s;
+}
 
 TestState GetTestState() {
     return {static_cast<bool>(g_hook), g_size, g_computed.load(), g_gameSize.load(), g_usedSize.load(), g_maxTex.load()};
