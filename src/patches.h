@@ -322,6 +322,11 @@ inline constexpr PatchSpec kSunAngles{
 inline constexpr PatchSpec kSunCascadeFit{
     "shadows.sunCascadeFit", "48 8B C4 48 89 58 10 48 89 70 18 48 89 78 20 55 41 56 41 57 48 8D A8 48 FE FF FF 48 81 EC A0 02 00 00",
     0, 0x821400, 0};
+// Sun shadow setup (0x1407CC8C8): right after each cascade's fit returns (`inc r15d`); [rsi] = cascade light, r14 = view,
+// r15d = cascade index.
+inline constexpr PatchSpec kSunCascadeFitDone{
+    "shadows.sunCascadeFitDone", "44 89 B8 A4 02 00 00 48 8B 0E E8 ?? ?? ?? ?? 41 FF C7 48 83 C6 08 44 0F 28 CE 44 3B BB A0 02 00 00",
+    15, 0x7CCBDD, 0};
 // Lighting: in the light submit (0x1408BF930), `mov eax, [rsi+0x170]` where all the LOD fade paths join; xmm6 =
 // the final intensity factor about to be multiplied into the light colour (rsi = light component, rdi = record).
 inline constexpr PatchSpec kLightFade{
@@ -565,7 +570,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kKeyRemapFindConflict, kKeyRemapSetBinding,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kShadowSize, kSunAngles, kSunCascadeFit, kLightFade,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kShadowSize, kSunAngles, kSunCascadeFit, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
