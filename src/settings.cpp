@@ -169,9 +169,9 @@ std::vector<Setting> Build() {
         cheat(L"GodMode", "God mode", "Death takes no damage.");
         cheat(L"InfiniteWrath", "Infinite wrath", "Wrath stays full.");
         cheat(L"InfinitePotions", "Infinite potions", "Using a potion (or any consumable) doesn't use it up.");
-        cheat(L"OneHitKills", "One-hit kills", "Your hits kill enemies at once (bosses only with the option below).");
-        cheat(L"OneHitKillsBosses", "One-hit kills: include bosses",
-              "Also bosses. Scripted boss phases can behave oddly when skipped.");
+        cheat(L"OneHitKills", "One-hit kills: enemies", "Your hits kill regular enemies at once (not bosses).");
+        cheat(L"OneHitKillsBosses", "One-hit kills: bosses",
+              "Your hits kill bosses at once. Works on its own. Scripted boss phases can behave oddly when skipped.");
         add({"Cheats/Multipliers", L"Cheats", L"XpMultiplier", "XP multiplier", "1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
              nullptr, {}, false, Reload, Enabled, kOff});
         add({"Cheats/Multipliers", L"Cheats", L"GiltMultiplier", "Gilt multiplier",
