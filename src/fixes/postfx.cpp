@@ -63,6 +63,11 @@ std::atomic<bool> g_clut{true};
 std::atomic<bool> g_godRays{true};
 std::atomic<bool> g_heatHaze{true};
 
+// Hook counters for GetTestState (render thread writes, any thread reads; a relaxed add per hook per frame).
+std::atomic<uint32_t> g_dofHits{0}, g_clutHits{0}, g_clutOn{0}, g_godRayHits{0}, g_godRayOn{0}, g_hazeHits{0},
+    g_hazeOn{0}, g_bloomHits{0}, g_sharpenRuns{0}, g_grainDraws{0};
+std::atomic<float> g_gameMaxBlur{0}, g_gameBloom{0};
+
 SafetyHookMid g_dofHook, g_clutHook, g_godRaysHook, g_distortionHook, g_bloomHook;
 SafetyHookInline g_chainHook;
 
@@ -70,23 +75,33 @@ SafetyHookInline g_chainHook;
 
 // At 0x140769677: xmm1 = MaxBlur, stored into BlurParams.z a few instructions later.
 void OnDofBlur(safetyhook::Context& ctx) {
+    g_dofHits.fetch_add(1, std::memory_order_relaxed);
+    g_gameMaxBlur.store(ctx.xmm1.f32[0], std::memory_order_relaxed);
     float k = g_dof.load(std::memory_order_relaxed);
     if (k != 1.0f) ctx.xmm1.f32[0] *= k;
 }
 // At 0x1407694E8 `shr eax, 5`: eax = renderer flags, bit 5 = colour grading.
 void OnClut(safetyhook::Context& ctx) {
+    g_clutHits.fetch_add(1, std::memory_order_relaxed);
+    if (ctx.rax & (1u << 5)) g_clutOn.fetch_add(1, std::memory_order_relaxed);
     if (!g_clut.load(std::memory_order_relaxed)) ctx.rax &= ~uintptr_t{1u << 5};
 }
 // At 0x14076BE22 `shr ecx, 0x12`: ecx = renderer flags, bit 0x12 = god rays.
 void OnGodRays(safetyhook::Context& ctx) {
+    g_godRayHits.fetch_add(1, std::memory_order_relaxed);
+    if (ctx.rcx & (1u << 0x12)) g_godRayOn.fetch_add(1, std::memory_order_relaxed);
     if (!g_godRays.load(std::memory_order_relaxed)) ctx.rcx &= ~uintptr_t{1u << 0x12};
 }
 // At 0x14076BF19 `shr eax, 0xB`: eax = renderer flags, bit 0xB = distortion.
 void OnDistortion(safetyhook::Context& ctx) {
+    g_hazeHits.fetch_add(1, std::memory_order_relaxed);
+    if (ctx.rax & (1u << 0xB)) g_hazeOn.fetch_add(1, std::memory_order_relaxed);
     if (!g_heatHaze.load(std::memory_order_relaxed)) ctx.rax &= ~uintptr_t{1u << 0xB};
 }
 // At 0x14077AA1D, after `movss xmm0, [rsi+0x38]`: xmm0 = bloom scale for this frame.
 void OnBloom(safetyhook::Context& ctx) {
+    g_bloomHits.fetch_add(1, std::memory_order_relaxed);
+    g_gameBloom.store(ctx.xmm0.f32[0], std::memory_order_relaxed);
     float k = g_bloom.load(std::memory_order_relaxed);
     if (k != 1.0f) ctx.xmm0.f32[0] *= k;
 }
@@ -252,6 +267,7 @@ bool Sharpen(IDirect3DDevice9* dev, IDirect3DSurface9* target, float strength, b
             DrawQuad(dev, static_cast<float>(desc.Width), static_cast<float>(desc.Height), 0xFFFFFFFF, 0, 0, 1, 1);
         });
     }
+    g_sharpenRuns.fetch_add(1, std::memory_order_relaxed);
     if (!g_loggedChainMode && beforeHud) {
         g_loggedChainMode = true;
         logger::Info("PostFX: sharpening the 3D scene before the HUD ({}x{}, format {})", desc.Width, desc.Height,
@@ -400,6 +416,7 @@ void DrawGrain(IDirect3DDevice9* dev, IDirect3DSurface9* back, float strength) {
         float ou = g_grainU, ov = g_grainV;
         InScene(dev, [&] { DrawQuad(dev, w, h, D3DCOLOR_ARGB(255, half, half, half), ou, ov, ou + su, ov + sv); });
     }
+    g_grainDraws.fetch_add(1, std::memory_order_relaxed);
     if (!g_grainLogged) {
         g_grainLogged = true;
         logger::Info("PostFX: film grain drawing at {}x{}", desc.Width, desc.Height);
@@ -462,6 +479,32 @@ bool Hook(SafetyHookMid& out, const PatchSpec& spec, safetyhook::MidHookFn fn) {
 }  // namespace
 
 void Reload() { LoadSettings(); }
+
+TestState GetTestState() {
+    constexpr auto r = std::memory_order_relaxed;
+    TestState t{};
+    t.dof = g_dof.load(r);
+    t.bloom = g_bloom.load(r);
+    t.grain = g_grain.load(r);
+    t.sharpen = g_sharpen.load(r);
+    t.clut = g_clut.load(r);
+    t.godRays = g_godRays.load(r);
+    t.heatHaze = g_heatHaze.load(r);
+    t.dofHits = g_dofHits.load(r);
+    t.clutHits = g_clutHits.load(r);
+    t.clutGameOn = g_clutOn.load(r);
+    t.godRayHits = g_godRayHits.load(r);
+    t.godRayGameOn = g_godRayOn.load(r);
+    t.hazeHits = g_hazeHits.load(r);
+    t.hazeGameOn = g_hazeOn.load(r);
+    t.bloomHits = g_bloomHits.load(r);
+    t.sharpenRuns = g_sharpenRuns.load(r);
+    t.grainDraws = g_grainDraws.load(r);
+    t.lastGameMaxBlur = g_gameMaxBlur.load(r);
+    t.lastGameBloom = g_gameBloom.load(r);
+    t.sharpenBeforeHud = g_chainWorks;
+    return t;
+}
 
 void Install() {
     // Always hooked (pass-through at the defaults) so the menu can change everything live.

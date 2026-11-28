@@ -97,3 +97,19 @@ TEST_CASE("SetFloat round-trips") {
     config::SetFloat(L"WorldMap", L"Scale", 2.25f);
     std::filesystem::remove(path);
 }
+
+TEST_CASE("overrides take precedence over the ini and are never written") {
+    auto path = WriteIni("[PostFX]\nBloom = 1.0\n");
+    config::SetOverride(L"PostFX", L"Bloom", L"3");
+    config::SetOverride(L"postfx", L"bloom", L"2.5");  // same key, case-insensitive: replaced
+    config::SetOverride(L"PostFX", L"GodRays", L"0");
+    CHECK(config::GetFloat(L"PostFX", L"Bloom", 0.f) == doctest::Approx(2.5f));
+    CHECK_FALSE(config::GetBool(L"PostFX", L"GodRays", true));
+    wchar_t buf[64]{};
+    GetPrivateProfileStringW(L"PostFX", L"Bloom", L"", buf, 64, path.wstring().c_str());
+    CHECK(std::wstring(buf) == L"1.0");
+    config::ClearOverrides();
+    CHECK(config::GetFloat(L"PostFX", L"Bloom", 0.f) == doctest::Approx(1.0f));
+    CHECK(config::GetBool(L"PostFX", L"GodRays", true));  // missing key -> default again
+    std::filesystem::remove(path);
+}

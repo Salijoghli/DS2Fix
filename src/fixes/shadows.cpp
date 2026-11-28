@@ -21,6 +21,7 @@
 
 #include <windows.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -37,6 +38,7 @@ namespace {
 SafetyHookMid g_hook;
 int g_size = 0;  // 0 = keep the game's size
 std::once_flag g_once;
+std::atomic<int> g_computed{0}, g_gameSize{0}, g_usedSize{0}, g_maxTex{0};  // for GetTestState
 
 uint16_t Read16(uintptr_t a) { return *reinterpret_cast<const uint16_t*>(a); }
 uintptr_t ReadPtr(uintptr_t a) { return *reinterpret_cast<const uintptr_t*>(a); }
@@ -60,6 +62,10 @@ void OnSizeComputed(SafetyHookContext& ctx) {
         ctx.rcx = (ctx.rcx & ~uintptr_t{0xFFFF}) | static_cast<uint16_t>(size);
         *reinterpret_cast<uint16_t*>(ctx.rsp + 0x30) = static_cast<uint16_t>(size);  // the game's copy of cx
     }
+    g_gameSize = gameSize;
+    g_usedSize = size;
+    g_maxTex = maxTex;
+    g_computed.fetch_add(1);
     logger::Info("Shadows: game picked {} (quality {}, VRAM cap {}, max texture {}), using {}: sun cascades {} "
                  "(atlas {}), point lights {}{}",
                  gameSize, quality, vramCap, maxTex, size, size, size * 2, size / 2,
@@ -93,4 +99,8 @@ void DoInstall() {
 }  // namespace
 
 void Install() { std::call_once(g_once, DoInstall); }
+
+TestState GetTestState() {
+    return {static_cast<bool>(g_hook), g_size, g_computed.load(), g_gameSize.load(), g_usedSize.load(), g_maxTex.load()};
+}
 }  // namespace fixes::shadows

@@ -1,0 +1,150 @@
+#include <doctest/doctest.h>
+
+#include <tuple>
+
+#include "gfxmetrics.h"
+
+using namespace gfxmetrics;
+
+namespace {
+// w x h BGRX surface filled by fn(x, y) -> (r, g, b), with padding at the end of each row.
+template <class F>
+std::vector<uint8_t> Surface(int w, int h, int pitch, F fn) {
+    std::vector<uint8_t> s(static_cast<size_t>(pitch) * h, 0xCD);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            auto [r, g, b] = fn(x, y);
+            uint8_t* p = &s[static_cast<size_t>(y) * pitch + x * 4];
+            p[0] = static_cast<uint8_t>(b);
+            p[1] = static_cast<uint8_t>(g);
+            p[2] = static_cast<uint8_t>(r);
+            p[3] = 0xFF;
+        }
+    return s;
+}
+
+Image Flat(int w, int h, uint8_t r, uint8_t g, uint8_t b) {
+    Image i{w, h, {}};
+    for (int k = 0; k < w * h; ++k) i.rgb.insert(i.rgb.end(), {r, g, b});
+    return i;
+}
+}  // namespace
+
+TEST_CASE("downscale averages boxes, ignores row padding and swaps BGR to RGB") {
+    // Left half red 200, right half blue 100; 8x4 -> 2x1.
+    auto s = Surface(8, 4, 8 * 4 + 12, [](int x, int) { return x < 4 ? std::tuple{200, 0, 0} : std::tuple{0, 0, 100}; });
+    Image img = DownscaleBgra(s.data(), 8 * 4 + 12, 8, 4, 2);
+    REQUIRE(img.w == 2);
+    REQUIRE(img.h == 1);
+    CHECK(img.px(0, 0)[0] == 200);
+    CHECK(img.px(0, 0)[2] == 0);
+    CHECK(img.px(1, 0)[2] == 100);
+    CHECK(img.px(1, 0)[0] == 0);
+    // Checkerboard 0/255 averages to ~128 in every box.
+    auto c = Surface(16, 16, 64, [](int x, int y) { int v = ((x + y) & 1) * 255; return std::tuple{v, v, v}; });
+    Image avg = DownscaleBgra(c.data(), 64, 16, 16, 4);
+    CHECK(avg.w == 4);
+    CHECK(avg.h == 4);
+    for (int k = 0; k < 16 * 3; ++k) CHECK(std::abs(avg.rgb[k] - 128) <= 1);
+}
+
+TEST_CASE("crop keeps native pixels and clamps to the surface") {
+    auto s = Surface(10, 10, 40, [](int x, int y) { return std::tuple{x * 10, y * 10, 7}; });
+    Image c = CropBgra(s.data(), 40, 10, 10, 8, 8, 5, 5);
+    REQUIRE(c.w == 2);
+    REQUIRE(c.h == 2);
+    CHECK(c.px(0, 0)[0] == 80);
+    CHECK(c.px(1, 1)[1] == 90);
+    CHECK(c.px(1, 1)[2] == 7);
+}
+
+TEST_CASE("mean luminance and channels") {
+    Stats w = Measure(Flat(4, 4, 255, 255, 255));
+    CHECK(w.luma == doctest::Approx(255.0f).epsilon(0.001));
+    Stats g = Measure(Flat(4, 4, 0, 100, 0));
+    CHECK(g.luma == doctest::Approx(71.52f).epsilon(0.001));
+    CHECK(g.g == doctest::Approx(100.0f));
+    CHECK(g.r == 0.0f);
+    CHECK(Measure(Image{}).luma == 0.0f);
+}
+
+TEST_CASE("diff: identical, uniform shift, partial change, size mismatch") {
+    Image a = Flat(10, 10, 50, 50, 50);
+    Diff same = Compare(a, a);
+    CHECK(same.valid);
+    CHECK(same.meanAbs == 0.0f);
+    CHECK(same.changedPct == 0.0f);
+
+    Diff shift = Compare(a, Flat(10, 10, 60, 60, 60));
+    CHECK(shift.meanAbs == doctest::Approx(10.0f));
+    CHECK(shift.changedPct == 0.0f);  // below the 12 threshold
+
+    Image b = a;
+    for (int k = 0; k < 25 * 3; ++k) b.rgb[k] = 250;  // first 25 of 100 pixels
+    Diff part = Compare(a, b);
+    CHECK(part.changedPct == doctest::Approx(25.0f));
+    CHECK(part.meanAbs == doctest::Approx(50.0f));
+
+    CHECK_FALSE(Compare(a, Flat(5, 5, 0, 0, 0)).valid);
+}
+
+TEST_CASE("high-frequency energy: flat 0, checkerboard high, smooth gradient ~0") {
+    CHECK(HighFreq(Flat(8, 8, 90, 90, 90)) == 0.0f);
+    Image cb{8, 8, {}};
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x) {
+            uint8_t v = ((x + y) & 1) ? 255 : 0;
+            cb.rgb.insert(cb.rgb.end(), {v, v, v});
+        }
+    CHECK(HighFreq(cb) == doctest::Approx(255.0f).epsilon(0.01));
+    Image grad{16, 4, {}};
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 16; ++x) {
+            uint8_t v = static_cast<uint8_t>(x * 10);
+            grad.rgb.insert(grad.rgb.end(), {v, v, v});
+        }
+    CHECK(HighFreq(grad) < 0.5f);  // a linear ramp has no second derivative
+}
+
+TEST_CASE("frame stats and cap tolerance") {
+    std::vector<double> iv(100, 1.0 / 30);
+    FrameStats f = Frames(iv);
+    CHECK(f.frames == 100);
+    CHECK(f.meanFps == doctest::Approx(30.0));
+    CHECK(f.meanMs == doctest::Approx(33.333).epsilon(0.001));
+    iv[0] = 0.1;
+    f = Frames(iv);
+    CHECK(f.maxMs == doctest::Approx(100.0));
+    CHECK(f.p99Ms == doctest::Approx(33.333).epsilon(0.001));  // one outlier in 100 is the top 1%
+    CHECK(HoldsCap(29.0, 30.0));
+    CHECK_FALSE(HoldsCap(40.0, 30.0));
+    CHECK_FALSE(HoldsCap(0.0, 30.0));
+    CHECK(Frames({}).frames == 0);
+}
+
+TEST_CASE("change and restore verdicts against the noise floor") {
+    CHECK(Changed(3.0f, 0.5f, 1.0f));
+    CHECK_FALSE(Changed(1.2f, 0.5f, 1.0f));  // 3x the noise is 1.5
+    CHECK_FALSE(Changed(0.9f, 0.0f, 1.0f));  // no noise: still needs minAbs
+    CHECK(Restored(0.6f, 0.5f, 0.3f));
+    CHECK_FALSE(Restored(2.0f, 0.5f, 0.3f));
+}
+
+TEST_CASE("BMP encoding: header, padding and bottom-up BGR rows") {
+    Image img{3, 2, {}};
+    img.rgb = {255, 0, 0, 0, 255, 0, 0, 0, 255,  // top row: red green blue
+               1, 2, 3, 4, 5, 6, 7, 8, 9};
+    auto f = EncodeBmp(img);
+    int rowBytes = 12;  // 9 padded to 12
+    REQUIRE(f.size() == 54u + rowBytes * 2);
+    CHECK(f[0] == 'B');
+    CHECK(f[1] == 'M');
+    CHECK(f[28] == 24);
+    // Bottom-up: file row 0 is the image's last row; pixel (0,1) = 1,2,3 stored as 3,2,1.
+    CHECK(f[54] == 3);
+    CHECK(f[56] == 1);
+    // File row 1 = top row; first pixel red stored as B,G,R = 0,0,255.
+    CHECK(f[54 + rowBytes + 2] == 255);
+    CHECK(f[54 + rowBytes + 0] == 0);
+    CHECK(EncodeBmp(Image{}).empty());
+}
