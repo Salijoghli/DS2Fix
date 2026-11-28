@@ -17,6 +17,14 @@
 //           the offset can't accumulate. Only while the active camera is the one our gameplay hooks have seen (so not
 //           the main menu camera) and its state is neither cinematic (fov::IsCinematicCamera) nor the NPC dialogue
 //           camera. Eased in with a frame-rate independent factor; dropped at once when a cinematic starts.
+//           Rail cameras get no offset either: TrackCameraState (the level scripts' CameraTrackModule, e.g. the
+//           chain elevator in Z2_MD2 room 3: a designer camera path plus a look-at path, picked by how far
+//           Death is along a character path) frames its shot from a placed camera, so moving the camera up / sideways
+//           without re-aiming only pushed the view up above the ride. There the offset eases out (and back in after),
+//           as the track state itself blends from and to the free camera. Matched by class name with the game's
+//           own isA (kClassIsAName), so subclasses count too.
+//           Each switch into or out of a camera state other than the free gameplay ones (platform, wall climb,
+//           Deathgrip, aim) is logged with the state's class name ("Camera: camera state ..."), for in-game checks.
 // Auto-     The game's own "Camera Autocenter" option (Options +0x39) is read in two places, both in
 // centering PlatformCameraState: the follow step (off = the camera moves with Death instead of being dragged behind
 //           and swinging round) and the auto-rotate step (off = no yaw / tilt recentering after AutoCenterDelay
@@ -47,6 +55,7 @@
 #include "config.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
+#include "gearlist.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -77,6 +86,24 @@ uintptr_t g_lastAimState = 0;
 // Offset easing (GetCameraMatrix).
 timing::DeltaTimer g_offsetTimer;
 float g_curHeight = 0.0f, g_curSide = 0.0f;
+
+// Camera state classes (GetCameraMatrix thread). The class object's vtbl[2] returns its Name (first 8 bytes = hash).
+using ClassIsAName_t = bool(__fastcall*)(void* cls, const uint64_t* nameHash);
+ClassIsAName_t g_isAName = nullptr;
+constexpr uint64_t kTrackStateHash = gearlist::NameHash("TrackCameraState");
+// Exact class names, for the log. The first four are the free gameplay camera (not logged).
+constexpr const char* kStateNames[] = {
+    "PlatformCameraState", "WallClimbCameraState", "GhostHookCameraState", "TargetCameraState",
+    "TrackCameraState", "AttachObjectCameraState", "AnimCameraState", "NPCCutsceneCameraState", "ExitMovieCameraState",
+    "FixedCameraState", "ForceLookAtCameraState", "FocusObjectCameraState", "LookAtInterestCameraState",
+    "LookAtCameraState", "FocusCameraState", "ForcedFocusCameraState", "AutoLookCameraState", "DefaultCameraState",
+    "VerticalCornerCameraState", "RuinCameraState", "GliderCameraState", "BirdCameraState", "MountCameraState",
+    "DeathCameraState", "SoulBridgeCameraState", "StragaCameraState", "CrossbladeCameraState", "PortalCameraState",
+    "BoneHandsCameraState", "GrabCameraState", "PSCameraState", "MainMenuCameraState", "DSCinematicCameraState"};
+constexpr int kFreeStates = 4;
+uintptr_t g_stateVt = 0;    // vtable of the active state last classified
+bool g_stateRail = false;   // ... it is a rail camera (no offset)
+int g_stateName = -2;       // ... index in kStateNames, -1 = not in the list, -2 = none yet
 
 // "Applied" log lines, once per setting change.
 std::atomic<bool> g_logDist{false}, g_logWallDist{false}, g_logOffset{false}, g_logAim{false}, g_logShake{false},
@@ -254,14 +281,59 @@ void TurnView(float* m) {
     g_testViewApplied.fetch_add(1, std::memory_order_relaxed);
 }
 
+// ---- Camera state class (rail camera check, log)
+using GetClassFn = void*(__fastcall*)(void*);
+using GetNameFn = const uint64_t*(__fastcall*)(void*);
+
+void* ClassOf(uintptr_t state) {
+    auto* obj = reinterpret_cast<void*>(state);
+    return reinterpret_cast<GetClassFn>((*reinterpret_cast<void***>(obj))[1])(obj);
+}
+
+// Classifies the active state once per state class (by vtable): rail camera or not, and logs the switch.
+bool RailCamera(uintptr_t world) {
+    uintptr_t state = ActiveState(world);
+    if (!state) return false;
+    uintptr_t vt = Read<uintptr_t>(state);
+    if (vt == g_stateVt) return g_stateRail;
+    g_stateVt = vt;
+    void* cls = ClassOf(state);
+    g_stateRail = cls && g_isAName && g_isAName(cls, &kTrackStateHash);
+    int name = -1;
+    uint64_t hash = 0;
+    if (cls) {
+        if (const uint64_t* n = reinterpret_cast<GetNameFn>((*reinterpret_cast<void***>(cls))[2])(cls)) hash = *n;
+        for (int i = 0; i < static_cast<int>(std::size(kStateNames)); ++i)
+            if (gearlist::NameHash(kStateNames[i]) == hash) name = i;
+    }
+    bool wasFree = g_stateName >= 0 && g_stateName < kFreeStates;
+    bool isFree = name >= 0 && name < kFreeStates;
+    if (g_stateName != -2 && !(wasFree && isFree) && name != g_stateName) {
+        if (isFree)
+            logger::Info("Camera: camera state {} (free camera again)", kStateNames[name]);
+        else if (name >= 0)
+            logger::Info("Camera: camera state {}{}", kStateNames[name],
+                         g_stateRail ? " (rail camera: height/side offset eased out)" : "");
+        else
+            logger::Info("Camera: camera state class {:#018x}{}", hash,
+                         g_stateRail ? " (rail camera: height/side offset eased out)" : "");
+    }
+    g_stateName = name;
+    return g_stateRail;
+}
+
 // ---- Height / side offset
 float* __fastcall MatrixDetour(uintptr_t world, float* out) {
     float* m = g_matrixHook.call<float*>(world, out);
     g_world.store(world, std::memory_order_relaxed);
     if (world) SampleScripted(world);
+    bool rail = false;
     if (m && world) {
         uintptr_t cam = Read<uintptr_t>(world + 0x1D8);
-        if (cam && cam == g_gameplayCam.load(std::memory_order_relaxed)) NoteView(m);
+        if (cam && cam == g_gameplayCam.load(std::memory_order_relaxed)) {
+            NoteView(m);
+            rail = RailCamera(world);  // every frame, so the state log works at any offset
+        }
     }
     if (m && g_testView.load(std::memory_order_relaxed)) TurnView(m);
     float h = g_height.load(std::memory_order_relaxed), sd = g_side.load(std::memory_order_relaxed);
@@ -276,6 +348,7 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
         g_curHeight = g_curSide = 0.0f;  // cuts are instant: no offset from the first cinematic frame
         return m;
     }
+    if (rail) h = sd = 0.0f;  // eased out: the track state blends over from the free camera too
     float a = timing::SmoothFactor(kOffsetRate, dt);
     g_curHeight += (h - g_curHeight) * a;
     g_curSide += (sd - g_curSide) * a;
@@ -291,7 +364,7 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
         m[13] += ry / len * g_curSide;
     }
     m[14] += g_curHeight;
-    if (!g_logOffset.exchange(true))
+    if ((h != 0.0f || sd != 0.0f) && !g_logOffset.exchange(true))
         logger::Info("Camera: offset applied (height {:+.0f}, side {:+.0f})", h, sd);
     return m;
 }
@@ -393,6 +466,8 @@ void Reload() {
 
 void Install() {
     LoadSettings();
+    g_isAName = reinterpret_cast<ClassIsAName_t>(memory::Resolve(patches::kClassIsAName));
+    if (!g_isAName) logger::Write("Camera: class check not found, rail cameras get the height/side offset too");
     // Detection first: the NPC dialogue camera is excluded from offsets and shake scaling.
     HookMid(patches::kCamNpcUpdate, g_npcHook, OnNpcUpdate, "NPC dialogue camera");
     HookInline(patches::kCamPlatformMaxDist, g_maxHook, reinterpret_cast<void*>(&MaxDistDetour), "distance (max)");
