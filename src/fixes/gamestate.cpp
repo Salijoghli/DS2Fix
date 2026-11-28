@@ -143,6 +143,10 @@ void NoteWindowName(void* window, const char* name) {
 bool InGameplay() { return g_gameplay.load(std::memory_order_relaxed); }
 bool InMenu() { return g_menu.load(std::memory_order_relaxed); }
 const char* Reason() { return g_reason; }
+const char* ActiveWindowName() {
+    const char* name = g_lastActive ? NameOf(g_lastActive) : nullptr;
+    return name ? name : "";
+}
 
 void Install() {
     framelimiter::AddTickListener(Update);
