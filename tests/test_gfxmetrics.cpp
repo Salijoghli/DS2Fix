@@ -191,3 +191,73 @@ TEST_CASE("block change counts blocks that changed only with the setting") {
     CHECK(BlockChangePct(base, faint, base) == 0.0f);
     CHECK(BlockChangePct(base, value, Flat(8, 8, 0, 0, 0)) == 0.0f);
 }
+
+TEST_CASE("block luma and darkening: a darker block counts, animation doesn't") {
+    Image base = Flat(32, 16, 100, 100, 100), rest = base, value = base;
+    auto l = BlockLuma(base);
+    REQUIRE(l.size() == 2);
+    CHECK(l[0] == doctest::Approx(100).epsilon(0.01));
+    CHECK(Darkening(base, value, rest) == doctest::Approx(0));
+    // Left block 40 darker with the setting: 40 missing in one of two blocks -> 20 per block.
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x)
+            for (int c = 0; c < 3; ++c) value.rgb[(y * 32 + x) * 3 + c] = 60;
+    CHECK(Darkening(base, value, rest) == doctest::Approx(20).epsilon(0.02));
+    // The same block also animated by 40 between base and rest: discounted.
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x)
+            for (int c = 0; c < 3; ++c) rest.rgb[(y * 32 + x) * 3 + c] = 60;
+    CHECK(Darkening(base, value, rest) == doctest::Approx(0));
+    // Brighter with the setting is not darkening.
+    Image bright = Flat(32, 16, 150, 150, 150);
+    CHECK(Darkening(base, bright, base) == doctest::Approx(0));
+}
+
+TEST_CASE("pops: jumps between neighbouring steps above the threshold") {
+    Pops smooth = CountPops({0, 0.1f, 0.2f, 0.3f, 0.2f, 0.1f}, 0.5f);
+    CHECK(smooth.count == 0);
+    CHECK(smooth.maxJump == doctest::Approx(0.1f));
+    Pops popping = CountPops({0, 0, 2.0f, 2.0f, 0, 0.1f}, 0.5f);
+    CHECK(popping.count == 2);
+    CHECK(popping.maxJump == doctest::Approx(2.0f));
+    CHECK(CountPops({}, 0.5f).count == 0);
+}
+
+TEST_CASE("center zoom: k = 1 keeps the picture, k = 2 shows the middle half") {
+    Image img{8, 8, {}};
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x) img.rgb.insert(img.rgb.end(), {static_cast<uint8_t>(x * 30), static_cast<uint8_t>(y * 30), 0});
+    Image same = CenterZoom(img, 1.0f);
+    CHECK(same.rgb == img.rgb);
+    Image z = CenterZoom(img, 2.0f);
+    REQUIRE(z.w == 8);
+    // The left edge of the zoomed picture comes from around x = 2 of the source, the right edge from around x = 5.
+    CHECK(std::abs(z.px(0, 4)[0] - 2 * 30 + 15) <= 16);
+    CHECK(std::abs(z.px(7, 4)[0] - 5 * 30 - 15) <= 16);
+    CHECK(z.px(3, 4)[0] < z.px(4, 4)[0]);
+}
+
+TEST_CASE("dark blocks: only large drops inside the region count") {
+    Image ref = Flat(64, 32, 120, 120, 120), img = ref;
+    CHECK(DarkBlocksPct(ref, img, 0, 0, 1, 1) == doctest::Approx(0));
+    // Right half black: 4 of 8 blocks.
+    for (int y = 0; y < 32; ++y)
+        for (int x = 32; x < 64; ++x)
+            for (int c = 0; c < 3; ++c) img.rgb[(y * 64 + x) * 3 + c] = 5;
+    CHECK(DarkBlocksPct(ref, img, 0, 0, 1, 1) == doctest::Approx(50));
+    // Only the left half is looked at: nothing.
+    CHECK(DarkBlocksPct(ref, img, 0, 0, 0.5f, 1) == doctest::Approx(0));
+    // A mild darkening (120 -> 90) is not a black-out.
+    Image mild = Flat(64, 32, 90, 90, 90);
+    CHECK(DarkBlocksPct(ref, mild, 0, 0, 1, 1) == doctest::Approx(0));
+}
+
+TEST_CASE("BMP decode reads what encode writes") {
+    Image img{3, 2, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}};
+    Image back;
+    REQUIRE(DecodeBmp(EncodeBmp(img), back));
+    CHECK(back.w == 3);
+    CHECK(back.h == 2);
+    CHECK(back.rgb == img.rgb);
+    CHECK_FALSE(DecodeBmp({1, 2, 3}, back));
+}
