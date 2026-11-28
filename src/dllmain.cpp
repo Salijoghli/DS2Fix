@@ -7,6 +7,7 @@
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
+#include "fixes/background.h"
 #include "fixes/borderless.h"
 #include "fixes/camera.h"
 #include "fixes/cheats.h"
@@ -50,6 +51,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::framelimiter::Install();
     fixes::gamestate::Install();  // right after framelimiter: its frame listener runs before the features asking it
     fixes::gametiming::Install();
+    fixes::background::Install();  // after framelimiter: logs focus changes from its frame listener
     fixes::introvideos::InstallHooks();
     fixes::fov::Install();
     fixes::camera::Install();  // after fov: uses its cinematic camera check
