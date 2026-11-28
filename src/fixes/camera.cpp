@@ -220,6 +220,16 @@ void SampleScripted(uintptr_t world) {
 std::atomic<bool> g_testView{false};
 std::atomic<float> g_testYaw{0.0f}, g_testPitch{0.0f};
 std::atomic<unsigned> g_testViewApplied{0};
+std::atomic<float> g_viewYaw{0.0f}, g_viewPitch{0.0f};  // GameView
+std::atomic<bool> g_viewSeen{false};
+
+// Rows right, up, back: forward = -back.
+void NoteView(const float* m) {
+    float fx = -m[8], fy = -m[9], fz = -m[10];
+    g_viewYaw.store(std::atan2(fy, fx) * 57.29578f, std::memory_order_relaxed);
+    g_viewPitch.store(std::asin(std::clamp(fz, -1.0f, 1.0f)) * 57.29578f, std::memory_order_relaxed);
+    g_viewSeen.store(true, std::memory_order_relaxed);
+}
 
 // Rows right, up, back (Z up). Pitch around the camera's own right vector first, then yaw around world Z; the
 // position row stays, so the camera turns where it stands.
@@ -249,6 +259,10 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
     float* m = g_matrixHook.call<float*>(world, out);
     g_world.store(world, std::memory_order_relaxed);
     if (world) SampleScripted(world);
+    if (m && world) {
+        uintptr_t cam = Read<uintptr_t>(world + 0x1D8);
+        if (cam && cam == g_gameplayCam.load(std::memory_order_relaxed)) NoteView(m);
+    }
     if (m && g_testView.load(std::memory_order_relaxed)) TurnView(m);
     float h = g_height.load(std::memory_order_relaxed), sd = g_side.load(std::memory_order_relaxed);
     if (h == 0.0f && sd == 0.0f && g_curHeight == 0.0f && g_curSide == 0.0f) {
@@ -365,6 +379,12 @@ void SetTestView(bool on, float yawDeg, float pitchDeg) {
 }
 
 unsigned TestViewApplied() { return g_testViewApplied.load(std::memory_order_relaxed); }
+
+bool GameView(float& yawDeg, float& pitchDeg) {
+    yawDeg = g_viewYaw.load(std::memory_order_relaxed);
+    pitchDeg = g_viewPitch.load(std::memory_order_relaxed);
+    return g_viewSeen.load(std::memory_order_relaxed);
+}
 
 void Reload() {
     LoadSettings();
