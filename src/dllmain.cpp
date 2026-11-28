@@ -45,7 +45,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     crashlog::Install(g_dir);
     fixes::worldmap::Install();
     fixes::waypoint::Install();
-    fixes::damagenumbers::Install();
+    fixes::damagenumbers::Install(g_dir);
     fixes::framelimiter::Install();
     fixes::gamestate::Install();  // right after framelimiter: its frame listener runs before the features asking it
     fixes::gametiming::Install();
