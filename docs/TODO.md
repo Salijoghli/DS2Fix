@@ -4,15 +4,6 @@ The one list of open work. Managed with the `todo` skill (`.claude/skills/todo/S
 finish items here, never in scattered notes. Dates are when the user asked for it.
 
 ## In progress
-- [ ] **Inventory panel** (built, waiting for the user's test): wheel scrolls the More Info text; special
-  ability explanation under the property rows without More Info; "E" in the corner of equipped grid slots. (2026-11-28)
-- [ ] **Gear switching in menus crash** (built on fix/gear-menu-crash, waiting for the user's test): the wheel
-  switched gear in Vulgrim's shop (not paused) and crashed on the freed HUD gear movie. Gear switching now only in
-  real gameplay (gamestate: paused / loading / no HUD / WindowManager menu window / cutscene or NPC dialogue camera);
-  the wheel and W / S scroll shop lists instead. Test: shop buy / sell with wheel and W / S, NPC dialogue,
-  inventory, gear switching in normal play; check the `GameState:` lines in the log. (2026-11-28)
-  Shop scrolling confirmed, no crash; log shows the wheel ignored in the shop and world map. Normal gear switching
-  still to confirm.
 
 ## Before 1.0
 - [ ] Mod Settings opens a native page styled like the game's Options screen (tab icons, checkbox rows, sliders),
@@ -62,6 +53,7 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   found in level data and lowered; collect more cases first. (2026-11-28)
 
 ## Done (recent)
+- [x] Inventory panel (ability text in panel and More Info, Damage rows back) and gear switching only in gameplay (shop crash fixed) confirmed. (2026-11-28)
 - [x] Camera package (distance, height / side, no auto-center, aim camera + strength, shake) confirmed. (2026-11-28)
 - [x] Book of the Dead cheat completes the quest steps and opens "return to Vulgrim"; user's quest finished. (2026-11-28)
 - [x] One-hit kills confirmed in game (bosses toggle still to try). (2026-11-28)
