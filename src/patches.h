@@ -292,6 +292,14 @@ inline constexpr PatchSpec kGearFind{
     "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 30 83 64 24 20 00 45 8B F1", 0,
     0x71596C, 0};
 
+// Class isA by name (0x1400AA134): (class, const Name*) -> walks the class chain (name = class vtbl+0x10 call,
+// parent at +0x10) comparing each class name's 8-byte hash with the Name's. The radial menu's gear lookup uses the
+// same test (by class object) to fill its gear slots; the gear wheel calls it with the radial's class names.
+inline constexpr PatchSpec kClassIsAName{
+    "gear.classIsAName",
+    "48 89 5C 24 08 57 48 83 EC 20 48 8B FA 48 8B D9 48 8B 03 48 8B CB FF 50 10 4C 8B 07 4C 39 00 74 0D 48 8B 5B 10",
+    0, 0xAA134, 0};
+
 // Key Bindings: CharacterMenu FindConflict(menu, device, key, context) -> list index of another action bound to
 // the key, or -1 (0x1401A8C00). Inline hook. Its `mov rcx, [rip+X]` at +0x32 reads the object holding the input
 // map. SetBinding(inputMap, command, context, device, key) replaces a command's keys in one context (0x14016E940);
@@ -576,7 +584,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kCamAutoCenterFollow, kCamAutoCenterRotate, kCamAutoCenterWallClimb, kHudUpdate, kUiManagerRef,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
-                                 kGearFind,       kKeyRemapFindConflict, kKeyRemapSetBinding,
+                                 kGearFind,       kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding,
                                  kKeyRemapGetMoveList, kKeyRemapRequest, kShadowSize, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
