@@ -26,8 +26,9 @@
 // 42000, so up to 22000 units of that slice lie on the sun side of the shadow camera, outside its depth range, and
 // are shaded wrongly: far cliffs lose their shadow (and areas can turn black behind the near plane's straight edge),
 // and which parts depends on where the camera looks. We move the shadow camera back along the light direction
-// to radius + 1000 when that is more than 20000; the depth range then follows the slice as it does at the game's FOV
-// (same size, so the same depth precision), and nothing changes while the radius fits.
+// just far enough that the slice's nearest corner is 500 units in front of it (the corners are on the fit's stack);
+// the depth range then follows the slice as it does at the game's FOV, and nothing changes while the slice fits
+// (game FOV, cutscenes, and the near cascades at any FOV).
 
 #include "fixes/shadows.h"
 
@@ -68,20 +69,30 @@ void OnSunCascadeFit(SafetyHookContext& ctx) {
         for (int c = 0; c < 3; ++c) g_sunRows[r * 3 + c].store(m[r * 4 + c], std::memory_order_relaxed);
     g_sunFits.fetch_add(1, std::memory_order_relaxed);
 }
-constexpr float kGameEyeDistance = 20000.0f;  // 40000 * 0.5 in the fit
-constexpr float kEyeMargin = 1000.0f;
+constexpr float kEyeMargin = 500.0f;  // nearest slice corner at least this far in front of the shadow camera
 std::atomic<bool> g_testGameEye{false};
+std::atomic<uint32_t> g_eyeMoves{0};
+std::atomic<float> g_eyeExtraMax{0};
 
-// At the store of the shadow camera position: xmm3 / xmm2 / xmm9 = x / y / z, xmm13 = the slice's sphere radius,
-// rdi = cascade light (+0x60: the light direction the camera was pulled back along).
+// At the store of the shadow camera position: xmm3 / xmm2 / xmm9 = x / y / z, rdi = cascade light (+0x60: the light
+// direction the camera was pulled back along), rbp+0x70 + 16 * i = the slice's 8 corners in world space (the fit
+// transformed them in place). Moves the camera back only as far as the slice's nearest corner needs.
 void OnCascadeEye(SafetyHookContext& ctx) {
-    const float radius = ctx.xmm13.f32[0];
-    const float extra = radius + kEyeMargin - kGameEyeDistance;
-    if (!(extra > 0.0f) || g_testGameEye.load(std::memory_order_relaxed)) return;
+    if (g_testGameEye.load(std::memory_order_relaxed)) return;
     const auto* dir = reinterpret_cast<const float*>(ctx.rdi + 0x60);
+    const float eye[3] = {ctx.xmm3.f32[0], ctx.xmm2.f32[0], ctx.xmm9.f32[0]};
+    float minZ = 1e30f;
+    for (int i = 0; i < 8; ++i) {
+        const auto* c = reinterpret_cast<const float*>(ctx.rbp + 0x70 + i * 0x10);
+        minZ = std::min(minZ, (c[0] - eye[0]) * dir[0] + (c[1] - eye[1]) * dir[1] + (c[2] - eye[2]) * dir[2]);
+    }
+    const float extra = kEyeMargin - minZ;
+    if (!(extra > 0.0f) || extra > 1e6f) return;
     ctx.xmm3.f32[0] -= dir[0] * extra;
     ctx.xmm2.f32[0] -= dir[1] * extra;
     ctx.xmm9.f32[0] -= dir[2] * extra;
+    g_eyeMoves.fetch_add(1, std::memory_order_relaxed);
+    if (extra > g_eyeExtraMax.load(std::memory_order_relaxed)) g_eyeExtraMax.store(extra, std::memory_order_relaxed);
 }
 
 // Fit results per cascade, copied after each fit; published as a whole set once the last cascade is done.
@@ -202,6 +213,7 @@ SunState GetSunState() {
 
 void SetTestGameEye(bool on) { g_testGameEye.store(on); }
 bool CascadeEyeHooked() { return static_cast<bool>(g_eyeHook); }
+EyeStats GetEyeStats() { return {g_eyeMoves.load(), g_eyeExtraMax.load()}; }
 
 bool GetFitSnapshot(FitSnapshot& out) {
     std::lock_guard lock(g_fitMutex);

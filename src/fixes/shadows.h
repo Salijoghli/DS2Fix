@@ -46,4 +46,9 @@ bool GetFitSnapshot(FitSnapshot& out);  // false before the first fit
 // game's own camera distance back on (true) or the fix again (false). Any thread.
 bool CascadeEyeHooked();
 void SetTestGameEye(bool on);
+struct EyeStats {
+    uint32_t moves;   // cascade fits where the shadow camera was moved back
+    float extraMax;   // the largest move (world units)
+};
+EyeStats GetEyeStats();
 }
