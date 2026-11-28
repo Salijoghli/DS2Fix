@@ -7,9 +7,12 @@
 // game had the effect in this scene at all), so a setting that silently stopped working shows up as FAIL.
 //
 // Per value: apply (config override + the setting's apply(), exactly what the menu calls after writing the ini),
-// wait ~0.7 s of gameplay, capture; restore the user's value, wait, capture again. The captures are compared with the
-// baseline taken before the change. The world is never perfectly still (Death's idle animation, particles, foliage),
-// so three baseline frames taken at the start give the noise floor every comparison has to clear.
+// wait ~0.7 s of gameplay, capture; restore the user's value, wait, capture again. The world is never perfectly still
+// (Death's idle animation, foliage, animated HUD icons), so the change is counted in 16x16 blocks that changed from
+// the baseline to the value frame but not from the baseline to the restored frame (gfxmetrics::BlockChangePct):
+// animation drops out, a small local effect (a bloom halo, a distant object fading out) stays. A control case (a setting re-applied at the user's own value) measures what "no change"
+// looks like in this scene, and every threshold is set above it. If the restored frame doesn't match the baseline
+// (the camera drifted), the case is retried; only a repeated mismatch counts as "did not come back".
 //
 // Not an image check, and said so in the report (STATE-ONLY): settings whose effect needs a moving camera or a far
 // view (stable lights, draw distance) when nothing changed on screen, settings that need a restart (borderless,
@@ -52,15 +55,17 @@ constexpr double kFpsSettleSec = 1.0;
 constexpr double kFpsMeasureSec = 3.0;
 constexpr double kTimeoutSec = 300.0;      // from the start of the run; aborts (settings restored) after this
 constexpr int kMaxInterruptions = 5;
+constexpr int kMaxRetries = 2;             // per case, when the scene moved during it
+constexpr double kStillMaxSec = 25.0;      // wait at most this long for the camera to come to rest
 constexpr int kThumbWidth = 480;
 constexpr int kCropSize = 512;
 
-std::wstring g_dir, g_flag, g_outDir;
+std::wstring g_dir, g_flag, g_outDir;  // g_outDir: DS2Fix_gfxtest_captures (the flag file has the plain name)
 bool g_shadowsOnly = false;  // flag file says "shadows": only the shadow-map state (a -ShadowSweep launch)
 
 // ---- settings
 
-enum class Id { DrawDistance, StableLights, FilmGrain, Sharpen, DepthOfField, Bloom, ColorGrading, GodRays, HeatHaze, MaxFps };
+enum class Id { Control, DrawDistance, StableLights, FilmGrain, Sharpen, DepthOfField, Bloom, ColorGrading, GodRays, HeatHaze, MaxFps };
 
 struct Target {
     Id id;
@@ -69,6 +74,9 @@ struct Target {
     std::vector<float> values;  // values to try (those equal to the user's value are skipped)
     bool isBool;
 };
+
+// Re-applies Bloom at the user's own value: nothing may change. Measures the scene's noise for the thresholds.
+const Target kControl = {Id::Control, L"PostFX", L"Bloom", {}, false};
 
 const Target kTargets[] = {
     {Id::FilmGrain, L"PostFX", L"FilmGrain", {100, 0}, false},
@@ -143,7 +151,7 @@ bool RestoreAll() {
 // ---- capture
 
 struct Capture {
-    Image thumb, crop;
+    Image thumb, crop, hud;  // hud: native-resolution patch of the health portrait, to see whether it got sharpened
     std::string error;
     bool ok() const { return error.empty() && !thumb.empty(); }
 };
@@ -199,6 +207,8 @@ void DoCapture(void* p) {
     out.thumb = DownscaleBgra(bits, r.Pitch, w, h, kThumbWidth);
     int cs = std::min({kCropSize, w, h});
     out.crop = CropBgra(bits, r.Pitch, w, h, (w - cs) / 2, (h - cs) / 2, cs, cs);
+    // Inside Death's portrait (top left) at the default HUD layout, measured at 16:9: opaque HUD, no 3D behind it.
+    out.hud = CropBgra(bits, r.Pitch, w, h, w * 75 / 1000, h * 6 / 100, w * 3 / 100, h * 5 / 100);
     sys->UnlockRect();
     release();
 }
@@ -223,8 +233,12 @@ struct Snap {
     fixes::postfx::TestState pfx;
     fixes::lightfade::TestState lf;
     fixes::drawdistance::TestState dd;
+    double cap;
 };
-Snap TakeSnap() { return {fixes::postfx::GetTestState(), fixes::lightfade::GetTestState(), fixes::drawdistance::GetTestState()}; }
+Snap TakeSnap() {
+    return {fixes::postfx::GetTestState(), fixes::lightfade::GetTestState(), fixes::drawdistance::GetTestState(),
+            fixes::framelimiter::GameplayCap()};
+}
 
 bool Near(float a, float b, float eps = 0.001f) { return std::fabs(a - b) <= eps; }
 
@@ -316,9 +330,13 @@ StateResult CheckState(Id id, float v, const Snap& s0, const Snap& s1) {
             r.text = b;
             break;
         }
+        case Id::Control:
+            r.ok = Near(p.bloom, v);
+            r.text = "bloom re-applied at the user's value";
+            break;
         case Id::MaxFps:
-            r.ok = Near(static_cast<float>(fixes::framelimiter::GameplayCap()), v < 15 && v > 0 ? 15 : v);
-            std::snprintf(b, sizeof b, "cap in use %g", fixes::framelimiter::GameplayCap());
+            r.ok = Near(static_cast<float>(s1.cap), v < 15 && v > 0 ? 15 : v);
+            std::snprintf(b, sizeof b, "cap in use %g", s1.cap);
             r.text = b;
             break;
     }
@@ -332,7 +350,8 @@ bool StateAtOriginal(Id id, float orig) {
         case Id::FilmGrain: return Near(p.grain, std::clamp(orig, 0.0f, 100.0f) / 100);
         case Id::Sharpen: return Near(p.sharpen, std::clamp(orig, 0.0f, 100.0f) / 100);
         case Id::DepthOfField: return Near(p.dof, std::clamp(orig, 0.0f, 2.0f));
-        case Id::Bloom: return Near(p.bloom, std::clamp(orig, 0.0f, 3.0f));
+        case Id::Bloom:
+        case Id::Control: return Near(p.bloom, std::clamp(orig, 0.0f, 3.0f));
         case Id::ColorGrading: return p.clut == (orig != 0);
         case Id::GodRays: return p.godRays == (orig != 0);
         case Id::HeatHaze: return p.heatHaze == (orig != 0);
@@ -376,7 +395,7 @@ struct Case {
     std::string file;  // capture name
 };
 
-enum class Phase { WaitGameplay, Baseline, Cases, Finish, Done };
+enum class Phase { WaitGameplay, Still, Baseline, Cases, Finish, Done };
 Phase g_phase = Phase::WaitGameplay;
 timing::Sustain g_gameplay;
 double g_lastPresent = 0, g_runStart = 0;
@@ -389,6 +408,12 @@ std::vector<Case> g_cases;
 Capture g_base, g_value;
 std::vector<Capture> g_baselines;
 float g_noise = 0, g_hfNoise = 0;
+float g_baseStable = 0;          // % of the picture still across the baseline frames (as far apart as base / rest)
+float g_controlBlocks = 0;       // changed blocks % in the control case
+int g_attempt = 0;               // retries of the current case
+Capture g_prevStill;             // camera-at-rest check
+double g_stillStart = 0;
+int g_stillPairs = 0;
 Snap g_s0, g_s1;
 std::vector<double> g_intervals;
 FrameStats g_baseFps;
@@ -406,6 +431,10 @@ bool IniStamp(FILETIME& t, ULONGLONG& size) {
 
 void BuildCases() {
     int n = 1;
+    {
+        float orig = Original(kControl);
+        g_cases.push_back({&kControl, orig, orig, "Control (no change)", "00_control"});
+    }
     for (auto& t : kTargets) {
         float orig = Original(t);
         for (float v : t.values) {
@@ -431,42 +460,74 @@ struct ImageResult {
     std::string text;
 };
 
+// Changed blocks % a real effect has to reach: above the control case. Calibrated on a still scene: no-change cases
+// give 0-0.4%, bloom halos 1.5-2%, colour grading off ~85%.
+float BlockNeed() { return std::max(0.6f, g_controlBlocks * 1.5f + 0.4f); }
+
+float HudHfChange(const Capture& a, const Capture& b) {
+    float ha = HighFreq(a.hud), hb = HighFreq(b.hud);
+    return ha > 0 ? hb / ha - 1.0f : 0.0f;
+}
+
 ImageResult CompareImages(Id id, const Capture& base, const Capture& cap, const Capture& rest) {
     ImageResult r{};
-    Diff dv = Compare(base.thumb, cap.thumb), dr = Compare(base.thumb, rest.thumb);
+    StableDiff sd = CompareStable(base.thumb, cap.thumb, rest.thumb);
+    float blocks = BlockChangePct(base.thumb, cap.thumb, rest.thumb);
+    Diff dv = Compare(base.thumb, cap.thumb);
     Stats sb = Measure(base.thumb), sv = Measure(cap.thumb);
     float hv = HfChange(base, cap), hr = HfChange(base, rest);
-    char b[320];
+    char b[400];
     std::snprintf(b, sizeof b,
-                  "image: diff %.2f (noise %.2f), %.1f%% px changed, luma %.1f -> %.1f, RGB %.0f/%.0f/%.0f -> %.0f/%.0f/%.0f, "
-                  "detail %+.1f%% (noise %.1f%%); restored diff %.2f, detail %+.1f%%",
-                  dv.meanAbs, g_noise, dv.changedPct, sb.luma, sv.luma, sb.r, sb.g, sb.b, sv.r, sv.g, sv.b, hv * 100,
-                  g_hfNoise * 100, dr.meanAbs, hr * 100);
+                  "image: %.1f%% of blocks changed (need %.2f%%), %.1f%% of still px, still %.0f%% (baseline %.0f%%); whole "
+                  "frame diff %.2f, luma %.1f -> %.1f, RGB %.0f/%.0f/%.0f -> %.0f/%.0f/%.0f, detail %+.1f%% (noise %.1f%%), "
+                  "restored detail %+.1f%%",
+                  blocks, BlockNeed(), sd.changedPct, sd.stablePct, g_baseStable, dv.meanAbs, sb.luma, sv.luma, sb.r, sb.g, sb.b,
+                  sv.r, sv.g, sv.b, hv * 100, g_hfNoise * 100, hr * 100);
     r.text = b;
+    // Back at the baseline: about as much of the picture still as between the baseline frames.
+    r.restored = sd.valid && sd.stablePct >= g_baseStable - 10.0f;
     if (id == Id::FilmGrain || id == Id::Sharpen) {
-        float need = std::max(0.08f, g_hfNoise * 3);
-        r.visible = std::fabs(hv) > need;
-        r.restored = std::fabs(hr) <= std::max(0.05f, g_hfNoise * 2 + 0.03f) && Restored(dr.meanAbs, g_noise, 0.5f);
+        r.visible = std::fabs(hv) > std::max(0.08f, g_hfNoise * 3);
+        r.restored = r.restored && std::fabs(hr) <= std::max(0.05f, g_hfNoise * 2 + 0.03f);
     } else {
-        r.visible = Changed(dv.meanAbs, g_noise, 0.75f);
-        r.restored = Restored(dr.meanAbs, g_noise, 0.5f);
+        r.visible = blocks >= BlockNeed();
     }
     return r;
 }
 
-void Evaluate(const Case& c, const Capture& rest) {
+// Returns false when the case should be run again (the scene moved during it).
+bool Evaluate(const Case& c, const Capture& rest) {
     Id id = c.t->id;
     StateResult st = CheckState(id, c.value, g_s0, g_s1);
     bool back = StateAtOriginal(id, c.original);
     if (!g_value.ok() || !rest.ok()) {
         Report("FAIL", c.name, "capture: " + (g_value.ok() ? rest.error : g_value.error) + "; state: " + st.text);
-        return;
+        return true;
     }
     ImageResult im = CompareImages(id, g_base, g_value, rest);
+    if (!im.restored && st.ok && back && g_attempt < kMaxRetries) {
+        ++g_attempt;
+        Note(c.name + ": the picture moved during the case (" + im.text.substr(0, im.text.find(';')) + "), retrying");
+        return false;
+    }
+    if (id == Id::Control) {
+        float blocks = BlockChangePct(g_base.thumb, g_value.thumb, rest.thumb);
+        g_controlBlocks = im.restored ? blocks : 0;
+        SaveBmp(g_value.thumb, c.file);
+        bool quiet = im.restored && blocks < 1.0f;
+        Report(st.ok && quiet ? "PASS" : "WARN", c.name,
+               im.text + "; state: " + st.text + (quiet ? "" : "; the scene is noisy, image verdicts below are less reliable"));
+        return true;
+    }
     std::string text = im.text + "; state: " + st.text + (back ? "" : "; module NOT back at the user's value");
     SaveBmp(g_value.thumb, c.file);
     if (id == Id::FilmGrain || id == Id::Sharpen) SaveBmp(g_value.crop, c.file + "_crop");
-    if (!im.restored) SaveBmp(rest.thumb, c.file + "_restored");
+    if (id == Id::Sharpen) {
+        SaveBmp(g_base.hud, c.file + "_hud_a_base");
+        SaveBmp(g_value.hud, c.file + "_hud_b_value");
+    }
+    SaveBmp(g_base.thumb, c.file + "_a_base");
+    SaveBmp(rest.thumb, c.file + "_c_restored");
 
     const char* status;
     if (!st.ok || !back) status = "FAIL";
@@ -475,8 +536,30 @@ void Evaluate(const Case& c, const Capture& rest) {
     else if (id == Id::FilmGrain || id == Id::Sharpen) status = "FAIL", text += "; no visible change";
     else if (id == Id::StableLights || id == Id::DrawDistance) status = "STATE-ONLY", text += "; no visible change from a still camera";
     else if (!st.inScene) status = "STATE-ONLY", text += "; effect not in this scene";
+    // The game sets these bits from its config every frame; whether anything in view is in the blur range, casts
+    // light shafts or distorts is unknown, so no change here doesn't mean the option is broken.
+    else if (id == Id::DepthOfField) status = "STATE-ONLY", text += "; the DoF pass runs with the new strength, but nothing in view is blurred";
+    else if (id == Id::GodRays) status = "STATE-ONLY", text += "; the ray pass is switched, but nothing in view casts light shafts";
+    else if (id == Id::HeatHaze) status = "STATE-ONLY", text += "; the distortion pass is switched, but nothing in view distorts";
     else status = "WARN", text += "; effect active in the scene but no visible change";
+    if (id == Id::Sharpen && st.ok) {
+        // Sharpening belongs before the HUD: the HUD corner's detail must stay where it was.
+        float hud = HudHfChange(g_base, g_value), hudRest = HudHfChange(g_base, rest);
+        char h[160];
+        std::snprintf(h, sizeof h, "; HUD corner detail %+.1f%% (restored %+.1f%%)", hud * 100, hudRest * 100);
+        text += h;
+        // Only where the portrait is where we look: default health layout, 16:9.
+        bool hudChecked = config::GetFloat(L"HUDLayout", L"HealthX", 0) == 0 && config::GetFloat(L"HUDLayout", L"HealthY", 0) == 0 &&
+                          config::GetFloat(L"HUDLayout", L"HealthScale", 100) == 100 && g_value.thumb.w * 9 == g_value.thumb.h * 16;
+        if (!hudChecked) text += " (not judged: HUD layout or aspect ratio not the default)";
+        bool hudSharpened = hudChecked && std::fabs(hud) > std::max(0.10f, std::fabs(hudRest) * 3);
+        if (!fixes::postfx::GetTestState().sharpenBeforeHud || hudSharpened) {
+            text += "; the HUD is sharpened too (sharpening ran at Present, see the PostFX lines in DS2Fix.log)";
+            if (!std::strcmp(status, "PASS")) status = "FAIL";
+        }
+    }
     Report(status, c.name, text);
+    return true;
 }
 
 void EvaluateFps(const Case& c) {
@@ -520,6 +603,14 @@ void StateChecks(IDirect3DDevice9* dev) {
         Report(ok ? "STATE-ONLY" : "FAIL", "Shadows.Resolution", b);
     }
     if (g_shadowsOnly) return;
+    {
+        D3DDEVICE_CREATION_PARAMETERS cp{};
+        if (SUCCEEDED(dev->GetCreationParameters(&cp))) {
+            std::snprintf(b, sizeof b, "D3D9 device behaviour flags %#lx (%s), Present on thread %lu", cp.BehaviorFlags,
+                          cp.BehaviorFlags & D3DCREATE_MULTITHREADED ? "multithreaded" : "not multithreaded", GetCurrentThreadId());
+            Note(b);
+        }
+    }
     {
         bool want = config::GetBool(L"Borderless", L"Enabled", true);
         HWND w = fixes::borderless::Window();
@@ -578,7 +669,7 @@ void WriteReport() {
     text +=
         "PASS = the picture (or frame rate) changed as expected and came back; STATE-ONLY = only the module state could be\n"
         "checked (effect not visible from a still camera, not in this scene, or restart-only); WARN = state fine and the effect\n"
-        "is in the scene, but no visible change. Captures: DS2Fix_gfxtest\\*.bmp (00_baseline = before any change).\n\n";
+        "is in the scene, but no visible change. Captures: DS2Fix_gfxtest_captures\\*.bmp (00_baseline = before any change).\n\n";
     for (auto& l : g_report) text += l + "\n";
     std::ofstream(g_dir + L"DS2Fix_gfxtest.txt", std::ios::binary) << text;
 }
@@ -637,7 +728,8 @@ void Tick(IDirect3DDevice9* dev) {
     if (g_phase == Phase::WaitGameplay) {
         if (g_gameplay.Update(fixes::gamestate::InGameplay(), now, 60, kStartGameplaySec)) {
             Start();
-            g_phase = Phase::Baseline;
+            g_phase = Phase::Still;
+            g_stillStart = now;
             g_sub = 0;
             g_waitLeft = 0;
             g_intervals.clear();
@@ -672,6 +764,31 @@ void Tick(IDirect3DDevice9* dev) {
     }
 
     switch (g_phase) {
+        case Phase::Still: {
+            // The camera keeps settling for a while after loading: wait until two frames in a row match the one before.
+            if (!Wait(dt)) return;
+            g_waitLeft = kSettleSec;
+            Capture c = Grab(dev);
+            if (!c.ok()) {
+                g_abort = "back buffer capture: " + c.error;
+                g_phase = Phase::Finish;
+                return;
+            }
+            float d = g_prevStill.ok() ? Compare(g_prevStill.thumb, c.thumb).meanAbs : 1e9f;
+            g_stillPairs = d < 3.0f ? g_stillPairs + 1 : 0;
+            g_prevStill = std::move(c);
+            bool timeout = now - g_stillStart > kStillMaxSec;
+            if (g_stillPairs >= 2 || timeout) {
+                char t[128];
+                std::snprintf(t, sizeof t, "camera %s after %.1f s", timeout ? "still moving (continuing anyway)" : "at rest",
+                              now - g_stillStart);
+                Note(t);
+                g_phase = Phase::Baseline;
+                g_waitLeft = 0;
+                g_intervals.clear();
+            }
+            return;
+        }
         case Phase::Baseline:
             // Three frames 0.7 s apart: the noise floor. The frame rate is measured meanwhile, at the user's settings.
             if (fixes::gamestate::InGameplay() && dt > 0) g_intervals.push_back(dt);
@@ -688,15 +805,18 @@ void Tick(IDirect3DDevice9* dev) {
                 auto& b = g_baselines;
                 g_noise = std::max(Compare(b[0].thumb, b[1].thumb).meanAbs, Compare(b[1].thumb, b[2].thumb).meanAbs);
                 g_hfNoise = std::max(std::fabs(HfChange(b[0], b[1])), std::fabs(HfChange(b[1], b[2])));
+                g_baseStable = CompareStable(b[0].thumb, b[1].thumb, b[2].thumb).stablePct;
                 g_base = b[2];
                 g_baseFps = Frames(g_intervals);
                 SaveBmp(g_base.thumb, "00_baseline");
                 SaveBmp(g_base.crop, "00_baseline_crop");
                 char t[200];
-                std::snprintf(t, sizeof t, "baseline: %dx%d capture, noise floor diff %.2f, detail %.1f%%, %.1f fps at the user's settings",
-                              g_base.thumb.w, g_base.thumb.h, g_noise, g_hfNoise * 100, g_baseFps.meanFps);
+                std::snprintf(t, sizeof t,
+                              "baseline: %dx%d capture, %.0f%% of the picture still, frame-to-frame diff %.2f, detail %.1f%%, %.1f fps "
+                              "at the user's settings",
+                              g_base.thumb.w, g_base.thumb.h, g_baseStable, g_noise, g_hfNoise * 100, g_baseFps.meanFps);
                 Note(t);
-                if (g_noise > 4.0f) Note("the scene is not still (noise floor > 4): image verdicts are unreliable");
+                if (g_baseStable < 60.0f) Note("less than 60% of the picture is still: image verdicts are less reliable");
             }
             StateChecks(dev);
             g_phase = g_cases.empty() ? Phase::Finish : Phase::Cases;
@@ -745,9 +865,9 @@ void Tick(IDirect3DDevice9* dev) {
                 case 3: {
                     if (!Wait(dt)) return;
                     Capture rest = Grab(dev);
-                    Evaluate(c, rest);
-                    if (rest.ok()) g_base = std::move(rest);  // the restored frame is the next case's baseline
-                    g_sub = 5;
+                    bool done = Evaluate(c, rest);
+                    if (rest.ok()) g_base = std::move(rest);  // the restored frame is the next (or repeated) case's baseline
+                    g_sub = done ? 5 : 0;
                     return;
                 }
                 case 4:  // settle after a frame-rate case before the next capture
@@ -757,6 +877,7 @@ void Tick(IDirect3DDevice9* dev) {
                     return;
                 default:
                     g_sub = 0;
+                    g_attempt = 0;
                     if (++g_case >= g_cases.size()) g_phase = Phase::Finish;
                     return;
             }
@@ -778,7 +899,7 @@ void Install(const std::wstring& gameDir) {
     g_dir = gameDir;
     g_flag = gameDir + L"DS2Fix_gfxtest";
     if (GetFileAttributesW(g_flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;  // normal play: nothing registered
-    g_outDir = gameDir + L"DS2Fix_gfxtest\\";
+    g_outDir = gameDir + L"DS2Fix_gfxtest_captures\\";
     char buf[64]{};
     if (FILE* f = _wfopen(g_flag.c_str(), L"rb")) {
         size_t n = std::fread(buf, 1, sizeof buf - 1, f);

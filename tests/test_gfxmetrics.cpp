@@ -148,3 +148,46 @@ TEST_CASE("BMP encoding: header, padding and bottom-up BGR rows") {
     CHECK(f[54 + rowBytes + 0] == 0);
     CHECK(EncodeBmp(Image{}).empty());
 }
+
+TEST_CASE("stable diff ignores pixels that moved between base and rest") {
+    Image base = Flat(10, 10, 100, 100, 100);
+    Image rest = base, value = base;
+    // 20 animated pixels: different in rest and in value (noise).
+    for (int k = 0; k < 20 * 3; ++k) rest.rgb[k] = value.rgb[k] = 200;
+    StableDiff none = CompareStable(base, value, rest);
+    CHECK(none.valid);
+    CHECK(none.stablePct == doctest::Approx(80.0f));
+    CHECK(none.changedPct == 0.0f);
+    CHECK(none.meanAbs == 0.0f);
+    // The setting brightens 8 still pixels by 30: 10% of the 80 stable ones.
+    for (int k = 50 * 3; k < 58 * 3; ++k) value.rgb[k] = 130;
+    StableDiff some = CompareStable(base, value, rest);
+    CHECK(some.changedPct == doctest::Approx(10.0f));
+    CHECK(some.meanAbs == doctest::Approx(3.0f));
+    // Not restored: rest differs everywhere, nothing is stable.
+    StableDiff moved = CompareStable(base, value, Flat(10, 10, 0, 0, 0));
+    CHECK(moved.stablePct == 0.0f);
+    CHECK_FALSE(CompareStable(base, value, Flat(5, 5, 0, 0, 0)).valid);
+}
+
+TEST_CASE("block change counts blocks that changed only with the setting") {
+    Image base = Flat(64, 32, 100, 100, 100);  // 4 x 2 blocks of 16
+    Image value = base, rest = base;
+    CHECK(BlockChangePct(base, value, rest) == 0.0f);
+    // Block (0,0): animated, differs in rest and value alike -> not counted.
+    // Block (2,1): only the value is brighter -> counted.
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x)
+            for (int c = 0; c < 3; ++c) {
+                rest.rgb[(y * 64 + x) * 3 + c] = 140;
+                value.rgb[(y * 64 + x) * 3 + c] = 140;
+                value.rgb[((16 + y) * 64 + 32 + x) * 3 + c] = 110;
+            }
+    CHECK(BlockChangePct(base, value, rest) == doctest::Approx(12.5f));  // 1 of 8
+    // A change below the margin doesn't count.
+    Image faint = base;
+    for (int k = 0; k < 16 * 3; ++k) faint.rgb[k] = 100;  // no-op
+    faint.rgb[0] = 101;
+    CHECK(BlockChangePct(base, faint, base) == 0.0f);
+    CHECK(BlockChangePct(base, value, Flat(8, 8, 0, 0, 0)) == 0.0f);
+}
