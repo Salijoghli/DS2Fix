@@ -290,6 +290,26 @@ inline float DarkBlocksPct(const Image& ref, const Image& img, float x0, float y
     return in ? 100.0f * dark / in : 0;
 }
 
+// Area shaded differently: % of size x size blocks inside the region whose mean luma differs between a and b by at
+// least minDiff and at least `rel` of the brighter one, either way (a shadow that appears or goes away; animation and
+// noise move few blocks that much).
+inline float RelitBlocksPct(const Image& a, const Image& b, float x0, float y0, float x1, float y1, int size = 16,
+                            float minDiff = 12.0f, float rel = 0.2f) {
+    if (a.empty() || a.w != b.w || a.h != b.h) return 0;
+    auto la = BlockLuma(a, size), lb = BlockLuma(b, size);
+    int bw = a.w / size, bh = a.h / size, in = 0, changed = 0;
+    for (int by = 0; by < bh; ++by)
+        for (int bx = 0; bx < bw; ++bx) {
+            if (bx * size < x0 * a.w || (bx + 1) * size > x1 * a.w || by * size < y0 * a.h || (by + 1) * size > y1 * a.h)
+                continue;
+            ++in;
+            float u = la[static_cast<size_t>(by) * bw + bx], v = lb[static_cast<size_t>(by) * bw + bx];
+            float d = std::fabs(u - v);
+            if (d >= minDiff && d >= rel * std::max(u, v)) ++changed;
+        }
+    return in ? 100.0f * changed / in : 0;
+}
+
 // Mean |4 * L(x,y) - L(left) - L(right) - L(up) - L(down)| / 4 over the interior: how much fine detail (edges, grain)
 // the picture has. Sharpening and film grain raise it; blur lowers it.
 inline float HighFreq(const Image& img) {

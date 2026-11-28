@@ -169,6 +169,7 @@ void ClearTestOverrides() {
     fixes::postfx::SetTestDistortion(false);
     fixes::lightfade::SetTestFadeAll(false);
     fixes::camera::SetTestView(false);
+    fixes::shadows::SetTestGameEye(false);
 }
 
 const settings::Setting* Find(const wchar_t* section, const wchar_t* key) {
@@ -1420,13 +1421,24 @@ struct CascadeStats {
     OrbitPose worstPose{};
     float minNear = 1e30f, maxRadius = 0;
 };
-CascadeStats g_cascade[4];
-int g_cascadeCount = 0, g_cascadeAngles = 0;
-float g_cascadeFovDeg = 0;
-std::vector<float> g_cascadeSeries;  // worst cascade per angle (% outside)
+struct CascadeRun {
+    CascadeStats st[4];
+    int count = 0, angles = 0;
+    float fovDeg = 0;
+    std::vector<float> series;  // worst cascade per angle (% outside)
+};
+// fixed: as rendered (DS2Fix's shadow camera fix on). game: -Cascades launches also refit at every angle with the
+// game's own shadow camera distance (shadows::SetTestGameEye), to show what the fix changes.
+CascadeRun g_cascadeFixed, g_cascadeGame;
+// -Cascades: the picture with the game's distance against the picture with the fix, per angle (RelitBlocksPct over the
+// scene area): what the cascade miss does on screen. Split by whether the game's fit missed at that angle.
+std::vector<float> g_cascadeRelit;
+float g_relitMissMax = 0, g_relitCoveredMax = 0, g_relitMissPct = 0;
+int g_relitMissAngles = 0, g_relitCoveredAngles = 0;
+OrbitPose g_relitWorstPose{};
 uint32_t g_cascadeSerial = 0;
 
-void SampleCascades(const OrbitPose& p) {
+void SampleCascades(CascadeRun& run, const OrbitPose& p) {
     fixes::shadows::FitSnapshot s{};
     if (!fixes::shadows::GetFitSnapshot(s) || s.serial == g_cascadeSerial || s.count <= 0) return;
     g_cascadeSerial = s.serial;
@@ -1434,9 +1446,9 @@ void SampleCascades(const OrbitPose& p) {
     std::memcpy(v.cam, s.cam, sizeof v.cam);
     v.tanX = s.tanX;
     v.tanY = s.tanY;
-    g_cascadeFovDeg = 2.0f * std::atan(s.tanY) * 57.29578f;
-    g_cascadeCount = std::max(g_cascadeCount, s.count);
-    ++g_cascadeAngles;
+    run.fovDeg = 2.0f * std::atan(s.tanY) * 57.29578f;
+    run.count = std::max(run.count, s.count);
+    ++run.angles;
     float angleWorst = 0;
     for (int i = 0; i < s.count; ++i) {
         const auto& c = s.c[i];
@@ -1448,31 +1460,30 @@ void SampleCascades(const OrbitPose& p) {
         b.width = c.width;
         b.height = c.height;
         SliceCoverage cov = CoverSlice(v, c.splitNear, c.splitFar, b);
-        CascadeStats& st = g_cascade[i];
+        CascadeStats& st = run.st[i];
         st.minNear = std::min(st.minNear, c.nearZ);
         st.maxRadius = std::max(st.maxRadius, c.width * 0.5f);
         st.worstBehind = std::max(st.worstBehind, cov.behindMax);
-        if (cov.outsidePct > st.worst || g_cascadeAngles == 1) {
+        if (cov.outsidePct > st.worst || run.angles == 1) {
             st.worst = cov.outsidePct;
             st.worstDepth = cov.depthPct;
             st.worstPose = p;
         }
         angleWorst = std::max(angleWorst, cov.outsidePct);
     }
-    g_cascadeSeries.push_back(angleWorst);
+    run.series.push_back(angleWorst);
 }
 
-void ReportCascades() {
-    const char* name = "Sun cascades cover the view (camera orbit)";
-    if (!g_cascadeAngles) {
-        Report("FAIL", name, fixes::shadows::GetSunState().hooked ? "no cascade fit seen during the orbit" : "cascade probes not hooked");
-        return;
-    }
-    float worst = 0;
+float CascadeWorst(const CascadeRun& run) {
+    float w = 0;
+    for (int i = 0; i < run.count; ++i) w = std::max(w, run.st[i].worst);
+    return w;
+}
+
+std::string CascadeText(const CascadeRun& run) {
     std::string per;
-    for (int i = 0; i < g_cascadeCount; ++i) {
-        const auto& st = g_cascade[i];
-        worst = std::max(worst, st.worst);
+    for (int i = 0; i < run.count; ++i) {
+        const auto& st = run.st[i];
         char b[260];
         std::snprintf(b, sizeof b,
                       "%scascade %d: up to %.1f%% of its view slice outside its shadow box (%.1f%% only in depth; yaw %.0f%s), slice "
@@ -1481,13 +1492,41 @@ void ReportCascades() {
                       st.worstBehind, st.minNear, st.maxRadius);
         per += b;
     }
-    char head[200];
-    std::snprintf(head, sizeof head, "%d angles, rendered vertical FOV %.1f deg (FOV x%s); fail above %.1f%%: ", g_cascadeAngles,
-                  g_cascadeFovDeg, Fmt(Original(kFovCheck)).c_str(), kCascadeMissFailPct);
+    return per + "; worst cascade per angle (%): " + Series(run.series);
+}
+
+void ReportCascades() {
+    const char* name = "Sun cascades cover the view (camera orbit)";
+    if (!g_cascadeFixed.angles) {
+        Report("FAIL", name, fixes::shadows::GetSunState().hooked ? "no cascade fit seen during the orbit" : "cascade probes not hooked");
+        return;
+    }
+    float worst = CascadeWorst(g_cascadeFixed);
+    char head[240];
+    std::snprintf(head, sizeof head, "%d angles, rendered vertical FOV %.1f deg (FOV x%s), shadow camera fix %s; fail above %.1f%%: ",
+                  g_cascadeFixed.angles, g_cascadeFixed.fovDeg, Fmt(Original(kFovCheck)).c_str(),
+                  fixes::shadows::CascadeEyeHooked() ? "on" : "NOT hooked", kCascadeMissFailPct);
     bool bad = worst > kCascadeMissFailPct;
-    std::string text = head + per + "; worst cascade per angle (%): " + Series(g_cascadeSeries);
+    std::string text = head + CascadeText(g_cascadeFixed);
     if (bad) text += "; parts of the view get their sun shadow from outside the cascade (terrain gains / loses shadow as the camera turns)";
     Report(bad ? "FAIL" : "PASS", name, text);
+    if (g_relitMissAngles + g_relitCoveredAngles) {
+        char b[420];
+        std::snprintf(b, sizeof b,
+                      "picture with the game's distance vs with the fix, same angle: up to %.1f%% of the scene's blocks shaded "
+                      "differently at the %d angle(s) where the game's fit misses part of the view (yaw %.0f%s, where %.1f%% of a "
+                      "slice was outside; cascades_game_* / cascades_fix_*.bmp), up to %.1f%% at the %d angle(s) where it covers "
+                      "it; per angle: ",
+                      g_relitMissMax, g_relitMissAngles, g_relitWorstPose.yaw, g_relitWorstPose.pitch < 0 ? " down" : "",
+                      g_relitMissPct, g_relitCoveredMax, g_relitCoveredAngles);
+        Note(b + Series(g_cascadeRelit));
+    }
+    if (g_cascadeGame.angles) {
+        char b[200];
+        std::snprintf(b, sizeof b, "the same orbit refitted with the game's own shadow camera distance (fix off, %d angles): up to %.1f%% outside; ",
+                      g_cascadeGame.angles, CascadeWorst(g_cascadeGame));
+        Note(b + CascadeText(g_cascadeGame));
+    }
 }
 
 // ---- shadow black-out bisect (flag "bisect")
@@ -2057,7 +2096,7 @@ void Tick(IDirect3DDevice9* dev) {
                     if (!WaitFrames()) return;
                     g_orbitBase = Grab(dev);
                     SampleSun(yaw);
-                    SampleCascades(g_orbit[g_orbitIdx]);
+                    SampleCascades(g_cascadeFixed, g_orbit[g_orbitIdx]);
                     if (g_bisect) {
                         float black = g_orbitBase.ok() ? BlackPctAt(g_orbitBase.thumb, kBlackLuma) : 0;
                         g_bisectPassBlack.push_back(black);
@@ -2067,8 +2106,14 @@ void Tick(IDirect3DDevice9* dev) {
                         g_sub = 7;
                         return;
                     }
+                    if (g_cascadesOnly) {  // and once more with the game's own shadow camera distance
+                        fixes::shadows::SetTestGameEye(true);
+                        g_framesLeft = kTurnSwitchFrames;
+                        g_sub = 8;
+                        return;
+                    }
                     if (g_shadowsOnly) {
-                        if (!g_cascadesOnly) OrbitShadowPose(g_orbit[g_orbitIdx]);
+                        OrbitShadowPose(g_orbit[g_orbitIdx]);
                         g_sub = 7;
                         return;
                     }
@@ -2086,6 +2131,36 @@ void Tick(IDirect3DDevice9* dev) {
                     g_sub = 7;
                     return;
                 }
+                case 8:  // -Cascades: the game's shadow camera distance at this angle, then the fix back on
+                    if (!WaitFrames()) return;
+                {
+                    size_t before = g_cascadeGame.series.size();
+                    SampleCascades(g_cascadeGame, g_orbit[g_orbitIdx]);
+                    Capture game = Grab(dev);
+                    fixes::shadows::SetTestGameEye(false);
+                    if (g_orbitBase.ok() && game.ok() && g_cascadeGame.series.size() > before) {
+                        const OrbitPose& p = g_orbit[g_orbitIdx];
+                        float miss = g_cascadeGame.series.back();
+                        float d = RelitBlocksPct(game.thumb, g_orbitBase.thumb, kSceneX0, kSceneY0, kSceneX1, kSceneY1);
+                        g_cascadeRelit.push_back(d);
+                        if (miss > kCascadeMissFailPct) {
+                            ++g_relitMissAngles;
+                            if (d > g_relitMissMax || g_relitMissAngles == 1) {
+                                g_relitMissMax = d;
+                                g_relitMissPct = miss;
+                                g_relitWorstPose = p;
+                                SaveBmp(game.thumb, "cascades_game_worst");
+                                SaveBmp(g_orbitBase.thumb, "cascades_fix_worst");
+                            }
+                        } else {
+                            ++g_relitCoveredAngles;
+                            g_relitCoveredMax = std::max(g_relitCoveredMax, d);
+                        }
+                    }
+                }
+                    g_framesLeft = kTurnSwitchFrames;
+                    g_sub = 7;
+                    return;
                 default:  // next angle
                     if (!WaitFrames()) return;
                     g_steps = 0;

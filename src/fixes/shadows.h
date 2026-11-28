@@ -42,4 +42,8 @@ struct FitSnapshot {
     float tanX, tanY;    // the view's rendered projection: tan of the half FOV across / up (1 / P00, 1 / P11)
 };
 bool GetFitSnapshot(FitSnapshot& out);  // false before the first fit
+// The cascade shadow camera fix (see shadows.cpp): whether it is hooked, and for the self-test's comparison only, the
+// game's own camera distance back on (true) or the fix again (false). Any thread.
+bool CascadeEyeHooked();
+void SetTestGameEye(bool on);
 }
