@@ -59,6 +59,10 @@ Value Read(const Setting& s);
 // Action settings have no value: Write calls apply. Returns true if the setting needs a restart.
 bool Write(const Setting& s, const Value& v);
 Value Default(const Setting& s);
+// Counts up whenever a Write changed other settings too ([Graphics] Preset writes its members, a member write turns the
+// preset into another one or Custom): menus that keep copies of the values re-read them all when it moves.
+// [Graphics] Preset itself always reads as the preset the current values match (Custom if none).
+unsigned Generation();
 // The value as the menus show it: "On"/"Off", the number with `format`, the choice, the key name.
 std::string Format(const Setting& s, const Value& v);
 // Float / Int as a slider of whole steps (the native page's sliders), index 0..Steps: min, the values default + j * Step

@@ -85,7 +85,9 @@ void Swatch(const ImVec4& c) {
 void Commit(size_t i) {
     auto& s = settings::All()[i];
     if (s.kind == settings::Kind::Action) return;  // buttons have no value
+    unsigned gen = settings::Generation();
     if (settings::Write(s, g_values[i])) g_restartPending = true;
+    if (settings::Generation() != gen) LoadValues();  // a preset changed other rows too
 }
 
 void ResetToDefault(size_t i) {

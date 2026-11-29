@@ -25,6 +25,23 @@
 //                   random texture over the frame at Present, modulate-2x blended, offset randomly 30 times a second
 //                   (not every frame: the grain would flicker faster, and look finer, the higher the frame rate).
 //
+//   Game SSAO       The scene pass (renderer vfunc 0xA8, 0x14076B5D8) runs the game's SSAO (0x140768D44) when bit 4 of
+//                   the renderer flags is set, and tells the ambient pass to use it from the same bit (shader bool 14).
+//                   The bit mirrors the config bool behind the Options screen's SSAO switch (Options +0x58, refreshed
+//                   every frame by 0x1409E75A0). The SSAO target is created with the other screen targets whatever the
+//                   option says (0x1407639F0), so forcing the bit on at both reads is the same as the option on.
+//   Ambient         DS2Fix's own screen-space ambient occlusion (shaders/ao.hlsl, ao_blur.hlsl), from the engine's
+//   occlusion       depth buffer, run right after the post chain like sharpening (before it), so the HUD isn't
+//                   darkened. The engine is a light pre-pass renderer: a depth pass renders scene depth into a
+//                   render-target texture that its own SSAO, DoF and soft particles sample as "DepthBuffer" (there
+//                   is no hardware depth texture: the exe never uses INTZ / RAWZ / DF24). DS2Fix finds that texture
+//                   among the render-target textures the game creates (d3d9hook's CreateTexture listener): a
+//                   single-channel float target the size of the frame. Its encoding is not assumed: once per texture,
+//                   a 64x64 copy is read back and its values decide (view depth in world units if any is above 1.5,
+//                   else post-projection z/w if the median is at least 0.75, else view depth / far). Near / far
+//                   and the FOV come from the renderer (+0x60 / +0x64 near / far, +0x358 / +0x35C FOV in degrees,
+//                   the same values the game's SSAO pass turns into its pProjectionParams).
+//
 // Our passes save and restore all device state with a state block (plus render target, depth surface and stream
 // 0, which state blocks don't cover), so the engine's own state cache stays valid.
 //
@@ -34,8 +51,8 @@
 // Present thread, so it never ran before the HUD and always fell back to Present, HUD included: found by the
 // graphics self-test, gfxtest.cpp.)
 //
-// Motion blur: the D3D9 renderer sets up MotionBlur/CameraBlur materials but never renders them, and DS2Fix can't
-// reach the scene depth (an engine-owned colour target, no readable depth surface), so it isn't offered.
+// Motion blur: the D3D9 renderer sets up MotionBlur/CameraBlur materials but never renders them. With the depth buffer
+// found (above) a camera motion blur would be possible; not built.
 
 #include "fixes/postfx.h"
 
@@ -43,8 +60,12 @@
 #include <d3d9.h>
 #include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <cstring>
 #include <cstdint>
+#include <mutex>
 #include <string>
+#include <vector>
 
 #include <safetyhook.hpp>
 
@@ -55,6 +76,9 @@
 #include "patches.h"
 #include "timing.h"
 
+#include "fixes/shaders/ao_blur_ps.h"
+#include "fixes/shaders/ao_ps.h"
+#include "fixes/shaders/fullscreen_vs.h"
 #include "fixes/shaders/sharpen_ps.h"
 
 namespace fixes::postfx {
@@ -68,6 +92,8 @@ std::atomic<float> g_sharpen{0.0f};  // 0..1
 std::atomic<bool> g_clut{true};
 std::atomic<bool> g_godRays{true};
 std::atomic<bool> g_heatHaze{true};
+std::atomic<float> g_ao{0.0f};     // DS2Fix ambient occlusion strength 0..1
+std::atomic<int> g_gameSsao{0};    // [Graphics] GameSSAO: 0 = the game's option, 1 = on, 2 = off
 
 // Hook counters for GetTestState (render thread writes, any thread reads; a relaxed add per hook per frame).
 std::atomic<uint32_t> g_dofHits{0}, g_clutHits{0}, g_clutOn{0}, g_godRayHits{0}, g_godRayOn{0}, g_hazeHits{0},
@@ -82,7 +108,9 @@ constexpr float kTestBlurStart = 0.0f, kTestBlurRange = 1.0f;
 float g_savedBlurStart = 0, g_savedBlurRange = 0;  // render thread: the game's focus while ours is written
 bool g_focusWritten = false;
 
-SafetyHookMid g_dofHook, g_clutHook, g_godRaysHook, g_distortionHook, g_distortionClearHook, g_bloomHook;
+std::atomic<uint32_t> g_ssaoHits{0}, g_ssaoGameOn{0}, g_ssaoOn{0}, g_aoRuns{0};
+SafetyHookMid g_dofHook, g_clutHook, g_godRaysHook, g_distortionHook, g_distortionClearHook, g_bloomHook, g_ssaoPassHook,
+    g_ssaoAmbientHook;
 SafetyHookInline g_chainHook;
 
 // ---- engine hooks (render thread)
@@ -139,6 +167,23 @@ void OnDistortion(safetyhook::Context& ctx) {
     if (g_testDistortion.load(std::memory_order_relaxed)) ctx.rax |= uintptr_t{1u << 0xB};  // self-test: buffer filled
     if (!g_heatHaze.load(std::memory_order_relaxed)) ctx.rax &= ~uintptr_t{1u << 0xB};
 }
+
+// Game SSAO: bit 4 of the renderer flags, at the two places the scene pass reads it (`shr eax, 4`, eax = flags).
+uintptr_t ForceSsao(uintptr_t flags) {
+    int mode = g_gameSsao.load(std::memory_order_relaxed);
+    if (mode == 1) flags |= 0x10;
+    else if (mode == 2) flags &= ~uintptr_t{0x10};
+    return flags;
+}
+// At 0x14076B8C0, before the call of the game's SSAO pass.
+void OnSsaoPass(safetyhook::Context& ctx) {
+    g_ssaoHits.fetch_add(1, std::memory_order_relaxed);
+    if (ctx.rax & 0x10) g_ssaoGameOn.fetch_add(1, std::memory_order_relaxed);
+    ctx.rax = ForceSsao(ctx.rax);
+    if (ctx.rax & 0x10) g_ssaoOn.fetch_add(1, std::memory_order_relaxed);
+}
+// At 0x14076B9C9, where the ambient pass is told whether to use the SSAO texture.
+void OnSsaoAmbient(safetyhook::Context& ctx) { ctx.rax = ForceSsao(ctx.rax); }
 
 std::atomic<IDirect3DDevice9*> g_device{nullptr};  // the game's device, seen at Present
 
@@ -262,6 +307,16 @@ void InScene(IDirect3DDevice9* dev, F&& draw) {
     if (began) dev->EndScene();
 }
 
+thread_local bool t_ownTexture = false;  // DS2Fix is creating a texture on this thread: not one of the game's
+
+// CreateTexture for DS2Fix's own render targets (kept out of the depth buffer search and its log).
+HRESULT CreateOwnTexture(IDirect3DDevice9* dev, UINT w, UINT h, DWORD usage, D3DFORMAT format, IDirect3DTexture9** out) {
+    t_ownTexture = true;
+    HRESULT hr = dev->CreateTexture(w, h, 1, usage, format, D3DPOOL_DEFAULT, out, nullptr);
+    t_ownTexture = false;
+    return hr;
+}
+
 // ---- sharpen
 
 IDirect3DPixelShader9* g_sharpenPS = nullptr;  // not a pool resource: survives Reset
@@ -305,8 +360,7 @@ bool Sharpen(IDirect3DDevice9* dev, IDirect3DSurface9* target, float strength, b
     }
     if (!g_copy || g_copyW != desc.Width || g_copyH != desc.Height || g_copyFormat != desc.Format) {
         ReleaseCopy();
-        if (FAILED(dev->CreateTexture(desc.Width, desc.Height, 1, D3DUSAGE_RENDERTARGET, desc.Format, D3DPOOL_DEFAULT,
-                                      &g_copy, nullptr))) {
+        if (FAILED(CreateOwnTexture(dev, desc.Width, desc.Height, D3DUSAGE_RENDERTARGET, desc.Format, &g_copy))) {
             logger::Info("PostFX: sharpen copy texture {}x{} format {} could not be created", desc.Width, desc.Height,
                          static_cast<int>(desc.Format));
             g_copy = nullptr;
@@ -362,16 +416,399 @@ bool Sharpen(IDirect3DDevice9* dev, IDirect3DSurface9* target, float strength, b
     return true;
 }
 
+// ---- ambient occlusion: the engine's depth buffer
+
+// Render-target textures that could be the depth buffer (single / dual channel float), as the game creates them. We hold
+// a reference to each so a pointer can't dangle; all are released before Reset (the engine recreates them after it),
+// and one the engine let go of (only our reference left) is dropped at the next post chain.
+struct DepthCandidate {
+    IDirect3DTexture9* tex;
+    UINT w, h;
+    D3DFORMAT format;
+};
+constexpr size_t kMaxCandidates = 16;
+std::mutex g_candMutex;
+std::vector<DepthCandidate> g_cand;
+std::atomic<uint32_t> g_rtCreated{0};  // render-target textures the game created (any format)
+
+bool DepthFormat(D3DFORMAT f) { return f == D3DFMT_R32F || f == D3DFMT_G32R32F || f == D3DFMT_R16F || f == D3DFMT_G16R16F; }
+int DepthFormatRank(D3DFORMAT f) {  // lower = more likely the depth buffer
+    return f == D3DFMT_R32F ? 0 : f == D3DFMT_G32R32F ? 1 : f == D3DFMT_R16F ? 2 : 3;
+}
+
+// d3d9hook listener: any thread, for every render-target texture the game creates.
+void OnRenderTargetTexture(IDirect3DTexture9* tex, unsigned w, unsigned h, unsigned long usage, int fmt, int) {
+    auto format = static_cast<D3DFORMAT>(fmt);
+    if (t_ownTexture) return;
+    g_rtCreated.fetch_add(1, std::memory_order_relaxed);
+    bool screen = w >= 640 && h >= 360;  // screen-sized: logged (shadow maps and small views are not)
+    if (screen) logger::Info("PostFX: game render target texture {}x{} format {} usage {:#x}", w, h, static_cast<int>(format), usage);
+    if (!screen || !DepthFormat(format)) return;
+    std::lock_guard lock(g_candMutex);
+    if (g_cand.size() >= kMaxCandidates) return;
+    tex->AddRef();
+    g_cand.push_back({tex, w, h, format});
+}
+
+void ReleaseCandidates() {
+    std::lock_guard lock(g_candMutex);
+    for (auto& c : g_cand) c.tex->Release();
+    g_cand.clear();
+}
+
+// Render thread. The depth buffer for a frame of w x h: the best-ranked live candidate of that size.
+IDirect3DTexture9* g_depth = nullptr;  // points into g_cand (no reference of its own)
+D3DFORMAT g_depthFormat = D3DFMT_UNKNOWN;
+UINT g_depthW = 0, g_depthH = 0;
+bool g_loggedNoDepth = false;
+
+IDirect3DTexture9* FindDepth(UINT w, UINT h) {
+    std::lock_guard lock(g_candMutex);
+    // Drop textures only we still hold (the engine released them: recreated without a Reset).
+    for (size_t i = 0; i < g_cand.size();) {
+        ULONG refs = g_cand[i].tex->AddRef();
+        g_cand[i].tex->Release();
+        if (refs <= 2) {
+            if (g_cand[i].tex == g_depth) g_depth = nullptr;
+            g_cand[i].tex->Release();
+            g_cand.erase(g_cand.begin() + static_cast<std::ptrdiff_t>(i));
+        } else {
+            ++i;
+        }
+    }
+    const DepthCandidate* best = nullptr;
+    for (auto& c : g_cand)
+        if (c.w == w && c.h == h && (!best || DepthFormatRank(c.format) < DepthFormatRank(best->format))) best = &c;
+    if (!best) return nullptr;
+    g_depthFormat = best->format;
+    g_depthW = best->w;
+    g_depthH = best->h;
+    return best->tex;
+}
+
+// Depth encoding (see the top of the file): -1 = not known yet.
+enum DepthMode { kModeUnknown = -1, kModeView = 0, kModeZw = 1, kModeViewOverFar = 2 };
+std::atomic<int> g_depthMode{kModeUnknown};
+IDirect3DTexture9* g_modeFor = nullptr;  // the texture g_depthMode was decided for
+std::atomic<float> g_depthMin{0}, g_depthMedian{0}, g_depthMax{0};
+double g_nextProbe = 0;
+int g_probes = 0;
+IDirect3DSurface9* g_probeRt = nullptr;   // default pool: released before Reset
+IDirect3DSurface9* g_probeSys = nullptr;  // system memory
+D3DFORMAT g_probeFormat = D3DFMT_UNKNOWN;
+constexpr UINT kProbeSize = 64;
+
+void ReleaseProbe() {
+    if (g_probeRt) g_probeRt->Release();
+    if (g_probeSys) g_probeSys->Release();
+    g_probeRt = g_probeSys = nullptr;
+}
+
+float HalfToFloat(uint16_t h) {
+    uint32_t sign = (h & 0x8000u) << 16, exp = (h >> 10) & 0x1F, man = h & 0x3FF, bits;
+    if (exp == 0) {
+        float v = std::ldexp(static_cast<float>(man), -24);
+        return sign ? -v : v;
+    }
+    if (exp == 31) bits = sign | 0x7F800000u | (man << 13);
+    else bits = sign | ((exp + 112) << 23) | (man << 13);
+    float f;
+    std::memcpy(&f, &bits, 4);
+    return f;
+}
+
+bool g_probeFull = false;  // StretchRect can't shrink this target: read the whole surface back instead
+bool g_loggedProbe = false;
+
+// Reads a 64x64 sample of the depth buffer (a shrunk copy, or every n-th pixel of a full read-back where the driver
+// can't shrink a float target) and decides its encoding. False while the frame has no 3D scene in it yet (too few
+// distinct values), so it is tried again later.
+bool ProbeDepthMode(IDirect3DDevice9* dev, IDirect3DTexture9* depth) {
+    if (g_probeFormat != g_depthFormat) ReleaseProbe();
+    g_probeFormat = g_depthFormat;
+    UINT size = g_probeFull ? 0 : kProbeSize;
+    UINT pw = g_probeFull ? g_depthW : kProbeSize, ph = g_probeFull ? g_depthH : kProbeSize;
+    IDirect3DSurface9* src = nullptr;
+    if (FAILED(depth->GetSurfaceLevel(0, &src))) return false;
+    HRESULT hr = S_OK;
+    if (!g_probeSys && FAILED(hr = dev->CreateOffscreenPlainSurface(pw, ph, g_depthFormat, D3DPOOL_SYSTEMMEM, &g_probeSys, nullptr))) {
+        g_probeSys = nullptr;
+    } else if (size) {
+        if (!g_probeRt && FAILED(hr = dev->CreateRenderTarget(size, size, g_depthFormat, D3DMULTISAMPLE_NONE, 0, FALSE, &g_probeRt, nullptr)))
+            g_probeRt = nullptr;
+        if (SUCCEEDED(hr)) hr = dev->StretchRect(src, nullptr, g_probeRt, nullptr, D3DTEXF_POINT);
+        if (SUCCEEDED(hr)) hr = dev->GetRenderTargetData(g_probeRt, g_probeSys);
+        if (FAILED(hr)) {  // next time: the whole surface
+            logger::Info("PostFX: shrinking the depth buffer for its check failed ({:#x}), reading it back whole instead",
+                         static_cast<uint32_t>(hr));
+            ReleaseProbe();
+            g_probeFull = true;
+        }
+    } else {
+        hr = dev->GetRenderTargetData(src, g_probeSys);
+    }
+    src->Release();
+    if (FAILED(hr) || !g_probeSys) {
+        if (!g_loggedProbe && g_probeFull) {
+            g_loggedProbe = true;
+            logger::Info("PostFX: the depth buffer can't be read back ({:#x})", static_cast<uint32_t>(hr));
+        }
+        return false;
+    }
+    D3DLOCKED_RECT r;
+    if (FAILED(g_probeSys->LockRect(&r, nullptr, D3DLOCK_READONLY))) return false;
+    std::vector<float> v;
+    v.reserve(kProbeSize * kProbeSize);
+    UINT stepX = std::max(1u, pw / kProbeSize), stepY = std::max(1u, ph / kProbeSize);
+    for (UINT sy = 0; sy < kProbeSize && sy * stepY < ph; ++sy) {
+        auto row = static_cast<const uint8_t*>(r.pBits) + sy * stepY * r.Pitch;
+        for (UINT sx = 0; sx < kProbeSize && sx * stepX < pw; ++sx) {
+            UINT x = sx * stepX;
+            float f;
+            switch (g_depthFormat) {
+                case D3DFMT_R32F: std::memcpy(&f, row + x * 4, 4); break;
+                case D3DFMT_G32R32F: std::memcpy(&f, row + x * 8, 4); break;
+                case D3DFMT_R16F: f = HalfToFloat(*reinterpret_cast<const uint16_t*>(row + x * 2)); break;
+                default: f = HalfToFloat(*reinterpret_cast<const uint16_t*>(row + x * 4)); break;
+            }
+            if (std::isfinite(f)) v.push_back(f);
+        }
+    }
+    g_probeSys->UnlockRect();
+    if (g_probeFull) ReleaseProbe();  // a full-size system copy is too big to keep
+    if (v.size() < 64) return false;
+    std::sort(v.begin(), v.end());
+    // Leave out the cleared value (sky / nothing drawn): the largest one.
+    float top = v.back();
+    std::vector<float> scene;
+    for (float f : v)
+        if (f != top) scene.push_back(f);
+    if (scene.size() < v.size() / 8) return false;  // mostly empty: a menu or loading screen
+    size_t distinct = 1;
+    for (size_t i = 1; i < scene.size() && distinct < 16; ++i) distinct += scene[i] != scene[i - 1];
+    if (distinct < 16) return false;
+    float mn = scene.front(), med = scene[scene.size() / 2], mx = scene.back();
+    int mode = mx > 1.5f ? kModeView : med >= 0.75f ? kModeZw : kModeViewOverFar;
+    g_depthMin = mn;
+    g_depthMedian = med;
+    g_depthMax = mx;
+    g_depthMode = mode;
+    logger::Info("PostFX: depth buffer {}x{} format {}: values {:.4g} / {:.4g} / {:.4g} (min / median / max, cleared {:.4g}) -> {}",
+                 g_depthW, g_depthH, static_cast<int>(g_depthFormat), mn, med, mx, top,
+                 mode == kModeView ? "view depth" : mode == kModeZw ? "post-projection z/w" : "view depth / far");
+    return true;
+}
+
+// Near, far and the FOV of the view being post-processed (renderer fields, see the top of the file), with fallbacks.
+struct ViewParams {
+    float nearZ, farZ, tanX, tanY;
+    bool fromRenderer;
+};
+ViewParams ReadView(const void* renderer, UINT w, UINT h) {
+    ViewParams v{10.0f, 100000.0f, 0, std::tan(22.5f * 3.14159265f / 180.0f), false};
+    v.tanX = v.tanY * w / std::max(1u, h);
+    if (!renderer) return v;
+    auto f = [&](size_t off) { return *reinterpret_cast<const float*>(static_cast<const uint8_t*>(renderer) + off); };
+    float n = f(0x60), fa = f(0x64), a = f(0x358), b = f(0x35C);
+    if (!(n > 0.001f && n < 1000.0f && fa > n * 10.0f && fa < 1e8f)) return v;
+    // Degrees most likely (the game's SSAO pass scales them by a constant before tan); radians are accepted too.
+    auto toRad = [](float x) { return x > 5.0f && x < 175.0f ? x * 3.14159265f / 180.0f : x > 0.1f && x < 3.05f ? x : -1.0f; };
+    float ra = toRad(a), rb = toRad(b);
+    if (ra <= 0 || rb <= 0) return v;
+    float ta = std::tan(ra * 0.5f), tb = std::tan(rb * 0.5f);
+    // Which of the two is horizontal isn't documented: the wider one on a landscape frame.
+    bool landscape = w >= h;
+    v = {n, fa, landscape ? std::max(ta, tb) : std::min(ta, tb), landscape ? std::min(ta, tb) : std::max(ta, tb), true};
+    return v;
+}
+
+IDirect3DVertexShader9* g_fullscreenVS = nullptr;  // not pool resources: survive Reset
+IDirect3DPixelShader9* g_aoPS = nullptr;
+IDirect3DPixelShader9* g_aoBlurPS = nullptr;
+IDirect3DTexture9* g_aoTex = nullptr;  // default pool: released before Reset
+UINT g_aoW = 0, g_aoH = 0;
+bool g_aoFailed = false;
+uint32_t g_lastAoPresent = ~0u;
+bool g_loggedAo = false, g_loggedView = false;
+std::atomic<bool> g_aoViewFromRenderer{false};
+
+void ReleaseAoTex() {
+    if (g_aoTex) g_aoTex->Release();
+    g_aoTex = nullptr;
+    g_aoW = g_aoH = 0;
+}
+
+bool CreateAoShaders(IDirect3DDevice9* dev) {
+    D3DCAPS9 caps{};
+    if (FAILED(dev->GetDeviceCaps(&caps)) || caps.PixelShaderVersion < D3DPS_VERSION(3, 0) ||
+        caps.VertexShaderVersion < D3DVS_VERSION(3, 0) || caps.MaxPixelShader30InstructionSlots < 1024) {
+        logger::Write("PostFX: the GPU doesn't run shader model 3 shaders of this size, ambient occlusion disabled");
+        return false;
+    }
+    if (FAILED(dev->CreateVertexShader(reinterpret_cast<const DWORD*>(kFullscreenVS), &g_fullscreenVS)) ||
+        FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(kAoPS), &g_aoPS)) ||
+        FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(kAoBlurPS), &g_aoBlurPS))) {
+        logger::Write("PostFX: ambient occlusion shaders could not be created, ambient occlusion disabled");
+        return false;
+    }
+    return true;
+}
+
+void DrawClipQuad(IDirect3DDevice9* dev) {
+    struct V {
+        float x, y, z, u, v;
+    };
+    V q[4] = {{-1, 1, 0, 0, 0}, {1, 1, 0, 1, 0}, {-1, -1, 0, 0, 1}, {1, -1, 0, 1, 1}};
+    dev->SetFVF(D3DFVF_XYZ | D3DFVF_TEX1);
+    dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(V));
+}
+
+void PointSampler(IDirect3DDevice9* dev, DWORD stage) {
+    dev->SetSamplerState(stage, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+    dev->SetSamplerState(stage, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+    dev->SetSamplerState(stage, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+    dev->SetSamplerState(stage, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+    dev->SetSamplerState(stage, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+    dev->SetSamplerState(stage, D3DSAMP_MAXMIPLEVEL, 0);
+    dev->SetSamplerState(stage, D3DSAMP_SRGBTEXTURE, FALSE);
+}
+
+// Darkens `target` (the post chain's output) by the occlusion computed from `depth`.
+bool AmbientOcclusion(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3DSURFACE_DESC& desc, IDirect3DTexture9* depth,
+                      const void* renderer, float strength) {
+    if (!g_fullscreenVS && !CreateAoShaders(dev)) {
+        g_aoFailed = true;
+        return false;
+    }
+    if (!g_aoTex || g_aoW != desc.Width || g_aoH != desc.Height) {
+        ReleaseAoTex();
+        if (FAILED(CreateOwnTexture(dev, desc.Width, desc.Height, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, &g_aoTex))) {
+            g_aoTex = nullptr;
+            return false;
+        }
+        g_aoW = desc.Width;
+        g_aoH = desc.Height;
+    }
+    IDirect3DSurface9* aoSurf = nullptr;
+    if (FAILED(g_aoTex->GetSurfaceLevel(0, &aoSurf))) return false;
+
+    ViewParams view = ReadView(renderer, desc.Width, desc.Height);
+    g_aoViewFromRenderer = view.fromRenderer;
+    if (!g_loggedView) {
+        g_loggedView = true;
+        logger::Info("PostFX: ambient occlusion view: near {:.3g}, far {:.4g}, tan(fov/2) {:.3f} x {:.3f}{}", view.nearZ, view.farZ, view.tanX,
+                     view.tanY, view.fromRenderer ? "" : " (renderer values not plausible: defaults)");
+    }
+    float w = static_cast<float>(desc.Width), h = static_cast<float>(desc.Height);
+    float lin[4];
+    switch (g_depthMode.load()) {
+        case kModeView: lin[0] = 1, lin[1] = 0, lin[2] = 0, lin[3] = 1; break;
+        case kModeZw: {
+            float q = view.farZ / (view.farZ - view.nearZ);
+            lin[0] = 0, lin[1] = view.nearZ * q, lin[2] = -1, lin[3] = q;
+            break;
+        }
+        default: lin[0] = view.farZ, lin[1] = 0, lin[2] = 0, lin[3] = 1; break;
+    }
+    // World units are about a centimetre (arenalogic.h): a 1.2 m radius, faded out from 40 to 80 m, at most 1/8 of
+    // the frame height on screen (close-ups would otherwise sample far apart).
+    constexpr float kRadius = 120.0f, kFadeStart = 4000.0f, kFadeEnd = 8000.0f;
+    float screen[4] = {1.0f / w, 1.0f / h, w, h};
+    float proj[4] = {view.tanX, view.tanY, 0, 0};
+    float fade[4] = {kFadeStart, std::min(kFadeEnd, view.farZ * 0.9f), kRadius * 0.03f, h / 8.0f};
+    float params[4] = {kRadius, std::clamp(strength, 0.0f, 1.0f), 0, 0};
+    float offset[4] = {-1.0f / w, 1.0f / h, 0, 0};
+    {
+        SavedState saved(dev, g_chainState);
+        if (!saved.ok()) {
+            aoSurf->Release();
+            return false;
+        }
+        // Pass 1: occlusion into g_aoTex.
+        CommonStates(dev, aoSurf);
+        dev->SetVertexShader(g_fullscreenVS);
+        dev->SetVertexShaderConstantF(0, offset, 1);
+        dev->SetPixelShader(g_aoPS);
+        dev->SetTexture(0, depth);
+        PointSampler(dev, 0);
+        dev->SetPixelShaderConstantF(0, screen, 1);
+        dev->SetPixelShaderConstantF(1, proj, 1);
+        dev->SetPixelShaderConstantF(2, lin, 1);
+        dev->SetPixelShaderConstantF(3, fade, 1);
+        dev->SetPixelShaderConstantF(4, params, 1);
+        InScene(dev, [&] { DrawClipQuad(dev); });
+        // Pass 2: blurred, multiplied onto the frame.
+        CommonStates(dev, target);
+        dev->SetVertexShader(g_fullscreenVS);
+        dev->SetVertexShaderConstantF(0, offset, 1);
+        dev->SetPixelShader(g_aoBlurPS);
+        dev->SetTexture(0, g_aoTex);
+        dev->SetTexture(1, depth);
+        PointSampler(dev, 0);
+        PointSampler(dev, 1);
+        dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+        dev->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+        dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ZERO);
+        dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR);
+        InScene(dev, [&] { DrawClipQuad(dev); });
+    }
+    aoSurf->Release();
+    g_aoRuns.fetch_add(1, std::memory_order_relaxed);
+    if (!g_loggedAo) {
+        g_loggedAo = true;
+        logger::Info("PostFX: ambient occlusion running before the HUD ({}x{})", desc.Width, desc.Height);
+    }
+    return true;
+}
+
+// Post chain, render thread: finds the depth buffer, decides its encoding, and runs the occlusion on `rt`.
+void RunAo(IDirect3DDevice9* dev, IDirect3DSurface9* rt, const D3DSURFACE_DESC& rd, const void* renderer, uint32_t presents) {
+    float strength = g_ao.load(std::memory_order_relaxed);
+    if (strength <= 0.0f || g_aoFailed || presents == g_lastAoPresent) return;
+    IDirect3DTexture9* depth = FindDepth(rd.Width, rd.Height);
+    g_depth = depth;
+    if (!depth) {
+        if (!g_loggedNoDepth) {
+            g_loggedNoDepth = true;
+            std::lock_guard lock(g_candMutex);
+            logger::Info("PostFX: no depth buffer texture of {}x{} among the {} float render targets the game created ({} render "
+                         "targets in all): ambient occlusion can't run",
+                         rd.Width, rd.Height, g_cand.size(), g_rtCreated.load());
+        }
+        return;
+    }
+    if (g_modeFor != depth) {
+        g_modeFor = depth;
+        g_depthMode = kModeUnknown;
+        g_probes = 0;
+        g_nextProbe = 0;
+    }
+    if (g_depthMode.load() == kModeUnknown) {
+        double now = timing::Seconds();
+        if (now < g_nextProbe) return;
+        g_nextProbe = now + 0.5;
+        if (!ProbeDepthMode(dev, depth)) {
+            if (++g_probes == 20) logger::Write("PostFX: the depth buffer has no usable scene depth yet (still trying)");
+            return;
+        }
+    }
+    if (AmbientOcclusion(dev, rt, rd, depth, renderer, strength)) g_lastAoPresent = presents;
+}
+
 // Detour for the post chain (0x14076BD74, render thread): run it, then sharpen the render target it leaves bound.
 // At most once per presented frame: the render thread may run a frame ahead of Present, so "this frame" is "since
 // the Present count last changed".
 void __fastcall PostChainDetour(void* renderer) {
     g_chainHook.call(renderer);
     float s = g_sharpen.load(std::memory_order_relaxed);
-    if (s <= 0.0f || g_sharpenFailed) return;
+    bool ao = g_ao.load(std::memory_order_relaxed) > 0.0f && !g_aoFailed;
+    if ((s <= 0.0f || g_sharpenFailed) && !ao) return;
     IDirect3DDevice9* dev = g_device.load();
     uint32_t presents = g_presents.load(std::memory_order_relaxed);
-    if (!dev || presents == g_lastChainPresent) return;
+    if (!dev) return;
+    bool sharpen = s > 0.0f && !g_sharpenFailed && presents != g_lastChainPresent;
+    ao = ao && presents != g_lastAoPresent;
+    if (!sharpen && !ao) return;
 
     IDirect3DSurface9* rt = nullptr;
     IDirect3DSurface9* back = nullptr;
@@ -379,9 +816,10 @@ void __fastcall PostChainDetour(void* renderer) {
     if (SUCCEEDED(dev->GetRenderTarget(0, &rt)) && rt && SUCCEEDED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back))) {
         D3DSURFACE_DESC rd, bd;
         // Only a full-size target: smaller ones are render-to-texture views (reflections, previews).
-        if (SUCCEEDED(rt->GetDesc(&rd)) && SUCCEEDED(back->GetDesc(&bd)) && rd.Width == bd.Width && rd.Height == bd.Height)
-            done = Sharpen(dev, rt, s, true);
-        else if (!g_loggedSkip) {
+        if (SUCCEEDED(rt->GetDesc(&rd)) && SUCCEEDED(back->GetDesc(&bd)) && rd.Width == bd.Width && rd.Height == bd.Height) {
+            if (ao) RunAo(dev, rt, rd, renderer, presents);  // first: sharpening works on the shaded picture
+            if (sharpen) done = Sharpen(dev, rt, s, true);
+        } else if (!g_loggedSkip) {
             g_loggedSkip = true;
             logger::Info("PostFX: post chain ended on a {}x{} target (back buffer {}x{}), not sharpened there", rd.Width,
                          rd.Height, bd.Width, bd.Height);
@@ -538,6 +976,12 @@ void OnBeforeReset() {
     if (g_chainState) g_chainState->Release();
     g_chainState = nullptr;
     ReleaseCopy();
+    ReleaseAoTex();
+    ReleaseProbe();
+    ReleaseCandidates();  // the engine recreates its targets after the Reset (and the listener collects them again)
+    g_depth = nullptr;
+    g_modeFor = nullptr;
+    g_depthMode = kModeUnknown;
 }
 
 // ---- setup
@@ -550,6 +994,9 @@ void LoadSettings() {
     g_clut = config::GetBool(kSection, L"ColorGrading", true);
     g_godRays = config::GetBool(kSection, L"GodRays", true);
     g_heatHaze = config::GetBool(kSection, L"HeatHaze", true);
+    g_ao = std::clamp(config::GetFloat(kSection, L"AmbientOcclusion", 0.0f), 0.0f, 100.0f) / 100.0f;
+    std::wstring ssao = config::GetString(L"Graphics", L"GameSSAO");
+    g_gameSsao = _wcsicmp(ssao.c_str(), L"On") == 0 ? 1 : _wcsicmp(ssao.c_str(), L"Off") == 0 ? 2 : 0;
 }
 
 bool Hook(SafetyHookMid& out, const PatchSpec& spec, safetyhook::MidHookFn fn) {
@@ -594,6 +1041,26 @@ TestState GetTestState() {
     t.focusForced = g_focusForced.load(r);
     t.distortionFilled = g_distortionFilled.load(r);
     t.distortionFormat = g_distortionFormat.load(r);
+    t.ao = g_ao.load(r);
+    t.gameSsao = g_gameSsao.load(r);
+    t.ssaoHooked = static_cast<bool>(g_ssaoPassHook) && static_cast<bool>(g_ssaoAmbientHook);
+    t.ssaoHits = g_ssaoHits.load(r);
+    t.ssaoGameOn = g_ssaoGameOn.load(r);
+    t.ssaoOn = g_ssaoOn.load(r);
+    t.aoRuns = g_aoRuns.load(r);
+    t.aoFailed = g_aoFailed;
+    {
+        std::lock_guard lock(g_candMutex);
+        t.depthCandidates = static_cast<int>(g_cand.size());
+    }
+    t.renderTargetsCreated = g_rtCreated.load(r);
+    t.depthFound = g_depth != nullptr;
+    t.depthFormat = static_cast<int>(g_depthFormat);
+    t.depthMode = g_depthMode.load(r);
+    t.depthMin = g_depthMin.load(r);
+    t.depthMedian = g_depthMedian.load(r);
+    t.depthMax = g_depthMax.load(r);
+    t.aoViewFromRenderer = g_aoViewFromRenderer.load(r);
     return t;
 }
 
@@ -603,6 +1070,8 @@ void SetTestDistortion(bool on) {
     // Without the fill hook the bit alone would composite an empty buffer: nothing to see, so don't force it.
     g_testDistortion = on && static_cast<bool>(g_distortionClearHook);
 }
+
+void InstallEarly() { d3d9hook::SetRenderTargetTextureListener(&OnRenderTargetTexture); }
 
 void Install() {
     // Always hooked (pass-through at the defaults) so the menu can change everything live.
@@ -619,6 +1088,13 @@ void Install() {
     add(Hook(g_distortionHook, patches::kPostDistortion, OnDistortion), "heat haze");
     add(Hook(g_distortionClearHook, patches::kPostDistortionClear, OnDistortionClear), "heat haze test fill");
     add(Hook(g_bloomHook, patches::kPostBloom, OnBloom), "bloom");
+    bool ssaoPass = Hook(g_ssaoPassHook, patches::kPostSsaoPass, OnSsaoPass);
+    bool ssaoAmbient = Hook(g_ssaoAmbientHook, patches::kPostSsaoAmbient, OnSsaoAmbient);
+    if (ssaoPass != ssaoAmbient) {  // half an override would compute SSAO the ambient pass ignores (or the reverse)
+        g_ssaoPassHook = {};
+        g_ssaoAmbientHook = {};
+    }
+    add(ssaoPass && ssaoAmbient, "game SSAO");
 
     bool chain = false;
     if (uintptr_t at = memory::Resolve(patches::kPostChain)) {
@@ -626,8 +1102,8 @@ void Install() {
         chain = static_cast<bool>(g_chainHook);
         if (!chain) logger::Info("PostFX: failed to hook {} at {:#x}", patches::kPostChain.name, at);
     }
-    add(chain, "sharpen before HUD");
-    if (!chain) logger::Write("PostFX: sharpening will run at Present (HUD included)");
+    add(chain, "sharpen and ambient occlusion before HUD");
+    if (!chain) logger::Write("PostFX: sharpening will run at Present (HUD included), ambient occlusion not at all");
 
     d3d9hook::AddListener(&OnPresent, &OnBeforeReset);
     add(true, "film grain");

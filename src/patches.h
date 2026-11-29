@@ -404,6 +404,11 @@ inline constexpr PatchSpec kPostDistortionClear{
 // HDR final pass (0x14077A8C0): after `movss xmm0, [rsi+0x38]` (bloom scale), before it goes to pixel shader c6.
 inline constexpr PatchSpec kPostBloom{
     "postfx.bloom", "F3 0F 10 46 38 F3 0F 11 45 B7 F3 0F 10 4E 24", 5, 0x77AA1D, 0};
+// Scene pass (renderer vfunc 0xA8, 0x14076B5D8): `shr eax, 4` on the renderer flags right before the game's SSAO pass
+// (0x140768D44) is called; bit 4 = SSAO (the Options screen's SSAO switch).
+inline constexpr PatchSpec kPostSsaoPass{"postfx.ssaoPass", "8B 46 24 C1 E8 04 41 84 C4 74 08 48 8B CE E8", 3, 0x76B8C0, 0};
+// Scene pass: `shr eax, 4` on the renderer flags where the ambient pass is told whether to use the SSAO texture.
+inline constexpr PatchSpec kPostSsaoAmbient{"postfx.ssaoAmbient", "8B 46 24 C1 E8 04 41 23 C4 89 45 7F", 3, 0x76B9C9, 0};
 // The post chain itself (renderer, called once per rendered view). Inline hook: DS2Fix's sharpen runs after it,
 // before the HUD is drawn.
 inline constexpr PatchSpec kPostChain{
@@ -949,6 +954,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGearFind,       kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding,
                                  kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
+                                 kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,

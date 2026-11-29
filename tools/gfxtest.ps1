@@ -7,6 +7,12 @@
   the DLL's "GfxTest: done" log line, closes the game and prints DS2Fix_gfxtest.txt. The DLL changes settings only in
   memory (DS2Fix.ini is never written) and deletes the flag file itself. Captures: <game>\DS2Fix_gfxtest_captures\*.bmp.
 
+  Besides one case per setting value (DS2Fix's ambient occlusion and the game's SSAO override included: the picture
+  must change and come back; the occlusion line also names the depth buffer found and its encoding), the run applies
+  every graphics preset (Original .. Ultra+) the way the preset does, checks that each module then reports that
+  preset's values and that the menu shows that preset, that one changed value shows Custom, and compares the Original
+  and Ultra+ pictures (preset_*.bmp).
+
   -Install copies build\dinput8.dll into the game folder first (the game's current dinput8.dll is kept as
   dinput8.dll.gfxtest-backup and put back at the end unless -KeepBuild).
 
