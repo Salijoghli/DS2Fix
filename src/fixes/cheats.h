@@ -21,6 +21,9 @@ void CollectArbiterScrolls();
 // button would give ("" while cheats are off or nothing is known yet). Menu thread.
 const char* LostRelicsStatus();
 const char* StonebitesStatus();
+// The game's player data object ([[game+0x1D0]+0x20]+0x10): gilt, skill points and the save values of the world
+// objects (see collectibles.cpp). Null with no save loaded.
+void* PlayerDataObject();
 
 // In-game test support (src/cheattest.cpp, flag file DS2Fix_cheattest). Not used otherwise.
 namespace test {
