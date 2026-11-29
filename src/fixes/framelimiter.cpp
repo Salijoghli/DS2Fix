@@ -111,7 +111,8 @@ void TrackState(State s, int64_t now) {
 
 std::atomic<bool> g_paused{false}, g_loading{false};
 std::atomic<uint64_t> g_frame{0};
-void (*g_tickListeners[24])() = {};
+// 36 call sites register here (fixes and test probes); a full list used to drop the newest listener silently.
+void (*g_tickListeners[64])() = {};
 
 void __fastcall TickDetour(void* game) {
     State s = Detect(reinterpret_cast<uintptr_t>(game));
@@ -146,6 +147,7 @@ void AddTickListener(void (*fn)()) {
             slot = fn;
             return;
         }
+    logger::Write("FrameLimiter: tick listener list full, a listener was NOT added");
 }
 
 void Reload() { LoadSettings(); }
