@@ -56,6 +56,7 @@
 #include <cstdint>
 #include <iterator>
 #include <string>
+#include <vector>
 
 #include <safetyhook.hpp>
 
@@ -78,6 +79,7 @@ constexpr int kTileLevel = 0x98;      // int
 constexpr int kTilePos = 0xD0;        // float x, y, z
 constexpr int kTileFlags = 0xF4;      // byte: 1 Revealed, 2 Visited, 8 TransientTile, 0x10 Overworld
 constexpr uint8_t kTileRevealed = 1, kTileVisited = 2;
+constexpr int kTilePackage = 0x100;   // Name: texture package ("ui_core")
 constexpr int kTileTexture = 0x108;   // Name (64-bit hash), in package +0x100 ("ui_core")
 constexpr int kTileSize = 0x110;      // float w, h (current), +0x118 base size it's reset to each frame
 constexpr int kTilePulse = 0x128;     // bytes: size pulse on/off
@@ -128,6 +130,8 @@ std::atomic<bool> g_active{false};
 std::atomic<void*> g_map{nullptr};
 std::atomic<float> g_x{0}, g_y{0};
 
+std::vector<IconPassListener> g_iconListeners;  // other modules drawing their own icons on the full map
+
 void* g_tile = nullptr;  // our MapTileIcon (one reference held for the session)
 bool g_failed = false;   // creating or drawing it failed: waypoint drawing is off
 bool g_loggedFull = false, g_loggedMini = false, g_loggedFallback = false, g_loggedBadRadius = false;
@@ -170,6 +174,33 @@ void* CreateTileRaw() {
     At<float>(tile, kTileFadeTime) = 1e9f;  // no fade-in
     // Visited: the full map doesn't multiply the colour by the map's NonVisitedMulColor (the minimap HUD pass never
     // does), so both show the same colour.
+    At<uint8_t>(tile, kTileFlags) |= kTileRevealed | kTileVisited;
+    At<uint8_t>(tile, kTileFadeDone) = 0;
+    reinterpret_cast<IconFn_t>(Vfn(tile, kVtLoadTexture))(tile);
+    return tile;
+}
+
+// A MapTileIcon showing `texture` from `package`, `size` pixels square. Plain data only (SEH in CreateIcon).
+void* CreateIconRaw(const char* package, const char* texture, float size) {
+    uint64_t className = 0, pkg = 0, tex = 0;
+    g_nameCtor(&className, "MapTileIcon", false);
+    g_nameCtor(&pkg, package, false);
+    g_nameCtor(&tex, texture, false);
+    void* tile = nullptr;
+    g_createTile(&tile, &className);
+    if (!tile) return nullptr;
+    void** vt = *reinterpret_cast<void***>(tile);
+    if (!InModule(vt) || !InModule(vt[kVtDraw / 8]) || !InModule(vt[kVtLoadTexture / 8])) return nullptr;
+    At<uint64_t>(tile, kTilePackage) = pkg;
+    At<uint64_t>(tile, kTileTexture) = tex;
+    for (int i = 0; i < 2; ++i) At<float>(tile, kTileSize + 4 * i) = At<float>(tile, kTileSize + 8 + 4 * i) = size;
+    At<uint16_t>(tile, kTilePulse) = 0;
+    At<float>(tile, kTileBlinkRate) = 0;
+    for (int i = 0; i < 4; ++i) {
+        At<float>(tile, kTileTint + 4 * i) = 1.0f;
+        At<float>(tile, kTileColor + 4 * i) = 1.0f;
+    }
+    At<float>(tile, kTileFadeTime) = 1e9f;
     At<uint8_t>(tile, kTileFlags) |= kTileRevealed | kTileVisited;
     At<uint8_t>(tile, kTileFadeDone) = 0;
     reinterpret_cast<IconFn_t>(Vfn(tile, kVtLoadTexture))(tile);
@@ -316,10 +347,27 @@ bool ClampToMinimap(const float* m, float z, float& x, float& y) {
     return std::isfinite(x) && std::isfinite(y);
 }
 
+bool CallListenersSafe(IconPassListener fn, void* map, int level, float dt) {
+    __try {
+        fn(map, level, dt);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 // Right after the game drew the map's icons (both full map and minimap).
 void OnIconsDrawn(safetyhook::Context& ctx) {
-    if (!g_active.load(std::memory_order_relaxed) || g_failed) return;
     void* map = reinterpret_cast<void*>(ctx.rdi);
+    if (!g_iconListeners.empty() && At<uint8_t>(map, kMapIsMinimap) == 0 && At<int>(map, kMapIconPass) == 1) {
+        for (auto& fn : g_iconListeners) {
+            if (fn && !CallListenersSafe(fn, map, static_cast<int>(ctx.rsi), ctx.xmm10.f32[0])) {
+                fn = nullptr;
+                logger::Write("Waypoint: exception in a map icon listener; that listener is off");
+            }
+        }
+    }
+    if (!g_active.load(std::memory_order_relaxed) || g_failed) return;
     bool full = At<uint8_t>(map, kMapIsMinimap) == 0;
     if (map != g_map.load(std::memory_order_relaxed)) {
         if (full) {  // the map object is per area: the full map showing another one means a new area
@@ -438,6 +486,44 @@ void Reload() {
     for (int i = 0; i < static_cast<int>(std::size(kTints)); ++i)
         if (_wcsicmp(c.c_str(), kTints[i].name) == 0) pick = i;
     g_tint = pick;
+}
+
+void AddIconPassListener(IconPassListener fn) {
+    if (fn) g_iconListeners.push_back(fn);
+}
+
+void* CreateIcon(const char* package, const char* texture, float size) {
+    if (!g_nameCtor || !g_createTile) return nullptr;
+    __try {
+        return CreateIconRaw(package, texture, size);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+bool IconLoaded(void* icon) {
+    if (!icon) return false;
+    __try {
+        return At<void*>(icon, kTileMaterial) != nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool DrawIcon(void* icon, void* map, float x, float y, int level, const float rgba[4], float dt) {
+    if (!icon || !map) return false;
+    __try {
+        auto pos = &At<float>(icon, kTilePos);
+        pos[0] = x;
+        pos[1] = y;
+        pos[2] = 0;
+        At<int>(icon, kTileLevel) = level;
+        for (int i = 0; i < 4; ++i) At<float>(icon, kTileTint + 4 * i) = rgba[i];
+        reinterpret_cast<IconDraw_t>(Vfn(icon, kVtDraw))(icon, dt, map);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 }
 
 void Install() {

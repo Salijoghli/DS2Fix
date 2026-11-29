@@ -15,6 +15,7 @@ namespace fixes::cutsceneskip { void Reload() {} }
 namespace menu { void Reload() {} }
 namespace menu::cameditor { void Reload() {} void Open() {} bool Available() { return true; } }
 namespace fixes::waypoint { void Reload() {} }
+namespace fixes::collectibles { void Reload() {} }
 namespace fixes::inventory { void Reload() {} }
 namespace fixes::lightfade { void Reload() {} }
 namespace fixes::postfx { void Reload() {} }

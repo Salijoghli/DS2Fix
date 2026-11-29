@@ -1431,6 +1431,8 @@ const char* Status(int which) {
     return copy[which];
 }
 }  // namespace
+void* PlayerDataObject() { return PlayerData(); }
+
 const char* LostRelicsStatus() { return Status(kCollectRelics); }
 const char* StonebitesStatus() { return Status(kCollectStones); }
 bool Enabled() { return g_enabled; }
