@@ -43,22 +43,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Mod Settings opens a native page styled like the game's Options screen (tab icons, checkbox rows, sliders),
   built from settings::Groups() / SectionOf; dump of CharacterMenu_Options exists. (2026-11-28)
 - [ ] "Mod Settings" entry in the main title menu (DLC_MainMenu; research in docs/native-mod-menu.md §7). (2026-11-28)
-- [ ] Bottom navigation-bar prompts (Space Accept, Esc Back, Enter Toggle Stats, Tab More Info, ...) clickable with
-  the mouse in every menu (click = that key; the world map keeps ignoring clicks there). SH_NavigationBar is dumped.
-  (2026-11-28)
-  Done on branch work/navbar-click (src/fixes/navbar.cpp): prompt bounds via getBounds, hover tints the label gold,
-  the press is hidden from the game and the release sends the key (accept Space, cancel Esc, context1 Enter,
-  context2 Tab, start / select / l3 = the bound Chronicle / Character Menu / Watcher key). Needs the in-game check:
-  DS2Fix_navbartest flag file (inventory: More Info open, close, Back; see the comment above RunTest). (2026-11-29)
-- [ ] World map: with the quest list open, mouse clicks on the list also drag / move the map behind it. Clicks
-  over the quest panel should only go to the panel. (2026-11-28)
 - [ ] Controller test (gear buttons, menu scrolling, XInput, Steam Input in background); afterwards remove the
   controller gear-button settings. (2026-11-28)
-- [ ] Per-modifier Instant / Wait setting when a modifier is also bound to an action (e.g. Alt = roll plus Alt
-  combos). Combos stay Shift / Ctrl / Alt only. (2026-11-28)
-  Built on work/keycombos-wait (2026-11-29): [KeyCombos] ShiftAction / CtrlAction / AltAction (Wait default = the
-  behaviour so far, Instant) and WaitHoldMs, Controls > Key combos; logic in src/keycombologic.h (unit tested).
-  Waiting for the in-game check: DS2Fix_combotest flag file (see src/combotest.h), any gameplay spot.
 - [ ] Turned-in awareness for Lost Relics (Ostegoth) and Stonebites (Blackroot) collect buttons. Nice to have.
 - [ ] No "untested" rows in the README; clean run from the release zip, ideally on the friend's PC.
 
@@ -105,6 +91,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   found in level data and lowered; collect more cases first. (2026-11-28)
 
 ## Done (recent)
+- [x] World map quest list keeps clicks/wheel, key combo Instant/Wait per modifier, clickable nav-bar prompts:
+  verified by automated in-game checks (session 3, 2026-11-29).
 - [x] Keep running in the background (Alt+Tab; minimized keeps the game's own near-pause), 3-row pause menu frame,
   wheel offers exactly the Tab radial gear (Redemption + Deathgrip, no key items), Foundry heartstone auto-fix,
   shadow cascade fix without near darkening: all verified in the combined test run. (2026-11-29)
