@@ -82,6 +82,19 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Inventory expansion (more slots). (2026-11-27) User noted the grid already pages / scrolls to more items
   (scroll indicator in CharacterMenu_Inventory), so the UI likely needs no change; the work is finding the item cap
   in the game code and raising it, and checking saves still load with the extra items. (2026-11-28)
+- [ ] Possessed weapon sacrifice: feeding a weapon that has a special ability (e.g. Midas Touch, Lich Lightning) gives
+  a small chance that the possessed weapon gains that ability. Kept small on purpose so weapons don't get
+  overpowered. Cap: the game's own limit of 4 special abilities per weapon (confirmed by the user from play).
+  Tell the player: when the weapon already has 4, say it can't gain more abilities; when a weapon with a special
+  ability is picked as a sacrifice, show a note that there's a small chance the ability carries over (e.g. a
+  line in the sacrifice panel or the confirm step). (2026-11-28)
+- [ ] Inventory expansion (more slots). (2026-11-27) Built on work/inventory-cap (2026-11-29): `[Inventory]
+  SlotsPerCategory` (default 42, 21 = game) answers the game's slot check (Item::canAddTo, NumSlots 21 set by
+  Death's script on the 7 gear containers). Saves keep NumSlots 21 and load with any item count, also without
+  DS2Fix (then a category over 21 takes nothing new). UI: TileList with 7 columns scrolls row by row. To verify in
+  game: `DS2Fix_invtest` (adds copies past 21, removes them, logs RESULT), then pick up loot with a full category
+  and scroll the grid past row 3.
+- [ ] Smooth keyboard movement: WASD snaps Death to 90° turns; ease the direction, turn-speed setting. (2026-11-27)
 - [ ] Enemy level scaling: earlier areas scale to the player's level; design open (loot, bosses, XP, setting).
   (2026-11-27)
 
