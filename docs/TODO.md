@@ -21,7 +21,9 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   constructor / attach (saved like level-up stats). User 2026-11-29: every ability must carry over: script abilities
   (Midas Touch, Execution, Fate, Gnomad, ...) now run their source weapon's script class for the possessed weapon while
   it is equipped (stand-in instance attached to the owner, onEquip / onUnequip; src/fixes/sacrificescript.cpp), re-armed
-  after load by an equip watcher. Hit effects need an in-game hit to confirm. Panel line in
+  after load by an equip watcher. User 2026-11-29: ability weapons were missing from the sacrifice list: vanilla
+  canFeed refuses rarity 4 (all legendaries); DS2Fix's canFeed hook offers non-possessed items with a carry-over
+  ability (rarity override for the call, other checks kept). Hit effects need an in-game hit to confirm. Panel line in
   the sacrifice panel (chance / full / already has it / carried over). In-game check: DS2Fix_sacrificetest flag file
   (see src/sacrificetest.h); then a real sacrifice with Chance = 100 to see the panel line and the saved result.
 - [ ] World map: clicking a nav-bar prompt moved the map instead of (or as well as) acting (user, 2026-11-29). Fixed on
