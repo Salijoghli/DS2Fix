@@ -87,6 +87,7 @@ add_library(DS2Fix SHARED
     src/fixes/keycombos.cpp
     src/fixes/keymove.cpp
     src/fixes/sacrifice.cpp
+    src/fixes/sacrificescript.cpp
     src/gfxtest.cpp
     src/horsetest.cpp
     src/combotest.cpp

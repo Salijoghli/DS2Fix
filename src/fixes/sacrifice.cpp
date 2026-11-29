@@ -8,8 +8,8 @@
 //     key $Item.Attributes.Legendary.<Name> as DisplayedValueOverride (+0x38). What it does is in the same modifier:
 //     its attribute modifiers (Attribute name +0x18, e.g. LightningDamage) and its combat effect modifiers (+0x360,
 //     count +0x368: the on-hit / on-crit effects). Abilities written in the weapon's script (Midas Touch, Execution,
-//     ...) have a modifier with only the label and are not carried over (sacrificelogic::ScriptDriven, and the
-//     "something to copy" check below).
+//     ...) have a modifier with only the label: it is copied the same way (name, tooltip, save), and
+//     sacrificescript.cpp runs the source weapon's script class for the possessed weapon while it is equipped.
 //   - Possessed weapon level-ups add modifiers the same way (0x1405A0964: build a modifier, push it into item+0x338,
 //     modifier vfunc 0x520 = attach to the item, then the item refresh 0x140673B30). Item::Save (item vfunc 0x510,
 //     0x140674078) writes every modifier in item+0x338 in full (class name, label, level offset, attribute and combat
@@ -272,10 +272,10 @@ int ReadIntRaw(void* p, int off) {
 // ---- The decision --------------------------------------------------------------------------------------------------
 Ability MakeAbility(const RawAbility& r) {
     Ability a{r.mod, r.key, false, ""};
-    if (sl::ScriptDriven(r.key)) a.why = "script ability";
-    else if (!r.functional) a.why = "nothing to copy";
-    else if (!r.plain) a.why = "scripted modifier class";
-    else a.transferable = true;
+    a.script = sl::IsScriptAbility(r.key);
+    if (!r.plain) a.why = "scripted modifier class";
+    else if (!r.functional && !a.script) a.why = "nothing to copy";
+    else a.transferable = sl::Transferable(r.key, r.functional, r.plain);
     return a;
 }
 
@@ -316,6 +316,9 @@ void* Decide(void* possessed, const Ability& ab, bool forceWin) {
                  "modifiers",
                  label, ClassName(possessed), AttributeCount(copy), EffectCount(copy), ReadAbilities(possessed).size(),
                  ModifierCount(possessed));
+    if (ab.script)
+        logger::Info("Sacrifice: {} is a script ability: its source script runs for this weapon while it is equipped",
+                     label);
     g_flash = sl::CarriedText(label);
     g_flashUntil = timing::Seconds() + 8;
     return copy;

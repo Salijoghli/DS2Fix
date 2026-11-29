@@ -5,8 +5,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 
 ## In progress
 - [ ] Possessed weapon sacrifice: feeding a weapon that has a special ability (e.g. Midas Touch, Lich Lightning) gives
-  User 2026-11-29: EVERY special ability must be able to carry over, including the script-driven ones (Midas Touch,
-  Execution, Fate, Gnomad, ...); being reworked.
   a small chance that the possessed weapon gains that ability. Kept small on purpose so weapons don't get
   overpowered. Cap: the game's own limit of 4 special abilities per weapon (confirmed by the user from play).
   Tell the player: when the weapon already has 4, say it can't gain more abilities; when a weapon with a special
@@ -14,8 +12,10 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   line in the sacrifice panel or the confirm step). (2026-11-28)
   Built on work/sacrifice-ability: [Sacrifice] Enabled (default on) / Chance (default 10%). The feed function's hook
   rolls each sacrificed special ability and copies the modifier onto the possessed weapon with the game's own
-  constructor / attach (saved like level-up stats). Script abilities (Midas Touch, Execution, Fate, Gnomad, ...) can't
-  carry over: their modifier is only a label, the effect is in the weapon's script; the panel says so. Panel line in
+  constructor / attach (saved like level-up stats). User 2026-11-29: every ability must carry over: script abilities
+  (Midas Touch, Execution, Fate, Gnomad, ...) now run their source weapon's script class for the possessed weapon while
+  it is equipped (stand-in instance attached to the owner, onEquip / onUnequip; src/fixes/sacrificescript.cpp), re-armed
+  after load by an equip watcher. Hit effects need an in-game hit to confirm. Panel line in
   the sacrifice panel (chance / full / already has it / carried over). In-game check: DS2Fix_sacrificetest flag file
   (see src/sacrificetest.h); then a real sacrifice with Chance = 100 to see the panel line and the saved result.
 - [ ] Enemy randomizer: regular enemies only, never bosses, no loot randomizing. (2026-11-27)
