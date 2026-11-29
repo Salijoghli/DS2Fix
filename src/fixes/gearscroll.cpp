@@ -28,6 +28,16 @@
 // mounted the wheel and the controller buttons are left alone (the game's own D-pad use passes), an instant-gear
 // selection is dropped and middle click goes to the game.
 //
+// Deathgrip targets win over Soul Splitter. In the game the gear button's contextual action has priority: with a
+// Deathgrip target in reach (the target icon is shown: grab, pull and swing points, on the ground or in the air) it
+// Deathgrips whatever gear is active. DS2Fix's own Soul Splitter selection took the middle click away from the game
+// and used Soul Splitter instead, so the player split (or rejoined) instead of grabbing the point. The game's
+// GhostHookConditional (0x1403621EC) answers "target available" from the Deathgrip gear: its target record
+// (+0x4A0, type, 0 = none) and target-valid flag (+0x520), both written by the targeting pass it runs. DS2Fix reads
+// the same two fields at the start of each frame (the Deathgrip gear found with the same lookup the conditional
+// calls) and while one is set a middle click is left to the game unchanged (press and its release). Interdiction is
+// holdable gear (real active gear), so its targets never went through this path.
+//
 // Only in real gameplay (gamestate::InGameplay: not paused or loading, the gameplay HUD up, no menu window such as
 // the merchant / Vulgrim / trainer / tome / chronicle in front, no cutscene or NPC dialogue camera), and not while
 // the radial menu, the world map or the DS2Fix menu is open. Elsewhere the wheel and the controller buttons are left
@@ -115,7 +125,13 @@ std::atomic<void*> g_virtualOwner{nullptr};  // the gear owner it belongs to (So
 void* g_lastOwner = nullptr;      // game thread: owner seen last tick
 uint64_t g_iconUntil = 0;         // game thread: keep re-applying the icon until then (the HUD redraws late)
 std::atomic<int> g_useQueued{0};  // middle clicks to turn into "use the instant gear"
-std::atomic<bool> g_mounted{false};  // the gear owner rides Despair (game thread -> window / XInput threads)
+std::atomic<bool> g_mounted{false};
+// Deathgrip target in reach (game thread -> window thread), from the game's GhostHookConditional fields.
+using GetHookGear_t = void*(__fastcall*)(void* player, bool active);
+GetHookGear_t g_hookGear = nullptr;
+int g_hookTargetOff = 0, g_hookValidOff = 0;
+std::atomic<bool> g_hookTarget{false};
+std::atomic<int> g_clicksToGame{0}, g_clicksToSplitter{0};  // window thread -> game thread, for the log  // the gear owner rides Despair (game thread -> window / XInput threads)
 
 struct PadButton {
     const wchar_t* name;
@@ -224,6 +240,31 @@ void NoteMounted(bool mounted) {
         logger::Write(mounted ? "GearScroll: riding Despair, wheel and controller gear switching paused (only Redemption "
                                 "works on the horse)"
                               : "GearScroll: off the horse, gear switching back on");
+}
+
+// The player has a Deathgrip target in reach (what the game's GhostHookConditional checks).
+bool HookTargetAvailable(void* owner) {
+    if (!g_hookGear) return false;
+    __try {
+        auto* gear = static_cast<const char*>(g_hookGear(owner, false));
+        return gear && *reinterpret_cast<const int32_t*>(gear + g_hookTargetOff) != 0 &&
+               *reinterpret_cast<const uint8_t*>(gear + g_hookValidOff) != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Game thread: log what the middle clicks did while Soul Splitter was selected.
+void LogClicks() {
+    static int logs = 0;
+    if (int n = g_clicksToGame.exchange(0); n && logs < 40) {
+        ++logs;
+        logger::Info("GearScroll: middle click left to the game (Deathgrip target in reach), {}x", n);
+    }
+    if (int n = g_clicksToSplitter.exchange(0); n && logs < 40) {
+        ++logs;
+        logger::Info("GearScroll: middle click used Soul Splitter (no Deathgrip target), {}x", n);
+    }
 }
 
 void* CanActivateFn(void* item) { return (*reinterpret_cast<void***>(item))[0x5A8 / 8]; }
@@ -429,6 +470,14 @@ void OnTick() {
     }
     bool mounted = Mounted(owner);
     NoteMounted(mounted);
+    bool hook = g_virtual && HookTargetAvailable(owner);
+    if (hook != g_hookTarget.exchange(hook)) {
+        static int logs = 0;
+        if (logs++ < 40)
+            logger::Write(hook ? "GearScroll: Deathgrip target in reach, middle click goes to the game"
+                               : "GearScroll: no Deathgrip target, middle click uses Soul Splitter");
+    }
+    LogClicks();
     bool wheelStep = dw <= -120 || dw >= 120;
     if (mounted) {
         g_lastWheel = wheel;
@@ -462,11 +511,28 @@ void OnPad(DWORD user, WORD& buttons) {
     buttons &= static_cast<WORD>(~mask);
 }
 
-// Window thread: while instant gear is selected, middle click uses it instead of the real gear.
+// Window thread: while instant gear is selected, middle click uses it instead of the real gear, unless a Deathgrip
+// target is in reach (the game's contextual Deathgrip wins, as with any other gear). A release follows its press:
+// it is hidden only if the press was.
 void OnMouse(RAWMOUSE& m) {
-    if (!g_virtual || g_owner != g_virtualOwner || g_mounted || !InGameplay()) return;
-    if (m.usButtonFlags & RI_MOUSE_MIDDLE_BUTTON_DOWN) ++g_useQueued;
-    m.usButtonFlags &= static_cast<USHORT>(~(RI_MOUSE_MIDDLE_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_UP));
+    static bool hidden = false;  // the current middle press was taken for Soul Splitter
+    USHORT f = m.usButtonFlags;
+    if (f & RI_MOUSE_MIDDLE_BUTTON_DOWN) {
+        hidden = g_virtual && g_owner == g_virtualOwner && !g_mounted && InGameplay();
+        if (hidden && g_hookTarget) {
+            hidden = false;
+            ++g_clicksToGame;
+        } else if (hidden) {
+            ++g_useQueued;
+            ++g_clicksToSplitter;
+        }
+        if (hidden) f &= static_cast<USHORT>(~RI_MOUSE_MIDDLE_BUTTON_DOWN);
+    }
+    if ((f & RI_MOUSE_MIDDLE_BUTTON_UP) && hidden) {
+        f &= static_cast<USHORT>(~RI_MOUSE_MIDDLE_BUTTON_UP);
+        hidden = false;
+    }
+    m.usButtonFlags = f;
 }
 }  // namespace
 
@@ -533,6 +599,14 @@ void Install() {
         } else {
             logger::Write("GearScroll: mounted check not found (wheel stays on while riding Despair)");
         }
+    }
+    // The game's GhostHookConditional: the Deathgrip gear lookup it calls and the two target fields it tests.
+    if (uintptr_t cond = memory::Resolve(patches::kGhostHookConditional)) {
+        g_hookGear = reinterpret_cast<GetHookGear_t>(memory::RelTarget(cond + 0x65, 1, 5));
+        g_hookTargetOff = *reinterpret_cast<const int32_t*>(cond + 0x85);
+        g_hookValidOff = *reinterpret_cast<const int32_t*>(cond + 0x8E);
+    } else {
+        logger::Write("GearScroll: Deathgrip target check not found (middle click always uses a selected Soul Splitter)");
     }
     if (!get || !g_getByHotKey || !g_setActive || !g_canSet || !g_invGet || !g_isAName || !gfx::Install()) {
         logger::Write("GearScroll: NOT applied");
