@@ -431,10 +431,11 @@ void EnsureRows(void* root, int want) {
     logger::Info("Native menu: added {} pause menu row(s), list has {} rows", added, total);
 }
 
-// Finds the frame clip and stores a reference in m_PageMC.ds2fixFrame; returns a path to it ("" if not found).
-std::string FindFrame(void* root) {
-    // Timeline depth 3 is ActionScript depth 3 - 16384.
-    for (double depth : {-16381.0, 3.0}) {
+// Finds the frame clip (at `timelineDepth` of m_PageMC: 3 in genericselection, 2 in genericpopup) and stores a
+// reference in m_PageMC.ds2fixFrame; returns a path to it ("" if not found).
+std::string FindFrame(void* root, int timelineDepth = 3) {
+    // Timeline depth d is ActionScript depth d - 16384.
+    for (double depth : {timelineDepth - 16384.0, static_cast<double>(timelineDepth)}) {
         gfx::Value clip;
         gfx::Value arg = gfx::Value::Number(depth);
         bool ok = gfx::InvokeResult(root, "_root.m_PageMC.getInstanceAtDepth", &arg, 1, clip) &&
@@ -499,6 +500,84 @@ bool MaskFrame(void* root, const std::string& clip, const char* name, double dep
     return ok;
 }
 
+// The frame shown from its top (y 115) down to `bottom` as two pieces at scale 1, meeting at `seam` (see above).
+// `lowDepth` is a free ActionScript depth between the frame and the rows for the bottom piece. False if the pieces
+// couldn't be made (the frame is then scaled, the title band with it).
+bool FrameTwoPieces(void* root, const std::string& frame, double bottom, double seam, double lowDepth) {
+    double top = kFrameBottom - kFrameH;
+    PlaceFrame(root, frame, kFrameBottom);
+    const std::string low = "_root.m_PageMC.ds2fixFrameLow";
+    Call(root, (frame + ".duplicateMovieClip").c_str(),
+         {gfx::Value::String("ds2fixFrameLow"), gfx::Value::Number(lowDepth)});
+    double h = 0;
+    bool ok = gfx::GetNumber(root, (low + "._height").c_str(), h) && h > 0;
+    if (ok) {
+        PlaceFrame(root, low, bottom);
+        ok = MaskFrame(root, frame, "ds2fixMaskTop", 1001, top - 4, seam) &&
+             MaskFrame(root, low, "ds2fixMaskLow", 1002, seam, bottom + 4);
+    }
+    if (!ok) {
+        gfx::SetNumber(root, (low + "._visible").c_str(), 0);
+        gfx::Value none;
+        none.type = 1;  // null
+        gfx::Invoke(root, (frame + ".setMask").c_str(), &none, 1);
+        gfx::SetNumber(root, (frame + "._yscale").c_str(), (bottom - top) / kFrameH * 100);
+        gfx::SetNumber(root, (frame + "._y").c_str(), bottom);
+    }
+    return ok;
+}
+
+// ---- The Restart confirmation (the game's Quit popup, movie genericpopup)
+// Layout (SWF tags): frame (the pause menu's 658 x 386 bitmap) at depth 2, bottom-left at (299, 501); title
+// m_TitleText at y 177 (35 px font); the question m_MessageText at y 249, a 484 x 123 px multi-line field (20 px font);
+// the rows m_Button1 / m_Button2 (Yes / No) at y 387 / 423 (37.25 px row fields as in the pause menu, 36 px apart).
+// The game sizes it for long texts; our question is one line, which left ~120 px of black above Yes. For our popup
+// the rows move up to a normal gap under the text's real height and the frame ends the pause menu's gap below No.
+constexpr double kPopupMsgY = 249, kPopupYesY = 387, kPopupNoY = 423, kPopupRowStep = 36;
+constexpr double kPopupTextGap = 26;  // from the end of the question to Yes
+constexpr double kPopupSeamY = 280;   // below the title band, above the moved bottom piece's border art
+void* g_fittedPopup = nullptr;        // the popup movie whose layout we changed (put back for the game's own dialogs)
+
+void FitPopup(void* root) {
+    std::string frame = FindFrame(root, 2);
+    double textH = 0;
+    if (frame.empty() || !gfx::GetNumber(root, "_root.m_PageMC.m_MessageText.textHeight", textH) || textH <= 0) {
+        logger::Info("Native menu: confirmation layout left as is (frame {}, text height {:.0f})",
+                     frame.empty() ? "not found" : "found", textH);
+        return;
+    }
+    double textEnd = kPopupMsgY + textH + 4;  // the field's 2 px gutters
+    double yes = std::round(std::min(kPopupYesY, textEnd + kPopupTextGap));
+    double no = yes + kPopupRowStep;
+    double lastRowEnd = no + kRowStep;
+    double bottom = std::round(std::min(kFrameBottom, lastRowEnd + kBottomMargin));
+    gfx::SetNumber(root, "_root.m_PageMC.m_Button1._y", yes);
+    gfx::SetNumber(root, "_root.m_PageMC.m_Button2._y", no);
+    bool pieces = FrameTwoPieces(root, frame, bottom, std::min(kPopupSeamY, yes - 6), -16381);
+    g_fittedPopup = root;
+    logger::Info("Native menu: confirmation fitted: text {:.0f} px ({:.0f} lines) ends at y {:.0f}, Yes at {:.0f} (gap "
+                 "{:.0f}), No at {:.0f}, frame y {:.0f}..{:.0f} (bottom piece moved {:+.0f} px, {}), gap below No "
+                 "{:.1f} (pause menu {:.1f})",
+                 textH, std::round(textH / 23), textEnd, yes, yes - textEnd, no, kFrameBottom - kFrameH, bottom,
+                 bottom - kFrameBottom, pieces ? "two pieces" : "FALLBACK scaled", bottom - lastRowEnd, kBottomMargin);
+}
+
+// The game's own dialog in a popup movie we fitted: everything back where the movie put it.
+void RestorePopup(void* root) {
+    std::string frame = FindFrame(root, 2);
+    if (!frame.empty()) {
+        gfx::Value none;
+        none.type = 1;
+        gfx::Invoke(root, (frame + ".setMask").c_str(), &none, 1);
+        PlaceFrame(root, frame, kFrameBottom);
+    }
+    gfx::SetNumber(root, "_root.m_PageMC.ds2fixFrameLow._visible", 0);
+    gfx::SetNumber(root, "_root.m_PageMC.m_Button1._y", kPopupYesY);
+    gfx::SetNumber(root, "_root.m_PageMC.m_Button2._y", kPopupNoY);
+    g_fittedPopup = nullptr;
+    logger::Info("Native menu: popup layout put back for the game's own dialog");
+}
+
 void FitFrame(void* root, int rows) {
     if (rows <= 0) return;
     std::string frame = FindFrame(root);
@@ -512,28 +591,10 @@ void FitFrame(void* root, int rows) {
     double lastRowEnd = kLastVanillaRowY + kRowStep * (rows - kVanillaRows) + kRowStep;
     double shift = std::round(lastRowEnd + kBottomMargin - kFrameBottom);
     double bottom = kFrameBottom + shift;
-    PlaceFrame(root, frame, kFrameBottom);
     g_fittedRoot = root;
     // The copy goes between the frame (depth 3, ActionScript -16381) and the rows (depth 5); masks don't draw.
     const std::string low = "_root.m_PageMC.ds2fixFrameLow";
-    Call(root, (frame + ".duplicateMovieClip").c_str(),
-         {gfx::Value::String("ds2fixFrameLow"), gfx::Value::Number(-16380)});
-    double h = 0;
-    bool ok = gfx::GetNumber(root, (low + "._height").c_str(), h) && h > 0;
-    if (ok) {
-        PlaceFrame(root, low, bottom);
-        ok = MaskFrame(root, frame, "ds2fixMaskTop", 1001, top - 4, kSeamY) &&
-             MaskFrame(root, low, "ds2fixMaskLow", 1002, kSeamY, bottom + 4);
-    }
-    if (!ok) {
-        // Fallback: one piece, scaled (the title band shrinks or grows with it).
-        gfx::SetNumber(root, (low + "._visible").c_str(), 0);
-        gfx::Value none;
-        none.type = 1;  // null
-        gfx::Invoke(root, (frame + ".setMask").c_str(), &none, 1);
-        gfx::SetNumber(root, (frame + "._yscale").c_str(), (bottom - top) / kFrameH * 100);
-        gfx::SetNumber(root, (frame + "._y").c_str(), bottom);
-    }
+    bool ok = FrameTwoPieces(root, frame, bottom, kSeamY, -16380);
     double w = 0, x = 0, y = 0, yLow = 0, alpha = -1, visible = -1;
     gfx::GetNumber(root, (frame + "._width").c_str(), w);
     gfx::GetNumber(root, (frame + "._x").c_str(), x);
@@ -692,6 +753,7 @@ bool OnConfirmInvoke(void* root, const char* fn, const gfx::Value* a, unsigned n
     }
     if (std::strcmp(fn, "ShowDialog") == 0 && root == g_popupRoot) {
         logger::Info("Native menu: '{}' confirmation shown", kRestartLabel);
+        FitPopup(root);
         if (g_testRestart) Call(root, "_root.Callback_SetDefault", {gfx::Value::String("yes")});
     }
     return false;
@@ -703,6 +765,8 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
     if (std::strncmp(fn, "Callback_", 9) != 0) return false;
     fn += 9;
     if (g_confirm && OnConfirmInvoke(root, fn, a, n)) return true;
+    if (root == g_fittedPopup && std::strcmp(fn, "ShowDialog") == 0 && !(g_confirm && root == g_popupRoot))
+        RestorePopup(root);
     if (std::strcmp(fn, "SetTitleText") == 0) {
         if (root != g_dlg.root) g_dlg = Dialog{root};
         g_dlg.title = ArgStr(a, n, 0);

@@ -562,3 +562,8 @@ Dumps: `<dev>\re\swf2\CharacterMenu_Options.swf` (AS: `<dev>\re\as2\CharacterMen
   together by 48 px.
 - Pause menu: Restart from checkpoint is the second row (after Resume), Mod Settings stays before Quit. The movie /
   game index mapping is a per-row table (`g_rows`).
+- Restart confirmation (the game's Quit popup, genericpopup): the frame is the same bitmap at depth 2 (bottom-left
+  299, 501), the question `m_MessageText` a 484 x 123 px field at y 249, Yes / No at y 387 / 423. For our popup only
+  (`FitPopup`) the rows move up to 26 px under the question's measured `textHeight` and the frame ends the pause
+  menu's gap below No, as two pieces (seam y 280); a later game dialog in the same movie gets the layout back
+  (`RestorePopup`). Log: `Native menu: confirmation fitted: ...`; restarttest.ps1 checks it and screenshots it.
