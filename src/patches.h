@@ -905,6 +905,12 @@ inline constexpr PatchSpec kPossessedLevelUp{
     "48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 E1 48 81 EC A8 00 00 00", 0,
     0x5A0964, 0};
 
+// Name handle -> C string (0x1400C1BFC; the same function as kItemListEntryCStrCall): its call in the possessed
+// helper's getPossessedItem (0x14019AEB4), on an attribute's name. Not hooked. Resolved from here because the item
+// list entry builder is inline-hooked by itemhelp before sacrifice installs, so kItemListEntry no longer matches then.
+inline constexpr PatchSpec kSacrificeCStrCall{
+    "sacrifice.cstrCall", "48 8B 45 90 42 8B 1C 38 89 5C 24 64 E8 ?? ?? ?? ?? 48 8B C8 8B D3 E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ??", 0x1E, 0x19B0BE, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kFocusSuspend,   kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
@@ -925,7 +931,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
-                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kItemCanAddTo, kStackCanAddTo,
+                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kSacrificeCStrCall, kItemCanAddTo, kStackCanAddTo,
                                  kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone,
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr};
