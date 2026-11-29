@@ -11,12 +11,17 @@
 #include <windows.h>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/inventory.h"
 #include "fixes/itemhelp.h"
+#include "gfx.h"
+#include "input.h"
+#include "inventorylogic.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -39,7 +44,7 @@ bool g_logOnly = false;
 
 constexpr int kInvContainers = 0x18, kInvCount = 0x20;
 constexpr int kName = 0x10, kNumSlots = 0x18, kItems = 0x30, kCount = 0x38;
-constexpr int kMaxContainers = 64, kMaxAdd = 16;
+constexpr int kMaxContainers = 64, kMaxAdd = 32;
 
 struct Info {
     void* container;
@@ -161,16 +166,114 @@ int RemoveEverywhere(void* inventory, void* item) {
     return removed;
 }
 
+// Adds fresh copies of `t.first` through Inventory::addItem until `t.container` holds `target` items (at most
+// kMaxAdd). Each copy that went in is kept in `added` (one reference held). False if creating / adding failed.
+bool AddCopies(void* inv, const Info& t, int target, void** added, int& nAdded, int& refused) {
+    while (Count(t.container) < target && nAdded < kMaxAdd) {
+        int before = Count(t.container);
+        void* item = CreateLike(t.first);
+        if (!item) return false;
+        if (!Apply(g_invAdd, inv, item)) {
+            Release(item);
+            return false;
+        }
+        if (Count(t.container) != before + 1) {  // refused, or landed in another container: take it out again
+            ++refused;
+            if (int k = RemoveEverywhere(inv, item))
+                logger::Info("InvTest: an added copy went to another container; removed it ({})", k);
+            Release(item);
+            return true;
+        }
+        added[nAdded++] = item;
+    }
+    return true;
+}
+
+int RemoveCopies(const Info& t, void** added, int& nAdded) {
+    int removed = 0;
+    for (int i = nAdded - 1; i >= 0; --i) {
+        if (Apply(g_containerRemove, t.container, added[i])) ++removed;
+        Release(added[i]);
+        added[i] = nullptr;
+    }
+    nAdded = 0;
+    return removed;
+}
+
 // ---- the check (game thread, start of a frame)
-bool g_done = false;
+constexpr const char* kInv = "_root.m_PageMC.m_ItemSelection.m_Inventory";
+constexpr const char* kGrid = "_root.m_PageMC.m_ItemSelection.m_Inventory.m_InventoryList";
+constexpr const char* kBar = "_root.m_PageMC.m_ItemSelection.m_Inventory.m_InventoryScrollIndicator";
+constexpr const char* kBags[] = {"PrimaryWeapon", "SecondaryWeapon", "Shoulder", "BodyArmor",
+                                 "Gauntlet",      "Boot",            "Talisman"};
+constexpr double kUiWait = 180.0;  // seconds to wait for the inventory to be opened
+
+enum class Step { Gameplay, WaitMenu, Settle, Category, Add, Scroll, Wheel, Remove, Done };
+Step g_step = Step::Gameplay;
 timing::Sustain g_steady;
+double g_t = 0;
+int g_openKey = 0;
+char g_core[200] = "";  // gameplay part summary
+bool g_coreOk = false;
+
+// UI part state
+Info g_info[kMaxContainers];
+int g_pick = -1, g_bag = -1;
+void* g_inv = nullptr;
+void* g_added[kMaxAdd] = {};
+int g_nAdded = 0, g_len0 = 0, g_len1 = 0, g_page = 21, g_cols = 7, g_maxScroll = 0;
+bool g_uiOk = true;
 
 void Finish(const char* verdict, const char* why) {
     logger::Info("InvTest: RESULT {} {}", verdict, why);
-    g_done = true;
+    g_step = Step::Done;
 }
 
-void Run() {
+void Go(Step s) {
+    g_step = s;
+    g_t = timing::Seconds();
+}
+
+std::string P(const char* base, const char* member) { return std::string(base) + "." + member; }
+double Num(void* root, const std::string& path) {
+    double v = -1;
+    return gfx::GetNumber(root, path.c_str(), v) ? v : -1;
+}
+
+void UiFail(const char* what) {
+    g_uiOk = false;
+    logger::Info("InvTest: UI FAIL: {}", what);
+}
+
+// Ends the test with the gameplay part's verdict combined with the UI part's. The UI part's SKIP (inventory not
+// opened) keeps the gameplay verdict but is named in the line.
+void FinishAll(const char* uiVerdict, const char* uiWhy) {
+    if (g_nAdded) {  // never leave copies behind
+        int removed = RemoveCopies(g_info[g_pick], g_added, g_nAdded);
+        logger::Info("InvTest: removed {} added copies before finishing", removed);
+    }
+    if (g_inv) {
+        Release(g_inv);
+        g_inv = nullptr;
+    }
+    char why[600];
+    std::snprintf(why, sizeof why, "gameplay: %s; UI %s: %s", g_core, uiVerdict, uiWhy);
+    Finish(g_coreOk && std::strcmp(uiVerdict, "FAIL") != 0 ? "PASS" : "FAIL", why);
+}
+
+void PressOpenKey() {
+    UINT scan = MapVirtualKeyW(static_cast<UINT>(g_openKey), MAPVK_VK_TO_VSC_EX);
+    for (int up = 0; up < 2; ++up) {
+        INPUT in{};
+        in.type = INPUT_KEYBOARD;
+        in.ki.wScan = static_cast<WORD>(scan & 0xFF);
+        in.ki.dwFlags = KEYEVENTF_SCANCODE | ((scan >> 8) == 0xE0 ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0);
+        input::Send(in);
+    }
+}
+
+// Part 1, in gameplay: lists the containers and adds / removes copies past the game's size in one frame.
+void RunGameplay() {
     void* inv = Inventory();
     if (!inv) return Finish("FAIL", "no inventory found");
     static Info info[kMaxContainers];
@@ -179,14 +282,14 @@ void Run() {
         Release(inv);
         return Finish("FAIL", "inventory unreadable");
     }
-    int setting = fixes::inventory::Setting();
-    logger::Info("InvTest: setting {} slots per gear category, hooks {}, {} containers", setting,
+    logger::Info("InvTest: {} slots per gear category (NumSlots + {}), hooks {}, {} containers",
+                 fixes::inventory::Slots(), inventorylogic::kExtraSlots,
                  fixes::inventory::Installed() ? "in" : "MISSING", n);
     int pick = -1;
     for (int i = 0; i < n; ++i) {
         const Info& x = info[i];
         int eff = fixes::inventory::EffectiveSlots(x.numSlots);
-        bool bag = x.numSlots > 0 && x.numSlots < 1000;
+        bool bag = x.numSlots > 0 && x.numSlots < inventorylogic::kUnlimited;
         logger::Info("InvTest:   {:<16} NumSlots {:>4}  items {:>3}{}", x.name, x.numSlots, x.count,
                      bag ? std::format("  -> DS2Fix allows {}", eff) : std::string());
         if (bag && x.first && (pick < 0 || x.count > info[pick].count)) pick = i;
@@ -209,58 +312,160 @@ void Run() {
     if (eff < target) {
         Release(inv);
         char why[160];
-        std::snprintf(why, sizeof why, "setting %d leaves no room past the game's %d in %s (%d items)", setting,
-                      t.numSlots, t.name, t.count);
+        std::snprintf(why, sizeof why, "%s is full (%d of %d)", t.name, t.count, eff);
         return Finish("SKIP", why);
     }
     unsigned raisedBefore = fixes::inventory::RaisedCount();
     int start = t.count;
     void* added[kMaxAdd] = {};
     int nAdded = 0, refused = 0;
-    bool failed = false;
-    while (Count(t.container) < target && nAdded < kMaxAdd) {
-        int before = Count(t.container);
-        void* item = CreateLike(t.first);
-        if (!item) {
-            failed = true;
-            break;
-        }
-        if (!Apply(g_invAdd, inv, item)) {
-            Release(item);
-            failed = true;
-            break;
-        }
-        if (Count(t.container) != before + 1) {  // refused, or landed in another container: take it out again
-            ++refused;
-            if (int k = RemoveEverywhere(inv, item)) logger::Info("InvTest: an added copy went to another container; removed it ({})", k);
-            Release(item);
-            break;
-        }
-        added[nAdded++] = item;
-    }
+    bool ok = AddCopies(inv, t, target, added, nAdded, refused);
     int peak = Count(t.container);
-    int removed = 0;
-    for (int i = nAdded - 1; i >= 0; --i) {
-        if (Apply(g_containerRemove, t.container, added[i])) ++removed;
-        Release(added[i]);
-    }
+    int removed = RemoveCopies(t, added, nAdded);
     int end = Count(t.container);
     unsigned raised = fixes::inventory::RaisedCount() - raisedBefore;
     Release(inv);
-    logger::Info("InvTest: {}: {} items (game NumSlots {}), added {} copies -> {} (DS2Fix accepted {} past the game's "
-                 "size), {} refused, removed {} -> {}",
-                 t.name, start, t.numSlots, nAdded, peak, raised, refused, removed, end);
-    bool pastGame = peak >= t.numSlots + 2;
-    char why[200];
-    std::snprintf(why, sizeof why, "%s: %d -> %d -> %d items, game size %d, setting %d%s", t.name, start, peak, end,
-                  t.numSlots, setting, failed ? ", creating / adding an item failed" : "");
-    Finish(!failed && pastGame && refused == 0 && end == start && raised > 0 ? "PASS" : "FAIL", why);
+    logger::Info("InvTest: {}: {} items (game NumSlots {}), copies -> {} (DS2Fix accepted {} past the game's size), "
+                 "{} refused, removed {} -> {}",
+                 t.name, start, t.numSlots, peak, raised, refused, removed, end);
+    g_coreOk = ok && peak >= t.numSlots + 2 && refused == 0 && end == start && raised > 0;
+    std::snprintf(g_core, sizeof g_core, "%s %s %d -> %d -> %d items (game size %d)%s", g_coreOk ? "ok" : "FAILED",
+                  t.name, start, peak, end, t.numSlots, ok ? "" : ", creating / adding an item failed");
+    logger::Info("InvTest: gameplay part {}; waiting up to {:.0f} s for the inventory to be opened{}",
+                 g_coreOk ? "ok" : "FAILED", kUiWait,
+                 g_openKey ? std::format(" (pressing key {:#x})", g_openKey) : std::string());
+    if (g_openKey) PressOpenKey();
+    Go(Step::WaitMenu);
+}
+
+// Part 2, in the inventory (the game is paused there, so no autosave): shows the fullest gear category, adds copies
+// until its list holds 2 entries past one screen, checks the list length, the scroll to the last entry, the scroll
+// indicator and a wheel step, then removes the copies and checks the list is back.
+void RunUi() {
+    void* root = fixes::itemhelp::InventoryRoot();
+    double now = timing::Seconds();
+    if (g_step == Step::WaitMenu) {
+        if (root) Go(Step::Settle);
+        else if (now - g_t > kUiWait) FinishAll("SKIP", "the inventory was not opened");
+        return;
+    }
+    if (!root) {  // closed (or the movie replaced) during the check: take the copies out right away
+        UiFail("the inventory closed during the check");
+        return FinishAll("FAIL", "inventory closed during the check (copies removed)");
+    }
+    switch (g_step) {
+        case Step::Settle: {
+            if (now - g_t < 1.0) return;
+            g_inv = Inventory();
+            int n = g_inv ? ReadContainers(g_inv, g_info) : -1;
+            g_pick = g_bag = -1;
+            for (int i = 0; i < n; ++i)
+                for (int b = 0; b < 7; ++b)
+                    if (std::strcmp(g_info[i].name, kBags[b]) == 0 && g_info[i].first &&
+                        (g_pick < 0 || g_info[i].count > g_info[g_pick].count))
+                        g_pick = i, g_bag = b;
+            if (g_pick < 0) return FinishAll("SKIP", "no gear category with an item to copy");
+            // Category list: index 0 = overview, 1..8 = the menu's UIContainerDescs (the seven bags, quest items).
+            gfx::SetNumber(root, P(kInv, "m_SelectedCategoryIndex").c_str(), g_bag + 1);
+            gfx::SetNumber(root, P(kInv, "m_CategoryList.selectedIndex").c_str(), g_bag + 1);
+            gfx::Call(root, P(kInv, "onCategoryChange"));
+            logger::Info("InvTest: UI: showing category {} ({}, {} items)", g_bag + 1, kBags[g_bag],
+                         g_info[g_pick].count);
+            Go(Step::Category);
+            return;
+        }
+        case Step::Category: {
+            if (now - g_t < 0.5) return;
+            g_len0 = static_cast<int>(Num(root, P(kGrid, "dataProvider.length")));
+            double rows = Num(root, P(kGrid, "totalRows")), cols = Num(root, P(kGrid, "totalColumns"));
+            if (rows > 0 && cols > 0) g_page = static_cast<int>(rows * cols), g_cols = static_cast<int>(cols);
+            const Info& t = g_info[g_pick];
+            int hidden = t.count - g_len0;  // the armor categories hide their base item
+            logger::Info("InvTest: UI: list {} entries for {} items, {} per screen ({} columns), indicator _visible {}",
+                         g_len0, t.count, g_page, g_cols, Num(root, P(kBar, "_visible")));
+            if (g_len0 < 1 || hidden < 0 || hidden > 1) {
+                UiFail("the list doesn't match the category (wrong category shown?)");
+                return FinishAll("FAIL", "list doesn't match the chosen category");
+            }
+            int want = (g_len0 > g_page ? g_len0 : g_page) + 2 - g_len0;  // entries to add: 2 past one screen
+            int room = fixes::inventory::EffectiveSlots(t.numSlots) - t.count;
+            if (want > room || want > kMaxAdd) return FinishAll("SKIP", "no room for 2 entries past one screen");
+            int refused = 0;
+            bool ok = AddCopies(g_inv, t, t.count + want, g_added, g_nAdded, refused);
+            if (!ok || refused || g_nAdded != want) {
+                UiFail("adding the copies failed");
+                return FinishAll("FAIL", "adding copies failed (removed)");
+            }
+            gfx::Call(root, "_root.refreshItemInventory");  // no argument: the category shown (g_LastItemType)
+            Go(Step::Add);
+            return;
+        }
+        case Step::Add: {
+            if (now - g_t < 0.5) return;
+            g_len1 = static_cast<int>(Num(root, P(kGrid, "dataProvider.length")));
+            g_maxScroll = (g_len1 + g_cols - 1) / g_cols - g_page / g_cols;
+            double bar = Num(root, P(kBar, "_visible"));
+            logger::Info("InvTest: UI: added {} -> list {} entries (was {}), max scroll {} rows, indicator _visible {}",
+                         g_nAdded, g_len1, g_len0, g_maxScroll, bar);
+            if (g_len1 != g_len0 + g_nAdded) UiFail("the list did not grow by the added items");
+            if (g_len1 <= g_page) UiFail("the list is not longer than one screen");
+            if (bar != 1) UiFail("scroll indicator not shown");
+            gfx::SetNumber(root, P(kGrid, "selectedIndex").c_str(), g_len1 - 1);  // scrolls to the last entry
+            Go(Step::Scroll);
+            return;
+        }
+        case Step::Scroll: {
+            if (now - g_t < 0.3) return;
+            double pos = Num(root, P(kGrid, "scrollPosition")), sel = Num(root, P(kGrid, "selectedIndex"));
+            double barPos = Num(root, P(kBar, "position")), barMax = Num(root, P(kBar, "maxPosition"));
+            logger::Info("InvTest: UI: last entry selected ({}), scroll position {} of {}, indicator position {} of {}",
+                         sel, pos, g_maxScroll, barPos, barMax);
+            if (sel != g_len1 - 1 || pos != g_maxScroll || g_maxScroll < 1) UiFail("did not scroll to the last entry");
+            if (barMax != g_maxScroll || barPos != pos) UiFail("scroll indicator doesn't follow the list");
+            gfx::Call(root, P(kGrid, "scrollWheel"), {gfx::Value::Number(1)});  // what the wheel calls: one row up
+            Go(Step::Wheel);
+            return;
+        }
+        case Step::Wheel: {
+            if (now - g_t < 0.3) return;
+            double pos = Num(root, P(kGrid, "scrollPosition"));
+            logger::Info("InvTest: UI: wheel one notch up -> scroll position {} (expected {})", pos, g_maxScroll - 1);
+            if (pos != g_maxScroll - 1) UiFail("scrollWheel did not scroll one row");
+            gfx::SetNumber(root, P(kGrid, "selectedIndex").c_str(), 0);
+            int removed = RemoveCopies(g_info[g_pick], g_added, g_nAdded);
+            gfx::Call(root, "_root.refreshItemInventory");
+            logger::Info("InvTest: UI: removed {} copies", removed);
+            Go(Step::Remove);
+            return;
+        }
+        case Step::Remove: {
+            if (now - g_t < 0.5) return;
+            int len = static_cast<int>(Num(root, P(kGrid, "dataProvider.length")));
+            double bar = Num(root, P(kBar, "_visible"));
+            int count = Count(g_info[g_pick].container);
+            logger::Info("InvTest: UI: after removing: list {} entries (was {}), {} items, indicator _visible {}", len,
+                         g_len0, count, bar);
+            if (len != g_len0) UiFail("the list did not go back to its length");
+            if (count != g_info[g_pick].count) UiFail("item count not restored");
+            if (g_len0 <= g_page && bar != 0) UiFail("scroll indicator still shown with one screen of items");
+            char why[200];
+            std::snprintf(why, sizeof why, "%s list %d -> %d -> %d entries, %d per screen, scrolled to row %d",
+                          kBags[g_bag], g_len0, g_len1, len, g_page, g_maxScroll);
+            return FinishAll(g_uiOk ? "PASS" : "FAIL", why);
+        }
+        default:
+            return;
+    }
 }
 
 void OnTick() {
-    if (g_done) return;
-    if (!g_steady.Update(fixes::gamestate::InGameplay(), timing::Seconds(), 30, 2.0)) return;
-    Run();
+    if (g_step == Step::Done) return;
+    if (g_step == Step::Gameplay) {
+        if (!g_steady.Update(fixes::gamestate::InGameplay(), timing::Seconds(), 30, 2.0)) return;
+        RunGameplay();
+        return;
+    }
+    RunUi();
 }
 }  // namespace
 
@@ -275,6 +480,7 @@ void Install(const std::wstring& gameDir) {
     }
     DeleteFileW(flag.c_str());
     g_logOnly = std::strstr(buf, "logonly") != nullptr;
+    if (const char* k = std::strstr(buf, "openkey=")) g_openKey = static_cast<int>(std::strtol(k + 8, nullptr, 16));
     auto call = [](uintptr_t insn) -> uintptr_t {
         return insn && *reinterpret_cast<const uint8_t*>(insn) == 0xE8 ? memory::RelTarget(insn, 1, 5) : 0;
     };

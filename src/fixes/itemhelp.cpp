@@ -36,6 +36,10 @@
 // More Info is open. The mouse wheel scrolls the More Info description while it is open. Equipped items get the
 // slot's own corner text field (the one that shows stack counts) set to "E" in the inventory grid.
 //
+// Item grid (DS2Fix's larger inventory, fixes/inventory.cpp): the TileList scrolls by rows past 21 entries, but the
+// game placed its scroll indicator hidden and sends the movie no wheel. While the shown category has more entries
+// than fit, the indicator is shown; with More Info closed the wheel calls the list's own scrollWheel.
+//
 // Active window: the hooks on the WindowManager's get-window-by-name / set-active-window functions record which menu
 // window is in front, so menuscroll can leave the inventory grid alone (InventoryOpen()). They also hand the
 // WindowManager and the window names to gamestate (gameplay vs menu check).
@@ -317,6 +321,11 @@ constexpr const char* kSel = "_root.m_PageMC.m_ItemSelection";
 constexpr const char* kDesc = "_root.m_PageMC.m_ItemSelection.m_MoreInfoMC.m_DescriptionText";
 constexpr const char* kField = "_root.m_PageMC.m_ItemSelection.ds2Ability";     // our text field
 constexpr const char* kFmt = "_root.m_PageMC.m_ItemSelection.ds2AbilityFmt";    // its TextFormat, kept in the movie
+// The item grid (SH_CLIK_Library's Inventory component): a vertical CLIK TileList over 21 placed renderers (7
+// columns, 3 rows) and its scroll indicator, which the component places with `visible = false` and nothing ever
+// shows (the game never had more than 21 items in a category).
+constexpr const char* kGrid = "_root.m_PageMC.m_ItemSelection.m_Inventory.m_InventoryList";
+constexpr const char* kGridBar = "_root.m_PageMC.m_ItemSelection.m_Inventory.m_InventoryScrollIndicator";
 // Panel background (sprite 134's unnamed child, character 121 at (-129, 14), whose shape 118 sits at (69, 539) with
 // bounds x -9..511.9, y -174..13): in m_ItemSelection coordinates x -69..452, y 379..566. It has no instance name,
 // so these come from the SWF (docs section 8) and are logged next to the measured rows.
@@ -331,6 +340,14 @@ long g_lastWheel = 0;
 // Possessed weapon upgrade: the list of items to sacrifice is open (feed interface, _root.m_FeedableInventory) and
 // More Info is closed, so menuscroll may turn the wheel into Up / Down there. Set by the draw listener.
 bool g_feedList = false;
+
+// Item grid: the scroll indicator as DS2Fix last set it (-1 = not yet for this movie), wheel remainder, logs.
+struct GridState {
+    int barShown = -1;
+    long wheelRest = 0;
+    int logs = 0;
+};
+GridState g_grid;
 
 // The panel text for the highlighted item, set by the details builder hook (game thread).
 std::string g_panelText;
@@ -373,6 +390,35 @@ std::string Row(int i) {
 void ResetInventoryRoot() {
     g_invRoot = nullptr;
     g_ps = PanelState();
+    g_grid = GridState();
+}
+
+// Entries in the grid's list and how many fit on screen (rows x columns of the TileList; 21 if unreadable).
+bool GridSize(void* root, int& entries, int& page) {
+    double len = 0, rows = 0, cols = 0;
+    if (!Num(root, P(kGrid, "dataProvider.length"), len)) return false;
+    entries = static_cast<int>(len);
+    page = Num(root, P(kGrid, "totalRows"), rows) && Num(root, P(kGrid, "totalColumns"), cols) && rows * cols > 0
+               ? static_cast<int>(rows * cols)
+               : 21;
+    return true;
+}
+
+// Shows the grid's scroll indicator while the category has more items than fit (DS2Fix's larger inventory), hides
+// it again otherwise, as the game had it.
+void UpdateGridBar(void* root) {
+    int entries = 0, page = 0;
+    if (!GridSize(root, entries, page)) return;
+    int want = entries > page ? 1 : 0;
+    if (want == g_grid.barShown) return;
+    g_grid.barShown = want;
+    SetBool(root, P(kGridBar, "_visible"), want != 0);
+    if (want) gfx::Call(root, P(kGrid, "updateScrollBar"));  // thumb size / position for the current list
+    if (g_grid.logs < 8) {
+        ++g_grid.logs;
+        logger::Info("ItemHelp: inventory grid {} entries ({} per screen), scroll indicator {}", entries, page,
+                     want ? "shown" : "hidden");
+    }
 }
 
 bool MeasureRows(void* root) {
@@ -577,7 +623,21 @@ void UpdateWheel(void* root) {
     long total = input::WheelTotal();
     long dw = total - g_lastWheel;
     g_lastWheel = total;
-    if (dw == 0 || !Visible(root, P(kSel, "m_MoreInfoMC"))) return;
+    if (dw == 0) return;
+    if (!Visible(root, P(kSel, "m_MoreInfoMC"))) {
+        // More Info closed: the wheel scrolls the item grid by rows when it holds more than one screen (the
+        // TileList's own scrollWheel; the game sends the movie no wheel input).
+        int entries = 0, page = 0;
+        if (g_feedList || !GridSize(root, entries, page) || entries <= page) {
+            g_grid.wheelRest = 0;
+            return;
+        }
+        g_grid.wheelRest += dw;
+        long notches = g_grid.wheelRest / 120;
+        g_grid.wheelRest -= notches * 120;
+        if (notches) gfx::Call(root, P(kGrid, "scrollWheel"), {Value::Number(static_cast<double>(notches))});
+        return;
+    }
     double th = 0, base = 0, ty = 0;
     if (!Num(root, P(kDesc, "m_Text._height"), th) || !Num(root, P(kDesc, "m_BaseHeight"), base) ||
         !Num(root, P(kDesc, "m_Text._y"), ty))
@@ -612,6 +672,7 @@ void InventoryDraw(void* root) {
         g_feedList = feed;
         logger::Info("ItemHelp: sacrifice list {}", feed ? "open (wheel scrolls it)" : "closed");
     }
+    UpdateGridBar(root);
     UpdateWheel(root);
     UpdatePanel(root);
 }
