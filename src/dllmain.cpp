@@ -8,6 +8,7 @@
 #include "combotest.h"
 #include "gfxtest.h"
 #include "horsetest.h"
+#include "jumptest.h"
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
@@ -79,6 +80,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     bgtest::Install(g_dir);   // background-running test probe; nothing without the flag file
     horsetest::Install(g_dir);  // horse / Redemption test; nothing without the flag file
     combotest::Install(g_dir);  // key combo modifier test; nothing without the flag file
+    jumptest::Install(g_dir);   // aerial attack camera test; nothing without the flag file
     return 0;
 }
 
