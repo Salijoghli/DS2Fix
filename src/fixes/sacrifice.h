@@ -17,7 +17,8 @@ struct Ability {
     void* modifier = nullptr;  // the item's ItemModifier (borrowed)
     std::string key;           // $Item.Attributes.Legendary.<Name>
     bool transferable = false; // the modifier carries the effect itself and can be copied
-    const char* why = "";      // why not: "script ability", "nothing to copy", "scripted modifier class"
+    const char* why = "";      // why not: "nothing to copy", "scripted modifier class"
+    bool script = false;       // a script ability (sacrificescript runs its source class)
 };
 bool Ready();                                   // every game function was found
 bool IsPossessed(void* item);                   // has a PossessedItemComponent

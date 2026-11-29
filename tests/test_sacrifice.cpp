@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include <string>
+
 #include "sacrificelogic.h"
 
 using namespace sacrificelogic;
@@ -8,10 +10,44 @@ TEST_CASE("sacrifice: ability names and script abilities") {
     CHECK(AbilityName("$Item.Attributes.Legendary.LichLightning") == "LichLightning");
     CHECK(AbilityName("MidasTouch") == "MidasTouch");
     CHECK(AbilityName(nullptr).empty());
-    CHECK(ScriptDriven("$Item.Attributes.Legendary.MidasTouch"));
-    CHECK(ScriptDriven("$Item.Attributes.Legendary.SearingVenom"));
-    CHECK_FALSE(ScriptDriven("$Item.Attributes.Legendary.LichLightning"));
-    CHECK_FALSE(ScriptDriven("$Item.Attributes.Legendary.BheithirsFire"));
+    // Data abilities have no script class.
+    CHECK(ScriptSource("$Item.Attributes.Legendary.LichLightning", true) == nullptr);
+    CHECK_FALSE(IsScriptAbility("$Item.Attributes.Legendary.BheithirsFire"));
+    // Midas Touch: the source whose weapon type matches the possessed weapon's slot.
+    CHECK(std::string(ScriptSource("$Item.Attributes.Legendary.MidasTouch", true)) == "weapons/weapon_scythe_goldbringer");
+    CHECK(std::string(ScriptSource("$Item.Attributes.Legendary.MidasTouch", false)) == "weapons/weapon_polearm_belial");
+    // Single-source abilities ignore the slot.
+    CHECK(std::string(ScriptSource("$Item.Attributes.Legendary.Execution", false)) ==
+          "weapons/weapon_claws_executioners_hooks");
+    CHECK(std::string(ScriptSource("$Item.Attributes.Legendary.GazeOfSaron", true)) ==
+          ScriptSource("$Item.Attributes.Legendary.MightOfSaron", true));
+    CHECK(std::string(ScriptSource("$Item.Attributes.Legendary.Hoardseeker", true)) == "items/talisman_hoardseeker");
+    CHECK(ScriptSource("$Item.Attributes.Legendary.Unknown", true) == nullptr);
+}
+
+TEST_CASE("sacrifice: every known special ability can carry over") {
+    // The 25 abilities in the game data (docs/item-property-help.md section 3): data ones carry their effect, the
+    // rest have a script class.
+    const char* data[] = {"BheithirsFire", "Demonfire", "Lifebane", "Absolution", "Arcing",
+                          "StaticShock",   "LichLightning", "Shielding", "Defile", "Bloodlust"};
+    const char* script[] = {"MidasTouch", "Execution", "Fate", "MightOfSaron", "GazeOfSaron",
+                            "Gnomad",     "Mortis",    "Skeletal", "SearingVenom", "DarkTalons",
+                            "BlackenedHeart", "Grim",  "Demonheart", "Hoardseeker", "Blademaster"};
+    for (const char* n : data) {
+        std::string key = std::string("$Item.Attributes.Legendary.") + n;
+        CAPTURE(key);
+        CHECK(Transferable(key.c_str(), true, true));
+        CHECK_FALSE(IsScriptAbility(key.c_str()));
+    }
+    for (const char* n : script) {
+        std::string key = std::string("$Item.Attributes.Legendary.") + n;
+        CAPTURE(key);
+        CHECK(IsScriptAbility(key.c_str()));
+        CHECK(Transferable(key.c_str(), false, true));  // label-only modifier, carried by the script
+    }
+    CHECK_FALSE(Transferable("$Item.Attributes.Legendary.MidasTouch", true, false));  // scripted modifier class
+    CHECK_FALSE(Transferable("$Item.Attributes.Legendary.Unknown", false, true));     // nothing to copy or run
+    CHECK(Transferable("$Item.Attributes.Legendary.Unknown", true, true));
 }
 
 TEST_CASE("sacrifice: roll") {
@@ -49,7 +85,7 @@ TEST_CASE("sacrifice: panel note") {
     CHECK(NoteText(true, true, true, false, 4, "Lich Lightning", 10) ==
           "Your possessed weapon has 4 special abilities and can't gain more");
     CHECK(NoteText(true, true, true, true, 4, "Lich Lightning", 10) == "Your possessed weapon already has Lich Lightning");
-    CHECK(NoteText(true, true, false, false, 0, "Midas Touch", 10) ==
-          "Midas Touch can't carry over (it belongs to this weapon)");
+    CHECK(NoteText(true, true, false, false, 0, "Something", 10) == "Something can't carry over");
+    CHECK(NoteText(true, true, true, false, 0, "Midas Touch", 10) == "10% chance that Midas Touch carries over");
     CHECK(CarriedText("Arcing") == "Arcing carried over to your possessed weapon!");
 }
