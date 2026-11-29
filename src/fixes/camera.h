@@ -7,6 +7,37 @@ void Install();
 void Reload();            // re-read settings (menu)
 bool AimChangeEnabled();  // [Camera] AimChange (the menu greys out the strength slider while off)
 
+// The values the hooks use right now, in the ini's units (aim strength and shake in percent). Any thread.
+struct Live {
+    float distance = 1.0f, height = 0.0f, side = 0.0f, aimStrength = 100.0f, shake = 100.0f;
+};
+Live GetLive();
+// Camera editor (menu/cameditor.cpp): the hooks use these from the next frame on (clamped to the ini's ranges);
+// DS2Fix.ini is not written. The next Reload() reads the ini again. Any thread.
+void SetLive(const Live& v);
+// The gameplay camera (not a cinematic, dialogue or main menu camera) was the rendered camera last frame. Any thread.
+bool GameplayCameraActive();
+// Camera editor: turn the rendered view around Death (the platform camera's focus point) by yaw (around world Z) and
+// pitch (+ = the camera rises and looks down more), in degrees. Only the copy rendering reads, like the height / side
+// offset; never in cinematics, dialogue or rail cameras. Any thread.
+void SetOrbit(bool on, float yawDeg = 0.0f, float pitchDeg = 0.0f);
+// Camera editor / its check: what the gameplay camera matrix hook saw last frame while probing.
+struct EditorProbe {
+    unsigned frames = 0;                // gameplay camera matrices seen since SetProbe(true)
+    float gamePos[3] = {}, outPos[3] = {};  // the game's camera position, and the one rendering got
+    float right[3] = {}, back[3] = {};  // the game's camera axes (rows right, back)
+    float outBack[3] = {};              // the rendered view's back axis (orbit)
+    float focus[3] = {};                // platform camera focus point (Death + focus height)
+    bool focusValid = false;
+    float maxGame = 0, maxApplied = 0;  // on-foot max distance: the game's, and what DS2Fix returned
+    unsigned platformUpdates = 0;       // platform camera distance updates since startup (stop while the world is frozen?)
+    float curHeight = 0, curSide = 0;   // the height / side offset applied (eased toward the setting)
+    float aimFactor = 0, shake = 0;     // what the aim camera / shake hooks use (0..1)
+    bool orbit = false;
+};
+void SetProbe(bool on);  // on: clears the probe and starts filling it
+EditorProbe Probe();
+
 // Aerial attack camera check only (jumptest.cpp). Heights are along the camera's up axis, in game units, sampled
 // once per platform camera update while recording (game thread).
 struct AerialStats {
