@@ -28,12 +28,18 @@ struct Setting {
     // shown once above a run of such rows. The value itself is kept.
     bool (*enabled)() = nullptr;
     const char* disabledHint = nullptr;
-    // Optional, Action only: a short state shown next to the button (empty = nothing shown).
+    // Optional: a short state shown next to the row in the F2 menu (empty = nothing shown); cheat buttons, the
+    // armor appearance rows.
     const char* (*status)() = nullptr;
     // Shorter label for the native Mod Settings page, whose rows have a fixed width (set from a table in settings.cpp
     // where `label` is too long; PageLabel falls back to `label`).
     const char* shortLabel = nullptr;
+    // Optional, Choice only: whether a choice is offered right now (the menus skip the others; the current value is
+    // always shown). nullptr = every choice.
+    bool (*choiceAvailable)(const Setting& s, const wchar_t* choice) = nullptr;
 };
+// Whether choice `k` of a Choice setting is offered (Setting::choiceAvailable; the current value always is).
+bool ChoiceOffered(const Setting& s, size_t k, const std::wstring& current);
 
 const std::vector<Setting>& All();
 // Tabs in display order (the part of Setting::group before the '/').

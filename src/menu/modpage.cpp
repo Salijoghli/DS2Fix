@@ -595,7 +595,17 @@ void OnChange(const char* name, const gfx::Value* value) {
             int k = static_cast<int>(std::lround(d));
             settings::Value old = v;
             if (s.kind == Kind::Choice) {
-                k = std::max(0, std::min(k, static_cast<int>(s.choices.size()) - 1));
+                int n = static_cast<int>(s.choices.size());
+                k = std::max(0, std::min(k, n - 1));
+                if (!settings::ChoiceOffered(s, static_cast<size_t>(k), old.text)) {
+                    // Not offered (an armor look the player doesn't have): the next offered one in the direction the
+                    // slider moved, else stay.
+                    int cur = std::max(0, settings::ChoiceIndex(s, old.text));
+                    int dir = k >= cur ? 1 : -1, j = k;
+                    while (j >= 0 && j < n && !settings::ChoiceOffered(s, static_cast<size_t>(j), old.text)) j += dir;
+                    k = j >= 0 && j < n ? j : cur;
+                    SetNum(r.path + ".sliderValue", k);
+                }
                 v.text = s.choices[k];
             } else {
                 v.f = settings::StepValue(s, k);

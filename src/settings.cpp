@@ -8,8 +8,10 @@
 #include <string>
 #include <string_view>
 
+#include "appearancelist.h"
 #include "config.h"
 
+#include "fixes/appearance.h"
 #include "fixes/drawdistance.h"
 #include "fixes/camera.h"
 #include "fixes/cheats.h"
@@ -133,6 +135,37 @@ std::vector<Setting> Build() {
              "(sprint-like) still work, this much late. Shorter = held actions start sooner, but a slow combo "
              "press may fire the action first.",
              K::Int, 200, 50, 1000, "%.0f ms", nullptr, {}, false, fixes::keycombos::Reload});
+    }
+
+    // ---- Armor appearance (per slot: Default or one of appearancelist's looks that has a piece for the slot)
+    {
+        namespace al = appearancelist;
+        static std::vector<const wchar_t*> looks[al::kSlotCount];
+        for (int slot = 0; slot < al::kSlotCount; ++slot) {
+            looks[slot] = {al::kDefault};
+            for (auto& l : al::kLooks)
+                if (l.visual[slot]) looks[slot].push_back(l.label);
+        }
+        auto offered = [](const Setting& st, const wchar_t* choice) {
+            return fixes::appearance::ChoiceAvailable(st.key, choice);
+        };
+        const char* (*status[al::kSlotCount])() = {fixes::appearance::StatusShoulders, fixes::appearance::StatusChest,
+                                                   fixes::appearance::StatusGloves, fixes::appearance::StatusBoots};
+        constexpr const char* kApp = "Interface/Appearance";
+        for (int slot = 0; slot < al::kSlotCount; ++slot) {
+            Setting x{kApp, L"Appearance", al::kSlots[slot].key, al::kSlots[slot].label,
+                      "The look Death shows for this armor slot. Default = the equipped piece's own look. Another look "
+                      "only changes the mesh: the equipped piece, its stats and its name stay. Lists the armor you have "
+                      "(equipped or in the inventory) unless \"Offer every armor\" is on.",
+                      K::Choice, 0, 0, 0, nullptr, al::kDefault, looks[slot], false, fixes::appearance::Reload};
+            x.status = status[slot];
+            x.choiceAvailable = offered;
+            add(x);
+        }
+        add({kApp, L"Appearance", L"AnyArmor", "Offer every armor",
+             "Off = the lists above offer only looks of armor you have (equipped or in the inventory). On = every "
+             "armor set in the game, including ones you haven't found.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});
     }
 
     // ---- HUD
@@ -376,6 +409,7 @@ std::vector<Setting> Build() {
         {L"Cheats", L"CollectGnomes", "Collect all gnomes"},
         {L"Cheats", L"CollectArbiterScrolls", "Collect maze scrolls"},
         {L"Menu", L"Key", "Menu key"},
+        {L"Appearance", L"Shoulders", "Shoulder"},
         {L"Movement", L"SmoothKeyboard", "Smooth WASD movement"},
         {L"Movement", L"TurnSpeed", "Turn speed"},
         {L"Inventory", L"SlotsPerCategory", "Slots per category"},
@@ -460,6 +494,12 @@ int ChoiceIndex(const Setting& s, const std::wstring& text) {
     for (size_t i = 0; i < s.choices.size(); ++i)
         if (_wcsicmp(s.choices[i], text.c_str()) == 0) return static_cast<int>(i);
     return -1;
+}
+
+bool ChoiceOffered(const Setting& s, size_t k, const std::wstring& current) {
+    if (k >= s.choices.size()) return false;
+    if (!s.choiceAvailable || _wcsicmp(s.choices[k], current.c_str()) == 0) return true;
+    return s.choiceAvailable(s, s.choices[k]);
 }
 
 Value Default(const Setting& s) {
