@@ -1,25 +1,27 @@
 <#
 .SYNOPSIS
-  Checks the armor appearance override: one slot shows another armor look while the equipped piece and Death's stats
-  stay, with screenshots of Death before, with the override and after it is dropped.
+  Checks the armor and weapon appearance override: one armor slot and one weapon slot each show another look while
+  the equipped item and Death's stats stay, with screenshots of Death before, with the override and after it is
+  dropped.
 
 .DESCRIPTION
   Uses the probe in src/appearancetest.cpp: flag file DS2Fix_appearancetest (must exist when the game starts; the DLL
-  deletes it at startup). Once Death has been in gameplay for 2 s (plus the flag file's delay) the probe picks the slot
-  (default Chest), logs the equipped piece, sets the override in memory only (DS2Fix.ini is never written), waits until
-  the game shows the new look, checks the piece and the stats, drops the override and waits for the old look. This
-  script takes a screenshot of the screen at each "AppearanceTest: SHOT <name>" line (build\appearancetest\<name>.png)
-  and reads DS2Fix.log after its starting mark. PASS needs:
+  deletes it at startup). Once Death has been in gameplay for 2 s (plus the flag file's delay) the probe runs two
+  rounds, an armor slot (default Chest) and a weapon slot (default Primary): it logs the equipped item, sets the
+  override in memory only (DS2Fix.ini is never written), waits until the game shows the new look, checks the item and
+  the stats, drops the override and waits for the old look. This script takes a screenshot of the screen at each
+  "AppearanceTest: SHOT <slot>_<what>" line (build\appearancetest\<slot>_<what>.png) and reads DS2Fix.log after its
+  starting mark. PASS needs, for each round the probe ran (a skipped round is named in the result):
 
-    1. AppearanceTest: SHOT before / after / restored, each followed by a screenshot
-    2. AppearanceTest: RESULT PASS (the probe's own checks: same piece equipped, same description and modifiers, a new
-       visual made from the override's Visual name and merged into Death, the override's asset loaded, Death's
+    1. SHOT <slot>_before / _after / _restored, each followed by a screenshot
+    2. AppearanceTest: RESULT PASS (the probe's own checks: same item equipped, same description and modifiers, a new
+       visual made from the override's Visual name and on Death again, the override's asset loaded, Death's
        attributes unchanged, the old look back afterwards)
-    3. "Appearance: <slot>: showing <look>" (DS2Fix's swap at createVisual) between SHOT before and SHOT after
+    3. "Appearance: <slot>: showing <look>" (DS2Fix's swap at createVisual) between SHOT <slot>_before and _after
     4. no "Appearance: ... not loaded" or exception line
     5. the save file unchanged (SHA-256 before and after)
 
-  The screenshots are compared (mean difference of the centre third, where Death stands): "after" should differ from
+  Each round's screenshots are compared (mean difference of the centre third, where Death stands): "after" should differ from
   "before" more than "restored" does. That comparison is a NOTE only (Death's idle animation and the camera move a
   little); look at the three pictures.
 
@@ -30,7 +32,7 @@
   build\dinput8.dll with -Install, writes the flag file (-Slot / -Look), starts the game (play.ps1 launch; Menu: ready;
   ingame), runs the section, closes the game and restores the files.
 
-  Needs: a save where Death wears armor in the slot, standing in the open with the camera on him (no enemies near).
+  Needs: a save where Death wears armor and has a weapon equipped, standing in the open with the camera on him (no enemies near).
   Report: build\appearancetest\report.txt (and the run's log as build\appearancetest\DS2Fix_appearancetest.log
   without -Attach). Exit codes: 0 PASS, 1 FAIL, 2 SKIP (nothing to test), 3 the game was already running (not with
   -Attach).
@@ -38,6 +40,7 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tools\appearancetest.ps1 -Install
   powershell -ExecutionPolicy Bypass -File tools\appearancetest.ps1 -Install -Slot Shoulders -Look "Slayer A01"
+  powershell -ExecutionPolicy Bypass -File tools\appearancetest.ps1 -Install -Weapon Secondary
   powershell -ExecutionPolicy Bypass -File tools\appearancetest.ps1 -Attach
 #>
 param(
@@ -45,6 +48,8 @@ param(
     [string]$SaveDir = 'D:\steam\userdata\223282310\388410\remote',
     [ValidateSet('Shoulders', 'Chest', 'Gloves', 'Boots')] [string]$Slot = 'Chest',
     [string]$Look = '',
+    [ValidateSet('Primary', 'Secondary')] [string]$Weapon = 'Primary',
+    [string]$WeaponLook = '',
     [int]$TimeoutSec = 240,
     [switch]$Install,
     [switch]$Attach
@@ -133,6 +138,8 @@ try {
     } else {
         $content = "slot=$Slot"
         if ($Look) { $content += "`nlook=$Look" }
+        $content += "`nweapon=$Weapon"
+        if ($WeaponLook) { $content += "`nweaponlook=$WeaponLook" }
         Set-Content -Path $flag -Value $content -NoNewline -Encoding ascii
         & powershell -NoProfile -ExecutionPolicy Bypass -File $play -RequireFresh -Steps 'launch;waitlog:Menu: ready;ingame' | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "getting into the game did not work (play.ps1 exit $LASTEXITCODE)" }
@@ -170,21 +177,29 @@ try {
         Note $l.Trim()
     }
     if (-not $skipped) {
-        foreach ($n in 'before', 'after', 'restored') { Check "screenshot $n" ($shots.ContainsKey($n)) $(if ($shots.ContainsKey($n)) { $shots[$n] } else { 'not taken' }) }
-        $iBefore = [Array]::FindIndex($lines, [Predicate[string]] { param($x) $x -match 'AppearanceTest: SHOT before' })
-        $iAfter = [Array]::FindIndex($lines, [Predicate[string]] { param($x) $x -match 'AppearanceTest: SHOT after' })
-        $swap = $null
-        if ($iBefore -ge 0 -and $iAfter -gt $iBefore) {
-            $swap = $lines[$iBefore..$iAfter] | Where-Object { $_ -match 'Appearance: \w+: showing ' } | Select-Object -First 1
+        $rounds = @($shots.Keys | Where-Object { $_ -match '_before$' } | ForEach-Object { $_ -replace '_before$', '' })
+        Check 'a round ran' ($rounds.Count -gt 0) ("rounds: " + ($rounds -join ', '))
+        foreach ($r in $rounds) {
+            foreach ($n in 'before', 'after', 'restored') {
+                $k = "${r}_$n"
+                Check "screenshot $k" ($shots.ContainsKey($k)) $(if ($shots.ContainsKey($k)) { $shots[$k] } else { 'not taken' })
+            }
+            $iBefore = [Array]::FindIndex($lines, [Predicate[string]] { param($x) $x -match "AppearanceTest: SHOT ${r}_before" })
+            $iAfter = [Array]::FindIndex($lines, [Predicate[string]] { param($x) $x -match "AppearanceTest: SHOT ${r}_after" })
+            $swap = $null
+            if ($iBefore -ge 0 -and $iAfter -gt $iBefore) {
+                $swap = $lines[$iBefore..$iAfter] | Where-Object { $_ -match 'Appearance: [\w ]+: showing ' } | Select-Object -First 1
+            }
+            $detail = if ($swap) { $swap.Trim() } else { "no 'Appearance: <slot>: showing' line between SHOT ${r}_before and ${r}_after" }
+            Check "$r swap logged at createVisual" ([bool]$swap) $detail
+            if ($shots.ContainsKey("${r}_before") -and $shots.ContainsKey("${r}_after") -and $shots.ContainsKey("${r}_restored")) {
+                $dAfter = Get-Diff $shots["${r}_before"] $shots["${r}_after"]
+                $dRestored = Get-Diff $shots["${r}_before"] $shots["${r}_restored"]
+                Note "$r screen difference (centre third, 0-255): before->after $dAfter, before->restored $dRestored (after should be the larger; Death's idle animation adds some)"
+            }
         }
-        Check 'swap logged at createVisual' ([bool]$swap) $(if ($swap) { $swap.Trim() } else { 'no "Appearance: <slot>: showing" line between SHOT before and SHOT after' })
-        $bad = $lines | Where-Object { $_ -match 'Appearance: .*(not loaded|exception|NOT available)' }
+        $bad = $lines | Where-Object { $_ -match 'Appearance: .*(not loaded|exception|NOT available|not found)' }
         Check 'no failure line' (-not $bad) ($bad -join ' | ')
-        if ($shots.ContainsKey('before') -and $shots.ContainsKey('after') -and $shots.ContainsKey('restored')) {
-            $dAfter = Get-Diff $shots['before'] $shots['after']
-            $dRestored = Get-Diff $shots['before'] $shots['restored']
-            Note "screen difference (centre third, 0-255): before->after $dAfter, before->restored $dRestored (after should be the larger; Death's idle animation adds some)"
-        }
     }
     $saveAfter = Get-Hash $save
     Check 'save file unchanged' ($saveAfter -eq $saveHash) "$saveHash -> $saveAfter"
