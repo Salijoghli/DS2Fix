@@ -23,6 +23,7 @@
 #include "fixes/inventory.h"
 #include "fixes/keycombos.h"
 #include "fixes/keymove.h"
+#include "fixes/levelscaling.h"
 #include "fixes/lightfade.h"
 #include "fixes/postfx.h"
 #include "fixes/sacrifice.h"
@@ -258,6 +259,31 @@ std::vector<Setting> Build() {
          "Chance per sacrificed special ability. Kept low on purpose so possessed weapons don't get overpowered.",
          K::Int, 10, 1, 100, "%.0f%%", nullptr, {}, false, fixes::sacrifice::Reload, fixes::sacrifice::Enabled,
          "Turn on Special abilities can carry over to use this"});
+    // ---- Enemy level scaling
+    {
+        using namespace fixes::levelscaling;
+        constexpr const char* kGroup = "General/Enemy level scaling";
+        constexpr const char* kOff = "Turn on Enemy level scaling to use these";
+        add({kGroup, L"LevelScaling", L"Enabled", "Enemy level scaling",
+             "Enemies below your level are raised to it when they spawn, so earlier areas stay a fight. Their health, "
+             "damage, defense and the XP they give follow the game's own tables for the new level; loot is unchanged "
+             "(the game drops it at your level anyway). Never lowers an enemy. Applies to enemies that spawn from now "
+             "on (re-enter an area to see it).",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload});
+        add({kGroup, L"LevelScaling", L"Mode", "Scale enemies to",
+             "Match: enemies below your level are raised to your level. Below: they are raised to your level minus "
+             "the levels set below, so they stay a little weaker than you. Enemies above that keep their level.",
+             K::Choice, 0, 0, 0, nullptr, L"Match", {L"Match", L"Below"}, false, Reload, Enabled, kOff});
+        add({kGroup, L"LevelScaling", L"LevelsBelow", "Levels below yours",
+             "With Below: how many levels under yours enemies are raised to (2 = a level 20 Death meets level 18 "
+             "enemies or higher).",
+             K::Int, 2, 1, 10, "%.0f", nullptr, {}, false, Reload, BelowModeEnabled,
+             "Turn on scaling and pick Below to use this"});
+        add({kGroup, L"LevelScaling", L"Bosses", "Scale bosses too",
+             "Off: bosses (the ones with a boss health bar) keep the game's level. On: they are raised like other "
+             "enemies.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Enabled, kOff});
+    }
 
     // ---- Cheats
     {

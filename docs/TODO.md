@@ -113,6 +113,10 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Smooth keyboard movement: WASD snaps Death to 90° turns; ease the direction, turn-speed setting. (2026-11-27)
 - [ ] Enemy level scaling: earlier areas scale to the player's level; design open (loot, bosses, XP, setting).
   (2026-11-27)
+  Built on work/level-scaling: [LevelScaling] Enabled (off) / Mode Match|Below / LevelsBelow / Bosses (off), General >
+  Enemy level scaling. Hook after the game's NG+ level step in the object init, before the attribute recompute, so
+  stats and XP come from the game's tables; never lowers; bosses put back at registerBoss; loot already follows the
+  player's level. In-game check: DS2Fix_scalingtest flag file (see src/scalingtest.h).
 
 - [ ] **Renderers, ray tracing and graphics presets** (research first; plan in chat 2026-11-28):
   - Vulkan: ship/support DXVK (D3D9 -> Vulkan) next to dinput8, with a renderer option; check DS2Fix hooks still

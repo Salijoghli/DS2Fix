@@ -39,6 +39,7 @@
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
 #include "fixes/keybinds.h"
+#include "fixes/levelscaling.h"
 #include "fixes/postfx.h"
 #include "fixes/radialmenu.h"
 #include "fixes/sacrifice.h"
@@ -93,6 +94,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::inventory::Install();
     fixes::cutsceneskip::Install();
     fixes::randomizer::Install();  // after arena: shares its encounter spawn step hook
+    fixes::levelscaling::Install();  // before itemhelp: resolves its item list entry pattern before that is hooked
     fixes::itemhelp::Install();
     fixes::sacrifice::Install();  // after itemhelp: its details hook and window tracking feed the panel note
     gfxtest::Install(g_dir);  // after postfx: its capture must see the film grain; nothing without the flag file
