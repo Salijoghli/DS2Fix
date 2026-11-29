@@ -18,3 +18,4 @@ namespace fixes::postfx { void Reload() {} }
 namespace fixes::sacrifice { void Reload() {} bool Enabled() { return true; } }
 namespace fixes::randomizer { void Reload() {} bool Enabled() { return false; } }
 namespace fixes::cheats { void Reload() {} void AddGilt100k() {} void AddSkillPoint() {} void LevelUp() {} void MaxLevel() {} void AddBoatmanCoins20() {} bool Enabled() { return false; } void CollectBookOfTheDead() {} void CollectLostRelics() {} void CollectStonebites() {} void CollectGnomes() {} void CollectArbiterScrolls() {} const char* LostRelicsStatus() { return ""; } const char* StonebitesStatus() { return ""; } }
+namespace fixes::levelscaling { void Reload() {} bool Enabled() { return false; } bool BelowModeEnabled() { return false; } }
