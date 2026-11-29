@@ -4,13 +4,15 @@
 //
 // When a weapon with a special ability (an item modifier labelled $Item.Attributes.SpecialAbility, ability key
 // $Item.Attributes.Legendary.<Name>) is fed to a possessed weapon, there is a small chance (setting, default 10 %)
-// that the possessed weapon gains that ability. Not when:
-//   - the ability is not carried by the modifier itself: Midas Touch, Execution, Fate, ... are written in the weapon's
-//     own script (goldRoll, executioner buff, ...); their modifier is only a label, so copying it would show the name
-//     without the effect. Those are listed here (ScriptDriven), and the game code also checks that the modifier has
-//     something to copy (an attribute or a combat effect);
-//   - the possessed weapon already has that ability;
-//   - the possessed weapon already has kMaxAbilities special abilities (the game's limit of 4, from the user).
+// that the possessed weapon gains that ability. Two kinds of abilities:
+//   - data abilities (Lich Lightning, Bheithir's Fire, ...): what they do is in the modifier itself (attributes and
+//     combat effects), so the copied modifier does it;
+//   - script abilities (Midas Touch, Execution, Fate, ...): the modifier is only the label; the effect is in the
+//     source weapon's (or talisman's) script class (onEquip attaches it as an event handler of its owner, then
+//     onHitVictim / onKilled / ... do the work). For those the copied modifier names the ability and DS2Fix runs that
+//     script class for the possessed weapon (src/fixes/sacrificescript.cpp); ScriptSource gives the class.
+// Not when the possessed weapon already has that ability, or already has kMaxAbilities special abilities (the game's
+// limit of 4, from the user).
 
 #include <cctype>
 #include <cstring>
@@ -22,12 +24,30 @@ constexpr int kMaxAbilities = 4;
 constexpr int kDefaultChance = 10;  // percent
 constexpr int kMinChance = 1, kMaxChance = 100;
 
-// Abilities whose effect is in the weapon's (or talisman's) script, not in the special ability modifier
-// (docs/item-property-help.md section 4). Searing Venom's modifier adds Fire damage, but its healing is the
-// script's, so it is left out too rather than carrying over half of it.
-inline constexpr const char* kScriptDriven[] = {
-    "MidasTouch", "Execution", "Fate",  "MightOfSaron", "GazeOfSaron", "Gnomad",      "BlackenedHeart", "Mortis",
-    "Skeletal",   "SearingVenom", "DarkTalons", "Grim", "Demonheart", "Hoardseeker", "Blademaster",
+// Script abilities: the item class whose script does the work (docs/item-property-help.md section 4, scripts.obsp).
+// Midas Touch has two sources (Goldbringer, a scythe; Belial's polearm): the class whose weapon slot matches the
+// possessed weapon is used, because those scripts only act on hits made with a weapon of their own type.
+struct ScriptAbility {
+    const char* name;       // key suffix
+    const char* primary;    // class for a possessed primary weapon (scythe)
+    const char* secondary;  // class for a possessed secondary weapon (nullptr = same as primary)
+};
+inline constexpr ScriptAbility kScriptAbilities[] = {
+    {"MidasTouch", "weapons/weapon_scythe_goldbringer", "weapons/weapon_polearm_belial"},
+    {"Execution", "weapons/weapon_claws_executioners_hooks", nullptr},
+    {"Fate", "weapons/weapon_scythe_guillotine", nullptr},
+    {"MightOfSaron", "weapons/weapon_gauntlets_fists_of_saron", nullptr},
+    {"GazeOfSaron", "weapons/weapon_gauntlets_fists_of_saron", nullptr},
+    {"Gnomad", "weapons/weapon_scythe_gnomad", nullptr},
+    {"Mortis", "weapons/weapon_buckler_mortis", nullptr},
+    {"Skeletal", "weapons/weapon_axe_skeletal_axe", nullptr},
+    {"SearingVenom", "weapons/weapon_claws_achidnas_fangs", nullptr},
+    {"DarkTalons", "weapons/weapon_claws_dark_talons", nullptr},
+    {"BlackenedHeart", "weapons/weapon_scythe_black_demise", nullptr},
+    {"Grim", "items/talisman_grim", nullptr},
+    {"Demonheart", "items/talisman_demonheart", nullptr},
+    {"Hoardseeker", "items/talisman_hoardseeker", nullptr},
+    {"Blademaster", "items/talisman_blademaster", nullptr},
 };
 
 // "$Item.Attributes.Legendary.MidasTouch" -> "MidasTouch" (text after the last dot; the whole text without one).
@@ -37,11 +57,20 @@ inline std::string AbilityName(const char* key) {
     return dot ? std::string(dot + 1) : std::string(key);
 }
 
-inline bool ScriptDriven(const char* key) {
+// The script class that carries this ability (nullptr: a data ability, or unknown). `primarySlot`: the possessed
+// weapon is a primary weapon.
+inline const char* ScriptSource(const char* key, bool primarySlot) {
     std::string n = AbilityName(key);
-    for (const char* s : kScriptDriven)
-        if (n == s) return true;
-    return false;
+    for (auto& a : kScriptAbilities)
+        if (n == a.name) return (!primarySlot && a.secondary) ? a.secondary : a.primary;
+    return nullptr;
+}
+inline bool IsScriptAbility(const char* key) { return ScriptSource(key, true) != nullptr; }
+
+// Can this ability be carried over: a plain ItemModifier (not a scripted modifier subclass) that either carries its
+// effect (an attribute or a combat effect: `functional`) or names a script ability DS2Fix can run.
+inline bool Transferable(const char* key, bool functional, bool plainModifier) {
+    return plainModifier && (functional || IsScriptAbility(key));
 }
 
 inline int ClampChance(int pct) { return pct < kMinChance ? kMinChance : pct > kMaxChance ? kMaxChance : pct; }
@@ -83,7 +112,7 @@ inline const char* VerdictName(Verdict v) {
 inline std::string NoteText(bool enabled, bool hasAbility, bool transferable, bool alreadyHas, int abilities,
                             const std::string& ability, int chancePct) {
     if (!enabled || !hasAbility) return {};
-    if (!transferable) return ability + " can't carry over (it belongs to this weapon)";
+    if (!transferable) return ability + " can't carry over";
     if (alreadyHas) return "Your possessed weapon already has " + ability;
     if (abilities >= kMaxAbilities)
         return "Your possessed weapon has " + std::to_string(kMaxAbilities) +
