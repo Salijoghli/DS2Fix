@@ -27,10 +27,10 @@
 // stale Alt would turn every later key in the prompt into Alt + key.
 //
 // A modifier bound to an action itself (e.g. Shift): while a combo with that modifier exists, its press is held back
-// and decided when it is clear. A combo key -> the modifier never reaches the game (nor its release). Another key,
-// or held for 200 ms -> the modifier press is sent then. Released before that -> pressed then, released a couple of
-// frames and at least 30 ms later (a tap). So that action fires on release of a short tap (or 200 ms late when held), and never with Shift+1.
-// Modifiers no action uses pass straight through.
+// and decided when it is clear (keycombologic.h, Gate). A combo key -> the modifier never reaches the game (nor its
+// release). Another key, or held for 200 ms -> the modifier press is sent then. Released before that -> pressed then,
+// released a couple of frames and at least 30 ms later (a tap). So that action fires on release of a short tap (or
+// 200 ms late when held), and never with Shift+1. Modifiers no action uses pass straight through.
 //
 // Display: the game names a key with GetKeyNameText of its scan code, and Windows has no name for F13-F24 on most
 // keyboard layouts, so the rows and the prompt show "Unlocalizable_Key" (code 0x14016E5B0) for every spare key: the
@@ -53,6 +53,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "input.h"
+#include "keycombologic.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -62,7 +63,6 @@ namespace fixes::keycombos {
 namespace {
 constexpr int kSpares = 12;                    // VK_F13 .. VK_F24
 constexpr ULONG_PTR kMarker = 0x44533246;      // dwExtraInfo of the keys DS2Fix sends
-constexpr uint64_t kHoldMs = 200;              // a held-back modifier is sent after this long
 // Waits counted in frames shrink as the frame rate rises (3 frames = 12 ms at 240 fps), so they are also given a
 // minimum time: at least that many frames and at least this long.
 constexpr double kTapSeconds = 0.03;           // a modifier tap: press, then release this much later
@@ -80,12 +80,15 @@ struct Combo {
 };
 
 // Modifier sides 0..5 = VK_LSHIFT + side (LShift RShift LCtrl RCtrl LAlt RAlt).
-enum class Side : uint8_t { kUp, kPassed, kWithheld, kUsed };
+using keycombologic::Gate;
+using keycombologic::Out;
 struct SideState {
-    Side st = Side::kUp;
-    bool rec = false;  // held back by the remap prompt (not by a bound modifier)
-    timing::Sustain up;  // kUsed: how long the key has been seen up (its release may have been lost)
-    uint64_t since = 0;  // timing::Ms() of the press
+    Gate gate;           // when the game gets its press (keycombologic.h)
+    timing::Sustain up;  // how long the key has been seen up while down here (its release may have been lost)
+    void Reset() {
+        gate.Reset();
+        up.Reset();
+    }
 };
 Mod ModOf(int side) { return static_cast<Mod>(side / 2 + 1); }
 
@@ -381,35 +384,35 @@ void Later(uint8_t vk, bool up, int ticks, double seconds) {
 // modifier "held" (see the top of the file).
 bool Held(Mod mod) {
     for (int s = (mod - 1) * 2, end = s + 2; s < end; ++s)
-        if (g_sides[s].st != Side::kUp && input::PhysicalKeyDown(VK_LSHIFT + s)) return true;
+        if (g_sides[s].gate.IsDown() && input::PhysicalKeyDown(VK_LSHIFT + s)) return true;
     return false;
 }
 
 void MarkUsed(Mod mod) {  // kNone = all modifiers
     for (int s = 0; s < 6; ++s)
-        if (g_sides[s].st == Side::kWithheld && (mod == kNone || ModOf(s) == mod)) g_sides[s].st = Side::kUsed;
+        if (mod == kNone || ModOf(s) == mod) g_sides[s].gate.ComboKey();
 }
+
+// The modifier's press is held back (keycombologic.h): it is bound to an action and a combo uses it.
+bool Waits(int side) { return ModInUse(ModOf(side)) && (g_boundSides & (1u << side)); }
 
 void ModifierEvent(RAWKEYBOARD& k, int side, bool up, bool recording) {
     SideState& s = g_sides[side];
+    Out o;
     if (!up) {
-        if (s.st == Side::kUp) {
-            if (recording) s = {Side::kWithheld, true, {}, timing::Ms()};
-            else if (ModInUse(ModOf(side)) && (g_boundSides & (1u << side))) s = {Side::kWithheld, false, {}, timing::Ms()};
-            else s = {Side::kPassed, false, {}, timing::Ms()};
-        }
-        if (s.st == Side::kWithheld || s.st == Side::kUsed) Hide(k);  // key repeat included
-        return;
+        if (!s.gate.IsDown()) s.up.Reset();
+        o = s.gate.Down(timing::Ms(), recording, Waits(side));  // key repeats included
+    } else {
+        o = s.gate.Up(recording);
+        s.up.Reset();
     }
-    SideState was = s;
-    s = {};
-    if (was.st == Side::kWithheld && (!was.rec || recording)) {
+    if (o == Out::kHide) {
+        Hide(k);  // held back, or the game never saw its press
+    } else if (o == Out::kTap) {
         // Nothing used it: the modifier on its own. Pressed now, released a couple of frames and kTapSeconds later
         // (the game reads key state once per frame and misses a press and release that arrive together).
         ToPress(k, side);
         Later(static_cast<uint8_t>(VK_LSHIFT + side), true, 2, kTapSeconds);
-    } else if (was.st == Side::kWithheld || was.st == Side::kUsed) {
-        Hide(k);  // the game never saw its press
     }
 }
 
@@ -458,11 +461,8 @@ void KeyEvent(RAWKEYBOARD& k, bool up, bool recording, Send* now, int& n) {
     }
     // Not a combo: held-back modifiers are for real, send their presses (right after this key).
     g_plain[vk] = 1;
-    for (int s = 0; s < 6; ++s) {
-        if (g_sides[s].st != Side::kWithheld || g_sides[s].rec) continue;
-        g_sides[s].st = Side::kPassed;
-        if (n < 6) now[n++] = {static_cast<uint8_t>(VK_LSHIFT + s), false, 0, 0};
-    }
+    for (int s = 0; s < 6; ++s)
+        if (g_sides[s].gate.OtherKey() && n < 6) now[n++] = {static_cast<uint8_t>(VK_LSHIFT + s), false, 0, 0};
 }
 
 void SendKey(int vk, bool up) {
@@ -522,7 +522,7 @@ void OnTick() {
         // PhysicalKeyDown below is the physical key, also while another app is active: it only looks for keys up.
         static bool wasActive = true;
         if (wasActive && !active) {  // focus lost: releases now go to the other app; the game clears its own keys
-            for (auto& st : g_sides) st = {};
+            for (auto& st : g_sides) st.Reset();
             for (int vk = 0; vk < 256; ++vk) {
                 g_plain[vk] = 0;
                 g_plainUp[vk].Reset();
@@ -531,20 +531,21 @@ void OnTick() {
         wasActive = active;
         for (int s = 0; s < 6; ++s) {
             SideState& st = g_sides[s];
-            if (st.st == Side::kWithheld && !st.rec && now - st.since >= kHoldMs) {  // held: it's for real
+            if (st.gate.HoldDue(now, keycombologic::kDefaultHoldMs)) {  // held: it's for real
                 if (active) {
-                    st.st = Side::kPassed;
+                    st.gate.Sent();
                     out[n++] = {static_cast<uint8_t>(VK_LSHIFT + s), false, 0, 0};
                 } else {
-                    st = {};
+                    st.Reset();
                 }
             }
-            if (st.st != Side::kUp) {  // up without its release event (lost to a focus change): forget it
+            if (st.gate.IsDown()) {  // up without its release event (lost to a focus change): forget it
                 bool down = input::PhysicalKeyDown(VK_LSHIFT + s);
                 if (st.up.Update(!down, secs, 3, kLostReleaseSeconds)) {
                     // The game got its press: release it there too (a release of a key it thinks is up does nothing).
-                    if (st.st == Side::kPassed && active) out[n++] = {static_cast<uint8_t>(VK_LSHIFT + s), true, 0, 0};
-                    st = {};
+                    if (st.gate.State() == Gate::St::kPassed && active)
+                        out[n++] = {static_cast<uint8_t>(VK_LSHIFT + s), true, 0, 0};
+                    st.Reset();
                 }
             }
         }
