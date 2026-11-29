@@ -47,7 +47,8 @@
 // compared too (they differ in draw distance, sharpening, lights and ambient occlusion).
 //
 // DS2Fix's ambient occlusion and the game's SSAO override are ordinary still cases: the picture must change and come
-// back. The occlusion case also reports the depth buffer DS2Fix found (format, decided encoding, value range).
+// back. The occlusion case also reports the depth buffer DS2Fix found (format, decided encoding, value range, sky cut),
+// and fails if the brightest 2 % of pixels (light sources) lose more than 10 % or the mean brightness more than 15 %.
 //
 // Not an image check, and said so in the report (STATE-ONLY): draw distance when nothing changed on screen, settings
 // that need a restart (borderless, shadow resolution: tools/gfxtest.ps1 -ShadowSweep relaunches once per
@@ -363,7 +364,7 @@ struct StateResult {
 StateResult CheckState(Id id, float v, const Snap& s0, const Snap& s1) {
     StateResult r;
     const auto& p = s1.pfx;
-    char b[256];
+    char b[512];
     auto ran = [&](uint32_t before, uint32_t after, const char* what) {
         uint32_t n = after - before;
         if (n == 0) r.ok = false;
@@ -457,10 +458,10 @@ StateResult CheckState(Id id, float v, const Snap& s0, const Snap& s1) {
             static const char* kModes[] = {"view depth", "post-projection z/w", "view depth / far"};
             std::snprintf(b, sizeof b,
                           "ambient occlusion %.2f applied, ran %u x; depth buffer %s (format %d, %d candidate(s) of %u render targets), "
-                          "encoding %s (values %.4g / %.4g / %.4g), view from the renderer %s%s",
+                          "encoding %s (values %.4g / %.4g / %.4g, sky cut %.6g, cleared value on %d%%), view from the renderer %s%s",
                           p.ao, runs, p.depthFound ? "found" : "NOT found", p.depthFormat, p.depthCandidates, p.renderTargetsCreated,
                           p.depthMode >= 0 && p.depthMode <= 2 ? kModes[p.depthMode] : "not decided", p.depthMin, p.depthMedian,
-                          p.depthMax, p.aoViewFromRenderer ? "yes" : "no (defaults)", p.aoFailed ? ", shaders FAILED" : "");
+                          p.depthMax, p.depthSkyCut, p.depthClearPct, p.aoViewFromRenderer ? "yes" : "no (defaults)", p.aoFailed ? ", shaders FAILED" : "");
             r.text = b;
             break;
         }
@@ -764,6 +765,9 @@ float BlockNeed() { return std::max(0.6f, g_controlBlocks * 1.5f + 0.4f); }
 float g_controlBlocks8 = 0;
 float BlockNeed8() { return std::max(0.6f, g_controlBlocks8 * 1.5f + 0.4f); }
 
+// Ambient occlusion at 100 %: most the brightest 2 % of pixels may lose, and most the mean brightness may drop.
+constexpr float kAoBrightLossMax = 0.10f, kAoMeanDropMax = 0.15f;
+
 bool g_dofSharper = false;  // the DoF case being judged lowers the strength (expects more detail)
 bool g_hudPresent = true;   // the health portrait is where the sharpen check looks (HUD probe)
 float g_hudProbeDiff = 0;
@@ -890,6 +894,19 @@ bool Evaluate(const Case& c, const Capture& rest) {
             text += "; the HUD is sharpened too (sharpening ran at Present, see the PostFX lines in DS2Fix.log)";
             if (!std::strcmp(status, "PASS")) status = "FAIL";
         }
+    }
+    if (id == Id::AmbientOcclusion && c.value > c.original) {
+        // Occlusion darkens creases, not the frame, and never light sources: the brightest 2 % of the baseline (flames,
+        // lamps, glow) must keep their brightness, and the frame's mean brightness must not drop much.
+        float bright = BrightLoss(g_base.thumb, g_value.thumb, 2.0f);
+        float lb = Measure(g_base.thumb).luma, lv = Measure(g_value.thumb).luma;
+        float drop = lb > 0 ? 1.0f - lv / lb : 0.0f;
+        char t[200];
+        std::snprintf(t, sizeof t, "; brightest 2%% of pixels %.1f%% darker (max %.0f%%), mean brightness %.1f -> %.1f (%.1f%% darker, max %.0f%%)",
+                      bright * 100, kAoBrightLossMax * 100, lb, lv, drop * 100, kAoMeanDropMax * 100);
+        text += t;
+        if (bright > kAoBrightLossMax) status = "FAIL", text += "; light sources are darkened";
+        if (drop > kAoMeanDropMax) status = "FAIL", text += "; the whole frame is dimmed";
     }
     Report(status, c.name, text);
     return true;

@@ -86,6 +86,27 @@ struct Stats {
     float luma = 0, r = 0, g = 0, b = 0;
 };
 
+// How much the brightest pixels of `base` (the top `topPct` % by luma: flames, lamps, glow) lost in `value`: 1 - mean
+// luma of those same pixels in value / their mean luma in base (0 = unchanged, 0.2 = 20 % darker, negative = brighter).
+// For effects that must leave light sources alone (ambient occlusion). 0 for empty or mismatched images.
+inline float BrightLoss(const Image& base, const Image& value, float topPct = 2.0f) {
+    if (base.empty() || base.w != value.w || base.h != value.h) return 0;
+    size_t n = static_cast<size_t>(base.w) * base.h;
+    std::vector<float> l(n);
+    for (size_t i = 0; i < n; ++i) l[i] = Luma(&base.rgb[i * 3]);
+    std::vector<float> sorted = l;
+    size_t k = std::min(n - 1, static_cast<size_t>(n * (1.0 - topPct / 100.0)));
+    std::nth_element(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(k), sorted.end());
+    float cut = sorted[k];
+    double b = 0, v = 0;
+    for (size_t i = 0; i < n; ++i)
+        if (l[i] >= cut) {
+            b += l[i];
+            v += Luma(&value.rgb[i * 3]);
+        }
+    return b > 0 ? static_cast<float>(1.0 - v / b) : 0.0f;
+}
+
 inline Stats Measure(const Image& img) {
     Stats s;
     if (img.empty()) return s;

@@ -36,7 +36,9 @@ struct TestState {
     bool depthFound;                             // a candidate of the frame's size was picked (last AO frame)
     int depthFormat;                             // its D3DFORMAT
     int depthMode;                               // -1 = not decided, 0 = view depth, 1 = z/w, 2 = view depth / far
-    float depthMin, depthMedian, depthMax;       // the values the encoding was decided from
+    float depthMin, depthMedian, depthMax;       // the values the encoding was decided from (latest probe)
+    float depthSkyCut;                           // raw depth at or above which pixels count as sky / cleared
+    int depthClearPct;                           // % of the probe that had the cleared (top) value
     bool aoViewFromRenderer;                     // near / far / FOV read from the renderer (else defaults)
 };
 TestState GetTestState();

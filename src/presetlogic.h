@@ -37,7 +37,7 @@ inline constexpr Member kMembers[] = {
     {L"Lighting", L"StableLights", /*        */ {L"0", L"1", L"1", L"1", L"1", L"1"}},
     {L"Shadows", L"Resolution", /*           */ {L"Game", L"2048", L"4096", L"4096", L"4096", L"8192"}},
     {L"Graphics", L"GameSSAO", /*            */ {L"Game", L"Off", L"Game", L"On", L"On", L"Off"}},
-    {L"PostFX", L"AmbientOcclusion", /*      */ {L"0", L"0", L"0", L"0", L"0", L"60"}},
+    {L"PostFX", L"AmbientOcclusion", /*      */ {L"0", L"0", L"0", L"0", L"0", L"40"}},
     {L"PostFX", L"Sharpen", /*               */ {L"0", L"0", L"0", L"25", L"35", L"35"}},
     {L"PostFX", L"GodRays", /*               */ {L"1", L"0", L"1", L"1", L"1", L"1"}},
     {L"PostFX", L"HeatHaze", /*              */ {L"1", L"0", L"1", L"1", L"1", L"1"}},
