@@ -26,7 +26,11 @@
 // keep the game's own skip unchanged):
 //   1. The game's own skip prompt is switched on for them (the director's Skippable test, kCineSkippable): any key or
 //      pad button after 2 s shows "Skip", a second press confirms, exactly as in the game's skippable cutscenes. The
-//      skip key ([CutsceneSkip] Key, default Space) skips at once, once the scene has run 1 s.
+//      skip key ([CutsceneSkip] Key, default Space) and Esc skip at once, once the scene has run 1 s. Their press and
+//      release are kept from the game (raw keyboard filter), and after any skip Esc is kept from it until the keys
+//      held at the skip are released + 200 ms (an Esc skip used to open the pause menu ~0.1 s later). Esc skips
+//      directly rather than counting as a prompt press: it's the key players reach for to skip, opening the pause
+//      menu in a few-second camera pan is useless, and a swallowed Esc can't reach the game's prompt anyway.
 //   2. The skip fast-forwards the scene to its end within the frame: the instance's own update is called with ~100 time
 //      steps until the director says it is over, so every track runs to the end in order (all VisScript events fire,
 //      camera states, fades, slow time, input / attacks switches and curves end in their final state). Sound, VO,
@@ -47,6 +51,7 @@
 
 #include "config.h"
 #include "cutscenelogic.h"
+#include "fixes/framelimiter.h"
 #include "gearlist.h"
 #include "input.h"
 #include "log.h"
@@ -110,8 +115,25 @@ char g_curName[96] = "";
 float g_curTime = 0, g_curLength = 0;
 double g_curSeen = 0;  // when it last updated
 unsigned g_serial = 0;
-bool g_keyWas = false;
+bool g_keyWas = false;  // mouse-button skip key only (keyboard keys come from OnKey)
 bool g_skipRequest = false;
+
+// ---- skip presses kept from the game (OnKey runs on the window thread, before the game sees the event)
+// While an eligible scene plays, Esc and the skip key are DS2Fix's: the press and its release never reach the game
+// (no pause menu, no jump after the scene), and the press asks for the skip. After a skip, Esc stays DS2Fix's until
+// the keys held at the skip are released + 200 ms (at most 3 s), so a confirming press can't open the pause menu.
+std::atomic<int64_t> g_sceneUntilMs{0};  // an eligible scene updated lately (set each update, game thread)
+std::atomic<int64_t> g_quietUntilMs{0};  // post-skip Esc guard
+std::atomic<int> g_pressedVk{0};         // a skip press waiting for the game thread
+std::atomic<bool> g_swallowUp[256] = {};  // swallowed presses whose release (and auto-repeat) is swallowed too
+bool g_quietWait = false;                // game thread: waiting for the held keys' release
+bool g_heldAtSkip[256] = {};
+double g_skipAt = 0;
+constexpr double kQuietAfter = 0.2, kQuietMax = 3.0;
+
+bool IsMouseVk(int vk) {
+    return vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2;
+}
 
 void* g_pendingClear[4] = {};  // skipped instances whose skipped flag goes back to 0 after their stop
 char g_lastSkipped[96] = "";
@@ -232,6 +254,13 @@ bool FastForward(uint8_t* inst, const cutscenelogic::Scene& s, const char* reaso
         }
     }
     g_fastForward = false;
+    g_sceneUntilMs = 0;
+    g_pressedVk = 0;
+    // Esc guard until the keys held now (the confirming press) are released.
+    for (int vk = 8; vk < 256; ++vk) g_heldAtSkip[vk] = !IsMouseVk(vk) && input::PhysicalKeyDown(vk);
+    g_skipAt = timing::Seconds();
+    g_quietWait = true;
+    g_quietUntilMs = INT64_MAX;
     SkippedFlag(inst) = true;  // the stop takes the game's skip path; cleared again right after it (StopDetour)
     for (auto& p : g_pendingClear)
         if (!p || p == inst) {
@@ -260,6 +289,7 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
             strncpy_s(g_curName, NameOf(inst), _TRUNCATE);
             int key = g_key.load();
             g_keyWas = key && input::KeyDown(key);  // a key still held from gameplay doesn't count
+            g_pressedVk = 0;
             logger::Info("CutsceneSkip: scene {} started ({:.1f} s, no skip in the game{})",
                          g_curName[0] ? g_curName : "(unnamed)", s.length, g_enabled ? "; skippable now" : "");
         }
@@ -269,10 +299,19 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
 
         const char* reason = nullptr;
         if (g_enabled) {
+            g_sceneUntilMs = static_cast<int64_t>(timing::Ms()) + 250;
             int key = g_key.load();
-            bool down = key && input::KeyDown(key) && !input::Blocked() && !menu::IsOpen();
-            if (down && !g_keyWas && cutscenelogic::KeyAllowed(s)) reason = "key";
-            g_keyWas = down;
+            if (IsMouseVk(key)) {  // mouse buttons aren't filtered: polled
+                bool down = input::KeyDown(key) && !input::Blocked() && !menu::IsOpen();
+                if (down && !g_keyWas) g_pressedVk = key;
+                g_keyWas = down;
+            }
+            // A press before the scene has run kMinKeyTime waits for it (it was kept from the game already).
+            int vk = g_pressedVk.load();
+            if (vk && cutscenelogic::KeyAllowed(s)) {
+                g_pressedVk = 0;
+                reason = vk == VK_ESCAPE ? "Esc" : "key";
+            }
         }
         if (g_skipRequest) {
             g_skipRequest = false;
@@ -284,6 +323,45 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
     // The game's own prompt (switched on for these scenes in OnSkippableTest) was confirmed this frame.
     if (!running && eligible && g_enabled && SkippedFlag(inst)) return FastForward(inst, s, "skip prompt");
     return running;
+}
+
+// Window thread, every raw keyboard event before the game sees it.
+void OnKey(RAWKEYBOARD& k) {
+    int vk = k.VKey;
+    if (vk <= 0 || vk >= 0xFF) return;
+    bool up = (k.Flags & RI_KEY_BREAK) != 0;
+    if (g_swallowUp[vk].load()) {  // release (or auto-repeat) of a press the game never saw
+        if (up) g_swallowUp[vk] = false;
+        k.VKey = 0xFF;
+        return;
+    }
+    if (up || !g_enabled || input::Blocked()) return;
+    int64_t now = static_cast<int64_t>(timing::Ms());
+    bool scene = now < g_sceneUntilMs.load();
+    if (scene && (vk == VK_ESCAPE || vk == g_key.load())) {
+        g_swallowUp[vk] = true;
+        k.VKey = 0xFF;
+        g_pressedVk = vk;
+    } else if (vk == VK_ESCAPE && now < g_quietUntilMs.load()) {
+        g_swallowUp[vk] = true;
+        k.VKey = 0xFF;
+        logger::Write("CutsceneSkip: Esc right after a skip kept from the game (no pause menu)");
+    }
+}
+
+// Game thread, every frame: ends the post-skip Esc guard.
+void OnTick() {
+    if (!g_quietWait) return;
+    double now = timing::Seconds();
+    bool held = false;
+    for (int vk = 8; vk < 256 && !held; ++vk)
+        if (g_heldAtSkip[vk]) {
+            if (input::PhysicalKeyDown(vk)) held = true;
+            else g_heldAtSkip[vk] = false;
+        }
+    if (held && now - g_skipAt < kQuietMax) return;
+    g_quietWait = false;
+    g_quietUntilMs = static_cast<int64_t>(timing::Ms() + kQuietAfter * 1000);
 }
 
 void __fastcall StopDetour(uint8_t* inst) {
@@ -396,6 +474,8 @@ void Install() {
         return;
     }
     Mid(g_playedHook, patches::kCinePlayed, OnPlayed);
+    input::AddKeyFilter(&OnKey);
+    framelimiter::AddTickListener(&OnTick);
     Mid(g_moduleHook, patches::kCineModuleDone, OnModuleDone);
     g_updateHook = safetyhook::create_inline(reinterpret_cast<void*>(upd), reinterpret_cast<void*>(&UpdateDetour));
     g_stopHook = safetyhook::create_inline(reinterpret_cast<void*>(stop), reinterpret_cast<void*>(&StopDetour));
