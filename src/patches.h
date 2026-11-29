@@ -563,6 +563,17 @@ inline constexpr PatchSpec kPlayerClassRef{
     "49 8B 8E 60 01 00 00 48 85 C9 74 1E 48 8B 01 FF 50 08 4C 8B 00 48 8B 15 ?? ?? ?? ?? 48 8B C8 41 FF 50 20 84 C0 41 8A "
     "DC",
     0x15, 0x57B992, 0};
+// Unlimited horse stamina. Despair's dash meter is Horse+0xE4C (script getDashPips, binding 0x140158638; the HUD's
+// DespairPips via setNumPips 0x1405FC514, which also restarts the recharge timer +0xE48 from the horse description:
+// +0x684 MaxDashPips, +0x678 DashPipRechargeTime, +0x674 DashFullDrainCooldown when it hits 0). The player's mounted
+// dash state (state object: +0x18 = the horse) takes one pip when the dash starts (0x1406FAA78) and one more for every
+// +0x670 seconds the dash is held (0x1406FAB40): `mov eax,[rcx+0xE4C]; test; jle; dec eax; mov [rcx+0xE4C],eax; call
+// 0x1405FC520` (HUD update). Mid hooks on each `dec eax` (rcx = horse); the recharge (+= 1 per DashPipRechargeTime,
+// 0x1405FBAF2) is left alone.
+inline constexpr PatchSpec kHorseDashStart{
+    "cheats.horseDashStart", "48 8B 4F 18 8B 81 4C 0E 00 00 85 C0 7E 0D FF C8 89 81 4C 0E 00 00", 14, 0x6FAAA6, 0};
+inline constexpr PatchSpec kHorseDashHeld{
+    "cheats.horseDashHeld", "48 8B 4B 18 8B 81 4C 0E 00 00 85 C0 7E 0D FF C8 89 81 4C 0E 00 00", 14, 0x6FAC6C, 0};
 // Key Bindings: CharacterMenu requestKeyRemapping(menu, movie, callbackName, row) (0x1401A843C), the script call
 // that opens the "press a key" prompt: stores the callback (+0x308, name +0x310) and the row (+0x330). The game
 // then feeds key presses to its remap handler (0x1401A8488) until it answers CallbackKeyRemapResponse. Inline hook.
@@ -666,7 +677,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
-                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove,
+                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef};
 }  // namespace patches

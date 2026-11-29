@@ -1,0 +1,240 @@
+// Cheats test probe (see cheattest.h).
+//
+// Runs on the game thread at the start of each frame (framelimiter tick listener). Input is sent with SendInput like
+// a real keyboard / mouse, so the game sees it through its normal raw input path. Riding is gearscroll's mounted flag
+// (the gear owner's flag the game's setActiveGear checks). The numbers come from the cheats' own hooks
+// (fixes::cheats::test), which see every pip the game takes, with the cheat on or off.
+
+#include "cheattest.h"
+
+#include <windows.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "fixes/cheats.h"
+#include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
+#include "fixes/gearscroll.h"
+#include "fixes/keybinds.h"
+#include "input.h"
+#include "log.h"
+#include "timing.h"
+
+namespace cheattest {
+namespace {
+namespace gs = fixes::gearscroll;
+namespace ct = fixes::cheats::test;
+
+// GameplayCommandId values (table at 0x1402685F8).
+constexpr int kCmdBlock = 0x06, kCmdMount = 0x1D;
+
+bool g_runHorse = true;
+int g_dashKey = 0;  // 0 = the key bound to GAMEPLAY_BLOCK
+
+// ---- input
+bool IsMouseVk(int vk) { return vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2; }
+
+void SendVk(int vk, bool up) {
+    INPUT in{};
+    if (IsMouseVk(vk)) {
+        in.type = INPUT_MOUSE;
+        switch (vk) {
+            case VK_LBUTTON: in.mi.dwFlags = up ? MOUSEEVENTF_LEFTUP : MOUSEEVENTF_LEFTDOWN; break;
+            case VK_RBUTTON: in.mi.dwFlags = up ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_RIGHTDOWN; break;
+            case VK_MBUTTON: in.mi.dwFlags = up ? MOUSEEVENTF_MIDDLEUP : MOUSEEVENTF_MIDDLEDOWN; break;
+            default:
+                in.mi.dwFlags = up ? MOUSEEVENTF_XUP : MOUSEEVENTF_XDOWN;
+                in.mi.mouseData = vk == VK_XBUTTON1 ? XBUTTON1 : XBUTTON2;
+        }
+    } else {
+        UINT scan = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC_EX);
+        in.type = INPUT_KEYBOARD;
+        in.ki.wScan = static_cast<WORD>(scan & 0xFF);
+        in.ki.dwFlags = KEYEVENTF_SCANCODE | ((scan >> 8) == 0xE0 ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0);
+    }
+    input::Send(in);
+}
+
+// One key press at a time: down now, up after `hold` seconds (released by OnTick).
+int g_pressVk = 0;
+double g_pressUp = 0;
+
+void Press(int vk, double hold, double now) {
+    SendVk(vk, false);
+    g_pressVk = vk;
+    g_pressUp = now + hold;
+}
+
+bool Pressing() { return g_pressVk != 0; }
+
+// ---- the check
+enum class Step {
+    WaitGameplay,
+    Mount, WaitMounted, Settle,
+    HorseControl, HorseRefill, HorseDashes, HorseHold, HorseCheck,
+    Dismount, WaitDismount, Done
+};
+Step g_step = Step::WaitGameplay;
+double g_t = 0;  // time the current step (or its current action) started
+int g_i = 0;     // index within the step
+timing::Sustain g_steady;
+int g_mountKey = 0;
+bool g_mounted = false;  // the test summoned Despair (dismiss him at the end)
+
+// Horse part.
+ct::HorseDash g_h0{};  // hook counters at the start of the current phase
+int g_controlBefore = -1, g_controlAfter = -1, g_controlTaken = 0;
+int g_cheatStart = -1;
+
+void Go(Step s, double now) {
+    g_step = s;
+    g_t = now;
+    g_i = 0;
+}
+
+void Result(const char* part, const char* verdict, const char* why) {
+    logger::Info("CheatTest: {} RESULT {} {}", part, verdict, why);
+}
+
+Step AfterHorse() { return Step::Dismount; }
+
+void OnTick() {
+    if (g_step == Step::Done) return;
+    double now = timing::Seconds();
+    if (g_pressVk && now >= g_pressUp) {
+        SendVk(g_pressVk, true);
+        g_pressVk = 0;
+    }
+    if (Pressing()) return;
+    bool riding = gs::Riding();
+    switch (g_step) {
+        case Step::WaitGameplay:
+            if (!g_steady.Update(fixes::gamestate::InGameplay() && gs::Owner(), now, 30, 2.0)) return;
+            g_mountKey = fixes::keybinds::BoundKey(kCmdMount);
+            if (!g_dashKey) g_dashKey = fixes::keybinds::BoundKey(kCmdBlock);
+            logger::Info("CheatTest: in gameplay; keys (VK): mount {:#x}, dash {:#x}; riding {}", g_mountKey, g_dashKey,
+                         riding ? 1 : 0);
+            if (!g_runHorse) return Go(AfterHorse(), now);
+            if (!ct::Horse().installed) {
+                Result("horse", "FAIL", "horse stamina hooks not installed");
+                return Go(AfterHorse(), now);
+            }
+            if (riding) return Go(Step::Settle, now);
+            if (!g_mountKey || !g_dashKey) {
+                Result("horse", "SKIP", "no key bound to Mount or to the dash (GAMEPLAY_BLOCK)");
+                return Go(AfterHorse(), now);
+            }
+            Press(g_mountKey, 0.1, now);
+            g_mounted = true;
+            return Go(Step::WaitMounted, now);
+        case Step::WaitMounted:
+            if (riding) return Go(Step::Settle, now);
+            if (now - g_t > 10.0) {
+                g_mounted = false;
+                Result("horse", "SKIP", "Despair did not come (summon not allowed here? needs outdoors, no fight)");
+                return Go(AfterHorse(), now);
+            }
+            return;
+        case Step::Settle:  // mount animation
+            if (now - g_t < 3.0) return;
+            if (!riding) {
+                Result("horse", "SKIP", "not riding any more");
+                return Go(AfterHorse(), now);
+            }
+            ct::ForceHorseStamina(false);
+            g_h0 = ct::Horse();
+            Press(g_dashKey, 0.1, now);
+            return Go(Step::HorseControl, now);
+        case Step::HorseControl: {  // one dash with the cheat off (the ini value still applies)
+            if (now - g_t < 1.5) return;
+            ct::HorseDash h = ct::Horse();
+            g_controlTaken = h.taken - g_h0.taken;
+            if (g_controlTaken <= 0) {
+                char why[160];
+                std::snprintf(why, sizeof why, "no dash seen after pressing VK %#x (wrong dash key? set dashkey=0x.. in the "
+                              "flag file)", g_dashKey);
+                Result("horse", "FAIL", why);
+                return Go(AfterHorse(), now);
+            }
+            g_controlBefore = h.pipsBefore;
+            g_controlAfter = ct::HorsePips(h.horse);
+            logger::Info("CheatTest: horse control dash (cheat off{}): pips {} -> {}", h.kept > g_h0.kept ? ", but on in the ini" : "",
+                         g_controlBefore, g_controlAfter);
+            return Go(Step::HorseRefill, now);
+        }
+        case Step::HorseRefill: {  // let the meter recharge so the cheat phase starts full
+            int pips = ct::HorsePips(ct::Horse().horse);
+            if (pips < g_controlBefore && now - g_t < 12.0) return;
+            g_cheatStart = pips;
+            logger::Info("CheatTest: horse meter at {} after {:.1f} s; cheat on, 5 dashes and a 3 s held dash", pips, now - g_t);
+            ct::ForceHorseStamina(true);
+            g_h0 = ct::Horse();
+            return Go(Step::HorseDashes, now);
+        }
+        case Step::HorseDashes:
+            if (g_i > 0 && now - g_t < 1.2) return;
+            if (g_i == 5) return Go(Step::HorseHold, now);
+            Press(g_dashKey, 0.1, now);
+            ++g_i;
+            g_t = now;
+            return;
+        case Step::HorseHold:
+            if (g_i == 0) {
+                Press(g_dashKey, 3.0, now);
+                g_i = 1;
+                return;
+            }
+            return Go(Step::HorseCheck, now);
+        case Step::HorseCheck: {
+            if (now - g_t < 1.0) return;
+            ct::HorseDash h = ct::Horse();
+            int taken = h.taken - g_h0.taken, kept = h.kept - g_h0.kept, pips = ct::HorsePips(h.horse);
+            ct::ForceHorseStamina(false);
+            bool controlOk = g_controlAfter == g_controlBefore - 1;
+            bool pass = taken >= 3 && kept == taken && pips >= g_cheatStart && g_cheatStart > 0;
+            char why[256];
+            std::snprintf(why, sizeof why,
+                          "control dash pips %d -> %d (%s); cheat on: %d pips taken by the game, %d kept, meter %d -> %d",
+                          g_controlBefore, g_controlAfter, controlOk ? "lost one, as without the cheat" : "UNEXPECTED",
+                          taken, kept, g_cheatStart, pips);
+            Result("horse", pass ? "PASS" : "FAIL", why);
+            return Go(AfterHorse(), now);
+        }
+        case Step::Dismount:
+            if (!g_mounted || !riding) {
+                g_step = Step::Done;
+                logger::Info("CheatTest: done");
+                return;
+            }
+            Press(g_mountKey, 0.1, now);
+            return Go(Step::WaitDismount, now);
+        case Step::WaitDismount:
+            if (riding && now - g_t < 6.0) return;
+            logger::Info("CheatTest: done ({})", riding ? "still riding" : "dismounted");
+            g_step = Step::Done;
+            return;
+        case Step::Done:
+            return;
+    }
+}
+}  // namespace
+
+void Install(const std::wstring& gameDir) {
+    std::wstring flag = gameDir + L"DS2Fix_cheattest";
+    if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    char buf[256]{};
+    if (FILE* f = _wfopen(flag.c_str(), L"rb")) {
+        size_t n = std::fread(buf, 1, sizeof buf - 1, f);
+        buf[n] = 0;
+        std::fclose(f);
+    }
+    DeleteFileW(flag.c_str());
+    // Part names in the flag file pick the parts; none named = all of them.
+    bool any = std::strstr(buf, "horse");
+    if (any) g_runHorse = std::strstr(buf, "horse") != nullptr;
+    if (const char* s = std::strstr(buf, "dashkey=")) g_dashKey = static_cast<int>(std::strtol(s + 8, nullptr, 0));
+    fixes::framelimiter::AddTickListener(&OnTick);
+    logger::Info("CheatTest: probe on (parts: horse {})", g_runHorse ? "yes" : "no");
+}
+}  // namespace cheattest
