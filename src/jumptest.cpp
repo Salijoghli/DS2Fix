@@ -7,10 +7,12 @@
 #include "jumptest.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <string>
 
 #include "fixes/camera.h"
@@ -34,6 +36,8 @@ constexpr double kPress = 0.08, kSettle = 1.0, kSecondJump = 0.3, kFirstAttack =
 constexpr int kAttacks = 6;
 constexpr float kMinGain = 10.0f;  // the hold must keep the look-at at least this much lower than the game does
 constexpr float kBackOnDeath = 20.0f;
+constexpr float kSteady = 3.0f;    // held rounds: the look-at may rise at most this much above take-off while held
+constexpr float kAirMargin = 95.0f;  // the game's air rule follows past this rise (CameraAirTiltUpOffset default)
 
 int g_pairs = 2;
 int g_jumpKey = 0, g_attackKey = 0;
@@ -112,12 +116,18 @@ void LogRound(int round, const cam::AerialStats& s, bool follow) {
                  "(relative to the start); at the end look-at {:+.0f} vs focus {:+.0f}, camera {:+.0f}",
                  s.focusMin - s.focus0, s.focusMax - s.focus0, s.lookMin - s.look0, s.lookMax - s.look0,
                  s.camMin - s.cam0, s.camMax - s.cam0, s.lookEnd - s.look0, s.focusEnd - s.focus0, s.camEnd - s.cam0);
+    logger::Info("JumpTest:   Death's max rise {:+.0f} over the round{}", s.focusMax - s.focus0,
+                 s.holdFrames ? std::format(", {:+.0f} above take-off while held; look-at {:+.0f} above take-off while "
+                                            "held",
+                                            s.holdFocusMax - s.holdLook0, s.holdLookMax - s.holdLook0)
+                              : std::string());
 }
 
 void Verdict() {
     int rounds = 2 * g_pairs;
     float riseFollow = 0, riseHeld = 0;
     int nFollow = 0, nHeld = 0;
+    float maxHeldDeathRise = 0, maxHeldLookRise = 0;
     std::string problems;
     for (int i = 0; i < rounds; ++i) {
         const auto& r = g_results[i];
@@ -146,6 +156,15 @@ void Verdict() {
                           i + 1, r.s.lookEnd - r.s.look0, r.s.focusEnd - r.s.focus0);
             problems += buf;
         }
+        if (!r.follow && r.s.holdFrames && r.s.holdLookMax - r.s.holdLook0 > kSteady) {
+            std::snprintf(buf, sizeof buf, "; round %d: look-at rose %+.0f above take-off while held (Death %+.0f)",
+                          i + 1, r.s.holdLookMax - r.s.holdLook0, r.s.holdFocusMax - r.s.holdLook0);
+            problems += buf;
+        }
+        if (!r.follow && r.s.holdFrames) {
+            maxHeldDeathRise = std::max(maxHeldDeathRise, r.s.holdFocusMax - r.s.holdLook0);
+            maxHeldLookRise = std::max(maxHeldLookRise, r.s.holdLookMax - r.s.holdLook0);
+        }
         float rise = r.s.lookMax - r.s.look0;
         if (r.follow) {
             riseFollow += rise;
@@ -157,9 +176,13 @@ void Verdict() {
     }
     if (nFollow) riseFollow /= nFollow;
     if (nHeld) riseHeld /= nHeld;
-    char sum[200];
-    std::snprintf(sum, sizeof sum, "look-at rise: camera follows %.0f, height held %.0f (average of %d / %d rounds)",
-                  riseFollow, riseHeld, nFollow, nHeld);
+    char sum[320];
+    std::snprintf(sum, sizeof sum,
+                  "look-at rise: camera follows %.0f, height held %.0f (average of %d / %d rounds); while held Death "
+                  "rose up to %+.0f above take-off, the look-at %+.0f%s",
+                  riseFollow, riseHeld, nFollow, nHeld, maxHeldDeathRise, maxHeldLookRise,
+                  maxHeldDeathRise > kAirMargin ? " (past the game's 95-unit air margin)"
+                                                : " (Death never passed the 95-unit air margin: that case not covered)");
     if (problems.empty() && nFollow && nHeld && riseFollow - riseHeld < kMinGain) {
         if (riseFollow < kMinGain)
             return Finish("SKIP", std::string(sum) + "; the game's camera hardly rose either (combo stayed low?)");

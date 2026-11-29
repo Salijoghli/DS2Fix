@@ -9,8 +9,11 @@
 // the start), how many frames the focus character was in an AirAttack move state / held, and every move state Death
 // went through (name, flags, frames). Afterwards the ini value is restored and "JumpTest: RESULT PASS|FAIL|SKIP"
 // is logged: PASS needs an aerial attack seen in every round, the hold active in the held rounds, the look-at rising
-// at least 10 units less with the hold than without it, and the camera back on Death (look-at within 20 units of
-// the focus) at the end of every round.
+// at least 10 units less with the hold than without it, the look-at staying within 3 units of its take-off height
+// while held (whatever Death's rise; the result says whether Death passed the game's 95-unit air margin, the case
+// the first version missed), and the camera back on Death (look-at within 20 units of the focus) at the end of
+// every round. Each round also logs Death's max rise and, for held rounds, his and the look-at's rise above
+// take-off while held.
 // Needs: Death standing on open, flat ground with headroom (no ledge, water or enemies close by), and the game
 // window in the foreground. Jump and Primary Attack are pressed with their gameplay bindings from the input map
 // (keyboard key or mouse button; Primary Attack is the left mouse button by default). Flag file content:

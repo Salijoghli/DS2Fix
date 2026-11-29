@@ -44,12 +44,14 @@
 //           CameraAirTiltUpOffset above or CameraAirTiltDownOffset below it. Fall states turn the spring off in their
 //           camera descs (ForceLookatHeightAdjust 0; "Jump - Double" tunes the air rule's margin), while the aerial
 //           attack states keep it (and a shorter smooth time), which is why the camera rides up and down with an air
-//           combo. With AerialFollow off, while the
-//           focus character's move state is an AirAttack one (CharMoveStateDesc flag), and after that until Death
-//           leaves the in-air states (lands, grabs a ledge or a wall), the height step is sent to the game's own air
-//           rule: the camera keeps its height like in a plain jump, still follows a fall or a rise past the margin,
-//           and after landing the game's spring eases it back (its velocity is zeroed while held, so no kick). Other
-//           camera states (wall climb, Deathgrip, aim, rails, cinematics) never run this step.
+//           combo. With AerialFollow off, while the focus character's move state is an AirAttack one
+//           (CharMoveStateDesc flag), and after that until Death leaves the in-air states (lands, grabs a ledge or a
+//           wall) or the camera state changes, the game's height step is skipped and DS2Fix sets the look-at height:
+//           it stays at the height it had when the hold started (take-off), however high the combo goes (the air
+//           rule's 95-unit follow is skipped too), and only goes down with Death when his focus point drops below
+//           it (a fall, however far). After the hold the game's spring eases it back (its velocity is zeroed while
+//           held, so no kick). Other camera states (wall climb, Deathgrip, aim, rails, cinematics) never run this
+//           step.
 //
 // All hooks are installed always and pass through at the defaults, so the menu can change everything live.
 
@@ -408,8 +410,9 @@ void OnAutoCenterWallClimb(safetyhook::Context& ctx) {  // rbx = WallClimbCamera
 // ---- Aerial attacks (game thread: both hooks run inside the platform camera's update)
 constexpr uint16_t kMoveInAir = 0x1, kMoveAirAttack = 0x800;  // CharMoveStateDesc +0xD0: InAir, AirAttack
 constexpr uint64_t kCharMoveStateHash = gearlist::NameHash("CharacterMoveState");
-uintptr_t g_aerialSkip = 0;    // the height step's air branch
-uintptr_t g_holdState = 0;     // state whose next height step goes to the air branch (set per update, used once)
+uintptr_t g_aerialSkip = 0;    // the height step's end (all its branches skipped)
+uintptr_t g_holdState = 0;     // state whose next height step is replaced (set per update, used once)
+float g_holdHeight = 0;        // look-at height kept by the hold (take-off height, lowered only by a fall)
 uintptr_t g_holdOwner = 0;     // state the hold below belongs to
 bool g_holding = false;        // aerial attack seen and Death still in the air
 uintptr_t g_moveVt = 0;        // vtable of the last move state checked ...
@@ -527,7 +530,14 @@ void Record(uintptr_t state, bool attack, bool hold) {
     s.focusEnd = focus;
     s.lookEnd = look;
     if (attack) ++s.attackFrames;
-    if (hold) ++s.holdFrames;
+    if (hold) {
+        if (s.holdFrames++ == 0) {
+            s.holdLook0 = s.holdLookMax = look;
+            s.holdFocus0 = s.holdFocusMax = focus;
+        }
+        s.holdLookMax = std::max(s.holdLookMax, look);
+        s.holdFocusMax = std::max(s.holdFocusMax, focus);
+    }
 }
 
 void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, rsi = focus character
@@ -544,6 +554,7 @@ void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, r
     if (state != g_holdOwner) g_holding = false;
     g_holdOwner = state;
     bool hold = !follow && (attack || (g_holding && (flags & kMoveInAir)));
+    if (hold && !g_holding) g_holdHeight = Height(state, state + 0x150);  // take-off: last frame's look-at
     if (g_recording && hold != g_holding)
         logger::Info("Camera: aerial hold {} (move state flags {:#06x}, look-at {:.0f}, focus {:.0f})",
                      hold ? "starts" : "ends", flags, Height(state, state + 0x150), Height(state, state + 0x140));
@@ -558,14 +569,23 @@ void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, r
 void OnAerialHold(safetyhook::Context& ctx) {  // rbx = PlatformCameraState
     if (!g_holdState || ctx.rbx != g_holdState || !g_aerialSkip) return;
     g_holdState = 0;
-    *reinterpret_cast<float*>(ctx.rbx + 0x1C8) = 0.0f;  // spring velocity: start from rest after landing
+    uintptr_t state = ctx.rbx;
+    uintptr_t cam = Read<uintptr_t>(state + 0x38);
+    if (!cam) return;  // no up axis: leave this frame to the game
+    // The update already put last frame's look-at height into +0x150 (horizontally on the focus). Keep the take-off
+    // height; follow Death down only when his focus point drops below it.
+    float focus = Height(state, state + 0x140);
+    g_holdHeight = std::min(g_holdHeight, focus);
+    float delta = g_holdHeight - Height(state, state + 0x150);
+    const float* up = reinterpret_cast<const float*>(cam + 0x50);
+    auto* look = reinterpret_cast<float*>(state + 0x150);
+    for (int i = 0; i < 3; ++i) look[i] += up[i] * delta;
+    *reinterpret_cast<float*>(state + 0x1C8) = 0.0f;  // spring velocity: start from rest after landing
     if (g_recording) ++g_stats.heldSteps;
-    if (!g_logAerial.exchange(true)) {
-        uintptr_t desc = Read<uintptr_t>(ctx.rbx + 0x40);
-        logger::Info("Camera: aerial attack camera height held (Death may rise {:.0f} / drop {:.0f} before it "
-                     "follows)",
-                     desc ? Read<float>(desc + 0x50) : NAN, desc ? Read<float>(desc + 0x54) : NAN);
-    }
+    if (!g_logAerial.exchange(true))
+        logger::Info("Camera: aerial attack camera height held at {:.0f} (Death at {:.0f}; follows only a drop below "
+                     "it)",
+                     g_holdHeight, focus);
     ctx.rip = g_aerialSkip;
 }
 
