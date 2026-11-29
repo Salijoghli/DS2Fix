@@ -84,6 +84,7 @@ add_library(DS2Fix SHARED
     src/fixes/cheats.cpp
     src/fixes/foundry.cpp
     src/fixes/arena.cpp
+    src/fixes/bloodless.cpp
     src/fixes/inventory.cpp
     src/fixes/cutsceneskip.cpp
     src/fixes/randomizer.cpp

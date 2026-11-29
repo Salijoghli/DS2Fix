@@ -10,6 +10,7 @@
 #include "fixes/appearance.h"
 #include "fixes/appearancemenu.h"
 #include "fixes/arena.h"
+#include "fixes/bloodless.h"
 #include "fixes/randomizer.h"
 #include "fixes/background.h"
 #include "fixes/borderless.h"
@@ -86,6 +87,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::cheats::Install();
     fixes::foundry::Install();
     fixes::arena::Install();
+    fixes::bloodless::Install();  // before itemhelp: resolves the item list entry pattern before that is hooked
     fixes::inventory::Install();
     fixes::cutsceneskip::Install();
     fixes::randomizer::Install();  // after arena: shares its encounter spawn step hook
