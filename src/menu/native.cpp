@@ -1,4 +1,4 @@
-// "Mod Settings" entry in the game's own pause menu. Choosing it opens the game's own Options screen
+// "Mod Settings" entries in the game's own pause menu and title menu. Choosing one opens the game's own Options screen
 // as the Mod Settings page (menu/modpage.cpp): DS2Fix hands the game its own Options choice and the page takes over
 // the Options movie as it opens. Without an Options row in the menu (pause menu test modes) the F2 menu opens on top
 // instead; closing that (Esc, F2, pad B) returns to the pause menu.
@@ -46,6 +46,15 @@
 // "returnTrue") is kept from the game, which would quit, and runs the reload; No / Back go to the game, which shows
 // the pause menu again (with the Restart row highlighted). The row is left out when the game offers only Resume and
 // Quit (cutscene / dialogue), during a loading screen and when there is no player (main menu).
+//
+// The title menu (movie ui_dlc/DLC_MainMenu, docs/native-mod-menu.md section 7) builds its rows in ActionScript:
+// OnPageStart pushes {label, action} objects into _root.g_MainMenuDataProvider (Continue, Options, Credits,
+// Additional Campaigns, Exit to Desktop) and gives it to the list m_PageMC.m_MainMenu.m_Menu.m_List; a click sends
+// "A parent handleMenuAction (action)". At the movie's first "A parent getDLCStatus" (OnPageLoop, the list is filled)
+// DS2Fix adds a row before Exit to Desktop. Its item is an empty movie clip with label "Mod Settings" and action
+// "ds2fix_settings" (any object with those two members works, and createEmptyMovieClip makes one without a way to
+// create plain objects from C++). The list has five row clips (m_Item1..5), so a sixth is duplicated as in the pause
+// menu. handleMenuAction "ds2fix_settings" is kept from the game, which gets handleMenuAction "options" instead.
 
 #include "menu/native.h"
 
@@ -80,6 +89,7 @@ constexpr const char* kRestartTitle = "Restart from checkpoint";
 constexpr const char* kRestartDesc = "Reload the last checkpoint? Progress since then will be lost.";
 constexpr const char* kQuitText = "$UI.PauseMenu.Quit";
 constexpr const char* kOptionsText = "$UI.PauseMenu.Options";
+constexpr const char* kTitleAction = "ds2fix_settings";  // the title menu row's action
 constexpr const char* kQuitHeader = "$UI.QuitGame.Header";  // the game's Quit confirmation (genericpopup) texts
 constexpr const char* kQuitDesc = "$UI.QuitGame.Confirmation";
 // Row clips the list gets at most (the vanilla five, Mod Settings and Restart); FitFrame sizes the frame for any count.
@@ -101,6 +111,7 @@ void* g_popupRoot = nullptr;  // that confirmation's movie (genericpopup), once 
 bool g_backFromConfirm = false;  // No / Back in it: highlight the Restart row when the pause menu comes back
 bool g_testRestart = false;   // test mode "restart": Restart row and Yes are preselected
 bool g_testModSettings = false;  // test mode "modsettings": Mod Settings row preselected (pause and title menu)
+bool g_titleTestDone = false;    // the title menu row was preselected once
 bool g_quiet = false;         // our own selection changes: don't report them to the game
 void* g_fittedRoot = nullptr; // the movie whose frame we resized
 std::wstring g_testFlag;      // test mode (developer): the flag file DS2Fix_pausetest, read at every pause menu
@@ -522,9 +533,10 @@ std::string TestMode() {
 // Test mode (flag file DS2Fix_pausetest, read each time the pause menu opens): "3" keeps only Resume and Quit (as in a
 // cutscene), "4" Resume, Options and Quit, "raw" leaves the game's menu as it is (no Mod Settings, frame untouched),
 // "restart" is the normal menu with the Restart row highlighted and Yes preselected in its confirmation (so Space,
-// Space restarts; tools/restarttest.ps1), "modsettings" the normal menu with Mod Settings highlighted (the page then
-// runs its test steps); anything else is the normal
-// menu. The game's indices aren't mapped for the dropped rows: only Back works properly. Returns false for "raw".
+// Space restarts; tools/restarttest.ps1), "modsettings" the normal menu with Mod Settings highlighted (and the title
+// menu's Mod Settings row once; the page then runs its test steps, tools/modmenutest.ps1); anything else is the
+// normal menu. The game's indices aren't mapped for the dropped rows: only Back works properly. Returns false for
+// "raw".
 bool ApplyTestRows() {
     std::string mode = TestMode();
     g_testRestart = mode == "restart";
@@ -696,12 +708,84 @@ bool OnConfirmExternal(void* root, const char* fn) {
     return false;
 }
 
+// ---- Title menu entry (see the top of the file)
+bool IsObject(const gfx::Value& v) {
+    unsigned t = v.type & 0x8F;
+    return t >= 8 && t <= 11;
+}
+
+void OnTitleMenu(void* root) {
+    const std::string menuPath = "_root.m_PageMC.m_MainMenu.m_Menu";
+    gfx::Value v;
+    bool ok = gfx::GetValue(root, (menuPath + ".m_List").c_str(), v) && IsObject(v);
+    gfx::ReleaseValue(v);
+    double added = 0;
+    if (!ok || (gfx::GetNumber(root, "_root.ds2fixMenuAdded", added) && added != 0)) return;
+    gfx::SetNumber(root, "_root.ds2fixMenuAdded", 1);
+    Call(root, "_root.createEmptyMovieClip", {gfx::Value::String("ds2fixMenuItem"), gfx::Value::Number(16000)});
+    gfx::SetString(root, "_root.ds2fixMenuItem.label", kLabel);
+    gfx::SetString(root, "_root.ds2fixMenuItem.action", kTitleAction);
+    gfx::Value item, last;
+    if (!gfx::GetValue(root, "_root.ds2fixMenuItem", item) || !IsObject(item)) {
+        gfx::ReleaseValue(item);
+        logger::Write("Native menu: title menu row NOT added (no item)");
+        return;
+    }
+    // Before Exit to Desktop, the last row on PC.
+    std::string lastAction;
+    bool popped = gfx::InvokeResult(root, "_root.g_MainMenuDataProvider.pop", nullptr, 0, last) && IsObject(last);
+    if (popped && gfx::SetValue(root, "_root.ds2fixLastItem", last))
+        gfx::GetString(root, "_root.ds2fixLastItem.action", lastAction);
+    bool beforeLast = popped && lastAction == "exitdesktop";
+    if (popped && !beforeLast) gfx::Invoke(root, "_root.g_MainMenuDataProvider.push", &last, 1);
+    gfx::Invoke(root, "_root.g_MainMenuDataProvider.push", &item, 1);
+    if (beforeLast) gfx::Invoke(root, "_root.g_MainMenuDataProvider.push", &last, 1);
+    gfx::ReleaseValue(item);
+    gfx::ReleaseValue(last);
+    double len = 0;
+    gfx::GetNumber(root, "_root.g_MainMenuDataProvider.length", len);
+    int count = static_cast<int>(len);
+    int row = beforeLast ? count - 2 : count - 1;
+    int rows = gfx::EnsureListRows(root, menuPath, "m_Item", menuPath + ".m_List", count, 7);
+    for (int i = 1; i <= count; ++i)
+        gfx::SetBool(root, (menuPath + ".m_Item" + std::to_string(i) + "._visible").c_str(), true);
+    Call(root, (menuPath + ".m_List.invalidateData").c_str(), {});
+    double y = 0;
+    gfx::GetNumber(root, (menuPath + ".m_Item" + std::to_string(count) + "._y").c_str(), y);
+    std::string clips = rows < 0    ? std::string("row clips NOT found, the list scrolls")
+                        : rows > 0 ? std::format("{} row clip(s) added", rows)
+                                   : std::string("enough row clips");
+    logger::Info("Native menu: added '{}' to the title menu (row {} of {}{}; {}; last row clip at y {:.0f})", kLabel,
+                 row + 1, count, beforeLast ? ", before Exit to Desktop" : "", clips, y);
+    if (TestMode() == "modsettings" && !g_titleTestDone) {
+        g_titleTestDone = true;
+        menu::modpage::SetTest(true);
+        gfx::SetNumber(root, (menuPath + ".m_List.selectedIndex").c_str(), row);
+        logger::Info("Native menu TEST: title menu row '{}' preselected", kLabel);
+    }
+}
+
 // The movies' calls to the game (game thread).
 bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
     if (std::strcmp(method, "A") != 0 || n < 2) return false;
     const char* target = a[0].Str();
     const char* fn = a[1].Str();
     if (!target || !fn || std::strcmp(target, "parent") != 0) return false;
+    if (std::strcmp(fn, "getDLCStatus") == 0) {
+        OnTitleMenu(root);
+        return false;
+    }
+    if (std::strcmp(fn, "handleMenuAction") == 0) {
+        const char* action = n >= 3 ? a[2].Str() : nullptr;
+        if (!action || std::strcmp(action, kTitleAction) != 0) return false;
+        logger::Info("Native menu: title menu '{}' chosen, opening the game's Options screen as the Mod Settings page",
+                     kLabel);
+        menu::modpage::Request("title menu");
+        gfx::Value options[3] = {gfx::Value::String("parent"), gfx::Value::String("handleMenuAction"),
+                                 gfx::Value::String("options")};
+        if (!gfx::CallGame("A", options, 3)) logger::Write("Native menu: the title menu's Options could not be called");
+        return true;
+    }
     if (g_confirm) return OnConfirmExternal(root, fn);
     if (root != g_pauseRoot || g_insertAt < 0) return false;
     // Back while the settings are open, or from the Esc / B that closed them, must not close the pause menu.
