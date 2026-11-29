@@ -39,6 +39,19 @@
 //           or below Death (seen in the Z2_MD3 room 10 shaft, where an influence region also pins the distance to
 //           300 / 300): that is the game with its own option off, not a DS2Fix setting. The option's state and the
 //           game's distance (desc or area override) are logged when they change, for such reports.
+// Moving    Fix for that drift (always on, independent of the option and of every camera setting): while Death
+// platforms stands on a game object that moves up or down (a lift), the on-foot camera rides along. The character
+//           physics component records its ground object each physics step (kCamGroundObject: the object under
+//           Death's feet, cleared every step; static level geometry has none, so stairs and slopes never count, and
+//           in the air there is none). Each platform camera frame (in the follow hook, before the follow step and
+//           the distance clamp) the object's height change since the last frame (its position getter, vtbl[0x70])
+//           is added to the camera position, and in the aerial hook to the look-at point: the clamp, collision and
+//           the look-at spring then see everything where it was relative to Death, so height and pitch stay as
+//           before the ride. The platform's own motion is the step, so starting and stopping are as smooth as the
+//           lift. A ride starts after 2 frames of movement and ends when Death steps off or jumps (no ground object
+//           for 3 frames), stands on another object, or the platform stood still for 0.5 s; both are logged
+//           ("Camera: moving platform ride ..."). Rail cameras and cinematics don't run the platform camera, so
+//           nothing is carried there. The height / side offset and FOV apply on top as always.
 // Aim       TargetCameraState (aiming Redemption, Deathgrip, ...) eases its side / up offset, distance and FOV toward
 //           its desc values in one function. Around that call the desc values are replaced by a blend between the
 //           on-foot camera (last seen platform distance and FOV, no side offset) and the aim values, by strength
@@ -100,6 +113,7 @@ std::atomic<float> g_distance{1.0f}, g_height{0.0f}, g_side{0.0f}, g_aimStrength
 std::atomic<bool> g_aimChange{true}, g_aerialFollow{true};
 
 SafetyHookInline g_maxHook, g_minHook, g_aimHook, g_matrixHook;
+SafetyHookMid g_groundHook;
 SafetyHookMid g_wallMaxHook, g_wallMinHook, g_aimHeightHook, g_shakeHook, g_npcHook, g_followHook, g_rotateHook,
     g_wallCenterHook, g_aerialUpdateHook, g_aerialHoldHook;
 
@@ -519,7 +533,118 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
 // ---- Auto-centering
 int g_autoCenterLogged = -1;  // game thread: the game's Camera Autocenter option as last logged
 
-void OnAutoCenterFollow(safetyhook::Context& ctx) {  // rbx = Options
+// ---- Moving platform ride (game thread; see the header)
+std::atomic<uintptr_t> g_rideChr{0};      // the platform camera's focus character (Death), from the follow hook
+std::atomic<uintptr_t> g_groundObj{0};    // ... its ground object as last recorded by the contact handler
+std::atomic<uint64_t> g_groundFrame{0};   // framelimiter frame of that record
+uintptr_t g_rideObj = 0;                  // ground object followed (last frame)
+float g_rideObjZ = NAN;                   // ... its height last frame
+int g_moveFrames = 0;                     // consecutive frames it moved
+double g_lastMoveAt = 0;                  // when it last moved (s)
+bool g_riding = false;
+double g_rideStart = 0;
+float g_rideTotal = 0;                    // height the camera was carried this ride
+unsigned g_rideFrames = 0;
+float g_rideDz = 0;                       // this frame's carry, for the look-at (OnAerialUpdate)
+uintptr_t g_rideDzState = 0;
+uint64_t g_rideDzFrame = 0;
+std::atomic<bool> g_ridingPub{false};
+std::atomic<unsigned> g_rides{0};
+std::atomic<float> g_rideTotalPub{0.0f};
+constexpr int kRideConfirmFrames = 2;     // moving this many frames in a row before the camera rides along
+constexpr double kRideStopAfter = 0.5;    // ride over after the platform stood still this long (s)
+constexpr float kRideMinStep = 0.005f, kRideMaxStep = 100.0f;  // per-frame height change: noise / teleport bounds
+
+void OnGroundObject(safetyhook::Context& ctx) {  // rsi = physics component (character at +0x130), rdi = object
+    uintptr_t chr = g_rideChr.load(std::memory_order_relaxed);
+    if (!chr || !ctx.rdi || Read<uintptr_t>(ctx.rsi + 0x130) != chr) return;
+    g_groundObj.store(ctx.rdi, std::memory_order_relaxed);
+    g_groundFrame.store(framelimiter::Frame(), std::memory_order_relaxed);
+}
+
+// The object's world position (its vtbl[0x70] position getter, as the camera states call it on actors). SEH: the
+// pointer comes from a contact a frame or two ago.
+bool ObjectZ(uintptr_t obj, float* z) {
+    __try {
+        using PosFn = const float*(__fastcall*)(void*, float*);
+        float tmp[4];
+        const float* p = reinterpret_cast<PosFn>((*reinterpret_cast<void***>(obj))[0x70 / 8])(
+            reinterpret_cast<void*>(obj), tmp);
+        if (!p || !std::isfinite(p[2])) return false;
+        *z = p[2];
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void ObjectClassName(uintptr_t obj, char* out, size_t size) {
+    out[0] = 0;
+    __try {
+        void* cls = ClassOf(obj);
+        const uint64_t* n = cls ? reinterpret_cast<GetNameFn>((*reinterpret_cast<void***>(cls))[2])(cls) : nullptr;
+        const char* s = n ? itemhelp::NameString(n) : nullptr;
+        std::snprintf(out, size, "%s", s && *s ? s : "?");
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        std::snprintf(out, size, "?");
+    }
+}
+
+void EndRide(const char* why) {
+    if (!g_riding) return;
+    g_riding = false;
+    g_ridingPub.store(false, std::memory_order_relaxed);
+    logger::Info("Camera: moving platform ride ended ({}) after {:.1f} s: camera carried {:+.0f} units over {} frames",
+                 why, timing::Seconds() - g_rideStart, g_rideTotal, g_rideFrames);
+}
+
+// Each platform camera frame, before the follow step and the distance clamp: while Death's ground object moves up or
+// down, the camera position moves with it by the same amount, so the clamp and everything after it see the camera
+// where it was relative to Death (height and pitch kept); the look-at gets the same step in OnAerialUpdate.
+void RideStep(uintptr_t state, uintptr_t chr, float* m) {
+    g_rideChr.store(chr, std::memory_order_relaxed);
+    uint64_t frame = framelimiter::Frame();
+    uintptr_t obj = g_groundObj.load(std::memory_order_relaxed);
+    bool fresh = obj && frame - g_groundFrame.load(std::memory_order_relaxed) <= 3;
+    float z = 0;
+    bool have = fresh && ObjectZ(obj, &z);
+    float dz = 0;
+    if (have && obj == g_rideObj && !std::isnan(g_rideObjZ)) dz = z - g_rideObjZ;
+    if (std::fabs(dz) > kRideMaxStep) dz = 0;  // teleported / respawned
+    bool changed = have && g_rideObj && obj != g_rideObj;
+    g_rideObj = have ? obj : 0;
+    g_rideObjZ = have ? z : NAN;
+    double now = timing::Seconds();
+    bool moving = std::fabs(dz) > kRideMinStep;
+    g_moveFrames = moving ? g_moveFrames + 1 : 0;
+    if (moving) g_lastMoveAt = now;
+    if (g_riding && (!have || changed)) EndRide(!have ? "stepped off or jumped" : "other ground object");
+    if (g_riding && now - g_lastMoveAt > kRideStopAfter) EndRide("platform stopped");
+    if (!g_riding && g_moveFrames >= kRideConfirmFrames) {
+        g_riding = true;
+        g_ridingPub.store(true, std::memory_order_relaxed);
+        g_rides.fetch_add(1, std::memory_order_relaxed);
+        g_rideStart = now;
+        g_rideTotal = 0;
+        g_rideFrames = 0;
+        char name[96];
+        ObjectClassName(obj, name, sizeof name);
+        logger::Info("Camera: moving platform ride: Death stands on a {} moving {} ({:.1f} units/frame); the on-foot "
+                     "camera rides along",
+                     name, dz > 0 ? "up" : "down", std::fabs(dz));
+    }
+    if (!g_riding || !moving || !m) return;
+    m[14] += dz;  // camera position (row 3) along world Z
+    g_rideTotal += dz;
+    ++g_rideFrames;
+    g_rideTotalPub.store(g_rideTotal, std::memory_order_relaxed);
+    g_rideDz = dz;
+    g_rideDzState = state;
+    g_rideDzFrame = frame;
+}
+
+void OnAutoCenterFollow(safetyhook::Context& ctx) {  // rbx = Options, rdi = state, rsi = character, r14 = matrix
+    RideStep(ctx.rdi, ctx.rsi, reinterpret_cast<float*>(ctx.r14));
     if (!ctx.rbx) return;
     g_options.store(ctx.rbx, std::memory_order_relaxed);
     int on = Read<uint8_t>(ctx.rbx + 0x39) != 0;
@@ -680,6 +805,12 @@ void Record(uintptr_t state, bool attack, bool hold) {
 }
 
 void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, rsi = focus character
+    // Moving platform ride: the look-at (+0x150, still last frame's height here) gets the camera's carry too, so the
+    // height step starts from where it was relative to Death.
+    if (g_rideDzFrame == framelimiter::Frame() && g_rideDzState == ctx.rdi) {
+        reinterpret_cast<float*>(ctx.rdi + 0x150)[2] += g_rideDz;
+        g_rideDzFrame = 0;
+    }
     bool follow = g_aerialFollow.load(std::memory_order_relaxed);
     if (follow && !g_recording) {
         g_holding = false;
@@ -832,6 +963,17 @@ void AerialRecord(bool on) {
 
 AerialStats AerialResult() { return g_stats; }
 
+RideState Ride() {
+    return {g_ridingPub.load(std::memory_order_relaxed), g_rides.load(std::memory_order_relaxed),
+            g_rideTotalPub.load(std::memory_order_relaxed)};
+}
+
+bool CameraAndFocusHeight(float& camZ, float& focusZ) {
+    camZ = g_lastCamZ.load(std::memory_order_relaxed);
+    focusZ = g_focus[2].load(std::memory_order_relaxed);
+    return !std::isnan(camZ) && !std::isnan(focusZ);
+}
+
 bool ScriptedCameraActive() {
     uint64_t seen = g_scriptedFrame.load(std::memory_order_relaxed);
     return seen && framelimiter::Frame() - seen <= 3 && g_scripted.load(std::memory_order_relaxed);
@@ -871,6 +1013,7 @@ void Install() {
     HookMid(patches::kCamAimHeight, g_aimHeightHook, OnAimHeight, "aim camera height");
     HookMid(patches::kCamShakeAdd, g_shakeHook, OnShakeAdd, "shake");
     HookMid(patches::kCamAutoCenterFollow, g_followHook, OnAutoCenterFollow, "auto-centering (follow)");
+    HookMid(patches::kCamGroundObject, g_groundHook, OnGroundObject, "moving platform (ground object)");
     HookMid(patches::kCamAutoCenterRotate, g_rotateHook, OnAutoCenterRotate, "auto-centering (recenter)");
     HookMid(patches::kCamAutoCenterWallClimb, g_wallCenterHook, OnAutoCenterWallClimb, "auto-centering (wall climb)");
     if (!g_isAName) {

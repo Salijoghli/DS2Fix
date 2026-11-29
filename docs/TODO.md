@@ -86,8 +86,11 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   camera's height drift comes from the game's Camera Autocenter option being off (sideways follow only, no tilt
   recentering; vertical moves only through the distance clamp, pinned to 300/300 by the room's influence region).
   Now logged: "Camera: the game's Camera Autocenter option is on/off" and "Camera: on-foot camera distance (game)
-  min..max (area override ...)". Open decision: should DS2Fix extend the option so the camera also rides along
-  vertically while Death stands on a moving platform?
+  min..max (area override ...)". User wants it fixed anyway (2026-11-29): work/camera-elevator now carries the
+  on-foot camera with Death's moving ground object (lift), always on. Needs the in-game check: flag file
+  DS2Fix_lifttest (optional "delay=<s>", "rides=<n>", "log"), ride the Z2_MD3 room 10 lift standing still; expect
+  "Camera: moving platform ride: Death stands on a ... moving up/down" then "... ride ended ..." and
+  "LiftTest: RESULT PASS" (camera-to-Death height within 6 units).
 - [ ] Controller test (gear buttons, menu scrolling, XInput, Steam Input in background); afterwards remove the
   controller gear-button settings. (2026-11-28)
 - [ ] Turned-in awareness for Lost Relics (Ostegoth) and Stonebites (Blackroot) collect buttons. Nice to have.
