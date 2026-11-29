@@ -86,6 +86,7 @@ add_library(DS2Fix SHARED
     src/fixes/foundry.cpp
     src/fixes/arena.cpp
     src/fixes/bloodless.cpp
+    src/fixes/rolleyball.cpp
     src/fixes/inventory.cpp
     src/fixes/cutsceneskip.cpp
     src/fixes/randomizer.cpp
@@ -108,6 +109,8 @@ add_library(DS2Fix SHARED
     src/cheattest.cpp
     src/arenatest.cpp
     src/bloodlesstest.cpp
+    src/balltest.cpp
+    src/climbtest.cpp
     src/randomizertest.cpp
     src/scalingtest.cpp
     src/appearancetest.cpp

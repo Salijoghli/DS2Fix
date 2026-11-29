@@ -7,6 +7,8 @@
 #include "appearancetest.h"
 #include "arenatest.h"
 #include "bloodlesstest.h"
+#include "balltest.h"
+#include "climbtest.h"
 #include "randomizertest.h"
 #include "scalingtest.h"
 #include "bgtest.h"
@@ -35,6 +37,7 @@
 #include "fixes/arena.h"
 #include "fixes/bloodless.h"
 #include "fixes/collectibles.h"
+#include "fixes/rolleyball.h"
 #include "fixes/randomizer.h"
 #include "fixes/background.h"
 #include "fixes/borderless.h"
@@ -113,6 +116,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::collectibles::Install();  // after waypoint, worldmap and cheats (player data)
     fixes::foundry::Install();
     fixes::arena::Install();
+    fixes::rolleyball::Install();
     fixes::bloodless::Install();  // before itemhelp: resolves the item list entry pattern before that is hooked
     fixes::inventory::Install();
     fixes::cutsceneskip::Install();
@@ -131,6 +135,8 @@ static DWORD WINAPI InitHooks(LPVOID) {
     lifttest::Install(g_dir);   // moving platform camera test; nothing without the flag file
     cheattest::Install(g_dir);  // cheats test; nothing without the flag file
     arenatest::Install(g_dir);  // arena stuck-enemy test; nothing without the flag file
+    climbtest::Install(g_dir);  // climbing frame-rate measurement; nothing (no hook) without the flag file
+    balltest::Install(g_dir);  // Drenchfort ball put-back check; nothing without the flag file
     bloodlesstest::Install(g_dir);  // Bloodless kill credit check; nothing without the flag file
     movetest::Install(g_dir);   // smooth keyboard movement test; nothing without the flag file
     sacrificetest::Install(g_dir);  // sacrifice carry-over test; nothing without the flag file

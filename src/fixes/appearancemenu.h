@@ -31,6 +31,14 @@ int ReadCatalog(CatalogEntry* out, int max, bool& catalog);
 int IconsLoaded(int tiles, int& checked);
 // Shows the slot's category (the movie's ShowItemInventory), as clicking its tab does.
 bool ShowSlot(int slot);
+// The inventory's category tabs in the movie's order (its m_CategoryListDataProvider): each entry's itemType ("overview",
+// "Gauntlet", ...; "" when an entry has none). Up to max; -1 if the list isn't readable (inventory not in front).
+int ReadCategories(char (*out)[32], int max);
+// The item type of the movie's last category request (parent.updateInventoryItems; "" before one): the category the
+// grid shows.
+const char* LastCategoryRequest();
+// Shows the category with this item type (the movie's ShowItemInventory, which selects the tab by itemType).
+bool ShowCategory(const char* type);
 // Highlights grid entry `index` and presses Accept on it (the movie's showSelectedInventoryPopup).
 bool PickEntry(int index);
 // Catalog tiles picked so far.

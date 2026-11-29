@@ -29,10 +29,13 @@ namespace cam = fixes::camera;
 
 // GameplayCommandId values (table at 0x1402685F8: GAMEPLAY_JUMP 4, GAMEPLAY_PRIMARY_ATTACK 0x12).
 constexpr int kCmdJump = 0x04, kCmdAttack = 0x12;
-// Jump, double jump near the top of the first, then the attack button mashed while airborne, as a player starts an air
-// combo (each press within the previous hit's input window continues it).
-constexpr double kPress = 0.08, kSettle = 1.0, kSecondJump = 0.3, kFirstAttack = 0.45, kAttackGap = 0.25,
-                 kAfter = 3.0;
+// Jump; one air attack early (the hold starts low, near the ground); Jump again every kJumpRetry until the game shows a
+// double jump move state (it ignores the press in some phases of the jump and the attack, so it is repeated); at the
+// double jump's top the attack button mashed (each press within the previous hit's input window continues the air
+// combo). The hold lasts as long as Death is in the air after an air attack, so the double jump carries him well past
+// the game's 95-unit air margin above the held height.
+constexpr double kPress = 0.08, kSettle = 1.0, kFirstAttack = 0.2, kJumpFrom = 0.35, kJumpRetry = 0.15,
+                 kJumpUntil = 1.4, kApexWait = 0.8, kAttackGap = 0.25, kAfter = 3.0;
 constexpr int kAttacks = 6;
 constexpr float kMinGain = 10.0f;  // the hold must keep the look-at at least this much lower than the game does
 constexpr float kBackOnDeath = 20.0f;
@@ -66,26 +69,26 @@ void SendVk(int vk, bool up) {
     input::Send(in);
 }
 
-// One timed key press: down at `at` seconds into the round, up kPress later.
-struct Press {
-    double at;
-    int* key;
-};
-constexpr int kPresses = 2 + kAttacks;
-Press g_script[kPresses];
+// A round's phases (Step::Run).
+enum class Phase { Jump, FirstAttack, DoubleJump, Apex, Combo, Wait };
 
 enum class Step { WaitGameplay, Settle, Run, Done };
 Step g_step = Step::WaitGameplay;
 timing::Sustain g_steady;
 double g_delay = 0;  // flag file "delay=<s>": extra gameplay seconds before starting (combined sessions)
 double g_t = 0;  // start of the current step
-int g_round = 0, g_next = 0;
+int g_round = 0;
+Phase g_phase = Phase::Jump;
+double g_lastPress = 0, g_phaseAt = 0, g_doubleAt = -1;
+int g_jumps = 0, g_comboPresses = 0;
+float g_peak = 0;
 bool g_down = false;
 int g_downKey = 0;
 double g_downAt = 0;
 
 struct RoundResult {
     bool follow;
+    bool doubleJump;
     cam::AerialStats s;
 };
 RoundResult g_results[8];
@@ -128,9 +131,11 @@ void Verdict() {
     float riseFollow = 0, riseHeld = 0;
     int nFollow = 0, nHeld = 0;
     float maxHeldDeathRise = 0, maxHeldLookRise = 0;
+    int doubles = 0;
     std::string problems;
     for (int i = 0; i < rounds; ++i) {
         const auto& r = g_results[i];
+        doubles += r.doubleJump;
         char buf[160];
         if (r.s.frames == 0) {
             std::snprintf(buf, sizeof buf, "; round %d: no platform camera updates", i + 1);
@@ -176,13 +181,24 @@ void Verdict() {
     }
     if (nFollow) riseFollow /= nFollow;
     if (nHeld) riseHeld /= nHeld;
-    char sum[320];
+    // The case the first version missed: Death more than the air margin above the held look-at.
+    bool covered = maxHeldDeathRise > kAirMargin;
+    char sum[720];
     std::snprintf(sum, sizeof sum,
-                  "look-at rise: camera follows %.0f, height held %.0f (average of %d / %d rounds); while held Death "
-                  "rose up to %+.0f above take-off, the look-at %+.0f%s",
-                  riseFollow, riseHeld, nFollow, nHeld, maxHeldDeathRise, maxHeldLookRise,
-                  maxHeldDeathRise > kAirMargin ? " (past the game's 95-unit air margin)"
-                                                : " (Death never passed the 95-unit air margin: that case not covered)");
+                  "look-at rise: camera follows %.0f, height held %.0f (average of %d / %d rounds); double jump in %d "
+                  "of %d rounds; while held Death rose up to %+.0f above take-off, the look-at %+.0f; above-95 case %s",
+                  riseFollow, riseHeld, nFollow, nHeld, doubles, rounds, maxHeldDeathRise, maxHeldLookRise,
+                  covered ? "PASS (Death past the game's 95-unit air margin, look-at kept)"
+                          : "SKIP (Death never passed the 95-unit air margin while held, so that case is not covered; "
+                            "the move states above show whether the double jump came: run it again on open flat "
+                            "ground with headroom, no low ceiling or slope, game window in front)");
+    if (covered)
+        logger::Info("JumpTest: above-95 case covered: Death {:+.0f} above the held height, look-at {:+.0f}",
+                     maxHeldDeathRise, maxHeldLookRise);
+    else
+        logger::Info("JumpTest: above-95 case SKIP: Death only {:+.0f} above the held height (double jump in {} of {} "
+                     "rounds)",
+                     maxHeldDeathRise, doubles, rounds);
     if (problems.empty() && nFollow && nHeld && riseFollow - riseHeld < kMinGain) {
         if (riseFollow < kMinGain)
             return Finish("SKIP", std::string(sum) + "; the game's camera hardly rose either (combo stayed low?)");
@@ -196,6 +212,91 @@ void StartRound(double now) {
     cam::SetAerialFollowForTest(follow);
     g_step = Step::Settle;
     g_t = now;
+}
+
+void Tap(int vk, double now) {
+    SendVk(vk, false);
+    g_down = true;
+    g_downKey = vk;
+    g_downAt = g_lastPress = now;
+}
+
+void NextPhase(Phase p, double now) {
+    g_phase = p;
+    g_phaseAt = now;
+}
+
+bool IContains(const char* s, const char* what) {
+    size_t n = std::strlen(what);
+    for (; *s; ++s)
+        if (_strnicmp(s, what, n) == 0) return true;
+    return false;
+}
+
+// One frame of a round (Step::Run). True when the round is over.
+bool RunRound(double now) {
+    double t = now - g_t;
+    if (g_down && now - g_downAt >= kPress) {
+        SendVk(g_downKey, true);
+        g_down = false;
+    }
+    if (g_down) return false;
+    cam::AerialStats s = cam::AerialResult();
+    const char* move = s.current >= 0 ? s.moves[s.current].name : "";
+    float focus = s.frames ? s.focusEnd - s.focus0 : 0;
+    switch (g_phase) {
+        case Phase::Jump:
+            Tap(g_jumpKey, now);
+            ++g_jumps;
+            NextPhase(Phase::FirstAttack, now);
+            return false;
+        case Phase::FirstAttack:
+            if (t < kFirstAttack) return false;
+            Tap(g_attackKey, now);
+            NextPhase(Phase::DoubleJump, now);
+            return false;
+        case Phase::DoubleJump:
+            if (IContains(move, "Double")) {
+                g_doubleAt = t;
+                g_peak = focus;
+                logger::Info("JumpTest:   double jump at {:.2f} s after {} Jump presses ({}), Death {:+.0f}", t, g_jumps,
+                             move, focus);
+                NextPhase(Phase::Apex, now);
+                return false;
+            }
+            if (t > kJumpUntil) {
+                logger::Info("JumpTest:   no double jump move state by {:.2f} s ({} Jump presses; now in '{}', Death "
+                             "{:+.0f})",
+                             t, g_jumps, move, focus);
+                NextPhase(Phase::Combo, now);
+                return false;
+            }
+            if (t >= kJumpFrom && now - g_lastPress >= kJumpRetry) {
+                Tap(g_jumpKey, now);
+                ++g_jumps;
+            }
+            return false;
+        case Phase::Apex:  // the top of the double jump: Death stops rising (or it takes too long)
+            if (focus > g_peak) g_peak = focus;
+            if (focus < g_peak - 2.0f || now - g_phaseAt > kApexWait) {
+                logger::Info("JumpTest:   top of the double jump at {:.2f} s, Death {:+.0f} (in '{}')", t, g_peak, move);
+                NextPhase(Phase::Combo, now);
+            }
+            return false;
+        case Phase::Combo:
+            if (g_comboPresses >= kAttacks) {
+                NextPhase(Phase::Wait, now);
+                return false;
+            }
+            if (g_comboPresses == 0 || now - g_lastPress >= kAttackGap) {
+                Tap(g_attackKey, now);
+                ++g_comboPresses;
+            }
+            return false;
+        case Phase::Wait:
+            return now - g_phaseAt >= kAfter;
+    }
+    return true;
 }
 
 void OnTick() {
@@ -212,9 +313,6 @@ void OnTick() {
             logger::Info("JumpTest: keys (VK): jump {:#x}, primary attack {:#x}{}; {} round pairs", g_jumpKey,
                          g_attackKey, IsMouseVk(g_attackKey) ? " (mouse button)" : "", g_pairs);
             if (!g_jumpKey || !g_attackKey) return Finish("SKIP", "no key bound to Jump or Primary Attack");
-            g_script[0] = {0.0, &g_jumpKey};
-            g_script[1] = {kSecondJump, &g_jumpKey};
-            for (int i = 0; i < kAttacks; ++i) g_script[2 + i] = {kFirstAttack + i * kAttackGap, &g_attackKey};
             g_round = 0;
             StartRound(now);
             return;
@@ -223,24 +321,15 @@ void OnTick() {
             cam::AerialRecord(true);
             g_step = Step::Run;
             g_t = now;
-            g_next = 0;
+            NextPhase(Phase::Jump, now);
+            g_jumps = g_comboPresses = 0;
+            g_doubleAt = -1;
+            g_peak = 0;
             return;
         case Step::Run: {
-            double t = now - g_t;
-            if (g_down && now - g_downAt >= kPress) {
-                SendVk(g_downKey, true);
-                g_down = false;
-            }
-            if (!g_down && g_next < kPresses && t >= g_script[g_next].at) {
-                g_downKey = *g_script[g_next].key;
-                SendVk(g_downKey, false);
-                g_down = true;
-                g_downAt = now;
-                ++g_next;
-            }
-            if (g_next < kPresses || g_down || t < g_script[kPresses - 1].at + kAfter) return;
+            if (!RunRound(now)) return;
             cam::AerialRecord(false);
-            g_results[g_round] = {FollowFor(g_round), cam::AerialResult()};
+            g_results[g_round] = {FollowFor(g_round), g_doubleAt >= 0, cam::AerialResult()};
             LogRound(g_round, g_results[g_round].s, g_results[g_round].follow);
             if (++g_round < 2 * g_pairs) return StartRound(now);
             return Verdict();

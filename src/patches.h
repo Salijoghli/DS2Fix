@@ -504,6 +504,24 @@ inline constexpr PatchSpec kKillCredit{
     "bloodless.killCredit",
     "4D 8B CF 4C 8D 45 BF 48 8B 8F 60 01 00 00 E8 ?? ?? ?? ?? 48 8B 87 60 01 00 00 48 89 45 AF", 19, 0x57C7E0, 0};
 inline constexpr int kKillCreditSendCall = -5;
+// Rolleyball update (0x14064B67C, (ball, float dt)): the physics push balls' per-frame update. It holds the game's own
+// put-back for Z1_LD_Rm11_RolleyBall (name check via vtable +0x58, height via +0x70, setPosition +0x68). Inline hook
+// (src/fixes/rolleyball.cpp): the same put-back for the Drenchfort balls.
+inline constexpr PatchSpec kRolleyballUpdate{
+    "rolleyball.update",
+    "48 8B C4 55 56 57 48 8D 6C 24 80 48 81 EC 80 01 00 00 48 C7 45 F8 FE FF FF FF 48 89 58 18 0F 29 70 D8 0F 29 78 C8 "
+    "44 0F 29 40 B8 44 0F 29 48 A8 44 0F 29 50 98 0F 28 F1 48 8B D9 E8",
+    0, 0x64B67C, 0};
+// PlayerClimb (the climbing move state: vine / handhold walls; vtable 0x141570B30, class global via slot 8) update,
+// vtable slot 0x90 (0x140609F84, (state, float dt)): counts down a timer at +0x26C by dt, works out the character's
+// new transform and sets +0x263 when this frame's move exceeds 0.5 units (|delta|^2 > 0.25) or the rotation 0.01; the
+// position apply (slot 0xA0 -> 0x14060B224) then snaps, or else follows at most 150 units/s. Inline hook only while
+// the climb probe runs (src/climbtest.cpp, flag file DS2Fix_climbtest); nothing else hooks it.
+inline constexpr PatchSpec kClimbUpdate{
+    "climbtest.climbUpdate",
+    "48 8B C4 48 89 58 18 F3 0F 11 48 10 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 68 FE FF FF 48 81 EC 60 02 00 00 "
+    "0F 29 70 B8 0F 29 78 A8",
+    0, 0x609F84, 0};
 // Player::addExperience(this, int) (script addExperience, vtable slot 0x5F8). Inline hook. Calls at +0x3CA (character
 // desc getter: this, Handle* out) and +0x3E4 (required XP: desc, level) are used for Level up.
 inline constexpr PatchSpec kAddExperience{
@@ -1109,7 +1127,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
-                                 kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit,
+                                 kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
