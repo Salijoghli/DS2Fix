@@ -530,6 +530,20 @@ inline constexpr PatchSpec kContainerRemove{
     "48 C7 44 24 20 FE FF FF FF 48 8B D9 4C 8B C2 48 8D 54 24 50 E8 ?? ?? ?? ?? 90 48 8B 44 24 50 48 85 C0 74 1B 48 89 "
     "44 24 58 F0 FF 40 08 48 8D 54 24 58 48 8B CB E8 ?? ?? ?? ??",
     0, 0x600074, 0};
+// Inventory size. Container (Inventory::getContainer 0x1406010BC): +0x10 Name, +0x18 NumSlots (int, engine default
+// 1000; Death's script sets 21 on his seven gear containers), +0x30 Item** items, +0x38 count. Container::canAddItem
+// (0x1405FF770, called by Container::addItem 0x1405FFA9C and the pickup path 0x14060098C) asks the item's vtable
+// slot 0x460 canAddTo(item, container) first; nothing else reads NumSlots. The save keeps NumSlots and every item
+// (writer 0x1402C56B0, reader 0x1402C5A6C: it appends all saved items with no slot check).
+// Item::canAddTo (0x1405C2600), the base used by every non-stacking item: `return container->count <
+// container->NumSlots` (rdx = container). Mid hook at the entry; skip = its `ret` (al = result).
+inline constexpr PatchSpec kItemCanAddTo{
+    "inventory.itemCanAddTo", "8B 42 18 39 42 38 0F 9C C0 C3", 0, 0x5C2600, 9};
+// Stackable items' canAddTo (0x140667478): with no stack of the class in the container yet it does the same check
+// (`mov eax,[rdi+0x38]; cmp eax,[rdi+0x18]; setl dil`, rdi = container); a stack that exists only checks its
+// quantity. Mid hook there; skip = past the setl (dil = result).
+inline constexpr PatchSpec kStackCanAddTo{
+    "inventory.stackCanAddTo", "EB 0A 8B 47 38 3B 47 18 40 0F 9C C7 48 85 DB", 2, 0x667529, 10};
 inline constexpr PatchSpec kAddWrath{
     "cheats.addWrath",
     "48 89 5C 24 08 57 48 83 EC 30 0F 29 74 24 20 0F 57 C0 0F 28 F1 41 8A F8 48 8B D9 0F 2F C6 76 13 48 8B 81 D0 03 00 "
@@ -780,5 +794,5 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
-                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp};
+                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kItemCanAddTo, kStackCanAddTo};
 }  // namespace patches
