@@ -12,6 +12,7 @@
 #include "fixes/arena.h"
 #include "fixes/bloodless.h"
 #include "fixes/collectibles.h"
+#include "fixes/rolleyball.h"
 #include "fixes/randomizer.h"
 #include "fixes/background.h"
 #include "fixes/borderless.h"
@@ -90,6 +91,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::collectibles::Install();  // after waypoint, worldmap and cheats (player data)
     fixes::foundry::Install();
     fixes::arena::Install();
+    fixes::rolleyball::Install();
     fixes::bloodless::Install();  // before itemhelp: resolves the item list entry pattern before that is hooked
     fixes::inventory::Install();
     fixes::cutsceneskip::Install();
