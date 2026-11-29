@@ -7,6 +7,7 @@
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
+#include "fixes/appearance.h"
 #include "fixes/arena.h"
 #include "fixes/randomizer.h"
 #include "fixes/background.h"
@@ -85,6 +86,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::levelscaling::Install();  // before itemhelp: resolves its item list entry pattern before that is hooked
     fixes::itemhelp::Install();
     fixes::sacrifice::Install();  // after itemhelp: its details hook and window tracking feed the panel note
+    fixes::appearance::Install();
     return 0;
 }
 
