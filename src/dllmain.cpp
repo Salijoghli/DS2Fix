@@ -25,6 +25,7 @@
 #include "cutscenetest.h"
 #include "cursortest.h"
 #include "soundtest.h"
+#include "backuptest.h"
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
@@ -56,6 +57,7 @@
 #include "fixes/postfx.h"
 #include "fixes/radialmenu.h"
 #include "fixes/sacrifice.h"
+#include "fixes/savebackup.h"
 #include "fixes/sacrificescript.h"
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
@@ -139,6 +141,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     itemhelptest::Install(g_dir);  // item help text check; nothing without the flag file
     soundtest::Install(g_dir);  // roll sound check; nothing without the flag file
     hudtest::Install(g_dir);    // HUD layout preset check; nothing without the flag file
+    backuptest::Install(g_dir);  // save backup check; nothing without the flag file
     return 0;
 }
 
@@ -160,6 +163,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         menu::InstallEarly();              // overlay draws at Present
         fixes::postfx::InstallEarly();     // CreateTexture listener: finds the engine's depth buffer
         fixes::introvideos::InstallEarly();
+        fixes::savebackup::Install();      // file imports: copies a save slot before the game overwrites it
         // Data only (no hook), before the game starts its sound engine.
         fixes::audio::InstallEarly();
 

@@ -4,6 +4,13 @@ The one list of open work. Managed with the `todo` skill (`.claude/skills/todo/S
 finish items here, never in scattered notes. Dates are when the user asked for it.
 
 ## In progress
+- [ ] Automatic save backups (user approved 2026-11-30). Built on work/save-backup: import hooks on the exe's
+  fopen (the game's save write, "wb"), _wfopen(_s), CreateFileA/W, MoveFileA / CopyFileA targets and DeleteFileA/W
+  read a dssave<N>.dsav before it is replaced; a worker writes "DS2Fix backups\dssave0 <date> <time> lvl<N>.dsav"
+  next to the account folder, skips copies equal to the newest, keeps [SaveBackup] Keep (20) per slot. README has
+  the restore steps. Done: unit tests (naming / pruning), probe DS2Fix_backuptest (hook armed, folder writable, the
+  routine on a temp slot file). Open: the user's real-save check (save in game, see the `SaveBackup:` line and the
+  file; save again unchanged = skipped). Play time not in the name: no header field confirmed for it.
 - [ ] Appearance: a visual catalog instead of text rows (user feedback 2026-11-29: item icons, Death shown while
   choosing, every slot reachable). On work/skins: "Use this look" / "Default look" rows in the inventory's item
   popup (the game's icon grid per slot category; the inventory's 3D Death shows the look at once; owned items only;

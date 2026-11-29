@@ -62,6 +62,7 @@ the distance. A loading screen, a cutscene or dialogue closes the editor and put
 | High-FPS streaming stutter | Working (automated test) | Above about 100 FPS the game lets background loading stretch any frame to ~20 ms (50 FPS) while it streams in the world, which shows as stutter on high-refresh monitors. DS2Fix limits that work to the time of a normal frame instead (at 60 FPS and below nothing changes) and sets the Windows timer to 1 ms precision. Unusually long frames are noted in `DS2Fix.log` (`GameTiming: long frame ...`), which helps track down hitches. Always on. |
 | World map zoom, pan and waypoint | Working | The full map has no zoom and shows too little at high resolutions. On the map, scroll the mouse wheel to zoom and use **W A S D** (or the arrow keys) to move around, click a spot to move the selection there (its name shows), and double-click a fast-travel point to travel there (same as Enter). **Right-click** a spot to place a waypoint: a red marker in the style of the quest markers, shown on the map and on the minimap (at the minimap's edge when it's farther away, pointing the way). Right-click elsewhere to move it, right-click the marker to remove it. The waypoint lasts until you remove it, go to another area, or quit the game. Always on. |
 | Missing sounds | Untested (in-game check: `DS2Fix_soundtest`) | Sound effects that sometimes don't play (a roll, a hit) in busy moments. The game gives its sound engine (Wwise) half of Wwise's default memory; DS2Fix gives it more (always on), and can raise how many sounds may play at once (`[Audio] VoiceLimit`, default at least 256; `Game` keeps the game's limit). Sounds the engine refused or stopped, and its memory use, are noted in `DS2Fix.log` (`Audio:` lines). |
+| Save backups | Untested (check: `DS2Fix_backuptest`) | Before the game overwrites a save slot, DS2Fix copies the current file to `Documents\My Games\Darksiders2\DS2Fix backups`, named like `dssave0 2026-11-30 21-15-07 lvl24.dsav` (slot, date, time, Death's level). The newest 20 per slot are kept; a copy identical to the newest is skipped. Not synced by Steam Cloud. See [Restoring a save backup](#restoring-a-save-backup). `[SaveBackup]` |
 | Damage numbers crash | Working | Fixes the crash with very high damage while the game's damage display is on (reproduced and fixed in game), guards other unchecked steps in the damage numbers, and gives the HUD more memory for long fights. Always on. |
 | Borderless fullscreen | Working | A borderless window covering the screen instead of exclusive fullscreen: instant Alt-Tab, overlays work. `[Borderless]` |
 | Stable lighting | Working (automated test) | The game dims lights depending on where the camera points, with sudden jumps, so whole areas (cliffs, walls) switch between lit and dark when you turn the camera. This keeps every light at full brightness so the lighting stays put. `[Lighting]` |
@@ -147,6 +148,32 @@ from the level. The save has no checksum. If more skill points are spent than th
 and prints how many ranks the in-game respec must give back first. Items found at a higher level keep their level.
 The format notes are at the top of the script.
 
+## Restoring a save backup
+
+The game keeps its saves in two places: `Documents\My Games\Darksiders2\<number>\dssave0.dsav` (slot 1 is
+`dssave0`, slot 2 `dssave1`, ...) and Steam Cloud's copy in `<Steam>\userdata\<number>\388410\remote\`. DS2Fix's
+backups are in `Documents\My Games\Darksiders2\DS2Fix backups`; `DS2Fix.log` lists each one (`SaveBackup:` lines).
+
+1. Close the game.
+2. Either turn off Steam Cloud for the game (Steam: Darksiders II Deathinitive Edition > Properties > General), or
+   replace both copies in the next step; otherwise Steam may put the cloud copy back.
+3. Copy the backup you want over `dssave0.dsav` (or that slot's file) in the Documents folder and, with Steam Cloud
+   on, in the `remote` folder too. The copy must be named exactly `dssave0.dsav`.
+4. Start the game and load the slot.
+
+The file you replace is only backed up the next time the game saves, so copy it somewhere first if you may want it
+back.
+
+## How the save backups work
+
+Import hooks on the game's file functions. The game writes a save with `fopen(path, "wb")` and `fwrite` (MSVCR120),
+so before that open empties the slot file, DS2Fix reads the old file into memory (one ~170 KB read on the saving
+thread). A worker thread then writes the backup (to a `.tmp` name first, then renamed), skips it when it equals the
+slot's newest backup, and deletes the oldest beyond `[SaveBackup] Keep` of that slot. The same check runs for
+`_wfopen`, `CreateFileA/W` with write access, the target of `MoveFileA` / `CopyFileA` and `DeleteFileA/W` (deleting
+a slot from the menu is backed up too). Only files named `dssave<N>.dsav` count. The level is read from the save's
+header (offset 0x23, see `tools/savelevel.py`).
+
 ## How enemy level scaling works
 
 The game sets an enemy's level in steps, all through the creature's `setLevel`: the template's `Level`, then the
@@ -202,6 +229,7 @@ This builds `build/dinput8.dll`, runs the unit tests, and runs the patch check a
 | Camera editor check (flag file `DS2Fix_camedtest`) | Local, in a game session started with the flag file | Opens the editor from the pause menu through the row's action, moves every value to both ends and checks the live camera (rendered FOV, camera distance to Death, rendered position for height / side, aim and shake factors), orbit and freeze, then Cancel: values restored exactly and `DS2Fix.ini` unchanged byte for byte; screenshots with the panel |
 | Sound check (flag file `DS2Fix_soundtest`, optional `delay=<s>`, `rolls=<n>`, `fps=60,0,30`) | Local, in a running game session (see `src/soundtest.h`) | Rolls a number of times at each frame rate cap and logs per roll Death's move states, the animation sound triggers and the sound events posted to Wwise; per cap, every roll sound missing from a performed roll, voices stopped by the voice limit and refused events (`SoundTest: RESULT PASS|FAIL|SKIP`) |
 | Bloodless check (flag file `DS2Fix_bloodlesstest`, optional `delay=<s>`, `wait=<s>`) | Local, in a running game session (see `src/bloodlesstest.h`) | For the session, every enemy killed by something other than Death (summoned ghouls or crows) is credited to him like a Bloodless; logs each death with victim and attacker class and `BloodlessTest: RESULT PASS` once such a credit went through the game's own call |
+| Save backup check (flag file `DS2Fix_backuptest`, optional `delay=<s>`) | Local, any game session, no gameplay needed (see `src/backuptest.h`) | Never saves the game: checks the exe's fopen import is hooked and the backup folder is writable, then runs the backup on a fake slot file in `%TEMP%` through the game's own fopen / fwrite (a write backs up, a read doesn't, unchanged is skipped, keep 2 prunes, off backs up nothing); `BackupTest: RESULT PASS/FAIL` |
 | Graphics test (`tools/gfxtest.ps1`) | Local, launches the game | Switches every graphics setting in game (DS2Fix.ini untouched) and checks that the picture changes and comes back and that each module reports the value: post effects, ambient occlusion (and the depth buffer it found), the game's SSAO override, stable lighting, draw distance, FPS cap; applies each graphics preset and checks every value it sets, Custom after one change, and Original against Ultra+ on screen. `-ShadowSweep` adds the restart-only shadow resolutions |
 
 ### Code layout
