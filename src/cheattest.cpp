@@ -80,6 +80,7 @@ Step g_step = Step::WaitGameplay;
 double g_t = 0;  // time the current step (or its current action) started
 int g_i = 0;     // index within the step
 timing::Sustain g_steady;
+double g_delay = 0;  // flag file "delay=<s>": extra gameplay seconds before starting (combined sessions)
 int g_mountKey = 0;
 bool g_mounted = false;  // the test summoned Despair (dismiss him at the end)
 
@@ -154,7 +155,7 @@ void OnTick() {
     bool riding = gs::Riding();
     switch (g_step) {
         case Step::WaitGameplay:
-            if (!g_steady.Update(fixes::gamestate::InGameplay() && gs::Owner(), now, 30, 2.0)) return;
+            if (!g_steady.Update(fixes::gamestate::InGameplay() && gs::Owner(), now, 30, 2.0 + g_delay)) return;
             g_mountKey = fixes::keybinds::BoundKey(kCmdMount);
             if (!g_dashKey) g_dashKey = fixes::keybinds::BoundKey(kCmdBlock);
             logger::Info("CheatTest: in gameplay; keys (VK): mount {:#x}, dash {:#x}; riding {}", g_mountKey, g_dashKey,
@@ -332,6 +333,10 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
+    if (const char* s = std::strstr(buf, "delay=")) {
+        double d = std::atof(s + 6);
+        if (d >= 0 && d <= 1200) g_delay = d;
+    }
     // Part names in the flag file pick the parts; none named = all of them.
     bool any = std::strstr(buf, "horse") || std::strstr(buf, "gun") || std::strstr(buf, "turnin");
     if (any) {
