@@ -548,3 +548,5 @@ Dumps: `D:\dev\re\swf2\CharacterMenu_Options.swf` (AS: `D:\dev\re\as2\CharacterM
 - "* after a restart" moved out of the title: tabs with restart-only settings end their list 24 px higher and show
   it under the list in the pane's `m_DifficultyText` field (18 px, grey, right-aligned), renamed `ds2fixLegend` first
   because the rest of `OnPageStart` moves and fills `m_OptionPane1.m_DifficultyText` by name.
+- Session 7: the section headings were copies of that hidden Header, and `duplicateMovieClip` copies position and
+  alpha, so they were off screen. They are now copies of the tab title copy, with x and alpha set explicitly.
