@@ -4,6 +4,18 @@ The one list of open work. Managed with the `todo` skill (`.claude/skills/todo/S
 finish items here, never in scattered notes. Dates are when the user asked for it.
 
 ## In progress
+- [ ] Possessed weapon sacrifice: feeding a weapon that has a special ability (e.g. Midas Touch, Lich Lightning) gives
+  a small chance that the possessed weapon gains that ability. Kept small on purpose so weapons don't get
+  overpowered. Cap: the game's own limit of 4 special abilities per weapon (confirmed by the user from play).
+  Tell the player: when the weapon already has 4, say it can't gain more abilities; when a weapon with a special
+  ability is picked as a sacrifice, show a note that there's a small chance the ability carries over (e.g. a
+  line in the sacrifice panel or the confirm step). (2026-11-28)
+  Built on work/sacrifice-ability: [Sacrifice] Enabled (default on) / Chance (default 10%). The feed function's hook
+  rolls each sacrificed special ability and copies the modifier onto the possessed weapon with the game's own
+  constructor / attach (saved like level-up stats). Script abilities (Midas Touch, Execution, Fate, Gnomad, ...) can't
+  carry over: their modifier is only a label, the effect is in the weapon's script; the panel says so. Panel line in
+  the sacrifice panel (chance / full / already has it / carried over). In-game check: a real sacrifice with Chance = 100
+  to see the panel line and the saved result.
 - [ ] "Restart from checkpoint" row in the pause menu (reload the last checkpoint without going through the main
   menu). Reason: Death fell out of the level geometry and the only way out was fast travel or Quit + Continue.
   Built on work/pause-restart (game's Quit popup retitled as the confirmation; Save.loadContinueGame + loading screen,
@@ -67,12 +79,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   camera"), and whether jumping to the sequence end is safe. (2026-11-28)
 - [ ] Enemy randomizer: regular enemies only, never bosses, no loot randomizing. (2026-11-27)
 - [ ] Skin changing (armor appearance / transmog). (2026-11-27)
-- [ ] Possessed weapon sacrifice: feeding a weapon that has a special ability (e.g. Midas Touch, Lich Lightning) gives
-  a small chance that the possessed weapon gains that ability. Kept small on purpose so weapons don't get
-  overpowered. Cap: the game's own limit of 4 special abilities per weapon (confirmed by the user from play).
-  Tell the player: when the weapon already has 4, say it can't gain more abilities; when a weapon with a special
-  ability is picked as a sacrifice, show a note that there's a small chance the ability carries over (e.g. a
-  line in the sacrifice panel or the confirm step). (2026-11-28)
 - [ ] Inventory expansion (more slots). (2026-11-27) User noted the grid already pages / scrolls to more items
   (scroll indicator in CharacterMenu_Inventory), so the UI likely needs no change; the work is finding the item cap
   in the game code and raising it, and checking saves still load with the extra items. (2026-11-28)

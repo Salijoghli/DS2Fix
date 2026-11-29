@@ -57,6 +57,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
+#include "fixes/sacrifice.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -765,6 +766,7 @@ void __fastcall DetailsDetour(void* owner, void* item, Value* out, void* movie, 
     g_detailsHook.call<void>(owner, item, out, movie, a, b);
     if (!item || !out || !movie) return;
     if (InventoryOpen()) SafeNotePanelItem(item);  // the panel text follows every highlight change
+    sacrifice::OnItemDetails(item);                 // sacrifice candidate rows: the carry-over note
     static bool logged = false;
     if (!SafeDropForeignRows(item, out, movie) && !logged) {
         logged = true;
@@ -778,6 +780,7 @@ void __fastcall DetailsDetour(void* owner, void* item, Value* out, void* movie, 
 void* g_inventoryWindows[4] = {};
 void* g_activeWindow = nullptr;
 bool g_loggedWindow = false;
+int g_windowSerial = 0;  // +1 on every window switch (movie roots found by probing must be found again)
 
 bool IsInventoryName(const char* name) { return _stricmp(name, "ui_inventory/charactermenu_inventory") == 0; }
 
@@ -812,7 +815,10 @@ void* __fastcall WindowByNameDetour(void* wm, void** out, const void* name) {
 void __fastcall WindowActivateDetour(void* wm, void** windowRef) {
     gamestate::NoteWindowManager(wm);
     void* next = windowRef ? *windowRef : nullptr;  // read before the call: the callee releases the reference
-    if (next != g_activeWindow) ResetInventoryRoot();  // the inventory movie may be replaced: find it again
+    if (next != g_activeWindow) {
+        ResetInventoryRoot();  // the inventory movie may be replaced: find it again
+        ++g_windowSerial;
+    }
     g_activeWindow = next;
     if (!g_loggedWindow && InventoryOpen()) {
         g_loggedWindow = true;
@@ -834,6 +840,8 @@ void __fastcall EntryDetour(void* item, Value* out, void* movie) {
 }  // namespace
 
 bool FeedListOpen() { return g_feedList && InventoryOpen(); }
+
+int WindowSerial() { return g_windowSerial; }
 
 bool InventoryOpen() {
     if (!g_activeWindow) {

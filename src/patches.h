@@ -727,6 +727,39 @@ inline constexpr PatchSpec kLoadContinueGame{
 inline constexpr PatchSpec kSaveIoRef{
     "restart.saveIoRef", "83 BF E8 01 00 00 FF 7E ?? 48 8B 05 ?? ?? ?? ?? 48 85 C0", 9, 0x2B29D6, 0};
 
+// Possessed weapon sacrifice: special ability carry-over (src/fixes/sacrifice.cpp).
+// Feed (0x1405A0674): (possessedItem, pendingLevels, Vector<ItemRef>* fedItems, out) -> bool. The possessed helper's
+// doItemAction("sacrifice") (0x14019BA98, script parent.mPossessedHelper) and the two processFeedItem handlers call
+// it with the items being sacrificed (data +0, count +8); true = "sacrificeSuccess": the items are consumed, now
+// (partial level, 0x1405A1050) or after the level-up choice (chooseLevelUpAndCommit -> 0x1405A0964). Inline hook.
+inline constexpr PatchSpec kFeedItems{
+    "sacrifice.feedItems",
+    "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 28 FF FF FF 48 81 EC A0 01 00 00 48 C7 44 24 38 FE FF FF FF",
+    0, 0x5A0674, 0};
+// The possessed helper's getFeedItemDetails (0x14019B8E8): (helper, movie, path, container, index). Looks the
+// highlighted sacrifice candidate up and builds its rows with the item details builder (kItemDetails); helper+0x20
+// -> +0x10 is the possessed item. Inline hook (only to know which possessed weapon the rows are for).
+inline constexpr PatchSpec kFeedItemDetails{
+    "sacrifice.feedItemDetails",
+    "48 8B C4 55 57 41 56 48 8B EC 48 81 EC 80 00 00 00 48 C7 45 D0 FE FF FF FF 48 89 58 10 48 89 70 18 49 8B C1",
+    0, 0x19B8E8, 0};
+// Creates a possessed weapon's new stat modifier (0x1405998D8; level-up path). Not hooked; DS2Fix copies modifiers
+// with the same pieces: the allocator (call at +0x42: (size, align, 0, 0)), the ItemModifier constructor (+0x57:
+// (memory) -> object; its vtable is the lea at ctor+0x10), the name handle assignment (+0x8C: (Handle* dst, const
+// Handle* src)), the AttributeModifier vtable (lea at +0xD8) and the RefPtr vector push_back (+0x16A: (Vector*,
+// const Ref*), adds a reference).
+inline constexpr PatchSpec kModifierCreate{
+    "sacrifice.modifierCreate",
+    "48 8B C4 48 89 48 08 53 55 56 57 41 56 48 83 EC 40 48 C7 40 D0 FE FF FF FF 45 8B F1 49 8B F0 48 8B EA 48 8B F9",
+    0, 0x5998D8, 0};
+// Possessed weapon level-up (0x1405A0964): (item, levelRecord, choice). Not hooked; its calls give
+// getPossessedItemComponent (+0xE7: (item) -> component or null) and the item refresh the game runs after a level-up
+// (+0x3DC: (item)).
+inline constexpr PatchSpec kPossessedLevelUp{
+    "sacrifice.possessedLevelUp",
+    "48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 E1 48 81 EC A8 00 00 00", 0,
+    0x5A0964, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kFocusSuspend,   kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
@@ -746,5 +779,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef,
-                                 kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp};
+                                 kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
+                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp};
 }  // namespace patches

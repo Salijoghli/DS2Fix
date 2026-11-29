@@ -21,6 +21,7 @@
 #include "fixes/keymove.h"
 #include "fixes/lightfade.h"
 #include "fixes/postfx.h"
+#include "fixes/sacrifice.h"
 #include "menu/menu.h"
 
 namespace settings {
@@ -205,6 +206,18 @@ std::vector<Setting> Build() {
     // ---- Stability
     add({"General/Stability", L"CrashLog", L"Enabled", "Crash log", "Writes the crash location and a dump if the game crashes.", K::Bool,
          1, 0, 0, nullptr, nullptr, {}, true});
+
+    // ---- Possessed weapons
+    add({"General/Possessed weapons", L"Sacrifice", L"Enabled", "Special abilities can carry over",
+         "When you sacrifice a weapon with a special ability (Lich Lightning, Bheithir's Fire, ...) to a possessed "
+         "weapon, there is a small chance the possessed weapon gains that ability (up to 4). The sacrifice panel "
+         "shows the chance. Abilities that are part of their weapon's own script (Midas Touch, Execution, ...) "
+         "can't carry over.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::sacrifice::Reload});
+    add({"General/Possessed weapons", L"Sacrifice", L"Chance", "Carry-over chance",
+         "Chance per sacrificed special ability. Kept low on purpose so possessed weapons don't get overpowered.",
+         K::Int, 10, 1, 100, "%.0f%%", nullptr, {}, false, fixes::sacrifice::Reload, fixes::sacrifice::Enabled,
+         "Turn on Special abilities can carry over to use this"});
 
     // ---- Cheats
     {
