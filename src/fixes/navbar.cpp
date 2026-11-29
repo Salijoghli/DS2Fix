@@ -1,0 +1,753 @@
+// Clickable navigation-bar prompts: a left click on one of the prompts at the bottom of a menu ("Space Accept",
+// "Esc Back", "Enter Toggle Stats", "Tab More Info", ...) sends that prompt's key, as if it had been pressed.
+//
+// The bar is its own movie, ui_core/SH_NavigationBar (one per menu window that shows prompts: character / inventory
+// pages, options, key bindings, merchants, world map, pause, title menus...). _root.m_NavBar is a
+// com.darksiders.components.NavigationBar; the game calls the movie's SetNavigationButton(name, label, enable) and
+// the bar attaches one NavigationButton clip per prompt (m_AcceptButton, m_Context2Button, ...: navprompts.h), lays
+// them out left to right and hides the ones turned off. Each NavigationButton (SH_CLIK_Library sprite 165) is the key
+// glyph (m_Buttons, a 32 px picture the game swaps per platform) followed by the label (textField).
+//
+// The buttons are CLIK buttons and the movie even forwards their clicks (ExternalInterface "onNavigationButtonActivate"
+// to the bar's owner), but no game script implements that function (it is not in scripts.obsp), so a click on them
+// does nothing in the vanilla game.
+//
+// What DS2Fix does, on the game thread while a menu is open:
+// - every movie draw (hud::AddDrawListener), a movie that has _root.m_NavBar.m_ButtonOrderArray is a bar; the stage
+//   rectangle of each visible prompt is read with clip.getBounds(_root) (only while the pointer is near the bar);
+// - the pointer is the movie's own _root._xmouse / _ymouse. All menu movies share the 1280x720 stage; if the bar
+//   movie's own pointer never moves (the game may feed the mouse only to the menu page), the pointer of the menu
+//   movie whose pointer moved last is used instead;
+// - the prompt under the pointer gets a gold label (hover highlight), put back to its own colour when the pointer
+//   leaves;
+// - a left press on it is hidden from the game (input::AddMouseFilter clears the press flag, on the window thread),
+//   so the menu behind the bar and the bar's own CLIK button never see it, and the release over the same prompt
+//   queues the prompt's key: held for a frame and at least 15 ms, then released (as menuscroll sends its arrows).
+//   Releases always reach the game.
+// Not while the DS2Fix menu is open, the Key Bindings prompt waits for a key (it would bind the key we send), or a
+// popup (genericpopup / InfoDialog) is up: there a key would answer the popup, not the bar behind it. Prompts without
+// a keyboard key (navprompts.h) are not highlighted and their clicks pass to the game as before.
+// The world map: its own click handling already ignores the bar area (worldmap.cpp OnMapArea), so the two don't meet.
+//
+// Test (developer): an empty file DS2Fix_navbartest in the game folder (deleted at start) runs the check described in
+// RunTest below and logs "NavBarTest: ..." lines ending in "NavBarTest: RESULT PASS|FAIL ...". File content "open"
+// makes it open the character menu itself (the key bound to the Character Menu command) after 2 s of gameplay.
+
+#include "fixes/navbar.h"
+
+#include <windows.h>
+#include <atomic>
+#include <cctype>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <algorithm>
+#include <string>
+
+#include "config.h"
+#include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
+#include "fixes/hud.h"
+#include "fixes/itemhelp.h"
+#include "fixes/keybinds.h"
+#include "fixes/keycombos.h"
+#include "gfx.h"
+#include "input.h"
+#include "log.h"
+#include "navprompts.h"
+#include "timing.h"
+
+namespace fixes::navbar {
+namespace {
+namespace np = navprompts;
+
+constexpr double kPhaseSeconds = 0.015;   // each half of a key press (down, up gap), as menuscroll
+constexpr double kHoverMargin = 2;        // stage px around a prompt that still count as on it
+constexpr double kBarMargin = 12;         // pointer this close to the bar: read the prompts' rectangles
+constexpr uint64_t kHoverMaxAgeMs = 150;  // a hover older than this (bar no longer drawn) doesn't take clicks
+constexpr double kTint = 0xF2C14E;        // hover label colour (the game's gold accent)
+constexpr const char* kRectVar = "_root.ds2NavRect";
+constexpr const char* kBar = "_root.m_NavBar";
+
+std::atomic<DWORD> g_gameThread{0};
+uint64_t g_frame = 0;      // OnTick count (game thread)
+bool g_active = false;     // game thread: a menu is open and nothing above blocks the bar
+bool g_enabled = false;    // game thread: clicks may act (g_active and no popup / key prompt)
+uint64_t g_popupFrame = 0; // last frame a popup movie was drawn
+bool g_testOn = false;     // DS2Fix_navbartest
+
+// ---- Pointer per movie (game thread) ------------------------------------------------------------------------------
+struct MouseSeen {
+    void* root = nullptr;
+    double x = 0, y = 0;
+    uint64_t seen = 0, changed = 0;
+    bool fed = false;  // its pointer has moved since it was first seen: the game feeds this movie the mouse
+};
+MouseSeen g_mice[16];
+
+MouseSeen* NoteMouse(void* root, double x, double y) {
+    MouseSeen* slot = nullptr;
+    for (auto& m : g_mice)
+        if (m.root == root) {
+            slot = &m;
+            break;
+        }
+    if (slot && g_frame - slot->seen > 30) *slot = MouseSeen();  // not drawn for a while: maybe another movie now
+    if (!slot || !slot->root) {
+        if (!slot) {
+            slot = &g_mice[0];
+            for (auto& m : g_mice)
+                if (!m.root || m.seen < slot->seen) slot = &m;
+        }
+        *slot = MouseSeen();
+        slot->root = root;
+        slot->x = x;
+        slot->y = y;
+        slot->seen = g_frame;
+        return slot;
+    }
+    if (x != slot->x || y != slot->y) {
+        slot->fed = true;
+        slot->changed = g_frame;
+        slot->x = x;
+        slot->y = y;
+    }
+    slot->seen = g_frame;
+    return slot;
+}
+
+// Pointer for a bar movie: its own if the game feeds it the mouse, else the menu movie whose pointer moved last.
+bool PointerFor(const MouseSeen* own, double& x, double& y, bool& fromOther) {
+    fromOther = false;
+    if (own && own->fed) {
+        x = own->x;
+        y = own->y;
+        return true;
+    }
+    const MouseSeen* best = nullptr;
+    for (auto& m : g_mice)
+        if (&m != own && m.root && m.fed && g_frame - m.seen <= 30 && (!best || m.changed > best->changed)) best = &m;
+    if (best) {
+        x = best->x;
+        y = best->y;
+        fromOther = true;
+        return true;
+    }
+    if (!own) return false;
+    x = own->x;
+    y = own->y;
+    return true;
+}
+
+// ---- Bar state (game thread) --------------------------------------------------------------------------------------
+struct Bar {
+    void* root = nullptr;
+    uint64_t frame = 0;
+    np::Rect rect[np::kCount];
+    bool visible[np::kCount] = {};
+    int key[np::kCount] = {};
+    bool rectsRead = false;
+    double px = 0, py = 0;
+    bool havePointer = false;
+    int hover = -1;
+};
+Bar g_bar;  // last bar drawn
+uint64_t g_hitFrame = 0;
+std::string g_lastPrompts;
+int g_promptLogs = 0;
+bool g_loggedSource = false, g_loggedPopup = false, g_loggedNoRect = false;
+
+// Hover highlight: the label tinted, and its own colour to put back.
+struct Tint {
+    void* root = nullptr;
+    int idx = -1;
+    double orig = 0xFFFFFF;
+    uint64_t frame = 0;  // last draw of its bar
+};
+Tint g_tint;
+
+// Shared with the window thread: the prompt under the pointer (idx + 1, key << 8; 0 = none) and when it was seen.
+std::atomic<uint32_t> g_hover{0};
+std::atomic<uint64_t> g_hoverMs{0};
+// A click to send: (idx + 1) | key << 8, 0 = none (window thread -> game thread).
+std::atomic<uint32_t> g_click{0};
+std::atomic<int> g_pressedSwallowed{0};  // presses hidden from the game (test)
+
+// Key press being sent (game thread).
+int g_heldVk = 0;          // key currently held down by us
+bool g_inGap = false;      // released, waiting before the next one
+timing::Sustain g_phase;
+int g_keysSent = 0;        // key presses sent this session
+
+std::string Path(const char* clip, const char* member) { return std::string(kBar) + "." + clip + "." + member; }
+
+bool Num(void* root, const std::string& path, double& out) { return gfx::GetNumber(root, path.c_str(), out); }
+
+// clip.getBounds(_root) into r (stage coordinates).
+bool Bounds(void* root, const std::string& clip, np::Rect& r) {
+    gfx::Value rootValue, res;
+    if (!gfx::GetValue(root, "_root", rootValue)) return false;
+    bool ok = gfx::InvokeResult(root, (clip + ".getBounds").c_str(), &rootValue, 1, res) && (res.type & 0x8F) >= 8 &&
+              gfx::SetValue(root, kRectVar, res);
+    gfx::ReleaseValue(res);
+    gfx::ReleaseValue(rootValue);
+    if (!ok) return false;
+    std::string v = kRectVar;
+    return Num(root, v + ".xMin", r.xMin) && Num(root, v + ".yMin", r.yMin) && Num(root, v + ".xMax", r.xMax) &&
+           Num(root, v + ".yMax", r.yMax) && r.Valid();
+}
+
+const char* KeyName(int vk) {
+    switch (vk) {
+        case VK_SPACE: return "Space";
+        case VK_ESCAPE: return "Esc";
+        case VK_RETURN: return "Enter";
+        case VK_TAB: return "Tab";
+        default: return nullptr;
+    }
+}
+
+std::string KeyText(int vk) {
+    if (const char* n = KeyName(vk)) return n;
+    if (vk == 0) return "no key";
+    std::wstring w = config::KeyName(vk);
+    std::string s;
+    for (wchar_t c : w) s += static_cast<char>(c);  // ASCII names
+    return s.empty() ? "key " + std::to_string(vk) : s;
+}
+
+void SetTint(void* root, int idx) {
+    std::string clip = std::string(kBar) + "." + np::ClipName(np::kNames[idx]);
+    std::string color = clip + ".textField.textColor";
+    double c = 0;
+    if (!Num(root, color, c)) return;
+    if (g_tint.root != root || g_tint.idx != idx) {
+        g_tint.root = root;
+        g_tint.idx = idx;
+        g_tint.orig = c == kTint ? 0xFFFFFF : c;
+    }
+    if (c != kTint) gfx::SetNumber(root, color.c_str(), kTint);  // a re-created label field needs it again
+}
+
+void ClearTint(void* root) {
+    if (g_tint.root != root || g_tint.idx < 0) return;
+    std::string color = std::string(kBar) + "." + np::ClipName(np::kNames[g_tint.idx]) + ".textField.textColor";
+    double c = 0;
+    if (Num(root, color, c) && c == kTint) gfx::SetNumber(root, color.c_str(), g_tint.orig);
+    g_tint = Tint();
+}
+
+// Logs the bar's prompts when they change (label, name, key).
+void LogPrompts(void* root, const Bar& b) {
+    std::string list;
+    for (int i = 0; i < np::kCount; ++i) {
+        if (!b.visible[i]) continue;
+        std::string label;
+        gfx::GetString(root, Path(np::ClipName(np::kNames[i]).c_str(), "textField.text").c_str(), label);
+        if (!list.empty()) list += ", ";
+        list += "\"" + label + "\" (" + np::kNames[i] + ": " + KeyText(b.key[i]) + ")";
+    }
+    if (list == g_lastPrompts) return;
+    g_lastPrompts = list;
+    if (g_promptLogs >= 40) return;
+    if (++g_promptLogs == 40) logger::Write("NavBar: (further prompt changes not logged)");
+    else logger::Info("NavBar: prompts in {}: {}", gamestate::ActiveWindowName()[0] ? gamestate::ActiveWindowName() : "?",
+                      list.empty() ? "none" : list);
+}
+
+void BarDraw(void* root, const MouseSeen* own) {
+    double v = 1, alpha = 100;
+    bool shown = Num(root, std::string(kBar) + "._visible", v) && v != 0 &&
+                 (!Num(root, std::string(kBar) + "._alpha", alpha) || alpha > 0);
+    Bar b;
+    b.root = root;
+    b.frame = g_frame;
+    bool fromOther = false;
+    b.havePointer = PointerFor(own, b.px, b.py, fromOther);
+    if (b.havePointer && !g_loggedSource && (fromOther || (own && own->fed))) {
+        g_loggedSource = true;
+        logger::Info("NavBar: pointer from {}", fromOther ? "another menu movie (the bar movie gets no mouse moves)"
+                                                         : "the bar movie itself");
+    }
+    for (int i = 0; i < np::kCount; ++i) {
+        double vis = 0;
+        b.visible[i] = shown && Num(root, Path(np::ClipName(np::kNames[i]).c_str(), "_visible"), vis) && vis != 0;
+        if (!b.visible[i]) continue;
+        int cmd = np::PromptCommand(np::kNames[i]);
+        b.key[i] = np::PromptKey(np::kNames[i], cmd ? keybinds::BoundKey(cmd) : 0);
+    }
+    LogPrompts(root, b);
+
+    // Rectangles only while the pointer is near the bar (or for the test).
+    np::Rect barRect;
+    bool nearBar = shown && b.havePointer && Bounds(root, kBar, barRect) && barRect.Contains(b.px, b.py, kBarMargin);
+    if (nearBar || (g_testOn && shown)) {
+        b.rectsRead = true;
+        bool any = false;
+        for (int i = 0; i < np::kCount; ++i)
+            if (b.visible[i] && Bounds(root, std::string(kBar) + "." + np::ClipName(np::kNames[i]), b.rect[i])) any = true;
+        if (!any && !g_loggedNoRect && nearBar) {
+            g_loggedNoRect = true;
+            logger::Write("NavBar: could not read the prompts' bounds (getBounds); clicks on the bar do nothing");
+        }
+    }
+    bool clickable[np::kCount] = {};
+    for (int i = 0; i < np::kCount; ++i) clickable[i] = b.visible[i] && b.key[i] != 0;
+    if (b.rectsRead && b.havePointer && g_enabled)
+        b.hover = np::HitPrompt(b.rect, clickable, np::kCount, b.px, b.py, kHoverMargin);
+
+    if (g_tint.root && g_tint.root != root && g_frame - g_tint.frame > 2) g_tint = Tint();  // its bar is gone
+    if (g_tint.root == root) g_tint.frame = g_frame;
+    if (b.hover >= 0) {
+        if (g_tint.root == root && g_tint.idx != b.hover) ClearTint(root);
+        // Another bar still drawn has a tinted label: that bar puts it back first (only touched while it draws).
+        if (!g_tint.root || g_tint.root == root) {
+            SetTint(root, b.hover);
+            g_tint.frame = g_frame;
+        }
+        g_hitFrame = g_frame;
+        g_hover.store(static_cast<uint32_t>(b.hover + 1) | static_cast<uint32_t>(b.key[b.hover]) << 8);
+        g_hoverMs.store(timing::Ms());
+    } else if (g_tint.root == root) {
+        ClearTint(root);
+    }
+    g_bar = b;
+}
+
+// ---- Test (flag file DS2Fix_navbartest) ---------------------------------------------------------------------------
+struct InvSeen {
+    void* root = nullptr;
+    uint64_t frame = 0;
+    bool moreInfo = false;
+    bool itemView = false;
+};
+InvSeen g_inv;  // the inventory page movie, as of its last draw
+void InventoryDraw(void* root) {
+    double more = 0, sel = 0;
+    if (!Num(root, "_root.m_PageMC.m_ItemSelection.m_MoreInfoMC._visible", more)) return;
+    g_inv.root = root;
+    g_inv.frame = g_frame;
+    g_inv.moreInfo = more != 0;
+    g_inv.itemView = Num(root, "_root.m_PageMC.m_ItemSelection._visible", sel) && sel != 0;
+}
+
+bool IsPopupUrl(const std::string& url) {
+    return url.find("genericpopup") != std::string::npos || url.find("infodialog") != std::string::npos;
+}
+
+void Draw(void* root) {
+    double x = 0, y = 0;
+    MouseSeen* own = nullptr;
+    if (gfx::GetNumber(root, "_root._xmouse", x) && gfx::GetNumber(root, "_root._ymouse", y)) own = NoteMouse(root, x, y);
+    std::string url;
+    if (gfx::GetString(root, "_root._url", url)) {
+        for (char& c : url) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (IsPopupUrl(url)) {
+            g_popupFrame = g_frame;
+            if (!g_loggedPopup) {
+                g_loggedPopup = true;
+                logger::Info("NavBar: popup up ({}): bar prompts not clickable while it shows", url);
+            }
+            return;
+        }
+    }
+    double n = 0;
+    if (gfx::GetNumber(root, "_root.m_NavBar.m_ButtonOrderArray.length", n) && n > 0) {
+        BarDraw(root, own);
+        return;
+    }
+    if (g_testOn) InventoryDraw(root);
+}
+
+bool SafeDraw(void* root) {
+    __try {
+        Draw(root);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool SafeClearTint(void* root) {
+    __try {
+        ClearTint(root);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void OnDraw(void* root) {
+    if (GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return;
+    static bool failed = false;
+    if (failed) return;
+    if (!g_active) {  // e.g. the DS2Fix menu opened over a hovered prompt: give the label its colour back
+        if (g_tint.root == root && !SafeClearTint(root)) g_tint = Tint();
+        return;
+    }
+    if (!SafeDraw(root)) {
+        failed = true;
+        g_hover.store(0);
+        g_tint = Tint();
+        logger::Write("NavBar: exception while reading the navigation bar; clickable prompts off");
+    }
+}
+
+// ---- Window thread: clicks ----------------------------------------------------------------------------------------
+int g_pressIdx = -1;  // prompt the left button went down on (window thread)
+int g_pressVk = 0;
+
+bool HoverNow(int& idx, int& vk) {
+    uint32_t h = g_hover.load();
+    if (!h || timing::Ms() - g_hoverMs.load() > kHoverMaxAgeMs) return false;
+    idx = static_cast<int>(h & 0xFF) - 1;
+    vk = static_cast<int>(h >> 8);
+    return idx >= 0 && vk != 0;
+}
+
+void OnMouse(RAWMOUSE& m) {
+    USHORT f = m.usButtonFlags;
+    if (f & RI_MOUSE_LEFT_BUTTON_DOWN) {
+        int idx, vk;
+        if (HoverNow(idx, vk)) {
+            g_pressIdx = idx;
+            g_pressVk = vk;
+            m.usButtonFlags &= static_cast<USHORT>(~RI_MOUSE_LEFT_BUTTON_DOWN);  // the game never sees this press
+            ++g_pressedSwallowed;
+        } else {
+            g_pressIdx = -1;
+        }
+    }
+    if ((f & RI_MOUSE_LEFT_BUTTON_UP) && g_pressIdx >= 0) {  // the release itself still reaches the game
+        int idx, vk;
+        if (HoverNow(idx, vk) && idx == g_pressIdx) {
+            uint32_t expected = 0;
+            g_click.compare_exchange_strong(expected, static_cast<uint32_t>(idx + 1) | static_cast<uint32_t>(vk) << 8);
+        }
+        g_pressIdx = -1;
+    }
+}
+
+// ---- Game thread: key presses -------------------------------------------------------------------------------------
+void SendKey(int vk, bool up) {
+    UINT scan = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC_EX);
+    INPUT in = {};
+    in.type = INPUT_KEYBOARD;
+    in.ki.wScan = static_cast<WORD>(scan & 0xFF);
+    in.ki.dwFlags = KEYEVENTF_SCANCODE | ((scan >> 8) == 0xE0 ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0);
+    input::Send(in);
+}
+
+void StartPhase(double now) {
+    g_phase.Reset();
+    g_phase.Update(true, now, 2, kPhaseSeconds);
+}
+
+void KeyTick(double now) {
+    if (g_heldVk || g_inGap) {
+        if (!g_phase.Update(true, now, 2, kPhaseSeconds)) return;
+        if (g_heldVk) {
+            SendKey(g_heldVk, true);
+            g_heldVk = 0;
+            g_inGap = true;
+            StartPhase(now);
+            return;
+        }
+        g_inGap = false;
+    }
+    uint32_t c = g_click.exchange(0);
+    if (!c) return;
+    int idx = static_cast<int>(c & 0xFF) - 1;
+    int vk = static_cast<int>(c >> 8);
+    if (!g_enabled || idx < 0 || idx >= np::kCount || !vk) return;
+    std::string label;
+    if (g_bar.root && g_bar.frame + 2 >= g_frame)
+        gfx::GetString(g_bar.root, Path(np::ClipName(np::kNames[idx]).c_str(), "textField.text").c_str(), label);
+    logger::Info("NavBar: click on \"{}\" ({}) -> {}", label, np::kNames[idx], KeyText(vk));
+    SendKey(vk, false);
+    g_heldVk = vk;
+    ++g_keysSent;
+    StartPhase(now);
+}
+
+// ---- Test ---------------------------------------------------------------------------------------------------------
+// Waits until the inventory's item view shows the "More Info" prompt (the session opens the inventory; file content
+// "open" makes the test press the Character Menu key itself), then, with real mouse input (SendInput: moves steered
+// on the movie pointer, left button down / up):
+//   1. moves the pointer onto the "More Info" prompt (context2): the hover must find it and tint its label; clicks:
+//      More Info must open (m_MoreInfoMC._visible), with exactly one key press sent and the press hidden from the game;
+//   2. clicks "More Info" again: it must close;
+//   3. moves onto "Back" (cancel) and clicks: the page must react (the item view closes, or the inventory window is
+//      left).
+enum class TStep { WaitMenu, WaitPrompt, Move, Press, Release, Check, Done };
+struct Test {
+    bool open = false;          // press the Character Menu key ourselves
+    bool opened = false;
+    double gameplaySince = -1;
+    TStep step = TStep::WaitMenu;
+    int stage = 0;              // 0 More Info open, 1 More Info close, 2 Back
+    double t = 0;               // step start
+    double waitLog = 0;
+    int target = -1;            // prompt index being clicked
+    int moves = 0;
+    uint64_t nextFrame = 0;
+    double lastX = 0, lastY = 0, sentX = 0, sentY = 0, gainX = 1, gainY = 1;
+    bool moved = false;
+    bool beforeMore = false, beforeItems = false;
+    std::string beforeWindow;
+    int keysBefore = 0, swallowedBefore = 0;
+    int passed = 0;
+    std::string fails;
+};
+Test g_test;
+
+void TestFinish() {
+    bool pass = g_test.passed == 3 && g_test.fails.empty();
+    logger::Info("NavBarTest: RESULT {} ({}/3 steps ok{}{})", pass ? "PASS" : "FAIL", g_test.passed,
+                 g_test.fails.empty() ? "" : "; ", g_test.fails);
+    g_test.step = TStep::Done;
+}
+
+void TestFail(const char* what) {
+    if (!g_test.fails.empty()) g_test.fails += "; ";
+    g_test.fails += what;
+    logger::Info("NavBarTest: FAIL: {}", what);
+}
+
+void SendMouse(DWORD flags, long dx = 0, long dy = 0) {
+    INPUT in = {};
+    in.type = INPUT_MOUSE;
+    in.mi.dx = dx;
+    in.mi.dy = dy;
+    in.mi.dwFlags = flags;
+    input::Send(in);
+}
+
+bool BarFresh() { return g_bar.root && g_frame - g_bar.frame <= 2; }
+
+void StartStage(int stage, double now) {
+    g_test.stage = stage;
+    g_test.target = np::IndexOf(stage == 2 ? "cancel" : "context2");
+    g_test.step = TStep::Move;
+    g_test.t = now;
+    g_test.moves = 0;
+    g_test.moved = false;
+    logger::Info("NavBarTest: step {}: {} ", stage + 1,
+                 stage == 0 ? "click More Info (opens it)" : stage == 1 ? "click More Info again (closes it)"
+                                                                        : "click Back");
+}
+
+void RunTest(double now) {
+    Test& t = g_test;
+    switch (t.step) {
+        case TStep::WaitMenu: {
+            if (itemhelp::InventoryOpen()) {
+                t.step = TStep::WaitPrompt;
+                t.t = now;
+                logger::Write("NavBarTest: inventory open; waiting for the More Info prompt");
+                return;
+            }
+            if (t.open && !t.opened) {
+                if (gamestate::InGameplay()) {
+                    if (t.gameplaySince < 0) t.gameplaySince = now;
+                    if (now - t.gameplaySince > 2) {
+                        int key = keybinds::BoundKey(np::kCmdCharacterMenu);
+                        t.opened = true;
+                        if (key && !np::IsMouseVk(key)) {
+                            logger::Info("NavBarTest: opening the character menu ({})", KeyText(key));
+                            SendKey(key, false);
+                            g_heldVk = key;  // released by KeyTick
+                            StartPhase(now);
+                        } else {
+                            logger::Write("NavBarTest: no key bound to the Character Menu command; open it by hand");
+                        }
+                    }
+                } else {
+                    t.gameplaySince = -1;
+                }
+            }
+            if (t.opened && now - t.waitLog > 10 && gamestate::InMenu()) {
+                t.waitLog = now;
+                logger::Info("NavBarTest: waiting for the inventory page (menu window {})",
+                             gamestate::ActiveWindowName());
+            }
+            return;
+        }
+        case TStep::WaitPrompt: {
+            int more = np::IndexOf("context2");
+            bool ready = BarFresh() && g_bar.visible[more] && g_bar.rect[more].Valid() && g_inv.root &&
+                         g_frame - g_inv.frame <= 2 && g_inv.itemView && !g_inv.moreInfo;
+            if (ready) {
+                StartStage(0, now);
+                return;
+            }
+            if (now - t.waitLog > 10) {
+                t.waitLog = now;
+                logger::Info("NavBarTest: waiting: bar {}, More Info prompt {}, inventory movie {}, item view {}, "
+                             "More Info open {}",
+                             BarFresh() ? 1 : 0, BarFresh() && g_bar.visible[more] ? 1 : 0,
+                             g_inv.root && g_frame - g_inv.frame <= 2 ? 1 : 0, g_inv.itemView ? 1 : 0,
+                             g_inv.moreInfo ? 1 : 0);
+            }
+            if (!itemhelp::InventoryOpen() && now - t.t > 5) {
+                t.step = TStep::WaitMenu;
+                logger::Write("NavBarTest: inventory closed before the test could run; waiting again");
+            }
+            return;
+        }
+        case TStep::Move: {
+            if (!BarFresh() || !g_bar.havePointer || t.target < 0 || !g_bar.rect[t.target].Valid()) {
+                if (now - t.t > 5) {
+                    TestFail("bar or prompt rectangle not available");
+                    TestFinish();
+                }
+                return;
+            }
+            const np::Rect& r = g_bar.rect[t.target];
+            if (g_bar.hover == t.target) {
+                double c = 0;
+                std::string color = Path(np::ClipName(np::kNames[t.target]).c_str(), "textField.textColor");
+                bool tinted = Num(g_bar.root, color, c) && c == kTint;
+                logger::Info("NavBarTest: pointer on \"{}\" after {} moves at ({:.0f}, {:.0f}), prompt ({:.0f}, {:.0f})-"
+                             "({:.0f}, {:.0f}), label tinted {}",
+                             np::kNames[t.target], t.moves, g_bar.px, g_bar.py, r.xMin, r.yMin, r.xMax, r.yMax,
+                             tinted ? 1 : 0);
+                if (!tinted) TestFail("hover label not tinted");
+                t.beforeMore = g_inv.moreInfo;
+                t.beforeItems = g_inv.itemView;
+                t.beforeWindow = gamestate::ActiveWindowName();
+                t.keysBefore = g_keysSent;
+                t.swallowedBefore = g_pressedSwallowed.load();
+                SendMouse(MOUSEEVENTF_LEFTDOWN);
+                t.step = TStep::Press;
+                t.t = now;
+                return;
+            }
+            if (g_frame < t.nextFrame) return;
+            if (t.moves >= 80) {
+                TestFail("pointer never got onto the prompt (hover not found)");
+                TestFinish();
+                return;
+            }
+            if (t.moved) {
+                double ox = g_bar.px - t.lastX, oy = g_bar.py - t.lastY;
+                if (std::fabs(ox) > 1 && std::fabs(t.sentX) > 2) t.gainX = std::clamp(t.sentX / ox, 0.1, 20.0);
+                if (std::fabs(oy) > 1 && std::fabs(t.sentY) > 2) t.gainY = std::clamp(t.sentY / oy, 0.1, 20.0);
+            }
+            double dx = std::clamp((r.CenterX() - g_bar.px) * t.gainX, -300.0, 300.0);
+            double dy = std::clamp((r.CenterY() - g_bar.py) * t.gainY, -300.0, 300.0);
+            if (t.moves % 10 == 0)
+                logger::Info("NavBarTest: move {}: pointer ({:.1f}, {:.1f}), target ({:.1f}, {:.1f}), sending ({:.0f}, "
+                             "{:.0f})",
+                             t.moves, g_bar.px, g_bar.py, r.CenterX(), r.CenterY(), dx, dy);
+            t.lastX = g_bar.px;
+            t.lastY = g_bar.py;
+            t.sentX = dx;
+            t.sentY = dy;
+            t.moved = true;
+            ++t.moves;
+            t.nextFrame = g_frame + 4;
+            SendMouse(MOUSEEVENTF_MOVE, static_cast<long>(dx), static_cast<long>(dy));
+            return;
+        }
+        case TStep::Press:
+            if (now - t.t < 0.08) return;
+            SendMouse(MOUSEEVENTF_LEFTUP);
+            t.step = TStep::Release;
+            t.t = now;
+            return;
+        case TStep::Release:
+        case TStep::Check: {
+            bool reacted = false;
+            const char* how = "";
+            bool invFresh = g_inv.root && g_frame - g_inv.frame <= 2;
+            if (t.stage == 0) {
+                reacted = invFresh && g_inv.moreInfo;
+                how = "More Info opened";
+            } else if (t.stage == 1) {
+                reacted = invFresh && !g_inv.moreInfo;
+                how = "More Info closed";
+            } else if (!itemhelp::InventoryOpen()) {
+                reacted = true;
+                how = "inventory window left";
+            } else if (t.beforeWindow != gamestate::ActiveWindowName()) {
+                reacted = true;
+                how = "window changed";
+            } else if (invFresh && t.beforeItems && !g_inv.itemView) {
+                reacted = true;
+                how = "item view closed";
+            }
+            bool timeUp = now - t.t > 2.0;
+            if (!reacted && !timeUp) return;
+            // Let a late second key press show up before judging the count.
+            if (reacted && t.step == TStep::Release) {
+                t.step = TStep::Check;
+                t.t = now;
+                return;
+            }
+            if (t.step == TStep::Check && now - t.t < 0.5) return;
+            int keys = g_keysSent - t.keysBefore;
+            int swallowed = g_pressedSwallowed.load() - t.swallowedBefore;
+            logger::Info("NavBarTest: step {}: {} ({} key press(es) sent, {} press(es) hidden from the game)",
+                         t.stage + 1, reacted ? how : "no reaction within 2 s", keys, swallowed);
+            bool ok = reacted && keys == 1 && swallowed == 1;
+            if (ok) ++t.passed;
+            else {
+                char what[160];
+                std::snprintf(what, sizeof what, "step %d: %s, %d key press(es), %d hidden press(es)", t.stage + 1,
+                              reacted ? "reacted" : "no reaction", keys, swallowed);
+                TestFail(what);
+            }
+            if (t.stage < 2 && reacted) StartStage(t.stage + 1, now);
+            else TestFinish();
+            return;
+        }
+        case TStep::Done:
+            return;
+    }
+}
+
+// ---- Frame --------------------------------------------------------------------------------------------------------
+void OnTick() {
+    g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
+    ++g_frame;
+    double now = timing::Seconds();
+    g_active = gamestate::InMenu() && !input::Blocked();
+    g_enabled = g_active && !keycombos::PromptOpen() && g_frame - g_popupFrame > 2;
+    if (g_hitFrame + 1 < g_frame || !g_enabled) g_hover.store(0);  // no prompt under the pointer last frame
+    if (g_tint.root && g_frame - g_tint.frame > 30) g_tint = Tint();  // its bar is gone
+    if (!g_active) {
+        g_bar.root = nullptr;
+        g_inv.root = nullptr;
+    }
+    KeyTick(now);
+    if (g_testOn) RunTest(now);
+}
+}  // namespace
+
+void Install(const std::wstring& gameDir) {
+    std::wstring flag = gameDir + L"DS2Fix_navbartest";
+    if (GetFileAttributesW(flag.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        char buf[32]{};
+        if (FILE* f = _wfopen(flag.c_str(), L"rb")) {
+            size_t n = std::fread(buf, 1, sizeof buf - 1, f);
+            buf[n] = 0;
+            std::fclose(f);
+        }
+        DeleteFileW(flag.c_str());  // one run
+        g_testOn = true;
+        g_test.open = std::strstr(buf, "open") != nullptr;
+        logger::Info("NavBarTest: on ({})", g_test.open ? "opens the character menu after 2 s of gameplay"
+                                                        : "waits for the inventory to be opened");
+    }
+    if (!gfx::Install()) {
+        logger::Write("NavBar: NOT applied (no Scaleform hook)");
+        return;
+    }
+    framelimiter::AddTickListener(OnTick);
+    hud::AddDrawListener(OnDraw);
+    input::AddMouseFilter(OnMouse);
+    logger::Write("NavBar: installed (click a navigation bar prompt to press its key)");
+}
+}  // namespace fixes::navbar

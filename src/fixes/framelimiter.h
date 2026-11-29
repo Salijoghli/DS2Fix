@@ -10,6 +10,6 @@ bool Loading(); // loading screen (level load / fast travel) as of the last fram
 // Frames started since the hook was installed (counted at the start of Game::Tick, before the tick listeners run).
 // For "did X happen this frame / last frame" checks; any thread.
 uint64_t Frame();
-// Called on the game thread at the start of every frame (up to 16 listeners).
+// Called on the game thread at the start of every frame (up to 24 listeners).
 void AddTickListener(void (*fn)());
 }
