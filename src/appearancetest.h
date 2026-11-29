@@ -7,15 +7,15 @@
 //   1. logs the equipped item: its name, own look, visual, load / merge state, modifiers, and the player's attributes;
 //   2. "AppearanceTest: SHOT <slot>_before" (e.g. chest_before, primary_weapon_before) and waits 3 s (the session
 //      script takes a screenshot of Death);
-//   3. sets the override in memory only (DS2Fix.ini is never written; the armor round through the inventory popup's
-//      "Preview look" code, appearancemenu::PreviewFor / CancelPreview, the weapon round with config::SetOverride): `look` / `weaponlook` if
+//   3. sets the override in memory only (config::SetOverride; DS2Fix.ini is never written): `look` / `weaponlook` if
 //      given and it fits, else the first look in appearancelist.h that fits the slot (for a weapon: the same weapon
 //      class) and differs from the item's own; waits (up to 30 s) until the item shows it (DS2Fix re-loaded the
 //      visual, the game created it from the override's Visual name and merged / attached it to Death);
 //   4. "SHOT <slot>_after", waits 3 s;
 //   5. checks: the same item is still equipped in the slot (same object, description and modifiers), its visual is a
 //      new object created from the override's Visual name, the override's asset is loaded, it is on Death again
-//      (merged, or attached for a weapon), and Death's attributes ([player+0x3D0]+0x14, ids 1..127) are unchanged (ids
+//      (merged, or attached for a weapon; for a weapon also that its StowInfo root nodes hang under Death's hand / back
+//      helper for its show state, i.e. it is visible where it should be), and Death's attributes ([player+0x3D0]+0x14, ids 1..127) are unchanged (ids
 //      that also changed between two snapshots before the override, e.g. regenerating values, are ignored);
 //   6. drops the override (the ini's own value applies again), waits until the item shows that look again,
 //      "SHOT <slot>_restored", 3 s.

@@ -33,6 +33,9 @@ struct SlotState {
     uint64_t shownVisual = 0;  // Name hash the current visual was created from (ownVisual unless overridden)
     int ownLook = -1, shownLook = -1;  // appearancelist::kLooks index of those (-1 unknown)
     bool pending = false;      // a re-load DS2Fix started is still running
+    int showState = -1;        // [item+0x36C]: 0 hidden, 1 in hand, 2 stowed
+    int stowNodes = 0;         // weapons: StowInfo root nodes of the description
+    int stowNodesPlaced = 0;   //   of those, found in Death's node tree under the parent the show state wants
     char name[96] = {};        // the piece's display name
 };
 bool Inspect(int slot, SlotState& out);
