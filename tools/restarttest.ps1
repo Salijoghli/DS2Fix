@@ -12,8 +12,8 @@
     1. Native menu: added 'Restart from checkpoint' to the pause menu
     2. Native menu: 'Restart from checkpoint' selected, asking with the game's Quit confirmation
     3. Native menu: confirmation title ... / confirmation text ... (the popup was retitled) and "confirmation shown",
-       then "confirmation fitted: ..." (Yes / No moved up under the question, the frame shortened from below, with the
-       gaps in the line); screenshot build\shotsestart_confirmation.png
+       then "confirmation fitted (...)" (Yes / No moved up under the question, the frame shortened from below, with
+       the gaps in the line); screenshot build\shots\restart_confirmation.png
     4. Restart from checkpoint: confirmed, player at <x, y, z>
     5. Save.loadContinueGame (...): load of save slot N queued
     6. Restart from checkpoint: script WindowManager.clearOverlayWindow(), setWindow("ui_core/loadingscreen") and
@@ -28,6 +28,12 @@
   on the loading screen for 10 s (DS2Fix logs "not in gameplay yet"), the script presses Space once and notes it. The positions before and after are reported (after a reload Death is
   normally at the checkpoint, not where he stood). The save file is only read: its SHA-256 before and after is
   compared, and a change fails the check (DS2Fix never saves here; the game itself should not save on a load either).
+
+  Before the restart, the game's own Quit confirmation is checked (flag content "quit": Quit Game highlighted, No
+  preselected
+  in the popup): Escape, Space opens the game's Quit confirmation, which must log "confirmation fitted (..., 2 rows)"
+  (screenshot build\shots\quit_confirmation.png), then Escape backs out of it (Back = No; the game is never quit)
+  and the pause menu must come back, and Escape resumes. If the pause menu doesn't come back the run stops there.
 
   -Attach runs it as one section of a longer session: the game is already in gameplay and was started with the flag
   file present (DS2Fix.log has "Native menu TEST MODE"). The script writes "restart" into the flag file for this
@@ -109,8 +115,8 @@ try {
     if (-not ((Read-Log) -match 'Native menu TEST MODE')) {
         throw 'pause menu test mode is off (start the game with the DS2Fix_pausetest flag file present)'
     }
-    $mark = (Read-Log).Length
-    function New-Lines { $t = Read-Log; if ($mark -le $t.Length) { $t.Substring($mark) } else { $t } }
+    $script:mark = (Read-Log).Length
+    function New-Lines { $t = Read-Log; if ($script:mark -le $t.Length) { $t.Substring($script:mark) } else { $t } }
     function Wait-Line([string]$rx, [double]$sec) {
         $deadline = (Get-Date).AddSeconds($sec)
         while ((Get-Date) -lt $deadline) {
@@ -119,6 +125,30 @@ try {
         }
         return $false
     }
+
+    # The game's own Quit confirmation, fitted like ours. Never quits: Esc backs out of it.
+    Set-Content -Path $flag -Value 'quit' -NoNewline -Encoding ascii
+    Invoke-Play 'key:Escape'
+    $pm = Wait-Line "Native menu TEST: Quit Game row preselected" 8
+    Check 'pause menu with Quit Game highlighted' $pm
+    Start-Sleep -Seconds 1.5
+    Invoke-Play 'key:Space'
+    $qf = Wait-Line "Native menu: confirmation fitted \('[^']*', 2 rows\)" 8
+    $qline = ((New-Lines) -split "`r?`n" | Where-Object { $_ -match 'confirmation fitted \(' } | Select-Object -Last 1)
+    Check 'Quit confirmation fitted' $qf $(if ($qline) { $qline.Trim() } else { 'no "confirmation fitted" line within 8 s' })
+    Check 'No preselected in the Quit confirmation' (Wait-Line 'game confirmation shown, No preselected' 2)
+    Start-Sleep -Seconds 1
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $play -Steps 'shot:quit_confirmation' | Out-Host
+    $script:mark = (Read-Log).Length
+    Invoke-Play 'key:Escape'
+    $back = Wait-Line "Native menu: dialog '.UI\.Paused'" 8
+    Check 'Quit confirmation closed with Esc (pause menu back)' $back
+    if (-not $back) { throw 'the Quit confirmation did not close; stopping before anything else is pressed' }
+    Start-Sleep -Seconds 1.5
+    Invoke-Play 'key:Escape'
+    Start-Sleep -Seconds 2
+    Set-Content -Path $flag -Value 'restart' -NoNewline -Encoding ascii
+    $script:mark = (Read-Log).Length
 
     Invoke-Play 'key:Escape'
     $shown = Wait-Line "added 'Restart from checkpoint'|'Restart from checkpoint' left out" 8
@@ -149,7 +179,7 @@ try {
         @('row chosen', "'Restart from checkpoint' selected, asking with the game's Quit confirmation"),
         @('confirmation retitled', 'Native menu: confirmation (title|text) '),
         @('confirmation shown', "'Restart from checkpoint' confirmation shown"),
-        @('confirmation fitted', 'Native menu: confirmation fitted: text \d+ px .* gap below No [\d.]+ \(pause menu [\d.]+\)'),
+        @('confirmation fitted', "Native menu: confirmation fitted \('Restart from checkpoint', 2 rows\): text \d+ px .* gap below the last row [\d.]+ \(pause menu [\d.]+\)"),
         @('confirmed', 'Restart from checkpoint: confirmed, player at'),
         @('load queued', 'Save\.loadContinueGame \(.*\): load of save slot -?\d+ queued'),
         @('overlay cleared', 'script WindowManager\.clearOverlayWindow\(\)$'),
