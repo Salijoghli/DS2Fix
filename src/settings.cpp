@@ -30,6 +30,7 @@
 #include "fixes/postfx.h"
 #include "fixes/sacrifice.h"
 #include "fixes/randomizer.h"
+#include "menu/cameditor.h"
 #include "menu/menu.h"
 
 namespace settings {
@@ -52,6 +53,13 @@ std::vector<Setting> Build() {
     {
         using fixes::camera::Reload;
         constexpr const char* kCam = "Controls/Camera";
+        add({kCam, L"Camera", L"Editor", "Camera editor",
+             "Tune the camera while you see the game: closes the menus and shows a small panel over the game with the "
+             "field of view, distance, height, side offset, aim camera strength and shake. Up / Down pick a value, "
+             "Left / Right or the mouse wheel change it (Shift: bigger steps), right mouse drag looks at Death from "
+             "other sides. Enter saves, Esc puts the values back. Needs a loaded game.",
+             K::Action, 0, 0, 0, nullptr, nullptr, {}, false, menu::cameditor::Open, menu::cameditor::Available,
+             "Load a game to use the camera editor"});
         add({kCam, L"FOV", L"Scale", "Field of view", "1.0 = game default. 1.2 = 20% wider view. Cutscenes keep their framing.",
              K::Float, 1, 0.5f, 2.5f, "%.2f", nullptr, {}, false, fixes::fov::Reload});
         add({kCam, L"Camera", L"Distance", "Camera distance",
@@ -81,6 +89,9 @@ std::vector<Setting> Build() {
              "the camera stays at the take-off height however high the combo goes, follows only a drop below it, "
              "and eases back after landing.",
              K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, Reload});
+        add({kCam, L"Camera", L"EditorKey", "Camera editor key",
+             "Opens the camera editor during gameplay. None by default.", K::Key, 0, 0, 0, nullptr, L"", {}, false,
+             menu::cameditor::Reload});
     }
 
     // ---- Graphics: preset (first row of the tab; Read shows the preset the current values match, see below)
@@ -409,6 +420,7 @@ std::vector<Setting> Build() {
         const char* label;
     } kShort[] = {
         {L"Camera", L"AerialFollow", "Follow aerial attacks"},
+        {L"Camera", L"EditorKey", "Editor key"},
         {L"Gear", L"ControllerNext", "Pad next gear"},
         {L"Gear", L"ControllerPrev", "Pad prev gear"},
         {L"KeyCombos", L"ShiftAction", "Shift action"},

@@ -1,0 +1,47 @@
+#pragma once
+// Live camera editor: tune the camera while looking at the game. Opened from the "Camera editor" row (Controls >
+// Camera, in the Mod Settings page and the F2 menu) or with [Camera] EditorKey. It closes the menus (Esc taps until the
+// game is back in gameplay), then shows a small panel over the game with FOV, distance, height, side offset, aim
+// camera strength and shake. The values apply live (camera::SetLive / fov::SetScaleLive) and DS2Fix.ini is written
+// only by Save; Cancel puts back the values the editor opened with. See cameditor.cpp.
+
+namespace menu::cameditor {
+void InstallEarly();  // key filter (Esc / Enter releases after closing); with menu::InstallEarly
+void Reload();        // re-read [Camera] EditorKey
+// The rows' action: open the editor at the next frame (any thread). Ignored unless Available().
+void Open();
+// A game is loaded and its gameplay camera is the rendered one (not the title menu, a cutscene, a loading screen).
+// The rows are greyed out otherwise. Any thread.
+bool Available();
+// The panel is up (input to the game blocked). Busy(): opening, open, or holding input until Esc / Enter are up.
+bool Active();
+bool Busy();
+
+// For menu.cpp, on the Present thread: Update runs the editor every frame and returns true when the panel is to be
+// drawn this frame; Draw draws it inside the overlay's ImGui frame.
+bool Update();
+void Draw();
+
+// ---- In-game check (camedtest.cpp). Rows: 0 FOV, 1 distance, 2 height, 3 side offset, 4 aim strength, 5 shake.
+constexpr int kRows = 6;
+struct Status {
+    bool active = false;
+    float values[kRows] = {};  // what the editor applies now (ini units: FOV scale, distance factor, ..., percent)
+    float opened[kRows] = {};  // the values it opened with (Cancel puts these back)
+    bool hudHidden = false;    // the editor hides the HUD (H shows it)
+    bool frozen = false;       // the editor holds the world frozen (F)
+    unsigned drawn = 0;        // frames the panel was drawn since it opened
+    float orbitYaw = 0, orbitPitch = 0;
+};
+Status GetStatus();
+const char* RowName(int row);
+float RowMin(int row);
+float RowMax(int row);
+float RowDefault(int row);
+// The same steps as the keys (dir -1 / +1, coarse = Shift), and a direct value; Close is Enter (save) / Esc (cancel).
+void TestAdjust(int row, int dir, bool coarse);
+void TestSet(int row, float value);
+void TestOrbit(float yawDeg, float pitchDeg);
+void TestFreeze(bool on);
+void TestClose(bool save);
+}  // namespace menu::cameditor

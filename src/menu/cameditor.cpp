@@ -1,0 +1,587 @@
+// Live camera editor (see cameditor.h).
+//
+// Opening: Open() (the rows' action, any thread) or [Camera] EditorKey in gameplay sets a request; Update (Present
+// thread, called by the overlay every frame) takes it: it closes the F2 menu, then, while the game is paused or a
+// menu window is in front (the Mod Settings page, the pause menu), taps Esc once a second, as the player would (Back
+// on the page returns to the pause menu, Esc there resumes; tools/modmenutest.ps1 does the same), at most 5 times in
+// 12 s. Once the game has been in gameplay for 0.25 s the panel opens; otherwise the request is dropped (logged).
+//
+// While open:
+//   - the game gets no input (input::SetBlocked, re-asserted every frame); the editor reads the keys with
+//     GetAsyncKeyState (input::KeyDown), the mouse from the blocked raw input (input::TakeMouse) and the pad itself;
+//   - the values apply live: fov::SetScaleLive and camera::SetLive set what the hooks use from the next frame on, so
+//     the camera changes as in normal play (distance through the camera state, height / side through the rendered
+//     matrix, aim strength and shake when aiming / shaking). DS2Fix.ini is not touched;
+//   - the HUD is hidden (hud::SetEditorOverride; H shows it, to judge HUD overlap);
+//   - the world runs, Death standing still without input, unless F freezes it (fixes::framelimiter::SetFreeze: one pause count
+//     of DS2Fix's own, as the pause menu holds one). Whether the camera's distance update still runs while frozen is
+//     measured (camera::Probe().platformUpdates): if it stopped, the panel says distance / aim apply after unfreezing;
+//   - right mouse drag (or the right stick) turns the rendered view around Death (camera::SetOrbit), to look at the
+//     framing from other sides; C centres it again. A preview only, never saved.
+// Closing: Enter saves (settings::Write for each value that differs from the ini, which writes it and applies it as
+// the menus do), Esc cancels (the opened values are put back exactly). A loading screen, a cutscene or dialogue camera
+// or leaving gameplay (unless frozen) cancels. Input stays blocked until Esc / Enter / pad A / B are up, and the
+// release of Esc / Enter is hidden from the game (it would act on a lone release: Back on the pause menu).
+
+#include "menu/cameditor.h"
+
+#include <windows.h>
+#include <xinput.h>
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstring>
+#include <cwchar>
+#include <mutex>
+#include <string>
+
+#include <imgui.h>
+
+#include "config.h"
+#include "fixes/camera.h"
+#include "fixes/fov.h"
+#include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
+#include "fixes/hud.h"
+#include "input.h"
+#include "log.h"
+#include "menu/menu.h"
+#include "settings.h"
+#include "timing.h"
+
+namespace menu::cameditor {
+namespace {
+namespace cam = fixes::camera;
+
+struct RowDef {
+    const wchar_t* section;
+    const wchar_t* key;
+    const char* name;
+};
+constexpr RowDef kRowDefs[kRows] = {
+    {L"FOV", L"Scale", "Field of view"},       {L"Camera", L"Distance", "Distance"},
+    {L"Camera", L"Height", "Height"},          {L"Camera", L"Side", "Side offset"},
+    {L"Camera", L"AimStrength", "Aim camera"}, {L"Camera", L"Shake", "Shake"},
+};
+constexpr int kFov = 0, kDistance = 1, kAim = 4, kShake = 5;
+constexpr float kCoarse = 5.0f;          // Shift / RB: steps of 5
+constexpr double kEscGap = 1.0;          // s between Esc taps while closing the menus
+constexpr int kMaxEsc = 5;
+constexpr double kOpenTimeout = 12.0;
+constexpr double kGameplaySettle = 0.25;  // s of gameplay before the panel opens
+constexpr double kLeaveGrace = 0.5;       // s out of gameplay (not frozen) before the editor cancels
+
+const settings::Setting* SettingOf(int row) {
+    static const settings::Setting* s[kRows] = {};
+    static std::once_flag once;
+    std::call_once(once, [] {
+        for (int i = 0; i < kRows; ++i)
+            for (auto& x : settings::All())
+                if (std::wcscmp(x.section, kRowDefs[i].section) == 0 && std::wcscmp(x.key, kRowDefs[i].key) == 0) s[i] = &x;
+    });
+    return row >= 0 && row < kRows ? s[row] : nullptr;
+}
+
+enum class St { Idle, Closing, Active, Releasing };
+
+// Everything below is guarded by g_mx (Present thread, the check's game-thread calls).
+std::mutex g_mx;
+St g_st = St::Idle;
+float g_v[kRows] = {}, g_opened[kRows] = {};
+int g_sel = 0;
+bool g_hideHud = true, g_freeze = false;
+int g_corner = 0;  // panel corner: 0 top left, 1 top right, 2 bottom right, 3 bottom left
+float g_yaw = 0, g_pitch = 0;
+unsigned g_drawn = 0;
+double g_t0 = 0, g_lastEsc = 0, g_leftSince = 0;
+int g_escCount = 0;
+timing::Sustain g_settle;
+unsigned g_lastUpdates = 0;
+double g_updatesAt = 0;  // when camera::Probe().platformUpdates last moved
+bool g_padConnected = false;
+double g_padRetry = 0;
+
+std::atomic<bool> g_request{false};
+std::atomic<St> g_pub{St::Idle};  // g_st for other threads
+std::atomic<int> g_key{0};        // [Camera] EditorKey
+std::atomic<bool> g_eatEsc{false}, g_eatEnter{false};
+bool g_hotkeyWas = false;
+
+// ---- keys
+struct Edge {
+    bool was = false;
+    bool Update(bool down) {
+        bool e = down && !was;
+        was = down;
+        return e;
+    }
+};
+// Press, then repeat after 0.35 s every 60 ms while held.
+struct Repeat {
+    bool was = false;
+    double next = 0;
+    bool Update(bool down, double now) {
+        if (!down) {
+            was = false;
+            return false;
+        }
+        if (!was) {
+            was = true;
+            next = now + 0.35;
+            return true;
+        }
+        if (now < next) return false;
+        next = now + 0.06;
+        return true;
+    }
+};
+Repeat g_up, g_down, g_left, g_right;
+Edge g_enter, g_esc, g_r, g_h, g_f, g_c, g_tab, g_padA, g_padB, g_padX, g_padY, g_padLB, g_padBack;
+
+bool Shift() { return input::KeyDown(VK_SHIFT); }
+
+// ---- values
+float Step(int row) { return settings::Step(*SettingOf(row)); }
+
+void ReadLive(float* v) {
+    cam::Live l = cam::GetLive();
+    v[0] = fixes::fov::Scale();
+    v[1] = l.distance;
+    v[2] = l.height;
+    v[3] = l.side;
+    v[4] = l.aimStrength;
+    v[5] = l.shake;
+}
+
+void ApplyLive(const float* v) {
+    fixes::fov::SetScaleLive(v[0]);
+    cam::SetLive({v[1], v[2], v[3], v[4], v[5]});
+}
+
+std::string Text(int row, float f) {
+    settings::Value v;
+    v.f = f;
+    return settings::Format(*SettingOf(row), v);
+}
+
+std::string Describe(const float* v) {
+    std::string s;
+    for (int i = 0; i < kRows; ++i) s += std::string(i ? ", " : "") + kRowDefs[i].name + " " + Text(i, v[i]);
+    return s;
+}
+
+void SetValue(int row, float f) {
+    auto& s = *SettingOf(row);
+    f = std::round(f * 10000.0f) / 10000.0f;  // no float noise (0.1 + 3 * 0.1) in the ini
+    g_v[row] = std::clamp(f, s.min, s.max);
+    ApplyLive(g_v);
+}
+
+// One step (the menus' slider step: 0.02 for the FOV and distance, 2 for height / side, 1 % for aim and shake), or
+// five; values off the step grid (typed into the ini) land on it with the first step.
+void Adjust(int row, int dir, bool coarse) {
+    float step = Step(row) * (coarse ? kCoarse : 1.0f);
+    float f = g_v[row] + dir * step;
+    float base = Step(row);
+    f = std::round(f / base) * base;
+    SetValue(row, f);
+}
+
+void ResetRow(int row) { SetValue(row, SettingOf(row)->def); }
+
+// ---- open / close
+void SyncKeys() {  // keys held when the panel opens (Space / Enter from a menu) don't act until released and pressed
+    for (Edge* e : {&g_enter, &g_esc, &g_r, &g_h, &g_f, &g_c, &g_tab}) e->was = true;
+    for (Edge* e : {&g_padA, &g_padB, &g_padX, &g_padY, &g_padLB, &g_padBack}) e->was = true;
+    for (Repeat* r : {&g_up, &g_down, &g_left, &g_right}) {
+        r->was = true;
+        r->next = 1e300;
+    }
+}
+
+void SetState(St s) {
+    g_st = s;
+    g_pub = s;
+}
+
+void Enter(double now) {
+    ReadLive(g_opened);
+    std::memcpy(g_v, g_opened, sizeof g_v);
+    g_sel = 0;
+    g_yaw = g_pitch = 0;
+    g_drawn = 0;
+    g_freeze = false;
+    g_leftSince = 0;
+    g_lastUpdates = cam::Probe().platformUpdates;
+    g_updatesAt = now;
+    SyncKeys();
+    input::SetBlocked(true);
+    input::TakeMouse();  // movement from before
+    fixes::hud::SetEditorOverride(g_hideHud ? 1 : 0);
+    fixes::framelimiter::SetFreeze(false);
+    cam::SetProbe(true);
+    cam::SetOrbit(true, 0, 0);
+    SetState(St::Active);
+    logger::Info("CameraEditor: opened ({} Esc tap(s) to get back to gameplay): {}; HUD {}, world running", g_escCount,
+                 Describe(g_v), g_hideHud ? "hidden" : "shown");
+}
+
+// Save: each value whose text differs from the ini's goes through settings::Write (ini + the module's Reload), as the
+// menus write it; then both modules read the ini again, so what runs is exactly what the ini says.
+void Close(bool save, const char* why) {
+    if (g_st != St::Active) return;
+    if (save) {
+        std::string written;
+        for (int i = 0; i < kRows; ++i) {
+            auto& s = *SettingOf(i);
+            settings::Value nv;
+            nv.f = g_v[i];
+            if (settings::Format(s, nv) == settings::Format(s, settings::Read(s))) continue;
+            settings::Write(s, nv);
+            written += std::string(written.empty() ? "" : ", ") + settings::Narrow(s.section) + "." +
+                       settings::Narrow(s.key) + " = " + settings::Narrow(config::GetString(s.section, s.key));
+        }
+        fixes::fov::Reload();
+        fixes::camera::Reload();
+        logger::Info("CameraEditor: saved ({}): {}", written.empty() ? "no value changed, DS2Fix.ini not written"
+                                                                    : "DS2Fix.ini " + written,
+                     Describe(g_v));
+    } else {
+        ApplyLive(g_opened);
+        std::memcpy(g_v, g_opened, sizeof g_v);
+        logger::Info("CameraEditor: cancelled{}{}{}, DS2Fix.ini not written, values back to the opened ones: {}",
+                     why ? " (" : "", why ? why : "", why ? ")" : "", Describe(g_opened));
+    }
+    cam::SetOrbit(false);
+    cam::SetProbe(false);
+    fixes::framelimiter::SetFreeze(false);
+    fixes::hud::SetEditorOverride(-1);
+    g_freeze = false;
+    SetState(St::Releasing);
+}
+
+bool PadDown(const XINPUT_STATE& p, WORD b) { return g_padConnected && (p.Gamepad.wButtons & b); }
+
+// A key and its pad button: both edge trackers run every frame.
+bool Either(Edge& key, bool keyDown, Edge& button, bool buttonDown) {
+    bool a = key.Update(keyDown), b = button.Update(buttonDown);
+    return a || b;
+}
+
+// The panel's keys, mouse and pad (Present thread, while open).
+void HandleInput(double now) {
+    XINPUT_STATE pad{};
+    if (g_padConnected || now >= g_padRetry) {  // XInput is slow on empty slots: retry a missing pad once a second
+        g_padConnected = input::ReadPad(0, &pad) == ERROR_SUCCESS;
+        if (!g_padConnected) g_padRetry = now + 1.0;
+    }
+    bool coarse = Shift() || PadDown(pad, XINPUT_GAMEPAD_RIGHT_SHOULDER);
+    if (g_up.Update(input::KeyDown(VK_UP) || input::KeyDown('W') || PadDown(pad, XINPUT_GAMEPAD_DPAD_UP), now))
+        g_sel = (g_sel + kRows - 1) % kRows;
+    if (g_down.Update(input::KeyDown(VK_DOWN) || input::KeyDown('S') || PadDown(pad, XINPUT_GAMEPAD_DPAD_DOWN), now))
+        g_sel = (g_sel + 1) % kRows;
+    if (g_left.Update(input::KeyDown(VK_LEFT) || input::KeyDown('A') || PadDown(pad, XINPUT_GAMEPAD_DPAD_LEFT), now))
+        Adjust(g_sel, -1, coarse);
+    if (g_right.Update(input::KeyDown(VK_RIGHT) || input::KeyDown('D') || PadDown(pad, XINPUT_GAMEPAD_DPAD_RIGHT), now))
+        Adjust(g_sel, +1, coarse);
+    auto mouse = input::TakeMouse();
+    for (long w = mouse.wheel; w >= 120; w -= 120) Adjust(g_sel, +1, coarse);  // wheel away from you: more
+    for (long w = mouse.wheel; w <= -120; w += 120) Adjust(g_sel, -1, coarse);
+    if (Either(g_r, input::KeyDown('R'), g_padX, PadDown(pad, XINPUT_GAMEPAD_X))) {
+        if (Shift()) {
+            for (int i = 0; i < kRows; ++i) ResetRow(i);
+            logger::Info("CameraEditor: every value reset to the default");
+        } else {
+            ResetRow(g_sel);
+        }
+    }
+    if (Either(g_h, input::KeyDown('H'), g_padY, PadDown(pad, XINPUT_GAMEPAD_Y))) {
+        g_hideHud = !g_hideHud;
+        fixes::hud::SetEditorOverride(g_hideHud ? 1 : 0);
+    }
+    if (Either(g_f, input::KeyDown('F'), g_padBack, PadDown(pad, XINPUT_GAMEPAD_BACK))) {
+        g_freeze = !g_freeze;
+        fixes::framelimiter::SetFreeze(g_freeze);
+        g_updatesAt = now;
+    }
+    if (g_tab.Update(input::KeyDown(VK_TAB))) g_corner = (g_corner + 1) % 4;
+    // Orbit: right mouse drag (0.25 deg per count) or the right stick (90 deg/s at full tilt).
+    if (mouse.buttons[1]) {
+        g_yaw -= mouse.dx * 0.25f;
+        g_pitch += mouse.dy * 0.25f;
+    }
+    if (g_padConnected) {
+        auto stick = [](SHORT v) {
+            float f = v / 32767.0f;
+            return std::fabs(f) < 0.25f ? 0.0f : f;
+        };
+        static double last = now;
+        float dt = static_cast<float>(std::clamp(now - last, 0.0, 0.1));
+        last = now;
+        g_yaw -= stick(pad.Gamepad.sThumbRX) * 90.0f * dt;
+        g_pitch -= stick(pad.Gamepad.sThumbRY) * 90.0f * dt;
+    }
+    if (Either(g_c, input::KeyDown('C'), g_padLB, PadDown(pad, XINPUT_GAMEPAD_LEFT_SHOULDER))) g_yaw = g_pitch = 0;
+    g_yaw = std::remainder(g_yaw, 360.0f);
+    g_pitch = std::clamp(g_pitch, -60.0f, 70.0f);
+    cam::SetOrbit(true, g_yaw, g_pitch);
+    if (Either(g_enter, input::KeyDown(VK_RETURN), g_padA, PadDown(pad, XINPUT_GAMEPAD_A))) {
+        g_eatEnter = input::KeyDown(VK_RETURN);
+        Close(true, nullptr);
+    } else if (Either(g_esc, input::KeyDown(VK_ESCAPE), g_padB, PadDown(pad, XINPUT_GAMEPAD_B))) {
+        g_eatEsc = input::KeyDown(VK_ESCAPE);
+        Close(false, nullptr);
+    }
+}
+
+bool PadAorB() {
+    XINPUT_STATE p{};
+    return g_padConnected && input::ReadPad(0, &p) == ERROR_SUCCESS &&
+           (p.Gamepad.wButtons & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B));
+}
+
+// Raw keyboard filter: the release of the Esc / Enter that closed the panel (and any while it is open) is hidden.
+void KeyFilter(RAWKEYBOARD& k) {
+    if (!(k.Flags & RI_KEY_BREAK)) return;
+    bool open = g_pub.load() == St::Active;
+    if ((k.VKey == VK_ESCAPE && (open || g_eatEsc.exchange(false))) ||
+        (k.VKey == VK_RETURN && (open || g_eatEnter.exchange(false)))) {
+        k.VKey = 0xFF;
+        k.MakeCode = 0;
+    }
+}
+
+void TapEsc() {
+    INPUT in{};
+    in.type = INPUT_KEYBOARD;
+    in.ki.wScan = static_cast<WORD>(MapVirtualKeyW(VK_ESCAPE, MAPVK_VK_TO_VSC));
+    in.ki.dwFlags = KEYEVENTF_SCANCODE;
+    input::Send(in);
+    in.ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP;
+    input::Send(in);
+}
+
+void UpdateLocked(double now) {
+    switch (g_st) {
+        case St::Idle: {
+            int key = g_key.load();
+            bool down = key && input::KeyDown(key);
+            if (down && !g_hotkeyWas && !menu::IsOpen() && !input::Blocked() && fixes::gamestate::InGameplay() &&
+                Available()) {
+                logger::Info("CameraEditor: key {} pressed", settings::Narrow(config::KeyName(key)));
+                g_request = true;
+            }
+            g_hotkeyWas = down;
+            if (!g_request.exchange(false)) return;
+            if (!Available()) {
+                logger::Write("CameraEditor: not opened (no game loaded, or a cutscene / loading screen)");
+                return;
+            }
+            bool wasMenu = menu::IsOpen();
+            if (wasMenu) menu::Close();
+            g_t0 = now;
+            g_lastEsc = now - kEscGap + 0.3;  // first tap 0.3 s after the request (the menu's own close first)
+            g_escCount = 0;
+            g_settle.Reset();
+            SetState(St::Closing);
+            logger::Info("CameraEditor: requested ({}{}), returning to gameplay", wasMenu ? "F2 menu closed, " : "",
+                         fixes::gamestate::InGameplay() ? "in gameplay" : "game paused or a menu in front");
+            return;
+        }
+        case St::Closing: {
+            bool gameplay = fixes::gamestate::InGameplay() && cam::GameplayCameraActive();
+            if (g_settle.Update(gameplay, now, 3, kGameplaySettle)) return Enter(now);
+            if (now - g_t0 > kOpenTimeout) {
+                SetState(St::Idle);
+                logger::Info("CameraEditor: NOT opened, the game did not get back to gameplay within {:.0f} s ({} Esc "
+                             "taps; paused {}, loading {})",
+                             kOpenTimeout, g_escCount, fixes::framelimiter::Paused() ? 1 : 0, fixes::framelimiter::Loading() ? 1 : 0);
+                return;
+            }
+            // Esc only while the game is paused (pause menu, Mod Settings page) or a menu window is in front: in
+            // gameplay it would open the pause menu.
+            bool paused = !gameplay && fixes::framelimiter::Paused() && !fixes::framelimiter::Loading() && !menu::IsOpen();
+            if (paused && g_escCount < kMaxEsc && now - g_lastEsc >= kEscGap && input::IsGameActive() &&
+                !input::Blocked()) {
+                TapEsc();
+                g_lastEsc = now;
+                ++g_escCount;
+                logger::Info("CameraEditor: Esc tap {} to close the menus", g_escCount);
+            }
+            return;
+        }
+        case St::Active: {
+            if (!input::Blocked()) input::SetBlocked(true);  // someone else gave the block back (key capture end, ...)
+            if (fixes::framelimiter::Loading()) return Close(false, "loading screen");
+            if (cam::ScriptedCameraActive()) return Close(false, "a cutscene or dialogue camera started");
+            if (!g_freeze && !fixes::framelimiter::Frozen() && !fixes::gamestate::InGameplay()) {
+                if (g_leftSince == 0) g_leftSince = now;
+                if (now - g_leftSince > kLeaveGrace)
+                    return Close(false, "left gameplay");
+            } else {
+                g_leftSince = 0;
+            }
+            unsigned updates = cam::Probe().platformUpdates;
+            if (updates != g_lastUpdates) {
+                g_lastUpdates = updates;
+                g_updatesAt = now;
+            }
+            HandleInput(now);
+            return;
+        }
+        case St::Releasing:
+            if (input::KeyDown(VK_ESCAPE) || input::KeyDown(VK_RETURN) || PadAorB()) return;
+            input::SetBlocked(menu::IsOpen());
+            SetState(St::Idle);
+            logger::Info("CameraEditor: closed, input back to the game");
+            return;
+    }
+}
+
+// ---- panel
+ImVec2 PanelPos(const ImVec2& display, const ImVec2& size, float margin) {
+    bool right = g_corner == 1 || g_corner == 2, bottom = g_corner >= 2;
+    return {right ? display.x - size.x - margin : margin, bottom ? display.y - size.y - margin : margin};
+}
+
+void DrawLocked() {
+    auto& io = ImGui::GetIO();
+    float scale = std::max(1.0f, io.DisplaySize.y / 1080.0f);
+    float margin = 24.0f * scale;
+    static ImVec2 lastSize(0, 0);
+    ImGui::SetNextWindowPos(PanelPos(io.DisplaySize, lastSize, margin), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.82f);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove;
+    if (!ImGui::Begin("Camera editor##ds2fix", nullptr, flags)) {
+        ImGui::End();
+        return;
+    }
+    ++g_drawn;
+    ImGui::TextUnformatted("Camera editor");
+    ImGui::SameLine();
+    ImGui::TextDisabled(g_freeze ? "  world frozen" : "  world running");
+    ImGui::Separator();
+    const float labelW = ImGui::CalcTextSize("Field of view  ").x;
+    const float barW = 220.0f * scale * 1.25f;
+    const bool frozenStill = g_freeze && timing::Seconds() - g_updatesAt > 0.5;  // the camera's own update stopped
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (int i = 0; i < kRows; ++i) {
+        auto& s = *SettingOf(i);
+        bool sel = i == g_sel;
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        float h = ImGui::GetTextLineHeight();
+        if (sel)
+            dl->AddRectFilled(ImVec2(p.x - 4 * scale, p.y - 2 * scale), ImVec2(p.x + labelW + barW + 8 * scale, p.y + h + 2 * scale),
+                              ImGui::GetColorU32(ImGuiCol_Header));
+        ImGui::TextColored(sel ? ImVec4(1, 0.85f, 0.45f, 1) : ImVec4(0.9f, 0.9f, 0.9f, 1), "%s%s", kRowDefs[i].name,
+                           g_v[i] != g_opened[i] ? " *" : "");
+        ImGui::SameLine(labelW);
+        float frac = (g_v[i] - s.min) / (s.max - s.min);
+        ImGui::PushStyleColor(ImGuiCol_PlotHistogram, sel ? ImVec4(0.85f, 0.62f, 0.25f, 1) : ImVec4(0.45f, 0.45f, 0.5f, 1));
+        ImGui::ProgressBar(std::clamp(frac, 0.0f, 1.0f), ImVec2(barW, h), Text(i, g_v[i]).c_str());
+        ImGui::PopStyleColor();
+        // The default's place on the bar.
+        ImVec2 bmin = ImGui::GetItemRectMin(), bmax = ImGui::GetItemRectMax();
+        float dx = bmin.x + (bmax.x - bmin.x) * ((s.def - s.min) / (s.max - s.min));
+        dl->AddLine(ImVec2(dx, bmin.y), ImVec2(dx, bmax.y), IM_COL32(255, 255, 255, 140), 1.5f * scale);
+        const char* note = nullptr;
+        if (i == kAim) note = cam::AimChangeEnabled() ? "shows while aiming" : "Aim camera change is off";
+        else if (i == kShake) note = "shows on hits and landings";
+        if ((i == kDistance || i == kAim) && frozenStill) note = "applies when the world runs (F)";
+        if (note && sel) {
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelW);
+            ImGui::TextDisabled("%s", note);
+        }
+    }
+    ImGui::Separator();
+    ImGui::TextDisabled("Up/Down select    Left/Right, wheel change (Shift x5)");
+    ImGui::TextDisabled("R reset value    Shift+R reset all");
+    ImGui::TextDisabled("Right drag look around    C centre    Tab move panel");
+    ImGui::TextDisabled("H HUD (%s)    F %s the world", g_hideHud ? "hidden" : "shown", g_freeze ? "run" : "freeze");
+    if (g_padConnected) ImGui::TextDisabled("Pad: D-pad, RB x5, X reset, Y HUD, LB centre, A save, B cancel");
+    ImGui::TextColored(ImVec4(1, 0.85f, 0.45f, 1), "Enter save    Esc cancel");
+    lastSize = ImGui::GetWindowSize();
+    ImGui::End();
+}
+}  // namespace
+
+void InstallEarly() {
+    Reload();
+    input::AddKeyFilter(&KeyFilter);
+}
+
+void Reload() { g_key = config::GetKey(L"Camera", L"EditorKey", 0); }
+
+void Open() {
+    g_request = true;
+}
+
+bool Available() { return cam::GameplayCameraActive() && !fixes::framelimiter::Loading(); }
+
+bool Active() { return g_pub.load() == St::Active; }
+
+bool Busy() { return g_pub.load() != St::Idle; }
+
+bool Update() {
+    std::lock_guard lock(g_mx);
+    UpdateLocked(timing::Seconds());
+    return g_st == St::Active;
+}
+
+void Draw() {
+    std::lock_guard lock(g_mx);
+    if (g_st == St::Active) DrawLocked();
+}
+
+Status GetStatus() {
+    std::lock_guard lock(g_mx);
+    Status s;
+    s.active = g_st == St::Active;
+    std::memcpy(s.values, g_v, sizeof g_v);
+    std::memcpy(s.opened, g_opened, sizeof g_opened);
+    s.hudHidden = g_st == St::Active && g_hideHud;
+    s.frozen = g_st == St::Active && g_freeze;
+    s.drawn = g_drawn;
+    s.orbitYaw = g_yaw;
+    s.orbitPitch = g_pitch;
+    return s;
+}
+
+const char* RowName(int row) { return row >= 0 && row < kRows ? kRowDefs[row].name : ""; }
+float RowMin(int row) { return SettingOf(row)->min; }
+float RowMax(int row) { return SettingOf(row)->max; }
+float RowDefault(int row) { return SettingOf(row)->def; }
+
+void TestAdjust(int row, int dir, bool coarse) {
+    std::lock_guard lock(g_mx);
+    if (g_st == St::Active && row >= 0 && row < kRows) Adjust(row, dir, coarse);
+}
+
+void TestSet(int row, float value) {
+    std::lock_guard lock(g_mx);
+    if (g_st == St::Active && row >= 0 && row < kRows) SetValue(row, value);
+}
+
+void TestOrbit(float yawDeg, float pitchDeg) {
+    std::lock_guard lock(g_mx);
+    if (g_st != St::Active) return;
+    g_yaw = yawDeg;
+    g_pitch = std::clamp(pitchDeg, -60.0f, 70.0f);
+    cam::SetOrbit(true, g_yaw, g_pitch);
+}
+
+void TestFreeze(bool on) {
+    std::lock_guard lock(g_mx);
+    if (g_st != St::Active) return;
+    g_freeze = on;
+    fixes::framelimiter::SetFreeze(on);
+    g_updatesAt = timing::Seconds();
+}
+
+void TestClose(bool save) {
+    std::lock_guard lock(g_mx);
+    Close(save, nullptr);
+}
+}  // namespace menu::cameditor
