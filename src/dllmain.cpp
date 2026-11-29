@@ -7,6 +7,7 @@
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
+#include "fixes/arena.h"
 #include "fixes/background.h"
 #include "fixes/borderless.h"
 #include "fixes/camera.h"
@@ -70,6 +71,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::postfx::Install();
     fixes::cheats::Install();
     fixes::foundry::Install();
+    fixes::arena::Install();
     fixes::itemhelp::Install();
     return 0;
 }

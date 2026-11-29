@@ -78,6 +78,7 @@ add_library(DS2Fix SHARED
     src/fixes/postfx.cpp
     src/fixes/cheats.cpp
     src/fixes/foundry.cpp
+    src/fixes/arena.cpp
     src/fixes/keycombos.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm)
@@ -107,6 +108,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_navprompts.cpp
         tests/test_gearlist.cpp
         tests/test_foundry.cpp
+        tests/test_arena.cpp
         tests/test_keycombos.cpp
         tests/stubs.cpp
         src/settings.cpp)
