@@ -509,6 +509,25 @@ Dumps: `<dev>\re\swf2\CharacterMenu_Options.swf` (AS: `<dev>\re\as2\CharacterMen
 - Sections are listed in the order they first appear in the tab (Graphics had Detail twice).
 - `config::Set*` keep the ini's "Key = value ; comment" formatting (WritePrivateProfileString wrote "Key =value").
 
+### 10.5 After session 5
+
+- `Format` printed "%d" formats (Inventory slots) from a double: 0. Integer conversions are now printed rounded
+  ("%d" -> "%.0f"); a unit test checks every number setting shows its default.
+- The pane copy's Header is re-created with the copy and its `on(construct)` (`textID = $UI.Options.Game.Header`)
+  runs after DS2Fix set the text, so it kept "Game Options". The tab title is now a `duplicateMovieClip` copy of it
+  (copies don't re-run `on(construct)`, which is why the section headings always worked); the original is hidden.
+- Row spacing from the rows' visible boxes (checkbox -1..30, slider -5..40, heading 0..30 relative to the clip, from
+  the screenshots) with one gap (10 px) between boxes; equal clip steps left a checkbox row 4 px above a slider row.
+- **Esc didn't pause after a round trip** (pause menu, page, Back to the pause menu, Esc to gameplay, Esc: nothing).
+  The game's own Back from `charactermenu_optionsfrompausemenu` is `swapWindow("ui_core/transitionscreenOut")` +
+  `setUITransition("ui_hud/hud")` (scripts.obsp ~0x52D3xx), while the pause menu window that pushed the Options
+  window is still on the stack: the log shows the frame limiter going "paused -> gameplay" at the moment the pause
+  menu comes back, the pause menu then as the *overlay* window, and "gameplay -> paused" again. DS2Fix holds nothing
+  after `onExit` (cleared there; "Mod Settings: page closed (...)" and "3 s after closing" log lines show input
+  block, F2 menu, page movie, pending request). Whether the game itself does the same after its own Options is
+  checked by `modmenutest.ps1 -Attach -Vanilla` (same round trip through the game's Options, flag "raw"); the pause
+  section now also presses Esc once more in gameplay and fails if the pause menu doesn't open.
+
 ### 10.3 Open points **[U]**
 
 - Whether `duplicateMovieClip` copies run their CLIK `onLoad` (checkbox click handler, slider setup): checked 0.5 s

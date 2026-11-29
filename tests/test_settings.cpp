@@ -136,6 +136,23 @@ TEST_CASE("slider steps follow the display format and keep at most 100 steps") {
     }
 }
 
+TEST_CASE("every number setting shows its default") {
+    for (auto& s : settings::All()) {
+        if (s.kind != settings::Kind::Float && s.kind != settings::Kind::Int) continue;
+        settings::Value v;
+        v.f = s.def;
+        std::string text = settings::Format(s, v);
+        CAPTURE(text);
+        CAPTURE(s.label);
+        // The integer part of the default (sign aside) appears in the text.
+        CHECK(text.find(std::to_string(static_cast<long>(std::fabs(s.def)))) != std::string::npos);
+    }
+    auto& slots = Find(L"Inventory", L"SlotsPerCategory");  // "%d"
+    settings::Value v;
+    v.f = 42;
+    CHECK(settings::Format(slots, v) == "42");
+}
+
 TEST_CASE("values are shown as in the menus") {
     settings::Value v;
     auto& fov = Find(L"FOV", L"Scale");
