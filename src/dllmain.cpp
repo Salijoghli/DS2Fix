@@ -10,6 +10,7 @@
 #include "cheattest.h"
 #include "gfxtest.h"
 #include "horsetest.h"
+#include "invtest.h"
 #include "jumptest.h"
 #include "movetest.h"
 #include "sacrificetest.h"
@@ -97,6 +98,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     arenatest::Install(g_dir);  // arena stuck-enemy test; nothing without the flag file
     movetest::Install(g_dir);   // smooth keyboard movement test; nothing without the flag file
     sacrificetest::Install(g_dir);  // sacrifice carry-over test; nothing without the flag file
+    invtest::Install(g_dir);    // inventory size test; nothing without the flag file
     return 0;
 }
 
