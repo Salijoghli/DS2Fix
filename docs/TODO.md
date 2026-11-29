@@ -21,6 +21,11 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   (CharMoveStateDesc AirAttack) keep the platform camera's height spring on; with the setting off their height step
   goes to the game's own air rule (as in a plain jump) until Death lands. In-game check: DS2Fix_jumptest flag file
   (see src/jumptest.h).
+- [ ] Mod Settings opens a native page styled like the game's Options screen (tab icons, checkbox rows, sliders),
+  built from settings::Groups() / SectionOf. Built on work/modmenu-native (src/menu/modpage.cpp: the game's Options
+  movie taken over, docs/native-mod-menu.md section 10), plus a "Mod Settings" row in the title menu (DLC_MainMenu).
+  Waiting for the in-game check: tools/modmenutest.ps1 (-Attach in a shared session; -Attach -Title at the title
+  menu). (2026-11-28)
 
 ## Before 1.0
 - [ ] Bug: aiming Redemption from the horse, the pistol sometimes doesn't shoot (user, 2026-11-28). Check whether
@@ -40,9 +45,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   Fixed: offset eased out on TrackCameraState (and back after). Needs the in-game check: ride the chain elevator in
   Z2_MD2 room 3 (or Z1_LD rooms 2/10, Z0_CF room 6, Z2_LD Tn06) and look for "Camera: camera state TrackCameraState
   (rail camera ...)" then "(free camera again)" in DS2Fix.log.
-- [ ] Mod Settings opens a native page styled like the game's Options screen (tab icons, checkbox rows, sliders),
-  built from settings::Groups() / SectionOf; dump of CharacterMenu_Options exists. (2026-11-28)
-- [ ] "Mod Settings" entry in the main title menu (DLC_MainMenu; research in docs/native-mod-menu.md §7). (2026-11-28)
 - [ ] Controller test (gear buttons, menu scrolling, XInput, Steam Input in background); afterwards remove the
   controller gear-button settings. (2026-11-28)
 - [ ] Turned-in awareness for Lost Relics (Ostegoth) and Stonebites (Blackroot) collect buttons. Nice to have.

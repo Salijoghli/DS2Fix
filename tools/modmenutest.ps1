@@ -1,0 +1,261 @@
+<#
+.SYNOPSIS
+  Checks the native Mod Settings page (the game's Options screen filled with DS2Fix's settings) from the pause menu
+  and, optionally, from the title menu.
+
+.DESCRIPTION
+  Uses the pause menu test mode of src/menu/native.cpp: the flag file DS2Fix_pausetest must exist when the game starts
+  (DS2Fix.log then has "Native menu TEST MODE"). With the content "modsettings" the pause menu opens with Mod Settings
+  highlighted, the title menu's Mod Settings row is highlighted once, and the page itself (src/menu/modpage.cpp)
+  shows each of its tabs in turn ("ModMenuTest: tab k/N ..." lines, 3 s apart) and then focuses the Crash log row
+  (General tab; the setting is only read at startup, so toggling it changes nothing in the session) and logs
+  "ModMenuTest: READY to toggle".
+
+  Pause section (needs the game in gameplay):
+    1. Escape: the pause menu shows Mod Settings (screenshot modmenu_<Label>_pause).
+    2. Space: the game's Options screen opens as the page ("Mod Settings: page built from the Options screen").
+    3. A screenshot of every tab (modmenu_<Label>_tab<k>) as the page shows it.
+    4. Space toggles the Crash log checkbox: the log line "Mod Settings: 'Crash log' = ..." must come and DS2Fix.ini
+       [CrashLog] Enabled must have changed (screenshot modmenu_<Label>_toggled); Space again: it must be back, and
+       DS2Fix.ini must be byte-for-byte what it was before (SHA-256).
+    5. Escape: "Mod Settings: page closed" (the page goes back to the game like the game's own Options).
+  Title section (-Title, or a full run): needs the game at the title screen / title menu. Space is tapped until the
+  title menu reports its Mod Settings row (highlighted by the test mode), then Space opens the page (screenshots of
+  the menu and of the first tab), the tab tour runs to READY, Escape closes it and the title menu must come back with
+  the row again. It ends at the title menu (Continue highlighted).
+
+  Modes:
+    -Attach           one section of a shared session: the game is in gameplay; runs the pause section only.
+    -Attach -Title    the shared session is at the title menu (before 'ingame'); runs the title section only.
+    (neither)         full run: backs up dinput8.dll, DS2Fix.ini and DS2Fix.log (SHA-256 checked on restore),
+                      installs build\dinput8.dll with -Install, launches the game, runs the title section, gets in
+                      game (play.ps1 ingame), runs the pause section, closes the game and restores the files.
+  With -Attach the script writes "modsettings" into the flag file for its section and puts the old content back.
+
+  Report: build\modmenutest\report.txt; screenshots in build\shots.
+  Exit codes: 0 PASS, 1 FAIL, 3 the game was already running (full run only).
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File tools\modmenutest.ps1 -Install
+  powershell -ExecutionPolicy Bypass -File tools\modmenutest.ps1 -Attach
+  powershell -ExecutionPolicy Bypass -File tools\modmenutest.ps1 -Attach -Title
+#>
+param(
+    [string]$GameDir = 'E:\Steam\steamapps\common\Darksiders II Deathinitive Edition',
+    [string]$Label = 'run',
+    [switch]$Install,
+    [switch]$Attach,
+    [switch]$Title
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$play = Join-Path $PSScriptRoot 'play.ps1'
+$outDir = Join-Path $root 'build\modmenutest'
+New-Item -ItemType Directory -Force $outDir | Out-Null
+$log = Join-Path $GameDir 'DS2Fix.log'
+$ini = Join-Path $GameDir 'DS2Fix.ini'
+$flag = Join-Path $GameDir 'DS2Fix_pausetest'
+$keep = @((Join-Path $GameDir 'dinput8.dll'), $ini, $log)
+
+function Get-Game { Get-Process Darksiders2 -ErrorAction SilentlyContinue | Select-Object -First 1 }
+function Get-Hash($p) { if (Test-Path $p) { (Get-FileHash $p -Algorithm SHA256).Hash } else { 'missing' } }
+function Read-Log {
+    if (-not (Test-Path $log)) { return '' }
+    $fs = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
+    try { (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Close() }
+}
+function Invoke-Play([string]$steps) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $play -Steps $steps | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "play.ps1 '$steps' failed ($LASTEXITCODE)" }
+}
+function Shot([string]$name) { Invoke-Play "shot:modmenu_${Label}_$name" }
+# [CrashLog] Enabled as written in DS2Fix.ini ('' if missing).
+function Get-CrashLogIni {
+    $section = ''
+    foreach ($line in (Get-Content $ini -ErrorAction SilentlyContinue)) {
+        $t = ($line -replace ';.*$', '').Trim()
+        if ($t -match '^\[(.+)\]$') { $section = $Matches[1]; continue }
+        if ($section -eq 'CrashLog' -and $t -match '^Enabled\s*=\s*(.*)$') { return $Matches[1].Trim() }
+    }
+    return ''
+}
+
+$results = New-Object System.Collections.Generic.List[string]
+$script:failed = $false
+function Check([string]$name, [bool]$ok, [string]$detail = '') {
+    $results.Add(('{0}  {1}{2}' -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $(if ($detail) { ": $detail" } else { '' })))
+    if (-not $ok) { $script:failed = $true }
+}
+function Note([string]$text) { $results.Add("NOTE  $text") }
+
+$script:mark = 0
+function Set-Mark { $script:mark = (Read-Log).Length }
+function New-Lines { $t = Read-Log; if ($script:mark -le $t.Length) { $t.Substring($script:mark) } else { $t } }
+function Wait-Line([string]$rx, [double]$sec) {
+    $deadline = (Get-Date).AddSeconds($sec)
+    while ((Get-Date) -lt $deadline) {
+        $m = [regex]::Match((New-Lines), $rx)
+        if ($m.Success) { return $m }
+        Start-Sleep -Milliseconds 250
+    }
+    return $null
+}
+function First-Line([string]$rx) {
+    $l = (New-Lines) -split "`r?`n" | Where-Object { $_ -match $rx } | Select-Object -First 1
+    if ($l) { $l.Trim() } else { '' }
+}
+
+# The page's tab tour: a screenshot of each tab, then the READY line. Returns the READY match (or $null).
+function Watch-Tour([string]$prefix, [switch]$AllShots) {
+    $m = Wait-Line 'ModMenuTest: tab 1/(\d+)' 15
+    Check "$prefix tab tour started" ([bool]$m) $(if ($m) { $m.Value } else { 'no "ModMenuTest: tab 1/N" line within 15 s' })
+    if (-not $m) { return $null }
+    $count = [int]$m.Groups[1].Value
+    for ($k = 1; $k -le $count; $k++) {
+        $t = Wait-Line "ModMenuTest: tab $k/$count '([^']+)' shown: (\d+) rows, (\d+) on screen, (\d+) focusable, current tab (\d+)" 10
+        if (-not $t) { Check "$prefix tab $k shown" $false 'no line within 10 s'; continue }
+        Check "$prefix tab $k '$($t.Groups[1].Value)'" (([int]$t.Groups[2].Value -gt 0) -and ([int]$t.Groups[3].Value -gt 0) -and ([int]$t.Groups[5].Value -eq $k)) $t.Value
+        if ($AllShots -or $k -eq 1) { Start-Sleep -Milliseconds 1200; Shot "${prefix}_tab$k" }
+    }
+    $r = Wait-Line "ModMenuTest: READY to toggle 'Crash log' \(tab (\d+) '[^']+', focused (\w+), DS2Fix.ini \[CrashLog\] Enabled = ([^)]*)\)" 10
+    Check "$prefix toggle row ready" ([bool]$r -and $r.Groups[2].Value -eq 'yes') $(if ($r) { $r.Value } else { 'no READY line within 10 s' })
+    return $r
+}
+
+function Invoke-PauseSection {
+    Set-Mark
+    Invoke-Play 'key:Escape'
+    $m = Wait-Line "Native menu: added 'Mod Settings' to the pause menu \(row (\d+) of (\d+)\)" 8
+    Check 'pause menu row' ([bool]$m) $(if ($m) { $m.Value } else { 'no line within 8 s' })
+    Check 'pause menu row highlighted (test mode)' ([bool](Wait-Line 'Native menu TEST: Mod Settings row preselected' 2))
+    Start-Sleep -Milliseconds 1500
+    Shot 'pause'
+    Invoke-Play 'key:Space'
+    $b = Wait-Line "Mod Settings: page built from the Options screen \(pause menu; window '([^']*)'\): (\d+) tabs, (\d+) rows([^\r\n]*)" 12
+    Check 'page built' ([bool]$b -and $b.Groups[4].Value -eq '') $(if ($b) { $b.Value } else { 'no "page built" line within 12 s' })
+    if (-not $b) { return }
+    Note (First-Line 'Mod Settings: tab icons')
+    Note (First-Line 'Mod Settings: header ')
+    $r = Watch-Tour 'pause' -AllShots
+    $init = First-Line 'Mod Settings: \d+ of \d+ rows initialised'
+    Check 'rows initialised' ([bool]$init) $init
+    if ($r) {
+        $iniHash = Get-Hash $ini
+        $before = Get-CrashLogIni
+        Check 'ini value read' ($before -ne '') "[CrashLog] Enabled = $before (DS2Fix.log: $($r.Groups[3].Value))"
+        Start-Sleep -Milliseconds 800
+        Invoke-Play 'key:Space'
+        $c1 = Wait-Line "Mod Settings: 'Crash log' = (On|Off) \(DS2Fix.ini \[CrashLog\] Enabled = (\d)\)" 6
+        Start-Sleep -Milliseconds 500
+        $mid = Get-CrashLogIni
+        Check 'checkbox toggled' ([bool]$c1 -and $mid -ne $before) $(if ($c1) { "$($c1.Value); ini now $mid (was $before)" } else { "no log line; ini $mid (was $before)" })
+        Shot 'toggled'
+        Set-Mark
+        Invoke-Play 'key:Space'
+        $c2 = Wait-Line "Mod Settings: 'Crash log' = (On|Off) \(DS2Fix.ini \[CrashLog\] Enabled = (\d)\)" 6
+        Start-Sleep -Milliseconds 500
+        $after = Get-CrashLogIni
+        Check 'checkbox toggled back' ([bool]$c2 -and $after -eq $before) $(if ($c2) { "$($c2.Value); ini now $after" } else { "no log line; ini $after" })
+        Check 'DS2Fix.ini restored byte for byte' ((Get-Hash $ini) -eq $iniHash)
+    }
+    Invoke-Play 'key:Escape'
+    Check 'page closed with Escape' ([bool](Wait-Line 'Mod Settings: page closed' 6))
+    Start-Sleep -Seconds 3
+    Shot 'after'
+}
+
+function Invoke-TitleSection {
+    Set-Mark
+    $m = $null
+    for ($i = 0; $i -lt 10 -and -not $m; $i++) {
+        $m = Wait-Line "Native menu: added 'Mod Settings' to the title menu \(row (\d+) of (\d+)([^)]*)\)" 3
+        if (-not $m) { Invoke-Play 'key:Space' }
+    }
+    Check 'title menu row' ([bool]$m) $(if ($m) { $m.Value } else { 'no line after 10 Space presses' })
+    if (-not $m) { return }
+    Check 'title menu row highlighted (test mode)' ([bool](Wait-Line "Native menu TEST: title menu row 'Mod Settings' preselected" 2))
+    Start-Sleep -Seconds 2
+    Shot 'title'
+    Invoke-Play 'key:Space'
+    $c = Wait-Line "Native menu: title menu 'Mod Settings' chosen" 6
+    Check 'title menu row chosen' ([bool]$c)
+    $b = Wait-Line "Mod Settings: page built from the Options screen \(title menu; window '([^']*)'\): (\d+) tabs, (\d+) rows([^\r\n]*)" 12
+    Check 'page built from the title menu' ([bool]$b -and $b.Groups[4].Value -eq '') $(if ($b) { $b.Value } else { 'no line within 12 s' })
+    if ($b) { [void](Watch-Tour 'title') }
+    Set-Mark
+    Invoke-Play 'key:Escape'
+    Check 'title page closed with Escape' ([bool](Wait-Line 'Mod Settings: page closed' 6))
+    $back = Wait-Line "Native menu: added 'Mod Settings' to the title menu" 15
+    Check 'title menu back with the row' ([bool]$back)
+    Start-Sleep -Seconds 2
+    Shot 'title_back'
+}
+
+if ($Attach) {
+    if (-not (Get-Game)) { Write-Host 'The game is not running (-Attach needs a running session).'; exit 1 }
+    $Install = $false
+    $keep = @()
+} elseif (Get-Game) { Write-Host 'The game is running; close it first.'; exit 3 }
+
+$backups = @{}
+foreach ($f in $keep) {
+    if (Test-Path $f) { Copy-Item $f "$f.modmenutest-backup" -Force; $backups[$f] = Get-Hash $f }
+}
+$oldFlag = $null
+$hadFlag = Test-Path $flag -PathType Leaf
+if ($hadFlag) { $oldFlag = Get-Content $flag -Raw -ErrorAction SilentlyContinue }
+$exit = 1
+try {
+    if ($Install) {
+        $build = Join-Path $root 'build\dinput8.dll'
+        if (-not (Test-Path $build)) { throw "no build at $build (run build.bat)" }
+        Copy-Item $build (Join-Path $GameDir 'dinput8.dll') -Force
+        Write-Host "installed $build"
+    }
+    Set-Content -Path $flag -Value 'modsettings' -NoNewline -Encoding ascii
+    if (-not $Attach) {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $play -RequireFresh -Steps 'launch;waitlog:Menu: ready' | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "launching the game did not work (play.ps1 exit $LASTEXITCODE)" }
+    }
+    if (-not ((Read-Log) -match 'Native menu TEST MODE')) {
+        throw 'pause menu test mode is off (start the game with the DS2Fix_pausetest flag file present)'
+    }
+    if ($Attach) {
+        if ($Title) { Invoke-TitleSection } else { Invoke-PauseSection }
+    } else {
+        Invoke-TitleSection
+        Invoke-Play 'ingame;wait:2'
+        Invoke-PauseSection
+    }
+    $bad = (New-Lines) -split "`r?`n" | Where-Object { $_ -match 'Mod Settings: .*(NOT|could not|not found|MISSING)|ModMenuTest: FAILED' }
+    Check 'no failure line' (-not $bad) ($bad -join ' | ')
+    $exit = if ($script:failed) { 1 } else { 0 }
+} catch {
+    Check 'run' $false $_.Exception.Message
+    $exit = 1
+} finally {
+    if ($Attach) {
+        if ($hadFlag) { Set-Content -Path $flag -Value $oldFlag -NoNewline -Encoding ascii }
+    } else {
+        if (Get-Game) { & powershell -NoProfile -ExecutionPolicy Bypass -File $play -Steps 'close' | Out-Null }
+        $deadline = (Get-Date).AddSeconds(20)
+        while ((Get-Game) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+        if (Test-Path $flag) { Remove-Item $flag -Force }
+        if ($hadFlag) { Set-Content -Path $flag -Value $oldFlag -NoNewline -Encoding ascii }
+        if (Test-Path $log) { Copy-Item $log (Join-Path $outDir 'DS2Fix_modmenutest.log') -Force }
+        foreach ($f in $keep) {
+            $b = "$f.modmenutest-backup"
+            if ($backups.ContainsKey($f)) {
+                Copy-Item $b $f -Force
+                if ((Get-Hash $f) -ne $backups[$f]) { $results.Add("FAIL  restore mismatch: $f"); $exit = 1 }
+                Remove-Item $b -Force
+            }
+        }
+    }
+    $report = Join-Path $outDir 'report.txt'
+    $results | Set-Content -Path $report -Encoding utf8
+    $results | ForEach-Object { Write-Host $_ }
+    Write-Host $(if ($exit -eq 0) { 'RESULT: PASS' } else { 'RESULT: FAIL' })
+}
+exit $exit

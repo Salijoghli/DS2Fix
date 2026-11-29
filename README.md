@@ -15,12 +15,18 @@ To uninstall, delete `dinput8.dll` and `DS2Fix.ini`. DS2Fix writes `DS2Fix.log` 
 
 ## Settings
 
-Press **F2** in game, or choose **Mod Settings** in the pause menu (Esc), to open the DS2Fix menu. **Esc**, F2 or B
-on a controller close it again (from the pause menu you return to the pause menu). Every setting is there, grouped
-in tabs. Changes are saved to
-`DS2Fix.ini` immediately and most apply right away; settings marked *(restart)* apply the next time the game
-starts. While the menu is open the game doesn't receive input. You can also edit `DS2Fix.ini` with a text editor
-while the game is closed; each setting is explained there.
+Choose **Mod Settings** in the pause menu (Esc) or in the title menu: the game's own Options screen opens with
+DS2Fix's settings instead of the game's, in the same tabs as the F2 menu (Graphics, Controls, Interface, General,
+Cheats; click a tab icon, or L2 / R2 on a controller). Checkboxes, sliders (Left / Right, or drag them) and buttons work
+like the game's own options; a key setting asks for the next key you press (Esc cancels). Long tabs scroll as you move
+down. Back (Esc, B) leaves it like the game's Options screen.
+
+Or press **F2** anywhere in game for the DS2Fix menu (an overlay with the same settings and a help text for each).
+**Esc**, F2 or B on a controller close it again. While it is open the game doesn't receive input.
+
+Changes are saved to `DS2Fix.ini` immediately and most apply right away; settings marked *(restart)* apply the next
+time the game starts. You can also edit `DS2Fix.ini` with a text editor while the game is closed; each setting is
+explained there.
 
 ## Fixes
 
@@ -47,6 +53,7 @@ while the game is closed; each setting is explained there.
 | Intro videos | Working | Skips the studio logo videos at startup (`Skip`), and, as a separate option, the narrated "story so far" recap shown when a save loads (`SkipRecap`; the normal loading screen shows instead). Story cutscenes untouched. `[IntroVideos]` |
 | Post effects | Working (automated test) | **Film grain** (DS2Fix's own, the game has none; `FilmGrain`, off by default), **sharpening** (DS2Fix's own contrast-adaptive sharpen of the 3D picture, before the HUD; `Sharpen`, off by default), **depth of field** strength (`DepthOfField`, 0 = always sharp), **bloom** strength (`Bloom`, 0 = off), and on/off for the game's **colour grading** (`ColorGrading`), **god rays** (`GodRays`) and **heat haze** (`HeatHaze`). Defaults keep the game's look; changes apply right away. In the F2 menu under Graphics. `[PostFX]` |
 | The Foundry: Karn won't take the second heartstone | Working (tested on a stuck save) | A known bug in The Foundry: after Death pulls the second heartstone down, Karn sometimes never walks over and picks it up, and nothing in the game makes him try again (reloading doesn't help), so the quest can't go on. When the stone has been on the ground for 30 s of gameplay without Karn taking it, DS2Fix asks him again with the same event the stone sends when it falls, so the game's own script walks him to it and he picks it up, then follows you as usual. Once per level load; logged in `DS2Fix.log` (`Foundry: ...`). The first and third heartstones are not covered. Always on. |
+| Mod Settings page | Untested | **Mod Settings** in the pause menu and the title menu opens the game's own Options screen filled with DS2Fix's settings (same tabs and sections as the F2 menu, the game's checkboxes, sliders, fonts and frame). Values are written to `DS2Fix.ini` and applied as in the F2 menu. Back returns like the game's Options. Always on. |
 | Restart from checkpoint | Untested | A **Restart from checkpoint** row in the pause menu (Esc), above Quit Game. It asks first (the game's own confirmation box) and then reloads your last checkpoint (the save the game's Continue would load) straight away, without going through the main menu. For when Death is stuck, e.g. fell out of the level. Nothing is saved. Not shown in cutscenes and dialogue (when the pause menu only offers Resume and Quit). Always on. |
 | Crash log | Working | If the game crashes, writes the location to `DS2Fix.log` and saves `DS2Fix_crash.dmp`. `[CrashLog]` |
 | Cheats | Working (gilt / XP multipliers, boss phases, horse stamina and unlimited ammo untested) | Off by default, **Cheats** tab in the F2 menu. Nothing works until **Enable cheats** (the master switch at the top) is on; while it is off the other rows are greyed out and keep their values. Toggles: god mode, infinite wrath, infinite potions, one-hit kills (bosses as a separate option), unlimited horse stamina (Despair's dash meter never runs out), unlimited ammo (Redemption and the guns you pick up never run out of ammo or overheat), XP and gilt multipliers. Buttons: add 100,000 gilt, add 1 skill point, level up (+1), max level (the game's cap: 22, higher in New Game Plus), add 20 Boatman Coins (the coins Vulgrim trades for in the Serpent Holes). Collectibles (each button gives the pieces of that type you are missing; you turn them in as usual): Book of the Dead chapters (for Vulgrim), Lost Relics (for Ostegoth), Stonebite stones (for Blackroot), gnome statues (Gnomad's mailbox), Soul Arbiter's Maze scrolls. Book of the Dead reads the quest's progress and finishes each missing chapter like its 10th page would (quest step completed, loose pages taken, chapter given) and then opens the quest's last step, returning to Vulgrim, so chapters already turned in to Vulgrim are not given again and Vulgrim offers the turn-in that completes the quest (pressing it again repairs a save where that step was left closed); Lost Relics and Stonebite stones read their quest, which counts every piece you picked up, so pieces already turned in to Ostegoth / Blackroot (or still held) are not given again, only the ones you never found, and the menu shows next to each button how many were turned in and what it would give; for gnome statues and maze scrolls, pieces you already turned in can't be seen and are given again. **Cheats change your save**: gilt, XP, levels, skill points, Boatman Coins and collectibles gained are kept after you turn them off. The game has no cheat detection, so Steam achievements still unlock as normal, including ones the cheats make easy (levels, gilt, kills, and the collection achievements such as The Book of the Dead, Antiquing, Gnomad and All You Can Eat Buffet once you turn the collectibles in). `[Cheats]` |
@@ -99,6 +106,7 @@ This builds `build/dinput8.dll`, runs the unit tests, and runs the patch check a
 | Patch check (`patchcheck`) | `build.bat` (needs the game exe, so not on CI) | A pattern that no longer matches or matches twice, a hook at the wrong address, a skip target that isn't an instruction boundary or leaves the function |
 | Game driver (`tools/play.ps1`) | Local, launches the game | Scripted launch, key presses (DirectInput-visible scan codes), mouse clicks and screenshots, e.g. to load the save and compare a setting visually |
 | Smoke test (`tools/smoketest.ps1`) | Local, launches the game | Launches via Steam, waits for the main menu, closes the game, and checks `DS2Fix.log` for every expected hook/startup line and for crash or failure lines |
+| Mod Settings test (`tools/modmenutest.ps1`) | Local, launches the game (or `-Attach` / `-Attach -Title` to a running test session) | Pause menu → Mod Settings: the page is built, a screenshot of every tab, the Crash log checkbox toggled with Space and back (DS2Fix.ini changed, then byte-for-byte restored), Esc closes it; with the title section the same from the title menu |
 | Restart test (`tools/restarttest.ps1`) | Local, launches the game (or `-Attach` to a running test session) | Pause menu → Restart from checkpoint → Yes: checks in `DS2Fix.log` that the game's load was queued, the loading screen came and gameplay came back (player position before and after), and that the save file was not written |
 
 ### Code layout
@@ -115,6 +123,17 @@ The menu is a Dear ImGui overlay drawn at `IDirect3DDevice9::Present`. Mouse inp
 Input stream (`GetRawInputData` is hooked and blanked for the game while the menu is open). The menu is generated
 from the settings registry in `src/settings.cpp`; unit tests fail if the shipped `DS2Fix.ini` and the registry
 differ (keys or defaults).
+
+## How the Mod Settings page works
+
+The game's Options screen (movie `CharacterMenu_Options`) is laid out and run by its own ActionScript: four panes of
+rows (checkbox rows and slider rows from the game's shared UI library), four tab icons, and calls to the game only to
+read options and to report changes (`setOption`). When **Mod Settings** is chosen, DS2Fix gives the game its own
+Options choice and takes the screen over as it opens: it copies the Game pane once per DS2Fix tab, fills each copy with
+copies of the pane's checkbox / slider rows and of its heading (one row per setting, a heading per section), points
+the tab icons at the copies and lets the movie's own code wire up focus, tabs and listeners. Changes reaching the game
+as `setOption` for DS2Fix's rows are kept from the game and written through the settings registry, as the F2 menu
+writes them. Long tabs scroll with the focus. Details in `src/menu/modpage.cpp` and `docs/native-mod-menu.md`.
 
 ## How Restart from checkpoint works
 

@@ -4,11 +4,11 @@ Goal: the Esc pause menu (Resume / Save / Options / Key Bindings / Quit Game) ge
 a screen built from the game's own Scaleform UI that lists DS2Fix's settings from the registry (`src/settings.h`) and
 applies changes the way the F2 menu does. The F2 ImGui menu stays as the fallback.
 
-Status: step (a) is in `src/menu/native.cpp`. The entry is in the pause menu (confirmed in game: row, highlight,
-sounds, the other rows). Choosing it opens the F2 settings menu on top of the pause menu (confirmed in game); Esc, F2
-or pad B close it and you are back in the pause menu. The dialog frame is enlarged so six rows fit: the first try made
-the frame disappear (alpha, see 3(a) step 6), the fix is not yet tested in game. The settings screen in the game's own
-UI is not started; section 9 has the research for an Options-style page.
+Status: the entry is in the pause menu (`src/menu/native.cpp`, confirmed in game: row, highlight, sounds, the other
+rows, frame). Choosing it now opens the **Mod Settings page**: the game's own Options screen taken over and filled with
+DS2Fix's settings (`src/menu/modpage.cpp`, section 10; not yet checked in game, `tools/modmenutest.ps1`). The title
+menu has the same entry (section 7, implemented). The F2 menu stays; it also opens when the pause menu has no Options
+row (test modes).
 
 Confidence tags: **[C]** confirmed (decompiled AS, disassembly or script bytecode strings), **[L]** likely,
 **[U]** unverified.
@@ -84,6 +84,10 @@ generic list dialog, and the pause menu is just one of its users. **[C]**
   - The C++ `OptionsMenu` control (`mOptionsMenu`). It is a `DSFlashFocusManager` with the script methods
     `updateOptions`, `refreshOptions`, `setOption`, `commitOptions`, `resetOption` and `hasDifficultyChanged`
     (strings around 0x141427D38).
+- **Correction (2026-11-29, from the decompiled movie, section 10):** the Options movie lays out and runs its rows in
+  its own ActionScript and only talks to the window through ExternalInterface (`updateOptions`, `setOption`,
+  `onExit`, ...). The C++ focus items below exist in the exe but the movie doesn't depend on them. The points below
+  are the original reading of the script data.
 - Rows are script **OptionNodes** (`ui_inventory/optionnode_*`: `game_rumble`, `audio_musicvolume`,
   `video_gamma`, …). Each node has `getValue`, `setValue`, `getDefaultValue` and **`getFocusManagerID`** (for
   example `"game_gamepadlayout"`), and reads and writes `Game.getOptions().<Field>`. **[C]**
@@ -265,7 +269,13 @@ loader. Whether a loose file can be loaded is unknown **[U]**, and it would be a
   (`research::swfdump` on branch `research/map`), create `DS2Fix_dumpswf` in the game folder, then open Esc →
   Options in game. The dump goes to the usual SWF dump folder.
 
-## 7. Title menu entry (research only, not implemented)
+## 7. Title menu entry (implemented, see `src/menu/native.cpp`; the plan below differs in two points)
+
+As built: the row's item is an empty movie clip made with `_root.createEmptyMovieClip` (an object with `label` and
+`action` members is all the list and the click handler need; no `Object()` call), inserted with
+`g_MainMenuDataProvider.pop` / `push` before Exit to Desktop. Choosing it doesn't open the F2 menu: DS2Fix keeps
+`handleMenuAction "ds2fix_settings"` from the game and calls `handleMenuAction "options"` itself (`gfx::CallGame`), so
+the game opens its Options screen, which becomes the Mod Settings page (section 10).
 
 Goal: a **Mod Settings** row in the title menu (Continue / Options / Credits / Additional Campaigns / Exit to
 Desktop).
@@ -425,3 +435,71 @@ value text, Left/Right step; Float/Int → slider / number with `format`, step f
 Key → "press a key" capture like the F2 menu; Action → button row; restart-only settings marked "(restart)". Values go
 through the same read / write code as the F2 menu (move `LoadValues` / `Commit` into the registry first, plan (c)).
 Navigation bar: "Enter Toggle / Esc Back" through the page's own nav bar (`SetNavigationButton`).
+
+## 10. The Mod Settings page (implemented, `src/menu/modpage.cpp`)
+
+Dumps: `<dev>\re\swf2\CharacterMenu_Options.swf` (AS: `<dev>\re\as2\CharacterMenu_Options`) and
+`SH_CLIK_Library.swf` (AS: `<dev>\re\as2\SH_CLIK_Library`). Tag layout from `ffdec-cli -swf2xml`.
+
+### 10.1 The Options movie **[C]**
+
+- `m_PageMC` (sprite 82 `Page_Options`, at 0, 0 on a 1280 x 720 stage): `OnPageStart` on frame 1, `OnPageLoop` on 7.
+  Children: the header clip (depth 5, sprite 54: `mc_menuHeader1BG` + the text "$UI.Character.Header.Options"), panes
+  `m_OptionPane1..4` (Game sprite 69 at (320, 419), UI 67, Audio 66, Video 65), tab icons `m_OptionPaneSelector1..4`
+  (`Button_Game`, `Button_UI`, `Button_Audio`, `Button_Video`, exported, at x 161 / 216 / 271 / 326, y 189),
+  `m_LeftCategoryButton` / `m_RightCategoryButton` (112 / 390, hidden on PC), `m_LegalText`.
+- Rows are imported from `SH_CLIK_Library`: **`ClickableSubHeader`** (class `com.darksiders.components.ClickableSubHeader`
+  extends `gfx.controls.Button`: `text`, `enableToggle`, `toggled`, dispatches `toggle` on click; row art 314 x 48,
+  label field 17..265 px, checkbox `m_Toggle` at x 271), **`SliderSubHeader`** (extends Button: `text`, `sliderMin`,
+  `sliderMax`, `sliderValue`, `sliderInterval`, `CustomSliderText(row)` for the value text, else "v / max";
+  dispatches `change`; label above a `gfx.controls.Slider` `m_Slider`), and **`Header`** (`gfx.controls.Label`, the
+  pane title, 24 px). In the Game pane: title at y -259, toggles 39 px apart from -160, sliders about 62-64 px.
+- `OnPageStart`: fills `g_OptionLookup` from the Game / UI / Audio rows, calls `A parent querySupportPCOptions` (the
+  game answers `CallbackSupportPCOptions(bool)`), then (PC) the Video rows and `queryGraphicsSettings`, `updateOptions`
+  (`CallbackUpdateOptions(obj)` sets every row by its option name), listeners (`onToggleOptionChange` /
+  `onSliderOptionChange` → `A parent setOption (optionName, value)`), counts `m_OptionPaneSelector<n>` into
+  `g_LastCategory` with click listeners, `changeCategory(1)` (shows `m_OptionPane<n>`, `displayFocus` on its icon,
+  focuses `defaultSelections["m_OptionPane" + n]`), and adds `focusIn` → `onFocusIn` to everything in `g_OptionLookup`
+  (`onFocusIn` → `updateNavItem` → `A parent updateNavigationButton accept/cancel/context1`).
+- `handleInput`: Esc keyUp / CANCEL / START → `A parent onExit`; L2 / R2 → previous / next tab; the rest goes to the
+  focused row (left / right to sliders), then CLIK's `FocusHandler` moves the focus with `Selection.findFocus`.
+- From the pause menu the window is `charactermenu_optionsfrompausemenu`, from the title menu
+  `charactermenu_optionsonly`; both use the same movie and the same calls.
+
+### 10.2 The takeover
+
+- Request: the pause menu's Mod Settings row reaches the game as its Options row; the title menu row as
+  `handleMenuAction "options"`. `modpage::Request` arms the page for 20 s.
+- At `querySupportPCOptions` (mid `OnPageStart`, every name lookup of the game rows already done) DS2Fix:
+  copies the Game pane once per tab (`duplicateMovieClip`, depth 300+), renames the game's panes `ds2fixGamePane<n>`
+  (hidden) and the copies `m_OptionPane<n>`; hides the copy's own rows; duplicates its `m_Rumble` (checkbox) and
+  `m_AimSensitivity` (slider) rows and its Header (section headings) inside the copy; sets the rows up (text, toggle /
+  slider values, `optionName` `ds2fix_<index>`, `g_OptionLookup` and `g_ToggleOptions` entries, the movie's own
+  listeners, `defaultSelections`); renames / copies the tab icons; sets the header text to "Mod Settings"; and drops
+  the query, so the movie takes its console branch (no PC video rows, whose default selection `m_Vsync` the copies
+  don't have). The rest of `OnPageStart` wires the tabs and focus listeners for us.
+- Slider value text: the row's `_label` holds DS2Fix's text and `CustomSliderText` is set to the row's inherited
+  `Button.__get__label` (returns `this._label`), so every redraw of the row shows it. Sliders run over whole steps
+  (`settings::StepIndex`, `m_Slider.snapping = true`).
+- Long labels: the rows' CLIK `Constraints` would reset the text field at each redraw, so `disableConstraints` is set
+  and `constraints` nulled; the label is then scaled down (to 60 % at most) to fit 250 px (checkbox rows) / 400 px
+  (sliders).
+- Scrolling: rows outside the pane area (y -195..214 in the pane) are hidden, except the next focusable row above and
+  below, kept visible at alpha 0 for `Selection.findFocus`; at every `updateNavigationButton accept` (each focus
+  change) the focused row is scrolled into the area. A change on a row that was such a stand-in within 0.6 s of
+  getting the focus (a mouse click on the empty space below the list) is undone.
+- `setOption ds2fix_<i>`: kept from the game, `settings::Write` (ini + apply), log line
+  `Mod Settings: '<label>' = <value> (DS2Fix.ini [section] key = <ini text>)`. Key rows capture the next key on the
+  frame tick (input blocked, Esc / pad B cancel, blocked until the key is released). Action rows run their action.
+  Disabled settings (`Setting::enabled`) get `disabled = true` and are refreshed after every change.
+- `onExit` passes to the game (it commits its own, unchanged, options and goes back).
+
+### 10.3 Open points **[U]**
+
+- Whether `duplicateMovieClip` copies run their CLIK `onLoad` (checkbox click handler, slider setup): checked 0.5 s
+  after the build, `onLoad` called for any that didn't (log `Mod Settings: N of M rows initialised by the player`).
+- Whether `__get__label` is reachable as a member of the row (log line if not: the slider then shows "step / max").
+- The movie has only four tab icons; a fifth tab (Cheats) gets a copy of the controller icon.
+- No help text (the movie has no description field); the F2 menu keeps the help tooltips.
+- `ActiveWindowName` must contain "option" while the page is up for the key capture and the test steps (log line
+  `page built ... window '<name>'`).
