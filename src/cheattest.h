@@ -13,8 +13,9 @@
 //           riding; pressed again every 5 s while he hasn't come, up to 6 tries in 30 s, so a summon cooldown after
 //           an earlier test dismissed him or a refused press doesn't skip the part), dashes once with the cheat off (control: the meter must lose a pip), waits for the meter to
 //           refill, then dashes 5 times and holds the last dash for 3 s with the cheat on: every pip the game takes
-//           must be kept and the meter must end where it started. The dash key is the one bound to GAMEPLAY_BLOCK
-//           (evade); flag file "dashkey=0x.." overrides it (Windows VK code).
+//           must be kept and the meter must end where it started. The dash key is found in the control dash: the riding
+//           context's binding of GAMEPLAY_BLOCK (evade), then of GAMEPLAY_FOCUS, then Block's on-foot key, the first
+//           one that makes Despair dash; flag file "dashkey=0x.." sets it (Windows VK code).
 //   gun     needs the same (it fires Redemption from Despair, where the game makes it the active gear; middle click
 //           fires it, as in horsetest) and some ammo left. One shot with the cheat off (control: the ammo must go
 //           down), then 5 shots 0.7 s apart with it on: every shot must be kept full (ammo never below where it

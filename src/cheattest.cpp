@@ -27,10 +27,21 @@ namespace gs = fixes::gearscroll;
 namespace ct = fixes::cheats::test;
 
 // GameplayCommandId values (table at 0x1402685F8).
-constexpr int kCmdBlock = 0x06, kCmdMount = 0x1D;
+constexpr int kCmdBlock = 0x06, kCmdFocus = 0x07, kCmdMount = 0x1D;
 
 bool g_runHorse = true, g_runGun = true, g_runTurnIn = true;
-int g_dashKey = 0;  // 0 = the key bound to GAMEPLAY_BLOCK
+int g_dashKey = 0;  // flag file "dashkey=0x..", else found by trying the candidates below
+// Dash candidates, tried in order in the control dash until one makes Despair dash: the riding context's binding of
+// GAMEPLAY_BLOCK (evade; the game's MOUNT move list names it) and of GAMEPLAY_FOCUS, then BLOCK's on-foot binding.
+// The riding context is the one Mount has its own entry for (2 with the game's bindings); in the default keyboard
+// bindings Block has no entry there, and its on-foot key (Left Alt) did not dash in game.
+struct DashCandidate {
+    int vk;
+    const char* what;
+};
+DashCandidate g_dashTry[3];
+int g_dashTries = 0, g_dashIndex = 0;
+int g_rideContext = 2;
 
 // ---- input
 bool IsMouseVk(int vk) { return vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2; }
@@ -165,9 +176,32 @@ void OnTick() {
         case Step::WaitGameplay:
             if (!g_steady.Update(fixes::gamestate::InGameplay() && gs::Owner(), now, 30, 2.0 + g_delay)) return;
             g_mountKey = fixes::keybinds::BoundKey(kCmdMount);
-            if (!g_dashKey) g_dashKey = fixes::keybinds::BoundKey(kCmdBlock);
-            logger::Info("CheatTest: in gameplay; keys (VK): mount {:#x}, dash {:#x}; riding {}", g_mountKey, g_dashKey,
-                         riding ? 1 : 0);
+            if (unsigned ctx = fixes::keybinds::BoundContexts(kCmdMount) & ~3u) {
+                g_rideContext = 2;
+                while (!(ctx & (1u << g_rideContext))) ++g_rideContext;
+            }
+            g_dashTries = 0;
+            if (g_dashKey) {
+                g_dashTry[g_dashTries++] = {g_dashKey, "dashkey from the flag file"};
+            } else {
+                auto add = [](int vk, const char* what) {
+                    if (!vk) return;
+                    for (int i = 0; i < g_dashTries; ++i)
+                        if (g_dashTry[i].vk == vk) return;
+                    g_dashTry[g_dashTries++] = {vk, what};
+                };
+                add(fixes::keybinds::ContextInput(kCmdBlock, g_rideContext), "Block, riding context");
+                add(fixes::keybinds::ContextInput(kCmdFocus, g_rideContext), "Focus, riding context");
+                add(fixes::keybinds::GameplayInput(kCmdBlock), "Block, on foot");
+            }
+            g_dashIndex = 0;
+            g_dashKey = g_dashTries ? g_dashTry[0].vk : 0;
+            logger::Info("CheatTest: in gameplay; keys (VK): mount {:#x}; riding context {}; dash candidates: {:#x} ({}), "
+                         "{:#x} ({}), {:#x} ({}); riding {}",
+                         g_mountKey, g_rideContext, g_dashTries > 0 ? g_dashTry[0].vk : 0,
+                         g_dashTries > 0 ? g_dashTry[0].what : "-", g_dashTries > 1 ? g_dashTry[1].vk : 0,
+                         g_dashTries > 1 ? g_dashTry[1].what : "-", g_dashTries > 2 ? g_dashTry[2].vk : 0,
+                         g_dashTries > 2 ? g_dashTry[2].what : "-", riding ? 1 : 0);
             return Go(g_runTurnIn ? Step::TurnIn : Step::Ride, now);
         case Step::TurnIn:
             TurnInPart(false);
@@ -215,24 +249,34 @@ void OnTick() {
                 return Go(AfterHorse(), now);
             }
             if (!g_dashKey) {
-                Result("horse", "SKIP", "no key bound to the dash (GAMEPLAY_BLOCK); set dashkey=0x.. in the flag file");
+                Result("horse", "SKIP", "no key bound to Block or Focus; set dashkey=0x.. in the flag file");
                 return Go(AfterHorse(), now);
             }
             ct::ForceHorseStamina(false);
             g_h0 = ct::Horse();
+            logger::Info("CheatTest: horse control dash with VK {:#x} ({})", g_dashKey, g_dashTry[g_dashIndex].what);
             Press(g_dashKey, 0.1, now);
             return Go(Step::HorseControl, now);
         case Step::HorseControl: {  // one dash with the cheat off (the ini value still applies)
             if (now - g_t < 1.5) return;
             ct::HorseDash h = ct::Horse();
             g_controlTaken = h.taken - g_h0.taken;
+            if (g_controlTaken <= 0 && g_dashIndex + 1 < g_dashTries) {  // not the dash: next candidate
+                logger::Info("CheatTest: no dash after VK {:#x} ({}), trying VK {:#x} ({})", g_dashKey,
+                             g_dashTry[g_dashIndex].what, g_dashTry[g_dashIndex + 1].vk, g_dashTry[g_dashIndex + 1].what);
+                g_dashKey = g_dashTry[++g_dashIndex].vk;
+                g_h0 = ct::Horse();
+                Press(g_dashKey, 0.1, now);
+                return Go(Step::HorseControl, now);
+            }
             if (g_controlTaken <= 0) {
-                char why[160];
-                std::snprintf(why, sizeof why, "no dash seen after pressing VK %#x (wrong dash key? set dashkey=0x.. in the "
-                              "flag file)", g_dashKey);
+                char why[200];
+                std::snprintf(why, sizeof why, "no dash seen after pressing %d candidate key(s), last VK %#x (set "
+                              "dashkey=0x.. in the flag file)", g_dashTries, g_dashKey);
                 Result("horse", "FAIL", why);
                 return Go(AfterHorse(), now);
             }
+            logger::Info("CheatTest: horse dash key is VK {:#x} ({})", g_dashKey, g_dashTry[g_dashIndex].what);
             g_controlBefore = h.pipsBefore;
             g_controlAfter = ct::HorsePips(h.horse);
             logger::Info("CheatTest: horse control dash (cheat off{}): pips {} -> {}", h.kept > g_h0.kept ? ", but on in the ini" : "",

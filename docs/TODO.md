@@ -29,13 +29,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   feat/gfx-test-motion: the cascade fit uses the scaled FOV, but its shadow camera sits a fixed 20000 units sunward,
   and at FOV x1.7 the last cascade's slice reaches past it (tools/gfxtest.ps1 -Cascades). Courtyard still to confirm
   in game. (2026-11-28)
-- [ ] Camera option: the camera follows Death up and down during jump attacks (aerial combos). Setting to keep it
-  steady instead; default on = game behaviour (camera follows). Camera tab, next to the other camera options. Check
-  the game's own options first (none known for this). (2026-11-28)
-  Built on work/camera-jump: [Camera] AerialFollow (game options have no such switch). Aerial attack move states
-  (CharMoveStateDesc AirAttack) keep the platform camera's height spring on; with the setting off their height step
-  goes to the game's own air rule (as in a plain jump) until Death lands. In-game check: DS2Fix_jumptest flag file
-  (see src/jumptest.h).
 - [ ] Smooth keyboard movement: WASD snaps Death to 90° turns; ease the direction, turn-speed setting. (2026-11-27)
   Built on work/smooth-move: [Movement] SmoothKeyboard (default off) + TurnSpeed (deg/s, default 540), hook on the
   keyboard input map's GetMoveStick (0x14016B66C) for the player controller's read only; easing in src/smoothmove.h
@@ -86,13 +79,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 ## After 1.0
 - [ ] Cheat: unlimited horse stamina (Despair's sprint / dash meter never runs out). Cheats tab, under Enable cheats.
   (2026-11-28)
-- [ ] Cheat: unlimited ammo for Redemption (the pistol): no ammo use / no overheat. Cheats tab, under Enable cheats.
-  HUD pips: _root.gunPipsContainer / GunPips_SetAmmo in hudcanvas; find the game-side ammo counter. (2026-11-28)
-- [ ] Skin changing (armor appearance / transmog). (2026-11-27)
-  Built on work/skins: armor (shoulders, chest, gloves, boots) and weapons (primary, secondary; looks of the same
-  weapon class only), [Appearance] in DS2Fix.ini, Interface > Appearance. Swaps the description's Visual name at the
-  item's stream request and createVisual (src/fixes/appearance.cpp). Waiting for the in-game check:
-  tools/appearancetest.ps1 (flag file DS2Fix_appearancetest, one armor and one weapon round).
 - [ ] Enemy level scaling: earlier areas scale to the player's level; design open (loot, bosses, XP, setting).
   (2026-11-27)
   Built on work/level-scaling: [LevelScaling] Enabled (off) / Mode Match|Below / LevelsBelow / Bosses (off), General >
@@ -127,6 +113,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   found in level data and lowered; collect more cases first. (2026-11-28)
 
 ## Done (recent)
+- [x] Jump-attack camera setting, armor and weapon looks, unlimited pistol ammo: verified by automated in-game checks
+  (session 8, 2026-11-29).
 - [x] Restart from checkpoint (reload in 4.5 s), native Mod Settings page + title menu entry, inventory 42 slots per
   category, graphics presets: verified by automated in-game checks (session 6, 2026-11-29). Open bits: Mod Settings
   tab titles overlap, ambient occlusion darkens light sources, appearance doesn't install yet.

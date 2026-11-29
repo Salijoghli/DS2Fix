@@ -49,6 +49,8 @@
 // DS2Fix's ambient occlusion and the game's SSAO override are ordinary still cases: the picture must change and come
 // back. The occlusion case also reports the depth buffer DS2Fix found (format, decided encoding, value range, sky cut),
 // and fails if the brightest 2 % of pixels (light sources) lose more than 10 % or the mean brightness more than 15 %.
+// The occlusion at 100 % also runs at FOV x1.0 / x1.7 / x2.5, switched live in the same launch (held for the base,
+// value and restored frames), and every occlusion run must use the FOV the game rendered the frame with.
 //
 // Not an image check, and said so in the report (STATE-ONLY): draw distance when nothing changed on screen, settings
 // that need a restart (borderless, shadow resolution: tools/gfxtest.ps1 -ShadowSweep relaunches once per
@@ -71,6 +73,7 @@
 #include "d3d9hook.h"
 #include "gfxmetrics.h"
 #include "presetlogic.h"
+#include "projmath.h"
 #include "input.h"
 #include "log.h"
 #include "settings.h"
@@ -78,6 +81,7 @@
 #include "fixes/borderless.h"
 #include "fixes/camera.h"
 #include "fixes/drawdistance.h"
+#include "fixes/fov.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/gametiming.h"
@@ -168,6 +172,12 @@ const Target kTurnTargets[] = {
 // middle of the user's wider frame (same view, gfxmetrics::CenterZoom). Black areas only in the wide frame mean the
 // sun shadow cascades don't cover the widened view.
 const Target kFovCheck = {Id::Fov, L"FOV", L"Scale", {1.0f}, false};
+// The occlusion case at 100 % runs again at each of these FOV scales, switched live (the menu's apply) in the same
+// launch, and every run must use the FOV the frame was drawn with: its vertical FOV within kAoFovTolDeg of what the
+// game got from World::GetFOV (fixes/fov.cpp), which in turn must be the camera's FOV times the scale, and its
+// horizontal / vertical tangents in the frame's aspect ratio.
+constexpr float kAoFovs[] = {1.0f, 1.7f, 2.5f};
+constexpr float kAoFovTolDeg = 0.5f;
 // Held on during the orbit, so the game doesn't swing the camera back behind Death between steps.
 const Target kNoAutoCenter = {Id::HudHide, L"Camera", L"NoAutoCenter", {1}, true};
 
@@ -348,10 +358,11 @@ struct Snap {
     fixes::lightfade::TestState lf;
     fixes::drawdistance::TestState dd;
     double cap;
+    fixes::fov::State fov;
 };
 Snap TakeSnap() {
     return {fixes::postfx::GetTestState(), fixes::lightfade::GetTestState(), fixes::drawdistance::GetTestState(),
-            fixes::framelimiter::GameplayCap()};
+            fixes::framelimiter::GameplayCap(), fixes::fov::GetState()};
 }
 
 bool Near(float a, float b, float eps = 0.001f) { return std::fabs(a - b) <= eps; }
@@ -562,6 +573,7 @@ struct Case {
     float value, original;
     std::string name;  // "PostFX.Bloom = 0"
     std::string file;  // capture name
+    float fov = 0;     // FOV scale held (switched live) for base, value and restored frames; 0 = the user's
 };
 
 enum class Phase { WaitGameplay, Still, Baseline, HudProbe, Cases, Presets, Turn, Orbit, Finish, Done };
@@ -590,6 +602,7 @@ std::string g_abort;
 FILETIME g_iniTime{};
 ULONGLONG g_iniSize = 0;
 bool g_forcedOn = false;  // the current still case's forced effect (postfx test override) is on
+float g_caseFov = 0;      // FOV scale held for the current case(s) (Case::fov), 0 = none held
 int g_framesLeft = 0;     // camera turn: frames to wait
 
 // ---- camera turn state
@@ -721,6 +734,18 @@ void BuildCases() {
             std::snprintf(f, sizeof f, "%02d_%s_%s", n++, Narrow(t.key).c_str(), Fmt(v).c_str());
             c.file = f;
             g_cases.push_back(std::move(c));
+            if (t.id == Id::AmbientOcclusion && v > 0) {
+                // The same at other FOV scales, switched live in this launch: the occlusion must follow the FOV the
+                // frame is drawn with (see kAoFovs). The user's own FOV is the case just added.
+                float userFov = Original(kFovCheck);
+                for (float k : kAoFovs) {
+                    if (Near(k, userFov, 0.01f)) continue;
+                    Case a{&t, v, orig, Narrow(t.section) + "." + Narrow(t.key) + " = " + Fmt(v) + " at FOV x" + Fmt(k), {}, k};
+                    std::snprintf(f, sizeof f, "%02d_%s_%s_fov%s", n++, Narrow(t.key).c_str(), Fmt(v).c_str(), Fmt(k).c_str());
+                    a.file = f;
+                    g_cases.push_back(std::move(a));
+                }
+            }
         }
     }
 
@@ -826,6 +851,37 @@ ImageResult CompareImages(Id id, const Capture& base, const Capture& cap, const 
     return r;
 }
 
+// The FOV the occlusion used against the FOV the game rendered with, at the value frame (s1). heldFov: the scale the
+// case switched to (0 = the user's). Appends to `text`; false on a mismatch.
+bool CheckAoFov(float heldFov, const Snap& s1, const Image& frame, std::string& text) {
+    const auto& p = s1.pfx;
+    const auto& f = s1.fov;
+    static const char* kSources[] = {"the engine's default", "the frame's projection", "the game camera's FOV"};
+    float aoY = projmath::FovDeg(p.aoTanY), aoX = projmath::FovDeg(p.aoTanX);
+    float aspect = frame.h > 0 ? static_cast<float>(frame.w) / frame.h : 0;
+    float want = f.cinematic ? f.cameraDeg : std::clamp(projmath::ScaleFov(f.cameraDeg, f.scale), 1.0f, 150.0f);
+    char b[400];
+    std::snprintf(b, sizeof b,
+                  "; FOV: ambient occlusion used %.2f deg vertical (%.1f across, tan %.3f x %.3f, from %s), the game rendered %.2f deg "
+                  "vertical (camera %.2f deg x%.2f%s), frame aspect %.3f",
+                  aoY, aoX, p.aoTanX, p.aoTanY, p.aoFovSource >= 0 && p.aoFovSource <= 2 ? kSources[p.aoFovSource] : "no AO frame",
+                  f.renderedDeg, f.cameraDeg, f.scale, f.cinematic ? ", cinematic: unscaled" : "", aspect);
+    text += b;
+    if (!f.hooked || f.calls == 0) {
+        text += "; the FOV hook is missing or never ran: nothing to compare";
+        return false;
+    }
+    bool ok = true;
+    if (heldFov > 0 && !Near(f.scale, heldFov, 0.001f)) ok = false, text += "; the FOV scale was not applied live";
+    if (std::fabs(f.renderedDeg - want) > 0.05f) ok = false, text += "; the game did not get the scaled FOV";
+    if (p.aoFovSource != 1) ok = false, text += "; the frame's projection was not readable (fallback used)";
+    if (!(std::fabs(aoY - f.renderedDeg) <= kAoFovTolDeg)) ok = false, text += "; the occlusion's FOV does NOT match the rendered FOV";
+    if (aspect > 0 && !(p.aoTanY > 0 && std::fabs(p.aoTanX / p.aoTanY / aspect - 1.0f) <= 0.02f))
+        ok = false, text += "; the occlusion's horizontal FOV is not the frame's aspect ratio";
+    if (ok) text += "; match";
+    return ok;
+}
+
 // Returns false when the case should be run again (the scene moved during it).
 bool Evaluate(const Case& c, const Capture& rest) {
     Id id = c.t->id;
@@ -921,6 +977,7 @@ bool Evaluate(const Case& c, const Capture& rest) {
             if (drop < kAoMeanDropMin) status = "FAIL", text += "; too faint to see";
             if (drop >= kAoMeanDropMin && crease < kAoCreaseMin) status = "FAIL", text += "; the darkening is not in creases";
         }
+        if (!CheckAoFov(c.fov, g_s1, g_value.thumb, text)) status = "FAIL";
     }
     Report(status, c.name, text);
     return true;
@@ -1967,6 +2024,7 @@ void Tick(IDirect3DDevice9* dev) {
         } else {
             ClearTestOverrides();
             g_forcedOn = false;
+            g_caseFov = 0;  // RestoreAll drops the held FOV: the case switches it again
             RestoreAll();
             Note("interrupted (not in gameplay: " + std::string(fixes::gamestate::Reason()) + "), case restarted");
             if (g_phase == Phase::HudProbe) g_sub = 0;
@@ -2049,6 +2107,19 @@ void Tick(IDirect3DDevice9* dev) {
             bool fps = c.t->id == Id::MaxFps;
             switch (g_sub) {
                 case 0:
+                    if (c.fov > 0 && g_caseFov != c.fov) {
+                        // The case's FOV first, switched live the way the menu does, then a fresh baseline with it.
+                        if (!Apply(kFovCheck, c.fov)) {
+                            Report("FAIL", c.name, "exception while switching the FOV");
+                            g_abort = "exception in " + c.name;
+                            g_phase = Phase::Finish;
+                            return;
+                        }
+                        g_caseFov = c.fov;
+                        g_waitLeft = kSettleSec;
+                        g_sub = 6;
+                        return;
+                    }
                     if (Forced(c.t->id) && !g_forcedOn) {
                         // The effect forced into the scene first, then a fresh baseline with it.
                         SetForced(c.t->id, true);
@@ -2078,6 +2149,7 @@ void Tick(IDirect3DDevice9* dev) {
                     g_value = Grab(dev);
                     g_s1 = TakeSnap();
                     RestoreAll();
+                    if (g_caseFov > 0) Apply(kFovCheck, g_caseFov);  // held: only the case's own setting goes back
                     g_waitLeft = kSettleSec;
                     g_sub = 3;
                     return;
@@ -2086,6 +2158,7 @@ void Tick(IDirect3DDevice9* dev) {
                     if (!Wait(dt)) return;
                     g_s1 = TakeSnap();
                     RestoreAll();
+                    if (g_caseFov > 0) Apply(kFovCheck, g_caseFov);
                     EvaluateFps(c);
                     g_waitLeft = kFpsSettleSec;
                     g_sub = 4;
@@ -2100,6 +2173,14 @@ void Tick(IDirect3DDevice9* dev) {
                     if (done && g_forcedOn && (g_case + 1 >= g_cases.size() || g_cases[g_case + 1].t->id != c.t->id)) {
                         SetForced(c.t->id, false);
                         g_forcedOn = false;
+                        g_waitLeft = kSettleSec;
+                        g_sub = 7;
+                    }
+                    // A held FOV goes back to the user's after the last case that wants it (a different one is
+                    // switched by the next case itself).
+                    if (done && g_caseFov > 0 && (g_case + 1 >= g_cases.size() || g_cases[g_case + 1].fov == 0)) {
+                        RestoreAll();
+                        g_caseFov = 0;
                         g_waitLeft = kSettleSec;
                         g_sub = 7;
                     }
