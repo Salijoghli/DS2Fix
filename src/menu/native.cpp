@@ -15,8 +15,8 @@
 // with the indices it gave each button.
 //
 // DS2Fix watches those calls. When ShowDialog arrives for a list that holds the Quit button, it sends the list again
-// with "Mod Settings" inserted before Quit, and maps the movie's indices back to the game's on the way out, so the
-// game never sees the extra row. Choosing it reaches the game as its Options row (after modpage::Request). The F2
+// with "Mod Settings" inserted before Quit (and Restart after Resume, see below), and maps the movie's indices back to
+// the game's on the way out (g_rows), so the game never sees the extra rows. Choosing it reaches the game as its Options row (after modpage::Request). The F2
 // fallback swallows the choice instead; the movie expects the dialog to close after a choice, so the chosen row is
 // left in its pressed / "release" look, and DS2Fix selects it again so it shows the normal highlight.
 //
@@ -26,7 +26,7 @@
 // The dialog's frame (one bitmap, 658 x 386 px, unnamed clip at depth 3 of m_PageMC) is then fitted to the row count
 // (width, x and top edge kept, the bottom edge moved) without scaling it: see FitFrame.
 //
-// "Restart from checkpoint" goes between Mod Settings and Quit. It reloads the active save slot (the last checkpoint
+// "Restart from checkpoint" is the second row, right after Resume (user, 2026-11-29). It reloads the active save slot (the last checkpoint
 // autosave, or a later manual save) the way the game's own "Load Last Save" script module (base/loadlastsave, event
 // LoadAutosave, used by level scripts) does, without the main menu and without saving:
 //   Save.loadContinueGame()                        native 0x1402B1374 (patch restart.loadContinueGame): queues a load
@@ -64,6 +64,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -108,9 +109,10 @@ struct Dialog {
 };
 Dialog g_dlg;                 // the list the game last set up in a genericselection movie (game thread)
 void* g_pauseRoot = nullptr;  // the pause menu movie while it shows our entry
-int g_insertAt = -1;          // our first entry's index in the movie's list (the game's Quit index)
-int g_extra = 0;              // rows we inserted before Quit: Mod Settings, and Restart unless it is left out
-int g_restartRow = -1;        // the Restart row's index in the movie's list, -1 = left out
+// The pause list as the movie shows it: per row the game's index, or one of ours. Empty while it isn't our list.
+constexpr int kRowMod = -1, kRowRestart = -2;
+std::vector<int> g_rows;
+int g_quitIndex = -1;         // the game's index of its Quit row
 bool g_confirm = false;       // the game's Quit confirmation is up, asking for our Restart row
 void* g_popupRoot = nullptr;  // that confirmation's movie (genericpopup), once seen
 bool g_backFromConfirm = false;  // No / Back in it: highlight the Restart row when the pause menu comes back
@@ -156,7 +158,25 @@ void SetNum(gfx::Value& v, int i) {
     else v.i = i;
 }
 
-int ToMovie(int gameIndex) { return gameIndex >= g_insertAt ? gameIndex + g_extra : gameIndex; }
+int ToMovie(int gameIndex) {
+    for (int i = 0; i < static_cast<int>(g_rows.size()); ++i)
+        if (g_rows[i] == gameIndex) return i;
+    return gameIndex;
+}
+
+int MovieRow(int code) {  // the movie's row of one of ours (kRowMod / kRowRestart), -1 if it isn't there
+    for (int i = 0; i < static_cast<int>(g_rows.size()); ++i)
+        if (g_rows[i] == code) return i;
+    return -1;
+}
+
+// The game's index for a movie row; our rows report the next game row (Quit after Mod Settings, Save after Restart),
+// so the game plays its cursor sound when they are highlighted.
+int ToGame(int movieRow) {
+    for (int i = std::max(0, movieRow); i < static_cast<int>(g_rows.size()); ++i)
+        if (g_rows[i] >= 0) return g_rows[i];
+    return g_quitIndex;
+}
 
 void Call(void* root, const char* fn, std::initializer_list<gfx::Value> args) {
     gfx::Invoke(root, fn, args.size() ? args.begin() : nullptr, static_cast<unsigned>(args.size()));
@@ -609,26 +629,35 @@ void OnShowDialog(void* root) {
     g_confirm = false;
     g_popupRoot = nullptr;
     g_backFromConfirm = false;
-    g_extra = noRestart ? 1 : 2;
-    g_restartRow = noRestart ? -1 : k + 1;
-    int rows = count + g_extra;
+    // Restart right after Resume (the first row if Resume isn't there), Mod Settings right before Quit.
+    int resume = 0;
+    for (int i = 0; i < count; ++i)
+        if (g_dlg.texts[i] == "$UI.PauseMenu.Resume") resume = i;
+    g_rows.clear();
+    for (int i = 0; i < count; ++i) {
+        if (i == k) g_rows.push_back(kRowMod);
+        g_rows.push_back(i);
+        if (i == resume && !noRestart) g_rows.push_back(kRowRestart);
+    }
+    g_quitIndex = k;
+    int rows = static_cast<int>(g_rows.size());
     EnsureRows(root, rows);
-    g_insertAt = k;
     g_pauseRoot = root;
     Call(root, "_root.Callback_SetButtonCount", {gfx::Value::Number(rows)});
     for (int j = 0; j < rows; ++j)
         SetText(root, j,
-                j < k               ? g_dlg.texts[j].c_str()
-                : j == k            ? kLabel
-                : j == g_restartRow ? kRestartLabel
-                                    : g_dlg.texts[j - g_extra].c_str());
+                g_rows[j] == kRowMod       ? kLabel
+                : g_rows[j] == kRowRestart ? kRestartLabel
+                                           : g_dlg.texts[g_rows[j]].c_str());
     int def = g_dlg.def >= 0 ? ToMovie(g_dlg.def) : -1;
-    if (g_restartRow >= 0 && (back || g_testRestart)) def = g_restartRow;
-    if (g_testModSettings) def = k;
+    if (MovieRow(kRowRestart) >= 0 && (back || g_testRestart)) def = MovieRow(kRowRestart);
+    if (g_testModSettings) def = MovieRow(kRowMod);
     if (def >= 0) Call(root, "_root.Callback_SetDefaultButton", {gfx::Value::Number(def)});
-    logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kLabel, k + 1, rows);
+    logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kLabel, MovieRow(kRowMod) + 1, rows);
     if (noRestart) logger::Info("Native menu: '{}' left out ({})", kRestartLabel, noRestart);
-    else logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kRestartLabel, g_restartRow + 1, rows);
+    else
+        logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kRestartLabel, MovieRow(kRowRestart) + 1,
+                     rows);
     FitFrame(root, rows);
 }
 
@@ -771,6 +800,32 @@ void OnTitleMenu(void* root) {
     for (int i = 1; i <= count; ++i)
         gfx::SetBool(root, (menuPath + ".m_Item" + std::to_string(i) + "._visible").c_str(), true);
     Call(root, (menuPath + ".m_List.invalidateData").c_str(), {});
+    // With a sixth row the last one sat on the bottom bar (y 610 in m_PageMC, user screenshot): the menus (rows from
+    // y 400, 42 px apart) and the logo above them (unnamed clip at timeline depth 26, y 256..384) move up together.
+    if (count > 5) {
+        double up = 42.0 * (count - 5) + 6;
+        int moved = 0;
+        for (const char* m : {"m_MainMenu", "m_DLCMenu", "m_CampaignMenu"}) {
+            std::string path = std::string("_root.m_PageMC.") + m + "._y";
+            double my = 0;
+            if (gfx::GetNumber(root, path.c_str(), my)) {
+                gfx::SetNumber(root, path.c_str(), my - up);
+                ++moved;
+            }
+        }
+        gfx::Value logo;
+        gfx::Value depth = gfx::Value::Number(26 - 16384);
+        bool logoOk = gfx::InvokeResult(root, "_root.m_PageMC.getInstanceAtDepth", &depth, 1, logo) && IsObject(logo) &&
+                      gfx::SetValue(root, "_root.m_PageMC.ds2fixLogo", logo);
+        gfx::ReleaseValue(logo);
+        double ly = 0;
+        if (logoOk && gfx::GetNumber(root, "_root.m_PageMC.ds2fixLogo._y", ly))
+            gfx::SetNumber(root, "_root.m_PageMC.ds2fixLogo._y", ly - up);
+        else
+            logoOk = false;
+        logger::Info("Native menu: title menu moved up {:.0f} px ({} menus, logo {})", up, moved,
+                     logoOk ? std::format("from y {:.0f}", ly) : std::string("NOT found"));
+    }
     double y = 0;
     gfx::GetNumber(root, (menuPath + ".m_Item" + std::to_string(count) + "._y").c_str(), y);
     std::string clips = rows < 0    ? std::string("row clips NOT found, the list scrolls")
@@ -808,7 +863,7 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
         return true;
     }
     if (g_confirm) return OnConfirmExternal(root, fn);
-    if (root != g_pauseRoot || g_insertAt < 0) return false;
+    if (root != g_pauseRoot || g_rows.empty()) return false;
     // Back while the settings are open, or from the Esc / B that closed them, must not close the pause menu.
     if (std::strcmp(fn, "returnCancel") == 0) return menu::IsOpen() || input::Blocked();
     bool select = std::strcmp(fn, "returnSelection") == 0;
@@ -817,7 +872,8 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
     double d;
     if (n < 3 || !a[2].Num(d)) return false;
     int i = static_cast<int>(d);
-    if (i == g_insertAt && select) {
+    int code = i >= 0 && i < static_cast<int>(g_rows.size()) ? g_rows[i] : i;
+    if (code == kRowMod && select) {
         // The game gets its Options row and opens its Options screen, which becomes the Mod Settings page. The pause
         // list goes away with it.
         int options = -1;
@@ -828,8 +884,7 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
             menu::modpage::Request("pause menu");
             SetNum(a[2], options);
             g_pauseRoot = nullptr;
-            g_insertAt = -1;
-            g_restartRow = -1;
+            g_rows.clear();
             g_dlg = Dialog{};
             return false;
         }
@@ -838,22 +893,19 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
         menu::Open();
         return true;
     }
-    if (i == g_restartRow && select) {
+    if (code == kRowRestart && select) {
         // The game gets a Quit choice and opens its own Quit confirmation, which OnConfirmInvoke retitles. The pause
         // list goes away with it.
         logger::Info("Native menu: '{}' selected, asking with the game's Quit confirmation", kRestartLabel);
-        SetNum(a[2], g_insertAt);
+        SetNum(a[2], g_quitIndex);
         g_confirm = true;
         g_popupRoot = nullptr;
         g_pauseRoot = nullptr;
-        g_insertAt = -1;
-        g_restartRow = -1;
+        g_rows.clear();
         g_dlg = Dialog{};
         return false;
     }
-    // Highlighting one of our rows reports the next one (Quit) so the game plays its cursor sound.
-    if (i >= g_insertAt + g_extra) SetNum(a[2], i - g_extra);
-    else if (i > g_insertAt) SetNum(a[2], g_insertAt);
+    SetNum(a[2], code >= 0 && i < static_cast<int>(g_rows.size()) ? code : ToGame(i));
     return false;
 }
 }  // namespace
