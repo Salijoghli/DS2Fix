@@ -35,6 +35,7 @@
 #include <atomic>
 #include <cstring>
 #include <format>
+#include <iterator>
 #include <mutex>
 #include <set>
 #include <string>
@@ -44,11 +45,13 @@
 
 #include "config.h"
 #include "fixes/framelimiter.h"
+#include "hudpresetlogic.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "settings.h"
 
 namespace fixes::hud {
 namespace {
@@ -252,6 +255,14 @@ void ApplyDebugHide(void* hud) {
     if (void* r = RootForId(hud, id)) SetBool(r, path + "._visible", false);
 }
 
+// Last viewports drawn (pixels). Written by the SetViewport hook, read by the HUD update (pinning the Soul Splitter
+// prompt under the gear icon, measuring the parts for the layout presets).
+struct Box {
+    int32_t left = 0, top = 0, width = 0, height = 0;
+    int32_t bufferWidth = 0, bufferHeight = 0;
+    bool valid = false;
+};
+
 // ---- layout: move / scale elements ([HUDLayout]) ----
 struct LayoutElem {
     const wchar_t* key;   // ini key prefix: <key>X, <key>Y, <key>Scale
@@ -264,8 +275,11 @@ struct LayoutElem {
     std::atomic<void*> movie{nullptr};  // own-SWF parts: the control's GFx::MovieImpl (moved via its viewport)
     void* loggedMovie = nullptr;        // movie whose viewport was logged
     bool badMovieLogged = false;
+    double stageW = 0, stageH = 0;  // own-SWF parts: the movie's stage (shown whole and centred in its viewport)
+    Box defBox, drawnBox;           // own-SWF parts: viewport as the game gives it / as drawn (g_boxMutex)
     bool active() const { return dx != 0 || dy != 0 || scale != 100; }
 };
+// In hudpresets::kPartKeys order (the presets index both the same way).
 LayoutElem g_layout[] = {
     {L"Health", 5000, "_root"},
     {L"Potions", 0, "_root.gearmenu"},
@@ -275,6 +289,12 @@ LayoutElem g_layout[] = {
     {L"ButtonPrompts", 0, "_root.cinemaHelper"},
     {L"Souls", 5005, "_root"},
 };
+static_assert(std::size(g_layout) == hudpresets::kParts);
+struct StageSize {
+    int controlId;
+    double w, h;
+};
+constexpr StageSize kStageSizes[] = {{5000, 600, 256}, {5017, 300, 300}, {5005, 550, 85}};  // own-SWF movies
 
 // ---- layout through the movie viewport (own-SWF parts) ----
 struct Viewport {  // Scaleform Render::Viewport, as the control draw fills it (0x140A0476F)
@@ -291,12 +311,6 @@ uintptr_t g_setViewport = 0;          // hooked MovieImpl::SetViewport; 0 = view
 std::atomic<void*> g_mainMovie{nullptr};  // hudcanvas movie (parent movie of the minimap clip)
 void* g_loggedMainMovie = nullptr;
 
-// Last viewports drawn (pixels), for pinning the Soul Splitter prompt under the gear icon. Written by the
-// SetViewport hook, read by the HUD update.
-struct Box {
-    int32_t left = 0, top = 0, width = 0, height = 0;
-    bool valid = false;
-};
 std::mutex g_boxMutex;
 Box g_mainBox;  // hudcanvas movie
 Box g_gearBox;  // ActiveGear control, after our move/scale
@@ -304,7 +318,7 @@ Box g_gearDefaultBox;  // ActiveGear control, as the game draws it
 
 void StoreBox(Box& b, const Viewport& v) {
     std::lock_guard lock(g_boxMutex);
-    b = {v.left, v.top, v.width, v.height, v.width > 0 && v.height > 0};
+    b = {v.left, v.top, v.width, v.height, v.bufferWidth, v.bufferHeight, v.width > 0 && v.height > 0};
 }
 
 std::string Narrow(const wchar_t* w) {
@@ -343,8 +357,10 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
             }
             bool gear = e.controlId == 5017;
             if (gear) StoreBox(g_gearDefaultBox, *vp);
+            StoreBox(e.defBox, *vp);
             if (!e.active()) {
                 if (gear) StoreBox(g_gearBox, *vp);
+                StoreBox(e.drawnBox, *vp);
                 break;
             }
             // HUD units: 1 unit = 1 pixel at 720p. The box scales from its top-left corner, like _xscale on _root did.
@@ -357,6 +373,7 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
             v.left = std::clamp(static_cast<int32_t>(std::lround(vp->left + e.dx * k)), 1 - v.width, vp->bufferWidth - 1);
             v.top = std::clamp(static_cast<int32_t>(std::lround(vp->top + e.dy * k)), 1 - v.height, vp->bufferHeight - 1);
             if (gear) StoreBox(g_gearBox, v);
+            StoreBox(e.drawnBox, v);
             g_viewportHook.call<void>(movie, &v);
             return;
         }
@@ -611,6 +628,190 @@ void ApplyGearFollowers(void* hud) {
     }
 }
 
+// ---- measuring the parts for the layout presets (hudpresetlogic.h) and the hudtest probe ----
+// About once a second on the game thread (and when asked): each movable part's visible content (MovieClip.getBounds)
+// in screen pixels, as drawn now and where the game itself puts it, plus the pips and the Splitter prompt.
+//   Own-SWF parts: content bounds in the movie's stage (cut to the stage: the movie is clipped to its viewport),
+//   mapped through the viewport the game gives (default) and the one we draw (now). Scale origin = the game's
+//   viewport top-left, 1 HUD unit = screen height / 720 pixels (SetViewportDetour).
+//   hudcanvas clips: bounds in _root (stage units, our _x/_y/_xscale applied), mapped through the hudcanvas viewport
+//   (stage shown whole and centred). The game's place is the same bounds without our move: origin + (bounds - moved
+//   origin) / scale. Scale origin = the clip's own origin, 1 HUD unit = 1 stage unit.
+struct Snapshot {
+    bool valid = false;
+    int w = 0, h = 0;
+    uint64_t frame = 0;
+    MeasuredRect rects[kMeasuredRects];
+};
+std::mutex g_snapMutex;
+Snapshot g_snap;
+std::atomic<bool> g_measureNow{false};
+uint64_t g_lastMeasure = 0;
+int g_presetLevel = hudpresets::kOriginal;    // [HUDLayout] Preset line (LoadSettings)
+std::atomic<int> g_presetW{0}, g_presetH{0};  // screen the preset was last worked out for
+constexpr const char* kPartNames[hudpresets::kParts] = {"Health", "Potions", "Gear", "BossHealth", "ButtonPrompts", "Souls"};
+
+template <class Fn>
+Fn ObjSlot(const gfx::Value& v, size_t off) {
+    return reinterpret_cast<Fn>((*reinterpret_cast<void***>(v.objif))[off / 8]);
+}
+// GFx 4 ObjectInterface::GetMember (vtable 0x20), as itemhelp.cpp uses it.
+bool ObjMember(const gfx::Value& obj, const char* name, gfx::Value& out) {
+    void* data = *reinterpret_cast<void* const*>(&obj.n);
+    return ObjSlot<bool(__fastcall*)(void*, void*, const char*, gfx::Value*, bool)>(obj, 0x20)(
+        obj.objif, data, name, &out, (obj.type & 0x8F) == 10);
+}
+
+// MovieClip.getBounds(_root) of `clip`, in _root's coordinates.
+bool ClipBounds(void* root, const std::string& clip, hudpresets::Rect& out) {
+    gfx::Value space, b;
+    if (!gfx::GetValue(root, "_root", space)) return false;
+    bool ok = gfx::InvokeResult(root, (clip + ".getBounds").c_str(), &space, 1, b) && (b.type & 0x8F) >= 8 && b.objif;
+    gfx::ReleaseValue(space);
+    double v[4] = {};
+    const char* names[4] = {"xMin", "yMin", "xMax", "yMax"};
+    for (int i = 0; i < 4 && ok; ++i) {
+        gfx::Value m;
+        ok = ObjMember(b, names[i], m) && m.Num(v[i]);
+        gfx::ReleaseValue(m);
+    }
+    gfx::ReleaseValue(b);
+    out = {v[0], v[1], v[2], v[3]};
+    return ok && out.w() > 0 && out.h() > 0 && out.w() < 1e5 && out.h() < 1e5;
+}
+
+bool ClipVisible(void* root, const std::string& clip) {
+    double v = 1;
+    return !gfx::GetNumber(root, (clip + "._visible").c_str(), v) || v != 0;
+}
+
+// Stage rect -> pixels in a viewport that shows the stage whole and centred.
+hudpresets::Rect StageToBox(const hudpresets::Rect& r, const Box& b, double sw, double sh, double* scaleOut = nullptr) {
+    double s = std::min(b.width / sw, b.height / sh);
+    double ox = b.left + (b.width - sw * s) / 2, oy = b.top + (b.height - sh * s) / 2;
+    if (scaleOut) *scaleOut = s;
+    return {ox + r.l * s, oy + r.t * s, ox + r.r * s, oy + r.b * s};
+}
+
+void Measure(void* hud) {
+    Box main;
+    {
+        std::lock_guard lock(g_boxMutex);
+        main = g_mainBox;
+    }
+    void* hudRoot = MainHudRoot(hud);
+    if (!main.valid || !hudRoot || main.bufferWidth <= 0 || main.bufferHeight <= 0) return;
+    Snapshot snap;
+    snap.w = main.bufferWidth;
+    snap.h = main.bufferHeight;
+    snap.frame = framelimiter::Frame();
+    double ms = 0;
+    StageToBox({}, main, kStageW, kStageH, &ms);
+    for (int i = 0; i < hudpresets::kParts; ++i) {
+        LayoutElem& e = g_layout[i];
+        MeasuredRect& m = snap.rects[i];
+        m.name = kPartNames[i];
+        m.x = e.dx;
+        m.y = e.dy;
+        m.scale = e.scale;
+        if (e.controlId != 0) {
+            if (!g_setViewport) continue;  // moved inside its box only: not measured
+            Box def, drawn;
+            {
+                std::lock_guard lock(g_boxMutex);
+                def = e.defBox;
+                drawn = e.drawnBox;
+            }
+            void* root = RootForId(hud, e.controlId);
+            if (!root || !def.valid || !drawn.valid) continue;
+            double sw = 0, sh = 0;
+            for (auto& st : kStageSizes)
+                if (st.controlId == e.controlId) sw = st.w, sh = st.h;
+            hudpresets::Rect c;
+            if (!ClipBounds(root, "_root", c)) c = {0, 0, sw, sh};
+            c = {std::max(c.l, 0.0), std::max(c.t, 0.0), std::min(c.r, sw), std::min(c.b, sh)};
+            if (c.w() <= 0 || c.h() <= 0) c = {0, 0, sw, sh};
+            hudpresets::Rect d = StageToBox(c, def, sw, sh), n = StageToBox(c, drawn, sw, sh);
+            m.valid = true;
+            m.visible = ClipVisible(root, "_root");
+            m.l = n.l, m.t = n.t, m.r = n.r, m.b = n.b;
+            m.dl = d.l, m.dt = d.t, m.dr = d.r, m.db = d.b;
+            m.px = def.left;
+            m.py = def.top;
+            m.unit = def.bufferHeight / 720.0;
+        } else {
+            hudpresets::Rect c;
+            double x = 0, y = 0;
+            std::string p(e.path);
+            if (!ClipBounds(hudRoot, p, c) || !GetNumber(hudRoot, p + "._x", x) || !GetNumber(hudRoot, p + "._y", y)) continue;
+            double bx = x, by = y, k = 1;
+            if (e.active()) {  // our move is on the clip (ApplyLayout this frame): take it off again
+                if (e.cachedRoot != hudRoot) continue;
+                bx = e.baseX;
+                by = e.baseY;
+                k = e.scale / 100.0;
+            }
+            hudpresets::Rect d = {bx + (c.l - x) / k, by + (c.t - y) / k, bx + (c.r - x) / k, by + (c.b - y) / k};
+            hudpresets::Rect n = StageToBox(c, main, kStageW, kStageH), dp = StageToBox(d, main, kStageW, kStageH);
+            hudpresets::Rect o = StageToBox({bx, by, bx, by}, main, kStageW, kStageH);
+            m.valid = true;
+            m.visible = ClipVisible(hudRoot, p);
+            m.l = n.l, m.t = n.t, m.r = n.r, m.b = n.b;
+            m.dl = dp.l, m.dt = dp.t, m.dr = dp.r, m.db = dp.b;
+            m.px = o.l;
+            m.py = o.t;
+            m.unit = ms;
+        }
+    }
+    const char* extras[2][2] = {{"_root.gunPipsContainer", "Ammo pips"}, {"_root.splitterprompt", "Splitter prompt"}};
+    for (int j = 0; j < 2; ++j) {
+        MeasuredRect& m = snap.rects[hudpresets::kParts + j];
+        m.name = extras[j][1];
+        hudpresets::Rect c;
+        if (!ClipBounds(hudRoot, extras[j][0], c)) continue;
+        hudpresets::Rect n = StageToBox(c, main, kStageW, kStageH);
+        m.valid = true;
+        m.visible = ClipVisible(hudRoot, extras[j][0]) && !(j == 1 && g_hideSplitter);
+        m.l = n.l, m.t = n.t, m.r = n.r, m.b = n.b;
+    }
+    // Health and the gear icon are always there in gameplay: without them the HUD is not really up (hidden, the
+    // first frames in the world). The last good measurement stays.
+    snap.valid = snap.rects[0].valid && snap.rects[2].valid;
+    if (!snap.valid) return;
+    std::lock_guard lock(g_snapMutex);
+    g_snap = snap;
+}
+
+hudpresets::Part PartOf(const MeasuredRect& m) {
+    hudpresets::Part p;
+    p.valid = m.valid;
+    p.def = {m.dl, m.dt, m.dr, m.db};
+    p.px = m.px;
+    p.py = m.py;
+    p.unit = m.unit;
+    return p;
+}
+
+// Each HUD update: measure about once a second, and work the preset out again when the screen changed (resolution,
+// window size) or the parts are measured for the first time since the game started.
+void UpdatePresets(void* hud) {
+    uint64_t frame = framelimiter::Frame();
+    if (!g_measureNow.exchange(false) && frame - g_lastMeasure < 60) return;
+    g_lastMeasure = frame;
+    Measure(hud);
+    int w, h;
+    {
+        std::lock_guard lock(g_snapMutex);
+        if (!g_snap.valid) return;
+        w = g_snap.w;
+        h = g_snap.h;
+    }
+    if (g_presetLevel <= hudpresets::kOriginal || g_presetLevel >= hudpresets::kCount) return;
+    if (w == g_presetW && h == g_presetH) return;
+    logger::Info("HUD: layout preset {} to be worked out for {}x{}", Narrow(hudpresets::kNames[g_presetLevel]), w, h);
+    settings::ApplyHudLayoutPreset();
+}
+
 void InstallPathLogging() {
     if (uintptr_t a = memory::Resolve(patches::kGfxGetVariable))
         g_getVarHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&GetVariableDetour));
@@ -643,6 +844,7 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     if (!gearRoot) {  // left the world: the next gear box comes from the next level's control
         std::lock_guard lock(g_boxMutex);
         g_gearBox.valid = g_gearDefaultBox.valid = false;
+        for (auto& e : g_layout) e.defBox.valid = e.drawnBox.valid = false;
     }
     g_activeGearRoot = gearRoot;
     PollToggle();
@@ -653,6 +855,7 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     ApplyLayout(hud);
     ApplySplitterPrompt(hud);
     ApplyGearFollowers(hud);
+    UpdatePresets(hud);
     ApplyDebugHide(hud);
     void* movie = g_mainMovie.load(std::memory_order_relaxed);
     for (auto fn : g_updateListeners)
@@ -684,6 +887,7 @@ std::string LoadSettings() {
         if (was && !e.active()) e.restore = true;
         if (e.active()) moved += (moved.empty() ? "" : ", ") + std::string(k.begin(), k.end());
     }
+    g_presetLevel = hudpresets::Index(config::GetString(L"HUDLayout", L"Preset").c_str());
     if (!moved.empty()) summary += (summary.empty() ? "" : "; ") + std::string("moved: ") + moved;
     return summary.empty() ? std::string("no changes") : summary;
 }
@@ -712,6 +916,43 @@ void AddUpdateListener(void (*fn)(void* hud, void* movie)) {
 }
 
 void Reload() { LoadSettings(); }
+
+bool PresetLayout(int level, float (*out)[3]) {
+    Snapshot snap;
+    {
+        std::lock_guard lock(g_snapMutex);
+        snap = g_snap;
+    }
+    if (!snap.valid) return false;
+    std::string text;
+    for (int i = 0; i < hudpresets::kParts; ++i) {
+        hudpresets::Layout l = hudpresets::Compute(level, PartOf(snap.rects[i]), snap.w, snap.h);
+        if (!snap.rects[i].valid) l = {g_layout[i].dx, g_layout[i].dy, g_layout[i].scale};  // not measured: kept
+        out[i][0] = static_cast<float>(l.x);
+        out[i][1] = static_cast<float>(l.y);
+        out[i][2] = static_cast<float>(l.scale);
+        text += std::format("{}{} {:.0f},{:.0f} {:.0f}%{}", i ? ", " : "", kPartNames[i], l.x, l.y, l.scale,
+                            snap.rects[i].valid ? "" : " (not measured: kept)");
+    }
+    g_presetW = snap.w;
+    g_presetH = snap.h;
+    logger::Info("HUD: layout preset {} on {}x{}: {}",
+                 level >= 0 && level <= hudpresets::kCount ? Narrow(hudpresets::kNames[level]) : std::string("?"), snap.w,
+                 snap.h, text);
+    return true;
+}
+
+bool Measured(MeasuredRect (&out)[kMeasuredRects], int& screenW, int& screenH, uint64_t& frame) {
+    std::lock_guard lock(g_snapMutex);
+    if (!g_snap.valid) return false;
+    for (int i = 0; i < kMeasuredRects; ++i) out[i] = g_snap.rects[i];
+    screenW = g_snap.w;
+    screenH = g_snap.h;
+    frame = g_snap.frame;
+    return true;
+}
+
+void RequestMeasure() { g_measureNow = true; }
 
 void SetEditorOverride(int mode) {
     int old = g_editorHide.exchange(mode);

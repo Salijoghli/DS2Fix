@@ -76,6 +76,16 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   (game layout) plus a few ready layouts (e.g. Compact: smaller and closer to the edges; Centered for ultrawide;
   Large for TV / readability), and Custom as soon as the player moves or scales a part. Presets set
   [HUDLayout] X / Y / Scale per part; the Gear part moves the ammo pips and Splitter prompt with it.
+  Built on work/hud-presets (2026-11-30), not tested in game yet: [HUDLayout] Preset = Original / Compact / Centered /
+  Large / Custom (first row of Interface > HUD layout, F2 and Mod Settings "HUD preset"). The game has no HUD layout
+  option (its Options movie: subtitles, hints, minimap rotation, damage numbers, ... only). The presets are rules,
+  not fixed numbers (hudpresetlogic.h, unit tested at 11 resolutions from 4:3 to 32:9): fixes/hud.cpp measures each
+  part's visible content (getBounds) where the game draws it about once a second, and the preset is worked out from
+  that on the current screen, applied live, and again when the screen size changes. Compact 80% at half the edge
+  distance, Centered pulls parts outside the middle 16:9 area in (nothing on 16:9), Large 125% (sized down to fit).
+  Moving or resizing a part shows Custom. Probe: flag file DS2Fix_hudtest ("delay=<s> hold=<s>"), cycles the four
+  presets with setting overrides (ini untouched) and logs every part's rect, inside-the-screen and expected-place
+  checks, "HudTest: RESULT ...". To test: one session in gameplay with the HUD up, then look at each preset in F2.
 - [ ] Bug: aiming Redemption from the horse, the pistol sometimes doesn't shoot (user, 2026-11-28). Check whether
   it is ours (aim camera hook / AimStrength, mouse button handling in input.cpp, gear switching, key combos) or vanilla;
   try with the aim camera change off and with a controller. (2026-11-28)

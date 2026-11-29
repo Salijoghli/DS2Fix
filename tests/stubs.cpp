@@ -3,7 +3,7 @@
 namespace fixes::fov { void Reload() {} }
 namespace fixes::camera { void Reload() {} bool AimChangeEnabled() { return true; } }
 namespace fixes::drawdistance { void Reload() {} }
-namespace fixes::hud { void Reload() {} }
+namespace fixes::hud { void Reload() {} bool PresetLayout(int, float (*)[3]) { return false; } }
 namespace fixes::framelimiter { void Reload() {} }
 namespace fixes::audio { void Reload() {} }
 namespace fixes::gearscroll { void Reload() {} }
