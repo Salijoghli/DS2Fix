@@ -9,8 +9,9 @@
 //   "inventory full" emote) - first calls item vtable slot 0x460, canAddTo(item, container):
 //     Item::canAddTo 0x1405C2600 (every non-stacking item): count < NumSlots
 //     stackable items 0x140667478: an existing stack checks its quantity, otherwise count < NumSlots.
-//   Both are hooked (patches::kItemCanAddTo, kStackCanAddTo) and answer with the setting via
-//   inventorylogic::HasRoom. Containers the script doesn't size (NumSlots 1000) are left alone.
+//   Both are hooked (patches::kItemCanAddTo, kStackCanAddTo) and allow NumSlots + 21 (3 more grid rows of 7: 42
+//   visible items; the armor containers' NumSlots 22 counts their hidden base item) via inventorylogic::HasRoom.
+//   Containers the script doesn't size (NumSlots 1000) are left alone.
 //
 // Save format (writer 0x1402C56B0, reader 0x1402C5A6C): per container its name, u32 NumSlots, u32 item count and the
 // items. The reader builds each container from the saved NumSlots and appends all saved items (it reserves `count`
@@ -24,7 +25,6 @@
 
 #include <safetyhook.hpp>
 
-#include "config.h"
 #include "inventorylogic.h"
 #include "log.h"
 #include "memory.h"
@@ -32,29 +32,26 @@
 
 namespace fixes::inventory {
 namespace {
-constexpr const wchar_t* kSection = L"Inventory";
 constexpr int kNumSlots = 0x18;  // Container::NumSlots
 constexpr int kCount = 0x38;     // Container: item count
 
 SafetyHookMid g_itemHook, g_stackHook;
 uintptr_t g_itemRet = 0, g_stackAfter = 0;
-std::atomic<int> g_setting{inventorylogic::kGameSlots * 2};
 std::atomic<unsigned> g_raised{0};
 std::atomic<bool> g_loggedRaise{false};
 
-// The game's count < NumSlots, with the setting. SEH only: the container comes from the game's own call.
+// The game's count < NumSlots, with DS2Fix's 3 extra rows. SEH only: the container comes from the game's own call.
 bool Fits(uintptr_t container) {
     __try {
         int numSlots = *reinterpret_cast<const int*>(container + kNumSlots);
         int count = *reinterpret_cast<const int*>(container + kCount);
-        int setting = g_setting.load(std::memory_order_relaxed);
-        bool fits = inventorylogic::HasRoom(count, numSlots, setting);
+        bool fits = inventorylogic::HasRoom(count, numSlots);
         if (fits && count >= numSlots) {
             g_raised.fetch_add(1, std::memory_order_relaxed);
             if (!g_loggedRaise.exchange(true))
                 logger::Info("Inventory: first item beyond the game's size: container has {} items, NumSlots {}, "
                              "DS2Fix allows {}",
-                             count, numSlots, inventorylogic::EffectiveSlots(numSlots, setting));
+                             count, numSlots, inventorylogic::EffectiveSlots(numSlots));
         }
         return fits;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -82,20 +79,13 @@ bool Hook(SafetyHookMid& hook, const PatchSpec& spec, safetyhook::MidHookFn fn, 
 }
 }  // namespace
 
-void Reload() {
-    int raw = config::GetInt(kSection, L"SlotsPerCategory", inventorylogic::kGameSlots * 2);
-    int v = inventorylogic::ClampSetting(raw);
-    if (v != raw) logger::Info("Inventory: SlotsPerCategory {} out of range, using {}", raw, v);
-    int old = g_setting.exchange(v);
-    if (old != v) logger::Info("Inventory: {} slots per gear category (game: {})", v, inventorylogic::kGameSlots);
-}
+void Reload() {}  // the size is fixed; kept only while the old settings row still calls it
 
 void Install() {
-    Reload();
     bool item = Hook(g_itemHook, patches::kItemCanAddTo, &OnItemCanAddTo, g_itemRet);
     bool stack = Hook(g_stackHook, patches::kStackCanAddTo, &OnStackCanAddTo, g_stackAfter);
     if (item && stack)
-        logger::Info("Inventory: installed, {} slots per gear category (game: {})", g_setting.load(),
+        logger::Info("Inventory: installed, {} slots per gear category (game: {})", inventorylogic::kSlots,
                      inventorylogic::kGameSlots);
     else if (item || stack)
         logger::Info("Inventory: only partly installed (item check {}, stackable check {}); some items keep the game's "
@@ -104,8 +94,8 @@ void Install() {
         logger::Write("Inventory: not installed, the game's 21 slots per category stay");
 }
 
-int Setting() { return g_setting.load(std::memory_order_relaxed); }
-int EffectiveSlots(int numSlots) { return inventorylogic::EffectiveSlots(numSlots, Setting()); }
+int Slots() { return inventorylogic::kSlots; }
+int EffectiveSlots(int numSlots) { return inventorylogic::EffectiveSlots(numSlots); }
 bool Installed() { return g_itemHook && g_stackHook; }
 unsigned RaisedCount() { return g_raised.load(std::memory_order_relaxed); }
 }  // namespace fixes::inventory

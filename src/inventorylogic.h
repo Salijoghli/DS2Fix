@@ -5,24 +5,23 @@
 namespace inventorylogic {
 
 // The game's bag size: Death's script sets NumSlots = 21 on his seven gear containers (PrimaryWeapon,
-// SecondaryWeapon, Shoulder, BodyArmor, Gauntlet, Boot, Talisman; one 3 x 7 page each). Containers the script
-// doesn't size keep the engine default of 1000 (consumables, skills, quest items, ...).
+// SecondaryWeapon, Shoulder, BodyArmor, Gauntlet, Boot, Talisman; one 3 x 7 screen each). Saves can carry 22 for
+// the armor containers, whose invisible base item (armor_*_base, hidden by the menu's HideBaseItems) takes a slot.
+// Containers the script doesn't size keep the engine default of 1000 (consumables, skills, quest items, ...).
 constexpr int kGameSlots = 21;
 constexpr int kUnlimited = 1000;
-// Setting range. 21 = the game's own size.
-constexpr int kMinSlots = kGameSlots;
-constexpr int kMaxSlots = 210;
+// DS2Fix adds 3 rows of 7 to every gear category: 42 visible items. Fixed (not a setting).
+constexpr int kExtraSlots = 3 * 7;
+constexpr int kSlots = kGameSlots + kExtraSlots;
 
-inline int ClampSetting(int v) { return v < kMinSlots ? kMinSlots : v > kMaxSlots ? kMaxSlots : v; }
-
-// Slots a container may use: its own NumSlots, raised to the setting for the sized (bag) containers only. A
-// container that is unsized (1000) or already larger than the setting keeps its own value; never lowered.
-inline int EffectiveSlots(int numSlots, int setting) {
+// Slots a container may use: its own NumSlots plus the 3 extra rows for the sized (bag) containers, so a category
+// whose NumSlots counts a hidden base item still shows 42 items. Unsized containers (1000) keep their value.
+inline int EffectiveSlots(int numSlots) {
     if (numSlots <= 0 || numSlots >= kUnlimited) return numSlots;
-    return setting > numSlots ? setting : numSlots;
+    return numSlots + kExtraSlots;
 }
 
 // The game's check (Item::canAddTo, 0x1405C2600): another item fits while count < slots.
-inline bool HasRoom(int count, int numSlots, int setting) { return count < EffectiveSlots(numSlots, setting); }
+inline bool HasRoom(int count, int numSlots) { return count < EffectiveSlots(numSlots); }
 
 }  // namespace inventorylogic
