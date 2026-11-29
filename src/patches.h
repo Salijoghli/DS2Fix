@@ -984,6 +984,15 @@ inline constexpr int kSetShowStateFindNodeCall = 0x119;
 inline constexpr PatchSpec kSacrificeDescCall{
     "sacrifice.descCall", "49 8B CF E8 ?? ?? ?? ?? 8B 88 6C 04 00 00 C1 E9 07", 3, 0x542645, 0};
 
+// canFeed(item) (0x14059FF40): the item can be sacrificed to a possessed weapon: an equippable item, not of two
+// excluded classes, and rarity (0x1405C389C: item+0x308 override, else its description's +0x2C0) not 4, which is
+// what legendary weapons have (Rarity = 4 in scripts.obsp), so vanilla never offers them. Used by the sacrifice list
+// (0x1401A2548, getFeedableItems), the sacrifice action (doItemAction 0x14019BA98), the quick menu's list and the
+// list entry's canFeed flag. Inline hook: with [Sacrifice] on, a non-possessed item with a special ability that can
+// carry over is checked as if it were not legendary.
+inline constexpr PatchSpec kCanFeed{
+    "sacrifice.canFeed", "40 53 48 83 EC 20 48 8B D9 48 85 C9 74 20 48 8B 01 FF 50 08 48 8B 15 ?? ?? ?? ?? 4C 8B 00 48 8B C8 41 FF 50 20", 0, 0x59FF40, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
@@ -1005,7 +1014,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
-                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kSacrificeCStrCall, kSacrificeDescCall, kItemCanAddTo, kStackCanAddTo,
+                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kItemCanAddTo, kStackCanAddTo,
                                  kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone,
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr,

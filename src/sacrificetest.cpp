@@ -147,6 +147,26 @@ void Run() {
         logger::Info("SacrificeTest:   {} {}", ok ? "ok  " : "FAIL", what);
         if (!ok) fails += (fails.empty() ? "" : "; ") + what;
     };
+    // The sacrifice list: the game's canFeed (through DS2Fix's hook) must offer the special ability weapons (vanilla
+    // leaves every legendary out) and never a possessed weapon.
+    {
+        int offered = 0, refused = 0;
+        std::string refusedNames;
+        for (auto& s : sources) {
+            if (sac::CanFeed(s.item)) {
+                ++offered;
+            } else if (refusedNames.find(sac::ClassName(s.item)) == std::string::npos) {
+                ++refused;
+                refusedNames += (refusedNames.empty() ? "" : ", ") + sac::ClassName(s.item);
+            }
+        }
+        logger::Info("SacrificeTest: sacrifice list: {} of {} carry-over abilities on items the game offers{}{}", offered,
+                     sources.size(), refused ? "; not offered: " : "", refusedNames);
+        check(offered > 0, "special ability weapons are in the sacrifice list (canFeed)");
+        bool anyPossessed = false;
+        for (void* q : possessed) anyPossessed = anyPossessed || sac::CanFeed(q);
+        check(!anyPossessed, "possessed weapons are not in the sacrifice list");
+    }
     auto countClass = [&](const char* cls) {
         int c = 0, m = CollectRaw(items, 2048);
         for (int i = 0; i < m; ++i) c += sac::ClassName(items[i]) == cls;
