@@ -67,6 +67,7 @@ add_library(DS2Fix SHARED
     src/fixes/hud.cpp
     src/fixes/radialmenu.cpp
     src/fixes/menuscroll.cpp
+    src/fixes/navbar.cpp
     src/fixes/itemhelp.cpp
     src/gfx.cpp
     src/fixes/gearscroll.cpp
@@ -106,6 +107,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_timing.cpp
         tests/test_gfxmetrics.cpp
         tests/test_textscroll.cpp
+        tests/test_navprompts.cpp
         tests/test_gearlist.cpp
         tests/test_foundry.cpp
         tests/test_keycombos.cpp

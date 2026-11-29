@@ -39,6 +39,10 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Bottom navigation-bar prompts (Space Accept, Esc Back, Enter Toggle Stats, Tab More Info, ...) clickable with
   the mouse in every menu (click = that key; the world map keeps ignoring clicks there). SH_NavigationBar is dumped.
   (2026-11-28)
+  Done on branch work/navbar-click (src/fixes/navbar.cpp): prompt bounds via getBounds, hover tints the label gold,
+  the press is hidden from the game and the release sends the key (accept Space, cancel Esc, context1 Enter,
+  context2 Tab, start / select / l3 = the bound Chronicle / Character Menu / Watcher key). Needs the in-game check:
+  DS2Fix_navbartest flag file (inventory: More Info open, close, Back; see the comment above RunTest). (2026-11-29)
 - [ ] World map: with the quest list open, mouse clicks on the list also drag / move the map behind it. Clicks
   over the quest panel should only go to the panel. (2026-11-28)
 - [ ] Controller test (gear buttons, menu scrolling, XInput, Steam Input in background); afterwards remove the
