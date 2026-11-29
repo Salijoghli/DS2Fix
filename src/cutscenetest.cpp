@@ -14,6 +14,7 @@
 #include "fixes/camera.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
 #include "input.h"
 #include "log.h"
 #include "timing.h"
@@ -28,10 +29,10 @@ constexpr float kKeyAt = 1.2f;     // scene time of the skip key press
 constexpr float kPromptAt = 2.4f;  // scene time of the first prompt press (the game shows the prompt after 2 s)
 constexpr double kPromptGap = 0.6;
 
-enum class Mode { Key, Prompt, Request };
+enum class Mode { Key, Prompt, Esc, Request };
 enum class Step { Wait, Run, After, Done };
 
-int g_scenes = 2;
+int g_scenes = 3;
 int g_index = 0;  // scene being tested (0-based)
 int g_passed = 0, g_failed = 0;
 Step g_step = Step::Wait;
@@ -49,9 +50,19 @@ int g_fired = 0, g_muted = 0;
 std::string g_reason, g_module;
 double g_stopAt = 0;
 bool g_cameraBack = false;
+bool g_paused = false;     // the pause menu opened after the skip
+double g_skipT = 0;        // After: when the skip was seen
+int g_escAgain = 0;        // Esc mode: 1 = second Esc sent inside the post-skip guard
 
-Mode ModeOf(int i) { return i == 0 ? Mode::Key : i == 1 ? Mode::Prompt : Mode::Request; }
-const char* ModeName(Mode m) { return m == Mode::Key ? "skip key" : m == Mode::Prompt ? "game's skip prompt" : "skip request"; }
+Mode ModeOf(int i) { return i == 0 ? Mode::Key : i == 1 ? Mode::Prompt : i == 2 ? Mode::Esc : Mode::Request; }
+const char* ModeName(Mode m) {
+    return m == Mode::Key ? "skip key" : m == Mode::Prompt ? "game's skip prompt" : m == Mode::Esc ? "Esc" : "skip request";
+}
+
+bool PauseMenuUp() {
+    return std::strstr(fixes::gamestate::ActiveWindowName(), "pausemenu") != nullptr ||
+           std::strncmp(fixes::gamestate::Reason(), "paused", 6) == 0;
+}
 
 void SendVk(int vk, bool up) {
     INPUT in{};
@@ -102,7 +113,8 @@ void StartScene(const cs::Current& c) {
     g_name = c.name[0] ? c.name : "(unnamed)";
     g_step = Step::Run;
     g_presses = 0;
-    g_skipped = g_reachedEnd = g_stopped = g_moduleSeen = g_moduleSkipped = g_cameraBack = false;
+    g_skipped = g_reachedEnd = g_stopped = g_moduleSeen = g_moduleSkipped = g_cameraBack = g_paused = false;
+    g_escAgain = 0;
     g_fired = g_muted = 0;
     g_reason.clear();
     g_module.clear();
@@ -111,6 +123,7 @@ void StartScene(const cs::Current& c) {
 }
 
 void Verdict() {
+    Release();
     std::string why;
     bool ok = true;
     auto need = [&](bool cond, const char* text) {
@@ -125,15 +138,17 @@ void Verdict() {
     need(!g_skipped || g_stopped, "instance never stopped");
     need(!g_moduleSeen || !g_moduleSkipped, "the CinematicModule was told 'skipped' (onSkipped, not onCinematicComplete)");
     need(!g_stopped || g_cameraBack, "camera still cinematic 5 s after the stop");
+    need(!g_paused, "the pause menu opened after the skip (the skipping press reached the game)");
     if (ok) ++g_passed;
     else ++g_failed;
     logger::Info("CutsceneTest: scene {} {} via {} ({}): {} timed events fired, {} muted, stopped {}, module {}, "
-                 "camera back {} -> {}{}",
+                 "camera back {}, pause menu {}{} -> {}{}",
                  g_index + 1, g_name, ModeName(ModeOf(g_index)), g_reason.empty() ? "-" : g_reason, g_fired, g_muted,
                  g_stopped ? 1 : 0,
                  g_moduleSeen ? (g_module + (g_moduleSkipped ? " told skipped" : " told finished (onCinematicComplete)"))
                               : std::string("none (scene not played by a CinematicModule)"),
-                 g_cameraBack ? 1 : 0, ok ? "ok" : "WRONG: ", why);
+                 g_cameraBack ? 1 : 0, g_paused ? "OPENED" : "not opened",
+                 g_escAgain ? " (a second Esc right after the skip too)" : "", ok ? "ok" : "WRONG: ", why);
     ++g_index;
     g_step = g_index >= g_scenes ? Step::Done : Step::Wait;
     g_loggedWait = false;
@@ -160,7 +175,7 @@ void OnTick() {
             if (g_skipped) {
                 Release();
                 g_step = Step::After;
-                g_t = now;
+                g_skipT = now;
                 return;
             }
             if (!c.active || c.serial != g_serial) {  // ended by itself before the press got through
@@ -180,6 +195,9 @@ void OnTick() {
                                              (g_presses == 1 && !g_down && now - g_t >= kPromptGap))) {
                 logger::Info("CutsceneTest: pressing Enter ({} of 2) at {:.1f} s", g_presses + 1, c.time);
                 Press(VK_RETURN, now);
+            } else if (m == Mode::Esc && g_presses == 0 && c.time >= kKeyAt) {
+                logger::Info("CutsceneTest: pressing Esc at {:.1f} s", c.time);
+                Press(VK_ESCAPE, now);
             } else if (m == Mode::Request && g_presses == 0 && c.time >= kKeyAt) {
                 ++g_presses;
                 g_t = now;
@@ -193,9 +211,22 @@ void OnTick() {
             return;
         }
         case Step::After:
+            if (!g_paused && PauseMenuUp()) {
+                g_paused = true;
+                logger::Info("CutsceneTest: pause menu opened {:.2f} s after the skip", now - g_skipT);
+            }
+            // Esc mode: a second Esc right after the first one's release, inside the post-skip guard.
+            if (ModeOf(g_index) == Mode::Esc && g_escAgain == 0 && !g_down && now - g_skipT >= 0.08) {
+                g_escAgain = 1;
+                logger::Write("CutsceneTest: pressing Esc again right after the skip");
+                Press(VK_ESCAPE, now);
+            }
             if (g_stopped && !g_cameraBack && now - g_stopAt > 0.2 && !fixes::camera::ScriptedCameraActive())
                 g_cameraBack = true;
-            if ((g_stopped && g_cameraBack && (g_moduleSeen || now - g_stopAt > 2.0)) || now - g_t > kAfter) Verdict();
+            // At least 1.5 s after the skip: the pause menu came ~0.1 s after the skip when the press got through.
+            if ((g_stopped && g_cameraBack && (g_moduleSeen || now - g_stopAt > 2.0) && now - g_stopAt > 1.5) ||
+                now - g_skipT > kAfter)
+                Verdict();
             return;
         case Step::Done:
             return;
@@ -215,10 +246,10 @@ void Install(const std::wstring& gameDir) {
     DeleteFileW(flag.c_str());
     if (const char* s = std::strstr(buf, "scenes=")) {
         int n = std::atoi(s + 7);
-        if (n >= 1 && n <= 3) g_scenes = n;
+        if (n >= 1 && n <= 4) g_scenes = n;
     }
     cs::SetListener(&OnEvent);
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("CutsceneTest: probe on, {} scenes (skip key, then the game's skip prompt)", g_scenes);
+    logger::Info("CutsceneTest: probe on, {} scenes (skip key, game's skip prompt, Esc, skip request)", g_scenes);
 }
 }  // namespace cutscenetest

@@ -278,7 +278,8 @@ std::vector<Setting> Build() {
          "(doors open, flags set). Cutscenes the game can already skip are unchanged.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::cutsceneskip::Reload});
     add({"General/Cutscenes", L"CutsceneSkip", L"Key", "Skip scene key",
-         "Skips such a scene at once (from 1 s into it), without the prompt.", K::Key, 0, 0, 0, nullptr, L"Space", {},
+         "Skips such a scene at once (from 1 s into it), without the prompt. Esc does the same. The press never reaches the "
+         "game, and Esc can't open the pause menu right after a skip.", K::Key, 0, 0, 0, nullptr, L"Space", {},
          false, fixes::cutsceneskip::Reload});
     // ---- Enemy randomizer
     {
