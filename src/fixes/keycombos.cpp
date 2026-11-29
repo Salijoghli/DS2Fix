@@ -119,6 +119,14 @@ std::atomic<uint8_t> g_mode[4] = {kWaitMode, kWaitMode, kWaitMode, kWaitMode};  
 std::atomic<uint32_t> g_holdMs{keycombologic::kDefaultHoldMs};
 std::atomic<uint32_t> g_testSides{0};      // combo test: modifier sides that count as bound (TestBegin)
 std::atomic<bool> g_trace{false};          // combo test: log every modifier decision
+std::atomic<int> g_testMode{-1};           // combo test: mode for every modifier (-1 = the player's settings)
+int g_testSpare = -1;                      // combo test: spare index of its temporary combo (never saved)
+bool g_testOwnsSpare = false;              // ... added by the test (not one of the player's combos)
+
+bool ModeWait(int mod) {
+    int t = g_testMode;
+    return t >= 0 ? t == static_cast<int>(keycombologic::Mode::kWait) : g_mode[mod] == kWaitMode;
+}
 std::atomic<int> g_promptSpare{0};         // spare key DS2Fix gave the current key prompt (0 = a plain key / none)
 std::atomic<uint32_t> g_boundSpares{0};    // bit i: some action has F13 + i
 std::atomic<uint32_t> g_boundSides{0x3F};  // bit i: some action has VK_LSHIFT + i (all until the map was read)
@@ -405,7 +413,7 @@ bool SideBound(int side) { return ((g_boundSides | g_testSides) & (1u << side)) 
 // The modifier's press is held back (keycombologic.h): Wait, it is bound to an action and a combo uses it.
 bool Waits(int side) {
     Mod mod = ModOf(side);
-    return g_mode[mod] == kWaitMode && ModInUse(mod) && SideBound(side);
+    return ModeWait(mod) && ModInUse(mod) && SideBound(side);
 }
 
 const char* SideName(int side) {
@@ -560,7 +568,7 @@ void LogModes() {
             Lock lock;
             inUse = ModInUse(mod);
         }
-        int state = !bound || !inUse ? 0 : g_mode[mod] == kWaitMode ? 1 : 2;
+        int state = !bound || !inUse ? 0 : ModeWait(mod) ? 1 : 2;
         if (state == last[mod]) continue;
         bool first = last[mod] < 0;
         last[mod] = state;
@@ -663,6 +671,7 @@ void OnTick() {
             g_dirty = false;
             save = true;
             for (int i = 0; i < kSpares; ++i) combos[i] = g_combos[i];
+            if (g_testSpare >= 0 && g_testOwnsSpare) combos[g_testSpare] = {};  // the test's combo is never saved
         }
     }
     for (int i = 0; i < n; ++i) SendKey(out[i].vk, out[i].up);
@@ -711,6 +720,50 @@ bool Any() {
 }
 
 int PromptSpare() { return g_promptSpare; }
+
+uint32_t HoldMs() { return g_holdMs; }
+
+int TestBegin(int mod, int vk) {
+    if (mod < kShift || mod > kAlt || !Eligible(vk)) return 0;
+    int spare = 0;
+    {
+        Lock lock;
+        Mod m = static_cast<Mod>(mod);
+        int i = FindCombo(m, vk);
+        g_testOwnsSpare = i < 0;
+        uint32_t bound = g_boundSpares;
+        for (int j = 0; i < 0 && j < kSpares; ++j)
+            if (g_combos[j].mod == kNone && !(bound & (1u << j))) i = j;
+        if (i < 0) return 0;
+        g_combos[i] = {m, static_cast<uint8_t>(vk)};
+        g_testSpare = i;
+        spare = VK_F13 + i;
+    }
+    g_testSides = 3u << ((mod - 1) * 2);
+    g_trace = true;
+    logger::Info("KeyCombos: test combo {} on {}{}, {} counts as bound to an action", ComboText({static_cast<uint8_t>(mod),
+                 static_cast<uint8_t>(vk)}), Narrow(SpareName(spare - VK_F13)), g_testOwnsSpare ? " (not saved)" : " (the player's)",
+                 kModNames[mod]);
+    return spare;
+}
+
+void TestMode(int mode) {
+    g_testMode = mode;
+    logger::Info("KeyCombos: test mode {}", mode < 0 ? "off (the player's settings)" : mode == 0 ? "Instant" : "Wait");
+}
+
+void TestEnd() {
+    {
+        Lock lock;
+        if (g_testSpare >= 0 && g_testOwnsSpare) g_combos[g_testSpare] = {};
+        g_testSpare = -1;
+        g_testOwnsSpare = false;
+    }
+    g_testSides = 0;
+    g_testMode = -1;
+    g_trace = false;
+    logger::Write("KeyCombos: test over, test combo removed");
+}
 
 bool PromptOpen() { return g_recording; }
 
