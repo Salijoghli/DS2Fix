@@ -22,6 +22,7 @@
 #include "fixes/cutsceneskip.h"
 #include "fixes/fov.h"
 #include "fixes/waypoint.h"
+#include "fixes/collectibles.h"
 #include "fixes/gearscroll.h"
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
@@ -53,6 +54,37 @@ std::vector<Setting> Build() {
          K::Choice, 0, 0, 0, nullptr, L"Red",
          {L"Red", L"Orange", L"Yellow", L"Green", L"Cyan", L"Blue", L"Purple", L"Pink", L"White"}, false,
          fixes::waypoint::Reload});
+    {
+        using fixes::collectibles::Reload;
+        constexpr const char* kMap = "Interface/World map";
+        const char* where =
+            " On the map of the area they are in they show at their place; a dungeon's are listed when the selection "
+            "is on the dungeon on the overworld map.";
+        static const std::string help[] = {
+            std::string("Show the Book of the Dead pages (40) on the world map.") + where,
+            std::string("Show Ostegoth's Lost Relics (30) on the world map.") + where,
+            std::string("Show Blackroot's Stonebites (69: blue, red and gold) on the world map.") + where,
+            std::string("Show the gnome statues (4) on the world map.") + where,
+            std::string("Show the chests (343, with the Death Tomb, key and map chests) on the world map.") + where,
+            std::string("Show the Boatman coins (100) on the world map.") + where,
+        };
+        add({kMap, L"Collectibles", L"Pages", "Book of the Dead pages on map", help[0].c_str(), K::Bool, 1, 0, 0,
+             nullptr, nullptr, {}, false, Reload});
+        add({kMap, L"Collectibles", L"Relics", "Lost Relics on map", help[1].c_str(), K::Bool, 1, 0, 0, nullptr,
+             nullptr, {}, false, Reload});
+        add({kMap, L"Collectibles", L"Stonebites", "Stonebites on map", help[2].c_str(), K::Bool, 1, 0, 0, nullptr,
+             nullptr, {}, false, Reload});
+        add({kMap, L"Collectibles", L"Gnomes", "Gnome statues on map", help[3].c_str(), K::Bool, 1, 0, 0, nullptr,
+             nullptr, {}, false, Reload});
+        add({kMap, L"Collectibles", L"Chests", "Chests on map", help[4].c_str(), K::Bool, 1, 0, 0, nullptr, nullptr,
+             {}, false, Reload});
+        add({kMap, L"Collectibles", L"Coins", "Boatman coins on map", help[5].c_str(), K::Bool, 1, 0, 0, nullptr,
+             nullptr, {}, false, Reload});
+        add({kMap, L"Collectibles", L"Collected", "Found collectibles on map",
+             "Collectibles you already picked up or opened (read from your save): Dim = shown faded, Hide = not shown, "
+             "Show = shown like the others.",
+             K::Choice, 0, 0, 0, nullptr, L"Dim", {L"Dim", L"Hide", L"Show"}, false, Reload});
+    }
 
     // ---- Camera (FOV keeps its own [FOV] ini section)
     {
@@ -463,6 +495,8 @@ std::vector<Setting> Build() {
         const wchar_t* key;
         const char* label;
     } kShort[] = {
+        {L"Collectibles", L"Pages", "Book of the Dead pages"},
+        {L"Collectibles", L"Collected", "Found collectibles"},
         {L"Camera", L"AerialFollow", "Follow aerial attacks"},
         {L"Camera", L"EditorKey", "Editor key"},
         {L"Gear", L"ControllerNext", "Pad next gear"},

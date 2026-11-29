@@ -11,6 +11,7 @@
 #include "fixes/appearancemenu.h"
 #include "fixes/arena.h"
 #include "fixes/bloodless.h"
+#include "fixes/collectibles.h"
 #include "fixes/randomizer.h"
 #include "fixes/background.h"
 #include "fixes/borderless.h"
@@ -86,6 +87,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     menu::native::Install(g_dir);
     fixes::postfx::Install();
     fixes::cheats::Install();
+    fixes::collectibles::Install();  // after waypoint, worldmap and cheats (player data)
     fixes::foundry::Install();
     fixes::arena::Install();
     fixes::bloodless::Install();  // before itemhelp: resolves the item list entry pattern before that is hooked

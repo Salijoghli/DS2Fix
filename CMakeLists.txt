@@ -55,6 +55,7 @@ add_library(DS2Fix SHARED
     src/crashlog.cpp
     src/fixes/worldmap.cpp
     src/fixes/waypoint.cpp
+    src/fixes/collectibles.cpp
     src/fixes/damagenumbers.cpp
     src/fixes/uimemory.cpp
     src/fixes/framelimiter.cpp

@@ -1041,6 +1041,20 @@ bool ViewCenter(float& x, float& y) {
 
 bool ClickMoving() { return g_glide || g_travel; }
 
+void* MapMovie() { return g_mapMovie.load(std::memory_order_relaxed); }
+
+bool ViewRect(float out[4]) {
+    for (int i = 0; i < 4; ++i) out[i] = g_view[i].load(std::memory_order_relaxed);
+    return out[2] > out[0] && out[3] > out[1];
+}
+
+void GlideTo(float x, float y) {
+    g_targetX = x;
+    g_targetY = y;
+    g_travel = false;
+    g_glide = true;
+}
+
 void Install(const std::wstring& gameDir) {
     std::wstring flag = gameDir + L"DS2Fix_mapquesttest";
     if (GetFileAttributesW(flag.c_str()) != INVALID_FILE_ATTRIBUTES) {
