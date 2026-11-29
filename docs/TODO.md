@@ -90,12 +90,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   (2026-11-28)
 - [ ] Cheat: unlimited ammo for Redemption (the pistol): no ammo use / no overheat. Cheats tab, under Enable cheats.
   HUD pips: _root.gunPipsContainer / GunPips_SetAmmo in hudcanvas; find the game-side ammo counter. (2026-11-28)
-- [ ] Enemy randomizer: regular enemies only, never bosses, no loot randomizing. (2026-11-27)
-- [ ] Skip unskippable in-game cutscenes: the short scripted scenes tied to gameplay (camera pans to a door
-  opening, Karn walking, boss intros/phase scenes, ...) that the game gives no skip for. A key that ends the scene
-  and returns to gameplay, keeping whatever the scene's script sets at its end (doors open, flags, positions), so
-  nothing breaks. Research: how these run (scripted cinematic camera / sequence objects; FOV log shows "cinematic
-  camera"), and whether jumping to the sequence end is safe. (2026-11-28)
 - [ ] Skin changing (armor appearance / transmog). (2026-11-27)
 - [ ] Inventory expansion (more slots). (2026-11-27) User noted the grid already pages / scrolls to more items
   (scroll indicator in CharacterMenu_Inventory), so the UI likely needs no change; the work is finding the item cap
@@ -111,7 +105,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   DS2Fix (then a category over 21 takes nothing new). UI: TileList with 7 columns scrolls row by row. To verify in
   game: `DS2Fix_invtest` (adds copies past 21, removes them, logs RESULT), then pick up loot with a full category
   and scroll the grid past row 3.
-- [ ] Smooth keyboard movement: WASD snaps Death to 90° turns; ease the direction, turn-speed setting. (2026-11-27)
 - [ ] Enemy level scaling: earlier areas scale to the player's level; design open (loot, bosses, XP, setting).
   (2026-11-27)
   Built on work/level-scaling: [LevelScaling] Enabled (off) / Mode Match|Below / LevelsBelow / Bosses (off), General >
