@@ -34,7 +34,7 @@ namespace {
 namespace gs = fixes::gamestate;
 
 constexpr int kCmdGearDisplay = 0x13;  // GAMEPLAY_GEAR_DISPLAY: the radial menu (Tab)
-constexpr double kPress = 0.1, kSettle = 1.0, kWait = 6.0, kAwayWait = 3.0;
+constexpr double kPress = 0.1, kSettle = 1.0, kWait = 6.0, kAwayWait = 3.0, kHold = 3.0;
 
 enum class Op {
     Key,          // press and release `key`
@@ -49,6 +49,8 @@ enum class Op {
     WaitBack,     // the game is active again
     Check,        // wiggle the mouse, then judge the cursor
     CheckAway,    // while another window is active: the game thread's ShowCursor count must be >= 0
+    Hold,         // let the game run kHold seconds (a drifting count would be ~180 off by then)
+    CheckCount,   // gameplay: the count must be -1 (hidden) and its range since startup within [-2, 1]
 };
 
 enum KeyId { kNone, kCharacter, kChronicle, kRadial, kEsc, kF2 };
@@ -66,6 +68,7 @@ struct Section {
 };
 
 const Section kSections[] = {
+    {"count", {{Op::Hold}, {Op::CheckCount, kNone, "gameplay"}}, 2},
     {"inventory", {{Op::Key, kCharacter}, {Op::WaitMenu}, {Op::Check, kNone, "character menu"}, {Op::Key, kEsc},
                    {Op::WaitGameplay}}, 5},
     {"alttab", {{Op::AltTab}, {Op::WaitAway}, {Op::CheckAway, kNone, "gameplay, another window active"}, {Op::AltTab},
@@ -83,6 +86,7 @@ const Section kSections[] = {
      11},
     {"radial", {{Op::Key, kRadial}, {Op::WaitRadial}, {Op::Check, kNone, "radial menu"}, {Op::Key, kEsc},
                 {Op::WaitGameplay}}, 5},
+    {"countend", {{Op::Hold}, {Op::CheckCount, kNone, "gameplay after the menus"}}, 2},
 };
 constexpr int kSectionCount = sizeof(kSections) / sizeof(kSections[0]);
 
@@ -172,10 +176,15 @@ void StartSection(double now) {
         ++g_section;
     }
     if (g_section >= kSectionCount) {
-        bool pass = g_fails == 0 && g_ran[0] && g_ran[5];
+        // PASS needs the count, inventory, f2 and countend sections.
+        bool pass = g_fails == 0 && g_ran[0] && g_ran[1] && g_ran[6] && g_ran[kSectionCount - 1];
         const char* verdict = g_fails ? "FAIL" : pass ? "PASS" : "SKIP";
         logger::Info("CursorTest: RESULT {} ({} checks, {} failed{}{}{}{})", verdict, g_checks, g_fails,
                      g_skipped.empty() ? "" : "; not run: ", g_skipped, g_failText.empty() ? "" : "; ", g_failText);
+        auto s = fixes::cursor::Read();
+        logger::Info("CursorTest: ShowCursor count range {}..{} ({}), {} corrections", s.countMin, s.countMax,
+                     cursorlogic::CountInBounds(s.countMin, s.countMax) ? "within -2..1" : "OUT OF -2..1",
+                     s.corrections);
         g_phase = Phase::Done;
         return;
     }
@@ -252,6 +261,13 @@ void LogCheck(const char* label, const fixes::cursor::State& s, const char* prob
                  problem ? "FAIL: " : "ok", problem ? problem : "");
 }
 
+// The count's range since startup must stay within [-2, 1] (the hook keeps [-1, 0]; it drifted by one a frame).
+const char* RangeProblem(const fixes::cursor::State& s) {
+    if (s.count == INT_MIN) return nullptr;
+    return cursorlogic::CountInBounds(s.countMin, s.countMax) ? nullptr
+                                                              : "ShowCursor count went outside -2..1 (drifting)";
+}
+
 void Run(double now) {
     const Section& sec = kSections[g_section];
     if (g_step >= sec.count) {
@@ -323,6 +339,23 @@ void Run(double now) {
             const char* problem = nullptr;
             if (s.count != INT_MIN && s.count < 0)
                 problem = "the game hides the cursor over its window while another window is active";
+            if (!problem) problem = RangeProblem(s);
+            LogCheck(st.label, s, problem);
+            if (problem) Fail(std::string(sec.name) + ": " + st.label + ": " + problem);
+            return NextStep(now);
+        }
+        case Op::Hold:
+            if (t >= kHold) NextStep(now);
+            return;
+        case Op::CheckCount: {
+            auto s = fixes::cursor::Read();
+            ++g_checks;
+            const char* problem = nullptr;
+            if (!input::IsGameActive() || !gs::InGameplay()) problem = "not in gameplay with the game in front";
+            else if (s.count == INT_MIN) problem = "no ShowCursor call seen";
+            else if (s.count != cursorlogic::kHiddenCount) problem = "ShowCursor count in gameplay is not -1";
+            else if (s.showing) problem = "the cursor shows in gameplay";
+            if (!problem) problem = RangeProblem(s);
             LogCheck(st.label, s, problem);
             if (problem) Fail(std::string(sec.name) + ": " + st.label + ": " + problem);
             return NextStep(now);
@@ -340,6 +373,7 @@ void Run(double now) {
             } else if (g_sub == 2 && now - g_subT > 0.3) {
                 auto s = fixes::cursor::Read();
                 const char* problem = cursorlogic::Problem(Sample(s));
+                if (!problem) problem = RangeProblem(s);
                 ++g_checks;
                 LogCheck(st.label, s, problem);
                 if (problem) Fail(std::string(sec.name) + ": " + st.label + ": " + problem);
@@ -398,7 +432,8 @@ void Install(const std::wstring& gameDir) {
         if (d >= 0 && d <= 1200) g_delay = d;
     }
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("CursorTest: probe on (inventory, Alt+Tab, map, pause menu, DS2Fix menu, radial menu){}",
+    logger::Info("CursorTest: probe on (count, inventory, Alt+Tab, map, pause menu, DS2Fix menu, radial menu, "
+                 "count){}",
                  g_delay > 0 ? " after the delay" : "");
 }
 }  // namespace cursortest
