@@ -1,0 +1,453 @@
+// Enemy randomizer. Off by default.
+//
+// How the game creates an enemy (patches.h kSpawnPointSpawn): every enemy comes from an AISpawnPoint (worlds.bin
+// "spawnpoint" objects): encounter waves (a SpawnMonsterEventModule's spawn step calls its spawn points), enemies
+// placed in the level (AutoSpawn / respawn from the spawn point's own update) and the script spawn module all call
+// AISpawnPoint::spawn, which first creates an instance of the class its ClassToSpawn names (a Name, "package/class",
+// at +0x140) through the class registry, then sets it up from the spawn point: level (LevelOverride or the area's),
+// loot override (ItemGeneratorIDOverride) and XP scale, name (NPCName, or "<spawn point>_<n>"), emerge state, patrol /
+// spawn paths, and puts it in the world. The encounter adds whatever comes back to its alive list (arena.cpp).
+//
+// The swap: a hook on AISpawnPoint::spawn puts another class Name into the spawn point's ClassToSpawn for the call and
+// puts the original back right after, so the rest of the spawn (and the encounter) works as for the original type.
+// The replacement (randomizerlogic::Pick):
+//   - only listed regular enemy types, original and replacement (randomizerlogic.h kClasses: no bosses, no NPCs, no
+//     quest / cinematic / stationary / no-XP / spawner variants);
+//   - never a spawn point with an NPCName: the level's scripts know that enemy by name (story and scripted fights);
+//   - same size group (small, humanoid, elite, large, flying), so a ground fight stays a ground fight and a big enemy
+//     doesn't land where only a small one fits;
+//   - a type the loaded area uses itself: the ClassToSpawn of a spawn point that updated in the last 3 s (spawn points
+//     update while their part of the world is loaded) or of the same encounter, seen with the same SpawnEmergeState
+//     (rise out of the ground, drop from the air, ...), so the new type knows that emerge;
+//   - already in the game's class registry (looked up without loading), so nothing is loaded for it: no missing assets
+//     and no hitch.
+// The original type takes part in the draw, so some spawns keep it. "Same swaps every time" (default) draws from the
+// seed and the spawn point's name: the same spawn point gets the same type on every load as long as the same types are
+// around. Otherwise every spawn draws anew.
+//
+// Loot and XP are the new type's: its class decides the base XP and the loot table; the spawn point's level, XP scale
+// and loot override (when it has one) still apply, so an enemy of the same group at the same level gives about the
+// same. Every swap is logged ("Randomizer: ..."), and a kept spawn once per spawn point and reason.
+#include "fixes/randomizer.h"
+
+#include <windows.h>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <deque>
+#include <format>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include <safetyhook.hpp>
+
+#include "config.h"
+#include "fixes/arena.h"
+#include "fixes/framelimiter.h"
+#include "log.h"
+#include "memory.h"
+#include "patches.h"
+#include "timing.h"
+
+namespace fixes::randomizer {
+namespace {
+namespace rl = randomizerlogic;
+using arenalogic::Vec3;
+
+using Name = uint64_t;
+using NameStr_t = const char*(__fastcall*)(const Name*);
+using NameAssign_t = void(__fastcall*)(Name*, const Name*);
+using FindClass_t = void*(__fastcall*)(void* registry, const Name* cls, bool load, void*, void*);
+using GetNamePtr_t = const Name*(__fastcall*)(void*);
+using GetPos_t = float*(__fastcall*)(void*, float*);
+
+constexpr wchar_t kSection[] = L"Randomizer";
+// AISpawnPoint
+constexpr int kNpcName = 0x138;     // Name: NPCName (0 = none)
+constexpr int kClassToSpawn = 0x140;
+constexpr int kEmergeState = 0x168;  // Name: SpawnEmergeState (0 = the class's own)
+constexpr int kGetNameSlot = 0x58;   // vtable: const Name* name()
+constexpr int kGetPosSlot = 0x70;    // vtable: getPosition(this, float out[4]) -> out
+// SpawnMonsterEventModule
+constexpr int kModuleSpawnPoints = 0xB8;  // handles, count at +8
+constexpr int kMaxModulePoints = 64;
+// Creature
+constexpr int kBossFlags = 0xCE4;  // bit 10: registerBoss
+
+constexpr double kFresh = 3.0;  // a spawn point that updated this recently is loaded
+constexpr int kMaxSkipLines = 400;
+
+SafetyHookInline g_spawnHook, g_tickHook;
+NameStr_t g_nameStr = nullptr;
+NameAssign_t g_nameAssign = nullptr;
+FindClass_t g_findClass = nullptr;
+void** g_registry = nullptr;
+
+std::atomic<bool> g_enabled{false}, g_stable{true};
+std::atomic<uint32_t> g_seed{1};
+uint64_t g_nonce = 0, g_spawnCounter = 0;
+std::atomic<int> g_swaps{0};
+void (*g_testListener)(const Spawn&) = nullptr;
+
+// One reference per listed type, taken once from a spawn point's ClassToSpawn and never given back (a few dozen
+// interned names), so a type stays usable after the spawn point it was seen on is unloaded.
+std::deque<Name> g_ownedNames;
+std::unordered_map<std::string, Name*> g_owned;  // lower-case class -> its owned Name
+
+struct Seen {  // a listed type with an emerge state, as the loaded area uses it
+    std::string cls, emerge;
+    Name* name = nullptr;
+    double lastSeen = -1e9;
+};
+std::unordered_map<std::string, Seen> g_pool;  // "class|emerge" (lower case); entries are never erased
+
+struct PointCache {  // per spawn point: its ClassToSpawn and emerge state as last read, and its pool entry
+    Name cls = 0, emerge = 0;
+    Seen* seen = nullptr;  // null: not a listed type
+    double lastSeen = 0;
+};
+std::unordered_map<void*, PointCache> g_points;
+void* g_module = nullptr;  // the encounter whose spawn step is running
+std::unordered_set<std::string> g_skipLogged;
+bool g_wasLoading = false;
+double g_lastPrune = 0;
+// Game::Tick's thread (framelimiter's tick listener). The pool is only touched there; a spawn or update on another
+// thread is left alone (logged once).
+std::atomic<DWORD> g_gameThread{0};
+std::atomic<bool> g_otherThreadLogged{false};
+
+bool OnGameThread() {
+    DWORD t = g_gameThread.load(std::memory_order_relaxed);
+    if (t && GetCurrentThreadId() == t) return true;
+    if (t && !g_otherThreadLogged.exchange(true))
+        logger::Info("Randomizer: a spawn point ran on thread {} (game thread {}); those are left alone",
+                     GetCurrentThreadId(), t);
+    return false;
+}
+
+// ---- guarded game access (no C++ objects in the __try functions)
+
+bool ReadName(void* obj, int off, Name* out) {
+    __try {
+        *out = *reinterpret_cast<const Name*>(static_cast<char*>(obj) + off);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void WriteName(void* obj, int off, Name v) { *reinterpret_cast<Name*>(static_cast<char*>(obj) + off) = v; }
+
+bool NameText(const Name* n, char* out, size_t cap) {
+    out[0] = 0;
+    __try {
+        if (!*n) return true;
+        const char* s = g_nameStr(n);
+        if (s) strncpy_s(out, cap, s, _TRUNCATE);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out[0] = 0;
+        return false;
+    }
+}
+
+bool PointName(void* sp, char* out, size_t cap) {
+    out[0] = 0;
+    __try {
+        auto fn = *reinterpret_cast<GetNamePtr_t*>(*reinterpret_cast<char**>(sp) + kGetNameSlot);
+        const Name* n = fn(sp);
+        if (!n || !*n) return false;
+        const char* s = g_nameStr(n);
+        if (!s || !*s) return false;
+        strncpy_s(out, cap, s, _TRUNCATE);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out[0] = 0;
+        return false;
+    }
+}
+
+bool Pos(void* obj, Vec3* out) {
+    alignas(16) float p[4] = {};
+    __try {
+        auto fn = *reinterpret_cast<GetPos_t*>(*reinterpret_cast<char**>(obj) + kGetPosSlot);
+        fn(obj, p);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2])) return false;
+    *out = {p[0], p[1], p[2]};
+    return true;
+}
+
+bool Assign(Name* dst, const Name* src) {
+    __try {
+        g_nameAssign(dst, src);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool Resident(const Name* cls) {  // in the class registry, without loading anything
+    __try {
+        void* registry = *g_registry;
+        return registry && g_findClass(registry, cls, false, nullptr, nullptr) != nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void* HandleTarget(void** out) {
+    __try {
+        return out ? *out : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+bool IsBoss(void* creature) {
+    __try {
+        return (*reinterpret_cast<uint32_t*>(static_cast<char*>(creature) + kBossFlags) & 0x400) != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+int ReadHandles(void* obj, int off, void** out, int cap) {
+    __try {
+        auto* base = static_cast<char*>(obj) + off;
+        void** data = *reinterpret_cast<void***>(base);
+        int n = *reinterpret_cast<int*>(base + 8);
+        if (n < 0 || n > 4096 || (n > 0 && !data)) return -1;
+        if (n > cap) n = cap;
+        for (int i = 0; i < n; ++i) out[i] = data[i];
+        return n;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+// ---- pool (game thread)
+
+std::string Text(const Name* n) {
+    char b[160];
+    NameText(n, b, sizeof b);
+    return b;
+}
+
+std::string Hex(const void* p) { return std::format("{:#x}", reinterpret_cast<uintptr_t>(p)); }
+
+// Notes a spawn point's type (called from its update, its spawn and its encounter's spawn step). The object is alive
+// for the call.
+void Observe(void* sp, double now) {
+    Name cls = 0, emerge = 0;
+    if (!ReadName(sp, kClassToSpawn, &cls) || !ReadName(sp, kEmergeState, &emerge)) return;
+    PointCache& pc = g_points[sp];
+    pc.lastSeen = now;
+    if (pc.cls != cls || pc.emerge != emerge) {
+        pc.cls = cls;
+        pc.emerge = emerge;
+        pc.seen = nullptr;
+        if (!cls) return;
+        std::string c = rl::Lower(Text(&pc.cls));
+        if (rl::GroupOf(c) == rl::Group::None) return;
+        std::string e = rl::Lower(Text(&pc.emerge));
+        Name*& owned = g_owned[c];
+        if (!owned) {
+            Name& slot = g_ownedNames.emplace_back(0);
+            if (!Assign(&slot, &pc.cls) || !slot) {
+                g_owned.erase(c);
+                return;
+            }
+            owned = &slot;
+        }
+        Seen& s = g_pool[c + "|" + e];
+        if (!s.name) s.cls = c, s.emerge = e, s.name = owned;
+        pc.seen = &s;
+    }
+    if (pc.seen) pc.seen->lastSeen = now;
+}
+
+void ObserveModule(void* module, double now) {
+    void* pts[kMaxModulePoints];
+    int n = ReadHandles(module, kModuleSpawnPoints, pts, kMaxModulePoints);
+    for (int i = 0; i < n; ++i)
+        if (pts[i]) Observe(pts[i], now);
+}
+
+void LogSkip(const std::string& point, const std::string& cls, rl::Outcome o) {
+    if (g_skipLogged.size() >= kMaxSkipLines) return;
+    if (!g_skipLogged.insert(point + "|" + cls + "|" + std::to_string(static_cast<int>(o))).second) return;
+    logger::Info("Randomizer: {}: {} {}", point, cls, rl::OutcomeText(o));
+}
+
+// ---- hooks (game thread)
+
+void* __fastcall SpawnDetour(void* sp, void** out) {
+    if (!g_enabled || !sp || !OnGameThread()) return g_spawnHook.call<void*>(sp, out);
+    double now = timing::Seconds();
+    Observe(sp, now);
+    Name cls = 0, npc = 0, emerge = 0;
+    if (!ReadName(sp, kClassToSpawn, &cls) || !ReadName(sp, kNpcName, &npc) || !ReadName(sp, kEmergeState, &emerge) ||
+        !cls)
+        return g_spawnHook.call<void*>(sp, out);
+
+    rl::Request req;
+    req.cls = rl::Lower(Text(&cls));
+    rl::Group group = rl::GroupOf(req.cls);
+    if (group == rl::Group::None) return g_spawnHook.call<void*>(sp, out);  // NPCs, bosses, ...: not even logged
+    req.emerge = rl::Lower(Text(&emerge));
+    req.named = npc != 0;
+    char pn[160];
+    Vec3 at{};
+    Pos(sp, &at);
+    std::string point = PointName(sp, pn, sizeof pn) ? std::string(pn)
+                                                     : std::format("spawn point at ({:.0f}, {:.0f}, {:.0f})", at.x, at.y, at.z);
+    ++g_spawnCounter;
+    req.key = g_stable ? rl::StableKey(g_seed, point) : rl::RandomKey(g_nonce, g_spawnCounter);
+
+    std::vector<rl::Candidate> cands;
+    std::vector<Seen*> from;
+    if (!req.named) {
+        for (auto& [k, s] : g_pool) {
+            if (now - s.lastSeen > kFresh || rl::GroupOf(s.cls) != group) continue;
+            cands.push_back({s.cls, s.emerge, Resident(s.name)});
+            from.push_back(&s);
+        }
+    }
+    rl::Decision d = rl::Pick(req, cands);
+
+    Spawn info;
+    info.spawnPoint = sp;
+    info.module = g_module;
+    info.spawnPointName = point;
+    info.from = req.cls;
+    info.to = req.cls;
+    info.outcome = d.outcome;
+    info.at = at;
+
+    void* result;
+    if (d.outcome == rl::Outcome::Swap) {
+        Seen* to = from[d.index];
+        Name replacement = *to->name;
+        WriteName(sp, kClassToSpawn, replacement);  // for this call only; the spawn point keeps its own reference
+        result = g_spawnHook.call<void*>(sp, out);
+        WriteName(sp, kClassToSpawn, cls);
+        void* monster = HandleTarget(out);
+        if (!monster) {
+            logger::Info("Randomizer: {}: {} -> {} created nothing; spawning the original type", point, req.cls,
+                         to->cls);
+            result = g_spawnHook.call<void*>(sp, out);
+        } else {
+            info.to = to->cls;
+            ++g_swaps;
+            bool monsterClass = arena::TestIsMonster(monster);
+            logger::Info("Randomizer: {}: {} -> {} ({}, emerge {}, drawn from {} types{}), enemy {}{}{}", point, req.cls,
+                         to->cls, rl::GroupName(group), req.emerge.empty() ? "default" : "'" + req.emerge + "'",
+                         d.eligible, g_module ? ", encounter " + Hex(g_module) : std::string(), Hex(monster),
+                         monsterClass ? "" : " (NOT a Monster)", IsBoss(monster) ? " (BOSS flag set)" : "");
+        }
+        info.monster = HandleTarget(out);
+    } else {
+        result = g_spawnHook.call<void*>(sp, out);
+        info.monster = HandleTarget(out);
+        LogSkip(point, req.cls, d.outcome);
+    }
+    if (g_testListener) g_testListener(info);
+    return result;
+}
+
+void __fastcall TickDetour(void* sp, float dt) {
+    g_tickHook.call<void>(sp, dt);
+    if (g_enabled && sp && OnGameThread()) Observe(sp, timing::Seconds());
+}
+
+void OnStep(void* module, bool before) {
+    if (!before) {
+        g_module = nullptr;
+        return;
+    }
+    g_module = module;
+    if (g_enabled && module && OnGameThread()) ObserveModule(module, timing::Seconds());
+}
+
+void OnTick() {
+    g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
+    bool loading = framelimiter::Loading();
+    if (loading && !g_wasLoading) {  // the world goes: spawn point pointers may come back as other objects
+        g_points.clear();
+        for (auto& [k, s] : g_pool) s.lastSeen = -1e9;
+    }
+    g_wasLoading = loading;
+    double now = timing::Seconds();
+    if (now - g_lastPrune < 5.0) return;
+    g_lastPrune = now;
+    for (auto it = g_points.begin(); it != g_points.end();)
+        it = now - it->second.lastSeen > 10.0 ? g_points.erase(it) : std::next(it);
+}
+
+uintptr_t CallTarget(uintptr_t insn) {
+    return insn && *reinterpret_cast<const uint8_t*>(insn) == 0xE8 ? memory::RelTarget(insn, 1, 5) : 0;
+}
+}  // namespace
+
+void Reload() {
+    bool enabled = config::GetBool(kSection, L"Enabled", false);
+    bool stable = config::GetBool(kSection, L"Stable", true);
+    int seed = config::GetInt(kSection, L"Seed", 1);
+    if (seed < 0 || seed > 9999) seed = 1;
+    bool was = g_enabled.exchange(enabled);
+    bool wasStable = g_stable.exchange(stable);
+    uint32_t wasSeed = g_seed.exchange(static_cast<uint32_t>(seed));
+    if (was != enabled || wasStable != stable || wasSeed != static_cast<uint32_t>(seed))
+        logger::Info("Randomizer: {}{}", enabled ? "on" : "off",
+                     enabled ? (stable ? std::format(", same swaps every time (seed {})", seed) : std::string(", new draw every spawn"))
+                             : std::string());
+}
+
+void SetTestListener(void (*fn)(const Spawn&)) { g_testListener = fn; }
+int Swaps() { return g_swaps; }
+bool Enabled() { return g_enabled; }
+
+void Install() {
+    LARGE_INTEGER qpc;
+    QueryPerformanceCounter(&qpc);
+    g_nonce = rl::Mix(static_cast<uint64_t>(qpc.QuadPart) ^ GetCurrentProcessId());
+
+    if (uintptr_t site = memory::Resolve(patches::kItemListEntry))
+        g_nameStr = reinterpret_cast<NameStr_t>(CallTarget(site + patches::kItemListEntryCStrCall));
+    uintptr_t spawn = memory::Resolve(patches::kSpawnPointSpawn);
+    uintptr_t tick = memory::Resolve(patches::kSpawnPointTick);
+    uintptr_t create = spawn ? CallTarget(spawn + patches::kSpawnPointCreateCall) : 0;
+    if (spawn) g_nameAssign = reinterpret_cast<NameAssign_t>(CallTarget(spawn + patches::kSpawnPointNameAssignCall));
+    if (create) {
+        auto* b = reinterpret_cast<const uint8_t*>(create + patches::kCreateRegistryLoad);
+        if (b[0] == 0x48 && b[1] == 0x8B && b[2] == 0x0D)
+            g_registry = reinterpret_cast<void**>(memory::RelTarget(create + patches::kCreateRegistryLoad, 3, 7));
+        g_findClass = reinterpret_cast<FindClass_t>(CallTarget(create + patches::kCreateFindCall));
+    }
+    Reload();
+    if (!g_nameStr || !spawn || !tick || !g_nameAssign || !g_registry || !g_findClass) {
+        logger::Info("Randomizer: NOT installed (name {}, spawn {}, update {}, name assign {}, registry {}, lookup {})",
+                     g_nameStr != nullptr, spawn != 0, tick != 0, g_nameAssign != nullptr, g_registry != nullptr,
+                     g_findClass != nullptr);
+        return;
+    }
+    g_spawnHook = safetyhook::create_inline(reinterpret_cast<void*>(spawn), reinterpret_cast<void*>(&SpawnDetour));
+    g_tickHook = safetyhook::create_inline(reinterpret_cast<void*>(tick), reinterpret_cast<void*>(&TickDetour));
+    if (!g_spawnHook || !g_tickHook) {
+        logger::Info("Randomizer: NOT installed (hook on the spawn {}, on the spawn point update {})",
+                     g_spawnHook ? "ok" : "FAILED", g_tickHook ? "ok" : "FAILED");
+        g_spawnHook = {};
+        g_tickHook = {};
+        return;
+    }
+    arena::SetSpawnStepListener(&OnStep);
+    framelimiter::AddTickListener(&OnTick);
+    logger::Write("Randomizer: installed");
+}
+}  // namespace fixes::randomizer
