@@ -24,6 +24,10 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   after load by an equip watcher. Hit effects need an in-game hit to confirm. Panel line in
   the sacrifice panel (chance / full / already has it / carried over). In-game check: DS2Fix_sacrificetest flag file
   (see src/sacrificetest.h); then a real sacrifice with Chance = 100 to see the panel line and the saved result.
+- [ ] World map: clicking a nav-bar prompt moved the map instead of (or as well as) acting (user, 2026-11-29). Fixed on
+  work/navbar-click: worldmap asks navbar::PointerOnPrompt() on a press and leaves it to the prompt (center held, no
+  glide / double-click fast travel / waypoint). Needs the in-game check: DS2Fix_navbartest, map case (open the map
+  with the quest list closed; RESULT map PASS). (2026-11-29)
 - [ ] Enemy randomizer: regular enemies only, never bosses, no loot randomizing. (2026-11-27)
   Built on work/randomizer (src/fixes/randomizer.cpp, src/randomizerlogic.h): hook on AISpawnPoint::spawn swaps
   ClassToSpawn for one call; same size group, same emerge state, types the loaded area uses and the class registry
@@ -83,8 +87,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] No "untested" rows in the README; clean run from the release zip, ideally on the friend's PC.
 
 ## After 1.0
-- [ ] Cheat: unlimited horse stamina (Despair's sprint / dash meter never runs out). Cheats tab, under Enable cheats.
-  (2026-11-28)
 - [ ] Enemy level scaling: earlier areas scale to the player's level; design open (loot, bosses, XP, setting).
   (2026-11-27)
   Built on work/level-scaling: [LevelScaling] Enabled (off) / Mode Match|Below / LevelsBelow / Bosses (off), General >
@@ -119,6 +121,7 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   found in level data and lowered; collect more cases first. (2026-11-28)
 
 ## Done (recent)
+- [x] Unlimited horse stamina confirmed by the user in game. (2026-11-29)
 - [x] Jump-attack camera setting, armor and weapon looks, unlimited pistol ammo: verified by automated in-game checks
   (session 8, 2026-11-29).
 - [x] Restart from checkpoint (reload in 4.5 s), native Mod Settings page + title menu entry, inventory 42 slots per

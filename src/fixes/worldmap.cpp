@@ -24,6 +24,14 @@
 // A right click on the map places a waypoint there (a red quest-style marker, see waypoint.cpp); a right click
 // elsewhere moves it, a right click on the marker removes it.
 //
+// Navigation bar prompts (Space Toggle Overworld Map, Tab Toggle Quest Display, Enter Fast Travel, Esc Back) are
+// clickable (navbar.cpp: the press is hidden from the game, the release sends the key). A press that starts on one
+// (navbar::PointerOnPrompt) is left to it here, like a press on the quest list: no glide, select, double-click fast
+// travel or waypoint, an ongoing glide keeps going, and the view center is held until release, so nothing the game
+// does with the button (its own drag of the map) moves the map either. Before, a press on a prompt still stopped a
+// glide, counted as the second click of a double click (fast travel to the last clicked point) and let the map
+// move under it.
+//
 // The map legend (bottom right: Death, Primary Quest, ... Fast Travel) gets a "Waypoint" row after Secondary Quest.
 // The legend is static content of _root.m_PageMC.m_MapPreview (ChronicleMenu_Quest sprite 102): unnamed text fields
 // at depths 1..7, 10, 11 ($UI.Chronicle.Quest.Map.Death ... $UI.FastTravel; $MenuFontSmall 18 px, #cccccc, right
@@ -72,6 +80,7 @@
 
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
+#include "fixes/navbar.h"
 #include "fixes/waypoint.h"
 #include "gfx.h"
 #include "input.h"
@@ -294,6 +303,16 @@ void LogPanelClick(const char* button, double x, double y) {
                  button, x, y);
 }
 
+void LogPromptClick(const char* button, double x, double y) {
+    static bool logged[2] = {};
+    bool& l = logged[button[0] == 'r' ? 1 : 0];
+    if (l) return;
+    l = true;
+    logger::Info("WorldMap: {} press at ({:.0f}, {:.0f}) is on a navigation bar prompt: left to the prompt (no pan, "
+                 "select, fast travel or waypoint; the map holds still until release)",
+                 button, x, y);
+}
+
 // Presses or releases Enter for the game (raw input sees it like a real key). It is held for a few frames: the
 // game reads key state once per frame and misses a press and release that arrive together.
 void SendEnter(bool up) {
@@ -310,7 +329,7 @@ void PollClick() {
     static bool wasDown = false;
     static double downX = 0, downY = 0, clickX = -100, clickY = -100;
     static ULONGLONG downAt = 0, clickAt = 0;
-    static bool onPanel = false;  // the press started on the quest list
+    static bool onPanel = false;  // the press started on the quest list or a navigation bar prompt
     void* movie = g_mapMovie;
     bool down = input::KeyDown(VK_LBUTTON);  // not clicks in other apps
     double mx = 0, my = 0;
@@ -319,12 +338,18 @@ void PollClick() {
         downX = mx;
         downY = my;
         downAt = GetTickCount64();
-        g_glide = false;  // a new press (maybe a drag) takes over
-        g_travel = false;
-        onPanel = have && OverQuestPanel(movie, mx, my);
-        if (onPanel) {
+        if (navbar::PointerOnPrompt()) {  // the prompt's click: leave the map alone
+            onPanel = true;
             LockCenter();
-            LogPanelClick("left", mx, my);
+            LogPromptClick("left", mx, my);
+        } else {
+            g_glide = false;  // a new press (maybe a drag) takes over
+            g_travel = false;
+            onPanel = have && OverQuestPanel(movie, mx, my);
+            if (onPanel) {
+                LockCenter();
+                LogPanelClick("left", mx, my);
+            }
         }
     } else if (!down && wasDown) {
         g_lockCenter = false;
@@ -369,8 +394,13 @@ void PollRightClick() {
         downX = mx;
         downY = my;
         downAt = GetTickCount64();
-        onPanel = have && OverQuestPanel(movie, mx, my);
-        if (onPanel) LogPanelClick("right", mx, my);
+        if (navbar::PointerOnPrompt()) {
+            onPanel = true;
+            LogPromptClick("right", mx, my);
+        } else {
+            onPanel = have && OverQuestPanel(movie, mx, my);
+            if (onPanel) LogPanelClick("right", mx, my);
+        }
     } else if (!down && wasDown && have && !onPanel) {
         bool click = std::abs(mx - downX) < 8 && std::abs(my - downY) < 8 && GetTickCount64() - downAt < 400;
         float x0 = g_view[0], y0 = g_view[1], x1 = g_view[2], y1 = g_view[3];
@@ -996,6 +1026,20 @@ void OnTick() {
 }  // namespace
 
 bool IsOpen() { return GetTickCount64() - g_lastFullmapTick.load(std::memory_order_relaxed) < 250; }
+
+bool ViewCenter(float& x, float& y) {
+    auto obj = reinterpret_cast<const uint8_t*>(g_mapObject.load());
+    if (!obj) return false;
+    __try {
+        x = *reinterpret_cast<const float*>(obj + 0x1C0);
+        y = *reinterpret_cast<const float*>(obj + 0x1C4);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool ClickMoving() { return g_glide || g_travel; }
 
 void Install(const std::wstring& gameDir) {
     std::wstring flag = gameDir + L"DS2Fix_mapquesttest";
