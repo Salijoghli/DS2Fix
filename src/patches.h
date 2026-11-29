@@ -666,6 +666,33 @@ inline constexpr PatchSpec kSetSaveFlag{
     "48 33 C4 48 89 45 0F 49 8B F8",
     0, 0x2B34C4, 0};
 
+// Stuck enemies in arena fights (src/fixes/arena.cpp).
+// SpawnMonsterEventModule's spawn step (vtable slot 0x128, 0x1406B4270; this = the module): spawns one enemy at the
+// next of its spawn points (+0xB8 array, count +0xC0) and adds it to the module's alive list (+0xE8 array of
+// handles, count +0xF0), the enemies the fight waits for. The module's event handler (slot 0x110, 0x1406B3EF8) takes
+// an enemy off that list on its onDead / onExitBroadphase and fires the module's "All Dead" output when the list is
+// empty; arena scripts open their gates from there. Inline hook: tells the fix which modules are running a fight.
+inline constexpr PatchSpec kArenaSpawnStep{
+    "arena.spawnStep",
+    "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC B0 00 00 00 48 C7 45 FF FE FF FF FF 48 89 58 10 48 "
+    "8B F1 4C 8D A9 B8 00 00 00",
+    0, 0x6B4270, 0};
+// In that event handler, `mov rdx, [rip+X]` (the class check on the enemy before its spawn point is reset; 0x1406B4146):
+// X holds the Monster class (Monster : NPC, every spawned enemy). Not hooked.
+inline constexpr PatchSpec kArenaMonsterClassRef{
+    "arena.monsterClassRef",
+    "48 8B 03 48 8B CB FF 50 08 4C 8B 00 48 8B 15 ?? ?? ?? ?? 48 8B C8 41 FF 50 20 84 C0 75 02 33 DB 48 85 DB 74 65 48 "
+    "8D 93 88 09 00 00",
+    12, 0x6B4146, 0};
+// Monster::warp(monster, const Vector3* pos) (script Monster.warp, 0x14057FE60): setPosition (vtable slot 0x68) and
+// the same position to the monster's movement controller (+0x3A8, its vtable slot 0x28), so it continues from there.
+// Called, not hooked.
+inline constexpr PatchSpec kMonsterWarp{
+    "arena.monsterWarp",
+    "48 89 5C 24 08 57 48 83 EC 20 48 8B 01 48 8B FA 48 8B D9 FF 50 68 48 8B 8B A8 03 00 00 48 8B D7 48 8B 01 48 8B 5C "
+    "24 30 48 83 C4 20 5F 48 FF 60 28",
+    0, 0x57FE60, 0};
+
 // Restart from checkpoint (src/menu/native.cpp): the native function behind script Save.loadContinueGame()
 // (this = the save manager): if the active save slot (0x1402B3F84, profile +0x50) holds a save and no load is under
 // way (+0x4D), it queues a load of that slot (+0x1E8 = slot, +0x1EC = 0) and returns true. Hooked only to log the call
@@ -699,5 +726,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
-                                 kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef};
+                                 kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef,
+                                 kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp};
 }  // namespace patches
