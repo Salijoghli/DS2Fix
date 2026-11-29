@@ -249,14 +249,14 @@ inline constexpr PatchSpec kCamAutoCenterWallClimb{
 // xmm3 dt), right before that vtbl[0x108] call: rdi = state, rsi = character (its current move state at +0x3B0,
 // whose desc is at +0x10; the update reads both itself). Mid hook.
 // kCamAerialHold: in 0x14017C434 right after the smooth time is fetched, before the branch choice (`mov cl,
-// [rbx+0x1DA]`, rbx = state). Skipping to the air branch from here is safe: edi = -1, r13d = 1, xmm7 (the -1
-// override sentinel) and xmm8-10 (the up axis) are already set and cl isn't used there. Mid hook + skip.
+// [rbx+0x1DA]`, rbx = state). The hold sets the look-at height itself and skips both branches to the function's
+// epilogue (0x14017CBB1, `lea r11, [rsp+0x110]`, where every branch ends; rsp is the same here). Mid hook + skip.
 inline constexpr PatchSpec kCamAerialUpdate{
     "camera.aerialUpdate", "48 8B 07 F3 0F 10 8D C8 01 00 00 48 8B CF FF 90 08 01 00 00 4C 8D 85 C8 01 00 00", 0,
     0x17A53E, 0};
 inline constexpr PatchSpec kCamAerialHold{
     "camera.aerialHold", "8A 8B DA 01 00 00 84 C9 74 08 F3 0F 10 35 ?? ?? ?? ?? 45 84 FF 75 13", 0, 0x17C6E1,
-    0x268};
+    0x4D0};
 
 // HUD: Hud::Update(Hud*, float dt), once per frame on the game thread before the HUD movie advances. Inline hook.
 inline constexpr PatchSpec kHudUpdate{

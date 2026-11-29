@@ -13,7 +13,9 @@ struct AerialStats {
     unsigned frames = 0;        // platform camera updates seen
     unsigned attackFrames = 0;  // ... with the focus character in an AirAttack move state
     unsigned holdFrames = 0;    // ... with the height hold active (AerialFollow off)
-    unsigned heldSteps = 0;     // height steps actually sent to the game's air rule
+    unsigned heldSteps = 0;     // height steps actually replaced by the hold
+    float holdLook0 = 0, holdLookMax = 0;    // look-at height on the first held frame (take-off) and its maximum
+    float holdFocus0 = 0, holdFocusMax = 0;  // focus height on the first held frame and its maximum while held
     float focus0 = 0, focusMin = 0, focusMax = 0, focusEnd = 0;  // focus point (Death + FocusActorHeightOffset)
     float look0 = 0, lookMin = 0, lookMax = 0, lookEnd = 0;      // camera look-at point
     float cam0 = 0, camMin = 0, camMax = 0, camEnd = 0;          // rendered camera position (NaN: not seen)
