@@ -3,7 +3,11 @@
 // Pure, unit tested (tests/test_cutsceneskip.cpp) without a game.
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <string_view>
+
+#include "cutscenetimed.h"
 
 namespace cutscenelogic {
 
@@ -24,6 +28,24 @@ inline bool Eligible(const Scene& s) { return s.director && s.main && !s.skippab
 // trigger) doesn't skip the scene by accident. The game's own prompt waits 2 s.
 constexpr float kMinKeyTime = 1.0f;
 inline bool KeyAllowed(const Scene& s) { return Eligible(s) && s.time >= kMinKeyTime; }
+
+// Scenes whose level script runs timed steps alongside them (cutscenetimed.h): they may only be skipped once the last
+// of those steps has run, or the script gets "finished" first and its follow-up acts on things that don't exist yet
+// (Z2_MD3_Rm04_Combat_Cine). A skip asked for earlier waits until then. 0 = no such steps known.
+constexpr float kTimedMargin = 0.3f;
+inline bool SameName(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
+    return true;
+}
+inline float SkipFrom(std::string_view scene) {
+    for (auto& e : cutscenetimed::kScenes)
+        if (SameName(e.name, scene)) return e.lastStep + kTimedMargin;
+    return 0.0f;
+}
+// Not worth offering a skip when it could only come in the last second.
+inline bool SkipPossible(float skipFrom, float length) { return skipFrom <= 0 || skipFrom < length - 1.0f; }
 
 // The fast-forward: the instance's own update is called again and again with this time step until the director says
 // the scene is over (its time passed Length). Every trigger fires in order on the way, curves end on their last key.

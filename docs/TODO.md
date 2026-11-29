@@ -81,6 +81,13 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   Fixed: offset eased out on TrackCameraState (and back after). Needs the in-game check: ride the chain elevator in
   Z2_MD2 room 3 (or Z1_LD rooms 2/10, Z0_CF room 6, Z2_LD Tn06) and look for "Camera: camera state TrackCameraState
   (rail camera ...)" then "(free camera again)" in DS2Fix.log.
+  Second elevator (Z2_MD3 room 10 shaft, PlatformCameraState only, 2026-11-29): not DS2Fix. In that session the log
+  shows height +0, side +0, distance x1.00 and AerialFollow on during the ride; only FOV x1.7 was active. The
+  camera's height drift comes from the game's Camera Autocenter option being off (sideways follow only, no tilt
+  recentering; vertical moves only through the distance clamp, pinned to 300/300 by the room's influence region).
+  Now logged: "Camera: the game's Camera Autocenter option is on/off" and "Camera: on-foot camera distance (game)
+  min..max (area override ...)". Open decision: should DS2Fix extend the option so the camera also rides along
+  vertically while Death stands on a moving platform?
 - [ ] Controller test (gear buttons, menu scrolling, XInput, Steam Input in background); afterwards remove the
   controller gear-button settings. (2026-11-28)
 - [ ] Turned-in awareness for Lost Relics (Ostegoth) and Stonebites (Blackroot) collect buttons. Nice to have.
