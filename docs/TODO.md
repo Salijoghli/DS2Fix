@@ -5,6 +5,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 
 ## In progress
 - [ ] Possessed weapon sacrifice: feeding a weapon that has a special ability (e.g. Midas Touch, Lich Lightning) gives
+  User 2026-11-29: EVERY special ability must be able to carry over, including the script-driven ones (Midas Touch,
+  Execution, Fate, Gnomad, ...); being reworked.
   a small chance that the possessed weapon gains that ability. Kept small on purpose so weapons don't get
   overpowered. Cap: the game's own limit of 4 special abilities per weapon (confirmed by the user from play).
   Tell the player: when the weapon already has 4, say it can't gain more abilities; when a weapon with a special
@@ -103,12 +105,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   piece's stream request and createVisual (src/fixes/appearance.cpp). Waiting for the in-game check:
   tools/appearancetest.ps1 (flag file DS2Fix_appearancetest; -Attach in a shared session). Weapons not covered (they
   attach and keep their own visual object for stowing / trails).
-- [ ] Possessed weapon sacrifice: feeding a weapon that has a special ability (e.g. Midas Touch, Lich Lightning) gives
-  a small chance that the possessed weapon gains that ability. Kept small on purpose so weapons don't get
-  overpowered. Cap: the game's own limit of 4 special abilities per weapon (confirmed by the user from play).
-  Tell the player: when the weapon already has 4, say it can't gain more abilities; when a weapon with a special
-  ability is picked as a sacrifice, show a note that there's a small chance the ability carries over (e.g. a
-  line in the sacrifice panel or the confirm step). (2026-11-28)
 - [ ] Inventory expansion (more slots). (2026-11-27) Built on work/inventory-cap (2026-11-29): `[Inventory]
   SlotsPerCategory` (default 42, 21 = game) answers the game's slot check (Item::canAddTo, NumSlots 21 set by
   Death's script on the 7 gear containers). Saves keep NumSlots 21 and load with any item count, also without
