@@ -82,7 +82,14 @@ constexpr const char* kTitle = "Mod Settings";
 // title is at y -259, its first row at -160 and its last slider row ends near +213).
 // The list starts where the game's first row does (y -160, below the tab icons) and ends above the button bar.
 constexpr double kTop = -160, kBottom = 190;
-constexpr double kToggleH = 39, kSliderH = 62, kHeadingH = 42, kHeadingGap = 10;
+// The rows' visible boxes relative to the clip (from the in-game screenshots): checkbox rows -1..30, slider rows
+// -5..40 (label above the bar), headings 0..30. Every box gets the same gap to the next one (the clips' own heights
+// differ, so equal steps left a checkbox row almost touching a slider row below it); a heading gets more above it.
+struct Box {
+    double top, bottom;
+};
+constexpr Box kToggleBox{-1, 30}, kSliderBox{-5, 40}, kHeadingBox{0, 30};
+constexpr double kRowGap = 10, kHeadingGap = 22;
 // Tab icons: the game's four at x 161, 216, 271, 326 (y 189); the right arrow button 64 px after the last.
 constexpr double kSelX = 161, kSelStep = 55, kSelY = 189, kRightButtonGap = 64;
 // The Game pane's own rows (sprite 69), hidden in our copies.
@@ -94,7 +101,8 @@ constexpr ULONGLONG kPendingMs = 20000;  // a Request is used by an Options scre
 struct Row {
     int setting = -1;  // index in settings::All(); -1 = section heading
     std::string path;
-    double y = 0, h = 0;  // place in the tab's content
+    double y = 0, h = 0;  // the visible box's place in the tab's content
+    double clipOffset = 0;  // clip y = box top + clipOffset
     bool slider = false;
     bool disabled = false;
     double shownY = 1e9;  // last placement sent to the movie
@@ -121,6 +129,7 @@ bool g_holdPadB = false;
 const Row* g_revealed = nullptr;
 ULONGLONG g_revealedAt = 0;
 double g_loadCheckAt = 0;  // when to check that the rows ran their CLIK init (onLoad)
+double g_afterClose = 0;   // when to log the state after the page closed
 
 // ---- movie access (g_root)
 bool Num(const std::string& path, double& out) { return gfx::GetNumber(g_root, path.c_str(), out); }
@@ -252,6 +261,7 @@ void Layout(Tab& t) {
     t.scroll = std::max(0.0, std::min(t.scroll, t.height - room));
     int above = -1, below = -1;
     auto inside = [&](const Row& r) { return r.y >= t.scroll - 0.5 && r.y + r.h <= t.scroll + room + 0.5; };
+    // (r.y / r.h: the visible box; the clip sits clipOffset from its top)
     for (int i = 0; i < static_cast<int>(t.rows.size()); ++i) {
         const Row& r = t.rows[i];
         if (inside(r) || !Focusable(r)) continue;
@@ -266,7 +276,7 @@ void Layout(Tab& t) {
             SetNum(r.path + "._alpha", state == 2 ? 0 : 100);
             r.shown = state;
         }
-        double y = kTop + r.y - t.scroll;
+        double y = kTop + r.y - t.scroll + r.clipOffset;
         if (y != r.shownY) {
             SetNum(r.path + "._y", y);
             r.shownY = y;
@@ -376,8 +386,28 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
     for (auto sec : sections)
         for (int i = 0; i < static_cast<int>(all.size()); ++i)
             if (settings::TabOf(all[i].group) == name && settings::SectionOf(all[i].group) == sec) order.push_back(i);
-    if (!title.empty()) SetLabel(title, restart ? std::string(name) + "    * after a restart" : std::string(name));
+    // The tab title: a copy of the pane's Header (the Header itself is re-created with the pane copy and its
+    // on(construct) "textID = $UI.Options.Game.Header" runs after DS2Fix set its text: it kept "Game Options").
+    if (!title.empty()) {
+        std::string tabTitle = t.pane + ".ds2fixTitle";
+        gfx::Call(g_root, title + ".duplicateMovieClip", {gfx::Value::String("ds2fixTitle"), gfx::Value::Number(99)});
+        if (Exists(tabTitle)) {
+            SetLabel(tabTitle, restart ? std::string(name) + "    * after a restart" : std::string(name));
+            SetBool(title + "._visible", false);
+        } else {
+            SetLabel(title, name);
+        }
+    }
     double y = 0;
+    bool first = true;
+    auto place = [&](Row& r, const Box& box, double gap) {
+        if (!first) y += gap;
+        first = false;
+        r.y = y;
+        r.h = box.bottom - box.top;
+        r.clipOffset = -box.top;
+        y += r.h;
+    };
     const std::string_view* lastSection = nullptr;
     int n = 0;
     for (int i : order) {
@@ -394,10 +424,7 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
                 ++n;
                 if (Exists(h.path)) {
                     SetLabel(h.path, std::string(section));
-                    if (y > 0) y += kHeadingGap;
-                    h.y = y;
-                    h.h = kHeadingH;
-                    y += h.h;
+                    place(h, kHeadingBox, kHeadingGap);
                     t.rows.push_back(h);
                 }
             }
@@ -414,9 +441,8 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
             logger::Info("Mod Settings: row for '{}' could not be made", s.label);
             continue;
         }
-        r.y = y;
-        r.h = r.slider ? kSliderH : kToggleH;
-        y += r.h;
+        bool afterHeading = !t.rows.empty() && t.rows.back().setting < 0;
+        place(r, r.slider ? kSliderBox : kToggleBox, afterHeading ? kRowGap - 2 : kRowGap);
         SetupRow(r, rootObj);
         t.rows.push_back(r);
     }
@@ -703,6 +729,14 @@ void OnTick() {
         logger::Info("Mod Settings: {} of {} rows initialised by the player{}", total - missing, total,
                      missing ? std::format(", onLoad called for {}", missing) : std::string());
     }
+    if (g_afterClose > 0 && Now() >= g_afterClose) {
+        g_afterClose = 0;
+        const char* w = fixes::gamestate::ActiveWindowName();
+        logger::Info("Mod Settings: 3 s after closing: window '{}', {}, input blocked {}, F2 menu open {}, page movie {}, "
+                     "request pending {}",
+                     w ? w : "", fixes::gamestate::InGameplay() ? "gameplay" : fixes::gamestate::Reason(),
+                     input::Blocked() ? 1 : 0, menu::IsOpen() ? 1 : 0, g_root ? "STILL SET" : "none", g_pending ? 1 : 0);
+    }
     TestTick();
 }
 
@@ -736,13 +770,23 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
         return false;
     }
     if (std::strcmp(fn, "onExit") == 0) {
-        logger::Info("Mod Settings: page closed");
-        if (g_captureTab >= 0) {
-            g_captureTab = g_captureRow = -1;
-            input::SetBlocked(menu::IsOpen());
-        }
+        // Nothing of the page may outlive it: key capture, the input block it holds, the movie, the rows. The
+        // ExternalInterface filter stays installed but only acts on a new Request or on this (now cleared) movie.
+        bool capture = g_captureTab >= 0, hold = g_holdVk || g_holdPadB;
+        g_captureTab = g_captureRow = -1;
+        g_holdVk = 0;
+        g_holdPadB = false;
+        if (capture || hold) input::SetBlocked(menu::IsOpen());
         g_root = nullptr;
         g_tabs.clear();
+        g_revealed = nullptr;
+        g_loadCheckAt = 0;
+        g_pending = false;
+        g_afterClose = Now() + 3.0;
+        logger::Info("Mod Settings: page closed (key capture {}, input hold {}, now: input blocked {}, F2 menu open {}; "
+                     "the game's Back goes on)",
+                     capture ? "cancelled" : "none", hold ? "released" : "none", input::Blocked() ? 1 : 0,
+                     menu::IsOpen() ? 1 : 0);
     }
     return false;
 }

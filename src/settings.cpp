@@ -512,8 +512,14 @@ std::string Format(const Setting& s, const Value& v) {
         case Kind::Float:
         case Kind::Int: {
             char buf[64];
-            const char* fmt = s.format ? s.format : (s.kind == Kind::Int ? "%.0f" : "%.2f");
-            std::snprintf(buf, sizeof buf, fmt, static_cast<double>(v.f));
+            // The value is passed as a double: an integer conversion (%d, %i) prints it rounded ("%d" -> "%.0f").
+            std::string fmt = s.format ? s.format : (s.kind == Kind::Int ? "%.0f" : "%.2f");
+            for (size_t p = fmt.find('%'); p != std::string::npos; p = fmt.find('%', p + 2)) {
+                size_t c = p + 1;
+                while (c < fmt.size() && std::strchr("+- #0123456789", fmt[c])) ++c;
+                if (c < fmt.size() && (fmt[c] == 'd' || fmt[c] == 'i')) fmt.replace(c, 1, ".0f");
+            }
+            std::snprintf(buf, sizeof buf, fmt.c_str(), static_cast<double>(v.f));
             return buf;
         }
         case Kind::Key: return v.text.empty() ? "None" : Narrow(v.text);
