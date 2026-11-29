@@ -22,6 +22,7 @@ struct Ability {
 };
 bool Ready();                                   // every game function was found
 bool IsPossessed(void* item);                   // has a PossessedItemComponent
+bool CanFeed(void* item);                       // the game's canFeed, through DS2Fix's hook (sacrifice list filter)
 std::vector<Ability> Abilities(void* item);     // its special abilities, in modifier order
 int ModifierCount(void* item);                  // item+0x340 (-1 if unreadable)
 std::string ClassName(const void* object);      // script class name, e.g. "weapons/weapon_tonfa_lich_spines"
