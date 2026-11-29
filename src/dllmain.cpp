@@ -6,6 +6,7 @@
 #include "d3d9hook.h"
 #include "arenatest.h"
 #include "randomizertest.h"
+#include "scalingtest.h"
 #include "bgtest.h"
 #include "combotest.h"
 #include "cheattest.h"
@@ -109,6 +110,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     invtest::Install(g_dir);    // inventory size test; nothing without the flag file
     cutscenetest::Install(g_dir);  // in-game scene skip test; nothing without the flag file
     randomizertest::Install(g_dir);  // enemy randomizer test; nothing without the flag file
+    scalingtest::Install(g_dir);  // enemy level scaling check; nothing without the flag file
     return 0;
 }
 
