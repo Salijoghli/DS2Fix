@@ -524,10 +524,28 @@ void Sound(const char* name) {
     gfx::CallGame("A", a, 3);
 }
 
+// Every row shows its setting's current value again (after a graphics preset changed several at once).
+void RefreshValues() {
+    for (auto& t : g_tabs)
+        for (auto& r : t.rows) {
+            if (r.setting < 0) continue;
+            auto& s = SettingOf(r);
+            settings::Value v = settings::Read(s);
+            if (r.slider) {
+                SetStr(r.path + "._label", settings::Format(s, v));
+                SetNum(r.path + ".sliderValue", SliderIndex(s, v));
+            } else if (s.kind == Kind::Bool) {
+                SetBool(r.path + ".toggled", v.f != 0);
+            }
+        }
+}
+
 void Commit(const settings::Setting& s, const settings::Value& v) {
-    settings::Write(s, v);
+    unsigned gen = settings::Generation();
+    bool restart = settings::Write(s, v);
     logger::Info("Mod Settings: '{}' = {} (DS2Fix.ini [{}] {} = {}){}", s.label, settings::Format(s, v),
-                 settings::Narrow(s.section), settings::Narrow(s.key), IniText(s), s.restart ? ", after a restart" : "");
+                 settings::Narrow(s.section), settings::Narrow(s.key), IniText(s), restart ? ", after a restart" : "");
+    if (settings::Generation() != gen) RefreshValues();
 }
 
 void RefreshDisabled() {

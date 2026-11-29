@@ -4,6 +4,7 @@
 // Borderless uses them to force a windowed device; the overlay uses them to draw the menu.
 
 struct IDirect3DDevice9;
+struct IDirect3DTexture9;
 struct HWND__;
 
 namespace d3d9hook {
@@ -28,4 +29,9 @@ void SetBeforeCreateDevice(void (*fn)());
 // Extra listeners (e.g. post effects drawn before the overlay). Present listeners run before the overlay draws;
 // before-reset listeners must release D3DPOOL_DEFAULT resources and state blocks. Safe to call from any thread.
 void AddListener(void (*onPresent)(IDirect3DDevice9* device), void (*onBeforeReset)());
+// Called (on whatever thread creates it) for every render-target texture the game creates, after it was created. Used
+// by the post effects to find the engine's depth buffer. One listener; set it before the device is created.
+// format / pool: D3DFORMAT / D3DPOOL values.
+void SetRenderTargetTextureListener(void (*fn)(IDirect3DTexture9* tex, unsigned width, unsigned height, unsigned long usage,
+                                               int format, int pool));
 }  // namespace d3d9hook
