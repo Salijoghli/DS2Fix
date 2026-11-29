@@ -82,6 +82,9 @@ constexpr const char* kTitle = "Mod Settings";
 // title is at y -259, its first row at -160 and its last slider row ends near +213).
 // The list starts where the game's first row does (y -160, below the tab icons) and ends above the button bar.
 constexpr double kTop = -160, kBottom = 190;
+// Tabs with restart-only settings end their list higher and show the legend "* after a restart" under it (in the
+// pane's m_DifficultyText field: 18 px, right-aligned, the game's grey).
+constexpr double kLegendH = 24, kLegendX = -189, kLegendW = 300;
 // The rows' visible boxes relative to the clip (from the in-game screenshots): checkbox rows -1..30, slider rows
 // -5..40 (label above the bar), headings 0..30. Every box gets the same gap to the next one (the clips' own heights
 // differ, so equal steps left a checkbox row almost touching a slider row below it); a heading gets more above it.
@@ -113,6 +116,8 @@ struct Tab {
     std::string name, pane;
     std::vector<Row> rows;
     double height = 0, scroll = 0;
+    double bottom = kBottom;  // end of the list area (higher with the legend under it)
+    std::string oldTitle;     // the pane's own Header, kept out of sight (see HideOldTitle)
 };
 
 void* g_root = nullptr;  // the Options movie while it is the Mod Settings page (game thread)
@@ -130,6 +135,7 @@ const Row* g_revealed = nullptr;
 ULONGLONG g_revealedAt = 0;
 double g_loadCheckAt = 0;  // when to check that the rows ran their CLIK init (onLoad)
 double g_afterClose = 0;   // when to log the state after the page closed
+double g_hideTitlesUntil = 0;  // keep the panes' own titles hidden every frame until then
 
 // ---- movie access (g_root)
 bool Num(const std::string& path, double& out) { return gfx::GetNumber(g_root, path.c_str(), out); }
@@ -255,9 +261,17 @@ void SetupRow(Row& r, const gfx::Value& rootObj) {
     UpdateDisabled(r, true);
 }
 
+// The pane's own Header (title "Game Options"), see BuildTab.
+void HideOldTitle(const Tab& t) {
+    if (t.oldTitle.empty()) return;
+    SetBool(t.oldTitle + "._visible", false);
+    SetNum(t.oldTitle + "._alpha", 0);
+    SetNum(t.oldTitle + "._x", -5000);
+}
+
 // ---- scrolling
 void Layout(Tab& t) {
-    double room = kBottom - kTop;
+    double room = t.bottom - kTop;
     t.scroll = std::max(0.0, std::min(t.scroll, t.height - room));
     int above = -1, below = -1;
     auto inside = [&](const Row& r) { return r.y >= t.scroll - 0.5 && r.y + r.h <= t.scroll + room + 0.5; };
@@ -286,7 +300,7 @@ void Layout(Tab& t) {
 
 // Moves the rows so row i is inside the area (with its section heading, if it is the section's first row).
 void ScrollTo(Tab& t, int i) {
-    double room = kBottom - kTop;
+    double room = t.bottom - kTop;
     const Row& r = t.rows[i];
     double top = r.y;
     for (int j = i - 1; j >= 0 && t.rows[j].setting < 0; --j) top = t.rows[j].y;
@@ -309,6 +323,7 @@ void OnFocus() {
     int k = CurrentTab();
     if (k < 0) return;
     Tab& t = g_tabs[k];
+    HideOldTitle(t);
     for (int i = 0; i < static_cast<int>(t.rows.size()); ++i) {
         double f = 0;
         if (t.rows[i].setting >= 0 && Num(t.rows[i].path + "._focused", f) && f != 0) {
@@ -388,15 +403,34 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
             if (settings::TabOf(all[i].group) == name && settings::SectionOf(all[i].group) == sec) order.push_back(i);
     // The tab title: a copy of the pane's Header (the Header itself is re-created with the pane copy and its
     // on(construct) "textID = $UI.Options.Game.Header" runs after DS2Fix set its text: it kept "Game Options").
+    // The same on(construct) sets "visible = true" on it, so hiding it once didn't last (session 6: the copy was drawn
+    // over "Game Options"): it is also made transparent and moved off the screen, which on(construct) doesn't touch,
+    // and that is applied again for the first seconds and at every focus change (HideOldTitle).
     if (!title.empty()) {
         std::string tabTitle = t.pane + ".ds2fixTitle";
         gfx::Call(g_root, title + ".duplicateMovieClip", {gfx::Value::String("ds2fixTitle"), gfx::Value::Number(99)});
         if (Exists(tabTitle)) {
-            SetLabel(tabTitle, restart ? std::string(name) + "    * after a restart" : std::string(name));
-            SetBool(title + "._visible", false);
+            SetLabel(tabTitle, name);
+            t.oldTitle = title;
+            HideOldTitle(t);
         } else {
             SetLabel(title, name);
         }
+    }
+    // "* after a restart" under the list of a tab with restart-only settings. The field is renamed first: the rest of
+    // OnPageStart moves and fills m_OptionPane1.m_DifficultyText (the Game pane's difficulty text) by name.
+    std::string legend = t.pane + ".ds2fixLegend";
+    if (Rename(t.pane + ".m_DifficultyText", "ds2fixLegend")) {
+        if (restart) {
+            t.bottom = kBottom - kLegendH;
+            SetStr(legend + ".text", "* after a restart");
+            SetNum(legend + "._width", kLegendW);
+            SetNum(legend + "._x", kLegendX);
+            SetNum(legend + "._y", t.bottom + 4);
+        }
+        SetBool(legend + "._visible", restart);
+    } else if (restart) {
+        logger::Info("Mod Settings: tab '{}': no field for the \"* after a restart\" legend", name);
     }
     double y = 0;
     bool first = true;
@@ -459,8 +493,8 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
     for (auto& r : t.rows)
         if (r.setting >= 0) ++(r.slider ? sliders : checks);
     logger::Info("Mod Settings: tab {} '{}': {} rows ({} checkbox / button rows, {} sliders), {:.0f} px of {:.0f} px{}",
-                 k, name, checks + sliders, checks, sliders, t.height, kBottom - kTop,
-                 t.height > kBottom - kTop ? ", scrolls" : "");
+                 k, name, checks + sliders, checks, sliders, t.height, t.bottom - kTop,
+                 t.height > t.bottom - kTop ? ", scrolls" : "");
     g_tabs.push_back(std::move(t));
 }
 
@@ -757,6 +791,10 @@ void OnTick() {
         logger::Info("Mod Settings: {} of {} rows initialised by the player{}", total - missing, total,
                      missing ? std::format(", onLoad called for {}", missing) : std::string());
     }
+    if (g_hideTitlesUntil > 0 && Alive()) {  // the pane copies' deferred on(construct) runs after the build
+        for (auto& t : g_tabs) HideOldTitle(t);
+        if (Now() >= g_hideTitlesUntil) g_hideTitlesUntil = 0;
+    }
     if (g_afterClose > 0 && Now() >= g_afterClose) {
         g_afterClose = 0;
         const char* w = fixes::gamestate::ActiveWindowName();
@@ -781,6 +819,7 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
         g_testRun.next = Now() + 2.0;
         g_lastCall = GetTickCount64();
         g_loadCheckAt = Now() + 0.5;
+        g_hideTitlesUntil = Now() + 3.0;
         g_revealed = nullptr;
         return Build(root);  // the query is dropped (see the top of the file); kept if the page couldn't be built
     }
@@ -809,6 +848,7 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
         g_tabs.clear();
         g_revealed = nullptr;
         g_loadCheckAt = 0;
+        g_hideTitlesUntil = 0;
         g_pending = false;
         g_afterClose = Now() + 3.0;
         logger::Info("Mod Settings: page closed (key capture {}, input hold {}, now: input blocked {}, F2 menu open {}; "
