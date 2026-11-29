@@ -45,47 +45,20 @@ bool g_holdBlock = false;
 std::atomic<bool> g_eatEscRelease{false};
 ULONGLONG g_closedAt = 0;
 
-// Cached values for the open menu, one per setting.
-struct Value {
-    float f = 0;
-    std::wstring text;
-};
+// Cached values for the open menu, one per setting (read and written through the registry, as the native Mod
+// Settings page does).
+using Value = settings::Value;
 std::vector<Value> g_values;
 int g_binding = -1;            // index of the Key setting waiting for a key press
 bool g_restartPending = false;
 ULONGLONG g_lastPreview = 0;
 
-std::string Narrow(const std::wstring& w) {
-    std::string s;
-    for (wchar_t c : w) s += c < 128 ? static_cast<char>(c) : '?';
-    return s;
-}
+using settings::Narrow;
 
 void LoadValues() {
     auto& all = settings::All();
     g_values.assign(all.size(), {});
-    for (size_t i = 0; i < all.size(); ++i) {
-        auto& s = all[i];
-        auto& v = g_values[i];
-        switch (s.kind) {
-            case settings::Kind::Bool: v.f = config::GetBool(s.section, s.key, s.def != 0) ? 1.f : 0.f; break;
-            case settings::Kind::Float: v.f = config::GetFloat(s.section, s.key, s.def); break;
-            case settings::Kind::Int: v.f = static_cast<float>(config::GetInt(s.section, s.key, static_cast<int>(s.def))); break;
-            case settings::Kind::Key: {
-                auto parsed = config::ParseKey(s.defText);
-                v.text = config::KeyName(config::GetKey(s.section, s.key, parsed ? *parsed : 0));
-                break;
-            }
-            case settings::Kind::Choice: {
-                v.text = config::GetString(s.section, s.key);
-                bool valid = false;
-                for (auto* c : s.choices) valid |= _wcsicmp(c, v.text.c_str()) == 0;
-                if (!valid) v.text = s.defText;
-                break;
-            }
-            case settings::Kind::Action: break;
-        }
-    }
+    for (size_t i = 0; i < all.size(); ++i) g_values[i] = settings::Read(all[i]);
 }
 
 // A colour choice (waypoint colour, ...) gets a swatch: the colour a choice name stands for, or false if it isn't one.
@@ -111,27 +84,14 @@ void Swatch(const ImVec4& c) {
 
 void Commit(size_t i) {
     auto& s = settings::All()[i];
-    auto& v = g_values[i];
-    switch (s.kind) {
-        case settings::Kind::Bool: config::SetBool(s.section, s.key, v.f != 0); break;
-        case settings::Kind::Float: config::SetFloat(s.section, s.key, v.f); break;
-        case settings::Kind::Int: config::SetInt(s.section, s.key, static_cast<int>(v.f)); break;
-        case settings::Kind::Key:
-        case settings::Kind::Choice: config::SetString(s.section, s.key, v.text); break;
-        case settings::Kind::Action: return;  // buttons have no value
-    }
-    if (s.restart) g_restartPending = true;
-    if (s.apply) s.apply();
+    if (s.kind == settings::Kind::Action) return;  // buttons have no value
+    if (settings::Write(s, g_values[i])) g_restartPending = true;
 }
 
 void ResetToDefault(size_t i) {
     auto& s = settings::All()[i];
-    auto& v = g_values[i];
     if (s.kind == settings::Kind::Action) return;
-    if (s.kind == settings::Kind::Key || s.kind == settings::Kind::Choice)
-        v.text = s.defText;
-    else
-        v.f = s.def;
+    g_values[i] = settings::Default(s);
     Commit(i);
 }
 

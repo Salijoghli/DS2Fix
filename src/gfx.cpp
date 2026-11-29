@@ -184,6 +184,53 @@ bool SetValue(void* root, const char* path, const Value& value) {
     return reinterpret_cast<SetVariable_t>(Vtbl(root)[0x120 / 8])(root, path, &value, 0);
 }
 
+bool SetBool(void* root, const char* path, bool value) { return SetValue(root, path, Value::Bool(value)); }
+
+bool SetNull(void* root, const char* path) {
+    Value v;
+    v.type = 1;  // null
+    return SetValue(root, path, v);
+}
+
+bool Call(void* root, const std::string& path, std::initializer_list<Value> args) {
+    return Invoke(root, path.c_str(), args.size() ? args.begin() : nullptr, static_cast<unsigned>(args.size()));
+}
+
+int EnsureListRows(void* root, const std::string& parent, const char* prefix, const std::string& list, int want,
+                   int max) {
+    if (want > max) want = max;
+    auto rowPath = [&](int i) { return parent + "." + prefix + std::to_string(i); };
+    int have = 0;
+    double y = 0, yLast = 0, yPrev = 0;
+    while (have < max && GetNumber(root, (rowPath(have + 1) + "._y").c_str(), y)) {
+        yPrev = yLast;
+        yLast = y;
+        ++have;
+    }
+    if (have >= want) return 0;
+    double step = yLast - yPrev;
+    if (have < 2 || step <= 0) return -1;
+    int added = 0;
+    for (int i = have + 1; i <= want; ++i) {
+        std::string name = prefix + std::to_string(i);
+        Call(root, rowPath(have) + ".duplicateMovieClip", {Value::String(name.c_str()), Value::Number(100 + i)});
+        SetNumber(root, (rowPath(i) + "._y").c_str(), yLast + step * (i - have));
+        SetBool(root, (rowPath(i) + "._visible").c_str(), true);
+        Value clip;
+        bool ok = GetValue(root, rowPath(i).c_str(), clip) && (clip.type & 0x8F) == 10;
+        if (ok) {
+            Invoke(root, (list + ".setUpRenderer").c_str(), &clip, 1);
+            Invoke(root, (list + ".renderers.push").c_str(), &clip, 1);
+            ++added;
+        }
+        ReleaseValue(clip);
+        if (!ok) break;
+    }
+    Call(root, list + ".invalidate");
+    Call(root, list + ".validateNow");
+    return added;
+}
+
 bool SetNumber(void* root, const char* path, double value) {
     Value v = Value::Number(value);
     using SetVariable_t = bool(__fastcall*)(void*, const char*, const Value*, int);  // MovieRoot vtable slot 0x120

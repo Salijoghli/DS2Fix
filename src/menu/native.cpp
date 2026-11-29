@@ -364,47 +364,12 @@ bool Restart() {
 
 // Gives the list at least `want` row clips (up to kMaxRows) by duplicating the last one.
 void EnsureRows(void* root, int want) {
-    if (want > kMaxRows) want = kMaxRows;
-    char path[96];
-    auto rowY = [&](int i, double& y) {
-        std::snprintf(path, sizeof path, "_root.m_PageMC.m_Renderer%d._y", i);
-        return gfx::GetNumber(root, path, y);
-    };
-    int have = 0;
-    double y = 0, yLast = 0, yPrev = 0;
-    while (have < kMaxRows && rowY(have + 1, y)) {
-        yPrev = yLast;
-        yLast = y;
-        ++have;
-    }
-    if (have >= want) return;
-    double step = yLast - yPrev;
-    if (have < 2 || step <= 0) {
-        logger::Info("Native menu: pause menu rows not found ({}), the list will scroll", have);
+    int added = gfx::EnsureListRows(root, "_root.m_PageMC", "m_Renderer", "_root.m_PageMC.m_List", want, kMaxRows);
+    if (added < 0) {
+        logger::Info("Native menu: pause menu rows not found, the list will scroll");
         return;
     }
-    char dup[96];
-    std::snprintf(dup, sizeof dup, "_root.m_PageMC.m_Renderer%d.duplicateMovieClip", have);
-    int added = 0;
-    for (int i = have + 1; i <= want; ++i) {
-        char name[32];
-        std::snprintf(name, sizeof name, "m_Renderer%d", i);
-        Call(root, dup, {gfx::Value::String(name), gfx::Value::Number(100 + i)});
-        std::snprintf(path, sizeof path, "_root.m_PageMC.m_Renderer%d._y", i);
-        gfx::SetNumber(root, path, yLast + step * (i - have));
-        gfx::Value clip;
-        std::snprintf(path, sizeof path, "_root.m_PageMC.m_Renderer%d", i);
-        bool ok = gfx::GetValue(root, path, clip) && (clip.type & 0x8F) == 10;
-        if (ok) {
-            gfx::Invoke(root, "_root.m_PageMC.m_List.setUpRenderer", &clip, 1);
-            gfx::Invoke(root, "_root.m_PageMC.m_List.renderers.push", &clip, 1);
-            ++added;
-        }
-        gfx::ReleaseValue(clip);
-        if (!ok) break;
-    }
-    Call(root, "_root.m_PageMC.m_List.invalidate", {});
-    Call(root, "_root.m_PageMC.m_List.validateNow", {});
+    if (added == 0) return;
     double total = 0;
     gfx::GetNumber(root, "_root.m_PageMC.m_List.renderers.length", total);
     logger::Info("Native menu: added {} pause menu row(s), list has {} rows", added, total);

@@ -3,6 +3,7 @@
 // functions) and one on the game's ExternalInterface handler (ActionScript calling the game), with filters other
 // modules can register, plus helpers to call into a movie ourselves.
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 
 namespace gfx {
@@ -59,4 +60,15 @@ bool SetNumber(void* root, const char* path, double value);               // set
 bool GetValue(void* root, const char* path, Value& out);
 void ReleaseValue(Value& v);
 bool SetValue(void* root, const char* path, const Value& value);  // sets a variable to any value
+bool SetBool(void* root, const char* path, bool value);
+bool SetNull(void* root, const char* path);
+// Calls an ActionScript function with no arguments, or with the given ones.
+bool Call(void* root, const std::string& path, std::initializer_list<Value> args = {});
+
+// Gives a CLIK list at least `want` renderer clips (at most `max`) by duplicating its last renderer one row lower and
+// registering the copy with the list (setUpRenderer + renderers.push), then redraws the list. `parent` is the path
+// of the clip holding the renderers <prefix>1..N, `list` the list's path. Returns how many renderers were added, or
+// -1 if fewer than two were found (no row step to copy: the list scrolls instead).
+int EnsureListRows(void* root, const std::string& parent, const char* prefix, const std::string& list, int want,
+                   int max);
 }  // namespace gfx
