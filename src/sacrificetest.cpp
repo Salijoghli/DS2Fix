@@ -9,6 +9,8 @@
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/sacrifice.h"
+#include "fixes/sacrificescript.h"
+#include "sacrificelogic.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -17,6 +19,7 @@
 namespace sacrificetest {
 namespace {
 namespace sac = fixes::sacrifice;
+namespace scr = fixes::sacrificescript;
 
 using GetPlayer_t = void*(__fastcall*)(void*);
 using GetInventory_t = void**(__fastcall*)(void*, void**);
@@ -110,21 +113,26 @@ void Run() {
         return Finish("SKIP", withAbility ? "only abilities that can't carry over in the inventory (reasons above)"
                                           : "no weapon with a special ability in the inventory");
 
-    // The possessed weapon with the fewest abilities, and a source ability it lacks.
+    // The possessed weapon with the fewest abilities; one data ability and one script ability it lacks.
     void* p = possessed[0];
     for (void* q : possessed)
         if (sac::Abilities(q).size() < sac::Abilities(p).size()) p = q;
     auto before = sac::Abilities(p);
-    const Src* src = nullptr;
-    for (auto& s : sources)
-        if (!HasKey(before, s.ab.key)) {
-            src = &s;
-            break;
+    const Src* data = nullptr;
+    const Src* script = nullptr;
+    for (auto& s : sources) {
+        if (HasKey(before, s.ab.key)) continue;
+        if (s.ab.script) {
+            // Fate (Guillotine) first: its onEquip adds a buff item to the inventory, an effect the check can see.
+            if (!script || sacrificelogic::AbilityName(s.ab.key.c_str()) == "Fate") script = &s;
+        } else if (!data) {
+            data = &s;
         }
-    if (!src) return Finish("SKIP", "the possessed weapon already has every carry-over ability in the inventory");
-    std::string note = sac::NoteFor(p, src->item);
-    logger::Info("SacrificeTest: {} -> {}: panel note \"{}\"", sac::ClassName(src->item), sac::ClassName(p), note);
+    }
+    if (!data && !script) return Finish("SKIP", "the possessed weapon already has every carry-over ability in the inventory");
     if (before.size() >= 4) {
+        const Src* src = data ? data : script;
+        logger::Info("SacrificeTest: panel note \"{}\"", sac::NoteFor(p, src->item));
         void* copy = sac::SacrificeAbility(p, src->ab, true);
         if (copy) {
             sac::RemoveCopiedAbility(p, copy);
@@ -134,36 +142,72 @@ void Run() {
                               "the note says so");
     }
 
-    int mods = sac::ModifierCount(p);
-    std::string fails;
-    auto check = [&](bool ok, const char* what) {
+    std::string fails, done;
+    auto check = [&](bool ok, const std::string& what) {
         logger::Info("SacrificeTest:   {} {}", ok ? "ok  " : "FAIL", what);
-        if (!ok) fails += (fails.empty() ? "" : "; ") + std::string(what);
+        if (!ok) fails += (fails.empty() ? "" : "; ") + what;
     };
-    check(note.find('%') != std::string::npos, "note shows the chance");
-    void* copy = sac::SacrificeAbility(p, src->ab, true);
-    check(copy != nullptr, "ability copied with the roll forced to win");
-    if (copy) {
+    auto countClass = [&](const char* cls) {
+        int c = 0, m = CollectRaw(items, 2048);
+        for (int i = 0; i < m; ++i) c += sac::ClassName(items[i]) == cls;
+        return c;
+    };
+    // One round: forced copy, checks, (script: run its source script and stop it again), copy removed.
+    auto round = [&](const Src& src) {
+        std::string label = sac::AbilityLabel(src.ab.key);
+        logger::Info("SacrificeTest: --- {} from {} to {} ({} ability)", label, sac::ClassName(src.item),
+                     sac::ClassName(p), src.ab.script ? "script" : "data");
+        done += (done.empty() ? "" : ", ") + label;
+        std::string note = sac::NoteFor(p, src.item);
+        logger::Info("SacrificeTest: panel note \"{}\"", note);
+        check(note.find('%') != std::string::npos, label + ": note shows the chance");
+        int mods = sac::ModifierCount(p);
+        size_t abilities = sac::Abilities(p).size();
+        void* copy = sac::SacrificeAbility(p, src.ab, true);
+        check(copy != nullptr, label + ": copied with the roll forced to win");
+        if (!copy) return;
         auto after = sac::Abilities(p);
-        check(sac::ModifierCount(p) == mods + 1, "the weapon has one more modifier");
-        check(HasKey(after, src->ab.key) && after.size() == before.size() + 1, "the ability is listed on the weapon");
-        check(sac::CopyOwner(copy) == p, "the copy is attached to the weapon");
-        check(sac::AttributeCount(copy) == sac::AttributeCount(src->ab.modifier) &&
-                  sac::EffectCount(copy) == sac::EffectCount(src->ab.modifier),
-              "the copy has the source's attribute and combat effect modifiers");
-        std::string again = sac::NoteFor(p, src->item);
-        logger::Info("SacrificeTest: note afterwards \"{}\"", again);
-        check(again.find("already has") != std::string::npos, "the note then says the weapon already has it");
-        check(sac::SacrificeAbility(p, src->ab, true) == nullptr, "a second copy of the same ability is refused");
+        check(sac::ModifierCount(p) == mods + 1, label + ": the weapon has one more modifier");
+        check(HasKey(after, src.ab.key) && after.size() == abilities + 1, label + ": listed on the weapon");
+        check(sac::CopyOwner(copy) == p, label + ": the copy is attached to the weapon");
+        check(sac::AttributeCount(copy) == sac::AttributeCount(src.ab.modifier) &&
+                  sac::EffectCount(copy) == sac::EffectCount(src.ab.modifier),
+              label + ": same attribute and combat effect modifiers as the source");
+        check(sac::NoteFor(p, src.item).find("already has") != std::string::npos,
+              label + ": the note then says the weapon already has it");
+        check(sac::SacrificeAbility(p, src.ab, true) == nullptr, label + ": a second copy is refused");
+        if (src.ab.script) {
+            std::string cls = scr::ClassFor(p, src.ab.key);
+            check(!cls.empty(), label + ": script class " + (cls.empty() ? "?" : cls));
+            const char* buff = "items/enhancement_guillotine_buff";
+            bool fate = cls == "weapons/weapon_scythe_guillotine";
+            int buffsBefore = fate ? countClass(buff) : 0;
+            void* standIn = cls.empty() ? nullptr : scr::Arm(p, cls.c_str());
+            check(standIn != nullptr, label + ": its script started (stand-in attached, onEquip raised)");
+            if (standIn) {
+                void* owner = scr::Owner(standIn);
+                check(owner && owner == scr::Owner(p), label + ": the script's getOwner() is the weapon's owner");
+                if (fate) check(countClass(buff) == buffsBefore + 1, label + ": onEquip added the Guillotine buff item");
+                check(scr::Disarm(standIn), label + ": script stopped (onUnequip, detach)");
+                if (fate) check(countClass(buff) == buffsBefore, label + ": onUnequip removed the buff item again");
+            }
+            if (!fate)
+                logger::Info("SacrificeTest: {}: the effect itself needs a hit / kill with the weapon equipped (see the "
+                             "\"script running\" log line); Fate's buff is the effect this check can see",
+                             label);
+        }
         bool removed = sac::RemoveCopiedAbility(p, copy);
-        check(removed && sac::ModifierCount(p) == mods && sac::Abilities(p).size() == before.size(),
-              "the copy is taken off again (weapon restored)");
-    }
-    logger::Info("SacrificeTest: source modifier: {} attribute(s), {} combat effect(s)",
-                 sac::AttributeCount(src->ab.modifier), sac::EffectCount(src->ab.modifier));
+        check(removed && sac::ModifierCount(p) == mods && sac::Abilities(p).size() == abilities,
+              label + ": taken off again (weapon restored)");
+    };
+    if (data) round(*data);
+    else logger::Write("SacrificeTest: no data ability to check (none in the inventory the weapon lacks)");
+    if (script) round(*script);
+    else logger::Write("SacrificeTest: no script ability to check (bring Goldbringer, Guillotine, Executioner's Hooks, "
+                       "... for that part)");
     Finish(fails.empty() ? "PASS" : "FAIL",
-           sac::AbilityLabel(src->ab.key) + " from " + sac::ClassName(src->item) + " to " + sac::ClassName(p) +
-               (fails.empty() ? "" : ": " + fails));
+           done + " to " + sac::ClassName(p) + (fails.empty() ? "" : ": " + fails) +
+               (script ? "" : " (script abilities not checked)"));
 }
 
 void OnTick() {
