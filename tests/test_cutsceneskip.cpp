@@ -65,3 +65,16 @@ TEST_CASE("CutsceneSkip: only noise and shake tracks are muted") {
         }
     }
 }
+
+TEST_CASE("CutsceneSkip: scenes with timed script steps wait for them") {
+    // The Lich intro: summons until 9.3 s, last move state 11.5 s of 12 s: no skip.
+    float lich = SkipFrom("Z2_MD3_Rm04_Combat_Cine");
+    CHECK(lich > 11.5f);
+    CHECK_FALSE(SkipPossible(lich, 12.0f));
+    CHECK(SkipFrom("z2_md3_rm04_combat_cine") == lich);  // names compare without case
+    // The bridge reveal has no timed steps: skippable at once.
+    CHECK(SkipFrom("Z2_MD1_Rm09_cinematic_03") == 0.0f);
+    CHECK(SkipPossible(0.0f, 4.0f));
+    CHECK(SkipPossible(3.0f, 10.0f));
+    CHECK_FALSE(SkipPossible(9.5f, 10.0f));
+}
