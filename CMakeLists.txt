@@ -132,6 +132,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_smoothmove.cpp
         tests/test_sacrifice.cpp
         tests/test_inventory.cpp
+        tests/test_scaling.cpp
         tests/stubs.cpp
         src/settings.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)
