@@ -614,6 +614,22 @@ const char* StatusBoots() { return Status(al::kBoots); }
 const char* StatusPrimary() { return Status(al::kPrimary); }
 const char* StatusSecondary() { return Status(al::kSecondary); }
 
+int EquippedLook(int slot) { return slot >= 0 && slot < al::kSlotCount ? g_equippedLook[slot].load() : -1; }
+
+int ItemSlot(void* item, int& ownLook) {
+    ownLook = -1;
+    if (!g_ready || !item) return -1;
+    void* player = Player();
+    if (!player) return -1;
+    int found = -1;
+    ForEachArmor(player, [&](void* it, void* desc, int s) {
+        if (it != item || found >= 0) return;
+        found = s;
+        ownLook = al::LookByVisual(s, At<uint64_t>(desc, kDescVisual));
+    });
+    return found;
+}
+
 int Wanted(int slot) { return slot >= 0 && slot < al::kSlotCount ? g_want[slot].load() : -1; }
 
 bool Inspect(int slot, SlotState& out) {

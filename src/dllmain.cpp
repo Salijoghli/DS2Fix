@@ -22,6 +22,7 @@
 #include "menu/menu.h"
 #include "menu/native.h"
 #include "fixes/appearance.h"
+#include "fixes/appearancemenu.h"
 #include "fixes/arena.h"
 #include "fixes/randomizer.h"
 #include "fixes/background.h"
@@ -103,6 +104,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::sacrifice::Install();  // after itemhelp: its details hook and window tracking feed the panel note
     fixes::sacrificescript::Install();  // after sacrifice: runs carried-over script abilities
     fixes::appearance::Install();
+    fixes::appearancemenu::Install();  // after itemhelp and appearance
     gfxtest::Install(g_dir);  // after postfx: its capture must see the film grain; nothing without the flag file
     bgtest::Install(g_dir);   // background-running test probe; nothing without the flag file
     horsetest::Install(g_dir);  // horse / Redemption test; nothing without the flag file

@@ -12,6 +12,7 @@
 #include "appearancelist.h"
 #include "config.h"
 #include "fixes/appearance.h"
+#include "fixes/appearancemenu.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "log.h"
@@ -118,7 +119,12 @@ void Go(Step s, double now) {
 }
 
 // The ini's own value for the slot counts again (the test's override dropped).
+// Armor round: through the inventory popup's preview (appearancemenu), weapon round: a plain override.
 void DropOverride() {
+    if (g_round == 0) {
+        fixes::appearancemenu::CancelPreview();
+        return;
+    }
     config::ClearOverride(L"Appearance", al::kSlots[g_slot].key);
     ap::Reload();
 }
@@ -209,12 +215,15 @@ void OnTick() {
         case Step::Shot1:
             if (now - g_t < kShotWait) return;
             if (g_haveAttrs) g_haveAttrs = ReadAttrs(g_attrB);  // second snapshot: ids that change by themselves
-            {
+            if (g_round == 0) {  // the inventory popup's "Preview look" path (in memory only)
+                fixes::appearancemenu::PreviewFor(g_slot, g_look);
+            } else {
                 std::wstring label = al::kLooks[g_look].label;
                 config::SetOverride(L"Appearance", al::kSlots[g_slot].key, label);  // memory only, never written
                 ap::Reload();
             }
-            logger::Info("AppearanceTest: override set (in memory): {} = {}", al::kSlots[g_slot].label, LookName(g_look));
+            logger::Info("AppearanceTest: override set (in memory{}): {} = {}", g_round == 0 ? ", as the inventory preview" : "",
+                         al::kSlots[g_slot].label, LookName(g_look));
             Go(Step::WaitApplied, now);
             return;
         case Step::WaitApplied: {
