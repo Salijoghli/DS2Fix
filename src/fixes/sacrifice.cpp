@@ -677,7 +677,9 @@ void Install() {
     Reload();
     uintptr_t create = memory::Resolve(patches::kModifierCreate);
     uintptr_t levelUp = memory::Resolve(patches::kPossessedLevelUp);
-    uintptr_t entry = memory::Resolve(patches::kItemListEntry);
+    // Not kItemListEntry + kItemListEntryCStrCall: itemhelp has inline-hooked that builder by now, so its pattern no
+    // longer matches (that was why this lookup failed in game).
+    uintptr_t cstrCall = memory::Resolve(patches::kSacrificeCStrCall);
     if (create) {
         g_alloc = reinterpret_cast<Alloc_t>(CallTarget(create + 0x42));
         g_modCtor = reinterpret_cast<Ctor_t>(CallTarget(create + 0x57));
@@ -690,14 +692,24 @@ void Install() {
         g_getComponent = reinterpret_cast<ItemFn_t>(CallTarget(levelUp + 0xE7));
         g_refresh = reinterpret_cast<ItemFn_t>(CallTarget(levelUp + 0x3DC));
     }
-    if (entry) g_cstr = reinterpret_cast<CStr_t>(CallTarget(entry + patches::kItemListEntryCStrCall));
+    g_cstr = reinterpret_cast<CStr_t>(CallTarget(cstrCall));
     g_localize = reinterpret_cast<Localize_t>(memory::Resolve(patches::kLocalize));
     if (!Ready()) {
-        logger::Info("Sacrifice: game functions not found (alloc {} ctor {} assign {} push {} component {} refresh {} "
-                     "cstr {} vtables {}/{}), NOT applied",
-                     g_alloc != nullptr, g_modCtor != nullptr, g_assign != nullptr, g_push != nullptr,
-                     g_getComponent != nullptr, g_refresh != nullptr, g_cstr != nullptr, g_modVtbl != nullptr,
-                     g_attrVtbl != nullptr);
+        // Name each failing lookup with the pattern it comes from.
+        std::string missing;
+        auto need = [&](const void* p, const char* what) {
+            if (!p) missing += (missing.empty() ? "" : ", ") + std::string(what);
+        };
+        need(reinterpret_cast<void*>(g_alloc), "allocator (sacrifice.modifierCreate +0x42)");
+        need(reinterpret_cast<void*>(g_modCtor), "ItemModifier constructor (sacrifice.modifierCreate +0x57)");
+        need(reinterpret_cast<void*>(g_assign), "name handle assign (sacrifice.modifierCreate +0x8C)");
+        need(g_attrVtbl, "AttributeModifier vtable (sacrifice.modifierCreate +0xD8)");
+        need(reinterpret_cast<void*>(g_push), "vector push_back (sacrifice.modifierCreate +0x16A)");
+        need(g_modVtbl, "ItemModifier vtable (constructor +0x10)");
+        need(reinterpret_cast<void*>(g_getComponent), "getPossessedItemComponent (sacrifice.possessedLevelUp +0xE7)");
+        need(reinterpret_cast<void*>(g_refresh), "item refresh (sacrifice.possessedLevelUp +0x3DC)");
+        need(reinterpret_cast<void*>(g_cstr), "name handle -> string (sacrifice.cstrCall)");
+        logger::Info("Sacrifice: NOT applied; game function lookups failed: {}", missing);
         return;
     }
     if (uintptr_t feed = memory::Resolve(patches::kFeedItems))
