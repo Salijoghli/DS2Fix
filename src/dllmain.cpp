@@ -35,6 +35,7 @@
 #include "fixes/postfx.h"
 #include "fixes/radialmenu.h"
 #include "fixes/sacrifice.h"
+#include "fixes/savebackup.h"
 #include "fixes/sacrificescript.h"
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
@@ -118,6 +119,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         menu::InstallEarly();              // overlay draws at Present
         fixes::postfx::InstallEarly();     // CreateTexture listener: finds the engine's depth buffer
         fixes::introvideos::InstallEarly();
+        fixes::savebackup::Install();      // file imports: copies a save slot before the game overwrites it
         // Data only (no hook), before the game starts its sound engine.
         fixes::audio::InstallEarly();
 
