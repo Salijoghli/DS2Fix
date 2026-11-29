@@ -43,6 +43,16 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   keyboard input map's GetMoveStick (0x14016B66C) for the player controller's read only; easing in src/smoothmove.h
   (unit tested). Game options have no such switch. In-game check: DS2Fix_movetest flag file (see src/movetest.h;
   flat open ground, keyboard as active input).
+- [ ] Skip unskippable in-game cutscenes: the short scripted scenes tied to gameplay (camera pans to a door
+  opening, Karn walking, boss intros/phase scenes, ...) that the game gives no skip for. A key that ends the scene
+  and returns to gameplay, keeping whatever the scene's script sets at its end (doors open, flags, positions), so
+  nothing breaks. Research: how these run (scripted cinematic camera / sequence objects; FOV log shows "cinematic
+  camera"), and whether jumping to the sequence end is safe. (2026-11-28)
+  Built on work/skip-cutscene: [CutsceneSkip] Enabled / Key (Space). Main DSCinematic scenes without the game's
+  Skippable flag (451 of 641 in worlds.bin) get the game's own skip prompt plus the key; a skip fast-forwards the
+  sequence to its end (all VisScript events fire; sound / VO / rumble / shake muted), stops it on the game's skip path
+  and then reports a normal finish, so the CinematicModule fires onCinematicComplete. In-game check:
+  DS2Fix_cutscenetest flag file (see src/cutscenetest.h).
 
 ## Before 1.0
 - [ ] Bug: aiming Redemption from the horse, the pistol sometimes doesn't shoot (user, 2026-11-28). Check whether
@@ -72,11 +82,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   (2026-11-28)
 - [ ] Cheat: unlimited ammo for Redemption (the pistol): no ammo use / no overheat. Cheats tab, under Enable cheats.
   HUD pips: _root.gunPipsContainer / GunPips_SetAmmo in hudcanvas; find the game-side ammo counter. (2026-11-28)
-- [ ] Skip unskippable in-game cutscenes: the short scripted scenes tied to gameplay (camera pans to a door
-  opening, Karn walking, boss intros/phase scenes, ...) that the game gives no skip for. A key that ends the scene
-  and returns to gameplay, keeping whatever the scene's script sets at its end (doors open, flags, positions), so
-  nothing breaks. Research: how these run (scripted cinematic camera / sequence objects; FOV log shows "cinematic
-  camera"), and whether jumping to the sequence end is safe. (2026-11-28)
 - [ ] Enemy randomizer: regular enemies only, never bosses, no loot randomizing. (2026-11-27)
 - [ ] Skin changing (armor appearance / transmog). (2026-11-27)
 - [ ] Inventory expansion (more slots). (2026-11-27) User noted the grid already pages / scrolls to more items
