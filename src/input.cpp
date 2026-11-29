@@ -240,6 +240,18 @@ bool Send(const INPUT& in) {
     return SendInput(1, &copy, sizeof(INPUT)) == 1;
 }
 
+bool SendAltTab() {
+    INPUT in[4] = {};
+    const WORD keys[4] = {VK_MENU, VK_TAB, VK_TAB, VK_MENU};
+    for (int i = 0; i < 4; ++i) {
+        in[i].type = INPUT_KEYBOARD;
+        in[i].ki.wVk = keys[i];
+        in[i].ki.wScan = static_cast<WORD>(MapVirtualKeyW(keys[i], MAPVK_VK_TO_VSC));
+        in[i].ki.dwFlags = i >= 2 ? KEYEVENTF_KEYUP : 0;
+    }
+    return SendInput(4, in, sizeof(INPUT)) == 4;
+}
+
 DWORD ReadPad(DWORD user, XINPUT_STATE* state) {
     static XInputGetState_t getState = [] {  // the real one, also if the import hook failed
         if (g_XInputGetState) return g_XInputGetState;

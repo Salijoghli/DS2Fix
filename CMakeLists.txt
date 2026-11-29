@@ -60,6 +60,7 @@ add_library(DS2Fix SHARED
     src/fixes/gamestate.cpp
     src/fixes/gametiming.cpp
     src/fixes/background.cpp
+    src/fixes/cursor.cpp
     src/fixes/borderless.cpp
     src/fixes/introvideos.cpp
     src/fixes/fov.cpp
@@ -103,6 +104,7 @@ add_library(DS2Fix SHARED
     src/randomizertest.cpp
     src/scalingtest.cpp
     src/appearancetest.cpp
+    src/cursortest.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")
@@ -130,6 +132,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_projmath.cpp
         tests/test_textscroll.cpp
         tests/test_navprompts.cpp
+        tests/test_cursor.cpp
         tests/test_gearlist.cpp
         tests/test_foundry.cpp
         tests/test_arena.cpp
