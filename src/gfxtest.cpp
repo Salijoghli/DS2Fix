@@ -61,6 +61,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -88,7 +89,8 @@ namespace gfxtest {
 namespace {
 using namespace gfxmetrics;
 
-constexpr double kStartGameplaySec = 6.0;  // in gameplay this long before starting (streaming, camera settling)
+constexpr double kStartGameplaySec = 6.0;
+double g_startDelay = 0;  // flag file "delay=<s>": extra gameplay seconds before starting (combined sessions)  // in gameplay this long before starting (streaming, camera settling)
 constexpr double kSettleSec = 0.7;         // after a change, before capturing
 constexpr double kFpsSettleSec = 1.0;
 constexpr double kFpsMeasureSec = 3.0;
@@ -1922,7 +1924,7 @@ void Tick(IDirect3DDevice9* dev) {
     g_lastPresent = now;
 
     if (g_phase == Phase::WaitGameplay) {
-        if (g_gameplay.Update(fixes::gamestate::InGameplay(), now, 60, kStartGameplaySec)) {
+        if (g_gameplay.Update(fixes::gamestate::InGameplay(), now, 60, kStartGameplaySec + g_startDelay)) {
             Start();
             g_phase = Phase::Still;
             g_stillStart = now;
@@ -2481,6 +2483,10 @@ void Install(const std::wstring& gameDir) {
         size_t n = std::fread(buf, 1, sizeof buf - 1, f);
         buf[n] = 0;
         std::fclose(f);
+    }
+    if (const char* s = std::strstr(buf, "delay=")) {
+        double d = std::atof(s + 6);
+        if (d >= 0 && d <= 1200) g_startDelay = d;
     }
     g_cascadesOnly = std::strstr(buf, "cascades") != nullptr;
     g_cascadeFov1 = g_cascadesOnly && std::strstr(buf, "fov1") != nullptr;

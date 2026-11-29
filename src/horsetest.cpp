@@ -11,6 +11,7 @@
 #include <windows.h>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "fixes/framelimiter.h"
@@ -101,6 +102,7 @@ enum class Step { WaitGameplay, Mount, WaitMounted, Settle, Wheel, WaitAmmo, Fir
 Step g_step = Step::WaitGameplay;
 double g_t = 0;  // time the current step (or its current action) started
 timing::Sustain g_steady;
+double g_delay = 0;  // flag file "delay=<s>": extra gameplay seconds before starting (combined sessions)
 int g_mountKey = 0;
 int g_i = 0;  // index within the step
 bool g_down = false;
@@ -151,7 +153,7 @@ void OnTick() {
     }
     switch (g_step) {
         case Step::WaitGameplay:
-            if (!g_steady.Update(fixes::gamestate::InGameplay() && gs::Owner(), now, 30, 2.0)) return;
+            if (!g_steady.Update(fixes::gamestate::InGameplay() && gs::Owner(), now, 30, 2.0 + g_delay)) return;
             if (!g_ownerChecked) {
                 g_ownerChecked = true;
                 logger::Info("HorseTest: gear owner {} the player", gs::Owner() == Player() ? "is" : "is NOT");
@@ -283,6 +285,10 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
+    if (const char* s = std::strstr(buf, "delay=")) {
+        double d = std::atof(s + 6);
+        if (d >= 0 && d <= 1200) g_delay = d;
+    }
     if (const char* s = std::strstr(buf, "shots=")) {
         int n = std::atoi(s + 6);
         if (n >= 1 && n <= 5) g_shots = n;
