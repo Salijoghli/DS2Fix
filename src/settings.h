@@ -28,6 +28,8 @@ struct Setting {
     // shown once above a run of such rows. The value itself is kept.
     bool (*enabled)() = nullptr;
     const char* disabledHint = nullptr;
+    // Optional, Action only: a short state shown next to the button (empty = nothing shown).
+    const char* (*status)() = nullptr;
 };
 
 const std::vector<Setting>& All();

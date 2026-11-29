@@ -226,6 +226,13 @@ void DrawSetting(size_t i) {
         ImGui::TextDisabled("(restart)");
     }
     if (s.help && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", s.help);
+    if (s.status) {
+        const char* st = s.status();
+        if (st && *st) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", st);
+        }
+    }
     if (changed) Commit(i);
     ImGui::PopID();
 }
