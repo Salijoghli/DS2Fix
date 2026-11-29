@@ -19,6 +19,7 @@
 #include "menu/menu.h"
 #include "menu/native.h"
 #include "fixes/arena.h"
+#include "fixes/randomizer.h"
 #include "fixes/background.h"
 #include "fixes/borderless.h"
 #include "fixes/camera.h"
@@ -90,6 +91,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::arena::Install();
     fixes::inventory::Install();
     fixes::cutsceneskip::Install();
+    fixes::randomizer::Install();  // after arena: shares its encounter spawn step hook
     fixes::itemhelp::Install();
     fixes::sacrifice::Install();  // after itemhelp: its details hook and window tracking feed the panel note
     gfxtest::Install(g_dir);  // after postfx: its capture must see the film grain; nothing without the flag file
