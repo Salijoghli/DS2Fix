@@ -81,6 +81,10 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Cheat: unlimited ammo for Redemption (the pistol): no ammo use / no overheat. Cheats tab, under Enable cheats.
   HUD pips: _root.gunPipsContainer / GunPips_SetAmmo in hudcanvas; find the game-side ammo counter. (2026-11-28)
 - [ ] Skin changing (armor appearance / transmog). (2026-11-27)
+  Built on work/skins: armor (shoulders, chest, gloves, boots) and weapons (primary, secondary; looks of the same
+  weapon class only), [Appearance] in DS2Fix.ini, Interface > Appearance. Swaps the description's Visual name at the
+  item's stream request and createVisual (src/fixes/appearance.cpp). Waiting for the in-game check:
+  tools/appearancetest.ps1 (flag file DS2Fix_appearancetest, one armor and one weapon round).
 - [ ] Enemy level scaling: earlier areas scale to the player's level; design open (loot, bosses, XP, setting).
   (2026-11-27)
   Built on work/level-scaling: [LevelScaling] Enabled (off) / Mode Match|Below / LevelsBelow / Bosses (off), General >

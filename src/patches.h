@@ -915,9 +915,9 @@ inline constexpr PatchSpec kPossessedLevelUp{
 // list entry builder is inline-hooked by itemhelp before sacrifice installs, so kItemListEntry no longer matches then.
 inline constexpr PatchSpec kSacrificeCStrCall{
     "sacrifice.cstrCall", "48 8B 45 90 42 8B 1C 38 89 5C 24 64 E8 ?? ?? ?? ?? 48 8B C8 8B D3 E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ??", 0x1E, 0x19B0BE, 0};
-// Appearance (armor look override, src/fixes/appearance.cpp). Armor pieces are EquippableItems; equipping one streams
-// its visual (the description's Visual name, desc+0x10) and merges the visual's meshes into Death's skin mesh in the
-// slot's merge slot (desc+0x318).
+// Appearance (armor and weapon look override, src/fixes/appearance.cpp). Armor pieces and weapons are EquippableItems;
+// equipping one streams its visual (the description's Visual name, desc+0x10) and merges the visual's meshes into
+// Death's skin mesh in the slot's merge slot (desc+0x318; armor) or attaches the visual to Death (weapons).
 // EquippableItem::createVisual (vtable slot 0xC0, 0x1406718C4) `(item, node)`: once the item's stream request is done
 // (state [item+0x370] == 2) and it has no visual yet ([item+0xE8] == 0), creates its visual by the description's
 // Visual name: getDesc(item) (call at +0x4D, 0x14051E4D4: the cached description [item+0x168]), the visual manager
