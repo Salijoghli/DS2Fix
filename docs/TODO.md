@@ -121,6 +121,12 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   found in level data and lowered; collect more cases first. (2026-11-28)
 
 ## Done (recent)
+- [x] Evening feedback round (2026-11-29), verified in session 9: title menu moved up (6 rows), Restart = 2nd pause row,
+  Mod Settings scroll indicator (102/102 settings), inventory fixed 42 (no setting), smooth move fixed 480 deg/s (no
+  setting), aerial camera hold through the whole combo, cutscene Esc no longer pauses, nav-bar prompts on the world map,
+  mouse pointer after F2 / Alt+Tab, appearance preview in the inventory popup (armor + weapons), live camera editor.
+  Still unverified by automation: inventory grid scroll past 21 (probe could not switch category), jump hold above
+  95 units (probe never got that high), camera editor outdoors (meadow spot against a wall).
 - [x] Unlimited horse stamina confirmed by the user in game. (2026-11-29)
 - [x] Jump-attack camera setting, armor and weapon looks, unlimited pistol ammo: verified by automated in-game checks
   (session 8, 2026-11-29).

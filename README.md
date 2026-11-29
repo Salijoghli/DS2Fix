@@ -29,6 +29,31 @@ Changes are saved to `DS2Fix.ini` immediately and most apply right away; setting
 time the game starts. You can also edit `DS2Fix.ini` with a text editor while the game is closed; each setting is
 explained there.
 
+### The camera editor
+
+Camera settings are hard to judge from a list of sliders, so they can be tuned while you watch the game. Choose
+**Camera editor** at the top of **Controls > Camera** (Mod Settings page or F2 menu), or set a key for it
+(`[Camera] EditorKey`, none by default). The menus close, the game is back on screen with Death in view and the HUD
+hidden, and a small panel in a corner lists the field of view, camera distance, height, side offset, aim camera
+strength and camera shake. Every change shows at once:
+
+| Key | Pad | |
+|---|---|---|
+| Up / Down (W / S) | D-pad up / down | pick a value |
+| Left / Right (A / D), mouse wheel | D-pad left / right | change it; with **Shift** (RB) in steps of 5 |
+| R / Shift + R | X | reset the value / every value to the default |
+| right mouse drag, C | right stick, LB | look at Death from other sides (a preview, not saved) / centre again |
+| H | Y | show or hide the HUD (to see what it covers) |
+| F | Back | freeze or run the world, for a still shot |
+| Tab | | move the panel to the next corner |
+| **Enter** | A | save: writes the values to `DS2Fix.ini` |
+| **Esc** | B | cancel: puts back the values the editor opened with; `DS2Fix.ini` is not touched |
+
+While the panel is up the game gets no input (Death stands still; enemies keep moving unless the world is frozen).
+Aim camera strength shows only while aiming and shake only on a hit or landing, so those two are best set roughly
+here and checked in play. If freezing the world also stops the camera's own distance update, the panel says so next to
+the distance. A loading screen, a cutscene or dialogue closes the editor and puts the values back.
+
 ## Fixes
 
 | Fix | Status | What it does |
@@ -41,7 +66,7 @@ explained there.
 | Stable lighting | Working (automated test) | The game dims lights depending on where the camera points, with sudden jumps, so whole areas (cliffs, walls) switch between lit and dark when you turn the camera. This keeps every light at full brightness so the lighting stays put. `[Lighting]` |
 | Shadow resolution | Working (automated test) | Sets the size of the game's real-time shadow maps instead of leaving it to the Shadow quality option: 4096 by default (the game's own best), 8192 for sharper shadow edges on cards with 8 GB or more video memory. Shadows baked into the levels don't change. Needs a game restart. `[Shadows]` |
 | Field of view | Working | Widens the cramped gameplay camera. Cutscenes keep their framing. Sun shadows reach the whole wider view (the game fits them for its own narrower one). `[FOV]` |
-| Camera options | Working | In the F2 menu under **Controls > Camera**, next to the field of view. **Distance**: how far behind Death the camera follows (on foot, combat, climbing, wall-running; 0.6 to 2.0, it still pulls in at walls). **Height** and **side offset** (over the shoulder). **Auto-centering**: the game's own Camera Autocenter option (Options > Game) now also covers the wall-climbing camera, which ignored it. **Aim camera**: turn off, or weaken (0-100%), the zoom and shift over the shoulder when aiming Redemption, Deathgrip and so on. **Camera shake** strength (0-100%) for hits, landings, explosions and bosses. **Camera follows aerial attacks**: turn off to keep the camera at the take-off height during air combos and jump attacks, however high they go, instead of riding up and down with Death; it still follows a fall below that height and eases back after landing. Defaults are the game's own behaviour; cutscenes and dialogue cameras are never changed. `[Camera]` |
+| Camera options | Working | In the F2 menu under **Controls > Camera**, next to the field of view. **Distance**: how far behind Death the camera follows (on foot, combat, climbing, wall-running; 0.6 to 2.0, it still pulls in at walls). **Height** and **side offset** (over the shoulder). **Auto-centering**: the game's own Camera Autocenter option (Options > Game) now also covers the wall-climbing camera, which ignored it. **Aim camera**: turn off, or weaken (0-100%), the zoom and shift over the shoulder when aiming Redemption, Deathgrip and so on. **Camera shake** strength (0-100%) for hits, landings, explosions and bosses. **Camera follows aerial attacks**: turn off to keep the camera at the take-off height during air combos and jump attacks, however high they go, instead of riding up and down with Death; it still follows a fall below that height and eases back after landing. Defaults are the game's own behaviour; cutscenes and dialogue cameras are never changed. **Camera editor**: tune these while you watch the game instead of in a menu (see [The camera editor](#the-camera-editor)). `[Camera]` |
 | HUD | Working (partly verified) | Hide the whole HUD (toggle key **H**) or parts of it: minimap, button prompts, boss health, combo counter, gilt and XP pop-ups, reticle, the Soul Splitter "Switch Forms" prompt. Menus and key pop-ups stay. Verified in game: toggle key and minimap. `[HUD]` |
 | HUD layout | Working | Move and resize the health bars, potions, gear icon, boss health, button prompts, gilt and XP pop-ups. The Soul Splitter prompt sits right under the gear icon and follows it; so do the gun ammo pips and overheat meter next to it. Parts move as a whole and are no longer cut off at the edge of their box. Verified in game: health, potions, gear icon with its ammo pips. The minimap can't be moved. `[HUDLayout]` |
 | Graphics presets | Untested (automated test written) | One setting at the top of the **Graphics** tab, **Graphics preset**: Original / Low / Medium / High / Ultra / Ultra+, which sets draw distance, stable lighting, shadow resolution, the game's SSAO switch, DS2Fix's ambient occlusion, sharpening, god rays and heat haze together (table below). **Original** is the game's own rendering with nothing changed; **Medium** is DS2Fix's defaults; **Ultra+** adds DS2Fix's ambient occlusion (in place of the game's SSAO) and 8192 shadow maps (8 GB of video memory or more). Change any of those settings yourself and the preset shows **Custom**. Film grain, colour grading, depth of field, bloom and FOV are taste, not quality, and stay as you set them. Everything applies right away except the shadow resolution (restart). The game's anti-aliasing, V-sync and resolution stay on its own Options screen. `[Graphics] Preset` |
@@ -172,6 +197,7 @@ This builds `build/dinput8.dll`, runs the unit tests, and runs the patch check a
 | Restart test (`tools/restarttest.ps1`) | Local, launches the game (or `-Attach` to a running test session) | Pause menu → Restart from checkpoint → Yes: checks in `DS2Fix.log` that the game's load was queued, the loading screen came and gameplay came back (player position before and after), and that the save file was not written |
 | Appearance test (`tools/appearancetest.ps1`, flag file `DS2Fix_appearancetest`) | Local, launches the game (or `-Attach` to a running test session started with the flag file) | For one armor slot and one weapon slot: sets another look in memory (the ini is not written), screenshots Death before / with it / after, and checks in `DS2Fix.log` that the same item stayed equipped (object, description, modifiers), a new visual was made from the other look's Visual name and put on Death, Death's attributes didn't change, the old look came back, and that the save file was not written |
 | Cursor check (flag file `DS2Fix_cursortest`, optional `delay=<s>`) | Local, in a running game session (see `src/cursortest.h`) | Opens and closes the inventory, Alt+Tabs away and back (in gameplay and in a menu), the Chronicle menu, the pause menu, the F2 menu over the inventory and the radial menu with real input, and logs the pointer's state after each step (`CursorTest:` lines, `RESULT PASS/FAIL/SKIP`); fails when the pointer is hidden while a menu needs it, or shows next to the F2 menu's own |
+| Camera editor check (flag file `DS2Fix_camedtest`) | Local, in a game session started with the flag file | Opens the editor from the pause menu through the row's action, moves every value to both ends and checks the live camera (rendered FOV, camera distance to Death, rendered position for height / side, aim and shake factors), orbit and freeze, then Cancel: values restored exactly and `DS2Fix.ini` unchanged byte for byte; screenshots with the panel |
 | Graphics test (`tools/gfxtest.ps1`) | Local, launches the game | Switches every graphics setting in game (DS2Fix.ini untouched) and checks that the picture changes and comes back and that each module reports the value: post effects, ambient occlusion (and the depth buffer it found), the game's SSAO override, stable lighting, draw distance, FPS cap; applies each graphics preset and checks every value it sets, Custom after one change, and Original against Ultra+ on screen. `-ShadowSweep` adds the restart-only shadow resolutions |
 
 ### Code layout
@@ -199,6 +225,31 @@ copies of the pane's checkbox / slider rows and of its heading (one row per sett
 the tab icons at the copies and lets the movie's own code wire up focus, tabs and listeners. Changes reaching the game
 as `setOption` for DS2Fix's rows are kept from the game and written through the settings registry, as the F2 menu
 writes them. Long tabs scroll with the focus (and the mouse wheel, which moves the focus) and show a scroll indicator. Details in `src/menu/modpage.cpp` and `docs/native-mod-menu.md`.
+
+## How the camera editor works
+
+`src/menu/cameditor.cpp`, drawn by the F2 menu's ImGui overlay. Opening sets a request; the overlay's Present tick then
+closes the F2 menu and, while the game is paused (pause menu, Mod Settings page), taps Esc once a second as a player
+would (Back on the page, then resume), until the game has been in gameplay for a quarter of a second (at most 5 taps
+in 12 s; logged as `CameraEditor: ...`). Values are applied live without the ini: `fov::SetScaleLive` and
+`camera::SetLive` change what the existing hooks use, so the camera reacts exactly as it does with those settings
+(distance through the camera state, height / side offset through the rendered camera matrix). The orbit preview turns
+only the rendered copy of the camera matrix around the platform camera's focus point (Death), like the height / side
+offset, so the game's camera never moves. The HUD is hidden through the HUD module's hide flag, and the freeze holds
+one pause count of DS2Fix's own (as the pause menu does), given back when the editor closes or a loading screen starts.
+Save writes each value whose text differs from the ini through the settings registry (as the menus do); Cancel puts
+the opened values back exactly. Input to the game stays blocked until Esc / Enter are released, and their release is
+hidden from the game.
+
+In-game check: an empty file `DS2Fix_camedtest` in the game folder (deleted at launch) opens the pause menu, chooses
+the Camera editor row's action (the editor has to close the pause menu itself; `frommenu=0` opens it from gameplay),
+moves each value to its minimum and maximum with the editor's own steps and checks what the game uses (the rendered
+FOV against the camera's own FOV scaled, the camera's distance to Death, the rendered camera position against the
+game's own for height and side, the factors the aim and shake hooks read), tries the orbit and the freeze, then
+cancels and checks that the live values are exactly the opened ones and `DS2Fix.ini` is unchanged byte for byte.
+Screenshots with the panel go to `DS2Fix_camedtest_captures\`, the result to `DS2Fix.log` (`CamEdTest: RESULT
+PASS|FAIL|SKIP`). `delay=<s>` waits longer before starting. It needs Death on open ground with no wall right behind the
+camera. See `src/camedtest.h`.
 
 ## How Restart from checkpoint works
 

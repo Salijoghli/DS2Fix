@@ -9,6 +9,7 @@
 #include "randomizertest.h"
 #include "scalingtest.h"
 #include "bgtest.h"
+#include "camedtest.h"
 #include "combotest.h"
 #include "cheattest.h"
 #include "gfxtest.h"
@@ -123,6 +124,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     scalingtest::Install(g_dir);  // enemy level scaling check; nothing without the flag file
     appearancetest::Install(g_dir);  // armor appearance test; nothing without the flag file
     cursortest::Install(g_dir);  // mouse cursor check; nothing without the flag file
+    camedtest::Install(g_dir);  // live camera editor check; nothing without the flag file
     return 0;
 }
 
