@@ -14,9 +14,18 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Appearance: a visual catalog instead of text rows (user feedback 2026-11-29: item icons, Death shown while
   choosing, every slot reachable). On work/skins: "Use this look" / "Default look" rows in the inventory's item
   popup (the game's icon grid per slot category; the inventory's 3D Death shows the look at once; owned items only;
-  no preview step, per the user: equipping already shows an item). Still open: a catalog of every look (AnyLook) with icons, and an
-  "Appearance..." entry in Mod Settings that opens it. In-game check: DS2Fix_appearancetest (its weapon round also
-  checks the weapon hangs in Death's hand / back helpers after the re-load); the popup rows need a look in the inventory.
+  no preview step, per the user: equipping already shows an item). Built on work/skin-catalog: the catalog in the
+  inventory itself (Death stays visible): the six slot categories (Shoulders, Body Armor, Gauntlets, Boots, Primary,
+  Secondary; the game has no head armor) show "Default look", one tile per look with the item's icon
+  (src/appearanceicons_list.h from tools/appearanceicons.py: the templates' HudIcon, what the game's own entries show)
+  and "Show my items"; Accept / double click applies at once and saves (no popup, no preview); looks of items not held
+  have a grey name and are listed only with AnyLook ("Offer every look"); weapons only of the held class. Ways in:
+  "Appearance..." button (Mod Settings / F2, Interface > Appearance: closes the menus, opens the character menu with
+  its key; on another page than Inventory the player picks Inventory) and "All looks" in the item popup. In-game
+  check: DS2Fix_appearancetest (rounds as before, then the catalog phase: every slot's grid, icons loaded, a
+  not-held look applied and reverted per slot, owned-only list, Show my items; "CATALOG RESULT"). Open: whether the
+  icons of items never picked up load (the probe checks it), and opening the Inventory page directly (needs the
+  character menu's page switch).
 - [ ] Possessed weapon sacrifice: feeding a weapon that has a special ability (e.g. Midas Touch, Lich Lightning) gives
   a small chance that the possessed weapon gains that ability. Kept small on purpose so weapons don't get
   overpowered. Cap: the game's own limit of 4 special abilities per weapon (confirmed by the user from play).

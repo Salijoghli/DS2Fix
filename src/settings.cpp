@@ -14,6 +14,7 @@
 #include "presetlogic.h"
 
 #include "fixes/appearance.h"
+#include "fixes/appearancemenu.h"
 #include "fixes/audio.h"
 #include "fixes/drawdistance.h"
 #include "fixes/camera.h"
@@ -177,6 +178,15 @@ std::vector<Setting> Build() {
                                                    fixes::appearance::StatusGloves,    fixes::appearance::StatusBoots,
                                                    fixes::appearance::StatusPrimary,   fixes::appearance::StatusSecondary};
         constexpr const char* kApp = "Interface/Appearance";
+        add({kApp, L"Appearance", L"Catalog", "Appearance...",
+             "The catalog of looks: closes the menus and opens the inventory, whose Shoulders, Body Armor, Gauntlets, "
+             "Boots, Primary and Secondary tabs then show every look as item icons, with Death next to them. Accept "
+             "(or double-click) on a look and Death wears it at once (saved here); the equipped item keeps its stats. "
+             "\"Default look\" goes back to the item's own look, \"Show my items\" back to the inventory. Only looks "
+             "of items you have unless \"Offer every look\" is on; weapons only of the kind you hold. Also in the "
+             "inventory: Accept on an armor piece or weapon, then All looks. Needs a loaded game.",
+             K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearancemenu::OpenCatalogAction,
+             fixes::appearancemenu::CatalogAvailable, "Load a game to open the catalog"});
         for (int slot = 0; slot < al::kSlotCount; ++slot) {
             const char* help =
                 al::IsWeaponSlot(slot)
@@ -184,12 +194,13 @@ std::vector<Setting> Build() {
                       "Another look only changes the model: the equipped weapon, its stats and its name stay. Only "
                       "weapons of the same kind are listed (scythes; hammers, axes, glaives, ... for the secondary), "
                       "only ones you have (equipped or in the inventory) unless \"Offer every look\" is on. A look "
-                      "of another kind than the weapon you hold is not used. Easier: in the inventory, Accept on a "
-                      "weapon, then Preview look / Keep look."
+                      "of another kind than the weapon you hold is not used. Easier: \"Appearance...\" above (the "
+                      "catalog with the item icons), or in the inventory Accept on a weapon, then Use this look."
                     : "The look Death shows for this armor slot. Default = the equipped piece's own look. Another look "
                       "only changes the mesh: the equipped piece, its stats and its name stay. Lists the armor you have "
-                      "(equipped or in the inventory) unless \"Offer every look\" is on. Easier: in the inventory, "
-                      "Accept on an armor piece, then Preview look (Death shows it) and Keep look.";
+                      "(equipped or in the inventory) unless \"Offer every look\" is on. Easier: \"Appearance...\" "
+                      "above (the catalog with the item icons), or in the inventory Accept on an armor piece, then "
+                      "Use this look.";
             Setting x{kApp, L"Appearance", al::kSlots[slot].key, al::kSlots[slot].label, help,
                       K::Choice, 0, 0, 0, nullptr, al::kDefault, looks[slot], false, fixes::appearance::Reload};
             x.status = status[slot];
@@ -197,7 +208,8 @@ std::vector<Setting> Build() {
             add(x);
         }
         add({kApp, L"Appearance", L"AnyLook", "Offer every look",
-             "Off = the lists above offer only looks of items you have (equipped or in the inventory). On = every "
+             "Off = the lists above and the catalog offer only looks of items you have (equipped or in the "
+             "inventory). On = every "
              "armor set and weapon in the game, including ones you haven't found (weapons still only of the kind "
              "you hold).",
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});

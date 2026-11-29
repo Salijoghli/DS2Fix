@@ -685,6 +685,13 @@ int ItemSlot(void* item, int& ownLook) {
 
 int Wanted(int slot) { return slot >= 0 && slot < al::kSlotCount ? g_want[slot].load() : -1; }
 
+bool Owned(int slot, int look) {
+    if (slot < 0 || slot >= al::kSlotCount || look < 0 || look >= al::kLookCount) return false;
+    return g_owned[slot][look / 64].load() >> (look % 64) & 1;
+}
+
+bool AnyLook() { return g_any.load(); }
+
 bool Inspect(int slot, SlotState& out) {
     out = SlotState{};
     if (!g_ready || slot < 0 || slot >= al::kSlotCount) return false;
