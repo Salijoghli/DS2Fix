@@ -84,10 +84,12 @@ using SetVisible_t = void(__fastcall*)(void*, bool);
 
 void** Vtbl(void* obj) { return *reinterpret_cast<void***>(obj); }
 
+std::atomic<int> g_editorHide{-1};  // camera editor: -1 none, 0 HUD shown, 1 hidden (overrides g_hideAll)
+
 void PollToggle() {
     if (!g_toggleKey) return;
     bool down = input::KeyDown(g_toggleKey);
-    if (down && !g_keyWasDown) {
+    if (down && !g_keyWasDown && g_editorHide.load(std::memory_order_relaxed) < 0) {  // the editor has its own key
         g_hideAll = !g_hideAll;
         logger::Write(g_hideAll ? "HUD: hidden (toggle key)" : "HUD: shown (toggle key)");
     }
@@ -99,7 +101,8 @@ void ApplyHideAll() {
     auto ui = reinterpret_cast<uint8_t*>(*g_uiManagerPtr);
     if (!ui) return;
     bool gameWants = *reinterpret_cast<int32_t*>(ui + 0x1D8) > 0;  // refcount from script setHideUI
-    if (g_hideAll) {
+    int editor = g_editorHide.load(std::memory_order_relaxed);
+    if (editor >= 0 ? editor == 1 : g_hideAll) {
         ui[0x08] = 1;
         g_weHid = true;
     } else if (g_weHid) {
@@ -709,6 +712,15 @@ void AddUpdateListener(void (*fn)(void* hud, void* movie)) {
 }
 
 void Reload() { LoadSettings(); }
+
+void SetEditorOverride(int mode) {
+    int old = g_editorHide.exchange(mode);
+    if (old != mode)
+        logger::Info("HUD: camera editor {}", mode < 0 ? "done, the HUD follows its settings again"
+                                              : mode ? "hides the HUD" : "shows the HUD");
+}
+
+bool HiddenNow() { return g_weHid; }
 
 // The Soul Splitter "Switch Forms (Hold)" prompt: the game calls SplitterPrompt_Show() on the main HUD movie
 // (hudcanvas: _root.splitterprompt.gotoAndPlay("show")). [HUD] HideSplitterPrompt drops that call; it is not the

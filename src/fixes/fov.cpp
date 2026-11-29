@@ -30,7 +30,8 @@ namespace {
 constexpr const wchar_t* kSection = L"FOV";
 
 SafetyHookInline g_hook;
-float g_scale = 1.0f;
+constexpr float kMinScale = 0.5f, kMaxScale = 2.5f;
+std::atomic<float> g_scale{1.0f};  // written by the menus and the camera editor, read by the hook
 void** g_attachObjClass = nullptr;  // address of the global holding the class meta pointer
 void** g_animClass = nullptr;
 
@@ -65,11 +66,11 @@ bool IsCinematicImpl(uintptr_t world) {
     return false;
 }
 
-float ScaledFov(void* world, float f) {
-    if (g_scale == 1.0f) return f;  // game default
+float ScaledFov(void* world, float f, float scale) {
+    if (scale == 1.0f) return f;  // game default
     // Log the first value once a camera exists (without one the engine returns a 20 deg fallback).
     if (!g_loggedFirst.load() && !g_loggedFirst.exchange(true))
-        logger::Info("FOV: game camera FOV {:.1f} deg, scaling x{:.2f}", f, g_scale);
+        logger::Info("FOV: game camera FOV {:.1f} deg, scaling x{:.2f}", f, scale);
 
     // Cutscenes always keep their original framing.
     bool cine = IsCinematicImpl(reinterpret_cast<uintptr_t>(world));
@@ -79,33 +80,38 @@ float ScaledFov(void* world, float f) {
     }
     g_lastCinematic.store(cine, std::memory_order_relaxed);
     if (cine) return f;
-    return std::clamp(projmath::ScaleFov(f, g_scale), 1.0f, 150.0f);
+    return std::clamp(projmath::ScaleFov(f, scale), 1.0f, 150.0f);
 }
 
 float __fastcall GetFovDetour(void* world) {
     float f = g_hook.call<float>(world);
+    const float scale = g_scale.load(std::memory_order_relaxed);
     const bool camera = *reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(world) + 0x1D8) != nullptr;
-    if (!camera) return g_scale == 1.0f ? f : std::clamp(projmath::ScaleFov(f, g_scale), 1.0f, 150.0f);  // the 20 deg fallback
-    if (g_scale == 1.0f) g_lastCinematic.store(false, std::memory_order_relaxed);  // not looked up when nothing is scaled
-    float out = ScaledFov(world, f);
+    if (!camera) return scale == 1.0f ? f : std::clamp(projmath::ScaleFov(f, scale), 1.0f, 150.0f);  // the 20 deg fallback
+    if (scale == 1.0f) g_lastCinematic.store(false, std::memory_order_relaxed);  // not looked up when nothing is scaled
+    float out = ScaledFov(world, f, scale);
     g_lastCamera.store(f, std::memory_order_relaxed);
     g_lastRendered.store(out, std::memory_order_relaxed);
     g_calls.fetch_add(1, std::memory_order_relaxed);
     return out;
 }
 void LoadSettings() {
-    g_scale = std::clamp(config::GetFloat(kSection, L"Scale", 1.0f), 0.5f, 2.5f);
+    g_scale.store(std::clamp(config::GetFloat(kSection, L"Scale", 1.0f), kMinScale, kMaxScale));
 }
 }  // namespace
 
 void Reload() { LoadSettings(); }
+
+float Scale() { return g_scale.load(std::memory_order_relaxed); }
+
+void SetScaleLive(float scale) { g_scale.store(std::clamp(scale, kMinScale, kMaxScale), std::memory_order_relaxed); }
 
 bool IsCinematicCamera(uintptr_t world) { return world && IsCinematicImpl(world); }
 
 float RenderedFov() { return g_lastRendered.load(std::memory_order_relaxed); }
 
 State GetState() {
-    return {static_cast<bool>(g_hook), g_scale, g_lastCamera.load(std::memory_order_relaxed), g_lastRendered.load(std::memory_order_relaxed),
+    return {static_cast<bool>(g_hook), g_scale.load(std::memory_order_relaxed),g_lastCamera.load(std::memory_order_relaxed), g_lastRendered.load(std::memory_order_relaxed),
             g_lastCinematic.load(std::memory_order_relaxed), g_calls.load(std::memory_order_relaxed)};
 }
 
@@ -127,6 +133,6 @@ void Install() {
         logger::Info("FOV: failed to hook {:#x}", at);
         return;
     }
-    logger::Info("FOV: hooked at {:#x}, scale x{:.2f}, cutscenes unchanged", at, g_scale);
+    logger::Info("FOV: hooked at {:#x}, scale x{:.2f}, cutscenes unchanged", at, g_scale.load());
 }
 }  // namespace fixes::fov
