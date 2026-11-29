@@ -1,0 +1,37 @@
+#pragma once
+// Possessed weapon sacrifice: a small chance that a sacrificed weapon's special ability carries over to the possessed
+// weapon ([Sacrifice] Enabled / Chance), with a note in the sacrifice panel. See sacrifice.cpp.
+#include <string>
+#include <vector>
+
+namespace fixes::sacrifice {
+void Install();
+void Reload();  // re-read settings (menu)
+bool Enabled();  // [Sacrifice] Enabled (the menu greys the chance row out while it is off)
+// From itemhelp's item details builder hook (game thread): rows were just built for `item`. Only used while the
+// possessed helper's getFeedItemDetails runs, i.e. for the highlighted sacrifice candidate.
+void OnItemDetails(const void* item);
+
+// ---- For the in-game check (sacrificetest.cpp). Game thread only. ----
+struct Ability {
+    void* modifier = nullptr;  // the item's ItemModifier (borrowed)
+    std::string key;           // $Item.Attributes.Legendary.<Name>
+    bool transferable = false; // the modifier carries the effect itself and can be copied
+    const char* why = "";      // why not: "script ability", "nothing to copy", "scripted modifier class"
+};
+bool Ready();                                   // every game function was found
+bool IsPossessed(void* item);                   // has a PossessedItemComponent
+std::vector<Ability> Abilities(void* item);     // its special abilities, in modifier order
+int ModifierCount(void* item);                  // item+0x340 (-1 if unreadable)
+std::string ClassName(const void* object);      // script class name, e.g. "weapons/weapon_tonfa_lich_spines"
+std::string AbilityLabel(const std::string& key);  // the game's translation of the key ("Lich Lightning")
+std::string NoteFor(void* possessed, void* candidate);  // the sacrifice panel line for this pair ("" = none)
+// The sacrifice decision and copy, exactly as a sacrifice runs them, with the roll forced to win. Returns the copied
+// modifier now attached to `possessed`, or nullptr (verdict logged).
+void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin);
+// Test only: takes a copy made by SacrificeAbility off the weapon again (detach, remove, release).
+bool RemoveCopiedAbility(void* possessed, void* copy);
+void* CopyOwner(void* copy);  // the copy's owner item (modifier+0x370)
+int AttributeCount(void* modifier);
+int EffectCount(void* modifier);
+}  // namespace fixes::sacrifice
