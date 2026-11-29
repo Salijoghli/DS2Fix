@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -70,6 +71,7 @@ Press g_script[kPresses];
 enum class Step { WaitGameplay, Settle, Run, Done };
 Step g_step = Step::WaitGameplay;
 timing::Sustain g_steady;
+double g_delay = 0;  // flag file "delay=<s>": extra gameplay seconds before starting (combined sessions)
 double g_t = 0;  // start of the current step
 int g_round = 0, g_next = 0;
 bool g_down = false;
@@ -169,7 +171,7 @@ void OnTick() {
     if (g_step != Step::WaitGameplay && !fixes::gamestate::InGameplay()) return Finish("SKIP", "left gameplay");
     switch (g_step) {
         case Step::WaitGameplay:
-            if (!g_steady.Update(fixes::gamestate::InGameplay() && !cam::ScriptedCameraActive(), now, 30, 2.0)) return;
+            if (!g_steady.Update(fixes::gamestate::InGameplay() && !cam::ScriptedCameraActive(), now, 30, 2.0 + g_delay)) return;
             g_jumpKey = fixes::keybinds::BoundKey(kCmdJump);
             g_attackKey = fixes::keybinds::BoundKey(kCmdAttack);
             logger::Info("JumpTest: keys (VK): jump {:#x}, primary attack {:#x}; {} round pairs", g_jumpKey,
@@ -224,6 +226,10 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
+    if (const char* s = std::strstr(buf, "delay=")) {
+        double d = std::atof(s + 6);
+        if (d >= 0 && d <= 1200) g_delay = d;
+    }
     if (const char* s = std::strstr(buf, "rounds=")) {
         int n = std::atoi(s + 7);
         if (n >= 1 && n <= 4) g_pairs = n;

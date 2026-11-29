@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -53,6 +54,7 @@ int g_pairs = 1;
 enum class Step { WaitGameplay, Settle, Run, Done };
 Step g_step = Step::WaitGameplay;
 timing::Sustain g_steady;
+double g_delay = 0;  // flag file "delay=<s>": extra gameplay seconds before starting (combined sessions)
 double g_t = 0;
 int g_round = 0, g_next = 0;
 std::string g_problems;
@@ -206,7 +208,7 @@ void OnTick() {
     if (g_step != Step::WaitGameplay && !fixes::gamestate::InGameplay()) return Finish("SKIP", "left gameplay");
     switch (g_step) {
         case Step::WaitGameplay:
-            if (!g_steady.Update(fixes::gamestate::InGameplay(), now, 30, 2.0)) return;
+            if (!g_steady.Update(fixes::gamestate::InGameplay(), now, 30, 2.0 + g_delay)) return;
             g_vk[kFwd] = fixes::keybinds::BoundKey(kCmdForward);
             g_vk[kRight] = fixes::keybinds::BoundKey(kCmdRight);
             g_vk[kBack] = fixes::keybinds::BoundKey(kCmdBack);
@@ -263,6 +265,10 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
+    if (const char* s = std::strstr(buf, "delay=")) {
+        double d = std::atof(s + 6);
+        if (d >= 0 && d <= 1200) g_delay = d;
+    }
     if (const char* s = std::strstr(buf, "rounds=")) {
         int n = std::atoi(s + 7);
         if (n >= 1 && n <= 3) g_pairs = n;
