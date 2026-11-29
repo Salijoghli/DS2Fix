@@ -134,6 +134,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         d3d9hook::SetBeforeCreateDevice(&fixes::shadows::Install);
         input::InstallEarly();             // XInput; DirectInput is wrapped by the dinput8 proxy
         menu::InstallEarly();              // overlay draws at Present
+        fixes::postfx::InstallEarly();     // CreateTexture listener: finds the engine's depth buffer
         fixes::introvideos::InstallEarly();
 
         if (HANDLE t = CreateThread(nullptr, 0, InitHooks, nullptr, 0, nullptr)) CloseHandle(t);
