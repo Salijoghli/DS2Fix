@@ -300,3 +300,15 @@ TEST_CASE("relit blocks: a darkened quarter counts either way, small changes don
     for (auto& v : c.rgb) v = 158;
     CHECK(RelitBlocksPct(a, c, 0, 0, 1, 1) == 0.0f);
 }
+
+TEST_CASE("bright pixel loss looks only at the brightest pixels of the base") {
+    // 100 pixels: 2 bright (flames), 98 dark.
+    Image base = Flat(10, 10, 40, 40, 40), value = Flat(10, 10, 20, 20, 20);
+    for (int i : {0, 1}) {
+        for (int c = 0; c < 3; ++c) base.rgb[i * 3 + c] = 250, value.rgb[i * 3 + c] = 250;
+    }
+    CHECK(BrightLoss(base, value, 2.0f) == doctest::Approx(0.0f));  // dark areas halved, flames kept
+    for (int c = 0; c < 3; ++c) value.rgb[c] = 125, value.rgb[3 + c] = 125;
+    CHECK(BrightLoss(base, value, 2.0f) == doctest::Approx(0.5f));  // flames halved
+    CHECK(BrightLoss(base, Image{}, 2.0f) == 0.0f);
+}
