@@ -12,6 +12,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
+#include "fixes/keycombos.h"
 #include "fixes/lightfade.h"
 #include "fixes/postfx.h"
 #include "menu/menu.h"
@@ -75,6 +76,33 @@ std::vector<Setting> Build() {
         add({"Controls/Gear", L"Gear", L"ControllerPrev", "Controller: previous gear",
              "Button that picks the previous gear during gameplay.", K::Choice, 0, 0, 0, nullptr, L"DPadLeft", pad,
              false, fixes::gearscroll::Reload});
+
+        // Key combos (Shift / Ctrl / Alt + key, bound on the game's Key Bindings screen).
+        constexpr const char* kCombos = "Controls/Key combos";
+        auto modifier = [&](const wchar_t* key, const char* label, const char* help) {
+            add({kCombos, L"KeyCombos", key, label, help, K::Choice, 0, 0, 0, nullptr, L"Wait", {L"Wait", L"Instant"},
+                 false, fixes::keycombos::Reload});
+        };
+        modifier(L"ShiftAction", "Shift action with combos",
+                 "Only matters when Shift has an action of its own AND you bound Shift combos (e.g. Shift = sprint, "
+                 "plus Shift + 1). Wait: Shift's action fires when you tap and release Shift, or when you hold it "
+                 "a moment (Wait hold time); while you hold Shift for a combo, only the combo fires. Use Wait when "
+                 "the action gets in the way of your combos. Instant: Shift's action fires the moment you press it, "
+                 "also when you go on to a combo (no delay; use it when the action must be instant and doing it "
+                 "with a combo doesn't hurt).");
+        modifier(L"CtrlAction", "Ctrl action with combos",
+                 "Only matters when Ctrl has an action of its own AND you bound Ctrl combos. Wait: Ctrl's action "
+                 "fires on a tap (on release) or after holding it a moment, never with a Ctrl combo. Instant: it "
+                 "fires at the press, also before a combo.");
+        modifier(L"AltAction", "Alt action with combos",
+                 "Only matters when Alt has an action of its own AND you bound Alt combos (e.g. Alt = roll, plus "
+                 "Alt + E). Wait: Alt + E only does E's combo, and a quick tap of Alt rolls (on release). Instant: "
+                 "Alt rolls the moment you press it, also when you go on to press E.");
+        add({kCombos, L"KeyCombos", L"WaitHoldMs", "Wait hold time",
+             "With Wait: a modifier held this long without a combo key fires its action then, so held actions "
+             "(sprint-like) still work, this much late. Shorter = held actions start sooner, but a slow combo "
+             "press may fire the action first.",
+             K::Int, 200, 50, 1000, "%.0f ms", nullptr, {}, false, fixes::keycombos::Reload});
     }
 
     // ---- HUD
