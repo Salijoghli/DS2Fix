@@ -118,6 +118,7 @@ struct Tab {
     double height = 0, scroll = 0;
     double bottom = kBottom;  // end of the list area (higher with the legend under it)
     std::string oldTitle;     // the pane's own Header, kept out of sight (see HideOldTitle)
+    double scrollDrawn = -1;  // the scroll position the scroll indicator was last drawn for
 };
 
 void* g_root = nullptr;  // the Options movie while it is the Mod Settings page (game thread)
@@ -270,6 +271,34 @@ void HideOldTitle(const Tab& t) {
 }
 
 // ---- scrolling
+// A scroll indicator right of the rows for a tab whose rows don't all fit (the Options movie has none): a dim track over
+// the list area and a light thumb for the part shown. Drawn with the movie's drawing API into a clip of the pane.
+constexpr double kBarX = 140, kBarW = 5, kMinThumb = 24;
+
+void Rect(const std::string& clip, double x0, double y0, double x1, double y1, unsigned color, double alpha) {
+    gfx::Call(g_root, clip + ".beginFill", {gfx::Value::Number(color), gfx::Value::Number(alpha)});
+    gfx::Call(g_root, clip + ".moveTo", {gfx::Value::Number(x0), gfx::Value::Number(y0)});
+    gfx::Call(g_root, clip + ".lineTo", {gfx::Value::Number(x1), gfx::Value::Number(y0)});
+    gfx::Call(g_root, clip + ".lineTo", {gfx::Value::Number(x1), gfx::Value::Number(y1)});
+    gfx::Call(g_root, clip + ".lineTo", {gfx::Value::Number(x0), gfx::Value::Number(y1)});
+    gfx::Call(g_root, clip + ".endFill");
+}
+
+void DrawScrollBar(Tab& t) {
+    double room = t.bottom - kTop;
+    if (t.height <= room + 0.5 || t.scroll == t.scrollDrawn) return;
+    std::string bar = t.pane + ".ds2fixScroll";
+    if (t.scrollDrawn < 0)
+        gfx::Call(g_root, t.pane + ".createEmptyMovieClip",
+                  {gfx::Value::String("ds2fixScroll"), gfx::Value::Number(95)});
+    t.scrollDrawn = t.scroll;
+    gfx::Call(g_root, bar + ".clear");
+    double thumb = std::max(kMinThumb, room * room / t.height);
+    double y = kTop + (room - thumb) * t.scroll / (t.height - room);
+    Rect(bar, kBarX, kTop, kBarX + kBarW, t.bottom, 0x000000, 45);
+    Rect(bar, kBarX, y, kBarX + kBarW, y + thumb, 0xC8C8C8, 85);
+}
+
 void Layout(Tab& t) {
     double room = t.bottom - kTop;
     t.scroll = std::max(0.0, std::min(t.scroll, t.height - room));
@@ -296,6 +325,7 @@ void Layout(Tab& t) {
             r.shownY = y;
         }
     }
+    DrawScrollBar(t);
 }
 
 // Moves the rows so row i is inside the area (with its section heading, if it is the section's first row).
@@ -548,8 +578,13 @@ bool Build(void* root) {
     for (int k = 1; k <= count && k <= panes; ++k) BuildTab(k, groups[k - 1], rootObj);
     gfx::ReleaseValue(rootObj);
     SetHeader();
-    int rows = 0;
-    for (auto& t : g_tabs) rows += static_cast<int>(t.rows.size());
+    int rows = 0, onPage = 0;
+    for (auto& t : g_tabs) {
+        rows += static_cast<int>(t.rows.size());
+        for (auto& r : t.rows) onPage += r.setting >= 0;
+    }
+    logger::Info("Mod Settings: {} of {} settings on the page{}", onPage, settings::All().size(),
+                 onPage < static_cast<int>(settings::All().size()) ? " (SOME MISSING, see the lines above)" : "");
     logger::Info("Mod Settings: page built from the Options screen ({}; window '{}'): {} tabs, {} rows{}{}", g_from,
                  window ? window : "", g_tabs.size(), rows, panes < count ? ", SOME PANES MISSING" : "",
                  icons ? "" : ", tab icons NOT arranged");

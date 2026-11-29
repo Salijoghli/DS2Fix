@@ -23,7 +23,6 @@
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
-#include "fixes/inventory.h"
 #include "fixes/keycombos.h"
 #include "fixes/keymove.h"
 #include "fixes/levelscaling.h"
@@ -107,15 +106,10 @@ std::vector<Setting> Build() {
         constexpr const char* kMove = "Controls/Movement";
         add({kMove, L"Movement", L"SmoothKeyboard", "Smooth keyboard movement",
              "Off = game default: with W A S D Death turns in 45 and 90 degree steps. On = the direction turns "
-             "smoothly toward the keys, like a controller stick sweeping round (at the turn speed below). Releasing "
+             "smoothly toward the keys, like a controller stick sweeping round. Releasing "
              "the keys still stops at once, and turning right around (W to S) still happens at once. The "
              "controller, menus and the world map are not affected.",
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload});
-        add({kMove, L"Movement", L"TurnSpeed", "Keyboard turn speed",
-             "How fast the direction turns with smooth keyboard movement, in degrees per second. 540 = a 90 degree "
-             "turn takes 1/6 s. Lower = wider, slower turns; higher = closer to the game's instant turns.",
-             K::Float, 540, 90, 1440, "%.0f deg/s", nullptr, {}, false, Reload, fixes::keymove::SmoothEnabled,
-             "Turn on Smooth keyboard movement to use this"});
         const std::vector<const wchar_t*> pad = {L"None", L"DPadUp", L"DPadDown", L"DPadLeft", L"DPadRight", L"LB", L"RB", L"LeftStick", L"RightStick", L"Back", L"A", L"B", L"X", L"Y"};
         add({"Controls/Gear", L"Gear", L"ControllerNext", "Controller: next gear",
              "Button that picks the next gear during gameplay (it does nothing else then; menus are unaffected).",
@@ -276,13 +270,6 @@ std::vector<Setting> Build() {
     add({"General/Startup", L"IntroVideos", L"SkipRecap", "Skip story recap on load",
          "Skips the narrated \"story so far\" painting shown when a save loads; the normal loading screen shows instead.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::introvideos::Reload});
-
-    // ---- Gameplay
-    add({"General/Gameplay", L"Inventory", L"SlotsPerCategory", "Inventory slots per gear category",
-         "How many weapons, armor pieces or talismans each inventory category holds; the grid scrolls to the extra "
-         "pages. 21 = the game's size. Your save keeps the extra items. Without DS2Fix the game still loads them, but "
-         "won't pick up more in a category that is over 21 until you sell or dismantle down below 21.",
-         K::Int, 42, 21, 210, "%d", nullptr, {}, false, fixes::inventory::Reload});
 
     // ---- In-game scenes
     add({"General/Cutscenes", L"CutsceneSkip", L"Enabled", "Skip in-game scenes",
@@ -449,8 +436,6 @@ std::vector<Setting> Build() {
         {L"Appearance", L"Primary", "Primary"},
         {L"Appearance", L"Secondary", "Secondary"},
         {L"Movement", L"SmoothKeyboard", "Smooth WASD movement"},
-        {L"Movement", L"TurnSpeed", "Turn speed"},
-        {L"Inventory", L"SlotsPerCategory", "Slots per category"},
         {L"CutsceneSkip", L"Key", "Skip key"},
         {L"Sacrifice", L"Enabled", "Ability carry-over"},
     };

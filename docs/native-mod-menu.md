@@ -550,3 +550,15 @@ Dumps: `D:\dev\re\swf2\CharacterMenu_Options.swf` (AS: `D:\dev\re\as2\CharacterM
   because the rest of `OnPageStart` moves and fills `m_OptionPane1.m_DifficultyText` by name.
 - Session 7: the section headings were copies of that hidden Header, and `duplicateMovieClip` copies position and
   alpha, so they were off screen. They are now copies of the tab title copy, with x and alpha set explicitly.
+
+### 10.7 User feedback (2026-11-29)
+
+- Every setting is on the page (they were, but below the visible area with no hint): log line
+  `Mod Settings: N of M settings on the page`. The list scrolls with the focus; the mouse wheel moves the focus
+  (menuscroll's Up / Down presses), so it scrolls too; a scroll indicator (dim track, light thumb, drawn with the
+  drawing API into `ds2fixScroll` in the pane, x 140) shows where the shown part is.
+- Title menu: with six rows the last one sat on the bottom bar (y 610). The menus (`m_MainMenu`, `m_DLCMenu`,
+  `m_CampaignMenu`, rows from y 400, 42 px apart) and the logo (unnamed clip at timeline depth 26, y 256..384) move up
+  together by 48 px.
+- Pause menu: Restart from checkpoint is the second row (after Resume), Mod Settings stays before Quit. The movie /
+  game index mapping is a per-row table (`g_rows`).
