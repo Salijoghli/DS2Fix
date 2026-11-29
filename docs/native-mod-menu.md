@@ -537,3 +537,14 @@ Dumps: `<dev>\re\swf2\CharacterMenu_Options.swf` (AS: `<dev>\re\as2\CharacterMen
 - No help text (the movie has no description field); the F2 menu keeps the help tooltips.
 - `ActiveWindowName` must contain "option" while the page is up for the key capture and the test steps (log line
   `page built ... window '<name>'`).
+
+### 10.6 After session 6
+
+- The Esc question is settled: Esc pauses again after both the page's and the game's own Options round trip.
+- The pane's own Header also gets `visible = true` from its deferred `on(construct)`, so `_visible = false` alone
+  didn't last and the tab title copy was drawn over "Game Options". It is now also set to alpha 0 and moved to
+  x -5000 (which `on(construct)` doesn't touch), re-applied every frame for 3 s after the build and at every focus
+  change.
+- "* after a restart" moved out of the title: tabs with restart-only settings end their list 24 px higher and show
+  it under the list in the pane's `m_DifficultyText` field (18 px, grey, right-aligned), renamed `ds2fixLegend` first
+  because the rest of `OnPageStart` moves and fills `m_OptionPane1.m_DifficultyText` by name.
