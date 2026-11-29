@@ -47,7 +47,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   combos). Waiting for the user's go-ahead. Combos stay Shift / Ctrl / Alt only. (2026-11-28)
 - [ ] Turned-in awareness for Lost Relics (Ostegoth) and Stonebites (Blackroot) collect buttons. Nice to have.
 - [ ] No "untested" rows in the README; clean run from the release zip, ideally on the friend's PC.
-- [ ] Squash test/v05 into one commit per feature before merging to main.
 
 ## After 1.0
 - [ ] Cheat: unlimited horse stamina (Despair's sprint / dash meter never runs out). Cheats tab, under Enable cheats.
