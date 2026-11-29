@@ -853,6 +853,8 @@ bool InventoryOpen() {
     return false;
 }
 
+const char* NameString(const void* name) { return g_cstr && name ? g_cstr(name) : nullptr; }
+
 void Install() {
     uintptr_t at = memory::Resolve(patches::kItemListEntry);
     uintptr_t loc = memory::Resolve(patches::kLocalize);
