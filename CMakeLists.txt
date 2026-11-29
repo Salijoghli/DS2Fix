@@ -126,6 +126,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_settings.cpp
         tests/test_timing.cpp
         tests/test_gfxmetrics.cpp
+        tests/test_projmath.cpp
         tests/test_textscroll.cpp
         tests/test_navprompts.cpp
         tests/test_gearlist.cpp

@@ -10,4 +10,10 @@ int BoundKey(int command);
 // buttons come back as VK_LBUTTON / VK_RBUTTON / VK_MBUTTON. 0 if none (or only a mouse axis / the wheel), or the input
 // map isn't readable. For the test probes, which press the key the way a player would. Any thread.
 int GameplayInput(int command);
+// The same for another input context (as the game looks it up: the action's entry for that context, or its only entry
+// if that is context 0, which applies everywhere). Contexts: 0 gameplay, 1 menus, 2 riding Despair, 3 constructs,
+// 4 swimming, 6 aiming / firing.
+int ContextInput(int command, int context);
+// Bit n set: the command has its own entry for input context n.
+unsigned BoundContexts(int command);
 }

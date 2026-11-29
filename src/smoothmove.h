@@ -3,7 +3,7 @@
 //
 // The game turns W A S D into a stick of -1 / 0 / +1 per axis (InputMap::GetMoveStick, 0x14016B66C), so Death's
 // direction jumps in 45 / 90 degree steps. The Easer turns the direction it sends toward the keys' direction at a
-// fixed angular speed (degrees per second), the way an analog stick sweeps round, and keeps the keys' own length
+// fixed angular speed (kTurnDegPerSec), the way an analog stick sweeps round, and keeps the keys' own length
 // (1 for one key, 1.41 for a diagonal, as the game has it). That is frame-rate independent by construction: the
 // angle covered is speed * elapsed time, however the time is split into frames.
 //  - No key (or opposite keys only, which the game adds up to 0): zero at once, so Death stops as promptly as
@@ -16,6 +16,7 @@
 
 namespace smoothmove {
 constexpr float kPi = 3.14159265358979f;
+constexpr float kTurnDegPerSec = 480.0f;  // turn speed (fixed by user choice): 90 degrees in 0.1875 s
 constexpr float kDeadLen = 1e-3f;     // below this the keys count as released
 constexpr float kSnapDeg = 135.0f;    // turns this large or larger are not eased
 constexpr double kGapSeconds = 0.25;  // a longer pause between reads starts over
