@@ -14,6 +14,7 @@
 #include "jumptest.h"
 #include "movetest.h"
 #include "sacrificetest.h"
+#include "cutscenetest.h"
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
@@ -101,6 +102,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     movetest::Install(g_dir);   // smooth keyboard movement test; nothing without the flag file
     sacrificetest::Install(g_dir);  // sacrifice carry-over test; nothing without the flag file
     invtest::Install(g_dir);    // inventory size test; nothing without the flag file
+    cutscenetest::Install(g_dir);  // in-game scene skip test; nothing without the flag file
     return 0;
 }
 
