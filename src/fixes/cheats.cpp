@@ -34,6 +34,12 @@
 //                     dash start and for every few seconds the dash is held, with `dec eax` before the store. A mid
 //                     hook on each `dec eax` adds 1 first, so the store writes the same count: the meter never goes
 //                     down (the game's own HUD update right after still runs). The recharge is untouched.
+//   Unlimited ammo    the player's guns (Redemption and the pickup guns: the only weapons whose RangedWeaponDesc sets
+//                     UseAmmo) lose ammo (RangedWeapon+0x3F0) in two native shot paths, `dec [weapon+0x3F0]` and
+//                     `sub [weapon+0x3F0], ecx`. Mid hooks there: the count is first raised to MaxAmmo (+1 before the
+//                     dec, ecx = 0 for the sub), so a shot leaves the gun full and the gun scripts show full pips.
+//                     Overheat: the shot's `addss xmm0, [weapon+0x590]` adds the heat; for UseAmmo guns xmm0 is set
+//                     to 0 there, so the heat never builds up (it still cools down as usual).
 //   XP / gilt         Player::addExperience and Player::addCurrency scale positive amounts. The merchant's sell path
 //                     (a direct call, recognised by its return address) is not scaled.
 //   Buttons           addCurrency (no gilt bonus), addBonusSkillPoints, and addExperience with exactly the XP the
@@ -112,7 +118,7 @@ using IsA_t = bool(__fastcall*)(void*, void*);
 using Die_t = void(__fastcall*)(void*, void*);
 
 SafetyHookInline g_playerDmgHook, g_charDmgHook, g_creatureDmgHook, g_addExpHook, g_addGiltHook;
-SafetyHookMid g_takeHook, g_dashStartHook, g_dashHeldHook;
+SafetyHookMid g_takeHook, g_dashStartHook, g_dashHeldHook, g_ammoFireHook, g_ammoShotHook, g_overheatHook;
 
 void** g_playerClass = nullptr;  // the game's global holding the Player class (set at startup)
 void** g_game = nullptr;         // the game's global holding the game object
@@ -128,18 +134,24 @@ RequiredXp_t g_requiredXp = nullptr;
 
 // What is available (resolved and hooked).
 bool g_haveGod = false, g_haveWrath = false, g_havePotions = false, g_haveOneHit = false, g_haveXp = false,
-     g_haveGilt = false, g_haveSkill = false, g_haveLevel = false, g_haveBoatman = false, g_haveHorse = false;
+     g_haveGilt = false, g_haveSkill = false, g_haveLevel = false, g_haveBoatman = false, g_haveHorse = false,
+     g_haveAmmo = false;
 
 // Settings.
 std::atomic<bool> g_enabled{false};
 std::atomic<bool> g_god{false}, g_infWrath{false}, g_infPotions{false}, g_oneHit{false}, g_oneHitBoss{false};
 std::atomic<float> g_xpMult{1.f}, g_giltMult{1.f};
-std::atomic<bool> g_horseStamina{false};
+std::atomic<bool> g_horseStamina{false}, g_infAmmo{false};
+std::atomic<bool> g_testAmmo{false};
 std::atomic<bool> g_testHorse{false};  // in-game test (src/cheattest.cpp): on regardless of the ini
 
 // Horse dash meter, as the dash hooks saw it (game thread writes, the test reads).
 std::atomic<void*> g_lastHorse{nullptr};
 std::atomic<int> g_dashPipsBefore{-1}, g_dashTaken{0}, g_dashKept{0}, g_dashLogged{0};
+
+// Gun shots, as the ammo hooks saw them.
+std::atomic<void*> g_lastGun{nullptr};
+std::atomic<int> g_ammoBefore{-1}, g_shots{0}, g_shotsKept{0}, g_heatAdds{0}, g_heatKept{0}, g_ammoLogged{0};
 
 // Queued button actions (game thread drains them).
 std::atomic<int> g_giltQueued{0}, g_skillQueued{0}, g_levelQueued{0}, g_boatmanQueued{0};
@@ -532,6 +544,84 @@ uintptr_t __fastcall AddCurrencyDetour(void* self, int gilt, bool bonus) {
 
 void OnConsumableTake(safetyhook::Context& ctx) {
     if (g_infPotions) ctx.rbx = 0;  // quantity += 0 instead of -1
+}
+
+// ---- ammo / overheat
+
+constexpr int kAmmoOffset = 0x3F0;     // RangedWeapon: ammo
+constexpr int kUseAmmoOffset = 0x424;  // RangedWeaponDesc: UseAmmo (byte)
+constexpr int kMaxAmmoOffset = 0x428;  // RangedWeaponDesc: MaxAmmo
+
+bool AmmoOn() { return g_infAmmo || g_testAmmo; }
+
+int ReadInt(const void* base, int offset) {  // -1 = unreadable
+    if (!base) return -1;
+    __try {
+        return *reinterpret_cast<const int*>(static_cast<const char*>(base) + offset);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+bool UsesAmmo(const void* desc) {
+    if (!desc) return false;
+    __try {
+        return *(static_cast<const uint8_t*>(desc) + kUseAmmoOffset) != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Raises the gun's ammo to MaxAmmo (+extra), never lowers it. Returns the count before.
+int TopUpAmmo(void* gun, const void* desc, int extra) {
+    __try {
+        int& ammo = *reinterpret_cast<int*>(static_cast<char*>(gun) + kAmmoOffset);
+        int before = ammo;
+        int max = *reinterpret_cast<const int*>(static_cast<const char*>(desc) + kMaxAmmoOffset);
+        ammo = (before > max ? before : max) + extra;
+        return before;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+void NoteShot(void* gun, int before, bool kept) {
+    g_lastGun = gun;
+    g_ammoBefore = before;
+    ++g_shots;
+    if (kept) ++g_shotsKept;
+    if (g_ammoLogged++ < 5)
+        logger::Info("Cheats: gun shot: ammo {}{}", before, kept ? " (unlimited ammo: kept full)" : "");
+}
+
+// At `dec dword [rbx+0x3F0]` in ProjectileWeapon's shot (rbx = gun, r14 = its description; UseAmmo already checked).
+void OnAmmoFire(safetyhook::Context& ctx) {
+    void* gun = reinterpret_cast<void*>(ctx.rbx);
+    bool on = AmmoOn();
+    int before = on ? TopUpAmmo(gun, reinterpret_cast<void*>(ctx.r14), 1) : ReadInt(gun, kAmmoOffset);
+    NoteShot(gun, before, on);
+}
+
+// At `sub [rdi+0x3F0], ecx` in the other gun class's shot (rdi = gun, rbx = its description, ecx = ammo per shot).
+void OnAmmoShot(safetyhook::Context& ctx) {
+    void* gun = reinterpret_cast<void*>(ctx.rdi);
+    bool on = AmmoOn();
+    int before = ReadInt(gun, kAmmoOffset);
+    if (on) {
+        TopUpAmmo(gun, reinterpret_cast<void*>(ctx.rbx), 0);
+        ctx.rcx = 0;
+    }
+    NoteShot(gun, before, on);
+}
+
+// At `addss xmm0, [rsi]` adding a shot's heat (xmm0) to the overheat amount (r14 = the gun's description).
+void OnOverheatAdd(safetyhook::Context& ctx) {
+    if (!(ctx.xmm0.f32[0] > 0.f) || !UsesAmmo(reinterpret_cast<void*>(ctx.r14))) return;
+    ++g_heatAdds;
+    if (AmmoOn()) {
+        ctx.xmm0.f32[0] = 0.f;
+        ++g_heatKept;
+    }
 }
 
 // ---- horse stamina
@@ -1144,6 +1234,12 @@ void ForceHorseStamina(bool on) { g_testHorse = on; }
 HorseDash Horse() {
     return {g_lastHorse.load(), g_dashPipsBefore.load(), g_dashTaken.load(), g_dashKept.load(), g_haveHorse};
 }
+void ForceUnlimitedAmmo(bool on) { g_testAmmo = on; }
+GunShots Gun() {
+    return {g_lastGun.load(), g_ammoBefore.load(), g_shots.load(), g_shotsKept.load(), g_heatAdds.load(),
+            g_heatKept.load(), g_haveAmmo};
+}
+int GunAmmo(void* gun) { return ReadInt(gun, kAmmoOffset); }
 int HorsePips(void* horse) {
     if (!horse) return -1;
     __try {
@@ -1163,29 +1259,32 @@ void Reload() {
          potions = config::GetBool(kSection, L"InfinitePotions", false),
          oneHit = config::GetBool(kSection, L"OneHitKills", false),
          oneHitBoss = config::GetBool(kSection, L"OneHitKillsBosses", false),
-         horse = config::GetBool(kSection, L"UnlimitedHorseStamina", false);
+         horse = config::GetBool(kSection, L"UnlimitedHorseStamina", false),
+         ammo = config::GetBool(kSection, L"UnlimitedAmmo", false);
     float xp = mult(L"XpMultiplier"), gilt = mult(L"GiltMultiplier");
     bool enabled = config::GetBool(kSection, L"Enabled", false);
     if (enabled != g_enabled.exchange(enabled)) logger::Write(enabled ? "Cheats: enabled" : "Cheats: disabled");
     if (!enabled) {  // saved values stay in the ini; nothing is active
-        god = wrath = potions = oneHit = oneHitBoss = horse = false;
+        god = wrath = potions = oneHit = oneHitBoss = horse = ammo = false;
         xp = gilt = 1.f;
     }
     bool changed = god != g_god || wrath != g_infWrath || potions != g_infPotions || oneHit != g_oneHit ||
-                   oneHitBoss != g_oneHitBoss || xp != g_xpMult || gilt != g_giltMult || horse != g_horseStamina;
+                   oneHitBoss != g_oneHitBoss || xp != g_xpMult || gilt != g_giltMult || horse != g_horseStamina ||
+                   ammo != g_infAmmo;
     g_god = god;
     g_infWrath = wrath;
     g_infPotions = potions;
     g_oneHit = oneHit;
     g_oneHitBoss = oneHitBoss;
     g_horseStamina = horse;
+    g_infAmmo = ammo;
     g_xpMult = xp;
     g_giltMult = gilt;
     if (changed)
         logger::Info("Cheats: god mode {}, infinite wrath {}, infinite potions {}, one-hit kills {} (bosses {}), "
-                     "unlimited horse stamina {}, XP x{:.2f}, gilt x{:.2f}",
-                     OnOff(god), OnOff(wrath), OnOff(potions), OnOff(oneHit), OnOff(oneHitBoss), OnOff(horse), xp,
-                     gilt);
+                     "unlimited horse stamina {}, unlimited ammo {}, XP x{:.2f}, gilt x{:.2f}",
+                     OnOff(god), OnOff(wrath), OnOff(potions), OnOff(oneHit), OnOff(oneHitBoss), OnOff(horse),
+                     OnOff(ammo), xp, gilt);
 }
 
 void Install() {
@@ -1251,6 +1350,15 @@ void Install() {
             g_dashHeldHook = safetyhook::create_mid(reinterpret_cast<void*>(held), &OnHorseDash);
             g_haveHorse = g_dashStartHook && g_dashHeldHook;
         }
+        uintptr_t fire = memory::Resolve(patches::kAmmoFire), shot = memory::Resolve(patches::kAmmoShot),
+                  heat = memory::Resolve(patches::kOverheatAdd);
+        if (fire && shot) {
+            g_ammoFireHook = safetyhook::create_mid(reinterpret_cast<void*>(fire), &OnAmmoFire);
+            g_ammoShotHook = safetyhook::create_mid(reinterpret_cast<void*>(shot), &OnAmmoShot);
+            g_haveAmmo = g_ammoFireHook && g_ammoShotHook;
+        }
+        if (heat) g_overheatHook = safetyhook::create_mid(reinterpret_cast<void*>(heat), &OnOverheatAdd);
+        if (g_haveAmmo && !g_overheatHook) logger::Write("Cheats: overheat hook not installed; unlimited ammo still works");
     }
 
     if (addExp) {
@@ -1299,8 +1407,8 @@ void Install() {
     framelimiter::AddTickListener(OnTick);
     auto ok = [](bool b) { return b ? "ok" : "NOT available"; };
     logger::Info("Cheats: installed: god mode {}, infinite wrath {}, infinite potions {}, one-hit kills {}, "
-                 "horse stamina {}, XP multiplier {}, gilt multiplier {}, add gilt {}, skill points {}, level up {}, Boatman Coins {}, collectibles {} (player check: {})",
-                 ok(g_haveGod), ok(g_haveWrath), ok(g_havePotions), ok(g_haveOneHit), ok(g_haveHorse), ok(g_haveXp), ok(giltMult),
+                 "horse stamina {}, unlimited ammo {}, XP multiplier {}, gilt multiplier {}, add gilt {}, skill points {}, level up {}, Boatman Coins {}, collectibles {} (player check: {})",
+                 ok(g_haveGod), ok(g_haveWrath), ok(g_havePotions), ok(g_haveOneHit), ok(g_haveHorse), ok(g_haveAmmo), ok(g_haveXp), ok(giltMult),
                  ok(g_haveGilt), ok(g_haveSkill), ok(g_haveLevel), ok(g_haveBoatman), ok(g_haveCollect),
                  g_playerClass ? "game class" : (g_addExpFn ? "vtable" : "none"));
 }

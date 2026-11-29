@@ -207,6 +207,8 @@ std::vector<Setting> Build() {
               "its own.");
         cheat(L"UnlimitedHorseStamina", "Unlimited horse stamina",
               "Despair's dash meter never runs out: dashing on the horse doesn't use up the pips.");
+        cheat(L"UnlimitedAmmo", "Unlimited ammo",
+              "Redemption (and the guns you pick up) never run out of ammo and never overheat.");
         add({"Cheats/Multipliers", L"Cheats", L"XpMultiplier", "XP multiplier", "1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
              nullptr, {}, false, Reload, Enabled, kOff});
         add({"Cheats/Multipliers", L"Cheats", L"GiltMultiplier", "Gilt multiplier",

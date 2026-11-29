@@ -9,8 +9,12 @@
 //           refill, then dashes 5 times and holds the last dash for 3 s with the cheat on: every pip the game takes
 //           must be kept and the meter must end where it started. The dash key is the one bound to GAMEPLAY_BLOCK
 //           (evade); flag file "dashkey=0x.." overrides it (Windows VK code).
+//   gun     needs the same (it fires Redemption from Despair, where the game makes it the active gear; middle click
+//           fires it, as in horsetest) and some ammo left. One shot with the cheat off (control: the ammo must go
+//           down), then 5 shots 0.7 s apart with it on: every shot must be kept full (ammo never below where it
+//           started) and any overheat the shots add must be kept at none.
 //
-// Despair is dismissed again at the end. Flag file content: the part names to run (default: all), e.g. "horse".
+// Despair is dismissed again at the end. Flag file content: the part names to run (default: all), e.g. "horse gun".
 #include <string>
 
 namespace cheattest {
