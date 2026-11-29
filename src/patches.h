@@ -799,6 +799,63 @@ inline constexpr PatchSpec kSpawnPointTick{
     "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC E0 00 00 00 48 C7 45 A7 FE FF FF FF 48 89 58 08 0F "
     "29 70 B8 0F 28 F1",
     0, 0x50378C, 0};
+// Enemy level scaling (src/fixes/levelscaling.cpp).
+// How the game sets an enemy's level: the template's Level property (MonsterDesc overrides, e.g. Level = 20) is copied
+// when the creature is created; a Spawner (0x140503E14, also used by SpawnMonsterEventModule) then applies its
+// LevelOverride ([spawner+0x148], if >= 0) and the region table base/enemy_levels_by_region (row = region / room
+// name, column = CharacterClass, lookup 0x140502EC4; > 0 replaces the level); horde spawners pick MinLevel..MaxLevel
+// at random (0x140740838). All through setLevel (vtable slot 0x248: [this+0xA4] = level; getLevel slot 0x250).
+// Then the object's init (Character::onInit 0x14053AFD8 -> 0x1406A26C4 -> 0x1405192D8) applies the NG+ scale
+// (ScaleLevelInNewGamePlus = bit 17 of [this+0xB8], NG+ active, script allowNGPLevelScale() not false: level =
+// MaxPlayerLevel + level / MaxPlayerLevel * (MaxNGPPlayerLevel - MaxPlayerLevel), capped), and right after
+// Character::onInit recomputes the attributes from the level (vtable slot 0x468, 0x14053D5E0: each column of the class's
+// stat table, CharacterClassDesc+0x30, adds its value at the level; MaxHealth *= +0x4C, attr 7 *= +0x48, attrs 0x3F /
+// 0x40 *= +0x50 / +0x54) and sets health to getMaxHealth when it is 0. XP for a kill is the class table's
+// ExperienceGiven at the enemy's level (Player::getExperienceValue 0x14049D260, less for enemies below Death's level);
+// loot is dropped at the player's level by the monster scripts (dropLoot(..., getPlayer().Level, table)), not the
+// enemy's.
+// Mid hook in 0x1405192D8 right after the NG+ level block (all its branches join here; `mov rcx, r14` with r14 = the
+// object, before `call 0x14051E4D4`): the level the game decided is final, the attributes aren't computed yet.
+inline constexpr PatchSpec kScalingInitLevel{
+    "scaling.initLevel",
+    "49 8B 06 8B 12 49 8B CE FF 90 48 02 00 00 BF AD DE AD DE 49 8B CE E8 ?? ?? ?? ?? 48 8B C8 48 85 C0 0F 84 ?? ?? ?? "
+    "?? E8",
+    19, 0x5194A2, 0};
+// Monster::registerBoss (script registerBoss, 0x14057D998): sets bit 10 of [this+0xCE4] and makes it the HUD's boss
+// (boss health bar). Boss scripts call it after the boss has spawned. Inline hook (puts a scaled boss back).
+inline constexpr PatchSpec kRegisterBoss{
+    "scaling.registerBoss",
+    "4C 8B DC 48 83 EC 38 49 C7 43 E8 FE FF FF FF 0F BA A9 E4 0C 00 00 0A 49 8D 43 08", 0, 0x57D998, 0};
+// getFactionID(character) (script getFactionID, 0x14052043C): [this+0x98] unless -1 (-3 = -1), else the desc's FactionID
+// (+0x18); -1 none, -2 enemy of all. The game's isEnemy (0x1407199DC) compares two of these. Called, not hooked.
+inline constexpr PatchSpec kGetFactionId{
+    "scaling.getFactionId",
+    "40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 48 85 C0 75 05 83 C8 FF EB 1B 8B 83 98 00 00 00 83 F8 FD 74 F0 83 F8 FF "
+    "75 0B",
+    0, 0x52043C, 0};
+// CharacterClassDesc experienceGiven(desc, int level) (0x1406E95F0): the class table's ExperienceGiven column at the
+// level. Called (log: XP before / after scaling), not hooked. Calls in it: +0x1E table registry (no args), +0x2F
+// registry lookup (registry, Handle* out, const Name* tableName = desc+0x30), +0x9D FloatTable column index (table,
+// const Name* column) -> int (-1 = none), +0xB3 FloatTable value (table, float row, int column) -> float.
+inline constexpr PatchSpec kExperienceGiven{
+    "scaling.experienceGiven",
+    "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 89 74 24 50 8B F2 48 8B F9 E8 ?? ?? ?? ?? 48 8B C8 "
+    "4C 8D 47 30 48 8D 54 24 40 E8 ?? ?? ?? ?? 48 8B 18 48 8B 4C 24 40 48 85 C9 74 17 F0 FF 49 08 75 11 C7 41 08 AD DE "
+    "AD DE 48 8B 01 BA 01 00 00 00 FF 10 48 85 DB 74 62 8B 05 ?? ?? ?? ?? A8 01 75 2C 83 C8 01 89 05 ?? ?? ?? ?? 45 33 "
+    "C0 48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 90 48 8D 15 ?? ?? "
+    "?? ?? 48 8B CB E8 ?? ?? ?? ?? 85 C0 78 19 66 0F 6E CE 0F 5B C9 44 8B C0 48 8B CB E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? EB "
+    "26 8B 47 5C",
+    0, 0x6E95F0, 0};
+inline constexpr int kExperienceGivenRegistryCall = 0x1E, kExperienceGivenLookupCall = 0x2F,
+                     kExperienceGivenColumnCall = 0x9D, kExperienceGivenValueCall = 0xB3;
+// In the attribute recompute (0x14053D726), for one stat table column: `call` at +0xA = attribute index of a column
+// name (const Name*) -> int (-1 = no attribute). In-game check only (DS2Fix_scalingtest). Not hooked.
+inline constexpr PatchSpec kStatColumnAttr{
+    "scaling.statColumnAttr",
+    "44 39 7B 28 7E 52 48 8D 4B 20 E8 ?? ?? ?? ?? 4C 63 F8 41 83 FF FF 74 3D 66 0F 6E CF 0F 5B C9 44 8B 43 28 48 8B CE "
+    "E8",
+    0, 0x53D726, 0};
+inline constexpr int kStatColumnAttrCall = 0xA;
 
 // Restart from checkpoint (src/menu/native.cpp): the native function behind script Save.loadContinueGame()
 // (this = the save manager): if the active save slot (0x1402B3F84, profile +0x50) holds a save and no load is under
@@ -870,5 +927,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kItemCanAddTo, kStackCanAddTo,
                                  kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone,
-                                 kSpawnPointSpawn, kSpawnPointTick};
+                                 kSpawnPointSpawn, kSpawnPointTick,
+                                 kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr};
 }  // namespace patches
