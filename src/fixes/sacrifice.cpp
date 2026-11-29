@@ -1,0 +1,715 @@
+// Possessed weapon sacrifice: when a weapon with a special ability (Lich Lightning, Bheithir's Fire, ...) is fed to a
+// possessed weapon, there is a small chance ([Sacrifice] Chance, default 10 %) that the possessed weapon gains that
+// ability. Decisions and texts: sacrificelogic.h.
+//
+// How the game stores it (reverse engineered from Darksiders2.exe v1.0 Steam):
+//   - An item's properties are ItemModifier objects in item+0x338 (count +0x340). A special ability is a modifier
+//     labelled $Item.Attributes.SpecialAbility (+0x330) whose first AttributeModifier (+0x350[0]) carries the ability
+//     key $Item.Attributes.Legendary.<Name> as DisplayedValueOverride (+0x38). What it does is in the same modifier:
+//     its attribute modifiers (Attribute name +0x18, e.g. LightningDamage) and its combat effect modifiers (+0x360,
+//     count +0x368: the on-hit / on-crit effects). Abilities written in the weapon's script (Midas Touch, Execution,
+//     ...) have a modifier with only the label and are not carried over (sacrificelogic::ScriptDriven, and the
+//     "something to copy" check below).
+//   - Possessed weapon level-ups add modifiers the same way (0x1405A0964: build a modifier, push it into item+0x338,
+//     modifier vfunc 0x520 = attach to the item, then the item refresh 0x140673B30). Item::Save (item vfunc 0x510,
+//     0x140674078) writes every modifier in item+0x338 in full (class name, label, level offset, attribute and combat
+//     effect modifiers), and the loader rebuilds them by class name, so an added modifier is kept in the save.
+//   - The copy is built like the level-up builds its modifiers: a new ItemModifier (allocator + constructor), the
+//     label and fields copied, each plain AttributeModifier copied field by field (as the level-up copies one into a
+//     PossessedAttributeModifier), the combat effect modifiers shared (reference counted; the sacrificed weapon is
+//     destroyed right after, so they end up owned by the copy alone). Then pushed into the possessed weapon's
+//     modifiers and attached with the game's own attach, and the item refreshed.
+//
+// When: the feed function (patches::kFeedItems) gets the possessed weapon and the items being sacrificed. Their
+// abilities are read before it runs; when it reports success (the items are consumed, now or after the level-up
+// choice), each ability is rolled.
+//
+// UI: the sacrifice panel of the inventory movie (CharacterMenu_Inventory, _root.m_PossessedFeedInterface: the
+// candidate's rows m_ItemStat1..6, background x 488..1038, y 202..652 from the SWF) gets one line of text under the
+// rows: the chance, or why the ability can't carry over (possessed weapon full / already has it / script ability).
+// After a carry-over the same line says so (gold) for a few seconds.
+
+#include "fixes/sacrifice.h"
+
+#include <windows.h>
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+#include <random>
+#include <string>
+
+#include <safetyhook.hpp>
+
+#include "config.h"
+#include "fixes/framelimiter.h"
+#include "fixes/hud.h"
+#include "fixes/itemhelp.h"
+#include "gfx.h"
+#include "log.h"
+#include "memory.h"
+#include "patches.h"
+#include "sacrificelogic.h"
+#include "timing.h"
+
+namespace fixes::sacrifice {
+namespace sl = sacrificelogic;
+namespace {
+// ---- Layouts --------------------------------------------------------------------------------------------------------
+constexpr int kItemMods = 0x338;     // Item: Vector<ItemModifier*> (data, count +8, capacity +0xC)
+constexpr int kModLabel = 0x330;     // ItemModifier: ModifierLabel (name handle)
+constexpr int kModLevelOffset = 0x338;
+constexpr int kModFloats = 0x340;    // 4 floats (saved)
+constexpr int kModAttrs = 0x350;     // Vector<AttributeModifier*>
+constexpr int kModEffects = 0x360;   // Vector<CombatEffectModifier*>
+constexpr int kModOwner = 0x370;     // attached item
+constexpr size_t kModSize = 0x380;
+constexpr int kAttrName = 0x18;      // AttributeModifier: Attribute (name handle)
+constexpr int kAttrDisplay = 0x38;   // DisplayedValueOverride
+constexpr size_t kAttrSize = 0x48;
+constexpr int kVAttach = 0x520, kVDetach = 0x528;  // ItemModifier vfuncs (attach(Ref<Item>* consumed), detach(bool))
+constexpr const char* kSpecialLabel = "$Item.Attributes.SpecialAbility";
+
+// ---- Game functions ---------------------------------------------------------------------------------------------------
+using Alloc_t = void*(__fastcall*)(uint64_t size, uint64_t align, uint64_t, uint64_t);
+using Ctor_t = void*(__fastcall*)(void* mem);
+using Assign_t = void*(__fastcall*)(void* dst, const void* src);
+using Push_t = void(__fastcall*)(void* vec, void* const* ref);
+using ItemFn_t = void*(__fastcall*)(void* item);
+using CStr_t = const char*(__fastcall*)(const void* handle);
+using Localize_t = bool(__fastcall*)(const char* key, void** entry);
+using Attach_t = void(__fastcall*)(void* mod, void** itemRef);
+using Detach_t = void(__fastcall*)(void* mod, bool resetRim);
+using Feed_t = bool(__fastcall*)(void*, void*, void*, void*);
+
+Alloc_t g_alloc = nullptr;
+Ctor_t g_modCtor = nullptr;
+Assign_t g_assign = nullptr;
+Push_t g_push = nullptr;
+ItemFn_t g_getComponent = nullptr;
+ItemFn_t g_refresh = nullptr;
+CStr_t g_cstr = nullptr;
+Localize_t g_localize = nullptr;
+void* g_modVtbl = nullptr;
+void* g_attrVtbl = nullptr;
+
+SafetyHookInline g_feedHook;
+SafetyHookInline g_detailsHook;
+
+bool g_enabled = true;
+int g_chance = sl::kDefaultChance;
+std::mt19937 g_rng{std::random_device{}()};
+
+template <class T>
+T& At(void* p, int off) {
+    return *reinterpret_cast<T*>(static_cast<char*>(p) + off);
+}
+template <class Fn>
+Fn VFunc(void* obj, int off) {
+    return reinterpret_cast<Fn>((*reinterpret_cast<void***>(obj))[off / 8]);
+}
+void AddRef(void* obj) { _InterlockedIncrement(&At<volatile long>(obj, 8)); }
+void Release(void* obj) {
+    if (_InterlockedDecrement(&At<volatile long>(obj, 8)) == 0) {
+        At<uint32_t>(obj, 8) = 0xDEADDEAD;  // as the game does before its deleting destructor
+        VFunc<void(__fastcall*)(void*, int)>(obj, 0)(obj, 1);
+    }
+}
+
+// ---- Raw reads (SEH, no C++ objects) ----------------------------------------------------------------------------------
+struct RawAbility {
+    void* mod;
+    const char* key;  // interned game string
+    bool functional;  // an attribute or a combat effect to copy
+    bool plain;       // exactly an ItemModifier (not a scripted subclass)
+};
+
+int ReadAbilitiesRaw(void* item, RawAbility* out, int max) {
+    int n = 0;
+    __try {
+        int count = At<int>(item, kItemMods + 8);
+        void** mods = At<void**>(item, kItemMods);
+        if (count <= 0 || count > 64 || !mods) return 0;
+        for (int i = 0; i < count && n < max; ++i) {
+            void* mod = mods[i];
+            if (!mod) continue;
+            const char* label = g_cstr(static_cast<char*>(mod) + kModLabel);
+            if (!label || std::strcmp(label, kSpecialLabel) != 0) continue;
+            int na = At<int>(mod, kModAttrs + 8);
+            void** attrs = At<void**>(mod, kModAttrs);
+            if (na <= 0 || na > 32 || !attrs || !attrs[0]) continue;
+            const char* key = g_cstr(static_cast<char*>(attrs[0]) + kAttrDisplay);
+            if (!key || !*key) continue;
+            bool functional = At<int>(mod, kModEffects + 8) > 0;
+            for (int a = 0; a < na && !functional; ++a)
+                if (attrs[a])
+                    if (const char* name = g_cstr(static_cast<char*>(attrs[a]) + kAttrName)) functional = *name != 0;
+            out[n++] = {mod, key, functional, *static_cast<void**>(mod) == g_modVtbl};
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+    return n;
+}
+
+void* CloneAttr(void* src) {
+    void* a = g_alloc(kAttrSize, 8, 0, 0);
+    if (!a) return nullptr;
+    std::memset(a, 0, kAttrSize);
+    *static_cast<void**>(a) = g_attrVtbl;  // refcount (+8) 0: the vector push takes the first reference
+    At<int>(a, 0x10) = At<int>(src, 0x10);
+    At<int>(a, 0x20) = At<int>(src, 0x20);
+    At<int>(a, 0x24) = At<int>(src, 0x24);
+    At<uint64_t>(a, 0x40) = At<uint64_t>(src, 0x40);
+    for (int h : {0x18, 0x28, 0x30, 0x38}) g_assign(static_cast<char*>(a) + h, static_cast<char*>(src) + h);
+    return a;
+}
+
+// New ItemModifier with the source's contents, pushed into the possessed item's modifiers and attached to it.
+void* CloneAndAttachRaw(void* possessed, void* src) {
+    __try {
+        void* mem = g_alloc(kModSize, 0x10, 0, 0);
+        if (!mem) return nullptr;
+        void* dst = g_modCtor(mem);
+        // Base object fields the modifier's save writes (0x1405C3A78): flags +0x300 / +0x302, +0x308. The level
+        // (+0xA4) is set by attach from the item.
+        At<uint8_t>(dst, 0x300) = At<uint8_t>(src, 0x300);
+        At<uint8_t>(dst, 0x302) = At<uint8_t>(src, 0x302);
+        At<int>(dst, 0x308) = At<int>(src, 0x308);
+        g_assign(static_cast<char*>(dst) + kModLabel, static_cast<char*>(src) + kModLabel);
+        At<int>(dst, kModLevelOffset) = At<int>(src, kModLevelOffset);
+        std::memcpy(static_cast<char*>(dst) + kModFloats, static_cast<char*>(src) + kModFloats, 16);
+        int na = At<int>(src, kModAttrs + 8);
+        void** attrs = At<void**>(src, kModAttrs);
+        for (int i = 0; i < na; ++i) {
+            void* a = attrs[i];
+            if (!a) continue;
+            void* copy = *static_cast<void**>(a) == g_attrVtbl ? CloneAttr(a) : a;  // other classes: shared
+            if (copy) g_push(static_cast<char*>(dst) + kModAttrs, &copy);
+        }
+        int ne = At<int>(src, kModEffects + 8);
+        void** effects = At<void**>(src, kModEffects);
+        for (int i = 0; i < ne; ++i)
+            if (void* e = effects[i]) g_push(static_cast<char*>(dst) + kModEffects, &e);
+        void* ref = dst;
+        g_push(static_cast<char*>(possessed) + kItemMods, &ref);  // the item's reference
+        AddRef(possessed);
+        void* itemRef = possessed;  // consumed by attach
+        VFunc<Attach_t>(dst, kVAttach)(dst, &itemRef);
+        g_refresh(possessed);
+        return dst;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+bool RemoveRaw(void* possessed, void* copy) {
+    __try {
+        int& count = At<int>(possessed, kItemMods + 8);
+        void** mods = At<void**>(possessed, kItemMods);
+        int idx = -1;
+        for (int i = 0; i < count; ++i)
+            if (mods[i] == copy) idx = i;
+        if (idx < 0) return false;
+        for (int i = idx; i + 1 < count; ++i) mods[i] = mods[i + 1];
+        --count;
+        VFunc<Detach_t>(copy, kVDetach)(copy, false);
+        Release(copy);  // the item's reference
+        g_refresh(possessed);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool IsPossessedRaw(void* item) {
+    __try {
+        return item && g_getComponent(item) != nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+const char* ClassNameRaw(const void* obj) {
+    __try {
+        void* cls = VFunc<void*(__fastcall*)(const void*)>(const_cast<void*>(obj), 8)(obj);
+        if (!cls) return nullptr;
+        const void* name = VFunc<const void*(__fastcall*)(void*)>(cls, 0x10)(cls);
+        return name ? g_cstr(name) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+const char* TranslateRaw(const char* key) {
+    __try {
+        void* entry = nullptr;
+        if (!g_localize || !g_localize(key, &entry) || !entry) return nullptr;
+        const char* s = At<const char*>(entry, 8);
+        return s && *s ? s : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+void* HelperPossessedRaw(void* helper) {
+    __try {
+        void* h = At<void*>(helper, 0x20);
+        return h ? At<void*>(h, 0x10) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+int ReadIntRaw(void* p, int off) {
+    __try {
+        return p ? At<int>(p, off) : -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+// ---- The decision --------------------------------------------------------------------------------------------------
+Ability MakeAbility(const RawAbility& r) {
+    Ability a{r.mod, r.key, false, ""};
+    if (sl::ScriptDriven(r.key)) a.why = "script ability";
+    else if (!r.functional) a.why = "nothing to copy";
+    else if (!r.plain) a.why = "scripted modifier class";
+    else a.transferable = true;
+    return a;
+}
+
+std::vector<Ability> ReadAbilities(void* item) {
+    RawAbility raw[16];
+    int n = item ? ReadAbilitiesRaw(item, raw, 16) : 0;
+    std::vector<Ability> out;
+    for (int i = 0; i < n; ++i) out.push_back(MakeAbility(raw[i]));
+    return out;
+}
+
+bool HasKey(const std::vector<Ability>& list, const std::string& key) {
+    for (auto& a : list)
+        if (a.key == key) return true;
+    return false;
+}
+
+// Carry-over message for the panel.
+std::string g_flash;
+double g_flashUntil = 0;
+
+void* Decide(void* possessed, const Ability& ab, bool forceWin) {
+    auto have = ReadAbilities(possessed);
+    int roll = forceWin ? 0 : std::uniform_int_distribution<int>(0, 99)(g_rng);
+    auto v = sl::Decide(g_enabled || forceWin, ab.transferable, HasKey(have, ab.key), static_cast<int>(have.size()),
+                        forceWin ? 100 : g_chance, roll);
+    std::string label = AbilityLabel(ab.key);
+    logger::Info("Sacrifice: {} -> {}: {}{}{} (roll {} of chance {}%{}, weapon has {} special abilit{})", label,
+                 ClassName(possessed), sl::VerdictName(v), *ab.why ? ": " : "", ab.why, roll,
+                 forceWin ? 100 : g_chance, forceWin ? ", forced" : "", have.size(), have.size() == 1 ? "y" : "ies");
+    if (v != sl::Verdict::kCarriedOver) return nullptr;
+    void* copy = CloneAndAttachRaw(possessed, ab.modifier);
+    if (!copy) {
+        logger::Info("Sacrifice: copying {} FAILED; the possessed weapon is unchanged", label);
+        return nullptr;
+    }
+    logger::Info("Sacrifice: {} carried over to {}: {} attribute(s), {} combat effect(s), now {} special abilities, {} "
+                 "modifiers",
+                 label, ClassName(possessed), AttributeCount(copy), EffectCount(copy), ReadAbilities(possessed).size(),
+                 ModifierCount(possessed));
+    g_flash = sl::CarriedText(label);
+    g_flashUntil = timing::Seconds() + 8;
+    return copy;
+}
+
+// ---- Feed hook ---------------------------------------------------------------------------------------------------------
+struct Captured {
+    RawAbility ab[8];
+    void* item[8];
+    int n = 0;
+};
+
+void CaptureRaw(void* items, Captured& c) {
+    __try {
+        int count = At<int>(items, 8);
+        void** data = At<void**>(items, 0);
+        for (int i = 0; i < count && i < 16 && data; ++i) {
+            void* item = data[i];
+            if (!item) continue;
+            RawAbility raw[4];
+            int k = ReadAbilitiesRaw(item, raw, 4);
+            for (int j = 0; j < k && c.n < 8; ++j) {
+                AddRef(raw[j].mod);  // kept alive until after the roll
+                c.item[c.n] = item;
+                c.ab[c.n++] = raw[j];
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void ReleaseRaw(Captured& c) {
+    __try {
+        for (int i = 0; i < c.n; ++i) Release(c.ab[i].mod);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    c.n = 0;
+}
+
+bool __fastcall FeedDetour(void* possessed, void* pending, void* items, void* out) {
+    Captured c;
+    if (g_enabled && possessed && items) CaptureRaw(items, c);
+    bool ok = g_feedHook.call<bool>(possessed, pending, items, out);
+    if (c.n) {
+        if (ok) {
+            for (int i = 0; i < c.n; ++i) {
+                logger::Info("Sacrifice: {} sacrificed to {} (special ability {})", ClassName(c.item[i]),
+                             ClassName(possessed), c.ab[i].key);
+                Decide(possessed, MakeAbility(c.ab[i]), false);
+            }
+        } else {
+            logger::Write("Sacrifice: the game refused the sacrifice; no roll");
+        }
+        ReleaseRaw(c);
+    }
+    return ok;
+}
+
+// ---- Sacrifice panel note ------------------------------------------------------------------------------------------------
+void* g_helper = nullptr;
+bool g_inFeedDetails = false;
+bool g_noteSet = false;
+std::string g_note;
+int g_noteSerial = 0;
+
+void SetNote(const std::string& s) {
+    if (s != g_note) {
+        g_note = s;
+        ++g_noteSerial;
+        if (!s.empty()) logger::Info("Sacrifice: panel note \"{}\"", s);
+    }
+}
+
+void __fastcall FeedDetailsDetour(void* helper, void* movie, void* path, void* container, int index) {
+    g_helper = helper;
+    g_inFeedDetails = true;
+    g_noteSet = false;
+    g_detailsHook.call<void>(helper, movie, path, container, index);
+    g_inFeedDetails = false;
+    if (!g_noteSet) SetNote({});
+}
+
+// Inventory movie, sacrifice panel. Game thread, from the draw listener while the inventory is in front.
+constexpr const char* kFeed = "_root.m_PossessedFeedInterface";
+constexpr const char* kField = "_root.m_PossessedFeedInterface.ds2Sacrifice";
+constexpr const char* kFmt = "_root.m_PossessedFeedInterface.ds2SacrificeFmt";
+constexpr double kPanelRight = 1038, kPanelBottom = 652, kMargin = 6;
+constexpr unsigned kNoteColor = 0xAAD4FF, kFlashColor = 0xFFD24A, kWarnColor = 0xB0B0B0;
+
+std::atomic<DWORD> g_gameThread{0};
+void* g_root = nullptr;
+int g_rootSerial = -1;
+struct Field {
+    bool created = false, failed = false;
+    double baseSize = 0;
+    std::string shown;
+    unsigned shownColor = 0;
+    int shownRows = -1;
+    bool visible = false;
+    int logs = 0;
+} g_f;
+
+using Value = gfx::Value;
+std::string P(const char* base, const char* m) { return std::string(base) + "." + m; }
+bool Num(void* root, const std::string& path, double& out) { return gfx::GetNumber(root, path.c_str(), out); }
+bool Visible(void* root, const std::string& clip) {
+    double v = 0;
+    return Num(root, clip + "._visible", v) && v != 0;
+}
+std::string Row(int i) { return P(kFeed, ("m_ItemStat" + std::to_string(i)).c_str()); }
+
+bool CreateField(void* root) {
+    std::string label = Row(1) + ".m_TextField";
+    double depth = 0;
+    Value d;
+    if (gfx::InvokeResult(root, P(kFeed, "getNextHighestDepth").c_str(), nullptr, 0, d)) d.Num(depth);
+    gfx::ReleaseValue(d);
+    if (depth <= 0) depth = 16200;
+    Value a[6] = {Value::String("ds2Sacrifice"), Value::Number(depth), Value::Number(522), Value::Number(620),
+                  Value::Number(500), Value::Number(24)};
+    if (!gfx::Invoke(root, P(kFeed, "createTextField").c_str(), a, 6)) return false;
+    double probe = 0;
+    if (!Num(root, std::string(kField) + "._x", probe)) return false;
+    std::string f = kField;
+    gfx::SetValue(root, (f + ".multiline").c_str(), Value::Bool(true));
+    gfx::SetValue(root, (f + ".wordWrap").c_str(), Value::Bool(true));
+    gfx::SetValue(root, (f + ".selectable").c_str(), Value::Bool(false));
+    gfx::SetValue(root, (f + ".html").c_str(), Value::Bool(false));
+    gfx::SetString(root, (f + ".autoSize").c_str(), "left");
+    double embed = 1;
+    Num(root, label + ".embedFonts", embed);
+    gfx::SetValue(root, (f + ".embedFonts").c_str(), Value::Bool(embed != 0));
+    Value fmt;
+    if (!gfx::InvokeResult(root, (label + ".getTextFormat").c_str(), nullptr, 0, fmt) || (fmt.type & 0x8F) < 8) {
+        gfx::ReleaseValue(fmt);
+        logger::Write("Sacrifice: no text format in the sacrifice panel; note off");
+        return false;
+    }
+    gfx::SetValue(root, kFmt, fmt);
+    gfx::ReleaseValue(fmt);
+    double size = 0;
+    Num(root, std::string(kFmt) + ".size", size);
+    if (size <= 0) size = 14;
+    gfx::SetString(root, (std::string(kFmt) + ".align").c_str(), "left");
+    g_f.baseSize = size;
+    gfx::SetValue(root, (f + "._visible").c_str(), Value::Bool(false));
+    logger::Info("Sacrifice: panel note field created at depth {:.0f} (size {:.0f}, embedded {})", depth, size,
+                 embed != 0);
+    return true;
+}
+
+// Bottom of the lowest shown candidate row (rows 1-3 left column, 4-6 right), or 0 if none is shown.
+double RowsBottom(void* root, int& shown, double& left, double& right) {
+    double bottom = 0;
+    shown = 0;
+    left = 1e9;
+    right = -1e9;
+    for (int i = 1; i <= 6; ++i) {
+        std::string r = Row(i);
+        double x = 0, y = 0, w = 0, h = 0;
+        if (!Num(root, r + "._x", x) || !Num(root, r + "._y", y) || !Num(root, r + "._width", w) ||
+            !Num(root, r + "._height", h))
+            continue;
+        left = std::min(left, x);
+        right = std::max(right, x + w);
+        if (!Visible(root, r)) continue;
+        ++shown;
+        bottom = std::max(bottom, y + h);
+    }
+    return bottom;
+}
+
+void Layout(void* root, const std::string& text, unsigned color) {
+    int shown = 0;
+    double left = 0, right = 0;
+    double bottom = RowsBottom(root, shown, left, right);
+    if (left > right) left = 522, right = kPanelRight - kMargin;
+    double y = (bottom > 0 ? bottom : 545) + 2;
+    double w = std::min(right, kPanelRight - kMargin) - left;
+    std::string f = kField;
+    gfx::SetNumber(root, (f + "._x").c_str(), left);
+    gfx::SetNumber(root, (f + "._y").c_str(), y);
+    gfx::SetNumber(root, (f + "._width").c_str(), w);
+    gfx::SetNumber(root, (std::string(kFmt) + ".color").c_str(), color);
+    double size = g_f.baseSize, h = 0;
+    for (int step = 0; step < 6; ++step) {
+        gfx::SetNumber(root, (std::string(kFmt) + ".size").c_str(), size);
+        Value fmt;
+        if (gfx::GetValue(root, kFmt, fmt)) {
+            gfx::Invoke(root, (f + ".setNewTextFormat").c_str(), &fmt, 1);
+            gfx::ReleaseValue(fmt);
+        }
+        gfx::SetString(root, (f + ".text").c_str(), text.c_str());
+        if (!Num(root, f + "._height", h)) break;
+        if (y + h <= kPanelBottom - kMargin || size <= g_f.baseSize * 0.75) break;
+        size = std::max(g_f.baseSize * 0.75, size - 1);
+    }
+    if (g_f.logs < 8) {
+        ++g_f.logs;
+        logger::Info("Sacrifice: panel note at ({:.0f}, {:.0f}) width {:.0f}, {:.0f} px high, size {:.0f}, {} rows{}", left,
+                     y, w, h, size, shown, y + h > kPanelBottom ? " (runs past the panel bottom)" : "");
+    }
+    g_f.shownRows = shown;
+}
+
+void UpdatePanel(void* root) {
+    if (g_f.failed) return;
+    double now = timing::Seconds();
+    bool open = Visible(root, kFeed);
+    bool levelUp = Visible(root, "_root.m_LevelUp");
+    if (levelUp) g_flashUntil = std::max(g_flashUntil, now + 4);  // keep the message for after the level-up choice
+    if (!open) g_flashUntil = 0;
+    bool flash = !g_flash.empty() && now < g_flashUntil;
+    bool rows = Visible(root, Row(1));
+    std::string text = flash ? g_flash : (rows ? g_note : std::string());
+    unsigned color = flash ? kFlashColor
+                           : (g_note.find('%') != std::string::npos ? kNoteColor : kWarnColor);
+    bool want = g_enabled && open && !levelUp && !text.empty();
+    if (want && !g_f.created) {
+        g_f.created = CreateField(root);
+        if (!g_f.created) {
+            g_f.failed = true;
+            return;
+        }
+    }
+    if (!g_f.created) return;
+    if (want) {
+        int shown = 0;
+        double l = 0, r = 0;
+        RowsBottom(root, shown, l, r);
+        if (text != g_f.shown || color != g_f.shownColor || shown != g_f.shownRows) {
+            g_f.shown = text;
+            g_f.shownColor = color;
+            Layout(root, text, color);
+        }
+    }
+    if (want != g_f.visible) {
+        g_f.visible = want;
+        gfx::SetValue(root, (std::string(kField) + "._visible").c_str(), Value::Bool(want));
+    }
+}
+
+void Draw(void* root) {
+    if (!g_root) {
+        double v;
+        if (!gfx::GetNumber(root, "_root.m_PossessedFeedInterface._visible", v)) return;
+        g_root = root;
+        logger::Write("Sacrifice: sacrifice panel found in the inventory movie");
+    }
+    if (root == g_root) UpdatePanel(root);
+}
+
+bool SafeDraw(void* root) {
+    __try {
+        Draw(root);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void OnTick() { g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed); }
+
+void OnDraw(void* root) {
+    if (GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return;
+    if (!itemhelp::InventoryOpen()) {
+        g_root = nullptr;
+        return;
+    }
+    if (itemhelp::WindowSerial() != g_rootSerial) {
+        g_rootSerial = itemhelp::WindowSerial();
+        g_root = nullptr;
+        g_f = Field();
+    }
+    static bool logged = false;
+    if (!SafeDraw(root)) {
+        g_f.failed = true;
+        if (!logged) {
+            logged = true;
+            logger::Write("Sacrifice: exception in the sacrifice panel code; note off");
+        }
+    }
+}
+
+uintptr_t CallTarget(uintptr_t site) {
+    return site && *reinterpret_cast<const uint8_t*>(site) == 0xE8 ? memory::RelTarget(site, 1, 5) : 0;
+}
+uintptr_t LeaRaxTarget(uintptr_t site) {
+    auto* b = reinterpret_cast<const uint8_t*>(site);
+    return site && b[0] == 0x48 && b[1] == 0x8D && b[2] == 0x05 ? memory::RelTarget(site, 3, 7) : 0;
+}
+}  // namespace
+
+// ---- Public -----------------------------------------------------------------------------------------------------------
+void Reload() {
+    g_enabled = config::GetBool(L"Sacrifice", L"Enabled", true);
+    g_chance = sl::ClampChance(config::GetInt(L"Sacrifice", L"Chance", sl::kDefaultChance));
+}
+
+bool Enabled() { return g_enabled; }
+
+bool Ready() {
+    return g_alloc && g_modCtor && g_assign && g_push && g_getComponent && g_refresh && g_cstr && g_modVtbl && g_attrVtbl;
+}
+
+void OnItemDetails(const void* item) {
+    if (!g_inFeedDetails || !item || !Ready()) return;
+    g_noteSet = true;
+    void* possessed = HelperPossessedRaw(g_helper);
+    SetNote(possessed ? NoteFor(possessed, const_cast<void*>(item)) : std::string());
+}
+
+bool IsPossessed(void* item) { return Ready() && IsPossessedRaw(item); }
+std::vector<Ability> Abilities(void* item) { return Ready() ? ReadAbilities(item) : std::vector<Ability>{}; }
+int ModifierCount(void* item) { return ReadIntRaw(item, kItemMods + 8); }
+int AttributeCount(void* modifier) { return ReadIntRaw(modifier, kModAttrs + 8); }
+int EffectCount(void* modifier) { return ReadIntRaw(modifier, kModEffects + 8); }
+void* CopyOwner(void* copy) {
+    __try {
+        return copy ? At<void*>(copy, kModOwner) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+std::string ClassName(const void* object) {
+    const char* s = object && g_cstr ? ClassNameRaw(object) : nullptr;
+    return s ? s : "?";
+}
+
+std::string AbilityLabel(const std::string& key) {
+    if (const char* t = TranslateRaw(key.c_str())) return t;
+    return sl::AbilityName(key.c_str());
+}
+
+std::string NoteFor(void* possessed, void* candidate) {
+    auto abilities = ReadAbilities(candidate);
+    if (abilities.empty()) return {};
+    // The first ability that can carry over (Fists of Saron has two script ones), else the first.
+    const Ability* pick = &abilities[0];
+    for (auto& a : abilities)
+        if (a.transferable) {
+            pick = &a;
+            break;
+        }
+    auto have = ReadAbilities(possessed);
+    return sl::NoteText(g_enabled, true, pick->transferable, HasKey(have, pick->key), static_cast<int>(have.size()),
+                        AbilityLabel(pick->key), g_chance);
+}
+
+void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin) {
+    if (!Ready() || !possessed || !ability.modifier) return nullptr;
+    return Decide(possessed, ability, forceWin);
+}
+
+bool RemoveCopiedAbility(void* possessed, void* copy) { return Ready() && possessed && copy && RemoveRaw(possessed, copy); }
+
+void Install() {
+    Reload();
+    uintptr_t create = memory::Resolve(patches::kModifierCreate);
+    uintptr_t levelUp = memory::Resolve(patches::kPossessedLevelUp);
+    uintptr_t entry = memory::Resolve(patches::kItemListEntry);
+    if (create) {
+        g_alloc = reinterpret_cast<Alloc_t>(CallTarget(create + 0x42));
+        g_modCtor = reinterpret_cast<Ctor_t>(CallTarget(create + 0x57));
+        g_assign = reinterpret_cast<Assign_t>(CallTarget(create + 0x8C));
+        g_attrVtbl = reinterpret_cast<void*>(LeaRaxTarget(create + 0xD8));
+        g_push = reinterpret_cast<Push_t>(CallTarget(create + 0x16A));
+        if (g_modCtor) g_modVtbl = reinterpret_cast<void*>(LeaRaxTarget(reinterpret_cast<uintptr_t>(g_modCtor) + 0x10));
+    }
+    if (levelUp) {
+        g_getComponent = reinterpret_cast<ItemFn_t>(CallTarget(levelUp + 0xE7));
+        g_refresh = reinterpret_cast<ItemFn_t>(CallTarget(levelUp + 0x3DC));
+    }
+    if (entry) g_cstr = reinterpret_cast<CStr_t>(CallTarget(entry + patches::kItemListEntryCStrCall));
+    g_localize = reinterpret_cast<Localize_t>(memory::Resolve(patches::kLocalize));
+    if (!Ready()) {
+        logger::Info("Sacrifice: game functions not found (alloc {} ctor {} assign {} push {} component {} refresh {} "
+                     "cstr {} vtables {}/{}), NOT applied",
+                     g_alloc != nullptr, g_modCtor != nullptr, g_assign != nullptr, g_push != nullptr,
+                     g_getComponent != nullptr, g_refresh != nullptr, g_cstr != nullptr, g_modVtbl != nullptr,
+                     g_attrVtbl != nullptr);
+        return;
+    }
+    if (uintptr_t feed = memory::Resolve(patches::kFeedItems))
+        g_feedHook = safetyhook::create_inline(reinterpret_cast<void*>(feed), reinterpret_cast<void*>(&FeedDetour));
+    if (uintptr_t det = memory::Resolve(patches::kFeedItemDetails))
+        g_detailsHook = safetyhook::create_inline(reinterpret_cast<void*>(det), reinterpret_cast<void*>(&FeedDetailsDetour));
+    if (g_detailsHook) {
+        framelimiter::AddTickListener(OnTick);
+        hud::AddDrawListener(OnDraw);
+    }
+    logger::Info("Sacrifice: installed (carry-over {}, panel note {}); {} at {}% chance, cap {} special abilities",
+                 g_feedHook ? "on" : "NOT hooked", g_detailsHook ? "on" : "off", g_enabled ? "enabled" : "disabled",
+                 g_chance, sl::kMaxAbilities);
+}
+}  // namespace fixes::sacrifice

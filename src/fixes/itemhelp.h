@@ -8,4 +8,6 @@ void Install();
 bool InventoryOpen();
 // True while the possessed weapon upgrade's sacrifice list is shown (More Info closed); the wheel may scroll it.
 bool FeedListOpen();
+// Changes on every menu window switch (game thread): a movie root found by probing drawn movies must be found again.
+int WindowSerial();
 }

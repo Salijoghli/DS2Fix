@@ -34,6 +34,7 @@
 #include "fixes/keybinds.h"
 #include "fixes/postfx.h"
 #include "fixes/radialmenu.h"
+#include "fixes/sacrifice.h"
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
 #include "fixes/gearscroll.h"
@@ -83,6 +84,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::foundry::Install();
     fixes::arena::Install();
     fixes::itemhelp::Install();
+    fixes::sacrifice::Install();  // after itemhelp: its details hook and window tracking feed the panel note
     gfxtest::Install(g_dir);  // after postfx: its capture must see the film grain; nothing without the flag file
     bgtest::Install(g_dir);   // background-running test probe; nothing without the flag file
     horsetest::Install(g_dir);  // horse / Redemption test; nothing without the flag file
