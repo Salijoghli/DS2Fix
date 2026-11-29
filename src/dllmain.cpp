@@ -26,6 +26,7 @@
 #include "fixes/keybinds.h"
 #include "fixes/postfx.h"
 #include "fixes/radialmenu.h"
+#include "fixes/sacrifice.h"
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
 #include "fixes/gearscroll.h"
@@ -75,6 +76,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::foundry::Install();
     fixes::arena::Install();
     fixes::itemhelp::Install();
+    fixes::sacrifice::Install();  // after itemhelp: its details hook and window tracking feed the panel note
     return 0;
 }
 
