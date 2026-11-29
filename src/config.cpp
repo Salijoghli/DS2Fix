@@ -6,6 +6,8 @@
 #include <atomic>
 #include <format>
 #include <mutex>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "log.h"
@@ -153,22 +155,98 @@ int GetKey(const wchar_t* section, const wchar_t* key, int def) {
     return def;
 }
 
+// Writes a value keeping the file's formatting: an existing "Key = value ; comment" line keeps its spacing and comment
+// and only the value changes (WritePrivateProfileString would rewrite it as "Key =value"). A missing key, a UTF-16
+// file or a non-ASCII value go through WritePrivateProfileString (which adds the key to its section).
+static std::mutex g_writeMutex;
+
+static void WriteValue(const wchar_t* section, const wchar_t* key, const std::wstring& value) {
+    std::lock_guard lock(g_writeMutex);
+    bool ascii = true;
+    for (wchar_t c : value) ascii &= c >= 32 && c < 127;
+    std::string text;
+    if (ascii) {
+        HANDLE f = CreateFileW(g_ini.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                               FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f != INVALID_HANDLE_VALUE) {
+            LARGE_INTEGER size{};
+            if (GetFileSizeEx(f, &size) && size.QuadPart < (1 << 22)) {
+                text.resize(static_cast<size_t>(size.QuadPart));
+                DWORD got = 0;
+                if (!ReadFile(f, text.data(), static_cast<DWORD>(text.size()), &got, nullptr) || got != text.size())
+                    text.clear();
+            }
+            CloseHandle(f);
+        }
+    }
+    bool utf16 = text.size() >= 2 && static_cast<unsigned char>(text[0]) == 0xFF &&
+                 static_cast<unsigned char>(text[1]) == 0xFE;
+    if (!text.empty() && !utf16) {
+        auto trim = [](std::string_view v) {
+            while (!v.empty() && (v.front() == ' ' || v.front() == '\t')) v.remove_prefix(1);
+            while (!v.empty() && (v.back() == ' ' || v.back() == '\t' || v.back() == '\r')) v.remove_suffix(1);
+            return v;
+        };
+        auto iequals = [](std::string_view a, const wchar_t* b) {
+            size_t n = std::wcslen(b);
+            if (a.size() != n) return false;
+            for (size_t i = 0; i < n; ++i)
+                if (std::towlower(static_cast<unsigned char>(a[i])) != std::towlower(b[i])) return false;
+            return true;
+        };
+        bool inSection = false;
+        size_t pos = 0;
+        while (pos < text.size()) {
+            size_t end = text.find('\n', pos);
+            if (end == std::string::npos) end = text.size();
+            std::string_view line(text.data() + pos, end - pos);
+            std::string_view t = trim(line);
+            if (!t.empty() && t.front() == '[') {
+                size_t close = t.find(']');
+                inSection = close != std::string_view::npos && iequals(trim(t.substr(1, close - 1)), section);
+            } else if (inSection && !t.empty() && t.front() != ';' && t.front() != '#') {
+                size_t eq = line.find('=');
+                if (eq != std::string_view::npos && iequals(trim(line.substr(0, eq)), key)) {
+                    // Value: after '=' and its spaces, up to the comment's spaces (or the line end / its \r).
+                    size_t v0 = eq + 1;
+                    while (v0 < line.size() && (line[v0] == ' ' || line[v0] == '\t')) ++v0;
+                    size_t v1 = line.find(';', v0);
+                    if (v1 == std::string_view::npos) v1 = line.size();
+                    while (v1 > v0 && (line[v1 - 1] == ' ' || line[v1 - 1] == '\t' || line[v1 - 1] == '\r')) --v1;
+                    std::string narrow(value.begin(), value.end());
+                    if (line.substr(v0, v1 - v0) == narrow) return;  // unchanged
+                    text.replace(pos + v0, v1 - v0, narrow);
+                    HANDLE f = CreateFileW(g_ini.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
+                                           FILE_ATTRIBUTE_NORMAL, nullptr);
+                    DWORD put = 0;
+                    bool ok = f != INVALID_HANDLE_VALUE &&
+                              WriteFile(f, text.data(), static_cast<DWORD>(text.size()), &put, nullptr) &&
+                              put == text.size();
+                    if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+                    if (ok) return;
+                    logger::Info("Config: writing [{}] {} in place failed, writing it the Windows way", Narrow(section),
+                                 Narrow(key));
+                    break;
+                }
+            }
+            pos = end + 1;
+        }
+    }
+    WritePrivateProfileStringW(section, key, value.c_str(), g_ini.c_str());
+}
+
 void SetFloat(const wchar_t* section, const wchar_t* key, float value) {
     std::wstring v = std::format(L"{:.3f}", value);
     while (v.size() > 1 && v.back() == L'0' && v[v.size() - 2] != L'.') v.pop_back();  // 1.250 -> 1.25, 1.000 -> 1.0
-    WritePrivateProfileStringW(section, key, v.c_str(), g_ini.c_str());
+    WriteValue(section, key, v);
 }
 
-void SetBool(const wchar_t* section, const wchar_t* key, bool value) {
-    WritePrivateProfileStringW(section, key, value ? L"1" : L"0", g_ini.c_str());
-}
+void SetBool(const wchar_t* section, const wchar_t* key, bool value) { WriteValue(section, key, value ? L"1" : L"0"); }
 
-void SetInt(const wchar_t* section, const wchar_t* key, int value) {
-    WritePrivateProfileStringW(section, key, std::to_wstring(value).c_str(), g_ini.c_str());
-}
+void SetInt(const wchar_t* section, const wchar_t* key, int value) { WriteValue(section, key, std::to_wstring(value)); }
 
 void SetString(const wchar_t* section, const wchar_t* key, const std::wstring& value) {
-    WritePrivateProfileStringW(section, key, value.c_str(), g_ini.c_str());
+    WriteValue(section, key, value);
 }
 
 void RemoveKey(const wchar_t* section, const wchar_t* key) {
