@@ -5,6 +5,7 @@
 #include "crashlog.h"
 #include "d3d9hook.h"
 #include "arenatest.h"
+#include "randomizertest.h"
 #include "bgtest.h"
 #include "combotest.h"
 #include "cheattest.h"
@@ -105,6 +106,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     sacrificetest::Install(g_dir);  // sacrifice carry-over test; nothing without the flag file
     invtest::Install(g_dir);    // inventory size test; nothing without the flag file
     cutscenetest::Install(g_dir);  // in-game scene skip test; nothing without the flag file
+    randomizertest::Install(g_dir);  // enemy randomizer test; nothing without the flag file
     return 0;
 }
 
