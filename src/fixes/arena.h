@@ -9,6 +9,10 @@
 namespace fixes::arena {
 void Install();
 
+// The enemy randomizer (src/fixes/randomizer.cpp) shares the hook on the encounter spawn step: `fn` runs on the game
+// thread right before (before = true) and after each step of a SpawnMonsterEventModule. One listener.
+void SetSpawnStepListener(void (*fn)(void* module, bool before));
+
 // For the test probe (src/arenatest.cpp), game thread only.
 // An enemy a fight is waiting for, in a fight whose area Death is in (the one closest to Death). False if none.
 bool TestPick(void** monster, arenalogic::Arena* area);
@@ -16,6 +20,8 @@ bool TestPosition(void* monster, arenalogic::Vec3* out);
 bool TestPlayer(arenalogic::Vec3* out);  // Death's position
 bool TestWarp(void* monster, const arenalogic::Vec3& pos);
 bool TestInFight(void* monster);  // still on a fight's list (alive as far as the fight is concerned)
-int Rescues(void* monster);       // how often the fix brought it back
+int Rescues(void* monster);
+float TestHealth(void* monster);    // -1 = unreadable
+bool TestIsMonster(void* obj);       // how often the fix brought it back
 void SetTestTimes(double outsideSeconds, double stuckSeconds);  // shorter waits for the probe
 }  // namespace fixes::arena

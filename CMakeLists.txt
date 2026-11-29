@@ -81,6 +81,7 @@ add_library(DS2Fix SHARED
     src/fixes/arena.cpp
     src/fixes/inventory.cpp
     src/fixes/cutsceneskip.cpp
+    src/fixes/randomizer.cpp
     src/fixes/keycombos.cpp
     src/fixes/keymove.cpp
     src/fixes/sacrifice.cpp
