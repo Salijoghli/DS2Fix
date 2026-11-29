@@ -134,6 +134,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_scaling.cpp
         tests/test_appearance.cpp
         tests/test_presets.cpp
+        tests/test_hudpresets.cpp
         tests/test_itemhelp.cpp
         tests/stubs.cpp
         src/settings.cpp)

@@ -10,6 +10,7 @@
 
 #include "appearancelist.h"
 #include "config.h"
+#include "hudpresetlogic.h"
 #include "presetlogic.h"
 
 #include "fixes/appearance.h"
@@ -39,6 +40,7 @@ namespace {
 using K = Kind;
 
 void ApplyPreset();
+void ApplyHudPreset();
 
 std::vector<Setting> Build() {
     std::vector<Setting> s;
@@ -211,6 +213,16 @@ std::vector<Setting> Build() {
                               {L"HideSplitterPrompt", "Hide Soul Splitter prompt"}})
         add({"Interface/HUD", L"HUD", key, label, nullptr, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
 
+    // ---- HUD layout: preset (first row of the section; Read shows Custom once a part was moved by hand, see below)
+    {
+        std::vector<const wchar_t*> names(std::begin(hudpresets::kNames), std::end(hudpresets::kNames));
+        add({"Interface/HUD layout", L"HUDLayout", L"Preset", "HUD layout preset",
+             "Sets the place and size of every HUD part below at once, worked out for your resolution and screen "
+             "shape. Original = the game's layout. Compact = smaller and closer to the screen edges. Centered = on "
+             "ultrawide screens the parts move in to the middle 16:9 area (nothing changes on 16:9 screens). "
+             "Large = bigger, for a TV or readability. Moving or resizing a part yourself shows Custom.",
+             K::Choice, 0, 0, 0, nullptr, hudpresets::kNames[hudpresets::kDefault], names, false, ApplyHudPreset});
+    }
     // ---- HUD layout (X/Y/Scale per part)
     struct Part {
         const wchar_t* x; const wchar_t* y; const wchar_t* sc; const char* name;
@@ -437,6 +449,7 @@ std::vector<Setting> Build() {
         {L"HUD", L"ToggleKey", "HUD key"},
         {L"HUD", L"HideSouls", "Hide gilt/XP pop-ups"},
         {L"HUD", L"HideSplitterPrompt", "Hide Splitter prompt"},
+        {L"HUDLayout", L"Preset", "HUD preset"},
         {L"HUDLayout", L"ButtonPromptsX", "Prompts"},
         {L"HUDLayout", L"ButtonPromptsY", "Prompts"},
         {L"HUDLayout", L"ButtonPromptsScale", "Prompts"},
@@ -536,7 +549,74 @@ void SyncPreset() {
     config::SetString(L"Graphics", L"Preset", name);
     ++g_generation;
 }
+
+// ---- HUD layout presets (hudpresetlogic.h)
+// Unlike the graphics presets, a HUD preset's values depend on the screen (fixes/hud.cpp measures where the game puts
+// each part), so the preset can't be recognised from the values: the ini line says which preset is in use, and a
+// part moved or resized by hand turns it into Custom (Original if every part is back at the game's place).
+bool g_applyingHudPreset = false;  // ApplyHudPreset is writing the members: no Custom per member
+
+bool IsHudPreset(const Setting& s) { return _wcsicmp(s.section, L"HUDLayout") == 0 && _wcsicmp(s.key, L"Preset") == 0; }
+
+bool HudLayoutDefault() {
+    for (auto& s : All())
+        if (hudpresets::IsMember(s.section, s.key) && std::fabs(Read(s).f - s.def) > 0.001f) return false;
+    return true;
+}
+
+int CurrentHudPreset() {
+    int level = hudpresets::Index(config::GetString(L"HUDLayout", L"Preset").c_str());
+    bool def = HudLayoutDefault();
+    if (level < 0) return def ? hudpresets::kOriginal : hudpresets::kCustom;
+    if (level == hudpresets::kOriginal && !def) return hudpresets::kCustom;  // the line was left at Original by hand
+    return level;
+}
+
+// apply of [HUDLayout] Preset (and fixes::hud when the screen changed): writes every part's X / Y / Scale of the
+// chosen preset through Write, as if the player had set them. Custom: nothing. No measurements yet (not in the world
+// since the game started): the line is kept and fixes::hud applies it once the parts have been drawn.
+void ApplyHudPreset() {
+    int level = hudpresets::Index(config::GetString(L"HUDLayout", L"Preset").c_str());
+    if (level < 0 || level == hudpresets::kCustom) {
+        fixes::hud::Reload();
+        return;
+    }
+    float values[hudpresets::kParts][3];
+    bool ok = true;
+    if (level == hudpresets::kOriginal) {
+        for (auto& v : values) v[0] = 0, v[1] = 0, v[2] = 100;
+    } else {
+        ok = fixes::hud::PresetLayout(level, values);
+    }
+    if (ok) {
+        g_applyingHudPreset = true;
+        static const wchar_t* kSuffix[3] = {L"X", L"Y", L"Scale"};
+        for (int p = 0; p < hudpresets::kParts; ++p)
+            for (int c = 0; c < 3; ++c) {
+                std::wstring key = std::wstring(hudpresets::kPartKeys[p]) + kSuffix[c];
+                const Setting* s = FindSetting(L"HUDLayout", key.c_str());
+                if (!s || std::fabs(Read(*s).f - values[p][c]) < 0.001f) continue;
+                Value v;
+                v.f = values[p][c];
+                Write(*s, v);
+            }
+        g_applyingHudPreset = false;
+    }
+    fixes::hud::Reload();  // the line itself (fixes::hud re-applies the preset when the screen changes)
+    ++g_generation;
+}
+
+// After the player moved or resized a part: the line says Custom (Original once every part is back to the default).
+void SyncHudPreset() {
+    const wchar_t* name = hudpresets::kNames[HudLayoutDefault() ? hudpresets::kOriginal : hudpresets::kCustom];
+    if (_wcsicmp(config::GetString(L"HUDLayout", L"Preset").c_str(), name) == 0) return;
+    config::SetString(L"HUDLayout", L"Preset", name);
+    fixes::hud::Reload();
+    ++g_generation;
+}
 }  // namespace
+
+void ApplyHudLayoutPreset() { ApplyHudPreset(); }
 
 unsigned Generation() { return g_generation; }
 
@@ -641,6 +721,10 @@ Value Read(const Setting& s) {
                 v.text = presets::kNames[CurrentPreset()];
                 break;
             }
+            if (IsHudPreset(s)) {  // the ini line, or Custom / Original when it doesn't fit the values
+                v.text = hudpresets::kNames[CurrentHudPreset()];
+                break;
+            }
             v.text = config::GetString(s.section, s.key);
             if (ChoiceIndex(s, v.text) < 0) v.text = s.defText;
             break;
@@ -667,6 +751,11 @@ bool Write(const Setting& s, const Value& v) {
         return restart;
     }
     if (!g_applyingPreset && presets::IsMember(s.section, s.key)) SyncPreset();
+    if (IsHudPreset(s)) {
+        if (_wcsicmp(v.text.c_str(), hudpresets::kNames[hudpresets::kCustom]) == 0) SyncHudPreset();  // values stay
+        return false;
+    }
+    if (!g_applyingHudPreset && hudpresets::IsMember(s.section, s.key)) SyncHudPreset();
     return s.restart;
 }
 
