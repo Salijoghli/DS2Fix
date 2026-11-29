@@ -214,9 +214,10 @@ std::vector<Setting> Build() {
         add({"Cheats/Multipliers", L"Cheats", L"GiltMultiplier", "Gilt multiplier",
              "Gilt from pickups, loot and rewards (not from selling). 1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
              nullptr, {}, false, Reload, Enabled, kOff});
-        auto action = [&](const wchar_t* key, const char* label, void (*fn)(), const char* help = "Changes your save.") {
+        auto action = [&](const wchar_t* key, const char* label, void (*fn)(), const char* help = "Changes your save.",
+                          const char* (*status)() = nullptr) {
             add({"Cheats/Give", L"Cheats", key, label, help, K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fn, Enabled,
-                 kOff});
+                 kOff, status});
         };
         action(L"AddGilt100k", "Add 100,000 gilt", AddGilt100k);
         action(L"AddSkillPoint", "Add 1 skill point", AddSkillPoint);
@@ -228,9 +229,15 @@ std::vector<Setting> Build() {
                "pages and gives the chapter for Vulgrim (chapters held or already turned in are skipped). Changes your "
                "save.");
         action(L"CollectLostRelics", "Collect all Lost Relics", CollectLostRelics,
-               "Gives the missing Lost Relics (15 minor, 10 medium, 5 major) to trade to Ostegoth. Changes your save.");
+               "Gives the Lost Relics you never found (of 15 minor, 10 medium, 5 major) to trade to Ostegoth. Relics "
+               "already turned in to him or still held are not given again (read from the quest; the state is shown "
+               "next to the button). Changes your save.",
+               LostRelicsStatus);
         action(L"CollectStonebites", "Collect all Stonebite stones", CollectStonebites,
-               "Gives the missing blue / red / gold stones (35 / 25 / 10) for Blackroot. Changes your save.");
+               "Gives the blue / red / gold stones you never found (of 35 / 25 / 10) for Blackroot. Stones already "
+               "turned in to him or still held are not given again (read from the quest; the state is shown next to "
+               "the button). Changes your save.",
+               StonebitesStatus);
         action(L"CollectGnomes", "Collect all gnome statues", CollectGnomes,
                "Gives the missing gnome statues (4) for Gnomad's mailbox. Changes your save.");
         action(L"CollectArbiterScrolls", "Collect all Soul Arbiter's Maze scrolls", CollectArbiterScrolls,

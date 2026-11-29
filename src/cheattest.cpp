@@ -29,7 +29,7 @@ namespace ct = fixes::cheats::test;
 // GameplayCommandId values (table at 0x1402685F8).
 constexpr int kCmdBlock = 0x06, kCmdMount = 0x1D;
 
-bool g_runHorse = true, g_runGun = true;
+bool g_runHorse = true, g_runGun = true, g_runTurnIn = true;
 int g_dashKey = 0;  // 0 = the key bound to GAMEPLAY_BLOCK
 
 // ---- input
@@ -70,7 +70,7 @@ bool Pressing() { return g_pressVk != 0; }
 
 // ---- the check
 enum class Step {
-    WaitGameplay,
+    WaitGameplay, TurnIn, Ride,
     Mount, WaitMounted, Settle,
     HorseControl, HorseRefill, HorseDashes, HorseHold, HorseCheck,
     GunStart, GunControl, GunShots, GunCheck,
@@ -102,6 +102,38 @@ void Result(const char* part, const char* verdict, const char* why) {
     logger::Info("CheatTest: {} RESULT {} {}", part, verdict, why);
 }
 
+// Turn-in awareness of the Lost Relics / Stonebites buttons: reads what the button would do, gives nothing.
+void TurnInPart(bool stonebites) {
+    const char* part = stonebites ? "turnin-stonebites" : "turnin-relics";
+    ct::TurnIn r = ct::ReadTurnIn(stonebites);
+    if (!r.available) return Result(part, "FAIL", "no player / inventory (collect cheats not available?)");
+    const auto* p = r.parts;
+    logger::Info("CheatTest: {}: {}; per type found/held/turned in/would give/of (objective status, required): "
+                 "{}/{}/{}/{}/{} ({}, {}), {}/{}/{}/{}/{} ({}, {}), {}/{}/{}/{}/{} ({}, {}); turn-in objective {}",
+                 r.which, r.text, p[0].found, p[0].held, p[0].turnedIn, p[0].give, p[0].total, p[0].status, p[0].required,
+                 p[1].found, p[1].held, p[1].turnedIn, p[1].give, p[1].total, p[1].status, p[1].required, p[2].found,
+                 p[2].held, p[2].turnedIn, p[2].give, p[2].total, p[2].status, p[2].required, r.lastStatus);
+    if (!r.questReadable)
+        return Result(part, "SKIP", "quest not started in this save (its objectives aren't there): nothing to compare");
+    // The plan rests on the objective counting pieces picked up (held ones included) and on the quest's totals.
+    char why[200] = "found >= held and required = total for every type, give = total - max(found, held)";
+    bool ok = true;
+    for (int i = 0; i < 3; ++i) {
+        const auto& t = p[i];
+        int want = t.status == 2 ? 0 : (t.total - (t.found > t.held ? t.found : t.held));
+        if (want < 0) want = 0;
+        if (t.required != t.total || t.found < t.held || t.give != want) {
+            ok = false;
+            std::snprintf(why, sizeof why,
+                          "type %d: found %d, held %d, required %d vs total %d, give %d vs %d (found < held would mean "
+                          "the objective counts something else than pieces picked up)",
+                          i, t.found, t.held, t.required, t.total, t.give, want);
+            break;
+        }
+    }
+    Result(part, ok ? "PASS" : "FAIL", why);
+}
+
 Step AfterHorse() { return g_runGun ? Step::GunStart : Step::Dismount; }
 
 // Riding couldn't start: every part that needs Despair is skipped.
@@ -127,6 +159,12 @@ void OnTick() {
             if (!g_dashKey) g_dashKey = fixes::keybinds::BoundKey(kCmdBlock);
             logger::Info("CheatTest: in gameplay; keys (VK): mount {:#x}, dash {:#x}; riding {}", g_mountKey, g_dashKey,
                          riding ? 1 : 0);
+            return Go(g_runTurnIn ? Step::TurnIn : Step::Ride, now);
+        case Step::TurnIn:
+            TurnInPart(false);
+            TurnInPart(true);
+            return Go(Step::Ride, now);
+        case Step::Ride:
             if (!g_runHorse && !g_runGun) return Go(Step::Dismount, now);
             if (riding) return Go(Step::Settle, now);
             if (!g_mountKey) return SkipRiding("no key bound to Mount", now);
@@ -295,13 +333,15 @@ void Install(const std::wstring& gameDir) {
     }
     DeleteFileW(flag.c_str());
     // Part names in the flag file pick the parts; none named = all of them.
-    bool any = std::strstr(buf, "horse") || std::strstr(buf, "gun");
+    bool any = std::strstr(buf, "horse") || std::strstr(buf, "gun") || std::strstr(buf, "turnin");
     if (any) {
         g_runHorse = std::strstr(buf, "horse") != nullptr;
         g_runGun = std::strstr(buf, "gun") != nullptr;
+        g_runTurnIn = std::strstr(buf, "turnin") != nullptr;
     }
     if (const char* s = std::strstr(buf, "dashkey=")) g_dashKey = static_cast<int>(std::strtol(s + 8, nullptr, 0));
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("CheatTest: probe on (parts: horse {}, gun {})", g_runHorse ? "yes" : "no", g_runGun ? "yes" : "no");
+    logger::Info("CheatTest: probe on (parts: turnin {}, horse {}, gun {})", g_runTurnIn ? "yes" : "no",
+                 g_runHorse ? "yes" : "no", g_runGun ? "yes" : "no");
 }
 }  // namespace cheattest

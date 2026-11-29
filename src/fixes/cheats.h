@@ -17,6 +17,10 @@ void CollectLostRelics();
 void CollectStonebites();
 void CollectGnomes();
 void CollectArbiterScrolls();
+// Menu status next to the Lost Relics / Stonebites buttons: what the quest says was found and turned in, and what the
+// button would give ("" while cheats are off or nothing is known yet). Menu thread.
+const char* LostRelicsStatus();
+const char* StonebitesStatus();
 
 // In-game test support (src/cheattest.cpp, flag file DS2Fix_cheattest). Not used otherwise.
 namespace test {
@@ -42,5 +46,17 @@ struct GunShots {
 };
 GunShots Gun();
 int GunAmmo(void* gun);  // RangedWeapon+0x3F0, -1 if unreadable
+// What the Lost Relics (false) / Stonebites (true) button would do right now, without giving anything. Game thread.
+struct TurnIn {
+    const char* which;
+    bool available;      // player and inventory found
+    bool questReadable;  // the quest and its "find" objectives found (quest started)
+    int lastStatus;      // the turn-in objective's status (0 locked, 1 active, 2 completed; -1 unknown)
+    struct Part {
+        int total, held, status, found, required, turnedIn, give;
+    } parts[3];
+    char text[160];      // the menu status
+};
+TurnIn ReadTurnIn(bool stonebites);
 }  // namespace test
 }  // namespace fixes::cheats

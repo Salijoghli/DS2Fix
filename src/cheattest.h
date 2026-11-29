@@ -4,6 +4,11 @@
 // its parts in order and logs "CheatTest:" lines, each part ending with "CheatTest: <part> RESULT PASS|FAIL|SKIP ...".
 // The cheats are switched on for the test only (fixes::cheats::test), never written to DS2Fix.ini.
 //
+//   turnin  needs a loaded save, best one where Ostegoth's Lost Relics and Blackroot's Stonebites quests are started
+//           (otherwise SKIP). Runs first, without input, and gives nothing: reads what the two collect buttons would
+//           do (quest "find" objectives: status, Quantity = pieces found, RequiredQuantity; pieces held) and checks
+//           the plan: found >= held, RequiredQuantity = the button's total, give = total - max(found, held) (0 once
+//           an objective is complete). Logs one result per quest: turnin-relics, turnin-stonebites.
 //   horse   needs Despair summonable (outdoors, not in a fight). Summons Despair with the Mount key (skipped if already
 //           riding), dashes once with the cheat off (control: the meter must lose a pip), waits for the meter to
 //           refill, then dashes 5 times and holds the last dash for 3 s with the cheat on: every pip the game takes
@@ -14,7 +19,7 @@
 //           down), then 5 shots 0.7 s apart with it on: every shot must be kept full (ammo never below where it
 //           started) and any overheat the shots add must be kept at none.
 //
-// Despair is dismissed again at the end. Flag file content: the part names to run (default: all), e.g. "horse gun".
+// Despair is dismissed again at the end. Flag file content: the part names to run (default: all), e.g. "turnin horse gun".
 #include <string>
 
 namespace cheattest {

@@ -54,7 +54,13 @@
 //               through the game's own Inventory::addItem (what the game's own scripts call, including the
 //               developers' "add all ..." test items this list is taken from), so the item's own add scripts run.
 //               The player then turns them in as usual (Ostegoth, Blackroot, Vulgrim, the mailbox, the maze).
-//               "Held" counts what is in the inventory; pieces already turned in can't be seen and are given again.
+//               "Held" counts what is in the inventory. Lost Relics and Stonebites also read their quest: each
+//               type's "find" objective counts every piece picked up (the item's add script, e.g. relicRareUpdate,
+//               adds to its Quantity while the objective is active), and turning pieces in (selling them to
+//               Ostegoth / Blackroot) only removes them, so turned in = found - held and the button gives only
+//               what was never found (none once an objective is complete). Without the quest started it falls back
+//               to the held count. The menu shows the state next to the button. Gnome statues and maze scrolls
+//               have no such count; turned-in pieces of those are given again.
 //
 // Master switch: [Cheats] Enabled. While off, every toggle reads as off and multipliers as x1 (the saved values stay
 // as they are) and the buttons do nothing.
@@ -72,6 +78,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <string_view>
 
 #include <safetyhook.hpp>
@@ -81,6 +89,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "timing.h"
 
 namespace fixes::cheats {
 namespace {
@@ -204,6 +213,30 @@ const Collectible kCollectibles[] = {
       {"items/item_arbiter_maze_scroll_level_10", 1, false}, {"items/item_arbiter_maze_scroll_level_10_special", 1, false}}},
 };
 enum { kCollectBotD, kCollectRelics, kCollectStones, kCollectGnomes, kCollectScrolls, kCollectCount };
+
+// Quests that count the pieces found (quest data in media/scripts.obsp: quest_z2sq3_lost_relics, quest_sq11_crunch_time).
+// Objective i counts kCollectibles[which].parts[i]; `last` unlocks once all are complete (the turn-in talk option /
+// return to the NPC). The NPCs' merchant scripts (onItemSold) take the pieces and pay for them.
+struct TurnInQuest {
+    int which;
+    const char* npc;
+    const char* quest;
+    const char* objectives[3];
+    const char* last;
+};
+const TurnInQuest kTurnInQuests[] = {
+    {kCollectRelics, "Ostegoth", "quest_z2sq3_lost_relics",
+     {"Z2SQ3_obj1_find_minor_relics", "Z2SQ3_obj2_find_medium_relics", "Z2SQ3_obj3_find_major_relics"},
+     "Z2SQ3_obj4_speak_to_ostegoth"},
+    {kCollectStones, "Blackroot", "quest_sq11_crunch_time",
+     {"Z1SQ11_obj1_find_stonebites", "Z1SQ11_obj1_find_red_stonebites", "Z1SQ11_obj1_find_gold_stonebites"},
+     "Z1SQ11_obj2_return_to_blackroot"},
+};
+const TurnInQuest* TurnInQuestFor(int which) {
+    for (auto& q : kTurnInQuests)
+        if (q.which == which) return &q;
+    return nullptr;
+}
 std::atomic<unsigned> g_collectQueued{0};
 bool g_haveCollect = false;
 
@@ -874,6 +907,38 @@ void* GetQuestComponent(void* p) {
     }
 }
 
+// Status, Quantity and RequiredQuantity of a quest objective (status -1 = quest or objective not found).
+struct ObjectiveState {
+    int status = -1, quantity = -1, required = -1;
+};
+ObjectiveState ReadObjective(void* questComponent, const char* questId, const char* objectiveId) {
+    void* qn[2] = {};
+    void* on[2] = {};
+    ObjectiveState st;
+    __try {
+        g_nameCtor(qn, questId, false);
+        g_nameCtor(on, objectiveId, false);
+        void* quest = nullptr;
+        g_getQuest(questComponent, &quest, qn);
+        if (quest) {
+            void* obj = nullptr;
+            g_getObjective(quest, &obj, on);
+            if (obj) {
+                st.status = VFunc<VInt_t>(obj, 0x80)(obj);
+                st.quantity = VFunc<VInt_t>(obj, 0x90)(obj);
+                st.required = *reinterpret_cast<int*>(static_cast<char*>(obj) + kObjRequired);
+                Release(obj);
+            }
+            Release(quest);
+        }
+        g_nameDtor(on);
+        g_nameDtor(qn);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        st = {};
+    }
+    return st;
+}
+
 // Removes every item of class `path` from all of the inventory's containers. Returns the count (-1 = failed).
 int RemoveAll(void* inventory, const char* path) {
     if (!g_findInContainer || !g_containerRemove) return -1;
@@ -1063,6 +1128,128 @@ void DoCollectBookOfTheDead(void* p, const Collectible& c) {
                      failed ? " - stopped after an error" : "");
 }
 
+// What a collect button for Lost Relics / Stonebites would do, from the quest's count of pieces found.
+struct TurnInPart {
+    int total = 0, held = -1, status = -1, found = -1, required = -1, turnedIn = 0, give = 0;
+};
+struct TurnInPlan {
+    bool readable = false;  // quest started and its objectives found
+    int lastStatus = -1;    // the turn-in objective
+    TurnInPart parts[3];
+    int total = 0, held = 0, found = 0, turnedIn = 0, give = 0;
+};
+
+TurnInPlan PlanTurnIn(void* inv, void* qc, const Collectible& c, const TurnInQuest& q) {
+    TurnInPlan plan;
+    plan.readable = qc != nullptr;
+    for (int i = 0; i < 3; ++i) {
+        TurnInPart& t = plan.parts[i];
+        const CollectPart& part = c.parts[i];
+        t.total = part.total;
+        t.held = inv ? CountHeld(inv, part) : -1;
+        ObjectiveState st = qc ? ReadObjective(qc, q.quest, q.objectives[i]) : ObjectiveState{};
+        t.status = st.status;
+        t.found = st.quantity;
+        t.required = st.required;
+        if (st.status < 0) plan.readable = false;
+    }
+    plan.lastStatus = qc ? ReadObjective(qc, q.quest, q.last).status : -1;
+    for (TurnInPart& t : plan.parts) {
+        int held = std::max(t.held, 0);
+        if (plan.readable) {
+            int found = std::max(t.found, 0);
+            t.turnedIn = std::max(0, std::min(found, t.total) - held);
+            // A completed objective means every piece was found (held or turned in): nothing is missing.
+            t.give = t.status == 2 ? 0 : std::max(0, t.total - std::max(found, held));
+        } else {
+            t.give = std::max(0, t.total - held);  // no quest count: as before, only the held pieces are known
+        }
+        plan.total += t.total;
+        plan.held += held;
+        plan.found += std::max(t.found, 0);
+        plan.turnedIn += t.turnedIn;
+        plan.give += t.give;
+    }
+    return plan;
+}
+
+void DescribeTurnIn(const TurnInPlan& plan, const TurnInQuest& q, char* out, size_t cap) {
+    if (!plan.readable)
+        std::snprintf(out, cap, "quest not started: holding %d of %d (turned-in pieces can't be checked)", plan.held,
+                      plan.total);
+    else if (plan.give == 0 && plan.turnedIn >= plan.total)
+        std::snprintf(out, cap, "all %d turned in to %s: nothing to give", plan.total, q.npc);
+    else if (plan.give == 0)
+        std::snprintf(out, cap, "all found (%d turned in, %d held for %s): nothing to give", plan.turnedIn, plan.held,
+                      q.npc);
+    else
+        std::snprintf(out, cap, "%d turned in, %d held: gives the %d never found", plan.turnedIn, plan.held, plan.give);
+}
+
+// Menu status next to the buttons (written on the game thread, read by the menu).
+SRWLOCK g_statusLock = SRWLOCK_INIT;
+char g_status[kCollectCount][160] = {};
+double g_statusAt = 0;
+
+void SetStatus(int which, const char* text) {
+    AcquireSRWLockExclusive(&g_statusLock);
+    strncpy_s(g_status[which], text, _TRUNCATE);
+    ReleaseSRWLockExclusive(&g_statusLock);
+}
+
+// Lost Relics / Stonebites: gives only what the quest says was never found (see the header).
+void DoCollectTurnIn(void* p, const Collectible& c, const TurnInQuest& q) {
+    void* inv = GetInventory(p);
+    if (!inv) {
+        logger::Info("Cheats: collect {}: no inventory found", c.name);
+        return;
+    }
+    void* qc = GetQuestComponent(p);
+    TurnInPlan plan = PlanTurnIn(inv, qc, c, q);
+    char what[160];
+    DescribeTurnIn(plan, q, what, sizeof what);
+    int given = 0;
+    bool failed = false;
+    for (int i = 0; i < 3 && !failed; ++i)
+        for (int k = 0; k < plan.parts[i].give; ++k) {
+            if (!GiveOne(inv, c.parts[i].path)) {
+                logger::Info("Cheats: collect {}: giving {} failed", c.name, c.parts[i].path);
+                failed = true;
+                break;
+            }
+            ++given;
+        }
+    TurnInPlan after = PlanTurnIn(inv, qc, c, q);
+    if (qc) Release(qc);
+    Release(inv);
+    const TurnInPart* t = plan.parts;
+    const TurnInPart* a = after.parts;
+    logger::Info("Cheats: collect {}: {}. Per type (found / held / turned in / of): {}/{}/{}/{}, {}/{}/{}/{}, {}/{}/{}/{}; "
+                 "objectives {}{}{}, {} {} -> granted {}{}; after: found {}/{}/{}, objectives {}{}{}, {} {}",
+                 c.name, what, t[0].found, t[0].held, t[0].turnedIn, t[0].total, t[1].found, t[1].held, t[1].turnedIn,
+                 t[1].total, t[2].found, t[2].held, t[2].turnedIn, t[2].total, t[0].status, t[1].status, t[2].status,
+                 q.last, plan.lastStatus, given, failed ? " - stopped after an error" : "", a[0].found, a[1].found,
+                 a[2].found, a[0].status, a[1].status, a[2].status, q.last, after.lastStatus);
+    DescribeTurnIn(after, q, what, sizeof what);
+    SetStatus(q.which, what);
+}
+
+// Refreshes the menu status of the turn-in aware buttons (game thread, every 2 s while cheats are on).
+void UpdateTurnInStatus(void* p, double now) {
+    if (now - g_statusAt < 2.0) return;
+    g_statusAt = now;
+    void* inv = GetInventory(p);
+    void* qc = inv ? GetQuestComponent(p) : nullptr;
+    for (auto& q : kTurnInQuests) {
+        char what[160];
+        if (inv) DescribeTurnIn(PlanTurnIn(inv, qc, kCollectibles[q.which], q), q, what, sizeof what);
+        else std::snprintf(what, sizeof what, "%s", "");
+        SetStatus(q.which, what);
+    }
+    if (qc) Release(qc);
+    if (inv) Release(inv);
+}
+
 void DoCollect(void* p, const Collectible& c) {
     void* inv = GetInventory(p);
     if (!inv) {
@@ -1111,7 +1298,8 @@ void OnTick() {
     if (!g_enabled) gilt = skill = levels = coins = 0, collect = 0;  // queued before the switch went off
     bool god = g_god && g_haveGod && g_addHealth && g_getMaxHealth, wrath = g_infWrath && g_haveWrath;
     bool oneHit = (g_oneHit || g_oneHitBoss) && g_haveOneHit;  // only to know the player
-    if (!god && !wrath && !oneHit && !gilt && !skill && !levels && !coins && !collect) return;
+    bool status = g_enabled && g_haveCollect && g_getQuest;      // turn-in state for the menu
+    if (!god && !wrath && !oneHit && !gilt && !skill && !levels && !coins && !collect && !status) return;
 
     // Gilt and skill points go to the player data; the functions don't need the player object.
     if (gilt || skill) {
@@ -1133,7 +1321,7 @@ void OnTick() {
             }
         }
     }
-    if (!god && !wrath && !oneHit && !levels && !coins && !collect) return;
+    if (!god && !wrath && !oneHit && !levels && !coins && !collect && !status) return;
 
     void* p = FindPlayer(levels != 0 || coins > 0 || collect != 0);
     void* prev = g_player.exchange(p);
@@ -1144,9 +1332,14 @@ void OnTick() {
         if (collect) logger::Write("Cheats: no player right now (load a save first); collect ignored");
         return;
     }
-    for (int i = 0; i < kCollectCount; ++i)
-        if (collect & (1u << i))
-            i == kCollectBotD ? DoCollectBookOfTheDead(p, kCollectibles[i]) : DoCollect(p, kCollectibles[i]);
+    for (int i = 0; i < kCollectCount; ++i) {
+        if (!(collect & (1u << i))) continue;
+        const TurnInQuest* q = g_getQuest ? TurnInQuestFor(i) : nullptr;
+        if (i == kCollectBotD) DoCollectBookOfTheDead(p, kCollectibles[i]);
+        else if (q) DoCollectTurnIn(p, kCollectibles[i], *q);
+        else DoCollect(p, kCollectibles[i]);
+    }
+    if (status) UpdateTurnInStatus(p, timing::Seconds());
     if (coins) {
         if (!IsDeath(p)) {
             logger::Write("Cheats: the player isn't Death himself right now (Soul Splitter?); add Boatman Coins ignored");
@@ -1227,6 +1420,19 @@ void CollectLostRelics() { QueueCollect(kCollectRelics); }
 void CollectStonebites() { QueueCollect(kCollectStones); }
 void CollectGnomes() { QueueCollect(kCollectGnomes); }
 void CollectArbiterScrolls() { QueueCollect(kCollectScrolls); }
+
+namespace {
+const char* Status(int which) {
+    static char copy[kCollectCount][160];  // menu thread only
+    if (!g_enabled) return "";
+    AcquireSRWLockShared(&g_statusLock);
+    strncpy_s(copy[which], g_status[which], _TRUNCATE);
+    ReleaseSRWLockShared(&g_statusLock);
+    return copy[which];
+}
+}  // namespace
+const char* LostRelicsStatus() { return Status(kCollectRelics); }
+const char* StonebitesStatus() { return Status(kCollectStones); }
 bool Enabled() { return g_enabled; }
 
 namespace test {
@@ -1240,6 +1446,27 @@ GunShots Gun() {
             g_heatKept.load(), g_haveAmmo};
 }
 int GunAmmo(void* gun) { return ReadInt(gun, kAmmoOffset); }
+TurnIn ReadTurnIn(bool stonebites) {
+    TurnIn r{};
+    r.which = stonebites ? "Stonebites" : "Lost Relics";
+    const TurnInQuest* q = TurnInQuestFor(stonebites ? kCollectStones : kCollectRelics);
+    void* p = g_haveCollect && g_getQuest ? FindPlayer(false) : nullptr;
+    void* inv = p ? GetInventory(p) : nullptr;
+    if (!inv || !q) return r;
+    r.available = true;
+    void* qc = GetQuestComponent(p);
+    TurnInPlan plan = PlanTurnIn(inv, qc, kCollectibles[q->which], *q);
+    if (qc) Release(qc);
+    Release(inv);
+    r.questReadable = plan.readable;
+    r.lastStatus = plan.lastStatus;
+    for (int i = 0; i < 3; ++i) {
+        const TurnInPart& t = plan.parts[i];
+        r.parts[i] = {t.total, t.held, t.status, t.found, t.required, t.turnedIn, t.give};
+    }
+    DescribeTurnIn(plan, *q, r.text, sizeof r.text);
+    return r;
+}
 int HorsePips(void* horse) {
     if (!horse) return -1;
     __try {
