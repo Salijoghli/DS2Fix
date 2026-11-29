@@ -161,6 +161,10 @@ in the weapon's own script (Midas Touch spawns gilt from Goldbringer's script, f
 only a label, so they are not copied. The panel line is a text field DS2Fix adds to the sacrifice panel of the
 inventory movie, under the candidate's property rows, in the rows' own font.
 
+Developer test: an empty file `DS2Fix_sacrificetest` in the game folder makes DS2Fix check the copy once in gameplay
+(with the roll forced to win) on a possessed weapon and a weapon with a special ability from the inventory, and take
+it off again within the same frame; nothing is sacrificed or saved. See `src/sacrificetest.h`.
+
 ## How the world map fix works
 
 The map object (shared by minimap and full map) computes its view each frame at `0x140918B38`.
