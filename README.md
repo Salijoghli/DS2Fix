@@ -113,6 +113,14 @@ then puts it back to its own level (its health rescaled to the same share). Enem
 before Death's level is known, are scaled on the first frame after loading (their health raised to the new maximum).
 The decision itself is in `src/scalinglogic.h` (unit tested in `tests/test_scaling.cpp`).
 
+In-game check: an empty file `DS2Fix_scalingtest` in the game folder (deleted at launch) forces scaling on for that
+session and logs `ScalingTest:` lines for the next 5 enemies scaled: their level before and after, the attributes the
+game computes at both levels against the class table's values (read with the game's own table lookup), the XP at both
+levels, and two seconds later that the level held and health is full; then `ScalingTest: RESULT PASS|FAIL|SKIP`.
+Enemies already at or above Death's level are raised by 3 levels for the check. Options in the file: `count=1-20`,
+`raise=0-10`, `wait=30-3600` (seconds of play). It needs a save where enemies spawn (walk into a fight or re-enter an
+area). See `src/scalingtest.h`.
+
 ## Build
 
 Requires Visual Studio 2022 Build Tools (C++ workload, includes CMake and Ninja). Dependencies
