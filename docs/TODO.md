@@ -24,11 +24,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   already holds; never NPCName spawns, bosses or unlisted types. [Randomizer] Enabled (off) / Stable / Seed. XP and
   loot are the new type's. Waiting for the in-game check: flag file DS2Fix_randomizertest next to an arena fight
   (see src/randomizertest.h). (2026-11-29)
-- [ ] "Restart from checkpoint" row in the pause menu (reload the last checkpoint without going through the main
-  menu). Reason: Death fell out of the level geometry and the only way out was fast travel or Quit + Continue.
-  Built on work/pause-restart (game's Quit popup retitled as the confirmation; Save.loadContinueGame + loading screen,
-  as the game's "Load Last Save" script module). Waiting for the in-game check: tools/restarttest.ps1 (-Attach in a
-  shared session). (2026-11-28)
 - [ ] **Shadow black-out when the camera turns** (user screenshots build/shots/test_1-4, courtyard): big black areas
   with straight edges. Not the resolution override (game picks 4096 itself). Meadow case found and fixed on
   feat/gfx-test-motion: the cascade fit uses the scaled FOV, but its shadow camera sits a fixed 20000 units sunward,
@@ -41,11 +36,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   (CharMoveStateDesc AirAttack) keep the platform camera's height spring on; with the setting off their height step
   goes to the game's own air rule (as in a plain jump) until Death lands. In-game check: DS2Fix_jumptest flag file
   (see src/jumptest.h).
-- [ ] Mod Settings opens a native page styled like the game's Options screen (tab icons, checkbox rows, sliders),
-  built from settings::Groups() / SectionOf. Built on work/modmenu-native (src/menu/modpage.cpp: the game's Options
-  movie taken over, docs/native-mod-menu.md section 10), plus a "Mod Settings" row in the title menu (DLC_MainMenu).
-  Waiting for the in-game check: tools/modmenutest.ps1 (-Attach in a shared session; -Attach -Title at the title
-  menu). (2026-11-28)
 - [ ] Smooth keyboard movement: WASD snaps Death to 90° turns; ease the direction, turn-speed setting. (2026-11-27)
   Built on work/smooth-move: [Movement] SmoothKeyboard (default off) + TurnSpeed (deg/s, default 540), hook on the
   keyboard input map's GetMoveStick (0x14016B66C) for the player controller's read only; easing in src/smoothmove.h
@@ -91,20 +81,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Cheat: unlimited ammo for Redemption (the pistol): no ammo use / no overheat. Cheats tab, under Enable cheats.
   HUD pips: _root.gunPipsContainer / GunPips_SetAmmo in hudcanvas; find the game-side ammo counter. (2026-11-28)
 - [ ] Skin changing (armor appearance / transmog). (2026-11-27)
-- [ ] Inventory expansion (more slots). (2026-11-27) User noted the grid already pages / scrolls to more items
-  (scroll indicator in CharacterMenu_Inventory), so the UI likely needs no change; the work is finding the item cap
-  in the game code and raising it, and checking saves still load with the extra items. (2026-11-28)
-  Built on work/skins: armor only (shoulders, chest, gloves, boots), [Appearance] in DS2Fix.ini, Interface >
-  Appearance in the F2 menu (owned looks, or every armor with AnyArmor). Swaps the description's Visual name at the
-  piece's stream request and createVisual (src/fixes/appearance.cpp). Waiting for the in-game check:
-  tools/appearancetest.ps1 (flag file DS2Fix_appearancetest; -Attach in a shared session). Weapons not covered (they
-  attach and keep their own visual object for stowing / trails).
-- [ ] Inventory expansion (more slots). (2026-11-27) Built on work/inventory-cap (2026-11-29): `[Inventory]
-  SlotsPerCategory` (default 42, 21 = game) answers the game's slot check (Item::canAddTo, NumSlots 21 set by
-  Death's script on the 7 gear containers). Saves keep NumSlots 21 and load with any item count, also without
-  DS2Fix (then a category over 21 takes nothing new). UI: TileList with 7 columns scrolls row by row. To verify in
-  game: `DS2Fix_invtest` (adds copies past 21, removes them, logs RESULT), then pick up loot with a full category
-  and scroll the grid past row 3.
 - [ ] Enemy level scaling: earlier areas scale to the player's level; design open (loot, bosses, XP, setting).
   (2026-11-27)
   Built on work/level-scaling: [LevelScaling] Enabled (off) / Mode Match|Below / LevelsBelow / Bosses (off), General >
@@ -139,6 +115,9 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   found in level data and lowered; collect more cases first. (2026-11-28)
 
 ## Done (recent)
+- [x] Restart from checkpoint (reload in 4.5 s), native Mod Settings page + title menu entry, inventory 42 slots per
+  category, graphics presets: verified by automated in-game checks (session 6, 2026-11-29). Open bits: Mod Settings
+  tab titles overlap, ambient occlusion darkens light sources, appearance doesn't install yet.
 - [x] World map quest list keeps clicks/wheel, key combo Instant/Wait per modifier, clickable nav-bar prompts:
   verified by automated in-game checks (session 3, 2026-11-29).
 - [x] Keep running in the background (Alt+Tab; minimized keeps the game's own near-pause), 3-row pause menu frame,
