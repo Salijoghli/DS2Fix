@@ -30,6 +30,10 @@
   Modes:
     -Attach           one section of a shared session: the game is in gameplay; runs the pause section only.
     -Attach -Title    the shared session is at the title menu (before 'ingame'); runs the title section only.
+    -Attach -Vanilla  the same round trip through the game's own Options screen (flag "raw": the pause menu as the
+                      game makes it, no DS2Fix rows): Escape, the Options row, Escape (Back), then Escape until the
+                      game is back in gameplay and once more: does the pause menu open? Tells whether a pause menu
+                      that doesn't open after the round trip is the game's own behaviour.
     (neither)         full run: backs up dinput8.dll, DS2Fix.ini and DS2Fix.log (SHA-256 checked on restore),
                       installs build\dinput8.dll with -Install, launches the game, runs the title section, gets in
                       game (play.ps1 ingame), runs the pause section, closes the game and restores the files.
@@ -48,7 +52,8 @@ param(
     [string]$Label = 'run',
     [switch]$Install,
     [switch]$Attach,
-    [switch]$Title
+    [switch]$Title,
+    [switch]$Vanilla
 )
 
 $ErrorActionPreference = 'Stop'
@@ -170,6 +175,45 @@ function Invoke-PauseSection {
     Start-Sleep -Seconds 2
     Shot 'after'
     if ($back) { Invoke-Play 'key:Escape;wait:2' }
+    Test-PauseAgain 'after the Mod Settings round trip'
+}
+
+# After a round trip through an Options screen: once in gameplay, Escape must open the pause menu again (session 5: it
+# didn't). Logs the windows on the way. Ends in gameplay.
+function Test-PauseAgain([string]$what) {
+    $g = Wait-Line 'GameState: menu window: ui_hud/hud' 6
+    Start-Sleep -Seconds 2
+    Note (First-Line 'Mod Settings: 3 s after closing')
+    Set-Mark
+    Invoke-Play 'key:Escape'
+    $p = Wait-Line 'Native menu: dialog ''.UI\.Paused''' 6
+    Check "Esc opens the pause menu again $what" ([bool]$p) $(if ($p) { $p.Value } else { 'no pause menu line within 6 s' })
+    Note ("windows: " + (((New-Lines) -split "`r?`n" | Where-Object { $_ -match 'GameState: (menu|overlay) window|FrameLimiter:' } | ForEach-Object { $_.Trim() }) -join ' | '))
+    if ($p) { Start-Sleep -Seconds 1.5; Invoke-Play 'key:Escape;wait:2' }
+}
+
+# The same round trip through the game's own Options screen (pause menu flag "raw").
+function Invoke-VanillaSection {
+    Set-Content -Path $flag -Value 'raw' -NoNewline -Encoding ascii
+    Set-Mark
+    Invoke-Play 'key:Escape'
+    $d = Wait-Line 'Native menu: dialog ''.UI\.Paused'':([^\r\n]*)' 8
+    if (-not $d) { Check 'vanilla pause menu' $false 'no pause menu line'; return }
+    $rows = [regex]::Matches($d.Groups[1].Value, '\[([^\]]*)\]') | ForEach-Object { $_.Groups[1].Value }
+    $idx = [array]::IndexOf(@($rows), '$UI.PauseMenu.Options')
+    Check 'vanilla pause menu has Options' ($idx -ge 0) ($rows -join ', ')
+    if ($idx -lt 0) { Invoke-Play 'key:Escape'; return }
+    Start-Sleep -Seconds 1.5
+    for ($i = 0; $i -lt $idx; $i++) { Invoke-Play 'key:Down;wait:0.4' }
+    Invoke-Play 'key:Space'
+    Check 'vanilla Options opened' ([bool](Wait-Line 'GameState: menu window: ui_inventory/charactermenu_optionsfrompausemenu' 8))
+    Start-Sleep -Seconds 2
+    Invoke-Play 'key:Escape'
+    $back = Wait-Line 'Native menu: dialog ''.UI\.Paused''' 8
+    Note $(if ($back) { 'vanilla Back from Options: the pause menu came back' } else { 'vanilla Back from Options: no pause menu (gameplay?)' })
+    Start-Sleep -Seconds 1.5
+    if ($back) { Invoke-Play 'key:Escape;wait:2' }
+    Test-PauseAgain 'after the game''s own Options round trip'
 }
 
 function Invoke-TitleSection {
@@ -229,7 +273,7 @@ try {
         throw 'pause menu test mode is off (start the game with the DS2Fix_pausetest flag file present)'
     }
     if ($Attach) {
-        if ($Title) { Invoke-TitleSection } else { Invoke-PauseSection }
+        if ($Title) { Invoke-TitleSection } elseif ($Vanilla) { Invoke-VanillaSection } else { Invoke-PauseSection }
     } else {
         Invoke-TitleSection
         Invoke-Play 'ingame;wait:2'
