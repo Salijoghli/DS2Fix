@@ -175,10 +175,12 @@ std::vector<Setting> Build() {
                       "Another look only changes the model: the equipped weapon, its stats and its name stay. Only "
                       "weapons of the same kind are listed (scythes; hammers, axes, glaives, ... for the secondary), "
                       "only ones you have (equipped or in the inventory) unless \"Offer every look\" is on. A look "
-                      "of another kind than the weapon you hold is not used."
+                      "of another kind than the weapon you hold is not used. Easier: in the inventory, Accept on a "
+                      "weapon, then Preview look / Keep look."
                     : "The look Death shows for this armor slot. Default = the equipped piece's own look. Another look "
                       "only changes the mesh: the equipped piece, its stats and its name stay. Lists the armor you have "
-                      "(equipped or in the inventory) unless \"Offer every look\" is on.";
+                      "(equipped or in the inventory) unless \"Offer every look\" is on. Easier: in the inventory, "
+                      "Accept on an armor piece, then Preview look (Death shows it) and Keep look.";
             Setting x{kApp, L"Appearance", al::kSlots[slot].key, al::kSlots[slot].label, help,
                       K::Choice, 0, 0, 0, nullptr, al::kDefault, looks[slot], false, fixes::appearance::Reload};
             x.status = status[slot];

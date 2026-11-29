@@ -8,6 +8,7 @@
 #include "menu/menu.h"
 #include "menu/native.h"
 #include "fixes/appearance.h"
+#include "fixes/appearancemenu.h"
 #include "fixes/arena.h"
 #include "fixes/randomizer.h"
 #include "fixes/background.h"
@@ -89,6 +90,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::sacrifice::Install();  // after itemhelp: its details hook and window tracking feed the panel note
     fixes::sacrificescript::Install();  // after sacrifice: runs carried-over script abilities
     fixes::appearance::Install();
+    fixes::appearancemenu::Install();  // after itemhelp and appearance
     return 0;
 }
 

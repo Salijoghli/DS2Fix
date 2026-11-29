@@ -71,6 +71,7 @@ add_library(DS2Fix SHARED
     src/fixes/navbar.cpp
     src/fixes/itemhelp.cpp
     src/fixes/appearance.cpp
+    src/fixes/appearancemenu.cpp
     src/gfx.cpp
     src/fixes/gearscroll.cpp
     src/fixes/keybinds.cpp
