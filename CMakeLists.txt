@@ -80,6 +80,7 @@ add_library(DS2Fix SHARED
     src/fixes/foundry.cpp
     src/fixes/arena.cpp
     src/fixes/inventory.cpp
+    src/fixes/cutsceneskip.cpp
     src/fixes/keycombos.cpp
     src/fixes/keymove.cpp
     src/fixes/sacrifice.cpp
@@ -122,6 +123,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_gearlist.cpp
         tests/test_foundry.cpp
         tests/test_arena.cpp
+        tests/test_cutsceneskip.cpp
         tests/test_keycombos.cpp
         tests/test_smoothmove.cpp
         tests/test_sacrifice.cpp
