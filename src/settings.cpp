@@ -331,6 +331,11 @@ std::vector<Setting> Build() {
         {L"Cheats", L"CollectGnomes", "Collect all gnomes"},
         {L"Cheats", L"CollectArbiterScrolls", "Collect maze scrolls"},
         {L"Menu", L"Key", "Menu key"},
+        {L"Movement", L"SmoothKeyboard", "Smooth WASD movement"},
+        {L"Movement", L"TurnSpeed", "Turn speed"},
+        {L"Inventory", L"SlotsPerCategory", "Slots per category"},
+        {L"CutsceneSkip", L"Key", "Skip key"},
+        {L"Sacrifice", L"Enabled", "Ability carry-over"},
     };
     for (auto& x : s)
         for (auto& k : kShort)
