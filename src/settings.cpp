@@ -18,6 +18,7 @@
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
 #include "fixes/keycombos.h"
+#include "fixes/keymove.h"
 #include "fixes/lightfade.h"
 #include "fixes/postfx.h"
 #include "menu/menu.h"
@@ -78,6 +79,19 @@ std::vector<Setting> Build() {
 
     // ---- Controls
     {
+        using fixes::keymove::Reload;
+        constexpr const char* kMove = "Controls/Movement";
+        add({kMove, L"Movement", L"SmoothKeyboard", "Smooth keyboard movement",
+             "Off = game default: with W A S D Death turns in 45 and 90 degree steps. On = the direction turns "
+             "smoothly toward the keys, like a controller stick sweeping round (at the turn speed below). Releasing "
+             "the keys still stops at once, and turning right around (W to S) still happens at once. The "
+             "controller, menus and the world map are not affected.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload});
+        add({kMove, L"Movement", L"TurnSpeed", "Keyboard turn speed",
+             "How fast the direction turns with smooth keyboard movement, in degrees per second. 540 = a 90 degree "
+             "turn takes 1/6 s. Lower = wider, slower turns; higher = closer to the game's instant turns.",
+             K::Float, 540, 90, 1440, "%.0f deg/s", nullptr, {}, false, Reload, fixes::keymove::SmoothEnabled,
+             "Turn on Smooth keyboard movement to use this"});
         const std::vector<const wchar_t*> pad = {L"None", L"DPadUp", L"DPadDown", L"DPadLeft", L"DPadRight", L"LB", L"RB", L"LeftStick", L"RightStick", L"Back", L"A", L"B", L"X", L"Y"};
         add({"Controls/Gear", L"Gear", L"ControllerNext", "Controller: next gear",
              "Button that picks the next gear during gameplay (it does nothing else then; menus are unaffected).",

@@ -80,6 +80,7 @@ add_library(DS2Fix SHARED
     src/fixes/foundry.cpp
     src/fixes/arena.cpp
     src/fixes/keycombos.cpp
+    src/fixes/keymove.cpp
     src/gfxtest.cpp
     src/horsetest.cpp
     src/combotest.cpp
