@@ -88,9 +88,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 
 ## Low priority
 - [ ] Stuck enemies block arena fights (vanilla): a construct got stuck outside the arena wall over the lava
-  (Forge Lands), so the gate never opened. Ideas: an always-on fix that brings back or kills an enemy that has been
-  out of reach (off the walkable area) for a while during a locked fight; and/or a Cheats button "Kill enemies
-  near you". Cheats were off; not caused by DS2Fix. (2026-11-28)
+  (Forge Lands), so the gate never opened. Fix: always-on, the mod brings back (teleports onto the walkable area near the arena) an enemy that has
+  been out of reach for a while during a locked fight; never kills it (user, 2026-11-29) (no "kill enemies near you" cheat: user doesn't want it, 2026-11-29). Cheats were off; not caused by DS2Fix. (2026-11-28)
 - [ ] Floating props (vanilla bug): upside-down car hovering above the street in the rainy city area. Needs the prop
   found in level data and lowered; collect more cases first. (2026-11-28)
 
