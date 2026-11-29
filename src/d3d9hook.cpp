@@ -14,15 +14,20 @@ using CreateDevice_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3D9*, UINT, D3DDEVTYPE
                                                    IDirect3DDevice9**);
 using Reset_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
 using Present_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
+using CreateTexture_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, UINT, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL,
+                                                    IDirect3DTexture9**, HANDLE*);
 
 constexpr int kD3D9CreateDevice = 16;  // IDirect3D9
 constexpr int kDeviceReset = 16;       // IDirect3DDevice9
 constexpr int kDevicePresent = 17;
+constexpr int kDeviceCreateTexture = 23;
 
 Direct3DCreate9_t g_Direct3DCreate9;
 CreateDevice_t g_CreateDevice;
 Reset_t g_Reset;
 Present_t g_Present;
+CreateTexture_t g_CreateTexture;
+std::atomic<void (*)(IDirect3DTexture9*, unsigned, unsigned, unsigned long, int, int)> g_onRenderTarget{nullptr};
 bool g_forceWindowed = false;
 Callbacks g_cb;
 void (*g_beforeCreateDevice)() = nullptr;
@@ -77,6 +82,15 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* src,
     return g_Present(device, src, dst, wnd, dirty);
 }
 
+// Only render-target textures are reported (the engine's screen buffers); everything else passes straight through.
+HRESULT STDMETHODCALLTYPE HookCreateTexture(IDirect3DDevice9* device, UINT w, UINT h, UINT levels, DWORD usage,
+                                            D3DFORMAT format, D3DPOOL pool, IDirect3DTexture9** out, HANDLE* shared) {
+    HRESULT hr = g_CreateTexture(device, w, h, levels, usage, format, pool, out, shared);
+    if (SUCCEEDED(hr) && (usage & D3DUSAGE_RENDERTARGET) && out && *out)
+        if (auto fn = g_onRenderTarget.load(std::memory_order_acquire)) fn(*out, w, h, usage, static_cast<int>(format), static_cast<int>(pool));
+    return hr;
+}
+
 HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEVTYPE type, HWND focus, DWORD flags,
                                            D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** out) {
     if (g_beforeCreateDevice) g_beforeCreateDevice();
@@ -91,6 +105,8 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
         if (auto o = SwapVtable(*out, kDeviceReset, reinterpret_cast<void*>(&HookReset))) g_Reset = reinterpret_cast<Reset_t>(o);
         if (auto o = SwapVtable(*out, kDevicePresent, reinterpret_cast<void*>(&HookPresent)))
             g_Present = reinterpret_cast<Present_t>(o);
+        if (auto o = SwapVtable(*out, kDeviceCreateTexture, reinterpret_cast<void*>(&HookCreateTexture)))
+            g_CreateTexture = reinterpret_cast<CreateTexture_t>(o);
         HWND window = pp && pp->hDeviceWindow ? pp->hDeviceWindow : focus;
         if (g_cb.onDeviceCreated) g_cb.onDeviceCreated(*out, window);
     }
@@ -115,6 +131,10 @@ void InstallEarly() {
 void SetForceWindowed(bool on) { g_forceWindowed = on; }
 void SetCallbacks(const Callbacks& cb) { g_cb = cb; }
 void SetBeforeCreateDevice(void (*fn)()) { g_beforeCreateDevice = fn; }
+
+void SetRenderTargetTextureListener(void (*fn)(IDirect3DTexture9*, unsigned, unsigned, unsigned long, int, int)) {
+    g_onRenderTarget.store(fn, std::memory_order_release);
+}
 
 void AddListener(void (*onPresent)(IDirect3DDevice9*), void (*onBeforeReset)()) {
     static std::atomic<int> next{0};

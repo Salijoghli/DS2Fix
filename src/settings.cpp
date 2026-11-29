@@ -10,6 +10,7 @@
 
 #include "appearancelist.h"
 #include "config.h"
+#include "presetlogic.h"
 
 #include "fixes/appearance.h"
 #include "fixes/drawdistance.h"
@@ -35,6 +36,8 @@
 namespace settings {
 namespace {
 using K = Kind;
+
+void ApplyPreset();
 
 std::vector<Setting> Build() {
     std::vector<Setting> s;
@@ -80,6 +83,17 @@ std::vector<Setting> Build() {
              K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, Reload});
     }
 
+    // ---- Graphics: preset (first row of the tab; Read shows the preset the current values match, see below)
+    {
+        std::vector<const wchar_t*> names(std::begin(presets::kNames), std::end(presets::kNames));
+        add({"Graphics/Preset", L"Graphics", L"Preset", "Graphics preset",
+             "Sets draw distance, stable lights, shadow resolution, the game's SSAO, DS2Fix's ambient occlusion, sharpening, "
+             "god rays and heat haze at once. Original = the game's own rendering. Low / Medium / High / Ultra trade speed "
+             "for quality; Ultra+ adds DS2Fix's ambient occlusion and 8192 shadow maps (8 GB of video memory or more). "
+             "Changing any of those settings yourself shows Custom. Film grain, colour grading, depth of field, bloom and "
+             "FOV are left as you set them. Shadow resolution changes need a restart.",
+             K::Choice, 0, 0, 0, nullptr, presets::kNames[presets::kDefault], names, false, ApplyPreset});
+    }
     // ---- Graphics
     add({"Graphics/Detail", L"Graphics", L"DrawDistance", "Draw distance",
          "1.0 = game default. 2.0 = objects fade out, disappear and switch to low detail twice as far away. "
@@ -215,6 +229,10 @@ std::vector<Setting> Build() {
          "choice (4096 at the highest Shadow quality on most PCs). 8192 is sharper but uses about 3 GB more video "
          "memory. Overrides the in-game Shadow quality. Takes effect after restarting the game.",
          K::Choice, 0, 0, 0, nullptr, L"4096", {L"Game", L"2048", L"4096", L"8192"}, true});
+    add({"Graphics/Detail", L"Graphics", L"GameSSAO", "Game's SSAO",
+         "The game's own ambient occlusion (soft shading in corners and under objects), the SSAO switch on the game's "
+         "Options screen. Game = as set there. On / Off override it.",
+         K::Choice, 0, 0, 0, nullptr, L"Game", {L"Game", L"On", L"Off"}, false, fixes::postfx::Reload});
     // ---- Graphics: post effects
     add({"Graphics/Effects", L"PostFX", L"FilmGrain", "Film grain",
          "Adds animated film grain over the picture (the game has none). 0 = off.", K::Float, 0, 0, 100, "%.0f%%",
@@ -222,6 +240,11 @@ std::vector<Setting> Build() {
     add({"Graphics/Effects", L"PostFX", L"Sharpen", "Sharpen",
          "Contrast-adaptive sharpening of the 3D picture (the game has none). 0 = off.", K::Float, 0, 0, 100, "%.0f%%",
          nullptr, {}, false, fixes::postfx::Reload});
+    add({"Graphics/Effects", L"PostFX", L"AmbientOcclusion", "Ambient occlusion (DS2Fix)",
+         "DS2Fix's own screen-space ambient occlusion from the depth buffer: darkens creases, corners and contact areas, "
+         "before the HUD. Stronger and more detailed than the game's SSAO (use one of the two). 0 = off. Costs some "
+         "performance at high resolutions.",
+         K::Float, 0, 0, 100, "%.0f%%", nullptr, {}, false, fixes::postfx::Reload});
     add({"Graphics/Effects", L"PostFX", L"DepthOfField", "Depth of field strength",
          "Blur of distant (or near) areas. 1.0 = game default, 0 = always sharp.", K::Float, 1, 0, 2, "%.2f", nullptr,
          {}, false, fixes::postfx::Reload});
@@ -409,6 +432,7 @@ std::vector<Setting> Build() {
         {L"Cheats", L"CollectGnomes", "Collect all gnomes"},
         {L"Cheats", L"CollectArbiterScrolls", "Collect maze scrolls"},
         {L"Menu", L"Key", "Menu key"},
+        {L"PostFX", L"AmbientOcclusion", "Ambient occlusion"},
         {L"Appearance", L"Shoulders", "Shoulder"},
         {L"Movement", L"SmoothKeyboard", "Smooth WASD movement"},
         {L"Movement", L"TurnSpeed", "Turn speed"},
@@ -427,6 +451,74 @@ const std::vector<Setting>& All() {
     static const std::vector<Setting> s = Build();
     return s;
 }
+
+// ---- graphics presets (presetlogic.h)
+namespace {
+bool g_applyingPreset = false;  // ApplyPreset is writing the members: no Custom check per member
+bool g_presetRestart = false;   // a member written by the last ApplyPreset needs a restart
+unsigned g_generation = 0;
+
+bool IsPreset(const Setting& s) { return _wcsicmp(s.section, L"Graphics") == 0 && _wcsicmp(s.key, L"Preset") == 0; }
+
+const Setting* FindSetting(const wchar_t* section, const wchar_t* key) {
+    for (auto& s : All())
+        if (_wcsicmp(s.section, section) == 0 && _wcsicmp(s.key, key) == 0) return &s;
+    return nullptr;
+}
+
+// A value as ini text in the form presetlogic.h's tables use (Bool 0/1, numbers, choice text).
+std::wstring ValueText(const Setting& s, const Value& v) {
+    switch (s.kind) {
+        case Kind::Bool: return v.f != 0 ? L"1" : L"0";
+        case Kind::Float:
+        case Kind::Int: {
+            wchar_t b[32];
+            std::swprintf(b, 32, L"%g", static_cast<double>(v.f));
+            return b;
+        }
+        default: return v.text;
+    }
+}
+
+Value FromText(const Setting& s, const wchar_t* text) {
+    Value v;
+    if (s.kind == Kind::Bool || s.kind == Kind::Float || s.kind == Kind::Int) v.f = static_cast<float>(std::wcstod(text, nullptr));
+    else v.text = text;
+    return v;
+}
+
+int CurrentPreset() {
+    return presets::Match([](const wchar_t* section, const wchar_t* key) -> std::wstring {
+        const Setting* m = FindSetting(section, key);
+        return m ? ValueText(*m, Read(*m)) : std::wstring();
+    });
+}
+
+// apply of [Graphics] Preset: writes every member of the chosen level (Custom: nothing) through Write, so each
+// module applies it exactly as if the player had changed it.
+void ApplyPreset() {
+    int level = presets::Index(config::GetString(L"Graphics", L"Preset").c_str());
+    if (level < 0 || level >= presets::kCount) return;
+    g_applyingPreset = true;
+    for (auto& m : presets::kMembers) {
+        const Setting* s = FindSetting(m.section, m.key);
+        if (!s || presets::SameValue(ValueText(*s, Read(*s)), m.values[level])) continue;
+        if (Write(*s, FromText(*s, m.values[level]))) g_presetRestart = true;
+    }
+    g_applyingPreset = false;
+    ++g_generation;
+}
+
+// After the player changed a member: the ini's Preset line follows the values (a preset, or Custom).
+void SyncPreset() {
+    const wchar_t* name = presets::kNames[CurrentPreset()];
+    if (_wcsicmp(config::GetString(L"Graphics", L"Preset").c_str(), name) == 0) return;
+    config::SetString(L"Graphics", L"Preset", name);
+    ++g_generation;
+}
+}  // namespace
+
+unsigned Generation() { return g_generation; }
 
 std::string_view TabOf(const char* group) {
     std::string_view g = group;
@@ -525,6 +617,10 @@ Value Read(const Setting& s) {
             break;
         }
         case Kind::Choice:
+            if (IsPreset(s)) {  // always the preset the values match (Custom if none), whatever the ini line says
+                v.text = presets::kNames[CurrentPreset()];
+                break;
+            }
             v.text = config::GetString(s.section, s.key);
             if (ChoiceIndex(s, v.text) < 0) v.text = s.defText;
             break;
@@ -542,7 +638,15 @@ bool Write(const Setting& s, const Value& v) {
         case Kind::Choice: config::SetString(s.section, s.key, v.text); break;
         case Kind::Action: break;
     }
+    if (IsPreset(s)) g_presetRestart = false;
     if (s.apply) s.apply();
+    if (IsPreset(s)) {
+        bool restart = g_presetRestart;
+        g_presetRestart = false;
+        SyncPreset();  // e.g. Custom chosen: the line shows what the values are
+        return restart;
+    }
+    if (!g_applyingPreset && presets::IsMember(s.section, s.key)) SyncPreset();
     return s.restart;
 }
 

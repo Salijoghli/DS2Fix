@@ -39,6 +39,16 @@
 //     geometrically: the share of each cascade's view slice that lies outside its shadow box (see "sun cascades"
 //     below). tools/gfxtest.ps1 -Cascades runs it at the user's FOV and again at FOV x1.0.
 //
+// Graphics presets ([Graphics] Preset, presetlogic.h): after the cases, each preset's values are applied the way the
+// preset applies them (every member through its own apply; overrides only, so DS2Fix.ini is never written), and the
+// modules must then report exactly those values (draw distance, stable lights, sharpen, god rays, heat haze, DS2Fix
+// ambient occlusion, the game's SSAO bit as forced or left alone, shadow resolution as configured), the Preset row
+// must read back as that preset, and one changed value must read as Custom. The Original and Ultra+ pictures are
+// compared too (they differ in draw distance, sharpening, lights and ambient occlusion).
+//
+// DS2Fix's ambient occlusion and the game's SSAO override are ordinary still cases: the picture must change and come
+// back. The occlusion case also reports the depth buffer DS2Fix found (format, decided encoding, value range).
+//
 // Not an image check, and said so in the report (STATE-ONLY): draw distance when nothing changed on screen, settings
 // that need a restart (borderless, shadow resolution: tools/gfxtest.ps1 -ShadowSweep relaunches once per
 // resolution), and the always-on timing fix.
@@ -58,6 +68,7 @@
 #include "config.h"
 #include "d3d9hook.h"
 #include "gfxmetrics.h"
+#include "presetlogic.h"
 #include "input.h"
 #include "log.h"
 #include "settings.h"
@@ -109,13 +120,16 @@ bool g_bisect = false, g_bisectBaselineOnly = false;
 
 // ---- settings
 
-enum class Id { Control, DrawDistance, StableLights, FilmGrain, Sharpen, DepthOfField, Bloom, ColorGrading, GodRays, HeatHaze, MaxFps, Fov, HudHide };
+enum class Id {
+    Control, DrawDistance, StableLights, FilmGrain, Sharpen, DepthOfField, Bloom, ColorGrading, GodRays, HeatHaze, MaxFps, Fov, HudHide,
+    AmbientOcclusion, GameSsao
+};
 
 struct Target {
     Id id;
     const wchar_t* section;
     const wchar_t* key;
-    std::vector<float> values;  // values to try (those equal to the user's value are skipped)
+    std::vector<float> values;  // values to try (those equal to the user's value are skipped); Choice: index in choices
     bool isBool;
 };
 
@@ -128,6 +142,8 @@ const Target kHudHide = {Id::HudHide, L"HUD", L"HideAll", {1}, true};
 const Target kTargets[] = {
     {Id::FilmGrain, L"PostFX", L"FilmGrain", {100, 0}, false},
     {Id::Sharpen, L"PostFX", L"Sharpen", {100, 0}, false},
+    {Id::AmbientOcclusion, L"PostFX", L"AmbientOcclusion", {100, 0}, false},
+    {Id::GameSsao, L"Graphics", L"GameSSAO", {1, 2, 0}, false},  // On, Off, Game (choice indices)
     {Id::DepthOfField, L"PostFX", L"DepthOfField", {0, 2}, false},
     {Id::Bloom, L"PostFX", L"Bloom", {0, 3}, false},
     {Id::ColorGrading, L"PostFX", L"ColorGrading", {0, 1}, true},
@@ -196,6 +212,7 @@ std::string Fmt(float v) {
 // The user's value as the module reads it (ini, or the registry default when the key is missing).
 float Original(const Target& t) {
     const settings::Setting* s = Find(t.section, t.key);
+    if (s && s->kind == settings::Kind::Choice) return static_cast<float>(std::max(0, settings::ChoiceIndex(*s, settings::Read(*s).text)));
     float def = s ? s->def : 0;
     return t.isBool ? (config::GetBool(t.section, t.key, def != 0) ? 1.0f : 0.0f) : config::GetFloat(t.section, t.key, def);
 }
@@ -216,12 +233,22 @@ void CallApply(void* p) {
 
 std::vector<const settings::Setting*> g_touched;
 
+// Overrides one setting with its ini text and calls its apply (what the menu does after writing the ini).
+bool ApplyText(const settings::Setting* s, const std::wstring& text) {
+    if (!s) return false;
+    config::SetOverride(s->section, s->key, text);
+    if (std::find(g_touched.begin(), g_touched.end(), s) == g_touched.end()) g_touched.push_back(s);
+    return Guard(CallApply, const_cast<settings::Setting*>(s));
+}
+
 bool Apply(const Target& t, float v) {
     const settings::Setting* s = Find(t.section, t.key);
     if (!s) return false;
-    config::SetOverride(t.section, t.key, t.isBool ? (v != 0 ? L"1" : L"0") : std::to_wstring(v));
-    if (std::find(g_touched.begin(), g_touched.end(), s) == g_touched.end()) g_touched.push_back(s);
-    return Guard(CallApply, const_cast<settings::Setting*>(s));
+    if (s->kind == settings::Kind::Choice) {
+        size_t i = static_cast<size_t>(std::max(0.0f, v));
+        return i < s->choices.size() && ApplyText(s, s->choices[i]);
+    }
+    return ApplyText(s, t.isBool ? (v != 0 ? L"1" : L"0") : std::to_wstring(v));
 }
 
 // Back to the ini values: drop every override and let each touched module re-read.
@@ -424,6 +451,35 @@ StateResult CheckState(Id id, float v, const Snap& s0, const Snap& s1) {
             r.text = b;
             break;
         }
+        case Id::AmbientOcclusion: {
+            uint32_t runs = p.aoRuns - s0.pfx.aoRuns;
+            r.ok = Near(p.ao, v / 100) && (v > 0 ? runs > 0 : runs == 0);
+            static const char* kModes[] = {"view depth", "post-projection z/w", "view depth / far"};
+            std::snprintf(b, sizeof b,
+                          "ambient occlusion %.2f applied, ran %u x; depth buffer %s (format %d, %d candidate(s) of %u render targets), "
+                          "encoding %s (values %.4g / %.4g / %.4g), view from the renderer %s%s",
+                          p.ao, runs, p.depthFound ? "found" : "NOT found", p.depthFormat, p.depthCandidates, p.renderTargetsCreated,
+                          p.depthMode >= 0 && p.depthMode <= 2 ? kModes[p.depthMode] : "not decided", p.depthMin, p.depthMedian,
+                          p.depthMax, p.aoViewFromRenderer ? "yes" : "no (defaults)", p.aoFailed ? ", shaders FAILED" : "");
+            r.text = b;
+            break;
+        }
+        case Id::GameSsao: {
+            uint32_t hits = p.ssaoHits - s0.pfx.ssaoHits, gameOn = p.ssaoGameOn - s0.pfx.ssaoGameOn, on = p.ssaoOn - s0.pfx.ssaoOn;
+            int mode = static_cast<int>(v);
+            bool gameBit = gameOn > 0;
+            bool want = mode == 1 ? true : mode == 2 ? false : gameBit;
+            r.ok = p.ssaoHooked && p.gameSsao == mode && hits > 0 && (on > 0) == want;
+            // The picture only changes if the effective SSAO differs from what the user's own setting gives.
+            int orig = s0.pfx.gameSsao;  // the user's override, from before the value was applied
+            bool before = orig == 1 ? true : orig == 2 ? false : gameBit;
+            r.inScene = before != want;
+            static const char* kNames[] = {"Game", "On", "Off"};
+            std::snprintf(b, sizeof b, "override %s applied, scene passes %u, game's SSAO bit set in %u, SSAO ran in %u%s", kNames[std::clamp(mode, 0, 2)],
+                          hits, gameOn, on, p.ssaoHooked ? "" : " (hooks missing)");
+            r.text = b;
+            break;
+        }
         case Id::Control:
             r.ok = Near(p.bloom, v);
             r.text = "bloom re-applied at the user's value";
@@ -456,6 +512,8 @@ bool StateAtOriginal(Id id, float orig) {
         case Id::HeatHaze: return p.heatHaze == (orig != 0);
         case Id::StableLights: return fixes::lightfade::GetTestState().enabled == (orig != 0);
         case Id::DrawDistance: return Near(fixes::drawdistance::GetTestState().scale, std::clamp(orig, 0.5f, 3.0f));
+        case Id::AmbientOcclusion: return Near(p.ao, std::clamp(orig, 0.0f, 100.0f) / 100);
+        case Id::GameSsao: return p.gameSsao == static_cast<int>(orig);
         case Id::Fov: return true;  // no module state to read; the shadow check compares pictures
         case Id::HudHide: return true;
         case Id::MaxFps: {
@@ -503,7 +561,7 @@ struct Case {
     std::string file;  // capture name
 };
 
-enum class Phase { WaitGameplay, Still, Baseline, HudProbe, Cases, Turn, Orbit, Finish, Done };
+enum class Phase { WaitGameplay, Still, Baseline, HudProbe, Cases, Presets, Turn, Orbit, Finish, Done };
 Phase g_phase = Phase::WaitGameplay;
 timing::Sustain g_gameplay;
 double g_lastPresent = 0, g_runStart = 0;
@@ -790,7 +848,8 @@ bool Evaluate(const Case& c, const Capture& rest) {
     }
     std::string text = im.text + "; state: " + st.text + (back ? "" : "; module NOT back at the user's value");
     SaveBmp(g_value.thumb, c.file);
-    if (id == Id::FilmGrain || id == Id::Sharpen || id == Id::DepthOfField) SaveBmp(g_value.crop, c.file + "_crop");
+    if (id == Id::FilmGrain || id == Id::Sharpen || id == Id::DepthOfField || id == Id::AmbientOcclusion)
+        SaveBmp(g_value.crop, c.file + "_crop");
     if (id == Id::DepthOfField) SaveBmp(g_base.crop, c.file + "_a_base_crop");
     if (id == Id::Sharpen) {
         SaveBmp(g_base.hud, c.file + "_hud_a_base");
@@ -807,7 +866,7 @@ bool Evaluate(const Case& c, const Capture& rest) {
                                                  : id == Id::HeatHaze     ? "; with the distortion buffer filled by the test"
                                                                           : "; with every light faded out while the fix is off";
     // The forced cases put the effect into every scene: no change there means the option doesn't reach the picture.
-    else if (id == Id::FilmGrain || id == Id::Sharpen || Forced(id)) {
+    else if (id == Id::FilmGrain || id == Id::Sharpen || id == Id::AmbientOcclusion || Forced(id)) {
         status = "FAIL";
         text += id == Id::DepthOfField ? "; no (or the wrong) change with everything in the blur range" : "; no visible change";
     }
@@ -1021,6 +1080,98 @@ void ReportTurn() {
     }
 }
 
+// ---- graphics presets (see the top of the file)
+
+int g_presetLevel = 0;
+Capture g_presetBase, g_presetOriginal, g_presetUltraPlus;
+Snap g_presetS0;
+
+// Every member of `level` applied as the preset applies it (through each member's own apply), overrides only.
+bool ApplyPresetLevel(int level) {
+    bool ok = true;
+    for (auto& m : presets::kMembers) ok &= ApplyText(Find(m.section, m.key), m.values[level]);
+    return ok;
+}
+
+float MemberNum(int level, const wchar_t* section, const wchar_t* key) {
+    for (auto& m : presets::kMembers)
+        if (!_wcsicmp(m.section, section) && !_wcsicmp(m.key, key)) return static_cast<float>(std::wcstod(m.values[level], nullptr));
+    return NAN;
+}
+std::wstring MemberText(int level, const wchar_t* section, const wchar_t* key) {
+    for (auto& m : presets::kMembers)
+        if (!_wcsicmp(m.section, section) && !_wcsicmp(m.key, key)) return m.values[level];
+    return L"";
+}
+
+// The modules' state while preset `level` is applied (window s0 -> s1): every member at the preset's value.
+void CheckPreset(int level, const Snap& s0, const Snap& s1) {
+    const auto& p = s1.pfx;
+    std::string bad, text;
+    char b[200];
+    auto check = [&](bool ok, const std::string& what) {
+        text += (text.empty() ? "" : ", ") + what + (ok ? "" : " (WRONG)");
+        if (!ok) bad += (bad.empty() ? "" : ", ") + what;
+    };
+    float dd = MemberNum(level, L"Graphics", L"DrawDistance");
+    std::snprintf(b, sizeof b, "draw distance x%.2f", s1.dd.scale);
+    check(Near(s1.dd.scale, dd), b);
+    bool stable = MemberNum(level, L"Lighting", L"StableLights") != 0;
+    check(s1.lf.enabled == stable, std::string("stable lights ") + (s1.lf.enabled ? "on" : "off"));
+    std::snprintf(b, sizeof b, "sharpen %.0f%%", p.sharpen * 100);
+    check(Near(p.sharpen, MemberNum(level, L"PostFX", L"Sharpen") / 100), b);
+    check(p.godRays == (MemberNum(level, L"PostFX", L"GodRays") != 0), std::string("god rays ") + (p.godRays ? "on" : "off"));
+    check(p.heatHaze == (MemberNum(level, L"PostFX", L"HeatHaze") != 0), std::string("heat haze ") + (p.heatHaze ? "on" : "off"));
+    float ao = MemberNum(level, L"PostFX", L"AmbientOcclusion") / 100;
+    uint32_t aoRuns = p.aoRuns - s0.pfx.aoRuns;
+    std::snprintf(b, sizeof b, "DS2Fix ambient occlusion %.0f%% (ran %u x)", p.ao * 100, aoRuns);
+    check(Near(p.ao, ao) && (ao > 0 ? aoRuns > 0 || !p.depthFound : aoRuns == 0), b);
+    if (ao > 0 && !p.depthFound) text += " (no depth buffer: see the AmbientOcclusion case)";
+    std::wstring ssao = MemberText(level, L"Graphics", L"GameSSAO");
+    int mode = !_wcsicmp(ssao.c_str(), L"On") ? 1 : !_wcsicmp(ssao.c_str(), L"Off") ? 2 : 0;
+    uint32_t hits = p.ssaoHits - s0.pfx.ssaoHits, gameOn = p.ssaoGameOn - s0.pfx.ssaoGameOn, on = p.ssaoOn - s0.pfx.ssaoOn;
+    bool want = mode == 1 ? true : mode == 2 ? false : gameOn > 0;
+    std::snprintf(b, sizeof b, "game SSAO %s (ran in %u of %u scene passes, the game's switch %s)", settings::Narrow(ssao).c_str(), on, hits,
+                  gameOn ? "on" : "off");
+    check(p.gameSsao == mode && hits > 0 && (on > 0) == want, b);
+    // Restart-only: what the shadow module will use at the next start.
+    const settings::Setting* res = Find(L"Shadows", L"Resolution");
+    std::wstring resText = res ? settings::Read(*res).text : L"";
+    check(presets::SameValue(resText, MemberText(level, L"Shadows", L"Resolution")),
+          "shadow resolution " + settings::Narrow(resText) + " (restart-only)");
+    const settings::Setting* preset = Find(L"Graphics", L"Preset");
+    std::wstring shown = preset ? settings::Read(*preset).text : L"";
+    check(shown == presets::kNames[level], "menu shows " + settings::Narrow(shown));
+    Report(bad.empty() ? "STATE-ONLY" : "FAIL", "Preset " + settings::Narrow(presets::kNames[level]),
+           (bad.empty() ? "every value applied: " : "not applied: " + bad + "; ") + text);
+}
+
+// One changed member after a preset: the menu must show Custom; and the two ends of the scale must look different
+// (Original, Ultra+, then Original again: what changed both ways is the presets, not the scene's own animation).
+void CheckPresetCustomAndPicture(const Capture& originalAgain) {
+    const Capture& rest = originalAgain;
+    ApplyPresetLevel(presets::kMedium);
+    ApplyText(Find(L"PostFX", L"Sharpen"), L"13");
+    const settings::Setting* preset = Find(L"Graphics", L"Preset");
+    std::wstring shown = preset ? settings::Read(*preset).text : L"";
+    Report(shown == L"Custom" ? "STATE-ONLY" : "FAIL", "Preset Custom",
+           "Medium with Sharpen = 13: the menu shows " + settings::Narrow(shown) + " (expected Custom)");
+    RestoreAll();
+    if (!g_presetOriginal.ok() || !g_presetUltraPlus.ok() || !rest.ok()) {
+        Report("WARN", "Presets (picture)", "a capture failed, Original and Ultra+ not compared");
+        return;
+    }
+    float blocks = BlockChangePct(g_presetOriginal.thumb, g_presetUltraPlus.thumb, rest.thumb);
+    Diff d = Compare(g_presetOriginal.thumb, g_presetUltraPlus.thumb);
+    char b[240];
+    std::snprintf(b, sizeof b, "Ultra+ against Original: %.1f%% of blocks changed (need %.2f%%), whole frame diff %.2f, luma %.1f -> %.1f",
+                  blocks, BlockNeed(), d.meanAbs, Measure(g_presetOriginal.thumb).luma, Measure(g_presetUltraPlus.thumb).luma);
+    SaveBmp(g_presetOriginal.thumb, "preset_Original");
+    SaveBmp(g_presetUltraPlus.thumb, "preset_UltraPlus");
+    Report(blocks >= BlockNeed() ? "PASS" : "WARN", "Presets (picture)",
+           std::string(b) + (blocks >= BlockNeed() ? "" : "; the presets look the same here"));
+}
+
 // Restart-only and always-on parts: checked from their state once.
 void StateChecks(IDirect3DDevice9* dev) {
     char b[320];
@@ -1196,8 +1347,11 @@ void NextVariant() {
     g_sub = 2;
 }
 
+bool g_presetsDone = false;
+
 Phase AfterCases() {
     if (g_shadowsOnly || g_bisect) return Phase::Orbit;
+    if (!g_presetsDone) return Phase::Presets;
     return !g_poses.empty() && g_turn.size() >= 2 ? Phase::Turn : Phase::Orbit;
 }
 
@@ -1970,6 +2124,54 @@ void Tick(IDirect3DDevice9* dev) {
                     g_sub = 0;
                     g_phase = Phase::Cases;
                     return;
+            }
+        case Phase::Presets:
+            switch (g_sub) {
+                case 0:  // apply the next preset
+                    if (g_presetLevel == 0) logger::Info("GfxTest: graphics presets");
+                    g_presetS0 = TakeSnap();
+                    if (!ApplyPresetLevel(g_presetLevel)) {
+                        Report("FAIL", "Preset " + settings::Narrow(presets::kNames[g_presetLevel]), "exception while applying the values");
+                        g_abort = "exception in a preset";
+                        g_phase = Phase::Finish;
+                        return;
+                    }
+                    g_waitLeft = kSettleSec;
+                    g_sub = 1;
+                    return;
+                case 1: {
+                    if (!Wait(dt)) return;
+                    Capture c = Grab(dev);
+                    CheckPreset(g_presetLevel, g_presetS0, TakeSnap());
+                    SaveBmp(c.thumb, "preset_" + std::to_string(g_presetLevel) + "_" + settings::Narrow(presets::kNames[g_presetLevel]));
+                    if (g_presetLevel == presets::kOriginal) g_presetOriginal = std::move(c);
+                    else if (g_presetLevel == presets::kUltraPlus) g_presetUltraPlus = std::move(c);
+                    if (++g_presetLevel < presets::kCount) {
+                        g_sub = 0;
+                        return;
+                    }
+                    ApplyPresetLevel(presets::kOriginal);
+                    g_waitLeft = kSettleSec;
+                    g_sub = 2;
+                    return;
+                }
+                case 2:  // Original again, for the picture check
+                    if (!Wait(dt)) return;
+                    g_presetBase = Grab(dev);
+                    RestoreAll();
+                    g_waitLeft = kSettleSec;
+                    g_sub = 3;
+                    return;
+                default: {  // back at the user's values: Custom and picture verdicts, a fresh baseline, then on
+                    if (!Wait(dt)) return;
+                    CheckPresetCustomAndPicture(g_presetBase);
+                    Capture rest = Grab(dev);
+                    if (rest.ok()) g_base = std::move(rest);
+                    g_presetsDone = true;
+                    g_sub = 0;
+                    g_phase = AfterCases();
+                    return;
+                }
             }
         case Phase::Turn: {
             switch (g_sub) {

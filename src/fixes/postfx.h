@@ -1,10 +1,12 @@
 #pragma once
 #include <cstdint>
-// Post-processing options: film grain (DS2Fix's own overlay; the game has none), depth of field strength, bloom
-// strength, and on/off for colour grading, god rays and heat haze. Defaults leave the game's look unchanged.
+// Post-processing options: film grain, sharpening and ambient occlusion (DS2Fix's own; the game has none of the first
+// two, and only a weaker SSAO), depth of field strength, bloom strength, on/off for colour grading, god rays and heat
+// haze, and an override of the game's own SSAO option. Defaults leave the game's look unchanged.
 
 namespace fixes::postfx {
-void Install();  // code hooks (off the loader lock)
+void InstallEarly();  // from DllMain, before the device exists: collects the game's render-target textures (depth buffer)
+void Install();       // code hooks (off the loader lock)
 void Reload();   // re-read [PostFX] (menu changes apply live)
 
 // For the graphics self-test (gfxtest.cpp): the live values and how often each hook ran. The counters only ever grow,
@@ -21,6 +23,21 @@ struct TestState {
     uint32_t focusForced;                        // DoF passes run with the test focus (SetTestFocus)
     uint32_t distortionFilled;                   // distortion buffers filled by the test (SetTestDistortion)
     int distortionFormat;                        // D3DFORMAT of the distortion buffer (0 = not seen yet)
+    // Game SSAO override ([Graphics] GameSSAO: 0 = the game's option, 1 = on, 2 = off) and the scene pass's SSAO bit.
+    float ao;                                    // DS2Fix ambient occlusion strength as applied (0..1)
+    int gameSsao;
+    bool ssaoHooked;
+    uint32_t ssaoHits, ssaoGameOn, ssaoOn;       // scene passes; with the game's bit set; with the bit set after DS2Fix
+    // DS2Fix ambient occlusion: runs, and the depth buffer it found.
+    uint32_t aoRuns;
+    bool aoFailed;                               // shaders unavailable: AO disabled for the session
+    int depthCandidates;                         // screen-sized float render targets held as candidates
+    uint32_t renderTargetsCreated;               // render-target textures the game created so far (any size / format)
+    bool depthFound;                             // a candidate of the frame's size was picked (last AO frame)
+    int depthFormat;                             // its D3DFORMAT
+    int depthMode;                               // -1 = not decided, 0 = view depth, 1 = z/w, 2 = view depth / far
+    float depthMin, depthMedian, depthMax;       // the values the encoding was decided from
+    bool aoViewFromRenderer;                     // near / far / FOV read from the renderer (else defaults)
 };
 TestState GetTestState();
 
