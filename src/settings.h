@@ -38,4 +38,29 @@ std::vector<const char*> Groups();
 // Setting::group is "Tab/Section": the tab, and the heading inside the tab (empty without a '/').
 std::string_view TabOf(const char* group);
 std::string_view SectionOf(const char* group);
+
+// A setting's current value: f for Bool (0/1), Float and Int; text for Key (the key name) and Choice (the ini text).
+struct Value {
+    float f = 0;
+    std::wstring text;
+};
+// Reads the value from DS2Fix.ini (the default if missing or invalid; a Choice not in the list reads as its default).
+Value Read(const Setting& s);
+// Writes the value to DS2Fix.ini and calls the setting's apply (both menus, F2 and the native Mod Settings page).
+// Action settings have no value: Write calls apply. Returns true if the setting needs a restart.
+bool Write(const Setting& s, const Value& v);
+Value Default(const Setting& s);
+// The value as the menus show it: "On"/"Off", the number with `format`, the choice, the key name.
+std::string Format(const Setting& s, const Value& v);
+// Float / Int as a slider of whole steps (the native page's sliders), index 0..Steps: min, the values default + j * Step
+// in between, max. The step follows the display format (0.01 for "%.2f", 1 for "%.0f") and grows (x2, x5, x10, ...)
+// until the range has at most 100 steps.
+float Step(const Setting& s);
+int Steps(const Setting& s);
+int StepIndex(const Setting& s, float value);  // nearest step, clamped
+float StepValue(const Setting& s, int index);  // clamped to min..max
+// Index of `text` in a Choice's list (case-insensitive), -1 if it isn't one.
+int ChoiceIndex(const Setting& s, const std::wstring& text);
+// Narrow (ASCII, '?' for anything else) copy for display.
+std::string Narrow(const std::wstring& w);
 }  // namespace settings
