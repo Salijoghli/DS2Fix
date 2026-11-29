@@ -1,8 +1,8 @@
 // In-game settings menu: a Dear ImGui overlay drawn at IDirect3DDevice9::Present, generated from the settings
-// registry (settings.cpp). Opened with [Menu] Key (default F2) or the pause menu's "Mod Settings" entry
-// (menu/native.cpp). Closed with the key again, Esc, B on a controller or the window's X. While open it draws its own
-// cursor and the game's input is blocked (input.cpp). Changes are written to DS2Fix.ini immediately and applied live
-// where possible.
+// registry (settings.cpp). Opened with [Menu] Key (default F2), or by the pause menu's "Mod Settings" entry when that
+// menu has no Options row to open the native page with (menu/native.cpp). Closed with the key again, Esc, B on a
+// controller or the window's X. While open it draws its own cursor and the game's input is blocked (input.cpp).
+// Changes are written to DS2Fix.ini immediately and applied live where possible.
 
 #include "menu/menu.h"
 

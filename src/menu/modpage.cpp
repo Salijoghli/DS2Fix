@@ -1,0 +1,792 @@
+// The native "Mod Settings" page: the game's own Options screen, filled with DS2Fix's settings.
+//
+// The Options screen is the movie ui_inventory/CharacterMenu_Options (dump D:\dev\re\swf2, decompiled AS in
+// D:\dev\re\as2\CharacterMenu_Options), shown by the windows charactermenu_optionsfrompausemenu (pause menu) and
+// charactermenu_optionsonly (title menu), both from charactermenu_optionsbase. Its ActionScript does all the work
+// itself; the window only answers queries:
+//   - m_PageMC holds four panes m_OptionPane1..4 (Game, UI, Audio, Video), each with a Header label (the pane's
+//     title) and hand-placed rows: ClickableSubHeader (label + checkbox: properties text, enableToggle, toggled; event
+//     "toggle" on click) and SliderSubHeader (label + slider + value text: text, sliderMin / Max / Value / Interval,
+//     CustomSliderText(row) for the value text; event "change"). Both are CLIK buttons from SH_CLIK_Library.
+//   - The tab icons m_OptionPaneSelector1..4 (Button_Game / UI / Audio / Video); changeCategory(n) shows pane n,
+//     highlights icon n and focuses defaultSelections["m_OptionPane" + n] in it. Clicking an icon, L2 / R2 (pad) or the
+//     arrow buttons step through m_OptionPane<n> / m_OptionPaneSelector<n> for n = 1, 2, ... until one is missing.
+//   - Values go out with ExternalInterface "A parent setOption (optionName, value)" from onToggleOptionChange /
+//     onSliderOptionChange (the rows' listeners), Back (Esc, B, Start) calls "A parent onExit".
+//   - OnPageStart (frame 1 of m_PageMC) builds g_OptionLookup from the rows, then asks
+//     "A parent querySupportPCOptions" and, after that, wires the tab icons, sets g_LastCategory, shows the first tab
+//     and adds focusIn listeners to everything in g_OptionLookup.
+//
+// DS2Fix takes over that movie when the Options screen opens right after the Mod Settings row (pause menu or title
+// menu, see native.cpp: the game is handed its own Options choice). At querySupportPCOptions, in the middle of
+// OnPageStart, it
+//   1. makes one copy of the Game pane per DS2Fix tab (settings::Groups()) and gives them the pane names (the game's
+//      panes are renamed and hidden), the copy's own rows hidden;
+//   2. puts its rows into each copy: copies of the pane's checkbox row (m_Rumble) for Bool, Key and Action settings,
+//      of its slider row (m_AimSensitivity) for Float, Int and Choice settings, and of its Header for the section
+//      headings (settings::SectionOf), each with optionName "ds2fix_<index>", in g_OptionLookup, with the movie's own
+//      toggle / change listeners;
+//   3. arranges the tab icons: Graphics = monitor (Video), Controls = controller (Game), Interface = UI, General =
+//      speaker (Audio), more tabs get copies of the controller icon (the movie has only four icons);
+//   4. drops the query (the game's PC graphics rows stay out: they would point the Video pane's default selection at
+//      a row the copies don't have).
+// The rest of OnPageStart then wires the new tabs, shows the first one and adds the focus listeners, as for its own
+// rows. Navigation (keyboard, pad, mouse, the tab icons) is the movie's own.
+//
+// setOption calls for "ds2fix_<i>" are kept from the game and go through settings::Write (ini + apply, as the F2
+// menu). Sliders run over whole steps (settings::StepIndex), their value text is DS2Fix's own: the row's _label holds
+// it and CustomSliderText is the CLIK Button getter __get__label (returns this._label), so the row's own redraws show
+// it. Key rows ask for the next key (input blocked meanwhile, as the F2 menu's key capture); Action rows (cheat
+// buttons) run their action. Settings that are disabled (Setting::enabled) are greyed out and skipped by the focus.
+//
+// A tab holds more rows than fit (the Game pane shows about nine), so the rows scroll: only the rows inside the pane's
+// area are shown, plus the next focusable row above and below at alpha 0, so the movie's directional focus search
+// (Selection.findFocus, which skips invisible clips) can step onto them; when one gets the focus (every focus change
+// ends in the movie's updateNavItem -> "A parent updateNavigationButton"), the rows move so it is inside.
+// Back leaves the page like the game's Options (from the pause menu back to the game, from the title menu back to it).
+
+#include "menu/modpage.h"
+
+#include <windows.h>
+#include <xinput.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <format>
+#include <string>
+#include <vector>
+
+#include "config.h"
+#include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
+#include "gfx.h"
+#include "input.h"
+#include "log.h"
+#include "menu/menu.h"
+#include "settings.h"
+
+namespace menu::modpage {
+namespace {
+using settings::Kind;
+
+constexpr const char* kPage = "_root.m_PageMC";
+constexpr const char* kPrefix = "ds2fix_";  // optionName of our rows: ds2fix_<index in settings::All()>
+constexpr const char* kTitle = "Mod Settings";
+// Our rows' area in the pane's coordinates (the pane copies sit where the Game pane does, (320, 419) in m_PageMC; its
+// title is at y -259, its first row at -160 and its last slider row ends near +213).
+constexpr double kTop = -195, kBottom = 214;
+constexpr double kToggleH = 39, kSliderH = 62, kHeadingH = 42, kHeadingGap = 10;
+// Tab icons: the game's four at x 161, 216, 271, 326 (y 189); the right arrow button 64 px after the last.
+constexpr double kSelX = 161, kSelStep = 55, kSelY = 189, kRightButtonGap = 64;
+// Label widths: a checkbox row's text field (17..265 px, the checkbox at 271) and a slider row's label (above the
+// slider, room up to the right edge of the panel).
+constexpr double kToggleTextW = 250, kSliderTextW = 400, kMinTextScale = 0.6;
+// The Game pane's own rows (sprite 69), hidden in our copies.
+constexpr const char* kGameRows[] = {"m_AimSensitivity", "m_AutoCollect", "m_DamageIndicators",
+                                     "m_Rumble",         "m_InvertAxis",  "m_Difficulty",
+                                     "m_DifficultyText", "m_InvertXAxis", "m_CameraAutoCenter"};
+constexpr ULONGLONG kPendingMs = 20000;  // a Request is used by an Options screen opening within this time
+
+struct Row {
+    int setting = -1;  // index in settings::All(); -1 = section heading
+    std::string path;
+    double y = 0, h = 0;  // place in the tab's content
+    bool slider = false;
+    bool disabled = false;
+    double textY = 0, textH = 0;  // the label's place before fitting
+    bool textKnown = false;
+    double shownY = 1e9;  // last placement sent to the movie
+    int shown = -1;       // -1 unknown, 0 hidden, 1 shown, 2 focus stand-in (visible at alpha 0)
+};
+
+struct Tab {
+    std::string name, pane;
+    std::vector<Row> rows;
+    double height = 0, scroll = 0;
+};
+
+void* g_root = nullptr;  // the Options movie while it is the Mod Settings page (game thread)
+std::vector<Tab> g_tabs;
+bool g_pending = false;
+ULONGLONG g_pendingAt = 0;
+const char* g_from = "";
+bool g_test = false;
+int g_captureTab = -1, g_captureRow = -1;  // Key row waiting for a key
+int g_holdVk = 0;                          // input stays blocked until this key (or pad B) is up
+bool g_holdPadB = false;
+// A row that was a focus stand-in (invisible) when it got the focus: a mouse press there focuses it (it scrolls in)
+// and the release would then change it, so a change right after that is undone.
+const Row* g_revealed = nullptr;
+ULONGLONG g_revealedAt = 0;
+double g_loadCheckAt = 0;  // when to check that the rows ran their CLIK init (onLoad)
+
+// ---- movie access (g_root)
+bool Num(const std::string& path, double& out) { return gfx::GetNumber(g_root, path.c_str(), out); }
+void SetNum(const std::string& path, double v) { gfx::SetNumber(g_root, path.c_str(), v); }
+void SetStr(const std::string& path, const std::string& v) { gfx::SetString(g_root, path.c_str(), v.c_str()); }
+void SetBool(const std::string& path, bool v) { gfx::SetBool(g_root, path.c_str(), v); }
+
+bool IsObject(const gfx::Value& v) {
+    unsigned t = v.type & 0x8F;
+    return t >= 8 && t <= 11;  // object, array, display object, closure
+}
+
+bool Exists(const std::string& path) {
+    gfx::Value v;
+    bool ok = gfx::GetValue(g_root, path.c_str(), v) && IsObject(v);
+    gfx::ReleaseValue(v);
+    return ok;
+}
+
+bool Rename(const std::string& path, const std::string& name) {
+    if (!Exists(path)) return false;
+    SetStr(path + "._name", name);
+    return true;
+}
+
+std::string Pane(int k) { return std::string(kPage) + ".m_OptionPane" + std::to_string(k); }
+
+// The unnamed clip at a timeline depth of `parent`, as a path through its instance name ("" if none).
+std::string InstanceAt(const std::string& parent, int timelineDepth) {
+    gfx::Value clip;
+    gfx::Value arg = gfx::Value::Number(timelineDepth - 16384);
+    bool ok = gfx::InvokeResult(g_root, (parent + ".getInstanceAtDepth").c_str(), &arg, 1, clip) && IsObject(clip) &&
+              gfx::SetValue(g_root, (parent + ".ds2fixRef").c_str(), clip);
+    gfx::ReleaseValue(clip);
+    std::string name;
+    if (!ok || !gfx::GetString(g_root, (parent + ".ds2fixRef._name").c_str(), name) || name.empty()) return "";
+    return parent + "." + name;
+}
+
+bool ContainsI(const char* s, const char* what) {
+    for (; s && *s; ++s)
+        if (_strnicmp(s, what, std::strlen(what)) == 0) return true;
+    return false;
+}
+
+// The page's movie is still up: the Options window is in front. Needed before calling into it from the frame tick
+// (inside its own ExternalInterface calls it is up by definition).
+// Without a known window name (the WindowManager hooks missing), a call from the movie in the last few seconds counts.
+ULONGLONG g_lastCall = 0;  // last ExternalInterface call from the page's movie
+bool Alive() {
+    if (!g_root) return false;
+    const char* w = fixes::gamestate::ActiveWindowName();
+    if (w && *w) return ContainsI(w, "option");
+    return GetTickCount64() - g_lastCall < 5000;
+}
+
+// ---- rows
+const settings::Setting& SettingOf(const Row& r) { return settings::All()[r.setting]; }
+
+std::string Label(const settings::Setting& s) {
+    std::string label = s.label;
+    // HUD layout has three sliders per part (X, Y, size) under the part's name.
+    if (settings::SectionOf(s.group) == "HUD layout") {
+        std::wstring key = s.key;
+        label += key.ends_with(L"X") ? " X" : key.ends_with(L"Y") ? " Y" : key.ends_with(L"Scale") ? " size" : "";
+    }
+    if (s.restart) label += " (restart)";
+    return label;
+}
+
+std::string RowText(const Row& r, bool capturing = false) {
+    auto& s = SettingOf(r);
+    if (s.kind == Kind::Key)
+        return Label(s) + ": " + (capturing ? "press a key (Esc cancels)" : settings::Format(s, settings::Read(s)));
+    return Label(s);
+}
+
+// Shrinks a label that doesn't fit its row (down to kMinTextScale), centred on its line. The rows' CLIK constraints
+// would put the text field back at every redraw, so they are turned off for our rows.
+void FitText(Row& r) {
+    std::string tf = r.path + ".textField";
+    if (!r.textKnown) {
+        Num(tf + "._y", r.textY);
+        Num(tf + "._height", r.textH);
+        r.textKnown = true;
+    }
+    double room = r.slider ? kSliderTextW : kToggleTextW;
+    double tw = 0;
+    Num(tf + ".textWidth", tw);
+    double scale = tw > room - 6 ? std::max(kMinTextScale, (room - 6) / tw) : 1.0;
+    SetNum(tf + "._xscale", scale * 100);
+    SetNum(tf + "._yscale", scale * 100);
+    SetNum(tf + "._width", room);
+    SetNum(tf + "._y", r.textY + r.textH * (1 - scale) / 2);
+}
+
+void SetText(Row& r, const std::string& text) {
+    SetStr(r.path + ".text", text);
+    FitText(r);
+}
+
+void UpdateDisabled(Row& r, bool force) {
+    if (r.setting < 0) return;
+    auto& s = SettingOf(r);
+    bool dis = s.enabled && !s.enabled();
+    if (dis == r.disabled && !(force && dis)) return;
+    r.disabled = dis;
+    SetBool(r.path + ".disabled", dis);
+    if (r.slider) SetBool(r.path + ".m_Slider.disabled", dis);
+}
+
+bool Focusable(const Row& r) { return r.setting >= 0 && !r.disabled; }
+
+int SliderIndex(const settings::Setting& s, const settings::Value& v) {
+    if (s.kind == Kind::Choice) return std::max(0, settings::ChoiceIndex(s, v.text));
+    return settings::StepIndex(s, v.f);
+}
+
+void Listen(const std::string& path, const char* event, const char* handler, const gfx::Value& rootObj) {
+    gfx::Value a[3] = {gfx::Value::String(event), rootObj, gfx::Value::String(handler)};
+    gfx::Invoke(g_root, (path + ".addEventListener").c_str(), a, 3);
+}
+
+void SetupRow(Row& r, const gfx::Value& rootObj) {
+    auto& s = SettingOf(r);
+    std::string name = kPrefix + std::to_string(r.setting);
+    SetBool(r.path + "._visible", true);
+    SetBool(r.path + ".disableConstraints", true);  // see FitText
+    gfx::SetNull(g_root, (r.path + ".constraints").c_str());
+    SetStr(r.path + ".optionName", name);
+    gfx::Value row;
+    if (gfx::GetValue(g_root, r.path.c_str(), row) && IsObject(row)) {
+        gfx::SetValue(g_root, ("_root.g_OptionLookup." + name).c_str(), row);  // focus listener, slider lookups
+        if (!r.slider) gfx::Invoke(g_root, "_root.g_ToggleOptions.push", &row, 1);  // "Toggle" in the button bar
+    }
+    gfx::ReleaseValue(row);
+    settings::Value v = settings::Read(s);
+    if (r.slider) {
+        int steps = s.kind == Kind::Choice ? static_cast<int>(s.choices.size()) - 1 : settings::Steps(s);
+        SetNum(r.path + ".sliderMin", 0);
+        SetNum(r.path + ".sliderMax", std::max(1, steps));
+        SetNum(r.path + ".sliderInterval", 1);
+        SetBool(r.path + ".m_Slider.snapping", true);  // whole steps with the mouse too
+        SetStr(r.path + "._label", settings::Format(s, v));
+        gfx::Value getter;
+        if (gfx::GetValue(g_root, (r.path + ".__get__label").c_str(), getter) && IsObject(getter))
+            gfx::SetValue(g_root, (r.path + ".CustomSliderText").c_str(), getter);
+        else
+            logger::Info("Mod Settings: no label getter on '{}', the slider shows its step number", s.label);
+        gfx::ReleaseValue(getter);
+        SetNum(r.path + ".sliderValue", SliderIndex(s, v));
+        Listen(r.path, "change", "onSliderOptionChange", rootObj);
+    } else {
+        SetBool(r.path + ".enableToggle", s.kind == Kind::Bool);
+        if (s.kind == Kind::Bool) SetBool(r.path + ".toggled", v.f != 0);
+        Listen(r.path, "toggle", "onToggleOptionChange", rootObj);
+    }
+    SetText(r, r.slider ? Label(s) : RowText(r));
+    UpdateDisabled(r, true);
+}
+
+// ---- scrolling
+void Layout(Tab& t) {
+    double room = kBottom - kTop;
+    t.scroll = std::max(0.0, std::min(t.scroll, t.height - room));
+    int above = -1, below = -1;
+    auto inside = [&](const Row& r) { return r.y >= t.scroll - 0.5 && r.y + r.h <= t.scroll + room + 0.5; };
+    for (int i = 0; i < static_cast<int>(t.rows.size()); ++i) {
+        const Row& r = t.rows[i];
+        if (inside(r) || !Focusable(r)) continue;
+        if (r.y < t.scroll) above = i;
+        else if (below < 0) below = i;
+    }
+    for (int i = 0; i < static_cast<int>(t.rows.size()); ++i) {
+        Row& r = t.rows[i];
+        int state = inside(r) ? 1 : (i == above || i == below) ? 2 : 0;
+        if (state != r.shown) {
+            SetBool(r.path + "._visible", state != 0);
+            SetNum(r.path + "._alpha", state == 2 ? 0 : 100);
+            r.shown = state;
+        }
+        double y = kTop + r.y - t.scroll;
+        if (y != r.shownY) {
+            SetNum(r.path + "._y", y);
+            r.shownY = y;
+        }
+    }
+}
+
+// Moves the rows so row i is inside the area (with its section heading, if it is the section's first row).
+void ScrollTo(Tab& t, int i) {
+    double room = kBottom - kTop;
+    const Row& r = t.rows[i];
+    double top = r.y;
+    for (int j = i - 1; j >= 0 && t.rows[j].setting < 0; --j) top = t.rows[j].y;
+    bool first = true;
+    for (int j = 0; j < i; ++j) first &= !Focusable(t.rows[j]);
+    if (first) top = 0;
+    if (top < t.scroll) t.scroll = top;
+    else if (r.y + r.h > t.scroll + room) t.scroll = r.y + r.h - room;
+}
+
+int CurrentTab() {
+    double cat = 0;
+    if (!Num("_root.g_SelectedCategory", cat)) return -1;
+    int k = static_cast<int>(cat) - 1;
+    return k >= 0 && k < static_cast<int>(g_tabs.size()) ? k : -1;
+}
+
+// After a focus change: scroll the current tab to the focused row.
+void OnFocus() {
+    int k = CurrentTab();
+    if (k < 0) return;
+    Tab& t = g_tabs[k];
+    for (int i = 0; i < static_cast<int>(t.rows.size()); ++i) {
+        double f = 0;
+        if (t.rows[i].setting >= 0 && Num(t.rows[i].path + "._focused", f) && f != 0) {
+            if (t.rows[i].shown == 2) {
+                g_revealed = &t.rows[i];
+                g_revealedAt = GetTickCount64();
+            }
+            ScrollTo(t, i);
+            break;
+        }
+    }
+    Layout(t);
+}
+
+// ---- building the page
+// Arranges the tab icons for the tabs (see the top of the file). False if the movie's icons aren't there.
+bool BuildSelectors(const std::vector<const char*>& groups) {
+    struct Icon {
+        const char* tab;
+        int game;  // the game's icon: 1 Game (controller), 2 UI, 3 Audio (speaker), 4 Video (monitor)
+    };
+    static const Icon kIcons[] = {{"Graphics", 4}, {"Controls", 1}, {"Interface", 2}, {"General", 3}};
+    std::string cur[5];
+    bool used[5] = {};
+    for (int i = 1; i <= 4; ++i) {
+        cur[i] = "ds2fixSel" + std::to_string(i);
+        if (!Rename(std::string(kPage) + ".m_OptionPaneSelector" + std::to_string(i), cur[i])) return false;
+    }
+    std::string icons;
+    for (int k = 1; k <= static_cast<int>(groups.size()); ++k) {
+        int game = 1;
+        for (auto& ic : kIcons)
+            if (std::strcmp(ic.tab, groups[k - 1]) == 0) game = ic.game;
+        std::string target = "m_OptionPaneSelector" + std::to_string(k);
+        static const char* kNames[] = {"", "controller", "UI", "speaker", "monitor"};
+        if (!used[game]) {
+            Rename(std::string(kPage) + "." + cur[game], target);
+            cur[game] = target;
+            used[game] = true;
+            icons += std::string(icons.empty() ? "" : ", ") + groups[k - 1] + " " + kNames[game];
+        } else {
+            gfx::Call(g_root, std::string(kPage) + "." + cur[game] + ".duplicateMovieClip",
+                      {gfx::Value::String(target.c_str()), gfx::Value::Number(400 + k)});
+            icons += std::string(icons.empty() ? "" : ", ") + groups[k - 1] + " " + kNames[game] + " (copy)";
+        }
+        SetNum(std::string(kPage) + "." + target + "._x", kSelX + kSelStep * (k - 1));
+        SetNum(std::string(kPage) + "." + target + "._y", kSelY);
+        SetBool(std::string(kPage) + "." + target + "._visible", true);
+    }
+    for (int i = 1; i <= 4; ++i)
+        if (!used[i]) SetBool(std::string(kPage) + "." + cur[i] + "._visible", false);
+    SetNum(std::string(kPage) + ".m_RightCategoryButton._x", kSelX + kSelStep * (groups.size() - 1) + kRightButtonGap);
+    logger::Info("Mod Settings: tab icons {}", icons);
+    return true;
+}
+
+void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
+    Tab t;
+    t.name = name;
+    t.pane = Pane(k);
+    for (auto* r : kGameRows) SetBool(t.pane + "." + r + "._visible", false);
+    std::string title = InstanceAt(t.pane, 6);  // the pane's Header label (timeline depth 6 of sprite 69)
+    if (!title.empty()) SetStr(title + ".text", name);
+    auto& all = settings::All();
+    double y = 0;
+    const char* lastGroup = nullptr;
+    int n = 0;
+    for (int i = 0; i < static_cast<int>(all.size()); ++i) {
+        auto& s = all[i];
+        if (settings::TabOf(s.group) != name) continue;
+        if (!lastGroup || std::strcmp(lastGroup, s.group) != 0) {
+            lastGroup = s.group;
+            auto section = settings::SectionOf(s.group);
+            if (!section.empty() && !title.empty()) {
+                Row h;
+                std::string clip = "ds2fixRow" + std::to_string(n);
+                h.path = t.pane + "." + clip;
+                gfx::Call(g_root, title + ".duplicateMovieClip",
+                          {gfx::Value::String(clip.c_str()), gfx::Value::Number(100 + n)});
+                ++n;
+                if (Exists(h.path)) {
+                    SetStr(h.path + ".text", std::string(section));
+                    if (y > 0) y += kHeadingGap;
+                    h.y = y;
+                    h.h = kHeadingH;
+                    y += h.h;
+                    t.rows.push_back(h);
+                }
+            }
+        }
+        Row r;
+        r.setting = i;
+        r.slider = s.kind == Kind::Float || s.kind == Kind::Int || s.kind == Kind::Choice;
+        std::string clip = "ds2fixRow" + std::to_string(n);
+        r.path = t.pane + "." + clip;
+        gfx::Call(g_root, t.pane + (r.slider ? ".m_AimSensitivity" : ".m_Rumble") + ".duplicateMovieClip",
+                  {gfx::Value::String(clip.c_str()), gfx::Value::Number(100 + n)});
+        ++n;
+        if (!Exists(r.path)) {
+            logger::Info("Mod Settings: row for '{}' could not be made", s.label);
+            continue;
+        }
+        r.y = y;
+        r.h = r.slider ? kSliderH : kToggleH;
+        y += r.h;
+        SetupRow(r, rootObj);
+        t.rows.push_back(r);
+    }
+    t.height = y;
+    std::string def;
+    for (auto& r : t.rows)
+        if (Focusable(r)) {
+            def = r.path.substr(r.path.rfind('.') + 1);
+            break;
+        }
+    if (!def.empty()) SetStr("_root.defaultSelections.m_OptionPane" + std::to_string(k), def);
+    Layout(t);
+    int sliders = 0, checks = 0;
+    for (auto& r : t.rows)
+        if (r.setting >= 0) ++(r.slider ? sliders : checks);
+    logger::Info("Mod Settings: tab {} '{}': {} rows ({} checkbox / button rows, {} sliders), {:.0f} px of {:.0f} px{}",
+                 k, name, checks + sliders, checks, sliders, t.height, kBottom - kTop,
+                 t.height > kBottom - kTop ? ", scrolls" : "");
+    g_tabs.push_back(std::move(t));
+}
+
+// The screen's header text ("Options": a text field inside the unnamed clip at depth 5 of m_PageMC).
+void SetHeader() {
+    std::string header = InstanceAt(kPage, 5);
+    std::string text = header.empty() ? "" : InstanceAt(header, 2);
+    std::string old;
+    if (!text.empty() && gfx::GetString(g_root, (text + ".text").c_str(), old)) {
+        SetStr(text + ".text", kTitle);
+        logger::Info("Mod Settings: header '{}' -> '{}'", old, kTitle);
+    } else {
+        logger::Info("Mod Settings: header text not found, left as is");
+    }
+}
+
+bool Build(void* root) {
+    g_root = root;
+    g_tabs.clear();
+    g_captureTab = g_captureRow = -1;
+    const char* window = fixes::gamestate::ActiveWindowName();
+    std::string src = Pane(1);
+    if (!Exists(src + ".m_Rumble") || !Exists(src + ".m_AimSensitivity") ||
+        !Exists(std::string(kPage) + ".m_OptionPaneSelector4")) {
+        logger::Info("Mod Settings: the Options screen's rows were not found, it stays the game's Options");
+        g_root = nullptr;
+        return false;
+    }
+    auto groups = settings::Groups();
+    int count = static_cast<int>(groups.size());
+    for (int k = 1; k <= count; ++k)
+        gfx::Call(g_root, src + ".duplicateMovieClip",
+                  {gfx::Value::String(("ds2fixPane" + std::to_string(k)).c_str()), gfx::Value::Number(300 + k)});
+    for (int k = 1; k <= 4; ++k)
+        if (Rename(Pane(k), "ds2fixGamePane" + std::to_string(k)))
+            SetBool(std::string(kPage) + ".ds2fixGamePane" + std::to_string(k) + "._visible", false);
+    int panes = 0;
+    for (int k = 1; k <= count; ++k)
+        panes += Rename(std::string(kPage) + ".ds2fixPane" + std::to_string(k), "m_OptionPane" + std::to_string(k));
+    bool icons = BuildSelectors(groups);
+    gfx::Value rootObj;
+    gfx::GetValue(g_root, "_root", rootObj);
+    for (int k = 1; k <= count && k <= panes; ++k) BuildTab(k, groups[k - 1], rootObj);
+    gfx::ReleaseValue(rootObj);
+    SetHeader();
+    int rows = 0;
+    for (auto& t : g_tabs) rows += static_cast<int>(t.rows.size());
+    logger::Info("Mod Settings: page built from the Options screen ({}; window '{}'): {} tabs, {} rows{}{}", g_from,
+                 window ? window : "", g_tabs.size(), rows, panes < count ? ", SOME PANES MISSING" : "",
+                 icons ? "" : ", tab icons NOT arranged");
+    return true;
+}
+
+// ---- values
+std::string IniText(const settings::Setting& s) {
+    return settings::Narrow(config::GetString(s.section, s.key));
+}
+
+void Sound(const char* name) {
+    gfx::Value a[3] = {gfx::Value::String("Sound"), gfx::Value::String("playUISoundByName"), gfx::Value::String(name)};
+    gfx::CallGame("A", a, 3);
+}
+
+void Commit(const settings::Setting& s, const settings::Value& v) {
+    settings::Write(s, v);
+    logger::Info("Mod Settings: '{}' = {} (DS2Fix.ini [{}] {} = {}){}", s.label, settings::Format(s, v),
+                 settings::Narrow(s.section), settings::Narrow(s.key), IniText(s), s.restart ? ", after a restart" : "");
+}
+
+void RefreshDisabled() {
+    for (auto& t : g_tabs) {
+        bool changed = false;
+        for (auto& r : t.rows) {
+            bool was = r.disabled;
+            UpdateDisabled(r, false);
+            changed |= was != r.disabled;
+        }
+        if (changed) Layout(t);
+    }
+}
+
+bool FindRow(int setting, int& tab, int& row) {
+    for (int k = 0; k < static_cast<int>(g_tabs.size()); ++k)
+        for (int i = 0; i < static_cast<int>(g_tabs[k].rows.size()); ++i)
+            if (g_tabs[k].rows[i].setting == setting) {
+                tab = k;
+                row = i;
+                return true;
+            }
+    return false;
+}
+
+void StartCapture(int tab, int row) {
+    g_captureTab = tab;
+    g_captureRow = row;
+    Row& r = g_tabs[tab].rows[row];
+    SetText(r, RowText(r, true));
+    input::SetBlocked(true);
+    logger::Info("Mod Settings: '{}' waits for a key", SettingOf(r).label);
+}
+
+// "A parent setOption (name, value)" from one of our rows.
+void OnChange(const char* name, const gfx::Value* value) {
+    int idx = std::atoi(name + std::strlen(kPrefix));
+    int tab = -1, row = -1;
+    if (idx < 0 || idx >= static_cast<int>(settings::All().size()) || !FindRow(idx, tab, row)) return;
+    Row& r = g_tabs[tab].rows[row];
+    auto& s = settings::All()[idx];
+    if (r.disabled) return;
+    if (&r == g_revealed && GetTickCount64() - g_revealedAt < 600 && s.kind != Kind::Key) {
+        // A click on the invisible row below / above the area: it only scrolls in, the value stays.
+        settings::Value cur = settings::Read(s);
+        if (s.kind == Kind::Bool) SetBool(r.path + ".toggled", cur.f != 0);
+        else if (r.slider) SetNum(r.path + ".sliderValue", SliderIndex(s, cur));
+        g_revealed = nullptr;
+        logger::Info("Mod Settings: '{}' was clicked while scrolled out, only scrolled in", s.label);
+        return;
+    }
+    g_revealed = nullptr;
+    settings::Value v = settings::Read(s);
+    double d = 0;
+    switch (s.kind) {
+        case Kind::Bool:
+            v.f = ((value->type & 0x8F) == 2 ? value->b : value->Num(d) && d != 0) ? 1.f : 0.f;
+            Commit(s, v);
+            Sound("UI_options_value_confirm");
+            break;
+        case Kind::Float:
+        case Kind::Int:
+        case Kind::Choice: {
+            if (!value->Num(d)) return;
+            int k = static_cast<int>(std::lround(d));
+            settings::Value old = v;
+            if (s.kind == Kind::Choice) {
+                k = std::max(0, std::min(k, static_cast<int>(s.choices.size()) - 1));
+                v.text = s.choices[k];
+            } else {
+                v.f = settings::StepValue(s, k);
+            }
+            SetStr(r.path + "._label", settings::Format(s, v));  // the row's updateSlider shows it next
+            if (settings::Format(s, v) != settings::Format(s, old) || v.text != old.text) Commit(s, v);
+            break;
+        }
+        case Kind::Key:
+            StartCapture(tab, row);
+            break;
+        case Kind::Action:
+            logger::Info("Mod Settings: '{}' chosen", s.label);
+            if (s.apply) s.apply();
+            Sound("UI_options_value_confirm");
+            break;
+    }
+    RefreshDisabled();
+}
+
+void EndCapture(int vk, int holdVk, bool padB) {
+    Row& r = g_tabs[g_captureTab].rows[g_captureRow];
+    auto& s = SettingOf(r);
+    if (vk > 0) {
+        settings::Value v;
+        v.text = config::KeyName(vk);
+        Commit(s, v);
+    } else {
+        logger::Info("Mod Settings: '{}' key capture cancelled", s.label);
+    }
+    if (Alive()) SetText(r, RowText(r));
+    g_captureTab = g_captureRow = -1;
+    g_holdVk = holdVk;
+    g_holdPadB = padB;
+}
+
+bool PadB() {
+    XINPUT_STATE st{};
+    return input::ReadPad(0, &st) == ERROR_SUCCESS && (st.Gamepad.wButtons & XINPUT_GAMEPAD_B);
+}
+
+// ---- test mode (tools/modmenutest.ps1)
+struct Test {
+    int step = 0;  // 0 waiting, 1.. tabs shown, then the toggle row, then done
+    double next = 0;
+    bool done = false;
+} g_testRun;
+
+double Now() { return GetTickCount64() / 1000.0; }
+
+void TestTick() {
+    if (!g_test || g_testRun.done || !g_root || !Alive() || Now() < g_testRun.next) return;
+    int count = static_cast<int>(g_tabs.size());
+    int s = g_testRun.step++;
+    if (s < count) {
+        gfx::Call(g_root, "_root.changeCategory", {gfx::Value::Number(s + 1)});
+        Tab& t = g_tabs[s];
+        int shown = 0, focusable = 0;
+        for (auto& r : t.rows) {
+            shown += r.shown == 1;
+            focusable += Focusable(r);
+        }
+        logger::Info("ModMenuTest: tab {}/{} '{}' shown: {} rows, {} on screen, {} focusable, current tab {}", s + 1,
+                     count, t.name, t.rows.size(), shown, focusable, CurrentTab() + 1);
+        g_testRun.next = Now() + 3.0;
+        return;
+    }
+    // The row the script toggles: Crash log (only read at startup, so toggling it changes nothing in the session).
+    int tab = -1, row = -1;
+    for (int i = 0; i < static_cast<int>(settings::All().size()); ++i) {
+        auto& x = settings::All()[i];
+        if (std::wcscmp(x.section, L"CrashLog") == 0 && std::wcscmp(x.key, L"Enabled") == 0) FindRow(i, tab, row);
+    }
+    g_testRun.done = true;
+    if (tab < 0) {
+        logger::Info("ModMenuTest: FAILED, the Crash log row was not found");
+        return;
+    }
+    gfx::Call(g_root, "_root.changeCategory", {gfx::Value::Number(tab + 1)});
+    Row& r = g_tabs[tab].rows[row];
+    SetNum(r.path + ".focused", 1);
+    OnFocus();
+    double f = 0;
+    Num(r.path + "._focused", f);
+    logger::Info("ModMenuTest: READY to toggle '{}' (tab {} '{}', focused {}, DS2Fix.ini [CrashLog] Enabled = {})",
+                 SettingOf(r).label, tab + 1, g_tabs[tab].name, f != 0 ? "yes" : "NO", IniText(SettingOf(r)));
+}
+
+// ---- hooks
+void OnTick() {
+    if (g_pending && GetTickCount64() - g_pendingAt > kPendingMs) {
+        g_pending = false;
+        logger::Info("Mod Settings: no Options screen opened after the {} request, request dropped", g_from);
+    }
+    if ((g_holdVk || g_holdPadB) && !(g_holdVk && input::KeyDown(g_holdVk)) && !(g_holdPadB && PadB())) {
+        g_holdVk = 0;
+        g_holdPadB = false;
+        input::SetBlocked(menu::IsOpen());
+    }
+    if (g_captureTab >= 0) {
+        if (!Alive()) {
+            g_captureTab = g_captureRow = -1;
+            input::SetBlocked(menu::IsOpen());
+        } else if (input::KeyDown(VK_ESCAPE)) {
+            EndCapture(0, VK_ESCAPE, false);
+        } else if (PadB()) {
+            EndCapture(0, 0, true);
+        } else {
+            for (int vk = 3; vk < 255; ++vk) {  // not the left / right mouse buttons (used to click the row)
+                if (vk == VK_ESCAPE || vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU) continue;
+                if (input::KeyDown(vk)) {
+                    EndCapture(vk, vk, false);
+                    break;
+                }
+            }
+        }
+    }
+    if (g_loadCheckAt > 0 && Now() >= g_loadCheckAt && Alive()) {
+        // The CLIK rows initialise in onLoad (checkbox click handler, slider setup). Copies made with
+        // duplicateMovieClip get it from the player; if one didn't, it is run here.
+        g_loadCheckAt = 0;
+        int missing = 0, total = 0;
+        for (auto& t : g_tabs)
+            for (auto& r : t.rows) {
+                double init = 0;
+                ++total;
+                if (gfx::GetNumber(g_root, (r.path + ".initialized").c_str(), init) && init != 0) continue;
+                ++missing;
+                gfx::Call(g_root, r.path + ".onLoad");
+                if (r.setting >= 0) FitText(r);
+            }
+        logger::Info("Mod Settings: {} of {} rows initialised by the player{}", total - missing, total,
+                     missing ? std::format(", onLoad called for {}", missing) : std::string());
+    }
+    TestTick();
+}
+
+bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
+    if (std::strcmp(method, "A") != 0 || n < 2) return false;
+    const char* target = a[0].Str();
+    const char* fn = a[1].Str();
+    if (!target || !fn || std::strcmp(target, "parent") != 0) return false;
+    if (std::strcmp(fn, "querySupportPCOptions") == 0) {
+        if (root == g_root) g_root = nullptr;  // a new Options screen in the same movie root
+        if (!g_pending) return false;  // the game's own Options
+        g_pending = false;
+        g_testRun = Test{};
+        g_testRun.next = Now() + 2.0;
+        g_lastCall = GetTickCount64();
+        g_loadCheckAt = Now() + 0.5;
+        g_revealed = nullptr;
+        return Build(root);  // the query is dropped (see the top of the file); kept if the page couldn't be built
+    }
+    if (root != g_root) return false;
+    g_lastCall = GetTickCount64();
+    if (std::strcmp(fn, "setOption") == 0 && n >= 4) {
+        const char* name = a[2].Str();
+        if (!name || std::strncmp(name, kPrefix, std::strlen(kPrefix)) != 0) return false;
+        OnChange(name, &a[3]);
+        return true;
+    }
+    if (std::strcmp(fn, "updateNavigationButton") == 0) {
+        const char* which = n >= 3 ? a[2].Str() : nullptr;
+        if (which && std::strcmp(which, "accept") == 0) OnFocus();
+        return false;
+    }
+    if (std::strcmp(fn, "onExit") == 0) {
+        logger::Info("Mod Settings: page closed");
+        if (g_captureTab >= 0) {
+            g_captureTab = g_captureRow = -1;
+            input::SetBlocked(menu::IsOpen());
+        }
+        g_root = nullptr;
+        g_tabs.clear();
+    }
+    return false;
+}
+}  // namespace
+
+void Request(const char* from) {
+    g_pending = true;
+    g_pendingAt = GetTickCount64();
+    g_from = from;
+    logger::Info("Mod Settings: requested from the {}, the next Options screen becomes the page", from);
+}
+
+void SetTest(bool on) { g_test = on; }
+
+void Install() {
+    if (!gfx::Install() || !gfx::InstallExternal()) {
+        logger::Write("Mod Settings: page NOT available (Scaleform hooks missing)");
+        return;
+    }
+    gfx::AddExternalFilter(OnExternal);
+    fixes::framelimiter::AddTickListener(&OnTick);
+}
+}  // namespace menu::modpage

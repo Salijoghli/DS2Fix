@@ -1,6 +1,7 @@
-// "Mod Settings" entry in the game's own pause menu. Choosing it opens the DS2Fix settings (the F2 menu) on top of
-// the pause menu; closing that (Esc, F2, pad B) returns to the pause menu. A settings screen built from the game's own
-// UI is planned (docs/native-mod-menu.md).
+// "Mod Settings" entry in the game's own pause menu. Choosing it opens the game's own Options screen
+// as the Mod Settings page (menu/modpage.cpp): DS2Fix hands the game its own Options choice and the page takes over
+// the Options movie as it opens. Without an Options row in the menu (pause menu test modes) the F2 menu opens on top
+// instead; closing that (Esc, F2, pad B) returns to the pause menu.
 //
 // The pause menu is the script class PauseMenu (window ui_core/pausemenu in media/scripts.obsp). It shows its buttons
 // through the generic list dialog ui_core/genericselection (movie ui_GenericSelection, script class
@@ -15,9 +16,9 @@
 //
 // DS2Fix watches those calls. When ShowDialog arrives for a list that holds the Quit button, it sends the list again
 // with "Mod Settings" inserted before Quit, and maps the movie's indices back to the game's on the way out, so the
-// game never sees the extra row. Choosing it is swallowed and opens the F2 menu. The movie expects the dialog to
-// close after a choice, so the chosen row is left in its pressed / "release" look; DS2Fix selects it again so it
-// shows the normal highlight when the user comes back.
+// game never sees the extra row. Choosing it reaches the game as its Options row (after modpage::Request). The F2
+// fallback swallows the choice instead; the movie expects the dialog to close after a choice, so the chosen row is
+// left in its pressed / "release" look, and DS2Fix selects it again so it shows the normal highlight.
 //
 // The movie has five row clips (m_Renderer1..5 next to the list m_List in _root.m_PageMC); a CLIK list with more
 // items than rows scrolls. So all rows stay visible, DS2Fix duplicates the last row clip one row lower and registers
@@ -68,6 +69,7 @@
 #include "log.h"
 #include "memory.h"
 #include "menu/menu.h"
+#include "menu/modpage.h"
 #include "patches.h"
 
 namespace menu::native {
@@ -77,6 +79,7 @@ constexpr const char* kRestartLabel = "Restart from checkpoint";
 constexpr const char* kRestartTitle = "Restart from checkpoint";
 constexpr const char* kRestartDesc = "Reload the last checkpoint? Progress since then will be lost.";
 constexpr const char* kQuitText = "$UI.PauseMenu.Quit";
+constexpr const char* kOptionsText = "$UI.PauseMenu.Options";
 constexpr const char* kQuitHeader = "$UI.QuitGame.Header";  // the game's Quit confirmation (genericpopup) texts
 constexpr const char* kQuitDesc = "$UI.QuitGame.Confirmation";
 // Row clips the list gets at most (the vanilla five, Mod Settings and Restart); FitFrame sizes the frame for any count.
@@ -97,6 +100,7 @@ bool g_confirm = false;       // the game's Quit confirmation is up, asking for 
 void* g_popupRoot = nullptr;  // that confirmation's movie (genericpopup), once seen
 bool g_backFromConfirm = false;  // No / Back in it: highlight the Restart row when the pause menu comes back
 bool g_testRestart = false;   // test mode "restart": Restart row and Yes are preselected
+bool g_testModSettings = false;  // test mode "modsettings": Mod Settings row preselected (pause and title menu)
 bool g_quiet = false;         // our own selection changes: don't report them to the game
 void* g_fittedRoot = nullptr; // the movie whose frame we resized
 std::wstring g_testFlag;      // test mode (developer): the flag file DS2Fix_pausetest, read at every pause menu
@@ -506,17 +510,28 @@ void LogDialog() {
     logger::Write(s);
 }
 
-// Test mode (flag file DS2Fix_pausetest, read each time the pause menu opens): "3" keeps only Resume and Quit (as in a
-// cutscene), "4" Resume, Options and Quit, "raw" leaves the game's menu as it is (no Mod Settings, frame untouched),
-// "restart" is the normal menu with the Restart row highlighted and Yes preselected in its confirmation (so Space,
-// Space restarts; tools/restarttest.ps1); anything else is the normal menu. The game's indices aren't mapped for the
-// dropped rows: only Back works properly. Returns false for "raw".
-bool ApplyTestRows() {
+// The test flag file's first line ("" without the file).
+std::string TestMode() {
+    if (g_testFlag.empty() || GetFileAttributesW(g_testFlag.c_str()) == INVALID_FILE_ATTRIBUTES) return "";
     std::string mode;
     std::getline(std::ifstream(g_testFlag), mode);
     while (!mode.empty() && (mode.back() == '\r' || mode.back() == ' ')) mode.pop_back();
+    return mode;
+}
+
+// Test mode (flag file DS2Fix_pausetest, read each time the pause menu opens): "3" keeps only Resume and Quit (as in a
+// cutscene), "4" Resume, Options and Quit, "raw" leaves the game's menu as it is (no Mod Settings, frame untouched),
+// "restart" is the normal menu with the Restart row highlighted and Yes preselected in its confirmation (so Space,
+// Space restarts; tools/restarttest.ps1), "modsettings" the normal menu with Mod Settings highlighted (the page then
+// runs its test steps); anything else is the normal
+// menu. The game's indices aren't mapped for the dropped rows: only Back works properly. Returns false for "raw".
+bool ApplyTestRows() {
+    std::string mode = TestMode();
     g_testRestart = mode == "restart";
+    g_testModSettings = mode == "modsettings";
+    menu::modpage::SetTest(g_testModSettings);
     if (g_testRestart) logger::Info("Native menu TEST: Restart row and Yes preselected");
+    if (g_testModSettings) logger::Info("Native menu TEST: Mod Settings row preselected");
     if (mode == "raw") {
         logger::Info("Native menu TEST: raw game menu");
         return false;
@@ -542,6 +557,7 @@ void OnShowDialog(void* root) {
     for (auto& t : g_dlg.texts) pause |= t == kQuitText;
     if (!pause) return;
     g_testRestart = false;
+    g_testModSettings = false;
     if (!g_testFlag.empty() && GetFileAttributesW(g_testFlag.c_str()) != INVALID_FILE_ATTRIBUTES && !ApplyTestRows())
         return;
     int count = static_cast<int>(g_dlg.texts.size());
@@ -575,6 +591,7 @@ void OnShowDialog(void* root) {
                                     : g_dlg.texts[j - g_extra].c_str());
     int def = g_dlg.def >= 0 ? ToMovie(g_dlg.def) : -1;
     if (g_restartRow >= 0 && (back || g_testRestart)) def = g_restartRow;
+    if (g_testModSettings) def = k;
     if (def >= 0) Call(root, "_root.Callback_SetDefaultButton", {gfx::Value::Number(def)});
     logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kLabel, k + 1, rows);
     if (noRestart) logger::Info("Native menu: '{}' left out ({})", kRestartLabel, noRestart);
@@ -696,7 +713,22 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
     if (n < 3 || !a[2].Num(d)) return false;
     int i = static_cast<int>(d);
     if (i == g_insertAt && select) {
-        logger::Info("Native menu: '{}' selected, opening the settings", kLabel);
+        // The game gets its Options row and opens its Options screen, which becomes the Mod Settings page. The pause
+        // list goes away with it.
+        int options = -1;
+        for (int j = 0; j < static_cast<int>(g_dlg.texts.size()); ++j)
+            if (g_dlg.texts[j] == kOptionsText) options = j;
+        if (options >= 0) {
+            logger::Info("Native menu: '{}' selected, opening the game's Options screen as the Mod Settings page", kLabel);
+            menu::modpage::Request("pause menu");
+            SetNum(a[2], options);
+            g_pauseRoot = nullptr;
+            g_insertAt = -1;
+            g_restartRow = -1;
+            g_dlg = Dialog{};
+            return false;
+        }
+        logger::Info("Native menu: '{}' selected, no Options row in this menu: opening the F2 settings", kLabel);
         RefreshRow(root, i);
         menu::Open();
         return true;
@@ -733,6 +765,7 @@ void Install(const std::wstring& gameDir) {
     }
     gfx::AddInvokeFilter(OnInvoke);
     gfx::AddExternalFilter(OnExternal);
+    menu::modpage::Install();
 
     uintptr_t getPlayer = memory::Resolve(patches::kGetPlayer);
     g_getPlayer = reinterpret_cast<GetPlayer_t>(getPlayer);

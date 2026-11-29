@@ -5,6 +5,6 @@ namespace menu {
 void InstallEarly();
 void Reload();  // re-read the menu key
 bool IsOpen();
-// Opens the menu at the next frame (any thread). Used by the pause menu's "Mod Settings" entry.
+// Opens the menu at the next frame (any thread). Used by the pause menu's "Mod Settings" entry when there is no Options row.
 void Open();
 }  // namespace menu
