@@ -1,12 +1,13 @@
 // Choosing armor and weapon looks in the inventory (the game's own catalog: the item grid with the item icons, per
 // slot category, next to the 3D Death).
 //
-// Accept on an armor piece or weapon opens the game's item popup (Equip / Drop / ... / Cancel). DS2Fix adds a row
+// Accept on an armor piece or weapon opens the game's item popup (Equip / Drop / ... / Cancel). DS2Fix adds rows
 // there, before Cancel:
 //   "Use this look"  on an item that isn't equipped: the equipped item of that slot takes this item's look, at once
 //                    (Death in the inventory changes) and saved to DS2Fix.ini ([Appearance], through the settings
 //                    registry, as the menus write it).
 //   "Default look"   on the equipped item, when its slot shows another look: back to the item's own look (saved).
+//   "All looks"      the catalog (below), when the popup has room for it (the popup list has five rows).
 // Weapons only offer looks of the class of the weapon equipped in that slot (appearancelist::Fits). Mouse, keyboard
 // and pad all work: it is the game's own popup. (There is no separate preview: equipping an item already shows it.)
 //
@@ -15,47 +16,122 @@
 // (onShowInventorySelectionPopup) fills a new array of { label, id, color, allow } and stores it in the component
 // (selectionPopupDataProvider -> m_SelectionPopupDataProvider), then calls fixPopupColors, whose first line asks the
 // game ExternalInterface "Platform.isJapaneseBuild"; after the handler returns the component hands that array to the
-// popup list. DS2Fix's external filter sees that isJapaneseBuild call while _root.g_SelectionPopupRecentlyOpened is
-// set and the popup isn't shown yet, and adds its rows to the array (Cancel moved to the end). A click on a row goes
-// to the game as ExternalInterface "parent.doItemAction(..., container, index, id)"; DS2Fix takes the calls with its
-// own ids and drops them. The popup's item is the inventory's highlighted item (itemhelp::HighlightedItem: the item
-// of the last details build), checked against the player's inventory.
+// popup list and shows the popup if the array isn't empty. DS2Fix's external filter sees that isJapaneseBuild call
+// while _root.g_SelectionPopupRecentlyOpened is set and the popup isn't shown yet, and adds its rows to the array
+// (Cancel moved to the end). A click on a row goes to the game as ExternalInterface "parent.doItemAction(...,
+// container, index, id)"; DS2Fix takes the calls with its own ids and drops them. The popup's item is the inventory's
+// highlighted item (itemhelp::HighlightedItem: the item of the last details build), checked against the player's
+// inventory.
+//
+// The catalog: every look of a slot as inventory tiles, in the inventory itself (Death stays visible next to the grid).
+// While it is on, the six slot categories (Shoulders, Body Armor, Gauntlets, Boots, Primary, Secondary; Death has no
+// head armor in this game) show, instead of the items:
+//   "Default look"   first (the equipped item's own icon): the slot shows the equipped item's own look;
+//   one tile per look with the item's icon (appearanceicons_list.h, generated from scripts.obsp by
+//                    tools/appearanceicons.py: the template's HudIcon, what the game's own entries show) and the look's
+//                    name; looks of items the player doesn't hold have a grey name and say so in the description
+//                    (More Info). Only looks of held items unless [Appearance] AnyLook ("Offer every look") is on;
+//                    weapons only of the equipped weapon's class. The look the slot shows has the "E" corner mark;
+//   "Show my items"  last: back to the inventory's own items.
+// Accept (pad A, Enter, Space) or a double click on a tile applies it at once, saved like the popup rows; there is no
+// popup and no preview step. The catalog ends when the inventory closes (or with "Show my items").
+// Ways in: the popup row "All looks"; the "Appearance..." button (Mod Settings / F2 menu, Interface tab, Appearance
+// section, OpenCatalog): it closes the menus (Esc taps while the game is paused, as the camera editor does), opens the
+// character menu with its key (the player's binding of the Character Menu command) and shows the catalog as soon as
+// the Inventory page is in front (the character menu opens on the page it was last on; on another page the player
+// picks Inventory, the catalog stays armed until the character menu closes).
+//
+// How: the movie asks the game for a category's items with ExternalInterface "parent.updateInventoryItems(this,
+// 'CallbackUpdateInventoryItems', itemType)" (itemType: the category's item type, e.g. PrimaryWeapon; refreshItemInventory
+// in frame 2) and the game answers with Invoke(CallbackUpdateInventoryItems, array of item entries built by the item list
+// entry builder: { image, name, description, rarity, container, containerIndex, equipped, isEquipment, canEquip, ... }).
+// While the catalog is on, DS2Fix's Invoke filter empties that array (ObjectInterface SetArraySize, GFx 4.1 slot 0x58) and
+// fills it with its own entries (container "ds2fix_look", containerIndex = look index, -1 Default, -2 Show my items), so
+// the movie draws them like items. The calls the movie makes for an entry (getItemDetails / updateStats with that
+// container on a highlight, doItemAction from a popup) are kept from the game: getItemDetails is answered with no rows
+// (CallbackItemDetails() hides them) and the level requirement line is hidden, updateStats goes to the game as "no
+// item" ("", -1, as the movie asks for an empty category). Accept on a catalog tile runs the popup path above; at
+// isJapaneseBuild the filter sees that the highlighted entry (m_InventoryList.selectedIndex in
+// m_InventoryListDataProvider) is a catalog tile, applies it and empties the popup array, so no popup shows. After a
+// change the grid is asked again (_root.refreshItemInventory(), at the inventory movie's next draw) so the "E" mark
+// moves.
 
 #include "fixes/appearancemenu.h"
 
 #include <windows.h>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <string>
 
+#include "appearanceicons_list.h"
 #include "appearancelist.h"
 #include "config.h"
 #include "fixes/appearance.h"
+#include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
+#include "fixes/hud.h"
 #include "fixes/itemhelp.h"
+#include "fixes/keybinds.h"
 #include "gfx.h"
+#include "input.h"
 #include "log.h"
+#include "menu/menu.h"
+#include "navprompts.h"
 #include "settings.h"
+#include "timing.h"
 
 namespace fixes::appearancemenu {
 namespace {
 namespace al = appearancelist;
 using Value = gfx::Value;
 
-constexpr const char* kProvider = "_root.m_PageMC.m_ItemSelection.m_Inventory.m_SelectionPopupDataProvider";
-constexpr const char* kPopupVisible = "_root.m_PageMC.m_ItemSelection.m_Inventory.m_SelectionPopup._visible";
-constexpr const char* kIdUse = "ds2fix_use", *kIdDefault = "ds2fix_default";
+#define DS2_INV "_root.m_PageMC.m_ItemSelection.m_Inventory"
+constexpr const char* kProvider = DS2_INV ".m_SelectionPopupDataProvider";
+constexpr const char* kPopupVisible = DS2_INV ".m_SelectionPopup._visible";
+constexpr const char* kGridProvider = DS2_INV ".m_InventoryListDataProvider";
+constexpr const char* kGridIndex = DS2_INV ".m_InventoryList.selectedIndex";
+constexpr const char* kShowPopup = DS2_INV ".showSelectedInventoryPopup";
+constexpr const char* kRenderer = DS2_INV ".m_InventoryListRenderer";  // + 1..N: the grid's tiles
+constexpr const char* kLevelReq = "_root.m_PageMC.m_ItemSelection.m_LevelRequirement._visible";
+constexpr const char* kIdUse = "ds2fix_use", *kIdDefault = "ds2fix_default", *kIdCatalog = "ds2fix_catalog";
+constexpr const char* kCatalog = "ds2fix_look";  // container of the catalog's entries
+constexpr int kBackIndex = -2, kDefaultIndex = -1;
+constexpr unsigned kPopupRows = 5;  // InventorySelectionPopupMC has five InventoryPopupListItemRenderer clips
+constexpr double kDim = 0xA0A0A0;   // name colour of looks the player doesn't hold
 
 // The popup DS2Fix last added rows to (game thread).
 int g_popupSlot = -1, g_popupLook = -1;
 
-// ---- Scaleform object access (GFx 4.1 ObjectInterface slots, as itemhelp uses them; SetElement is the slot between
-// GetElement 0x60 and PushBack 0x78 in that layout)
+// ---- catalog state
+std::atomic<bool> g_armed{false};   // shown at the next inventory visit (any thread sets it)
+bool g_on = false;                  // game thread: the slot categories show the catalog
+int g_pendingSlot = -2;             // slot of the last updateInventoryItems request (-1 another category, -2 none)
+int g_shownSlot = -1;               // the slot whose catalog the grid shows (-1: the grid shows items)
+bool g_refresh = false;             // ask the grid again at the inventory movie's next draw
+bool g_wasOpen = false;             // the inventory was in front at the last tick
+int g_catalogPicks = 0;
+std::atomic<DWORD> g_gameThread{0};
+char g_itemTypes[al::kSlotCount][32] = {};  // the movie's item type per slot, as seen in its requests
+
+// ---- opening from the menus (game thread)
+enum class Open { Idle, Closing, KeyDown, WaitMenu };
+std::atomic<bool> g_openRequest{false};
+Open g_open = Open::Idle;
+double g_openT0 = 0, g_lastEsc = 0, g_keyAt = 0;
+int g_escCount = 0, g_keyVk = 0;
+timing::Sustain g_gameplay;
+timing::Sustain g_closedFor;  // the character menu is closed again: an armed catalog is dropped
+
+// ---- Scaleform object access (GFx 4.1 ObjectInterface slots, as itemhelp uses them; SetArraySize 0x58 and SetElement
+// 0x68 are the slots after GetArraySize 0x50 and GetElement 0x60 in that layout)
 template <class Fn>
 Fn Slot(const Value& v, size_t off) {
     return reinterpret_cast<Fn>((*reinterpret_cast<void***>(v.objif))[off / 8]);
 }
 void* Data(const Value& v) { return *reinterpret_cast<void* const*>(&v.n); }
 bool IsDObj(const Value& v) { return (v.type & 0x8F) == 10; }
+bool IsArray(const Value& v) { return v.objif && (v.type & 0x8F) == 9; }
 void Release(Value& v) {
     if (v.objif && (v.type & 0x40)) Slot<void(__fastcall*)(void*, Value*, void*)>(v, 0x10)(v.objif, &v, Data(v));
     v = Value();
@@ -69,6 +145,9 @@ bool SetMember(const Value& obj, const char* name, const Value& v) {
                                                                                               &v, IsDObj(obj));
 }
 unsigned ArraySize(const Value& arr) { return Slot<unsigned(__fastcall*)(void*, void*)>(arr, 0x50)(arr.objif, Data(arr)); }
+bool SetArraySize(const Value& arr, unsigned n) {
+    return Slot<bool(__fastcall*)(void*, void*, unsigned)>(arr, 0x58)(arr.objif, Data(arr), n);
+}
 bool GetElement(const Value& arr, unsigned i, Value& out) {
     return Slot<bool(__fastcall*)(void*, void*, unsigned, Value*)>(arr, 0x60)(arr.objif, Data(arr), i, &out);
 }
@@ -84,12 +163,24 @@ bool CreateObject(void* root, Value& out) {
     reinterpret_cast<Fn>((*reinterpret_cast<void***>(root))[0x108 / 8])(root, &out, nullptr, nullptr, 0);
     return out.objif != nullptr;
 }
-std::string MemberString(const Value& obj, const char* name) {
+// A string member copied into `out` ("" if missing).
+void MemberText(const Value& obj, const char* name, char* out, size_t cap) {
+    out[0] = 0;
     Value v;
-    std::string s;
-    if (GetMember(obj, name, v) && v.Str()) s = v.Str();
+    if (GetMember(obj, name, v) && v.Str()) std::snprintf(out, cap, "%s", v.Str());
     Release(v);
-    return s;
+}
+bool MemberNumber(const Value& obj, const char* name, double& out) {
+    Value v;
+    bool ok = GetMember(obj, name, v) && v.Num(out);
+    Release(v);
+    return ok;
+}
+bool MemberTrue(const Value& obj, const char* name) {
+    Value v;
+    bool t = GetMember(obj, name, v) && (v.type & 0x8F) == 2 && v.b;
+    Release(v);
+    return t;
 }
 
 struct Row {
@@ -107,12 +198,25 @@ bool MakeRow(void* root, const Row& r, Value& out) {
     return true;
 }
 
+// Rows in the popup array now (-1: not readable). SEH.
+int PopupSize(void* root) {
+    Value arr;
+    int n = -1;
+    __try {
+        if (gfx::GetValue(root, kProvider, arr) && IsArray(arr)) n = static_cast<int>(ArraySize(arr));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        n = -1;
+    }
+    gfx::ReleaseValue(arr);
+    return n;
+}
+
 // Adds `rows` to the popup array, keeping its last row (Cancel) last. SEH: the caller holds no C++ objects.
 int AddRows(void* root, const Row* rows, int count) {
     Value arr;
     int added = 0;
     __try {
-        if (!gfx::GetValue(root, kProvider, arr) || !arr.objif || (arr.type & 0x8F) != 9) {
+        if (!gfx::GetValue(root, kProvider, arr) || !IsArray(arr)) {
             gfx::ReleaseValue(arr);
             return -1;
         }
@@ -136,12 +240,25 @@ int AddRows(void* root, const Row* rows, int count) {
     return added;
 }
 
+// Empties the popup array: the component then doesn't show the popup (SEH).
+bool ClearPopup(void* root) {
+    Value arr;
+    bool ok = false;
+    __try {
+        if (gfx::GetValue(root, kProvider, arr) && IsArray(arr)) ok = SetArraySize(arr, 0) && ArraySize(arr) == 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    gfx::ReleaseValue(arr);
+    return ok;
+}
+
 // Whether the popup array already has a DS2Fix row (SEH).
 bool HasOurRows(void* root) {
     Value arr;
     bool ours = false;
     __try {
-        if (gfx::GetValue(root, kProvider, arr) && arr.objif && (arr.type & 0x8F) == 9) {
+        if (gfx::GetValue(root, kProvider, arr) && IsArray(arr)) {
             unsigned n = ArraySize(arr);
             for (unsigned i = 0; i < n && i < 16 && !ours; ++i) {
                 Value e;
@@ -166,6 +283,50 @@ std::string Narrow(const wchar_t* w) {
     return s;
 }
 
+// The looks' labels as plain char strings (static, so they can go into Scaleform values).
+const char* Label(int look) {
+    struct Labels {
+        char text[al::kLookCount][40];
+    };
+    static const Labels labels = [] {
+        Labels l{};
+        for (int i = 0; i < al::kLookCount; ++i) {
+            int k = 0;
+            for (const wchar_t* w = al::kLooks[i].label; *w && k < 39; ++w)
+                l.text[i][k++] = *w < 128 ? static_cast<char>(*w) : '?';
+        }
+        return l;
+    }();
+    return look >= 0 && look < al::kLookCount ? labels.text[look] : "";
+}
+
+// The inventory icon of a look's piece for a slot (appearanceicons_list.h), and its rarity.
+struct IconInfo {
+    const char* icon = "";
+    int rarity = 0;
+};
+const IconInfo& Icon(int look, int slot) {
+    struct Table {
+        IconInfo at[al::kLookCount][al::kSlotCount];
+    };
+    static const Table table = [] {
+        Table t{};
+        for (int i = 0; i < al::kLookCount; ++i)
+            for (int s = 0; s < al::kSlotCount; ++s) {
+                const char* vis = al::kLooks[i].visual[s];
+                if (!vis) continue;
+                for (auto& li : appearanceicons::kIcons)
+                    if (_stricmp(li.visual, vis) == 0) {
+                        t.at[i][s] = {li.icon, li.rarity};
+                        break;
+                    }
+            }
+        return t;
+    }();
+    static const IconInfo none;
+    return look >= 0 && look < al::kLookCount && slot >= 0 && slot < al::kSlotCount ? table.at[look][slot] : none;
+}
+
 const settings::Setting* SlotSetting(int slot) {
     for (auto& s : settings::All())
         if (_wcsicmp(s.section, L"Appearance") == 0 && _wcsicmp(s.key, al::kSlots[slot].key) == 0) return &s;
@@ -181,43 +342,275 @@ void Store(int slot, const wchar_t* label) {
     logger::Info("AppearanceMenu: {} = {} (written to DS2Fix.ini)", al::kSlots[slot].label, Narrow(label));
 }
 
+void Sound(const char* name) {  // only from inside an external filter
+    Value a[3] = {Value::String("Sound"), Value::String("playUISoundByName"), Value::String(name)};
+    gfx::CallGame("A", a, 3);
+}
+
+bool IsStr(const Value& v, const char* s) { return v.Str() && std::strcmp(v.Str(), s) == 0; }
+
+// The slot of the movie's item type (the category), -1 for the other categories (overview, talismans, ...).
+int SlotOfItemType(const char* type) {
+    if (!type) return -1;
+    static const char* const kAliases[al::kSlotCount][3] = {
+        {"Shoulders", "Shoulder", "shoulders"}, {"Body", "BodyArmor", "Chest"},  {"Gauntlets", "Gloves", "Gauntlet"},
+        {"Boots", "Boot", "boots"},             {"Primary", "PrimaryWeapon", ""}, {"Secondary", "SecondaryWeapon", ""}};
+    for (int s = 0; s < al::kSlotCount; ++s) {
+        if (_stricmp(type, std::string(al::kSlots[s].container).c_str()) == 0) return s;
+        for (const char* a : kAliases[s])
+            if (*a && _stricmp(type, a) == 0) return s;
+    }
+    return -1;
+}
+
+// ---- the catalog's entries
+
+// One inventory entry for a catalog tile (fields as the item list entry builder sets them).
+bool MakeEntry(void* root, Value& out, const char* name, const char* desc, const char* image, int index, int rarity,
+               bool current, bool dim) {
+    if (!CreateObject(root, out)) return false;
+    SetMember(out, "name", Value::String(name));
+    SetMember(out, "description", Value::String(desc));
+    SetMember(out, "image", Value::String(image));
+    SetMember(out, "rarity", Value::Number(rarity));
+    SetMember(out, "container", Value::String(kCatalog));
+    SetMember(out, "containerIndex", Value::Number(index));
+    SetMember(out, "levelRequirement", Value::Number(0));
+    SetMember(out, "isNew", Value::Bool(false));
+    SetMember(out, "isEquipment", Value::Bool(true));
+    SetMember(out, "canEquip", Value::Bool(true));
+    SetMember(out, "canDrop", Value::Bool(false));
+    SetMember(out, "canFeed", Value::Bool(false));
+    SetMember(out, "equipped", Value::Bool(current));
+    if (current) SetMember(out, "text", Value::String("E"));  // the corner mark itemhelp gives equipped items
+    if (dim) SetMember(out, "color", Value::Number(kDim));
+    return true;
+}
+
+bool Offered(int slot, int look, int wanted) {
+    if (!al::kLooks[look].visual[slot]) return false;
+    if (al::IsWeaponSlot(slot) && !al::Fits(look, slot, appearance::EquippedLook(slot))) return false;
+    return look == wanted || appearance::AnyLook() || appearance::Owned(slot, look);
+}
+
+// Replaces the game's entries in `arr` (the category's items) with the catalog of `slot`. Returns the entry count, -1
+// on failure. SEH: no C++ objects here.
+int FillCatalog(void* root, const Value& arr, int slot) {
+    int count = -1;
+    __try {
+        char ownImage[128] = "", ownName[96] = "";
+        double ownRarity = 0;
+        unsigned n = ArraySize(arr);
+        for (unsigned i = 0; i < n && i < 512 && !ownImage[0]; ++i) {
+            Value e;
+            if (GetElement(arr, i, e) && MemberTrue(e, "equipped")) {
+                MemberText(e, "image", ownImage, sizeof ownImage);
+                MemberText(e, "name", ownName, sizeof ownName);
+                MemberNumber(e, "rarity", ownRarity);
+            }
+            Release(e);
+        }
+        if (!SetArraySize(arr, 0) || ArraySize(arr) != 0) return -1;
+        int wanted = appearance::Wanted(slot);
+        int equipped = appearance::EquippedLook(slot);
+        const char* slotName = al::kSlots[slot].label;
+        char desc[320];
+        count = 0;
+        Value e;
+        std::snprintf(desc, sizeof desc,
+                      "Death's %s shows the equipped item's own look%s%s. Accept: back to it (saved in DS2Fix.ini).",
+                      slotName, ownName[0] ? ": " : "", ownName);
+        const char* defImage = ownImage[0] ? ownImage : equipped >= 0 ? Icon(equipped, slot).icon : "";
+        if (MakeEntry(root, e, "Default look", desc, defImage, kDefaultIndex, static_cast<int>(ownRarity), wanted < 0,
+                      false) &&
+            PushBack(arr, e))
+            ++count;
+        Release(e);
+        for (int look = 0; look < al::kLookCount; ++look) {
+            if (!Offered(slot, look, wanted)) continue;
+            bool owned = appearance::Owned(slot, look);
+            const IconInfo& ic = Icon(look, slot);
+            std::snprintf(desc, sizeof desc,
+                          "Look: %s. Accept: Death's %s shows it at once (saved in DS2Fix.ini); the equipped item keeps "
+                          "its stats, name and level.%s",
+                          Label(look), slotName,
+                          owned ? "" : " You don't have this item (shown because \"Offer every look\" is on).");
+            if (MakeEntry(root, e, Label(look), desc, ic.icon, look, ic.rarity, look == wanted, !owned) &&
+                PushBack(arr, e))
+                ++count;
+            Release(e);
+        }
+        const char* backImage = appearanceicons::kSlotIcons[slot][0] ? appearanceicons::kSlotIcons[slot] : defImage;
+        if (MakeEntry(root, e, "Show my items", "Accept: the inventory shows your items again (the looks stay as set).",
+                      backImage, kBackIndex, 0, false, false) &&
+            PushBack(arr, e))
+            ++count;
+        Release(e);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        count = -1;
+    }
+    return count;
+}
+
+// The highlighted grid entry's containerIndex if it is a catalog tile (SEH).
+bool SelectedCatalogEntry(void* root, int& index) {
+    double sel = -1;
+    if (!gfx::GetNumber(root, kGridIndex, sel) || sel < 0) return false;
+    Value arr;
+    bool ours = false;
+    __try {
+        if (gfx::GetValue(root, kGridProvider, arr) && IsArray(arr) && sel < ArraySize(arr)) {
+            Value e;
+            if (GetElement(arr, static_cast<unsigned>(sel), e)) {
+                Value c;
+                double idx = 0;
+                if (GetMember(e, "container", c) && IsStr(c, kCatalog) && MemberNumber(e, "containerIndex", idx)) {
+                    ours = true;
+                    index = static_cast<int>(idx);
+                }
+                Release(c);
+            }
+            Release(e);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ours = false;
+    }
+    gfx::ReleaseValue(arr);
+    return ours;
+}
+
+void CatalogOff(const char* why) {
+    if (g_on || g_armed) logger::Info("AppearanceMenu: catalog off ({})", why);
+    g_on = false;
+    g_armed = false;
+    g_shownSlot = -1;
+}
+
+// Accept on a catalog tile (game thread, inside the popup's isJapaneseBuild call).
+void PickCatalog(int index) {
+    int slot = g_shownSlot;
+    ++g_catalogPicks;
+    if (index == kBackIndex) {
+        CatalogOff("Show my items");
+        g_refresh = true;
+        Sound("UI_pause_inventory_item_cancel");
+        return;
+    }
+    if (slot < 0) return;
+    if (index == kDefaultIndex) {
+        logger::Info("AppearanceMenu: catalog: {}: Default look picked", al::kSlots[slot].label);
+        Store(slot, al::kDefault);
+    } else if (index >= 0 && index < al::kLookCount && al::kLooks[index].visual[slot]) {
+        logger::Info("AppearanceMenu: catalog: {}: {} picked ({}held)", al::kSlots[slot].label, Label(index),
+                     appearance::Owned(slot, index) ? "" : "not ");
+        Store(slot, al::kLooks[index].label);
+    } else {
+        logger::Info("AppearanceMenu: catalog: entry {} is no look for {}", index, al::kSlots[slot].label);
+        return;
+    }
+    g_refresh = true;
+    Sound("UI_inventory_item_activation");
+}
+
+void CatalogOnNow(const char* why) {
+    if (g_on) return;
+    g_on = true;
+    g_refresh = true;
+    logger::Info("AppearanceMenu: catalog on ({}; every look{})", why,
+                 appearance::AnyLook() ? "" : " of the items you have; \"Offer every look\" is off");
+}
+
+// ---- the popup on a real item
+
 // The popup is being built for the highlighted item: add DS2Fix's rows (game thread, inside the movie's handler).
 void OnPopupBuilt(void* root) {
     void* item = itemhelp::HighlightedItem();
     int own = -1;
     int slot = appearance::ItemSlot(item, own);
     g_popupSlot = g_popupLook = -1;
-    if (slot < 0 || own < 0) return;
-    if (al::IsWeaponSlot(slot) && !al::Fits(own, slot, appearance::EquippedLook(slot))) return;  // another class
-    bool equipped = own == appearance::EquippedLook(slot);
-    int wanted = appearance::Wanted(slot);
-    Row rows[1];
+    if (slot < 0) return;
+    Row rows[2];
     int n = 0;
-    if (!equipped && wanted != own) rows[n++] = {"Use this look", kIdUse};
-    if (equipped && wanted >= 0 && wanted != own) rows[n++] = {"Default look", kIdDefault};
+    bool fits = own >= 0 && (!al::IsWeaponSlot(slot) || al::Fits(own, slot, appearance::EquippedLook(slot)));
+    if (fits) {
+        bool equipped = own == appearance::EquippedLook(slot);
+        int wanted = appearance::Wanted(slot);
+        if (!equipped && wanted != own) rows[n++] = {"Use this look", kIdUse};
+        if (equipped && wanted >= 0 && wanted != own) rows[n++] = {"Default look", kIdDefault};
+    }
+    int have = PopupSize(root);
+    if (have >= 0 && static_cast<unsigned>(have + n + 1) <= kPopupRows) rows[n++] = {"All looks", kIdCatalog};
     if (n == 0) return;
     g_popupSlot = slot;
     g_popupLook = own;
     int added = AddRows(root, rows, n);
-    logger::Info("AppearanceMenu: item popup for {} ({}): {} look row(s) added{}", al::kSlots[slot].label,
-                 Narrow(al::kLooks[own].label), added < 0 ? 0 : added, added == n ? "" : " (FAILED to add all)");
+    logger::Info("AppearanceMenu: item popup for {} ({}): {} row(s) added{}", al::kSlots[slot].label,
+                 own >= 0 ? Label(own) : "look not in DS2Fix's list", added < 0 ? 0 : added,
+                 added == n ? "" : " (FAILED to add all)");
 }
 
-bool IsStr(const Value& v, const char* s) { return v.Str() && std::strcmp(v.Str(), s) == 0; }
+// A call the movie makes for one of the catalog's entries (its container is ours): kept from the game.
+bool CatalogEntryCall(void* root, const Value* args, unsigned n) {
+    if (n < 4) return true;
+    if (IsStr(args[1], "getItemDetails")) {
+        // No property rows, no level requirement for a look.
+        std::string cb = std::string("_root.") + (args[3].Str() ? args[3].Str() : "CallbackItemDetails");
+        gfx::Invoke(root, cb.c_str(), nullptr, 0);
+        gfx::SetBool(root, kLevelReq, false);
+        return true;
+    }
+    if (IsStr(args[1], "updateStats")) {  // as for an empty category: the stats without a compared item
+        Value a[6] = {Value::String("parent"), Value::String("updateStats"), Value::String("this"),
+                      Value::String(args[3].Str() ? args[3].Str() : "CallbackUpdateStats"), Value::String(""),
+                      Value::Number(-1)};
+        gfx::CallGame("A", a, 6);
+        return true;
+    }
+    logger::Info("AppearanceMenu: catalog entry: '{}' kept from the game", args[1].Str() ? args[1].Str() : "?");
+    return true;
+}
 
 bool OnExternal(void* root, const char* method, Value* args, unsigned n) {
-    if (!method || std::strcmp(method, "A") != 0 || n < 2 || root != itemhelp::InventoryRoot() || !root) return false;
+    if (!method || std::strcmp(method, "A") != 0 || n < 2 || !root || !itemhelp::InventoryOpen()) return false;
+    if (IsStr(args[0], "parent")) {
+        if (IsStr(args[1], "updateInventoryItems") && n >= 5) {
+            const char* type = args[4].Str();
+            int slot = SlotOfItemType(type);
+            g_pendingSlot = slot;
+            if (slot >= 0 && type && std::strcmp(g_itemTypes[slot], type) != 0) {
+                std::snprintf(g_itemTypes[slot], sizeof g_itemTypes[slot], "%s", type);
+                logger::Info("AppearanceMenu: inventory category '{}' = {}", type, al::kSlots[slot].label);
+            }
+            return false;
+        }
+        for (unsigned i = 2; i < n; ++i)
+            if (IsStr(args[i], kCatalog)) return CatalogEntryCall(root, args, n);
+    }
+    if (root != itemhelp::InventoryRoot()) return false;
     if (IsStr(args[0], "Platform") && IsStr(args[1], "isJapaneseBuild")) {
         double recent = 0, visible = 1;
         if (gfx::GetNumber(root, "_root.g_SelectionPopupRecentlyOpened", recent) && recent != 0 &&
-            gfx::GetNumber(root, kPopupVisible, visible) && visible == 0 && !HasOurRows(root))
-            OnPopupBuilt(root);
+            gfx::GetNumber(root, kPopupVisible, visible) && visible == 0 && !HasOurRows(root)) {
+            int index = 0;
+            if (SelectedCatalogEntry(root, index)) {
+                bool cleared = ClearPopup(root);
+                if (!cleared) logger::Write("AppearanceMenu: catalog: could not empty the item popup");
+                PickCatalog(index);
+            } else {
+                OnPopupBuilt(root);
+            }
+        }
         return false;
     }
     if (IsStr(args[0], "parent") && IsStr(args[1], "doItemAction")) {
         const char* id = args[n - 1].Str();
         if (!id || std::strncmp(id, "ds2fix_", 7) != 0) return false;
         int slot = g_popupSlot, look = g_popupLook;
+        if (std::strcmp(id, kIdCatalog) == 0) {
+            g_armed = true;
+            CatalogOnNow("item popup");
+            return true;
+        }
         if (slot < 0) return true;
         if (std::strcmp(id, kIdUse) == 0 && look >= 0) Store(slot, al::kLooks[look].label);
         else if (std::strcmp(id, kIdDefault) == 0) Store(slot, al::kDefault);
@@ -226,14 +619,257 @@ bool OnExternal(void* root, const char* method, Value* args, unsigned n) {
     return false;
 }
 
+// The game answers a category request: the catalog's entries instead of the items while it is on.
+bool OnInvoke(void* root, const char* path, const Value* args, unsigned n) {
+    if (!path) return false;
+    size_t len = std::strlen(path);
+    constexpr size_t kCbLen = sizeof("CallbackUpdateInventoryItems") - 1;
+    if (len < kCbLen || std::strcmp(path + len - kCbLen, "CallbackUpdateInventoryItems") != 0) return false;
+    int slot = g_pendingSlot;
+    g_pendingSlot = -2;
+    g_shownSlot = -1;
+    if (!itemhelp::InventoryOpen()) return false;
+    if (g_armed && !g_on) CatalogOnNow("inventory opened");
+    if (!g_on || slot < 0 || n < 1 || !IsArray(args[0])) return false;
+    int count = FillCatalog(root, args[0], slot);
+    if (count < 0) {
+        logger::Info("AppearanceMenu: catalog: could not fill the {} grid; it shows the items", al::kSlots[slot].label);
+        return false;
+    }
+    g_shownSlot = slot;
+    static int logs = 0;
+    if (logs++ < 40) logger::Info("AppearanceMenu: catalog: {} grid: {} tiles", al::kSlots[slot].label, count);
+    return false;
+}
+
+void OnDraw(void* root) {
+    if (GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return;
+    if (!g_refresh || !root || root != itemhelp::InventoryRoot()) return;
+    g_refresh = false;
+    gfx::Call(root, "_root.refreshItemInventory");
+}
+
+// ---- opening from the menus
+
+void SendKey(int vk, bool up) {
+    INPUT in{};
+    in.type = INPUT_KEYBOARD;
+    in.ki.wScan = static_cast<WORD>(MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC));
+    in.ki.dwFlags = KEYEVENTF_SCANCODE | (up ? KEYEVENTF_KEYUP : 0);
+    input::Send(in);
+}
+
+int CharacterMenuKey() {
+    int vk = keybinds::GameplayInput(navprompts::kCmdCharacterMenu);
+    if (!vk) vk = keybinds::BoundKey(navprompts::kCmdCharacterMenu);
+    return vk > 0 && vk <= 0xFE && !navprompts::IsMouseVk(vk) ? vk : 0;
+}
+
+void RunOpening(double now) {
+    if (g_openRequest.exchange(false)) {
+        g_armed = true;
+        if (itemhelp::InventoryOpen()) {
+            CatalogOnNow("Appearance... over the inventory");
+            g_open = Open::Idle;
+        } else {
+            g_open = Open::Closing;
+            g_openT0 = now;
+            g_lastEsc = now - 0.7;  // first tap 0.3 s after the request
+            g_escCount = 0;
+            g_gameplay.Reset();
+            logger::Info("AppearanceMenu: Appearance...: opening the inventory ({})",
+                         gamestate::InGameplay() ? "in gameplay" : "closing the menus first");
+        }
+    }
+    switch (g_open) {
+        case Open::Idle:
+            return;
+        case Open::Closing: {
+            if (itemhelp::InventoryOpen()) {
+                g_open = Open::Idle;
+                return;
+            }
+            if (now - g_openT0 > 15) {
+                g_open = Open::Idle;
+                logger::Info("AppearanceMenu: Appearance...: did not get back to gameplay within 15 s ({} Esc taps); "
+                             "the catalog shows at the next inventory visit",
+                             g_escCount);
+                return;
+            }
+            bool gameplay = gamestate::InGameplay();
+            if (g_gameplay.Update(gameplay, now, 3, 0.3)) {
+                g_keyVk = CharacterMenuKey();
+                if (!g_keyVk || !input::IsGameActive()) {
+                    g_open = Open::Idle;
+                    logger::Write("AppearanceMenu: Appearance...: no keyboard key bound to the Character Menu command "
+                                  "(or the game isn't the active window); open the inventory by hand");
+                    return;
+                }
+                SendKey(g_keyVk, false);
+                g_keyAt = now;
+                g_open = Open::KeyDown;
+                logger::Info("AppearanceMenu: Appearance...: opening the character menu (key {:#x})", g_keyVk);
+                return;
+            }
+            bool paused = !gameplay && framelimiter::Paused() && !framelimiter::Loading() && !menu::IsOpen();
+            if (paused && g_escCount < 5 && now - g_lastEsc >= 1.0 && input::IsGameActive() && !input::Blocked()) {
+                SendKey(VK_ESCAPE, false);
+                SendKey(VK_ESCAPE, true);
+                g_lastEsc = now;
+                ++g_escCount;
+                logger::Info("AppearanceMenu: Appearance...: Esc tap {} to close the menus", g_escCount);
+            }
+            return;
+        }
+        case Open::KeyDown:
+            if (now - g_keyAt < 0.1) return;
+            SendKey(g_keyVk, true);
+            g_open = Open::WaitMenu;
+            return;
+        case Open::WaitMenu:
+            if (itemhelp::InventoryOpen()) {
+                g_open = Open::Idle;
+                logger::Write("AppearanceMenu: Appearance...: inventory open");
+                return;
+            }
+            if (now - g_keyAt > 3 && gamestate::InMenu()) {
+                g_open = Open::Idle;
+                logger::Info("AppearanceMenu: Appearance...: the character menu opened on another page ({}); the "
+                             "catalog shows on the Inventory page",
+                             gamestate::ActiveWindowName());
+                return;
+            }
+            if (now - g_keyAt > 8) {
+                g_open = Open::Idle;
+                logger::Write("AppearanceMenu: Appearance...: the character menu did not open; the catalog shows at "
+                              "the next inventory visit");
+            }
+            return;
+    }
+}
+
+void OnTick() {
+    g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
+    double now = timing::Seconds();
+    RunOpening(now);
+    bool open = itemhelp::InventoryOpen();
+    if (!open && g_wasOpen) CatalogOff("inventory closed");
+    g_wasOpen = open;
+    if (!open) g_pendingSlot = -2;
+    // Armed from the menus but the inventory never came: dropped once the game is back in gameplay for a while.
+    if (g_open == Open::Idle && g_armed && !open && g_closedFor.Update(gamestate::InGameplay(), now, 10, 3.0))
+        CatalogOff("the character menu closed without the inventory");
+    else if (!gamestate::InGameplay())
+        g_closedFor.Reset();
+}
+
+// For the in-game check: the grid's entries (SEH).
+int ReadGrid(void* root, CatalogEntry* out, int max, bool& catalog) {
+    catalog = false;
+    Value arr;
+    int count = -1;
+    __try {
+        if (gfx::GetValue(root, kGridProvider, arr) && IsArray(arr)) {
+            unsigned n = ArraySize(arr);
+            count = 0;
+            for (unsigned i = 0; i < n && i < 512; ++i) {
+                Value e;
+                if (!GetElement(arr, i, e)) continue;
+                char container[32];
+                MemberText(e, "container", container, sizeof container);
+                bool ours = std::strcmp(container, kCatalog) == 0;
+                if (i == 0) catalog = ours;
+                if (count < max && out) {
+                    CatalogEntry& c = out[count];
+                    c = CatalogEntry{};
+                    double idx = 0;
+                    c.look = ours && MemberNumber(e, "containerIndex", idx) ? static_cast<int>(idx) : -3;
+                    c.current = MemberTrue(e, "equipped");
+                    MemberText(e, "image", c.icon, sizeof c.icon);
+                    MemberText(e, "name", c.name, sizeof c.name);
+                    double color = 0;
+                    c.dim = MemberNumber(e, "color", color) && color == kDim;
+                }
+                ++count;
+                Release(e);
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        count = -1;
+    }
+    gfx::ReleaseValue(arr);
+    return count;
+}
 }  // namespace
+
+void OpenCatalog() { g_openRequest = true; }
+
+void OpenCatalogAction() {
+    if (menu::IsOpen()) menu::Close();  // F2 menu (this runs on its thread): the game gets its input back
+    OpenCatalog();
+}
+
+bool CatalogAvailable() { return fixes::appearance::StatusChest()[0] != 0; }
+
+bool CatalogShown(int& slot) {
+    slot = g_shownSlot;
+    return g_on && g_shownSlot >= 0 && itemhelp::InventoryOpen();
+}
+
+bool CatalogOn() { return g_on; }
+
+int CatalogPicks() { return g_catalogPicks; }
+
+int ReadCatalog(CatalogEntry* out, int max, bool& catalog) {
+    catalog = false;
+    void* root = itemhelp::InventoryRoot();
+    return root ? ReadGrid(root, out, max, catalog) : -1;
+}
+
+int IconsLoaded(int tiles, int& checked) {
+    checked = 0;
+    void* root = itemhelp::InventoryRoot();
+    if (!root) return -1;
+    int loaded = 0;
+    for (int i = 1; i <= tiles; ++i) {
+        char path[160];
+        double vis = 0, w = 0;
+        std::snprintf(path, sizeof path, "%s%d.m_Slot._visible", kRenderer, i);
+        if (!gfx::GetNumber(root, path, vis) || vis == 0) continue;
+        ++checked;
+        std::snprintf(path, sizeof path, "%s%d.m_Slot.m_DynamicImageClip._width", kRenderer, i);
+        if (gfx::GetNumber(root, path, w) && w > 1) ++loaded;
+    }
+    return loaded;
+}
+
+bool ShowSlot(int slot) {
+    void* root = itemhelp::InventoryRoot();
+    if (!root || slot < 0 || slot >= al::kSlotCount) return false;
+    std::string type = g_itemTypes[slot][0] ? g_itemTypes[slot] : std::string(al::kSlots[slot].container);
+    return gfx::Call(root, "_root.ShowItemInventory", {Value::String(type.c_str())});
+}
+
+bool PickEntry(int index) {
+    void* root = itemhelp::InventoryRoot();
+    if (!root || index < 0) return false;
+    if (!gfx::SetNumber(root, kGridIndex, index)) return false;
+    double sel = -1;
+    if (!gfx::GetNumber(root, kGridIndex, sel) || static_cast<int>(sel) != index) return false;
+    return gfx::Call(root, kShowPopup);
+}
 
 void Install() {
     if (!gfx::Install() || !gfx::InstallExternal()) {
-        logger::Write("AppearanceMenu: Scaleform hooks missing, the inventory's look rows are off");
+        logger::Write("AppearanceMenu: Scaleform hooks missing, the inventory's look rows and the catalog are off");
         return;
     }
     gfx::AddExternalFilter(OnExternal);
-    logger::Write("AppearanceMenu: installed (Use this look / Default look in the inventory's item popup)");
+    gfx::AddInvokeFilter(OnInvoke);
+    hud::AddDrawListener(OnDraw);
+    framelimiter::AddTickListener(OnTick);
+    logger::Info("AppearanceMenu: installed (Use this look / Default look / All looks in the inventory's item popup; "
+                 "catalog with {} item icons)",
+                 appearanceicons::kIconCount);
 }
 }  // namespace fixes::appearancemenu

@@ -12,17 +12,20 @@
 #include "appearancelist.h"
 #include "config.h"
 #include "fixes/appearance.h"
+#include "fixes/appearancemenu.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "settings.h"
 #include "timing.h"
 
 namespace appearancetest {
 namespace {
 namespace al = appearancelist;
 namespace ap = fixes::appearance;
+namespace am = fixes::appearancemenu;
 
 constexpr int kAttrCount = 128;      // Character attributes: ids 1..127 (the game's own range check)
 constexpr int kStatsOffset = 0x3D0;  // Character: stats block; attribute id i at +0x14 + 4 * i
@@ -35,6 +38,7 @@ GetPlayer_t g_getPlayer = nullptr;
 int g_slotOpt = al::kChest, g_weaponOpt = al::kPrimary;
 std::wstring g_lookOpt, g_weaponLookOpt;
 double g_delay = 0;
+bool g_catalogOpt = true;  // catalog=0 skips the catalog phase
 
 // Rounds: one armor slot, then one weapon slot.
 constexpr int kRounds = 2;
@@ -42,7 +46,7 @@ int g_round = 0;
 int g_skipped = 0;
 std::string g_passText, g_skipText;
 
-enum class Step { WaitGameplay, Setup, Shot1, WaitApplied, Shot2, WaitRestored, Shot3, Done };
+enum class Step { WaitGameplay, Setup, Shot1, WaitApplied, Shot2, WaitRestored, Shot3, Catalog, Done };
 Step g_step = Step::WaitGameplay;
 double g_t = 0;
 timing::Sustain g_steady;
@@ -101,7 +105,8 @@ void Check(bool ok, const std::string& what) {
 
 void Finish(const char* verdict, const std::string& why) {
     logger::Info("AppearanceTest: RESULT {} {}", verdict, why);
-    g_step = Step::Done;
+    g_step = g_catalogOpt ? Step::Catalog : Step::Done;
+    g_t = timing::Seconds();
 }
 
 // "SHOT <slot>_<what>" (e.g. chest_before): the session script takes a screenshot.
@@ -160,6 +165,299 @@ void CheckAttrs(const int (&now)[kAttrCount], const char* when) {
     Check(diff.empty(), std::string(when) + ": Death's attributes unchanged" +
                             (diff.empty() ? "" : " (changed:" + diff + ")") +
                             (ignored ? " (" + std::to_string(ignored) + " ids that change by themselves ignored)" : ""));
+}
+
+// ---- Catalog phase: the "Appearance..." button opens the inventory with the catalog; each slot's grid is checked
+// (Default first, Show my items last, the expected number of looks, every tile with an icon, the icons loaded), a look
+// of an item the player doesn't hold is picked the way the player does (highlight + Accept) and must show on Death and
+// be saved, then Default and the slot's original ini value are put back. Then with AnyLook off the grid must list held
+// looks only, and "Show my items" must give the items back. "AppearanceTest: CATALOG RESULT PASS|FAIL|SKIP ...".
+enum class CStep { Start, WaitInv, Slot, WaitGrid, Icons, Apply, WaitApplied, Revert, WaitReverted, WaitRestored,
+                   Owned, WaitOwned, Back, WaitBack, Done };
+CStep g_cstep = CStep::Start;
+double g_ct = 0, g_cLog = 0;
+int g_cslot = 0, g_clook = -1, g_cpicks = 0;
+ap::SlotState g_cbefore;
+std::wstring g_corig[al::kSlotCount];
+int g_cfails = 0, g_cslotsDone = 0, g_capplied = 0;
+std::string g_cfailText, g_cnotes;
+constexpr int kMaxTiles = 128;
+am::CatalogEntry g_tiles[kMaxTiles];
+
+void CGo(CStep s, double now) {
+    g_cstep = s;
+    g_ct = now;
+}
+
+void CCheck(bool ok, const std::string& what) {
+    logger::Info("AppearanceTest: catalog check {}: {}", ok ? "ok" : "FAILED", what);
+    if (!ok) {
+        ++g_cfails;
+        g_cfailText += (g_cfailText.empty() ? "" : "; ") + what;
+    }
+}
+
+std::string SlotName() { return al::kSlots[g_cslot].label; }
+
+std::string SlotTag() {
+    std::string out;
+    for (char c : SlotName()) out += c == ' ' ? '_' : static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+const settings::Setting* SettingFor(const wchar_t* key) {
+    for (auto& s : settings::All())
+        if (_wcsicmp(s.section, L"Appearance") == 0 && _wcsicmp(s.key, key) == 0) return &s;
+    return nullptr;
+}
+
+void CFinish(const char* why = nullptr) {
+    config::ClearOverride(L"Appearance", L"AnyLook");
+    ap::Reload();
+    if (why) CCheck(false, why);
+    const char* verdict = g_cfails ? "FAIL" : (g_capplied == 0 && g_cslotsDone == 0) ? "SKIP" : "PASS";
+    logger::Info("AppearanceTest: CATALOG RESULT {} {} slot grid(s) checked, {} look(s) applied and reverted{}{}",
+                 verdict, g_cslotsDone, g_capplied, g_cfails ? ": " + g_cfailText : std::string(),
+                 g_cnotes.empty() ? std::string() : " (" + g_cnotes + ")");
+    g_cstep = CStep::Done;
+    g_step = Step::Done;
+}
+
+int Tiles(bool& catalog) {
+    int n = am::ReadCatalog(g_tiles, kMaxTiles, catalog);
+    return n < 0 ? -1 : (n > kMaxTiles ? kMaxTiles : n);
+}
+
+int TileOf(int look, int n) {
+    for (int i = 0; i < n; ++i)
+        if (g_tiles[i].look == look) return i;
+    return -1;
+}
+
+int ExpectedLooks(int slot) {  // with AnyLook on
+    int count = 0;
+    for (int i = 0; i < al::kLookCount; ++i)
+        if (al::kLooks[i].visual[slot] && (!al::IsWeaponSlot(slot) || al::Fits(i, slot, ap::EquippedLook(slot)))) ++count;
+    return count;
+}
+
+bool Shows(int slot, int look) {  // the slot's piece shows `look` (its own look for -1), loaded and on Death
+    ap::SlotState s;
+    if (!ap::Inspect(slot, s)) return false;
+    bool which = look < 0 ? s.shownVisual == s.ownVisual : s.shownLook == look;
+    return which && s.loadState == 2 && s.visual && s.mergeState != 0 && !s.pending;
+}
+
+void CatalogTick(double now) {
+    if (g_cstep != CStep::Start && g_cstep != CStep::WaitInv && g_cstep != CStep::WaitBack && !am::CatalogOn())
+        return CFinish("the catalog closed during the test (inventory closed?)");
+    switch (g_cstep) {
+        case CStep::Start:
+            if (now - g_t < 2) return;
+            for (int s = 0; s < al::kSlotCount; ++s) g_corig[s] = config::GetString(L"Appearance", al::kSlots[s].key);
+            config::SetOverride(L"Appearance", L"AnyLook", L"1");  // memory only: every look in the grids
+            ap::Reload();
+            logger::Write("AppearanceTest: catalog: Appearance... (AnyLook on in memory); opening the inventory");
+            am::OpenCatalog();
+            g_cLog = now;
+            return CGo(CStep::WaitInv, now);
+        case CStep::WaitInv: {
+            int slot = -1;
+            if (am::CatalogShown(slot)) {
+                logger::Info("AppearanceTest: catalog: shown ({} grid) after {:.1f} s", al::kSlots[slot].label, now - g_ct);
+                g_cslot = 0;
+                return CGo(CStep::Slot, now);
+            }
+            if (now - g_cLog > 10) {
+                g_cLog = now;
+                logger::Info("AppearanceTest: catalog: waiting for the inventory page (menu window '{}'; click "
+                             "Inventory if the character menu opened on another page)",
+                             fixes::gamestate::ActiveWindowName());
+            }
+            if (now - g_ct > 90) return CFinish("the catalog did not show within 90 s");
+            return;
+        }
+        case CStep::Slot:
+            if (g_cslot >= al::kSlotCount) return CGo(CStep::Owned, now);
+            CCheck(am::ShowSlot(g_cslot), SlotName() + ": the category was switched");
+            return CGo(CStep::WaitGrid, now);
+        case CStep::WaitGrid: {
+            int slot = -1;
+            bool shown = am::CatalogShown(slot) && slot == g_cslot;
+            if (!shown || now - g_ct < 0.5) {
+                if (now - g_ct > 8) {
+                    CCheck(false, SlotName() + ": the grid shows its catalog");
+                    ++g_cslot;
+                    return CGo(CStep::Slot, now);
+                }
+                return;
+            }
+            bool catalog = false;
+            int n = Tiles(catalog);
+            int looks = 0, noIcon = 0, dim = 0, current = 0;
+            for (int i = 0; i < n; ++i) {
+                if (g_tiles[i].look >= 0) ++looks;
+                if (g_tiles[i].look >= 0 && !g_tiles[i].icon[0]) ++noIcon;
+                dim += g_tiles[i].dim;
+                current += g_tiles[i].current;
+            }
+            int expected = ExpectedLooks(g_cslot);
+            logger::Info("AppearanceTest: catalog: {} grid: {} tiles ({} looks, expected {}; {} not held; first '{}' "
+                         "icon '{}', second '{}' icon '{}')",
+                         SlotName(), n, looks, expected, dim, n > 0 ? g_tiles[0].name : "", n > 0 ? g_tiles[0].icon : "",
+                         n > 1 ? g_tiles[1].name : "", n > 1 ? g_tiles[1].icon : "");
+            CCheck(catalog && n >= 2, SlotName() + ": the grid holds catalog tiles");
+            CCheck(n >= 2 && g_tiles[0].look == -1 && g_tiles[n - 1].look == -2,
+                   SlotName() + ": Default look first, Show my items last");
+            CCheck(looks == expected, SlotName() + ": " + std::to_string(looks) + " looks listed, " +
+                                          std::to_string(expected) + " expected (AnyLook on)");
+            CCheck(noIcon == 0, SlotName() + ": every look tile has an icon (" + std::to_string(noIcon) + " without)");
+            CCheck(current == 1, SlotName() + ": one tile carries the shown-look mark (" + std::to_string(current) + ")");
+            ++g_cslotsDone;
+            return CGo(CStep::Icons, now);
+        }
+        case CStep::Icons: {
+            if (now - g_ct < 2.0) return;  // the tiles load their icons ("img://" + image)
+            int checked = 0;
+            int loaded = am::IconsLoaded(21, checked);
+            logger::Info("AppearanceTest: catalog: {} grid: {} of {} visible tiles show a loaded icon", SlotName(), loaded,
+                         checked);
+            CCheck(checked > 0 && loaded == checked, SlotName() + ": the tiles' icons loaded (" + std::to_string(loaded) +
+                                                         "/" + std::to_string(checked) + ")");
+            logger::Info("AppearanceTest: SHOT catalog_{}", SlotTag());
+            return CGo(CStep::Apply, now);
+        }
+        case CStep::Apply: {
+            if (now - g_ct < kShotWait) return;
+            bool have = ap::Inspect(g_cslot, g_cbefore) && g_cbefore.loadState == 2 && g_cbefore.visual;
+            bool catalog = false;
+            int n = Tiles(catalog);
+            int pick = -1;
+            for (int pass = 0; pass < 2 && pick < 0 && have; ++pass)
+                for (int i = 0; i < n && pick < 0; ++i) {
+                    int look = g_tiles[i].look;
+                    if (look < 0 || look == g_cbefore.shownLook || look == g_cbefore.ownLook) continue;
+                    if (pass == 0 && (!g_tiles[i].dim || ap::Owned(g_cslot, look))) continue;  // not held first
+                    pick = i;
+                }
+            if (pick < 0) {
+                std::string why = have ? "no other look to pick" : "nothing loaded equipped";
+                logger::Info("AppearanceTest: catalog: {}: apply skipped ({})", SlotName(), why);
+                g_cnotes += (g_cnotes.empty() ? "" : "; ") + SlotName() + ": apply skipped, " + why;
+                ++g_cslot;
+                return CGo(CStep::Slot, now);
+            }
+            g_clook = g_tiles[pick].look;
+            g_cpicks = am::CatalogPicks();
+            logger::Info("AppearanceTest: catalog: {}: picking tile {} '{}' ({}held; slot shows {}, own {})", SlotName(),
+                         pick, g_tiles[pick].name, ap::Owned(g_cslot, g_clook) ? "" : "not ",
+                         LookName(g_cbefore.shownLook), LookName(g_cbefore.ownLook));
+            CCheck(am::PickEntry(pick), SlotName() + ": the tile was highlighted and Accept pressed");
+            return CGo(CStep::WaitApplied, now);
+        }
+        case CStep::WaitApplied: {
+            bool applied = Shows(g_cslot, g_clook);
+            if (!applied && now - g_ct < kApplyTimeout) return;
+            ap::SlotState s;
+            if (ap::Inspect(g_cslot, s)) {
+                g_slot = g_cslot;  // LogState names g_slot
+                LogState("catalog after", s);
+            }
+            std::wstring ini = config::GetString(L"Appearance", al::kSlots[g_cslot].key);
+            CCheck(am::CatalogPicks() > g_cpicks, SlotName() + ": the pick went through the catalog");
+            CCheck(applied, SlotName() + ": Death shows " + LookName(g_clook) + " (after " +
+                                std::to_string(static_cast<int>(now - g_ct)) + " s)");
+            CCheck(_wcsicmp(ini.c_str(), al::kLooks[g_clook].label) == 0,
+                   SlotName() + ": saved in DS2Fix.ini (" + Narrow(ini.c_str()) + ")");
+            CCheck(s.item == g_cbefore.item && s.modifiers == g_cbefore.modifiers,
+                   SlotName() + ": the same item and stats stay equipped");
+            bool catalog = false;
+            int n = Tiles(catalog);
+            int t = TileOf(g_clook, n);
+            CCheck(t >= 0 && g_tiles[t].current, SlotName() + ": the picked tile carries the shown-look mark now");
+            logger::Info("AppearanceTest: SHOT catalog_{}_look", SlotTag());
+            if (applied) ++g_capplied;
+            return CGo(CStep::Revert, now);
+        }
+        case CStep::Revert: {
+            if (now - g_ct < kShotWait) return;
+            bool catalog = false;
+            int n = Tiles(catalog);
+            int def = TileOf(-1, n);
+            g_cpicks = am::CatalogPicks();
+            CCheck(def >= 0 && am::PickEntry(def), SlotName() + ": Default look picked");
+            return CGo(CStep::WaitReverted, now);
+        }
+        case CStep::WaitReverted: {
+            bool back = Shows(g_cslot, -1);
+            if (!back && now - g_ct < kApplyTimeout) return;
+            std::wstring ini = config::GetString(L"Appearance", al::kSlots[g_cslot].key);
+            CCheck(back, SlotName() + ": Default look: Death shows the item's own look");
+            CCheck(_wcsicmp(ini.c_str(), al::kDefault) == 0, SlotName() + ": Default saved (" + Narrow(ini.c_str()) + ")");
+            const std::wstring& orig = g_corig[g_cslot];
+            if (!orig.empty() && _wcsicmp(orig.c_str(), al::kDefault) != 0) {
+                if (const settings::Setting* st = SettingFor(al::kSlots[g_cslot].key)) {
+                    settings::Value v;
+                    v.text = orig;
+                    settings::Write(*st, v);
+                }
+                logger::Info("AppearanceTest: catalog: {}: the ini's value '{}' written back", SlotName(),
+                             Narrow(orig.c_str()));
+                return CGo(CStep::WaitRestored, now);
+            }
+            ++g_cslot;
+            return CGo(CStep::Slot, now);
+        }
+        case CStep::WaitRestored: {
+            ap::SlotState s;
+            bool back = ap::Inspect(g_cslot, s) && s.shownVisual == g_cbefore.shownVisual && s.loadState == 2 && !s.pending;
+            if (!back && now - g_ct < kApplyTimeout) return;
+            CCheck(back, SlotName() + ": the look from before the test shows again");
+            ++g_cslot;
+            return CGo(CStep::Slot, now);
+        }
+        case CStep::Owned:
+            config::SetOverride(L"Appearance", L"AnyLook", L"0");
+            ap::Reload();
+            logger::Write("AppearanceTest: catalog: AnyLook off (in memory); Body Armor grid again");
+            CCheck(am::ShowSlot(al::kChest), "owned only: the category was switched");
+            return CGo(CStep::WaitOwned, now);
+        case CStep::WaitOwned: {
+            int slot = -1;
+            if ((!am::CatalogShown(slot) || slot != al::kChest || now - g_ct < 1.0) && now - g_ct < 8) return;
+            bool catalog = false;
+            int n = Tiles(catalog);
+            int looks = 0, foreign = 0;
+            for (int i = 0; i < n; ++i) {
+                if (g_tiles[i].look < 0) continue;
+                ++looks;
+                if (!ap::Owned(al::kChest, g_tiles[i].look) && !g_tiles[i].current) ++foreign;
+            }
+            logger::Info("AppearanceTest: catalog: owned only: Body Armor grid {} tiles, {} looks, {} not held", n, looks,
+                         foreign);
+            CCheck(catalog && n >= 2 && foreign == 0, "owned only: the grid lists looks of held items only");
+            return CGo(CStep::Back, now);
+        }
+        case CStep::Back: {
+            if (now - g_ct < 1.0) return;
+            bool catalog = false;
+            int n = Tiles(catalog);
+            int back = TileOf(-2, n);
+            CCheck(back >= 0 && am::PickEntry(back), "Show my items picked");
+            return CGo(CStep::WaitBack, now);
+        }
+        case CStep::WaitBack: {
+            bool catalog = true;
+            int n = Tiles(catalog);
+            bool items = n >= 0 && !catalog && !am::CatalogOn();
+            if (!items && now - g_ct < 5) return;
+            CCheck(items, "Show my items: the grid shows the items again");
+            logger::Info("AppearanceTest: SHOT catalog_items");
+            return CFinish();
+        }
+        case CStep::Done:
+            return;
+    }
 }
 
 void OnTick() {
@@ -284,6 +582,8 @@ void OnTick() {
             Finish(g_fails ? "FAIL" : "PASS",
                    (g_fails ? g_failText : g_passText) + (g_skipText.empty() ? "" : " (skipped: " + g_skipText + ")"));
             return;
+        case Step::Catalog:
+            return CatalogTick(now);
         default:
             return;
     }
@@ -313,6 +613,8 @@ void ParseOptions(const std::string& text) {
         } else if (line.rfind("look=", 0) == 0) {
             std::string v = line.substr(5);
             g_lookOpt.assign(v.begin(), v.end());
+        } else if (line.rfind("catalog=", 0) == 0) {
+            g_catalogOpt = line.substr(8) != "0";
         } else if (line.rfind("delay=", 0) == 0) {
             double d = std::atof(line.c_str() + 6);
             if (d >= 0 && d <= 600) g_delay = d;
@@ -334,9 +636,9 @@ void Install(const std::wstring& gameDir) {
     ParseOptions(buf);
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("AppearanceTest: probe on (slot {}, look '{}'; weapon {}, look '{}'; delay {:.0f} s)",
+    logger::Info("AppearanceTest: probe on (slot {}, look '{}'; weapon {}, look '{}'; catalog {}; delay {:.0f} s)",
                  al::kSlots[g_slotOpt].label, g_lookOpt.empty() ? std::string("auto") : Narrow(g_lookOpt.c_str()),
                  al::kSlots[g_weaponOpt].label, g_weaponLookOpt.empty() ? std::string("auto") : Narrow(g_weaponLookOpt.c_str()),
-                 g_delay);
+                 g_catalogOpt ? "on" : "off", g_delay);
 }
 }  // namespace appearancetest
