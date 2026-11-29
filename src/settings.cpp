@@ -1,10 +1,12 @@
 #include "settings.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
 #include <string>
+#include <string_view>
 
 #include "config.h"
 
@@ -287,6 +289,41 @@ std::vector<Setting> Build() {
     // ---- Menu
     add({"Controls/DS2Fix menu", L"Menu", L"Key", "Open menu key", "Opens and closes this menu.", K::Key, 0, 0, 0, nullptr, L"F2", {}, false,
          menu::Reload});
+
+    // Short labels for the native Mod Settings page (fixed-width rows; settings::PageText, unit-tested to fit).
+    static const struct {
+        const wchar_t* section;
+        const wchar_t* key;
+        const char* label;
+    } kShort[] = {
+        {L"Camera", L"AerialFollow", "Follow aerial attacks"},
+        {L"Gear", L"ControllerNext", "Pad next gear"},
+        {L"Gear", L"ControllerPrev", "Pad prev gear"},
+        {L"KeyCombos", L"ShiftAction", "Shift action"},
+        {L"KeyCombos", L"CtrlAction", "Ctrl action"},
+        {L"KeyCombos", L"AltAction", "Alt action"},
+        {L"HUD", L"ToggleKey", "HUD key"},
+        {L"HUD", L"HideSouls", "Hide gilt/XP pop-ups"},
+        {L"HUD", L"HideSplitterPrompt", "Hide Splitter prompt"},
+        {L"HUDLayout", L"ButtonPromptsX", "Prompts"},
+        {L"HUDLayout", L"ButtonPromptsY", "Prompts"},
+        {L"HUDLayout", L"ButtonPromptsScale", "Prompts"},
+        {L"HUDLayout", L"SoulsX", "Gilt/XP"},
+        {L"HUDLayout", L"SoulsY", "Gilt/XP"},
+        {L"HUDLayout", L"SoulsScale", "Gilt/XP"},
+        {L"Lighting", L"StableLights", "Stop light popping"},
+        {L"PostFX", L"DepthOfField", "Depth of field"},
+        {L"IntroVideos", L"Skip", "Skip intro videos"},
+        {L"IntroVideos", L"SkipRecap", "Skip story recap"},
+        {L"Cheats", L"CollectBookOfTheDead", "Book of the Dead (all)"},
+        {L"Cheats", L"CollectStonebites", "Collect all Stonebites"},
+        {L"Cheats", L"CollectGnomes", "Collect all gnomes"},
+        {L"Cheats", L"CollectArbiterScrolls", "Collect maze scrolls"},
+        {L"Menu", L"Key", "Menu key"},
+    };
+    for (auto& x : s)
+        for (auto& k : kShort)
+            if (std::wcscmp(x.section, k.section) == 0 && std::wcscmp(x.key, k.key) == 0) x.shortLabel = k.label;
     return s;
 }
 }  // namespace
@@ -311,6 +348,51 @@ std::string Narrow(const std::wstring& w) {
     std::string s;
     for (wchar_t c : w) s += c < 128 ? static_cast<char>(c) : '?';
     return s;
+}
+
+std::string PageLabel(const Setting& s) {
+    std::string label = s.shortLabel ? s.shortLabel : s.label;
+    // HUD layout: three sliders per part; the X / Y values say "X 120" / "Y 0" themselves, the size gets a word.
+    if (SectionOf(s.group) == "HUD layout" && std::wstring_view(s.key).ends_with(L"Scale")) label += " size";
+    if (s.restart) label += " *";
+    return label;
+}
+
+std::string PageText(const Setting& s, const Value& v, bool capturing) {
+    switch (s.kind) {
+        case Kind::Float:
+        case Kind::Int:
+        case Kind::Choice: return PageLabel(s) + ": " + Format(s, v);
+        case Kind::Key: return PageLabel(s) + ": " + (capturing ? std::string("press a key") : Format(s, v));
+        default: return PageLabel(s);
+    }
+}
+
+size_t PageTextMax(const Setting& s) {
+    size_t n = PageText(s, Default(s), true).size();
+    Value v;
+    auto take = [&] { n = std::max(n, PageText(s, v).size()); };
+    switch (s.kind) {
+        case Kind::Float:
+        case Kind::Int:
+            for (int i = 0; i <= Steps(s); ++i) {
+                v.f = StepValue(s, i);
+                take();
+            }
+            break;
+        case Kind::Choice:
+            for (auto* c : s.choices) {
+                v.text = c;
+                take();
+            }
+            break;
+        case Kind::Key:
+            v.text = L"PageDown";  // a long key name
+            take();
+            break;
+        default: break;
+    }
+    return n;
 }
 
 int ChoiceIndex(const Setting& s, const std::wstring& text) {

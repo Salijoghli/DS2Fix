@@ -13,6 +13,7 @@ bool GetBool(const wchar_t* section, const wchar_t* key, bool def);  // 1/0, tru
 float GetFloat(const wchar_t* section, const wchar_t* key, float def);
 int GetInt(const wchar_t* section, const wchar_t* key, int def);
 int GetKey(const wchar_t* section, const wchar_t* key, int def);  // key name (PageDown, F5, A, Numpad3) or 0x22
+// The setters keep the file's formatting ("Key = value ; comment" keeps its spaces and comment; see config.cpp).
 void SetFloat(const wchar_t* section, const wchar_t* key, float value);
 void SetBool(const wchar_t* section, const wchar_t* key, bool value);
 void SetInt(const wchar_t* section, const wchar_t* key, int value);

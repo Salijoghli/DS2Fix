@@ -7,7 +7,10 @@
 //   - m_PageMC holds four panes m_OptionPane1..4 (Game, UI, Audio, Video), each with a Header label (the pane's
 //     title) and hand-placed rows: ClickableSubHeader (label + checkbox: properties text, enableToggle, toggled; event
 //     "toggle" on click) and SliderSubHeader (label + slider + value text: text, sliderMin / Max / Value / Interval,
-//     CustomSliderText(row) for the value text; event "change"). Both are CLIK buttons from SH_CLIK_Library.
+//     CustomSliderText(row) for the value text, drawn in a text field that is invisible (colour alpha 0); event
+//     "change"). Both are CLIK buttons from SH_CLIK_Library. Their label text field is a different instance in each
+//     button state (up / over / disabled, fixed width: 248 px checkbox rows, 275 px sliders), so it can't be widened
+//     or scaled; the page's rows use labels that fit (settings::PageText, checked by a unit test).
 //   - The tab icons m_OptionPaneSelector1..4 (Button_Game / UI / Audio / Video); changeCategory(n) shows pane n,
 //     highlights icon n and focuses defaultSelections["m_OptionPane" + n] in it. Clicking an icon, L2 / R2 (pad) or the
 //     arrow buttons step through m_OptionPane<n> / m_OptionPaneSelector<n> for n = 1, 2, ... until one is missing.
@@ -34,16 +37,15 @@
 // rows. Navigation (keyboard, pad, mouse, the tab icons) is the movie's own.
 //
 // setOption calls for "ds2fix_<i>" are kept from the game and go through settings::Write (ini + apply, as the F2
-// menu). Sliders run over whole steps (settings::StepIndex), their value text is DS2Fix's own: the row's _label holds
-// it and CustomSliderText is the CLIK Button getter __get__label (returns this._label), so the row's own redraws show
-// it. Key rows ask for the next key (input blocked meanwhile, as the F2 menu's key capture); Action rows (cheat
+// menu). Sliders run over whole steps (settings::StepIndex); their label shows the value ("Draw distance: 1.00"), as
+// the game's own value fields would (the slider's value text field is invisible by design). Key rows ask for the next key (input blocked meanwhile, as the F2 menu's key capture); Action rows (cheat
 // buttons) run their action. Settings that are disabled (Setting::enabled) are greyed out and skipped by the focus.
 //
 // A tab holds more rows than fit (the Game pane shows about nine), so the rows scroll: only the rows inside the pane's
 // area are shown, plus the next focusable row above and below at alpha 0, so the movie's directional focus search
 // (Selection.findFocus, which skips invisible clips) can step onto them; when one gets the focus (every focus change
 // ends in the movie's updateNavItem -> "A parent updateNavigationButton"), the rows move so it is inside.
-// Back leaves the page like the game's Options (from the pause menu back to the game, from the title menu back to it).
+// Back leaves the page like the game's Options: back to the pause menu, or to the title menu.
 
 #include "menu/modpage.h"
 
@@ -53,9 +55,11 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <cstring>
 #include <format>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "config.h"
@@ -76,13 +80,11 @@ constexpr const char* kPrefix = "ds2fix_";  // optionName of our rows: ds2fix_<i
 constexpr const char* kTitle = "Mod Settings";
 // Our rows' area in the pane's coordinates (the pane copies sit where the Game pane does, (320, 419) in m_PageMC; its
 // title is at y -259, its first row at -160 and its last slider row ends near +213).
-constexpr double kTop = -195, kBottom = 214;
+// The list starts where the game's first row does (y -160, below the tab icons) and ends above the button bar.
+constexpr double kTop = -160, kBottom = 190;
 constexpr double kToggleH = 39, kSliderH = 62, kHeadingH = 42, kHeadingGap = 10;
 // Tab icons: the game's four at x 161, 216, 271, 326 (y 189); the right arrow button 64 px after the last.
 constexpr double kSelX = 161, kSelStep = 55, kSelY = 189, kRightButtonGap = 64;
-// Label widths: a checkbox row's text field (17..265 px, the checkbox at 271) and a slider row's label (above the
-// slider, room up to the right edge of the panel).
-constexpr double kToggleTextW = 250, kSliderTextW = 400, kMinTextScale = 0.6;
 // The Game pane's own rows (sprite 69), hidden in our copies.
 constexpr const char* kGameRows[] = {"m_AimSensitivity", "m_AutoCollect", "m_DamageIndicators",
                                      "m_Rumble",         "m_InvertAxis",  "m_Difficulty",
@@ -95,8 +97,6 @@ struct Row {
     double y = 0, h = 0;  // place in the tab's content
     bool slider = false;
     bool disabled = false;
-    double textY = 0, textH = 0;  // the label's place before fitting
-    bool textKnown = false;
     double shownY = 1e9;  // last placement sent to the movie
     int shown = -1;       // -1 unknown, 0 hidden, 1 shown, 2 focus stand-in (visible at alpha 0)
 };
@@ -180,46 +180,19 @@ bool Alive() {
 // ---- rows
 const settings::Setting& SettingOf(const Row& r) { return settings::All()[r.setting]; }
 
-std::string Label(const settings::Setting& s) {
-    std::string label = s.label;
-    // HUD layout has three sliders per part (X, Y, size) under the part's name.
-    if (settings::SectionOf(s.group) == "HUD layout") {
-        std::wstring key = s.key;
-        label += key.ends_with(L"X") ? " X" : key.ends_with(L"Y") ? " Y" : key.ends_with(L"Scale") ? " size" : "";
-    }
-    if (s.restart) label += " (restart)";
-    return label;
-}
-
 std::string RowText(const Row& r, bool capturing = false) {
     auto& s = SettingOf(r);
-    if (s.kind == Kind::Key)
-        return Label(s) + ": " + (capturing ? "press a key (Esc cancels)" : settings::Format(s, settings::Read(s)));
-    return Label(s);
+    return settings::PageText(s, settings::Read(s), capturing);
 }
 
-// Shrinks a label that doesn't fit its row (down to kMinTextScale), centred on its line. The rows' CLIK constraints
-// would put the text field back at every redraw, so they are turned off for our rows.
-void FitText(Row& r) {
-    std::string tf = r.path + ".textField";
-    if (!r.textKnown) {
-        Num(tf + "._y", r.textY);
-        Num(tf + "._height", r.textH);
-        r.textKnown = true;
-    }
-    double room = r.slider ? kSliderTextW : kToggleTextW;
-    double tw = 0;
-    Num(tf + ".textWidth", tw);
-    double scale = tw > room - 6 ? std::max(kMinTextScale, (room - 6) / tw) : 1.0;
-    SetNum(tf + "._xscale", scale * 100);
-    SetNum(tf + "._yscale", scale * 100);
-    SetNum(tf + "._width", room);
-    SetNum(tf + "._y", r.textY + r.textH * (1 - scale) / 2);
-}
+void SetText(Row& r, const std::string& text) { SetStr(r.path + ".text", text); }
 
-void SetText(Row& r, const std::string& text) {
-    SetStr(r.path + ".text", text);
-    FitText(r);
+// A Header label's text (the pane title, section headings): the property, and its field directly (the pane title
+// kept "Game Options" with the property alone).
+void SetLabel(const std::string& path, const std::string& text) {
+    SetStr(path + ".text", text);
+    SetStr(path + "._text", text);
+    SetStr(path + ".textField.text", text);
 }
 
 void UpdateDisabled(Row& r, bool force) {
@@ -248,8 +221,6 @@ void SetupRow(Row& r, const gfx::Value& rootObj) {
     auto& s = SettingOf(r);
     std::string name = kPrefix + std::to_string(r.setting);
     SetBool(r.path + "._visible", true);
-    SetBool(r.path + ".disableConstraints", true);  // see FitText
-    gfx::SetNull(g_root, (r.path + ".constraints").c_str());
     SetStr(r.path + ".optionName", name);
     gfx::Value row;
     if (gfx::GetValue(g_root, r.path.c_str(), row) && IsObject(row)) {
@@ -264,13 +235,6 @@ void SetupRow(Row& r, const gfx::Value& rootObj) {
         SetNum(r.path + ".sliderMax", std::max(1, steps));
         SetNum(r.path + ".sliderInterval", 1);
         SetBool(r.path + ".m_Slider.snapping", true);  // whole steps with the mouse too
-        SetStr(r.path + "._label", settings::Format(s, v));
-        gfx::Value getter;
-        if (gfx::GetValue(g_root, (r.path + ".__get__label").c_str(), getter) && IsObject(getter))
-            gfx::SetValue(g_root, (r.path + ".CustomSliderText").c_str(), getter);
-        else
-            logger::Info("Mod Settings: no label getter on '{}', the slider shows its step number", s.label);
-        gfx::ReleaseValue(getter);
         SetNum(r.path + ".sliderValue", SliderIndex(s, v));
         Listen(r.path, "change", "onSliderOptionChange", rootObj);
     } else {
@@ -278,7 +242,7 @@ void SetupRow(Row& r, const gfx::Value& rootObj) {
         if (s.kind == Kind::Bool) SetBool(r.path + ".toggled", v.f != 0);
         Listen(r.path, "toggle", "onToggleOptionChange", rootObj);
     }
-    SetText(r, r.slider ? Label(s) : RowText(r));
+    SetText(r, settings::PageText(s, v));
     UpdateDisabled(r, true);
 }
 
@@ -397,17 +361,30 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
     t.pane = Pane(k);
     for (auto* r : kGameRows) SetBool(t.pane + "." + r + "._visible", false);
     std::string title = InstanceAt(t.pane, 6);  // the pane's Header label (timeline depth 6 of sprite 69)
-    if (!title.empty()) SetStr(title + ".text", name);
     auto& all = settings::All();
-    double y = 0;
-    const char* lastGroup = nullptr;
-    int n = 0;
-    for (int i = 0; i < static_cast<int>(all.size()); ++i) {
-        auto& s = all[i];
+    // The tab's settings section by section, sections in the order they first appear (the registry interleaves some,
+    // e.g. Graphics: Detail, Display, Detail).
+    std::vector<std::string_view> sections;
+    bool restart = false;
+    for (auto& s : all) {
         if (settings::TabOf(s.group) != name) continue;
-        if (!lastGroup || std::strcmp(lastGroup, s.group) != 0) {
-            lastGroup = s.group;
-            auto section = settings::SectionOf(s.group);
+        restart |= s.restart;
+        auto sec = settings::SectionOf(s.group);
+        if (std::find(sections.begin(), sections.end(), sec) == sections.end()) sections.push_back(sec);
+    }
+    std::vector<int> order;
+    for (auto sec : sections)
+        for (int i = 0; i < static_cast<int>(all.size()); ++i)
+            if (settings::TabOf(all[i].group) == name && settings::SectionOf(all[i].group) == sec) order.push_back(i);
+    if (!title.empty()) SetLabel(title, restart ? std::string(name) + "    * after a restart" : std::string(name));
+    double y = 0;
+    const std::string_view* lastSection = nullptr;
+    int n = 0;
+    for (int i : order) {
+        auto& s = all[i];
+        auto section = settings::SectionOf(s.group);
+        if (!lastSection || *lastSection != section) {
+            lastSection = &*std::find(sections.begin(), sections.end(), section);
             if (!section.empty() && !title.empty()) {
                 Row h;
                 std::string clip = "ds2fixRow" + std::to_string(n);
@@ -416,7 +393,7 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
                           {gfx::Value::String(clip.c_str()), gfx::Value::Number(100 + n)});
                 ++n;
                 if (Exists(h.path)) {
-                    SetStr(h.path + ".text", std::string(section));
+                    SetLabel(h.path, std::string(section));
                     if (y > 0) y += kHeadingGap;
                     h.y = y;
                     h.h = kHeadingH;
@@ -597,7 +574,7 @@ void OnChange(const char* name, const gfx::Value* value) {
             } else {
                 v.f = settings::StepValue(s, k);
             }
-            SetStr(r.path + "._label", settings::Format(s, v));  // the row's updateSlider shows it next
+            SetText(r, settings::PageText(s, v));
             if (settings::Format(s, v) != settings::Format(s, old) || v.text != old.text) Commit(s, v);
             break;
         }
@@ -722,7 +699,6 @@ void OnTick() {
                 if (gfx::GetNumber(g_root, (r.path + ".initialized").c_str(), init) && init != 0) continue;
                 ++missing;
                 gfx::Call(g_root, r.path + ".onLoad");
-                if (r.setting >= 0) FitText(r);
             }
         logger::Info("Mod Settings: {} of {} rows initialised by the player{}", total - missing, total,
                      missing ? std::format(", onLoad called for {}", missing) : std::string());

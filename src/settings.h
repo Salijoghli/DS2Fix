@@ -30,6 +30,9 @@ struct Setting {
     const char* disabledHint = nullptr;
     // Optional, Action only: a short state shown next to the button (empty = nothing shown).
     const char* (*status)() = nullptr;
+    // Shorter label for the native Mod Settings page, whose rows have a fixed width (set from a table in settings.cpp
+    // where `label` is too long; PageLabel falls back to `label`).
+    const char* shortLabel = nullptr;
 };
 
 const std::vector<Setting>& All();
@@ -61,6 +64,16 @@ int StepIndex(const Setting& s, float value);  // nearest step, clamped
 float StepValue(const Setting& s, int index);  // clamped to min..max
 // Index of `text` in a Choice's list (case-insensitive), -1 if it isn't one.
 int ChoiceIndex(const Setting& s, const std::wstring& text);
+// The native Mod Settings page's row text (the game's Options rows: one font size, a fixed width). PageLabel: the short
+// label (HUD layout: the part, plus " size" for the size), with " *" for settings that need a restart. PageText: what the row
+// shows: the label, for sliders and keys followed by ": <value>" (keys: ": press a key" while capturing).
+std::string PageLabel(const Setting& s);
+std::string PageText(const Setting& s, const Value& v, bool capturing = false);
+// Longest text the row can show (every choice / slider step, the default, a long key name).
+size_t PageTextMax(const Setting& s);
+// Characters that fit a row at the game's font: checkbox / button rows (248 px label field) and slider rows (275 px).
+constexpr size_t kPageCheckChars = 23, kPageSliderChars = 25;  // "Unlimited horse stamina" fit (session 4)
+
 // Narrow (ASCII, '?' for anything else) copy for display.
 std::string Narrow(const std::wstring& w);
 }  // namespace settings
