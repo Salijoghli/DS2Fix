@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <string>
 
 #include "config.h"
 
@@ -95,6 +97,27 @@ TEST_CASE("the shipped DS2Fix.ini parses cleanly") {
 TEST_CASE("SetFloat round-trips") {
     auto path = WriteIni("[WorldMap]\nScale = 1.0\n");
     config::SetFloat(L"WorldMap", L"Scale", 2.25f);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("setters keep the file's formatting") {
+    const char* text = "; header\r\n[CrashLog]\r\nEnabled = 1   ; comment\r\n\r\n[Menu]\r\nKey = F2\r\n";
+    auto path = std::filesystem::temp_directory_path() / "ds2fix_test.ini";
+    { std::ofstream(path, std::ios::binary) << text; }
+    config::Init(path.wstring());
+    auto read = [&] {
+        std::ifstream f(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(f), {});
+    };
+    config::SetBool(L"CrashLog", L"Enabled", false);
+    CHECK(read() == "; header\r\n[CrashLog]\r\nEnabled = 0   ; comment\r\n\r\n[Menu]\r\nKey = F2\r\n");
+    CHECK(config::GetBool(L"CrashLog", L"Enabled", true) == false);
+    config::SetBool(L"CrashLog", L"Enabled", true);
+    CHECK(read() == text);  // toggled back: byte for byte
+    config::SetString(L"menu", L"key", L"PageDown");
+    CHECK(read() == "; header\r\n[CrashLog]\r\nEnabled = 1   ; comment\r\n\r\n[Menu]\r\nKey = PageDown\r\n");
+    config::SetFloat(L"FOV", L"Scale", 1.25f);  // missing: added the Windows way
+    CHECK(config::GetFloat(L"FOV", L"Scale", 0) == doctest::Approx(1.25f));
     std::filesystem::remove(path);
 }
 

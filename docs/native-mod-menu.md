@@ -492,7 +492,22 @@ Dumps: `D:\dev\re\swf2\CharacterMenu_Options.swf` (AS: `D:\dev\re\as2\CharacterM
   `Mod Settings: '<label>' = <value> (DS2Fix.ini [section] key = <ini text>)`. Key rows capture the next key on the
   frame tick (input blocked, Esc / pad B cancel, blocked until the key is released). Action rows run their action.
   Disabled settings (`Setting::enabled`) get `disabled = true` and are refreshed after every change.
-- `onExit` passes to the game (it commits its own, unchanged, options and goes back).
+- `onExit` passes to the game (it commits its own, unchanged, options and goes back). In game (session 4) Back from
+  the page opened from the pause menu returns to the **pause menu**, not to gameplay (section 2's [L] guess was
+  wrong); from the title menu to the title menu.
+
+### 10.4 After the first in-game run (session 4)
+
+- Rows: the label text field is a different instance in each button state (`RemoveObject` / `PlaceObject` of depth 7
+  / 14 per state, fixed widths 248 px / 275 px), so labels can't be widened or scaled (the shrink-to-fit only hit the
+  "up" instance: mixed font sizes). The page uses `settings::PageText` (a `shortLabel` where `label` is too long,
+  " *" for restart settings with the legend in the tab title), checked by a unit test against 22 / 24 characters.
+- Slider values: `sliderTextField` has text colour alpha 0 in the library (invisible by design; the game shows its
+  difficulty / resolution values in separate fields), so the value goes into the label: "Draw distance: 1.00".
+- The pane title kept "Game Options" with the `text` property alone; it is now also written to `_text` and the field.
+- The list starts at y -160 in the pane (the game's first row), below the tab icons; it ends at +190.
+- Sections are listed in the order they first appear in the tab (Graphics had Detail twice).
+- `config::Set*` keep the ini's "Key = value ; comment" formatting (WritePrivateProfileString wrote "Key =value").
 
 ### 10.3 Open points **[U]**
 

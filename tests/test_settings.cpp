@@ -161,3 +161,12 @@ TEST_CASE("values are shown as in the menus") {
     CHECK(settings::Default(key).text == L"F2");
     CHECK(settings::Format(key, settings::Default(key)) == "F2");
 }
+
+TEST_CASE("every row of the native Mod Settings page fits its fixed width") {
+    for (auto& s : settings::All()) {
+        bool slider = s.kind == settings::Kind::Float || s.kind == settings::Kind::Int || s.kind == settings::Kind::Choice;
+        size_t room = slider ? settings::kPageSliderChars : settings::kPageCheckChars;
+        CAPTURE(settings::PageText(s, settings::Default(s), true));
+        CHECK(settings::PageTextMax(s) <= room);
+    }
+}

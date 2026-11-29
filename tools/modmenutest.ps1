@@ -17,8 +17,11 @@
     3. A screenshot of every tab (modmenu_<Label>_tab<k>) as the page shows it.
     4. Space toggles the Crash log checkbox: the log line "Mod Settings: 'Crash log' = ..." must come and DS2Fix.ini
        [CrashLog] Enabled must have changed (screenshot modmenu_<Label>_toggled); Space again: it must be back, and
-       DS2Fix.ini must be byte-for-byte what it was before (SHA-256).
-    5. Escape: "Mod Settings: page closed" (the page goes back to the game like the game's own Options).
+       DS2Fix.ini must hold the old value again and be byte-for-byte what it was before (SHA-256; DS2Fix keeps the
+       file's "Key = value" formatting).
+    5. Escape: "Mod Settings: page closed". The page goes back to the pause menu (seen in game, session 4), so the
+       script waits for the pause menu to come back and presses Escape once more to resume the game; the section ends
+       in gameplay, as it started.
   Title section (-Title, or a full run): needs the game at the title screen / title menu. Space is tapped until the
   title menu reports its Mod Settings row (highlighted by the test mode), then Space opens the page (screenshots of
   the menu and of the first tab), the tab tour runs to READY, Escape closes it and the title menu must come back with
@@ -156,13 +159,17 @@ function Invoke-PauseSection {
         $c2 = Wait-Line "Mod Settings: 'Crash log' = (On|Off) \(DS2Fix.ini \[CrashLog\] Enabled = (\d)\)" 6
         Start-Sleep -Milliseconds 500
         $after = Get-CrashLogIni
-        Check 'checkbox toggled back' ([bool]$c2 -and $after -eq $before) $(if ($c2) { "$($c2.Value); ini now $after" } else { "no log line; ini $after" })
+        Check 'checkbox toggled back (value)' ([bool]$c2 -and $after -eq $before) $(if ($c2) { "$($c2.Value); ini now $after" } else { "no log line; ini $after" })
         Check 'DS2Fix.ini restored byte for byte' ((Get-Hash $ini) -eq $iniHash)
     }
     Invoke-Play 'key:Escape'
     Check 'page closed with Escape' ([bool](Wait-Line 'Mod Settings: page closed' 6))
-    Start-Sleep -Seconds 3
+    # Back from the page lands in the pause menu: wait for it, then resume the game.
+    $back = Wait-Line "Native menu: added 'Mod Settings' to the pause menu" 10
+    Check 'back in the pause menu' ([bool]$back)
+    Start-Sleep -Seconds 2
     Shot 'after'
+    if ($back) { Invoke-Play 'key:Escape;wait:2' }
 }
 
 function Invoke-TitleSection {
