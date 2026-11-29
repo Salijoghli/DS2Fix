@@ -5,6 +5,8 @@
 namespace fixes::keycombos {
 // inputMap returns the game's input map (or nullptr); called on the game thread.
 void Install(const void* (*inputMap)());
+// Re-reads [KeyCombos] ShiftAction / CtrlAction / AltAction (Instant / Wait) and WaitHoldMs (settings menu).
+void Reload();
 // Game thread, right before the game answers the key prompt (CallbackKeyRemapResponse): the prompt has its key.
 void OnRemapResponse();
 // Game thread, when the Key Bindings list is requested (after every remap and after Reset Keys): forgets combos

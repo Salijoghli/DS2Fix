@@ -26,11 +26,13 @@
 // up without its release is forgotten after kLostReleaseSeconds, and losing focus forgets all of them. Otherwise a
 // stale Alt would turn every later key in the prompt into Alt + key.
 //
-// A modifier bound to an action itself (e.g. Shift): while a combo with that modifier exists, its press is held back
-// and decided when it is clear (keycombologic.h, Gate). A combo key -> the modifier never reaches the game (nor its
-// release). Another key, or held for 200 ms -> the modifier press is sent then. Released before that -> pressed then,
+// A modifier bound to an action itself (e.g. Alt = roll) while a combo with that modifier exists (Alt+E): the player
+// picks per modifier ([KeyCombos] ShiftAction / CtrlAction / AltAction, keycombologic.h has the decision, Gate).
+// Instant: its press reaches the game at once, so Alt+E rolls and does E's action. Wait (default): its press is held
+// back and decided when it is clear. A combo key -> the modifier never reaches the game (nor its release). Another
+// key, or held for WaitHoldMs (200 ms) -> the modifier press is sent then. Released before that -> pressed then,
 // released a couple of frames and at least 30 ms later (a tap). So that action fires on release of a short tap (or
-// 200 ms late when held), and never with Shift+1. Modifiers no action uses pass straight through.
+// 200 ms late when held), and never with Alt+E. Modifiers no action uses pass straight through.
 //
 // Display: the game names a key with GetKeyNameText of its scan code, and Windows has no name for F13-F24 on most
 // keyboard layouts, so the rows and the prompt show "Unlocalizable_Key" (code 0x14016E5B0) for every spare key: the
@@ -112,6 +114,11 @@ Send g_later[16];
 int g_laterCount = 0;
 
 std::atomic<bool> g_recording{false};
+constexpr uint8_t kWaitMode = static_cast<uint8_t>(keycombologic::Mode::kWait);
+std::atomic<uint8_t> g_mode[4] = {kWaitMode, kWaitMode, kWaitMode, kWaitMode};  // Mod -> keycombologic::Mode
+std::atomic<uint32_t> g_holdMs{keycombologic::kDefaultHoldMs};
+std::atomic<uint32_t> g_testSides{0};      // combo test: modifier sides that count as bound (TestBegin)
+std::atomic<bool> g_trace{false};          // combo test: log every modifier decision
 std::atomic<int> g_promptSpare{0};         // spare key DS2Fix gave the current key prompt (0 = a plain key / none)
 std::atomic<uint32_t> g_boundSpares{0};    // bit i: some action has F13 + i
 std::atomic<uint32_t> g_boundSides{0x3F};  // bit i: some action has VK_LSHIFT + i (all until the map was read)
@@ -393,15 +400,35 @@ void MarkUsed(Mod mod) {  // kNone = all modifiers
         if (mod == kNone || ModOf(s) == mod) g_sides[s].gate.ComboKey();
 }
 
-// The modifier's press is held back (keycombologic.h): it is bound to an action and a combo uses it.
-bool Waits(int side) { return ModInUse(ModOf(side)) && (g_boundSides & (1u << side)); }
+bool SideBound(int side) { return ((g_boundSides | g_testSides) & (1u << side)) != 0; }
 
-void ModifierEvent(RAWKEYBOARD& k, int side, bool up, bool recording) {
+// The modifier's press is held back (keycombologic.h): Wait, it is bound to an action and a combo uses it.
+bool Waits(int side) {
+    Mod mod = ModOf(side);
+    return g_mode[mod] == kWaitMode && ModInUse(mod) && SideBound(side);
+}
+
+const char* SideName(int side) {
+    static const char* const names[] = {"LShift", "RShift", "LCtrl", "RCtrl", "LAlt", "RAlt"};
+    return names[side];
+}
+
+// Log text of a modifier event's outcome (combo test trace).
+const char* OutText(bool up, Out o, bool waits) {
+    if (!up) return o == Out::kHide ? (waits ? "held back (Wait)" : "held back (key prompt)") : "passed to the game";
+    return o == Out::kTap ? "tap: pressed in the game now, released shortly" : o == Out::kHide ? "hidden (game never got the press)"
+                                                                                               : "release passed to the game";
+}
+
+// trace: set to a log line for a first press or a release (not key repeats).
+void ModifierEvent(RAWKEYBOARD& k, int side, bool up, bool recording, std::string* trace) {
     SideState& s = g_sides[side];
     Out o;
+    bool first = !up && !s.gate.IsDown();
+    bool waits = Waits(side);
     if (!up) {
-        if (!s.gate.IsDown()) s.up.Reset();
-        o = s.gate.Down(timing::Ms(), recording, Waits(side));  // key repeats included
+        if (first) s.up.Reset();
+        o = s.gate.Down(timing::Ms(), recording, waits);  // key repeats included
     } else {
         o = s.gate.Up(recording);
         s.up.Reset();
@@ -414,9 +441,11 @@ void ModifierEvent(RAWKEYBOARD& k, int side, bool up, bool recording) {
         ToPress(k, side);
         Later(static_cast<uint8_t>(VK_LSHIFT + side), true, 2, kTapSeconds);
     }
+    if (trace && (first || up))
+        *trace = std::string("KeyCombos: ") + SideName(side) + (up ? " up: " : " down: ") + OutText(up, o, waits);
 }
 
-void KeyEvent(RAWKEYBOARD& k, bool up, bool recording, Send* now, int& n) {
+void KeyEvent(RAWKEYBOARD& k, bool up, bool recording, Send* now, int& n, std::string* trace) {
     int vk = k.VKey;
     if (g_active[vk]) {  // release or key repeat of a key that went down as a spare key
         int spare = g_active[vk];
@@ -456,13 +485,18 @@ void KeyEvent(RAWKEYBOARD& k, bool up, bool recording, Send* now, int& n) {
             g_activeUp[vk].Reset();
             ToSpare(k, VK_F13 + i);
             MarkUsed(mod);
+            if (trace) *trace = "KeyCombos: " + ComboText(g_combos[i]) + " down: combo, the game gets " + Narrow(SpareName(i));
             return;
         }
     }
     // Not a combo: held-back modifiers are for real, send their presses (right after this key).
     g_plain[vk] = 1;
-    for (int s = 0; s < 6; ++s)
-        if (g_sides[s].gate.OtherKey() && n < 6) now[n++] = {static_cast<uint8_t>(VK_LSHIFT + s), false, 0, 0};
+    for (int s = 0; s < 6; ++s) {
+        if (!g_sides[s].gate.OtherKey() || n >= 6) continue;
+        now[n++] = {static_cast<uint8_t>(VK_LSHIFT + s), false, 0, 0};
+        if (trace) *trace += std::string(trace->empty() ? "KeyCombos:" : ";") + " " + Narrow(config::KeyName(vk)) +
+                             " (no combo) while " + SideName(s) + " is held back: " + SideName(s) + " pressed in the game now";
+    }
 }
 
 void SendKey(int vk, bool up) {
@@ -484,12 +518,63 @@ void OnKey(RAWKEYBOARD& k) {
     bool recording = g_recording;
     Send now[6];
     int n = 0;
+    std::string trace;
+    std::string* t = g_trace ? &trace : nullptr;
     {
         Lock lock;
-        if (side >= 0) ModifierEvent(k, side, up, recording);
-        else KeyEvent(k, up, recording, now, n);
+        if (side >= 0) ModifierEvent(k, side, up, recording, t);
+        else KeyEvent(k, up, recording, now, n, t);
     }
     for (int i = 0; i < n; ++i) SendKey(now[i].vk, now[i].up);
+    if (!trace.empty()) logger::Write(trace);
+}
+
+// ---- settings ----
+
+void ReadSettings() {
+    std::string text;
+    for (Mod mod : {kShift, kCtrl, kAlt}) {
+        std::wstring key = std::wstring(mod == kShift ? L"Shift" : mod == kCtrl ? L"Ctrl" : L"Alt") + L"Action";
+        std::wstring v = config::GetString(kSection, key.c_str());
+        auto m = keycombologic::Mode::kWait;
+        if (!v.empty() && !keycombologic::ParseMode(v, m))
+            logger::Info("KeyCombos: [KeyCombos] {} = \"{}\" is not Instant or Wait, using Wait", Narrow(key), Narrow(v));
+        g_mode[mod] = static_cast<uint8_t>(m);
+        text += std::string(text.empty() ? "" : ", ") + kModNames[mod] + " " + Narrow(keycombologic::ModeName(m));
+    }
+    int ms = config::GetInt(kSection, L"WaitHoldMs", static_cast<int>(keycombologic::kDefaultHoldMs));
+    g_holdMs = keycombologic::ClampHoldMs(ms);
+    logger::Info("KeyCombos: a modifier with its own action and combos: {}; Wait sends a held modifier after {} ms", text,
+                 g_holdMs.load());
+}
+
+// Logs when a modifier starts or stops being one that has an action of its own and combos (game thread, after the
+// bound keys or the combos changed), and what happens with its press then.
+void LogModes() {
+    static int last[4] = {-1, -1, -1, -1};
+    for (Mod mod : {kShift, kCtrl, kAlt}) {
+        int side = (mod - 1) * 2;
+        bool bound = SideBound(side) || SideBound(side + 1);
+        bool inUse;
+        {
+            Lock lock;
+            inUse = ModInUse(mod);
+        }
+        int state = !bound || !inUse ? 0 : g_mode[mod] == kWaitMode ? 1 : 2;
+        if (state == last[mod]) continue;
+        bool first = last[mod] < 0;
+        last[mod] = state;
+        if (first && state == 0) continue;
+        if (state == 0)
+            logger::Info("KeyCombos: {} {}: its press reaches the game at once", kModNames[mod],
+                         bound ? "has no combo" : "has no action of its own");
+        else if (state == 1)
+            logger::Info("KeyCombos: {} has an action and combos, Wait: its action fires on a tap's release or after {} "
+                         "ms held, never with a combo", kModNames[mod], g_holdMs.load());
+        else
+            logger::Info("KeyCombos: {} has an action and combos, Instant: its action fires at the press, also with a combo",
+                         kModNames[mod]);
+    }
 }
 
 // ---- game thread ----
@@ -515,6 +600,8 @@ void OnTick() {
     Send out[24];
     int n = 0;
     bool save = false;
+    uint32_t holdMs = g_holdMs;
+    int heldSent[6], held = 0;  // sides sent after the hold time (trace)
     Combo combos[kSpares];
     {
         Lock lock;
@@ -531,10 +618,11 @@ void OnTick() {
         wasActive = active;
         for (int s = 0; s < 6; ++s) {
             SideState& st = g_sides[s];
-            if (st.gate.HoldDue(now, keycombologic::kDefaultHoldMs)) {  // held: it's for real
+            if (st.gate.HoldDue(now, holdMs)) {  // held: it's for real
                 if (active) {
                     st.gate.Sent();
                     out[n++] = {static_cast<uint8_t>(VK_LSHIFT + s), false, 0, 0};
+                    heldSent[held++] = s;
                 } else {
                     st.Reset();
                 }
@@ -578,7 +666,11 @@ void OnTick() {
         }
     }
     for (int i = 0; i < n; ++i) SendKey(out[i].vk, out[i].up);
+    if (g_trace)
+        for (int i = 0; i < held; ++i)
+            logger::Info("KeyCombos: {} held {} ms with no combo key: pressed in the game now", SideName(heldSent[i]), holdMs);
     if (save) Save(combos);
+    LogModes();
 }
 
 using Request_t = void(__fastcall*)(void* menu, void* movie, void* callbackName, int row);
@@ -593,6 +685,11 @@ void __fastcall RequestDetour(void* menu, void* movie, void* callbackName, int r
 }  // namespace
 
 void OnRemapResponse() { g_recording = false; }
+
+void Reload() {
+    ReadSettings();
+    LogModes();
+}
 
 void OnKeyBindingsList() {
     if (!RefreshBound()) return;
@@ -689,6 +786,7 @@ void Install(const void* (*inputMap)()) {
         return;
     }
     Load();
+    ReadSettings();
     input::AddKeyFilter(OnKey);
     framelimiter::AddTickListener(OnTick);
     logger::Info("KeyCombos: hooked at {:#x}, Shift / Ctrl / Alt + key in the key prompt binds a combo (spare keys F13-F24)",
