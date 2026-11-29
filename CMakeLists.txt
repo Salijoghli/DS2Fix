@@ -107,6 +107,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_textscroll.cpp
         tests/test_gearlist.cpp
         tests/test_foundry.cpp
+        tests/test_keycombos.cpp
         tests/stubs.cpp
         src/settings.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)
