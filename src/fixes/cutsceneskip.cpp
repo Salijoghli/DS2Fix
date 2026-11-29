@@ -38,6 +38,13 @@
 //   3. The stop then takes the game's skip path (camera back at once, cinematic sounds stopped) and right after it
 //      the skipped flag is cleared again, so the listener is told a normal finish: the CinematicModule fires output 1
 //      (onCinematicComplete) and the level script carries on as if the scene had played out.
+//   4. Scenes whose level script runs timed steps alongside them (world-time Delay chains started together with the
+//      scene: spawns, move states, method calls) are only skipped once the last of those steps has run (table in
+//      cutscenetimed.h, from worlds.bin); a skip asked for earlier waits. Skipping before them handed the script its
+//      "finished" too early: in Z2_MD3_Rm04_Combat_Cine (skipped at 3.1 of 12 s) the finish set Ben, Rick, Tick and
+//      Tavi to combat at 3.1 s, but the script summons Rick, Tick and Tavi at 7.7-9.3 s and then sets them to their
+//      intro idle, so they never got the combat behaviour; afterwards the throne in Z2_MD3 gave no Action prompt
+//      (fine when the scene played out). Scenes whose steps run to within 1 s of their end aren't offered a skip.
 // Each skip is logged ("CutsceneSkip: skipped <scene> ...") with what the module was told.
 
 #include "fixes/cutsceneskip.h"
@@ -117,6 +124,16 @@ double g_curSeen = 0;  // when it last updated
 unsigned g_serial = 0;
 bool g_keyWas = false;  // mouse-button skip key only (keyboard keys come from OnKey)
 bool g_skipRequest = false;
+float g_curSkipFrom = 0;          // scene time from which the current scene may be skipped (cutscenetimed.h)
+bool g_curNoSkip = false;         // its script's timed steps run to (nearly) its end: no skip offered
+const char* g_pending = nullptr;  // a skip asked for before g_curSkipFrom (its reason)
+
+void Hold(const char* reason) {
+    if (g_pending) return;
+    g_pending = reason;
+    logger::Info("CutsceneSkip: skip ({}) held until {:.1f} s: the scene's script still runs timed steps until then",
+                 reason, g_curSkipFrom);
+}
 
 // ---- skip presses kept from the game (OnKey runs on the window thread, before the game sees the event)
 // While an eligible scene plays, Esc and the skip key are DS2Fix's: the press and its release never reach the game
@@ -269,7 +286,7 @@ bool FastForward(uint8_t* inst, const cutscenelogic::Scene& s, const char* reaso
         }
     const char* name = NameOf(inst);
     strncpy_s(g_lastSkipped, name, _TRUNCATE);
-    logger::Info("CutsceneSkip: skipped {} at {:.1f} of {:.1f} s ({}): {} {}, {} timed events fired on the way, {} "
+    logger::Info("CutsceneSkip: skipped {} at {:.1f} of {:.1f} s ({}): {} {}, {} scene events still due fired on the way, {} "
                  "sound/VO/rumble/shake muted",
                  name[0] ? name : "scene", s.time, s.length, reason, ended ? "ran to its end in" : "did NOT reach its end in",
                  steps, g_fired, g_muted);
@@ -290,15 +307,29 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
             int key = g_key.load();
             g_keyWas = key && input::KeyDown(key);  // a key still held from gameplay doesn't count
             g_pressedVk = 0;
-            logger::Info("CutsceneSkip: scene {} started ({:.1f} s, no skip in the game{})",
-                         g_curName[0] ? g_curName : "(unnamed)", s.length, g_enabled ? "; skippable now" : "");
+            g_pending = nullptr;
+            g_curSkipFrom = cutscenelogic::SkipFrom(g_curName);
+            g_curNoSkip = !cutscenelogic::SkipPossible(g_curSkipFrom, s.length);
+            const char* name = g_curName[0] ? g_curName : "(unnamed)";
+            if (!g_enabled)
+                logger::Info("CutsceneSkip: scene {} started ({:.1f} s, no skip in the game)", name, s.length);
+            else if (g_curNoSkip)
+                logger::Info("CutsceneSkip: scene {} started ({:.1f} s, no skip in the game); NOT skippable: its script "
+                             "runs timed steps alongside it until {:.1f} s",
+                             name, s.length, g_curSkipFrom - cutscenelogic::kTimedMargin);
+            else if (g_curSkipFrom > 0)
+                logger::Info("CutsceneSkip: scene {} started ({:.1f} s, no skip in the game); skippable from {:.1f} s "
+                             "(its script runs timed steps alongside it until then)",
+                             name, s.length, g_curSkipFrom);
+            else
+                logger::Info("CutsceneSkip: scene {} started ({:.1f} s, no skip in the game; skippable now)", name, s.length);
         }
         g_curTime = s.time;
         g_curLength = s.length;
         g_curSeen = timing::Seconds();
 
         const char* reason = nullptr;
-        if (g_enabled) {
+        if (g_enabled && !g_curNoSkip) {
             g_sceneUntilMs = static_cast<int64_t>(timing::Ms()) + 250;
             int key = g_key.load();
             if (IsMouseVk(key)) {  // mouse buttons aren't filtered: polled
@@ -317,11 +348,22 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
             g_skipRequest = false;
             reason = "test";
         }
-        if (reason) return FastForward(inst, s, reason);
+        if (reason && s.time < g_curSkipFrom) Hold(reason);
+        else if (reason) return FastForward(inst, s, reason);
+        if (g_pending && s.time >= g_curSkipFrom) {
+            const char* r = g_pending;
+            g_pending = nullptr;
+            return FastForward(inst, s, r);
+        }
     }
     bool running = g_updateHook.call<bool>(inst, dt);
     // The game's own prompt (switched on for these scenes in OnSkippableTest) was confirmed this frame.
-    if (!running && eligible && g_enabled && SkippedFlag(inst)) return FastForward(inst, s, "skip prompt");
+    if (!running && eligible && g_enabled && SkippedFlag(inst) && s.time < s.length) {
+        if (s.time >= g_curSkipFrom) return FastForward(inst, s, "skip prompt");
+        SkippedFlag(inst) = false;  // too early for this scene's script: keep playing, skip once its steps ran
+        Hold("skip prompt");
+        return true;
+    }
     return running;
 }
 
@@ -384,6 +426,7 @@ void __fastcall StopDetour(uint8_t* inst) {
 // Director's Skippable test: rax = director desc. Enters the game's skip-prompt block for eligible scenes.
 void OnSkippableTest(safetyhook::Context& ctx) {
     if (!g_enabled || g_fastForward) return;
+    if (g_curNoSkip && reinterpret_cast<void*>(ctx.rdi) == g_cur) return;  // its script times steps to the scene
     if (DescEligible(reinterpret_cast<uint8_t*>(ctx.rax))) ctx.rip = g_skippableTo;
 }
 
