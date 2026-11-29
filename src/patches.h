@@ -726,6 +726,56 @@ inline constexpr PatchSpec kMonsterWarp{
     "24 30 48 83 C4 20 5F 48 FF 60 28",
     0, 0x57FE60, 0};
 
+// Skip in-game scenes (src/fixes/cutsceneskip.cpp). The short scripted scenes are DSCinematic sequences (worlds.bin
+// "cinematic" objects with a CinematicComponent): a DSCinematicDirector group (Length +0x20, MainCinematic +0x24 = it
+// takes the camera, flag word +0x4C: bit 2 Skippable, bit 1 RestoreCameraOnExit, bit 3 ShowBars) plus world-object
+// groups, each a list of tracks (camera state, VisScript events, movement, animation, sound, VO, fades, slow time...).
+// A CinematicManager (World component) runs one CinematicInstance per playing sequence.
+// CinematicInstance (vtable 0x141471A80): +0xA0 the playing DSCinematic (its +0x18/+0x20 = groups; groups[0] = the
+// director desc), +0xA8 World, +0xD8 "skipped" flag.
+// CinematicInstance::Update(instance, float dt) -> bool still running (vtable +0x68, 0x1408581E8), called by
+// CinematicManager::Update each frame. The director instance advances the time (stops once time > Length), then every
+// group's tracks are updated to that time (trigger tracks fire every trigger up to it, in order), then it returns false
+// when the director is done or +0xD8 is set. Inline hook.
+inline constexpr PatchSpec kCineUpdate{
+    "cutsceneskip.instanceUpdate",
+    "48 89 5C 24 10 55 56 57 48 83 EC 30 48 8B 91 90 00 00 00 48 8B D9 48 8D 4C 24 68 0F 29 74 24 20", 0, 0x8581E8, 0};
+// CinematicInstance::Stop(instance) (vtable +0x70, 0x1408582FC): every group's stop, then the director's end handler.
+// With +0xD8 set they take the game's own skip path: the camera goes back at once instead of blending over
+// TransTimeFromExitState, sounds marked StopOnSkip (the default) stop. After Stop the manager tells the listener
+// (CinematicComponent 0x14098D6CC) and it sends onCinematicComplete(cinematic, skipped = +0xD8). Inline hook.
+inline constexpr PatchSpec kCineStop{
+    "cutsceneskip.instanceStop",
+    "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 63 81 98 00 00 00 33 DB 48 8B F9 85 C0 7E 07 48", 0, 0x8582FC, 0};
+// DSCinematic pre-update (0x14030B874; rbx = the playing DSCinematic, rdi = instance, xmm6 = time), at the director's
+// Skippable test (rax = director desc). Skippable scenes run the game's skip prompt here (0x14030AF0C on the state at
+// DSCinematic +0x30: after 2 s any key / pad button shows the HudButtons "Skip" prompt for 5 s, a second press
+// confirms) and set instance +0xD8 when confirmed. Mid hook; skip = into that block, as if the scene were Skippable.
+inline constexpr PatchSpec kCineSkippable{
+    "cutsceneskip.skippableTest",
+    "48 8B FA 48 8B D9 0F 28 F2 E8 ?? ?? ?? ?? 44 8A 40 4C 41 C0 E8 02 41 F6 C0 01 74 19 48 8D 4B 30", 14, 0x30B891,
+    0x0E};
+// Trigger tracks' shared update (0x14030F49C; rdi = track desc, rbx = track instance, xmm6 = time): fires each trigger
+// whose time has come through the track's vtable +0x98. At the load of that vtable (rdi = track). Mid hook; skip = past
+// the call (the trigger counts as done without firing).
+inline constexpr PatchSpec kCineTrigger{
+    "cutsceneskip.triggerFire",
+    "4C 63 43 20 48 8B 57 18 49 8B C8 48 C1 E1 04 F3 0F 10 04 11 F3 0F 5C C6 0F 2F 05 ?? ?? ?? ?? 77 22 4C 8B 17 4C 8D "
+    "4A 08 48 8B D3 4C 03 C9 48 8B CF 41 FF 92 98 00 00 00",
+    0x21, 0x30F4DD, 0x17};
+// CinematicComponent::play(component, DSCinematic*, listener) (0x14098D910), right after CinematicManager::play
+// returned the new instance (rax; rdi = component, [component+0x10] = owner world object). Mid hook (names for the log).
+inline constexpr PatchSpec kCinePlayed{
+    "cutsceneskip.played",
+    "E8 ?? ?? ?? ?? 48 8B D8 48 89 45 7F 48 85 C0 74 26 48 8D 4F 38 48 8D 55 7F E8", 5, 0x98DB06, 0};
+// CinematicModule's onCinematicComplete handler (module, ?, bool skipped) (0x14092903C): fires output 1
+// (onCinematicComplete), or when skipped output 3 (onSkipped) and output 1 only if FireCompleteOnSkipped (+0x61).
+// The level scripts wire the scene's end to output 1. Mid hook at entry (log only; CinematicName = Name at +0x58).
+inline constexpr PatchSpec kCineModuleDone{
+    "cutsceneskip.moduleDone",
+    "40 53 48 83 EC 20 48 83 79 68 00 48 8B D9 74 2A 45 84 C0 74 14 48 8B 01 BA 03 00 00 00 FF 90 C8 00 00 00 80 7B 61",
+    0, 0x92903C, 0};
+
 // Restart from checkpoint (src/menu/native.cpp): the native function behind script Save.loadContinueGame()
 // (this = the save manager): if the active save slot (0x1402B3F84, profile +0x50) holds a save and no load is under
 // way (+0x4D), it queues a load of that slot (+0x1E8 = slot, +0x1EC = 0) and returns true. Hooked only to log the call
@@ -794,5 +844,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
-                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kItemCanAddTo, kStackCanAddTo};
+                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kItemCanAddTo, kStackCanAddTo,
+                                 kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone};
 }  // namespace patches

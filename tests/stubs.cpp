@@ -9,6 +9,7 @@ namespace fixes::gearscroll { void Reload() {} }
 namespace fixes::keycombos { void Reload() {} }
 namespace fixes::keymove { void Reload() {} bool SmoothEnabled() { return false; } }
 namespace fixes::introvideos { void Reload() {} }
+namespace fixes::cutsceneskip { void Reload() {} }
 namespace menu { void Reload() {} }
 namespace fixes::waypoint { void Reload() {} }
 namespace fixes::inventory { void Reload() {} }

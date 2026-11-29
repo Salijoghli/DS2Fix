@@ -15,6 +15,7 @@
 #include "fixes/cheats.h"
 #include "fixes/foundry.h"
 #include "fixes/inventory.h"
+#include "fixes/cutsceneskip.h"
 #include "fixes/damagenumbers.h"
 #include "fixes/uimemory.h"
 #include "fixes/drawdistance.h"
@@ -77,6 +78,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::foundry::Install();
     fixes::arena::Install();
     fixes::inventory::Install();
+    fixes::cutsceneskip::Install();
     fixes::itemhelp::Install();
     fixes::sacrifice::Install();  // after itemhelp: its details hook and window tracking feed the panel note
     return 0;
