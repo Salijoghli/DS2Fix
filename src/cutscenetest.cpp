@@ -1,0 +1,224 @@
+// In-game scene skip test probe (see cutscenetest.h).
+//
+// Keys are sent with SendInput like a real keyboard, on the game thread, so they reach the game through its raw input
+// (the game's skip prompt reads its keyboard device) and DS2Fix's skip key check (GetAsyncKeyState) alike.
+
+#include "cutscenetest.h"
+
+#include <windows.h>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+#include "config.h"
+#include "fixes/camera.h"
+#include "fixes/cutsceneskip.h"
+#include "fixes/framelimiter.h"
+#include "input.h"
+#include "log.h"
+#include "timing.h"
+
+namespace cutscenetest {
+namespace {
+namespace cs = fixes::cutsceneskip;
+
+constexpr double kPress = 0.1;     // key held
+constexpr double kAfter = 5.0;     // wait for the stop / module / camera after the skip
+constexpr float kKeyAt = 1.2f;     // scene time of the skip key press
+constexpr float kPromptAt = 2.4f;  // scene time of the first prompt press (the game shows the prompt after 2 s)
+constexpr double kPromptGap = 0.6;
+
+enum class Mode { Key, Prompt, Request };
+enum class Step { Wait, Run, After, Done };
+
+int g_scenes = 2;
+int g_index = 0;  // scene being tested (0-based)
+int g_passed = 0, g_failed = 0;
+Step g_step = Step::Wait;
+unsigned g_serial = 0;  // scene in Run
+double g_t = 0;         // Run: when the last press started; After: when the skip happened
+int g_presses = 0;
+bool g_down = false;
+int g_downKey = 0;
+std::string g_name;
+bool g_loggedWait = false;
+
+// What happened to the scene under test (filled by the listener).
+bool g_skipped = false, g_reachedEnd = false, g_stopped = false, g_moduleSeen = false, g_moduleSkipped = false;
+int g_fired = 0, g_muted = 0;
+std::string g_reason, g_module;
+double g_stopAt = 0;
+bool g_cameraBack = false;
+
+Mode ModeOf(int i) { return i == 0 ? Mode::Key : i == 1 ? Mode::Prompt : Mode::Request; }
+const char* ModeName(Mode m) { return m == Mode::Key ? "skip key" : m == Mode::Prompt ? "game's skip prompt" : "skip request"; }
+
+void SendVk(int vk, bool up) {
+    INPUT in{};
+    in.type = INPUT_KEYBOARD;
+    UINT scan = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC_EX);
+    in.ki.wScan = static_cast<WORD>(scan & 0xFF);
+    in.ki.dwFlags = KEYEVENTF_SCANCODE | ((scan >> 8) == 0xE0 ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0);
+    input::Send(in);
+}
+
+void Release() {
+    if (g_down) SendVk(g_downKey, true);
+    g_down = false;
+}
+
+void Press(int vk, double now) {
+    SendVk(vk, false);
+    g_down = true;
+    g_downKey = vk;
+    g_t = now;
+    ++g_presses;
+}
+
+void OnEvent(const cs::Event& e) {
+    if (g_step != Step::Run && g_step != Step::After) return;
+    switch (e.kind) {
+        case cs::Event::Skipped:
+            g_skipped = true;
+            g_reachedEnd = e.reachedEnd;
+            g_fired = e.fired;
+            g_muted = e.muted;
+            g_reason = e.reason;
+            break;
+        case cs::Event::Stopped:
+            g_stopped = true;
+            g_stopAt = timing::Seconds();
+            break;
+        case cs::Event::ModuleDone:
+            g_moduleSeen = true;
+            g_moduleSkipped = e.skipped;
+            g_module = e.name;
+            break;
+    }
+}
+
+void StartScene(const cs::Current& c) {
+    g_serial = c.serial;
+    g_name = c.name[0] ? c.name : "(unnamed)";
+    g_step = Step::Run;
+    g_presses = 0;
+    g_skipped = g_reachedEnd = g_stopped = g_moduleSeen = g_moduleSkipped = g_cameraBack = false;
+    g_fired = g_muted = 0;
+    g_reason.clear();
+    g_module.clear();
+    logger::Info("CutsceneTest: scene {} {} ({:.1f} s) seen at {:.1f} s, testing the {}", g_index + 1, g_name, c.length,
+                 c.time, ModeName(ModeOf(g_index)));
+}
+
+void Verdict() {
+    std::string why;
+    bool ok = true;
+    auto need = [&](bool cond, const char* text) {
+        if (!cond) {
+            ok = false;
+            why += why.empty() ? "" : "; ";
+            why += text;
+        }
+    };
+    need(g_skipped, "not skipped");
+    need(!g_skipped || g_reachedEnd, "fast-forward did not reach the end");
+    need(!g_skipped || g_stopped, "instance never stopped");
+    need(!g_moduleSeen || !g_moduleSkipped, "the CinematicModule was told 'skipped' (onSkipped, not onCinematicComplete)");
+    need(!g_stopped || g_cameraBack, "camera still cinematic 5 s after the stop");
+    if (ok) ++g_passed;
+    else ++g_failed;
+    logger::Info("CutsceneTest: scene {} {} via {} ({}): {} timed events fired, {} muted, stopped {}, module {}, "
+                 "camera back {} -> {}{}",
+                 g_index + 1, g_name, ModeName(ModeOf(g_index)), g_reason.empty() ? "-" : g_reason, g_fired, g_muted,
+                 g_stopped ? 1 : 0,
+                 g_moduleSeen ? (g_module + (g_moduleSkipped ? " told skipped" : " told finished (onCinematicComplete)"))
+                              : std::string("none (scene not played by a CinematicModule)"),
+                 g_cameraBack ? 1 : 0, ok ? "ok" : "WRONG: ", why);
+    ++g_index;
+    g_step = g_index >= g_scenes ? Step::Done : Step::Wait;
+    g_loggedWait = false;
+    if (g_step == Step::Done)
+        logger::Info("CutsceneTest: RESULT {} {} of {} scenes skipped with their end events", g_failed ? "FAIL" : "PASS",
+                     g_passed, g_scenes);
+}
+
+void OnTick() {
+    if (g_step == Step::Done) return;
+    double now = timing::Seconds();
+    if (g_down && now - g_t >= kPress) Release();
+    auto c = cs::Now();
+    switch (g_step) {
+        case Step::Wait:
+            if (!g_loggedWait) {
+                g_loggedWait = true;
+                logger::Info("CutsceneTest: waiting for scene {} of {} (any in-engine scene without a game skip)",
+                             g_index + 1, g_scenes);
+            }
+            if (c.active && c.serial != g_serial) StartScene(c);
+            return;
+        case Step::Run: {
+            if (g_skipped) {
+                Release();
+                g_step = Step::After;
+                g_t = now;
+                return;
+            }
+            if (!c.active || c.serial != g_serial) {  // ended by itself before the press got through
+                Release();
+                logger::Info("CutsceneTest: scene {} ended before the skip ({} presses sent); waiting for a longer one",
+                             g_name, g_presses);
+                g_step = Step::Wait;
+                g_loggedWait = false;
+                return;
+            }
+            Mode m = ModeOf(g_index);
+            if (m == Mode::Key && g_presses == 0 && c.time >= kKeyAt) {
+                int key = config::GetKey(L"CutsceneSkip", L"Key", VK_SPACE);
+                logger::Info("CutsceneTest: pressing the skip key {:#x} at {:.1f} s", key, c.time);
+                Press(key, now);
+            } else if (m == Mode::Prompt && ((g_presses == 0 && c.time >= kPromptAt) ||
+                                             (g_presses == 1 && !g_down && now - g_t >= kPromptGap))) {
+                logger::Info("CutsceneTest: pressing Enter ({} of 2) at {:.1f} s", g_presses + 1, c.time);
+                Press(VK_RETURN, now);
+            } else if (m == Mode::Request && g_presses == 0 && c.time >= kKeyAt) {
+                ++g_presses;
+                g_t = now;
+                logger::Info("CutsceneTest: requesting the skip at {:.1f} s", c.time);
+                cs::RequestSkip();
+            }
+            if (g_presses > 0 && !g_down && now - g_t > 3.0 && (m != Mode::Prompt || g_presses >= 2)) {
+                logger::Info("CutsceneTest: scene {} not skipped 3 s after the last press", g_name);
+                Verdict();
+            }
+            return;
+        }
+        case Step::After:
+            if (g_stopped && !g_cameraBack && now - g_stopAt > 0.2 && !fixes::camera::ScriptedCameraActive())
+                g_cameraBack = true;
+            if ((g_stopped && g_cameraBack && (g_moduleSeen || now - g_stopAt > 2.0)) || now - g_t > kAfter) Verdict();
+            return;
+        case Step::Done:
+            return;
+    }
+}
+}  // namespace
+
+void Install(const std::wstring& gameDir) {
+    std::wstring flag = gameDir + L"DS2Fix_cutscenetest";
+    if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    char buf[64]{};
+    if (FILE* f = _wfopen(flag.c_str(), L"rb")) {
+        size_t n = std::fread(buf, 1, sizeof buf - 1, f);
+        buf[n] = 0;
+        std::fclose(f);
+    }
+    DeleteFileW(flag.c_str());
+    if (const char* s = std::strstr(buf, "scenes=")) {
+        int n = std::atoi(s + 7);
+        if (n >= 1 && n <= 3) g_scenes = n;
+    }
+    cs::SetListener(&OnEvent);
+    fixes::framelimiter::AddTickListener(&OnTick);
+    logger::Info("CutsceneTest: probe on, {} scenes (skip key, then the game's skip prompt)", g_scenes);
+}
+}  // namespace cutscenetest

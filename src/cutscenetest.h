@@ -1,0 +1,23 @@
+#pragma once
+// Probe for the in-game scene skip ([CutsceneSkip]; one section of a combined test session). Inactive unless the flag
+// file DS2Fix_cutscenetest is in the game folder at launch: then it deletes the flag file, waits for in-engine scenes
+// the game gives no skip for (any main DSCinematic without the Skippable flag, e.g. a camera pan to a door) and skips
+// them itself, logging "CutsceneTest:" lines:
+//   scene 1: presses the skip key ([CutsceneSkip] Key) 1.2 s into the scene, as a player would;
+//   scene 2: presses Enter twice (2.4 s and 3.0 s in): the game's own skip prompt ("Skip" after the first press,
+//            confirmed by the second), which DS2Fix switches on for these scenes;
+// and for each: the fast-forward ran to the scene's end (timed script events fired on the way), the instance stopped,
+// the level script's CinematicModule was told a normal finish (onCinematicComplete, not onSkipped) and the camera went
+// back to gameplay. A scene too short for its press (it ends first) is noted and the next one is used. After the last
+// scene: "CutsceneTest: RESULT PASS|FAIL ...".
+// Needs: a scene to be triggered while the probe runs (it waits as long as it takes; the user's save is in a Kingdom
+// of the Dead dungeon, Z2_MD2, whose rooms have many: e.g. the chain elevator in room 3, Z2_MD2_Rm03_Elevator_Lift_Cine
+// 11 s, or the room 2 wall, the room 5 bridge, the room 7 general reveal), [CutsceneSkip] Enabled = 1 and the game
+// window in the foreground. Flag file content "scenes=<n>" sets the number of scenes (1-3, default 2; scene 3 uses
+// the internal skip request, no key).
+#include <string>
+
+namespace cutscenetest {
+// After cutsceneskip. Zero cost without the flag file.
+void Install(const std::wstring& gameDir);
+}  // namespace cutscenetest
