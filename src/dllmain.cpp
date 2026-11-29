@@ -18,6 +18,7 @@
 #include "fixes/background.h"
 #include "fixes/borderless.h"
 #include "fixes/camera.h"
+#include "fixes/keymove.h"
 #include "fixes/cheats.h"
 #include "fixes/foundry.h"
 #include "fixes/damagenumbers.h"
@@ -71,6 +72,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::gearscroll::Install();
     fixes::menuscroll::Install(g_dir);
     fixes::keybinds::Install();
+    fixes::keymove::Install();
     fixes::navbar::Install(g_dir);  // after keybinds: reads its input map
     fixes::lightfade::Install();
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
