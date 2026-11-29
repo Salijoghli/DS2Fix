@@ -1014,6 +1014,77 @@ inline constexpr PatchSpec kSacrificeDescCall{
 inline constexpr PatchSpec kCanFeed{
     "sacrifice.canFeed", "40 53 48 83 EC 20 48 8B D9 48 85 C9 74 20 48 8B 01 FF 50 08 48 8B 15 ?? ?? ?? ?? 4C 8B 00 48 8B C8 41 FF 50 20", 0, 0x59FF40, 0};
 
+// ---- Sound (src/fixes/audio.cpp). The game's sound engine is Audiokinetic Wwise (2013/2014 era), statically linked;
+// the exe exports the AK:: API by name (AK::SoundEngine::PostEvent, ::Init, ::SetMaxNumVoicesLimit, AK::MemoryMgr::...),
+// which is where the addresses below come from. Game side: the Wwise sound manager (vtable 0x1415E0240, init 0x140784164)
+// posts every sound event by name through its game-object wrapper (0x14078B6CC) -> AK::SoundEngine::PostEvent(const
+// char*, ...) (0x140DA6880).
+//
+// Wwise init (0x140784164 at 0x140784606): AkInitSettings.uDefaultPoolSize (+0x10) is read from the int behind the
+// pointer at the first `mov rcx,[rip+X]` (config var Audio/WW_DEFAULT_POOL_SIZE, 0x141C0A860 = 8 MB) and
+// AkPlatformInitSettings.uLEngineDefaultPoolSize (+0x2C) from the one at +0x2A (Audio/WW_LOWER_ENGINE_POOL_SIZE,
+// 0x141C0A85C = 8 MB); Wwise's own defaults are 16 MB each. Not hooked: the ints are raised before the game starts.
+inline constexpr PatchSpec kAudioPoolSizes{
+    "audio.poolSizes",
+    "48 8B 0D ?? ?? ?? ?? 8B 11 89 54 24 70 C7 44 24 68 10 00 00 00 C7 44 24 6C 80 00 00 00 89 5C 24 7C 48 8D 4D B0 E8 ?? "
+    "?? ?? ?? 48 8B 05 ?? ?? ?? ?? 8B 08 89 4D DC",
+    0, 0x784606, 0};
+inline constexpr int kAudioLowerPoolLoad = 0x2A;  // offset of the second `mov rax,[rip+X]` in kAudioPoolSizes
+// The sound manager's PostEvent wrapper (0x14078B6CC), right after its call to AK::SoundEngine::PostEvent(const char*):
+// eax = playing ID (0 = the event did not start: not in a loaded bank, or Wwise out of memory), r14 = the event's Name
+// handle, r15 = Wwise game object ID. Mid hook (count, log failures).
+inline constexpr PatchSpec kAudioPostEventDone{
+    "audio.postEventDone",
+    "48 89 5C 24 20 4C 8B CD 44 8B C6 49 8B D7 E8 ?? ?? ?? ?? 8B F8 85 C0 74 5E 48 85 DB 74 59", 0x13, 0x78B797, 0};
+// AK::MemoryMgr::GetPoolStats(AkMemPoolId, PoolStats*) (0x140D80CE0, exported). In this build it fills only uReserved
+// (pool +0x68) and uUsed (+0x64). `cmp ecx,[rip+X]` at +6 = the pool table size (WW_MAXPOOLS, 15); `add rdi,[rip+X]`
+// at +0x26 = the pool table (0x70 bytes per pool). Not called (it enters the pool's lock, which an unused pool entry
+// never initialised): DS2Fix reads the two fields itself. Not hooked.
+inline constexpr PatchSpec kAkGetPoolStats{
+    "audio.akGetPoolStats",
+    "40 56 48 83 EC 20 3B 0D ?? ?? ?? ?? 48 8B F2 7D 59 85 C9 78 55 48 63 C1 48 89 5C 24 30 48 89 7C 24 38 48 6B F8 70",
+    0, 0xD80CE0, 0};
+// AK::SoundEngine::SetMaxNumVoicesLimit(AkUInt16) (0x140DA95F0, exported): the global limit of playing (non-virtual)
+// voices. Stored at the u16 behind `mov [rip+X],cx` at +0x1E (0x141BF40F0, 256 before Init.bnk loads) with a priority
+// level behind `cmp dword [rip+X],0` at +0xB (0x141BF40D4: 3 = Wwise default, 2 = set by Init.bnk's project settings,
+// 0 = set by this call; a lower level wins). The game never calls it, so the limit is the Wwise project's. Called.
+inline constexpr PatchSpec kAkSetMaxVoices{
+    "audio.akSetMaxVoices",
+    "66 85 C9 75 06 B8 1F 00 00 00 C3 83 3D ?? ?? ?? ?? 00 7C 11 C7 05 ?? ?? ?? ?? 00 00 00 00 66 89 0D ?? ?? ?? ?? B8 01 00 "
+    "00 00 C3",
+    0, 0xDA95F0, 0};
+inline constexpr int kAkPoolCountCmp = 0x06, kAkPoolTableLoad = 0x26, kAkPoolStride = 0x70, kAkPoolUsed = 0x64,
+                     kAkPoolReserved = 0x68;
+inline constexpr int kAkVoiceLimitLevelCmp = 0x0B, kAkVoiceLimitStore = 0x1E;
+// Wwise's voice limiter, when a voice starts (0x140DB9110): eax = [rip+A] (+0xC, voices) - [rip+B] (+0x1F, voices
+// already on their way out) + 1, compared with the limit (+0x12, movzx r15d,word [rip+X]); above it, the block at
+// +0x33 stops the lowest-priority voices to make room. Mid hook at that block (counts voices culled by the limit).
+inline constexpr PatchSpec kAkVoiceStartCull{
+    "audio.akVoiceStartCull",
+    "4C 8B DC 41 57 48 81 EC 80 00 00 00 8B 05 ?? ?? ?? ?? 44 0F B7 3D ?? ?? ?? ?? 0F 29 7C 24 50 2B 05 ?? ?? ?? ?? 0F 28 "
+    "F8 FF C0 41 3B C7 0F 86 ?? ?? ?? ?? 8B 05",
+    0x33, 0xDB9143, 0};
+inline constexpr int kAkVoiceCountLoad = -0x27, kAkVoiceLeavingSub = -0x14;  // from kAkVoiceStartCull's hook
+// The same check after a voice ended / changed priority (0x140DB7760); its culling block at +0x3D. Mid hook (counts).
+inline constexpr PatchSpec kAkVoiceCheckCull{
+    "audio.akVoiceCheckCull",
+    "4C 8B DC 48 81 EC 88 00 00 00 8B 15 ?? ?? ?? ?? FF CA 89 15 ?? ?? ?? ?? 84 C9 0F 84 ?? ?? ?? ?? 8B 05 ?? ?? ?? ?? 4D "
+    "89 7B E8 44 0F B7 3D ?? ?? ?? ?? 2B C2 41 3B C7 0F 86 ?? ?? ?? ?? 8B 05",
+    0x3D, 0xDB779D, 0};
+// SoundComponent::playSoundId(component, int soundId, bool) (0x1403F5DC0): plays the actor's sound desc with that ID
+// (the actor's sound list, 0x1407CAD7C) -> the desc's sound node -> PostEvent; returns the playing handle or -1 (no
+// sound component / no such ID). Animation SoundTriggers (vtable 0x14148BD50, fire at +0x88 = 0x1403449B4: sound ID
+// trigger+0x20) end here, as do two other trigger kinds (0x140344F29, 0x140348BB0). Inline hook, roll probe only.
+inline constexpr PatchSpec kSoundPlayId{
+    "audio.soundPlayId",
+    "40 55 56 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 58 41 8A E8 8B F2 48 8B F9 48 8B 41 18 48 85 C0 74 06 4C "
+    "8B 48 18 EB 03 45 33 C9",
+    0, 0x3F5DC0, 0};
+// The window suspend (kFocusSuspend) calls the sound manager getter (0x140783944) at +0x54; the getter's
+// `mov rax,[rip+X]` at +0xD holds the sound manager. Its four sound categories have a flags word each at
+// +0xE4C + i*0x10 (bit 1 = paused; vtable +0xE0 = pause(bool) sets / clears it in all four).
+inline constexpr int kFocusSuspendSoundMgrCall = 0x54, kSoundMgrGetterLoad = 0x0D, kSoundMgrCategoryFlags = 0xE4C;
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
@@ -1039,5 +1110,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone,
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr,
-                                 kItemCreateVisual, kItemLoadRequest, kItemSetShowState};
+                                 kItemCreateVisual, kItemLoadRequest, kItemSetShowState,
+                                 kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId};
 }  // namespace patches
