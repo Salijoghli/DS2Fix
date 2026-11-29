@@ -4,6 +4,7 @@
 #include "config.h"
 #include "crashlog.h"
 #include "d3d9hook.h"
+#include "arenatest.h"
 #include "bgtest.h"
 #include "combotest.h"
 #include "cheattest.h"
@@ -85,6 +86,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     combotest::Install(g_dir);  // key combo modifier test; nothing without the flag file
     jumptest::Install(g_dir);   // aerial attack camera test; nothing without the flag file
     cheattest::Install(g_dir);  // cheats test; nothing without the flag file
+    arenatest::Install(g_dir);  // arena stuck-enemy test; nothing without the flag file
     return 0;
 }
 

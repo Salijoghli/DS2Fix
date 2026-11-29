@@ -89,6 +89,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Stuck enemies block arena fights (vanilla): a construct got stuck outside the arena wall over the lava
   (Forge Lands), so the gate never opened. Fix: always-on, the mod brings back (teleports onto the walkable area near the arena) an enemy that has
   been out of reach for a while during a locked fight; never kills it (user, 2026-11-29) (no "kill enemies near you" cheat: user doesn't want it, 2026-11-29). Cheats were off; not caused by DS2Fix. (2026-11-28)
+  Implemented (src/fixes/arena.cpp, branch work/arena-stuck): watches the SpawnMonsterEventModule alive lists;
+  needs the in-game check (flag file DS2Fix_arenatest next to an arena fight, see src/arenatest.h). (2026-11-29)
 - [ ] Floating props (vanilla bug): upside-down car hovering above the street in the rainy city area. Needs the prop
   found in level data and lowered; collect more cases first. (2026-11-28)
 
