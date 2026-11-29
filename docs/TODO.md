@@ -44,7 +44,10 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Controller test (gear buttons, menu scrolling, XInput, Steam Input in background); afterwards remove the
   controller gear-button settings. (2026-11-28)
 - [ ] Per-modifier Instant / Wait setting when a modifier is also bound to an action (e.g. Alt = roll plus Alt
-  combos). Waiting for the user's go-ahead. Combos stay Shift / Ctrl / Alt only. (2026-11-28)
+  combos). Combos stay Shift / Ctrl / Alt only. (2026-11-28)
+  Built on work/keycombos-wait (2026-11-29): [KeyCombos] ShiftAction / CtrlAction / AltAction (Wait default = the
+  behaviour so far, Instant) and WaitHoldMs, Controls > Key combos; logic in src/keycombologic.h (unit tested).
+  Waiting for the in-game check: DS2Fix_combotest flag file (see src/combotest.h), any gameplay spot.
 - [ ] Turned-in awareness for Lost Relics (Ostegoth) and Stonebites (Blackroot) collect buttons. Nice to have.
 - [ ] No "untested" rows in the README; clean run from the release zip, ideally on the friend's PC.
 

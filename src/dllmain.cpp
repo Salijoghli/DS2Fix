@@ -5,6 +5,7 @@
 #include "crashlog.h"
 #include "d3d9hook.h"
 #include "bgtest.h"
+#include "combotest.h"
 #include "gfxtest.h"
 #include "horsetest.h"
 #include "input.h"
@@ -75,6 +76,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     gfxtest::Install(g_dir);  // after postfx: its capture must see the film grain; nothing without the flag file
     bgtest::Install(g_dir);   // background-running test probe; nothing without the flag file
     horsetest::Install(g_dir);  // horse / Redemption test; nothing without the flag file
+    combotest::Install(g_dir);  // key combo modifier test; nothing without the flag file
     return 0;
 }
 
