@@ -1,5 +1,6 @@
 #pragma once
 // Modifier key combos (Shift+1, Ctrl+Q, Alt+E) for the Key Bindings screen. See keycombos.cpp.
+#include <cstdint>
 #include <string>
 
 namespace fixes::keycombos {
@@ -24,4 +25,14 @@ int PromptSpare();
 // True while the Key Bindings prompt waits for a key (from requestKeyRemapping until the game answers it). Nothing
 // may send keys then: the prompt would take them (menuscroll's W / S -> arrow presses).
 bool PromptOpen();
+// Wait: how long a modifier is held back at most when no combo key comes (WaitHoldMs).
+uint32_t HoldMs();
+
+// Combo test (combotest.cpp). TestBegin: a temporary combo mod + vk (mod 1 Shift, 2 Ctrl, 3 Alt) that is never saved
+// (or the player's own, if they have that combo), the modifier counted as bound to an action, and every modifier
+// decision logged. Returns the combo's spare key (VK), 0 if no spare key is free. TestMode: the mode for every
+// modifier, -1 = the player's settings, 0 Instant, 1 Wait. TestEnd undoes all of it.
+int TestBegin(int mod, int vk);
+void TestMode(int mode);
+void TestEnd();
 }  // namespace fixes::keycombos
