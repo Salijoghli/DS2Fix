@@ -31,6 +31,8 @@
 //   The Names for the override visuals are made with the game's Name constructor (registers the string with the
 //   game's name table) and kept for the session; their hashes are checked against gearlist::NameHash.
 //
+// Order: after itemhelp::Install (its Name -> string is shared here).
+//
 // Limits: armor only (weapons attach their own visual object to a bone and keep using it for stowing and trails, so a
 // swap there would need much more); the real piece's HideMergeSlot (hiding another slot's mesh) stays the real
 // piece's; the override is never saved (the save keeps the real items).
@@ -49,6 +51,7 @@
 #include "appearancelist.h"
 #include "config.h"
 #include "fixes/framelimiter.h"
+#include "fixes/itemhelp.h"
 #include "gearlist.h"
 #include "log.h"
 #include "memory.h"
@@ -630,7 +633,6 @@ void Install() {
     uintptr_t create = memory::Resolve(patches::kItemCreateVisual);
     uintptr_t request = memory::Resolve(patches::kItemLoadRequest);
     uintptr_t find = memory::Resolve(patches::kInventoryFind);
-    uintptr_t entry = memory::Resolve(patches::kItemListEntry);
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
     g_localize = reinterpret_cast<Localize_t>(memory::Resolve(patches::kLocalize));
     if (create) {
@@ -644,10 +646,28 @@ void Install() {
         g_nameCtor = reinterpret_cast<NameCtor_t>(call(find + 0x4A));
         g_nameDtor = reinterpret_cast<NameDtor_t>(call(find + 0xB9));
     }
-    if (entry) g_cstr = reinterpret_cast<CStr_t>(call(entry + patches::kItemListEntryCStrCall));
-    if (!create || !request || !g_getDesc || !g_visualMgr || !g_assetLookup || !g_getPlayer || !g_getInventory ||
-        !g_nameCtor || !g_nameDtor || !g_cstr) {
-        logger::Write("Appearance: game functions not found, armor appearance override NOT available");
+    // Name -> C string: itemhelp's (it hooks the item list builder kItemListEntry was found in, so that pattern no
+    // longer matches here). Only used for log and menu text; without it names show as "?".
+    g_cstr = &itemhelp::NameString;
+    struct Need {
+        const char* what;
+        bool ok;
+    } const need[] = {
+        {"createVisual (appearance.createVisual)", create != 0},
+        {"stream request builder (appearance.loadRequest)", request != 0},
+        {"getDesc (call in createVisual)", g_getDesc != nullptr},
+        {"visual manager (call in createVisual)", g_visualMgr != nullptr},
+        {"asset lookup (call in createVisualByName)", g_assetLookup != nullptr},
+        {"getPlayer (cheats.getPlayer)", g_getPlayer != nullptr},
+        {"getInventory (cheats.inventoryFind +7)", g_getInventory != nullptr},
+        {"Name constructor (cheats.inventoryFind +0x4A)", g_nameCtor != nullptr},
+        {"Name destructor (cheats.inventoryFind +0xB9)", g_nameDtor != nullptr},
+    };
+    std::string missing;
+    for (auto& n : need)
+        if (!n.ok) missing += std::string(missing.empty() ? "" : ", ") + n.what;
+    if (!missing.empty()) {
+        logger::Info("Appearance: not found: {}; armor appearance override NOT available", missing);
         return;
     }
     g_createVisual = create;
