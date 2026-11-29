@@ -8,4 +8,10 @@ bool IsOpen();  // the full-screen world map is showing
 bool ViewCenter(float& x, float& y);
 // A click glide or a double-click fast travel is under way (for tests).
 bool ClickMoving();
+// The map screen movie (ChronicleMenu_Quest root), null when none is open. Game thread.
+void* MapMovie();
+// The full map's visible world rect last frame (min x, min y, max x, max y; y up on screen), false if none.
+bool ViewRect(float out[4]);
+// Glides the view center to world (x, y) as a click on the map does (for tests).
+void GlideTo(float x, float y);
 }

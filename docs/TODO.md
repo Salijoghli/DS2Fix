@@ -88,6 +88,18 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   chests, Boatman coins as map icons (game icon art, tinted), toggle per type, collected ones hidden or dimmed, legend
   rows, optional minimap within range. Positions from worlds.bin level data (table), collected state from the pickup
   scripts' flags / quest counters; dungeon local maps too.
+  Design update (user, 2026-11-30): a dungeon's collectibles are grouped on the overworld map (hover the dungeon:
+  found / total per type); inside the dungeon its map shows them individually; open-world ones individually on the
+  world map; icons = the items' own inventory icons; minimap dropped.
+  Built on work/collectibles (2026-11-30): tools/collectibles.py reads worlds.bin (BOD format notes in the script)
+  into src/fixes/collectibles_list.h: 40 pages, 30 relics, 69 Stonebites (34 blue placed; the quest wants 35),
+  4 gnomes, 343 chests, 100 coins, each with map region + floor (from map triggers / traversal waypoints) and its
+  save key. src/fixes/collectibles.cpp draws them with the game's MapTileIcon code (waypoint icon pass listener) on
+  the map region shown, reads found state live from the save values the pickups' scripts set (PageGrabbed,
+  RelicGrabbed, HitFlag, Grabbed, gotGrabbed, chests Triggered) in the player data, hover panel under the location
+  name for dungeon groups, legend rows bottom left. [Collectibles] Pages/Relics/Stonebites/Gnomes/Chests/Coins,
+  Collected = Dim|Hide|Show. In-game check: DS2Fix_collecttest flag file (see src/collecttest.h). Unverified in
+  game: icon textures loading, floor guesses, panel / legend placement.
 - [ ] HUD layout presets (user, 2026-11-29): a Preset row for the HUD layout like the graphics presets: Original
   (game layout) plus a few ready layouts (e.g. Compact: smaller and closer to the edges; Centered for ultrawide;
   Large for TV / readability), and Custom as soon as the player moves or scales a part. Presets set

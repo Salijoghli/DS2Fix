@@ -26,6 +26,7 @@
 #include "cursortest.h"
 #include "soundtest.h"
 #include "backuptest.h"
+#include "collecttest.h"
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
@@ -33,6 +34,7 @@
 #include "fixes/appearancemenu.h"
 #include "fixes/arena.h"
 #include "fixes/bloodless.h"
+#include "fixes/collectibles.h"
 #include "fixes/randomizer.h"
 #include "fixes/background.h"
 #include "fixes/borderless.h"
@@ -108,6 +110,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     menu::native::Install(g_dir);
     fixes::postfx::Install();
     fixes::cheats::Install();
+    fixes::collectibles::Install();  // after waypoint, worldmap and cheats (player data)
     fixes::foundry::Install();
     fixes::arena::Install();
     fixes::bloodless::Install();  // before itemhelp: resolves the item list entry pattern before that is hooked
@@ -142,6 +145,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     soundtest::Install(g_dir);  // roll sound check; nothing without the flag file
     hudtest::Install(g_dir);    // HUD layout preset check; nothing without the flag file
     backuptest::Install(g_dir);  // save backup check; nothing without the flag file
+    collecttest::Install(g_dir);  // collectibles on the map check; nothing without the flag file
     return 0;
 }
 

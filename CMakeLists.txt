@@ -55,6 +55,7 @@ add_library(DS2Fix SHARED
     src/crashlog.cpp
     src/fixes/worldmap.cpp
     src/fixes/waypoint.cpp
+    src/fixes/collectibles.cpp
     src/fixes/damagenumbers.cpp
     src/fixes/uimemory.cpp
     src/fixes/framelimiter.cpp
@@ -116,6 +117,7 @@ add_library(DS2Fix SHARED
     src/soundtest.cpp
     src/hudtest.cpp
     src/backuptest.cpp
+    src/collecttest.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")

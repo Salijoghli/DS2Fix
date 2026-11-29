@@ -14,4 +14,17 @@ bool Get(void*& map, float& x, float& y);
 // The chosen colour: its index (changes when the setting does) and the tint multiplied onto the gold quest marker.
 int TintIndex();
 void TintRgb(float rgb[3]);
+
+// ---- Map icons for other modules (collectibles.cpp), drawn by the game's own map icon code like the waypoint.
+// Called on the full map (not the minimap) right after the game drew its icons, with the map object (DSMapManager),
+// the floor shown and the frame time. Draw with DrawIcon from there.
+using IconPassListener = void (*)(void* map, int level, float dt);
+void AddIconPassListener(IconPassListener fn);
+// A MapTileIcon showing `texture` from texture package `package` (e.g. "ui_icons_small", "ui_hudicon_gem"), `size`
+// pixels square; one reference is kept for the session. Null if it couldn't be created. IconLoaded: its texture
+// loaded (a quad needs it).
+void* CreateIcon(const char* package, const char* texture, float size);
+bool IconLoaded(void* icon);
+// Draws `icon` at world (x, y) on floor `level`, colour rgba (multiplies the texture). Only from a listener.
+bool DrawIcon(void* icon, void* map, float x, float y, int level, const float rgba[4], float dt);
 }  // namespace fixes::waypoint
