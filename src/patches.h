@@ -349,6 +349,18 @@ inline constexpr PatchSpec kGearFind{
     "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 30 83 64 24 20 00 45 8B F1", 0,
     0x71596C, 0};
 
+// GhostHookConditional evaluate (0x1403621EC), the move-state condition "Deathgrip target available": finds the
+// player's Deathgrip gear (call at +0x65, (player, false) -> gear or null) and, when the condition wants a target,
+// tests the gear's target record type (cmp dword [rsi+X], 0 at +0x83, X at +0x85) and target-valid flag
+// (cmp byte [rsi+Y], 0 at +0x8C, Y at +0x8E). Read by the gear wheel (not hooked).
+inline constexpr PatchSpec kGhostHookConditional{
+    "gear.ghostHookConditional",
+    "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 89 74 24 50 48 8B F9 C6 41 10 00 48 8B 41 18 48 8B "
+    "58 30 48 85 DB 74 1E 48 8B 03 48 8B CB FF 50 08 4C 8B 00 48 8B 15 ?? ?? ?? ?? 48 8B C8 41 FF 50 20 84 C0 75 02 33 "
+    "DB 48 89 5C 24 40 48 85 DB 74 04 F0 FF 43 08 48 85 DB 74 39 33 D2 48 8B CB E8 ?? ?? ?? ?? 48 8B F0 48 85 C0 74 27 "
+    "8A 57 30 48 8B C8 E8 ?? ?? ?? ?? 80 7F 31 00 74 12 83 BE ?? ?? ?? ?? 00 74 0D 80 BE ?? ?? ?? ?? 00",
+    0, 0x3621EC, 0};
+
 // Class isA by name (0x1400AA134): (class, const Name*) -> walks the class chain (name = class vtbl+0x10 call,
 // parent at +0x10) comparing each class name's 8-byte hash with the Name's. The radial menu's gear lookup uses the
 // same test (by class object) to fill its gear slots; the gear wheel calls it with the radial's class names.
@@ -1003,7 +1015,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kHudUpdate, kUiManagerRef,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
-                                 kGearFind,       kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding,
+                                 kGearFind,       kGhostHookConditional, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding,
                                  kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
