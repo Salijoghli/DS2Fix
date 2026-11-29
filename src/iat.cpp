@@ -5,7 +5,8 @@
 #include <cstring>
 
 namespace iat {
-void* Hook(const char* dll, const char* function, void* replacement, unsigned ordinal) {
+namespace {
+ULONG_PTR* FindSlot(const char* dll, const char* function, unsigned ordinal) {
     auto base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
     auto dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
     auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
@@ -24,14 +25,26 @@ void* Hook(const char* dll, const char* function, void* replacement, unsigned or
                 if (std::strcmp(reinterpret_cast<const char*>(byName->Name), function) != 0) continue;
             }
 
-            void* original = reinterpret_cast<void*>(slots->u1.Function);
-            DWORD old;
-            VirtualProtect(&slots->u1.Function, sizeof(void*), PAGE_READWRITE, &old);
-            slots->u1.Function = reinterpret_cast<ULONG_PTR>(replacement);
-            VirtualProtect(&slots->u1.Function, sizeof(void*), old, &old);
-            return original;
+            return &slots->u1.Function;
         }
     }
     return nullptr;
+}
+}  // namespace
+
+void* Hook(const char* dll, const char* function, void* replacement, unsigned ordinal) {
+    ULONG_PTR* slot = FindSlot(dll, function, ordinal);
+    if (!slot) return nullptr;
+    void* original = reinterpret_cast<void*>(*slot);
+    DWORD old;
+    VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &old);
+    *slot = reinterpret_cast<ULONG_PTR>(replacement);
+    VirtualProtect(slot, sizeof(void*), old, &old);
+    return original;
+}
+
+void* Get(const char* dll, const char* function, unsigned ordinal) {
+    ULONG_PTR* slot = FindSlot(dll, function, ordinal);
+    return slot ? reinterpret_cast<void*>(*slot) : nullptr;
 }
 }  // namespace iat
