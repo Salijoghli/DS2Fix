@@ -95,6 +95,8 @@ void* g_attrVtbl = nullptr;
 
 SafetyHookInline g_feedHook;
 SafetyHookInline g_detailsHook;
+SafetyHookInline g_canFeedHook;
+uintptr_t g_canFeedFn = 0;
 
 bool g_enabled = true;
 int g_chance = sl::kDefaultChance;
@@ -612,6 +614,45 @@ uintptr_t LeaRaxTarget(uintptr_t site) {
 }
 }  // namespace
 
+// ---- Sacrifice list: legendary weapons -------------------------------------------------------------------------------
+// canFeed (patches::kCanFeed) refuses rarity 4, i.e. every legendary weapon, so the special ability weapons never
+// reach the sacrifice list or the sacrifice action. With [Sacrifice] on, a non-possessed item that has a special
+// ability that can carry over is checked once more with its rarity override (item+0x308, read by the rarity getter
+// before the description's) set to 3 for the call, so every other check of the game's (equippable item, excluded
+// classes) still applies; the list's own checks (not equipped, not the possessed weapon itself) are untouched.
+constexpr int kRarityOverride = 0x308;
+using CanFeed_t = bool(__fastcall*)(void*);
+int g_canFeedLogs = 0;
+
+bool CanFeedAsRarity3Raw(void* item) {
+    int& rarity = At<int>(item, kRarityOverride);
+    int old = rarity;
+    rarity = 3;
+    bool r = false;
+    __try {
+        r = g_canFeedHook.call<bool>(item);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        r = false;
+    }
+    rarity = old;
+    return r;
+}
+
+bool __fastcall CanFeedDetour(void* item) {
+    bool r = g_canFeedHook.call<bool>(item);
+    if (r || !g_enabled || !item || IsPossessedRaw(item)) return r;
+    bool carry = false;
+    for (auto& a : ReadAbilities(item)) carry = carry || a.transferable;
+    if (!carry) return false;
+    bool ok = CanFeedAsRarity3Raw(item);
+    if (ok && g_canFeedLogs < 20) {
+        ++g_canFeedLogs;
+        logger::Info("Sacrifice: {} offered for sacrifice (special ability weapon; the game leaves legendaries out)",
+                     ClassName(item));
+    }
+    return ok;
+}
+
 // ---- Public -----------------------------------------------------------------------------------------------------------
 void Reload() {
     g_enabled = config::GetBool(L"Sacrifice", L"Enabled", true);
@@ -632,6 +673,15 @@ void OnItemDetails(const void* item) {
 }
 
 bool IsPossessed(void* item) { return Ready() && IsPossessedRaw(item); }
+
+bool CanFeed(void* item) {
+    if (!g_canFeedFn || !item) return false;
+    __try {
+        return reinterpret_cast<CanFeed_t>(g_canFeedFn)(item);  // through the hook, as the game calls it
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 std::vector<Ability> Abilities(void* item) { return Ready() ? ReadAbilities(item) : std::vector<Ability>{}; }
 int ModifierCount(void* item) { return ReadIntRaw(item, kItemMods + 8); }
 int AttributeCount(void* modifier) { return ReadIntRaw(modifier, kModAttrs + 8); }
@@ -719,12 +769,15 @@ void Install() {
         g_feedHook = safetyhook::create_inline(reinterpret_cast<void*>(feed), reinterpret_cast<void*>(&FeedDetour));
     if (uintptr_t det = memory::Resolve(patches::kFeedItemDetails))
         g_detailsHook = safetyhook::create_inline(reinterpret_cast<void*>(det), reinterpret_cast<void*>(&FeedDetailsDetour));
+    if ((g_canFeedFn = memory::Resolve(patches::kCanFeed)))
+        g_canFeedHook = safetyhook::create_inline(reinterpret_cast<void*>(g_canFeedFn), reinterpret_cast<void*>(&CanFeedDetour));
     if (g_detailsHook) {
         framelimiter::AddTickListener(OnTick);
         hud::AddDrawListener(OnDraw);
     }
-    logger::Info("Sacrifice: installed (carry-over {}, panel note {}); {} at {}% chance, cap {} special abilities",
-                 g_feedHook ? "on" : "NOT hooked", g_detailsHook ? "on" : "off", g_enabled ? "enabled" : "disabled",
+    logger::Info("Sacrifice: installed (carry-over {}, panel note {}, legendaries in the sacrifice list {}); {} at {}% "
+                 "chance, cap {} special abilities",
+                 g_feedHook ? "on" : "NOT hooked", g_detailsHook ? "on" : "off", g_canFeedHook ? "on" : "NOT hooked", g_enabled ? "enabled" : "disabled",
                  g_chance, sl::kMaxAbilities);
 }
 }  // namespace fixes::sacrifice
