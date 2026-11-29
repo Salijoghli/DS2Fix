@@ -15,6 +15,7 @@
 #include <cstring>
 #include <string>
 
+#include "fixes/appearancemenu.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/inventory.h"
@@ -204,6 +205,7 @@ int RemoveCopies(const Info& t, void** added, int& nAdded) {
 constexpr const char* kInv = "_root.m_PageMC.m_ItemSelection.m_Inventory";
 constexpr const char* kGrid = "_root.m_PageMC.m_ItemSelection.m_Inventory.m_InventoryList";
 constexpr const char* kBar = "_root.m_PageMC.m_ItemSelection.m_Inventory.m_InventoryScrollIndicator";
+constexpr const char* kTile = "_root.m_PageMC.m_ItemSelection.m_Inventory.m_InventoryListRenderer";  // + 1..21
 constexpr const char* kBags[] = {"PrimaryWeapon", "SecondaryWeapon", "Shoulder", "BodyArmor",
                                  "Gauntlet",      "Boot",            "Talisman"};
 constexpr double kUiWait = 180.0;  // seconds to wait for the inventory to be opened
@@ -218,7 +220,7 @@ bool g_coreOk = false;
 
 // UI part state
 Info g_info[kMaxContainers];
-int g_pick = -1, g_bag = -1;
+int g_pick = -1, g_tab = -1;  // the container shown, its index in the movie's category list
 void* g_inv = nullptr;
 void* g_added[kMaxAdd] = {};
 int g_nAdded = 0, g_len0 = 0, g_len1 = 0, g_page = 21, g_cols = 7, g_maxScroll = 0;
@@ -358,24 +360,45 @@ void RunUi() {
             if (now - g_t < 1.0) return;
             g_inv = Inventory();
             int n = g_inv ? ReadContainers(g_inv, g_info) : -1;
-            g_pick = g_bag = -1;
-            for (int i = 0; i < n; ++i)
-                for (int b = 0; b < 7; ++b)
-                    if (std::strcmp(g_info[i].name, kBags[b]) == 0 && g_info[i].first &&
-                        (g_pick < 0 || g_info[i].count > g_info[g_pick].count))
-                        g_pick = i, g_bag = b;
-            if (g_pick < 0) return FinishAll("SKIP", "no gear category with an item to copy");
-            // Category list: index 0 = overview, 1..8 = the menu's UIContainerDescs (the seven bags, quest items).
-            gfx::SetNumber(root, P(kInv, "m_SelectedCategoryIndex").c_str(), g_bag + 1);
-            gfx::SetNumber(root, P(kInv, "m_CategoryList.selectedIndex").c_str(), g_bag + 1);
-            gfx::Call(root, P(kInv, "onCategoryChange"));
-            logger::Info("InvTest: UI: showing category {} ({}, {} items)", g_bag + 1, kBags[g_bag],
+            g_pick = g_tab = -1;
+            // The tabs as the movie lists them (itemType per entry): the gear category is picked by name, never by
+            // a guessed position.
+            static char tabs[16][32];
+            int nTabs = fixes::appearancemenu::ReadCategories(tabs, 16);
+            std::string list;
+            for (int k = 0; k < nTabs; ++k) list += std::format("{}{} '{}'", k ? ", " : "", k, tabs[k]);
+            logger::Info("InvTest: UI: category tabs ({}): {}", nTabs, nTabs > 0 ? list : std::string("unreadable"));
+            if (nTabs <= 0) {
+                UiFail("the inventory's category list is unreadable");
+                return FinishAll("FAIL", "category list unreadable");
+            }
+            for (int i = 0; i < n; ++i) {
+                bool bag = false;
+                for (const char* b : kBags) bag |= std::strcmp(g_info[i].name, b) == 0;
+                if (!bag || !g_info[i].first || (g_pick >= 0 && g_info[i].count <= g_info[g_pick].count)) continue;
+                for (int k = 0; k < nTabs; ++k)
+                    if (_stricmp(tabs[k], g_info[i].name) == 0) {
+                        g_pick = i, g_tab = k;
+                        break;
+                    }
+            }
+            if (g_pick < 0) return FinishAll("SKIP", "no gear category with an item to copy among the tabs");
+            fixes::appearancemenu::ShowCategory(tabs[g_tab]);  // the movie selects the tab by its itemType
+            logger::Info("InvTest: UI: showing category '{}' (tab {}, {} items)", tabs[g_tab], g_tab,
                          g_info[g_pick].count);
             Go(Step::Category);
             return;
         }
         case Step::Category: {
             if (now - g_t < 0.5) return;
+            const char* shown = fixes::appearancemenu::LastCategoryRequest();
+            double tab = Num(root, P(kInv, "m_SelectedCategoryIndex"));
+            logger::Info("InvTest: UI: the movie asked for category '{}', tab {} selected", shown, tab);
+            if (_stricmp(shown, g_info[g_pick].name) != 0 || tab != g_tab) {
+                UiFail("the inventory shows another category than the one chosen");
+                return FinishAll("FAIL", std::format("shows '{}' (tab {}) instead of '{}' (tab {})", shown, tab,
+                                                     g_info[g_pick].name, g_tab).c_str());
+            }
             g_len0 = static_cast<int>(Num(root, P(kGrid, "dataProvider.length")));
             double rows = Num(root, P(kGrid, "totalRows")), cols = Num(root, P(kGrid, "totalColumns"));
             if (rows > 0 && cols > 0) g_page = static_cast<int>(rows * cols), g_cols = static_cast<int>(cols);
@@ -421,6 +444,16 @@ void RunUi() {
             logger::Info("InvTest: UI: last entry selected ({}), scroll position {} of {}, indicator position {} of {}",
                          sel, pos, g_maxScroll, barPos, barMax);
             if (sel != g_len1 - 1 || pos != g_maxScroll || g_maxScroll < 1) UiFail("did not scroll to the last entry");
+            // The last entry lies past slot 21 (one screen): it must be on one of the grid's tiles now.
+            int tile = -1;
+            for (int k = 1; k <= g_page && tile < 0; ++k)
+                if (Num(root, std::string(kTile) + std::to_string(k) + ".index") == g_len1 - 1) tile = k;
+            double tileVis = tile > 0 ? Num(root, std::string(kTile) + std::to_string(tile) + "._visible") : -1;
+            logger::Info("InvTest: UI: entry {} (past slot {}) on tile {} of {} (row {}), tile _visible {}", g_len1,
+                         g_page, tile, g_page, tile > 0 ? (tile - 1) / g_cols + 1 : -1, tileVis);
+            if (g_len1 <= g_page) UiFail("the last entry is not past one screen");
+            if (tile < 0 || tileVis != 1) UiFail("the entry past slot 21 is not shown on a tile");
+            else if ((tile - 1) / g_cols != g_page / g_cols - 1) UiFail("the entry past slot 21 is not on the last row");
             if (barMax != g_maxScroll || barPos != pos) UiFail("scroll indicator doesn't follow the list");
             gfx::Call(root, P(kGrid, "scrollWheel"), {gfx::Value::Number(1)});  // what the wheel calls: one row up
             Go(Step::Wheel);
@@ -450,7 +483,7 @@ void RunUi() {
             if (g_len0 <= g_page && bar != 0) UiFail("scroll indicator still shown with one screen of items");
             char why[200];
             std::snprintf(why, sizeof why, "%s list %d -> %d -> %d entries, %d per screen, scrolled to row %d",
-                          kBags[g_bag], g_len0, g_len1, len, g_page, g_maxScroll);
+                          g_info[g_pick].name, g_len0, g_len1, len, g_page, g_maxScroll);
             return FinishAll(g_uiOk ? "PASS" : "FAIL", why);
         }
         default:

@@ -6,10 +6,11 @@
 //      game's NumSlots, item count and the slots DS2Fix allows; then, in the gear category with the most items,
 //      fresh copies of its first item go in through Inventory::addItem until it is 2 past the game's NumSlots and
 //      come out again with Container::removeItem in the same frame (no autosave can catch them).
-//   2. Inventory (waits up to 180 s for the inventory to be opened; the game is paused there): shows the fullest
-//      gear category, adds copies until its list has 2 entries past one screen (3 x 7), refreshes the list and
-//      checks it grew by the copies, the scroll indicator is shown, selecting the last entry scrolls to the last
-//      row, the indicator follows, and one wheel step (the TileList's scrollWheel, what DS2Fix's wheel calls)
+//   2. Inventory (waits up to 180 s for the inventory to be opened; the game is paused there): reads the movie's
+//      category tabs (their itemType), shows the fullest gear category by that name (ShowItemInventory) and checks
+//      the movie asked the game for that category; adds copies until its list has 2 entries past one screen (3 x 7),
+//      refreshes the list and checks it grew by the copies, the scroll indicator is shown, selecting the last entry
+//      scrolls to the last row with that entry (past slot 21) on a tile of it, the indicator follows, and one wheel step (the TileList's scrollWheel, what DS2Fix's wheel calls)
 //      scrolls one row; then removes the copies, refreshes, and checks the list and item count are back and the
 //      indicator is hidden again. If the inventory closes during it, the copies are removed at once.
 //   3. "InvTest: RESULT PASS|FAIL|SKIP gameplay: ...; UI PASS|FAIL|SKIP: ...". The UI part is SKIP (and doesn't

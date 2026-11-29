@@ -83,6 +83,13 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   the log also tell the summon class names. Best also once on a save right before a Bloodless (summon kill -> quest
   counter +1, "... for the Bloodless quest").
 
+- [ ] Drenchfort missing push ball (web sweep, 2026-11-30): the exe puts two other fallen balls back by hand
+  (Z1_LD_Rm11, Z1_MD3_Rm15) but not the Drenchfort's. Fixed on work/known-bugs (src/fixes/rolleyball.cpp, inline hook
+  kRolleyballUpdate): the four Drenchfort balls go back onto their statues when below their room or > 6000 from it for
+  3 s. In-game check: flag file DS2Fix_balltest (optional "delay=<s> wait=<s>", see src/balltest.h) on a save in the
+  Drenchfort entrance room: expect "Rolleyball: Z1_MD2_Rm01_PushStatue was below its room ... put back" and
+  "BallTest: RESULT PASS".
+
 ## Before 1.0
 - [ ] Collectibles on the world map (user, 2026-11-29): Lost Relics, Stonebites, gnome statues, Book of the Dead pages,
   chests, Boatman coins as map icons (game icon art, tinted), toggle per type, collected ones hidden or dimmed, legend
@@ -188,13 +195,20 @@ Open bugs from the web sweep of 2026-11-30; details, sources and cause hypothese
 - [ ] Key bindings lost unless the game is left through its menu (#23): save options after a binding change.
 - [ ] Space jump from beams on a French layout (#29).
 - [ ] Frame-rate dependent climbing: vine walls (#32), climbing above ~140 FPS (#33), Ivory Citadel statue (#34).
-  Workaround `[FrameLimiter] MaxFps`; a real fix needs the climb state's dt use.
+  Workaround `[FrameLimiter] MaxFps`. Static pass 2026-11-30 found no culprit (PlayerClimb update 0x140609F84: only a
+  0.5-unit per-frame snap threshold with a dt-scaled 150 u/s follow). Next: run the probe DS2Fix_climbtest on a save
+  with Death on a climbable wall (optional "fps=60,144,240,0 step=<s> delay=<s>", see src/climbtest.h): it holds
+  Forward / Back per frame cap and logs climb speed, the climb update's dt and the snaps per cap, "ClimbTest: RESULT
+  PASS" if the speed is the same at every cap, FAIL with the speeds if not. Then fix the system the numbers point at
+  (dt clamp / accumulation for that state only, no forced cap).
 - [ ] Karn: stuck in chains in the Foundry (#37), soul stone not picked up in Heart of the Mountain (#38), won't
   talk about the carved stone (#39). Foundry construct wedged in a corner (#40).
-- [ ] Balls: Drenchfort entrance ball missing (#41, Z1_MD2_Rm01_PushStatue), Shadow Helm bridge (#42), Abyssal Forge
-  (#43): put the ball back to its placed position when it is lost. Needs saves that show it.
-- [ ] Belial DLC Ash Town doors stay locked after the snipers (#44): check whether the fight's enemies are spawned
-  (arena fix) or placed.
+- [ ] Balls stuck where the player can reach them: Shadow Helm bridge (#42), Abyssal Forge (#43). (Fallen
+  Drenchfort balls: fixed, see In progress.)
+- [ ] Belial DLC Ash Town doors stay locked (#44): checked 2026-11-30: Ash Town = DLC3_Rm07, every enemy the barriers
+  wait for is spawned by SpawnMonsterEventModules, so the arena fix covers stuck ones (its DS2Fix_arenatest check also
+  covers this). Open edge cases needing a repro save: wave 2's trigger enabled while Death stands in it; in DLC3_Rm05a
+  the opening legion staying on its ledge if its scripted leap fails (outside the arena fix's reach).
 - [ ] Phasewalker unusable at the first portal after Lilith (#48).
 - [ ] Crashes without a dump: Frostwyrm stagger and other Argul's Tomb crashes (#3, #4). A DS2Fix_crash.dmp from
   there would show the place.

@@ -65,6 +65,7 @@ struct AerialStats {
     Move moves[kMaxMoves];
     int moveCount = 0;
     unsigned movesDropped = 0;  // frames in move states past the first kMaxMoves
+    int current = -1;           // moves[] entry of the latest recorded frame (-1: none yet, or past kMaxMoves)
 };
 // Overrides [Camera] AerialFollow until the next Reload() (which reads the ini again).
 void SetAerialFollowForTest(bool follow);

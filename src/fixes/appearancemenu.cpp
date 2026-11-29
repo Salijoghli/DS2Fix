@@ -113,6 +113,7 @@ bool g_wasOpen = false;             // the inventory was in front at the last ti
 int g_catalogPicks = 0;
 std::atomic<DWORD> g_gameThread{0};
 char g_itemTypes[al::kSlotCount][32] = {};  // the movie's item type per slot, as seen in its requests
+char g_lastRequest[32] = {};                // the item type of the movie's last category request (any category)
 
 // ---- opening from the menus (game thread)
 enum class Open { Idle, Closing, KeyDown, WaitMenu };
@@ -575,6 +576,7 @@ bool OnExternal(void* root, const char* method, Value* args, unsigned n) {
     if (IsStr(args[0], "parent")) {
         if (IsStr(args[1], "updateInventoryItems") && n >= 5) {
             const char* type = args[4].Str();
+            std::snprintf(g_lastRequest, sizeof g_lastRequest, "%s", type ? type : "");
             int slot = SlotOfItemType(type);
             g_pendingSlot = slot;
             if (slot >= 0 && type && std::strcmp(g_itemTypes[slot], type) != 0) {
@@ -848,6 +850,37 @@ bool ShowSlot(int slot) {
     if (!root || slot < 0 || slot >= al::kSlotCount) return false;
     std::string type = g_itemTypes[slot][0] ? g_itemTypes[slot] : std::string(al::kSlots[slot].container);
     return gfx::Call(root, "_root.ShowItemInventory", {Value::String(type.c_str())});
+}
+
+int ReadCategories(char (*out)[32], int max) {
+    void* root = itemhelp::InventoryRoot();
+    if (!root) return -1;
+    Value arr;
+    int count = -1;
+    __try {
+        if (gfx::GetValue(root, DS2_INV ".m_CategoryListDataProvider", arr) && IsArray(arr)) {
+            unsigned n = ArraySize(arr);
+            count = 0;
+            for (unsigned i = 0; i < n && count < max; ++i) {
+                Value e;
+                out[count][0] = 0;
+                if (GetElement(arr, i, e)) MemberText(e, "itemType", out[count], sizeof out[count]);
+                Release(e);
+                ++count;
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        count = -1;
+    }
+    gfx::ReleaseValue(arr);
+    return count;
+}
+
+const char* LastCategoryRequest() { return g_lastRequest; }
+
+bool ShowCategory(const char* type) {
+    void* root = itemhelp::InventoryRoot();
+    return root && type && gfx::Call(root, "_root.ShowItemInventory", {Value::String(type)});
 }
 
 bool PickEntry(int index) {

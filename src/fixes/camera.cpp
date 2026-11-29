@@ -753,12 +753,15 @@ void RecordMove(uintptr_t ms, uintptr_t desc, uint16_t flags) {
     for (int i = 0; i < s.moveCount; ++i)
         if (s.moves[i].desc == key) {
             ++s.moves[i].frames;
+            s.current = i;
             return;
         }
     if (s.moveCount == AerialStats::kMaxMoves) {
         ++s.movesDropped;
+        s.current = -1;
         return;
     }
+    s.current = s.moveCount;
     auto& m = s.moves[s.moveCount++];
     m.desc = key;
     m.flags = flags;
