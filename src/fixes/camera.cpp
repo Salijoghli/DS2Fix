@@ -147,6 +147,7 @@ constexpr int kFreeStates = 4;
 uintptr_t g_stateVt = 0;    // vtable of the active state last classified
 bool g_stateRail = false;   // ... it is a rail camera (no offset)
 int g_stateName = -2;       // ... index in kStateNames, -1 = not in the list, -2 = none yet
+std::atomic<bool> g_focusState{false};  // the gameplay camera's state is the focus (lock-on) camera
 
 // "Applied" log lines, once per setting change.
 std::atomic<bool> g_logDist{false}, g_logWallDist{false}, g_logOffset{false}, g_logAim{false}, g_logShake{false},
@@ -400,6 +401,9 @@ bool RailCamera(uintptr_t world) {
                          g_stateRail ? " (rail camera: height/side offset eased out)" : "");
     }
     g_stateName = name;
+    g_focusState.store(name >= 0 && (std::string_view(kStateNames[name]) == "FocusCameraState" ||
+                                     std::string_view(kStateNames[name]) == "ForcedFocusCameraState"),
+                       std::memory_order_relaxed);
     return g_stateRail;
 }
 
@@ -922,6 +926,10 @@ void SetLive(const Live& v) {
     g_side.store(std::clamp(v.side, -kMaxSide, kMaxSide));
     g_aimStrength.store(std::clamp(v.aimStrength, 0.0f, 100.0f) / 100.0f);
     g_shake.store(std::clamp(v.shake, 0.0f, 100.0f) / 100.0f);
+}
+
+bool FocusCameraActive() {
+    return g_gameplayActive.load(std::memory_order_relaxed) && g_focusState.load(std::memory_order_relaxed);
 }
 
 bool GameplayCameraActive() {
