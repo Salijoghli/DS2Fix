@@ -114,7 +114,30 @@ std::atomic<uint64_t> g_frame{0};
 // 36 call sites register here (fixes and test probes); a full list used to drop the newest listener silently.
 void (*g_tickListeners[64])() = {};
 
+// Camera editor freeze: one pause count of DS2Fix's own, as the game's SetPaused (0x1409E7B44) adds one (pause menu,
+// focus loss), so Game::Tick stops updating the world while it keeps rendering. Taken and given back here, at the start
+// of a frame on the game thread; given back early when a loading screen starts (the level's state is rebuilt there).
+std::atomic<bool> g_freezeWant{false}, g_freezeHeld{false};
+
+void UpdateFreeze(uintptr_t game) {
+    bool want = g_freezeWant.load(std::memory_order_relaxed), held = g_freezeHeld.load(std::memory_order_relaxed);
+    if (want && held && Detect(game) == State::Loading) {
+        want = false;
+        g_freezeWant = false;
+        logger::Write("FrameLimiter: loading screen, the camera editor's freeze is given back");
+    }
+    if (want == held) return;
+    auto& count = *reinterpret_cast<int32_t*>(game + 0x188);
+    int32_t before = count;
+    if (want) ++count;
+    else if (count > 0) --count;  // never below 0 (something reset the count meanwhile)
+    g_freezeHeld = want;
+    logger::Info("FrameLimiter: world {} for the camera editor (pause count {} -> {})", want ? "frozen" : "running again",
+                 before, count);
+}
+
 void __fastcall TickDetour(void* game) {
+    UpdateFreeze(reinterpret_cast<uintptr_t>(game));
     State s = Detect(reinterpret_cast<uintptr_t>(game));
     g_paused = s == State::Paused;
     g_loading = s == State::Loading;
@@ -138,6 +161,8 @@ void LoadSettings() {
 }  // namespace
 
 bool Paused() { return g_paused; }
+void SetFreeze(bool on) { g_freezeWant = on; }
+bool Frozen() { return g_freezeHeld; }
 double GameplayCap() { return g_maxFps; }
 bool Loading() { return g_loading; }
 uint64_t Frame() { return g_frame.load(std::memory_order_relaxed); }

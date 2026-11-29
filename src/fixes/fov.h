@@ -4,6 +4,11 @@
 namespace fixes::fov {
 void Install();
 void Reload();  // re-read settings (menu)
+// The scale in use right now ([FOV] Scale, or the camera editor's preview). Any thread.
+float Scale();
+// Camera editor: use `scale` (clamped to 0.5..2.5) from the next frame on without writing DS2Fix.ini. The next Reload()
+// reads the ini again. Any thread.
+void SetScaleLive(float scale);
 // True while World `world`'s active camera state is a cinematic one (AttachObjectCameraState: scripted cinematics,
 // AnimCameraState: animated cutscene cameras). Game thread. False before Install() resolved the classes.
 bool IsCinematicCamera(uintptr_t world);
