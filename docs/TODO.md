@@ -132,6 +132,13 @@ finish items here, never in scattered notes. Dates are when the user asked for i
     using the depth buffer: RT-style global illumination, reflections (SSR), ambient occlusion, contact shadows.
   - Presets Original / Low / Medium / High / Ultra / Ultra RT setting shadows, draw distance, stable lights, post-FX,
     game graphics options, and the RT effects. Avoid the NVIDIA "RTX" trademark in the name. (2026-11-28)
+  - Built on work/renderers (2026-11-29): `[Graphics] Preset` (Original .. Ultra+, Custom), `[Graphics] GameSSAO`
+    (override of the game's SSAO switch), DS2Fix's own SSAO `[PostFX] AmbientOcclusion` from the engine's depth
+    buffer (found among the game's render targets). Needs the gfxtest run (presets, AO, GameSSAO cases): check in
+    DS2Fix.log which depth texture and encoding were picked. Research notes: docs/renderers.md (DXVK works with
+    DS2Fix's hooks by design, option design there; the D3D11 renderer needs a missing Darksiders2.wsl; RTX Remix not
+    compatible as shipped). Next: contact shadows (sun direction in view space), then a `[Graphics] Renderer` DXVK
+    option after one measured DXVK run.
 
 ## Low priority
 - [ ] Stuck enemies block arena fights (vanilla): a construct got stuck outside the arena wall over the lava
