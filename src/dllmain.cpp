@@ -14,6 +14,7 @@
 #include "fixes/background.h"
 #include "fixes/borderless.h"
 #include "fixes/camera.h"
+#include "fixes/cursor.h"
 #include "fixes/keymove.h"
 #include "fixes/cheats.h"
 #include "fixes/foundry.h"
@@ -64,6 +65,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::gamestate::Install();  // right after framelimiter: its frame listener runs before the features asking it
     fixes::gametiming::Install();
     fixes::background::Install();  // after framelimiter: logs focus changes from its frame listener
+    fixes::cursor::Install();  // after gamestate and background: its state log reads them
     fixes::introvideos::InstallHooks();
     fixes::fov::Install();
     fixes::camera::Install();  // after fov: uses its cinematic camera check

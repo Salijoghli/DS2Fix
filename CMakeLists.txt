@@ -60,6 +60,7 @@ add_library(DS2Fix SHARED
     src/fixes/gamestate.cpp
     src/fixes/gametiming.cpp
     src/fixes/background.cpp
+    src/fixes/cursor.cpp
     src/fixes/borderless.cpp
     src/fixes/introvideos.cpp
     src/fixes/fov.cpp
@@ -116,6 +117,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_projmath.cpp
         tests/test_textscroll.cpp
         tests/test_navprompts.cpp
+        tests/test_cursor.cpp
         tests/test_gearlist.cpp
         tests/test_foundry.cpp
         tests/test_arena.cpp

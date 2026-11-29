@@ -121,6 +121,16 @@ inline constexpr PatchSpec kStreamSliceEnd{
 inline constexpr PatchSpec kFocusSuspend{
     "background.focusSuspend", "48 83 EC 28 E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? C6 40 40 01 48 85 C9", 0, 0xA18E0, 0};
 
+// Mouse cursor: in the per-frame player input update, where the game decides whether the Windows cursor shows
+// (0x14011AF42 / 0x14011AFA3): input controller +0x48 = window in front with a mouse mode other than 3 ? mode == 1 :
+// paused (game+0x188 > 0) || no player controller || its vtbl[0xF0](). The controller update (0x14026A208) then calls
+// ShowCursor(TRUE) until the count is >= 0 if +0x48 is set, else ShowCursor(FALSE) until it is < 0 (when the input
+// manager's +0x34 allows hiding). Hook offset = the `mov rcx, [rip+X]`; X holds the input controller. Not hooked;
+// fixes/cursor.cpp reads +0x48 for its state log.
+inline constexpr PatchSpec kCursorControllerRef{
+    "cursor.controllerRef",
+    "FF 90 F0 00 00 00 84 C0 75 05 40 32 F6 EB 03 40 B6 01 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 2A", 0x12, 0x11AF6D, 0};
+
 // Intro videos: per-frame end check in the Bink video player, `if (bink->FrameNum >= bink->Frames) finish()`.
 // Hook at the load of the Bink handle; skip = the finish call (same path as a video ending by itself).
 inline constexpr PatchSpec kVideoEndCheck{
@@ -949,7 +959,7 @@ inline constexpr PatchSpec kSacrificeDescCall{
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
-                                 kGameTick,       kFocusSuspend,   kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
+                                 kGameTick,       kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,
