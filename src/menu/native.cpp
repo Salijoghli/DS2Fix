@@ -33,7 +33,11 @@
 //                                                  of the active slot, false if there is none or a load is under way
 //   WindowManager.setWindow("ui_core/loadingscreen")   clears the window stack and the overlay (the pause menu and its
 //                                                  dialog close, the game unpauses) and shows the loading screen
-//   WindowManager.setUITransition("ui_hud/hud")    back to the HUD once loaded
+//   WindowManager.setUITransition("ui_hud/hud", "Hud", 3)   back to the HUD (UI category Hud) once loaded
+// The game's in-game Load Game (genericpopup) does the same: clearOverlayWindow, Save.scriptLoadGame(slot, 0) (the
+// same request as loadContinueGame: +0x1E8 slot, +0x1EC mode 0), setWindow("ui_core/loadingscreen"),
+// setUITransition("ui_hud/hud", "Hud", 3), Sound.stopMenuMusic(); DS2Fix mirrors it (loadContinueGame first, as it
+// checks the slot). Every setUITransition in the scripts passes all three arguments.
 // The main menu's Continue and the in-game Load Game (Save.scriptLoadGame(slot, 0)) queue the same kind of load and
 // show the same loading screen window. The frame limiter's "loading" state (the map loader's request) does not come up
 // for save loads (not for the main menu's load either), so the reload is followed through the save manager, the game
@@ -63,6 +67,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <format>
 #include <fstream>
 #include <initializer_list>
@@ -345,11 +350,22 @@ void OnTick() {
 }
 
 // Calls a script function on a global script object through the confirming movie's ExternalInterface call.
-bool Script(const char* object, const char* fn, const char* arg = nullptr) {
-    gfx::Value a[3] = {gfx::Value::String(object), gfx::Value::String(fn), gfx::Value::String(arg ? arg : "")};
-    bool ok = gfx::CallGame("A", a, arg ? 3 : 2);
-    logger::Info("Restart from checkpoint: script {}.{}({}{}{}){}", object, fn, arg ? "\"" : "", arg ? arg : "",
-                 arg ? "\"" : "", ok ? "" : " NOT called (no movie call to go through)");
+// Arguments are strings, or numbers when given as "#<n>"; strings pass for the script's Name parameters, as the movies'
+// own calls do.
+bool Script(const char* object, const char* fn, std::initializer_list<const char*> args = {}) {
+    gfx::Value a[8] = {gfx::Value::String(object), gfx::Value::String(fn)};
+    unsigned n = 2;
+    std::string text;
+    for (const char* arg : args) {
+        if (n == 8) break;
+        bool num = arg[0] == '#';
+        a[n++] = num ? gfx::Value::Number(std::atof(arg + 1)) : gfx::Value::String(arg);
+        if (!text.empty()) text += ", ";
+        text += num ? std::string(arg + 1) : "\"" + std::string(arg) + "\"";
+    }
+    bool ok = gfx::CallGame("A", a, n);
+    logger::Info("Restart from checkpoint: script {}.{}({}){}", object, fn, text,
+                 ok ? "" : " NOT called (no movie call to go through)");
     return ok;
 }
 
@@ -371,8 +387,13 @@ bool Restart() {
     g_watch.last = g_watch.first;
     QueryPerformanceCounter(&g_watch.start);
     LogLoadState("load state", g_watch.first, 0);
-    Script("WindowManager", "setWindow", "ui_core/loadingscreen");
-    Script("WindowManager", "setUITransition", "ui_hud/hud");
+    // The rest as the game's in-game Load Game (genericpopup, after Save.scriptLoadGame(slot, 0)) and "Load Last Save"
+    // do it. setUITransition takes (window, UI category, mode): with the window alone the loading screen never got its
+    // UI category and stayed up (in-game run of 05fe729).
+    Script("WindowManager", "clearOverlayWindow");
+    Script("WindowManager", "setWindow", {"ui_core/loadingscreen"});
+    Script("WindowManager", "setUITransition", {"ui_hud/hud", "Hud", "#3"});
+    Script("Sound", "stopMenuMusic");
     g_watch.on = true;
     return true;
 }
