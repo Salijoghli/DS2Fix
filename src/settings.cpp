@@ -13,6 +13,7 @@
 #include "fixes/drawdistance.h"
 #include "fixes/camera.h"
 #include "fixes/cheats.h"
+#include "fixes/cutsceneskip.h"
 #include "fixes/fov.h"
 #include "fixes/waypoint.h"
 #include "fixes/gearscroll.h"
@@ -212,6 +213,16 @@ std::vector<Setting> Build() {
          "pages. 21 = the game's size. Your save keeps the extra items. Without DS2Fix the game still loads them, but "
          "won't pick up more in a category that is over 21 until you sell or dismantle down below 21.",
          K::Int, 42, 21, 210, "%d", nullptr, {}, false, fixes::inventory::Reload});
+
+    // ---- In-game scenes
+    add({"General/Cutscenes", L"CutsceneSkip", L"Enabled", "Skip in-game scenes",
+         "Short scripted scenes the game gives no skip for (camera pans to a door, boss intros, ...) can be skipped: "
+         "any key or pad button shows the game's Skip prompt, a second press skips. The scene's script still finishes "
+         "(doors open, flags set). Cutscenes the game can already skip are unchanged.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::cutsceneskip::Reload});
+    add({"General/Cutscenes", L"CutsceneSkip", L"Key", "Skip scene key",
+         "Skips such a scene at once (from 1 s into it), without the prompt.", K::Key, 0, 0, 0, nullptr, L"Space", {},
+         false, fixes::cutsceneskip::Reload});
 
     // ---- Stability
     add({"General/Stability", L"CrashLog", L"Enabled", "Crash log", "Writes the crash location and a dump if the game crashes.", K::Bool,
