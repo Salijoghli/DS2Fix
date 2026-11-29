@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 namespace fixes::camera {
 void Install();
 void Reload();            // re-read settings (menu)
@@ -15,6 +17,18 @@ struct AerialStats {
     float focus0 = 0, focusMin = 0, focusMax = 0, focusEnd = 0;  // focus point (Death + FocusActorHeightOffset)
     float look0 = 0, lookMin = 0, lookMax = 0, lookEnd = 0;      // camera look-at point
     float cam0 = 0, camMin = 0, camMax = 0, camEnd = 0;          // rendered camera position (NaN: not seen)
+    // The focus character's move states seen while recording, in order of first appearance (a move state desc is
+    // one entry; its name: the desc's Name fields the game can turn into text, with offsets, else its class name).
+    struct Move {
+        uintptr_t desc = 0;
+        uint16_t flags = 0;    // CharMoveStateDesc flags (0x1 InAir, 0x800 AirAttack); 0 if not a CharacterMoveState
+        unsigned frames = 0;
+        char name[128] = {};
+    };
+    static constexpr int kMaxMoves = 24;
+    Move moves[kMaxMoves];
+    int moveCount = 0;
+    unsigned movesDropped = 0;  // frames in move states past the first kMaxMoves
 };
 // Overrides [Camera] AerialFollow until the next Reload() (which reads the ini again).
 void SetAerialFollowForTest(bool follow);

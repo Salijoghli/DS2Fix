@@ -71,6 +71,7 @@
 
 #include "config.h"
 #include "d3d9hook.h"
+#include "fixes/shadows.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -492,11 +493,12 @@ std::atomic<int> g_depthMode{kModeUnknown};
 IDirect3DTexture9* g_modeFor = nullptr;  // the texture g_depthMode was decided for
 std::atomic<float> g_depthMin{0}, g_depthMedian{0}, g_depthMax{0};
 // Raw depth at or above which a pixel is sky / nothing drawn (the cleared value, when the probe saw one: a single value
-// filling a good part of the frame), and the farthest scene depth seen (raw). Updated by every probe.
-std::atomic<float> g_skyCut{1e30f}, g_farRaw{0};
+// filling a good part of the frame), and the near end of the scene (raw, the 5th percentile: one object right in front
+// of the camera doesn't count). Updated by every probe.
+std::atomic<float> g_skyCut{1e30f}, g_nearRaw{0};
 std::atomic<int> g_clearPct{0};
 double g_nextProbe = 0;
-constexpr double kReprobeSec = 10.0;  // the probe runs again this often while AO is on (sky cut, far depth)
+constexpr double kReprobeSec = 10.0;  // the probe runs again this often while AO is on (sky cut, near depth)
 int g_probes = 0;
 IDirect3DSurface9* g_probeRt = nullptr;   // default pool: released before Reset
 IDirect3DSurface9* g_probeSys = nullptr;  // system memory
@@ -594,7 +596,7 @@ bool ProbeDepthMode(IDirect3DDevice9* dev, IDirect3DTexture9* depth) {
     for (size_t i = 1; i < scene.size() && distinct < 16; ++i) distinct += scene[i] != scene[i - 1];
     if (distinct < 16) return false;
     float mn = scene.front(), med = scene[scene.size() / 2], mx = scene.back();
-    // Keep the encoding decided first; a later probe (another scene) only updates the sky cut and far depth.
+    // Keep the encoding decided first; a later probe (another scene) only updates the sky cut and near depth.
     int mode = g_depthMode.load() != kModeUnknown ? g_depthMode.load() : mx > 1.5f ? kModeView : med >= 0.75f ? kModeZw : kModeViewOverFar;
     // One exact value on 2 % of the frame or more is the clear (or sky pinned to one depth): exclude it and everything
     // past the scene's farthest depth. Otherwise only the far plane itself.
@@ -602,7 +604,7 @@ bool ProbeDepthMode(IDirect3DDevice9* dev, IDirect3DTexture9* depth) {
     float cut = cleared ? mx + (top - mx) * 0.5f : mode == kModeView ? 1e30f : 0.99999f;
     bool first = g_depthMode.load() == kModeUnknown;
     g_skyCut = cut;
-    g_farRaw = mx;
+    g_nearRaw = scene[scene.size() / 20];
     g_clearPct = static_cast<int>(100 * topCount / v.size());
     g_depthMin = mn;
     g_depthMedian = med;
@@ -620,6 +622,7 @@ bool ProbeDepthMode(IDirect3DDevice9* dev, IDirect3DTexture9* depth) {
 struct ViewParams {
     float nearZ, farZ, tanX, tanY;
     bool fromRenderer;
+    bool fovFromView = false;  // tanX / tanY from the projection the view was drawn with
 };
 ViewParams ReadView(const void* renderer, UINT w, UINT h) {
     ViewParams v{10.0f, 100000.0f, 0, std::tan(22.5f * 3.14159265f / 180.0f), false};
@@ -636,6 +639,18 @@ ViewParams ReadView(const void* renderer, UINT w, UINT h) {
     // Which of the two is horizontal isn't documented: the wider one on a landscape frame.
     bool landscape = w >= h;
     v = {n, fa, landscape ? std::max(ta, tb) : std::min(ta, tb), landscape ? std::min(ta, tb) : std::max(ta, tb), true};
+    // The renderer's two angles don't make a square-pixel projection (session 7c: tan 1.428 x 0.364 on a 16:9 frame,
+    // while the frame was drawn with a 70 degree vertical FOV, DS2Fix's FOV x1.7): the projection the view was really
+    // drawn with (1 / P00, 1 / P11, read at the sun cascade fit) wins when there is one, else the vertical value with
+    // the frame's aspect ratio. A wrong FOV squashes the rebuilt geometry (normals, distances) and the radius.
+    fixes::shadows::FitSnapshot fit;
+    if (fixes::shadows::GetFitSnapshot(fit) && fit.tanX > 0.05f && fit.tanX < 20.0f && fit.tanY > 0.05f && fit.tanY < 20.0f) {
+        v.tanX = fit.tanX;
+        v.tanY = fit.tanY;
+        v.fovFromView = true;
+    } else {
+        v.tanX = v.tanY * w / std::max(1u, h);
+    }
     return v;
 }
 
@@ -646,7 +661,7 @@ IDirect3DTexture9* g_aoTex = nullptr;  // default pool: released before Reset
 UINT g_aoW = 0, g_aoH = 0;
 bool g_aoFailed = false;
 uint32_t g_lastAoPresent = ~0u;
-bool g_loggedAo = false, g_loggedView = false;
+bool g_loggedAo = false, g_loggedView = false, g_loggedViewFov = false;
 std::atomic<bool> g_aoViewFromRenderer{false};
 
 IDirect3DTexture9* g_aoFrame = nullptr;  // copy of the frame the composite reads (default pool: released before Reset)
@@ -725,10 +740,11 @@ bool AmbientOcclusion(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3
 
     ViewParams view = ReadView(renderer, desc.Width, desc.Height);
     g_aoViewFromRenderer = view.fromRenderer;
-    if (!g_loggedView) {
+    if (!g_loggedView || (view.fovFromView && !g_loggedViewFov)) {
         g_loggedView = true;
+        g_loggedViewFov = view.fovFromView;
         logger::Info("PostFX: ambient occlusion view: near {:.3g}, far {:.4g}, tan(fov/2) {:.3f} x {:.3f}{}", view.nearZ, view.farZ, view.tanX,
-                     view.tanY, view.fromRenderer ? "" : " (renderer values not plausible: defaults)");
+                     view.tanY, view.fromRenderer ? (view.fovFromView ? " (FOV from the view's projection)" : "") : " (renderer values not plausible: defaults)");
     }
     float w = static_cast<float>(desc.Width), h = static_cast<float>(desc.Height);
     float lin[4];
@@ -741,18 +757,23 @@ bool AmbientOcclusion(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3
         }
         default: lin[0] = view.farZ, lin[1] = 0, lin[2] = 0, lin[3] = 1; break;
     }
-    // Radius 3.5 % of the view depth (about 1/30 of the frame height on screen at the game's FOV, at most 1/12):
-    // independent of the depth's absolute scale, which the linearisation only knows as well as near / far. Faded out
-    // towards the farthest scene depth the probe saw (distant scenery is fogged and flat on screen).
-    constexpr float kRadiusFraction = 0.035f;
+    // Radius 5 % of the view depth (about 1/28 of the frame height on screen at a 70 degree FOV, at most 1/12):
+    // independent of the depth's absolute scale, which the linearisation only knows as well as near / far. The
+    // occlusion (ao.hlsl) is the share of the hemisphere blocked, cosine-weighted: samples less than 9 degrees above
+    // the surface count for nothing (flat and gently curved ground stays open), x2 so a 90 degree crease reaches
+    // about 0.4, at most 0.7 (never black).
+    // Faded out from 12x to 24x the near end of the scene (distant scenery is fogged and flat on screen; a room or a
+    // cliff face a few times farther than the ground in front keeps it all). The first version faded towards the
+    // farthest depth in the frame, which in a closed scene is the wall right behind the character: nothing showed.
+    constexpr float kRadiusFraction = 0.05f, kGain = 2.0f, kAngleBias = 0.15f, kMaxOcclusion = 0.7f;
     auto linear = [&](float d) { return (lin[0] * d + lin[1]) / std::max(lin[2] * d + lin[3], 1e-6f); };
-    float skyCut = g_skyCut.load(), farRaw = g_farRaw.load();
-    float zFar = farRaw > 0 ? linear(farRaw) : 1e30f;
-    if (!(zFar > 0) || !std::isfinite(zFar)) zFar = 1e30f;
+    float skyCut = g_skyCut.load(), nearRaw = g_nearRaw.load();
+    float zNear = linear(nearRaw);
+    float fadeStart = zNear > 0 && std::isfinite(zNear) ? zNear * 12.0f : 1e30f;
     float screen[4] = {1.0f / w, 1.0f / h, w, h};
     float proj[4] = {view.tanX, view.tanY, 0, 0};
-    float fade[4] = {skyCut, zFar * 0.7f, zFar * 1.2f, h / 12.0f};
-    float params[4] = {kRadiusFraction, 0, 0, 0};
+    float fade[4] = {skyCut, fadeStart, fadeStart * 2.0f, h / 12.0f};
+    float params[4] = {kRadiusFraction, kGain, kAngleBias, kMaxOcclusion};
     // Composite: strength, and the brightness (0..1) where the occlusion fades out and is gone (flames, lamps, glow).
     float composite[4] = {std::clamp(strength, 0.0f, 1.0f), 0.45f, 0.8f, 0};
     float offset[4] = {-1.0f / w, 1.0f / h, 0, 0};
@@ -821,7 +842,7 @@ void RunAo(IDirect3DDevice9* dev, IDirect3DSurface9* rt, const D3DSURFACE_DESC& 
         g_nextProbe = 0;
     }
     if (g_depthMode.load() != kModeUnknown) {
-        // Known: refresh the sky cut and far depth now and then (new scene), without holding up the frame's AO.
+        // Known: refresh the sky cut and near depth now and then (new scene), without holding up the frame's AO.
         double now = timing::Seconds();
         if (now >= g_nextProbe) {
             g_nextProbe = now + kReprobeSec;
