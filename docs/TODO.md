@@ -14,6 +14,13 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   feat/gfx-test-motion: the cascade fit uses the scaled FOV, but its shadow camera sits a fixed 20000 units sunward,
   and at FOV x1.7 the last cascade's slice reaches past it (tools/gfxtest.ps1 -Cascades). Courtyard still to confirm
   in game. (2026-11-28)
+- [ ] Camera option: the camera follows Death up and down during jump attacks (aerial combos). Setting to keep it
+  steady instead; default on = game behaviour (camera follows). Camera tab, next to the other camera options. Check
+  the game's own options first (none known for this). (2026-11-28)
+  Built on work/camera-jump: [Camera] AerialFollow (game options have no such switch). Aerial attack move states
+  (CharMoveStateDesc AirAttack) keep the platform camera's height spring on; with the setting off their height step
+  goes to the game's own air rule (as in a plain jump) until Death lands. In-game check: DS2Fix_jumptest flag file
+  (see src/jumptest.h).
 
 ## Before 1.0
 - [ ] Bug: aiming Redemption from the horse, the pistol sometimes doesn't shoot (user, 2026-11-28). Check whether
@@ -58,9 +65,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 ## After 1.0
 - [ ] Cheat: unlimited horse stamina (Despair's sprint / dash meter never runs out). Cheats tab, under Enable cheats.
   (2026-11-28)
-- [ ] Camera option: the camera follows Death up and down during jump attacks (aerial combos). Setting to keep it
-  steady instead; default on = game behaviour (camera follows). Camera tab, next to the other camera options. Check
-  the game's own options first (none known for this). (2026-11-28)
 - [ ] Cheat: unlimited ammo for Redemption (the pistol): no ammo use / no overheat. Cheats tab, under Enable cheats.
   HUD pips: _root.gunPipsContainer / GunPips_SetAmmo in hudcanvas; find the game-side ammo counter. (2026-11-28)
 - [ ] Skip unskippable in-game cutscenes: the short scripted scenes tied to gameplay (camera pans to a door
