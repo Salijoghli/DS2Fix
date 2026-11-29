@@ -16,6 +16,12 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   carry over: their modifier is only a label, the effect is in the weapon's script; the panel says so. Panel line in
   the sacrifice panel (chance / full / already has it / carried over). In-game check: DS2Fix_sacrificetest flag file
   (see src/sacrificetest.h); then a real sacrifice with Chance = 100 to see the panel line and the saved result.
+- [ ] Enemy randomizer: regular enemies only, never bosses, no loot randomizing. (2026-11-27)
+  Built on work/randomizer (src/fixes/randomizer.cpp, src/randomizerlogic.h): hook on AISpawnPoint::spawn swaps
+  ClassToSpawn for one call; same size group, same emerge state, types the loaded area uses and the class registry
+  already holds; never NPCName spawns, bosses or unlisted types. [Randomizer] Enabled (off) / Stable / Seed. XP and
+  loot are the new type's. Waiting for the in-game check: flag file DS2Fix_randomizertest next to an arena fight
+  (see src/randomizertest.h). (2026-11-29)
 - [ ] "Restart from checkpoint" row in the pause menu (reload the last checkpoint without going through the main
   menu). Reason: Death fell out of the level geometry and the only way out was fast travel or Quit + Continue.
   Built on work/pause-restart (game's Quit popup retitled as the confirmation; Save.loadContinueGame + loading screen,
@@ -83,6 +89,11 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Cheat: unlimited ammo for Redemption (the pistol): no ammo use / no overheat. Cheats tab, under Enable cheats.
   HUD pips: _root.gunPipsContainer / GunPips_SetAmmo in hudcanvas; find the game-side ammo counter. (2026-11-28)
 - [ ] Enemy randomizer: regular enemies only, never bosses, no loot randomizing. (2026-11-27)
+- [ ] Skip unskippable in-game cutscenes: the short scripted scenes tied to gameplay (camera pans to a door
+  opening, Karn walking, boss intros/phase scenes, ...) that the game gives no skip for. A key that ends the scene
+  and returns to gameplay, keeping whatever the scene's script sets at its end (doors open, flags, positions), so
+  nothing breaks. Research: how these run (scripted cinematic camera / sequence objects; FOV log shows "cinematic
+  camera"), and whether jumping to the sequence end is safe. (2026-11-28)
 - [ ] Skin changing (armor appearance / transmog). (2026-11-27)
 - [ ] Inventory expansion (more slots). (2026-11-27) User noted the grid already pages / scrolls to more items
   (scroll indicator in CharacterMenu_Inventory), so the UI likely needs no change; the work is finding the item cap
