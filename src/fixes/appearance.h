@@ -2,20 +2,23 @@
 #include <cstdint>
 
 namespace fixes::appearance {
-// Armor appearance override ("transmog"): per slot (shoulders, chest, gloves, boots), Death shows the look of another
-// armor family ([Appearance] in DS2Fix.ini, the Interface tab's Appearance section) while the equipped piece and its
-// stats stay as they are. See appearance.cpp.
+// Armor and weapon appearance override ("transmog"): per slot (shoulders, chest, gloves, boots, primary and secondary
+// weapon), Death shows the look of another armor family / weapon of the same class ([Appearance] in DS2Fix.ini, the
+// Interface tab's Appearance section) while the equipped piece and its stats stay as they are. See appearance.cpp.
 void Install();
 void Reload();  // re-read [Appearance] (menu); the game thread re-applies the looks at its next frame
 
-// Menu helpers. A choice is offered when it is "Default" or, unless [Appearance] AnyArmor is on, a look of armor the
-// player has in the inventory now (equipped or in the bag); the menus always show the current value too. Any thread.
+// Menu helpers. A choice is offered when it is "Default" or, unless [Appearance] AnyLook is on, a look of an item the
+// player has in the inventory now (equipped or in the bag); weapon looks only of the equipped weapon's class. The
+// menus always show the current value too. Any thread.
 bool ChoiceAvailable(const wchar_t* key, const wchar_t* choice);
 // Short text for the menu row: what is equipped in the slot (empty before a save is loaded). Any thread.
 const char* StatusShoulders();
 const char* StatusChest();
 const char* StatusGloves();
 const char* StatusBoots();
+const char* StatusPrimary();
+const char* StatusSecondary();
 
 // For the in-game check (appearancetest.cpp). Game thread only.
 struct SlotState {
