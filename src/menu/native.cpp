@@ -118,6 +118,7 @@ void* g_popupRoot = nullptr;  // that confirmation's movie (genericpopup), once 
 bool g_backFromConfirm = false;  // No / Back in it: highlight the Restart row when the pause menu comes back
 bool g_testRestart = false;   // test mode "restart": Restart row and Yes are preselected
 bool g_testModSettings = false;  // test mode "modsettings": Mod Settings row preselected (pause and title menu)
+bool g_testQuit = false;         // test mode "quit": Quit Game preselected, No preselected in the game's popups
 bool g_titleTestDone = false;    // the title menu row was preselected once
 bool g_quiet = false;         // our own selection changes: don't report them to the game
 void* g_fittedRoot = nullptr; // the movie whose frame we resized
@@ -527,18 +528,33 @@ bool FrameTwoPieces(void* root, const std::string& frame, double bottom, double 
     return ok;
 }
 
-// ---- The Restart confirmation (the game's Quit popup, movie genericpopup)
+// ---- Confirmation popups (movie genericpopup: Quit, the Restart confirmation, and every other dialog the game shows
+// with it)
 // Layout (SWF tags): frame (the pause menu's 658 x 386 bitmap) at depth 2, bottom-left at (299, 501); title
 // m_TitleText at y 177 (35 px font); the question m_MessageText at y 249, a 484 x 123 px multi-line field (20 px font);
-// the rows m_Button1 / m_Button2 (Yes / No) at y 387 / 423 (37.25 px row fields as in the pause menu, 36 px apart).
-// The game sizes it for long texts; our question is one line, which left ~120 px of black above Yes. For our popup
-// the rows move up to a normal gap under the text's real height and the frame ends the pause menu's gap below No.
+// the rows m_Button1 / m_Button2 at y 387 / 423 (37.25 px row fields as in the pause menu, 36 px apart). Nothing
+// else: the movie's only other elements are the dim backdrop and an empty clip. Its Callback_SetSelectionMode
+// (_root.g_SelectionMode) shows both rows (0 Accept / Cancel, 1 Yes / No), only m_Button1 (2, Accept) or none.
+// The game sizes it for long texts; a one-line question left ~120 px of black above the rows (user: Restart, then
+// the game's own Quit). At every ShowDialog the rows move up to a normal gap under the text's real height and the
+// frame ends the pause menu's gap below the last row, for dialogs with one or two rows. Dialogs without rows (none
+// seen; their use can't be told from the movie) get the movie's own layout.
 constexpr double kPopupMsgY = 249, kPopupYesY = 387, kPopupNoY = 423, kPopupRowStep = 36;
 constexpr double kPopupTextGap = 26;  // from the end of the question to Yes
 constexpr double kPopupSeamY = 280;   // below the title band, above the moved bottom piece's border art
 void* g_fittedPopup = nullptr;        // the popup movie whose layout we changed (put back for the game's own dialogs)
 
-void FitPopup(void* root) {
+// True for a genericpopup movie with its layout (title / question where the SWF puts them).
+bool IsPopup(void* root) {
+    double title = 0, msg = 0, b1 = 0, b2 = 0, mode = 0;
+    return gfx::GetNumber(root, "_root.m_PageMC.m_TitleText._y", title) &&
+           gfx::GetNumber(root, "_root.m_PageMC.m_MessageText._y", msg) &&
+           gfx::GetNumber(root, "_root.m_PageMC.m_Button1._y", b1) &&
+           gfx::GetNumber(root, "_root.m_PageMC.m_Button2._y", b2) && gfx::GetNumber(root, "_root.g_SelectionMode", mode) &&
+           std::fabs(title - 177) < 1 && std::fabs(msg - kPopupMsgY) < 1;
+}
+
+void FitPopup(void* root, int rows) {
     std::string frame = FindFrame(root, 2);
     double textH = 0;
     if (frame.empty() || !gfx::GetNumber(root, "_root.m_PageMC.m_MessageText.textHeight", textH) || textH <= 0) {
@@ -549,17 +565,20 @@ void FitPopup(void* root) {
     double textEnd = kPopupMsgY + textH + 4;  // the field's 2 px gutters
     double yes = std::round(std::min(kPopupYesY, textEnd + kPopupTextGap));
     double no = yes + kPopupRowStep;
-    double lastRowEnd = no + kRowStep;
+    double lastRowEnd = (rows >= 2 ? no : yes) + kRowStep;
     double bottom = std::round(std::min(kFrameBottom, lastRowEnd + kBottomMargin));
     gfx::SetNumber(root, "_root.m_PageMC.m_Button1._y", yes);
     gfx::SetNumber(root, "_root.m_PageMC.m_Button2._y", no);
     bool pieces = FrameTwoPieces(root, frame, bottom, std::min(kPopupSeamY, yes - 6), -16381);
     g_fittedPopup = root;
-    logger::Info("Native menu: confirmation fitted: text {:.0f} px ({:.0f} lines) ends at y {:.0f}, Yes at {:.0f} (gap "
-                 "{:.0f}), No at {:.0f}, frame y {:.0f}..{:.0f} (bottom piece moved {:+.0f} px, {}), gap below No "
-                 "{:.1f} (pause menu {:.1f})",
-                 textH, std::round(textH / 23), textEnd, yes, yes - textEnd, no, kFrameBottom - kFrameH, bottom,
-                 bottom - kFrameBottom, pieces ? "two pieces" : "FALLBACK scaled", bottom - lastRowEnd, kBottomMargin);
+    std::string title;
+    gfx::GetString(root, "_root.m_PageMC.m_TitleText.text", title);
+    logger::Info("Native menu: confirmation fitted ('{}', {} row{}): text {:.0f} px ({:.0f} lines) ends at y {:.0f}, "
+                 "first row at {:.0f} (gap {:.0f}), last row at {:.0f}, frame y {:.0f}..{:.0f} (bottom piece moved "
+                 "{:+.0f} px, {}), gap below the last row {:.1f} (pause menu {:.1f})",
+                 title, rows, rows == 1 ? "" : "s", textH, std::round(textH / 23), textEnd, yes, yes - textEnd,
+                 rows >= 2 ? no : yes, kFrameBottom - kFrameH, bottom, bottom - kFrameBottom,
+                 pieces ? "two pieces" : "FALLBACK scaled", bottom - lastRowEnd, kBottomMargin);
 }
 
 // The game's own dialog in a popup movie we fitted: everything back where the movie put it.
@@ -575,7 +594,20 @@ void RestorePopup(void* root) {
     gfx::SetNumber(root, "_root.m_PageMC.m_Button1._y", kPopupYesY);
     gfx::SetNumber(root, "_root.m_PageMC.m_Button2._y", kPopupNoY);
     g_fittedPopup = nullptr;
-    logger::Info("Native menu: popup layout put back for the game's own dialog");
+    logger::Info("Native menu: popup layout put back (a dialog without rows)");
+}
+
+// A genericpopup dialog is about to show: fit it to its rows, or give a dialog without rows the movie's layout.
+void OnPopupShow(void* root) {
+    double mode = -1;
+    gfx::GetNumber(root, "_root.g_SelectionMode", mode);
+    int rows = mode == 0 || mode == 1 ? 2 : mode == 2 ? 1 : 0;
+    if (rows > 0) FitPopup(root, rows);
+    else if (root == g_fittedPopup) RestorePopup(root);
+    if (g_testQuit && !(g_confirm && root == g_popupRoot)) {
+        Call(root, "_root.Callback_SetDefault", {gfx::Value::String("no")});
+        logger::Info("Native menu TEST: game confirmation shown, No preselected");
+    }
 }
 
 void FitFrame(void* root, int rows) {
@@ -636,14 +668,18 @@ std::string TestMode() {
 // cutscene), "4" Resume, Options and Quit, "raw" leaves the game's menu as it is (no Mod Settings, frame untouched),
 // "restart" is the normal menu with the Restart row highlighted and Yes preselected in its confirmation (so Space,
 // Space restarts; tools/restarttest.ps1), "modsettings" the normal menu with Mod Settings highlighted (and the title
-// menu's Mod Settings row once; the page then runs its test steps, tools/modmenutest.ps1); anything else is the
+// menu's Mod Settings row once; the page then runs its test steps, tools/modmenutest.ps1), "quit" the normal menu
+// with Quit Game highlighted and No preselected in the game's confirmation popups (restarttest.ps1 backs out of the
+// Quit confirmation with Esc, it never quits); anything else is the
 // normal menu. The game's indices aren't mapped for the dropped rows: only Back works properly. Returns false for
 // "raw".
 bool ApplyTestRows() {
     std::string mode = TestMode();
     g_testRestart = mode == "restart";
     g_testModSettings = mode == "modsettings";
+    g_testQuit = mode == "quit";
     menu::modpage::SetTest(g_testModSettings);
+    if (g_testQuit) logger::Info("Native menu TEST: Quit Game row preselected, No in its confirmation");
     if (g_testRestart) logger::Info("Native menu TEST: Restart row and Yes preselected");
     if (g_testModSettings) logger::Info("Native menu TEST: Mod Settings row preselected");
     if (mode == "raw") {
@@ -672,6 +708,7 @@ void OnShowDialog(void* root) {
     if (!pause) return;
     g_testRestart = false;
     g_testModSettings = false;
+    g_testQuit = false;
     if (!g_testFlag.empty() && GetFileAttributesW(g_testFlag.c_str()) != INVALID_FILE_ATTRIBUTES && !ApplyTestRows())
         return;
     int count = static_cast<int>(g_dlg.texts.size());
@@ -713,6 +750,7 @@ void OnShowDialog(void* root) {
     int def = g_dlg.def >= 0 ? ToMovie(g_dlg.def) : -1;
     if (MovieRow(kRowRestart) >= 0 && (back || g_testRestart)) def = MovieRow(kRowRestart);
     if (g_testModSettings) def = MovieRow(kRowMod);
+    if (g_testQuit) def = ToMovie(g_quitIndex);
     if (def >= 0) Call(root, "_root.Callback_SetDefaultButton", {gfx::Value::Number(def)});
     logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kLabel, MovieRow(kRowMod) + 1, rows);
     if (noRestart) logger::Info("Native menu: '{}' left out ({})", kRestartLabel, noRestart);
@@ -753,7 +791,6 @@ bool OnConfirmInvoke(void* root, const char* fn, const gfx::Value* a, unsigned n
     }
     if (std::strcmp(fn, "ShowDialog") == 0 && root == g_popupRoot) {
         logger::Info("Native menu: '{}' confirmation shown", kRestartLabel);
-        FitPopup(root);
         if (g_testRestart) Call(root, "_root.Callback_SetDefault", {gfx::Value::String("yes")});
     }
     return false;
@@ -765,8 +802,16 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
     if (std::strncmp(fn, "Callback_", 9) != 0) return false;
     fn += 9;
     if (g_confirm && OnConfirmInvoke(root, fn, a, n)) return true;
-    if (root == g_fittedPopup && std::strcmp(fn, "ShowDialog") == 0 && !(g_confirm && root == g_popupRoot))
-        RestorePopup(root);
+    if (std::strcmp(fn, "ShowDialog") == 0 && IsPopup(root)) OnPopupShow(root);
+    if (std::strcmp(fn, "SetDescriptionText") == 0 && root == g_fittedPopup) {
+        // A new text for a popup we fitted (a dialog that changes its text while shown): fit to the new height.
+        gfx::ForwardInvoke(root, path, a, n);
+        double mode = -1;
+        gfx::GetNumber(root, "_root.g_SelectionMode", mode);
+        int rows = mode == 0 || mode == 1 ? 2 : mode == 2 ? 1 : 0;
+        if (rows > 0) FitPopup(root, rows);
+        return true;
+    }
     if (std::strcmp(fn, "SetTitleText") == 0) {
         if (root != g_dlg.root) g_dlg = Dialog{root};
         g_dlg.title = ArgStr(a, n, 0);

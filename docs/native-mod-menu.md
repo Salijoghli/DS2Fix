@@ -567,3 +567,8 @@ Dumps: `<dev>\re\swf2\CharacterMenu_Options.swf` (AS: `<dev>\re\as2\CharacterMen
   (`FitPopup`) the rows move up to 26 px under the question's measured `textHeight` and the frame ends the pause
   menu's gap below No, as two pieces (seam y 280); a later game dialog in the same movie gets the layout back
   (`RestorePopup`). Log: `Native menu: confirmation fitted: ...`; restarttest.ps1 checks it and screenshots it.
+- Every genericpopup dialog is now fitted the same way (user: the game's own Quit confirmation had the same gap): the
+  movie has no other layout elements (title, question, two rows, frame, backdrop), and its selection mode tells the
+  rows: 0 / 1 two rows, 2 one row (Accept), anything else none (left at the movie's layout, put back if fitted
+  before). A new question text for a fitted popup is fitted again. Test mode "quit" (restarttest.ps1): Quit Game
+  highlighted, No preselected, Esc backs out; screenshot quit_confirmation.png.
