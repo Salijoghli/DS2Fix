@@ -31,6 +31,7 @@
 #include "fixes/lightfade.h"
 #include "fixes/postfx.h"
 #include "fixes/sacrifice.h"
+#include "fixes/savebackup.h"
 #include "fixes/randomizer.h"
 #include "menu/cameditor.h"
 #include "menu/menu.h"
@@ -335,6 +336,17 @@ std::vector<Setting> Build() {
     add({"General/Stability", L"CrashLog", L"Enabled", "Crash log", "Writes the crash location and a dump if the game crashes.", K::Bool,
          1, 0, 0, nullptr, nullptr, {}, true});
 
+    // ---- Save backups
+    add({"General/Saves", L"SaveBackup", L"Enabled", "Back up saves automatically",
+         "Before the game overwrites a save slot, the current file is copied to Documents\\My Games\\Darksiders2\\"
+         "DS2Fix backups, named with the slot, date, time and Death's level. A copy identical to the newest backup is "
+         "skipped. The README says how to restore one.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::savebackup::Reload});
+    add({"General/Saves", L"SaveBackup", L"Keep", "Backups kept per slot",
+         "How many backups of each save slot are kept; the oldest beyond that are deleted at the next backup.",
+         K::Int, 20, 1, 100, "%.0f", nullptr, {}, false, fixes::savebackup::Reload, fixes::savebackup::Enabled,
+         "Turn on Back up saves automatically to use this"});
+
     // ---- Possessed weapons
     add({"General/Possessed weapons", L"Sacrifice", L"Enabled", "Special abilities can carry over",
          "When you sacrifice a weapon with a special ability (Lich Lightning, Bheithir's Fire, ...) to a possessed "
@@ -472,6 +484,8 @@ std::vector<Setting> Build() {
         {L"Movement", L"SmoothKeyboard", "Smooth WASD movement"},
         {L"CutsceneSkip", L"Key", "Skip key"},
         {L"Sacrifice", L"Enabled", "Ability carry-over"},
+        {L"SaveBackup", L"Enabled", "Back up saves"},
+        {L"SaveBackup", L"Keep", "Backups per slot"},
     };
     for (auto& x : s)
         for (auto& k : kShort)
