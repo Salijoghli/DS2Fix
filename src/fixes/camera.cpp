@@ -33,6 +33,12 @@
 //           adding its own (user: one switch, where the game already has it): while the option is off, the
 //           wall-climb camera's "recenter now" flag is cleared before it is checked. The Options pointer is taken
 //           from the two PlatformCamera checks (rbx / r13 there), which run every frame on foot.
+//           With the option off the follow step moves the camera only along its flattened right vector (Death's
+//           sideways motion); height changes reach the camera only through the min / max distance clamp, and no
+//           tilt recentering corrects the pitch afterwards. Riding a lift therefore leaves the camera steeply above
+//           or below Death (seen in the Z2_MD3 room 10 shaft, where an influence region also pins the distance to
+//           300 / 300): that is the game with its own option off, not a DS2Fix setting. The option's state and the
+//           game's distance (desc or area override) are logged when they change, for such reports.
 // Aim       TargetCameraState (aiming Redemption, Deathgrip, ...) eases its side / up offset, distance and FOV toward
 //           its desc values in one function. Around that call the desc values are replaced by a blend between the
 //           on-foot camera (last seen platform distance and FOV, no side offset) and the aim values, by strength
@@ -190,8 +196,30 @@ float __fastcall MaxDistDetour(uintptr_t state) {
     return f * k;
 }
 
+// Game min / max distance of the on-foot camera, logged when it changes (at most once a second): level scripts set
+// an area override (camera influence trigger regions: MinDistance / MaxDistance, e.g. 300 / 300 in the Z2_MD3 room 10
+// elevator shaft) instead of the desc values, which is worth knowing when a camera report comes in.
+float g_loggedMin = NAN, g_loggedMax = NAN;
+ULONGLONG g_distLogMs = 0;
+
+void NoteGameDistance(uintptr_t state, float minGame, float maxGame) {
+    if (std::fabs(minGame - g_loggedMin) < 0.5f && std::fabs(maxGame - g_loggedMax) < 0.5f) return;
+    ULONGLONG now = GetTickCount64();
+    if (g_distLogMs && now - g_distLogMs < 1000) return;
+    g_distLogMs = now;
+    g_loggedMin = minGame;
+    g_loggedMax = maxGame;
+    uintptr_t desc = Read<uintptr_t>(state + 0x40);
+    float dMax = desc ? Read<float>(desc + 0x44) : NAN, dMin = desc ? Read<float>(desc + 0x48) : NAN;
+    bool area = desc && (std::fabs(dMax - maxGame) > 0.5f || std::fabs(dMin - minGame) > 0.5f);
+    logger::Info("Camera: on-foot camera distance (game) {:.0f}..{:.0f}{}", minGame, maxGame,
+                 area ? std::format(" (area override from the level script; desc {:.0f}..{:.0f})", dMin, dMax)
+                      : std::string(" (desc)"));
+}
+
 float __fastcall MinDistDetour(uintptr_t state) {
     float f = g_minHook.call<float>(state);
+    NoteGameDistance(state, f, g_platMaxGame);
     return f * g_distance.load(std::memory_order_relaxed);
 }
 
@@ -489,8 +517,18 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
 }
 
 // ---- Auto-centering
+int g_autoCenterLogged = -1;  // game thread: the game's Camera Autocenter option as last logged
+
 void OnAutoCenterFollow(safetyhook::Context& ctx) {  // rbx = Options
-    if (ctx.rbx) g_options.store(ctx.rbx, std::memory_order_relaxed);
+    if (!ctx.rbx) return;
+    g_options.store(ctx.rbx, std::memory_order_relaxed);
+    int on = Read<uint8_t>(ctx.rbx + 0x39) != 0;
+    if (on != g_autoCenterLogged) {
+        g_autoCenterLogged = on;
+        logger::Info("Camera: the game's Camera Autocenter option is {}{}", on ? "on" : "off",
+                     on ? "" : " (on-foot camera: no tilt recentering, follows Death sideways only; vertical moves "
+                               "such as lifts only reach it through the distance clamp)");
+    }
 }
 
 void OnAutoCenterRotate(safetyhook::Context& ctx) {  // r13 = Options
