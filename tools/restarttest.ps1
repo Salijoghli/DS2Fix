@@ -11,7 +11,9 @@
 
     1. Native menu: added 'Restart from checkpoint' to the pause menu
     2. Native menu: 'Restart from checkpoint' selected, asking with the game's Quit confirmation
-    3. Native menu: confirmation title ... / confirmation text ... (the popup was retitled) and "confirmation shown"
+    3. Native menu: confirmation title ... / confirmation text ... (the popup was retitled) and "confirmation shown",
+       then "confirmation fitted: ..." (Yes / No moved up under the question, the frame shortened from below, with the
+       gaps in the line); screenshot build\shotsestart_confirmation.png
     4. Restart from checkpoint: confirmed, player at <x, y, z>
     5. Save.loadContinueGame (...): load of save slot N queued
     6. Restart from checkpoint: script WindowManager.clearOverlayWindow(), setWindow("ui_core/loadingscreen") and
@@ -124,6 +126,8 @@ try {
     Invoke-Play 'key:Space'
     $asked = Wait-Line 'confirmation shown' 8
     Start-Sleep -Seconds 1
+    # The confirmation as DS2Fix fits it (rows moved up under the one-line question, frame shortened from below).
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $play -Steps 'shot:restart_confirmation' | Out-Host
     Invoke-Play 'key:Space'
     $done = $false
     $pressed = $false
@@ -145,6 +149,7 @@ try {
         @('row chosen', "'Restart from checkpoint' selected, asking with the game's Quit confirmation"),
         @('confirmation retitled', 'Native menu: confirmation (title|text) '),
         @('confirmation shown', "'Restart from checkpoint' confirmation shown"),
+        @('confirmation fitted', 'Native menu: confirmation fitted: text \d+ px .* gap below No [\d.]+ \(pause menu [\d.]+\)'),
         @('confirmed', 'Restart from checkpoint: confirmed, player at'),
         @('load queued', 'Save\.loadContinueGame \(.*\): load of save slot -?\d+ queued'),
         @('overlay cleared', 'script WindowManager\.clearOverlayWindow\(\)$'),
