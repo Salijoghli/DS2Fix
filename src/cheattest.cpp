@@ -83,6 +83,14 @@ timing::Sustain g_steady;
 double g_delay = 0;  // flag file "delay=<s>": extra gameplay seconds before starting (combined sessions)
 int g_mountKey = 0;
 bool g_mounted = false;  // the test summoned Despair (dismiss him at the end)
+// Summoning: the Mount key is pressed again while Despair hasn't come (the summon can be refused for a moment, e.g.
+// on a cooldown after another test dismissed him, mid-animation, or right after a fight), up to kSummonTries times
+// kSummonGap apart, giving up kSummonWait after the first press. If Despair is still standing nearby the same key
+// mounts him.
+constexpr int kSummonTries = 6;
+constexpr double kSummonGap = 5.0, kSummonWait = 30.0;
+int g_summonTries = 0;
+double g_summonStart = 0;
 
 // Horse part.
 ct::HorseDash g_h0{};  // hook counters at the start of the current phase
@@ -171,12 +179,31 @@ void OnTick() {
             if (!g_mountKey) return SkipRiding("no key bound to Mount", now);
             Press(g_mountKey, 0.1, now);
             g_mounted = true;
+            g_summonTries = 1;
+            g_summonStart = now;
+            logger::Info("CheatTest: summoning Despair (try 1 of {})", kSummonTries);
             return Go(Step::WaitMounted, now);
         case Step::WaitMounted:
-            if (riding) return Go(Step::Settle, now);
-            if (now - g_t > 10.0) {
+            if (riding) {
+                logger::Info("CheatTest: riding after {:.1f} s ({} {})", now - g_summonStart, g_summonTries,
+                             g_summonTries == 1 ? "try" : "tries");
+                return Go(Step::Settle, now);
+            }
+            if (now - g_summonStart >= kSummonWait) {
                 g_mounted = false;
-                return SkipRiding("Despair did not come (summon not allowed here? needs outdoors, no fight)", now);
+                char why[200];
+                std::snprintf(why, sizeof why,
+                              "Despair did not come after %d tries in %.0f s (summon not allowed here? needs outdoors, "
+                              "no fight)",
+                              g_summonTries, kSummonWait);
+                return SkipRiding(why, now);
+            }
+            if (now - g_t >= kSummonGap && g_summonTries < kSummonTries) {
+                ++g_summonTries;
+                logger::Info("CheatTest: Despair not here after {:.0f} s, summoning again (try {} of {})",
+                             now - g_summonStart, g_summonTries, kSummonTries);
+                Press(g_mountKey, 0.1, now);
+                g_t = now;
             }
             return;
         case Step::Settle:  // mount animation

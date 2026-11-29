@@ -74,6 +74,9 @@
 // Input map layout (from FindConflict / SetBinding): +0x88 std::map<int command, Action*>. Action +0x10/+0x18:
 // array of context entries; entry +0x10/+0x18 array of bindings, +0x20 byte context; binding +0x10 int key code,
 // +0x14 byte device. An action with a single context entry of context 0 applies in every context.
+// Devices (as saved in %LOCALAPPDATA%\Darksiders2\controls.dcon): 1 keyboard (key = VK code), 2 mouse (key 0x00 / 0x01
+// the axes, 0x14 left, 0x15 right, 0x16 middle button, 0x19 / 0x1A the wheel). Contexts: 0 gameplay, 1 menus (arrow
+// keys, Enter, Esc), higher ones for special moves (riding, swimming, ...).
 
 #include "fixes/keybinds.h"
 
@@ -999,6 +1002,38 @@ int BoundKey(int command) {
             int nb = At<int>(e, 0x18);
             for (int j = 0; binds && j < nb && j < 64; ++j)
                 if (binds[j] && At<uint8_t>(binds[j], 0x14) == 1) return At<int>(binds[j], 0x10);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return 0;
+}
+
+int GameplayInput(int command) {
+    __try {
+        const void* map = InputMap();
+        const void* action = map ? FindAction(map, command) : nullptr;
+        if (!action) return 0;
+        auto entries = At<const void* const*>(action, 0x10);
+        int ne = At<int>(action, 0x18);
+        for (int i = 0; entries && i < ne && i < 64; ++i) {
+            const void* e = entries[i];
+            if (!e || At<uint8_t>(e, 0x20) != 0) continue;
+            auto binds = At<const void* const*>(e, 0x10);
+            int nb = At<int>(e, 0x18);
+            for (int j = 0; binds && j < nb && j < 64; ++j) {
+                if (!binds[j]) continue;
+                int key = At<int>(binds[j], 0x10);
+                switch (At<uint8_t>(binds[j], 0x14)) {
+                    case 1:
+                        if (key > 0 && key < 0xFF) return key;
+                        break;
+                    case 2:
+                        if (key == 0x14) return VK_LBUTTON;
+                        if (key == 0x15) return VK_RBUTTON;
+                        if (key == 0x16) return VK_MBUTTON;
+                        break;
+                }
+            }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }

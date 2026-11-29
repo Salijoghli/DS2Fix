@@ -312,3 +312,28 @@ TEST_CASE("bright pixel loss looks only at the brightest pixels of the base") {
     CHECK(BrightLoss(base, value, 2.0f) == doctest::Approx(0.5f));  // flames halved
     CHECK(BrightLoss(base, Image{}, 2.0f) == 0.0f);
 }
+
+TEST_CASE("crease concentration: contact shading in dark detailed blocks, not a uniform dimming") {
+    // 32x32 in 8x8 blocks (16 blocks): the left half is dark and detailed (stripes 30 / 70), the right half bright and
+    // flat (160). The dark detailed half is the crease half.
+    Image base = Flat(32, 32, 0, 0, 0);
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 32; ++x) {
+            uint8_t v = x < 16 ? (x % 2 ? 70 : 30) : 160;
+            for (int c = 0; c < 3; ++c) base.rgb[(static_cast<size_t>(y) * 32 + x) * 3 + c] = v;
+        }
+    // Uniform dimming x0.8: the bright half loses 32 levels, the dark half 10: less than even.
+    Image dim = base;
+    for (auto& v : dim.rgb) v = static_cast<uint8_t>(v * 0.8f);
+    float u = CreaseConcentration(base, dim);
+    CHECK(u > 0.0f);
+    CHECK(u < 1.0f);
+    // Darkening only in the dark detailed half: all of it in half the frame = 2.
+    Image ao = base;
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 16; ++x)
+            for (int c = 0; c < 3; ++c) ao.rgb[(static_cast<size_t>(y) * 32 + x) * 3 + c] -= 10;
+    CHECK(CreaseConcentration(base, ao) == doctest::Approx(2.0f));
+    CHECK(CreaseConcentration(base, base) == 0.0f);
+    CHECK(CreaseConcentration(base, Image{}) == 0.0f);
+}

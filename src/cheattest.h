@@ -10,7 +10,8 @@
 //           the plan: found >= held, RequiredQuantity = the button's total, give = total - max(found, held) (0 once
 //           an objective is complete). Logs one result per quest: turnin-relics, turnin-stonebites.
 //   horse   needs Despair summonable (outdoors, not in a fight). Summons Despair with the Mount key (skipped if already
-//           riding), dashes once with the cheat off (control: the meter must lose a pip), waits for the meter to
+//           riding; pressed again every 5 s while he hasn't come, up to 6 tries in 30 s, so a summon cooldown after
+//           an earlier test dismissed him or a refused press doesn't skip the part), dashes once with the cheat off (control: the meter must lose a pip), waits for the meter to
 //           refill, then dashes 5 times and holds the last dash for 3 s with the cheat on: every pip the game takes
 //           must be kept and the meter must end where it started. The dash key is the one bound to GAMEPLAY_BLOCK
 //           (evade); flag file "dashkey=0x.." overrides it (Windows VK code).
