@@ -162,6 +162,7 @@ void DrawSetting(size_t i) {
             if (ImGui::BeginCombo("##c", cur.c_str())) {
                 for (size_t k = 0; k < s.choices.size(); ++k) {
                     auto* c = s.choices[k];
+                    if (!settings::ChoiceOffered(s, k, v.text)) continue;  // e.g. armor looks the player doesn't have
                     ImGui::PushID(static_cast<int>(k));
                     if (colors && ColorOf(c, col)) Swatch(col);
                     bool sel = _wcsicmp(c, v.text.c_str()) == 0;

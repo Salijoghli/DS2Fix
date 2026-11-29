@@ -1,0 +1,88 @@
+// The armor look table (appearancelist.h) and its menu rows.
+#include <doctest/doctest.h>
+
+#include <cwchar>
+#include <set>
+#include <string>
+
+#include "appearancelist.h"
+#include "settings.h"
+
+using namespace appearancelist;
+
+TEST_CASE("appearance: Name hashes of the armor containers and visuals (as in scripts.obsp's string tables)") {
+    CHECK(gearlist::NameHash("BodyArmor") == 0xF2A52D49AFA460EEull);
+    CHECK(gearlist::NameHash("Shoulder") == 0xFD5A64A94AE4E3E0ull);
+    CHECK(gearlist::NameHash("SlayerA01_body") == 0xB0F9F85CDAB1F3CEull);
+    CHECK(gearlist::NameHash("DLCc01_body") == 0x425A08895A85C1CAull);  // case kept as in the file
+    CHECK(SlotOfContainer(gearlist::NameHash("BodyArmor")) == kChest);
+    CHECK(SlotOfContainer(gearlist::NameHash("Boot")) == kBoots);
+    CHECK(SlotOfContainer(gearlist::NameHash("Gauntlet")) == kGloves);
+    CHECK(SlotOfContainer(gearlist::NameHash("Shoulder")) == kShoulders);
+    CHECK(SlotOfContainer(gearlist::NameHash("PrimaryWeapon")) == -1);
+}
+
+TEST_CASE("appearance: looks are unique and findable") {
+    std::set<std::wstring> labels;
+    std::set<uint64_t> visuals;
+    int pieces = 0;
+    for (int i = 0; i < kLookCount; ++i) {
+        auto& l = kLooks[i];
+        CAPTURE(i);
+        CHECK(labels.insert(l.label).second);
+        CHECK(std::wcschr(l.label, L';') == nullptr);  // the ini treats ; as a comment
+        CHECK(std::wcscmp(l.label, kDefault) != 0);
+        CHECK(LookByLabel(l.label) == i);
+        bool any = false;
+        for (int s = 0; s < kSlotCount; ++s) {
+            if (!l.visual[s]) continue;
+            any = true;
+            ++pieces;
+            CHECK(visuals.insert(gearlist::NameHash(l.visual[s])).second);
+            CHECK(LookByVisual(s, gearlist::NameHash(l.visual[s])) == i);
+        }
+        CHECK(any);
+    }
+    CHECK(kLookCount <= 64);  // owned looks are a 64-bit mask per slot
+    CHECK(pieces == 201);     // every armor piece in scripts.obsp with a Visual
+    CHECK(LookByLabel(L"slayer a01") == LookByLabel(L"Slayer A01"));
+    CHECK(LookByLabel(L"Default") == -1);
+    CHECK(LookByLabel(L"Slayer") == -1);
+    CHECK(LookByVisual(kChest, gearlist::NameHash("SlayerA01_shoulder")) == -1);  // another slot's piece
+}
+
+TEST_CASE("appearance: one menu row per slot, Default first, then the looks with a piece for the slot") {
+    int rows = 0;
+    for (auto& s : settings::All()) {
+        if (std::wcscmp(s.section, L"Appearance") != 0 || s.kind != settings::Kind::Choice) continue;
+        int slot = -1;
+        for (int k = 0; k < kSlotCount; ++k)
+            if (std::wcscmp(s.key, kSlots[k].key) == 0) slot = k;
+        CAPTURE(std::string(s.label));
+        REQUIRE(slot >= 0);
+        ++rows;
+        REQUIRE(!s.choices.empty());
+        CHECK(std::wcscmp(s.choices[0], kDefault) == 0);
+        size_t expected = 1;
+        for (auto& l : kLooks) expected += l.visual[slot] ? 1 : 0;
+        CHECK(s.choices.size() == expected);
+        CHECK(s.choiceAvailable != nullptr);
+        CHECK(s.status != nullptr);
+        CHECK(settings::ChoiceOffered(s, 0, L"Default"));
+    }
+    CHECK(rows == kSlotCount);
+    // Darksiders is a shoulder piece only.
+    CHECK(LookByLabel(L"Darksiders") >= 0);
+    CHECK(kLooks[LookByLabel(L"Darksiders")].visual[kChest] == nullptr);
+}
+
+TEST_CASE("settings: ChoiceOffered keeps the current value and asks the setting for the rest") {
+    settings::Setting s{"Test/X", L"T", L"K", "k", nullptr, settings::Kind::Choice, 0, 0, 0, nullptr, L"A",
+                        {L"A", L"B", L"C"}};
+    CHECK(settings::ChoiceOffered(s, 1, L"A"));  // no filter: everything
+    CHECK_FALSE(settings::ChoiceOffered(s, 3, L"A"));
+    s.choiceAvailable = [](const settings::Setting&, const wchar_t* c) { return std::wcscmp(c, L"C") == 0; };
+    CHECK_FALSE(settings::ChoiceOffered(s, 1, L"A"));
+    CHECK(settings::ChoiceOffered(s, 2, L"A"));
+    CHECK(settings::ChoiceOffered(s, 0, L"a"));  // the current value, case-insensitive
+}
