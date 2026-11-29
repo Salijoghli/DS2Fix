@@ -1,4 +1,4 @@
-// Smooth keyboard movement ([Movement] SmoothKeyboard, TurnSpeed).
+// Smooth keyboard movement ([Movement] SmoothKeyboard).
 //
 // Where the keys become the move vector. The player controller's update (0x1402D3A28) asks its active input map
 // for the move stick through vtable slot 0x70 (x, y in the game's stick axes), then applies a 0.35 radial dead zone
@@ -10,7 +10,7 @@
 //
 // DS2Fix hooks that keyboard function. When the call comes from the player controller (return address =
 // patches::kPlayerMoveStickRead) and the setting is on, the result goes through smoothmove::Easer, which turns the
-// direction at TurnSpeed degrees per second (an analog stick sweeping round) and keeps the keys' length. Releasing
+// direction at smoothmove::kTurnDegPerSec (480 degrees per second, fixed) (an analog stick sweeping round) and keeps the keys' length. Releasing
 // the keys stops at once; reversals (135 degrees or more) are not eased. Both copies the function writes (the
 // controller state's +0x8 / +0xC and the two floats) get the eased values, so everything after it (dead zone, move,
 // the state handed on to the move states) sees one consistent stick.
@@ -37,7 +37,6 @@
 namespace fixes::keymove {
 namespace {
 constexpr const wchar_t* kSection = L"Movement";
-constexpr float kMinSpeed = 90.0f, kMaxSpeed = 1440.0f, kDefaultSpeed = 540.0f;
 
 // Controller state written by GetMoveStick: the stick at +0x8 (x) and +0xC (y).
 constexpr int kStateX = 0x8, kStateY = 0xC;
@@ -47,7 +46,6 @@ using GetMoveStick_t = void(__fastcall*)(void* map, uint8_t* state, float* x, fl
 SafetyHookInline g_hook;
 uintptr_t g_playerRead = 0;  // return address of the player controller's read
 std::atomic<bool> g_smooth{false};
-std::atomic<float> g_speed{kDefaultSpeed};
 std::atomic<bool> g_loggedEase{false};
 void (*g_recorder)(const Sample&) = nullptr;
 smoothmove::Easer g_easer;  // game thread only
@@ -60,7 +58,7 @@ void __fastcall GetMoveStickDetour(void* map, uint8_t* state, float* x, float* y
     bool smooth = g_smooth.load(std::memory_order_relaxed);
     float sx = kx, sy = ky;
     if (smooth) {
-        g_easer.Step(kx, ky, now, g_speed.load(std::memory_order_relaxed), sx, sy);
+        g_easer.Step(kx, ky, now, smoothmove::kTurnDegPerSec, sx, sy);
         if (sx != kx || sy != ky) {
             *x = sx;
             *y = sy;
@@ -79,21 +77,19 @@ void __fastcall GetMoveStickDetour(void* map, uint8_t* state, float* x, float* y
 
 void LoadSettings() {
     g_smooth.store(config::GetBool(kSection, L"SmoothKeyboard", false));
-    g_speed.store(std::clamp(config::GetFloat(kSection, L"TurnSpeed", kDefaultSpeed), kMinSpeed, kMaxSpeed));
     g_loggedEase.store(false);
 }
 
 void LogSettings() {
     if (g_smooth.load())
         logger::Info("KeyMove: smooth keyboard movement on, turn speed {:.0f} deg/s (90 deg in {:.0f} ms)",
-                     g_speed.load(), 90.0f / g_speed.load() * 1000.0f);
+                     smoothmove::kTurnDegPerSec, 90.0f / smoothmove::kTurnDegPerSec * 1000.0f);
     else
         logger::Write("KeyMove: smooth keyboard movement off (game behaviour)");
 }
 }  // namespace
 
 bool SmoothEnabled() { return g_smooth.load(std::memory_order_relaxed); }
-float TurnSpeed() { return g_speed.load(std::memory_order_relaxed); }
 bool Hooked() { return static_cast<bool>(g_hook); }
 void SetRecorder(void (*fn)(const Sample&)) { g_recorder = fn; }
 

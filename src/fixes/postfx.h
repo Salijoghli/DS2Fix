@@ -39,7 +39,10 @@ struct TestState {
     float depthMin, depthMedian, depthMax;       // the values the encoding was decided from (latest probe)
     float depthSkyCut;                           // raw depth at or above which pixels count as sky / cleared
     int depthClearPct;                           // % of the probe that had the cleared (top) value
-    bool aoViewFromRenderer;                     // near / far / FOV read from the renderer (else defaults)
+    bool aoViewFromRenderer;                     // near / far read from the renderer (else defaults)
+    int aoFovSource;                             // FOV of the last AO frame from: -1 no AO frame yet, 0 the engine's
+                                                 // default (no camera), 1 the frame's projection, 2 the game camera's FOV
+    float aoTanX, aoTanY;                        // tan(fov/2) across / up the AO used (last AO frame)
 };
 TestState GetTestState();
 

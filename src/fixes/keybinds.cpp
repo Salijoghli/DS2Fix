@@ -76,7 +76,8 @@
 // +0x14 byte device. An action with a single context entry of context 0 applies in every context.
 // Devices (as saved in %LOCALAPPDATA%\Darksiders2\controls.dcon): 1 keyboard (key = VK code), 2 mouse (key 0x00 / 0x01
 // the axes, 0x14 left, 0x15 right, 0x16 middle button, 0x19 / 0x1A the wheel). Contexts: 0 gameplay, 1 menus (arrow
-// keys, Enter, Esc), higher ones for special moves (riding, swimming, ...).
+// keys, Enter, Esc), 2 riding Despair (the actions of the game's MOUNT move list but Block), 3 constructs, 4 swimming,
+// 6 aiming / firing. Key 0xFB on the keyboard means "not bound" (the menus' entry of a gameplay-only action).
 
 #include "fixes/keybinds.h"
 
@@ -136,6 +137,8 @@ const void* InputMap() {
 }
 
 // The game's device code for a key event's device (same mapping FindConflict and the remap use).
+constexpr int kNoKey = 0xFB;
+
 int DeviceCode(int device) { return device == 0 ? 2 : device == 1 ? 1 : 0; }
 
 const void* FindAction(const void* map, int command) {
@@ -1008,36 +1011,47 @@ int BoundKey(int command) {
     return 0;
 }
 
-int GameplayInput(int command) {
+int ContextInput(int command, int context) {
+    __try {
+        const void* map = InputMap();
+        const void* e = map ? FindContext(FindAction(map, command), context) : nullptr;
+        if (!e) return 0;
+        auto binds = At<const void* const*>(e, 0x10);
+        int nb = At<int>(e, 0x18);
+        for (int j = 0; binds && j < nb && j < 64; ++j) {
+            if (!binds[j]) continue;
+            int key = At<int>(binds[j], 0x10);
+            switch (At<uint8_t>(binds[j], 0x14)) {
+                case 1:
+                    if (key > 0 && key < 0xFF && key != kNoKey) return key;
+                    break;
+                case 2:
+                    if (key == 0x14) return VK_LBUTTON;
+                    if (key == 0x15) return VK_RBUTTON;
+                    if (key == 0x16) return VK_MBUTTON;
+                    break;
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return 0;
+}
+
+int GameplayInput(int command) { return ContextInput(command, 0); }
+
+unsigned BoundContexts(int command) {
+    unsigned mask = 0;
     __try {
         const void* map = InputMap();
         const void* action = map ? FindAction(map, command) : nullptr;
         if (!action) return 0;
         auto entries = At<const void* const*>(action, 0x10);
         int ne = At<int>(action, 0x18);
-        for (int i = 0; entries && i < ne && i < 64; ++i) {
-            const void* e = entries[i];
-            if (!e || At<uint8_t>(e, 0x20) != 0) continue;
-            auto binds = At<const void* const*>(e, 0x10);
-            int nb = At<int>(e, 0x18);
-            for (int j = 0; binds && j < nb && j < 64; ++j) {
-                if (!binds[j]) continue;
-                int key = At<int>(binds[j], 0x10);
-                switch (At<uint8_t>(binds[j], 0x14)) {
-                    case 1:
-                        if (key > 0 && key < 0xFF) return key;
-                        break;
-                    case 2:
-                        if (key == 0x14) return VK_LBUTTON;
-                        if (key == 0x15) return VK_RBUTTON;
-                        if (key == 0x16) return VK_MBUTTON;
-                        break;
-                }
-            }
-        }
+        for (int i = 0; entries && i < ne && i < 64; ++i)
+            if (entries[i] && At<uint8_t>(entries[i], 0x20) < 32) mask |= 1u << At<uint8_t>(entries[i], 0x20);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
-    return 0;
+    return mask;
 }
 
 void Install() {

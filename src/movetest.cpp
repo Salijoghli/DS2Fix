@@ -116,7 +116,7 @@ void Problem(int round, const char* fmt, double a = 0, double b = 0, double c = 
 // Timeline and checks for one round.
 void Analyse(int round, bool smooth) {
     const auto& s = g_samples;
-    float speed = km::TurnSpeed();
+    float speed = smoothmove::kTurnDegPerSec;
     logger::Info("MoveTest: round {} ({}): {} reads of the keyboard move stick in {:.2f} s", round + 1,
                  smooth ? "smooth" : "game behaviour", s.size(), s.empty() ? 0.0 : s.back().t - s.front().t);
     if (s.size() < 20) {
@@ -214,7 +214,7 @@ void OnTick() {
             g_vk[kBack] = fixes::keybinds::BoundKey(kCmdBack);
             logger::Info("MoveTest: keys (VK): forward {:#x}, right {:#x}, back {:#x}; turn speed {:.0f} deg/s; {} "
                          "round pairs",
-                         g_vk[kFwd], g_vk[kRight], g_vk[kBack], km::TurnSpeed(), g_pairs);
+                         g_vk[kFwd], g_vk[kRight], g_vk[kBack], smoothmove::kTurnDegPerSec, g_pairs);
             if (!km::Hooked()) return Finish("SKIP", "the keyboard move stick isn't hooked (see KeyMove: lines)");
             for (int k = 0; k < kKeys; ++k)
                 if (g_vk[k] < 8)  // none, or a mouse button
@@ -245,7 +245,7 @@ void OnTick() {
             if (++g_round < 2 * g_pairs) return StartRound(now);
             char sum[200];
             std::snprintf(sum, sizeof sum,
-                          "turn speed %.0f deg/s; eased turns took %.0f ms in all (expected %.0f ms)", km::TurnSpeed(),
+                          "turn speed %.0f deg/s; eased turns took %.0f ms in all (expected %.0f ms)", smoothmove::kTurnDegPerSec,
                           g_turnTotal[1] * 1000, g_turnExpected[1] * 1000);
             return Finish(g_problems.empty() ? "PASS" : "FAIL", sum + g_problems);
         }
