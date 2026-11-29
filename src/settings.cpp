@@ -59,6 +59,10 @@ std::vector<Setting> Build() {
              "Screen shake from hits, landings, explosions and bosses. 100% = game default, 0% = none. Cutscenes "
              "are unchanged.",
              K::Float, 100, 0, 100, "%.0f%%", nullptr, {}, false, Reload});
+        add({kCam, L"Camera", L"AerialFollow", "Camera follows aerial attacks",
+             "On = game default: during air combos and jump attacks the camera rides up and down with Death. Off = "
+             "the camera keeps its height like in a plain jump, and eases back after landing.",
+             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, Reload});
     }
 
     // ---- Graphics

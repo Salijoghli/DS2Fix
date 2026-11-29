@@ -39,6 +39,17 @@
 //           (100% = game), and restored right after; the focus height is blended the same way where it is read.
 // Shake     Every camera shake is added through one function; its horizontal / vertical power are scaled (0 = the
 //           shake is not added at all; its screen blur still plays). Shakes started during cinematics are left alone.
+// Aerial    PlatformCameraState steps its look-at height once per frame (see kCamAerialUpdate / kCamAerialHold in
+// attacks   patches.h): either a spring toward Death's height, or the "air" rule that keeps the height until Death is
+//           CameraAirTiltUpOffset above or CameraAirTiltDownOffset below it. Fall states turn the spring off in their
+//           camera descs (ForceLookatHeightAdjust 0; "Jump - Double" tunes the air rule's margin), while the aerial
+//           attack states keep it (and a shorter smooth time), which is why the camera rides up and down with an air
+//           combo. With AerialFollow off, while the
+//           focus character's move state is an AirAttack one (CharMoveStateDesc flag), and after that until Death
+//           leaves the in-air states (lands, grabs a ledge or a wall), the height step is sent to the game's own air
+//           rule: the camera keeps its height like in a plain jump, still follows a fall or a rise past the margin,
+//           and after landing the game's spring eases it back (its velocity is zeroed while held, so no kick). Other
+//           camera states (wall climb, Deathgrip, aim, rails, cinematics) never run this step.
 //
 // All hooks are installed always and pass through at the defaults, so the menu can change everything live.
 
@@ -68,11 +79,11 @@ constexpr float kOffsetRate = 6.0f;  // 1/s, easing of the height / side offset
 
 // Settings (written by the menu thread, read by game hooks).
 std::atomic<float> g_distance{1.0f}, g_height{0.0f}, g_side{0.0f}, g_aimStrength{1.0f}, g_shake{1.0f};
-std::atomic<bool> g_aimChange{true};
+std::atomic<bool> g_aimChange{true}, g_aerialFollow{true};
 
 SafetyHookInline g_maxHook, g_minHook, g_aimHook, g_matrixHook;
 SafetyHookMid g_wallMaxHook, g_wallMinHook, g_aimHeightHook, g_shakeHook, g_npcHook, g_followHook, g_rotateHook,
-    g_wallCenterHook;
+    g_wallCenterHook, g_aerialUpdateHook, g_aerialHoldHook;
 
 // What the hooks have seen (game thread).
 std::atomic<uintptr_t> g_world{0};        // World, from GetCameraMatrix
@@ -107,7 +118,7 @@ int g_stateName = -2;       // ... index in kStateNames, -1 = not in the list, -
 
 // "Applied" log lines, once per setting change.
 std::atomic<bool> g_logDist{false}, g_logWallDist{false}, g_logOffset{false}, g_logAim{false}, g_logShake{false},
-    g_logWallCenter{false};
+    g_logWallCenter{false}, g_logAerial{false};
 
 // The game's Options object (CameraAutoCenter at +0x39), seen in the on-foot auto-centering checks.
 std::atomic<uintptr_t> g_options{0};
@@ -249,6 +260,7 @@ std::atomic<float> g_testYaw{0.0f}, g_testPitch{0.0f};
 std::atomic<unsigned> g_testViewApplied{0};
 std::atomic<float> g_viewYaw{0.0f}, g_viewPitch{0.0f};  // GameView
 std::atomic<bool> g_viewSeen{false};
+std::atomic<float> g_lastCamZ{NAN};  // rendered gameplay camera height (GetCameraMatrix), for the aerial check
 
 // Rows right, up, back: forward = -back.
 void NoteView(const float* m) {
@@ -332,6 +344,7 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
         uintptr_t cam = Read<uintptr_t>(world + 0x1D8);
         if (cam && cam == g_gameplayCam.load(std::memory_order_relaxed)) {
             NoteView(m);
+            g_lastCamZ.store(m[14], std::memory_order_relaxed);  // the game's own camera height (aerial check)
             rail = RailCamera(world);  // every frame, so the state log works at any offset
         }
     }
@@ -389,6 +402,105 @@ void OnAutoCenterWallClimb(safetyhook::Context& ctx) {  // rbx = WallClimbCamera
     *flag = 0;
 }
 
+// ---- Aerial attacks (game thread: both hooks run inside the platform camera's update)
+constexpr uint16_t kMoveInAir = 0x1, kMoveAirAttack = 0x800;  // CharMoveStateDesc +0xD0: InAir, AirAttack
+constexpr uint64_t kCharMoveStateHash = gearlist::NameHash("CharacterMoveState");
+uintptr_t g_aerialSkip = 0;    // the height step's air branch
+uintptr_t g_holdState = 0;     // state whose next height step goes to the air branch (set per update, used once)
+uintptr_t g_holdOwner = 0;     // state the hold below belongs to
+bool g_holding = false;        // aerial attack seen and Death still in the air
+uintptr_t g_moveVt = 0;        // vtable of the last move state checked ...
+bool g_moveIsChar = false;     // ... it is a CharacterMoveState (has a CharMoveStateDesc)
+
+bool g_recording = false;      // aerial check (jumptest.cpp)
+AerialStats g_stats;
+
+// Flags of the character's current move state (the game's getCurrentMoveStateDesc: character +0x3B0, its desc at
+// +0x10), 0 if it has none or it isn't a CharacterMoveState (the camera update makes the same class check).
+uint16_t MoveStateFlags(uintptr_t chr) {
+    uintptr_t ms = chr ? Read<uintptr_t>(chr + 0x3B0) : 0;
+    if (!ms || !g_isAName) return 0;
+    uintptr_t vt = Read<uintptr_t>(ms);
+    if (vt != g_moveVt) {
+        g_moveVt = vt;
+        void* cls = ClassOf(ms);
+        g_moveIsChar = cls && g_isAName(cls, &kCharMoveStateHash);
+    }
+    if (!g_moveIsChar) return 0;
+    uintptr_t desc = Read<uintptr_t>(ms + 0x10);
+    return desc ? Read<uint16_t>(desc + 0xD0) : 0;
+}
+
+// Height of a point along the camera's up axis (camera +0x50), as the height step measures it.
+float Height(uintptr_t state, uintptr_t point) {
+    uintptr_t cam = Read<uintptr_t>(state + 0x38);
+    const float* p = reinterpret_cast<const float*>(point);
+    if (!cam) return p[2];
+    const float* up = reinterpret_cast<const float*>(cam + 0x50);
+    return p[0] * up[0] + p[1] * up[1] + p[2] * up[2];
+}
+
+void Record(uintptr_t state, bool attack, bool hold) {
+    // Here +0x140 is this frame's focus point and +0x150 still has last frame's look-at height.
+    float focus = Height(state, state + 0x140), look = Height(state, state + 0x150);
+    float camZ = g_lastCamZ.load(std::memory_order_relaxed);
+    AerialStats& s = g_stats;
+    if (s.frames++ == 0) {
+        s.focus0 = s.focusMin = s.focusMax = focus;
+        s.look0 = s.lookMin = s.lookMax = look;
+        s.cam0 = s.camMin = s.camMax = camZ;
+    }
+    s.focusMin = std::min(s.focusMin, focus);
+    s.focusMax = std::max(s.focusMax, focus);
+    s.lookMin = std::min(s.lookMin, look);
+    s.lookMax = std::max(s.lookMax, look);
+    if (!std::isnan(camZ)) {
+        if (std::isnan(s.cam0)) s.cam0 = s.camMin = s.camMax = camZ;
+        s.camMin = std::min(s.camMin, camZ);
+        s.camMax = std::max(s.camMax, camZ);
+        s.camEnd = camZ;
+    }
+    s.focusEnd = focus;
+    s.lookEnd = look;
+    if (attack) ++s.attackFrames;
+    if (hold) ++s.holdFrames;
+}
+
+void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, rsi = focus character
+    bool follow = g_aerialFollow.load(std::memory_order_relaxed);
+    if (follow && !g_recording) {
+        g_holding = false;
+        g_holdState = 0;
+        return;
+    }
+    uintptr_t state = ctx.rdi;
+    uint16_t flags = MoveStateFlags(ctx.rsi);
+    bool attack = (flags & kMoveAirAttack) != 0;
+    if (state != g_holdOwner) g_holding = false;
+    g_holdOwner = state;
+    bool hold = !follow && (attack || (g_holding && (flags & kMoveInAir)));
+    if (g_recording && hold != g_holding)
+        logger::Info("Camera: aerial hold {} (move state flags {:#06x}, look-at {:.0f}, focus {:.0f})",
+                     hold ? "starts" : "ends", flags, Height(state, state + 0x150), Height(state, state + 0x140));
+    g_holding = hold;
+    g_holdState = hold ? state : 0;
+    if (g_recording) Record(state, attack, hold);
+}
+
+void OnAerialHold(safetyhook::Context& ctx) {  // rbx = PlatformCameraState
+    if (!g_holdState || ctx.rbx != g_holdState || !g_aerialSkip) return;
+    g_holdState = 0;
+    *reinterpret_cast<float*>(ctx.rbx + 0x1C8) = 0.0f;  // spring velocity: start from rest after landing
+    if (g_recording) ++g_stats.heldSteps;
+    if (!g_logAerial.exchange(true)) {
+        uintptr_t desc = Read<uintptr_t>(ctx.rbx + 0x40);
+        logger::Info("Camera: aerial attack camera height held (Death may rise {:.0f} / drop {:.0f} before it "
+                     "follows)",
+                     desc ? Read<float>(desc + 0x50) : NAN, desc ? Read<float>(desc + 0x54) : NAN);
+    }
+    ctx.rip = g_aerialSkip;
+}
+
 void LoadSettings() {
     g_distance.store(std::clamp(config::GetFloat(kSection, L"Distance", 1.0f), 0.6f, 2.0f));
     g_height.store(std::clamp(config::GetFloat(kSection, L"Height", 0.0f), -40.0f, 80.0f));
@@ -396,15 +508,17 @@ void LoadSettings() {
     g_aimChange.store(config::GetBool(kSection, L"AimChange", true));
     g_aimStrength.store(std::clamp(config::GetFloat(kSection, L"AimStrength", 100.0f), 0.0f, 100.0f) / 100.0f);
     g_shake.store(std::clamp(config::GetFloat(kSection, L"Shake", 100.0f), 0.0f, 100.0f) / 100.0f);
-    for (auto* f : {&g_logDist, &g_logWallDist, &g_logOffset, &g_logAim, &g_logShake, &g_logWallCenter})
+    g_aerialFollow.store(config::GetBool(kSection, L"AerialFollow", true));
+    for (auto* f : {&g_logDist, &g_logWallDist, &g_logOffset, &g_logAim, &g_logShake, &g_logWallCenter, &g_logAerial})
         f->store(false);
 }
 
 void LogSettings() {
-    logger::Info("Camera: distance x{:.2f}, height {:+.0f}, side {:+.0f}, aim camera {}, shake {:.0f}%",
+    logger::Info("Camera: distance x{:.2f}, height {:+.0f}, side {:+.0f}, aim camera {}, shake {:.0f}%, aerial "
+                 "attacks: {}",
                  g_distance.load(), g_height.load(), g_side.load(),
                  g_aimChange.load() ? std::format("{:.0f}%", g_aimStrength.load() * 100.0f) : std::string("off"),
-                 g_shake.load() * 100.0f);
+                 g_shake.load() * 100.0f, g_aerialFollow.load() ? "camera follows (game)" : "height held");
 }
 
 bool HookInline(const PatchSpec& spec, SafetyHookInline& hook, void* detour, const char* what) {
@@ -439,6 +553,19 @@ bool HookMid(const PatchSpec& spec, SafetyHookMid& hook, safetyhook::MidHookFn f
 }  // namespace
 
 bool AimChangeEnabled() { return g_aimChange.load(std::memory_order_relaxed); }
+
+void SetAerialFollowForTest(bool follow) {
+    g_aerialFollow.store(follow, std::memory_order_relaxed);
+    g_logAerial.store(false);
+    logger::Info("Camera: aerial attacks set to \"{}\" for the check", follow ? "camera follows" : "height held");
+}
+
+void AerialRecord(bool on) {
+    if (on) g_stats = AerialStats{};
+    g_recording = on;
+}
+
+AerialStats AerialResult() { return g_stats; }
 
 bool ScriptedCameraActive() {
     uint64_t seen = g_scriptedFrame.load(std::memory_order_relaxed);
@@ -481,6 +608,16 @@ void Install() {
     HookMid(patches::kCamAutoCenterFollow, g_followHook, OnAutoCenterFollow, "auto-centering (follow)");
     HookMid(patches::kCamAutoCenterRotate, g_rotateHook, OnAutoCenterRotate, "auto-centering (recenter)");
     HookMid(patches::kCamAutoCenterWallClimb, g_wallCenterHook, OnAutoCenterWallClimb, "auto-centering (wall climb)");
+    if (!g_isAName) {
+        logger::Write("Camera: aerial attack height hold NOT applied (class check not found)");
+    } else if (uintptr_t at = memory::Resolve(patches::kCamAerialHold)) {
+        g_aerialSkip = at + patches::kCamAerialHold.skipOffset;
+        // The update hook only decides; the hold hook acts. Install the decision only if the action is in place.
+        if (HookMid(patches::kCamAerialHold, g_aerialHoldHook, OnAerialHold, "aerial attack height hold"))
+            HookMid(patches::kCamAerialUpdate, g_aerialUpdateHook, OnAerialUpdate, "aerial attack check");
+    } else {
+        logger::Write("Camera: aerial attack height hold NOT applied (code not found)");
+    }
     logger::Write("Camera: installed");
     LogSettings();
 }
