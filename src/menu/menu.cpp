@@ -242,7 +242,8 @@ void DrawMenu() {
                     ImGui::TextDisabled("%s", all[i].disabledHint);
                 lastHint = disabled ? all[i].disabledHint : nullptr;
                 if (disabled) ImGui::BeginDisabled();
-                bool layout = section == "HUD layout";  // X / Y / size per HUD part, under the part's name
+                // X / Y / size per HUD part, under the part's name (the preset row above them has none)
+                bool layout = section == "HUD layout" && std::wcscmp(all[i].key, L"Preset") != 0;
                 if (layout && (!lastPart || std::strcmp(lastPart, all[i].label) != 0)) {
                     ImGui::TextDisabled("%s", all[i].label);
                     lastPart = all[i].label;
