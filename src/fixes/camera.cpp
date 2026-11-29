@@ -60,12 +60,15 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 
 #include <safetyhook.hpp>
 
 #include "config.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
+#include "fixes/itemhelp.h"
 #include "gearlist.h"
 #include "log.h"
 #include "memory.h"
@@ -416,9 +419,13 @@ bool g_recording = false;      // aerial check (jumptest.cpp)
 AerialStats g_stats;
 
 // Flags of the character's current move state (the game's getCurrentMoveStateDesc: character +0x3B0, its desc at
-// +0x10), 0 if it has none or it isn't a CharacterMoveState (the camera update makes the same class check).
-uint16_t MoveStateFlags(uintptr_t chr) {
+// +0x10), 0 if it has none or it isn't a CharacterMoveState (the camera update makes the same class check). The
+// flag bits are the CharMoveStateDesc property setters' (0x14042FExx: InAir sets bit 0, AirAttack bit 11).
+// `state` / `descOut` get the move state and its desc (0 if not a CharacterMoveState) for the check's log.
+uint16_t MoveStateFlags(uintptr_t chr, uintptr_t* state = nullptr, uintptr_t* descOut = nullptr) {
     uintptr_t ms = chr ? Read<uintptr_t>(chr + 0x3B0) : 0;
+    if (state) *state = ms;
+    if (descOut) *descOut = 0;
     if (!ms || !g_isAName) return 0;
     uintptr_t vt = Read<uintptr_t>(ms);
     if (vt != g_moveVt) {
@@ -428,7 +435,64 @@ uint16_t MoveStateFlags(uintptr_t chr) {
     }
     if (!g_moveIsChar) return 0;
     uintptr_t desc = Read<uintptr_t>(ms + 0x10);
+    if (descOut) *descOut = desc;
     return desc ? Read<uint16_t>(desc + 0xD0) : 0;
+}
+
+// Appends text to a fixed buffer (truncating).
+void Append(char* out, size_t size, const char* text) {
+    size_t n = std::strlen(out);
+    while (*text && n + 1 < size) out[n++] = *text++;
+    out[n] = 0;
+}
+
+// A name for the aerial check's log (descs carry no name field of a known offset): the Name fields of the move state
+// desc the game's Name table turns into text (8-byte aligned, up to its flags at +0xD0; at most 3, with their
+// offsets), else the move state's class name. The Name lookup misses harmlessly (empty text) on other values.
+// Game thread, plain data only (SEH).
+void MoveName(uintptr_t ms, uintptr_t desc, char* out, size_t size) {
+    out[0] = 0;
+    __try {
+        int found = 0;
+        for (int off = 0; desc && off < 0xD0 && found < 3; off += 8) {
+            if (Read<uint64_t>(desc + off) == 0) continue;
+            const char* s = itemhelp::NameString(reinterpret_cast<const void*>(desc + off));
+            if (!s || !*s) continue;
+            char at[16];
+            std::snprintf(at, sizeof at, "%s+%#x ", found ? ", " : "", off);
+            Append(out, size, at);
+            Append(out, size, s);
+            ++found;
+        }
+        if (found || !ms) return;
+        void* cls = ClassOf(ms);
+        const uint64_t* n = cls ? reinterpret_cast<GetNameFn>((*reinterpret_cast<void***>(cls))[2])(cls) : nullptr;
+        const char* s = n ? itemhelp::NameString(n) : nullptr;
+        Append(out, size, "class ");
+        Append(out, size, s && *s ? s : "?");
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Append(out, size, " (read failed)");
+    }
+}
+
+// Counts a frame in the focus character's current move state (first frame in a desc: its name is looked up).
+void RecordMove(uintptr_t ms, uintptr_t desc, uint16_t flags) {
+    AerialStats& s = g_stats;
+    uintptr_t key = desc ? desc : ms;
+    for (int i = 0; i < s.moveCount; ++i)
+        if (s.moves[i].desc == key) {
+            ++s.moves[i].frames;
+            return;
+        }
+    if (s.moveCount == AerialStats::kMaxMoves) {
+        ++s.movesDropped;
+        return;
+    }
+    auto& m = s.moves[s.moveCount++];
+    m.desc = key;
+    m.flags = flags;
+    m.frames = 1;
+    MoveName(ms, desc, m.name, sizeof m.name);
 }
 
 // Height of a point along the camera's up axis (camera +0x50), as the height step measures it.
@@ -474,7 +538,8 @@ void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, r
         return;
     }
     uintptr_t state = ctx.rdi;
-    uint16_t flags = MoveStateFlags(ctx.rsi);
+    uintptr_t ms = 0, desc = 0;
+    uint16_t flags = MoveStateFlags(ctx.rsi, &ms, &desc);
     bool attack = (flags & kMoveAirAttack) != 0;
     if (state != g_holdOwner) g_holding = false;
     g_holdOwner = state;
@@ -484,7 +549,10 @@ void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, r
                      hold ? "starts" : "ends", flags, Height(state, state + 0x150), Height(state, state + 0x140));
     g_holding = hold;
     g_holdState = hold ? state : 0;
-    if (g_recording) Record(state, attack, hold);
+    if (g_recording) {
+        Record(state, attack, hold);
+        RecordMove(ms, desc, flags);
+    }
 }
 
 void OnAerialHold(safetyhook::Context& ctx) {  // rbx = PlatformCameraState

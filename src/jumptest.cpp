@@ -27,9 +27,11 @@ namespace cam = fixes::camera;
 
 // GameplayCommandId values (table at 0x1402685F8: GAMEPLAY_JUMP 4, GAMEPLAY_PRIMARY_ATTACK 0x12).
 constexpr int kCmdJump = 0x04, kCmdAttack = 0x12;
-constexpr double kPress = 0.08, kSettle = 1.0, kSecondJump = 0.3, kFirstAttack = 0.55, kAttackGap = 0.3,
+// Jump, double jump near the top of the first, then the attack button mashed while airborne, as a player starts an air
+// combo (each press within the previous hit's input window continues it).
+constexpr double kPress = 0.08, kSettle = 1.0, kSecondJump = 0.3, kFirstAttack = 0.45, kAttackGap = 0.25,
                  kAfter = 3.0;
-constexpr int kAttacks = 4;
+constexpr int kAttacks = 6;
 constexpr float kMinGain = 10.0f;  // the hold must keep the look-at at least this much lower than the game does
 constexpr float kBackOnDeath = 20.0f;
 
@@ -99,6 +101,13 @@ void LogRound(int round, const cam::AerialStats& s, bool follow) {
     logger::Info("JumpTest: round {} ({}): {} camera frames, air attack {} frames, held {} frames / {} steps",
                  round + 1, follow ? "camera follows" : "height held", s.frames, s.attackFrames, s.holdFrames,
                  s.heldSteps);
+    // The move states Death went through, so a round without an AirAttack state shows what the game did instead.
+    for (int i = 0; i < s.moveCount; ++i) {
+        const auto& m = s.moves[i];
+        logger::Info("JumpTest:   move state {}: {} (flags {:#06x}{}{}, {} frames)", i + 1, m.name, m.flags,
+                     (m.flags & 0x1) ? " InAir" : "", (m.flags & 0x800) ? " AirAttack" : "", m.frames);
+    }
+    if (s.movesDropped) logger::Info("JumpTest:   ... {} more frames in further move states", s.movesDropped);
     logger::Info("JumpTest:   Death (focus) {:+.0f}..{:+.0f}, look-at {:+.0f}..{:+.0f}, camera {:+.0f}..{:+.0f} "
                  "(relative to the start); at the end look-at {:+.0f} vs focus {:+.0f}, camera {:+.0f}",
                  s.focusMin - s.focus0, s.focusMax - s.focus0, s.lookMin - s.look0, s.lookMax - s.look0,
@@ -119,7 +128,8 @@ void Verdict() {
             continue;
         }
         if (r.s.attackFrames == 0) {
-            std::snprintf(buf, sizeof buf, "; round %d: no aerial attack move state seen", i + 1);
+            std::snprintf(buf, sizeof buf, "; round %d: no aerial attack move state seen (move states logged above)",
+                          i + 1);
             problems += buf;
         }
         if (!r.follow && (r.s.holdFrames == 0 || r.s.heldSteps == 0)) {
@@ -172,10 +182,12 @@ void OnTick() {
     switch (g_step) {
         case Step::WaitGameplay:
             if (!g_steady.Update(fixes::gamestate::InGameplay() && !cam::ScriptedCameraActive(), now, 30, 2.0 + g_delay)) return;
-            g_jumpKey = fixes::keybinds::BoundKey(kCmdJump);
-            g_attackKey = fixes::keybinds::BoundKey(kCmdAttack);
-            logger::Info("JumpTest: keys (VK): jump {:#x}, primary attack {:#x}; {} round pairs", g_jumpKey,
-                         g_attackKey, g_pairs);
+            // The gameplay bindings (context 0): Primary Attack is the left mouse button there by default and
+            // Enter only in the menus' context, which BoundKey (any context, keyboard only) would pick.
+            if (!g_jumpKey) g_jumpKey = fixes::keybinds::GameplayInput(kCmdJump);
+            if (!g_attackKey) g_attackKey = fixes::keybinds::GameplayInput(kCmdAttack);
+            logger::Info("JumpTest: keys (VK): jump {:#x}, primary attack {:#x}{}; {} round pairs", g_jumpKey,
+                         g_attackKey, IsMouseVk(g_attackKey) ? " (mouse button)" : "", g_pairs);
             if (!g_jumpKey || !g_attackKey) return Finish("SKIP", "no key bound to Jump or Primary Attack");
             g_script[0] = {0.0, &g_jumpKey};
             g_script[1] = {kSecondJump, &g_jumpKey};
@@ -234,6 +246,8 @@ void Install(const std::wstring& gameDir) {
         int n = std::atoi(s + 7);
         if (n >= 1 && n <= 4) g_pairs = n;
     }
+    if (const char* s = std::strstr(buf, "jumpkey=")) g_jumpKey = static_cast<int>(std::strtol(s + 8, nullptr, 0));
+    if (const char* s = std::strstr(buf, "attackkey=")) g_attackKey = static_cast<int>(std::strtol(s + 10, nullptr, 0));
     fixes::framelimiter::AddTickListener(&OnTick);
     logger::Info("JumpTest: probe on, {} round pairs (camera follows / height held)", g_pairs);
 }

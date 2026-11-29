@@ -53,6 +53,14 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   DS2Fix_cutscenetest flag file (see src/cutscenetest.h).
 
 ## Before 1.0
+- [ ] Collectibles on the world map (user, 2026-11-29): Lost Relics, Stonebites, gnome statues, Book of the Dead pages,
+  chests, Boatman coins as map icons (game icon art, tinted), toggle per type, collected ones hidden or dimmed, legend
+  rows, optional minimap within range. Positions from worlds.bin level data (table), collected state from the pickup
+  scripts' flags / quest counters; dungeon local maps too.
+- [ ] HUD layout presets (user, 2026-11-29): a Preset row for the HUD layout like the graphics presets: Original
+  (game layout) plus a few ready layouts (e.g. Compact: smaller and closer to the edges; Centered for ultrawide;
+  Large for TV / readability), and Custom as soon as the player moves or scales a part. Presets set
+  [HUDLayout] X / Y / Scale per part; the Gear part moves the ammo pips and Splitter prompt with it.
 - [ ] Bug: aiming Redemption from the horse, the pistol sometimes doesn't shoot (user, 2026-11-28). Check whether
   it is ours (aim camera hook / AimStrength, mouse button handling in input.cpp, gear switching, key combos) or vanilla;
   try with the aim camera change off and with a controller. (2026-11-28)

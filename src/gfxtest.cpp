@@ -767,8 +767,12 @@ float BlockNeed() { return std::max(0.6f, g_controlBlocks * 1.5f + 0.4f); }
 float g_controlBlocks8 = 0;
 float BlockNeed8() { return std::max(0.6f, g_controlBlocks8 * 1.5f + 0.4f); }
 
-// Ambient occlusion at 100 %: most the brightest 2 % of pixels may lose, and most the mean brightness may drop.
-constexpr float kAoBrightLossMax = 0.10f, kAoMeanDropMax = 0.15f;
+// Ambient occlusion at 100 %: visible contact shading, not a dimmed frame. The mean brightness must drop at least
+// kAoMeanDropMin (less is too faint to see: session 7c's crease-only version gave 0.0 %) and at most kAoMeanDropMax
+// (session 6b's first version took 37 % off the whole frame); the brightest 2 % of pixels (flames, lamps, glow) may
+// lose at most kAoBrightLossMax; and the darkening must sit in the dark, detailed parts of the frame
+// (gfxmetrics::CreaseConcentration at least kAoCreaseMin: 1 = spread evenly, a uniform dimming stays below 1).
+constexpr float kAoBrightLossMax = 0.10f, kAoMeanDropMin = 0.02f, kAoMeanDropMax = 0.15f, kAoCreaseMin = 1.0f;
 
 bool g_dofSharper = false;  // the DoF case being judged lowers the strength (expects more detail)
 bool g_hudPresent = true;   // the health portrait is where the sharpen check looks (HUD probe)
@@ -899,16 +903,24 @@ bool Evaluate(const Case& c, const Capture& rest) {
     }
     if (id == Id::AmbientOcclusion && c.value > c.original) {
         // Occlusion darkens creases, not the frame, and never light sources: the brightest 2 % of the baseline (flames,
-        // lamps, glow) must keep their brightness, and the frame's mean brightness must not drop much.
+        // lamps, glow) must keep their brightness, the frame's mean brightness must drop visibly but not much, and the
+        // darkening must be concentrated where geometry meets. (Blocks changed: the general rule above.)
         float bright = BrightLoss(g_base.thumb, g_value.thumb, 2.0f);
         float lb = Measure(g_base.thumb).luma, lv = Measure(g_value.thumb).luma;
         float drop = lb > 0 ? 1.0f - lv / lb : 0.0f;
-        char t[200];
-        std::snprintf(t, sizeof t, "; brightest 2%% of pixels %.1f%% darker (max %.0f%%), mean brightness %.1f -> %.1f (%.1f%% darker, max %.0f%%)",
-                      bright * 100, kAoBrightLossMax * 100, lb, lv, drop * 100, kAoMeanDropMax * 100);
+        float crease = CreaseConcentration(g_base.thumb, g_value.thumb);
+        char t[300];
+        std::snprintf(t, sizeof t,
+                      "; brightest 2%% of pixels %.1f%% darker (max %.0f%%), mean brightness %.1f -> %.1f (%.1f%% darker, %.0f-%.0f%%), "
+                      "darkening in dark detailed areas x%.2f of even (min x%.2f)",
+                      bright * 100, kAoBrightLossMax * 100, lb, lv, drop * 100, kAoMeanDropMin * 100, kAoMeanDropMax * 100, crease, kAoCreaseMin);
         text += t;
-        if (bright > kAoBrightLossMax) status = "FAIL", text += "; light sources are darkened";
-        if (drop > kAoMeanDropMax) status = "FAIL", text += "; the whole frame is dimmed";
+        if (!std::strcmp(status, "PASS")) {  // changed and back: now whether the change is the right kind
+            if (bright > kAoBrightLossMax) status = "FAIL", text += "; light sources are darkened";
+            if (drop > kAoMeanDropMax) status = "FAIL", text += "; the whole frame is dimmed";
+            if (drop < kAoMeanDropMin) status = "FAIL", text += "; too faint to see";
+            if (drop >= kAoMeanDropMin && crease < kAoCreaseMin) status = "FAIL", text += "; the darkening is not in creases";
+        }
     }
     Report(status, c.name, text);
     return true;

@@ -107,6 +107,53 @@ inline float BrightLoss(const Image& base, const Image& value, float topPct = 2.
     return b > 0 ? static_cast<float>(1.0 - v / b) : 0.0f;
 }
 
+// Where an effect's darkening went (ambient occlusion): the share of the frame's darkening (base - value, per block,
+// clamped at 0) that falls in "crease" blocks, divided by the share of the frame those blocks are. Crease blocks are
+// darker than the median block and have more detail than the median (luma standard deviation inside the block): in
+// a still frame that is where geometry meets (corners, the gap under a ledge, the ground between grass blades) and
+// shading varies, a stand-in for the depth variance the test can't capture. 1 = darkening spread evenly over the
+// frame; a uniform dimming (every pixel x k) gives less than 1, since dark blocks lose fewer levels; contact shading
+// gives more. 0 when there is no darkening or the images don't match.
+inline float CreaseConcentration(const Image& base, const Image& value, int size = 8) {
+    if (base.empty() || base.w != value.w || base.h != value.h || size <= 0) return 0;
+    int bw = base.w / size, bh = base.h / size;
+    if (bw <= 0 || bh <= 0) return 0;
+    size_t nb = static_cast<size_t>(bw) * bh;
+    std::vector<float> mean(nb), dev(nb), dark(nb);
+    for (int by = 0; by < bh; ++by)
+        for (int bx = 0; bx < bw; ++bx) {
+            double sb = 0, sb2 = 0, sv = 0;
+            for (int y = by * size; y < (by + 1) * size; ++y)
+                for (int x = bx * size; x < (bx + 1) * size; ++x) {
+                    float lb = Luma(base.px(x, y));
+                    sb += lb;
+                    sb2 += static_cast<double>(lb) * lb;
+                    sv += Luma(value.px(x, y));
+                }
+            double n = static_cast<double>(size) * size, m = sb / n;
+            size_t i = static_cast<size_t>(by) * bw + bx;
+            mean[i] = static_cast<float>(m);
+            dev[i] = static_cast<float>(std::sqrt(std::max(0.0, sb2 / n - m * m)));
+            dark[i] = static_cast<float>(std::max(0.0, m - sv / n));
+        }
+    auto median = [](std::vector<float> v) {
+        std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
+        return v[v.size() / 2];
+    };
+    float mMed = median(mean), dMed = median(dev);
+    double all = 0, crease = 0;
+    size_t count = 0;
+    for (size_t i = 0; i < nb; ++i) {
+        all += dark[i];
+        if (mean[i] <= mMed && dev[i] >= dMed) {
+            crease += dark[i];
+            ++count;
+        }
+    }
+    if (all <= 1e-6 * nb || count == 0) return 0;
+    return static_cast<float>((crease / all) / (static_cast<double>(count) / nb));
+}
+
 inline Stats Measure(const Image& img) {
     Stats s;
     if (img.empty()) return s;
