@@ -205,6 +205,8 @@ std::vector<Setting> Build() {
         cheat(L"OneHitKillsBosses", "One-hit kills: bosses",
               "Each hit takes a boss to the end of its current phase; the last one starts its death scene. Works on "
               "its own.");
+        cheat(L"UnlimitedHorseStamina", "Unlimited horse stamina",
+              "Despair's dash meter never runs out: dashing on the horse doesn't use up the pips.");
         add({"Cheats/Multipliers", L"Cheats", L"XpMultiplier", "XP multiplier", "1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
              nullptr, {}, false, Reload, Enabled, kOff});
         add({"Cheats/Multipliers", L"Cheats", L"GiltMultiplier", "Gilt multiplier",

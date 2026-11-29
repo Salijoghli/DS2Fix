@@ -17,4 +17,18 @@ void CollectLostRelics();
 void CollectStonebites();
 void CollectGnomes();
 void CollectArbiterScrolls();
+
+// In-game test support (src/cheattest.cpp, flag file DS2Fix_cheattest). Not used otherwise.
+namespace test {
+void ForceHorseStamina(bool on);  // unlimited horse stamina on regardless of the ini (off = back to the ini)
+struct HorseDash {
+    void* horse;     // the horse the last dash took a pip from (null = no dash seen yet)
+    int pipsBefore;  // its pips when that dash started
+    int taken;       // dashes seen (pips the game tried to take)
+    int kept;        // of those, kept by the cheat
+    bool installed;
+};
+HorseDash Horse();
+int HorsePips(void* horse);  // Horse+0xE4C (Despair's dash pips), -1 if unreadable
+}  // namespace test
 }  // namespace fixes::cheats
