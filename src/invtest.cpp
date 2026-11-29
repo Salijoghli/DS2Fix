@@ -3,8 +3,8 @@
 // Game functions, all found through existing patch specs (no new addresses): getPlayer (kGetPlayer),
 // getInventory (kInventoryFind +7), class->createInstance (class vtable +0x30) and castToItem (kItemCreate +64),
 // Inventory::addItem (kInventoryAdd +30), Container::removeItem (kContainerRemove +0xA7), Name -> C string
-// (kItemListEntry + kItemListEntryCStrCall). Inventory: +0x18 Container**, +0x20 count. Container: see
-// fixes/inventory.cpp. An object's class: vtable +8.
+// (fixes::itemhelp::NameString; resolving kItemListEntry again fails once itemhelp has hooked it). Inventory:
+// +0x18 Container**, +0x20 count. Container: see fixes/inventory.cpp. An object's class: vtable +8.
 
 #include "invtest.h"
 
@@ -16,6 +16,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/inventory.h"
+#include "fixes/itemhelp.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -29,13 +30,11 @@ using CastItem_t = void**(__fastcall*)(void**, void**);
 using CreateInstance_t = void**(__fastcall*)(void*, void**, void*);
 using GetClass_t = void*(__fastcall*)(void*);
 using ItemOp_t = void(__fastcall*)(void*, void**);  // (inventory or container, Handle* item), reference consumed
-using CStr_t = const char*(__fastcall*)(const void*);
 
 GetPlayer_t g_getPlayer = nullptr;
 HandleOut_t g_getInventory = nullptr;
 CastItem_t g_castItem = nullptr;
 ItemOp_t g_invAdd = nullptr, g_containerRemove = nullptr;
-CStr_t g_cstr = nullptr;
 bool g_logOnly = false;
 
 constexpr int kInvContainers = 0x18, kInvCount = 0x20;
@@ -90,7 +89,7 @@ int ReadContainers(void* inventory, Info* out) {
             if (!c) continue;
             Info& x = out[n++];
             x.container = c;
-            const char* name = g_cstr ? g_cstr(c + kName) : nullptr;
+            const char* name = fixes::itemhelp::NameString(c + kName);
             strncpy_s(x.name, name ? name : "?", _TRUNCATE);
             x.numSlots = *reinterpret_cast<int*>(c + kNumSlots);
             x.count = *reinterpret_cast<int*>(c + kCount);
@@ -284,8 +283,6 @@ void Install(const std::wstring& gameDir) {
     if (uintptr_t s = memory::Resolve(patches::kItemCreate)) g_castItem = reinterpret_cast<CastItem_t>(call(s + 64));
     if (uintptr_t s = memory::Resolve(patches::kInventoryAdd)) g_invAdd = reinterpret_cast<ItemOp_t>(call(s + 30));
     if (uintptr_t s = memory::Resolve(patches::kContainerRemove)) g_containerRemove = reinterpret_cast<ItemOp_t>(call(s + 0xA7));
-    if (uintptr_t s = memory::Resolve(patches::kItemListEntry))
-        g_cstr = reinterpret_cast<CStr_t>(call(s + patches::kItemListEntryCStrCall));
     if (!g_getPlayer || !g_getInventory || (!g_logOnly && (!g_castItem || !g_invAdd || !g_containerRemove))) {
         logger::Info("InvTest: game functions missing (player {}, inventory {}, cast {}, add {}, remove {}); not run",
                      g_getPlayer != nullptr, g_getInventory != nullptr, g_castItem != nullptr, g_invAdd != nullptr,
