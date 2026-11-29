@@ -1,5 +1,6 @@
 #pragma once
-// "Mod Settings" and "Restart from checkpoint" entries in the game's own pause menu (see docs/native-mod-menu.md).
+// "Mod Settings" and "Restart from checkpoint" entries in the game's own pause menu, "Mod Settings" in the title menu
+// (see docs/native-mod-menu.md).
 
 #include <string>
 
