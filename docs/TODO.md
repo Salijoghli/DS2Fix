@@ -14,8 +14,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   rolls each sacrificed special ability and copies the modifier onto the possessed weapon with the game's own
   constructor / attach (saved like level-up stats). Script abilities (Midas Touch, Execution, Fate, Gnomad, ...) can't
   carry over: their modifier is only a label, the effect is in the weapon's script; the panel says so. Panel line in
-  the sacrifice panel (chance / full / already has it / carried over). In-game check: a real sacrifice with Chance = 100
-  to see the panel line and the saved result.
+  the sacrifice panel (chance / full / already has it / carried over). In-game check: DS2Fix_sacrificetest flag file
+  (see src/sacrificetest.h); then a real sacrifice with Chance = 100 to see the panel line and the saved result.
 - [ ] "Restart from checkpoint" row in the pause menu (reload the last checkpoint without going through the main
   menu). Reason: Death fell out of the level geometry and the only way out was fast travel or Quit + Continue.
   Built on work/pause-restart (game's Quit popup retitled as the confirmation; Save.loadContinueGame + loading screen,
