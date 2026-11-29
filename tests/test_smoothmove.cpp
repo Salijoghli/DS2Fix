@@ -158,3 +158,18 @@ TEST_CASE("turn speed 0 or less means no easing") {
     Out o = Run(e, t, Keys{.d = true}, 60, 1.0 / 60, 0);
     CHECK(o.x == 1.0f);
 }
+
+TEST_CASE("the fixed turn speed: 480 deg/s, a 90 degree turn in 0.1875 s") {
+    CHECK(smoothmove::kTurnDegPerSec == 480.0f);
+    for (int fps : {50, 100, 200}) {  // 0.1 s is a whole number of frames
+        CAPTURE(fps);
+        Easer e;
+        double t = 0;
+        Run(e, t, Keys{.w = true}, fps, 0.3, smoothmove::kTurnDegPerSec);
+        Out o = Run(e, t, Keys{.d = true}, fps, 0.1, smoothmove::kTurnDegPerSec);  // 48 degrees on
+        CHECK(o.Heading() == doctest::Approx(48.0f).epsilon(0.01));
+        o = Run(e, t, Keys{.d = true}, fps, 0.0875 + 0.02, smoothmove::kTurnDegPerSec);
+        CHECK(o.x == 1.0f);
+        CHECK(o.y == 0.0f);
+    }
+}

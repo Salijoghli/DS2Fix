@@ -39,8 +39,8 @@
 //                   single-channel float target the size of the frame. Its encoding is not assumed: once per texture,
 //                   a 64x64 copy is read back and its values decide (view depth in world units if any is above 1.5,
 //                   else post-projection z/w if the median is at least 0.75, else view depth / far). Near / far
-//                   and the FOV come from the renderer (+0x60 / +0x64 near / far, +0x358 / +0x35C FOV in degrees,
-//                   the same values the game's SSAO pass turns into its pProjectionParams).
+//                   come from the renderer (+0x60 / +0x64), the FOV from the camera projection the renderer holds
+//                   for the frame (+0x110, see ReadView), every frame, so FOV changes and cutscenes apply at once.
 //
 // Our passes save and restore all device state with a state block (plus render target, depth surface and stream
 // 0, which state blocks don't cover), so the engine's own state cache stays valid.
@@ -71,10 +71,11 @@
 
 #include "config.h"
 #include "d3d9hook.h"
-#include "fixes/shadows.h"
+#include "fixes/fov.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "projmath.h"
 #include "timing.h"
 
 #include "fixes/shaders/ao_blur_ps.h"
@@ -619,38 +620,44 @@ bool ProbeDepthMode(IDirect3DDevice9* dev, IDirect3DTexture9* depth) {
 }
 
 // Near, far and the FOV of the view being post-processed (renderer fields, see the top of the file), with fallbacks.
+enum FovSource { kFovDefault = 0, kFovProjection = 1, kFovCamera = 2 };
 struct ViewParams {
     float nearZ, farZ, tanX, tanY;
-    bool fromRenderer;
-    bool fovFromView = false;  // tanX / tanY from the projection the view was drawn with
+    bool fromRenderer;  // near / far read from the renderer
+    int fovSource;      // FovSource: where tanX / tanY come from
 };
+// The FOV is this frame's: the camera projection the renderer holds (renderer+0x110, a View field written by
+// View::SetProjection from World::GetProjection every frame, so with DS2Fix's FOV scale as it is right now, and
+// the cutscene camera's own FOV in cutscenes); the post chain itself puts that matrix back on the device when it
+// ends. If it doesn't look like a perspective matrix, the vertical FOV the game got from World::GetFOV last
+// (fixes/fov.cpp) with the frame's aspect ratio; only before the game has a camera, the engine's default 45 degrees.
+// Nothing is kept from earlier frames: the FOV can change at any time (F2 menu, camera zooms, cutscenes).
+// (The renderer's two angles at +0x358 / +0x35C are not a square-pixel pair, session 7c: tan 1.428 x 0.364 on a 16:9
+// frame drawn at 70 degrees vertical. A wrong FOV squashes the rebuilt geometry (normals, distances) and the radius.)
 ViewParams ReadView(const void* renderer, UINT w, UINT h) {
-    ViewParams v{10.0f, 100000.0f, 0, std::tan(22.5f * 3.14159265f / 180.0f), false};
-    v.tanX = v.tanY * w / std::max(1u, h);
-    if (!renderer) return v;
-    auto f = [&](size_t off) { return *reinterpret_cast<const float*>(static_cast<const uint8_t*>(renderer) + off); };
-    float n = f(0x60), fa = f(0x64), a = f(0x358), b = f(0x35C);
-    if (!(n > 0.001f && n < 1000.0f && fa > n * 10.0f && fa < 1e8f)) return v;
-    // Degrees most likely (the game's SSAO pass scales them by a constant before tan); radians are accepted too.
-    auto toRad = [](float x) { return x > 5.0f && x < 175.0f ? x * 3.14159265f / 180.0f : x > 0.1f && x < 3.05f ? x : -1.0f; };
-    float ra = toRad(a), rb = toRad(b);
-    if (ra <= 0 || rb <= 0) return v;
-    float ta = std::tan(ra * 0.5f), tb = std::tan(rb * 0.5f);
-    // Which of the two is horizontal isn't documented: the wider one on a landscape frame.
-    bool landscape = w >= h;
-    v = {n, fa, landscape ? std::max(ta, tb) : std::min(ta, tb), landscape ? std::min(ta, tb) : std::max(ta, tb), true};
-    // The renderer's two angles don't make a square-pixel projection (session 7c: tan 1.428 x 0.364 on a 16:9 frame,
-    // while the frame was drawn with a 70 degree vertical FOV, DS2Fix's FOV x1.7): the projection the view was really
-    // drawn with (1 / P00, 1 / P11, read at the sun cascade fit) wins when there is one, else the vertical value with
-    // the frame's aspect ratio. A wrong FOV squashes the rebuilt geometry (normals, distances) and the radius.
-    fixes::shadows::FitSnapshot fit;
-    if (fixes::shadows::GetFitSnapshot(fit) && fit.tanX > 0.05f && fit.tanX < 20.0f && fit.tanY > 0.05f && fit.tanY < 20.0f) {
-        v.tanX = fit.tanX;
-        v.tanY = fit.tanY;
-        v.fovFromView = true;
-    } else {
-        v.tanX = v.tanY * w / std::max(1u, h);
+    const float aspect = static_cast<float>(w) / static_cast<float>(std::max(1u, h));
+    ViewParams v{10.0f, 100000.0f, 0, 0, false, kFovDefault};
+    projmath::HalfTan t{};
+    if (renderer) {
+        const auto* base = static_cast<const uint8_t*>(renderer);
+        float m[16];
+        std::memcpy(m, base + 0x110, sizeof m);
+        t = projmath::FromProjection(m);
+        if (t.ok) v.fovSource = kFovProjection;
+        float n = *reinterpret_cast<const float*>(base + 0x60), fa = *reinterpret_cast<const float*>(base + 0x64);
+        if (n > 0.001f && n < 1000.0f && fa > n * 10.0f && fa < 1e8f) {
+            v.nearZ = n;
+            v.farZ = fa;
+            v.fromRenderer = true;
+        }
     }
+    if (!t.ok) {
+        t = projmath::FromVerticalFov(fixes::fov::RenderedFov(), aspect);
+        if (t.ok) v.fovSource = kFovCamera;
+    }
+    if (!t.ok) t = projmath::FromVerticalFov(45.0f, aspect);
+    v.tanX = t.x;
+    v.tanY = t.y;
     return v;
 }
 
@@ -661,8 +668,13 @@ IDirect3DTexture9* g_aoTex = nullptr;  // default pool: released before Reset
 UINT g_aoW = 0, g_aoH = 0;
 bool g_aoFailed = false;
 uint32_t g_lastAoPresent = ~0u;
-bool g_loggedAo = false, g_loggedView = false, g_loggedViewFov = false;
+bool g_loggedAo = false;
 std::atomic<bool> g_aoViewFromRenderer{false};
+std::atomic<int> g_aoFovSource{-1};               // FovSource of the last AO frame, -1 = none yet
+std::atomic<float> g_aoTanX{0}, g_aoTanY{0};      // tan(fov/2) across / up, last AO frame
+float g_loggedFovY = 0;                           // vertical FOV (degrees) last logged
+int g_loggedFovSource = -1;
+double g_loggedFovAt = 0;
 
 IDirect3DTexture9* g_aoFrame = nullptr;  // copy of the frame the composite reads (default pool: released before Reset)
 D3DFORMAT g_aoFrameFormat = D3DFMT_UNKNOWN;
@@ -740,11 +752,23 @@ bool AmbientOcclusion(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3
 
     ViewParams view = ReadView(renderer, desc.Width, desc.Height);
     g_aoViewFromRenderer = view.fromRenderer;
-    if (!g_loggedView || (view.fovFromView && !g_loggedViewFov)) {
-        g_loggedView = true;
-        g_loggedViewFov = view.fovFromView;
-        logger::Info("PostFX: ambient occlusion view: near {:.3g}, far {:.4g}, tan(fov/2) {:.3f} x {:.3f}{}", view.nearZ, view.farZ, view.tanX,
-                     view.tanY, view.fromRenderer ? (view.fovFromView ? " (FOV from the view's projection)" : "") : " (renderer values not plausible: defaults)");
+    g_aoFovSource = view.fovSource;
+    g_aoTanX = view.tanX;
+    g_aoTanY = view.tanY;
+    {
+        // Logged when the source changes, and when the FOV moved by a degree or more (at most every 2 s: camera zooms
+        // blend it every frame).
+        float fovY = projmath::FovDeg(view.tanY);
+        double now = timing::Seconds();
+        if (view.fovSource != g_loggedFovSource || (std::fabs(fovY - g_loggedFovY) >= 1.0f && now - g_loggedFovAt >= 2.0)) {
+            static const char* kSources[] = {"the engine's default (no camera yet)", "the frame's projection", "the game camera's FOV"};
+            logger::Info("PostFX: ambient occlusion view: near {:.3g}, far {:.4g}{}, FOV {:.1f} x {:.1f} deg (tan(fov/2) {:.3f} x {:.3f}) from {}",
+                         view.nearZ, view.farZ, view.fromRenderer ? "" : " (renderer values not plausible: defaults)",
+                         projmath::FovDeg(view.tanX), fovY, view.tanX, view.tanY, kSources[view.fovSource]);
+            g_loggedFovSource = view.fovSource;
+            g_loggedFovY = fovY;
+            g_loggedFovAt = now;
+        }
     }
     float w = static_cast<float>(desc.Width), h = static_cast<float>(desc.Height);
     float lin[4];
@@ -1128,6 +1152,9 @@ TestState GetTestState() {
     t.depthSkyCut = g_skyCut.load(r);
     t.depthClearPct = g_clearPct.load(r);
     t.aoViewFromRenderer = g_aoViewFromRenderer.load(r);
+    t.aoFovSource = g_aoFovSource.load(r);
+    t.aoTanX = g_aoTanX.load(r);
+    t.aoTanY = g_aoTanY.load(r);
     return t;
 }
 
