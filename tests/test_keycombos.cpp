@@ -1,0 +1,199 @@
+#include <doctest/doctest.h>
+
+#include <string>
+
+#include "keycombologic.h"
+
+using namespace keycombologic;
+using St = Gate::St;
+
+namespace {
+// What the game gets from one modifier side over a key sequence, as text: "P" press, "R" release, "T" a tap (press
+// now, release a moment later). Mirrors how keycombos.cpp drives the gate.
+struct Sim {
+    Gate g;
+    Mode mode = Mode::kWait;
+    bool comboUsesMod = true;  // some combo has this modifier
+    bool modBound = true;      // the modifier has an action of its own
+    bool recording = false;
+    uint32_t holdMs = kDefaultHoldMs;
+    std::string game;
+
+    bool Waits() const { return mode == Mode::kWait && comboUsesMod && modBound; }
+    void Down(uint64_t t) {
+        if (g.Down(t, recording, Waits()) == Out::kPass) game += 'P';
+    }
+    void Up() {
+        switch (g.Up(recording)) {
+            case Out::kPass: game += 'R'; break;
+            case Out::kTap: game += 'T'; break;
+            case Out::kHide: break;
+        }
+    }
+    void Combo() { g.ComboKey(); }
+    void Other() {
+        if (g.OtherKey()) game += 'P';
+    }
+    void Tick(uint64_t t) {
+        if (g.HoldDue(t, holdMs)) {
+            g.Sent();
+            game += 'P';
+        }
+    }
+    // Ticks every 4 ms from..to (a 250 fps game).
+    void Ticks(uint64_t from, uint64_t to) {
+        for (uint64_t t = from; t <= to; t += 4) Tick(t);
+    }
+};
+}  // namespace
+
+TEST_CASE("KeyCombos: mode names parse in any case, with spaces") {
+    Mode m = Mode::kWait;
+    CHECK(ParseMode(L"Instant", m));
+    CHECK(m == Mode::kInstant);
+    CHECK(ParseMode(L"  wait ", m));
+    CHECK(m == Mode::kWait);
+    CHECK(ParseMode(L"INSTANT", m));
+    CHECK(m == Mode::kInstant);
+    CHECK_FALSE(ParseMode(L"", m));
+    CHECK_FALSE(ParseMode(L"1", m));
+    CHECK_FALSE(ParseMode(L"Waiting", m));
+    CHECK(m == Mode::kInstant);  // unchanged by a bad value
+    CHECK(std::wstring(ModeName(Mode::kWait)) == L"Wait");
+    CHECK(std::wstring(ModeName(Mode::kInstant)) == L"Instant");
+}
+
+TEST_CASE("KeyCombos: hold time is clamped") {
+    CHECK(ClampHoldMs(200) == 200);
+    CHECK(ClampHoldMs(0) == kMinHoldMs);
+    CHECK(ClampHoldMs(-5) == kMinHoldMs);
+    CHECK(ClampHoldMs(5000) == kMaxHoldMs);
+}
+
+TEST_CASE("KeyCombos Wait: a tap fires the modifier's action on release") {
+    Sim s;
+    s.Down(0);
+    s.Ticks(0, 120);
+    CHECK(s.game.empty());  // nothing yet
+    s.Down(30);             // key repeat: still hidden
+    CHECK(s.game.empty());
+    s.Up();
+    CHECK(s.game == "T");
+    CHECK(s.g.State() == St::kUp);
+}
+
+TEST_CASE("KeyCombos Wait: with a combo key only the combo fires") {
+    Sim s;
+    s.Down(0);
+    s.Ticks(0, 60);
+    s.Combo();             // Alt+E
+    s.Ticks(60, 1000);     // held long afterwards: still the combo's
+    s.Down(500);           // key repeat
+    s.Up();
+    CHECK(s.game.empty());  // never pressed, never released
+}
+
+TEST_CASE("KeyCombos Wait: held without a combo key fires at the hold time, then behaves as a normal key") {
+    Sim s;
+    s.Down(1000);
+    s.Ticks(1000, 1000 + kDefaultHoldMs - 4);
+    CHECK(s.game.empty());
+    s.Tick(1000 + kDefaultHoldMs);
+    CHECK(s.game == "P");
+    s.Ticks(1200, 2000);  // only once
+    CHECK(s.game == "P");
+    s.Combo();  // a combo key after that: the modifier's action already runs, nothing changes
+    s.Down(1500);
+    CHECK(s.game == "PP");  // key repeat reaches the game like any held key
+    s.Up();
+    CHECK(s.game == "PPR");
+}
+
+TEST_CASE("KeyCombos Wait: the hold time is the player's") {
+    Sim s;
+    s.holdMs = 500;
+    s.Down(0);
+    s.Ticks(0, 496);
+    CHECK(s.game.empty());
+    s.Tick(500);
+    CHECK(s.game == "P");
+}
+
+TEST_CASE("KeyCombos Wait: another key (no combo) sends the modifier at once") {
+    Sim s;
+    s.Down(0);
+    s.Other();
+    CHECK(s.game == "P");
+    s.Ticks(0, 400);
+    s.Other();
+    s.Up();
+    CHECK(s.game == "PR");
+}
+
+TEST_CASE("KeyCombos Instant: the modifier's action fires at the press, combos fire too") {
+    Sim s;
+    s.mode = Mode::kInstant;
+    s.Down(0);
+    CHECK(s.game == "P");
+    s.Combo();
+    s.Ticks(0, 400);
+    s.Up();
+    CHECK(s.game == "PR");
+
+    Sim tap;
+    tap.mode = Mode::kInstant;
+    tap.Down(0);
+    tap.Up();
+    CHECK(tap.game == "PR");
+}
+
+TEST_CASE("KeyCombos: Wait needs both a combo with the modifier and an action on it") {
+    for (int c = 0; c < 2; ++c) {
+        Sim s;
+        (c ? s.modBound : s.comboUsesMod) = false;
+        s.Down(0);
+        CHECK(s.game == "P");
+        s.Up();
+        CHECK(s.game == "PR");
+    }
+}
+
+TEST_CASE("KeyCombos: the key prompt holds every modifier back, whatever the mode") {
+    for (Mode m : {Mode::kInstant, Mode::kWait}) {
+        Sim s;
+        s.mode = m;
+        s.recording = true;
+        s.Down(0);
+        s.Ticks(0, 1000);  // no hold timeout in the prompt
+        s.Other();         // nor does another key send it
+        CHECK(s.game.empty());
+        s.Up();
+        CHECK(s.game == "T");  // a modifier alone binds the modifier itself
+
+        Sim c;
+        c.mode = m;
+        c.recording = true;
+        c.Down(0);
+        c.Combo();  // the prompt took Shift + 1
+        c.Up();
+        CHECK(c.game.empty());
+    }
+}
+
+TEST_CASE("KeyCombos: a prompt's modifier released after the prompt closed is dropped") {
+    Sim s;
+    s.recording = true;
+    s.Down(0);
+    s.recording = false;
+    s.Up();
+    CHECK(s.game.empty());
+}
+
+TEST_CASE("KeyCombos: reset forgets a held-back press") {
+    Sim s;
+    s.Down(0);
+    s.g.Reset();
+    s.Ticks(0, 1000);
+    s.Up();  // release of a key the gate thinks is up: passes (the game ignores it)
+    CHECK(s.game == "R");
+}
