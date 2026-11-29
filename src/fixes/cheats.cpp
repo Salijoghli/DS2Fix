@@ -30,6 +30,10 @@
 //                     the hit after the last phase leaves it at 1 health with its death scene running. The death
 //                     handler is never called for a boss: doing that (as before) killed it in the middle of a phase
 //                     change and skipped its Kill state, so the execution scene never played.
+//   Horse stamina     Despair's dash meter (Horse+0xE4C, MaxDashPips pips) loses a pip in the mounted dash state, at the
+//                     dash start and for every few seconds the dash is held, with `dec eax` before the store. A mid
+//                     hook on each `dec eax` adds 1 first, so the store writes the same count: the meter never goes
+//                     down (the game's own HUD update right after still runs). The recharge is untouched.
 //   XP / gilt         Player::addExperience and Player::addCurrency scale positive amounts. The merchant's sell path
 //                     (a direct call, recognised by its return address) is not scaled.
 //   Buttons           addCurrency (no gilt bonus), addBonusSkillPoints, and addExperience with exactly the XP the
@@ -108,7 +112,7 @@ using IsA_t = bool(__fastcall*)(void*, void*);
 using Die_t = void(__fastcall*)(void*, void*);
 
 SafetyHookInline g_playerDmgHook, g_charDmgHook, g_creatureDmgHook, g_addExpHook, g_addGiltHook;
-SafetyHookMid g_takeHook;
+SafetyHookMid g_takeHook, g_dashStartHook, g_dashHeldHook;
 
 void** g_playerClass = nullptr;  // the game's global holding the Player class (set at startup)
 void** g_game = nullptr;         // the game's global holding the game object
@@ -124,12 +128,18 @@ RequiredXp_t g_requiredXp = nullptr;
 
 // What is available (resolved and hooked).
 bool g_haveGod = false, g_haveWrath = false, g_havePotions = false, g_haveOneHit = false, g_haveXp = false,
-     g_haveGilt = false, g_haveSkill = false, g_haveLevel = false, g_haveBoatman = false;
+     g_haveGilt = false, g_haveSkill = false, g_haveLevel = false, g_haveBoatman = false, g_haveHorse = false;
 
 // Settings.
 std::atomic<bool> g_enabled{false};
 std::atomic<bool> g_god{false}, g_infWrath{false}, g_infPotions{false}, g_oneHit{false}, g_oneHitBoss{false};
 std::atomic<float> g_xpMult{1.f}, g_giltMult{1.f};
+std::atomic<bool> g_horseStamina{false};
+std::atomic<bool> g_testHorse{false};  // in-game test (src/cheattest.cpp): on regardless of the ini
+
+// Horse dash meter, as the dash hooks saw it (game thread writes, the test reads).
+std::atomic<void*> g_lastHorse{nullptr};
+std::atomic<int> g_dashPipsBefore{-1}, g_dashTaken{0}, g_dashKept{0}, g_dashLogged{0};
 
 // Queued button actions (game thread drains them).
 std::atomic<int> g_giltQueued{0}, g_skillQueued{0}, g_levelQueued{0}, g_boatmanQueued{0};
@@ -522,6 +532,24 @@ uintptr_t __fastcall AddCurrencyDetour(void* self, int gilt, bool bonus) {
 
 void OnConsumableTake(safetyhook::Context& ctx) {
     if (g_infPotions) ctx.rbx = 0;  // quantity += 0 instead of -1
+}
+
+// ---- horse stamina
+
+// At `dec eax` (eax = Despair's dash pips before the dash takes one, rcx = the horse).
+void OnHorseDash(safetyhook::Context& ctx) {
+    int pips = static_cast<int>(static_cast<uint32_t>(ctx.rax));
+    bool keep = g_horseStamina || g_testHorse;
+    g_lastHorse = reinterpret_cast<void*>(ctx.rcx);
+    g_dashPipsBefore = pips;
+    ++g_dashTaken;
+    if (keep) {
+        ctx.rax = static_cast<uint32_t>(pips + 1);  // dec eax -> the same count is stored
+        ++g_dashKept;
+    }
+    if (g_dashLogged++ < 5)
+        logger::Info("Cheats: horse dash: pips {} -> {}{}", pips, keep ? pips : pips - 1,
+                     keep ? " (unlimited horse stamina)" : "");
 }
 
 // ---- game-thread work (SEH-guarded; a failure disables that cheat)
@@ -1111,6 +1139,21 @@ void CollectGnomes() { QueueCollect(kCollectGnomes); }
 void CollectArbiterScrolls() { QueueCollect(kCollectScrolls); }
 bool Enabled() { return g_enabled; }
 
+namespace test {
+void ForceHorseStamina(bool on) { g_testHorse = on; }
+HorseDash Horse() {
+    return {g_lastHorse.load(), g_dashPipsBefore.load(), g_dashTaken.load(), g_dashKept.load(), g_haveHorse};
+}
+int HorsePips(void* horse) {
+    if (!horse) return -1;
+    __try {
+        return *reinterpret_cast<int*>(static_cast<char*>(horse) + 0xE4C);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+}  // namespace test
+
 void Reload() {
     auto mult = [](const wchar_t* key) {
         float v = config::GetFloat(kSection, key, 1.f);
@@ -1119,27 +1162,30 @@ void Reload() {
     bool god = config::GetBool(kSection, L"GodMode", false), wrath = config::GetBool(kSection, L"InfiniteWrath", false),
          potions = config::GetBool(kSection, L"InfinitePotions", false),
          oneHit = config::GetBool(kSection, L"OneHitKills", false),
-         oneHitBoss = config::GetBool(kSection, L"OneHitKillsBosses", false);
+         oneHitBoss = config::GetBool(kSection, L"OneHitKillsBosses", false),
+         horse = config::GetBool(kSection, L"UnlimitedHorseStamina", false);
     float xp = mult(L"XpMultiplier"), gilt = mult(L"GiltMultiplier");
     bool enabled = config::GetBool(kSection, L"Enabled", false);
     if (enabled != g_enabled.exchange(enabled)) logger::Write(enabled ? "Cheats: enabled" : "Cheats: disabled");
     if (!enabled) {  // saved values stay in the ini; nothing is active
-        god = wrath = potions = oneHit = oneHitBoss = false;
+        god = wrath = potions = oneHit = oneHitBoss = horse = false;
         xp = gilt = 1.f;
     }
     bool changed = god != g_god || wrath != g_infWrath || potions != g_infPotions || oneHit != g_oneHit ||
-                   oneHitBoss != g_oneHitBoss || xp != g_xpMult || gilt != g_giltMult;
+                   oneHitBoss != g_oneHitBoss || xp != g_xpMult || gilt != g_giltMult || horse != g_horseStamina;
     g_god = god;
     g_infWrath = wrath;
     g_infPotions = potions;
     g_oneHit = oneHit;
     g_oneHitBoss = oneHitBoss;
+    g_horseStamina = horse;
     g_xpMult = xp;
     g_giltMult = gilt;
     if (changed)
         logger::Info("Cheats: god mode {}, infinite wrath {}, infinite potions {}, one-hit kills {} (bosses {}), "
-                     "XP x{:.2f}, gilt x{:.2f}",
-                     OnOff(god), OnOff(wrath), OnOff(potions), OnOff(oneHit), OnOff(oneHitBoss), xp, gilt);
+                     "unlimited horse stamina {}, XP x{:.2f}, gilt x{:.2f}",
+                     OnOff(god), OnOff(wrath), OnOff(potions), OnOff(oneHit), OnOff(oneHitBoss), OnOff(horse), xp,
+                     gilt);
 }
 
 void Install() {
@@ -1198,6 +1244,15 @@ void Install() {
         g_havePotions = static_cast<bool>(g_takeHook);
     }
 
+    {
+        uintptr_t start = memory::Resolve(patches::kHorseDashStart), held = memory::Resolve(patches::kHorseDashHeld);
+        if (start && held) {
+            g_dashStartHook = safetyhook::create_mid(reinterpret_cast<void*>(start), &OnHorseDash);
+            g_dashHeldHook = safetyhook::create_mid(reinterpret_cast<void*>(held), &OnHorseDash);
+            g_haveHorse = g_dashStartHook && g_dashHeldHook;
+        }
+    }
+
     if (addExp) {
         g_descGet = reinterpret_cast<DescGet_t>(call(addExp + 0x3CA));
         g_requiredXp = reinterpret_cast<RequiredXp_t>(call(addExp + 0x3E4));
@@ -1244,8 +1299,8 @@ void Install() {
     framelimiter::AddTickListener(OnTick);
     auto ok = [](bool b) { return b ? "ok" : "NOT available"; };
     logger::Info("Cheats: installed: god mode {}, infinite wrath {}, infinite potions {}, one-hit kills {}, "
-                 "XP multiplier {}, gilt multiplier {}, add gilt {}, skill points {}, level up {}, Boatman Coins {}, collectibles {} (player check: {})",
-                 ok(g_haveGod), ok(g_haveWrath), ok(g_havePotions), ok(g_haveOneHit), ok(g_haveXp), ok(giltMult),
+                 "horse stamina {}, XP multiplier {}, gilt multiplier {}, add gilt {}, skill points {}, level up {}, Boatman Coins {}, collectibles {} (player check: {})",
+                 ok(g_haveGod), ok(g_haveWrath), ok(g_havePotions), ok(g_haveOneHit), ok(g_haveHorse), ok(g_haveXp), ok(giltMult),
                  ok(g_haveGilt), ok(g_haveSkill), ok(g_haveLevel), ok(g_haveBoatman), ok(g_haveCollect),
                  g_playerClass ? "game class" : (g_addExpFn ? "vtable" : "none"));
 }

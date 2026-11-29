@@ -6,6 +6,7 @@
 #include "d3d9hook.h"
 #include "bgtest.h"
 #include "combotest.h"
+#include "cheattest.h"
 #include "gfxtest.h"
 #include "horsetest.h"
 #include "jumptest.h"
@@ -81,6 +82,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     horsetest::Install(g_dir);  // horse / Redemption test; nothing without the flag file
     combotest::Install(g_dir);  // key combo modifier test; nothing without the flag file
     jumptest::Install(g_dir);   // aerial attack camera test; nothing without the flag file
+    cheattest::Install(g_dir);  // cheats test; nothing without the flag file
     return 0;
 }
 
