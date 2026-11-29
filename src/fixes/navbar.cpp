@@ -32,7 +32,7 @@
 //
 // Test (developer): an empty file DS2Fix_navbartest in the game folder (deleted at start) runs the check described in
 // the test section below and logs "NavBarTest: ..." lines, one "NavBarTest: RESULT <inventory|map> PASS|FAIL ..."
-// per screen it ran on (the inventory, the world map). File content "open"
+// per screen it ran on (the inventory, the world map). File content "map" or "inventory" runs only that case; "open"
 // makes it open the character menu itself (the key bound to the Character Menu command) after 2 s of gameplay.
 
 #include "fixes/navbar.h"
@@ -873,6 +873,9 @@ void Install(const std::wstring& gameDir) {
         DeleteFileW(flag.c_str());  // one run
         g_testOn = true;
         g_test.open = std::strstr(buf, "open") != nullptr;
+        // "map" / "inventory": only that screen's case (a combined session opens the other screen for other checks).
+        if (std::strstr(buf, "map")) g_test.invDone = true;
+        if (std::strstr(buf, "inventory")) g_test.mapDone = true;
         logger::Info("NavBarTest: on ({})", g_test.open ? "opens the character menu after 2 s of gameplay"
                                                         : "waits for the inventory / world map to be opened");
     }

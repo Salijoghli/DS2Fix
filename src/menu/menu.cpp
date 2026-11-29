@@ -30,6 +30,7 @@
 #include "d3d9hook.h"
 #include "input.h"
 #include "log.h"
+#include "menu/cameditor.h"
 #include "settings.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -274,15 +275,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetWindowsCursor(g_initialized && g_open);
         return TRUE;  // as the game does (it sets no shape)
     }
-    if (g_initialized && g_open) {
-        // Mouse comes from raw input (see FeedMouse); only keyboard/char/focus messages go to ImGui.
+    if (g_initialized && (g_open || cameditor::Active())) {
+        // Mouse comes from raw input (see FeedMouse); only keyboard/char/focus messages go to ImGui (the camera
+        // editor's panel reads its keys itself; the pointer stays as in gameplay).
         bool mouseMsg = msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST;
-        if (!mouseMsg) ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp);
+        if (!mouseMsg && g_open) ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp);
         // Swallow input so the game doesn't also react to clicks and keys meant for the menu.
         // WM_INPUT is not swallowed: the game must still call GetRawInputData, where input.cpp takes the mouse
         // for the menu and blanks the event.
         if ((msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) || (msg >= WM_KEYFIRST && msg <= WM_KEYLAST)) return 0;
-        if (msg == WM_SETCURSOR) return TRUE;  // resize borders etc.: no shape change while open
+        if (msg == WM_SETCURSOR && g_open) return TRUE;  // resize borders etc.: no shape change while open
     }
     return CallWindowProcW(g_origWndProc, hwnd, msg, wp, lp);
 }
@@ -368,13 +370,22 @@ void OnAfterReset(IDirect3DDevice9*) {
 }
 
 float g_appliedScale = 0;
+void (*g_afterDraw)(IDirect3DDevice9*) = nullptr;
+
+void PresentImpl(IDirect3DDevice9* device);
 
 void OnPresent(IDirect3DDevice9* device) {
+    PresentImpl(device);
+    if (g_afterDraw) g_afterDraw(device);
+}
+
+void PresentImpl(IDirect3DDevice9* device) {
     if (!g_initialized) return;
     bool down = g_menuKey && input::KeyDown(g_menuKey);
-    if (down && !g_keyWasDown && g_binding < 0) SetOpen(!g_open);
+    bool editorBusy = cameditor::Busy();  // the camera editor opening or open: no menu meanwhile
+    if (down && !g_keyWasDown && g_binding < 0 && !editorBusy) SetOpen(!g_open);
     g_keyWasDown = down;
-    if (g_openRequest.exchange(false) && !g_open) SetOpen(true);
+    if (g_openRequest.exchange(false) && !g_open && !editorBusy) SetOpen(true);
 
     // Esc (unless it cancels a key capture) and pad B close the menu, like Back in the game's own menus.
     bool esc = input::KeyDown(VK_ESCAPE);
@@ -392,9 +403,10 @@ void OnPresent(IDirect3DDevice9* device) {
         g_eatEscRelease = false;  // the release never came (focus lost): don't eat a later one
         input::SetBlocked(false);
     }
-    if (!g_open) return;
+    const bool editor = cameditor::Update();  // after the block release above: the editor re-blocks in the same frame
+    if (!g_open && !editor) return;
 
-    PollKeyBinding();
+    if (g_open) PollKeyBinding();
     ImGui_ImplDX9_NewFrame();
     ImGui_ImplWin32_NewFrame();
     auto& io = ImGui::GetIO();
@@ -406,23 +418,25 @@ void OnPresent(IDirect3DDevice9* device) {
         ImGui::GetStyle().ScaleAllSizes(scale);
         g_appliedScale = scale;
     }
-    io.MouseDrawCursor = true;
-    FeedMouse();
+    io.MouseDrawCursor = g_open;
+    if (g_open) FeedMouse();  // the camera editor takes the mouse itself (wheel, right drag)
     ImGui::NewFrame();
-    DrawMenu();
+    if (g_open) DrawMenu();
+    if (editor) cameditor::Draw();
     ImGui::EndFrame();
     if (SUCCEEDED(device->BeginScene())) {
         ImGui::Render();
         ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
         device->EndScene();
     }
-    if (!g_open) SetOpen(false);  // closed with the window's X button
+    if (!g_open && !editor) SetOpen(false);  // closed with the window's X button
 }
 }  // namespace
 
 void InstallEarly() {
     Reload();
     input::AddKeyFilter(&EscReleaseFilter);
+    cameditor::InstallEarly();
     d3d9hook::Callbacks cb;
     cb.onDeviceCreated = &OnDeviceCreated;
     cb.onBeforeReset = &OnBeforeReset;
@@ -436,4 +450,10 @@ void Reload() { g_menuKey = config::GetKey(L"Menu", L"Key", VK_F2); }
 bool IsOpen() { return g_open; }
 
 void Open() { g_openRequest = true; }
+
+void Close() {
+    if (g_open) SetOpen(false);
+}
+
+void SetAfterDrawListener(void (*fn)(IDirect3DDevice9* device)) { g_afterDraw = fn; }
 }  // namespace menu
