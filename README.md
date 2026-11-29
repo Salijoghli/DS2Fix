@@ -230,6 +230,11 @@ The UI needs no change: the grid (`SH_CLIK_Library`'s `Inventory` component, use
 a vertical CLIK `TileList` with 7 columns, 21 renderers (3 rows) and a scroll indicator, fed one entry per item; it
 scrolls row by row past the first 3 x 7. The native list builders never read `NumSlots`.
 
+In-game check: create an empty file `DS2Fix_invtest` in the game folder before launching (see `src/invtest.h`). Once
+Death is in gameplay it logs every container (`InvTest:` lines), adds temporary copies of an item to the fullest
+gear category until it is 2 past 21, checks they went in, removes exactly those copies again in the same frame and
+logs `InvTest: RESULT PASS|FAIL|SKIP`. Nothing is saved. File content `logonly` only logs the containers.
+
 ## How the UI memory fix works
 
 Each Scaleform movie has its own heap (Scaleform HeapPT), and the game puts UI heaps in memory arenas

@@ -89,6 +89,7 @@ add_library(DS2Fix SHARED
     src/jumptest.cpp
     src/movetest.cpp
     src/sacrificetest.cpp
+    src/invtest.cpp
     src/bgtest.cpp
     src/cheattest.cpp
     src/arenatest.cpp
