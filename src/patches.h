@@ -574,6 +574,26 @@ inline constexpr PatchSpec kHorseDashStart{
     "cheats.horseDashStart", "48 8B 4F 18 8B 81 4C 0E 00 00 85 C0 7E 0D FF C8 89 81 4C 0E 00 00", 14, 0x6FAAA6, 0};
 inline constexpr PatchSpec kHorseDashHeld{
     "cheats.horseDashHeld", "48 8B 4B 18 8B 81 4C 0E 00 00 85 C0 7E 0D FF C8 89 81 4C 0E 00 00", 14, 0x6FAC6C, 0};
+// Unlimited ammo. RangedWeapon (class "RangedWeapon", parent "Weapon") keeps the ammo count at +0x3F0 (script Ammo:
+// setter 0x1403B0800, the gun scripts read it for the HUD pips and refill it on their regen timer); its description
+// RangedWeaponDesc has +0x424 UseAmmo (byte, default off: only the player's guns set it, Redemption and the pickup
+// guns), +0x428 MaxAmmo, +0x42C StartingAmmo. Two native places take ammo for a shot, both only when UseAmmo is set:
+//   ProjectileWeapon fire (0x1404FC6C8, r14 = description, rbx = weapon), at its end: `cmp [r14+0x424], r15b; je;
+//   dec dword [rbx+0x3F0]`. Mid hook on the dec.
+inline constexpr PatchSpec kAmmoFire{"cheats.ammoFire", "45 38 BE 24 04 00 00 74 06 FF 8B F0 03 00 00", 9, 0x4FCA3E, 0};
+//   The other weapon class's shot (0x1405B1E78, rbx = description, rdi = weapon): `cmp byte [rbx+0x424], 0; je;
+//   mov rax, [rdi+0x490]; mov ecx, [rax+0x20]; sub [rdi+0x3F0], ecx` (ecx = ammo per shot). Mid hook on the sub.
+inline constexpr PatchSpec kAmmoShot{
+    "cheats.ammoShot", "80 BB 24 04 00 00 00 74 10 48 8B 87 90 04 00 00 8B 48 20 29 8F F0 03 00 00", 19, 0x5B1FA5, 0};
+// No overheat. The same ProjectileWeapon fire adds heat to the weapon's overheat amount (+0x590, float, overheated at
+// 1; cooled in the weapon update 0x1404FA630 by the fire description's OverheatCoolSpeed +0x98): `inc [rbx+0x518]`
+// (shots in a row), xmm0 = shots * OverheatMultiplier (+0x90) + OverheatIncrement (+0x8C) of the fire description
+// (rdi), `addss xmm0, [rsi]; movss [rsi], xmm0` with rsi = weapon+0x590. Mid hook on the addss (xmm0 = the heat added).
+inline constexpr PatchSpec kOverheatAdd{
+    "cheats.overheatAdd",
+    "FF 83 18 05 00 00 48 8D B3 90 05 00 00 66 0F 6E 83 18 05 00 00 0F 5B C0 F3 0F 59 87 90 00 00 00 F3 0F 58 87 8C 00 "
+    "00 00 F3 0F 58 06 F3 0F 11 06",
+    40, 0x4FC7A9, 0};
 // Key Bindings: CharacterMenu requestKeyRemapping(menu, movie, callbackName, row) (0x1401A843C), the script call
 // that opens the "press a key" prompt: stores the callback (+0x308, name +0x310) and the row (+0x330). The game
 // then feeds key presses to its remap handler (0x1401A8488) until it answers CallbackKeyRemapResponse. Inline hook.
@@ -677,7 +697,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
-                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld,
+                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef};
 }  // namespace patches
