@@ -18,6 +18,7 @@
 #include "movetest.h"
 #include "sacrificetest.h"
 #include "cutscenetest.h"
+#include "cursortest.h"
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
@@ -28,6 +29,7 @@
 #include "fixes/background.h"
 #include "fixes/borderless.h"
 #include "fixes/camera.h"
+#include "fixes/cursor.h"
 #include "fixes/keymove.h"
 #include "fixes/cheats.h"
 #include "fixes/foundry.h"
@@ -78,6 +80,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::gamestate::Install();  // right after framelimiter: its frame listener runs before the features asking it
     fixes::gametiming::Install();
     fixes::background::Install();  // after framelimiter: logs focus changes from its frame listener
+    fixes::cursor::Install();  // after gamestate and background: its state log reads them
     fixes::introvideos::InstallHooks();
     fixes::fov::Install();
     fixes::camera::Install();  // after fov: uses its cinematic camera check
@@ -119,6 +122,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     randomizertest::Install(g_dir);  // enemy randomizer test; nothing without the flag file
     scalingtest::Install(g_dir);  // enemy level scaling check; nothing without the flag file
     appearancetest::Install(g_dir);  // armor appearance test; nothing without the flag file
+    cursortest::Install(g_dir);  // mouse cursor check; nothing without the flag file
     return 0;
 }
 

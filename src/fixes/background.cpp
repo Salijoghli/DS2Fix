@@ -19,6 +19,9 @@
 //   - minimized, Game::Tick still sleeps 50 ms per frame (game+0x18 bit 8, set by WM_SIZE): measured about 4 fps and
 //     0.57 s of world time per 6 s, so the world nearly stands still. Kept on purpose (user, 2026-11-29: fine as it
 //     is; it saves power while minimized).
+// The pause count the suspend raised also made the game show its cursor (a paused game shows it); without it the game
+// kept hiding the cursor in gameplay while another window was active, so it vanished over the game's window.
+// fixes/cursor.cpp keeps it visible then (and logs the cursor state on focus changes).
 // Input stays blocked by input.cpp (no raw input sink, keys / mouse / pad blanked while another window is active).
 // A pause the player opens (pause menu, inventory) is a pause count of its own and is not affected. The D3D9 device is
 // windowed (borderless), so focus changes never lose or reset it.
