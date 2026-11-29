@@ -131,6 +131,9 @@ TEST_CASE("overrides take precedence over the ini and are never written") {
     wchar_t buf[64]{};
     GetPrivateProfileStringW(L"PostFX", L"Bloom", L"", buf, 64, path.wstring().c_str());
     CHECK(std::wstring(buf) == L"1.0");
+    config::ClearOverride(L"postfx", L"godrays");  // just that one
+    CHECK(config::GetBool(L"PostFX", L"GodRays", true));
+    CHECK(config::GetFloat(L"PostFX", L"Bloom", 0.f) == doctest::Approx(2.5f));
     config::ClearOverrides();
     CHECK(config::GetFloat(L"PostFX", L"Bloom", 0.f) == doctest::Approx(1.0f));
     CHECK(config::GetBool(L"PostFX", L"GodRays", true));  // missing key -> default again
