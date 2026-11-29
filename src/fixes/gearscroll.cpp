@@ -45,6 +45,12 @@
 // in their own transitions (throw, drop, ...). DS2Fix reads the same flag from the same state each frame; while it is
 // clear (or a Deathgrip target is in reach) the click goes to the game.
 //
+// Not in focus (lock-on: Focus held or Focus Toggle). There the game uses the wheel itself to switch the focused
+// target; DS2Fix never removes the wheel from the game's input, so it only has to leave the notches alone. Focus is
+// the game's own camera state: the gameplay camera runs FocusCameraState (or ForcedFocusCameraState) while focused
+// (camera.cpp classifies the state every frame). Notches during focus are dropped for gear switching, which resumes
+// with the next notch after focus ends.
+//
 // Only in real gameplay (gamestate::InGameplay: not paused or loading, the gameplay HUD up, no menu window such as
 // the merchant / Vulgrim / trainer / tome / chronicle in front, no cutscene or NPC dialogue camera), and not while
 // the radial menu, the world map or the DS2Fix menu is open. Elsewhere the wheel and the controller buttons are left
@@ -63,6 +69,7 @@
 
 #include "config.h"
 #include "gearlist.h"
+#include "fixes/camera.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
@@ -123,6 +130,7 @@ std::atomic<WORD> g_padNext{XINPUT_GAMEPAD_DPAD_RIGHT}, g_padPrev{XINPUT_GAMEPAD
 std::atomic<int> g_padSteps{0};  // pending controller steps (+ = next)
 WORD g_padLast = 0;              // XInput thread
 long g_lastWheel = 0;            // game thread
+bool g_focus = false, g_focusLogged = false;  // game thread: focus camera active, logged for this focus session
 int g_logged = 0;
 
 // DS2Fix-selected instant gear (Soul Splitter): the item, and the real active gear underneath it.
@@ -525,6 +533,21 @@ void OnTick() {
             if (logs++ < 10) logger::Write("GearScroll: ignored while riding Despair");
         }
         return;
+    }
+    bool focus = camera::FocusCameraActive();
+    if (focus != g_focus) {
+        g_focus = focus;
+        g_focusLogged = false;
+    }
+    if (focus) {
+        g_lastWheel = wheel;
+        if (wheelStep && !g_focusLogged) {
+            g_focusLogged = true;
+            static int logs = 0;
+            if (logs++ < 20) logger::Write("GearScroll: focus (lock-on) active, the wheel switches the target (game)");
+        }
+        wheelStep = false;
+        dw = 0;
     }
     if (wheelStep) g_lastWheel = wheel - dw % 120;
     static bool logged = false;
