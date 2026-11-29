@@ -63,6 +63,10 @@ Value Default(const Setting& s);
 // preset into another one or Custom): menus that keep copies of the values re-read them all when it moves.
 // [Graphics] Preset itself always reads as the preset the current values match (Custom if none).
 unsigned Generation();
+// [HUDLayout] Preset: sets every HUD part's X / Y / Scale for the preset the ini line names, from where fixes::hud
+// measured the parts on the current screen (nothing for Custom, or before the parts were first drawn). fixes::hud
+// calls it when the screen size changes; the Preset row's apply. Reads as Custom once a part was moved by hand.
+void ApplyHudLayoutPreset();
 // The value as the menus show it: "On"/"Off", the number with `format`, the choice, the key name.
 std::string Format(const Setting& s, const Value& v);
 // Float / Int as a slider of whole steps (the native page's sliders), index 0..Steps: min, the values default + j * Step
