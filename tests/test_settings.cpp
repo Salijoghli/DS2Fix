@@ -147,7 +147,7 @@ TEST_CASE("every number setting shows its default") {
         // The integer part of the default (sign aside) appears in the text.
         CHECK(text.find(std::to_string(static_cast<long>(std::fabs(s.def)))) != std::string::npos);
     }
-    auto& slots = Find(L"Inventory", L"SlotsPerCategory");  // "%d"
+    settings::Setting slots{"T/S", L"S", L"K", "Slots", nullptr, settings::Kind::Int, 42, 21, 210, "%d"};
     settings::Value v;
     v.f = 42;
     CHECK(settings::Format(slots, v) == "42");
