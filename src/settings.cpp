@@ -13,6 +13,7 @@
 #include "presetlogic.h"
 
 #include "fixes/appearance.h"
+#include "fixes/audio.h"
 #include "fixes/drawdistance.h"
 #include "fixes/camera.h"
 #include "fixes/cheats.h"
@@ -281,6 +282,13 @@ std::vector<Setting> Build() {
     add({"General/Startup", L"IntroVideos", L"SkipRecap", "Skip story recap on load",
          "Skips the narrated \"story so far\" painting shown when a save loads; the normal loading screen shows instead.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::introvideos::Reload});
+
+    // ---- Sound
+    add({"General/Sound", L"Audio", L"VoiceLimit", "Sound voice limit",
+         "How many sounds may play at once. When more want to play, the sound engine stops the least important ones "
+         "(short effects such as a roll), which in big fights can make sounds go missing. Game = the game's own limit; "
+         "256 / 512 = at least that many. Higher limits cost a little CPU time and busy fights sound fuller.",
+         K::Choice, 0, 0, 0, nullptr, L"256", {L"Game", L"256", L"512"}, false, fixes::audio::Reload});
 
     // ---- In-game scenes
     add({"General/Cutscenes", L"CutsceneSkip", L"Enabled", "Skip in-game scenes",

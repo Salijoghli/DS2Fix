@@ -61,6 +61,7 @@ add_library(DS2Fix SHARED
     src/fixes/gamestate.cpp
     src/fixes/gametiming.cpp
     src/fixes/background.cpp
+    src/fixes/audio.cpp
     src/fixes/cursor.cpp
     src/fixes/borderless.cpp
     src/fixes/introvideos.cpp
@@ -119,6 +120,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_textscroll.cpp
         tests/test_navprompts.cpp
         tests/test_cursor.cpp
+        tests/test_audio.cpp
         tests/test_gearlist.cpp
         tests/test_foundry.cpp
         tests/test_arena.cpp
@@ -131,6 +133,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_scaling.cpp
         tests/test_appearance.cpp
         tests/test_presets.cpp
+        tests/test_itemhelp.cpp
         tests/stubs.cpp
         src/settings.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)

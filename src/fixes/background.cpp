@@ -47,6 +47,9 @@ std::atomic<bool> g_letPause{false};
 
 void __fastcall SuspendDetour() {
     if (g_letPause) {
+        // The only DS2Fix path that lets the game pause its sound (sound manager pause + flush); fixes::audio logs the
+        // sound categories' pause / resume itself.
+        logger::Write("Background: (test) the game's own focus-loss suspend runs: world and sound paused until the window is active again");
         g_hook.call<void>();
         return;
     }

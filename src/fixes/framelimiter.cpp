@@ -111,6 +111,7 @@ void TrackState(State s, int64_t now) {
 
 std::atomic<bool> g_paused{false}, g_loading{false};
 std::atomic<uint64_t> g_frame{0};
+std::atomic<double> g_testCap{-1.0};  // test probes: gameplay cap override (< 0: none)
 // 36 call sites register here (fixes and test probes); a full list used to drop the newest listener silently.
 void (*g_tickListeners[64])() = {};
 
@@ -145,7 +146,8 @@ void __fastcall TickDetour(void* game) {
     for (auto fn : g_tickListeners)
         if (fn) fn();
     TrackState(s, Now());
-    Pace(s == State::Gameplay ? g_maxFps : g_safeFps);
+    double testCap = g_testCap.load(std::memory_order_relaxed);
+    Pace(s == State::Gameplay ? (testCap >= 0 ? testCap : g_maxFps) : g_safeFps);
     g_hook.call<void>(game);
 }
 void LoadSettings() {
@@ -164,6 +166,10 @@ bool Paused() { return g_paused; }
 void SetFreeze(bool on) { g_freezeWant = on; }
 bool Frozen() { return g_freezeHeld; }
 double GameplayCap() { return g_maxFps; }
+void SetTestGameplayCap(double fps) {
+    g_testCap = fps;
+    logger::Info("FrameLimiter: test gameplay cap {}", fps < 0 ? std::string("back to the setting") : fps > 0 ? std::format("{:g} fps", fps) : std::string("off"));
+}
 bool Loading() { return g_loading; }
 uint64_t Frame() { return g_frame.load(std::memory_order_relaxed); }
 void AddTickListener(void (*fn)()) {
