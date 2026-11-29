@@ -100,6 +100,7 @@ add_library(DS2Fix SHARED
     src/arenatest.cpp
     src/randomizertest.cpp
     src/scalingtest.cpp
+    src/appearancetest.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")

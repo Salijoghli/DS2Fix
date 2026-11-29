@@ -65,6 +65,16 @@ void ClearOverrides() {
     g_haveOverrides.store(false, std::memory_order_release);
 }
 
+void ClearOverride(const wchar_t* section, const wchar_t* key) {
+    std::lock_guard lock(g_overrideMutex);
+    for (size_t i = 0; i < g_overrides.size(); ++i)
+        if (_wcsicmp(g_overrides[i].section.c_str(), section) == 0 && _wcsicmp(g_overrides[i].key.c_str(), key) == 0) {
+            g_overrides.erase(g_overrides.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    g_haveOverrides.store(!g_overrides.empty(), std::memory_order_release);
+}
+
 std::wstring GetString(const wchar_t* section, const wchar_t* key) {
     if (std::wstring o; FindOverride(section, key, o)) return o;
     wchar_t buf[256]{};
