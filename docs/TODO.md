@@ -57,6 +57,16 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   and then reports a normal finish, so the CinematicModule fires onCinematicComplete. In-game check:
   DS2Fix_cutscenetest flag file (see src/cutscenetest.h).
 
+- [ ] The Bloodless: kills by Death's summons (ghouls, crows) never count, so the quest sticks at 2/3 (web sweep,
+  wide report, 2026-11-30). Cause found: quest_z2sq6's QuestKillObjective listens to Death's onKilled, and the creature
+  death code (0x14057C260) sends onKilled to the attacker (only the horse is redirected to Death). Fixed on
+  work/known-bugs (src/fixes/bloodless.cpp, mid hook kKillCredit): a Bloodless killed by anything but Death or his horse
+  is sent to Death too. Always on. In-game check: flag file DS2Fix_bloodlesstest (optional "delay=<s> wait=<s>", see
+  src/bloodlesstest.h): let ghouls / crows kill a few enemies; expect "Bloodless: <class> killed by <summon class>
+  (not Death): kill credited to Death (test: any creature)" and "BloodlessTest: RESULT PASS". The attacker classes in
+  the log also tell the summon class names. Best also once on a save right before a Bloodless (summon kill -> quest
+  counter +1, "... for the Bloodless quest").
+
 ## Before 1.0
 - [ ] Collectibles on the world map (user, 2026-11-29): Lost Relics, Stonebites, gnome statues, Book of the Dead pages,
   chests, Boatman coins as map icons (game icon art, tinted), toggle per type, collected ones hidden or dimmed, legend
@@ -131,6 +141,32 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   needs the in-game check (flag file DS2Fix_arenatest next to an arena fight, see src/arenatest.h). (2026-11-29)
 - [ ] Floating props (vanilla bug): upside-down car hovering above the street in the rainy city area. Needs the prop
   found in level data and lowered; collect more cases first. (2026-11-28)
+
+## Known bugs (web sweep)
+Open bugs from the web sweep of 2026-11-30; details, sources and cause hypotheses in docs/known-bugs.md (row numbers).
+- [ ] Can't move after opening two menus at once (#18): find the hidden front window, pop it. Needs a repro.
+- [ ] Guardian scene never ends after the weapon popup (#19).
+- [ ] Ultrawide minimap icons outside the minimap (#20); minimap door icons stay locked (#21).
+- [ ] Key bindings lost unless the game is left through its menu (#23): save options after a binding change.
+- [ ] Space jump from beams on a French layout (#29).
+- [ ] Frame-rate dependent climbing: vine walls (#32), climbing above ~140 FPS (#33), Ivory Citadel statue (#34).
+  Workaround `[FrameLimiter] MaxFps`; a real fix needs the climb state's dt use.
+- [ ] Karn: stuck in chains in the Foundry (#37), soul stone not picked up in Heart of the Mountain (#38), won't
+  talk about the carved stone (#39). Foundry construct wedged in a corner (#40).
+- [ ] Balls: Drenchfort entrance ball missing (#41, Z1_MD2_Rm01_PushStatue), Shadow Helm bridge (#42), Abyssal Forge
+  (#43): put the ball back to its placed position when it is lost. Needs saves that show it.
+- [ ] Belial DLC Ash Town doors stay locked after the snipers (#44): check whether the fight's enemies are spawned
+  (arena fix) or placed.
+- [ ] Phasewalker unusable at the first portal after Lilith (#48).
+- [ ] Crashes without a dump: Frostwyrm stagger and other Argul's Tomb crashes (#3, #4). A DS2Fix_crash.dmp from
+  there would show the place.
+- [ ] GnoMAD letter empty (#53): add the scythe to the gift when the objective is complete and none is owned. Needs
+  the GiftComponent layout and a broken save.
+- [ ] BFA doesn't unlock (#54): re-run the achievement check after load.
+- [ ] Speakers switched to 7.1 / crackling (#63); green screen in cutscenes at some audio formats (#64, BinkOpen
+  retry without sound).
+- [ ] Low FPS on many-core CPUs (#72, affinity), broken light shafts (#75), blurry inventory model (#76), Tri-Stone
+  moss flicker (#77).
 
 ## Done (recent)
 - [x] Evening feedback round (2026-11-29), verified in session 9: title menu moved up (6 rows), Restart = 2nd pause row,
