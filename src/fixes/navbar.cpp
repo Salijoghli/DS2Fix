@@ -27,10 +27,12 @@
 // Not while the DS2Fix menu is open, the Key Bindings prompt waits for a key (it would bind the key we send), or a
 // popup (genericpopup / InfoDialog) is up: there a key would answer the popup, not the bar behind it. Prompts without
 // a keyboard key (navprompts.h) are not highlighted and their clicks pass to the game as before.
-// The world map: its own click handling already ignores the bar area (worldmap.cpp OnMapArea), so the two don't meet.
+// The world map: its own click handling (glide / select / double-click fast travel / waypoint, worldmap.cpp) asks
+// PointerOnPrompt() when a button goes down and leaves such presses alone, holding the map still until release.
 //
 // Test (developer): an empty file DS2Fix_navbartest in the game folder (deleted at start) runs the check described in
-// RunTest below and logs "NavBarTest: ..." lines ending in "NavBarTest: RESULT PASS|FAIL ...". File content "open"
+// the test section below and logs "NavBarTest: ..." lines, one "NavBarTest: RESULT <inventory|map> PASS|FAIL ..."
+// per screen it ran on (the inventory, the world map). File content "open"
 // makes it open the character menu itself (the key bound to the Character Menu command) after 2 s of gameplay.
 
 #include "fixes/navbar.h"
@@ -52,6 +54,7 @@
 #include "fixes/itemhelp.h"
 #include "fixes/keybinds.h"
 #include "fixes/keycombos.h"
+#include "fixes/worldmap.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -323,6 +326,12 @@ struct InvSeen {
     bool itemView = false;
 };
 InvSeen g_inv;  // the inventory page movie, as of its last draw
+struct MapSeen {
+    void* root = nullptr;
+    uint64_t frame = 0;
+    bool questList = false;
+};
+MapSeen g_mapMv;  // the map screen movie, as of its last draw
 void InventoryDraw(void* root) {
     double more = 0, sel = 0;
     if (!Num(root, "_root.m_PageMC.m_ItemSelection.m_MoreInfoMC._visible", more)) return;
@@ -357,7 +366,14 @@ void Draw(void* root) {
         BarDraw(root, own);
         return;
     }
-    if (g_testOn) InventoryDraw(root);
+    if (!g_testOn) return;
+    InventoryDraw(root);
+    double quest = 0;
+    if (gfx::GetNumber(root, "_root.g_QuestMenuVisible", quest)) {  // the map screen (ChronicleMenu_Quest)
+        g_mapMv.root = root;
+        g_mapMv.frame = g_frame;
+        g_mapMv.questList = quest != 0;
+    }
 }
 
 bool SafeDraw(void* root) {
@@ -395,8 +411,7 @@ void OnDraw(void* root) {
 }
 
 // ---- Window thread: clicks ----------------------------------------------------------------------------------------
-int g_pressIdx = -1;  // prompt the left button went down on (window thread)
-int g_pressVk = 0;
+std::atomic<int> g_pressIdx{-1};  // prompt the left button went down on (written by the window thread)
 
 bool HoverNow(int& idx, int& vk) {
     uint32_t h = g_hover.load();
@@ -412,7 +427,6 @@ void OnMouse(RAWMOUSE& m) {
         int idx, vk;
         if (HoverNow(idx, vk)) {
             g_pressIdx = idx;
-            g_pressVk = vk;
             m.usButtonFlags &= static_cast<USHORT>(~RI_MOUSE_LEFT_BUTTON_DOWN);  // the game never sees this press
             ++g_pressedSwallowed;
         } else {
@@ -429,6 +443,14 @@ void OnMouse(RAWMOUSE& m) {
     }
 }
 
+}  // namespace
+
+bool PointerOnPrompt() {
+    int idx, vk;
+    return g_pressIdx.load() >= 0 || HoverNow(idx, vk);
+}
+
+namespace {
 // ---- Game thread: key presses -------------------------------------------------------------------------------------
 void SendKey(int vk, bool up) {
     UINT scan = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC_EX);
@@ -472,21 +494,36 @@ void KeyTick(double now) {
 }
 
 // ---- Test ---------------------------------------------------------------------------------------------------------
-// Waits until the inventory's item view shows the "More Info" prompt (the session opens the inventory; file content
-// "open" makes the test press the Character Menu key itself), then, with real mouse input (SendInput: moves steered
-// on the movie pointer, left button down / up):
-//   1. moves the pointer onto the "More Info" prompt (context2): the hover must find it and tint its label; clicks:
-//      More Info must open (m_MoreInfoMC._visible), with exactly one key press sent and the press hidden from the game;
+// Real mouse input throughout (SendInput: moves steered on the movie pointer, left button down / up), so the click
+// goes the way a player's does: raw input -> OnMouse -> key press, and the world map's own click handling sees the
+// button as well. Each case runs once, when its screen is in front:
+//
+// Inventory (the session opens it; file content "open" makes the test press the Character Menu key itself), once the
+// item view shows the "More Info" prompt:
+//   1. moves onto "More Info" (context2): the hover must find it and tint its label; clicks: More Info must open
+//      (m_MoreInfoMC._visible), with exactly one key press sent and the press hidden from the game;
 //   2. clicks "More Info" again: it must close;
 //   3. moves onto "Back" (cancel) and clicks: the page must react (the item view closes, or the inventory window is
 //      left).
+// World map (the session opens it: O menu, map tab), with the quest list closed and the map at rest:
+//   1. moves onto "Toggle Quest Display" (context2, Tab) and clicks, moving the pointer 2 px while the button is held
+//      (a shaky click): the quest list must open (_root.g_QuestMenuVisible) with one key press sent and one press
+//      hidden, the map's view center must not move from the press until the key has gone out, and no click glide /
+//      double-click fast travel may start;
+//   2. clicks it again: the quest list closes, same checks;
+//   3. double-clicks it (two clicks about 120 ms apart; the second used to count as a double click and fast travel):
+//      two key presses, the list ends closed, the center still put, no fast travel.
+// Each case logs "NavBarTest: RESULT <case> PASS|FAIL ...".
+enum class TCase { Inventory, Map };
 enum class TStep { WaitMenu, WaitPrompt, Move, Press, Release, Check, Done };
 struct Test {
     bool open = false;          // press the Character Menu key ourselves
     bool opened = false;
     double gameplaySince = -1;
+    bool invDone = false, mapDone = false;
+    TCase kase = TCase::Inventory;
     TStep step = TStep::WaitMenu;
-    int stage = 0;              // 0 More Info open, 1 More Info close, 2 Back
+    int stage = 0;
     double t = 0;               // step start
     double waitLog = 0;
     int target = -1;            // prompt index being clicked
@@ -494,25 +531,39 @@ struct Test {
     uint64_t nextFrame = 0;
     double lastX = 0, lastY = 0, sentX = 0, sentY = 0, gainX = 1, gainY = 1;
     bool moved = false;
-    bool beforeMore = false, beforeItems = false;
+    int clicks = 1, clicksLeft = 0;  // clicks in this stage, still to do
+    bool jiggled = false;
+    bool beforeItems = false;
     std::string beforeWindow;
     int keysBefore = 0, swallowedBefore = 0;
+    // Map: view center at the press, largest drift from it until the key went out, and whether a glide started.
+    bool haveCenter = false, watchCenter = false;
+    float cx = 0, cy = 0;
+    double drift = 0;
+    bool glided = false;
     int passed = 0;
     std::string fails;
 };
 Test g_test;
 
+const char* CaseName() { return g_test.kase == TCase::Map ? "map" : "inventory"; }
+
 void TestFinish() {
     bool pass = g_test.passed == 3 && g_test.fails.empty();
-    logger::Info("NavBarTest: RESULT {} ({}/3 steps ok{}{})", pass ? "PASS" : "FAIL", g_test.passed,
+    logger::Info("NavBarTest: RESULT {} {} ({}/3 steps ok{}{})", CaseName(), pass ? "PASS" : "FAIL", g_test.passed,
                  g_test.fails.empty() ? "" : "; ", g_test.fails);
-    g_test.step = TStep::Done;
+    (g_test.kase == TCase::Map ? g_test.mapDone : g_test.invDone) = true;
+    g_test.step = g_test.invDone && g_test.mapDone ? TStep::Done : TStep::WaitMenu;
+    g_test.passed = 0;
+    g_test.fails.clear();
+    g_test.waitLog = 0;
+    g_test.watchCenter = false;
 }
 
 void TestFail(const char* what) {
     if (!g_test.fails.empty()) g_test.fails += "; ";
     g_test.fails += what;
-    logger::Info("NavBarTest: FAIL: {}", what);
+    logger::Info("NavBarTest: FAIL ({}): {}", CaseName(), what);
 }
 
 void SendMouse(DWORD flags, long dx = 0, long dy = 0) {
@@ -525,30 +576,92 @@ void SendMouse(DWORD flags, long dx = 0, long dy = 0) {
 }
 
 bool BarFresh() { return g_bar.root && g_frame - g_bar.frame <= 2; }
+bool InvFresh() { return g_inv.root && g_frame - g_inv.frame <= 2; }
+bool MapFresh() { return g_mapMv.root && g_frame - g_mapMv.frame <= 2; }
 
 void StartStage(int stage, double now) {
-    g_test.stage = stage;
-    g_test.target = np::IndexOf(stage == 2 ? "cancel" : "context2");
-    g_test.step = TStep::Move;
-    g_test.t = now;
-    g_test.moves = 0;
-    g_test.moved = false;
-    logger::Info("NavBarTest: step {}: {} ", stage + 1,
-                 stage == 0 ? "click More Info (opens it)" : stage == 1 ? "click More Info again (closes it)"
-                                                                        : "click Back");
+    Test& t = g_test;
+    t.stage = stage;
+    bool map = t.kase == TCase::Map;
+    t.target = np::IndexOf(!map && stage == 2 ? "cancel" : "context2");
+    t.clicks = map && stage == 2 ? 2 : 1;
+    t.step = TStep::Move;
+    t.t = now;
+    t.moves = 0;
+    t.moved = false;
+    static const char* kInv[] = {"click More Info (opens it)", "click More Info again (closes it)", "click Back"};
+    static const char* kMap[] = {"click Toggle Quest Display, pointer shaking 2 px while held (opens the list)",
+                                 "click it again (closes the list)", "double-click it (opens and closes the list)"};
+    logger::Info("NavBarTest: {} step {}: {}", CaseName(), stage + 1, map ? kMap[stage] : kInv[stage]);
+}
+
+// Map case: follows the view center from the press until the (last) key press has gone out.
+void WatchCenter() {
+    Test& t = g_test;
+    if (t.kase != TCase::Map || !t.watchCenter) return;
+    float x = 0, y = 0;
+    if (t.haveCenter && worldmap::ViewCenter(x, y))
+        t.drift = std::max(t.drift, static_cast<double>(std::hypot(x - t.cx, y - t.cy)));
+    if (worldmap::ClickMoving()) t.glided = true;
+    if (g_keysSent - t.keysBefore >= t.clicks) t.watchCenter = false;  // the last key is out: Tab may move it now
+}
+
+void BeginClick(double now) {
+    Test& t = g_test;
+    SendMouse(MOUSEEVENTF_LEFTDOWN);
+    t.jiggled = false;
+    t.step = TStep::Press;
+    t.t = now;
+}
+
+// Whether the screen did what the stage's click should do.
+bool Reacted(const char*& how) {
+    Test& t = g_test;
+    if (t.kase == TCase::Map) {
+        how = t.stage == 0 ? "quest list opened" : t.stage == 1 ? "quest list closed" : "quest list toggled twice";
+        if (t.stage == 2) return MapFresh() && !g_mapMv.questList && g_keysSent - t.keysBefore >= 2;
+        return MapFresh() && g_mapMv.questList == (t.stage == 0);
+    }
+    if (t.stage == 0) {
+        how = "More Info opened";
+        return InvFresh() && g_inv.moreInfo;
+    }
+    if (t.stage == 1) {
+        how = "More Info closed";
+        return InvFresh() && !g_inv.moreInfo;
+    }
+    if (!itemhelp::InventoryOpen()) {
+        how = "inventory window left";
+        return true;
+    }
+    if (t.beforeWindow != gamestate::ActiveWindowName()) {
+        how = "window changed";
+        return true;
+    }
+    how = "item view closed";
+    return InvFresh() && t.beforeItems && !g_inv.itemView;
 }
 
 void RunTest(double now) {
     Test& t = g_test;
+    WatchCenter();
     switch (t.step) {
         case TStep::WaitMenu: {
-            if (itemhelp::InventoryOpen()) {
+            if (!t.invDone && itemhelp::InventoryOpen()) {
+                t.kase = TCase::Inventory;
                 t.step = TStep::WaitPrompt;
                 t.t = now;
                 logger::Write("NavBarTest: inventory open; waiting for the More Info prompt");
                 return;
             }
-            if (t.open && !t.opened) {
+            if (!t.mapDone && worldmap::IsOpen()) {
+                t.kase = TCase::Map;
+                t.step = TStep::WaitPrompt;
+                t.t = now;
+                logger::Write("NavBarTest: world map open; waiting for the Toggle Quest Display prompt");
+                return;
+            }
+            if (t.open && !t.opened && !t.invDone) {
                 if (gamestate::InGameplay()) {
                     if (t.gameplaySince < 0) t.gameplaySince = now;
                     if (now - t.gameplaySince > 2) {
@@ -567,7 +680,7 @@ void RunTest(double now) {
                     t.gameplaySince = -1;
                 }
             }
-            if (t.opened && now - t.waitLog > 10 && gamestate::InMenu()) {
+            if (t.opened && !t.invDone && now - t.waitLog > 10 && gamestate::InMenu()) {
                 t.waitLog = now;
                 logger::Info("NavBarTest: waiting for the inventory page (menu window {})",
                              gamestate::ActiveWindowName());
@@ -576,23 +689,35 @@ void RunTest(double now) {
         }
         case TStep::WaitPrompt: {
             int more = np::IndexOf("context2");
-            bool ready = BarFresh() && g_bar.visible[more] && g_bar.rect[more].Valid() && g_inv.root &&
-                         g_frame - g_inv.frame <= 2 && g_inv.itemView && !g_inv.moreInfo;
+            bool prompt = BarFresh() && g_bar.visible[more] && g_bar.rect[more].Valid();
+            bool ready, open;
+            if (t.kase == TCase::Map) {
+                open = worldmap::IsOpen();
+                ready = prompt && MapFresh() && !g_mapMv.questList && !worldmap::ClickMoving() && now - t.t > 1.5;
+            } else {
+                open = itemhelp::InventoryOpen();
+                ready = prompt && InvFresh() && g_inv.itemView && !g_inv.moreInfo;
+            }
             if (ready) {
                 StartStage(0, now);
                 return;
             }
             if (now - t.waitLog > 10) {
                 t.waitLog = now;
-                logger::Info("NavBarTest: waiting: bar {}, More Info prompt {}, inventory movie {}, item view {}, "
-                             "More Info open {}",
-                             BarFresh() ? 1 : 0, BarFresh() && g_bar.visible[more] ? 1 : 0,
-                             g_inv.root && g_frame - g_inv.frame <= 2 ? 1 : 0, g_inv.itemView ? 1 : 0,
-                             g_inv.moreInfo ? 1 : 0);
+                if (t.kase == TCase::Map)
+                    logger::Info("NavBarTest: waiting: bar {}, Toggle Quest Display prompt {}, map movie {}, quest list "
+                                 "open {} (close it), map moving {}",
+                                 BarFresh() ? 1 : 0, prompt ? 1 : 0, MapFresh() ? 1 : 0, g_mapMv.questList ? 1 : 0,
+                                 worldmap::ClickMoving() ? 1 : 0);
+                else
+                    logger::Info("NavBarTest: waiting: bar {}, More Info prompt {}, inventory movie {}, item view {}, "
+                                 "More Info open {}",
+                                 BarFresh() ? 1 : 0, prompt ? 1 : 0, InvFresh() ? 1 : 0, g_inv.itemView ? 1 : 0,
+                                 g_inv.moreInfo ? 1 : 0);
             }
-            if (!itemhelp::InventoryOpen() && now - t.t > 5) {
+            if (!open && now - t.t > 5) {
                 t.step = TStep::WaitMenu;
-                logger::Write("NavBarTest: inventory closed before the test could run; waiting again");
+                logger::Info("NavBarTest: {} closed before the test could run; waiting again", CaseName());
             }
             return;
         }
@@ -614,14 +739,16 @@ void RunTest(double now) {
                              np::kNames[t.target], t.moves, g_bar.px, g_bar.py, r.xMin, r.yMin, r.xMax, r.yMax,
                              tinted ? 1 : 0);
                 if (!tinted) TestFail("hover label not tinted");
-                t.beforeMore = g_inv.moreInfo;
                 t.beforeItems = g_inv.itemView;
                 t.beforeWindow = gamestate::ActiveWindowName();
                 t.keysBefore = g_keysSent;
                 t.swallowedBefore = g_pressedSwallowed.load();
-                SendMouse(MOUSEEVENTF_LEFTDOWN);
-                t.step = TStep::Press;
-                t.t = now;
+                t.haveCenter = t.kase == TCase::Map && worldmap::ViewCenter(t.cx, t.cy);
+                t.watchCenter = t.kase == TCase::Map;
+                t.drift = 0;
+                t.glided = false;
+                t.clicksLeft = t.clicks;
+                BeginClick(now);
                 return;
             }
             if (g_frame < t.nextFrame) return;
@@ -651,54 +778,61 @@ void RunTest(double now) {
             SendMouse(MOUSEEVENTF_MOVE, static_cast<long>(dx), static_cast<long>(dy));
             return;
         }
-        case TStep::Press:
-            if (now - t.t < 0.08) return;
+        case TStep::Press: {
+            bool shaky = t.kase == TCase::Map && t.stage == 0;
+            double hold = shaky ? 0.25 : t.clicks > 1 ? 0.05 : 0.08;
+            if (shaky && !t.jiggled && now - t.t > 0.1) {  // a couple of px of drag while held
+                SendMouse(MOUSEEVENTF_MOVE, 2, 1);
+                t.jiggled = true;
+            }
+            if (now - t.t < hold) return;
             SendMouse(MOUSEEVENTF_LEFTUP);
+            --t.clicksLeft;
             t.step = TStep::Release;
             t.t = now;
             return;
+        }
         case TStep::Release:
         case TStep::Check: {
-            bool reacted = false;
-            const char* how = "";
-            bool invFresh = g_inv.root && g_frame - g_inv.frame <= 2;
-            if (t.stage == 0) {
-                reacted = invFresh && g_inv.moreInfo;
-                how = "More Info opened";
-            } else if (t.stage == 1) {
-                reacted = invFresh && !g_inv.moreInfo;
-                how = "More Info closed";
-            } else if (!itemhelp::InventoryOpen()) {
-                reacted = true;
-                how = "inventory window left";
-            } else if (t.beforeWindow != gamestate::ActiveWindowName()) {
-                reacted = true;
-                how = "window changed";
-            } else if (invFresh && t.beforeItems && !g_inv.itemView) {
-                reacted = true;
-                how = "item view closed";
+            if (t.step == TStep::Release && t.clicksLeft > 0) {  // double click: the second press shortly after
+                if (now - t.t < 0.07) return;
+                BeginClick(now);
+                return;
             }
+            const char* how = "";
+            bool reacted = Reacted(how);
             bool timeUp = now - t.t > 2.0;
             if (!reacted && !timeUp) return;
-            // Let a late second key press show up before judging the count.
+            // Let a late extra key press (or a glide / fast travel) show up before judging.
             if (reacted && t.step == TStep::Release) {
                 t.step = TStep::Check;
                 t.t = now;
                 return;
             }
             if (t.step == TStep::Check && now - t.t < 0.5) return;
+            if (t.kase == TCase::Map && worldmap::ClickMoving()) t.glided = true;
             int keys = g_keysSent - t.keysBefore;
             int swallowed = g_pressedSwallowed.load() - t.swallowedBefore;
-            logger::Info("NavBarTest: step {}: {} ({} key press(es) sent, {} press(es) hidden from the game)",
-                         t.stage + 1, reacted ? how : "no reaction within 2 s", keys, swallowed);
-            bool ok = reacted && keys == 1 && swallowed == 1;
-            if (ok) ++t.passed;
-            else {
-                char what[160];
-                std::snprintf(what, sizeof what, "step %d: %s, %d key press(es), %d hidden press(es)", t.stage + 1,
-                              reacted ? "reacted" : "no reaction", keys, swallowed);
+            bool ok = reacted && keys == t.clicks && swallowed == t.clicks;
+            char extra[160] = "";
+            if (t.kase == TCase::Map) {
+                bool still = t.haveCenter && t.drift < 1e-3;
+                ok = ok && still && !t.glided;
+                std::snprintf(extra, sizeof extra, ", map center %s (moved %.4f), click glide / fast travel %s",
+                              !t.haveCenter ? "unknown" : still ? "held" : "MOVED", t.drift,
+                              t.glided ? "STARTED" : "none");
+            }
+            logger::Info("NavBarTest: {} step {}: {} ({} key press(es) sent, {} press(es) hidden from the game{})",
+                         CaseName(), t.stage + 1, reacted ? how : "no reaction within 2 s", keys, swallowed, extra);
+            if (ok) {
+                ++t.passed;
+            } else {
+                char what[256];
+                std::snprintf(what, sizeof what, "step %d: %s, %d key press(es), %d hidden press(es)%s", t.stage + 1,
+                              reacted ? "reacted" : "no reaction", keys, swallowed, extra);
                 TestFail(what);
             }
+            t.watchCenter = false;
             if (t.stage < 2 && reacted) StartStage(t.stage + 1, now);
             else TestFinish();
             return;
@@ -720,6 +854,7 @@ void OnTick() {
     if (!g_active) {
         g_bar.root = nullptr;
         g_inv.root = nullptr;
+        g_mapMv.root = nullptr;
     }
     KeyTick(now);
     if (g_testOn) RunTest(now);
@@ -739,7 +874,7 @@ void Install(const std::wstring& gameDir) {
         g_testOn = true;
         g_test.open = std::strstr(buf, "open") != nullptr;
         logger::Info("NavBarTest: on ({})", g_test.open ? "opens the character menu after 2 s of gameplay"
-                                                        : "waits for the inventory to be opened");
+                                                        : "waits for the inventory / world map to be opened");
     }
     if (!gfx::Install()) {
         logger::Write("NavBar: NOT applied (no Scaleform hook)");
