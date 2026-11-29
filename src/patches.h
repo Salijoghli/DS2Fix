@@ -941,6 +941,12 @@ inline constexpr PatchSpec kItemLoadRequest{
     "41 8B D8 4C 8B F2 48 8B F1 45 33 E4",
     0, 0x66FFC4, 0};
 
+// The player's onHitVictim event (0x140542600 area, script event raised on the attacker with the hit info; weapon
+// scripts get it through attachEventHandler): `mov rcx, r15; call getDescription` (0x14051E4D4: (object) -> its
+// Description object, cached at +0x168). Not hooked; sacrificescript.cpp calls getDescription.
+inline constexpr PatchSpec kSacrificeDescCall{
+    "sacrifice.descCall", "49 8B CF E8 ?? ?? ?? ?? 8B 88 6C 04 00 00 C1 E9 07", 3, 0x542645, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kFocusSuspend,   kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
@@ -962,7 +968,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
-                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kSacrificeCStrCall, kItemCanAddTo, kStackCanAddTo,
+                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kSacrificeCStrCall, kSacrificeDescCall, kItemCanAddTo, kStackCanAddTo,
                                  kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone,
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr,

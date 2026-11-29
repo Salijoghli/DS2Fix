@@ -46,6 +46,7 @@
 #include "fixes/postfx.h"
 #include "fixes/radialmenu.h"
 #include "fixes/sacrifice.h"
+#include "fixes/sacrificescript.h"
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
 #include "fixes/gearscroll.h"
@@ -100,6 +101,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::levelscaling::Install();  // before itemhelp: resolves its item list entry pattern before that is hooked
     fixes::itemhelp::Install();
     fixes::sacrifice::Install();  // after itemhelp: its details hook and window tracking feed the panel note
+    fixes::sacrificescript::Install();  // after sacrifice: runs carried-over script abilities
     fixes::appearance::Install();
     gfxtest::Install(g_dir);  // after postfx: its capture must see the film grain; nothing without the flag file
     bgtest::Install(g_dir);   // background-running test probe; nothing without the flag file
