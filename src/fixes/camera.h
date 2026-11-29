@@ -17,6 +17,9 @@ Live GetLive();
 void SetLive(const Live& v);
 // The gameplay camera (not a cinematic, dialogue or main menu camera) was the rendered camera last frame. Any thread.
 bool GameplayCameraActive();
+// The gameplay camera's state is the focus (lock-on) camera: FocusCameraState or ForcedFocusCameraState, as of the
+// last rendered frame. Any thread.
+bool FocusCameraActive();
 // Camera editor: turn the rendered view around Death (the platform camera's focus point) by yaw (around world Z) and
 // pitch (+ = the camera rises and looks down more), in degrees. Only the copy rendering reads, like the height / side
 // offset; never in cinematics, dialogue or rail cameras. Any thread.
