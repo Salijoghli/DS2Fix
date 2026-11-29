@@ -1,8 +1,11 @@
-// Armor appearance override ("transmog"). Per slot (shoulders, chest, gloves, boots) Death can show the look of another
-// armor family while the equipped piece stays equipped: its stats, name, level and modifiers are the real item's, only
-// the mesh merged into Death changes. [Appearance] Shoulders / Chest / Gloves / Boots in DS2Fix.ini (a look label from
-// appearancelist.h, or Default), menu: Interface tab, Appearance section. By default the menu offers only looks of
-// armor the player holds (equipped or in the bag); [Appearance] AnyArmor offers every armor family in the game.
+// Armor and weapon appearance override ("transmog"). Per slot (shoulders, chest, gloves, boots, primary weapon,
+// secondary weapon) Death can show the look of another armor family or weapon while the equipped piece stays equipped:
+// its stats, name, level and modifiers are the real item's, only the mesh on Death changes. [Appearance] Shoulders /
+// Chest / Gloves / Boots / Primary / Secondary in DS2Fix.ini (a look label from appearancelist.h, or Default), menu:
+// Interface tab, Appearance section. By default the menu offers only looks of items the player holds (equipped or in
+// the bag); [Appearance] AnyLook (older name AnyArmor, still read) offers every look in the game. Weapons only take
+// looks of their own class (appearancelist::Fits): a secondary look set for a hammer applies while a hammer is held
+// and is left alone (logged) while an axe is.
 //
 // How the game dresses Death (reverse engineered, Darksiders2.exe Steam v1.0):
 //   An armor piece is an EquippableItem (a WorldObject) in one of the player's inventory containers. Its description
@@ -16,6 +19,15 @@
 //   -> SkinMeshVisual::merge 0x1408DBEDC; [item+0x3C8] = merge state). The merge copies the meshes. unload() (slot
 //   0x4C8) releases the stream request and runs onUnload (slot 0x580): unmerge by merge slot name, release the visual,
 //   state 0.
+//   Weapons are EquippableItems too (same createVisual, stream request, load / unload), with the same one visual
+//   object ([item+0xE8]) used for everything afterwards: the show logic attaches it to Death's visual (the attach
+//   path of 0x140672258: the desc's attach node, 0x1408DCEF4) instead of merging it; showing / stowing (0x140671F14,
+//   the item's show state [item+0x36C]) moves the desc's StowInfo root nodes (scythes: Bone_ScytheHandle_Main / _Alt)
+//   between the hand and back helpers of Death's skeleton; the weapon's update (0x140448734) creates the trail and
+//   attack effects (0x14044A224 / 0x14044A4FC, effects by name from the weapon's description, added to Death's visual
+//   at the weapon's nodes) once the item is loaded, and its unload (0x140448688) drops them, so they are made again
+//   for the new visual. So one swap at createVisual changes the held model, the stowed model and where the trail
+//   runs; the trail effect itself is the description's (no weapon in scripts.obsp sets its own, all use the default).
 //
 // What DS2Fix does:
 //   - Hooks the stream request builder and createVisual. For an equipped armor piece of the player with an override
@@ -33,9 +45,9 @@
 //
 // Order: after itemhelp::Install (its Name -> string is shared here).
 //
-// Limits: armor only (weapons attach their own visual object to a bone and keep using it for stowing and trails, so a
-// swap there would need much more); the real piece's HideMergeSlot (hiding another slot's mesh) stays the real
-// piece's; the override is never saved (the save keeps the real items).
+// Limits: the real piece's HideMergeSlot (bracers, tonfas and gauntlets hide the gloves) stays the real piece's;
+// weapon looks only within the weapon's class; elemental / ambient effects of the real weapon stay; the override is
+// never saved (the save keeps the real items).
 
 #include "fixes/appearance.h"
 
@@ -61,7 +73,7 @@
 namespace fixes::appearance {
 namespace {
 namespace al = appearancelist;
-static_assert(al::kLookCount <= 64, "owned looks are kept in a 64-bit mask per slot");
+constexpr int kOwnedWords = (al::kLookCount + 63) / 64;
 
 // ---- game layout
 constexpr int kDescVisual = 0x10;      // WorldObjectDesc: Visual (Name)
@@ -107,12 +119,13 @@ Localize_t g_localize = nullptr;
 bool g_ready = false;
 
 // ---- settings (any thread writes, game thread reads)
-std::atomic<int> g_want[al::kSlotCount] = {-1, -1, -1, -1};  // kLooks index, -1 = own look
+std::atomic<int> g_want[al::kSlotCount] = {-1, -1, -1, -1, -1, -1};  // kLooks index, -1 = own look
 std::atomic<bool> g_any{false};
 std::atomic<unsigned> g_generation{0};  // bumped by Reload: looks that didn't take are tried again
 
 // ---- what the game thread saw (any thread reads)
-std::atomic<uint64_t> g_owned[al::kSlotCount] = {};
+std::atomic<uint64_t> g_owned[al::kSlotCount][kOwnedWords] = {};
+std::atomic<int> g_equippedLook[al::kSlotCount] = {-1, -1, -1, -1, -1, -1};  // own look of the equipped piece
 std::atomic<bool> g_haveInventory{false};
 SRWLOCK g_statusLock = SRWLOCK_INIT;
 char g_status[al::kSlotCount][128] = {};
@@ -244,6 +257,7 @@ struct Decision {
     bool mine = false;    // owned by the player (or the player isn't known yet)
     int look = -1;        // wanted look, -1 = own
     uint64_t* name = nullptr;  // the override's Name, nullptr = no override
+    bool misfit = false;       // the wanted look is another weapon class than the piece
 };
 
 bool DecideRaw(void* item, Decision& d) {
@@ -270,6 +284,10 @@ bool Decide(void* item, Decision& d) {
     if (!d.equipped || !d.mine) return true;
     d.look = g_want[d.slot].load(std::memory_order_relaxed);
     if (d.look < 0) return true;
+    if (!al::Fits(d.look, d.slot, al::LookByVisual(d.slot, At<uint64_t>(d.desc, kDescVisual)))) {
+        d.misfit = true;  // another weapon class: the piece keeps its own look
+        return true;
+    }
     uint64_t* n = NameObj(d.look, d.slot);
     if (n && *n != At<uint64_t>(d.desc, kDescVisual)) d.name = n;
     return true;
@@ -324,11 +342,20 @@ void RecordShown(void* item, void* desc, uint64_t shown) {
     }
 }
 
+const char* OwnFamilyName(int slot, uint64_t ownVisual) {
+    int own = al::LookByVisual(slot, ownVisual);
+    return own >= 0 ? al::kFamilyNames[al::kLooks[own].family] : "not in DS2Fix's list";
+}
+
 // EquippableItem::createVisual: (item, node).
 void __fastcall CreateVisualDetour(void* item, void* node) {
     Decision d;
     bool armor = Decide(item, d) && d.slot >= 0;
     bool had = HasVisual(item);
+    if (armor && d.misfit && !had)
+        logger::Info("Appearance: {}: {} is {}, the equipped one is {}; it keeps its own look", al::kSlots[d.slot].label,
+                     LookLabel(d.look), al::kFamilyNames[al::kLooks[d.look].family],
+                     OwnFamilyName(d.slot, At<uint64_t>(d.desc, kDescVisual)));
     if (!armor || !d.name || had) {
         g_createHook.call<void>(item, node);
         if (armor && !had && At<void*>(item, kItemVisual)) RecordShown(item, d.desc, At<uint64_t>(d.desc, kDescVisual));
@@ -414,7 +441,7 @@ bool ForEachArmor(void* player, Fn&& fn) {
 // The visual name hash a look should show for a slot, given the piece's own.
 uint64_t WantedHash(int slot, uint64_t own) {
     int look = g_want[slot].load(std::memory_order_relaxed);
-    uint64_t* n = look >= 0 ? NameObj(look, slot) : nullptr;
+    uint64_t* n = look >= 0 && al::Fits(look, slot, al::LookByVisual(slot, own)) ? NameObj(look, slot) : nullptr;
     return n ? *n : own;
 }
 
@@ -483,12 +510,13 @@ void SetStatus(int slot, const char* text) {
     ReleaseSRWLockExclusive(&g_statusLock);
 }
 
-bool ScanGuarded(void* player, double now, unsigned gen, uint64_t (&owned)[al::kSlotCount], void* (&equipped)[al::kSlotCount],
+bool ScanGuarded(void* player, double now, unsigned gen, uint64_t (&owned)[al::kSlotCount][kOwnedWords],
+                 void* (&equipped)[al::kSlotCount],
                  void* (&equippedDesc)[al::kSlotCount]) {
     return ForEachArmor(player, [&](void* item, void* desc, int slot) {
         if (Record* r = FindRec(item)) r->seen = r->desc == desc;
         int look = al::LookByVisual(slot, At<uint64_t>(desc, kDescVisual));
-        if (look >= 0) owned[slot] |= 1ull << look;
+        if (look >= 0) owned[slot][look / 64] |= 1ull << (look % 64);
         if (At<uint8_t>(item, kItemEquipped)) {
             equipped[slot] = item;
             equippedDesc[slot] = desc;
@@ -506,7 +534,7 @@ void OnTick() {
     if (!player) return;
     unsigned gen = g_generation.load();
     for (auto& r : g_recs) r.seen = false;
-    uint64_t owned[al::kSlotCount] = {};
+    uint64_t owned[al::kSlotCount][kOwnedWords] = {};
     void* equipped[al::kSlotCount] = {};
     void* equippedDesc[al::kSlotCount] = {};
     if (!ScanGuarded(player, now, gen, owned, equipped, equippedDesc)) {
@@ -516,7 +544,8 @@ void OnTick() {
     for (auto& r : g_recs)
         if (r.item && !r.seen && !r.pending) r = Record{};  // gone from the inventory (or unequipped and never shown)
     for (int s = 0; s < al::kSlotCount; ++s) {
-        g_owned[s].store(owned[s]);
+        for (int w = 0; w < kOwnedWords; ++w) g_owned[s][w].store(owned[s][w]);
+        g_equippedLook[s].store(equipped[s] ? al::LookByVisual(s, At<uint64_t>(equippedDesc[s], kDescVisual)) : -1);
         if (equipped[s] == g_statusItem[s]) continue;
         g_statusItem[s] = equipped[s];
         char text[128] = "nothing equipped";
@@ -524,7 +553,8 @@ void OnTick() {
             char name[96];
             ItemName(equipped[s], name, sizeof name);
             int own = al::LookByVisual(s, At<uint64_t>(equippedDesc[s], kDescVisual));
-            std::snprintf(text, sizeof text, "worn: %s (%s)", name[0] ? name : "?", own >= 0 ? LookLabel(own) : "?");
+            std::snprintf(text, sizeof text, "%s: %s (%s)", al::IsWeaponSlot(s) ? "held" : "worn", name[0] ? name : "?",
+                          own >= 0 ? LookLabel(own) : "look not in DS2Fix's list");
         }
         SetStatus(s, text);
     }
@@ -561,22 +591,28 @@ void Reload() {
             logger::Info("Appearance: {} = {}", al::kSlots[s].label, look >= 0 ? LookLabel(look) : "Default");
         }
     }
-    g_any = config::GetBool(L"Appearance", L"AnyArmor", false);
+    // AnyLook (weapons too); the older name AnyArmor is still read when AnyLook isn't there.
+    if (!config::GetString(L"Appearance", L"AnyLook").empty()) g_any = config::GetBool(L"Appearance", L"AnyLook", false);
+    else g_any = config::GetBool(L"Appearance", L"AnyArmor", false);
     if (changed) ++g_generation;
 }
 
 bool ChoiceAvailable(const wchar_t* key, const wchar_t* choice) {
     int slot = SlotOfKey(key);
     if (slot < 0 || !choice) return true;
-    if (_wcsicmp(choice, al::kDefault) == 0 || g_any) return true;
+    if (_wcsicmp(choice, al::kDefault) == 0) return true;
     int look = al::LookByLabel(choice);
-    return look >= 0 && (g_owned[slot].load() >> look & 1);
+    if (look < 0) return false;
+    if (al::IsWeaponSlot(slot) && !al::Fits(look, slot, g_equippedLook[slot].load())) return false;  // other class
+    return g_any || (g_owned[slot][look / 64].load() >> (look % 64) & 1);
 }
 
 const char* StatusShoulders() { return Status(al::kShoulders); }
 const char* StatusChest() { return Status(al::kChest); }
 const char* StatusGloves() { return Status(al::kGloves); }
 const char* StatusBoots() { return Status(al::kBoots); }
+const char* StatusPrimary() { return Status(al::kPrimary); }
+const char* StatusSecondary() { return Status(al::kSecondary); }
 
 int Wanted(int slot) { return slot >= 0 && slot < al::kSlotCount ? g_want[slot].load() : -1; }
 
@@ -683,6 +719,8 @@ void Install() {
     }
     g_ready = true;
     framelimiter::AddTickListener(OnTick);
-    logger::Info("Appearance: installed ({} armor looks)", al::kLookCount);
+    int weapons = 0;
+    for (auto& l : al::kLooks) weapons += l.family != al::kAnyFamily;
+    logger::Info("Appearance: installed ({} armor and {} weapon looks)", al::kLookCount - weapons, weapons);
 }
 }  // namespace fixes::appearance

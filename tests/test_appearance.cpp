@@ -19,7 +19,10 @@ TEST_CASE("appearance: Name hashes of the armor containers and visuals (as in sc
     CHECK(SlotOfContainer(gearlist::NameHash("Boot")) == kBoots);
     CHECK(SlotOfContainer(gearlist::NameHash("Gauntlet")) == kGloves);
     CHECK(SlotOfContainer(gearlist::NameHash("Shoulder")) == kShoulders);
-    CHECK(SlotOfContainer(gearlist::NameHash("PrimaryWeapon")) == -1);
+    CHECK(SlotOfContainer(gearlist::NameHash("PrimaryWeapon")) == kPrimary);
+    CHECK(SlotOfContainer(gearlist::NameHash("SecondaryWeapon")) == kSecondary);
+    CHECK(SlotOfContainer(gearlist::NameHash("Talisman")) == -1);
+    CHECK(gearlist::NameHash("doublescythea01") == 0x295C22F0CC89CD1Full);
 }
 
 TEST_CASE("appearance: looks are unique and findable") {
@@ -34,6 +37,16 @@ TEST_CASE("appearance: looks are unique and findable") {
         CHECK(std::wcscmp(l.label, kDefault) != 0);
         CHECK(LookByLabel(l.label) == i);
         bool any = false;
+        int slots = 0;
+        for (int s = 0; s < kSlotCount; ++s) slots += l.visual[s] ? 1 : 0;
+        if (l.family != kAnyFamily) {  // a weapon: one mesh, in a weapon slot
+            CHECK(slots == 1);
+            CHECK((l.visual[kPrimary] != nullptr) == (l.family == kScythes));
+            CHECK(l.visual[kShoulders] == nullptr);
+        } else {
+            CHECK(l.visual[kPrimary] == nullptr);
+            CHECK(l.visual[kSecondary] == nullptr);
+        }
         for (int s = 0; s < kSlotCount; ++s) {
             if (!l.visual[s]) continue;
             any = true;
@@ -43,8 +56,7 @@ TEST_CASE("appearance: looks are unique and findable") {
         }
         CHECK(any);
     }
-    CHECK(kLookCount <= 64);  // owned looks are a 64-bit mask per slot
-    CHECK(pieces == 201);     // every armor piece in scripts.obsp with a Visual
+    CHECK(pieces == 201 + 194);  // every armor piece in scripts.obsp with a Visual, and every distinct weapon mesh
     CHECK(LookByLabel(L"slayer a01") == LookByLabel(L"Slayer A01"));
     CHECK(LookByLabel(L"Default") == -1);
     CHECK(LookByLabel(L"Slayer") == -1);
@@ -71,6 +83,12 @@ TEST_CASE("appearance: one menu row per slot, Default first, then the looks with
         CHECK(settings::ChoiceOffered(s, 0, L"Default"));
     }
     CHECK(rows == kSlotCount);
+    // Every row fits the Mod Settings page (label: longest look); the page test checks it too, this names the slot.
+    for (auto& s : settings::All())
+        if (std::wcscmp(s.section, L"Appearance") == 0) {
+            CAPTURE(std::string(s.label));
+            CHECK(settings::PageTextMax(s) <= settings::kPageSliderChars);
+        }
     // Darksiders is a shoulder piece only.
     CHECK(LookByLabel(L"Darksiders") >= 0);
     CHECK(kLooks[LookByLabel(L"Darksiders")].visual[kChest] == nullptr);
@@ -85,4 +103,25 @@ TEST_CASE("settings: ChoiceOffered keeps the current value and asks the setting 
     CHECK_FALSE(settings::ChoiceOffered(s, 1, L"A"));
     CHECK(settings::ChoiceOffered(s, 2, L"A"));
     CHECK(settings::ChoiceOffered(s, 0, L"a"));  // the current value, case-insensitive
+}
+
+TEST_CASE("appearance: weapons only take looks of their own class") {
+    int hammer = LookByLabel(L"Hammer G01"), hammer2 = LookByLabel(L"Hammer A01"), axe = LookByLabel(L"Axe A01");
+    int scythes = LookByLabel(L"Scythes A01"), lifebane = LookByLabel(L"Lifebane"), slayer = LookByLabel(L"Slayer A01");
+    REQUIRE(hammer >= 0);
+    REQUIRE(hammer2 >= 0);
+    REQUIRE(axe >= 0);
+    REQUIRE(scythes >= 0);
+    REQUIRE(lifebane >= 0);
+    REQUIRE(slayer >= 0);
+    CHECK(Fits(hammer, kSecondary, hammer2));
+    CHECK_FALSE(Fits(axe, kSecondary, hammer2));
+    CHECK_FALSE(Fits(hammer, kSecondary, -1));   // unknown own weapon: no weapon look
+    CHECK_FALSE(Fits(hammer, kPrimary, scythes));  // no primary mesh
+    CHECK(Fits(lifebane, kPrimary, scythes));
+    CHECK(Fits(slayer, kChest, -1));              // armor: any piece of the slot
+    CHECK_FALSE(Fits(slayer, kSecondary, hammer2));
+    CHECK(LookByVisual(kSecondary, gearlist::NameHash("hammerg01")) == hammer);
+    CHECK(LookByVisual(kPrimary, gearlist::NameHash("doublescythet01")) == lifebane);
+    CHECK(std::wstring(kSlots[kPrimary].key) == L"Primary");
 }
