@@ -25,6 +25,7 @@ void RemoveKey(const wchar_t* section, const wchar_t* key);  // deletes the line
 // through the modules' normal Reload path without ever writing DS2Fix.ini. Nothing sets them in normal play.
 void SetOverride(const wchar_t* section, const wchar_t* key, const std::wstring& value);
 void ClearOverrides();
+void ClearOverride(const wchar_t* section, const wchar_t* key);  // drops one (the ini value counts again)
 
 // Key name or "0x.." hex virtual-key code -> virtual-key code.
 std::optional<int> ParseKey(const std::wstring& s);
