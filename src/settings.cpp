@@ -1,7 +1,12 @@
 #include "settings.h"
 
+#include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <string>
+
+#include "config.h"
 
 #include "fixes/drawdistance.h"
 #include "fixes/camera.h"
@@ -265,6 +270,148 @@ std::string_view SectionOf(const char* group) {
     std::string_view g = group;
     size_t slash = g.find('/');
     return slash == g.npos ? std::string_view{} : g.substr(slash + 1);
+}
+
+std::string Narrow(const std::wstring& w) {
+    std::string s;
+    for (wchar_t c : w) s += c < 128 ? static_cast<char>(c) : '?';
+    return s;
+}
+
+int ChoiceIndex(const Setting& s, const std::wstring& text) {
+    for (size_t i = 0; i < s.choices.size(); ++i)
+        if (_wcsicmp(s.choices[i], text.c_str()) == 0) return static_cast<int>(i);
+    return -1;
+}
+
+Value Default(const Setting& s) {
+    Value v;
+    if (s.kind == Kind::Key || s.kind == Kind::Choice) v.text = s.defText ? s.defText : L"";
+    else v.f = s.def;
+    if (s.kind == Kind::Key) {
+        auto parsed = config::ParseKey(v.text);
+        v.text = config::KeyName(parsed ? *parsed : 0);
+    }
+    return v;
+}
+
+Value Read(const Setting& s) {
+    Value v;
+    switch (s.kind) {
+        case Kind::Bool: v.f = config::GetBool(s.section, s.key, s.def != 0) ? 1.f : 0.f; break;
+        case Kind::Float: v.f = config::GetFloat(s.section, s.key, s.def); break;
+        case Kind::Int: v.f = static_cast<float>(config::GetInt(s.section, s.key, static_cast<int>(s.def))); break;
+        case Kind::Key: {
+            auto parsed = config::ParseKey(s.defText);
+            v.text = config::KeyName(config::GetKey(s.section, s.key, parsed ? *parsed : 0));
+            break;
+        }
+        case Kind::Choice:
+            v.text = config::GetString(s.section, s.key);
+            if (ChoiceIndex(s, v.text) < 0) v.text = s.defText;
+            break;
+        case Kind::Action: break;
+    }
+    return v;
+}
+
+bool Write(const Setting& s, const Value& v) {
+    switch (s.kind) {
+        case Kind::Bool: config::SetBool(s.section, s.key, v.f != 0); break;
+        case Kind::Float: config::SetFloat(s.section, s.key, v.f); break;
+        case Kind::Int: config::SetInt(s.section, s.key, static_cast<int>(std::lround(v.f))); break;
+        case Kind::Key:
+        case Kind::Choice: config::SetString(s.section, s.key, v.text); break;
+        case Kind::Action: break;
+    }
+    if (s.apply) s.apply();
+    return s.restart;
+}
+
+std::string Format(const Setting& s, const Value& v) {
+    switch (s.kind) {
+        case Kind::Bool: return v.f != 0 ? "On" : "Off";
+        case Kind::Float:
+        case Kind::Int: {
+            char buf[64];
+            const char* fmt = s.format ? s.format : (s.kind == Kind::Int ? "%.0f" : "%.2f");
+            std::snprintf(buf, sizeof buf, fmt, static_cast<double>(v.f));
+            return buf;
+        }
+        case Kind::Key: return v.text.empty() ? "None" : Narrow(v.text);
+        case Kind::Choice: return Narrow(v.text);
+        case Kind::Action: return "";
+    }
+    return "";
+}
+
+float Step(const Setting& s) {
+    // Decimals shown by the format ("%.2f" -> 2; Int and formats without a precision -> 0).
+    int decimals = s.kind == Kind::Int ? 0 : 2;
+    if (s.format) {
+        const char* dot = std::strstr(s.format, "%.");
+        decimals = dot && dot[2] >= '0' && dot[2] <= '9' ? dot[2] - '0' : (s.kind == Kind::Int ? 0 : 2);
+    }
+    double base = std::pow(10.0, -decimals);
+    double range = static_cast<double>(s.max) - s.min;
+    static const double kMul[] = {1, 2, 5};
+    for (int i = 0; i < 30; ++i) {
+        double step = base * kMul[i % 3] * std::pow(10.0, i / 3);
+        if (range <= 0 || range / step <= 100.0 + 1e-6) return static_cast<float>(step);
+    }
+    return static_cast<float>(range / 100.0);
+}
+
+namespace {
+// The slider's values: the grid def + j * step for j = lo..hi inside min..max, plus min and max themselves when they
+// aren't on it (so the default is always one of the values, and so are both ends).
+struct Grid {
+    double step = 0;
+    long lo = 0, hi = 0;
+    bool addMin = false, addMax = false;
+};
+
+Grid GridOf(const Setting& s) {
+    Grid g;
+    g.step = Step(s);
+    if (g.step <= 0 || s.max <= s.min) return g;
+    double eps = g.step * 1e-3;
+    g.lo = static_cast<long>(std::ceil((s.min - s.def - eps) / g.step));
+    g.hi = static_cast<long>(std::floor((s.max - s.def + eps) / g.step));
+    g.addMin = s.def + g.lo * g.step > s.min + eps;
+    g.addMax = s.def + g.hi * g.step < s.max - eps;
+    return g;
+}
+}  // namespace
+
+int Steps(const Setting& s) {
+    Grid g = GridOf(s);
+    if (g.step <= 0 || s.max <= s.min) return 0;
+    return static_cast<int>(g.hi - g.lo) + (g.addMin ? 1 : 0) + (g.addMax ? 1 : 0);
+}
+
+float StepValue(const Setting& s, int index) {
+    Grid g = GridOf(s);
+    int n = Steps(s);
+    if (index <= 0 || n == 0) return s.min;
+    if (index >= n) return s.max;
+    double v = s.def + (g.lo + index - (g.addMin ? 1 : 0)) * g.step;
+    v = std::round(v * 10000.0) / 10000.0;  // no float noise (0.1 + 3 * 0.1 = 0.40000001) in the ini
+    return static_cast<float>(v < s.min ? s.min : v > s.max ? s.max : v);
+}
+
+int StepIndex(const Setting& s, float value) {
+    int n = Steps(s);
+    int best = 0;
+    double bestDist = 1e300;
+    for (int i = 0; i <= n; ++i) {  // at most 103 values
+        double d = std::fabs(StepValue(s, i) - static_cast<double>(value));
+        if (d < bestDist) {
+            bestDist = d;
+            best = i;
+        }
+    }
+    return best;
 }
 
 std::vector<const char*> Groups() {
