@@ -22,10 +22,29 @@
 // Then "AppearanceTest: RESULT PASS|FAIL|SKIP ...". A round with nothing to test (no item, its look not in DS2Fix's
 // list) is skipped and named in the result; SKIP when both are. The save is never written (only the visual changes, in
 // memory). Needs: Death in gameplay, standing still, the camera on him (tools/appearancetest.ps1 takes the
-// screenshots). Flag file content (optional, one per line or separated by ';'): "slot=<Shoulders|Chest|Gloves|Boots>",
+// screenshots).
+//
+// Then the catalog phase (unless catalog=0), 2 s after that RESULT: AnyLook is set on in memory and "Appearance..." is
+// pressed (appearancemenu::OpenCatalog: Esc taps if a menu is open, then the Character Menu key); it waits (up to 90 s)
+// until the inventory grid shows the catalog (if the character menu opens on another page, the session script clicks
+// the Inventory tab; "waiting for the inventory page" every 10 s). For each slot (Shoulders, Chest, Gloves, Boots,
+// Primary weapon, Secondary weapon; Death has no head armor) it switches the category as a tab click does and checks the
+// grid: catalog tiles, "Default look" first and "Show my items" last, as many looks as the slot has (weapons: of the
+// equipped weapon's class), every look tile with an icon name, one tile with the shown-look mark, and after 2 s that
+// the visible tiles' icons loaded; "SHOT catalog_<slot>". With a loaded piece equipped it picks (highlight + Accept,
+// the player's path) the first look of an item the player doesn't hold, waits until Death shows it (re-loaded, merged
+// / attached), checks it went through the catalog, is saved in DS2Fix.ini, the same item and stats stay and the mark
+// moved; "SHOT catalog_<slot>_look"; then picks "Default look", checks the own look shows and Default is saved, and
+// writes the slot's original ini value back (waits until the old look shows). Then AnyLook off (memory): the Body
+// Armor grid must list held looks only; then "Show my items" must give the items back ("SHOT catalog_items"). Lines
+// "AppearanceTest: catalog check ok|FAILED: ...", then "AppearanceTest: CATALOG RESULT PASS|FAIL|SKIP <n> slot grid(s)
+// checked, <m> look(s) applied and reverted[: failures] [(skipped applies)]". The inventory is left open on the items.
+// The catalog phase writes DS2Fix.ini through the settings (as the player's picks do) and puts every slot's value back.
+//
+// Flag file content (optional, one per line or separated by ';'): "slot=<Shoulders|Chest|Gloves|Boots>",
 // "look=<label>" (e.g. look=Slayer A01), "weapon=<Primary|Secondary>", "weaponlook=<label>" (e.g.
-// weaponlook=Lifebane), "delay=<seconds>" (0-600, default 0: extra wait before starting, to sequence it in a shared
-// session).
+// weaponlook=Lifebane), "catalog=0" (skip the catalog phase), "delay=<seconds>" (0-600, default 0: extra wait before
+// starting, to sequence it in a shared session).
 #include <string>
 
 namespace appearancetest {
