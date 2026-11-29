@@ -58,6 +58,7 @@ explained there.
 | The Foundry: Karn won't take the second heartstone | Working (tested on a stuck save) | A known bug in The Foundry: after Death pulls the second heartstone down, Karn sometimes never walks over and picks it up, and nothing in the game makes him try again (reloading doesn't help), so the quest can't go on. When the stone has been on the ground for 30 s of gameplay without Karn taking it, DS2Fix asks him again with the same event the stone sends when it falls, so the game's own script walks him to it and he picks it up, then follows you as usual. Once per level load; logged in `DS2Fix.log` (`Foundry: ...`). The first and third heartstones are not covered. Always on. |
 | Mod Settings page | Untested | **Mod Settings** in the pause menu and the title menu opens the game's own Options screen filled with DS2Fix's settings (same tabs and sections as the F2 menu, the game's checkboxes, sliders, fonts and frame). Values are written to `DS2Fix.ini` and applied as in the F2 menu. Back returns to the pause menu / title menu. Always on. |
 | Stuck enemies in arena fights | Untested | Locked fights (the gates stay shut until every enemy is dead) wait for every enemy their spawner created, and one stuck where Death can't reach it, like a construct behind the arena wall over the lava in the Forge Lands, keeps the gates shut for good. When an enemy the fight is waiting for has been outside the fight's area (or below its floor) for 20 s, or far from Death for 30 s without getting any closer while standing still or with the game's own path check saying it can't reach him, DS2Fix moves it with the game's own warp onto one of the fight's spawn points about 8 m from Death (never on top of him), and it carries on fighting. Only while Death is inside the fight's area, at most twice per enemy; nothing is killed. Logged in `DS2Fix.log` (`Arena: ...`). Fights whose enemies are placed in the level rather than spawned are not covered. Always on. |
+| Enemy randomizer | Untested | Off by default (**General > Enemy randomizer**). Regular enemies spawn as another regular type of the same size group (small beasts, human-sized soldiers, elites, large creatures, flyers) that the area already uses and the game already has loaded: a skeleton may come out as a skeleton soldier or an archer, a construct as another construct. It works on every spawn point: arena waves, enemies placed in the level and respawns. Bosses, NPCs and enemies the level's scripts know by name (story and scripted fights) are never changed, and a spawn that rises out of the ground or drops from the air only gets a type the level uses that way. **Same swaps every time** (on by default) gives each spawn point the same type on every load, from the **Seed**; off, every spawn draws anew. XP and loot are the new enemy's, at the area's level (see below). Every swap is logged in `DS2Fix.log` (`Randomizer: ...`). `[Randomizer]` |
 | Restart from checkpoint | Untested | A **Restart from checkpoint** row in the pause menu (Esc), above Quit Game. It asks first (the game's own confirmation box) and then reloads your last checkpoint (the save the game's Continue would load) straight away, without going through the main menu. For when Death is stuck, e.g. fell out of the level. Nothing is saved. Not shown in cutscenes and dialogue (when the pause menu only offers Resume and Quit). Always on. |
 | Possessed weapon sacrifice: special abilities carry over | Untested | When you sacrifice a weapon with a special ability (Lich Lightning, Bheithir's Fire, Arcing, Defile, ...) to a possessed weapon, there is a small chance (10% by default, `Chance`) that the possessed weapon gains that ability, up to 4 special abilities per weapon. The sacrifice panel shows a line under the highlighted weapon's properties: the chance, or why its ability can't carry over (the possessed weapon already has it, already has 4, or the ability is part of its weapon's own script: Midas Touch, Execution, Fate, Might of Saron, Gnomad, Mortis, Searing Venom, ...). When it carries over, the same line says so. The gained ability is kept in your save. Each roll is written to `DS2Fix.log` (`Sacrifice: ...`). In the F2 menu under General > Possessed weapons. `[Sacrifice]` |
 | Inventory size | Untested | Each gear category (primary and secondary weapons, shoulders, armor, gauntlets, boots, talismans) holds 42 items instead of the game's 21, so loot no longer stays on the ground because the bag is full. The inventory grid scrolls to the extra pages. `[Inventory] SlotsPerCategory` (21 to 210; 21 = the game's size), applies to the next pickup. **Save note:** the save keeps the extra items and stays loadable without DS2Fix (the game's loader takes every saved item), but without DS2Fix a category above 21 takes nothing new until you sell or dismantle it below 21. |
@@ -186,6 +187,43 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    Sound, VO, rumble and camera shake triggers are muted on the way.
 3. The stop takes the game's skip path (camera back at once, cinematic sounds stopped), then the skipped flag is
    cleared, so the CinematicModule is told a normal finish and the script carries on as if the scene had played.
+## How the enemy randomizer works
+
+Every enemy comes from a spawn point (`spawnpoint` objects in `worlds.bin`, with a `ClassToSpawn` such as
+`skeleton/skeleton`): arena waves (a `SpawnMonsterEventModule` calls its spawn points), enemies placed in the level
+(the spawn point's own `AutoSpawn` / respawn) and script spawns all go through `AISpawnPoint::spawn` (`0x140503E14`),
+which creates the class its `ClassToSpawn` names and then sets the enemy up from the spawn point (level, loot
+override, XP scale, name, emerge state, paths). DS2Fix hooks that function, puts another class into the spawn point's
+`ClassToSpawn` for the one call and puts the original back right after, so everything else, including the arena's
+count of living enemies, works as for the original type.
+
+The replacement has to be:
+
+- a listed regular enemy type (`src/randomizerlogic.h`), like the original: no bosses (no type whose script calls
+  `registerBoss`), NPCs, quest, cinematic, stationary, no-XP or spawner variants;
+- from a spawn point without an `NPCName`: the level's scripts know those enemies by name;
+- of the same size group (small, humanoid, elite, large, flying);
+- used by the loaded area: the `ClassToSpawn` of a spawn point that updated in the last 3 seconds (`0x14050378C`,
+  spawn points update while their part of the world is loaded) or of the same arena fight, seen there with the same
+  `SpawnEmergeState`;
+- already in the game's class registry (looked up without loading), so nothing has to be loaded for it.
+
+The original type takes part in the draw, so some enemies stay as they are; a spawn point whose area has no other
+type of its group keeps its type. With **Same swaps every time** the draw comes from the seed and the spawn point's
+name, so the same spawn point gets the same type on every load as long as the same types are around.
+
+**XP and loot** are the new type's: its class sets the base XP and the loot table, and the spawn point's level, XP
+scale and loot override (where it has one) still apply. Since the new enemy is of the same size group at the same
+level, it gives about the same.
+
+Limits: an area with only one regular type (many are) stays as it is; types never mix across areas (a Forge Lands
+construct won't show up in the Kingdom of the Dead). The few enemies placed in a level as objects of their own
+rather than through a spawn point (in `worlds.bin`: some prowlers, a stalker and undead guards, one level each) stay
+as they are.
+
+Developer test: a file `DS2Fix_randomizertest` in the game folder turns the randomizer on for that session and checks
+the next swapped arena fight: the swapped enemies are Monsters on the fight's list of living enemies, and each one
+killed leaves that list (`RandomizerTest: RESULT ...` in `DS2Fix.log`; details in `src/randomizertest.h`).
 
 ## How the world map fix works
 
