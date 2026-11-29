@@ -965,6 +965,18 @@ inline constexpr PatchSpec kItemLoadRequest{
     "48 89 54 24 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 B8 48 81 EC 48 01 00 00 48 C7 45 38 FE FF FF FF "
     "41 8B D8 4C 8B F2 48 8B F1 45 33 E4",
     0, 0x66FFC4, 0};
+// EquippableItem::setShowState (0x140671F14) `(item, int state)`: 0 hidden, 1 shown (in hand), 2 stowed. Returns at
+// once when [item+0x36C] already is that state; otherwise stores it and, for items whose description can be stowed
+// (desc+0x3C0 bit 3), moves each StowInfo entry's RootNode (desc+0x330 array, count +0x338; entry +0x10 RootNode,
+// +0x18 ShowParent, +0x20 StowParent, +0x28 StowScale, all Name hashes) under the show or stow parent of the owner's
+// (Death's) visual node tree, found with the node lookup at +0x119 (0x1407D69CC (rootNode, uint64 nameHash) -> node or
+// null; a node's parent is at +0x18), then runs the show logic (updateShown). Not hooked.
+inline constexpr PatchSpec kItemSetShowState{
+    "appearance.setShowState",
+    "89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 58 48 C7 45 D8 FE FF FF FF 0F "
+    "29 74 24 40 8B FA 48 8B F1",
+    0, 0x671F14, 0};
+inline constexpr int kSetShowStateFindNodeCall = 0x119;
 
 // The player's onHitVictim event (0x140542600 area, script event raised on the attacker with the hit info; weapon
 // scripts get it through attachEventHandler): `mov rcx, r15; call getDescription` (0x14051E4D4: (object) -> its
@@ -997,5 +1009,5 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone,
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr,
-                                 kItemCreateVisual, kItemLoadRequest};
+                                 kItemCreateVisual, kItemLoadRequest, kItemSetShowState};
 }  // namespace patches

@@ -86,6 +86,12 @@ constexpr int kItemEquipped = 0x330;   // EquippableItem: Equipped (byte)
 constexpr int kItemModifiers = 0x338;  // Item: modifier array, count at +0x340
 constexpr int kItemLoadState = 0x370;  // EquippableItem: 0 not loaded, 1 streaming, 2 loaded, 3 waiting
 constexpr int kItemMergeState = 0x3C8; // EquippableItem: 0 not merged, 1 merged, 2 attached
+constexpr int kItemShowState = 0x36C;  // EquippableItem: 0 hidden, 1 in hand, 2 stowed
+constexpr int kDescStowInfo = 0x330;   // EquippableItemDesc: StowInfo array (count +0x338)
+constexpr int kStowRoot = 0x10, kStowShowParent = 0x18, kStowStowParent = 0x20;  // EquippableItemStowInfo Names
+constexpr int kNodeParent = 0x18;      // scene node: parent
+constexpr int kVisualRootNode = 0x20;  // visual: root scene node
+constexpr int kSlotVisual = 0x190;     // Actor: getVisual
 constexpr int kSlotCreateVisual = 0xC0, kSlotZone = 0xF0, kSlotLoad = 0x4C0, kSlotUnload = 0x4C8,
               kSlotIsLoaded = 0x4D0, kSlotName = 0x4F0;
 constexpr int kInvContainers = 0x18;   // Inventory: Container** (count at +0x20)
@@ -104,6 +110,8 @@ using VCall_t = void*(__fastcall*)(void*);
 using VZone_t = int(__fastcall*)(void*);
 using VBool_t = bool(__fastcall*)(void*);
 using VName_t = void*(__fastcall*)(void*, void*);
+using SetShowState_t = void(__fastcall*)(void*, int);
+using FindNode_t = void*(__fastcall*)(void* root, uint64_t name);
 
 SafetyHookInline g_createHook, g_requestHook;
 uintptr_t g_createVisual = 0;  // the hooked function's address (= the vtable entry of EquippableItem classes)
@@ -116,6 +124,8 @@ NameCtor_t g_nameCtor = nullptr;
 NameDtor_t g_nameDtor = nullptr;
 CStr_t g_cstr = nullptr;
 Localize_t g_localize = nullptr;
+SetShowState_t g_setShowState = nullptr;
+FindNode_t g_findNode = nullptr;
 bool g_ready = false;
 
 // ---- settings (any thread writes, game thread reads)
@@ -445,6 +455,48 @@ uint64_t WantedHash(int slot, uint64_t own) {
     return n ? *n : own;
 }
 
+// After DS2Fix re-loaded an item: the game's show logic merged / attached the new visual, but a weapon's StowInfo root
+// nodes come in under the mesh's own parent, and setShowState, which puts them under Death's hand or back helper,
+// returns at once while the show state is unchanged (the weapon stayed shown / stowed), so the weapon hung nowhere
+// visible (in the inventory and in the world, until the next draw / stow). Run it again: the stored state is made
+// different first so the call does its work for the same state. Armor has no StowInfo: only the no-op show logic runs.
+void RefreshShow(void* item, int slot) {
+    if (!g_setShowState) return;
+    int state = At<int>(item, kItemShowState);
+    if (state < 0 || state > 2) return;
+    *reinterpret_cast<int*>(static_cast<char*>(item) + kItemShowState) = -1;
+    g_setShowState(item, state);
+    if (al::IsWeaponSlot(slot))
+        logger::Info("Appearance: {}: show state {} applied again (weapon nodes under Death's {} helper)",
+                     al::kSlots[slot].label, state, state == 2 ? "back" : state == 1 ? "hand" : "hidden-state");
+}
+
+// How many of the item's StowInfo root nodes sit in Death's node tree under the parent its show state wants (weapons;
+// SEH, game thread).
+void CountPlaced(void* item, void* desc, int& total, int& placed) {
+    total = placed = 0;
+    if (!g_findNode) return;
+    __try {
+        int state = At<int>(item, kItemShowState);
+        void* container = At<void*>(item, kItemContainer);
+        void* owner = container ? At<void*>(container, kContainerOwner) : nullptr;
+        void* visual = owner ? VFunc<VCall_t>(owner, kSlotVisual)(owner) : nullptr;
+        void* root = visual ? At<void*>(visual, kVisualRootNode) : nullptr;
+        int n = At<int>(desc, kDescStowInfo + 8);
+        void** infos = n > 0 ? At<void**>(desc, kDescStowInfo) : nullptr;
+        for (int i = 0; i < n && i < 8 && infos && root; ++i) {
+            char* info = static_cast<char*>(infos[i]);
+            if (!info) continue;
+            ++total;
+            void* node = g_findNode(root, At<uint64_t>(info, kStowRoot));
+            void* parent = g_findNode(root, At<uint64_t>(info, state == 2 ? kStowStowParent : kStowShowParent));
+            if (node && parent && At<void*>(node, kNodeParent) == parent) ++placed;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        placed = -1;
+    }
+}
+
 void Reconcile(void* item, void* desc, int slot, double now, unsigned gen) {
     uint64_t own = At<uint64_t>(desc, kDescVisual);
     uint64_t want = WantedHash(slot, own);
@@ -467,6 +519,7 @@ void Reconcile(void* item, void* desc, int slot, double now, unsigned gen) {
         }
         if (state == 2 && vis) {
             r->pending = false;
+            RefreshShow(item, slot);
             int look = al::LookByVisual(slot, r->shown);
             logger::Info("Appearance: {}: re-loaded, shows {} (merge state {})", al::kSlots[slot].label,
                          r->shown == own ? "its own look" : LookLabel(look), At<int>(item, kItemMergeState));
@@ -652,6 +705,8 @@ bool Inspect(int slot, SlotState& out) {
         Record* r = FindRec(item);
         out.shownVisual = r && r->desc == desc && r->shown ? r->shown : out.ownVisual;
         out.pending = r && r->pending;
+        out.showState = At<int>(item, kItemShowState);
+        if (al::IsWeaponSlot(s)) CountPlaced(item, desc, out.stowNodes, out.stowNodesPlaced);
         out.ownLook = al::LookByVisual(s, out.ownVisual);
         out.shownLook = al::LookByVisual(s, out.shownVisual);
     });
@@ -693,6 +748,12 @@ void Install() {
         uintptr_t byName = call(create + patches::kCreateVisualByNameCall);
         g_assetLookup = reinterpret_cast<AssetLookup_t>(call(byName ? byName + patches::kVisualByNameLookupCall : 0));
     }
+    if (uintptr_t show = memory::Resolve(patches::kItemSetShowState)) {
+        g_setShowState = reinterpret_cast<SetShowState_t>(show);
+        g_findNode = reinterpret_cast<FindNode_t>(call(show + patches::kSetShowStateFindNodeCall));
+    }
+    if (!g_setShowState)
+        logger::Write("Appearance: setShowState not found; a re-loaded weapon may not be put back in hand / on the back");
     if (find) {
         g_getInventory = reinterpret_cast<HandleOut_t>(call(find + 7));
         g_nameCtor = reinterpret_cast<NameCtor_t>(call(find + 0x4A));

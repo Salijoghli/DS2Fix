@@ -1,16 +1,14 @@
 // Choosing armor and weapon looks in the inventory (the game's own catalog: the item grid with the item icons, per
 // slot category, next to the 3D Death).
 //
-// Accept on an armor piece or weapon opens the game's item popup (Equip / Drop / ... / Cancel). DS2Fix adds its rows
+// Accept on an armor piece or weapon opens the game's item popup (Equip / Drop / ... / Cancel). DS2Fix adds a row
 // there, before Cancel:
-//   "Preview look"   the highlighted item's look on Death now, in memory only: config::SetOverride for the slot +
-//                    appearance::Reload, so Death in the inventory changes at once (the game re-loads the piece).
-//   "Keep look"      (while a look is previewed for that slot) writes it to DS2Fix.ini ([Appearance], through the
-//                    settings registry, as the menus do).
-//   "Cancel preview" (same) drops the preview: the slot shows what the ini says again.
-//   "Default look"   (on the equipped item, when the slot has another look) sets the slot back to Default.
-// A preview that wasn't kept is dropped when the inventory closes. Weapons only offer looks of the class of the weapon
-// equipped in that slot (appearancelist::Fits). Mouse, keyboard and pad all work: it is the game's own popup.
+//   "Use this look"  on an item that isn't equipped: the equipped item of that slot takes this item's look, at once
+//                    (Death in the inventory changes) and saved to DS2Fix.ini ([Appearance], through the settings
+//                    registry, as the menus write it).
+//   "Default look"   on the equipped item, when its slot shows another look: back to the item's own look (saved).
+// Weapons only offer looks of the class of the weapon equipped in that slot (appearancelist::Fits). Mouse, keyboard
+// and pad all work: it is the game's own popup. (There is no separate preview: equipping an item already shows it.)
 //
 // How (CharacterMenu_Inventory, decompiled in D:\dev\re\as2): the Inventory component (SH_CLIK_Library
 // com.darksiders.components.Inventory) dispatches "showSelectionPopup"; the movie's handler
@@ -33,7 +31,6 @@
 #include "appearancelist.h"
 #include "config.h"
 #include "fixes/appearance.h"
-#include "fixes/framelimiter.h"
 #include "fixes/itemhelp.h"
 #include "gfx.h"
 #include "log.h"
@@ -46,14 +43,10 @@ using Value = gfx::Value;
 
 constexpr const char* kProvider = "_root.m_PageMC.m_ItemSelection.m_Inventory.m_SelectionPopupDataProvider";
 constexpr const char* kPopupVisible = "_root.m_PageMC.m_ItemSelection.m_Inventory.m_SelectionPopup._visible";
-constexpr const char* kIdPreview = "ds2fix_preview", *kIdKeep = "ds2fix_keep", *kIdCancel = "ds2fix_cancel",
-                      *kIdDefault = "ds2fix_default";
+constexpr const char* kIdUse = "ds2fix_use", *kIdDefault = "ds2fix_default";
 
 // The popup DS2Fix last added rows to (game thread).
 int g_popupSlot = -1, g_popupLook = -1;
-// The preview in place (game thread): slot, look; -1 = none.
-int g_previewSlot = -1, g_previewLook = -1;
-bool g_wasOpen = false;
 
 // ---- Scaleform object access (GFx 4.1 ObjectInterface slots, as itemhelp uses them; SetElement is the slot between
 // GetElement 0x60 and PushBack 0x78 in that layout)
@@ -179,29 +172,7 @@ const settings::Setting* SlotSetting(int slot) {
     return nullptr;
 }
 
-void EndPreview(const char* why) {
-    if (g_previewSlot < 0) return;
-    config::ClearOverride(L"Appearance", al::kSlots[g_previewSlot].key);
-    appearance::Reload();
-    logger::Info("AppearanceMenu: {} preview of {} {}", al::kSlots[g_previewSlot].label,
-                 Narrow(al::kLooks[g_previewLook].label), why);
-    g_previewSlot = g_previewLook = -1;
-}
-
-void SetPreview(int slot, int look) {
-    if (g_previewSlot >= 0 && g_previewSlot != slot) EndPreview("dropped (another slot previewed)");
-    g_previewSlot = slot;
-    g_previewLook = look;
-    config::SetOverride(L"Appearance", al::kSlots[slot].key, al::kLooks[look].label);  // memory only
-    appearance::Reload();
-    logger::Info("AppearanceMenu: previewing {} on {}", Narrow(al::kLooks[look].label), al::kSlots[slot].label);
-}
-
 void Store(int slot, const wchar_t* label) {
-    if (g_previewSlot == slot) {
-        config::ClearOverride(L"Appearance", al::kSlots[slot].key);
-        g_previewSlot = g_previewLook = -1;
-    }
     if (const settings::Setting* s = SlotSetting(slot)) {
         settings::Value v;
         v.text = label;
@@ -220,14 +191,10 @@ void OnPopupBuilt(void* root) {
     if (al::IsWeaponSlot(slot) && !al::Fits(own, slot, appearance::EquippedLook(slot))) return;  // another class
     bool equipped = own == appearance::EquippedLook(slot);
     int wanted = appearance::Wanted(slot);
-    Row rows[3];
+    Row rows[1];
     int n = 0;
-    if (g_previewSlot == slot) {
-        rows[n++] = {"Keep look", kIdKeep};
-        rows[n++] = {"Cancel preview", kIdCancel};
-    }
-    if (!equipped && g_previewLook != own) rows[n++] = {"Preview look", kIdPreview};
-    if (equipped && wanted >= 0 && wanted != own && g_previewSlot != slot) rows[n++] = {"Default look", kIdDefault};
+    if (!equipped && wanted != own) rows[n++] = {"Use this look", kIdUse};
+    if (equipped && wanted >= 0 && wanted != own) rows[n++] = {"Default look", kIdDefault};
     if (n == 0) return;
     g_popupSlot = slot;
     g_popupLook = own;
@@ -252,30 +219,14 @@ bool OnExternal(void* root, const char* method, Value* args, unsigned n) {
         if (!id || std::strncmp(id, "ds2fix_", 7) != 0) return false;
         int slot = g_popupSlot, look = g_popupLook;
         if (slot < 0) return true;
-        if (std::strcmp(id, kIdPreview) == 0 && look >= 0) SetPreview(slot, look);
-        else if (std::strcmp(id, kIdKeep) == 0 && g_previewSlot == slot) Store(slot, al::kLooks[g_previewLook].label);
-        else if (std::strcmp(id, kIdCancel) == 0) EndPreview("cancelled");
+        if (std::strcmp(id, kIdUse) == 0 && look >= 0) Store(slot, al::kLooks[look].label);
         else if (std::strcmp(id, kIdDefault) == 0) Store(slot, al::kDefault);
         return true;  // ours: the game never sees it
     }
     return false;
 }
 
-void OnTick() {
-    bool open = itemhelp::InventoryOpen();
-    if (g_wasOpen && !open) EndPreview("dropped (inventory closed without Keep look)");
-    g_wasOpen = open;
-}
 }  // namespace
-
-bool PreviewFor(int slot, int look) {
-    if (slot < 0 || slot >= al::kSlotCount || look < 0 || look >= al::kLookCount || !al::kLooks[look].visual[slot])
-        return false;
-    SetPreview(slot, look);
-    return true;
-}
-void CancelPreview() { EndPreview("cancelled"); }
-int PreviewSlot() { return g_previewSlot; }
 
 void Install() {
     if (!gfx::Install() || !gfx::InstallExternal()) {
@@ -283,7 +234,6 @@ void Install() {
         return;
     }
     gfx::AddExternalFilter(OnExternal);
-    framelimiter::AddTickListener(OnTick);
-    logger::Write("AppearanceMenu: installed (Preview / Keep / Default look in the inventory's item popup)");
+    logger::Write("AppearanceMenu: installed (Use this look / Default look in the inventory's item popup)");
 }
 }  // namespace fixes::appearancemenu

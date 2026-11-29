@@ -12,7 +12,6 @@
 #include "appearancelist.h"
 #include "config.h"
 #include "fixes/appearance.h"
-#include "fixes/appearancemenu.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "log.h"
@@ -119,12 +118,7 @@ void Go(Step s, double now) {
 }
 
 // The ini's own value for the slot counts again (the test's override dropped).
-// Armor round: through the inventory popup's preview (appearancemenu), weapon round: a plain override.
 void DropOverride() {
-    if (g_round == 0) {
-        fixes::appearancemenu::CancelPreview();
-        return;
-    }
     config::ClearOverride(L"Appearance", al::kSlots[g_slot].key);
     ap::Reload();
 }
@@ -135,6 +129,17 @@ void CheckSamePiece(const ap::SlotState& now, const char* when) {
     Check(now.desc == g_before.desc, std::string(when) + ": its description is the same");
     Check(now.modifiers == g_before.modifiers && now.modifierCount == g_before.modifierCount,
           std::string(when) + ": its modifiers (stats) are the same");
+}
+
+// Weapons: the new visual's StowInfo root nodes hang under Death's hand / back helper for the show state (the bug
+// where a re-loaded weapon vanished: they stayed under the mesh's own parent).
+void CheckPlaced(const ap::SlotState& s, const char* when) {
+    if (!al::IsWeaponSlot(g_slot)) return;
+    logger::Info("AppearanceTest: {}: show state {}, stow nodes {} of {} under the helper the state wants", when,
+                 s.showState, s.stowNodesPlaced, s.stowNodes);
+    if (s.stowNodes == 0) return;  // no StowInfo (the secondaries): nothing to place
+    Check(s.stowNodesPlaced == s.stowNodes,
+          std::string(when) + ": the weapon's nodes are in Death's hand / back helpers (attached and visible)");
 }
 
 void CheckAttrs(const int (&now)[kAttrCount], const char* when) {
@@ -215,15 +220,12 @@ void OnTick() {
         case Step::Shot1:
             if (now - g_t < kShotWait) return;
             if (g_haveAttrs) g_haveAttrs = ReadAttrs(g_attrB);  // second snapshot: ids that change by themselves
-            if (g_round == 0) {  // the inventory popup's "Preview look" path (in memory only)
-                fixes::appearancemenu::PreviewFor(g_slot, g_look);
-            } else {
+            {
                 std::wstring label = al::kLooks[g_look].label;
                 config::SetOverride(L"Appearance", al::kSlots[g_slot].key, label);  // memory only, never written
                 ap::Reload();
             }
-            logger::Info("AppearanceTest: override set (in memory{}): {} = {}", g_round == 0 ? ", as the inventory preview" : "",
-                         al::kSlots[g_slot].label, LookName(g_look));
+            logger::Info("AppearanceTest: override set (in memory): {} = {}", al::kSlots[g_slot].label, LookName(g_look));
             Go(Step::WaitApplied, now);
             return;
         case Step::WaitApplied: {
@@ -237,6 +239,7 @@ void OnTick() {
             if (have) {
                 CheckSamePiece(s, "after");
                 Check(s.visual != g_before.visual, "after: the piece has a new visual object");
+                CheckPlaced(s, "after");
                 Check(s.ownVisual == g_before.ownVisual, "after: the description's own Visual name is back in place");
                 void* asset = ap::AssetFor(s.item, s.shownVisual);
                 void* ownAsset = ap::AssetFor(s.item, s.ownVisual);
@@ -265,6 +268,7 @@ void OnTick() {
             if (!back && now - g_t < kApplyTimeout) return;
             if (have) LogState("restored", s);
             Check(back, "restored: the piece shows the look it had before");
+            if (have) CheckPlaced(s, "restored");
             if (have) CheckSamePiece(s, "restored");
             int attrs[kAttrCount];
             if (g_haveAttrs && ReadAttrs(attrs)) CheckAttrs(attrs, "restored");

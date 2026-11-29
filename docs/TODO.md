@@ -5,11 +5,11 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 
 ## In progress
 - [ ] Appearance: a visual catalog instead of text rows (user feedback 2026-11-29: item icons, Death shown while
-  choosing, every slot reachable). Step 1 on work/skins: Preview look / Keep look / Cancel preview / Default look
-  rows in the inventory's item popup (the game's icon grid per slot category, the inventory's 3D Death shows the
-  preview at once; owned items only). Still open: a catalog of every look (AnyLook) with icons, and an
-  "Appearance..." entry in Mod Settings that opens it. In-game check: DS2Fix_appearancetest (its armor round runs
-  the popup's preview code); the popup rows themselves need a look in the inventory.
+  choosing, every slot reachable). On work/skins: "Use this look" / "Default look" rows in the inventory's item
+  popup (the game's icon grid per slot category; the inventory's 3D Death shows the look at once; owned items only;
+  no preview step, per the user: equipping already shows an item). Still open: a catalog of every look (AnyLook) with icons, and an
+  "Appearance..." entry in Mod Settings that opens it. In-game check: DS2Fix_appearancetest (its weapon round also
+  checks the weapon hangs in Death's hand / back helpers after the re-load); the popup rows need a look in the inventory.
 - [ ] Possessed weapon sacrifice: feeding a weapon that has a special ability (e.g. Midas Touch, Lich Lightning) gives
   a small chance that the possessed weapon gains that ability. Kept small on purpose so weapons don't get
   overpowered. Cap: the game's own limit of 4 special abilities per weapon (confirmed by the user from play).
