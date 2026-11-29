@@ -29,7 +29,7 @@ namespace ct = fixes::cheats::test;
 // GameplayCommandId values (table at 0x1402685F8).
 constexpr int kCmdBlock = 0x06, kCmdMount = 0x1D;
 
-bool g_runHorse = true;
+bool g_runHorse = true, g_runGun = true;
 int g_dashKey = 0;  // 0 = the key bound to GAMEPLAY_BLOCK
 
 // ---- input
@@ -73,6 +73,7 @@ enum class Step {
     WaitGameplay,
     Mount, WaitMounted, Settle,
     HorseControl, HorseRefill, HorseDashes, HorseHold, HorseCheck,
+    GunStart, GunControl, GunShots, GunCheck,
     Dismount, WaitDismount, Done
 };
 Step g_step = Step::WaitGameplay;
@@ -87,6 +88,10 @@ ct::HorseDash g_h0{};  // hook counters at the start of the current phase
 int g_controlBefore = -1, g_controlAfter = -1, g_controlTaken = 0;
 int g_cheatStart = -1;
 
+// Gun part.
+ct::GunShots g_g0{};
+int g_gunControlBefore = -1, g_gunControlAfter = -1, g_gunCheatStart = -1;
+
 void Go(Step s, double now) {
     g_step = s;
     g_t = now;
@@ -97,7 +102,14 @@ void Result(const char* part, const char* verdict, const char* why) {
     logger::Info("CheatTest: {} RESULT {} {}", part, verdict, why);
 }
 
-Step AfterHorse() { return Step::Dismount; }
+Step AfterHorse() { return g_runGun ? Step::GunStart : Step::Dismount; }
+
+// Riding couldn't start: every part that needs Despair is skipped.
+void SkipRiding(const char* why, double now) {
+    if (g_runHorse) Result("horse", "SKIP", why);
+    if (g_runGun) Result("gun", "SKIP", why);
+    Go(Step::Dismount, now);
+}
 
 void OnTick() {
     if (g_step == Step::Done) return;
@@ -115,16 +127,9 @@ void OnTick() {
             if (!g_dashKey) g_dashKey = fixes::keybinds::BoundKey(kCmdBlock);
             logger::Info("CheatTest: in gameplay; keys (VK): mount {:#x}, dash {:#x}; riding {}", g_mountKey, g_dashKey,
                          riding ? 1 : 0);
-            if (!g_runHorse) return Go(AfterHorse(), now);
-            if (!ct::Horse().installed) {
-                Result("horse", "FAIL", "horse stamina hooks not installed");
-                return Go(AfterHorse(), now);
-            }
+            if (!g_runHorse && !g_runGun) return Go(Step::Dismount, now);
             if (riding) return Go(Step::Settle, now);
-            if (!g_mountKey || !g_dashKey) {
-                Result("horse", "SKIP", "no key bound to Mount or to the dash (GAMEPLAY_BLOCK)");
-                return Go(AfterHorse(), now);
-            }
+            if (!g_mountKey) return SkipRiding("no key bound to Mount", now);
             Press(g_mountKey, 0.1, now);
             g_mounted = true;
             return Go(Step::WaitMounted, now);
@@ -132,14 +137,19 @@ void OnTick() {
             if (riding) return Go(Step::Settle, now);
             if (now - g_t > 10.0) {
                 g_mounted = false;
-                Result("horse", "SKIP", "Despair did not come (summon not allowed here? needs outdoors, no fight)");
-                return Go(AfterHorse(), now);
+                return SkipRiding("Despair did not come (summon not allowed here? needs outdoors, no fight)", now);
             }
             return;
         case Step::Settle:  // mount animation
             if (now - g_t < 3.0) return;
-            if (!riding) {
-                Result("horse", "SKIP", "not riding any more");
+            if (!riding) return SkipRiding("not riding any more", now);
+            if (!g_runHorse) return Go(AfterHorse(), now);
+            if (!ct::Horse().installed) {
+                Result("horse", "FAIL", "horse stamina hooks not installed");
+                return Go(AfterHorse(), now);
+            }
+            if (!g_dashKey) {
+                Result("horse", "SKIP", "no key bound to the dash (GAMEPLAY_BLOCK); set dashkey=0x.. in the flag file");
                 return Go(AfterHorse(), now);
             }
             ct::ForceHorseStamina(false);
@@ -201,6 +211,60 @@ void OnTick() {
             Result("horse", pass ? "PASS" : "FAIL", why);
             return Go(AfterHorse(), now);
         }
+        case Step::GunStart:  // on Despair the active gear is Redemption; middle click fires it (as in horsetest)
+            if (now - g_t < 1.0) return;
+            if (!riding) {
+                Result("gun", "SKIP", "not riding (Redemption is fired from Despair in this test)");
+                return Go(Step::Dismount, now);
+            }
+            if (!ct::Gun().installed) {
+                Result("gun", "FAIL", "unlimited ammo hooks not installed");
+                return Go(Step::Dismount, now);
+            }
+            ct::ForceUnlimitedAmmo(false);
+            g_g0 = ct::Gun();
+            Press(VK_MBUTTON, 0.08, now);
+            return Go(Step::GunControl, now);
+        case Step::GunControl: {  // one shot with the cheat off (the ini value still applies)
+            if (now - g_t < 1.2) return;
+            ct::GunShots g = ct::Gun();
+            if (g.shots <= g_g0.shots) {
+                Result("gun", "FAIL", "no shot seen after a middle click (is Redemption the active gear? ammo left?)");
+                return Go(Step::Dismount, now);
+            }
+            g_gunControlBefore = g.ammoBefore;
+            g_gunControlAfter = ct::GunAmmo(g.gun);
+            logger::Info("CheatTest: gun control shot (cheat off{}): ammo {} -> {}", g.kept > g_g0.kept ? ", but on in the ini" : "",
+                         g_gunControlBefore, g_gunControlAfter);
+            ct::ForceUnlimitedAmmo(true);
+            g_g0 = ct::Gun();
+            g_gunCheatStart = ct::GunAmmo(g.gun);
+            return Go(Step::GunShots, now);
+        }
+        case Step::GunShots:  // 0.7 s apart: above the gun's 0.333 s cooldown
+            if (g_i > 0 && now - g_t < 0.7) return;
+            if (g_i == 5) return Go(Step::GunCheck, now);
+            Press(VK_MBUTTON, 0.08, now);
+            ++g_i;
+            g_t = now;
+            return;
+        case Step::GunCheck: {
+            if (now - g_t < 1.0) return;
+            ct::GunShots g = ct::Gun();
+            int shots = g.shots - g_g0.shots, kept = g.kept - g_g0.kept, ammo = ct::GunAmmo(g.gun);
+            int heat = g.heatAdds - g_g0.heatAdds, heatKept = g.heatKept - g_g0.heatKept;
+            ct::ForceUnlimitedAmmo(false);
+            bool pass = shots >= 3 && kept == shots && heatKept == heat && ammo >= g_gunCheatStart && ammo > 0;
+            char why[300];
+            std::snprintf(why, sizeof why,
+                          "control shot ammo %d -> %d (%s); cheat on: %d shots, %d kept full, ammo %d -> %d, overheat "
+                          "added by %d shots, %d kept at none",
+                          g_gunControlBefore, g_gunControlAfter,
+                          g_gunControlAfter < g_gunControlBefore ? "went down, as without the cheat" : "UNEXPECTED", shots,
+                          kept, g_gunCheatStart, ammo, heat, heatKept);
+            Result("gun", pass ? "PASS" : "FAIL", why);
+            return Go(Step::Dismount, now);
+        }
         case Step::Dismount:
             if (!g_mounted || !riding) {
                 g_step = Step::Done;
@@ -231,10 +295,13 @@ void Install(const std::wstring& gameDir) {
     }
     DeleteFileW(flag.c_str());
     // Part names in the flag file pick the parts; none named = all of them.
-    bool any = std::strstr(buf, "horse");
-    if (any) g_runHorse = std::strstr(buf, "horse") != nullptr;
+    bool any = std::strstr(buf, "horse") || std::strstr(buf, "gun");
+    if (any) {
+        g_runHorse = std::strstr(buf, "horse") != nullptr;
+        g_runGun = std::strstr(buf, "gun") != nullptr;
+    }
     if (const char* s = std::strstr(buf, "dashkey=")) g_dashKey = static_cast<int>(std::strtol(s + 8, nullptr, 0));
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("CheatTest: probe on (parts: horse {})", g_runHorse ? "yes" : "no");
+    logger::Info("CheatTest: probe on (parts: horse {}, gun {})", g_runHorse ? "yes" : "no", g_runGun ? "yes" : "no");
 }
 }  // namespace cheattest
