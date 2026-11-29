@@ -164,21 +164,30 @@ std::vector<Setting> Build() {
             return fixes::appearance::ChoiceAvailable(st.key, choice);
         };
         const char* (*status[al::kSlotCount])() = {fixes::appearance::StatusShoulders, fixes::appearance::StatusChest,
-                                                   fixes::appearance::StatusGloves, fixes::appearance::StatusBoots};
+                                                   fixes::appearance::StatusGloves,    fixes::appearance::StatusBoots,
+                                                   fixes::appearance::StatusPrimary,   fixes::appearance::StatusSecondary};
         constexpr const char* kApp = "Interface/Appearance";
         for (int slot = 0; slot < al::kSlotCount; ++slot) {
-            Setting x{kApp, L"Appearance", al::kSlots[slot].key, al::kSlots[slot].label,
-                      "The look Death shows for this armor slot. Default = the equipped piece's own look. Another look "
+            const char* help =
+                al::IsWeaponSlot(slot)
+                    ? "The look Death's weapon in this slot shows (held and stowed). Default = the weapon's own look. "
+                      "Another look only changes the model: the equipped weapon, its stats and its name stay. Only "
+                      "weapons of the same kind are listed (scythes; hammers, axes, glaives, ... for the secondary), "
+                      "only ones you have (equipped or in the inventory) unless \"Offer every look\" is on. A look "
+                      "of another kind than the weapon you hold is not used."
+                    : "The look Death shows for this armor slot. Default = the equipped piece's own look. Another look "
                       "only changes the mesh: the equipped piece, its stats and its name stay. Lists the armor you have "
-                      "(equipped or in the inventory) unless \"Offer every armor\" is on.",
+                      "(equipped or in the inventory) unless \"Offer every look\" is on.";
+            Setting x{kApp, L"Appearance", al::kSlots[slot].key, al::kSlots[slot].label, help,
                       K::Choice, 0, 0, 0, nullptr, al::kDefault, looks[slot], false, fixes::appearance::Reload};
             x.status = status[slot];
             x.choiceAvailable = offered;
             add(x);
         }
-        add({kApp, L"Appearance", L"AnyArmor", "Offer every armor",
-             "Off = the lists above offer only looks of armor you have (equipped or in the inventory). On = every "
-             "armor set in the game, including ones you haven't found.",
+        add({kApp, L"Appearance", L"AnyLook", "Offer every look",
+             "Off = the lists above offer only looks of items you have (equipped or in the inventory). On = every "
+             "armor set and weapon in the game, including ones you haven't found (weapons still only of the kind "
+             "you hold).",
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});
     }
 
@@ -434,6 +443,8 @@ std::vector<Setting> Build() {
         {L"Menu", L"Key", "Menu key"},
         {L"PostFX", L"AmbientOcclusion", "Ambient occlusion"},
         {L"Appearance", L"Shoulders", "Shoulder"},
+        {L"Appearance", L"Primary", "Primary"},
+        {L"Appearance", L"Secondary", "Secondary"},
         {L"Movement", L"SmoothKeyboard", "Smooth WASD movement"},
         {L"Movement", L"TurnSpeed", "Turn speed"},
         {L"Inventory", L"SlotsPerCategory", "Slots per category"},
