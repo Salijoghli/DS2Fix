@@ -2,6 +2,13 @@
 // registry (settings.cpp). Opened with [Menu] Key (default F2), or by the pause menu's "Mod Settings" entry when that
 // menu has no Options row to open the native page with (menu/native.cpp). Closed with the key again, Esc, B on a
 // controller or the window's X. While open it draws its own cursor and the game's input is blocked (input.cpp).
+// The Windows cursor: the game's window class has no cursor and the game answers WM_SETCURSOR without setting one, so
+// the shape it set at startup (the arrow) stays until someone sets another on its window thread. ImGui's Win32 backend
+// hides the Windows cursor with SetCursor(NULL) while it draws its own (in NewFrame and on WM_SETCURSOR) and never
+// sets it back, so after the menu had been open once the game's menus had no cursor shape: the pointer was invisible
+// although the game showed it. The backend is told to leave the cursor alone (NoMouseCursorChange) and the menu does
+// it: no shape while open, the arrow again when it closes and on every WM_SETCURSOR while it is closed (what the
+// game's startup arrow is meant to give; whether it shows stays the game's ShowCursor count).
 // Changes are written to DS2Fix.ini immediately and applied live where possible.
 
 #include "menu/menu.h"
@@ -44,6 +51,7 @@ bool g_padBWasDown = false;
 bool g_holdBlock = false;
 std::atomic<bool> g_eatEscRelease{false};
 ULONGLONG g_closedAt = 0;
+UINT g_cursorMsg = 0;  // registered message: the window thread sets the Windows cursor (wParam 1 = menu open: none)
 
 // Cached values for the open menu, one per setting (read and written through the registry, as the native Mod
 // Settings page does).
@@ -255,7 +263,17 @@ void DrawMenu() {
     if (!open) g_open = false;
 }
 
+void SetWindowsCursor(bool menuOpen) { SetCursor(menuOpen ? nullptr : LoadCursorW(nullptr, IDC_ARROW)); }
+
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (g_cursorMsg && msg == g_cursorMsg) {
+        SetWindowsCursor(wp != 0 && g_open);
+        return 0;
+    }
+    if (msg == WM_SETCURSOR && LOWORD(lp) == HTCLIENT) {
+        SetWindowsCursor(g_initialized && g_open);
+        return TRUE;  // as the game does (it sets no shape)
+    }
     if (g_initialized && g_open) {
         // Mouse comes from raw input (see FeedMouse); only keyboard/char/focus messages go to ImGui.
         bool mouseMsg = msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST;
@@ -264,7 +282,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // WM_INPUT is not swallowed: the game must still call GetRawInputData, where input.cpp takes the mouse
         // for the menu and blanks the event.
         if ((msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) || (msg >= WM_KEYFIRST && msg <= WM_KEYLAST)) return 0;
-        if (msg == WM_SETCURSOR) return TRUE;
+        if (msg == WM_SETCURSOR) return TRUE;  // resize borders etc.: no shape change while open
     }
     return CallWindowProcW(g_origWndProc, hwnd, msg, wp, lp);
 }
@@ -318,6 +336,8 @@ void SetOpen(bool open) {
         g_centerMouse = true;
     }
     g_binding = -1;
+    // The window thread sets the Windows cursor now (this is the render thread), not only at the next mouse move.
+    if (g_window && g_cursorMsg) PostMessageW(g_window, g_cursorMsg, open ? 1 : 0, 0);
     logger::Write(open ? "Menu: opened" : "Menu: closed");
 }
 
@@ -329,9 +349,11 @@ void OnDeviceCreated(IDirect3DDevice9* device, HWND__* window) {
     auto& io = ImGui::GetIO();
     io.IniFilename = nullptr;  // don't write imgui.ini into the game folder
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;  // the Windows cursor is ours to set (see the top)
     ImGui::StyleColorsDark();
     ImGui_ImplWin32_Init(g_window);
     ImGui_ImplDX9_Init(device);
+    g_cursorMsg = RegisterWindowMessageW(L"DS2Fix.MenuCursor");
     g_origWndProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(g_window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&WndProc)));
     g_initialized = true;
     logger::Info("Menu: ready, key {}", Narrow(config::KeyName(g_menuKey)));
