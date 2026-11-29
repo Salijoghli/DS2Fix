@@ -325,6 +325,7 @@ constexpr double kGap = 4;     // px between the rows and the explanation
 constexpr double kMargin = 6;  // px kept free above the panel's bottom edge
 
 std::atomic<DWORD> g_gameThread{0};
+void* g_highlighted = nullptr;  // item of the last details build in the inventory (game thread)
 void* g_invRoot = nullptr;  // inventory movie root, found by probing drawn movies; reset on every window switch
 long g_lastWheel = 0;
 // Possessed weapon upgrade: the list of items to sacrifice is open (feed interface, _root.m_FeedableInventory) and
@@ -765,7 +766,10 @@ bool SafeDropForeignRows(const void* item, Value* arr, void* movie) {
 void __fastcall DetailsDetour(void* owner, void* item, Value* out, void* movie, bool a, bool b) {
     g_detailsHook.call<void>(owner, item, out, movie, a, b);
     if (!item || !out || !movie) return;
-    if (InventoryOpen()) SafeNotePanelItem(item);  // the panel text follows every highlight change
+    if (InventoryOpen()) {
+        g_highlighted = item;
+        SafeNotePanelItem(item);  // the panel text follows every highlight change
+    }
     sacrifice::OnItemDetails(item);                 // sacrifice candidate rows: the carry-over note
     static bool logged = false;
     if (!SafeDropForeignRows(item, out, movie) && !logged) {
@@ -840,6 +844,9 @@ void __fastcall EntryDetour(void* item, Value* out, void* movie) {
 }  // namespace
 
 bool FeedListOpen() { return g_feedList && InventoryOpen(); }
+
+void* InventoryRoot() { return InventoryOpen() ? g_invRoot : nullptr; }
+void* HighlightedItem() { return InventoryOpen() ? g_highlighted : nullptr; }
 
 int WindowSerial() { return g_windowSerial; }
 
