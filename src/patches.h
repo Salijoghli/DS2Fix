@@ -233,6 +233,30 @@ inline constexpr PatchSpec kCamAutoCenterRotate{
 inline constexpr PatchSpec kCamAutoCenterWallClimb{
     "camera.autoCenterWallClimb",
     "44 88 A3 30 01 00 00 80 BB 30 01 00 00 00 0F 84 7F 03 00 00 F3 0F 10 83 24 01 00 00", 7, 0x1E334E, 0};
+// Camera height during aerial attacks. PlatformCameraState keeps a look-at point (+0x150) whose height is stepped
+// once per frame by its vtbl[0x108] (0x14017C434, (state, float dt)) from the focus point (+0x140 = focus actor
+// position + FocusActorHeightOffset; +0x130 / +0x160 = last frame's focus / look-at). Two branches there:
+//  - spring: SmoothCD of the look-at height toward the focus height (LookatHeightAdjustSmoothTime, desc +0x58,
+//    velocity in state +0x1C8), taken while the state's grounded flag (+0x1D4) is set or the desc flag
+//    ForceLookatHeightAdjust (desc +0x80 bit 2, on by default) is;
+//  - air (0x14017C949): the look-at height stays until the focus rises CameraAirTiltUpOffset (desc +0x50, default
+//    95) above it or drops CameraAirTiltDownOffset (+0x54, default 10) below it, then follows by the focus's own
+//    per-frame change. Move states carry their own camera descs (scripts.obsp): fall states set
+//    ForceLookatHeightAdjust 0 ("Dark - Fall", "Melee - Air Combo 4 - Fall"), "Jump - Double" tunes the air margin,
+//    while the aerial attack states (CharMoveStateDesc AirAttack, +0xD0 bit 11; "Ranged - Air Combo 1", "Heavy - Air
+//    Slam - Start") only shorten LookatHeightAdjustSmoothTime (0.3) and keep the spring: the camera rides along.
+// kCamAerialUpdate: in PlatformCameraState::Update (0x140179EB8; rcx state, rdx focus character, r8 out matrix,
+// xmm3 dt), right before that vtbl[0x108] call: rdi = state, rsi = character (its current move state at +0x3B0,
+// whose desc is at +0x10; the update reads both itself). Mid hook.
+// kCamAerialHold: in 0x14017C434 right after the smooth time is fetched, before the branch choice (`mov cl,
+// [rbx+0x1DA]`, rbx = state). Skipping to the air branch from here is safe: edi = -1, r13d = 1, xmm7 (the -1
+// override sentinel) and xmm8-10 (the up axis) are already set and cl isn't used there. Mid hook + skip.
+inline constexpr PatchSpec kCamAerialUpdate{
+    "camera.aerialUpdate", "48 8B 07 F3 0F 10 8D C8 01 00 00 48 8B CF FF 90 08 01 00 00 4C 8D 85 C8 01 00 00", 0,
+    0x17A53E, 0};
+inline constexpr PatchSpec kCamAerialHold{
+    "camera.aerialHold", "8A 8B DA 01 00 00 84 C9 74 08 F3 0F 10 35 ?? ?? ?? ?? 45 84 FF 75 13", 0, 0x17C6E1,
+    0x268};
 
 // HUD: Hud::Update(Hud*, float dt), once per frame on the game thread before the HUD movie advances. Inline hook.
 inline constexpr PatchSpec kHudUpdate{
@@ -632,7 +656,8 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kAttachObjectCamClassRef, kAnimCamClassRef,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,
-                                 kCamAutoCenterFollow, kCamAutoCenterRotate, kCamAutoCenterWallClimb, kHudUpdate, kUiManagerRef,
+                                 kCamAutoCenterFollow, kCamAutoCenterRotate, kCamAutoCenterWallClimb, kCamAerialUpdate, kCamAerialHold,
+                                 kHudUpdate, kUiManagerRef,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding,
