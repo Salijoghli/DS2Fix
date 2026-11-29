@@ -125,6 +125,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_foundry.cpp
         tests/test_arena.cpp
         tests/test_cutsceneskip.cpp
+        tests/test_randomizer.cpp
         tests/test_keycombos.cpp
         tests/test_smoothmove.cpp
         tests/test_sacrifice.cpp
