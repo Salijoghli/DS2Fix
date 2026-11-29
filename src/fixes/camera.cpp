@@ -52,6 +52,10 @@
 //           it (a fall, however far). After the hold the game's spring eases it back (its velocity is zeroed while
 //           held, so no kick). Other camera states (wall climb, Deathgrip, aim, rails, cinematics) never run this
 //           step.
+// Editor   The live camera editor (menu/cameditor.cpp) sets the values without the ini (SetLive, fov::SetScaleLive),
+//          turns the rendered view around Death in GetCameraMatrix (SetOrbit: around the platform camera's focus point,
+//          state +0x140, after the height / side offset; render copy only, so the camera itself never moves) and reads
+//          back what the matrix hook applied (Probe).
 //
 // All hooks are installed always and pass through at the defaults, so the menu can change everything live.
 
@@ -64,6 +68,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 
 #include <safetyhook.hpp>
 
@@ -81,6 +86,8 @@ namespace fixes::camera {
 namespace {
 constexpr const wchar_t* kSection = L"Camera";
 constexpr float kOffsetRate = 6.0f;  // 1/s, easing of the height / side offset
+// Ranges (the ini and the menus use the same ones; aim strength and shake in percent there).
+constexpr float kMinDistance = 0.6f, kMaxDistance = 2.0f, kMinHeight = -40.0f, kMaxHeight = 80.0f, kMaxSide = 60.0f;
 
 // Settings (written by the menu thread, read by game hooks).
 std::atomic<float> g_distance{1.0f}, g_height{0.0f}, g_side{0.0f}, g_aimStrength{1.0f}, g_shake{1.0f};
@@ -128,6 +135,17 @@ std::atomic<bool> g_logDist{false}, g_logWallDist{false}, g_logOffset{false}, g_
 // The game's Options object (CameraAutoCenter at +0x39), seen in the on-foot auto-centering checks.
 std::atomic<uintptr_t> g_options{0};
 
+// ---- Camera editor (menu/cameditor.cpp): orbit preview and readback
+std::atomic<bool> g_orbitOn{false};
+std::atomic<float> g_orbitYaw{0.0f}, g_orbitPitch{0.0f};
+std::atomic<float> g_focus[3] = {NAN, NAN, NAN};  // platform camera focus point (state +0x140), last update
+std::atomic<float> g_maxApplied{NAN};              // on-foot max distance DS2Fix returned last
+std::atomic<unsigned> g_platformUpdates{0};
+std::atomic<bool> g_gameplayActive{false};  // the last camera matrix was the gameplay camera's
+std::atomic<bool> g_probeOn{false};
+std::mutex g_probeMutex;
+EditorProbe g_probe;
+
 template <class T>
 T Read(uintptr_t p) {
     return *reinterpret_cast<const T*>(p);
@@ -162,7 +180,11 @@ float __fastcall MaxDistDetour(uintptr_t state) {
     if (uintptr_t desc = Read<uintptr_t>(state + 0x40)) g_platHeight = Read<float>(desc + 0x74);
     if (uintptr_t cam = Read<uintptr_t>(state + 0x38)) g_platFov = Read<float>(cam + 0x6C);
     g_platMaxGame = f;
+    const float* focus = reinterpret_cast<const float*>(state + 0x140);  // this frame's or last frame's focus point
+    for (int i = 0; i < 3; ++i) g_focus[i].store(focus[i], std::memory_order_relaxed);
+    g_platformUpdates.fetch_add(1, std::memory_order_relaxed);
     float k = g_distance.load(std::memory_order_relaxed);
+    g_maxApplied.store(f * k, std::memory_order_relaxed);
     if (k == 1.0f) return f;
     if (!g_logDist.exchange(true)) logger::Info("Camera: distance x{:.2f} applied (game {:.0f} -> {:.0f})", k, f, f * k);
     return f * k;
@@ -340,31 +362,18 @@ bool RailCamera(uintptr_t world) {
 }
 
 // ---- Height / side offset
-float* __fastcall MatrixDetour(uintptr_t world, float* out) {
-    float* m = g_matrixHook.call<float*>(world, out);
-    g_world.store(world, std::memory_order_relaxed);
-    if (world) SampleScripted(world);
-    bool rail = false;
-    if (m && world) {
-        uintptr_t cam = Read<uintptr_t>(world + 0x1D8);
-        if (cam && cam == g_gameplayCam.load(std::memory_order_relaxed)) {
-            NoteView(m);
-            g_lastCamZ.store(m[14], std::memory_order_relaxed);  // the game's own camera height (aerial check)
-            rail = RailCamera(world);  // every frame, so the state log works at any offset
-        }
-    }
-    if (m && g_testView.load(std::memory_order_relaxed)) TurnView(m);
+// `cam` is the active camera (world +0x1D8), `rail` its state is a rail camera.
+void ApplyOffset(uintptr_t world, uintptr_t cam, float* m, bool rail) {
     float h = g_height.load(std::memory_order_relaxed), sd = g_side.load(std::memory_order_relaxed);
     if (h == 0.0f && sd == 0.0f && g_curHeight == 0.0f && g_curSide == 0.0f) {
         g_offsetTimer.Reset();
-        return m;
+        return;
     }
-    uintptr_t cam = world ? Read<uintptr_t>(world + 0x1D8) : 0;
     bool gameplay = cam && cam == g_gameplayCam.load(std::memory_order_relaxed) && !ScriptedCamera(world);
     float dt = g_offsetTimer.Step();
     if (!gameplay) {
         g_curHeight = g_curSide = 0.0f;  // cuts are instant: no offset from the first cinematic frame
-        return m;
+        return;
     }
     if (rail) h = sd = 0.0f;  // eased out: the track state blends over from the free camera too
     float a = timing::SmoothFactor(kOffsetRate, dt);
@@ -372,7 +381,7 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
     g_curSide += (sd - g_curSide) * a;
     if (std::fabs(g_curHeight - h) < 0.01f) g_curHeight = h;
     if (std::fabs(g_curSide - sd) < 0.01f) g_curSide = sd;
-    if (!m || (g_curHeight == 0.0f && g_curSide == 0.0f)) return m;
+    if (!m || (g_curHeight == 0.0f && g_curSide == 0.0f)) return;
 
     // Rows: right, up, back, position (Z up). Side moves along the right vector projected on the ground.
     float rx = m[0], ry = m[1];
@@ -384,6 +393,98 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
     m[14] += g_curHeight;
     if ((h != 0.0f || sd != 0.0f) && !g_logOffset.exchange(true))
         logger::Info("Camera: offset applied (height {:+.0f}, side {:+.0f})", h, sd);
+}
+
+// ---- Camera editor orbit: the rendered view turned around Death (the focus point), render copy only
+// v rotated by `angle` (radians) around the unit axis k (Rodrigues).
+void Rotate(float* v, const float* k, float angle) {
+    float c = std::cos(angle), s = std::sin(angle);
+    float kv = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+    float x[3] = {k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]};
+    for (int i = 0; i < 3; ++i) v[i] = v[i] * c + x[i] * s + k[i] * kv * (1.0f - c);
+}
+
+// Pivot: the platform camera's focus point when it is a plausible distance in front of the camera, else the point the
+// on-foot distance away along the view.
+void OrbitPivot(const float* m, float* p) {
+    float f[3] = {g_focus[0].load(std::memory_order_relaxed), g_focus[1].load(std::memory_order_relaxed),
+                  g_focus[2].load(std::memory_order_relaxed)};
+    float d[3] = {f[0] - m[12], f[1] - m[13], f[2] - m[14]};
+    float dist = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (std::isfinite(dist) && dist > 10.0f && dist < 3000.0f) {
+        for (int i = 0; i < 3; ++i) p[i] = f[i];
+        return;
+    }
+    float r = g_platMaxGame * g_distance.load(std::memory_order_relaxed);
+    for (int i = 0; i < 3; ++i) p[i] = m[12 + i] - m[8 + i] * r;
+}
+
+// Rows right, up, back, position (Z up). Pitch around the camera's flattened right vector (+ = the camera rises above
+// Death and looks down more), then yaw around world Z, both around the pivot.
+void ApplyOrbit(float* m) {
+    float yaw = g_orbitYaw.load(std::memory_order_relaxed) * 0.017453293f;
+    float pitch = g_orbitPitch.load(std::memory_order_relaxed) * 0.017453293f;
+    if (yaw == 0.0f && pitch == 0.0f) return;
+    float p[3];
+    OrbitPivot(m, p);
+    float o[3] = {m[12] - p[0], m[13] - p[1], m[14] - p[2]};
+    float len = std::sqrt(m[0] * m[0] + m[1] * m[1]);
+    if (len > 1e-4f) {
+        // A rotation by +a around right turns back toward -up (right x back = -up): the camera sinks. So -pitch.
+        float k[3] = {m[0] / len, m[1] / len, 0.0f};
+        for (float* v : {m, m + 4, m + 8, o}) Rotate(v, k, -pitch);
+    }
+    const float z[3] = {0.0f, 0.0f, 1.0f};
+    for (float* v : {m, m + 4, m + 8, o}) Rotate(v, z, yaw);
+    for (int i = 0; i < 3; ++i) m[12 + i] = p[i] + o[i];
+}
+
+void NoteProbe(const float* game, const float* m) {
+    std::lock_guard lock(g_probeMutex);
+    EditorProbe& p = g_probe;
+    ++p.frames;
+    for (int i = 0; i < 3; ++i) {
+        p.gamePos[i] = game[12 + i];
+        p.right[i] = game[i];
+        p.back[i] = game[8 + i];
+        p.outPos[i] = m[12 + i];
+        p.outBack[i] = m[8 + i];
+        p.focus[i] = g_focus[i].load(std::memory_order_relaxed);
+    }
+    p.focusValid = std::isfinite(p.focus[0]);
+    p.maxGame = g_platMaxGame;
+    p.maxApplied = g_maxApplied.load(std::memory_order_relaxed);
+    p.platformUpdates = g_platformUpdates.load(std::memory_order_relaxed);
+    p.curHeight = g_curHeight;
+    p.curSide = g_curSide;
+    p.aimFactor = AimFactor();
+    p.shake = g_shake.load(std::memory_order_relaxed);
+    p.orbit = g_orbitOn.load(std::memory_order_relaxed);
+}
+
+float* __fastcall MatrixDetour(uintptr_t world, float* out) {
+    float* m = g_matrixHook.call<float*>(world, out);
+    g_world.store(world, std::memory_order_relaxed);
+    if (world) SampleScripted(world);
+    bool rail = false, gameplayCam = false;
+    uintptr_t cam = world ? Read<uintptr_t>(world + 0x1D8) : 0;
+    if (m && world) {
+        if (cam && cam == g_gameplayCam.load(std::memory_order_relaxed)) {
+            gameplayCam = true;
+            NoteView(m);
+            g_lastCamZ.store(m[14], std::memory_order_relaxed);  // the game's own camera height (aerial check)
+            rail = RailCamera(world);  // every frame, so the state log works at any offset
+        }
+        g_gameplayActive.store(gameplayCam, std::memory_order_relaxed);
+    }
+    if (m && g_testView.load(std::memory_order_relaxed)) TurnView(m);
+    const bool editor = g_orbitOn.load(std::memory_order_relaxed) || g_probeOn.load(std::memory_order_relaxed);
+    float game[16];
+    if (m && editor) std::memcpy(game, m, sizeof game);
+    ApplyOffset(world, cam, m, rail);
+    if (!m || !editor || !gameplayCam || ScriptedCamera(world)) return m;
+    if (g_orbitOn.load(std::memory_order_relaxed) && !rail) ApplyOrbit(m);
+    if (g_probeOn.load(std::memory_order_relaxed)) NoteProbe(game, m);
     return m;
 }
 
@@ -590,9 +691,9 @@ void OnAerialHold(safetyhook::Context& ctx) {  // rbx = PlatformCameraState
 }
 
 void LoadSettings() {
-    g_distance.store(std::clamp(config::GetFloat(kSection, L"Distance", 1.0f), 0.6f, 2.0f));
-    g_height.store(std::clamp(config::GetFloat(kSection, L"Height", 0.0f), -40.0f, 80.0f));
-    g_side.store(std::clamp(config::GetFloat(kSection, L"Side", 0.0f), -60.0f, 60.0f));
+    g_distance.store(std::clamp(config::GetFloat(kSection, L"Distance", 1.0f), kMinDistance, kMaxDistance));
+    g_height.store(std::clamp(config::GetFloat(kSection, L"Height", 0.0f), kMinHeight, kMaxHeight));
+    g_side.store(std::clamp(config::GetFloat(kSection, L"Side", 0.0f), -kMaxSide, kMaxSide));
     g_aimChange.store(config::GetBool(kSection, L"AimChange", true));
     g_aimStrength.store(std::clamp(config::GetFloat(kSection, L"AimStrength", 100.0f), 0.0f, 100.0f) / 100.0f);
     g_shake.store(std::clamp(config::GetFloat(kSection, L"Shake", 100.0f), 0.0f, 100.0f) / 100.0f);
@@ -641,6 +742,44 @@ bool HookMid(const PatchSpec& spec, SafetyHookMid& hook, safetyhook::MidHookFn f
 }  // namespace
 
 bool AimChangeEnabled() { return g_aimChange.load(std::memory_order_relaxed); }
+
+Live GetLive() {
+    return {g_distance.load(), g_height.load(), g_side.load(), g_aimStrength.load() * 100.0f, g_shake.load() * 100.0f};
+}
+
+void SetLive(const Live& v) {
+    g_distance.store(std::clamp(v.distance, kMinDistance, kMaxDistance));
+    g_height.store(std::clamp(v.height, kMinHeight, kMaxHeight));
+    g_side.store(std::clamp(v.side, -kMaxSide, kMaxSide));
+    g_aimStrength.store(std::clamp(v.aimStrength, 0.0f, 100.0f) / 100.0f);
+    g_shake.store(std::clamp(v.shake, 0.0f, 100.0f) / 100.0f);
+}
+
+bool GameplayCameraActive() {
+    return g_gameplayActive.load(std::memory_order_relaxed) && g_gameplayCam.load(std::memory_order_relaxed) &&
+           !ScriptedCameraActive();
+}
+
+void SetOrbit(bool on, float yawDeg, float pitchDeg) {
+    g_orbitYaw.store(yawDeg, std::memory_order_relaxed);
+    g_orbitPitch.store(pitchDeg, std::memory_order_relaxed);
+    g_orbitOn.store(on, std::memory_order_relaxed);
+}
+
+void SetProbe(bool on) {
+    if (on) {
+        std::lock_guard lock(g_probeMutex);
+        g_probe = EditorProbe{};
+    }
+    g_probeOn.store(on, std::memory_order_relaxed);
+}
+
+EditorProbe Probe() {
+    std::lock_guard lock(g_probeMutex);
+    EditorProbe p = g_probe;
+    p.platformUpdates = g_platformUpdates.load(std::memory_order_relaxed);  // also while no matrix is probed
+    return p;
+}
 
 void SetAerialFollowForTest(bool follow) {
     g_aerialFollow.store(follow, std::memory_order_relaxed);
