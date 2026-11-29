@@ -406,11 +406,17 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
     // The same on(construct) sets "visible = true" on it, so hiding it once didn't last (session 6: the copy was drawn
     // over "Game Options"): it is also made transparent and moved off the screen, which on(construct) doesn't touch,
     // and that is applied again for the first seconds and at every focus change (HideOldTitle).
+    // The section headings are copies too: of the tab title copy, not of the hidden Header (duplicateMovieClip copies
+    // the clip's position and alpha, so copies of the hidden one were off screen: session 7, headings missing).
+    std::string headingSource = title;
+    double titleX = 0;
+    if (!title.empty()) Num(title + "._x", titleX);
     if (!title.empty()) {
         std::string tabTitle = t.pane + ".ds2fixTitle";
         gfx::Call(g_root, title + ".duplicateMovieClip", {gfx::Value::String("ds2fixTitle"), gfx::Value::Number(99)});
         if (Exists(tabTitle)) {
             SetLabel(tabTitle, name);
+            headingSource = tabTitle;
             t.oldTitle = title;
             HideOldTitle(t);
         } else {
@@ -453,11 +459,13 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
                 Row h;
                 std::string clip = "ds2fixRow" + std::to_string(n);
                 h.path = t.pane + "." + clip;
-                gfx::Call(g_root, title + ".duplicateMovieClip",
+                gfx::Call(g_root, headingSource + ".duplicateMovieClip",
                           {gfx::Value::String(clip.c_str()), gfx::Value::Number(100 + n)});
                 ++n;
                 if (Exists(h.path)) {
                     SetLabel(h.path, std::string(section));
+                    SetNum(h.path + "._x", titleX);
+                    SetNum(h.path + "._alpha", 100);
                     place(h, kHeadingBox, kHeadingGap);
                     t.rows.push_back(h);
                 }
