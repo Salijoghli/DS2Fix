@@ -44,6 +44,9 @@ bool KeyDown(int vk);
 bool PhysicalKeyDown(int vk);
 // SendInput of one event, only while the game is active (it would go to the other app). True if sent.
 bool Send(const INPUT& in);
+// Test probes only (cursortest): Alt+Tab, also while another window is active, to switch away from the game and back
+// the way a player does. True if sent.
+bool SendAltTab();
 // XInputGetState without DS2Fix's pad filter (what the pad really does), idle while another window is active.
 DWORD ReadPad(DWORD user, XINPUT_STATE* state);
 }  // namespace input
