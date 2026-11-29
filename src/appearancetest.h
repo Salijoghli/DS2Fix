@@ -7,7 +7,8 @@
 //   1. logs the equipped item: its name, own look, visual, load / merge state, modifiers, and the player's attributes;
 //   2. "AppearanceTest: SHOT <slot>_before" (e.g. chest_before, primary_weapon_before) and waits 3 s (the session
 //      script takes a screenshot of Death);
-//   3. sets the override in memory only (config::SetOverride; DS2Fix.ini is never written): `look` / `weaponlook` if
+//   3. sets the override in memory only (DS2Fix.ini is never written; the armor round through the inventory popup's
+//      "Preview look" code, appearancemenu::PreviewFor / CancelPreview, the weapon round with config::SetOverride): `look` / `weaponlook` if
 //      given and it fits, else the first look in appearancelist.h that fits the slot (for a weapon: the same weapon
 //      class) and differs from the item's own; waits (up to 30 s) until the item shows it (DS2Fix re-loaded the
 //      visual, the game created it from the override's Visual name and merged / attached it to Death);

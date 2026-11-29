@@ -36,6 +36,11 @@ struct SlotState {
     char name[96] = {};        // the piece's display name
 };
 bool Inspect(int slot, SlotState& out);
+// Slot and own look (appearancelist::kLooks index, -1 unknown) of an item in the player's inventory; -1 if it isn't an
+// armor piece / weapon there. Game thread.
+int ItemSlot(void* item, int& ownLook);
+// Own look of the item equipped in a slot (-1: nothing / unknown), as of the last inventory scan. Any thread.
+int EquippedLook(int slot);
 // The look wanted for a slot (appearancelist::kLooks index, -1 = the piece's own look).
 int Wanted(int slot);
 // The loaded visual asset for a Visual name hash in the piece's zone (nullptr: not loaded / unknown). Game thread.
