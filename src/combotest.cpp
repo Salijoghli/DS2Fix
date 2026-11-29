@@ -11,6 +11,7 @@
 #include <windows.h>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -119,6 +120,7 @@ constexpr double kSettle = 0.5;  // after a sequence's last key: DS2Fix's delaye
 enum class Step { WaitGameplay, Begin, Run, Done };
 Step g_step = Step::WaitGameplay;
 timing::Sustain g_steady;
+double g_delay = 0;  // flag file "delay=<s>": extra gameplay seconds before starting (combined sessions)
 int g_mode = 1;  // keycombologic::Mode: 1 Wait (first), 0 Instant
 int g_seq = 0;
 Act g_acts[8];
@@ -220,7 +222,7 @@ void OnTick() {
     double now = timing::Seconds();
     switch (g_step) {
         case Step::WaitGameplay:
-            if (!g_steady.Update(fixes::gamestate::InGameplay() && CanSend(), now, 30, 2.0)) return;
+            if (!g_steady.Update(fixes::gamestate::InGameplay() && CanSend(), now, 30, 2.0 + g_delay)) return;
             g_step = Step::Begin;
             [[fallthrough]];
         case Step::Begin: {
@@ -320,6 +322,10 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
+    if (const char* s = std::strstr(buf, "delay=")) {
+        double d = std::atof(s + 6);
+        if (d >= 0 && d <= 1200) g_delay = d;
+    }
     if (const char* s = std::strstr(buf, "mod="))
         if (int m = ParseMod(s + 4)) g_mod = m;
     if (const char* s = std::strstr(buf, "key="))
