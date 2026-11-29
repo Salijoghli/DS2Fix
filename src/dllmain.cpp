@@ -20,6 +20,7 @@
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
+#include "fixes/appearance.h"
 #include "fixes/arena.h"
 #include "fixes/randomizer.h"
 #include "fixes/background.h"
@@ -98,6 +99,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::levelscaling::Install();  // before itemhelp: resolves its item list entry pattern before that is hooked
     fixes::itemhelp::Install();
     fixes::sacrifice::Install();  // after itemhelp: its details hook and window tracking feed the panel note
+    fixes::appearance::Install();
     gfxtest::Install(g_dir);  // after postfx: its capture must see the film grain; nothing without the flag file
     bgtest::Install(g_dir);   // background-running test probe; nothing without the flag file
     horsetest::Install(g_dir);  // horse / Redemption test; nothing without the flag file

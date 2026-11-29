@@ -910,6 +910,31 @@ inline constexpr PatchSpec kPossessedLevelUp{
 // list entry builder is inline-hooked by itemhelp before sacrifice installs, so kItemListEntry no longer matches then.
 inline constexpr PatchSpec kSacrificeCStrCall{
     "sacrifice.cstrCall", "48 8B 45 90 42 8B 1C 38 89 5C 24 64 E8 ?? ?? ?? ?? 48 8B C8 8B D3 E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ??", 0x1E, 0x19B0BE, 0};
+// Appearance (armor look override, src/fixes/appearance.cpp). Armor pieces are EquippableItems; equipping one streams
+// its visual (the description's Visual name, desc+0x10) and merges the visual's meshes into Death's skin mesh in the
+// slot's merge slot (desc+0x318).
+// EquippableItem::createVisual (vtable slot 0xC0, 0x1406718C4) `(item, node)`: once the item's stream request is done
+// (state [item+0x370] == 2) and it has no visual yet ([item+0xE8] == 0), creates its visual by the description's
+// Visual name: getDesc(item) (call at +0x4D, 0x14051E4D4: the cached description [item+0x168]), the visual manager
+// (call at +0x69, 0x1400A455C) and createVisualByName(mgr, Handle* out, int zone, Name* name) (call at +0x7C,
+// 0x140832BB0; its call at +0x29 is the asset lookup 0x1409F920C (mgr, int zone, Name*, int* outZone) -> the loaded
+// asset or null). Called from the item's load-complete handler (vtable slot 0x5B8), which then merges the visual into
+// the owner's (Death's) visual (0x140672258). Inline hook.
+inline constexpr PatchSpec kItemCreateVisual{
+    "appearance.createVisual",
+    "40 55 56 57 48 83 EC 40 48 C7 44 24 30 FE FF FF FF 48 89 5C 24 68 48 8B F2 48 8B F9 83 B9 70 03 00 00 02 0F 85 ?? "
+    "?? ?? ?? E8 ?? ?? ?? ?? 48 8B 07 48 8B CF FF 90 F0 00 00 00 8B E8 48 83 BF E8 00 00 00 00",
+    0, 0x6718C4, 0};
+inline constexpr int kCreateVisualGetDescCall = 0x4D, kCreateVisualMgrCall = 0x69, kCreateVisualByNameCall = 0x7C;
+inline constexpr int kVisualByNameLookupCall = 0x29;  // in createVisualByName: the asset lookup
+// EquippableItem stream request builder (0x14066FFC4) `(item, Handle* request, int zone)`, called by the item's
+// requestLoad (0x140670B08) for the player's gear zones (0x2716 / 0x290F): one entry per asset to stream, the first
+// one the description's Visual name. Inline hook.
+inline constexpr PatchSpec kItemLoadRequest{
+    "appearance.loadRequest",
+    "48 89 54 24 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 B8 48 81 EC 48 01 00 00 48 C7 45 38 FE FF FF FF "
+    "41 8B D8 4C 8B F2 48 8B F1 45 33 E4",
+    0, 0x66FFC4, 0};
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
@@ -934,5 +959,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kSacrificeCStrCall, kItemCanAddTo, kStackCanAddTo,
                                  kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone,
                                  kSpawnPointSpawn, kSpawnPointTick,
-                                 kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr};
+                                 kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr,
+                                 kItemCreateVisual, kItemLoadRequest};
 }  // namespace patches
