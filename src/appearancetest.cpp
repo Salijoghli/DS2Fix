@@ -3,6 +3,7 @@
 #include "appearancetest.h"
 
 #include <windows.h>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -31,17 +32,23 @@ using GetPlayer_t = void*(__fastcall*)(void*);
 GetPlayer_t g_getPlayer = nullptr;
 
 // Options from the flag file.
-int g_slotOpt = al::kChest;
-std::wstring g_lookOpt;
+int g_slotOpt = al::kChest, g_weaponOpt = al::kPrimary;
+std::wstring g_lookOpt, g_weaponLookOpt;
 double g_delay = 0;
 
-enum class Step { WaitGameplay, Shot1, WaitApplied, Shot2, WaitRestored, Shot3, Done };
+// Rounds: one armor slot, then one weapon slot.
+constexpr int kRounds = 2;
+int g_round = 0;
+int g_skipped = 0;
+std::string g_passText, g_skipText;
+
+enum class Step { WaitGameplay, Setup, Shot1, WaitApplied, Shot2, WaitRestored, Shot3, Done };
 Step g_step = Step::WaitGameplay;
 double g_t = 0;
 timing::Sustain g_steady;
 int g_slot = -1, g_look = -1;
 ap::SlotState g_before;
-int g_attrA[kAttrCount], g_attrB[kAttrCount], g_attrC[kAttrCount];
+int g_attrA[kAttrCount], g_attrB[kAttrCount];
 bool g_haveAttrs = false;
 int g_fails = 0;
 std::string g_failText;
@@ -97,6 +104,14 @@ void Finish(const char* verdict, const std::string& why) {
     g_step = Step::Done;
 }
 
+// "SHOT <slot>_<what>" (e.g. chest_before): the session script takes a screenshot.
+void Shot(const char* what) {
+    std::string slot = al::kSlots[g_slot].label;
+    std::string name;
+    for (char c : slot) name += c == ' ' ? '_' : static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    logger::Info("AppearanceTest: SHOT {}_{}", name, what);
+}
+
 void Go(Step s, double now) {
     g_step = s;
     g_t = now;
@@ -140,31 +155,54 @@ void OnTick() {
     if (g_step == Step::Done) return;
     double now = timing::Seconds();
     switch (g_step) {
-        case Step::WaitGameplay: {
+        case Step::WaitGameplay:
             if (!g_steady.Update(fixes::gamestate::InGameplay() && Player(), now, 30, 2.0 + g_delay)) return;
+            Go(Step::Setup, now);
+            return;
+        case Step::Setup: {
+            bool weapon = g_round == 1;
+            // The asked slot first, then the others of the same kind (armor / weapon) with a loaded piece.
+            int first = weapon ? (al::IsWeaponSlot(g_weaponOpt) ? g_weaponOpt : al::kPrimary)
+                               : (al::IsWeaponSlot(g_slotOpt) ? al::kChest : g_slotOpt);
+            int count = weapon ? 2 : al::kArmorSlots, base = weapon ? al::kPrimary : 0;
+            const std::wstring& lookOpt = weapon ? g_weaponLookOpt : g_lookOpt;
             ap::SlotState s;
-            for (int k = 0; k < al::kSlotCount && g_slot < 0; ++k) {
-                int slot = (g_slotOpt + k) % al::kSlotCount;
+            g_slot = -1;
+            for (int k = 0; k < count && g_slot < 0; ++k) {
+                int slot = base + (first - base + k) % count;
                 if (ap::Inspect(slot, s) && s.loadState == 2 && s.visual) g_slot = slot;
             }
-            if (g_slot < 0) return Finish("SKIP", "no loaded armor piece equipped (or appearance not installed)");
+            auto skip = [&](const std::string& why) {
+                logger::Info("AppearanceTest: {} round SKIP: {}", weapon ? "weapon" : "armor", why);
+                ++g_skipped;
+                g_skipText += (g_skipText.empty() ? "" : "; ") + std::string(weapon ? "weapon: " : "armor: ") + why;
+                if (++g_round < kRounds) return Go(Step::Setup, now);
+                if (g_skipped == kRounds) return Finish("SKIP", g_skipText);
+                Finish(g_fails ? "FAIL" : "PASS", (g_fails ? g_failText : g_passText) + " (skipped: " + g_skipText + ")");
+            };
+            if (g_slot < 0)
+                return skip(weapon ? "no loaded weapon equipped (or appearance not installed)"
+                                   : "no loaded armor piece equipped (or appearance not installed)");
             ap::Inspect(g_slot, g_before);
-            g_look = g_lookOpt.empty() ? -1 : al::LookByLabel(g_lookOpt);
-            if (!g_lookOpt.empty() && (g_look < 0 || !al::kLooks[g_look].visual[g_slot]))
-                logger::Info("AppearanceTest: look '{}' has no piece for {}; picking one", Narrow(g_lookOpt.c_str()),
+            g_look = lookOpt.empty() ? -1 : al::LookByLabel(lookOpt);
+            if (!lookOpt.empty() && !al::Fits(g_look, g_slot, g_before.ownLook))
+                logger::Info("AppearanceTest: look '{}' doesn't fit {}; picking one", Narrow(lookOpt.c_str()),
                              al::kSlots[g_slot].label);
-            if (g_look < 0 || !al::kLooks[g_look].visual[g_slot] || g_look == g_before.shownLook) {
+            if (!al::Fits(g_look, g_slot, g_before.ownLook) || g_look == g_before.shownLook) {
                 g_look = -1;
                 for (int i = 0; i < al::kLookCount && g_look < 0; ++i)
-                    if (al::kLooks[i].visual[g_slot] && i != g_before.ownLook && i != g_before.shownLook) g_look = i;
+                    if (al::Fits(i, g_slot, g_before.ownLook) && i != g_before.ownLook && i != g_before.shownLook)
+                        g_look = i;
             }
-            if (g_look < 0) return Finish("SKIP", "no other look for the slot");
+            if (g_look < 0)
+                return skip(g_before.ownLook < 0 ? "the equipped item's look is not in DS2Fix's list"
+                                                 : "no other look for the slot");
             g_haveAttrs = ReadAttrs(g_attrA);
             logger::Info("AppearanceTest: slot {}, override look {} ({}); [Appearance] {} in the ini = '{}'",
                          al::kSlots[g_slot].label, LookName(g_look), al::kLooks[g_look].visual[g_slot],
                          al::kSlots[g_slot].label, Narrow(config::GetString(L"Appearance", al::kSlots[g_slot].key).c_str()));
             LogState("before", g_before);
-            logger::Info("AppearanceTest: SHOT before");
+            Shot("before");
             Go(Step::Shot1, now);
             return;
         }
@@ -199,7 +237,7 @@ void OnTick() {
             }
             int attrs[kAttrCount];
             if (g_haveAttrs && ReadAttrs(attrs)) CheckAttrs(attrs, "after");
-            logger::Info("AppearanceTest: SHOT after");
+            Shot("after");
             Go(Step::Shot2, now);
             return;
         }
@@ -221,14 +259,17 @@ void OnTick() {
             if (have) CheckSamePiece(s, "restored");
             int attrs[kAttrCount];
             if (g_haveAttrs && ReadAttrs(attrs)) CheckAttrs(attrs, "restored");
-            logger::Info("AppearanceTest: SHOT restored");
+            Shot("restored");
             Go(Step::Shot3, now);
             return;
         }
         case Step::Shot3:
             if (now - g_t < kShotWait) return;
-            Finish(g_fails ? "FAIL" : "PASS", g_fails ? g_failText : std::string(al::kSlots[g_slot].label) + " showed " +
-                                                                       LookName(g_look) + " and went back, same piece and stats");
+            g_passText += (g_passText.empty() ? "" : "; ") + std::string(al::kSlots[g_slot].label) + " showed " +
+                          LookName(g_look) + " and went back, same item and stats";
+            if (++g_round < kRounds) return Go(Step::Setup, now);
+            Finish(g_fails ? "FAIL" : "PASS",
+                   (g_fails ? g_failText : g_passText) + (g_skipText.empty() ? "" : " (skipped: " + g_skipText + ")"));
             return;
         default:
             return;
@@ -248,6 +289,14 @@ void ParseOptions(const std::string& text) {
             std::string v = line.substr(5);
             for (int s = 0; s < al::kSlotCount; ++s)
                 if (_stricmp(v.c_str(), al::kSlots[s].label) == 0) g_slotOpt = s;
+        } else if (line.rfind("weapon=", 0) == 0) {
+            std::string v = line.substr(7);
+            for (int s = al::kPrimary; s <= al::kSecondary; ++s)
+                if (_stricmp(v.c_str(), al::kSlots[s].label) == 0 || _stricmp(v.c_str(), Narrow(al::kSlots[s].key).c_str()) == 0)
+                    g_weaponOpt = s;
+        } else if (line.rfind("weaponlook=", 0) == 0) {
+            std::string v = line.substr(11);
+            g_weaponLookOpt.assign(v.begin(), v.end());
         } else if (line.rfind("look=", 0) == 0) {
             std::string v = line.substr(5);
             g_lookOpt.assign(v.begin(), v.end());
@@ -272,7 +321,9 @@ void Install(const std::wstring& gameDir) {
     ParseOptions(buf);
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("AppearanceTest: probe on (slot {}, look '{}', delay {:.0f} s)", al::kSlots[g_slotOpt].label,
-                 g_lookOpt.empty() ? std::string("auto") : Narrow(g_lookOpt.c_str()), g_delay);
+    logger::Info("AppearanceTest: probe on (slot {}, look '{}'; weapon {}, look '{}'; delay {:.0f} s)",
+                 al::kSlots[g_slotOpt].label, g_lookOpt.empty() ? std::string("auto") : Narrow(g_lookOpt.c_str()),
+                 al::kSlots[g_weaponOpt].label, g_weaponLookOpt.empty() ? std::string("auto") : Narrow(g_weaponLookOpt.c_str()),
+                 g_delay);
 }
 }  // namespace appearancetest
