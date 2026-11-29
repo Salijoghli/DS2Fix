@@ -30,5 +30,17 @@ struct HorseDash {
 };
 HorseDash Horse();
 int HorsePips(void* horse);  // Horse+0xE4C (Despair's dash pips), -1 if unreadable
+void ForceUnlimitedAmmo(bool on);  // unlimited ammo / no overheat on regardless of the ini
+struct GunShots {
+    void* gun;        // the gun of the last shot (null = no shot seen yet)
+    int ammoBefore;   // its ammo when that shot was taken
+    int shots;        // shots seen that use ammo
+    int kept;         // of those, kept full by the cheat
+    int heatAdds;     // shots that added overheat
+    int heatKept;     // of those, kept at no heat by the cheat
+    bool installed;
+};
+GunShots Gun();
+int GunAmmo(void* gun);  // RangedWeapon+0x3F0, -1 if unreadable
 }  // namespace test
 }  // namespace fixes::cheats
