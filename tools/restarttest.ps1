@@ -14,7 +14,8 @@
     3. Native menu: confirmation title ... / confirmation text ... (the popup was retitled) and "confirmation shown"
     4. Restart from checkpoint: confirmed, player at <x, y, z>
     5. Save.loadContinueGame (...): load of save slot N queued
-    6. Restart from checkpoint: script WindowManager.setWindow("ui_core/loadingscreen") and setUITransition
+    6. Restart from checkpoint: script WindowManager.clearOverlayWindow(), setWindow("ui_core/loadingscreen") and
+       setUITransition("ui_hud/hud", "Hud", 3) (as the game's in-game Load Game)
     7. after those, in any order: "load request taken by the save manager", "loading screen window",
        "game state switched", "new player object" (the level was loaded again)
     8. Restart from checkpoint: back in gameplay after ... s (new player object), player at <x, y, z>
@@ -146,8 +147,9 @@ try {
         @('confirmation shown', "'Restart from checkpoint' confirmation shown"),
         @('confirmed', 'Restart from checkpoint: confirmed, player at'),
         @('load queued', 'Save\.loadContinueGame \(.*\): load of save slot -?\d+ queued'),
+        @('overlay cleared', 'script WindowManager\.clearOverlayWindow\(\)$'),
         @('loading screen window', 'script WindowManager\.setWindow\("ui_core/loadingscreen"\)$'),
-        @('UI transition', 'script WindowManager\.setUITransition\("ui_hud/hud"\)$'),
+        @('UI transition', 'script WindowManager\.setUITransition\("ui_hud/hud", "Hud", 3\)$'),
         @('back in gameplay', 'Restart from checkpoint: back in gameplay after .*\(new player object\), player at -?\d')
     )
     foreach ($s in $steps) {
