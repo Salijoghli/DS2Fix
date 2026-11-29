@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <windows.h>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -91,4 +92,72 @@ TEST_CASE("KeyName round-trips through ParseKey") {
         CHECK(config::ParseKey(config::KeyName(vk)) == vk);
     }
     CHECK(config::KeyName(0).empty());
+}
+
+namespace {
+const settings::Setting& Find(const wchar_t* section, const wchar_t* key) {
+    for (auto& s : settings::All())
+        if (std::wstring(s.section) == section && std::wstring(s.key) == key) return s;
+    FAIL("setting not found");
+    return settings::All()[0];
+}
+}  // namespace
+
+TEST_CASE("slider steps follow the display format and keep at most 100 steps") {
+    auto& fov = Find(L"FOV", L"Scale");  // 0.5..2.5, "%.2f"
+    CHECK(settings::Step(fov) == doctest::Approx(0.02f));
+    CHECK(settings::Steps(fov) == 100);
+    CHECK(settings::StepIndex(fov, 1.0f) == 25);
+    CHECK(settings::StepValue(fov, 25) == doctest::Approx(1.0f));
+    auto& fps = Find(L"FrameLimiter", L"MaxFps");  // 0..360, "%.0f"
+    CHECK(settings::Step(fps) == doctest::Approx(5.0f));
+    CHECK(settings::Steps(fps) == 72);
+    auto& hudX = Find(L"HUDLayout", L"HealthX");  // -1280..1280, "X %.0f"
+    CHECK(settings::Step(hudX) == doctest::Approx(50.0f));
+    CHECK(settings::StepValue(hudX, settings::Steps(hudX)) == doctest::Approx(1280.0f));  // last step clamps to max
+    CHECK(settings::StepValue(hudX, settings::StepIndex(hudX, 0)) == doctest::Approx(0.0f));  // the default
+    CHECK(settings::StepValue(hudX, 1) == doctest::Approx(-1250.0f));  // grid around the default after min
+    CHECK(settings::Steps(hudX) == 52);  // -1280, -1250 .. 1250 (51 values), 1280
+    auto& xp = Find(L"Cheats", L"XpMultiplier");  // 0.1..10, "x%.1f"
+    CHECK(settings::Step(xp) == doctest::Approx(0.1f));
+    CHECK(settings::StepValue(xp, 9) == doctest::Approx(1.0f));
+    CHECK(settings::StepIndex(xp, 100.0f) == settings::Steps(xp));  // out of range clamps
+    CHECK(settings::StepIndex(xp, -5.0f) == 0);
+    // Every slider: the default is one of the values, and the ends are min and max.
+    for (auto& s : settings::All()) {
+        if (s.kind != settings::Kind::Float && s.kind != settings::Kind::Int) continue;
+        CAPTURE(s.label);
+        int n = settings::Steps(s);
+        CHECK(n >= 1);
+        CHECK(n <= 102);
+        CHECK(settings::StepValue(s, 0) == doctest::Approx(s.min));
+        CHECK(settings::StepValue(s, n) == doctest::Approx(s.max));
+        CHECK(settings::StepValue(s, settings::StepIndex(s, s.def)) == doctest::Approx(s.def));
+    }
+}
+
+TEST_CASE("values are shown as in the menus") {
+    settings::Value v;
+    auto& fov = Find(L"FOV", L"Scale");
+    v.f = 1.25f;
+    CHECK(settings::Format(fov, v) == "1.25");
+    auto& dist = Find(L"Camera", L"Distance");
+    v.f = 1.5f;
+    CHECK(settings::Format(dist, v) == "x1.50");
+    auto& shake = Find(L"Camera", L"Shake");
+    v.f = 40;
+    CHECK(settings::Format(shake, v) == "40%");
+    auto& hide = Find(L"HUD", L"HideAll");
+    v.f = 1;
+    CHECK(settings::Format(hide, v) == "On");
+    v.f = 0;
+    CHECK(settings::Format(hide, v) == "Off");
+    auto& color = Find(L"Waypoint", L"Color");
+    v.text = L"Cyan";
+    CHECK(settings::Format(color, v) == "Cyan");
+    CHECK(settings::ChoiceIndex(color, L"cyan") == 4);
+    CHECK(settings::ChoiceIndex(color, L"Magenta") == -1);
+    auto& key = Find(L"Menu", L"Key");
+    CHECK(settings::Default(key).text == L"F2");
+    CHECK(settings::Format(key, settings::Default(key)) == "F2");
 }
