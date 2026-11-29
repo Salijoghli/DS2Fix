@@ -495,6 +495,15 @@ inline constexpr PatchSpec kCreatureApplyDamage{
     "cheats.creatureApplyDamage",
     "48 8B C4 48 89 50 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC D8 00 00 00 48 C7 45 E7 FE FF FF FF",
     0, 0x57B8D4, 0};
+// Creature death (0x14057C260, (creature, DamageEvent*)): right after onKilled was sent to the attacker
+// (event+0x160; to the player instead when the attacker isA Horse) by 0x140586F8C (target, unused, Object** victim,
+// Handle* hit = creature+0xC0 in r15), at the join of both paths, before onDead goes to the creature
+// (`mov rax, [rdi+0x160]`; rbx = creature, rdi = event). Mid hook (src/fixes/bloodless.cpp): kills of the Bloodless
+// by Death's summons are sent to Death too. The send call is the E8 at kKillCreditSendCall from the hooked instruction.
+inline constexpr PatchSpec kKillCredit{
+    "bloodless.killCredit",
+    "4D 8B CF 4C 8D 45 BF 48 8B 8F 60 01 00 00 E8 ?? ?? ?? ?? 48 8B 87 60 01 00 00 48 89 45 AF", 19, 0x57C7E0, 0};
+inline constexpr int kKillCreditSendCall = -5;
 // Player::addExperience(this, int) (script addExperience, vtable slot 0x5F8). Inline hook. Calls at +0x3CA (character
 // desc getter: this, Handle* out) and +0x3E4 (required XP: desc, level) are used for Level up.
 inline constexpr PatchSpec kAddExperience{
@@ -1100,7 +1109,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
-                                 kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,
+                                 kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,

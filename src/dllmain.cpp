@@ -6,6 +6,7 @@
 #include "d3d9hook.h"
 #include "appearancetest.h"
 #include "arenatest.h"
+#include "bloodlesstest.h"
 #include "randomizertest.h"
 #include "scalingtest.h"
 #include "bgtest.h"
@@ -29,6 +30,7 @@
 #include "fixes/appearance.h"
 #include "fixes/appearancemenu.h"
 #include "fixes/arena.h"
+#include "fixes/bloodless.h"
 #include "fixes/randomizer.h"
 #include "fixes/background.h"
 #include "fixes/borderless.h"
@@ -105,6 +107,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::cheats::Install();
     fixes::foundry::Install();
     fixes::arena::Install();
+    fixes::bloodless::Install();  // before itemhelp: resolves the item list entry pattern before that is hooked
     fixes::inventory::Install();
     fixes::cutsceneskip::Install();
     fixes::randomizer::Install();  // after arena: shares its encounter spawn step hook
@@ -122,6 +125,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     lifttest::Install(g_dir);   // moving platform camera test; nothing without the flag file
     cheattest::Install(g_dir);  // cheats test; nothing without the flag file
     arenatest::Install(g_dir);  // arena stuck-enemy test; nothing without the flag file
+    bloodlesstest::Install(g_dir);  // Bloodless kill credit check; nothing without the flag file
     movetest::Install(g_dir);   // smooth keyboard movement test; nothing without the flag file
     sacrificetest::Install(g_dir);  // sacrifice carry-over test; nothing without the flag file
     invtest::Install(g_dir);    // inventory size test; nothing without the flag file
