@@ -17,6 +17,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
+#include "fixes/inventory.h"
 #include "fixes/keycombos.h"
 #include "fixes/keymove.h"
 #include "fixes/lightfade.h"
@@ -202,6 +203,13 @@ std::vector<Setting> Build() {
     add({"General/Startup", L"IntroVideos", L"SkipRecap", "Skip story recap on load",
          "Skips the narrated \"story so far\" painting shown when a save loads; the normal loading screen shows instead.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::introvideos::Reload});
+
+    // ---- Gameplay
+    add({"General/Gameplay", L"Inventory", L"SlotsPerCategory", "Inventory slots per gear category",
+         "How many weapons, armor pieces or talismans each inventory category holds; the grid scrolls to the extra "
+         "pages. 21 = the game's size. Your save keeps the extra items. Without DS2Fix the game still loads them, but "
+         "won't pick up more in a category that is over 21 until you sell or dismantle down below 21.",
+         K::Int, 42, 21, 210, "%d", nullptr, {}, false, fixes::inventory::Reload});
 
     // ---- Stability
     add({"General/Stability", L"CrashLog", L"Enabled", "Crash log", "Writes the crash location and a dump if the game crashes.", K::Bool,
