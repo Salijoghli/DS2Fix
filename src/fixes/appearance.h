@@ -46,6 +46,11 @@ int ItemSlot(void* item, int& ownLook);
 int EquippedLook(int slot);
 // The look wanted for a slot (appearancelist::kLooks index, -1 = the piece's own look).
 int Wanted(int slot);
+// Whether the player holds an item (equipped or in the bag) with look `look` for `slot`, as of the last inventory scan.
+// Any thread.
+bool Owned(int slot, int look);
+// Whether [Appearance] AnyLook is on (the menus and the catalog offer looks of items the player doesn't hold). Any thread.
+bool AnyLook();
 // The loaded visual asset for a Visual name hash in the piece's zone (nullptr: not loaded / unknown). Game thread.
 void* AssetFor(void* item, uint64_t visualHash);
 }  // namespace fixes::appearance
