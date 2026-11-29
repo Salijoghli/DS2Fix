@@ -111,7 +111,7 @@ void TrackState(State s, int64_t now) {
 
 std::atomic<bool> g_paused{false}, g_loading{false};
 std::atomic<uint64_t> g_frame{0};
-void (*g_tickListeners[16])() = {};
+void (*g_tickListeners[24])() = {};
 
 void __fastcall TickDetour(void* game) {
     State s = Detect(reinterpret_cast<uintptr_t>(game));

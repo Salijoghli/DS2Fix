@@ -31,8 +31,9 @@ long WheelTotal();
 void AddKeyFilter(void (*fn)(RAWKEYBOARD& k));
 // Optional filter run on every successful XInputGetState result before the game sees it (may clear buttons).
 void SetPadFilter(void (*fn)(DWORD user, WORD& buttons));
-// Optional filter run on every raw mouse event before the game sees it (game window thread; may clear buttons).
-void SetMouseFilter(void (*fn)(RAWMOUSE& m));
+// Filters run on every raw mouse event before the game sees it (game window thread; up to 4, in the order they
+// were added; not while the DS2Fix menu is open). A filter may clear button flags to hide a press from the game.
+void AddMouseFilter(void (*fn)(RAWMOUSE& m));
 // True while one of the game's windows is the active (foreground) window. No input may reach the game or a DS2Fix
 // feature otherwise; the helpers below are the only way features read keys / the pad or send keys themselves.
 bool IsGameActive();
