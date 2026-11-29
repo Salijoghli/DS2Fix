@@ -600,6 +600,25 @@ inline constexpr PatchSpec kOverheatAdd{
 inline constexpr PatchSpec kKeyRemapRequest{
     "keybinds.requestKeyRemapping", "48 89 5C 24 08 57 48 83 EC 20 83 64 24 48 00 48 8B D9 48 89 91 08 03 00 00", 0,
     0x1A843C, 0};
+
+// Keyboard movement: InputMap::GetMoveStick(map, controllerState*, float* x, float* y) (0x14016B66C), vtable slot
+// 0x70 of the keyboard / mouse input map (vtable 0x141414CE0; the pad map has its own, 0x140237B90, which reads the
+// stick). It asks the input manager (global 0x141FF71A0) for a digital axis per pair of commands (0x140269C14:
+// +1.0 if the first command is down, -1.0 more if the second is): x = RIGHT (3) - LEFT (2), y = DOWN (1) - UP (0)
+// (GameplayCommandId), and writes x to state+0x8 and *x, y to state+0xC and *y. Inline hook (smooth keyboard movement).
+inline constexpr PatchSpec kKeyMoveStick{
+    "keymove.getMoveStick",
+    "48 8B C4 57 48 83 EC 30 48 C7 40 E8 FE FF FF FF 48 89 58 08 48 89 68 18 48 89 70 20 49 8B F9 49 8B F0 48 8B DA "
+    "48 8D 2D ?? ?? ?? ?? 48 8B 0D",
+    0, 0x16B66C, 0};
+// Keyboard movement: the player controller's update (0x1402D3A28; rsi = controller, [rsi+0x10] = Death,
+// [rsi+0x38] = active input map) reading the move stick: `call [rax+0x70]` with x at [rbp+0x1F8], y at [rbp+0x1E0],
+// then a 0.35 radial dead zone and the camera-relative move. Not hooked: the address after the call is the return
+// address GetMoveStick sees when the player's movement is read (the only caller found).
+inline constexpr PatchSpec kPlayerMoveStickRead{
+    "keymove.playerMoveRead",
+    "48 8B 03 4C 8D 8D E0 01 00 00 4C 8D 85 F8 01 00 00 48 8D 55 90 48 8B CB FF 50 70 F3 0F 10 B5 F8 01 00 00", 0x1B,
+    0x2D3DAF, 0};
 // Item list entry builder (0x1402BD550): (item, GFx::Value* outObject, movie). Fills one item's list object
 // { name, description, image, rarity, levelRequirement, ... } for the character / inventory, chronicle, merchant,
 // tome and quick menus. Inline hook.
@@ -719,7 +738,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kShadowSize, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage,

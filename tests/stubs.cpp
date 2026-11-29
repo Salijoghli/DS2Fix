@@ -7,6 +7,7 @@ namespace fixes::hud { void Reload() {} }
 namespace fixes::framelimiter { void Reload() {} }
 namespace fixes::gearscroll { void Reload() {} }
 namespace fixes::keycombos { void Reload() {} }
+namespace fixes::keymove { void Reload() {} bool SmoothEnabled() { return false; } }
 namespace fixes::introvideos { void Reload() {} }
 namespace menu { void Reload() {} }
 namespace fixes::waypoint { void Reload() {} }
