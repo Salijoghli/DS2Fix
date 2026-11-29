@@ -15,12 +15,14 @@
 #include "gfxtest.h"
 #include "horsetest.h"
 #include "invtest.h"
+#include "itemhelptest.h"
 #include "jumptest.h"
 #include "lifttest.h"
 #include "movetest.h"
 #include "sacrificetest.h"
 #include "cutscenetest.h"
 #include "cursortest.h"
+#include "soundtest.h"
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
@@ -54,6 +56,7 @@
 #include "fixes/sacrificescript.h"
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
+#include "fixes/audio.h"
 #include "fixes/gearscroll.h"
 #include "fixes/itemhelp.h"
 #include "fixes/menuscroll.h"
@@ -74,6 +77,7 @@ static std::wstring g_dir;
 // Code hooks (safetyhook allocates trampolines and suspends threads) run off the loader lock.
 static DWORD WINAPI InitHooks(LPVOID) {
     crashlog::Install(g_dir);
+    fixes::audio::Install();  // before background: finds the sound manager through the window suspend's code
     fixes::worldmap::Install(g_dir);
     fixes::waypoint::Install();
     fixes::damagenumbers::Install(g_dir);
@@ -127,6 +131,8 @@ static DWORD WINAPI InitHooks(LPVOID) {
     appearancetest::Install(g_dir);  // armor appearance test; nothing without the flag file
     cursortest::Install(g_dir);  // mouse cursor check; nothing without the flag file
     camedtest::Install(g_dir);  // live camera editor check; nothing without the flag file
+    itemhelptest::Install(g_dir);  // item help text check; nothing without the flag file
+    soundtest::Install(g_dir);  // roll sound check; nothing without the flag file
     return 0;
 }
 
@@ -148,6 +154,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         menu::InstallEarly();              // overlay draws at Present
         fixes::postfx::InstallEarly();     // CreateTexture listener: finds the engine's depth buffer
         fixes::introvideos::InstallEarly();
+        // Data only (no hook), before the game starts its sound engine.
+        fixes::audio::InstallEarly();
 
         if (HANDLE t = CreateThread(nullptr, 0, InitHooks, nullptr, 0, nullptr)) CloseHandle(t);
     }

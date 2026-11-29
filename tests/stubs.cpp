@@ -5,6 +5,7 @@ namespace fixes::camera { void Reload() {} bool AimChangeEnabled() { return true
 namespace fixes::drawdistance { void Reload() {} }
 namespace fixes::hud { void Reload() {} }
 namespace fixes::framelimiter { void Reload() {} }
+namespace fixes::audio { void Reload() {} }
 namespace fixes::gearscroll { void Reload() {} }
 namespace fixes::keycombos { void Reload() {} }
 namespace fixes::keymove { void Reload() {} bool SmoothEnabled() { return false; } }

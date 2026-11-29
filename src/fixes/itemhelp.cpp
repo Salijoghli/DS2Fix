@@ -36,6 +36,14 @@
 // More Info is open. The mouse wheel scrolls the More Info description while it is open. Equipped items get the
 // slot's own corner text field (the one that shows stack counts) set to "E" in the inventory grid.
 //
+// Scaling items: a few item script classes set the item to Death's level themselves (onAttach on every load, the
+// Abyssal armor also onLevelUp), e.g. Chaos Fang. There is no flag for it, so the item's script class name is matched
+// against a list generated from scripts.obsp (tools/scalingitems.py -> scalingitems_list.h); those items get a
+// "Scales with Death's level" line in the same places as the ability text (docs section 11).
+//
+// Other screens (merchants, Vulgrim, Blackroot, trainer, tome, popups; movies not dumped): the panel text goes under
+// the rows of a panel found at run time in the movie the details builder ran for (docs section 12, GenericDraw).
+//
 // Item grid (DS2Fix's larger inventory, fixes/inventory.cpp): the TileList scrolls by rows past 21 entries, but the
 // game placed its scroll indicator hidden and sends the movie no wheel. While the shown category has more entries
 // than fit, the indicator is shown; with More Info closed the wheel calls the list's own scrollWheel.
@@ -55,6 +63,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include <safetyhook.hpp>
 
@@ -64,6 +73,7 @@
 #include "fixes/sacrifice.h"
 #include "gfx.h"
 #include "input.h"
+#include "itemhelplogic.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -76,70 +86,10 @@ SafetyHookInline g_detailsHook;  // item details builder
 SafetyHookInline g_byNameHook;   // WindowManager get-window-by-name
 SafetyHookInline g_activateHook; // WindowManager set-active-window
 
-// ---- Explanations --------------------------------------------------------------------------------------------
-// Named special abilities ($Item.Attributes.Legendary.<Name>). Numbers are from the item and enhancement data in
-// scripts.obsp; what the item scripts do was read from their bytecode strings. See the doc for sources and for
-// the parts that are inferred.
-struct Ability {
-    const char* name;  // key suffix
-    const char* text;
-};
-constexpr Ability kAbilities[] = {
-    {"BheithirsFire", "Adds Fire damage to every hit. 10% chance per hit, and every critical hit, to set the enemy "
-                      "on fire (burns for 5s)."},
-    {"Demonfire", "Adds Fire damage to every hit. Critical hits set the enemy on fire (5s) and set off a fire "
-                  "burst that hits enemies around it."},
-    {"Lifebane", "Adds Ice damage. Each hit slows the enemy a little more (up to 70%), and it can end up frozen."},
-    {"Absolution", "Adds Ice damage. 20% chance per hit to chill the enemy for 4s: slowed, and hit for extra Ice "
-                   "damage."},
-    {"DarkTalons", "Hits on a frozen enemy shatter it for extra damage. (Its Ice damage has a 15% chance per hit "
-                   "to freeze.)"},
-    {"Arcing", "Adds Lightning damage. 10-20% chance per hit to arc to 2 nearby enemies. Critical hits electrify "
-               "the enemy for 4s."},
-    {"StaticShock", "Adds Lightning damage. Critical hits electrify the enemy for 3s; the shock can jump to "
-                    "another enemy."},
-    {"LichLightning", "Adds Lightning damage. Critical hits strike extra lightning and raise your Arcane for 5s "
-                      "(stacks up to 3)."},
-    {"Shielding", "Critical hits raise your Defense and Resistance for 7s."},
-    {"Defile", "Critical hits have a 50% chance to defile the enemy: it deals less damage for 10s."},
-    {"Skeletal", "Critical hits heal you for part of the damage they deal."},
-    {"SearingVenom", "Adds Fire damage. Critical hits heal you for part of the damage they deal."},
-    {"Bloodlust", "Widens the weapon's damage range: hits vary more and can roll much higher."},
-    {"Execution", "A maximum-damage hit makes your next hit a guaranteed critical (with a short cooldown)."},
-    {"Fate", "Your Critical Chance rises with your current combo count."},
-    {"MightOfSaron", "Each hit adds +3% Critical Chance for 5s, stacking. A critical hit uses up the stacks."},
-    {"GazeOfSaron", "Critical hits unleash Saron's gaze: extra fire damage, stronger with more Might of Saron "
-                    "stacks."},
-    {"Gnomad", "Hits can trigger a random effect: burn, freeze, shock, or a double-damage knockback blast."},
-    {"MidasTouch", "Hits on enemies can knock gilt out of them."},
-    {"BlackenedHeart", "Your Wrath doesn't regenerate while equipped; it relies on Life Steal instead."},
-    {"Mortis", "Hitting or guarding with it can fire a homing soul projectile."},
-    {"Grim", "Changes how much Reaper energy you gain from hits, whatever weapon you use."},
-    {"Demonheart", "Ordinary weapons you find can drop as Possessed weapons."},
-    {"Hoardseeker", "Enemies you kill drop extra loot."},
-    {"Blademaster", "While equipped, unlocks extra trainer combat moves."},
-};
+// ---- Explanations: the table and its formatting are in itemhelplogic.h ------------------------------------------
+using itemhelplogic::Ability;
+using itemhelplogic::FindAbility;
 constexpr const char* kSpecialKey = "$Item.Attributes.SpecialAbility";
-
-// Lowercase letters and digits only: "Bheithir's Fire" and "$Item.Attributes.Legendary.BheithirsFire" (after
-// the last dot) both become "bheithirsfire".
-std::string Norm(const char* s) {
-    std::string out;
-    for (; *s; ++s)
-        if (isalnum(static_cast<unsigned char>(*s))) out += static_cast<char>(tolower(static_cast<unsigned char>(*s)));
-    return out;
-}
-
-const Ability* FindAbility(const char* value) {
-    const char* v = value;
-    if (*v == '$')
-        if (const char* dot = strrchr(v, '.')) v = dot + 1;
-    std::string n = Norm(v);
-    if (n.empty()) return nullptr;
-    for (auto& a : kAbilities)
-        if (Norm(a.name) == n) return &a;
-    return nullptr;
-}
 
 // ---- Game functions ------------------------------------------------------------------------------------------
 // Name string handle -> C string ("" when empty), 0x1400C1BFC; resolved from its call in the list entry builder.
@@ -175,6 +125,49 @@ std::string SpecialAbilityKey(const char* item) {
         if (key && *key) return key;
     }
     return {};
+}
+
+// The object's script class name ("weapons/weapon_scythe_chaos_fang"): class = vtable slot 0x08, its Name = class
+// vtable slot 0x10 (as sacrifice.cpp reads it). nullptr if unknown. Callers run under SEH.
+const char* ClassNameOf(const void* obj) {
+    using GetClass_t = void*(__fastcall*)(const void*);
+    using GetName_t = const void*(__fastcall*)(void*);
+    void* cls = reinterpret_cast<GetClass_t>((*reinterpret_cast<void* const* const*>(obj))[0x08 / 8])(obj);
+    if (!cls) return nullptr;
+    const void* name = reinterpret_cast<GetName_t>((*reinterpret_cast<void* const* const*>(cls))[0x10 / 8])(cls);
+    return name ? g_cstr(name) : nullptr;
+}
+
+int g_loggedMissing = 0;
+int g_loggedScaling = 0;
+
+// The help text for an item ("" if none): its special ability explained ("Execution: ..."), and the scaling line
+// for items whose script class keeps them at Death's level (itemhelplogic.h, generated list). Callers run under SEH.
+std::string HelpFor(const char* item) {
+    std::string ability;
+    std::string key = SpecialAbilityKey(item);
+    if (!key.empty()) {
+        if (const Ability* a = FindAbility(key.c_str())) {
+            const char* name = Translate(key.c_str());
+            ability = itemhelplogic::AbilityParagraph(name ? name : a->name, a->text);
+        } else if (g_loggedMissing < 20) {
+            ++g_loggedMissing;
+            logger::Info("ItemHelp: no explanation for special ability \"{}\"", key);
+        }
+    }
+    std::string scaling;
+    const char* cls = ClassNameOf(item);
+    if (const auto* sc = itemhelplogic::FindScalingClass(cls)) {
+        scaling = itemhelplogic::ScalingParagraph(sc->onLevelUp);
+        if (g_loggedScaling < 10) {
+            ++g_loggedScaling;
+            using VInt_t = int(__fastcall*)(const void*);
+            int level = reinterpret_cast<VInt_t>((*reinterpret_cast<void* const* const*>(item))[0x250 / 8])(item);
+            logger::Info("ItemHelp: {} scales with Death's level ({}; item level {})", cls,
+                         sc->onLevelUp ? "at every level up" : "on every load", level);
+        }
+    }
+    return itemhelplogic::JoinHelp(ability, scaling);
 }
 
 // ---- Scaleform object access (GFx 4 ObjectInterface vtable: release 0x10, GetMember 0x20, SetMember 0x28, the
@@ -226,21 +219,12 @@ std::string MemberString(const Value& obj, const char* name) {
 }
 
 // ---- The hook --------------------------------------------------------------------------------------------------
-int g_loggedMissing = 0;
 bool g_loggedOnce = false;
 
 void Augment(const char* item, Value* entry) {
     if ((entry->type & 0x8F) < 8 || !entry->objif) return;  // not an object
-    std::string key = SpecialAbilityKey(item);
-    if (key.empty()) return;  // no special ability: the entry stays vanilla
-    const Ability* a = FindAbility(key.c_str());
-    if (!a) {
-        if (g_loggedMissing < 20) {
-            ++g_loggedMissing;
-            logger::Info("ItemHelp: no explanation for special ability \"{}\"", key);
-        }
-        return;
-    }
+    std::string help = HelpFor(item);
+    if (help.empty()) return;  // no special ability, not a scaling item: the entry stays vanilla
 
     // The game's description: a translated text, or a "$" key the movie would translate. A key is translated
     // here (the movie could not translate key + our text); if that fails, the entry is left alone.
@@ -261,18 +245,12 @@ void Augment(const char* item, Value* entry) {
     Release(cur);
     if (!ok) return;
 
-    const char* name = Translate(key.c_str());
-    std::string text = desc;
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\n' || text.back() == '\r')) text.pop_back();
-    if (!text.empty()) text += "\n\n";
-    text += name ? name : a->name;
-    text += ": ";
-    text += a->text;
+    std::string text = itemhelplogic::AppendHelp(desc, help);
     SetMember(*entry, "description", Value::String(text.c_str()));  // the movie copies the string
 
     if (!g_loggedOnce) {
         g_loggedOnce = true;
-        logger::Info("ItemHelp: explained special ability {} in an item description", a->name);
+        logger::Info("ItemHelp: added the help text to an item description ({})", gamestate::ActiveWindowName());
     }
 }
 
@@ -334,6 +312,7 @@ constexpr double kGap = 4;     // px between the rows and the explanation
 constexpr double kMargin = 6;  // px kept free above the panel's bottom edge
 
 std::atomic<DWORD> g_gameThread{0};
+int g_windowSerial = 0;  // +1 on every window switch (movie roots found by probing must be found again)
 void* g_highlighted = nullptr;  // item of the last details build in the inventory (game thread)
 void* g_invRoot = nullptr;  // inventory movie root, found by probing drawn movies; reset on every window switch
 long g_lastWheel = 0;
@@ -374,6 +353,7 @@ struct PanelState {
 PanelState g_ps;
 
 std::string P(const char* base, const char* member) { return std::string(base) + "." + member; }
+
 bool Num(void* root, const std::string& path, double& out) { return gfx::GetNumber(root, path.c_str(), out); }
 void SetNum(void* root, const std::string& path, double v) { gfx::SetNumber(root, path.c_str(), v); }
 void SetBool(void* root, const std::string& path, bool v) { gfx::SetValue(root, path.c_str(), Value::Bool(v)); }
@@ -385,6 +365,33 @@ std::string Row(int i) {
     char b[24];
     std::snprintf(b, sizeof b, "m_ItemStat%d", i);
     return P(kSel, b);
+}
+
+// The game's "Special Ability: <name>" row: its value field (plain text, SubHeader.m_SubTextField) in the gold of
+// legendary item names, like the name in DS2Fix's text. Set every frame the row shows it (the movie refills the rows
+// on every highlight change); other rows keep their colour (the movie sets it with subTextColor when it compares).
+void GoldAbilityValue(void* root, const std::string& row) {
+    static std::string translated;
+    static bool looked = false;
+    if (!looked) {
+        looked = true;
+        if (const char* t = Translate(kSpecialKey)) translated = t;
+    }
+    std::string label;
+    if (!gfx::GetString(root, (row + ".text").c_str(), label)) return;
+    if (label != kSpecialKey && (translated.empty() || label != translated)) return;
+    double c = -1;
+    std::string field = row + ".m_SubTextField.textColor";
+    if (Num(root, field, c) && static_cast<unsigned>(c) != itemhelplogic::kGoldRgb)
+        SetNum(root, field, itemhelplogic::kGoldRgb);
+}
+
+// The colour of a row's value (white in the panels), for the body of DS2Fix's text: the copied row label format is
+// the label's lavender. 0xFFFFFF if unreadable.
+double ValueColor(void* root, const std::string& row) {
+    double c = -1;
+    if (!Num(root, row + ".m_SubTextField.textColor", c) || c < 0 || c > 0xFFFFFF) c = 0xFFFFFF;
+    return c;
 }
 
 void ResetInventoryRoot() {
@@ -485,7 +492,7 @@ bool CreatePanelField(void* root) {
     SetBool(root, f + ".multiline", true);
     SetBool(root, f + ".wordWrap", true);
     SetBool(root, f + ".selectable", false);
-    SetBool(root, f + ".html", false);
+    SetBool(root, f + ".html", true);  // the help is html (itemhelplogic: coloured name, numbers, terms)
     gfx::SetString(root, (f + ".autoSize").c_str(), "left");
     double embed = 1;
     Num(root, label + ".embedFonts", embed);
@@ -515,6 +522,8 @@ bool CreatePanelField(void* root) {
         SetNum(root, std::string(kFmt) + ".size", size);
     }
     gfx::SetString(root, (std::string(kFmt) + ".align").c_str(), "left");
+    color = ValueColor(root, Row(1));
+    SetNum(root, std::string(kFmt) + ".color", color);  // body in the value colour; html colours the rest
     g_ps.baseSize = size;
     SetBool(root, f + "._visible", false);
     SetBool(root, std::string(kSel) + ".ds2AbilityBg._visible", false);
@@ -555,7 +564,7 @@ void FillPanelField(void* root, const std::string& text, int rows) {
             gfx::Invoke(root, (f + ".setNewTextFormat").c_str(), &fmt, 1);
             gfx::ReleaseValue(fmt);
         }
-        gfx::SetString(root, (f + ".text").c_str(), text.c_str());
+        gfx::SetString(root, (f + ".htmlText").c_str(), text.c_str());
         if (!Num(root, f + "._height", h)) break;
         if (h <= a.h || size <= g_ps.baseSize * 0.75) break;
         size = std::max(g_ps.baseSize * 0.75, size - 1);
@@ -597,6 +606,8 @@ void UpdatePanel(void* root) {
     }
     bool moreInfo = Visible(root, P(kSel, "m_MoreInfoMC"));
     int rows = VisibleRows(root);
+    for (int i = 1; i <= rows; ++i)
+        if (g_ps.rowOk[i]) GoldAbilityValue(root, Row(i));
     if (g_panelHas && rows > 0 && (g_ps.shownSerial != g_panelSerial || g_ps.shownRows != rows)) {
         g_ps.shownSerial = g_panelSerial;
         g_ps.shownRows = rows;
@@ -615,6 +626,369 @@ void UpdatePanel(void* root) {
             logger::Info("ItemHelp: panel text {} (rows {}, More Info {}; field _visible {:.0f}, _alpha {:.0f})",
                          want ? "shown" : "hidden", rows, moreInfo ? "open" : "closed", vis, alpha);
         }
+    }
+}
+
+// ---- Item panels of other screens (merchants, Vulgrim, Blackroot, trainer, tome, chronicle, popups) -------------------
+// Their movies are not dumped, so the panel is found at run time, in the movie whose item details the game just built
+// (the details builder's movie+0x18 MovieRoot): a breadth-first walk over its clips (MovieClip.getInstanceAtDepth over
+// the timeline depths and the first dynamic ones, each child addressed by its _target), a few thousand calls per
+// frame, finds every property row clip (the shared SubHeader component: m_TextField label + m_SubTextField value,
+// SH_CLIK_Library) and every ScrollingTextBox (the "More Info" description). The rows' clip is the parent with the
+// most rows whose label is one of the rows the game just sent (itemhelplogic::PickRowParent). DS2Fix then puts its
+// own text field into that clip, under the lowest shown row, across the rows' width, with the row label's text format
+// (as in the inventory), shrinking to 75 % before running past the panel's bottom (the clip's bounds), and a backing in
+// the panel's black below it if it still does. Hidden while the description box's clip in the panel is shown over it
+// (More Info open) and when the item has no help text. Logged ("ItemHelp: panel ...").
+constexpr int kGenSlots = 3;
+constexpr int kGenMaxClips = 500;     // clips visited per search
+constexpr int kGenBudget = 3000;      // game calls per frame for the search
+constexpr int kTimelineDepths = 256;  // timeline children: getInstanceAtDepth(-16384 + 1 .. 256)
+constexpr int kDynamicDepths = 48;    // attachMovie / createEmptyMovieClip children at depths 0..47
+constexpr int kMaxPathSegments = 12;
+
+struct GenPanel {
+    void* root = nullptr;
+    unsigned lastUse = 0;
+    std::string text;  // the highlighted item's help ("" none)
+    int serial = 0;    // +1 when the text changes
+    std::vector<std::string> labels;  // row labels the game sent last (keys and their translations)
+    enum Phase { kIdle, kSearch, kFound, kFailed } phase = kIdle;
+    std::vector<std::string> queue, seen;
+    size_t next = 0;
+    int clips = 0;
+    std::vector<itemhelplogic::RowClip> rows;
+    std::vector<std::string> boxes;      // ScrollingTextBox paths
+    std::string parent;                  // the rows' clip
+    std::vector<std::string> panelRows;  // its row clips
+    std::string moreInfo;                // the description box's ancestor directly under parent ("" none)
+    int windowSerial = -1;
+    bool created = false, failed = false;
+    double baseSize = 0;
+    bool haveBounds = false;
+    double left = 0, right = 0, bottom = 0;  // the rows' clip's bounds (own coordinates)
+    int shownSerial = -1, shownRows = -1;
+    bool visible = false, bgVisible = false;
+    int logs = 0;
+};
+GenPanel g_gen[kGenSlots];
+unsigned g_genClock = 0;
+int g_genShown = 0;           // times a panel text was shown outside the inventory (for the probe)
+std::string g_genLastWindow;  // window of the last one
+
+GenPanel* GenFor(void* root, bool create) {
+    for (auto& g : g_gen)
+        if (g.root == root) return &g;
+    if (!create) return nullptr;
+    GenPanel* lru = &g_gen[0];
+    for (auto& g : g_gen)
+        if (g.lastUse < lru->lastUse) lru = &g;
+    *lru = GenPanel();
+    lru->root = root;
+    return lru;
+}
+
+std::string MovieUrlOf(void* root) {
+    std::string url;
+    gfx::GetString(root, "_root._url", url);
+    return url.empty() ? std::string("(no url)") : url;
+}
+
+// Bounds of `clip` in `space`'s coordinates (MovieClip.getBounds).
+bool Bounds(void* root, const std::string& clip, const std::string& space, double& xMin, double& xMax, double& yMin,
+            double& yMax) {
+    Value sp, b;
+    if (!gfx::GetValue(root, space.c_str(), sp)) return false;
+    bool ok = gfx::InvokeResult(root, (clip + ".getBounds").c_str(), &sp, 1, b) && (b.type & 0x8F) >= 8;
+    gfx::ReleaseValue(sp);
+    if (ok) {
+        const char* names[4] = {"xMin", "xMax", "yMin", "yMax"};
+        double* outs[4] = {&xMin, &xMax, &yMin, &yMax};
+        for (int i = 0; i < 4 && ok; ++i) {
+            Value v;
+            ok = GetMember(b, names[i], v) && v.Num(*outs[i]);
+            Release(v);
+        }
+    }
+    gfx::ReleaseValue(b);
+    return ok && xMax > xMin && yMax > yMin && xMax - xMin < 1e6;
+}
+
+bool IsRowClip(void* root, const std::string& p) {
+    double v;
+    return Num(root, p + ".m_TextField._x", v) && Num(root, p + ".m_SubTextField._x", v);
+}
+bool IsTextBoxClip(void* root, const std::string& p) {
+    double v;
+    return Num(root, p + ".m_BaseHeight", v) && Num(root, p + ".m_Text._height", v);
+}
+
+// Queues the clip children of `p`; returns the game calls made.
+int QueueChildren(void* root, GenPanel& g, const std::string& p) {
+    double frame;
+    if (!Num(root, p + "._currentframe", frame)) return 1;  // not a movie clip
+    if (std::count(p.begin(), p.end(), '.') >= kMaxPathSegments) return 1;
+    std::string fn = p + ".getInstanceAtDepth";
+    int calls = 1;
+    auto visit = [&](int depth) {
+        Value d = Value::Number(depth), child;
+        ++calls;
+        if (gfx::InvokeResult(root, fn.c_str(), &d, 1, child) && IsDObj(child)) {
+            std::string path = textscroll::TargetToPath(MemberString(child, "_target"));
+            if (!path.empty() && path != p && std::find(g.seen.begin(), g.seen.end(), path) == g.seen.end()) {
+                g.seen.push_back(path);
+                g.queue.push_back(path);
+            }
+        }
+        gfx::ReleaseValue(child);
+    };
+    for (int i = 1; i <= kTimelineDepths; ++i) visit(-16384 + i);
+    for (int i = 0; i < kDynamicDepths; ++i) visit(i);
+    return calls;
+}
+
+void StartSearch(GenPanel& g) {
+    g.phase = GenPanel::kSearch;
+    g.queue.assign(1, "_root");
+    g.seen.assign(1, "_root");
+    g.next = 0;
+    g.clips = 0;
+    g.rows.clear();
+    g.boxes.clear();
+    g.parent.clear();
+    g.panelRows.clear();
+    g.moreInfo.clear();
+    g.created = g.failed = false;
+    g.shownSerial = g.shownRows = -1;
+    g.visible = g.bgVisible = false;
+}
+
+void FinishSearch(void* root, GenPanel& g) {
+    g.queue.clear();
+    g.seen.clear();
+    g.parent = itemhelplogic::PickRowParent(g.rows);
+    if (g.parent.empty()) {
+        g.phase = GenPanel::kFailed;
+        logger::Info("ItemHelp: panel rows not found in {} ({} clips, {} row clips; window {})", MovieUrlOf(root),
+                     g.clips, g.rows.size(), gamestate::ActiveWindowName());
+        return;
+    }
+    for (const auto& r : g.rows)
+        if (r.parent == g.parent) g.panelRows.push_back(r.path);
+    for (const auto& b : g.boxes)
+        if (b.size() > g.parent.size() + 1 && b.compare(0, g.parent.size() + 1, g.parent + ".") == 0) {
+            size_t end = b.find('.', g.parent.size() + 1);
+            g.moreInfo = b.substr(0, end);
+            break;
+        }
+    double y0 = 0;
+    g.haveBounds = Bounds(root, g.parent, g.parent, g.left, g.right, y0, g.bottom);
+    g.phase = GenPanel::kFound;
+    logger::Info("ItemHelp: panel rows in {} ({} rows, description box {}, bounds x {:.0f}..{:.0f} bottom {:.0f}{}) in "
+                 "{} (window {}; {} clips searched)",
+                 g.parent, g.panelRows.size(), g.moreInfo.empty() ? "-" : g.moreInfo, g.left, g.right, g.bottom,
+                 g.haveBounds ? "" : " (unknown)", MovieUrlOf(root), gamestate::ActiveWindowName(), g.clips);
+}
+
+void SearchStep(void* root, GenPanel& g) {
+    int budget = kGenBudget;
+    while (budget > 0 && g.next < g.queue.size() && g.clips < kGenMaxClips) {
+        std::string p = g.queue[g.next++];
+        ++g.clips;
+        if (IsRowClip(root, p)) {
+            itemhelplogic::RowClip r;
+            r.path = p;
+            r.parent = itemhelplogic::ParentPath(p);
+            std::string label;
+            gfx::GetString(root, (p + ".text").c_str(), label);
+            r.matches = itemhelplogic::LabelMatches(label, g.labels);
+            g.rows.push_back(r);
+            budget -= 3;
+            continue;
+        }
+        if (IsTextBoxClip(root, p)) {
+            g.boxes.push_back(p);
+            budget -= 2;
+            continue;
+        }
+        budget -= QueueChildren(root, g, p);
+    }
+    if (g.next >= g.queue.size() || g.clips >= kGenMaxClips) FinishSearch(root, g);
+}
+
+bool CreateGenField(void* root, GenPanel& g) {
+    std::string f = g.parent + ".ds2Help", fmtPath = g.parent + ".ds2HelpFmt";
+    double probe = 0;
+    if (!Num(root, f + "._x", probe)) {  // not there yet (it stays in the movie across window switches)
+        double depth = 0;
+        Value d;
+        if (gfx::InvokeResult(root, P(g.parent.c_str(), "getNextHighestDepth").c_str(), nullptr, 0, d)) d.Num(depth);
+        gfx::ReleaseValue(d);
+        if (depth <= 0) depth = 16100;
+        Value bgArgs[2] = {Value::String("ds2HelpBg"), Value::Number(depth)};
+        gfx::Invoke(root, P(g.parent.c_str(), "createEmptyMovieClip").c_str(), bgArgs, 2);
+        Value a[6] = {Value::String("ds2Help"), Value::Number(depth + 1), Value::Number(0), Value::Number(0),
+                      Value::Number(100), Value::Number(24)};
+        if (!gfx::Invoke(root, P(g.parent.c_str(), "createTextField").c_str(), a, 6) || !Num(root, f + "._x", probe))
+            return false;
+    }
+    std::string label = g.panelRows[0] + ".m_TextField";
+    SetBool(root, f + ".multiline", true);
+    SetBool(root, f + ".wordWrap", true);
+    SetBool(root, f + ".selectable", false);
+    SetBool(root, f + ".html", true);
+    gfx::SetString(root, (f + ".autoSize").c_str(), "left");
+    double embed = 1;
+    Num(root, label + ".embedFonts", embed);
+    SetBool(root, f + ".embedFonts", embed != 0);
+    Value fmt;
+    if (!gfx::InvokeResult(root, (label + ".getTextFormat").c_str(), nullptr, 0, fmt) || (fmt.type & 0x8F) < 8) {
+        gfx::ReleaseValue(fmt);
+        logger::Write("ItemHelp: panel row has no text format; panel text off there");
+        return false;
+    }
+    gfx::SetValue(root, fmtPath.c_str(), fmt);
+    gfx::ReleaseValue(fmt);
+    double size = 0;
+    std::string font;
+    Num(root, fmtPath + ".size", size);
+    gfx::GetString(root, (fmtPath + ".font").c_str(), font);
+    if (size <= 0) {
+        size = 14;
+        SetNum(root, fmtPath + ".size", size);
+    }
+    gfx::SetString(root, (fmtPath + ".align").c_str(), "left");
+    SetNum(root, fmtPath + ".color", ValueColor(root, g.panelRows[0]));
+    g.baseSize = size;
+    SetBool(root, f + "._visible", false);
+    SetBool(root, g.parent + ".ds2HelpBg._visible", false);
+    logger::Info("ItemHelp: panel text field {} (font \"{}\", size {:.0f}, embedded {})", f, font, size, embed != 0);
+    return true;
+}
+
+int GenVisibleRows(void* root, const GenPanel& g, std::vector<itemhelplogic::Box>& boxes) {
+    int shown = 0;
+    boxes.clear();
+    for (const auto& r : g.panelRows) {
+        itemhelplogic::Box b;
+        if (!(Num(root, r + "._x", b.x) && Num(root, r + "._y", b.y) && Num(root, r + "._width", b.w) &&
+              Num(root, r + "._height", b.h)))
+            continue;
+        b.visible = Visible(root, r);
+        shown += b.visible;
+        boxes.push_back(b);
+    }
+    return shown;
+}
+
+void FillGenField(void* root, GenPanel& g, const std::vector<itemhelplogic::Box>& rows, int shown) {
+    std::string f = g.parent + ".ds2Help", fmtPath = g.parent + ".ds2HelpFmt", bg = g.parent + ".ds2HelpBg";
+    itemhelplogic::Box a = itemhelplogic::AreaBelowRows(rows, g.haveBounds ? g.bottom : 0, kGap, kMargin);
+    SetNum(root, f + "._x", a.x);
+    SetNum(root, f + "._y", a.y);
+    SetNum(root, f + "._width", a.w);
+    double size = g.baseSize, h = 0;
+    for (int step = 0; step < 8; ++step) {
+        SetNum(root, fmtPath + ".size", size);
+        Value fmt;
+        if (gfx::GetValue(root, fmtPath.c_str(), fmt)) {
+            gfx::Invoke(root, (f + ".setNewTextFormat").c_str(), &fmt, 1);
+            gfx::ReleaseValue(fmt);
+        }
+        gfx::SetString(root, (f + ".htmlText").c_str(), g.text.c_str());
+        if (!Num(root, f + "._height", h)) break;
+        if (a.h <= 0 || h <= a.h || size <= g.baseSize * 0.75) break;
+        size = std::max(g.baseSize * 0.75, size - 1);
+    }
+    double end = a.y + h;
+    g.bgVisible = g.haveBounds && end > g.bottom - kMargin;
+    if (g.bgVisible) {
+        gfx::Invoke(root, (bg + ".clear").c_str(), nullptr, 0);
+        Value fill[2] = {Value::Number(0x000000), Value::Number(90)};
+        gfx::Invoke(root, (bg + ".beginFill").c_str(), fill, 2);
+        double pts[5][2] = {{g.left, g.bottom - 1}, {g.right, g.bottom - 1}, {g.right, end + kMargin},
+                            {g.left, end + kMargin}, {g.left, g.bottom - 1}};
+        for (int i = 0; i < 5; ++i) {
+            Value xy[2] = {Value::Number(pts[i][0]), Value::Number(pts[i][1])};
+            gfx::Invoke(root, (bg + (i == 0 ? ".moveTo" : ".lineTo")).c_str(), xy, 2);
+        }
+        gfx::Invoke(root, (bg + ".endFill").c_str(), nullptr, 0);
+    }
+    SetBool(root, bg + "._visible", g.visible && g.bgVisible);
+    if (g.logs < 6) {
+        ++g.logs;
+        logger::Info("ItemHelp: panel text for {} rows at ({:.1f}, {:.1f}) width {:.1f}, {:.1f} px high at size {:.0f}{}",
+                     shown, a.x, a.y, a.w, h, size, g.bgVisible ? "; panel extended below" : "");
+    }
+}
+
+// The description box covers our text (More Info open)?
+bool MoreInfoOver(void* root, const GenPanel& g) {
+    if (g.moreInfo.empty() || !Visible(root, g.moreInfo)) return false;
+    double x0, x1, y0, y1;
+    if (!Bounds(root, g.moreInfo, g.parent, x0, x1, y0, y1)) return false;
+    itemhelplogic::Box mi{x0, y0, x1 - x0, y1 - y0, true}, me;
+    std::string f = g.parent + ".ds2Help";
+    if (!(Num(root, f + "._x", me.x) && Num(root, f + "._y", me.y) && Num(root, f + "._width", me.w) &&
+          Num(root, f + "._height", me.h)))
+        return false;
+    return itemhelplogic::Overlap(mi, me);
+}
+
+void GenericDraw(void* root, GenPanel& g) {
+    if (g.windowSerial != g_windowSerial) {  // another window came and went: check the found paths still hold
+        g.windowSerial = g_windowSerial;
+        if (g.phase == GenPanel::kFound && (g.panelRows.empty() || !IsRowClip(root, g.panelRows[0])))
+            g.phase = GenPanel::kIdle;
+        g.created = false;
+        g.shownSerial = -1;
+        g.visible = false;
+    }
+    if (g.text.empty() && !g.visible) return;  // nothing to show, nothing shown
+    if (g.phase == GenPanel::kIdle) StartSearch(g);
+    if (g.phase == GenPanel::kSearch) {
+        SearchStep(root, g);
+        return;
+    }
+    if (g.phase != GenPanel::kFound || g.failed) return;
+    if (!g.created) {
+        g.created = CreateGenField(root, g);
+        if (!g.created) {
+            g.failed = true;
+            return;
+        }
+    }
+    std::vector<itemhelplogic::Box> rows;
+    int shown = GenVisibleRows(root, g, rows);
+    for (const auto& r : g.panelRows) GoldAbilityValue(root, r);
+    if (!g.text.empty() && shown > 0 && (g.shownSerial != g.serial || g.shownRows != shown)) {
+        g.shownSerial = g.serial;
+        g.shownRows = shown;
+        FillGenField(root, g, rows, shown);
+    }
+    bool want = !g.text.empty() && shown > 0 && Visible(root, g.parent) && !MoreInfoOver(root, g);
+    if (want != g.visible) {
+        g.visible = want;
+        SetBool(root, g.parent + ".ds2Help._visible", want);
+        SetBool(root, g.parent + ".ds2HelpBg._visible", want && g.bgVisible);
+        if (want) {
+            ++g_genShown;
+            g_genLastWindow = gamestate::ActiveWindowName();
+        }
+        if (g.logs < 12) {
+            ++g.logs;
+            logger::Info("ItemHelp: panel text {} in {} (window {}, rows {})", want ? "shown" : "hidden", g.parent,
+                         gamestate::ActiveWindowName(), shown);
+        }
+    }
+}
+
+bool SafeGenericDraw(void* root, GenPanel& g) {
+    __try {
+        GenericDraw(root, g);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
     }
 }
 
@@ -687,7 +1061,20 @@ bool SafeInventoryDraw(void* root) {
 }
 
 void OnDraw(void* root) {
-    if (GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed) || !InventoryOpen()) return;
+    if (GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return;
+    if (!InventoryOpen()) {
+        if (GenPanel* g = GenFor(root, false)) {
+            static bool loggedGen = false;
+            if (!g->failed && !SafeGenericDraw(root, *g)) {
+                g->failed = true;
+                if (!loggedGen) {
+                    loggedGen = true;
+                    logger::Write("ItemHelp: exception in the item panel code of another screen; panel text off there");
+                }
+            }
+        }
+        return;
+    }
     static bool logged = false;
     if (!SafeInventoryDraw(root)) {
         g_ps.failed = true;
@@ -698,17 +1085,11 @@ void OnDraw(void* root) {
     }
 }
 
-// Ability text for the highlighted item (details builder, inventory only).
+// Help text for the highlighted item (details builder, inventory only).
 void NotePanelItem(const char* item) {
-    std::string key = SpecialAbilityKey(item);
-    const Ability* a = key.empty() ? nullptr : FindAbility(key.c_str());
-    std::string text;
-    if (a) {
-        const char* name = Translate(key.c_str());
-        text = std::string(name ? name : a->name) + ": " + a->text;
-    }
-    if ((a != nullptr) != g_panelHas || text != g_panelText) {
-        g_panelHas = a != nullptr;
+    std::string text = HelpFor(item);
+    if (!text.empty() != g_panelHas || text != g_panelText) {
+        g_panelHas = !text.empty();
         g_panelText = text;
         ++g_panelSerial;
     }
@@ -721,6 +1102,51 @@ bool SafeNotePanelItem(const void* item) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_panelHas = false;
         ++g_panelSerial;
+        return false;
+    }
+}
+
+// Another screen's item details were built (merchant, Vulgrim, ...): its help text and the row labels the game sent,
+// for the run-time panel (GenericDraw). Game thread.
+void NoteGeneric(const char* item, const Value* rows, void* root) {
+    GenPanel& g = *GenFor(root, true);
+    g.lastUse = ++g_genClock;
+    std::string text = HelpFor(item);
+    if (text != g.text) {
+        g.text = text;
+        ++g.serial;
+    }
+    std::vector<std::string> labels;
+    if ((rows->type & 0x8F) == 9 && rows->objif) {
+        unsigned n = ArraySize(*rows);
+        for (unsigned i = 0; i < n && i < 16; ++i) {
+            Value row;
+            if (GetElement(*rows, i, row) && (row.type & 0x8F) >= 8) {
+                std::string name = MemberString(row, "name");
+                if (!name.empty()) {
+                    labels.push_back(name);
+                    if (name[0] == '$')
+                        if (const char* t = Translate(name.c_str())) labels.push_back(t);
+                }
+            }
+            Release(row);
+        }
+    }
+    if (!labels.empty()) g.labels = labels;
+    // A search that found no rows tries again with the next item (rows may not have been shown yet), a few times.
+    static int retries = 0;
+    if (g.phase == GenPanel::kFailed && retries < 6) {
+        ++retries;
+        g.phase = GenPanel::kIdle;
+    }
+}
+
+bool SafeNoteGeneric(const void* item, const Value* rows, void* movie) {
+    __try {
+        void* root = *reinterpret_cast<void**>(static_cast<char*>(movie) + 0x18);
+        if (root) NoteGeneric(static_cast<const char*>(item), rows, root);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
 }
@@ -837,6 +1263,12 @@ void __fastcall DetailsDetour(void* owner, void* item, Value* out, void* movie, 
         logged = true;
         logger::Write("ItemHelp: exception while filtering comparison rows; panel left as the game built it");
     }
+    // Other screens (merchant, Vulgrim, Blackroot, trainer, tome, chronicle, popups): the run-time panel.
+    static bool loggedGen = false;
+    if (!InventoryOpen() && !SafeNoteGeneric(item, out, movie) && !loggedGen) {
+        loggedGen = true;
+        logger::Write("ItemHelp: exception while noting another screen's item panel");
+    }
 }
 
 // ---- Active menu window ------------------------------------------------------------------------------------------
@@ -845,7 +1277,6 @@ void __fastcall DetailsDetour(void* owner, void* item, Value* out, void* movie, 
 void* g_inventoryWindows[4] = {};
 void* g_activeWindow = nullptr;
 bool g_loggedWindow = false;
-int g_windowSerial = 0;  // +1 on every window switch (movie roots found by probing must be found again)
 
 bool IsInventoryName(const char* name) { return _stricmp(name, "ui_inventory/charactermenu_inventory") == 0; }
 
@@ -902,6 +1333,23 @@ void __fastcall EntryDetour(void* item, Value* out, void* movie) {
         logger::Write("ItemHelp: exception while adding an explanation; entry left as the game built it");
     }
 }
+const char* SafeClassName(const void* item) {
+    __try {
+        return ClassNameOf(item);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+void HelpInto(const void* item, std::string& out) { out = HelpFor(static_cast<const char*>(item)); }
+bool SafeHelp(const void* item, std::string& out) {
+    __try {
+        HelpInto(item, out);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 }  // namespace
 
 bool FeedListOpen() { return g_feedList && InventoryOpen(); }
@@ -910,6 +1358,31 @@ void* InventoryRoot() { return InventoryOpen() ? g_invRoot : nullptr; }
 void* HighlightedItem() { return InventoryOpen() ? g_highlighted : nullptr; }
 
 int WindowSerial() { return g_windowSerial; }
+
+std::string HelpText(const void* item) {
+    std::string out;
+    if (!item || !g_cstr) return out;
+    SafeHelp(item, out);
+    return out;
+}
+
+bool ScalesWithLevel(const void* item, bool* onLevelUp) {
+    if (!item || !g_cstr) return false;
+    const char* cls = SafeClassName(item);
+    const auto* sc = itemhelplogic::FindScalingClass(cls);
+    if (sc && onLevelUp) *onLevelUp = sc->onLevelUp;
+    return sc != nullptr;
+}
+
+std::string ItemClassName(const void* item) {
+    const char* cls = item && g_cstr ? SafeClassName(item) : nullptr;
+    return cls ? cls : "";
+}
+
+int OtherPanelShows(std::string* window) {
+    if (window) *window = g_genLastWindow;
+    return g_genShown;
+}
 
 bool InventoryOpen() {
     if (!g_activeWindow) {
