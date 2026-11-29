@@ -1,10 +1,13 @@
 // The armor look table (appearancelist.h) and its menu rows.
 #include <doctest/doctest.h>
 
+#include <cctype>
+#include <cstring>
 #include <cwchar>
 #include <set>
 #include <string>
 
+#include "appearanceicons_list.h"
 #include "appearancelist.h"
 #include "settings.h"
 
@@ -124,4 +127,28 @@ TEST_CASE("appearance: weapons only take looks of their own class") {
     CHECK(LookByVisual(kSecondary, gearlist::NameHash("hammerg01")) == hammer);
     CHECK(LookByVisual(kPrimary, gearlist::NameHash("doublescythet01")) == lifebane);
     CHECK(std::wstring(kSlots[kPrimary].key) == L"Primary");
+}
+
+TEST_CASE("appearance: every look's piece has an inventory icon (appearanceicons_list.h, the catalog's tiles)") {
+    auto icon = [](const char* visual) -> const char* {
+        for (auto& li : appearanceicons::kIcons) {
+            std::string a = li.visual, b = visual;
+            for (auto& c : a) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            for (auto& c : b) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (a == b) return li.icon;
+        }
+        return nullptr;
+    };
+    for (int i = 0; i < kLookCount; ++i)
+        for (int s = 0; s < kSlotCount; ++s) {
+            if (!kLooks[i].visual[s]) continue;
+            CAPTURE(std::string(kLooks[i].visual[s]));
+            const char* ic = icon(kLooks[i].visual[s]);
+            REQUIRE(ic != nullptr);
+            CHECK(*ic != 0);
+            CHECK(std::strstr(ic, "_common") == nullptr);  // the item's own icon, not the weapon class's
+            CHECK(std::strcmp(ic, "ui_icons_small/icon_shoulder_ui") != 0);
+        }
+    CHECK(appearanceicons::kIconCount == 201 + 194);
+    CHECK(std::string(appearanceicons::kSlotIcons[kShoulders]).rfind("ui_icons_small/", 0) == 0);
 }
