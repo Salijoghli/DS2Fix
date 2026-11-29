@@ -8,7 +8,8 @@
   memory (DS2Fix.ini is never written) and deletes the flag file itself. Captures: <game>\DS2Fix_gfxtest_captures\*.bmp.
 
   Besides one case per setting value (DS2Fix's ambient occlusion and the game's SSAO override included: the picture
-  must change and come back; the occlusion line also names the depth buffer found and its encoding), the run applies
+  must change and come back; the occlusion line also names the depth buffer found and its encoding, and fails if light sources (the brightest 2 %
+  of pixels) lose more than 10 % or the whole frame more than 15 % of its brightness), the run applies
   every graphics preset (Original .. Ultra+) the way the preset does, checks that each module then reports that
   preset's values and that the menu shows that preset, that one changed value shows Custom, and compares the Original
   and Ultra+ pictures (preset_*.bmp).

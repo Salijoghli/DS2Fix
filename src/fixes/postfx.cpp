@@ -491,7 +491,12 @@ enum DepthMode { kModeUnknown = -1, kModeView = 0, kModeZw = 1, kModeViewOverFar
 std::atomic<int> g_depthMode{kModeUnknown};
 IDirect3DTexture9* g_modeFor = nullptr;  // the texture g_depthMode was decided for
 std::atomic<float> g_depthMin{0}, g_depthMedian{0}, g_depthMax{0};
+// Raw depth at or above which a pixel is sky / nothing drawn (the cleared value, when the probe saw one: a single value
+// filling a good part of the frame), and the farthest scene depth seen (raw). Updated by every probe.
+std::atomic<float> g_skyCut{1e30f}, g_farRaw{0};
+std::atomic<int> g_clearPct{0};
 double g_nextProbe = 0;
+constexpr double kReprobeSec = 10.0;  // the probe runs again this often while AO is on (sky cut, far depth)
 int g_probes = 0;
 IDirect3DSurface9* g_probeRt = nullptr;   // default pool: released before Reset
 IDirect3DSurface9* g_probeSys = nullptr;  // system memory
@@ -583,19 +588,31 @@ bool ProbeDepthMode(IDirect3DDevice9* dev, IDirect3DTexture9* depth) {
     std::vector<float> scene;
     for (float f : v)
         if (f != top) scene.push_back(f);
+    size_t topCount = v.size() - scene.size();
     if (scene.size() < v.size() / 8) return false;  // mostly empty: a menu or loading screen
     size_t distinct = 1;
     for (size_t i = 1; i < scene.size() && distinct < 16; ++i) distinct += scene[i] != scene[i - 1];
     if (distinct < 16) return false;
     float mn = scene.front(), med = scene[scene.size() / 2], mx = scene.back();
-    int mode = mx > 1.5f ? kModeView : med >= 0.75f ? kModeZw : kModeViewOverFar;
+    // Keep the encoding decided first; a later probe (another scene) only updates the sky cut and far depth.
+    int mode = g_depthMode.load() != kModeUnknown ? g_depthMode.load() : mx > 1.5f ? kModeView : med >= 0.75f ? kModeZw : kModeViewOverFar;
+    // One exact value on 2 % of the frame or more is the clear (or sky pinned to one depth): exclude it and everything
+    // past the scene's farthest depth. Otherwise only the far plane itself.
+    bool cleared = topCount * 50 >= v.size();
+    float cut = cleared ? mx + (top - mx) * 0.5f : mode == kModeView ? 1e30f : 0.99999f;
+    bool first = g_depthMode.load() == kModeUnknown;
+    g_skyCut = cut;
+    g_farRaw = mx;
+    g_clearPct = static_cast<int>(100 * topCount / v.size());
     g_depthMin = mn;
     g_depthMedian = med;
     g_depthMax = mx;
     g_depthMode = mode;
-    logger::Info("PostFX: depth buffer {}x{} format {}: values {:.4g} / {:.4g} / {:.4g} (min / median / max, cleared {:.4g}) -> {}",
-                 g_depthW, g_depthH, static_cast<int>(g_depthFormat), mn, med, mx, top,
-                 mode == kModeView ? "view depth" : mode == kModeZw ? "post-projection z/w" : "view depth / far");
+    if (first)
+        logger::Info("PostFX: depth buffer {}x{} format {}: values {:.4g} / {:.4g} / {:.4g} (min / median / max, top value {:.4g} on {}% "
+                     "of the frame{}) -> {}",
+                     g_depthW, g_depthH, static_cast<int>(g_depthFormat), mn, med, mx, top, g_clearPct.load(),
+                     cleared ? ": cleared / sky, excluded" : "", mode == kModeView ? "view depth" : mode == kModeZw ? "post-projection z/w" : "view depth / far");
     return true;
 }
 
@@ -632,9 +649,13 @@ uint32_t g_lastAoPresent = ~0u;
 bool g_loggedAo = false, g_loggedView = false;
 std::atomic<bool> g_aoViewFromRenderer{false};
 
+IDirect3DTexture9* g_aoFrame = nullptr;  // copy of the frame the composite reads (default pool: released before Reset)
+D3DFORMAT g_aoFrameFormat = D3DFMT_UNKNOWN;
+
 void ReleaseAoTex() {
     if (g_aoTex) g_aoTex->Release();
-    g_aoTex = nullptr;
+    if (g_aoFrame) g_aoFrame->Release();
+    g_aoTex = g_aoFrame = nullptr;
     g_aoW = g_aoH = 0;
 }
 
@@ -680,14 +701,24 @@ bool AmbientOcclusion(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3
         g_aoFailed = true;
         return false;
     }
-    if (!g_aoTex || g_aoW != desc.Width || g_aoH != desc.Height) {
+    if (!g_aoTex || g_aoW != desc.Width || g_aoH != desc.Height || g_aoFrameFormat != desc.Format) {
         ReleaseAoTex();
-        if (FAILED(CreateOwnTexture(dev, desc.Width, desc.Height, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, &g_aoTex))) {
-            g_aoTex = nullptr;
+        if (FAILED(CreateOwnTexture(dev, desc.Width, desc.Height, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, &g_aoTex)) ||
+            FAILED(CreateOwnTexture(dev, desc.Width, desc.Height, D3DUSAGE_RENDERTARGET, desc.Format, &g_aoFrame))) {
+            ReleaseAoTex();
             return false;
         }
         g_aoW = desc.Width;
         g_aoH = desc.Height;
+        g_aoFrameFormat = desc.Format;
+    }
+    // The composite reads the frame (to spare bright pixels), so it works from a copy.
+    {
+        IDirect3DSurface9* frameSurf = nullptr;
+        if (FAILED(g_aoFrame->GetSurfaceLevel(0, &frameSurf))) return false;
+        HRESULT hr = dev->StretchRect(target, nullptr, frameSurf, nullptr, D3DTEXF_NONE);
+        frameSurf->Release();
+        if (FAILED(hr)) return false;
     }
     IDirect3DSurface9* aoSurf = nullptr;
     if (FAILED(g_aoTex->GetSurfaceLevel(0, &aoSurf))) return false;
@@ -710,13 +741,20 @@ bool AmbientOcclusion(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3
         }
         default: lin[0] = view.farZ, lin[1] = 0, lin[2] = 0, lin[3] = 1; break;
     }
-    // World units are about a centimetre (arenalogic.h): a 1.2 m radius, faded out from 40 to 80 m, at most 1/8 of
-    // the frame height on screen (close-ups would otherwise sample far apart).
-    constexpr float kRadius = 120.0f, kFadeStart = 4000.0f, kFadeEnd = 8000.0f;
+    // Radius 3.5 % of the view depth (about 1/30 of the frame height on screen at the game's FOV, at most 1/12):
+    // independent of the depth's absolute scale, which the linearisation only knows as well as near / far. Faded out
+    // towards the farthest scene depth the probe saw (distant scenery is fogged and flat on screen).
+    constexpr float kRadiusFraction = 0.035f;
+    auto linear = [&](float d) { return (lin[0] * d + lin[1]) / std::max(lin[2] * d + lin[3], 1e-6f); };
+    float skyCut = g_skyCut.load(), farRaw = g_farRaw.load();
+    float zFar = farRaw > 0 ? linear(farRaw) : 1e30f;
+    if (!(zFar > 0) || !std::isfinite(zFar)) zFar = 1e30f;
     float screen[4] = {1.0f / w, 1.0f / h, w, h};
     float proj[4] = {view.tanX, view.tanY, 0, 0};
-    float fade[4] = {kFadeStart, std::min(kFadeEnd, view.farZ * 0.9f), kRadius * 0.03f, h / 8.0f};
-    float params[4] = {kRadius, std::clamp(strength, 0.0f, 1.0f), 0, 0};
+    float fade[4] = {skyCut, zFar * 0.7f, zFar * 1.2f, h / 12.0f};
+    float params[4] = {kRadiusFraction, 0, 0, 0};
+    // Composite: strength, and the brightness (0..1) where the occlusion fades out and is gone (flames, lamps, glow).
+    float composite[4] = {std::clamp(strength, 0.0f, 1.0f), 0.45f, 0.8f, 0};
     float offset[4] = {-1.0f / w, 1.0f / h, 0, 0};
     {
         SavedState saved(dev, g_chainState);
@@ -737,19 +775,18 @@ bool AmbientOcclusion(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3
         dev->SetPixelShaderConstantF(3, fade, 1);
         dev->SetPixelShaderConstantF(4, params, 1);
         InScene(dev, [&] { DrawClipQuad(dev); });
-        // Pass 2: blurred, multiplied onto the frame.
+        // Pass 2: blurred, applied to the frame copy (sparing bright pixels), written over the frame.
         CommonStates(dev, target);
         dev->SetVertexShader(g_fullscreenVS);
         dev->SetVertexShaderConstantF(0, offset, 1);
         dev->SetPixelShader(g_aoBlurPS);
         dev->SetTexture(0, g_aoTex);
         dev->SetTexture(1, depth);
+        dev->SetTexture(2, g_aoFrame);
         PointSampler(dev, 0);
         PointSampler(dev, 1);
-        dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
-        dev->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
-        dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ZERO);
-        dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR);
+        PointSampler(dev, 2);
+        dev->SetPixelShaderConstantF(3, composite, 1);
         InScene(dev, [&] { DrawClipQuad(dev); });
     }
     aoSurf->Release();
@@ -783,7 +820,14 @@ void RunAo(IDirect3DDevice9* dev, IDirect3DSurface9* rt, const D3DSURFACE_DESC& 
         g_probes = 0;
         g_nextProbe = 0;
     }
-    if (g_depthMode.load() == kModeUnknown) {
+    if (g_depthMode.load() != kModeUnknown) {
+        // Known: refresh the sky cut and far depth now and then (new scene), without holding up the frame's AO.
+        double now = timing::Seconds();
+        if (now >= g_nextProbe) {
+            g_nextProbe = now + kReprobeSec;
+            ProbeDepthMode(dev, depth);
+        }
+    } else {
         double now = timing::Seconds();
         if (now < g_nextProbe) return;
         g_nextProbe = now + 0.5;
@@ -1060,6 +1104,8 @@ TestState GetTestState() {
     t.depthMin = g_depthMin.load(r);
     t.depthMedian = g_depthMedian.load(r);
     t.depthMax = g_depthMax.load(r);
+    t.depthSkyCut = g_skyCut.load(r);
+    t.depthClearPct = g_clearPct.load(r);
     t.aoViewFromRenderer = g_aoViewFromRenderer.load(r);
     return t;
 }
