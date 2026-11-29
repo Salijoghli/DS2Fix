@@ -1,0 +1,14 @@
+#pragma once
+// The native "Mod Settings" page: the game's own Options screen (movie ui_inventory/CharacterMenu_Options) filled with
+// DS2Fix's settings instead of the game's (see docs/native-mod-menu.md, section 10).
+
+namespace menu::modpage {
+void Install();
+// The next Options screen the game opens becomes the Mod Settings page. `from` is logged ("pause menu", "title
+// menu"). The caller then makes the game open its Options screen (the pause menu's Options row, the title menu's
+// "options" action).
+void Request(const char* from);
+// Test mode (pause menu test flag "modsettings", src/menu/native.cpp): the page tours its tabs and gets a row ready
+// for the test script to toggle (tools/modmenutest.ps1).
+void SetTest(bool on);
+}  // namespace menu::modpage
