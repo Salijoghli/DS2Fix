@@ -65,6 +65,7 @@ explained there.
 | Restart from checkpoint | Untested | A **Restart from checkpoint** row in the pause menu (Esc), right after Resume. It asks first (the game's own confirmation box) and then reloads your last checkpoint (the save the game's Continue would load) straight away, without going through the main menu. For when Death is stuck, e.g. fell out of the level. Nothing is saved. Not shown in cutscenes and dialogue (when the pause menu only offers Resume and Quit). Always on. |
 | Possessed weapon sacrifice: special abilities carry over | Untested | When you sacrifice a weapon with a special ability (Lich Lightning, Bheithir's Fire, Arcing, Defile, ...) to a possessed weapon, there is a small chance (10% by default, `Chance`) that the possessed weapon gains that ability, up to 4 special abilities per weapon. Every special ability can carry over, also the ones that are part of their weapon's own script (Midas Touch, Execution, Fate, Might and Gaze of Saron, Gnomad, Mortis, Skeletal, Searing Venom, Dark Talons, Blackened Heart): that script then works for the possessed weapon while it is equipped, also after loading a save. The sacrifice panel shows a line under the highlighted weapon's properties: the chance, or why its ability can't carry over (the possessed weapon already has it or already has 4). When it carries over, the same line says so. The gained ability is kept in your save. Each roll is written to `DS2Fix.log` (`Sacrifice: ...`). In the F2 menu under General > Possessed weapons. `[Sacrifice]` |
 | Inventory size | Untested | Each gear category (primary and secondary weapons, shoulders, armor, gauntlets, boots, talismans) holds 42 items instead of the game's 21, so loot no longer stays on the ground because the bag is full. The inventory grid scrolls to the extra pages. Fixed at 42 per category. **Save note:** the save keeps the extra items and stays loadable without DS2Fix (the game's loader takes every saved item), but without DS2Fix a category above 21 takes nothing new until you sell or dismantle it below 21. `tools/saveinventory.py` lists the counts in a save. |
+| Inventory size | Untested | Each gear category (primary and secondary weapons, shoulders, armor, gauntlets, boots, talismans) holds 42 items instead of the game's 21 (3 more rows of 7), so loot no longer stays on the ground because the bag is full. The grid scrolls to the extra rows: a scroll indicator appears beside it when a category has more than 21 items, and the mouse wheel scrolls it (keys / controller scroll it when the selection moves past the last visible row). Always on. **Save note:** the save keeps the extra items and stays loadable without DS2Fix (the game's loader takes every saved item), but without DS2Fix a category above 21 takes nothing new until you sell or dismantle it below 21. `tools/saveinventory.py` lists the counts in a save. |
 | Enemy level scaling | Untested | Off by default (**General** tab, *Enemy level scaling*). Enemies below your level are raised to it when they spawn, so going back to earlier areas isn't trivial: **Match** raises them to your level, **Below** to your level minus 1-10 levels (default 2). Enemies are never lowered. Health, damage, defense, resistance and the XP an enemy gives all come from the game's own tables for its new level, and it starts at full health. Loot is unchanged (the game already drops loot at your level, not the enemy's). Bosses (the ones with a boss health bar) keep their level unless **Scale bosses too** is on. Applies to enemies that spawn after a change; every scaled enemy is logged (`LevelScaling: ...`). `[LevelScaling]` |
 | Armor and weapon appearance | Untested | Per armor slot (shoulders, chest, gloves, boots) and per weapon (primary scythes, secondary weapon) Death can wear or wield the look of another armor set or weapon while the equipped item stays: its stats, name, level and modifiers are the real item's, only the model on Death changes (held and stowed, and the weapon trail follows the shown model). **In the inventory**: press Accept on an armor piece or weapon; the item popup has **Preview look** (Death in the inventory shows that item's look at once), then **Keep look** (saved) or **Cancel preview**; on the equipped item, **Default look** puts the slot back. A preview that isn't kept is dropped when the inventory closes. Also in the F2 menu and Mod Settings under **Interface > Appearance**: one list per slot (**Primary**, **Secondary** for the weapons), **Default** = the equipped item's own look. Weapons only offer looks of their own kind (scythes for the primary; for the secondary the same class as the one you hold: hammer, axe, mace, glaive, bracers, claws, gauntlets or tonfas), so moves and stowing fit; a secondary look of another kind than the held weapon is not used until you hold that kind again. The lists offer looks of items you have (equipped or in the inventory); **Offer every look** (`AnyLook`, the older `AnyArmor` is still read) lists every armor set and weapon in the game (Slayer, Necromancer, Wanderer, the pre-order / DLC sets such as Abyssal, Angel of Death, Crow, ...; the legendary weapons by name). Applies right away (the item's model is loaded again, a moment without it is normal) and again after every equipment change and save load. The save always keeps the real items. Logged in `DS2Fix.log` (`Appearance: ...`). `[Appearance]` |
 | Crash log | Working | If the game crashes, writes the location to `DS2Fix.log` and saves `DS2Fix_crash.dmp`. `[CrashLog]` |
@@ -357,22 +358,33 @@ and so on); every other container keeps the engine default of 1000. Nothing else
 `Container::canAddItem` (`0x1405FF770`) asks before every add: loot pickups (`0x14060098C`, a refusal plays Death's
 "inventory full" emote and leaves the item), merchant purchases and script rewards (`Inventory::addItem`). The base
 version (`0x1405C2600`, every non-stacking item) returns `count < NumSlots`; stackable items (`0x140667478`) do the
-same when the container has no stack of them yet. DS2Fix mid-hooks both checks and compares against the setting for
-containers whose `NumSlots` is below it (never the 1000 ones). Memory and the save keep the game's own `NumSlots`.
+same when the container has no stack of them yet. DS2Fix mid-hooks both checks and allows `NumSlots` + 21 (3 more
+rows of 7) for the sized containers, never the 1000 ones. The armor containers can carry `NumSlots` 22: their
+invisible base item (`armor_*_base`, hidden by the menu's `HideBaseItems`) takes a slot, so + 21 keeps 42 visible
+items there too. Memory and the save keep the game's own `NumSlots`.
 
 Saves: per container the writer (`0x1402C56B0`) stores the name, `NumSlots`, the item count and the items; the
 reader (`0x1402C5A6C`) rebuilds the container from those, reserves `count` entries and appends every item with no
 slot check (no fixed-size array, no limit). A save with more items therefore loads in the unmodified game; there
 `count >= NumSlots`, so that category refuses new items until it is back under 21.
 
-The UI needs no change: the grid (`SH_CLIK_Library`'s `Inventory` component, used by `CharacterMenu_Inventory`) is
-a vertical CLIK `TileList` with 7 columns, 21 renderers (3 rows) and a scroll indicator, fed one entry per item; it
-scrolls row by row past the first 3 x 7. The native list builders never read `NumSlots`.
+The grid (`SH_CLIK_Library`'s `Inventory` component, used by `CharacterMenu_Inventory`) is a vertical CLIK
+`TileList` with 7 columns over 21 placed renderers (3 rows), fed one entry per item by the game's
+`updateInventoryItems` (no fixed count; the native list builders never read `NumSlots`). The list itself scrolls by
+rows once it holds more than 21 entries (moving the selection past the last visible row scrolls it). What the game
+never needed: its scroll indicator `m_InventoryScrollIndicator` is placed with `visible = false`, and the game sends
+the movie no mouse wheel. DS2Fix (`src/fixes/itemhelp.cpp`) shows the indicator while the shown category has more
+entries than fit (and hides it again otherwise), and turns the wheel into the TileList's own `scrollWheel` while
+More Info is closed (with More Info open the wheel keeps scrolling the description).
 
 In-game check: create an empty file `DS2Fix_invtest` in the game folder before launching (see `src/invtest.h`). Once
 Death is in gameplay it logs every container (`InvTest:` lines), adds temporary copies of an item to the fullest
-gear category until it is 2 past 21, checks they went in, removes exactly those copies again in the same frame and
-logs `InvTest: RESULT PASS|FAIL|SKIP`. Nothing is saved. File content `logonly` only logs the containers.
+gear category until it is 2 past 21, checks they went in and removes exactly those copies again in the same frame.
+Then it waits for the inventory to be opened (up to 3 minutes; `openkey=<hex VK>` in the file presses that key),
+shows the fullest category, adds copies until the list has 2 entries past one screen, and checks the list length,
+the scroll to the last entry, the scroll indicator and a wheel step before removing the copies and checking the list
+is back. `InvTest: RESULT PASS|FAIL|SKIP` sums up both parts. Nothing is saved. File content `logonly` only logs the
+containers.
 
 ## How the UI memory fix works
 
