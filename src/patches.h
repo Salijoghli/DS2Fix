@@ -775,6 +775,30 @@ inline constexpr PatchSpec kCineModuleDone{
     "cutsceneskip.moduleDone",
     "40 53 48 83 EC 20 48 83 79 68 00 48 8B D9 74 2A 45 84 C0 74 14 48 8B 01 BA 03 00 00 00 FF 90 C8 00 00 00 80 7B 61",
     0, 0x92903C, 0};
+// Enemy randomizer (src/fixes/randomizer.cpp). AISpawnPoint::spawn(spawnPoint, Handle* out) (0x140503E14): every
+// enemy a spawn point creates comes through here: encounter waves (SpawnMonsterEventModule's spawn step,
+// kArenaSpawnStep), enemies placed in the level (the spawn point's own update, AutoSpawn / respawn, kSpawnPointTick)
+// and the script spawn module (0x1407404B8). First thing it does: create an instance of the class named by its
+// ClassToSpawn (Name at +0x140) through the class registry. Inline hook.
+inline constexpr PatchSpec kSpawnPointSpawn{
+    "randomizer.spawn",
+    "48 8B C4 55 56 57 41 54 41 56 48 8D A8 08 FE FF FF 48 81 EC D0 02 00 00 48 C7 45 20 FE FF FF FF 48 89 58 18",
+    0, 0x503E14, 0};
+// Offsets in kSpawnPointSpawn: `call 0x140504F34` (create by class Name: (Handle* out, const Name* cls); in it, the
+// class registry at [rip+X] (`mov rcx, [rip+X]` at +0x1F) and the registry lookup (registry, const Name*, bool load,
+// ...) -> class or null, called at +0x6C), and `call 0x1400C1A4C` (Name assign: (Name* dst, const Name* src), takes a
+// reference on the name).
+inline constexpr int kSpawnPointCreateCall = 0x6D;
+inline constexpr int kCreateRegistryLoad = 0x1F;
+inline constexpr int kCreateFindCall = 0x6C;
+inline constexpr int kSpawnPointNameAssignCall = 0x105;
+// AISpawnPoint update(spawnPoint, float dt) (0x14050378C, vtable slot 0xD0): runs for every spawn point in the loaded
+// world (auto-spawn range, respawn timer). Inline hook, to see which enemy types the loaded area uses.
+inline constexpr PatchSpec kSpawnPointTick{
+    "randomizer.spawnPointTick",
+    "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC E0 00 00 00 48 C7 45 A7 FE FF FF FF 48 89 58 08 0F "
+    "29 70 B8 0F 28 F1",
+    0, 0x50378C, 0};
 
 // Restart from checkpoint (src/menu/native.cpp): the native function behind script Save.loadContinueGame()
 // (this = the save manager): if the active save slot (0x1402B3F84, profile +0x50) holds a save and no load is under
@@ -845,5 +869,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kItemCanAddTo, kStackCanAddTo,
-                                 kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone};
+                                 kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone,
+                                 kSpawnPointSpawn, kSpawnPointTick};
 }  // namespace patches

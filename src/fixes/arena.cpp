@@ -227,8 +227,12 @@ void* Player() {
 
 // ---- hook (game thread)
 
+void (*g_stepListener)(void*, bool) = nullptr;
+
 void __fastcall SpawnStepDetour(void* module, void* a, void* b, void* c) {
+    if (g_stepListener) g_stepListener(module, true);
     g_spawnHook.call<void>(module, a, b, c);
+    if (g_stepListener) g_stepListener(module, false);
     if (!module) return;
     for (const Fight& f : g_fights)
         if (f.module == module) return;
@@ -416,6 +420,10 @@ bool TestPick(void** monster, Arena* area) {
     }
     return bestD < 1e30f;
 }
+
+void SetSpawnStepListener(void (*fn)(void* module, bool before)) { g_stepListener = fn; }
+float TestHealth(void* monster) { return monster ? Health(monster) : -1.f; }
+bool TestIsMonster(void* obj) { return obj && g_monsterClass && IsMonster(obj); }
 
 bool TestPosition(void* monster, Vec3* out) { return Pos(monster, out); }
 bool TestPlayer(Vec3* out) { return Pos(Player(), out); }

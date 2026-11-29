@@ -26,6 +26,7 @@
 #include "fixes/lightfade.h"
 #include "fixes/postfx.h"
 #include "fixes/sacrifice.h"
+#include "fixes/randomizer.h"
 #include "menu/menu.h"
 
 namespace settings {
@@ -223,6 +224,24 @@ std::vector<Setting> Build() {
     add({"General/Cutscenes", L"CutsceneSkip", L"Key", "Skip scene key",
          "Skips such a scene at once (from 1 s into it), without the prompt.", K::Key, 0, 0, 0, nullptr, L"Space", {},
          false, fixes::cutsceneskip::Reload});
+    // ---- Enemy randomizer
+    {
+        using fixes::randomizer::Enabled;
+        using fixes::randomizer::Reload;
+        constexpr const char* kRnd = "General/Enemy randomizer";
+        constexpr const char* kOff = "Turn on Enemy randomizer to use these";
+        add({kRnd, L"Randomizer", L"Enabled", "Enemy randomizer",
+             "Regular enemies spawn as another regular type of the same size that the area already uses (skeleton as "
+             "skeleton soldier, prowler as scarab, ...). Never bosses or enemies the story's scripts need. XP and loot "
+             "are the new enemy's. Applies to enemies that spawn from now on.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload});
+        add({kRnd, L"Randomizer", L"Stable", "Same swaps every time",
+             "On: each spawn point always gets the same type (from the seed), also after a reload. Off: every spawn "
+             "draws anew.",
+             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, Reload, Enabled, kOff});
+        add({kRnd, L"Randomizer", L"Seed", "Seed", "Another seed gives other swaps (with Same swaps every time).",
+             K::Int, 1, 0, 9999, "%.0f", nullptr, {}, false, Reload, Enabled, kOff});
+    }
 
     // ---- Stability
     add({"General/Stability", L"CrashLog", L"Enabled", "Crash log", "Writes the crash location and a dump if the game crashes.", K::Bool,
