@@ -38,6 +38,13 @@
 // calls) and while one is set a middle click is left to the game unchanged (press and its release). Interdiction is
 // holdable gear (real active gear), so its targets never went through this path.
 //
+// More generally DS2Fix takes the middle click for Soul Splitter only when the game's own gear button would use the
+// gear. The game's gear-button handler (0x1406185BC) uses the active gear only if the player's current move state
+// allows it (state desc AllowGear, flags +0x144 bit 13); holding a corruption bomb or another throwable, carrying an
+// object (Karn's stones, lanterns, soul orbs), dragging, grabbing, knockdowns etc. all clear it and handle the button
+// in their own transitions (throw, drop, ...). DS2Fix reads the same flag from the same state each frame; while it is
+// clear (or a Deathgrip target is in reach) the click goes to the game.
+//
 // Only in real gameplay (gamestate::InGameplay: not paused or loading, the gameplay HUD up, no menu window such as
 // the merchant / Vulgrim / trainer / tome / chronicle in front, no cutscene or NPC dialogue camera), and not while
 // the radial menu, the world map or the DS2Fix menu is open. Elsewhere the wheel and the controller buttons are left
@@ -125,13 +132,19 @@ std::atomic<void*> g_virtualOwner{nullptr};  // the gear owner it belongs to (So
 void* g_lastOwner = nullptr;      // game thread: owner seen last tick
 uint64_t g_iconUntil = 0;         // game thread: keep re-applying the icon until then (the HUD redraws late)
 std::atomic<int> g_useQueued{0};  // middle clicks to turn into "use the instant gear"
-std::atomic<bool> g_mounted{false};
-// Deathgrip target in reach (game thread -> window thread), from the game's GhostHookConditional fields.
+std::atomic<bool> g_mounted{false};  // the gear owner rides Despair (game thread -> window / XInput threads)
+// Deathgrip target in reach, from the game's GhostHookConditional fields.
 using GetHookGear_t = void*(__fastcall*)(void* player, bool active);
 GetHookGear_t g_hookGear = nullptr;
 int g_hookTargetOff = 0, g_hookValidOff = 0;
-std::atomic<bool> g_hookTarget{false};
-std::atomic<int> g_clicksToGame{0}, g_clicksToSplitter{0};  // window thread -> game thread, for the log  // the gear owner rides Despair (game thread -> window / XInput threads)
+// The player's move state allows gear (the check of the game's gear-button handler): player +state -> state,
+// state +desc -> desc, desc +flags & mask.
+int g_stateOff = 0, g_descOff = 0, g_flagsOff = 0;
+uint32_t g_allowGearMask = 0;
+// Why a middle click goes to the game instead of Soul Splitter (game thread -> window thread).
+enum Pass : int { kTake = 0, kHookTarget, kNoGearState };
+std::atomic<int> g_pass{kTake};
+std::atomic<int> g_clicksToGame[3] = {}, g_clicksToSplitter{0};  // window thread -> game thread, for the log
 
 struct PadButton {
     const wchar_t* name;
@@ -254,16 +267,37 @@ bool HookTargetAvailable(void* owner) {
     }
 }
 
+// 1 = the player's current move state lets the gear button use the active gear, 0 = it doesn't (holding or carrying
+// something, dragging, grabbing, a knockdown, ...: the state's own transitions handle the button), -1 = unknown.
+int StateAllowsGear(void* owner) {
+    if (!g_stateOff) return -1;
+    __try {
+        auto* state = *reinterpret_cast<const char* const*>(static_cast<const char*>(owner) + g_stateOff);
+        if (!state) return -1;
+        auto* desc = *reinterpret_cast<const char* const*>(state + g_descOff);
+        if (!desc) return -1;
+        return (*reinterpret_cast<const uint32_t*>(desc + g_flagsOff) & g_allowGearMask) != 0 ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+const char* PassReason(int pass) {
+    return pass == kHookTarget ? "Deathgrip target in reach"
+                               : "the move state uses the button itself: holding, carrying, grabbing, ...";
+}
+
 // Game thread: log what the middle clicks did while Soul Splitter was selected.
 void LogClicks() {
     static int logs = 0;
-    if (int n = g_clicksToGame.exchange(0); n && logs < 40) {
-        ++logs;
-        logger::Info("GearScroll: middle click left to the game (Deathgrip target in reach), {}x", n);
-    }
+    for (int r = kHookTarget; r <= kNoGearState; ++r)
+        if (int n = g_clicksToGame[r].exchange(0); n && logs < 40) {
+            ++logs;
+            logger::Info("GearScroll: middle click left to the game ({}), {}x", PassReason(r), n);
+        }
     if (int n = g_clicksToSplitter.exchange(0); n && logs < 40) {
         ++logs;
-        logger::Info("GearScroll: middle click used Soul Splitter (no Deathgrip target), {}x", n);
+        logger::Info("GearScroll: middle click used Soul Splitter (free state, no contextual action), {}x", n);
     }
 }
 
@@ -470,12 +504,17 @@ void OnTick() {
     }
     bool mounted = Mounted(owner);
     NoteMounted(mounted);
-    bool hook = g_virtual && HookTargetAvailable(owner);
-    if (hook != g_hookTarget.exchange(hook)) {
+    int pass = kTake;
+    if (g_virtual) {
+        if (StateAllowsGear(owner) == 0) pass = kNoGearState;
+        else if (HookTargetAvailable(owner)) pass = kHookTarget;
+    }
+    if (pass != g_pass.exchange(pass) && g_virtual) {
         static int logs = 0;
-        if (logs++ < 40)
-            logger::Write(hook ? "GearScroll: Deathgrip target in reach, middle click goes to the game"
-                               : "GearScroll: no Deathgrip target, middle click uses Soul Splitter");
+        if (logs++ < 40) {
+            if (pass == kTake) logger::Write("GearScroll: free state, middle click uses Soul Splitter");
+            else logger::Info("GearScroll: middle click goes to the game ({})", PassReason(pass));
+        }
     }
     LogClicks();
     bool wheelStep = dw <= -120 || dw >= 120;
@@ -511,17 +550,18 @@ void OnPad(DWORD user, WORD& buttons) {
     buttons &= static_cast<WORD>(~mask);
 }
 
-// Window thread: while instant gear is selected, middle click uses it instead of the real gear, unless a Deathgrip
-// target is in reach (the game's contextual Deathgrip wins, as with any other gear). A release follows its press:
-// it is hidden only if the press was.
+// Window thread: while instant gear is selected, middle click uses it instead of the real gear, but only when the
+// game's own gear button would use the gear: not while the move state has its own use for the button (holding a
+// bomb, carrying an object, ...) and not with a Deathgrip target in reach. A release follows its press: it is hidden
+// only if the press was.
 void OnMouse(RAWMOUSE& m) {
     static bool hidden = false;  // the current middle press was taken for Soul Splitter
     USHORT f = m.usButtonFlags;
     if (f & RI_MOUSE_MIDDLE_BUTTON_DOWN) {
         hidden = g_virtual && g_owner == g_virtualOwner && !g_mounted && InGameplay();
-        if (hidden && g_hookTarget) {
+        if (int pass = g_pass; hidden && pass != kTake) {
             hidden = false;
-            ++g_clicksToGame;
+            ++g_clicksToGame[pass];
         } else if (hidden) {
             ++g_useQueued;
             ++g_clicksToSplitter;
@@ -607,6 +647,18 @@ void Install() {
         g_hookValidOff = *reinterpret_cast<const int32_t*>(cond + 0x8E);
     } else {
         logger::Write("GearScroll: Deathgrip target check not found (middle click always uses a selected Soul Splitter)");
+    }
+    // The gear-button handler's state check (mov rsi, [rcx+D]; mov eax, [rsi+F]; shr eax, N) and where the gear
+    // owner keeps its move state (canSetActiveGear: lea rdx, [rcx+S] at +0x1B).
+    uintptr_t input = memory::Resolve(patches::kGearInputState);
+    uintptr_t canSet = reinterpret_cast<uintptr_t>(g_canSet);
+    if (input && canSet) {
+        g_stateOff = *reinterpret_cast<const int32_t*>(canSet + 0x1E);
+        g_descOff = *reinterpret_cast<const int8_t*>(input + 0x22);
+        g_flagsOff = *reinterpret_cast<const int32_t*>(input + 0x25);
+        g_allowGearMask = 1u << (*reinterpret_cast<const uint8_t*>(input + 0x2B) & 31);
+    } else {
+        logger::Write("GearScroll: gear state check not found (middle click uses a selected Soul Splitter in every state)");
     }
     if (!get || !g_getByHotKey || !g_setActive || !g_canSet || !g_invGet || !g_isAName || !gfx::Install()) {
         logger::Write("GearScroll: NOT applied");

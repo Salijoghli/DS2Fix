@@ -349,6 +349,15 @@ inline constexpr PatchSpec kGearFind{
     "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 30 83 64 24 20 00 45 8B F1", 0,
     0x71596C, 0};
 
+// Gear-button handler of PlayerState (0x1406185BC): uses the active gear only if the current state's desc allows gear
+// (mov rsi, [rcx+0x10] at +0x1F, desc offset byte at +0x22; mov eax, [rsi+0x144], disp at +0x25; shr eax, 0xD,
+// count at +0x2B). Read by the gear wheel (not hooked).
+inline constexpr PatchSpec kGearInputState{
+    "gear.inputState",
+    "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 58 48 C7 45 E8 FE FF FF FF 4C 8B F1 48 8B 71 10 8B 86 "
+    "44 01 00 00 C1 E8 0D 41 BD 01 00 00 00 41 84 C5 0F 84",
+    0, 0x6185BC, 0};
+
 // GhostHookConditional evaluate (0x1403621EC), the move-state condition "Deathgrip target available": finds the
 // player's Deathgrip gear (call at +0x65, (player, false) -> gear or null) and, when the condition wants a target,
 // tests the gear's target record type (cmp dword [rsi+X], 0 at +0x83, X at +0x85) and target-valid flag
@@ -1015,7 +1024,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kHudUpdate, kUiManagerRef,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
-                                 kGearFind,       kGhostHookConditional, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding,
+                                 kGearFind,       kGhostHookConditional, kGearInputState, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding,
                                  kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
