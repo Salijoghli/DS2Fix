@@ -67,6 +67,18 @@ struct AerialStats {
 void SetAerialFollowForTest(bool follow);
 void AerialRecord(bool on);  // on: clear the stats and start recording; off: stop
 AerialStats AerialResult();
+
+// Moving platform ride (lifttest.cpp; any thread). riding: the on-foot camera is being carried with Death's moving
+// ground object right now; rides: rides started since launch; carried: height carried in the current / last ride.
+struct RideState {
+    bool riding = false;
+    unsigned rides = 0;
+    float carried = 0;
+};
+RideState Ride();
+// The game's own gameplay camera height (before DS2Fix's height offset) and the platform camera's focus height
+// (Death + focus height offset), in game units; false until both were seen.
+bool CameraAndFocusHeight(float& camZ, float& focusZ);
 // True while the camera is a cinematic one (scripted cinematic, animated cutscene) or the NPC dialogue camera, as
 // sampled from the game's own camera this frame or the last few; false when the camera hasn't been read lately.
 // Any thread.
