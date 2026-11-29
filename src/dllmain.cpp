@@ -11,6 +11,7 @@
 #include "gfxtest.h"
 #include "horsetest.h"
 #include "jumptest.h"
+#include "movetest.h"
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
@@ -89,6 +90,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     jumptest::Install(g_dir);   // aerial attack camera test; nothing without the flag file
     cheattest::Install(g_dir);  // cheats test; nothing without the flag file
     arenatest::Install(g_dir);  // arena stuck-enemy test; nothing without the flag file
+    movetest::Install(g_dir);   // smooth keyboard movement test; nothing without the flag file
     return 0;
 }
 
