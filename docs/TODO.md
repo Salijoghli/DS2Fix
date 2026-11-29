@@ -26,6 +26,11 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   movie taken over, docs/native-mod-menu.md section 10), plus a "Mod Settings" row in the title menu (DLC_MainMenu).
   Waiting for the in-game check: tools/modmenutest.ps1 (-Attach in a shared session; -Attach -Title at the title
   menu). (2026-11-28)
+- [ ] Smooth keyboard movement: WASD snaps Death to 90° turns; ease the direction, turn-speed setting. (2026-11-27)
+  Built on work/smooth-move: [Movement] SmoothKeyboard (default off) + TurnSpeed (deg/s, default 540), hook on the
+  keyboard input map's GetMoveStick (0x14016B66C) for the player controller's read only; easing in src/smoothmove.h
+  (unit tested). Game options have no such switch. In-game check: DS2Fix_movetest flag file (see src/movetest.h;
+  flat open ground, keyboard as active input).
 
 ## Before 1.0
 - [ ] Bug: aiming Redemption from the horse, the pistol sometimes doesn't shoot (user, 2026-11-28). Check whether
@@ -71,7 +76,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Inventory expansion (more slots). (2026-11-27) User noted the grid already pages / scrolls to more items
   (scroll indicator in CharacterMenu_Inventory), so the UI likely needs no change; the work is finding the item cap
   in the game code and raising it, and checking saves still load with the extra items. (2026-11-28)
-- [ ] Smooth keyboard movement: WASD snaps Death to 90° turns; ease the direction, turn-speed setting. (2026-11-27)
 - [ ] Enemy level scaling: earlier areas scale to the player's level; design open (loot, bosses, XP, setting).
   (2026-11-27)
 
