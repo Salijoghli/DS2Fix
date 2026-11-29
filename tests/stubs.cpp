@@ -11,6 +11,7 @@ namespace fixes::keymove { void Reload() {} bool SmoothEnabled() { return false;
 namespace fixes::introvideos { void Reload() {} }
 namespace menu { void Reload() {} }
 namespace fixes::waypoint { void Reload() {} }
+namespace fixes::inventory { void Reload() {} }
 namespace fixes::lightfade { void Reload() {} }
 namespace fixes::postfx { void Reload() {} }
 namespace fixes::sacrifice { void Reload() {} bool Enabled() { return true; } }
