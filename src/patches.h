@@ -226,7 +226,9 @@ inline constexpr PatchSpec kCamNpcUpdate{
 // in two places, both in PlatformCameraState:
 //  - its update (0x140179EB8): when the option is off and the player moved, the camera is moved along with the
 //    player instead of being dragged behind (no swing). Hook at the instruction after the options pointer is loaded
-//    into rbx (`movss xmm11, [1.0]`); rbx is only used for that flag check until it is reloaded.
+//    into rbx (`movss xmm11, [1.0]`); rbx is only used for that flag check until it is reloaded. Before the
+//    follow step and the distance clamp, every frame: rdi = state, rsi = focus character, r14 = the camera matrix
+//    the state writes (rows right, up, back, position), which the moving-platform ride also adjusts here.
 //  - its auto-rotate step (0x14017CC04): yaw / tilt recentering (after AutoCenterDelay without camera input, or when
 //    a script forces it with setForceAutoCenter) is skipped when the option is off. Hook right after
 //    `mov r13, [options handle]`; r13 is only used for the flag checks.
@@ -267,6 +269,19 @@ inline constexpr PatchSpec kCamAerialUpdate{
 inline constexpr PatchSpec kCamAerialHold{
     "camera.aerialHold", "8A 8B DA 01 00 00 84 C9 74 08 F3 0F 10 35 ?? ?? ?? ?? 45 84 FF 75 13", 0, 0x17C6E1,
     0x4D0};
+
+// Ground object of a character (moving platforms). The character physics component's per-step contact handler
+// (0x140735A9C; rsi = component, its character at +0x130; rdi = the touched game object) records, for a contact whose
+// normal points down from the character (dot with up < -0.75, i.e. under the feet), the first such object whose
+// description has no +0x1C8 / +0x1D8 count as the component's ground object: flag +0x57 = 1 and +0xA0 = object. The
+// component's update (0x140732204) clears both every step, so a fresh write means "standing on it now". Static
+// level geometry has no game object, so this is only set on objects: lifts, platforms, crates, statues. Mid hook at
+// the store (`mov [rsi+0xA0], rdi`).
+inline constexpr PatchSpec kCamGroundObject{
+    "camera.groundObject",
+    "80 7E 57 00 75 25 48 8B CF E8 ?? ?? ?? ?? 83 B8 C8 01 00 00 00 7F 14 83 B8 D8 01 00 00 00 7F 0B C6 46 57 01 48 "
+    "89 BE A0 00 00 00",
+    0x24, 0x735E09, 0};
 
 // HUD: Hud::Update(Hud*, float dt), once per frame on the game thread before the HUD movie advances. Inline hook.
 inline constexpr PatchSpec kHudUpdate{
@@ -963,7 +978,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kAttachObjectCamClassRef, kAnimCamClassRef,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,
-                                 kCamAutoCenterFollow, kCamAutoCenterRotate, kCamAutoCenterWallClimb, kCamAerialUpdate, kCamAerialHold,
+                                 kCamAutoCenterFollow, kCamAutoCenterRotate, kCamAutoCenterWallClimb, kCamAerialUpdate, kCamAerialHold, kCamGroundObject,
                                  kHudUpdate, kUiManagerRef,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
