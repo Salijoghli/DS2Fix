@@ -387,16 +387,38 @@ struct LayoutState {
 };
 LayoutState g_ls;
 
-// Finds the header backdrop (m_PageMC's unnamed clip at timeline depth 2) and keeps a reference to it in m_PageMC.
-bool FindHeaderBackdrop(void* root, std::string& name) {
-    Value d = Value::Number(kHeaderDepth), clip;
+// Points kHeaderBg at m_PageMC's child at AS depth `depth`; its name ("" if none).
+bool RefAtDepth(void* root, int depth, std::string& name) {
+    name.clear();
+    Value d = Value::Number(depth), clip;
     bool ok = gfx::InvokeResult(root, P(kPage, "getInstanceAtDepth").c_str(), &d, 1, clip) && IsDObj(clip) &&
               gfx::SetValue(root, kHeaderBg, clip);
     gfx::ReleaseValue(clip);
     double x = 0;
     if (!ok || !Num(root, P(kHeaderBg, "_x"), x)) return false;
     gfx::GetString(root, P(kHeaderBg, "_name").c_str(), name);
-    return name != "m_ItemSelection" && name != "m_CategoryList" && name != "m_Stats";  // not one of the named ones
+    return true;
+}
+
+// The header backdrop: the band behind the category name and icons (sprite 117, timeline depth 2 of m_PageMC, x 83..586,
+// y 151..271 of the page in the SWF). Not one of the named clips; checked by its bounds (a wide, short band above the
+// grid, left of Death), and if depth 2 doesn't hold it, the page's other timeline depths are searched for one.
+bool FindHeaderBackdrop(void* root, std::string& name) {
+    auto fits = [&](const std::string& n) {
+        if (n == "m_ItemSelection" || n == "m_CategoryList" || n == "m_Stats" || n.rfind("ds2", 0) == 0) return false;
+        Rect b;
+        return Bounds(root, kHeaderBg, kPage, b) && b.r - b.l > 300 && b.r - b.l < 800 && b.b - b.t < 250 &&
+               b.l < 400 && b.r < kDollL + 200;
+    };
+    if (RefAtDepth(root, kHeaderDepth, name) && fits(name)) return true;
+    for (int d = -16383; d < -16383 + 120; ++d) {
+        std::string n;
+        if (d == kHeaderDepth || !RefAtDepth(root, d, n) || !fits(n)) continue;
+        name = n + std::format(" (depth {})", d + 16384);
+        return true;
+    }
+    gfx::SetNull(root, kHeaderBg);
+    return false;
 }
 
 void PlaceLayout(void* root) {
@@ -431,6 +453,11 @@ void PlaceLayout(void* root) {
         if (m.path != kHeaderBg) m.found = Num(root, P(m.path, "_x"), m.base);
         else if (m.found) Num(root, P(m.path, "_x"), m.base);
         if (!m.found) continue;
+        // The game's place, kept on the clip: a movie DS2Fix already moved (the same page shown again after a window
+        // switch) must not be moved twice.
+        double kept = 0;
+        if (Num(root, P(m.path, "ds2BaseX"), kept)) m.base = kept;
+        else gfx::SetNumber(root, P(m.path, "ds2BaseX").c_str(), m.base);
         m.set = m.base - g_ls.shift;
         gfx::SetNumber(root, P(m.path, "_x").c_str(), m.set);
     }
@@ -458,6 +485,7 @@ void Keep(void* root) {
         if (!m.found || !Num(root, P(m.path, "_x"), x) || std::fabs(x - m.set) <= kMovedBy) continue;
         m.base = x;
         m.set = x - g_ls.shift;
+        gfx::SetNumber(root, P(m.path, "ds2BaseX").c_str(), m.base);
         gfx::SetNumber(root, P(m.path, "_x").c_str(), m.set);
         if (g_ls.fixes++ < 10) logger::Info("InventoryGrid: {} moved to x {:.1f} by the movie; now {:.1f}", m.path, x, m.set);
     }

@@ -12,8 +12,8 @@ namespace gfx {
 namespace {
 SafetyHookInline g_invokeHook;
 SafetyHookInline g_externalHook;
-InvokeFilter g_filters[8] = {};
-ExternalFilter g_externalFilters[8] = {};
+InvokeFilter g_filters[16] = {};
+ExternalFilter g_externalFilters[16] = {};
 bool g_installed = false;
 bool g_externalInstalled = false;
 thread_local bool g_selfCall = false;
@@ -100,6 +100,7 @@ void AddInvokeFilter(InvokeFilter fn) {
             slot = fn;
             return;
         }
+    logger::Write("Gfx: Invoke filter list full, a filter was NOT added");
 }
 
 void AddExternalFilter(ExternalFilter fn) {
@@ -108,6 +109,7 @@ void AddExternalFilter(ExternalFilter fn) {
             slot = fn;
             return;
         }
+    logger::Write("Gfx: ExternalInterface filter list full, a filter was NOT added");
 }
 
 bool InvokeResult(void* root, const char* path, const Value* args, unsigned n, Value& result) {
