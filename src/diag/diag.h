@@ -1,0 +1,71 @@
+#pragma once
+// Diagnostics for remote debugging (always on, no gameplay cost):
+//   header   a block at the top of DS2Fix.log: DS2Fix version / commit / build date, date, game exe (size, PE time
+//            stamp, Steam / GOG / Epic guess), Windows, CPU, RAM, GPUs (name, driver, VRAM), monitors (resolution,
+//            refresh rate, scaling), the game's options file (resolution, fullscreen), DS2Fix.ini settings that differ
+//            from their defaults. Later lines add the Direct3D adapter the game really uses, the modules loaded into
+//            the game (overlays, injectors) and a patch summary.
+//   watchdog a thread that notices the game's frame loop not finishing a frame for kHangSeconds while its window is
+//            active (not loading): logs the main thread's stack (exe offsets) and writes DS2Fix_hang_<date>.dmp once.
+//   health   every 60 s: frame rate (average / worst second), frame time spikes, memory, game state, device state.
+//   exit     the run's warning / error count (first few listed) when the game closes.
+//   report   "Export problem report" (F2 / Mod Settings > General > Stability): a zip on the Desktop with summary.txt,
+//            the logs (personal paths removed), the newest crash / hang dumps, DS2Fix.ini and options.dopt.
+#include <string>
+#include <vector>
+
+struct IDirect3DDevice9;
+
+namespace diag {
+constexpr double kHangSeconds = 10.0;
+constexpr double kHealthSeconds = 60.0;
+
+// DllMain, right after logger::Init and config::Init (cheap calls only: under the loader lock).
+void WriteHeader(const std::wstring& gameDir);
+// The header lines (for the report's summary.txt).
+std::vector<std::string> HeaderLines();
+// DllMain: the Present listener (frame times, adapter info).
+void InstallEarly();
+// End of InitHooks: patch summary, watchdog / health thread.
+void Install(const std::wstring& gameDir);
+// DLL_PROCESS_DETACH: the run summary.
+void OnExit();
+
+// "<gameDir>DS2Fix_<kind>_<date-time>.dmp" for a new dump (kind "crash" or "hang"), into `out` (no heap use: the
+// crash handler calls it). False if it doesn't fit.
+bool NewDumpPath(const wchar_t* kind, wchar_t* out, size_t outChars);
+// Deletes the oldest DS2Fix_<kind>_*.dmp beyond diaglogic::kKeepDumps.
+void PruneDumps(const wchar_t* kind);
+std::wstring GameDir();
+
+// Patches looked up this run (memory::Resolve): found, missing (names), found elsewhere than expected.
+struct PatchStats {
+    int found = 0, moved = 0;
+    std::vector<std::string> missing;
+};
+PatchStats GetPatchStats();
+std::string PatchSummary();  // "patches: N found, M missing (names...)"
+void NotePatch(const char* name, bool found, bool moved);  // memory::Resolve
+
+// ---- report (report.cpp)
+// Writes the zip; any thread. On success `path` is the zip and `summary` "N files, X KB". Logs
+// "Diagnostics: report exported to <path> (...)".
+bool ExportReport(std::wstring& path, std::string& summary);
+void ExportAction();             // the menu button
+const char* ExportStatus();      // F2 menu: where it was saved (or why not)
+const char* ExportPageStatus();  // Mod Settings row: short text that fits the row
+std::wstring LastReportPath();   // the last zip written this run ("" if none)
+
+// ---- probe hooks (diagtest)
+struct WatchdogInfo {
+    int hangs = 0;               // hangs noticed this run
+    bool stackLogged = false;    // a stack line was written for the last one
+    std::wstring dump;           // the hang dump written ("" if none)
+    int healthLines = 0;
+};
+WatchdogInfo GetWatchdogInfo();
+// The game thread sleeps `seconds` at the start of its next frame (a fake freeze for the watchdog check).
+void TestStall(double seconds);
+// Counts a stall as a hang also while the game window is not active (the probe can't rely on focus).
+void SetTestIgnoreFocus(bool on);
+}  // namespace diag

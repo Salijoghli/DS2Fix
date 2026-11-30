@@ -4,6 +4,7 @@
 #include "config.h"
 #include "crashlog.h"
 #include "d3d9hook.h"
+#include "diag/diag.h"
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
@@ -106,6 +107,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
     fixes::inventorygrid::Install();   // after appearancemenu: pads the grid list after the catalog filled it
+    diag::Install(g_dir);  // last: the patch summary covers every hook above; watchdog / health thread
     return 0;
 }
 
@@ -115,6 +117,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         g_dir = GameDir(module);
         logger::Init(g_dir + L"DS2Fix.log");
         config::Init(g_dir + L"DS2Fix.ini");
+        logger::SetVerbose(config::GetBool(L"Debug", L"VerboseLog", false));
+        diag::WriteHeader(g_dir);  // version, PC, game, settings: the top of the log
         logger::Info("DS2Fix loaded");
 
         // Import-table hooks must be in place before the game creates its window, D3D9 device and first video, so they're
@@ -125,6 +129,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         // The shadow maps are created right after the device, possibly before InitHooks gets to it.
         d3d9hook::SetBeforeCreateDevice(&fixes::shadows::Install);
         input::InstallEarly();             // XInput; DirectInput is wrapped by the dinput8 proxy
+        diag::InstallEarly();              // Present listener: frame statistics, the adapter line
         menu::InstallEarly();              // overlay draws at Present
         fixes::postfx::InstallEarly();     // CreateTexture listener: finds the engine's depth buffer
         fixes::introvideos::InstallEarly();
@@ -133,6 +138,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         fixes::audio::InstallEarly();
 
         if (HANDLE t = CreateThread(nullptr, 0, InitHooks, nullptr, 0, nullptr)) CloseHandle(t);
+    } else if (reason == DLL_PROCESS_DETACH) {
+        diag::OnExit();  // run length and the warning / error summary
     }
     return TRUE;
 }

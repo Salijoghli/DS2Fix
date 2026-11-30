@@ -1,0 +1,313 @@
+#pragma once
+// Diagnostics helpers with no Windows or game dependencies (unit-tested): log rotation and dump naming / pruning,
+// warning classification of log lines, anonymisation of text files for the problem report, and a store-only zip
+// writer / reader for that report.
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace diaglogic {
+constexpr int kKeepLogs = 5;   // DS2Fix.log + DS2Fix.1.log .. DS2Fix.4.log
+constexpr int kKeepDumps = 5;  // per kind (crash, hang)
+
+struct DateTime {
+    int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
+};
+
+// "2026-11-30_15-20-21": sorts by time as text.
+inline std::string Stamp(const DateTime& t) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%04d-%02d-%02d_%02d-%02d-%02d", t.year, t.month, t.day, t.hour, t.minute, t.second);
+    return b;
+}
+inline std::wstring WStamp(const DateTime& t) {
+    std::string s = Stamp(t);
+    return std::wstring(s.begin(), s.end());
+}
+
+// ---- log rotation
+// The renames that keep the last `keep` runs, run at startup before the new log is opened: DS2Fix.<keep-1>.log is
+// removed (`remove`), then DS2Fix.<keep-2>.log -> DS2Fix.<keep-1>.log, ..., DS2Fix.log -> DS2Fix.1.log (in this order,
+// so no rename overwrites a file that is still to be moved). `stem` is the path without ".log".
+struct Rotation {
+    std::wstring remove;
+    std::vector<std::pair<std::wstring, std::wstring>> renames;  // from, to
+};
+inline std::wstring RotatedName(const std::wstring& stem, const std::wstring& ext, int n) {
+    return n == 0 ? stem + ext : stem + L"." + std::to_wstring(n) + ext;
+}
+inline Rotation RotationPlan(const std::wstring& stem, const std::wstring& ext, int keep) {
+    Rotation r;
+    if (keep < 1) keep = 1;
+    if (keep == 1) {
+        r.remove = RotatedName(stem, ext, 0);
+        return r;
+    }
+    r.remove = RotatedName(stem, ext, keep - 1);
+    for (int n = keep - 2; n >= 0; --n) r.renames.push_back({RotatedName(stem, ext, n), RotatedName(stem, ext, n + 1)});
+    return r;
+}
+
+// ---- dumps: "<prefix><stamp><suffix>", e.g. DS2Fix_crash_2026-11-30_15-20-21.dmp
+inline bool IsDigit(wchar_t c) { return c >= L'0' && c <= L'9'; }
+// Whether `s` is a stamp as Stamp() writes it (digits in place, '-' and '_' separators).
+inline bool IsStamp(std::wstring_view s) {
+    constexpr std::wstring_view kShape = L"0000-00-00_00-00-00";
+    if (s.size() != kShape.size()) return false;
+    for (size_t i = 0; i < s.size(); ++i)
+        if (kShape[i] == L'0' ? !IsDigit(s[i]) : s[i] != kShape[i]) return false;
+    return true;
+}
+// A name "<prefix><stamp><suffix>" (optionally " (2)" etc. before the suffix is not produced; exact shape only).
+inline bool IsStampedName(std::wstring_view name, std::wstring_view prefix, std::wstring_view suffix) {
+    if (name.size() < prefix.size() + suffix.size()) return false;
+    if (name.substr(0, prefix.size()) != prefix || name.substr(name.size() - suffix.size()) != suffix) return false;
+    return IsStamp(name.substr(prefix.size(), name.size() - prefix.size() - suffix.size()));
+}
+// The names (of `names`, file names only) to delete so that at most `keep` stamped names remain: the oldest ones.
+inline std::vector<std::wstring> PruneOldest(std::vector<std::wstring> names, std::wstring_view prefix,
+                                             std::wstring_view suffix, int keep) {
+    std::erase_if(names, [&](const std::wstring& n) { return !IsStampedName(n, prefix, suffix); });
+    std::sort(names.begin(), names.end());
+    if (keep < 0) keep = 0;
+    if (names.size() <= static_cast<size_t>(keep)) return {};
+    names.resize(names.size() - static_cast<size_t>(keep));
+    return names;
+}
+// The newest `count` stamped names, newest first.
+inline std::vector<std::wstring> Newest(std::vector<std::wstring> names, std::wstring_view prefix,
+                                        std::wstring_view suffix, size_t count) {
+    std::erase_if(names, [&](const std::wstring& n) { return !IsStampedName(n, prefix, suffix); });
+    std::sort(names.begin(), names.end(), std::greater<>());
+    if (names.size() > count) names.resize(count);
+    return names;
+}
+
+// ---- log line classification
+inline char LowerA(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; }
+inline size_t IFind(std::string_view hay, std::string_view needle, size_t from = 0) {
+    if (needle.empty()) return from <= hay.size() ? from : std::string_view::npos;
+    for (size_t i = from; i + needle.size() <= hay.size(); ++i) {
+        size_t k = 0;
+        while (k < needle.size() && LowerA(hay[i + k]) == LowerA(needle[k])) ++k;
+        if (k == needle.size()) return i;
+    }
+    return std::string_view::npos;
+}
+
+enum class Level { Info, Warning, Error };
+// Lines written with plain logger::Info that report something not working ("failed to hook", "not found", "could not
+// ...", "NOT applied", an exception) count as warnings in the run summary. Test probe lines ("XxxTest: ...") have their
+// own RESULT lines and don't count.
+inline Level Classify(std::string_view line) {
+    if (line.starts_with("ERROR:") || line.starts_with("CRASH") || line.starts_with("HANG")) return Level::Error;
+    if (line.starts_with("WARNING:")) return Level::Warning;
+    size_t colon = line.find(':');
+    if (colon != std::string_view::npos && colon >= 4 && line.substr(colon - 4, 4) == "Test") return Level::Info;
+    static constexpr std::string_view kWords[] = {"fail",        "not found",   "error",      "unreadable",
+                                                  "invalid",     "not valid",   "ambiguous",  "could not",
+                                                  "couldn't",    "can't",       "cannot",     "exception",
+                                                  "different game version"};
+    for (auto w : kWords)
+        if (IFind(line, w) != std::string_view::npos) return Level::Warning;
+    for (auto w : {"NOT applied", "NOT installed", "NOT available", "NOT raised"})
+        if (line.find(w) != std::string_view::npos) return Level::Warning;
+    return Level::Info;
+}
+
+// ---- anonymisation (text files in the problem report)
+struct Replacement {
+    std::string from, to;
+    bool word = false;  // whole word only (a user or computer name), else anywhere (a path)
+};
+inline bool IsWordChar(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
+           static_cast<unsigned char>(c) >= 0x80;
+}
+inline void ReplaceAllI(std::string& s, const Replacement& r) {
+    if (r.from.empty()) return;
+    size_t at = 0;
+    while ((at = IFind(s, r.from, at)) != std::string::npos) {
+        size_t end = at + r.from.size();
+        if (r.word && ((at > 0 && IsWordChar(s[at - 1])) || (end < s.size() && IsWordChar(s[end])))) {
+            at = end;
+            continue;
+        }
+        s.replace(at, r.from.size(), r.to);
+        at += r.to.size();
+    }
+}
+// A path as text files may spell it: with '\', with '/', and with doubled backslashes (escaped strings).
+inline std::vector<std::string> PathVariants(const std::string& path) {
+    std::string p = path;
+    while (!p.empty() && (p.back() == '\\' || p.back() == '/')) p.pop_back();
+    std::vector<std::string> v{p};
+    std::string fwd = p, dbl;
+    std::replace(fwd.begin(), fwd.end(), '\\', '/');
+    for (char c : p) {
+        dbl += c;
+        if (c == '\\') dbl += '\\';
+    }
+    for (auto& x : {dbl, fwd})
+        if (std::find(v.begin(), v.end(), x) == v.end()) v.push_back(x);
+    // Longest first, so a longer spelling is never cut by a shorter one.
+    std::sort(v.begin(), v.end(), [](const std::string& a, const std::string& b) { return a.size() > b.size(); });
+    return v;
+}
+// Steam ids: SteamID64 (7656119 followed by 10 digits) -> <steamid>; "userdata\<digits>" / "userdata/<digits>" ->
+// "userdata\<steamid>".
+inline void ReplaceSteamIds(std::string& s) {
+    for (size_t i = 0; i + 17 <= s.size(); ++i) {
+        if (s.compare(i, 7, "7656119") != 0 || (i > 0 && s[i - 1] >= '0' && s[i - 1] <= '9')) continue;
+        size_t k = i + 7;
+        while (k < s.size() && s[k] >= '0' && s[k] <= '9') ++k;
+        if (k - i != 17) continue;
+        s.replace(i, 17, "<steamid>");
+    }
+    for (std::string_view key : {"userdata\\", "userdata/"}) {
+        size_t at = 0;
+        while ((at = IFind(s, key, at)) != std::string::npos) {
+            size_t d = at + key.size(), k = d;
+            while (k < s.size() && s[k] >= '0' && s[k] <= '9') ++k;
+            if (k > d) s.replace(d, k - d, "<steamid>");
+            at = d;
+        }
+    }
+}
+// Applies the replacements in order (callers put the longest paths first), then the Steam id rules. `accountIds`: the
+// Steam account ids (decimal) seen on this PC, replaced as whole numbers anywhere (the options / save folder name).
+inline std::string Anonymise(std::string text, const std::vector<Replacement>& rules,
+                             const std::vector<std::string>& accountIds = {}) {
+    for (auto& r : rules) ReplaceAllI(text, r);
+    ReplaceSteamIds(text);
+    for (auto& id : accountIds)
+        if (id.size() >= 5) ReplaceAllI(text, {id, "<steamid>", true});
+    return text;
+}
+// The rules for a user profile folder, user name and computer name: profile paths (each spelling) -> %USERPROFILE%,
+// then the user name and computer name as whole words (names shorter than 3 characters are left: too likely to
+// match ordinary words).
+inline std::vector<Replacement> UserRules(const std::string& profile, const std::string& user,
+                                          const std::string& computer) {
+    std::vector<Replacement> r;
+    if (profile.size() >= 4)
+        for (auto& v : PathVariants(profile)) r.push_back({v, "%USERPROFILE%", false});
+    if (user.size() >= 3) r.push_back({user, "<user>", true});
+    if (computer.size() >= 3) r.push_back({computer, "<computer>", true});
+    return r;
+}
+
+// ---- zip (store only, no compression; enough for a report of logs and dumps; readable by Windows Explorer)
+inline uint32_t Crc32(const uint8_t* d, size_t n, uint32_t crc = 0) {
+    static const auto kTable = [] {
+        std::array<uint32_t, 256> t{};
+        for (uint32_t i = 0; i < 256; ++i) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            t[i] = c;
+        }
+        return t;
+    }();
+    crc = ~crc;
+    for (size_t i = 0; i < n; ++i) crc = kTable[(crc ^ d[i]) & 0xFF] ^ (crc >> 8);
+    return ~crc;
+}
+
+class ZipWriter {
+public:
+    // `t`: the entries' modification time (local).
+    explicit ZipWriter(const DateTime& t)
+        : time_(static_cast<uint16_t>((t.hour << 11) | (t.minute << 5) | (t.second / 2))),
+          date_(static_cast<uint16_t>(((std::max(t.year, 1980) - 1980) << 9) | (t.month << 5) | t.day)) {}
+
+    // `name`: ASCII path inside the zip with '/' separators.
+    void Add(const std::string& name, const uint8_t* data, size_t size) {
+        Entry e{name, Crc32(data, size), static_cast<uint32_t>(size), static_cast<uint32_t>(out_.size())};
+        Header(0x04034b50, e, false);
+        out_.insert(out_.end(), data, data + size);
+        entries_.push_back(e);
+    }
+    void Add(const std::string& name, const std::string& text) {
+        Add(name, reinterpret_cast<const uint8_t*>(text.data()), text.size());
+    }
+    // Writes the central directory; the zip is complete after this.
+    const std::vector<uint8_t>& Finish() {
+        uint32_t cd = static_cast<uint32_t>(out_.size());
+        for (auto& e : entries_) Header(0x02014b50, e, true);
+        uint32_t cdSize = static_cast<uint32_t>(out_.size()) - cd;
+        U32(0x06054b50);
+        U16(0), U16(0);
+        U16(static_cast<uint16_t>(entries_.size())), U16(static_cast<uint16_t>(entries_.size()));
+        U32(cdSize), U32(cd);
+        U16(0);
+        return out_;
+    }
+    size_t Size() const { return out_.size(); }
+
+private:
+    struct Entry {
+        std::string name;
+        uint32_t crc, size, offset;
+    };
+    void U16(uint16_t v) { out_.push_back(uint8_t(v)), out_.push_back(uint8_t(v >> 8)); }
+    void U32(uint32_t v) { U16(uint16_t(v)), U16(uint16_t(v >> 16)); }
+    void Header(uint32_t sig, const Entry& e, bool central) {
+        U32(sig);
+        if (central) U16(20);  // made by
+        U16(20);               // version needed
+        U16(0);                // flags
+        U16(0);                // stored
+        U16(time_), U16(date_);
+        U32(e.crc), U32(e.size), U32(e.size);
+        U16(static_cast<uint16_t>(e.name.size()));
+        U16(0);  // extra
+        if (central) {
+            U16(0), U16(0), U16(0);  // comment, disk, internal attributes
+            U32(0);                  // external attributes
+            U32(e.offset);
+        }
+        out_.insert(out_.end(), e.name.begin(), e.name.end());
+    }
+    uint16_t time_, date_;
+    std::vector<uint8_t> out_;
+    std::vector<Entry> entries_;
+};
+
+// Entries of a zip written by ZipWriter (or any store-only zip): name and size; `ok` false when the structure or a
+// CRC doesn't check out.
+struct ZipEntry {
+    std::string name;
+    uint32_t size = 0;
+    bool ok = false;
+};
+inline std::vector<ZipEntry> ReadZip(const uint8_t* d, size_t n) {
+    auto u16 = [&](size_t o) { return o + 2 <= n ? uint32_t(d[o] | d[o + 1] << 8) : 0u; };
+    auto u32 = [&](size_t o) { return o + 4 <= n ? u16(o) | u16(o + 2) << 16 : 0u; };
+    std::vector<ZipEntry> v;
+    if (n < 22) return v;
+    size_t eocd = n - 22;
+    while (eocd > 0 && u32(eocd) != 0x06054b50) --eocd;
+    if (u32(eocd) != 0x06054b50) return v;
+    uint32_t count = u16(eocd + 10), at = u32(eocd + 16);
+    for (uint32_t i = 0; i < count && at + 46 <= n && u32(at) == 0x02014b50; ++i) {
+        ZipEntry e;
+        uint32_t method = u16(at + 10), crc = u32(at + 16), size = u32(at + 24);
+        uint32_t nameLen = u16(at + 28), extra = u16(at + 30), comment = u16(at + 32), local = u32(at + 42);
+        if (at + 46 + nameLen > n) break;
+        e.name.assign(reinterpret_cast<const char*>(d + at + 46), nameLen);
+        e.size = size;
+        if (method == 0 && local + 30 <= n && u32(local) == 0x04034b50) {
+            size_t data = local + 30 + u16(local + 26) + u16(local + 28);
+            e.ok = data + size <= n && Crc32(d + data, size) == crc;
+        }
+        v.push_back(e);
+        at += 46 + nameLen + extra + comment;
+    }
+    return v;
+}
+}  // namespace diaglogic

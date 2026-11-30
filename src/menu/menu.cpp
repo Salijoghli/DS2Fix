@@ -17,6 +17,7 @@
 #include <d3d9.h>
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -375,6 +376,32 @@ void (*g_afterDraw)(IDirect3DDevice9*) = nullptr;
 
 void PresentImpl(IDirect3DDevice9* device);
 
+// A short message over the game (menu open or not), see Notify.
+std::mutex g_toastMutex;
+std::string g_toastText;
+ULONGLONG g_toastUntil = 0;
+
+bool ToastActive() {
+    std::lock_guard lock(g_toastMutex);
+    return g_toastUntil && GetTickCount64() < g_toastUntil;
+}
+
+void DrawToast() {
+    std::string text;
+    {
+        std::lock_guard lock(g_toastMutex);
+        text = g_toastText;
+    }
+    auto& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.04f), ImGuiCond_Always, ImVec2(0.5f, 0));
+    ImGui::SetNextWindowBgAlpha(0.85f);
+    ImGui::Begin("##ds2fix_toast", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::TextUnformatted(text.c_str());
+    ImGui::End();
+}
+
 void OnPresent(IDirect3DDevice9* device) {
     PresentImpl(device);
     if (g_afterDraw) g_afterDraw(device);
@@ -405,7 +432,9 @@ void PresentImpl(IDirect3DDevice9* device) {
         input::SetBlocked(false);
     }
     const bool editor = cameditor::Update();  // after the block release above: the editor re-blocks in the same frame
-    if (!g_open && !editor) return;
+    const bool toast = ToastActive();
+    if (!g_open && !editor && !toast) return;
+    const bool wasOpen = g_open;
 
     if (g_open) PollKeyBinding();
     ImGui_ImplDX9_NewFrame();
@@ -428,15 +457,22 @@ void PresentImpl(IDirect3DDevice9* device) {
     ImGui::NewFrame();
     if (g_open) DrawMenu();
     if (editor) cameditor::Draw();
+    if (toast) DrawToast();
     ImGui::EndFrame();
     if (SUCCEEDED(device->BeginScene())) {
         ImGui::Render();
         ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
         device->EndScene();
     }
-    if (!g_open && !editor) SetOpen(false);  // closed with the window's X button
+    if (wasOpen && !g_open && !editor) SetOpen(false);  // closed with the window's X button
 }
 }  // namespace
+
+void Notify(const std::string& text, double seconds) {
+    std::lock_guard lock(g_toastMutex);
+    g_toastText = text;
+    g_toastUntil = GetTickCount64() + static_cast<ULONGLONG>(seconds * 1000);
+}
 
 void InstallEarly() {
     Reload();

@@ -1,0 +1,119 @@
+#include <doctest/doctest.h>
+
+#include <string>
+#include <vector>
+
+#include "diaglogic.h"
+
+using namespace diaglogic;
+
+TEST_CASE("diag: stamps") {
+    DateTime t{2026, 11, 30, 15, 20, 21};
+    CHECK(Stamp(t) == "2026-11-30_15-20-21");
+    CHECK(IsStamp(L"2026-11-30_15-20-21"));
+    CHECK_FALSE(IsStamp(L"2026-11-30 15-20-21"));
+    CHECK_FALSE(IsStamp(L"2026-11-30_15-20-2"));
+    CHECK(IsStampedName(L"DS2Fix_crash_2026-11-30_15-20-21.dmp", L"DS2Fix_crash_", L".dmp"));
+    CHECK_FALSE(IsStampedName(L"DS2Fix_crash.dmp", L"DS2Fix_crash_", L".dmp"));
+    CHECK_FALSE(IsStampedName(L"DS2Fix_hang_2026-11-30_15-20-21.dmp", L"DS2Fix_crash_", L".dmp"));
+}
+
+TEST_CASE("diag: log rotation keeps the last 5 runs") {
+    auto r = RotationPlan(L"C:\\g\\DS2Fix", L".log", 5);
+    CHECK(r.remove == L"C:\\g\\DS2Fix.4.log");
+    REQUIRE(r.renames.size() == 4);
+    CHECK(r.renames[0] == std::pair<std::wstring, std::wstring>{L"C:\\g\\DS2Fix.3.log", L"C:\\g\\DS2Fix.4.log"});
+    CHECK(r.renames[1] == std::pair<std::wstring, std::wstring>{L"C:\\g\\DS2Fix.2.log", L"C:\\g\\DS2Fix.3.log"});
+    CHECK(r.renames[2] == std::pair<std::wstring, std::wstring>{L"C:\\g\\DS2Fix.1.log", L"C:\\g\\DS2Fix.2.log"});
+    CHECK(r.renames[3] == std::pair<std::wstring, std::wstring>{L"C:\\g\\DS2Fix.log", L"C:\\g\\DS2Fix.1.log"});
+    // No rename targets a file that is still to be moved later.
+    for (size_t i = 0; i < r.renames.size(); ++i)
+        for (size_t j = i + 1; j < r.renames.size(); ++j) CHECK(r.renames[i].second != r.renames[j].first);
+    auto one = RotationPlan(L"x", L".log", 1);
+    CHECK(one.remove == L"x.log");
+    CHECK(one.renames.empty());
+    CHECK(RotatedName(L"DS2Fix", L".log", 0) == L"DS2Fix.log");
+    CHECK(RotatedName(L"DS2Fix", L".log", 3) == L"DS2Fix.3.log");
+}
+
+TEST_CASE("diag: dump pruning keeps the newest") {
+    std::vector<std::wstring> names = {
+        L"DS2Fix_crash_2026-11-30_15-20-21.dmp", L"DS2Fix_crash_2026-11-29_09-00-00.dmp",
+        L"DS2Fix_crash_2026-12-01_00-00-01.dmp", L"DS2Fix_crash_2025-01-01_00-00-00.dmp",
+        L"DS2Fix_crash_2026-11-30_15-20-22.dmp", L"DS2Fix_crash_2026-11-30_08-00-00.dmp",
+        L"DS2Fix_crash.dmp",  // old single name: never pruned
+        L"DS2Fix_hang_2020-01-01_00-00-00.dmp",  // other kind
+    };
+    auto del = PruneOldest(names, L"DS2Fix_crash_", L".dmp", 5);
+    REQUIRE(del.size() == 1);
+    CHECK(del[0] == L"DS2Fix_crash_2025-01-01_00-00-00.dmp");
+    CHECK(PruneOldest(names, L"DS2Fix_crash_", L".dmp", 3).size() == 3);
+    CHECK(PruneOldest(names, L"DS2Fix_hang_", L".dmp", 5).empty());
+    auto newest = Newest(names, L"DS2Fix_crash_", L".dmp", 2);
+    REQUIRE(newest.size() == 2);
+    CHECK(newest[0] == L"DS2Fix_crash_2026-12-01_00-00-01.dmp");
+    CHECK(newest[1] == L"DS2Fix_crash_2026-11-30_15-20-22.dmp");
+}
+
+TEST_CASE("diag: warning classification") {
+    CHECK(Classify("Camera: distance (max) hooked at 0x14017f5b4") == Level::Info);
+    CHECK(Classify("FOV: failed to hook 0x1400") == Level::Warning);
+    CHECK(Classify("worldmap.zoom: pattern not found or ambiguous") == Level::Warning);
+    CHECK(Classify("Lighting: NOT applied (light submit code not found), lights unchanged") == Level::Warning);
+    CHECK(Classify("Exception (first chance): code 0xc0000005 at x") == Level::Warning);
+    CHECK(Classify("CRASH: code 0xc0000005 at Darksiders2.exe+0x1") == Level::Error);
+    CHECK(Classify("HANG: the game has not finished a frame for 10 s") == Level::Error);
+    CHECK(Classify("ERROR: x") == Level::Error);
+    CHECK(Classify("WARNING: x") == Level::Warning);
+    CHECK(Classify("BackupTest: FAIL folder") == Level::Info);  // probes report their own result
+    CHECK(Classify("Cursor: game window active, gameplay ui_hud/hud: hidden") == Level::Info);
+}
+
+TEST_CASE("diag: anonymisation") {
+    auto rules = UserRules("C:\\Users\\Jo Smith", "Jo Smith", "DESKTOP-AB12");
+    std::string text =
+        "[1] Game C:\\Users\\Jo Smith\\Games\\DS2\\Darksiders2.exe\n"
+        "[2] options c:/users/jo smith/Documents/My Games/Darksiders2/12345678/options.dopt\n"
+        "[3] escaped C:\\\\Users\\\\Jo Smith\\\\AppData\n"
+        "[4] User Name: Jo Smith, Computer: DESKTOP-AB12\n"
+        "[5] D:\\steam\\userdata\\12345678\\388410\\remote\\options.dopt\n"
+        "[6] steam id 76561198183548038 and 765611981835480381 (not one)\n"
+        "[7] Jo Smithson stays\n";
+    std::string out = Anonymise(text, rules, {"12345678"});
+    CHECK(out.find("Jo Smith\\") == std::string::npos);
+    CHECK(out.find("%USERPROFILE%\\Games\\DS2\\Darksiders2.exe") != std::string::npos);
+    CHECK(out.find("%USERPROFILE%/Documents/My Games/Darksiders2/<steamid>/options.dopt") != std::string::npos);
+    CHECK(out.find("escaped %USERPROFILE%\\\\AppData") != std::string::npos);
+    CHECK(out.find("User Name: <user>, Computer: <computer>") != std::string::npos);
+    CHECK(out.find("userdata\\<steamid>\\388410") != std::string::npos);
+    CHECK(out.find("steam id <steamid> and 765611981835480381") != std::string::npos);
+    CHECK(out.find("Jo Smithson stays") != std::string::npos);  // whole words only
+    CHECK(out.find("12345678") == std::string::npos);
+    // Short names are left alone (too likely to hit ordinary words).
+    CHECK(UserRules("", "Al", "PC").empty());
+}
+
+TEST_CASE("diag: store-only zip round trip") {
+    ZipWriter z(DateTime{2026, 11, 30, 15, 20, 21});
+    z.Add("summary.txt", std::string("hello\r\n"));
+    std::string big(100000, 'x');
+    big[500] = 'y';
+    z.Add("DS2Fix.log", big);
+    z.Add("empty.txt", std::string());
+    auto& bytes = z.Finish();
+    auto e = ReadZip(bytes.data(), bytes.size());
+    REQUIRE(e.size() == 3);
+    CHECK(e[0].name == "summary.txt");
+    CHECK(e[0].size == 7);
+    CHECK(e[1].name == "DS2Fix.log");
+    CHECK(e[1].size == 100000);
+    CHECK(e[2].name == "empty.txt");
+    for (auto& x : e) CHECK(x.ok);
+    // A changed byte fails the CRC.
+    auto broken = bytes;
+    broken[200] ^= 1;  // inside DS2Fix.log's data
+    auto b = ReadZip(broken.data(), broken.size());
+    REQUIRE(b.size() == 3);
+    CHECK_FALSE(b[1].ok);
+    CHECK(Crc32(reinterpret_cast<const uint8_t*>("123456789"), 9) == 0xCBF43926u);
+}

@@ -37,6 +37,9 @@ struct Setting {
     // Optional, Choice only: whether a choice is offered right now (the menus skip the others; the current value is
     // always shown). nullptr = every choice.
     bool (*choiceAvailable)(const Setting& s, const wchar_t* choice) = nullptr;
+    // Optional, Action only: after the action ran, the native Mod Settings page shows this text in the row (at most
+    // kPageCheckChars; empty = the label stays), e.g. "Report saved".
+    const char* (*pageStatus)() = nullptr;
 };
 // Whether choice `k` of a Choice setting is offered (Setting::choiceAvailable; the current value always is).
 bool ChoiceOffered(const Setting& s, size_t k, const std::wstring& current);
