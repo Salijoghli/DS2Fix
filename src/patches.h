@@ -293,6 +293,29 @@ inline constexpr PatchSpec kUiManagerRef{
     "hud.UIManagerRef",
     "48 83 EC 28 48 8B 05 ?? ?? ?? ?? 48 85 C0 75 0C E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 83 C4 28 C3 CC CC CC 48 89 4C 24 08",
     4, 0x124C28, 0};
+// HUD always-show ([HUD] AlwaysShow*, fixes/hud.cpp):
+// HudGear (the potion slots, hudcanvas _root.gearmenu) update(this, float dt), vtable 0x141448B10's entry. Past the
+// game's own gates (hide-UI flag, menu, player state) it calls _root.stayGearActive(this+0x1A4 || this+0x1A5): +0x1A4
+// is set by the player's input code each frame, +0x1A5 by the health bars' update (bars on). Inline hook.
+inline constexpr PatchSpec kHudGearUpdate{
+    "hud.GearUpdate",
+    "40 57 48 83 EC 60 48 C7 44 24 30 FE FF FF FF 48 89 5C 24 70 48 89 74 24 78 48 8B F9 33 DB 48 8B 05 ?? ?? ?? ?? "
+    "38 18 0F 85",
+    0, 0x256EE8, 0};
+// Constructor of the health / wrath bar controller (HudHealthWrathControl+0x1D0); the `lea rax,[rip+X]` at +0x2E
+// loads its vtable (0x141449078). Not hooked.
+inline constexpr PatchSpec kHealthBarCtor{
+    "hud.HealthBarCtor",
+    "48 8B C4 48 89 48 08 57 48 83 EC 30 48 C7 40 E8 FE FF FF FF 48 89 58 18 48 89 70 20 48 8B D9 48 8D 05 ?? ?? ?? ?? "
+    "48 89 01 33 F6 89 71 08 48 8D 05 ?? ?? ?? ?? 48 89 01 48 89 51 18",
+    0x2E, 0x258B46, 0};
+// Constructor of the HudSouls control (gilt counter); the `lea rax,[rip+X]` at +0xE loads its vtable (0x14144BCE8).
+// Not hooked.
+inline constexpr PatchSpec kHudSoulsCtor{
+    "hud.SoulsCtor",
+    "40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 48 89 03 48 8D 05 ?? ?? ?? ?? 48 C7 83 D0 01 00 00 "
+    "00 00 80 40",
+    0x0E, 0x261BD6, 0};
 
 // Scaleform AS2::MovieRoot methods (vtable 0x141695D28 slots 0x128 / 0x160 / 0x120).
 inline constexpr PatchSpec kGfxGetVariable{
@@ -1250,7 +1273,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,
                                  kCamAutoCenterFollow, kCamAutoCenterRotate, kCamAutoCenterWallClimb, kCamAerialUpdate, kCamAerialHold, kCamGroundObject,
-                                 kHudUpdate, kUiManagerRef,
+                                 kHudUpdate, kUiManagerRef, kHudGearUpdate, kHealthBarCtor, kHudSoulsCtor,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding,

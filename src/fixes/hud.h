@@ -42,4 +42,26 @@ constexpr int kMeasuredRects = 8;  // 6 movable parts, then ammo pips and Soul S
 // Copies the last measurement; false if there is none. `frame`: framelimiter frame it was taken at.
 bool Measured(MeasuredRect (&out)[kMeasuredRects], int& screenW, int& screenH, uint64_t& frame);
 void RequestMeasure();
+
+// [HUD] AlwaysShow*: parts the game fades out when nothing happens, kept on screen in gameplay.
+enum AlwaysPart { kAlwaysHealth, kAlwaysPotions, kAlwaysGilt, kAlwaysParts };
+// For the hudalwaystest probe: each part's clip as of the last HUD update.
+struct AlwaysShowPart {
+    bool found = false;    // clip read
+    bool visible = false;  // _visible
+    double alpha = 0;      // _alpha, 0-100
+    int state = -1;        // health: bar state (0 off, 1 fading on, 2 on, 3 fading off); potions: gearStayAlive;
+                           // gilt: the movie's currentState (DSConst)
+    int extra = -1;        // potions: forceGearHide (the game hides them); gilt: forceShow
+};
+struct AlwaysShowSample {
+    uint64_t frame = 0;   // framelimiter frame of the sample (0 = none yet)
+    bool gate = false;    // always-show could act (gameplay, HUD not hidden)
+    int gearForced = 0;   // potion slot updates given the "show" reason so far
+    int giltId = 0;           // Hud's HudSoulsID
+    uintptr_t giltVtbl = 0;   // vtable of the control with that id (as in the exe, 0x14...; 0 = no control)
+    AlwaysShowPart parts[kAlwaysParts];
+};
+void SetAlwaysShowSampling(bool on);           // sample after every HUD update while on; any thread
+bool AlwaysShowLast(AlwaysShowSample& out);    // last sample; false if none; any thread
 }

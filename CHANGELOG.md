@@ -12,6 +12,11 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 
 ## Unreleased
 
+### New features
+- **HUD always on screen**: the health, wrath and XP bars, the potion slots and the gilt counter can stay on
+  screen instead of fading out when nothing happens (F2 → Interface → HUD, `[HUD] AlwaysShowHealth`,
+  `AlwaysShowPotions`, `AlwaysShowGilt`, all off by default). Cutscenes, dialogue and menus still hide them.
+
 ### Changes
 - **Gear switching with the mouse wheel**: scrolling up now steps forward in the inventory's Gear order
   (Redemption, Deathgrip, Soul Splitter, Voidwalker), scrolling down steps back.

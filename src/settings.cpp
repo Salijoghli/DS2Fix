@@ -7,6 +7,7 @@
 #include <cwchar>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 #include "appearancelist.h"
 #include "config.h"
@@ -259,6 +260,16 @@ std::vector<Setting> Build() {
                               {L"HideSouls", "Hide gilt and XP pop-ups"}, {L"HideReticle", "Hide target reticle"},
                               {L"HideSplitterPrompt", "Hide Soul Splitter prompt"}})
         add({"Interface/HUD", L"HUD", key, label, nullptr, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
+    for (auto [key, label, help] :
+         {std::tuple{L"AlwaysShowHealth", "Always show health bars",
+                     "Health, wrath and experience bars stay on screen instead of fading out when nothing happens. "
+                     "The potion slots show with them, as in the game. Not during cutscenes, dialogue or menus."},
+          {L"AlwaysShowPotions", "Always show potions",
+           "The potion slots stay on screen instead of fading out. Not during cutscenes, dialogue or menus."},
+          {L"AlwaysShowGilt", "Always show gilt",
+           "The gilt counter stays on screen instead of fading out a few seconds after it changes. Hide gilt "
+           "and XP pop-ups wins. Not during cutscenes, dialogue or menus."}})
+        add({"Interface/HUD", L"HUD", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
 
     // ---- HUD layout: preset (first row of the section; Read shows Custom once a part was moved by hand, see below)
     {
