@@ -17,6 +17,10 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   (Redemption, Deathgrip, Soul Splitter, Voidwalker), scrolling down steps back.
 - **Skip story recap on load** is now off by default: the narrated "story so far" screen shows again when a
   save loads, as in the game. Turn it on in F2 → General → Startup (`[IntroVideos] SkipRecap`).
+- **Collectibles on the world map** show each item's art (the large pickup art where there is one) without a
+  badge around it, no black squares (Stonebites sit on a small dark disc), sized like the quest markers and a
+  little bigger when zoomed in. Found ones are greyed out. The legend and the dungeon panel show round icons. On a map only the items of the floor shown and of rooms already revealed are drawn, nothing in the
+  empty area around it.
 
 ## v0.5.0 (2026-11-30)
 

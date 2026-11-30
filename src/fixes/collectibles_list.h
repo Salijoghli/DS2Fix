@@ -41,624 +41,641 @@ inline constexpr MapRegion kMaps[] = {
     {"Z1_MD2", 0x459BE4911C96A2A8ULL, 3, 12, -5923.6f, -19404.9f},
     {"Z1_MD3", 0x443AB28F1C9322A4ULL, 3, 12, 28609.1f, 17753.3f},
     {"Z1_OS", 0x8FF963190413374AULL, 3, -1, 0.0f, 0.0f},
+    {"Z1_OS_RN05", 0xA05137F043B785ABULL, 3, 12, -4280.4f, -10554.6f},
     {"Z1_SD1", 0x1BDAE994C81ECC53ULL, 3, 12, -17867.1f, 4623.2f},
     {"Z1_SD2", 0x193913B6C8104C47ULL, 3, 12, 26954.9f, -24524.2f},
     {"Z1_Twn", 0x3A1276C3D08E0DFFULL, 3, 12, 3198.8f, -13185.0f},
     {"Z0_CF_Dung", 0x043F3AC5B938410AULL, 4, -1, 0.0f, 0.0f},
-    {"Z2_08", 0xBA7B864774C4A008ULL, 5, 25, -24486.8f, 33884.0f},
-    {"Z2_Cat", 0x87DE49470FF1793AULL, 5, 25, -2046.7f, -1472.0f},
-    {"Z2_Crypt", 0x25BC8D98BCAFF9FAULL, 5, 25, -5849.3f, 16500.6f},
-    {"Z2_LD", 0xEDC6CF425D2F10DAULL, 5, 25, 11145.5f, -1880.8f},
-    {"Z2_MD1", 0x419D987E9FF51025ULL, 5, 25, -26022.5f, 23298.3f},
-    {"Z2_MD2", 0x437E625C9FFB9031ULL, 5, 25, -9.7f, -6863.0f},
-    {"Z2_MD3", 0x42DF34429FFE103DULL, 5, 25, 11171.7f, -21994.2f},
-    {"Z2_MD5", 0x4718C0069FE31015ULL, 5, 25, 6078.5f, -2246.8f},
+    {"Z2_08", 0xBA7B864774C4A008ULL, 5, 36, -24486.8f, 33884.0f},
+    {"Z2_Cat", 0x87DE49470FF1793AULL, 5, 36, -2046.7f, -1472.0f},
+    {"Z2_Crypt", 0x25BC8D98BCAFF9FAULL, 5, 36, -5849.3f, 16500.6f},
+    {"Z2_LD", 0xEDC6CF425D2F10DAULL, 5, 36, 11145.5f, -1880.8f},
+    {"Z2_MD1", 0x419D987E9FF51025ULL, 5, 36, -26022.5f, 23298.3f},
+    {"Z2_MD2", 0x437E625C9FFB9031ULL, 5, 36, -9.7f, -6863.0f},
+    {"Z2_MD3", 0x42DF34429FFE103DULL, 5, 36, 11171.7f, -21994.2f},
+    {"Z2_MD5", 0x4718C0069FE31015ULL, 5, 36, 6078.5f, -2246.8f},
+    {"Z2_MD5_Rm02", 0x2FF344D24986C5EFULL, 5, 36, 30208.0f, -41744.0f},
+    {"Z2_MD5_Rm03", 0x2E5212CC498345E3ULL, 5, 36, 30528.0f, -40000.0f},
+    {"Z2_MD5_Rm04", 0x2A34B096499BC5C7ULL, 5, 36, 30432.0f, -40112.0f},
+    {"Z2_MD5_Rm05", 0x2B95E688499E45CBULL, 5, 36, 30336.0f, -43200.0f},
+    {"Z2_MD5_Rm07", 0x28D74AB4499545D3ULL, 5, 36, 36016.0f, -42240.0f},
+    {"Z2_MD5_Rm08", 0x21BB581E49A1C597ULL, 5, 36, 34880.0f, -38048.0f},
+    {"Z2_MD5_Rm09", 0x201A0E0049A4459BULL, 5, 36, 31296.0f, -32448.0f},
+    {"Z2_MD5_Rm10", 0x273FA13057B7C027ULL, 5, 36, 33216.0f, -32320.0f},
+    {"Z2_MD5_Rm11", 0x269EF72E57B2402BULL, 5, 36, 33536.0f, -38208.0f},
+    {"Z2_MD5_Rm12", 0x247D0D0C57BCC03FULL, 5, 36, 29531.4f, -50297.3f},
     {"Z2_OS", 0xEF27D69A7F219E4EULL, 5, -1, 0.0f, 0.0f},
-    {"Z2_RN06A", 0xC81506BB0F9A6DA8ULL, 5, 25, -105.2f, -13418.1f},
-    {"Z2_TNS", 0x276153B49DBE7E2BULL, 5, 25, -8343.6f, 12395.5f},
-    {"Z2_Twn", 0x3CF7F00E53E33F66ULL, 5, 25, -26058.8f, 14306.7f},
+    {"Z2_OS_RN03B", 0x8349B3FD7E05E16EULL, 5, 36, -6486.0f, -1303.1f},
+    {"Z2_OS_RN04", 0x452FF3251AFA56C3ULL, 5, 36, -2046.7f, -1472.0f},
+    {"Z2_OS_RN06D", 0xA339291F18CAF3D6ULL, 5, 36, 20192.0f, -20352.0f},
+    {"Z2_RN06A", 0xC81506BB0F9A6DA8ULL, 5, 36, -705.5f, -13597.4f},
+    {"Z2_TNS", 0x276153B49DBE7E2BULL, 5, 36, -8343.6f, 12395.5f},
+    {"Z2_Twn", 0x3CF7F00E53E33F66ULL, 5, 36, -26058.8f, 14306.7f},
     {"Z3_AO", 0x2492C347E061CFBDULL, 6, -1, 0.0f, 0.0f},
-    {"Z3_Earth", 0x4744ACA1CE12CF9EULL, 6, 29, 26028.4f, -60467.7f},
-    {"Z3_LD", 0x52BEA9C3774173D9ULL, 6, 29, -6212.8f, -21299.7f},
-    {"Z4_LD", 0x2C7BA444AB4A42D2ULL, 7, 34, 0.3f, -396.6f},
-    {"Z4_LD_Pst", 0xF989C06F77A03E49ULL, 7, 34, 0.3f, -396.6f},
+    {"Z3_Archon", 0x31E2DB9FA7FB5620ULL, 6, 43, 6919.6f, -30157.3f},
+    {"Z3_Earth", 0x4744ACA1CE12CF9EULL, 6, 43, 26028.4f, -60467.7f},
+    {"Z3_LD", 0x52BEA9C3774173D9ULL, 6, 43, -6212.8f, -21299.7f},
+    {"Z4_LD", 0x2C7BA444AB4A42D2ULL, 7, 49, 0.3f, -396.6f},
+    {"Z4_LD_Pst", 0xF989C06F77A03E49ULL, 7, 49, 0.3f, -396.6f},
     {"Z4_OS", 0x2E9ABD9C8944CC46ULL, 7, -1, 0.0f, 0.0f},
+    {"Z4_OS_Tree", 0xBBE45B44F6CCDF83ULL, 7, 49, 4015.7f, -7585.1f},
 };
 struct Spot {
     uint8_t type, icon, world;
     uint8_t map;      // index into kMaps
-    int8_t level;     // map floor
+    int8_t level;     // map floor (of its room)
     uint16_t region;  // RegionID, LayerID, ObjectID: the key of the object's save values
     uint16_t layer;
     uint32_t object;
+    uint16_t room;    // map room (MapTile Room) it lies in, 0 = unknown: shown once that tile is revealed
     float x, y, z;
 };
 inline constexpr Spot kSpots[] = {
-    {kPage, kIconPage, 3, 6, -1, 277, 1, 29, 15490.8f, 5137.2f, 12808.4f},  // Z1_OS_06_05 Z1_OS_06_01_Item_BookoftheDead_Page
-    {kPage, kIconPage, 3, 7, 2, 281, 1, 156, 30724.8f, 9419.8f, 13516.4f},  // Z1_OS_08_03 Z1_OS_08_03_bookofthedead
-    {kPage, kIconPage, 3, 8, 2, 143, 1, 241, 4509.1f, -39240.1f, 14349.9f},  // Z1_LD_Rm04 Z1_LD_Rm04_Item_BookoftheDead_Page
-    {kPage, kIconPage, 3, 9, 2, 25, 1, 1036, 12233.8f, -23138.1f, 17564.7f},  // Z1_MD1_Rm01 Z1_MD1_Rm01_bookofthedead_page_01
-    {kPage, kIconPage, 3, 9, 1, 32, 2, 986, 11034.4f, -27824.4f, 16611.5f},  // Z1_MD1_Rm08 Z1_MD1_Rm08_Item_BookoftheDead_Page
-    {kPage, kIconPage, 3, 10, 1, 128, 3, 273, -6458.6f, -25731.7f, 14451.5f},  // Z1_MD2_Rm02 Z1_MD2_Rm02_bookofthedead_page
-    {kPage, kIconPage, 3, 10, 1, 137, 3, 109, -10819.0f, -24483.1f, 14797.3f},  // Z1_MD2_Rm11 Z1_MD2_Rm09_bookofthedead_page
-    {kPage, kIconPage, 3, 11, 1, 69, 1, 1367, 12544.5f, 9341.8f, 15618.0f},  // Z1_MD3_Rm09 Z1_MD3_Rm08_bookofthedead_page
-    {kPage, kIconPage, 3, 11, 2, 117, 1, 59, 10224.0f, 17920.0f, 15537.0f},  // Z1_MD3_Rm15 Z1_MD3_Rm15_Item_BookoftheDead_Page
-    {kPage, kIconPage, 3, 12, 1, 105, 1, 102, 9216.0f, 7344.0f, 13204.0f},  // Z1_OS_03 Z1_OS_03_BookoftheDead_Page
-    {kPage, kIconPage, 3, 12, 1, 267, 1, 22, 30060.3f, 1662.8f, 12969.7f},  // Z1_OS_RN01B Z1_OS_RN01B_BookOfTheDead_Page
-    {kPage, kIconPage, 3, 12, 1, 255, 1, 69, -14664.5f, -20516.3f, 13392.5f},  // Z1_OS_RN_5B Z1_OS_RN_5B_bookofthedead_page
-    {kPage, kIconPage, 3, 12, 1, 256, 1, 19, -3372.0f, -9644.0f, 14551.0f},  // Z1_OS_RN_5C Z1_OS_RN_5C_BookoftheDead_Page
-    {kPage, kIconPage, 3, 13, 2, 180, 1, 56, -15229.3f, 11298.9f, 13079.9f},  // Z1_SD1_Rm09 Z1_SD1_Rm09_Item_BookoftheDead_Page
-    {kPage, kIconPage, 3, 14, 1, 188, 1, 134, 21007.0f, -30129.3f, 14155.0f},  // Z1_SD2_Rm04 Z1_SD2_Rm04_Item_BookoftheDead_Page
-    {kPage, kIconPage, 5, 20, 2, 275, 1, 326, 13758.5f, 4457.0f, -2366.9f},  // Z2_LD_Rm03 Z2_LD_Rm03_bookofthedead_page
-    {kPage, kIconPage, 5, 20, 1, 274, 1, 555, 7745.9f, 3613.7f, -2864.9f},  // Z2_LD_Rm06 Z2_LD_Rm06_bookofthedead_page_01
-    {kPage, kIconPage, 5, 20, 4, 282, 1, 307, 13212.2f, 5077.5f, 1289.8f},  // Z2_LD_Rm12 Z2_LD_Rm12_bookofthedead_page_01
-    {kPage, kIconPage, 5, 20, 1, 346, 1, 78, 11781.5f, 1627.9f, -2801.8f},  // Z2_LD_Tn09 Z2_LD_Tn09_bookofthedead_page_01
-    {kPage, kIconPage, 5, 21, 2, 379, 1, 29, -32864.4f, 31886.8f, 4107.0f},  // Z2_MD1_Rm18 Z2_MD1_Rm18_bookofthedead_page
-    {kPage, kIconPage, 5, 22, 4, 180, 1, 32, 10899.9f, -7044.6f, -5571.2f},  // Z2_MD2_Rm04 Z2_MD2_Rm04_bookofthedead_page
-    {kPage, kIconPage, 5, 22, 3, 181, 1, 637, 8682.6f, -6663.9f, -6852.1f},  // Z2_MD2_Rm05 Z2_MD2_Rm05_bookofthedead_page
-    {kPage, kIconPage, 5, 23, 2, 210, 1, 60, 16827.4f, -28291.0f, -2161.0f},  // Z2_MD3_Rm08 Z2_MD3_Rm08_bookofthedead_page_01
-    {kPage, kIconPage, 5, 23, 1, 214, 1, 186, 16128.0f, -25251.0f, -2458.0f},  // Z2_MD3_Rm09 Z2_MD3_Rm09_bookofthedead_page_01
-    {kPage, kIconPage, 5, 23, 2, 212, 1, 126, 11126.6f, -35765.0f, -503.8f},  // Z2_MD3_Rm11 Z2_MD3_Rm11_bookofthedead_page_01
-    {kPage, kIconPage, 5, 25, 1, 242, 4, 128, -26493.6f, 21608.7f, 4636.9f},  // Z2_MD1_Dock Z2_MD1_Dock_bookofthedead_page_01
-    {kPage, kIconPage, 5, 25, 1, 199, 1, 261, 12541.7f, -12283.3f, -3201.0f},  // Z2_OS_06 Z2_OS_06_bookofthedead_page
-    {kPage, kIconPage, 6, 29, 1, 81, 5, 402, -3244.2f, -32149.2f, -937.0f},  // Z3_AO_05 Z3_AO_05_BookoftheDead_Page
-    {kPage, kIconPage, 6, 30, 1, 1, 1, 140, 6647.6f, 6574.6f, 34.6f},  // Z3_Earth_01 Z3_Earth_01_bookofthedead_page_01
-    {kPage, kIconPage, 6, 30, 1, 5, 1, 29, -515.3f, -1620.2f, -242.3f},  // Z3_Earth_04 Z3_Earth_04_bookofthedead_page
-    {kPage, kIconPage, 6, 30, -1, 27, 1, 148, -4039.1f, -4849.3f, -555.4f},  // Z3_Earth_05 Z3_Earth_05_bookofthedead_page
-    {kPage, kIconPage, 6, 30, 1, 29, 3, 108, -5170.7f, -7911.8f, -181.4f},  // Z3_Earth_07 Z3_Earth_07_bookofthedead_page
-    {kPage, kIconPage, 6, 30, 4, 69, 3, 50, 1554.3f, 4972.2f, -384.8f},  // Z3_Earth_14 Z3_Earth_14_bookofthedead_page_01
-    {kPage, kIconPage, 6, 31, 2, 39, 1, 672, 22339.4f, 45195.8f, 1036.5f},  // Z3_LD_Rm10 Z3_LD_Rm10_bookofthedead_page_01
-    {kPage, kIconPage, 6, 31, 2, 41, 0, 726, 24900.7f, 53726.4f, 714.3f},  // Z3_LD_Rm12 Z3_LD_Rm12_bookofthedead_page
-    {kPage, kIconPage, 7, 32, 1, 74, 1, 151, 511.6f, -9619.6f, 3479.4f},  // Z4_LD_00 Z4_LD_00_bookofthedead_page
-    {kPage, kIconPage, 7, 32, 2, 58, 1, 20, 4604.2f, -847.8f, 3741.8f},  // Z4_LD_04 Z4_LD_04_bookofthedead_page
-    {kPage, kIconPage, 7, 32, -1, 59, 1, 182, 1453.4f, 3776.5f, 2708.5f},  // Z4_LD_05 Z4_LD_05_bookofthedead_page
-    {kPage, kIconPage, 7, 32, 1, 60, 1, 283, -2915.8f, 2681.8f, 2944.0f},  // Z4_LD_06 Z4_LD_06_bookofthedead_page
-    {kPage, kIconPage, 7, 33, 1, 77, 1, 160, 1921.8f, 3198.1f, 7298.0f},  // Z4_LD_07Pst Z4_LD_07Pst_bookofthedead_page
-    {kRelic, kIconRelicMedium, 5, 17, -1, 392, 1, 117, 26729.3f, -11686.3f, -1909.0f},  // Z2_OS_08_02 Z2_OS_08_02_ostegoth_relic_rare
-    {kRelic, kIconRelicMedium, 5, 20, 1, 269, 2, 220, 11392.0f, 5902.0f, -3055.0f},  // Z2_LD_Rm02 Z2_LD_Rm02_Ostegoth_Relic_Rare
-    {kRelic, kIconRelicSmall, 5, 20, 2, 274, 1, 590, 6729.2f, 4004.3f, -2106.2f},  // Z2_LD_Rm06 Z2_LD_Rm06_Ostegoth_Relic_Scarce
-    {kRelic, kIconRelicMedium, 5, 21, -4, 242, 4, 167, -27668.8f, 16908.3f, 2313.0f},  // Z2_MD1_Dock Z2_MD1_Dock_Ostegoth_Relic_Rare
-    {kRelic, kIconRelicMedium, 5, 21, 2, 153, 1, 719, -23765.8f, 33524.6f, 4613.4f},  // Z2_MD1_Rm03 Z2_MD1_Rm03_Ostegoth_Relic_Rare
-    {kRelic, kIconRelicSmall, 5, 21, 2, 377, 1, 20, -32741.3f, 30491.5f, 3397.7f},  // Z2_MD1_Rm16 Z2_MD1_RM16_Ostegoth_Relic_Scarce
-    {kRelic, kIconRelicSmall, 5, 22, 3, 183, 1, 23, 3755.6f, -9986.7f, -6206.3f},  // Z2_MD2_Rm07 Z2_MD2_Rm07_Ostegoth_Relic_Scarce
-    {kRelic, kIconRelicLarge, 5, 23, 2, 208, 1, 78, 7986.5f, -27014.7f, -2525.8f},  // Z2_MD3_Rm06 Z2_MD3_Rm06_Ostegoth_Relic_Extremely_Rare
-    {kRelic, kIconRelicSmall, 5, 23, 1, 214, 1, 175, 15636.4f, -25507.0f, -2240.2f},  // Z2_MD3_Rm09 Z2_MD3_RM09_Ostegoth_Relic_Scarce
-    {kRelic, kIconRelicSmall, 5, 25, 1, 408, 1, 83, -2693.8f, 16415.3f, 78.5f},  // Z2_Crypt_02 Z2_Crypt_02_Ostegoth_Relic_Scarce
-    {kRelic, kIconRelicSmall, 5, 25, 1, 194, 1, 158, -6018.5f, 30408.9f, 2266.7f},  // Z2_OS_01 Z2_OS_01_Ostegoth_Relic_Scarce
-    {kRelic, kIconRelicMedium, 5, 25, 1, 199, 1, 244, 19403.1f, -22347.3f, -1973.8f},  // Z2_OS_06 Z2_OS_06_Ostegoth_Relic_Rare
-    {kRelic, kIconRelicSmall, 5, 25, 1, 199, 1, 252, 7070.6f, -5055.3f, -2649.0f},  // Z2_OS_06 Z2_OS_06_Ostegoth_Relic_Scarce
-    {kRelic, kIconRelicSmall, 5, 25, 1, 391, 1, 47, 26562.7f, -18574.0f, -2684.2f},  // Z2_OS_08_04 Z2_OS_08_04_Ostegoth_Relic_Scarce
-    {kRelic, kIconRelicSmall, 5, 25, 1, 390, 1, 63, 595.4f, -649.9f, -699.8f},  // Z2_OS_RN04b Z2_OS_RN04B_Ostegoth_Relic_Scarce
-    {kRelic, kIconRelicLarge, 5, 25, 1, 365, 1, 19, -15504.0f, -7488.0f, 2880.0f},  // Z2_OS_RN05c Z2_OS_RN05C_Ostegoth_Relic_Extremely_Rare
-    {kRelic, kIconRelicSmall, 5, 28, 1, 176, 1, 99, -26106.6f, 10271.9f, 5844.9f},  // Z2_Town_Int Z2_Twn_Trv_Ostegoth_Relic_Scarce
-    {kRelic, kIconRelicSmall, 6, 29, 1, 46, 3, 305, 2397.8f, -42334.8f, -738.4f},  // Z3_AO_01 Z3_AO_01_ostegoth_relic_scarce
-    {kRelic, kIconRelicMedium, 6, 29, 1, 81, 5, 372, 9840.6f, -35444.1f, -911.6f},  // Z3_AO_05 Z3_AO_05_Ostegoth_Relic_Rare
-    {kRelic, kIconRelicMedium, 6, 30, -1, 27, 1, 116, -4259.9f, -3520.0f, -172.1f},  // Z3_Earth_05 Z3_Earth_05_Ostegoth_Relic_Rare
-    {kRelic, kIconRelicMedium, 6, 30, 4, 68, 3, 73, 2006.8f, 5809.9f, -768.0f},  // Z3_Earth_13 Z3_Earth_13_Ostegoth_Relic_Rare
-    {kRelic, kIconRelicSmall, 6, 30, 7, 77, 1, 41, -5702.4f, -232.5f, 283.5f},  // Z3_Earth_15 Z3_Earth_15_Ostegoth_Scarce
-    {kRelic, kIconRelicMedium, 6, 31, 3, 66, 1, 528, 33731.7f, 49244.2f, 1731.1f},  // Z3_LD_Rm06 Z3_LD_Rm06_Ostegoth_Relic_Rare
-    {kRelic, kIconRelicSmall, 6, 31, 3, 39, 1, 657, 22180.4f, 48339.4f, 1805.7f},  // Z3_LD_Rm10 Z3_LD_Rm10_Ostegoth_Relic_Scarce
-    {kRelic, kIconRelicMedium, 6, 31, 1, 39, 1, 773, 22482.4f, 47191.5f, 1029.2f},  // Z3_LD_Rm10 Z3_LD_Rm10_Ostegoth_Relic_Rare
-    {kRelic, kIconRelicLarge, 6, 31, 2, 41, 0, 595, 28021.5f, 52407.7f, 892.7f},  // Z3_LD_Rm12 Z3_LD_12_Ostegoth_ExRare
-    {kRelic, kIconRelicSmall, 6, 31, 1, 42, 0, 41, 27151.6f, 47137.4f, 612.0f},  // Z3_LD_Rm13 item_z2_sq3_ostegoth_relic_scarce_02
-    {kRelic, kIconRelicLarge, 7, 32, 1, 74, 1, 169, 1193.9f, -10101.9f, 3458.8f},  // Z4_LD_00 Z4_LD_Rm00_Ostegoth_Relic_Extremely_Rare
-    {kRelic, kIconRelicLarge, 7, 32, 1, 89, 1, 28, 3348.8f, -7598.9f, 2898.9f},  // Z4_LD_DT Z4_LD_Rm01_ostegoth_relic_extremely_rare
-    {kRelic, kIconRelicSmall, 7, 33, 1, 75, 3, 243, -2931.0f, 2708.6f, 7040.0f},  // Z4_LD_06Pst Z4_LD_06Pst_ostegoth_relic_scarce
-    {kStonebite, kIconStoneBlue, 3, 6, 2, 273, 1, 114, 17747.4f, -80.6f, 13215.9f},  // Z1_OS_06_01 Z1_OS_06_01_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 3, 7, 1, 283, 1, 65, 33608.2f, 11706.0f, 12756.8f},  // Z1_OS_08_05 Z1_OS_08_05_BlkRootStone_Blue
-    {kStonebite, kIconStoneGold, 3, 8, 2, 254, 1, 74, 5403.6f, -38465.9f, 14020.2f},  // Z1_LD_TnTw Z1_LD_TnTw_BlkRootStone_Gold
-    {kStonebite, kIconStoneBlue, 3, 10, 1, 128, 3, 230, -7487.5f, -27722.8f, 14484.6f},  // Z1_MD2_Rm02 Z1_MD2_RM02_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 3, 11, 1, 64, 1, 408, 21178.8f, 15424.0f, 14095.3f},  // Z1_MD3_Rm04 Z1_MD3_Rm04_BlckRootStone_blue
-    {kStonebite, kIconStoneRed, 3, 11, 2, 117, 1, 192, 10000.2f, 18213.6f, 16065.0f},  // Z1_MD3_Rm15 Z1_MD3_RM15_BlkRootStone_Red
-    {kStonebite, kIconStoneBlue, 3, 12, 1, 72, 1, 110, 24489.8f, 5297.6f, 13693.1f},  // Z1_OS_01 Z1_OS_01_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 3, 12, 1, 103, 1, 100, 29697.9f, -18912.5f, 14452.8f},  // Z1_OS_02 Z1_OS_02_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 3, 12, 1, 105, 1, 211, 8626.9f, 6227.4f, 13809.1f},  // Z1_OS_03 Z1_OS_03_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 3, 12, 1, 119, 19, 5, -24311.2f, -7206.2f, 14836.1f},  // Z1_OS_05 Z1_OS_05_BlkRootStone_Blue
-    {kStonebite, kIconStoneRed, 3, 12, 1, 264, 0, 1021, 17949.2f, 8051.4f, 11922.3f},  // Z1_OS_06_BN Z1_OS_06_BN_BlkRootStone_Red
-    {kStonebite, kIconStoneBlue, 3, 12, 1, 214, 1, 40, -4501.4f, -15122.3f, 15487.9f},  // Z1_OS_13 Z1_OS_13_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 3, 12, 1, 230, 5, 7, 20720.0f, 2633.6f, 13926.4f},  // Z1_OS_RN01A Z1_OS_RN01A_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 3, 12, 1, 271, 1, 2, -17230.6f, 3033.1f, 13301.0f},  // Z1_OS_RN04B Z1_OS_RN04B_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 3, 12, 1, 233, 2, 7, 32685.0f, -3889.7f, 14145.5f},  // Z1_OS_RN07A Z1_OS_RN07A_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 3, 12, 1, 269, 2, 2, 39110.9f, -8710.0f, 14225.0f},  // Z1_OS_RN07B Z1_OS_RN07B_BlkRootStone_Blue
-    {kStonebite, kIconStoneRed, 3, 12, 1, 231, 2, 179, 25194.1f, -16174.1f, 13741.1f},  // Z1_OS_RN_02 Z1_OS_RN_02_BlkRootStone_Red
-    {kStonebite, kIconStoneBlue, 3, 12, 1, 231, 2, 181, 22547.3f, -21917.4f, 15170.4f},  // Z1_OS_RN_02 Z1_OS_RN_02_BlkRootStone_Blue
-    {kStonebite, kIconStoneGold, 3, 12, 1, 255, 1, 47, -15210.2f, -19815.1f, 13855.0f},  // Z1_OS_RN_5B Z1_OS_RN_5B_BlkRootStone_Gold
-    {kStonebite, kIconStoneRed, 3, 12, 1, 256, 1, 23, -4468.3f, -10743.2f, 14831.0f},  // Z1_OS_RN_5C Z1_OS_RN_5C_BlkRootStone_Red
-    {kStonebite, kIconStoneRed, 3, 14, 1, 246, 1, 27, 27015.9f, -23123.2f, 14492.5f},  // Z1_SD2_Ent Z1_SD2_Ent_BlkRootStone_Red
-    {kStonebite, kIconStoneBlue, 3, 15, 1, 108, 4, 101, 3200.8f, -23765.0f, 14434.9f},  // Z1_Twn_Rm04 Z1_Twn_Rm04_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 5, 18, 2, 332, 0, 158, -21695.2f, 39927.4f, -7010.4f},  // Z2_Cat_Rm04 Z2_Cat_Rm04_blckrootstone_Blue
-    {kStonebite, kIconStoneRed, 5, 19, -4, 361, 1, 118, -6335.9f, 18946.2f, 132.4f},  // Z2_Crypt_08 Z2_Crypt_08_BlkRootStone_Red
-    {kStonebite, kIconStoneGold, 5, 20, 1, 285, 1, 72, 16492.3f, 6451.7f, 1019.7f},  // Z2_LD_Rm08 Z2_LD_RM11_BlkRootStone_Gold
-    {kStonebite, kIconStoneRed, 5, 20, 2, 343, 1, 58, 7619.9f, 3742.9f, -1895.5f},  // Z2_LD_Tn04 Z2_LD_TN04_BlkRootStone_Red
-    {kStonebite, kIconStoneBlue, 5, 21, 2, 202, 1, 205, -25934.2f, 23383.7f, 4734.8f},  // Z2_MD1_Rm00 Z2_MD1_Rm00_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 5, 21, -2, 157, 1, 33, -25453.9f, 30514.6f, 3300.5f},  // Z2_MD1_Rm07 Z2_MD1_RM07_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 5, 21, -2, 253, 4, 58, -28397.3f, 35050.2f, 2854.5f},  // Z2_MD1_Rm12 Z2_MD1_RM12_BlkRootStone_Blue
-    {kStonebite, kIconStoneRed, 5, 21, -2, 254, 2, 55, -25305.1f, 32203.8f, 3055.7f},  // Z2_MD1_Rm13 Z2_MD1_RM13_BlkRootStone_Red
-    {kStonebite, kIconStoneBlue, 5, 22, 4, 179, 1, 543, 7532.0f, -7439.9f, -5218.3f},  // Z2_MD2_Rm03 Z2_MD2_RM03_BlkRootStone_Blue
-    {kStonebite, kIconStoneRed, 5, 22, 4, 181, 1, 523, 9972.9f, -7044.8f, -5723.8f},  // Z2_MD2_Rm05 Z2_MD2_RM05_BlkRootStone_Red
-    {kStonebite, kIconStoneRed, 5, 23, 3, 204, 1, 191, 11276.0f, -26119.2f, -1995.4f},  // Z2_MD3_Rm02 Z2_MD3_RM02_BlkRootStone_Red
-    {kStonebite, kIconStoneBlue, 5, 23, 3, 212, 1, 123, 11382.2f, -34518.9f, 36.4f},  // Z2_MD3_Rm11 Z2_MD3_RM11_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 5, 24, -1, 318, 3, 17, 27895.7f, -37147.1f, -22633.0f},  // Z2_MD5_Rm17 Z2_MD5_RM17_BlkRootStone_Blue
-    {kStonebite, kIconStoneRed, 5, 25, 1, 199, 1, 53, 1594.1f, -13651.4f, 469.6f},  // Z2_OS_06 Z2_OS_06_BlkRootStone_Red
-    {kStonebite, kIconStoneBlue, 5, 25, 1, 391, 1, 129, 27583.6f, -15234.0f, -2084.1f},  // Z2_OS_08_04 Z2_OS_08_04_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 5, 25, 1, 219, 2, 99, -19543.4f, -6865.2f, 3541.7f},  // Z2_OS_Cave Z2_OS_Cave_BlkRootStone_Blue
-    {kStonebite, kIconStoneGold, 5, 25, 1, 301, 1, 351, -8827.8f, 27236.5f, 1683.6f},  // Z2_OS_RN02a Z3_OS_RN02A_BlkRootStone_Gold
-    {kStonebite, kIconStoneGold, 5, 25, 1, 389, 1, 23, -5997.6f, 8987.6f, 2148.1f},  // Z2_OS_RN03c Z2_OS_RN03C_BlkRootStone_Gold
-    {kStonebite, kIconStoneRed, 5, 25, 1, 390, 1, 61, 1316.0f, -1464.4f, 216.5f},  // Z2_OS_RN04b Z2_OS_RN04B_BlkRootStone_Red
-    {kStonebite, kIconStoneRed, 5, 25, 1, 304, 1, 116, -18044.0f, 5119.6f, -217.7f},  // Z2_OS_RN05a Z2_OS_RN05A_BlkRootStone_Red
-    {kStonebite, kIconStoneRed, 5, 25, 1, 367, 1, 58, 5605.7f, -3135.8f, -1444.4f},  // Z2_OS_RN06c Z2_OS_Rn06C_Blackroot_Stone_Red
-    {kStonebite, kIconStoneRed, 5, 25, 1, 368, 1, 103, 19480.2f, -20383.9f, -649.8f},  // Z2_OS_RN06d Z2_OS_RN06D_BlkRootStone_Red
-    {kStonebite, kIconStoneBlue, 5, 26, 1, 305, 1, 581, -1790.7f, -13409.1f, 559.0f},  // Z2_OS_RN06a Z2_OS_RN06a_BlkRootStone_Blue
-    {kStonebite, kIconStoneGold, 5, 28, -1, 216, 1, 33, -25766.8f, 13787.6f, 5360.0f},  // Z2_Town_Hld Z2_Twn_Trv_BlkRootStone_Gold
-    {kStonebite, kIconStoneBlue, 6, 29, 1, 80, 2, 20, -9722.2f, -33540.3f, 206.9f},  // Z3_AO_04 Z3_AO_01_BlkRootStone_Blue_01
-    {kStonebite, kIconStoneRed, 6, 29, 2, 81, 5, 50, 6684.5f, -33258.1f, 3585.4f},  // Z3_AO_05 Z3_AO_01_BlkRootStone_Red
-    {kStonebite, kIconStoneBlue, 6, 29, 1, 81, 5, 51, 4010.6f, -30560.0f, -345.0f},  // Z3_AO_05 Z3_AO_01_BlkRootStone_Blue_03
-    {kStonebite, kIconStoneBlue, 6, 29, 1, 81, 5, 52, 3365.3f, -33361.0f, -243.1f},  // Z3_AO_05 Z3_AO_01_BlkRootStone_Blue_04
-    {kStonebite, kIconStoneBlue, 6, 30, 1, 4, 1, 81, -1248.3f, 2662.5f, 197.2f},  // Z3_Earth_03 Z3_Earth_03_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 6, 30, 1, 27, 1, 53, -2493.4f, -3190.2f, 44.2f},  // Z3_Earth_05 Z3_Earth_05_BlkRootStone_Blue
-    {kStonebite, kIconStoneGold, 6, 30, 1, 29, 3, 117, -7412.0f, -7488.5f, 2.5f},  // Z3_Earth_07 Z3_Earth_07_BlkRootStone_Gold
-    {kStonebite, kIconStoneRed, 6, 30, 1, 50, 2, 17, -6028.5f, -14679.3f, -233.9f},  // Z3_Earth_08 Z3_Earth_08_BlkRootStone_Red
-    {kStonebite, kIconStoneBlue, 6, 30, 2, 52, 2, 12, -10314.8f, 26.2f, -769.9f},  // Z3_Earth_10 Z3_Earth_10_BlkRootStone_Blue
-    {kStonebite, kIconStoneBlue, 6, 30, -1, 68, 0, 3633, 2721.4f, 3862.0f, -477.4f},  // Z3_Earth_13 Z3_Earth_13_BlkRootStone_Blue
-    {kStonebite, kIconStoneRed, 6, 30, 2, 77, 1, 12, -4660.7f, 635.0f, 342.9f},  // Z3_Earth_15 Z3_Earth_15_BlkRootStone_Red
-    {kStonebite, kIconStoneRed, 6, 31, 3, 33, 1, 129, 27382.8f, 45982.1f, 2623.8f},  // Z3_LD_Rm04 Z3_LD_Rm04_BlkRootStone_Red
-    {kStonebite, kIconStoneBlue, 6, 31, 1, 66, 1, 408, 34567.4f, 44934.9f, 1179.6f},  // Z3_LD_Rm06 Z3_LD_RM06_BlkRootStone_Blu
-    {kStonebite, kIconStoneBlue, 6, 31, 2, 36, 1, 37, 30852.7f, 42493.7f, 1504.1f},  // Z3_LD_Rm07 Z3_LD_Rm07_BlkRootStone_Blue
-    {kStonebite, kIconStoneGold, 6, 31, 3, 39, 1, 518, 21885.5f, 46191.9f, 2300.8f},  // Z3_LD_Rm10 Z3_LD_Rm10_BlkRootStone_Gold
-    {kStonebite, kIconStoneRed, 6, 31, 2, 41, 0, 547, 25403.5f, 49737.6f, 1197.9f},  // Z3_LD_Rm12 Z3_LD_Rm12_BlkRootStone_Red
-    {kStonebite, kIconStoneGold, 6, 31, 3, 42, 0, 34, 27033.3f, 47348.6f, 1681.8f},  // Z3_LD_Rm13 Z3_LD_RM13_BlkRootStone_Gold
-    {kStonebite, kIconStoneRed, 7, 32, 1, 70, 1, 53, -0.4f, 3844.3f, 7848.2f},  // Z4_LD_05Pst Z4_LD_05_Pst_BlkRootStone_Red
-    {kStonebite, kIconStoneRed, 7, 32, 1, 60, 1, 216, -3144.4f, 2602.7f, 3264.3f},  // Z4_LD_06 Z4_LD_Rm06_BlkRootStone_Red
-    {kStonebite, kIconStoneRed, 7, 32, 1, 75, 3, 207, -3910.1f, 340.4f, 7364.4f},  // Z4_LD_06Pst Z4_LD_06_pst_BlkRootStone_Red
-    {kStonebite, kIconStoneGold, 7, 32, 1, 77, 1, 92, 3581.5f, 2226.7f, 8284.5f},  // Z4_LD_07Pst Z4_LD_Rm07Pst_BlkRootStone_Gold
-    {kStonebite, kIconStoneRed, 7, 32, 1, 89, 1, 25, 3859.5f, -7513.0f, 3497.1f},  // Z4_LD_DT Z4_LD_01_BlkRootStone_Red
-    {kStonebite, kIconStoneRed, 7, 32, 1, 89, 1, 26, 2750.4f, -7583.8f, 3267.1f},  // Z4_LD_DT Z4_LD_01_BlkRootStone_Red_2
-    {kGnome, kIconGnome, 3, 6, 2, 287, 1, 178, 17538.8f, 8026.7f, 14195.8f},  // Z1_OS_06_06 Z1_OS_06_06_Gnome
-    {kGnome, kIconGnome, 5, 20, 4, 281, 1, 341, 11391.8f, 8561.1f, 1330.0f},  // Z2_LD_Rm11 Z2_LD_Rm11_MyGnomie
-    {kGnome, kIconGnome, 6, 31, 4, 39, 1, 793, 24094.0f, 48700.9f, 1084.0f},  // Z3_LD_Rm10 Z3_LD_Rm10_Gnome
-    {kGnome, kIconGnome, 7, 32, 1, 59, 1, 275, -2112.0f, 2428.0f, 3078.0f},  // Z4_LD_05 gbl_statue_gn
-    {kChest, kIconChest, 0, 0, 1, 39, 2, 55, 50364.1f, -12474.3f, -3075.7f},  // Cave_Rm01 DLC1_Cave_Rm01_Chest_Medium
-    {kChest, kIconChest, 0, 0, 1, 43, 3, 56, 56715.9f, -14431.9f, -2525.3f},  // Cave_Rm05 DLC1_Cave_Rm05_Chest_Large
-    {kChest, kIconChest, 0, 0, 1, 43, 3, 60, 57420.0f, -14534.0f, -2500.1f},  // Cave_Rm05 DLC1_Cave_Rm05_Chest_Consumable
-    {kChest, kIconChest, 0, 0, 1, 45, 3, 69, 53356.4f, -19889.3f, -3105.0f},  // Cave_Rm07 DLC1_Cave_Rm07_Chest
-    {kChest, kIconChest, 0, 1, 1, 14, 1, 6, 45984.0f, -17280.0f, -3136.0f},  // Crypt_Rm01 Crypt_Rm01_Chest_Key
-    {kChest, kIconChest, 0, 1, -1, 16, 1, 137, 45890.3f, -20414.4f, -3141.1f},  // Crypt_Rm03 Crypt_Rm03_Chest_Consumble
-    {kChest, kIconChest, 0, 1, 3, 46, 2, 32, 43200.0f, -20224.0f, -2240.0f},  // Crypt_Rm12 Crypt_Rm12_Chest_Large_01
-    {kChest, kIconChest, 0, 1, 1, 46, 2, 43, 40989.4f, -19650.6f, -3099.5f},  // Crypt_Rm12 Crypt_Rm12_Rare_Chest
-    {kChest, kIconChest, 0, 1, 2, 46, 2, 58, 42811.9f, -18203.2f, -2243.7f},  // Crypt_Rm12 Crypt_Rm12_Chest_Consumable
-    {kChest, kIconChest, 0, 2, 2, 33, 1, 28, 50620.1f, -7469.3f, -2431.1f},  // Spire_Rm06 Spire_Rm06_Chest_Consumables
-    {kChest, kIconChest, 0, 2, 2, 37, 1, 28, 48064.0f, -1392.0f, -2176.0f},  // Spire_Rm10 Spire_KeyChest_01
-    {kChest, kIconChest, 0, 2, 2, 37, 1, 43, 46752.0f, -2417.0f, -2306.0f},  // Spire_Rm10 DLC_Spire_Rm10_Chest_Consumable
-    {kChest, kIconChest, 1, 3, 1, 10, 5, 9, -8285.3f, -4220.8f, 0.5f},  // DLC2_Ext_02 DLC2_Ext_02_Chest_Consumable
-    {kChest, kIconChest, 1, 3, 2, 1, 2, 50, 4992.0f, -4608.0f, 393.0f},  // DLC2_Rm01 DLC2_Rm01_Chest_Loot_Medium
-    {kChest, kIconChest, 1, 3, 1, 11, 5, 111, 3059.4f, -9991.8f, 125.5f},  // DLC2_Rm05 DLC2_Rm05_Chest_Normal_Loot_Medium
-    {kChest, kIconChest, 1, 3, -1, 11, 5, 121, 5888.0f, -9984.0f, -420.0f},  // DLC2_Rm05 DLC2_Rm05_Chest_Rare
-    {kChest, kIconChest, 1, 3, 1, 12, 6, 78, 7217.3f, -11025.1f, -278.2f},  // DLC2_Rm06 DLC2_Rm06_Chest_Loot_Medium
-    {kChest, kIconChest, 1, 3, 1, 13, 5, 5, 3515.4f, -11521.4f, -0.6f},  // DLC2_Rm07 DLC2_Rm07_Key_Chest
-    {kChest, kIconChest, 1, 3, 1, 13, 5, 14, 4759.7f, -11646.3f, 251.0f},  // DLC2_Rm07 DLC2_Rm07_Chest_Loot_Large_01
-    {kChest, kIconChest, 1, 3, 2, 14, 5, 68, 996.0f, -3008.0f, 243.0f},  // DLC2_Rm08 DLC2_Rm08_Chest_Rare
-    {kChest, kIconChest, 1, 3, 1, 19, 5, 47, 7872.0f, 1344.0f, 256.0f},  // DLC2_Rm12 DLC2_Rm12_Chest_Loot_Small
-    {kChest, kIconChest, 1, 3, 1, 19, 5, 49, 9408.0f, 1344.0f, 256.0f},  // DLC2_Rm12 DLC2_Rm12_Chest_Large
-    {kChest, kIconChest, 1, 3, 1, 19, 5, 60, 8645.6f, 2116.6f, 254.4f},  // DLC2_Rm12 DLC2_Rm12_Chest_Loot_Large
-    {kChest, kIconChest, 1, 3, 2, 28, 1, 65, -6102.0f, -12470.0f, 254.0f},  // DLC2_Rm14 DLC2_Rm14_Chest_Normal_Loot_Large_02
-    {kChest, kIconChest, 1, 3, 1, 28, 1, 66, -5430.0f, -11191.0f, 254.0f},  // DLC2_Rm14 DLC2_Rm14_Chest_Normal_Loot_Large_01
-    {kChest, kIconChest, 1, 3, 1, 28, 1, 137, -5752.3f, -11965.7f, -244.1f},  // DLC2_Rm14 DLC2_Rm14_Chest_Rare
-    {kChest, kIconChest, 1, 4, 1, 26, 2, 43, 15108.0f, 9459.1f, 0.5f},  // DLC2_SD_R04 DLC2_SD_R04_Chest_Deathtomb_Large
-    {kChest, kIconChest, 1, 4, 1, 29, 1, 132, 10176.0f, 6208.0f, 133.0f},  // DLC2_SD_R05 DLC2_SD_Rm05_Key_Chest_01
-    {kChest, kIconChest, 1, 4, 1, 29, 1, 164, 13246.0f, 6208.0f, 140.0f},  // DLC2_SD_R05 DLC2_SD_Rm05_Chest_Loot_Small
-    {kChest, kIconChest, 1, 4, 1, 29, 1, 166, 11806.2f, 6207.1f, 411.3f},  // DLC2_SD_R05 DLC2_SD_Rm05_chest_normal_01
-    {kChest, kIconChest, 2, 5, 1, 5, 1, 6, -512.0f, 80.0f, -128.0f},  // DLC3_Rm02 chest_normal_loot_medium
-    {kChest, kIconChest, 2, 5, 1, 5, 1, 42, 1792.0f, 208.0f, -128.0f},  // DLC3_Rm02 DLC3_Rm02_Chest_Consumables
-    {kChest, kIconChest, 2, 5, 1, 6, 1, 6, 512.0f, 878.0f, -384.0f},  // DLC3_Rm03 chest_normal_loot_medium_02
-    {kChest, kIconChest, 2, 5, 2, 7, 2, 45, -2419.4f, 1407.0f, 128.0f},  // DLC3_Rm04 DLC3_Rm04_Rare_Chest
-    {kChest, kIconChest, 2, 5, 2, 7, 2, 53, -3403.5f, 1411.5f, 128.0f},  // DLC3_Rm04 DLC3_Rm04_chest_normal_01
-    {kChest, kIconChest, 2, 5, 1, 8, 2, 3, 1792.0f, 3584.0f, -512.0f},  // DLC3_Rm05 chest_key
-    {kChest, kIconChest, 2, 5, 1, 8, 2, 125, 256.0f, 4608.0f, -512.0f},  // DLC3_Rm05 DLC3_Rm05_chest_normal_01
-    {kChest, kIconChest, 2, 5, 1, 8, 2, 150, 921.9f, 6400.3f, -512.0f},  // DLC3_Rm05 DLC3_Rm05_chest_normal_loot_large_01
-    {kChest, kIconChest, 2, 5, 1, 22, 1, 1, -384.0f, 8512.0f, -896.0f},  // DLC3_Rm05a DLC3_Rm05a_chest_normal_loot_medium_01
-    {kChest, kIconChest, 2, 5, -2, 13, 2, 35, -16320.0f, 2944.0f, -1214.0f},  // DLC3_Rm10 DLC3_Rm10_Chest_Rare
-    {kChest, kIconChest, 2, 5, -2, 14, 2, 25, -19808.0f, 3072.0f, -1216.0f},  // DLC3_Rm11 chest_normal_loot_medium_03
-    {kChest, kIconChest, 2, 5, -2, 24, 4, 234, -14828.3f, -3540.8f, -1472.0f},  // DLC3_Rm12a DLC3_Rm12a_Chest_Consumables_01
-    {kChest, kIconChest, 2, 5, -2, 24, 4, 236, -16241.3f, -2882.7f, -1472.5f},  // DLC3_Rm12a DLC3_Rm12a_Chest_Consumables_02
-    {kChest, kIconChest, 2, 5, -1, 16, 1, 29, -19424.0f, 3968.0f, -960.0f},  // DLC3_Rm13 DLC3_Rm14_Chest_Consumables
-    {kChest, kIconChest, 2, 5, -1, 17, 1, 29, -19695.0f, 5747.3f, -1067.9f},  // DLC3_Rm14 DLC3_Rm14_Chest_Rare
-    {kChest, kIconChest, 2, 5, -2, 18, 1, 28, -20540.0f, 4930.0f, -1602.0f},  // DLC3_Rm15 DLC3_Rm15_Rare_Chest
-    {kChest, kIconChest, 3, 6, -1, 273, 1, 83, 18525.1f, 2663.4f, 12516.2f},  // Z1_OS_06_01 Z1_OS_06_01_LootChest_01
-    {kChest, kIconChest, 3, 6, -1, 273, 1, 85, 17467.1f, 3422.4f, 12515.1f},  // Z1_OS_06_01 Z1_OS_06_01_LootChest_02
-    {kChest, kIconChest, 3, 6, -1, 273, 1, 89, 16704.0f, 2304.0f, 12672.0f},  // Z1_OS_06_01 Z1_OS_06_01_LootChest_04
-    {kChest, kIconChest, 3, 6, 3, 273, 1, 91, 18131.0f, 1971.0f, 13209.0f},  // Z1_OS_06_01 Z1_OS_06_01_LootChest_05
-    {kChest, kIconChest, 3, 6, 2, 273, 1, 209, 17409.4f, 1708.9f, 13247.5f},  // Z1_OS_06_01 Z1_OS_06_01_LootChest_Big_01
-    {kChest, kIconChest, 3, 6, 3, 276, 1, 25, 16816.0f, 4096.0f, 13952.0f},  // Z1_OS_06_04 Z1_OS_06_04_LootChest
-    {kChest, kIconChest, 3, 6, 3, 276, 1, 32, 16736.0f, 3392.0f, 13568.0f},  // Z1_OS_06_04 Z1_OS_06_04_KeyChest
-    {kChest, kIconChest, 3, 6, 3, 287, 1, 167, 17536.5f, 8694.9f, 14640.0f},  // Z1_OS_06_06 Z1_OS_06_06_Chest_Rare
-    {kChest, kIconChest, 3, 6, 3, 287, 1, 169, 17248.0f, 9472.0f, 14592.0f},  // Z1_OS_06_06 Z1_OS_06_06_Chest_Med_01
-    {kChest, kIconChest, 3, 6, 3, 287, 1, 170, 17499.6f, 10486.8f, 14698.1f},  // Z1_OS_06_06 Z1_OS_06_06_Chest_Med_02
-    {kChest, kIconChest, 3, 7, 1, 122, 1, 64, 29478.9f, 17216.0f, 13692.1f},  // Z1_OS_08 Z1_OS_08_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 7, 2, 281, 1, 17, 30085.6f, 11904.0f, 13559.1f},  // Z1_OS_08_03 Z1_OS_POI_06_Chest_Nrml_Loot_Large_02
-    {kChest, kIconChest, 3, 7, 1, 281, 1, 151, 32960.0f, 10320.0f, 12832.0f},  // Z1_OS_08_03 Z1_OS_08_03_LootChest_01
-    {kChest, kIconChest, 3, 7, 2, 281, 1, 165, 29563.8f, 11456.8f, 13532.3f},  // Z1_OS_08_03 Z1_OS_POI_06_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 7, 1, 283, 1, 78, 33674.0f, 10993.1f, 12833.2f},  // Z1_OS_08_05 Z1_OS_POI_06_Chest_Nrml_Loot_Large_01
-    {kChest, kIconChest, 3, 7, 1, 283, 1, 176, 35169.1f, 11075.4f, 12960.0f},  // Z1_OS_08_05 Z1_OS_POI_05_Chest_Nrml_Loot_Large_02
-    {kChest, kIconChest, 3, 7, 1, 268, 0, 3373, 29632.0f, 7568.0f, 13120.0f},  // Z1_OS_RN01C Z1_OS_RN01C_Chest_01
-    {kChest, kIconChest, 3, 8, 1, 141, 1, 879, 6532.5f, -42377.2f, 13565.8f},  // Z1_LD_Rm02 Z1_LD_Rm02_Chest_Nrml_Loot_Medium
-    {kChest, kIconChest, 3, 8, 1, 141, 1, 881, 10175.3f, -43179.7f, 13722.0f},  // Z1_LD_Rm02 Z1_LD_Rm02_Chest_Nrml_Loot_Small
-    {kChest, kIconChest, 3, 8, 1, 289, 5, 1, 6813.7f, -39900.3f, 13441.0f},  // Z1_LD_Rm02a Z1_LD_Rm02_Chest_Nrml_Loot_Medium
-    {kChest, kIconChest, 3, 8, 1, 142, 1, 139, -1408.4f, -43075.2f, 13948.6f},  // Z1_LD_Rm03 Z1_LD_Rm03_KeyChst_01
-    {kChest, kIconChest, 3, 8, 1, 142, 1, 146, -816.3f, -41840.5f, 13439.8f},  // Z1_LD_Rm03 Z1_LD_Rm03_Chest_Nrml_Loot_Medium
-    {kChest, kIconChest, 3, 8, 2, 143, 1, 295, 6037.3f, -38706.6f, 13874.0f},  // Z1_LD_Rm04 Z1_LD_Tn04_Chest_Map_01
-    {kChest, kIconChest, 3, 8, 2, 143, 1, 352, 4520.0f, -38831.6f, 14330.0f},  // Z1_LD_Rm04 Z1_LD_Rm04_DLC_Maker_Weapon_Chest
-    {kChest, kIconChest, 3, 8, -2, 147, 1, 588, -5303.0f, -46528.0f, 11824.0f},  // Z1_LD_Rm08 Z1_LD_Rm08_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 3, 8, -1, 147, 1, 590, -5875.0f, -48856.0f, 12544.0f},  // Z1_LD_Rm08 Z1_LD_Rm08_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 8, -1, 147, 1, 642, -5370.0f, -43842.0f, 12926.0f},  // Z1_LD_Rm08 Z1_LD_Rm13_Chest_Nrml_Loot_Med_02
-    {kChest, kIconChest, 3, 8, 1, 167, 1, 547, 7627.7f, -55044.5f, 14118.1f},  // Z1_LD_Rm11 Z1_LD_Rm11_KeyChest
-    {kChest, kIconChest, 3, 8, 1, 172, 1, 232, 15149.4f, -53636.6f, 16011.9f},  // Z1_LD_Rm13 Z1_LD_RM13_Chest_Rare
-    {kChest, kIconChest, 3, 8, 1, 172, 1, 304, 15520.0f, -52960.0f, 16128.0f},  // Z1_LD_Rm13 Z1_LD_Rm13_Chest_Nrml_Loot_Med_02
-    {kChest, kIconChest, 3, 8, 1, 216, 1, 139, 1740.0f, -40804.0f, 13424.0f},  // Z1_LD_Tn01 Z1_LD_Tn01_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 8, 1, 217, 1, 237, 5680.2f, -43449.0f, 13495.6f},  // Z1_LD_Tn02 Z1_LD_Tn02_Chest_Nrml_Loot_Medium
-    {kChest, kIconChest, 3, 8, 2, 218, 1, 54, 4896.0f, -41312.0f, 14081.0f},  // Z1_LD_Tn03 Z1_LD_Tn03_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 8, 1, 254, 1, 47, 3975.5f, -37367.4f, 13330.0f},  // Z1_LD_TnTw Z1_LD_Rm00_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 9, 1, 24, 1, 29, 14464.0f, -22592.0f, 16833.0f},  // Z1_MD1_Rm00 Z1_MD1_Rm00_Chest_01
-    {kChest, kIconChest, 3, 9, 1, 25, 1, 902, 9985.2f, -24186.4f, 16788.6f},  // Z1_MD1_Rm01 Z1_MD1_Rm01_Chest_Nrml_Loot_Small
-    {kChest, kIconChest, 3, 9, 2, 25, 1, 905, 10064.0f, -23552.0f, 16772.0f},  // Z1_MD1_Rm01 Z1_MD1_Rm01_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 9, 2, 25, 1, 998, 9696.0f, -24960.0f, 17728.0f},  // Z1_MD1_Rm01 Z1_MD1_Rm01_Chest_01_Rare
-    {kChest, kIconChest, 3, 9, 2, 25, 1, 1068, 14064.0f, -24072.0f, 17472.0f},  // Z1_MD1_Rm01 Z1_MD1_Rm01_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 3, 9, 2, 25, 1, 1072, 9388.0f, -23871.6f, 17408.5f},  // Z1_MD1_Rm01 Z1_MD1_Rm01_Chest_Normal_Loot_Small
-    {kChest, kIconChest, 3, 9, 1, 29, 1, 71, 10366.0f, -16641.9f, 17024.0f},  // Z1_MD1_Rm05 Z1_MD1_Rm05_KeyChst_01
-    {kChest, kIconChest, 3, 9, 1, 29, 1, 75, 14074.3f, -16204.8f, 16762.0f},  // Z1_MD1_Rm05 Z1_MD1_Rm05_Chest_Map
-    {kChest, kIconChest, 3, 9, 1, 31, 1, 345, 10720.0f, -29568.0f, 16704.0f},  // Z1_MD1_Rm07 Z1_MD1_Rm07_Chest_01_Rare
-    {kChest, kIconChest, 3, 9, 1, 32, 2, 33, 9280.0f, -26688.0f, 16640.0f},  // Z1_MD1_Rm08 Z1_MD1_Rm08_KeyChst_01
-    {kChest, kIconChest, 3, 9, 1, 202, 6, 2, 13312.0f, -21888.0f, 16896.0f},  // Z1_MD1_Rm12 Z1_MD1_Rm12_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 9, 2, 53, 3, 10, 13248.0f, -26176.0f, 17536.0f},  // Z1_MD1_Rm13 chest_normal_loot_small
-    {kChest, kIconChest, 3, 9, 1, 204, 5, 104, 9528.8f, -21700.3f, 17024.7f},  // Z1_MD1_Rm14 Z1_MD1_Rm14_Chest_Nrml_Loot_Medium
-    {kChest, kIconChest, 3, 10, 1, 128, 3, 184, -7569.2f, -26052.3f, 14277.3f},  // Z1_MD2_Rm02 Z1_MD2_Rm02_Chest_Loot_Medium
-    {kChest, kIconChest, 3, 10, 1, 128, 3, 189, -5504.0f, -27680.0f, 14652.0f},  // Z1_MD2_Rm02 Z1_MD2_Rm02_Chest_Loot_Small
-    {kChest, kIconChest, 3, 10, 1, 129, 3, 92, -2648.0f, -26056.0f, 15166.0f},  // Z1_MD2_Rm03 Z1_MD2_Rm03_Chest_Loot_Med_01
-    {kChest, kIconChest, 3, 10, 1, 129, 3, 108, -3569.0f, -27472.0f, 15063.0f},  // Z1_MD2_Rm03 Z1_MD2_Rm03_Chest_Consumable_01
-    {kChest, kIconChest, 3, 10, 1, 131, 3, 40, -4095.9f, -30827.4f, 15033.2f},  // Z1_MD2_Rm05 Z1_MD2_Rm05_Chest_Normal_Loot_Medium
-    {kChest, kIconChest, 3, 10, 1, 133, 3, 330, 895.0f, -26306.0f, 15296.0f},  // Z1_MD2_Rm07 Z1_MD2_Rm07_Chest_Loot_Small
-    {kChest, kIconChest, 3, 10, 1, 133, 3, 1147, -167.6f, -31516.4f, 15190.2f},  // Z1_MD2_Rm07 Z1_MD2_RM07_Chest_Rare
-    {kChest, kIconChest, 3, 10, 2, 133, 3, 1196, 1433.0f, -28048.0f, 15610.0f},  // Z1_MD2_Rm07 Z1_MD2_Rm07_Chest_Map
-    {kChest, kIconChest, 3, 10, 1, 133, 3, 1222, -858.5f, -26629.4f, 15827.8f},  // Z1_MD2_Rm07 Z1_MD2_Rm07_Chest_Loot_Med
-    {kChest, kIconChest, 3, 10, 1, 134, 3, 107, -10097.0f, -31108.7f, 15037.7f},  // Z1_MD2_Rm08 Z1_MD2_Rm08_Chest_Loot_Large
-    {kChest, kIconChest, 3, 10, 1, 137, 3, 1, -12672.0f, -24832.0f, 14522.0f},  // Z1_MD2_Rm11 Z1_MD2_Rm11_Chest_Key
-    {kChest, kIconChest, 3, 10, 1, 139, 3, 329, -16316.8f, -26221.5f, 15292.0f},  // Z1_MD2_Rm13 Z1_MD2_Rm13_Chest_Loot_Medium_02
-    {kChest, kIconChest, 3, 10, 1, 139, 3, 330, -14464.0f, -28096.0f, 15616.0f},  // Z1_MD2_Rm13 Z1_MD2_Rm13_Chest_Loot_Medium_01
-    {kChest, kIconChest, 3, 10, 1, 139, 3, 736, -15022.6f, -30339.6f, 15290.0f},  // Z1_MD2_Rm13 Z1_MD2_Rm13_Chest_Loot_Medium_03
-    {kChest, kIconChest, 3, 11, 1, 150, 1, 48, 27462.0f, 16312.9f, 13923.5f},  // Z1_MD3_Rm00 Z1_MD3_Rm00_Chest_Nrml_Loot_Small
-    {kChest, kIconChest, 3, 11, 1, 64, 1, 68, 21168.0f, 13568.0f, 14395.0f},  // Z1_MD3_Rm04 Z1_MD3_Rm04_Key_Chest
-    {kChest, kIconChest, 3, 11, 1, 107, 4, 530, 18367.3f, 16172.0f, 14398.6f},  // Z1_MD3_Rm05 Z1_MD3_Rm05_Chest_Map
-    {kChest, kIconChest, 3, 11, 1, 66, 1, 199, 18347.0f, 20740.0f, 14397.0f},  // Z1_MD3_Rm06 Z1_MD3_Rm06_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 3, 11, 1, 67, 4, 206, 13566.7f, 17729.9f, 14228.0f},  // Z1_MD3_Rm07 Z1_MD3_Rm07_Chest_Rare
-    {kChest, kIconChest, 3, 11, 1, 68, 1, 895, 12595.0f, 15605.0f, 14912.0f},  // Z1_MD3_Rm08 Z1_MD3_Rm08_Chest_Nrml_Loot_Small_01
-    {kChest, kIconChest, 3, 11, 1, 68, 1, 899, 14080.0f, 14304.0f, 14912.0f},  // Z1_MD3_Rm08 Z1_MD3_Rm08_Chest_Nrml_Loot_Small_02
-    {kChest, kIconChest, 3, 11, 1, 69, 1, 1002, 12135.2f, 11357.3f, 15049.8f},  // Z1_MD3_Rm09 Z1_MD3_Rm09_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 11, 1, 114, 8, 209, -1859.7f, 16737.5f, 15614.3f},  // Z1_MD3_Rm13 Z1_MD3_Rm13_Loot_Chest_Large
-    {kChest, kIconChest, 3, 11, 1, 114, 8, 210, -1855.9f, 18720.3f, 15615.6f},  // Z1_MD3_Rm13 Z1_MD3_Rm13_Loot_Chest_Large_01
-    {kChest, kIconChest, 3, 11, 1, 114, 8, 547, -3392.0f, 17728.0f, 15741.0f},  // Z1_MD3_Rm13 Z1_MD3_RM13_Chest_Rare
-    {kChest, kIconChest, 3, 11, 1, 116, 1, 90, 11392.0f, 14624.0f, 14976.0f},  // Z1_MD3_Rm14 Z1_MD3_Rm14_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 11, -1, 185, 1, 8, 22284.1f, 22683.0f, 13708.0f},  // Z1_MD3_Rm17 Z1_MD3_Rm17_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 11, -1, 186, 1, 18, 20791.2f, 14578.2f, 13612.0f},  // Z1_MD3_Rm18 Z1_MD3_Rm04_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 11, 1, 199, 1, 207, 22265.9f, 20124.1f, 14397.3f},  // Z1_MD3_Rm19 Z1_MD3_RM19_Chest_Rare
-    {kChest, kIconChest, 3, 12, 1, 72, 1, 199, 26280.2f, -256.2f, 12989.9f},  // Z1_OS_01 Z1_OS_01_chest_normal_loot_small
-    {kChest, kIconChest, 3, 12, 1, 103, 1, 117, 24425.9f, -16585.1f, 14251.5f},  // Z1_OS_02 Z1_OS_POI_02_Chest_Nrml_Loot_Small
-    {kChest, kIconChest, 3, 12, 1, 119, 1, 263, -13753.2f, -13438.9f, 13501.9f},  // Z1_OS_05 Z1_OS_POI_10_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 3, 12, 1, 119, 1, 265, -14529.5f, -11923.1f, 12861.7f},  // Z1_OS_05 Z1_OS_POI_10_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 12, 1, 119, 1, 267, -18563.7f, -12937.4f, 12798.4f},  // Z1_OS_05 Z1_OS_POI_03_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 3, 12, 1, 274, 1, 15, 16257.5f, 2719.4f, 13568.8f},  // Z1_OS_06_02 Z1_OS_06_02_Chest_Loot_Large_01
-    {kChest, kIconChest, 3, 12, 1, 264, 0, 1034, 17652.1f, 7030.5f, 11443.0f},  // Z1_OS_06_BN Z1_OS_06_BN_LootChest_01
-    {kChest, kIconChest, 3, 12, 1, 279, 1, 31, 28047.0f, 7872.0f, 13388.0f},  // Z1_OS_08_01 Z1_OS_08_01_Chest_Loot_Large
-    {kChest, kIconChest, 3, 12, 1, 248, 4, 407, 32096.0f, 20800.0f, 13312.0f},  // Z1_OS_DT chest_deathtomb_loot_large
-    {kChest, kIconChest, 3, 12, 1, 248, 4, 413, 31776.0f, 20800.0f, 13311.0f},  // Z1_OS_DT chest_deathtomb_loot_small
-    {kChest, kIconChest, 3, 12, 1, 248, 4, 483, 32245.3f, 21409.1f, 13245.8f},  // Z1_OS_DT chest_normal_loot_large
-    {kChest, kIconChest, 3, 12, 1, 248, 4, 489, 31586.3f, 21363.7f, 13246.8f},  // Z1_OS_DT chest_normal_loot_large_02
-    {kChest, kIconChest, 3, 12, 1, 248, 4, 531, 31950.9f, 20707.2f, 13309.9f},  // Z1_OS_DT Z1_OS_DT_SkillPoint
-    {kChest, kIconChest, 3, 12, 1, 230, 5, 8, 21145.4f, 3228.4f, 13759.4f},  // Z1_OS_RN01A Z1_OS_POI_01_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 12, 1, 267, 0, 695, 29738.8f, 1064.9f, 13401.0f},  // Z1_OS_RN01B Z1_OS_POI_12_Chest_Nrml_Loot_Small
-    {kChest, kIconChest, 3, 12, 1, 233, 0, 524, 32704.0f, -3584.0f, 13746.0f},  // Z1_OS_RN07A Z1_OS_POI_11_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 3, 12, 1, 269, 0, 407, 38695.8f, -9428.1f, 13952.0f},  // Z1_OS_RN07B Z1_OS_07_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 3, 12, 1, 231, 2, 2, 23075.2f, -22471.2f, 15041.2f},  // Z1_OS_RN_02 Z1_OS_POI_05_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 3, 12, 1, 231, 2, 5, 24520.0f, -16384.0f, 13446.0f},  // Z1_OS_RN_02 Z1_OS_POI_13_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 12, 1, 255, 1, 18, -14940.2f, -19630.1f, 13378.2f},  // Z1_OS_RN_5B Z1_OS_POI_05B_Chest_Nrml_Loot_Med_01
-    {kChest, kIconChest, 3, 12, 1, 255, 1, 51, -13843.4f, -20468.6f, 12663.2f},  // Z1_OS_RN_5B Z1_OS_RN_5B_Chest_Rare
-    {kChest, kIconChest, 3, 12, 1, 256, 1, 29, -4140.3f, -10020.1f, 14407.0f},  // Z1_OS_RN_5C Z1_OS_RN_5C_Chest_Rare
-    {kChest, kIconChest, 3, 12, 1, 256, 1, 54, -4487.9f, -10352.5f, 14267.5f},  // Z1_OS_RN_5C Z1_OS_Rn_5C_chest_normal_loot_small
-    {kChest, kIconChest, 3, 12, 1, 256, 1, 55, -4073.0f, -10756.7f, 14268.9f},  // Z1_OS_RN_5C Z1_OS_Rn_5C_chest_normal_loot_small_01
-    {kChest, kIconChest, 3, 12, 1, 208, 3, 292, 8192.0f, -8768.0f, 14872.0f},  // Z1_OS_Ruins chest_normal_loot_large
-    {kChest, kIconChest, 3, 12, 1, 208, 3, 312, 9145.2f, 7193.3f, 13198.2f},  // Z1_OS_Ruins Z1_OS_03_Chest_01
-    {kChest, kIconChest, 3, 12, 1, 208, 3, 314, -102.0f, 2028.0f, 13911.6f},  // Z1_OS_Ruins Z1_OS_03_Chest_02
-    {kChest, kIconChest, 3, 12, 1, 208, 3, 315, -5705.4f, -6310.0f, 14266.5f},  // Z1_OS_Ruins Z1_OS_03_Chest_04
-    {kChest, kIconChest, 3, 12, 1, 213, 1, 36, 10990.4f, -18946.6f, 14246.0f},  // Z1_Start Z1_Start_Chest_Normal_Small
-    {kChest, kIconChest, 3, 13, 1, 74, 5, 396, -17847.0f, 4480.0f, 12548.0f},  // Z1_SD1_Rm01 Z1_SD1_Rm00_Chest_Nrml_Loot_Small
-    {kChest, kIconChest, 3, 13, 1, 75, 4, 243, -17862.1f, 7233.0f, 12718.0f},  // Z1_SD1_Rm02 Z1_SD1_Rm02_Currency_Chest_FAKE
-    {kChest, kIconChest, 3, 13, -1, 175, 1, 109, -21161.5f, 8787.0f, 11909.9f},  // Z1_SD1_Rm04 Z1_SD1_Rm04_Chest_Map
-    {kChest, kIconChest, 3, 13, 1, 177, 1, 23, -20800.0f, 10496.0f, 12544.0f},  // Z1_SD1_Rm06 Z1_SD1_Rm06_Chest_Nrml_Loot_Small_02
-    {kChest, kIconChest, 3, 13, 1, 177, 1, 25, -20174.0f, 10502.0f, 12550.0f},  // Z1_SD1_Rm06 Z1_SD1_Rm06_Chest_Nrml_Loot_Small_01
-    {kChest, kIconChest, 3, 13, 2, 179, 1, 46, -16928.0f, 10560.0f, 13056.0f},  // Z1_SD1_Rm08 Z1_SD1_Rm08_Key_Chest_01
-    {kChest, kIconChest, 3, 13, 1, 179, 1, 80, -19008.0f, 10560.0f, 13056.0f},  // Z1_SD1_Rm08 Z1_SD1_Rm08_Chest_Loot_Medium_01
-    {kChest, kIconChest, 3, 13, 2, 180, 1, 47, -14620.0f, 9600.0f, 13055.0f},  // Z1_SD1_Rm09 Z1_SD1_Rm09_Chest_Loot_Medium_01
-    {kChest, kIconChest, 3, 14, 1, 195, 1, 30, 27040.0f, -24832.0f, 13440.0f},  // Z1_SD2_Rm00 Z1_SD2_Rm00_Chest_Nrml_Loot_Small
-    {kChest, kIconChest, 3, 14, 1, 76, 4, 467, 26660.8f, -29481.6f, 14207.7f},  // Z1_SD2_Rm01 Z1_SD2_Rm01_Chest_Normal_Loot_Large
-    {kChest, kIconChest, 3, 14, 1, 188, 1, 273, 21120.0f, -29312.0f, 13952.0f},  // Z1_SD2_Rm04 Z1_SD2_Rm04_Key_Chest_01
-    {kChest, kIconChest, 3, 14, 1, 190, 1, 145, 30720.0f, -32461.0f, 14080.0f},  // Z1_SD2_Rm06 Z1_SD2_Rm06_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 3, 14, 1, 190, 1, 156, 31612.7f, -33507.7f, 13438.7f},  // Z1_SD2_Rm06 Z1_SD2_Rm06_Chest_Map
-    {kChest, kIconChest, 3, 14, 1, 191, 1, 198, 30720.0f, -29600.0f, 13744.0f},  // Z1_SD2_Rm07 Z1_SD2_Rm07_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 3, 14, 1, 193, 1, 53, 27552.0f, -31424.0f, 13692.0f},  // Z1_SD2_Rm09 Z1_SD2_Rm09_Chest_Normal_01
-    {kChest, kIconChest, 3, 14, 1, 193, 1, 55, 26592.0f, -31424.0f, 13696.0f},  // Z1_SD2_Rm09 Z1_SD2_Rm09_Chest_Normal_02
-    {kChest, kIconChest, 3, 15, 1, 100, 3, 501, 2176.1f, -19163.7f, 14098.2f},  // Z1_Twn_Rm02 Z1_TWN_RM02_Chest_Rare
-    {kChest, kIconChest, 3, 15, 1, 240, 4, 154, 5407.0f, -34509.3f, 13564.7f},  // Z1_Twn_Rm06 Z1_Twn_Rm05_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 4, 16, -1, 4, 1, 112, 20228.0f, 4176.0f, -11398.0f},  // Z0_CF_Rm02 Z0_CF_Rm02_Chest_Nrml_Loot_no_equipment
-    {kChest, kIconChest, 5, 17, 1, 392, 1, 68, 26752.0f, -12896.0f, -2432.0f},  // Z2_OS_08_02 Z2_OS_08_02_Chest_01
-    {kChest, kIconChest, 5, 17, -2, 393, 1, 55, 26755.3f, -11570.2f, -3873.5f},  // Z2_OS_08_03 Z2_OS_08_N_KeyChest_01
-    {kChest, kIconChest, 5, 17, -2, 393, 1, 61, 27680.0f, -10176.0f, -3968.0f},  // Z2_OS_08_03 Z2_OS_08_03_Chest_Large_02
-    {kChest, kIconChest, 5, 17, -2, 393, 1, 62, 27808.0f, -10176.0f, -3968.0f},  // Z2_OS_08_03 Z2_OS_08_03_Chest_Large_01
-    {kChest, kIconChest, 5, 17, -1, 394, 1, 37, 28540.1f, -9486.5f, -2813.7f},  // Z2_OS_08_05 Z2_OS_08_05_Chest_02
-    {kChest, kIconChest, 5, 17, -1, 394, 1, 38, 28549.1f, -9363.5f, -2817.7f},  // Z2_OS_08_05 Z2_OS_08_05_Chest_01
-    {kChest, kIconChest, 5, 18, 1, 330, 1, 2, -23966.6f, 33238.1f, -7211.5f},  // Z2_Cat_Rm02 Z2_Cat_Rm02_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 5, 18, 1, 331, 0, 90, -21659.1f, 36283.5f, -7138.3f},  // Z2_Cat_Rm03 Z2_Cat_Rm03_Chest_Nrml_Loot_Medium
-    {kChest, kIconChest, 5, 18, 1, 332, 0, 121, -19420.7f, 41279.9f, -7244.4f},  // Z2_Cat_Rm04 Z2_Cat_Rm04_Chest_Nrml_Loot_Large_02
-    {kChest, kIconChest, 5, 18, 1, 332, 0, 126, -21333.0f, 39080.0f, -7394.0f},  // Z2_Cat_Rm04 Z12_Cat_Rm04_Chest_Map
-    {kChest, kIconChest, 5, 18, 2, 333, 0, 55, -19105.8f, 36308.8f, -7286.0f},  // Z2_Cat_Rm05 Z2_Cat_Rm05_Chest_Nrml_Loot_Small_01
-    {kChest, kIconChest, 5, 18, 2, 333, 0, 57, -18912.8f, 35538.8f, -7296.0f},  // Z2_Cat_Rm05 Z2_Cat_Rm05_Chest_Nrml_Loot_Small_02
-    {kChest, kIconChest, 5, 18, 3, 336, 1, 29, -16189.6f, 36968.9f, -6964.5f},  // Z2_Cat_Rm08 Z2_Cat_Rm08_Chest_Nrml_Loot_Medium
-    {kChest, kIconChest, 5, 18, 3, 337, 1, 17, -13715.6f, 35025.4f, -6945.0f},  // Z2_Cat_Rm09 Z2_Cat_Rm09_Chest_Nrml_Loot_Large_03
-    {kChest, kIconChest, 5, 18, 3, 337, 1, 19, -14214.3f, 34481.1f, -6947.0f},  // Z2_Cat_Rm09 Z2_Cat_Rm09_Chest_Nrml_Loot_Small_01
-    {kChest, kIconChest, 5, 18, 3, 337, 1, 21, -14340.5f, 36174.4f, -6941.0f},  // Z2_Cat_Rm09 Z2_Cat_Rm09_Chest_Nrml_Loot_Small_02
-    {kChest, kIconChest, 5, 18, 3, 337, 1, 61, -13025.2f, 33983.1f, -7140.4f},  // Z2_Cat_Rm09 Z2_Cat_Rm09_Chest_Rare
-    {kChest, kIconChest, 5, 19, -3, 408, 1, 101, -4934.1f, 15744.0f, 1022.0f},  // Z2_Crypt_02 Z2_Crypt_02_KeyChest
-    {kChest, kIconChest, 5, 19, -2, 386, 1, 31, -4414.9f, 21244.7f, 127.8f},  // Z2_Crypt_06 Z2_OS_RN02c_Chest_02_Nrml_Loot_Med
-    {kChest, kIconChest, 5, 19, -3, 412, 1, 13, -9504.0f, 19184.0f, -3904.0f},  // Z2_Crypt_07 Z2_Crypt_07_Chest_Large_01
-    {kChest, kIconChest, 5, 19, -3, 412, 1, 14, -9504.0f, 19088.0f, -3904.0f},  // Z2_Crypt_07 Z2_Crypt_07_Chest_Large_02
-    {kChest, kIconChest, 5, 20, 2, 269, 2, 187, 9859.2f, 5675.8f, -2882.2f},  // Z2_LD_Rm02 Z2_LD_Rm02_chest_key_01
-    {kChest, kIconChest, 5, 20, 2, 269, 2, 210, 9713.0f, 7214.8f, -2853.0f},  // Z2_LD_Rm02 Z2_LD_Rm02_Chest_Nrml_Loot_Small
-    {kChest, kIconChest, 5, 20, 2, 275, 1, 150, 13760.0f, 5376.0f, -2368.0f},  // Z2_LD_Rm03 Z2_LD_Rm03_MedlLootChst_01
-    {kChest, kIconChest, 5, 20, 1, 275, 1, 219, 13312.0f, 6080.0f, -2880.0f},  // Z2_LD_Rm03 Z2_LD_Rm03_SmlllLootChst_01
-    {kChest, kIconChest, 5, 20, 1, 279, 5, 245, 16832.0f, 4656.0f, -2880.0f},  // Z2_LD_Rm04 Z2_LD_Rm04_chest_normal_loot_large_03
-    {kChest, kIconChest, 5, 20, 1, 279, 5, 247, 16832.0f, 5140.3f, -2881.0f},  // Z2_LD_Rm04 Z2_LD_RM04_Chest_Normal_Large
-    {kChest, kIconChest, 5, 20, 1, 271, 1, 169, 8500.0f, 8096.0f, -2368.0f},  // Z2_LD_Rm05 Z2_LD_Rm05_SmallLootChst_01
-    {kChest, kIconChest, 5, 20, 1, 271, 1, 223, 9088.0f, 7840.0f, -2752.0f},  // Z2_LD_Rm05 Z1_LD_Rm05_Chest_Nrml_Loot_Small_01
-    {kChest, kIconChest, 5, 20, 1, 273, 1, 250, 5120.0f, 4480.0f, -2112.0f},  // Z2_LD_Rm07 Z2_LD_Rm07_SmallLootChst_01
-    {kChest, kIconChest, 5, 20, 1, 285, 1, 47, 16624.0f, 3360.0f, 128.0f},  // Z2_LD_Rm08 Z2_LD_Rm08_Chest_Map
-    {kChest, kIconChest, 5, 20, 4, 281, 1, 249, 11744.0f, 7264.0f, 1280.0f},  // Z2_LD_Rm11 Z2_LD_Rm11_SmallLootChst_01
-    {kChest, kIconChest, 5, 20, 4, 281, 1, 263, 11228.0f, 8416.0f, 1309.0f},  // Z2_LD_Rm11 Z2_LD_Rm11_Chest_01_Rare
-    {kChest, kIconChest, 5, 20, 4, 282, 1, 266, 12508.0f, 2345.0f, 1792.0f},  // Z2_LD_Rm12 Z2_LD_Rm12_MedLootChst_01
-    {kChest, kIconChest, 5, 20, 4, 282, 1, 365, 12735.0f, 2655.4f, 1274.3f},  // Z2_LD_Rm12 Z2_LD_Rm12_Chest_Rare
-    {kChest, kIconChest, 5, 20, 5, 283, 1, 226, 9280.0f, 4896.0f, 2048.0f},  // Z2_LD_Rm13 Z2_LD_RM13_Chest_01
-    {kChest, kIconChest, 5, 20, 5, 283, 1, 266, 6148.0f, 4880.0f, 1917.0f},  // Z2_LD_Rm13 Z2_LD_Rm13_chest_key_01
-    {kChest, kIconChest, 5, 20, 1, 270, 1, 12, 10624.0f, 1376.0f, -2816.0f},  // Z2_LD_Tn01 Z2_LD_Tn01_chest_01
-    {kChest, kIconChest, 5, 20, 1, 270, 1, 47, 11952.3f, -546.6f, -2815.6f},  // Z2_LD_Tn01 Z2_LD_Tn01_chest_02
-    {kChest, kIconChest, 5, 20, 2, 343, 1, 48, 7874.4f, 3745.1f, -2111.0f},  // Z2_LD_Tn04 Z2_LD_Tn04_MedLootChst_01
-    {kChest, kIconChest, 5, 20, 3, 284, 2, 35, 13312.0f, 4896.0f, 64.0f},  // Z2_LD_Tn07 Z2_LD_Tn07_LrgLootChst_01
-    {kChest, kIconChest, 5, 21, 1, 152, 1, 62, -25865.9f, 28067.8f, 3119.2f},  // Z2_MD1_Rm02 Z2_MD1_Rm02_Chest_Nrml_Loot_Large_01
-    {kChest, kIconChest, 5, 21, 1, 152, 1, 70, -26160.1f, 26652.1f, 3236.5f},  // Z2_MD1_Rm02 Z2_MD1_Rm02_Chest_Nrml_Loot_Med_01
-    {kChest, kIconChest, 5, 21, 2, 153, 1, 142, -24672.0f, 34096.0f, 4348.0f},  // Z2_MD1_Rm03 Z2_MD1_Rm03_Chest_Nrml_Loot_Small_01
-    {kChest, kIconChest, 5, 21, 2, 153, 1, 163, -26592.0f, 29728.0f, 4352.0f},  // Z2_MD1_Rm03 Z2_MD1_Rm03_Chest_Nrml_Loot_Small_02
-    {kChest, kIconChest, 5, 21, 2, 153, 1, 248, -27141.7f, 33805.0f, 4095.4f},  // Z2_MD1_Rm03 Z2_MD1_Rm03_Chest_Nrml_Loot_Small_04
-    {kChest, kIconChest, 5, 21, -1, 153, 1, 936, -26257.0f, 31888.0f, 3335.0f},  // Z2_MD1_Rm03 Z2_MD1_Rm03_Boss_Loot_Chest
-    {kChest, kIconChest, 5, 21, -2, 158, 1, 193, -27808.0f, 28880.0f, 2811.0f},  // Z2_MD1_Rm08 Z2_MD1_Rm08_Chest_Nrml_Loot_Small
-    {kChest, kIconChest, 5, 21, -3, 160, 1, 141, -31352.0f, 31236.0f, 2588.0f},  // Z2_MD1_Rm10 Z2_MD1_Rm10_Chest_Rare
-    {kChest, kIconChest, 5, 21, -1, 200, 1, 74, -23194.2f, 32075.1f, 3626.2f},  // Z2_MD1_Rm11 Z2_MD1_Rm11_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 5, 21, -2, 254, 2, 53, -24346.7f, 31401.6f, 2814.0f},  // Z2_MD1_Rm13 Z2_MD1_Rm13_Chest_Map
-    {kChest, kIconChest, 5, 21, 2, 378, 1, 24, -28576.0f, 30510.0f, 4096.0f},  // Z2_MD1_Rm17 Z2_MD1_RM17_chest_deathtomb_loot_small
-    {kChest, kIconChest, 5, 21, 2, 380, 2, 1, -31817.8f, 30522.9f, 4095.7f},  // Z2_MD1_Rm19 Z2_MD1_Rm19_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 5, 21, -3, 223, 1, 55, -29152.0f, 31888.0f, 3452.0f},  // Z2_MD1_Rm3T Z2_MD1_Rm3T_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 5, 21, -3, 223, 1, 101, -28632.0f, 32608.0f, 2688.0f},  // Z2_MD1_Rm3T Z2_MD1_Rm3T_Chest_Nrml_Consumable
-    {kChest, kIconChest, 5, 22, 4, 178, 1, 131, 5338.2f, -6673.2f, -5483.1f},  // Z2_MD2_Rm02 Z2_MD2_Rm02_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 5, 22, 4, 179, 1, 947, 6244.3f, -6842.9f, -5707.0f},  // Z2_MD2_Rm03 Z2_MD2_Rm02_Chest_Nrml_consum
-    {kChest, kIconChest, 5, 22, 4, 180, 1, 31, 10332.9f, -7040.9f, -5642.6f},  // Z2_MD2_Rm04 Z2_MD2_Rm04_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 5, 22, 3, 181, 1, 333, 8784.1f, -6595.9f, -7228.0f},  // Z2_MD2_Rm05 Z2_MD2_Rm05_Chest_Nrml_Loot_Med_02
-    {kChest, kIconChest, 5, 22, 1, 186, 1, 31, 6300.9f, -11392.9f, -8848.6f},  // Z2_MD2_Rm10 Z2_MD2_Rm10_Chest_Nrml_Loot_Small
-    {kChest, kIconChest, 5, 22, 1, 186, 1, 33, 7964.9f, -11392.9f, -8848.6f},  // Z2_MD2_Rm10 Z2_MD2_Rm10_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 5, 22, 1, 186, 1, 35, 7132.9f, -10560.9f, -8848.6f},  // Z2_MD2_Rm10 Z2_MD2_Rm10_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 5, 22, 1, 190, 1, 6, 7132.9f, -1568.9f, -7626.6f},  // Z2_MD2_Rm14 Z2_MD2_Rm14_Key_Chest_Level
-    {kChest, kIconChest, 5, 22, 1, 190, 1, 238, 8356.8f, -3060.8f, -7757.0f},  // Z2_MD2_Rm14 Z2_MD2_Rm14_Chest_Map
-    {kChest, kIconChest, 5, 23, 3, 204, 1, 11, 11136.0f, -27088.0f, -1985.0f},  // Z2_MD3_Rm02 Z2_MD3_Rm02_KeyChst_01
-    {kChest, kIconChest, 5, 23, -1, 204, 1, 21, 10659.3f, -26784.6f, -2824.3f},  // Z2_MD3_Rm02 Z2_MD3_Rm03_LgLootChst_02
-    {kChest, kIconChest, 5, 23, 1, 204, 1, 37, 11395.5f, -27135.4f, -2500.1f},  // Z2_MD3_Rm02 Z2_MD3_Rm03_LgLootChst_01
-    {kChest, kIconChest, 5, 23, 1, 204, 1, 70, 11485.7f, -27291.0f, -2824.2f},  // Z2_MD3_Rm02 Z2_MD3_Rm03_LgLootChst_03
-    {kChest, kIconChest, 5, 23, 3, 204, 1, 166, 11137.1f, -25529.4f, -2049.4f},  // Z2_MD3_Rm02 Z2_MD3_Rm03_LgLootChst_04
-    {kChest, kIconChest, 5, 23, 2, 207, 1, 232, 7557.3f, -32127.7f, -2371.1f},  // Z2_MD3_Rm05 Z2_MD3_Rm05_Normal_Loot_Medium_01
-    {kChest, kIconChest, 5, 23, 1, 207, 1, 685, 9078.3f, -31413.7f, -2371.1f},  // Z2_MD3_Rm05 Z2_MD3_Rm05_Chest_Map
-    {kChest, kIconChest, 5, 23, 2, 208, 1, 44, 7246.3f, -26829.4f, -2114.7f},  // Z2_MD3_Rm06 Z2_MD3_Rm06_Loot_Chest_Small_02
-    {kChest, kIconChest, 5, 23, 3, 208, 1, 154, 7358.5f, -27884.9f, -1892.9f},  // Z2_MD3_Rm06 Z2_MD3_Rm06_Chest_Normal_Loot_Medium
-    {kChest, kIconChest, 5, 23, 2, 210, 1, 55, 17088.0f, -28544.0f, -1536.0f},  // Z2_MD3_Rm08 Z2_MD3_Rm08_Loot_Chest_Small
-    {kChest, kIconChest, 5, 23, 1, 214, 1, 113, 13805.0f, -25571.0f, -2532.0f},  // Z2_MD3_Rm09 Z2_MD3_Rm09_Chest_Normal_Large
-    {kChest, kIconChest, 5, 23, 2, 214, 1, 168, 15626.5f, -25585.1f, -2053.6f},  // Z2_MD3_Rm09 Z2_MD3_RM09_Chest_Rare
-    {kChest, kIconChest, 5, 23, 1, 352, 1, 2, 14976.0f, -29464.0f, -2692.0f},  // Z2_MD3_Rm15 Z2_MD3_Rm07_LgLootChst_01
-    {kChest, kIconChest, 5, 24, 1, 258, 1, 35, 30208.0f, -41744.0f, -5312.0f},  // Z2_MD5_Rm02 Z2_MD5_Rm02_Chest_Normal_Loot_Large
-    {kChest, kIconChest, 5, 24, 1, 260, 1, 21, 30528.0f, -40000.0f, -7232.0f},  // Z2_MD5_Rm04 Z2_MD5_Rm04_Chest_Normal_Loot_Large
-    {kChest, kIconChest, 5, 24, 1, 262, 1, 33, 30432.0f, -40112.0f, -9408.0f},  // Z2_MD5_Rm06 Z2_MD5_Rm06_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 5, 24, 1, 264, 1, 21, 30336.0f, -43200.0f, -11968.0f},  // Z2_MD5_Rm08 Z2_MD5_Rm08_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 5, 24, -1, 267, 1, 111, 29531.4f, -50297.3f, -13037.0f},  // Z2_MD5_Rm11 Z2_MD5_Rm11_Prize
-    {kChest, kIconChest, 5, 24, 1, 313, 1, 116, 36016.0f, -42240.0f, -25408.0f},  // Z2_MD5_Rm12 Z2_MD5_Rm12_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 5, 24, 1, 315, 4, 231, 34880.0f, -38048.0f, -8000.0f},  // Z2_MD5_Rm14 Z2_MD5_Rm14_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 5, 24, 1, 317, 1, 168, 31296.0f, -32448.0f, -12488.0f},  // Z2_MD5_Rm16 Z2_MD5_Rm16_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 5, 24, 1, 319, 1, 105, 33216.0f, -32320.0f, -12484.0f},  // Z2_MD5_Rm18 Z2_MD5_Rm18_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 5, 24, 1, 321, 1, 87, 33536.0f, -38208.0f, -12352.0f},  // Z2_MD5_Rm20 Z2_MD5_Rm20_Chest_Nrml_Loot_Large
-    {kChest, kIconChest, 5, 25, 1, 408, 1, 79, -2112.0f, 17959.1f, -1.0f},  // Z2_Crypt_02 POI_01_Chest_01_Nrml_Loot_Small
-    {kChest, kIconChest, 5, 25, 1, 397, 1, 72, 23104.0f, -14744.0f, -2435.0f},  // Z2_OS_08_00 Z2_OS_08_00_Chest_Normal_Loot_Small
-    {kChest, kIconChest, 5, 25, 1, 391, 1, 142, 26149.3f, -23171.4f, -3192.3f},  // Z2_OS_08_04 chest_level_SL_Reward
-    {kChest, kIconChest, 5, 25, 1, 219, 2, 97, -22541.7f, -7163.9f, 3299.6f},  // Z2_OS_Cave POI_Cave_Chest_01_Nrml_Loot_Small_01
-    {kChest, kIconChest, 5, 25, 1, 290, 1, 44, -8469.2f, 20438.5f, -231.1f},  // Z2_OS_DT chest_deathtomb_medium_01
-    {kChest, kIconChest, 5, 25, 1, 290, 1, 78, -6336.0f, 20801.0f, -346.0f},  // Z2_OS_DT Z2_DeathTomb_Secret_Chest
-    {kChest, kIconChest, 5, 25, 1, 290, 1, 190, -8422.6f, 20272.9f, -231.9f},  // Z2_OS_DT chest_deathtomb_medium_02
-    {kChest, kIconChest, 5, 25, 1, 290, 1, 342, -6331.7f, 20541.9f, -203.2f},  // Z2_OS_DT chest_deathtomb_SkillPoint
-    {kChest, kIconChest, 5, 25, 1, 301, 1, 349, -8608.0f, 27488.0f, 1376.0f},  // Z2_OS_RN02a POI_02_Chest_01_Rare
-    {kChest, kIconChest, 5, 25, 1, 301, 1, 358, -8992.0f, 26400.0f, 1376.0f},  // Z2_OS_RN02a Z2_OS_RN02a_Chest_01
-    {kChest, kIconChest, 5, 25, 1, 301, 1, 361, -8224.0f, 26400.0f, 1376.0f},  // Z2_OS_RN02a Z2_OS_RN02a_Chest_02
-    {kChest, kIconChest, 5, 25, 1, 302, 1, 128, -5184.0f, 8512.0f, 1152.0f},  // Z2_OS_RN03a POI_03_Chest_01_Nrml_Loot_Med
-    {kChest, kIconChest, 5, 25, 1, 363, 1, 118, -6402.1f, -1925.2f, 2176.0f},  // Z2_OS_RN03b POI_03b_Chest_02_Rare_01
-    {kChest, kIconChest, 5, 25, 1, 363, 1, 139, -6528.0f, -1120.0f, 1664.0f},  // Z2_OS_RN03b POI_03b_Chest_02_Large_02
-    {kChest, kIconChest, 5, 25, 1, 363, 1, 140, -6528.0f, -864.0f, 1664.0f},  // Z2_OS_RN03b POI_03b_Chest_02_Large_03
-    {kChest, kIconChest, 5, 25, 1, 389, 1, 28, -6656.0f, 8576.0f, 1726.0f},  // Z2_OS_RN03c Z2_OS_RN03c_Chest_01
-    {kChest, kIconChest, 5, 25, 1, 389, 1, 30, -6144.0f, 8576.0f, 1724.0f},  // Z2_OS_RN03c Z2_OS_RN03c_Chest_02
-    {kChest, kIconChest, 5, 25, 1, 303, 1, 224, -2305.6f, -1753.8f, -1210.7f},  // Z2_OS_RN04a Z2_OS_Rn04a_chest_normal_consumable_01
-    {kChest, kIconChest, 5, 25, 1, 390, 1, 1, 960.0f, -416.0f, -1216.0f},  // Z2_OS_RN04b Z2_OS_Rn04b_chest_normal_consumable_01
-    {kChest, kIconChest, 5, 25, 1, 390, 1, 3, 2560.0f, -1472.0f, -193.4f},  // Z2_OS_RN04b POI_04_Chest_01_Rare
-    {kChest, kIconChest, 5, 25, 1, 304, 1, 98, -18240.0f, 5632.0f, -192.0f},  // Z2_OS_RN05a Z2_OS_RN05A_Chest_Rare
-    {kChest, kIconChest, 5, 25, 1, 365, 1, 6, -15232.0f, -8384.0f, 1984.0f},  // Z2_OS_RN05c POI_05_Chest_03_Nrml_Loot_Med
-    {kChest, kIconChest, 5, 25, 1, 367, 1, 17, 7876.2f, -3281.7f, -1921.5f},  // Z2_OS_RN06c POI_06_Chest_01_Nrml_Loot_Med
-    {kChest, kIconChest, 5, 25, 1, 368, 1, 157, 20192.0f, -20352.0f, -800.0f},  // Z2_OS_RN06d POI_06_Chest_04_Nrml_Loot_Med_01
-    {kChest, kIconChest, 5, 25, 1, 368, 1, 175, 19980.6f, -20228.4f, -1086.5f},  // Z2_OS_RN06d POI_06_Chest_04_Nrml_Loot_Med
-    {kChest, kIconChest, 5, 25, 1, 402, 1, 87, -2723.2f, 13442.4f, 1928.6f},  // Z2_TNS24_04 chest_key
-    {kChest, kIconChest, 5, 26, 1, 305, 1, 426, 1696.0f, -12880.0f, 192.0f},  // Z2_OS_RN06a Z1_OS_RN06a_Chest_Nrrml_Loot_Med_01
-    {kChest, kIconChest, 5, 26, 1, 305, 1, 607, 317.9f, -12896.2f, 189.1f},  // Z2_OS_RN06a Z1_OS_RN06a_Chest_Nrrml_Loot_Med_02
-    {kChest, kIconChest, 5, 27, 3, 399, 1, 9, -8579.3f, 11686.3f, 3454.7f},  // Z2_TNS24_01 chest_normal_loot_large_04
-    {kChest, kIconChest, 5, 27, 1, 400, 1, 29, -7933.1f, 9895.0f, 1900.6f},  // Z2_TNS24_02 chest_normal_loot_large_02
-    {kChest, kIconChest, 5, 27, 3, 400, 1, 30, -8192.0f, 11616.0f, 3456.0f},  // Z2_TNS24_02 chest_normal_loot_large_03
-    {kChest, kIconChest, 5, 27, 3, 400, 1, 31, -7584.0f, 11968.0f, 3456.0f},  // Z2_TNS24_02 chest_normal_loot_large_05
-    {kChest, kIconChest, 5, 27, 2, 402, 1, 110, -4276.6f, 13349.9f, 2814.0f},  // Z2_TNS24_04 Z2_TNS24_04_Chest_Rare
-    {kChest, kIconChest, 5, 27, 2, 402, 0, 594, -4800.0f, 12160.0f, 2810.0f},  // Z2_TNS24_04 chest_normal_loot_large
-    {kChest, kIconChest, 5, 27, 2, 402, 0, 598, -4809.0f, 11904.0f, 2809.0f},  // Z2_TNS24_04 chest_normal_loot_large_01
-    {kChest, kIconChest, 5, 28, 1, 175, 1, 569, -26304.2f, 13954.9f, 3678.1f},  // Z2_Town_Trv Z2_Town_Trv_Chest_Norm_Loot_Lrg_01
-    {kChest, kIconChest, 5, 28, -1, 175, 1, 581, -25458.7f, 13434.8f, 4356.0f},  // Z2_Town_Trv Z2_Town_Trv_Chest_Norm_Loot_Lrg_02
-    {kChest, kIconChest, 6, 29, 1, 80, 2, 8, 618.3f, -40873.8f, -869.4f},  // Z3_AO_04 Z3_AO_01_Chest_Nrml_Loot_Small_01
-    {kChest, kIconChest, 6, 29, 1, 80, 2, 91, -6848.0f, -36416.0f, -325.0f},  // Z3_AO_04 Z3_AO_01_Med_loot_Chest
-    {kChest, kIconChest, 6, 29, 4, 81, 5, 43, 7629.2f, -33042.5f, 4596.4f},  // Z3_AO_05 Z3_AO_01_Chest_Nrml_Loot_Lrg_01
-    {kChest, kIconChest, 6, 29, 2, 81, 5, 44, 4823.1f, -32045.3f, 3001.4f},  // Z3_AO_05 Z3_AO_01_Chest_Nrml_Loot_Small_02
-    {kChest, kIconChest, 6, 29, 1, 81, 5, 432, 6964.4f, -34101.7f, -762.7f},  // Z3_AO_05 Z3_AO_05_DLC_Angel_Armor_Chest
-    {kChest, kIconChest, 6, 29, 1, 88, 1, 5, -12216.9f, -33304.9f, 47.3f},  // Z3_DT chest_deathtomb_large_01
-    {kChest, kIconChest, 6, 29, 1, 88, 1, 153, -11950.6f, -33100.6f, 47.3f},  // Z3_DT chest_deathtomb_medium_01
-    {kChest, kIconChest, 6, 29, 1, 88, 1, 155, -12151.1f, -32804.8f, 47.3f},  // Z3_DT chest_deathtomb_medium_02
-    {kChest, kIconChest, 6, 30, 1, 96, 5, 5, 1687.8f, 1929.8f, 174.6f},  // Z3_Earth03a Z3_Earth_03_Chest_Nrml_Loot_Small_01
-    {kChest, kIconChest, 6, 30, 1, 1, 1, 29, 7082.6f, 7175.6f, -126.0f},  // Z3_Earth_01 Z3_Earth_01_Chest_Nrml_Loot_Small_01
-    {kChest, kIconChest, 6, 30, 1, 4, 1, 71, -1470.2f, 434.7f, -178.9f},  // Z3_Earth_03 Z3_Earth_03_Chest_Nrml_Loot_Small_02
-    {kChest, kIconChest, 6, 30, 1, 4, 1, 187, -557.4f, 3171.7f, -183.7f},  // Z3_Earth_03 chest_normal_loot_large
-    {kChest, kIconChest, 6, 30, 1, 27, 1, 49, -3499.6f, -5370.1f, -119.8f},  // Z3_Earth_05 Z3_Earth_05_Chest_Map
-    {kChest, kIconChest, 6, 30, 1, 27, 1, 51, -1550.6f, -6637.4f, -175.0f},  // Z3_Earth_05 Z3_Earth_05_Chest_Nrml_Loot_Small_01
-    {kChest, kIconChest, 6, 30, 1, 50, 2, 13, -5605.3f, -14742.0f, -640.3f},  // Z3_Earth_08 Z3_Earth_08_Chest_Nrml_Loot_Medium_01
-    {kChest, kIconChest, 6, 30, 1, 50, 2, 15, -1732.0f, -12964.0f, -631.0f},  // Z3_Earth_08 Z3_Earth_08_Chest_Nrml_Loot_Small_01
-    {kChest, kIconChest, 6, 30, 2, 52, 2, 21, -11068.5f, -4317.4f, -659.2f},  // Z3_Earth_10 Z3_Earth_10_Chest_Rare
-    {kChest, kIconChest, 6, 30, 4, 68, 3, 5, 3229.4f, 6032.2f, -770.4f},  // Z3_Earth_13 Z3_Earth_13_Chest_Nrml_Loot_Small_01
-    {kChest, kIconChest, 6, 30, 4, 68, 3, 6, 3229.4f, 5480.2f, -770.4f},  // Z3_Earth_13 Z3_Earth_13_Chest_Nrml_Loot_Small_02
-    {kChest, kIconChest, 6, 30, 7, 77, 1, 8, -5322.1f, -862.2f, 223.0f},  // Z3_Earth_15 Z3_Earth_15_Chest_Nrml_Loot_Small
-    {kChest, kIconChest, 6, 31, 1, 31, 1, 416, 26436.1f, 43488.6f, 678.8f},  // Z3_LD_Rm02 Z3_LD_Rm02_Chest_Map
-    {kChest, kIconChest, 6, 31, 2, 31, 1, 460, 26512.2f, 43311.7f, 863.0f},  // Z3_LD_Rm02 Z3_LD_RM02_Chest_Rare
-    {kChest, kIconChest, 6, 31, 1, 66, 1, 256, 29901.4f, 44063.9f, 736.4f},  // Z3_LD_Rm06 Z3_LD_Rm06_Chest_Nrml_Loot_Medium
-    {kChest, kIconChest, 6, 31, 1, 66, 1, 419, 32736.0f, 48416.0f, 576.0f},  // Z3_LD_Rm06 Z3_LD_RM06_Chest_Rare
-    {kChest, kIconChest, 6, 31, 1, 36, 1, 33, 30554.0f, 42202.0f, 1310.0f},  // Z3_LD_Rm07 Z3_LD_Rm07_Chest_Nrml_Loot_Med
-    {kChest, kIconChest, 6, 31, -1, 37, 1, 94, 30409.9f, 42494.3f, 682.2f},  // Z3_LD_Rm08 Z3_LD_Rm08_chest_normal_loot_medium
-    {kChest, kIconChest, 6, 31, 2, 39, 1, 122, 23646.7f, 46104.5f, 1024.0f},  // Z3_LD_Rm10 Z3_LD_Rm10_Chest_Loot_Large_01
-    {kChest, kIconChest, 6, 31, 2, 39, 1, 687, 24645.4f, 47499.2f, 1048.7f},  // Z3_LD_Rm10 Z3_LD_RM10_Chest_Key
-    {kChest, kIconChest, 6, 31, 2, 39, 1, 788, 22565.6f, 42164.2f, 1555.6f},  // Z3_LD_Rm10 Z3_LD_Rm10_Chest_Loot_Large_03
-    {kChest, kIconChest, 6, 31, 2, 41, 0, 252, 27011.9f, 50841.0f, 864.0f},  // Z3_LD_Rm12 Z3_LD_Rm12_Chest_Loot_Medium_01
-    {kChest, kIconChest, 6, 31, 2, 41, 0, 448, 30886.3f, 50584.9f, 990.0f},  // Z3_LD_Rm12 Z3_LD_Rm12_Chest_Loot_Small_01
-    {kChest, kIconChest, 6, 31, 2, 41, 0, 531, 24929.0f, 50683.1f, 863.0f},  // Z3_LD_Rm12 Z3_LD_Rm12_Chest_Loot_Large_01
-    {kChest, kIconChest, 6, 31, 2, 42, 0, 12, 26784.0f, 47392.0f, 1440.0f},  // Z3_LD_Rm13 Z3_LD_Rm13_Chest_Loot_Medium_01
-    {kChest, kIconChest, 7, 32, 1, 74, 1, 188, 1384.3f, -10114.1f, 3475.8f},  // Z4_LD_00 Z4_LD_Chest_DLC_Crow_Armor
-    {kChest, kIconChest, 7, 32, 5, 59, 1, 69, 1014.9f, 2726.8f, 3200.9f},  // Z4_LD_05 Z4_LD_Rm05_Loot_Medium_01
-    {kChest, kIconChest, 7, 32, 1, 70, 1, 30, 1456.0f, 3776.0f, 6803.0f},  // Z4_LD_05Pst Z4_LD_Rm05Pst_Loot_Medium_01
-    {kChest, kIconChest, 7, 32, 1, 60, 1, 14, -3648.0f, 1471.3f, 2847.8f},  // Z4_LD_06 Z4_LD_Rm06_Chest_Key
-    {kChest, kIconChest, 7, 32, 1, 75, 3, 209, -3777.6f, -536.2f, 6940.9f},  // Z4_LD_06Pst Z4_LD_RM06_Pst_Chest_Rare
-    {kChest, kIconChest, 7, 32, 1, 73, 1, 1221, 0.0f, 7579.5f, 7373.9f},  // Z4_LD_08Pst Z4_LD_08Pst_Chest_Rare
-    {kChest, kIconChest, 7, 32, 1, 89, 1, 21, 3472.0f, -7136.0f, 2880.0f},  // Z4_LD_DT Z4_DeathTomb_Large_01
-    {kChest, kIconChest, 7, 32, 1, 89, 1, 22, 3472.0f, -8032.0f, 2880.0f},  // Z4_LD_DT Z4_DeathTomb_Large_02
-    {kChest, kIconChest, 7, 32, 1, 89, 1, 23, 4559.4f, -7131.8f, 2879.8f},  // Z4_LD_DT Z4_DeathTomb_medium_01
-    {kChest, kIconChest, 7, 32, 1, 89, 1, 24, 4559.3f, -8040.4f, 2879.9f},  // Z4_LD_DT Z4_DeathTomb_medium_02
-    {kChest, kIconChest, 7, 32, 1, 89, 1, 39, 5004.7f, -7585.0f, 2853.9f},  // Z4_LD_DT Z4_LD_DT_Chest_Rare_Abyssal
-    {kChest, kIconChest, 7, 32, 1, 89, 1, 50, 5435.2f, -7583.2f, 3030.4f},  // Z4_LD_DT chest_deathtomb_skillpoint
-    {kChest, kIconChest, 7, 33, 1, 70, 1, 21, -1456.0f, 3776.0f, 6803.0f},  // Z4_LD_05Pst Z4_LD_Rm05Pst_Loot_Medium_02
-    {kChest, kIconChest, 7, 33, 1, 75, 3, 289, -3261.7f, -534.9f, 7040.9f},  // Z4_LD_06Pst Z4_LD_06_chest_normal_loot_medium
-    {kChest, kIconChest, 7, 33, 1, 77, 1, 81, 3490.6f, 3253.0f, 6783.5f},  // Z4_LD_07Pst Z4_LD_Rm07Pst_Chest_Map
-    {kChest, kIconChest, 7, 33, 1, 77, 1, 96, 3104.0f, 1600.0f, 7296.0f},  // Z4_LD_07Pst Z4_LD_Rm07Pst_Chest_Loot_Large_01
-    {kCoin, kIconCoin, 3, 6, -1, 120, 1, 255, 17290.6f, 249.0f, 12242.8f},  // Z1_OS_06 Z1_OS_06_BoatCoin
-    {kCoin, kIconCoin, 3, 6, 2, 287, 1, 32, 16807.5f, 8648.0f, 14084.1f},  // Z1_OS_06_06 Z1_OS_06_06_BoatCoin
-    {kCoin, kIconCoin, 3, 7, 1, 281, 1, 161, 32140.8f, 11523.0f, 12791.8f},  // Z1_OS_08_03 Z1_OS_08_03_BoatCoin
-    {kCoin, kIconCoin, 3, 7, -1, 284, 1, 63, 30694.2f, 13924.5f, 11862.0f},  // Z1_OS_08_06 Z1_OS_08_06_BoatCoin
-    {kCoin, kIconCoin, 3, 7, -1, 265, 1, 60, 37152.0f, 10174.2f, 11854.2f},  // Z1_OS_08_BN Z1_OS_08_BN_BoatCoin
-    {kCoin, kIconCoin, 3, 7, 1, 268, 1, 43, 29899.4f, 6701.8f, 13111.5f},  // Z1_OS_RN01C Z1_OS_RN01C_BoatCoin
-    {kCoin, kIconCoin, 3, 8, -1, 289, 5, 16, 8359.3f, -41499.8f, 12520.0f},  // Z1_LD_Rm02a Z1_LD_Rm02a_BoatCoin
-    {kCoin, kIconCoin, 3, 8, 1, 293, 6, 83, 13525.5f, -46428.0f, 13854.9f},  // Z1_LD_Rm10a Z1_LD_Rm10a_BoatCoin
-    {kCoin, kIconCoin, 3, 8, 1, 167, 1, 749, 8205.2f, -53693.3f, 13071.9f},  // Z1_LD_Rm11 Z1_LD_Rm11_BoatCoin
-    {kCoin, kIconCoin, 3, 8, 1, 172, 1, 246, 16903.5f, -52030.0f, 14350.0f},  // Z1_LD_Rm13 Z1_LD_Rm13_BoatCoin
-    {kCoin, kIconCoin, 3, 8, 1, 221, 1, 78, 7628.0f, -49598.8f, 13869.7f},  // Z1_LD_Tn06 Z1_LD_Tn06_BoatCoin
-    {kCoin, kIconCoin, 3, 9, 1, 27, 1, 725, 11994.8f, -20126.4f, 16625.3f},  // Z1_MD1_Rm03 Z1_MD1_Rm03_BoatCoin
-    {kCoin, kIconCoin, 3, 9, 1, 29, 1, 90, 12366.0f, -15766.0f, 16895.0f},  // Z1_MD1_Rm05 Z1_MD1_Rm05_BoatCoin_01
-    {kCoin, kIconCoin, 3, 9, 1, 31, 1, 348, 12699.6f, -28602.8f, 16504.1f},  // Z1_MD1_Rm07 Z1_MD1_Rm07_BoatCoin_01
-    {kCoin, kIconCoin, 3, 9, 1, 202, 6, 10, 13443.2f, -22268.1f, 17336.4f},  // Z1_MD1_Rm12 Z1_MD1_Rm12_BoatCoin
-    {kCoin, kIconCoin, 3, 9, 2, 204, 5, 238, 10012.1f, -21820.0f, 17228.6f},  // Z1_MD1_Rm14 Z1_MD1_Rm14_BoatCoin
-    {kCoin, kIconCoin, 3, 10, 1, 128, 3, 277, -8763.0f, -26332.9f, 14171.4f},  // Z1_MD2_Rm02 Z1_MD2_Rm02_BoatCoin
-    {kCoin, kIconCoin, 3, 10, 1, 133, 3, 1169, 446.6f, -27894.0f, 15799.8f},  // Z1_MD2_Rm07 Z1_MD2_Rm07_BoatCoin
-    {kCoin, kIconCoin, 3, 10, 2, 134, 3, 123, -10373.2f, -30848.2f, 13712.1f},  // Z1_MD2_Rm08 Z1_MD2_Rm08_BoatCoin
-    {kCoin, kIconCoin, 3, 10, 1, 135, 3, 37, -11384.0f, -29225.0f, 15025.0f},  // Z1_MD2_Rm09 Z1_MD2_Rm09_BoatCoin
-    {kCoin, kIconCoin, 3, 10, 1, 137, 3, 99, -12475.3f, -24892.0f, 15194.8f},  // Z1_MD2_Rm11 Z1_MD2_Rm11_BoatCoin
-    {kCoin, kIconCoin, 3, 11, 1, 62, 1, 428, 22405.6f, 17123.6f, 14455.6f},  // Z1_MD3_Rm02 Z1_MD3_Rm02_BoatCoin
-    {kCoin, kIconCoin, 3, 11, -1, 63, 1, 837, 23295.9f, 24956.3f, 13231.3f},  // Z1_MD3_Rm03 Z1_MD3_Rm03_BoatCoin
-    {kCoin, kIconCoin, 3, 11, 1, 68, 1, 933, 14489.1f, 14876.2f, 14921.0f},  // Z1_MD3_Rm08 Z1_MD3_Rm08_BoatCoin
-    {kCoin, kIconCoin, 3, 11, 1, 115, 9, 22, 6996.0f, 17054.0f, 14711.0f},  // Z1_MD3_Rm12 Z1_MD3_Rm12_BoatCoin
-    {kCoin, kIconCoin, 3, 11, 1, 116, 1, 106, 10919.0f, 15811.0f, 14436.0f},  // Z1_MD3_Rm14 Z1_MD3_Rm14_BoatCoin
-    {kCoin, kIconCoin, 3, 12, 1, 72, 1, 126, 22580.5f, -2872.3f, 13755.2f},  // Z1_OS_01 Z1_OS_01_BoatCoin
-    {kCoin, kIconCoin, 3, 12, 1, 103, 1, 112, 31182.9f, -17215.9f, 14125.0f},  // Z1_OS_02 Z1_OS_02_BoatCoin
-    {kCoin, kIconCoin, 3, 12, 1, 105, 1, 221, -5324.1f, -1359.2f, 13279.5f},  // Z1_OS_03 Z1_OS_03_BoatCoin
-    {kCoin, kIconCoin, 3, 12, 1, 106, 1, 119, -17853.5f, -1472.6f, 13826.8f},  // Z1_OS_04 Z1_OS_04_BoatCoin
-    {kCoin, kIconCoin, 3, 12, 1, 106, 1, 131, -17733.0f, 3086.9f, 12475.1f},  // Z1_OS_04 Z1_OS_04_BoatCoin_2
-    {kCoin, kIconCoin, 3, 12, 1, 106, 1, 137, -19550.3f, -2043.3f, 13895.0f},  // Z1_OS_04 Z1_OS_04_BoatCoin_3
-    {kCoin, kIconCoin, 3, 12, 1, 119, 1, 312, -22924.0f, -6810.8f, 14326.4f},  // Z1_OS_05 Z1_OS_05_BoatCoin
-    {kCoin, kIconCoin, 3, 12, 1, 119, 1, 318, -19331.5f, -14130.2f, 12057.9f},  // Z1_OS_05 Z1_OS_05_BoatCoin_2
-    {kCoin, kIconCoin, 3, 12, 1, 119, 1, 324, -14918.4f, -12541.3f, 13247.2f},  // Z1_OS_05 Z1_OS_05_BoatCoin_3
-    {kCoin, kIconCoin, 3, 12, 1, 119, 1, 330, -9617.9f, -12014.5f, 13219.7f},  // Z1_OS_05 Z1_OS_05_BoatCoin_4
-    {kCoin, kIconCoin, 3, 12, 1, 121, 1, 55, 31532.6f, -2756.2f, 13868.5f},  // Z1_OS_07 Z1_OS_07_BoatCoin
-    {kCoin, kIconCoin, 3, 12, 1, 205, 3, 19, 26314.1f, -23168.6f, 13798.1f},  // Z1_OS_11 Z1_OS_11_BoatCoin
-    {kCoin, kIconCoin, 3, 12, 1, 267, 1, 21, 29681.1f, 300.2f, 13380.0f},  // Z1_OS_RN01B Z1_OS_RN01B_BoatCoin
-    {kCoin, kIconCoin, 3, 12, 1, 231, 2, 206, 26144.9f, -15890.5f, 13513.3f},  // Z1_OS_RN_02 Z1_OS_RN_02_BoatCoin
-    {kCoin, kIconCoin, 3, 12, 1, 256, 1, 38, -3701.7f, -11062.9f, 14334.0f},  // Z1_OS_RN_5C Z1_OS_RN_5C_BoatCoin
-    {kCoin, kIconCoin, 3, 12, 1, 201, 3, 111, 2316.3f, -10910.2f, 13142.1f},  // Z1_Twn_Ent Z1_Twn_Ent_BoatCoin
-    {kCoin, kIconCoin, 3, 13, 1, 75, 4, 227, -17854.3f, 7774.3f, 11783.2f},  // Z1_SD1_Rm02 Z1_SD1_Rm02_BoatCoin
-    {kCoin, kIconCoin, 3, 14, 1, 188, 1, 214, 21405.0f, -29311.5f, 13987.2f},  // Z1_SD2_Rm04 Z1_SD2_Rm04_BoatCoin
-    {kCoin, kIconCoin, 3, 15, 1, 240, 4, 109, 770.2f, -34351.2f, 13645.7f},  // Z1_Twn_Rm06 Z1_Twn_Rm06_BoatCoin
-    {kCoin, kIconCoin, 5, 18, 1, 332, 0, 160, -20468.5f, 40647.2f, -7314.8f},  // Z2_Cat_Rm04 Z2_Cat_Rm04_BoatCoin
-    {kCoin, kIconCoin, 5, 18, 2, 334, 0, 27, -19242.3f, 34410.3f, -7232.1f},  // Z2_Cat_Rm06 Z2_Cat_Rm09_BoatCoin
-    {kCoin, kIconCoin, 5, 19, -3, 408, 1, 103, -5006.5f, 15745.0f, 1306.3f},  // Z2_Crypt_02 Z2_Crypt_03_BoatCoin
-    {kCoin, kIconCoin, 5, 19, -2, 386, 1, 21, -3164.1f, 20637.7f, 133.0f},  // Z2_Crypt_06 Z2_Crypt_06_BoatCoin
-    {kCoin, kIconCoin, 5, 20, 1, 275, 1, 225, 13503.4f, 5943.2f, -2802.3f},  // Z2_LD_Rm03 Z2_LD_Rm03_BoatCoin
-    {kCoin, kIconCoin, 5, 20, 2, 274, 1, 483, 6638.0f, 4317.5f, -1695.4f},  // Z2_LD_Rm06 Z2_LD_Rm06_BoatCoin
-    {kCoin, kIconCoin, 5, 20, 4, 281, 1, 290, 10539.8f, 8444.3f, 1520.5f},  // Z2_LD_Rm11 Z2_LD_Rm11_BoatCoin
-    {kCoin, kIconCoin, 5, 20, 5, 283, 1, 239, 7130.7f, 4876.4f, 2339.6f},  // Z2_LD_Rm13 Z2_LD_Rm13_BoatCoin
-    {kCoin, kIconCoin, 5, 21, -2, 158, 1, 791, -28419.5f, 29818.1f, 2961.9f},  // Z2_MD1_Rm08 Z2_MD1_Rm08_BoatCoin
-    {kCoin, kIconCoin, 5, 21, 1, 376, 1, 20, -30281.0f, 33034.0f, 4157.0f},  // Z2_MD1_Rm15 Z2_MD1_Rm15_BoatCoin
-    {kCoin, kIconCoin, 5, 21, -2, 223, 1, 76, -28983.0f, 31426.0f, 2935.0f},  // Z2_MD1_Rm3T Z2_MD1_Rm3T_BoatCoin
-    {kCoin, kIconCoin, 5, 22, 4, 177, 1, 50, 631.0f, -6771.6f, -5790.2f},  // Z2_MD2_Rm01 Z2_MD2_Rm01_BoatmanCoin
-    {kCoin, kIconCoin, 5, 22, 3, 183, 1, 19, 5124.7f, -11300.2f, -6224.1f},  // Z2_MD2_Rm07 Z2_MD2_Rm07_BoatCoin
-    {kCoin, kIconCoin, 5, 22, 1, 190, 1, 269, 6258.9f, -3699.2f, -7363.7f},  // Z2_MD2_Rm14 Z2_MD2_Rm14_BoatCoin
-    {kCoin, kIconCoin, 5, 23, 1, 210, 1, 66, 16958.0f, -28733.7f, -2826.9f},  // Z2_MD3_Rm08 Z2_MD3_Rm08_BoatCoin
-    {kCoin, kIconCoin, 5, 23, 2, 212, 1, 128, 11128.4f, -35413.9f, -1474.4f},  // Z2_MD3_Rm11 item_boatmancoin
-    {kCoin, kIconCoin, 5, 23, 1, 352, 1, 28, 15708.0f, -28504.0f, -2700.0f},  // Z2_MD3_Rm15 Z2_MD3_Rm15_BoatCoin
-    {kCoin, kIconCoin, 5, 25, 1, 197, 1, 82, -3527.2f, -1038.7f, 440.7f},  // Z2_OS_04 Z2_OS_04_BoatCoin
-    {kCoin, kIconCoin, 5, 25, 1, 197, 1, 162, -5887.1f, 125.5f, 256.2f},  // Z2_OS_04 Z2_OS_04_BoatCoin_2
-    {kCoin, kIconCoin, 5, 25, 1, 197, 1, 164, -3632.6f, 2572.1f, 151.2f},  // Z2_OS_04 Z2_OS_04_BoatCoin_3
-    {kCoin, kIconCoin, 5, 25, 1, 197, 1, 230, -12415.7f, -35.8f, 406.3f},  // Z2_OS_04 Z2_OS_04_BoatCoin_4
-    {kCoin, kIconCoin, 5, 25, 1, 199, 1, 65, 9219.0f, -18382.3f, -2552.9f},  // Z2_OS_06 Z2_OS_06_BoatCoin
-    {kCoin, kIconCoin, 5, 25, 1, 302, 1, 240, -5434.6f, 8509.5f, 735.1f},  // Z2_OS_RN03a Z2_OS_Rn03C_BoatCoin
-    {kCoin, kIconCoin, 5, 25, 1, 390, 1, 60, 2736.3f, -731.3f, -1226.2f},  // Z2_OS_RN04b Z2_OS_RN04B_BoatCoin
-    {kCoin, kIconCoin, 5, 25, 1, 304, 1, 114, -18078.9f, 5937.7f, -584.8f},  // Z2_OS_RN05a Z2_OS_RN05A_BoatCoin
-    {kCoin, kIconCoin, 5, 25, 1, 367, 1, 39, 7092.2f, -3161.4f, -2587.0f},  // Z2_OS_RN06c Z2_OS_RN06C_BoatCoin
-    {kCoin, kIconCoin, 5, 25, 1, 368, 1, 95, 18976.0f, -20288.0f, -1888.0f},  // Z2_OS_RN06d Z2_OS_RN06D_BoatCoin
-    {kCoin, kIconCoin, 5, 25, 1, 404, 1, 24, -6050.1f, 9674.6f, 1066.6f},  // Z2_TNS24_06 item_boatmancoin
-    {kCoin, kIconCoin, 5, 26, 2, 305, 1, 616, -643.9f, -14487.0f, 55.5f},  // Z2_OS_RN06a Z2_OS_RN06A_BoatCoin
-    {kCoin, kIconCoin, 5, 28, -1, 216, 1, 30, -26221.5f, 13602.9f, 5108.6f},  // Z2_Town_Hld Z2_Twn_Hld_BoatCoin
-    {kCoin, kIconCoin, 6, 29, 1, 80, 2, 89, -9661.6f, -34588.7f, -336.2f},  // Z3_AO_04 Z3_AO_04_BoatCoin_01
-    {kCoin, kIconCoin, 6, 29, 1, 81, 5, 205, 4930.7f, -31591.9f, -690.7f},  // Z3_AO_05 Z3_AO_05_BoatCoin_02
-    {kCoin, kIconCoin, 6, 29, 2, 81, 5, 206, 7486.6f, -33502.4f, 2863.9f},  // Z3_AO_05 Z3_AO_05_BoatCoin_01
-    {kCoin, kIconCoin, 6, 29, 1, 88, 1, 12, -11446.3f, -33417.1f, 27.0f},  // Z3_DT Z3_DT_BoatCoin_02
-    {kCoin, kIconCoin, 6, 29, 1, 88, 1, 13, -11368.0f, -32987.3f, 27.0f},  // Z3_DT Z3_DT_BoatCoin_01
-    {kCoin, kIconCoin, 6, 30, 1, 94, 2, 17, 849.0f, -9584.1f, -1020.0f},  // Z3_Earth08b Z2_Earth_08_BoatCoin_2
-    {kCoin, kIconCoin, 6, 30, 1, 4, 1, 101, -2643.0f, 2476.0f, -176.0f},  // Z3_Earth_03 Z3_Earth_03_BoatCoin_01
-    {kCoin, kIconCoin, 6, 30, 1, 4, 1, 104, -535.6f, -186.4f, -168.8f},  // Z3_Earth_03 Z3_Earth_03_BoatCoin_02
-    {kCoin, kIconCoin, 6, 30, 2, 27, 1, 85, -4860.2f, -3704.2f, -538.8f},  // Z3_Earth_05 Z3_Earth_05_BoatCoin_01
-    {kCoin, kIconCoin, 6, 30, 1, 29, 3, 66, -8737.9f, -8941.5f, -361.2f},  // Z3_Earth_07 Z2_Earth_07_BoatCoin
-    {kCoin, kIconCoin, 6, 30, 2, 52, 2, 98, -10323.0f, 2605.9f, -538.6f},  // Z3_Earth_10 Z3_Earth_10_BoatCoin
-    {kCoin, kIconCoin, 6, 30, 2, 77, 1, 26, -3616.7f, 820.1f, 149.0f},  // Z3_Earth_15 Z3_Earth_15_BoatCoin_01
-    {kCoin, kIconCoin, 6, 31, 2, 31, 1, 491, 24307.6f, 41710.4f, 1026.2f},  // Z3_LD_Rm02 Z3_LD_02_BoatCoin_02
-    {kCoin, kIconCoin, 6, 31, 2, 31, 1, 500, 26669.5f, 42893.6f, 987.4f},  // Z3_LD_Rm02 Z3_LD_02_BoatCoin_03
-    {kCoin, kIconCoin, 6, 31, 1, 31, 1, 577, 27644.4f, 40570.2f, 440.3f},  // Z3_LD_Rm02 Z3_LD_02_BoatCoin_01
-    {kCoin, kIconCoin, 6, 31, 1, 66, 1, 455, 33284.8f, 49100.4f, 720.9f},  // Z3_LD_Rm06 Z3_LD_06_BoatCoin_02
-    {kCoin, kIconCoin, 6, 31, 1, 66, 1, 457, 34071.7f, 45280.4f, 755.6f},  // Z3_LD_Rm06 Z3_LD_06_BoatCoin_03
-    {kCoin, kIconCoin, 6, 31, 2, 40, 0, 33, 29163.0f, 47713.6f, 966.8f},  // Z3_LD_Rm11 Z3_LD_11_BoatCoin
-    {kCoin, kIconCoin, 6, 31, 2, 41, 0, 580, 27624.8f, 50901.6f, 914.3f},  // Z3_LD_Rm12 Z3_LD_12_BoatCoin_02
-    {kCoin, kIconCoin, 6, 31, -1, 79, 2, 17, 25804.9f, 47242.9f, -60.9f},  // Z3_LD_Rm16 Z3_LD_16_BoatCoin
-    {kCoin, kIconCoin, 7, 32, 1, 56, 1, 71, -348.1f, -1654.6f, 3125.0f},  // Z4_LD_02 Z4_LD_02_BoatCoin
-    {kCoin, kIconCoin, 7, 32, 1, 60, 1, 234, -2965.0f, 833.3f, 3123.9f},  // Z4_LD_06 Z4_LD_06_BoatCoin
-    {kCoin, kIconCoin, 7, 33, 1, 70, 1, 86, 481.1f, 993.1f, 7334.6f},  // Z4_LD_05Pst Z4_LD_05Pst_BoatCoin
-    {kCoin, kIconCoin, 7, 33, 1, 75, 3, 232, -4370.0f, -65.2f, 7097.7f},  // Z4_LD_06Pst Z4_LD_06Pst_BoatCoin
-    {kCoin, kIconCoin, 7, 33, 2, 77, 1, 102, 2906.7f, 3466.7f, 7552.0f},  // Z4_LD_07Pst Z4_LD_07Pst_BoatCoin
+    {kPage, kIconPage, 3, 6, -1, 277, 1, 29, 602, 15490.8f, 5137.2f, 12808.4f},  // Z1_OS_06_05 Z1_OS_06_01_Item_BookoftheDead_Page
+    {kPage, kIconPage, 3, 7, 1, 281, 1, 156, 104, 30724.8f, 9419.8f, 13516.4f},  // Z1_OS_08_03 Z1_OS_08_03_bookofthedead
+    {kPage, kIconPage, 3, 8, 2, 143, 1, 241, 2003, 4509.1f, -39240.1f, 14349.9f},  // Z1_LD_Rm04 Z1_LD_Rm04_Item_BookoftheDead_Page
+    {kPage, kIconPage, 3, 9, 2, 25, 1, 1036, 212, 12233.8f, -23138.1f, 17564.7f},  // Z1_MD1_Rm01 Z1_MD1_Rm01_bookofthedead_page_01
+    {kPage, kIconPage, 3, 9, 1, 32, 2, 986, 111, 11034.4f, -27824.4f, 16611.5f},  // Z1_MD1_Rm08 Z1_MD1_Rm08_Item_BookoftheDead_Page
+    {kPage, kIconPage, 3, 10, 1, 128, 3, 273, 102, -6458.6f, -25731.7f, 14451.5f},  // Z1_MD2_Rm02 Z1_MD2_Rm02_bookofthedead_page
+    {kPage, kIconPage, 3, 10, 1, 137, 3, 109, 111, -10819.0f, -24483.1f, 14797.3f},  // Z1_MD2_Rm11 Z1_MD2_Rm09_bookofthedead_page
+    {kPage, kIconPage, 3, 11, 1, 69, 1, 1367, 109, 12544.5f, 9341.8f, 15618.0f},  // Z1_MD3_Rm09 Z1_MD3_Rm08_bookofthedead_page
+    {kPage, kIconPage, 3, 11, 1, 117, 1, 59, 107, 10224.0f, 17920.0f, 15537.0f},  // Z1_MD3_Rm15 Z1_MD3_Rm15_Item_BookoftheDead_Page
+    {kPage, kIconPage, 3, 12, 1, 105, 1, 102, 112, 9216.0f, 7344.0f, 13204.0f},  // Z1_OS_03 Z1_OS_03_BookoftheDead_Page
+    {kPage, kIconPage, 3, 12, 1, 267, 1, 22, 101, 30060.3f, 1662.8f, 12969.7f},  // Z1_OS_RN01B Z1_OS_RN01B_BookOfTheDead_Page
+    {kPage, kIconPage, 3, 12, 1, 255, 1, 69, 105, -14664.5f, -20516.3f, 13392.5f},  // Z1_OS_RN_5B Z1_OS_RN_5B_bookofthedead_page
+    {kPage, kIconPage, 3, 12, 1, 256, 1, 19, 113, -3372.0f, -9644.0f, 14551.0f},  // Z1_OS_RN_5C Z1_OS_RN_5C_BookoftheDead_Page
+    {kPage, kIconPage, 3, 14, 2, 180, 1, 56, 708, -15229.3f, 11298.9f, 13079.9f},  // Z1_SD1_Rm09 Z1_SD1_Rm09_Item_BookoftheDead_Page
+    {kPage, kIconPage, 3, 15, 1, 188, 1, 134, 104, 21007.0f, -30129.3f, 14155.0f},  // Z1_SD2_Rm04 Z1_SD2_Rm04_Item_BookoftheDead_Page
+    {kPage, kIconPage, 5, 21, 2, 275, 1, 326, 202, 13758.5f, 4457.0f, -2366.9f},  // Z2_LD_Rm03 Z2_LD_Rm03_bookofthedead_page
+    {kPage, kIconPage, 5, 21, 1, 274, 1, 555, 1005, 7745.9f, 3613.7f, -2864.9f},  // Z2_LD_Rm06 Z2_LD_Rm06_bookofthedead_page_01
+    {kPage, kIconPage, 5, 21, 4, 282, 1, 307, 410, 13212.2f, 5077.5f, 1289.8f},  // Z2_LD_Rm12 Z2_LD_Rm12_bookofthedead_page_01
+    {kPage, kIconPage, 5, 21, 1, 346, 1, 78, 1001, 11781.5f, 1627.9f, -2801.8f},  // Z2_LD_Tn09 Z2_LD_Tn09_bookofthedead_page_01
+    {kPage, kIconPage, 5, 22, 2, 379, 1, 29, 109, -32864.4f, 31886.8f, 4107.0f},  // Z2_MD1_Rm18 Z2_MD1_Rm18_bookofthedead_page
+    {kPage, kIconPage, 5, 23, 4, 180, 1, 32, 104, 10899.9f, -7044.6f, -5571.2f},  // Z2_MD2_Rm04 Z2_MD2_Rm04_bookofthedead_page
+    {kPage, kIconPage, 5, 23, 3, 181, 1, 637, 205, 8682.6f, -6663.9f, -6852.1f},  // Z2_MD2_Rm05 Z2_MD2_Rm05_bookofthedead_page
+    {kPage, kIconPage, 5, 24, 2, 210, 1, 60, 208, 16827.4f, -28291.0f, -2161.0f},  // Z2_MD3_Rm08 Z2_MD3_Rm08_bookofthedead_page_01
+    {kPage, kIconPage, 5, 24, 1, 214, 1, 186, 115, 16128.0f, -25251.0f, -2458.0f},  // Z2_MD3_Rm09 Z2_MD3_Rm09_bookofthedead_page_01
+    {kPage, kIconPage, 5, 24, 3, 212, 1, 126, 211, 11126.6f, -35765.0f, -503.8f},  // Z2_MD3_Rm11 Z2_MD3_Rm11_bookofthedead_page_01
+    {kPage, kIconPage, 5, 36, 1, 242, 4, 128, 5000, -26493.6f, 21608.7f, 4636.9f},  // Z2_MD1_Dock Z2_MD1_Dock_bookofthedead_page_01
+    {kPage, kIconPage, 5, 36, 1, 199, 1, 261, 106, 12541.7f, -12283.3f, -3201.0f},  // Z2_OS_06 Z2_OS_06_bookofthedead_page
+    {kPage, kIconPage, 6, 43, 1, 81, 5, 402, 100, -3244.2f, -32149.2f, -937.0f},  // Z3_AO_05 Z3_AO_05_BookoftheDead_Page
+    {kPage, kIconPage, 6, 45, 1, 1, 1, 140, 101, 6647.6f, 6574.6f, 34.6f},  // Z3_Earth_01 Z3_Earth_01_bookofthedead_page_01
+    {kPage, kIconPage, 6, 45, 1, 5, 1, 29, 104, -515.3f, -1620.2f, -242.3f},  // Z3_Earth_04 Z3_Earth_04_bookofthedead_page
+    {kPage, kIconPage, 6, 45, -1, 27, 1, 148, 205, -4039.1f, -4849.3f, -555.4f},  // Z3_Earth_05 Z3_Earth_05_bookofthedead_page
+    {kPage, kIconPage, 6, 45, 1, 29, 3, 108, 107, -5170.7f, -7911.8f, -181.4f},  // Z3_Earth_07 Z3_Earth_07_bookofthedead_page
+    {kPage, kIconPage, 6, 45, -1, 69, 3, 50, 414, 1554.3f, 4972.2f, -384.8f},  // Z3_Earth_14 Z3_Earth_14_bookofthedead_page_01
+    {kPage, kIconPage, 6, 46, 2, 39, 1, 672, 410, 22339.4f, 45195.8f, 1036.5f},  // Z3_LD_Rm10 Z3_LD_Rm10_bookofthedead_page_01
+    {kPage, kIconPage, 6, 46, 2, 41, 0, 726, 611, 24900.7f, 53726.4f, 714.3f},  // Z3_LD_Rm12 Z3_LD_Rm12_bookofthedead_page
+    {kPage, kIconPage, 7, 47, 2, 74, 1, 151, 204, 511.6f, -9619.6f, 3479.4f},  // Z4_LD_00 Z4_LD_00_bookofthedead_page
+    {kPage, kIconPage, 7, 47, 2, 58, 1, 20, 203, 4604.2f, -847.8f, 3741.8f},  // Z4_LD_04 Z4_LD_04_bookofthedead_page
+    {kPage, kIconPage, 7, 47, -1, 59, 1, 182, 305, 1453.4f, 3776.5f, 2708.5f},  // Z4_LD_05 Z4_LD_05_bookofthedead_page
+    {kPage, kIconPage, 7, 47, 1, 60, 1, 283, 105, -2915.8f, 2681.8f, 2944.0f},  // Z4_LD_06 Z4_LD_06_bookofthedead_page
+    {kPage, kIconPage, 7, 48, 1, 77, 1, 160, 607, 1921.8f, 3198.1f, 7298.0f},  // Z4_LD_07Pst Z4_LD_07Pst_bookofthedead_page
+    {kRelic, kIconRelicMedium, 5, 18, -1, 392, 1, 117, 200, 26729.3f, -11686.3f, -1909.0f},  // Z2_OS_08_02 Z2_OS_08_02_ostegoth_relic_rare
+    {kRelic, kIconRelicMedium, 5, 21, 1, 269, 2, 220, 102, 11392.0f, 5902.0f, -3055.0f},  // Z2_LD_Rm02 Z2_LD_Rm02_Ostegoth_Relic_Rare
+    {kRelic, kIconRelicSmall, 5, 21, 2, 274, 1, 590, 207, 6729.2f, 4004.3f, -2106.2f},  // Z2_LD_Rm06 Z2_LD_Rm06_Ostegoth_Relic_Scarce
+    {kRelic, kIconRelicMedium, 5, 22, -4, 242, 4, 167, 601, -27668.8f, 16908.3f, 2313.0f},  // Z2_MD1_Dock Z2_MD1_Dock_Ostegoth_Relic_Rare
+    {kRelic, kIconRelicMedium, 5, 22, 2, 153, 1, 719, 203, -23765.8f, 33524.6f, 4613.4f},  // Z2_MD1_Rm03 Z2_MD1_Rm03_Ostegoth_Relic_Rare
+    {kRelic, kIconRelicSmall, 5, 22, 2, 377, 1, 20, 109, -32741.3f, 30491.5f, 3397.7f},  // Z2_MD1_Rm16 Z2_MD1_RM16_Ostegoth_Relic_Scarce
+    {kRelic, kIconRelicSmall, 5, 23, 3, 183, 1, 23, 306, 3755.6f, -9986.7f, -6206.3f},  // Z2_MD2_Rm07 Z2_MD2_Rm07_Ostegoth_Relic_Scarce
+    {kRelic, kIconRelicLarge, 5, 24, 2, 208, 1, 78, 212, 7986.5f, -27014.7f, -2525.8f},  // Z2_MD3_Rm06 Z2_MD3_Rm06_Ostegoth_Relic_Extremely_Rare
+    {kRelic, kIconRelicSmall, 5, 24, 2, 214, 1, 175, 309, 15636.4f, -25507.0f, -2240.2f},  // Z2_MD3_Rm09 Z2_MD3_RM09_Ostegoth_Relic_Scarce
+    {kRelic, kIconRelicSmall, 5, 36, 1, 408, 1, 83, 101, -2693.8f, 16415.3f, 78.5f},  // Z2_Crypt_02 Z2_Crypt_02_Ostegoth_Relic_Scarce
+    {kRelic, kIconRelicSmall, 5, 36, 1, 194, 1, 158, 101, -6018.5f, 30408.9f, 2266.7f},  // Z2_OS_01 Z2_OS_01_Ostegoth_Relic_Scarce
+    {kRelic, kIconRelicMedium, 5, 36, 1, 199, 1, 244, 106, 19403.1f, -22347.3f, -1973.8f},  // Z2_OS_06 Z2_OS_06_Ostegoth_Relic_Rare
+    {kRelic, kIconRelicSmall, 5, 36, 1, 199, 1, 252, 106, 7070.6f, -5055.3f, -2649.0f},  // Z2_OS_06 Z2_OS_06_Ostegoth_Relic_Scarce
+    {kRelic, kIconRelicSmall, 5, 36, 1, 391, 1, 47, 109, 26562.7f, -18574.0f, -2684.2f},  // Z2_OS_08_04 Z2_OS_08_04_Ostegoth_Relic_Scarce
+    {kRelic, kIconRelicSmall, 5, 36, 1, 390, 1, 63, 103, 595.4f, -649.9f, -699.8f},  // Z2_OS_RN04b Z2_OS_RN04B_Ostegoth_Relic_Scarce
+    {kRelic, kIconRelicLarge, 5, 36, 1, 365, 1, 19, 105, -15504.0f, -7488.0f, 2880.0f},  // Z2_OS_RN05c Z2_OS_RN05C_Ostegoth_Relic_Extremely_Rare
+    {kRelic, kIconRelicSmall, 5, 42, 1, 176, 1, 99, 102, -26106.6f, 10271.9f, 5844.9f},  // Z2_Town_Int Z2_Twn_Trv_Ostegoth_Relic_Scarce
+    {kRelic, kIconRelicSmall, 6, 43, 1, 46, 3, 305, 100, 2397.8f, -42334.8f, -738.4f},  // Z3_AO_01 Z3_AO_01_ostegoth_relic_scarce
+    {kRelic, kIconRelicMedium, 6, 43, 1, 81, 5, 372, 100, 9840.6f, -35444.1f, -911.6f},  // Z3_AO_05 Z3_AO_05_Ostegoth_Relic_Rare
+    {kRelic, kIconRelicMedium, 6, 45, -1, 27, 1, 116, 205, -4259.9f, -3520.0f, -172.1f},  // Z3_Earth_05 Z3_Earth_05_Ostegoth_Relic_Rare
+    {kRelic, kIconRelicMedium, 6, 45, -1, 68, 3, 73, 413, 2006.8f, 5809.9f, -768.0f},  // Z3_Earth_13 Z3_Earth_13_Ostegoth_Relic_Rare
+    {kRelic, kIconRelicSmall, 6, 45, 2, 77, 1, 41, 710, -5702.4f, -232.5f, 283.5f},  // Z3_Earth_15 Z3_Earth_15_Ostegoth_Scarce
+    {kRelic, kIconRelicMedium, 6, 46, 3, 66, 1, 528, 506, 33731.7f, 49244.2f, 1731.1f},  // Z3_LD_Rm06 Z3_LD_Rm06_Ostegoth_Relic_Rare
+    {kRelic, kIconRelicSmall, 6, 46, 3, 39, 1, 657, 510, 22180.4f, 48339.4f, 1805.7f},  // Z3_LD_Rm10 Z3_LD_Rm10_Ostegoth_Relic_Scarce
+    {kRelic, kIconRelicMedium, 6, 46, 1, 39, 1, 773, 310, 22482.4f, 47191.5f, 1029.2f},  // Z3_LD_Rm10 Z3_LD_Rm10_Ostegoth_Relic_Rare
+    {kRelic, kIconRelicLarge, 6, 46, 2, 41, 0, 595, 611, 28021.5f, 52407.7f, 892.7f},  // Z3_LD_Rm12 Z3_LD_12_Ostegoth_ExRare
+    {kRelic, kIconRelicSmall, 6, 46, 1, 42, 0, 41, 104, 27151.6f, 47137.4f, 612.0f},  // Z3_LD_Rm13 item_z2_sq3_ostegoth_relic_scarce_02
+    {kRelic, kIconRelicLarge, 7, 47, 2, 74, 1, 169, 204, 1193.9f, -10101.9f, 3458.8f},  // Z4_LD_00 Z4_LD_Rm00_Ostegoth_Relic_Extremely_Rare
+    {kRelic, kIconRelicLarge, 7, 47, 2, 89, 1, 28, 203, 3348.8f, -7598.9f, 2898.9f},  // Z4_LD_DT Z4_LD_Rm01_ostegoth_relic_extremely_rare
+    {kRelic, kIconRelicSmall, 7, 48, 1, 75, 3, 243, 506, -2931.0f, 2708.6f, 7040.0f},  // Z4_LD_06Pst Z4_LD_06Pst_ostegoth_relic_scarce
+    {kStonebite, kIconStoneBlue, 3, 6, 2, 273, 1, 114, 201, 17747.4f, -80.6f, 13215.9f},  // Z1_OS_06_01 Z1_OS_06_01_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 3, 7, 1, 283, 1, 65, 110, 33608.2f, 11706.0f, 12756.8f},  // Z1_OS_08_05 Z1_OS_08_05_BlkRootStone_Blue
+    {kStonebite, kIconStoneGold, 3, 8, 2, 254, 1, 74, 204, 5403.6f, -38465.9f, 14020.2f},  // Z1_LD_TnTw Z1_LD_TnTw_BlkRootStone_Gold
+    {kStonebite, kIconStoneBlue, 3, 10, 1, 128, 3, 230, 100, -7487.5f, -27722.8f, 14484.6f},  // Z1_MD2_Rm02 Z1_MD2_RM02_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 3, 11, -1, 64, 1, 408, 118, 21178.8f, 15424.0f, 14095.3f},  // Z1_MD3_Rm04 Z1_MD3_Rm04_BlckRootStone_blue
+    {kStonebite, kIconStoneRed, 3, 11, 1, 117, 1, 192, 107, 10000.2f, 18213.6f, 16065.0f},  // Z1_MD3_Rm15 Z1_MD3_RM15_BlkRootStone_Red
+    {kStonebite, kIconStoneBlue, 3, 12, 1, 72, 1, 110, 101, 24489.8f, 5297.6f, 13693.1f},  // Z1_OS_01 Z1_OS_01_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 3, 12, 1, 103, 1, 100, 102, 29697.9f, -18912.5f, 14452.8f},  // Z1_OS_02 Z1_OS_02_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 3, 12, 1, 105, 1, 211, 112, 8626.9f, 6227.4f, 13809.1f},  // Z1_OS_03 Z1_OS_03_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 3, 12, 1, 119, 19, 5, 105, -24311.2f, -7206.2f, 14836.1f},  // Z1_OS_05 Z1_OS_05_BlkRootStone_Blue
+    {kStonebite, kIconStoneRed, 3, 12, 1, 264, 0, 1021, 101, 17949.2f, 8051.4f, 11922.3f},  // Z1_OS_06_BN Z1_OS_06_BN_BlkRootStone_Red
+    {kStonebite, kIconStoneBlue, 3, 12, 1, 214, 1, 40, 113, -4501.4f, -15122.3f, 15487.9f},  // Z1_OS_13 Z1_OS_13_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 3, 12, 1, 230, 5, 7, 101, 20720.0f, 2633.6f, 13926.4f},  // Z1_OS_RN01A Z1_OS_RN01A_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 3, 12, 1, 271, 1, 2, 104, -17230.6f, 3033.1f, 13301.0f},  // Z1_OS_RN04B Z1_OS_RN04B_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 3, 12, 1, 233, 2, 7, 107, 32685.0f, -3889.7f, 14145.5f},  // Z1_OS_RN07A Z1_OS_RN07A_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 3, 12, 1, 269, 2, 2, 107, 39110.9f, -8710.0f, 14225.0f},  // Z1_OS_RN07B Z1_OS_RN07B_BlkRootStone_Blue
+    {kStonebite, kIconStoneRed, 3, 12, 1, 231, 2, 179, 102, 25194.1f, -16174.1f, 13741.1f},  // Z1_OS_RN_02 Z1_OS_RN_02_BlkRootStone_Red
+    {kStonebite, kIconStoneBlue, 3, 12, 1, 231, 2, 181, 110, 22547.3f, -21917.4f, 15170.4f},  // Z1_OS_RN_02 Z1_OS_RN_02_BlkRootStone_Blue
+    {kStonebite, kIconStoneGold, 3, 12, 1, 255, 1, 47, 105, -15210.2f, -19815.1f, 13855.0f},  // Z1_OS_RN_5B Z1_OS_RN_5B_BlkRootStone_Gold
+    {kStonebite, kIconStoneRed, 3, 12, 1, 256, 1, 23, 113, -4468.3f, -10743.2f, 14831.0f},  // Z1_OS_RN_5C Z1_OS_RN_5C_BlkRootStone_Red
+    {kStonebite, kIconStoneRed, 3, 15, 1, 246, 1, 27, 100, 27015.9f, -23123.2f, 14492.5f},  // Z1_SD2_Ent Z1_SD2_Ent_BlkRootStone_Red
+    {kStonebite, kIconStoneBlue, 3, 16, 1, 108, 4, 101, 104, 3200.8f, -23765.0f, 14434.9f},  // Z1_Twn_Rm04 Z1_Twn_Rm04_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 5, 19, 2, 332, 0, 158, 203, -21695.2f, 39927.4f, -7010.4f},  // Z2_Cat_Rm04 Z2_Cat_Rm04_blckrootstone_Blue
+    {kStonebite, kIconStoneRed, 5, 20, -4, 361, 1, 118, 502, -6335.9f, 18946.2f, 132.4f},  // Z2_Crypt_08 Z2_Crypt_08_BlkRootStone_Red
+    {kStonebite, kIconStoneGold, 5, 21, 1, 285, 1, 72, 1006, 16492.3f, 6451.7f, 1019.7f},  // Z2_LD_Rm08 Z2_LD_RM11_BlkRootStone_Gold
+    {kStonebite, kIconStoneRed, 5, 21, 2, 343, 1, 58, 207, 7619.9f, 3742.9f, -1895.5f},  // Z2_LD_Tn04 Z2_LD_TN04_BlkRootStone_Red
+    {kStonebite, kIconStoneBlue, 5, 22, 2, 202, 1, 205, 500, -25934.2f, 23383.7f, 4734.8f},  // Z2_MD1_Rm00 Z2_MD1_Rm00_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 5, 22, -2, 157, 1, 33, 311, -25453.9f, 30514.6f, 3300.5f},  // Z2_MD1_Rm07 Z2_MD1_RM07_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 5, 22, -2, 253, 4, 58, 312, -28397.3f, 35050.2f, 2854.5f},  // Z2_MD1_Rm12 Z2_MD1_RM12_BlkRootStone_Blue
+    {kStonebite, kIconStoneRed, 5, 22, -2, 254, 2, 55, 313, -25305.1f, 32203.8f, 3055.7f},  // Z2_MD1_Rm13 Z2_MD1_RM13_BlkRootStone_Red
+    {kStonebite, kIconStoneBlue, 5, 23, 4, 179, 1, 543, 102, 7532.0f, -7439.9f, -5218.3f},  // Z2_MD2_Rm03 Z2_MD2_RM03_BlkRootStone_Blue
+    {kStonebite, kIconStoneRed, 5, 23, 4, 181, 1, 523, 104, 9972.9f, -7044.8f, -5723.8f},  // Z2_MD2_Rm05 Z2_MD2_RM05_BlkRootStone_Red
+    {kStonebite, kIconStoneRed, 5, 24, 2, 204, 1, 191, 302, 11276.0f, -26119.2f, -1995.4f},  // Z2_MD3_Rm02 Z2_MD3_RM02_BlkRootStone_Red
+    {kStonebite, kIconStoneBlue, 5, 24, 4, 212, 1, 123, 311, 11382.2f, -34518.9f, 36.4f},  // Z2_MD3_Rm11 Z2_MD3_RM11_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 5, 25, 1, 318, 3, 17, 102, 27895.7f, -37147.1f, -22633.0f},  // Z2_MD5_Rm17 Z2_MD5_RM17_BlkRootStone_Blue
+    {kStonebite, kIconStoneRed, 5, 36, 1, 199, 1, 53, 106, 1594.1f, -13651.4f, 469.6f},  // Z2_OS_06 Z2_OS_06_BlkRootStone_Red
+    {kStonebite, kIconStoneBlue, 5, 36, 1, 391, 1, 129, 109, 27583.6f, -15234.0f, -2084.1f},  // Z2_OS_08_04 Z2_OS_08_04_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 5, 36, 1, 219, 2, 99, 105, -19543.4f, -6865.2f, 3541.7f},  // Z2_OS_Cave Z2_OS_Cave_BlkRootStone_Blue
+    {kStonebite, kIconStoneGold, 5, 36, 1, 301, 1, 351, 102, -8827.8f, 27236.5f, 1683.6f},  // Z2_OS_RN02a Z3_OS_RN02A_BlkRootStone_Gold
+    {kStonebite, kIconStoneGold, 5, 36, 1, 389, 1, 23, 102, -5997.6f, 8987.6f, 2148.1f},  // Z2_OS_RN03c Z2_OS_RN03C_BlkRootStone_Gold
+    {kStonebite, kIconStoneRed, 5, 36, 1, 390, 1, 61, 103, 1316.0f, -1464.4f, 216.5f},  // Z2_OS_RN04b Z2_OS_RN04B_BlkRootStone_Red
+    {kStonebite, kIconStoneRed, 5, 36, 1, 304, 1, 116, 105, -18044.0f, 5119.6f, -217.7f},  // Z2_OS_RN05a Z2_OS_RN05A_BlkRootStone_Red
+    {kStonebite, kIconStoneRed, 5, 36, 1, 367, 1, 58, 106, 5605.7f, -3135.8f, -1444.4f},  // Z2_OS_RN06c Z2_OS_Rn06C_Blackroot_Stone_Red
+    {kStonebite, kIconStoneRed, 5, 36, 1, 368, 1, 103, 106, 19480.2f, -20383.9f, -649.8f},  // Z2_OS_RN06d Z2_OS_RN06D_BlkRootStone_Red
+    {kStonebite, kIconStoneBlue, 5, 40, 2, 305, 1, 581, 206, -1790.7f, -13409.1f, 559.0f},  // Z2_OS_RN06a Z2_OS_RN06a_BlkRootStone_Blue
+    {kStonebite, kIconStoneGold, 5, 42, -1, 216, 1, 33, 105, -25766.8f, 13787.6f, 5360.0f},  // Z2_Town_Hld Z2_Twn_Trv_BlkRootStone_Gold
+    {kStonebite, kIconStoneBlue, 6, 43, 1, 80, 2, 20, 1001, -9722.2f, -33540.3f, 206.9f},  // Z3_AO_04 Z3_AO_01_BlkRootStone_Blue_01
+    {kStonebite, kIconStoneRed, 6, 43, 1, 81, 5, 50, 100, 6684.5f, -33258.1f, 3585.4f},  // Z3_AO_05 Z3_AO_01_BlkRootStone_Red
+    {kStonebite, kIconStoneBlue, 6, 43, 1, 81, 5, 51, 100, 4010.6f, -30560.0f, -345.0f},  // Z3_AO_05 Z3_AO_01_BlkRootStone_Blue_03
+    {kStonebite, kIconStoneBlue, 6, 43, 1, 81, 5, 52, 100, 3365.3f, -33361.0f, -243.1f},  // Z3_AO_05 Z3_AO_01_BlkRootStone_Blue_04
+    {kStonebite, kIconStoneBlue, 6, 45, 1, 4, 1, 81, 103, -1248.3f, 2662.5f, 197.2f},  // Z3_Earth_03 Z3_Earth_03_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 6, 45, 1, 27, 1, 53, 105, -2493.4f, -3190.2f, 44.2f},  // Z3_Earth_05 Z3_Earth_05_BlkRootStone_Blue
+    {kStonebite, kIconStoneGold, 6, 45, 1, 29, 3, 117, 107, -7412.0f, -7488.5f, 2.5f},  // Z3_Earth_07 Z3_Earth_07_BlkRootStone_Gold
+    {kStonebite, kIconStoneRed, 6, 45, 1, 50, 2, 17, 108, -6028.5f, -14679.3f, -233.9f},  // Z3_Earth_08 Z3_Earth_08_BlkRootStone_Red
+    {kStonebite, kIconStoneBlue, 6, 45, 1, 52, 2, 12, 210, -10314.8f, 26.2f, -769.9f},  // Z3_Earth_10 Z3_Earth_10_BlkRootStone_Blue
+    {kStonebite, kIconStoneBlue, 6, 45, -1, 68, 0, 3633, 413, 2721.4f, 3862.0f, -477.4f},  // Z3_Earth_13 Z3_Earth_13_BlkRootStone_Blue
+    {kStonebite, kIconStoneRed, 6, 45, 2, 77, 1, 12, 710, -4660.7f, 635.0f, 342.9f},  // Z3_Earth_15 Z3_Earth_15_BlkRootStone_Red
+    {kStonebite, kIconStoneRed, 6, 46, 3, 33, 1, 129, 504, 27382.8f, 45982.1f, 2623.8f},  // Z3_LD_Rm04 Z3_LD_Rm04_BlkRootStone_Red
+    {kStonebite, kIconStoneBlue, 6, 46, 1, 66, 1, 408, 106, 34567.4f, 44934.9f, 1179.6f},  // Z3_LD_Rm06 Z3_LD_RM06_BlkRootStone_Blu
+    {kStonebite, kIconStoneBlue, 6, 46, 1, 36, 1, 37, 107, 30852.7f, 42493.7f, 1504.1f},  // Z3_LD_Rm07 Z3_LD_Rm07_BlkRootStone_Blue
+    {kStonebite, kIconStoneGold, 6, 46, 3, 39, 1, 518, 510, 21885.5f, 46191.9f, 2300.8f},  // Z3_LD_Rm10 Z3_LD_Rm10_BlkRootStone_Gold
+    {kStonebite, kIconStoneRed, 6, 46, 2, 41, 0, 547, 612, 25403.5f, 49737.6f, 1197.9f},  // Z3_LD_Rm12 Z3_LD_Rm12_BlkRootStone_Red
+    {kStonebite, kIconStoneGold, 6, 46, 3, 42, 0, 34, 913, 27033.3f, 47348.6f, 1681.8f},  // Z3_LD_Rm13 Z3_LD_RM13_BlkRootStone_Gold
+    {kStonebite, kIconStoneRed, 7, 47, 1, 70, 1, 53, 105, -0.4f, 3844.3f, 7848.2f},  // Z4_LD_05Pst Z4_LD_05_Pst_BlkRootStone_Red
+    {kStonebite, kIconStoneRed, 7, 47, 1, 60, 1, 216, 105, -3144.4f, 2602.7f, 3264.3f},  // Z4_LD_06 Z4_LD_Rm06_BlkRootStone_Red
+    {kStonebite, kIconStoneRed, 7, 47, 1, 75, 3, 207, 105, -3910.1f, 340.4f, 7364.4f},  // Z4_LD_06Pst Z4_LD_06_pst_BlkRootStone_Red
+    {kStonebite, kIconStoneGold, 7, 47, 1, 77, 1, 92, 105, 3581.5f, 2226.7f, 8284.5f},  // Z4_LD_07Pst Z4_LD_Rm07Pst_BlkRootStone_Gold
+    {kStonebite, kIconStoneRed, 7, 47, 2, 89, 1, 25, 203, 3859.5f, -7513.0f, 3497.1f},  // Z4_LD_DT Z4_LD_01_BlkRootStone_Red
+    {kStonebite, kIconStoneRed, 7, 47, 2, 89, 1, 26, 203, 2750.4f, -7583.8f, 3267.1f},  // Z4_LD_DT Z4_LD_01_BlkRootStone_Red_2
+    {kGnome, kIconGnome, 3, 6, 2, 287, 1, 178, 305, 17538.8f, 8026.7f, 14195.8f},  // Z1_OS_06_06 Z1_OS_06_06_Gnome
+    {kGnome, kIconGnome, 5, 21, 4, 281, 1, 341, 411, 11391.8f, 8561.1f, 1330.0f},  // Z2_LD_Rm11 Z2_LD_Rm11_MyGnomie
+    {kGnome, kIconGnome, 6, 46, 2, 39, 1, 793, 410, 24094.0f, 48700.9f, 1084.0f},  // Z3_LD_Rm10 Z3_LD_Rm10_Gnome
+    {kGnome, kIconGnome, 7, 47, 1, 59, 1, 275, 106, -2112.0f, 2428.0f, 3078.0f},  // Z4_LD_05 gbl_statue_gn
+    {kChest, kIconChest, 0, 0, 1, 39, 2, 55, 100, 50364.1f, -12474.3f, -3075.7f},  // Cave_Rm01 DLC1_Cave_Rm01_Chest_Medium
+    {kChest, kIconChest, 0, 0, 1, 43, 3, 56, 105, 56715.9f, -14431.9f, -2525.3f},  // Cave_Rm05 DLC1_Cave_Rm05_Chest_Large
+    {kChest, kIconChest, 0, 0, 1, 43, 3, 60, 105, 57420.0f, -14534.0f, -2500.1f},  // Cave_Rm05 DLC1_Cave_Rm05_Chest_Consumable
+    {kChest, kIconChest, 0, 0, 1, 45, 3, 69, 107, 53356.4f, -19889.3f, -3105.0f},  // Cave_Rm07 DLC1_Cave_Rm07_Chest
+    {kChest, kIconChest, 0, 1, 1, 14, 1, 6, 101, 45984.0f, -17280.0f, -3136.0f},  // Crypt_Rm01 Crypt_Rm01_Chest_Key
+    {kChest, kIconChest, 0, 1, 2, 16, 1, 137, 203, 45890.3f, -20414.4f, -3141.1f},  // Crypt_Rm03 Crypt_Rm03_Chest_Consumble
+    {kChest, kIconChest, 0, 1, 3, 46, 2, 32, 212, 43200.0f, -20224.0f, -2240.0f},  // Crypt_Rm12 Crypt_Rm12_Chest_Large_01
+    {kChest, kIconChest, 0, 1, 1, 46, 2, 43, 112, 40989.4f, -19650.6f, -3099.5f},  // Crypt_Rm12 Crypt_Rm12_Rare_Chest
+    {kChest, kIconChest, 0, 1, 3, 46, 2, 58, 212, 42811.9f, -18203.2f, -2243.7f},  // Crypt_Rm12 Crypt_Rm12_Chest_Consumable
+    {kChest, kIconChest, 0, 2, 2, 33, 1, 28, 206, 50620.1f, -7469.3f, -2431.1f},  // Spire_Rm06 Spire_Rm06_Chest_Consumables
+    {kChest, kIconChest, 0, 2, 2, 37, 1, 28, 210, 48064.0f, -1392.0f, -2176.0f},  // Spire_Rm10 Spire_KeyChest_01
+    {kChest, kIconChest, 0, 2, 2, 37, 1, 43, 210, 46752.0f, -2417.0f, -2306.0f},  // Spire_Rm10 DLC_Spire_Rm10_Chest_Consumable
+    {kChest, kIconChest, 1, 3, 1, 10, 5, 9, 1000, -8285.3f, -4220.8f, 0.5f},  // DLC2_Ext_02 DLC2_Ext_02_Chest_Consumable
+    {kChest, kIconChest, 1, 3, 2, 1, 2, 50, 201, 4992.0f, -4608.0f, 393.0f},  // DLC2_Rm01 DLC2_Rm01_Chest_Loot_Medium
+    {kChest, kIconChest, 1, 3, 1, 11, 5, 111, 105, 3059.4f, -9991.8f, 125.5f},  // DLC2_Rm05 DLC2_Rm05_Chest_Normal_Loot_Medium
+    {kChest, kIconChest, 1, 3, -1, 11, 5, 121, 1005, 5888.0f, -9984.0f, -420.0f},  // DLC2_Rm05 DLC2_Rm05_Chest_Rare
+    {kChest, kIconChest, 1, 3, 1, 12, 6, 78, 106, 7217.3f, -11025.1f, -278.2f},  // DLC2_Rm06 DLC2_Rm06_Chest_Loot_Medium
+    {kChest, kIconChest, 1, 3, 1, 13, 5, 5, 107, 3515.4f, -11521.4f, -0.6f},  // DLC2_Rm07 DLC2_Rm07_Key_Chest
+    {kChest, kIconChest, 1, 3, 1, 13, 5, 14, 1007, 4759.7f, -11646.3f, 251.0f},  // DLC2_Rm07 DLC2_Rm07_Chest_Loot_Large_01
+    {kChest, kIconChest, 1, 3, 2, 14, 5, 68, 208, 996.0f, -3008.0f, 243.0f},  // DLC2_Rm08 DLC2_Rm08_Chest_Rare
+    {kChest, kIconChest, 1, 3, 1, 19, 5, 47, 112, 7872.0f, 1344.0f, 256.0f},  // DLC2_Rm12 DLC2_Rm12_Chest_Loot_Small
+    {kChest, kIconChest, 1, 3, 1, 19, 5, 49, 112, 9408.0f, 1344.0f, 256.0f},  // DLC2_Rm12 DLC2_Rm12_Chest_Large
+    {kChest, kIconChest, 1, 3, 1, 19, 5, 60, 112, 8645.6f, 2116.6f, 254.4f},  // DLC2_Rm12 DLC2_Rm12_Chest_Loot_Large
+    {kChest, kIconChest, 1, 3, 2, 28, 1, 65, 214, -6102.0f, -12470.0f, 254.0f},  // DLC2_Rm14 DLC2_Rm14_Chest_Normal_Loot_Large_02
+    {kChest, kIconChest, 1, 3, 2, 28, 1, 66, 214, -5430.0f, -11191.0f, 254.0f},  // DLC2_Rm14 DLC2_Rm14_Chest_Normal_Loot_Large_01
+    {kChest, kIconChest, 1, 3, 1, 28, 1, 137, 114, -5752.3f, -11965.7f, -244.1f},  // DLC2_Rm14 DLC2_Rm14_Chest_Rare
+    {kChest, kIconChest, 1, 4, 1, 26, 2, 43, 103, 15108.0f, 9459.1f, 0.5f},  // DLC2_SD_R04 DLC2_SD_R04_Chest_Deathtomb_Large
+    {kChest, kIconChest, 1, 4, 1, 29, 1, 132, 103, 10176.0f, 6208.0f, 133.0f},  // DLC2_SD_R05 DLC2_SD_Rm05_Key_Chest_01
+    {kChest, kIconChest, 1, 4, 1, 29, 1, 164, 103, 13246.0f, 6208.0f, 140.0f},  // DLC2_SD_R05 DLC2_SD_Rm05_Chest_Loot_Small
+    {kChest, kIconChest, 1, 4, 3, 29, 1, 166, 300, 11806.2f, 6207.1f, 411.3f},  // DLC2_SD_R05 DLC2_SD_Rm05_chest_normal_01
+    {kChest, kIconChest, 2, 5, 1, 5, 1, 6, 102, -512.0f, 80.0f, -128.0f},  // DLC3_Rm02 chest_normal_loot_medium
+    {kChest, kIconChest, 2, 5, 1, 5, 1, 42, 102, 1792.0f, 208.0f, -128.0f},  // DLC3_Rm02 DLC3_Rm02_Chest_Consumables
+    {kChest, kIconChest, 2, 5, 1, 6, 1, 6, 103, 512.0f, 878.0f, -384.0f},  // DLC3_Rm03 chest_normal_loot_medium_02
+    {kChest, kIconChest, 2, 5, 2, 7, 2, 45, 204, -2419.4f, 1407.0f, 128.0f},  // DLC3_Rm04 DLC3_Rm04_Rare_Chest
+    {kChest, kIconChest, 2, 5, 2, 7, 2, 53, 204, -3403.5f, 1411.5f, 128.0f},  // DLC3_Rm04 DLC3_Rm04_chest_normal_01
+    {kChest, kIconChest, 2, 5, 1, 8, 2, 3, 105, 1792.0f, 3584.0f, -512.0f},  // DLC3_Rm05 chest_key
+    {kChest, kIconChest, 2, 5, 1, 8, 2, 125, 105, 256.0f, 4608.0f, -512.0f},  // DLC3_Rm05 DLC3_Rm05_chest_normal_01
+    {kChest, kIconChest, 2, 5, 1, 8, 2, 150, 105, 921.9f, 6400.3f, -512.0f},  // DLC3_Rm05 DLC3_Rm05_chest_normal_loot_large_01
+    {kChest, kIconChest, 2, 5, 1, 22, 1, 1, 1005, -384.0f, 8512.0f, -896.0f},  // DLC3_Rm05a DLC3_Rm05a_chest_normal_loot_medium_01
+    {kChest, kIconChest, 2, 5, -2, 13, 2, 35, 110, -16320.0f, 2944.0f, -1214.0f},  // DLC3_Rm10 DLC3_Rm10_Chest_Rare
+    {kChest, kIconChest, 2, 5, -2, 14, 2, 25, 111, -19808.0f, 3072.0f, -1216.0f},  // DLC3_Rm11 chest_normal_loot_medium_03
+    {kChest, kIconChest, 2, 5, -2, 24, 4, 234, 112, -14828.3f, -3540.8f, -1472.0f},  // DLC3_Rm12a DLC3_Rm12a_Chest_Consumables_01
+    {kChest, kIconChest, 2, 5, -2, 24, 4, 236, 11112, -16241.3f, -2882.7f, -1472.5f},  // DLC3_Rm12a DLC3_Rm12a_Chest_Consumables_02
+    {kChest, kIconChest, 2, 5, -1, 16, 1, 29, 113, -19424.0f, 3968.0f, -960.0f},  // DLC3_Rm13 DLC3_Rm14_Chest_Consumables
+    {kChest, kIconChest, 2, 5, -1, 17, 1, 29, 114, -19695.0f, 5747.3f, -1067.9f},  // DLC3_Rm14 DLC3_Rm14_Chest_Rare
+    {kChest, kIconChest, 2, 5, -2, 18, 1, 28, 1115, -20540.0f, 4930.0f, -1602.0f},  // DLC3_Rm15 DLC3_Rm15_Rare_Chest
+    {kChest, kIconChest, 3, 6, -1, 273, 1, 83, 601, 18525.1f, 2663.4f, 12516.2f},  // Z1_OS_06_01 Z1_OS_06_01_LootChest_01
+    {kChest, kIconChest, 3, 6, -1, 273, 1, 85, 601, 17467.1f, 3422.4f, 12515.1f},  // Z1_OS_06_01 Z1_OS_06_01_LootChest_02
+    {kChest, kIconChest, 3, 6, -1, 273, 1, 89, 601, 16704.0f, 2304.0f, 12672.0f},  // Z1_OS_06_01 Z1_OS_06_01_LootChest_04
+    {kChest, kIconChest, 3, 6, 2, 273, 1, 91, 201, 18131.0f, 1971.0f, 13209.0f},  // Z1_OS_06_01 Z1_OS_06_01_LootChest_05
+    {kChest, kIconChest, 3, 6, 2, 273, 1, 209, 201, 17409.4f, 1708.9f, 13247.5f},  // Z1_OS_06_01 Z1_OS_06_01_LootChest_Big_01
+    {kChest, kIconChest, 3, 6, 3, 274, 1, 15, 302, 16257.5f, 2719.4f, 13568.8f},  // Z1_OS_06_02 Z1_OS_06_02_Chest_Loot_Large_01
+    {kChest, kIconChest, 3, 6, 4, 276, 1, 25, 404, 16816.0f, 4096.0f, 13952.0f},  // Z1_OS_06_04 Z1_OS_06_04_LootChest
+    {kChest, kIconChest, 3, 6, 3, 276, 1, 32, 304, 16736.0f, 3392.0f, 13568.0f},  // Z1_OS_06_04 Z1_OS_06_04_KeyChest
+    {kChest, kIconChest, 3, 6, 2, 287, 1, 167, 305, 17536.5f, 8694.9f, 14640.0f},  // Z1_OS_06_06 Z1_OS_06_06_Chest_Rare
+    {kChest, kIconChest, 3, 6, 2, 287, 1, 169, 305, 17248.0f, 9472.0f, 14592.0f},  // Z1_OS_06_06 Z1_OS_06_06_Chest_Med_01
+    {kChest, kIconChest, 3, 6, 2, 287, 1, 170, 305, 17499.6f, 10486.8f, 14698.1f},  // Z1_OS_06_06 Z1_OS_06_06_Chest_Med_02
+    {kChest, kIconChest, 3, 6, -3, 264, 0, 1034, 506, 17652.1f, 7030.5f, 11443.0f},  // Z1_OS_06_BN Z1_OS_06_BN_LootChest_01
+    {kChest, kIconChest, 3, 7, 1, 279, 1, 31, 101, 28047.0f, 7872.0f, 13388.0f},  // Z1_OS_08_01 Z1_OS_08_01_Chest_Loot_Large
+    {kChest, kIconChest, 3, 7, 2, 281, 1, 17, 204, 30085.6f, 11904.0f, 13559.1f},  // Z1_OS_08_03 Z1_OS_POI_06_Chest_Nrml_Loot_Large_02
+    {kChest, kIconChest, 3, 7, 1, 281, 1, 151, 104, 32960.0f, 10320.0f, 12832.0f},  // Z1_OS_08_03 Z1_OS_08_03_LootChest_01
+    {kChest, kIconChest, 3, 7, 2, 281, 1, 165, 204, 29563.8f, 11456.8f, 13532.3f},  // Z1_OS_08_03 Z1_OS_POI_06_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 7, 1, 283, 1, 78, 110, 33674.0f, 10993.1f, 12833.2f},  // Z1_OS_08_05 Z1_OS_POI_06_Chest_Nrml_Loot_Large_01
+    {kChest, kIconChest, 3, 7, 1, 283, 1, 176, 110, 35169.1f, 11075.4f, 12960.0f},  // Z1_OS_08_05 Z1_OS_POI_05_Chest_Nrml_Loot_Large_02
+    {kChest, kIconChest, 3, 7, 1, 268, 0, 3373, 100, 29632.0f, 7568.0f, 13120.0f},  // Z1_OS_RN01C Z1_OS_RN01C_Chest_01
+    {kChest, kIconChest, 3, 8, 1, 141, 1, 879, 102, 6532.5f, -42377.2f, 13565.8f},  // Z1_LD_Rm02 Z1_LD_Rm02_Chest_Nrml_Loot_Medium
+    {kChest, kIconChest, 3, 8, 1, 141, 1, 881, 102, 10175.3f, -43179.7f, 13722.0f},  // Z1_LD_Rm02 Z1_LD_Rm02_Chest_Nrml_Loot_Small
+    {kChest, kIconChest, 3, 8, -1, 289, 5, 1, 202, 6813.7f, -39900.3f, 13441.0f},  // Z1_LD_Rm02a Z1_LD_Rm02_Chest_Nrml_Loot_Medium
+    {kChest, kIconChest, 3, 8, 1, 142, 1, 139, 103, -1408.4f, -43075.2f, 13948.6f},  // Z1_LD_Rm03 Z1_LD_Rm03_KeyChst_01
+    {kChest, kIconChest, 3, 8, 1, 142, 1, 146, 103, -816.3f, -41840.5f, 13439.8f},  // Z1_LD_Rm03 Z1_LD_Rm03_Chest_Nrml_Loot_Medium
+    {kChest, kIconChest, 3, 8, 2, 143, 1, 295, 204, 6037.3f, -38706.6f, 13874.0f},  // Z1_LD_Rm04 Z1_LD_Tn04_Chest_Map_01
+    {kChest, kIconChest, 3, 8, 2, 143, 1, 352, 2003, 4520.0f, -38831.6f, 14330.0f},  // Z1_LD_Rm04 Z1_LD_Rm04_DLC_Maker_Weapon_Chest
+    {kChest, kIconChest, 3, 8, -2, 147, 1, 588, 308, -5303.0f, -46528.0f, 11824.0f},  // Z1_LD_Rm08 Z1_LD_Rm08_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 3, 8, -1, 147, 1, 590, 208, -5875.0f, -48856.0f, 12544.0f},  // Z1_LD_Rm08 Z1_LD_Rm08_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 8, -1, 147, 1, 642, 208, -5370.0f, -43842.0f, 12926.0f},  // Z1_LD_Rm08 Z1_LD_Rm13_Chest_Nrml_Loot_Med_02
+    {kChest, kIconChest, 3, 8, 1, 167, 1, 547, 111, 7627.7f, -55044.5f, 14118.1f},  // Z1_LD_Rm11 Z1_LD_Rm11_KeyChest
+    {kChest, kIconChest, 3, 8, 1, 172, 1, 232, 111, 15149.4f, -53636.6f, 16011.9f},  // Z1_LD_Rm13 Z1_LD_RM13_Chest_Rare
+    {kChest, kIconChest, 3, 8, 1, 172, 1, 304, 111, 15520.0f, -52960.0f, 16128.0f},  // Z1_LD_Rm13 Z1_LD_Rm13_Chest_Nrml_Loot_Med_02
+    {kChest, kIconChest, 3, 8, 1, 216, 1, 139, 1001, 1740.0f, -40804.0f, 13424.0f},  // Z1_LD_Tn01 Z1_LD_Tn01_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 8, 1, 217, 1, 237, 1002, 5680.2f, -43449.0f, 13495.6f},  // Z1_LD_Tn02 Z1_LD_Tn02_Chest_Nrml_Loot_Medium
+    {kChest, kIconChest, 3, 8, 2, 218, 1, 54, 2003, 4896.0f, -41312.0f, 14081.0f},  // Z1_LD_Tn03 Z1_LD_Tn03_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 8, 1, 254, 1, 47, 1000, 3975.5f, -37367.4f, 13330.0f},  // Z1_LD_TnTw Z1_LD_Rm00_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 9, 1, 25, 1, 902, 101, 9985.2f, -24186.4f, 16788.6f},  // Z1_MD1_Rm01 Z1_MD1_Rm01_Chest_Nrml_Loot_Small
+    {kChest, kIconChest, 3, 9, 1, 25, 1, 905, 101, 10064.0f, -23552.0f, 16772.0f},  // Z1_MD1_Rm01 Z1_MD1_Rm01_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 9, 2, 25, 1, 998, 201, 9696.0f, -24960.0f, 17728.0f},  // Z1_MD1_Rm01 Z1_MD1_Rm01_Chest_01_Rare
+    {kChest, kIconChest, 3, 9, 2, 25, 1, 1068, 201, 14064.0f, -24072.0f, 17472.0f},  // Z1_MD1_Rm01 Z1_MD1_Rm01_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 3, 9, 2, 25, 1, 1072, 201, 9388.0f, -23871.6f, 17408.5f},  // Z1_MD1_Rm01 Z1_MD1_Rm01_Chest_Normal_Loot_Small
+    {kChest, kIconChest, 3, 9, 1, 29, 1, 71, 105, 10366.0f, -16641.9f, 17024.0f},  // Z1_MD1_Rm05 Z1_MD1_Rm05_KeyChst_01
+    {kChest, kIconChest, 3, 9, 1, 29, 1, 75, 105, 14074.3f, -16204.8f, 16762.0f},  // Z1_MD1_Rm05 Z1_MD1_Rm05_Chest_Map
+    {kChest, kIconChest, 3, 9, 1, 31, 1, 345, 107, 10720.0f, -29568.0f, 16704.0f},  // Z1_MD1_Rm07 Z1_MD1_Rm07_Chest_01_Rare
+    {kChest, kIconChest, 3, 9, 1, 32, 2, 33, 108, 9280.0f, -26688.0f, 16640.0f},  // Z1_MD1_Rm08 Z1_MD1_Rm08_KeyChst_01
+    {kChest, kIconChest, 3, 9, 1, 202, 6, 2, 112, 13312.0f, -21888.0f, 16896.0f},  // Z1_MD1_Rm12 Z1_MD1_Rm12_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 9, 2, 53, 3, 10, 213, 13248.0f, -26176.0f, 17536.0f},  // Z1_MD1_Rm13 chest_normal_loot_small
+    {kChest, kIconChest, 3, 9, 1, 204, 5, 104, 114, 9528.8f, -21700.3f, 17024.7f},  // Z1_MD1_Rm14 Z1_MD1_Rm14_Chest_Nrml_Loot_Medium
+    {kChest, kIconChest, 3, 10, 1, 128, 3, 184, 102, -7569.2f, -26052.3f, 14277.3f},  // Z1_MD2_Rm02 Z1_MD2_Rm02_Chest_Loot_Medium
+    {kChest, kIconChest, 3, 10, 1, 128, 3, 189, 102, -5504.0f, -27680.0f, 14652.0f},  // Z1_MD2_Rm02 Z1_MD2_Rm02_Chest_Loot_Small
+    {kChest, kIconChest, 3, 10, 1, 129, 3, 92, 103, -2648.0f, -26056.0f, 15166.0f},  // Z1_MD2_Rm03 Z1_MD2_Rm03_Chest_Loot_Med_01
+    {kChest, kIconChest, 3, 10, 1, 129, 3, 108, 103, -3569.0f, -27472.0f, 15063.0f},  // Z1_MD2_Rm03 Z1_MD2_Rm03_Chest_Consumable_01
+    {kChest, kIconChest, 3, 10, 1, 131, 3, 40, 105, -4095.9f, -30827.4f, 15033.2f},  // Z1_MD2_Rm05 Z1_MD2_Rm05_Chest_Normal_Loot_Medium
+    {kChest, kIconChest, 3, 10, 1, 133, 3, 330, 107, 895.0f, -26306.0f, 15296.0f},  // Z1_MD2_Rm07 Z1_MD2_Rm07_Chest_Loot_Small
+    {kChest, kIconChest, 3, 10, 1, 133, 3, 1147, 107, -167.6f, -31516.4f, 15190.2f},  // Z1_MD2_Rm07 Z1_MD2_RM07_Chest_Rare
+    {kChest, kIconChest, 3, 10, 1, 133, 3, 1196, 107, 1433.0f, -28048.0f, 15610.0f},  // Z1_MD2_Rm07 Z1_MD2_Rm07_Chest_Map
+    {kChest, kIconChest, 3, 10, 2, 133, 3, 1222, 207, -858.5f, -26629.4f, 15827.8f},  // Z1_MD2_Rm07 Z1_MD2_Rm07_Chest_Loot_Med
+    {kChest, kIconChest, 3, 10, 1, 134, 3, 107, 108, -10097.0f, -31108.7f, 15037.7f},  // Z1_MD2_Rm08 Z1_MD2_Rm08_Chest_Loot_Large
+    {kChest, kIconChest, 3, 10, 1, 137, 3, 1, 111, -12672.0f, -24832.0f, 14522.0f},  // Z1_MD2_Rm11 Z1_MD2_Rm11_Chest_Key
+    {kChest, kIconChest, 3, 10, 1, 139, 3, 329, 113, -16316.8f, -26221.5f, 15292.0f},  // Z1_MD2_Rm13 Z1_MD2_Rm13_Chest_Loot_Medium_02
+    {kChest, kIconChest, 3, 10, 1, 139, 3, 330, 113, -14464.0f, -28096.0f, 15616.0f},  // Z1_MD2_Rm13 Z1_MD2_Rm13_Chest_Loot_Medium_01
+    {kChest, kIconChest, 3, 10, 1, 139, 3, 736, 113, -15022.6f, -30339.6f, 15290.0f},  // Z1_MD2_Rm13 Z1_MD2_Rm13_Chest_Loot_Medium_03
+    {kChest, kIconChest, 3, 11, 1, 150, 1, 48, 100, 27462.0f, 16312.9f, 13923.5f},  // Z1_MD3_Rm00 Z1_MD3_Rm00_Chest_Nrml_Loot_Small
+    {kChest, kIconChest, 3, 11, 1, 64, 1, 68, 104, 21168.0f, 13568.0f, 14395.0f},  // Z1_MD3_Rm04 Z1_MD3_Rm04_Key_Chest
+    {kChest, kIconChest, 3, 11, 1, 107, 4, 530, 105, 18367.3f, 16172.0f, 14398.6f},  // Z1_MD3_Rm05 Z1_MD3_Rm05_Chest_Map
+    {kChest, kIconChest, 3, 11, 1, 66, 1, 199, 106, 18347.0f, 20740.0f, 14397.0f},  // Z1_MD3_Rm06 Z1_MD3_Rm06_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 3, 11, 1, 67, 4, 206, 107, 13566.7f, 17729.9f, 14228.0f},  // Z1_MD3_Rm07 Z1_MD3_Rm07_Chest_Rare
+    {kChest, kIconChest, 3, 11, 1, 68, 1, 895, 108, 12595.0f, 15605.0f, 14912.0f},  // Z1_MD3_Rm08 Z1_MD3_Rm08_Chest_Nrml_Loot_Small_01
+    {kChest, kIconChest, 3, 11, 1, 68, 1, 899, 108, 14080.0f, 14304.0f, 14912.0f},  // Z1_MD3_Rm08 Z1_MD3_Rm08_Chest_Nrml_Loot_Small_02
+    {kChest, kIconChest, 3, 11, 1, 69, 1, 1002, 109, 12135.2f, 11357.3f, 15049.8f},  // Z1_MD3_Rm09 Z1_MD3_Rm09_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 11, 1, 114, 8, 209, 113, -1859.7f, 16737.5f, 15614.3f},  // Z1_MD3_Rm13 Z1_MD3_Rm13_Loot_Chest_Large
+    {kChest, kIconChest, 3, 11, 1, 114, 8, 210, 113, -1855.9f, 18720.3f, 15615.6f},  // Z1_MD3_Rm13 Z1_MD3_Rm13_Loot_Chest_Large_01
+    {kChest, kIconChest, 3, 11, 1, 114, 8, 547, 113, -3392.0f, 17728.0f, 15741.0f},  // Z1_MD3_Rm13 Z1_MD3_RM13_Chest_Rare
+    {kChest, kIconChest, 3, 11, 1, 116, 1, 90, 114, 11392.0f, 14624.0f, 14976.0f},  // Z1_MD3_Rm14 Z1_MD3_Rm14_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 11, -1, 185, 1, 8, 217, 22284.1f, 22683.0f, 13708.0f},  // Z1_MD3_Rm17 Z1_MD3_Rm17_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 11, -1, 186, 1, 18, 118, 20791.2f, 14578.2f, 13612.0f},  // Z1_MD3_Rm18 Z1_MD3_Rm04_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 11, 1, 199, 1, 207, 119, 22265.9f, 20124.1f, 14397.3f},  // Z1_MD3_Rm19 Z1_MD3_RM19_Chest_Rare
+    {kChest, kIconChest, 3, 12, 1, 24, 1, 29, 1000, 14464.0f, -22592.0f, 16833.0f},  // Z1_MD1_Rm00 Z1_MD1_Rm00_Chest_01
+    {kChest, kIconChest, 3, 12, 1, 72, 1, 199, 101, 26280.2f, -256.2f, 12989.9f},  // Z1_OS_01 Z1_OS_01_chest_normal_loot_small
+    {kChest, kIconChest, 3, 12, 1, 103, 1, 117, 102, 24425.9f, -16585.1f, 14251.5f},  // Z1_OS_02 Z1_OS_POI_02_Chest_Nrml_Loot_Small
+    {kChest, kIconChest, 3, 12, 1, 119, 1, 263, 105, -13753.2f, -13438.9f, 13501.9f},  // Z1_OS_05 Z1_OS_POI_10_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 3, 12, 1, 119, 1, 265, 105, -14529.5f, -11923.1f, 12861.7f},  // Z1_OS_05 Z1_OS_POI_10_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 12, 1, 119, 1, 267, 105, -18563.7f, -12937.4f, 12798.4f},  // Z1_OS_05 Z1_OS_POI_03_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 3, 12, 1, 122, 1, 64, 108, 29478.9f, 17216.0f, 13692.1f},  // Z1_OS_08 Z1_OS_08_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 12, 1, 248, 4, 407, 114, 32096.0f, 20800.0f, 13312.0f},  // Z1_OS_DT chest_deathtomb_loot_large
+    {kChest, kIconChest, 3, 12, 1, 248, 4, 413, 114, 31776.0f, 20800.0f, 13311.0f},  // Z1_OS_DT chest_deathtomb_loot_small
+    {kChest, kIconChest, 3, 12, 1, 248, 4, 483, 114, 32245.3f, 21409.1f, 13245.8f},  // Z1_OS_DT chest_normal_loot_large
+    {kChest, kIconChest, 3, 12, 1, 248, 4, 489, 114, 31586.3f, 21363.7f, 13246.8f},  // Z1_OS_DT chest_normal_loot_large_02
+    {kChest, kIconChest, 3, 12, 1, 248, 4, 531, 114, 31950.9f, 20707.2f, 13309.9f},  // Z1_OS_DT Z1_OS_DT_SkillPoint
+    {kChest, kIconChest, 3, 12, 1, 230, 5, 8, 101, 21145.4f, 3228.4f, 13759.4f},  // Z1_OS_RN01A Z1_OS_POI_01_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 12, 1, 267, 0, 695, 101, 29738.8f, 1064.9f, 13401.0f},  // Z1_OS_RN01B Z1_OS_POI_12_Chest_Nrml_Loot_Small
+    {kChest, kIconChest, 3, 12, 1, 233, 0, 524, 107, 32704.0f, -3584.0f, 13746.0f},  // Z1_OS_RN07A Z1_OS_POI_11_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 3, 12, 1, 269, 0, 407, 107, 38695.8f, -9428.1f, 13952.0f},  // Z1_OS_RN07B Z1_OS_07_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 3, 12, 1, 231, 2, 2, 110, 23075.2f, -22471.2f, 15041.2f},  // Z1_OS_RN_02 Z1_OS_POI_05_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 3, 12, 1, 231, 2, 5, 102, 24520.0f, -16384.0f, 13446.0f},  // Z1_OS_RN_02 Z1_OS_POI_13_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 12, 1, 255, 1, 18, 105, -14940.2f, -19630.1f, 13378.2f},  // Z1_OS_RN_5B Z1_OS_POI_05B_Chest_Nrml_Loot_Med_01
+    {kChest, kIconChest, 3, 12, 1, 255, 1, 51, 105, -13843.4f, -20468.6f, 12663.2f},  // Z1_OS_RN_5B Z1_OS_RN_5B_Chest_Rare
+    {kChest, kIconChest, 3, 12, 1, 256, 1, 29, 113, -4140.3f, -10020.1f, 14407.0f},  // Z1_OS_RN_5C Z1_OS_RN_5C_Chest_Rare
+    {kChest, kIconChest, 3, 12, 1, 208, 3, 292, 103, 8192.0f, -8768.0f, 14872.0f},  // Z1_OS_Ruins chest_normal_loot_large
+    {kChest, kIconChest, 3, 12, 1, 208, 3, 312, 112, 9145.2f, 7193.3f, 13198.2f},  // Z1_OS_Ruins Z1_OS_03_Chest_01
+    {kChest, kIconChest, 3, 12, 1, 208, 3, 314, 112, -102.0f, 2028.0f, 13911.6f},  // Z1_OS_Ruins Z1_OS_03_Chest_02
+    {kChest, kIconChest, 3, 12, 1, 208, 3, 315, 109, -5705.4f, -6310.0f, 14266.5f},  // Z1_OS_Ruins Z1_OS_03_Chest_04
+    {kChest, kIconChest, 3, 13, 1, 256, 1, 54, 105, -4487.9f, -10352.5f, 14267.5f},  // Z1_OS_RN_5C Z1_OS_Rn_5C_chest_normal_loot_small
+    {kChest, kIconChest, 3, 13, 1, 256, 1, 55, 105, -4073.0f, -10756.7f, 14268.9f},  // Z1_OS_RN_5C Z1_OS_Rn_5C_chest_normal_loot_small_01
+    {kChest, kIconChest, 3, 14, 1, 74, 5, 396, 101, -17847.0f, 4480.0f, 12548.0f},  // Z1_SD1_Rm01 Z1_SD1_Rm00_Chest_Nrml_Loot_Small
+    {kChest, kIconChest, 3, 14, -1, 75, 4, 243, 102, -17862.1f, 7233.0f, 12718.0f},  // Z1_SD1_Rm02 Z1_SD1_Rm02_Currency_Chest_FAKE
+    {kChest, kIconChest, 3, 14, -1, 175, 1, 109, 404, -21161.5f, 8787.0f, 11909.9f},  // Z1_SD1_Rm04 Z1_SD1_Rm04_Chest_Map
+    {kChest, kIconChest, 3, 14, 1, 177, 1, 23, 106, -20800.0f, 10496.0f, 12544.0f},  // Z1_SD1_Rm06 Z1_SD1_Rm06_Chest_Nrml_Loot_Small_02
+    {kChest, kIconChest, 3, 14, 1, 177, 1, 25, 106, -20174.0f, 10502.0f, 12550.0f},  // Z1_SD1_Rm06 Z1_SD1_Rm06_Chest_Nrml_Loot_Small_01
+    {kChest, kIconChest, 3, 14, 2, 179, 1, 46, 708, -16928.0f, 10560.0f, 13056.0f},  // Z1_SD1_Rm08 Z1_SD1_Rm08_Key_Chest_01
+    {kChest, kIconChest, 3, 14, 2, 179, 1, 80, 708, -19008.0f, 10560.0f, 13056.0f},  // Z1_SD1_Rm08 Z1_SD1_Rm08_Chest_Loot_Medium_01
+    {kChest, kIconChest, 3, 14, 2, 180, 1, 47, 709, -14620.0f, 9600.0f, 13055.0f},  // Z1_SD1_Rm09 Z1_SD1_Rm09_Chest_Loot_Medium_01
+    {kChest, kIconChest, 3, 15, 1, 195, 1, 30, 100, 27040.0f, -24832.0f, 13440.0f},  // Z1_SD2_Rm00 Z1_SD2_Rm00_Chest_Nrml_Loot_Small
+    {kChest, kIconChest, 3, 15, 1, 76, 4, 467, 101, 26660.8f, -29481.6f, 14207.7f},  // Z1_SD2_Rm01 Z1_SD2_Rm01_Chest_Normal_Loot_Large
+    {kChest, kIconChest, 3, 15, 1, 188, 1, 273, 104, 21120.0f, -29312.0f, 13952.0f},  // Z1_SD2_Rm04 Z1_SD2_Rm04_Key_Chest_01
+    {kChest, kIconChest, 3, 15, 1, 190, 1, 145, 106, 30720.0f, -32461.0f, 14080.0f},  // Z1_SD2_Rm06 Z1_SD2_Rm06_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 3, 15, 1, 190, 1, 156, 106, 31612.7f, -33507.7f, 13438.7f},  // Z1_SD2_Rm06 Z1_SD2_Rm06_Chest_Map
+    {kChest, kIconChest, 3, 15, 1, 191, 1, 198, 107, 30720.0f, -29600.0f, 13744.0f},  // Z1_SD2_Rm07 Z1_SD2_Rm07_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 3, 15, 1, 193, 1, 53, 109, 27552.0f, -31424.0f, 13692.0f},  // Z1_SD2_Rm09 Z1_SD2_Rm09_Chest_Normal_01
+    {kChest, kIconChest, 3, 15, 1, 193, 1, 55, 109, 26592.0f, -31424.0f, 13696.0f},  // Z1_SD2_Rm09 Z1_SD2_Rm09_Chest_Normal_02
+    {kChest, kIconChest, 3, 16, 1, 213, 1, 36, 200, 10990.4f, -18946.6f, 14246.0f},  // Z1_Start Z1_Start_Chest_Normal_Small
+    {kChest, kIconChest, 3, 16, 1, 100, 3, 501, 102, 2176.1f, -19163.7f, 14098.2f},  // Z1_Twn_Rm02 Z1_TWN_RM02_Chest_Rare
+    {kChest, kIconChest, 3, 16, 1, 240, 4, 154, 106, 5407.0f, -34509.3f, 13564.7f},  // Z1_Twn_Rm06 Z1_Twn_Rm05_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 4, 17, 1, 4, 1, 112, 102, 20228.0f, 4176.0f, -11398.0f},  // Z0_CF_Rm02 Z0_CF_Rm02_Chest_Nrml_Loot_no_equipment
+    {kChest, kIconChest, 5, 18, 1, 397, 1, 72, 100, 23104.0f, -14744.0f, -2435.0f},  // Z2_OS_08_00 Z2_OS_08_00_Chest_Normal_Loot_Small
+    {kChest, kIconChest, 5, 18, 1, 392, 1, 68, 102, 26752.0f, -12896.0f, -2432.0f},  // Z2_OS_08_02 Z2_OS_08_02_Chest_01
+    {kChest, kIconChest, 5, 18, -2, 393, 1, 55, 301, 26755.3f, -11570.2f, -3873.5f},  // Z2_OS_08_03 Z2_OS_08_N_KeyChest_01
+    {kChest, kIconChest, 5, 18, -2, 393, 1, 61, 301, 27680.0f, -10176.0f, -3968.0f},  // Z2_OS_08_03 Z2_OS_08_03_Chest_Large_02
+    {kChest, kIconChest, 5, 18, -2, 393, 1, 62, 301, 27808.0f, -10176.0f, -3968.0f},  // Z2_OS_08_03 Z2_OS_08_03_Chest_Large_01
+    {kChest, kIconChest, 5, 18, -1, 394, 1, 37, 500, 28540.1f, -9486.5f, -2813.7f},  // Z2_OS_08_05 Z2_OS_08_05_Chest_02
+    {kChest, kIconChest, 5, 18, -1, 394, 1, 38, 500, 28549.1f, -9363.5f, -2817.7f},  // Z2_OS_08_05 Z2_OS_08_05_Chest_01
+    {kChest, kIconChest, 5, 19, 1, 330, 1, 2, 102, -23966.6f, 33238.1f, -7211.5f},  // Z2_Cat_Rm02 Z2_Cat_Rm02_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 5, 19, 1, 331, 0, 90, 103, -21659.1f, 36283.5f, -7138.3f},  // Z2_Cat_Rm03 Z2_Cat_Rm03_Chest_Nrml_Loot_Medium
+    {kChest, kIconChest, 5, 19, 2, 332, 0, 121, 204, -19420.7f, 41279.9f, -7244.4f},  // Z2_Cat_Rm04 Z2_Cat_Rm04_Chest_Nrml_Loot_Large_02
+    {kChest, kIconChest, 5, 19, 1, 332, 0, 126, 104, -21333.0f, 39080.0f, -7394.0f},  // Z2_Cat_Rm04 Z12_Cat_Rm04_Chest_Map
+    {kChest, kIconChest, 5, 19, 2, 333, 0, 55, 205, -19105.8f, 36308.8f, -7286.0f},  // Z2_Cat_Rm05 Z2_Cat_Rm05_Chest_Nrml_Loot_Small_01
+    {kChest, kIconChest, 5, 19, 2, 333, 0, 57, 205, -18912.8f, 35538.8f, -7296.0f},  // Z2_Cat_Rm05 Z2_Cat_Rm05_Chest_Nrml_Loot_Small_02
+    {kChest, kIconChest, 5, 19, 3, 336, 1, 29, 308, -16189.6f, 36968.9f, -6964.5f},  // Z2_Cat_Rm08 Z2_Cat_Rm08_Chest_Nrml_Loot_Medium
+    {kChest, kIconChest, 5, 19, 3, 337, 1, 17, 309, -13715.6f, 35025.4f, -6945.0f},  // Z2_Cat_Rm09 Z2_Cat_Rm09_Chest_Nrml_Loot_Large_03
+    {kChest, kIconChest, 5, 19, 3, 337, 1, 19, 309, -14214.3f, 34481.1f, -6947.0f},  // Z2_Cat_Rm09 Z2_Cat_Rm09_Chest_Nrml_Loot_Small_01
+    {kChest, kIconChest, 5, 19, 3, 337, 1, 21, 309, -14340.5f, 36174.4f, -6941.0f},  // Z2_Cat_Rm09 Z2_Cat_Rm09_Chest_Nrml_Loot_Small_02
+    {kChest, kIconChest, 5, 19, 3, 337, 1, 61, 309, -13025.2f, 33983.1f, -7140.4f},  // Z2_Cat_Rm09 Z2_Cat_Rm09_Chest_Rare
+    {kChest, kIconChest, 5, 20, -2, 408, 1, 79, 301, -2112.0f, 17959.1f, -1.0f},  // Z2_Crypt_02 POI_01_Chest_01_Nrml_Loot_Small
+    {kChest, kIconChest, 5, 20, -3, 408, 1, 101, 401, -4934.1f, 15744.0f, 1022.0f},  // Z2_Crypt_02 Z2_Crypt_02_KeyChest
+    {kChest, kIconChest, 5, 20, -2, 386, 1, 31, 303, -4414.9f, 21244.7f, 127.8f},  // Z2_Crypt_06 Z2_OS_RN02c_Chest_02_Nrml_Loot_Med
+    {kChest, kIconChest, 5, 20, -3, 412, 1, 13, 601, -9504.0f, 19184.0f, -3904.0f},  // Z2_Crypt_07 Z2_Crypt_07_Chest_Large_01
+    {kChest, kIconChest, 5, 20, -3, 412, 1, 14, 601, -9504.0f, 19088.0f, -3904.0f},  // Z2_Crypt_07 Z2_Crypt_07_Chest_Large_02
+    {kChest, kIconChest, 5, 20, -4, 290, 1, 44, 502, -8469.2f, 20438.5f, -231.1f},  // Z2_OS_DT chest_deathtomb_medium_01
+    {kChest, kIconChest, 5, 20, -4, 290, 1, 190, 502, -8422.6f, 20272.9f, -231.9f},  // Z2_OS_DT chest_deathtomb_medium_02
+    {kChest, kIconChest, 5, 21, 1, 269, 2, 187, 102, 9859.2f, 5675.8f, -2882.2f},  // Z2_LD_Rm02 Z2_LD_Rm02_chest_key_01
+    {kChest, kIconChest, 5, 21, 1, 269, 2, 210, 102, 9713.0f, 7214.8f, -2853.0f},  // Z2_LD_Rm02 Z2_LD_Rm02_Chest_Nrml_Loot_Small
+    {kChest, kIconChest, 5, 21, 2, 275, 1, 150, 203, 13760.0f, 5376.0f, -2368.0f},  // Z2_LD_Rm03 Z2_LD_Rm03_MedlLootChst_01
+    {kChest, kIconChest, 5, 21, 1, 275, 1, 219, 103, 13312.0f, 6080.0f, -2880.0f},  // Z2_LD_Rm03 Z2_LD_Rm03_SmlllLootChst_01
+    {kChest, kIconChest, 5, 21, 1, 279, 5, 245, 104, 16832.0f, 4656.0f, -2880.0f},  // Z2_LD_Rm04 Z2_LD_Rm04_chest_normal_loot_large_03
+    {kChest, kIconChest, 5, 21, 1, 279, 5, 247, 104, 16832.0f, 5140.3f, -2881.0f},  // Z2_LD_Rm04 Z2_LD_RM04_Chest_Normal_Large
+    {kChest, kIconChest, 5, 21, 2, 271, 1, 169, 205, 8500.0f, 8096.0f, -2368.0f},  // Z2_LD_Rm05 Z2_LD_Rm05_SmallLootChst_01
+    {kChest, kIconChest, 5, 21, 1, 271, 1, 223, 102, 9088.0f, 7840.0f, -2752.0f},  // Z2_LD_Rm05 Z1_LD_Rm05_Chest_Nrml_Loot_Small_01
+    {kChest, kIconChest, 5, 21, 2, 273, 1, 250, 207, 5120.0f, 4480.0f, -2112.0f},  // Z2_LD_Rm07 Z2_LD_Rm07_SmallLootChst_01
+    {kChest, kIconChest, 5, 21, 3, 285, 1, 47, 308, 16624.0f, 3360.0f, 128.0f},  // Z2_LD_Rm08 Z2_LD_Rm08_Chest_Map
+    {kChest, kIconChest, 5, 21, 4, 281, 1, 249, 411, 11744.0f, 7264.0f, 1280.0f},  // Z2_LD_Rm11 Z2_LD_Rm11_SmallLootChst_01
+    {kChest, kIconChest, 5, 21, 4, 281, 1, 263, 411, 11228.0f, 8416.0f, 1309.0f},  // Z2_LD_Rm11 Z2_LD_Rm11_Chest_01_Rare
+    {kChest, kIconChest, 5, 21, 4, 282, 1, 266, 412, 12508.0f, 2345.0f, 1792.0f},  // Z2_LD_Rm12 Z2_LD_Rm12_MedLootChst_01
+    {kChest, kIconChest, 5, 21, 4, 282, 1, 365, 410, 12735.0f, 2655.4f, 1274.3f},  // Z2_LD_Rm12 Z2_LD_Rm12_Chest_Rare
+    {kChest, kIconChest, 5, 21, 5, 283, 1, 226, 513, 9280.0f, 4896.0f, 2048.0f},  // Z2_LD_Rm13 Z2_LD_RM13_Chest_01
+    {kChest, kIconChest, 5, 21, 5, 283, 1, 266, 513, 6148.0f, 4880.0f, 1917.0f},  // Z2_LD_Rm13 Z2_LD_Rm13_chest_key_01
+    {kChest, kIconChest, 5, 21, 1, 270, 1, 12, 1001, 10624.0f, 1376.0f, -2816.0f},  // Z2_LD_Tn01 Z2_LD_Tn01_chest_01
+    {kChest, kIconChest, 5, 21, 1, 270, 1, 47, 1001, 11952.3f, -546.6f, -2815.6f},  // Z2_LD_Tn01 Z2_LD_Tn01_chest_02
+    {kChest, kIconChest, 5, 21, 2, 343, 1, 48, 2004, 7874.4f, 3745.1f, -2111.0f},  // Z2_LD_Tn04 Z2_LD_Tn04_MedLootChst_01
+    {kChest, kIconChest, 5, 21, 3, 284, 2, 35, 3007, 13312.0f, 4896.0f, 64.0f},  // Z2_LD_Tn07 Z2_LD_Tn07_LrgLootChst_01
+    {kChest, kIconChest, 5, 22, 1, 152, 1, 62, 102, -25865.9f, 28067.8f, 3119.2f},  // Z2_MD1_Rm02 Z2_MD1_Rm02_Chest_Nrml_Loot_Large_01
+    {kChest, kIconChest, 5, 22, 1, 152, 1, 70, 102, -26160.1f, 26652.1f, 3236.5f},  // Z2_MD1_Rm02 Z2_MD1_Rm02_Chest_Nrml_Loot_Med_01
+    {kChest, kIconChest, 5, 22, 3, 153, 1, 142, 303, -24672.0f, 34096.0f, 4348.0f},  // Z2_MD1_Rm03 Z2_MD1_Rm03_Chest_Nrml_Loot_Small_01
+    {kChest, kIconChest, 5, 22, 3, 153, 1, 163, 303, -26592.0f, 29728.0f, 4352.0f},  // Z2_MD1_Rm03 Z2_MD1_Rm03_Chest_Nrml_Loot_Small_02
+    {kChest, kIconChest, 5, 22, 2, 153, 1, 248, 203, -27141.7f, 33805.0f, 4095.4f},  // Z2_MD1_Rm03 Z2_MD1_Rm03_Chest_Nrml_Loot_Small_04
+    {kChest, kIconChest, 5, 22, -1, 153, 1, 936, 2004, -26257.0f, 31888.0f, 3335.0f},  // Z2_MD1_Rm03 Z2_MD1_Rm03_Boss_Loot_Chest
+    {kChest, kIconChest, 5, 22, -2, 158, 1, 193, 308, -27808.0f, 28880.0f, 2811.0f},  // Z2_MD1_Rm08 Z2_MD1_Rm08_Chest_Nrml_Loot_Small
+    {kChest, kIconChest, 5, 22, -3, 160, 1, 141, 310, -31352.0f, 31236.0f, 2588.0f},  // Z2_MD1_Rm10 Z2_MD1_Rm10_Chest_Rare
+    {kChest, kIconChest, 5, 22, -1, 200, 1, 74, 211, -23194.2f, 32075.1f, 3626.2f},  // Z2_MD1_Rm11 Z2_MD1_Rm11_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 5, 22, -2, 254, 2, 53, 313, -24346.7f, 31401.6f, 2814.0f},  // Z2_MD1_Rm13 Z2_MD1_Rm13_Chest_Map
+    {kChest, kIconChest, 5, 22, 2, 378, 1, 24, 109, -28576.0f, 30510.0f, 4096.0f},  // Z2_MD1_Rm17 Z2_MD1_RM17_chest_deathtomb_loot_small
+    {kChest, kIconChest, 5, 22, 2, 380, 2, 1, 109, -31817.8f, 30522.9f, 4095.7f},  // Z2_MD1_Rm19 Z2_MD1_Rm19_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 5, 22, -1, 223, 1, 55, 2007, -29152.0f, 31888.0f, 3452.0f},  // Z2_MD1_Rm3T Z2_MD1_Rm3T_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 5, 22, -3, 223, 1, 101, 703, -28632.0f, 32608.0f, 2688.0f},  // Z2_MD1_Rm3T Z2_MD1_Rm3T_Chest_Nrml_Consumable
+    {kChest, kIconChest, 5, 23, 4, 178, 1, 131, 102, 5338.2f, -6673.2f, -5483.1f},  // Z2_MD2_Rm02 Z2_MD2_Rm02_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 5, 23, 4, 179, 1, 947, 103, 6244.3f, -6842.9f, -5707.0f},  // Z2_MD2_Rm03 Z2_MD2_Rm02_Chest_Nrml_consum
+    {kChest, kIconChest, 5, 23, 4, 180, 1, 31, 104, 10332.9f, -7040.9f, -5642.6f},  // Z2_MD2_Rm04 Z2_MD2_Rm04_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 5, 23, 1, 181, 1, 333, 505, 8784.1f, -6595.9f, -7228.0f},  // Z2_MD2_Rm05 Z2_MD2_Rm05_Chest_Nrml_Loot_Med_02
+    {kChest, kIconChest, 5, 23, 1, 186, 1, 31, 510, 6300.9f, -11392.9f, -8848.6f},  // Z2_MD2_Rm10 Z2_MD2_Rm10_Chest_Nrml_Loot_Small
+    {kChest, kIconChest, 5, 23, 1, 186, 1, 33, 510, 7964.9f, -11392.9f, -8848.6f},  // Z2_MD2_Rm10 Z2_MD2_Rm10_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 5, 23, 1, 186, 1, 35, 510, 7132.9f, -10560.9f, -8848.6f},  // Z2_MD2_Rm10 Z2_MD2_Rm10_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 5, 23, 1, 190, 1, 6, 514, 7132.9f, -1568.9f, -7626.6f},  // Z2_MD2_Rm14 Z2_MD2_Rm14_Key_Chest_Level
+    {kChest, kIconChest, 5, 23, 1, 190, 1, 238, 514, 8356.8f, -3060.8f, -7757.0f},  // Z2_MD2_Rm14 Z2_MD2_Rm14_Chest_Map
+    {kChest, kIconChest, 5, 24, 2, 204, 1, 11, 302, 11136.0f, -27088.0f, -1985.0f},  // Z2_MD3_Rm02 Z2_MD3_Rm02_KeyChst_01
+    {kChest, kIconChest, 5, 24, -1, 204, 1, 21, 202, 10659.3f, -26784.6f, -2824.3f},  // Z2_MD3_Rm02 Z2_MD3_Rm03_LgLootChst_02
+    {kChest, kIconChest, 5, 24, 1, 204, 1, 37, 102, 11395.5f, -27135.4f, -2500.1f},  // Z2_MD3_Rm02 Z2_MD3_Rm03_LgLootChst_01
+    {kChest, kIconChest, 5, 24, -1, 204, 1, 70, 202, 11485.7f, -27291.0f, -2824.2f},  // Z2_MD3_Rm02 Z2_MD3_Rm03_LgLootChst_03
+    {kChest, kIconChest, 5, 24, 2, 204, 1, 166, 302, 11137.1f, -25529.4f, -2049.4f},  // Z2_MD3_Rm02 Z2_MD3_Rm03_LgLootChst_04
+    {kChest, kIconChest, 5, 24, 2, 207, 1, 232, 205, 7557.3f, -32127.7f, -2371.1f},  // Z2_MD3_Rm05 Z2_MD3_Rm05_Normal_Loot_Medium_01
+    {kChest, kIconChest, 5, 24, 2, 207, 1, 685, 205, 9078.3f, -31413.7f, -2371.1f},  // Z2_MD3_Rm05 Z2_MD3_Rm05_Chest_Map
+    {kChest, kIconChest, 5, 24, 2, 208, 1, 44, 206, 7246.3f, -26829.4f, -2114.7f},  // Z2_MD3_Rm06 Z2_MD3_Rm06_Loot_Chest_Small_02
+    {kChest, kIconChest, 5, 24, 3, 208, 1, 154, 306, 7358.5f, -27884.9f, -1892.9f},  // Z2_MD3_Rm06 Z2_MD3_Rm06_Chest_Normal_Loot_Medium
+    {kChest, kIconChest, 5, 24, 3, 210, 1, 55, 308, 17088.0f, -28544.0f, -1536.0f},  // Z2_MD3_Rm08 Z2_MD3_Rm08_Loot_Chest_Small
+    {kChest, kIconChest, 5, 24, 1, 214, 1, 113, 109, 13805.0f, -25571.0f, -2532.0f},  // Z2_MD3_Rm09 Z2_MD3_Rm09_Chest_Normal_Large
+    {kChest, kIconChest, 5, 24, 2, 214, 1, 168, 309, 15626.5f, -25585.1f, -2053.6f},  // Z2_MD3_Rm09 Z2_MD3_RM09_Chest_Rare
+    {kChest, kIconChest, 5, 24, 1, 352, 1, 2, 115, 14976.0f, -29464.0f, -2692.0f},  // Z2_MD3_Rm15 Z2_MD3_Rm07_LgLootChst_01
+    {kChest, kIconChest, 5, 26, 1, 258, 1, 35, 20219, 30208.0f, -41744.0f, -5312.0f},  // Z2_MD5_Rm02 Z2_MD5_Rm02_Chest_Normal_Loot_Large
+    {kChest, kIconChest, 5, 27, 1, 260, 1, 21, 40419, 30528.0f, -40000.0f, -7232.0f},  // Z2_MD5_Rm04 Z2_MD5_Rm04_Chest_Normal_Loot_Large
+    {kChest, kIconChest, 5, 28, 1, 262, 1, 33, 60619, 30432.0f, -40112.0f, -9408.0f},  // Z2_MD5_Rm06 Z2_MD5_Rm06_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 5, 29, 1, 264, 1, 21, 80819, 30336.0f, -43200.0f, -11968.0f},  // Z2_MD5_Rm08 Z2_MD5_Rm08_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 5, 30, 1, 313, 1, 116, 121219, 36016.0f, -42240.0f, -25408.0f},  // Z2_MD5_Rm12 Z2_MD5_Rm12_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 5, 31, 1, 315, 4, 231, 141419, 34880.0f, -38048.0f, -8000.0f},  // Z2_MD5_Rm14 Z2_MD5_Rm14_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 5, 32, 1, 317, 1, 168, 161619, 31296.0f, -32448.0f, -12488.0f},  // Z2_MD5_Rm16 Z2_MD5_Rm16_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 5, 33, 1, 319, 1, 105, 181819, 33216.0f, -32320.0f, -12484.0f},  // Z2_MD5_Rm18 Z2_MD5_Rm18_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 5, 34, 1, 321, 1, 87, 202019, 33536.0f, -38208.0f, -12352.0f},  // Z2_MD5_Rm20 Z2_MD5_Rm20_Chest_Nrml_Loot_Large
+    {kChest, kIconChest, 5, 35, -1, 267, 1, 111, 111111, 29531.4f, -50297.3f, -13037.0f},  // Z2_MD5_Rm11 Z2_MD5_Rm11_Prize
+    {kChest, kIconChest, 5, 36, 1, 391, 1, 142, 109, 26149.3f, -23171.4f, -3192.3f},  // Z2_OS_08_04 chest_level_SL_Reward
+    {kChest, kIconChest, 5, 36, 1, 219, 2, 97, 1000, -22541.7f, -7163.9f, 3299.6f},  // Z2_OS_Cave POI_Cave_Chest_01_Nrml_Loot_Small_01
+    {kChest, kIconChest, 5, 36, 1, 290, 1, 78, 101, -6336.0f, 20801.0f, -346.0f},  // Z2_OS_DT Z2_DeathTomb_Secret_Chest
+    {kChest, kIconChest, 5, 36, 1, 290, 1, 342, 101, -6331.7f, 20541.9f, -203.2f},  // Z2_OS_DT chest_deathtomb_SkillPoint
+    {kChest, kIconChest, 5, 36, 1, 301, 1, 349, 102, -8608.0f, 27488.0f, 1376.0f},  // Z2_OS_RN02a POI_02_Chest_01_Rare
+    {kChest, kIconChest, 5, 36, 1, 301, 1, 358, 102, -8992.0f, 26400.0f, 1376.0f},  // Z2_OS_RN02a Z2_OS_RN02a_Chest_01
+    {kChest, kIconChest, 5, 36, 1, 301, 1, 361, 102, -8224.0f, 26400.0f, 1376.0f},  // Z2_OS_RN02a Z2_OS_RN02a_Chest_02
+    {kChest, kIconChest, 5, 36, 1, 304, 1, 98, 105, -18240.0f, 5632.0f, -192.0f},  // Z2_OS_RN05a Z2_OS_RN05A_Chest_Rare
+    {kChest, kIconChest, 5, 36, 1, 365, 1, 6, 105, -15232.0f, -8384.0f, 1984.0f},  // Z2_OS_RN05c POI_05_Chest_03_Nrml_Loot_Med
+    {kChest, kIconChest, 5, 36, 1, 305, 1, 426, 106, 1696.0f, -12880.0f, 192.0f},  // Z2_OS_RN06a Z1_OS_RN06a_Chest_Nrrml_Loot_Med_01
+    {kChest, kIconChest, 5, 36, 1, 367, 1, 17, 1006, 7876.2f, -3281.7f, -1921.5f},  // Z2_OS_RN06c POI_06_Chest_01_Nrml_Loot_Med
+    {kChest, kIconChest, 5, 36, 1, 368, 1, 175, 109, 19980.6f, -20228.4f, -1086.5f},  // Z2_OS_RN06d POI_06_Chest_04_Nrml_Loot_Med
+    {kChest, kIconChest, 5, 37, 2, 363, 1, 118, 204, -6402.1f, -1925.2f, 2176.0f},  // Z2_OS_RN03b POI_03b_Chest_02_Rare_01
+    {kChest, kIconChest, 5, 37, 2, 363, 1, 139, 204, -6528.0f, -1120.0f, 1664.0f},  // Z2_OS_RN03b POI_03b_Chest_02_Large_02
+    {kChest, kIconChest, 5, 37, 2, 363, 1, 140, 204, -6528.0f, -864.0f, 1664.0f},  // Z2_OS_RN03b POI_03b_Chest_02_Large_03
+    {kChest, kIconChest, 5, 38, -1, 303, 1, 224, 500, -2305.6f, -1753.8f, -1210.7f},  // Z2_OS_RN04a Z2_OS_Rn04a_chest_normal_consumable_01
+    {kChest, kIconChest, 5, 38, -1, 390, 1, 1, 501, 960.0f, -416.0f, -1216.0f},  // Z2_OS_RN04b Z2_OS_Rn04b_chest_normal_consumable_01
+    {kChest, kIconChest, 5, 38, 1, 390, 1, 3, 701, 2560.0f, -1472.0f, -193.4f},  // Z2_OS_RN04b POI_04_Chest_01_Rare
+    {kChest, kIconChest, 5, 39, 2, 368, 1, 157, 206, 20192.0f, -20352.0f, -800.0f},  // Z2_OS_RN06d POI_06_Chest_04_Nrml_Loot_Med_01
+    {kChest, kIconChest, 5, 40, 2, 305, 1, 607, 206, 317.9f, -12896.2f, 189.1f},  // Z2_OS_RN06a Z1_OS_RN06a_Chest_Nrrml_Loot_Med_02
+    {kChest, kIconChest, 5, 41, -1, 302, 1, 128, 306, -5184.0f, 8512.0f, 1152.0f},  // Z2_OS_RN03a POI_03_Chest_01_Nrml_Loot_Med
+    {kChest, kIconChest, 5, 41, 2, 389, 1, 28, 206, -6656.0f, 8576.0f, 1726.0f},  // Z2_OS_RN03c Z2_OS_RN03c_Chest_01
+    {kChest, kIconChest, 5, 41, 2, 389, 1, 30, 206, -6144.0f, 8576.0f, 1724.0f},  // Z2_OS_RN03c Z2_OS_RN03c_Chest_02
+    {kChest, kIconChest, 5, 41, 3, 399, 1, 9, 200, -8579.3f, 11686.3f, 3454.7f},  // Z2_TNS24_01 chest_normal_loot_large_04
+    {kChest, kIconChest, 5, 41, 1, 400, 1, 29, 101, -7933.1f, 9895.0f, 1900.6f},  // Z2_TNS24_02 chest_normal_loot_large_02
+    {kChest, kIconChest, 5, 41, 3, 400, 1, 30, 200, -8192.0f, 11616.0f, 3456.0f},  // Z2_TNS24_02 chest_normal_loot_large_03
+    {kChest, kIconChest, 5, 41, 3, 400, 1, 31, 200, -7584.0f, 11968.0f, 3456.0f},  // Z2_TNS24_02 chest_normal_loot_large_05
+    {kChest, kIconChest, 5, 41, 1, 402, 1, 87, 103, -2723.2f, 13442.4f, 1928.6f},  // Z2_TNS24_04 chest_key
+    {kChest, kIconChest, 5, 41, 2, 402, 1, 110, 203, -4276.6f, 13349.9f, 2814.0f},  // Z2_TNS24_04 Z2_TNS24_04_Chest_Rare
+    {kChest, kIconChest, 5, 41, 2, 402, 0, 594, 203, -4800.0f, 12160.0f, 2810.0f},  // Z2_TNS24_04 chest_normal_loot_large
+    {kChest, kIconChest, 5, 41, 2, 402, 0, 598, 203, -4809.0f, 11904.0f, 2809.0f},  // Z2_TNS24_04 chest_normal_loot_large_01
+    {kChest, kIconChest, 5, 42, -1, 175, 1, 569, 105, -26304.2f, 13954.9f, 3678.1f},  // Z2_Town_Trv Z2_Town_Trv_Chest_Norm_Loot_Lrg_01
+    {kChest, kIconChest, 5, 42, -1, 175, 1, 581, 105, -25458.7f, 13434.8f, 4356.0f},  // Z2_Town_Trv Z2_Town_Trv_Chest_Norm_Loot_Lrg_02
+    {kChest, kIconChest, 6, 43, 1, 80, 2, 8, 100, 618.3f, -40873.8f, -869.4f},  // Z3_AO_04 Z3_AO_01_Chest_Nrml_Loot_Small_01
+    {kChest, kIconChest, 6, 43, 1, 80, 2, 91, 100, -6848.0f, -36416.0f, -325.0f},  // Z3_AO_04 Z3_AO_01_Med_loot_Chest
+    {kChest, kIconChest, 6, 43, 1, 81, 5, 432, 100, 6964.4f, -34101.7f, -762.7f},  // Z3_AO_05 Z3_AO_05_DLC_Angel_Armor_Chest
+    {kChest, kIconChest, 6, 43, 1, 88, 1, 5, 100, -12216.9f, -33304.9f, 47.3f},  // Z3_DT chest_deathtomb_large_01
+    {kChest, kIconChest, 6, 43, 1, 88, 1, 153, 100, -11950.6f, -33100.6f, 47.3f},  // Z3_DT chest_deathtomb_medium_01
+    {kChest, kIconChest, 6, 43, 1, 88, 1, 155, 100, -12151.1f, -32804.8f, 47.3f},  // Z3_DT chest_deathtomb_medium_02
+    {kChest, kIconChest, 6, 44, 2, 81, 5, 43, 300, 7629.2f, -33042.5f, 4596.4f},  // Z3_AO_05 Z3_AO_01_Chest_Nrml_Loot_Lrg_01
+    {kChest, kIconChest, 6, 44, 1, 81, 5, 44, 200, 4823.1f, -32045.3f, 3001.4f},  // Z3_AO_05 Z3_AO_01_Chest_Nrml_Loot_Small_02
+    {kChest, kIconChest, 6, 45, 2, 96, 5, 5, 303, 1687.8f, 1929.8f, 174.6f},  // Z3_Earth03a Z3_Earth_03_Chest_Nrml_Loot_Small_01
+    {kChest, kIconChest, 6, 45, 1, 1, 1, 29, 101, 7082.6f, 7175.6f, -126.0f},  // Z3_Earth_01 Z3_Earth_01_Chest_Nrml_Loot_Small_01
+    {kChest, kIconChest, 6, 45, 1, 4, 1, 71, 103, -1470.2f, 434.7f, -178.9f},  // Z3_Earth_03 Z3_Earth_03_Chest_Nrml_Loot_Small_02
+    {kChest, kIconChest, 6, 45, 1, 4, 1, 187, 103, -557.4f, 3171.7f, -183.7f},  // Z3_Earth_03 chest_normal_loot_large
+    {kChest, kIconChest, 6, 45, 1, 27, 1, 49, 105, -3499.6f, -5370.1f, -119.8f},  // Z3_Earth_05 Z3_Earth_05_Chest_Map
+    {kChest, kIconChest, 6, 45, 1, 27, 1, 51, 105, -1550.6f, -6637.4f, -175.0f},  // Z3_Earth_05 Z3_Earth_05_Chest_Nrml_Loot_Small_01
+    {kChest, kIconChest, 6, 45, 1, 50, 2, 13, 108, -5605.3f, -14742.0f, -640.3f},  // Z3_Earth_08 Z3_Earth_08_Chest_Nrml_Loot_Medium_01
+    {kChest, kIconChest, 6, 45, 1, 50, 2, 15, 108, -1732.0f, -12964.0f, -631.0f},  // Z3_Earth_08 Z3_Earth_08_Chest_Nrml_Loot_Small_01
+    {kChest, kIconChest, 6, 45, 1, 52, 2, 21, 210, -11068.5f, -4317.4f, -659.2f},  // Z3_Earth_10 Z3_Earth_10_Chest_Rare
+    {kChest, kIconChest, 6, 45, -1, 68, 3, 5, 413, 3229.4f, 6032.2f, -770.4f},  // Z3_Earth_13 Z3_Earth_13_Chest_Nrml_Loot_Small_01
+    {kChest, kIconChest, 6, 45, -1, 68, 3, 6, 413, 3229.4f, 5480.2f, -770.4f},  // Z3_Earth_13 Z3_Earth_13_Chest_Nrml_Loot_Small_02
+    {kChest, kIconChest, 6, 45, 3, 77, 1, 8, 810, -5322.1f, -862.2f, 223.0f},  // Z3_Earth_15 Z3_Earth_15_Chest_Nrml_Loot_Small
+    {kChest, kIconChest, 6, 46, 2, 31, 1, 416, 202, 26436.1f, 43488.6f, 678.8f},  // Z3_LD_Rm02 Z3_LD_Rm02_Chest_Map
+    {kChest, kIconChest, 6, 46, 2, 31, 1, 460, 202, 26512.2f, 43311.7f, 863.0f},  // Z3_LD_Rm02 Z3_LD_RM02_Chest_Rare
+    {kChest, kIconChest, 6, 46, 1, 66, 1, 256, 106, 29901.4f, 44063.9f, 736.4f},  // Z3_LD_Rm06 Z3_LD_Rm06_Chest_Nrml_Loot_Medium
+    {kChest, kIconChest, 6, 46, 1, 66, 1, 419, 106, 32736.0f, 48416.0f, 576.0f},  // Z3_LD_Rm06 Z3_LD_RM06_Chest_Rare
+    {kChest, kIconChest, 6, 46, 2, 36, 1, 33, 207, 30554.0f, 42202.0f, 1310.0f},  // Z3_LD_Rm07 Z3_LD_Rm07_Chest_Nrml_Loot_Med
+    {kChest, kIconChest, 6, 46, -1, 37, 1, 94, 308, 30409.9f, 42494.3f, 682.2f},  // Z3_LD_Rm08 Z3_LD_Rm08_chest_normal_loot_medium
+    {kChest, kIconChest, 6, 46, 2, 39, 1, 122, 410, 23646.7f, 46104.5f, 1024.0f},  // Z3_LD_Rm10 Z3_LD_Rm10_Chest_Loot_Large_01
+    {kChest, kIconChest, 6, 46, 2, 39, 1, 687, 410, 24645.4f, 47499.2f, 1048.7f},  // Z3_LD_Rm10 Z3_LD_RM10_Chest_Key
+    {kChest, kIconChest, 6, 46, 3, 39, 1, 788, 510, 22565.6f, 42164.2f, 1555.6f},  // Z3_LD_Rm10 Z3_LD_Rm10_Chest_Loot_Large_03
+    {kChest, kIconChest, 6, 46, 2, 41, 0, 252, 612, 27011.9f, 50841.0f, 864.0f},  // Z3_LD_Rm12 Z3_LD_Rm12_Chest_Loot_Medium_01
+    {kChest, kIconChest, 6, 46, 2, 41, 0, 448, 612, 30886.3f, 50584.9f, 990.0f},  // Z3_LD_Rm12 Z3_LD_Rm12_Chest_Loot_Small_01
+    {kChest, kIconChest, 6, 46, 2, 41, 0, 531, 612, 24929.0f, 50683.1f, 863.0f},  // Z3_LD_Rm12 Z3_LD_Rm12_Chest_Loot_Large_01
+    {kChest, kIconChest, 6, 46, 3, 42, 0, 12, 913, 26784.0f, 47392.0f, 1440.0f},  // Z3_LD_Rm13 Z3_LD_Rm13_Chest_Loot_Medium_01
+    {kChest, kIconChest, 7, 47, 2, 74, 1, 188, 204, 1384.3f, -10114.1f, 3475.8f},  // Z4_LD_00 Z4_LD_Chest_DLC_Crow_Armor
+    {kChest, kIconChest, 7, 47, 1, 59, 1, 69, 105, 1014.9f, 2726.8f, 3200.9f},  // Z4_LD_05 Z4_LD_Rm05_Loot_Medium_01
+    {kChest, kIconChest, 7, 47, 1, 60, 1, 14, 106, -3648.0f, 1471.3f, 2847.8f},  // Z4_LD_06 Z4_LD_Rm06_Chest_Key
+    {kChest, kIconChest, 7, 47, 1, 75, 3, 209, 105, -3777.6f, -536.2f, 6940.9f},  // Z4_LD_06Pst Z4_LD_RM06_Pst_Chest_Rare
+    {kChest, kIconChest, 7, 47, 1, 73, 1, 1221, 105, 0.0f, 7579.5f, 7373.9f},  // Z4_LD_08Pst Z4_LD_08Pst_Chest_Rare
+    {kChest, kIconChest, 7, 47, 2, 89, 1, 39, 203, 5004.7f, -7585.0f, 2853.9f},  // Z4_LD_DT Z4_LD_DT_Chest_Rare_Abyssal
+    {kChest, kIconChest, 7, 47, 2, 89, 1, 50, 203, 5435.2f, -7583.2f, 3030.4f},  // Z4_LD_DT chest_deathtomb_skillpoint
+    {kChest, kIconChest, 7, 48, -1, 70, 1, 21, 405, -1456.0f, 3776.0f, 6803.0f},  // Z4_LD_05Pst Z4_LD_Rm05Pst_Loot_Medium_02
+    {kChest, kIconChest, 7, 48, -1, 70, 1, 30, 405, 1456.0f, 3776.0f, 6803.0f},  // Z4_LD_05Pst Z4_LD_Rm05Pst_Loot_Medium_01
+    {kChest, kIconChest, 7, 48, 1, 75, 3, 289, 506, -3261.7f, -534.9f, 7040.9f},  // Z4_LD_06Pst Z4_LD_06_chest_normal_loot_medium
+    {kChest, kIconChest, 7, 48, 1, 77, 1, 81, 507, 3490.6f, 3253.0f, 6783.5f},  // Z4_LD_07Pst Z4_LD_Rm07Pst_Chest_Map
+    {kChest, kIconChest, 7, 48, 1, 77, 1, 96, 507, 3104.0f, 1600.0f, 7296.0f},  // Z4_LD_07Pst Z4_LD_Rm07Pst_Chest_Loot_Large_01
+    {kChest, kIconChest, 7, 50, 1, 89, 1, 21, 109, 3472.0f, -7136.0f, 2880.0f},  // Z4_LD_DT Z4_DeathTomb_Large_01
+    {kChest, kIconChest, 7, 50, 1, 89, 1, 22, 109, 3472.0f, -8032.0f, 2880.0f},  // Z4_LD_DT Z4_DeathTomb_Large_02
+    {kChest, kIconChest, 7, 50, 1, 89, 1, 23, 109, 4559.4f, -7131.8f, 2879.8f},  // Z4_LD_DT Z4_DeathTomb_medium_01
+    {kChest, kIconChest, 7, 50, 1, 89, 1, 24, 109, 4559.3f, -8040.4f, 2879.9f},  // Z4_LD_DT Z4_DeathTomb_medium_02
+    {kCoin, kIconCoin, 3, 6, -1, 120, 1, 255, 601, 17290.6f, 249.0f, 12242.8f},  // Z1_OS_06 Z1_OS_06_BoatCoin
+    {kCoin, kIconCoin, 3, 6, 2, 287, 1, 32, 305, 16807.5f, 8648.0f, 14084.1f},  // Z1_OS_06_06 Z1_OS_06_06_BoatCoin
+    {kCoin, kIconCoin, 3, 7, 1, 281, 1, 161, 104, 32140.8f, 11523.0f, 12791.8f},  // Z1_OS_08_03 Z1_OS_08_03_BoatCoin
+    {kCoin, kIconCoin, 3, 7, 1, 284, 1, 63, 110, 30694.2f, 13924.5f, 11862.0f},  // Z1_OS_08_06 Z1_OS_08_06_BoatCoin
+    {kCoin, kIconCoin, 3, 7, 1, 265, 1, 60, 110, 37152.0f, 10174.2f, 11854.2f},  // Z1_OS_08_BN Z1_OS_08_BN_BoatCoin
+    {kCoin, kIconCoin, 3, 7, 1, 268, 1, 43, 100, 29899.4f, 6701.8f, 13111.5f},  // Z1_OS_RN01C Z1_OS_RN01C_BoatCoin
+    {kCoin, kIconCoin, 3, 8, 1, 289, 5, 16, 102, 8359.3f, -41499.8f, 12520.0f},  // Z1_LD_Rm02a Z1_LD_Rm02a_BoatCoin
+    {kCoin, kIconCoin, 3, 8, 1, 293, 6, 83, 110, 13525.5f, -46428.0f, 13854.9f},  // Z1_LD_Rm10a Z1_LD_Rm10a_BoatCoin
+    {kCoin, kIconCoin, 3, 8, 1, 167, 1, 749, 111, 8205.2f, -53693.3f, 13071.9f},  // Z1_LD_Rm11 Z1_LD_Rm11_BoatCoin
+    {kCoin, kIconCoin, 3, 8, 1, 172, 1, 246, 111, 16903.5f, -52030.0f, 14350.0f},  // Z1_LD_Rm13 Z1_LD_Rm13_BoatCoin
+    {kCoin, kIconCoin, 3, 8, 1, 221, 1, 78, 110, 7628.0f, -49598.8f, 13869.7f},  // Z1_LD_Tn06 Z1_LD_Tn06_BoatCoin
+    {kCoin, kIconCoin, 3, 9, 1, 27, 1, 725, 112, 11994.8f, -20126.4f, 16625.3f},  // Z1_MD1_Rm03 Z1_MD1_Rm03_BoatCoin
+    {kCoin, kIconCoin, 3, 9, 1, 29, 1, 90, 105, 12366.0f, -15766.0f, 16895.0f},  // Z1_MD1_Rm05 Z1_MD1_Rm05_BoatCoin_01
+    {kCoin, kIconCoin, 3, 9, 1, 31, 1, 348, 111, 12699.6f, -28602.8f, 16504.1f},  // Z1_MD1_Rm07 Z1_MD1_Rm07_BoatCoin_01
+    {kCoin, kIconCoin, 3, 9, 1, 202, 6, 10, 112, 13443.2f, -22268.1f, 17336.4f},  // Z1_MD1_Rm12 Z1_MD1_Rm12_BoatCoin
+    {kCoin, kIconCoin, 3, 9, 1, 204, 5, 238, 114, 10012.1f, -21820.0f, 17228.6f},  // Z1_MD1_Rm14 Z1_MD1_Rm14_BoatCoin
+    {kCoin, kIconCoin, 3, 10, 1, 128, 3, 277, 100, -8763.0f, -26332.9f, 14171.4f},  // Z1_MD2_Rm02 Z1_MD2_Rm02_BoatCoin
+    {kCoin, kIconCoin, 3, 10, 1, 133, 3, 1169, 107, 446.6f, -27894.0f, 15799.8f},  // Z1_MD2_Rm07 Z1_MD2_Rm07_BoatCoin
+    {kCoin, kIconCoin, 3, 10, -1, 134, 3, 123, 208, -10373.2f, -30848.2f, 13712.1f},  // Z1_MD2_Rm08 Z1_MD2_Rm08_BoatCoin
+    {kCoin, kIconCoin, 3, 10, 1, 135, 3, 37, 110, -11384.0f, -29225.0f, 15025.0f},  // Z1_MD2_Rm09 Z1_MD2_Rm09_BoatCoin
+    {kCoin, kIconCoin, 3, 10, 1, 137, 3, 99, 111, -12475.3f, -24892.0f, 15194.8f},  // Z1_MD2_Rm11 Z1_MD2_Rm11_BoatCoin
+    {kCoin, kIconCoin, 3, 11, 1, 62, 1, 428, 104, 22405.6f, 17123.6f, 14455.6f},  // Z1_MD3_Rm02 Z1_MD3_Rm02_BoatCoin
+    {kCoin, kIconCoin, 3, 11, -1, 63, 1, 837, 217, 23295.9f, 24956.3f, 13231.3f},  // Z1_MD3_Rm03 Z1_MD3_Rm03_BoatCoin
+    {kCoin, kIconCoin, 3, 11, 1, 68, 1, 933, 108, 14489.1f, 14876.2f, 14921.0f},  // Z1_MD3_Rm08 Z1_MD3_Rm08_BoatCoin
+    {kCoin, kIconCoin, 3, 11, 1, 115, 9, 22, 107, 6996.0f, 17054.0f, 14711.0f},  // Z1_MD3_Rm12 Z1_MD3_Rm12_BoatCoin
+    {kCoin, kIconCoin, 3, 11, 1, 116, 1, 106, 108, 10919.0f, 15811.0f, 14436.0f},  // Z1_MD3_Rm14 Z1_MD3_Rm14_BoatCoin
+    {kCoin, kIconCoin, 3, 12, 1, 72, 1, 126, 101, 22580.5f, -2872.3f, 13755.2f},  // Z1_OS_01 Z1_OS_01_BoatCoin
+    {kCoin, kIconCoin, 3, 12, 1, 103, 1, 112, 102, 31182.9f, -17215.9f, 14125.0f},  // Z1_OS_02 Z1_OS_02_BoatCoin
+    {kCoin, kIconCoin, 3, 12, 1, 105, 1, 221, 109, -5324.1f, -1359.2f, 13279.5f},  // Z1_OS_03 Z1_OS_03_BoatCoin
+    {kCoin, kIconCoin, 3, 12, 1, 106, 1, 119, 105, -17853.5f, -1472.6f, 13826.8f},  // Z1_OS_04 Z1_OS_04_BoatCoin
+    {kCoin, kIconCoin, 3, 12, 1, 106, 1, 131, 104, -17733.0f, 3086.9f, 12475.1f},  // Z1_OS_04 Z1_OS_04_BoatCoin_2
+    {kCoin, kIconCoin, 3, 12, 1, 106, 1, 137, 105, -19550.3f, -2043.3f, 13895.0f},  // Z1_OS_04 Z1_OS_04_BoatCoin_3
+    {kCoin, kIconCoin, 3, 12, 1, 119, 1, 312, 105, -22924.0f, -6810.8f, 14326.4f},  // Z1_OS_05 Z1_OS_05_BoatCoin
+    {kCoin, kIconCoin, 3, 12, 1, 119, 1, 318, 105, -19331.5f, -14130.2f, 12057.9f},  // Z1_OS_05 Z1_OS_05_BoatCoin_2
+    {kCoin, kIconCoin, 3, 12, 1, 119, 1, 324, 105, -14918.4f, -12541.3f, 13247.2f},  // Z1_OS_05 Z1_OS_05_BoatCoin_3
+    {kCoin, kIconCoin, 3, 12, 1, 119, 1, 330, 105, -9617.9f, -12014.5f, 13219.7f},  // Z1_OS_05 Z1_OS_05_BoatCoin_4
+    {kCoin, kIconCoin, 3, 12, 1, 121, 1, 55, 107, 31532.6f, -2756.2f, 13868.5f},  // Z1_OS_07 Z1_OS_07_BoatCoin
+    {kCoin, kIconCoin, 3, 12, 1, 205, 3, 19, 110, 26314.1f, -23168.6f, 13798.1f},  // Z1_OS_11 Z1_OS_11_BoatCoin
+    {kCoin, kIconCoin, 3, 12, 1, 267, 1, 21, 101, 29681.1f, 300.2f, 13380.0f},  // Z1_OS_RN01B Z1_OS_RN01B_BoatCoin
+    {kCoin, kIconCoin, 3, 12, 1, 231, 2, 206, 102, 26144.9f, -15890.5f, 13513.3f},  // Z1_OS_RN_02 Z1_OS_RN_02_BoatCoin
+    {kCoin, kIconCoin, 3, 12, 1, 256, 1, 38, 113, -3701.7f, -11062.9f, 14334.0f},  // Z1_OS_RN_5C Z1_OS_RN_5C_BoatCoin
+    {kCoin, kIconCoin, 3, 12, 1, 201, 3, 111, 103, 2316.3f, -10910.2f, 13142.1f},  // Z1_Twn_Ent Z1_Twn_Ent_BoatCoin
+    {kCoin, kIconCoin, 3, 14, 1, 75, 4, 227, 101, -17854.3f, 7774.3f, 11783.2f},  // Z1_SD1_Rm02 Z1_SD1_Rm02_BoatCoin
+    {kCoin, kIconCoin, 3, 15, 1, 188, 1, 214, 104, 21405.0f, -29311.5f, 13987.2f},  // Z1_SD2_Rm04 Z1_SD2_Rm04_BoatCoin
+    {kCoin, kIconCoin, 3, 16, 1, 240, 4, 109, 106, 770.2f, -34351.2f, 13645.7f},  // Z1_Twn_Rm06 Z1_Twn_Rm06_BoatCoin
+    {kCoin, kIconCoin, 5, 19, 1, 332, 0, 160, 103, -20468.5f, 40647.2f, -7314.8f},  // Z2_Cat_Rm04 Z2_Cat_Rm04_BoatCoin
+    {kCoin, kIconCoin, 5, 19, 2, 334, 0, 27, 205, -19242.3f, 34410.3f, -7232.1f},  // Z2_Cat_Rm06 Z2_Cat_Rm09_BoatCoin
+    {kCoin, kIconCoin, 5, 20, -3, 408, 1, 103, 401, -5006.5f, 15745.0f, 1306.3f},  // Z2_Crypt_02 Z2_Crypt_03_BoatCoin
+    {kCoin, kIconCoin, 5, 20, -2, 386, 1, 21, 303, -3164.1f, 20637.7f, 133.0f},  // Z2_Crypt_06 Z2_Crypt_06_BoatCoin
+    {kCoin, kIconCoin, 5, 21, 1, 275, 1, 225, 103, 13503.4f, 5943.2f, -2802.3f},  // Z2_LD_Rm03 Z2_LD_Rm03_BoatCoin
+    {kCoin, kIconCoin, 5, 21, 2, 274, 1, 483, 207, 6638.0f, 4317.5f, -1695.4f},  // Z2_LD_Rm06 Z2_LD_Rm06_BoatCoin
+    {kCoin, kIconCoin, 5, 21, 4, 281, 1, 290, 411, 10539.8f, 8444.3f, 1520.5f},  // Z2_LD_Rm11 Z2_LD_Rm11_BoatCoin
+    {kCoin, kIconCoin, 5, 21, 4, 283, 1, 239, 413, 7130.7f, 4876.4f, 2339.6f},  // Z2_LD_Rm13 Z2_LD_Rm13_BoatCoin
+    {kCoin, kIconCoin, 5, 22, -2, 158, 1, 791, 308, -28419.5f, 29818.1f, 2961.9f},  // Z2_MD1_Rm08 Z2_MD1_Rm08_BoatCoin
+    {kCoin, kIconCoin, 5, 22, 2, 376, 1, 20, 109, -30281.0f, 33034.0f, 4157.0f},  // Z2_MD1_Rm15 Z2_MD1_Rm15_BoatCoin
+    {kCoin, kIconCoin, 5, 22, -2, 223, 1, 76, 308, -28983.0f, 31426.0f, 2935.0f},  // Z2_MD1_Rm3T Z2_MD1_Rm3T_BoatCoin
+    {kCoin, kIconCoin, 5, 23, 4, 177, 1, 50, 101, 631.0f, -6771.6f, -5790.2f},  // Z2_MD2_Rm01 Z2_MD2_Rm01_BoatmanCoin
+    {kCoin, kIconCoin, 5, 23, 3, 183, 1, 19, 306, 5124.7f, -11300.2f, -6224.1f},  // Z2_MD2_Rm07 Z2_MD2_Rm07_BoatCoin
+    {kCoin, kIconCoin, 5, 23, 1, 190, 1, 269, 503, 6258.9f, -3699.2f, -7363.7f},  // Z2_MD2_Rm14 Z2_MD2_Rm14_BoatCoin
+    {kCoin, kIconCoin, 5, 24, 1, 210, 1, 66, 115, 16958.0f, -28733.7f, -2826.9f},  // Z2_MD3_Rm08 Z2_MD3_Rm08_BoatCoin
+    {kCoin, kIconCoin, 5, 24, 2, 212, 1, 128, 210, 11128.4f, -35413.9f, -1474.4f},  // Z2_MD3_Rm11 item_boatmancoin
+    {kCoin, kIconCoin, 5, 24, 1, 352, 1, 28, 115, 15708.0f, -28504.0f, -2700.0f},  // Z2_MD3_Rm15 Z2_MD3_Rm15_BoatCoin
+    {kCoin, kIconCoin, 5, 36, 1, 197, 1, 82, 103, -3527.2f, -1038.7f, 440.7f},  // Z2_OS_04 Z2_OS_04_BoatCoin
+    {kCoin, kIconCoin, 5, 36, 1, 197, 1, 162, 103, -5887.1f, 125.5f, 256.2f},  // Z2_OS_04 Z2_OS_04_BoatCoin_2
+    {kCoin, kIconCoin, 5, 36, 1, 197, 1, 164, 103, -3632.6f, 2572.1f, 151.2f},  // Z2_OS_04 Z2_OS_04_BoatCoin_3
+    {kCoin, kIconCoin, 5, 36, 1, 197, 1, 230, 105, -12415.7f, -35.8f, 406.3f},  // Z2_OS_04 Z2_OS_04_BoatCoin_4
+    {kCoin, kIconCoin, 5, 36, 1, 199, 1, 65, 106, 9219.0f, -18382.3f, -2552.9f},  // Z2_OS_06 Z2_OS_06_BoatCoin
+    {kCoin, kIconCoin, 5, 36, 1, 302, 1, 240, 102, -5434.6f, 8509.5f, 735.1f},  // Z2_OS_RN03a Z2_OS_Rn03C_BoatCoin
+    {kCoin, kIconCoin, 5, 36, 1, 390, 1, 60, 103, 2736.3f, -731.3f, -1226.2f},  // Z2_OS_RN04b Z2_OS_RN04B_BoatCoin
+    {kCoin, kIconCoin, 5, 36, 1, 304, 1, 114, 105, -18078.9f, 5937.7f, -584.8f},  // Z2_OS_RN05a Z2_OS_RN05A_BoatCoin
+    {kCoin, kIconCoin, 5, 36, 1, 367, 1, 39, 106, 7092.2f, -3161.4f, -2587.0f},  // Z2_OS_RN06c Z2_OS_RN06C_BoatCoin
+    {kCoin, kIconCoin, 5, 36, 1, 368, 1, 95, 106, 18976.0f, -20288.0f, -1888.0f},  // Z2_OS_RN06d Z2_OS_RN06D_BoatCoin
+    {kCoin, kIconCoin, 5, 36, 1, 404, 1, 24, 102, -6050.1f, 9674.6f, 1066.6f},  // Z2_TNS24_06 item_boatmancoin
+    {kCoin, kIconCoin, 5, 40, 2, 305, 1, 616, 206, -643.9f, -14487.0f, 55.5f},  // Z2_OS_RN06a Z2_OS_RN06A_BoatCoin
+    {kCoin, kIconCoin, 5, 42, -1, 216, 1, 30, 105, -26221.5f, 13602.9f, 5108.6f},  // Z2_Town_Hld Z2_Twn_Hld_BoatCoin
+    {kCoin, kIconCoin, 6, 43, 1, 80, 2, 89, 1001, -9661.6f, -34588.7f, -336.2f},  // Z3_AO_04 Z3_AO_04_BoatCoin_01
+    {kCoin, kIconCoin, 6, 43, 1, 81, 5, 205, 101, 4930.7f, -31591.9f, -690.7f},  // Z3_AO_05 Z3_AO_05_BoatCoin_02
+    {kCoin, kIconCoin, 6, 43, 1, 81, 5, 206, 100, 7486.6f, -33502.4f, 2863.9f},  // Z3_AO_05 Z3_AO_05_BoatCoin_01
+    {kCoin, kIconCoin, 6, 43, 1, 88, 1, 12, 100, -11446.3f, -33417.1f, 27.0f},  // Z3_DT Z3_DT_BoatCoin_02
+    {kCoin, kIconCoin, 6, 43, 1, 88, 1, 13, 100, -11368.0f, -32987.3f, 27.0f},  // Z3_DT Z3_DT_BoatCoin_01
+    {kCoin, kIconCoin, 6, 45, 1, 94, 2, 17, 108, 849.0f, -9584.1f, -1020.0f},  // Z3_Earth08b Z2_Earth_08_BoatCoin_2
+    {kCoin, kIconCoin, 6, 45, 1, 4, 1, 101, 103, -2643.0f, 2476.0f, -176.0f},  // Z3_Earth_03 Z3_Earth_03_BoatCoin_01
+    {kCoin, kIconCoin, 6, 45, 1, 4, 1, 104, 103, -535.6f, -186.4f, -168.8f},  // Z3_Earth_03 Z3_Earth_03_BoatCoin_02
+    {kCoin, kIconCoin, 6, 45, -1, 27, 1, 85, 205, -4860.2f, -3704.2f, -538.8f},  // Z3_Earth_05 Z3_Earth_05_BoatCoin_01
+    {kCoin, kIconCoin, 6, 45, 1, 29, 3, 66, 107, -8737.9f, -8941.5f, -361.2f},  // Z3_Earth_07 Z2_Earth_07_BoatCoin
+    {kCoin, kIconCoin, 6, 45, 1, 52, 2, 98, 210, -10323.0f, 2605.9f, -538.6f},  // Z3_Earth_10 Z3_Earth_10_BoatCoin
+    {kCoin, kIconCoin, 6, 45, 2, 77, 1, 26, 310, -3616.7f, 820.1f, 149.0f},  // Z3_Earth_15 Z3_Earth_15_BoatCoin_01
+    {kCoin, kIconCoin, 6, 46, 2, 31, 1, 491, 207, 24307.6f, 41710.4f, 1026.2f},  // Z3_LD_Rm02 Z3_LD_02_BoatCoin_02
+    {kCoin, kIconCoin, 6, 46, 2, 31, 1, 500, 202, 26669.5f, 42893.6f, 987.4f},  // Z3_LD_Rm02 Z3_LD_02_BoatCoin_03
+    {kCoin, kIconCoin, 6, 46, 1, 31, 1, 577, 101, 27644.4f, 40570.2f, 440.3f},  // Z3_LD_Rm02 Z3_LD_02_BoatCoin_01
+    {kCoin, kIconCoin, 6, 46, 1, 66, 1, 455, 106, 33284.8f, 49100.4f, 720.9f},  // Z3_LD_Rm06 Z3_LD_06_BoatCoin_02
+    {kCoin, kIconCoin, 6, 46, 1, 66, 1, 457, 106, 34071.7f, 45280.4f, 755.6f},  // Z3_LD_Rm06 Z3_LD_06_BoatCoin_03
+    {kCoin, kIconCoin, 6, 46, 2, 40, 0, 33, 611, 29163.0f, 47713.6f, 966.8f},  // Z3_LD_Rm11 Z3_LD_11_BoatCoin
+    {kCoin, kIconCoin, 6, 46, 2, 41, 0, 580, 611, 27624.8f, 50901.6f, 914.3f},  // Z3_LD_Rm12 Z3_LD_12_BoatCoin_02
+    {kCoin, kIconCoin, 6, 46, 2, 79, 2, 17, 612, 25804.9f, 47242.9f, -60.9f},  // Z3_LD_Rm16 Z3_LD_16_BoatCoin
+    {kCoin, kIconCoin, 7, 47, 1, 56, 1, 71, 105, -348.1f, -1654.6f, 3125.0f},  // Z4_LD_02 Z4_LD_02_BoatCoin
+    {kCoin, kIconCoin, 7, 47, 1, 60, 1, 234, 105, -2965.0f, 833.3f, 3123.9f},  // Z4_LD_06 Z4_LD_06_BoatCoin
+    {kCoin, kIconCoin, 7, 48, 1, 70, 1, 86, 505, 481.1f, 993.1f, 7334.6f},  // Z4_LD_05Pst Z4_LD_05Pst_BoatCoin
+    {kCoin, kIconCoin, 7, 48, 1, 75, 3, 232, 506, -4370.0f, -65.2f, 7097.7f},  // Z4_LD_06Pst Z4_LD_06Pst_BoatCoin
+    {kCoin, kIconCoin, 7, 48, 1, 77, 1, 102, 507, 2906.7f, 3466.7f, 7552.0f},  // Z4_LD_07Pst Z4_LD_07Pst_BoatCoin
 };
 }  // namespace fixes::collectibles::data

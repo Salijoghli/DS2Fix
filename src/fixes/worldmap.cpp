@@ -1055,6 +1055,10 @@ void GlideTo(float x, float y) {
     g_glide = true;
 }
 
+float Zoom() { return g_scale.load(std::memory_order_relaxed); }
+
+void SetZoom(float scale) { g_scale = std::clamp(scale, kMinScale, kMaxScale); }
+
 void Install(const std::wstring& gameDir) {
     std::wstring flag = gameDir + L"DS2Fix_mapquesttest";
     if (GetFileAttributesW(flag.c_str()) != INVALID_FILE_ATTRIBUTES) {

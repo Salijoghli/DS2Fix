@@ -25,8 +25,8 @@ namespace {
 namespace col = fixes::collectibles;
 constexpr const char* kTypeNames[6] = {"pages", "relics", "stonebites", "gnomes", "chests", "coins"};
 
-enum class Phase { WaitGameplay, OpenMap, WaitOpen, Settle, Snapshot, Toggle, ToggleWait, Glide, GlideWait, Close,
-                   CloseWait, Done };
+enum class Phase { WaitGameplay, OpenMap, WaitOpen, Settle, Snapshot, Zoom, ZoomWait, ZoomShot, Textures, Toggle,
+                   ToggleWait, Glide, GlideWait, Close, CloseWait, Done };
 Phase g_phase = Phase::WaitGameplay;
 double g_delay = 0, g_at = 0;
 timing::Sustain g_steady;
@@ -36,6 +36,11 @@ double g_tabAt = -1;
 bool g_toggled = false;
 int g_fails = 0;
 std::string g_failText, g_groupName;
+// Zoom steps (DS2Fix's zoom: 1 = the game's, below 1 zoomed in): the badge size is logged at each, with a SHOT.
+constexpr float kZooms[] = {1.0f, 0.5f, 0.25f, 2.0f};
+int g_zoomStep = 0;
+float g_zoom0 = 1;      // the zoom before the probe (restored)
+bool g_zoomed = false;  // the zoom steps ran (once)
 
 void SendVk(int vk, bool up) {
     INPUT in{};
@@ -102,6 +107,14 @@ col::test::Stats LogStats(const char* when) {
     logger::Info("CollectTest: [{}] found (save values {}): {}; save worlds: {}; icon textures {}/{}", when,
                  s.saveRead ? "read" : "NOT READ", found, s.saveWorlds.empty() ? "none" : s.saveWorlds, s.iconsLoaded,
                  s.iconCount);
+    logger::Info("CollectTest: [{}] not drawn: {} on other floors, {} in rooms not revealed, {} in rooms the map "
+                 "doesn't list; map rooms {} ({} revealed)",
+                 when, s.skipFloor, s.skipHidden, s.skipNoRoom, s.rooms < 0 ? std::string("NOT READABLE")
+                                                                          : std::to_string(s.rooms),
+                 s.roomsRevealed);
+    logger::Info("CollectTest: [{}] map icon sources: {}", when, s.mapSources.empty() ? "none" : s.mapSources);
+    logger::Info("CollectTest: [{}] legend icon sources: {}; panel rows {} ({} with an icon)", when,
+                 s.legendSources.empty() ? "none loaded" : s.legendSources, s.panelRows, s.panelIcons);
     return s;
 }
 
@@ -195,12 +208,81 @@ void OnTick() {
                 for (int t = 0; t < 6; ++t) drawn += s.drawn[t] + s.hidden[t];
                 if (!s.map.empty() && drawn == 0 && s.groups == 0)
                     logger::Write("CollectTest: note: no collectibles on this map and no dungeon groups");
-                if (s.groups == 0) {
-                    g_phase = Phase::Toggle;
-                    return;
+                if (s.drawn[0] + s.drawn[1] + s.drawn[2] + s.drawn[3] + s.drawn[4] + s.drawn[5] > 0 &&
+                    s.skipFloor + s.skipHidden + s.skipNoRoom == 0 && s.rooms < 0)
+                    logger::Write("CollectTest: note: map rooms not readable, only the floor filter applies");
+            }
+            if (!g_zoomed) {
+                g_zoomed = true;
+                g_zoom0 = fixes::worldmap::Zoom();
+                g_zoomStep = 0;
+                col::test::ProbeTextures();
+                float x = 0, y = 0;
+                if (col::test::NearestSpot(x, y)) {
+                    logger::Info("CollectTest: centring the nearest drawn collectible ({:.0f}, {:.0f}) for the zoom "
+                                 "shots", x, y);
+                    fixes::worldmap::GlideTo(x, y);
+                }
+                g_phase = Phase::Zoom;
+                return;
+            }
+            g_phase = s.groups == 0 && !g_toggled ? Phase::Toggle : Phase::Glide;
+            return;
+        }
+        case Phase::Zoom:
+            fixes::worldmap::SetZoom(kZooms[g_zoomStep]);
+            g_phase = Phase::ZoomWait;
+            g_at = now + 1.2;
+            return;
+        case Phase::ZoomWait: {
+            if (now < g_at) return;
+            auto s = col::test::Read();
+            int drawn = 0, vis = 0;
+            for (int t = 0; t < 6; ++t) {
+                drawn += s.drawn[t];
+                vis += s.visible[t];
+            }
+            // Map badge in the game's map icon units (scaled to the screen like its quest marker); the icon inside
+            // at iconFill of it; legend / panel badges in movie (stage) units.
+            logger::Info("CollectTest: zoom {:.2f}: map badge {:.1f} units = {:.2f} x the game's quest marker ({:.0f}), "
+                         "icon {:.1f} units; {} drawn, {} in view; legend / panel badge {:.0f} stage units",
+                         s.zoom, s.badge, s.marker > 0 ? s.badge / s.marker : 0.0f, s.marker, s.badge * s.iconFill,
+                         drawn, vis, s.uiBadge);
+            if (!(s.badge >= s.marker * 0.75f && s.badge <= s.marker * 1.45f))
+                Fail("map badge size out of range at zoom " + std::to_string(s.zoom));
+            char shot[32];
+            std::snprintf(shot, sizeof(shot), "zoom_%03d", static_cast<int>(kZooms[g_zoomStep] * 100 + 0.5f));
+            logger::Info("CollectTest: SHOT {}", shot);
+            g_phase = Phase::ZoomShot;
+            g_at = now + 1.5;  // the session script takes the screenshot
+            return;
+        }
+        case Phase::ZoomShot:
+            if (now < g_at) return;
+            if (++g_zoomStep < static_cast<int>(sizeof(kZooms) / sizeof(kZooms[0]))) {
+                g_phase = Phase::Zoom;
+                return;
+            }
+            fixes::worldmap::SetZoom(g_zoom0);
+            g_phase = Phase::Textures;
+            g_at = now + 6;
+            return;
+        case Phase::Textures: {
+            std::string report;
+            if (!col::test::TextureReport(report)) {
+                if (now < g_at) return;
+                logger::Write("CollectTest: texture sizes: NO REPORT (the map screen's probe clips didn't finish)");
+            } else {
+                size_t a = 0;
+                while (a <= report.size()) {
+                    size_t b = report.find('\n', a);
+                    if (b == std::string::npos) b = report.size();
+                    if (b > a) logger::Info("CollectTest: texture {}", report.substr(a, b - a));
+                    a = b + 1;
                 }
             }
-            g_phase = Phase::Glide;
+            auto s = col::test::Read();
+            g_phase = s.groups == 0 && !g_toggled ? Phase::Toggle : Phase::Glide;
             return;
         }
         case Phase::Toggle:
@@ -237,10 +319,14 @@ void OnTick() {
             logger::Info("CollectTest: view center ({:.0f}, {:.0f}); panel for {}: {}", cx, cy, g_groupName,
                          flat.empty() ? "EMPTY" : flat);
             if (flat.empty()) Fail("hover panel empty on the dungeon group " + g_groupName);
-            logger::Info("CollectTest: legend at the dungeon group: {} rows, {} with an icon{}{}", s.legendRows,
-                         s.legendIcons, s.legendNoIcon.empty() ? "" : "; NO ICON: ", s.legendNoIcon);
+            logger::Info("CollectTest: legend at the dungeon group: {} rows, {} with an icon{}{}; panel rows {} ({} "
+                         "with an icon)", s.legendRows, s.legendIcons, s.legendNoIcon.empty() ? "" : "; NO ICON: ",
+                         s.legendNoIcon, s.panelRows, s.panelIcons);
+            if (s.panelRows > 0 && s.panelIcons < s.panelRows) Fail("panel rows without an icon");
+            logger::Write("CollectTest: SHOT dungeon_panel");
             CheckLegendIcons(s, "at the dungeon group");
             g_phase = Phase::Close;
+            g_at = now + 1.5;  // the panel screenshot
             return;
         }
         case Phase::Close:

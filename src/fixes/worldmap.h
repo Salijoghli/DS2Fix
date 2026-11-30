@@ -14,4 +14,8 @@ void* MapMovie();
 bool ViewRect(float out[4]);
 // Glides the view center to world (x, y) as a click on the map does (for tests).
 void GlideTo(float x, float y);
+// DS2Fix's zoom: the factor on the width of the world the full map shows (1 = the game's, below 1 zoomed in, 0.25 ..
+// 6). Any thread. SetZoom (for tests) clamps to that range.
+float Zoom();
+void SetZoom(float scale);
 }
