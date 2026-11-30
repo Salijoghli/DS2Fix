@@ -100,10 +100,18 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   device got the monitor size. Fixed: the exe's GetClientRect answers with the game's size for its window (the asked
   client size before the device, then the back buffer), Present fits the back buffer into the window with its aspect
   kept (COPY swap effect + dest rect, GDI black bars, D3DPRESENTFLAG_VIDEO), GetCursorPos / SetCursorPos imports map
-  window <-> back buffer pixels, ImGui DisplaySize = back buffer. Live changes reset with the new size (0x14074E7F8).
-  Probe: DS2Fix_restest (src/restest.h). To test at 1920x1200 with the game closed: options.dopt (Steam userdata
-  remote folder) bytes 0x25-0x28 = height, 0x29-0x2C = width, little-endian uint32 (b0 04 00 00 / 80 07 00 00).
-  To confirm in game: picture, bars, menu clicks, F2 menu, HUD presets, live change in Options > Video.
+  window <-> back buffer pixels, ImGui DisplaySize = back buffer.
+  Run 9 (2026-11-30): native all ok, but the game still started at 2560x1440 with 1920x1200 in options.dopt. Second
+  cause (work/borderless-res2), the game's own: it copies the options object's size into its startup window size
+  (0x1400A324F) before the options file is read (0x14077E7AC, Steam Remote Storage), so the object holds its default,
+  the desktop size (0x14077E568), and the options screen then shows that too. Vanilla bug, also in exclusive
+  fullscreen. The options screen can't change the resolution live: setDisplayResolution (0x1401AB66C) only stores it
+  and shows the restart text; its applyDisplayChanges call has no handler in the exe. Fixed: src/fixes/resolution.cpp
+  reads options.dopt in DllMain (Steam userdata/<ActiveUser>/388410/remote, else Documents) and puts its size into
+  the options object at 0x1400A324F (mid hook installed from the game's SteamAPI_Init import call, same startup
+  function, earlier). Probe: DS2Fix_restest (src/restest.h), "res=1920x1200" in the flag file forces that size for
+  the session. To confirm in game: picture, bars, menu clicks, F2 menu, HUD presets; then choose a resolution in
+  Options > Video, Esc, restart: the game must start at it.
 - [ ] Collectibles on the world map (user, 2026-11-29): Lost Relics, Stonebites, gnome statues, Book of the Dead pages,
   chests, Boatman coins as map icons (game icon art, tinted), toggle per type, collected ones hidden or dimmed, legend
   rows, optional minimap within range. Positions from worlds.bin level data (table), collected state from the pickup
