@@ -2,8 +2,8 @@
 // Reads the Video Resolution from the game's options file (options.dopt). Pure (unit tested).
 //
 // Layout (written by 0x14077F380, read by 0x14077EA94): "DOPT", a byte (stream byte order flag, 0 here), the version
-// (uint32, 13 in the Deathinitive Edition), then one byte per option from offset 9 (volumes, toggles; the fullscreen
-// toggle at 0x17), then uint32s: gamma at 0x21, height at 0x25, width at 0x29, then a float at 0x2D. Little-endian.
+// (uint32, 13 in the Deathinitive Edition), then one byte per option from offset 9 (volumes, toggles; Fullscreen at 0x17,
+// VSync at 0x18), then uint32s: gamma at 0x21, height at 0x25, width at 0x29, then a float at 0x2D. Little-endian.
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -13,6 +13,7 @@ struct FileResolution {
     bool ok = false;
     int width = 0, height = 0;
     bool fullscreen = false;
+    bool vsync = false;
     int version = 0;
 };
 
@@ -31,6 +32,7 @@ inline FileResolution ParseOptions(const uint8_t* data, size_t size) {
     r.width = w;
     r.height = h;
     r.fullscreen = data[0x17] != 0;
+    r.vsync = data[0x18] != 0;
     r.ok = true;
     return r;
 }

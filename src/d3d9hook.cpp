@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <d3d9.h>
 #include <atomic>
+#include <format>
+#include <string>
 
 #include "iat.h"
 #include "log.h"
@@ -32,6 +34,12 @@ bool g_forceWindowed = false;
 void (*g_paramsFilter)(D3DPRESENT_PARAMETERS*, HWND) = nullptr;
 bool (*g_presentDest)(RECT*) = nullptr;
 std::atomic<unsigned> g_bbW{0}, g_bbH{0};
+// The present parameters in effect (last successful CreateDevice / Reset) and counters (see PresentState).
+std::atomic<unsigned> g_interval{0}, g_swap{0}, g_count{0};
+std::atomic<bool> g_windowed{false}, g_haveParams{false};
+std::atomic<int> g_resetsOk{0}, g_resetsFailed{0};
+std::atomic<uint64_t> g_presents{0};
+UINT g_loweredCount = 0;  // the game's back buffer count while COPY gets 1 (render thread)
 HWND g_deviceWindow = nullptr;
 Callbacks g_cb;
 void (*g_beforeCreateDevice)() = nullptr;
@@ -66,27 +74,70 @@ bool MakeWindowed(D3DPRESENT_PARAMETERS* pp) {
 void NoteBackBuffer(const D3DPRESENT_PARAMETERS* pp) {
     g_bbW.store(pp->BackBufferWidth);
     g_bbH.store(pp->BackBufferHeight);
+    g_interval.store(pp->PresentationInterval);
+    g_swap.store(static_cast<unsigned>(pp->SwapEffect));
+    g_count.store(pp->BackBufferCount);
+    g_windowed.store(pp->Windowed != FALSE);
+    g_haveParams.store(true);
+}
+
+// D3DSWAPEFFECT_COPY allows one back buffer. The game creates its device with two in exclusive fullscreen with V-sync
+// on, and its own fullscreen -> windowed switch (Reset with COPY, never used in the shipped game before DS2Fix made
+// Fullscreen live) keeps that count: the Reset would fail with D3DERR_INVALIDCALL and the game would retry it every
+// frame. The present parameters are the game's own (renderer +0x150), so the count is put back when the swap effect
+// is no longer COPY. Before / after the borderless filter (which uses COPY with one back buffer itself).
+void RestoreBufferCount(D3DPRESENT_PARAMETERS* pp) {
+    if (g_loweredCount && pp->SwapEffect != D3DSWAPEFFECT_COPY) {
+        pp->BackBufferCount = g_loweredCount;
+        g_loweredCount = 0;
+    }
+}
+void LimitCopyBuffers(D3DPRESENT_PARAMETERS* pp) {
+    if (pp->SwapEffect == D3DSWAPEFFECT_COPY && pp->BackBufferCount > 1) {
+        logger::Info("D3D9: swap effect COPY with {} back buffers (not allowed): 1", pp->BackBufferCount);
+        g_loweredCount = pp->BackBufferCount;
+        pp->BackBufferCount = 1;
+    }
+}
+
+const char* IntervalName(unsigned i) {
+    switch (i) {
+        case D3DPRESENT_INTERVAL_DEFAULT: return "default";
+        case D3DPRESENT_INTERVAL_ONE: return "ONE (v-sync)";
+        case D3DPRESENT_INTERVAL_TWO: return "TWO";
+        case D3DPRESENT_INTERVAL_IMMEDIATE: return "IMMEDIATE (no v-sync)";
+        default: return "other";
+    }
+}
+
+std::string ParamsText(const D3DPRESENT_PARAMETERS* pp) {
+    return std::format("swap effect {}, {} back buffer(s), present interval {}", static_cast<int>(pp->SwapEffect),
+                       pp->BackBufferCount, IntervalName(pp->PresentationInterval));
 }
 
 HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* pp) {
     bool fs = g_forceWindowed && pp && MakeWindowed(pp);
+    if (pp) RestoreBufferCount(pp);
     if (pp && g_paramsFilter) g_paramsFilter(pp, pp->hDeviceWindow ? pp->hDeviceWindow : g_deviceWindow);
+    if (pp) LimitCopyBuffers(pp);
     for (int i = 0, n = g_listenerCount.load(); i < n; ++i)
         if (g_listeners[i].onBeforeReset) g_listeners[i].onBeforeReset();
     if (g_cb.onBeforeReset) g_cb.onBeforeReset();
     HRESULT hr = g_Reset(device, pp);
     if (pp)
-        logger::Info("D3D9: device reset {}x{} {} -> {:#x}", pp->BackBufferWidth, pp->BackBufferHeight,
+        logger::Info("D3D9: device reset {}x{} {}; {} -> {:#x}", pp->BackBufferWidth, pp->BackBufferHeight,
                      std::string(g_forceWindowed ? (fs ? "windowed (game asked for fullscreen)" : "windowed")
                                                  : (pp->Windowed ? "windowed" : "fullscreen")),
-                     static_cast<uint32_t>(hr));
+                     ParamsText(pp), static_cast<uint32_t>(hr));
     if (SUCCEEDED(hr) && pp) NoteBackBuffer(pp);
+    (SUCCEEDED(hr) ? g_resetsOk : g_resetsFailed).fetch_add(1);
     if (SUCCEEDED(hr) && g_cb.onAfterReset) g_cb.onAfterReset(device);
     return hr;
 }
 
 HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* src, const RECT* dst, HWND wnd,
                                       const RGNDATA* dirty) {
+    g_presents.fetch_add(1, std::memory_order_relaxed);
     for (int i = 0, n = g_listenerCount.load(); i < n; ++i)
         if (g_listeners[i].onPresent) g_listeners[i].onPresent(device);
     if (g_cb.onPresent) g_cb.onPresent(device);
@@ -109,12 +160,13 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
     if (g_beforeCreateDevice) g_beforeCreateDevice();
     bool fs = g_forceWindowed && pp && MakeWindowed(pp);
     if (pp && g_paramsFilter) g_paramsFilter(pp, pp->hDeviceWindow ? pp->hDeviceWindow : focus);
+    if (pp) LimitCopyBuffers(pp);
     HRESULT hr = g_CreateDevice(d3d, adapter, type, focus, flags, pp, out);
     if (pp)
-        logger::Info("D3D9: device created {}x{} {} -> {:#x}", pp->BackBufferWidth, pp->BackBufferHeight,
+        logger::Info("D3D9: device created {}x{} {}; {} -> {:#x}", pp->BackBufferWidth, pp->BackBufferHeight,
                      std::string(g_forceWindowed ? (fs ? "windowed (game asked for fullscreen)" : "windowed (game asked for windowed)")
                                                  : (pp->Windowed ? "windowed" : "fullscreen")),
-                     static_cast<uint32_t>(hr));
+                     pp ? ParamsText(pp) : std::string(), static_cast<uint32_t>(hr));
     if (SUCCEEDED(hr) && out && *out) {
         if (pp) NoteBackBuffer(pp);
         g_deviceWindow = pp && pp->hDeviceWindow ? pp->hDeviceWindow : focus;
@@ -153,6 +205,19 @@ bool BackBufferSize(unsigned& w, unsigned& h) {
     w = g_bbW.load();
     h = g_bbH.load();
     return w && h;
+}
+
+PresentState GetPresentState() {
+    PresentState s;
+    s.valid = g_haveParams.load();
+    s.interval = g_interval.load();
+    s.swapEffect = g_swap.load();
+    s.backBufferCount = g_count.load();
+    s.windowed = g_windowed.load();
+    s.resetsOk = g_resetsOk.load();
+    s.resetsFailed = g_resetsFailed.load();
+    s.presents = g_presents.load(std::memory_order_relaxed);
+    return s;
 }
 void SetBeforeCreateDevice(void (*fn)()) { g_beforeCreateDevice = fn; }
 

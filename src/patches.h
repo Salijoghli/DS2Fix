@@ -447,6 +447,50 @@ inline constexpr PatchSpec kUiMovieGetter{
     "48 8B C4 55 57 41 54 41 56 41 57 48 8D 68 C8 48 81 EC 10 01 00 00 48 C7 45 E0 FE FF FF FF 48 89 58 18 48 89 70 20 "
     "48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 08 4C 8B FA 48 8B F1 83 64 24 58 00 41 BE 01 00 00 00 80 B9 7A 01 00 00 00",
     0, 0xA074F4, 0};
+// Live Fullscreen / VSync (fixes/displaymode.cpp). The options screen's setDisplayFullscreen(bool = dl) (0x1401AB6E4,
+// the AS2 ExternalInterface handler): only stores the option (+0x48 of the options object; the store is the pattern's
+// last instruction). Entry, inline hook; `mov rcx, [rip+disp]` at +0xA loads the game app singleton (0x141EEC2C0).
+inline constexpr PatchSpec kSetDisplayFullscreen{
+    "displaymode.setDisplayFullscreen",
+    "48 89 5C 24 08 57 48 83 EC 20 48 8B 0D ?? ?? ?? ?? 40 8A FA 48 85 C9 75 0C E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 "
+    "8D 54 24 40 E8 ?? ?? ?? ?? 48 8B 4C 24 40 48 8B 18 48 85 C9 74 17 F0 FF 49 08 75 11 C7 41 08 AD DE AD DE 48 8B 01 "
+    "BA 01 00 00 00 FF 10 48 85 DB 74 04 40 88 7B 48",
+    0, 0x1AB6E4, 0};
+// The script native "updateVSync"(bool = dl) (0x140144A28, what the options screen's VSync toggle reaches through
+// setOption "vsync"): stores the option (+0x49, the pattern's last instruction) and runs the options apply (options
+// vtable +0x80, 0x14012FFAC), which hands it to the renderer (renderer vtable +0x60, below) - no device reset, so
+// the new present interval waits for the next one. Entry, inline hook.
+inline constexpr PatchSpec kUpdateVSync{
+    "displaymode.updateVSync",
+    "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 40 40 8A FA 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 0C E8 ?? ?? "
+    "?? ?? 48 8B 0D ?? ?? ?? ?? 48 8D 54 24 50 E8 ?? ?? ?? ?? 90 48 8B 5C 24 50 48 85 DB 74 11 40 88 7B 49",
+    0, 0x144A28, 0};
+// The app's fullscreen setter (vtable +0x118, right after the size setter kDisplaySetSize; a leaf, not hooked,
+// called): (app, bool = dl) stores +0xE8 and sets the dirty bit (+0x18 bit 7). The app's apply (0x1409E81AC) then,
+// when +0xE8 differs from the renderer's mode: the D3D9 renderer's mode change (0x14074B3C4: window style 0x90000000
+// popup / 0x10CA0000 caption, ShowWindow, device Reset with Windowed = !fullscreen, swap effect DISCARD / COPY) and
+// SetWindowPos (HWND_NOTOPMOST, the size adjusted for the style, SWP_NOMOVE).
+inline constexpr PatchSpec kAppSetFullscreen{
+    "displaymode.appSetFullscreen",
+    "66 89 81 E6 00 00 00 0F BA 69 18 07 C3 CC CC 88 91 E8 00 00 00 0F BA 69 18 07 C3", 15, 0x9E81A0, 0};
+// The D3D9 renderer's VSync setter (vtable +0x60; not hooked, compared to identify the renderer): stores the mode at
+// +0x30C (1 = on: D3DPRESENT_INTERVAL_ONE, 2 = off: IMMEDIATE, 0: TWO) and the interval in its present parameters
+// (+0x150, interval +0x18C). Its device Reset (0x14074E7F8) takes the interval from +0x30C again.
+inline constexpr PatchSpec kRendererSetVSync{
+    "displaymode.rendererSetVSync",
+    "3B 91 0C 03 00 00 74 ?? 89 91 0C 03 00 00 85 D2 75 05 8D 42 02 EB ?? 41 B8 01 00 00 00 B8 00 00 00 80 41 3B D0 41 "
+    "0F 44 C0 89 81 8C 01 00 00 C3",
+    0, 0x74B650, 0};
+// The D3D9 renderer's device recovery (vtable +0x28; not hooked, compared): TestCooperativeLevel, then when the
+// device can be reset or the last reset failed (+0x3B8 set) a Reset at the current size (0x14074E7F8, which clears
+// +0x3B8 when it succeeds). Game::Tick runs it when the renderer's present step (vtable +0xC8) returns false, which it
+// does without presenting while +0x3B8 is set: setting +0x3B8 makes the game reset its device on its own lost-device
+// path, at the next frame.
+inline constexpr PatchSpec kRendererRecover{
+    "displaymode.rendererRecover",
+    "40 53 48 83 EC 20 48 8B D9 48 8B 49 18 48 8B 01 FF 50 18 85 C0 75 ?? 38 83 B8 03 00 00 74 ?? 44 0F B7 83 54 01 00 "
+    "00",
+    0, 0x74B374, 0};
 // Shadows: in the D3D9 renderer's shadow map setup (0x1407639F0), `cmp cx, [rdi+0xD3A]` right after the shadow map
 // size is computed (cx = size, rdi = renderer, r15d = shadow quality option) and before it is stored and the maps are
 // created.
@@ -1199,7 +1243,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
