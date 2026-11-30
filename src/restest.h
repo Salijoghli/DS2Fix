@@ -25,6 +25,14 @@
 // WxH asked for", then "ResTest: live change to WxH: device reset WxH (as asked) ... run N" and run N, or
 // "no device reset after 12 s" and "RESULT FAIL". The probe's sizes are never saved to options.dopt (the options
 // writer keeps the size the file had, unless the user picks one in Options > Video); "live changes done" at the end.
+// "vsync=0,1" / "fullscreen=0,1" (after the live sizes): each value is set through the options screen's own path
+// (updateVSync / setDisplayFullscreen, fixes/displaymode.cpp), then back to the value at the start: "ResTest: VSync
+// on asked for", "... applied N s after asking", then checks - VSync: the present interval in effect (ONE / IMMEDIATE)
+// and the frame rate over 2 s (frame cap lifted) against the monitor's refresh rate (with v-sync: not above it;
+// without: logged); Fullscreen: swap effect COPY has 1 back buffer, the device windowed under borderless (exclusive
+// when asked with borderless off), the window framed or full-screen as asked, never topmost, covering the monitor /
+// centred in the work area with the client at the back buffer size, then a full run (state, cursor, movies). A
+// "RESULT PASS|FAIL" per step; "toggles done" with what the options file keeps (the probe's values are never saved).
 // To set the resolution for a session: "res=<w>x<h>" in the flag file (e.g. "delay=20 res=1920x1200"; read at
 // DllMain, never saved: the options file keeps its size), or the game's option (Options > Video, live), or options.dopt
 // while the game is closed (height at 0x25, width at 0x29, little-endian uint32).

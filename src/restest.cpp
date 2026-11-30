@@ -6,6 +6,7 @@
 #include "restest.h"
 
 #include <windows.h>
+#include <d3d9.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -16,6 +17,7 @@
 
 #include "d3d9hook.h"
 #include "fixes/borderless.h"
+#include "fixes/displaymode.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
@@ -72,6 +74,24 @@ double g_liveAt = -1;  // when the current change was asked for (-1 = none outst
 double g_runEnd = -1;  // when the last run finished
 constexpr double kLiveWait = 12.0;
 bool g_pendingDone = false;  // the last live change came: log the summary after its run
+
+// ---- live Fullscreen / VSync toggles ("vsync=0,1" / "fullscreen=0,1": each, then back to the value at the start)
+struct ToggleStep {
+    bool fullscreen;  // else VSync
+    int value;
+    bool back;        // the step back to the start value
+};
+int g_vsList[4], g_vsListCount = 0, g_fsList[4], g_fsListCount = 0;
+ToggleStep g_steps[12];
+int g_stepCount = -1, g_stepNext = 0;  // -1: not built yet
+enum class StepPhase { Idle, Asked, Settle, Measure };
+StepPhase g_stepPhase = StepPhase::Idle;
+double g_stepT = 0, g_stepAskedAt = 0;
+int g_stepBase = 0;  // displaymode's applied counter when asked
+unsigned long long g_measurePresents = 0;
+int g_toggleFails = 0, g_toggleChecks = 0;
+bool g_togglesDone = false;
+constexpr double kToggleWait = 12.0, kMeasure = 2.0;
 
 // ---- movie samples (draw listener, game thread)
 struct Sample {
@@ -178,6 +198,21 @@ void LogState(const char* when) {
                  g_st.swapEffect, g_st.bufferCount, hud ? std::format("{}x{}", hw, hh) : std::string("not measured yet"));
     g_lastBbW = g_st.bbW;
     g_lastBbH = g_st.bbH;
+    {
+        auto ps = d3d9hook::GetPresentState();
+        auto dm = fixes::displaymode::GetState();
+        HWND wnd = g_st.window ? reinterpret_cast<HWND>(g_st.window) : GetActiveWindow();
+        LONG style = wnd ? GetWindowLongW(wnd, GWL_STYLE) : 0, ex = wnd ? GetWindowLongW(wnd, GWL_EXSTYLE) : 0;
+        logger::Info("ResTest: display ({}, run {}): game Fullscreen {}, VSync setting {}; window {} (style {:#x}, ex "
+                     "{:#x}{}); device {}, present interval {}, swap effect {}, {} back buffer(s); live: Fullscreen {}, "
+                     "VSync {}",
+                     when, g_run, dm.fullscreen, dm.vsyncWanted,
+                     !g_st.window ? "(borderless off)" : g_st.framed ? "framed" : "full-screen", static_cast<unsigned>(style),
+                     static_cast<unsigned>(ex), (ex & WS_EX_TOPMOST) ? ", TOPMOST" : "",
+                     ps.windowed ? "windowed" : "exclusive fullscreen",
+                     ps.interval == D3DPRESENT_INTERVAL_ONE ? "ONE" : ps.interval == D3DPRESENT_INTERVAL_IMMEDIATE ? "IMMEDIATE" : "other",
+                     ps.swapEffect, ps.backBufferCount, dm.fullscreenLive ? "yes" : "no", dm.vsyncLive ? "yes" : "no");
+    }
     int gw = 0, gh = 0, ww = 0, wh = 0;
     bool applied = false;
     if (fixes::resolution::StartupInfo(gw, gh, ww, wh, applied))
@@ -325,6 +360,205 @@ void LiveStep(double now) {
     if (g_liveNext > g_liveCount && g_liveAt < 0) LiveDone();
 }
 
+void Start(double now);
+
+// ---- live Fullscreen / VSync toggles
+
+int RefreshHz(HWND wnd) {
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof mi;
+    if (!GetMonitorInfoW(MonitorFromWindow(wnd, MONITOR_DEFAULTTOPRIMARY), &mi)) return 0;
+    DEVMODEW dm{};
+    dm.dmSize = sizeof dm;
+    if (!EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm)) return 0;
+    return dm.dmDisplayFrequency > 1 ? static_cast<int>(dm.dmDisplayFrequency) : 0;
+}
+
+void BuildSteps() {
+    g_stepCount = 0;
+    auto dm = fixes::displaymode::GetState();
+    auto add = [](bool fs, const int* list, int n, int start) {
+        for (int i = 0; i < n && g_stepCount < 11; ++i) g_steps[g_stepCount++] = {fs, list[i], false};
+        if (n > 0 && start >= 0 && list[n - 1] != start && g_stepCount < 12) g_steps[g_stepCount++] = {fs, start, true};
+    };
+    add(false, g_vsList, g_vsListCount, dm.vsync);
+    add(true, g_fsList, g_fsListCount, dm.fullscreen);
+    if (g_stepCount)
+        logger::Info("ResTest: {} Fullscreen / VSync step(s); at the start: Fullscreen {}, VSync {} (in effect)", g_stepCount,
+                     dm.fullscreen, dm.vsync);
+}
+
+void ToggleCheck(bool ok, const std::string& text) {
+    ++g_toggleChecks;
+    if (!ok) ++g_toggleFails;
+    logger::Info("ResTest: {} {}", ok ? "ok  " : "FAIL", text);
+}
+
+const char* StepName(const ToggleStep& st) { return st.fullscreen ? "Fullscreen" : "VSync"; }
+
+// The window after a Fullscreen step.
+void CheckWindow(const ToggleStep& st) {
+    auto ps = d3d9hook::GetPresentState();
+    bl::Status bs = bl::GetStatus();
+    bool on = st.value == 1;
+    if (ps.swapEffect == D3DSWAPEFFECT_COPY)
+        ToggleCheck(ps.backBufferCount == 1, std::format("swap effect COPY with {} back buffer(s) (1 allowed)", ps.backBufferCount));
+    if (!bs.window) {  // [Borderless] off: the game's own exclusive fullscreen / window
+        HWND wnd = GetActiveWindow();
+        LONG style = wnd ? GetWindowLongW(wnd, GWL_STYLE) : 0;
+        ToggleCheck(ps.windowed == !on, std::format("device {} (want {})", ps.windowed ? "windowed" : "exclusive fullscreen",
+                                                    on ? "exclusive fullscreen" : "windowed"));
+        if (!on) ToggleCheck((style & WS_CAPTION) == WS_CAPTION, std::format("window style {:#x} has a caption", static_cast<unsigned>(style)));
+        return;
+    }
+    HWND wnd = reinterpret_cast<HWND>(bs.window);
+    LONG style = GetWindowLongW(wnd, GWL_STYLE), ex = GetWindowLongW(wnd, GWL_EXSTYLE);
+    MONITORINFO mi{sizeof mi};
+    GetMonitorInfoW(MonitorFromWindow(wnd, MONITOR_DEFAULTTOPRIMARY), &mi);
+    ToggleCheck(ps.windowed, "device windowed (borderless never takes exclusive fullscreen)");
+    ToggleCheck(!(ex & WS_EX_TOPMOST), std::format("window not topmost (ex style {:#x})", static_cast<unsigned>(ex)));
+    ToggleCheck(bs.framed == !on, std::format("borderless window is {} (want {})", bs.framed ? "framed" : "full-screen",
+                                             on ? "full-screen" : "framed"));
+    if (on) {
+        const RECT& m = mi.rcMonitor;
+        ToggleCheck(!(style & WS_CAPTION), std::format("window style {:#x} without a caption", static_cast<unsigned>(style)));
+        ToggleCheck(bs.winX == m.left && bs.winY == m.top && bs.winW == m.right - m.left && bs.winH == m.bottom - m.top,
+                    std::format("window {},{} {}x{} covers the monitor {},{} {}x{}", bs.winX, bs.winY, bs.winW, bs.winH,
+                                m.left, m.top, m.right - m.left, m.bottom - m.top));
+        return;
+    }
+    const RECT& wa = mi.rcWork;
+    int aw = wa.right - wa.left, ah = wa.bottom - wa.top;
+    ToggleCheck((style & WS_CAPTION) == WS_CAPTION, std::format("window style {:#x} has a caption", static_cast<unsigned>(style)));
+    bool fits = bs.winW < aw || bs.winH < ah;  // clamped to the work area when the frame does not fit
+    ToggleCheck(bs.winW <= aw && bs.winH <= ah, std::format("window {}x{} inside the work area {}x{}", bs.winW, bs.winH, aw, ah));
+    ToggleCheck(std::abs(bs.winX - (wa.left + (aw - bs.winW) / 2)) <= 1 && std::abs(bs.winY - (wa.top + (ah - bs.winH) / 2)) <= 1,
+                std::format("window at {},{} centred in the work area {},{} {}x{}", bs.winX, bs.winY, wa.left, wa.top, aw, ah));
+    if (fits && bs.winW < aw && bs.winH < ah)
+        ToggleCheck(bs.clientW == bs.bbW && bs.clientH == bs.bbH,
+                    std::format("client {}x{} = back buffer {}x{} (the Video Resolution)", bs.clientW, bs.clientH, bs.bbW, bs.bbH));
+    else
+        logger::Info("ResTest: info framed window clamped to the work area: client {}x{}, back buffer {}x{} fitted",
+                     bs.clientW, bs.clientH, bs.bbW, bs.bbH);
+}
+
+// After a VSync step: the present interval in effect and the frame rate against the refresh rate.
+void CheckVSync(const ToggleStep& st, double secs, unsigned long long frames) {
+    auto ps = d3d9hook::GetPresentState();
+    bool on = st.value == 1;
+    unsigned want = on ? D3DPRESENT_INTERVAL_ONE : D3DPRESENT_INTERVAL_IMMEDIATE;
+    ToggleCheck(ps.interval == want, std::format("present interval in effect {} (want {})",
+                                                 ps.interval == D3DPRESENT_INTERVAL_ONE ? "ONE" : ps.interval == D3DPRESENT_INTERVAL_IMMEDIATE ? "IMMEDIATE" : "other",
+                                                 on ? "ONE" : "IMMEDIATE"));
+    HWND wnd = g_st.window ? reinterpret_cast<HWND>(g_st.window) : GetActiveWindow();
+    int hz = RefreshHz(wnd);
+    double fps = secs > 0 ? frames / secs : 0;
+    bool capped = fixes::framelimiter::Paused() || fixes::framelimiter::Loading();
+    std::string where = capped ? "paused / loading: DS2Fix caps at 60" : "uncapped for the measurement";
+    if (hz <= 0) {
+        logger::Info("ResTest: info {:.1f} fps over {:.1f} s ({}); refresh rate unknown", fps, secs, where);
+        return;
+    }
+    if (on)
+        ToggleCheck(fps <= hz * 1.04 + 1, std::format("{:.1f} fps over {:.1f} s with v-sync, refresh {} Hz ({}): not above it",
+                                                      fps, secs, hz, where));
+    else
+        logger::Info("ResTest: info {:.1f} fps over {:.1f} s without v-sync, refresh {} Hz ({}): {}", fps, secs, hz, where,
+                     fps > hz * 1.1 ? "above the refresh rate (not synced)"
+                                    : "not above it (GPU / CPU bound or capped: not a failure)");
+}
+
+// Watch phase: runs the toggle steps once the resolution steps are done. True while a step is in progress.
+bool ToggleStepTick(double now) {
+    if (g_vsListCount + g_fsListCount == 0) return false;
+    if (g_stepCount < 0) BuildSteps();
+    if (g_stepPhase == StepPhase::Idle) {
+        if (g_runEnd < 0 || now - g_runEnd < 1.5 || !input::IsGameActive()) return false;
+        if (g_stepNext >= g_stepCount) {
+            if (!g_togglesDone && g_stepCount > 0) {
+                g_togglesDone = true;
+                int kf = -1, kv = -1;
+                fixes::displaymode::KeptToggles(kf, kv);
+                logger::Info("ResTest: toggles done; the options file keeps Fullscreen {}, VSync {} (-1: what the "
+                             "options object holds)",
+                             kf, kv);
+            }
+            return false;
+        }
+        const ToggleStep& st = g_steps[g_stepNext];
+        auto dm = fixes::displaymode::GetState();
+        g_stepBase = st.fullscreen ? dm.fullscreenApplied : dm.vsyncApplied;
+        int cur = st.fullscreen ? dm.fullscreen : dm.vsync;
+        g_toggleChecks = g_toggleFails = 0;
+        bool ok = st.fullscreen ? fixes::displaymode::ProbeSetFullscreen(st.value == 1)
+                                : fixes::displaymode::ProbeSetVSync(st.value == 1);
+        logger::Info("ResTest: {} {} asked for{} (the options screen's {}; was {}){}", StepName(st), st.value ? "on" : "off",
+                     st.back ? " (back to the start)" : "", st.fullscreen ? "setDisplayFullscreen" : "updateVSync", cur,
+                     ok ? "" : ": NOT available");
+        if (!ok) {
+            logger::Info("ResTest: RESULT FAIL ({} {}: not available)", StepName(st), st.value ? "on" : "off");
+            ++g_stepNext;
+            g_runEnd = now;
+            return false;
+        }
+        g_stepAskedAt = g_stepT = now;
+        g_stepPhase = StepPhase::Asked;
+        if (cur == st.value) {
+            logger::Info("ResTest: {} is {} already: checks only", StepName(st), st.value ? "on" : "off");
+            g_stepPhase = StepPhase::Settle;
+        }
+        return true;
+    }
+    const ToggleStep& st = g_steps[g_stepNext];
+    auto dm = fixes::displaymode::GetState();
+    if (g_stepPhase == StepPhase::Asked) {
+        int applied = st.fullscreen ? dm.fullscreenApplied : dm.vsyncApplied;
+        int cur = st.fullscreen ? dm.fullscreen : dm.vsync;
+        if (applied > g_stepBase && cur == st.value) {
+            logger::Info("ResTest: {} {} applied {:.2f} s after asking", StepName(st), st.value ? "on" : "off", now - g_stepAskedAt);
+            g_stepPhase = StepPhase::Settle;
+            g_stepT = now;
+        } else if (now - g_stepAskedAt > kToggleWait) {
+            logger::Info("ResTest: {} {}: not applied after {:.0f} s (in effect {}; live {})", StepName(st),
+                         st.value ? "on" : "off", kToggleWait, cur,
+                         (st.fullscreen ? dm.fullscreenLive : dm.vsyncLive) ? "yes" : "no");
+            logger::Info("ResTest: RESULT FAIL ({} {}: not applied)", StepName(st), st.value ? "on" : "off");
+            g_stepPhase = StepPhase::Idle;
+            ++g_stepNext;
+            g_runEnd = now;
+        }
+        return true;
+    }
+    if (g_stepPhase == StepPhase::Settle) {
+        if (now - g_stepT < 1.5 || !input::IsGameActive()) return true;
+        if (st.fullscreen) {
+            CheckWindow(st);
+            logger::Info("ResTest: RESULT {} (Fullscreen {}: {} checks, {} failed)", g_toggleFails ? "FAIL" : "PASS",
+                         st.value ? "on" : "off", g_toggleChecks, g_toggleFails);
+            g_stepPhase = StepPhase::Idle;
+            ++g_stepNext;
+            Start(now);  // state, cursor mapping and the movies in the new window
+            return true;
+        }
+        fixes::framelimiter::SetTestGameplayCap(0);
+        g_measurePresents = d3d9hook::GetPresentState().presents;
+        g_stepT = now;
+        g_stepPhase = StepPhase::Measure;
+        return true;
+    }
+    // Measure
+    if (now - g_stepT < kMeasure) return true;
+    unsigned long long frames = d3d9hook::GetPresentState().presents - g_measurePresents;
+    fixes::framelimiter::SetTestGameplayCap(-1);
+    CheckVSync(st, now - g_stepT, frames);
+    logger::Info("ResTest: RESULT {} (VSync {}: {} checks, {} failed)", g_toggleFails ? "FAIL" : "PASS", st.value ? "on" : "off",
+                 g_toggleChecks, g_toggleFails);
+    g_stepPhase = StepPhase::Idle;
+    ++g_stepNext;
+    g_runEnd = now;
+    return true;
+}
+
 void Start(double now) {
     ++g_run;
     g_checks = g_fails = 0;
@@ -452,6 +686,10 @@ void OnTick() {
             }
             unsigned bw = 0, bh = 0;
             if (!d3d9hook::BackBufferSize(bw, bh)) return;
+            if (g_stepPhase != StepPhase::Idle) {  // a Fullscreen / VSync step runs (and its own checks)
+                ToggleStepTick(now);
+                return;
+            }
             if (static_cast<int>(bw) != g_lastBbW || static_cast<int>(bh) != g_lastBbH) {
                 if (g_changedAt < 0) {
                     logger::Info("ResTest: back buffer now {}x{} (was {}x{})", bw, bh, g_lastBbW, g_lastBbH);
@@ -477,6 +715,7 @@ void OnTick() {
                 LiveDone();
             }
             LiveStep(now);
+            if (g_liveCount == 0 || (g_liveNext > g_liveCount && g_liveAt < 0 && !g_pendingDone)) ToggleStepTick(now);
             return;
         }
         case Phase::Done:
@@ -509,12 +748,32 @@ void Install(const std::wstring& gameDir) {
             ++s;
         }
     }
+    auto list = [&](const char* key, int* out, int& count) {
+        const char* s = std::strstr(buf, key);
+        if (!s) return;
+        s += std::strlen(key);
+        while (count < 4 && (*s == '0' || *s == '1')) {
+            out[count++] = *s - '0';
+            ++s;
+            if (*s != ',') break;
+            ++s;
+        }
+    };
+    list("vsync=", g_vsList, g_vsListCount);
+    list("fullscreen=", g_fsList, g_fsListCount);
     fixes::framelimiter::AddTickListener(&OnTick);
     fixes::hud::AddDrawListener(&OnDraw);
     std::string live;
     for (int i = 0; i < g_liveCount; ++i) live += std::format("{}{}x{}", i ? ", " : "", g_live[i].w, g_live[i].h);
-    logger::Info("ResTest: probe on (state, cursor mapping, Scaleform mouse; re-runs on a resolution change){}{}",
+    auto listText = [](const int* l, int n) {
+        std::string t;
+        for (int i = 0; i < n; ++i) t += std::format("{}{}", i ? "," : "", l[i]);
+        return t;
+    };
+    logger::Info("ResTest: probe on (state, cursor mapping, Scaleform mouse; re-runs on a resolution change){}{}{}{}",
                  g_delay > 0 ? std::format(" after {:.0f} s", g_delay) : std::string(),
-                 g_liveCount ? std::format("; live changes to {}, then back", live) : std::string());
+                 g_liveCount ? std::format("; live changes to {}, then back", live) : std::string(),
+                 g_vsListCount ? std::format("; VSync {}, then back", listText(g_vsList, g_vsListCount)) : std::string(),
+                 g_fsListCount ? std::format("; Fullscreen {}, then back", listText(g_fsList, g_fsListCount)) : std::string());
 }
 }  // namespace restest

@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include <cstring>
+
 #include "fixes/borderless_style.h"
 #include "fixes/resolution_file.h"
 
@@ -25,6 +27,31 @@ TEST_CASE("BorderlessExStyle drops edges and topmost") {
     CHECK_FALSE((e & WS_EX_WINDOWEDGE));
     CHECK_FALSE((e & WS_EX_CLIENTEDGE));
     CHECK_FALSE((e & WS_EX_TOPMOST));
+}
+
+TEST_CASE("GameWantsFrame reads the game's window style") {
+    CHECK_FALSE(GameWantsFrame(0x90000000));  // the game's fullscreen style (WS_POPUP | WS_VISIBLE)
+    CHECK(GameWantsFrame(0x10CA0000));        // its windowed style (caption, system menu, minimize box)
+    CHECK_FALSE(GameWantsFrame(BorderlessStyle(0x10CA0000)));
+}
+
+TEST_CASE("CentredIn centres a framed window in the work area and keeps it inside") {
+    // 1920x1080 client + frame in a 2560x1400 work area (taskbar at the bottom)
+    Placement p = CentredIn(0, 0, 2560, 1400, 1936, 1119);
+    CHECK(p.w == 1936);
+    CHECK(p.h == 1119);
+    CHECK(p.x == (2560 - 1936) / 2);
+    CHECK(p.y == (1400 - 1119) / 2);
+    // larger than the work area: clamped to it
+    p = CentredIn(0, 0, 2560, 1400, 2576, 1479);
+    CHECK(p.x == 0);
+    CHECK(p.y == 0);
+    CHECK(p.w == 2560);
+    CHECK(p.h == 1400);
+    // a second monitor to the left
+    p = CentredIn(-1920, 0, 0, 1040, 1296, 759);
+    CHECK(p.x == -1920 + (1920 - 1296) / 2);
+    CHECK(p.y == (1040 - 759) / 2);
 }
 
 TEST_CASE("FitRect keeps the aspect and centres") {
@@ -82,13 +109,17 @@ TEST_CASE("ParseOptions reads the Video Resolution from options.dopt") {
     CHECK(r.width == 2560);
     CHECK(r.height == 1440);
     CHECK(r.fullscreen);
+    CHECK(r.vsync);
     CHECK(r.version == 13);
     uint8_t edited[sizeof file];
     std::memcpy(edited, file, sizeof file);
     edited[0x25] = 0xb0, edited[0x26] = 0x04;  // 1200
     edited[0x29] = 0x80, edited[0x2a] = 0x07;  // 1920
+    edited[0x17] = 0, edited[0x18] = 0;  // Fullscreen, VSync off
     r = fixes::resolution::ParseOptions(edited, sizeof edited);
     CHECK(r.ok);
+    CHECK_FALSE(r.fullscreen);
+    CHECK_FALSE(r.vsync);
     CHECK(r.width == 1920);
     CHECK(r.height == 1200);
     edited[0] = 'X';
