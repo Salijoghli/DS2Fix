@@ -47,6 +47,7 @@
 #include "fixes/cheats.h"
 #include "fixes/foundry.h"
 #include "fixes/inventory.h"
+#include "fixes/inventorygrid.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/damagenumbers.h"
 #include "fixes/uimemory.h"
@@ -127,6 +128,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::sacrificescript::Install();  // after sacrifice: runs carried-over script abilities
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
+    fixes::inventorygrid::Install();   // after appearancemenu: pads the grid list after the catalog filled it
     gfxtest::Install(g_dir);  // after postfx: its capture must see the film grain; nothing without the flag file
     bgtest::Install(g_dir);   // background-running test probe; nothing without the flag file
     horsetest::Install(g_dir);  // horse / Redemption test; nothing without the flag file

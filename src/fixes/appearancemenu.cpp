@@ -163,6 +163,8 @@ Fn Slot(const Value& v, size_t off) {
 void* Data(const Value& v) { return *reinterpret_cast<void* const*>(&v.n); }
 bool IsDObj(const Value& v) { return (v.type & 0x8F) == 10; }
 bool IsArray(const Value& v) { return v.objif && (v.type & 0x8F) == 9; }
+// A list entry object (the grid's empty tiles are undefined entries, see inventorygrid.cpp).
+bool IsEntry(const Value& v) { return v.objif && (v.type & 0x8F) >= 8; }
 void Release(Value& v) {
     if (v.objif && (v.type & 0x40)) Slot<void(__fastcall*)(void*, Value*, void*)>(v, 0x10)(v.objif, &v, Data(v));
     v = Value();
@@ -492,7 +494,7 @@ bool SelectedCatalogEntry(void* root, int& index) {
     __try {
         if (gfx::GetValue(root, kGridProvider, arr) && IsArray(arr) && sel < ArraySize(arr)) {
             Value e;
-            if (GetElement(arr, static_cast<unsigned>(sel), e)) {
+            if (GetElement(arr, static_cast<unsigned>(sel), e) && IsEntry(e)) {
                 Value c;
                 double idx = 0;
                 if (GetMember(e, "container", c) && IsStr(c, kCatalog) && MemberNumber(e, "containerIndex", idx)) {
@@ -936,6 +938,10 @@ int ReadGrid(void* root, CatalogEntry* out, int max, bool& catalog) {
             for (unsigned i = 0; i < n && i < 512; ++i) {
                 Value e;
                 if (!GetElement(arr, i, e)) continue;
+                if (!IsEntry(e)) {  // an empty tile (inventorygrid's padding): the entries end here
+                    Release(e);
+                    break;
+                }
                 char container[32];
                 MemberText(e, "container", container, sizeof container);
                 bool ours = std::strcmp(container, kCatalog) == 0;
@@ -1126,7 +1132,11 @@ int GridContainerIndices(int* out, int max) {
             for (unsigned i = 0; i < n && count < max; ++i) {
                 Value e;
                 double idx = -1;
-                out[count++] = GetElement(arr, i, e) && MemberNumber(e, "containerIndex", idx) ? static_cast<int>(idx) : -1;
+                if (!GetElement(arr, i, e) || !IsEntry(e)) {  // an empty tile (inventorygrid's padding): items end here
+                    Release(e);
+                    break;
+                }
+                out[count++] = MemberNumber(e, "containerIndex", idx) ? static_cast<int>(idx) : -1;
                 Release(e);
             }
         }

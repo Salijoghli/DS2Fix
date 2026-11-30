@@ -46,7 +46,8 @@
 //
 // Item grid (DS2Fix's larger inventory, fixes/inventory.cpp): the TileList scrolls by rows past 21 entries, but the
 // game placed its scroll indicator hidden and sends the movie no wheel. While the shown category has more entries
-// than fit, the indicator is shown; with More Info closed the wheel calls the list's own scrollWheel.
+// than fit (every gear category: fixes/inventorygrid.cpp pads them to 42), the indicator is shown; with More Info
+// closed the wheel calls the list's own scrollWheel. Its place (right of the grid) and the panel's are inventorygrid's.
 //
 // Active window: the hooks on the WindowManager's get-window-by-name / set-active-window functions record which menu
 // window is in front, so menuscroll can leave the inventory grid alone (InventoryOpen()). They also hand the
@@ -310,7 +311,6 @@ constexpr const char* kGridBar = "_root.m_PageMC.m_ItemSelection.m_Inventory.m_I
 constexpr double kPanelLeft = -69, kPanelRight = 452, kPanelBottom = 566;
 constexpr double kGap = 4;     // px between the rows and the explanation
 constexpr double kMargin = 6;  // px kept free above the panel's bottom edge
-constexpr double kBarGap = 6;  // px between the grid's left edge and its scroll indicator
 
 std::atomic<DWORD> g_gameThread{0};
 int g_windowSerial = 0;  // +1 on every window switch (movie roots found by probing must be found again)
@@ -421,21 +421,7 @@ void UpdateGridBar(void* root) {
     if (want == g_grid.barShown) return;
     g_grid.barShown = want;
     SetBool(root, P(kGridBar, "_visible"), want != 0);
-    if (want) {
-        gfx::Call(root, P(kGrid, "updateScrollBar"));  // thumb size / position for the current list
-        // The component's place for the indicator is right of the grid, over Death's hands in the character view
-        // (user, 2026-11-30). Put it on the grid's left side instead (both are children of m_Inventory, so the
-        // list's _x is in the indicator's coordinates); measured each time, so any layout / resolution works.
-        double gx = 0, bw = 0;
-        if (Num(root, P(kGrid, "_x"), gx) && Num(root, P(kGridBar, "_width"), bw) && bw > 0) {
-            double x = gx - bw - kBarGap;
-            SetNum(root, P(kGridBar, "_x"), x);
-            if (g_grid.logs < 8)
-                logger::Info("ItemHelp: inventory scroll indicator moved left of the grid (grid x {:.1f}, width "
-                             "{:.1f} -> x {:.1f})",
-                             gx, bw, x);
-        }
-    }
+    if (want) gfx::Call(root, P(kGrid, "updateScrollBar"));  // thumb size / position for the current list
     if (g_grid.logs < 8) {
         ++g_grid.logs;
         logger::Info("ItemHelp: inventory grid {} entries ({} per screen), scroll indicator {}", entries, page,
