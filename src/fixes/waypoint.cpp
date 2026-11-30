@@ -106,7 +106,7 @@ constexpr Tint kTints[] = {
     {L"Purple", {1.3f, 0.4f, 4.0f}}, {L"Pink", {1.8f, 0.6f, 3.0f}},    {L"White", {1.3f, 1.5f, 4.5f}},
 };
 std::atomic<int> g_tint{0};  // index into kTints
-constexpr float kIconSize = 48.0f;    // MapTileIcon default, same as the quest markers
+constexpr float kIconSize = kMarkerSize;  // MapTileIcon default, same as the quest markers
 // Fallback only (HUD pass unavailable): out-of-range marker drawn into the minimap picture at this normalized
 // radius. Edge-clamped markers in the picture were never seen in game, so this is a last resort.
 constexpr float kMinimapEdge = 0.82f;
@@ -510,9 +510,11 @@ bool IconLoaded(void* icon) {
     }
 }
 
-bool DrawIcon(void* icon, void* map, float x, float y, int level, const float rgba[4], float dt) {
+bool DrawIcon(void* icon, void* map, float x, float y, int level, const float rgba[4], float dt, float size) {
     if (!icon || !map) return false;
     __try {
+        if (size > 0)  // current and base size (the draw resets the current one to the base each frame)
+            for (int i = 0; i < 2; ++i) At<float>(icon, kTileSize + 4 * i) = At<float>(icon, kTileSize + 8 + 4 * i) = size;
         auto pos = &At<float>(icon, kTilePos);
         pos[0] = x;
         pos[1] = y;

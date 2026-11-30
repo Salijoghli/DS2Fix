@@ -30,18 +30,29 @@
 // The world's Name is matched by its string (Name -> string, itemhelp::NameString), case-insensitively.
 //
 // Drawing: waypoint::AddIconPassListener, on the full map right after the game drew its own icons, with the game's
-// MapTileIcon code (waypoint::DrawIcon): the items' inventory icons ("ui_icons_small" package, InventoryIcon /
-// HudIcon of the item in scripts.obsp), chests the game's own chest map icon (ui_core icon_chestindicator). If an
-// icon's texture doesn't load, the gold quest circle tinted per type is drawn instead. Found ones: dimmed, hidden or
-// unchanged ([Collectibles] Collected). Collectibles on another floor of the shown map are drawn faint.
+// MapTileIcon code (waypoint::DrawIcon): the item's art alone, no badge around it. Art: the item's 256 px pickup
+// icon (ui_icons_tips) where it has one, else its 32 px inventory / HUD icon (ui_icons_small); chests the game's own
+// chest map icon (ui_core icon_chestindicator). The 32 px icons sit on an opaque square, which the quad drawer can't
+// mask: those (the stonebites, and any item whose pickup art didn't load) get a flat near-black disc (the gold quest
+// circle tinted dark, the colour of the square) that hides the square's corners, the way the legend masks them to a
+// disc. Size: the game's quest marker size (48 map icon units, which the quad drawer scales to the screen like the
+// game's own markers) at the game's zoom, growing with DS2Fix's zoom (read live) up to 1.4x, down to 0.8x zoomed out.
+// Found ones: dimmed (darker art, 55 % opacity), hidden or unchanged ([Collectibles] Collected).
+// Only what lies in the part of the map that shows: the floor shown, and rooms that are revealed. Each collectible's
+// room (MapTile Room) comes from the table: a chest's own MapTileComponent, else the nearest room sample of its map
+// (pathfinding waypoints, reveal triggers, map icons, chests). The shown region's tiles say which rooms exist and
+// which are revealed (see ReadRooms); a collectible in a room the map doesn't list isn't drawn either. If the tiles
+// can't be read, only the floor filter applies (logged).
 //
 // Map screen movie (ChronicleMenu_Quest, game thread, hud::AddDrawListener), in _root.m_PageMC.m_MapPreview:
-//   ds2ColPanel  text under m_LocationName (the hovered location's name, top right): with the selection rectangle
-//                (the screen centre) or the pointer on a dungeon group, one line per type "<type>  found / total";
-//   ds2ColLegend rows bottom left (hidden while the quest list is open): icon (img://<package>/<texture>, the way the
-//                inventory loads item icons; an icon not loaded 2 s after the legend was built gets the gold quest
-//                circle img://ui_core/icon_quest instead) and "<type>  found / total" for the shown map with its
-//                dungeons.
+//   ds2ColPIco<t> / ds2ColPTxt<t>  panel rows under m_LocationName (the hovered location's name, top right): with
+//                the selection rectangle (the screen centre) or the pointer on a dungeon group, one row per type,
+//                "<type>  found / total" right aligned with the type's badge at the right end;
+//   ds2ColIco<t> / ds2ColTxt<t>  legend rows bottom left (hidden while the quest list is open): badge and
+//                "<type>  found / total" for the shown map with its dungeons.
+//   Badges (UiBadge): the map badge drawn in the movie, 22 units: rim and disc as vector circles in the map badge's
+//   colours, the icon (img://<package>/<texture>, the way the inventory loads item icons, smoothed) masked to the
+//   disc. Its sources are tried in order, 2 s each (pickup art, small icon, then the gold quest circle).
 //   Text fields copy the legend's Fast Travel label (format, font embedding, drop shadow).
 
 #include "fixes/collectibles.h"
@@ -83,34 +94,70 @@ std::atomic<bool> g_show[kTypes];
 std::atomic<int> g_foundMode{kDim};
 
 // ---- icons
-struct IconDef {
+// Sources per icon, best first: the item's 256 px pickup art (its PickupIcon; the game looks a PickupIcon without a
+// package up in ui_icons_tips), then its 32 px inventory / HUD icon (ui_icons_small). The first that loads is used,
+// on the map and in the legend / panel. Stonebites have no pickup art (their PickupIcon is the small icon); chests
+// use the game's own chest map icon (ui_core icon_chestindicator, the legend's Chest art).
+struct IconSrc {
     const char* package;
-    const char* texture;
-    float size;
+    const char* texture;  // null: no such source
 };
-constexpr IconDef kIconDefs[d::kIconCount] = {
-    {"ui_icons_small", "ui_hudicon_quest_bookofthedeadpage", 32},  // page
-    {"ui_icons_small", "ui_hudicon_quest_ostegothartifactlow", 32},
-    {"ui_icons_small", "ui_hudicon_quest_ostegothartifactmid", 32},
-    {"ui_icons_small", "ui_hudicon_quest_ostegothartifacthigh", 32},
-    {"ui_icons_small", "ui_blackroot_icon_blue", 30},
-    {"ui_icons_small", "ui_blackroot_icon_yellow", 30},
-    {"ui_icons_small", "ui_blackroot_icon_red", 30},
-    // Gnome statue: the item's HudIcon. Its InventoryIcon (ui_hudicon_quest_item_gbl_statue_gn) names a texture
-    // ui_icons_small doesn't have, so the legend row stayed empty.
-    {"ui_icons_small", "ui_Gnomad_Statue", 32},
-    {"ui_core", "icon_chestindicator", 30},  // the game's own chest map icon
-    {"ui_icons_small", "ui_hudicon_gem", 28},  // Boatman coin (the item's HudIcon)
+struct IconDef {
+    IconSrc src[2];
+    float fill;  // the icon's size in its badge (fraction of the badge's diameter)
 };
-// Legend icon per type, and the fallback tint (multiplied with the gold quest circle) per type.
+// The small icons sit on an opaque square (black for the stonebites, teal for relics and coins): at this size the
+// square's corners stay on the badge's dark disc (diagonal 0.58 * 1.41 = 0.82 < kDisc), so no square shows.
+constexpr float kFillSquare = 0.58f;
+constexpr IconDef kIconDefs[] = {
+    {{{"ui_icons_tips", "ui_hudicon_quest_bookofthedeadpage_256"},
+      {"ui_icons_small", "ui_hudicon_quest_bookofthedeadpage"}}, kFillSquare},  // page
+    {{{"ui_icons_tips", "ui_hudicon_quest_ostegothartifactlow_256"},
+      {"ui_icons_small", "ui_hudicon_quest_ostegothartifactlow"}}, kFillSquare},
+    {{{"ui_icons_tips", "ui_hudicon_quest_ostegothartifactmid_256"},
+      {"ui_icons_small", "ui_hudicon_quest_ostegothartifactmid"}}, kFillSquare},
+    {{{"ui_icons_tips", "ui_hudicon_quest_ostegothartifacthigh_256"},
+      {"ui_icons_small", "ui_hudicon_quest_ostegothartifacthigh"}}, kFillSquare},
+    {{{"ui_icons_small", "ui_blackroot_icon_blue"}, {}}, kFillSquare},
+    {{{"ui_icons_small", "ui_blackroot_icon_yellow"}, {}}, kFillSquare},
+    {{{"ui_icons_small", "ui_blackroot_icon_red"}, {}}, kFillSquare},
+    // Gnome statue: PickupIcon, then the HudIcon. Its InventoryIcon (ui_hudicon_quest_item_gbl_statue_gn) names a
+    // texture ui_icons_small doesn't have.
+    {{{"ui_icons_tips", "ui_Gnomad_Statue_256"}, {"ui_icons_small", "ui_Gnomad_Statue"}}, kFillSquare},
+    {{{"ui_core", "icon_chestindicator"}, {}}, 0.78f},  // no square; the art has padding of its own
+    {{{"ui_icons_tips", "ui_DS2_Skull_Gem_256"}, {"ui_icons_small", "ui_hudicon_gem"}}, kFillSquare},  // Boatman coin
+};
+static_assert(sizeof(kIconDefs) / sizeof(kIconDefs[0]) == d::kIconCount, "one IconDef per icon");
+// Legend / panel icon per type.
 constexpr int kTypeIcon[kTypes] = {d::kIconPage, d::kIconRelicMedium, d::kIconStoneBlue, d::kIconGnome, d::kIconChest,
                                    d::kIconCoin};
+// Badge (the look of the game's round map markers): a rim (the gold quest circle tinted per type), a dark disc
+// inside it (the same circle tinted near black), the icon on the disc. The legend and the panel draw the same badge
+// in the movie (vector circles, the icon masked to the disc).
 constexpr float kTypeTint[kTypes][3] = {{1.3f, 1.5f, 4.5f}, {1.3f, 0.4f, 4.0f}, {0.3f, 1.4f, 4.0f},
                                         {0.4f, 1.5f, 0.6f}, {1.6f, 0.9f, 0.3f}, {1.3f, 1.4f, 0.5f}};
+constexpr float kFoundTint[3] = {0.7f, 0.85f, 2.6f};  // rim of a found one: warm grey
+constexpr float kDiscTint[3] = {0.13f, 0.15f, 0.3f};   // the disc: near black
+constexpr float kGold[3] = {0.9f, 0.7f, 0.2f};         // the gold circle's colour (rim colour in the movie)
+constexpr float kDisc = 0.84f;                         // disc diameter / badge diameter
+constexpr float kMapArtFill = 0.9f;  // art without a square on the map: its size (fraction of the marker size)
+constexpr float kFoundAlpha = 0.55f, kFoundIcon = 0.45f;  // found (Collected = Dim): badge opacity, icon brightness
+// Size on the map, in the game's map icon units (the quad drawer scales them to the screen exactly as the game's own
+// markers, so the ratio holds at any resolution): the quest marker's size at the game's zoom, growing as DS2Fix's
+// zoom goes in, (1 / zoom) ^ kGrow, clamped to kMinSize .. kMaxSize of the marker (zoom 0.5: 1.23, 0.25: 1.4,
+// zoomed out 2 and more: 0.8).
+constexpr float kGrow = 0.3f, kMinSize = 0.8f, kMaxSize = 1.4f;
+float BadgeSize(float zoom) {
+    if (!(zoom > 0)) zoom = 1;
+    return waypoint::kMarkerSize * std::clamp(std::pow(1.0f / zoom, kGrow), kMinSize, kMaxSize);
+}
 void* g_icons[d::kIconCount] = {};
-void* g_fallback = nullptr;  // the gold quest circle
+int g_iconSrc[d::kIconCount] = {};  // source used (index into src), -1 none
+void* g_badge = nullptr;            // the gold quest circle (disc behind square icons, marker without art)
 bool g_iconsTried = false;
 int g_iconsLoaded = 0;
+std::string g_iconSources;          // for the test: "pkg/texture" per icon loaded
+std::atomic<float> g_lastBadge{0};  // badge size drawn last frame (map icon units)
 
 // ---- name hashes (the game's Name: reflected CRC-64, 0x1400C183C)
 uint64_t NameHash(const char* s) {
@@ -157,6 +204,9 @@ int g_lastFoundTotal = -1;
 std::atomic<int> g_shownMap{-1}, g_shownLevel{1};
 std::atomic<ULONGLONG> g_passTick{0};
 std::atomic<int> g_drawn[kTypes], g_visible[kTypes], g_dimmed[kTypes], g_hiddenCnt[kTypes];
+// Not drawn last frame: on another floor, in a room not revealed yet, in a room the shown map doesn't list.
+std::atomic<int> g_skipFloor{0}, g_skipHidden{0}, g_skipNoRoom{0};
+std::atomic<int> g_tileRooms{-1}, g_tileRevealed{0};  // rooms of the shown map / revealed (-1 tiles not readable)
 std::atomic<bool> g_passSeen{false};
 int g_loggedMap = -2, g_loggedLevel = -100;
 bool g_drawFailed = false;
@@ -348,18 +398,105 @@ void RefreshFound(bool force) {
 void EnsureIcons() {
     if (g_iconsTried) return;
     g_iconsTried = true;
-    std::string missing;
+    std::string used, missing;
     for (int i = 0; i < d::kIconCount; ++i) {
-        g_icons[i] = waypoint::CreateIcon(kIconDefs[i].package, kIconDefs[i].texture, kIconDefs[i].size);
-        if (waypoint::IconLoaded(g_icons[i]))
+        g_iconSrc[i] = -1;
+        for (int k = 0; k < 2 && g_iconSrc[i] < 0; ++k) {
+            const IconSrc& src = kIconDefs[i].src[k];
+            if (!src.texture) break;
+            void* icon = waypoint::CreateIcon(src.package, src.texture, waypoint::kMarkerSize);
+            if (!waypoint::IconLoaded(icon)) continue;  // (its one reference stays: a few bytes, once)
+            g_icons[i] = icon;
+            g_iconSrc[i] = k;
+        }
+        const IconSrc& src = kIconDefs[i].src[std::max(0, g_iconSrc[i])];
+        std::string name = std::string(src.package) + "/" + src.texture;
+        if (g_iconSrc[i] >= 0) {
             ++g_iconsLoaded;
-        else
-            missing += std::string(missing.empty() ? "" : ", ") + kIconDefs[i].package + "/" + kIconDefs[i].texture;
+            used += (used.empty() ? "" : ", ") + name;
+        } else {
+            missing += (missing.empty() ? "" : ", ") + name;
+        }
     }
-    g_fallback = waypoint::CreateIcon("ui_core", "icon_quest", 30);
-    logger::Info("Collectibles: map icons {}/{} loaded{}{}; fallback quest circle {}", g_iconsLoaded,
-                 static_cast<int>(d::kIconCount), missing.empty() ? "" : ", missing (tinted circle instead): ", missing,
-                 waypoint::IconLoaded(g_fallback) ? "loaded" : "MISSING");
+    g_iconSources = used;
+    g_badge = waypoint::CreateIcon("ui_core", "icon_quest", waypoint::kMarkerSize);
+    logger::Info("Collectibles: map icons {}/{} loaded ({}){}{}; badge circle {}", g_iconsLoaded,
+                 static_cast<int>(d::kIconCount), used, missing.empty() ? "" : ", missing (badge only): ", missing,
+                 waypoint::IconLoaded(g_badge) ? "loaded" : "MISSING");
+}
+
+// The loaded art of an icon is a 32 px icon on an opaque square (ui_icons_small).
+bool IconSquare(int icon) {
+    int k = g_iconSrc[icon];
+    return k >= 0 && std::strcmp(kIconDefs[icon].src[k].package, "ui_icons_small") == 0;
+}
+
+// ---- rooms of the shown map (which collectibles lie in the part of the map that shows)
+// DSMapManager +0x110 is the map region object the view draws (set by 0x14091B494 from the view function); its +0x20
+// (T**) / +0x28 (int count) array holds that region's MapTile objects, which the layer pass (0x140919684) filters
+// with the map's vtbl[0x138] and draws: the room meshes and the region's icons. MapTile fields (from its property
+// copy functions): +0x90 Name Region, +0x98 int Level, +0xA0 int Room, +0xF4 flags (1 Revealed, 2 Visited). The
+// room meshes are told from icons by class: the vtable with the most entries that have a room.
+struct TileInfo {
+    const void* vtbl;
+    int room, level;
+    uint8_t flags;
+};
+constexpr int kMaxTiles = 4096;
+int ReadTilesRaw(const uint8_t* map, TileInfo* out, int max) {
+    __try {
+        auto region = At<const uint8_t*>(map, 0x110);
+        if (!region) return -1;
+        Arr a;
+        if (!ArrAt(region, 0x20, a)) return -1;
+        int k = 0;
+        for (int i = 0; i < a.n && k < max; ++i) {
+            const uint8_t* t = a.p[i];
+            if (!t) continue;
+            out[k++] = {At<const void*>(t, 0), At<int>(t, 0xA0), At<int>(t, 0x98), t[0xF4]};
+        }
+        return k;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+// Room state for the shown map: bit 1 the room has a mesh, bit 2 it is revealed. False if the tiles can't be read
+// (then only the floor filter applies).
+uint8_t g_roomState[65536];
+std::vector<int> g_roomTouched;
+bool ReadRooms(void* map, int& rooms, int& revealed) {
+    for (int r : g_roomTouched) g_roomState[r] = 0;
+    g_roomTouched.clear();
+    rooms = revealed = 0;
+    static TileInfo tiles[kMaxTiles];
+    int n = ReadTilesRaw(static_cast<const uint8_t*>(map), tiles, kMaxTiles);
+    if (n <= 0) return false;
+    const void* best = nullptr;
+    int bestCount = 0;
+    for (int i = 0; i < n; ++i) {  // the vtable most entries with a room have (few classes: a short scan)
+        if (tiles[i].room <= 0 || tiles[i].room > 65535 || tiles[i].vtbl == best) continue;
+        int c = 0;
+        for (int j = 0; j < n; ++j) c += tiles[j].vtbl == tiles[i].vtbl && tiles[j].room > 0;
+        if (c > bestCount) {
+            bestCount = c;
+            best = tiles[i].vtbl;
+        }
+    }
+    if (!best) return false;
+    for (int i = 0; i < n; ++i) {
+        const TileInfo& t = tiles[i];
+        if (t.vtbl != best || t.room <= 0 || t.room > 65535) continue;
+        uint8_t& st = g_roomState[t.room];
+        if (!st) {
+            g_roomTouched.push_back(t.room);
+            ++rooms;
+        }
+        uint8_t was = st;
+        st |= 1 | ((t.flags & 1) ? 2 : 0);
+        if ((st & 2) && !(was & 2)) ++revealed;
+    }
+    return rooms > 0;
 }
 
 bool InRect(const float v[4], float x, float y) { return x >= v[0] && x <= v[2] && y >= v[1] && y <= v[3]; }
@@ -380,30 +517,63 @@ void OnIconPass(void* map, int level, float dt) {
     float view[4];
     bool haveView = worldmap::ViewRect(view);
     int mode = g_foundMode.load(std::memory_order_relaxed);
+    float badge = BadgeSize(worldmap::Zoom());  // read live: follows the wheel
+    g_lastBadge = badge;
+    int rooms = 0, revealed = 0;
+    bool haveRooms = mi >= 0 && ReadRooms(map, rooms, revealed);
+    g_tileRooms = haveRooms ? rooms : -1;
+    g_tileRevealed = revealed;
+    int skipFloor = 0, skipHidden = 0, skipNoRoom = 0;
+    bool haveBadge = waypoint::IconLoaded(g_badge);
     if (mi >= 0) {
         for (int idx : g_maps[mi].spots) {
             const auto& s = d::kSpots[idx];
             if (!g_show[s.type].load(std::memory_order_relaxed)) continue;
             bool got = g_got[idx].load(std::memory_order_relaxed) != 0;
-            bool otherFloor = s.level != level;
+            // Only what lies in the map part that shows: this floor (as the game shows one floor at a time), and
+            // a room of it that is revealed (explored, or the map found).
+            if (s.level != level) {
+                ++skipFloor;
+                continue;
+            }
+            if (haveRooms && s.room) {
+                uint8_t st = g_roomState[s.room];
+                if (!st) {
+                    ++skipNoRoom;
+                    continue;
+                }
+                if (!(st & 2)) {
+                    ++skipHidden;
+                    continue;
+                }
+            }
             if (got && mode == kHide) {
                 ++hidden[s.type];
                 continue;
             }
-            float rgba[4] = {1, 1, 1, 1};
-            void* icon = g_icons[s.icon];
-            if (!waypoint::IconLoaded(icon)) {
-                icon = g_fallback;
-                for (int k = 0; k < 3; ++k) rgba[k] = kTypeTint[s.type][k];
-            }
-            if (got && mode == kDim) {
-                for (int k = 0; k < 3; ++k) rgba[k] *= 0.5f;
-                rgba[3] = 0.5f;
+            bool dim = got && mode == kDim;
+            float alpha = 1.0f;
+            if (dim) {
+                alpha *= kFoundAlpha;
                 ++dimmed[s.type];
             }
-            if (otherFloor) rgba[3] *= 0.4f;
-            if (!waypoint::IconLoaded(icon)) continue;
-            if (!waypoint::DrawIcon(icon, map, s.x, s.y, level, rgba, dt)) {
+            void* icon = g_icons[s.icon];
+            bool haveIcon = waypoint::IconLoaded(icon);
+            if (!haveIcon && !haveBadge) continue;
+            bool ok = true;
+            bool square = haveIcon && IconSquare(s.icon);
+            if (haveBadge && (square || !haveIcon)) {  // disc behind a square icon; a tinted circle without art
+                const float* c = !haveIcon ? (dim ? kFoundTint : kTypeTint[s.type]) : kDiscTint;
+                float discRgba[4] = {c[0], c[1], c[2], alpha};
+                ok = waypoint::DrawIcon(g_badge, map, s.x, s.y, level, discRgba, dt, badge * kDisc);
+            }
+            if (ok && haveIcon) {
+                float k = dim ? kFoundIcon : 1.0f;
+                float rgba[4] = {k, k, k, alpha};
+                ok = waypoint::DrawIcon(icon, map, s.x, s.y, level, rgba, dt,
+                                        badge * (square ? kIconDefs[s.icon].fill : kMapArtFill));
+            }
+            if (!ok) {
                 g_drawFailed = true;
                 logger::Write("Collectibles: drawing a map icon failed; collectible icons are off");
                 return;
@@ -418,6 +588,9 @@ void OnIconPass(void* map, int level, float dt) {
         g_dimmed[t] = dimmed[t];
         g_hiddenCnt[t] = hidden[t];
     }
+    g_skipFloor = skipFloor;
+    g_skipHidden = skipHidden;
+    g_skipNoRoom = skipNoRoom;
     if (mi != g_loggedMap || level != g_loggedLevel) {
         g_loggedMap = mi;
         g_loggedLevel = level;
@@ -429,9 +602,12 @@ void OnIconPass(void* map, int level, float dt) {
         const char* name = mi >= 0 ? d::kMaps[mi].name : nullptr;
         char hex[24];
         std::snprintf(hex, sizeof(hex), "%016llX", static_cast<unsigned long long>(shown));
-        logger::Info("Collectibles: map {} floor {}: {} icons drawn ({} in view), {} dungeon groups",
+        logger::Info("Collectibles: map {} floor {}: {} icons drawn ({} in view), {} dungeon groups; not drawn: {} on "
+                     "other floors, {} in rooms not revealed, {} in rooms the map doesn't list; {}",
                      name ? name : (std::string("unknown region ") + hex).c_str(), level, all, vis,
-                     mi >= 0 ? static_cast<int>(g_maps[mi].groups.size()) : 0);
+                     mi >= 0 ? static_cast<int>(g_maps[mi].groups.size()) : 0, skipFloor, skipHidden, skipNoRoom,
+                     haveRooms ? std::to_string(rooms) + " rooms, " + std::to_string(revealed) + " revealed"
+                               : std::string("map rooms NOT readable (floor filter only)"));
     }
 }
 
@@ -439,20 +615,46 @@ void OnIconPass(void* map, int level, float dt) {
 constexpr const char* kPreview = "_root.m_PageMC.m_MapPreview";
 constexpr double kStageW = 1280, kStageH = 720;
 constexpr double kHoverCenter = 30, kHoverPointer = 24;  // stage pixels
-constexpr double kLegendX = 40, kLegendBottom = 585, kLegendGap = 23, kLegendIcon = 20;
+constexpr double kLegendX = 40, kLegendBottom = 585, kRowGap = 23;
+constexpr double kUiBadge = 22;     // badge diameter in the legend and the panel (movie units)
+constexpr double kUiGap = 6;        // badge to text
+constexpr double kUiFillMore = 0.12;  // the movie masks the icon to the disc, so it can be this much bigger
+constexpr int kCircleSegments = 40;
+constexpr const char* kFallbackImg = "img://ui_core/icon_quest";
+constexpr ULONGLONG kIconTimeoutMs = 2000;  // a source not loaded by then: the next one
 void* g_uiRoot = nullptr;
 bool g_uiFailed = false, g_uiOff = false;
-std::string g_panelText, g_legendText[kTypes];
+double g_uiDepth = 0;
+std::string g_legendText[kTypes], g_panelText[kTypes];  // text set per row (cache)
 int g_legendRows = 0;
-int g_legendMask = -1;  // types shown in the legend (bit per type), -1 = not laid out
-// Legend icon per type: 0 not loaded (yet), 1 its own icon, 2 the fallback quest circle (own icon didn't load).
-int g_legendIcon[kTypes] = {};
-bool g_legendFallback[kTypes] = {};  // the fallback was requested
-ULONGLONG g_uiBuiltAt = 0;
-constexpr ULONGLONG kIconTimeoutMs = 2000;  // a legend icon not loaded by then gets the fallback
-constexpr const char* kFallbackImg = "img://ui_core/icon_quest";
-bool g_legendLogged = false, g_panelLogged = false;
+int g_legendMask = -1, g_panelMask = -1;  // types shown (bit per type), -1 = not laid out
+bool g_panelLogged = false;
 std::string g_lastPanel;  // for the test
+
+// A badge in the movie: clip <path> (origin = its centre) with rim and dsc (vector circles, the map badge's colours),
+// ico.img (the icon, loaded with img:// like the inventory loads item icons, scaled into the disc) masked by msk (the
+// disc), so no square background shows.
+struct UiBadge {
+    std::string path;
+    int type = 0;
+    int src = 0;          // source being loaded: 0 / 1 the icon's sources (kIconDefs), 2 the gold quest circle
+    ULONGLONG at = 0;     // when that load started
+    int state = 0;        // 0 loading, 1 its icon, 2 the quest circle (no source of its icon loaded)
+    double w = 0, h = 0;  // the loaded image (texture pixels)
+};
+UiBadge g_legendBadge[kTypes], g_panelBadge[kTypes];
+bool g_badgeLogged[2][kTypes] = {};
+
+// Texture check (test::ProbeTextures): every source loaded into a hidden clip, its size read once loaded.
+struct ProbeTex {
+    std::string url;
+    double w = 0, h = 0;
+};
+std::atomic<bool> g_probeWanted{false};
+bool g_probeBuilt = false, g_probeDone = false;
+ULONGLONG g_probeAt = 0;
+std::vector<ProbeTex> g_probe;
+std::string g_probeReport;  // when done
 
 std::string Pv(const std::string& m) { return std::string(kPreview) + "." + m; }
 
@@ -465,6 +667,121 @@ int FoundIn(int map, int type, int& total) {
             got += g_got[idx].load(std::memory_order_relaxed);
         }
     return got;
+}
+
+std::string SrcUrl(int icon, int k) {
+    if (k >= 2) return kFallbackImg;
+    const IconSrc& s = kIconDefs[icon].src[k];
+    return std::string("img://") + s.package + "/" + s.texture;
+}
+
+int NextSrc(int icon, int k) {
+    for (++k; k < 2; ++k)
+        if (kIconDefs[icon].src[k].texture) return k;
+    return 2;
+}
+
+// The map badge's rim colour (the gold circle times the type's tint) as 0xRRGGBB.
+uint32_t RimRgb(int type) {
+    uint32_t c = 0;
+    for (int k = 0; k < 3; ++k) {
+        float v = std::clamp(kGold[k] * kTypeTint[type][k], 0.0f, 1.0f);
+        c = (c << 8) | static_cast<uint32_t>(std::lround(v * 255));
+    }
+    return c;
+}
+
+uint32_t DiscRgb() {
+    uint32_t c = 0;
+    for (int k = 0; k < 3; ++k)
+        c = (c << 8) | static_cast<uint32_t>(std::lround(std::clamp(kGold[k] * kDiscTint[k], 0.0f, 1.0f) * 255));
+    return c;
+}
+
+// A filled circle of radius r around the origin of the empty clip `clip`.
+void Disc(void* root, const std::string& clip, double r, uint32_t rgb) {
+    gfx::Value fill[2] = {gfx::Value::Number(rgb), gfx::Value::Number(100)};
+    gfx::Invoke(root, (clip + ".beginFill").c_str(), fill, 2);
+    for (int i = 0; i <= kCircleSegments; ++i) {
+        double a = 6.283185307179586 * i / kCircleSegments;
+        gfx::Value xy[2] = {gfx::Value::Number(r * std::cos(a)), gfx::Value::Number(r * std::sin(a))};
+        gfx::Invoke(root, (clip + (i == 0 ? ".moveTo" : ".lineTo")).c_str(), xy, 2);
+    }
+    gfx::Invoke(root, (clip + ".endFill").c_str(), nullptr, 0);
+}
+
+void LoadBadgeSrc(void* root, UiBadge& b) {
+    std::string url = SrcUrl(kTypeIcon[b.type], b.src);
+    gfx::Value u = gfx::Value::String(url.c_str());
+    gfx::Invoke(root, (b.path + ".ico.img.loadMovie").c_str(), &u, 1);
+    b.at = GetTickCount64();
+}
+
+bool BuildBadge(void* root, UiBadge& b, const char* name, double depth, int type) {
+    b = UiBadge{};
+    b.path = Pv(name);
+    b.type = type;
+    gfx::Value mk[2] = {gfx::Value::String(name), gfx::Value::Number(depth)};
+    gfx::Invoke(root, Pv("createEmptyMovieClip").c_str(), mk, 2);
+    double probe = 0;
+    if (!gfx::GetNumber(root, (b.path + "._x").c_str(), probe)) return false;
+    static const char* const kParts[4] = {"rim", "dsc", "ico", "msk"};
+    for (int i = 0; i < 4; ++i) {
+        gfx::Value m[2] = {gfx::Value::String(kParts[i]), gfx::Value::Number(i + 1)};
+        gfx::Invoke(root, (b.path + ".createEmptyMovieClip").c_str(), m, 2);
+    }
+    double r = kUiBadge / 2;
+    // No rim or disc (user, 2026-12-01: the circles are gone on the map, so here too): only the icon, cut to a circle
+    // so square-backed art (relics, stonebites) shows no corners.
+    Disc(root, b.path + ".msk", r, 0xFFFFFF);
+    gfx::Value m[2] = {gfx::Value::String("img"), gfx::Value::Number(1)};
+    gfx::Invoke(root, (b.path + ".ico.createEmptyMovieClip").c_str(), m, 2);
+    gfx::Value mask;
+    if (gfx::GetValue(root, (b.path + ".msk").c_str(), mask) && (mask.type & 0x8F) >= 8)
+        gfx::Invoke(root, (b.path + ".ico.setMask").c_str(), &mask, 1);
+    gfx::ReleaseValue(mask);
+    gfx::SetNumber(root, (b.path + "._visible").c_str(), 0);
+    b.src = NextSrc(kTypeIcon[type], -1);
+    LoadBadgeSrc(root, b);
+    return true;
+}
+
+// The icon loads asynchronously: once it has a size, it is scaled into the disc (centred, smoothed). A source not
+// loaded within kIconTimeoutMs is replaced by the next (the small icon, then the gold quest circle), so no row stays
+// without an icon.
+void PollBadge(void* root, UiBadge& b, int which) {
+    if (b.state || b.path.empty()) return;
+    int icon = kTypeIcon[b.type];
+    std::string img = b.path + ".ico.img";
+    double w = 0, h = 0;
+    if (gfx::GetNumber(root, (img + "._width").c_str(), w) && gfx::GetNumber(root, (img + "._height").c_str(), h) &&
+        w > 1 && h > 1) {
+        double fill = b.src >= 2 ? 1.0 : std::min<double>(kIconDefs[icon].fill + kUiFillMore + 0.15, 1.0);
+        double size = kUiBadge * fill, k = size / std::max(w, h);
+        gfx::SetNumber(root, (img + "._xscale").c_str(), k * 100);
+        gfx::SetNumber(root, (img + "._yscale").c_str(), k * 100);
+        gfx::SetNumber(root, (img + "._x").c_str(), -w * k / 2);
+        gfx::SetNumber(root, (img + "._y").c_str(), -h * k / 2);
+        gfx::SetValue(root, (img + ".forceSmoothing").c_str(), gfx::Value::Bool(true));
+        b.w = w;
+        b.h = h;
+        b.state = b.src >= 2 ? 2 : 1;
+        if (!g_badgeLogged[which][b.type]) {
+            g_badgeLogged[which][b.type] = true;
+            logger::Info("Collectibles: {} icon for {}: {} ({:.0f} x {:.0f} px) drawn {:.1f} units in a {:.0f}-unit "
+                         "badge", which ? "panel" : "legend", d::kTypes[b.type].label, SrcUrl(icon, b.src), w, h,
+                         size, kUiBadge);
+        }
+        return;
+    }
+    if (b.src < 2 && GetTickCount64() - b.at > kIconTimeoutMs) {
+        int next = NextSrc(icon, b.src);
+        if (!g_badgeLogged[which][b.type])
+            logger::Info("Collectibles: {} icon for {}: {} did not load; {} instead", which ? "panel" : "legend",
+                         d::kTypes[b.type].label, SrcUrl(icon, b.src), SrcUrl(icon, next));
+        b.src = next;
+        LoadBadgeSrc(root, b);
+    }
 }
 
 bool MakeText(void* root, const char* name, double depth, double x, double y, double w, double h, const char* align) {
@@ -489,7 +806,7 @@ bool MakeText(void* root, const char* name, double depth, double x, double y, do
     gfx::SetNumber(root, (f + "._x").c_str(), x);
     gfx::SetNumber(root, (f + "._y").c_str(), y);
     gfx::SetValue(root, (f + ".selectable").c_str(), gfx::Value::Bool(false));
-    gfx::SetValue(root, (f + ".multiline").c_str(), gfx::Value::Bool(true));
+    gfx::SetValue(root, (f + ".multiline").c_str(), gfx::Value::Bool(false));
     gfx::SetValue(root, (f + ".wordWrap").c_str(), gfx::Value::Bool(false));
     gfx::SetValue(root, (f + ".html").c_str(), gfx::Value::Bool(false));
     double embed = 1;
@@ -509,8 +826,16 @@ bool MakeText(void* root, const char* name, double depth, double x, double y, do
         gfx::SetValue(root, (f + ".filters").c_str(), filters);
     gfx::ReleaseValue(filters);
     gfx::SetString(root, (f + ".text").c_str(), "");
+    gfx::SetNumber(root, (f + "._visible").c_str(), 0);
     return true;
 }
+
+// Panel rows: under m_LocationName (x 648 .. 1182, y 84 .. 150, right aligned), the badge at the right end of each
+// row, the text right aligned before it.
+struct PanelBox {
+    double x = 648, y = 84, w = 534, h = 66;
+};
+PanelBox g_panelBox;
 
 bool BuildUi(void* root) {
     double depth = 0;
@@ -519,32 +844,31 @@ bool BuildUi(void* root) {
     gfx::ReleaseValue(dv);
     if (!(depth > 0 && depth < 1048000)) depth = 1100;
     depth += 20;  // room for the worldmap legend row's clips
-    // Panel: under m_LocationName (x 648 .. 1182, y 84 .. 150, right aligned).
-    double lx = 648, ly = 84, lw = 534, lh = 66;
-    gfx::GetNumber(root, Pv("m_LocationName._x").c_str(), lx);
-    gfx::GetNumber(root, Pv("m_LocationName._y").c_str(), ly);
-    gfx::GetNumber(root, Pv("m_LocationName._width").c_str(), lw);
-    gfx::GetNumber(root, Pv("m_LocationName._height").c_str(), lh);
-    if (!MakeText(root, "ds2ColPanel", depth, lx, ly + lh, lw, 150, "right")) {
-        logger::Write("Collectibles: could not create the map panel text; panel and legend off");
-        return false;
-    }
-    // Legend rows bottom left: icon clip + text, one per type (bottom row = last type).
+    g_uiDepth = depth;
+    PanelBox& p = g_panelBox;
+    p = PanelBox{};
+    gfx::GetNumber(root, Pv("m_LocationName._x").c_str(), p.x);
+    gfx::GetNumber(root, Pv("m_LocationName._y").c_str(), p.y);
+    gfx::GetNumber(root, Pv("m_LocationName._width").c_str(), p.w);
+    gfx::GetNumber(root, Pv("m_LocationName._height").c_str(), p.h);
     for (int t = 0; t < kTypes; ++t) {
-        char clip[32], img[32], text[32];
+        char clip[32], text[32];
+        // Legend rows bottom left: badge + text, one per type (bottom row = last type shown).
         std::snprintf(clip, sizeof(clip), "ds2ColIco%d", t);
-        std::snprintf(img, sizeof(img), "ds2ColIco%d.img", t);
         std::snprintf(text, sizeof(text), "ds2ColTxt%d", t);
-        gfx::Value mk[2] = {gfx::Value::String(clip), gfx::Value::Number(depth + 1 + 2 * t)};
-        gfx::Invoke(root, Pv("createEmptyMovieClip").c_str(), mk, 2);
-        gfx::Value mk2[2] = {gfx::Value::String("img"), gfx::Value::Number(1)};
-        gfx::Invoke(root, (Pv(clip) + ".createEmptyMovieClip").c_str(), mk2, 2);
-        const IconDef& def = kIconDefs[kTypeIcon[t]];
-        std::string url = std::string("img://") + def.package + "/" + def.texture;
-        gfx::Value u = gfx::Value::String(url.c_str());
-        gfx::Invoke(root, (Pv(img) + ".loadMovie").c_str(), &u, 1);
-        gfx::SetNumber(root, (Pv(clip) + "._visible").c_str(), 0);
-        MakeText(root, text, depth + 2 + 2 * t, kLegendX + kLegendIcon + 6, 0, 330, 24, "left");
+        if (!BuildBadge(root, g_legendBadge[t], clip, depth + 1 + 2 * t, t) ||
+            !MakeText(root, text, depth + 2 + 2 * t, kLegendX + kUiBadge + kUiGap, 0, 330, 24, "left")) {
+            logger::Write("Collectibles: could not create the map legend; panel and legend off");
+            return false;
+        }
+        // Panel rows.
+        std::snprintf(clip, sizeof(clip), "ds2ColPIco%d", t);
+        std::snprintf(text, sizeof(text), "ds2ColPTxt%d", t);
+        if (!BuildBadge(root, g_panelBadge[t], clip, depth + 13 + 2 * t, t) ||
+            !MakeText(root, text, depth + 14 + 2 * t, p.x, 0, std::max(50.0, p.w - kUiBadge - kUiGap), 24, "right")) {
+            logger::Write("Collectibles: could not create the map panel; panel and legend off");
+            return false;
+        }
     }
     return true;
 }
@@ -555,34 +879,125 @@ void SetText(void* root, const std::string& field, const std::string& text, std:
     gfx::SetString(root, (Pv(field) + ".text").c_str(), text.c_str());
 }
 
+// Rows of badge + text for the types in `mask` (row k = the k-th type shown). `firstY`: the first row's top
+// (top-down), or with `fromBottom` the last row's. `badgeX`: the badges' centre.
+void LayoutRows(void* root, UiBadge* badges, const char* txtFmt, std::string* cache, const std::string* text,
+                int mask, int& lastMask, double badgeX, double firstY, bool fromBottom, int which) {
+    int n = 0;
+    for (int t = 0; t < kTypes; ++t) n += (mask >> t) & 1;
+    int row = 0;
+    for (int t = 0; t < kTypes; ++t) {
+        bool show = (mask >> t) & 1;
+        char txt[32];
+        std::snprintf(txt, sizeof(txt), txtFmt, t);
+        if (mask != lastMask) {  // layout changed: place / hide
+            gfx::SetNumber(root, (badges[t].path + "._visible").c_str(), show ? 1 : 0);
+            gfx::SetNumber(root, (Pv(txt) + "._visible").c_str(), show ? 1 : 0);
+            if (show) {
+                double y = fromBottom ? firstY - (n - 1 - row) * kRowGap : firstY + row * kRowGap;
+                gfx::SetNumber(root, (badges[t].path + "._x").c_str(), badgeX);
+                gfx::SetNumber(root, (badges[t].path + "._y").c_str(), y + kUiBadge / 2);
+                gfx::SetNumber(root, (Pv(txt) + "._y").c_str(), y - 1);
+            }
+        }
+        if (show) {
+            SetText(root, txt, text[t], cache[t]);
+            ++row;
+        }
+        PollBadge(root, badges[t], which);  // hidden ones load too, so they are ready when shown
+    }
+    lastMask = mask;
+}
+
+void UpdateProbe(void* root) {
+    if (!g_probeBuilt) {
+        g_probeBuilt = true;
+        g_probeDone = false;
+        g_probe.clear();
+        auto add = [](const std::string& url) {
+            for (const auto& p : g_probe)
+                if (p.url == url) return;
+            g_probe.push_back({url});
+        };
+        for (int i = 0; i < d::kIconCount; ++i)
+            for (int k = 0; k < 2; ++k)
+                if (kIconDefs[i].src[k].texture) add(SrcUrl(i, k));
+        add(kFallbackImg);
+        for (size_t i = 0; i < g_probe.size(); ++i) {
+            char clip[32];
+            std::snprintf(clip, sizeof(clip), "ds2ColTex%d", static_cast<int>(i));
+            gfx::Value mk[2] = {gfx::Value::String(clip), gfx::Value::Number(g_uiDepth + 40 + static_cast<double>(i))};
+            gfx::Invoke(root, Pv("createEmptyMovieClip").c_str(), mk, 2);
+            gfx::SetNumber(root, (Pv(clip) + "._visible").c_str(), 0);
+            gfx::Value m[2] = {gfx::Value::String("img"), gfx::Value::Number(1)};
+            gfx::Invoke(root, (Pv(clip) + ".createEmptyMovieClip").c_str(), m, 2);
+            gfx::Value u = gfx::Value::String(g_probe[i].url.c_str());
+            gfx::Invoke(root, (Pv(clip) + ".img.loadMovie").c_str(), &u, 1);
+        }
+        g_probeAt = GetTickCount64();
+        return;
+    }
+    if (g_probeDone) return;
+    bool all = true;
+    for (size_t i = 0; i < g_probe.size(); ++i) {
+        if (g_probe[i].w > 1) continue;
+        char img[48];
+        std::snprintf(img, sizeof(img), "ds2ColTex%d.img", static_cast<int>(i));
+        double w = 0, h = 0;
+        if (gfx::GetNumber(root, (Pv(img) + "._width").c_str(), w) &&
+            gfx::GetNumber(root, (Pv(img) + "._height").c_str(), h) && w > 1 && h > 1) {
+            g_probe[i].w = w;
+            g_probe[i].h = h;
+        } else {
+            all = false;
+        }
+    }
+    if (all || GetTickCount64() - g_probeAt > 2 * kIconTimeoutMs) {
+        std::string r;
+        for (const auto& p : g_probe) {
+            char b[64];
+            if (p.w > 1)
+                std::snprintf(b, sizeof(b), " %.0f x %.0f", p.w, p.h);
+            else
+                std::snprintf(b, sizeof(b), " NOT LOADED");
+            r += (r.empty() ? "" : "\n") + p.url.substr(6) + b;
+        }
+        g_probeReport = r;
+        g_probeDone = true;
+        g_probeWanted = false;
+    }
+}
+
 void UpdateUi(void* root) {
     if (root != g_uiRoot) {
         g_uiRoot = root;
         g_uiFailed = false;
-        g_panelText.clear();
         for (auto& s : g_legendText) s = "\x01";
+        for (auto& s : g_panelText) s = "\x01";
         g_legendRows = -1;
-        g_legendMask = -1;
-        for (int t = 0; t < kTypes; ++t) g_legendIcon[t] = 0, g_legendFallback[t] = false;
+        g_legendMask = g_panelMask = -1;
+        for (int t = 0; t < kTypes; ++t) g_legendBadge[t] = g_panelBadge[t] = UiBadge{};
+        g_probeBuilt = false;
     }
     if (g_uiFailed) return;
     double probe = 0;
-    if (!gfx::GetNumber(root, Pv("ds2ColPanel._x").c_str(), probe)) {
+    if (!gfx::GetNumber(root, Pv("ds2ColPTxt0._x").c_str(), probe)) {
         if (!gfx::GetNumber(root, Pv("_x").c_str(), probe)) return;  // the page isn't there yet
         if (!BuildUi(root)) {
             g_uiFailed = true;
             return;
         }
-        g_uiBuiltAt = GetTickCount64();
         logger::Write("Collectibles: map panel and legend created");
     }
+    if (g_probeWanted || (g_probeBuilt && !g_probeDone)) UpdateProbe(root);
     bool open = worldmap::IsOpen() && GetTickCount64() - g_passTick.load() < 500;
     int mi = open ? g_shownMap.load() : -1;
     double quest = 0;
     bool questOpen = gfx::GetNumber(root, "_root.g_QuestMenuVisible", quest) && quest != 0;
 
     // Hover panel: a dungeon group under the screen centre (selection rectangle) or the pointer.
-    std::string panel;
+    std::string panel, ptext[kTypes];
+    int pmask = 0;
     float view[4];
     if (mi >= 0 && worldmap::ViewRect(view)) {
         double mx = -1000, my = -1000;
@@ -606,9 +1021,10 @@ void UpdateUi(void* root) {
                 int total = 0, got = FoundIn(best, t, total);
                 if (!total) continue;
                 char line[96];
-                std::snprintf(line, sizeof(line), "%s%s  %d / %d", panel.empty() ? "" : "\n", d::kTypes[t].label, got,
-                              total);
-                panel += line;
+                std::snprintf(line, sizeof(line), "%s  %d / %d", d::kTypes[t].label, got, total);
+                ptext[t] = line;
+                pmask |= 1 << t;
+                panel += (panel.empty() ? "" : "\n") + ptext[t];
             }
             if (!g_panelLogged && !panel.empty()) {
                 g_panelLogged = true;
@@ -618,13 +1034,14 @@ void UpdateUi(void* root) {
             }
         }
     }
-    SetText(root, "ds2ColPanel", panel, g_panelText);
+    const PanelBox& p = g_panelBox;
+    LayoutRows(root, g_panelBadge, "ds2ColPTxt%d", g_panelText, ptext, pmask, g_panelMask,
+               p.x + p.w - kUiBadge / 2, p.y + p.h, false, 1);
     g_lastPanel = panel;
 
     // Legend: the shown map with its dungeons, enabled types that have any.
-    int rows = 0, mask = 0;
-    int order[kTypes], n = 0;
     std::string text[kTypes];
+    int mask = 0, rows = 0;
     if (mi >= 0 && !questOpen) {
         for (int t = 0; t < kTypes; ++t) {
             if (!g_show[t].load()) continue;
@@ -638,62 +1055,14 @@ void UpdateUi(void* root) {
             char line[96];
             std::snprintf(line, sizeof(line), "%s  %d / %d", d::kTypes[t].label, got, total);
             text[t] = line;
-            order[n++] = t;
             mask |= 1 << t;
-        }
-        rows = n;
-    }
-    for (int t = 0; t < kTypes; ++t) {
-        int row = -1;
-        for (int k = 0; k < n; ++k)
-            if (order[k] == t) row = k;
-        char clip[32], txt[32];
-        std::snprintf(clip, sizeof(clip), "ds2ColIco%d", t);
-        std::snprintf(txt, sizeof(txt), "ds2ColTxt%d", t);
-        bool show = row >= 0;
-        double y = kLegendBottom - (n - 1 - row) * kLegendGap;
-        if (mask != g_legendMask) {  // layout changed: place / hide
-            gfx::SetNumber(root, (Pv(clip) + "._visible").c_str(), show ? 1 : 0);
-            gfx::SetNumber(root, (Pv(txt) + "._visible").c_str(), show ? 1 : 0);
-            if (show) {
-                gfx::SetNumber(root, (Pv(clip) + "._x").c_str(), kLegendX);
-                gfx::SetNumber(root, (Pv(clip) + "._y").c_str(), y);
-                gfx::SetNumber(root, (Pv(txt) + "._y").c_str(), y - 1);
-            }
-        }
-        if (show) {
-            SetText(root, txt, text[t], g_legendText[t]);
-            // The icon loads asynchronously: scale it to the row once it has a size.
-            double w = 0, h = 0, done = 0;
-            std::string img = Pv(clip) + ".img";
-            if (!gfx::GetNumber(root, (Pv(clip) + ".ds2Scaled").c_str(), done) || done == 0) {
-                if (gfx::GetNumber(root, (img + "._width").c_str(), w) && gfx::GetNumber(root, (img + "._height").c_str(), h) &&
-                    w > 1 && h > 1) {
-                    double k = kLegendIcon / std::max(w, h) * 100;
-                    gfx::SetNumber(root, (img + "._xscale").c_str(), k);
-                    gfx::SetNumber(root, (img + "._yscale").c_str(), k);
-                    gfx::SetNumber(root, (Pv(clip) + ".ds2Scaled").c_str(), 1);
-                    g_legendIcon[t] = g_legendFallback[t] ? 2 : 1;
-                    if (!g_legendLogged) {
-                        g_legendLogged = true;
-                        logger::Info("Collectibles: legend icon loaded ({:.0f} x {:.0f} px, scaled to {:.0f})", w, h,
-                                     kLegendIcon);
-                    }
-                } else if (!g_legendFallback[t] && GetTickCount64() - g_uiBuiltAt > kIconTimeoutMs) {
-                    // The type's icon didn't load (texture missing): the gold quest circle instead, so no row
-                    // stays without an icon.
-                    g_legendFallback[t] = true;
-                    const IconDef& def = kIconDefs[kTypeIcon[t]];
-                    logger::Info("Collectibles: legend icon for {} did not load (img://{}/{}); quest circle instead",
-                                 d::kTypes[t].label, def.package, def.texture);
-                    gfx::Value u = gfx::Value::String(kFallbackImg);
-                    gfx::Invoke(root, (img + ".loadMovie").c_str(), &u, 1);
-                }
-            }
+            ++rows;
         }
     }
-    if (mask != g_legendMask) {
-        g_legendMask = mask;
+    int before = g_legendMask;
+    LayoutRows(root, g_legendBadge, "ds2ColTxt%d", g_legendText, text, mask, g_legendMask, kLegendX + kUiBadge / 2,
+               kLegendBottom, true, 0);
+    if (mask != before) {
         if (rows > 0 && rows != g_legendRows) logger::Info("Collectibles: legend {} rows", rows);
         g_legendRows = rows;
     }
@@ -779,19 +1148,75 @@ Stats Read() {
     s.panel = g_lastPanel;
     s.legendRows = std::max(0, g_legendRows);
     for (int t = 0; t < kTypes; ++t) {
-        if (g_legendMask < 0 || !(g_legendMask & (1 << t))) continue;
-        std::string name = d::kTypes[t].label;
-        if (g_legendIcon[t] == 0) s.legendNoIcon += (s.legendNoIcon.empty() ? "" : ", ") + name;
-        else ++s.legendIcons;
-        if (g_legendIcon[t] == 2) s.legendFallback += (s.legendFallback.empty() ? "" : ", ") + name;
+        const UiBadge& b = g_legendBadge[t];
+        if (g_legendMask >= 0 && (g_legendMask & (1 << t))) {
+            std::string name = d::kTypes[t].label;
+            if (b.state == 0) s.legendNoIcon += (s.legendNoIcon.empty() ? "" : ", ") + name;
+            else ++s.legendIcons;
+            if (b.state == 2) s.legendFallback += (s.legendFallback.empty() ? "" : ", ") + name;
+        }
+        if (b.state) {
+            char line[160];
+            std::snprintf(line, sizeof(line), "%s%s %s %.0fx%.0f", s.legendSources.empty() ? "" : "; ",
+                          d::kTypes[t].label, SrcUrl(kTypeIcon[t], b.src).substr(6).c_str(), b.w, b.h);
+            s.legendSources += line;
+        }
+        if (g_panelMask > 0 && (g_panelMask & (1 << t))) {
+            ++s.panelRows;
+            if (g_panelBadge[t].state) ++s.panelIcons;
+        }
     }
+    s.zoom = worldmap::Zoom();
+    s.badge = g_lastBadge.load();
+    s.marker = waypoint::kMarkerSize;
+    s.iconFill = kMapArtFill;
+    s.uiBadge = kUiBadge;
+    s.mapSources = g_iconSources;
+    s.skipFloor = g_skipFloor;
+    s.skipHidden = g_skipHidden;
+    s.skipNoRoom = g_skipNoRoom;
+    s.rooms = g_tileRooms;
+    s.roomsRevealed = g_tileRevealed;
     return s;
+}
+
+void ProbeTextures() {
+    g_probeReport.clear();
+    g_probeBuilt = false;
+    g_probeDone = false;
+    g_probeWanted = true;
+}
+
+bool TextureReport(std::string& out) {
+    if (!g_probeDone) return false;
+    out = g_probeReport;
+    return true;
 }
 
 void Reset() {
     g_passSeen = false;
     g_loggedMap = -2;
     g_panelLogged = false;
+}
+
+bool NearestSpot(float& x, float& y) {
+    int mi = g_shownMap.load(), level = g_shownLevel.load();
+    float v[4];
+    if (mi < 0 || !worldmap::ViewRect(v)) return false;
+    float cx = (v[0] + v[2]) / 2, cy = (v[1] + v[3]) / 2, best = 1e30f;
+    bool rooms = g_tileRooms.load() >= 0;
+    for (int idx : g_maps[mi].spots) {
+        const auto& s = d::kSpots[idx];
+        if (s.level != level || !g_show[s.type].load()) continue;
+        if (rooms && s.room && !(g_roomState[s.room] & 2)) continue;
+        float dd = (s.x - cx) * (s.x - cx) + (s.y - cy) * (s.y - cy);
+        if (dd < best) {
+            best = dd;
+            x = s.x;
+            y = s.y;
+        }
+    }
+    return best < 1e30f;
 }
 
 bool FirstGroup(float& x, float& y, std::string& name) {
