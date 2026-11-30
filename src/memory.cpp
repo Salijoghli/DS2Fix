@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include "diag/diag.h"
 #include "log.h"
 #include "patches.h"
 #include "pattern.h"
@@ -30,12 +31,14 @@ uintptr_t FindPattern(std::string_view text) {
 uintptr_t Resolve(const PatchSpec& spec) {
     uintptr_t p = FindPattern(spec.pattern);
     if (!p) {
-        logger::Info("{}: pattern not found or ambiguous", spec.name);
+        diag::NotePatch(spec.name, false, false);
+        logger::Warn("{}: pattern not found or ambiguous", spec.name);
         return 0;
     }
     uintptr_t at = p + spec.hookOffset;
+    diag::NotePatch(spec.name, true, at - ModuleBase() != spec.expectedRva);
     if (at - ModuleBase() != spec.expectedRva)
-        logger::Info("{}: found at RVA {:#x}, expected {:#x} (different game version?)", spec.name, at - ModuleBase(),
+        logger::Warn("{}: found at RVA {:#x}, expected {:#x} (different game version?)", spec.name, at - ModuleBase(),
                      spec.expectedRva);
     return at;
 }

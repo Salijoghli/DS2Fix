@@ -4,6 +4,15 @@ The one list of open work. Managed with the `todo` skill (`.claude/skills/todo/S
 finish items here, never in scattered notes. Dates are when the user asked for it.
 
 ## In progress
+- [ ] Diagnostics for remote debugging (user 2026-11-30, the mod goes to a friend). Built on work/diagnostics: log
+  rotation (5 runs), dated crash dumps (5 kept), header block (version / commit / build date, game build and store,
+  Windows, CPU, RAM, GPUs, monitors, options.dopt, changed settings), patch summary, D3D9 adapter line, module list
+  (overlays marked), hang watchdog (10 s without a frame, window active, not loading: stack + DS2Fix_hang_*.dmp once),
+  60 s health line, warning / error counter (exit summary), Export problem report (zip on the Desktop: summary.txt,
+  README.txt, logs anonymised, dumps, ini, options.dopt, Windows crash events; on-screen box with the path),
+  [Debug] VerboseLog (PostFX render target lines). Open: in-game check with DS2Fix_diagtest (export, fake 12 s
+  freeze, health line; zip left on the Desktop); the options.dopt VSync byte is not decoded yet (raw option bytes are
+  logged); no area / level name in the health line yet (no cheap source known).
 - [ ] Automatic save backups (user approved 2026-11-30). Built on work/save-backup: import hooks on the exe's
   fopen (the game's save write, "wb"), _wfopen(_s), CreateFileA/W, MoveFileA / CopyFileA targets and DeleteFileA/W
   read a dssave<N>.dsav before it is replaced; a worker writes "DS2Fix backups\dssave0 <date> <time> lvl<N>.dsav"

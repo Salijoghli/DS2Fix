@@ -4,6 +4,8 @@
 #include "config.h"
 #include "crashlog.h"
 #include "d3d9hook.h"
+#include "diag/diag.h"
+#include "diagtest.h"
 #include "appearancetest.h"
 #include "arenatest.h"
 #include "bloodlesstest.h"
@@ -158,6 +160,8 @@ static DWORD WINAPI InitHooks(LPVOID) {
     hudtest::Install(g_dir);    // HUD layout preset check; nothing without the flag file
     backuptest::Install(g_dir);  // save backup check; nothing without the flag file
     collecttest::Install(g_dir);  // collectibles on the map check; nothing without the flag file
+    diag::Install(g_dir);  // last: the patch summary covers every hook above; watchdog / health thread
+    diagtest::Install(g_dir);  // diagnostics check (export, fake freeze); nothing without the flag file
     return 0;
 }
 
@@ -167,6 +171,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         g_dir = GameDir(module);
         logger::Init(g_dir + L"DS2Fix.log");
         config::Init(g_dir + L"DS2Fix.ini");
+        logger::SetVerbose(config::GetBool(L"Debug", L"VerboseLog", false));
+        diag::WriteHeader(g_dir);  // version, PC, game, settings: the top of the log
         logger::Info("DS2Fix loaded");
 
         // Import-table hooks must be in place before the game creates its window, D3D9 device and first video, so they're
@@ -177,6 +183,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         // The shadow maps are created right after the device, possibly before InitHooks gets to it.
         d3d9hook::SetBeforeCreateDevice(&fixes::shadows::Install);
         input::InstallEarly();             // XInput; DirectInput is wrapped by the dinput8 proxy
+        diag::InstallEarly();              // Present listener: frame statistics, the adapter line
         menu::InstallEarly();              // overlay draws at Present
         fixes::postfx::InstallEarly();     // CreateTexture listener: finds the engine's depth buffer
         fixes::introvideos::InstallEarly();
@@ -185,6 +192,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         fixes::audio::InstallEarly();
 
         if (HANDLE t = CreateThread(nullptr, 0, InitHooks, nullptr, 0, nullptr)) CloseHandle(t);
+    } else if (reason == DLL_PROCESS_DETACH) {
+        diag::OnExit();  // run length and the warning / error summary
     }
     return TRUE;
 }

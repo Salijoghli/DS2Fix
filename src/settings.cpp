@@ -10,6 +10,8 @@
 
 #include "appearancelist.h"
 #include "config.h"
+#include "diag/diag.h"
+#include "log.h"
 #include "hudpresetlogic.h"
 #include "presetlogic.h"
 
@@ -380,6 +382,22 @@ std::vector<Setting> Build() {
     // ---- Stability
     add({"General/Stability", L"CrashLog", L"Enabled", "Crash log", "Writes the crash location and a dump if the game crashes.", K::Bool,
          1, 0, 0, nullptr, nullptr, {}, true});
+    {
+        Setting x{"General/Stability", L"Debug", L"ExportReport", "Export problem report",
+                  "Something went wrong? Writes DS2Fix_report_<date>.zip to your Desktop: DS2Fix's logs of the last 5 "
+                  "sessions (this one up to now), crash and freeze dumps, DS2Fix.ini and the game's options file, with "
+                  "a summary.txt to read first. Your user name, computer name and Steam id are removed from the text "
+                  "files; save games are not included. Send the zip to whoever helps you with DS2Fix.",
+                  K::Action, 0, 0, 0, nullptr, nullptr, {}, false, diag::ExportAction};
+        x.status = diag::ExportStatus;
+        x.pageStatus = diag::ExportPageStatus;
+        add(std::move(x));
+    }
+    add({"General/Stability", L"Debug", L"VerboseLog", "Verbose log",
+         "Also logs chatty details (every render target the game creates, ...) in DS2Fix.log. Only needed when asked "
+         "for while hunting a problem.",
+         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false,
+         [] { logger::SetVerbose(config::GetBool(L"Debug", L"VerboseLog", false)); }});
 
     // ---- Save backups
     add({"General/Saves", L"SaveBackup", L"Enabled", "Back up saves automatically",
