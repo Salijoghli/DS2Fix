@@ -9,6 +9,7 @@
 #include <cstring>
 #include <string>
 
+#include "fixes/appearancemenu.h"
 #include "fixes/collectibles.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -30,6 +31,8 @@ Phase g_phase = Phase::WaitGameplay;
 double g_delay = 0, g_at = 0;
 timing::Sustain g_steady;
 int g_mapKey = 0;
+int g_tabClicks = 0;    // map tab clicks while waiting for the map
+double g_tabAt = -1;
 bool g_toggled = false;
 int g_fails = 0;
 std::string g_failText, g_groupName;
@@ -111,6 +114,27 @@ void CheckLegendIcons(const col::test::Stats& s, const char* when) {
         logger::Info("CollectTest: note: legend icon texture missing for {} (fallback circle shown)", s.legendFallback);
 }
 
+// The Chronicle menu reopens on the page it was last on (another probe may have left it on Inventory): once it is in
+// front without the map, click its map tab (the world map is the "quest" page; "map" first should a tab be named so),
+// as the tab row does. Up to 3 clicks, 2 s apart.
+void SwitchToMapTab(double now) {
+    const char* win = fixes::gamestate::ActiveWindowName();
+    if (!win || _strnicmp(win, "ui_inventory/", 13) != 0) return;
+    if (g_tabClicks >= 3 || (g_tabAt >= 0 && now - g_tabAt < 2.0)) return;
+    static const char* const kMapTabs[] = {"map", "quest"};
+    char tabs[256];
+    int index = -1;
+    int r = fixes::appearancemenu::ClickMenuTab(kMapTabs, 2, tabs, sizeof tabs, &index);
+    if (r == 0) return;  // the tab row not drawn yet
+    g_tabAt = now;
+    ++g_tabClicks;
+    if (r == 2) return;  // the map page is selected already: its map is still coming up
+    logger::Info("CollectTest: the menu opened on {}: map tab {} {} (tabs: {})", win, index + 1,
+                 r == 1 ? "clicked" : r == -1 ? "NOT FOUND" : "click FAILED", tabs);
+    if (r == -1) g_tabClicks = 3;
+    if (r == 1 && g_at < now + 8) g_at = now + 8;  // the map page loads
+}
+
 void Finish() {
     logger::Info("CollectTest: RESULT {}{}{}", g_fails ? "FAIL" : "PASS", g_fails ? " - " : "", g_failText);
     g_phase = Phase::Done;
@@ -152,6 +176,8 @@ void OnTick() {
             } else if (now > g_at) {
                 Fail("the map did not open");
                 return Finish();
+            } else {
+                SwitchToMapTab(now);
             }
             return;
         case Phase::Settle:

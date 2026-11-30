@@ -43,6 +43,7 @@ bool g_openedPause = false;
 bool g_escUp = false;
 DWORD g_gameThread = 0;
 bl::Status g_st;
+bool g_ownWindow = false;  // [Borderless] off: g_st describes the game's own window (exclusive fullscreen or windowed)
 int g_lastBbW = 0, g_lastBbH = 0;
 double g_changedAt = -1;
 
@@ -180,8 +181,30 @@ void Check(bool ok, const std::string& text) {
     logger::Info("ResTest: {} {}", ok ? "ok  " : "FAIL", text);
 }
 
+// [Borderless] off: borderless knows no window, so the state comes from the game's own window (the active window on
+// the game thread) and the device's back buffer. Nothing maps the pointer then: the probe checks the game's mapping
+// only while the back buffer equals the client area (it always does in exclusive fullscreen).
+void OwnWindowState() {
+    unsigned bw = 0, bh = 0;
+    if (d3d9hook::BackBufferSize(bw, bh)) g_st.bbW = static_cast<int>(bw), g_st.bbH = static_cast<int>(bh);
+    auto ps = d3d9hook::GetPresentState();
+    g_st.swapEffect = static_cast<int>(ps.swapEffect);
+    g_st.bufferCount = static_cast<int>(ps.backBufferCount);
+    HWND w = GetActiveWindow();
+    RECT wr{}, cr{};
+    if (!w || !GetWindowRect(w, &wr) || !GetClientRect(w, &cr)) return;
+    g_st.window = w;
+    g_st.framed = (GetWindowLongW(w, GWL_STYLE) & WS_CAPTION) == WS_CAPTION;
+    g_st.winX = wr.left, g_st.winY = wr.top, g_st.winW = wr.right - wr.left, g_st.winH = wr.bottom - wr.top;
+    g_st.clientW = cr.right - cr.left, g_st.clientH = cr.bottom - cr.top;
+    g_st.scaled = g_st.bbW != g_st.clientW || g_st.bbH != g_st.clientH;
+    g_st.fitX = 0, g_st.fitY = 0, g_st.fitW = g_st.clientW, g_st.fitH = g_st.clientH;
+}
+
 void LogState(const char* when) {
     g_st = bl::GetStatus();
+    g_ownWindow = !g_st.window;
+    if (g_ownWindow) OwnWindowState();
     int hw = 0, hh = 0;
     uint64_t frame = 0;
     fixes::hud::MeasuredRect rects[fixes::hud::kMeasuredRects];
@@ -196,8 +219,12 @@ void LogState(const char* when) {
                  g_st.presentDest ? std::format("{},{}..{},{}", g_st.fitX, g_st.fitY, g_st.fitX + g_st.fitW, g_st.fitY + g_st.fitH)
                                   : std::string("none (whole client)"),
                  g_st.swapEffect, g_st.bufferCount, hud ? std::format("{}x{}", hw, hh) : std::string("not measured yet"));
-    g_lastBbW = g_st.bbW;
-    g_lastBbH = g_st.bbH;
+    {  // what the re-run trigger compares with: the device's size, whoever owns the window
+        unsigned bw = 0, bh = 0;
+        d3d9hook::BackBufferSize(bw, bh);
+        g_lastBbW = static_cast<int>(bw);
+        g_lastBbH = static_cast<int>(bh);
+    }
     {
         auto ps = d3d9hook::GetPresentState();
         auto dm = fixes::displaymode::GetState();
@@ -207,7 +234,9 @@ void LogState(const char* when) {
                      "{:#x}{}); device {}, present interval {}, swap effect {}, {} back buffer(s); live: Fullscreen {}, "
                      "VSync {}",
                      when, g_run, dm.fullscreen, dm.vsyncWanted,
-                     !g_st.window ? "(borderless off)" : g_st.framed ? "framed" : "full-screen", static_cast<unsigned>(style),
+                     g_ownWindow ? (g_st.framed ? "framed (borderless off)" : "full-screen (borderless off)")
+                     : g_st.framed ? "framed" : "full-screen",
+                     static_cast<unsigned>(style),
                      static_cast<unsigned>(ex), (ex & WS_EX_TOPMOST) ? ", TOPMOST" : "",
                      ps.windowed ? "windowed" : "exclusive fullscreen",
                      ps.interval == D3DPRESENT_INTERVAL_ONE ? "ONE" : ps.interval == D3DPRESENT_INTERVAL_IMMEDIATE ? "IMMEDIATE" : "other",
@@ -567,9 +596,12 @@ void Start(double now) {
         unsigned bw = 0, bh = 0;
         if (d3d9hook::BackBufferSize(bw, bh)) g_startSize = {static_cast<int>(bw), static_cast<int>(bh)};
     }
-    if (!g_st.window || g_st.bbW <= 0 || g_st.fitW <= 0) {
-        logger::Write("ResTest: borderless off or no device: state only");
-        logger::Info("ResTest: RESULT {} (run {}: state only)", g_st.window ? "FAIL" : "PASS", g_run);
+    bool ownScaled = g_ownWindow && g_st.scaled;  // borderless off, Direct3D stretches: nothing to compare with
+    if (!g_st.window || g_st.bbW <= 0 || g_st.fitW <= 0 || ownScaled) {
+        logger::Write(!g_st.window  ? "ResTest: no game window: state only"
+                      : ownScaled  ? "ResTest: borderless off and the back buffer differs from the client: state only"
+                                   : "ResTest: no device: state only");
+        logger::Info("ResTest: RESULT {} (run {}: state only)", g_st.window && !g_ownWindow ? "FAIL" : "PASS", g_run);
         if (g_watchUntil <= 0) g_watchUntil = now + kWatchFor;
         g_runEnd = now;
         g_phase = Phase::Watch;
