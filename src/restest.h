@@ -16,11 +16,17 @@
 //   setcursor the game's SetCursorPos import at the middle of its window must put the Windows cursor in the middle of
 //             the picture (1 px)
 // "ResTest: RESULT PASS|FAIL" after each run (PASS: every GetCursorPos / SetCursorPos check right, and at least one
-// movie followed the pointer when any was readable). Afterwards it watches the back buffer size for 15 minutes: when
-// it changes, the state and cursor checks run again ("run 2", ...); the game itself only changes the resolution at
-// a restart.
+// movie followed the pointer at every point inside the picture when any was readable; a point on a black bar is
+// logged only: the movies keep their last pointer there). Afterwards it watches the back buffer size for 15 minutes:
+// when it changes (Options > Video applies a new resolution live, fixes/resolution.cpp), the state and cursor checks
+// run again ("run 2", ...).
+// "live=<w>x<h>,<w>x<h>" (up to 6): after each finished run, the next size is asked for through the game's
+// setDisplayResolution (what the options slider calls), then back to the size of run 1: "ResTest: live change to
+// WxH asked for", then "ResTest: live change to WxH: device reset WxH (as asked) ... run N" and run N, or
+// "no device reset after 12 s" and "RESULT FAIL". The probe's sizes are never saved to options.dopt (the options
+// writer keeps the size the file had, unless the user picks one in Options > Video); "live changes done" at the end.
 // To set the resolution for a session: "res=<w>x<h>" in the flag file (e.g. "delay=20 res=1920x1200"; read at
-// DllMain, the options file is left alone), or the game's option (Options > Video, Esc, restart), or options.dopt
+// DllMain, never saved: the options file keeps its size), or the game's option (Options > Video, live), or options.dopt
 // while the game is closed (height at 0x25, width at 0x29, little-endian uint32).
 #include <string>
 

@@ -48,12 +48,27 @@ double g_changedAt = -1;
 struct Point {
     int cx, cy;
     const char* what;
+    bool bar;  // on a black bar, outside the picture: the movies keep their last pointer there (not checked)
 };
 Point g_points[8];
 int g_pointCount = 0, g_point = 0;
 bool g_pointSet = false;
 bool g_warm = false;  // a first move before the checked points: a movie reports the mouse only after a move
 int g_checks = 0, g_fails = 0;
+int g_inPicture = 0;  // points inside the picture (the movie check counts these)
+
+// ---- live resolution changes ("live=<w>x<h>,<w>x<h>": each, then back to the size of run 1)
+struct Size {
+    int w, h;
+};
+Size g_live[6];
+int g_liveCount = 0, g_liveNext = 0;  // g_liveCount + 1 steps (the last one goes back)
+Size g_startSize{0, 0};
+Size g_liveAsked{0, 0};
+double g_liveAt = -1;  // when the current change was asked for (-1 = none outstanding)
+double g_runEnd = -1;  // when the last run finished
+constexpr double kLiveWait = 12.0;
+bool g_pendingDone = false;  // the last live change came: log the summary after its run
 
 // ---- movie samples (draw listener, game thread)
 struct Sample {
@@ -173,14 +188,16 @@ void LogState(const char* when) {
 void BuildPoints() {
     g_pointCount = 0;
     const int x = g_st.fitX, y = g_st.fitY, w = g_st.fitW, h = g_st.fitH;
-    auto add = [](int cx, int cy, const char* what) { g_points[g_pointCount++] = {cx, cy, what}; };
+    auto add = [](int cx, int cy, const char* what) { g_points[g_pointCount++] = {cx, cy, what, false}; };
     add(x + w / 2, y + h / 2, "centre");
     add(x + w / 10, y + h / 10, "top left");
     add(x + w * 9 / 10, y + h / 10, "top right");
     add(x + w / 10, y + h * 9 / 10, "bottom left");
     add(x + w * 9 / 10, y + h * 8 / 10, "lower right");
+    g_inPicture = g_pointCount;
     if (x > 0) add(x / 2, y + h / 2, "left bar");
     else if (y > 0) add(x + w / 2, y / 2, "top bar");
+    for (int i = g_inPicture; i < g_pointCount; ++i) g_points[i].bar = true;
     g_point = 0;
     g_pointSet = false;
     g_warm = true;
@@ -218,8 +235,10 @@ void ReadMovies(const Point& p) {
             double sx = s.vx + (bx + 0.5) * s.vw / g_st.bbW, sy = s.vy + (by + 0.5) * s.vh / g_st.bbH;
             double tol = std::max(2.0, 0.01 * s.vw);
             bool match = std::abs(s.mx - sx) <= tol && std::abs(s.my - sy) <= tol;
-            if (match) ++m.matched;
-            want = std::format("want {:.1f},{:.1f} for a full-screen movie: {}", sx, sy, match ? "match" : "off");
+            if (match && !p.bar) ++m.matched;
+            want = p.bar ? std::format("on the bar (outside the picture: info only, the movie may keep its last "
+                                       "pointer; the bar's game pixel maps to stage {:.1f},{:.1f})", sx, sy)
+                         : std::format("want {:.1f},{:.1f} for a full-screen movie: {}", sx, sy, match ? "match" : "off");
         }
         logger::Info("ResTest: movie {} ({}) at {}: _xmouse/_ymouse {:.1f},{:.1f}; stage {:.0f}x{:.0f} visibleRect "
                      "{:.1f},{:.1f} {:.1f}x{:.1f}; {}",
@@ -233,10 +252,10 @@ void Finish() {
         const Movie& m = g_movies[i];
         if (!m.readable) continue;
         ++readable;
-        bool all = m.matched == g_pointCount;
+        bool all = m.matched == g_inPicture;
         if (all) ++followed;
-        logger::Info("ResTest: movie {} ({}): matched {}/{} points, mouse moved {} times{}", m.url.empty() ? "?" : m.url,
-                     m.root, m.matched, g_pointCount, m.moved,
+        logger::Info("ResTest: movie {} ({}): matched {}/{} points in the picture, mouse moved {} times{}",
+                     m.url.empty() ? "?" : m.url, m.root, m.matched, g_inPicture, m.moved,
                      m.moved == 0 ? " (not fed the mouse, or a viewport of its own)" : all ? " (follows the pointer)" : "");
     }
     bool movieOk = readable == 0 || followed > 0;
@@ -247,13 +266,71 @@ void Finish() {
                  g_run, g_checks, g_fails, g_st.bbW, g_st.bbH, g_st.scaled ? "scaled" : "native");
 }
 
+void LiveDone() {
+    auto li = fixes::resolution::GetLiveInfo();
+    logger::Info("ResTest: live changes done: {} asked of the game, {} applied with a device reset; the options file "
+                 "keeps {}",
+                 li.requests, li.resets,
+                 li.keepW > 0 ? std::format("{}x{}", li.keepW, li.keepH) : std::string("what the options object holds"));
+}
+
+// Watch phase, no size change seen this tick: asks for the next live size once the last run is done; logs a change
+// that never came.
+void LiveStep(double now) {
+    if (g_liveCount == 0 || g_runEnd < 0) return;
+    if (g_liveAt >= 0) {
+        if (now - g_liveAt < kLiveWait) return;
+        unsigned bw = 0, bh = 0;
+        d3d9hook::BackBufferSize(bw, bh);
+        logger::Info("ResTest: live change to {}x{}: no device reset after {:.0f} s (back buffer still {}x{})",
+                     g_liveAsked.w, g_liveAsked.h, kLiveWait, bw, bh);
+        logger::Info("ResTest: RESULT FAIL (live change to {}x{}: no device reset)", g_liveAsked.w, g_liveAsked.h);
+        g_liveAt = -1;
+        g_runEnd = now;
+        if (g_liveNext > g_liveCount) LiveDone();
+        return;
+    }
+    if (g_liveNext > g_liveCount) return;
+    if (now - g_runEnd < 1.5 || !input::IsGameActive()) return;
+    if (g_liveNext == g_liveCount && g_startSize.w <= 0) {
+        g_liveNext = g_liveCount + 1;
+        return;
+    }
+    Size target = g_liveNext < g_liveCount ? g_live[g_liveNext] : g_startSize;
+    const char* what = g_liveNext < g_liveCount ? "" : " (back to the size of run 1)";
+    ++g_liveNext;
+    unsigned bw = 0, bh = 0;
+    d3d9hook::BackBufferSize(bw, bh);
+    if (static_cast<int>(bw) == target.w && static_cast<int>(bh) == target.h) {
+        logger::Info("ResTest: live change to {}x{}{}: already that size, skipped", target.w, target.h, what);
+    } else if (!fixes::resolution::ProbeSetResolution(target.w, target.h)) {
+        logger::Info("ResTest: live change to {}x{}: setDisplayResolution not hooked (see Resolution: lines)", target.w,
+                     target.h);
+        logger::Info("ResTest: RESULT FAIL (live change to {}x{}: not available)", target.w, target.h);
+        g_liveNext = g_liveCount + 1;
+    } else {
+        logger::Info("ResTest: live change to {}x{}{} asked for (the game's setDisplayResolution, as the options slider; "
+                     "from {}x{})",
+                     target.w, target.h, what, bw, bh);
+        g_liveAsked = target;
+        g_liveAt = now;
+    }
+    if (g_liveNext > g_liveCount && g_liveAt < 0) LiveDone();
+}
+
 void Start(double now) {
     ++g_run;
     g_checks = g_fails = 0;
     LogState(g_run == 1 ? "start" : "after a resolution change");
+    if (g_run == 1) {
+        unsigned bw = 0, bh = 0;
+        if (d3d9hook::BackBufferSize(bw, bh)) g_startSize = {static_cast<int>(bw), static_cast<int>(bh)};
+    }
     if (!g_st.window || g_st.bbW <= 0 || g_st.fitW <= 0) {
         logger::Write("ResTest: borderless off or no device: state only");
         logger::Info("ResTest: RESULT {} (run {}: state only)", g_st.window ? "FAIL" : "PASS", g_run);
+        if (g_watchUntil <= 0) g_watchUntil = now + kWatchFor;
+        g_runEnd = now;
         g_phase = Phase::Watch;
         return;
     }
@@ -356,6 +433,7 @@ void OnTick() {
             }
             if (!g_openedPause && !g_escUp) {
                 g_watchUntil = now + kWatchFor;
+                g_runEnd = now;
                 g_phase = Phase::Watch;
             }
             return;
@@ -374,8 +452,24 @@ void OnTick() {
                 }
                 if (now - g_changedAt < 1.5 || !input::IsGameActive()) return;
                 g_changedAt = -1;
+                if (g_liveAt >= 0) {
+                    bl::Status st = bl::GetStatus();
+                    bool asked = static_cast<int>(bw) == g_liveAsked.w && static_cast<int>(bh) == g_liveAsked.h;
+                    logger::Info("ResTest: live change to {}x{}: device reset {}x{}{} {:.1f} s after asking; window "
+                                 "{}x{}, the game asks for {}x{}; run {}",
+                                 g_liveAsked.w, g_liveAsked.h, bw, bh, asked ? " (as asked)" : " (NOT the size asked for)",
+                                 now - g_liveAt, st.winW, st.winH, st.askW, st.askH, g_run + 1);
+                    g_liveAt = -1;
+                    if (g_liveNext > g_liveCount) g_pendingDone = true;
+                }
                 Start(now);
+                return;
             }
+            if (g_pendingDone && g_runEnd >= 0 && g_phase == Phase::Watch) {
+                g_pendingDone = false;
+                LiveDone();
+            }
+            LiveStep(now);
             return;
         }
         case Phase::Done:
@@ -387,7 +481,7 @@ void OnTick() {
 void Install(const std::wstring& gameDir) {
     std::wstring flag = gameDir + L"DS2Fix_restest";
     if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
-    char buf[64]{};
+    char buf[256]{};
     if (FILE* f = _wfopen(flag.c_str(), L"rb")) {
         size_t n = std::fread(buf, 1, sizeof buf - 1, f);
         buf[n] = 0;
@@ -398,9 +492,22 @@ void Install(const std::wstring& gameDir) {
         double d = std::atof(s + 6);
         if (d >= 0 && d <= 1200) g_delay = d;
     }
+    if (const char* s = std::strstr(buf, "live=")) {
+        s += 5;
+        int w = 0, h = 0, used = 0;
+        while (g_liveCount < 6 && std::sscanf(s, "%dx%d%n", &w, &h, &used) == 2) {
+            if (w >= 640 && h >= 480 && w <= 16384 && h <= 16384) g_live[g_liveCount++] = {w, h};
+            s += used;
+            if (*s != ',') break;
+            ++s;
+        }
+    }
     fixes::framelimiter::AddTickListener(&OnTick);
     fixes::hud::AddDrawListener(&OnDraw);
-    logger::Info("ResTest: probe on (state, cursor mapping, Scaleform mouse; re-runs on a resolution change){}",
-                 g_delay > 0 ? std::format(" after {:.0f} s", g_delay) : std::string());
+    std::string live;
+    for (int i = 0; i < g_liveCount; ++i) live += std::format("{}{}x{}", i ? ", " : "", g_live[i].w, g_live[i].h);
+    logger::Info("ResTest: probe on (state, cursor mapping, Scaleform mouse; re-runs on a resolution change){}{}",
+                 g_delay > 0 ? std::format(" after {:.0f} s", g_delay) : std::string(),
+                 g_liveCount ? std::format("; live changes to {}, then back", live) : std::string());
 }
 }  // namespace restest

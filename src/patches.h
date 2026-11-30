@@ -399,6 +399,29 @@ inline constexpr PatchSpec kKeyRemapGetMoveList{
 // creates its window and device with (0x1400A3507 -> 0x14074ADC4). The options file has not been read at that point.
 inline constexpr PatchSpec kStartupResolution{
     "resolution.startup", "8B 43 40 89 46 08 89 46 10 8B 43 44 89 46 0C 89 46 14 40 8A 7B 48", 0, 0xA324F, 0};
+// Live resolution change (fixes/resolution.cpp). The options screen's setDisplayResolution(w = edx, h = r8d)
+// (0x1401AB66C, the AS2 ExternalInterface "setDisplayResolution" handler): only stores the size in the options object
+// (+0x40 / +0x44). Entry, inline hook; `mov rcx, [rip+disp]` at +0xF loads the game app singleton (0x141EEC2C0).
+inline constexpr PatchSpec kSetDisplayResolution{
+    "resolution.setDisplayResolution",
+    "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 0D ?? ?? ?? ?? 41 8B F8 8B F2 48 85 C9 75 0C E8 ?? ?? ?? ?? 48 "
+    "8B 0D ?? ?? ?? ?? 48 8D 54 24 48 E8",
+    0, 0x1AB66C, 0};
+// The app's display size setter (vtable +0x110, a leaf without unwind data; not hooked, called):
+// (app, u16 w, u16 h, u16 w2, u16 h2) stores +0xE0/+0xE2 and +0xE4/+0xE6 (w2/h2 = w/h when 0) and sets the dirty bit
+// (+0x18 bit 7). The app's frame update (0x1409E5A5C) then runs its apply (vtable +0x180, 0x14011CDA8 -> 0x1409E81AC):
+// the D3D9 renderer resets the device at the new size (0x14074B3C4 -> 0x14074E7F8), sizes the window, and the UI
+// manager gets the size and refreshGlobalScale.
+inline constexpr PatchSpec kDisplaySetSize{
+    "resolution.displaySetSize",
+    "0F B7 44 24 28 66 45 85 C9 66 89 91 E0 00 00 00 66 44 0F 44 CA 66 85 C0 66 44 89 81 E2 00 00 00", 0, 0x9E8164, 0};
+// The options file writer (options object = rcx, stream = rdx; writes "DOPT", ..., height +0x44, width +0x40).
+// Entry, inline hook.
+inline constexpr PatchSpec kOptionsWrite{
+    "resolution.optionsWrite",
+    "48 85 D2 0F 84 ?? ?? ?? ?? 48 89 5C 24 08 48 89 74 24 18 48 89 7C 24 20 55 41 56 41 57 48 8B EC 48 83 EC 20 48 8B "
+    "02 48 8B DA 48 8B F9 33 F6 48 8D 15",
+    0, 0x77F380, 0};
 // Shadows: in the D3D9 renderer's shadow map setup (0x1407639F0), `cmp cx, [rdi+0xD3A]` right after the shadow map
 // size is computed (cx = size, rdi = renderer, r15d = shadow quality option) and before it is stored and the maps are
 // created.
@@ -1151,7 +1174,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
