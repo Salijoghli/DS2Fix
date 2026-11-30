@@ -6,7 +6,9 @@
 //            Options, Settings), the patch summary and the watchdog line; the D3D9 adapter line after the first frame
 //   export   presses Export problem report (diag::ExportAction): the zip exists on the Desktop, starts with
 //            summary.txt, has README.txt, DS2Fix.log (the current run, up to the export), DS2Fix.ini, every CRC is
-//            right, and the Windows user name appears in none of the text files. The zip is LEFT on the Desktop for
+//            right, the Windows user name appears in none of the text files, every text file (.txt / .log / .ini)
+//            starts with the UTF-8 byte order mark EF BB BF and has no NUL bytes (Notepad), summary.txt lists the
+//            dump files, and windows_events.txt (when there) has no "Computer: <user>". The zip is LEFT on the Desktop for
 //            a look; its path is logged.
 //   hang     the game thread sleeps "stall=<s>" (default 12) at the start of a frame (not on a loading screen); the
 //            watchdog must log "HANG" with the main thread's stack and write DS2Fix_hang_<date>.dmp (window focus

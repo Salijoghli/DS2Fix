@@ -403,7 +403,7 @@ std::vector<Setting> Build() {
     add({"General/Saves", L"SaveBackup", L"Enabled", "Back up saves automatically",
          "Before the game overwrites a save slot, the current file is copied to Documents\\My Games\\Darksiders2\\"
          "DS2Fix backups, named with the slot, date, time and Death's level. A copy identical to the newest backup is "
-         "skipped. The README says how to restore one.",
+         "skipped. FEATURES.md says how to restore one.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::savebackup::Reload});
     add({"General/Saves", L"SaveBackup", L"Keep", "Backups kept per slot",
          "How many backups of each save slot are kept; the oldest beyond that are deleted at the next backup.",
