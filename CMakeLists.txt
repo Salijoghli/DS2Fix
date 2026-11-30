@@ -116,6 +116,7 @@ add_library(DS2Fix SHARED
     src/scalingtest.cpp
     src/appearancetest.cpp
     src/cursortest.cpp
+    src/restest.cpp
     src/camedtest.cpp
     src/itemhelptest.cpp
     src/soundtest.cpp

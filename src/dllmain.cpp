@@ -26,6 +26,7 @@
 #include "sacrificetest.h"
 #include "cutscenetest.h"
 #include "cursortest.h"
+#include "restest.h"
 #include "soundtest.h"
 #include "backuptest.h"
 #include "collecttest.h"
@@ -148,6 +149,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     scalingtest::Install(g_dir);  // enemy level scaling check; nothing without the flag file
     appearancetest::Install(g_dir);  // armor appearance test; nothing without the flag file
     cursortest::Install(g_dir);  // mouse cursor check; nothing without the flag file
+    restest::Install(g_dir);  // resolution / borderless scaling check; nothing without the flag file
     camedtest::Install(g_dir);  // live camera editor check; nothing without the flag file
     itemhelptest::Install(g_dir);  // item help text check; nothing without the flag file
     soundtest::Install(g_dir);  // roll sound check; nothing without the flag file

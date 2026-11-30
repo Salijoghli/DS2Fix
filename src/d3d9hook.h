@@ -6,6 +6,8 @@
 struct IDirect3DDevice9;
 struct IDirect3DTexture9;
 struct HWND__;
+struct _D3DPRESENT_PARAMETERS_;
+struct tagRECT;
 
 namespace d3d9hook {
 // Import hook; must run from DllMain before the game creates its device.
@@ -13,6 +15,15 @@ void InstallEarly();
 
 // Set by borderless before the device is created: present parameters are forced to windowed.
 void SetForceWindowed(bool on);
+
+// Set by borderless: runs on the present parameters right before CreateDevice / Reset (after the windowed change
+// above), with the device window. May change them.
+void SetPresentParamsFilter(void (*fn)(_D3DPRESENT_PARAMETERS_* pp, HWND__* window));
+// Set by borderless: asked at every Present the game makes with no source / destination rectangle; returning true
+// presents the back buffer into `dest` (client pixels of the device window) instead of the whole client area.
+void SetPresentDest(bool (*fn)(tagRECT* dest));
+// The back buffer size of the last successful CreateDevice / Reset (false before the device exists).
+bool BackBufferSize(unsigned& w, unsigned& h);
 
 // Callbacks (set by the overlay).
 struct Callbacks {

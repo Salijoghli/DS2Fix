@@ -47,6 +47,11 @@ bool Send(const INPUT& in);
 // Test probes only (cursortest): Alt+Tab, also while another window is active, to switch away from the game and back
 // the way a player does. True if sent.
 bool SendAltTab();
+// The Windows cursor position (screen), whatever window is active. Only for mapping positions (borderless maps the
+// game's own reads between window and back buffer pixels; probes check that), never to act on input.
+bool CursorPos(POINT& p);
+// Hooks the exe's GetCursorPos import (borderless); returns the original, or null.
+void* HookCursorPosImport(void* replacement);
 // XInputGetState without DS2Fix's pad filter (what the pad really does), idle while another window is active.
 DWORD ReadPad(DWORD user, XINPUT_STATE* state);
 }  // namespace input

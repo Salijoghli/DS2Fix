@@ -1,0 +1,26 @@
+#pragma once
+// Resolution / borderless scaling probe (one section of a combined test session). Inactive unless the flag file
+// DS2Fix_restest is in the game folder at launch: then it deletes the flag file and, once the game window is active
+// and the device exists (plus "delay=<s>" from the flag file, counted from the first frame), logs "ResTest:" lines:
+//   state     the client size the game asked for (its Video Resolution option), the window rectangle, the real client
+//             size, the back buffer, scaled or not, the Present destination rectangle, swap effect and back buffer
+//             count, the HUD's Scaleform viewport
+//   cursor    in a menu (opens the pause menu with Esc if it finds gameplay, and closes it again at the end): puts the
+//             Windows cursor on known client points (centre, four points inside the picture, one on a black bar if
+//             there are bars) and checks what the game's GetCursorPos import gives against the mapping worked out
+//             here (back buffer pixel under the point, client origin added; 1 px tolerance), then after 0.4 s what
+//             every Scaleform movie the game talked to in the last 2 s reports as _root._xmouse / _ymouse, against
+//             the stage point expected from Stage.visibleRect (logged; a movie whose mouse never moves is "not fed")
+//   setcursor the game's SetCursorPos import at the middle of its window must put the Windows cursor in the middle of
+//             the picture (1 px)
+// "ResTest: RESULT PASS|FAIL" after each run (PASS: every GetCursorPos / SetCursorPos check right, and at least one
+// movie followed the pointer when any was readable). Afterwards it watches the back buffer size for 15 minutes: when
+// it changes (a live change in Options > Video), the state and cursor checks run again ("run 2", ...).
+// To set the resolution for a session: the game's own option, or options.dopt while the game is closed (see
+// docs/TODO.md, "Borderless ignores the game's Video Resolution option").
+#include <string>
+
+namespace restest {
+// After the fixes. Zero cost without the flag file.
+void Install(const std::wstring& gameDir);
+}  // namespace restest

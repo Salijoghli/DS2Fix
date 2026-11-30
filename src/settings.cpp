@@ -288,7 +288,8 @@ std::vector<Setting> Build() {
 
     // ---- Display
     add({"Graphics/Display", L"Borderless", L"Enabled", "Borderless fullscreen",
-         "Borderless window instead of exclusive fullscreen: instant Alt-Tab, overlays work.", K::Bool, 1, 0, 0, nullptr, nullptr, {},
+         "Borderless window instead of exclusive fullscreen: instant Alt-Tab, overlays work. Another Video Resolution "
+         "than the monitor's is scaled to fit (aspect kept).", K::Bool, 1, 0, 0, nullptr, nullptr, {},
          true});
     add({"Graphics/Display", L"FrameLimiter", L"MaxFps", "FPS cap (gameplay)",
          "0 = no cap. Loading screens and pauses are always held at 60 to prevent the freeze.", K::Float, 0, 0, 360, "%.0f", nullptr,
