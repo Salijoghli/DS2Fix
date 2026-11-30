@@ -13,6 +13,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 ## Unreleased
 
 ### Changes
+- **Gear switching with the mouse wheel**: scrolling up now steps forward in the inventory's Gear order
+  (Redemption, Deathgrip, Soul Splitter, Voidwalker), scrolling down steps back.
 - **Skip story recap on load** is now off by default: the narrated "story so far" screen shows again when a
   save loads, as in the game. Turn it on in F2 → General → Startup (`[IntroVideos] SkipRecap`).
 
