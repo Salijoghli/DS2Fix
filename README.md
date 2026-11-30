@@ -44,7 +44,8 @@ delete `dinput8.dll` and `DS2Fix.ini`.
 **Inventory and appearance**
 - Gear categories hold 42 items instead of 21
 - Wear the look of another armor set or weapon while keeping the stats of the equipped one
-- Sacrificed weapons can pass their special abilities to a possessed weapon
+- Sacrificed weapons can pass their special abilities to a possessed weapon, and legendary weapons can now be
+  sacrificed too (the game didn't allow it)
 
 **World map**
 - Zoom, pan, set waypoints, and see collectibles (pages, relics, stonebites and more)
