@@ -22,6 +22,7 @@
 #include "fixes/cheats.h"
 #include "fixes/foundry.h"
 #include "fixes/inventory.h"
+#include "fixes/inventorygrid.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/damagenumbers.h"
 #include "fixes/uimemory.h"
@@ -102,6 +103,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::sacrificescript::Install();  // after sacrifice: runs carried-over script abilities
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
+    fixes::inventorygrid::Install();   // after appearancemenu: pads the grid list after the catalog filled it
     return 0;
 }
 
