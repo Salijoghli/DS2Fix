@@ -37,6 +37,7 @@
 #include "fixes/introvideos.h"
 #include "fixes/keybinds.h"
 #include "fixes/levelscaling.h"
+#include "fixes/loadtimes.h"
 #include "fixes/postfx.h"
 #include "fixes/radialmenu.h"
 #include "fixes/sacrifice.h"
@@ -76,6 +77,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::framelimiter::Install();
     fixes::gamestate::Install();  // right after framelimiter: its frame listener runs before the features asking it
     fixes::gametiming::Install();
+    fixes::loadtimes::Install();  // after gamestate and gametiming: its frame listener reads both
     fixes::background::Install();  // after framelimiter: logs focus changes from its frame listener
     fixes::cursor::Install();  // after gamestate and background: its state log reads them
     fixes::introvideos::InstallHooks();
@@ -136,6 +138,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         fixes::postfx::InstallEarly();     // CreateTexture listener: finds the engine's depth buffer
         fixes::introvideos::InstallEarly();
         fixes::savebackup::Install();      // file imports: copies a save slot before the game overwrites it
+        fixes::loadtimes::InstallEarly(g_dir);  // file / Sleep imports (load times, buffered archive reads)
         // Data only (no hook), before the game starts its sound engine.
         fixes::audio::InstallEarly();
 

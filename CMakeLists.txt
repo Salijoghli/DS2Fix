@@ -64,6 +64,7 @@ add_library(DS2Fix SHARED
     src/fixes/framelimiter.cpp
     src/fixes/gamestate.cpp
     src/fixes/gametiming.cpp
+    src/fixes/loadtimes.cpp
     src/fixes/background.cpp
     src/fixes/audio.cpp
     src/fixes/cursor.cpp
@@ -158,6 +159,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_itemhelp.cpp
         tests/test_savebackup.cpp
         tests/test_diag.cpp
+        tests/test_loadtimes.cpp
         tests/stubs.cpp
         src/settings.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)
