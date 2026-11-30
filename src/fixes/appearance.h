@@ -53,4 +53,8 @@ bool Owned(int slot, int look);
 bool AnyLook();
 // The loaded visual asset for a Visual name hash in the piece's zone (nullptr: not loaded / unknown). Game thread.
 void* AssetFor(void* item, uint64_t visualHash);
+// The inventory's 3D Death (the menu's PaperDoll showing the player's visual): how many mesh parts (static / skin /
+// cloth sub-visuals) Death's visual has and how many of them are in the preview's scene, i.e. drawn there. false: no
+// preview of Death is open (or the preview hooks aren't installed). Game thread.
+bool PreviewParts(int& parts, int& inPreview);
 }  // namespace fixes::appearance

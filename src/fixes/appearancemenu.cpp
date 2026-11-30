@@ -37,9 +37,18 @@
 // popup and no preview step. The catalog ends when the inventory closes (or with "Show my items").
 // Ways in: the popup row "All looks"; the "Appearance..." button (Mod Settings / F2 menu, Interface tab, Appearance
 // section, OpenCatalog): it closes the menus (Esc taps while the game is paused, as the camera editor does), opens the
-// character menu with its key (the player's binding of the Character Menu command) and shows the catalog as soon as
-// the Inventory page is in front (the character menu opens on the page it was last on; on another page the player
-// picks Inventory, the catalog stays armed until the character menu closes).
+// game's tabbed menu (map / inventory / skills / ...) with its key and switches it to the Inventory page, where the
+// catalog shows at once. The key is the player's binding of the Chronicle Menu command (GAMEPLAY_CHRONICLEMENU, O by
+// default): that one opens the tabbed menu, on the page it was last on. The Character Menu command
+// (GAMEPLAY_CHARACTERMENU, I) opens the pause menu in this version (first in-game test: I brought up '$UI.Paused').
+// The page switch is the tab row's own click path: the tab row is the movie SH_CategoryHeader (decompiled in
+// <dev>\re\as2), a separate movie in each tabbed window; a click on a tab dispatches "categoryChange" to the movie's
+// OnCategoryClick(target), which calls ExternalInterface "parent.selectCategory(target.item.category or .item)", and
+// the game's menu script swaps the window (CharacterMenu.SelectCategory("inventory") -> swapWindow). DS2Fix finds that
+// movie while it draws (_root.m_CategoryHeader), and on the next tick (same window, see itemhelp::WindowSerial) calls
+// _root.OnCategoryClick({item: the tab's entry}) with the entry of m_CategoryHeader.m_DataProvider whose category /
+// item is "inventory" (the second tab if none is named so). If the inventory still isn't in front, the player can pick
+// it: the catalog stays armed until the menu closes.
 //
 // How: the movie asks the game for a category's items with ExternalInterface "parent.updateInventoryItems(this,
 // 'CallbackUpdateInventoryItems', itemType)" (itemType: the category's item type, e.g. PrimaryWeapon; refreshItemInventory
@@ -55,6 +64,19 @@
 // m_InventoryListDataProvider) is a catalog tile, applies it and empties the popup array, so no popup shows. After a
 // change the grid is asked again (_root.refreshItemInventory(), at the inventory movie's next draw) so the "E" mark
 // moves.
+//
+// Pairing a request with its answer: the game answers updateInventoryItems inside the call (handler 0x1401A2548 builds
+// the array and calls MovieRoot::Invoke before it returns), so DS2Fix forwards the request itself (gfx::CallGame) with
+// the request's slot noted for the answer, and drops the original; nothing is left pending afterwards. DS2Fix's own
+// calls into the inventory movie (refreshItemInventory, ShowItemInventory, showSelectedInventoryPopup) go through
+// gfx::ForwardInvoke: with gfx::Invoke the game's answer, made while that call runs, skips the Invoke filters, and the
+// grid got the items back (first in-game test: the catalog was filled once, 37 tiles, and the refresh right after it
+// put the 10 owned scythes back on screen while DS2Fix still counted the catalog as shown).
+//
+// The inventory page asks for its start category (PrimaryWeapon) twice more once its open animation ends (OnPageLoop,
+// from timeline frames of the page sprite and of the possessed-weapon panel, ~0.2 s after the window opens; it sets
+// _root.g_AllowSound at its end): a category switch made before that is overruled. PageSettled() is true 1 s after
+// g_AllowSound is seen set in this window.
 
 #include "fixes/appearancemenu.h"
 
@@ -111,6 +133,8 @@ int g_shownSlot = -1;               // the slot whose catalog the grid shows (-1
 bool g_refresh = false;             // ask the grid again at the inventory movie's next draw
 bool g_wasOpen = false;             // the inventory was in front at the last tick
 int g_catalogPicks = 0;
+int g_settledSerial = -1;           // window serial PageSettled measured for
+double g_settledSince = -1;         // when g_AllowSound was first seen set in that window (-1 not yet)
 std::atomic<DWORD> g_gameThread{0};
 char g_itemTypes[al::kSlotCount][32] = {};  // the movie's item type per slot, as seen in its requests
 char g_lastRequest[32] = {};                // the item type of the movie's last category request (any category)
@@ -121,6 +145,12 @@ std::atomic<bool> g_openRequest{false};
 Open g_open = Open::Idle;
 double g_openT0 = 0, g_lastEsc = 0, g_keyAt = 0;
 int g_escCount = 0, g_keyVk = 0;
+bool g_openedInventory = false;  // the last "Appearance..." reached the Inventory page by itself
+// The tabbed menu's tab row (SH_CategoryHeader movie), seen drawn while opening (game thread).
+void* g_headerRoot = nullptr;
+int g_headerSerial = -1;
+double g_headerSeen = -1, g_tabAt = -1;
+int g_tabTries = 0;
 timing::Sustain g_gameplay;
 timing::Sustain g_closedFor;  // the character menu is closed again: an armed catalog is dropped
 
@@ -583,7 +613,11 @@ bool OnExternal(void* root, const char* method, Value* args, unsigned n) {
                 std::snprintf(g_itemTypes[slot], sizeof g_itemTypes[slot], "%s", type);
                 logger::Info("AppearanceMenu: inventory category '{}' = {}", type, al::kSlots[slot].label);
             }
-            return false;
+            // The game answers inside the call: forward it now, so the answer (OnInvoke) is this request's, then
+            // drop the original. If it can't be forwarded, the slot stays noted for the answer as before.
+            bool forwarded = gfx::CallGame(method, args, n);
+            if (forwarded) g_pendingSlot = -2;
+            return forwarded;
         }
         for (unsigned i = 2; i < n; ++i)
             if (IsStr(args[i], kCatalog)) return CatalogEntryCall(root, args, n);
@@ -645,10 +679,100 @@ bool OnInvoke(void* root, const char* path, const Value* args, unsigned n) {
 }
 
 void OnDraw(void* root) {
-    if (GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return;
-    if (!g_refresh || !root || root != itemhelp::InventoryRoot()) return;
+    if (!root || GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return;
+    if (g_open == Open::WaitMenu && root != itemhelp::InventoryRoot()) {
+        double index = 0;
+        if (gfx::GetNumber(root, "_root.m_CategoryHeader.m_SelectedIndex", index)) {
+            g_headerRoot = root;
+            g_headerSerial = itemhelp::WindowSerial();
+            g_headerSeen = timing::Seconds();
+        }
+        return;
+    }
+    if (!g_refresh || root != itemhelp::InventoryRoot()) return;
     g_refresh = false;
-    gfx::Call(root, "_root.refreshItemInventory");
+    // ForwardInvoke: the game's answer (CallbackUpdateInventoryItems, made while this runs) must reach OnInvoke.
+    gfx::ForwardInvoke(root, "_root.refreshItemInventory", nullptr, 0);
+}
+
+// ---- the tabbed menu's Inventory tab
+
+// The tab row's entries: the index of the Inventory tab (-1 none), the tab count, and their names for the log. SEH.
+int FindInventoryTab(void* root, int& count, char* names, size_t cap) {
+    count = 0;
+    names[0] = 0;
+    int found = -1;
+    Value arr;
+    __try {
+        if (gfx::GetValue(root, "_root.m_CategoryHeader.m_DataProvider", arr) && IsArray(arr)) {
+            unsigned n = ArraySize(arr);
+            count = static_cast<int>(n);
+            size_t used = 0;
+            for (unsigned i = 0; i < n && i < 16; ++i) {
+                Value e;
+                if (GetElement(arr, i, e)) {
+                    char cat[48], item[48];
+                    MemberText(e, "category", cat, sizeof cat);
+                    MemberText(e, "item", item, sizeof item);
+                    const char* id = cat[0] ? cat : item;
+                    if (found < 0 && _stricmp(id, "inventory") == 0) found = static_cast<int>(i);
+                    if (used + 1 < cap) {
+                        int w = std::snprintf(names + used, cap - used, "%s%s", used ? " " : "", id[0] ? id : "?");
+                        if (w > 0) used = used + static_cast<size_t>(w) < cap ? used + static_cast<size_t>(w) : cap - 1;
+                    }
+                }
+                Release(e);
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        found = -1;
+    }
+    gfx::ReleaseValue(arr);
+    return found;
+}
+
+// Clicks tab `index` the way the tab row does: _root.OnCategoryClick({item: entry}) (-> parent.selectCategory). SEH.
+bool ClickTab(void* root, int index) {
+    Value arr;
+    bool ok = false;
+    __try {
+        if (gfx::GetValue(root, "_root.m_CategoryHeader.m_DataProvider", arr) && IsArray(arr)) {
+            Value e, target;
+            if (GetElement(arr, static_cast<unsigned>(index), e) && CreateObject(root, target) &&
+                SetMember(target, "item", e)) {
+                gfx::SetNumber(root, "_root.m_CategoryHeader.selectedIndex", index);  // the highlight, as a click
+                ok = gfx::ForwardInvoke(root, "_root.OnCategoryClick", &target, 1);
+            }
+            Release(target);
+            Release(e);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    gfx::ReleaseValue(arr);
+    return ok;
+}
+
+// While opening: the tabbed menu is in front on another page; switch it to Inventory (game thread, tick).
+void SwitchToInventory(double now) {
+    void* root = g_headerRoot;
+    if (!root || g_headerSerial != itemhelp::WindowSerial() || now - g_headerSeen > 0.5) return;  // not this window's
+    if (g_tabTries >= 3 || (g_tabAt >= 0 && now - g_tabAt < 2.0)) return;
+    ++g_tabTries;
+    g_tabAt = now;
+    int count = 0;
+    char names[256];
+    int tab = FindInventoryTab(root, count, names, sizeof names);
+    bool guessed = tab < 0 && count >= 2;
+    if (guessed) tab = 1;  // the Inventory icon is the second tab (map, inventory, ...)
+    if (tab < 0) {
+        logger::Info("AppearanceMenu: Appearance...: no Inventory tab in the menu's tab row ({} tabs: {})", count, names);
+        return;
+    }
+    bool ok = ClickTab(root, tab);
+    logger::Info("AppearanceMenu: Appearance...: {} on {}: Inventory tab {} of {}{} clicked{} (tabs: {})",
+                 g_tabTries == 1 ? "menu open" : "still", gamestate::ActiveWindowName(), tab + 1, count,
+                 guessed ? " (no tab named inventory: the second)" : "", ok ? "" : " (FAILED)", names);
 }
 
 // ---- opening from the menus
@@ -661,18 +785,23 @@ void SendKey(int vk, bool up) {
     input::Send(in);
 }
 
-int CharacterMenuKey() {
-    int vk = keybinds::GameplayInput(navprompts::kCmdCharacterMenu);
-    if (!vk) vk = keybinds::BoundKey(navprompts::kCmdCharacterMenu);
+// The key of the tabbed menu (Chronicle Menu command; see the top of the file for why not Character Menu).
+int MenuKey() {
+    int vk = keybinds::GameplayInput(navprompts::kCmdChronicleMenu);
+    if (!vk) vk = keybinds::BoundKey(navprompts::kCmdChronicleMenu);
     return vk > 0 && vk <= 0xFE && !navprompts::IsMouseVk(vk) ? vk : 0;
 }
+
+bool TabbedMenuWindow(const char* name) { return name && _strnicmp(name, "ui_inventory/", 13) == 0; }
 
 void RunOpening(double now) {
     if (g_openRequest.exchange(false)) {
         g_armed = true;
+        g_openedInventory = false;
         if (itemhelp::InventoryOpen()) {
             CatalogOnNow("Appearance... over the inventory");
             g_open = Open::Idle;
+            g_openedInventory = true;
         } else {
             g_open = Open::Closing;
             g_openT0 = now;
@@ -700,17 +829,20 @@ void RunOpening(double now) {
             }
             bool gameplay = gamestate::InGameplay();
             if (g_gameplay.Update(gameplay, now, 3, 0.3)) {
-                g_keyVk = CharacterMenuKey();
+                g_keyVk = MenuKey();
                 if (!g_keyVk || !input::IsGameActive()) {
                     g_open = Open::Idle;
-                    logger::Write("AppearanceMenu: Appearance...: no keyboard key bound to the Character Menu command "
+                    logger::Write("AppearanceMenu: Appearance...: no keyboard key bound to the Chronicle Menu command "
                                   "(or the game isn't the active window); open the inventory by hand");
                     return;
                 }
                 SendKey(g_keyVk, false);
                 g_keyAt = now;
                 g_open = Open::KeyDown;
-                logger::Info("AppearanceMenu: Appearance...: opening the character menu (key {:#x})", g_keyVk);
+                g_headerRoot = nullptr;
+                g_headerSeen = g_tabAt = -1;
+                g_tabTries = 0;
+                logger::Info("AppearanceMenu: Appearance...: opening the game menu (Chronicle Menu key {:#x})", g_keyVk);
                 return;
             }
             bool paused = !gameplay && framelimiter::Paused() && !framelimiter::Loading() && !menu::IsOpen();
@@ -728,25 +860,39 @@ void RunOpening(double now) {
             SendKey(g_keyVk, true);
             g_open = Open::WaitMenu;
             return;
-        case Open::WaitMenu:
+        case Open::WaitMenu: {
             if (itemhelp::InventoryOpen()) {
                 g_open = Open::Idle;
-                logger::Write("AppearanceMenu: Appearance...: inventory open");
+                g_openedInventory = true;
+                logger::Info("AppearanceMenu: Appearance...: inventory open after {:.1f} s ({} tab click(s))",
+                             now - g_keyAt, g_tabTries);
+                return;
+            }
+            const char* window = gamestate::ActiveWindowName();
+            if (TabbedMenuWindow(window)) {
+                if (now - g_keyAt >= 0.6) SwitchToInventory(now);  // after the menu's open transition has started
+                if (now - g_keyAt > 10) {
+                    g_open = Open::Idle;
+                    logger::Info("AppearanceMenu: Appearance...: the menu stayed on {} ({} tab click(s)); the catalog "
+                                 "shows when you pick Inventory",
+                                 window, g_tabTries);
+                }
                 return;
             }
             if (now - g_keyAt > 3 && gamestate::InMenu()) {
                 g_open = Open::Idle;
-                logger::Info("AppearanceMenu: Appearance...: the character menu opened on another page ({}); the "
-                             "catalog shows on the Inventory page",
-                             gamestate::ActiveWindowName());
+                logger::Info("AppearanceMenu: Appearance...: the key opened {}, not the tabbed menu; the catalog shows "
+                             "at the next inventory visit",
+                             window[0] ? window : "another window");
                 return;
             }
             if (now - g_keyAt > 8) {
                 g_open = Open::Idle;
-                logger::Write("AppearanceMenu: Appearance...: the character menu did not open; the catalog shows at "
-                              "the next inventory visit");
+                logger::Write("AppearanceMenu: Appearance...: the menu did not open; the catalog shows at the next "
+                              "inventory visit");
             }
             return;
+        }
     }
 }
 
@@ -757,6 +903,19 @@ void OnTick() {
     bool open = itemhelp::InventoryOpen();
     if (!open && g_wasOpen) CatalogOff("inventory closed");
     g_wasOpen = open;
+    if (open) {
+        int serial = itemhelp::WindowSerial();
+        if (serial != g_settledSerial) {
+            g_settledSerial = serial;
+            g_settledSince = -1;
+        }
+        double allow = 0;
+        void* root = itemhelp::InventoryRoot();
+        if (g_settledSince < 0 && root && gfx::GetNumber(root, "_root.g_AllowSound", allow) && allow != 0)
+            g_settledSince = now;
+    } else {
+        g_settledSince = -1;
+    }
     if (!open) g_pendingSlot = -2;
     // Armed from the menus but the inventory never came: dropped once the game is back in gameplay for a while.
     if (g_open == Open::Idle && g_armed && !open && g_closedFor.Update(gamestate::InGameplay(), now, 10, 3.0))
@@ -845,11 +1004,72 @@ int IconsLoaded(int tiles, int& checked) {
     return loaded;
 }
 
-bool ShowSlot(int slot) {
+bool PageSettled() {
+    return itemhelp::InventoryOpen() && g_settledSince >= 0 && timing::Seconds() - g_settledSince >= 1.0;
+}
+
+bool OpenedInventory() { return g_openedInventory; }
+
+namespace {
+// The selected category's item type (from the component's category list). SEH.
+bool SelectedCategoryType(void* root, double index, char* out, size_t cap) {
+    out[0] = 0;
+    Value arr;
+    bool ok = false;
+    __try {
+        if (index >= 0 && gfx::GetValue(root, DS2_INV ".m_CategoryListDataProvider", arr) && IsArray(arr) &&
+            index < ArraySize(arr)) {
+            Value e;
+            if (GetElement(arr, static_cast<unsigned>(index), e)) {
+                MemberText(e, "itemType", out, cap);
+                ok = out[0] != 0;
+            }
+            Release(e);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    gfx::ReleaseValue(arr);
+    return ok;
+}
+}  // namespace
+
+bool ReadGridView(GridView& v) {
+    v = GridView{};
     void* root = itemhelp::InventoryRoot();
-    if (!root || slot < 0 || slot >= al::kSlotCount) return false;
+    if (!root) return false;
+    double index = -1, len = -1;
+    if (gfx::GetNumber(root, DS2_INV ".m_SelectedCategoryIndex", index) &&
+        SelectedCategoryType(root, index, v.categoryType, sizeof v.categoryType))
+        v.category = SlotOfItemType(v.categoryType);
+    if (gfx::GetNumber(root, DS2_INV ".m_InventoryList.dataProvider.length", len)) v.listed = static_cast<int>(len);
+    for (int i = 1; i <= 64; ++i) {
+        std::string r = std::string(kRenderer) + std::to_string(i);
+        double vis = 0;
+        if (!gfx::GetNumber(root, (r + "._visible").c_str(), vis)) break;
+        ++v.renderers;
+        double slotVis = 0;
+        if (vis == 0 || !gfx::GetNumber(root, (r + ".m_Slot._visible").c_str(), slotVis) || slotVis == 0) continue;
+        ++v.visible;
+        std::string container, name, image, shown;
+        gfx::GetString(root, (r + ".data.container").c_str(), container);
+        gfx::GetString(root, (r + ".data.name").c_str(), name);
+        gfx::GetString(root, (r + ".data.image").c_str(), image);
+        gfx::GetString(root, (r + ".m_Slot.m_Image").c_str(), shown);
+        if (container == kCatalog) ++v.catalogTiles;
+        if (shown != image) ++v.imageMismatch;
+        if (v.visible == 1) {
+            std::snprintf(v.first, sizeof v.first, "%s", name.c_str());
+            std::snprintf(v.firstImage, sizeof v.firstImage, "%s", shown.c_str());
+        }
+    }
+    return v.renderers > 0;
+}
+
+bool ShowSlot(int slot) {
+    if (!itemhelp::InventoryRoot() || slot < 0 || slot >= al::kSlotCount) return false;
     std::string type = g_itemTypes[slot][0] ? g_itemTypes[slot] : std::string(al::kSlots[slot].container);
-    return gfx::Call(root, "_root.ShowItemInventory", {Value::String(type.c_str())});
+    return ShowCategory(type.c_str());
 }
 
 int ReadCategories(char (*out)[32], int max) {
@@ -880,7 +1100,9 @@ const char* LastCategoryRequest() { return g_lastRequest; }
 
 bool ShowCategory(const char* type) {
     void* root = itemhelp::InventoryRoot();
-    return root && type && gfx::Call(root, "_root.ShowItemInventory", {Value::String(type)});
+    if (!root || !type) return false;
+    Value arg = Value::String(type);
+    return gfx::ForwardInvoke(root, "_root.ShowItemInventory", &arg, 1);  // the answer must reach OnInvoke
 }
 
 bool PickEntry(int index) {
@@ -889,7 +1111,50 @@ bool PickEntry(int index) {
     if (!gfx::SetNumber(root, kGridIndex, index)) return false;
     double sel = -1;
     if (!gfx::GetNumber(root, kGridIndex, sel) || static_cast<int>(sel) != index) return false;
-    return gfx::Call(root, kShowPopup);
+    return gfx::ForwardInvoke(root, kShowPopup, nullptr, 0);
+}
+
+int GridContainerIndices(int* out, int max) {
+    void* root = itemhelp::InventoryRoot();
+    if (!root || !out) return -1;
+    Value arr;
+    int count = -1;
+    __try {
+        if (gfx::GetValue(root, kGridProvider, arr) && IsArray(arr)) {
+            unsigned n = ArraySize(arr);
+            count = 0;
+            for (unsigned i = 0; i < n && count < max; ++i) {
+                Value e;
+                double idx = -1;
+                out[count++] = GetElement(arr, i, e) && MemberNumber(e, "containerIndex", idx) ? static_cast<int>(idx) : -1;
+                Release(e);
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        count = -1;
+    }
+    gfx::ReleaseValue(arr);
+    return count;
+}
+
+bool ItemAction(int index, const char* id) {
+    void* root = itemhelp::InventoryRoot();
+    if (!root || index < 0 || !id) return false;
+    if (!gfx::SetNumber(root, kGridIndex, index)) return false;
+    double sel = -1;
+    if (!gfx::GetNumber(root, kGridIndex, sel) || static_cast<int>(sel) != index) return false;
+    Value e, item;
+    bool ok = false;
+    __try {
+        if (CreateObject(root, e) && CreateObject(root, item) && SetMember(item, "id", Value::String(id)) &&
+            SetMember(e, "item", item) && SetMember(e, "itemIndex", Value::Number(index)))
+            ok = gfx::ForwardInvoke(root, "_root.onSelectionPopupClick", &e, 1);  // the refresh must reach OnInvoke
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    Release(item);
+    Release(e);
+    return ok;
 }
 
 void Install() {

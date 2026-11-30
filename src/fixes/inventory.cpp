@@ -13,6 +13,13 @@
 //   visible items; the armor containers' NumSlots 22 counts their hidden base item) via inventorylogic::HasRoom.
 //   Containers the script doesn't size (NumSlots 1000) are left alone.
 //
+// The inventory screen needs nothing else: its list builder (updateInventoryItems, 0x1401A2548) lists every item of
+// the category's containers, with no NumSlots cap, leaving out only items whose description hides them (+0x279 clear)
+// and, in categories flagged so (+0x45), every item of the container's base class (Death's description +0x258 maps
+// container name -> class: the armor categories' hidden base item). The item actions (doItemAction 0x1401A2F84:
+// equip, drop, ...; getItemDetails) and the merchant's list (0x14024D6FC) take items by container index through
+// Container::getItemAt (0x1406004F4), which checks the index against the item count only.
+//
 // Save format (writer 0x1402C56B0, reader 0x1402C5A6C): per container its name, u32 NumSlots, u32 item count and the
 // items. The reader builds each container from the saved NumSlots and appends all saved items (it reserves `count`
 // entries; no slot check, no fixed-size array). So a save with more items loads in the unmodified game too.
