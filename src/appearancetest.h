@@ -25,21 +25,30 @@
 // screenshots).
 //
 // Then the catalog phase (unless catalog=0), 2 s after that RESULT: AnyLook is set on in memory and "Appearance..." is
-// pressed (appearancemenu::OpenCatalog: Esc taps if a menu is open, then the Character Menu key); it waits (up to 90 s)
-// until the inventory grid shows the catalog (if the character menu opens on another page, the session script clicks
-// the Inventory tab; "waiting for the inventory page" every 10 s). For each slot (Shoulders, Chest, Gloves, Boots,
+// pressed (appearancemenu::OpenCatalog: Esc taps if a menu is open, then the Chronicle Menu key and a click on the
+// menu's Inventory tab); it waits (up to 90 s) until the inventory grid shows the catalog and the page has settled
+// ("waiting for the inventory page" every 10 s) and checks that it got there by itself. For each slot (Shoulders, Chest, Gloves, Boots,
 // Primary weapon, Secondary weapon; Death has no head armor) it switches the category as a tab click does and checks the
 // grid: catalog tiles, "Default look" first and "Show my items" last, as many looks as the slot has (weapons: of the
 // equipped weapon's class), every look tile with an icon name, one tile with the shown-look mark, and after 2 s that
-// the visible tiles' icons loaded; "SHOT catalog_<slot>". With a loaded piece equipped it picks (highlight + Accept,
+// the visible tiles' icons loaded; and what the grid draws (the movie's tile clips): the movie's selected category is
+// the slot's, the list draws from the catalog's entries, every tile on screen is a catalog tile showing its entry's
+// image (the first in-game test had the data right and the screen showing the items); "SHOT catalog_<slot>". With a loaded piece equipped it picks (highlight + Accept,
 // the player's path) the first look of an item the player doesn't hold, waits until Death shows it (re-loaded, merged
-// / attached), checks it went through the catalog, is saved in DS2Fix.ini, the same item and stats stay and the mark
+// / attached; a weapon the inventory hides, the secondary, only needs the new visual: it is attached when the inventory
+// closes), checks it went through the catalog, is saved in DS2Fix.ini, the same item and stats stay and the mark
 // moved; "SHOT catalog_<slot>_look"; then picks "Default look", checks the own look shows and Default is saved, and
-// writes the slot's original ini value back (waits until the old look shows). Then AnyLook off (memory): the Body
-// Armor grid must list held looks only; then "Show my items" must give the items back ("SHOT catalog_items"). Lines
-// "AppearanceTest: catalog check ok|FAILED: ...", then "AppearanceTest: CATALOG RESULT PASS|FAIL|SKIP <n> slot grid(s)
-// checked, <m> look(s) applied and reverted[: failures] [(skipped applies)]". The inventory is left open on the items.
-// The catalog phase writes DS2Fix.ini through the settings (as the player's picks do) and puts every slot's value back.
+// puts the slot's ini line back the way it was (a key that wasn't there removed, else the old text written back; waits
+// until an old non-Default look shows). After opening and after each pick / revert it checks the inventory's 3D Death:
+// every mesh part of Death's visual must be in the preview's scene ("inventory preview open: <n> of <m> mesh parts";
+// a piece re-loaded while the inventory was open used to vanish from it). Then AnyLook off (memory): the Body
+// Armor grid must list held looks only; then "Show my items" must give the items back ("SHOT catalog_items"). Last,
+// DS2Fix.ini must be byte-identical to the copy read before the catalog phase (differing lines logged, the copy
+// written back). Lines "AppearanceTest: catalog check ok|FAILED: ...", then "AppearanceTest: CATALOG RESULT
+// PASS|FAIL|SKIP <n> slot grid(s) checked, <m> look(s) applied and reverted[: failures] [(skipped applies)]". The
+// inventory is left open on the items. Once the session has closed it and gameplay runs: each weapon shows the wanted
+// look and, unless hidden, is attached with its nodes placed: "AppearanceTest: AFTER MENU RESULT PASS|FAIL|SKIP ..."
+// (SKIP when the inventory isn't closed within 120 s).
 //
 // Flag file content (optional, one per line or separated by ';'): "slot=<Shoulders|Chest|Gloves|Boots>",
 // "look=<label>" (e.g. look=Slayer A01), "weapon=<Primary|Secondary>", "weaponlook=<label>" (e.g.
