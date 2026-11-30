@@ -25,3 +25,44 @@ TEST_CASE("BorderlessExStyle drops edges and topmost") {
     CHECK_FALSE((e & WS_EX_CLIENTEDGE));
     CHECK_FALSE((e & WS_EX_TOPMOST));
 }
+
+TEST_CASE("FitRect keeps the aspect and centres") {
+    Fit same = FitRect(2560, 1440, 2560, 1440);
+    CHECK(same.x == 0);
+    CHECK(same.y == 0);
+    CHECK(same.w == 2560);
+    CHECK(same.h == 1440);
+    Fit f169 = FitRect(2560, 1440, 1920, 1080);  // same aspect: fills
+    CHECK(f169.x == 0);
+    CHECK(f169.y == 0);
+    CHECK(f169.w == 2560);
+    CHECK(f169.h == 1440);
+    Fit f1610 = FitRect(2560, 1440, 1920, 1200);  // 16:10 on 16:9: pillarbox
+    CHECK(f1610.h == 1440);
+    CHECK(f1610.w == 2304);
+    CHECK(f1610.x == 128);
+    CHECK(f1610.y == 0);
+    Fit f219 = FitRect(2560, 1440, 3440, 1440);  // 21:9 on 16:9: letterbox
+    CHECK(f219.w == 2560);
+    CHECK(f219.h == 1072);
+    CHECK(f219.x == 0);
+    CHECK(f219.y == 184);
+    Fit f43 = FitRect(1920, 1080, 1024, 768);
+    CHECK(f43.w == 1440);
+    CHECK(f43.x == 240);
+}
+
+TEST_CASE("Client and back buffer coordinates map both ways") {
+    Fit f = FitRect(2560, 1440, 1920, 1200);  // x 128..2432
+    CHECK(ClientToBuffer(128, f.x, f.w, 1920) == 0);
+    CHECK(ClientToBuffer(0, f.x, f.w, 1920) == 0);          // on the bar: clamped
+    CHECK(ClientToBuffer(2559, f.x, f.w, 1920) == 1919);    // on the bar: clamped
+    CHECK(ClientToBuffer(1280, f.x, f.w, 1920) == 960);     // centre
+    CHECK(ClientToBuffer(720, f.y, f.h, 1200) == 600);
+    CHECK(BufferToClient(960, f.x, f.w, 1920) == 1280);
+    for (int b = 0; b < 1920; b += 37) CHECK(ClientToBuffer(BufferToClient(b, f.x, f.w, 1920), f.x, f.w, 1920) == b);
+    for (int b = 0; b < 1200; b += 29) CHECK(ClientToBuffer(BufferToClient(b, f.y, f.h, 1200), f.y, f.h, 1200) == b);
+    // identity at native size
+    for (int c = 0; c < 2560; c += 101) CHECK(ClientToBuffer(c, 0, 2560, 2560) == c);
+    for (int c = 0; c < 2560; c += 101) CHECK(BufferToClient(c, 0, 2560, 2560) == c);
+}

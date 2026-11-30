@@ -347,6 +347,7 @@ BOOL CALLBACK FindWindowCb(HWND w, LPARAM) {
     return TRUE;
 }
 bool ClientSize(int& w, int& h) {
+    if (fixes::borderless::GameClientSize(w, h)) return w > 0 && h > 0;  // the back buffer: what the stage fills
     HWND wnd = reinterpret_cast<HWND>(fixes::borderless::Window());
     if (!wnd) {
         g_found = nullptr;

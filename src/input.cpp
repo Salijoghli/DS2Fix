@@ -314,4 +314,8 @@ void AddKeyFilter(void (*fn)(RAWKEYBOARD& k)) {
             return;
         }
 }
+
+bool CursorPos(POINT& p) { return GetCursorPos(&p) != FALSE; }
+
+void* HookCursorPosImport(void* replacement) { return iat::Hook("USER32.dll", "GetCursorPos", replacement); }
 }  // namespace input
