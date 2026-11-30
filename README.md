@@ -70,6 +70,18 @@ Press **F2** → **General** → **Stability** → **Export problem report**, th
 a few words about what happened and when. If the game crashed, start it once more and export then; the logs of the last
 5 sessions are included. Save games are not, and your user and computer name are blanked out.
 
+## Building it yourself
+
+1. Install [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the
+   **Desktop development with C++** workload (it includes CMake and Ninja), and [Git](https://git-scm.com/).
+2. Get the source: `git clone https://github.com/Salijoghli/DS2Fix.git`
+3. In the `DS2Fix` folder run `build.bat` (or `build.bat "D:\Games\Darksiders II\Darksiders2.exe"` if the game isn't in the
+   default Steam folder). Libraries are downloaded automatically on the first build.
+4. The result is `build\dinput8.dll`; copy it and `DS2Fix.ini` next to `Darksiders2.exe`.
+
+The build also runs the unit tests and checks that every patch still finds its place in your game's exe. Details:
+[docs/development.md](docs/development.md#build).
+
 ## More
 
 - Full feature list and details: [docs/features.md](docs/features.md)
