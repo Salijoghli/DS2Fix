@@ -29,6 +29,10 @@ Present_t g_Present;
 CreateTexture_t g_CreateTexture;
 std::atomic<void (*)(IDirect3DTexture9*, unsigned, unsigned, unsigned long, int, int)> g_onRenderTarget{nullptr};
 bool g_forceWindowed = false;
+void (*g_paramsFilter)(D3DPRESENT_PARAMETERS*, HWND) = nullptr;
+bool (*g_presentDest)(RECT*) = nullptr;
+std::atomic<unsigned> g_bbW{0}, g_bbH{0};
+HWND g_deviceWindow = nullptr;
 Callbacks g_cb;
 void (*g_beforeCreateDevice)() = nullptr;
 
@@ -59,8 +63,14 @@ bool MakeWindowed(D3DPRESENT_PARAMETERS* pp) {
     return wasFullscreen;
 }
 
+void NoteBackBuffer(const D3DPRESENT_PARAMETERS* pp) {
+    g_bbW.store(pp->BackBufferWidth);
+    g_bbH.store(pp->BackBufferHeight);
+}
+
 HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* pp) {
     bool fs = g_forceWindowed && pp && MakeWindowed(pp);
+    if (pp && g_paramsFilter) g_paramsFilter(pp, pp->hDeviceWindow ? pp->hDeviceWindow : g_deviceWindow);
     for (int i = 0, n = g_listenerCount.load(); i < n; ++i)
         if (g_listeners[i].onBeforeReset) g_listeners[i].onBeforeReset();
     if (g_cb.onBeforeReset) g_cb.onBeforeReset();
@@ -70,6 +80,7 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMET
                      std::string(g_forceWindowed ? (fs ? "windowed (game asked for fullscreen)" : "windowed")
                                                  : (pp->Windowed ? "windowed" : "fullscreen")),
                      static_cast<uint32_t>(hr));
+    if (SUCCEEDED(hr) && pp) NoteBackBuffer(pp);
     if (SUCCEEDED(hr) && g_cb.onAfterReset) g_cb.onAfterReset(device);
     return hr;
 }
@@ -79,6 +90,8 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* src,
     for (int i = 0, n = g_listenerCount.load(); i < n; ++i)
         if (g_listeners[i].onPresent) g_listeners[i].onPresent(device);
     if (g_cb.onPresent) g_cb.onPresent(device);
+    RECT fit;
+    if (!src && !dst && g_presentDest && g_presentDest(&fit)) dst = &fit;  // back buffer smaller than the window
     return g_Present(device, src, dst, wnd, dirty);
 }
 
@@ -95,6 +108,7 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
                                            D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** out) {
     if (g_beforeCreateDevice) g_beforeCreateDevice();
     bool fs = g_forceWindowed && pp && MakeWindowed(pp);
+    if (pp && g_paramsFilter) g_paramsFilter(pp, pp->hDeviceWindow ? pp->hDeviceWindow : focus);
     HRESULT hr = g_CreateDevice(d3d, adapter, type, focus, flags, pp, out);
     if (pp)
         logger::Info("D3D9: device created {}x{} {} -> {:#x}", pp->BackBufferWidth, pp->BackBufferHeight,
@@ -102,6 +116,8 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
                                                  : (pp->Windowed ? "windowed" : "fullscreen")),
                      static_cast<uint32_t>(hr));
     if (SUCCEEDED(hr) && out && *out) {
+        if (pp) NoteBackBuffer(pp);
+        g_deviceWindow = pp && pp->hDeviceWindow ? pp->hDeviceWindow : focus;
         if (auto o = SwapVtable(*out, kDeviceReset, reinterpret_cast<void*>(&HookReset))) g_Reset = reinterpret_cast<Reset_t>(o);
         if (auto o = SwapVtable(*out, kDevicePresent, reinterpret_cast<void*>(&HookPresent)))
             g_Present = reinterpret_cast<Present_t>(o);
@@ -130,6 +146,14 @@ void InstallEarly() {
 
 void SetForceWindowed(bool on) { g_forceWindowed = on; }
 void SetCallbacks(const Callbacks& cb) { g_cb = cb; }
+void SetPresentParamsFilter(void (*fn)(D3DPRESENT_PARAMETERS*, HWND__*)) { g_paramsFilter = fn; }
+void SetPresentDest(bool (*fn)(RECT* dest)) { g_presentDest = fn; }
+
+bool BackBufferSize(unsigned& w, unsigned& h) {
+    w = g_bbW.load();
+    h = g_bbH.load();
+    return w && h;
+}
 void SetBeforeCreateDevice(void (*fn)()) { g_beforeCreateDevice = fn; }
 
 void SetRenderTargetTextureListener(void (*fn)(IDirect3DTexture9*, unsigned, unsigned, unsigned long, int, int)) {
