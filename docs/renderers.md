@@ -2,7 +2,7 @@
 
 Research notes for the "Renderers, ray tracing and graphics presets" item in [TODO.md](TODO.md). Nothing here was
 tried in game; the static findings are from `Darksiders2.exe` (Steam v1.0, ImageBase 0x140000000). What was built
-from this item (graphics presets, DS2Fix's ambient occlusion, the game's SSAO override) is described in the README.
+from this item (graphics presets, DS2Fix's ambient occlusion, the game's SSAO override) is described in docs/features.md.
 
 ## What the game renders with
 

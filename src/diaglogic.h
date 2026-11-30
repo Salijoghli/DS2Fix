@@ -202,6 +202,83 @@ inline std::vector<Replacement> UserRules(const std::string& profile, const std:
     return r;
 }
 
+// ---- text files in the report: Notepad-safe
+// Whether `s` is well-formed UTF-8 (ASCII is).
+inline bool IsUtf8(std::string_view s) {
+    for (size_t i = 0; i < s.size();) {
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        size_t n = c < 0x80 ? 0 : (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c & 0xF8) == 0xF0 ? 3 : 9;
+        if (n == 9 || (n == 1 && c < 0xC2) || (n > 0 && i + n >= s.size())) return false;
+        for (size_t k = 1; k <= n; ++k)
+            if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80) return false;
+        i += n + 1;
+    }
+    return true;
+}
+// Whether `bytes` look like UTF-16 LE text: a FF FE mark, or mostly zero high bytes (ASCII as UTF-16).
+inline bool LooksUtf16(std::string_view bytes) {
+    if (bytes.size() >= 2 && static_cast<unsigned char>(bytes[0]) == 0xFF && static_cast<unsigned char>(bytes[1]) == 0xFE)
+        return true;
+    if (bytes.size() < 8) return false;
+    size_t pairs = bytes.size() / 2, zeroHigh = 0, zeroLow = 0;
+    for (size_t i = 0; i + 1 < bytes.size(); i += 2) {
+        zeroLow += bytes[i] == 0;
+        zeroHigh += bytes[i + 1] == 0;
+    }
+    return zeroHigh * 10 >= pairs * 9 && zeroLow * 10 < pairs;
+}
+// A text file as Notepad reads it right on any Windows: a UTF-8 byte order mark, CRLF line ends, and no NUL or other
+// control bytes (tabs kept). `utf8` must be UTF-8 already (an existing mark is kept, not doubled).
+inline std::string NotepadText(std::string_view utf8) {
+    static constexpr std::string_view kBom = "\xEF\xBB\xBF";
+    if (utf8.starts_with(kBom)) utf8.remove_prefix(kBom.size());
+    std::string out(kBom);
+    out.reserve(utf8.size() + utf8.size() / 32 + 8);
+    for (size_t i = 0; i < utf8.size(); ++i) {
+        char c = utf8[i];
+        if (c == '\r') {
+            out += "\r\n";
+            if (i + 1 < utf8.size() && utf8[i + 1] == '\n') ++i;
+        } else if (c == '\n') {
+            out += "\r\n";
+        } else if (static_cast<unsigned char>(c) >= 0x20 || c == '\t') {
+            out += c;
+        }
+    }
+    return out;
+}
+// Replaces the value of every "<field>" line ("  Computer: NAME") with `value` (the field name and indent kept).
+inline std::string MaskField(std::string text, std::string_view field, std::string_view value) {
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string::npos) end = text.size();
+        size_t first = text.find_first_not_of(" \t", pos);
+        if (first < end && text.compare(first, field.size(), field) == 0) {
+            size_t v = first + field.size();
+            while (v < end && (text[v] == ' ' || text[v] == '\t')) ++v;
+            size_t vEnd = end;
+            while (vEnd > v && (text[vEnd - 1] == '\r' || text[vEnd - 1] == ' ')) --vEnd;
+            if (vEnd > v) {
+                text.replace(v, vEnd - v, value);
+                end = v + value.size() + (end - vEnd);
+            }
+        }
+        pos = end + 1;
+    }
+    return text;
+}
+// The file name in a "Crash dump written: NAME (...)" / "Hang dump written: NAME" log line body ("" if not one).
+inline std::string DumpWrittenName(std::string_view body) {
+    for (std::string_view key : {"Crash dump written: ", "Hang dump written: "}) {
+        if (!body.starts_with(key)) continue;
+        body.remove_prefix(key.size());
+        size_t end = body.find_first_of(" \r\n");
+        return std::string(body.substr(0, end));
+    }
+    return {};
+}
+
 // ---- zip (store only, no compression; enough for a report of logs and dumps; readable by Windows Explorer)
 inline uint32_t Crc32(const uint8_t* d, size_t n, uint32_t crc = 0) {
     static const auto kTable = [] {

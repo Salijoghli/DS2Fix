@@ -92,7 +92,10 @@ DWORD WINAPI Run(LPVOID) {
     std::wstring path = diag::LastReportPath();
     std::string zip;
     bool have = !path.empty() && ReadShared(path, zip);
-    Check(have, "export: zip written to " + diag::Utf8(path) + " (status \"" + diag::ExportStatus() + "\", page \"" +
+    std::string status = diag::ExportStatus();
+    for (auto& c : status)
+        if (c == '\n') c = '|';  // two lines in the menu
+    Check(have, "export: zip written to " + diag::Utf8(path) + " (status \"" + status + "\", page \"" +
                     diag::ExportPageStatus() + "\")");
     if (have) {
         auto entries = diaglogic::ReadZip(reinterpret_cast<const uint8_t*>(zip.data()), zip.size());
@@ -115,8 +118,9 @@ DWORD WINAPI Run(LPVOID) {
         Check(log.find("DiagTest: export marker line") != std::string::npos,
               "export: the zip's DS2Fix.log is the current run up to the export");
         Check(summary.find("DS2Fix problem report") != std::string::npos && summary.find("patches:") != std::string::npos &&
-                  summary.find("Crashes, freezes and errors") != std::string::npos,
-              "export: summary.txt has the report, patch and crash sections");
+                  summary.find("Crashes, freezes and errors") != std::string::npos &&
+                  summary.find("Dump files (") != std::string::npos,
+              "export: summary.txt has the report, patch, crash and dump sections");
         wchar_t user[256]{};
         DWORD n = GetEnvironmentVariableW(L"USERNAME", user, 256);
         std::string u = n ? diag::Utf8(user) : "";
@@ -131,6 +135,27 @@ DWORD WINAPI Run(LPVOID) {
                 }
             }
         Check(clean, "export: no Windows user name in the text files");
+        // Notepad reads every text file right: UTF-8 byte order mark first, no NUL bytes (with stray NULs and no
+        // mark it guessed UTF-16 and showed CJK characters).
+        bool notepad = true;
+        int texts = 0;
+        for (auto& e : entries) {
+            if (!e.name.ends_with(".txt") && !e.name.ends_with(".log") && !e.name.ends_with(".ini")) continue;
+            ++texts;
+            std::string t = EntryData(zip, e.name);
+            bool bom = t.starts_with("\xEF\xBB\xBF"), nul = t.find('\0') != std::string::npos;
+            if (!bom || nul) {
+                notepad = false;
+                logger::Info("DiagTest: {}: {}{}", e.name, bom ? "" : "no UTF-8 byte order mark ",
+                             nul ? "has NUL bytes" : "");
+            }
+        }
+        Check(notepad && texts > 0,
+              "export: " + std::to_string(texts) + " text files start with EF BB BF and have no NUL bytes");
+        std::string events = EntryData(zip, "windows_events.txt");
+        if (!events.empty())
+            Check(events.find("Computer: <user>") == std::string::npos,
+                  "export: windows_events.txt shows the Computer field as <computer>");
         logger::Info("DiagTest: the zip is left on the Desktop for a look: {}", diag::Utf8(path));
     }
 

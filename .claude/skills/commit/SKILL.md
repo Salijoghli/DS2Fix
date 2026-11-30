@@ -33,14 +33,14 @@ Check the diff for:
   and runs `patchcheck` against the game exe. All three must pass; a `patchcheck` FAIL blocks the commit.
   Changes to hooks or the patch table need a new or updated entry checked by `patchcheck`.
 - **Leftovers**: debug logging spam, commented-out code, hard-coded local paths, secrets.
-- **Docs**: new fixes or ini keys are reflected in `README.md` and the default `DS2Fix.ini`.
+- **Docs**: new fixes or ini keys are reflected in the docs (one short line in `README.md`'s feature list; the row and details in `docs/features.md`; technical "How it works" in `docs/development.md`) and the default `DS2Fix.ini`.
 
 Report findings to the user as a short list, most serious first. For anything that would break the build
 or the game, stop and ask whether to fix it first. Minor nits can be mentioned and committed as-is.
 
 ## 3. Split into logical commits
 
-One commit per independent change. A new fix, an unrelated refactor and a README tweak are three commits.
+One commit per independent change. A new fix, an unrelated refactor and a docs tweak are three commits.
 Stage selectively with `git add <paths>` (use `git add -p` only if the shell supports it; interactive
 mode is not available to Claude, so split by file when possible).
 
@@ -62,7 +62,7 @@ Types:
 | `fix` | Correcting a bug in DS2Fix itself |
 | `update` | Changing or tuning existing behaviour (defaults, limits, key bindings, patterns) |
 | `refactor` | Code restructuring with no behaviour change |
-| `docs` | README, comments, ini descriptions only |
+| `docs` | README, docs/, comments, ini descriptions only |
 | `build` | CMake, dependencies, build scripts |
 | `chore` | Repo housekeeping (.gitignore, skills, tooling) |
 
@@ -129,10 +129,10 @@ Players download the zip from GitHub Releases, so keep it current. After a merge
 
 1. Pick the next version from the latest tag (`git describe --tags --abbrev=0`): a `feat` bumps the minor
    (v0.1.0 -> v0.2.0), only `fix` commits bump the patch (v0.1.0 -> v0.1.1).
-2. Make sure README.md's fix table reflects the merged change (it ships in the zip).
+2. Make sure README.md has one line for the merged change and docs/features.md the row and details (both ship in the zip).
 3. `git tag -a vX.Y.Z -m "DS2Fix vX.Y.Z"` on `main`, then `git push origin vX.Y.Z`. CI builds and publishes
    the release with `DS2Fix.zip`.
 4. Wait for the run (`gh run watch <id> --exit-status`), then replace the auto-generated notes with
-   player-facing notes (`gh release edit vX.Y.Z --notes-file <file>`): what's new or fixed in plain words,
-   what is still unverified, and install steps.
+   player-facing notes (`gh release edit vX.Y.Z --notes-file <file>`): what's new or fixed in plain words
+   (no status labels), and install steps.
 5. Give the user the release link.

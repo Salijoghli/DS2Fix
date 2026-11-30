@@ -1,20 +1,19 @@
 ---
 name: cleanup
-description: Clean up the player-facing files of DS2Fix — remove extra, stale or developer-only content from DS2Fix.ini and bring README.md up to date with the code. Use when the user asks for a cleanup, after a feature or fix changes settings or behaviour, and before tagging a release.
+description: Clean up the player-facing files of DS2Fix — remove extra, stale or developer-only content from DS2Fix.ini and bring README.md and docs/features.md up to date with the code. Use when the user asks for a cleanup, after a feature or fix changes settings or behaviour, and before tagging a release.
 ---
 
-# Cleanup: DS2Fix.ini and README.md
+# Cleanup: DS2Fix.ini, README.md and docs/features.md
 
-`DS2Fix.ini` and `README.md` ship in the release zip, so players read them. Keep them short, true and free of
+`DS2Fix.ini`, `README.md` and `docs/features.md` (as `FEATURES.md`) ship in the release zip, so players read them. Keep them short, true and free of
 developer leftovers. Work on a branch (`chore/cleanup` or as part of the feature branch), then follow the commit
-skill (types: `docs` for README-only, `chore`/`update` for the ini).
+skill (types: `docs` for README/docs-only, `chore`/`update` for the ini).
 
 ## 1. Collect the facts from the code
 
 - Every key the code reads: `grep -rn "config::Get" src` plus the `kSection, L"..."` calls in each fix.
 - The menu registry: `src/settings.cpp` (labels, defaults, ranges, which settings need a restart).
-- What each fix actually does and how far it is verified: the fix's header comment, `git log`, and what the
-  user confirmed in game.
+- What each fix actually does: the fix's header comment, `git log`, and what the user confirmed in game.
 
 ## 2. DS2Fix.ini — keep only what a player needs
 
@@ -37,15 +36,15 @@ Keep and check:
   restart is needed (only if it is).
 - The header: how to edit, that the F2 menu changes the same settings, that deleting the file is safe.
 
-## 3. README.md — true, current, and in order
+## 3. README.md and docs/features.md — true, current, and in order
 
-- **Fix table**: one row per fix, status matches reality (`Working`, `Working (partly verified)`, `Untested`),
-  notes name the ini section. No rows for removed features, no option names that no longer exist.
-- **Player sections first** (what it fixes, install, in-game menu), developer sections after (build, testing,
-  how each fix works).
-- "How it works" sections describe the current code (addresses, hooks); delete sections for code that was
-  removed.
-- Build requirements and dependencies match `CMakeLists.txt`.
+- **README.md stays short** (~80 lines): intro, install, a bulleted feature list grouped by theme (one plain line
+  per feature, no settings keys), settings, reporting a problem, links. Remove lines for removed
+  features; move anything long to the docs.
+- **docs/features.md**: the full table, one row per fix or feature, notes name the ini section. No rows for removed features, no option names that no
+  longer exist. Player-facing detail sections (graphics presets, cheats, restoring a backup, camera editor) live here.
+- **docs/development.md**: build, testing, code layout and the "How X works" sections. They describe the current code
+  (addresses, hooks); delete sections for code that was removed. Build requirements match `CMakeLists.txt`.
 - No duplicated paragraphs, no TODO notes, no references to branches or commits.
 
 ## 4. Verify
