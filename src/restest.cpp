@@ -56,6 +56,9 @@ bool g_pointSet = false;
 bool g_warm = false;  // a first move before the checked points: a movie reports the mouse only after a move
 int g_checks = 0, g_fails = 0;
 int g_inPicture = 0;  // points inside the picture (the movie check counts these)
+// Points inside the picture where at least one movie reported the pointer there. A menu built from several movies
+// (options page + navigation bar) only feeds the movie under the pointer, so no single movie follows every point.
+int g_covered = 0;
 
 // ---- live resolution changes ("live=<w>x<h>,<w>x<h>": each, then back to the size of run 1)
 struct Size {
@@ -178,7 +181,7 @@ void LogState(const char* when) {
     int gw = 0, gh = 0, ww = 0, wh = 0;
     bool applied = false;
     if (fixes::resolution::StartupInfo(gw, gh, ww, wh, applied))
-        logger::Info("ResTest: startup: the game had {}x{}, the options file says {}, {}", gw, gh,
+        logger::Info("ResTest: startup (at launch): the game had {}x{}, the options file said {}, {}", gw, gh,
                      ww > 0 ? std::format("{}x{}", ww, wh) : std::string("nothing (not found / not read)"),
                      applied ? "DS2Fix put that in before the window was made" : "unchanged");
     else
@@ -195,6 +198,7 @@ void BuildPoints() {
     add(x + w / 10, y + h * 9 / 10, "bottom left");
     add(x + w * 9 / 10, y + h * 8 / 10, "lower right");
     g_inPicture = g_pointCount;
+    g_covered = 0;
     if (x > 0) add(x / 2, y + h / 2, "left bar");
     else if (y > 0) add(x + w / 2, y / 2, "top bar");
     for (int i = g_inPicture; i < g_pointCount; ++i) g_points[i].bar = true;
@@ -221,6 +225,7 @@ void SetPoint(const Point& p) {
 // After kSettle: what the movies report for the point.
 void ReadMovies(const Point& p) {
     double bx = Expect(p.cx, g_st.fitX, g_st.fitW, g_st.bbW), by = Expect(p.cy, g_st.fitY, g_st.fitH, g_st.bbH);
+    bool any = false;
     for (int i = 0; i < g_sampleCount; ++i) {
         const Sample& s = g_samples[i];
         Movie& m = MovieOf(s.root, s.url);
@@ -235,7 +240,7 @@ void ReadMovies(const Point& p) {
             double sx = s.vx + (bx + 0.5) * s.vw / g_st.bbW, sy = s.vy + (by + 0.5) * s.vh / g_st.bbH;
             double tol = std::max(2.0, 0.01 * s.vw);
             bool match = std::abs(s.mx - sx) <= tol && std::abs(s.my - sy) <= tol;
-            if (match && !p.bar) ++m.matched;
+            if (match && !p.bar) ++m.matched, any = true;
             want = p.bar ? std::format("on the bar (outside the picture: info only, the movie may keep its last "
                                        "pointer; the bar's game pixel maps to stage {:.1f},{:.1f})", sx, sy)
                          : std::format("want {:.1f},{:.1f} for a full-screen movie: {}", sx, sy, match ? "match" : "off");
@@ -244,6 +249,7 @@ void ReadMovies(const Point& p) {
                      "{:.1f},{:.1f} {:.1f}x{:.1f}; {}",
                      s.url.empty() ? "?" : s.url, s.root, p.what, s.mx, s.my, s.sw, s.sh, s.vx, s.vy, s.vw, s.vh, want);
     }
+    if (any) ++g_covered;
 }
 
 void Finish() {
@@ -258,10 +264,11 @@ void Finish() {
                      m.url.empty() ? "?" : m.url, m.root, m.matched, g_inPicture, m.moved,
                      m.moved == 0 ? " (not fed the mouse, or a viewport of its own)" : all ? " (follows the pointer)" : "");
     }
-    bool movieOk = readable == 0 || followed > 0;
+    bool movieOk = readable == 0 || followed > 0 || g_covered == g_inPicture;
     if (readable == 0) logger::Write("ResTest: Scaleform: no movie's _xmouse was readable (not checked)");
-    else Check(movieOk, std::format("Scaleform: {} of {} readable movie(s) followed the pointer at every point", followed,
-                                    readable));
+    else Check(movieOk, std::format("Scaleform: {} of {} readable movie(s) followed the pointer at every point; "
+                                    "{} of {} points matched by some movie",
+                                    followed, readable, g_covered, g_inPicture));
     logger::Info("ResTest: RESULT {} (run {}: {} checks, {} failed; back buffer {}x{} {})", g_fails ? "FAIL" : "PASS",
                  g_run, g_checks, g_fails, g_st.bbW, g_st.bbH, g_st.scaled ? "scaled" : "native");
 }
