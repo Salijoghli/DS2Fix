@@ -28,6 +28,7 @@
 #include "movetest.h"
 #include "sacrificetest.h"
 #include "cutscenetest.h"
+#include "pausetest.h"
 #include "cursortest.h"
 #include "restest.h"
 #include "soundtest.h"
@@ -164,6 +165,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     hudalwaystest::Install(g_dir);  // HUD always-show check; nothing without the flag file
     backuptest::Install(g_dir);  // save backup check; nothing without the flag file
     collecttest::Install(g_dir);  // collectibles on the map check; nothing without the flag file
+    pausetest::Install(g_dir);  // pause menu flicker check (DS2Fix_pausetest "delay=<s>"); after menu::native
     diag::Install(g_dir);  // last: the patch summary covers every hook above; watchdog / health thread
     diagtest::Install(g_dir);  // diagnostics check (export, fake freeze); nothing without the flag file
     return 0;

@@ -59,12 +59,18 @@
 // "ds2fix_settings" (any object with those two members works, and createEmptyMovieClip makes one without a way to
 // create plain objects from C++). The list has five row clips (m_Item1..5), so a sixth is duplicated as in the pause
 // menu. handleMenuAction "ds2fix_settings" is kept from the game, which gets handleMenuAction "options" instead.
+// The row is added at the movie's first draw once OnPageStart filled the list (the menus are still hidden then; the
+// getDLCStatus call is the fallback), so the menus and the logo are moved before they are ever seen.
+//
+// Lists open without their rows changing in the first frames (see "No row flicker as a list opens" below): rows are
+// hidden until the game has set the list up and drawn at once after ShowDialog, not at the movie's next Advance.
 
 #include "menu/native.h"
 
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -79,6 +85,7 @@
 
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
+#include "fixes/hud.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -123,6 +130,8 @@ bool g_titleTestDone = false;    // the title menu row was preselected once
 bool g_quiet = false;         // our own selection changes: don't report them to the game
 void* g_fittedRoot = nullptr; // the movie whose frame we resized
 std::wstring g_testFlag;      // test mode (developer): the flag file DS2Fix_pausetest, read at every pause menu
+std::atomic<DWORD> g_gameThread{0};  // set by OnTick; the draw listener only works on this thread
+void (*g_shownListener)(void* root, int rows) = nullptr;  // pausetest probe
 
 // The frame clip as placed by the movie once its intro zoom ends (frame 11 of m_PageMC): left edge x, bottom edge y
 // (the bitmap's registration point is its bottom-left corner), size. Rows: m_Renderer1 at y 256, 37.25 px apart.
@@ -320,6 +329,7 @@ void LogLoadState(const char* what, const LoadState& s, double t) {
 }
 
 void OnTick() {
+    g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
     if (!g_watch.on) return;
     auto& w = g_watch;
     double t = Since(w.start);
@@ -760,6 +770,114 @@ void OnShowDialog(void* root) {
     FitFrame(root, rows);
 }
 
+// ---- No row flicker as a list opens (user, 2026-11-30: the pause menu's rows flashed for ~0.1 s on Esc)
+// The movie fills its rows late: Callback_SetButtonCount gives the CLIK list a new data provider, which only marks it
+// invalid (UIComponent.invalidate: setInterval(validateNow, 1)), so the row labels are written at the movie's next
+// Advance, not when the game (and DS2Fix, which sends the list again with its rows) sets them up. The movie is also
+// drawn before the game sets the list up: its rows then show the SWF's placeholder text ("textField"). And the row
+// clips DS2Fix duplicates get their label only once their onLoad runs. Any of these shows the rows changing in the
+// first frames. So:
+//  - every genericselection movie's row clips are hidden while it is drawn before the game has given it rows;
+//  - at ShowDialog (after the game's call and DS2Fix's rows), the rows are shown again, duplicated rows that haven't
+//    run onLoad yet are initialized, and the list and its rows are drawn at once (validateNow);
+//  - for the first kSettleDraws draws after that, any redraw the list or a row still has pending is done right before
+//    the movie is drawn, not a frame later.
+constexpr int kSettleDraws = 10;
+const std::string kPage = "_root.m_PageMC.";
+
+std::string RowClip(int i) { return kPage + "m_Renderer" + std::to_string(i); }
+
+bool Pending(void* root, const std::string& clip) {  // a UIComponent with an invalidate() not drawn yet
+    double id = 0;
+    return gfx::GetNumber(root, (clip + ".invalidationIntervalID").c_str(), id) && id != 0;
+}
+
+// Pending redraws of the list and its rows, done now. Returns how many there were.
+int FlushRows(void* root) {
+    int n = 0;
+    if (Pending(root, kPage + "m_List")) {
+        gfx::Call(root, kPage + "m_List.validateNow");
+        ++n;
+    }
+    double y = 0;
+    for (int i = 1; i <= kMaxRows && gfx::GetNumber(root, (RowClip(i) + "._y").c_str(), y); ++i)
+        if (Pending(root, RowClip(i))) {
+            gfx::Call(root, RowClip(i) + ".validateNow");
+            ++n;
+        }
+    return n;
+}
+
+// True for a genericselection movie (the pause menu and the game's other list dialogs).
+bool IsSelection(void* root) {
+    double v = 0;
+    return gfx::GetNumber(root, "_root.g_ButtonDataProvider.length", v) &&
+           gfx::GetNumber(root, (RowClip(1) + "._y").c_str(), v);
+}
+
+// The list is set up (`why`): rows shown and drawn now (see above).
+void SettleList(void* root, const char* why) {
+    double hidden = 0, hiddenDraws = 0;
+    bool wasHidden = gfx::GetNumber(root, "_root.ds2fixRowsHidden", hidden) && hidden != 0;
+    gfx::GetNumber(root, "_root.ds2fixHiddenDraws", hiddenDraws);
+    int rows = 0, early = 0;
+    double y = 0;
+    for (int i = 1; i <= kMaxRows && gfx::GetNumber(root, (RowClip(i) + "._y").c_str(), y); ++i) {
+        ++rows;
+        if (wasHidden) gfx::SetBool(root, (RowClip(i) + "._visible").c_str(), true);
+        double init = 0;
+        if (!gfx::GetNumber(root, (RowClip(i) + ".initialized").c_str(), init) || init == 0) {
+            gfx::Call(root, RowClip(i) + ".onLoad");  // UIComponent.onLoadImpl: once, the movie's own onLoad then returns
+            ++early;
+        }
+    }
+    gfx::Call(root, kPage + "m_List.validateNow");
+    int pending = FlushRows(root);
+    gfx::SetNumber(root, "_root.ds2fixRowsHidden", 0);
+    gfx::SetNumber(root, "_root.ds2fixListShown", 1);
+    gfx::SetNumber(root, "_root.ds2fixSettle", kSettleDraws);
+    std::string first;
+    gfx::GetString(root, (RowClip(1) + ".textField.text").c_str(), first);
+    logger::Info("Native menu: list rows drawn at {} ({} row clips, {} initialized early, {} row redraw(s) still "
+                 "pending after the list's; rows hidden for {:.0f} draw(s) before; row 1 '{}')",
+                 why, rows, early, pending, wasHidden ? hiddenDraws : 0, first);
+}
+
+// Every draw of a genericselection movie (game thread, before the movie is drawn).
+void SelectionDraw(void* root) {
+    double shown = 0;
+    if (gfx::GetNumber(root, "_root.ds2fixListShown", shown) && shown != 0) {
+        double settle = 0;
+        if (gfx::GetNumber(root, "_root.ds2fixSettle", settle) && settle > 0) {
+            if (int n = FlushRows(root))
+                logger::Info("Native menu: {} pending list redraw(s) done before draw {} of the list", n,
+                             kSettleDraws - static_cast<int>(settle) + 1);
+            gfx::SetNumber(root, "_root.ds2fixSettle", settle - 1);
+        }
+        return;
+    }
+    double count = 0, waited = 0;
+    if (gfx::GetNumber(root, "_root.g_ButtonDataProvider.length", count) && count > 0) {
+        // Rows given but no ShowDialog yet (not a path the game is known to take): wait a few draws for it, then show
+        // the rows as they are, so a list is never left hidden.
+        gfx::GetNumber(root, "_root.ds2fixShowWait", waited);
+        gfx::SetNumber(root, "_root.ds2fixShowWait", waited + 1);
+        if (waited + 1 >= kSettleDraws) {
+            SettleList(root, "a draw without ShowDialog");
+            return;
+        }
+    }
+    double hidden = 0, draws = 0;
+    if (!gfx::GetNumber(root, "_root.ds2fixRowsHidden", hidden) || hidden == 0) {
+        double y = 0;
+        for (int i = 1; i <= kMaxRows && gfx::GetNumber(root, (RowClip(i) + "._y").c_str(), y); ++i)
+            gfx::SetBool(root, (RowClip(i) + "._visible").c_str(), false);
+        gfx::SetNumber(root, "_root.ds2fixRowsHidden", 1);
+    }
+    gfx::GetNumber(root, "_root.ds2fixHiddenDraws", draws);
+    gfx::SetNumber(root, "_root.ds2fixHiddenDraws", draws + 1);
+}
+
 // The game's Quit confirmation opened for our Restart row (while g_confirm is set): its title and text are replaced.
 // Returns true to drop the game's call.
 bool OnConfirmInvoke(void* root, const char* fn, const gfx::Value* a, unsigned n) {
@@ -825,6 +943,13 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
         if (root == g_pauseRoot) g_pauseRoot = nullptr;  // the game sets the list up again
         return false;
     }
+    if (std::strcmp(fn, "ShowDialog") == 0 && IsSelection(root)) {
+        if (root != g_pauseRoot && root == g_dlg.root) OnShowDialog(root);
+        gfx::ForwardInvoke(root, path, a, n);  // the movie's own ShowDialog first, then the rows drawn at once
+        SettleList(root, "ShowDialog");
+        if (root == g_pauseRoot && g_shownListener) g_shownListener(root, static_cast<int>(g_rows.size()));
+        return true;
+    }
     if (root != g_dlg.root) return false;
     if (std::strcmp(fn, "SetButtonText") == 0) {
         int i = ArgInt(a, n, 0);
@@ -840,7 +965,6 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
         Call(root, "_root.Callback_SetDefaultButton", {gfx::Value::Number(ToMovie(g_dlg.def))});
         return true;
     }
-    if (std::strcmp(fn, "ShowDialog") == 0 && root != g_pauseRoot && root == g_dlg.root) OnShowDialog(root);
     return false;
 }
 
@@ -873,7 +997,55 @@ bool IsObject(const gfx::Value& v) {
     return t >= 8 && t <= 11;
 }
 
-void OnTitleMenu(void* root) {
+// The logo above the title menu (unnamed clip at timeline depth 26 of m_PageMC) appears at m_PageMC frame 9 and slides
+// down / fades in until the timeline stops at frame 13. Moving the logo clip itself would take it off the timeline
+// (its slide stops where it is) and, done at frame 13, made it jump up after it had shown for four frames. So its
+// art (the one clip inside it, depth 1) is moved up instead, from the first frame the logo is drawn (title draw
+// listener), and the logo keeps its own animation. True once the art is in place.
+bool ShiftLogo(void* root) {
+    double up = 0;
+    if (!gfx::GetNumber(root, "_root.ds2fixUp", up) || up <= 0) return false;
+    gfx::Value clip;
+    gfx::Value depth = gfx::Value::Number(26 - 16384);
+    bool ok = gfx::InvokeResult(root, "_root.m_PageMC.getInstanceAtDepth", &depth, 1, clip) && IsObject(clip) &&
+              gfx::SetValue(root, "_root.m_PageMC.ds2fixLogo", clip);
+    gfx::ReleaseValue(clip);
+    if (!ok) return false;
+    depth = gfx::Value::Number(1 - 16384);
+    ok = gfx::InvokeResult(root, "_root.m_PageMC.ds2fixLogo.getInstanceAtDepth", &depth, 1, clip) && IsObject(clip) &&
+         gfx::SetValue(root, "_root.m_PageMC.ds2fixLogoArt", clip);
+    gfx::ReleaseValue(clip);
+    if (!ok) return false;
+    double scale = 100, y = 0, frame = 0;
+    if (!gfx::GetNumber(root, "_root.m_PageMC.ds2fixLogo._yscale", scale) || scale <= 0) scale = 100;
+    double want = -up * 100 / scale;
+    if (!gfx::GetNumber(root, "_root.m_PageMC.ds2fixLogoArt._y", y)) return false;
+    if (std::fabs(y - want) < 0.01) return true;
+    gfx::SetNumber(root, "_root.m_PageMC.ds2fixLogoArt._y", want);
+    gfx::GetNumber(root, "_root.m_PageMC._currentframe", frame);
+    double logoY = 0, alpha = 0;
+    gfx::GetNumber(root, "_root.m_PageMC.ds2fixLogo._y", logoY);
+    gfx::GetNumber(root, "_root.m_PageMC.ds2fixLogo._alpha", alpha);
+    logger::Info("Native menu: title logo art moved up {:.0f} px at m_PageMC frame {:.0f} (logo at y {:.1f}, alpha {:.0f}, "
+                 "still on its timeline)",
+                 up, frame, logoY, alpha);
+    return true;
+}
+
+void OnTitleMenu(void* root, const char* when);
+
+// Every draw of the title menu movie: the row is added as soon as the list is filled (OnPageStart, m_PageMC frame 1;
+// the menu itself stays hidden until frame 13), and the logo art is kept moved up.
+void TitleDraw(void* root) {
+    double added = 0, len = 0, renderers = 0;
+    if ((!gfx::GetNumber(root, "_root.ds2fixMenuAdded", added) || added == 0) &&
+        gfx::GetNumber(root, "_root.g_MainMenuDataProvider.length", len) && len > 0 &&
+        gfx::GetNumber(root, "_root.m_PageMC.m_MainMenu.m_Menu.m_List.renderers.length", renderers) && renderers >= 2)
+        OnTitleMenu(root, "first draw");
+    ShiftLogo(root);
+}
+
+void OnTitleMenu(void* root, const char* when) {
     const std::string menuPath = "_root.m_PageMC.m_MainMenu.m_Menu";
     gfx::Value v;
     bool ok = gfx::GetValue(root, (menuPath + ".m_List").c_str(), v) && IsObject(v);
@@ -911,6 +1083,8 @@ void OnTitleMenu(void* root) {
     Call(root, (menuPath + ".m_List.invalidateData").c_str(), {});
     // With a sixth row the last one sat on the bottom bar (y 610 in m_PageMC, user screenshot): the menus (rows from
     // y 400, 42 px apart) and the logo above them (unnamed clip at timeline depth 26, y 256..384) move up together.
+    // The menus are hidden until m_PageMC frame 13 (SwitchMenu "show"), so moving them now is never seen; the logo's
+    // art follows (ShiftLogo).
     if (count > 5) {
         double up = 42.0 * (count - 5) + 6;
         int moved = 0;
@@ -922,26 +1096,22 @@ void OnTitleMenu(void* root) {
                 ++moved;
             }
         }
-        gfx::Value logo;
-        gfx::Value depth = gfx::Value::Number(26 - 16384);
-        bool logoOk = gfx::InvokeResult(root, "_root.m_PageMC.getInstanceAtDepth", &depth, 1, logo) && IsObject(logo) &&
-                      gfx::SetValue(root, "_root.m_PageMC.ds2fixLogo", logo);
-        gfx::ReleaseValue(logo);
-        double ly = 0;
-        if (logoOk && gfx::GetNumber(root, "_root.m_PageMC.ds2fixLogo._y", ly))
-            gfx::SetNumber(root, "_root.m_PageMC.ds2fixLogo._y", ly - up);
-        else
-            logoOk = false;
+        gfx::SetNumber(root, "_root.ds2fixUp", up);
+        bool logoNow = ShiftLogo(root);
         logger::Info("Native menu: title menu moved up {:.0f} px ({} menus, logo {})", up, moved,
-                     logoOk ? std::format("from y {:.0f}", ly) : std::string("NOT found"));
+                     logoNow ? "art moved" : "not placed yet, its art moves when it appears");
     }
     double y = 0;
     gfx::GetNumber(root, (menuPath + ".m_Item" + std::to_string(count) + "._y").c_str(), y);
     std::string clips = rows < 0    ? std::string("row clips NOT found, the list scrolls")
                         : rows > 0 ? std::format("{} row clip(s) added", rows)
                                    : std::string("enough row clips");
-    logger::Info("Native menu: added '{}' to the title menu (row {} of {}{}; {}; last row clip at y {:.0f})", kLabel,
-                 row + 1, count, beforeLast ? ", before Exit to Desktop" : "", clips, y);
+    double frame = 0, shown = -1;
+    gfx::GetNumber(root, "_root.m_PageMC._currentframe", frame);
+    gfx::GetNumber(root, "_root.m_PageMC.m_MainMenu._visible", shown);
+    logger::Info("Native menu: added '{}' to the title menu (row {} of {}{}; {}; last row clip at y {:.0f}; at {}, "
+                 "m_PageMC frame {:.0f}, menu visible {:.0f})",
+                 kLabel, row + 1, count, beforeLast ? ", before Exit to Desktop" : "", clips, y, when, frame, shown);
     if (TestMode() == "modsettings" && !g_titleTestDone) {
         g_titleTestDone = true;
         menu::modpage::SetTest(true);
@@ -957,7 +1127,7 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
     const char* fn = a[1].Str();
     if (!target || !fn || std::strcmp(target, "parent") != 0) return false;
     if (std::strcmp(fn, "getDLCStatus") == 0) {
-        OnTitleMenu(root);
+        OnTitleMenu(root, "getDLCStatus");
         return false;
     }
     if (std::strcmp(fn, "handleMenuAction") == 0) {
@@ -1017,7 +1187,60 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
     SetNum(a[2], code >= 0 && i < static_cast<int>(g_rows.size()) ? code : ToGame(i));
     return false;
 }
+// What a drawn movie is, kept in its _root.ds2fixKind: 1 genericselection, 2 the title menu, 0 neither. Unknown
+// (not stored, -1) while a movie is too young to tell (its first frame's script hasn't defined its variables yet).
+int MovieKind(void* root) {
+    double kind = 0;
+    if (gfx::GetNumber(root, "_root.ds2fixKind", kind)) return static_cast<int>(kind);
+    double v = 0;
+    int k = 0;
+    if (IsSelection(root)) k = 1;
+    else if (gfx::GetNumber(root, "_root.g_MainMenuDataProvider.length", v) &&
+             gfx::GetNumber(root, "_root.m_PageMC.m_MainMenu.m_Menu._y", v))
+        k = 2;
+    else {
+        // genericselection defines its variables on frame 1, DLC_MainMenu on frame 2: a movie that is neither past
+        // frame 2 (or after 30 draws, for movies that stop earlier) never becomes one.
+        double frame = 0, tries = 0;
+        gfx::GetNumber(root, "_root._currentframe", frame);
+        gfx::GetNumber(root, "_root.ds2fixKindTries", tries);
+        if (frame < 3 && tries < 30) {
+            gfx::SetNumber(root, "_root.ds2fixKindTries", tries + 1);
+            return -1;
+        }
+    }
+    gfx::SetNumber(root, "_root.ds2fixKind", k);
+    return k;
+}
+
+void DrawBody(void* root) {
+    int kind = MovieKind(root);
+    if (kind == 1) SelectionDraw(root);
+    else if (kind == 2) TitleDraw(root);
+}
+
+bool SafeDraw(void* root) {
+    __try {
+        DrawBody(root);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Every UI movie draw (fixes::hud draw listener, before the movie is drawn).
+void OnDraw(void* root) {
+    static bool failed = false;
+    if (failed || !root || GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return;
+    if (!SafeDraw(root)) {
+        failed = true;
+        logger::Write("Native menu: exception in the list draw listener; rows are no longer prepared before the first "
+                      "draw this session");
+    }
+}
 }  // namespace
+
+void SetPauseShownListener(void (*fn)(void* root, int rows)) { g_shownListener = fn; }
 
 void Install(const std::wstring& gameDir) {
     std::wstring flag = gameDir + L"DS2Fix_pausetest";
@@ -1043,6 +1266,7 @@ void Install(const std::wstring& gameDir) {
     if (uintptr_t at = memory::Resolve(patches::kLoadContinueGame))
         g_loadHook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&LoadContinueDetour));
     fixes::framelimiter::AddTickListener(&OnTick);
+    fixes::hud::AddDrawListener(&OnDraw);
     logger::Info("Native menu: Restart from checkpoint ready (getPlayer {}, loadContinueGame hook {}, game object {}, "
                  "save I/O {})",
                  g_getPlayer ? "found" : "NOT found", g_loadHook ? "on" : "NOT on", g_game ? "found" : "NOT found",
