@@ -1,0 +1,186 @@
+// Diagnostics probe (see diagtest.h).
+
+#include "diagtest.h"
+
+#include <windows.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "diag/diag.h"
+#include "diag/internal.h"
+#include "diaglogic.h"
+#include "fixes/framelimiter.h"
+#include "log.h"
+
+namespace diagtest {
+namespace {
+double g_delay = 0, g_stall = 12;
+bool g_failed = false;
+
+void Check(bool ok, const std::string& what) {
+    logger::Info("DiagTest: {} {}", ok ? "ok  " : "FAIL", what);
+    if (!ok) g_failed = true;
+}
+
+bool ReadShared(const std::wstring& path, std::string& out) {
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size{};
+    GetFileSizeEx(f, &size);
+    out.resize(static_cast<size_t>(size.QuadPart));
+    DWORD got = 0;
+    bool ok = ReadFile(f, out.data(), static_cast<DWORD>(out.size()), &got, nullptr);
+    out.resize(got);
+    CloseHandle(f);
+    return ok;
+}
+
+bool LogHas(const std::string& text) {
+    std::string log;
+    return ReadShared(logger::Path(), log) && log.find(text) != std::string::npos;
+}
+
+bool WaitFor(bool (*cond)(), double seconds) {
+    for (double t = 0; t < seconds; t += 0.25) {
+        if (cond()) return true;
+        Sleep(250);
+    }
+    return cond();
+}
+
+// The zip's entry data (store-only zip from diaglogic::ZipWriter).
+std::string EntryData(const std::string& zip, const std::string& name) {
+    auto d = reinterpret_cast<const uint8_t*>(zip.data());
+    auto u16 = [&](size_t o) { return uint32_t(d[o] | d[o + 1] << 8); };
+    auto u32 = [&](size_t o) { return u16(o) | u16(o + 2) << 16; };
+    size_t at = 0;
+    while (at + 30 <= zip.size() && u32(at) == 0x04034b50) {
+        uint32_t size = u32(at + 18), nameLen = u16(at + 26), extra = u16(at + 28);
+        std::string n = zip.substr(at + 30, nameLen);
+        size_t data = at + 30 + nameLen + extra;
+        if (n == name) return zip.substr(data, size);
+        at = data + size;
+    }
+    return {};
+}
+
+DWORD WINAPI Run(LPVOID) {
+    Sleep(static_cast<DWORD>(g_delay * 1000));
+    WaitFor([] { return fixes::framelimiter::Frame() > 0; }, 600);
+    logger::Info("DiagTest: start");
+
+    // ---- header
+    for (const char* h : {"DS2Fix    ", "Started   ", "Game      ", "Windows   ", "CPU       ", "RAM       ",
+                          "GPU       ", "Monitor   ", "Options   ", "Settings  "})
+        Check(LogHas(std::string("\n") + h), std::string("header line \"") + h + "\"");
+    Check(LogHas("] patches: "), "patch summary line");
+    Check(LogHas("Diagnostics: watchdog on"), "watchdog line");
+    Check(WaitFor([] { return LogHas("D3D9: adapter "); }, 30), "Direct3D adapter line");
+    logger::Info("DiagTest: {}", diag::PatchSummary());
+    logger::Info("DiagTest: previous run log DS2Fix.1.log {}",
+                 GetFileAttributesW((diag::GameDir() + L"DS2Fix.1.log").c_str()) != INVALID_FILE_ATTRIBUTES
+                     ? "exists (rotation)" : "not there (first run with rotation)");
+
+    // ---- export
+    logger::Info("DiagTest: export marker line (must be in the zip's DS2Fix.log)");
+    diag::ExportAction();
+    std::wstring path = diag::LastReportPath();
+    std::string zip;
+    bool have = !path.empty() && ReadShared(path, zip);
+    Check(have, "export: zip written to " + diag::Utf8(path) + " (status \"" + diag::ExportStatus() + "\", page \"" +
+                    diag::ExportPageStatus() + "\")");
+    if (have) {
+        auto entries = diaglogic::ReadZip(reinterpret_cast<const uint8_t*>(zip.data()), zip.size());
+        std::string list;
+        bool crcs = !entries.empty();
+        for (auto& e : entries) {
+            list += " " + e.name + "(" + std::to_string(e.size) + ")";
+            crcs = crcs && e.ok;
+        }
+        logger::Info("DiagTest: zip entries:{}", list);
+        auto has = [&](const char* n) {
+            for (auto& e : entries)
+                if (e.name == n) return true;
+            return false;
+        };
+        Check(!entries.empty() && entries[0].name == "summary.txt", "export: summary.txt is the first entry");
+        Check(has("README.txt") && has("DS2Fix.log") && has("DS2Fix.ini"), "export: README.txt, DS2Fix.log, DS2Fix.ini");
+        Check(crcs, "export: every entry's CRC checks out");
+        std::string log = EntryData(zip, "DS2Fix.log"), summary = EntryData(zip, "summary.txt");
+        Check(log.find("DiagTest: export marker line") != std::string::npos,
+              "export: the zip's DS2Fix.log is the current run up to the export");
+        Check(summary.find("DS2Fix problem report") != std::string::npos && summary.find("patches:") != std::string::npos &&
+                  summary.find("Crashes, freezes and errors") != std::string::npos,
+              "export: summary.txt has the report, patch and crash sections");
+        wchar_t user[256]{};
+        DWORD n = GetEnvironmentVariableW(L"USERNAME", user, 256);
+        std::string u = n ? diag::Utf8(user) : "";
+        bool clean = true;
+        if (u.size() >= 3)
+            for (auto& e : entries) {
+                if (!e.name.ends_with(".txt") && !e.name.ends_with(".log") && !e.name.ends_with(".ini")) continue;
+                std::string t = EntryData(zip, e.name), a = diaglogic::Anonymise(t, {{u, "", true}});
+                if (a != t) {
+                    clean = false;
+                    logger::Info("DiagTest: the user name is still in {}", e.name);
+                }
+            }
+        Check(clean, "export: no Windows user name in the text files");
+        logger::Info("DiagTest: the zip is left on the Desktop for a look: {}", diag::Utf8(path));
+    }
+
+    // ---- hang
+    diag::SetTestIgnoreFocus(true);
+    WaitFor([] { return !fixes::framelimiter::Loading(); }, 120);
+    int before = diag::GetWatchdogInfo().hangs;
+    diag::TestStall(g_stall);
+    bool fired = WaitFor([] { return diag::GetWatchdogInfo().hangs > 0; }, g_stall + 15);
+    auto info = diag::GetWatchdogInfo();
+    Check(fired && info.hangs > before, "hang: the watchdog noticed the stalled frame loop");
+    Check(info.stackLogged && LogHas("HANG: the game has not finished a frame"), "hang: HANG line with the main thread");
+    Check(LogHas("  stack (exe offsets):"), "hang: stack line (exe offsets)");
+    bool dump = !info.dump.empty() && GetFileAttributesW(info.dump.c_str()) != INVALID_FILE_ATTRIBUTES;
+    Check(dump, "hang: dump written " + diag::Utf8(info.dump));
+    uint64_t f0 = fixes::framelimiter::Frame();
+    Check(WaitFor([] { return LogHas("Hang over: the game finishes frames again"); }, 20) &&
+              fixes::framelimiter::Frame() > f0,
+          "hang: frames run again and \"Hang over\" is logged");
+    diag::SetTestIgnoreFocus(false);
+
+    // ---- health
+    Check(WaitFor([] { return diag::GetWatchdogInfo().healthLines > 0; }, 75), "health: a Health line was written");
+
+    for (auto& l : logger::SummaryLines()) logger::Plain("DiagTest: {}", l);
+    logger::Info("DiagTest: RESULT {}", g_failed ? "FAIL" : "PASS");
+    return 0;
+}
+}  // namespace
+
+void Install(const std::wstring& gameDir) {
+    std::wstring flag = gameDir + L"DS2Fix_diagtest";
+    if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    char buf[128]{};
+    if (FILE* f = _wfopen(flag.c_str(), L"rb")) {
+        size_t n = std::fread(buf, 1, sizeof buf - 1, f);
+        buf[n] = 0;
+        std::fclose(f);
+    }
+    DeleteFileW(flag.c_str());
+    if (const char* s = std::strstr(buf, "delay=")) {
+        double d = std::atof(s + 6);
+        if (d >= 0 && d <= 1200) g_delay = d;
+    }
+    if (const char* s = std::strstr(buf, "stall=")) {
+        double d = std::atof(s + 6);
+        if (d >= 11 && d <= 60) g_stall = d;
+    }
+    logger::Info("DiagTest: probe on (header, export, a {:.0f} s fake freeze, health line){}", g_stall,
+                 g_delay > 0 ? " after the delay" : "");
+    if (HANDLE t = CreateThread(nullptr, 0, Run, nullptr, 0, nullptr)) CloseHandle(t);
+}
+}  // namespace diagtest

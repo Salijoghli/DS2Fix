@@ -183,6 +183,20 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   Relics / Stonebites turn-in check)
 - Cheats change your save (gilt, XP, levels and items stay).
 
+**Problem reports** - Not verified yet
+- F2 / Mod Settings → General → Stability → **Export problem report** puts `DS2Fix_report_<date>_<time>.zip` on
+  your Desktop (a box at the top of the screen says where): a `summary.txt` to read first, DS2Fix's logs, the newest
+  crash and freeze dumps, `DS2Fix.ini` and the game's options file. Your user name, computer name and Steam id are
+  removed from the text files; save games are never included. Send that zip when something goes wrong.
+- `DS2Fix.log` now keeps the last 5 game sessions (`DS2Fix.1.log` is the one before), so a crash is still there
+  after a restart; crash dumps are named with date and time (`DS2Fix_crash_<date>_<time>.dmp`, newest 5 kept).
+- The log starts with a header (DS2Fix version, game build, Windows, CPU, RAM, GPU and driver, monitors, the game's
+  resolution, settings you changed), and adds a health line every minute (frame rate, stutters, memory), a list of
+  overlays loaded into the game, and the session's warnings and errors when the game closes.
+- Freezes: when the game stops drawing frames for 10 seconds while its window is active, DS2Fix logs where it is
+  stuck and saves a `DS2Fix_hang_<date>_<time>.dmp`.
+- `[Debug] VerboseLog` (0): extra detail in the log, only when asked for.
+
 ### Bug fixes (game bugs, always on)
 
 **Stutter at high frame rates** - Verified (automated test)

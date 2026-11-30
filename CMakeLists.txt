@@ -53,6 +53,10 @@ add_library(DS2Fix SHARED
     src/menu/modpage.cpp
     src/menu/cameditor.cpp
     src/crashlog.cpp
+    src/diag/header.cpp
+    src/diag/monitor.cpp
+    src/diag/report.cpp
+    src/diagtest.cpp
     src/fixes/worldmap.cpp
     src/fixes/waypoint.cpp
     src/fixes/collectibles.cpp
@@ -128,6 +132,17 @@ add_library(DS2Fix SHARED
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")
 
+# DS2Fix version (git describe), commit and build date for the log header, refreshed at every build.
+find_package(Git QUIET)
+set(DS2FIX_VERSION_H ${CMAKE_BINARY_DIR}/generated/ds2fix_version.h)
+add_custom_target(ds2fix_version
+    COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR} -DOUT=${DS2FIX_VERSION_H} -DGIT=${GIT_EXECUTABLE}
+            -P ${CMAKE_SOURCE_DIR}/tools/version.cmake
+    BYPRODUCTS ${DS2FIX_VERSION_H}
+    COMMENT "DS2Fix version header")
+add_dependencies(DS2Fix ds2fix_version)
+target_include_directories(DS2Fix PRIVATE ${CMAKE_BINARY_DIR}/generated)
+
 if(DS2FIX_BUILD_TOOLS)
     add_executable(patchcheck tools/patchcheck/main.cpp)
     target_link_libraries(patchcheck PRIVATE ds2fix_core Zydis)
@@ -168,6 +183,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_hudpresets.cpp
         tests/test_itemhelp.cpp
         tests/test_savebackup.cpp
+        tests/test_diag.cpp
         tests/stubs.cpp
         src/settings.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)

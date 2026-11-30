@@ -57,7 +57,7 @@ $required = @(
 ) + $Expect
 
 # Lines that mean something is wrong. Matched case-sensitively, so "Crash logger installed" doesn't trip "CRASH:".
-$forbidden = @('CRASH:', 'Exception \(first chance\)', 'not found', 'failed', 'NOT applied', 'is not valid', 'different game version')
+$forbidden = @('CRASH:', 'HANG:', 'ERROR:', 'WARNING:', 'Exception \(first chance\)', 'not found', 'failed', 'NOT applied', 'is not valid', 'different game version')
 
 function Read-Log {
     if (-not (Test-Path $log)) { return '' }
