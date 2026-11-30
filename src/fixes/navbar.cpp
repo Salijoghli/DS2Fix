@@ -669,11 +669,11 @@ void RunTest(double now) {
                 if (gamestate::InGameplay()) {
                     if (t.gameplaySince < 0) t.gameplaySince = now;
                     if (now - t.gameplaySince > 2) {
-                        int key = keybinds::BoundKey(np::kCmdCharacterMenu);
+                        int key = keybinds::BoundKey(np::kCmdChronicleMenu);  // O: the tabbed menu; Character Menu (I) opens the pause menu
                         t.opened = true;
                         t.openedAt = now;
                         if (key && !np::IsMouseVk(key)) {
-                            logger::Info("NavBarTest: opening the character menu ({})", KeyText(key));
+                            logger::Info("NavBarTest: opening the Chronicle menu ({}), then its Inventory tab", KeyText(key));
                             SendKey(key, false);
                             g_heldVk = key;  // released by KeyTick
                             StartPhase(now);

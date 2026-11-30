@@ -117,3 +117,30 @@ TEST_CASE("diag: store-only zip round trip") {
     CHECK_FALSE(b[1].ok);
     CHECK(Crc32(reinterpret_cast<const uint8_t*>("123456789"), 9) == 0xCBF43926u);
 }
+
+TEST_CASE("diag: report text for Notepad") {
+    // BOM, CRLF, no NULs / control bytes (wevtutil's text had stray NULs: Notepad guessed UTF-16).
+    static const char kRaw[] = "Event[0]\n  Level: Information\0\r\n  Opcode: Info\0\0\rX\tY";
+    std::string in(kRaw, sizeof kRaw - 1);
+    std::string out = NotepadText(in);
+    CHECK(out == "\xEF\xBB\xBF" "Event[0]\r\n  Level: Information\r\n  Opcode: Info\r\nX\tY");
+    CHECK(out.find('\0') == std::string::npos);
+    CHECK(NotepadText(out) == out);  // a mark is not doubled, CRLF stays CRLF
+    CHECK(NotepadText("") == "\xEF\xBB\xBF");
+    CHECK(IsUtf8("plain"));
+    CHECK(IsUtf8("caf\xC3\xA9"));
+    CHECK_FALSE(IsUtf8("caf\xE9"));          // OEM / ANSI byte
+    CHECK_FALSE(IsUtf8("end\xC3"));          // cut sequence
+    CHECK(LooksUtf16(std::string("E\0v\0e\0n\0t\0[\0", 12)));
+    CHECK(LooksUtf16("\xFF\xFE"));
+    CHECK_FALSE(LooksUtf16(std::string("Event[0]\r\n  Level: Information\0\r\n", 33)));
+    // The computer name becomes <computer> even when it equals the user name.
+    std::string ev = "  User Name: NT AUTHORITY\\SYSTEM\r\n  Computer: JOHN\r\n  Description: x\r\n";
+    CHECK(MaskField(ev, "Computer:", "<computer>") ==
+          "  User Name: NT AUTHORITY\\SYSTEM\r\n  Computer: <computer>\r\n  Description: x\r\n");
+    CHECK(DumpWrittenName("Crash dump written: DS2Fix_crash_2026-11-30_15-20-21.dmp (next to the game)") ==
+          "DS2Fix_crash_2026-11-30_15-20-21.dmp");
+    CHECK(DumpWrittenName("Hang dump written: DS2Fix_hang_2026-11-30_18-20-11.dmp") ==
+          "DS2Fix_hang_2026-11-30_18-20-11.dmp");
+    CHECK(DumpWrittenName("Hang dump failed (5)").empty());
+}
