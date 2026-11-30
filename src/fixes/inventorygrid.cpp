@@ -84,7 +84,7 @@ constexpr const char* kPopupVisible = DS2_INV ".m_SelectionPopup._visible";
 constexpr const char* kRenderer = DS2_INV ".m_InventoryListRenderer";  // + 1..N
 constexpr const char* kBounds = "_root.ds2GridBounds";                  // scratch for getBounds results
 constexpr const char* kCatalog = "ds2fix_look";                          // appearancemenu's catalog entries
-constexpr double kBarGap = 10;          // movie units between the grid's right edge and the indicator's bar column
+constexpr double kBarGap = 22;          // movie units between the grid's right edge and the indicator's bar column
 constexpr int kHeaderDepth = 2 - 16384;  // the header backdrop: m_PageMC timeline depth 2
 constexpr int kMaxRenderers = 64;
 // A clip counts as moved by the movie past this (its _x is stored in twips, so what DS2Fix set reads back rounded).
