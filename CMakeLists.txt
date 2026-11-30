@@ -100,6 +100,7 @@ add_library(DS2Fix SHARED
     src/fixes/levelscaling.cpp
     src/fixes/keycombos.cpp
     src/fixes/keymove.cpp
+    src/fixes/gun.cpp
     src/fixes/sacrifice.cpp
     src/fixes/sacrificescript.cpp
     src/fixes/savebackup.cpp

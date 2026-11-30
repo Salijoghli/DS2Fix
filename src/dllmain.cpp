@@ -21,6 +21,7 @@
 #include "fixes/camera.h"
 #include "fixes/cursor.h"
 #include "fixes/keymove.h"
+#include "fixes/gun.h"
 #include "fixes/cheats.h"
 #include "fixes/foundry.h"
 #include "fixes/inventory.h"
@@ -90,6 +91,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::menuscroll::Install(g_dir);
     fixes::keybinds::Install();
     fixes::keymove::Install();
+    fixes::gun::Install();
     fixes::navbar::Install(g_dir);  // after keybinds: reads its input map
     fixes::lightfade::Install();
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
