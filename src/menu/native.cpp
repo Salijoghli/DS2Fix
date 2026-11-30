@@ -86,6 +86,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
+#include "fixes/loadtimes.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -124,6 +125,7 @@ bool g_confirm = false;       // the game's Quit confirmation is up, asking for 
 void* g_popupRoot = nullptr;  // that confirmation's movie (genericpopup), once seen
 bool g_backFromConfirm = false;  // No / Back in it: highlight the Restart row when the pause menu comes back
 bool g_testRestart = false;   // test mode "restart": Restart row and Yes are preselected
+std::atomic<bool> g_armRestart{false};  // test probes (ArmTestRestart): "restart" for the next pause menu
 bool g_testModSettings = false;  // test mode "modsettings": Mod Settings row preselected (pause and title menu)
 bool g_testQuit = false;         // test mode "quit": Quit Game preselected, No preselected in the game's popups
 bool g_titleTestDone = false;    // the title menu row was preselected once
@@ -243,6 +245,7 @@ bool __fastcall LoadContinueDetour(void* save) {
     bool ok = g_loadHook.call<bool>(save);
     g_saveMgr = save;
     g_loadResult = ok ? 1 : 0;
+    if (ok) fixes::loadtimes::NoteTrigger("checkpoint reload (death or the game's Load Last Save)");
     int slot = -1;
     if (ok) slot = *reinterpret_cast<const int*>(static_cast<const char*>(save) + 0x1E8);
     logger::Info("Save.loadContinueGame (save manager {}): {}", save,
@@ -413,6 +416,7 @@ bool Restart() {
     if (g_loadResult < 0)
         logger::Info("Restart from checkpoint: loadContinueGame's result not seen (hook missing); going on, as the "
                      "game's own script does");
+    fixes::loadtimes::NoteTrigger("Restart from checkpoint");
     g_watch = ReloadWatch{};
     g_watch.first = ReadLoadState();
     g_watch.last = g_watch.first;
@@ -719,6 +723,10 @@ void OnShowDialog(void* root) {
     g_testRestart = false;
     g_testModSettings = false;
     g_testQuit = false;
+    if (g_armRestart.exchange(false)) {
+        g_testRestart = true;
+        logger::Info("Native menu TEST: Restart row and Yes preselected (test probe)");
+    }
     if (!g_testFlag.empty() && GetFileAttributesW(g_testFlag.c_str()) != INVALID_FILE_ATTRIBUTES && !ApplyTestRows())
         return;
     int count = static_cast<int>(g_dlg.texts.size());
@@ -1241,6 +1249,7 @@ void OnDraw(void* root) {
 }  // namespace
 
 void SetPauseShownListener(void (*fn)(void* root, int rows)) { g_shownListener = fn; }
+void ArmTestRestart() { g_armRestart = true; }
 
 void Install(const std::wstring& gameDir) {
     std::wstring flag = gameDir + L"DS2Fix_pausetest";

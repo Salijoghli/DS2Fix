@@ -13,9 +13,18 @@ bool Paused();  // game paused (pause menu, radial menu, ...) as of the last fra
 void SetFreeze(bool on);
 bool Frozen();
 bool Loading(); // loading screen (level load / fast travel) as of the last frame
+// loadtimes, from its tick listener: a load is under way (any loading screen). Such frames are paced at the
+// loading cap even when the map loader isn't running (Restart from checkpoint, death reloads).
+void SetLoadActive(bool on);
 // Frames started since the hook was installed (counted at the start of Game::Tick, before the tick listeners run).
 // For "did X happen this frame / last frame" checks; any thread.
 uint64_t Frame();
-// Called on the game thread at the start of every frame (up to 24 listeners).
+// Called on the game thread at the start of every frame (up to 64 listeners).
 void AddTickListener(void (*fn)());
+// Work for the frame limiter's wait (one callback; loadtimes). Called on the game thread instead of each 1 ms sleep
+// while the limiter waits for the next frame slot, with the QPC time the wait must be over by; returns false to sleep
+// the 1 ms after all. nullptr = none.
+void SetWaitWork(bool (*fn)(int64_t untilQpc));
+// Seconds the limiter has waited for frame slots since startup (wait work included). Any thread.
+double WaitSeconds();
 }

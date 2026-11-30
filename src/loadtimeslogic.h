@@ -1,0 +1,193 @@
+#pragma once
+// Load time measurement helpers with no Windows or game dependencies (unit-tested): the per-load counters, what a
+// load was bound by, the log line, and the probe's averages. Used by src/fixes/loadtimes.cpp and src/loadtest.cpp.
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace loadtimeslogic {
+
+// Running totals since startup (seconds and counts); a load's share is the difference between two snapshots.
+struct Counters {
+    double limiterWait = 0;    // DS2Fix's frame limiter waiting for the next frame slot (streaming in the wait included)
+    double waitStreaming = 0;  // streaming slices DS2Fix ran inside that wait (loading screens only)
+    double slice = 0;          // the game's own streaming slice at the end of each frame
+    double blocking = 0;       // the game's blocking load (frames held until queued packages are in)
+    double mainSleep = 0;      // the game's own Sleep calls on its main thread
+    double workerSleep = 0;    // the game's Sleep calls on its other threads (loader / streaming threads)
+    double ioBusy = 0;         // wall time with at least one file read in flight
+    double ioReadTime = 0;     // the reads' own times added up (overlapping reads count each)
+    uint64_t reads = 0, bytes = 0, opens = 0;
+};
+
+inline Counters operator-(const Counters& a, const Counters& b) {
+    Counters r;
+    r.limiterWait = a.limiterWait - b.limiterWait;
+    r.waitStreaming = a.waitStreaming - b.waitStreaming;
+    r.slice = a.slice - b.slice;
+    r.blocking = a.blocking - b.blocking;
+    r.mainSleep = a.mainSleep - b.mainSleep;
+    r.workerSleep = a.workerSleep - b.workerSleep;
+    r.ioBusy = a.ioBusy - b.ioBusy;
+    r.ioReadTime = a.ioReadTime - b.ioReadTime;
+    r.reads = a.reads - b.reads;
+    r.bytes = a.bytes - b.bytes;
+    r.opens = a.opens - b.opens;
+    return r;
+}
+
+struct FileShare {
+    std::string name;
+    uint64_t bytes = 0;
+};
+
+// One finished load. Times are seconds from the load's start; < 0 = never seen.
+struct Record {
+    std::string kind;          // "startup", "Restart from checkpoint", "level load (fast travel / area change)", ...
+    std::string variant;       // probe only: which speed-ups were on ("" in normal play)
+    double wall = 0;           // start to end
+    uint64_t frames = 0;
+    double maxFrameMs = 0;
+    Counters d;
+    double mapLoadFrom = -1, mapLoadTo = -1;  // the map loader's request (frame limiter "loading")
+    double screenFrom = -1, screenTo = -1;    // a loading screen window in front
+    double queueBusyTo = -1;                  // the streaming queue last had pending packages
+    bool cutOff = false;                      // ended by the time limit, not by the game
+    std::vector<FileShare> files;             // most read files, largest first
+};
+
+// The main thread's idle time: frame limiter waits (minus the streaming done in them) and the game's own Sleeps.
+inline double MainIdle(const Record& r) {
+    double idle = (r.d.limiterWait - r.d.waitStreaming) + r.d.mainSleep;
+    return std::clamp(idle, 0.0, r.wall);
+}
+
+inline int Percent(double part, double whole) {
+    if (whole <= 0) return 0;
+    return static_cast<int>(std::clamp(part / whole, 0.0, 1.0) * 100.0 + 0.5);
+}
+
+// What held the load up, from where the main thread's time went and how busy the disk was.
+//   CPU-bound     the main thread worked at least 80% of the time (loading work, not waiting)
+//   I/O-bound     reads were in flight at least 60% of the time and the main thread was idle at least 25%
+//   frame-paced   the main thread was idle at least 30% in the frame limiter / Sleep while the disk was mostly idle:
+//                 the loader threads wait for the main thread's once-per-frame streaming step
+//   mixed         none of these
+inline std::string Bound(const Record& r) {
+    if (r.wall <= 0) return "too short to tell";
+    double idle = MainIdle(r);
+    int busy = Percent(r.wall - idle, r.wall), disk = Percent(r.d.ioBusy, r.wall), idleP = Percent(idle, r.wall);
+    char b[160];
+    if (busy >= 80)
+        std::snprintf(b, sizeof b, "CPU-bound (main thread busy %d%%, disk busy %d%%)", busy, disk);
+    else if (disk >= 60 && idleP >= 25)
+        std::snprintf(b, sizeof b, "I/O-bound (disk busy %d%%, main thread idle %d%%)", disk, idleP);
+    else if (idleP >= 30)
+        std::snprintf(b, sizeof b, "frame-paced (main thread idle %d%% waiting for the next frame, disk busy %d%%)",
+                      idleP, disk);
+    else
+        std::snprintf(b, sizeof b, "mixed (main thread busy %d%%, disk busy %d%%)", busy, disk);
+    return b;
+}
+
+inline std::string Secs(double s) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.2f s", s);
+    return b;
+}
+
+inline std::string Megabytes(uint64_t bytes) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
+    return b;
+}
+
+inline std::string Span(double from, double to) {
+    if (from < 0) return "-";
+    char b[48];
+    std::snprintf(b, sizeof b, "%.2f-%.2f s", from, to < from ? from : to);
+    return b;
+}
+
+// The main log line for a load (without the "LoadTimes: " prefix).
+inline std::string Format(const Record& r) {
+    std::string s = r.kind;
+    if (!r.variant.empty()) s += " [" + r.variant + "]";
+    char b[512];
+    std::snprintf(b, sizeof b, " %s%s, %llu frames (longest %.0f ms)", Secs(r.wall).c_str(),
+                  r.cutOff ? " (cut off)" : "", static_cast<unsigned long long>(r.frames), r.maxFrameMs);
+    s += b;
+    std::snprintf(b, sizeof b,
+                  " | main thread: streaming %s (in the frame limiter's wait %s), blocking load %s, game Sleep %s, "
+                  "frame limiter waited %s",
+                  Secs(r.d.slice + r.d.waitStreaming).c_str(), Secs(r.d.waitStreaming).c_str(),
+                  Secs(r.d.blocking).c_str(), Secs(r.d.mainSleep).c_str(), Secs(r.d.limiterWait).c_str());
+    s += b;
+    double avgRead = r.d.reads ? r.d.ioReadTime * 1000.0 / static_cast<double>(r.d.reads) : 0.0;
+    std::snprintf(b, sizeof b, " | disk: %llu reads, %s, busy %s (avg read %.1f ms), %llu files opened",
+                  static_cast<unsigned long long>(r.d.reads), Megabytes(r.d.bytes).c_str(),
+                  Secs(std::min(r.d.ioBusy, r.wall)).c_str(), avgRead, static_cast<unsigned long long>(r.d.opens));
+    s += b;
+    std::snprintf(b, sizeof b, " | loader threads Sleep %s", Secs(r.d.workerSleep).c_str());
+    s += b;
+    std::string phases = " | phases: map loader " + Span(r.mapLoadFrom, r.mapLoadTo) + ", loading screen " +
+                         Span(r.screenFrom, r.screenTo);
+    if (r.queueBusyTo >= 0) {
+        std::snprintf(b, sizeof b, ", streaming queue empty from %.2f s", r.queueBusyTo);
+        phases += b;
+    }
+    s += phases;
+    s += " | " + Bound(r);
+    return s;
+}
+
+// "media.upak 120.4 MB, maps.upak 30.2 MB" for the most read files (up to `top`).
+inline std::string FormatFiles(const std::vector<FileShare>& files, size_t top = 4) {
+    std::string s;
+    for (size_t i = 0; i < files.size() && i < top; ++i) {
+        if (!s.empty()) s += ", ";
+        s += files[i].name + " " + Megabytes(files[i].bytes);
+    }
+    return s;
+}
+
+// The files with the most bytes, largest first, zero entries dropped.
+inline std::vector<FileShare> TopFiles(std::vector<FileShare> files, size_t top) {
+    files.erase(std::remove_if(files.begin(), files.end(), [](const FileShare& f) { return f.bytes == 0; }),
+                files.end());
+    std::stable_sort(files.begin(), files.end(), [](const FileShare& a, const FileShare& b) { return a.bytes > b.bytes; });
+    if (files.size() > top) files.resize(top);
+    return files;
+}
+
+inline double Average(const std::vector<double>& v) {
+    if (v.empty()) return 0;
+    double sum = 0;
+    for (double x : v) sum += x;
+    return sum / static_cast<double>(v.size());
+}
+
+// Change from `base` to `x` in percent (negative = faster); 0 when there is no base.
+inline int Change(double base, double x) {
+    if (base <= 0) return 0;
+    double c = (x - base) / base * 100.0;
+    return static_cast<int>(c < 0 ? c - 0.5 : c + 0.5);
+}
+
+// The file name part of a path ("C:\\g\\media\\maps.upak" -> "maps.upak").
+inline std::string BaseName(const std::string& path) {
+    size_t at = path.find_last_of("\\/");
+    return at == std::string::npos ? path : path.substr(at + 1);
+}
+
+// A window name that is one of the game's loading screens (ui_core/loadingscreen, ui_core/loadingscreenmainmenu,
+// ui_core/loadingscreen_white, ui_core/loadingscreen_loadgame, ui_dlc/dlc_loadingscreen).
+inline bool IsLoadingScreen(const std::string& window) { return window.find("loadingscreen") != std::string::npos; }
+// The title screens: the start screen ("press any key", ui_shell/startmenu*) and the main menu (ui_shell/mainmenu).
+inline bool IsTitleScreen(const std::string& window) {
+    return window.rfind("ui_shell/startmenu", 0) == 0 || window.rfind("ui_shell/mainmenu", 0) == 0;
+}
+
+}  // namespace loadtimeslogic
