@@ -82,6 +82,12 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   the monitor's is scaled to fill the screen with its shape kept (black bars if needed), and the mouse follows.
 - Changing the resolution in Options → Video applies right away, no restart.
 
+**Fullscreen and VSync changed live** - Not verified yet
+- Fullscreen and VSync in Options → Video apply right away, no restart (no "restart required" note). With
+  `[Borderless] Enabled` (default) Fullscreen picks the window: on, the borderless window covering the screen; off, a
+  normal framed window at the Video Resolution, centred. With Borderless off it switches between the game's
+  exclusive fullscreen and a window.
+
 **Keep running in the background** - Verified (automated test)
 - The game keeps running when you Alt-Tab to another window (minimized it still nearly pauses, as before).
   While another window is active no key, click or controller input reaches the game, and the Windows key works.
@@ -223,6 +229,10 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 **Game starts at the wrong resolution** - Verified (automated test)
 - The game read its saved Video Resolution only after creating its window, so it always started at the desktop
   size. It now starts at the resolution you chose.
+
+**V-sync and Fullscreen options ignored at startup** - Not verified yet
+- Like the resolution, the game read its saved Fullscreen and VSync options only after creating its device: it
+  always started with V-sync off (and fullscreen), whatever the options said. It now starts with your options.
 
 **Shadows popping at wide FOV** - Verified (automated test)
 - With a wider field of view, distant shadows appeared and disappeared as the camera turned (black patches).

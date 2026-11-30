@@ -11,7 +11,10 @@
 // So DS2Fix reads the file itself (in DllMain, from Steam's folder for this app and the signed-in account, else
 // Documents\My Games\Darksiders2) and, at 0x1400A324F, puts its width / height into the options object before the
 // game copies them. The game then creates its window and device at that size and its options object, options screen
-// and save all agree. The code hook must be in place before the game gets there (~0.2 s after DllMain, before
+// and save all agree. The same goes for Fullscreen (+0x48, read right after) and VSync (+0x49, handed to the
+// renderer before the device is created): their defaults are fullscreen on, VSync off, and the file's values only
+// reached the game's objects afterwards (VSync without a device reset, so the game ran without V-sync whatever the
+// option said until the next reset), so DS2Fix puts the file's values in too. The code hook must be in place before the game gets there (~0.2 s after DllMain, before
 // InitHooks is done), so it is installed from the game's own SteamAPI_Init call (import hook), which comes earlier in
 // the same startup function, on the game's main thread.
 //
@@ -31,7 +34,8 @@
 // step: each arrow press would reset the device (a short black frame). Not at Esc either: the game's other options
 // (gamma, volumes, ...) take effect as you change them, with no confirm step, so this one does too. When the reset
 // is done, the options movie's g_CurrentResolution is set to the slider's index and its own UpdateApplyDisplayChanges
-// hides the note (it still shows for Fullscreen / VSync, which need a restart). Esc saves the size as before.
+// hides the note. Fullscreen and VSync apply live too (displaymode.cpp); the note shows only while a change that
+// cannot apply live is pending (a fault turned live changes of that option off). Esc saves the size as before.
 // The game's own path had never been used (run 11 crashed in it): after the size change the UI manager re-inits
 // every UI control (0x140C8F4C4 -> vtable +0x308, 0x140C9BC5C), and a Scaleform control's re-init (0x140A05A44)
 // takes its movie through a getter that loads movies never loaded (every menu's SWF) and dereferences it without a
@@ -59,6 +63,7 @@
 #include <safetyhook.hpp>
 
 #include "d3d9hook.h"
+#include "fixes/displaymode.h"
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/resolution_file.h"
@@ -80,6 +85,8 @@ int g_wantW = 0, g_wantH = 0;  // 0 = nothing to apply
 std::wstring g_source;
 bool g_testOverride = false;   // g_want is the restest res= size, not the options file's
 int g_fileW = 0, g_fileH = 0;  // the options file's size (0 = not read)
+int g_fileFs = -1, g_fileVs = -1;  // the options file's Fullscreen / VSync (-1 = not read)
+int g_gameFs = -1, g_gameVs = -1;  // what the game had at startup (its defaults)
 int g_gameW = 0, g_gameH = 0;  // what the game had at startup
 bool g_applied = false;
 std::atomic<uint8_t*> g_options{nullptr};  // the options object (startup hook, options writer)
@@ -108,11 +115,12 @@ int g_sentW = 0, g_sentH = 0;  // handed to the app, waiting for the device rese
 double g_sentAt = 0;
 std::atomic<int> g_requests{0}, g_resets{0};
 std::atomic<int> g_lastW{0}, g_lastH{0};
-// The options movie (from its setDisplayResolution call) and the slider index it asked for. Game thread.
+// The options movie (from its ExternalInterface calls) and the slider index it asked for. Game thread.
 void* g_uiRoot = nullptr;
 int g_uiIndex = -1;
-bool g_uiPending = false;  // a size is pending: hide the restart note if only the resolution differs
+bool g_uiDirty = false;    // the note is checked on the next draw
 bool g_uiApplied = false;  // the size was applied: the movie's g_CurrentResolution becomes the slider's index
+int g_uiFsSeen = 0, g_uiVsSeen = 0;  // displaymode's applied counters the movie was told about
 
 std::string Narrow(const std::wstring& w) {
     std::string s;
@@ -209,12 +217,16 @@ bool SwapSize(uint8_t* options, bool& fullscreen) {
         int* wh = reinterpret_cast<int*>(options + 0x40);
         g_gameW = wh[0];
         g_gameH = wh[1];
-        fullscreen = options[0x48] != 0;
+        g_gameFs = options[0x48] != 0;
+        g_gameVs = options[0x49] != 0;
         if (g_wantW > 0 && (wh[0] != g_wantW || wh[1] != g_wantH)) {
             wh[0] = g_wantW;
             wh[1] = g_wantH;
             g_applied = true;
         }
+        if (g_fileFs >= 0) options[0x48] = static_cast<uint8_t>(g_fileFs);
+        if (g_fileVs >= 0) options[0x49] = static_cast<uint8_t>(g_fileVs);
+        fullscreen = options[0x48] != 0;
         g_options = options;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -231,7 +243,12 @@ void OnStartupSize(SafetyHookContext& ctx) {
         logger::Write("Resolution: options object unreadable at startup, unchanged");
         return;
     }
-    logger::Info("Resolution: the game starts at {}x{} (fullscreen option {}){}", g_gameW, g_gameH, fullscreen ? 1 : 0,
+    logger::Info("Resolution: the game starts with Fullscreen {}, VSync {}{}", fullscreen ? 1 : 0,
+                 g_fileVs >= 0 ? g_fileVs : g_gameVs,
+                 g_fileFs >= 0 ? std::format(" (from the options file; its defaults: Fullscreen {}, VSync {})", g_gameFs,
+                                             g_gameVs)
+                               : std::string(" (its defaults: no options file read)"));
+    logger::Info("Resolution: the game starts at {}x{}{}", g_gameW, g_gameH,
                  g_applied ? std::format(" -> {}x{} from {}", g_wantW, g_wantH, Narrow(g_source))
                  : g_wantW > 0 ? std::format(", already the size from {}", Narrow(g_source))
                                : std::string(" (no options file read: unchanged)"));
@@ -280,16 +297,52 @@ bool WriteSize(uint8_t* options, int w, int h) {
     }
 }
 
+// Swaps a toggle (+0x48 Fullscreen, +0x49 VSync) for `keep`; the old value in `was` (-1 if nothing was swapped).
+bool SwapToggle(uint8_t* options, int offset, int keep, int& was) {
+    was = -1;
+    if (keep < 0) return false;
+    __try {
+        int v = options[offset] != 0 ? 1 : 0;
+        if (v == keep) return false;
+        options[offset] = static_cast<uint8_t>(keep);
+        was = v;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void PutToggle(uint8_t* options, int offset, int v) {
+    if (v < 0) return;
+    __try {
+        options[offset] = static_cast<uint8_t>(v);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
 uintptr_t __fastcall OptionsWriteDetour(uint8_t* options, void* stream) {
     int keepW = g_keepW.load(), keepH = g_keepH.load(), w = 0, h = 0;
     bool swap = options && stream && keepW > 0 && ReadSize(options, w, h) && (w != keepW || h != keepH) &&
                 WriteSize(options, keepW, keepH);
+    int keepFs = -1, keepVs = -1, fs = -1, vs = -1;
+    fixes::displaymode::KeptToggles(keepFs, keepVs);
+    if (options && stream) {
+        SwapToggle(options, 0x48, keepFs, fs);
+        SwapToggle(options, 0x49, keepVs, vs);
+    }
     if (options) g_options = options;
     auto r = g_writeHook.call<uintptr_t>(options, stream);
     if (swap) {
         WriteSize(options, w, h);
         logger::Info("Resolution: options saved with {}x{} (the size the file had; running at the test size {}x{})",
                      keepW, keepH, w, h);
+    }
+    if (fs >= 0 || vs >= 0) {
+        PutToggle(options, 0x48, fs);
+        PutToggle(options, 0x49, vs);
+        logger::Info("Resolution: options saved with{}{} (what the file had; the probe's value is in effect)",
+                     fs >= 0 ? std::format(" Fullscreen {}", keepFs) : std::string(),
+                     vs >= 0 ? std::format(" VSync {}", keepVs) : std::string());
     }
     return r;
 }
@@ -335,43 +388,93 @@ void __fastcall SetDisplayResolutionDetour(void* self, int w, int h) {
     g_requests.fetch_add(1);
 }
 
-// The options movie's setDisplayResolution call (game thread): remember the movie and the slider index.
+// The options movie's Video calls (game thread): remember the movie (and the slider index for a resolution); the
+// note is checked on its next draw.
 bool OnExternal(void* root, const char* method, gfx::Value* args, unsigned n) {
-    if (!root || !method || std::strcmp(method, "A") != 0 || n < 4) return false;
+    if (!root || !method || std::strcmp(method, "A") != 0 || n < 2) return false;
     const char* target = args[0].Str();
     const char* fn = args[1].Str();
-    if (!target || !fn || std::strcmp(target, "parent") != 0 || std::strcmp(fn, "setDisplayResolution") != 0) return false;
-    double index = -1;
+    if (!target || !fn || std::strcmp(target, "parent") != 0) return false;
+    if (std::strcmp(fn, "setDisplayResolution") == 0 && n >= 4) {
+        double index = -1;
+        g_uiIndex = gfx::GetNumber(root, "_root.g_OptionLookup.resolution.sliderValue", index) ? static_cast<int>(index) : -1;
+        g_uiApplied = false;
+    } else if (std::strcmp(fn, "setOption") == 0) {
+        const char* name = n >= 3 ? args[2].Str() : nullptr;
+        if (!name || std::strcmp(name, "vsync") != 0) return false;
+    } else if (std::strcmp(fn, "setDisplayFullscreen") != 0 && std::strcmp(fn, "queryGraphicsSettings") != 0) {
+        return false;
+    }
     g_uiRoot = root;
-    g_uiIndex = gfx::GetNumber(root, "_root.g_OptionLookup.resolution.sliderValue", index) ? static_cast<int>(index) : -1;
-    g_uiPending = !g_liveOff.load();
-    g_uiApplied = false;
-    return false;  // the game stores it as usual (and the hook above takes it from there)
+    g_uiDirty = true;
+    return false;  // the game handles it as usual (and the hooks take it from there)
+}
+
+bool Toggle(void* root, const char* path, bool& v) {
+    double d = 0;
+    if (!gfx::GetNumber(root, path, d)) return false;
+    v = d != 0;
+    return true;
+}
+
+// The note: shown only while a pending change cannot apply live (the movie shows it when anything differs).
+void CheckNote(void* root) {
+    auto dm = fixes::displaymode::GetState();
+    double slider = 0, cur = 0;
+    bool fs = false, curFs = false, vs = false, curVs = false;
+    bool resDiff = gfx::GetNumber(root, "_root.g_OptionLookup.resolution.sliderValue", slider) &&
+                   gfx::GetNumber(root, "_root.g_CurrentResolution", cur) && static_cast<int>(slider) != static_cast<int>(cur);
+    bool fsDiff = Toggle(root, "_root.g_OptionLookup.fullscreen.toggled", fs) &&
+                  Toggle(root, "_root.g_CurrentFullscreen", curFs) && fs != curFs;
+    bool vsDiff = Toggle(root, "_root.g_OptionLookup.vsync.toggled", vs) && Toggle(root, "_root.g_CurrentVSync", curVs) &&
+                  vs != curVs;
+    bool restart = (resDiff && (g_liveOff.load() || !g_setResAddr)) || (fsDiff && !dm.fullscreenLive) ||
+                   (vsDiff && !dm.vsyncLive);
+    gfx::SetBool(root, "_root.m_PageMC.m_OptionPane4.m_VideoRestartText._visible", restart);
 }
 
 // Draw listener: the options movie while it is up (game thread).
 void OnDraw(void* root) {
     if (!root || root != g_uiRoot || GetCurrentThreadId() != g_gameThread.load()) return;
+    bool told = false;
     if (g_uiApplied) {
-        g_uiApplied = g_uiPending = false;
+        g_uiApplied = false;
         double slider = -1;
-        if (g_uiIndex < 0 || !gfx::GetNumber(root, "_root.g_OptionLookup.resolution.sliderValue", slider) ||
-            static_cast<int>(slider) != g_uiIndex)
-            return;  // moved on meanwhile: a new size is coming
-        bool set = gfx::SetNumber(root, "_root.g_CurrentResolution", g_uiIndex);
-        gfx::Call(root, "_root.UpdateApplyDisplayChanges");
-        logger::Info("Resolution: options screen told the resolution is current (index {}){}", g_uiIndex,
-                     set ? "" : " - FAILED to set g_CurrentResolution");
-        return;
+        if (g_uiIndex >= 0 && gfx::GetNumber(root, "_root.g_OptionLookup.resolution.sliderValue", slider) &&
+            static_cast<int>(slider) == g_uiIndex) {  // else moved on meanwhile: a new size is coming
+            bool set = gfx::SetNumber(root, "_root.g_CurrentResolution", g_uiIndex);
+            told = true;
+            logger::Info("Resolution: options screen told the resolution is current (index {}){}", g_uiIndex,
+                         set ? "" : " - FAILED to set g_CurrentResolution");
+        }
     }
-    if (g_uiPending) {  // until the reset: no "restart" note when only the resolution differs
-        g_uiPending = false;
-        double fs = 0, curFs = 0, vs = 0, curVs = 0;
-        if (gfx::GetNumber(root, "_root.g_OptionLookup.fullscreen.toggled", fs) &&
-            gfx::GetNumber(root, "_root.g_CurrentFullscreen", curFs) &&
-            gfx::GetNumber(root, "_root.g_OptionLookup.vsync.toggled", vs) &&
-            gfx::GetNumber(root, "_root.g_CurrentVSync", curVs) && (fs != 0) == (curFs != 0) && (vs != 0) == (curVs != 0))
-            gfx::SetBool(root, "_root.m_PageMC.m_OptionPane4.m_VideoRestartText._visible", false);
+    auto dm = fixes::displaymode::GetState();
+    bool v = false;
+    if (dm.fullscreenApplied != g_uiFsSeen) {
+        g_uiFsSeen = dm.fullscreenApplied;
+        if (dm.fullscreen >= 0 && Toggle(root, "_root.g_OptionLookup.fullscreen.toggled", v) && v == (dm.fullscreen == 1)) {
+            gfx::SetBool(root, "_root.g_CurrentFullscreen", v);
+            told = true;
+            logger::Info("Resolution: options screen told Fullscreen {} is current", v ? "on" : "off");
+        }
+        g_uiDirty = true;
+    }
+    if (dm.vsyncApplied != g_uiVsSeen) {
+        g_uiVsSeen = dm.vsyncApplied;
+        if (dm.vsync >= 0 && Toggle(root, "_root.g_OptionLookup.vsync.toggled", v) && v == (dm.vsync == 1)) {
+            gfx::SetBool(root, "_root.g_CurrentVSync", v);
+            told = true;
+            logger::Info("Resolution: options screen told VSync {} is current", v ? "on" : "off");
+        }
+        g_uiDirty = true;
+    }
+    if (told) {
+        gfx::Call(root, "_root.UpdateApplyDisplayChanges");
+        g_uiDirty = true;
+    }
+    if (g_uiDirty) {
+        g_uiDirty = false;
+        CheckNote(root);
     }
 }
 
@@ -525,9 +628,11 @@ void InstallEarly(const std::wstring& gameDir) {
         if (r.ok) {
             g_fileW = g_wantW = r.width;
             g_fileH = g_wantH = r.height;
+            g_fileFs = r.fullscreen ? 1 : 0;
+            g_fileVs = r.vsync ? 1 : 0;
             g_source = L"the options file " + path;
-            logger::Info("Resolution: options file {}: {}x{}, fullscreen {} (version {})", Narrow(path), r.width, r.height,
-                         r.fullscreen ? 1 : 0, r.version);
+            logger::Info("Resolution: options file {}: {}x{}, fullscreen {}, vsync {} (version {})", Narrow(path), r.width,
+                         r.height, r.fullscreen ? 1 : 0, r.vsync ? 1 : 0, r.version);
         } else {
             logger::Info("Resolution: options file {} not understood ({} bytes), the game starts at its own size",
                          Narrow(path), data.size());
@@ -557,6 +662,8 @@ void Install() {
     InstallHook();  // no-op if SteamAPI_Init did it; else as early as we can (maybe too late)
     InstallLive();
 }
+
+void* OptionsObject() { return g_options.load(); }
 
 bool StartupInfo(int& gameW, int& gameH, int& wantW, int& wantH, bool& applied) {
     gameW = g_gameW, gameH = g_gameH, wantW = g_wantW, wantH = g_wantH, applied = g_applied;

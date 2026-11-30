@@ -24,6 +24,18 @@ void SetPresentParamsFilter(void (*fn)(_D3DPRESENT_PARAMETERS_* pp, HWND__* wind
 void SetPresentDest(bool (*fn)(tagRECT* dest));
 // The back buffer size of the last successful CreateDevice / Reset (false before the device exists).
 bool BackBufferSize(unsigned& w, unsigned& h);
+// The present parameters in effect (as passed to the last successful CreateDevice / Reset, after DS2Fix's changes)
+// and counters. For the live VSync / Fullscreen changes (fixes/displaymode.cpp) and the resolution probe.
+struct PresentState {
+    bool valid = false;           // a device exists
+    unsigned interval = 0;        // PresentationInterval (D3DPRESENT_INTERVAL_*)
+    unsigned swapEffect = 0;      // D3DSWAPEFFECT_*
+    unsigned backBufferCount = 0;
+    bool windowed = false;        // Windowed (false = exclusive fullscreen)
+    int resetsOk = 0, resetsFailed = 0;
+    unsigned long long presents = 0;  // Present calls so far
+};
+PresentState GetPresentState();
 
 // Callbacks (set by the overlay).
 struct Callbacks {

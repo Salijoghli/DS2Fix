@@ -4,6 +4,8 @@ struct HWND__;
 namespace fixes::borderless {
 // Must run before the game creates its window or its DXGI factory, i.e. from DllMain.
 void Install();
+// [Borderless] Enabled (the hooks are in place).
+bool Enabled();
 // The game's main window if borderless is on and the window was created (else null). For the graphics self-test.
 HWND__* Window();
 // The client size the game sees (its back buffer size; the real client size when they are the same). False if
@@ -13,6 +15,7 @@ bool GameClientSize(int& w, int& h);
 // For the resolution probe (restest).
 struct Status {
     HWND__* window = nullptr;
+    bool framed = false;                         // framed window (the game's Fullscreen option off), else full-screen
     int askW = 0, askH = 0;                      // client size the game asked for (its resolution option)
     int winX = 0, winY = 0, winW = 0, winH = 0;  // window rectangle (screen)
     int clientW = 0, clientH = 0;                // real client size

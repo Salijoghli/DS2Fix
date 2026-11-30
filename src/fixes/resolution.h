@@ -12,6 +12,9 @@ std::wstring OptionsFile(const std::wstring& gameDir);
 // InitHooks: installs the startup hook if SteamAPI_Init didn't (too late for this start then; logged), and the live
 // change hooks (setDisplayResolution, the options file writer).
 void Install();
+// The game's options object (+0x40 width, +0x44 height, +0x48 Fullscreen, +0x49 VSync), once the startup hook or
+// the options writer saw it; else null.
+void* OptionsObject();
 // For the resolution probe: the size the game had at startup, the size wanted (options file / test override, 0 if
 // none) and whether it was changed. False before the game's startup got there.
 bool StartupInfo(int& gameW, int& gameH, int& wantW, int& wantH, bool& applied);

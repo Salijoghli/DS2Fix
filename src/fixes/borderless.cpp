@@ -6,9 +6,15 @@
 // SetWindowLongPtrW / SetWindowPos.
 //
 // We hook those imports:
-//   - the main window always gets a popup style (no frame), covers its whole monitor and is never topmost
 //   - the shared D3D9 hooks (d3d9hook.cpp) force Windowed = TRUE in CreateDevice and Reset, so the device
 //     never takes exclusive fullscreen
+//   - the game's Fullscreen option (Options > Video) picks the window: on, a popup window (no frame) covering its
+//     whole monitor; off, a normal framed window whose client area is the Video Resolution, centred in the monitor's
+//     work area (at most the work area: a larger resolution is fitted into it, as below). The game's window style
+//     says which (GameWantsFrame: it sets 0x90000000 for fullscreen, 0x10CA0000 for windowed, at CreateWindowExA and
+//     at every mode change, 0x14074B3C4). The option changes live (fixes/displaymode.cpp): the game sets the new
+//     style, then resets the device, then sizes the window; DS2Fix places the window as soon as the style changes, so
+//     the Reset already sees the new client area. Never topmost either way.
 //
 // The game's resolution option (Options > Video > Video Resolution) becomes the back buffer size:
 //   - At startup the game creates its window at the option's size (0x14074ADC4: AdjustWindowRect of the option, then
@@ -64,6 +70,8 @@ SetCursorPos_t g_SetCursorPos;
 
 HWND g_window = nullptr;
 DWORD g_gameStyle = 0;                   // the style the game wants for its window (before ours)
+DWORD g_gameEx = 0;                      // the extended style the game wants
+std::atomic<bool> g_framed{false};       // the window is the framed (windowed) one, not the full-screen popup
 std::atomic<int> g_askW{0}, g_askH{0};  // client size the game asked for its window (its resolution option)
 // Set by the present parameters filter (render thread, at CreateDevice / Reset).
 std::atomic<bool> g_fitted{false};  // Present gets a destination rectangle (COPY swap effect)
@@ -81,6 +89,19 @@ RECT MonitorRect(HWND hwnd, POINT fallback) {
     MONITORINFO mi{sizeof(mi)};
     GetMonitorInfoW(mon, &mi);
     return mi.rcMonitor;
+}
+
+RECT WorkRect(HWND hwnd, POINT fallback) {
+    HMONITOR mon = hwnd ? MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY)
+                        : MonitorFromPoint(fallback, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi{sizeof(mi)};
+    GetMonitorInfoW(mon, &mi);
+    return mi.rcWork;
+}
+
+DWORD WindowStyle(DWORD gameStyle) { return GameWantsFrame(gameStyle) ? gameStyle : BorderlessStyle(gameStyle); }
+DWORD WindowExStyle(DWORD gameStyle, DWORD gameEx) {
+    return GameWantsFrame(gameStyle) ? gameEx & ~static_cast<DWORD>(WS_EX_TOPMOST) : BorderlessExStyle(gameEx);
 }
 
 // Client size of a window of style `style` and outer size w x h, as the game sizes it (AdjustWindowRect, no menu).
@@ -135,6 +156,42 @@ bool CurrentMap(Map& m) {
     return true;
 }
 
+// The window rectangle (screen) for the game's mode: the monitor for fullscreen; for windowed a framed window whose
+// client area is the game's size (back buffer; before the device: the size it asked for), centred in the work area.
+// `outerW/H` > 0: the framed window's outer size as the game gave it (CreateWindowExA), used before any size is known.
+Placement TargetRect(HWND hwnd, POINT fallback, int outerW = 0, int outerH = 0) {
+    if (!GameWantsFrame(g_gameStyle)) {
+        RECT r = MonitorRect(hwnd, fallback);
+        return {r.left, r.top, r.right - r.left, r.bottom - r.top};
+    }
+    int cw = 0, ch = 0, w = outerW, h = outerH;
+    if (GameSize(cw, ch)) {
+        RECT a{0, 0, cw, ch};
+        AdjustWindowRectEx(&a, WindowStyle(g_gameStyle), FALSE, WindowExStyle(g_gameStyle, g_gameEx));
+        w = a.right - a.left;
+        h = a.bottom - a.top;
+    }
+    RECT wa = WorkRect(hwnd, fallback);
+    if (w <= 0 || h <= 0) w = wa.right - wa.left, h = wa.bottom - wa.top;
+    return CentredIn(wa.left, wa.top, wa.right, wa.bottom, w, h);
+}
+
+void NoteMode(const Placement& p) {
+    bool framed = GameWantsFrame(g_gameStyle);
+    if (g_framed.exchange(framed) != framed || !g_window)
+        logger::Info("Borderless: {} at {},{} {}x{} (the game's Fullscreen option is {})",
+                     framed ? "framed window" : "full-screen window", p.x, p.y, p.w, p.h, framed ? "off" : "on");
+}
+
+// After the game changed its window style: the window gets the place for the new mode now, before the game's device
+// Reset (which sizes the back buffer fit from the client area) and its SetWindowPos.
+void PlaceAfterStyleChange() {
+    if (!g_window || g_framed.load() == GameWantsFrame(g_gameStyle)) return;
+    Placement p = TargetRect(g_window, {});
+    NoteMode(p);
+    g_SetWindowPos(g_window, HWND_NOTOPMOST, p.x, p.y, p.w, p.h, SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
 POINT ClientOrigin() {
     POINT o{0, 0};
     ClientToScreen(g_window, &o);
@@ -146,24 +203,25 @@ POINT ClientOrigin() {
 HWND WINAPI HookCreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR title, DWORD style, int x, int y, int w, int h, HWND parent,
                                 HMENU menu, HINSTANCE inst, LPVOID param) {
     bool isMain = !g_window && !parent && !(style & WS_CHILD);
+    Placement p;
     if (isMain) {
         int cw = 0, ch = 0;
         ClientOf(style, w, h, cw, ch);
         g_gameStyle = style;
-        logger::Info("Borderless: the game creates its window at {}x{} (style {:#x}: client {}x{})", w, h, style, cw, ch);
+        g_gameEx = ex;
+        logger::Info("Borderless: the game creates its window at {}x{} (style {:#x}: client {}x{}; {})", w, h, style, cw,
+                     ch, GameWantsFrame(style) ? "windowed" : "fullscreen");
         NoteAsked(cw, ch, "its window");
-        RECT r = MonitorRect(nullptr, {x == CW_USEDEFAULT ? 0 : x, y == CW_USEDEFAULT ? 0 : y});
-        style = BorderlessStyle(style);
-        ex = BorderlessExStyle(ex);
-        x = r.left;
-        y = r.top;
-        w = r.right - r.left;
-        h = r.bottom - r.top;
+        p = TargetRect(nullptr, {x == CW_USEDEFAULT ? 0 : x, y == CW_USEDEFAULT ? 0 : y}, w, h);
+        style = WindowStyle(g_gameStyle);
+        ex = WindowExStyle(g_gameStyle, g_gameEx);
+        x = p.x, y = p.y, w = p.w, h = p.h;
     }
     HWND hwnd = g_CreateWindowExA(ex, cls, title, style, x, y, w, h, parent, menu, inst, param);
     if (isMain && hwnd) {
+        NoteMode(p);
         g_window = hwnd;
-        logger::Info("Borderless: game window {:#x} created at {}x{}", reinterpret_cast<uintptr_t>(hwnd), w, h);
+        logger::Info("Borderless: game window {:#x} created at {},{} {}x{}", reinterpret_cast<uintptr_t>(hwnd), x, y, w, h);
     }
     return hwnd;
 }
@@ -172,18 +230,25 @@ LONG_PTR FilterStyle(HWND hwnd, int index, LONG_PTR value) {
     if (hwnd != g_window) return value;
     if (index == GWL_STYLE) {
         g_gameStyle = static_cast<DWORD>(value);
-        return BorderlessStyle(static_cast<DWORD>(value));
+        return WindowStyle(g_gameStyle);
     }
-    if (index == GWL_EXSTYLE) return BorderlessExStyle(static_cast<DWORD>(value));
+    if (index == GWL_EXSTYLE) {
+        g_gameEx = static_cast<DWORD>(value);
+        return WindowExStyle(g_gameStyle, g_gameEx);
+    }
     return value;
 }
 
 LONG WINAPI HookSetWindowLongA(HWND hwnd, int index, LONG value) {
-    return g_SetWindowLongA(hwnd, index, static_cast<LONG>(FilterStyle(hwnd, index, value)));
+    LONG r = g_SetWindowLongA(hwnd, index, static_cast<LONG>(FilterStyle(hwnd, index, value)));
+    if (hwnd == g_window && index == GWL_STYLE) PlaceAfterStyleChange();
+    return r;
 }
 
 LONG_PTR WINAPI HookSetWindowLongPtrW(HWND hwnd, int index, LONG_PTR value) {
-    return g_SetWindowLongPtrW(hwnd, index, FilterStyle(hwnd, index, value));
+    LONG_PTR r = g_SetWindowLongPtrW(hwnd, index, FilterStyle(hwnd, index, value));
+    if (hwnd == g_window && index == GWL_STYLE) PlaceAfterStyleChange();
+    return r;
 }
 
 BOOL WINAPI HookSetWindowPos(HWND hwnd, HWND after, int x, int y, int cx, int cy, UINT flags) {
@@ -195,11 +260,9 @@ BOOL WINAPI HookSetWindowPos(HWND hwnd, HWND after, int x, int y, int cx, int cy
             NoteAsked(cw, ch, "window resized");
         }
         if (!(flags & SWP_NOMOVE) || !(flags & SWP_NOSIZE)) {
-            RECT r = MonitorRect(hwnd, {});
-            x = r.left;
-            y = r.top;
-            cx = r.right - r.left;
-            cy = r.bottom - r.top;
+            Placement p = TargetRect(hwnd, {});
+            NoteMode(p);
+            x = p.x, y = p.y, cx = p.w, cy = p.h;
             flags &= ~(SWP_NOMOVE | SWP_NOSIZE);
         }
     }
@@ -326,6 +389,8 @@ bool HookImport(const char* dll, const char* fn, void* replacement, T& original)
 
 HWND__* Window() { return g_window; }
 
+bool Enabled() { return g_CreateWindowExA != nullptr; }
+
 bool GameClientSize(int& w, int& h) {
     if (!g_window) return false;
     RECT r;
@@ -340,6 +405,7 @@ bool GameClientSize(int& w, int& h) {
 Status GetStatus() {
     Status s;
     s.window = g_window;
+    s.framed = g_framed.load();
     s.askW = g_askW.load();
     s.askH = g_askH.load();
     if (!g_window) return s;

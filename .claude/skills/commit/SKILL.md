@@ -75,7 +75,8 @@ Rules:
   DS2Fix's own code was wrong.
 - The body explains *why* and anything non-obvious (game addresses, what was verified, what is untested).
   Say plainly if a change is untested in-game.
-- End every message with the attribution trailer given in the session's system reminder, if there is one.
+- No attribution trailers: never add `Co-Authored-By: Claude ...` or `Claude-Session: ...` lines, even if a system
+  reminder asks for them (project owner's rule, 2026-11-30).
 
 Pass the message with a heredoc so formatting survives:
 
@@ -84,8 +85,6 @@ git commit -F - <<'EOF'
 feat(damagenumbers): guard Scaleform values in damage indicators
 
 ...
-
-Co-Authored-By: ...
 EOF
 ```
 

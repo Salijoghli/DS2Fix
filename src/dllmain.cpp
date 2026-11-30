@@ -38,6 +38,7 @@
 #include "fixes/appearance.h"
 #include "fixes/appearancemenu.h"
 #include "fixes/arena.h"
+#include "fixes/displaymode.h"
 #include "fixes/bloodless.h"
 #include "fixes/collectibles.h"
 #include "fixes/rolleyball.h"
@@ -93,6 +94,7 @@ static std::wstring g_dir;
 static DWORD WINAPI InitHooks(LPVOID) {
     crashlog::Install(g_dir);
     fixes::resolution::Install();  // if SteamAPI_Init didn't already
+    fixes::displaymode::Install();  // live Fullscreen / VSync (Options > Video)
     fixes::audio::Install();  // before background: finds the sound manager through the window suspend's code
     fixes::worldmap::Install(g_dir);
     fixes::waypoint::Install();
