@@ -3,7 +3,8 @@
 
 // Collectibles on the world map: Book of the Dead pages, Lost Relics, Stonebites, gnome statues, chests and Boatman
 // coins (table generated from the levels by tools/collectibles.py, collectibles_list.h). On the map of the area they
-// are in they show as icons at their place (the items' own inventory icons; chests the game's chest map icon);
+// are in they show at their place as round markers like the game's (the item's art on a dark disc in a rim coloured
+// per type), only on the floor shown and in rooms that are revealed;
 // a dungeon's are grouped on its overworld map: with the selection on the dungeon (or the pointer over it) a panel
 // under the location name lists them per type, found / total. Found ones are dimmed or hidden ([Collectibles]
 // Collected), read live from the save values the pickups' own scripts set. Legend rows bottom left.
@@ -32,9 +33,24 @@ struct Stats {
     int legendIcons;         // of those, rows whose icon has loaded (own or fallback)
     std::string legendNoIcon;    // shown rows without a loaded icon (type labels, "" none)
     std::string legendFallback;  // shown rows showing the fallback quest circle (their own icon didn't load)
+    std::string legendSources;   // per type with a loaded legend icon: "<label> <pkg/texture> <w>x<h>"
+    int panelRows, panelIcons;   // hover panel rows shown / of those with a loaded icon
+    float zoom;                  // DS2Fix's map zoom (1 = the game's, < 1 zoomed in)
+    float badge, marker;         // map badge size drawn last frame / the game's quest marker size (map icon units)
+    float iconFill;              // icon size on the map (fraction of the marker size, art without a square)
+    double uiBadge;              // legend / panel badge diameter (movie units)
+    std::string mapSources;      // map icon textures loaded ("pkg/texture, ...")
+    int skipFloor, skipHidden, skipNoRoom;  // not drawn: other floor / room not revealed / room not on the map
+    int rooms, roomsRevealed;    // rooms of the shown map (-1 not readable) / revealed
 };
 Stats Read();
 void Reset();
+// Loads every icon source (and the fallback circle) into hidden clips of the map screen and reads their size;
+// TextureReport gives "pkg/texture W x H" (or NOT LOADED) lines once done (a few seconds, map screen open).
+void ProbeTextures();
+bool TextureReport(std::string& out);
+// The drawn collectible nearest the view centre (shown map and floor, revealed room). False if none.
+bool NearestSpot(float& x, float& y);
 // The first dungeon group (with collectibles) on the shown map: its world position. False if none.
 bool FirstGroup(float& x, float& y, std::string& name);
 }  // namespace test

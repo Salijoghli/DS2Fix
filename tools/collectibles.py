@@ -292,6 +292,8 @@ def load():
     d = open(WORLDS, "rb").read()
     is_chest = chest_classes(class_parents())
     spots, samples, triggers, tiles, icons = [], [], [], collections.defaultdict(set), []
+    rooms = {}  # (world, map region, Room) -> floor of that map tile
+    room_samples = []  # (world, map region, floor, position, Room)
     for w in worlds(d):
         if w["test"] or w["name"] in SKIP_WORLDS:
             continue
@@ -307,15 +309,22 @@ def load():
                     for x in v if isinstance(v, list) else [v]:
                         if isinstance(x, dict) and x.get("_cls") == "MapWaypointComponent" and x.get("Region"):
                             samples.append((wn, x["Region"], x.get("Level", 1), wp["Position"]))
+                            if x.get("Room"):
+                                room_samples.append((wn, x["Region"], x.get("Level", 1), wp["Position"], x["Room"]))
         for off, _ in w["layers"]:
             objs = []
-            walk(package(d, off), lambda o: objs.append(o) if "Position" in o and "RegionID" in o and "_cls" in o
-                 else None)
+            walk(package(d, off), lambda o: objs.append(o) if "_cls" in o and (
+                ("Position" in o and "RegionID" in o) or o["_cls"].lower() == "maptilemesh") else None)
             for o in objs:
                 cls = o["_cls"].lower()
                 if cls == "maptilemesh" and o.get("Region"):
-                    tiles[wn].add(o["Region"])
-                elif cls in ("setactivemaptrigger", "revealmaptrigger") and o.get("Region"):
+                    rooms[(wn, o["Region"], o.get("Room", 0))] = o.get("Level", 1)
+                    if "Position" in o:
+                        tiles[wn].add(o["Region"])
+                    continue
+                if o.get("Room") and o.get("Region") and "Position" in o:  # reveal triggers, map icons: room samples
+                    room_samples.append((wn, o["Region"], o.get("Level", 1), o["Position"], o["Room"]))
+                if cls in ("setactivemaptrigger", "revealmaptrigger") and o.get("Region"):
                     triggers.append((wn, o.get("Name", ""), o["Region"], o.get("Level", 1), o["Position"]))
                     samples.append((wn, o["Region"], o.get("Level", 1), o["Position"]))
                 elif cls in ("maptileicon_dungeonwaypoint", "maptileicon_dungeon2"):
@@ -327,13 +336,39 @@ def load():
                     continue
                 typ = {"Page": "page", "Gnome": "gnome", "Chest": "chest", "Coin": "coin"}.get(
                     kind, "relic" if kind.startswith("Relic") else "stonebite")
+                comp = map_component(o)  # chests: the game's own chest map icon names the room
+                if comp:
+                    room_samples.append((wn, comp[0], comp[1], o["Position"], comp[2]))
                 spots.append({"world": wn, "region": regions.get(o["RegionID"], "?"), "type": typ, "icon": kind,
                               "cls": o["_cls"], "name": o.get("Name", ""), "pos": o["Position"],
-                              "region_id": o["RegionID"], "layer": o.get("LayerID", 0), "object": o["ObjectID"]})
+                              "region_id": o["RegionID"], "layer": o.get("LayerID", 0), "object": o["ObjectID"],
+                              "comp": comp})
     for w in {t[0] for t in triggers}:  # a world without map tiles (the Crowfather's): its triggers' map regions
         if not tiles[w]:
             tiles[w] = {t[2] for t in triggers if t[0] == w}
-    return spots, samples, triggers, tiles, icons
+    return spots, samples, triggers, tiles, icons, rooms, room_samples
+
+
+def map_component(o):
+    """(map region, floor, room) of the object's MapTileComponent (a chest's map icon), or None."""
+    found = []
+
+    def f(x):
+        if isinstance(x, dict):
+            if x.get("_cls", "").lower() == "maptilecomponent" and x.get("Region") and x.get("Room"):
+                found.append((x["Region"], x.get("Level", 1), x["Room"]))
+            for v in x.values():
+                f(v)
+        elif isinstance(x, list):
+            for v in x:
+                f(v)
+
+    for k, v in o.items():
+        if k != "_cls":
+            f(v)
+    if not found and o.get("MapRegion") and o.get("MapRoom"):
+        found.append((o["MapRegion"], o.get("MapLevel", 1), o["MapRoom"]))
+    return found[0] if found else None
 
 
 def by_name(w, g, triggers, tiles):
@@ -355,7 +390,10 @@ def by_name(w, g, triggers, tiles):
     return None, "none"
 
 
-def assign(spots, samples, triggers, tiles):
+def assign(spots, samples, triggers, tiles, rooms, room_samples):
+    room_by_world = collections.defaultdict(list)
+    for r in room_samples:
+        room_by_world[r[0]].append(r)
     by_world = collections.defaultdict(list)
     for s in samples:
         if s[1] in tiles[s[0]]:
@@ -379,6 +417,19 @@ def assign(spots, samples, triggers, tiles):
         best = min(same, key=lambda x: dist(p, x[3]), default=None)
         s["level"] = best[2] if best else 1
         s["sample_dist"] = dist(p, best[3]) if best else -1
+        # Room (map tile) it lies in: the chest's own map icon's, else that of the nearest room sample of the map
+        # region (pathfinding waypoints, reveal triggers, map icons, chests); the floor then is that tile's.
+        comp = s.get("comp")
+        if comp and (w, comp[0], comp[2]) in rooms:
+            s["map"], s["how"], s["room"] = comp[0], "component", comp[2]
+            s["room_dist"] = 0
+        else:
+            cand = [x for x in room_by_world[w] if x[1] == s["map"] and (w, x[1], x[4]) in rooms]
+            near_r = min(cand, key=lambda x: dist(p, x[3]), default=None)
+            s["room"] = near_r[4] if near_r else 0
+            s["room_dist"] = dist(p, near_r[3]) if near_r else -1
+        if s["room"]:
+            s["level"] = rooms[(w, s["map"], s["room"])]
 
 
 def groups(spots, icons, triggers, tiles):
@@ -450,17 +501,19 @@ def write_header(path, spots, grp):
     L.append("struct Spot {")
     L.append("    uint8_t type, icon, world;")
     L.append("    uint8_t map;      // index into kMaps")
-    L.append("    int8_t level;     // map floor")
+    L.append("    int8_t level;     // map floor (of its room)")
     L.append("    uint16_t region;  // RegionID, LayerID, ObjectID: the key of the object's save values")
     L.append("    uint16_t layer;")
     L.append("    uint32_t object;")
+    L.append("    uint16_t room;    // map room (MapTile Room) it lies in, 0 = unknown: shown once that tile is revealed")
     L.append("    float x, y, z;")
     L.append("};")
     L.append("inline constexpr Spot kSpots[] = {")
     for s in sorted(spots, key=lambda s: (TYPE_INDEX[s["type"]], s["world"], s["map"], s["region"], s["object"])):
-        L.append("    {k%s, kIcon%s, %d, %d, %d, %d, %d, %d, %.1ff, %.1ff, %.1ff},  // %s %s" % (
+        L.append("    {k%s, kIcon%s, %d, %d, %d, %d, %d, %d, %d, %.1ff, %.1ff, %.1ff},  // %s %s" % (
             s["type"].capitalize(), s["icon"], widx[s["world"]], midx[(s["world"], s["map"])], s["level"],
-            s["region_id"], s["layer"], s["object"], s["pos"][0], s["pos"][1], s["pos"][2], s["region"], s["name"]))
+            s["region_id"], s["layer"], s["object"], s["room"], s["pos"][0], s["pos"][1], s["pos"][2], s["region"],
+            s["name"]))
     L.append("};")
     L.append("}  // namespace fixes::collectibles::data")
     with open(path, "w", newline="\n") as f:
@@ -472,8 +525,8 @@ def main():
     ap.add_argument("--header", help="write the C++ table here")
     ap.add_argument("--list", action="store_true", help="list every collectible")
     a = ap.parse_args()
-    spots, samples, triggers, tiles, icons = load()
-    assign(spots, samples, triggers, tiles)
+    spots, samples, triggers, tiles, icons, rooms, room_samples = load()
+    assign(spots, samples, triggers, tiles, rooms, room_samples)
     missing = [s for s in spots if not s["map"]]
     if missing:
         for s in missing:
@@ -500,10 +553,13 @@ def main():
     print("\nMap region from: %s" % ", ".join("%s %d" % kv for kv in sorted(how.items())))
     far = [s for s in spots if s["sample_dist"] > 3000]
     print("Floor guessed from a sample farther than 3000 units: %d" % len(far))
+    print("Without a map room (drawn whenever their floor shows): %d" % sum(1 for s in spots if not s["room"]))
+    print("Room from the nearest room sample farther than 1500 units: %d" % sum(
+        1 for s in spots if s["room_dist"] > 1500))
     if a.list:
         for s in sorted(spots, key=lambda s: (s["type"], s["world"], s["map"], s["region"])):
-            print("%-9s %-10s %-14s L%-2d %-16s %6d/%d/%-5d (%7.0f %7.0f %7.0f) %s" % (
-                s["type"], s["world"], s["map"], s["level"], s["region"], s["region_id"], s["layer"], s["object"],
+            print("%-9s %-10s %-14s L%-2d R%-5d %-16s %6d/%d/%-5d (%7.0f %7.0f %7.0f) %s" % (
+                s["type"], s["world"], s["map"], s["level"], s["room"], s["region"], s["region_id"], s["layer"], s["object"],
                 s["pos"][0], s["pos"][1], s["pos"][2], s["name"]))
     if a.header:
         write_header(a.header, spots, grp)

@@ -25,6 +25,10 @@ void AddIconPassListener(IconPassListener fn);
 // loaded (a quad needs it).
 void* CreateIcon(const char* package, const char* texture, float size);
 bool IconLoaded(void* icon);
-// Draws `icon` at world (x, y) on floor `level`, colour rgba (multiplies the texture). Only from a listener.
-bool DrawIcon(void* icon, void* map, float x, float y, int level, const float rgba[4], float dt);
+// Draws `icon` at world (x, y) on floor `level`, colour rgba (multiplies the texture), `size` in the game's map icon
+// units (the quest markers are 48; the quad drawer scales them to the screen like the game's own markers; 0 keeps
+// the size it was created with). Only from a listener.
+bool DrawIcon(void* icon, void* map, float x, float y, int level, const float rgba[4], float dt, float size = 0);
+// The game's quest marker size in map icon units (MapTileIcon default).
+constexpr float kMarkerSize = 48.0f;
 }  // namespace fixes::waypoint
