@@ -6,6 +6,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <cstring>
 #include <format>
 #include <mutex>
 #include <string>
@@ -116,6 +117,32 @@ Anon MakeAnon() {
 
 std::string Clean(const std::string& text, const Anon& a) { return diaglogic::Anonymise(text, a.rules, a.ids); }
 
+// A console program's output as UTF-8: UTF-16 LE if it looks so, UTF-8 if it is valid UTF-8, else the console's OEM
+// code page (wevtutil writes there when its output is a file). Stray NULs are dropped later (NotepadText).
+std::string ConsoleTextToUtf8(const std::string& bytes) {
+    auto narrow = [](const wchar_t* w, int n) {
+        std::string out;
+        int len = WideCharToMultiByte(CP_UTF8, 0, w, n, nullptr, 0, nullptr, nullptr);
+        if (len > 0) {
+            out.resize(static_cast<size_t>(len));
+            WideCharToMultiByte(CP_UTF8, 0, w, n, out.data(), len, nullptr, nullptr);
+        }
+        return out;
+    };
+    if (diaglogic::LooksUtf16(bytes)) {
+        size_t skip = bytes.size() >= 2 && static_cast<unsigned char>(bytes[0]) == 0xFF ? 2 : 0;
+        std::wstring w((bytes.size() - skip) / 2, L' ');
+        std::memcpy(w.data(), bytes.data() + skip, w.size() * 2);
+        return narrow(w.data(), static_cast<int>(w.size()));
+    }
+    if (diaglogic::IsUtf8(bytes)) return bytes;
+    int n = MultiByteToWideChar(CP_OEMCP, 0, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
+    if (n <= 0) return bytes;
+    std::wstring w(static_cast<size_t>(n), L' ');
+    MultiByteToWideChar(CP_OEMCP, 0, bytes.data(), static_cast<int>(bytes.size()), w.data(), n);
+    return narrow(w.data(), n);
+}
+
 // Application Error events of the game from the Windows event log (crashes DS2Fix's handler may not see).
 std::string WindowsEvents(const std::wstring& tempDir) {
     std::wstring out = tempDir + L"DS2Fix_report_events.txt";
@@ -138,11 +165,14 @@ std::string WindowsEvents(const std::wstring& tempDir) {
     CloseHandle(f);
     ReadFileShared(out, text, 1u << 20);
     DeleteFileW(out.c_str());
-    return text;
+    return ConsoleTextToUtf8(text);
 }
 
 // The crash / hang / error lines of a log (with the stack lines right after them), and how the run ended.
-void ScanLog(const std::string& name, const std::string& text, std::vector<std::string>& events, std::string& runLine) {
+// `dumpsWritten`: the dump files this log says it wrote, with "<log> (run started <time>)".
+void ScanLog(const std::string& name, const std::string& text, std::vector<std::string>& events, std::string& runLine,
+             std::vector<std::pair<std::string, std::string>>& dumpsWritten) {
+    std::vector<std::string> written;
     std::string started, version;
     bool closed = false;
     size_t pos = 0;
@@ -157,6 +187,7 @@ void ScanLog(const std::string& name, const std::string& text, std::vector<std::
         if (line.starts_with("DS2Fix    ")) version = line.substr(10);
         std::string body = line.size() > 15 && line[0] == '[' ? line.substr(15) : line;
         if (body.starts_with("DS2Fix: the game is closing")) closed = true;
+        if (std::string d = diaglogic::DumpWrittenName(body); !d.empty()) written.push_back(d);
         bool event = body.starts_with("CRASH") || body.starts_with("HANG") || body.starts_with("ERROR:") ||
                      body.starts_with("Crash dump") || body.starts_with("Hang dump") || body.starts_with("Exception (first");
         if (event && events.size() < 40) {
@@ -169,11 +200,24 @@ void ScanLog(const std::string& name, const std::string& text, std::vector<std::
             keepAfter = 0;
         }
     }
+    for (auto& d : written)
+        dumpsWritten.push_back({d, std::format("{} (run started {})", name, started.empty() ? "?" : started)});
     runLine = std::format("  {}: started {}, {}; {}", name, started.empty() ? "?" : started,
                           version.empty() ? "no header (older DS2Fix)" : version,
                           closed ? "closed normally"
                                  : name == "DS2Fix.log" ? "still running"
                                                         : "no closing line (crashed, froze, was killed or the PC shut down)");
+}
+
+// A file's last write time, local: "2026-11-30 15:20" ("date unknown" if unreadable).
+std::string FileDate(const std::wstring& path) {
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    FILETIME local{};
+    SYSTEMTIME t{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &a) ||
+        !FileTimeToLocalFileTime(&a.ftLastWriteTime, &local) || !FileTimeToSystemTime(&local, &t))
+        return "date unknown";
+    return std::format("{:04}-{:02}-{:02} {:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute);
 }
 
 std::wstring DesktopDir() {
@@ -210,6 +254,7 @@ bool ExportReport(std::wstring& zipPath, std::string& summaryOut) {
     const Anon anon = MakeAnon();
     const auto now = Now();
     std::vector<std::string> events, runs;
+    std::vector<std::pair<std::string, std::string>> dumpsWritten;  // dump name -> the log / run that wrote it
 
     // Logs (newest first).
     std::vector<std::pair<std::string, std::string>> logs;
@@ -218,7 +263,7 @@ bool ExportReport(std::wstring& zipPath, std::string& summaryOut) {
         std::string text;
         if (!ReadFileShared(dir + n, text, kMaxLogBytes)) continue;
         std::string name = Utf8(n), clean = Clean(text, anon), run;
-        ScanLog(name, clean, events, run);
+        ScanLog(name, clean, events, run, dumpsWritten);
         runs.push_back(run);
         logs.push_back({name, std::move(clean)});
     }
@@ -231,16 +276,19 @@ bool ExportReport(std::wstring& zipPath, std::string& summaryOut) {
     if (std::find(names.begin(), names.end(), L"DS2Fix_crash.dmp") != names.end()) dumps.push_back(L"DS2Fix_crash.dmp");
     std::vector<std::pair<std::string, std::string>> dumpData;
     size_t dumpBytes = 0;
-    std::vector<std::string> skipped;
+    std::vector<std::string> dumpLines;
     for (auto& d : dumps) {
         std::string data;
         if (!ReadFileShared(dir + d, data)) continue;
-        if (dumpBytes + data.size() > kMaxDumpBytes) {
-            skipped.push_back(Utf8(d));
-            continue;
-        }
+        std::string name = Utf8(d), from = "older: its log is no longer kept";
+        for (auto& [n, run] : dumpsWritten)
+            if (_stricmp(n.c_str(), name.c_str()) == 0) from = "written in " + run;
+        bool left = dumpBytes + data.size() > kMaxDumpBytes;
+        dumpLines.push_back(std::format("  {}  {}, {} KB: {}{}", name, FileDate(dir + d), (data.size() + 1023) / 1024,
+                                        from, left ? " (NOT in the zip: over the size cap)" : ""));
+        if (left) continue;
         dumpBytes += data.size();
-        dumpData.push_back({Utf8(d), std::move(data)});
+        dumpData.push_back({name, std::move(data)});
     }
 
     std::string ini, options, eventsText;
@@ -264,37 +312,36 @@ bool ExportReport(std::wstring& zipPath, std::string& summaryOut) {
     s += "\nRuns in the included logs (newest first):\n";
     for (auto& r : runs) s += r + "\n";
     s += "\nCrashes, freezes and errors in the included logs:\n";
-    if (events.empty()) s += "  none\n";
+    if (events.empty()) s += dumpLines.empty() ? "  none\n" : "  none in these logs (see the dump files below)\n";
     for (auto& e : events) s += e + "\n";
-    if (haveEvents) s += "\nWindows recorded crashes of the game: see windows_events.txt\n";
-    if (!skipped.empty()) {
-        s += "\nDumps left out (over the size cap):";
-        for (auto& k : skipped) s += " " + k;
-        s += "\n";
-    }
+    s += "Dump files (memory snapshots of a crash or freeze), with the run that wrote each:\n";
+    if (dumpLines.empty()) s += "  none\n";
+    for (auto& l : dumpLines) s += l + "\n";
+    if (haveEvents) s += "Windows recorded crashes of the game: see windows_events.txt\n";
 
     // The files in the order a reader wants them (summary.txt first, then README.txt); summary.txt lists the others.
+    // Every text file: UTF-8 with a byte order mark, CRLF, no NUL bytes (Notepad guesses the encoding otherwise).
     std::vector<std::pair<std::string, const std::string*>> order;
-    std::string readme = kReadme;
+    std::string readme = diaglogic::NotepadText(kReadme);
     order.push_back({"README.txt", &readme});
-    for (auto& [n, t] : logs) order.push_back({n, &t});
+    for (auto& [n, t] : logs) {
+        t = diaglogic::NotepadText(t);
+        order.push_back({n, &t});
+    }
     for (auto& [n, d] : dumpData) order.push_back({n, &d});
-    std::string iniClean = haveIni ? Clean(ini, anon) : std::string();
+    std::string iniClean = haveIni ? diaglogic::NotepadText(Clean(ini, anon)) : std::string();
     if (haveIni) order.push_back({"DS2Fix.ini", &iniClean});
     if (haveOptions) order.push_back({"options.dopt", &options});
-    std::string eventsClean = haveEvents ? Clean(eventsText, anon) : std::string();
+    // The Computer field first: the anonymiser would make it <user> when the PC is named like the user.
+    std::string eventsClean =
+        haveEvents ? diaglogic::NotepadText(Clean(diaglogic::MaskField(eventsText, "Computer:", "<computer>"), anon))
+                   : std::string();
     if (haveEvents) order.push_back({"windows_events.txt", &eventsClean});
     s += "\nFiles in this zip:\n";
     for (auto& [n, d] : order) s += std::format("  {:<28} {:>8} KB\n", n, (d->size() + 1023) / 1024);
-    std::string summary = Clean(s, anon);
-    // CRLF for Notepad on older Windows.
-    std::string crlf;
-    for (char c : summary) {
-        if (c == '\n') crlf += '\r';
-        crlf += c;
-    }
+    std::string summary = diaglogic::NotepadText(Clean(s, anon));
     diaglogic::ZipWriter zip(now);
-    zip.Add("summary.txt", crlf);
+    zip.Add("summary.txt", summary);
     for (auto& [n, d] : order) zip.Add(n, *d);
     const auto& bytes = zip.Finish();
 
@@ -331,16 +378,19 @@ void ExportAction() {
     std::wstring path;
     std::string summary;
     bool ok = ExportReport(path, summary);
-    std::string shown;
+    std::string shown, where, name;
     if (ok) {
         std::wstring desktop = DesktopDir();
-        std::wstring name = path.substr(path.find_last_of(L"\\/") + 1);
+        std::wstring n = path.substr(path.find_last_of(L"\\/") + 1);
         bool onDesktop = !desktop.empty() && path.rfind(desktop, 0) == 0;
-        shown = onDesktop ? "Desktop\\" + Utf8(name) : Utf8(path);
+        name = Utf8(n);
+        shown = onDesktop ? "Desktop\\" + name : Utf8(path);
+        where = onDesktop ? "Saved to your Desktop:" : "Saved next to the game:";
     }
     {
         std::lock_guard lock(g_statusMutex);
-        g_status = ok ? "Saved to " + shown : "Export failed (see DS2Fix.log)";
+        // Two short lines (the F2 menu wraps the status at the panel edge); the toast shows the whole path.
+        g_status = ok ? where + "\n" + name : "Export failed (see DS2Fix.log)";
         g_pageStatus = ok ? "Report saved" : "Report failed";
     }
     menu::Notify(ok ? "DS2Fix: problem report saved to " + shown + "\nSend this zip file to get help."

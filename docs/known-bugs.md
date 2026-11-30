@@ -7,7 +7,7 @@ THQ Nordic bug tracker (bugreporting.thqnordic.com, project 145) needs an accoun
 Seeker" achievement problems found nothing (no such reports, and no achievements of those names were confirmed).
 
 Status:
-- **fixed**: DS2Fix fixes it (see README row / source file).
+- **fixed**: DS2Fix fixes it (see the docs/features.md row / source file).
 - **partly**: DS2Fix fixes one cause, makes it rarer, or gives a way out.
 - **open**: not fixed yet; a cause hypothesis is given.
 - **vanilla-design**: the game works as designed.

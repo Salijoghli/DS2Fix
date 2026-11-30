@@ -16,7 +16,7 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Automatic save backups (user approved 2026-11-30). Built on work/save-backup: import hooks on the exe's
   fopen (the game's save write, "wb"), _wfopen(_s), CreateFileA/W, MoveFileA / CopyFileA targets and DeleteFileA/W
   read a dssave<N>.dsav before it is replaced; a worker writes "DS2Fix backups\dssave0 <date> <time> lvl<N>.dsav"
-  next to the account folder, skips copies equal to the newest, keeps [SaveBackup] Keep (20) per slot. README has
+  next to the account folder, skips copies equal to the newest, keeps [SaveBackup] Keep (20) per slot. docs/features.md has
   the restore steps. Done: unit tests (naming / pruning), probe DS2Fix_backuptest (hook armed, folder writable, the
   routine on a temp slot file). Open: the user's real-save check (save in game, see the `SaveBackup:` line and the
   file; save again unchanged = skipped). Play time not in the name: no header field confirmed for it.
@@ -193,7 +193,7 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Controller test (gear buttons, menu scrolling, XInput, Steam Input in background); afterwards remove the
   controller gear-button settings. (2026-11-28)
 - [ ] Turned-in awareness for Lost Relics (Ostegoth) and Stonebites (Blackroot) collect buttons. Nice to have.
-- [ ] No "untested" rows in the README; clean run from the release zip, ideally on the friend's PC.
+- [ ] No "untested" rows in docs/features.md; clean run from the release zip, ideally on the friend's PC.
 - [ ] Release notes from CHANGELOG.md Unreleased. (2026-11-30)
 
 ## After 1.0

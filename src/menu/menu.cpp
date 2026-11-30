@@ -107,6 +107,18 @@ void ResetToDefault(size_t i) {
     Commit(i);
 }
 
+// A setting's help as a tooltip, wrapped to at most 40% of the screen (about 60 characters at the least) so a long
+// text never runs off the screen; ImGui keeps a tooltip that fits on screen.
+void HelpTooltip(const char* text) {
+    float width = std::max(ImGui::GetIO().DisplaySize.x * 0.4f, ImGui::GetFontSize() * 30.0f);
+    width = std::min(width, ImGui::GetIO().DisplaySize.x - ImGui::GetStyle().WindowPadding.x * 4);
+    ImGui::BeginTooltip();
+    ImGui::PushTextWrapPos(width);
+    ImGui::TextUnformatted(text);
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+}
+
 void PollKeyBinding() {
     if (g_binding < 0) return;
     if (input::KeyDown(VK_ESCAPE)) {  // cancel (keys typed in another app don't count)
@@ -198,12 +210,14 @@ void DrawSetting(size_t i) {
         ImGui::SameLine();
         ImGui::TextDisabled("(restart)");
     }
-    if (s.help && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", s.help);
+    if (s.help && ImGui::IsItemHovered()) HelpTooltip(s.help);
     if (s.status) {
         const char* st = s.status();
         if (st && *st) {
             ImGui::SameLine();
+            ImGui::PushTextWrapPos(0.0f);  // wraps at the panel edge (later lines line up under the first)
             ImGui::TextDisabled("%s", st);
+            ImGui::PopTextWrapPos();
         }
     }
     if (changed) Commit(i);
