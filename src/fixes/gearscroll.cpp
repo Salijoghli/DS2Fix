@@ -472,7 +472,9 @@ void Tick(void* owner, long dw, int pad, int use) {
         }
     }
     for (; pad != 0; pad += pad > 0 ? -1 : 1) Step(owner, pad > 0 ? 1 : -1);
-    for (long k = dw / 120; k != 0; k += k > 0 ? -1 : 1) Step(owner, k > 0 ? -1 : 1);  // scroll down = next
+    // Scrolling up (away from you) steps forward in the inventory's Gear order (Redemption, Deathgrip, Soul Splitter,
+    // Voidwalker), scrolling down steps back (user, 2026-11-30).
+    for (long k = dw / 120; k != 0; k += k > 0 ? -1 : 1) Step(owner, k > 0 ? 1 : -1);
 }
 
 bool TickGuarded(void* owner, long dw, int pad, int use) {
