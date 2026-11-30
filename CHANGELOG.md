@@ -234,6 +234,11 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - Like the resolution, the game read its saved Fullscreen and VSync options only after creating its device: it
   always started with V-sync off (and fullscreen), whatever the options said. It now starts with your options.
 
+**Menu clicks off in a window** - Not verified yet
+- After switching Fullscreen off (Options → Video), every menu read the mouse a bit to the right and too low (by the
+  window's frame and title bar), so clicks landed on the wrong row. The game kept treating the pointer as
+  fullscreen until a restart. Menus now follow the pointer in a window, fullscreen and on any monitor.
+
 **Shadows popping at wide FOV** - Verified (automated test)
 - With a wider field of view, distant shadows appeared and disappeared as the camera turned (black patches).
   The sun shadows now cover the whole wider view. (One reported courtyard spot not re-checked yet.)

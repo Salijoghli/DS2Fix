@@ -151,6 +151,7 @@ void* g_headerRoot = nullptr;
 int g_headerSerial = -1;
 double g_headerSeen = -1, g_tabAt = -1;
 int g_tabTries = 0;
+double g_tabWantedAt = -1;  // a probe asked for a tab (ClickMenuTab): the tab row is looked for for a moment
 timing::Sustain g_gameplay;
 timing::Sustain g_closedFor;  // the character menu is closed again: an armed catalog is dropped
 
@@ -682,7 +683,8 @@ bool OnInvoke(void* root, const char* path, const Value* args, unsigned n) {
 
 void OnDraw(void* root) {
     if (!root || GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return;
-    if (g_open == Open::WaitMenu && root != itemhelp::InventoryRoot()) {
+    bool probeWants = g_tabWantedAt >= 0 && timing::Seconds() - g_tabWantedAt < 1.0;
+    if ((g_open == Open::WaitMenu || probeWants) && root != itemhelp::InventoryRoot()) {
         double index = 0;
         if (gfx::GetNumber(root, "_root.m_CategoryHeader.m_SelectedIndex", index)) {
             g_headerRoot = root;
@@ -699,11 +701,12 @@ void OnDraw(void* root) {
 
 // ---- the tabbed menu's Inventory tab
 
-// The tab row's entries: the index of the Inventory tab (-1 none), the tab count, and their names for the log. SEH.
-int FindInventoryTab(void* root, int& count, char* names, size_t cap) {
+// The tab row's entries: the index of the first tab named one of `want` (category, else item; in the order of `want`:
+// -1 none), the tab count, and their names for the log. SEH.
+int FindTab(void* root, const char* const* want, int wantCount, int& count, char* names, size_t cap) {
     count = 0;
     names[0] = 0;
-    int found = -1;
+    int found = -1, foundRank = wantCount;
     Value arr;
     __try {
         if (gfx::GetValue(root, "_root.m_CategoryHeader.m_DataProvider", arr) && IsArray(arr)) {
@@ -717,7 +720,12 @@ int FindInventoryTab(void* root, int& count, char* names, size_t cap) {
                     MemberText(e, "category", cat, sizeof cat);
                     MemberText(e, "item", item, sizeof item);
                     const char* id = cat[0] ? cat : item;
-                    if (found < 0 && _stricmp(id, "inventory") == 0) found = static_cast<int>(i);
+                    for (int w = 0; w < foundRank; ++w)
+                        if (_stricmp(cat, want[w]) == 0 || _stricmp(item, want[w]) == 0) {
+                            found = static_cast<int>(i);
+                            foundRank = w;
+                            break;
+                        }
                     if (used + 1 < cap) {
                         int w = std::snprintf(names + used, cap - used, "%s%s", used ? " " : "", id[0] ? id : "?");
                         if (w > 0) used = used + static_cast<size_t>(w) < cap ? used + static_cast<size_t>(w) : cap - 1;
@@ -731,6 +739,11 @@ int FindInventoryTab(void* root, int& count, char* names, size_t cap) {
     }
     gfx::ReleaseValue(arr);
     return found;
+}
+
+int FindInventoryTab(void* root, int& count, char* names, size_t cap) {
+    static const char* const kInventory[] = {"inventory"};
+    return FindTab(root, kInventory, 1, count, names, cap);
 }
 
 // Clicks tab `index` the way the tab row does: _root.OnCategoryClick({item: entry}) (-> parent.selectCategory). SEH.
@@ -1015,6 +1028,26 @@ bool PageSettled() {
 }
 
 bool OpenedInventory() { return g_openedInventory; }
+
+int ClickMenuTab(const char* const* names, int count, char* tabs, size_t cap, int* index) {
+    if (tabs && cap) tabs[0] = 0;
+    if (index) *index = -1;
+    double now = timing::Seconds();
+    g_tabWantedAt = now;  // OnDraw looks for the tab row for a moment
+    void* root = g_headerRoot;
+    if (!root || g_headerSerial != itemhelp::WindowSerial() || now - g_headerSeen > 0.5) return 0;
+    char local[256];
+    char* out = tabs && cap ? tabs : local;
+    size_t outCap = tabs && cap ? cap : sizeof local;
+    int n = 0;
+    int tab = FindTab(root, names, count, n, out, outCap);
+    if (index) *index = tab;
+    if (tab < 0) return -1;
+    double selected = -1;
+    if (gfx::GetNumber(root, "_root.m_CategoryHeader.m_SelectedIndex", selected) && static_cast<int>(selected) == tab)
+        return 2;
+    return ClickTab(root, tab) ? 1 : -2;
+}
 
 namespace {
 // The selected category's item type (from the component's category list). SEH.

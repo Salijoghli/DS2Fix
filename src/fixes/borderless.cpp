@@ -32,7 +32,8 @@
 //     D3DPRESENTFLAG_VIDEO (lets the driver filter when it scales). With multisampling (no COPY possible) Direct3D
 //     stretches it over the whole window instead.
 //   - The mouse: the game reads the pointer with GetCursorPos (0x14075268C, screen coordinates, then minus the client
-//     origin, or as they are while it thinks it is fullscreen) and centres it with SetCursorPos (0x140752738, and
+//     origin; as they are while its fullscreen bit is set, which displaymode.cpp keeps clear: the bit went stale on a
+//     live Fullscreen change) and centres it with SetCursorPos (0x140752738, and
 //     0x140C9CA3D for the pad-driven pointer). Both imports are mapped between window pixels and back buffer pixels,
 //     so the game, Scaleform and everything on the game's side see a window of the back buffer's size.
 // DS2Fix's own overlay (ImGui) takes its display size from the back buffer too (menu.cpp).

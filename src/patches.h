@@ -473,6 +473,17 @@ inline constexpr PatchSpec kUpdateVSync{
 inline constexpr PatchSpec kAppSetFullscreen{
     "displaymode.appSetFullscreen",
     "66 89 81 E6 00 00 00 0F BA 69 18 07 C3 CC CC 88 91 E8 00 00 00 0F BA 69 18 07 C3", 15, 0x9E81A0, 0};
+// The game's pointer read (0x14075265C, the input's mouse position): GetCursorPos, GetClientRect, then the render
+// settings getter (0x14074F828: `mov rax, [rip+disp]` at +4 loads its global, 0x141FF8C58) and `test byte [rax+0x44],
+// 1`: with that bit set (fullscreen) it takes the screen position as it is, otherwise it subtracts the client origin
+// (ClientToScreen). The bit is copied from the options object only when the options file is read (0x1400A3265), so a
+// live Fullscreen change (above) leaves it stale. Not hooked; the E8 call to the getter (pattern +0x20) is resolved
+// (fixes/displaymode.cpp).
+inline constexpr PatchSpec kCursorReadSettings{
+    "displaymode.cursorReadSettings",
+    "48 3B 47 28 75 ?? 48 8D 4C 24 20 FF 15 ?? ?? ?? ?? 48 8B 4F 28 48 8D 54 24 28 FF 15 ?? ?? ?? ?? E8 ?? ?? ?? ?? F6 "
+    "40 44 01",
+    0x20, 0x7526A1, 0};
 // The D3D9 renderer's VSync setter (vtable +0x60; not hooked, compared to identify the renderer): stores the mode at
 // +0x30C (1 = on: D3DPRESENT_INTERVAL_ONE, 2 = off: IMMEDIATE, 0: TWO) and the interval in its present parameters
 // (+0x150, interval +0x18C). Its device Reset (0x14074E7F8) takes the interval from +0x30C again.
@@ -1243,7 +1254,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,

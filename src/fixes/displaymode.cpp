@@ -35,6 +35,15 @@
 // The options screen: once a change took effect, the movie's g_CurrentFullscreen / g_CurrentVSync are set and its
 // UpdateApplyDisplayChanges hides the note (resolution.cpp, which handles the note for all three).
 //
+// The mouse: the game's pointer read (0x14075265C) takes the screen position as it is while bit 0 of its render
+// settings (+0x44) says fullscreen, and subtracts the window's client origin otherwise. That bit is copied from the
+// options only when the options file is read at startup, so after a live switch to a window it still said fullscreen
+// and every menu read the pointer offset by the window frame and title bar (framed window: ~8 px right, ~31 px down).
+// Subtracting the client origin is right in every mode (a full-screen window or exclusive fullscreen has its client
+// origin at the monitor's corner: 0,0 on the main monitor, the monitor's position on another one), so DS2Fix keeps
+// the bit clear, checked each frame on the game thread (the options read may set it again). Its only other readers
+// run at startup, before the first frame (window size clamp, device creation, the app's initial mode).
+//
 // Never crashes the game over this: the renderer is identified by two vtable entries (its VSync setter and device
 // recovery, found by pattern) before any of its fields is read or written, every read / write / call runs under an
 // exception guard, and anything that does not come out as expected (no device reset within kApplyWait, the interval
@@ -368,6 +377,40 @@ void VSyncTick(double now, void* app, uint8_t* r, const RendererState& rs, const
     g_vsSentFor = want;
 }
 
+// ---- the pointer read's fullscreen bit (see the top)
+uintptr_t* g_renderSettings = nullptr;  // the global holding the render settings object (0x141FF8C58)
+int g_mouseFixes = 0;
+
+// Clears bit 0 of the render settings flags (+0x44). Returns 1 if it was set, 0 if clear, -1 if unreadable.
+int ClearMouseFullscreenBit() {
+    __try {
+        auto* o = reinterpret_cast<uint8_t*>(*g_renderSettings);
+        if (!o) return -1;
+        auto* flags = reinterpret_cast<volatile uint32_t*>(o + 0x44);
+        if (!(*flags & 1)) return 0;
+        *flags = *flags & ~1u;
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+void MouseTick() {
+    if (!g_renderSettings) return;
+    int r = ClearMouseFullscreenBit();
+    if (r < 0) {
+        logger::Write("Display: the render settings could not be read: the pointer read is left as the game has it");
+        g_renderSettings = nullptr;
+        return;
+    }
+    if (r == 0) return;
+    if (++g_mouseFixes <= 3)
+        logger::Info("Display: the game's pointer read now subtracts the window's client origin (its fullscreen bit "
+                     "was set; renderer {}){}",
+                     g_fsNow.load() == 1 ? "fullscreen" : g_fsNow.load() == 0 ? "windowed" : "mode not known yet",
+                     g_mouseFixes == 3 ? "; not logged again" : "");
+}
+
 void OnTick() {
     g_gameThread = GetCurrentThreadId();
     auto ps = d3d9hook::GetPresentState();
@@ -406,6 +449,19 @@ void Install() {
     uintptr_t appSetFs = memory::Resolve(patches::kAppSetFullscreen);
     g_rendererSetVSync = memory::Resolve(patches::kRendererSetVSync);
     g_rendererRecover = memory::Resolve(patches::kRendererRecover);
+    if (uintptr_t call = memory::Resolve(patches::kCursorReadSettings)) {
+        uintptr_t getter = memory::RelTarget(call, 1, 5);  // call rel32 -> the render settings getter
+        auto* g = reinterpret_cast<const uint8_t*>(getter);
+        if (getter && g[4] == 0x48 && g[5] == 0x8B && g[6] == 0x05)  // sub rsp, 0x28; mov rax, [rip+disp]
+            g_renderSettings = reinterpret_cast<uintptr_t*>(memory::RelTarget(getter + 4, 3, 7));
+    }
+    if (g_renderSettings) {
+        fixes::framelimiter::AddTickListener(&MouseTick);
+        logger::Write("Display: the game's pointer read subtracts the window's client origin in every mode");
+    } else {
+        logger::Write("Display: the pointer read's render settings were not found: in a window after a live Fullscreen "
+                      "change, menus may read the pointer offset by the window frame");
+    }
     if (!g_rendererSetVSync || !g_rendererRecover) {
         logger::Write("Display: the D3D9 renderer's functions were not found: Fullscreen and VSync need a restart");
         return;
