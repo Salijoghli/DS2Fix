@@ -29,6 +29,9 @@ struct Stats {
     std::string saveWorlds;  // the worlds the save values hold (names)
     std::string panel;       // the hover panel's text ("" hidden)
     int legendRows;          // legend rows shown
+    int legendIcons;         // of those, rows whose icon has loaded (own or fallback)
+    std::string legendNoIcon;    // shown rows without a loaded icon (type labels, "" none)
+    std::string legendFallback;  // shown rows showing the fallback quest circle (their own icon didn't load)
 };
 Stats Read();
 void Reset();
