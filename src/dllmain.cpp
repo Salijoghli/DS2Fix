@@ -66,6 +66,7 @@
 #include "fixes/sacrifice.h"
 #include "fixes/savebackup.h"
 #include "fixes/sacrificescript.h"
+#include "fixes/resolution.h"
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
 #include "fixes/audio.h"
@@ -89,6 +90,7 @@ static std::wstring g_dir;
 // Code hooks (safetyhook allocates trampolines and suspends threads) run off the loader lock.
 static DWORD WINAPI InitHooks(LPVOID) {
     crashlog::Install(g_dir);
+    fixes::resolution::Install();  // if SteamAPI_Init didn't already
     fixes::audio::Install();  // before background: finds the sound manager through the window suspend's code
     fixes::worldmap::Install(g_dir);
     fixes::waypoint::Install();
@@ -170,6 +172,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         // Import-table hooks must be in place before the game creates its window, D3D9 device and first video, so they're
         // installed here, synchronously. They only rewrite pointers, which is safe under the loader lock.
         fixes::borderless::Install();      // window hooks; asks d3d9hook for a windowed device
+        fixes::resolution::InstallEarly(g_dir);  // the Video Resolution from the options file at startup
         d3d9hook::InstallEarly();          // Direct3DCreate9 -> CreateDevice/Reset/Present
         // The shadow maps are created right after the device, possibly before InitHooks gets to it.
         d3d9hook::SetBeforeCreateDevice(&fixes::shadows::Install);

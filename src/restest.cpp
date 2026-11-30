@@ -19,6 +19,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
+#include "fixes/resolution.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -51,6 +52,7 @@ struct Point {
 Point g_points[8];
 int g_pointCount = 0, g_point = 0;
 bool g_pointSet = false;
+bool g_warm = false;  // a first move before the checked points: a movie reports the mouse only after a move
 int g_checks = 0, g_fails = 0;
 
 // ---- movie samples (draw listener, game thread)
@@ -158,6 +160,14 @@ void LogState(const char* when) {
                  g_st.swapEffect, g_st.bufferCount, hud ? std::format("{}x{}", hw, hh) : std::string("not measured yet"));
     g_lastBbW = g_st.bbW;
     g_lastBbH = g_st.bbH;
+    int gw = 0, gh = 0, ww = 0, wh = 0;
+    bool applied = false;
+    if (fixes::resolution::StartupInfo(gw, gh, ww, wh, applied))
+        logger::Info("ResTest: startup: the game had {}x{}, the options file says {}, {}", gw, gh,
+                     ww > 0 ? std::format("{}x{}", ww, wh) : std::string("nothing (not found / not read)"),
+                     applied ? "DS2Fix put that in before the window was made" : "unchanged");
+    else
+        logger::Write("ResTest: startup: the startup resolution hook never ran (no options file, or installed too late)");
 }
 
 void BuildPoints() {
@@ -173,6 +183,7 @@ void BuildPoints() {
     else if (y > 0) add(x + w / 2, y / 2, "top bar");
     g_point = 0;
     g_pointSet = false;
+    g_warm = true;
     g_movieCount = 0;
 }
 
@@ -286,6 +297,20 @@ void OnTick() {
         case Phase::Points: {
             if (now - g_t < 0.5 && g_point == 0 && !g_pointSet) return;  // the menu settles
             if (!input::IsGameActive()) return;  // wait for the game in front
+            if (g_warm) {  // the pointer may already sit on the first point (the game centres it): move it away first
+                if (!g_pointSet) {
+                    POINT o = Origin();
+                    SetCursorPos(o.x + g_st.fitX + g_st.fitW / 3, o.y + g_st.fitY + g_st.fitH / 3);
+                    g_pointSet = true;
+                    g_t = now;
+                    return;
+                }
+                if (now - g_t < kSettle) return;
+                g_warm = false;
+                g_pointSet = false;
+                g_t = now;
+                return;
+            }
             const Point& p = g_points[g_point];
             if (!g_pointSet) {
                 SetPoint(p);

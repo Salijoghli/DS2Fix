@@ -394,6 +394,11 @@ inline constexpr PatchSpec kKeyRemapSetBinding{
 inline constexpr PatchSpec kKeyRemapGetMoveList{
     "keybinds.getMoveList", "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 38 FE FF FF 48 81 EC 90 02 00 00", 0,
     0x1A7A90, 0};
+// Startup resolution: in the game's startup (WinMain init, 0x1400A2xxx), `mov eax, [rbx+0x40]` where the options
+// object's resolution (rbx = options: +0x40 width, +0x44 height, +0x48 fullscreen) is copied into the window size it
+// creates its window and device with (0x1400A3507 -> 0x14074ADC4). The options file has not been read at that point.
+inline constexpr PatchSpec kStartupResolution{
+    "resolution.startup", "8B 43 40 89 46 08 89 46 10 8B 43 44 89 46 0C 89 46 14 40 8A 7B 48", 0, 0xA324F, 0};
 // Shadows: in the D3D9 renderer's shadow map setup (0x1407639F0), `cmp cx, [rdi+0xD3A]` right after the shadow map
 // size is computed (cx = size, rdi = renderer, r15d = shadow quality option) and before it is stored and the maps are
 // created.
@@ -1146,7 +1151,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
