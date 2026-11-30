@@ -20,6 +20,16 @@ bool GameplayCameraActive();
 // The gameplay camera's state is the focus (lock-on) camera: FocusCameraState or ForcedFocusCameraState, as of the
 // last rendered frame. Any thread.
 bool FocusCameraActive();
+// The aim camera (TargetCameraState: aiming Redemption, holding a pickup gun, ...) as its blend step left it: side
+// and up offset, distance (zoom) and FOV the state eases toward the desc values, and how many blend steps ran (0 = none
+// yet), and its own yaw / pitch (+0xA0 / +0xA4: mouse look and the gun's recoil kick add to these; as the previous
+// frame left them). For probes; any thread.
+struct AimSample {
+    unsigned steps = 0;
+    float side = 0, up = 0, zoom = 0, fov = 0;
+    float yaw = 0, pitch = 0;
+};
+AimSample Aim();
 // Camera editor: turn the rendered view around Death (the platform camera's focus point) by yaw (around world Z) and
 // pitch (+ = the camera rises and looks down more), in degrees. Only the copy rendering reads, like the height / side
 // offset; never in cinematics, dialogue or rail cameras. Any thread.

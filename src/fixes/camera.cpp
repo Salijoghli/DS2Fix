@@ -251,12 +251,27 @@ void OnWallClimbMax(safetyhook::Context& ctx) {
 void OnWallClimbMin(safetyhook::Context& ctx) { ctx.xmm8.f32[0] *= g_distance.load(std::memory_order_relaxed); }
 
 // ---- Aim camera
+std::atomic<unsigned> g_aimSteps{0};
+std::atomic<float> g_aimSide{0}, g_aimUp{0}, g_aimZoom{0}, g_aimFov{0}, g_aimYaw{0}, g_aimPitch{0};
+
+void NoteAim(uintptr_t state) {  // after the blend step: what the state uses now (for probes)
+    if (!state) return;
+    g_aimSide.store(Read<float>(state + 0xC0), std::memory_order_relaxed);
+    g_aimUp.store(Read<float>(state + 0xC4), std::memory_order_relaxed);
+    g_aimZoom.store(Read<float>(state + 0xC8), std::memory_order_relaxed);
+    g_aimFov.store(Read<float>(state + 0xCC), std::memory_order_relaxed);
+    g_aimYaw.store(Read<float>(state + 0xA0), std::memory_order_relaxed);
+    g_aimPitch.store(Read<float>(state + 0xA4), std::memory_order_relaxed);
+    g_aimSteps.fetch_add(1, std::memory_order_relaxed);
+}
+
 void __fastcall AimBlendDetour(uintptr_t state, float dt) {
     NoteGameplayState(state);
     float s = AimFactor();
     uintptr_t desc = state ? Read<uintptr_t>(state + 0x40) : 0;
     if (s >= 1.0f || !desc) {
         g_aimHook.call<void>(state, dt);
+        NoteAim(state);
         return;
     }
     auto* d = reinterpret_cast<float*>(desc);
@@ -284,6 +299,7 @@ void __fastcall AimBlendDetour(uintptr_t state, float dt) {
     d[0x40 / 4] = mUd;
     d[0x64 / 4] = mFov;
     g_aimHook.call<void>(state, dt);
+    NoteAim(state);
     d[0x38 / 4] = zoom;
     d[0x3C / 4] = lr;
     d[0x40 / 4] = ud;
@@ -918,6 +934,13 @@ bool HookMid(const PatchSpec& spec, SafetyHookMid& hook, safetyhook::MidHookFn f
 }  // namespace
 
 bool AimChangeEnabled() { return g_aimChange.load(std::memory_order_relaxed); }
+
+AimSample Aim() {
+    return {g_aimSteps.load(std::memory_order_relaxed), g_aimSide.load(std::memory_order_relaxed),
+            g_aimUp.load(std::memory_order_relaxed), g_aimZoom.load(std::memory_order_relaxed),
+            g_aimFov.load(std::memory_order_relaxed), g_aimYaw.load(std::memory_order_relaxed),
+            g_aimPitch.load(std::memory_order_relaxed)};
+}
 
 Live GetLive() {
     return {g_distance.load(), g_height.load(), g_side.load(), g_aimStrength.load() * 100.0f, g_shake.load() * 100.0f};
