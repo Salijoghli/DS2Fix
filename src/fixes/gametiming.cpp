@@ -19,8 +19,12 @@
 // stays about the same as at 60 fps, since there are more frames. The blocking load path (0x1409F173C,
 // 1000 ms budget) is not touched.
 //
+// Frames while a load is under way (loading screen window or the map loader's request, fixes/loadtimes) don't feed
+// the smoothed frame time, so gameplay starts again with its own value. (Keeping the game's whole budget during loads
+// was measured: no faster; loadtimes' streaming in the frame limiter's wait is what speeds loading screens up.)
+//
 // Also logs frames that take far longer than usual (with how long the streaming slice took), so a periodic
-// hitch can be traced from DS2Fix.log.
+// hitch can be traced from DS2Fix.log. The slice's time is added up for the load time lines (SliceSeconds).
 
 #include "fixes/gametiming.h"
 
@@ -31,6 +35,7 @@
 #include <safetyhook.hpp>
 
 #include "fixes/framelimiter.h"
+#include "fixes/loadtimes.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -42,7 +47,10 @@ constexpr int kMaxHitchLines = 200;  // per session, so a bad run can't fill the
 
 SafetyHookMid g_sliceHook, g_sliceEndHook;
 std::atomic<uint32_t> g_slices{0}, g_shortened{0};  // for GetTestState
+std::atomic<int64_t> g_sliceTicks{0};                // all slices' time, QPC ticks (SliceSeconds)
 LARGE_INTEGER g_freq;
+uintptr_t g_mgrSlot = 0;  // the streaming manager singleton's global (0x141EEC2D0)
+uintptr_t g_sliceFn = 0;  // the streaming slice (0x1409F10C8)
 
 // Game thread only.
 int64_t g_lastTick = 0;
@@ -92,7 +100,7 @@ void OnTick() {
     // the budget back up to the game's 20 ms target.
     double work = frameMs - sliceMs;
     if (work < 0) work = 0;
-    if (work > 100.0) return;
+    if (work > 100.0 || loadtimes::Active()) return;
     g_workEma = g_workEma > 0 ? g_workEma + (work - g_workEma) * 0.1 : work;
 }
 
@@ -112,11 +120,29 @@ void OnSlice(SafetyHookContext& ctx) {
 
 void OnSliceEnd(SafetyHookContext&) {
     if (g_sliceStart) {
-        g_sliceMs = Ms(Now() - g_sliceStart);
+        int64_t ticks = Now() - g_sliceStart;
+        g_sliceMs = Ms(ticks);
+        g_sliceTicks.fetch_add(ticks, std::memory_order_relaxed);
         g_sliceStart = 0;
     }
 }
 }  // namespace
+
+void* StreamManager() {
+    if (!g_mgrSlot) return nullptr;
+    __try {
+        return *reinterpret_cast<void**>(g_mgrSlot);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+SliceFn SliceFunction() { return reinterpret_cast<SliceFn>(g_sliceFn); }
+uint32_t SliceCount() { return g_slices.load(std::memory_order_relaxed); }
+
+double SliceSeconds() {
+    return g_freq.QuadPart ? static_cast<double>(g_sliceTicks.load(std::memory_order_relaxed)) / g_freq.QuadPart
+                           : 0.0;
+}
 
 TestState GetTestState() {
     return {static_cast<bool>(g_sliceHook), g_slices.load(std::memory_order_relaxed),
@@ -133,6 +159,10 @@ void Install() {
 
     uintptr_t at = memory::Resolve(patches::kStreamSlice);
     uintptr_t end = at ? memory::Resolve(patches::kStreamSliceEnd) : 0;
+    if (at) {
+        g_mgrSlot = memory::RelTarget(at - 7, 3, 7);  // mov rcx, [rip+X] right before the hooked mov edx, edi
+        g_sliceFn = memory::RelTarget(at + 2, 1, 5);  // call 0x1409F10C8 right after it
+    }
     if (!at || !end) {
         logger::Info("GameTiming: streaming slice NOT patched (timer resolution 1 ms)");
         return;

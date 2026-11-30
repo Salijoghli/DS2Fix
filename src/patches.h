@@ -113,6 +113,15 @@ inline constexpr PatchSpec kStreamSliceEnd{
     "gametiming.streamSliceEnd", "48 8B 0D ?? ?? ?? ?? 8B D7 E8 ?? ?? ?? ?? 48 8B 03 48 8B CB FF 90 B0 00 00 00",
     0x0E, 0x9E60F1, 0};
 
+// Load times: the streaming manager's blocking load (0x1409F173C, `this` = the manager): while packages are pending
+// (+0x154 > 0) it runs a streaming slice with a 1000 ms budget (0x1409F10C8) and then Sleep(10). Called by the game's
+// startup (0x1409E42D4), level transitions (0x1409F0C28) and 0x14011F6DC; the frame waits until it returns.
+// kBlockingLoad = the entry (inline hook: timed).
+inline constexpr PatchSpec kBlockingLoad{
+    "loadtimes.blockingLoad",
+    "40 53 48 83 EC 20 8B 81 54 01 00 00 48 8B D9 EB 1E BA E8 03 00 00 48 8B CB E8 ?? ?? ?? ?? B9 0A 00 00 00 FF 15", 0,
+    0x9F173C, 0};
+
 // Background running: the game window's "suspend" (0x1400A18E0), called by the window procedure (0x1400A19E4) on
 // WM_ACTIVATEAPP (deactivate), WM_SIZE (minimized), WM_MOVE and WM_ENTERSIZEMOVE. It sets the inactive flag
 // (0x14074F828()->+0x40), pauses the game through the script pause object (0x140142EB8 -> Game::SetPaused
@@ -309,8 +318,9 @@ inline constexpr PatchSpec kHealthBarCtor{
     "48 8B C4 48 89 48 08 57 48 83 EC 30 48 C7 40 E8 FE FF FF FF 48 89 58 18 48 89 70 20 48 8B D9 48 8D 05 ?? ?? ?? ?? "
     "48 89 01 33 F6 89 71 08 48 8D 05 ?? ?? ?? ?? 48 89 01 48 89 51 18",
     0x2E, 0x258B46, 0};
-// Constructor of the HudSouls control (gilt counter); the `lea rax,[rip+X]` at +0xE loads its vtable (0x14144BCE8).
-// Not hooked.
+// Constructor of the HudSouls control (gilt counter); the `lea rax,[rip+X]` at +0xE loads its vtable (0x14144BCE8),
+// whose slot 0x228 is the control's update (0x140261E70, runs the display timer +0x1E4). The live control is a
+// subclass (vtable 0x14144C140, same update), so hud.cpp matches the update slot, not the vtable. Not hooked.
 inline constexpr PatchSpec kHudSoulsCtor{
     "hud.SoulsCtor",
     "40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 48 89 03 48 8D 05 ?? ?? ?? ?? 48 C7 83 D0 01 00 00 "
@@ -1268,7 +1278,7 @@ inline constexpr int kFocusSuspendSoundMgrCall = 0x54, kSoundMgrGetterLoad = 0x0
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
-                                 kGameTick,       kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
+                                 kGameTick,       kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,
