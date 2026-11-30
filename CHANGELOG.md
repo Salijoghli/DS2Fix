@@ -16,14 +16,17 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **HUD always on screen**: the health, wrath and XP bars, the potion slots and the gilt counter can stay on
   screen instead of fading out when nothing happens (F2 → Interface → HUD, `[HUD] AlwaysShowHealth`,
   `AlwaysShowPotions`, `AlwaysShowGilt`, all off by default). Cutscenes, dialogue and menus still hide them.
+- **Pickup guns** (Salvation on Earth and the other guns Death carries in both hands), F2 → Controls → Guns:
+  no recoil and a steady aim (always on: the aim circle no longer grows while walking or shooting), **Aim circle
+  size** (`[Gun] AimCircleScale`, 70%) and **Hold to drop gun** (a tap of the interact key no longer drops the gun,
+  hold it 0.5 s; `[Gun] DropHoldMs`, 500, 0 = drop at once; the drop press can't pick the gun right back up; taps at chests and other things
+  to interact with go to the game).
+- **No gun overheat** cheat: the guns you pick up never overheat (`[Cheats] NoOverheat`, off).
 
 ### Changes
 - **Faster loading screens**: the game's loader gets its work done during the 60 FPS loading screen's idle time,
   reloads (after a death, Restart from checkpoint, fast travel back) can come from the Windows file cache, and
-  every load is timed in `DS2Fix.log` (`LoadTimes:` lines). In testing a Restart from checkpoint took 2.7 s
-  instead of 6.3 s.
-  Every loading screen now runs at that 60 FPS cap, so Restart from checkpoint gets the speed-up also with
-  the gameplay FPS cap off.
+  every load is timed in `DS2Fix.log` (`LoadTimes:` lines).
 - **Unlimited ammo** cheat: only keeps the ammo full now; not overheating is the new **No gun overheat** cheat.
 - **Gear switching with the mouse wheel**: scrolling up now steps forward in the inventory's Gear order
   (Redemption, Deathgrip, Soul Splitter, Voidwalker), scrolling down steps back.

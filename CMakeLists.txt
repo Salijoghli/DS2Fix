@@ -101,6 +101,7 @@ add_library(DS2Fix SHARED
     src/fixes/levelscaling.cpp
     src/fixes/keycombos.cpp
     src/fixes/keymove.cpp
+    src/fixes/gun.cpp
     src/fixes/sacrifice.cpp
     src/fixes/sacrificescript.cpp
     src/fixes/savebackup.cpp
@@ -116,6 +117,7 @@ add_library(DS2Fix SHARED
     src/pausetest.cpp
     src/bgtest.cpp
     src/cheattest.cpp
+    src/earthguntest.cpp
     src/arenatest.cpp
     src/bloodlesstest.cpp
     src/balltest.cpp

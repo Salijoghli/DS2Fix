@@ -827,6 +827,47 @@ inline constexpr PatchSpec kOverheatAdd{
     "FF 83 18 05 00 00 48 8D B3 90 05 00 00 66 0F 6E 83 18 05 00 00 0F 5B C0 F3 0F 59 87 90 00 00 00 F3 0F 58 87 8C 00 "
     "00 00 F3 0F 58 06 F3 0F 11 06",
     40, 0x4FC7A9, 0};
+// Pickup guns (gun.cpp). ProjectileWeapon start recoil (weapon) (0x1404FB338), run by the weapon's animation event
+// handler (0x1404FC1E0, event 2): picks the kick from the current fire description (weapon +0x548: RecoilHeightMin /
+// Max +0x64 / +0x68, RecoilLeftRightMin / Max +0x6C / +0x70; RecoilUp +0x60) into +0x568 / +0x56C and sets flag 0x20.
+// The weapon update grows / decays it (0x1404FB568) and the aim camera (TargetCameraState update 0x1401C3EB4) adds
+// what the weapon reports (vtbl 0x648, +0x560 / +0x564) to its yaw / pitch. Inline hook.
+inline constexpr PatchSpec kGunStartRecoil{
+    "gun.startRecoil", "40 53 48 83 EC 40 48 8B 81 48 05 00 00 0F 29 74 24 30 48 8B D9 0F 29 7C 24 20", 0, 0x4FB338,
+    0};
+// Pickup guns: ProjectileWeapon update (0x1404FA630, rdi = weapon, rbx = its RangedWeaponDesc, xmm9 = dt):
+// `cmp byte [rbx+0x4D0], r12b` (UseMovementScatter); `je` past the movement spread step, which widens the spread
+// (+0x580) and grows the reticle (+0x554, up to MaxReticuleSize) with Death's speed. Mid hook on the cmp; skip = the
+// je target.
+inline constexpr PatchSpec kGunMoveScatter{
+    "gun.moveScatter", "45 33 E4 44 38 A3 D0 04 00 00 0F 84 ?? ?? ?? ?? 48 8B 07 48 8D 55 A0 48 8B CF FF 90", 3,
+    0x4FA6B7, 0x254};
+// Pickup guns: InputMap command query (map, GameplayCommandId, input context) -> bool down (0x14016D448): the
+// keyboard / mouse map's controller state builder (0x14016AFB8) and the menu / axis helpers ask it for every command.
+// Input context 6 = holding a gun (BFG attach point; 0x14016D30C). Inline hook.
+inline constexpr PatchSpec kInputCommandDown{
+    "gun.commandDown", "48 89 5C 24 10 48 89 6C 24 18 56 57 41 56 48 83 EC 20 80 79 2F 00 45 8B F0 44 8B CA", 0,
+    0x16D448, 0};
+// Pickup guns: the game's input context query (0x14016D30C, no arguments -> int; 6 = an item is on the player's BFG
+// attach point, i.e. a pickup gun is held). Called, not hooked.
+inline constexpr PatchSpec kInputContext{
+    "gun.inputContext",
+    "40 53 48 83 EC 20 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 0C E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 8D 54 24 38 E8 ?? ?? "
+    "?? ?? 48 8B 4C 24 38 48 8B 18 48 85 C9 74 17 F0 FF 49 08 75 11 C7 41 08 AD DE AD DE 48 8B 01 BA 01 00 00 00 FF 10 "
+    "48 8B 05 ?? ?? ?? ?? 48 85 C0 75 0C E8",
+    0, 0x16D30C, 0};
+// Pickup guns: ProjectileWeapon shot spread (0x1404FEC4C, rbx = weapon, rcx = fire desc): for a shot in a row the
+// spread (+0x580) grows by a random step times the shots in a row (+0x518), clamped to the fire desc's 0x50..0x54.
+// Mid hook on the step's first instruction; skip = past the clamp (the spread keeps its value).
+inline constexpr PatchSpec kGunShotSpread{
+    "gun.shotSpread", "F3 0F 10 71 58 FF 15 ?? ?? ?? ?? F3 44 0F 10 15 ?? ?? ?? ?? 48 8D 8B 80 05 00 00", 0, 0x4FED18,
+    0x8C};
+// Pickup guns: the aim camera's reticle step (TargetCameraState, 0x1401C45D8): xmm8 = the weapon's reticle scale
+// (+0x554: 1 standing, grows with movement / shots), stored as the {w, h} argument of the HUD's Reticle_Scale call
+// (0x140283938, the HUD movie multiplies it by its own size). Mid hook on the first store.
+inline constexpr PatchSpec kGunReticleScale{
+    "gun.reticleScale", "F3 44 0F 11 44 24 70 F3 44 0F 11 44 24 74 48 8D 54 24 70 48 8B 8F 08 01 00 00 E8", 0,
+    0x1C4BDB, 0};
 // Key Bindings: CharacterMenu requestKeyRemapping(menu, movie, callbackName, row) (0x1401A843C), the script call
 // that opens the "press a key" prompt: stores the callback (+0x308, name +0x310) and the row (+0x330). The game
 // then feeds key presses to its remap handler (0x1401A8488) until it answers CallbackKeyRemapResponse. Inline hook.
@@ -1293,7 +1334,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
-                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd,
+                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,

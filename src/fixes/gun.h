@@ -1,0 +1,48 @@
+#pragma once
+// Pickup guns ([Gun] in DS2Fix.ini; "Controls > Guns"): no recoil kick and steady aim (always on), aim circle
+// size, hold to drop.
+// See gun.cpp.
+
+namespace fixes::gun {
+void Install();
+void Reload();  // re-read settings (menu)
+
+// Earth gun probe only (earthguntest.cpp). Game thread for everything that touches the game.
+namespace test {
+// On: act like the game (recoil kick, movement spread, drop on a tap) whatever the ini says; off: the ini again.
+void ForceGame(bool on);
+struct Stats {
+    void* weapon = nullptr;    // the last pickup gun (UseAmmo set) whose update ran, null = none seen yet
+    void* desc = nullptr;      // its RangedWeaponDesc
+    unsigned updates = 0;      // weapon updates of pickup guns seen
+    unsigned recoilStarts = 0;   // recoil kicks the game started (animation event)
+    unsigned recoilSkipped = 0;  // ... of those, skipped (no recoil)
+    double lastRecoilT = -1;     // timing::Seconds of the last kick start (kept or skipped)
+    float lastRecoilUp = 0;      // the last kick's target height (weapon +0x568), 0 when skipped
+    unsigned scatterSkips = 0;   // weapon updates whose movement spread step was skipped (steady aim)
+    unsigned shotSpreadSkips = 0;  // shots in a row whose spread growth was skipped (steady aim)
+    unsigned presses = 0;        // interact key presses seen while holding a gun (input context 6)
+    int pressContext = -1;       // the player's active context type at the last such press (0 = none: drops)
+    bool pressGated = false;     // ... held back by the hold to drop (no context the context manager acts on)
+    unsigned tapsHeld = 0;       // presses held back (released before the hold time)
+    unsigned holdsPassed = 0;    // presses passed on after the hold time
+    unsigned jumpPresses = 0;    // jump key presses seen while holding a gun
+    double lastJumpPress = -1;   // timing::Seconds of the last one
+    bool hooked[3] = {};         // recoil, movement spread, command query hooks in place
+};
+Stats Get();
+// The player's active context type (PlayerContextMan +0xD0: 0 none, 7 pickup item, 12 NPC, 15 pick up the gun, ...),
+// -1 if there is no player. With a gun in hand a press in 0, 8 or 11 drops it.
+int ContextType();
+// Jump with a gun (candidate, test only): on, a jump key press with a gun held calls the player's forceJump (the
+// script native's character vtable slot 0x610). Returns how many calls were made.
+void TryForceJump(bool on);
+unsigned ForceJumps();
+// The game's input context now (6 = a pickup gun in hand), -1 if unknown.
+int InputContextNow();
+// The hold to drop in ms as it applies now (0 while ForceGame is on).
+int HoldMs();
+// The player character (the game's getPlayer), 0 if none.
+void* Player();
+}  // namespace test
+}  // namespace fixes::gun

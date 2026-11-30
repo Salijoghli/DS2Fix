@@ -38,8 +38,11 @@
 //                     UseAmmo) lose ammo (RangedWeapon+0x3F0) in two native shot paths, `dec [weapon+0x3F0]` and
 //                     `sub [weapon+0x3F0], ecx`. Mid hooks there: the count is first raised to MaxAmmo (+1 before the
 //                     dec, ecx = 0 for the sub), so a shot leaves the gun full and the gun scripts show full pips.
-//                     Overheat: the shot's `addss xmm0, [weapon+0x590]` adds the heat; for UseAmmo guns xmm0 is set
-//                     to 0 there, so the heat never builds up (it still cools down as usual).
+//   No gun overheat   the pickup guns (ProjectileWeapon, e.g. Salvation on Earth; Redemption has no heat) add heat
+//                     per shot: the shot's `addss xmm0, [weapon+0x590]` (overheated at 1, then the gun can't fire for
+//                     the fire description's OverheatDuration while it cools). For UseAmmo guns xmm0 is set to 0
+//                     there, so the heat never builds up and the gun never has to cool down (heat it already had
+//                     still cools as usual). The shot cooldown (the fire rate: 0.1 s, 1 s for a charged shot) stays.
 //   XP / gilt         Player::addExperience and Player::addCurrency scale positive amounts. The merchant's sell path
 //                     (a direct call, recognised by its return address) is not scaled.
 //   Buttons           addCurrency (no gilt bonus), addBonusSkillPoints, and addExperience with exactly the XP the
@@ -150,7 +153,7 @@ bool g_haveGod = false, g_haveWrath = false, g_havePotions = false, g_haveOneHit
 std::atomic<bool> g_enabled{false};
 std::atomic<bool> g_god{false}, g_infWrath{false}, g_infPotions{false}, g_oneHit{false}, g_oneHitBoss{false};
 std::atomic<float> g_xpMult{1.f}, g_giltMult{1.f};
-std::atomic<bool> g_horseStamina{false}, g_infAmmo{false};
+std::atomic<bool> g_horseStamina{false}, g_infAmmo{false}, g_noOverheat{false};
 std::atomic<bool> g_testAmmo{false};
 std::atomic<bool> g_testHorse{false};  // in-game test (src/cheattest.cpp): on regardless of the ini
 
@@ -586,6 +589,7 @@ constexpr int kUseAmmoOffset = 0x424;  // RangedWeaponDesc: UseAmmo (byte)
 constexpr int kMaxAmmoOffset = 0x428;  // RangedWeaponDesc: MaxAmmo
 
 bool AmmoOn() { return g_infAmmo || g_testAmmo; }
+bool NoOverheatOn() { return g_noOverheat || g_testAmmo; }
 
 int ReadInt(const void* base, int offset) {  // -1 = unreadable
     if (!base) return -1;
@@ -651,7 +655,7 @@ void OnAmmoShot(safetyhook::Context& ctx) {
 void OnOverheatAdd(safetyhook::Context& ctx) {
     if (!(ctx.xmm0.f32[0] > 0.f) || !UsesAmmo(reinterpret_cast<void*>(ctx.r14))) return;
     ++g_heatAdds;
-    if (AmmoOn()) {
+    if (NoOverheatOn()) {
         ctx.xmm0.f32[0] = 0.f;
         ++g_heatKept;
     }
@@ -1489,17 +1493,18 @@ void Reload() {
          oneHit = config::GetBool(kSection, L"OneHitKills", false),
          oneHitBoss = config::GetBool(kSection, L"OneHitKillsBosses", false),
          horse = config::GetBool(kSection, L"UnlimitedHorseStamina", false),
-         ammo = config::GetBool(kSection, L"UnlimitedAmmo", false);
+         ammo = config::GetBool(kSection, L"UnlimitedAmmo", false),
+         heat = config::GetBool(kSection, L"NoOverheat", false);
     float xp = mult(L"XpMultiplier"), gilt = mult(L"GiltMultiplier");
     bool enabled = config::GetBool(kSection, L"Enabled", false);
     if (enabled != g_enabled.exchange(enabled)) logger::Write(enabled ? "Cheats: enabled" : "Cheats: disabled");
     if (!enabled) {  // saved values stay in the ini; nothing is active
-        god = wrath = potions = oneHit = oneHitBoss = horse = ammo = false;
+        god = wrath = potions = oneHit = oneHitBoss = horse = ammo = heat = false;
         xp = gilt = 1.f;
     }
     bool changed = god != g_god || wrath != g_infWrath || potions != g_infPotions || oneHit != g_oneHit ||
                    oneHitBoss != g_oneHitBoss || xp != g_xpMult || gilt != g_giltMult || horse != g_horseStamina ||
-                   ammo != g_infAmmo;
+                   ammo != g_infAmmo || heat != g_noOverheat;
     g_god = god;
     g_infWrath = wrath;
     g_infPotions = potions;
@@ -1507,13 +1512,14 @@ void Reload() {
     g_oneHitBoss = oneHitBoss;
     g_horseStamina = horse;
     g_infAmmo = ammo;
+    g_noOverheat = heat;
     g_xpMult = xp;
     g_giltMult = gilt;
     if (changed)
         logger::Info("Cheats: god mode {}, infinite wrath {}, infinite potions {}, one-hit kills {} (bosses {}), "
-                     "unlimited horse stamina {}, unlimited ammo {}, XP x{:.2f}, gilt x{:.2f}",
+                     "unlimited horse stamina {}, unlimited ammo {}, no gun overheat {}, XP x{:.2f}, gilt x{:.2f}",
                      OnOff(god), OnOff(wrath), OnOff(potions), OnOff(oneHit), OnOff(oneHitBoss), OnOff(horse),
-                     OnOff(ammo), xp, gilt);
+                     OnOff(ammo), OnOff(heat), xp, gilt);
 }
 
 void Install() {
@@ -1587,7 +1593,7 @@ void Install() {
             g_haveAmmo = g_ammoFireHook && g_ammoShotHook;
         }
         if (heat) g_overheatHook = safetyhook::create_mid(reinterpret_cast<void*>(heat), &OnOverheatAdd);
-        if (g_haveAmmo && !g_overheatHook) logger::Write("Cheats: overheat hook not installed; unlimited ammo still works");
+        if (g_haveAmmo && !g_overheatHook) logger::Write("Cheats: overheat hook not installed: no gun overheat unavailable; unlimited ammo still works");
     }
 
     if (addExp) {
