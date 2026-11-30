@@ -11,6 +11,27 @@ inline constexpr DWORD kFrameExStyles = WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE |
 constexpr DWORD BorderlessStyle(DWORD style) { return (style & ~kFrameStyles) | WS_POPUP; }
 // Also drops WS_EX_TOPMOST so alt-tab and overlays behave.
 constexpr DWORD BorderlessExStyle(DWORD ex) { return ex & ~(kFrameExStyles | WS_EX_TOPMOST); }
+
+// The game's window style says which mode it is in (the D3D9 renderer, 0x14074B3C4 / 0x14074ADC4): 0x90000000
+// (WS_POPUP | WS_VISIBLE) for fullscreen, 0x10CA0000 (caption, system menu, minimize box) for windowed.
+constexpr bool GameWantsFrame(DWORD style) { return (style & WS_CAPTION) == WS_CAPTION; }
+
+// Where a framed window of outer size w x h goes in a work area (left, top, right, bottom): centred, and no larger
+// than the work area (its client area then is smaller than the game's back buffer, which is fitted into it).
+struct Placement {
+    int x = 0, y = 0, w = 0, h = 0;
+};
+constexpr Placement CentredIn(int left, int top, int right, int bottom, int w, int h) {
+    int aw = right - left, ah = bottom - top;
+    Placement p;
+    p.w = w < aw ? w : aw;
+    p.h = h < ah ? h : ah;
+    if (p.w < 1) p.w = 1;
+    if (p.h < 1) p.h = 1;
+    p.x = left + (aw - p.w) / 2;
+    p.y = top + (ah - p.h) / 2;
+    return p;
+}
 }  // namespace fixes::borderless
 
 namespace fixes::borderless {
