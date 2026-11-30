@@ -333,7 +333,7 @@ void LogViewport(const char* what, const Viewport& v) {
                  v.bufferHeight, full ? " (full screen)" : "");
 }
 
-void (*g_drawListeners[8])(void* root) = {};
+void (*g_drawListeners[32])(void* root) = {};  // 9 in use on 2026-11-30 (8 dropped the 9th silently)
 void (*g_updateListeners[4])(void* hud, void* movie) = {};
 
 void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
@@ -905,6 +905,7 @@ void AddDrawListener(void (*fn)(void* root)) {
             slot = fn;
             return;
         }
+    logger::Write("HUD: draw listener list full, a listener was NOT added");
 }
 
 void AddUpdateListener(void (*fn)(void* hud, void* movie)) {
@@ -913,6 +914,7 @@ void AddUpdateListener(void (*fn)(void* hud, void* movie)) {
             slot = fn;
             return;
         }
+    logger::Write("HUD: update listener list full, a listener was NOT added");
 }
 
 void Reload() { LoadSettings(); }
