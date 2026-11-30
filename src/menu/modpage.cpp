@@ -715,6 +715,9 @@ void OnChange(const char* name, const gfx::Value* value) {
         case Kind::Action:
             logger::Info("Mod Settings: '{}' chosen", s.label);
             if (s.apply) s.apply();
+            if (s.pageStatus)
+                if (const char* st = s.pageStatus(); st && *st && std::strlen(st) <= settings::kPageCheckChars)
+                    SetText(r, st);
             Sound("UI_options_value_confirm");
             break;
     }

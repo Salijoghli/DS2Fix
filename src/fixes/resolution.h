@@ -6,6 +6,9 @@ namespace fixes::resolution {
 // where the startup hook is installed (see resolution.cpp). Not tied to [Borderless]: the game ignores the option at
 // startup in exclusive fullscreen too.
 void InstallEarly(const std::wstring& gameDir);
+// The options file the game reads (Steam's folder for the app and the signed-in account, else Documents), "" if none.
+// Registry and file lookups only (DllMain-safe). For the log header and the problem report.
+std::wstring OptionsFile(const std::wstring& gameDir);
 // InitHooks: installs the startup hook if SteamAPI_Init didn't (too late for this start then; logged), and the live
 // change hooks (setDisplayResolution, the options file writer).
 void Install();

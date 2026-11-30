@@ -1,0 +1,368 @@
+// "Export problem report": one zip on the Desktop with everything needed to debug a problem remotely (see diag.h).
+// Text files are anonymised (user profile path -> %USERPROFILE%, user and computer name, Steam ids). Save games are
+// never included.
+
+#include <windows.h>
+#include <shlobj.h>
+
+#include <algorithm>
+#include <format>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "diag/diag.h"
+#include "diag/internal.h"
+#include "diaglogic.h"
+#include "log.h"
+#include "menu/menu.h"
+
+namespace diag {
+namespace {
+constexpr size_t kMaxDumpBytes = 64u << 20;  // all dumps together
+constexpr size_t kMaxLogBytes = 16u << 20;   // per log (the end is kept)
+constexpr size_t kCrashDumps = 3, kHangDumps = 2;
+
+std::mutex g_statusMutex;
+std::string g_status, g_pageStatus;
+std::mutex g_exportMutex;  // one export at a time
+std::wstring g_lastPath;    // under g_statusMutex
+
+bool ReadFileShared(const std::wstring& path, std::string& out, size_t maxBytes = SIZE_MAX) {
+    // Share write too: DS2Fix.log is open for writing (by this process) while it is copied.
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size{};
+    bool ok = GetFileSizeEx(f, &size) != 0;
+    if (ok) {
+        uint64_t n = static_cast<uint64_t>(size.QuadPart), skip = 0;
+        if (n > maxBytes) skip = n - maxBytes, n = maxBytes;
+        if (skip) {
+            LARGE_INTEGER at{};
+            at.QuadPart = static_cast<LONGLONG>(skip);
+            SetFilePointerEx(f, at, nullptr, FILE_BEGIN);
+        }
+        out.resize(static_cast<size_t>(n));
+        DWORD got = 0;
+        size_t done = 0;
+        while (ok && done < out.size()) {
+            DWORD chunk = static_cast<DWORD>(std::min<size_t>(out.size() - done, 1u << 24));
+            ok = ReadFile(f, out.data() + done, chunk, &got, nullptr) && got > 0;
+            done += got;
+        }
+        out.resize(done);
+        if (skip) out = std::format("[... the first {} bytes are left out ...]\n", skip) + out;
+        ok = true;
+    }
+    CloseHandle(f);
+    return ok;
+}
+
+std::vector<std::wstring> List(const std::wstring& pattern) {
+    std::vector<std::wstring> v;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pattern.c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return v;
+    do
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) v.push_back(fd.cFileName);
+    while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return v;
+}
+
+std::wstring Env(const wchar_t* name) {
+    wchar_t buf[512]{};
+    DWORD n = GetEnvironmentVariableW(name, buf, 512);
+    return n > 0 && n < 512 ? buf : L"";
+}
+
+struct Anon {
+    std::vector<diaglogic::Replacement> rules;
+    std::vector<std::string> ids;
+};
+
+Anon MakeAnon() {
+    Anon a;
+    a.rules = diaglogic::UserRules(Utf8(Env(L"USERPROFILE")), Utf8(Env(L"USERNAME")), Utf8(Env(L"COMPUTERNAME")));
+    DWORD active = 0, size = sizeof active;
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam\\ActiveProcess", L"ActiveUser", RRF_RT_REG_DWORD, nullptr,
+                 &active, &size);
+    if (active) a.ids.push_back(std::to_string(active));
+    // Account folders: Steam's userdata and Documents\My Games\Darksiders2\<account id>.
+    wchar_t steam[MAX_PATH]{};
+    size = sizeof steam;
+    std::vector<std::wstring> roots;
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", RRF_RT_REG_SZ, nullptr, steam, &size) ==
+        ERROR_SUCCESS)
+        roots.push_back(std::wstring(steam) + L"\\userdata\\*");
+    wchar_t docs[MAX_PATH]{};
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, docs)))
+        roots.push_back(std::wstring(docs) + L"\\My Games\\Darksiders2\\*");
+    for (auto& r : roots) {
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW(r.c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do {
+            std::wstring n = fd.cFileName;
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && n.size() >= 5 &&
+                std::all_of(n.begin(), n.end(), [](wchar_t c) { return c >= L'0' && c <= L'9'; }))
+                a.ids.push_back(Utf8(n));
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    return a;
+}
+
+std::string Clean(const std::string& text, const Anon& a) { return diaglogic::Anonymise(text, a.rules, a.ids); }
+
+// Application Error events of the game from the Windows event log (crashes DS2Fix's handler may not see).
+std::string WindowsEvents(const std::wstring& tempDir) {
+    std::wstring out = tempDir + L"DS2Fix_report_events.txt";
+    SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
+    HANDLE f = CreateFileW(out.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return "";
+    std::wstring cmd =
+        L"wevtutil.exe qe Application /c:10 /rd:true /f:text /q:\"*[System[Provider[@Name='Application Error' or "
+        L"@Name='Windows Error Reporting']]] and *[EventData[Data='Darksiders2.exe']]\"";
+    STARTUPINFOW si{sizeof si};
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = si.hStdError = f;
+    PROCESS_INFORMATION pi{};
+    std::string text;
+    if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        if (WaitForSingleObject(pi.hProcess, 4000) == WAIT_TIMEOUT) TerminateProcess(pi.hProcess, 1);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    CloseHandle(f);
+    ReadFileShared(out, text, 1u << 20);
+    DeleteFileW(out.c_str());
+    return text;
+}
+
+// The crash / hang / error lines of a log (with the stack lines right after them), and how the run ended.
+void ScanLog(const std::string& name, const std::string& text, std::vector<std::string>& events, std::string& runLine) {
+    std::string started, version;
+    bool closed = false;
+    size_t pos = 0;
+    int keepAfter = 0;
+    while (pos < text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(pos, end - pos);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        pos = end + 1;
+        if (line.starts_with("Started   ")) started = line.substr(10, 19);
+        if (line.starts_with("DS2Fix    ")) version = line.substr(10);
+        std::string body = line.size() > 15 && line[0] == '[' ? line.substr(15) : line;
+        if (body.starts_with("DS2Fix: the game is closing")) closed = true;
+        bool event = body.starts_with("CRASH") || body.starts_with("HANG") || body.starts_with("ERROR:") ||
+                     body.starts_with("Crash dump") || body.starts_with("Hang dump") || body.starts_with("Exception (first");
+        if (event && events.size() < 40) {
+            events.push_back("  " + name + " " + line.substr(0, 400));
+            keepAfter = 4;
+        } else if (keepAfter > 0 && body.starts_with("  ")) {
+            if (events.size() < 60) events.push_back("    " + body.substr(0, 400));
+            --keepAfter;
+        } else {
+            keepAfter = 0;
+        }
+    }
+    runLine = std::format("  {}: started {}, {}; {}", name, started.empty() ? "?" : started,
+                          version.empty() ? "no header (older DS2Fix)" : version,
+                          closed ? "closed normally"
+                                 : name == "DS2Fix.log" ? "still running"
+                                                        : "no closing line (crashed, froze, was killed or the PC shut down)");
+}
+
+std::wstring DesktopDir() {
+    wchar_t buf[MAX_PATH]{};
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, SHGFP_TYPE_CURRENT, buf))) return buf;
+    return {};
+}
+
+const char* kReadme =
+    "DS2Fix problem report\r\n"
+    "=====================\r\n"
+    "\r\n"
+    "This zip was made by DS2Fix (F2 menu or Mod Settings > General > Stability > Export problem report).\r\n"
+    "Send the whole zip to the person who gave you DS2Fix, with a few words about what happened and when.\r\n"
+    "\r\n"
+    "What is inside:\r\n"
+    "  summary.txt         the short version: DS2Fix and game version, your PC, warnings, crashes and freezes\r\n"
+    "  DS2Fix.log          the current (or last) game session; DS2Fix.1.log .. DS2Fix.4.log are the sessions before\r\n"
+    "  DS2Fix_crash_*.dmp  memory snapshots written when the game crashed (newest few)\r\n"
+    "  DS2Fix_hang_*.dmp   memory snapshots written when the game froze (newest few)\r\n"
+    "  DS2Fix.ini          your DS2Fix settings\r\n"
+    "  options.dopt        the game's own options (resolution, volumes, ...)\r\n"
+    "  windows_events.txt  Windows' own crash records for the game, if any\r\n"
+    "\r\n"
+    "Privacy: your Windows user name, computer name and Steam id were replaced in the text files\r\n"
+    "(%USERPROFILE%, <user>, <computer>, <steamid>). Save games are NOT included. The .dmp files are\r\n"
+    "memory snapshots of the game only (no other programs); they hold the game's own data and file paths.\r\n";
+}  // namespace
+
+bool ExportReport(std::wstring& zipPath, std::string& summaryOut) {
+    std::lock_guard exportLock(g_exportMutex);
+    logger::Commit();  // the current log up to this moment
+    const std::wstring dir = GameDir();
+    const Anon anon = MakeAnon();
+    const auto now = Now();
+    std::vector<std::string> events, runs;
+
+    // Logs (newest first).
+    std::vector<std::pair<std::string, std::string>> logs;
+    for (int i = 0; i < diaglogic::kKeepLogs; ++i) {
+        std::wstring n = diaglogic::RotatedName(L"DS2Fix", L".log", i);
+        std::string text;
+        if (!ReadFileShared(dir + n, text, kMaxLogBytes)) continue;
+        std::string name = Utf8(n), clean = Clean(text, anon), run;
+        ScanLog(name, clean, events, run);
+        runs.push_back(run);
+        logs.push_back({name, std::move(clean)});
+    }
+
+    // Dumps: the newest few of each kind, and an old-style DS2Fix_crash.dmp.
+    std::vector<std::wstring> dumps;
+    auto names = List(dir + L"DS2Fix_*.dmp");
+    for (auto& d : diaglogic::Newest(names, L"DS2Fix_crash_", L".dmp", kCrashDumps)) dumps.push_back(d);
+    for (auto& d : diaglogic::Newest(names, L"DS2Fix_hang_", L".dmp", kHangDumps)) dumps.push_back(d);
+    if (std::find(names.begin(), names.end(), L"DS2Fix_crash.dmp") != names.end()) dumps.push_back(L"DS2Fix_crash.dmp");
+    std::vector<std::pair<std::string, std::string>> dumpData;
+    size_t dumpBytes = 0;
+    std::vector<std::string> skipped;
+    for (auto& d : dumps) {
+        std::string data;
+        if (!ReadFileShared(dir + d, data)) continue;
+        if (dumpBytes + data.size() > kMaxDumpBytes) {
+            skipped.push_back(Utf8(d));
+            continue;
+        }
+        dumpBytes += data.size();
+        dumpData.push_back({Utf8(d), std::move(data)});
+    }
+
+    std::string ini, options, eventsText;
+    bool haveIni = ReadFileShared(dir + L"DS2Fix.ini", ini, 1u << 20);
+    std::wstring optPath = OptionsFilePath();
+    bool haveOptions = !optPath.empty() && ReadFileShared(optPath, options, 1u << 20);
+    wchar_t temp[MAX_PATH]{};
+    GetTempPathW(MAX_PATH, temp);
+    eventsText = WindowsEvents(temp);
+    bool haveEvents = eventsText.find("Event[") != std::string::npos;
+
+    // summary.txt
+    std::string s;
+    s += std::format("DS2Fix problem report, made {}\n\n", diaglogic::Stamp(now));
+    for (auto& l : HeaderLines()) s += l + "\n";
+    for (auto& l : LateInfo()) s += "Later     " + l + "\n";
+    s += std::format("\nThis run (up {}):\n", RunTime());
+    for (auto& l : logger::SummaryLines()) s += "  " + l + "\n";
+    auto wd = GetWatchdogInfo();
+    if (wd.hangs) s += std::format("  {} freeze(s) noticed by the watchdog this run\n", wd.hangs);
+    s += "\nRuns in the included logs (newest first):\n";
+    for (auto& r : runs) s += r + "\n";
+    s += "\nCrashes, freezes and errors in the included logs:\n";
+    if (events.empty()) s += "  none\n";
+    for (auto& e : events) s += e + "\n";
+    if (haveEvents) s += "\nWindows recorded crashes of the game: see windows_events.txt\n";
+    if (!skipped.empty()) {
+        s += "\nDumps left out (over the size cap):";
+        for (auto& k : skipped) s += " " + k;
+        s += "\n";
+    }
+
+    // The files in the order a reader wants them (summary.txt first, then README.txt); summary.txt lists the others.
+    std::vector<std::pair<std::string, const std::string*>> order;
+    std::string readme = kReadme;
+    order.push_back({"README.txt", &readme});
+    for (auto& [n, t] : logs) order.push_back({n, &t});
+    for (auto& [n, d] : dumpData) order.push_back({n, &d});
+    std::string iniClean = haveIni ? Clean(ini, anon) : std::string();
+    if (haveIni) order.push_back({"DS2Fix.ini", &iniClean});
+    if (haveOptions) order.push_back({"options.dopt", &options});
+    std::string eventsClean = haveEvents ? Clean(eventsText, anon) : std::string();
+    if (haveEvents) order.push_back({"windows_events.txt", &eventsClean});
+    s += "\nFiles in this zip:\n";
+    for (auto& [n, d] : order) s += std::format("  {:<28} {:>8} KB\n", n, (d->size() + 1023) / 1024);
+    std::string summary = Clean(s, anon);
+    // CRLF for Notepad on older Windows.
+    std::string crlf;
+    for (char c : summary) {
+        if (c == '\n') crlf += '\r';
+        crlf += c;
+    }
+    diaglogic::ZipWriter zip(now);
+    zip.Add("summary.txt", crlf);
+    for (auto& [n, d] : order) zip.Add(n, *d);
+    const auto& bytes = zip.Finish();
+
+    std::wstring desktop = DesktopDir();
+    std::wstring outDir = desktop.empty() ? dir : desktop + L"\\";
+    zipPath = outDir + L"DS2Fix_report_" + diaglogic::WStamp(now) + L".zip";
+    HANDLE f = CreateFileW(zipPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE && !desktop.empty()) {  // Desktop not writable: next to the game
+        zipPath = dir + L"DS2Fix_report_" + diaglogic::WStamp(now) + L".zip";
+        f = CreateFileW(zipPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    }
+    if (f == INVALID_HANDLE_VALUE) {
+        logger::Warn("Diagnostics: the report could not be written ({})", GetLastError());
+        return false;
+    }
+    DWORD put32 = 0;
+    bool ok = WriteFile(f, bytes.data(), static_cast<DWORD>(bytes.size()), &put32, nullptr) && put32 == bytes.size();
+    CloseHandle(f);
+    if (!ok) {
+        DeleteFileW(zipPath.c_str());
+        logger::Warn("Diagnostics: writing the report failed ({})", GetLastError());
+        return false;
+    }
+    summaryOut = std::format("{} files, {} KB", order.size() + 1, (bytes.size() + 1023) / 1024);
+    logger::Plain("Diagnostics: report exported to {} ({})", Utf8(zipPath), summaryOut);
+    {
+        std::lock_guard lock(g_statusMutex);
+        g_lastPath = zipPath;
+    }
+    return true;
+}
+
+void ExportAction() {
+    std::wstring path;
+    std::string summary;
+    bool ok = ExportReport(path, summary);
+    std::string shown;
+    if (ok) {
+        std::wstring desktop = DesktopDir();
+        std::wstring name = path.substr(path.find_last_of(L"\\/") + 1);
+        bool onDesktop = !desktop.empty() && path.rfind(desktop, 0) == 0;
+        shown = onDesktop ? "Desktop\\" + Utf8(name) : Utf8(path);
+    }
+    {
+        std::lock_guard lock(g_statusMutex);
+        g_status = ok ? "Saved to " + shown : "Export failed (see DS2Fix.log)";
+        g_pageStatus = ok ? "Report saved" : "Report failed";
+    }
+    menu::Notify(ok ? "DS2Fix: problem report saved to " + shown + "\nSend this zip file to get help."
+                    : "DS2Fix: the problem report could not be written (see DS2Fix.log)",
+                 12);
+}
+
+std::wstring LastReportPath() {
+    std::lock_guard lock(g_statusMutex);
+    return g_lastPath;
+}
+
+const char* ExportStatus() {
+    static thread_local std::string copy;
+    std::lock_guard lock(g_statusMutex);
+    copy = g_status;
+    return copy.c_str();
+}
+const char* ExportPageStatus() {
+    static thread_local std::string copy;
+    std::lock_guard lock(g_statusMutex);
+    copy = g_pageStatus;
+    return copy.c_str();
+}
+}  // namespace diag

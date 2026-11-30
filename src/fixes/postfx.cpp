@@ -444,7 +444,7 @@ void OnRenderTargetTexture(IDirect3DTexture9* tex, unsigned w, unsigned h, unsig
     if (t_ownTexture) return;
     g_rtCreated.fetch_add(1, std::memory_order_relaxed);
     bool screen = w >= 640 && h >= 360;  // screen-sized: logged (shadow maps and small views are not)
-    if (screen) logger::Info("PostFX: game render target texture {}x{} format {} usage {:#x}", w, h, static_cast<int>(format), usage);
+    if (screen) logger::Verbose("PostFX: game render target texture {}x{} format {} usage {:#x}", w, h, static_cast<int>(format), usage);
     if (!screen || !DepthFormat(format)) return;
     std::lock_guard lock(g_candMutex);
     if (g_cand.size() >= kMaxCandidates) return;

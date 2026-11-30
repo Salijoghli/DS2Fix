@@ -6,12 +6,12 @@
 #include <atomic>
 
 #include "config.h"
+#include "diag/diag.h"
 #include "log.h"
 #include "memory.h"
 
 namespace crashlog {
 namespace {
-std::wstring g_dumpPath;
 LPTOP_LEVEL_EXCEPTION_FILTER g_prevFilter = nullptr;
 std::atomic<int> g_firstChanceLogged{0};
 std::atomic<bool> g_dumped{false};
@@ -74,14 +74,31 @@ void LogException(const char* kind, EXCEPTION_POINTERS* ep) {
 
 void WriteDump(EXCEPTION_POINTERS* ep) {
     if (g_dumped.exchange(true)) return;
-    HANDLE f = CreateFileW(g_dumpPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return;
+    logger::Commit();  // the lines above are on disk before anything else can go wrong
+    static wchar_t path[MAX_PATH];
+    if (!diag::NewDumpPath(L"crash", path, MAX_PATH)) return;
+    HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) {
+        logger::Plain("Crash dump could not be created ({})", GetLastError());
+        logger::Commit();
+        return;
+    }
     MINIDUMP_EXCEPTION_INFORMATION mei{GetCurrentThreadId(), ep, FALSE};
     BOOL ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), f,
                                 static_cast<MINIDUMP_TYPE>(MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithThreadInfo),
                                 &mei, nullptr, nullptr);
     CloseHandle(f);
-    logger::Write(ok ? "Crash dump written: DS2Fix_crash.dmp" : "Crash dump failed");
+    const wchar_t* name = wcsrchr(path, L'\\') ? wcsrchr(path, L'\\') + 1 : path;
+    char narrow[MAX_PATH]{};
+    WideCharToMultiByte(CP_UTF8, 0, name, -1, narrow, MAX_PATH, nullptr, nullptr);
+    if (ok)
+        logger::Plain("Crash dump written: {} (next to the game; F2 > General > Stability > Export problem report "
+                      "packs it)", narrow);
+    else
+        logger::Plain("Crash dump failed ({})", GetLastError());
+    for (auto& l : logger::SummaryLines()) logger::Plain("{}", l);
+    logger::Commit();
+    diag::PruneDumps(L"crash");
 }
 
 bool InGameExe(uintptr_t addr) {
@@ -108,9 +125,8 @@ LONG WINAPI Unhandled(EXCEPTION_POINTERS* ep) {
 }
 }  // namespace
 
-void Install(const std::wstring& gameDir) {
+void Install(const std::wstring&) {
     if (!config::GetBool(L"CrashLog", L"Enabled", true)) return;
-    g_dumpPath = gameDir + L"DS2Fix_crash.dmp";
     AddVectoredExceptionHandler(1, Vectored);
     g_prevFilter = SetUnhandledExceptionFilter(Unhandled);
     logger::Info("Crash logger installed");

@@ -551,6 +551,8 @@ void InstallEarly(const std::wstring& gameDir) {
     if (!g_SteamAPI_Init) logger::Write("Resolution: steam_api64.dll!SteamAPI_Init import not found (hooked late)");
 }
 
+std::wstring OptionsFile(const std::wstring& gameDir) { return FindOptionsFile(gameDir); }
+
 void Install() {
     InstallHook();  // no-op if SteamAPI_Init did it; else as early as we can (maybe too late)
     InstallLive();
