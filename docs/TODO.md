@@ -112,6 +112,13 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   function, earlier). Probe: DS2Fix_restest (src/restest.h), "res=1920x1200" in the flag file forces that size for
   the session. To confirm in game: picture, bars, menu clicks, F2 menu, HUD presets; then choose a resolution in
   Options > Video, Esc, restart: the game must start at it.
+  Run 10 (2026-11-30): res= got saved into options.dopt; the bar point's movie check failed (pointer outside the
+  picture). Live change (work/live-res): the app's size setter (0x1409E8164) + dirty bit make the app's frame update
+  reset the device at the new size (0x1409E81AC -> 0x14074B3C4 -> 0x14074E7F8); setDisplayResolution is hooked and
+  hands the size over 0.75 s after the slider rests; the options movie's g_CurrentResolution is updated so the
+  restart note goes. The options writer (0x14077F380) saves the file's size while res= or a probe size is in
+  effect. Bar point informational. To confirm: DS2Fix_restest "live=1920x1200,2560x1440" (borderless and Borderless
+  off), the slider by hand (note, picture, HUD, F2, post effects), options.dopt unchanged after the probe.
 - [ ] Collectibles on the world map (user, 2026-11-29): Lost Relics, Stonebites, gnome statues, Book of the Dead pages,
   chests, Boatman coins as map icons (game icon art, tinted), toggle per type, collected ones hidden or dimmed, legend
   rows, optional minimap within range. Positions from worlds.bin level data (table), collected state from the pickup
