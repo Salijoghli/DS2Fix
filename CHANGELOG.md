@@ -12,7 +12,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 
 ## Unreleased
 
-Nothing yet.
+### Changes
+- **Skip story recap on load** is now off by default: the narrated "story so far" screen shows again when a
+  save loads, as in the game. Turn it on in F2 → General → Startup (`[IntroVideos] SkipRecap`).
 
 ## v0.5.0 (2026-11-30)
 
