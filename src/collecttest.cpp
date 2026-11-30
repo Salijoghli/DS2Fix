@@ -85,8 +85,11 @@ col::test::Stats LogStats(const char* when) {
                  PerType(s.drawn));
     logger::Info("CollectTest: [{}] in view: {}; dimmed (found): {}; hidden (found): {}", when, PerType(s.visible),
                  PerType(s.dimmed), PerType(s.hidden));
-    logger::Info("CollectTest: [{}] dungeon groups on this map: {} ({} collectibles); legend rows {}", when, s.groups,
-                 s.groupSpots, s.legendRows);
+    logger::Info("CollectTest: [{}] dungeon groups on this map: {} ({} collectibles); legend rows {}, {} with an "
+                 "icon{}{}{}",
+                 when, s.groups, s.groupSpots, s.legendRows, s.legendIcons,
+                 s.legendNoIcon.empty() ? "" : "; NO ICON: ", s.legendNoIcon,
+                 s.legendFallback.empty() ? std::string() : "; fallback quest circle: " + s.legendFallback);
     std::string found;
     for (int t = 0; t < 6; ++t) {
         char b[48];
@@ -97,6 +100,15 @@ col::test::Stats LogStats(const char* when) {
                  s.saveRead ? "read" : "NOT READ", found, s.saveWorlds.empty() ? "none" : s.saveWorlds, s.iconsLoaded,
                  s.iconCount);
     return s;
+}
+
+// Every legend row shows an icon (its own or the fallback circle); `when` names the check.
+void CheckLegendIcons(const col::test::Stats& s, const char* when) {
+    if (s.legendRows > 0 && (!s.legendNoIcon.empty() || s.legendIcons < s.legendRows))
+        Fail(std::string("legend rows without an icon (") + when + "): " +
+             (s.legendNoIcon.empty() ? std::to_string(s.legendRows - s.legendIcons) + " rows" : s.legendNoIcon));
+    if (!s.legendFallback.empty())
+        logger::Info("CollectTest: note: legend icon texture missing for {} (fallback circle shown)", s.legendFallback);
 }
 
 void Finish() {
@@ -147,6 +159,7 @@ void OnTick() {
             return;
         case Phase::Snapshot: {
             auto s = LogStats(g_toggled ? "overworld" : "map");
+            CheckLegendIcons(s, g_toggled ? "overworld" : "map");
             if (!g_toggled) {
                 if (!s.mapSeen) Fail("no icon pass on the full map");
                 if (s.map.empty()) Fail("map region shown not in the table");
@@ -198,6 +211,9 @@ void OnTick() {
             logger::Info("CollectTest: view center ({:.0f}, {:.0f}); panel for {}: {}", cx, cy, g_groupName,
                          flat.empty() ? "EMPTY" : flat);
             if (flat.empty()) Fail("hover panel empty on the dungeon group " + g_groupName);
+            logger::Info("CollectTest: legend at the dungeon group: {} rows, {} with an icon{}{}", s.legendRows,
+                         s.legendIcons, s.legendNoIcon.empty() ? "" : "; NO ICON: ", s.legendNoIcon);
+            CheckLegendIcons(s, "at the dungeon group");
             g_phase = Phase::Close;
             return;
         }
