@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 
 namespace fixes::appearancemenu {
 // Looks chosen in the inventory: the game's item popup (Accept on an armor piece or weapon) gets "Use this look"
@@ -56,6 +57,12 @@ int CatalogPicks();
 bool PageSettled();
 // The last "Appearance..." got to the Inventory page by itself (key + tab switch, or it was already in front).
 bool OpenedInventory();
+// The game's tabbed menu (Chronicle / Character menu, any page) is in front: clicks the first tab whose category or
+// item is one of `names` (in that order of preference), the way the tab row does (as "Appearance..." switches to
+// Inventory). For the probes. `tabs` gets the tab names for the log, `index` the tab found (-1 none). Returns 1
+// clicked, 2 that tab is selected already, 0 the tab row was not seen drawn yet (call again on the next frames), -1
+// no such tab, -2 the click failed.
+int ClickMenuTab(const char* const* names, int count, char* tabs, size_t cap, int* index);
 // What the grid draws, read from the movie's view (not from DS2Fix's own bookkeeping).
 struct GridView {
     int category = -1;       // slot of the category the movie has selected (-1 another one or unreadable)
