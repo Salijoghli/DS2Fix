@@ -10,6 +10,8 @@ namespace input {
 void InstallEarly();                 // Raw Input and XInput import hooks
 void WrapDirectInput(void* dinput);  // called by the dinput8 proxy with the IDirectInput8 it returns
 void SetBlocked(bool blocked);
+// Windows reported a device change (WM_DEVICECHANGE): re-check empty controller slots soon.
+void DevicesChanged();
 bool Blocked();
 
 // Mouse input captured from the game's raw input while blocked (it registers raw input without legacy
@@ -53,5 +55,6 @@ bool CursorPos(POINT& p);
 // Hooks the exe's GetCursorPos import (borderless); returns the original, or null.
 void* HookCursorPosImport(void* replacement);
 // XInputGetState without DS2Fix's pad filter (what the pad really does), idle while another window is active.
+// An empty slot is answered from the same cache as the game's calls (re-checked every 2 s).
 DWORD ReadPad(DWORD user, XINPUT_STATE* state);
 }  // namespace input

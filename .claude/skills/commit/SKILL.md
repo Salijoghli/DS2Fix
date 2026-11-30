@@ -51,7 +51,7 @@ Format:
 ```
 <type>(<scope>): <summary>
 
-<body: what changed and why, wrapped at ~72 columns>
+<body: 1-3 short plain sentences, optional>
 ```
 
 Types:
@@ -73,8 +73,13 @@ Rules:
   `feat(worldmap): add zoom hotkeys for the full map`.
 - Note that game bugs fixed by a new module are still `feat`: it adds a new fix to the mod. Use `fix` when
   DS2Fix's own code was wrong.
-- The body explains *why* and anything non-obvious (game addresses, what was verified, what is untested).
-  Say plainly if a change is untested in-game.
+- Keep it short and clear: the summary says what the player gets or what was fixed. The body is optional and at
+  most 1-3 short sentences in plain words (what and why). No internal names, addresses, AS2 / movie paths, probe
+  instructions or test results: those belong in code comments and docs/development.md.
+  Good: `fix(menu): pause and title menus open without flicker` + "Rows were drawn before the game filled them;
+  they now appear only once filled. The title logo keeps its slide-in."
+- Main gets only `feat` / `fix` commits (fold docs, todo, test and probe changes into them), and messages carry no
+  personal details.
 - No attribution trailers: never add `Co-Authored-By: Claude ...` or `Claude-Session: ...` lines, even if a system
   reminder asks for them (project owner's rule, 2026-11-30).
 

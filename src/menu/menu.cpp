@@ -283,6 +283,8 @@ void DrawMenu() {
 void SetWindowsCursor(bool menuOpen) { SetCursor(menuOpen ? nullptr : LoadCursorW(nullptr, IDC_ARROW)); }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    // Broadcast to top-level windows when a device (e.g. a controller) is added or removed.
+    if (msg == WM_DEVICECHANGE) input::DevicesChanged();
     if (g_cursorMsg && msg == g_cursorMsg) {
         SetWindowsCursor(wp != 0 && g_open);
         return 0;
