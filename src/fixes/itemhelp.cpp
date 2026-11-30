@@ -1042,7 +1042,12 @@ void InventoryDraw(void* root) {
         logger::Write("ItemHelp: inventory movie found");
     }
     if (root != g_invRoot) return;
-    bool feed = Visible(root, "_root.m_FeedableInventory") && !Visible(root, P(kSel, "m_MoreInfoMC"));
+    // The feed interface's own flag (PossessedFeedInterface.MakeActive / MakeInactive). Not m_FeedableInventory._visible:
+    // that list is never hidden before the first upgrade (only its parent panel is), so it read "open" all the time and
+    // the wheel went to menuscroll's Up / Down instead of scrolling the grid (run 6, 2026-11-30).
+    double active = 0;
+    bool feed = gfx::GetNumber(root, "_root.m_PossessedFeedInterface.m_isFeedInterfaceActive", active) && active != 0 &&
+                Visible(root, "_root.m_FeedableInventory") && !Visible(root, P(kSel, "m_MoreInfoMC"));
     if (feed != g_feedList) {
         g_feedList = feed;
         logger::Info("ItemHelp: sacrifice list {}", feed ? "open (wheel scrolls it)" : "closed");
