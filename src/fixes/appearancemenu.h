@@ -25,7 +25,8 @@ struct CatalogEntry {
 bool CatalogOn();
 // The grid shows the catalog of `slot` (the inventory is in front).
 bool CatalogShown(int& slot);
-// The grid's entries (up to max); `catalog`: they are catalog tiles. -1 if the grid isn't readable.
+// The grid's entries (up to max; not the empty tiles after them); `catalog`: they are catalog tiles. -1 if the grid isn't
+// readable.
 int ReadCatalog(CatalogEntry* out, int max, bool& catalog);
 // Of the first `tiles` grid tiles, how many are shown (`checked`) and how many of those show a loaded icon.
 int IconsLoaded(int tiles, int& checked);
@@ -42,7 +43,8 @@ bool ShowCategory(const char* type);
 // Highlights grid entry `index` and presses Accept on it (the movie's showSelectedInventoryPopup).
 bool PickEntry(int index);
 // The grid list's entries in order: each one's containerIndex (its item's index in its container; -1 if it has
-// none). Up to max; -1 if the list isn't readable (inventory not in front).
+// none). Only the item entries: the empty tiles after them (inventorygrid's padding) are not counted. Up to max; -1 if
+// the list isn't readable (inventory not in front).
 int GridContainerIndices(int* out, int max);
 // Runs item popup action `id` ("equip", "unequip", ...) on grid entry `index` the way clicking that popup row does:
 // highlights the entry and calls the movie's onSelectionPopupClick({item: {id}, itemIndex: index}), which sends

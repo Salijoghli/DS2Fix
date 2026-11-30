@@ -88,6 +88,7 @@ add_library(DS2Fix SHARED
     src/fixes/bloodless.cpp
     src/fixes/rolleyball.cpp
     src/fixes/inventory.cpp
+    src/fixes/inventorygrid.cpp
     src/fixes/cutsceneskip.cpp
     src/fixes/randomizer.cpp
     src/fixes/levelscaling.cpp

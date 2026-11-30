@@ -91,6 +91,10 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   "BallTest: RESULT PASS".
 
 ## Before 1.0
+- [ ] Borderless ignores the game's Video Resolution option (test run 6, 2026-11-30): with [Borderless] Enabled=1 and
+  the option set to 1920x1200, the window and D3D9 device were still 2560x1440, although DS2Fix.ini says other
+  resolutions are scaled to fit. Check the borderless code path and either honour the game's resolution (render size
+  scaled to the desktop) or fix the ini comment; needed to test UI layouts at other aspect ratios. (2026-11-30)
 - [ ] Collectibles on the world map (user, 2026-11-29): Lost Relics, Stonebites, gnome statues, Book of the Dead pages,
   chests, Boatman coins as map icons (game icon art, tinted), toggle per type, collected ones hidden or dimmed, legend
   rows, optional minimap within range. Positions from worlds.bin level data (table), collected state from the pickup
