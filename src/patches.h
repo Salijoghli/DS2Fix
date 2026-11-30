@@ -1025,6 +1025,29 @@ inline constexpr PatchSpec kItemSetShowState{
     "29 74 24 40 8B FA 48 8B F1",
     0, 0x671F14, 0};
 inline constexpr int kSetShowStateFindNodeCall = 0x119;
+// The inventory's 3D Death is a PaperDoll (0x2C0 bytes, vtable 0x1415DB718; made by the CharacterMenu's script native
+// createPaperDoll 0x14019E938, kept at menu+0x208) that draws the player's own visual in its own scene ([doll+0x78]):
+// PaperDoll setup (0x14071C84C) `(doll, Visual* visual, desc)` stores the visual at doll+0x1F0 and adds it with the
+// view's addVisual (call at +0xCF, 0x1407F3E18 (view, visual)): every mesh sub-visual of the visual (visual+0x28 array,
+// count +0x30; classes StaticMeshVisual / SkinMeshVisual / ClothVisual, the class objects read from addVisual's
+// `mov rdx, [rip+..]` at +0x48 / +0x77 / +0xA6, checked with sub->vtbl[1]() -> class, class->vtbl[4](class, other)
+// isA) has its render object (sub+0xA0, scene at +0x78) moved into the doll's scene. A piece merged / attached later
+// makes new sub-visuals, which stay in the world scene: the CharacterMenu's update (0x14019DB78) therefore calls the
+// view's removeVisual (0x1407F3F80 (view, visual): back to the visual's world scene [[visual+0x10]+0x70]) and addVisual
+// again after an item it equipped has loaded. The PaperDoll destructor body (0x14071C378, `(doll)`) removes the visual
+// (call at +0x6C, removeVisual). Inline hooks on setup and destructor (to know the live dolls); add / remove are called.
+inline constexpr PatchSpec kPaperDollSetup{
+    "appearance.paperDollSetup",
+    "40 53 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 48 48 C7 44 24 30 FE FF FF FF 49 8B E8 4C 8B F2 48 8B F9 48 89 91 "
+    "F0 01 00 00 4C 89 81 E0 01 00 00",
+    0, 0x71C84C, 0};
+inline constexpr PatchSpec kPaperDollDtor{
+    "appearance.paperDollDtor",
+    "48 89 4C 24 08 53 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 58 48 C7 44 24 20 FE FF FF FF 48 8B F1 48 8D 05 ?? ?? "
+    "?? ?? 48 89 01 48 8B 99 E8 01 00 00",
+    0, 0x71C378, 0};
+inline constexpr int kPaperDollSetupAddCall = 0xCF, kPaperDollDtorRemoveCall = 0x6C;
+inline constexpr int kAddVisualClassLoads[3] = {0x48, 0x77, 0xA6};  // `mov rdx, [rip+disp32]` (48 8B 15)
 
 // The player's onHitVictim event (0x140542600 area, script event raised on the attacker with the hit info; weapon
 // scripts get it through attachEventHandler): `mov rcx, r15; call getDescription` (0x14051E4D4: (object) -> its
@@ -1137,6 +1160,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone,
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr,
-                                 kItemCreateVisual, kItemLoadRequest, kItemSetShowState,
+                                 kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor,
                                  kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId};
 }  // namespace patches

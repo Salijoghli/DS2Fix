@@ -7,8 +7,8 @@ namespace fixes::appearancemenu {
 // them), Accept applies one. See appearancemenu.cpp. After itemhelp and appearance.
 void Install();
 
-// The "Appearance..." button (Mod Settings / F2 menu): shows the catalog, closing the menus and opening the character
-// menu's inventory first when it isn't in front (any thread; OpenCatalogAction also closes the F2 menu when called from
+// The "Appearance..." button (Mod Settings / F2 menu): shows the catalog, closing the menus and opening the game
+// menu's Inventory page first when it isn't in front (any thread; OpenCatalogAction also closes the F2 menu when called from
 // it). Available: a game is loaded.
 void OpenCatalog();
 void OpenCatalogAction();
@@ -41,6 +41,30 @@ const char* LastCategoryRequest();
 bool ShowCategory(const char* type);
 // Highlights grid entry `index` and presses Accept on it (the movie's showSelectedInventoryPopup).
 bool PickEntry(int index);
+// The grid list's entries in order: each one's containerIndex (its item's index in its container; -1 if it has
+// none). Up to max; -1 if the list isn't readable (inventory not in front).
+int GridContainerIndices(int* out, int max);
+// Runs item popup action `id` ("equip", "unequip", ...) on grid entry `index` the way clicking that popup row does:
+// highlights the entry and calls the movie's onSelectionPopupClick({item: {id}, itemIndex: index}), which sends
+// parent.doItemAction(container, containerIndex, id) to the game (and the game refreshes the grid).
+bool ItemAction(int index, const char* id);
 // Catalog tiles picked so far.
 int CatalogPicks();
+// The inventory page finished opening (its OnPageLoop ran, 1 s ago): category switches now stay.
+bool PageSettled();
+// The last "Appearance..." got to the Inventory page by itself (key + tab switch, or it was already in front).
+bool OpenedInventory();
+// What the grid draws, read from the movie's view (not from DS2Fix's own bookkeeping).
+struct GridView {
+    int category = -1;       // slot of the category the movie has selected (-1 another one or unreadable)
+    char categoryType[32] = {};
+    int listed = -1;         // entries in the list's own dataProvider (what the tiles are drawn from)
+    int renderers = 0;       // tile clips in the grid
+    int visible = 0;         // tiles shown
+    int catalogTiles = 0;    // shown tiles drawing a catalog entry
+    int imageMismatch = 0;   // shown tiles whose slot shows another image than their entry's
+    char first[64] = {};     // name and image of the first shown tile
+    char firstImage[96] = {};
+};
+bool ReadGridView(GridView& out);
 }  // namespace fixes::appearancemenu
