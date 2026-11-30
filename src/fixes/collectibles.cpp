@@ -39,7 +39,9 @@
 //   ds2ColPanel  text under m_LocationName (the hovered location's name, top right): with the selection rectangle
 //                (the screen centre) or the pointer on a dungeon group, one line per type "<type>  found / total";
 //   ds2ColLegend rows bottom left (hidden while the quest list is open): icon (img://<package>/<texture>, the way the
-//                inventory loads item icons) and "<type>  found / total" for the shown map with its dungeons.
+//                inventory loads item icons; an icon not loaded 2 s after the legend was built gets the gold quest
+//                circle img://ui_core/icon_quest instead) and "<type>  found / total" for the shown map with its
+//                dungeons.
 //   Text fields copy the legend's Fast Travel label (format, font embedding, drop shadow).
 
 #include "fixes/collectibles.h"
@@ -94,7 +96,9 @@ constexpr IconDef kIconDefs[d::kIconCount] = {
     {"ui_icons_small", "ui_blackroot_icon_blue", 30},
     {"ui_icons_small", "ui_blackroot_icon_yellow", 30},
     {"ui_icons_small", "ui_blackroot_icon_red", 30},
-    {"ui_icons_small", "ui_hudicon_quest_item_gbl_statue_gn", 32},
+    // Gnome statue: the item's HudIcon. Its InventoryIcon (ui_hudicon_quest_item_gbl_statue_gn) names a texture
+    // ui_icons_small doesn't have, so the legend row stayed empty.
+    {"ui_icons_small", "ui_Gnomad_Statue", 32},
     {"ui_core", "icon_chestindicator", 30},  // the game's own chest map icon
     {"ui_icons_small", "ui_hudicon_gem", 28},  // Boatman coin (the item's HudIcon)
 };
@@ -441,6 +445,12 @@ bool g_uiFailed = false, g_uiOff = false;
 std::string g_panelText, g_legendText[kTypes];
 int g_legendRows = 0;
 int g_legendMask = -1;  // types shown in the legend (bit per type), -1 = not laid out
+// Legend icon per type: 0 not loaded (yet), 1 its own icon, 2 the fallback quest circle (own icon didn't load).
+int g_legendIcon[kTypes] = {};
+bool g_legendFallback[kTypes] = {};  // the fallback was requested
+ULONGLONG g_uiBuiltAt = 0;
+constexpr ULONGLONG kIconTimeoutMs = 2000;  // a legend icon not loaded by then gets the fallback
+constexpr const char* kFallbackImg = "img://ui_core/icon_quest";
 bool g_legendLogged = false, g_panelLogged = false;
 std::string g_lastPanel;  // for the test
 
@@ -553,6 +563,7 @@ void UpdateUi(void* root) {
         for (auto& s : g_legendText) s = "\x01";
         g_legendRows = -1;
         g_legendMask = -1;
+        for (int t = 0; t < kTypes; ++t) g_legendIcon[t] = 0, g_legendFallback[t] = false;
     }
     if (g_uiFailed) return;
     double probe = 0;
@@ -562,6 +573,7 @@ void UpdateUi(void* root) {
             g_uiFailed = true;
             return;
         }
+        g_uiBuiltAt = GetTickCount64();
         logger::Write("Collectibles: map panel and legend created");
     }
     bool open = worldmap::IsOpen() && GetTickCount64() - g_passTick.load() < 500;
@@ -661,11 +673,21 @@ void UpdateUi(void* root) {
                     gfx::SetNumber(root, (img + "._xscale").c_str(), k);
                     gfx::SetNumber(root, (img + "._yscale").c_str(), k);
                     gfx::SetNumber(root, (Pv(clip) + ".ds2Scaled").c_str(), 1);
+                    g_legendIcon[t] = g_legendFallback[t] ? 2 : 1;
                     if (!g_legendLogged) {
                         g_legendLogged = true;
                         logger::Info("Collectibles: legend icon loaded ({:.0f} x {:.0f} px, scaled to {:.0f})", w, h,
                                      kLegendIcon);
                     }
+                } else if (!g_legendFallback[t] && GetTickCount64() - g_uiBuiltAt > kIconTimeoutMs) {
+                    // The type's icon didn't load (texture missing): the gold quest circle instead, so no row
+                    // stays without an icon.
+                    g_legendFallback[t] = true;
+                    const IconDef& def = kIconDefs[kTypeIcon[t]];
+                    logger::Info("Collectibles: legend icon for {} did not load (img://{}/{}); quest circle instead",
+                                 d::kTypes[t].label, def.package, def.texture);
+                    gfx::Value u = gfx::Value::String(kFallbackImg);
+                    gfx::Invoke(root, (img + ".loadMovie").c_str(), &u, 1);
                 }
             }
         }
@@ -756,6 +778,13 @@ Stats Read() {
     ReleaseSRWLockShared(&g_worldsLock);
     s.panel = g_lastPanel;
     s.legendRows = std::max(0, g_legendRows);
+    for (int t = 0; t < kTypes; ++t) {
+        if (g_legendMask < 0 || !(g_legendMask & (1 << t))) continue;
+        std::string name = d::kTypes[t].label;
+        if (g_legendIcon[t] == 0) s.legendNoIcon += (s.legendNoIcon.empty() ? "" : ", ") + name;
+        else ++s.legendIcons;
+        if (g_legendIcon[t] == 2) s.legendFallback += (s.legendFallback.empty() ? "" : ", ") + name;
+    }
     return s;
 }
 

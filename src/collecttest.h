@@ -5,9 +5,11 @@
 //   1. opens the world map with the key bound to the Chronicle menu (skipped if the map is already open);
 //   2. after 2.5 s logs the map region and floor shown, the icons drawn / in view / dimmed / hidden per type, the
 //      dungeon groups on that map, the found / total counts per type from the save values, the icon textures
-//      loaded and the save worlds read;
+//      loaded and the save worlds read, and the legend rows with / without a loaded icon (FAIL when a shown row has
+//      none; a row showing the fallback quest circle is logged as a note);
 //   3. with no dungeon group on this map (in a dungeon) presses Space (the game's overworld map toggle) and logs again;
-//   4. glides the view to the first dungeon group and logs the panel text the selection shows there;
+//   4. glides the view to the first dungeon group and logs the panel text the selection shows there, and checks the
+//      legend icons again;
 //   5. closes the map (Esc; Space back first if it toggled) and logs "CollectTest: RESULT PASS|FAIL ...".
 // Zero cost without the flag file.
 #include <string>
