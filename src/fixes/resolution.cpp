@@ -32,6 +32,14 @@
 // (gamma, volumes, ...) take effect as you change them, with no confirm step, so this one does too. When the reset
 // is done, the options movie's g_CurrentResolution is set to the slider's index and its own UpdateApplyDisplayChanges
 // hides the note (it still shows for Fullscreen / VSync, which need a restart). Esc saves the size as before.
+// The game's own path had never been used (run 11 crashed in it): after the size change the UI manager re-inits
+// every UI control (0x140C8F4C4 -> vtable +0x308, 0x140C9BC5C), and a Scaleform control's re-init (0x140A05A44)
+// takes its movie through a getter that loads movies never loaded (every menu's SWF) and dereferences it without a
+// null check (controls without a SWF). DS2Fix hooks that re-init: a control whose movie is not loaded only gets its
+// screen rectangle recomputed (vtable +0x318, the part that needs no movie; the movie lays out at the new size when
+// it loads), a loaded one runs the game's code. Both re-inits run under an exception guard: should anything still
+// fault in there, the control's re-init is abandoned, it is logged and live changes are turned off for the session
+// (the options screen shows "restart required" again, the size then applies at the next start).
 // Everything else in DS2Fix follows the device Reset: d3d9hook's listeners (overlay, post effects: targets released
 // before the Reset and found again after), borderless (cursor mapping and Present rectangle from the back buffer
 // size at each call), HUD layout (viewports, measured again).
@@ -84,7 +92,10 @@ constexpr double kSettle = 0.75;    // the slider rests this long before the dev
 constexpr double kResetWait = 5.0;  // no device reset after this long: logged
 using SetDisplayResolution_t = void(__fastcall*)(void*, int, int);
 using DisplaySetSize_t = void(__fastcall*)(void*, uint16_t, uint16_t, uint16_t, uint16_t);
-SafetyHookInline g_setResHook, g_writeHook;
+SafetyHookInline g_setResHook, g_writeHook, g_ctlReInitHook, g_movieReInitHook;
+uintptr_t g_movieGetter = 0;              // the movie controls' movie getter (vtable +0x358)
+std::atomic<bool> g_liveOff{false};       // a fault in the UI re-init: no more live changes this session
+std::atomic<int> g_reInitSkipped{0}, g_reInitRun{0}, g_reInitFaults{0};
 uintptr_t g_setResAddr = 0;
 DisplaySetSize_t g_displaySetSize = nullptr;
 void** g_appGlobal = nullptr;  // the game app singleton pointer (0x141EEC2C0)
@@ -333,7 +344,7 @@ bool OnExternal(void* root, const char* method, gfx::Value* args, unsigned n) {
     double index = -1;
     g_uiRoot = root;
     g_uiIndex = gfx::GetNumber(root, "_root.g_OptionLookup.resolution.sliderValue", index) ? static_cast<int>(index) : -1;
-    g_uiPending = true;
+    g_uiPending = !g_liveOff.load();
     g_uiApplied = false;
     return false;  // the game stores it as usual (and the hook above takes it from there)
 }
@@ -371,7 +382,9 @@ void OnTick() {
     d3d9hook::BackBufferSize(bw, bh);
     if (g_sentW > 0) {
         if (static_cast<int>(bw) == g_sentW && static_cast<int>(bh) == g_sentH) {
-            logger::Info("Resolution: now {}x{} (device reset after {:.2f} s)", bw, bh, now - g_sentAt);
+            logger::Info("Resolution: now {}x{} (device reset after {:.2f} s; UI re-init: {} movie controls laid out, "
+                         "{} without a loaded movie skipped, {} faults)",
+                         bw, bh, now - g_sentAt, g_reInitRun.load(), g_reInitSkipped.load(), g_reInitFaults.load());
             g_resets.fetch_add(1);
             g_lastW = g_sentW;
             g_lastH = g_sentH;
@@ -387,6 +400,11 @@ void OnTick() {
         }
     }
     if (g_pendW <= 0 || now - g_pendAt < kSettle || g_sentW > 0) return;
+    if (g_liveOff.load()) {
+        logger::Info("Resolution: {}x{} applies at the next start (live changes are off after a fault)", g_pendW, g_pendH);
+        g_pendW = g_pendH = 0;
+        return;
+    }
     int w = g_pendW, h = g_pendH;
     g_pendW = g_pendH = 0;
     if (static_cast<int>(bw) == w && static_cast<int>(bh) == h) {
@@ -404,6 +422,59 @@ void OnTick() {
     g_sentAt = now;
 }
 
+// ---- UI re-init after a size change (see the top)
+
+using ReInit_t = void(__fastcall*)(void*);
+
+void** Vtbl(void* p) { return *reinterpret_cast<void***>(p); }
+
+// The control's movie is loaded (never loads it). Controls with another getter (they take their parent control's
+// movie, +0x18) count as loaded when that parent's is.
+bool MovieLoaded(uint8_t* ctl) {
+    __try {
+        for (int depth = 0; ctl && depth < 4; ++depth) {
+            if (reinterpret_cast<uintptr_t>(Vtbl(ctl)[0x358 / 8]) == g_movieGetter)
+                return ctl[0x17A] != 0 && *reinterpret_cast<void**>(ctl + 0x188) != nullptr;
+            ctl = *reinterpret_cast<uint8_t**>(ctl + 0x18);
+        }
+        return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void NoteFault(const char* where, void* ctl) {
+    g_reInitFaults.fetch_add(1);
+    if (!g_liveOff.exchange(true))
+        logger::Info("Resolution: fault in the game's UI re-init ({}, control {}) after a size change: abandoned; live "
+                     "resolution changes are off for this session (restart to apply)",
+                     where, ctl);
+}
+
+bool GuardedCall(ReInit_t fn, void* ctl) {
+    __try {
+        fn(ctl);
+        return true;
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        return false;
+    }
+}
+
+void __fastcall ControlReInitDetour(void* ctl) {
+    if (!GuardedCall(g_ctlReInitHook.original<ReInit_t>(), ctl)) NoteFault("onReInit", ctl);
+}
+
+void __fastcall MovieReInitDetour(void* ctl) {
+    if (!ctl) return;
+    if (!MovieLoaded(static_cast<uint8_t*>(ctl))) {  // screen rectangle only (the game's first step)
+        g_reInitSkipped.fetch_add(1);
+        if (!GuardedCall(reinterpret_cast<ReInit_t>(Vtbl(ctl)[0x318 / 8]), ctl)) NoteFault("layout", ctl);
+        return;
+    }
+    g_reInitRun.fetch_add(1);
+    if (!GuardedCall(g_movieReInitHook.original<ReInit_t>(), ctl)) NoteFault("movie", ctl);
+}
+
 void InstallLive() {
     uintptr_t setRes = memory::Resolve(patches::kSetDisplayResolution);
     uintptr_t setSize = memory::Resolve(patches::kDisplaySetSize);
@@ -414,6 +485,21 @@ void InstallLive() {
     }
     if (!setRes || !setSize) {
         logger::Write("Resolution: setDisplayResolution / display size setter not found: resolution changes need a restart");
+        return;
+    }
+    // The UI re-init the size change runs: without these hooks a live change crashes (see the top), so no live
+    // change without them.
+    uintptr_t ctlReInit = memory::Resolve(patches::kUiControlReInit);
+    uintptr_t movieReInit = memory::Resolve(patches::kUiMovieReInit);
+    g_movieGetter = memory::Resolve(patches::kUiMovieGetter);
+    if (ctlReInit && movieReInit && g_movieGetter) {
+        g_ctlReInitHook =
+            safetyhook::create_inline(reinterpret_cast<void*>(ctlReInit), reinterpret_cast<void*>(&ControlReInitDetour));
+        g_movieReInitHook =
+            safetyhook::create_inline(reinterpret_cast<void*>(movieReInit), reinterpret_cast<void*>(&MovieReInitDetour));
+    }
+    if (!g_ctlReInitHook || !g_movieReInitHook) {
+        logger::Write("Resolution: UI re-init hooks missing: resolution changes need a restart (as in the game)");
         return;
     }
     g_appGlobal = reinterpret_cast<void**>(memory::RelTarget(setRes + 0xF, 3, 7));  // mov rcx, [rip+disp]
