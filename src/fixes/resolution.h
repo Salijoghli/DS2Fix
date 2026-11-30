@@ -6,9 +6,24 @@ namespace fixes::resolution {
 // where the startup hook is installed (see resolution.cpp). Not tied to [Borderless]: the game ignores the option at
 // startup in exclusive fullscreen too.
 void InstallEarly(const std::wstring& gameDir);
-// InitHooks: installs the startup hook if SteamAPI_Init didn't (too late for this start then; logged).
+// InitHooks: installs the startup hook if SteamAPI_Init didn't (too late for this start then; logged), and the live
+// change hooks (setDisplayResolution, the options file writer).
 void Install();
 // For the resolution probe: the size the game had at startup, the size wanted (options file / test override, 0 if
 // none) and whether it was changed. False before the game's startup got there.
 bool StartupInfo(int& gameW, int& gameH, int& wantW, int& wantH, bool& applied);
+
+// Probe: changes the resolution the way the options screen's slider does (the game's setDisplayResolution, through
+// DS2Fix's hook), so it applies live after the slider settle time. The size is not saved to the options file (the
+// file keeps the size the options object had before the probe's first change). Game thread only; false if the
+// hook is missing or called off the game thread.
+bool ProbeSetResolution(int w, int h);
+struct LiveInfo {
+    bool available = false;      // live changes hooked
+    int requests = 0;            // setDisplayResolution calls seen (slider steps and the probe)
+    int resets = 0;              // sizes applied with a device reset
+    int lastW = 0, lastH = 0;    // the size after the last apply (or the back buffer when it did not apply)
+    int keepW = 0, keepH = 0;    // the size the options file keeps while a test size is in effect (0 = none)
+};
+LiveInfo GetLiveInfo();
 }  // namespace fixes::resolution
