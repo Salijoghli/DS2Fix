@@ -26,6 +26,25 @@
 // (_root.hudGunOverheat) are hudcanvas clips too, placed next to the gear icon but not part of its movie, so moving
 // the ActiveGear box left them behind. They follow the box: shifted by the box's move and scaled with it about its
 // top-left corner (box as the game draws it -> box as we draw it), which keeps their place relative to the icon.
+//
+// Always show ([HUD] AlwaysShowHealth / AlwaysShowPotions / AlwaysShowGilt): the parts the game fades out when nothing
+// happens. Each is kept up through the game's own "show it" path, only in gameplay (gamestate::InGameplay: no menu,
+// NPC dialogue, cutscene or loading screen) and only while the hide-UI flag is clear (the game's cutscene hide, our
+// HideAll / toggle key); outside that the game's fade runs as usual. A DS2Fix Hide* option of the same part wins.
+//   - Health, wrath and experience bars (HudHealth.swf, root timeline off / buildOn / on / buildOff). Their
+//     controller (HudHealthWrathControl+0x1D0, update 0x14025977C) plays buildOn when something changed (byte +0x4C
+//     "changed", cleared at the end of each update; health / wrath / combat ...) and the bars are off (+0x53 state:
+//     0 off, 1 fading on, 2 on, 3 fading off, set by the movie's signalBar* calls), and restarts a 4.5 s timer (+0x68
+//     from +0x78); when it runs out while on (+0x50 auto-hide, 1) it plays buildOff. We set +0x4C every HUD update.
+//   - Potion slots (hudcanvas _root.gearmenu): the HudGear update tells the movie stayGearActive(+0x1A4 || +0x1A5),
+//     +0x1A5 = the bars are on, so they follow the bars; otherwise the movie fades them out 0.1 s after the last
+//     change (onGearUpdate). The kHudGearUpdate hook sets +0x1A4 (the input reason) before the game's update runs, so
+//     its own gates still apply.
+//   - Gilt counter (HudSouls.swf): the HudSouls control keeps the movie's forceShow on while its display timer
+//     (+0x1E4, seconds) runs (setForceShow on change, InitialDisplayTime after a change); the movie fades out 5 s after
+//     the last change unless forceShow. We keep that timer at 1 s or more.
+// Not auto-hiding (nothing to do): the top-right gear icon (shown while gear, a secondary weapon or Ruin is there),
+// the minimap (only scripted fadeOn / fadeOff); combo counter, wrath quick-select and item pop-ups are events.
 
 #include "fixes/hud.h"
 
@@ -45,6 +64,7 @@
 
 #include "config.h"
 #include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
 #include "hudpresetlogic.h"
 #include "gfx.h"
 #include "input.h"
@@ -812,6 +832,131 @@ void UpdatePresets(void* hud) {
     settings::ApplyHudLayoutPreset();
 }
 
+// ---- always show: keep the parts the game fades out when idle on screen (see the top of the file) ----
+constexpr int kHealthControlId = 5000;  // HudHealthWrathControl (ui_core/HudHealth), as in g_layout
+constexpr int kSoulsIdOffset = 0x1D0;   // Hud: HudSoulsID
+constexpr const wchar_t* kAlwaysKeys[kAlwaysParts] = {L"AlwaysShowHealth", L"AlwaysShowPotions", L"AlwaysShowGilt"};
+std::atomic<bool> g_alwaysOn[kAlwaysParts] = {};  // [HUD] AlwaysShow*, in AlwaysPart order
+std::atomic<bool> g_alwaysGate{false};  // last HUD update: gameplay, HUD not hidden (always-show may act)
+uintptr_t g_barVtbl = 0;    // health bar controller vtable (kHealthBarCtor)
+void* g_soulsUpdate = nullptr;  // HudSouls control update (slot 0x228 of the kHudSoulsCtor vtable)
+SafetyHookInline g_gearUpdateHook;
+std::atomic<int> g_gearForced{0};  // gear updates we added the "show" reason to (probe / log)
+
+bool ElementHidden(const wchar_t* key) {
+    for (auto& e : g_elements)
+        if (std::wcscmp(e.key, key) == 0) return e.hide;
+    return false;
+}
+
+// The health / wrath bar controller, checked: its vtable, and its movie (+0x18) is the control's (+0x188).
+uint8_t* HealthBar(void* hud) {
+    if (!g_barVtbl) return nullptr;
+    auto findById = reinterpret_cast<FindById_t>(Vtbl(hud)[0x238 / 8]);
+    auto c = reinterpret_cast<uint8_t*>(findById(hud, kHealthControlId));
+    if (!c) return nullptr;
+    auto bar = *reinterpret_cast<uint8_t**>(c + 0x1D0);
+    if (!bar || reinterpret_cast<uintptr_t>(Vtbl(bar)) != g_barVtbl) return nullptr;
+    void* movie = *reinterpret_cast<void**>(c + 0x188);
+    return movie && *reinterpret_cast<void**>(bar + 0x18) == movie ? bar : nullptr;
+}
+
+// The gilt counter's HudSouls control, checked by its update function. The live control is a subclass: the factory
+// (0x140260DF0) runs the HudSouls constructor, then puts its own vtable (0x14144C140) over the constructor's
+// (0x14144BCE8), so comparing the vtable itself never matched. Both share the update (slot 0x228) that runs the
+// display timer, which is what always-show relies on.
+uint8_t* SoulsControl(void* hud) {
+    if (!g_soulsUpdate) return nullptr;
+    auto findById = reinterpret_cast<FindById_t>(Vtbl(hud)[0x238 / 8]);
+    auto c = reinterpret_cast<uint8_t*>(findById(hud, *reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(hud) + kSoulsIdOffset)));
+    return c && InImage(Vtbl(c)) && Vtbl(c)[0x228 / 8] == g_soulsUpdate ? c : nullptr;
+}
+
+// Before Hud::Update, after ApplyHideAll (the hide-UI flag is final for this frame).
+void ApplyAlwaysShow(void* hud) {
+    auto ui = g_uiManagerPtr ? reinterpret_cast<uint8_t*>(*g_uiManagerPtr) : nullptr;
+    bool gate = ui && ui[0x08] == 0 && gamestate::InGameplay() && !framelimiter::Loading();
+    g_alwaysGate.store(gate, std::memory_order_relaxed);
+    if (!gate) return;
+    if (g_alwaysOn[kAlwaysHealth].load(std::memory_order_relaxed))
+        if (uint8_t* bar = HealthBar(hud)) bar[0x4C] = 1;  // "changed": buildOn if off, 4.5 s timer restarted
+    if (g_alwaysOn[kAlwaysGilt].load(std::memory_order_relaxed) && !ElementHidden(L"HideSouls"))
+        if (uint8_t* souls = SoulsControl(hud)) {
+            auto& timer = *reinterpret_cast<float*>(souls + 0x1E4);
+            if (!(timer >= 1.0f)) timer = 1.0f;  // display timer: the control keeps forceShow on while it runs
+        }
+}
+
+void __fastcall GearUpdateDetour(uint8_t* gear, float dt) {
+    if (gear && g_alwaysOn[kAlwaysPotions].load(std::memory_order_relaxed) &&
+        g_alwaysGate.load(std::memory_order_relaxed)) {
+        gear[0x1A4] = 1;  // a reason to stay shown; the game's own gates (hide UI, menus) still decide
+        g_gearForced.fetch_add(1, std::memory_order_relaxed);
+    }
+    g_gearUpdateHook.call<void>(gear, dt);
+}
+
+uintptr_t LeaTarget(uintptr_t insn) {  // lea rax, [rip+disp32]
+    return insn + 7 + *reinterpret_cast<const int32_t*>(insn + 3);
+}
+
+void InstallAlwaysShow() {
+    if (uintptr_t a = memory::Resolve(patches::kHealthBarCtor)) g_barVtbl = LeaTarget(a);
+    if (uintptr_t a = memory::Resolve(patches::kHudSoulsCtor)) g_soulsUpdate = reinterpret_cast<void**>(LeaTarget(a))[0x228 / 8];
+    if (uintptr_t a = memory::Resolve(patches::kHudGearUpdate))
+        g_gearUpdateHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&GearUpdateDetour));
+    logger::Info("HUD: always show: health bars {}, potions {}, gilt {}", g_barVtbl ? "ready" : "NOT available",
+                 g_gearUpdateHook ? "ready" : "NOT available", g_soulsUpdate ? "ready" : "NOT available");
+}
+
+// Probe samples (hudalwaystest): taken after Hud::Update while asked for.
+std::atomic<bool> g_alwaysSample{false};
+std::mutex g_alwaysMutex;
+AlwaysShowSample g_alwaysLast;
+
+void SampleAlwaysShow(void* hud) {
+    if (!g_alwaysSample.load(std::memory_order_relaxed)) return;
+    AlwaysShowSample s;
+    s.frame = framelimiter::Frame();
+    s.gate = g_alwaysGate.load(std::memory_order_relaxed);
+    s.gearForced = g_gearForced.load(std::memory_order_relaxed);
+    auto read = [](void* root, const std::string& clip, AlwaysShowPart& p) {
+        double a = 0, v = 0;
+        if (!root || !gfx::GetNumber(root, (clip + "._alpha").c_str(), a) || !gfx::GetNumber(root, (clip + "._visible").c_str(), v))
+            return;
+        p.found = true;
+        p.alpha = a;
+        p.visible = v != 0;
+    };
+    // Health: the HudHealth movie's HealthControl_mc (its root timeline fades it); state = the controller's +0x53.
+    read(RootForId(hud, kHealthControlId), "_root.HealthControl_mc", s.parts[kAlwaysHealth]);
+    if (uint8_t* bar = HealthBar(hud)) s.parts[kAlwaysHealth].state = bar[0x53];
+    // Potions: hudcanvas _root.gearmenu; state = the movie's gearStayAlive.
+    void* main = MainHudRoot(hud);
+    read(main, "_root.gearmenu", s.parts[kAlwaysPotions]);
+    double n = 0;
+    if (main && gfx::GetNumber(main, "_root.gearStayAlive", n)) s.parts[kAlwaysPotions].state = n != 0;
+    if (main && gfx::GetNumber(main, "_root.forceGearHide", n)) s.parts[kAlwaysPotions].extra = n != 0;
+    // Gilt: the HudSouls movie root; state = its currentState (DSConst), forceShow in `extra`.
+    s.giltId = *reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(hud) + kSoulsIdOffset);
+    {
+        auto findById = reinterpret_cast<FindById_t>(Vtbl(hud)[0x238 / 8]);
+        void* c = findById(hud, s.giltId);
+        s.giltVtbl = c && InImage(Vtbl(c)) ? reinterpret_cast<uintptr_t>(Vtbl(c)) - memory::ModuleBase() + 0x140000000 : 0;
+    }
+    if (uint8_t* souls = SoulsControl(hud)) {
+        void* movie = *reinterpret_cast<void**>(souls + 0x188);
+        void* root = movie && InImage(Vtbl(movie)) ? *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(movie) + 0x18) : nullptr;
+        if (root && InImage(Vtbl(root))) {
+            read(root, "_root", s.parts[kAlwaysGilt]);
+            if (gfx::GetNumber(root, "_root.currentState", n)) s.parts[kAlwaysGilt].state = static_cast<int>(n);
+            if (gfx::GetNumber(root, "_root.forceShow", n)) s.parts[kAlwaysGilt].extra = static_cast<int>(n != 0);
+        }
+    }
+    std::lock_guard lock(g_alwaysMutex);
+    g_alwaysLast = s;
+}
+
 void InstallPathLogging() {
     if (uintptr_t a = memory::Resolve(patches::kGfxGetVariable))
         g_getVarHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&GetVariableDetour));
@@ -849,8 +994,10 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     g_activeGearRoot = gearRoot;
     PollToggle();
     ApplyHideAll();
+    ApplyAlwaysShow(hud);
     g_hook.call<void>(hud, dt);
     ApplyElements(hud);
+    SampleAlwaysShow(hud);
     UpdateLayoutMovies(hud);
     ApplyLayout(hud);
     ApplySplitterPrompt(hud);
@@ -877,6 +1024,13 @@ std::string LoadSettings() {
         if (was && !e.hide) e.reshow = true;
         if (e.hide) summary += (summary.empty() ? "hidden: " : ", ") + std::string(e.name);
     }
+    std::string always;
+    for (int i = 0; i < kAlwaysParts; ++i) {
+        bool on = config::GetBool(kSection, kAlwaysKeys[i], false);
+        g_alwaysOn[i] = on;
+        if (on) always += (always.empty() ? "" : ", ") + Narrow(kAlwaysKeys[i] + 10);  // after "AlwaysShow"
+    }
+    if (!always.empty()) summary += (summary.empty() ? "" : "; ") + std::string("always shown: ") + always;
     std::string moved;
     for (auto& e : g_layout) {
         bool was = e.active();
@@ -965,6 +1119,15 @@ void SetEditorOverride(int mode) {
 
 bool HiddenNow() { return g_weHid; }
 
+void SetAlwaysShowSampling(bool on) { g_alwaysSample = on; }
+
+bool AlwaysShowLast(AlwaysShowSample& out) {
+    std::lock_guard lock(g_alwaysMutex);
+    if (!g_alwaysLast.frame) return false;
+    out = g_alwaysLast;
+    return true;
+}
+
 // The Soul Splitter "Switch Forms (Hold)" prompt: the game calls SplitterPrompt_Show() on the main HUD movie
 // (hudcanvas: _root.splitterprompt.gotoAndPlay("show")). [HUD] HideSplitterPrompt drops that call; it is not the
 // only way the prompt appears, so ApplySplitterPrompt also keeps the clip hidden every frame.
@@ -1009,6 +1172,7 @@ void Install() {
         logger::Info("HUD: failed to hook {:#x}", at);
         return;
     }
+    InstallAlwaysShow();
     logger::Info("HUD: hooked at {:#x}, {}, toggle key {:#x}, {}", at,
                  std::string(g_hideAll ? "whole HUD hidden" : "HUD shown"), g_toggleKey, summary);
 }

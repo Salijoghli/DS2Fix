@@ -19,6 +19,7 @@
 #include "cheattest.h"
 #include "gfxtest.h"
 #include "horsetest.h"
+#include "hudalwaystest.h"
 #include "hudtest.h"
 #include "invtest.h"
 #include "itemhelptest.h"
@@ -160,6 +161,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     itemhelptest::Install(g_dir);  // item help text check; nothing without the flag file
     soundtest::Install(g_dir);  // roll sound check; nothing without the flag file
     hudtest::Install(g_dir);    // HUD layout preset check; nothing without the flag file
+    hudalwaystest::Install(g_dir);  // HUD always-show check; nothing without the flag file
     backuptest::Install(g_dir);  // save backup check; nothing without the flag file
     collecttest::Install(g_dir);  // collectibles on the map check; nothing without the flag file
     diag::Install(g_dir);  // last: the patch summary covers every hook above; watchdog / health thread

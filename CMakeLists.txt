@@ -127,6 +127,7 @@ add_library(DS2Fix SHARED
     src/itemhelptest.cpp
     src/soundtest.cpp
     src/hudtest.cpp
+    src/hudalwaystest.cpp
     src/backuptest.cpp
     src/collecttest.cpp
     src/dinput8.def)
