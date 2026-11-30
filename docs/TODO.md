@@ -119,6 +119,11 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   restart note goes. The options writer (0x14077F380) saves the file's size while res= or a probe size is in
   effect. Bar point informational. To confirm: DS2Fix_restest "live=1920x1200,2560x1440" (borderless and Borderless
   off), the slider by hand (note, picture, HUD, F2, post effects), options.dopt unchanged after the probe.
+  Run 11: the first live change crashed at 0x140A05A44 (a Scaleform control's re-init after the size change takes
+  its movie through a lazy-loading getter and dereferences it unchecked; the control had no SWF). Fixed
+  (work/live-res2): controls without a loaded movie only get their screen rectangle; both re-inits run under an AV
+  guard that turns live changes off for the session on a fault ("restart required" again). To confirm: same probe,
+  look for "UI re-init: N movie controls laid out, M ... skipped, 0 faults" and no "fault in the game's UI re-init".
 - [ ] Collectibles on the world map (user, 2026-11-29): Lost Relics, Stonebites, gnome statues, Book of the Dead pages,
   chests, Boatman coins as map icons (game icon art, tinted), toggle per type, collected ones hidden or dimmed, legend
   rows, optional minimap within range. Positions from worlds.bin level data (table), collected state from the pickup
@@ -180,6 +185,7 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   controller gear-button settings. (2026-11-28)
 - [ ] Turned-in awareness for Lost Relics (Ostegoth) and Stonebites (Blackroot) collect buttons. Nice to have.
 - [ ] No "untested" rows in the README; clean run from the release zip, ideally on the friend's PC.
+- [ ] Release notes from CHANGELOG.md Unreleased. (2026-11-30)
 
 ## After 1.0
 - [ ] Enemy level scaling: earlier areas scale to the player's level; design open (loot, bosses, XP, setting).
