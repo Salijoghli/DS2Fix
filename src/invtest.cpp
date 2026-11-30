@@ -47,9 +47,11 @@ HandleOut_t g_getInventory = nullptr;
 CastItem_t g_castItem = nullptr;
 ItemOp_t g_invAdd = nullptr, g_containerRemove = nullptr;
 bool g_logOnly = false;
+bool g_items = false;  // flag file "items=1": the parts that add copies of an item run
 
 constexpr int kInvContainers = 0x18, kInvCount = 0x20;
 constexpr int kName = 0x10, kNumSlots = 0x18, kItems = 0x30, kCount = 0x38;
+constexpr int kSeen = 0x302;  // Item: byte; 0 = new (the list entry builder 0x1402BD550 sets isNew = (+0x302 == 0))
 constexpr int kEquipped = 0x330;  // EquippableItem: Equipped (byte; see fixes/appearance.cpp)
 constexpr int kMaxContainers = 64, kMaxAdd = 32;
 
@@ -165,6 +167,14 @@ void* CreateLike(void* item) {
     }
 }
 
+// Marks an item as already seen, so the game's "new item" markers (isNew in the list entries) don't show for it.
+void MarkSeen(void* item) {
+    __try {
+        *(static_cast<uint8_t*>(item) + kSeen) = 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
 bool Apply(ItemOp_t fn, void* target, void* item) {
     __try {
         _InterlockedIncrement(reinterpret_cast<volatile long*>(static_cast<char*>(item) + 8));  // consumed
@@ -207,6 +217,7 @@ bool AddCopies(void* inv, const Info& t, void* source, int target, void** added,
         int before = Count(t.container);
         void* item = CreateLike(source);
         if (!item) return false;
+        MarkSeen(item);  // before and after the add (addItem may reset it)
         if (!Apply(g_invAdd, inv, item)) {
             Release(item);
             return false;
@@ -218,6 +229,7 @@ bool AddCopies(void* inv, const Info& t, void* source, int target, void** added,
             Release(item);
             return true;
         }
+        MarkSeen(item);
         added[nAdded++] = item;
     }
     return true;
@@ -313,6 +325,7 @@ void UiFail(const char* what) {
 }
 
 void AddAction(const char* text) {
+    if (g_actions[0]) std::strncat(g_actions, ", ", sizeof g_actions - std::strlen(g_actions) - 1);
     std::strncat(g_actions, text, sizeof g_actions - std::strlen(g_actions) - 1);
 }
 
@@ -509,6 +522,17 @@ void RunGameplay() {
         Release(inv);
         return Finish("PASS", "log only (flag file says logonly); nothing added");
     }
+    if (!g_items) {
+        Release(inv);
+        g_coreOk = true;
+        std::snprintf(g_core, sizeof g_core, "ok, capacity check skipped (items=0)");
+        logger::Info("InvTest: gameplay part: capacity check skipped (items=0: no item is added); waiting up to {:.0f} s "
+                     "for the inventory to be opened{}",
+                     kUiWait, g_openKey ? std::format(" (pressing key {:#x})", g_openKey) : std::string());
+        if (g_openKey) PressOpenKey();
+        Go(Step::WaitMenu);
+        return;
+    }
     if (pick < 0) {
         Release(inv);
         return Finish("SKIP", "no gear category with an item to copy");
@@ -623,12 +647,34 @@ void StartAdd(void* root) {
     Go(Step::Add);
 }
 
+void Conclude(void* root);
+
+// After the layout / empty tile checks: the copies part (items=1), else the end.
+void AfterEmpty(void* root) {
+    if (g_items) return StartAdd(root);
+    Conclude(root);
+}
+
 // Shows the category the copies go to.
 void ShowPick() {
     fixes::appearancemenu::ShowCategory(g_tabs[g_tab]);  // the movie selects the tab by its itemType
     logger::Info("InvTest: UI: {} category tabs checked; showing category '{}' (tab {}, {} items)", g_tabsChecked,
                  g_tabs[g_tab], g_tab, g_info[g_pick].count);
     Go(Step::Category);
+}
+
+// items=0: the end of the UI part, nothing was added.
+void Conclude(void*) {
+    ig::Stats s = ig::GetStats();
+    int real = -1, len = -1;
+    List(real, len);
+    char why[600];
+    std::snprintf(why, sizeof why,
+                  "%d tabs checked; %s items %d (list %d slots), %d per screen; %s; capacity part skipped (items=0); "
+                  "grid: %d lists padded, %d selections moved off empty tiles, %d popups kept",
+                  g_tabsChecked, g_info[g_pick].name, real, len, g_page, g_actions, s.padded, s.clamped,
+                  s.popupsBlocked);
+    FinishAll(g_uiOk ? "PASS" : "FAIL", why);
 }
 
 // Part 2, in the inventory (the game is paused there, so no autosave): every category tab (gear: 42 slots, the
@@ -700,7 +746,7 @@ void RunUi() {
                 return;
             }
             logger::Info("InvTest: UI: wheel check skipped: no gear category with an empty last row");
-            AddAction(", wheel in a sparse category not checked");
+            AddAction("wheel in a sparse category not checked");
             ShowPick();
             return;
         }
@@ -737,8 +783,8 @@ void RunUi() {
                          pos, maxScroll, sel + 1, barPos);
             bool ok = pos == maxScroll && sel == 0 && barPos == pos;
             if (!ok) UiFail("the wheel did not scroll a sparse category to its last row");
-            AddAction(ok ? (g_wheelSent ? ", wheel to the last row ok" : ", wheel (scrollWheel) to the last row ok")
-                         : ", wheel FAILED");
+            AddAction(ok ? (g_wheelSent ? "wheel to the last row ok" : "wheel (scrollWheel) to the last row ok")
+                         : "wheel FAILED");
             gfx::Call(root, P(kBar, "scrollUp"));  // what the indicator's up arrow calls
             Go(Step::SparseArrow);
             return;
@@ -762,7 +808,7 @@ void RunUi() {
                          sel + 1);
             bool ok = pos == 0 && sel == 0;
             if (!ok) UiFail("the indicator's thumb did not scroll the grid");
-            AddAction(ok ? ", indicator arrow / thumb ok" : ", indicator arrow / thumb FAILED");
+            AddAction(ok ? "indicator arrow / thumb ok" : "indicator arrow / thumb FAILED");
             ShowPick();
             return;
         }
@@ -810,14 +856,14 @@ void RunUi() {
                          wornListed ? "the equipped one" : "the last listed one",
                          g_worn ? std::format("index {}{}", wornIndex, wornListed ? "" : " (not listed)")
                                 : std::string("none"));
-            if (!g_src) {
+            if (g_items && !g_src) {
                 UiFail("no listed item to copy (list entries unreadable)");
                 return FinishAll("FAIL", "list entries unreadable");
             }
             if (nListed != g_len0) UiFail("the item entries read don't match the list's items");
             if (g_len0 >= len) {
-                AddAction(", empty tiles not checked (category full)");
-                return StartAdd(root);
+                AddAction("empty tiles not checked (category full)");
+                return AfterEmpty(root);
             }
             // Empty tiles: scroll to the last rows (empty tiles on screen) first.
             gfx::SetNumber(root, P(kGrid, "scrollPosition").c_str(), (len - g_page + g_cols - 1) / g_cols);
@@ -884,10 +930,10 @@ void RunUi() {
             bool ok = popup == 0 && blocked > 0 && real == g_len0;
             if (!ok) UiFail("Accept on an empty tile opened the item popup (or changed the list)");
             if (popup == 1) gfx::ForwardInvoke(root, P(kInv, "hideInventoryPopup").c_str(), nullptr, 0);
-            AddAction(ok ? ", empty tiles ok" : ", empty tiles FAILED");
+            AddAction(ok ? "empty tiles ok" : "empty tiles FAILED");
             gfx::SetNumber(root, P(kGrid, "selectedIndex").c_str(), 0);
             gfx::SetNumber(root, P(kGrid, "scrollPosition").c_str(), 0);
-            return StartAdd(root);
+            return AfterEmpty(root);
         }
         case Step::Add: {
             if (now - g_t < 0.5) return;
@@ -957,7 +1003,7 @@ void RunUi() {
             logger::Info("InvTest: UI: compare: {} of {} item details rows shown for the entry past the game's size",
                          shownRows, g_statRows);
             if (g_statRows > 0 && shownRows == 0) UiFail("no item details (compare) for the entry past the game's size");
-            AddAction(std::format(", compare {} rows", shownRows).c_str());
+            AddAction(std::format("compare {} rows", shownRows).c_str());
             gfx::Call(root, P(kGrid, "scrollWheel"), {gfx::Value::Number(1)});  // what the wheel calls: one row up
             Go(Step::Wheel);
             return;
@@ -969,7 +1015,7 @@ void RunUi() {
             if (pos != g_expScroll - 1) UiFail("scrollWheel did not scroll one row");
             if (!g_worn) {
                 logger::Info("InvTest: UI: equip check skipped: nothing equipped in this category");
-                AddAction(", equip not checked (nothing equipped)");
+                AddAction("equip not checked (nothing equipped)");
                 return StartRemove(root);
             }
             // Equip: the popup's Equip row on the last item (doItemAction with its container index).
@@ -978,7 +1024,7 @@ void RunUi() {
                          sent ? "sent" : "NOT sent");
             if (!sent) {
                 UiFail("the equip action could not be sent");
-                AddAction(", equip NOT sent");
+                AddAction("equip NOT sent");
                 return StartRemove(root);
             }
             Go(Step::Equip);
@@ -991,7 +1037,7 @@ void RunUi() {
                          copy, worn);
             bool ok = copy == 1 && worn == 0;
             if (!ok) UiFail("equipping the entry past the game's size did not equip it");
-            AddAction(ok ? ", equip ok" : ", equip FAILED");
+            AddAction(ok ? "equip ok" : "equip FAILED");
             if (worn == 1) return StartRemove(root);  // still on: nothing to put back
             // Put the previous item back on through its own list entry.
             static int listed[64];
@@ -1011,7 +1057,7 @@ void RunUi() {
             logger::Info("InvTest: UI: after re-equip: the previous item equipped {}, the copy {}", worn, copy);
             bool ok = worn == 1 && copy == 0;
             if (!ok) UiFail("the previous item could not be equipped again");
-            AddAction(ok ? ", previous item back on" : ", previous item NOT back on");
+            AddAction(ok ? "previous item back on" : "previous item NOT back on");
             return StartRemove(root);
         }
         case Step::Remove: {
@@ -1072,7 +1118,7 @@ void OnTick() {
 void Install(const std::wstring& gameDir) {
     std::wstring flag = gameDir + L"DS2Fix_invtest";
     if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
-    char buf[64]{};
+    char buf[128]{};
     if (FILE* f = _wfopen(flag.c_str(), L"rb")) {
         size_t n = std::fread(buf, 1, sizeof buf - 1, f);
         buf[n] = 0;
@@ -1080,6 +1126,7 @@ void Install(const std::wstring& gameDir) {
     }
     DeleteFileW(flag.c_str());
     g_logOnly = std::strstr(buf, "logonly") != nullptr;
+    if (const char* k = std::strstr(buf, "items=")) g_items = std::strtol(k + 6, nullptr, 10) != 0;
     if (const char* k = std::strstr(buf, "openkey=")) g_openKey = static_cast<int>(std::strtol(k + 8, nullptr, 16));
     if (const char* k = std::strstr(buf, "watch=")) g_watch = std::strtod(k + 6, nullptr);
     auto call = [](uintptr_t insn) -> uintptr_t {
@@ -1090,13 +1137,13 @@ void Install(const std::wstring& gameDir) {
     if (uintptr_t s = memory::Resolve(patches::kItemCreate)) g_castItem = reinterpret_cast<CastItem_t>(call(s + 64));
     if (uintptr_t s = memory::Resolve(patches::kInventoryAdd)) g_invAdd = reinterpret_cast<ItemOp_t>(call(s + 30));
     if (uintptr_t s = memory::Resolve(patches::kContainerRemove)) g_containerRemove = reinterpret_cast<ItemOp_t>(call(s + 0xA7));
-    if (!g_getPlayer || !g_getInventory || (!g_logOnly && (!g_castItem || !g_invAdd || !g_containerRemove))) {
+    if (!g_getPlayer || !g_getInventory || (!g_logOnly && g_items && (!g_castItem || !g_invAdd || !g_containerRemove))) {
         logger::Info("InvTest: game functions missing (player {}, inventory {}, cast {}, add {}, remove {}); not run",
                      g_getPlayer != nullptr, g_getInventory != nullptr, g_castItem != nullptr, g_invAdd != nullptr,
                      g_containerRemove != nullptr);
         return;
     }
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("InvTest: probe on{}", g_logOnly ? " (log only)" : "");
+    logger::Info("InvTest: probe on{}{}", g_logOnly ? " (log only)" : "", g_items ? " (items=1: copies are added)" : " (items=0)");
 }
 }  // namespace invtest
