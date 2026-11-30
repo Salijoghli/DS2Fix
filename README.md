@@ -34,6 +34,7 @@ delete `dinput8.dll` and `DS2Fix.ini`.
 - Camera options with a live camera editor
 - Free-moving radial menu with the mouse, smooth keyboard movement, gear switching with the mouse wheel
 - Mouse pointer and key binding fixes
+- Pickup guns (Salvation on Earth): no recoil, a steady aim circle you can size, hold the key to drop
 
 **Interface and menus**
 - Hide parts of the HUD, choose a HUD layout

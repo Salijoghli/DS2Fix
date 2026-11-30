@@ -17,6 +17,7 @@
 #include "camedtest.h"
 #include "combotest.h"
 #include "cheattest.h"
+#include "earthguntest.h"
 #include "gfxtest.h"
 #include "horsetest.h"
 #include "hudalwaystest.h"
@@ -51,6 +52,7 @@
 #include "fixes/camera.h"
 #include "fixes/cursor.h"
 #include "fixes/keymove.h"
+#include "fixes/gun.h"
 #include "fixes/cheats.h"
 #include "fixes/foundry.h"
 #include "fixes/inventory.h"
@@ -120,6 +122,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::menuscroll::Install(g_dir);
     fixes::keybinds::Install();
     fixes::keymove::Install();
+    fixes::gun::Install();
     fixes::navbar::Install(g_dir);  // after keybinds: reads its input map
     fixes::lightfade::Install();
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
@@ -148,6 +151,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     jumptest::Install(g_dir);   // aerial attack camera test; nothing without the flag file
     lifttest::Install(g_dir);   // moving platform camera test; nothing without the flag file
     cheattest::Install(g_dir);  // cheats test; nothing without the flag file
+    earthguntest::Install(g_dir);  // pickup gun (Earth) probe; nothing without the flag file
     arenatest::Install(g_dir);  // arena stuck-enemy test; nothing without the flag file
     climbtest::Install(g_dir);  // climbing frame-rate measurement; nothing (no hook) without the flag file
     balltest::Install(g_dir);  // Drenchfort ball put-back check; nothing without the flag file

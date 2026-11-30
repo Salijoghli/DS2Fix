@@ -27,6 +27,7 @@
 #include "fixes/waypoint.h"
 #include "fixes/collectibles.h"
 #include "fixes/gearscroll.h"
+#include "fixes/gun.h"
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
@@ -195,6 +196,21 @@ std::vector<Setting> Build() {
              "(sprint-like) still work, this much late. Shorter = held actions start sooner, but a slow combo "
              "press may fire the action first.",
              K::Int, 200, 50, 1000, "%.0f ms", nullptr, {}, false, fixes::keycombos::Reload});
+    }
+
+    // ---- Pickup guns (Salvation on Earth and the other guns Death picks up and carries in both hands)
+    {
+        using fixes::gun::Reload;
+        constexpr const char* kGuns = "Controls/Guns";
+        add({kGuns, L"Gun", L"AimCircleScale", "Aim circle size",
+             "For the guns you pick up (like Salvation on Earth): the size of the aim circle, in percent of the "
+             "game's. It no longer grows while you walk or shoot. 100 = game size.",
+             K::Int, 70, 40, 150, "%.0f%%", nullptr, {}, false, Reload});
+        add({kGuns, L"Gun", L"DropHoldMs", "Hold to drop gun",
+             "The interact key drops a gun you carry. With a hold time a tap no longer drops it: hold the key this "
+             "long. Picking things up and other interactions still work on a tap. 0 = game default (drops at once). "
+             "Keyboard and mouse.",
+             K::Int, 500, 0, 2000, "%.0f ms", nullptr, {}, false, Reload});
     }
 
     // ---- Armor appearance (per slot: Default or one of appearancelist's looks that has a piece for the slot)
@@ -478,8 +494,10 @@ std::vector<Setting> Build() {
               "its own.");
         cheat(L"UnlimitedHorseStamina", "Unlimited horse stamina",
               "Despair's dash meter never runs out: dashing on the horse doesn't use up the pips.");
-        cheat(L"UnlimitedAmmo", "Unlimited ammo",
-              "Redemption (and the guns you pick up) never run out of ammo and never overheat.");
+        cheat(L"UnlimitedAmmo", "Unlimited ammo", "Redemption (and the guns you pick up) never run out of ammo.");
+        cheat(L"NoOverheat", "No gun overheat",
+              "The guns you pick up (like Salvation on Earth) never overheat, so you never wait for them to cool "
+              "down. Their fire rate stays the same.");
         add({"Cheats/Multipliers", L"Cheats", L"XpMultiplier", "XP multiplier", "1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
              nullptr, {}, false, Reload, Enabled, kOff});
         add({"Cheats/Multipliers", L"Cheats", L"GiltMultiplier", "Gilt multiplier",
