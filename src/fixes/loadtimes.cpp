@@ -1,0 +1,686 @@
+// Load times: measured for every load, and the safe speed-ups for loading screens. Always on.
+//
+// How the game loads (Darksiders2.exe): loader / streaming threads read the archives (media\*.upak, worlds.bin, ...)
+// with overlapped ReadFileEx (engine file open 0x14078A268: GENERIC_READ, FILE_FLAG_OVERLAPPED | NO_BUFFERING |
+// SEQUENTIAL_SCAN) and hand work to the main thread: they post a request to the streaming manager (singleton
+// 0x141EEC2D0, +0x168 / +0x170 and +0x180 / +0x188) and block (WaitForSingleObject, INFINITE) until the main thread's
+// streaming slice (0x1409F10C8) has run it. The main thread runs that slice once per frame, at the end of Game::Tick,
+// with a budget of max(5, 20 - ms spent in the tick); it also finishes loaded packages there. Some loads hold the
+// frame in the blocking load (0x1409F173C: slice(1000 ms) + Sleep(10) until no package is pending).
+// So a loading screen moves at the frame rate: each loader-thread request waits up to a frame for the main thread.
+// DS2Fix's frame limiter holds loading screens at 60 fps (a vanilla hang above ~120 fps).
+//
+// Measurement (always on, cheap: counters and a few hooks):
+//   - a load is under way while a loading screen window is in front (ui_core/loadingscreen*, gamestate's window
+//     tracking) or the map loader has a request (framelimiter's "loading", level loads / fast travel); it ends after
+//     3 frames without either. Startup is measured from the process start to the title screen.
+//   - per load: wall time, frames and the longest one; the main thread's streaming time (the game's slice, the slices
+//     DS2Fix runs in the frame limiter's wait, the blocking load), the game's Sleep calls (main thread / other
+//     threads, by call site), the frame limiter's wait; file reads (count, bytes, time with a read in flight, each
+//     read's time; ReadFileEx completions are wrapped), files opened and the most read files; when the streaming
+//     queue (+0x154 pending packages) emptied; what the load was bound by (loadtimeslogic::Bound).
+//   - "LoadTimes:" lines in DS2Fix.log, one per load (and one with files / Sleep call sites).
+// Speed-ups (no downside found, so no settings; the probe DS2Fix_loadtest turns the first off and on in memory):
+//   - streaming in the frame limiter's wait: while a load is under way the limiter's 1 ms sleeps run the game's
+//     streaming slice (1 ms budget) instead, so loader-thread requests are served within ~1 ms rather than once per
+//     frame. The loading screen itself still renders at the 60 fps cap (no high-fps hang). Only when the game ran its
+//     own slice in the last frame (it skips it while the device isn't ready). Restart from checkpoint: 6.25 s -> 2.6 s.
+//     Every loading screen is paced at that cap (framelimiter::SetLoadActive), also the ones the map loader doesn't
+//     run: with the gameplay cap off, a Restart from checkpoint (pause count already 0) had no wait to stream in.
+//   - buffered archive reads: the game opens its archives with FILE_FLAG_NO_BUFFERING, which bypasses the Windows
+//     file cache, so a reload (death, Restart from checkpoint, fast travel back) reads everything from the disk again.
+//     DS2Fix drops that flag for read-only opens; the data and the reads are the same, Windows can keep what was read
+//     in its standby memory (given back to programs when they need it). Set at startup (the archives stay open); the
+//     probe's flag content "unbuffered" keeps the game's flag for a comparison run.
+// No minimum loading screen time was found: the LoadingScreen movie only shows tip text; the queue-empty phase vs the
+// end of the load in the log line shows any wait after streaming finished.
+// Tried and dropped (loadtest, Restart from checkpoint, +0% each): keeping the game's whole streaming slice during
+// loads instead of gametiming's shortened one, and a 1 ms poll in the blocking load instead of its Sleep(10) (restarts
+// don't use the blocking load; startup spends 0.03 s in it).
+// Not worth shortening: the "thread 0x140a175dc" Sleep. Its function (0x140A175A8) is an idle heartbeat,
+// while (obj->running) { EnterCriticalSection(0x141FEE4B0); LeaveCriticalSection(same); Sleep(100); }, with no work
+// in the loop, so its Sleep time is just the load's wall time at 10 calls a second, not a wait the load is behind.
+
+#include "fixes/loadtimes.h"
+
+#include <windows.h>
+#include <intrin.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstring>
+#include <deque>
+#include <format>
+#include <mutex>
+#include <string>
+
+#include <safetyhook.hpp>
+
+#include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
+#include "fixes/gametiming.h"
+#include "iat.h"
+#include "log.h"
+#include "memory.h"
+#include "patches.h"
+
+namespace fixes::loadtimes {
+namespace {
+namespace ll = loadtimeslogic;
+
+LARGE_INTEGER g_freq{};
+int64_t Now() {
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return t.QuadPart;
+}
+double Sec(int64_t ticks) { return g_freq.QuadPart ? static_cast<double>(ticks) / g_freq.QuadPart : 0.0; }
+
+// ---- speed-up switch (probe only; on in normal play)
+std::atomic<bool> g_waitStreaming{true};
+std::atomic<bool> g_testMode{false};
+bool g_buffered = true;  // decided in InstallEarly
+
+// ---- counters
+std::atomic<int64_t> g_waitStreamTicks{0}, g_blockingTicks{0}, g_mainSleepTicks{0}, g_workerSleepTicks{0};
+std::atomic<int64_t> g_ioBusyTicks{0}, g_ioReadTicks{0};
+std::atomic<uint64_t> g_reads{0}, g_bytes{0}, g_opens{0};
+std::atomic<DWORD> g_gameThread{0};
+
+// ---- files: handle -> name slot, bytes per name
+constexpr int kFiles = 64;  // the last slot collects every other file
+struct FileSlot {
+    char name[64];
+    std::atomic<uint64_t> bytes;
+};
+FileSlot g_files[kFiles];
+int g_fileCount = 0;
+constexpr int kHandles = 512;
+struct HandleSlot {
+    HANDLE h;
+    int file;
+};
+HandleSlot g_handles[kHandles];
+SRWLOCK g_fileLock = SRWLOCK_INIT;
+
+int FileSlotFor(const std::string& path) {  // under g_fileLock (exclusive)
+    std::string name = ll::BaseName(path);
+    for (int i = 0; i < g_fileCount; ++i)
+        if (_stricmp(g_files[i].name, name.c_str()) == 0) return i;
+    if (g_fileCount >= kFiles - 1) return kFiles - 1;
+    strncpy_s(g_files[g_fileCount].name, name.c_str(), _TRUNCATE);
+    return g_fileCount++;
+}
+
+void RememberFile(HANDLE h, const std::string& path) {
+    AcquireSRWLockExclusive(&g_fileLock);
+    int file = FileSlotFor(path);
+    size_t at = (reinterpret_cast<uintptr_t>(h) >> 2) % kHandles;
+    for (int i = 0; i < kHandles; ++i, at = (at + 1) % kHandles)
+        if (!g_handles[at].h || g_handles[at].h == h) {
+            g_handles[at] = {h, file};
+            break;
+        }
+    ReleaseSRWLockExclusive(&g_fileLock);
+}
+
+int FileOf(HANDLE h) {
+    int file = kFiles - 1;
+    AcquireSRWLockShared(&g_fileLock);
+    size_t at = (reinterpret_cast<uintptr_t>(h) >> 2) % kHandles;
+    for (int i = 0; i < kHandles; ++i, at = (at + 1) % kHandles) {
+        if (g_handles[at].h == h) {
+            file = g_handles[at].file;
+            break;
+        }
+        if (!g_handles[at].h) break;
+    }
+    ReleaseSRWLockShared(&g_fileLock);
+    return file;
+}
+
+std::string Narrow(const wchar_t* w) {
+    std::string s;
+    for (; w && *w; ++w) s += *w < 128 ? static_cast<char>(*w) : '?';
+    return s;
+}
+
+// ---- reads in flight (union of their times = disk busy)
+SRWLOCK g_ioLock = SRWLOCK_INIT;
+int g_inFlight = 0;
+int64_t g_busySince = 0;
+
+void IoBegin(int64_t t) {  // under g_ioLock
+    if (g_inFlight++ == 0) g_busySince = t;
+}
+void IoEnd(int64_t t) {  // under g_ioLock
+    if (g_inFlight > 0 && --g_inFlight == 0 && t > g_busySince) g_ioBusyTicks.fetch_add(t - g_busySince);
+}
+
+struct Pending {
+    LPOVERLAPPED ov;
+    LPOVERLAPPED_COMPLETION_ROUTINE cb;
+    int64_t start;
+};
+constexpr int kPending = 2048;
+Pending g_pending[kPending];
+std::atomic<LPOVERLAPPED_COMPLETION_ROUTINE> g_lastCb{nullptr};  // fallback (the engine has one completion routine)
+
+size_t Slot(LPOVERLAPPED ov) { return (reinterpret_cast<uintptr_t>(ov) >> 4) % kPending; }
+
+bool AddPending(LPOVERLAPPED ov, LPOVERLAPPED_COMPLETION_ROUTINE cb, int64_t t) {
+    bool ok = false;
+    AcquireSRWLockExclusive(&g_ioLock);
+    size_t at = Slot(ov);
+    for (int i = 0; i < kPending; ++i, at = (at + 1) % kPending)
+        if (!g_pending[at].ov) {
+            g_pending[at] = {ov, cb, t};
+            IoBegin(t);
+            ok = true;
+            break;
+        }
+    ReleaseSRWLockExclusive(&g_ioLock);
+    return ok;
+}
+
+// Removes the entry (backward-shift deletion keeps the probe chains intact); returns its routine, null if not found.
+LPOVERLAPPED_COMPLETION_ROUTINE TakePending(LPOVERLAPPED ov, int64_t t) {
+    LPOVERLAPPED_COMPLETION_ROUTINE cb = nullptr;
+    AcquireSRWLockExclusive(&g_ioLock);
+    size_t at = Slot(ov);
+    for (int i = 0; i < kPending; ++i, at = (at + 1) % kPending) {
+        if (!g_pending[at].ov) break;
+        if (g_pending[at].ov != ov) continue;
+        cb = g_pending[at].cb;
+        if (t > g_pending[at].start) g_ioReadTicks.fetch_add(t - g_pending[at].start);
+        IoEnd(t);
+        size_t hole = at, next = (at + 1) % kPending;
+        while (g_pending[next].ov) {
+            size_t home = Slot(g_pending[next].ov);
+            // Move next into the hole if its home is not in (hole, next] (cyclically).
+            bool between = hole <= next ? (home > hole && home <= next) : (home > hole || home <= next);
+            if (!between) {
+                g_pending[hole] = g_pending[next];
+                hole = next;
+            }
+            next = (next + 1) % kPending;
+        }
+        g_pending[hole] = {};
+        break;
+    }
+    ReleaseSRWLockExclusive(&g_ioLock);
+    return cb;
+}
+
+// ---- import hooks
+using Sleep_t = void(WINAPI*)(DWORD);
+using ReadFile_t = BOOL(WINAPI*)(HANDLE, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
+using ReadFileEx_t = BOOL(WINAPI*)(HANDLE, LPVOID, DWORD, LPOVERLAPPED, LPOVERLAPPED_COMPLETION_ROUTINE);
+using CreateFileW_t = HANDLE(WINAPI*)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+using CreateFileA_t = HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+Sleep_t g_sleep = nullptr;
+ReadFile_t g_readFile = nullptr;
+ReadFileEx_t g_readFileEx = nullptr;
+CreateFileW_t g_createW = nullptr;
+CreateFileA_t g_createA = nullptr;
+std::atomic<int> g_bufferedFiles{0};
+
+// Sleep call sites (return addresses in the exe), for the per-load breakdown.
+constexpr int kSites = 24;
+struct SleepSite {
+    std::atomic<void*> at;
+    std::atomic<bool> main;
+    std::atomic<int64_t> ticks;
+    std::atomic<uint32_t> calls;
+};
+SleepSite g_sites[kSites];
+
+void NoteSleep(void* ret, bool main, int64_t ticks) {
+    for (auto& s : g_sites) {
+        void* cur = s.at.load(std::memory_order_relaxed);
+        if (!cur) {
+            void* expected = nullptr;
+            if (!s.at.compare_exchange_strong(expected, ret) && expected != ret) continue;
+            s.main = main;
+        } else if (cur != ret) {
+            continue;
+        }
+        s.ticks.fetch_add(ticks, std::memory_order_relaxed);
+        s.calls.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+}
+
+void WINAPI HookSleep(DWORD ms) {
+    void* ret = _ReturnAddress();
+    int64_t t0 = Now();
+    g_sleep(ms);
+    int64_t dt = Now() - t0;
+    bool main = GetCurrentThreadId() == g_gameThread.load(std::memory_order_relaxed);
+    (main ? g_mainSleepTicks : g_workerSleepTicks).fetch_add(dt, std::memory_order_relaxed);
+    NoteSleep(ret, main, dt);
+}
+
+void CountRead(HANDLE f, DWORD n) {
+    g_reads.fetch_add(1, std::memory_order_relaxed);
+    g_bytes.fetch_add(n, std::memory_order_relaxed);
+    g_files[FileOf(f)].bytes.fetch_add(n, std::memory_order_relaxed);
+}
+
+BOOL WINAPI HookReadFile(HANDLE f, LPVOID buf, DWORD n, LPDWORD got, LPOVERLAPPED ov) {
+    CountRead(f, n);
+    if (ov) return g_readFile(f, buf, n, got, ov);  // overlapped: its time isn't seen here
+    int64_t t0 = Now();
+    AcquireSRWLockExclusive(&g_ioLock);
+    IoBegin(t0);
+    ReleaseSRWLockExclusive(&g_ioLock);
+    BOOL ok = g_readFile(f, buf, n, got, ov);
+    int64_t t1 = Now();
+    AcquireSRWLockExclusive(&g_ioLock);
+    IoEnd(t1);
+    ReleaseSRWLockExclusive(&g_ioLock);
+    g_ioReadTicks.fetch_add(t1 - t0, std::memory_order_relaxed);
+    return ok;
+}
+
+VOID CALLBACK ReadDone(DWORD err, DWORD bytes, LPOVERLAPPED ov) {
+    LPOVERLAPPED_COMPLETION_ROUTINE cb = TakePending(ov, Now());
+    if (!cb) cb = g_lastCb.load(std::memory_order_relaxed);
+    if (cb) cb(err, bytes, ov);
+}
+
+BOOL WINAPI HookReadFileEx(HANDLE f, LPVOID buf, DWORD n, LPOVERLAPPED ov, LPOVERLAPPED_COMPLETION_ROUTINE cb) {
+    CountRead(f, n);
+    if (!ov || !cb) return g_readFileEx(f, buf, n, ov, cb);
+    g_lastCb.store(cb, std::memory_order_relaxed);
+    // The completion runs on this thread once it waits alertably, so never before ReadFileEx returns.
+    bool tracked = AddPending(ov, cb, Now());
+    BOOL ok = g_readFileEx(f, buf, n, ov, tracked ? &ReadDone : cb);
+    if (!ok && tracked) TakePending(ov, Now());  // failed: no completion will come
+    return ok;
+}
+
+// Read-only opens that ask for FILE_FLAG_NO_BUFFERING (the engine's archive reads) go through the file cache.
+DWORD BufferedFlags(DWORD access, DWORD disp, DWORD flags, const std::string& path) {
+    if (!g_buffered || !(flags & FILE_FLAG_NO_BUFFERING) || !(access & GENERIC_READ) ||
+        (access & (GENERIC_WRITE | GENERIC_ALL)) || disp != OPEN_EXISTING)
+        return flags;
+    if (g_bufferedFiles.fetch_add(1) < 8)
+        logger::Info("LoadTimes: {} opened with buffered reads (the game asked for unbuffered ones)",
+                     ll::BaseName(path));
+    return flags & ~static_cast<DWORD>(FILE_FLAG_NO_BUFFERING);
+}
+
+HANDLE WINAPI HookCreateFileW(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp,
+                              DWORD flags, HANDLE tmpl) {
+    std::string name = path ? Narrow(path) : std::string();
+    if (path) flags = BufferedFlags(access, disp, flags, name);
+    HANDLE h = g_createW(path, access, share, sa, disp, flags, tmpl);
+    if (h != INVALID_HANDLE_VALUE && path && (access & GENERIC_READ)) {
+        g_opens.fetch_add(1, std::memory_order_relaxed);
+        RememberFile(h, name);
+    }
+    return h;
+}
+
+HANDLE WINAPI HookCreateFileA(LPCSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp,
+                              DWORD flags, HANDLE tmpl) {
+    std::string name = path ? path : "";
+    if (path) flags = BufferedFlags(access, disp, flags, name);
+    HANDLE h = g_createA(path, access, share, sa, disp, flags, tmpl);
+    if (h != INVALID_HANDLE_VALUE && path && (access & GENERIC_READ)) {
+        g_opens.fetch_add(1, std::memory_order_relaxed);
+        RememberFile(h, name);
+    }
+    return h;
+}
+
+// ---- blocking load: timed
+SafetyHookInline g_blockHook;
+
+void BeginIfIdle(const char* why);  // the load state machine, below
+constexpr const char* kBlockingKind = "blocking load (no loading screen)";
+
+void __fastcall BlockingDetour(void* mgr) {
+    if (GetCurrentThreadId() == g_gameThread.load(std::memory_order_relaxed)) BeginIfIdle(kBlockingKind);
+    int64_t t0 = Now();
+    g_blockHook.call<void>(mgr);
+    g_blockingTicks.fetch_add(Now() - t0, std::memory_order_relaxed);
+}
+
+// ---- streaming in the frame limiter's wait
+bool g_active = false;          // a load is under way (game thread)
+bool g_sliceRanLastFrame = false;
+uint32_t g_lastSliceCount = 0;
+
+bool WaitWork(int64_t until) {
+    if (!g_active || !g_sliceRanLastFrame || !g_waitStreaming.load(std::memory_order_relaxed)) return false;
+    auto slice = gametiming::SliceFunction();
+    void* mgr = gametiming::StreamManager();
+    if (!slice || !mgr) return false;
+    int64_t t0 = Now();
+    if ((until - t0) * 1000 < g_freq.QuadPart) return false;  // under 1 ms left: let the limiter finish the wait
+    slice(mgr, 1);
+    int64_t dt = Now() - t0;
+    g_waitStreamTicks.fetch_add(dt, std::memory_order_relaxed);
+    return dt * 2000 >= g_freq.QuadPart;  // it worked for 0.5 ms or more: there is more, go on without sleeping
+}
+
+// ---- loads
+ll::Counters Snapshot() {
+    ll::Counters c;
+    c.limiterWait = framelimiter::WaitSeconds();
+    c.waitStreaming = Sec(g_waitStreamTicks.load());
+    c.slice = gametiming::SliceSeconds();
+    c.blocking = Sec(g_blockingTicks.load());
+    c.mainSleep = Sec(g_mainSleepTicks.load());
+    c.workerSleep = Sec(g_workerSleepTicks.load());
+    int64_t busy = g_ioBusyTicks.load();
+    AcquireSRWLockShared(&g_ioLock);
+    if (g_inFlight > 0) busy += Now() - g_busySince;  // a read in flight right now counts up to now
+    ReleaseSRWLockShared(&g_ioLock);
+    c.ioBusy = Sec(busy);
+    c.ioReadTime = Sec(g_ioReadTicks.load());
+    c.reads = g_reads.load();
+    c.bytes = g_bytes.load();
+    c.opens = g_opens.load();
+    return c;
+}
+
+struct Load {
+    bool on = false;
+    int64_t start = 0;
+    ll::Counters base;
+    uint64_t fileBase[kFiles] = {};
+    int64_t siteBase[kSites] = {};
+    uint32_t siteCallsBase[kSites] = {};
+    ll::Record rec;
+    bool trigger = false;  // the kind came from NoteTrigger
+    int quiet = 0;         // frames without a load signal
+    int64_t quietSince = 0;
+    ll::Counters quietSnap;
+    bool queueBusy = false;
+};
+Load g_load;               // game thread
+Load g_startup;            // process start to the title screen
+int64_t g_processStart = 0;
+double g_dllLoaded = 0;    // seconds after the process start
+double g_firstFrame = -1;
+int64_t g_lastFrame = 0;
+std::string g_lastWindow;  // the last window in front that wasn't a loading screen
+
+std::mutex g_triggerMutex;
+std::string g_trigger;
+int64_t g_triggerAt = 0;
+
+std::mutex g_recordsMutex;
+std::deque<ll::Record> g_records;
+std::atomic<size_t> g_recordCount{0};
+
+std::string Variant() {
+    if (!g_testMode) return "";
+    return g_waitStreaming ? "speed-ups on" : "speed-ups off";
+}
+
+void Begin(Load& l, int64_t start, const std::string& kind, bool trigger) {
+    l = Load{};
+    l.on = true;
+    l.start = start;
+    l.base = Snapshot();
+    for (int i = 0; i < kFiles; ++i) l.fileBase[i] = g_files[i].bytes.load(std::memory_order_relaxed);
+    for (int i = 0; i < kSites; ++i) {
+        l.siteBase[i] = g_sites[i].ticks.load(std::memory_order_relaxed);
+        l.siteCallsBase[i] = g_sites[i].calls.load(std::memory_order_relaxed);
+    }
+    l.rec.kind = kind;
+    l.rec.variant = Variant();
+    l.trigger = trigger;
+}
+
+std::string TakeTrigger(int64_t now) {
+    std::lock_guard lock(g_triggerMutex);
+    std::string t;
+    if (!g_trigger.empty() && Sec(now - g_triggerAt) < 10.0) t = g_trigger;
+    g_trigger.clear();
+    return t;
+}
+
+constexpr const char* kScreenKind = "loading screen (save load, death, ...)";
+constexpr const char* kLevelKind = "level load (fast travel / area change)";
+
+// The title's own loads first (the main menu's Continue also goes through loadContinueGame), then what DS2Fix saw
+// start it (NoteTrigger), then the map loader, then the cause given (blocking load).
+void BeginNow(int64_t now, const std::string& window, bool map, const char* why) {
+    std::string trigger = TakeTrigger(now), kind;
+    if (window.find("loadingscreenmainmenu") != std::string::npos) kind = "Continue (title to game)";
+    else if (ll::IsTitleScreen(g_lastWindow)) kind = "save load at the title (behind the main menu)";
+    else if (!trigger.empty()) kind = trigger;
+    else if (map) kind = kLevelKind;
+    else kind = why ? why : kScreenKind;
+    Begin(g_load, now, kind, !trigger.empty());
+    g_active = true;
+}
+
+void BeginIfIdle(const char* why) {
+    if (g_load.on || g_startup.on || !g_freq.QuadPart) return;
+    BeginNow(Now(), gamestate::ActiveWindowName(), framelimiter::Loading(), why);
+}
+
+std::string SleepSites(const Load& l, double wall) {
+    struct Row {
+        void* at;
+        bool main;
+        int64_t ticks;
+        uint32_t calls;
+    };
+    std::vector<Row> rows;
+    for (int i = 0; i < kSites; ++i) {
+        void* at = g_sites[i].at.load();
+        if (!at) continue;
+        int64_t t = g_sites[i].ticks.load() - l.siteBase[i];
+        uint32_t c = g_sites[i].calls.load() - l.siteCallsBase[i];
+        if (c) rows.push_back({at, g_sites[i].main.load(), t, c});
+    }
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.ticks > b.ticks; });
+    std::string s;
+    for (size_t i = 0; i < rows.size() && i < 4; ++i) {
+        if (Sec(rows[i].ticks) < 0.01 && Sec(rows[i].ticks) < wall * 0.01) break;
+        if (!s.empty()) s += ", ";
+        uintptr_t rva = reinterpret_cast<uintptr_t>(rows[i].at) - memory::ModuleBase();
+        s += std::format("{} {:#x} {:.2f} s ({} calls)", rows[i].main ? "main" : "thread", 0x140000000 + rva,
+                         Sec(rows[i].ticks), rows[i].calls);
+    }
+    return s;
+}
+
+void Finish(Load& l, int64_t end, const ll::Counters& snap, bool cutOff) {
+    l.on = false;
+    l.rec.wall = Sec(end - l.start);
+    l.rec.d = snap - l.base;
+    l.rec.cutOff = cutOff;
+    std::vector<ll::FileShare> files;
+    for (int i = 0; i < kFiles; ++i) {
+        uint64_t b = g_files[i].bytes.load(std::memory_order_relaxed) - l.fileBase[i];
+        if (b) files.push_back({i == kFiles - 1 ? std::string("(other files)") : std::string(g_files[i].name), b});
+    }
+    l.rec.files = ll::TopFiles(files, 4);
+    // A short blocking load in gameplay (the game finishing a few packages at once) is not worth a line.
+    if (l.rec.kind == kBlockingKind && l.rec.wall < 0.25) return;
+    logger::Info("LoadTimes: {}", ll::Format(l.rec));
+    std::string sites = SleepSites(l, l.rec.wall);
+    if (!l.rec.files.empty() || !sites.empty())
+        logger::Info("LoadTimes:   files read: {} | Sleep by call site: {}",
+                     l.rec.files.empty() ? std::string("none") : ll::FormatFiles(l.rec.files),
+                     sites.empty() ? std::string("none") : sites);
+    {
+        std::lock_guard lock(g_recordsMutex);
+        g_records.push_back(l.rec);
+        if (g_records.size() > 64) g_records.pop_front();
+    }
+    g_recordCount.fetch_add(1);
+}
+
+int QueueCount() {
+    void* mgr = gametiming::StreamManager();
+    if (!mgr) return 0;
+    __try {
+        return *reinterpret_cast<const int*>(static_cast<const char*>(mgr) + 0x154);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+void Track(Load& l, int64_t now, double frameMs, bool map, bool screen, int queue) {
+    double t = Sec(now - l.start);
+    ++l.rec.frames;
+    if (frameMs > l.rec.maxFrameMs) l.rec.maxFrameMs = frameMs;
+    if (map) {
+        if (l.rec.mapLoadFrom < 0) l.rec.mapLoadFrom = t;
+        l.rec.mapLoadTo = t;
+    }
+    if (screen) {
+        if (l.rec.screenFrom < 0) l.rec.screenFrom = t;
+        l.rec.screenTo = t;
+    }
+    if (queue > 0) {
+        l.queueBusy = true;
+        l.rec.queueBusyTo = -1;
+    } else if (l.queueBusy && l.rec.queueBusyTo < 0) {
+        l.rec.queueBusyTo = t;
+    }
+}
+
+// Game thread, start of every frame (after gamestate's listener: the window in front is this frame's).
+void OnFrame() {
+    int64_t now = Now();
+    g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
+    double frameMs = g_lastFrame ? Sec(now - g_lastFrame) * 1000.0 : 0.0;
+    g_lastFrame = now;
+    if (g_firstFrame < 0) g_firstFrame = Sec(now - g_processStart);
+    uint32_t slices = gametiming::SliceCount();
+    g_sliceRanLastFrame = slices != g_lastSliceCount;
+    g_lastSliceCount = slices;
+
+    std::string window = gamestate::ActiveWindowName();
+    bool map = framelimiter::Loading(), screen = ll::IsLoadingScreen(window);
+    bool active = map || screen;
+    int queue = QueueCount();
+
+    if (g_startup.on) {
+        Track(g_startup, now, frameMs, map, screen, queue);
+        g_active = active;
+        framelimiter::SetLoadActive(active);
+        double t = Sec(now - g_startup.start);
+        if (ll::IsTitleScreen(window) || t > 600) {
+            char kind[160];
+            std::snprintf(kind, sizeof kind, "startup (process start to the title screen; DS2Fix loaded at %.2f s, "
+                          "first frame at %.2f s)", g_dllLoaded, g_firstFrame);
+            g_startup.rec.kind = kind;
+            Finish(g_startup, now, Snapshot(), t > 600);
+        }
+        if (!screen && !window.empty()) g_lastWindow = window;
+        return;
+    }
+
+    if (!g_load.on && active) BeginNow(now, window, map, nullptr);
+    if (g_load.on) {
+        Track(g_load, now, frameMs, map, screen, queue);
+        if (map && !g_load.trigger && (g_load.rec.kind == kScreenKind || g_load.rec.kind == kBlockingKind))
+            g_load.rec.kind = kLevelKind;
+        if (screen && g_load.rec.kind == kBlockingKind) g_load.rec.kind = kScreenKind;
+        if (active) {
+            g_load.quiet = 0;
+        } else if (++g_load.quiet == 1) {
+            g_load.quietSince = now;
+            g_load.quietSnap = Snapshot();
+        }
+        if (g_load.quiet >= 3) Finish(g_load, g_load.quietSince, g_load.quietSnap, false);
+        else if (Sec(now - g_load.start) > 300) Finish(g_load, now, Snapshot(), true);
+    }
+    g_active = g_load.on;
+    framelimiter::SetLoadActive(active);  // not a blocking load in gameplay: no loading screen, keep the gameplay cap
+    if (!screen && !window.empty()) g_lastWindow = window;
+}
+}  // namespace
+
+bool Active() { return g_active; }
+
+void NoteTrigger(const char* what) {
+    std::lock_guard lock(g_triggerMutex);
+    g_trigger = what ? what : "";
+    g_triggerAt = Now();
+}
+
+void SetTestWaitStreaming(bool on) {
+    g_testMode = true;
+    g_waitStreaming = on;
+    logger::Info("LoadTimes: test speed-up: streaming in the frame limiter's wait {}", on ? "on" : "off");
+}
+
+bool WaitStreaming() { return g_waitStreaming.load(); }
+bool BufferedReads() { return g_buffered; }
+
+std::vector<ll::Record> Records() {
+    std::lock_guard lock(g_recordsMutex);
+    return {g_records.begin(), g_records.end()};
+}
+size_t RecordCount() { return g_recordCount.load(); }
+
+void InstallEarly(const std::wstring& gameDir) {
+    QueryPerformanceFrequency(&g_freq);
+    int64_t now = Now();
+    // The process start on the QPC clock: its creation time vs now.
+    FILETIME created{}, exited{}, kernel{}, user{}, sysNow{};
+    GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+    GetSystemTimePreciseAsFileTime(&sysNow);
+    auto ft = [](const FILETIME& f) { return (static_cast<int64_t>(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+    int64_t ago100ns = std::max<int64_t>(0, ft(sysNow) - ft(created));
+    g_processStart = now - static_cast<int64_t>(static_cast<double>(ago100ns) / 1e7 * g_freq.QuadPart);
+    g_dllLoaded = Sec(now - g_processStart);
+    g_gameThread = GetCurrentThreadId();  // the exe loads us on its main thread; confirmed at the first frame
+    Begin(g_startup, g_processStart, "startup", false);
+    g_startup.base = ll::Counters{};  // everything since the process start
+
+    // Probe comparison run: keep the game's unbuffered reads.
+    std::wstring flag = gameDir + L"DS2Fix_loadtest";
+    if (HANDLE f = CreateFileW(flag.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               nullptr, OPEN_EXISTING, 0, nullptr);
+        f != INVALID_HANDLE_VALUE) {
+        char buf[256]{};
+        DWORD got = 0;
+        ReadFile(f, buf, sizeof buf - 1, &got, nullptr);
+        CloseHandle(f);
+        if (std::strstr(buf, "unbuffered")) g_buffered = false;
+    }
+
+    g_sleep = reinterpret_cast<Sleep_t>(iat::Hook("KERNEL32.dll", "Sleep", reinterpret_cast<void*>(&HookSleep)));
+    g_readFile =
+        reinterpret_cast<ReadFile_t>(iat::Hook("KERNEL32.dll", "ReadFile", reinterpret_cast<void*>(&HookReadFile)));
+    g_readFileEx = reinterpret_cast<ReadFileEx_t>(
+        iat::Hook("KERNEL32.dll", "ReadFileEx", reinterpret_cast<void*>(&HookReadFileEx)));
+    g_createW = reinterpret_cast<CreateFileW_t>(
+        iat::Hook("KERNEL32.dll", "CreateFileW", reinterpret_cast<void*>(&HookCreateFileW)));
+    g_createA = reinterpret_cast<CreateFileA_t>(
+        iat::Hook("KERNEL32.dll", "CreateFileA", reinterpret_cast<void*>(&HookCreateFileA)));
+    logger::Info("LoadTimes: file and Sleep imports {} (Sleep {}, ReadFile {}, ReadFileEx {}, CreateFileW {}, "
+                 "CreateFileA {}); archive reads {}",
+                 g_sleep && g_readFileEx && g_createW ? "hooked" : "partly hooked", g_sleep ? "ok" : "MISSING",
+                 g_readFile ? "ok" : "MISSING", g_readFileEx ? "ok" : "MISSING", g_createW ? "ok" : "MISSING",
+                 g_createA ? "ok" : "MISSING",
+                 g_buffered ? "buffered (Windows file cache)" : "unbuffered as the game asks (DS2Fix_loadtest)");
+}
+
+void Install() {
+    if (uintptr_t at = memory::Resolve(patches::kBlockingLoad)) {
+        g_blockHook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&BlockingDetour));
+        if (!g_blockHook) logger::Info("LoadTimes: failed to hook the blocking load at {:#x}", at);
+    }
+    framelimiter::AddTickListener(OnFrame);
+    framelimiter::SetWaitWork(WaitWork);
+    bool slice = gametiming::SliceFunction() != nullptr;
+    logger::Info("LoadTimes: installed (loads logged as \"LoadTimes:\" lines); loading screen speed-up: streaming in "
+                 "the frame limiter's wait {}",
+                 slice ? "on" : "NOT available (streaming slice not found)");
+}
+}  // namespace fixes::loadtimes

@@ -11,6 +11,9 @@
 // State, read the same way the game does:
 //   loading: req = game->[+0x20]->[+0x38]; req->state (+0x20) is 2 or 3   (Game::Tick 0x1409E5BEE)
 //   paused:  game->pauseCount (+0x188) > 0                                 (script isPaused 0x140143074)
+// Loads the map loader doesn't run (Restart from checkpoint, death reloads, Continue) only show the loading screen
+// window: loadtimes reports those (SetLoadActive) and they are paced as loading too, so they get the 60 fps cap and
+// its wait (where loadtimes streams) even with the gameplay cap off.
 
 #include "fixes/framelimiter.h"
 
@@ -66,8 +69,11 @@ int64_t Now() {
     return t.QuadPart;
 }
 
+std::atomic<int64_t> g_waitTicks{0};               // QPC ticks spent waiting in Pace (load time measurement)
+std::atomic<bool (*)(int64_t)> g_waitWork{nullptr};  // work for the wait (loadtimes: streaming on loading screens)
+
 // Waits until the next frame slot for `fps`. Sleeps in 1 ms steps (the game sets timeBeginPeriod(1)) and
-// spins for the last stretch for accuracy.
+// spins for the last stretch for accuracy. A wait-work callback (SetWaitWork) may use the sleeping part instead.
 void Pace(double fps) {
     if (fps <= 0) {
         g_next = 0;
@@ -76,12 +82,14 @@ void Pace(double fps) {
     const int64_t period = static_cast<int64_t>(g_freq.QuadPart / fps);
     const int64_t spinWindow = g_freq.QuadPart * 2 / 1000;  // 2 ms
     int64_t now = Now();
+    const int64_t start = now;
     // First frame, cap just enabled, or a frame ran long (hitch, alt-tab, a slow frame): restart the schedule instead
     // of running back-to-back uncapped frames to catch up, which shows as uneven frame pacing right after the slow
     // frame. Up to one period late is still caught up, so small jitter doesn't lower the average.
     if (g_next == 0 || now - g_next > period) g_next = now;
+    auto work = g_waitWork.load(std::memory_order_relaxed);
     while (g_next - now > spinWindow) {
-        Sleep(1);
+        if (!work || !work(g_next - spinWindow)) Sleep(1);
         now = Now();
     }
     while (now < g_next) {
@@ -89,6 +97,7 @@ void Pace(double fps) {
         now = Now();
     }
     g_next += period;
+    if (now > start) g_waitTicks.fetch_add(now - start, std::memory_order_relaxed);
 }
 
 void TrackState(State s, int64_t now) {
@@ -109,7 +118,7 @@ void TrackState(State s, int64_t now) {
     ++g_stateFrames;
 }
 
-std::atomic<bool> g_paused{false}, g_loading{false};
+std::atomic<bool> g_paused{false}, g_loading{false}, g_loadActive{false};
 std::atomic<uint64_t> g_frame{0};
 std::atomic<double> g_testCap{-1.0};  // test probes: gameplay cap override (< 0: none)
 // 36 call sites register here (fixes and test probes); a full list used to drop the newest listener silently.
@@ -145,6 +154,8 @@ void __fastcall TickDetour(void* game) {
     g_frame.fetch_add(1, std::memory_order_relaxed);
     for (auto fn : g_tickListeners)
         if (fn) fn();
+    // After the listeners: loadtimes has just decided whether this frame is part of a load.
+    if (s == State::Gameplay && g_loadActive.load(std::memory_order_relaxed)) s = State::Loading;
     TrackState(s, Now());
     double testCap = g_testCap.load(std::memory_order_relaxed);
     Pace(s == State::Gameplay ? (testCap >= 0 ? testCap : g_maxFps) : g_safeFps);
@@ -171,6 +182,11 @@ void SetTestGameplayCap(double fps) {
     logger::Info("FrameLimiter: test gameplay cap {}", fps < 0 ? std::string("back to the setting") : fps > 0 ? std::format("{:g} fps", fps) : std::string("off"));
 }
 bool Loading() { return g_loading; }
+void SetLoadActive(bool on) { g_loadActive.store(on, std::memory_order_relaxed); }
+void SetWaitWork(bool (*fn)(int64_t untilQpc)) { g_waitWork = fn; }
+double WaitSeconds() {
+    return g_freq.QuadPart ? static_cast<double>(g_waitTicks.load(std::memory_order_relaxed)) / g_freq.QuadPart : 0.0;
+}
 uint64_t Frame() { return g_frame.load(std::memory_order_relaxed); }
 void AddTickListener(void (*fn)()) {
     for (auto& slot : g_tickListeners)
