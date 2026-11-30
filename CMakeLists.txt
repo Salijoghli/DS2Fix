@@ -65,6 +65,7 @@ add_library(DS2Fix SHARED
     src/fixes/audio.cpp
     src/fixes/cursor.cpp
     src/fixes/borderless.cpp
+    src/fixes/resolution.cpp
     src/fixes/introvideos.cpp
     src/fixes/fov.cpp
     src/fixes/camera.cpp

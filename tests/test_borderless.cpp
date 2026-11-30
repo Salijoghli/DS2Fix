@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "fixes/borderless_style.h"
+#include "fixes/resolution_file.h"
 
 using namespace fixes::borderless;
 
@@ -65,4 +66,32 @@ TEST_CASE("Client and back buffer coordinates map both ways") {
     // identity at native size
     for (int c = 0; c < 2560; c += 101) CHECK(ClientToBuffer(c, 0, 2560, 2560) == c);
     for (int c = 0; c < 2560; c += 101) CHECK(BufferToClient(c, 0, 2560, 2560) == c);
+}
+
+#include "fixes/resolution_file.h"
+
+TEST_CASE("ParseOptions reads the Video Resolution from options.dopt") {
+    // the file from the test PC (2560x1440, fullscreen, version 13)
+    const uint8_t file[] = {0x44, 0x4f, 0x50, 0x54, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x64, 0x64, 0x64, 0x64, 0x04,
+                            0x03, 0x21, 0x21, 0x01, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00,
+                            0x01, 0x00, 0x01, 0x00, 0x01, 0x37, 0x00, 0x00, 0x00, 0xa0, 0x05, 0x00, 0x00, 0x00,
+                            0x0a, 0x00, 0x00, 0xc7, 0x4b, 0x87, 0x3f, 0x03, 0x01, 0x03, 0x00};
+    static_assert(sizeof file == 53);
+    auto r = fixes::resolution::ParseOptions(file, sizeof file);
+    CHECK(r.ok);
+    CHECK(r.width == 2560);
+    CHECK(r.height == 1440);
+    CHECK(r.fullscreen);
+    CHECK(r.version == 13);
+    uint8_t edited[sizeof file];
+    std::memcpy(edited, file, sizeof file);
+    edited[0x25] = 0xb0, edited[0x26] = 0x04;  // 1200
+    edited[0x29] = 0x80, edited[0x2a] = 0x07;  // 1920
+    r = fixes::resolution::ParseOptions(edited, sizeof edited);
+    CHECK(r.ok);
+    CHECK(r.width == 1920);
+    CHECK(r.height == 1200);
+    edited[0] = 'X';
+    CHECK_FALSE(fixes::resolution::ParseOptions(edited, sizeof edited).ok);
+    CHECK_FALSE(fixes::resolution::ParseOptions(file, 40).ok);
 }

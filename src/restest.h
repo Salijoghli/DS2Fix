@@ -4,9 +4,11 @@
 // and the device exists (plus "delay=<s>" from the flag file, counted from the first frame), logs "ResTest:" lines:
 //   state     the client size the game asked for (its Video Resolution option), the window rectangle, the real client
 //             size, the back buffer, scaled or not, the Present destination rectangle, swap effect and back buffer
-//             count, the HUD's Scaleform viewport
-//   cursor    in a menu (opens the pause menu with Esc if it finds gameplay, and closes it again at the end): puts the
-//             Windows cursor on known client points (centre, four points inside the picture, one on a black bar if
+//             count, the HUD's Scaleform viewport; and the startup size: what the game had, what the options file
+//             (or res=) says, whether DS2Fix put it in (fixes/resolution.cpp)
+//   cursor    in a menu (opens the pause menu with Esc if it finds gameplay, and closes it again at the end): moves
+//             the pointer once (a movie reports _xmouse only after a move), then puts the Windows cursor on known
+//             client points (centre, four points inside the picture, one on a black bar if
 //             there are bars) and checks what the game's GetCursorPos import gives against the mapping worked out
 //             here (back buffer pixel under the point, client origin added; 1 px tolerance), then after 0.4 s what
 //             every Scaleform movie the game talked to in the last 2 s reports as _root._xmouse / _ymouse, against
@@ -15,9 +17,11 @@
 //             the picture (1 px)
 // "ResTest: RESULT PASS|FAIL" after each run (PASS: every GetCursorPos / SetCursorPos check right, and at least one
 // movie followed the pointer when any was readable). Afterwards it watches the back buffer size for 15 minutes: when
-// it changes (a live change in Options > Video), the state and cursor checks run again ("run 2", ...).
-// To set the resolution for a session: the game's own option, or options.dopt while the game is closed (see
-// docs/TODO.md, "Borderless ignores the game's Video Resolution option").
+// it changes, the state and cursor checks run again ("run 2", ...); the game itself only changes the resolution at
+// a restart.
+// To set the resolution for a session: "res=<w>x<h>" in the flag file (e.g. "delay=20 res=1920x1200"; read at
+// DllMain, the options file is left alone), or the game's option (Options > Video, Esc, restart), or options.dopt
+// while the game is closed (height at 0x25, width at 0x29, little-endian uint32).
 #include <string>
 
 namespace restest {
