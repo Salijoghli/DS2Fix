@@ -422,6 +422,31 @@ inline constexpr PatchSpec kOptionsWrite{
     "48 85 D2 0F 84 ?? ?? ?? ?? 48 89 5C 24 08 48 89 74 24 18 48 89 7C 24 20 55 41 56 41 57 48 8B EC 48 83 EC 20 48 8B "
     "02 48 8B DA 48 8B F9 33 F6 48 8D 15",
     0, 0x77F380, 0};
+// UI controls after a size change. The UI manager's frame update (0x140C8F4C4), with its "size changed" flag
+// (+0x1B9, set by the app's apply 0x14011CDA8), calls every control's vtable +0x308: the base ReInit (0x140C9BC5C)
+// fires the script event "onReInit", calls vtable +0x2A0 and recurses into the child controls. For the Scaleform
+// movie controls +0x2A0 is 0x140A05A44: vtable +0x318 (screen rectangle from the new size, 0x140C9BDF4), then the
+// movie from vtable +0x358 (0x140A074F4: loads it when it was never loaded, returns +0x188, nullptr for a control
+// without a SWF), then movie->vtable +0x60 and Advance with no null check: a crash on the first control without a
+// movie (run 11). Both entries, inline hooks.
+inline constexpr PatchSpec kUiControlReInit{
+    "resolution.uiControlReInit",
+    "40 53 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 8B D9 8B 05 ?? ?? ?? ?? A8 01 75 2C 83 C8 01 89 05 ?? ?? ?? ?? 45 "
+    "33 C0 48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 90 48 8D 15 ?? "
+    "?? ?? ?? 48 8B CB E8 ?? ?? ?? ?? 48 8B 03 48 8B CB FF 90 A0 02 00 00",
+    0, 0xC9BC5C, 0};
+inline constexpr PatchSpec kUiMovieReInit{
+    "resolution.uiMovieReInit",
+    "40 53 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 8B D9 48 8B 01 FF 90 18 03 00 00 48 8B 03 48 8D 54 24 40 48 8B CB "
+    "FF 90 58 03 00 00 90 48 8B 4C 24 40 48 8B 01",
+    0, 0xA05A44, 0};
+// The movie controls' movie getter (vtable +0x358, see above; not hooked, compared): +0x17A "load tried", +0x188 the
+// movie.
+inline constexpr PatchSpec kUiMovieGetter{
+    "resolution.uiMovieGetter",
+    "48 8B C4 55 57 41 54 41 56 41 57 48 8D 68 C8 48 81 EC 10 01 00 00 48 C7 45 E0 FE FF FF FF 48 89 58 18 48 89 70 20 "
+    "48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 08 4C 8B FA 48 8B F1 83 64 24 58 00 41 BE 01 00 00 00 80 B9 7A 01 00 00 00",
+    0, 0xA074F4, 0};
 // Shadows: in the D3D9 renderer's shadow map setup (0x1407639F0), `cmp cx, [rdi+0xD3A]` right after the shadow map
 // size is computed (cx = size, rdi = renderer, r15d = shadow quality option) and before it is stored and the maps are
 // created.
@@ -1174,7 +1199,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
