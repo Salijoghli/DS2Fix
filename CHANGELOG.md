@@ -26,6 +26,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   badge around it, no black squares (Stonebites sit on a small dark disc), sized like the quest markers and a
   little bigger when zoomed in. Found ones are greyed out. The legend and the dungeon panel show round icons. On a map only the items of the floor shown and of rooms already revealed are drawn, nothing in the
   empty area around it.
+- **Pause menu and title menu open cleanly**: the pause menu's rows no longer flash for a moment when it opens,
+  and the title menu's logo no longer jumps up after sliding in.
 
 ## v0.5.0 (2026-11-30)
 
