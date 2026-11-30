@@ -40,6 +40,12 @@
 //     one wanted. If not (the setting changed, or the piece was loaded before the player existed), it makes the game
 //     load the piece's visual again: unload() then load(), and polls isLoaded() until the game has created and merged
 //     the new visual. A look that didn't take (asset not found) is not retried until the setting changes.
+//   - The inventory's 3D Death (a PaperDoll, see patches::kPaperDollSetup) draws Death's own visual in its own scene,
+//     filled once when it opens: a piece merged / attached afterwards (new mesh sub-visuals) stays in the world scene
+//     and is missing from the preview (the body was gone after a Chest pick in the catalog). The game refreshes the doll
+//     after the items it equips itself have loaded (removeVisual + addVisual); DS2Fix does the same after each re-load
+//     it finished, for every live doll that shows Death's visual (the dolls are tracked by hooks on their setup and
+//     destructor).
 //   The Names for the override visuals are made with the game's Name constructor (registers the string with the
 //   game's name table) and kept for the session; their hashes are checked against gearlist::NameHash.
 //
@@ -112,8 +118,10 @@ using VBool_t = bool(__fastcall*)(void*);
 using VName_t = void*(__fastcall*)(void*, void*);
 using SetShowState_t = void(__fastcall*)(void*, int);
 using FindNode_t = void*(__fastcall*)(void* root, uint64_t name);
+using ViewVisual_t = void(__fastcall*)(void* view, void* visual);
+using IsA_t = bool(__fastcall*)(void* cls, void* other);
 
-SafetyHookInline g_createHook, g_requestHook;
+SafetyHookInline g_createHook, g_requestHook, g_dollSetupHook, g_dollDtorHook;
 uintptr_t g_createVisual = 0;  // the hooked function's address (= the vtable entry of EquippableItem classes)
 GetDesc_t g_getDesc = nullptr;
 VisualMgr_t g_visualMgr = nullptr;
@@ -127,6 +135,16 @@ Localize_t g_localize = nullptr;
 SetShowState_t g_setShowState = nullptr;
 FindNode_t g_findNode = nullptr;
 bool g_ready = false;
+
+// ---- inventory preview (PaperDoll; game thread)
+constexpr int kDollVisual = 0x1F0;     // PaperDoll: the visual it shows
+constexpr int kDollScene = 0x78;       // PaperDoll (view): its scene
+constexpr int kVisualSubs = 0x28;      // Visual: sub-visuals (count +0x30)
+constexpr int kSubRenderObject = 0xA0; // mesh sub-visual: its render object; the object's scene at +0x78
+constexpr int kRenderScene = 0x78;
+ViewVisual_t g_viewAdd = nullptr, g_viewRemove = nullptr;
+void** g_meshClasses[3] = {};  // globals holding the StaticMeshVisual / SkinMeshVisual / ClothVisual class objects
+void* g_dolls[4] = {};
 
 // ---- settings (any thread writes, game thread reads)
 std::atomic<int> g_want[al::kSlotCount] = {-1, -1, -1, -1, -1, -1};  // kLooks index, -1 = own look
@@ -497,6 +515,105 @@ void CountPlaced(void* item, void* desc, int& total, int& placed) {
     }
 }
 
+void* ActorVisual(void* actor) {
+    __try {
+        return actor ? VFunc<VCall_t>(actor, kSlotVisual)(actor) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+// The visual of the item's owner (Death's), or nullptr.
+void* OwnerVisual(void* item) {
+    __try {
+        void* container = At<void*>(item, kItemContainer);
+        return ActorVisual(container ? At<void*>(container, kContainerOwner) : nullptr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+bool IsMeshVisual(void* sub) {  // a StaticMeshVisual, SkinMeshVisual or ClothVisual (what addVisual moves)
+    void* cls = VFunc<VCall_t>(sub, 8)(sub);
+    if (!cls) return false;
+    for (void** g : g_meshClasses)
+        if (g && *g && VFunc<IsA_t>(cls, 0x20)(cls, *g)) return true;
+    return false;
+}
+
+// Mesh sub-visuals of `visual`, and how many of them are in `scene` (SEH).
+bool CountInScene(void* visual, void* scene, int& parts, int& inScene) {
+    parts = inScene = 0;
+    __try {
+        int n = At<int>(visual, kVisualSubs + 8);
+        void** subs = n > 0 ? At<void**>(visual, kVisualSubs) : nullptr;
+        for (int i = 0; i < n && i < 256 && subs; ++i) {
+            void* sub = subs[i];
+            if (!sub || !IsMeshVisual(sub)) continue;
+            ++parts;
+            if (At<void*>(static_cast<char*>(sub) + kSubRenderObject, kRenderScene) == scene) ++inScene;
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The live doll showing `visual` (nullptr: none).
+void* DollFor(void* visual) {
+    if (!visual) return nullptr;
+    for (void* d : g_dolls) {
+        __try {
+            if (d && At<void*>(d, kDollVisual) == visual) return d;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
+    return nullptr;
+}
+
+bool RefreshDollRaw(void* doll, void* visual) {
+    __try {
+        g_viewRemove(doll, visual);
+        g_viewAdd(doll, visual);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// After a re-load: the inventory preview (if open) takes Death's new mesh sub-visuals into its scene, the way the
+// game's CharacterMenu does after its own equips.
+void RefreshPreview(void* item, int slot) {
+    if (!g_viewAdd || !g_viewRemove) return;
+    void* visual = OwnerVisual(item);
+    void* doll = DollFor(visual);
+    if (!doll) return;
+    int before = 0, parts = 0, in = 0;
+    void* scene = At<void*>(doll, kDollScene);
+    CountInScene(visual, scene, parts, before);
+    bool ok = RefreshDollRaw(doll, visual);
+    CountInScene(visual, At<void*>(doll, kDollScene), parts, in);
+    logger::Info("Appearance: {}: inventory preview {} ({} of {} mesh parts of Death in it, {} before)",
+                 al::kSlots[slot].label, ok ? "updated" : "update FAILED (exception)", in, parts, before);
+}
+
+void __fastcall DollSetupDetour(void* doll, void* visual, void* desc) {
+    g_dollSetupHook.call<void>(doll, visual, desc);
+    for (void* d : g_dolls)
+        if (d == doll) return;
+    for (void*& d : g_dolls)
+        if (!d) {
+            d = doll;
+            return;
+        }
+}
+
+void* __fastcall DollDtorDetour(void* doll) {
+    for (void*& d : g_dolls)
+        if (d == doll) d = nullptr;
+    return g_dollDtorHook.call<void*>(doll);
+}
+
 void Reconcile(void* item, void* desc, int slot, double now, unsigned gen) {
     uint64_t own = At<uint64_t>(desc, kDescVisual);
     uint64_t want = WantedHash(slot, own);
@@ -520,6 +637,7 @@ void Reconcile(void* item, void* desc, int slot, double now, unsigned gen) {
         if (state == 2 && vis) {
             r->pending = false;
             RefreshShow(item, slot);
+            RefreshPreview(item, slot);
             int look = al::LookByVisual(slot, r->shown);
             logger::Info("Appearance: {}: re-loaded, shows {} (merge state {})", al::kSlots[slot].label,
                          r->shown == own ? "its own look" : LookLabel(look), At<int>(item, kItemMergeState));
@@ -739,6 +857,51 @@ void* AssetFor(void* item, uint64_t visualHash) {
     return n ? LookupAsset(item, n) : nullptr;
 }
 
+bool PreviewParts(int& parts, int& inPreview) {
+    parts = inPreview = 0;
+    if (!g_ready || !g_viewAdd) return false;
+    void* visual = ActorVisual(Player());
+    void* doll = DollFor(visual);
+    return doll && CountInScene(visual, At<void*>(doll, kDollScene), parts, inPreview);
+}
+
+// The inventory preview hooks (optional: without them a look changed while the inventory is open shows in the world
+// but not on the inventory's Death until it is opened again).
+void InstallPreview() {
+    auto call = [](uintptr_t insn) -> uintptr_t {
+        return insn && *reinterpret_cast<const uint8_t*>(insn) == 0xE8 ? memory::RelTarget(insn, 1, 5) : 0;
+    };
+    uintptr_t setup = memory::Resolve(patches::kPaperDollSetup);
+    uintptr_t dtor = memory::Resolve(patches::kPaperDollDtor);
+    uintptr_t add = call(setup ? setup + patches::kPaperDollSetupAddCall : 0);
+    uintptr_t remove = call(dtor ? dtor + patches::kPaperDollDtorRemoveCall : 0);
+    bool classes = add != 0;
+    for (int i = 0; i < 3 && add; ++i) {
+        auto* insn = reinterpret_cast<const uint8_t*>(add + patches::kAddVisualClassLoads[i]);
+        if (insn[0] == 0x48 && insn[1] == 0x8B && insn[2] == 0x15)
+            g_meshClasses[i] = reinterpret_cast<void**>(memory::RelTarget(add + patches::kAddVisualClassLoads[i], 3, 7));
+        else
+            classes = false;
+    }
+    if (!setup || !dtor || !add || !remove || !classes) {
+        logger::Info("Appearance: inventory preview hooks not found (setup {}, destructor {}, addVisual {}, removeVisual "
+                     "{}, mesh classes {}); a look changed in the inventory shows there after reopening it",
+                     setup != 0, dtor != 0, add != 0, remove != 0, classes);
+        return;
+    }
+    g_dollSetupHook = safetyhook::create_inline(reinterpret_cast<void*>(setup), reinterpret_cast<void*>(&DollSetupDetour));
+    g_dollDtorHook = safetyhook::create_inline(reinterpret_cast<void*>(dtor), reinterpret_cast<void*>(&DollDtorDetour));
+    if (!g_dollSetupHook || !g_dollDtorHook) {
+        g_dollSetupHook = {};
+        g_dollDtorHook = {};
+        logger::Write("Appearance: inventory preview hooks failed; a look changed in the inventory shows there after "
+                      "reopening it");
+        return;
+    }
+    g_viewAdd = reinterpret_cast<ViewVisual_t>(add);
+    g_viewRemove = reinterpret_cast<ViewVisual_t>(remove);
+}
+
 void Install() {
     Reload();
     auto call = [](uintptr_t insn) -> uintptr_t {
@@ -801,10 +964,12 @@ void Install() {
         logger::Write("Appearance: hooks failed, armor appearance override NOT available");
         return;
     }
+    InstallPreview();
     g_ready = true;
     framelimiter::AddTickListener(OnTick);
     int weapons = 0;
     for (auto& l : al::kLooks) weapons += l.family != al::kAnyFamily;
-    logger::Info("Appearance: installed ({} armor and {} weapon looks)", al::kLookCount - weapons, weapons);
+    logger::Info("Appearance: installed ({} armor and {} weapon looks{})", al::kLookCount - weapons, weapons,
+                 g_viewAdd ? "; inventory preview refreshed after a change" : "");
 }
 }  // namespace fixes::appearance

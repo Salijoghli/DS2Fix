@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "appearancelist.h"
 #include "config.h"
@@ -39,6 +40,7 @@ int g_slotOpt = al::kChest, g_weaponOpt = al::kPrimary;
 std::wstring g_lookOpt, g_weaponLookOpt;
 double g_delay = 0;
 bool g_catalogOpt = true;  // catalog=0 skips the catalog phase
+std::wstring g_iniPath;    // DS2Fix.ini
 
 // Rounds: one armor slot, then one weapon slot.
 constexpr int kRounds = 2;
@@ -46,7 +48,7 @@ int g_round = 0;
 int g_skipped = 0;
 std::string g_passText, g_skipText;
 
-enum class Step { WaitGameplay, Setup, Shot1, WaitApplied, Shot2, WaitRestored, Shot3, Catalog, Done };
+enum class Step { WaitGameplay, Setup, Shot1, WaitApplied, Shot2, WaitRestored, Shot3, Catalog, AfterMenu, Done };
 Step g_step = Step::WaitGameplay;
 double g_t = 0;
 timing::Sustain g_steady;
@@ -179,6 +181,10 @@ double g_ct = 0, g_cLog = 0;
 int g_cslot = 0, g_clook = -1, g_cpicks = 0;
 ap::SlotState g_cbefore;
 std::wstring g_corig[al::kSlotCount];
+bool g_cpresent[al::kSlotCount] = {};  // the slot's key was in [Appearance] before the catalog phase
+bool g_cwritten[al::kSlotCount] = {};  // the catalog phase wrote the slot's key (not put back yet)
+std::string g_iniBefore;               // DS2Fix.ini's bytes before the catalog phase
+bool g_haveIniBefore = false;
 int g_cfails = 0, g_cslotsDone = 0, g_capplied = 0;
 std::string g_cfailText, g_cnotes;
 constexpr int kMaxTiles = 128;
@@ -211,21 +217,185 @@ const settings::Setting* SettingFor(const wchar_t* key) {
     return nullptr;
 }
 
+bool ReadFileBytes(const std::wstring& path, std::string& out) {
+    out.clear();
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size{};
+    bool ok = GetFileSizeEx(f, &size) && size.QuadPart < (1 << 22);
+    if (ok) {
+        out.resize(static_cast<size_t>(size.QuadPart));
+        DWORD got = 0;
+        ok = out.empty() || (ReadFile(f, out.data(), static_cast<DWORD>(out.size()), &got, nullptr) && got == out.size());
+    }
+    CloseHandle(f);
+    return ok;
+}
+
+bool WriteFileBytes(const std::wstring& path, const std::string& bytes) {
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
+                           nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    DWORD put = 0;
+    bool ok = WriteFile(f, bytes.data(), static_cast<DWORD>(bytes.size()), &put, nullptr) && put == bytes.size();
+    CloseHandle(f);
+    return ok;
+}
+
+// Whether [Appearance] <key> is in the ini at all (GetString can't tell a missing key from an empty value).
+bool IniHasKey(const wchar_t* key) {
+    wchar_t buf[8]{};
+    GetPrivateProfileStringW(L"Appearance", key, L"\x01", buf, 8, g_iniPath.c_str());
+    return !(buf[0] == 1 && buf[1] == 0);
+}
+
+// Lines of `a` that are not lines of `b` (for the log), at most 8.
+std::string MissingLines(const std::string& a, const std::string& b) {
+    auto lines = [](const std::string& t) {
+        std::vector<std::string> out;
+        size_t pos = 0;
+        while (pos < t.size()) {
+            size_t end = t.find('\n', pos);
+            if (end == std::string::npos) end = t.size();
+            std::string line = t.substr(pos, end - pos);
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            out.push_back(line);
+            pos = end + 1;
+        }
+        return out;
+    };
+    std::vector<std::string> la = lines(a), lb = lines(b);
+    std::string out;
+    int n = 0;
+    for (const std::string& line : la) {
+        bool found = false;
+        for (const std::string& other : lb) found |= other == line;
+        if (found || n >= 8) continue;
+        out += (out.empty() ? "'" : ", '") + line + "'";
+        ++n;
+    }
+    return out.empty() ? "none (line endings / order differ)" : out;
+}
+
+// DS2Fix.ini after the catalog phase must be the file from before it, byte for byte (each slot put back the way it
+// was: a key that wasn't there removed again, the old text written back). Anything else is logged, counted as a
+// failure, and the old bytes are written back so the player's file stays as it was.
+void CheckIni() {
+    if (!g_haveIniBefore) {
+        logger::Write("AppearanceTest: catalog: DS2Fix.ini was not read before the catalog phase; not compared");
+        return;
+    }
+    std::string now;
+    bool read = ReadFileBytes(g_iniPath, now);
+    bool same = read && now == g_iniBefore;
+    if (same) {
+        logger::Info("AppearanceTest: catalog: DS2Fix.ini is byte-identical to before the catalog phase ({} bytes)",
+                     now.size());
+    } else {
+        logger::Info("AppearanceTest: catalog: DS2Fix.ini differs from before the catalog phase ({} bytes, before {}); "
+                     "lines gone: {}; lines new: {}",
+                     now.size(), g_iniBefore.size(), MissingLines(g_iniBefore, now), MissingLines(now, g_iniBefore));
+        bool put = WriteFileBytes(g_iniPath, g_iniBefore);
+        logger::Info("AppearanceTest: catalog: DS2Fix.ini {} from the copy taken before the catalog phase",
+                     put ? "written back" : "could NOT be written back");
+        ap::Reload();
+    }
+    CCheck(same, "DS2Fix.ini is byte-identical to before the catalog phase");
+}
+
+// Puts [Appearance] <slot> back the way it was before the catalog phase. true: a non-Default look was written back
+// (wait for it to show again).
+bool RestoreSlotIni(int slot) {
+    const wchar_t* key = al::kSlots[slot].key;
+    std::wstring now = config::GetString(L"Appearance", key);
+    const std::wstring& orig = g_corig[slot];
+    g_cwritten[slot] = false;
+    if (!g_cpresent[slot]) {
+        config::RemoveKey(L"Appearance", key);
+        ap::Reload();
+        logger::Info("AppearanceTest: catalog: {}: [Appearance] {} was not in the ini before; its line ('{}') removed "
+                     "again",
+                     al::kSlots[slot].label, Narrow(key), Narrow(now.c_str()));
+        return false;
+    }
+    if (now == orig) {
+        logger::Info("AppearanceTest: catalog: {}: [Appearance] {} = '{}' as before", al::kSlots[slot].label, Narrow(key),
+                     Narrow(orig.c_str()));
+        return false;
+    }
+    if (const settings::Setting* st = SettingFor(key)) {
+        settings::Value v;
+        v.text = orig;
+        settings::Write(*st, v);
+    } else {
+        config::SetString(L"Appearance", key, orig);
+        ap::Reload();
+    }
+    logger::Info("AppearanceTest: catalog: {}: [Appearance] {} = '{}' written back (was '{}')", al::kSlots[slot].label,
+                 Narrow(key), Narrow(orig.c_str()), Narrow(now.c_str()));
+    return !orig.empty() && _wcsicmp(orig.c_str(), al::kDefault) != 0;
+}
+
+// The inventory's 3D Death draws every mesh part of Death's visual (the bug: a piece re-loaded while the inventory
+// was open stayed in the world scene, so the preview lost it; after a Chest pick only the head was left).
+void CheckPreview(const std::string& what) {
+    int parts = 0, in = 0;
+    bool open = ap::PreviewParts(parts, in);
+    logger::Info("AppearanceTest: catalog: {}: inventory preview {}: {} of {} mesh parts of Death in its scene", what,
+                 open ? "open" : "NOT found", in, parts);
+    CCheck(open && parts > 0 && in == parts, what + ": the inventory preview shows all of Death (" + std::to_string(in) +
+                                                 " of " + std::to_string(parts) + " mesh parts)");
+}
+
 void CFinish(const char* why = nullptr) {
     config::ClearOverride(L"Appearance", L"AnyLook");
     ap::Reload();
-    if (why) CCheck(false, why);
+    if (why) {
+        // Ended early: the slots the catalog wrote and didn't put back yet go back to what they were.
+        for (int s = 0; s < al::kSlotCount; ++s)
+            if (g_cwritten[s]) RestoreSlotIni(s);
+        CCheck(false, why);
+    }
+    CheckIni();
     const char* verdict = g_cfails ? "FAIL" : (g_capplied == 0 && g_cslotsDone == 0) ? "SKIP" : "PASS";
     logger::Info("AppearanceTest: CATALOG RESULT {} {} slot grid(s) checked, {} look(s) applied and reverted{}{}",
                  verdict, g_cslotsDone, g_capplied, g_cfails ? ": " + g_cfailText : std::string(),
                  g_cnotes.empty() ? std::string() : " (" + g_cnotes + ")");
     g_cstep = CStep::Done;
-    g_step = Step::Done;
+    g_step = Step::AfterMenu;
+    g_t = timing::Seconds();
 }
 
 int Tiles(bool& catalog) {
     int n = am::ReadCatalog(g_tiles, kMaxTiles, catalog);
     return n < 0 ? -1 : (n > kMaxTiles ? kMaxTiles : n);
+}
+
+// What the grid draws (the movie's tile clips, not DS2Fix's bookkeeping) must be the catalog of `slot` (-1: the items):
+// the movie's selected category is the slot's, the list draws from as many entries as the data holds, every tile on
+// screen draws a catalog entry (none for the items) and shows its entry's image.
+void CheckView(const std::string& what, int slot, int entries) {
+    am::GridView v;
+    bool ok = am::ReadGridView(v);
+    logger::Info("AppearanceTest: catalog: {} on screen: category '{}' ({}), list {} entries, {} of {} tiles shown, {} "
+                 "catalog tiles, {} image mismatches, first '{}' image '{}'",
+                 what, v.categoryType, v.category >= 0 ? al::kSlots[v.category].label : "no slot", v.listed, v.visible,
+                 v.renderers, v.catalogTiles, v.imageMismatch, v.first, v.firstImage);
+    if (slot >= 0) {
+        CCheck(ok && v.category == slot, what + ": the movie's selected category is " + al::kSlots[slot].label);
+        CCheck(ok && v.listed == entries, what + ": the grid draws from the catalog (" + std::to_string(v.listed) +
+                                               " entries, " + std::to_string(entries) + " expected)");
+        int want = entries < v.renderers ? entries : v.renderers;
+        CCheck(ok && v.visible > 0 && v.catalogTiles == v.visible && v.visible >= want - 3,
+               what + ": every tile on screen is a catalog tile (" + std::to_string(v.catalogTiles) + " of " +
+                   std::to_string(v.visible) + " shown, " + std::to_string(want) + " wanted)");
+    } else {
+        CCheck(ok && v.visible > 0 && v.catalogTiles == 0,
+               what + ": the tiles on screen are items again (" + std::to_string(v.catalogTiles) + " catalog tiles)");
+    }
+    CCheck(ok && v.imageMismatch == 0,
+           what + ": every tile shows its entry's image (" + std::to_string(v.imageMismatch) + " other)");
 }
 
 int TileOf(int look, int n) {
@@ -241,11 +411,17 @@ int ExpectedLooks(int slot) {  // with AnyLook on
     return count;
 }
 
-bool Shows(int slot, int look) {  // the slot's piece shows `look` (its own look for -1), loaded and on Death
+// A weapon the game has hidden (show state 0) is not attached to Death (merge state 0): the inventory hides the
+// secondary weapon (createPaperDoll sets it hidden and puts the saved show state back when the inventory closes).
+bool HiddenWeapon(int slot, const ap::SlotState& s) { return al::IsWeaponSlot(slot) && s.showState == 0; }
+
+// The slot's piece shows `look` (its own look for -1): loaded, its visual made from that look, and on Death (merged /
+// attached), or hidden by the game.
+bool Shows(int slot, int look) {
     ap::SlotState s;
     if (!ap::Inspect(slot, s)) return false;
     bool which = look < 0 ? s.shownVisual == s.ownVisual : s.shownLook == look;
-    return which && s.loadState == 2 && s.visual && s.mergeState != 0 && !s.pending;
+    return which && s.loadState == 2 && s.visual && (s.mergeState != 0 || HiddenWeapon(slot, s)) && !s.pending;
 }
 
 void CatalogTick(double now) {
@@ -254,7 +430,13 @@ void CatalogTick(double now) {
     switch (g_cstep) {
         case CStep::Start:
             if (now - g_t < 2) return;
-            for (int s = 0; s < al::kSlotCount; ++s) g_corig[s] = config::GetString(L"Appearance", al::kSlots[s].key);
+            for (int s = 0; s < al::kSlotCount; ++s) {
+                g_corig[s] = config::GetString(L"Appearance", al::kSlots[s].key);
+                g_cpresent[s] = IniHasKey(al::kSlots[s].key);
+                logger::Info("AppearanceTest: catalog: before: [Appearance] {} {}", Narrow(al::kSlots[s].key),
+                             g_cpresent[s] ? "= '" + Narrow(g_corig[s].c_str()) + "'" : std::string("not in the ini"));
+            }
+            g_haveIniBefore = ReadFileBytes(g_iniPath, g_iniBefore);
             config::SetOverride(L"Appearance", L"AnyLook", L"1");  // memory only: every look in the grids
             ap::Reload();
             logger::Write("AppearanceTest: catalog: Appearance... (AnyLook on in memory); opening the inventory");
@@ -263,16 +445,18 @@ void CatalogTick(double now) {
             return CGo(CStep::WaitInv, now);
         case CStep::WaitInv: {
             int slot = -1;
-            if (am::CatalogShown(slot)) {
+            if (am::CatalogShown(slot) && am::PageSettled()) {
                 logger::Info("AppearanceTest: catalog: shown ({} grid) after {:.1f} s", al::kSlots[slot].label, now - g_ct);
+                CCheck(am::OpenedInventory(), "Appearance... opened the Inventory page by itself");
+                CheckPreview("opened");
                 g_cslot = 0;
                 return CGo(CStep::Slot, now);
             }
             if (now - g_cLog > 10) {
                 g_cLog = now;
-                logger::Info("AppearanceTest: catalog: waiting for the inventory page (menu window '{}'; click "
-                             "Inventory if the character menu opened on another page)",
-                             fixes::gamestate::ActiveWindowName());
+                logger::Info("AppearanceTest: catalog: waiting for the inventory page (menu window '{}', page "
+                             "settled {})",
+                             fixes::gamestate::ActiveWindowName(), am::PageSettled() ? "yes" : "no");
             }
             if (now - g_ct > 90) return CFinish("the catalog did not show within 90 s");
             return;
@@ -313,6 +497,7 @@ void CatalogTick(double now) {
                                           std::to_string(expected) + " expected (AnyLook on)");
             CCheck(noIcon == 0, SlotName() + ": every look tile has an icon (" + std::to_string(noIcon) + " without)");
             CCheck(current == 1, SlotName() + ": one tile carries the shown-look mark (" + std::to_string(current) + ")");
+            CheckView(SlotName(), g_cslot, n);
             ++g_cslotsDone;
             return CGo(CStep::Icons, now);
         }
@@ -352,6 +537,7 @@ void CatalogTick(double now) {
             logger::Info("AppearanceTest: catalog: {}: picking tile {} '{}' ({}held; slot shows {}, own {})", SlotName(),
                          pick, g_tiles[pick].name, ap::Owned(g_cslot, g_clook) ? "" : "not ",
                          LookName(g_cbefore.shownLook), LookName(g_cbefore.ownLook));
+            g_cwritten[g_cslot] = true;
             CCheck(am::PickEntry(pick), SlotName() + ": the tile was highlighted and Accept pressed");
             return CGo(CStep::WaitApplied, now);
         }
@@ -365,8 +551,13 @@ void CatalogTick(double now) {
             }
             std::wstring ini = config::GetString(L"Appearance", al::kSlots[g_cslot].key);
             CCheck(am::CatalogPicks() > g_cpicks, SlotName() + ": the pick went through the catalog");
+            if (HiddenWeapon(g_cslot, s))
+                logger::Info("AppearanceTest: catalog: {}: hidden by the game in the inventory (show state 0, merge state "
+                             "{}); the look is checked on the item's visual, attached after the inventory closes",
+                             SlotName(), s.mergeState);
             CCheck(applied, SlotName() + ": Death shows " + LookName(g_clook) + " (after " +
                                 std::to_string(static_cast<int>(now - g_ct)) + " s)");
+            CheckPreview(SlotName() + ": " + LookName(g_clook));
             CCheck(_wcsicmp(ini.c_str(), al::kLooks[g_clook].label) == 0,
                    SlotName() + ": saved in DS2Fix.ini (" + Narrow(ini.c_str()) + ")");
             CCheck(s.item == g_cbefore.item && s.modifiers == g_cbefore.modifiers,
@@ -394,17 +585,8 @@ void CatalogTick(double now) {
             std::wstring ini = config::GetString(L"Appearance", al::kSlots[g_cslot].key);
             CCheck(back, SlotName() + ": Default look: Death shows the item's own look");
             CCheck(_wcsicmp(ini.c_str(), al::kDefault) == 0, SlotName() + ": Default saved (" + Narrow(ini.c_str()) + ")");
-            const std::wstring& orig = g_corig[g_cslot];
-            if (!orig.empty() && _wcsicmp(orig.c_str(), al::kDefault) != 0) {
-                if (const settings::Setting* st = SettingFor(al::kSlots[g_cslot].key)) {
-                    settings::Value v;
-                    v.text = orig;
-                    settings::Write(*st, v);
-                }
-                logger::Info("AppearanceTest: catalog: {}: the ini's value '{}' written back", SlotName(),
-                             Narrow(orig.c_str()));
-                return CGo(CStep::WaitRestored, now);
-            }
+            CheckPreview(SlotName() + ": Default look");
+            if (RestoreSlotIni(g_cslot)) return CGo(CStep::WaitRestored, now);
             ++g_cslot;
             return CGo(CStep::Slot, now);
         }
@@ -413,6 +595,7 @@ void CatalogTick(double now) {
             bool back = ap::Inspect(g_cslot, s) && s.shownVisual == g_cbefore.shownVisual && s.loadState == 2 && !s.pending;
             if (!back && now - g_ct < kApplyTimeout) return;
             CCheck(back, SlotName() + ": the look from before the test shows again");
+            CheckPreview(SlotName() + ": the look from before");
             ++g_cslot;
             return CGo(CStep::Slot, now);
         }
@@ -436,6 +619,7 @@ void CatalogTick(double now) {
             logger::Info("AppearanceTest: catalog: owned only: Body Armor grid {} tiles, {} looks, {} not held", n, looks,
                          foreign);
             CCheck(catalog && n >= 2 && foreign == 0, "owned only: the grid lists looks of held items only");
+            CheckView("owned only", al::kChest, n);
             return CGo(CStep::Back, now);
         }
         case CStep::Back: {
@@ -452,12 +636,57 @@ void CatalogTick(double now) {
             bool items = n >= 0 && !catalog && !am::CatalogOn();
             if (!items && now - g_ct < 5) return;
             CCheck(items, "Show my items: the grid shows the items again");
+            CheckView("Show my items", -1, n);
             logger::Info("AppearanceTest: SHOT catalog_items");
             return CFinish();
         }
         case CStep::Done:
             return;
     }
+}
+
+// After the catalog phase, once the inventory is closed (by the session) and gameplay runs: each weapon is back in the
+// show state the inventory saved and, unless hidden, attached to Death with its nodes under the hand / back helper,
+// showing the wanted look (the secondary was hidden while the inventory was open, so its re-loaded visual is first
+// attached here). "AppearanceTest: AFTER MENU RESULT PASS|FAIL|SKIP ...".
+void AfterMenuTick(double now) {
+    if (!fixes::gamestate::InGameplay() || !Player()) {
+        if (now - g_t > 120) {
+            logger::Write("AppearanceTest: AFTER MENU RESULT SKIP the inventory was not closed within 120 s");
+            g_step = Step::Done;
+        }
+        return;
+    }
+    if (now - g_t < 1.0) return;
+    ap::SlotState st[al::kSlotCount];
+    bool have[al::kSlotCount] = {};
+    for (int slot = al::kPrimary; slot <= al::kSecondary; ++slot) {
+        have[slot] = ap::Inspect(slot, st[slot]);
+        if (have[slot] && st[slot].pending && now - g_t < 30) return;  // a re-load still running: look again
+    }
+    int fails = 0;
+    std::string text;
+    for (int slot = al::kPrimary; slot <= al::kSecondary; ++slot) {
+        if (!have[slot]) continue;
+        const ap::SlotState& s = st[slot];
+        int want = ap::Wanted(slot);
+        bool fits = want >= 0 && al::Fits(want, slot, s.ownLook);
+        bool look = fits ? s.shownLook == want : s.shownVisual == s.ownVisual;
+        bool shown = s.loadState == 2 && s.visual && !s.pending && (s.showState == 0 || s.mergeState != 0) &&
+                     (s.showState == 0 || s.stowNodes == 0 || s.stowNodesPlaced == s.stowNodes);
+        logger::Info("AppearanceTest: after the inventory: {} '{}' shows {} (wanted {}), load state {}, show state {}, "
+                     "merge state {}, stow nodes {} of {}",
+                     al::kSlots[slot].label, s.name, LookName(s.shownLook), fits ? LookName(want) : "own look",
+                     s.loadState, s.showState, s.mergeState, s.stowNodesPlaced, s.stowNodes);
+        if (!look || !shown) {
+            ++fails;
+            text += (text.empty() ? "" : "; ") + std::string(al::kSlots[slot].label) +
+                    (!look ? " shows another look" : " not attached / placed");
+        }
+    }
+    logger::Info("AppearanceTest: AFTER MENU RESULT {} {}", fails ? "FAIL" : "PASS",
+                 fails ? text : std::string("the weapons show the wanted look, attached for their show state"));
+    g_step = Step::Done;
 }
 
 void OnTick() {
@@ -584,6 +813,8 @@ void OnTick() {
             return;
         case Step::Catalog:
             return CatalogTick(now);
+        case Step::AfterMenu:
+            return AfterMenuTick(now);
         default:
             return;
     }
@@ -633,6 +864,7 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
+    g_iniPath = gameDir + L"DS2Fix.ini";
     ParseOptions(buf);
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
     fixes::framelimiter::AddTickListener(&OnTick);
