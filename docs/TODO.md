@@ -95,6 +95,15 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   the option set to 1920x1200, the window and D3D9 device were still 2560x1440, although DS2Fix.ini says other
   resolutions are scaled to fit. Check the borderless code path and either honour the game's resolution (render size
   scaled to the desktop) or fix the ini comment; needed to test UI layouts at other aspect ratios. (2026-11-30)
+  Cause found (work/borderless-res): the game creates its window at the option's size, then takes the back buffer
+  size from GetClientRect of that window (0x1409E25BC from 0x14074AF77); our window covers the monitor, so the
+  device got the monitor size. Fixed: the exe's GetClientRect answers with the game's size for its window (the asked
+  client size before the device, then the back buffer), Present fits the back buffer into the window with its aspect
+  kept (COPY swap effect + dest rect, GDI black bars, D3DPRESENTFLAG_VIDEO), GetCursorPos / SetCursorPos imports map
+  window <-> back buffer pixels, ImGui DisplaySize = back buffer. Live changes reset with the new size (0x14074E7F8).
+  Probe: DS2Fix_restest (src/restest.h). To test at 1920x1200 with the game closed: options.dopt (Steam userdata
+  remote folder) bytes 0x25-0x28 = height, 0x29-0x2C = width, little-endian uint32 (b0 04 00 00 / 80 07 00 00).
+  To confirm in game: picture, bars, menu clicks, F2 menu, HUD presets, live change in Options > Video.
 - [ ] Collectibles on the world map (user, 2026-11-29): Lost Relics, Stonebites, gnome statues, Book of the Dead pages,
   chests, Boatman coins as map icons (game icon art, tinted), toggle per type, collected ones hidden or dimmed, legend
   rows, optional minimap within range. Positions from worlds.bin level data (table), collected state from the pickup

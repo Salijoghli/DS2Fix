@@ -411,6 +411,10 @@ void PresentImpl(IDirect3DDevice9* device) {
     ImGui_ImplDX9_NewFrame();
     ImGui_ImplWin32_NewFrame();
     auto& io = ImGui::GetIO();
+    // The backend takes the window's client size; the menu draws into the back buffer, which is smaller or larger
+    // when the game runs at another resolution than the monitor's (borderless shows it scaled).
+    unsigned bbW = 0, bbH = 0;
+    if (d3d9hook::BackBufferSize(bbW, bbH)) io.DisplaySize = ImVec2(static_cast<float>(bbW), static_cast<float>(bbH));
     float scale = std::max(1.0f, io.DisplaySize.y / 1080.0f) * 1.25f;  // readable on 1440p/4K
     if (scale != g_appliedScale) {
         io.FontGlobalScale = scale;
