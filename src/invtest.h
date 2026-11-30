@@ -9,7 +9,10 @@
 //   2. Inventory (waits up to 180 s for the inventory to be opened; the game is paused there): reads the movie's
 //      category tabs (their itemType) and shows each of them (ShowItemInventory; not the overview): a gear category's
 //      list must hold its full capacity (items + empty tiles = 42, inventorylogic::PaddedLength) with the scroll
-//      indicator shown, other categories no empty tiles. Then the fullest gear category: its list, and the layout
+//      indicator shown, other categories no empty tiles. In the gear category with the fewest items: 3 wheel notches
+//      down (mouse input; the list's scrollWheel if the game isn't the active window) scroll the view to the last row
+//      with the selection left on the first item, the indicator's up arrow (scrollUp) scrolls one row back, its thumb
+//      at the top (position 0) scrolls to the top. Then the fullest gear category: its list, and the layout
 //      (fixes::inventorygrid): the indicator's bar column the gap right of the grid, the panel (m_ItemSelection,
 //      m_CategoryList, the header backdrop) moved left by what the indicator adds, the indicator ending where the
 //      game's grid ended; logged in movie units and as screen rectangles (client size, Stage scaleMode / align /

@@ -254,7 +254,7 @@ constexpr const char* kBags[] = {"PrimaryWeapon", "SecondaryWeapon", "Shoulder",
 constexpr double kUiWait = 180.0;  // seconds to wait for the inventory to be opened
 
 enum class Step {
-    Gameplay, WaitMenu, Settle, Tabs, Category, EmptyScroll, EmptySelect, EmptyAccept, EmptyCheck, Add, Scroll, Wheel,
+    Gameplay, WaitMenu, Settle, Tabs, Sparse, SparseWheel, SparseArrow, SparseThumb, Category, EmptyScroll, EmptySelect, EmptyAccept, EmptyCheck, Add, Scroll, Wheel,
     Equip, Restore, Remove, Done
 };
 Step g_step = Step::Gameplay;
@@ -271,6 +271,9 @@ Info g_info[kMaxContainers];
 int g_pick = -1, g_tab = -1;  // the container shown, its index in the movie's category list
 char g_tabs[16][32];
 int g_nTabs = 0, g_tabAt = -1, g_tabsChecked = 0;
+int g_tabReal[16];                 // item entries per tab (-1 not a gear tab / not shown)
+int g_sparse = -1;                 // the gear tab with the fewest items (the wheel check)
+bool g_wheelSent = false;
 void* g_inv = nullptr;
 void* g_added[kMaxAdd] = {};
 int g_nAdded = 0, g_len0 = 0, g_len1 = 0, g_page = 21, g_cols = 7, g_expScroll = 0;
@@ -592,6 +595,7 @@ void CheckTab(void* root) {
                  t, gear ? "gear" : "not gear", real, items, len, bar,
                  _stricmp(shown, t) == 0 ? "" : std::format(" (the movie asked for '{}')", shown));
     ++g_tabsChecked;
+    g_tabReal[g_tabAt] = gear && _stricmp(shown, t) == 0 ? real : -1;
     if (_stricmp(shown, t) != 0) return UiFail("a category tab did not show its category");
     if (gear) {
         if (len != inventorylogic::PaddedLength(real)) UiFail("a gear category does not show its full capacity");
@@ -617,6 +621,14 @@ void StartAdd(void* root) {
     g_last = g_added[g_nAdded - 1];
     gfx::ForwardInvoke(root, "_root.refreshItemInventory", nullptr, 0);  // the category shown (g_LastItemType)
     Go(Step::Add);
+}
+
+// Shows the category the copies go to.
+void ShowPick() {
+    fixes::appearancemenu::ShowCategory(g_tabs[g_tab]);  // the movie selects the tab by its itemType
+    logger::Info("InvTest: UI: {} category tabs checked; showing category '{}' (tab {}, {} items)", g_tabsChecked,
+                 g_tabs[g_tab], g_tab, g_info[g_pick].count);
+    Go(Step::Category);
 }
 
 // Part 2, in the inventory (the game is paused there, so no autosave): every category tab (gear: 42 slots, the
@@ -664,6 +676,7 @@ void RunUi() {
             }
             if (g_pick < 0) return FinishAll("SKIP", "no gear category with an item to copy among the tabs");
             g_tabAt = -1;
+            for (int& r : g_tabReal) r = -1;
             if (!NextTab()) {
                 UiFail("no category tab to show");
                 return FinishAll("FAIL", "no category tab to show");
@@ -674,10 +687,83 @@ void RunUi() {
             if (now - g_t < 0.5) return;
             CheckTab(root);
             if (NextTab()) return;
-            fixes::appearancemenu::ShowCategory(g_tabs[g_tab]);  // the movie selects the tab by its itemType
-            logger::Info("InvTest: UI: {} category tabs checked; showing category '{}' (tab {}, {} items)", g_tabsChecked,
-                         g_tabs[g_tab], g_tab, g_info[g_pick].count);
-            Go(Step::Category);
+            // The wheel in the gear category with the fewest items: it must scroll the view to the last row even though
+            // every row past the items is empty (the selection must not hold it back).
+            g_sparse = -1;
+            for (int k = 0; k < g_nTabs && k < 16; ++k)
+                if (g_tabReal[k] >= 0 && g_tabReal[k] < inventorylogic::kSlots - g_cols &&
+                    (g_sparse < 0 || g_tabReal[k] < g_tabReal[g_sparse]))
+                    g_sparse = k;
+            if (g_sparse >= 0) {
+                fixes::appearancemenu::ShowCategory(g_tabs[g_sparse]);
+                Go(Step::Sparse);
+                return;
+            }
+            logger::Info("InvTest: UI: wheel check skipped: no gear category with an empty last row");
+            AddAction(", wheel in a sparse category not checked");
+            ShowPick();
+            return;
+        }
+        case Step::Sparse: {
+            if (now - g_t < 0.5) return;
+            gfx::SetNumber(root, P(kGrid, "selectedIndex").c_str(), 0);
+            gfx::SetNumber(root, P(kGrid, "scrollPosition").c_str(), 0);
+            // Three notches down through the game's own raw input (itemhelp turns the wheel into the list's scrollWheel).
+            g_wheelSent = true;
+            for (int i = 0; i < 3; ++i) {
+                INPUT in{};
+                in.type = INPUT_MOUSE;
+                in.mi.dwFlags = MOUSEEVENTF_WHEEL;
+                in.mi.mouseData = static_cast<DWORD>(-WHEEL_DELTA);
+                g_wheelSent = input::Send(in) && g_wheelSent;
+            }
+            if (!g_wheelSent) gfx::Call(root, P(kGrid, "scrollWheel"), {gfx::Value::Number(-3)});
+            logger::Info("InvTest: UI: wheel: category '{}' ({} items), 3 notches down {}", g_tabs[g_sparse],
+                         g_tabReal[g_sparse],
+                         g_wheelSent ? "sent as mouse input"
+                                     : "NOT sent (the game is not the active window): the list's scrollWheel called");
+            Go(Step::SparseWheel);
+            return;
+        }
+        case Step::SparseWheel: {
+            if (now - g_t < 0.6) return;
+            int real = -1, len = -1;
+            List(real, len);
+            int maxScroll = (len + g_cols - 1) / g_cols - g_page / g_cols;
+            double pos = Num(root, P(kGrid, "scrollPosition")), sel = Num(root, P(kGrid, "selectedIndex"));
+            double barPos = Num(root, P(kBar, "position"));
+            logger::Info("InvTest: UI: wheel: scroll position {} (want {}, the last row), selected {} (want 1), indicator "
+                         "position {}",
+                         pos, maxScroll, sel + 1, barPos);
+            bool ok = pos == maxScroll && sel == 0 && barPos == pos;
+            if (!ok) UiFail("the wheel did not scroll a sparse category to its last row");
+            AddAction(ok ? (g_wheelSent ? ", wheel to the last row ok" : ", wheel (scrollWheel) to the last row ok")
+                         : ", wheel FAILED");
+            gfx::Call(root, P(kBar, "scrollUp"));  // what the indicator's up arrow calls
+            Go(Step::SparseArrow);
+            return;
+        }
+        case Step::SparseArrow: {
+            if (now - g_t < 0.3) return;
+            int real = -1, len = -1;
+            List(real, len);
+            int maxScroll = (len + g_cols - 1) / g_cols - g_page / g_cols;
+            double pos = Num(root, P(kGrid, "scrollPosition"));
+            logger::Info("InvTest: UI: indicator up arrow: scroll position {} (want {})", pos, maxScroll - 1);
+            if (pos != maxScroll - 1) UiFail("the indicator's arrow did not scroll the grid");
+            gfx::SetNumber(root, P(kBar, "position").c_str(), 0);  // what dragging the thumb to the top sets
+            Go(Step::SparseThumb);
+            return;
+        }
+        case Step::SparseThumb: {
+            if (now - g_t < 0.3) return;
+            double pos = Num(root, P(kGrid, "scrollPosition")), sel = Num(root, P(kGrid, "selectedIndex"));
+            logger::Info("InvTest: UI: indicator thumb to the top: scroll position {} (want 0), selected {} (want 1)", pos,
+                         sel + 1);
+            bool ok = pos == 0 && sel == 0;
+            if (!ok) UiFail("the indicator's thumb did not scroll the grid");
+            AddAction(ok ? ", indicator arrow / thumb ok" : ", indicator arrow / thumb FAILED");
+            ShowPick();
             return;
         }
         case Step::Category: {
