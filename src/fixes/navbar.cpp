@@ -48,6 +48,7 @@
 #include <string>
 
 #include "config.h"
+#include "fixes/appearancemenu.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
@@ -519,7 +520,10 @@ enum class TStep { WaitMenu, WaitPrompt, Move, Press, Release, Check, Done };
 struct Test {
     bool open = false;          // press the Character Menu key ourselves
     bool opened = false;
+    double openedAt = -1;
     double gameplaySince = -1;
+    int tabClicks = 0;          // Inventory tab clicks while waiting for the inventory page
+    double tabAt = -1;
     bool invDone = false, mapDone = false;
     TCase kase = TCase::Inventory;
     TStep step = TStep::WaitMenu;
@@ -667,6 +671,7 @@ void RunTest(double now) {
                     if (now - t.gameplaySince > 2) {
                         int key = keybinds::BoundKey(np::kCmdCharacterMenu);
                         t.opened = true;
+                        t.openedAt = now;
                         if (key && !np::IsMouseVk(key)) {
                             logger::Info("NavBarTest: opening the character menu ({})", KeyText(key));
                             SendKey(key, false);
@@ -678,6 +683,24 @@ void RunTest(double now) {
                     }
                 } else {
                     t.gameplaySince = -1;
+                }
+            }
+            // The tabbed menu reopens on the page it was last on (another probe may have left it elsewhere): once
+            // it is in front without the inventory, click its Inventory tab as the tab row does (up to 3, 2 s apart).
+            const char* win = gamestate::ActiveWindowName();
+            if (t.opened && !t.invDone && now - t.openedAt > 1.5 && win && _strnicmp(win, "ui_inventory/", 13) == 0 &&
+                t.tabClicks < 3 && (t.tabAt < 0 || now - t.tabAt > 2.0)) {
+                static const char* const kInventoryTab[] = {"inventory"};
+                char tabs[256];
+                int index = -1;
+                int r = appearancemenu::ClickMenuTab(kInventoryTab, 1, tabs, sizeof tabs, &index);
+                if (r != 0) {
+                    t.tabAt = now;
+                    ++t.tabClicks;
+                    if (r != 2)
+                        logger::Info("NavBarTest: the menu opened on {}: Inventory tab {} {} (tabs: {})", win, index + 1,
+                                     r == 1 ? "clicked" : r == -1 ? "NOT FOUND" : "click FAILED", tabs);
+                    if (r == -1) t.tabClicks = 3;
                 }
             }
             if (t.opened && !t.invDone && now - t.waitLog > 10 && gamestate::InMenu()) {

@@ -20,6 +20,10 @@
 // logged only: the movies keep their last pointer there). Afterwards it watches the back buffer size for 15 minutes:
 // when it changes (Options > Video applies a new resolution live, fixes/resolution.cpp), the state and cursor checks
 // run again ("run 2", ...).
+// [Borderless] off: the state is the game's own window (exclusive fullscreen or its window; the display line says
+// "(borderless off)") with the device's back buffer, and the cursor / movie checks run the same (nothing maps the
+// pointer there, so the game must see client pixels) - only while the back buffer equals the client area, else
+// state only.
 // "live=<w>x<h>,<w>x<h>" (up to 6): after each finished run, the next size is asked for through the game's
 // setDisplayResolution (what the options slider calls), then back to the size of run 1: "ResTest: live change to
 // WxH asked for", then "ResTest: live change to WxH: device reset WxH (as asked) ... run N" and run N, or
