@@ -3,6 +3,7 @@
 #define DIRECTINPUT_VERSION 0x0800
 #include <windows.h>
 #include <atomic>
+#include <format>
 #include <string>
 #include <cstring>
 #include <dinput.h>
@@ -10,6 +11,7 @@
 
 #include "iat.h"
 #include "log.h"
+#include "padcache.h"
 
 namespace input {
 namespace {
@@ -24,11 +26,15 @@ using CreateDevice_t = HRESULT(STDMETHODCALLTYPE*)(void*, REFGUID, void**, void*
 using GetDeviceState_t = HRESULT(STDMETHODCALLTYPE*)(void*, DWORD, void*);
 using GetDeviceData_t = HRESULT(STDMETHODCALLTYPE*)(void*, DWORD, DIDEVICEOBJECTDATA*, DWORD*, DWORD);
 using XInputGetState_t = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
+using XInputGetCapabilities_t = DWORD(WINAPI*)(DWORD, DWORD, XINPUT_CAPABILITIES*);
+using XInputSetState_t = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
 
 CreateDevice_t g_CreateDevice;
 GetDeviceState_t g_GetDeviceState;
 GetDeviceData_t g_GetDeviceData;
 XInputGetState_t g_XInputGetState;
+XInputGetCapabilities_t g_XInputGetCapabilities;
+XInputSetState_t g_XInputSetState;
 
 // True while one of the game's windows is the active (foreground) window.
 bool GameActive() {
@@ -216,8 +222,75 @@ UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, 
     return r;
 }
 
+// XInput on an empty slot: XInputGetState / GetCapabilities / SetState look for a device on every call and can take
+// milliseconds (Microsoft's docs warn against polling empty slots every frame); a connected pad answers fast. Empty
+// slots are answered from EmptySlotCache (padcache.h), connected slots always pass straight through.
+EmptySlotCache g_emptySlots;
+constexpr unsigned kSlots = EmptySlotCache::kSlots;
+constexpr uint64_t kSlotLogMs = 10000;   // at most one "slot connected / disconnected" line per slot per this time
+std::atomic<uint8_t> g_slotState[kSlots] = {};  // last real answer: 0 = not asked yet, 1 = connected, 2 = empty
+std::atomic<uint64_t> g_slotLogAt[kSlots] = {};  // when the next change of the slot may be logged
+std::atomic<unsigned> g_slotUnlogged[kSlots] = {};  // changes held back by the rate limit
+std::atomic<unsigned> g_slotsSeen{0};  // slots with a first real answer (bits), for the one-time startup line
+
+void LogSlotChange(DWORD user, bool connected, uint64_t now) {
+    uint64_t at = g_slotLogAt[user].load(std::memory_order_relaxed);
+    if (now < at || !g_slotLogAt[user].compare_exchange_strong(at, now + kSlotLogMs)) {
+        ++g_slotUnlogged[user];
+        return;
+    }
+    unsigned held = g_slotUnlogged[user].exchange(0);
+    logger::Info("Input: controller slot {} {}{}", user, connected ? "connected" : "disconnected",
+                 held ? std::format(" ({} more changes in the last {} s not logged)", held, kSlotLogMs / 1000) : "");
+}
+
+// Called after every real XInput call: logs the first answer of all 4 slots once (the game probes them at startup)
+// and later, rate limited, when a slot gets or loses its controller (for problem reports).
+void NoteSlot(DWORD user, DWORD result) {
+    if (user >= kSlots || (result != ERROR_SUCCESS && result != ERROR_DEVICE_NOT_CONNECTED)) return;
+    bool connected = result == ERROR_SUCCESS;
+    uint8_t state = connected ? 1 : 2;
+    uint8_t before = g_slotState[user].exchange(state);
+    uint64_t now = GetTickCount64();
+    if (before == 0) {
+        const unsigned all = (1u << kSlots) - 1;
+        unsigned seen = g_slotsSeen.fetch_or(1u << user);
+        if (seen == all || (seen | (1u << user)) != all) return;  // only the call that completes the set logs
+        std::string slots;
+        for (unsigned i = 0; i < kSlots; ++i)
+            slots += std::format("{}{} {}", i ? ", " : "", i, g_slotState[i] == 1 ? "connected" : "empty");
+        logger::Info("Input: controller slots at start: {} (empty slots re-checked every {} s)", slots,
+                     EmptySlotCache::kRetryMs / 1000);
+    } else if (before != state) {
+        LogSlotChange(user, connected, now);
+    } else if (g_slotUnlogged[user].load(std::memory_order_relaxed) &&
+               now >= g_slotLogAt[user].load(std::memory_order_relaxed)) {
+        LogSlotChange(user, connected, now);  // changes were held back: log where the slot ended up
+    }
+}
+
+// Calls the real XInput function unless `user` is a slot known to be empty; then answers "not connected" itself.
+// Every XInput import and ReadPad go through this, so nothing touches an empty slot more often than the cache allows.
+template <class Fn>
+DWORD Throttled(DWORD user, Fn&& call) {
+    if (!g_emptySlots.ShouldCall(user, GetTickCount64())) return ERROR_DEVICE_NOT_CONNECTED;
+    DWORD r = call();
+    g_emptySlots.Record(user, r == ERROR_DEVICE_NOT_CONNECTED, GetTickCount64());
+    NoteSlot(user, r);
+    return r;
+}
+
+DWORD WINAPI HookXInputGetCapabilities(DWORD user, DWORD flags, XINPUT_CAPABILITIES* caps) {
+    return Throttled(user, [&] { return g_XInputGetCapabilities(user, flags, caps); });
+}
+
+DWORD WINAPI HookXInputSetState(DWORD user, XINPUT_VIBRATION* vibration) {
+    return Throttled(user, [&] { return g_XInputSetState(user, vibration); });
+}
+
 DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
-    DWORD r = g_XInputGetState(user, state);
+    DWORD r = Throttled(user, [&] { return g_XInputGetState(user, state); });
+    if (r == ERROR_DEVICE_NOT_CONNECTED && state) std::memset(state, 0, sizeof(*state));
     if (r == ERROR_SUCCESS && state && !GameActive()) {  // another window is active: the pad looks idle
         std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
         return r;
@@ -259,7 +332,8 @@ DWORD ReadPad(DWORD user, XINPUT_STATE* state) {
         return m ? reinterpret_cast<XInputGetState_t>(GetProcAddress(m, MAKEINTRESOURCEA(2))) : nullptr;
     }();
     if (!getState) return ERROR_DEVICE_NOT_CONNECTED;
-    DWORD r = getState(user, state);
+    DWORD r = Throttled(user, [&] { return getState(user, state); });
+    if (r == ERROR_DEVICE_NOT_CONNECTED && state) std::memset(state, 0, sizeof(*state));
     if (r == ERROR_SUCCESS && state && !GameActive()) std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
     return r;
 }
@@ -275,6 +349,16 @@ void InstallEarly() {
     g_XInputGetState = reinterpret_cast<XInputGetState_t>(
         iat::Hook("XINPUT1_3.dll", "XInputGetState", reinterpret_cast<void*>(&HookXInputGetState), 2));
     if (!g_XInputGetState) logger::Write("Input: import XINPUT1_3.dll!XInputGetState not found");
+    // Also by ordinal: XInputSetState (#3, rumble) and XInputGetCapabilities (#4) take the same empty-slot path.
+    g_XInputSetState = reinterpret_cast<XInputSetState_t>(
+        iat::Hook("XINPUT1_3.dll", "XInputSetState", reinterpret_cast<void*>(&HookXInputSetState), 3));
+    if (!g_XInputSetState) logger::Write("Input: import XINPUT1_3.dll!XInputSetState not found");
+    g_XInputGetCapabilities = reinterpret_cast<XInputGetCapabilities_t>(
+        iat::Hook("XINPUT1_3.dll", "XInputGetCapabilities", reinterpret_cast<void*>(&HookXInputGetCapabilities), 4));
+    if (!g_XInputGetCapabilities) logger::Write("Input: import XINPUT1_3.dll!XInputGetCapabilities not found");
+    logger::Info("Input: empty controller slots answered from a cache (re-checked every {} s, at most one check per "
+                 "{} ms); connected controllers read directly",
+                 EmptySlotCache::kRetryMs / 1000, EmptySlotCache::kStaggerMs);
 }
 
 void WrapDirectInput(void* dinput) {
@@ -283,6 +367,7 @@ void WrapDirectInput(void* dinput) {
 }
 
 void SetBlocked(bool blocked) { g_blocked = blocked; }
+void DevicesChanged() { g_emptySlots.DevicesChanged(); }
 
 MouseInput TakeMouse() {
     MouseInput m;

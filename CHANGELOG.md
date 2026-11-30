@@ -23,6 +23,13 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   to interact with go to the game).
 - **No gun overheat** cheat: the guns you pick up never overheat (`[Cheats] NoOverheat`, off).
 
+### Bug fixes (game bugs, always on)
+- **No hitches from empty controller slots**: with no controller, or after one is unplugged, the game's controller
+  checks for the empty slots are answered by DS2Fix and only really re-checked every 2 s (Windows can take
+  milliseconds per check of an empty slot). A controller plugged in is noticed right away or within 2 s; connected
+  controllers are read as before. `DS2Fix.log` notes which slots have a controller at start and when one connects
+  or disconnects.
+
 ### Changes
 - **Faster loading screens**: the game's loader gets its work done during the 60 FPS loading screen's idle time,
   reloads (after a death, Restart from checkpoint, fast travel back) can come from the Windows file cache, and
