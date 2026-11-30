@@ -341,7 +341,7 @@ std::vector<Setting> Build() {
          nullptr, nullptr, {}, true});
     add({"General/Startup", L"IntroVideos", L"SkipRecap", "Skip story recap on load",
          "Skips the narrated \"story so far\" painting shown when a save loads; the normal loading screen shows instead.",
-         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::introvideos::Reload});
+         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::introvideos::Reload});
 
     // ---- Sound
     add({"General/Sound", L"Audio", L"VoiceLimit", "Sound voice limit",
