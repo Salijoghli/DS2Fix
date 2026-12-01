@@ -111,8 +111,8 @@ using GetRawInputData_t = UINT(WINAPI*)(HRAWINPUT, UINT, LPVOID, PUINT, UINT);
 GetRawInputData_t g_GetRawInputData;
 
 std::atomic<long> g_totalX{0}, g_totalY{0}, g_totalWheel{0};
-void (*g_keyFilters[8])(RAWKEYBOARD&) = {};
-void (*g_padFilter)(DWORD, WORD&) = nullptr;
+void (*g_keyFilters[12])(RAWKEYBOARD&) = {};
+void (*g_padFilters[4])(DWORD, WORD&) = {};
 void (*g_mouseFilters[4])(RAWMOUSE&) = {};
 
 using RegisterRawInputDevices_t = BOOL(WINAPI*)(PCRAWINPUTDEVICE, UINT, UINT);
@@ -295,7 +295,9 @@ DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
         std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
         return r;
     }
-    if (g_padFilter && !g_blocked && r == ERROR_SUCCESS && state) g_padFilter(user, state->Gamepad.wButtons);
+    if (!g_blocked && r == ERROR_SUCCESS && state)
+        for (auto fn : g_padFilters)
+            if (fn) fn(user, state->Gamepad.wButtons);
     if (g_blocked && r == ERROR_SUCCESS && state) std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
     return r;
 }
@@ -384,7 +386,13 @@ void MouseTotal(long& x, long& y) {
     y = g_totalY;
 }
 long WheelTotal() { return g_totalWheel; }
-void SetPadFilter(void (*fn)(DWORD user, WORD& buttons)) { g_padFilter = fn; }
+void AddPadFilter(void (*fn)(DWORD user, WORD& buttons)) {
+    for (auto& slot : g_padFilters)
+        if (!slot) {
+            slot = fn;
+            return;
+        }
+}
 void AddMouseFilter(void (*fn)(RAWMOUSE& m)) {
     for (auto& slot : g_mouseFilters)
         if (!slot) {

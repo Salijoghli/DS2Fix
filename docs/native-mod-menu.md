@@ -572,3 +572,26 @@ Dumps: `D:\dev\re\swf2\CharacterMenu_Options.swf` (AS: `D:\dev\re\as2\CharacterM
   rows: 0 / 1 two rows, 2 one row (Accept), anything else none (left at the movie's layout, put back if fitted
   before). A new question text for a fitted popup is fitted again. Test mode "quit" (restarttest.ps1): Quit Game
   highlighted, No preselected, Esc backs out; screenshot quit_confirmation.png.
+
+### 10.8 The whole screen (2026-12-01, not yet seen in game)
+
+- User: only ~4 rows in a narrow left column with a scroll bar, the right half empty; the HUD layout preset row "was
+  missing" (it was on the page, scrolled out of sight, like 10.7). Geometry (swf2xml of CharacterMenu_Options and
+  SH_NavigationBar): stage 1280 x 720; tab icons y 189..253; the button bar's backing starts at y 610; the title
+  backing (sprite 50) ends at x 571; slider rows are 361 px wide, checkbox rows 314. So the list height was already
+  nearly all there is (y 259..609); the room is to the right.
+- Rows flow into columns 385 px apart, up to 3 (as many as `Stage.visibleRect` has room for), fewest per tab: whole
+  sections move on (split between rows only if that makes the tab fit), a heading never ends a column. A tab that
+  still doesn't fit scrolls all columns together at the lowest height that fits it into the columns. The legend
+  "* after a restart" moved above the list at the right (every tab gets the full height).
+- Help box: a `createTextField` in the pane (depth 97) right of the tab icons (stage x 600.., y 134..232) in the
+  legend's TextFormat (embedded game font), 16 px, 13 px when the text doesn't fit; shows the focused setting's label
+  and help.
+- Keys: `Selection.findFocus` is geometric and could jump between columns, and sliders eat Left / Right. DS2Fix
+  takes arrow key presses (raw keyboard filter) and D-pad presses (pad filter, own repeat) that have a target and
+  moves the focus itself on the next tick (`focused = 1`): Up / Down in reading order (across column ends), Left /
+  Right to the nearest row of the column beside (not on sliders). The wheel (menuscroll's arrow presses) follows.
+  The left stick still goes through `findFocus` (stand-ins per column).
+- Probe: `ModMenuTest: tab ...` adds columns / scrolls / help box / `layout ok` (rows where the layout put them,
+  inside the area and the visible stage), `N of N settings have a row`, the HUD preset row's place, and the READY
+  line lists the key targets; modmenutest.ps1 checks them and presses Down / Up and Right / Left.

@@ -2,9 +2,11 @@
 //
 // Opening: Open() (the rows' action, any thread) or [Camera] EditorKey in gameplay sets a request; Update (Present
 // thread, called by the overlay every frame) takes it: it closes the F2 menu, then, while the game is paused or a
-// menu window is in front (the Mod Settings page, the pause menu), taps Esc once a second, as the player would (Back
-// on the page returns to the pause menu, Esc there resumes; tools/modmenutest.ps1 does the same), at most 5 times in
-// 12 s. Once the game has been in gameplay for 0.25 s the panel opens; otherwise the request is dropped (logged).
+// menu window is in front (the Mod Settings page, the pause menu), presses Esc as the player would (Back on the page
+// returns to the pause menu, Esc there resumes; tools/modmenutest.ps1 does the same): each press held 0.1 s (the game
+// reads keys once a frame, a down and up sent together were lost), the next one once the menu reacted (esctap.h), at
+// most 5 in 12 s. Once the game has been in gameplay for 0.25 s the panel opens; otherwise the request is dropped
+// (logged). Requests while one is under way are ignored (repeated clicks on the row restarted it).
 //
 // While open:
 //   - the game gets no input (input::SetBlocked, re-asserted every frame); the editor reads the keys with
@@ -38,6 +40,7 @@
 #include <imgui.h>
 
 #include "config.h"
+#include "esctap.h"
 #include "fixes/camera.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
@@ -46,6 +49,7 @@
 #include "input.h"
 #include "log.h"
 #include "menu/menu.h"
+#include "menu/modpage.h"
 #include "settings.h"
 #include "timing.h"
 
@@ -65,7 +69,6 @@ constexpr RowDef kRowDefs[kRows] = {
 };
 constexpr int kFov = 0, kDistance = 1, kShake = 4;
 constexpr float kCoarse = 5.0f;          // Shift / RB: steps of 5
-constexpr double kEscGap = 1.0;          // s between Esc taps while closing the menus
 constexpr int kMaxEsc = 5;
 constexpr double kOpenTimeout = 12.0;
 constexpr double kGameplaySettle = 0.25;  // s of gameplay before the panel opens
@@ -93,8 +96,9 @@ bool g_hideHud = true, g_freeze = false;
 int g_corner = 0;  // panel corner: 0 top left, 1 top right, 2 bottom right, 3 bottom left
 float g_yaw = 0, g_pitch = 0;
 unsigned g_drawn = 0;
-double g_t0 = 0, g_lastEsc = 0, g_leftSince = 0;
-int g_escCount = 0;
+double g_t0 = 0, g_leftSince = 0;
+esctap::Closer g_escClose;  // closing the menus
+unsigned g_lastSig = 0;
 timing::Sustain g_settle;
 unsigned g_lastUpdates = 0;
 double g_updatesAt = 0;  // when camera::Probe().platformUpdates last moved
@@ -221,7 +225,7 @@ void Enter(double now) {
     cam::SetProbe(true);
     cam::SetOrbit(true, 0, 0);
     SetState(St::Active);
-    logger::Info("CameraEditor: opened ({} Esc tap(s) to get back to gameplay): {}; HUD {}, world running", g_escCount,
+    logger::Info("CameraEditor: opened ({} Esc tap(s) to get back to gameplay): {}; HUD {}, world running", g_escClose.count,
                  Describe(g_v), g_hideHud ? "hidden" : "shown");
 }
 
@@ -350,17 +354,16 @@ void KeyFilter(RAWKEYBOARD& k) {
     }
 }
 
-void TapEsc() {
-    INPUT in{};
-    in.type = INPUT_KEYBOARD;
-    in.ki.wScan = static_cast<WORD>(MapVirtualKeyW(VK_ESCAPE, MAPVK_VK_TO_VSC));
-    in.ki.dwFlags = KEYEVENTF_SCANCODE;
-    input::Send(in);
-    in.ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP;
-    input::Send(in);
+// What the closing can see of the menus (any thread): the Mod Settings page, paused, gameplay.
+unsigned MenuSig() {
+    return (menu::modpage::Shown() ? 1u : 0u) | (fixes::framelimiter::Paused() ? 2u : 0u) |
+           (fixes::gamestate::InGameplay() ? 4u : 0u);
 }
 
 void UpdateLocked(double now) {
+    if (g_st != St::Idle && g_request.exchange(false))
+        logger::Info("CameraEditor: requested again while {}, ignored",
+                     g_st == St::Closing ? "closing the menus" : g_st == St::Active ? "open" : "closing");
     switch (g_st) {
         case St::Idle: {
             int key = g_key.load();
@@ -379,8 +382,8 @@ void UpdateLocked(double now) {
             bool wasMenu = menu::IsOpen();
             if (wasMenu) menu::Close();
             g_t0 = now;
-            g_lastEsc = now - kEscGap + 0.3;  // first tap 0.3 s after the request (the menu's own close first)
-            g_escCount = 0;
+            g_escClose.Reset(now, 0.3);  // first press 0.3 s after the request (the F2 menu's own close first)
+            g_lastSig = MenuSig();
             g_settle.Reset();
             SetState(St::Closing);
             logger::Info("CameraEditor: requested ({}{}), returning to gameplay", wasMenu ? "F2 menu closed, " : "",
@@ -389,23 +392,38 @@ void UpdateLocked(double now) {
         }
         case St::Closing: {
             bool gameplay = fixes::gamestate::InGameplay() && cam::GameplayCameraActive();
-            if (g_settle.Update(gameplay, now, 3, kGameplaySettle)) return Enter(now);
+            if (!g_escClose.held && g_settle.Update(gameplay, now, 3, kGameplaySettle)) {
+                logger::Info("CameraEditor: back in gameplay after {:.1f} s", now - g_t0);
+                return Enter(now);
+            }
             if (now - g_t0 > kOpenTimeout) {
+                g_escClose.Release();
                 SetState(St::Idle);
                 logger::Info("CameraEditor: NOT opened, the game did not get back to gameplay within {:.0f} s ({} Esc "
                              "taps; paused {}, loading {})",
-                             kOpenTimeout, g_escCount, fixes::framelimiter::Paused() ? 1 : 0, fixes::framelimiter::Loading() ? 1 : 0);
+                             kOpenTimeout, g_escClose.count, fixes::framelimiter::Paused() ? 1 : 0, fixes::framelimiter::Loading() ? 1 : 0);
                 return;
             }
             // Esc only while the game is paused (pause menu, Mod Settings page) or a menu window is in front: in
             // gameplay it would open the pause menu.
             bool paused = !gameplay && fixes::framelimiter::Paused() && !fixes::framelimiter::Loading() && !menu::IsOpen();
-            if (paused && g_escCount < kMaxEsc && now - g_lastEsc >= kEscGap && input::IsGameActive() &&
-                !input::Blocked()) {
-                TapEsc();
-                g_lastEsc = now;
-                ++g_escCount;
-                logger::Info("CameraEditor: Esc tap {} to close the menus", g_escCount);
+            unsigned sig = MenuSig();
+            if (sig != g_lastSig) {
+                g_lastSig = sig;
+                logger::Info("CameraEditor: now Mod Settings page {}, paused {}, gameplay {} ({:.1f} s)", sig & 1,
+                             (sig >> 1) & 1, (sig >> 2) & 1, now - g_t0);
+            }
+            switch (g_escClose.Update(now, sig, paused && input::IsGameActive() && !input::Blocked(), kMaxEsc)) {
+                case esctap::Closer::Step::Pressed:
+                    logger::Info("CameraEditor: Esc {} down to close the menus (Mod Settings page {}, paused {}, "
+                                 "gameplay {})",
+                                 g_escClose.count, sig & 1, (sig >> 1) & 1, (sig >> 2) & 1);
+                    break;
+                case esctap::Closer::Step::Released:
+                    logger::Info("CameraEditor: Esc {} up", g_escClose.count);
+                    break;
+                default:
+                    break;
             }
             return;
         }

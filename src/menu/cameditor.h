@@ -1,6 +1,6 @@
 #pragma once
 // Live camera editor: tune the camera while looking at the game. Opened from the "Camera editor" row (Controls >
-// Camera, in the Mod Settings page and the F2 menu) or with [Camera] EditorKey. It closes the menus (Esc taps until the
+// Camera, in the Mod Settings page and the F2 menu) or with [Camera] EditorKey. It closes the menus (held Esc presses until the
 // game is back in gameplay), then shows a small panel over the game with FOV, distance, height, side offset, aim
 // camera strength and shake. The values apply live (camera::SetLive / fov::SetScaleLive) and DS2Fix.ini is written
 // only by Save; Cancel puts back the values the editor opened with. See cameditor.cpp.
