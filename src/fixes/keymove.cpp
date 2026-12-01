@@ -76,7 +76,7 @@ void __fastcall GetMoveStickDetour(void* map, uint8_t* state, float* x, float* y
 }
 
 void LoadSettings() {
-    g_smooth.store(config::GetBool(kSection, L"SmoothKeyboard", false));
+    g_smooth.store(true);  // always on (user, 2026-12-01); the probe can still switch it per round
     g_loggedEase.store(false);
 }
 

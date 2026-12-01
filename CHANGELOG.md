@@ -29,7 +29,7 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   `AlwaysShowPotions`, `AlwaysShowGilt`, all off by default). Cutscenes, dialogue and menus still hide them.
 - **Pickup guns** (Salvation on Earth and the other guns Death carries in both hands), F2 → Controls → Guns:
   no recoil and a steady aim (always on: the aim circle no longer grows while walking or shooting), **Aim circle
-  size** (`[Gun] AimCircleScale`, 70%) and **Hold to drop gun** (a tap of the interact key no longer drops the gun,
+  size** (`[Gun] AimCircleScale`, 45%) and **Hold to drop gun** (a tap of the interact key no longer drops the gun,
   hold it 0.5 s; `[Gun] DropHoldMs`, 500, 0 = drop at once; the drop press can't pick the gun right back up; taps at chests and other things
   to interact with go to the game; only in gameplay with a gun in hand, never in dialogue or menus).
 - **Right click leaves a conversation**: in NPC dialogue (the topic choice), the right mouse button goes back
@@ -77,6 +77,7 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   wrong way. They now fade out as the sun leaves the view (unchanged while it is on or near the screen).
 
 ### Changes
+- **Key combos**: a modifier with its own action always waits (tap or 50 ms hold fires it); the Wait / Instant and hold-time settings are gone.
 - **Pause menu with Photo mode** (eight rows): the frame behind the rows no longer shows a band of its title art
   across Restart and Photo mode; every row sits inside the frame, and each row runs its own action.
 - **Export problem report** no longer freezes the game for a few seconds: the zip is written in the background.
@@ -84,10 +85,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   frame limiter, DS2Fix's own work, page faults), and a `Perf:` line every minute gives the GPU cost of shadow maps
   and of DS2Fix's own passes.
 - **Skipping in-game scenes is always on**, with Space or Esc; its two settings are gone.
-- **Cutscene skip**: scenes in which a character walks somewhere and acts on arrival (Uriel breaking the angel
-  barriers on Earth, five scenes) can no longer be skipped; a skip left the Earth barrier up.
-- **New defaults**: Aim camera change is off (the camera no longer zooms in when aiming) and Smooth keyboard
-  movement is on. Both can be switched back in F2 (`[Camera] AimChange`, `[Movement] SmoothKeyboard`).
+- **Cutscene skip**: Uriel's angel barrier scenes on Earth can be skipped again: the skip first puts her at the
+  barrier and lets her break it. Also fixes the game's own race where she was too slow and the barrier stayed up.
+- **Smooth keyboard movement is always on**; its setting is gone. Aim camera change is off by default.
 - **Faster loading screens**: the game's loader gets its work done during the 60 FPS loading screen's idle time,
   reloads (after a death, Restart from checkpoint, fast travel back) can come from the Windows file cache, and
   every load is timed in `DS2Fix.log` (`LoadTimes:` lines).
