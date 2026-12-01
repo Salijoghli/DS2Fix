@@ -151,10 +151,13 @@ inline constexpr PatchSpec kVideoEndCheck{
     "introvideos.endCheck", "48 8B 8B 90 00 00 00 8B 41 08 39 41 0C 72 09 48 8B 03 48 8B CB FF 50 30", 0, 0x74391D,
     0x0F};
 
-// Same player update, right after its BinkWait call (`test eax,eax`; rbx = player, [rbx+0x90] = Bink handle). For a logo
-// video the hook jumps straight to the end check above, before the frame is decoded and drawn (no flicker).
-inline constexpr PatchSpec kVideoAfterWait{
-    "introvideos.afterWait", "85 C0 75 ?? 48 8B 8B 90 00 00 00 33 D2 FF 15", 0, 0x743773, 0};
+// Same player update, where its two paths meet before the frame is put into the video's textures (vtable +0x80) and
+// drawn (`cmp byte [rbx+0x1F0], 0`): the first update after the open (decodes the first frame, no BinkWait) and every
+// later one (BinkWait said a frame is due). rbx = player, [rbx+0x90] = Bink handle. For a logo video the hook jumps
+// straight to the end check above, so not even the first frame reaches the screen.
+inline constexpr PatchSpec kVideoBeforeDraw{
+    "introvideos.beforeDraw", "48 8B 03 8B 93 24 01 00 00 48 8B CB FF 90 80 00 00 00 80 BB F0 01 00 00 00 0F 84", 0,
+    0x7437DA, 0};
 
 // Story recap ("storyboard" load screen) shown when a save loads. In the load-state update (0x14015CC9C), when
 // SaveGameHelper.AllowStoryboardLoadScreen (+0x3F) is set and the storyboard object's ID (+0x30) is > 0, the
@@ -1519,7 +1522,7 @@ inline constexpr PatchSpec kFocusTargetCtor{
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
-                                 kGameTick,       kGameTime, kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kVideoEndCheck, kVideoAfterWait,  kStoryboardLoad, kWorldGetFov,
+                                 kGameTick,       kGameTime, kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kWorldGetNear,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,
