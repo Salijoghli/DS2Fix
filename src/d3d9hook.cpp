@@ -50,6 +50,33 @@ UINT g_loweredCount = 0;  // the game's back buffer count while COPY gets 1 (ren
 HWND g_deviceWindow = nullptr;
 Callbacks g_cb;
 void (*g_beforeCreateDevice)() = nullptr;
+// Renderer option: another Direct3DCreate9 (DXVK) asked first, and the object it gave (CreateDevice falls back to the
+// imported d3d9.dll when it fails there).
+IDirect3D9* (*g_provider)(unsigned) = nullptr;
+void (*g_onProviderFailed)(long) = nullptr;
+bool g_providerOff = false;     // it failed: the imported Direct3DCreate9 from then on
+void** g_providerVtbl = nullptr;  // its IDirect3D9 vtable, and that vtable's own CreateDevice
+CreateDevice_t g_CreateDeviceProvider;
+UINT g_sdk = D3D_SDK_VERSION;
+std::atomic<long> g_createHr{1};  // 1 = no CreateDevice yet
+wchar_t g_deviceModule[MAX_PATH];
+std::atomic<bool> g_haveDeviceModule{false};
+
+std::wstring ModuleOf(const void* address) {
+    HMODULE mod = nullptr;
+    wchar_t path[MAX_PATH] = {};
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           static_cast<LPCWSTR>(address), &mod))
+        GetModuleFileNameW(mod, path, MAX_PATH);
+    return path;
+}
+std::string Narrow(const std::wstring& w) {
+    if (w.empty()) return {};
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string s(n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
+    return s;
+}
 
 struct Listener {
     void (*onPresent)(IDirect3DDevice9*);
@@ -186,7 +213,21 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
     bool fs = g_forceWindowed && pp && MakeWindowed(pp);
     if (pp && g_paramsFilter) g_paramsFilter(pp, pp->hDeviceWindow ? pp->hDeviceWindow : focus);
     if (pp) LimitCopyBuffers(pp);
-    HRESULT hr = g_CreateDevice(d3d, adapter, type, focus, flags, pp, out);
+    bool fromProvider = g_providerVtbl && *reinterpret_cast<void***>(d3d) == g_providerVtbl;
+    HRESULT hr = (fromProvider ? g_CreateDeviceProvider : g_CreateDevice)(d3d, adapter, type, focus, flags, pp, out);
+    if (FAILED(hr) && fromProvider && g_Direct3DCreate9) {
+        // The renderer option's d3d9 (DXVK) could not make a device: make it with the imported d3d9.dll instead (the
+        // game keeps the other IDirect3D9 for its other calls). Its CreateDevice is called directly: the original when
+        // that vtable is hooked already, else the slot itself.
+        g_providerOff = true;
+        if (g_onProviderFailed) g_onProviderFailed(hr);
+        if (IDirect3D9* sys = g_Direct3DCreate9(g_sdk)) {
+            auto create = g_CreateDevice ? g_CreateDevice
+                                         : reinterpret_cast<CreateDevice_t>((*reinterpret_cast<void***>(sys))[kD3D9CreateDevice]);
+            hr = create(sys, adapter, type, focus, flags, pp, out);
+        }
+    }
+    g_createHr.store(hr);
     if (pp)
         logger::Info("D3D9: device created {}x{} {}; {} -> {:#x}", pp->BackBufferWidth, pp->BackBufferHeight,
                      std::string(g_forceWindowed ? (fs ? "windowed (game asked for fullscreen)" : "windowed (game asked for windowed)")
@@ -204,6 +245,12 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
             g_EndScene = reinterpret_cast<EndScene_t>(o);
         if (auto o = SwapVtable(*out, kDeviceSetDepthStencil, reinterpret_cast<void*>(&HookSetDepthStencil)))
             g_SetDepthStencil = reinterpret_cast<SetDepthStencil_t>(o);
+        std::wstring mod = ModuleOf(*reinterpret_cast<void**>(*out));  // the module holding the device's vtable
+        logger::Info("D3D9: device from {}", mod.empty() ? std::string("no module (the vtable is an overlay's copy?)") : Narrow(mod));
+        if (!g_haveDeviceModule.load()) {
+            wcsncpy_s(g_deviceModule, mod.c_str(), _TRUNCATE);
+            g_haveDeviceModule.store(true);
+        }
         HWND window = pp && pp->hDeviceWindow ? pp->hDeviceWindow : focus;
         if (g_cb.onDeviceCreated) g_cb.onDeviceCreated(*out, window);
     }
@@ -211,10 +258,22 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
 }
 
 IDirect3D9* WINAPI HookDirect3DCreate9(UINT sdk) {
-    IDirect3D9* d3d = g_Direct3DCreate9(sdk);
-    if (d3d)
-        if (auto o = SwapVtable(d3d, kD3D9CreateDevice, reinterpret_cast<void*>(&HookCreateDevice)))
-            g_CreateDevice = reinterpret_cast<CreateDevice_t>(o);
+    g_sdk = sdk;
+    IDirect3D9* d3d = nullptr;
+    bool fromProvider = false;
+    if (g_provider && !g_providerOff) {
+        d3d = g_provider(sdk);
+        fromProvider = d3d != nullptr;
+        g_providerOff = !fromProvider;
+    }
+    if (!d3d) d3d = g_Direct3DCreate9(sdk);
+    if (!d3d) return d3d;
+    void** vtbl = *reinterpret_cast<void***>(d3d);
+    logger::Info("D3D9: Direct3DCreate9 from {}", Narrow(ModuleOf(vtbl)));
+    if (fromProvider) g_providerVtbl = vtbl;
+    // Each d3d9.dll's IDirect3D9 has its own vtable, so each keeps its own original CreateDevice.
+    if (auto o = SwapVtable(d3d, kD3D9CreateDevice, reinterpret_cast<void*>(&HookCreateDevice)))
+        (fromProvider ? g_CreateDeviceProvider : g_CreateDevice) = reinterpret_cast<CreateDevice_t>(o);
     return d3d;
 }
 }  // namespace
@@ -224,6 +283,13 @@ void InstallEarly() {
         reinterpret_cast<Direct3DCreate9_t>(iat::Hook("d3d9.dll", "Direct3DCreate9", reinterpret_cast<void*>(&HookDirect3DCreate9)));
     logger::Write(g_Direct3DCreate9 ? "D3D9: hooks installed" : "D3D9: import d3d9.dll!Direct3DCreate9 not found");
 }
+
+void SetCreateProvider(IDirect3D9* (*fn)(unsigned sdk), void (*onFailed)(long hr)) {
+    g_provider = fn;
+    g_onProviderFailed = onFailed;
+}
+std::wstring DeviceModule() { return g_haveDeviceModule.load() ? std::wstring(g_deviceModule) : std::wstring(); }
+long CreateDeviceResult() { return g_createHr.load(); }
 
 void SetForceWindowed(bool on) { g_forceWindowed = on; }
 void SetCallbacks(const Callbacks& cb) { g_cb = cb; }

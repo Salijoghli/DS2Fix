@@ -3,6 +3,9 @@
 // Direct3DCreate9 (exe import), then IDirect3D9::CreateDevice and IDirect3DDevice9::Reset / Present.
 // Borderless uses them to force a windowed device; the overlay uses them to draw the menu.
 
+#include <string>
+
+struct IDirect3D9;
 struct IDirect3DDevice9;
 struct IDirect3DTexture9;
 struct HWND__;
@@ -12,6 +15,15 @@ struct tagRECT;
 namespace d3d9hook {
 // Import hook; must run from DllMain before the game creates its device.
 void InstallEarly();
+
+// Renderer option (fixes/renderer.cpp), before the game's Direct3DCreate9: `fn` is asked for the IDirect3D9 first (once,
+// on the game's thread); nullptr from it = the imported Direct3DCreate9. If CreateDevice fails on the object it gave,
+// `onFailed` is told and the device is made with the imported d3d9.dll instead.
+void SetCreateProvider(IDirect3D9* (*fn)(unsigned sdk), void (*onFailed)(long hr));
+// The d3d9.dll the game's device came from (full path; empty before it exists), and the last CreateDevice result
+// (1 before the first call).
+std::wstring DeviceModule();
+long CreateDeviceResult();
 
 // Set by borderless before the device is created: present parameters are forced to windowed.
 void SetForceWindowed(bool on);
