@@ -170,7 +170,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     bgtest::Install(g_dir);   // background-running test probe; nothing without the flag file
     horsetest::Install(g_dir);  // horse / Redemption test; nothing without the flag file
     combotest::Install(g_dir);  // key combo modifier test; nothing without the flag file
-    jumptest::Install(g_dir);   // aerial attack camera test; nothing without the flag file
+    jumptest::Install(g_dir);   // jump camera hold test; nothing without the flag file
     lifttest::Install(g_dir);   // moving platform camera test; nothing without the flag file
     cheattest::Install(g_dir);  // cheats test; nothing without the flag file
     earthguntest::Install(g_dir);  // pickup gun (Earth) probe; nothing without the flag file

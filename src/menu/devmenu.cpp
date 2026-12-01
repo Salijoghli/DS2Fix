@@ -14,6 +14,7 @@
 #include <imgui.h>
 
 #include "devplaces_list.h"
+#include "fixes/camera.h"
 #include "fixes/devtools.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
@@ -214,6 +215,14 @@ void Player() {
     ImGui::SameLine();
     if (ImGui::Checkbox("God mode", &g_god)) Send(g_god ? "god=1" : "god=0");
 }
+// Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
+// goes once the change is confirmed.
+void Testing() {
+    bool hold = fixes::camera::JumpHoldEnabled();
+    if (ImGui::Checkbox("Jump camera hold", &hold)) fixes::camera::SetJumpHold(hold);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: jumps and air attacks keep the take-off height and angle; off: the game's camera");
+}
 }  // namespace
 
 void Draw() {
@@ -235,6 +244,7 @@ void Draw() {
     if (ImGui::CollapsingHeader("Go to a place", ImGuiTreeNodeFlags_DefaultOpen)) Places();
     if (ImGui::CollapsingHeader("Scenes, events, flags, quests")) Scenes();
     if (ImGui::CollapsingHeader("Player")) Player();
+    if (ImGui::CollapsingHeader("Testing", ImGuiTreeNodeFlags_DefaultOpen)) Testing();
     ImGui::SeparatorText("Command");
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.7f);
     bool enter = ImGui::InputTextWithHint("##cmd", "any DS2Fix_devtest line, e.g. goto=Z1_OS_05", g_command,

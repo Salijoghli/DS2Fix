@@ -119,11 +119,6 @@ std::vector<Setting> Build() {
              "Screen shake from hits, landings, explosions and bosses. 100% = game default, 0% = none. Cutscenes "
              "are unchanged.",
              K::Float, 100, 0, 100, "%.0f%%", nullptr, {}, false, Reload});
-        add({kCam, L"Camera", L"AerialFollow", "Camera follows aerial attacks",
-             "On = game default: during air combos and jump attacks the camera rides up and down with Death. Off = "
-             "the camera stays at the take-off height however high the combo goes, follows only a drop below it, "
-             "and eases back after landing.",
-             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, Reload});
         add({kCam, L"Camera", L"EditorKey", "Camera editor key",
              "Opens the camera editor during gameplay. None by default.", K::Key, 0, 0, 0, nullptr, L"", {}, false,
              menu::cameditor::Reload});
@@ -509,7 +504,6 @@ std::vector<Setting> Build() {
     } kShort[] = {
         {L"Collectibles", L"Pages", "Book of the Dead pages"},
         {L"Collectibles", L"Collected", "Found collectibles"},
-        {L"Camera", L"AerialFollow", "Follow aerial attacks"},
         {L"Camera", L"EditorKey", "Editor key"},
         {L"Gear", L"ControllerNext", "Pad next gear"},
         {L"Gear", L"ControllerPrev", "Pad prev gear"},
