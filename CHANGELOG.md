@@ -66,6 +66,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   for 5.1 / 7.1 but says only two speakers or ears are there (headphones, headset, speaker setup), the game's sound
   engine now mixes stereo, so dialogue on the centre channel and surround sounds are heard. A device not at 48 kHz
   gets a little more output buffering against crackling. The device and its format are noted in `DS2Fix.log`.
+- **Green screen in cutscenes** (#64): at some Windows output formats (e.g. 384 kHz) a cutscene video's own sound
+  never starts and the video stays on a green screen with only the subtitles. A video that hasn't moved for 2.5 s
+  now plays without its sound instead (logged). 48 kHz in Windows keeps the sound.
 
 ### Changes
 - **Pause menu with Photo mode** (eight rows): the frame behind the rows no longer shows a band of its title art
