@@ -6,6 +6,48 @@
 
 using namespace sacrificelogic;
 
+TEST_CASE("sacrifice: the panel note goes into the free right column") {
+    NoteRow rows[6];
+    for (int i = 0; i < 6; ++i) {
+        rows[i].ok = true;
+        rows[i].x = i < 3 ? 523 : 780;
+        rows[i].y = 545 + 24 * (i % 3);
+        rows[i].w = 240;
+        rows[i].h = 23;
+    }
+    // three rows (the screenshot: Damage, Critical Damage, Special Ability): beside row 1, right column width
+    for (int i = 0; i < 3; ++i) rows[i].visible = true;
+    NoteSpot s = PlaceNote(rows, 1038, 6, 2, 545, 522);
+    CHECK(s.beside);
+    CHECK(s.x == 780);
+    CHECK(s.y == 545);
+    CHECK(s.w == 240);
+    // five rows: under row 5 in the right column
+    rows[3].visible = rows[4].visible = true;
+    s = PlaceNote(rows, 1038, 6, 2, 545, 522);
+    CHECK(s.beside);
+    CHECK(s.y == doctest::Approx(545 + 24 + 23 + 2));
+    // six rows: under all of them, both columns, inside the panel's right edge
+    rows[5].visible = true;
+    s = PlaceNote(rows, 1038, 6, 2, 545, 522);
+    CHECK_FALSE(s.beside);
+    CHECK(s.x == 523);
+    CHECK(s.y == doctest::Approx(545 + 48 + 23 + 2));
+    CHECK(s.w == doctest::Approx(1020 - 523));
+    // the column is cut at the panel's right edge
+    for (auto& r : rows) r.visible = false;
+    rows[0].visible = true;
+    rows[3].w = 400;
+    s = PlaceNote(rows, 1038, 6, 2, 545, 522);
+    CHECK(s.w == doctest::Approx(1032 - 780));
+    // positions unreadable: the fallback spot under the rows
+    NoteRow none[6];
+    s = PlaceNote(none, 1038, 6, 2, 545, 522);
+    CHECK_FALSE(s.beside);
+    CHECK(s.x == 522);
+    CHECK(s.y == 547);
+}
+
 TEST_CASE("sacrifice: ability names and script abilities") {
     CHECK(AbilityName("$Item.Attributes.Legendary.LichLightning") == "LichLightning");
     CHECK(AbilityName("MidasTouch") == "MidasTouch");

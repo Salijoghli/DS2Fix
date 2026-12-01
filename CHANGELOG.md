@@ -111,6 +111,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Item panels**: the special ability explanation under the property rows is readable again (it showed as a few
   rows of small boxes with the rest of the text missing, e.g. on GnoMAD Scythes), in the inventory, shops and the
   other item screens, in the rows' font with its colours.
+- **Sacrifice panel**: the carry-over chance line ("10% chance that Bheithir's Fire carries over") sits in the free
+  column beside the item's rows, wrapped inside the panel, instead of running onto its bottom edge.
 - **Skill descriptions scroll**: a long skill description (e.g. Frenzy) scrolls with the mouse wheel over it, by
   dragging its scroll bar, with Page Up / Page Down and with the right stick; so do the Character page's.
 - **Key combos**: a modifier with its own action always waits (tap or 50 ms hold fires it); the Wait / Instant and hold-time settings are gone.

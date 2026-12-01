@@ -120,6 +120,56 @@ inline std::string NoteText(bool enabled, bool hasAbility, bool transferable, bo
     return std::to_string(ClampChance(chancePct)) + "% chance that " + ability + " carries over";
 }
 
+// Where the panel note goes. The candidate's rows are two columns of three (rows 1-3 left, 4-6 right; the movie fills
+// them in order). Under the rows the panel's dark area ends right below row 3 (user screenshot: the note under three
+// rows sat on the frame's lower edge), so the note goes into the free right column: beside row 1 when no right row
+// is shown, else under the lowest shown right row, as wide as that column. Only with all six rows shown does it go
+// under them, across both columns (the caller shrinks the font if it runs past the panel). x / y / w of the field.
+struct NoteRow {
+    double x = 0, y = 0, w = 0, h = 0;
+    bool ok = false;       // position readable
+    bool visible = false;  // shown
+};
+struct NoteSpot {
+    double x = 0, y = 0, w = 0;
+    bool beside = false;  // in the right column
+};
+inline NoteSpot PlaceNote(const NoteRow (&rows)[6], double panelRight, double margin, double gap, double fallbackY,
+                          double fallbackX) {
+    NoteSpot s;
+    double left = 1e9, right = -1e9, bottom = 0, rightBottom = 0;
+    int rightShown = 0;
+    for (int i = 0; i < 6; ++i) {
+        const NoteRow& r = rows[i];
+        if (!r.ok) continue;
+        left = left < r.x ? left : r.x;
+        right = right > r.x + r.w ? right : r.x + r.w;
+        if (!r.visible) continue;
+        bottom = bottom > r.y + r.h ? bottom : r.y + r.h;
+        if (i >= 3) {
+            ++rightShown;
+            rightBottom = rightBottom > r.y + r.h ? rightBottom : r.y + r.h;
+        }
+    }
+    double maxR = panelRight - margin;
+    if (rightShown < 3 && rows[3].ok && rows[0].ok && rows[3].x > rows[0].x) {
+        s.beside = true;
+        s.x = rows[3].x;
+        s.y = rightShown == 0 ? rows[0].y : rightBottom + gap;
+        double colR = rows[3].x + rows[3].w;
+        s.w = (colR < maxR ? colR : maxR) - s.x;
+        return s;
+    }
+    if (left > right) {
+        left = fallbackX;
+        right = maxR;
+    }
+    s.x = left;
+    s.y = (bottom > 0 ? bottom : fallbackY) + gap;
+    s.w = (right < maxR ? right : maxR) - left;
+    return s;
+}
+
 inline std::string CarriedText(const std::string& ability) { return ability + " carried over to your possessed weapon!"; }
 
 // Possessed weapon level count through drop and pickup (vanilla exploit). The weapon's PossessedItemComponent keeps

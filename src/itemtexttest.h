@@ -17,6 +17,8 @@
 //      DS2Fix's description scrolling (menuscroll Page Down path), the last line must be visible and the scroll bar at
 //      the end (SHOT), then the scroll bar drag path to the top and to the end again.
 //   4. "ItemTextTest: RESULT PASS|FAIL|SKIP <counts and failures>". Esc closes the menu afterwards.
+// Not covered (manual check): the possessed weapon sacrifice panel (needs a possessed weapon and its feed screen;
+// the carry-over note must sit beside the rows, wrapped, inside the panel; log "Sacrifice: panel note at ...").
 // Options in the flag file (one per line or ';'-separated): delay=<s> (0-600), shots=<n> per tab (default 2),
 // hold=<s> per SHOT (default 1.5), skills=0 (skip part 3).
 #include <string>
