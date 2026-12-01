@@ -55,6 +55,16 @@
 //      fired right before the finish runs, through the game's own fireOutput, so the script runs in the game's order
 //      (arrival chain, then the finish's "ambient"). A walk scene whose walk module wasn't found isn't skipped.
 // Each skip is logged ("CutsceneSkip: skipped <scene> ...") with what the module was told.
+//
+// Rides: the griffon flight to the Lostlight (Z3_AO_03, after Cutscene 15.1; the only ride in worlds.bin) is no scene:
+// the level script spawns a Bird actor (griffon/griffon_ao, native class Bird, PathToFollowNames =
+// Z3_AO_03_Griffin_FlightPath_01, 86,235 units), which grabs Death and flies its BirdFlight move state along that
+// path (HUD on, player steers a little). Its end is a trigger region on the path (Z3_AO_03_Dismount_Trg_01 at ~78,700):
+// the dismount cinematic, onDismountEvent, minimap, Dust, fast travel, spawn point, save. Space / Esc (while the ride
+// is skippable, ridelist.h) move the flight forward along its own path to skipTo (~69,700: 2,000 units before the
+// first trigger the rest of the path runs into, the Z3_LD region name), so every trigger is still flown through and
+// the script ends the ride as usual; the jump only cuts the open-sky stretch. Logged "CutsceneSkip: ride <path>
+// skipped ...". Not confirmed in game yet: on only with the probe's flag file (ridetest.h).
 
 #include "fixes/cutsceneskip.h"
 
@@ -62,6 +72,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <string>
 
 #include <safetyhook.hpp>
 
@@ -689,6 +700,96 @@ void OnModuleDone(safetyhook::Context& ctx) {
     Notify({Event::ModuleDone, name, "", 0, 0, 0, 0, 0, true, skipped});
 }
 
+// ---- rides (a Bird flying the player along a path; kBirdFlightUpdate)
+
+constexpr int kFlightBird = 0x18;    // the Bird actor
+constexpr int kFlightCurve = 0xD8;   // BezierCurve being flown
+constexpr int kFlightLength = 0xE0;  // its length
+constexpr int kFlightDist = 0xE4;    // distance flown along it
+constexpr int kBirdRiderSlot = 0x338;
+using GetRider_t = void*(__fastcall*)(void*);
+
+SafetyHookInline g_flightHook;
+std::atomic<bool> g_rideSkip{false};  // until confirmed in game: on with the probe (DS2Fix_ridetest) only
+bool g_rideRequest = false;
+Ride g_ride;  // game thread
+const ridelist::Ride* g_rideDef = nullptr;
+void* g_rideState = nullptr;
+
+bool ReadFlight(uint8_t* st, float& length, float& dist, bool& rider) {
+    __try {
+        if (!*reinterpret_cast<void**>(st + kFlightCurve)) return false;
+        length = *reinterpret_cast<float*>(st + kFlightLength);
+        dist = *reinterpret_cast<float*>(st + kFlightDist);
+        void* bird = *reinterpret_cast<void**>(st + kFlightBird);
+        rider = bird && reinterpret_cast<GetRider_t>((*reinterpret_cast<void***>(bird))[kBirdRiderSlot / 8])(bird);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool WriteDist(uint8_t* st, float dist) {
+    __try {
+        *reinterpret_cast<float*>(st + kFlightDist) = dist;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void __fastcall FlightDetour(uint8_t* st, float dt) {
+    float length = 0, dist = 0;
+    bool rider = false;
+    const ridelist::Ride* r = ReadFlight(st, length, dist, rider) ? cutscenelogic::FindRide(length) : nullptr;
+    if (r) {
+        if (st != g_rideState || r != g_rideDef) {
+            g_rideState = st;
+            g_rideDef = r;
+            ++g_ride.serial;
+            g_ride.skipped = false;
+            g_pressedVk = 0;
+            g_rideRequest = false;
+            logger::Info("CutsceneSkip: ride {} started ({:.0f} units, at {:.0f}); {}", r->path, length, dist,
+                         g_rideSkip ? "Space / Esc jumps it to " + std::to_string(static_cast<int>(r->skipTo)) +
+                                          ", before " + r->trigger
+                                    : std::string("skip off (test flag DS2Fix_ridetest only)"));
+        }
+        g_ride.name = r->path;
+        g_ride.dist = dist;
+        g_ride.length = length;
+        g_ride.skipTo = r->skipTo;
+        g_ride.rider = rider;
+        g_ride.seen = timing::Seconds();
+        const char* reason = nullptr;
+        if (g_rideSkip && cutscenelogic::RideSkippable(*r, dist, rider)) {
+            // Space / Esc are the skip's while the ride can be skipped (OnKey keeps them from the game).
+            g_sceneUntilMs = static_cast<int64_t>(timing::Ms()) + 250;
+            if (int vk = g_pressedVk.exchange(0)) reason = vk == VK_ESCAPE ? "Esc" : "key";
+            if (g_rideRequest) reason = "test";
+        }
+        g_rideRequest = false;
+        if (reason) {
+            // Forward along its own path: every trigger from skipTo on (region name, the script's dismount trigger)
+            // is still flown through, so the level script ends the ride as usual.
+            if (!WriteDist(st, r->skipTo)) reason = nullptr;
+        }
+        if (reason) {
+            g_sceneUntilMs = 0;
+            for (int vk = 8; vk < 256; ++vk) g_heldAtSkip[vk] = !IsMouseVk(vk) && input::PhysicalKeyDown(vk);
+            g_skipAt = timing::Seconds();
+            g_quietWait = true;
+            g_quietUntilMs = INT64_MAX;
+            g_ride.skipped = true;
+            g_ride.skippedFrom = dist;
+            logger::Info("CutsceneSkip: ride {} skipped ({}) at {:.0f} of {:.0f}: jumped to {:.0f}, just before {}; the "
+                         "rest (its dismount trigger) is flown as usual",
+                         r->path, reason, dist, length, r->skipTo, r->trigger);
+        }
+    }
+    g_flightHook.call(st, dt);
+}
+
 void LoadSettings() {
     g_enabled = true;  // always on (user, 2026-12-01); Space or Esc skips
     g_key = VK_SPACE;
@@ -716,6 +817,16 @@ Current Now() {
 }
 
 void RequestSkip() { g_skipRequest = true; }
+
+Ride RideNow() {
+    Ride r = g_ride;
+    r.active = g_rideDef && timing::Seconds() - g_ride.seen < 0.5;
+    return r;
+}
+
+void RequestRideSkip() { g_rideRequest = true; }
+
+void EnableRideSkip(bool on) { g_rideSkip = on; }
 
 void SetListener(void (*fn)(const Event&)) { g_listener = fn; }
 
@@ -766,6 +877,10 @@ void Install() {
         g_updateHook = {};
         g_stopHook = {};
         return;
+    }
+    if (uintptr_t fly = memory::Resolve(patches::kBirdFlightUpdate)) {
+        g_flightHook = safetyhook::create_inline(reinterpret_cast<void*>(fly), reinterpret_cast<void*>(&FlightDetour));
+        if (!g_flightHook) logger::Info("CutsceneSkip: failed to hook the ride update {:#x} (no ride skip)", fly);
     }
     logger::Info("CutsceneSkip: installed ({}, key {:#x}{})", g_enabled ? "on" : "off", g_key.load(),
                  prompt ? ", game's skip prompt" : ", no skip prompt (hook missing)");

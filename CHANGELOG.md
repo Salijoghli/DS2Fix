@@ -35,6 +35,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Right click leaves a conversation**: in NPC dialogue (the topic choice), the right mouse button goes back
   like the game's Back (E). Right click elsewhere is unchanged.
 - **No gun overheat** cheat: the guns you pick up never overheat (`[Cheats] NoOverheat`, off).
+- **Skip the griffon flight** to the Lostlight (test build only until confirmed in game, flag file
+  `DS2Fix_ridetest`): Space or Esc jumps the ride ahead along its path to shortly before its end; the landing and
+  everything the level does there still happen as usual.
 
 ### Bug fixes (game bugs, always on)
 - **Climbing at high frame rates**: Death no longer locks up on climbable walls above 60 FPS (vine walls in the

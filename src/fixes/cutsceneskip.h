@@ -29,6 +29,23 @@ struct Event {
     bool reachedEnd;     // Skipped: the director reached its end
     bool skipped;        // ModuleDone: what the module was told (false = a normal finish, output onCinematicComplete)
 };
+// The ride (a Bird flying the player along a path, ridelist.h) seen last.
+struct Ride {
+    bool active = false;    // its flight updated in the last 0.5 s
+    const char* name = "";  // its path
+    float dist = 0, length = 0, skipTo = 0;
+    bool rider = false;     // the player is on board
+    bool skipped = false;   // skipped (jumped to skipTo)
+    float skippedFrom = 0;
+    double seen = 0;
+    unsigned serial = 0;    // counts up with every new ride
+};
+Ride RideNow();
+// Jumps the current ride at its next update, as Space / Esc do (when skippable).
+void RequestRideSkip();
+// The ride skip is off until confirmed in game; the probe (rideprobe, DS2Fix_ridetest) switches it on.
+void EnableRideSkip(bool on);
+
 // One listener (the test probe); called on the game thread right when it happens.
 void SetListener(void (*fn)(const Event&));
 }  // namespace fixes::cutsceneskip
