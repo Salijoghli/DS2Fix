@@ -24,6 +24,12 @@
 // abilities are read before it runs; when it reports success (the items are consumed, now or after the level-up
 // choice), each ability is rolled.
 //
+// Level count through drop and pickup (vanilla exploit, always on): EquippableItem::onPickup (patches::kPossessedPickup)
+// sets the possessed component's level back to the item level and the cap to item level + 5, so a maxed weapon that
+// is dropped and picked up again levels 5 more times (stats gained stay). The hook reads the component before the
+// pickup and puts the gained levels back after it (sacrificelogic PickupLevel). Weapons over-levelled this way before
+// keep their stats; their component only allows the levels it shows.
+//
 // UI: the sacrifice panel of the inventory movie (CharacterMenu_Inventory, _root.m_PossessedFeedInterface: the
 // candidate's rows m_ItemStat1..6, background x 488..1038, y 202..652 from the SWF) gets one line of text under the
 // rows: the chance, or why the ability can't carry over (possessed weapon full / already has it / script ability).
@@ -96,6 +102,9 @@ void* g_attrVtbl = nullptr;
 SafetyHookInline g_feedHook;
 SafetyHookInline g_detailsHook;
 SafetyHookInline g_canFeedHook;
+SafetyHookInline g_pickupHook;
+uintptr_t g_pickupFn = 0;
+using Pickup_t = void(__fastcall*)(void*);
 uintptr_t g_canFeedFn = 0;
 
 bool g_enabled = true;
@@ -268,6 +277,63 @@ int ReadIntRaw(void* p, int off) {
         return p ? At<int>(p, off) : -1;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
+    }
+}
+
+// ---- Possessed level (component +0x18 XP, +0x1C level, +0x20 cap) ----------------------------------------------------
+constexpr int kCompXp = 0x18, kCompLevel = 0x1C, kCompCap = 0x20;
+
+void* ComponentRaw(void* item) {
+    __try {
+        return item && g_getComponent ? g_getComponent(item) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+bool ReadLevelRaw(void* comp, int& level, int& cap, int& xp) {
+    __try {
+        if (!comp) return false;
+        level = At<int>(comp, kCompLevel);
+        cap = At<int>(comp, kCompCap);
+        xp = At<int>(comp, kCompXp);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool WriteLevelRaw(void* comp, int level, int cap) {
+    __try {
+        if (!comp) return false;
+        At<int>(comp, kCompLevel) = level;
+        At<int>(comp, kCompCap) = cap;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+int g_pickupLogs = 0;
+
+void __fastcall PickupDetour(void* item) {
+    void* comp = ComponentRaw(item);
+    int level = 0, cap = 0, xp = 0;
+    bool had = ReadLevelRaw(comp, level, cap, xp);
+    g_pickupHook.call<void>(item);
+    if (!had || ComponentRaw(item) != comp) return;
+    int newLevel = 0, newCap = 0, newXp = 0;
+    if (!ReadLevelRaw(comp, newLevel, newCap, newXp)) return;
+    int want = sl::PickupLevel(level, cap, newLevel, newCap);
+    bool fixed = want != newLevel && WriteLevelRaw(comp, want, newCap);
+    if ((fixed || newLevel != level || newCap != cap) && g_pickupLogs < 50) {
+        ++g_pickupLogs;
+        logger::Info("Possessed: {} picked up: level {} of cap {} before, the game set {} of {}{}", ClassName(item), level,
+                     cap, newLevel, newCap,
+                     fixed ? " -> kept the " + std::to_string(sl::GainedLevels(level, cap)) + " gained level(s): " +
+                                 std::to_string(want) + " of " + std::to_string(newCap) +
+                                 (want >= newCap ? " (maxed)" : "")
+                           : std::string(" (no levels gained to keep)"));
     }
 }
 
@@ -726,8 +792,37 @@ void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin) {
 
 bool RemoveCopiedAbility(void* possessed, void* copy) { return Ready() && possessed && copy && RemoveRaw(possessed, copy); }
 
+bool PickupHooked() { return static_cast<bool>(g_pickupHook); }
+
+bool PossessedLevel(void* item, int& level, int& cap, int& xp) { return ReadLevelRaw(ComponentRaw(item), level, cap, xp); }
+
+bool SetPossessedLevel(void* item, int level, int cap) { return WriteLevelRaw(ComponentRaw(item), level, cap); }
+
+bool SimulatePickup(void* item, bool vanilla) {
+    if (!g_pickupHook || !item) return false;
+    Pickup_t fn = vanilla ? g_pickupHook.original<Pickup_t>() : reinterpret_cast<Pickup_t>(g_pickupFn);  // or the hook
+    __try {
+        fn(item);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 void Install() {
     Reload();
+    // The pickup fix needs only its own function and the component getter in it, so it goes in first, whatever the
+    // carry-over lookups find.
+    if (uintptr_t pickup = g_pickupFn = memory::Resolve(patches::kPossessedPickup)) {
+        g_getComponent =
+            reinterpret_cast<ItemFn_t>(CallTarget(pickup + patches::kPossessedPickupComponentCall));
+        if (g_getComponent) {
+            g_pickupHook = safetyhook::create_inline(reinterpret_cast<void*>(pickup), reinterpret_cast<void*>(&PickupDetour));
+            logger::Info("Possessed: level count kept through drop and pickup ({})",
+                         g_pickupHook ? "on" : "NOT hooked");
+        }
+    }
+    if (!g_pickupHook) logger::Write("Possessed: pickup fix NOT applied (sacrifice.possessedPickup not found)");
     uintptr_t create = memory::Resolve(patches::kModifierCreate);
     uintptr_t levelUp = memory::Resolve(patches::kPossessedLevelUp);
     // Not kItemListEntry + kItemListEntryCStrCall: itemhelp has inline-hooked that builder by now, so its pattern no
@@ -742,7 +837,7 @@ void Install() {
         if (g_modCtor) g_modVtbl = reinterpret_cast<void*>(LeaRaxTarget(reinterpret_cast<uintptr_t>(g_modCtor) + 0x10));
     }
     if (levelUp) {
-        g_getComponent = reinterpret_cast<ItemFn_t>(CallTarget(levelUp + 0xE7));
+        if (!g_getComponent) g_getComponent = reinterpret_cast<ItemFn_t>(CallTarget(levelUp + 0xE7));
         g_refresh = reinterpret_cast<ItemFn_t>(CallTarget(levelUp + 0x3DC));
     }
     g_cstr = reinterpret_cast<CStr_t>(CallTarget(cstrCall));
