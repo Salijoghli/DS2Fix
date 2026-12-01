@@ -36,4 +36,8 @@ std::string ArmedList();
 void SetTestOverride(int enabled, int keep);
 // Waits until queued backups are written (false on timeout).
 bool WaitIdle(unsigned ms);
+// diagtest's exit check: hooks the Steam Cloud write as dev mode does, without turning the guard on (the hook then
+// passes every write through), so the run closes with a hook in a module the game unloads before DS2Fix's teardown.
+// Game thread. True if the hook is in place.
+bool HookSteamWriteForTest();
 }  // namespace fixes::savebackup
