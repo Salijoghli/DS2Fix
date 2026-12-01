@@ -62,6 +62,10 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   milliseconds per check of an empty slot). A controller plugged in is noticed right away or within 2 s; connected
   controllers are read as before. `DS2Fix.log` notes which slots have a controller at start and when one connects
   or disconnects.
+- **Sound on headphones or two speakers behind a 5.1 / 7.1 device** (#63): when Windows mixes the playback device
+  for 5.1 / 7.1 but says only two speakers or ears are there (headphones, headset, speaker setup), the game's sound
+  engine now mixes stereo, so dialogue on the centre channel and surround sounds are heard. A device not at 48 kHz
+  gets a little more output buffering against crackling. The device and its format are noted in `DS2Fix.log`.
 
 ### Changes
 - **Pause menu with Photo mode** (eight rows): the frame behind the rows no longer shows a band of its title art

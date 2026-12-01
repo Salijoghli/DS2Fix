@@ -1389,6 +1389,26 @@ inline constexpr PatchSpec kSoundPlayId{
 // `mov rax,[rip+X]` at +0xD holds the sound manager. Its four sound categories have a flags word each at
 // +0xE4C + i*0x10 (bit 1 = paused; vtable +0xE0 = pause(bool) sets / clears it in all four).
 inline constexpr int kFocusSuspendSoundMgrCall = 0x54, kSoundMgrGetterLoad = 0x0D, kSoundMgrCategoryFlags = 0xE4C;
+// Wwise output setup (#63). AK::SoundEngine::Init (0x140DA58D0, exported) copies the game's AkInitSettings into its
+// global (`movaps [rip+X],xmm0` at +0x6D, 0x141ECA8F0) and AkPlatformInitSettings into another (0x140DB2220, `movaps
+// [rip+X],xmm3` at +0x14, 0x141ECA990), then starts the engine (0x140DA6B50), whose first call is the exe's import of
+// QueryPerformanceFrequency (return address +0x1D below). Only after that does it open the output: 0x140DDB837 passes
+// AkInitSettings.settingsMainOutput (+0x38: +4 = AkChannelConfig, 0 = the device's) to the XAudio2 sink (0x140E1C760:
+// no channel mask asked -> IXAudio2::GetDeviceDetails, 7+ channels = 7.1, 4+ = 5.1, else stereo; the mastering voice
+// at 48000 Hz with the device's channel count), and the sink reads AkPlatformInitSettings.uNumRefillsInVoice (+0x34,
+// u16, default 4). The game leaves both at Wwise's defaults. DS2Fix hooks that import (a return-address check) and
+// writes the two globals there, on the game's thread, before the output exists.
+inline constexpr PatchSpec kAkInitSettingsCopy{
+    "audio.akInitSettingsCopy",
+    "48 85 FF 75 0E 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? EB 36 0F 10 07 0F 29 05 ?? ?? ?? ??", 0x16, 0xDA593D, 0};
+inline constexpr PatchSpec kAkPlatformSettingsCopy{
+    "audio.akPlatformSettingsCopy",
+    "48 85 C9 75 0C 48 8D 0D ?? ?? ?? ?? E9 ?? ?? ?? ?? 0F 10 19 0F 29 1D ?? ?? ?? ??", 0x14, 0xDB2234, 0};
+inline constexpr PatchSpec kAkEngineStartTimer{
+    "audio.akEngineStartTimer",
+    "48 89 5C 24 18 56 48 83 EC 20 48 8B F1 48 8D 4C 24 30 BB 01 00 00 00 FF 15 ?? ?? ?? ?? 48 B8 CF F7 53 E3 A5 9B C4 20",
+    0x1D, 0xDA6B6D, 0};
+inline constexpr int kAkMainOutputChannelConfig = 0x3C, kAkPlatformRefills = 0x34;
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
@@ -1418,5 +1438,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr,
                                  kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor,
-                                 kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId};
+                                 kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId,
+                                 kAkInitSettingsCopy, kAkPlatformSettingsCopy, kAkEngineStartTimer};
 }  // namespace patches
