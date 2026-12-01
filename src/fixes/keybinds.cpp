@@ -69,6 +69,10 @@
 // through only while the question was still open made it open the question again instead. Esc / pad B cancel. Keys
 // act on release, after the page has swallowed their press.
 //
+// Saving: the game writes controls.dcon only in its input owner's shutdown (0x140268554 calls the map's save,
+// vtable +0x150, 0x14016C99C), which runs only when the game is left through its menu, so changes were lost on
+// Alt+F4, a crash or closing the window. DS2Fix calls the same save on the game tick after each remap and reset.
+//
 // Modifier combos (Shift+1, ...) live in keycombos.cpp; this file shows their names in the rows and the prompt.
 //
 // Input map layout (from FindConflict / SetBinding): +0x88 std::map<int command, Action*>. Action +0x10/+0x18:
@@ -120,6 +124,8 @@ SafetyHookInline g_moveListHook;
 FindConflict_t g_findConflict = nullptr;  // original
 SetBinding_t g_setBinding = nullptr;
 void** g_inputOwner = nullptr;
+uintptr_t g_saveFn = 0;              // the input map's save (writes controls.dcon), 0 if not found
+std::atomic<bool> g_saveDue{false};  // a remap or a reset happened: save on the next game tick
 
 template <class T>
 T At(const void* p, int off) {
@@ -133,6 +139,21 @@ const void* InputMap() {
         return owner ? At<const void*>(owner, kOwnerInputMap) : nullptr;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return nullptr;
+    }
+}
+
+// Writes controls.dcon now, as the game's shutdown does (only when the map's +0x2D, set by its load, is set).
+// The game saves the bindings only when it is left through its menu; quitting any other way lost every change.
+bool SaveBindings() {
+    __try {
+        void* map = const_cast<void*>(InputMap());
+        if (!map || !g_saveFn || !At<uint8_t>(map, 0x2D)) return false;
+        auto vt = At<uintptr_t*>(map, 0);
+        if (!vt || vt[0x150 / 8] != g_saveFn) return false;
+        reinterpret_cast<void(__fastcall*)(void*)>(g_saveFn)(map);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
     }
 }
 
@@ -659,6 +680,7 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* args, unsigned n) 
         gfx::GetNumber(root, "_root.m_PageMC.m_List.scrollPosition", scroll);
         // The movie fills in "already mapped to: <action>", or closes the prompt and reloads the list.
         gfx::ForwardInvoke(root, path, args, n);
+        if (!hint) g_saveDue = true;  // the game has bound the key (or the prompt was cancelled)
         if (hint) {
             std::string html;
             gfx::GetString(root, (std::string(kErrorField) + ".htmlText").c_str(), html);
@@ -961,17 +983,24 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
     // Confirmed: the game resets. Every call within the window goes through: the movie makes a second
     // resetKeyBindings call a frame after the first (log: "confirmed", then the question again 16 ms later), and
     // resetting twice is harmless.
-    if (timing::Seconds() < g_resetPassUntil) return false;
+    if (timing::Seconds() < g_resetPassUntil) {
+        g_saveDue = true;  // the game resets right after this call; saved on the next tick
+        return false;
+    }
     if (g_reset.root == root) {  // Reset Keys clicked again while asking: that's a yes, this very call resets
         CloseResetQuestion(true, false);
         g_resetPassUntil = timing::Seconds() + 1.0;
+        g_saveDue = true;
         return false;
     }
     OpenResetQuestion(root);
     return true;  // dropped: nothing reset yet (the movie still reloads the list, unchanged)
 }
 
-void OnTick() { g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed); }
+void OnTick() {
+    g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
+    if (g_saveDue.exchange(false) && SaveBindings()) logger::Info("KeyBinds: key bindings saved (controls.dcon)");
+}
 
 // A UI control draws its movie (every frame). ActionScript may only be touched on the game thread.
 void OnDraw(void* root) {
@@ -1064,6 +1093,7 @@ void Install() {
     // FindConflict+0x32: mov rcx, [rip+X], X = the object holding the input map.
     g_inputOwner = reinterpret_cast<void**>(memory::RelTarget(at + 0x32, 3, 7));
     g_setBinding = reinterpret_cast<SetBinding_t>(set);
+    g_saveFn = memory::Resolve(patches::kKeyBindingsSave);
     g_hook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&FindConflictDetour));
     if (!g_hook) {
         logger::Info("KeyBinds: failed to hook {:#x}", at);
@@ -1079,8 +1109,8 @@ void Install() {
     if (gfx::InstallExternal()) gfx::AddExternalFilter(OnExternal);
     framelimiter::AddTickListener(OnTick);
     hud::AddDrawListener(OnDraw);
-    logger::Info("KeyBinds: hooked at {:#x}, pressing a taken key twice swaps the two actions' keys; skill icons {}", at,
-                 std::string(g_moveListHook ? "on" : "NOT applied"));
+    logger::Info("KeyBinds: hooked at {:#x}, pressing a taken key twice swaps the two actions' keys; skill icons {}; save on change {}",
+                 at, std::string(g_moveListHook ? "on" : "NOT applied"), std::string(g_saveFn ? "on" : "NOT applied"));
     keycombos::Install(&InputMap);
 }
 }  // namespace fixes::keybinds
