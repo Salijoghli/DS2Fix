@@ -46,6 +46,9 @@
 //     after the items it equips itself have loaded (removeVisual + addVisual); DS2Fix does the same after each re-load
 //     it finished, for every live doll that shows Death's visual (the dolls are tracked by hooks on their setup and
 //     destructor).
+//   - Photo mode's "hide Death" (SetDeathHidden) uses the same parts: each mesh sub-visual of Death's visual and of
+//     his equipped weapons' visuals is taken out of its scene with Scene::remove (the call inside removeVisual) and
+//     later put back into that scene with Scene::add (the call inside addVisual).
 //   The Names for the override visuals are made with the game's Name constructor (registers the string with the
 //   game's name table) and kept for the session; their hashes are checked against gearlist::NameHash.
 //
@@ -58,6 +61,7 @@
 #include "fixes/appearance.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -597,6 +601,98 @@ void RefreshPreview(void* item, int slot) {
                  al::kSlots[slot].label, ok ? "updated" : "update FAILED (exception)", in, parts, before);
 }
 
+// ---- photo mode: Death's mesh parts out of their scene (game thread)
+using SceneAdd_t = void(__fastcall*)(void* scene, void* renderObject, bool);
+using SceneRemove_t = void(__fastcall*)(void* scene, void* renderObject);
+SceneAdd_t g_sceneAdd = nullptr;
+SceneRemove_t g_sceneRemove = nullptr;
+struct OutPart {
+    void* sub = nullptr;    // the mesh sub-visual (a reference held while it is out)
+    void* scene = nullptr;  // the scene it was taken out of
+    int kind = 0;           // 0 Death, 1 an equipped weapon, 2 the pickup gun in his hands
+};
+constexpr int kMaxOut = 128;
+OutPart g_out[kMaxOut];      // out of their scene now
+int g_outCount = 0;
+OutPart g_back[kMaxOut];     // put back by the last restore (no references held; read under SEH)
+int g_backCount = 0;
+std::atomic<int> g_outBody{0}, g_outWeapons{0}, g_outGun{0}, g_lastBack{0}, g_lastGone{0};
+std::atomic<unsigned> g_retaken{0};
+
+void* RenderObject(void* sub) { return static_cast<char*>(sub) + kSubRenderObject; }
+
+// Takes one mesh sub-visual out of the scene it is in (already out / in no scene: nothing). SEH by the caller.
+bool TakeOut(void* sub, int kind) {
+    for (int i = 0; i < g_outCount; ++i) {
+        if (g_out[i].sub != sub) continue;
+        if (void* s = At<void*>(RenderObject(sub), kRenderScene)) {  // the game put it back: out again
+            g_sceneRemove(s, RenderObject(sub));
+            g_retaken.fetch_add(1);
+        }
+        return false;
+    }
+    void* scene = At<void*>(RenderObject(sub), kRenderScene);
+    if (!scene || g_outCount >= kMaxOut) return false;
+    _InterlockedIncrement(reinterpret_cast<volatile long*>(static_cast<char*>(sub) + 8));
+    g_sceneRemove(scene, RenderObject(sub));
+    g_out[g_outCount++] = {sub, scene, kind};
+    return true;
+}
+
+// A visual's mesh parts: its mesh sub-visuals (what addVisual moves for Death's visual) or, for a weapon's visual
+// that is itself a mesh visual, that one.
+void TakeOutVisual(void* visual, int kind) {
+    __try {
+        if (kind && IsMeshVisual(visual)) {
+            TakeOut(visual, kind);
+            return;
+        }
+        int n = At<int>(visual, kVisualSubs + 8);
+        void** subs = n > 0 ? At<void**>(visual, kVisualSubs) : nullptr;
+        for (int i = 0; i < n && i < 256 && subs; ++i)
+            if (subs[i] && IsMeshVisual(subs[i])) TakeOut(subs[i], kind);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void PutBackAll() {
+    int back = 0, gone = 0;
+    for (int i = 0; i < g_outCount; ++i) {
+        OutPart& p = g_out[i];
+        __try {
+            // Our reference the last one: the game dropped the part meanwhile, it is not put back.
+            if (At<long>(p.sub, 8) <= 1) {
+                ++gone;
+            } else {
+                if (!At<void*>(RenderObject(p.sub), kRenderScene)) g_sceneAdd(p.scene, RenderObject(p.sub), true);
+                ++back;
+            }
+            Release(p.sub);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            ++gone;
+        }
+        g_back[i] = p;
+    }
+    g_backCount = g_outCount;
+    g_outCount = 0;
+    g_outBody = g_outWeapons = g_outGun = 0;
+    g_lastBack = back;
+    g_lastGone = gone;
+}
+
+// How many of `parts` are in the scene they belong to / in any scene (SEH reads).
+void CountScenes(const OutPart* parts, int n, int& inOwn, int& inAny) {
+    inOwn = inAny = 0;
+    for (int i = 0; i < n; ++i) {
+        __try {
+            void* s = At<void*>(RenderObject(parts[i].sub), kRenderScene);
+            inAny += s != nullptr;
+            inOwn += s == parts[i].scene;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
+}
+
 void __fastcall DollSetupDetour(void* doll, void* visual, void* desc) {
     g_dollSetupHook.call<void>(doll, visual, desc);
     for (void* d : g_dolls)
@@ -865,6 +961,58 @@ bool PreviewParts(int& parts, int& inPreview) {
     return doll && CountInScene(visual, At<void*>(doll, kDollScene), parts, inPreview);
 }
 
+// The pickup gun's visual (a WorldObject: its visual at the same place as an item's), nullptr if unreadable.
+void* GunVisual(void* gun) {
+    __try {
+        return gun ? At<void*>(gun, kItemVisual) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+bool SetDeathHidden(bool hidden, void* heldGun) {
+    if (!hidden) {
+        if (g_outCount) PutBackAll();
+        return true;
+    }
+    if (!g_ready || !g_sceneAdd || !g_sceneRemove) return false;
+    void* player = Player();
+    void* visual = ActorVisual(player);
+    if (!visual) return false;
+    TakeOutVisual(visual, 0);
+    // His weapons (in hand or on his back): their own visuals, attached to his node tree. Nothing else (the horse, Dust,
+    // effects) is touched.
+    ForEachArmor(player, [](void* item, void*, int slot) {
+        if (!al::IsWeaponSlot(slot) || !At<uint8_t>(item, kItemEquipped)) return;
+        if (void* wv = At<void*>(item, kItemVisual)) TakeOutVisual(wv, 1);
+    });
+    // A pickup gun in his hands (Salvation, the Earth guns): not an inventory item, its own world object on his BFG
+    // attach point.
+    if (void* gv = GunVisual(heldGun)) TakeOutVisual(gv, 2);
+    int counts[3] = {};
+    for (int i = 0; i < g_outCount; ++i) ++counts[std::clamp(g_out[i].kind, 0, 2)];
+    g_outBody = counts[0];
+    g_outWeapons = counts[1];
+    g_outGun = counts[2];
+    return true;
+}
+
+HideState GetHideState() {
+    HideState s;
+    s.available = g_ready && g_sceneAdd && g_sceneRemove;
+    s.bodyParts = g_outBody.load();
+    s.weaponParts = g_outWeapons.load();
+    s.gunParts = g_outGun.load();
+    int own = 0;
+    CountScenes(g_out, g_outCount, own, s.drawn);
+    s.retaken = g_retaken.load();
+    s.restored = g_lastBack.load();
+    s.gone = g_lastGone.load();
+    s.restoredParts = g_backCount;
+    CountScenes(g_back, g_backCount, s.backInOwnScene, own);
+    return s;
+}
+
 // The inventory preview hooks (optional: without them a look changed while the inventory is open shows in the world
 // but not on the inventory's Death until it is opened again).
 void InstallPreview() {
@@ -900,6 +1048,13 @@ void InstallPreview() {
     }
     g_viewAdd = reinterpret_cast<ViewVisual_t>(add);
     g_viewRemove = reinterpret_cast<ViewVisual_t>(remove);
+    g_sceneAdd = reinterpret_cast<SceneAdd_t>(call(add + patches::kAddVisualSceneAddCall));
+    g_sceneRemove = reinterpret_cast<SceneRemove_t>(call(remove + patches::kRemoveVisualSceneRemoveCall));
+    if (!g_sceneAdd || !g_sceneRemove) {
+        g_sceneAdd = nullptr;
+        g_sceneRemove = nullptr;
+        logger::Write("Appearance: scene add / remove calls not found; photo mode cannot hide Death");
+    }
 }
 
 void Install() {

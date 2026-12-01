@@ -4,6 +4,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -166,6 +167,11 @@ DWORD WINAPI Run(LPVOID) {
     int before = diag::GetWatchdogInfo().hangs;
     diag::TestStall(g_stall);
     bool fired = WaitFor([] { return diag::GetWatchdogInfo().hangs > 0; }, g_stall + 15);
+    // The watchdog counts the hang first and then logs the stack and writes the dump: give it up to 2 s for those.
+    WaitFor([] {
+        auto i = diag::GetWatchdogInfo();
+        return i.stackLogged && !i.dump.empty();
+    }, 2);
     auto info = diag::GetWatchdogInfo();
     Check(fired && info.hangs > before, "hang: the watchdog noticed the stalled frame loop");
     Check(info.stackLogged && LogHas("HANG: the game has not finished a frame"), "hang: HANG line with the main thread");
@@ -181,8 +187,17 @@ DWORD WINAPI Run(LPVOID) {
     // ---- health
     Check(WaitFor([] { return diag::GetWatchdogInfo().healthLines > 0; }, 75), "health: a Health line was written");
 
-    for (auto& l : logger::SummaryLines()) logger::Plain("DiagTest: {}", l);
-    logger::Info("DiagTest: RESULT {}", g_failed ? "FAIL" : "PASS");
+    // The probe's own fake freeze logs one "ERROR: HANG" per hang: not counted as errors of the run.
+    const char* kOwn = "ERROR: HANG: the game has not finished a frame";
+    auto counts = logger::GetCounts();
+    int own = std::max(0, diag::GetWatchdogInfo().hangs - before);
+    int errors = std::max(0, counts.errors - own);
+    logger::Plain("DiagTest: {} warning(s), {} error(s) this run (not counting the probe's own {} HANG error(s))",
+                  counts.warnings, errors, own);
+    for (auto& e : counts.firstErrors)
+        if (e.find(kOwn) == std::string::npos) logger::Plain("DiagTest:   error:   {}", e);
+    for (auto& w : counts.firstWarnings) logger::Plain("DiagTest:   warning: {}", w);
+    logger::Plain("DiagTest: RESULT {} ({} error(s) besides the probe's own HANG)", g_failed ? "FAIL" : "PASS", errors);
     return 0;
 }
 }  // namespace

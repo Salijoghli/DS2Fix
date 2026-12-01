@@ -4,6 +4,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -26,11 +27,19 @@ namespace pausetest {
 namespace {
 constexpr int kOpens = 5;
 constexpr int kDraws = 10;        // draws logged per opening, from the first one
-constexpr int kRows = 7;          // row clips looked at (the vanilla five and DS2Fix's two)
+constexpr int kRows = 8;          // row clips looked at (the vanilla five and DS2Fix's three)
 constexpr double kPress = 0.1;    // key held
 constexpr double kOpenWait = 5;   // for the list after Esc
 constexpr double kDrawWait = 3;   // for the 10 draws
 constexpr double kCloseAfter = 0.5, kCloseWait = 4, kGap = 1.5;
+// Rows DS2Fix leaves out per opening (menu::native::SetTestDrop): all of them, without Photo mode, without Restart
+// and Photo mode (8, 7 and 6 rows with the game's usual five).
+constexpr int kDrop[kOpens] = {0, 1, 2, 0, 0};
+constexpr double kStageH = 720, kRowH = 37.25, kFirstRowY = 256, kFrameBorder = 11;
+constexpr const char* kResume = "$UI.PauseMenu.Resume";
+constexpr const char* kQuit = "$UI.PauseMenu.Quit";
+constexpr const char* kOptions = "$UI.PauseMenu.Options";
+constexpr const char* kOurLabels[] = {"Mod Settings", "Restart from checkpoint", "Photo mode"};
 
 enum class Step { Wait, Open, Sample, Close, Gap, Done };
 
@@ -56,6 +65,8 @@ struct Sample {
 };
 void* g_root = nullptr;
 int g_listRows = 0;
+menu::native::PauseInfo g_info;  // the list as DS2Fix set it up for this opening
+double g_total = 0, g_scroll = 0, g_selected = -1;  // the CLIK list: row clips it uses, scroll position, selection
 double g_hiddenDraws = 0;
 std::vector<Sample> g_samples;
 
@@ -117,6 +128,82 @@ std::string Describe(const Sample& s) {
 
 bool Placeholder(const std::string& t) { return t.empty() || t == "textField" || t == "Empty"; }
 
+bool Ours(const std::string& t) {
+    for (const char* l : kOurLabels)
+        if (t == l) return true;
+    return false;
+}
+
+// Rows, labels, actions and layout of this opening's list (first draw `s0`); adds what is wrong.
+template <class Add>
+void CheckList(const Sample& s0, Add add) {
+    const auto& rows = g_info.rows;
+    const int n = static_cast<int>(rows.size());
+    const int drop = kDrop[g_open];
+    auto at = [&](const char* action) {
+        for (int i = 0; i < n; ++i)
+            if (rows[i].action == action) return i;
+        return -1;
+    };
+    const int restart = at("restart"), photo = at("photo"), mod = std::max(at("modsettings"), at("f2menu"));
+    // Count and which of ours are there.
+    if (n != g_listRows) add(std::format("{} rows set up but {} reported shown", n, g_listRows));
+    int expect = g_info.gameRows + 1 + (restart >= 0) + (photo >= 0);
+    if (n != expect) add(std::format("{} rows for {} game rows (expected {})", n, g_info.gameRows, expect));
+    if (g_info.gameRows == 5 && (n < 6 || n > 8)) add(std::format("{} rows with the game's five (expected 6..8)", n));
+    if (mod < 0) add("no Mod Settings row");
+    if (drop >= 1 && photo >= 0) add("Photo mode shown although left out");
+    if (drop >= 2 && restart >= 0) add("Restart shown although left out");
+    if (drop == 0 && g_info.gameRows > 2 && restart < 0) add("no Restart row");
+    // Order: Resume first, then Restart, Photo mode; Mod Settings right before Quit, Quit last.
+    if (n > 0 && rows[0].label != kResume) add(std::format("row 1 is '{}', not Resume", rows[0].label));
+    if (restart >= 0 && restart != 1) add(std::format("Restart is row {}, not 2", restart + 1));
+    if (photo >= 0 && photo != (restart >= 0 ? restart + 1 : 1)) add(std::format("Photo mode is row {}", photo + 1));
+    if (n > 0 && rows[n - 1].label != kQuit) add(std::format("last row is '{}', not Quit", rows[n - 1].label));
+    if (mod >= 0 && mod != n - 2) add(std::format("Mod Settings is row {} of {}", mod + 1, n));
+    // Actions: each row runs its own.
+    std::vector<int> seen(g_info.gameRows, 0);
+    for (int i = 0; i < n; ++i) {
+        const auto& r = rows[i];
+        bool ok = true;
+        if (r.action == "game") {
+            ok = r.game >= 0 && r.game < g_info.gameRows && r.gameText == r.label;
+            if (ok) ++seen[r.game];
+        } else if (r.action == "restart") ok = r.gameText == kQuit;
+        else if (r.action == "photo") ok = r.gameText == kResume;
+        else if (r.action == "modsettings") ok = r.gameText == kOptions;
+        else if (r.action == "f2menu") ok = r.game < 0;
+        else ok = false;
+        if (!ok)
+            add(std::format("row {} '{}' runs {} with the game's row {} '{}'", i + 1, r.label, r.action, r.game,
+                            r.gameText));
+    }
+    for (int j = 0; j < g_info.gameRows; ++j)
+        if (seen[j] != 1) add(std::format("the game's row {} is chosen by {} rows", j, seen[j]));
+    // Layout at the first draw: every row inside the frame, the frame inside the stage, no scrolling.
+    if (g_info.frameBottom <= 0 || g_info.frameBottom > kStageH)
+        add(std::format("frame bottom at y {:.1f} (stage {:.0f})", g_info.frameBottom, kStageH));
+    for (int i = 0; i < n && i < kRows; ++i) {
+        const Row& r = s0.rows[i];
+        if (!r.exists) continue;  // reported by Verdict
+        double want = kFirstRowY + g_info.rowStep * i;
+        if (std::fabs(r.y - want) > 0.05) add(std::format("row {} at y {:.2f}, not {:.2f}", i + 1, r.y, want));
+        if (r.y + kRowH > g_info.frameBottom - kFrameBorder + 0.01)
+            add(std::format("row {} ends at y {:.2f}, below the frame's inside ({:.1f})", i + 1, r.y + kRowH,
+                            g_info.frameBottom - kFrameBorder));
+        bool ours = Ours(rows[i].label);
+        if (ours && r.text != rows[i].label) add(std::format("row {} shows '{}', not '{}'", i + 1, r.text, rows[i].label));
+        if (!ours && Ours(r.text)) add(std::format("game row {} shows '{}'", i + 1, r.text));
+    }
+    if (n > kRows) add(std::format("{} rows, the probe looks at {}", n, kRows));
+    for (int i = n; i < kRows; ++i)
+        if (s0.rows[i].exists && s0.rows[i].visible != 0 && !s0.rows[i].text.empty())
+            add(std::format("row clip {} shows a label with {} rows ('{}')", i + 1, n, s0.rows[i].text));
+    if (g_total < n) add(std::format("the list uses {:.0f} row clips for {} rows (it scrolls)", g_total, n));
+    if (g_scroll != 0) add(std::format("the list is scrolled by {:.0f}", g_scroll));
+    if (g_selected != 0) add(std::format("row {:.0f} selected, not Resume", g_selected + 1));
+}
+
 void Verdict(const char* failure) {
     std::string why;
     auto add = [&](const std::string& text) {
@@ -126,6 +213,7 @@ void Verdict(const char* failure) {
     if (failure) add(failure);
     if (!g_samples.empty()) {
         const Sample& s0 = g_samples[0];
+        CheckList(s0, add);
         for (int i = 0; i < g_listRows && i < kRows; ++i) {
             const Row& r = s0.rows[i];
             if (!r.exists) add(std::format("row {} has no clip", i + 1));
@@ -161,9 +249,24 @@ void OnShown(void* root, int rows) {
     g_samples.clear();
     g_hiddenDraws = 0;
     gfx::GetNumber(root, "_root.ds2fixHiddenDraws", g_hiddenDraws);
+    g_info = menu::native::GetPauseInfo();
+    g_total = g_scroll = 0;
+    g_selected = -1;
+    gfx::GetNumber(root, "_root.m_PageMC.m_List.totalRenderers", g_total);
+    gfx::GetNumber(root, "_root.m_PageMC.m_List.scrollPosition", g_scroll);
+    gfx::GetNumber(root, "_root.m_PageMC.m_List.selectedIndex", g_selected);
     g_step = Step::Sample;
     g_t = timing::Seconds();
-    logger::Info("PauseTest: open {}: pause list set up with {} rows", g_open + 1, rows);
+    std::string list;
+    for (size_t i = 0; i < g_info.rows.size(); ++i) {
+        const auto& r = g_info.rows[i];
+        list += std::format(" [{}] '{}' -> {}", i + 1, r.label, r.action);
+        if (r.game >= 0) list += std::format(" (game row {} '{}')", r.game, r.gameText);
+    }
+    logger::Info("PauseTest: open {}: pause list set up with {} rows (drop {}; {} game rows; frame bottom y {:.1f}, "
+                 "rows {:.2f} px apart, seam y {:.0f}; list: {:.0f} row clips, scroll {:.0f}, selected {:.0f}):{}",
+                 g_open + 1, rows, kDrop[g_open], g_info.gameRows, g_info.frameBottom, g_info.rowStep, g_info.seam,
+                 g_total, g_scroll, g_selected, list);
 }
 
 // Every UI movie draw (right before it is drawn).
@@ -186,7 +289,8 @@ void Next(double now) {
     g_root = nullptr;
     if (g_open >= kOpens) {
         g_step = Step::Done;
-        logger::Info("PauseTest: RESULT {} {} of {} openings steady", g_failed ? "FAIL" : "PASS", g_passed, kOpens);
+        logger::Info("PauseTest: RESULT {} {} of {} openings steady with correct rows", g_failed ? "FAIL" : "PASS",
+                     g_passed, kOpens);
         return;
     }
     g_step = Step::Gap;
@@ -213,6 +317,7 @@ void OnTick() {
         case Step::Gap:
             if (g_step == Step::Gap && (now - g_t < kGap || !fixes::gamestate::InGameplay())) return;
             logger::Info("PauseTest: open {}: pressing Esc", g_open + 1);
+            menu::native::SetTestDrop(kDrop[g_open]);
             PressEsc(now);
             g_step = Step::Open;
             g_t = now;

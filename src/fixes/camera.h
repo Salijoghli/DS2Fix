@@ -34,6 +34,20 @@ AimSample Aim();
 // pitch (+ = the camera rises and looks down more), in degrees. Only the copy rendering reads, like the height / side
 // offset; never in cinematics, dialogue or rail cameras. Any thread.
 void SetOrbit(bool on, float yawDeg = 0.0f, float pitchDeg = 0.0f);
+// Photo mode: the rendered gameplay view is replaced by this camera (position in game units, yaw around world Z,
+// pitch above the horizon, roll around the view direction, in degrees). Render copy only, like the orbit; never in
+// cinematics or dialogue. Any thread.
+struct FreeCam {
+    float pos[3] = {};
+    float yaw = 0, pitch = 0, roll = 0;
+};
+void SetFreeCam(bool on, const FreeCam& c = {});
+unsigned FreeCamApplied();  // rendered gameplay frames the free camera replaced (counts up)
+// The rendered gameplay camera (after offsets and orbit, before the free camera) as of the last frame without the
+// free camera: position, view yaw / pitch in degrees. False until one was seen. Any thread.
+bool RenderedCamera(float* pos, float& yawDeg, float& pitchDeg);
+// The platform camera's focus point (Death + focus height), false until seen. Any thread.
+bool FocusPoint(float* p);
 // Camera editor / its check: what the gameplay camera matrix hook saw last frame while probing.
 struct EditorProbe {
     unsigned frames = 0;                // gameplay camera matrices seen since SetProbe(true)
