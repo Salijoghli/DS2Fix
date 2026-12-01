@@ -656,13 +656,29 @@ inline constexpr PatchSpec kRolleyballUpdate{
 // PlayerClimb (the climbing move state: vine / handhold walls; vtable 0x141570B30, class global via slot 8) update,
 // vtable slot 0x90 (0x140609F84, (state, float dt)): counts down a timer at +0x26C by dt, works out the character's
 // new transform and sets +0x263 when this frame's move exceeds 0.5 units (|delta|^2 > 0.25) or the rotation 0.01; the
-// position apply (slot 0xA0 -> 0x14060B224) then snaps, or else follows at most 150 units/s. Inline hook only while
-// the climb probe runs (src/climbtest.cpp, flag file DS2Fix_climbtest); nothing else hooks it.
+// position apply (slot 0xA0 -> 0x14060B224) then snaps, or else follows at most 150 units/s (only on moving walls).
+// Inline hook (src/fixes/climb.cpp): records dt for kClimbStuckCheck; the climb probe listens through it.
 inline constexpr PatchSpec kClimbUpdate{
-    "climbtest.climbUpdate",
+    "climb.update",
     "48 8B C4 48 89 58 18 F3 0F 11 48 10 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 68 FE FF FF 48 81 EC 60 02 00 00 "
     "0F 29 70 B8 0F 29 78 A8",
     0, 0x609F84, 0};
+// PlayerClimb update's stuck check (0x14060B0DC): |position now - at the update's start|^2 < 1.5 -> ++stuck (+0xF4),
+// else --stuck; stuck > 10 blocks the move direction (+0x54). Hooked at the addss right after xmm0 = 1.5 (0x14060B11A).
+// Mid hook (src/fixes/climb.cpp): xmm0 scaled with dt above 60 FPS.
+inline constexpr PatchSpec kClimbStuckCheck{
+    "climb.stuckCheck",
+    "F3 0F 5C 50 04 F3 0F 5C 00 F3 0F 5C 48 08 F3 0F 59 D2 F3 0F 59 C0 F3 0F 59 C9 F3 0F 58 D0 F3 0F 10 05 ?? ?? ?? ?? "
+    "F3 0F 58 D1 0F 2F C2 76 08 FF 87 F4 00 00 00",
+    0x26, 0x60B11A, 0};
+// The generic move states' stuck check (0x14061A0A0, (state, float dt in xmm6); PlayerMove, PlayerFall, ledge grab,
+// ...): move^2 < 0.1 for 11 frames in a row sets the current state's +0x54. Hooked at the mulss right after
+// xmm0 = 0.1 (0x14061A2B0). Mid hook (src/fixes/climb.cpp): xmm0 scaled with dt above 60 FPS.
+inline constexpr PatchSpec kMoveStuckCheck{
+    "climb.moveStuckCheck",
+    "F3 0F 10 4D C8 F3 0F 59 D2 F3 0F 59 C0 F3 0F 58 D0 F3 0F 10 05 ?? ?? ?? ?? F3 0F 59 C9 F3 0F 58 D1 0F 2F C2 76 08 "
+    "FF 83 F4 00 00 00",
+    0x19, 0x61A2B0, 0};
 // Player::addExperience(this, int) (script addExperience, vtable slot 0x5F8). Inline hook. Calls at +0x3CA (character
 // desc getter: this, Handle* out) and +0x3E4 (required XP: desc, level) are used for Level up.
 inline constexpr PatchSpec kAddExperience{
@@ -1339,7 +1355,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
-                                 kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate,
+                                 kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
