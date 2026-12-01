@@ -174,3 +174,59 @@ TEST_CASE("itemhelp: overlap of boxes") {
     CHECK_FALSE(Overlap({0, 0, 10, 10, true}, {10, 0, 10, 10, true}));  // touching edges only
     CHECK_FALSE(Overlap({0, 0, 0, 10, true}, {0, 0, 10, 10, true}));    // no size
 }
+
+TEST_CASE("itemhelp: html -> plain text and colour spans for the panel fields") {
+    std::vector<ColorSpan> spans;
+    std::string html = AbilityParagraph("You Mad?", "Hits can freeze for 5s & more.");
+    std::string plain = HtmlToSpans(html, spans);
+    CHECK(plain == "You Mad?: Hits can freeze for 5s & more.");
+    CHECK(plain == StripTags(html));
+    REQUIRE(spans.size() == 3);
+    CHECK(plain.substr(spans[0].begin, spans[0].end - spans[0].begin) == "You Mad?");
+    CHECK(spans[0].rgb == kGoldRgb);
+    CHECK(plain.substr(spans[1].begin, spans[1].end - spans[1].begin) == "freeze");
+    CHECK(spans[1].rgb == 0x9EE6FF);
+    CHECK(plain.substr(spans[2].begin, spans[2].end - spans[2].begin) == "5s");
+    // nesting, single quotes, colourless font tags, an unclosed tag at the end
+    plain = HtmlToSpans("a<font color='#FF0000'>b<font size='3'>c</font><font color=\"#00ff00\">d</font></font>e", spans);
+    CHECK(plain == "abcde");
+    REQUIRE(spans.size() == 2);
+    CHECK((spans[0].begin == 1 && spans[0].end == 4 && spans[0].rgb == 0xFF0000));
+    CHECK((spans[1].begin == 3 && spans[1].end == 4 && spans[1].rgb == 0x00FF00));
+    plain = HtmlToSpans("<font color=\"#123456\">x", spans);
+    CHECK(plain == "x");
+    REQUIRE(spans.size() == 1);
+    CHECK(spans[0].end == 1);
+    CHECK(HtmlToSpans("<font color=\"#12\">x</font>", spans) == "x");
+    CHECK(spans.empty());
+    CHECK(HtmlToSpans("", spans).empty());
+}
+
+TEST_CASE("itemhelp: every help text is plain ASCII with whole spans") {
+    for (const auto& a : kAbilities) {
+        std::vector<ColorSpan> spans;
+        std::string html = JoinHelp(AbilityParagraph(Spaced(a.name), a.text), ScalingParagraph(true));
+        std::string plain = HtmlToSpans(html, spans);
+        INFO(a.name);
+        CHECK(TextIssue(plain) == "");
+        for (char c : plain) CHECK(static_cast<unsigned char>(c) < 0x7F);
+        for (const auto& s : spans) CHECK((s.begin < s.end && s.end <= plain.size()));
+    }
+}
+
+TEST_CASE("itemhelp: text checks of the item text probe") {
+    CHECK(TextIssue("Damage") == "");
+    CHECK(TextIssue("") == "empty");
+    CHECK(TextIssue(" \r\n") == "empty");
+    CHECK(TextIssue("", true) == "");
+    CHECK(TextIssue("Line one\rLine two\n") == "");
+    CHECK(TextIssue("Caf\xC3\xA9 \xE2\x80\x94 \xE2\x80\x99s") == "");  // Latin-1 letter, em dash, curly quote
+    CHECK(TextIssue("<font color=\"#FFFFFF\">x</font>") == "markup shown as text");
+    CHECK(TextIssue("a &amp; b") == "markup shown as text");
+    CHECK(TextIssue("\xE2\x80\xA2 bullet").find("U+2022") != std::string::npos);
+    CHECK(TextIssue("thin\xE2\x80\x89space").find("U+2009") != std::string::npos);
+    CHECK(TextIssue("\xE2\x96\xBC arrow").find("U+25BC") != std::string::npos);
+    CHECK(TextIssue("bad \xEF\xBF\xBD").find("U+FFFD") != std::string::npos);
+    CHECK(TextIssue("cut \xC3") == "invalid UTF-8");
+    CHECK(TextIssue("bell\x07") == "control character 7");
+}

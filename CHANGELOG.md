@@ -108,6 +108,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   you leave doesn't keep walking.
 - **Gear wheel during lock-on**: with only one target in reach the wheel switches gear (with more targets it still
   switches the target).
+- **Item panels**: the special ability explanation under the property rows is readable again (it showed as a few
+  rows of small boxes with the rest of the text missing, e.g. on GnoMAD Scythes), in the inventory, shops and the
+  other item screens, in the rows' font with its colours.
 - **Key combos**: a modifier with its own action always waits (tap or 50 ms hold fires it); the Wait / Instant and hold-time settings are gone.
 - **Mod Settings page uses the whole screen**: the rows fill the height down to the button bar and flow into up to
   three columns side by side (as many as the screen shows), so most tabs fit without scrolling; a box right of the

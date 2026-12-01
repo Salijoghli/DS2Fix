@@ -343,9 +343,16 @@ found at run time **[U, untested in game]**:
 
 ## 13. Formatting and fit
 
-- The help is Scaleform html (itemhelplogic.h `AbilityParagraph` / `ScalingParagraph` / `Colorize`). Both places
-  that show it render html: the More Info description (`ScrollingTextBox`: `m_Text.htmlText = text`, decompiled
-  SH_CLIK_Library) and DS2Fix's own panel fields (`html = true`, set through `htmlText`). Colours, from the game's
+- The help is built as html (itemhelplogic.h `AbilityParagraph` / `ScalingParagraph` / `Colorize`). The More Info
+  description shows it as html (`ScrollingTextBox`: `m_Text.htmlText = text`, decompiled SH_CLIK_Library; that field
+  comes from the SWF with its own font). DS2Fix's own panel fields (`ds2Ability`, `ds2Help`) are **not** html fields:
+  `itemhelplogic::HtmlToSpans` turns the html into plain text plus colour spans, the text is set with the row label's
+  TextFormat (`setNewTextFormat`, `.text`) and each span gets `setTextFormat(begin, end, format)` with its colour
+  (`SetHelpText` in itemhelp.cpp). v0.5.0 set `htmlText` on them: Scaleform's html parser starts a created field's text
+  from the field's creation defaults, not from `setNewTextFormat`, so the text was in a font the movie doesn't embed
+  and in black: the plain words were invisible and the coloured ones drew as rows of small boxes (user screenshot of
+  GnoMAD Scythes: "You Mad?" and "freeze" as dots, nothing else). The body colour was also read from row 1's value,
+  which is the comparison's red / green when that row compares a stat; it is the value white now. Colours, from the game's
   UI: the ability name in the gold of legendary item names (#EDE27C, measured in the inventory and merchant
   screenshots), the "Scales with Death's level" label in the row label colour (#8B88B9), Fire / Ice / Lightning /
   Arcane words in element colours (#FF9A4D / #9EE6FF / #8FB4FF / #C99BFF), numbers, chances and durations ("10%",
