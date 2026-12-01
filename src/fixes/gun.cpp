@@ -111,6 +111,7 @@ std::atomic<bool> g_holdToDrop{true};  // F2 Dev > Testing "Hold to drop gun" (d
 std::atomic<bool> g_circleAll{true};   // F2 Dev > Testing "Aim circle for all gear"
 std::atomic<bool> g_noSplitterAim{true};  // F2 Dev > Testing "No aim with Soul Splitter"
 test::AimInfo g_aim;                   // game thread: the last aim camera reticle step
+std::atomic<double> g_aimT{-10};       // timing::Seconds of the last aim camera reticle step
 
 test::Stats g_stats;  // game thread
 
@@ -229,6 +230,7 @@ void OnReticleScale(safetyhook::Context& ctx) {
     g_aim.state = static_cast<int>(ctx.r14 & 0xFFFFFFFF);
     g_aim.lastState = ReadSafe<int>(ctx.rdi + kAimState, -1);
     g_aim.scale = ctx.xmm8.f32[0];
+    g_aimT.store(timing::Seconds(), std::memory_order_relaxed);
     ++g_aim.steps;
     // Aim mode reached with Soul Splitter selected: a path the aim block doesn't cover (logged once per aim).
     static unsigned splitterAimSteps = 0;
@@ -420,6 +422,7 @@ void SetCircleAll(bool on) {
                      on ? "for every aimed gear" : "for pickup guns and Redemption only");
 }
 bool NoSplitterAim() { return g_noSplitterAim.load(); }
+bool AimingNow() { return timing::Seconds() - g_aimT.load(std::memory_order_relaxed) < 0.25; }
 void SetNoSplitterAim(bool on) {
     if (g_noSplitterAim.exchange(on) != on)
         logger::Info("Gun: aim with Soul Splitter selected {} (F2 Dev > Testing)", on ? "blocked" : "allowed (as before)");
