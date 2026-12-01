@@ -102,3 +102,10 @@ TEST_CASE("loadtimes: files, averages, names") {
     CHECK(IsTitleScreen("ui_shell/mainmenu"));
     CHECK_FALSE(IsTitleScreen("ui_core/loadingscreen"));
 }
+
+TEST_CASE("loadtimes: title loads") {
+    CHECK(IsTitleLoadKind("save load at the title (behind the main menu)"));
+    CHECK(IsTitleLoadKind("Continue (title to game)"));
+    CHECK_FALSE(IsTitleLoadKind("Restart from checkpoint"));
+    CHECK_FALSE(IsTitleLoadKind("level load (fast travel / area change)"));
+}

@@ -1273,6 +1273,21 @@ inline constexpr PatchSpec kLoadContinueGame{
     "restart.loadContinueGame",
     "40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 48 63 D0 4C 8D 04 52 4D 03 C0 42 80 7C C3 78 01", 0, 0x2B1374, 0};
 
+// Title (src/fixes/title.cpp): the native function behind script Save.loadGame(slot) (this = the save manager), which
+// the save list (StartMenu_GameData.doLoadGame) calls when a save is picked: +0x1E8 = slot, +0x1EC = 1 (the title load:
+// the world loads behind the main menu). The whole function (17 bytes). Inline hook, timing only (the title timeline's
+// "load asked").
+inline constexpr PatchSpec kTitleLoadGame{
+    "title.loadGame", "89 91 E8 01 00 00 C7 81 EC 01 00 00 01 00 00 00 C3", 0, 0x2B13B4, 0};
+// Title: `mov rcx, [rip+X]` in 0x14023EB6C (a script native that reloads the active slot): X = the save manager
+// singleton pointer (0x141FF7190; created lazily by 0x1402B0C84, null before). The manager: +0x4D busy, +0x78 + slot *
+// 0x30 = 1 when the slot holds a save, +0x1E4 state (0 idle), +0x1E8 requested slot (< 0 none). Not hooked.
+inline constexpr PatchSpec kSaveManagerRef{
+    "title.saveManagerRef",
+    "48 8B 0D ?? ?? ?? ?? 48 85 C9 75 2B 88 0D ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 48 89 4C 24 48 E8 ?? ?? ?? ?? 90 48 89 "
+    "05 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? C6 41 46 01 E8",
+    0, 0x23EB79, 0};
+
 // Restart from checkpoint, diagnostics only: `mov rax, [rip+X]` in the save manager's update (0x1402B2070, state
 // machine: +0x1E4 state 0 idle / 1 autosave / 2 reading / 3, +0x1E8 requested slot, +0x1EC load mode, +0x4D busy).
 // X holds the save I/O object; a queued load starts only while its +0x18 is 0 (idle) and is finished once it is no
@@ -1548,7 +1563,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kLevelUpCheck,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kGunInteractDrop, kGunInteractFirst,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
-                                 kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef,
+                                 kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kItemCanAddTo, kStackCanAddTo,
                                  kCineModuleInput,

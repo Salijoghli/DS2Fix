@@ -110,7 +110,26 @@ than guess a key from one test run:
 | O | the game menu: every tab (character, items, skills, map, ...) lives there; switch tabs to reach the map |
 | Tab | radial menu (gear/abilities wheel); on the map screen: quest display |
 | Escape | back / pause menu |
-| middle click | use the active gear |
+| I | the PAUSE menu (also Esc), not the character menu |
+| Q | aim mode - a TOGGLE: holding then releasing leaves Death aiming, a short tap ends it |
+| right mouse | secondary weapon attack (e.g. the hammer slam) |
+| middle click | gear button: uses the selected gear (fires Redemption / Deathgrip / Voidwalker while aiming; Soul Splitter splits) |
+| LShift | lock-on (focus) |
+| LAlt | roll / evade - so never tap Alt to give the window focus |
+| LCtrl | bound (check controls.dcon before using it) |
+
+More (run27-29, 2026-12-02):
+- Game menus: arrow keys move through the inventory (mouse hover doesn't update the item panel); Space opens the Equip popup.
+- jumptest: pass `weaponkey=0x2` (right mouse, the secondary weapon) and equip a heavy secondary for the slam round.
+- Shot names repeat across launches: prefix screenshots with the launch letter (A_, B_, ...).
+- Defaults can crash: after installing a build, the first launch should have no probe at all except god=1, to catch a crash in default settings before stacking probes.
+- Refocusing the window: use an unbound key such as F24, never Alt (it rolls). The game loses focus after tool
+  calls, so keep refocusing while driving it; find the window with Win32 calls (tasklist from Python can hang).
+- The F2 overlay: the cursor moves by raw mouse deltas scaled by screen height/1080 and starts at the centre; the
+  Dev tab's command field moves when the tab scrolls; after a goto, the next Enter in the overlay re-runs the
+  previous command (the Enter release is lost when the menu closes), so clear the field first.
+- A dev `goto` that stays in the same world may log "no level load started ... FAILED" in builds before
+  work/gfx-places although Death arrived: check his position (F2 Dev, or the `Where:` line).
 | F2 | DS2Fix menu |
 
 Example: test the world map.

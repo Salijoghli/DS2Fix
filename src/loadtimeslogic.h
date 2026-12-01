@@ -197,4 +197,10 @@ inline bool IsTitleScreen(const std::string& window) {
     return window.rfind("ui_shell/startmenu", 0) == 0 || window.rfind("ui_shell/mainmenu", 0) == 0;
 }
 
+// Loads that belong to getting from the title into the game: the save loaded behind the main menu (after the save
+// list's pick) and Continue.
+inline bool IsTitleLoadKind(const std::string& kind) {
+    return kind.rfind("save load at the title", 0) == 0 || kind.rfind("Continue (title to game)", 0) == 0;
+}
+
 }  // namespace loadtimeslogic

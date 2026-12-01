@@ -357,6 +357,11 @@ std::vector<Setting> Build() {
     add({"General/Startup", L"IntroVideos", L"SkipRecap", "Skip story recap on load",
          "Skips the narrated \"story so far\" painting shown when a save loads; the normal loading screen shows instead.",
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::introvideos::Reload});
+    add({"General/Startup", L"IntroVideos", L"SkipTitle", "Start in your last save (skip title)",
+         "After the game starts, go straight into your last save, as Continue would: no press-any-key screen, save "
+         "list or main menu. Hold Shift or Esc while the game starts to get the title screen instead. With no save to "
+         "continue (an empty or damaged slot) the save list stays up as usual.",
+         K::Bool, 0, 0, 0, nullptr, nullptr, {}, true});
 
     // ---- Sound
     add({"General/Sound", L"Audio", L"VoiceLimit", "Sound voice limit",
@@ -546,6 +551,7 @@ std::vector<Setting> Build() {
         {L"PostFX", L"DepthOfField", "Depth of field"},
         {L"IntroVideos", L"Skip", "Skip intro videos"},
         {L"IntroVideos", L"SkipRecap", "Skip story recap"},
+        {L"IntroVideos", L"SkipTitle", "Skip title screen"},
         {L"Cheats", L"CollectBookOfTheDead", "Book of the Dead (all)"},
         {L"Cheats", L"CollectStonebites", "Collect all Stonebites"},
         {L"Cheats", L"CollectGnomes", "Collect all gnomes"},
