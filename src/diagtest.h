@@ -8,8 +8,10 @@
 //            summary.txt, has README.txt, DS2Fix.log (the current run, up to the export), DS2Fix.ini, every CRC is
 //            right, the Windows user name appears in none of the text files, every text file (.txt / .log / .ini)
 //            starts with the UTF-8 byte order mark EF BB BF and has no NUL bytes (Notepad), summary.txt lists the
-//            dump files, and windows_events.txt (when there) has no "Computer: <user>". The zip is LEFT on the Desktop for
-//            a look; its path is logged.
+//            dump files, and windows_events.txt (when there) has no "Computer: <user>"; summary.txt has the "Where"
+//            block and the log the report's Where line; with a save loaded the zip's DS2Fix_devtest (no byte order
+//            mark) has the summary's goto line, without one there is no DS2Fix_devtest. The zip is LEFT on the Desktop
+//            for a look; its path is logged.
 //   hang     the game thread sleeps "stall=<s>" (default 12) at the start of a frame (not on a loading screen); the
 //            watchdog must log "HANG" with the main thread's stack and write DS2Fix_hang_<date>.dmp (window focus
 //            is ignored for this test), then "Hang over" once frames run again

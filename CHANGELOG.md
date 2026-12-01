@@ -99,6 +99,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Intro logo skip without a flicker**: no frame of the studio logo videos reaches the screen any more (the first
   one could play for a moment, and each logo drew its first frame), and the screen stays black until the loading
   screen instead of flashing between the skipped logos.
+- **Problem reports say where Death is**: `summary.txt` starts with the world, level region, position, nearest
+  waypoint / fast travel point, level, traversal gear and equipped items, and the zip has a `DS2Fix_devtest` file that
+  takes the dev toolkit to that spot; `DS2Fix.log` gets a `Where:` line on each area change and under a crash or freeze.
 - **No aim with Soul Splitter**: while Soul Splitter is selected with the wheel, the aim key does nothing (it aimed
   the gear underneath while the HUD showed Soul Splitter).
 - **Soul Splitter by middle click**: Death's movement is held at rest for a moment before the split, so the body

@@ -14,6 +14,7 @@
 #include "diag/diag.h"
 #include "diag/internal.h"
 #include "diaglogic.h"
+#include "fixes/devtools.h"
 #include "fixes/framelimiter.h"
 #include "log.h"
 
@@ -123,6 +124,22 @@ DWORD WINAPI Run(LPVOID) {
                   summary.find("Crashes, freezes and errors") != std::string::npos &&
                   summary.find("Dump files (") != std::string::npos,
               "export: summary.txt has the report, patch, crash and dump sections");
+        // Where: the block is always there; with a save loaded (Death seen this run) it names the spot and the zip
+        // has a DS2Fix_devtest that goes there (the same goto line), and the log has the report's Where line.
+        auto where = fixes::devtools::WhereNow();
+        Check(summary.find("Where (Death") != std::string::npos, "export: summary.txt has the Where block");
+        Check(log.find("Diagnostics: report Where: ") != std::string::npos, "export: the log has the report's Where line");
+        if (where.ok) {
+            std::string devtest = EntryData(zip, "DS2Fix_devtest");
+            size_t g = devtest.find("\ngoto=");
+            std::string go = g == std::string::npos ? "" : devtest.substr(g + 1, devtest.find('\r', g) - g - 1);
+            logger::Info("DiagTest: report where: {} ({})", go.empty() ? "no goto line" : go, where.world);
+            Check(!go.empty() && summary.find(go) != std::string::npos && !devtest.starts_with("\xEF\xBB\xBF"),
+                  "export: DS2Fix_devtest (no byte order mark) has the summary's goto line");
+        } else {
+            logger::Info("DiagTest: no save loaded this run: the Where block says unknown, no DS2Fix_devtest");
+            Check(!has("DS2Fix_devtest"), "export: no DS2Fix_devtest without a player");
+        }
         wchar_t user[256]{};
         DWORD n = GetEnvironmentVariableW(L"USERNAME", user, 256);
         std::string u = n ? diag::Utf8(user) : "";
