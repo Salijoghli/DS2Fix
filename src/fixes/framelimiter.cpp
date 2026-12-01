@@ -147,6 +147,28 @@ void UpdateFreeze(uintptr_t game) {
                  before, count);
 }
 
+// Frozen world, shader time: the game time (Game +0x38, seconds of wall clock since start) runs on while paused, and
+// it is what the shaders animate with (gTime: rain running down walls, water, scrolling materials). While the freeze
+// is held the frame's game time stays at the value of the frame before the freeze; when it is given back the game's
+// own clock is used again (the same jump the game makes after its own pause menu).
+SafetyHookMid g_timeHook;
+float g_heldTime = 0;
+bool g_timeHeld = false;
+std::atomic<uint32_t> g_timeHeldFrames{0};
+
+void OnGameTime(safetyhook::Context& ctx) {
+    if (!g_freezeHeld.load(std::memory_order_relaxed)) {
+        g_timeHeld = false;
+        return;
+    }
+    if (!g_timeHeld) {
+        g_heldTime = Read<float>(ctx.rbx + 0x38);  // the last frame's time (still in Game +0x38)
+        g_timeHeld = true;
+    }
+    ctx.xmm0.f32[0] = g_heldTime;
+    g_timeHeldFrames.fetch_add(1, std::memory_order_relaxed);
+}
+
 void __fastcall TickDetour(void* game) {
     diag::perf::EndFrame();  // the frame that just ended (read by the tick listeners: gametiming's long frame line)
     UpdateFreeze(reinterpret_cast<uintptr_t>(game));
@@ -185,6 +207,7 @@ void LoadSettings() {
 bool Paused() { return g_paused; }
 void SetFreeze(bool on) { g_freezeWant = on; }
 bool Frozen() { return g_freezeHeld; }
+uint32_t TimeHeldFrames() { return g_timeHeldFrames.load(std::memory_order_relaxed); }
 double GameplayCap() { return g_maxFps; }
 void SetTestGameplayCap(double fps) {
     g_testCap = fps;
@@ -222,6 +245,9 @@ void Install() {
         logger::Info("FrameLimiter: failed to hook {:#x}", addr);
         return;
     }
+    if (uintptr_t t = memory::Resolve(patches::kGameTime))
+        g_timeHook = safetyhook::create_mid(reinterpret_cast<void*>(t), &OnGameTime);
+    if (!g_timeHook) logger::Write("FrameLimiter: game time hook MISSING (a frozen world keeps its shader time running)");
     logger::Info("FrameLimiter: hooked at {:#x}, gameplay cap {}, loading/paused cap {}", addr,
                  g_maxFps > 0 ? std::format("{:g} fps", g_maxFps) : std::string("off"),
                  g_safeFps > 0 ? std::format("{:g} fps", g_safeFps) : std::string("off"));

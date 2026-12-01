@@ -35,6 +35,7 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 
 **Camera and controls**
 - Camera options with a live camera editor
+- Photo mode from the pause menu: free camera, filters, PNG screenshots
 - Free-moving radial menu with the mouse, smooth keyboard movement, gear switching with the mouse wheel
 - Mouse pointer and key binding fixes
 - Pickup guns (Salvation on Earth): no recoil, a steady aim circle you can size, hold the key to drop

@@ -32,6 +32,7 @@
 #include "input.h"
 #include "log.h"
 #include "menu/cameditor.h"
+#include "menu/photomode.h"
 #include "settings.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -295,7 +296,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetWindowsCursor(g_initialized && g_open);
         return TRUE;  // as the game does (it sets no shape)
     }
-    if (g_initialized && (g_open || cameditor::Active())) {
+    if (g_initialized && (g_open || cameditor::Active() || photomode::Active())) {
         // Mouse comes from raw input (see FeedMouse); only keyboard/char/focus messages go to ImGui (the camera
         // editor's panel reads its keys itself; the pointer stays as in gameplay).
         bool mouseMsg = msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST;
@@ -428,7 +429,7 @@ void OnPresent(IDirect3DDevice9* device) {
 void PresentImpl(IDirect3DDevice9* device) {
     if (!g_initialized) return;
     bool down = g_menuKey && input::KeyDown(g_menuKey);
-    bool editorBusy = cameditor::Busy();  // the camera editor opening or open: no menu meanwhile
+    bool editorBusy = cameditor::Busy() || photomode::Busy();  // camera editor / photo mode: no menu meanwhile
     if (down && !g_keyWasDown && g_binding < 0 && !editorBusy) SetOpen(!g_open);
     g_keyWasDown = down;
     if (g_openRequest.exchange(false) && !g_open && !editorBusy) SetOpen(true);
@@ -450,8 +451,9 @@ void PresentImpl(IDirect3DDevice9* device) {
         input::SetBlocked(false);
     }
     const bool editor = cameditor::Update();  // after the block release above: the editor re-blocks in the same frame
+    const bool photo = photomode::Update(device);  // a screenshot is taken here, before the overlay draws
     const bool toast = ToastActive();
-    if (!g_open && !editor && !toast) return;
+    if (!g_open && !editor && !photo && !toast) return;
     const bool wasOpen = g_open;
 
     if (g_open) PollKeyBinding();
@@ -475,6 +477,7 @@ void PresentImpl(IDirect3DDevice9* device) {
     ImGui::NewFrame();
     if (g_open) DrawMenu();
     if (editor) cameditor::Draw();
+    if (photo) photomode::Draw();
     if (toast) DrawToast();
     ImGui::EndFrame();
     if (SUCCEEDED(device->BeginScene())) {
@@ -482,7 +485,7 @@ void PresentImpl(IDirect3DDevice9* device) {
         ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
         device->EndScene();
     }
-    if (wasOpen && !g_open && !editor) SetOpen(false);  // closed with the window's X button
+    if (wasOpen && !g_open && !editor && !photo) SetOpen(false);  // closed with the window's X button
 }
 }  // namespace
 
@@ -496,6 +499,7 @@ void InstallEarly() {
     Reload();
     input::AddKeyFilter(&EscReleaseFilter);
     cameditor::InstallEarly();
+    photomode::InstallEarly();
     d3d9hook::Callbacks cb;
     cb.onDeviceCreated = &OnDeviceCreated;
     cb.onBeforeReset = &OnBeforeReset;

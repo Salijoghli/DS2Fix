@@ -441,6 +441,12 @@ std::vector<Setting> Build() {
          K::Int, 20, 1, 100, "%.0f", nullptr, {}, false, fixes::savebackup::Reload, fixes::savebackup::Enabled,
          "Turn on Back up saves automatically to use this"});
 
+    // ---- Photo mode
+    add({"General/Photo mode", L"Photo", L"SteamScreenshots", "Add photos to Steam",
+         "Each photo mode screenshot is also added to the game's Steam screenshot library (the PNG in Pictures\\DS2Fix "
+         "photos stays).",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false});
+
     // ---- Possessed weapons
     add({"General/Possessed weapons", L"Sacrifice", L"Enabled", "Special abilities can carry over",
          "When you sacrifice a weapon with a special ability (Lich Lightning, Bheithir's Fire, ...) to a possessed "

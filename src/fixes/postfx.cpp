@@ -82,6 +82,7 @@
 #include "fixes/shaders/ao_blur_ps.h"
 #include "fixes/shaders/ao_ps.h"
 #include "fixes/shaders/fullscreen_vs.h"
+#include "fixes/shaders/photo_ps.h"
 #include "fixes/shaders/sharpen_ps.h"
 
 namespace fixes::postfx {
@@ -109,7 +110,13 @@ std::atomic<uint32_t> g_focusForced{0}, g_distortionFilled{0};
 std::atomic<int> g_distortionFormat{0};
 constexpr float kTestBlurStart = 0.0f, kTestBlurRange = 1.0f;
 float g_savedBlurStart = 0, g_savedBlurRange = 0;  // render thread: the game's focus while ours is written
+float g_wroteStart = 0, g_wroteRange = 0;          // render thread: the focus we wrote
 bool g_focusWritten = false;
+
+// Photo mode (SetPhoto): look and grain. Written by photo mode (Present thread, checks), read at Present.
+std::mutex g_photoMx;
+PhotoLook g_photo;
+std::atomic<uint32_t> g_photoRuns{0};
 
 std::atomic<uint32_t> g_ssaoHits{0}, g_ssaoGameOn{0}, g_ssaoOn{0}, g_aoRuns{0};
 SafetyHookMid g_dofHook, g_clutHook, g_godRaysHook, g_distortionHook, g_distortionClearHook, g_bloomHook, g_ssaoPassHook,
@@ -124,7 +131,7 @@ void OnDofBlur(safetyhook::Context& ctx) {
     g_dofHits.fetch_add(1, std::memory_order_relaxed);
     g_gameMaxBlur.store(ctx.xmm1.f32[0], std::memory_order_relaxed);
     auto* focus = reinterpret_cast<float*>(ctx.rdi + 0x624);
-    bool ours = g_focusWritten && focus[0] == kTestBlurStart && focus[1] == kTestBlurRange;
+    bool ours = g_focusWritten && focus[0] == g_wroteStart && focus[1] == g_wroteRange;
     if (!ours) {  // what the game wrote this frame
         g_savedBlurStart = focus[0];
         g_savedBlurRange = focus[1];
@@ -133,8 +140,8 @@ void OnDofBlur(safetyhook::Context& ctx) {
     g_gameBlurRange.store(g_savedBlurRange, std::memory_order_relaxed);
     if (g_testFocus.load(std::memory_order_relaxed)) {
         // Self-test: blur everything in view, so the strength below shows in any scene.
-        focus[0] = kTestBlurStart;
-        focus[1] = kTestBlurRange;
+        focus[0] = g_wroteStart = kTestBlurStart;
+        focus[1] = g_wroteRange = kTestBlurRange;
         g_focusWritten = true;
         if (ctx.xmm1.f32[0] < 0.05f) ctx.xmm1.f32[0] = 0.5f;
         g_focusForced.fetch_add(1, std::memory_order_relaxed);
@@ -417,6 +424,132 @@ bool Sharpen(IDirect3DDevice9* dev, IDirect3DSurface9* target, float strength, b
         logger::Info("PostFX: sharpening at Present, the HUD is sharpened too ({}x{})", desc.Width, desc.Height);
     }
     return true;
+}
+
+// ---- photo mode filters (Present thread, own copy texture: the sharpen copy can be in use on the render thread)
+IDirect3DPixelShader9* g_photoPS = nullptr;  // survives Reset
+IDirect3DTexture9* g_photoCopy = nullptr;    // default pool: released before Reset
+UINT g_photoW = 0, g_photoH = 0;
+D3DFORMAT g_photoFormat = D3DFMT_UNKNOWN;
+bool g_photoFailed = false;
+
+void ReleasePhotoCopy() {
+    if (g_photoCopy) g_photoCopy->Release();
+    g_photoCopy = nullptr;
+    g_photoW = g_photoH = 0;
+}
+
+// The looks: colour matrix (under the player's saturation), contrast, lifted blacks, split toning, posterize, clarity.
+struct LookDef {
+    const char* name;
+    float tint[3];                    // per channel gain (warm / cold)
+    float sat;                        // saturation (0 = black and white)
+    bool sepia;
+    float contrast, lift;
+    float shadow[3], high[3], split;  // split toning: tints added in the shadows / highlights, amount
+    float levels, posterize;          // posterize levels and blend
+    float clarity;
+};
+constexpr LookDef kLooks[kPhotoFilterCount] = {
+    {"none", {1, 1, 1}, 1.0f, false, 1.0f, 0.0f, {}, {}, 0, 0, 0, 0},
+    {"black and white", {1, 1, 1}, 0.0f, false, 1.05f, 0.0f, {}, {}, 0, 0, 0, 0},
+    {"sepia", {1, 1, 1}, 1.0f, true, 1.0f, 0.0f, {}, {}, 0, 0, 0, 0},
+    {"warm", {1.08f, 1.0f, 0.86f}, 1.05f, false, 1.0f, 0.0f, {}, {}, 0, 0, 0, 0},
+    {"cold", {0.88f, 0.98f, 1.1f}, 0.95f, false, 1.0f, 0.0f, {}, {}, 0, 0, 0, 0},
+    {"noir", {1, 1, 1}, 0.0f, false, 1.7f, 0.0f, {}, {}, 0, 0, 0, 0.3f},
+    {"vivid", {1, 1, 1}, 1.5f, false, 1.12f, 0.0f, {}, {}, 0, 0, 0, 0.15f},
+    {"faded film", {1.03f, 1.0f, 0.94f}, 0.7f, false, 0.88f, 0.08f, {}, {}, 0, 0, 0, 0},
+    {"teal and orange", {1, 1, 1}, 1.1f, false, 1.08f, 0.0f, {-0.05f, 0.02f, 0.07f}, {0.09f, 0.03f, -0.07f}, 1.0f, 0, 0,
+     0},
+    {"cel", {1, 1, 1}, 1.15f, false, 1.05f, 0.0f, {}, {}, 0, 6.0f, 0.6f, 0},
+    {"clarity", {1, 1, 1}, 1.05f, false, 1.04f, 0.0f, {}, {}, 0, 0, 0, 0.9f},
+};
+
+// Constants c0..c7 of photo.hlsl for `look` at w x h.
+void PhotoConstants(const PhotoLook& look, float w, float h, float (&c)[8][4]) {
+    const LookDef& d = kLooks[std::clamp(look.filter, 0, kPhotoFilterCount - 1)];
+    const float lum[3] = {0.2126f, 0.7152f, 0.0722f};
+    float m[3][3];
+    if (d.sepia) {
+        const float s[3][3] = {{0.393f, 0.769f, 0.189f}, {0.349f, 0.686f, 0.168f}, {0.272f, 0.534f, 0.131f}};
+        std::memcpy(m, s, sizeof m);
+    } else {
+        for (int r = 0; r < 3; ++r)
+            for (int k = 0; k < 3; ++k) m[r][k] = (1.0f - d.sat) * lum[k] + (r == k ? d.sat : 0.0f);
+    }
+    // The player's saturation applied to the look's output (S * m), then the look's per channel gain.
+    float us = std::clamp(look.saturation, 0.0f, 2.0f);
+    std::memset(c, 0, sizeof c);
+    for (int r = 0; r < 3; ++r)
+        for (int k = 0; k < 3; ++k) {
+            float v = 0;
+            for (int j = 0; j < 3; ++j) v += ((1.0f - us) * lum[j] + (r == j ? us : 0.0f)) * m[j][k];
+            c[r][k] = v * d.tint[r];
+        }
+    c[3][0] = d.contrast * std::clamp(look.contrast, 0.25f, 2.0f);
+    c[3][1] = 0.45f;  // contrast pivot
+    c[3][2] = d.lift;
+    c[3][3] = std::clamp(look.brightness, 0.25f, 2.0f);
+    for (int k = 0; k < 3; ++k) {
+        c[4][k] = d.shadow[k];
+        c[5][k] = d.high[k];
+    }
+    c[4][3] = d.split;
+    c[5][3] = d.levels;
+    c[6][0] = d.clarity;
+    c[6][1] = std::clamp(look.vignette, 0.0f, 1.0f);
+    c[6][2] = 1.0f / std::max(1.0f, w);
+    c[6][3] = 1.0f / std::max(1.0f, h);
+    c[7][0] = d.posterize;
+}
+
+bool LookChangesPicture(const PhotoLook& l) {
+    return l.filter > 0 || l.vignette > 0.0f || l.brightness != 1.0f || l.contrast != 1.0f || l.saturation != 1.0f;
+}
+
+void PhotoFilter(IDirect3DDevice9* dev, IDirect3DSurface9* target, const PhotoLook& look) {
+    D3DSURFACE_DESC desc;
+    if (FAILED(target->GetDesc(&desc)) || !SharpenableFormat(desc.Format)) return;
+    if (!g_photoPS && FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(kPhotoPS), &g_photoPS))) {
+        g_photoFailed = true;
+        logger::Write("PostFX: photo filter shader could not be created, photo filters disabled");
+        return;
+    }
+    if (!g_photoCopy || g_photoW != desc.Width || g_photoH != desc.Height || g_photoFormat != desc.Format) {
+        ReleasePhotoCopy();
+        if (FAILED(CreateOwnTexture(dev, desc.Width, desc.Height, D3DUSAGE_RENDERTARGET, desc.Format, &g_photoCopy))) {
+            g_photoCopy = nullptr;
+            g_photoFailed = true;
+            logger::Write("PostFX: photo filter texture could not be created, photo filters disabled");
+            return;
+        }
+        g_photoW = desc.Width;
+        g_photoH = desc.Height;
+        g_photoFormat = desc.Format;
+    }
+    IDirect3DSurface9* copySurf = nullptr;
+    if (FAILED(g_photoCopy->GetSurfaceLevel(0, &copySurf))) return;
+    HRESULT hr = dev->StretchRect(target, nullptr, copySurf, nullptr, D3DTEXF_NONE);
+    copySurf->Release();
+    if (FAILED(hr)) return;
+    SavedState saved(dev, g_state);
+    if (!saved.ok()) return;
+    CommonStates(dev, target);
+    dev->SetPixelShader(g_photoPS);
+    dev->SetTexture(0, g_photoCopy);
+    dev->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+    dev->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+    dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+    dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+    dev->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+    dev->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, FALSE);
+    float c[8][4];
+    PhotoConstants(look, static_cast<float>(desc.Width), static_cast<float>(desc.Height), c);
+    dev->SetPixelShaderConstantF(0, &c[0][0], 8);
+    InScene(dev, [&] {
+        DrawQuad(dev, static_cast<float>(desc.Width), static_cast<float>(desc.Height), 0xFFFFFFFF, 0, 0, 1, 1);
+    });
+    g_photoRuns.fetch_add(1, std::memory_order_relaxed);
 }
 
 // ---- ambient occlusion: the engine's depth buffer
@@ -971,7 +1104,8 @@ bool CreateNoise(IDirect3DDevice9* dev) {
     return true;
 }
 
-void DrawGrain(IDirect3DDevice9* dev, IDirect3DSurface9* back, float strength) {
+// still: keep the current pattern (photo mode: the frozen picture stays the same, screenshots show what is on screen).
+void DrawGrain(IDirect3DDevice9* dev, IDirect3DSurface9* back, float strength, bool still) {
     if (g_noiseDevice != dev) {  // first use, or a new device
         if (g_noise) g_noise->Release();
         g_noise = nullptr;
@@ -1028,7 +1162,7 @@ void DrawGrain(IDirect3DDevice9* dev, IDirect3DSurface9* back, float strength) {
         float w = static_cast<float>(desc.Width), h = static_cast<float>(desc.Height);
         float cell = std::max(1.0f, h / 1080.0f);
         float su = w / (kNoiseSize * cell), sv = h / (kNoiseSize * cell);
-        if (int64_t period = timing::Period(timing::Seconds(), kGrainHz); period != g_grainPeriod) {
+        if (int64_t period = timing::Period(timing::Seconds(), kGrainHz); period != g_grainPeriod && !still) {
             g_grainPeriod = period;
             g_grainU = static_cast<float>(Rand() % kNoiseSize) / kNoiseSize;
             g_grainV = static_cast<float>(Rand() % kNoiseSize) / kNoiseSize;
@@ -1056,8 +1190,15 @@ void OnPresent(IDirect3DDevice9* dev) {
     // on (once it has worked, frames without a 3D scene, e.g. menus, are left alone).
     g_sharpenOnFrames = sharpen > 0.0f ? g_sharpenOnFrames + 1 : 0;
     bool sharpenHere = sharpen > 0.0f && !g_sharpenFailed && !g_chainWorks && g_sharpenOnFrames > 30;
+    PhotoLook look;
+    {
+        std::lock_guard lock(g_photoMx);
+        look = g_photo;
+    }
+    if (look.active && look.grain >= 0.0f) grain = look.grain;
     bool grainHere = grain > 0.0f && !g_grainFailed;
-    if (!sharpenHere && !grainHere) return;
+    bool photoHere = look.active && LookChangesPicture(look) && !g_photoFailed;
+    if (!sharpenHere && !grainHere && !photoHere) return;
     if (g_stateFailed) return;
 
     IDirect3DSurface9* back = nullptr;
@@ -1066,9 +1207,10 @@ void OnPresent(IDirect3DDevice9* dev) {
         diag::perf::GpuScope gpu(dev, diag::perf::kGpuSharpen);
         Sharpen(dev, back, sharpen, false);
     }
+    if (photoHere) PhotoFilter(dev, back, look);
     if (grainHere) {
         diag::perf::GpuScope gpu(dev, diag::perf::kGpuGrain);
-        DrawGrain(dev, back, grain);
+        DrawGrain(dev, back, grain, look.active);
     }
     back->Release();
 }
@@ -1079,6 +1221,7 @@ void OnBeforeReset() {
     if (g_chainState) g_chainState->Release();
     g_chainState = nullptr;
     ReleaseCopy();
+    ReleasePhotoCopy();
     ReleaseAoTex();
     ReleaseProbe();
     ReleaseCandidates();  // the engine recreates its targets after the Reset (and the listener collects them again)
@@ -1173,6 +1316,19 @@ TestState GetTestState() {
 }
 
 void SetTestFocus(bool on) { g_testFocus = on; }
+
+const char* PhotoFilterName(int filter) { return kLooks[std::clamp(filter, 0, kPhotoFilterCount - 1)].name; }
+
+void SetPhoto(const PhotoLook& look) {
+    PhotoLook l = look;
+    l.filter = std::clamp(l.filter, 0, kPhotoFilterCount - 1);
+    l.vignette = std::clamp(l.vignette, 0.0f, 1.0f);
+    if (l.grain >= 0.0f) l.grain = std::min(l.grain, 1.0f);
+    std::lock_guard lock(g_photoMx);
+    g_photo = l;
+}
+
+PhotoState GetPhotoState() { return {g_photoRuns.load(std::memory_order_relaxed)}; }
 
 void SetTestDistortion(bool on) {
     // Without the fill hook the bit alone would composite an empty buffer: nothing to see, so don't force it.

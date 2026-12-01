@@ -53,6 +53,7 @@ add_library(DS2Fix SHARED
     src/menu/native.cpp
     src/menu/modpage.cpp
     src/menu/cameditor.cpp
+    src/menu/photomode.cpp
     src/crashlog.cpp
     src/diag/header.cpp
     src/diag/monitor.cpp
@@ -112,6 +113,7 @@ add_library(DS2Fix SHARED
     src/fixes/savebackup.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm version)
+target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm windowscodecs ole32 shell32)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")
 
 # DS2Fix version (git describe), commit and build date for the log header, refreshed at every build.

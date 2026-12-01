@@ -57,4 +57,22 @@ void* AssetFor(void* item, uint64_t visualHash);
 // cloth sub-visuals) Death's visual has and how many of them are in the preview's scene, i.e. drawn there. false: no
 // preview of Death is open (or the preview hooks aren't installed). Game thread.
 bool PreviewParts(int& parts, int& inPreview);
+
+// Photo mode (menu/photomode.cpp): hide Death. His mesh parts (his visual's static / skin / cloth sub-visuals, which
+// is how the inventory preview takes him), those of his equipped weapons and those of `heldGun` (the pickup gun in his
+// hands, fixes::gun::HeldGun; nullptr = none) are taken out of the scene they are drawn in (Scene::remove; a reference
+// is held on each) and later put back into that same scene (Scene::add). His horse and everything else stay. SetDeathHidden(true) is called every frame while hidden: a part the game put back, or a new
+// one, is taken out again; false when Death's visual or the scene calls are not there. SetDeathHidden(false) puts
+// everything back. Game thread.
+bool SetDeathHidden(bool hidden, void* heldGun = nullptr);
+struct HideState {
+    bool available = false;  // the scene calls were found
+    int bodyParts = 0, weaponParts = 0, gunParts = 0;  // out of their scene now
+    int drawn = 0;           // of those, in a scene again right now (read back; 0 = none drawn)
+    unsigned retaken = 0;    // parts the game had put back and were taken out again (counts up)
+    int restoredParts = 0;   // parts the last SetDeathHidden(false) handled
+    int restored = 0, gone = 0;  // put back / dropped by the game meanwhile
+    int backInOwnScene = 0;  // of the restored ones, in the scene they were taken from right now
+};
+HideState GetHideState();  // game thread
 }  // namespace fixes::appearance
