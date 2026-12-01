@@ -12,10 +12,13 @@
 
 #include <Zydis/Zydis.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "patches.h"
@@ -66,9 +69,17 @@ bool EndsFunction(const ZydisDecodedInstruction& ins) {
            ins.mnemonic == ZYDIS_MNEMONIC_JMP && ins.operand_count_visible == 1 && !(ins.attributes & ZYDIS_ATTRIB_IS_RELATIVE);
 }
 
-int g_failures = 0;
+// Patches are checked on several threads; each one's lines go to its own buffer, printed in table order at the end.
+std::atomic<int> g_failures = 0;
+thread_local std::string* g_out = nullptr;
+template <class... A>
+void Print(const char* fmt, A... a) {
+    char buf[256];
+    std::snprintf(buf, sizeof buf, fmt, a...);
+    *g_out += buf;
+}
 void Fail(const PatchSpec& p, const std::string& why) {
-    std::printf("  FAIL %s: %s\n", p.name, why.c_str());
+    Print("  FAIL %s: %s\n", p.name, why.c_str());
     ++g_failures;
 }
 
@@ -124,9 +135,9 @@ void Check(const Image& img, const ZydisDecoder& dec, const PatchSpec& p) {
         }
     }
     if (p.skipOffset)
-        std::printf("  ok   %-36s RVA %#x -> skip RVA %#x\n", p.name, hook, hook + p.skipOffset);
+        Print("  ok   %-36s RVA %#x -> skip RVA %#x\n", p.name, hook, hook + p.skipOffset);
     else
-        std::printf("  ok   %-36s RVA %#x\n", p.name, hook);
+        Print("  ok   %-36s RVA %#x\n", p.name, hook);
 }
 }  // namespace
 
@@ -145,7 +156,20 @@ int main(int argc, char** argv) {
     ZydisDecoderInit(&dec, ZYDIS_MACHINE_MODE_LONG_64, ZYDIS_STACK_WIDTH_64);
 
     std::printf("patchcheck: %s\n", path.c_str());
-    for (auto& p : patches::kAll) Check(img, dec, p);
-    std::printf("%s: %zu patches, %d failed\n", g_failures ? "FAILED" : "PASSED", patches::kAll.size(), g_failures);
-    return g_failures ? 1 : 0;
+    // Half the CPU threads, like build.bat's compile.
+    std::vector<std::string> out(patches::kAll.size());
+    std::atomic<size_t> next = 0;
+    std::vector<std::thread> threads(std::max(1u, std::thread::hardware_concurrency() / 2));
+    for (auto& t : threads)
+        t = std::thread([&] {
+            for (size_t i; (i = next++) < patches::kAll.size();) {
+                g_out = &out[i];
+                Check(img, dec, patches::kAll[i]);
+            }
+        });
+    for (auto& t : threads) t.join();
+    for (auto& lines : out) std::fputs(lines.c_str(), stdout);
+    int failures = g_failures;
+    std::printf("%s: %zu patches, %d failed\n", failures ? "FAILED" : "PASSED", patches::kAll.size(), failures);
+    return failures ? 1 : 0;
 }

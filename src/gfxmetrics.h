@@ -394,6 +394,94 @@ inline float HighFreq(const Image& img) {
     return static_cast<float>(sum / (static_cast<double>(img.w - 2) * (img.h - 2)));
 }
 
+// A cast shadow, from two frames of the same view with an object shown (`shown`) and taken out of the scene
+// (`hidden`). The ground under a shadow keeps its texture and hue and only gets darker, so a shadow block is one where
+// `shown` is a darkened copy of `hidden`: every channel's block mean at kShadowMin..kShadowMax of the hidden one, the
+// three ratios within kShadowHue of each other, the hidden block not near black, and the block's luma pattern
+// following the hidden one (correlation >= 0.6) unless the hidden block is flat. The object's own pixels (its colours
+// over the background, another pattern) mostly fail these. `changed`: blocks whose mean luma moved by more than 6
+// (the object and its shadow). `mask`: 1 per shadow block, row-major bw x bh.
+struct ShadowBlocks {
+    int shadow = 0, changed = 0, total = 0;
+    int bw = 0, bh = 0, size = 0;
+    std::vector<uint8_t> mask;
+};
+constexpr float kShadowMin = 0.15f, kShadowMax = 0.85f, kShadowHue = 0.15f;
+inline ShadowBlocks FindShadow(const Image& shown, const Image& hidden, int size = 8) {
+    ShadowBlocks r;
+    if (shown.empty() || shown.w != hidden.w || shown.h != hidden.h || size <= 1) return r;
+    r.size = size;
+    r.bw = shown.w / size;
+    r.bh = shown.h / size;
+    r.total = r.bw * r.bh;
+    r.mask.assign(static_cast<size_t>(r.total), 0);
+    const int n = size * size;
+    std::vector<float> ls(static_cast<size_t>(n)), lh(static_cast<size_t>(n));
+    for (int by = 0; by < r.bh; ++by)
+        for (int bx = 0; bx < r.bw; ++bx) {
+            double cs[3] = {}, ch[3] = {};
+            int k = 0;
+            for (int y = by * size; y < (by + 1) * size; ++y)
+                for (int x = bx * size; x < (bx + 1) * size; ++x, ++k) {
+                    const uint8_t *s = shown.px(x, y), *h = hidden.px(x, y);
+                    for (int c = 0; c < 3; ++c) cs[c] += s[c], ch[c] += h[c];
+                    ls[k] = Luma(s);
+                    lh[k] = Luma(h);
+                }
+            double ms = 0, mh = 0;
+            for (int i = 0; i < n; ++i) ms += ls[i], mh += lh[i];
+            ms /= n;
+            mh /= n;
+            if (std::fabs(ms - mh) > 6) ++r.changed;
+            if (mh < 20) continue;
+            float kmin = 9, kmax = -9;
+            bool ok = true;
+            for (int c = 0; c < 3; ++c) {
+                double h = ch[c] / n, s = cs[c] / n;
+                if (h < 4) continue;  // a channel too dark to give a ratio (deep blue / red ground)
+                float kc = static_cast<float>(s / h);
+                kmin = std::min(kmin, kc);
+                kmax = std::max(kmax, kc);
+            }
+            if (kmax < kmin || kmin < kShadowMin || kmax > kShadowMax || kmax - kmin > kShadowHue) ok = false;
+            if (ok) {
+                double vs = 0, vh = 0, cov = 0;
+                for (int i = 0; i < n; ++i) {
+                    double a = ls[i] - ms, b = lh[i] - mh;
+                    vs += a * a;
+                    vh += b * b;
+                    cov += a * b;
+                }
+                double sdh = std::sqrt(vh / n);
+                if (sdh >= 4) ok = vs > 0 && cov / std::sqrt(vs * vh) >= 0.6;
+                else ok = std::sqrt(vs / n) < 4 + sdh;  // flat ground stays flat in the shadow
+            }
+            if (ok) {
+                ++r.shadow;
+                r.mask[static_cast<size_t>(by) * r.bw + bx] = 1;
+            }
+        }
+    return r;
+}
+
+// `img` with the shadow blocks of `s` tinted red (for the report's pictures).
+inline Image ShadowOverlay(const Image& img, const ShadowBlocks& s) {
+    Image out = img;
+    if (s.size <= 0 || img.w < s.bw * s.size || img.h < s.bh * s.size) return out;
+    for (int by = 0; by < s.bh; ++by)
+        for (int bx = 0; bx < s.bw; ++bx) {
+            if (!s.mask[static_cast<size_t>(by) * s.bw + bx]) continue;
+            for (int y = by * s.size; y < (by + 1) * s.size; ++y)
+                for (int x = bx * s.size; x < (bx + 1) * s.size; ++x) {
+                    uint8_t* p = &out.rgb[(static_cast<size_t>(y) * out.w + x) * 3];
+                    p[0] = static_cast<uint8_t>(std::min(255, p[0] / 2 + 128));
+                    p[1] = static_cast<uint8_t>(p[1] / 2);
+                    p[2] = static_cast<uint8_t>(p[2] / 2);
+                }
+        }
+    return out;
+}
+
 // Frame pacing from a list of frame intervals in seconds.
 struct FrameStats {
     int frames = 0;

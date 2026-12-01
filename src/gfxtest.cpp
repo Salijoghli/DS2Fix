@@ -52,6 +52,19 @@
 // The occlusion at 100 % also runs at FOV x1.0 / x1.7 / x2.5, switched live in the same launch (held for the base,
 // value and restored frames), and every occlusion run must use the FOV the game rendered the frame with.
 //
+// Places (tools/gfxtest.ps1 -Places, flag file lines "place=<name>[ shadow]: <dev toolkit commands>"): the whole run
+// once per place, Death put there by the dev toolkit first (fixes::devtools: saves blocked, god mode, then the place's
+// commands; the next step waits until the toolkit is idle and checks it logged no failure). Captures go to
+// DS2Fix_gfxtest_captures\<place>\, the report gets a section per place and DS2Fix_gfxtest_results.tsv one line per
+// verdict (place, status, check). A "shadow" place runs only the baseline and Death's shadow check. Per place also:
+//   - the natural effects along the camera turn, counted (not only notes): heat haze, stable lights (the game's own
+//     fades), depth of field (the game's own focus) and draw distance, as the game draws them there;
+//   - Death's shadow: frames with Death shown and taken out of the scene (appearance::SetDeathHidden, as photo mode),
+//     with StableLights at the user's value and switched; gfxmetrics::FindShadow counts blocks where the ground is a
+//     darkened copy of itself (his shadow), so a light that loses his shadow with one value shows;
+//   - frame times from the arrival on (first visit: shader compiles) with the longest frames and what ran then, and a
+//     black picture at the start.
+//
 // Not an image check, and said so in the report (STATE-ONLY): draw distance when nothing changed on screen, settings
 // that need a restart (borderless, shadow resolution: tools/gfxtest.ps1 -ShadowSweep relaunches once per
 // resolution), and the always-on timing fix.
@@ -61,6 +74,8 @@
 #include <windows.h>
 #include <d3d9.h>
 #include <algorithm>
+#include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -79,13 +94,16 @@
 #include "log.h"
 #include "settings.h"
 #include "timing.h"
+#include "fixes/appearance.h"
 #include "fixes/borderless.h"
 #include "fixes/camera.h"
+#include "fixes/devtools.h"
 #include "fixes/drawdistance.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/gametiming.h"
+#include "fixes/gun.h"
 #include "fixes/lightfade.h"
 #include "fixes/postfx.h"
 #include "fixes/shadows.h"
@@ -99,7 +117,7 @@ double g_startDelay = 0;  // flag file "delay=<s>": extra gameplay seconds befor
 constexpr double kSettleSec = 0.7;         // after a change, before capturing
 constexpr double kFpsSettleSec = 1.0;
 constexpr double kFpsMeasureSec = 3.0;
-constexpr double kTimeoutSec = 420.0;      // from the start of the run; aborts (settings restored) after this
+constexpr double kTimeoutSec = 600.0;      // from the start of the run (each place's); aborts (settings restored) after this
 constexpr int kMaxInterruptions = 5;
 constexpr int kMaxRetries = 2;             // per case, when the scene moved during it
 constexpr double kStillMaxSec = 25.0;      // wait at most this long for the camera to come to rest
@@ -125,6 +143,23 @@ bool g_cascadeFov1 = false, g_fov1Pass = false;
 // the orbit again over the bad angles with one DS2Fix feature at a time back at the game's own behaviour.
 // "bisect-baseline": the first orbit only (a relaunch with a restart-only setting changed in DS2Fix.ini).
 bool g_bisect = false, g_bisectBaselineOnly = false;
+
+// Places (see the top of the file).
+struct Place {
+    std::string name, cmds;  // cmds: dev toolkit commands, ';'-separated ("" = stay where the save starts)
+    bool shadowOnly = false;
+};
+std::vector<Place> g_places;
+size_t g_placeIdx = 0;
+bool g_placeReady = false;  // Death is at the current place (its travel finished); always true without places
+bool g_toolkitPrimed = false;
+int g_travelSub = 0;
+double g_travelStart = 0, g_arriveAt = 0;
+unsigned g_travelFails = 0;
+std::wstring g_outRoot;  // DS2Fix_gfxtest_captures\ (g_outDir is the place's folder in it)
+std::vector<std::string> g_results;  // "place\tstatus\tcheck"
+std::string PlaceName() { return g_places.empty() ? "start" : g_places[g_placeIdx].name; }
+bool PlaceShadowOnly() { return !g_places.empty() && g_places[g_placeIdx].shadowOnly; }
 
 // ---- settings
 
@@ -161,13 +196,19 @@ const Target kTargets[] = {
     {Id::MaxFps, L"FrameLimiter", L"MaxFps", {30, 45, 0}, false},
 };
 
-// Switched at every angle of the camera turn (the first value that isn't the user's). Heat haze here is the natural
-// one (whatever distorts in view), reported as a note: its verdict is the still case's.
+// Switched at every angle of the camera turn (the first value that isn't the user's), with nothing forced: heat haze,
+// stable lights, depth of field and draw distance here are as the game draws the place (whatever distorts in view,
+// the game's own light fades and focus, what stands at the fade edge), each its own verdict next to the forced still
+// case's.
 const Target kTurnTargets[] = {
     {Id::StableLights, L"Lighting", L"StableLights", {0, 1}, true},
     {Id::GodRays, L"PostFX", L"GodRays", {0, 1}, true},
     {Id::HeatHaze, L"PostFX", L"HeatHaze", {0, 1}, true},
+    {Id::DepthOfField, L"PostFX", L"DepthOfField", {0, 2}, false},
+    {Id::DrawDistance, L"Graphics", L"DrawDistance", {0.5f, 3.0f}, false},
 };
+// Death's shadow check: StableLights at the user's value, then switched.
+const Target kShadowLights = {Id::StableLights, L"Lighting", L"StableLights", {0, 1}, true};
 
 // Shadow check on the camera orbit, not an FOV test: at every angle the frame at the game's FOV is compared with the
 // middle of the user's wider frame (same view, gfxmetrics::CenterZoom). Black areas only in the wide frame mean the
@@ -197,7 +238,13 @@ void SetForced(Id id, bool on) {
     if (id == Id::StableLights) fixes::lightfade::SetTestFadeAll(on);
 }
 
+// Death taken out of the scene for the shadow check: asked here, done by the game-thread listener (OnGameTick).
+std::atomic<bool> g_hideWant{false};
+std::atomic<bool> g_hideOk{false};
+std::atomic<int> g_hideParts{0};  // Death's mesh parts out of the scene (read on the game thread, OnGameTick)
+
 void ClearTestOverrides() {
+    g_hideWant = false;
     fixes::postfx::SetTestFocus(false);
     fixes::postfx::SetTestDistortion(false);
     fixes::lightfade::SetTestFadeAll(false);
@@ -277,6 +324,7 @@ bool RestoreAll() {
 
 struct Capture {
     Image thumb, crop, hud;  // hud: native-resolution patch of the health portrait, to see whether it got sharpened
+    Image body;              // native-resolution middle / lower part where Death stands (shadow check only)
     std::string error;
     bool ok() const { return error.empty() && !thumb.empty(); }
 };
@@ -284,6 +332,7 @@ struct Capture {
 struct CaptureCtx {
     IDirect3DDevice9* dev;
     Capture* out;
+    bool body;
 };
 
 void DoCapture(void* p) {
@@ -334,13 +383,14 @@ void DoCapture(void* p) {
     out.crop = CropBgra(bits, r.Pitch, w, h, (w - cs) / 2, (h - cs) / 2, cs, cs);
     // Inside Death's portrait (top left) at the default HUD layout, measured at 16:9: opaque HUD, no 3D behind it.
     out.hud = CropBgra(bits, r.Pitch, w, h, w * 75 / 1000, h * 6 / 100, w * 3 / 100, h * 5 / 100);
+    if (c.body) out.body = CropBgra(bits, r.Pitch, w, h, w * 30 / 100, h * 35 / 100, w * 40 / 100, h * 63 / 100);
     sys->UnlockRect();
     release();
 }
 
-Capture Grab(IDirect3DDevice9* dev) {
+Capture Grab(IDirect3DDevice9* dev, bool body = false) {
     Capture c;
-    CaptureCtx ctx{dev, &c};
+    CaptureCtx ctx{dev, &c, body};
     if (!Guard(DoCapture, &ctx)) c.error = "exception during capture";
     return c;
 }
@@ -375,13 +425,14 @@ struct StateResult {
 };
 
 // What the module reports while value v is applied, over the window s0 (just applied) -> s1 (capture).
-StateResult CheckState(Id id, float v, const Snap& s0, const Snap& s1) {
+// natural: switched as the game draws the scene (camera turn), no test forcing expected.
+StateResult CheckState(Id id, float v, const Snap& s0, const Snap& s1, bool natural = false) {
     StateResult r;
     const auto& p = s1.pfx;
     char b[512];
     auto ran = [&](uint32_t before, uint32_t after, const char* what) {
         uint32_t n = after - before;
-        if (n == 0) r.ok = false;
+        if (n == 0 && !natural) r.ok = false;  // as the game draws it, a scene without the effect may skip the pass
         std::snprintf(b, sizeof b, "%s hook ran %u x", what, n);
         return std::string(b);
     };
@@ -404,7 +455,7 @@ StateResult CheckState(Id id, float v, const Snap& s0, const Snap& s1) {
         case Id::DepthOfField: {
             r.text = ran(s0.pfx.dofHits, p.dofHits, "DoF");
             uint32_t forced = p.focusForced - s0.pfx.focusForced;
-            r.ok &= Near(p.dof, v) && forced > 0;
+            r.ok &= Near(p.dof, v) && (natural || forced > 0);
             r.inScene = p.lastGameMaxBlur > 0.001f;
             std::snprintf(b, sizeof b, ", x%.2f applied, game MaxBlur %.3f (focus %.0f, ramp %.0f), test focus forced %u x", p.dof,
                           p.lastGameMaxBlur, p.lastGameBlurStart, p.lastGameBlurRange, forced);
@@ -552,6 +603,7 @@ void Report(const char* status, const std::string& name, const std::string& text
         logger::Info("GfxTest: {}", g_report.back());
         return;
     }
+    g_results.push_back(PlaceName() + "\t" + status + "\t" + name);
     if (!std::strcmp(status, "PASS")) ++g_pass;
     else if (!std::strcmp(status, "FAIL")) ++g_fail;
     else if (!std::strcmp(status, "STATE-ONLY")) ++g_stateOnly;
@@ -577,7 +629,12 @@ struct Case {
     float fov = 0;     // FOV scale held (switched live) for base, value and restored frames; 0 = the user's
 };
 
-enum class Phase { WaitGameplay, Still, Baseline, HudProbe, Cases, Presets, Turn, Orbit, Finish, Done };
+enum class Phase { WaitGameplay, Travel, Still, Baseline, HudProbe, Cases, Presets, DeathShadow, Turn, Orbit, Finish, Done };
+const char* PhaseName(Phase p) {
+    static const char* kNames[] = {"waiting", "travel", "camera settling", "baseline", "HUD probe", "cases", "presets",
+                                   "Death's shadow", "camera turn", "camera orbit", "finish", "done"};
+    return kNames[static_cast<int>(p)];
+}
 Phase g_phase = Phase::WaitGameplay;
 timing::Sustain g_gameplay;
 double g_lastPresent = 0, g_runStart = 0;
@@ -927,6 +984,9 @@ bool Evaluate(const Case& c, const Capture& rest) {
 
     const char* status;
     if (!st.ok || !back) status = "FAIL";
+    else if (!im.restored && g_baseStable < 70.0f)
+        status = "WARN", text += "; did not return to the baseline, but the place is too animated to tell (baseline " +
+                                   std::to_string(static_cast<int>(g_baseStable)) + "% still)";
     else if (!im.restored) status = "FAIL", text += "; picture did not return to the baseline";
     else if (im.visible) status = "PASS", text += !Forced(id)                ? ""
                                                  : id == Id::DepthOfField ? "; with the test focus (everything in the blur range)"
@@ -1027,7 +1087,7 @@ void EvaluatePose(const Capture& rest, const Capture& prevBase) {
         const Snap& s0 = g_turnSnaps[k].first;
         const Snap& s1 = g_turnSnaps[k].second;
         ++k;
-        StateResult st = CheckState(v.t->id, v.value, s0, s1);
+        StateResult st = CheckState(v.t->id, v.value, s0, s1, true);
         if (v.stateOk) v.stateText = st.text;
         if (!st.ok) v.stateOk = false;
         if (st.inScene) ++v.inScene;
@@ -1113,6 +1173,10 @@ void ReportTurn() {
                   g_poses.size(), kTurnStep, kTurnSkyStep, kTurnSkyPitch, moved, g_noise, g_viewTurned ? "applied" : "NOT applied");
     Note(b);
     bool turned = g_viewTurned && moved > std::max(4.0f, g_noise * 3);
+    // The view turned, but the still picture moves about as much (fire, enemies): too animated to judge here.
+    bool noisy = g_viewTurned && !turned && moved > 4.0f;
+    char noisyText[160];
+    std::snprintf(noisyText, sizeof noisyText, "; the place moves too much to judge a turn (still noise %.1f against %.1f between angles)", g_noise, moved);
     std::snprintf(b, sizeof b, "most blocks changed at one angle %.1f%% (yaw %.0f, pitch %.0f), darkening jumps up to %.2f; per level angle: ",
                   control.best, control.bestPose.yaw, control.bestPose.pitch, controlPops.maxJump);
     Report(control.stateOk && turned ? "PASS" : "WARN", control.name,
@@ -1152,15 +1216,27 @@ void ReportTurn() {
             SaveBmp(v.bestValue.thumb, v.file + yaw);
             SaveBmp(v.bestRest.thumb, v.file + yaw + "_c_restored");
         }
-        // Natural haze and the game's own light fades: informational, the verdicts are the forced still cases.
-        if (id == Id::HeatHaze || id == Id::StableLights) {
-            Note(std::string(id == Id::HeatHaze ? "heat haze" : "stable lights (the game's own fades)") +
-                 " along the turn (not counted): " + text + (visible ? "; visible" : "; not visible"));
+        // Natural effects as the game draws this place (the forced still cases are the option's own check): counted,
+        // so a place where the effect is in view must show it.
+        if (id == Id::HeatHaze || id == Id::StableLights || id == Id::DepthOfField || id == Id::DrawDistance) {
+            const char* status;
+            if (!v.stateOk) status = "FAIL";
+            else if (!turned) status = noisy ? "WARN" : "FAIL", text += noisy ? noisyText : "; the view did not turn, nothing judged";
+            else if (visible) status = "PASS", text += "; visible as the game draws this place";
+            else if (id == Id::DrawDistance) status = "STATE-ONLY", text += "; nothing at the fade / cull edge in view here";
+            else if (v.inScene == 0)
+                status = "STATE-ONLY", text += id == Id::HeatHaze       ? "; no heat haze objects drawn here"
+                                             : id == Id::DepthOfField   ? "; the game has no depth of field here"
+                                                                        : "; the game faded no light at any angle";
+            else if (id == Id::StableLights && fixes::lightfade::GetTestState().lowest > 0.8f)
+                status = "STATE-ONLY", text += "; the game's fades here are too slight to see (no light below x0.8)";
+            else status = "WARN", text += "; the game had the effect here but the picture didn't change";
+            Report(status, v.name, text);
             continue;
         }
         const char* status;
         if (!v.stateOk) status = "FAIL";
-        else if (!turned) status = "FAIL", text += "; the view did not turn, nothing judged";
+        else if (!turned) status = noisy ? "WARN" : "FAIL", text += noisy ? noisyText : "; the view did not turn, nothing judged";
         else if (visible) status = "PASS";
         else if (id == Id::StableLights && v.inScene == 0) status = "STATE-ONLY", text += "; the game faded no light at any angle";
         else if (id == Id::StableLights && fixes::lightfade::GetTestState().lowest > 0.8f)
@@ -1349,9 +1425,88 @@ void WriteReport() {
         "PASS = the picture (or frame rate) changed as expected and came back; STATE-ONLY = only the module state could be\n"
         "checked (effect not visible from a still camera, not in this scene, or restart-only); WARN = state fine and the effect\n"
         "is in the scene, but no visible change. \"(camera turn)\" = judged while the view turns all the way round where the\n"
-        "camera stands. Captures: DS2Fix_gfxtest_captures\\*.bmp (00_baseline = before any change).\n\n";
+        "camera stands. Captures: DS2Fix_gfxtest_captures\\*.bmp (00_baseline = before any change; with places one\n"
+        "folder per place).\n\n";
     for (auto& l : g_report) text += l + "\n";
     std::ofstream(g_dir + L"DS2Fix_gfxtest.txt", std::ios::binary) << text;
+    std::string tsv = "place\tstatus\tcheck\n";
+    for (auto& l : g_results) tsv += l + "\n";
+    std::ofstream(g_dir + L"DS2Fix_gfxtest_results.tsv", std::ios::binary) << tsv;
+}
+
+// ---- frame times per place (from the arrival: the first visit compiles shaders and streams)
+
+constexpr double kFirstVisitSec = 15.0;  // after the arrival: the "first visit" window
+constexpr double kSpikeMs = 100.0;       // frames this long are listed with what ran
+constexpr double kHitchFailMs = 250.0;   // after the first visit window: WARN above this
+struct FrameLog {
+    int frames = 0, firstOver50 = 0, restOver50 = 0, restOver100 = 0;
+    double firstMax = 0, restMax = 0;
+    std::vector<std::string> spikes;  // the longest, with time and what ran
+};
+FrameLog g_frameLog;
+std::string g_frameWhat;  // the current case / variant, for spike labels
+
+void LogFrame(double dt, double now) {
+    if (dt <= 0 || g_arriveAt <= 0 || !fixes::gamestate::InGameplay()) return;
+    double ms = dt * 1000.0, t = now - g_arriveAt;
+    auto& f = g_frameLog;
+    ++f.frames;
+    if (t < kFirstVisitSec) {
+        f.firstMax = std::max(f.firstMax, ms);
+        if (ms > 50) ++f.firstOver50;
+    } else {
+        f.restMax = std::max(f.restMax, ms);
+        if (ms > 50) ++f.restOver50;
+        if (ms > 100) ++f.restOver100;
+    }
+    if (ms >= kSpikeMs && f.spikes.size() < 12) {
+        char b[200];
+        bool named = (g_phase == Phase::Cases || g_phase == Phase::DeathShadow) && !g_frameWhat.empty();
+        std::snprintf(b, sizeof b, "%.0f ms at +%.1f s (%s%s%s)", ms, t, PhaseName(g_phase), named ? ": " : "",
+                      named ? g_frameWhat.c_str() : "");
+        f.spikes.push_back(b);
+        logger::Info("GfxTest: long frame {}", b);
+    }
+}
+
+void ReportFrames() {
+    auto& f = g_frameLog;
+    char b[400];
+    std::snprintf(b, sizeof b,
+                  "%d frames in gameplay since the arrival; first %.0f s (first visit): longest %.0f ms, %d over 50 ms; after: "
+                  "longest %.0f ms, %d over 50 ms, %d over 100 ms",
+                  f.frames, kFirstVisitSec, f.firstMax, f.firstOver50, f.restMax, f.restOver50, f.restOver100);
+    std::string text = b;
+    if (!f.spikes.empty()) {
+        text += "; frames over 100 ms: ";
+        for (size_t i = 0; i < f.spikes.size(); ++i) text += (i ? ", " : "") + f.spikes[i];
+    }
+    bool bad = f.restMax > kHitchFailMs;
+    if (bad) text += "; a hitch over 250 ms after the first visit window";
+    Report(f.frames < 60 ? "WARN" : bad ? "WARN" : "PASS", "Frame times", text);
+}
+
+void ResetRun();
+void WriteReport();
+
+// After a place (or the run without places): the next place, or the end of the test.
+void NextPlaceOrDone() {
+    if (!g_places.empty() && g_placeIdx + 1 < g_places.size()) {
+        WriteReport();  // so far (the game may die at the next place)
+        ResetRun();
+        ++g_placeIdx;
+        g_placeReady = false;
+        g_travelSub = 0;
+        g_gameplay.Reset();
+        g_phase = Phase::WaitGameplay;
+        return;
+    }
+    WriteReport();
+    logger::Info("GfxTest: done - {} - {} PASS, {} STATE-ONLY, {} WARN, {} FAIL{} -> DS2Fix_gfxtest.txt", g_fail ? "FAIL" : "PASS",
+                 g_pass, g_stateOnly, g_warn, g_fail,
+                 g_places.empty() ? "" : (" over " + std::to_string(g_places.size()) + " place(s)").c_str());
+    g_phase = Phase::Done;
 }
 
 void Finish() {
@@ -1370,15 +1525,24 @@ void Finish() {
            std::string(allBack ? "every module back at the DS2Fix.ini values" : "a module is NOT back at its DS2Fix.ini value") +
                (restored ? "" : ", exception in a reload") + (iniSame ? ", DS2Fix.ini untouched" : ", DS2Fix.ini CHANGED during the test"));
     if (!g_abort.empty()) Report("FAIL", "Run", "aborted: " + g_abort);
-    WriteReport();
-    logger::Info("GfxTest: done - {} - {} PASS, {} STATE-ONLY, {} WARN, {} FAIL in {:.0f} s -> DS2Fix_gfxtest.txt", g_fail ? "FAIL" : "PASS",
-                 g_pass, g_stateOnly, g_warn, g_fail, timing::Seconds() - g_runStart);
-    g_phase = Phase::Done;
+    ReportFrames();
+    if (!g_places.empty())
+        logger::Info("GfxTest: place {}/{} {}: done in {:.0f} s", g_placeIdx + 1, g_places.size(), PlaceName(),
+                     timing::Seconds() - g_runStart);
+    NextPlaceOrDone();
 }
+
+std::wstring Widen(const std::string& s) { return std::wstring(s.begin(), s.end()); }
 
 void Start() {
     g_runStart = timing::Seconds();
     DeleteFileW(g_flag.c_str());  // runs once, also if the game dies during the run
+    CreateDirectoryW(g_outRoot.c_str(), nullptr);
+    if (!g_places.empty()) {
+        g_outDir = g_outRoot + Widen(PlaceName()) + L"\\";
+        logger::Info("GfxTest: place {}/{} {}: start", g_placeIdx + 1, g_places.size(), PlaceName());
+    }
+    if (g_arriveAt <= 0) g_arriveAt = g_runStart;
     CreateDirectoryW(g_outDir.c_str(), nullptr);
     // A -ShadowSweep launch adds its capture next to the main run's instead of clearing them.
     WIN32_FIND_DATAW fd;
@@ -1389,7 +1553,7 @@ void Start() {
         FindClose(h);
     }
     IniStamp(g_iniTime, g_iniSize);
-    if (!g_shadowsOnly && !g_bisect) BuildCases();
+    if (!g_shadowsOnly && !g_bisect && !PlaceShadowOnly()) BuildCases();
     BuildOrbit();
     logger::Info("GfxTest: start, {} value(s) to test{}", g_cases.size(),
                  g_bisect ? " (shadow black-out bisect)" : g_shadowsOnly ? " (shadow map state only)" : "");
@@ -1440,9 +1604,13 @@ void NextVariant() {
 
 bool g_presetsDone = false;
 
+bool g_deathShadowDone = false;
+
 Phase AfterCases() {
     if (g_shadowsOnly || g_bisect) return Phase::Orbit;
+    if (PlaceShadowOnly()) return g_deathShadowDone ? Phase::Finish : Phase::DeathShadow;
     if (!g_presetsDone) return Phase::Presets;
+    if (!g_deathShadowDone) return Phase::DeathShadow;
     return !g_poses.empty() && g_turn.size() >= 2 ? Phase::Turn : Phase::Orbit;
 }
 
@@ -1990,13 +2158,307 @@ std::string OrbitSummary() {
     return b;
 }
 
+// ---- places: travel with the dev toolkit
+
+std::vector<std::string> SplitCmds(const std::string& s) {
+    std::vector<std::string> out;
+    size_t p = 0;
+    while (p <= s.size()) {
+        size_t q = s.find(';', p);
+        std::string part = s.substr(p, q == std::string::npos ? std::string::npos : q - p);
+        size_t a = part.find_first_not_of(" \t"), b = part.find_last_not_of(" \t\r\n");
+        if (a != std::string::npos) out.push_back(part.substr(a, b - a + 1));
+        if (q == std::string::npos) break;
+        p = q + 1;
+    }
+    return out;
+}
+
+void SkipPlace(const std::string& why) {
+    Report("FAIL", "Travel", why);
+    logger::Info("GfxTest: place {}/{} {}: skipped ({})", g_placeIdx + 1, g_places.size(), PlaceName(), why);
+    NextPlaceOrDone();
+}
+
+void TravelTick(double now) {
+    const Place& p = g_places[g_placeIdx];
+    if (g_travelSub == 0) {
+        g_report.push_back("");
+        g_report.push_back("=== Place " + std::to_string(g_placeIdx + 1) + "/" + std::to_string(g_places.size()) + ": " + p.name +
+                           (p.cmds.empty() ? " (where the save starts)" : " (" + p.cmds + ")") +
+                           (p.shadowOnly ? ", Death's shadow only" : "") + " ===");
+        logger::Info("GfxTest: place {}/{} {}: travelling ({})", g_placeIdx + 1, g_places.size(), p.name,
+                     p.cmds.empty() ? "stays" : p.cmds);
+        if (!fixes::devtools::Ready()) return SkipPlace("the dev toolkit is not installed (see the Dev: line in DS2Fix.log)");
+        g_travelFails = fixes::devtools::FailCount();
+        bool ok = true;
+        if (!g_toolkitPrimed) {  // the first place: saves blocked for the session, Death can't die meanwhile
+            ok &= fixes::devtools::Queue("saves=block");
+            ok &= fixes::devtools::Queue("god=1");
+            g_toolkitPrimed = true;
+        }
+        for (auto& c : SplitCmds(p.cmds)) ok &= fixes::devtools::Queue(c);
+        if (!ok) return SkipPlace("the dev toolkit's queue is full");
+        g_travelStart = now;
+        g_travelSub = 1;
+        return;
+    }
+    if (now - g_travelStart < 1.0) return;
+    bool idle = fixes::devtools::Busy().empty() && fixes::devtools::Pending() == 0;
+    if (!idle) {
+        if (now - g_travelStart > 180) return SkipPlace("the dev toolkit did not finish within 180 s");
+        return;
+    }
+    auto recent = fixes::devtools::Recent();
+    std::string last = recent.empty() ? "" : recent.back();
+    if (fixes::devtools::FailCount() != g_travelFails) return SkipPlace("the dev toolkit failed: " + last);
+    logger::Info("GfxTest: place {}/{} {}: arrived ({:.0f} s; {})", g_placeIdx + 1, g_places.size(), p.name,
+                 now - g_travelStart, last);
+    if (!p.cmds.empty()) {
+        std::string world;
+        float pos[3] = {};
+        char at[96] = "";
+        if (fixes::devtools::Where(world, pos))
+            std::snprintf(at, sizeof at, "Death in %s at %.0f, %.0f, %.0f; ", world.c_str(), pos[0], pos[1], pos[2]);
+        Report("PASS", "Travel", std::string(at) + "after " + std::to_string(static_cast<int>(now - g_travelStart)) + " s: " + last);
+    }
+    g_placeReady = true;
+    g_arriveAt = now;
+    g_travelSub = 0;
+    g_gameplay.Reset();
+    g_phase = Phase::WaitGameplay;
+}
+
+// ---- Death's shadow (see the top of the file)
+
+constexpr int kShadowMinBlocks = 24;  // shadow blocks (8x8 native px) that count as "Death casts a shadow"
+int g_shadowRound = 0;                // 0: StableLights at the user's value, 1: switched
+Capture g_shadowShown[2], g_shadowHidden[2];
+gfxmetrics::ShadowBlocks g_shadowFound[2];
+int g_shadowHiddenParts[2] = {};
+
+void ReportDeathShadow() {
+    float user = Original(kShadowLights), other = user != 0 ? 0.0f : 1.0f;
+    float val[2] = {user, other};
+    char b[600];
+    std::string text;
+    bool has[2];
+    for (int i = 0; i < 2; ++i) {
+        const auto& f = g_shadowFound[i];
+        has[i] = f.shadow >= kShadowMinBlocks;
+        std::snprintf(b, sizeof b, "%sStableLights %s%s: %d shadow block(s) of %d changed (%d in all, %d mesh parts hidden)",
+                      i ? "; " : "", val[i] != 0 ? "on" : "off", i ? "" : " (user)", f.shadow, f.changed, f.total,
+                      g_shadowHiddenParts[i]);
+        text += b;
+        std::string tag = std::string("death_shadow_sl") + (val[i] != 0 ? "1" : "0");
+        SaveBmp(g_shadowShown[i].body, tag + "_shown");
+        SaveBmp(g_shadowHidden[i].body, tag + "_hidden");
+        SaveBmp(gfxmetrics::ShadowOverlay(g_shadowShown[i].body, f), tag + "_found");
+    }
+    int on = val[0] != 0 ? 0 : 1, off = 1 - on;
+    const char* status;
+    if (!g_hideOk || g_shadowHiddenParts[0] == 0 || g_shadowHiddenParts[1] == 0) {
+        status = "STATE-ONLY";
+        text += "; Death could not be taken out of the scene, nothing judged";
+    } else if (has[on] && has[off]) {
+        status = "PASS";
+        text += "; Death casts a shadow with StableLights on and off";
+    } else if (!has[on] && !has[off]) {
+        status = "WARN";
+        text += "; no shadow of Death found with either value (no shadow-casting light on him here, or too faint: see the "
+                "death_shadow pictures)";
+    } else if (has[on]) {
+        status = "PASS";
+        text += "; a shadow only with StableLights on (the game's own light fade takes it away)";
+    } else {
+        status = "FAIL";
+        text += "; StableLights on takes Death's shadow away (there with it off)";
+    }
+    Report(status, "Death's shadow (StableLights on / off)", text);
+}
+
+void DeathShadowTick(IDirect3DDevice9* dev, double dt) {
+    g_frameWhat = "Death's shadow";
+    switch (g_sub) {
+        case 0:  // start (also after an interruption): Death shown, the user's StableLights
+            g_shadowRound = 0;
+            g_hideWant = false;
+            g_waitLeft = kSettleSec;
+            g_sub = 1;
+            return;
+        case 1:  // shown frame, then hide him
+            if (!Wait(dt)) return;
+            g_shadowShown[g_shadowRound] = Grab(dev, true);
+            g_hideWant = true;
+            g_waitLeft = kSettleSec;
+            g_sub = 2;
+            return;
+        case 2: {  // hidden frame, then show him again and switch StableLights (or finish)
+            if (!Wait(dt)) return;
+            g_shadowHidden[g_shadowRound] = Grab(dev, true);
+            g_shadowHiddenParts[g_shadowRound] = g_hideOk ? g_hideParts.load() : 0;
+            g_hideWant = false;
+            const Capture &sh = g_shadowShown[g_shadowRound], &hi = g_shadowHidden[g_shadowRound];
+            if (sh.body.empty() || hi.body.empty()) {
+                Report("FAIL", "Death's shadow (StableLights on / off)", "capture: " + (sh.ok() ? hi.error : sh.error));
+                RestoreAll();
+                g_deathShadowDone = true;
+                g_waitLeft = kSettleSec;
+                g_sub = 4;
+                return;
+            }
+            g_shadowFound[g_shadowRound] = gfxmetrics::FindShadow(sh.body, hi.body);
+            if (g_shadowRound == 0) {
+                float user = Original(kShadowLights);
+                if (!Apply(kShadowLights, user != 0 ? 0.0f : 1.0f)) {
+                    Report("FAIL", "Death's shadow (StableLights on / off)", "exception while switching StableLights");
+                    g_abort = "exception in the shadow check";
+                    g_phase = Phase::Finish;
+                    return;
+                }
+                g_shadowRound = 1;
+                g_waitLeft = kSettleSec;
+                g_sub = 1;
+                return;
+            }
+            RestoreAll();
+            ReportDeathShadow();
+            g_deathShadowDone = true;
+            g_waitLeft = kSettleSec;
+            g_sub = 4;
+            return;
+        }
+        default:  // settled back at the user's values: fresh baseline, then on
+            if (!Wait(dt)) return;
+            if (Capture rest = Grab(dev); rest.ok()) g_base = std::move(rest);
+            g_sub = 0;
+            g_phase = AfterCases();
+            return;
+    }
+}
+
+// Game thread: Death out of the scene while the shadow check asks for it (as photo mode does), back afterwards.
+void OnGameTick() {
+    static bool hiding = false;
+    if (g_hideWant.load()) {
+        g_hideOk = fixes::appearance::SetDeathHidden(true, fixes::gun::HeldGun());
+        g_hideParts = fixes::appearance::GetHideState().bodyParts;  // game thread, as the hide itself
+        hiding = true;
+    } else if (hiding) {
+        fixes::appearance::SetDeathHidden(false);
+        hiding = false;
+    }
+}
+
+// Everything one place's run collected, back to the start (the report, its counts and the results stay).
+void ResetRun() {
+    ClearTestOverrides();
+    g_waitLeft = 0;
+    g_interrupted = false;
+    g_interruptions = 0;
+    g_sub = 0;
+    g_case = 0;
+    g_cases.clear();
+    g_base = {};
+    g_value = {};
+    g_baselines.clear();
+    g_noise = g_hfNoise = g_baseStable = g_controlBlocks = g_controlBlocks8 = 0;
+    g_attempt = 0;
+    g_prevStill = {};
+    g_stillStart = 0;
+    g_stillPairs = 0;
+    g_s0 = {};
+    g_s1 = {};
+    g_intervals.clear();
+    g_baseFps = {};
+    g_abort.clear();
+    g_forcedOn = false;
+    g_caseFov = 0;
+    g_framesLeft = 0;
+    g_poses.clear();
+    g_turn.clear();
+    g_pose = g_variant = 0;
+    g_turnBase = {};
+    g_turnPrevBase = {};
+    g_turnCaps.clear();
+    g_turnSnaps.clear();
+    g_viewAppliedAtPose = 0;
+    g_viewTurned = true;
+    g_turnMoved = 0;
+    g_turnMovedN = 0;
+    g_shadowTag.clear();
+    g_shadowDark.clear();
+    g_shadowDarkRev.clear();
+    g_shadowBlack.clear();
+    g_shadowWorst = -1;
+    g_shadowWorstPose = {};
+    g_shadowWorstImg = {};
+    g_shadowWorstRef = {};
+    g_shadowRefs = 0;
+    g_orbit.clear();
+    g_orbitIdx = 0;
+    g_orbitStarted = g_orbitReturning = g_orbitFailed = false;
+    g_orbitError.clear();
+    g_orbitYaw0 = g_orbitPitch0 = g_gainX = g_gainY = g_probeYaw = g_probePitch = 0;
+    g_steps = 0;
+    g_orbitWorstErr = 0;
+    g_orbitMissed = 0;
+    g_orbitPitchMin = g_orbitPitchMax = 0;
+    g_orbitBase = {};
+    g_orbitFov = TurnVariant{&kFovCheck, 1.0f, 1.0f, "FOV shadow check", "orbit_fov", false, true, "FOV x1 applied at every angle"};
+    g_dofSharper = false;
+    g_hudPresent = true;
+    g_hudProbeDiff = 0;
+    g_presetLevel = 0;
+    g_presetBase = {};
+    g_presetOriginal = {};
+    g_presetUltraPlus = {};
+    g_presetS0 = {};
+    g_presetsDone = false;
+    g_sun.clear();
+    g_cascadeFixed = {};
+    g_cascadeGame = {};
+    g_cascadeSerial = 0;
+    g_cascadeRelit.clear();
+    g_relitMissMax = g_relitCoveredMax = g_relitMissPct = 0;
+    g_relitMissAngles = g_relitCoveredAngles = 0;
+    g_relitWorstPose = {};
+    g_fixDarkerNear.clear();
+    g_fixDarkerNearMax = g_fixDarkerSceneMax = 0;
+    g_fixDarkerPose = {};
+    g_fov1Pass = false;
+    g_deathShadowDone = false;
+    g_shadowRound = 0;
+    for (int i = 0; i < 2; ++i) {
+        g_shadowShown[i] = {};
+        g_shadowHidden[i] = {};
+        g_shadowFound[i] = {};
+        g_shadowHiddenParts[i] = 0;
+    }
+    g_frameLog = {};
+    g_frameWhat.clear();
+    g_arriveAt = 0;
+}
+
 void Tick(IDirect3DDevice9* dev) {
     double now = timing::Seconds();
     double dt = g_lastPresent > 0 ? now - g_lastPresent : 0;
     g_lastPresent = now;
+    if (g_phase != Phase::Travel && g_phase != Phase::Done) LogFrame(dt, now);
 
+    if (g_phase == Phase::Travel) {
+        TravelTick(now);
+        return;
+    }
     if (g_phase == Phase::WaitGameplay) {
-        if (g_gameplay.Update(fixes::gamestate::InGameplay(), now, 60, kStartGameplaySec + g_startDelay)) {
+        // The first place waits the start delay; the next ones only the usual settling after their travel.
+        double need = kStartGameplaySec + (g_places.empty() || (g_placeIdx == 0 && !g_placeReady) ? g_startDelay : 0);
+        if (g_gameplay.Update(fixes::gamestate::InGameplay(), now, 60, need)) {
+            if (!g_places.empty() && !g_placeReady) {
+                g_phase = Phase::Travel;
+                g_travelSub = 0;
+                return;
+            }
             Start();
             g_phase = Phase::Still;
             g_stillStart = now;
@@ -2097,6 +2559,12 @@ void Tick(IDirect3DDevice9* dev) {
                               "at the user's settings",
                               g_base.thumb.w, g_base.thumb.h, g_baseStable, g_noise, g_hfNoise * 100, g_baseFps.meanFps);
                 Note(t);
+                {
+                    // A black (or nearly black) picture where the game should draw the scene: a renderer problem.
+                    Stats st = Measure(g_base.thumb);
+                    std::snprintf(t, sizeof t, "mean luma %.1f (RGB %.0f/%.0f/%.0f) at the start", st.luma, st.r, st.g, st.b);
+                    Report(st.luma < 3.0f ? "FAIL" : "PASS", "Picture (not black)", t);
+                }
                 if (g_baseStable < 60.0f) Note("less than 60% of the picture is still: image verdicts are less reliable");
             }
             StateChecks(dev);
@@ -2107,6 +2575,7 @@ void Tick(IDirect3DDevice9* dev) {
 
         case Phase::Cases: {
             const Case& c = g_cases[g_case];
+            g_frameWhat = c.name;
             bool fps = c.t->id == Id::MaxFps;
             switch (g_sub) {
                 case 0:
@@ -2288,6 +2757,9 @@ void Tick(IDirect3DDevice9* dev) {
                     return;
                 }
             }
+        case Phase::DeathShadow:
+            DeathShadowTick(dev, dt);
+            return;
         case Phase::Turn: {
             switch (g_sub) {
                 case 0:  // turn the view to this angle
@@ -2573,13 +3045,39 @@ void Install(const std::wstring& gameDir) {
     g_dir = gameDir;
     g_flag = gameDir + L"DS2Fix_gfxtest";
     if (GetFileAttributesW(g_flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;  // normal play: nothing registered
-    g_outDir = gameDir + L"DS2Fix_gfxtest_captures\\";
-    char buf[64]{};
+    g_outRoot = g_outDir = gameDir + L"DS2Fix_gfxtest_captures\\";
+    // Mode words and delay= anywhere outside "place=" lines; one place per "place=<name>[ shadow]: <commands>" line.
+    std::string head;
     if (FILE* f = _wfopen(g_flag.c_str(), L"rb")) {
-        size_t n = std::fread(buf, 1, sizeof buf - 1, f);
-        buf[n] = 0;
+        char line[1024];
+        while (std::fgets(line, sizeof line, f)) {
+            std::string l = line;
+            if (l.rfind("\xEF\xBB\xBF", 0) == 0) l.erase(0, 3);
+            while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+            if (l.rfind("place=", 0) != 0) {
+                head += l + "\n";
+                continue;
+            }
+            size_t colon = l.find(':');
+            Place pl;
+            std::string name = l.substr(6, colon == std::string::npos ? std::string::npos : colon - 6);
+            if (name.size() > 7 && name.compare(name.size() - 7, 7, " shadow") == 0) {
+                pl.shadowOnly = true;
+                name.resize(name.size() - 7);
+            }
+            for (char& c : name)
+                if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_')) c = '_';
+            pl.name = name.empty() ? "place" + std::to_string(g_places.size() + 1) : name;
+            if (colon != std::string::npos) {
+                pl.cmds = l.substr(colon + 1);
+                size_t a = pl.cmds.find_first_not_of(" \t");
+                pl.cmds = a == std::string::npos ? "" : pl.cmds.substr(a);
+            }
+            g_places.push_back(std::move(pl));
+        }
         std::fclose(f);
     }
+    const char* buf = head.c_str();
     if (const char* s = std::strstr(buf, "delay=")) {
         double d = std::atof(s + 6);
         if (d >= 0 && d <= 1200) g_startDelay = d;
@@ -2589,8 +3087,12 @@ void Install(const std::wstring& gameDir) {
     g_shadowsOnly = g_cascadesOnly || std::strstr(buf, "shadows") != nullptr;
     g_bisect = std::strstr(buf, "bisect") != nullptr;
     g_bisectBaselineOnly = std::strstr(buf, "bisect-baseline") != nullptr;
+    if (!g_places.empty() && (g_shadowsOnly || g_bisect)) g_places.clear();  // those modes stay at the start spot
+    g_placeReady = g_places.empty();
     d3d9hook::AddListener(&OnPresent, nullptr);
-    logger::Info("GfxTest: DS2Fix_gfxtest found, the graphics self-test runs once in gameplay{}",
-                 g_cascadesOnly ? " (sun cascade coverage only)" : g_shadowsOnly ? " (shadow map state only)" : "");
+    fixes::framelimiter::AddTickListener(&OnGameTick);
+    logger::Info("GfxTest: DS2Fix_gfxtest found, the graphics self-test runs once in gameplay{}{}",
+                 g_cascadesOnly ? " (sun cascade coverage only)" : g_shadowsOnly ? " (shadow map state only)" : "",
+                 g_places.empty() ? "" : ", at " + std::to_string(g_places.size()) + " place(s)");
 }
 }  // namespace gfxtest

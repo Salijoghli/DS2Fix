@@ -4,22 +4,39 @@ project(DS2Fix LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+# Release: /O2 for every C++ target except those with the DS2FIX_NO_OPTIMIZE property (the unit tests), which get /Od.
+# Set as a compile option instead of CMAKE_CXX_FLAGS_RELEASE so a target can opt out without a flag-override warning.
+string(REGEX REPLACE "/O2|/Ob2" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+set(_ds2fix_opt "$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CXX>,$<NOT:$<BOOL:$<TARGET_PROPERTY:DS2FIX_NO_OPTIMIZE>>>>")
+set(_ds2fix_noopt "$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CXX>,$<BOOL:$<TARGET_PROPERTY:DS2FIX_NO_OPTIMIZE>>>")
+add_compile_options("$<${_ds2fix_opt}:/O2;/Ob2>" "$<${_ds2fix_noopt}:/Od>")
 
 option(DS2FIX_BUILD_TESTS "Build unit tests" ON)
 option(DS2FIX_BUILD_TOOLS "Build patchcheck (offline patch verifier)" ON)
 
 include(FetchContent)
+# Dependencies come as the pinned release's source archive (checked by hash), not a git clone with full history, and
+# are fetched straight into _deps (no sub-build per dependency, CMP0168): a fresh build directory configures in well
+# under a minute instead of ~2.5. Zydis is fetched by safetyhook (a shallow clone: it needs its zycore submodule).
+# CMP0135: files extracted from the archives get the extraction time. The defaults reach the dependencies' own
+# FetchContent calls (safetyhook's Zydis).
+foreach(_p CMP0135 CMP0168)
+    if(POLICY ${_p})
+        cmake_policy(SET ${_p} NEW)
+        set(CMAKE_POLICY_DEFAULT_${_p} NEW)
+    endif()
+endforeach()
 # Some dependencies (doctest, zycore) declare cmake_minimum_required below 3.5, which CMake 4 rejects.
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 set(SAFETYHOOK_FETCH_ZYDIS ON CACHE BOOL "" FORCE)
 FetchContent_Declare(safetyhook
-    GIT_REPOSITORY https://github.com/cursey/safetyhook.git
-    GIT_TAG v0.6.4)
+    URL https://github.com/cursey/safetyhook/archive/refs/tags/v0.6.4.tar.gz
+    URL_HASH SHA256=57c2a7e23e9e0857eb0f5c6322d97d75147b579ae2b8831c821e6dbf6da04298)
 FetchContent_MakeAvailable(safetyhook)
 
 FetchContent_Declare(imgui
-    GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG v1.91.9)
+    URL https://github.com/ocornut/imgui/archive/refs/tags/v1.91.9.tar.gz
+    URL_HASH SHA256=3872a5f90df78fced023c1945f4466b654fd74573370b77b17742149763a7a7c)
 FetchContent_MakeAvailable(imgui)
 add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
@@ -39,6 +56,10 @@ add_library(ds2fix_core STATIC
 target_include_directories(ds2fix_core PUBLIC src)
 target_compile_definitions(ds2fix_core PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
 
+# The settings registry, used by the DLL and the unit tests: compiled once for both.
+add_library(ds2fix_settings OBJECT src/settings.cpp)
+target_link_libraries(ds2fix_settings PUBLIC ds2fix_core)
+
 # Built as dinput8.dll: the game imports DirectInput8Create from it, so Windows loads us automatically.
 add_library(DS2Fix SHARED
     src/dllmain.cpp
@@ -49,7 +70,6 @@ add_library(DS2Fix SHARED
     src/fixes/renderer.cpp
     src/dxvktest.cpp
     src/input.cpp
-    src/settings.cpp
     src/menu/menu.cpp
     src/menu/native.cpp
     src/menu/modpage.cpp
@@ -160,9 +180,14 @@ add_library(DS2Fix SHARED
     src/collecttest.cpp
     src/loadtest.cpp
     src/dinput8.def)
-target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm version)
+target_link_libraries(DS2Fix PRIVATE ds2fix_core ds2fix_settings safetyhook imgui dbghelp psapi dwmapi winmm version)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm windowscodecs ole32 shell32)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")
+# Precompiled header: the system and library headers nearly every file includes (parsed once, not ~120 times).
+# Only headers that don't change with DS2Fix's own code, so editing a project header doesn't rebuild it.
+target_precompile_headers(DS2Fix PRIVATE
+    <windows.h> <algorithm> <atomic> <cmath> <cstdint> <cstdio> <cstdlib> <cstring> <format> <mutex> <string>
+    <string_view> <vector> <safetyhook.hpp>)
 
 # DS2Fix version (git describe), commit and build date for the log header, refreshed at every build.
 find_package(Git QUIET)
@@ -208,8 +233,8 @@ endif()
 
 if(DS2FIX_BUILD_TESTS)
     FetchContent_Declare(doctest
-        GIT_REPOSITORY https://github.com/doctest/doctest.git
-        GIT_TAG v2.4.11)
+        URL https://github.com/doctest/doctest/archive/refs/tags/v2.4.11.tar.gz
+        URL_HASH SHA256=632ed2c05a7f53fa961381497bf8069093f0d6628c5f26286161fbd32a560186)
     FetchContent_MakeAvailable(doctest)
     enable_testing()
     add_executable(ds2fix_tests
@@ -251,9 +276,14 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_padglyphs.cpp
         tests/test_enemyinfo.cpp
         tests/test_where.cpp
-        tests/stubs.cpp
-        src/settings.cpp)
-    target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)
+        tests/stubs.cpp)
+    target_link_libraries(ds2fix_tests PRIVATE ds2fix_core ds2fix_settings doctest::doctest)
     target_compile_definitions(ds2fix_tests PRIVATE DS2FIX_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    # The tests run in a second: built without optimisation (see DS2FIX_NO_OPTIMIZE above); the code they link from
+    # ds2fix_core and ds2fix_settings is the optimised build the DLL uses. doctest and common standard headers are
+    # precompiled; test_main.cpp builds doctest's runner (a define before the include), so it can't use them.
+    set_target_properties(ds2fix_tests PROPERTIES DS2FIX_NO_OPTIMIZE ON)
+    target_precompile_headers(ds2fix_tests PRIVATE <doctest/doctest.h> <algorithm> <cmath> <cstring> <format> <string> <vector>)
+    set_source_files_properties(tests/test_main.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     add_test(NAME unit COMMAND ds2fix_tests)
 endif()
