@@ -112,6 +112,7 @@ add_library(DS2Fix SHARED
     src/fixes/gun.cpp
     src/fixes/sacrifice.cpp
     src/fixes/sacrificescript.cpp
+    src/fixes/gnomad.cpp
     src/fixes/savebackup.cpp
     src/gfxtest.cpp
     src/horsetest.cpp
@@ -120,6 +121,7 @@ add_library(DS2Fix SHARED
     src/lifttest.cpp
     src/movetest.cpp
     src/sacrificetest.cpp
+    src/gnomadtest.cpp
     src/invtest.cpp
     src/cutscenetest.cpp
     src/ridetest.cpp
@@ -230,6 +232,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_diag.cpp
         tests/test_loadtimes.cpp
         tests/test_padcache.cpp
+        tests/test_gnomad.cpp
         tests/stubs.cpp
         src/settings.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)
