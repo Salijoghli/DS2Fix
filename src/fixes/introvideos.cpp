@@ -7,7 +7,7 @@
 // Note: returning null from BinkOpen is NOT safe. The open-failure path (0x140742CCB) skips creating the
 // frame textures, but the player's cleanup (0x1407433F1) releases them unconditionally -> null read crash.
 //
-// [IntroVideos] Skip = 1 finishes each logo on its first frame check (at most one frame may show); 0 leaves
+// [IntroVideos] Skip = 1 finishes each logo on its first frame check (before any frame is decoded or drawn); 0 leaves
 // them alone. Only the logo files are affected; story cutscenes are untouched.
 //
 // Stuck videos (#64, always on): cutscenes are Bink videos with their sound in the file (BinkSetSoundTrack picks the
@@ -57,7 +57,8 @@ BinkHandleInt_t g_BinkPause, g_BinkSetSoundOnOff;
 BinkWait_t g_BinkWait;
 bool g_skipLogos = true;
 constexpr double kStuckSeconds = 2.5;
-SafetyHookMid g_endHook;
+SafetyHookMid g_endHook, g_waitHook;
+uintptr_t g_endCheckAt = 0;  // the end check itself (its hook finishes the video)
 uintptr_t g_skipTo = 0;  // finish call in the end check
 
 // Handles of logo videos currently open (only ever a few).
@@ -183,6 +184,13 @@ void OnEndCheck(safetyhook::Context& ctx) {
     ctx.rip = g_skipTo;
 }
 
+// Right after the player's BinkWait: a logo video goes straight to the end check, so no frame is decoded or drawn
+// (the end check alone comes after the draw, which let a frame flicker).
+void OnAfterWait(safetyhook::Context& ctx) {
+    void* bink = *reinterpret_cast<void**>(ctx.rbx + 0x90);
+    if (IsLogoHandle(bink)) ctx.rip = g_endCheckAt;
+}
+
 // Always hooked (the hook does nothing while SkipRecap = 0), so the menu toggle works without a restart.
 void InstallRecap() {
     LoadSettings();
@@ -235,6 +243,14 @@ void InstallHooks() {
     }
     g_skipTo = at + patches::kVideoEndCheck.skipOffset;
     g_endHook = safetyhook::create_mid(reinterpret_cast<void*>(at), OnEndCheck);
-    if (!g_endHook) logger::Info("IntroVideos: failed to hook {:#x}", at);
+    if (!g_endHook) {
+        logger::Info("IntroVideos: failed to hook {:#x}", at);
+        return;
+    }
+    g_endCheckAt = at;
+    if (uintptr_t w = memory::Resolve(patches::kVideoAfterWait)) {
+        g_waitHook = safetyhook::create_mid(reinterpret_cast<void*>(w), OnAfterWait);
+        if (!g_waitHook) logger::Info("IntroVideos: failed to hook {:#x}", w);
+    }
 }
 }  // namespace fixes::introvideos
