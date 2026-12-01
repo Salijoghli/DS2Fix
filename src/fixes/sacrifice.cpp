@@ -31,8 +31,10 @@
 // keep their stats; their component only allows the levels it shows.
 //
 // UI: the sacrifice panel of the inventory movie (CharacterMenu_Inventory, _root.m_PossessedFeedInterface: the
-// candidate's rows m_ItemStat1..6, background x 488..1038, y 202..652 from the SWF) gets one line of text under the
-// rows: the chance, or why the ability can't carry over (possessed weapon full / already has it / script ability).
+// candidate's rows m_ItemStat1..6, background x 488..1038, y 202..652 from the SWF) gets one line of text: the chance,
+// or why the ability can't carry over (possessed weapon full / already has it / script ability). It goes into the free
+// right column of the rows (sacrificelogic::PlaceNote; under three rows it ran onto the panel's lower frame), word
+// wrapped there; only with all six rows shown under them, shrinking to 75 % before passing the panel's bottom.
 // After a carry-over the same line says so (gold) for a few seconds.
 
 #include "fixes/sacrifice.h"
@@ -538,34 +540,26 @@ bool CreateField(void* root) {
     return true;
 }
 
-// Bottom of the lowest shown candidate row (rows 1-3 left column, 4-6 right), or 0 if none is shown.
-double RowsBottom(void* root, int& shown, double& left, double& right) {
-    double bottom = 0;
-    shown = 0;
-    left = 1e9;
-    right = -1e9;
+// The candidate rows (1-3 left column, 4-6 right): positions and which are shown; returns how many are shown.
+int ReadRows(void* root, sl::NoteRow (&rows)[6]) {
+    int shown = 0;
     for (int i = 1; i <= 6; ++i) {
         std::string r = Row(i);
-        double x = 0, y = 0, w = 0, h = 0;
-        if (!Num(root, r + "._x", x) || !Num(root, r + "._y", y) || !Num(root, r + "._width", w) ||
-            !Num(root, r + "._height", h))
-            continue;
-        left = std::min(left, x);
-        right = std::max(right, x + w);
-        if (!Visible(root, r)) continue;
-        ++shown;
-        bottom = std::max(bottom, y + h);
+        sl::NoteRow& n = rows[i - 1];
+        n = sl::NoteRow();
+        n.ok = Num(root, r + "._x", n.x) && Num(root, r + "._y", n.y) && Num(root, r + "._width", n.w) &&
+               Num(root, r + "._height", n.h);
+        n.visible = n.ok && Visible(root, r);
+        shown += n.visible;
     }
-    return bottom;
+    return shown;
 }
 
 void Layout(void* root, const std::string& text, unsigned color) {
-    int shown = 0;
-    double left = 0, right = 0;
-    double bottom = RowsBottom(root, shown, left, right);
-    if (left > right) left = 522, right = kPanelRight - kMargin;
-    double y = (bottom > 0 ? bottom : 545) + 2;
-    double w = std::min(right, kPanelRight - kMargin) - left;
+    sl::NoteRow rows[6];
+    int shown = ReadRows(root, rows);
+    sl::NoteSpot spot = sl::PlaceNote(rows, kPanelRight, kMargin, 2, 545, 522);
+    double left = spot.x, y = spot.y, w = spot.w;
     std::string f = kField;
     gfx::SetNumber(root, (f + "._x").c_str(), left);
     gfx::SetNumber(root, (f + "._y").c_str(), y);
@@ -586,8 +580,9 @@ void Layout(void* root, const std::string& text, unsigned color) {
     }
     if (g_f.logs < 8) {
         ++g_f.logs;
-        logger::Info("Sacrifice: panel note at ({:.0f}, {:.0f}) width {:.0f}, {:.0f} px high, size {:.0f}, {} rows{}", left,
-                     y, w, h, size, shown, y + h > kPanelBottom ? " (runs past the panel bottom)" : "");
+        logger::Info("Sacrifice: panel note at ({:.0f}, {:.0f}) width {:.0f}, {:.0f} px high, size {:.0f}, {} rows, {}{}",
+                     left, y, w, h, size, shown, spot.beside ? "right column" : "under the rows",
+                     y + h > kPanelBottom ? " (runs past the panel bottom)" : "");
     }
     g_f.shownRows = shown;
 }
@@ -614,9 +609,8 @@ void UpdatePanel(void* root) {
     }
     if (!g_f.created) return;
     if (want) {
-        int shown = 0;
-        double l = 0, r = 0;
-        RowsBottom(root, shown, l, r);
+        sl::NoteRow rows[6];
+        int shown = ReadRows(root, rows);
         if (text != g_f.shown || color != g_f.shownColor || shown != g_f.shownRows) {
             g_f.shown = text;
             g_f.shownColor = color;
