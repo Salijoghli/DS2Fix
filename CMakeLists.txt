@@ -250,6 +250,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_jumpcam.cpp
         tests/test_padglyphs.cpp
         tests/test_enemyinfo.cpp
+        tests/test_where.cpp
         tests/stubs.cpp
         src/settings.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)

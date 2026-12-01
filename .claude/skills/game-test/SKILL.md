@@ -19,6 +19,64 @@ alongside it; that launches the game a second time for nothing.
 4. **Tell the user in one line** that the game will take over the screen, unless they asked for the test.
    The user may be watching: keep the test short and the input purposeful.
 
+## Rules learned the hard way (2026-11/12)
+
+- **One session, many checks.** Bundle every pending probe into as few launches as possible; don't launch once
+  per feature. A fresh test agent per session with a short brief; ask for a short report.
+- **Never build while the user plays** (CPU). The user says when the game is closed; don't poll for it.
+- **Back up, then restore by SHA-256**: DS2Fix.ini, DS2Fix.ini.bak, DS2Fix.log and every rotated DS2Fix.N.log,
+  both save copies (`Documents\My Games\Darksiders2\<id>\dssave0.dsav` and
+  `E:\Steam\userdata\<id>\388410\remote\dssave0.dsav`), `options.dopt`, the game folder's file list, and a full
+  **copy** of `Documents\My Games\Darksiders2\DS2Fix backups` (an autosave on Continue rotates it and deletes the
+  oldest backup: hashing alone lost one). Remove flag files, dumps, report zips and extra logs you created.
+- **Never save; Cloud Conflict dialog = stop and report.** Use the dev toolkit early: its first changing command
+  turns on the save guard (saves go to a temp folder for the rest of the session).
+- **Set up preconditions yourself, never SKIP for a missing one.** Wrong gear, wrong place, no enemy, menu
+  didn't open: use the dev toolkit (below) or the obvious in-game action (select the gear with the mouse wheel,
+  open the menu), then check it took effect (log line, gear icon). SKIP only with a concrete reason after trying.
+- **Check the obvious yourself; ask the user only for feel** (camera feel, how lighting looks). Sizes, places,
+  texts, prompts, quest/item fixes are screenshot/log/probe checks.
+- **Startup timings include the title's "press any key" wait** when nobody presses a key; don't read a slow
+  "LoadTimes: startup" in a test launch as a regression.
+
+## Dev toolkit: put Death anywhere with anything
+
+Flag file `DS2Fix_devtest` in the game folder, read once at launch (one command per line or `;`-separated,
+`delay=<s>` of gameplay first); during a session use F2 > Dev with the same commands. Full list in
+`src/fixes/devtools.h`; places, waypoints and scenes in `src/devplaces_list.h`. The log must say
+`Dev: toolkit ready` (not `NOT installed`).
+
+| Need | Command |
+|---|---|
+| a place | `goto=<region>`, `goto=<region>/<waypoint>`, `goto=<region>/<x>,<y>,<z>`, `pos=<x>,<y>,<z>` |
+| the spot of a user's problem report | the `DS2Fix_devtest` file inside the report zip (also the `Where:` lines / summary.txt) |
+| gear | `gear=soulsplitter|deathgrip|voidwalker|redemption|interdiction|all`, `give=<item class>` |
+| survive / level | `god=1`, `heal`, `level=<n>` |
+| story state | `scene=<name>`, `event=<object>/<event>`, `flag=<level>/<flag>=<value>`, `objective=<quest>/<obj>=<state>` |
+| timing | `wait=<s>` |
+
+## Probes
+
+Each probe is a flag file `DS2Fix_<name>test` (options inside; see `src/<name>test.h`), read at launch, logging
+`<Name>Test:` lines and a `RESULT PASS|FAIL|SKIP`. Several can run in one launch. Many emit `SHOT <name>` lines:
+take a screenshot at each one (watch the log). Current ones include hudtest (`showall=1`: every preset and HUD
+corner), itemtexttest (item panels, skill description scroll), jumptest (jump camera rounds), idletest (sounds while
+standing still, which object made them), introtest (startup frames), enemyinfotest, griptest, diagtest, devtest.
+Probes that press keys must hold them across frames (a press and release inside one tick is never seen) and must
+check they reached the right window (the pause menu is not the character menu).
+
+## Pictures the user can trust
+
+- **UI text**: every change to text the player reads gets screenshots of each affected panel and setting value;
+  the probe reads the text back (empty fields, box glyphs, clipped or out-of-box text).
+- **Camera**: burst-capture ~4 frames/s from take-off to a second after landing, note each frame's time and match
+  it to the `Camera:` log lines. Try stairs and rolls, not only flat ground, and once with the F2 toggle off.
+- **HUD**: all four corners x all presets; check alignment (gear vs bars on the same edge), overlaps, nothing off
+  screen.
+- **Contact sheets** to review many shots: PowerShell System.Drawing grid (scratch `sheet.ps1`), labelled with the
+  file name; read the sheet, then crop details. Send the user the sheets plus a list of what's wrong.
+- Name files after the SHOT line or `<check>_<n>`; put them in `build\shots\session-<date>\`.
+
 ## Get into the world: always `launch; waitlog:Menu: ready; ingame`
 
 - `launch` starts the game through Steam and waits for the main menu. Steam starts the exe twice (the
@@ -73,6 +131,17 @@ kill the `play.ps1` PowerShell process, and leave the game alone unless they wan
   Then Read `build/shots/grid.png`. Crop the relevant part (e.g. the top-right HUD icon) when it's small.
 - Report what each screenshot shows against what was expected, and say plainly what wasn't tested (the
   controller can't be driven from the script: XInput isn't simulated).
+
+## Clean up
+
+Before reporting, kill every `tail -F`, `grep --line-buffered`, polling loop or monitor you started. They outlive
+the task and keep a CPU core busy for days (2026-12-02: 23 leftover watchers made the laptop run hot).
+
+## Report
+
+Short: per check PASS / FAIL / SKIP (with the reason) and the key log lines, the screenshot list, what the
+pictures show against what was expected, warnings/errors, the `patches:` line, and the restore/hash result.
+Say plainly what wasn't tested and why.
 
 ## Keep it working
 
