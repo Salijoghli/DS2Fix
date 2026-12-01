@@ -41,6 +41,7 @@ delete `dinput8.dll` and `DS2Fix.ini`.
 - Hide parts of the HUD, choose a HUD layout
 - Keep the health bars, potions and gilt on screen instead of fading out
 - Scrolling and clickable button prompts in menus, explanations for special abilities
+- Right click leaves NPC conversations
 - A Mod Settings page in the pause and title menu
 - Restart from checkpoint in the pause menu
 - Skip intro videos and short in-game scenes
