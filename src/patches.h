@@ -1086,6 +1086,16 @@ inline constexpr PatchSpec kModuleFireOutput{
     "cutsceneskip.fireOutput",
     "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 83 79 38 00 8B F2 7E 06 48 8B 59 30 EB 02 33 DB 48 63 41 38", 0,
     0xD6920, 0};
+// BirdFlight move state update (state, float dt) (0x1405ABA14, vtable 0x14154C6A0 +0x98): flies a Bird actor (rides:
+// the griffon in Z3_AO_03, griffon/griffon_ao) along its path with the rider on its back. State +0x18 = the Bird
+// (its vtable +0x338 = the rider, null when none), +0xD8 = the BezierCurve, +0xE0 = its length (curve +0x100),
+// +0xE4 = distance flown: += speed * dt each update, position = curve point at that arc length (0x1408B6DD8); at the
+// end the next PathToFollowNames path or the land state. Inline hook (src/fixes/cutsceneskip.cpp, ride skip).
+inline constexpr PatchSpec kBirdFlightUpdate{
+    "cutsceneskip.birdFlightUpdate",
+    "48 8B C4 55 53 56 57 41 54 41 55 41 56 41 57 48 8D A8 78 FC FF FF 48 81 EC 48 04 00 00 48 C7 85 E0 00 00 00 FE FF "
+    "FF FF",
+    0, 0x5ABA14, 0};
 // Enemy randomizer (src/fixes/randomizer.cpp). AISpawnPoint::spawn(spawnPoint, Handle* out) (0x140503E14): every
 // enemy a spawn point creates comes through here: encounter waves (SpawnMonsterEventModule's spawn step,
 // kArenaSpawnStep), enemies placed in the level (the spawn point's own update, AutoSpawn / respawn, kSpawnPointTick)
@@ -1395,6 +1405,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kItemCanAddTo, kStackCanAddTo,
                                  kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
+                                 kBirdFlightUpdate,
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr,
                                  kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor,

@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "cutscenetimed.h"
+#include "ridelist.h"
 
 namespace cutscenelogic {
 
@@ -87,5 +88,19 @@ inline FastForward PlanFastForward(float length, float time) {
 // one frame); everything else (VisScript events, camera states, input / attacks switches, fades, slow time,
 // animations, movement) runs so the scene ends in the state its script expects.
 inline constexpr const char* kMutedTracks[] = {"SoundTrack", "VOTrack", "RumbleTrack", "CameraShakeTrack"};
+
+// Rides (ridelist.h): a Bird flying the player along a path (the griffon in Z3_AO_03). Known by its path's length; the
+// skip moves the flight to the ride's skipTo distance, before every trigger the rest of the path flies through.
+inline const ridelist::Ride* FindRide(float length) {
+    for (auto& r : ridelist::kRides)
+        if (std::fabs(r.length - length) < 1.0f) return &r;
+    return nullptr;
+}
+// Offered once the flight is under way with the player on board and while the jump still saves a real stretch.
+constexpr float kRideMinDist = 2000.0f;  // tools/rides.py START
+constexpr float kRideMinSaved = 1000.0f;
+inline bool RideSkippable(const ridelist::Ride& r, float dist, bool rider) {
+    return rider && std::isfinite(dist) && dist >= kRideMinDist && dist < r.skipTo - kRideMinSaved;
+}
 
 }  // namespace cutscenelogic

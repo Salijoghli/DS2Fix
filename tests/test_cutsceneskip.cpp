@@ -96,3 +96,18 @@ TEST_CASE("CutsceneSkip: scenes whose finish cancels a walk complete it first") 
     CHECK_FALSE(WaitForArrival(true, false, kArrivalWait));
     CHECK_FALSE(WaitForArrival(false, false, 0.0));
 }
+
+TEST_CASE("CutsceneSkip: rides jump to before the triggers ahead") {
+    // The griffon flight to the Lostlight (Z3_AO_03): known by its path length, skippable mid-flight with the rider.
+    const ridelist::Ride* g = FindRide(86234.81f);
+    REQUIRE(g != nullptr);
+    CHECK(std::strcmp(g->path, "Z3_AO_03_Griffin_FlightPath_01") == 0);
+    CHECK(g->skipTo > 60000.0f);
+    CHECK(g->skipTo < 78675.0f);  // the dismount trigger is flown through after the jump
+    CHECK(FindRide(1000.0f) == nullptr);
+    CHECK_FALSE(RideSkippable(*g, 500.0f, true));  // takeoff
+    CHECK(RideSkippable(*g, 20000.0f, true));
+    CHECK_FALSE(RideSkippable(*g, 20000.0f, false));  // nobody riding
+    CHECK_FALSE(RideSkippable(*g, g->skipTo - 10.0f, true));  // nothing left to save
+    CHECK_FALSE(RideSkippable(*g, NAN, true));
+}

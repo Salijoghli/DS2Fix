@@ -30,6 +30,7 @@
 #include "movetest.h"
 #include "sacrificetest.h"
 #include "cutscenetest.h"
+#include "ridetest.h"
 #include "pausetest.h"
 #include "cursortest.h"
 #include "restest.h"
@@ -170,6 +171,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     sacrificetest::Install(g_dir);  // sacrifice carry-over test; nothing without the flag file
     invtest::Install(g_dir);    // inventory size test; nothing without the flag file
     cutscenetest::Install(g_dir);  // in-game scene skip test; nothing without the flag file
+    ridetest::Install(g_dir);      // ride skip test (and the ride skip itself until confirmed); flag file only
     randomizertest::Install(g_dir);  // enemy randomizer test; nothing without the flag file
     scalingtest::Install(g_dir);  // enemy level scaling check; nothing without the flag file
     appearancetest::Install(g_dir);  // armor appearance test; nothing without the flag file
