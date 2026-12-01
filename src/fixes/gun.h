@@ -25,16 +25,16 @@ struct Stats {
     unsigned shotSpreadSkips = 0;  // shots in a row whose spread growth was skipped (steady aim)
     unsigned presses = 0;        // interact key presses seen while holding a gun (input context 6)
     int pressContext = -1;       // the player's active context type at the last such press (0 = none: drops)
-    bool pressGated = false;     // ... held back by the hold to drop (no context the context manager acts on)
-    unsigned tapsHeld = 0;       // presses held back (released before the hold time)
-    unsigned holdsPassed = 0;    // presses passed on after the hold time
+    bool pressGated = false;     // ... the game's drop was cancelled for it (nothing to interact with, short press)
+    unsigned tapsHeld = 0;       // presses whose drop was cancelled and that ended before the hold time
+    unsigned holdsPassed = 0;    // presses held to the hold time (the drop then goes through)
     unsigned jumpPresses = 0;    // jump key presses seen while holding a gun
     double lastJumpPress = -1;   // timing::Seconds of the last one
     bool hooked[3] = {};         // recoil, movement spread, command query hooks in place
 };
 Stats Get();
 // The player's active context type (PlayerContextMan +0xD0: 0 none, 7 pickup item, 12 NPC, 15 pick up the gun, ...),
-// -1 if there is no player. With a gun in hand a press in 0, 8 or 11 drops it.
+// -1 if there is no player.
 int ContextType();
 // Jump with a gun (candidate, test only): on, a jump key press with a gun held calls the player's forceJump (the
 // script native's character vtable slot 0x610). Returns how many calls were made.

@@ -5,11 +5,10 @@
 namespace fixes::camera {
 void Install();
 void Reload();            // re-read settings (menu)
-bool AimChangeEnabled();  // [Camera] AimChange (the menu greys out the strength slider while off)
 
-// The values the hooks use right now, in the ini's units (aim strength and shake in percent). Any thread.
+// The values the hooks use right now, in the ini's units (shake in percent). Any thread.
 struct Live {
-    float distance = 1.0f, height = 0.0f, side = 0.0f, aimStrength = 100.0f, shake = 100.0f;
+    float distance = 1.0f, height = 0.0f, side = 0.0f, shake = 100.0f;
 };
 Live GetLive();
 // Camera editor (menu/cameditor.cpp): the hooks use these from the next frame on (clamped to the ini's ranges);
@@ -59,7 +58,7 @@ struct EditorProbe {
     float maxGame = 0, maxApplied = 0;  // on-foot max distance: the game's, and what DS2Fix returned
     unsigned platformUpdates = 0;       // platform camera distance updates since startup (stop while the world is frozen?)
     float curHeight = 0, curSide = 0;   // the height / side offset applied (eased toward the setting)
-    float aimFactor = 0, shake = 0;     // what the aim camera / shake hooks use (0..1)
+    float shake = 0;                    // what the shake hook uses (0..1)
     bool orbit = false;
 };
 void SetProbe(bool on);  // on: clears the probe and starts filling it
