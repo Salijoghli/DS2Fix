@@ -134,6 +134,7 @@ add_library(DS2Fix SHARED
     src/bgtest.cpp
     src/cheattest.cpp
     src/earthguntest.cpp
+    src/griptest.cpp
     src/arenatest.cpp
     src/bloodlesstest.cpp
     src/balltest.cpp
@@ -148,6 +149,7 @@ add_library(DS2Fix SHARED
     src/phototest.cpp
     src/itemhelptest.cpp
     src/soundtest.cpp
+    src/idletest.cpp
     src/hudtest.cpp
     src/hudalwaystest.cpp
     src/backuptest.cpp

@@ -402,7 +402,8 @@ inline constexpr PatchSpec kGearFind{
 
 // Gear-button handler of PlayerState (0x1406185BC): uses the active gear only if the current state's desc allows gear
 // (mov rsi, [rcx+0x10] at +0x1F, desc offset byte at +0x22; mov eax, [rsi+0x144], disp at +0x25; shr eax, 0xD,
-// count at +0x2B). Read by the gear wheel (not hooked).
+// count at +0x2B). Read by the gear wheel, then hooked inline by it (after the reads): with Soul Splitter selected it
+// answers the state's own "no gear" transition (mov rax, [r14+0x10]; mov eax, [rax+0xDC] at +0x250).
 inline constexpr PatchSpec kGearInputState{
     "gear.inputState",
     "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 58 48 C7 45 E8 FE FF FF FF 4C 8B F1 48 8B 71 10 8B 86 "

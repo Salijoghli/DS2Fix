@@ -1,6 +1,7 @@
 #pragma once
 // Pickup guns ([Gun] in DS2Fix.ini; "Controls > Guns"): no recoil kick and steady aim (always on), aim circle
-// size (also Redemption's), hold to drop.
+// size (every aimed gear: Redemption, Deathgrip, Voidwalker, the pickup guns), hold to drop, no aim while Soul
+// Splitter is selected.
 // See gun.cpp.
 
 namespace fixes::gun {
@@ -11,6 +12,14 @@ void* HeldGun();
 // Hold to drop (F2 Dev > Testing, on by default; dev toggle, not in the ini): off = a tap drops the gun as in the game.
 bool HoldToDrop();
 void SetHoldToDrop(bool on);
+// Aim circle for all gear (F2 Dev > Testing, on by default): AimCircleScale for every aimed item; off = only with a
+// pickup gun held or Redemption.
+bool CircleAll();
+void SetCircleAll(bool on);
+// No aim with Soul Splitter (F2 Dev > Testing, on by default): the aim key does nothing while DS2Fix has Soul
+// Splitter selected (keyboard / mouse); off = it aims the real active gear underneath, as before.
+bool NoSplitterAim();
+void SetNoSplitterAim(bool on);
 
 // Earth gun probe only (earthguntest.cpp). Game thread for everything that touches the game.
 namespace test {
@@ -38,6 +47,15 @@ struct Stats {
     bool hooked[3] = {};         // recoil, movement spread, command query hooks in place
 };
 Stats Get();
+// The aim camera's last reticle step (game thread; Deathgrip probe).
+struct AimInfo {
+    void* item = nullptr;  // the aimed item (TargetCameraState +0x130)
+    int state = -1;        // the reticle state of that step (Reticle_Init's first argument when it changes)
+    int lastState = -1;    // the state stored by the step before
+    float scale = 0;       // the reticle scale the game computed (before the aim circle size)
+    unsigned steps = 0;    // reticle steps seen
+};
+AimInfo Aim();
 // The player's active context type (PlayerContextMan +0xD0: 0 none, 7 pickup item, 12 NPC, 15 pick up the gun, ...),
 // -1 if there is no player.
 int ContextType();

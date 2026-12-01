@@ -14,9 +14,15 @@ void Reload();  // [Audio] VoiceLimit (menu)
 // Roll probe (soundtest.cpp). Listener for every sound event the game posts (name, playing ID; 0 = refused), called on
 // the posting thread; nullptr = none.
 void SetPostListener(void (*fn)(const char* name, uint32_t playingId));
+// A second listener of the same kind, for a fix (the gear wheel during focus watches the target-change sound);
+// nullptr = none. PostHooked: the event post hook is in place (else no listener is ever called).
+void SetPostWatcher(void (*fn)(const char* name, uint32_t playingId));
+bool PostHooked();
 // Hooks SoundComponent::playSoundId (animation sound triggers and two other trigger kinds) and calls fn for each call:
 // sound ID, the result (-1 = nothing played), return address (who fired it). Once, at startup.
 void HookSoundTriggers(void (*fn)(int soundId, int result, uintptr_t caller));
+// Inside that listener only: the SoundComponent the trigger is for (its +0x18 -> +0x18 is the object it belongs to).
+void* TriggerComponent();
 
 struct Stats {
     uint64_t posted = 0, refused = 0, culled = 0;  // since startup

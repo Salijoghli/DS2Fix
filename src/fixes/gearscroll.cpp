@@ -28,6 +28,15 @@
 // mounted the wheel and the controller buttons are left alone (the game's own D-pad use passes), an instant-gear
 // selection is dropped and middle click goes to the game.
 //
+// Split from standing. The game's gear button doesn't use gear directly: its handler (PlayerState, 0x1406185BC) asks
+// the active gear (vtable +0x590) and answers a move-state transition from the gear's desc (+0x3EC..+0x3F8), so the
+// use runs from that state. That needs the gear to be the active one, which Soul Splitter never is, so DS2Fix's
+// middle click calls the setter, which uses instant gear on the spot (0x140672C14), even while Death is walking.
+// Suspected: the body you stop controlling keeps the last walking input and walks on off screen (steady footsteps
+// while Death stands). So the keyboard move stick of the next kStillReads player reads is answered with 0, 0
+// (keymove::HoldStill) and the split runs after that (at most 0.25 s later). Keyboard only (the pad stick isn't
+// touched). F2 Dev > Testing "Middle-click split: stop first" (off = the setter at once, as before).
+//
 // Deathgrip targets win over Soul Splitter. In the game the gear button's contextual action has priority: with a
 // Deathgrip target in reach (the target icon is shown: grab, pull and swing points, on the ground or in the air) it
 // Deathgrips whatever gear is active. DS2Fix's own Soul Splitter selection took the middle click away from the game
@@ -50,6 +59,14 @@
 // the game's own camera state: the gameplay camera runs FocusCameraState (or ForcedFocusCameraState) while focused
 // (camera.cpp classifies the state every frame). Notches during focus are dropped for gear switching, which resumes
 // with the next notch after focus ends.
+// Single target: with only one target in reach the game's target switch has nothing to switch to and the notch did
+// nothing at all. When the focus camera switches target it posts its change-target sound (FocusCameraStateDesc
+// default "Focus_Camera_OnChangeTarget"; UI_HUD_Reticle_Acquire_Target is the HUD's acquire sound, counted too). A
+// notch during focus is kept for kFocusWaitS; if neither sound was posted in that time (seen through the audio
+// module's event post hook) the target didn't change, so the notch switches gear instead. With 2+ targets the game
+// switches the target as before. F2 Dev > Testing "Gear wheel with one focus target". The controller's gear buttons
+// (D-pad by default) are DS2Fix's own and hidden from the game, so they switch gear in focus anyway (the game's
+// target switch on the pad is the right stick).
 //
 // Only in real gameplay (gamestate::InGameplay: not paused or loading, the gameplay HUD up, no menu window such as
 // the merchant / Vulgrim / trainer / tome / chronicle in front, no cutscene or NPC dialogue camera), and not while
@@ -69,9 +86,12 @@
 
 #include "config.h"
 #include "gearlist.h"
+#include "fixes/audio.h"
 #include "fixes/camera.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
+#include "fixes/gun.h"
+#include "fixes/keymove.h"
 #include "fixes/hud.h"
 #include "fixes/radialmenu.h"
 #include "fixes/worldmap.h"
@@ -80,6 +100,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "timing.h"
 
 namespace fixes::gearscroll {
 namespace {
@@ -112,7 +133,8 @@ using InventoryGet_t = Handle*(__fastcall*)(void*, Handle*);
 using ContainerGet_t = Handle*(__fastcall*)(void*, Handle*, void*);
 using ClassIsAName_t = bool(__fastcall*)(void* cls, const uint64_t* nameHash);
 
-SafetyHookInline g_getActiveHook;
+SafetyHookInline g_getActiveHook, g_gearButtonHook;
+int g_gearDefaultOff = 0;  // the state desc's own gear-button transition (the handler's "no gear" answer)
 GetGearByHotKey_t g_getByHotKey = nullptr;
 SetActiveGear_t g_setActive = nullptr;
 CanSetActiveGear_t g_canSet = nullptr;
@@ -131,6 +153,24 @@ std::atomic<int> g_padSteps{0};  // pending controller steps (+ = next)
 WORD g_padLast = 0;              // XInput thread
 long g_lastWheel = 0;            // game thread
 bool g_focus = false, g_focusLogged = false;  // game thread: focus camera active, logged for this focus session
+// Split from standing (F2 Dev > Testing "Middle-click split: stop first").
+constexpr int kStillReads = 3;
+std::atomic<bool> g_splitStill{true};
+bool g_splitPending = false;  // game thread: a split waits for the zero move stick reads
+double g_splitT = 0;
+// Gear wheel with a single focus target (F2 Dev > Testing).
+constexpr double kFocusWaitS = 0.3;  // a focus notch waits this long for the target-change sound
+std::atomic<bool> g_focusGear{true};
+std::atomic<unsigned> g_targetSounds{0};  // target-change sounds posted (any thread)
+long g_focusDw = 0;                       // game thread: notches waiting for the target-change check
+double g_focusT = 0;
+unsigned g_focusSounds = 0;
+
+// Audio thread(s): the focus camera's target-change sound.
+void OnSoundPosted(const char* name, uint32_t) {
+    if (std::strcmp(name, "Focus_Camera_OnChangeTarget") == 0 || std::strcmp(name, "UI_HUD_Reticle_Acquire_Target") == 0)
+        g_targetSounds.fetch_add(1, std::memory_order_relaxed);
+}
 int g_logged = 0;
 
 // DS2Fix-selected instant gear (Soul Splitter): the item, and the real active gear underneath it.
@@ -454,6 +494,40 @@ void FollowOwner(void* owner) {
         }
 }
 
+// Game thread: the game's gear-button handler (PlayerState, this = the move state; +0x10 its desc, +0x18 the player).
+// While DS2Fix has Soul Splitter selected on that player (and the button would use gear: no Deathgrip target in
+// reach, a state that allows gear), it answers the state's own "no gear" transition, as the handler does without a
+// usable gear, so the real gear underneath is neither used nor aimed (holding the gear key aims Redemption,
+// Deathgrip, Voidwalker). With "No aim with Soul Splitter" off, or a Deathgrip target in reach, the game's handler.
+// The state's player and its "no gear" transition; false if unreadable.
+bool ReadGearState(void* state, void** player, int* none) {
+    __try {
+        auto* st = static_cast<const char*>(state);
+        *player = *reinterpret_cast<void* const*>(st + 0x18);
+        *none = *reinterpret_cast<const int*>(*reinterpret_cast<const char* const*>(st + 0x10) + g_gearDefaultOff);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+int __fastcall GearButtonDetour(void* state) {
+    void* player = nullptr;
+    int none = 0;
+    if (g_virtual && g_gearDefaultOff && fixes::gun::NoSplitterAim() && !g_mounted && g_pass == kTake &&
+        ReadGearState(state, &player, &none) && player && player == g_virtualOwner) {
+        static double lastLog = -10;
+        double now = timing::Seconds();
+        if (now - lastLog > 2) {
+            lastLog = now;
+            logger::Write("GearScroll: gear key held back: Soul Splitter is selected (the gear under it would be used "
+                          "or aimed)");
+        }
+        return none;
+    }
+    return g_gearButtonHook.call<int>(state);
+}
+
 // Game thread, start of every frame, in gameplay with a live owner.
 void Tick(void* owner, long dw, int pad, int use) {
     if (owner != g_lastOwner) {
@@ -467,8 +541,20 @@ void Tick(void* owner, long dw, int pad, int use) {
         g_getActiveHook.call<Handle*>(owner, &active);
         if (active.p != g_virtualOver) {
             g_virtual = nullptr;  // the gear was changed some other way (the wheel); drop our selection
+            g_splitPending = false;
+        } else if (use > 0 && g_splitStill.load(std::memory_order_relaxed) && keymove::Hooked()) {
+            // Stop first: a few move stick reads of zero, then the split (see "Split from standing" above).
+            keymove::HoldStill(kStillReads);
+            g_splitPending = true;
+            g_splitT = timing::Seconds();
         } else if (use > 0 && g_canSet(owner)) {
             CallSetter(owner, v);  // instant gear: the setter uses it
+        }
+        if (g_splitPending && (keymove::StillReadsLeft() == 0 || timing::Seconds() - g_splitT > 0.25)) {
+            g_splitPending = false;
+            if (g_canSet(owner)) CallSetter(owner, v);
+            static int logs = 0;
+            if (logs++ < 10) logger::Write("GearScroll: Soul Splitter used after the move stick was held at rest");
         }
     }
     for (; pad != 0; pad += pad > 0 ? -1 : 1) Step(owner, pad > 0 ? 1 : -1);
@@ -541,17 +627,42 @@ void OnTick() {
         g_focus = focus;
         g_focusLogged = false;
     }
+    long focusDw = 0;  // focus notches that switched no target: they switch gear
     if (focus) {
         g_lastWheel = wheel;
-        if (wheelStep && !g_focusLogged) {
+        bool single = g_focusGear.load(std::memory_order_relaxed) && audio::PostHooked();
+        if (wheelStep && single) {
+            if (!g_focusDw) {
+                g_focusT = timing::Seconds();
+                g_focusSounds = g_targetSounds.load(std::memory_order_relaxed);
+            }
+            g_focusDw += dw - dw % 120;
+        } else if (wheelStep && !g_focusLogged) {
             g_focusLogged = true;
             static int logs = 0;
             if (logs++ < 20) logger::Write("GearScroll: focus (lock-on) active, the wheel switches the target (game)");
         }
+        if (g_focusDw && timing::Seconds() - g_focusT >= kFocusWaitS) {
+            unsigned sounds = g_targetSounds.load(std::memory_order_relaxed) - g_focusSounds;
+            static int logs = 0;
+            if (sounds) {
+                if (logs++ < 30) logger::Write("GearScroll: focus, the wheel switched the target (game)");
+            } else {
+                focusDw = g_focusDw;
+                if (logs++ < 30) logger::Write("GearScroll: focus with no other target: the wheel switches gear");
+            }
+            g_focusDw = 0;
+        }
         wheelStep = false;
         dw = 0;
+    } else {
+        g_focusDw = 0;
     }
-    if (wheelStep) g_lastWheel = wheel - dw % 120;
+    if (focusDw) {
+        dw = focusDw;
+        wheelStep = true;
+    }
+    if (wheelStep && !focusDw) g_lastWheel = wheel - dw % 120;
     static bool logged = false;
     if (!TickGuarded(owner, wheelStep ? dw : 0, pad, use) && !logged) {
         logged = true;
@@ -603,6 +714,18 @@ void OnMouse(RAWMOUSE& m) {
 
 bool Riding() { return g_mounted; }
 bool InstantSelected() { return g_virtual != nullptr; }
+bool SplitStill() { return g_splitStill.load(); }
+void SetSplitStill(bool on) {
+    if (g_splitStill.exchange(on) != on)
+        logger::Info("GearScroll: middle-click split {} (F2 Dev > Testing)",
+                     on ? "stops the movement first" : "at once, as before");
+}
+bool FocusWheelGear() { return g_focusGear.load(); }
+void SetFocusWheelGear(bool on) {
+    if (g_focusGear.exchange(on) != on)
+        logger::Info("GearScroll: wheel during focus with one target {} (F2 Dev > Testing)",
+                     on ? "switches gear" : "left to the game (target switch only)");
+}
 void* Owner() { return g_owner; }
 
 namespace {
@@ -628,6 +751,21 @@ int ActiveSlotGuarded(void* owner) {
     }
 }
 }  // namespace
+
+bool DeathgripTarget(void** gear, int* type, bool* valid) {
+    void* owner = g_owner;
+    if (!g_hookGear || !owner || !OwnerAlive(owner)) return false;
+    __try {
+        auto* g = static_cast<const char*>(g_hookGear(owner, false));
+        if (!g) return false;
+        *gear = const_cast<char*>(g);
+        *type = *reinterpret_cast<const int32_t*>(g + g_hookTargetOff);
+        *valid = *reinterpret_cast<const uint8_t*>(g + g_hookValidOff) != 0;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 
 int ActiveRadialSlot() {
     void* owner = g_owner;
@@ -694,7 +832,16 @@ void Install() {
         logger::Info("GearScroll: failed to hook {:#x}", get);
         return;
     }
+    // The gear-button handler's "no gear" answer: mov rax, [r14+0x10]; mov eax, [rax+disp32] at +0x250.
+    static constexpr uint8_t kNoGear[] = {0x49, 0x8B, 0x46, 0x10, 0x8B, 0x80};
+    if (input && std::memcmp(reinterpret_cast<const void*>(input + 0x250), kNoGear, sizeof kNoGear) == 0) {
+        g_gearDefaultOff = *reinterpret_cast<const int32_t*>(input + 0x256);
+        g_gearButtonHook = safetyhook::create_inline(reinterpret_cast<void*>(input), reinterpret_cast<void*>(&GearButtonDetour));
+    }
+    if (!g_gearButtonHook)
+        logger::Write("GearScroll: gear-button handler not hooked (the gear key can aim the gear under Soul Splitter)");
     framelimiter::AddTickListener(OnTick);
+    audio::SetPostWatcher(OnSoundPosted);
     input::AddPadFilter(OnPad);
     input::AddMouseFilter(OnMouse);
     logger::Info("GearScroll: installed (mouse wheel switches gear)");

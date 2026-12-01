@@ -45,4 +45,27 @@ uintptr_t Resolve(const PatchSpec& spec) {
 uintptr_t RelTarget(uintptr_t insn, int dispOffset, int insnLength) {
     return insn + insnLength + *reinterpret_cast<const int32_t*>(insn + dispOffset);
 }
+
+namespace {
+// [p, p + n) is committed, readable, no guard page; type: the region's MEM_IMAGE / MEM_PRIVATE / MEM_MAPPED.
+bool Readable(const void* p, size_t n, DWORD* type = nullptr) {
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (!p || !VirtualQuery(p, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) return false;
+    if (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) return false;
+    if (!(mbi.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
+                         PAGE_EXECUTE_WRITECOPY)))
+        return false;
+    if (type) *type = mbi.Type;
+    auto end = static_cast<const char*>(mbi.BaseAddress) + mbi.RegionSize;
+    return static_cast<const char*>(p) + n <= end;
+}
+}  // namespace
+
+bool LooksLikeObject(const void* p) {
+    auto v = reinterpret_cast<uintptr_t>(p);
+    if (v < 0x10000 || v >= 0x00007FFFFFFFFFFFull || (v & 7) || !Readable(p, 8)) return false;
+    const void* vtbl = *static_cast<const void* const*>(p);
+    DWORD type = 0;
+    return Readable(vtbl, 0x18, &type) && type == MEM_IMAGE;
+}
 }  // namespace memory

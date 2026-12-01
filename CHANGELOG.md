@@ -29,7 +29,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   `AlwaysShowPotions`, `AlwaysShowGilt`, all off by default). Cutscenes, dialogue and menus still hide them.
 - **Pickup guns** (Salvation on Earth and the other guns Death carries in both hands), F2 → Controls → Guns:
   no recoil and a steady aim (always on: the aim circle no longer grows while walking or shooting), **Aim circle
-  size** for Redemption and the guns you pick up (`[Gun] AimCircleScale`, 45%) and hold to drop (always on: a tap of
+  size** for every aimed gear: Redemption, Deathgrip, Voidwalker and the guns you pick up (`[Gun] AimCircleScale`,
+  45%) and hold to drop (always on: a tap of
   the interact key no longer drops the gun, hold it 0.3 s; next to a chest, an item or a lever a tap uses it, as it
   would without the gun; the drop press can't pick the gun right back up; only in gameplay with a gun in hand,
   never in dialogue or menus).
@@ -86,6 +87,18 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   wrong way. They now fade out as the sun leaves the view (unchanged while it is on or near the screen).
 
 ### Changes
+- **Intro logo skip without a flicker**: no frame of the studio logo videos reaches the screen any more (the first
+  one could play for a moment, and each logo drew its first frame), and the screen stays black until the loading
+  screen instead of flashing between the skipped logos.
+- **Problem reports say where Death is**: `summary.txt` starts with the world, level region, position, nearest
+  waypoint / fast travel point, level, traversal gear and equipped items, and the zip has a `DS2Fix_devtest` file that
+  takes the dev toolkit to that spot; `DS2Fix.log` gets a `Where:` line on each area change and under a crash or freeze.
+- **No aim with Soul Splitter**: while Soul Splitter is selected with the wheel, neither the aim key nor the gear key
+  aims or uses the gear underneath (they did while the HUD showed Soul Splitter).
+- **Soul Splitter by middle click**: Death's movement is held at rest for a moment before the split, so the body
+  you leave doesn't keep walking.
+- **Gear wheel during lock-on**: with only one target in reach the wheel switches gear (with more targets it still
+  switches the target).
 - **Key combos**: a modifier with its own action always waits (tap or 50 ms hold fires it); the Wait / Instant and hold-time settings are gone.
 - **Mod Settings page uses the whole screen**: the rows fill the height down to the button bar and flow into up to
   three columns side by side (as many as the screen shows), so most tabs fit without scrolling; a box right of the
