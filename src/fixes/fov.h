@@ -15,6 +15,10 @@ bool IsCinematicCamera(uintptr_t world);
 // The vertical FOV (degrees) the game got from World::GetFOV last time while a camera existed: DS2Fix's scale applied,
 // or the camera's own value in cutscenes. What the frame's projection is built from. 0 before the first call. Any thread.
 float RenderedFov();
+// Photo mode: the near plane is at most `limit` (game units) from the next frame on; 0 = the game's own. Any thread.
+void SetNearLimit(float limit);
+float RenderedNear();  // the near plane the game got last time (0 before the first call)
+bool NearHooked();
 // For the graphics self-test.
 struct State {
     bool hooked;
