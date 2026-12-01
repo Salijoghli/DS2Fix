@@ -16,6 +16,7 @@
 #include "devplaces_list.h"
 #include "fixes/camera.h"
 #include "fixes/devtools.h"
+#include "fixes/gun.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
 
@@ -222,6 +223,10 @@ void Testing() {
     if (ImGui::Checkbox("Jump camera hold", &hold)) fixes::camera::SetJumpHold(hold);
     ImGui::SameLine();
     ImGui::TextDisabled("on: jumps and air attacks keep the take-off height and angle; off: the game's camera");
+    bool drop = fixes::gun::HoldToDrop();
+    if (ImGui::Checkbox("Hold to drop gun", &drop)) fixes::gun::SetHoldToDrop(drop);
+    ImGui::SameLine();
+    ImGui::TextDisabled("(pickup guns: tap interact keeps the gun and uses chests / items; hold 0.3 s drops it)");
 }
 }  // namespace
 

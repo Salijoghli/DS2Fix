@@ -22,7 +22,10 @@
 // has them) to see vanilla behaviour; "auto" = drive the keys itself once the gun is held (walk without firing, aim with
 // the gun's aim key, walk, fire taps, hold fire and walk, two charged shots, jump; then the hold to drop: tap interact
 // (DS2Fix: kept), pick the gun up again if the tap dropped it, hold interact for the hold time + 0.3 s (at least 0.6 s:
-// dropped), tap again to pick it up; each checked "ok" / "FAILED" in the summary);
+// dropped), tap again to pick it up; each checked "ok" / "FAILED" in the summary); "chest" (with "auto") = Death
+// starts next to a closed chest with the gun in hand: the first step taps interact there and checks that the game
+// used the press (the chest opens) and the gun stayed in hand ("tap at a chest opens it"; then the script waits 4 s
+// and runs as above);
 // "timeout=<s>" (default 1800). Ends with "EarthGunTest: RESULT LOGGED <summary>" (or SKIP when no gun was held).
 #include <string>
 
