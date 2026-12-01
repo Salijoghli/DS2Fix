@@ -69,6 +69,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Green screen in cutscenes** (#64): at some Windows output formats (e.g. 384 kHz) a cutscene video's own sound
   never starts and the video stays on a green screen with only the subtitles. A video that hasn't moved for 2.5 s
   now plays without its sound instead (logged). 48 kHz in Windows keeps the sound.
+- **Light shafts jumping** (#75): the god rays were aimed at the sun's point on screen even with the sun beside or
+  behind the camera, where that point flies off and comes back mirrored, so the shafts swung round or pointed the
+  wrong way. They now fade out as the sun leaves the view (unchanged while it is on or near the screen).
 
 ### Changes
 - **Pause menu with Photo mode** (eight rows): the frame behind the rows no longer shows a band of its title art

@@ -14,6 +14,11 @@
 //   Colour grading  The DoF pass uses its CLUT materials when bit 5 (Renderer/CLUT) is set and a CLUT is loaded;
 //                   clearing the bit in the pass picks the plain DoF material (no colour lookup).
 //   God rays        Bit 0x12 in the post chain gates the ray pass (0x140768538) and the ray composite.
+//                   Fix (#75, always on): the pass radiates the rays from the sun's projected screen point, which
+//                   flies off and comes back mirrored as the sun goes beside / behind the camera (shafts jumping or
+//                   pointing the wrong way). After the projection (patches::kPostGodRayLight) DS2Fix projects the same
+//                   point itself, and when it is far off screen or behind it scales the ray shader's final
+//                   multiplier (pRayParams.w) down to 0 (projmath::GodRayFade); on screen nothing changes.
 //   Heat haze       Bit 0xB gates the distortion composite (0x14076A620): heat haze and other refraction effects.
 //   Bloom           The HDR final pass (0x14077A8C0) passes the bloom scale (HDR object +0x38) to the pixel shader
 //                   (c6) every frame.
@@ -119,6 +124,10 @@ PhotoLook g_photo;
 std::atomic<uint32_t> g_photoRuns{0};
 
 std::atomic<uint32_t> g_ssaoHits{0}, g_ssaoGameOn{0}, g_ssaoOn{0}, g_aoRuns{0};
+using SetParam_t = void(__fastcall*)(void* material, void* handle, const float* value);
+SetParam_t g_setParam = nullptr;
+std::atomic<uint32_t> g_godRayFaded{0};
+SafetyHookMid g_godRayLightHook;
 SafetyHookMid g_dofHook, g_clutHook, g_godRaysHook, g_distortionHook, g_distortionClearHook, g_bloomHook, g_ssaoPassHook,
     g_ssaoAmbientHook;
 SafetyHookInline g_chainHook;
@@ -167,6 +176,23 @@ void OnGodRays(safetyhook::Context& ctx) {
     g_godRayHits.fetch_add(1, std::memory_order_relaxed);
     if (ctx.rcx & (1u << 0x12)) g_godRayOn.fetch_add(1, std::memory_order_relaxed);
     if (!g_godRays.load(std::memory_order_relaxed)) ctx.rcx &= ~uintptr_t{1u << 0x12};
+}
+// God-ray pass, after the sun's screen point is projected (rsi = renderer, rbp = the pass's frame).
+void OnGodRayLight(safetyhook::Context& ctx) {
+    if (!g_setParam) return;
+    auto* r = reinterpret_cast<uint8_t*>(ctx.rsi);
+    const auto* p = reinterpret_cast<const float*>(ctx.rbp + patches::kGodRayWorldPoint);
+    projmath::ClipXYW c = projmath::ProjectRow(p, reinterpret_cast<const float*>(r + patches::kRendererViewProj));
+    float fade = projmath::GodRayFade(c.x, c.y, c.w);
+    if (fade >= 1.0f) return;
+    float params[4];
+    std::memcpy(params, r + patches::kRendererRayParams, sizeof params);
+    params[3] *= fade;
+    g_setParam(*reinterpret_cast<void**>(r + patches::kRendererRayMaterial),
+               *reinterpret_cast<void**>(r + patches::kRendererRayParamsHandle), params);
+    if (g_godRayFaded.fetch_add(1, std::memory_order_relaxed) == 0)
+        logger::Info("PostFX: god rays faded (sun {} the view, strength {:.2f}); logged once", c.w > 0 ? "far outside" : "beside or behind",
+                     fade);
 }
 // At 0x14076BF19 `shr eax, 0xB`: eax = renderer flags, bit 0xB = distortion. The distortion pass (0x1407682E0) sets
 // the bit only when it drew at least one distortion object this frame, so the bit is the game's own "something
@@ -1349,6 +1375,11 @@ void Install() {
     add(Hook(g_dofHook, patches::kPostDofBlur, OnDofBlur), "depth of field");
     add(Hook(g_clutHook, patches::kPostClut, OnClut), "colour grading");
     add(Hook(g_godRaysHook, patches::kPostGodRays, OnGodRays), "god rays");
+    if (uintptr_t at = memory::Resolve(patches::kPostGodRayLight)) {
+        uintptr_t call = at + patches::kGodRayParamsSetCall;
+        if (*reinterpret_cast<const uint8_t*>(call) == 0xE8) g_setParam = reinterpret_cast<SetParam_t>(memory::RelTarget(call, 1, 5));
+    }
+    add(g_setParam && Hook(g_godRayLightHook, patches::kPostGodRayLight, OnGodRayLight), "god rays sun-position fix");
     add(Hook(g_distortionHook, patches::kPostDistortion, OnDistortion), "heat haze");
     add(Hook(g_distortionClearHook, patches::kPostDistortionClear, OnDistortionClear), "heat haze test fill");
     add(Hook(g_bloomHook, patches::kPostBloom, OnBloom), "bloom");
