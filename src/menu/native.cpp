@@ -273,6 +273,7 @@ std::string PosText() {
 }
 
 void* g_saveMgr = nullptr;  // the save manager (static object; `this` of loadContinueGame)
+uintptr_t g_activeSlotFn = 0;  // getActiveSaveSlot (the call at +9 of loadContinueGame), for fixes/title
 void** g_game = nullptr;    // the game object global (getPlayer's `mov rcx, [rip+X]`)
 void** g_saveIo = nullptr;  // the save I/O object global (patch restart.saveIoRef)
 
@@ -1375,6 +1376,8 @@ PauseInfo GetPauseInfo() {
 
 void ArmTestRestart() { g_armRestart = true; }
 
+uintptr_t ActiveSaveSlotFunction() { return g_activeSlotFn; }
+
 void Install(const std::wstring& gameDir) {
     std::wstring flag = gameDir + L"DS2Fix_pausetest";
     if (GetFileAttributesW(flag.c_str()) != INVALID_FILE_ATTRIBUTES) {
@@ -1396,8 +1399,13 @@ void Install(const std::wstring& gameDir) {
         g_game = reinterpret_cast<void**>(memory::RelTarget(getPlayer + 6, 3, 7));
     if (uintptr_t io = memory::Resolve(patches::kSaveIoRef))
         g_saveIo = reinterpret_cast<void**>(memory::RelTarget(io, 3, 7));
-    if (uintptr_t at = memory::Resolve(patches::kLoadContinueGame))
+    if (uintptr_t at = memory::Resolve(patches::kLoadContinueGame)) {
+        // getActiveSaveSlot for fixes/title, read before the hook rewrites the function's first bytes (the pattern
+        // no longer matches after it; the call at +9 stays as it is).
+        auto* b = reinterpret_cast<const uint8_t*>(at + 9);
+        if (b[0] == 0xE8) g_activeSlotFn = memory::RelTarget(at + 9, 1, 5);
         g_loadHook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&LoadContinueDetour));
+    }
     fixes::framelimiter::AddTickListener(&OnTick);
     fixes::hud::AddDrawListener(&OnDraw);
     logger::Info("Native menu: Restart from checkpoint ready (getPlayer {}, loadContinueGame hook {}, game object {}, "

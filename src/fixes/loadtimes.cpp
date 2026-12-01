@@ -32,6 +32,9 @@
 //     DS2Fix drops that flag for read-only opens; the data and the reads are the same, Windows can keep what was read
 //     in its standby memory (given back to programs when they need it). Set at startup (the archives stay open); the
 //     probe's flag content "unbuffered" keeps the game's flag for a comparison run.
+// Tried and dropped (titletest, run 30): the title load (the save loaded behind the main menu) without a frame cap. It
+// looked frame-paced (4.86 s, 282 frames, main thread idle 79% in the limiter's wait) but uncapped it took longer:
+// 5.36 s / 728 frames against 4.37 s / 258 frames at the 60 fps loading cap.
 // No minimum loading screen time was found: the LoadingScreen movie only shows tip text; the queue-empty phase vs the
 // end of the load in the log line shows any wait after streaming finished.
 // Tried and dropped (loadtest, Restart from checkpoint, +0% each): keeping the game's whole streaming slice during
@@ -545,6 +548,10 @@ std::string TakeTrigger(int64_t now) {
     return t;
 }
 
+std::atomic<bool> g_titleShown{false};          // fixes/title saw the press-any-key screen: the startup is over
+
+std::atomic<bool> g_titleLoad{false};  // fixes/title: the title load runs (SetTitleLoad)
+constexpr const char* kTitleKind = "save load at the title (behind the main menu)";
 constexpr const char* kScreenKind = "loading screen (save load, death, ...)";
 constexpr const char* kLevelKind = "level load (fast travel / area change)";
 
@@ -553,7 +560,7 @@ constexpr const char* kLevelKind = "level load (fast travel / area change)";
 void BeginNow(int64_t now, const std::string& window, bool map, const char* why) {
     std::string trigger = TakeTrigger(now), kind;
     if (window.find("loadingscreenmainmenu") != std::string::npos) kind = "Continue (title to game)";
-    else if (ll::IsTitleScreen(g_lastWindow)) kind = "save load at the title (behind the main menu)";
+    else if (g_titleLoad.load() || ll::IsTitleScreen(g_lastWindow)) kind = kTitleKind;
     else if (!trigger.empty()) kind = trigger;
     else if (map) kind = kLevelKind;
     else kind = why ? why : kScreenKind;
@@ -668,7 +675,7 @@ void OnFrame() {
 
     std::string window = gamestate::ActiveWindowName();
     bool map = framelimiter::Loading(), screen = ll::IsLoadingScreen(window);
-    bool active = map || screen;
+    bool active = map || screen || g_titleLoad.load();
     int queue = QueueCount();
 
     if (g_startup.on) {
@@ -676,7 +683,7 @@ void OnFrame() {
         g_active = active;
         framelimiter::SetLoadActive(active);
         double t = Sec(now - g_startup.start);
-        if (ll::IsTitleScreen(window) || t > 600) {
+        if (ll::IsTitleScreen(window) || g_titleShown.load() || t > 600) {
             char kind[160];
             std::snprintf(kind, sizeof kind, "startup (process start to the title screen; DS2Fix loaded at %.2f s, "
                           "first frame at %.2f s)", g_dllLoaded, g_firstFrame);
@@ -710,6 +717,10 @@ void OnFrame() {
 
 bool Active() { return g_active; }
 
+void NoteTitleScreen() { g_titleShown = true; }
+void SetTitleLoad(bool on) { g_titleLoad = on; }
+double SinceStart() { return g_freq.QuadPart ? Sec(Now() - g_processStart) : 0.0; }
+
 void NoteTrigger(const char* what) {
     std::lock_guard lock(g_triggerMutex);
     g_trigger = what ? what : "";
@@ -723,6 +734,7 @@ void SetTestWaitStreaming(bool on) {
 }
 
 bool WaitStreaming() { return g_waitStreaming.load(); }
+
 bool BufferedReads() { return g_buffered; }
 
 std::vector<ll::Record> Records() {
