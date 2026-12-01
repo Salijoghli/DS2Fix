@@ -102,6 +102,7 @@ add_library(DS2Fix SHARED
     src/fixes/bloodless.cpp
     src/fixes/rolleyball.cpp
     src/fixes/climb.cpp
+    src/fixes/leveldefer.cpp
     src/fixes/inventory.cpp
     src/fixes/inventorygrid.cpp
     src/fixes/cutsceneskip.cpp
@@ -132,6 +133,7 @@ add_library(DS2Fix SHARED
     src/arenatest.cpp
     src/bloodlesstest.cpp
     src/balltest.cpp
+    src/leveldefertest.cpp
     src/climbtest.cpp
     src/randomizertest.cpp
     src/scalingtest.cpp
@@ -233,6 +235,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_loadtimes.cpp
         tests/test_padcache.cpp
         tests/test_gnomad.cpp
+        tests/test_leveldefer.cpp
         tests/stubs.cpp
         src/settings.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)

@@ -10,6 +10,7 @@
 #include "arenatest.h"
 #include "bloodlesstest.h"
 #include "balltest.h"
+#include "leveldefertest.h"
 #include "climbtest.h"
 #include "randomizertest.h"
 #include "scalingtest.h"
@@ -52,6 +53,7 @@
 #include "fixes/collectibles.h"
 #include "fixes/climb.h"
 #include "fixes/rolleyball.h"
+#include "fixes/leveldefer.h"
 #include "fixes/randomizer.h"
 #include "fixes/background.h"
 #include "fixes/borderless.h"
@@ -139,6 +141,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
     menu::native::Install(g_dir);
     fixes::postfx::Install();
+    fixes::leveldefer::Install();  // after camera / gamestate, before cheats hooks addExperience
     fixes::cheats::Install();
     fixes::collectibles::Install();  // after waypoint, worldmap and cheats (player data)
     fixes::foundry::Install();
@@ -168,6 +171,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     earthguntest::Install(g_dir);  // pickup gun (Earth) probe; nothing without the flag file
     arenatest::Install(g_dir);  // arena stuck-enemy test; nothing without the flag file
     climbtest::Install(g_dir);  // climbing frame-rate measurement; nothing (no hook) without the flag file
+    leveldefertest::Install(g_dir);  // level-up hold check; nothing without the flag file
     balltest::Install(g_dir);  // Drenchfort ball put-back check; nothing without the flag file
     bloodlesstest::Install(g_dir);  // Bloodless kill credit check; nothing without the flag file
     movetest::Install(g_dir);   // smooth keyboard movement test; nothing without the flag file

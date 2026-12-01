@@ -29,13 +29,14 @@ MaxFps = 120` (or 60) is the workaround.
 | Status | Count |
 |---|---|
 | fixed | 11 (The Bloodless and the Drenchfort ball new on work/known-bugs, key bindings (#23) many-core FPS (#72) and BFA (#54) on work/known-bugs2) |
+| fixed | 9 (The Bloodless, the Drenchfort ball and the Archon level-up new on this branch) |
 | partly | 19 |
 | open | 23 |
 | fixed | 9 (The Bloodless, the Drenchfort ball and GnoMAD new on this branch) |
 | partly | 19 |
 | open | 25 |
 | vanilla-design | 8 |
-| not reproducible | 16 |
+| not reproducible | 15 |
 | not fixable from a dll | 5 |
 | **total** | **82** |
 
@@ -44,7 +45,7 @@ MaxFps = 120` (or 60) is the workaround.
 | # | Bug | Symptom | Sources | DS2Fix status | Cause hypothesis / notes |
 |---|---|---|---|---|---|
 | 1 | Damage numbers / mass-crit crash | Crash to desktop when crits land on many enemies at once (Harvest, Crucible waves, Soul Arbiter's Maze, NG+ crit builds, shooter sections) | wide; S/492378265877213923, S/562533727113348281, S/1291817837628066969, S/1736588252380580890, PCGW-DE | **fixed** (Damage numbers crash: reproduced and fixed, `src/fixes/damagenumbers.cpp`, `uimemory.cpp`) | |
-| 2 | Archon crash (Lostlight / Crystal Spire) | Crash at the end of the Archon cutscene; tied to the level-up from the XP he gives | wide; S/496880503073164404, S/496880503078728521, S/458604254460610080, patch post S/496881136927436269, PCGW-DE | not reproducible (Patch 1, Nov 2015) | Still reported after the patch by a few. If it comes back: a level-up popup during the cutscene; DS2Fix's UI memory extension (`uimemory.cpp`) may already cover an arena exhaustion there. Needs a crash dump. |
+| 2 | Archon crash / soft-lock (Lostlight, Tree of Life) | Stuck or crash at the end of the Archon meeting scene when Death's XP bar is almost full on arrival; tied to the level-up from the XP he gives (workaround: level up first) | wide; S/496880503073164404, S/496880503078728521, S/458604254460610080, S/574933780658195373 (officer: "known issue that occurs when you level up while meeting him"), patch post S/496881136927436269, PCGW-DE | **fixed** (`src/fixes/leveldefer.cpp`; in-game check pending) | Level data (worlds.bin, z3_world): Z3_MQ1_Archon_VSM plays CS14 (Z3_AO_01_cinematic via Z3_AO_01_VSM); its finish calls back "Cutscene14 Done", which in the same frame swaps the cinematic Archon for the dialogue one (Archon_QUEST), completes Z3MQ1_obj1_find_archon (the quest XP), adds the Rod of Arafel quest and autosaves 0.5 s later. Player::addExperience levels up right there: skill point, onLevelUp / onAddSkillPoint events, HUD message and Death's "LevelUp" animation on top of the scene handing back control. DS2Fix holds a level-up back while a cutscene / NPC dialogue camera is up and for 1.5 s after (generic: quest rewards at a scene's end or in a conversation work the same way), keeps the XP, and lets the game's own level-up run (addExperience with 0 XP) once gameplay resumes. Probe: flag file `DS2Fix_leveltest` (`src/leveldefertest.h`). |
 | 3 | Frostwyrm crash (Argul's Tomb) | Crash / freeze when hitting the boss during its slow-motion invincible stagger | several; S/358415206088190233 | open | Workaround "don't attack until its health bar returns" points at hit processing on an invulnerable boss (damage display of 0-damage hits, or the stagger script's hit reaction). DS2Fix's damage-number guards may cover it; unconfirmed without a dump (`DS2Fix_crash.dmp` would show it). |
 | 4 | Other Argul's Tomb crashes | Crash when a Deathstalker dies late in the cave; after the 5th frozen titan in the round arena | several; S/154645214958899846 | open | No dump; same area as #3. |
 | 5 | Absalom fight freeze | Picture freezes, audio goes on | several; S/1738841319809639405 | partly | Workarounds: damage numbers off, unequip Redemption, cap at 30 FPS. The damage-number path is guarded by DS2Fix (#1); a frame-rate cause would need `MaxFps`. |
@@ -105,7 +106,7 @@ MaxFps = 120` (or 60) is the workaround.
 | 47 | Pieces / items not arriving or lost after a crash | Book of the Dead stuck at 39/40, a relic or Stone of Power missing, armour pieces gone | several; S/1744480967030427548, S/144512875333723739, S/135513421442137889, S/1291816880494828847, S/569289424252275671 | partly | DS2Fix's collect buttons (Cheats) give only the pieces never picked up (Book of the Dead, Lost Relics, Stonebites read the quest). A cheat, so only a way out. |
 | 48 | Phasewalker unusable at the first portal after Lilith | | PCGW-orig | open | Gear state not refreshed after the cutscene; quit and continue fixes it. Decoded 2026-12-01: Lilith's `onLilithAddPhasewalker` (lilith/lilith_quest) does `getInventory().removeItem(items/death_voidwalker)` then `addItem(items/gear_phasewalker)`. gear_phasewalker is a subclass of gear_voidwalker/death_voidwalker: onEquip subscribes onEquipDelay, which creates the portal Proxy; onUnequip / onDrop / onUnload call removeProxy; onPickup copies the owner's SavedVoidWalkerHotKey. The move tree gates the portal on `--(HasItem)-(PhaseWalker)-(Equipped)`. Likely the Voidwalker leaves while equipped and its Proxy / gear slot stays on the old item until a load re-equips the gear. Needs a save before Lilith's scene and a probe logging both items' equipped flags (+0x330) and the Proxy right after it; the fix would then re-run the Phasewalker's equip (onUnequip + onEquip, as sacrificescript.cpp raises them) once when it is held but not active. |
 | 49 | Falling through the ground / stuck in geometry | At level boundaries | several; S/458607699625598484, S/833873371400839357 | partly | Restart from checkpoint (DS2Fix pause-menu row) gets Death out. |
-| 50 | Small single-report blockers | Psychameron gate (S/586184898468164649), Uriel's barriers stay up on Earth (S/1291816880494828847), stuck in the Tree of Life level (S/574933780658195373), Deathgrip missing in the Foundry on NG+ (S/574931717228387090) | one each | not reproducible | Reload fixed most; too little detail. |
+| 50 | Small single-report blockers | Psychameron gate (S/586184898468164649), Uriel's barriers stay up on Earth (S/1291816880494828847), stuck in the Tree of Life level (S/574933780658195373: the Archon level-up, see #2), Deathgrip missing in the Foundry on NG+ (S/574931717228387090) | one each | not reproducible | Reload fixed most; too little detail. |
 | 51 | Missing XP from some enemies | | S/496881136927436269 | not reproducible | |
 | 52 | Stuck enemies keep an arena locked | Construct stuck behind the arena wall over lava (Forge Lands) | DS2Fix TODO (user) | **fixed** (arena fix, `arena.cpp`, in-game check pending) | |
 
