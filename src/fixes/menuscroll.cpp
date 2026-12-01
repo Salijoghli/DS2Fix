@@ -40,9 +40,19 @@
 // time: every ScrollingTextBox registers with its movie's CLIK InputDelegate
 // (_global.gfx.managers.InputDelegate._instance._listeners.input[i].listenerObject), and its _target gives its
 // path. If that finds none, a few likely paths are tried (the Skills page's is
-// _root.m_PageMC.m_Info.m_DescriptionText). Only the Character page does this: on Skills and in the Chronicle the
-// description sits next to a skill tree / quest list the wheel already moves through, and those pages stay as they
-// were.
+// _root.m_PageMC.m_Info.m_DescriptionText). The Character and Skills pages do this (the Chronicle's quest text sits
+// next to a quest list the wheel already moves through and stays as it was).
+// Skills page (user report: a long skill description such as Frenzy could not be scrolled at all with mouse and
+// keyboard): the component scrolls only on D-pad input, and there the D-pad / arrows (and DS2Fix's wheel and right
+// stick presses) move through the skill tree instead; its scroll bar's thumb did not drag either. Now, on both pages:
+//   - the wheel over the description (or its scroll bar) scrolls it;
+//   - pressing the left button on the scroll bar and dragging moves the text with the pointer (DragFraction);
+//   - Page Up / Page Down scroll the shown description by most of a box;
+//   - on the Skills page the right stick scrolls the shown description (no arrow presses there: the tree has the
+//     D-pad / left stick).
+// Every way sets m_Text._y and m_Scrollbar.position as the component does, so its own scrolling agrees.
+// The menu opens on whichever tab was last used, so the boxes are searched in every drawn movie of either page (up
+// to kMaxRoots movies); a box only counts while it and its parents are visible.
 //
 // Test (developer): an empty file DS2Fix_menuscrolltest in the game folder (deleted at start) makes the DLL move the
 // pointer onto the description once it is found and log the text's scroll position before and after every wheel
@@ -135,13 +145,16 @@ void StartPhase(double now) {
 // ---- Description text boxes (game thread) ------------------------------------------------------------------------
 // Menu windows in front while the Character page shows (the menu itself when it opens on the page, the page's own
 // window after switching tabs). Its description is scrolled by the wheel while the pointer is over it.
-constexpr const char* kDescWindows[] = {"ui_inventory/charactermenu", "ui_inventory/CharacterMenu_Character"};
-// The Character page's movie, by _root._url (lower case), and the other pages' movies, which are never searched.
-constexpr const char* kPageUrl = "charactermenu_character";
-constexpr const char* kOtherPageUrls[] = {"charactermenu_inventory", "charactermenu_skills", "charactermenu_options",
-                                          "charactermenu_movelist",  "charactermenu_gamedata", "chronicle"};
-// Without a URL: the inventory (item panel) and skills (skill tree drop-down) layouts.
-constexpr const char* kOtherPageClips[] = {"_root.m_PageMC.m_ItemSelection", "_root.m_PageMC.m_DropdownMenu"};
+constexpr const char* kDescWindows[] = {"ui_inventory/charactermenu", "ui_inventory/CharacterMenu_Character",
+                                       "ui_inventory/CharacterMenu_Skills"};
+// The pages' movies, by _root._url (lower case), and the other pages' movies, which are never searched.
+constexpr const char* kPageUrls[] = {"charactermenu_character", "charactermenu_skills"};
+constexpr const char* kSkillsUrl = "charactermenu_skills";
+constexpr const char* kSkillsBox = "_root.m_PageMC.m_Info.m_DescriptionText";  // the Skills page's description
+constexpr const char* kOtherPageUrls[] = {"charactermenu_inventory", "charactermenu_options", "charactermenu_movelist",
+                                          "charactermenu_gamedata", "chronicle"};
+// Without a URL: the inventory (item panel) layout.
+constexpr const char* kOtherPageClips[] = {"_root.m_PageMC.m_ItemSelection"};
 // Fallback paths when the InputDelegate lookup finds nothing (the Skills page's layout first).
 constexpr const char* kDescGuesses[] = {
     "_root.m_PageMC.m_Info.m_DescriptionText", "_root.m_PageMC.m_DescriptionText",
@@ -149,16 +162,29 @@ constexpr const char* kDescGuesses[] = {
     "_root.m_DescriptionText",
 };
 constexpr const char* kListeners = "_global.gfx.managers.InputDelegate._instance._listeners.input";
-constexpr int kMaxBoxes = 4;
+constexpr int kMaxBoxes = 6;
+constexpr int kMaxRoots = 3;
+constexpr int kMaxProbes = 40;    // probe frames per page visit (one in 15 frames: ~10 s at 60 fps)
+constexpr int kPageNotches = 3;   // Page Up / Page Down: three wheel notches (3/4 of the box)
 constexpr double kHoverMargin = 6;  // px around the box and its scroll bar that still count as "over"
 
 std::atomic<DWORD> g_gameThread{0};
 uint64_t g_frame = 0;  // OnTick count
 struct DescState {
     const char* window = nullptr;  // kDescWindows entry in front, nullptr = none
-    void* root = nullptr;          // movie root that holds the boxes (only touched while it is being drawn)
+    void* roots[kMaxRoots] = {};   // movie roots that hold boxes (only touched while they are being drawn)
+    int rootCount = 0;
     std::string box[kMaxBoxes];
+    void* boxRoot[kMaxBoxes] = {};
+    bool boxSkills[kMaxBoxes] = {};  // the Skills page's description (right stick scrolls it)
     int boxes = 0;
+    int drag = -1;                   // box whose scroll bar is being dragged
+    int keyNotches = 0;              // Page Up / Down and (Skills page) right stick, for the shown description
+    double testDrag = -1;            // probe: drag fraction to apply (-1 none)
+    int shownSkills = -1;            // a shown Skills page description, as of shownSkillsFrame
+    uint64_t shownSkillsFrame = 0;
+    int shownAny = -1;               // a shown description with text to scroll, as of shownAnyFrame
+    uint64_t shownAnyFrame = 0;
     uint64_t probedFrame = 0;      // last frame the drawn movies were searched (0 = never)
     int probes = 0;
     int over = -1;                 // box under the pointer with text to scroll, as of overFrame
@@ -169,7 +195,9 @@ struct DescState {
     int movieCount = 0;
 };
 DescState g_desc;
-bool g_loggedScroll = false, g_loggedMiss = false;  // once per session
+bool g_loggedScroll = false, g_loggedMiss = false, g_loggedDrag = false;  // once per session
+std::atomic<int> g_pageNotches{0};  // Page Up / Page Down from the window thread
+bool g_lmb = false, g_lmbPressed = false;  // left button held / went down this frame (game thread)
 
 const char* DescWindow() {
     const char* name = gamestate::ActiveWindowName();
@@ -187,15 +215,41 @@ bool IsTextBox(void* root, const std::string& path) {
            Num(root, path + ".m_Text._height", v);
 }
 
-void AddBox(const std::string& path) {
+void AddBox(void* root, const std::string& path, bool skills) {
     if (g_desc.boxes >= kMaxBoxes) return;
     for (int i = 0; i < g_desc.boxes; ++i)
-        if (g_desc.box[i] == path) return;
+        if (g_desc.box[i] == path && g_desc.boxRoot[i] == root) return;
+    g_desc.boxRoot[g_desc.boxes] = root;
+    g_desc.boxSkills[g_desc.boxes] = skills;
     g_desc.box[g_desc.boxes++] = path;
 }
 
+bool KnownRoot(void* root) {
+    for (int i = 0; i < g_desc.rootCount; ++i)
+        if (g_desc.roots[i] == root) return true;
+    return false;
+}
+
+// Forgets a movie and its boxes (it was replaced or unloaded).
+void DropRoot(void* root) {
+    int n = 0;
+    for (int i = 0; i < g_desc.boxes; ++i) {
+        if (g_desc.boxRoot[i] == root) continue;
+        g_desc.box[n] = g_desc.box[i];
+        g_desc.boxRoot[n] = g_desc.boxRoot[i];
+        g_desc.boxSkills[n] = g_desc.boxSkills[i];
+        ++n;
+    }
+    g_desc.boxes = n;
+    int r = 0;
+    for (int i = 0; i < g_desc.rootCount; ++i)
+        if (g_desc.roots[i] != root) g_desc.roots[r++] = g_desc.roots[i];
+    g_desc.rootCount = r;
+    g_desc.over = g_desc.drag = g_desc.shownSkills = g_desc.shownAny = -1;
+}
+
 // Every ScrollingTextBox the movie has registered with its InputDelegate, by its _target path.
-void FindRegisteredBoxes(void* root) {
+void FindRegisteredBoxes(void* root, bool skills) {
     double n = 0;
     if (!Num(root, std::string(kListeners) + ".length", n)) return;
     int count = n > 32 ? 32 : static_cast<int>(n);
@@ -206,7 +260,8 @@ void FindRegisteredBoxes(void* root) {
         std::string target, path;
         if (gfx::GetString(root, (std::string(obj) + "._target").c_str(), target))
             path = textscroll::TargetToPath(target);
-        AddBox(!path.empty() && IsTextBox(root, path) ? path : std::string(obj));
+        std::string use = !path.empty() && IsTextBox(root, path) ? path : std::string(obj);
+        AddBox(root, use, skills || use == kSkillsBox);
     }
 }
 
@@ -214,8 +269,7 @@ void FindRegisteredBoxes(void* root) {
 std::string MovieUrl(void* root) {
     std::string url;
     if (!gfx::GetString(root, "_root._url", url)) return {};
-    for (char& c : url) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return url;
+    return textscroll::UrlKey(url);  // the game's URLs are %-escaped ("charactermenu%5fskills")
 }
 
 // Notes a searched movie for the "no description text box found" line (each URL once).
@@ -238,25 +292,28 @@ bool OtherPage(void* root, const std::string& url) {
 }
 
 void Probe(void* root) {
-    g_desc.boxes = 0;
+    if (g_desc.rootCount >= kMaxRoots) return;
     std::string url = MovieUrl(root);
-    bool page = url.find(kPageUrl) != std::string::npos;
+    bool page = false;
+    for (const char* u : kPageUrls) page |= url.find(u) != std::string::npos;
+    bool skills = url.find(kSkillsUrl) != std::string::npos;
     if (!page && OtherPage(root, url)) {
         NoteMovie(url, "another page");
         return;
     }
-    FindRegisteredBoxes(root);
-    bool registered = g_desc.boxes > 0;
+    int before = g_desc.boxes;
+    FindRegisteredBoxes(root, skills);
+    bool registered = g_desc.boxes > before;
     if (!registered)
         for (const char* p : kDescGuesses)
-            if (IsTextBox(root, p)) AddBox(p);
-    if (g_desc.boxes == 0) {
-        NoteMovie(url, page ? "Character page, no text box" : "no text box");
+            if (IsTextBox(root, p)) AddBox(root, p, skills || std::strcmp(p, kSkillsBox) == 0);
+    if (g_desc.boxes == before) {
+        NoteMovie(url, page ? "page, no text box" : "no text box");
         return;
     }
-    g_desc.root = root;
+    g_desc.roots[g_desc.rootCount++] = root;
     std::string list;
-    for (int i = 0; i < g_desc.boxes; ++i) list += (i ? ", " : "") + g_desc.box[i];
+    for (int i = before; i < g_desc.boxes; ++i) list += (i > before ? ", " : "") + g_desc.box[i];
     logger::Info("MenuScroll: {}: description text box found in {} ({}): {}", g_desc.window,
                  url.empty() ? "a movie without a URL" : url, registered ? "InputDelegate" : "known path", list);
 }
@@ -275,6 +332,30 @@ bool Shown(void* root, const std::string& path) {
     }
 }
 
+// The box's scroll bar, if shown: the pointer in its own units and its own size (its _width / _height undone by its
+// scale). The bar's clip is the component's m_Scrollbar (a sibling clip, set by its `scrollbar` property).
+struct Bar {
+    double mx = 0, my = 0, w = 0, h = 0, thumb = 0;
+};
+bool ReadBar(void* root, const std::string& b, Bar& out) {
+    double sw, sh, sxs = 100, sys = 100, sv = 0;
+    std::string sb = b + ".m_Scrollbar";
+    if (!Num(root, sb + "._visible", sv) || sv == 0 || !Num(root, sb + "._xmouse", out.mx) ||
+        !Num(root, sb + "._ymouse", out.my) || !Num(root, sb + "._width", sw) || !Num(root, sb + "._height", sh))
+        return false;
+    Num(root, sb + "._xscale", sxs);
+    Num(root, sb + "._yscale", sys);
+    out.w = sxs > 1 ? sw * 100 / sxs : sw;
+    out.h = sys > 1 ? sh * 100 / sys : sh;
+    if (!Num(root, sb + ".thumb._height", out.thumb)) out.thumb = 0;  // CLIK ScrollBar's thumb (bar units)
+    return out.h > 0;
+}
+
+bool PointerOverBar(void* root, const std::string& b) {
+    Bar bar;
+    return ReadBar(root, b, bar) && textscroll::Inside(bar.mx, bar.my, 0, 0, bar.w, bar.h, kHoverMargin);
+}
+
 // Pointer over the box's visible text (box coordinates: the text field's x extent, 0 .. m_BaseHeight down) or over
 // its scroll bar (scroll bar coordinates).
 bool PointerOver(void* root, const std::string& b) {
@@ -285,15 +366,7 @@ bool PointerOver(void* root, const std::string& b) {
     Num(root, b + "._yscale", ys);
     double h = ys > 1 ? base * 100 / ys : base;  // m_BaseHeight is the box's _height (parent units)
     if (textscroll::Inside(mx, my, tx, 0, tw, h, kHoverMargin)) return true;
-    double sx, sy, sw, sh, sxs = 100, sys = 100, sv = 0;
-    std::string sb = b + ".m_Scrollbar";
-    if (!Num(root, sb + "._visible", sv) || sv == 0 || !Num(root, sb + "._xmouse", sx) ||
-        !Num(root, sb + "._ymouse", sy) || !Num(root, sb + "._width", sw) || !Num(root, sb + "._height", sh))
-        return false;
-    Num(root, sb + "._xscale", sxs);
-    Num(root, sb + "._yscale", sys);
-    return textscroll::Inside(sx, sy, 0, 0, sxs > 1 ? sw * 100 / sxs : sw, sys > 1 ? sh * 100 / sys : sh,
-                              kHoverMargin);
+    return PointerOverBar(root, b);
 }
 
 // ---- Test (flag file DS2Fix_menuscrolltest) ----------------------------------------------------------------------
@@ -327,7 +400,7 @@ double TextY(void* root, const std::string& b) {
 }
 
 void TestDraw(void* root) {
-    if (!g_test.on || g_desc.boxes == 0) return;
+    if (!g_test.on || g_desc.boxes == 0 || g_desc.boxRoot[0] != root) return;
     const std::string& b = g_desc.box[0];
     if (g_desc.over >= 0) {
         if (!g_test.placed) {
@@ -374,6 +447,31 @@ void TestDraw(void* root) {
     SendMouseMove(static_cast<long>(dx), static_cast<long>(dy));
 }
 
+// Text at `y`, scroll bar to match (as the component's own scrolling sets both).
+void SetTextY(void* root, const std::string& b, double y, double th, double base) {
+    gfx::SetNumber(root, (b + ".m_Text._y").c_str(), y);
+    gfx::SetNumber(root, (b + ".m_Scrollbar.position").c_str(), textscroll::ScrollbarPosition(y, th, base));
+}
+
+// Scroll bar drag (the pointer, or the probe's fraction when frac >= 0).
+void Drag(void* root, const std::string& b, double frac) {
+    double th, base;
+    if (!Num(root, b + ".m_Text._height", th) || !Num(root, b + ".m_BaseHeight", base) ||
+        textscroll::Range(th, base) <= 0)
+        return;
+    if (frac < 0) {
+        Bar bar;
+        if (!ReadBar(root, b, bar)) return;
+        frac = textscroll::DragFraction(bar.my, bar.h, bar.thumb);
+    }
+    SetTextY(root, b, textscroll::DraggedY(frac, th, base), th, base);
+    if (!g_loggedDrag) {
+        g_loggedDrag = true;
+        logger::Info("MenuScroll: {}: scroll bar dragged ({}; text {:.0f} px in a {:.0f} px box)", g_desc.window, b,
+                     th, base);
+    }
+}
+
 void Scroll(void* root, const std::string& b, int notches) {
     double th, base, ty;
     if (!Num(root, b + ".m_Text._height", th) || !Num(root, b + ".m_BaseHeight", base) ||
@@ -381,8 +479,7 @@ void Scroll(void* root, const std::string& b, int notches) {
         return;
     if (textscroll::Range(th, base) <= 0) return;
     double y = textscroll::ScrolledY(ty, th, base, notches);
-    gfx::SetNumber(root, (b + ".m_Text._y").c_str(), y);
-    gfx::SetNumber(root, (b + ".m_Scrollbar.position").c_str(), textscroll::ScrollbarPosition(y, th, base));
+    SetTextY(root, b, y, th, base);
     if (g_test.on)
         logger::Info("MenuScrollTest: wheel {} notch(es): text y {:.1f} -> {:.1f} (read back {:.1f}), scroll bar {:.1f}",
                      notches, ty, y, TextY(root, b), textscroll::ScrollbarPosition(y, th, base));
@@ -394,12 +491,13 @@ void Scroll(void* root, const std::string& b, int notches) {
 }
 
 void DescDraw(void* root) {
-    if (!g_desc.root) {
-        // Search the drawn movies on one frame in 15 until the box is found (the page may still be building).
+    if (!KnownRoot(root)) {
+        // Search the drawn movies on one frame in 15 (the page may still be building), kMaxProbes times per page.
+        if (g_desc.probes > kMaxProbes || g_desc.rootCount >= kMaxRoots) return;
         if (g_desc.probedFrame != g_frame) {
             if (g_desc.probedFrame && g_frame - g_desc.probedFrame < 15) return;
             g_desc.probedFrame = g_frame;
-            if (++g_desc.probes == 40 && !g_desc.loggedNone) {
+            if (++g_desc.probes == kMaxProbes && g_desc.boxes == 0 && !g_desc.loggedNone) {
                 g_desc.loggedNone = true;
                 std::string seen;
                 for (int i = 0; i < g_desc.movieCount; ++i) seen += (i ? "; " : "") + g_desc.movies[i];
@@ -409,28 +507,55 @@ void DescDraw(void* root) {
             }
         }
         Probe(root);
-        if (!g_desc.root) return;
+        if (!KnownRoot(root)) return;
     }
-    if (root != g_desc.root) return;
-    if (!IsTextBox(root, g_desc.box[0])) {  // the movie was replaced: search again
-        g_desc.root = nullptr;
-        g_desc.boxes = 0;
-        g_desc.over = -1;
+    int first = -1;
+    for (int i = 0; i < g_desc.boxes && first < 0; ++i)
+        if (g_desc.boxRoot[i] == root) first = i;
+    if (first < 0 || !IsTextBox(root, g_desc.box[first])) {  // the movie was replaced: search again
+        DropRoot(root);
+        g_desc.probes = 0;
         return;
     }
-    if (g_desc.notches != 0 && g_desc.over >= 0 && g_desc.over < g_desc.boxes)
+    if (g_desc.notches != 0 && g_desc.over >= 0 && g_desc.over < g_desc.boxes && g_desc.boxRoot[g_desc.over] == root) {
         Scroll(root, g_desc.box[g_desc.over], g_desc.notches);
-    g_desc.notches = 0;
-    g_desc.over = -1;
+        g_desc.notches = 0;
+    }
+    if (g_desc.over >= 0 && g_desc.boxRoot[g_desc.over] == root) g_desc.over = -1;
+    // The scroll bar drag: starts with a left button press on a shown bar, follows the pointer until released.
+    if (g_desc.drag >= 0 && g_desc.boxRoot[g_desc.drag] == root) {
+        if (!g_lmb || !Shown(root, g_desc.box[g_desc.drag])) g_desc.drag = -1;
+        else Drag(root, g_desc.box[g_desc.drag], -1);
+    }
     for (int i = 0; i < g_desc.boxes; ++i) {
+        if (g_desc.boxRoot[i] != root) continue;
         const std::string& b = g_desc.box[i];
         double th = 0, base = 0;
-        if (!Num(root, b + ".m_Text._height", th) || !Num(root, b + ".m_BaseHeight", base) ||
-            textscroll::Range(th, base) <= 0 || !Shown(root, b) || !PointerOver(root, b))
+        if (!Num(root, b + ".m_Text._height", th) || !Num(root, b + ".m_BaseHeight", base) || !Shown(root, b))
             continue;
-        g_desc.over = i;
-        g_desc.overFrame = g_frame;
-        break;
+        if (g_desc.boxSkills[i]) {
+            g_desc.shownSkills = i;
+            g_desc.shownSkillsFrame = g_frame;
+        }
+        if (textscroll::Range(th, base) <= 0) continue;
+        g_desc.shownAny = i;
+        g_desc.shownAnyFrame = g_frame;
+        if (g_desc.keyNotches != 0) {  // Page Up / Down, Skills right stick, the probe
+            Scroll(root, b, g_desc.keyNotches);
+            g_desc.keyNotches = 0;
+        }
+        if (g_desc.testDrag >= 0) {
+            Drag(root, b, g_desc.testDrag);
+            g_desc.testDrag = -1;
+        }
+        if (g_desc.drag < 0 && g_lmbPressed && PointerOverBar(root, b)) {
+            g_desc.drag = i;
+            Drag(root, b, -1);
+        }
+        if (g_desc.over < 0 && PointerOver(root, b)) {
+            g_desc.over = i;
+            g_desc.overFrame = g_frame;
+        }
     }
     TestDraw(root);
 }
@@ -451,8 +576,8 @@ void OnDraw(void* root) {
     if (failed) return;
     if (!SafeDescDraw(root)) {
         failed = true;  // off for the session
-        g_desc.root = nullptr;
-        g_desc.over = -1;
+        g_desc.rootCount = g_desc.boxes = 0;
+        g_desc.over = g_desc.drag = -1;
         logger::Write("MenuScroll: exception while reading a description text box; description scrolling off");
     }
 }
@@ -474,6 +599,14 @@ void DescTick() {
 // Last frame's pointer was over a description with text to scroll.
 bool OverDescription() { return g_desc.window && g_desc.over >= 0 && g_frame - g_desc.overFrame <= 2; }
 
+// A description with text to scroll was shown in the last frames (skills: a Skills page description, scrollable or
+// not: the right stick is its scroll there either way).
+bool DescriptionShown(bool skills) {
+    if (!g_desc.window) return false;
+    return skills ? g_desc.shownSkills >= 0 && g_frame - g_desc.shownSkillsFrame <= 2
+                  : g_desc.shownAny >= 0 && g_frame - g_desc.shownAnyFrame <= 2;
+}
+
 bool MenuOpen() {
     if (input::Blocked() || radialmenu::Open() || worldmap::IsOpen() || keycombos::PromptOpen()) return false;
     // Inventory grid: the wheel would move the grid under "More Info". Except the possessed weapon upgrade's
@@ -482,9 +615,13 @@ bool MenuOpen() {
     return gamestate::InMenu();
 }
 
-// Window thread: W / S in a menu queue an Up / Down press.
+// Window thread: W / S in a menu queue an Up / Down press; Page Up / Page Down scroll a shown description.
 void OnKey(RAWKEYBOARD& k) {
     if (k.Flags & RI_KEY_BREAK) return;
+    if (k.VKey == VK_PRIOR || k.VKey == VK_NEXT) {
+        if (MenuOpen()) g_pageNotches += k.VKey == VK_PRIOR ? kPageNotches : -kPageNotches;
+        return;
+    }
     if (k.VKey != 'W' && k.VKey != 'S') return;
     if (!MenuOpen()) return;
     g_keyNotches += k.VKey == 'W' ? 1 : -1;
@@ -502,8 +639,19 @@ void OnTick() {
     bool phaseDone = !g_inPhase || g_phase.Update(true, now, 2, kPhaseSeconds);
     long wheel = input::WheelTotal();
     long dw = wheel - g_lastWheel;
-    int notches = PadNotches() + g_keyNotches.exchange(0);
     bool menu = MenuOpen();
+    int button = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;  // the primary button
+    bool lmb = menu && g_desc.window && input::KeyDown(button);
+    g_lmbPressed = lmb && !g_lmb;
+    g_lmb = lmb;
+    int pad = PadNotches();
+    int page = g_pageNotches.exchange(0);
+    if (menu && DescriptionShown(false)) g_desc.keyNotches += page;
+    if (menu && pad != 0 && DescriptionShown(true)) {
+        g_desc.keyNotches += pad;  // Skills page: the right stick scrolls the description, the tree keeps the D-pad
+        pad = 0;
+    }
+    int notches = pad + g_keyNotches.exchange(0);
     if (dw <= -120 || dw >= 120) {
         g_lastWheel = wheel - dw % 120;
         int wheelNotches = static_cast<int>(dw / 120);
@@ -514,7 +662,7 @@ void OnTick() {
             if (menu && g_test.on)
                 logger::Info("MenuScrollTest: wheel {} notch(es) sent as arrow presses (window {})", wheelNotches,
                              gamestate::ActiveWindowName());
-            if (menu && g_desc.root && !g_loggedMiss) {
+            if (menu && g_desc.rootCount > 0 && !g_loggedMiss) {
                 g_loggedMiss = true;
                 logger::Info("MenuScroll: {}: wheel with the pointer off the description: moves the selection",
                              g_desc.window);
@@ -539,6 +687,9 @@ void OnTick() {
 }
 }  // namespace
 
+void TestScrollDescription(int notches) { g_desc.keyNotches += notches; }
+void TestDragDescription(double fraction) { g_desc.testDrag = fraction; }
+
 void Install(const std::wstring& gameDir) {
     std::wstring flag = gameDir + L"DS2Fix_menuscrolltest";
     if (GetFileAttributesW(flag.c_str()) != INVALID_FILE_ATTRIBUTES) {
@@ -550,6 +701,7 @@ void Install(const std::wstring& gameDir) {
     framelimiter::AddTickListener(OnTick);
     hud::AddDrawListener(OnDraw);
     input::AddKeyFilter(OnKey);
-    logger::Write("MenuScroll: installed (mouse wheel, right stick and W / S scroll menus)");
+    logger::Write("MenuScroll: installed (mouse wheel, right stick and W / S scroll menus; Character and Skills page "
+                  "descriptions: wheel over them, scroll bar drag, Page Up / Page Down)");
 }
 }  // namespace fixes::menuscroll
