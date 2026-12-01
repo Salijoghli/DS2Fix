@@ -22,6 +22,7 @@
 #include "fixes/enemyinfo.h"
 #include "fixes/gun.h"
 #include "fixes/hud.h"
+#include "fixes/introvideos.h"
 #include "fixes/keymove.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
@@ -226,6 +227,11 @@ void Player() {
 // Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
 // goes once the change is confirmed.
 void Testing() {
+    bool introBlack = fixes::introvideos::BlackoutEnabled();
+    if (ImGui::Checkbox("Intro: black while logos are skipped", &introBlack))
+        fixes::introvideos::SetBlackout(introBlack);
+    ImGui::SameLine();
+    ImGui::TextDisabled("next game start ([Debug] IntroBlackout); off: the game's own frames between the skipped logos");
     bool smooth = fixes::keymove::SmoothEnabled();
     if (ImGui::Checkbox("Smooth keyboard movement", &smooth)) fixes::keymove::SetSmoothForTest(smooth);
     ImGui::SameLine();

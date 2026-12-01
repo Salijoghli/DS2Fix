@@ -119,6 +119,8 @@ static std::wstring g_dir;
 // Code hooks (safetyhook allocates trampolines and suspends threads) run off the loader lock.
 static DWORD WINAPI InitHooks(LPVOID) {
     crashlog::Install(g_dir);
+    // First: the first logo video opens ~1.5 s after launch; one that opens before the video hooks shows frames.
+    fixes::introvideos::InstallHooks();
     fixes::resolution::Install();  // if SteamAPI_Init didn't already
     fixes::displaymode::Install();  // live Fullscreen / VSync (Options > Video)
     fixes::audio::Install();  // before background: finds the sound manager through the window suspend's code
@@ -132,7 +134,6 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::loadtimes::Install();  // after gamestate and gametiming: its frame listener reads both
     fixes::background::Install();  // after framelimiter: logs focus changes from its frame listener
     fixes::cursor::Install();  // after gamestate and background: its state log reads them
-    fixes::introvideos::InstallHooks();
     fixes::fov::Install();
     fixes::camera::Install();  // after fov: uses its cinematic camera check
     fixes::drawdistance::Install();
@@ -239,7 +240,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         diag::InstallEarly();              // Present listener: frame statistics, the adapter line
         menu::InstallEarly();              // overlay draws at Present
         fixes::postfx::InstallEarly();     // CreateTexture listener: finds the engine's depth buffer
-        fixes::introvideos::InstallEarly();
+        fixes::introvideos::InstallEarly(g_dir);  // and the startup probe (DS2Fix_introtest)
         fixes::savebackup::Install();      // file imports: copies a save slot before the game overwrites it
         fixes::loadtimes::InstallEarly(g_dir);  // file / Sleep imports (load times, buffered archive reads)
         // Data only (no hook), before the game starts its sound engine.
