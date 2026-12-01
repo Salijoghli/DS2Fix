@@ -300,6 +300,7 @@ struct WalkState {
     double heldAt = 0;  // a skip waits for the arrival since
 };
 WalkState g_walk;
+void (*g_walkDone)(const char* scene) = nullptr;
 
 struct Link {
     int output, input;
@@ -403,6 +404,11 @@ void OnFireOutput(safetyhook::Context& ctx) {
     void* m = reinterpret_cast<void*>(ctx.rcx);
     int out = static_cast<int>(ctx.rdx & 0xFFFFFFFF);
     if (!m) return;
+    if (out == 1 && g_walkDone) {
+        uint64_t h = ReadName(m);
+        for (size_t i = 0; h && i < std::size(cutscenetimed::kWalks); ++i)
+            if (h == g_walkHash[i]) g_walkDone(cutscenetimed::kWalks[i].scene.data());
+    }
     if (g_walk.walk && m == g_walk.module && out == 1) {
         if (!g_walk.arrived)
             logger::Info("CutsceneSkip: {}'s walk arrived (its arrival output fired){}", g_walk.walk->character,
@@ -829,6 +835,8 @@ void RequestRideSkip() { g_rideRequest = true; }
 void EnableRideSkip(bool on) { g_rideSkip = on; }
 
 void SetListener(void (*fn)(const Event&)) { g_listener = fn; }
+
+void SetWalkSceneDoneListener(void (*fn)(const char* scene)) { g_walkDone = fn; }
 
 void Reload() { LoadSettings(); }
 
