@@ -46,6 +46,7 @@
 #include "fixes/sacrifice.h"
 #include "fixes/savebackup.h"
 #include "fixes/sacrificescript.h"
+#include "fixes/gnomad.h"
 #include "fixes/resolution.h"
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
@@ -118,6 +119,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::itemhelp::Install();
     fixes::sacrifice::Install();  // after itemhelp: its details hook and window tracking feed the panel note
     fixes::sacrificescript::Install();  // after sacrifice: runs carried-over script abilities
+    fixes::gnomad::Install();  // lost GnoMAD scythe (#53)
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
     fixes::inventorygrid::Install();   // after appearancemenu: pads the grid list after the catalog filled it

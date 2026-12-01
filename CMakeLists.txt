@@ -110,6 +110,7 @@ add_library(DS2Fix SHARED
     src/fixes/gun.cpp
     src/fixes/sacrifice.cpp
     src/fixes/sacrificescript.cpp
+    src/fixes/gnomad.cpp
     src/fixes/savebackup.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm version)
@@ -196,6 +197,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_diag.cpp
         tests/test_loadtimes.cpp
         tests/test_padcache.cpp
+        tests/test_gnomad.cpp
         tests/stubs.cpp
         src/settings.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)
