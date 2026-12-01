@@ -7,6 +7,7 @@
 
 #include "config.h"
 #include "diag/diag.h"
+#include "fixes/devtools.h"
 #include "log.h"
 #include "memory.h"
 
@@ -52,6 +53,7 @@ void LogException(const char* kind, EXCEPTION_POINTERS* ep) {
         extra = std::format(" ({} {:#x})", er->ExceptionInformation[0] == 1 ? "write" : er->ExceptionInformation[0] == 8 ? "execute" : "read",
                             er->ExceptionInformation[1]);
     logger::Info("{}: code {:#010x}{} at {}", kind, er->ExceptionCode, extra, Describe(c->Rip));
+    if (std::string where = fixes::devtools::WhereLine(); !where.empty()) logger::Info("  {}", where);
     logger::Info("  rax={:016x} rbx={:016x} rcx={:016x} rdx={:016x}", c->Rax, c->Rbx, c->Rcx, c->Rdx);
     logger::Info("  rsi={:016x} rdi={:016x} rbp={:016x} rsp={:016x}", c->Rsi, c->Rdi, c->Rbp, c->Rsp);
     logger::Info("  r8 ={:016x} r9 ={:016x} r10={:016x} r11={:016x}", c->R8, c->R9, c->R10, c->R11);

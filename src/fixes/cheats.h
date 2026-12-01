@@ -35,6 +35,7 @@ namespace dev {
 void* Player();                                   // the player character, null with no save loaded
 int GiveItem(const char* classPath, int count);  // items given through Inventory::addItem (-1 = no player / not ready)
 int Level();                                      // -1 = no player
+int Holds(const char* classPath);                 // items of that class in the inventory (-1 = no player / unknown)
 bool AddXp(int xp);                               // the game's addExperience (not scaled, never held for a scene)
 int LevelUpTo(int level);                         // levels up (as Level up) until `level` or the cap; the level after
 bool Heal();                                      // health (and wrath) to full

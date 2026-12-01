@@ -19,6 +19,7 @@
 #include "diag/diag.h"
 #include "diag/internal.h"
 #include "diag/perf.h"
+#include "fixes/devtools.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "log.h"
@@ -305,6 +306,7 @@ void ReportHang(double seconds, bool focusIgnored) {
     logger::Error("HANG: the game has not finished a frame for {:.0f} s ({}{}); main thread {} at {}", seconds, State(),
                   focusIgnored ? ", test" : ", window active", g_mainThreadId.load(),
                   haveCtx ? DescribeCached(ctx.Rip) : std::string("? (thread not readable)"));
+    if (std::string where = fixes::devtools::WhereLine(); !where.empty()) logger::Plain("  {}", where);
     if (haveCtx) {
         auto base = memory::ModuleBase();
         auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);

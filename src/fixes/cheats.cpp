@@ -1573,6 +1573,16 @@ int Level() {
     return p ? ReadLevel(p) : -1;
 }
 
+int Holds(const char* classPath) {
+    void* p = FindPlayer(false);
+    if (!p || !g_findItem || !g_nameCtor || !g_nameDtor) return -1;
+    void* inv = GetInventory(p);
+    if (!inv) return -1;
+    int n = CountHeld(inv, CollectPart{classPath, 0, false});
+    Release(inv);
+    return n;
+}
+
 bool AddXp(int xp) {
     void* p = FindPlayer(false);
     if (!p || !g_haveXp) return false;

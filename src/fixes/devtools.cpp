@@ -36,11 +36,13 @@
 #include <vector>
 
 #include "devplaces_list.h"
+#include "fixes/appearance.h"
 #include "fixes/cheats.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
+#include "fixes/loadtimes.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
 #include "gfx.h"
@@ -91,6 +93,18 @@ std::string g_whereWorld;
 float g_wherePos[3] = {};
 bool g_whereOk = false;
 std::atomic<bool> g_loadSeen{false};
+std::atomic<uint32_t> g_failCount{0};
+std::atomic<bool> g_ready{false};
+
+// Where (game thread writes, any thread reads under g_whereLock: an SRW lock, so the crash handler can try it)
+SRWLOCK g_whereLock = SRWLOCK_INIT;
+wherelogic::Snapshot g_whereSnap;  // last snapshot with a player
+double g_whereAt = 0;              // timing::Seconds() of it
+std::string g_whereLine;
+double g_whereNext = 0, g_gearNext = 0;
+std::vector<std::string> g_gearHeld;
+bool g_gearKnown = false;
+wherelogic::ChangeTracker g_whereTracker;
 
 // Probe (DS2Fix_devtest)
 bool g_probe = false;
@@ -107,6 +121,11 @@ struct Run {
     double start = 0, waitLeft = 0, arrivedAt = 0;
     bool place = false;
     float target[3] = {};
+    bool exact = true;      // target is a waypoint / position (else the region's spawn point: wherelogic::ArrivalSlack)
+    bool fromOk = false;    // where Death stood when the call was made
+    float from[3] = {};
+    int region = -1;        // goto's region (kRegions index), -1 for fasttravel / travel
+    bool fallback = false;  // this is the fast travel fallback after warpToMap refused the region
     std::string after;  // queued at the front once this finishes (scene after its region's travel)
 };
 Run g_run;
@@ -148,6 +167,7 @@ std::string Vec(const float p[3]) {
 void Note(const std::string& line, bool failed = false) {
     logger::Info("Dev: {}", line);
     if (g_probe && failed) ++g_probeFailed;
+    if (failed) g_failCount.fetch_add(1);
     std::lock_guard lk(g_m);
     g_recent.push_back(line);
     while (g_recent.size() > 12) g_recent.pop_front();
@@ -319,16 +339,10 @@ bool SetPlayerPos(const float p[3], std::string& result) {
 // ---- tables
 
 const devplaces::Region* FindRegion(const std::string& name) {
-    for (auto& r : devplaces::kRegions)
-        if (IEq(name, r.name)) return &r;
-    return nullptr;
+    int i = wherelogic::RegionByName(name.c_str());
+    return i >= 0 ? &devplaces::kRegions[i] : nullptr;
 }
 int RegionIndex(const devplaces::Region* r) { return static_cast<int>(r - devplaces::kRegions); }
-const devplaces::Waypoint* FindWaypoint(int region, const std::string& name) {
-    for (auto& w : devplaces::kWaypoints)
-        if (w.region == region && IEq(name, w.name)) return &w;
-    return nullptr;
-}
 const devplaces::Scene* FindScene(const std::string& name) {
     for (auto& s : devplaces::kScenes)
         if (IEq(name, s.name)) return &s;
@@ -392,8 +406,12 @@ bool ScriptCall(void* movie, const std::vector<std::string>& parts) {
 }
 
 void StartTravel(void* movie, const char* world, const char* region, const char* spawn, const char* load,
-                 const std::string& label, const float* place) {
+                 const std::string& label, const float* place, bool exact = true, int regionIndex = -1,
+                 bool fallback = false) {
     Guard("travel");
+    float from[4] = {};
+    void* pl = Player();
+    bool fromOk = pl && GetPos(pl, from);
     std::vector<std::string> args = {"TeleportHelper", "warpToMap", world, region, spawn, load,
                                      "ui_core/loadingscreen"};
     g_loadSeen = false;
@@ -408,23 +426,30 @@ void StartTravel(void* movie, const char* world, const char* region, const char*
     g_run.start = timing::Seconds();
     g_run.place = place != nullptr;
     if (place) std::copy(place, place + 3, g_run.target);
+    g_run.exact = exact;
+    g_run.fromOk = fromOk;
+    std::copy(from, from + 3, g_run.from);
+    g_run.region = regionIndex;
+    g_run.fallback = fallback;
 }
 
 void GotoRegion(void* movie, const devplaces::Region& r, const std::string& waypoint, const float* place) {
     const char* world = devplaces::kWorlds[r.world].script;
     const char* spawn = r.spawn[0] ? r.spawn : "Start";
     std::string label = std::string(r.name);
+    int ri = RegionIndex(&r), wi = -1;
+    if (!waypoint.empty()) {
+        wi = wherelogic::WaypointIn(ri, waypoint.c_str());
+        if (wi < 0) return Fail("goto " + label + "/" + waypoint + ": no waypoint of that name in " + label);
+        spawn = devplaces::kWaypoints[wi].name;
+        label += "/" + std::string(spawn);
+    }
+    // Checked on arrival; moved there if the game put him elsewhere (the region's own spawn with more slack).
     float target[3];
     const float* placeAt = place;
-    if (!waypoint.empty()) {
-        auto* w = FindWaypoint(RegionIndex(&r), waypoint);
-        if (!w) return Fail("goto " + label + "/" + waypoint + ": no waypoint of that name in " + label);
-        spawn = w->name;
-        label += "/" + std::string(w->name);
-        std::copy(w->pos, w->pos + 3, target);
-        if (!placeAt) placeAt = target;  // checked on arrival; moved there if the game put him elsewhere
-    }
-    StartTravel(movie, world, r.name, spawn, r.load, label, placeAt);
+    bool exact = place != nullptr || wi >= 0;
+    if (!placeAt && wherelogic::TravelTarget(ri, wi, target)) placeAt = target;
+    StartTravel(movie, world, r.name, spawn, r.load, label, placeAt, exact, ri);
 }
 
 void Execute(void* movie, const std::string& line);
@@ -607,12 +632,7 @@ void Execute(void* movie, const std::string& raw) {
             items.push_back(Trim(arg.substr(0, star)));
             if (star != std::string::npos) count = std::clamp(std::atoi(arg.c_str() + star + 1), 1, 99);
         } else {
-            static const struct { const char* key; const char* cls; } kGear[] = {
-                {"deathgrip", "gear_ghosthook/death_ghosthook"}, {"voidwalker", "gear_voidwalker/death_voidwalker"},
-                {"redemption", "gear_gun/gear_gun"},             {"interdiction", "gear_deadlords/gear_deadlords"},
-                {"soulsplitter", "gear_splitter/playergearsplitter"},
-            };
-            for (auto& g : kGear)
+            for (auto& g : wherelogic::kGear)
                 if (IEq(arg, "all") || IEq(arg, g.key)) items.push_back(g.cls);
             if (items.empty()) return Fail("gear " + arg + ": deathgrip, voidwalker, redemption, interdiction, soulsplitter or all");
         }
@@ -700,18 +720,46 @@ void Step(void* movie, double dt) {
             if (gameplay) g_run.waitLeft -= dt;
             if (g_run.waitLeft <= 0) FinishRun("", false);
             return;
-        case Phase::TravelStart:
+        case Phase::TravelStart: {
             // The HUD stops updating during the load; the tick listener notes the loading screen.
-            if (g_loadSeen) {
-                g_run.phase = Phase::TravelArrive;
-                g_run.arrivedAt = 0;
-            } else if (now - g_run.start > 15) {
-                FinishRun("travel to " + g_run.what + ": no level load started within 15 s (warpToMap refused it: "
-                          "unknown world, region or spawn point?)", true);
+            float p[4] = {};
+            void* pl = Player();
+            double moved = g_run.fromOk && pl && GetPos(pl, p)
+                               ? std::hypot(p[0] - g_run.from[0], p[1] - g_run.from[1], p[2] - g_run.from[2])
+                               : 0.0;
+            switch (wherelogic::TravelProgress(g_loadSeen, now - g_run.start, moved)) {
+                case wherelogic::TravelStep::Waiting:
+                    return;
+                case wherelogic::TravelStep::Loaded:
+                case wherelogic::TravelStep::MovedWithoutLoad:
+                    g_run.phase = Phase::TravelArrive;
+                    g_run.arrivedAt = 0;
+                    return;
+                case wherelogic::TravelStep::Refused:
+                    break;
             }
+            // Refused: for a region, the nearest fast travel point of its world (arguments the game accepts), then
+            // Death is put at the target.
+            int ft = g_run.fallback || !g_run.place ? -1 : wherelogic::FallbackFastTravel(g_run.region, g_run.target);
+            std::string what = g_run.what;
+            if (ft < 0) {
+                FinishRun("travel to " + what + ": no level load started within 15 s (warpToMap refused it: unknown "
+                          "world, region or spawn point?)", true);
+                return;
+            }
+            auto& f = devplaces::kFastTravel[ft];
+            Note("travel to " + what + ": no level load within 15 s; trying the fast travel point " + f.icon + " (" +
+                 f.region + ") and placing Death at the target");
+            float target[3];
+            std::copy(g_run.target, g_run.target + 3, target);
+            std::string after = g_run.after;
+            int region = g_run.region;
+            StartTravel(movie, f.world, f.region, f.spawn, f.load, what + " via " + f.icon, target, true, region, true);
+            g_run.after = after;
             return;
+        }
         case Phase::TravelArrive: {
-            if (framelimiter::Loading() || !gameplay) return;
+            if (framelimiter::Loading() || loadtimes::Active() || !gameplay) return;
             if (g_run.arrivedAt == 0) g_run.arrivedAt = now;
             if (now - g_run.arrivedAt < 1.0) return;  // let the spawn settle
             void* pl = Player();
@@ -720,7 +768,7 @@ void Step(void* movie, double dt) {
             std::string world = WorldName(WorldOf(pl));
             if (g_run.place) {
                 float d = std::hypot(p[0] - g_run.target[0], p[1] - g_run.target[1], p[2] - g_run.target[2]);
-                if (d > 300) {
+                if (d > wherelogic::ArrivalSlack(g_run.exact)) {
                     std::string r;
                     bool ok = SetPlayerPos(g_run.target, r);
                     return FinishRun("travelled to " + g_run.what + " (" + world + "); arrived " + std::to_string(static_cast<int>(d)) +
@@ -748,13 +796,26 @@ void Step(void* movie, double dt) {
 // ---- listeners
 
 void OnTick() {
-    if (framelimiter::Loading()) g_loadSeen = true;
+    // Level loads (map loader) and loading screens: a warp inside Death's world shows only the latter.
+    if (framelimiter::Loading() || loadtimes::Active()) g_loadSeen = true;
 }
 
-void OnHudUpdate(void* /*hud*/, void* movie) {
-    double now = timing::Seconds();
-    double dt = g_lastHud > 0 ? std::min(now - g_lastHud, 0.25) : 0;
-    g_lastHud = now;
+// The game's map area (DSMapManager +0x50 Name, see collectibles.cpp) into out; "" if no map was drawn yet.
+void MapAreaRaw(char* out, size_t cap) {
+    out[0] = 0;
+    void* map = worldmap::MapObject();
+    if (!map) return;
+    __try {
+        auto* n = reinterpret_cast<const Name*>(static_cast<char*>(map) + 0x50);
+        const char* s = *n ? g_nameStr(n) : nullptr;
+        if (s) strncpy_s(out, cap, s, _TRUNCATE);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out[0] = 0;
+    }
+}
+
+// Where Death is (see devtools.h), during every HUD update; the snapshot once a second.
+void OnWhere(void* /*hud*/, void* /*movie*/) {
     void* pl = Player();
     float p[4] = {};
     bool ok = pl && GetPos(pl, p);
@@ -764,6 +825,54 @@ void OnHudUpdate(void* /*hud*/, void* movie) {
         g_whereOk = ok;
         g_whereWorld = world;
         std::copy(p, p + 3, g_wherePos);
+    }
+    double now = timing::Seconds();
+    if (!ok || world.empty() || now < g_whereNext) return;
+    g_whereNext = now + 1.0;
+    wherelogic::Snapshot w;
+    w.ok = true;
+    w.world = world;
+    std::copy(p, p + 3, w.pos);
+    char area[64];
+    MapAreaRaw(area, sizeof area);
+    w.mapArea = area;
+    w.level = cheats::dev::Level();
+    if (now >= g_gearNext) {  // a few inventory lookups: every 5 s is plenty
+        g_gearNext = now + 5.0;
+        g_gearHeld.clear();
+        g_gearKnown = true;
+        for (auto& g : wherelogic::kGear) {
+            int n = cheats::dev::Holds(g.cls);
+            if (n < 0) g_gearKnown = false;
+            else if (n > 0) g_gearHeld.push_back(g.key);
+        }
+    }
+    w.gear = g_gearHeld;
+    w.gearKnown = g_gearKnown;
+    static const struct { const char* slot; const char* (*status)(); } kSlots[] = {
+        {"Primary", appearance::StatusPrimary}, {"Secondary", appearance::StatusSecondary},
+        {"Shoulders", appearance::StatusShoulders}, {"Chest", appearance::StatusChest},
+        {"Gloves", appearance::StatusGloves}, {"Boots", appearance::StatusBoots},
+    };
+    for (auto& sl : kSlots)
+        if (const char* t = sl.status(); t && t[0]) w.equipped.push_back(std::string(sl.slot) + ": " + t);
+    auto spot = wherelogic::Locate(w.world, w.pos);
+    std::string line = wherelogic::LogLine(w, spot);
+    bool changed = g_whereTracker.Update(wherelogic::Key(w, spot), now);
+    AcquireSRWLockExclusive(&g_whereLock);
+    g_whereSnap = std::move(w);
+    g_whereAt = now;
+    g_whereLine = line;
+    ReleaseSRWLockExclusive(&g_whereLock);
+    if (changed) logger::Info("{}", line);
+}
+
+void OnHudUpdate(void* /*hud*/, void* movie) {
+    double now = timing::Seconds();
+    double dt = g_lastHud > 0 ? std::min(now - g_lastHud, 0.25) : 0;
+    g_lastHud = now;
+    {
+        std::lock_guard lk(g_m);
         if (g_queue.empty() && g_run.phase == Phase::Idle && !g_probe) return;
     }
     if (!movie) return;
@@ -787,10 +896,19 @@ void ReadProbe() {
     std::string line;
     std::vector<std::string> cmds;
     while (std::getline(f, line)) {
+        if (line.rfind("\xEF\xBB\xBF", 0) == 0) line.erase(0, 3);  // saved with a byte order mark
         for (auto& part : Split(line, ';')) {
             if (part.empty()) continue;
             if (part.rfind("delay=", 0) == 0) {
                 g_probeDelay = std::clamp(std::atof(part.c_str() + 6), 0.0, 3600.0);
+                continue;
+            }
+            if (part == "travelcases=1") {
+                // Every kind of travel: another world, a dungeon room in the same world (the case once reported as
+                // refused: only the loading screen shows), the same region again, a waypoint, and back.
+                for (const char* c : {"goto=Z3_LD_Rm12", "goto=Z3_LD_Rm14", "goto=Z3_LD_Rm14",
+                                      "goto=Z3_LD_Rm12/Z3_LD_Rm12_KillRegion_Spwn_12", "goto=Z1_Twn_Rm01"})
+                    cmds.push_back(c);
                 continue;
             }
             cmds.push_back(part);
@@ -828,6 +946,7 @@ void Install(const std::wstring& gameDir) {
         g_cineComp = reinterpret_cast<GetCineComp_t>(call(site + patches::kCineModuleGetComponentCall));
         g_cinePlay = reinterpret_cast<CinePlay_t>(call(site + patches::kCineModulePlayCall));
     }
+    hud::AddUpdateListener(&OnWhere);  // always: problem reports and the log say where Death is
     bool external = gfx::InstallExternal();
     if (!g_nameCtor || !g_nameDtor || !g_nameStr || !g_find || !external) {
         logger::Info("Dev: toolkit NOT installed (names {}/{}/{}, find {}, script calls {})", g_nameCtor != nullptr,
@@ -836,6 +955,7 @@ void Install(const std::wstring& gameDir) {
     }
     framelimiter::AddTickListener(&OnTick);
     hud::AddUpdateListener(&OnHudUpdate);
+    g_ready = true;
     ReadProbe();
     logger::Info("Dev: toolkit ready ({} worlds, {} regions, {} waypoints, {} fast travel points, {} scenes; events {}, "
                  "flags {}, scenes {})",
@@ -843,6 +963,9 @@ void Install(const std::wstring& gameDir) {
                  std::size(devplaces::kFastTravel), std::size(devplaces::kScenes), g_exec != nullptr,
                  g_getFlag && g_setFlag, g_cineComp && g_cinePlay);
 }
+
+bool Ready() { return g_ready; }
+unsigned FailCount() { return g_failCount.load(); }
 
 bool Queue(const std::string& command) {
     std::lock_guard lk(g_m);
@@ -864,6 +987,22 @@ std::string Busy() {
 size_t Pending() {
     std::lock_guard lk(g_m);
     return g_queue.size();
+}
+
+wherelogic::Snapshot WhereNow() {
+    AcquireSRWLockShared(&g_whereLock);
+    wherelogic::Snapshot w = g_whereSnap;
+    double at = g_whereAt;
+    ReleaseSRWLockShared(&g_whereLock);
+    if (w.ok) w.age = std::max(0.0, timing::Seconds() - at);
+    return w;
+}
+
+std::string WhereLine() {
+    if (!TryAcquireSRWLockShared(&g_whereLock)) return "";
+    std::string line = g_whereLine;
+    ReleaseSRWLockShared(&g_whereLock);
+    return line;
 }
 
 bool Where(std::string& world, float pos[3]) {
