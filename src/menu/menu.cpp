@@ -226,7 +226,9 @@ void DrawSetting(size_t i) {
 
 void DrawMenu() {
     auto& io = ImGui::GetIO();
-    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.y * 0.75f, io.DisplaySize.y * 0.7f), ImGuiCond_FirstUseEver);
+    // Dev menu: wide enough for long labels next to the controls (capped to the screen).
+    ImGui::SetNextWindowSize(ImVec2((std::min)(io.DisplaySize.y * 1.15f, io.DisplaySize.x * 0.9f), io.DisplaySize.y * 0.7f),
+                             ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
     bool open = true;
     if (!ImGui::Begin("DS2Fix settings", &open, ImGuiWindowFlags_NoCollapse)) {
