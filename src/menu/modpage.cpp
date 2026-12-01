@@ -41,10 +41,24 @@
 // the game's own value fields would (the slider's value text field is invisible by design). Key rows ask for the next key (input blocked meanwhile, as the F2 menu's key capture); Action rows (cheat
 // buttons) run their action. Settings that are disabled (Setting::enabled) are greyed out and skipped by the focus.
 //
-// A tab holds more rows than fit (the Game pane shows about nine), so the rows scroll: only the rows inside the pane's
-// area are shown, plus the next focusable row above and below at alpha 0, so the movie's directional focus search
-// (Selection.findFocus, which skips invisible clips) can step onto them; when one gets the focus (every focus change
-// ends in the movie's updateNavItem -> "A parent updateNavigationButton"), the rows move so it is inside.
+// Columns: the list area runs from under the tab icons to just above the button bar, and a tab's rows flow into columns side by side (kColW apart: as many as the visible part of the stage has
+// room for, Stage.visibleRect in movie units, so 3 at 16:9 and any wider screen, fewer where the movie is cropped).
+// A tab uses as few columns as it needs: whole sections move to the next column when they don't fit the rest of one
+// (sections split between rows only when that is what makes the tab fit), and a heading never ends a column without
+// its first row. The "* after a restart" legend sits above the list at the right, so every tab has the full height.
+// A tab that still doesn't fit scrolls (all columns together, at the height that fits the tab into the columns): only
+// the rows inside the area are shown, plus per column the next focusable row above and below at alpha 0, so the
+// movie's directional focus search (Selection.findFocus, which skips invisible clips: the left stick) can step onto
+// them; when one gets the focus (every focus change ends in the movie's updateNavItem -> "A parent
+// updateNavigationButton"), the rows move so it is inside.
+// Keys: the arrow keys and the D-pad move the focus themselves (the movie's geometric search could jump between
+// columns): Up / Down the row above / below in the column, past the end of a column on to the next / previous column
+// (also the mouse wheel and W / S: fixes/menuscroll sends them as arrow presses); Left / Right to the nearest row of
+// the column beside it, except on a slider, which keeps Left / Right for its value. A move is taken from the key /
+// pad filter (the movie never sees that press or its release) and made on the next tick (`focused` = 1, the movie's own
+// focus path: sound, nav prompts).
+// Help: right of the tab icons, a text box shows the focused setting's name and help text (a field made with
+// createTextField in the legend's text format, so in the game's font), where the visible stage has room for it.
 // Back leaves the page like the game's Options: back to the pause menu, or to the title menu.
 
 #include "menu/modpage.h"
@@ -56,6 +70,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <format>
 #include <string>
@@ -70,6 +85,7 @@
 #include "log.h"
 #include "menu/menu.h"
 #include "settings.h"
+#include "timing.h"
 
 namespace menu::modpage {
 namespace {
@@ -80,11 +96,18 @@ constexpr const char* kPrefix = "ds2fix_";  // optionName of our rows: ds2fix_<i
 constexpr const char* kTitle = "Mod Settings";
 // Our rows' area in the pane's coordinates (the pane copies sit where the Game pane does, (320, 419) in m_PageMC; its
 // title is at y -259, its first row at -160 and its last slider row ends near +213).
-// The list starts where the game's first row does (y -160, below the tab icons) and ends above the button bar.
+// The list starts where the game's first row does (y -160, right under the tab icons: stage y 189..253) and ends just
+// above the button bar (SH_NavigationBar: its backing starts at stage y 610).
 constexpr double kTop = -160, kBottom = 190;
-// Tabs with restart-only settings end their list higher and show the legend "* after a restart" under it (in the
-// pane's m_DifficultyText field: 18 px, right-aligned, the game's grey).
-constexpr double kLegendH = 24, kLegendX = -189, kLegendW = 300;
+// Columns: kColW apart (a slider row is 361 px wide, the scroll bar 5 px right of it). The stage is 1280 x 720
+// (CharacterMenu_Options); what is visible of it comes from Stage.visibleRect. kEdge: room kept at its right edge.
+constexpr double kColW = 385, kEdge = 40, kStageW = 1280;
+constexpr int kMaxCols = 3;
+// Stage coordinates of the free area right of the tab icons (the title backing, sprite 50, ends at x 571; the header
+// text above ends at y 120): the help box, and under it the legend "* after a restart" for tabs with restart-only
+// settings (the pane's m_DifficultyText field: 18 px, right-aligned, the game's grey).
+constexpr double kHelpX = 600, kHelpY = 134, kHelpH = 98, kHelpMinW = 300, kHelpSize = 16, kHelpSmall = 13;
+constexpr double kLegendY = 234, kLegendW = 300;
 // The rows' visible boxes relative to the clip (from the in-game screenshots): checkbox rows -1..30, slider rows
 // -5..40 (label above the bar), headings 0..30. Every box gets the same gap to the next one (the clips' own heights
 // differ, so equal steps left a checkbox row almost touching a slider row below it); a heading gets more above it.
@@ -104,24 +127,31 @@ constexpr ULONGLONG kPendingMs = 20000;  // a Request is used by an Options scre
 struct Row {
     int setting = -1;  // index in settings::All(); -1 = section heading
     std::string path;
-    double y = 0, h = 0;  // the visible box's place in the tab's content
+    int col = 0;          // column
+    double y = 0, h = 0;  // the visible box's place in its column's content
+    double gap = 0;       // space above the box when it isn't the first in its column
     double clipOffset = 0;  // clip y = box top + clipOffset
+    double x0 = 0;          // the clip's x in the first column
     bool slider = false;
     bool disabled = false;
-    double shownY = 1e9;  // last placement sent to the movie
+    double shownX = 1e9, shownY = 1e9;  // last placement sent to the movie
     int shown = -1;       // -1 unknown, 0 hidden, 1 shown, 2 focus stand-in (visible at alpha 0)
 };
 
 struct Tab {
     std::string name, pane;
     std::vector<Row> rows;
-    double height = 0, scroll = 0;
-    double bottom = kBottom;  // end of the list area (higher with the legend under it)
+    int cols = 1;
+    double height = 0, scroll = 0;  // height: the tallest column
+    double bottom = kBottom;  // end of the list area
+    const char* how = "";     // how the rows were put into columns (logged)
     std::string oldTitle;     // the pane's own Header, kept out of sight (see HideOldTitle)
+    std::string help;         // the help box (createTextField), "" if none
     double scrollDrawn = -1;  // the scroll position the scroll indicator was last drawn for
 };
 
 void* g_root = nullptr;  // the Options movie while it is the Mod Settings page (game thread)
+std::atomic<bool> g_shown{false};  // Shown(): the page is up (any thread)
 std::vector<Tab> g_tabs;
 bool g_pending = false;
 ULONGLONG g_pendingAt = 0;
@@ -137,6 +167,18 @@ ULONGLONG g_revealedAt = 0;
 double g_loadCheckAt = 0;  // when to check that the rows ran their CLIK init (onLoad)
 double g_afterClose = 0;   // when to log the state after the page closed
 double g_hideTitlesUntil = 0;  // keep the panes' own titles hidden every frame until then
+// Page geometry from the visible stage (Build): columns that fit, the right edge in pane coordinates, the pane's place.
+int g_maxCols = 1;
+double g_paneX = 320, g_paneY = 419, g_right = kStageW - kEdge;  // g_right: stage x
+// Focus and keys (see the top of the file). g_focusRow: the focused row of the current tab (game thread). The key / pad
+// filters read g_navOn and g_navTarget (a target per direction: up, down, left, right; -1 = the movie's own handling)
+// and hand a move to the next tick through g_navPending.
+enum Dir { kUp, kDown, kLeft, kRight };
+int g_focusRow = -1;
+std::atomic<bool> g_navOn{false};
+std::atomic<int> g_navTarget[4] = {-1, -1, -1, -1};
+std::atomic<int> g_navPending{-1};
+std::atomic<unsigned> g_hiddenKeys{0};  // arrow keys whose press was taken (their release is hidden too)
 
 // ---- movie access (g_root)
 bool Num(const std::string& path, double& out) { return gfx::GetNumber(g_root, path.c_str(), out); }
@@ -270,9 +312,76 @@ void HideOldTitle(const Tab& t) {
     SetNum(t.oldTitle + "._x", -5000);
 }
 
-// ---- scrolling
-// A scroll indicator right of the rows for a tab whose rows don't all fit (the Options movie has none): a dim track over
-// the list area and a light thumb for the part shown. Drawn with the movie's drawing API into a clip of the pane.
+// ---- columns and scrolling
+// Puts the rows into columns of `room` px (room <= 0: one column, any height); sets each row's col and y. keepSections:
+// a section that doesn't fit the rest of a column but fits a column of its own starts the next one. A heading always
+// starts a column together with its first row.
+struct Flow {
+    int cols = 1;
+    double height = 0;  // the tallest column
+};
+Flow FlowRows(Tab& t, double room, bool keepSections) {
+    Flow f;
+    int col = 0;
+    double y = 0;
+    bool empty = true;
+    auto& rows = t.rows;
+    for (size_t i = 0; i < rows.size(); ++i) {
+        Row& r = rows[i];
+        bool next = false;
+        if (room > 0 && !empty) {
+            double need = r.gap + r.h;
+            if (r.setting < 0 && i + 1 < rows.size()) need += rows[i + 1].gap + rows[i + 1].h;
+            next = y + need > room + 0.5;
+            if (!next && keepSections && r.setting < 0) {
+                double section = r.h;  // the section as the top of a column
+                for (size_t j = i + 1; j < rows.size() && rows[j].setting >= 0; ++j) section += rows[j].gap + rows[j].h;
+                next = y + r.gap + section > room + 0.5 && section <= room + 0.5;
+            }
+        }
+        if (next) {
+            ++col;
+            y = 0;
+            empty = true;
+        }
+        if (!empty) y += r.gap;
+        r.col = col;
+        r.y = y;
+        y += r.h;
+        empty = false;
+        f.height = std::max(f.height, y);
+    }
+    f.cols = col + 1;
+    return f;
+}
+
+// Picks the columns for a tab: the fewest that hold it with sections kept together, else split between rows; if it
+// doesn't fit g_maxCols columns at all, the lowest column height that does (the tab then scrolls).
+void Arrange(Tab& t) {
+    double room = t.bottom - kTop;
+    Flow f = FlowRows(t, room, true);
+    t.how = "sections kept together";
+    if (f.cols > g_maxCols) {
+        f = FlowRows(t, room, false);
+        t.how = "sections split";
+    }
+    if (f.cols > g_maxCols) {
+        double lo = room, hi = std::max(room, FlowRows(t, 0, false).height);
+        for (int i = 0; i < 40 && hi - lo > 1; ++i) {
+            double mid = (lo + hi) / 2;
+            if (FlowRows(t, mid, false).cols <= g_maxCols) hi = mid;
+            else lo = mid;
+        }
+        f = FlowRows(t, hi, false);
+        t.how = "scrolls";
+    }
+    t.cols = f.cols;
+    t.height = f.height;
+}
+
+// A scroll indicator right of the last column for a tab whose rows don't all fit (the Options movie has none): a dim
+// track over the list area and a light thumb for the part shown. Drawn with the movie's drawing API into a clip of the
+// pane.
 constexpr double kBarX = 140, kBarW = 5, kMinThumb = 24;
 
 void Rect(const std::string& clip, double x0, double y0, double x1, double y1, unsigned color, double alpha) {
@@ -295,29 +404,38 @@ void DrawScrollBar(Tab& t) {
     gfx::Call(g_root, bar + ".clear");
     double thumb = std::max(kMinThumb, room * room / t.height);
     double y = kTop + (room - thumb) * t.scroll / (t.height - room);
-    Rect(bar, kBarX, kTop, kBarX + kBarW, t.bottom, 0x000000, 45);
-    Rect(bar, kBarX, y, kBarX + kBarW, y + thumb, 0xC8C8C8, 85);
+    double x = kBarX + (t.cols - 1) * kColW;
+    Rect(bar, x, kTop, x + kBarW, t.bottom, 0x000000, 45);
+    Rect(bar, x, y, x + kBarW, y + thumb, 0xC8C8C8, 85);
 }
 
 void Layout(Tab& t) {
     double room = t.bottom - kTop;
     t.scroll = std::max(0.0, std::min(t.scroll, t.height - room));
-    int above = -1, below = -1;
+    int above[kMaxCols], below[kMaxCols];
+    std::fill(std::begin(above), std::end(above), -1);
+    std::fill(std::begin(below), std::end(below), -1);
     auto inside = [&](const Row& r) { return r.y >= t.scroll - 0.5 && r.y + r.h <= t.scroll + room + 0.5; };
     // (r.y / r.h: the visible box; the clip sits clipOffset from its top)
     for (int i = 0; i < static_cast<int>(t.rows.size()); ++i) {
         const Row& r = t.rows[i];
-        if (inside(r) || !Focusable(r)) continue;
-        if (r.y < t.scroll) above = i;
-        else if (below < 0) below = i;
+        if (inside(r) || !Focusable(r) || r.col >= kMaxCols) continue;
+        if (r.y < t.scroll) above[r.col] = i;
+        else if (below[r.col] < 0) below[r.col] = i;
     }
     for (int i = 0; i < static_cast<int>(t.rows.size()); ++i) {
         Row& r = t.rows[i];
-        int state = inside(r) ? 1 : (i == above || i == below) ? 2 : 0;
+        bool standIn = r.col < kMaxCols && (i == above[r.col] || i == below[r.col]);
+        int state = inside(r) ? 1 : standIn ? 2 : 0;
         if (state != r.shown) {
             SetBool(r.path + "._visible", state != 0);
             SetNum(r.path + "._alpha", state == 2 ? 0 : 100);
             r.shown = state;
+        }
+        double x = r.x0 + r.col * kColW;
+        if (x != r.shownX) {
+            SetNum(r.path + "._x", x);
+            r.shownX = x;
         }
         double y = kTop + r.y - t.scroll + r.clipOffset;
         if (y != r.shownY) {
@@ -328,14 +446,15 @@ void Layout(Tab& t) {
     DrawScrollBar(t);
 }
 
-// Moves the rows so row i is inside the area (with its section heading, if it is the section's first row).
+// Moves the rows so row i is inside the area (with its section heading, if it is the section's first row in the
+// column).
 void ScrollTo(Tab& t, int i) {
     double room = t.bottom - kTop;
     const Row& r = t.rows[i];
     double top = r.y;
-    for (int j = i - 1; j >= 0 && t.rows[j].setting < 0; --j) top = t.rows[j].y;
+    for (int j = i - 1; j >= 0 && t.rows[j].setting < 0 && t.rows[j].col == r.col; --j) top = t.rows[j].y;
     bool first = true;
-    for (int j = 0; j < i; ++j) first &= !Focusable(t.rows[j]);
+    for (int j = 0; j < i; ++j) first &= !(Focusable(t.rows[j]) && t.rows[j].col == r.col);
     if (first) top = 0;
     if (top < t.scroll) t.scroll = top;
     else if (r.y + r.h > t.scroll + room) t.scroll = r.y + r.h - room;
@@ -348,10 +467,81 @@ int CurrentTab() {
     return k >= 0 && k < static_cast<int>(g_tabs.size()) ? k : -1;
 }
 
-// After a focus change: scroll the current tab to the focused row.
+// ---- keys: where Up / Down / Left / Right go from row i (-1: nowhere / the movie's own handling)
+int NavTarget(const Tab& t, int i, int dir) {
+    const auto& rows = t.rows;
+    int n = static_cast<int>(rows.size());
+    if (i < 0 || i >= n) return -1;
+    const Row& from = rows[i];
+    if (dir == kUp || dir == kDown) {
+        // Rows are in reading order (column by column, top to bottom): the previous / next focusable one, also across
+        // the end of a column.
+        int step = dir == kDown ? 1 : -1;
+        for (int j = i + step; j >= 0 && j < n; j += step)
+            if (Focusable(rows[j])) return j;
+        return -1;
+    }
+    if (from.slider) return -1;  // Left / Right change the slider's value
+    int step = dir == kRight ? 1 : -1;
+    for (int c = from.col + step; c >= 0 && c < t.cols; c += step) {
+        int best = -1;
+        double bestD = 1e18, mid = from.y + from.h / 2;
+        for (int j = 0; j < n; ++j) {
+            const Row& r = rows[j];
+            if (r.col != c || !Focusable(r)) continue;
+            double d = std::fabs(r.y + r.h / 2 - mid);
+            if (d < bestD) {
+                bestD = d;
+                best = j;
+            }
+        }
+        if (best >= 0) return best;
+    }
+    return -1;
+}
+
+void UpdateNav() {
+    int k = CurrentTab();
+    bool on = k >= 0 && g_focusRow >= 0 && g_captureTab < 0 && !input::Blocked();
+    for (int d = 0; d < 4; ++d) g_navTarget[d] = on ? NavTarget(g_tabs[k], g_focusRow, d) : -1;
+    g_navOn = on;
+}
+
+// The help box: the focused setting's name and help text (and why it is greyed out, or that it applies after a
+// restart). The text format is made smaller when the text doesn't fit.
+void ShowHelp(Tab& t, const Row* r) {
+    if (t.help.empty()) return;
+    std::string text;
+    if (r && r->setting >= 0) {
+        auto& s = SettingOf(*r);
+        text = s.label;
+        if (s.help && *s.help) text += std::string("\n") + s.help;
+        if (r->disabled && s.disabledHint) text += std::string("\n") + s.disabledHint + ".";
+        if (s.restart) text += "\n(* after a restart)";
+    }
+    SetNum(t.pane + ".ds2fixFmt.size", kHelpSize);
+    gfx::Value fmt;
+    bool haveFmt = gfx::GetValue(g_root, (t.pane + ".ds2fixFmt").c_str(), fmt) && IsObject(fmt);
+    if (haveFmt) gfx::Invoke(g_root, (t.help + ".setNewTextFormat").c_str(), &fmt, 1);
+    SetStr(t.help + ".text", text);
+    double h = 0;
+    if (haveFmt && Num(t.help + ".textHeight", h) && h > kHelpH - 4) {
+        SetNum(t.pane + ".ds2fixFmt.size", kHelpSmall);
+        gfx::ReleaseValue(fmt);
+        if (gfx::GetValue(g_root, (t.pane + ".ds2fixFmt").c_str(), fmt) && IsObject(fmt))
+            gfx::Invoke(g_root, (t.help + ".setTextFormat").c_str(), &fmt, 1);
+    }
+    gfx::ReleaseValue(fmt);
+}
+
+// After a focus change: scroll the current tab to the focused row, show its help, work out where the keys go.
 void OnFocus() {
     int k = CurrentTab();
-    if (k < 0) return;
+    g_focusRow = -1;
+    if (k < 0) {
+        UpdateNav();
+        return;
+    }
     Tab& t = g_tabs[k];
     HideOldTitle(t);
     for (int i = 0; i < static_cast<int>(t.rows.size()); ++i) {
@@ -361,11 +551,91 @@ void OnFocus() {
                 g_revealed = &t.rows[i];
                 g_revealedAt = GetTickCount64();
             }
+            g_focusRow = i;
             ScrollTo(t, i);
             break;
         }
     }
     Layout(t);
+    ShowHelp(t, g_focusRow >= 0 ? &t.rows[g_focusRow] : nullptr);
+    UpdateNav();
+}
+
+// Makes a key move (game thread, from the tick): the target is worked out again from the focus now.
+void Navigate(int dir) {
+    int k = CurrentTab();
+    if (k < 0 || g_focusRow < 0 || g_captureTab >= 0) return;
+    Tab& t = g_tabs[k];
+    int from = g_focusRow, to = NavTarget(t, from, dir);
+    if (to < 0) return;
+    ScrollTo(t, to);  // shown before it takes the focus
+    Layout(t);
+    SetNum(t.rows[to].path + ".focused", 1);
+    OnFocus();
+    if (t.rows[to].col != t.rows[from].col || g_test)
+        logger::Info("Mod Settings: {} from '{}' (column {}) to '{}' (column {}){}",
+                     dir == kUp ? "Up" : dir == kDown ? "Down" : dir == kLeft ? "Left" : "Right",
+                     SettingOf(t.rows[from]).label, t.rows[from].col + 1, SettingOf(t.rows[to]).label,
+                     t.rows[to].col + 1, g_focusRow == to ? "" : ", NOT focused");
+}
+
+// Raw keyboard (window thread): arrow key presses with a target are taken for Navigate, with their releases.
+void OnKey(RAWKEYBOARD& k) {
+    int dir = k.VKey == VK_UP     ? kUp
+              : k.VKey == VK_DOWN ? kDown
+              : k.VKey == VK_LEFT ? kLeft
+              : k.VKey == VK_RIGHT ? kRight
+                                   : -1;
+    if (dir < 0) return;
+    unsigned bit = 1u << dir;
+    if (k.Flags & RI_KEY_BREAK) {
+        if (!(g_hiddenKeys.fetch_and(~bit) & bit)) return;
+    } else {
+        if (!g_navOn || g_navTarget[dir] < 0) {
+            g_hiddenKeys.fetch_and(~bit);  // the movie gets this press, and its release
+            return;
+        }
+        g_hiddenKeys.fetch_or(bit);
+        int none = -1;
+        g_navPending.compare_exchange_strong(none, dir);  // one move per tick; key repeats meanwhile are dropped
+    }
+    k.VKey = 0xFF;
+    k.MakeCode = 0;
+}
+
+// Pad (the game's XInputGetState): the D-pad the same way, with its own repeat while held (the movie doesn't see the
+// button meanwhile).
+constexpr double kPadDelay = 0.4, kPadRepeat = 0.11;
+void OnPad(DWORD user, WORD& buttons) {
+    static constexpr WORD kBits[4] = {XINPUT_GAMEPAD_DPAD_UP, XINPUT_GAMEPAD_DPAD_DOWN, XINPUT_GAMEPAD_DPAD_LEFT,
+                                      XINPUT_GAMEPAD_DPAD_RIGHT};
+    static WORD last = 0, taken = 0;
+    static double repeatAt[4] = {};
+    if (user != 0) return;
+    WORD held = buttons;
+    double now = timing::Seconds();
+    for (int d = 0; d < 4; ++d) {
+        WORD b = kBits[d];
+        if (!(held & b)) {
+            taken &= static_cast<WORD>(~b);
+            continue;
+        }
+        if (taken & b) {
+            buttons &= static_cast<WORD>(~b);
+            if (now >= repeatAt[d] && g_navOn && g_navTarget[d] >= 0) {
+                int none = -1;
+                g_navPending.compare_exchange_strong(none, d);
+                repeatAt[d] = now + kPadRepeat;
+            }
+        } else if (!(last & b) && g_navOn && g_navTarget[d] >= 0) {
+            taken |= b;
+            buttons &= static_cast<WORD>(~b);
+            int none = -1;
+            g_navPending.compare_exchange_strong(none, d);
+            repeatAt[d] = now + kPadDelay;
+        }
+    }
+    last = held;
 }
 
 // ---- building the page
@@ -453,30 +723,52 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
             SetLabel(title, name);
         }
     }
-    // "* after a restart" under the list of a tab with restart-only settings. The field is renamed first: the rest of
-    // OnPageStart moves and fills m_OptionPane1.m_DifficultyText (the Game pane's difficulty text) by name.
+    // "* after a restart" above the list at the right, for a tab with restart-only settings. The field is renamed
+    // first: the rest of OnPageStart moves and fills m_OptionPane1.m_DifficultyText (the Game pane's difficulty text)
+    // by name.
     std::string legend = t.pane + ".ds2fixLegend";
-    if (Rename(t.pane + ".m_DifficultyText", "ds2fixLegend")) {
+    bool hasLegend = Rename(t.pane + ".m_DifficultyText", "ds2fixLegend");
+    if (hasLegend) {
         if (restart) {
-            t.bottom = kBottom - kLegendH;
             SetStr(legend + ".text", "* after a restart");
             SetNum(legend + "._width", kLegendW);
-            SetNum(legend + "._x", kLegendX);
-            SetNum(legend + "._y", t.bottom + 4);
+            SetNum(legend + "._x", g_right - kLegendW - g_paneX);
+            SetNum(legend + "._y", kLegendY - g_paneY);
         }
         SetBool(legend + "._visible", restart);
     } else if (restart) {
         logger::Info("Mod Settings: tab '{}': no field for the \"* after a restart\" legend", name);
     }
-    double y = 0;
-    bool first = true;
+    // The help box: a new text field in the legend's text format (the game's font, embedded), at the size wanted.
+    if (hasLegend && g_right - kHelpX >= kHelpMinW) {
+        std::string help = t.pane + ".ds2fixHelp";
+        gfx::Call(g_root, t.pane + ".createTextField",
+                  {gfx::Value::String("ds2fixHelp"), gfx::Value::Number(97), gfx::Value::Number(kHelpX - g_paneX),
+                   gfx::Value::Number(kHelpY - g_paneY), gfx::Value::Number(g_right - kHelpX),
+                   gfx::Value::Number(kHelpH)});
+        gfx::Value fmt;
+        bool made = Exists(help) && gfx::InvokeResult(g_root, (legend + ".getTextFormat").c_str(), nullptr, 0, fmt) &&
+                    IsObject(fmt) && gfx::SetValue(g_root, (t.pane + ".ds2fixFmt").c_str(), fmt);
+        gfx::ReleaseValue(fmt);
+        if (made) {
+            double embed = 1;
+            Num(legend + ".embedFonts", embed);
+            SetBool(help + ".embedFonts", embed != 0);
+            SetBool(help + ".multiline", true);
+            SetBool(help + ".wordWrap", true);
+            SetBool(help + ".selectable", false);
+            SetStr(t.pane + ".ds2fixFmt.align", "left");
+            SetNum(t.pane + ".ds2fixFmt.leading", 2);
+            t.help = help;
+        } else {
+            logger::Info("Mod Settings: tab '{}': no help box (text field or text format missing)", name);
+        }
+    }
     auto place = [&](Row& r, const Box& box, double gap) {
-        if (!first) y += gap;
-        first = false;
-        r.y = y;
+        r.gap = gap;
         r.h = box.bottom - box.top;
         r.clipOffset = -box.top;
-        y += r.h;
+        Num(r.path + "._x", r.x0);
     };
     const std::string_view* lastSection = nullptr;
     int n = 0;
@@ -518,7 +810,7 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
         SetupRow(r, rootObj);
         t.rows.push_back(r);
     }
-    t.height = y;
+    Arrange(t);
     std::string def;
     for (auto& r : t.rows)
         if (Focusable(r)) {
@@ -527,13 +819,34 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
         }
     if (!def.empty()) SetStr("_root.defaultSelections.m_OptionPane" + std::to_string(k), def);
     Layout(t);
+    ShowHelp(t, nullptr);
     int sliders = 0, checks = 0;
     for (auto& r : t.rows)
         if (r.setting >= 0) ++(r.slider ? sliders : checks);
-    logger::Info("Mod Settings: tab {} '{}': {} rows ({} checkbox / button rows, {} sliders), {:.0f} px of {:.0f} px{}",
-                 k, name, checks + sliders, checks, sliders, t.height, t.bottom - kTop,
-                 t.height > t.bottom - kTop ? ", scrolls" : "");
+    logger::Info("Mod Settings: tab {} '{}': {} rows ({} checkbox / button rows, {} sliders), {} column(s) ({}), "
+                 "tallest {:.0f} px of {:.0f} px{}",
+                 k, name, checks + sliders, checks, sliders, t.cols, t.how, t.height, t.bottom - kTop,
+                 t.help.empty() ? "" : ", help box");
     g_tabs.push_back(std::move(t));
+}
+
+// The page's geometry from the visible part of the stage (movie units): how many columns fit, where the right edge is.
+void Measure() {
+    double vx = 0, vy = 0, vw = 0, vh = 0;
+    bool vr = Num("Stage.visibleRect.x", vx) && Num("Stage.visibleRect.y", vy) && Num("Stage.visibleRect.width", vw) &&
+              Num("Stage.visibleRect.height", vh) && vw > 0 && vh > 0;
+    double right = vr ? std::min(kStageW, vx + vw) : kStageW;
+    g_right = right - kEdge;
+    g_paneX = 320, g_paneY = 419;
+    Num(Pane(1) + "._x", g_paneX);
+    Num(Pane(1) + "._y", g_paneY);
+    // Column c reaches to the scroll bar's right edge: pane x kBarX + kBarW + c * kColW.
+    double room = g_right - (g_paneX + kBarX + kBarW);
+    g_maxCols = std::clamp(1 + static_cast<int>(std::floor(room / kColW)), 1, kMaxCols);
+    logger::Info("Mod Settings: visible stage {}, up to {} column(s), right edge x {:.0f}, help box {}",
+                 vr ? std::format("x {:.0f}..{:.0f} y {:.0f}..{:.0f}", vx, vx + vw, vy, vy + vh)
+                    : std::string("unknown (taken as the whole 1280 x 720 stage)"),
+                 g_maxCols, g_right, g_right - kHelpX >= kHelpMinW ? "fits" : "doesn't fit");
 }
 
 // The screen's header text ("Options": a text field inside the unnamed clip at depth 5 of m_PageMC).
@@ -573,6 +886,7 @@ bool Build(void* root) {
     for (int k = 1; k <= count; ++k)
         panes += Rename(std::string(kPage) + ".ds2fixPane" + std::to_string(k), "m_OptionPane" + std::to_string(k));
     bool icons = BuildSelectors(groups);
+    Measure();
     gfx::Value rootObj;
     gfx::GetValue(g_root, "_root", rootObj);
     for (int k = 1; k <= count && k <= panes; ++k) BuildTab(k, groups[k - 1], rootObj);
@@ -588,6 +902,7 @@ bool Build(void* root) {
     logger::Info("Mod Settings: page built from the Options screen ({}; window '{}'): {} tabs, {} rows{}{}", g_from,
                  window ? window : "", g_tabs.size(), rows, panes < count ? ", SOME PANES MISSING" : "",
                  icons ? "" : ", tab icons NOT arranged");
+    g_shown = true;
     return true;
 }
 
@@ -635,6 +950,7 @@ void RefreshDisabled() {
         }
         if (changed) Layout(t);
     }
+    UpdateNav();
 }
 
 bool FindRow(int setting, int& tab, int& row) {
@@ -762,14 +1078,60 @@ void TestTick() {
         gfx::Call(g_root, "_root.changeCategory", {gfx::Value::Number(s + 1)});
         Tab& t = g_tabs[s];
         int shown = 0, focusable = 0;
+        std::string bad;
         for (auto& r : t.rows) {
             shown += r.shown == 1;
             focusable += Focusable(r);
+            if (r.shown != 1) continue;
+            // The movie has the row where the layout put it, inside the list area and the visible stage.
+            double x = 0, y = 0;
+            bool read = Num(r.path + "._x", x) && Num(r.path + "._y", y);
+            double top = y - r.clipOffset, right = g_paneX + x + (r.setting < 0 ? 0 : r.slider ? 339 : 310);
+            const char* why = !read                                          ? "unreadable"
+                              : std::fabs(x - r.shownX) > 0.5 || std::fabs(y - r.shownY) > 0.5 ? "moved"
+                              : top < kTop - 0.5 || top + r.h > t.bottom + 0.5               ? "outside the area"
+                              : right > g_right + kEdge + 0.5                                ? "past the right edge"
+                                                                                             : nullptr;
+            if (why && bad.size() < 200)
+                bad += std::format("{}'{}' {} (x {:.0f} y {:.0f})", bad.empty() ? "" : "; ",
+                                   r.setting < 0 ? "heading" : SettingOf(r).label, why, x, y);
         }
-        logger::Info("ModMenuTest: tab {}/{} '{}' shown: {} rows, {} on screen, {} focusable, current tab {}", s + 1,
-                     count, t.name, t.rows.size(), shown, focusable, CurrentTab() + 1);
+        logger::Info("ModMenuTest: tab {}/{} '{}' shown: {} rows, {} on screen, {} focusable, current tab {}, {} "
+                     "column(s), scrolls {}, help box {}, layout {}",
+                     s + 1, count, t.name, t.rows.size(), shown, focusable, CurrentTab() + 1, t.cols,
+                     t.height > t.bottom - kTop + 0.5 ? "yes" : "no", t.help.empty() ? "no" : "yes",
+                     bad.empty() ? "ok" : "BAD: " + bad);
         g_testRun.next = Now() + 3.0;
         return;
+    }
+    // Every setting has a row (the F2 menu lists them all); the HUD layout preset row where it is (session 2026-12-01:
+    // reported missing).
+    {
+        std::string missing;
+        int rows = 0;
+        for (int i = 0; i < static_cast<int>(settings::All().size()); ++i) {
+            int tb = -1, rw = -1;
+            if (FindRow(i, tb, rw)) {
+                ++rows;
+                auto& x = settings::All()[i];
+                if (std::wcscmp(x.section, L"HUDLayout") == 0 && std::wcscmp(x.key, L"Preset") == 0) {
+                    Row& pr = g_tabs[tb].rows[rw];
+                    std::string text;
+                    double vis = 0, alpha = 0;
+                    gfx::GetString(g_root, (pr.path + ".text").c_str(), text);
+                    Num(pr.path + "._visible", vis);
+                    Num(pr.path + "._alpha", alpha);
+                    logger::Info("ModMenuTest: '{}' row: tab {} '{}', column {}, y {:.0f}, text '{}', visible {}, "
+                                 "alpha {:.0f}, disabled {}",
+                                 x.label, tb + 1, g_tabs[tb].name, pr.col + 1, pr.y, text, vis != 0 ? 1 : 0, alpha,
+                                 pr.disabled ? 1 : 0);
+                }
+            } else if (missing.size() < 300) {
+                missing += std::string(missing.empty() ? "" : ", ") + settings::All()[i].label;
+            }
+        }
+        logger::Info("ModMenuTest: {} of {} settings have a row{}", rows, settings::All().size(),
+                     missing.empty() ? "" : " (MISSING: " + missing + ")");
     }
     // The row the script toggles: Crash log (only read at startup, so toggling it changes nothing in the session).
     int tab = -1, row = -1;
@@ -784,12 +1146,20 @@ void TestTick() {
     }
     gfx::Call(g_root, "_root.changeCategory", {gfx::Value::Number(tab + 1)});
     Row& r = g_tabs[tab].rows[row];
+    ScrollTo(g_tabs[tab], row);  // shown before it takes the focus
+    Layout(g_tabs[tab]);
     SetNum(r.path + ".focused", 1);
     OnFocus();
     double f = 0;
     Num(r.path + "._focused", f);
-    logger::Info("ModMenuTest: READY to toggle '{}' (tab {} '{}', focused {}, DS2Fix.ini [CrashLog] Enabled = {})",
-                 SettingOf(r).label, tab + 1, g_tabs[tab].name, f != 0 ? "yes" : "NO", IniText(SettingOf(r)));
+    auto target = [&](int dir) {
+        int to = NavTarget(g_tabs[tab], row, dir);
+        return to < 0 ? std::string("none") : "'" + std::string(SettingOf(g_tabs[tab].rows[to]).label) + "'";
+    };
+    logger::Info("ModMenuTest: READY to toggle '{}' (tab {} '{}', focused {}, DS2Fix.ini [CrashLog] Enabled = {}) "
+                 "column {} of {}, keys: left {}, right {}, up {}, down {}",
+                 SettingOf(r).label, tab + 1, g_tabs[tab].name, f != 0 ? "yes" : "NO", IniText(SettingOf(r)),
+                 r.col + 1, g_tabs[tab].cols, target(kLeft), target(kRight), target(kUp), target(kDown));
 }
 
 // ---- hooks
@@ -849,6 +1219,10 @@ void OnTick() {
                      w ? w : "", fixes::gamestate::InGameplay() ? "gameplay" : fixes::gamestate::Reason(),
                      input::Blocked() ? 1 : 0, menu::IsOpen() ? 1 : 0, g_root ? "STILL SET" : "none", g_pending ? 1 : 0);
     }
+    if (g_navOn && (!g_root || !Alive())) g_navOn = false;  // the page went away without its Back: keys are the game's
+    if (int dir = g_navPending.exchange(-1); dir >= 0 && g_root && Alive()) Navigate(dir);
+    if (g_root && g_focusRow >= 0 && g_navOn == (input::Blocked() || g_captureTab >= 0) && Alive())
+        UpdateNav();  // off during a key capture / input hold (the keys are the capture's), on again after
     TestTick();
 }
 
@@ -858,7 +1232,10 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
     const char* fn = a[1].Str();
     if (!target || !fn || std::strcmp(target, "parent") != 0) return false;
     if (std::strcmp(fn, "querySupportPCOptions") == 0) {
-        if (root == g_root) g_root = nullptr;  // a new Options screen in the same movie root
+        if (root == g_root) {  // a new Options screen in the same movie root
+            g_root = nullptr;
+            g_shown = false;
+        }
         if (!g_pending) return false;  // the game's own Options
         g_pending = false;
         g_testRun = Test{};
@@ -867,6 +1244,9 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
         g_loadCheckAt = Now() + 0.5;
         g_hideTitlesUntil = Now() + 3.0;
         g_revealed = nullptr;
+        g_navOn = false;
+        g_navPending = -1;
+        g_focusRow = -1;
         return Build(root);  // the query is dropped (see the top of the file); kept if the page couldn't be built
     }
     if (root != g_root) return false;
@@ -891,6 +1271,10 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
         g_holdPadB = false;
         if (capture || hold) input::SetBlocked(menu::IsOpen());
         g_root = nullptr;
+        g_shown = false;
+        g_navOn = false;
+        g_navPending = -1;
+        g_focusRow = -1;
         g_tabs.clear();
         g_revealed = nullptr;
         g_loadCheckAt = 0;
@@ -915,6 +1299,8 @@ void Request(const char* from) {
 
 void SetTest(bool on) { g_test = on; }
 
+bool Shown() { return g_shown.load(); }
+
 void Install() {
     if (!gfx::Install() || !gfx::InstallExternal()) {
         logger::Write("Mod Settings: page NOT available (Scaleform hooks missing)");
@@ -922,5 +1308,7 @@ void Install() {
     }
     gfx::AddExternalFilter(OnExternal);
     fixes::framelimiter::AddTickListener(&OnTick);
+    input::AddKeyFilter(&OnKey);
+    input::AddPadFilter(&OnPad);
 }
 }  // namespace menu::modpage
