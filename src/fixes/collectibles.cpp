@@ -30,14 +30,17 @@
 // The world's Name is matched by its string (Name -> string, itemhelp::NameString), case-insensitively.
 //
 // Drawing: waypoint::AddIconPassListener, on the full map right after the game drew its own icons, with the game's
-// MapTileIcon code (waypoint::DrawIcon): the item's art alone, no badge around it. Art: the item's 256 px pickup
-// icon (ui_icons_tips) where it has one, else its 32 px inventory / HUD icon (ui_icons_small); chests the game's own
-// chest map icon (ui_core icon_chestindicator). The 32 px icons sit on an opaque square, which the quad drawer can't
-// mask: those (the stonebites, and any item whose pickup art didn't load) get a flat near-black disc (the gold quest
-// circle tinted dark, the colour of the square) that hides the square's corners, the way the legend masks them to a
-// disc. Size: the game's quest marker size (48 map icon units, which the quad drawer scales to the screen like the
-// game's own markers) at the game's zoom, growing with DS2Fix's zoom (read live) up to 1.4x, down to 0.8x zoomed out.
-// Found ones: dimmed (darker art, 55 % opacity), hidden or unchanged ([Collectibles] Collected).
+// MapTileIcon code (waypoint::DrawIcon): the item's art, no badge around it. Art: the item's 256 px pickup icon
+// (ui_icons_tips) where it has one, else its 32 px inventory / HUD icon (ui_icons_small); chests the game's own chest
+// map icon (ui_core icon_chestindicator). Stonebites have no larger art: their PickupIcon is the 32 px icon and
+// scripts.obsp names no other Blackroot / Stonebite texture. Art without a background gets a dark halo (the art tinted
+// black, a little bigger, behind it). The 32 px icons and the relics' 256 px art sit on an opaque square, which the
+// quad drawer can't mask: those get a near-black disc just big enough to hide the square's corners, and the 32 px
+// ones are kept small enough not to be blown up blurry. Size: the game's quest marker size (48 map icon units, which
+// the quad drawer scales to the screen like the game's own markers) at the game's zoom, growing with DS2Fix's zoom
+// (read live) up to 1.4x, down to 0.8x zoomed out; per type so they look alike. Items that would cover each other are
+// spread on a small circle around their middle. Found ones: dimmed (darker art, a little see-through), hidden or
+// unchanged ([Collectibles] Collected).
 // Only what lies in the part of the map that shows: the floor shown, and rooms that are revealed. Each collectible's
 // room (MapTile Room) comes from the table: a chest's own MapTileComponent, else the nearest room sample of its map
 // (pathfinding waypoints, reveal triggers, map icons, chests). The shown region's tiles say which rooms exist and
@@ -49,7 +52,7 @@
 //                the selection rectangle (the screen centre) or the pointer on a dungeon group, one row per type,
 //                "<type>  found / total" right aligned with the type's badge at the right end;
 //   ds2ColIco<t> / ds2ColTxt<t>  legend rows bottom left (hidden while the quest list is open): badge and
-//                "<type>  found / total" for the shown map with its dungeons.
+//                "<type>  found / total" for the shown map with its dungeons (Relics / Stonebites add "(N of M turned in)").
 //   Badges (UiBadge): the map badge drawn in the movie, 22 units: rim and disc as vector circles in the map badge's
 //   colours, the icon (img://<package>/<texture>, the way the inventory loads item icons, smoothed) masked to the
 //   disc. Its sources are tried in order, 2 s each (pickup art, small icon, then the gold quest circle).
@@ -104,28 +107,31 @@ struct IconSrc {
 };
 struct IconDef {
     IconSrc src[2];
-    float fill;  // the icon's size in its badge (fraction of the badge's diameter)
+    float fill;     // the icon's size in its badge (fraction of the badge's diameter)
+    float mapFill;  // art without a square: its size on the map (fraction of the marker size), so the types look
+                    // alike in size (the chest art has padding of its own)
+    bool backed;    // the first source is on an opaque square too (the relics' 256 px art: a teal square)
 };
 // The small icons sit on an opaque square (black for the stonebites, teal for relics and coins): at this size the
 // square's corners stay on the badge's dark disc (diagonal 0.58 * 1.41 = 0.82 < kDisc), so no square shows.
 constexpr float kFillSquare = 0.58f;
 constexpr IconDef kIconDefs[] = {
     {{{"ui_icons_tips", "ui_hudicon_quest_bookofthedeadpage_256"},
-      {"ui_icons_small", "ui_hudicon_quest_bookofthedeadpage"}}, kFillSquare},  // page
+      {"ui_icons_small", "ui_hudicon_quest_bookofthedeadpage"}}, kFillSquare, 0.9f, false},  // page
     {{{"ui_icons_tips", "ui_hudicon_quest_ostegothartifactlow_256"},
-      {"ui_icons_small", "ui_hudicon_quest_ostegothartifactlow"}}, kFillSquare},
+      {"ui_icons_small", "ui_hudicon_quest_ostegothartifactlow"}}, kFillSquare, 0.9f, true},
     {{{"ui_icons_tips", "ui_hudicon_quest_ostegothartifactmid_256"},
-      {"ui_icons_small", "ui_hudicon_quest_ostegothartifactmid"}}, kFillSquare},
+      {"ui_icons_small", "ui_hudicon_quest_ostegothartifactmid"}}, kFillSquare, 0.9f, true},
     {{{"ui_icons_tips", "ui_hudicon_quest_ostegothartifacthigh_256"},
-      {"ui_icons_small", "ui_hudicon_quest_ostegothartifacthigh"}}, kFillSquare},
-    {{{"ui_icons_small", "ui_blackroot_icon_blue"}, {}}, kFillSquare},
-    {{{"ui_icons_small", "ui_blackroot_icon_yellow"}, {}}, kFillSquare},
-    {{{"ui_icons_small", "ui_blackroot_icon_red"}, {}}, kFillSquare},
+      {"ui_icons_small", "ui_hudicon_quest_ostegothartifacthigh"}}, kFillSquare, 0.9f, true},
+    {{{"ui_icons_small", "ui_blackroot_icon_blue"}, {}}, kFillSquare, 0.9f, true},
+    {{{"ui_icons_small", "ui_blackroot_icon_yellow"}, {}}, kFillSquare, 0.9f, true},
+    {{{"ui_icons_small", "ui_blackroot_icon_red"}, {}}, kFillSquare, 0.9f, true},
     // Gnome statue: PickupIcon, then the HudIcon. Its InventoryIcon (ui_hudicon_quest_item_gbl_statue_gn) names a
     // texture ui_icons_small doesn't have.
-    {{{"ui_icons_tips", "ui_Gnomad_Statue_256"}, {"ui_icons_small", "ui_Gnomad_Statue"}}, kFillSquare},
-    {{{"ui_core", "icon_chestindicator"}, {}}, 0.78f},  // no square; the art has padding of its own
-    {{{"ui_icons_tips", "ui_DS2_Skull_Gem_256"}, {"ui_icons_small", "ui_hudicon_gem"}}, kFillSquare},  // Boatman coin
+    {{{"ui_icons_tips", "ui_Gnomad_Statue_256"}, {"ui_icons_small", "ui_Gnomad_Statue"}}, kFillSquare, 0.9f, false},
+    {{{"ui_core", "icon_chestindicator"}, {}}, 0.78f, 1.1f, false},  // no square; the art has padding of its own
+    {{{"ui_icons_tips", "ui_DS2_Skull_Gem_256"}, {"ui_icons_small", "ui_hudicon_gem"}}, kFillSquare, 0.9f, false},  // Boatman coin
 };
 static_assert(sizeof(kIconDefs) / sizeof(kIconDefs[0]) == d::kIconCount, "one IconDef per icon");
 // Legend / panel icon per type.
@@ -142,6 +148,18 @@ constexpr float kGold[3] = {0.9f, 0.7f, 0.2f};         // the gold circle's colo
 constexpr float kDisc = 0.84f;                         // disc diameter / badge diameter
 constexpr float kMapArtFill = 0.9f;  // art without a square on the map: its size (fraction of the marker size)
 constexpr float kFoundAlpha = 0.55f, kFoundIcon = 0.45f;  // found (Collected = Dim): badge opacity, icon brightness
+// Map look. Art without a square gets a dark halo (the same art tinted black, kHalo bigger, behind it) so it reads on
+// light and dark parts of the map. Art on a square sits on a dark disc kBackedDisc of the marker size (the art at
+// 1 / 1.42 of it: the square's corners just stay on the disc); the 32 px icons are kept at most kSmallArtMax units
+// (about 1:1 to 1.5:1 on screen) so they aren't blown up blurry. Found ones are darker (kMapFoundIcon) and a little
+// see-through; art on a disc stays opaque (a see-through square would show its edges on the disc).
+constexpr float kHalo = 1.14f, kHaloAlpha = 0.5f;
+constexpr float kBackedDisc = 0.8f, kSquareDiag = 1.42f, kSmallArtMax = 26.0f;
+constexpr float kMapFoundIcon = 0.5f, kMapFoundAlpha = 0.8f;
+// Items closer than kSpreadNear of the marker size on screen are spread on a small circle (kSpreadRadius of the
+// marker size) around their middle, in a fixed order, so they don't cover each other. Map icon units are taken as
+// the movie's stage units (1280 across the screen) to turn that into world units.
+constexpr float kSpreadNear = 0.75f, kSpreadRadius = 0.5f, kIconUnitsAcross = 1280.0f;
 // Size on the map, in the game's map icon units (the quad drawer scales them to the screen exactly as the game's own
 // markers, so the ratio holds at any resolution): the quest marker's size at the game's zoom, growing as DS2Fix's
 // zoom goes in, (1 / zoom) ^ kGrow, clamped to kMinSize .. kMaxSize of the marker (zoom 0.5: 1.23, 0.25: 1.4,
@@ -426,10 +444,12 @@ void EnsureIcons() {
 }
 
 // The loaded art of an icon is a 32 px icon on an opaque square (ui_icons_small).
-bool IconSquare(int icon) {
+bool IconSmall(int icon) {
     int k = g_iconSrc[icon];
     return k >= 0 && std::strcmp(kIconDefs[icon].src[k].package, "ui_icons_small") == 0;
 }
+// The loaded art sits on an opaque square (a small icon, or the relics' teal art).
+bool IconSquare(int icon) { return IconSmall(icon) || (g_iconSrc[icon] == 0 && kIconDefs[icon].backed); }
 
 // ---- rooms of the shown map (which collectibles lie in the part of the map that shows)
 // DSMapManager +0x110 is the map region object the view draws (set by 0x14091B494 from the view function); its +0x20
@@ -525,6 +545,12 @@ void OnIconPass(void* map, int level, float dt) {
     g_tileRevealed = revealed;
     int skipFloor = 0, skipHidden = 0, skipNoRoom = 0;
     bool haveBadge = waypoint::IconLoaded(g_badge);
+    struct Item {
+        int idx;
+        float x, y;
+        bool dim;
+    };
+    std::vector<Item> items;
     if (mi >= 0) {
         for (int idx : g_maps[mi].spots) {
             const auto& s = d::kSpots[idx];
@@ -551,36 +577,79 @@ void OnIconPass(void* map, int level, float dt) {
                 ++hidden[s.type];
                 continue;
             }
-            bool dim = got && mode == kDim;
-            float alpha = 1.0f;
-            if (dim) {
-                alpha *= kFoundAlpha;
-                ++dimmed[s.type];
-            }
-            void* icon = g_icons[s.icon];
-            bool haveIcon = waypoint::IconLoaded(icon);
-            if (!haveIcon && !haveBadge) continue;
-            bool ok = true;
-            bool square = haveIcon && IconSquare(s.icon);
-            if (haveBadge && (square || !haveIcon)) {  // disc behind a square icon; a tinted circle without art
-                const float* c = !haveIcon ? (dim ? kFoundTint : kTypeTint[s.type]) : kDiscTint;
-                float discRgba[4] = {c[0], c[1], c[2], alpha};
-                ok = waypoint::DrawIcon(g_badge, map, s.x, s.y, level, discRgba, dt, badge * kDisc);
-            }
-            if (ok && haveIcon) {
-                float k = dim ? kFoundIcon : 1.0f;
-                float rgba[4] = {k, k, k, alpha};
-                ok = waypoint::DrawIcon(icon, map, s.x, s.y, level, rgba, dt,
-                                        badge * (square ? kIconDefs[s.icon].fill : kMapArtFill));
-            }
-            if (!ok) {
-                g_drawFailed = true;
-                logger::Write("Collectibles: drawing a map icon failed; collectible icons are off");
-                return;
-            }
-            ++drawn[s.type];
-            if (haveView && InRect(view, s.x, s.y)) ++visible[s.type];
+            items.push_back({idx, s.x, s.y, got && mode == kDim});
         }
+    }
+    // Spread the ones that would overlap (groups of items within kSpreadNear of each other, in table order).
+    if (haveView && items.size() > 1 && view[2] > view[0]) {
+        float perUnit = (view[2] - view[0]) / kIconUnitsAcross;  // world units per map icon unit
+        float nearDist = badge * kSpreadNear * perUnit, radius = badge * kSpreadRadius * perUnit;
+        std::vector<int> group(items.size(), -1);
+        for (size_t i = 0; i < items.size(); ++i) {
+            if (group[i] >= 0) continue;
+            group[i] = static_cast<int>(i);
+            std::vector<size_t> members{i};
+            for (size_t m = 0; m < members.size(); ++m)  // everything chained to the group
+                for (size_t j = i + 1; j < items.size(); ++j)
+                    if (group[j] < 0 && std::fabs(items[j].x - items[members[m]].x) < nearDist &&
+                        std::fabs(items[j].y - items[members[m]].y) < nearDist) {
+                        group[j] = static_cast<int>(i);
+                        members.push_back(j);
+                    }
+            if (members.size() < 2 || members.size() > 8) continue;  // a dense field (zoomed out): left as is
+            float cx = 0, cy = 0;
+            for (size_t m : members) {
+                cx += items[m].x;
+                cy += items[m].y;
+            }
+            cx /= members.size();
+            cy /= members.size();
+            for (size_t k = 0; k < members.size(); ++k) {
+                float a = 3.14159265f * (1.0f + 2.0f * k / members.size());  // first one to the left
+                items[members[k]].x = cx + radius * std::cos(a);
+                items[members[k]].y = cy + radius * std::sin(a);
+            }
+        }
+    }
+    for (const Item& it : items) {
+        const auto& s = d::kSpots[it.idx];
+        bool dim = it.dim;
+        if (dim) ++dimmed[s.type];
+        void* icon = g_icons[s.icon];
+        bool haveIcon = waypoint::IconLoaded(icon);
+        if (!haveIcon && !haveBadge) continue;
+        bool ok = true;
+        bool square = haveIcon && IconSquare(s.icon);
+        if (!haveIcon) {  // no art: a tinted circle
+            const float* c = dim ? kFoundTint : kTypeTint[s.type];
+            float rgba[4] = {c[0], c[1], c[2], dim ? kFoundAlpha : 1.0f};
+            ok = waypoint::DrawIcon(g_badge, map, it.x, it.y, level, rgba, dt, badge * kDisc);
+        } else if (square) {  // the art on a dark disc that hides the square's corners
+            float art = badge * kBackedDisc / kSquareDiag;
+            if (IconSmall(s.icon)) art = std::min(art, kSmallArtMax);
+            if (haveBadge) {
+                float disc[4] = {kDiscTint[0], kDiscTint[1], kDiscTint[2], dim ? 0.9f : 1.0f};
+                ok = waypoint::DrawIcon(g_badge, map, it.x, it.y, level, disc, dt, art * kSquareDiag);
+            }
+            float k = dim ? kMapFoundIcon : 1.0f;
+            float rgba[4] = {k, k, k, 1.0f};
+            ok = ok && waypoint::DrawIcon(icon, map, it.x, it.y, level, rgba, dt, art);
+        } else {  // art alone, on its dark halo
+            float size = badge * kIconDefs[s.icon].mapFill;
+            float a = dim ? kMapFoundAlpha : 1.0f;
+            float halo[4] = {0, 0, 0, kHaloAlpha * a};
+            ok = waypoint::DrawIcon(icon, map, it.x, it.y, level, halo, dt, size * kHalo);
+            float k = dim ? kMapFoundIcon : 1.0f;
+            float rgba[4] = {k, k, k, a};
+            ok = ok && waypoint::DrawIcon(icon, map, it.x, it.y, level, rgba, dt, size);
+        }
+        if (!ok) {
+            g_drawFailed = true;
+            logger::Write("Collectibles: drawing a map icon failed; collectible icons are off");
+            return;
+        }
+        ++drawn[s.type];
+        if (haveView && InRect(view, s.x, s.y)) ++visible[s.type];
     }
     for (int t = 0; t < kTypes; ++t) {
         g_drawn[t] = drawn[t];
@@ -837,6 +906,24 @@ struct PanelBox {
 };
 PanelBox g_panelBox;
 
+// Lost Relics / Stonebites: how many of the pieces found were turned in (their quest's count, cheats::QuestTurnIn,
+// for the whole game), appended to the legend / panel rows: "Lost Relics  4 / 9  (8 of 30 turned in)". The map's
+// found state is the pickups' save values, which selling the pieces doesn't touch: turned-in ones stay found (dimmed).
+char g_turnIn[kTypes][40] = {};
+ULONGLONG g_turnInAt = 0;
+void RefreshTurnIn() {
+    ULONGLONG now = GetTickCount64();
+    if (now - g_turnInAt < 1000) return;
+    g_turnInAt = now;
+    for (int t : {static_cast<int>(d::kRelic), static_cast<int>(d::kStonebite)}) {
+        int found = 0, turnedIn = 0, total = 0;
+        if (cheats::QuestTurnIn(t == d::kStonebite, found, turnedIn, total))
+            std::snprintf(g_turnIn[t], sizeof(g_turnIn[t]), "  (%d of %d turned in)", turnedIn, total);
+        else g_turnIn[t][0] = 0;
+    }
+}
+const char* TurnInNote(int t) { return g_turnIn[t]; }
+
 bool BuildUi(void* root) {
     double depth = 0;
     gfx::Value dv;
@@ -857,7 +944,7 @@ bool BuildUi(void* root) {
         std::snprintf(clip, sizeof(clip), "ds2ColIco%d", t);
         std::snprintf(text, sizeof(text), "ds2ColTxt%d", t);
         if (!BuildBadge(root, g_legendBadge[t], clip, depth + 1 + 2 * t, t) ||
-            !MakeText(root, text, depth + 2 + 2 * t, kLegendX + kUiBadge + kUiGap, 0, 330, 24, "left")) {
+            !MakeText(root, text, depth + 2 + 2 * t, kLegendX + kUiBadge + kUiGap, 0, 460, 24, "left")) {
             logger::Write("Collectibles: could not create the map legend; panel and legend off");
             return false;
         }
@@ -992,6 +1079,7 @@ void UpdateUi(void* root) {
     if (g_probeWanted || (g_probeBuilt && !g_probeDone)) UpdateProbe(root);
     bool open = worldmap::IsOpen() && GetTickCount64() - g_passTick.load() < 500;
     int mi = open ? g_shownMap.load() : -1;
+    if (open) RefreshTurnIn();
     double quest = 0;
     bool questOpen = gfx::GetNumber(root, "_root.g_QuestMenuVisible", quest) && quest != 0;
 
@@ -1020,8 +1108,8 @@ void UpdateUi(void* root) {
                 if (!g_show[t].load()) continue;
                 int total = 0, got = FoundIn(best, t, total);
                 if (!total) continue;
-                char line[96];
-                std::snprintf(line, sizeof(line), "%s  %d / %d", d::kTypes[t].label, got, total);
+                char line[128];
+                std::snprintf(line, sizeof(line), "%s  %d / %d%s", d::kTypes[t].label, got, total, TurnInNote(t));
                 ptext[t] = line;
                 pmask |= 1 << t;
                 panel += (panel.empty() ? "" : "\n") + ptext[t];
@@ -1052,8 +1140,8 @@ void UpdateUi(void* root) {
                 total += gt;
             }
             if (!total) continue;
-            char line[96];
-            std::snprintf(line, sizeof(line), "%s  %d / %d", d::kTypes[t].label, got, total);
+            char line[128];
+            std::snprintf(line, sizeof(line), "%s  %d / %d%s", d::kTypes[t].label, got, total, TurnInNote(t));
             text[t] = line;
             mask |= 1 << t;
             ++rows;
