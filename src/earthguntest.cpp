@@ -532,15 +532,13 @@ void WatchKeys(double now) {
     }
     if (s.presses != g_lastPresses) {
         g_lastPresses = s.presses;
-        // A held-back press drops the gun only after the hold time: watch until then plus the drop.
-        double window = (s.pressGated ? gt::HoldMs() / 1000.0 : 0.0) + 1.2;
+        // Every press goes to the game; a drop waits for the hold time: watch until then plus the drop.
+        double window = gt::HoldMs() / 1000.0 + 1.2;
         g_press = {true, now, window, {}, false, false, s.pressContext, s.pressGated, g_lastInteract};
         g_lastInteract = "";
         int c = s.pressContext;
         const char* name = c == 0 ? " (none)" : c == 7 ? " (pick up item)" : c == 12 ? " (NPC)" : c == 15 ? " (pick up gun)" : "";
-        std::string how = s.pressGated ? std::format("held back until {} ms (the game would drop the gun)", gt::HoldMs())
-                          : c == 0 || c == 8 || c == 11 ? std::string("passed at once (the game drops the gun)")
-                                                        : std::string("passed at once (the context manager acts on it)");
+        std::string how = std::format("passed at once (a drop waits for {} ms of hold)", gt::HoldMs());
         logger::Info("EarthGunTest: interact key pressed holding the gun{}{}: active context {}{}; {}",
                      *g_press.what ? " by " : "", g_press.what, c, name, how);
     }

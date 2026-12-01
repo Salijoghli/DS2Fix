@@ -1825,7 +1825,7 @@ std::vector<BisectFeature> MakeBisectFeatures() {
                         {L"ColorGrading", L"1"}, {L"GodRays", L"1"}, {L"HeatHaze", L"1"}})
         f.back().set.push_back({L"PostFX", k, v});
     f.push_back({"camera offsets at defaults", {}});
-    for (auto [k, v] : {std::pair{L"Distance", L"1"}, {L"Height", L"0"}, {L"Side", L"0"}, {L"AimStrength", L"100"}, {L"Shake", L"100"}})
+    for (auto [k, v] : {std::pair{L"Distance", L"1"}, {L"Height", L"0"}, {L"Side", L"0"}, {L"Shake", L"100"}})
         f.back().set.push_back({L"Camera", k, v});
     BisectFeature all{"all of the above", {}};
     for (auto& x : f) all.set.insert(all.set.end(), x.set.begin(), x.set.end());

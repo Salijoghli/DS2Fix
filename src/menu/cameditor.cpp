@@ -11,11 +11,11 @@
 //     GetAsyncKeyState (input::KeyDown), the mouse from the blocked raw input (input::TakeMouse) and the pad itself;
 //   - the values apply live: fov::SetScaleLive and camera::SetLive set what the hooks use from the next frame on, so
 //     the camera changes as in normal play (distance through the camera state, height / side through the rendered
-//     matrix, aim strength and shake when aiming / shaking). DS2Fix.ini is not touched;
+//     matrix, shake when shaking). DS2Fix.ini is not touched;
 //   - the HUD is hidden (hud::SetEditorOverride; H shows it, to judge HUD overlap);
 //   - the world runs, Death standing still without input, unless F freezes it (fixes::framelimiter::SetFreeze: one pause count
 //     of DS2Fix's own, as the pause menu holds one). Whether the camera's distance update still runs while frozen is
-//     measured (camera::Probe().platformUpdates): if it stopped, the panel says distance / aim apply after unfreezing;
+//     measured (camera::Probe().platformUpdates): if it stopped, the panel says distance applies after unfreezing;
 //   - right mouse drag (or the right stick) turns the rendered view around Death (camera::SetOrbit), to look at the
 //     framing from other sides; C centres it again. A preview only, never saved.
 // Closing: Enter saves (settings::Write for each value that differs from the ini, which writes it and applies it as
@@ -61,9 +61,9 @@ struct RowDef {
 constexpr RowDef kRowDefs[kRows] = {
     {L"FOV", L"Scale", "Field of view"},       {L"Camera", L"Distance", "Distance"},
     {L"Camera", L"Height", "Height"},          {L"Camera", L"Side", "Side offset"},
-    {L"Camera", L"AimStrength", "Aim camera"}, {L"Camera", L"Shake", "Shake"},
+    {L"Camera", L"Shake", "Shake"},
 };
-constexpr int kFov = 0, kDistance = 1, kAim = 4, kShake = 5;
+constexpr int kFov = 0, kDistance = 1, kShake = 4;
 constexpr float kCoarse = 5.0f;          // Shift / RB: steps of 5
 constexpr double kEscGap = 1.0;          // s between Esc taps while closing the menus
 constexpr int kMaxEsc = 5;
@@ -149,13 +149,12 @@ void ReadLive(float* v) {
     v[1] = l.distance;
     v[2] = l.height;
     v[3] = l.side;
-    v[4] = l.aimStrength;
-    v[5] = l.shake;
+    v[4] = l.shake;
 }
 
 void ApplyLive(const float* v) {
     fixes::fov::SetScaleLive(v[0]);
-    cam::SetLive({v[1], v[2], v[3], v[4], v[5]});
+    cam::SetLive({v[1], v[2], v[3], v[4]});
 }
 
 std::string Text(int row, float f) {
@@ -177,7 +176,7 @@ void SetValue(int row, float f) {
     ApplyLive(g_v);
 }
 
-// One step (the menus' slider step: 0.02 for the FOV and distance, 2 for height / side, 1 % for aim and shake), or
+// One step (the menus' slider step: 0.02 for the FOV and distance, 2 for height / side, 1 % for shake), or
 // five; values off the step grid (typed into the ini) land on it with the first step.
 void Adjust(int row, int dir, bool coarse) {
     float step = Step(row) * (coarse ? kCoarse : 1.0f);
@@ -487,9 +486,8 @@ void DrawLocked() {
         float dx = bmin.x + (bmax.x - bmin.x) * ((s.def - s.min) / (s.max - s.min));
         dl->AddLine(ImVec2(dx, bmin.y), ImVec2(dx, bmax.y), IM_COL32(255, 255, 255, 140), 1.5f * scale);
         const char* note = nullptr;
-        if (i == kAim) note = cam::AimChangeEnabled() ? "shows while aiming" : "Aim camera change is off";
-        else if (i == kShake) note = "shows on hits and landings";
-        if ((i == kDistance || i == kAim) && frozenStill) note = "applies when the world runs (F)";
+        if (i == kShake) note = "shows on hits and landings";
+        if (i == kDistance && frozenStill) note = "applies when the world runs (F)";
         if (note && sel) {
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelW);
             ImGui::TextDisabled("%s", note);
