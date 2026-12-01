@@ -48,4 +48,8 @@ void EnableRideSkip(bool on);
 
 // One listener (the test probe); called on the game thread right when it happens.
 void SetListener(void (*fn)(const Event&));
+
+// One listener (barrier.cpp): a scene of cutscenetimed::kWalks finished (its CinematicModule fires output 1,
+// onCinematicComplete), right before its script runs. Game thread.
+void SetWalkSceneDoneListener(void (*fn)(const char* scene));
 }  // namespace fixes::cutsceneskip

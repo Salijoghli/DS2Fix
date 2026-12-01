@@ -1003,6 +1003,8 @@ inline constexpr PatchSpec kFindObjectByName{
     0, 0x90D244, 0};
 // WorldObject::executeEvent(object, const Name* event) -> bool (script obj.executeEvent): runs the object's own script
 // handler and every listener attached to the object (VisScript AttachEventModules), as the objects' scripts do.
+// Its first call (+0x1D, E8) is the script-function call by name (0x140105480: obj, const Name* function -> true when
+// it ran), the call InvokeMethodModule makes (0x1408A9AA8); src/fixes/barrier.cpp calls and mid-hooks it.
 inline constexpr PatchSpec kExecuteEvent{
     "foundry.executeEvent",
     "48 89 5C 24 10 48 89 6C 24 18 48 89 4C 24 08 56 57 41 56 48 83 EC 20 48 8B EA 48 8B F9 E8 ?? ?? ?? ?? FF 47 78 48 "
