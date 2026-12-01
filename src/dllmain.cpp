@@ -64,6 +64,7 @@
 #include "fixes/gun.h"
 #include "fixes/cheats.h"
 #include "fixes/foundry.h"
+#include "fixes/barrier.h"
 #include "fixes/inventory.h"
 #include "fixes/inventorygrid.h"
 #include "fixes/cutsceneskip.h"
@@ -153,6 +154,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::bloodless::Install();  // before itemhelp: resolves the item list entry pattern before that is hooked
     fixes::inventory::Install();
     fixes::cutsceneskip::Install();
+    fixes::barrier::Install(g_dir);  // after cutsceneskip (its walk-scene listener); DS2Fix_barriertest probe
     fixes::randomizer::Install();  // after arena: shares its encounter spawn step hook
     fixes::levelscaling::Install();  // before itemhelp: resolves its item list entry pattern before that is hooked
     fixes::itemhelp::Install();

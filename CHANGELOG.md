@@ -47,6 +47,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   Land of the Dead: only a step, then stuck; any wall above ~140 FPS). The game's check for "stuck against
   something" measured the move per frame, so a normal climb looked stuck at high frame rates; it now measures
   per time. The same check for walking and ledges too.
+- **Uriel's angel barriers on Earth go down**: if a barrier is still up 10 s after Uriel's barrier scene (or with
+  its "barrier down" flag set) while Death is in that room, DS2Fix removes it the way the level script does
+  (logged). Before, only reloading the save took it down.
 - **BFA achievement unlocks**: once every other achievement is unlocked on Steam, BFA is unlocked too (at start,
   after any unlock, and once a minute). The game counted its own list and could stay one short for good.
 - **Smoother on many-core CPUs**: the game started a job thread for every logical processor, and on 16 or more

@@ -98,6 +98,7 @@ add_library(DS2Fix SHARED
     src/fixes/postfx.cpp
     src/fixes/cheats.cpp
     src/fixes/foundry.cpp
+    src/fixes/barrier.cpp
     src/fixes/arena.cpp
     src/fixes/bloodless.cpp
     src/fixes/rolleyball.cpp
@@ -219,6 +220,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_audio.cpp
         tests/test_gearlist.cpp
         tests/test_foundry.cpp
+        tests/test_barrier.cpp
         tests/test_arena.cpp
         tests/test_cutsceneskip.cpp
         tests/test_randomizer.cpp
