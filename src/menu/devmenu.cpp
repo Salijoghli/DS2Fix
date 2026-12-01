@@ -13,6 +13,7 @@
 
 #include <imgui.h>
 
+#include "aimpitchlogic.h"
 #include "config.h"
 #include "hudpresetlogic.h"
 #include "devplaces_list.h"
@@ -240,6 +241,15 @@ void Testing() {
     if (ImGui::Checkbox("Jump camera hold", &hold)) fixes::camera::SetJumpHold(hold);
     ImGui::SameLine();
     ImGui::TextDisabled("on: jumps and air attacks keep the take-off height and angle; off: the game's camera");
+    bool aimHigh = fixes::camera::AimHighEnabled();
+    float aimUp = fixes::camera::AimHighDegrees();
+    if (ImGui::Checkbox("Aim higher", &aimHigh)) fixes::camera::SetAimHigh(aimHigh, aimUp);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(160);
+    if (ImGui::SliderFloat("degrees up##aimup", &aimUp, aimpitch::kMinUp, aimpitch::kMaxUp, "%.0f"))
+        fixes::camera::SetAimHigh(aimHigh, aimUp);
+    ImGui::SameLine();
+    ImGui::TextDisabled("aiming looks up to this far (the game: 35); past its own limit only the view turns");
     bool drop = fixes::gun::HoldToDrop();
     if (ImGui::Checkbox("Hold to drop gun", &drop)) fixes::gun::SetHoldToDrop(drop);
     ImGui::SameLine();

@@ -29,6 +29,30 @@ struct AimSample {
     float yaw = 0, pitch = 0;
 };
 AimSample Aim();
+// Aim higher (F2 Dev > Testing; camera.cpp "Aim pitch"): the aim camera may look up to `upDeg` above level (clamped to
+// aimpitch::kMinUp..kMaxUp; never below the game's own limit); above the camera's orbit limit only the view turns.
+// On by default; not saved. Any thread.
+bool AimHighEnabled();
+float AimHighDegrees();
+void SetAimHigh(bool on, float upDeg);
+// The aim camera update as DS2Fix last left it (game thread; for probes). Pitches in the game's units (90 = level,
+// more = up) except the aim ray's, which is the game's aim pitch above the horizon in degrees, computed in that update
+// from the reticle through the PREVIOUS frame's camera (so it trails the view by one frame while it turns).
+struct AimPitchSample {
+    unsigned updates = 0;        // aim camera updates seen
+    unsigned kept = 0;           // ... in which the camera position was kept on the orbit (only the view turned)
+    bool on = false;             // aim higher was on
+    float gameMax = 0, gameMin = 0;  // the desc's MaxTiltAngle / MinTiltAngle
+    float max = 0;               // the up limit used
+    float orbitMax = 0;          // the camera's orbit limit (above it only the view turns)
+    float pitch = 0;             // the state's pitch (+0xA4) after the update
+    float viewPitch = 0;         // the pitch of the camera matrix it wrote
+    float viewYaw = 0;           // its heading: atan2 of the forward vector (-back), degrees
+    float rayYaw = 0, rayPitch = 0;  // the aim ray (state +0xB0 / +0xB4; the player's +0xA70 / +0xA74)
+    float focusAbove = 0;        // focus point height above Death's feet
+    float cam[3] = {}, focus[3] = {}, moved[3] = {};  // camera position (after the orbit kept), focus, the move
+};
+AimPitchSample AimPitch();
 // Camera editor: turn the rendered view around Death (the platform camera's focus point) by yaw (around world Z) and
 // pitch (+ = the camera rises and looks down more), in degrees. Only the copy rendering reads, like the height / side
 // offset; never in cinematics, dialogue or rail cameras. Any thread.

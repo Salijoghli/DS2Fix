@@ -236,6 +236,17 @@ inline constexpr PatchSpec kCamAimBlend{
     "48 89 5C 24 08 57 48 83 EC 20 48 8B 41 40 F3 0F 10 91 C0 00 00 00 0F 28 D9 F3 0F 10 89 C4 00 00 00 48 8D B9 CC 00 "
     "00 00",
     0, 0x1C51BC, 0};
+// Camera: TargetCameraState update (state, Matrix* out, float dt) (0x1401C3EB4; vtable slots of TargetCameraState and
+// one subclass, not BirdCameraState). In order: the blend step (kCamAimBlend), mouse / stick look (0x1401C4E04: adds
+// to yaw +0xA0 / pitch +0xA4, then clamps the pitch to TargetCameraStateDesc MinTiltAngle +0x50 .. MaxTiltAngle +0x4C),
+// the aim ray from the reticle through the previous frame's `out` (0x1401C5284: aim yaw / pitch +0xB0 / +0xB4, copied
+// to the player +0xA70 / +0xA74), the focus point (+0x80), the recoil kick (added to the pitch, clamped to the same
+// limits), then `out` = T(+0xC0 side, +0xC4 up, +0xC8 distance) * Rx(pitch) * Rz(yaw) * T(focus) (rows right, up,
+// back, position) and the look-at +0x90 = position - back * 250. The state's activation (0x1401C34E4) clamps the
+// starting pitch to the same limits. Inline hook.
+inline constexpr PatchSpec kCamAimUpdate{
+    "camera.aimUpdate", "48 8B C4 55 57 41 55 41 56 41 57 48 8D A8 38 FE FF FF 48 81 EC A0 02 00 00 48 C7 85 A0 00 00 00",
+    0, 0x1C3EB4, 0};
 // Camera: TargetCameraState focus point (0x1401C3418) = player position + desc FocusActorHeightOffset (+0x44): at the
 // add, xmm0 = the height offset. Mid hook.
 inline constexpr PatchSpec kCamAimHeight{
@@ -1548,7 +1559,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGameTick,       kGameTime, kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kIdleHeartbeat, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kWorldGetNear,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
-                                 kCamAimBlend, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,
+                                 kCamAimBlend, kCamAimUpdate, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,
                                  kCamAutoCenterFollow, kCamAutoCenterRotate, kCamAutoCenterWallClimb, kCamAerialUpdate, kCamGroundObject,
                                  kHudUpdate, kUiManagerRef, kHudGearUpdate, kHealthBarCtor, kHudSoulsCtor,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
