@@ -163,8 +163,7 @@ void ReadLive(float* v) {
     v[1] = l.distance;
     v[2] = l.height;
     v[3] = l.side;
-    v[4] = l.aimStrength;
-    v[5] = l.shake;
+    v[4] = l.shake;
 }
 
 void Fail(const std::string& what) {
@@ -279,13 +278,7 @@ void CheckRow(int row, float value, float opened, bool atMin) {
                            p.curSide, value));
             break;
         }
-        case 4: {
-            float expect = cam::AimChangeEnabled() ? value / 100.0f : 0.0f;
-            Check(std::fabs(p.aimFactor - expect) < 1e-3f,
-                  name + F(": the aim camera hook uses %.3f (expected %.3f; shows while aiming)", p.aimFactor, expect));
-            break;
-        }
-        case 5:
+        case 4:
             Check(std::fabs(p.shake - value / 100.0f) < 1e-3f,
                   name + F(": the shake hook uses %.3f (expected %.3f; shows on a shake)", p.shake, value / 100.0f));
             break;
@@ -300,8 +293,8 @@ void BuildSteps() {
         ReadLive(g_live0);
         g_hud0 = fixes::hud::HiddenNow();
         logger::Info("CamEdTest: start: DS2Fix.ini {} bytes; live values FOV {:.2f}, distance {:.2f}, height {:+.0f}, "
-                     "side {:+.0f}, aim {:.0f}%, shake {:.0f}%; HUD hidden by DS2Fix {}",
-                     g_iniBefore.size(), g_live0[0], g_live0[1], g_live0[2], g_live0[3], g_live0[4], g_live0[5],
+                     "side {:+.0f}, shake {:.0f}%; HUD hidden by DS2Fix {}",
+                     g_iniBefore.size(), g_live0[0], g_live0[1], g_live0[2], g_live0[3], g_live0[4],
                      g_hud0 ? 1 : 0);
         if (g_iniBefore.empty()) Note("DS2Fix.ini could not be read");
         if (!g_fromMenu) return 0.0;
@@ -390,7 +383,7 @@ void BuildSteps() {
                 CheckRow(row, target, opened, atMin);
                 return 0.0;
             });
-            static const char* kShort[] = {"fov", "distance", "height", "side", "aim", "shake"};
+            static const char* kShort[] = {"fov", "distance", "height", "side", "shake"};
             AddShot(std::string(kShort[row]) + (atMin ? "_min" : "_max"), false);
         }
         g_steps.push_back([row] {
@@ -440,7 +433,7 @@ void BuildSteps() {
         Check(std::fabs(s.renderedDeg - expect) < 0.1f, F("freeze: the FOV still applies live (%.2f deg, expected %.2f)", s.renderedDeg, expect));
         unsigned u = cam::Probe().platformUpdates - g_base.platformUpdates;
         Note(u ? F("freeze: the camera's distance update still runs (%.0f updates in 1 s)", u)
-               : std::string("freeze: the camera's distance update stops (distance / aim apply when the world runs)"));
+               : std::string("freeze: the camera's distance update stops (distance applies when the world runs)"));
         return 0.0;
     });
     AddShot("frozen_fov", false);

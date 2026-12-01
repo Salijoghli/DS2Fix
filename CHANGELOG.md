@@ -32,6 +32,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   size** (`[Gun] AimCircleScale`, 45%) and **Hold to drop gun** (a tap of the interact key no longer drops the gun,
   hold it 0.5 s; `[Gun] DropHoldMs`, 500, 0 = drop at once; the drop press can't pick the gun right back up; taps at chests and other things
   to interact with go to the game; only in gameplay with a gun in hand, never in dialogue or menus).
+  size** (`[Gun] AimCircleScale`, 70%) and hold to drop (always on: a tap of the interact key no longer drops the gun, hold it 0.3 s; the drop press
+  can't pick the gun right back up; chests, items, levers and talking still work on a tap, as in the game; only in
+  gameplay with a gun in hand, never in dialogue or menus).
 - **Right click leaves a conversation**: in NPC dialogue (the topic choice), the right mouse button goes back
   like the game's Back (E). Right click elsewhere is unchanged.
 - **No gun overheat** cheat: the guns you pick up never overheat (`[Cheats] NoOverheat`, off).
@@ -91,6 +94,10 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Cutscene skip**: Uriel's angel barrier scenes on Earth can be skipped again: the skip first puts her at the
   barrier and lets her break it. Also fixes the game's own race where she was too slow and the barrier stayed up.
 - **Smooth keyboard movement is always on**; its setting is gone. Aim camera change is off by default.
+- **Aim view**: aiming (Redemption, Deathgrip, pickup guns) no longer zooms in; the camera eases a little to the
+  right instead, so the aim circle sits beside Death rather than on his head. The `[Camera] AimChange` and
+  `AimStrength` settings are gone (also from the camera editor).
+- **New default**: Smooth keyboard movement is on (switch it back in F2, `[Movement] SmoothKeyboard`).
 - **Faster loading screens**: the game's loader gets its work done during the 60 FPS loading screen's idle time,
   reloads (after a death, Restart from checkpoint, fast travel back) can come from the Windows file cache, and
   every load is timed in `DS2Fix.log` (`LoadTimes:` lines).

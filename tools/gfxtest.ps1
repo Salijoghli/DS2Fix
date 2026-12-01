@@ -148,7 +148,7 @@ try {
                     @('Graphics', 'DrawDistance', '1.0'), @('PostFX', 'DepthOfField', '1.0'), @('PostFX', 'Bloom', '1.0'),
                     @('PostFX', 'FilmGrain', '0'), @('PostFX', 'Sharpen', '0'), @('PostFX', 'ColorGrading', '1'),
                     @('PostFX', 'GodRays', '1'), @('PostFX', 'HeatHaze', '1'), @('Camera', 'Distance', '1.0'),
-                    @('Camera', 'Height', '0'), @('Camera', 'Side', '0'), @('Camera', 'AimStrength', '100'), @('Camera', 'Shake', '100')))
+                    @('Camera', 'Height', '0'), @('Camera', 'Side', '0'), @('Camera', 'Shake', '100')))
         }
         foreach ($r in $relaunches) {
             Write-IniChanges $r[1]

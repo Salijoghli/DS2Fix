@@ -115,13 +115,6 @@ std::vector<Setting> Build() {
              "Over-the-shoulder view: moves the camera right (+, Death on the left of the screen) or left (-). "
              "0 = game default. Not in cutscenes or dialogue.",
              K::Float, 0, -60, 60, "%+.0f", nullptr, {}, false, Reload});
-        add({kCam, L"Camera", L"AimChange", "Aim camera change",
-             "Off = aiming (Redemption, Deathgrip, ...) keeps the normal camera instead of zooming over the shoulder.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload});
-        add({kCam, L"Camera", L"AimStrength", "Aim camera strength",
-             "How far the camera zooms and shifts when aiming. 100% = game default, 0% = the camera stays as it is.",
-             K::Float, 100, 0, 100, "%.0f%%", nullptr, {}, false, Reload, fixes::camera::AimChangeEnabled,
-             "Turn on Aim camera change to use this"});
         add({kCam, L"Camera", L"Shake", "Camera shake",
              "Screen shake from hits, landings, explosions and bosses. 100% = game default, 0% = none. Cutscenes "
              "are unchanged.",
@@ -178,6 +171,7 @@ std::vector<Setting> Build() {
              "long. Picking things up and other interactions still work on a tap. 0 = game default (drops at once). "
              "Keyboard and mouse.",
              K::Int, 500, 0, 2000, "%.0f ms", nullptr, {}, false, Reload});
+             K::Int, 70, 40, 150, "%.0f%%", nullptr, {}, false, Reload});
     }
 
     // ---- Armor appearance (per slot: Default or one of appearancelist's looks that has a piece for the slot)
