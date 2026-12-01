@@ -101,6 +101,11 @@ inline constexpr PatchSpec kGameTick{
     "framelimiter.GameTick",
     "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 58 48 C7 45 E0 FE FF FF FF 48 8B D9 45 33 E4 EB 0B",
     0, 0x9E5A5C, 0};
+// Frozen world: in Game::Tick, the store of the frame's game time (seconds since start, from QPC: wall clock, it runs on
+// while paused) to Game +0x38: `movss [rbx+0x38], xmm0`. The renderer's frame setup (0x14076AE54) gets it as gTime.x
+// (shader constant c51, VS and PS: rain on surfaces, water, scrolling / animated materials). Mid hook: xmm0 = time.
+inline constexpr PatchSpec kGameTime{
+    "framelimiter.gameTime", "F2 0F 5E C1 66 0F 5A C0 F3 0F 11 43 38 44 84 6B 18 75 0A", 8, 0x9E5CFC, 0};
 
 // Game timing: at the end of Game::Tick, the streaming manager (singleton 0x141EEC2D0) finishes queued resource
 // work until a deadline: `call 0x1409F10C8(mgr, edi ms)` with edi = max(5, 20 - ms spent in this tick), i.e. it
@@ -1276,6 +1281,10 @@ inline constexpr PatchSpec kPaperDollDtor{
     0, 0x71C378, 0};
 inline constexpr int kPaperDollSetupAddCall = 0xCF, kPaperDollDtorRemoveCall = 0x6C;
 inline constexpr int kAddVisualClassLoads[3] = {0x48, 0x77, 0xA6};  // `mov rdx, [rip+disp32]` (48 8B 15)
+// The scene calls inside those: Scene::add (0x1409BC1C0 (scene, renderObject, bool) -> sets [ro+0x78] = scene; called
+// at addVisual +0xDE with true) and Scene::remove (0x1409BC7C8 (scene, renderObject): only if [ro+0x78] is that
+// scene, then [ro+0x78] = 0; called at removeVisual +0xD3). Photo mode's "hide Death" calls them directly.
+inline constexpr int kAddVisualSceneAddCall = 0xDE, kRemoveVisualSceneRemoveCall = 0xD3;
 
 // The player's onHitVictim event (0x140542600 area, script event raised on the attacker with the hit info; weapon
 // scripts get it through attachEventHandler): `mov rcx, r15; call getDescription` (0x14051E4D4: (object) -> its
@@ -1365,7 +1374,7 @@ inline constexpr int kFocusSuspendSoundMgrCall = 0x54, kSoundMgrGetterLoad = 0x0
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
-                                 kGameTick,       kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
+                                 kGameTick,       kGameTime, kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kVideoEndCheck,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,

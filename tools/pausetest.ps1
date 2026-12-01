@@ -7,8 +7,10 @@
   build\dinput8.dll (or -Dll), creates the flag file DS2Fix_pausetest, starts the game with tools\play.ps1
   (launch; Menu: ready; ingame), then for each mode writes it into the flag file, opens the pause menu (Escape), takes a
   full-resolution screenshot build\shots\pause_<Label>_<mode>.png and closes the menu again. Modes: raw (the game's
-  menu, untouched), 6 (normal: the game's 5 rows + Mod Settings), 3 (Resume, Mod Settings, Quit, as in a cutscene),
-  4 (Resume, Options, Mod Settings, Quit). Then closes the game, deletes the flag file, keeps the run's log as
+  menu, untouched), normal (the game's 5 rows + Restart, Photo mode when available, Mod Settings: up to 8 rows),
+  3 (Resume, Mod Settings, Quit, as in a cutscene), 4 (Resume, Restart, Photo mode, Options, Mod Settings, Quit).
+  For row labels, actions and layout with 6..8 rows checked in the log, use the flag file's "delay=<s>" probe
+  (src/pausetest.h) instead. Then closes the game, deletes the flag file, keeps the run's log as
   build\shots\pause_<Label>.log and restores the three files. Nothing is chosen in the menu; the game is never saved.
 
   Exit codes: 0 ok, 1 failed, 3 the game was already running (nothing done).
@@ -19,7 +21,7 @@
 param(
     [string]$Label = 'run',
     [string]$Dll,
-    [string[]]$Modes = @('raw', '6', '3', '4'),
+    [string[]]$Modes = @('raw', 'normal', '3', '4'),
     [string]$GameDir = 'E:\Steam\steamapps\common\Darksiders II Deathinitive Edition'
 )
 

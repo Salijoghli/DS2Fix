@@ -54,4 +54,22 @@ TestState GetTestState();
 //     refraction objects draw, and the composite is asked for; HeatHaze = 0 still skips it.
 void SetTestFocus(bool on);
 void SetTestDistortion(bool on);
+
+// Photo mode (menu/photomode.cpp): a look drawn at Present (one pass, shaders/photo.hlsl) and the film grain. While
+// active the grain pattern holds still (the frozen picture stays the same). A default PhotoLook = off.
+constexpr int kPhotoFilterCount = 11;  // none, black and white, sepia, warm, cold, noir, vivid, faded film,
+                                       // teal and orange, cel, clarity
+const char* PhotoFilterName(int filter);
+struct PhotoLook {
+    bool active = false;
+    int filter = 0;
+    float vignette = 0;                                  // 0..1
+    float grain = -1;                                    // 0..1; < 0 = [PostFX] FilmGrain as set
+    float brightness = 1, contrast = 1, saturation = 1;  // 1 = unchanged
+};
+void SetPhoto(const PhotoLook& look);
+struct PhotoState {
+    uint32_t filterRuns;  // look passes drawn (counts up)
+};
+PhotoState GetPhotoState();
 }  // namespace fixes::postfx

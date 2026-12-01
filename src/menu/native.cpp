@@ -24,7 +24,9 @@
 // items than rows scrolls. So all rows stay visible, DS2Fix duplicates the last row clip one row lower and registers
 // it with the list (setUpRenderer + renderers.push, then a redraw). If that fails the list still works, scrolling.
 // The dialog's frame (one bitmap, 658 x 386 px, unnamed clip at depth 3 of m_PageMC) is then fitted to the row count
-// (width, x and top edge kept, the bottom edge moved) without scaling it: see FitFrame.
+// (width, x and top edge kept, the bottom edge moved) without scaling it: see FitFrame. Every row clip is placed at its
+// own height from the first row (LayoutRows): 37.25 px apart as in the SWF while the frame ends above kMaxFrameBottom
+// (eight rows end at y 584 of the 720 px stage), closer together beyond that, so no row ever ends below the frame.
 //
 // "Restart from checkpoint" is the second row, right after Resume (user, 2026-11-29). It reloads the active save slot (the last checkpoint
 // autosave, or a later manual save) the way the game's own "Load Last Save" script module (base/loadlastsave, event
@@ -50,6 +52,10 @@
 // "returnTrue") is kept from the game, which would quit, and runs the reload; No / Back go to the game, which shows
 // the pause menu again (with the Restart row highlighted). The row is left out when the game offers only Resume and
 // Quit (cutscene / dialogue), during a loading screen and when there is no player (main menu).
+//
+// "Photo mode" comes right after Restart, under the same conditions plus photomode::Available() (gameplay camera
+// rendered). Choosing it hands the game its Resume row and starts photo mode (menu/photomode.cpp), which opens the
+// pause menu again when it ends.
 //
 // The title menu (movie ui_dlc/DLC_MainMenu, docs/native-mod-menu.md section 7) builds its rows in ActionScript:
 // OnPageStart pushes {label, action} objects into _root.g_MainMenuDataProvider (Continue, Options, Credits,
@@ -93,12 +99,14 @@
 #include "memory.h"
 #include "menu/menu.h"
 #include "menu/modpage.h"
+#include "menu/photomode.h"
 #include "patches.h"
 
 namespace menu::native {
 namespace {
 constexpr const char* kLabel = "Mod Settings";
 constexpr const char* kRestartLabel = "Restart from checkpoint";
+constexpr const char* kPhotoLabel = "Photo mode";
 constexpr const char* kRestartTitle = "Restart from checkpoint";
 constexpr const char* kRestartDesc = "Reload the last checkpoint? Progress since then will be lost.";
 constexpr const char* kQuitText = "$UI.PauseMenu.Quit";
@@ -106,8 +114,9 @@ constexpr const char* kOptionsText = "$UI.PauseMenu.Options";
 constexpr const char* kTitleAction = "ds2fix_settings";  // the title menu row's action
 constexpr const char* kQuitHeader = "$UI.QuitGame.Header";  // the game's Quit confirmation (genericpopup) texts
 constexpr const char* kQuitDesc = "$UI.QuitGame.Confirmation";
-// Row clips the list gets at most (the vanilla five, Mod Settings and Restart); FitFrame sizes the frame for any count.
-constexpr int kMaxRows = 7;
+// Row clips the list gets at most (the vanilla five, Mod Settings, Restart and Photo mode); FitFrame sizes the frame
+// for any count.
+constexpr int kMaxRows = 8;
 
 struct Dialog {
     void* root = nullptr;
@@ -118,13 +127,15 @@ struct Dialog {
 Dialog g_dlg;                 // the list the game last set up in a genericselection movie (game thread)
 void* g_pauseRoot = nullptr;  // the pause menu movie while it shows our entry
 // The pause list as the movie shows it: per row the game's index, or one of ours. Empty while it isn't our list.
-constexpr int kRowMod = -1, kRowRestart = -2;
+constexpr int kRowMod = -1, kRowRestart = -2, kRowPhoto = -3;
+std::atomic<bool> g_photoShown{false};  // the last pause menu offered Photo mode (phototest)
 std::vector<int> g_rows;
 int g_quitIndex = -1;         // the game's index of its Quit row
 bool g_confirm = false;       // the game's Quit confirmation is up, asking for our Restart row
 void* g_popupRoot = nullptr;  // that confirmation's movie (genericpopup), once seen
 bool g_backFromConfirm = false;  // No / Back in it: highlight the Restart row when the pause menu comes back
 bool g_testRestart = false;   // test mode "restart": Restart row and Yes are preselected
+std::atomic<bool> g_choosePhoto{false};  // test probe (phototest): choose the Photo mode row at the next draw
 std::atomic<bool> g_armRestart{false};  // test probes (ArmTestRestart): "restart" for the next pause menu
 bool g_testModSettings = false;  // test mode "modsettings": Mod Settings row preselected (pause and title menu)
 bool g_testQuit = false;         // test mode "quit": Quit Game preselected, No preselected in the game's popups
@@ -138,8 +149,7 @@ void (*g_shownListener)(void* root, int rows) = nullptr;  // pausetest probe
 // The frame clip as placed by the movie once its intro zoom ends (frame 11 of m_PageMC): left edge x, bottom edge y
 // (the bitmap's registration point is its bottom-left corner), size. Rows: m_Renderer1 at y 256, 37.25 px apart.
 constexpr double kFrameX = 299, kFrameBottom = 501, kFrameW = 657.95, kFrameH = 386;
-constexpr double kRowStep = 37.25, kLastVanillaRowY = 405;  // m_Renderer5
-constexpr int kVanillaRows = 5;
+constexpr double kRowStep = 37.25;
 // Gap above the first row: the title text field (y 177, 48 px tall) ends at 225, Resume starts at 256.
 constexpr double kTitleBottom = 177 + 48, kFirstRowY = 256;
 constexpr double kTopGap = kFirstRowY - kTitleBottom;  // 31 px
@@ -152,6 +162,10 @@ constexpr double kBottomMargin = kTopGap + kBottomBorder - 12;
 // Where the frame's two pieces meet (see FitFrame): in the row area, below the title band and the first row, and high
 // enough that with three rows (bottom piece 103 px up) the bottom piece still starts above its border art.
 constexpr double kSeamY = 300;
+// The lowest the frame's bottom edge goes (stage 1280 x 720): more rows than fit above it are moved closer together.
+constexpr double kMaxFrameBottom = 610;
+std::atomic<int> g_testDrop{0};  // test probe (pausetest): next pause menu without Photo (1) or Restart and Photo (2)
+double g_frameBottom = 0, g_rowStep = 0, g_seam = 0;  // the pause menu's last layout (FitFrame), for the probe
 
 const char* FnName(const char* path) { return std::strncmp(path, "_root.", 6) == 0 ? path + 6 : path; }
 
@@ -188,6 +202,27 @@ int ToGame(int movieRow) {
     for (int i = std::max(0, movieRow); i < static_cast<int>(g_rows.size()); ++i)
         if (g_rows[i] >= 0) return g_rows[i];
     return g_quitIndex;
+}
+
+int GameIndexOf(const char* text) {  // the game's index of its row with `text`, -1 if it isn't there
+    for (int j = 0; j < static_cast<int>(g_dlg.texts.size()); ++j)
+        if (g_dlg.texts[j] == text) return j;
+    return -1;
+}
+
+// What movie row i does when chosen: its code (the game's index or one of ours) and the index the game is handed
+// (Mod Settings: Options, -1 without one: the F2 menu; Photo mode: Resume; Restart: Quit, whose confirmation becomes
+// the Restart one). OnExternal and the pausetest probe both go through this.
+struct Choice {
+    int code = 0, game = -1;
+};
+Choice Resolve(int i) {
+    bool in = i >= 0 && i < static_cast<int>(g_rows.size());
+    int code = in ? g_rows[i] : i;
+    if (code == kRowMod) return {code, GameIndexOf(kOptionsText)};
+    if (code == kRowPhoto) return {code, GameIndexOf("$UI.PauseMenu.Resume")};
+    if (code == kRowRestart) return {code, g_quitIndex};
+    return {code, code >= 0 && in ? code : ToGame(i)};
 }
 
 void Call(void* root, const char* fn, std::initializer_list<gfx::Value> args) {
@@ -433,6 +468,23 @@ bool Restart() {
     return true;
 }
 
+// Space between rows for `rows` rows: the SWF's, or less where the frame would end below kMaxFrameBottom.
+double RowStep(int rows) {
+    if (rows <= 1) return kRowStep;
+    return std::min(kRowStep, (kMaxFrameBottom - kBottomMargin - kRowStep - kFirstRowY) / (rows - 1));
+}
+
+// Every row clip at its place for `rows` rows (the vanilla five stay at their SWF heights while the step is the SWF's).
+void LayoutRows(void* root, int rows) {
+    double step = RowStep(rows), y = 0;
+    for (int i = 1; i <= kMaxRows; ++i) {
+        std::string clip = "_root.m_PageMC.m_Renderer" + std::to_string(i) + "._y";
+        if (!gfx::GetNumber(root, clip.c_str(), y)) break;
+        double want = kFirstRowY + step * (i - 1);
+        if (std::fabs(y - want) > 0.01) gfx::SetNumber(root, clip.c_str(), want);
+    }
+}
+
 // Gives the list at least `want` row clips (up to kMaxRows) by duplicating the last one.
 void EnsureRows(void* root, int want) {
     int added = gfx::EnsureListRows(root, "_root.m_PageMC", "m_Renderer", "_root.m_PageMC.m_List", want, kMaxRows);
@@ -634,13 +686,22 @@ void FitFrame(void* root, int rows) {
     // Rows sit at fixed heights from the top, so the top edge stays and the bottom edge moves (whole pixels, so the
     // moved piece's bitmap isn't resampled between pixels).
     double top = kFrameBottom - kFrameH;
-    double lastRowEnd = kLastVanillaRowY + kRowStep * (rows - kVanillaRows) + kRowStep;
+    double step = RowStep(rows);
+    double lastRowEnd = kFirstRowY + step * (rows - 1) + kRowStep;
     double shift = std::round(lastRowEnd + kBottomMargin - kFrameBottom);
     double bottom = kFrameBottom + shift;
+    // The bottom piece shows its art from the seam's height minus the shift: kept at or below the art's first row.
+    // With a fixed seam the band under the title showed across the rows once the frame grew by more than ~45 px (eight
+    // rows, +83 px: the art from y 217 at y 300, behind Restart and Photo mode). The top piece then reaches further
+    // down, over the art's plain row area.
+    double seam = std::max(kSeamY, kFirstRowY - 2 + shift);
     g_fittedRoot = root;
+    g_frameBottom = bottom;
+    g_rowStep = step;
+    g_seam = seam;
     // The copy goes between the frame (depth 3, ActionScript -16381) and the rows (depth 5); masks don't draw.
     const std::string low = "_root.m_PageMC.ds2fixFrameLow";
-    bool ok = FrameTwoPieces(root, frame, bottom, kSeamY, -16380);
+    bool ok = FrameTwoPieces(root, frame, bottom, seam, -16380);
     double w = 0, x = 0, y = 0, yLow = 0, alpha = -1, visible = -1;
     gfx::GetNumber(root, (frame + "._width").c_str(), w);
     gfx::GetNumber(root, (frame + "._x").c_str(), x);
@@ -650,9 +711,9 @@ void FitFrame(void* root, int rows) {
     gfx::GetNumber(root, (frame + "._visible").c_str(), visible);
     logger::Info("Native menu: pause menu frame x {:.1f}..{:.1f}, y {:.1f}..{:.1f}, {} (top piece to y {:.0f}, bottom "
                  "piece moved {:+.0f} px, at {:.1f}), last row ends at {:.2f}, gap to the frame edge {:.2f}, alpha {:.0f}, "
-                 "visible {:.0f}, {} rows",
-                 x, x + w, top, bottom, ok ? "two pieces at scale 1" : "FALLBACK scaled", kSeamY, shift, yLow,
-                 lastRowEnd, bottom - lastRowEnd, alpha, visible, rows);
+                 "visible {:.0f}, {} rows {:.2f} px apart",
+                 x, x + w, top, bottom, ok ? "two pieces at scale 1" : "FALLBACK scaled", seam, shift, yLow,
+                 lastRowEnd, bottom - lastRowEnd, alpha, visible, rows, step);
 }
 
 // Selects row i again (via no selection), so a row left in its pressed / released look shows the normal highlight.
@@ -737,9 +798,11 @@ void OnShowDialog(void* root) {
 
     // Restart only where it makes sense: not when the game offers just Resume and Quit (cutscene, dialogue), not
     // during a loading screen, not without a player (main menu).
+    const int drop = g_testDrop.exchange(0);
     const char* noRestart = count <= 2                       ? "the game offers only Resume and Quit"
                             : fixes::framelimiter::Loading() || LoadingWindow() ? "loading screen"
                             : !HavePlayer()                  ? "no player"
+                            : drop >= 2                      ? "test probe"
                                                              : nullptr;
     bool back = g_backFromConfirm;
     g_confirm = false;
@@ -747,23 +810,31 @@ void OnShowDialog(void* root) {
     g_backFromConfirm = false;
     // Restart right after Resume (the first row if Resume isn't there), Mod Settings right before Quit.
     int resume = 0;
+    bool haveResume = false;
     for (int i = 0; i < count; ++i)
-        if (g_dlg.texts[i] == "$UI.PauseMenu.Resume") resume = i;
+        if (g_dlg.texts[i] == "$UI.PauseMenu.Resume") resume = i, haveResume = true;
+    // Photo mode after Restart, where Restart may be (gameplay with a player) and the gameplay camera is the rendered
+    // one; choosing it hands the game its Resume row.
+    const bool photo = haveResume && !noRestart && drop < 1 && menu::photomode::Available();
+    g_photoShown = photo;
     g_rows.clear();
     for (int i = 0; i < count; ++i) {
         if (i == k) g_rows.push_back(kRowMod);
         g_rows.push_back(i);
         if (i == resume && !noRestart) g_rows.push_back(kRowRestart);
+        if (i == resume && photo) g_rows.push_back(kRowPhoto);
     }
     g_quitIndex = k;
     int rows = static_cast<int>(g_rows.size());
     EnsureRows(root, rows);
+    LayoutRows(root, rows);
     g_pauseRoot = root;
     Call(root, "_root.Callback_SetButtonCount", {gfx::Value::Number(rows)});
     for (int j = 0; j < rows; ++j)
         SetText(root, j,
                 g_rows[j] == kRowMod       ? kLabel
                 : g_rows[j] == kRowRestart ? kRestartLabel
+                : g_rows[j] == kRowPhoto   ? kPhotoLabel
                                            : g_dlg.texts[g_rows[j]].c_str());
     int def = g_dlg.def >= 0 ? ToMovie(g_dlg.def) : -1;
     if (MovieRow(kRowRestart) >= 0 && (back || g_testRestart)) def = MovieRow(kRowRestart);
@@ -771,6 +842,7 @@ void OnShowDialog(void* root) {
     if (g_testQuit) def = ToMovie(g_quitIndex);
     if (def >= 0) Call(root, "_root.Callback_SetDefaultButton", {gfx::Value::Number(def)});
     logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kLabel, MovieRow(kRowMod) + 1, rows);
+    if (photo) logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kPhotoLabel, MovieRow(kRowPhoto) + 1, rows);
     if (noRestart) logger::Info("Native menu: '{}' left out ({})", kRestartLabel, noRestart);
     else
         logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kRestartLabel, MovieRow(kRowRestart) + 1,
@@ -1159,17 +1231,14 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
     double d;
     if (n < 3 || !a[2].Num(d)) return false;
     int i = static_cast<int>(d);
-    int code = i >= 0 && i < static_cast<int>(g_rows.size()) ? g_rows[i] : i;
-    if (code == kRowMod && select) {
+    const Choice c = Resolve(i);
+    if (c.code == kRowMod && select) {
         // The game gets its Options row and opens its Options screen, which becomes the Mod Settings page. The pause
         // list goes away with it.
-        int options = -1;
-        for (int j = 0; j < static_cast<int>(g_dlg.texts.size()); ++j)
-            if (g_dlg.texts[j] == kOptionsText) options = j;
-        if (options >= 0) {
+        if (c.game >= 0) {
             logger::Info("Native menu: '{}' selected, opening the game's Options screen as the Mod Settings page", kLabel);
             menu::modpage::Request("pause menu");
-            SetNum(a[2], options);
+            SetNum(a[2], c.game);
             g_pauseRoot = nullptr;
             g_rows.clear();
             g_dlg = Dialog{};
@@ -1180,11 +1249,22 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
         menu::Open();
         return true;
     }
-    if (code == kRowRestart && select) {
+    if (c.code == kRowPhoto && select && c.game >= 0) {
+        // The game gets its Resume row (the pause menu closes, the game resumes) and photo mode starts once the game
+        // is back in gameplay.
+        logger::Info("Native menu: '{}' selected, resuming the game into photo mode", kPhotoLabel);
+        menu::photomode::Open();
+        SetNum(a[2], c.game);
+        g_pauseRoot = nullptr;
+        g_rows.clear();
+        g_dlg = Dialog{};
+        return false;
+    }
+    if (c.code == kRowRestart && select) {
         // The game gets a Quit choice and opens its own Quit confirmation, which OnConfirmInvoke retitles. The pause
         // list goes away with it.
         logger::Info("Native menu: '{}' selected, asking with the game's Quit confirmation", kRestartLabel);
-        SetNum(a[2], g_quitIndex);
+        SetNum(a[2], c.game);
         g_confirm = true;
         g_popupRoot = nullptr;
         g_pauseRoot = nullptr;
@@ -1192,7 +1272,8 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
         g_dlg = Dialog{};
         return false;
     }
-    SetNum(a[2], code >= 0 && i < static_cast<int>(g_rows.size()) ? code : ToGame(i));
+    // A game row, or one of ours highlighted (the next game row, so the game plays its cursor sound).
+    SetNum(a[2], c.code >= 0 ? c.game : ToGame(i));
     return false;
 }
 // What a drawn movie is, kept in its _root.ds2fixKind: 1 genericselection, 2 the title menu, 0 neither. Unknown
@@ -1221,10 +1302,24 @@ int MovieKind(void* root) {
     return k;
 }
 
+// The probe's choice of the Photo mode row: the movie's own click handler (OnListClick sends returnSelection with the
+// list's selected row), so it reaches the game exactly as a click or Enter on the row does.
+void ChoosePhotoRow(void* root) {
+    int row = MovieRow(kRowPhoto);
+    if (row < 0) {
+        logger::Info("Native menu TEST: '{}' is not in the pause menu, not chosen", kPhotoLabel);
+        return;
+    }
+    gfx::SetNumber(root, "_root.m_PageMC.m_List.selectedIndex", row);
+    logger::Info("Native menu TEST: choosing '{}' (row {})", kPhotoLabel, row + 1);
+    Call(root, "_root.OnListClick", {});
+}
+
 void DrawBody(void* root) {
     int kind = MovieKind(root);
     if (kind == 1) SelectionDraw(root);
     else if (kind == 2) TitleDraw(root);
+    if (kind == 1 && root == g_pauseRoot && !g_rows.empty() && g_choosePhoto.exchange(false)) ChoosePhotoRow(root);
 }
 
 bool SafeDraw(void* root) {
@@ -1249,6 +1344,35 @@ void OnDraw(void* root) {
 }  // namespace
 
 void SetPauseShownListener(void (*fn)(void* root, int rows)) { g_shownListener = fn; }
+bool PhotoRowShown() { return g_photoShown.load(); }
+void TestChoosePhotoRow() { g_choosePhoto = true; }
+
+void SetTestDrop(int drop) { g_testDrop = drop; }
+
+PauseInfo GetPauseInfo() {
+    PauseInfo info;
+    info.frameBottom = g_frameBottom;
+    info.rowStep = g_rowStep;
+    info.seam = g_seam;
+    info.gameRows = static_cast<int>(g_dlg.texts.size());
+    for (int i = 0; i < static_cast<int>(g_rows.size()); ++i) {
+        const Choice c = Resolve(i);
+        PauseRow r;
+        r.action = c.code == kRowMod       ? (c.game >= 0 ? "modsettings" : "f2menu")
+                   : c.code == kRowRestart ? "restart"
+                   : c.code == kRowPhoto   ? "photo"
+                                           : "game";
+        if (c.code == kRowMod) r.label = kLabel;
+        else if (c.code == kRowRestart) r.label = kRestartLabel;
+        else if (c.code == kRowPhoto) r.label = kPhotoLabel;
+        else if (c.code >= 0 && c.code < info.gameRows) r.label = g_dlg.texts[c.code];
+        r.game = c.game;
+        if (c.game >= 0 && c.game < info.gameRows) r.gameText = g_dlg.texts[c.game];
+        info.rows.push_back(r);
+    }
+    return info;
+}
+
 void ArmTestRestart() { g_armRestart = true; }
 
 void Install(const std::wstring& gameDir) {

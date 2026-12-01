@@ -18,6 +18,12 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   folder (extract it with `dinput8.dll`; no game file is replaced). DS2Fix's menus, effects and fixes work the
   same on it. If Vulkan can't start, the game runs on DirectX 9 and `DS2Fix.log` says why. DXVK's own settings:
   `DS2Fix\dxvk\dxvk.conf`.
+- **Photo mode**: a "Photo mode" row in the pause menu freezes the game, hides the HUD and gives a free camera
+  (mouse / WASD, Q / E up and down, wheel zoom, Z / C roll, pad sticks too), with black and white / sepia filters,
+  vignette, depth of field and Death hidden on request; Enter saves a PNG to Pictures\DS2Fix photos, Esc returns to
+  the pause menu.
+- **Photo mode screenshots in Steam**: every photo mode screenshot is also added to the game's Steam screenshot
+  library (F2 → General → Photo mode → **Add photos to Steam**, `[Photo] SteamScreenshots`, on by default).
 - **HUD always on screen**: the health, wrath and XP bars, the potion slots and the gilt counter can stay on
   screen instead of fading out when nothing happens (F2 → Interface → HUD, `[HUD] AlwaysShowHealth`,
   `AlwaysShowPotions`, `AlwaysShowGilt`, all off by default). Cutscenes, dialogue and menus still hide them.
@@ -49,6 +55,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   or disconnects.
 
 ### Changes
+- **Pause menu with Photo mode** (eight rows): the frame behind the rows no longer shows a band of its title art
+  across Restart and Photo mode; every row sits inside the frame, and each row runs its own action.
 - **Export problem report** no longer freezes the game for a few seconds: the zip is written in the background.
 - **Frame cost diagnostics** in `DS2Fix.log`: long frames say where the time went (game update, Present / GPU wait,
   frame limiter, DS2Fix's own work, page faults), and a `Perf:` line every minute gives the GPU cost of shadow maps

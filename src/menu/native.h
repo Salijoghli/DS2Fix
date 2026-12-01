@@ -3,6 +3,7 @@
 // (see docs/native-mod-menu.md).
 
 #include <string>
+#include <vector>
 
 namespace menu::native {
 void Install(const std::wstring& gameDir);  // gameDir: test flag file DS2Fix_pausetest
@@ -12,4 +13,25 @@ void SetPauseShownListener(void (*fn)(void* root, int rows));
 // Test probes (loadtest): the next pause menu preselects "Restart from checkpoint", and Yes in its confirmation. Any
 // thread.
 void ArmTestRestart();
+// The last pause menu shown offered the "Photo mode" row (phototest).
+bool PhotoRowShown();
+// Test probe (phototest): the shown pause menu's "Photo mode" row is chosen at its next draw (as a click). Any thread.
+void TestChoosePhotoRow();
+
+// Test probe (pausetest): the next pause menu leaves out Photo mode (drop 1) or Restart and Photo mode (2), as when
+// photo mode isn't available or in a state without Restart. Any thread.
+void SetTestDrop(int drop);
+// The pause list as DS2Fix last set it up (game thread, while it is shown): per movie row its label (the game's text
+// key or DS2Fix's label), what choosing it does ("game", "restart", "photo", "modsettings", "f2menu") and the game's
+// index it is handed with that index's text; the frame's bottom edge, the row step and the frame seam (stage px).
+struct PauseRow {
+    std::string label, action, gameText;
+    int game = -1;
+};
+struct PauseInfo {
+    std::vector<PauseRow> rows;
+    int gameRows = 0;
+    double frameBottom = 0, rowStep = 0, seam = 0;
+};
+PauseInfo GetPauseInfo();
 }

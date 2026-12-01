@@ -10,8 +10,14 @@
 // "PauseTest: open <k>: PASS ..." or "PauseTest: open <k>: FAIL <why>". A flicker is any row of the list that moves,
 // fades, shows / hides or changes its text after the first draw, or a row that is not fully shown with its label at
 // the first draw (hidden, transparent, empty, or the SWF's placeholder "textField" / CLIK's "Empty"). The line also
-// says how many draws the movie had before the game set its list up (rows hidden by DS2Fix meanwhile). After the
-// fifth: "PauseTest: RESULT PASS|FAIL <n> of 5 openings steady".
+// says how many draws the movie had before the game set its list up (rows hidden by DS2Fix meanwhile).
+// Each opening also checks the list DS2Fix set up (menu::native::GetPauseInfo), with all of DS2Fix's rows (openings
+// 1, 4, 5), without Photo mode (2) and without Restart and Photo mode (3) (menu::native::SetTestDrop): 6..8 rows with
+// the game's five, in order (Resume, Restart, Photo mode, the game's rows, Mod Settings, Quit), each row's label and
+// what choosing it does (a game row its own index; Restart the game's Quit, Photo mode its Resume, Mod Settings its
+// Options), every row at its height and ending inside the frame, the frame inside the 720 px stage, no unused row clip
+// shown, the list not scrolling and Resume selected. After the fifth:
+// "PauseTest: RESULT PASS|FAIL <n> of 5 openings steady with correct rows".
 // Needs: a save in gameplay and the game window in the foreground. Nothing is chosen in the menu.
 #include <string>
 
