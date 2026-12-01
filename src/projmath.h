@@ -48,4 +48,27 @@ inline float FovDeg(float halfTan) { return 2.0f * std::atan(halfTan) / kDegToRa
 // DS2Fix's FOV scale: through the tangent, f' = 2 * atan(tan(f/2) * k), so the zooms built into camera states keep
 // their proportions. Unclamped (fov.cpp clamps).
 inline float ScaleFov(float fovDeg, float k) { return FovDeg(std::tan(fovDeg * 0.5f * kDegToRad) * k); }
+
+// God rays (#75): the ray pass blurs the sky towards the sun's point on screen, projected from a point 100 units
+// along the sun's direction with the frame's view-projection (row vectors: clip = p * M). The game uses the projected
+// x / y whatever the clip w: with the sun beside or behind the camera (w near 0 or below) the point flies off to
+// infinity and comes back mirrored, and the shafts swing round or point the wrong way ("light shafts jump").
+// Strength of the rays for a clip-space sun point: full while the point is within kGodRayFullAt screen half-widths of
+// the centre (on screen = 1), fading to 0 at kGodRayZeroAt, 0 with the sun beside or behind the camera.
+inline constexpr float kGodRayFullAt = 2.0f, kGodRayZeroAt = 4.0f;
+inline float GodRayFade(float x, float y, float w) {
+    if (!(w > 1e-4f)) return 0.0f;  // beside / behind the camera (and NaN)
+    float d = std::fmax(std::fabs(x / w), std::fabs(y / w));
+    if (!(d < kGodRayZeroAt)) return 0.0f;
+    if (d <= kGodRayFullAt) return 1.0f;
+    return (kGodRayZeroAt - d) / (kGodRayZeroAt - kGodRayFullAt);
+}
+// Clip-space x, y, w of a point (x, y, z, 1) for a row-major 4x4 matrix (D3D row vectors).
+struct ClipXYW {
+    float x, y, w;
+};
+inline ClipXYW ProjectRow(const float* p, const float* m) {
+    auto col = [&](int c) { return p[0] * m[c] + p[1] * m[4 + c] + p[2] * m[8 + c] + m[12 + c]; };
+    return {col(0), col(1), col(3)};
+}
 }  // namespace projmath

@@ -7,6 +7,26 @@
 
 using namespace projmath;
 
+TEST_CASE("god rays fade as the sun leaves the view, none behind the camera") {
+    CHECK(GodRayFade(0.0f, 0.0f, 1.0f) == 1.0f);      // screen centre
+    CHECK(GodRayFade(1.0f, -1.0f, 1.0f) == 1.0f);     // screen corner
+    CHECK(GodRayFade(4.0f, 0.0f, 2.0f) == 1.0f);      // 2 half-widths out: still full
+    CHECK(GodRayFade(3.0f, 0.0f, 1.0f) == doctest::Approx(0.5f));
+    CHECK(GodRayFade(0.0f, 5.0f, 1.0f) == 0.0f);
+    CHECK(GodRayFade(0.0f, 0.0f, -1.0f) == 0.0f);     // behind: the mirrored point
+    CHECK(GodRayFade(0.0f, 0.0f, 0.0f) == 0.0f);
+    CHECK(GodRayFade(1.0f, 1.0f, std::nanf("")) == 0.0f);
+}
+
+TEST_CASE("row-vector projection of a point") {
+    float m[16] = {2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1, -1, 5, 6, 0, 0};  // m23 = -1: w = -z (right-handed view)
+    float p[3] = {1, 1, -10};
+    ClipXYW c = ProjectRow(p, m);
+    CHECK(c.x == 7.0f);
+    CHECK(c.y == 9.0f);
+    CHECK(c.w == 10.0f);
+}
+
 namespace {
 // What PerspectiveFovRH (0x14074F938) writes: m00 = cot / aspect, m11 = cot, m22 = far / (near - far), m23 = -1,
 // m32 = near * far / (near - far), the rest 0.
