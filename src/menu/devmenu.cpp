@@ -19,6 +19,7 @@
 #include "fixes/gun.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
+#include "menu/photomode.h"
 
 namespace menu::devmenu {
 namespace {
@@ -227,6 +228,14 @@ void Testing() {
     if (ImGui::Checkbox("Hold to drop gun", &drop)) fixes::gun::SetHoldToDrop(drop);
     ImGui::SameLine();
     ImGui::TextDisabled("(pickup guns: tap interact keeps the gun and uses chests / items; hold 0.3 s drops it)");
+    bool unfaded = menu::photomode::KeepUnfaded();
+    if (ImGui::Checkbox("Photo: keep Death unfaded", &unfaded)) menu::photomode::SetKeepUnfaded(unfaded);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: characters don't fade out near the photo camera; off: the game's near fade");
+    bool nearPlane = menu::photomode::CloseNear();
+    if (ImGui::Checkbox("Photo: close-up near plane", &nearPlane)) menu::photomode::SetCloseNear(nearPlane);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: near plane 3 in photo mode (close-ups don't cut into Death); off: the game's own");
 }
 }  // namespace
 

@@ -24,6 +24,11 @@
 //    entries <= camera distance (then clamped by LODMax / the LOD count). A mid hook on the sqrt call that
 //    produces that distance divides the squared distance by multiplier^2.
 //
+// 4. Character near fade (photo mode only). The SkinMeshVisual draw (0x140905008) fades a character out as the camera
+//    comes within its NearFadeStart..NearFadeEnd (Visual+0x20 / +0x24, x the cvar): below 1 it is drawn translucent
+//    (dark and flat in the deferred lighting), then not at all. While photo mode asks for it, a mid hook on
+//    `comiss xmm0, xmm11` (xmm0 = NearFadeStart) reads it as 0, which takes the game's own far-fade-only path.
+//
 // Everything is read each frame, so changes apply live. At 1.0 the hooks pass values through unchanged.
 
 #include "fixes/drawdistance.h"
@@ -44,7 +49,10 @@ namespace {
 constexpr const wchar_t* kSection = L"Graphics";
 constexpr float kMin = 0.5f, kMax = 3.0f;
 
-SafetyHookMid g_cullHook, g_lodHook;
+SafetyHookMid g_cullHook, g_lodHook, g_nearFadeHook;
+std::atomic<bool> g_nearFadeOff{false};
+std::atomic<uint32_t> g_nearFadeSkipped{0};
+std::atomic<float> g_nearFadeMax{0.0f};
 std::atomic<float> g_scale{1.0f};
 std::atomic<uint32_t> g_cullHits{0}, g_lodHits{0};  // for GetTestState
 
@@ -69,6 +77,15 @@ void OnLodDistance(safetyhook::Context& ctx) {
     g_lodHits.fetch_add(1, std::memory_order_relaxed);
     float s = g_scale.load(std::memory_order_relaxed);
     if (s != 1.0f) ctx.xmm0.f32[0] /= s * s;  // squared distance, before sqrtf
+}
+
+void OnSkinNearFade(safetyhook::Context& ctx) {
+    if (!g_nearFadeOff.load(std::memory_order_relaxed)) return;
+    float start = ctx.xmm0.f32[0];
+    if (!(start > 0.0f)) return;
+    g_nearFadeSkipped.fetch_add(1, std::memory_order_relaxed);
+    if (start > g_nearFadeMax.load(std::memory_order_relaxed)) g_nearFadeMax.store(start, std::memory_order_relaxed);
+    ctx.xmm0.f32[0] = 0.0f;
 }
 
 void ApplyFade() {
@@ -143,6 +160,19 @@ TestState GetTestState() {
     return t;
 }
 
+void SetCharacterNearFadeOff(bool off) {
+    if (off && !g_nearFadeOff.load()) g_nearFadeMax.store(0.0f);
+    g_nearFadeOff.store(off);
+}
+
+NearFadeState GetNearFadeState() {
+    NearFadeState s;
+    s.hooked = static_cast<bool>(g_nearFadeHook);
+    s.suppressed = g_nearFadeSkipped.load(std::memory_order_relaxed);
+    s.maxStart = g_nearFadeMax.load(std::memory_order_relaxed);
+    return s;
+}
+
 void Reload() {
     LoadSettings();
     ApplyFade();
@@ -172,6 +202,13 @@ void Install() {
             logger::Info("DrawDistance: failed to hook character LOD distance at {:#x}", at);
     } else {
         logger::Write("DrawDistance: character LOD selection not found, LOD distances unchanged");
+    }
+
+    if (uintptr_t at = memory::Resolve(patches::kSkinNearFade)) {
+        g_nearFadeHook = safetyhook::create_mid(reinterpret_cast<void*>(at), OnSkinNearFade);
+        if (!g_nearFadeHook) logger::Info("DrawDistance: failed to hook the character near fade at {:#x}", at);
+    } else {
+        logger::Write("DrawDistance: character near fade not found, photo mode can't keep characters unfaded");
     }
     logger::Info("DrawDistance: x{:.2f}", g_scale.load());
 }

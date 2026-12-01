@@ -3,15 +3,18 @@
 #define DIRECTINPUT_VERSION 0x0800
 #include <windows.h>
 #include <atomic>
+#include <cstdlib>
 #include <format>
 #include <string>
 #include <cstring>
+#include <vector>
 #include <dinput.h>
 #include <xinput.h>
 
 #include "iat.h"
 #include "log.h"
 #include "padcache.h"
+#include "padglyphs.h"
 
 namespace input {
 namespace {
@@ -35,6 +38,34 @@ GetDeviceData_t g_GetDeviceData;
 XInputGetState_t g_XInputGetState;
 XInputGetCapabilities_t g_XInputGetCapabilities;
 XInputSetState_t g_XInputSetState;
+
+// Last device used (PadUsedLast); mouse movement since the pad was last used (raw counts).
+std::atomic<bool> g_padLast{false};
+std::atomic<long> g_mouseSincePad{0};
+std::atomic<bool> g_devicesChanged{true};  // look for a PlayStation pad again
+
+void NotePad(const XINPUT_GAMEPAD& g) {
+    if (!padglyphs::PadActive(g)) return;
+    g_mouseSincePad.store(0, std::memory_order_relaxed);
+    g_padLast.store(true, std::memory_order_relaxed);
+}
+
+// The game window's raw keyboard / mouse event (before any filter or blocking changes it).
+void NoteKeyboardMouse(const RAWINPUT* in) {
+    if (in->header.dwType == RIM_TYPEKEYBOARD) {
+        const auto& k = in->data.keyboard;
+        if (!(k.Flags & RI_KEY_BREAK) && k.VKey > 0 && k.VKey < 0xFF) g_padLast.store(false, std::memory_order_relaxed);
+    } else if (in->header.dwType == RIM_TYPEMOUSE) {
+        const auto& m = in->data.mouse;
+        constexpr USHORT kDowns = RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_DOWN |
+                                  RI_MOUSE_BUTTON_4_DOWN | RI_MOUSE_BUTTON_5_DOWN | RI_MOUSE_WHEEL;
+        long moved = 0;
+        if (!(m.usFlags & MOUSE_MOVE_ABSOLUTE)) moved = std::labs(m.lLastX) + std::labs(m.lLastY);
+        if ((m.usButtonFlags & kDowns) ||
+            (moved && g_mouseSincePad.fetch_add(moved, std::memory_order_relaxed) + moved >= padglyphs::kMouseSwitch))
+            g_padLast.store(false, std::memory_order_relaxed);
+    }
+}
 
 // True while one of the game's windows is the active (foreground) window.
 bool GameActive() {
@@ -165,6 +196,7 @@ UINT FilterRawInput(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT header)
                 if (fn) fn(in->data.keyboard);
         return r;
     }
+    NoteKeyboardMouse(in);
     if (in->header.dwType == RIM_TYPEMOUSE && !(in->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
         g_totalX += in->data.mouse.lLastX;
         g_totalY += in->data.mouse.lLastY;
@@ -295,6 +327,7 @@ DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
         std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
         return r;
     }
+    if (r == ERROR_SUCCESS && state) NotePad(state->Gamepad);
     if (!g_blocked && r == ERROR_SUCCESS && state)
         for (auto fn : g_padFilters)
             if (fn) fn(user, state->Gamepad.wButtons);
@@ -337,7 +370,45 @@ DWORD ReadPad(DWORD user, XINPUT_STATE* state) {
     DWORD r = Throttled(user, [&] { return getState(user, state); });
     if (r == ERROR_DEVICE_NOT_CONNECTED && state) std::memset(state, 0, sizeof(*state));
     if (r == ERROR_SUCCESS && state && !GameActive()) std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
+    else if (r == ERROR_SUCCESS && state) NotePad(state->Gamepad);
     return r;
+}
+
+bool PadUsedLast() { return g_padLast.load(std::memory_order_relaxed); }
+
+bool PlayStationPad() {
+    static bool found = false;
+    static uint64_t checkedAt = 0;
+    static DWORD foundPid = 0;
+    uint64_t now = GetTickCount64();
+    if (!g_devicesChanged.exchange(false) && checkedAt && now - checkedAt < 5000) return found;
+    checkedAt = now;
+    bool ps = false;
+    DWORD pid = 0;
+    UINT n = 0;
+    if (GetRawInputDeviceList(nullptr, &n, sizeof(RAWINPUTDEVICELIST)) == 0 && n > 0) {
+        std::vector<RAWINPUTDEVICELIST> list(n + 4);
+        UINT got = n + 4;
+        got = GetRawInputDeviceList(list.data(), &got, sizeof(RAWINPUTDEVICELIST));
+        for (UINT i = 0; i < got && got != static_cast<UINT>(-1) && !ps; ++i) {
+            if (list[i].dwType != RIM_TYPEHID) continue;
+            RID_DEVICE_INFO info{};
+            info.cbSize = sizeof info;
+            UINT size = sizeof info;
+            if (GetRawInputDeviceInfoW(list[i].hDevice, RIDI_DEVICEINFO, &info, &size) == static_cast<UINT>(-1)) continue;
+            if (padglyphs::IsPlayStationPad(info.hid.dwVendorId, info.hid.usUsagePage, info.hid.usUsage)) {
+                ps = true;
+                pid = info.hid.dwProductId;
+            }
+        }
+    }
+    if (ps && (!found || pid != foundPid))
+        logger::Info("Input: PlayStation controller found (id 054C:{:04X}): PlayStation button names", pid);
+    else if (!ps && found)
+        logger::Write("Input: PlayStation controller gone: Xbox button names");
+    found = ps;
+    foundPid = pid;
+    return found;
 }
 
 void InstallEarly() {
@@ -369,7 +440,10 @@ void WrapDirectInput(void* dinput) {
 }
 
 void SetBlocked(bool blocked) { g_blocked = blocked; }
-void DevicesChanged() { g_emptySlots.DevicesChanged(); }
+void DevicesChanged() {
+    g_emptySlots.DevicesChanged();
+    g_devicesChanged = true;
+}
 
 MouseInput TakeMouse() {
     MouseInput m;

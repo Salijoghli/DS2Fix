@@ -242,6 +242,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_gnomad.cpp
         tests/test_leveldefer.cpp
         tests/test_jumpcam.cpp
+        tests/test_padglyphs.cpp
         tests/stubs.cpp
         src/settings.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)

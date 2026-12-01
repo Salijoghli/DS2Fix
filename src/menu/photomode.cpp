@@ -15,9 +15,21 @@
 // as set / off / light / medium / strong; its pattern holds still), B / N / M held + wheel brightness / contrast /
 // saturation, X those three back to normal (all postfx::SetPhoto, drawn at Present), G Death shown / hidden
 // (appearance::SetDeathHidden on the game thread: his, his weapons' and a held pickup gun's mesh parts out of the
-// scene; the horse stays), H the key panel, Enter a screenshot. Pad: sticks move / look, triggers down / up, LB / RB
-// roll, D-pad up / down FOV, A screenshot, X filter, Y Death, Back the panel, B back. The camera stays within kRange of
-// Death (the world around Death is what is streamed in).
+// scene; the horse stays), H the controls shown / hidden, Enter a screenshot. Pad: sticks move / look, triggers down /
+// up, L3 faster, LB / RB roll, D-pad up / down FOV, D-pad left vignette, D-pad right grain, R3 reset view, A screenshot,
+// X filter, Y Death, Back (View / Share) the controls, B back. The camera stays within kRange of Death (the world around
+// Death is what is streamed in).
+//
+// Close-ups: characters fade out (drawn translucent: dark and flat) when the camera comes within their near fade
+// distance, and the near plane cuts into anything closer than it. While up, photo mode turns the characters' near
+// fade off (drawdistance::SetCharacterNearFadeOff) and lowers the near plane to kNearPlane (fov::SetNearLimit); both
+// go back on leaving. F2 Dev > Testing switches each off for comparison.
+//
+// Controls: button prompts like the game's (key caps / pad buttons, label, value), spread over the screen: camera
+// along the bottom left, framing on the left side, look on the right side, photo / back bottom right. Only the device
+// used last shows (input::PadUsedLast, switching live), with PlayStation names and shapes when a PlayStation pad is
+// plugged in (input::PlayStationPad). Every row has a fixed width (values in fixed fields), so nothing moves as values
+// change.
 //
 // Focus: while the game window isn't active (alt-tab, the Windows key, another window) photo mode stays up as it is
 // (frozen, camera, look); it only stops reading keys, mouse and pad, and goes on once the window is back (keys held
@@ -44,7 +56,10 @@
 #include <xinput.h>
 #include <algorithm>
 #include <atomic>
+#include <cfloat>
 #include <cmath>
+#include <initializer_list>
+#include <iterator>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -59,6 +74,7 @@
 #include "config.h"
 #include "fixes/appearance.h"
 #include "fixes/camera.h"
+#include "fixes/drawdistance.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -69,6 +85,7 @@
 #include "log.h"
 #include "menu/cameditor.h"
 #include "menu/menu.h"
+#include "padglyphs.h"
 #include "timing.h"
 
 namespace menu::photomode {
@@ -86,6 +103,11 @@ constexpr float kGrains[5] = {-1.0f, 0.0f, 0.25f, 0.5f, 0.8f};  // -1: [PostFX] 
 constexpr const char* kGrainNames[5] = {"as set", "off", "light", "medium", "strong"};
 constexpr float kAdjustStep = 0.05f;  // per wheel notch
 constexpr float kAdjustMin = 0.5f, kAdjustMax = 1.5f, kSatMax = 2.0f;
+constexpr float kNearPlane = 3.0f;   // game units: the near plane is at most this
+constexpr double kHiddenHint = 2.5;  // s the "show controls" hint stays after the controls are hidden
+
+std::atomic<bool> g_keepUnfaded{true};  // F2 Dev > Testing switches (not saved)
+std::atomic<bool> g_closeNear{true};
 
 enum class St { Idle, Entering, Active, Releasing, Reopen };
 
@@ -108,6 +130,8 @@ std::vector<uint8_t> g_grabPrev, g_grabLast;
 int g_grabW = 0, g_grabH = 0, g_grabPrevW = 0, g_grabPrevH = 0;
 unsigned g_grabs = 0;
 bool g_hideDeath = false, g_panel = true, g_reopen = false;
+double g_panelHiddenAt = -100;
+int g_device = 0;  // the prompts' device as last drawn (0 keyboard / mouse, 1 Xbox, 2 PlayStation)
 bool g_shotWant = false;
 double g_savedUntil = 0;
 std::string g_savedName;
@@ -136,7 +160,8 @@ struct Edge {
         return e;
     }
 };
-Edge g_esc, g_enter, g_f, g_v, g_t, g_x, g_g, g_h, g_r, g_padA, g_padB, g_padX, g_padY, g_padBack;
+Edge g_esc, g_enter, g_f, g_v, g_t, g_x, g_g, g_h, g_r, g_padA, g_padB, g_padX, g_padY, g_padBack, g_padLeft, g_padRight,
+    g_padRS;
 
 void SetState(St s) {
     g_st = s;
@@ -145,7 +170,7 @@ void SetState(St s) {
 
 void SyncKeys() {  // keys held as photo mode opens act only after a release
     for (Edge* e : {&g_esc, &g_enter, &g_f, &g_v, &g_t, &g_x, &g_g, &g_h, &g_r, &g_padA, &g_padB, &g_padX, &g_padY,
-                    &g_padBack})
+                    &g_padBack, &g_padLeft, &g_padRight, &g_padRS})
         e->was = true;
 }
 
@@ -185,6 +210,8 @@ void ApplyLook() {
     look.saturation = g_sat;
     fixes::postfx::SetPhoto(look);
     g_wantHide = g_hideDeath;
+    fixes::drawdistance::SetCharacterNearFadeOff(g_keepUnfaded.load());
+    fixes::fov::SetNearLimit(g_closeNear.load() ? kNearPlane : 0.0f);
     cam::SetFreeCam(true, g_cam);
 }
 
@@ -451,6 +478,7 @@ void Enter(double now) {
     g_unfocused = false;
     g_hideDeath = false;
     g_panel = true;
+    g_panelHiddenAt = -100;
     g_shotWant = false;
     g_savedUntil = 0;
     g_last = now;
@@ -462,8 +490,9 @@ void Enter(double now) {
     ApplyLook();
     SetState(St::Active);
     logger::Info("PhotoMode: opened: camera at ({:.0f}, {:.0f}, {:.0f}) yaw {:.1f} pitch {:.1f}, FOV x{:.2f}; "
-                 "world frozen, HUD hidden",
-                 pos[0], pos[1], pos[2], yaw, pitch, g_fov0);
+                 "world frozen, HUD hidden; character near fade {}, near plane {}",
+                 pos[0], pos[1], pos[2], yaw, pitch, g_fov0, g_keepUnfaded.load() ? "off" : "as the game (test switch)",
+                 g_closeNear.load() ? "at most 3" : "the game's (test switch)");
 }
 
 void Leave(const char* why, bool reopen) {
@@ -471,6 +500,8 @@ void Leave(const char* why, bool reopen) {
     cam::SetFreeCam(false);
     fixes::fov::SetScaleLive(g_fov0);
     fixes::postfx::SetPhoto({});
+    fixes::drawdistance::SetCharacterNearFadeOff(false);
+    fixes::fov::SetNearLimit(0.0f);
     g_wantHide = false;  // the game thread puts Death back at its next tick
     fixes::hud::SetEditorOverride(-1);
     fixes::framelimiter::SetFreeze(false);
@@ -479,8 +510,10 @@ void Leave(const char* why, bool reopen) {
     g_leaveWhy = why;
     g_t0 = timing::Seconds();
     SetState(St::Releasing);
-    logger::Info("PhotoMode: closed ({}): camera, FOV x{:.2f}, HUD, filters, Death and the world back{}", why, g_fov0,
-                 reopen ? "; the pause menu opens again" : "");
+    auto nf = fixes::drawdistance::GetNearFadeState();
+    logger::Info("PhotoMode: closed ({}): camera, FOV x{:.2f}, near plane, character fade, HUD, filters, Death and the "
+                 "world back{} (character near fades kept off: {} draws so far, largest NearFadeStart {:.0f})",
+                 why, g_fov0, reopen ? "; the pause menu opens again" : "", nf.suppressed, nf.maxStart);
 }
 
 bool PadDown(const XINPUT_STATE& p, WORD b) { return g_padConnected && (p.Gamepad.wButtons & b); }
@@ -556,17 +589,20 @@ void HandleInput(double now) {
     Move(fwd * speed, right * speed, up * speed);
     Turn(lookYaw, lookPitch, roll * kRollRate * dt);
 
-    if (g_r.Update(key('R'))) {
+    if (g_r.Update(key('R')) | g_padRS.Update(PadDown(pad, XINPUT_GAMEPAD_RIGHT_THUMB))) {
         g_cam = g_start;
         g_fov = g_fov0;
     }
     if (g_f.Update(key('F')) | g_padX.Update(PadDown(pad, XINPUT_GAMEPAD_X)))
         g_filter = (g_filter + 1) % fixes::postfx::kPhotoFilterCount;
-    if (g_v.Update(key('V'))) g_vig = (g_vig + 1) % 3;
-    if (g_t.Update(key('T'))) g_grain = (g_grain + 1) % 5;
+    if (g_v.Update(key('V')) | g_padLeft.Update(PadDown(pad, XINPUT_GAMEPAD_DPAD_LEFT))) g_vig = (g_vig + 1) % 3;
+    if (g_t.Update(key('T')) | g_padRight.Update(PadDown(pad, XINPUT_GAMEPAD_DPAD_RIGHT))) g_grain = (g_grain + 1) % 5;
     if (g_x.Update(key('X'))) g_bright = g_contrast = g_sat = 1;
     if (g_g.Update(key('G')) | g_padY.Update(PadDown(pad, XINPUT_GAMEPAD_Y))) g_hideDeath = !g_hideDeath;
-    if (g_h.Update(key('H')) | g_padBack.Update(PadDown(pad, XINPUT_GAMEPAD_BACK))) g_panel = !g_panel;
+    if (g_h.Update(key('H')) | g_padBack.Update(PadDown(pad, XINPUT_GAMEPAD_BACK))) {
+        g_panel = !g_panel;
+        g_panelHiddenAt = g_panel ? -100 : now;
+    }
     if (g_enter.Update(key(VK_RETURN)) | g_padA.Update(PadDown(pad, XINPUT_GAMEPAD_A))) g_shotWant = true;
     ApplyLook();
     if (g_esc.Update(key(VK_ESCAPE)) | g_padB.Update(PadDown(pad, XINPUT_GAMEPAD_B))) {
@@ -729,39 +765,298 @@ void UpdateLocked(IDirect3DDevice9* dev, double now) {
     }
 }
 
-// ---- panel
+// ---- controls: button prompts (key caps / pad buttons, label, value) spread over the screen
+namespace pg = padglyphs;
+using Btn = pg::Button;
+
+struct Prompt {
+    const char* label;
+    const char* keys[4];  // keyboard / mouse key caps; none: not on the keyboard
+    Btn pad[2];
+    int padCount;  // 0: not on the pad
+};
+
+// Camera (bottom left)
+constexpr Prompt kMove{"Move", {"W", "A", "S", "D"}, {Btn::LStick}, 1};
+constexpr Prompt kUpDown{"Up / down", {"Q", "E"}, {Btn::RT, Btn::LT}, 2};
+constexpr Prompt kLook{"Look", {"Mouse"}, {Btn::RStick}, 1};
+constexpr Prompt kFast{"Faster", {"Shift"}, {Btn::LS}, 1};
+constexpr Prompt kSlow{"Slower", {"Ctrl"}, {}, 0};
+// Framing (left side)
+constexpr Prompt kZoom{"Zoom", {"Wheel"}, {Btn::DPadUpDown}, 1};
+constexpr Prompt kRoll{"Roll", {"Z", "C"}, {Btn::LB, Btn::RB}, 2};
+constexpr Prompt kReset{"Reset view", {"R"}, {Btn::RS}, 1};
+// Look (right side)
+constexpr Prompt kFilter{"Filter", {"F"}, {Btn::X}, 1};
+constexpr Prompt kVignette{"Vignette", {"V"}, {Btn::DPadLeft}, 1};
+constexpr Prompt kGrain{"Grain", {"T"}, {Btn::DPadRight}, 1};
+constexpr Prompt kBright{"Brightness", {"B", "Wheel"}, {}, 0};
+constexpr Prompt kContrast{"Contrast", {"N", "Wheel"}, {}, 0};
+constexpr Prompt kSat{"Saturation", {"M", "Wheel"}, {}, 0};
+constexpr Prompt kResetLook{"Normal colours", {"X"}, {}, 0};
+constexpr Prompt kDeath{"Death", {"G"}, {Btn::Y}, 1};
+constexpr Prompt kHide{"Hide controls", {"H"}, {Btn::Back}, 1};
+// Bottom right
+constexpr Prompt kPhoto{"Take photo", {"Enter"}, {Btn::A}, 1};
+constexpr Prompt kExit{"Back", {"Esc"}, {Btn::B}, 1};
+constexpr Prompt kShow{"Show controls", {"H"}, {Btn::Back}, 1};
+
+constexpr ImU32 kText = IM_COL32(235, 235, 235, 255), kValueCol = IM_COL32(255, 214, 110, 255),
+                kShadow = IM_COL32(0, 0, 0, 210), kPanelBack = IM_COL32(0, 0, 0, 105), kCapFill = IM_COL32(22, 22, 22, 225),
+                kCapLine = IM_COL32(205, 205, 205, 255), kDim = IM_COL32(90, 90, 90, 255);
+
+struct Ui {
+    ImDrawList* dl;
+    ImFont* font;
+    float fs, h, gap, line;
+    pg::Device dev;
+};
+
+bool Shown(const Prompt& p, pg::Device d) { return d == pg::Device::Keyboard ? p.keys[0] != nullptr : p.padCount > 0; }
+
+float TextW(const Ui& u, const char* t) { return u.font->CalcTextSizeA(u.fs, FLT_MAX, 0.0f, t).x; }
+
+void Text(const Ui& u, float x, float yMid, ImU32 c, const char* t) {
+    ImVec2 p(std::floor(x), std::floor(yMid - u.fs * 0.5f));
+    u.dl->AddText(u.font, u.fs, ImVec2(p.x + 1, p.y + 1), kShadow, t);
+    u.dl->AddText(u.font, u.fs, p, c, t);
+}
+
+// A key cap (keyboard) or a pill (pad shoulder / trigger / stick click / Back) with a name; returns its width.
+float Cap(const Ui& u, float x, float yMid, const char* name, bool pill, bool draw) {
+    float w = std::max(u.h, TextW(u, name) + u.h * 0.55f);
+    if (!draw) return w;
+    ImVec2 a(x, yMid - u.h * 0.5f), b(x + w, yMid + u.h * 0.5f);
+    float r = pill ? u.h * 0.5f : u.h * 0.2f;
+    u.dl->AddRectFilled(a, b, kCapFill, r);
+    u.dl->AddRect(a, b, kCapLine, r, 0, u.line);
+    u.dl->AddText(u.font, u.fs, ImVec2(std::floor(x + (w - TextW(u, name)) * 0.5f), std::floor(yMid - u.fs * 0.5f)),
+                  kText, name);
+    return w;
+}
+
+float PadGlyph(const Ui& u, float x, float yMid, Btn b, bool draw) {
+    if (!pg::IsFace(b) && !pg::IsDPad(b) && b != Btn::LStick && b != Btn::RStick)
+        return Cap(u, x, yMid, pg::Name(b, u.dev), true, draw);
+    const float w = u.h;
+    if (!draw) return w;
+    const ImVec2 c(x + w * 0.5f, yMid);
+    const float r = u.h * 0.48f;
+    if (pg::IsDPad(b)) {
+        const float a = u.h * 0.17f, l = u.h * 0.46f;
+        u.dl->AddRectFilled(ImVec2(c.x - a, c.y - l), ImVec2(c.x + a, c.y + l), kCapFill, a * 0.4f);
+        u.dl->AddRectFilled(ImVec2(c.x - l, c.y - a), ImVec2(c.x + l, c.y + a), kCapFill, a * 0.4f);
+        u.dl->AddRect(ImVec2(c.x - a, c.y - l), ImVec2(c.x + a, c.y + l), kDim, a * 0.4f, 0, u.line);
+        u.dl->AddRect(ImVec2(c.x - l, c.y - a), ImVec2(c.x + l, c.y + a), kDim, a * 0.4f, 0, u.line);
+        auto arm = [&](float dx, float dy) {
+            ImVec2 m(c.x + dx * l * 0.62f, c.y + dy * l * 0.62f);
+            u.dl->AddRectFilled(ImVec2(m.x - a * 0.8f, m.y - a * 0.8f), ImVec2(m.x + a * 0.8f, m.y + a * 0.8f), kText,
+                                a * 0.3f);
+        };
+        if (b == Btn::DPadUp || b == Btn::DPadUpDown) arm(0, -1);
+        if (b == Btn::DPadDown || b == Btn::DPadUpDown) arm(0, 1);
+        if (b == Btn::DPadLeft) arm(-1, 0);
+        if (b == Btn::DPadRight) arm(1, 0);
+        return w;
+    }
+    if (b == Btn::LStick || b == Btn::RStick) {
+        u.dl->AddCircleFilled(c, r, kCapFill);
+        u.dl->AddCircle(c, r, kCapLine, 0, u.line);
+        u.dl->AddCircle(c, r * 0.62f, kDim, 0, u.line);
+        const char* n = pg::Name(b, u.dev);
+        u.dl->AddText(u.font, u.fs, ImVec2(std::floor(c.x - TextW(u, n) * 0.5f), std::floor(c.y - u.fs * 0.5f)), kText, n);
+        return w;
+    }
+    if (u.dev == pg::Device::PlayStation) {
+        u.dl->AddCircleFilled(c, r, kCapFill);
+        u.dl->AddCircle(c, r, kDim, 0, u.line);
+        const float s = r * 0.48f, t = std::max(1.5f, u.h * 0.085f);
+        switch (b) {
+            case Btn::A: {  // cross
+                const ImU32 col = IM_COL32(124, 178, 232, 255);
+                u.dl->AddLine(ImVec2(c.x - s, c.y - s), ImVec2(c.x + s, c.y + s), col, t);
+                u.dl->AddLine(ImVec2(c.x - s, c.y + s), ImVec2(c.x + s, c.y - s), col, t);
+                break;
+            }
+            case Btn::B: u.dl->AddCircle(c, s * 1.05f, IM_COL32(255, 102, 102, 255), 0, t); break;  // circle
+            case Btn::X:  // square
+                u.dl->AddRect(ImVec2(c.x - s * 0.9f, c.y - s * 0.9f), ImVec2(c.x + s * 0.9f, c.y + s * 0.9f),
+                              IM_COL32(255, 105, 248, 255), 0, 0, t);
+                break;
+            default:  // triangle
+                u.dl->AddTriangle(ImVec2(c.x, c.y - s * 1.05f), ImVec2(c.x - s * 1.1f, c.y + s * 0.75f),
+                                  ImVec2(c.x + s * 1.1f, c.y + s * 0.75f), IM_COL32(64, 226, 160, 255), t);
+                break;
+        }
+        return w;
+    }
+    ImU32 col = b == Btn::A   ? IM_COL32(96, 176, 64, 255)
+                : b == Btn::B ? IM_COL32(208, 64, 56, 255)
+                : b == Btn::X ? IM_COL32(64, 120, 216, 255)
+                              : IM_COL32(226, 176, 40, 255);
+    u.dl->AddCircleFilled(c, r, col);
+    u.dl->AddCircle(c, r, IM_COL32(0, 0, 0, 160), 0, u.line);
+    const char* n = pg::Name(b, u.dev);
+    u.dl->AddText(u.font, u.fs, ImVec2(std::floor(c.x - TextW(u, n) * 0.5f + 1), std::floor(c.y - u.fs * 0.5f + 1)),
+                  kShadow, n);
+    u.dl->AddText(u.font, u.fs, ImVec2(std::floor(c.x - TextW(u, n) * 0.5f), std::floor(c.y - u.fs * 0.5f)), kText, n);
+    return w;
+}
+
+// The prompt's glyphs for the device in u.dev, from x; their total width.
+float Glyphs(const Ui& u, float x, float yMid, const Prompt& p, bool draw) {
+    float w = 0;
+    const float sep = u.h * 0.15f;
+    if (u.dev == pg::Device::Keyboard) {
+        for (const char* k : p.keys) {
+            if (!k) break;
+            if (w > 0) w += sep;
+            w += Cap(u, x + w, yMid, k, false, draw);
+        }
+    } else {
+        for (int i = 0; i < p.padCount; ++i) {
+            if (w > 0) w += sep;
+            w += PadGlyph(u, x + w, yMid, p.pad[i], draw);
+        }
+    }
+    return w;
+}
+
+// Widest glyph group of the prompts on any device (so switching device doesn't move the labels much and values
+// never do).
+float MaxGlyphs(Ui u, std::initializer_list<const Prompt*> ps) {
+    float w = 0;
+    for (pg::Device d : {pg::Device::Keyboard, pg::Device::Xbox, pg::Device::PlayStation}) {
+        u.dev = d;
+        for (const Prompt* p : ps) w = std::max(w, Glyphs(u, 0, 0, *p, false));
+    }
+    return w;
+}
+
+// A column of prompts in fixed fields: glyphs (right-aligned in g), label (l wide), value (v wide).
+struct Column {
+    float g = 0, l = 0, v = 0;
+    float Width(const Ui& u) const { return g + l + v + u.gap * 2; }
+};
+
+void Row(const Ui& u, const Column& col, float x, float yMid, const Prompt& p, const char* value) {
+    float gw = Glyphs(u, 0, 0, p, false);
+    Glyphs(u, x + col.g - gw, yMid, p, true);
+    Text(u, x + col.g + u.gap, yMid, kText, p.label);
+    if (value) Text(u, x + col.g + u.gap + col.l + u.gap, yMid, kValueCol, value);
+}
+
+void Back(const Ui& u, float x0, float y0, float x1, float y1) {
+    const float pad = u.h * 0.35f;
+    u.dl->AddRectFilled(ImVec2(x0 - pad, y0 - pad), ImVec2(x1 + pad, y1 + pad), kPanelBack, u.h * 0.3f);
+}
+
+// A row of prompts side by side (glyphs + label); returns the width. rightToLeft: x is the right end.
+float Strip(const Ui& u, float x, float yMid, std::initializer_list<const Prompt*> ps, bool draw) {
+    float w = 0;
+    for (const Prompt* p : ps) {
+        if (!Shown(*p, u.dev)) continue;
+        if (w > 0) w += u.h * 0.9f;
+        float gw = Glyphs(u, x + w, yMid, *p, draw);
+        if (draw) Text(u, x + w + gw + u.gap, yMid, kText, p->label);
+        w += gw + u.gap + TextW(u, p->label);
+    }
+    return w;
+}
+
 void DrawLocked() {
     double now = timing::Seconds();
     bool saved = now < g_savedUntil;
-    if (!g_panel && !saved) return;
+    bool hint = !g_panel && now - g_panelHiddenAt < kHiddenHint;
+    const pg::Device dev = !input::PadUsedLast() || !g_padConnected ? pg::Device::Keyboard
+                           : input::PlayStationPad()                ? pg::Device::PlayStation
+                                                                    : pg::Device::Xbox;
+    g_device = static_cast<int>(dev);
+    if (!g_panel && !saved && !hint) return;
     auto& io = ImGui::GetIO();
-    float scale = std::max(1.0f, io.DisplaySize.y / 1080.0f);
-    float margin = 24.0f * scale;
-    ImGui::SetNextWindowPos(ImVec2(margin, io.DisplaySize.y - margin), ImGuiCond_Always, ImVec2(0, 1));
-    ImGui::SetNextWindowBgAlpha(0.7f);
-    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
-                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
-                                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove;
-    if (!ImGui::Begin("Photo mode##ds2fix", nullptr, flags)) {
-        ImGui::End();
+    const float W = io.DisplaySize.x, H = io.DisplaySize.y;
+    const float s = std::max(1.0f, H / 1080.0f);
+    Ui u;
+    u.dl = ImGui::GetForegroundDrawList();
+    u.font = ImGui::GetFont();
+    u.fs = std::floor(u.font->FontSize * 1.5f * s);
+    u.h = std::floor(u.fs * 1.45f);
+    u.gap = u.h * 0.3f;
+    u.line = std::max(1.0f, u.h * 0.05f);
+    u.dev = dev;
+    const float margin = 36.0f * s, rowH = u.h * 1.35f;
+
+    if (saved) {  // top centre
+        float tw = TextW(u, g_savedName.c_str());
+        float y = margin + u.h * 0.5f;
+        Back(u, (W - tw) * 0.5f, y - u.h * 0.5f, (W + tw) * 0.5f, y + u.h * 0.5f);
+        Text(u, (W - tw) * 0.5f, y, kValueCol, g_savedName.c_str());
+    }
+    const float yBottom = H - margin - u.h * 0.5f;
+    if (!g_panel) {
+        if (hint) {
+            float w = Strip(u, 0, 0, {&kShow}, false);
+            Back(u, (W - w) * 0.5f, yBottom - u.h * 0.5f, (W + w) * 0.5f, yBottom + u.h * 0.5f);
+            Strip(u, (W - w) * 0.5f, yBottom, {&kShow}, true);
+        }
         return;
     }
-    if (g_panel) {
-        ImGui::TextColored(ImVec4(1, 0.85f, 0.45f, 1), "Photo mode");
-        ImGui::TextDisabled("Mouse look   WASD move   Q / E up / down   Shift fast   Ctrl slow");
-        ImGui::TextDisabled("Wheel FOV (x%.2f)   Z / C roll (%+.0f)   R reset view", g_fov, g_cam.roll);
-        ImGui::TextColored(ImVec4(1, 1, 1, 1), "F filter: %s", fixes::postfx::PhotoFilterName(g_filter));
-        ImGui::TextDisabled("V vignette: %s   T grain: %s", g_vig ? (g_vig == 1 ? "light" : "strong") : "off",
-                            kGrainNames[g_grain]);
-        ImGui::TextDisabled("Hold B / N / M + wheel: brightness %.0f%%  contrast %.0f%%  saturation %.0f%%   X reset",
-                            g_bright * 100.0f, g_contrast * 100.0f, g_sat * 100.0f);
-        ImGui::TextDisabled("G Death: %s   H hide this panel", g_hideDeath ? "hidden" : "shown");
-        if (g_padConnected)
-            ImGui::TextDisabled("Pad: sticks, LT / RT, LB / RB roll, D-pad FOV, X filter, Y Death, Back panel");
-        ImGui::TextColored(ImVec4(1, 0.85f, 0.45f, 1), "Enter / A screenshot   Esc / B back");
+
+    // Bottom left: camera. Bottom right: photo / back.
+    {
+        float w = Strip(u, 0, 0, {&kMove, &kUpDown, &kLook, &kFast, &kSlow}, false);
+        Back(u, margin, yBottom - u.h * 0.5f, margin + w, yBottom + u.h * 0.5f);
+        Strip(u, margin, yBottom, {&kMove, &kUpDown, &kLook, &kFast, &kSlow}, true);
+        float r = Strip(u, 0, 0, {&kPhoto, &kExit}, false);
+        Back(u, W - margin - r, yBottom - u.h * 0.5f, W - margin, yBottom + u.h * 0.5f);
+        Strip(u, W - margin - r, yBottom, {&kPhoto, &kExit}, true);
     }
-    if (saved) ImGui::TextUnformatted(g_savedName.c_str());
-    ImGui::End();
+
+    char fov[16], roll[16], bright[16], contrast[16], sat[16];
+    std::snprintf(fov, sizeof fov, "x%.2f", g_fov);
+    std::snprintf(roll, sizeof roll, "%+.0f deg", g_cam.roll);
+    std::snprintf(bright, sizeof bright, "%.0f%%", g_bright * 100.0f);
+    std::snprintf(contrast, sizeof contrast, "%.0f%%", g_contrast * 100.0f);
+    std::snprintf(sat, sizeof sat, "%.0f%%", g_sat * 100.0f);
+    const char* vig = g_vig ? (g_vig == 1 ? "light" : "strong") : "off";
+    const float top = H * 0.30f;
+
+    // Left side: framing.
+    {
+        Column c;
+        c.g = MaxGlyphs(u, {&kZoom, &kRoll, &kReset});
+        c.l = std::max({TextW(u, kZoom.label), TextW(u, kRoll.label), TextW(u, kReset.label)});
+        c.v = std::max(TextW(u, "x2.50"), TextW(u, "-90 deg"));
+        const float x = margin;
+        float y = top + u.h * 0.5f;
+        Back(u, x, top, x + c.Width(u), top + rowH * 2 + u.h);
+        Row(u, c, x, y, kZoom, fov);
+        Row(u, c, x, y + rowH, kRoll, roll);
+        Row(u, c, x, y + rowH * 2, kReset, nullptr);
+    }
+    // Right side: the look. Fixed fields, anchored to the right edge.
+    {
+        const Prompt* rows[] = {&kFilter, &kVignette, &kGrain, &kBright, &kContrast, &kSat, &kResetLook, &kDeath, &kHide};
+        const char* values[] = {fixes::postfx::PhotoFilterName(g_filter), vig, kGrainNames[g_grain], bright, contrast, sat,
+                                nullptr, g_hideDeath ? "hidden" : "shown", nullptr};
+        Column c;
+        c.g = MaxGlyphs(u, {&kFilter, &kVignette, &kGrain, &kBright, &kContrast, &kSat, &kResetLook, &kDeath, &kHide});
+        for (const Prompt* p : rows) c.l = std::max(c.l, TextW(u, p->label));
+        for (int f = 0; f < fixes::postfx::kPhotoFilterCount; ++f)
+            c.v = std::max(c.v, TextW(u, fixes::postfx::PhotoFilterName(f)));
+        for (const char* t : kGrainNames) c.v = std::max(c.v, TextW(u, t));
+        for (const char* t : {"strong", "hidden", "shown", "200%"}) c.v = std::max(c.v, TextW(u, t));
+        int n = 0;
+        for (const Prompt* p : rows) n += Shown(*p, u.dev);
+        const float x = W - margin - c.Width(u);
+        Back(u, x, top, x + c.Width(u), top + rowH * (n - 1) + u.h);
+        float y = top + u.h * 0.5f;
+        for (size_t i = 0; i < std::size(rows); ++i) {
+            if (!Shown(*rows[i], u.dev)) continue;
+            Row(u, c, x, y, *rows[i], values[i]);
+            y += rowH;
+        }
+    }
 }
 }  // namespace
 
@@ -780,6 +1075,11 @@ bool Available() {
 }
 
 bool Active() { return g_pub.load() == St::Active; }
+
+void SetKeepUnfaded(bool on) { g_keepUnfaded = on; }
+bool KeepUnfaded() { return g_keepUnfaded.load(); }
+void SetCloseNear(bool on) { g_closeNear = on; }
+bool CloseNear() { return g_closeNear.load(); }
 
 bool Busy() { return g_pub.load() != St::Idle; }
 
@@ -817,6 +1117,12 @@ Status GetStatus() {
     s.deathVisualFound = g_visualFound.load();
     s.shots = g_shots.load();
     s.shotErrors = g_shotErrors.load();
+    s.controlsShown = g_panel;
+    s.device = g_device;
+    auto nf = fixes::drawdistance::GetNearFadeState();
+    s.nearFadeSkips = nf.suppressed;
+    s.nearFadeMaxStart = nf.maxStart;
+    s.nearPlane = fixes::fov::RenderedNear();
     std::lock_guard shot(g_shotMx);
     std::snprintf(s.lastShot, sizeof s.lastShot, "%s", g_lastShot.c_str());
     std::snprintf(s.lastSteam, sizeof s.lastSteam, "%s", g_lastSteam.c_str());
@@ -887,6 +1193,20 @@ bool TestFrameDiff(FrameDiff& out) {
 void TestShot() {
     std::lock_guard lock(g_mx);
     if (g_st == St::Active) g_shotWant = true;
+}
+
+void TestCloseUp(float distance) {
+    std::lock_guard lock(g_mx);
+    if (g_st != St::Active) return;
+    float focus[3];
+    if (!cam::FocusPoint(focus)) std::memcpy(focus, g_anchor, sizeof focus);
+    float f[3], r[3];
+    g_cam.pitch = 0;
+    g_cam.roll = 0;
+    Forward(g_cam, f, r);
+    for (int i = 0; i < 3; ++i) g_cam.pos[i] = focus[i] - f[i] * distance;
+    g_hideDeath = false;
+    ApplyLook();
 }
 
 void TestExit() {

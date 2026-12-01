@@ -14,4 +14,14 @@ struct TestState {
     uint32_t cullHits, lodHits;
 };
 TestState GetTestState();
+
+// Photo mode: characters (SkinMeshVisual) don't fade out near the camera while on (their NearFadeStartDistance is
+// read as 0; the far fade stays). Any thread.
+void SetCharacterNearFadeOff(bool off);
+struct NearFadeState {
+    bool hooked = false;
+    uint32_t suppressed = 0;  // character draws whose near fade was skipped (counts up)
+    float maxStart = 0;       // the largest NearFadeStartDistance skipped since SetCharacterNearFadeOff(true)
+};
+NearFadeState GetNearFadeState();
 }

@@ -9,6 +9,9 @@
 //
 // Cinematic camera states are left alone, using the same IsA checks the engine does in World::GetNear:
 // AttachObjectCameraState (scripted cinematics) and AnimCameraState (animated cutscene cameras).
+//
+// Near plane: World::GetNear (0x14011FEA8) is hooked too, as a pass-through unless photo mode sets a limit
+// (SetNearLimit): then the near plane is at most that, so a free camera close to Death doesn't cut into him.
 
 #include "fixes/fov.h"
 
@@ -29,7 +32,9 @@ namespace fixes::fov {
 namespace {
 constexpr const wchar_t* kSection = L"FOV";
 
-SafetyHookInline g_hook;
+SafetyHookInline g_hook, g_nearHook;
+std::atomic<float> g_nearLimit{0.0f};  // 0: the game's near plane
+std::atomic<float> g_lastNear{0.0f};
 constexpr float kMinScale = 0.5f, kMaxScale = 2.5f;
 std::atomic<float> g_scale{1.0f};  // written by the menus and the camera editor, read by the hook
 void** g_attachObjClass = nullptr;  // address of the global holding the class meta pointer
@@ -95,6 +100,14 @@ float __fastcall GetFovDetour(void* world) {
     g_calls.fetch_add(1, std::memory_order_relaxed);
     return out;
 }
+float __fastcall GetNearDetour(void* world) {
+    float n = g_nearHook.call<float>(world);
+    float limit = g_nearLimit.load(std::memory_order_relaxed);
+    if (limit > 0.0f && n > limit) n = limit;
+    g_lastNear.store(n, std::memory_order_relaxed);
+    return n;
+}
+
 void LoadSettings() {
     g_scale.store(std::clamp(config::GetFloat(kSection, L"Scale", 1.0f), kMinScale, kMaxScale));
 }
@@ -107,6 +120,12 @@ float Scale() { return g_scale.load(std::memory_order_relaxed); }
 void SetScaleLive(float scale) { g_scale.store(std::clamp(scale, kMinScale, kMaxScale), std::memory_order_relaxed); }
 
 bool IsCinematicCamera(uintptr_t world) { return world && IsCinematicImpl(world); }
+
+void SetNearLimit(float limit) { g_nearLimit.store(limit > 0.0f ? limit : 0.0f, std::memory_order_relaxed); }
+
+float RenderedNear() { return g_lastNear.load(std::memory_order_relaxed); }
+
+bool NearHooked() { return static_cast<bool>(g_nearHook); }
 
 float RenderedFov() { return g_lastRendered.load(std::memory_order_relaxed); }
 
@@ -127,6 +146,13 @@ void Install() {
     if (uintptr_t r = memory::Resolve(patches::kAnimCamClassRef)) g_animClass = RipGlobal(r);
     if (!g_attachObjClass || !g_animClass)
         logger::Write("FOV: cinematic camera classes not found, cutscenes will be scaled too");
+
+    if (uintptr_t n = memory::Resolve(patches::kWorldGetNear)) {  // after the class refs above (they are inside it)
+        g_nearHook = safetyhook::create_inline(reinterpret_cast<void*>(n), reinterpret_cast<void*>(&GetNearDetour));
+        if (!g_nearHook) logger::Info("FOV: failed to hook the near plane at {:#x}", n);
+    } else {
+        logger::Write("FOV: near plane getter not found, photo mode close-ups keep the game's near plane");
+    }
 
     g_hook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&GetFovDetour));
     if (!g_hook) {
