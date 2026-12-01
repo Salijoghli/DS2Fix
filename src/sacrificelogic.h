@@ -122,4 +122,23 @@ inline std::string NoteText(bool enabled, bool hasAbility, bool transferable, bo
 
 inline std::string CarriedText(const std::string& ability) { return ability + " carried over to your possessed weapon!"; }
 
+// Possessed weapon level count through drop and pickup (vanilla exploit). The weapon's PossessedItemComponent keeps
+// the level (+0x1C, from the item level up to the cap) and the cap (+0x20, item level + kPossessedLevels; a level-up
+// past the cap is refused). EquippableItem::onPickup sets both again from the item level, so a dropped and picked up
+// weapon starts over at 0 of kPossessedLevels levels while keeping the stats it gained. Given the component before
+// and after the pickup, the level it should have: the levels it had gained (level - (cap - kPossessedLevels), 0 to
+// kPossessedLevels) on top of the level the pickup set, never past the new cap and never below what the game set.
+constexpr int kPossessedLevels = 5;  // `add eax, 5` in onPickup (patches::kPossessedPickup)
+
+inline int GainedLevels(int level, int cap) {
+    int g = level - (cap - kPossessedLevels);
+    return g < 0 ? 0 : g > kPossessedLevels ? kPossessedLevels : g;
+}
+
+inline int PickupLevel(int oldLevel, int oldCap, int newLevel, int newCap) {
+    int want = newLevel + GainedLevels(oldLevel, oldCap);
+    if (want > newCap) want = newCap;
+    return want < newLevel ? newLevel : want;
+}
+
 }  // namespace sacrificelogic
