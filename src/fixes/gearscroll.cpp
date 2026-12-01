@@ -695,7 +695,7 @@ void Install() {
         return;
     }
     framelimiter::AddTickListener(OnTick);
-    input::SetPadFilter(OnPad);
+    input::AddPadFilter(OnPad);
     input::AddMouseFilter(OnMouse);
     logger::Info("GearScroll: installed (mouse wheel switches gear)");
 }

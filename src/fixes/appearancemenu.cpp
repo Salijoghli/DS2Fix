@@ -36,7 +36,8 @@
 // Accept (pad A, Enter, Space) or a double click on a tile applies it at once, saved like the popup rows; there is no
 // popup and no preview step. The catalog ends when the inventory closes (or with "Show my items").
 // Ways in: the popup row "All looks"; the "Appearance..." button (Mod Settings / F2 menu, Interface tab, Appearance
-// section, OpenCatalog): it closes the menus (Esc taps while the game is paused, as the camera editor does), opens the
+// section, OpenCatalog): it closes the menus (Esc presses held 0.1 s while the game is paused, each once the menu before
+// reacted, esctap.h, as the camera editor does; a request while one is under way is ignored), opens the
 // game's tabbed menu (map / inventory / skills / ...) with its key and switches it to the Inventory page, where the
 // catalog shows at once. The key is the player's binding of the Chronicle Menu command (GAMEPLAY_CHRONICLEMENU, O by
 // default): that one opens the tabbed menu, on the page it was last on. The Character Menu command
@@ -89,6 +90,7 @@
 #include "appearanceicons_list.h"
 #include "appearancelist.h"
 #include "config.h"
+#include "esctap.h"
 #include "fixes/appearance.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -99,6 +101,7 @@
 #include "input.h"
 #include "log.h"
 #include "menu/menu.h"
+#include "menu/modpage.h"
 #include "navprompts.h"
 #include "settings.h"
 #include "timing.h"
@@ -143,8 +146,10 @@ char g_lastRequest[32] = {};                // the item type of the movie's last
 enum class Open { Idle, Closing, KeyDown, WaitMenu };
 std::atomic<bool> g_openRequest{false};
 Open g_open = Open::Idle;
-double g_openT0 = 0, g_lastEsc = 0, g_keyAt = 0;
-int g_escCount = 0, g_keyVk = 0;
+double g_openT0 = 0, g_keyAt = 0;
+int g_keyVk = 0;
+esctap::Closer g_esc;  // closing the menus
+unsigned g_lastSig = 0;
 bool g_openedInventory = false;  // the last "Appearance..." reached the Inventory page by itself
 // The tabbed menu's tab row (SH_CategoryHeader movie), seen drawn while opening (game thread).
 void* g_headerRoot = nullptr;
@@ -809,8 +814,16 @@ int MenuKey() {
 
 bool TabbedMenuWindow(const char* name) { return name && _strnicmp(name, "ui_inventory/", 13) == 0; }
 
+// What the closing can see of the menus: the Mod Settings page, paused, gameplay.
+unsigned MenuSig() {
+    return (menu::modpage::Shown() ? 1u : 0u) | (framelimiter::Paused() ? 2u : 0u) | (gamestate::InGameplay() ? 4u : 0u);
+}
+
 void RunOpening(double now) {
-    if (g_openRequest.exchange(false)) {
+    bool request = g_openRequest.exchange(false);
+    if (request && g_open != Open::Idle) {
+        logger::Info("AppearanceMenu: Appearance...: chosen again while opening, ignored");
+    } else if (request) {
         g_armed = true;
         g_openedInventory = false;
         if (itemhelp::InventoryOpen()) {
@@ -820,8 +833,8 @@ void RunOpening(double now) {
         } else {
             g_open = Open::Closing;
             g_openT0 = now;
-            g_lastEsc = now - 0.7;  // first tap 0.3 s after the request
-            g_escCount = 0;
+            g_esc.Reset(now, 0.3);  // first press 0.3 s after the request
+            g_lastSig = MenuSig();
             g_gameplay.Reset();
             logger::Info("AppearanceMenu: Appearance...: opening the inventory ({})",
                          gamestate::InGameplay() ? "in gameplay" : "closing the menus first");
@@ -832,18 +845,22 @@ void RunOpening(double now) {
             return;
         case Open::Closing: {
             if (itemhelp::InventoryOpen()) {
+                g_esc.Release();
                 g_open = Open::Idle;
                 return;
             }
             if (now - g_openT0 > 15) {
+                g_esc.Release();
                 g_open = Open::Idle;
                 logger::Info("AppearanceMenu: Appearance...: did not get back to gameplay within 15 s ({} Esc taps); "
                              "the catalog shows at the next inventory visit",
-                             g_escCount);
+                             g_esc.count);
                 return;
             }
             bool gameplay = gamestate::InGameplay();
-            if (g_gameplay.Update(gameplay, now, 3, 0.3)) {
+            if (!g_esc.held && g_gameplay.Update(gameplay, now, 3, 0.3)) {
+                logger::Info("AppearanceMenu: Appearance...: back in gameplay after {:.1f} s ({} Esc press(es))",
+                             now - g_openT0, g_esc.count);
                 g_keyVk = MenuKey();
                 if (!g_keyVk || !input::IsGameActive()) {
                     g_open = Open::Idle;
@@ -861,12 +878,21 @@ void RunOpening(double now) {
                 return;
             }
             bool paused = !gameplay && framelimiter::Paused() && !framelimiter::Loading() && !menu::IsOpen();
-            if (paused && g_escCount < 5 && now - g_lastEsc >= 1.0 && input::IsGameActive() && !input::Blocked()) {
-                SendKey(VK_ESCAPE, false);
-                SendKey(VK_ESCAPE, true);
-                g_lastEsc = now;
-                ++g_escCount;
-                logger::Info("AppearanceMenu: Appearance...: Esc tap {} to close the menus", g_escCount);
+            unsigned sig = MenuSig();
+            if (sig != g_lastSig) {
+                g_lastSig = sig;
+                logger::Info("AppearanceMenu: Appearance...: now Mod Settings page {}, paused {}, gameplay {} ({:.1f} s)",
+                             sig & 1, (sig >> 1) & 1, (sig >> 2) & 1, now - g_openT0);
+            }
+            switch (g_esc.Update(now, sig, paused && input::IsGameActive() && !input::Blocked(), 5)) {
+                case esctap::Closer::Step::Pressed:
+                    logger::Info("AppearanceMenu: Appearance...: Esc {} down to close the menus", g_esc.count);
+                    break;
+                case esctap::Closer::Step::Released:
+                    logger::Info("AppearanceMenu: Appearance...: Esc {} up", g_esc.count);
+                    break;
+                default:
+                    break;
             }
             return;
         }

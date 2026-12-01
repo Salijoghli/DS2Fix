@@ -7,9 +7,12 @@
   Uses the pause menu test mode of src/menu/native.cpp: the flag file DS2Fix_pausetest must exist when the game starts
   (DS2Fix.log then has "Native menu TEST MODE"). With the content "modsettings" the pause menu opens with Mod Settings
   highlighted, the title menu's Mod Settings row is highlighted once, and the page itself (src/menu/modpage.cpp)
-  shows each of its tabs in turn ("ModMenuTest: tab k/N ..." lines, 3 s apart) and then focuses the Crash log row
-  (General tab; the setting is only read at startup, so toggling it changes nothing in the session) and logs
-  "ModMenuTest: READY to toggle".
+  shows each of its tabs in turn ("ModMenuTest: tab k/N ..." lines, 3 s apart: rows on screen, columns, whether it
+  scrolls, the help box, and "layout ok" when every shown row is where the layout put it, inside the list area and the
+  visible stage), checks that every setting has a row ("ModMenuTest: N of N settings have a row", plus where the HUD
+  layout preset row is) and then focuses the Crash log row (General tab; the setting is only read at startup, so
+  toggling it changes nothing in the session) and logs "ModMenuTest: READY to toggle" with the rows the arrow keys
+  lead to from there.
 
   Pause section (needs the game in gameplay):
     1. Escape: the pause menu shows Mod Settings (screenshot modmenu_<Label>_pause).
@@ -19,7 +22,10 @@
        [CrashLog] Enabled must have changed (screenshot modmenu_<Label>_toggled); Space again: it must be back, and
        DS2Fix.ini must hold the old value again and be byte-for-byte what it was before (SHA-256; DS2Fix keeps the
        file's "Key = value" formatting).
-    5. Escape: "Mod Settings: page closed". The page goes back to the pause menu (seen in game, session 4), so the
+    5. Keys: Down then Up must move the focus to the next row and back to Crash log, and Right (or Left) to the row
+       of the next (previous) column and back (DS2Fix moves the focus itself; in test mode each move logs
+       "Mod Settings: <key> from '<row>' (column a) to '<row>' (column b)").
+    6. Escape: "Mod Settings: page closed". The page goes back to the pause menu (seen in game, session 4), so the
        script waits for the pause menu to come back and presses Escape once more to resume the game; the section ends
        in gameplay, as it started.
   Title section (-Title, or a full run): needs the game at the title screen / title menu. Space is tapped until the
@@ -121,12 +127,18 @@ function Watch-Tour([string]$prefix, [switch]$AllShots) {
     if (-not $m) { return $null }
     $count = [int]$m.Groups[1].Value
     for ($k = 1; $k -le $count; $k++) {
-        $t = Wait-Line "ModMenuTest: tab $k/$count '([^']+)' shown: (\d+) rows, (\d+) on screen, (\d+) focusable, current tab (\d+)" 10
+        $t = Wait-Line "ModMenuTest: tab $k/$count '([^']+)' shown: (\d+) rows, (\d+) on screen, (\d+) focusable, current tab (\d+), (\d+) column\(s\), scrolls (yes|no), help box (yes|no), layout ([^\r\n]*)" 10
         if (-not $t) { Check "$prefix tab $k shown" $false 'no line within 10 s'; continue }
         Check "$prefix tab $k '$($t.Groups[1].Value)'" (([int]$t.Groups[2].Value -gt 0) -and ([int]$t.Groups[3].Value -gt 0) -and ([int]$t.Groups[5].Value -eq $k)) $t.Value
+        Check "$prefix tab $k layout" ($t.Groups[9].Value -eq 'ok') $t.Groups[9].Value
+        # A tab that doesn't scroll shows all its rows.
+        if ($t.Groups[7].Value -eq 'no') { Check "$prefix tab $k all rows on screen" ($t.Groups[2].Value -eq $t.Groups[3].Value) "$($t.Groups[3].Value) of $($t.Groups[2].Value)" }
         if ($AllShots -or $k -eq 1) { Start-Sleep -Milliseconds 1200; Shot "${prefix}_tab$k" }
     }
-    $r = Wait-Line "ModMenuTest: READY to toggle 'Crash log' \(tab (\d+) '[^']+', focused (\w+), DS2Fix.ini \[CrashLog\] Enabled = ([^)]*)\)" 10
+    $all = Wait-Line 'ModMenuTest: (\d+) of (\d+) settings have a row([^\r\n]*)' 10
+    Check "$prefix every setting has a row" ([bool]$all -and $all.Groups[1].Value -eq $all.Groups[2].Value) $(if ($all) { $all.Value } else { 'no line within 10 s' })
+    Note (First-Line "ModMenuTest: 'HUD layout preset' row")
+    $r = Wait-Line "ModMenuTest: READY to toggle 'Crash log' \(tab (\d+) '[^']+', focused (\w+), DS2Fix.ini \[CrashLog\] Enabled = ([^)]*)\) column (\d+) of (\d+), keys: left (none|'[^']*'), right (none|'[^']*'), up (none|'[^']*'), down (none|'[^']*')" 10
     Check "$prefix toggle row ready" ([bool]$r -and $r.Groups[2].Value -eq 'yes') $(if ($r) { $r.Value } else { 'no READY line within 10 s' })
     return $r
 }
@@ -166,6 +178,7 @@ function Invoke-PauseSection {
         $after = Get-CrashLogIni
         Check 'checkbox toggled back (value)' ([bool]$c2 -and $after -eq $before) $(if ($c2) { "$($c2.Value); ini now $after" } else { "no log line; ini $after" })
         Check 'DS2Fix.ini restored byte for byte' ((Get-Hash $ini) -eq $iniHash)
+        Test-Keys $r
     }
     Invoke-Play 'key:Escape'
     Check 'page closed with Escape' ([bool](Wait-Line 'Mod Settings: page closed' 6))
@@ -176,6 +189,41 @@ function Invoke-PauseSection {
     Shot 'after'
     if ($back) { Invoke-Play 'key:Escape;wait:2' }
     Test-PauseAgain 'after the Mod Settings round trip'
+}
+
+# The arrow keys on the page (focus on Crash log; $r: the READY line with the keys' targets). Down / Up are exact
+# opposites (reading order); Right / Left go to the nearest row of the column beside, and back.
+function Test-Keys($r) {
+    Note "keys from Crash log (column $($r.Groups[4].Value) of $($r.Groups[5].Value)): left $($r.Groups[6].Value), right $($r.Groups[7].Value), up $($r.Groups[8].Value), down $($r.Groups[9].Value)"
+    $pairs = @(@('Down', 'Up', 9), @('Up', 'Down', 8))
+    if ($r.Groups[7].Value -ne 'none') { $pairs += , @('Right', 'Left', 7) } else { $pairs += , @('Left', 'Right', 6) }
+    $done = $false
+    foreach ($p in $pairs) {
+        $go, $back, $g = $p
+        $to = $r.Groups[$g].Value
+        if ($done -or $to -eq 'none') { continue }
+        if ($go -eq 'Up' -and $r.Groups[9].Value -ne 'none') { continue }  # Down / Up already checked
+        Set-Mark
+        Invoke-Play "key:$go;wait:0.5"
+        $m1 = Wait-Line "Mod Settings: $go from 'Crash log' \(column (\d+)\) to $([regex]::Escape($to)) \(column (\d+)\)(, NOT focused)?" 4
+        Check "key $go moves the focus to $to" ([bool]$m1 -and -not $m1.Groups[3].Value) $(if ($m1) { $m1.Value } else { 'no move line within 4 s' })
+        if (-not $m1) { $done = $true; continue }
+        if ($go -eq 'Right' -or $go -eq 'Left') {
+            Check "key $go goes to another column" ($m1.Groups[1].Value -ne $m1.Groups[2].Value) $m1.Value
+            Start-Sleep -Milliseconds 800
+            Shot "key$go"
+        }
+        Set-Mark
+        Invoke-Play "key:$back;wait:0.5"
+        $m2 = Wait-Line "Mod Settings: $back from $([regex]::Escape($to)) \(column \d+\) to '([^']*)' \(column \d+\)" 4
+        $ok = [bool]$m2 -and $m2.Groups[1].Value -eq 'Crash log'
+        if ($go -eq 'Down' -or $go -eq 'Up') {
+            Check "key $back moves the focus back to Crash log" $ok $(if ($m2) { $m2.Value } else { 'no move line within 4 s' })
+        } else {
+            Check "key $back moves the focus back" ([bool]$m2) $(if ($m2) { $m2.Value } else { 'no move line within 4 s' })
+        }
+        if (-not $ok) { $done = $true }
+    }
 }
 
 # After a round trip through an Options screen: once in gameplay, Escape must open the pause menu again (session 5: it

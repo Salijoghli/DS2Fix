@@ -11,4 +11,6 @@ void Request(const char* from);
 // Test mode (pause menu test flag "modsettings", src/menu/native.cpp): the page tours its tabs and gets a row ready
 // for the test script to toggle (tools/modmenutest.ps1).
 void SetTest(bool on);
+// The Mod Settings page is up (built, not closed yet). Any thread (the camera editor watches it close).
+bool Shown();
 }  // namespace menu::modpage
