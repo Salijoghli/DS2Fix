@@ -10,6 +10,11 @@
 
 #include "diaglogic.h"
 
+// The logger's statics are built before and destroyed after every other file's (the library init segment), so
+// static destructors elsewhere can still log and ExitMarker below writes the last line of a clean exit.
+#pragma warning(disable : 4073)
+#pragma init_seg(lib)
+
 namespace logger {
 static FILE* g_file = nullptr;
 static std::wstring g_path;
@@ -109,4 +114,13 @@ std::vector<std::string> SummaryLines() {
         v.push_back(std::format("  (only the first {} of each are listed)", kFirst));
     return v;
 }
+// Defined last, so destroyed first of this file's statics but after every other file's: DS2Fix's static teardown
+// at exit (hooks put back, threads, buffers) is over without a crash. tools/exitcheck.ps1 and the smoke test check
+// for it after "the game is closing".
+static struct ExitMarker {
+    ~ExitMarker() {
+        Plain("DS2Fix: closed cleanly");
+        Commit();
+    }
+} g_exitMarker;
 }  // namespace logger

@@ -99,9 +99,14 @@ if ($ready) {
 }
 
 # Close: ask nicely, then force.
+$killed = $false
 if ($proc -and -not $proc.HasExited) {
     [void]$proc.CloseMainWindow()
-    if (-not $proc.WaitForExit(10000)) { Stop-Process -Id $proc.Id -Force; Write-Host 'Game did not close in 10 s; killed.' }
+    if (-not $proc.WaitForExit(10000)) {
+        Stop-Process -Id $proc.Id -Force
+        $killed = $true
+        Write-Host 'Game did not close in 10 s; killed.'
+    }
 }
 
 $text = Read-Log
@@ -123,6 +128,12 @@ foreach ($r in $required) { if ($text -notmatch $r) { $failures += "missing: $r"
 foreach ($f in $forbidden) {
     $hit = $lines | Where-Object { $_ -cmatch $f } | Select-Object -First 1
     if ($hit) { $failures += "problem: $hit" }
+}
+# The exit: "the game is closing", DS2Fix's teardown finished ("closed cleanly"), no crash on the way out.
+if ($killed) { $failures += 'exit: the game did not close in 10 s (killed)' }
+else {
+    & (Join-Path $PSScriptRoot 'exitcheck.ps1') -Log $log
+    if ($LASTEXITCODE -ne 0) { $failures += 'exit: not clean (tools\exitcheck.ps1 for the lines)' }
 }
 
 if ($failures.Count) {

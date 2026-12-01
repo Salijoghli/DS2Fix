@@ -99,6 +99,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Aim higher**: aiming (Redemption, pickup guns, Deathgrip, Voidwalker) looks up to 80 degrees instead of the
   game's 35; past the game's own limit the camera stays put and only the view turns, so it never dips into the ground
   or into Death, and shots go where the reticle points (testing: F2 → Dev → Testing → **Aim higher**).
+- **Closing the game after dev mode**: the game no longer crashes on the way out (with a crash report) after the
+  dev toolkit's save guard was on.
 - **Intro logo skip without a flicker**: no frame of the studio logo videos reaches the screen any more (the first
   one could play for a moment, and each logo drew its first frame), and the screen stays black until the loading
   screen instead of flashing between the skipped logos.
