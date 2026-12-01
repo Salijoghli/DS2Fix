@@ -10,6 +10,16 @@
 // [IntroVideos] Skip = 1 finishes each logo on its first frame check (at most one frame may show); 0 leaves
 // them alone. Only the logo files are affected; story cutscenes are untouched.
 //
+// Stuck videos (#64, always on): cutscenes are Bink videos with their sound in the file (BinkSetSoundTrack picks the
+// music / effects tracks and the language's voice track before BinkOpen; Bink plays them through its own DirectSound
+// output, BinkSetSoundSystem at 0x1400A3881) and Bink times the picture by that sound: the player (0x140743700 area)
+// asks BinkWait each frame and only decodes the next frame when it says the frame is due. Players report a green
+// screen with the subtitles running (the frame textures never get a picture: zero YUV is green) at unusual Windows
+// output formats (384 kHz, some 32-bit ones), fixed by choosing 48 kHz / 24-bit: the sound output doesn't run, so no
+// frame ever comes due. DS2Fix wraps BinkWait (import hook): when a video has said "wait" for 2.5 s in a row while
+// not paused (BinkPause, import hook), its sound is turned off (BinkSetSoundOnOff(bink, 0)); Bink then times it by
+// the clock and the picture plays, without the video's own sound. Logged. A video that plays is never touched.
+//
 // Story recap ("story so far" painting + narration when a save loads) is the engine's storyboard load screen,
 // not a video: the StoryboardMenu Scaleform screen (package ui_core/storyboardloading; natives displayStoryboard
 // 0x14020E40C, onStoryboardComplete 0x14020E7D4). The load state's update (0x14015CC9C) decides to show it once
@@ -32,6 +42,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "timing.h"
 
 namespace fixes::introvideos {
 namespace {
@@ -39,12 +50,30 @@ constexpr const wchar_t* kSection = L"IntroVideos";
 constexpr const char* kLogoFiles[] = {"Vigil_Logo", "Gunfire_Logo", "NG_Logo"};
 
 using BinkOpen_t = void*(__stdcall*)(const char*, unsigned);
+using BinkHandleInt_t = int(__stdcall*)(void*, int);
+using BinkWait_t = int(__stdcall*)(void*);
 BinkOpen_t g_BinkOpen;
+BinkHandleInt_t g_BinkPause, g_BinkSetSoundOnOff;
+BinkWait_t g_BinkWait;
+bool g_skipLogos = true;
+constexpr double kStuckSeconds = 2.5;
 SafetyHookMid g_endHook;
 uintptr_t g_skipTo = 0;  // finish call in the end check
 
 // Handles of logo videos currently open (only ever a few).
 std::atomic<void*> g_logoHandles[4];
+
+// Stuck-video watch. BinkOpen and BinkWait run on the game's video player thread; one video plays at a time.
+std::atomic<unsigned> g_opens{0};      // BinkOpen calls: a new video restarts the watch even at the same address
+std::atomic<void*> g_paused{nullptr};  // handle the game paused (BinkPause), until it resumes
+char g_lastName[96] = {};
+struct Watch {
+    void* bink = nullptr;
+    unsigned open = 0;
+    double lastDue = 0;  // BinkWait last said a frame is due (or the video was paused / just opened)
+    double lastCall = 0;  // a gap in the calls (game paused, alt-tab) restarts the count
+    bool soundOff = false, reported = false;
+} g_watch;
 
 SafetyHookMid g_recapHook;
 uintptr_t g_recapSkipTo = 0;  // no-storyboard branch of the load-state update
@@ -87,7 +116,9 @@ bool IsLogoHandle(void* h) {
 }
 
 void* __stdcall HookBinkOpen(const char* name, unsigned flags) {
-    if (IsLogo(name)) {
+    if (name) strncpy_s(g_lastName, BaseName(name), _TRUNCATE);
+    g_opens.fetch_add(1);
+    if (g_skipLogos && IsLogo(name)) {
         void* h = g_BinkOpen(name, flags);
         if (h) {
             for (auto& s : g_logoHandles) {
@@ -99,6 +130,47 @@ void* __stdcall HookBinkOpen(const char* name, unsigned flags) {
         return h;
     }
     return g_BinkOpen(name, flags);
+}
+
+int __stdcall HookBinkPause(void* bink, int pause) {
+    if (pause) {
+        g_paused = bink;
+    } else {
+        void* expected = bink;
+        g_paused.compare_exchange_strong(expected, nullptr);
+    }
+    return g_BinkPause(bink, pause);
+}
+
+// Bink: FrameNum at +0xC (1-based, the frame shown).
+unsigned FrameNum(void* bink) { return *reinterpret_cast<unsigned*>(static_cast<char*>(bink) + 0xC); }
+
+int __stdcall HookBinkWait(void* bink) {
+    int wait = g_BinkWait(bink);
+    if (!bink) return wait;
+    double now = timing::Seconds();
+    Watch& w = g_watch;
+    unsigned open = g_opens.load();
+    if (w.bink != bink || w.open != open) w = Watch{bink, open, now, now};
+    if (now - w.lastCall > 0.5) w.lastDue = now;
+    w.lastCall = now;
+    if (!wait || g_paused.load() == bink) {
+        if (!wait && w.soundOff && !w.reported) {
+            w.reported = true;
+            logger::Info("IntroVideos: {} plays now (frame {}), without its sound", g_lastName, FrameNum(bink));
+        }
+        w.lastDue = now;
+        return wait;
+    }
+    if (w.soundOff || now - w.lastDue < kStuckSeconds) return wait;
+    w.soundOff = true;
+    w.lastDue = now;
+    if (g_BinkSetSoundOnOff) g_BinkSetSoundOnOff(bink, 0);
+    logger::Info("IntroVideos: {} stuck at frame {} for {:.1f} s, its sound output isn't running (unusual Windows output "
+                 "format?): {}",
+                 g_lastName, FrameNum(bink), kStuckSeconds,
+                 g_BinkSetSoundOnOff ? "sound turned off for this video so the picture plays" : "BinkSetSoundOnOff not found");
+    return wait;
 }
 
 void OnEndCheck(safetyhook::Context& ctx) {
@@ -131,23 +203,31 @@ void InstallRecap() {
 }  // namespace
 
 void InstallEarly() {
-    if (!config::GetBool(kSection, L"Skip", true)) {
-        logger::Write("IntroVideos: installed (skip off, videos play)");
-        return;
-    }
+    g_skipLogos = config::GetBool(kSection, L"Skip", true);
     g_BinkOpen = reinterpret_cast<BinkOpen_t>(iat::Hook("binkw64.dll", "BinkOpen", reinterpret_cast<void*>(&HookBinkOpen)));
     if (!g_BinkOpen) {
         logger::Write("IntroVideos: import binkw64.dll!BinkOpen not found, NOT applied");
         return;
     }
-    logger::Write("IntroVideos: installed (skipping logo videos)");
+    // Stuck-video watch: BinkSetSoundOnOff isn't imported by the game; binkw64.dll is loaded (an import of the exe).
+    if (HMODULE bink = GetModuleHandleW(L"binkw64.dll"))
+        g_BinkSetSoundOnOff = reinterpret_cast<BinkHandleInt_t>(GetProcAddress(bink, "BinkSetSoundOnOff"));
+    if (g_BinkSetSoundOnOff) {
+        g_BinkPause = reinterpret_cast<BinkHandleInt_t>(
+            iat::Hook("binkw64.dll", "BinkPause", reinterpret_cast<void*>(&HookBinkPause)));
+        if (g_BinkPause)
+            g_BinkWait = reinterpret_cast<BinkWait_t>(
+                iat::Hook("binkw64.dll", "BinkWait", reinterpret_cast<void*>(&HookBinkWait)));
+    }
+    logger::Info("IntroVideos: installed ({}; stuck-video watch {})",
+                 g_skipLogos ? "skipping logo videos" : "skip off, logo videos play", g_BinkWait ? "on" : "NOT available");
 }
 
 void Reload() { LoadSettings(); }
 
 void InstallHooks() {
     InstallRecap();
-    if (!g_BinkOpen) return;
+    if (!g_BinkOpen || !g_skipLogos) return;
     uintptr_t at = memory::Resolve(patches::kVideoEndCheck);
     if (!at) {
         logger::Write("IntroVideos: NOT applied");
