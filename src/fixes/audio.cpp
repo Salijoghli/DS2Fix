@@ -23,9 +23,19 @@
 //   - Diagnostics: refused events (by name, the first time each), voices the limiter stopped, the voice count peak
 //     against the limit, Wwise pool use (a warning near full), and every pause / resume of the game's four sound
 //     categories (whatever did it). A summary line every 5 minutes when anything happened.
+//   - Output (always on, #63): while Wwise starts (patches::kAkEngineStartTimer, before its output exists) DS2Fix reads
+//     the default playback device from Windows (name, format, "Configure speakers" setup, headphones or not) and logs
+//     it. Wwise mixes for the device's channel count (7.1 from 7 channels, 5.1 from 4); when the device is left at
+//     5.1 / 7.1 but Windows says only two speakers or ears are there (physical speakers, headphones / headset), Wwise
+//     is set to stereo, so the centre channel (most dialogue) and the surround sounds are mixed into left / right
+//     instead of going to speakers that aren't there (audiologic::ForceStereo). A device at another rate than Wwise's
+//     48 kHz gets two more output buffers (audiologic::RefillsFor) against crackling.
 #include "fixes/audio.h"
 
 #include <windows.h>
+#include <intrin.h>
+#include <mmdeviceapi.h>
+#include <mmreg.h>
 #include <atomic>
 #include <cstring>
 #include <string>
@@ -36,6 +46,7 @@
 #include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
+#include "iat.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -265,6 +276,157 @@ void LoadSettings() {
     g_voiceWant = want;
 }
 
+// ---- output setup (#63), on the game's thread inside AK::SoundEngine::Init
+
+using Qpf_t = BOOL(WINAPI*)(LARGE_INTEGER*);
+Qpf_t g_qpf = nullptr;
+uintptr_t g_engineStartRet = 0;
+uint32_t* g_mainChannelConfig = nullptr;  // AkInitSettings global: settingsMainOutput.channelConfig
+uint16_t* g_refills = nullptr;            // AkPlatformInitSettings global: uNumRefillsInVoice
+std::atomic<bool> g_outputDone{false};
+
+// Windows property keys (mmdeviceapi.h / functiondiscoverykeys), spelt out so no GUID library is needed.
+constexpr PROPERTYKEY kFormFactorKey{{0x1da5d803, 0xd492, 0x4edd, {0x8c, 0x23, 0xe0, 0xc0, 0xff, 0xee, 0x7f, 0x0e}}, 0};
+constexpr PROPERTYKEY kPhysicalSpeakersKey{{0x1da5d803, 0xd492, 0x4edd, {0x8c, 0x23, 0xe0, 0xc0, 0xff, 0xee, 0x7f, 0x0e}},
+                                           3};
+constexpr PROPERTYKEY kDeviceFormatKey{{0xf19f064d, 0x082c, 0x4e27, {0xbc, 0x73, 0x68, 0x82, 0xa1, 0xbb, 0x8e, 0x4c}}, 0};
+constexpr PROPERTYKEY kFriendlyNameKey{{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
+
+struct DeviceInfo {
+    audiologic::Endpoint e;
+    uint32_t bits = 0, mask = 0;
+    char name[128] = {};
+    bool found = false;
+};
+
+void QueryDevice(DeviceInfo& d) {
+    // The thread may already be in COM (another apartment: RPC_E_CHANGED_MODE, still usable).
+    HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    IMMDeviceEnumerator* en = nullptr;
+    IMMDevice* dev = nullptr;
+    IPropertyStore* props = nullptr;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator),
+                                   reinterpret_cast<void**>(&en))) &&
+        SUCCEEDED(en->GetDefaultAudioEndpoint(eRender, eConsole, &dev)) &&
+        SUCCEEDED(dev->OpenPropertyStore(STGM_READ, &props))) {
+        d.found = true;
+        PROPVARIANT v;
+        PropVariantInit(&v);
+        if (SUCCEEDED(props->GetValue(kFriendlyNameKey, &v)) && v.vt == VT_LPWSTR && v.pwszVal)
+            WideCharToMultiByte(CP_UTF8, 0, v.pwszVal, -1, d.name, sizeof d.name - 1, nullptr, nullptr);
+        PropVariantClear(&v);
+        if (SUCCEEDED(props->GetValue(kFormFactorKey, &v)) && v.vt == VT_UI4) d.e.formFactor = v.ulVal;
+        PropVariantClear(&v);
+        if (SUCCEEDED(props->GetValue(kPhysicalSpeakersKey, &v)) && v.vt == VT_UI4) d.e.physical = v.ulVal;
+        PropVariantClear(&v);
+        if (SUCCEEDED(props->GetValue(kDeviceFormatKey, &v)) && v.vt == VT_BLOB && v.blob.pBlobData &&
+            v.blob.cbSize >= sizeof(WAVEFORMATEX)) {
+            const auto* wf = reinterpret_cast<const WAVEFORMATEX*>(v.blob.pBlobData);
+            d.e.channels = wf->nChannels;
+            d.e.rate = wf->nSamplesPerSec;
+            d.bits = wf->wBitsPerSample;
+            if (wf->wFormatTag == WAVE_FORMAT_EXTENSIBLE && v.blob.cbSize >= sizeof(WAVEFORMATEXTENSIBLE)) {
+                const auto* x = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(wf);
+                d.mask = x->dwChannelMask;
+                if (x->Samples.wValidBitsPerSample) d.bits = x->Samples.wValidBitsPerSample;
+            }
+        }
+        PropVariantClear(&v);
+    }
+    if (props) props->Release();
+    if (dev) dev->Release();
+    if (en) en->Release();
+    if (SUCCEEDED(co)) CoUninitialize();
+}
+
+const char* FormFactorName(uint32_t f) {
+    switch (f) {
+        case 0: return "remote network device";
+        case 1: return "speakers";
+        case 2: return "line out";
+        case 3: return "headphones";
+        case 4: return "microphone";
+        case 5: return "headset";
+        case 6: return "handset";
+        case 7: return "digital pass-through";
+        case 8: return "S/PDIF";
+        case 9: return "HDMI / DisplayPort";
+        default: return "unknown kind";
+    }
+}
+
+void SetUpOutput(const DeviceInfo& d) {
+    if (!d.found) {
+        logger::Write("Audio: no default playback device found in Windows; Wwise output left to the game");
+        return;
+    }
+    uint32_t sp = 0;
+    for (uint32_t m = d.e.physical; m; m &= m - 1) ++sp;
+    logger::Info("Audio: playback device '{}' ({}): {} Hz, {}-bit, {} channels (mask {:#x}); Windows speaker setup {}",
+                 d.name, FormFactorName(d.e.formFactor), d.e.rate, d.bits, d.e.channels, d.mask,
+                 d.e.physical ? std::format("{} speakers (mask {:#x})", sp, d.e.physical) : std::string("not set"));
+    bool ears = d.e.formFactor == audiologic::kFormHeadphones || d.e.formFactor == audiologic::kFormHeadset;
+    if (g_mainChannelConfig && *g_mainChannelConfig == 0 && audiologic::ForceStereo(d.e)) {
+        *g_mainChannelConfig = audiologic::AkChannelConfig(audiologic::kStereoMask);
+        logger::Info("Audio: the device mixes for {} channels but has {}: Wwise set to stereo (centre and surround "
+                     "sounds mixed into left / right)",
+                     d.e.channels, ears ? "two ears" : "two speakers");
+    } else if (d.e.channels > 2) {
+        logger::Info("Audio: Wwise mixes for {} (the device's {} channels). Only two speakers? Set the device to Stereo "
+                     "in Windows (Sound > Configure), or the centre channel (most dialogue) is lost",
+                     d.e.channels >= 7 ? "7.1" : "5.1", d.e.channels);
+    }
+    if (g_refills) {
+        uint16_t was = *g_refills, want = audiologic::RefillsFor(d.e.rate, was);
+        if (want != was) {
+            *g_refills = want;
+            logger::Info("Audio: the device runs at {} Hz, Wwise at {}: output buffers {} -> {} (against crackling)",
+                         d.e.rate, audiologic::kWwiseRate, was, want);
+        }
+    }
+    if (d.e.rate > 96000)
+        logger::Info("Audio: {} Hz is a very high output rate; if cutscenes stay green or sound crackles, 48000 Hz in "
+                     "Windows (Sound > device Properties > Advanced) is the safest",
+                     d.e.rate);
+}
+
+bool QueryDeviceSafe(DeviceInfo& d) {
+    __try {
+        QueryDevice(d);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+BOOL WINAPI HookQpf(LARGE_INTEGER* f) {
+    if (g_engineStartRet && reinterpret_cast<uintptr_t>(_ReturnAddress()) == g_engineStartRet &&
+        !g_outputDone.exchange(true)) {
+        DeviceInfo d;
+        if (QueryDeviceSafe(d))
+            SetUpOutput(d);
+        else
+            logger::Write("Audio: reading the playback device failed; Wwise output left to the game");
+    }
+    return g_qpf ? g_qpf(f) : QueryPerformanceFrequency(f);  // (null only while the import is being swapped)
+}
+
+void InstallOutput() {
+    uintptr_t init = memory::Resolve(patches::kAkInitSettingsCopy);
+    uintptr_t plat = memory::Resolve(patches::kAkPlatformSettingsCopy);
+    g_engineStartRet = memory::Resolve(patches::kAkEngineStartTimer);
+    if (!init || !plat || !g_engineStartRet) {
+        logger::Write("Audio: Wwise output setup NOT applied (init code not found)");
+        return;
+    }
+    g_mainChannelConfig =
+        reinterpret_cast<uint32_t*>(memory::RelTarget(init, 3, 7) + patches::kAkMainOutputChannelConfig);
+    g_refills = reinterpret_cast<uint16_t*>(memory::RelTarget(plat, 3, 7) + patches::kAkPlatformRefills);
+    g_qpf = reinterpret_cast<Qpf_t>(
+        iat::Hook("KERNEL32.dll", "QueryPerformanceFrequency", reinterpret_cast<void*>(&HookQpf)));
+    if (!g_qpf) logger::Write("Audio: Wwise output setup NOT applied (QueryPerformanceFrequency import not found)");
+}
+
 template <class Fn>
 bool Mid(SafetyHookMid& hook, const PatchSpec& spec, Fn fn, uintptr_t* where = nullptr) {
     uintptr_t at = memory::Resolve(spec);
@@ -277,6 +439,7 @@ bool Mid(SafetyHookMid& hook, const PatchSpec& spec, Fn fn, uintptr_t* where = n
 }  // namespace
 
 void InstallEarly() {
+    InstallOutput();
     uintptr_t at = memory::Resolve(patches::kAudioPoolSizes);
     if (!at) {
         logger::Write("Audio: Wwise pool sizes NOT raised (init code not found)");

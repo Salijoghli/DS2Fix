@@ -34,6 +34,8 @@ MaxFps = 120` (or 60) is the workaround.
 | open | 23 |
 | fixed | 9 (The Bloodless, the Drenchfort ball and GnoMAD new on this branch) |
 | partly | 19 |
+| fixed | 8 (The Bloodless and the Drenchfort ball new on this branch) |
+| partly | 20 |
 | open | 25 |
 | vanilla-design | 8 |
 | not reproducible | 15 |
@@ -136,7 +138,7 @@ MaxFps = 120` (or 60) is the workaround.
 | # | Bug | Symptom | Sources | DS2Fix status | Cause hypothesis / notes |
 |---|---|---|---|---|---|
 | 62 | Missing voices, sounds cutting out | No voices in scenes, sparse combat sound, all sound gone after long sessions (Psychameron, Earth, Tri-Stone) | several (about 6); S/496880503071305426, S/154642447922259842, S/2949168687329292211, S/496880503067247199 | partly | DS2Fix gives Wwise more memory and a higher voice limit (`audio.cpp`, in-game check `DS2Fix_soundtest`). The 7.1-speaker cases are #63. |
-| 63 | Speakers switched to 7.1, crackling | The game switches stereo output to 7.1 | several; S/496880503071305426, PCGW-DE | open | Wwise initialised with the device's channel mask; setting Windows to Stereo works. Could be fixed by forcing Wwise's speaker config to stereo when the device has 2 channels. |
+| 63 | Speakers switched to 7.1, crackling | Stereo speakers end up behind a 7.1 setting; no voices, few sounds | several; S/496880503071305426, PCGW-DE | partly | Wwise (XAudio2 sink) mixes 7.1 for a device with 7+ channels and 5.1 from 4, and the game leaves that to the device; on stereo speakers / headphones behind a 5.1 / 7.1 device the centre channel (dialogue) and surrounds are lost. The exe has no code that changes the Windows speaker setting. DS2Fix (`audio.cpp`, at Wwise start) reads the device from Windows and sets Wwise to stereo when it's headphones / a headset or the speaker setup has two speakers; a device not at 48 kHz gets 6 output buffers instead of 4 (crackling). Left: stereo speakers with Windows set to 7.1 for them can't be told from a real 7.1 set; the log line says to set Stereo. |
 | 64 | Green screen with subtitles in cutscenes | At some audio formats | several; S/3274691833024882802 | open | Bink fails to open the audio track at that sample rate / bit depth and the video isn't shown. DS2Fix hooks BinkOpen already (`introvideos.cpp`); retrying without sound would be possible. |
 | 65 | Muffled "underwater" sound after a patch | | one; S/586184554739447687 | not reproducible | |
 | 66 | English voices with Spanish text | | one; S/574932022439551108 | vanilla-design | Steam language / region package. |

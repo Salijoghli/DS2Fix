@@ -52,3 +52,38 @@ TEST_CASE("roll tally counts rolls per event") {
     t.Clear();
     CHECK(t.n == 0);
 }
+
+TEST_CASE("Wwise channel config encoding") {
+    CHECK(AkChannelConfig(0) == 0);
+    CHECK(AkChannelConfig(kStereoMask) == 0x3102);  // what Wwise's XAudio2 sink builds for stereo
+    CHECK(AkChannelConfig(0x60F) == 0x60F106);      // 5.1
+    CHECK(AkChannelConfig(0x63F) == 0x63F108);      // 7.1
+}
+
+TEST_CASE("stereo only where Windows says two speakers or ears") {
+    Endpoint e;
+    e.channels = 8;
+    CHECK_FALSE(ForceStereo(e));  // nothing else known: Wwise follows the device
+    e.physical = 0x63F;
+    CHECK_FALSE(ForceStereo(e));  // a real 7.1 set
+    e.physical = 0x3;
+    CHECK(ForceStereo(e));        // two speakers, device at 7.1
+    e.physical = 0;
+    e.formFactor = kFormHeadphones;
+    CHECK(ForceStereo(e));
+    e.formFactor = kFormHeadset;
+    CHECK(ForceStereo(e));
+    e.formFactor = 1;  // speakers
+    CHECK_FALSE(ForceStereo(e));
+    e.channels = 2;
+    e.formFactor = kFormHeadphones;
+    CHECK_FALSE(ForceStereo(e));  // already stereo
+}
+
+TEST_CASE("more output buffers only when the device converts from 48 kHz") {
+    CHECK(RefillsFor(48000, kWwiseRefills) == kWwiseRefills);
+    CHECK(RefillsFor(0, kWwiseRefills) == kWwiseRefills);
+    CHECK(RefillsFor(44100, kWwiseRefills) == kWwiseRefillsConverted);
+    CHECK(RefillsFor(192000, kWwiseRefills) == kWwiseRefillsConverted);
+    CHECK(RefillsFor(192000, 8) == 8);  // never fewer than the game's
+}
