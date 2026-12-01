@@ -3,10 +3,11 @@
 
 // Collectibles on the world map: Book of the Dead pages, Lost Relics, Stonebites, gnome statues, chests and Boatman
 // coins (table generated from the levels by tools/collectibles.py, collectibles_list.h). On the map of the area they
-// are in they show at their place as round markers like the game's (the item's art on a dark disc in a rim coloured
-// per type), only on the floor shown and in rooms that are revealed;
+// are in they show at their place as the item's art (on a dark halo, or a small dark disc where the art has a square
+// background), only on the floor shown and in rooms that are revealed;
 // a dungeon's are grouped on its overworld map: with the selection on the dungeon (or the pointer over it) a panel
-// under the location name lists them per type, found / total. Found ones are dimmed or hidden ([Collectibles]
+// under the location name lists them per type, found / total (Lost Relics / Stonebites also how many were turned in,
+// from their quest). Found ones are dimmed or hidden ([Collectibles]
 // Collected), read live from the save values the pickups' own scripts set. Legend rows bottom left.
 namespace fixes::collectibles {
 void Install();  // after waypoint and worldmap

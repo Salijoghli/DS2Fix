@@ -21,6 +21,10 @@ void CollectArbiterScrolls();
 // button would give ("" while cheats are off or nothing is known yet). Menu thread.
 const char* LostRelicsStatus();
 const char* StonebitesStatus();
+// Lost Relics (false) / Stonebites (true) from their quest (works with cheats off): pieces the quest counted as found
+// and how many of those were turned in to Ostegoth / Blackroot (found - held). False while the quest isn't started or
+// can't be read. Game thread.
+bool QuestTurnIn(bool stonebites, int& found, int& turnedIn, int& total);
 // The game's player data object ([[game+0x1D0]+0x20]+0x10): gilt, skill points and the save values of the world
 // objects (see collectibles.cpp). Null with no save loaded.
 void* PlayerDataObject();
