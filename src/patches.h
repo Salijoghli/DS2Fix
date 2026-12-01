@@ -607,6 +607,17 @@ inline constexpr PatchSpec kPostClut{"postfx.clut", "8B 47 24 C1 E8 05 48 8B 5D 
 // Post chain: `shr ecx, 0x12` on the renderer flags; bit 0x12 runs the god rays passes.
 inline constexpr PatchSpec kPostGodRays{
     "postfx.godRays", "C1 E9 12 41 84 CE 74 ?? 44 38 BE 68 04 00 00", 0, 0x76BE22, 0};
+// God-ray pass (0x140768538, renderer in rsi): after the sun's screen point is projected (0x1407EB3E0 from the world
+// point at [rbp-0x40] = 0x1407EBC50(camera +0x50, sun angles +0x49C / +0x4A0, 100 units), view-projection at
+// renderer+0x190): `movss xmm1,[rbp-0x5C]`, before pLightPosition is set. pRayParams (renderer+0x484, .w = the
+// shader's final multiplier) was set to the ray material (renderer+0xA48, handle +0xA58) at -0x7B (`call` to the
+// parameter setter 0x1407534BC (material, handle, const float4*), copies). Mid hook: rays faded by the sun's position.
+inline constexpr PatchSpec kPostGodRayLight{
+    "postfx.godRayLight",
+    "4C 8D 86 90 01 00 00 F3 0F 11 74 24 20 0F 28 DF 48 8D 55 C0 48 8D 4D A0 E8 ?? ?? ?? ?? F3 0F 10 4D A4 F3 0F 5E CE",
+    0x1D, 0x7687F4, 0};
+inline constexpr int kGodRayParamsSetCall = -0x7B, kGodRayWorldPoint = -0x40, kRendererViewProj = 0x190,
+                     kRendererRayParams = 0x484, kRendererRayMaterial = 0xA48, kRendererRayParamsHandle = 0xA58;
 // Post chain: `shr eax, 0xB` on the renderer flags; bit 0xB runs the distortion (heat haze) composite.
 inline constexpr PatchSpec kPostDistortion{
     "postfx.distortion", "8B 46 24 C1 E8 0B 41 84 C6 74 ?? 48 8B CE E8", 3, 0x76BF19, 0};
@@ -1422,7 +1433,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
                                  kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
-                                 kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
+                                 kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck,
