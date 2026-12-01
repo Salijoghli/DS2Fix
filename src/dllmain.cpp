@@ -45,6 +45,7 @@
 #include "fixes/displaymode.h"
 #include "fixes/bloodless.h"
 #include "fixes/collectibles.h"
+#include "fixes/climb.h"
 #include "fixes/rolleyball.h"
 #include "fixes/randomizer.h"
 #include "fixes/background.h"
@@ -135,6 +136,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::foundry::Install();
     fixes::arena::Install();
     fixes::rolleyball::Install();
+    fixes::climb::Install();  // before climbtest: the probe listens through its climb update hook
     fixes::bloodless::Install();  // before itemhelp: resolves the item list entry pattern before that is hooked
     fixes::inventory::Install();
     fixes::cutsceneskip::Install();
