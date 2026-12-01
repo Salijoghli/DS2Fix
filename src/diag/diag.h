@@ -7,7 +7,8 @@
 //            the game (overlays, injectors) and a patch summary.
 //   watchdog a thread that notices the game's frame loop not finishing a frame for kHangSeconds while its window is
 //            active (not loading): logs the main thread's stack (exe offsets) and writes DS2Fix_hang_<date>.dmp once.
-//   health   every 60 s: frame rate (average / worst second), frame time spikes, memory, game state, device state.
+//   health   every 60 s: frame rate (average / worst second), frame time spikes, memory, game state, device state;
+//            then a "Perf:" line (frame costs per frame, CPU and GPU, see perf.h).
 //   exit     the run's warning / error count (first few listed) when the game closes.
 //   report   "Export problem report" (F2 / Mod Settings > General > Stability): a zip on the Desktop with summary.txt,
 //            the logs (personal paths removed), the newest crash / hang dumps, DS2Fix.ini and options.dopt.
@@ -51,7 +52,8 @@ void NotePatch(const char* name, bool found, bool moved);  // memory::Resolve
 // Writes the zip; any thread. On success `path` is the zip and `summary` "N files, X KB". Logs
 // "Diagnostics: report exported to <path> (...)".
 bool ExportReport(std::wstring& path, std::string& summary);
-void ExportAction();             // the menu button
+void ExportAction();             // the menu button: exports on a worker thread
+bool ExportBusy();               // an export started by ExportAction is still running
 const char* ExportStatus();      // F2 menu: where it was saved (or why not)
 const char* ExportPageStatus();  // Mod Settings row: short text that fits the row
 std::wstring LastReportPath();   // the last zip written this run ("" if none)

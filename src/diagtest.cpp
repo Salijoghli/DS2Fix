@@ -89,6 +89,7 @@ DWORD WINAPI Run(LPVOID) {
     // ---- export
     logger::Info("DiagTest: export marker line (must be in the zip's DS2Fix.log)");
     diag::ExportAction();
+    Check(WaitFor([] { return !diag::ExportBusy(); }, 60), "export: finished on its worker thread");
     std::wstring path = diag::LastReportPath();
     std::string zip;
     bool have = !path.empty() && ReadShared(path, zip);
