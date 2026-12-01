@@ -6,6 +6,8 @@
 namespace fixes::gun {
 void Install();
 void Reload();  // re-read settings (menu)
+// The pickup gun in Death's hands (the game's input context is the gun one), nullptr if none. Game thread.
+void* HeldGun();
 
 // Earth gun probe only (earthguntest.cpp). Game thread for everything that touches the game.
 namespace test {

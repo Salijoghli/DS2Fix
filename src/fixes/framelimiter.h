@@ -10,8 +10,11 @@ void SetTestGameplayCap(double fps);
 bool Paused();  // game paused (pause menu, radial menu, ...) as of the last frame
 // Camera editor: hold one pause count of DS2Fix's own (the world stops, rendering goes on), taken / given back at the
 // start of the next frame; given back by itself when a loading screen starts. Frozen(): the count is held. Any thread.
+// While the count is held, the game time the shaders animate with (rain on surfaces, water, animated materials) is held
+// too (it runs on in the game's own pause); TimeHeldFrames counts the frames it was held (checks).
 void SetFreeze(bool on);
 bool Frozen();
+uint32_t TimeHeldFrames();
 bool Loading(); // loading screen (level load / fast travel) as of the last frame
 // loadtimes, from its tick listener: a load is under way (any loading screen). Such frames are paced at the
 // loading cap even when the map loader isn't running (Restart from checkpoint, death reloads).

@@ -15,6 +15,7 @@
 #include "scalingtest.h"
 #include "bgtest.h"
 #include "camedtest.h"
+#include "phototest.h"
 #include "combotest.h"
 #include "cheattest.h"
 #include "earthguntest.h"
@@ -175,6 +176,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     cursortest::Install(g_dir);  // mouse cursor check; nothing without the flag file
     restest::Install(g_dir);  // resolution / borderless scaling check; nothing without the flag file
     camedtest::Install(g_dir);  // live camera editor check; nothing without the flag file
+    phototest::Install(g_dir);  // photo mode check; nothing without the flag file
     itemhelptest::Install(g_dir);  // item help text check; nothing without the flag file
     soundtest::Install(g_dir);  // roll sound check; nothing without the flag file
     hudtest::Install(g_dir);    // HUD layout preset check; nothing without the flag file

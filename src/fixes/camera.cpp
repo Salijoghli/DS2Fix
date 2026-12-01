@@ -524,6 +524,48 @@ void NoteProbe(const float* game, const float* m) {
     p.orbit = g_orbitOn.load(std::memory_order_relaxed);
 }
 
+// ---- Photo mode free camera: the rendered gameplay view replaced by DS2Fix's own (render copy only)
+std::mutex g_freeMx;
+std::atomic<bool> g_freeOn{false};
+FreeCam g_free;                            // under g_freeMx
+std::atomic<unsigned> g_freeApplied{0};
+std::atomic<float> g_rendered[6] = {NAN, NAN, NAN, 0.0f, 0.0f, 0.0f};  // position, yaw, pitch (deg) as rendered
+
+void NoteRendered(const float* m) {
+    for (int i = 0; i < 3; ++i) g_rendered[i].store(m[12 + i], std::memory_order_relaxed);
+    float fx = -m[8], fy = -m[9], fz = -m[10];
+    g_rendered[3].store(std::atan2(fy, fx) * 57.29578f, std::memory_order_relaxed);
+    g_rendered[4].store(std::asin(std::clamp(fz, -1.0f, 1.0f)) * 57.29578f, std::memory_order_relaxed);
+}
+
+// Rows right, up, back, position (Z up). The handedness of the game's own matrix is kept.
+void ApplyFree(float* m) {
+    FreeCam c;
+    {
+        std::lock_guard lock(g_freeMx);
+        c = g_free;
+    }
+    const float* r0 = m;
+    const float* u0 = m + 4;
+    const float* b0 = m + 8;
+    float hand = (r0[1] * u0[2] - r0[2] * u0[1]) * b0[0] + (r0[2] * u0[0] - r0[0] * u0[2]) * b0[1] +
+                 (r0[0] * u0[1] - r0[1] * u0[0]) * b0[2];
+    float y = c.yaw * 0.017453293f, p = std::clamp(c.pitch, -89.0f, 89.0f) * 0.017453293f, rl = c.roll * 0.017453293f;
+    float f[3] = {std::cos(p) * std::cos(y), std::cos(p) * std::sin(y), std::sin(p)};
+    float len = std::sqrt(f[0] * f[0] + f[1] * f[1]);
+    float r[3] = {f[1] / len, -f[0] / len, 0.0f};  // forward x world up
+    float u[3] = {r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]};
+    float cr = std::cos(rl), sr = std::sin(rl);
+    for (int i = 0; i < 3; ++i) {
+        float ri = r[i] * cr + u[i] * sr, ui = u[i] * cr - r[i] * sr;
+        m[i] = hand < 0 ? -ri : ri;
+        m[4 + i] = ui;
+        m[8 + i] = -f[i];
+        m[12 + i] = c.pos[i];
+    }
+    g_freeApplied.fetch_add(1, std::memory_order_relaxed);
+}
+
 float* __fastcall MatrixDetour(uintptr_t world, float* out) {
     float* m = g_matrixHook.call<float*>(world, out);
     g_world.store(world, std::memory_order_relaxed);
@@ -541,11 +583,14 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
     }
     if (m && g_testView.load(std::memory_order_relaxed)) TurnView(m);
     const bool editor = g_orbitOn.load(std::memory_order_relaxed) || g_probeOn.load(std::memory_order_relaxed);
+    const bool free = g_freeOn.load(std::memory_order_relaxed);
     float game[16];
     if (m && editor) std::memcpy(game, m, sizeof game);
     ApplyOffset(world, cam, m, rail);
-    if (!m || !editor || !gameplayCam || ScriptedCamera(world)) return m;
+    if (!m || !gameplayCam || ScriptedCamera(world)) return m;
     if (g_orbitOn.load(std::memory_order_relaxed) && !rail) ApplyOrbit(m);
+    if (free) ApplyFree(m);
+    else NoteRendered(m);
     if (g_probeOn.load(std::memory_order_relaxed)) NoteProbe(game, m);
     return m;
 }
@@ -961,6 +1006,28 @@ bool FocusCameraActive() {
 bool GameplayCameraActive() {
     return g_gameplayActive.load(std::memory_order_relaxed) && g_gameplayCam.load(std::memory_order_relaxed) &&
            !ScriptedCameraActive();
+}
+
+void SetFreeCam(bool on, const FreeCam& c) {
+    {
+        std::lock_guard lock(g_freeMx);
+        g_free = c;
+    }
+    g_freeOn.store(on, std::memory_order_relaxed);
+}
+
+unsigned FreeCamApplied() { return g_freeApplied.load(std::memory_order_relaxed); }
+
+bool RenderedCamera(float* pos, float& yawDeg, float& pitchDeg) {
+    for (int i = 0; i < 3; ++i) pos[i] = g_rendered[i].load(std::memory_order_relaxed);
+    yawDeg = g_rendered[3].load(std::memory_order_relaxed);
+    pitchDeg = g_rendered[4].load(std::memory_order_relaxed);
+    return std::isfinite(pos[0]);
+}
+
+bool FocusPoint(float* p) {
+    for (int i = 0; i < 3; ++i) p[i] = g_focus[i].load(std::memory_order_relaxed);
+    return std::isfinite(p[0]);
 }
 
 void SetOrbit(bool on, float yawDeg, float pitchDeg) {

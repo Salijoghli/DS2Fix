@@ -279,6 +279,8 @@ bool __fastcall CommandDownDetour(void* map, int command, int inputContext) {
 }
 }  // namespace
 
+void* HeldGun() { return GunHeld() ? g_stats.weapon : nullptr; }
+
 namespace test {
 void ForceGame(bool on) { g_forceGame = on; }
 void TryForceJump(bool on) { g_tryJump = on; }
