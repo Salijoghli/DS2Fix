@@ -42,6 +42,7 @@
 #include <safetyhook.hpp>
 
 #include "config.h"
+#include "diag/perf.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -78,6 +79,7 @@ std::atomic<float> g_eyeExtraMax{0};
 // direction the camera was pulled back along), rbp+0x70 + 16 * i = the slice's 8 corners in world space (the fit
 // transformed them in place). Moves the camera back only as far as the slice's nearest corner needs.
 void OnCascadeEye(SafetyHookContext& ctx) {
+    diag::perf::CpuScope perfScope(diag::perf::kOurRender);
     if (g_testGameEye.load(std::memory_order_relaxed)) return;
     const auto* dir = reinterpret_cast<const float*>(ctx.rdi + 0x60);
     const float eye[3] = {ctx.xmm3.f32[0], ctx.xmm2.f32[0], ctx.xmm9.f32[0]};
@@ -100,6 +102,7 @@ std::mutex g_fitMutex;
 FitSnapshot g_fitWork{}, g_fitDone{};
 
 void OnSunCascadeFitDone(SafetyHookContext& ctx) {
+    diag::perf::CpuScope perfScope(diag::perf::kOurRender);
     const uintptr_t light = *reinterpret_cast<const uintptr_t*>(ctx.rsi);
     const uintptr_t view = ctx.r14;
     const int index = static_cast<int>(ctx.r15 & 0xFFFFFFFF);

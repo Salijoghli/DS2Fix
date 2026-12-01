@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "config.h"
+#include "diag/perf.h"
 #include "iat.h"
 #include "log.h"
 #include "savebackuplogic.h"
@@ -222,6 +223,7 @@ void Worker() {
 
 // Called by the hooks before the game writes, replaces or deletes `rawPath`. Cheap for any other file.
 void Before(const std::wstring& rawPath, const char* reason) {
+    diag::perf::CpuScope perfScope(diag::perf::kOurSave);
     if (rawPath.empty() || !Enabled()) return;
     int slot = sbl::SlotOf(rawPath);
     if (slot < 0) return;

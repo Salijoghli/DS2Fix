@@ -18,6 +18,7 @@
 #include "d3d9hook.h"
 #include "diag/diag.h"
 #include "diag/internal.h"
+#include "diag/perf.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "log.h"
@@ -424,6 +425,7 @@ DWORD WINAPI Watchdog(LPVOID) {
             if (lastFrame > 0 && !inHang) {
                 if (modulesListed) LogModules(false);
                 HealthLine();
+                perf::PerfLine();
                 logger::Commit();
             }
         }
