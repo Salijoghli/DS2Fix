@@ -46,6 +46,8 @@ add_library(DS2Fix SHARED
     src/memory.cpp
     src/iat.cpp
     src/d3d9hook.cpp
+    src/fixes/renderer.cpp
+    src/dxvktest.cpp
     src/input.cpp
     src/settings.cpp
     src/menu/menu.cpp
@@ -141,7 +143,7 @@ add_library(DS2Fix SHARED
     src/collecttest.cpp
     src/loadtest.cpp
     src/dinput8.def)
-target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm)
+target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm version)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")
 
 # DS2Fix version (git describe), commit and build date for the log header, refreshed at every build.
@@ -154,6 +156,32 @@ add_custom_target(ds2fix_version
     COMMENT "DS2Fix version header")
 add_dependencies(DS2Fix ds2fix_version)
 target_include_directories(DS2Fix PRIVATE ${CMAKE_BINARY_DIR}/generated)
+
+# DXVK (Direct3D 9 on Vulkan) for [Graphics] Renderer = Vulkan: a pinned release's 64-bit d3d9.dll, its licence and
+# DS2Fix's dxvk.conf go to build/DS2Fix/dxvk/ (the release zip ships that folder; install it next to dinput8.dll).
+# Downloaded once at configure time; without network the build still works, only without DXVK.
+option(DS2FIX_FETCH_DXVK "Download DXVK's d3d9.dll for the Vulkan renderer option" ON)
+set(DXVK_VERSION 3.2)
+set(DXVK_SHA256 17449ed21602377971289eb2984750699825ac1bac3bbfa2426b2bba0f355692)
+set(DXVK_LICENSE_SHA256 a5cb1a6ded7d2d7e92d550ba28edd21be2d1d4044662b399887351023e30ce64)
+set(DXVK_OUT ${CMAKE_BINARY_DIR}/DS2Fix/dxvk)
+configure_file(${CMAKE_SOURCE_DIR}/dxvk.conf ${DXVK_OUT}/dxvk.conf COPYONLY)
+set(_dl ${CMAKE_BINARY_DIR}/_deps/dxvk-${DXVK_VERSION})
+if(DS2FIX_FETCH_DXVK AND NOT (EXISTS ${_dl}/done AND EXISTS ${DXVK_OUT}/d3d9.dll))
+    file(DOWNLOAD https://github.com/doitsujin/dxvk/releases/download/v${DXVK_VERSION}/dxvk-${DXVK_VERSION}.tar.gz
+         ${_dl}/dxvk.tar.gz EXPECTED_HASH SHA256=${DXVK_SHA256} STATUS _st)
+    list(GET _st 0 _code)
+    if(_code EQUAL 0)
+        file(ARCHIVE_EXTRACT INPUT ${_dl}/dxvk.tar.gz DESTINATION ${_dl} PATTERNS dxvk-${DXVK_VERSION}/x64/d3d9.dll)
+        file(COPY ${_dl}/dxvk-${DXVK_VERSION}/x64/d3d9.dll DESTINATION ${DXVK_OUT})
+        file(DOWNLOAD https://raw.githubusercontent.com/doitsujin/dxvk/v${DXVK_VERSION}/LICENSE ${DXVK_OUT}/LICENSE.txt
+             EXPECTED_HASH SHA256=${DXVK_LICENSE_SHA256} STATUS _st)
+        file(TOUCH ${_dl}/done)
+        message(STATUS "DXVK ${DXVK_VERSION}: ${DXVK_OUT}/d3d9.dll")
+    else()
+        message(WARNING "DXVK ${DXVK_VERSION} download failed (${_st}); building without DXVK")
+    endif()
+endif()
 
 if(DS2FIX_BUILD_TOOLS)
     add_executable(patchcheck tools/patchcheck/main.cpp)

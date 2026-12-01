@@ -39,6 +39,7 @@
 #include "fixes/sacrifice.h"
 #include "fixes/savebackup.h"
 #include "fixes/randomizer.h"
+#include "fixes/renderer.h"
 #include "menu/cameditor.h"
 #include "menu/menu.h"
 
@@ -320,6 +321,19 @@ std::vector<Setting> Build() {
          "Borderless window instead of exclusive fullscreen: instant Alt-Tab, overlays work. Another Video Resolution "
          "than the monitor's is scaled to fit (aspect kept).", K::Bool, 1, 0, 0, nullptr, nullptr, {},
          true});
+    {
+        Setting r{"Graphics/Display", L"Graphics", L"Renderer", "Renderer",
+                  "DirectX9 = the game's own renderer. Vulkan = the same game drawn through DXVK (Direct3D 9 on Vulkan, "
+                  "shipped with DS2Fix in DS2Fix\\dxvk): can run smoother on some PCs; DXVK's own settings go in "
+                  "DS2Fix\\dxvk\\dxvk.conf. If Vulkan can't start, the game runs on DirectX 9 (DS2Fix.log says why). "
+                  "Takes effect after restarting the game.",
+                  K::Choice, 0, 0, 0, nullptr, L"DirectX9", {L"DirectX9", L"Vulkan"}, true};
+        // Vulkan is offered only while DS2Fix\dxvk\d3d9.dll is there (a value already set is still shown).
+        r.choiceAvailable = [](const Setting&, const wchar_t* choice) {
+            return _wcsicmp(choice, L"Vulkan") != 0 || fixes::renderer::DxvkAvailable();
+        };
+        add(std::move(r));
+    }
     add({"Graphics/Display", L"FrameLimiter", L"MaxFps", "FPS cap (gameplay)",
          "0 = no cap. Loading screens and pauses are always held at 60 to prevent the freeze.", K::Float, 0, 0, 360, "%.0f", nullptr,
          {}, false, fixes::framelimiter::Reload});

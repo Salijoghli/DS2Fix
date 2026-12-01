@@ -70,7 +70,18 @@ depth buffer is found (DXVK may report a different `CreateTexture` order but not
 / loading-screen 60 FPS hold still behave (they time `Present`, which DXVK may make asynchronous with
 `dxvk.numPresentQueue`-style options; the defaults present synchronously).
 
-**What an option could look like** (DXVK not bundled):
+**Built** (work/dxvk, 2026-12-01, not run in game yet): `[Graphics] Renderer = DirectX9 | Vulkan` (restart), the
+second option below. DXVK 3.2's x64 `d3d9.dll` is fetched by CMake (pinned release, SHA-256 checked) into
+`build/DS2Fix/dxvk/` with its licence and DS2Fix's `dxvk.conf`, and the release zip ships that folder. With Vulkan
+`fixes/renderer.cpp` gives d3d9hook a provider: the game's first `Direct3DCreate9` loads `DS2Fix\dxvk\d3d9.dll` (full
+path, outside the loader lock) after setting `DXVK_CONFIG_FILE` / `DXVK_LOG_PATH` (unless set), and hooks its
+`IDirect3D9` (own original `CreateDevice` per vtable). Missing dll, failed load or `Direct3DCreate9`: the imported
+one is used. `CreateDevice` failing on DXVK: the device is made with the system `d3d9.dll` instead (the game keeps
+DXVK's `IDirect3D9` for its other calls, e.g. adapter queries). The log always names the `d3d9.dll` behind
+`Direct3DCreate9` and behind the device. Probe: `DS2Fix_dxvktest` (`renderer=Vulkan|DirectX9`, `frames=<n>`; see
+src/dxvktest.h). Not checked yet: everything in the list above.
+
+**What an option could look like** (written before it was built):
 
 - Simplest: the player copies DXVK's 64-bit `d3d9.dll` next to `Darksiders2.exe`. Nothing to build; DS2Fix only logs
   which `d3d9.dll` it wrapped (path and version resource) so a bug report shows it.
