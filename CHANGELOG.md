@@ -102,6 +102,14 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Aim view**: aiming (Redemption, Deathgrip, pickup guns) no longer zooms in; the camera eases a little to the
   right instead, so the aim circle sits beside Death rather than on his head. The `[Camera] AimChange` and
   `AimStrength` settings are gone (also from the camera editor).
+- **Jump camera**: jumps, jump attacks, air combos and launchers no longer move the camera up and down: it keeps
+  its take-off height and angle until Death lands, following him only sideways. Walking or falling off a ledge
+  still follows him down. Always on; the `[Camera] AerialFollow` setting is gone.
+- **Jump camera, combos and rolls**: combos that end in a jump attack (attack, attack, jump: flip kick, launchers,
+  secondary weapon air specials, uppercuts) are held still from take-off to landing like a slam; rolls and running
+  up or down stairs no longer start a hold, a jump up stairs lets go as soon as Death lands on a step, so the camera no longer ends up below the steps or looking steeply up
+  at Death; a held camera never strays more than 120 units from the game's own and turns toward Death whenever
+  he would leave the picture (a flip kick onto a ledge, a fall far below).
 - **New default**: Smooth keyboard movement is on (switch it back in F2, `[Movement] SmoothKeyboard`).
 - **Faster loading screens**: the game's loader gets its work done during the 60 FPS loading screen's idle time,
   reloads (after a death, Restart from checkpoint, fast travel back) can come from the Windows file cache, and
