@@ -20,4 +20,8 @@ void SetRecorder(void (*fn)(const Sample&));
 // Overrides [Movement] SmoothKeyboard until the next Reload() (which reads the ini again).
 void SetSmoothForTest(bool on);
 bool Hooked();      // the hook is in place
+// The player's next `reads` keyboard move stick reads answer 0, 0 (no movement), whatever keys are down. The gear
+// wheel uses it before a middle-click Soul Splitter split. Any thread. StillReadsLeft: reads not yet answered.
+void HoldStill(int reads);
+int StillReadsLeft();
 }  // namespace fixes::keymove
