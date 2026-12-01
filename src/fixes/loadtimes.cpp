@@ -37,9 +37,16 @@
 // Tried and dropped (loadtest, Restart from checkpoint, +0% each): keeping the game's whole streaming slice during
 // loads instead of gametiming's shortened one, and a 1 ms poll in the blocking load instead of its Sleep(10) (restarts
 // don't use the blocking load; startup spends 0.03 s in it).
-// Not worth shortening: the "thread 0x140a175dc" Sleep. Its function (0x140A175A8) is an idle heartbeat,
-// while (obj->running) { EnterCriticalSection(0x141FEE4B0); LeaveCriticalSection(same); Sleep(100); }, with no work
-// in the loop, so its Sleep time is just the load's wall time at 10 calls a second, not a wait the load is behind.
+// Not worth shortening: the "thread 0x140a175dc" Sleep. Its function (0x140A175A8, patch loadtimes.idleHeartbeat) is
+// an idle heartbeat, while (obj->running) { EnterCriticalSection(0x141FEE4B0); LeaveCriticalSection(same); Sleep(100); },
+// with no work in the loop and nothing waiting on it (checked again for the title load, 2026-12-02: no event, flag or
+// queue; the other users of that critical section only take it briefly), so its Sleep time is just the load's wall
+// time at 10 calls a second, not a wait the load is behind. Waking it more often would only add lock traffic. It is
+// left out of the "loader threads Sleep" total and labelled in the call site list.
+// Where the other threads do wait is measured instead: WaitForSingleObject / WaitForMultipleObjectsEx by call site
+// (thread or main; polls with a 0 timeout are not counted), and the CPU time of the threads that read the archives
+// (loader threads: reading and unpacking), so a load line shows whether the loader threads were busy (CPU), blocked
+// (waits, e.g. on the main thread's streaming step) or idle.
 
 #include "fixes/loadtimes.h"
 
@@ -219,14 +226,21 @@ using ReadFile_t = BOOL(WINAPI*)(HANDLE, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
 using ReadFileEx_t = BOOL(WINAPI*)(HANDLE, LPVOID, DWORD, LPOVERLAPPED, LPOVERLAPPED_COMPLETION_ROUTINE);
 using CreateFileW_t = HANDLE(WINAPI*)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 using CreateFileA_t = HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+using SleepEx_t = DWORD(WINAPI*)(DWORD, BOOL);
+using WaitOne_t = DWORD(WINAPI*)(HANDLE, DWORD);
+using WaitMany_t = DWORD(WINAPI*)(DWORD, const HANDLE*, BOOL, DWORD, BOOL);
 Sleep_t g_sleep = nullptr;
+SleepEx_t g_sleepEx = nullptr;
+WaitOne_t g_waitOne = nullptr;
+WaitMany_t g_waitMany = nullptr;
+std::atomic<void*> g_heartbeatRet{nullptr};  // return address of the idle heartbeat's Sleep (patch loadtimes.idleHeartbeat)
 ReadFile_t g_readFile = nullptr;
 ReadFileEx_t g_readFileEx = nullptr;
 CreateFileW_t g_createW = nullptr;
 CreateFileA_t g_createA = nullptr;
 std::atomic<int> g_bufferedFiles{0};
 
-// Sleep call sites (return addresses in the exe), for the per-load breakdown.
+// Sleep and wait call sites (return addresses in the exe), for the per-load breakdown.
 constexpr int kSites = 24;
 struct SleepSite {
     std::atomic<void*> at;
@@ -234,10 +248,12 @@ struct SleepSite {
     std::atomic<int64_t> ticks;
     std::atomic<uint32_t> calls;
 };
-SleepSite g_sites[kSites];
+SleepSite g_sites[kSites];      // Sleep / SleepEx
+SleepSite g_waitSites[kSites];  // WaitForSingleObject / WaitForMultipleObjectsEx
+std::atomic<int64_t> g_otherWaitTicks{0};
 
-void NoteSleep(void* ret, bool main, int64_t ticks) {
-    for (auto& s : g_sites) {
+void NoteSite(SleepSite (&sites)[kSites], void* ret, bool main, int64_t ticks) {
+    for (auto& s : sites) {
         void* cur = s.at.load(std::memory_order_relaxed);
         if (!cur) {
             void* expected = nullptr;
@@ -252,14 +268,89 @@ void NoteSleep(void* ret, bool main, int64_t ticks) {
     }
 }
 
+void NoteSleep(void* ret, int64_t dt) {
+    bool main = GetCurrentThreadId() == g_gameThread.load(std::memory_order_relaxed);
+    if (main) g_mainSleepTicks.fetch_add(dt, std::memory_order_relaxed);
+    else if (ret != g_heartbeatRet.load(std::memory_order_relaxed))
+        g_workerSleepTicks.fetch_add(dt, std::memory_order_relaxed);
+    NoteSite(g_sites, ret, main, dt);
+}
+
 void WINAPI HookSleep(DWORD ms) {
     void* ret = _ReturnAddress();
     int64_t t0 = Now();
     g_sleep(ms);
-    int64_t dt = Now() - t0;
+    NoteSleep(ret, Now() - t0);
+}
+
+DWORD WINAPI HookSleepEx(DWORD ms, BOOL alertable) {
+    void* ret = _ReturnAddress();
+    int64_t t0 = Now();
+    DWORD r = g_sleepEx(ms, alertable);
+    NoteSleep(ret, Now() - t0);
+    return r;
+}
+
+void NoteWait(void* ret, int64_t dt) {
     bool main = GetCurrentThreadId() == g_gameThread.load(std::memory_order_relaxed);
-    (main ? g_mainSleepTicks : g_workerSleepTicks).fetch_add(dt, std::memory_order_relaxed);
-    NoteSleep(ret, main, dt);
+    if (!main) g_otherWaitTicks.fetch_add(dt, std::memory_order_relaxed);
+    NoteSite(g_waitSites, ret, main, dt);
+}
+
+DWORD WINAPI HookWaitOne(HANDLE h, DWORD ms) {
+    if (ms == 0) return g_waitOne(h, 0);  // a poll, not a wait
+    void* ret = _ReturnAddress();
+    int64_t t0 = Now();
+    DWORD r = g_waitOne(h, ms);
+    NoteWait(ret, Now() - t0);
+    return r;
+}
+
+DWORD WINAPI HookWaitMany(DWORD n, const HANDLE* hs, BOOL all, DWORD ms, BOOL alertable) {
+    if (ms == 0) return g_waitMany(n, hs, all, 0, alertable);
+    void* ret = _ReturnAddress();
+    int64_t t0 = Now();
+    DWORD r = g_waitMany(n, hs, all, ms, alertable);
+    NoteWait(ret, Now() - t0);
+    return r;
+}
+
+// ---- the threads that read the archives (loader threads), for their CPU time
+constexpr int kReaders = 16;
+std::atomic<DWORD> g_readerIds[kReaders];
+HANDLE g_readerHandles[kReaders];
+std::atomic<int> g_readerCount{0};
+SRWLOCK g_readerLock = SRWLOCK_INIT;
+
+void NoteReader() {
+    DWORD id = GetCurrentThreadId();
+    if (id == g_gameThread.load(std::memory_order_relaxed)) return;
+    int n = g_readerCount.load(std::memory_order_acquire);
+    for (int i = 0; i < n; ++i)
+        if (g_readerIds[i].load(std::memory_order_relaxed) == id) return;
+    if (n >= kReaders) return;
+    AcquireSRWLockExclusive(&g_readerLock);
+    n = g_readerCount.load(std::memory_order_relaxed);
+    bool known = false;
+    for (int i = 0; i < n && !known; ++i) known = g_readerIds[i].load(std::memory_order_relaxed) == id;
+    if (!known && n < kReaders)
+        if (HANDLE h = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, id)) {
+            g_readerHandles[n] = h;
+            g_readerIds[n].store(id, std::memory_order_relaxed);
+            g_readerCount.store(n + 1, std::memory_order_release);
+        }
+    ReleaseSRWLockExclusive(&g_readerLock);
+}
+
+double ReaderCpu() {
+    auto ft = [](const FILETIME& f) { return (static_cast<int64_t>(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+    int64_t total = 0;
+    int n = g_readerCount.load(std::memory_order_acquire);
+    for (int i = 0; i < n; ++i) {
+        FILETIME c{}, e{}, k{}, u{};
+        if (GetThreadTimes(g_readerHandles[i], &c, &e, &k, &u)) total += ft(k) + ft(u);
+    }
+    return static_cast<double>(total) / 1e7;
 }
 
 void CountRead(HANDLE f, DWORD n) {
@@ -270,6 +361,7 @@ void CountRead(HANDLE f, DWORD n) {
 
 BOOL WINAPI HookReadFile(HANDLE f, LPVOID buf, DWORD n, LPDWORD got, LPOVERLAPPED ov) {
     CountRead(f, n);
+    NoteReader();
     if (ov) return g_readFile(f, buf, n, got, ov);  // overlapped: its time isn't seen here
     int64_t t0 = Now();
     AcquireSRWLockExclusive(&g_ioLock);
@@ -292,6 +384,7 @@ VOID CALLBACK ReadDone(DWORD err, DWORD bytes, LPOVERLAPPED ov) {
 
 BOOL WINAPI HookReadFileEx(HANDLE f, LPVOID buf, DWORD n, LPOVERLAPPED ov, LPOVERLAPPED_COMPLETION_ROUTINE cb) {
     CountRead(f, n);
+    NoteReader();
     if (!ov || !cb) return g_readFileEx(f, buf, n, ov, cb);
     g_lastCb.store(cb, std::memory_order_relaxed);
     // The completion runs on this thread once it waits alertably, so never before ReadFileEx returns.
@@ -376,6 +469,8 @@ ll::Counters Snapshot() {
     c.blocking = Sec(g_blockingTicks.load());
     c.mainSleep = Sec(g_mainSleepTicks.load());
     c.workerSleep = Sec(g_workerSleepTicks.load());
+    c.otherWait = Sec(g_otherWaitTicks.load());
+    c.loaderCpu = ReaderCpu();
     int64_t busy = g_ioBusyTicks.load();
     AcquireSRWLockShared(&g_ioLock);
     if (g_inFlight > 0) busy += Now() - g_busySince;  // a read in flight right now counts up to now
@@ -395,6 +490,8 @@ struct Load {
     uint64_t fileBase[kFiles] = {};
     int64_t siteBase[kSites] = {};
     uint32_t siteCallsBase[kSites] = {};
+    int64_t waitBase[kSites] = {};
+    uint32_t waitCallsBase[kSites] = {};
     ll::Record rec;
     bool trigger = false;  // the kind came from NoteTrigger
     int quiet = 0;         // frames without a load signal
@@ -432,6 +529,8 @@ void Begin(Load& l, int64_t start, const std::string& kind, bool trigger) {
     for (int i = 0; i < kSites; ++i) {
         l.siteBase[i] = g_sites[i].ticks.load(std::memory_order_relaxed);
         l.siteCallsBase[i] = g_sites[i].calls.load(std::memory_order_relaxed);
+        l.waitBase[i] = g_waitSites[i].ticks.load(std::memory_order_relaxed);
+        l.waitCallsBase[i] = g_waitSites[i].calls.load(std::memory_order_relaxed);
     }
     l.rec.kind = kind;
     l.rec.variant = Variant();
@@ -467,7 +566,8 @@ void BeginIfIdle(const char* why) {
     BeginNow(Now(), gamestate::ActiveWindowName(), framelimiter::Loading(), why);
 }
 
-std::string SleepSites(const Load& l, double wall) {
+std::string SiteList(const SleepSite (&sites)[kSites], const int64_t (&base)[kSites],
+                     const uint32_t (&callsBase)[kSites], double wall) {
     struct Row {
         void* at;
         bool main;
@@ -476,11 +576,11 @@ std::string SleepSites(const Load& l, double wall) {
     };
     std::vector<Row> rows;
     for (int i = 0; i < kSites; ++i) {
-        void* at = g_sites[i].at.load();
+        void* at = sites[i].at.load();
         if (!at) continue;
-        int64_t t = g_sites[i].ticks.load() - l.siteBase[i];
-        uint32_t c = g_sites[i].calls.load() - l.siteCallsBase[i];
-        if (c) rows.push_back({at, g_sites[i].main.load(), t, c});
+        int64_t t = sites[i].ticks.load() - base[i];
+        uint32_t c = sites[i].calls.load() - callsBase[i];
+        if (c) rows.push_back({at, sites[i].main.load(), t, c});
     }
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.ticks > b.ticks; });
     std::string s;
@@ -488,11 +588,15 @@ std::string SleepSites(const Load& l, double wall) {
         if (Sec(rows[i].ticks) < 0.01 && Sec(rows[i].ticks) < wall * 0.01) break;
         if (!s.empty()) s += ", ";
         uintptr_t rva = reinterpret_cast<uintptr_t>(rows[i].at) - memory::ModuleBase();
-        s += std::format("{} {:#x} {:.2f} s ({} calls)", rows[i].main ? "main" : "thread", 0x140000000 + rva,
-                         Sec(rows[i].ticks), rows[i].calls);
+        s += std::format("{} {:#x} {:.2f} s ({} calls{})", rows[i].main ? "main" : "thread", 0x140000000 + rva,
+                         Sec(rows[i].ticks), rows[i].calls,
+                         rows[i].at == g_heartbeatRet.load() ? ", idle heartbeat, not a load wait" : "");
     }
     return s;
 }
+
+std::string SleepSites(const Load& l, double wall) { return SiteList(g_sites, l.siteBase, l.siteCallsBase, wall); }
+std::string WaitSites(const Load& l, double wall) { return SiteList(g_waitSites, l.waitBase, l.waitCallsBase, wall); }
 
 void Finish(Load& l, int64_t end, const ll::Counters& snap, bool cutOff) {
     l.on = false;
@@ -508,11 +612,11 @@ void Finish(Load& l, int64_t end, const ll::Counters& snap, bool cutOff) {
     // A short blocking load in gameplay (the game finishing a few packages at once) is not worth a line.
     if (l.rec.kind == kBlockingKind && l.rec.wall < 0.25) return;
     logger::Info("LoadTimes: {}", ll::Format(l.rec));
-    std::string sites = SleepSites(l, l.rec.wall);
-    if (!l.rec.files.empty() || !sites.empty())
-        logger::Info("LoadTimes:   files read: {} | Sleep by call site: {}",
+    std::string sites = SleepSites(l, l.rec.wall), waits = WaitSites(l, l.rec.wall);
+    if (!l.rec.files.empty() || !sites.empty() || !waits.empty())
+        logger::Info("LoadTimes:   files read: {} | Sleep by call site: {} | waits by call site: {}",
                      l.rec.files.empty() ? std::string("none") : ll::FormatFiles(l.rec.files),
-                     sites.empty() ? std::string("none") : sites);
+                     sites.empty() ? std::string("none") : sites, waits.empty() ? std::string("none") : waits);
     {
         std::lock_guard lock(g_recordsMutex);
         g_records.push_back(l.rec);
@@ -655,6 +759,12 @@ void InstallEarly(const std::wstring& gameDir) {
     }
 
     g_sleep = reinterpret_cast<Sleep_t>(iat::Hook("KERNEL32.dll", "Sleep", reinterpret_cast<void*>(&HookSleep)));
+    g_sleepEx =
+        reinterpret_cast<SleepEx_t>(iat::Hook("KERNEL32.dll", "SleepEx", reinterpret_cast<void*>(&HookSleepEx)));
+    g_waitOne = reinterpret_cast<WaitOne_t>(
+        iat::Hook("KERNEL32.dll", "WaitForSingleObject", reinterpret_cast<void*>(&HookWaitOne)));
+    g_waitMany = reinterpret_cast<WaitMany_t>(
+        iat::Hook("KERNEL32.dll", "WaitForMultipleObjectsEx", reinterpret_cast<void*>(&HookWaitMany)));
     g_readFile =
         reinterpret_cast<ReadFile_t>(iat::Hook("KERNEL32.dll", "ReadFile", reinterpret_cast<void*>(&HookReadFile)));
     g_readFileEx = reinterpret_cast<ReadFileEx_t>(
@@ -663,15 +773,19 @@ void InstallEarly(const std::wstring& gameDir) {
         iat::Hook("KERNEL32.dll", "CreateFileW", reinterpret_cast<void*>(&HookCreateFileW)));
     g_createA = reinterpret_cast<CreateFileA_t>(
         iat::Hook("KERNEL32.dll", "CreateFileA", reinterpret_cast<void*>(&HookCreateFileA)));
-    logger::Info("LoadTimes: file and Sleep imports {} (Sleep {}, ReadFile {}, ReadFileEx {}, CreateFileW {}, "
-                 "CreateFileA {}); archive reads {}",
-                 g_sleep && g_readFileEx && g_createW ? "hooked" : "partly hooked", g_sleep ? "ok" : "MISSING",
+    logger::Info("LoadTimes: file, Sleep and wait imports {} (Sleep {}, SleepEx {}, WaitForSingleObject {}, "
+                 "WaitForMultipleObjectsEx {}, ReadFile {}, ReadFileEx {}, CreateFileW {}, CreateFileA {}); archive "
+                 "reads {}",
+                 g_sleep && g_readFileEx && g_createW && g_waitOne && g_waitMany ? "hooked" : "partly hooked",
+                 g_sleep ? "ok" : "MISSING", g_sleepEx ? "ok" : "MISSING", g_waitOne ? "ok" : "MISSING",
+                 g_waitMany ? "ok" : "MISSING",
                  g_readFile ? "ok" : "MISSING", g_readFileEx ? "ok" : "MISSING", g_createW ? "ok" : "MISSING",
                  g_createA ? "ok" : "MISSING",
                  g_buffered ? "buffered (Windows file cache)" : "unbuffered as the game asks (DS2Fix_loadtest)");
 }
 
 void Install() {
+    if (uintptr_t at = memory::Resolve(patches::kIdleHeartbeat)) g_heartbeatRet = reinterpret_cast<void*>(at);
     if (uintptr_t at = memory::Resolve(patches::kBlockingLoad)) {
         g_blockHook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&BlockingDetour));
         if (!g_blockHook) logger::Info("LoadTimes: failed to hook the blocking load at {:#x}", at);

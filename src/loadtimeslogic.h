@@ -16,7 +16,11 @@ struct Counters {
     double slice = 0;          // the game's own streaming slice at the end of each frame
     double blocking = 0;       // the game's blocking load (frames held until queued packages are in)
     double mainSleep = 0;      // the game's own Sleep calls on its main thread
-    double workerSleep = 0;    // the game's Sleep calls on its other threads (loader / streaming threads)
+    double workerSleep = 0;    // the game's Sleep calls on its other threads (loader / streaming threads), without the
+                               // idle heartbeat thread (it sleeps 100 ms in a loop whatever happens)
+    double otherWait = 0;      // the game's other threads blocked in WaitForSingleObject / WaitForMultipleObjectsEx
+                               // (loader threads waiting for the main thread's streaming step, the render thread, ...)
+    double loaderCpu = 0;      // CPU time of the threads that read the archives (loader threads; decompression)
     double ioBusy = 0;         // wall time with at least one file read in flight
     double ioReadTime = 0;     // the reads' own times added up (overlapping reads count each)
     uint64_t reads = 0, bytes = 0, opens = 0;
@@ -30,6 +34,8 @@ inline Counters operator-(const Counters& a, const Counters& b) {
     r.blocking = a.blocking - b.blocking;
     r.mainSleep = a.mainSleep - b.mainSleep;
     r.workerSleep = a.workerSleep - b.workerSleep;
+    r.otherWait = a.otherWait - b.otherWait;
+    r.loaderCpu = a.loaderCpu - b.loaderCpu;
     r.ioBusy = a.ioBusy - b.ioBusy;
     r.ioReadTime = a.ioReadTime - b.ioReadTime;
     r.reads = a.reads - b.reads;
@@ -130,7 +136,8 @@ inline std::string Format(const Record& r) {
                   static_cast<unsigned long long>(r.d.reads), Megabytes(r.d.bytes).c_str(),
                   Secs(std::min(r.d.ioBusy, r.wall)).c_str(), avgRead, static_cast<unsigned long long>(r.d.opens));
     s += b;
-    std::snprintf(b, sizeof b, " | loader threads Sleep %s", Secs(r.d.workerSleep).c_str());
+    std::snprintf(b, sizeof b, " | loader threads: Sleep %s, CPU %s; other threads waited %s",
+                  Secs(r.d.workerSleep).c_str(), Secs(r.d.loaderCpu).c_str(), Secs(r.d.otherWait).c_str());
     s += b;
     std::string phases = " | phases: map loader " + Span(r.mapLoadFrom, r.mapLoadTo) + ", loading screen " +
                          Span(r.screenFrom, r.screenTo);
