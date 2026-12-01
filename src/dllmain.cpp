@@ -12,6 +12,7 @@
 #include "fixes/appearancemenu.h"
 #include "fixes/arena.h"
 #include "fixes/displaymode.h"
+#include "fixes/renderer.h"
 #include "fixes/bloodless.h"
 #include "fixes/collectibles.h"
 #include "fixes/climb.h"
@@ -138,6 +139,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         // installed here, synchronously. They only rewrite pointers, which is safe under the loader lock.
         fixes::borderless::Install();      // window hooks; asks d3d9hook for a windowed device
         fixes::resolution::InstallEarly(g_dir);  // the Video Resolution from the options file at startup
+        fixes::renderer::InstallEarly(g_dir);  // [Graphics] Renderer: Vulkan hands Direct3DCreate9 to DXVK
         d3d9hook::InstallEarly();          // Direct3DCreate9 -> CreateDevice/Reset/Present
         // The shadow maps are created right after the device, possibly before InitHooks gets to it.
         d3d9hook::SetBeforeCreateDevice(&fixes::shadows::Install);

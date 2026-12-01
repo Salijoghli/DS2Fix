@@ -37,6 +37,10 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item build/dinput8.dll, DS2Fix.ini, README.md dist/
           Copy-Item docs/features.md dist/FEATURES.md
+          # DXVK for [Graphics] Renderer = Vulkan (fetched by CMake): DS2Fix\dxvk\ next to dinput8.dll.
+          if (-not (Test-Path build/DS2Fix/dxvk/d3d9.dll)) { throw "DXVK d3d9.dll missing (CMake download failed)" }
+          New-Item -ItemType Directory -Force dist/DS2Fix | Out-Null
+          Copy-Item -Recurse build/DS2Fix/dxvk dist/DS2Fix/
           Compress-Archive -Path dist/* -DestinationPath DS2Fix.zip -Force
 
       - uses: actions/upload-artifact@v4
