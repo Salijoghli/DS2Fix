@@ -690,8 +690,8 @@ void OnModuleDone(safetyhook::Context& ctx) {
 }
 
 void LoadSettings() {
-    g_enabled = config::GetBool(kSection, L"Enabled", true);
-    g_key = config::GetKey(kSection, L"Key", VK_SPACE);
+    g_enabled = true;  // always on (user, 2026-12-01); Space or Esc skips
+    g_key = VK_SPACE;
 }
 
 template <class Fn>

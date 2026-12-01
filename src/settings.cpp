@@ -377,16 +377,6 @@ std::vector<Setting> Build() {
          "256 / 512 = at least that many. Higher limits cost a little CPU time and busy fights sound fuller.",
          K::Choice, 0, 0, 0, nullptr, L"256", {L"Game", L"256", L"512"}, false, fixes::audio::Reload});
 
-    // ---- In-game scenes
-    add({"General/Cutscenes", L"CutsceneSkip", L"Enabled", "Skip in-game scenes",
-         "Short scripted scenes the game gives no skip for (camera pans to a door, boss intros, ...) can be skipped: "
-         "any key or pad button shows the game's Skip prompt, a second press skips. The scene's script still finishes "
-         "(doors open, flags set). Cutscenes the game can already skip are unchanged.",
-         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::cutsceneskip::Reload});
-    add({"General/Cutscenes", L"CutsceneSkip", L"Key", "Skip scene key",
-         "Skips such a scene at once (from 1 s into it), without the prompt. Esc does the same. The press never reaches the "
-         "game, and Esc can't open the pause menu right after a skip.", K::Key, 0, 0, 0, nullptr, L"Space", {},
-         false, fixes::cutsceneskip::Reload});
     // ---- Enemy randomizer
     {
         using fixes::randomizer::Enabled;
@@ -576,7 +566,6 @@ std::vector<Setting> Build() {
         {L"Appearance", L"Primary", "Primary"},
         {L"Appearance", L"Secondary", "Secondary"},
         {L"Movement", L"SmoothKeyboard", "Smooth WASD movement"},
-        {L"CutsceneSkip", L"Key", "Skip key"},
         {L"Sacrifice", L"Enabled", "Ability carry-over"},
         {L"SaveBackup", L"Enabled", "Back up saves"},
         {L"SaveBackup", L"Keep", "Backups per slot"},
