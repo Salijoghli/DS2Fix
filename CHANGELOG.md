@@ -33,6 +33,10 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   or disconnects.
 
 ### Changes
+- **Export problem report** no longer freezes the game for a few seconds: the zip is written in the background.
+- **Frame cost diagnostics** in `DS2Fix.log`: long frames say where the time went (game update, Present / GPU wait,
+  frame limiter, DS2Fix's own work, page faults), and a `Perf:` line every minute gives the GPU cost of shadow maps
+  and of DS2Fix's own passes.
 - **Skipping in-game scenes is always on**, with Space or Esc; its two settings are gone.
 - **Cutscene skip**: scenes in which a character walks somewhere and acts on arrival (Uriel breaking the angel
   barriers on Earth, five scenes) can no longer be skipped; a skip left the Earth barrier up.
