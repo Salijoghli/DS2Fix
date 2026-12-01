@@ -1,6 +1,7 @@
 #pragma once
 #include <format>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace logger {
@@ -25,21 +26,28 @@ void WriteRaw(const std::string& line);
 // FlushFileBuffers: the log is on disk, not only in the system's cache. The crash handler and the watchdog call it.
 void Commit();
 
+namespace detail {
+// std::vformat, compiled once in log.cpp: std::format's formatting engine is an inline function, and every file that
+// formats a line would otherwise compile it again with full optimisation (about 1.5 s per file). The format string is
+// still checked at compile time by std::format_string in the functions below.
+std::string VFormat(std::string_view fmt, std::format_args args);
+}  // namespace detail
+
 template <class... Args>
 void Info(std::format_string<Args...> fmt, Args&&... args) {
-    Log(Level::Auto, std::format(fmt, std::forward<Args>(args)...));
+    Log(Level::Auto, detail::VFormat(fmt.get(), std::make_format_args(args...)));
 }
 template <class... Args>
 void Plain(std::format_string<Args...> fmt, Args&&... args) {
-    Log(Level::Plain, std::format(fmt, std::forward<Args>(args)...));
+    Log(Level::Plain, detail::VFormat(fmt.get(), std::make_format_args(args...)));
 }
 template <class... Args>
 void Warn(std::format_string<Args...> fmt, Args&&... args) {
-    Log(Level::Warning, std::format(fmt, std::forward<Args>(args)...));
+    Log(Level::Warning, detail::VFormat(fmt.get(), std::make_format_args(args...)));
 }
 template <class... Args>
 void Error(std::format_string<Args...> fmt, Args&&... args) {
-    Log(Level::Error, std::format(fmt, std::forward<Args>(args)...));
+    Log(Level::Error, detail::VFormat(fmt.get(), std::make_format_args(args...)));
 }
 
 // [Debug] VerboseLog: chatty lines (every render target the game creates, ...) only when it is on.
@@ -47,7 +55,7 @@ void SetVerbose(bool on);
 bool VerboseOn();
 template <class... Args>
 void Verbose(std::format_string<Args...> fmt, Args&&... args) {
-    if (VerboseOn()) Log(Level::Auto, std::format(fmt, std::forward<Args>(args)...));
+    if (VerboseOn()) Log(Level::Auto, detail::VFormat(fmt.get(), std::make_format_args(args...)));
 }
 
 // Warnings and errors of this run, with the first few lines of each (time stamp included).

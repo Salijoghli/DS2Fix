@@ -337,3 +337,46 @@ TEST_CASE("crease concentration: contact shading in dark detailed blocks, not a 
     CHECK(CreaseConcentration(base, base) == 0.0f);
     CHECK(CreaseConcentration(base, Image{}) == 0.0f);
 }
+
+TEST_CASE("shadow blocks: a darkened copy of the ground counts, an object over it doesn't") {
+    // Textured ground (a diagonal pattern), 64 x 32: 8 x 4 blocks of 8 px.
+    Image hidden{64, 32, {}};
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 64; ++x) {
+            uint8_t v = static_cast<uint8_t>(90 + ((x + y) % 8) * 12);
+            hidden.rgb.insert(hidden.rgb.end(), {v, static_cast<uint8_t>(v * 0.9), static_cast<uint8_t>(v * 0.7)});
+        }
+    Image shown = hidden;
+    auto set = [&](int x, int y, uint8_t r, uint8_t g, uint8_t b) {
+        uint8_t* p = &shown.rgb[(static_cast<size_t>(y) * shown.w + x) * 3];
+        p[0] = r, p[1] = g, p[2] = b;
+    };
+    // Shadow: the left two block columns at half brightness (same texture, same hue).
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 16; ++x) {
+            const uint8_t* h = hidden.px(x, y);
+            set(x, y, h[0] / 2, h[1] / 2, h[2] / 2);
+        }
+    // Object: the right two block columns a flat saturated colour (not the ground's pattern or hue).
+    for (int y = 0; y < 32; ++y)
+        for (int x = 48; x < 64; ++x) set(x, y, 40, 70, 160);
+    ShadowBlocks s = FindShadow(shown, hidden);
+    CHECK(s.total == 32);
+    CHECK(s.shadow == 8);
+    CHECK(s.changed == 16);
+    CHECK(s.mask[0] == 1);
+    CHECK(s.mask[7] == 0);
+    // Nothing changed: no shadow, nothing changed.
+    ShadowBlocks none = FindShadow(hidden, hidden);
+    CHECK(none.shadow == 0);
+    CHECK(none.changed == 0);
+    // A near-black hidden picture (a dark room) can't show a shadow.
+    Image dark = Flat(64, 32, 10, 10, 10), darker = Flat(64, 32, 5, 5, 5);
+    CHECK(FindShadow(darker, dark).shadow == 0);
+    // Size mismatch: nothing.
+    CHECK(FindShadow(Flat(8, 8, 1, 1, 1), hidden).total == 0);
+    // The overlay tints exactly the shadow blocks.
+    Image o = ShadowOverlay(shown, s);
+    CHECK(o.px(0, 0)[0] != shown.px(0, 0)[0]);
+    CHECK(o.px(40, 0)[0] == shown.px(40, 0)[0]);
+}

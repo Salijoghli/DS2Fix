@@ -46,7 +46,12 @@ build.bat [path\to\Darksiders2.exe]
 ```
 
 This builds `build/dinput8.dll`, runs the unit tests, and runs the patch check against the game exe
-(default: the Steam install path). Any failure stops the script with a non-zero exit code.
+(default: the Steam install path). Any failure stops the script with a non-zero exit code. `build.bat quick` only
+compiles (no input check, unit tests or patch check), for iterating; commit only after a full run. It compiles with
+half the CPU threads (`set DS2FIX_JOBS=<n>` to change). Build speed: the DLL has a precompiled header for the system
+and library headers, logging formats out of line (`logger::detail::VFormat`, so `std::format`'s engine isn't compiled
+in every file), the settings registry is compiled once for the DLL and the tests, and the unit tests are built
+without optimisation (`DS2FIX_NO_OPTIMIZE`).
 
 ## Testing
 

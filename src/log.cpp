@@ -35,6 +35,8 @@ void Init(const std::wstring& path) {
 
 std::wstring Path() { return g_path; }
 
+std::string detail::VFormat(std::string_view fmt, std::format_args args) { return std::vformat(fmt, args); }
+
 static bool Lock(std::unique_lock<std::timed_mutex>& lock) {
     lock = std::unique_lock(g_mutex, std::defer_lock);
     return lock.try_lock_for(std::chrono::seconds(2));
