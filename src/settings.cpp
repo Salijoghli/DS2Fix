@@ -49,6 +49,7 @@ using K = Kind;
 
 void ApplyPreset();
 void ApplyHudPreset();
+bool HudPartRowsVisible();
 
 std::vector<Setting> Build() {
     std::vector<Setting> s;
@@ -246,6 +247,15 @@ std::vector<Setting> Build() {
              "ultrawide screens the parts move in to the middle 16:9 area (nothing changes on 16:9 screens). "
              "Large = bigger, for a TV or readability. Moving or resizing a part yourself shows Custom.",
              K::Choice, 0, 0, 0, nullptr, hudpresets::kNames[hudpresets::kDefault], names, false, ApplyHudPreset});
+        std::vector<const wchar_t*> corners(std::begin(hudpresets::kCornerNames), std::end(hudpresets::kCornerNames));
+        add({"Interface/HUD layout", L"HUDLayout", L"HealthSide", "HUD corner",
+             "Where the health bars go. Top left = as in the game. Top right = a mirror image of the game's layout: "
+             "the health bars at the top right, growing toward the middle, the potion slots under them, the gear icon "
+             "at the top left. Bottom left / Bottom right: the health bars at the bottom with the potion slots above "
+             "them and the gilt counter beside them; the button prompts and the boss health bar go to the top, the "
+             "gear icon to the top left. The minimap can't be moved: with Bottom right the health bars sit left of it. "
+             "Works with every preset and with the values below (X counts toward the middle for mirrored parts).",
+             K::Choice, 0, 0, 0, nullptr, hudpresets::kCornerNames[0], corners, false, ApplyHudPreset});
     }
     // ---- HUD layout (X/Y/Scale per part)
     struct Part {
@@ -257,12 +267,17 @@ std::vector<Setting> Build() {
                    Part{L"BossHealthX", L"BossHealthY", L"BossHealthScale", "Boss health"},
                    Part{L"ButtonPromptsX", L"ButtonPromptsY", L"ButtonPromptsScale", "Button prompts"},
                    Part{L"SoulsX", L"SoulsY", L"SoulsScale", "Gilt and XP pop-ups"}}) {
-        add({"Interface/HUD layout", L"HUDLayout", p.x, p.name, "Move right (+) or left (-).", K::Float, 0, -1280, 1280, "X %.0f", nullptr, {},
-             false, fixes::hud::Reload});
-        add({"Interface/HUD layout", L"HUDLayout", p.y, p.name, "Move down (+) or up (-).", K::Float, 0, -720, 720, "Y %.0f", nullptr, {}, false,
-             fixes::hud::Reload});
-        add({"Interface/HUD layout", L"HUDLayout", p.sc, p.name, "Size in percent.", K::Float, 100, 10, 400, "%.0f%%", nullptr, {}, false,
-             fixes::hud::Reload});
+        // Shown only with the preset at Custom (HudPartRowsVisible).
+        Setting rx{"Interface/HUD layout", L"HUDLayout", p.x, p.name, "Move right (+) or left (-).", K::Float, 0, -1280, 1280, "X %.0f",
+                  nullptr, {}, false, fixes::hud::Reload};
+        Setting ry{"Interface/HUD layout", L"HUDLayout", p.y, p.name, "Move down (+) or up (-).", K::Float, 0, -720, 720, "Y %.0f",
+                  nullptr, {}, false, fixes::hud::Reload};
+        Setting rs{"Interface/HUD layout", L"HUDLayout", p.sc, p.name, "Size in percent.", K::Float, 100, 10, 400, "%.0f%%", nullptr,
+                   {}, false, fixes::hud::Reload};
+        for (Setting* row : {&rx, &ry, &rs}) {
+            row->visible = HudPartRowsVisible;
+            add(*row);
+        }
     }
 
     // ---- Display
@@ -465,7 +480,7 @@ std::vector<Setting> Build() {
         auto action = [&](const wchar_t* key, const char* label, void (*fn)(), const char* help = "Changes your save.",
                           const char* (*status)() = nullptr) {
             add({"Cheats/Give", L"Cheats", key, label, help, K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fn, Enabled,
-                 kOff, status});
+                 kOff, nullptr, status});
         };
         action(L"AddGilt100k", "Add 100,000 gilt", AddGilt100k);
         action(L"AddSkillPoint", "Add 1 skill point", AddSkillPoint);
@@ -612,12 +627,17 @@ void SyncPreset() {
 }
 
 // ---- HUD layout presets (hudpresetlogic.h)
+int CurrentHudPreset();
+// The per-part X / Y / Scale rows are shown only while the preset is Custom (a preset sets them all itself).
+bool HudPartRowsVisible() { return CurrentHudPreset() == hudpresets::kCustom; }
+
 // Unlike the graphics presets, a HUD preset's values depend on the screen (fixes/hud.cpp measures where the game puts
 // each part), so the preset can't be recognised from the values: the ini line says which preset is in use, and a
 // part moved or resized by hand turns it into Custom (Original if every part is back at the game's place).
 bool g_applyingHudPreset = false;  // ApplyHudPreset is writing the members: no Custom per member
 
 bool IsHudPreset(const Setting& s) { return _wcsicmp(s.section, L"HUDLayout") == 0 && _wcsicmp(s.key, L"Preset") == 0; }
+bool IsHudCorner(const Setting& s) { return _wcsicmp(s.section, L"HUDLayout") == 0 && _wcsicmp(s.key, L"HealthSide") == 0; }
 
 bool HudLayoutDefault() {
     for (auto& s : All())
@@ -667,9 +687,10 @@ void ApplyHudPreset() {
     ++g_generation;
 }
 
-// After the player moved or resized a part: the line says Custom (Original once every part is back to the default).
+// After the player moved or resized a part: the line says Custom. It stays Custom when every part is back to the
+// default (the part rows show only in Custom: going to Original would hide them while they are being edited).
 void SyncHudPreset() {
-    const wchar_t* name = hudpresets::kNames[HudLayoutDefault() ? hudpresets::kOriginal : hudpresets::kCustom];
+    const wchar_t* name = hudpresets::kNames[hudpresets::kCustom];
     if (_wcsicmp(config::GetString(L"HUDLayout", L"Preset").c_str(), name) == 0) return;
     config::SetString(L"HUDLayout", L"Preset", name);
     fixes::hud::Reload();
@@ -787,6 +808,8 @@ Value Read(const Setting& s) {
                 break;
             }
             v.text = config::GetString(s.section, s.key);
+            if (IsHudCorner(s))  // the older values Left / Right are the top corners
+                if (int c = hudpresets::CornerIndex(v.text.c_str()); c >= 0) v.text = hudpresets::kCornerNames[c];
             if (ChoiceIndex(s, v.text) < 0) v.text = s.defText;
             break;
         case Kind::Action: break;

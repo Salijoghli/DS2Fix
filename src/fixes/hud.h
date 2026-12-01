@@ -4,6 +4,9 @@
 namespace fixes::hud {
 void Install();
 void Reload();  // re-read settings (menu)
+// HealthSide = Right: flip the medallion glyph back so it is not mirrored (on by default; F2 Dev > Testing).
+void SetKeepMedallion(bool on);
+bool KeepMedallion();
 // Camera editor: -1 = the HUD follows [HUD] HideAll and the toggle key again, 1 = hidden, 0 = shown, whatever those
 // say (the toggle key is ignored meanwhile). Applied at the next HUD update. Any thread.
 void SetEditorOverride(int mode);
@@ -34,11 +37,21 @@ struct MeasuredRect {
     bool valid = false;    // measured
     bool visible = false;  // the clip's _visible
     double l = 0, t = 0, r = 0, b = 0;      // as drawn now
-    double dl = 0, dt = 0, dr = 0, db = 0;  // where the game puts it (no DS2Fix move); movable parts only
-    double px = 0, py = 0, unit = 0;        // scale origin and pixels per HUD unit (movable parts)
+    double dl = 0, dt = 0, dr = 0, db = 0;  // where the game puts it (no DS2Fix move); movable parts and the
+                                            // pips, prompt, combo counter, minimap (0 = not known)
+    double px = 0, py = 0, unit = 0;        // scale anchor (hudpresets::ScaleAnchor of d*) and pixels per HUD unit
     float x = 0, y = 0, scale = 100;        // the [HUDLayout] values in effect when measured (movable parts)
+    bool mirrored = false;  // placed as the mirror image of d* (HealthSide = Right: hudpresets::PlaceSide)
 };
-constexpr int kMeasuredRects = 8;  // 6 movable parts, then ammo pips and Soul Splitter prompt
+// 6 movable parts, then ammo pips, Soul Splitter prompt (its text), and the two pieces of Souls on their own: the gilt
+// counter and the gem / Boatman coin counter (Souls = both; they move and scale as one row), the health medallion as
+// drawn (inside Health; for the screenshot comparison of both sides), the combo counter (follows the health bars) and
+// the minimap (not movable), the health / wrath / XP bars inside the health part (HealthControl_mc.HealthBar_mc +
+// wrathBar_mc, with d*: the bottom corners dock the potion slots and the gilt row to them) and the gun overheat meter
+// (follows the gear icon).
+constexpr int kMeasuredRects = 15;
+constexpr int kAmmoRect = 6, kPromptRect = 7, kGiltRect = 8, kBoatmanRect = 9, kMedallionRect = 10, kComboRect = 11,
+              kMinimapRect = 12, kBarsRect = 13, kOverheatRect = 14;
 // Copies the last measurement; false if there is none. `frame`: framelimiter frame it was taken at.
 bool Measured(MeasuredRect (&out)[kMeasuredRects], int& screenW, int& screenH, uint64_t& frame);
 void RequestMeasure();
@@ -62,6 +75,9 @@ struct AlwaysShowSample {
     uintptr_t giltVtbl = 0;   // vtable of the control with that id (as in the exe, 0x14...; 0 = no control)
     AlwaysShowPart parts[kAlwaysParts];
 };
+// hudtest showall: every HUD part forced on screen at once (health bars, potions, gilt and gem counters, boss health
+// bar, ammo pips and overheat meter, Soul Splitter prompt, combo count, button prompts); off puts it back. Any thread.
+void SetShowAll(bool on);
 void SetAlwaysShowSampling(bool on);           // sample after every HUD update while on; any thread
 bool AlwaysShowLast(AlwaysShowSample& out);    // last sample; false if none; any thread
 }
