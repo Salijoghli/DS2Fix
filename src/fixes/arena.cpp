@@ -428,6 +428,7 @@ bool TestIsMonster(void* obj) { return obj && g_monsterClass && IsMonster(obj); 
 bool TestPosition(void* monster, Vec3* out) { return Pos(monster, out); }
 bool TestPlayer(Vec3* out) { return Pos(Player(), out); }
 bool TestWarp(void* monster, const Vec3& pos) { return g_warp && IsMonster(monster) && Warp(monster, pos); }
+bool WarpMonster(void* obj, const Vec3& pos) { return obj && g_warp && g_monsterClass && IsMonster(obj) && Warp(obj, pos); }
 
 bool TestInFight(void* monster) {
     for (const Fight& f : g_fights) {

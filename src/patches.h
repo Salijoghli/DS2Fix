@@ -1035,6 +1035,13 @@ inline constexpr PatchSpec kCineModuleDone{
     "cutsceneskip.moduleDone",
     "40 53 48 83 EC 20 48 83 79 68 00 48 8B D9 74 2A 45 84 C0 74 14 48 8B 01 BA 03 00 00 00 FF 90 C8 00 00 00 80 7B 61",
     0, 0x92903C, 0};
+// Module::fireOutput(module, int output) (0x1400D6920, every VisScript module's vtable +0xC8): calls the input
+// (target vtable +0x108) of every link (+0x30 array, count +0x38; 0x18 bytes each: int output, int input, Module*
+// target) on that output. Mid hook at entry (rcx = module, edx = output): scenes whose finish cancels a walk.
+inline constexpr PatchSpec kModuleFireOutput{
+    "cutsceneskip.fireOutput",
+    "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 83 79 38 00 8B F2 7E 06 48 8B 59 30 EB 02 33 DB 48 63 41 38", 0,
+    0xD6920, 0};
 // Enemy randomizer (src/fixes/randomizer.cpp). AISpawnPoint::spawn(spawnPoint, Handle* out) (0x140503E14): every
 // enemy a spawn point creates comes through here: encounter waves (SpawnMonsterEventModule's spawn step,
 // kArenaSpawnStep), enemies placed in the level (the spawn point's own update, AutoSpawn / respawn, kSpawnPointTick)
@@ -1339,7 +1346,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kItemCanAddTo, kStackCanAddTo,
-                                 kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone,
+                                 kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr,
                                  kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor,
