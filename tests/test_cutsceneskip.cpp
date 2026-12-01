@@ -78,3 +78,21 @@ TEST_CASE("CutsceneSkip: scenes with timed script steps wait for them") {
     CHECK(SkipPossible(3.0f, 10.0f));
     CHECK_FALSE(SkipPossible(9.5f, 10.0f));
 }
+
+TEST_CASE("CutsceneSkip: scenes whose finish cancels a walk complete it first") {
+    // Uriel walks to the Earth barrier during the scene and breaks it on arrival: skippable, the walk completed first.
+    CHECK(SkipFrom("z3_Earth_Rm05_AngelBarrier_Cine") == 0.0f);
+    auto* w = FindWalk("Z3_EARTH_RM05_ANGELBARRIER_CINE");
+    REQUIRE(w != nullptr);
+    CHECK((w->character == "Uriel"));
+    CHECK(FindWalk("z3_Earth_Rm03_AngelBarrier_Cine") != nullptr);
+    CHECK(FindWalk("Z2_MD3_Rm04_Combat_Cine") == nullptr);
+    cutscenetimed::WalkLink ok[] = {{1, 0}}, wrong[] = {{0, 0}};
+    CHECK(WalkLinksMatch(*w, ok, 1));
+    CHECK_FALSE(WalkLinksMatch(*w, wrong, 1));
+    CHECK_FALSE(WalkLinksMatch(*w, ok, 0));
+    CHECK(WaitForArrival(true, false, 0.5));
+    CHECK_FALSE(WaitForArrival(true, true, 0.5));
+    CHECK_FALSE(WaitForArrival(true, false, kArrivalWait));
+    CHECK_FALSE(WaitForArrival(false, false, 0.0));
+}
