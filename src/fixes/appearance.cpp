@@ -684,6 +684,8 @@ void PutBackAll() {
 void CountScenes(const OutPart* parts, int n, int& inOwn, int& inAny) {
     inOwn = inAny = 0;
     for (int i = 0; i < n; ++i) {
+        // A part the game has freed meanwhile (a level load since it was put back) is skipped, not read.
+        if (!memory::LooksLikeObject(parts[i].sub)) continue;
         __try {
             void* s = At<void*>(RenderObject(parts[i].sub), kRenderScene);
             inAny += s != nullptr;
@@ -979,6 +981,7 @@ bool SetDeathHidden(bool hidden, void* heldGun) {
     void* player = Player();
     void* visual = ActorVisual(player);
     if (!visual) return false;
+    if (!g_outCount) g_backCount = 0;  // a new hide: the last put-back list is history (its parts may be gone)
     TakeOutVisual(visual, 0);
     // His weapons (in hand or on his back): their own visuals, attached to his node tree. Nothing else (the horse, Dust,
     // effects) is touched.
