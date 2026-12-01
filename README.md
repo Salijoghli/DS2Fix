@@ -7,12 +7,12 @@ and a settings menu inside the game. DS2Fix patches the game in memory while it 
 ## Install
 
 1. Download `DS2Fix.zip` from the [Releases](https://github.com/Salijoghli/DS2Fix/releases) page.
-2. Extract `dinput8.dll` and `DS2Fix.ini` next to `Darksiders2.exe` (Steam: right-click the game, Manage, Browse
-   local files).
+2. Extract `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder next to `Darksiders2.exe` (Steam: right-click the
+   game, Manage, Browse local files).
 3. Start the game.
 
 To update, replace `dinput8.dll` and keep your `DS2Fix.ini`; new settings are added with their defaults. To uninstall,
-delete `dinput8.dll` and `DS2Fix.ini`.
+delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 
 ## Features
 
@@ -30,6 +30,7 @@ delete `dinput8.dll` and `DS2Fix.ini`.
 **Display and graphics**
 - Borderless fullscreen, wider field of view, more draw distance, stable lighting, shadow resolution
 - Graphics presets, ambient occlusion, film grain and other post effects
+- Optional Vulkan renderer (DXVK, included)
 - The game keeps running when you Alt-Tab away
 
 **Camera and controls**

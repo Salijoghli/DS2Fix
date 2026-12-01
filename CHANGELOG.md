@@ -13,6 +13,11 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 ## Unreleased
 
 ### New features
+- **Vulkan renderer**: F2 → Graphics → Display → **Renderer** (`[Graphics] Renderer`, DirectX9 by default,
+  restart): Vulkan draws the game through DXVK 3.2 (Direct3D 9 on Vulkan), which ships in the new `DS2Fix\dxvk`
+  folder (extract it with `dinput8.dll`; no game file is replaced). DS2Fix's menus, effects and fixes work the
+  same on it. If Vulkan can't start, the game runs on DirectX 9 and `DS2Fix.log` says why. DXVK's own settings:
+  `DS2Fix\dxvk\dxvk.conf`.
 - **HUD always on screen**: the health, wrath and XP bars, the potion slots and the gilt counter can stay on
   screen instead of fading out when nothing happens (F2 → Interface → HUD, `[HUD] AlwaysShowHealth`,
   `AlwaysShowPotions`, `AlwaysShowGilt`, all off by default). Cutscenes, dialogue and menus still hide them.
