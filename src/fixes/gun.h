@@ -20,6 +20,8 @@ void SetCircleAll(bool on);
 // Splitter selected (keyboard / mouse); off = it aims the real active gear underneath, as before.
 bool NoSplitterAim();
 void SetNoSplitterAim(bool on);
+// The aim camera ran its reticle step in the last 0.25 s (Death is aiming something). Any thread.
+bool AimingNow();
 
 // Earth gun probe only (earthguntest.cpp). Game thread for everything that touches the game.
 namespace test {
