@@ -422,6 +422,18 @@ inline constexpr PatchSpec kKeyRemapFindConflict{
     0, 0x1A8C00, 0};
 inline constexpr PatchSpec kKeyRemapSetBinding{
     "keybinds.SetBinding", "48 8B C4 89 50 10 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 50", 0, 0x16E940, 0};
+// Achievements (#54): the Steam achievement object's UserStatsReceived handler (0x140D42D68, (this, param)) and
+// its unlock (0x140D4299C, (this, const char* name) -> bool). Inline hooks: DS2Fix checks BFA after each.
+inline constexpr PatchSpec kAchStatsReceived{
+    "achievements.statsReceived",
+    "48 89 5C 24 18 48 89 6C 24 20 56 57 41 56 48 81 EC B0 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 84 24 A0 00 "
+    "00 00 80 B9 E5 00 00 00 00",
+    0, 0xD42D68, 0};
+inline constexpr PatchSpec kAchUnlock{
+    "achievements.unlock",
+    "48 8B C4 56 57 41 56 48 83 EC 70 48 C7 40 B0 FE FF FF FF 48 89 58 18 48 89 68 20 48 8B 05 ?? ?? ?? ?? 48 33 C4 "
+    "48 89 44 24 60 48 8B F2 48 8B D9 80 B9 E4 00 00 00 00",
+    0, 0xD4299C, 0};
 // Job workers (#72): in the platform object's lazy init (0x14074F828), `lea rax, [rip+X]` (0x14074F876) puts its
 // vtable in place; slot +0x20 is the processor count (0x1409E2208) the ThreadSystem sizes its workers by. Data patch.
 inline constexpr PatchSpec kPlatformVtable{
@@ -1361,7 +1373,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kHudUpdate, kUiManagerRef, kHudGearUpdate, kHealthBarCtor, kHudSoulsCtor,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
-                                 kGearFind,       kGhostHookConditional, kGearInputState, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable,
+                                 kGearFind,       kGhostHookConditional, kGearInputState, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
                                  kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,

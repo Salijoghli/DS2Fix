@@ -88,6 +88,7 @@
 #include "fixes/waypoint.h"
 #include "fixes/worldmap.h"
 #include "fixes/workers.h"
+#include "fixes/achievements.h"
 #include "log.h"
 
 static std::wstring GameDir(HMODULE self) {
@@ -138,6 +139,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::arena::Install();
     fixes::rolleyball::Install();
     fixes::climb::Install();  // before climbtest: the probe listens through its climb update hook
+    fixes::achievements::Install();
     fixes::bloodless::Install();  // before itemhelp: resolves the item list entry pattern before that is hooked
     fixes::inventory::Install();
     fixes::cutsceneskip::Install();
