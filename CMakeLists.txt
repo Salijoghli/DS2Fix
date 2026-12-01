@@ -91,6 +91,7 @@ add_library(DS2Fix SHARED
     src/fixes/gamestate.cpp
     src/fixes/gametiming.cpp
     src/fixes/loadtimes.cpp
+    src/fixes/title.cpp
     src/fixes/background.cpp
     src/fixes/audio.cpp
     src/fixes/cursor.cpp
@@ -179,6 +180,7 @@ add_library(DS2Fix SHARED
     src/backuptest.cpp
     src/collecttest.cpp
     src/loadtest.cpp
+    src/titletest.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core ds2fix_settings safetyhook imgui dbghelp psapi dwmapi winmm version)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm windowscodecs ole32 shell32)
@@ -269,6 +271,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_savebackup.cpp
         tests/test_diag.cpp
         tests/test_loadtimes.cpp
+        tests/test_title.cpp
         tests/test_padcache.cpp
         tests/test_gnomad.cpp
         tests/test_leveldefer.cpp

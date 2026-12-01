@@ -46,6 +46,7 @@
 #include "backuptest.h"
 #include "collecttest.h"
 #include "loadtest.h"
+#include "titletest.h"
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
@@ -86,6 +87,7 @@
 #include "fixes/enemyinfo.h"
 #include "fixes/levelscaling.h"
 #include "fixes/loadtimes.h"
+#include "fixes/title.h"
 #include "fixes/postfx.h"
 #include "fixes/radialmenu.h"
 #include "fixes/sacrifice.h"
@@ -149,6 +151,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::lightfade::Install();
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
     menu::native::Install(g_dir);
+    fixes::title::Install();  // after native (gfx hooks), hud (draw listener) and loadtimes (tick listener order)
     fixes::postfx::Install();
     fixes::leveldefer::Install();  // after camera / gamestate, before cheats hooks addExperience
     fixes::cheats::Install();
@@ -212,8 +215,10 @@ static DWORD WINAPI InitHooks(LPVOID) {
     collecttest::Install(g_dir);  // collectibles on the map check; nothing without the flag file
     pausetest::Install(g_dir);  // pause menu flicker check (DS2Fix_pausetest "delay=<s>"); after menu::native
     loadtest::Install(g_dir);  // load time comparison (Restart from checkpoint); nothing without the flag file
+    titletest::Install();  // launch -> title -> gameplay timing; nothing without the flag file
     diag::Install(g_dir);  // last: the patch summary covers every hook above; watchdog / health thread
     diagtest::Install(g_dir);  // diagnostics check (export, fake freeze); nothing without the flag file
+    fixes::title::NoteHooksDone();  // Start in your last save picks the save once this is over
     return 0;
 }
 
@@ -243,6 +248,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         fixes::introvideos::InstallEarly(g_dir);  // and the startup probe (DS2Fix_introtest)
         fixes::savebackup::Install();      // file imports: copies a save slot before the game overwrites it
         fixes::loadtimes::InstallEarly(g_dir);  // file / Sleep imports (load times, buffered archive reads)
+        titletest::InstallEarly(g_dir);  // title timing probe options, before anything title-related starts
         // Data only (no hook), before the game starts its sound engine.
         fixes::audio::InstallEarly();
         fixes::workers::InstallEarly();  // before WinMain starts the job system
