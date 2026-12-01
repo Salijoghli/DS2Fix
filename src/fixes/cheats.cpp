@@ -1440,6 +1440,20 @@ void* PlayerDataObject() { return PlayerData(); }
 const char* LostRelicsStatus() { return Status(kCollectRelics); }
 const char* StonebitesStatus() { return Status(kCollectStones); }
 bool Enabled() { return g_enabled; }
+bool QuestTurnIn(bool stonebites, int& found, int& turnedIn, int& total) {
+    const TurnInQuest* q = TurnInQuestFor(stonebites ? kCollectStones : kCollectRelics);
+    void* p = g_haveCollect && g_getQuest && q ? FindPlayer(false) : nullptr;
+    void* inv = p ? GetInventory(p) : nullptr;
+    if (!inv) return false;
+    void* qc = GetQuestComponent(p);
+    TurnInPlan plan = PlanTurnIn(inv, qc, kCollectibles[q->which], *q);
+    if (qc) Release(qc);
+    Release(inv);
+    found = plan.found;
+    turnedIn = plan.turnedIn;
+    total = plan.total;
+    return plan.readable;
+}
 
 namespace test {
 void ForceHorseStamina(bool on) { g_testHorse = on; }
