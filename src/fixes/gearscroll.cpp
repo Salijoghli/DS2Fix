@@ -62,8 +62,9 @@
 // Single target: with only one target in reach the game's target switch has nothing to switch to and the notch did
 // nothing at all. When the focus camera switches target it posts its change-target sound (FocusCameraStateDesc
 // default "Focus_Camera_OnChangeTarget"; UI_HUD_Reticle_Acquire_Target is the HUD's acquire sound, counted too). A
-// notch during focus is kept for kFocusWaitS; if neither sound was posted in that time (seen through the audio
-// module's event post hook) the target didn't change, so the notch switches gear instead. With 2+ targets the game
+// notch during focus is kept for kFocusWaitS; if the lock-on target (the focus reticle's +0x1C8, enemyinfo) is the same
+// after it (or, with the target unknown, neither sound was posted: the audio module's event post hook) the target
+// didn't change, so the notch switches gear instead. With 2+ targets the game
 // switches the target as before. F2 Dev > Testing "Gear wheel with one focus target". The controller's gear buttons
 // (D-pad by default) are DS2Fix's own and hidden from the game, so they switch gear in focus anyway (the game's
 // target switch on the pad is the right stick).
@@ -88,6 +89,7 @@
 #include "gearlist.h"
 #include "fixes/audio.h"
 #include "fixes/camera.h"
+#include "fixes/enemyinfo.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/gun.h"
@@ -165,6 +167,7 @@ std::atomic<unsigned> g_targetSounds{0};  // target-change sounds posted (any th
 long g_focusDw = 0;                       // game thread: notches waiting for the target-change check
 double g_focusT = 0;
 unsigned g_focusSounds = 0;
+void* g_focusTarget = nullptr;            // game thread: the lock-on target when the waiting notches started
 
 // Audio thread(s): the focus camera's target-change sound.
 void OnSoundPosted(const char* name, uint32_t) {
@@ -459,6 +462,17 @@ void Step(void* owner, int dir) {
     if (next == current) return;
     void* item = gear[next].p;
     bool instant = holdable && CanActivateFn(item) != holdable;
+    // While aiming, Soul Splitter (no aim) is skipped: selecting it left the aim running on the gear under it.
+    if (instant && fixes::gun::NoSplitterAim() && fixes::gun::AimingNow()) {
+        int after = (next + dir + n) % n;
+        static int logs = 0;
+        if (logs++ < 10) logger::Write("GearScroll: aiming: Soul Splitter skipped (it doesn't aim)");
+        if (after == current) return;
+        next = after;
+        item = gear[next].p;
+        instant = holdable && CanActivateFn(item) != holdable;
+        if (instant) return;
+    }
     if (instant) {
         g_virtual = item;
         g_virtualOver = active.p;
@@ -468,7 +482,7 @@ void Step(void* owner, int dir) {
         if (mine) g_virtual = nullptr;
         CallSetter(owner, item);  // also redraws the HUD icon when coming back to the same gear
     }
-    if (g_logged++ < 8)
+    if (g_logged++ < 40)
         logger::Info("GearScroll: gear {} of {}{}", next + 1, n, instant ? " (instant-use, middle click uses it)" : "");
 }
 
@@ -516,10 +530,9 @@ int __fastcall GearButtonDetour(void* state) {
     int none = 0;
     if (g_virtual && g_gearDefaultOff && fixes::gun::NoSplitterAim() && !g_mounted && g_pass == kTake &&
         ReadGearState(state, &player, &none) && player && player == g_virtualOwner) {
-        static double lastLog = -10;
-        double now = timing::Seconds();
-        if (now - lastLog > 2) {
-            lastLog = now;
+        static void* loggedFor = nullptr;  // once per Soul Splitter selection (the handler runs every frame)
+        if (loggedFor != g_virtual.load()) {
+            loggedFor = g_virtual.load();
             logger::Write("GearScroll: gear key held back: Soul Splitter is selected (the gear under it would be used "
                           "or aimed)");
         }
@@ -630,11 +643,12 @@ void OnTick() {
     long focusDw = 0;  // focus notches that switched no target: they switch gear
     if (focus) {
         g_lastWheel = wheel;
-        bool single = g_focusGear.load(std::memory_order_relaxed) && audio::PostHooked();
+        bool single = g_focusGear.load(std::memory_order_relaxed);
         if (wheelStep && single) {
             if (!g_focusDw) {
                 g_focusT = timing::Seconds();
                 g_focusSounds = g_targetSounds.load(std::memory_order_relaxed);
+                g_focusTarget = enemyinfo::LockedTarget();
             }
             g_focusDw += dw - dw % 120;
         } else if (wheelStep && !g_focusLogged) {
@@ -644,12 +658,20 @@ void OnTick() {
         }
         if (g_focusDw && timing::Seconds() - g_focusT >= kFocusWaitS) {
             unsigned sounds = g_targetSounds.load(std::memory_order_relaxed) - g_focusSounds;
+            void* target = enemyinfo::LockedTarget();
+            // The lock-on target (the focus reticle's) changed, or (target unknown) the change-target sound played.
+            bool switched = g_focusTarget && target ? target != g_focusTarget : sounds != 0;
             static int logs = 0;
-            if (sounds) {
-                if (logs++ < 30) logger::Write("GearScroll: focus, the wheel switched the target (game)");
+            if (switched) {
+                if (logs++ < 30)
+                    logger::Info("GearScroll: focus, the wheel switched the target (game; target {} -> {}, {} sound(s))",
+                                 g_focusTarget, target, sounds);
             } else {
                 focusDw = g_focusDw;
-                if (logs++ < 30) logger::Write("GearScroll: focus with no other target: the wheel switches gear");
+                if (logs++ < 30)
+                    logger::Info("GearScroll: focus with no other target: the wheel switches gear (target {} kept, {} "
+                                 "sound(s))",
+                                 target, sounds);
             }
             g_focusDw = 0;
         }

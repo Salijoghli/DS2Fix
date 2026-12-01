@@ -109,6 +109,7 @@ add_library(DS2Fix SHARED
     src/fixes/cutsceneskip.cpp
     src/fixes/randomizer.cpp
     src/fixes/levelscaling.cpp
+    src/fixes/enemyinfo.cpp
     src/fixes/keycombos.cpp
     src/fixes/keymove.cpp
     src/fixes/gun.cpp
@@ -206,6 +207,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_leveldefer.cpp
         tests/test_jumpcam.cpp
         tests/test_padglyphs.cpp
+        tests/test_enemyinfo.cpp
         tests/stubs.cpp
         src/settings.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core doctest::doctest)

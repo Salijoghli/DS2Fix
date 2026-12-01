@@ -98,6 +98,67 @@ Screenshots with the panel go to `DS2Fix_camedtest_captures\`, the result to `DS
 PASS|FAIL|SKIP`). `delay=<s>` waits longer before starting. It needs Death on open ground with no wall right behind the
 camera. See an in-game check.
 
+## How the title gets you into the game faster
+
+`src/fixes/title.cpp` (details there), measured by `LoadTimes:` and `Title:` lines in `DS2Fix.log`.
+The game's way in: press-any-key screen -> save list -> the picked save's world loads behind a loading screen
+(`Save.loadGame(slot)`, the title load: run 26 took 4.86 s, 282 frames at the 60 FPS loading cap with the main
+thread idle 79% and the disk idle) -> main menu with Death in his world -> Continue (0.08 s).
+
+- **Title loads without the frame cap** (`src/fixes/loadtimes.cpp`, `[Debug] TitleUncapped`, F2 Dev > Testing): the
+  title load, the early load below and Continue run with no frame cap for at most 15 s each, then the 60 FPS loading
+  cap is back (it guards against the high frame rate loading screen hang players reported). The game's own per-frame
+  load steps come as often as the main thread can run them. Each load line says how many of its frames ran uncapped.
+- **Early save load** (`[Debug] TitlePreload`, F2 Dev > Testing, used from the next start): while the press-any-key
+  screen (or the save list) is up, no player exists yet and the save manager lists a save in the active slot,
+  DS2Fix makes the save list's own request for that slot (`Save.loadGame`, native hooked as `title.loadGame`), so the
+  world loads while the player looks at the title. A key pressed meanwhile waits (at most 15 s) until it is done, so
+  the game's next steps don't load anything at the same time. When the save list then picks that slot, the game's
+  request is left out and its loading screen finds the world loaded; if that screen is still up 4 s after the load
+  was done, the request is made after all. Another slot, a new game, or a world that changed meanwhile (another
+  game state or player object, the map loader ran) get the game's own request as usual. The story recap is left out
+  for the early load (no loading screen to show it on). Only the first title of a session; back at the title from
+  the game, nothing changes.
+- **Start in your last save** (`[IntroVideos] SkipTitle`, off by default): DS2Fix takes the player's steps through
+  the movies' own ActionScript: the press-any-key screen's `_root.onExit` (what its button animation ends with), the
+  save list's row of the active save slot (`selectedIndex`, read back before going on) and `_root.activateSelectedGame`
+  (only for a plain save; empty, damaged, recovered or content-restricted rows leave the save list to the player),
+  and the main menu's first row when it is Continue (`_root.OnMenuListItemClick` with that row, once the menu is set
+  up). Shift or Esc held while the game starts (or pressed before Continue) stops it; a step with no next screen in
+  90 s stops it too. `SkipTitle:` lines in the log.
+- **Loader threads**: the "thread 0x140a175dc" Sleep that looked like loader polling is an idle heartbeat (no work,
+  nothing waits on it), so it is left alone; the load lines now give the loader threads' CPU time and the game's
+  waits by call site instead.
+## Deathgrip on creatures (findings, vanilla)
+
+The game's only Deathgrip marker outside aiming is the GhostHookPoint effect, spawned by the scripts of grab points
+(traversal nubs, flip walls, heartstones, Dead Lord / Archon / Construct boss weak points). Creatures get none. The
+Deathgrip gear keeps a target record (+0x490..+0x528: type +0x4A0, target-valid flag +0x520, objects at +0x4B0 /
++0x4B8); the game's GhostHookConditional pulls only when both type and valid are set. an in-game check logs that record,
+the interact prompt and the aim reticle state. On the Swarm's phantoms (swarm/swarm, body PhantomBody) the record is
+type 4 with valid always 0, also while aiming with Deathgrip (record type 0 then, reticle state flickering 1 / 3), and
+no pull happens. The Swarm is not among the creatures with a "grabbed by Deathgrip" state (MonsterGhostHookGrab in
+scripts.obsp: constructs, skeletons, makers, human ghosts, vengeful spirits, ...), so the game sees the phantom as a
+candidate but never validates it: vanilla behaviour; DS2Fix doesn't touch Deathgrip targeting.
+
+## How aim higher works
+
+The aim camera (TargetCameraState: Redemption, pickup guns, Deathgrip, Voidwalker) keeps its pitch within its
+TargetCameraStateDesc's MinTiltAngle (+0x50) .. MaxTiltAngle (+0x4C), in degrees from straight down (90 = level). The
+game's values: `base/targetcamerastate` (every aimed gear on foot; the guns, grabbable and no-weapon descs inherit it)
+55 .. 125, i.e. 35 degrees down and 35 up; `base/ruintargetcamerastate` (aiming on Despair) 75 .. 150 (15 down, 60
+up); the engine default is 45 .. 145. Three places clamp: the state's activation (0x1401C34E4), the mouse / stick look
+(0x1401C4E04) and the recoil kick in the update (0x1401C3EB4). DS2Fix hooks the update and raises MaxTiltAngle for the
+length of the call (put back right after), so look and recoil allow the higher limit. The update then builds the camera
+matrix as an orbit around the focus point (Death + focus height): T(side, up, distance) * Rx(pitch) * Rz(yaw) *
+T(focus). Above level the orbit takes the camera below the focus point, so after the update, while the view's pitch is
+above the orbit limit (the game's MaxTiltAngle, lower where the camera would come within 25 units of the height of
+Death's feet), DS2Fix moves the matrix's position back to the orbit at that limit and leaves the rows (the view) at
+the full pitch: the camera stays put and only the view turns. The game computes its aim ray (0x1401C5284: the reticle
+through this matrix, the next update; aim yaw / pitch at +0xB0 / +0xB4, copied to the player +0xA70 / +0xA74) from
+the same matrix, so shots go where the reticle points. Math in `src/aimpitchlogic.h` (unit tested). F2 Dev > Testing
+**Aim higher** (on, 80 degrees; 35 to 85) until it is confirmed in game.
+
 ## How Restart from checkpoint works
 
 The pause menu row is added like Mod Settings (`src/menu/native.cpp`). Choosing it hands the game a Quit choice, so the game opens its own Quit confirmation, which DS2Fix retitles; No and Back go to the game as usual. Yes is kept from the game and runs, through the game's own ActionScript-to-script bridge, the same calls as the game's "Load Last Save" script module: `Save.loadContinueGame()` (queues a load of the active save slot, the save the main menu's Continue loads), `WindowManager.setWindow("ui_core/loadingscreen")` (closes the pause menu, shows the loading screen) and `WindowManager.setUITransition("ui_hud/hud", "Hud", 3)`, the same sequence as the game's own in-game Load Game. Each call, its result, the load as it goes (save manager, game state, new player object, window in front) and the return to gameplay (with the player's position) are written to `DS2Fix.log`.
@@ -321,6 +382,21 @@ Telemetry: about once a second during HUD updates, DS2Fix reads the HUD heap's f
 the heaps in its arena (pGlobalHeap's children, under its lock). It logs a `UIMemory:` line once a minute and
 whenever arena use crosses a new 10% step of the game's block size (above 100% is where the game would have
 crashed), with the live, created (`_root.damageNumberID`) and skipped damage-number counts.
+
+## How the boss name works
+
+The game shows an enemy's name, level and health only on the lock-on reticle (HUD control `HudFocusTargetID`, movie
+`reticule_focus`, whose ActionScript hands its text fields to the game with `REGISTER`), while locked on. A boss (the
+script's `registerBoss`: bit 10 of the monster's +0xCE4, kept by the boss manager singleton at +0x70) gets its own
+reticle without text and the health bar (hudcanvas `_root.bosshealth`, bottom centre) without a name, so its name shows
+nowhere. With `[HUD] BossName` Top, DS2Fix adds a text field to the HUD movie (hudcanvas, a black copy under it as a
+shadow; its own TextFormat with the first font of `$MenuFontMedium`, `Ascender Serif`, ... whose "MMMMMMMM" lays out
+wider than "iiiiiiii": a font the movie lacks draws boxes) and, after every HUD update, shows the registered boss's
+name (its description's text key, looked up in the player's language) while the boss bar is visible: at the top
+centre, or right under the bar when the bar's bounds reach the top. The level is added while the boss reticle is on
+screen (locked on), also while the boss is within a few degrees of the camera's axis (`Looking`; the active camera's
+matrix from the World singleton), or never. Regular enemies are not touched. Decisions in `src/enemyinfologic.h` (unit
+tested), game side in `src/fixes/enemyinfo.cpp`.
 
 ## How the sound fix works
 

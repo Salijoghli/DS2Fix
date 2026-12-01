@@ -29,6 +29,7 @@
 #include "fixes/gearscroll.h"
 #include "fixes/gun.h"
 #include "fixes/framelimiter.h"
+#include "fixes/enemyinfo.h"
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
 #include "fixes/keycombos.h"
@@ -237,6 +238,15 @@ std::vector<Setting> Build() {
            "The gilt counter stays on screen instead of fading out a few seconds after it changes. Hide gilt "
            "and XP pop-ups wins. Not during cutscenes, dialogue or menus."}})
         add({"Interface/HUD", L"HUD", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
+    add({"Interface/HUD", L"HUD", L"BossName", "Boss name",
+         "The game shows a boss's name nowhere. Top = the name of the boss you're fighting at the top of the screen "
+         "while its health bar is up (under the bar when your HUD layout puts the bars at the top). Game = none. "
+         "Other enemies keep the game's own name and level on the lock-on reticle.",
+         K::Choice, 0, 0, 0, nullptr, L"Game", {L"Game", L"Top"}, false, fixes::enemyinfo::Reload});
+    add({"Interface/HUD", L"HUD", L"BossLevel", "Boss level",
+         "Level after the boss's name at the top. Game = only while locked on to the boss. Looking = also while the "
+         "camera looks at the boss. Never = not shown.",
+         K::Choice, 0, 0, 0, nullptr, L"Game", {L"Game", L"Looking", L"Never"}, false, fixes::enemyinfo::Reload});
 
     // ---- HUD layout: preset (first row of the section; Read shows Custom once a part was moved by hand, see below)
     {
