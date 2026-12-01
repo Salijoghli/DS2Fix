@@ -30,6 +30,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   Land of the Dead: only a step, then stuck; any wall above ~140 FPS). The game's check for "stuck against
   something" measured the move per frame, so a normal climb looked stuck at high frame rates; it now measures
   per time. The same check for walking and ledges too.
+- **Smoother on many-core CPUs**: the game started a job thread for every logical processor, and on 16 or more
+  they spent their time fighting over one job queue (players worked around it with `start /affinity`). The job
+  system now uses at most 8 processors (7 worker threads). The log notes it when it caps.
 - **Key bindings kept**: changed keys are saved to `controls.dcon` right after each change or Reset Keys; the
   game saved them only when it was left through its own menu, so Alt+F4 or a crash lost them.
 - **No hitches from empty controller slots**: with no controller, or after one is unplugged, the game's controller
