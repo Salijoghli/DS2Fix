@@ -943,6 +943,17 @@ inline constexpr PatchSpec kGunInteractDrop{
     "gun.interactDrop",
     "48 8B 53 10 8B 82 44 01 00 00 C1 E8 07 A8 01 75 ?? 48 8B 03 8B 92 E0 00 00 00 48 8B CB FF 90 A8 00 00 00", 0x11,
     0x6188D0, 0x14};
+// Pickup guns: the same handler's first branch. The state desc's flags +0x144: bit 8 AllowContext (else the handler
+// answers "not handled" at once), bit 7 OverrideContext. With OverrideContext set (the gun's move state) the state's
+// own interact transition runs BEFORE the context manager, so the drop above is never reached: a tap drops the gun
+// even next to a chest. Mid hook on `mov rax,[rbx]` of that early transition; hook +0x23 is the
+// `call 0x14065106C` (context manager activate, rcx = [[rbx+0x18]+0xB28]); the skip goes to `mov al, cl`
+// (0x1406188E4: the handler returns cl).
+inline constexpr PatchSpec kGunInteractFirst{
+    "gun.interactFirst",
+    "8B 8A 44 01 00 00 8B C1 C1 E8 08 A8 01 74 ?? C1 E9 07 F6 C1 01 74 ?? 48 8B 03 8B 92 E0 00 00 00 48 8B CB FF 90 "
+    "A8 00 00 00 8A C8 84 C0 75 ?? 48 8B 43 18 48 8B 88 28 0B 00 00 E8",
+    0x17, 0x618891, 0x53};
 // Key Bindings: CharacterMenu requestKeyRemapping(menu, movie, callbackName, row) (0x1401A843C), the script call
 // that opens the "press a key" prompt: stores the callback (+0x308, name +0x310) and the row (+0x330). The game
 // then feeds key presses to its remap handler (0x1401A8488) until it answers CallbackKeyRemapResponse. Inline hook.
@@ -1482,7 +1493,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kLevelUpCheck,
-                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kGunInteractDrop,
+                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kGunInteractDrop, kGunInteractFirst,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,

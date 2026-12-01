@@ -21,15 +21,21 @@
 //             with a gun held (input context 6) that step is skipped as well, so the spread stays at the first shot's.
 //             The camera distance and FOV don't change with movement either way.
 // Aim circle  The aim camera hands the weapon's reticle scale (+0x554: 1 standing, more while moving / firing) to the
-//             HUD's Reticle_Scale (patches::kGunReticleScale). With a gun held it gets AimCircleScale / 100 instead:
-//             a fixed size that never grows, like Redemption's.
+//             HUD's Reticle_Scale (patches::kGunReticleScale; rbx = the aimed weapon, 0 = none). With a gun held, or
+//             while aiming Redemption (script class gear_gun/gear_gun; not Deathgrip or Voidwalker, which use the
+//             same aim camera), it gets AimCircleScale / 100 instead: a fixed size that never grows.
 // Hold to     The interact key (GameplayCommandId CONTEXT 5) goes to the move state's interact handler (base
-// drop        MoveState 0x140618858). It first lets the player's context manager act (PlayerContextMan, player +0xB28,
-//             activate 0x14065106C: open a chest, pick up an item, talk, pull a lever, pick up the gun, ...). Only when
-//             that did nothing does the state take its own interact transition, which with a gun in hand drops the
-//             gun (patches::kGunInteractDrop). Every press goes to the game as it is, so chests, potions, levers and
-//             the rest work as in the game; only that drop transition is cancelled (the handler answers "not
-//             handled") while the keyboard / mouse press is shorter than the hold time (kHoldMs, always on). If the key is
+// drop        MoveState 0x140618858). Its desc's AllowContext (flags +0x144 bit 8) must be set; OverrideContext
+//             (bit 7) picks the order. Without it the player's context manager acts first (PlayerContextMan, player
+//             +0xB28, activate 0x14065106C: open a chest, pick up an item, talk, pull a lever, pick up the gun, ...)
+//             and the state's own interact transition (OnContext, desc +0xE0) runs only when that did nothing
+//             (patches::kGunInteractDrop). The gun's move state has OverrideContext: its OnContext transition (the
+//             drop) runs FIRST, so in the game a tap drops the gun even next to a chest
+//             (patches::kGunInteractFirst). While the keyboard / mouse press is shorter than the hold time (kHoldMs;
+//             F2 Dev > Testing "Hold to drop gun", on by default) that transition is cancelled at either place; at
+//             the first one DS2Fix runs the context manager itself instead and the handler returns its answer, so a
+//             tap opens a chest, picks up an item or pulls a lever. A press the context manager used never drops
+//             the gun, even held on. Every press goes to the game as it is. If the key is
 //             still down when the hold time is reached, the keyboard / mouse map's answer for CONTEXT
 //             (patches::kInputCommandDown) goes up for kRepressS and down again, so the game sees a new press and
 //             this time the drop goes through. Not for the controller (its map has its own query: no tracked press,
@@ -51,6 +57,7 @@
 
 #include "config.h"
 #include "fixes/gamestate.h"
+#include "fixes/itemhelp.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -74,8 +81,10 @@ using GetPlayer_t = void*(__fastcall*)(void*);
 using InputContext_t = int(__fastcall*)();
 
 SafetyHookInline g_recoilHook, g_cmdHook;
-SafetyHookMid g_scatterHook, g_shotSpreadHook, g_reticleHook, g_dropHook;
-uintptr_t g_scatterSkip = 0, g_shotSpreadSkip = 0, g_dropSkip = 0;
+SafetyHookMid g_scatterHook, g_shotSpreadHook, g_reticleHook, g_dropHook, g_firstHook;
+uintptr_t g_scatterSkip = 0, g_shotSpreadSkip = 0, g_dropSkip = 0, g_firstSkip = 0;
+using Activate_t = bool(__fastcall*)(void*);
+Activate_t g_activate = nullptr;  // PlayerContextMan activate (0x14065106C), read from the call in kGunInteractFirst
 GetPlayer_t g_getPlayer = nullptr;
 InputContext_t g_inputContext = nullptr;
 
@@ -83,11 +92,12 @@ std::atomic<bool> g_forceGame{false}, g_tryJump{false};
 std::atomic<unsigned> g_forceJumps{0};
 std::atomic<int> g_circle{70};
 std::atomic<bool> g_logRecoil{false}, g_logScatter{false};
+std::atomic<bool> g_holdToDrop{true};  // F2 Dev > Testing "Hold to drop gun" (dev only, not in the ini)
 
 test::Stats g_stats;  // game thread
 
 bool GameMode() { return g_forceGame.load(std::memory_order_relaxed); }
-int HoldMs() { return GameMode() ? 0 : kHoldMs; }
+int HoldMs() { return GameMode() || !g_holdToDrop.load(std::memory_order_relaxed) ? 0 : kHoldMs; }
 
 bool GunHeld() {
     if (!g_inputContext) return false;
@@ -162,9 +172,29 @@ void OnShotSpread(safetyhook::Context& ctx) {
     ctx.rip = g_shotSpreadSkip;
 }
 
-// ---- Aim circle: xmm8 = the reticle scale going to the HUD
+// ---- Aim circle: xmm8 = the reticle scale going to the HUD, rbx = the aimed weapon (0 = none)
+// Redemption (the gear pistol): script class gear_gun/gear_gun. Cached per weapon object, checked again every second.
+bool IsRedemption(uintptr_t weapon) {
+    static uintptr_t last = 0;
+    static bool lastIs = false;
+    static double lastT = -10;
+    if (!weapon) return false;
+    double now = timing::Seconds();
+    if (weapon != last || now - lastT > 1.0) {
+        std::string cls = fixes::itemhelp::ItemClassName(reinterpret_cast<void*>(weapon));
+        bool is = cls.find("gear_gun/gear_gun") != std::string::npos;
+        if (is && (!lastIs || weapon != last))
+            logger::Info("Gun: aiming Redemption ({}): aim circle {}%", cls, g_circle.load());
+        last = weapon;
+        lastIs = is;
+        lastT = now;
+    }
+    return lastIs;
+}
+
 void OnReticleScale(safetyhook::Context& ctx) {
-    if (GameMode() || !GunHeld()) return;
+    if (GameMode()) return;
+    if (!GunHeld() && !IsRedemption(ctx.rbx)) return;
     ctx.xmm8.f32[0] = static_cast<float>(g_circle.load(std::memory_order_relaxed)) / 100.0f;
 }
 
@@ -180,6 +210,7 @@ struct Press {
     bool drop = false;       // the drop transition went through
     bool dropped = false;    // drop and the gun is down: the rest of the press is held back
     bool blocked = false;    // a press inside the block time after a drop: held back whole
+    bool used = false;       // the context manager used the press (chest, item, lever, ...): never a drop
 };
 Press g_press;
 double g_blockUntil = 0;  // timing::Seconds until which new interact presses are held back (after a drop)
@@ -189,7 +220,7 @@ bool GateContext(void* map, int inputContext, bool down) {
     double now = timing::Seconds();
     if (!down) {
         if (map == g_press.map) {
-            if (g_press.cancelled && !g_press.drop) {
+            if (g_press.cancelled && !g_press.drop && !g_press.used) {
                 ++g_stats.tapsHeld;
                 logger::Info("Gun: interact key released after {:.2f} s: gun kept (hold {} ms to drop it)",
                              now - g_press.t0, HoldMs());
@@ -215,6 +246,7 @@ bool GateContext(void* map, int inputContext, bool down) {
             ++g_stats.presses;
             g_stats.pressContext = ReadContextType();
             g_stats.pressGated = false;
+            g_stats.pressUsed = false;
             logger::Info("Gun: interact key pressed with a gun (context {}): passed on", g_stats.pressContext);
         }
     }
@@ -225,7 +257,7 @@ bool GateContext(void* map, int inputContext, bool down) {
         g_press.dropped = true;
         return false;
     }
-    if (g_press.cancelled && !g_press.allow && inputContext == kGunInputContext &&
+    if (g_press.cancelled && !g_press.used && !g_press.allow && inputContext == kGunInputContext &&
         (now - g_press.t0) * 1000.0 >= HoldMs()) {
         g_press.allow = true;
         g_press.upUntil = now + kRepressS;
@@ -235,22 +267,53 @@ bool GateContext(void* map, int inputContext, bool down) {
     return now >= g_press.upUntil;
 }
 
-// The move state's own interact transition after the context manager did nothing (rbx = move state): with a gun in
-// hand it drops the gun. Cancelled for a keyboard / mouse press shorter than the hold time.
-void OnInteractDrop(safetyhook::Context& ctx) {
-    if (GameMode() || HoldMs() <= 0 || !g_press.map || !g_press.gun || g_press.blocked) return;
-    if (!GunHeld() || !gamestate::InGameplay()) return;
-    if (g_press.allow) {
+// The move state's own interact transition (OnContext): with a gun in hand it drops the gun. True = cancel it (a
+// keyboard / mouse press shorter than the hold time, or one the context manager used), false = let it run.
+bool CancelDrop(const char* where) {
+    if (GameMode() || HoldMs() <= 0 || !g_press.map || !g_press.gun || g_press.blocked) return false;
+    if (!GunHeld() || !gamestate::InGameplay()) return false;
+    if (g_press.allow && !g_press.used) {
         g_press.drop = true;
-        return;
+        return false;
     }
     if (!g_press.cancelled) {
         g_press.cancelled = true;
         g_stats.pressGated = true;
-        logger::Info("Gun: nothing to interact with: drop held back (hold {} ms to drop the gun)", HoldMs());
+        logger::Info("Gun: drop held back ({}; hold {} ms to drop the gun)", where, HoldMs());
     }
+    return true;
+}
+
+// After the context manager did nothing (rbx = move state; states without OverrideContext).
+void OnInteractDrop(safetyhook::Context& ctx) {
+    if (!CancelDrop("nothing to interact with")) return;
     ctx.rcx = 0;  // the handler answers "not handled"
     ctx.rip = g_dropSkip;
+}
+
+bool CallActivate(void* man) {
+    __try {
+        return g_activate(man);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Before the context manager (OverrideContext: the gun's move state; rbx = move state). When the drop is cancelled the
+// context manager runs here, as the handler would run it next, and the handler returns its answer.
+void OnInteractFirst(safetyhook::Context& ctx) {
+    if (!CancelDrop("the press goes to the context manager")) return;
+    uintptr_t player = ReadSafe<uintptr_t>(ctx.rbx + 0x18, 0);
+    uintptr_t man = player ? ReadSafe<uintptr_t>(player + kContextMan, 0) : 0;
+    bool used = man && CallActivate(reinterpret_cast<void*>(man));
+    if (used && !g_press.used) {
+        g_press.used = true;
+        g_stats.pressUsed = true;
+        ++g_stats.pressesUsed;
+        logger::Info("Gun: interact press used by the game (context {}): gun kept", g_stats.pressContext);
+    }
+    ctx.rcx = used ? 1 : 0;
+    ctx.rip = g_firstSkip;
 }
 
 // Test only: the player's forceJump (script native 0x1404ACF5C: character vtable slot 0x610).
@@ -284,6 +347,12 @@ bool __fastcall CommandDownDetour(void* map, int command, int inputContext) {
 
 void* HeldGun() { return GunHeld() ? g_stats.weapon : nullptr; }
 
+bool HoldToDrop() { return g_holdToDrop.load(); }
+void SetHoldToDrop(bool on) {
+    if (g_holdToDrop.exchange(on) != on)
+        logger::Info("Gun: hold to drop {} (F2 Dev > Testing)", on ? "on" : "off: a tap drops the gun as in the game");
+}
+
 namespace test {
 void ForceGame(bool on) { g_forceGame = on; }
 void TryForceJump(bool on) { g_tryJump = on; }
@@ -306,7 +375,9 @@ void Reload() {
     int circle = std::clamp(config::GetInt(kSection, L"AimCircleScale", 45), kMinCircle, kMaxCircle);
     bool changed = circle != g_circle.exchange(circle);
     static bool first = true;
-    if (changed || first) logger::Info("Gun: aim circle {}%, hold to drop {} ms", circle, kHoldMs);
+    if (changed || first)
+        logger::Info("Gun: aim circle {}% (pickup guns and Redemption), hold to drop {}", circle,
+                     g_holdToDrop ? std::to_string(kHoldMs) + " ms" : std::string("off"));
     first = false;
     g_logRecoil = false;
     g_logScatter = false;
@@ -335,13 +406,23 @@ void Install() {
         g_dropSkip = a + patches::kGunInteractDrop.skipOffset;
         g_dropHook = safetyhook::create_mid(reinterpret_cast<void*>(a), &OnInteractDrop);
     }
+    if (uintptr_t a = memory::Resolve(patches::kGunInteractFirst); a && g_inputContext) {
+        uintptr_t call = a + 0x23;  // call 0x14065106C (context manager activate)
+        if (*reinterpret_cast<const uint8_t*>(call) == 0xE8) {
+            g_activate = reinterpret_cast<Activate_t>(call + 5 + *reinterpret_cast<const int32_t*>(call + 1));
+            g_firstSkip = a + patches::kGunInteractFirst.skipOffset;
+            g_firstHook = safetyhook::create_mid(reinterpret_cast<void*>(a), &OnInteractFirst);
+        }
+    }
     if (uintptr_t a = memory::Resolve(patches::kInputCommandDown)) {
         g_cmdHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&CommandDownDetour));
         g_stats.hooked[2] = static_cast<bool>(g_cmdHook);
     }
-    logger::Info("Gun: hooks: recoil {}, movement spread {}, shot spread {}, aim circle {}, interact key {}, drop {}",
+    logger::Info("Gun: hooks: recoil {}, movement spread {}, shot spread {}, aim circle {}, interact key {}, drop {}, "
+                 "drop first {}",
                  g_stats.hooked[0] ? "ok" : "MISSING", g_stats.hooked[1] ? "ok" : "MISSING",
                  g_shotSpreadHook ? "ok" : "MISSING", g_reticleHook ? "ok" : "MISSING",
-                 g_stats.hooked[2] ? "ok" : "MISSING", g_dropHook ? "ok" : "MISSING (drops at once)");
+                 g_stats.hooked[2] ? "ok" : "MISSING", g_dropHook ? "ok" : "MISSING (drops at once)",
+                 g_firstHook ? "ok" : "MISSING (a tap drops the gun)");
 }
 }  // namespace fixes::gun
