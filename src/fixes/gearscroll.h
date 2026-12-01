@@ -3,6 +3,14 @@
 namespace fixes::gearscroll {
 void Install();
 void Reload();  // re-read settings (menu)
+// Gear wheel with one focus target (F2 Dev > Testing, on by default): during focus (lock-on) a wheel notch that
+// switched no target (only one in reach) switches gear; off = the wheel is the game's during focus.
+// Middle-click split: stop first (F2 Dev > Testing, on by default): the keyboard move stick reads zero for a few
+// frames before DS2Fix's middle click uses Soul Splitter; off = it is used at once.
+bool SplitStill();
+void SetSplitStill(bool on);
+bool FocusWheelGear();
+void SetFocusWheelGear(bool on);
 
 // For the horse test probe (horsetest.cpp).
 bool Riding();           // the gear owner rides Despair (as last seen in gameplay)
@@ -11,4 +19,7 @@ void* Owner();           // the gear owner (the player), as captured from the ga
 // Game thread: radial slot of the active gear (0 Redemption, 1 Deathgrip, 2 Interdiction / Soul Splitter,
 // 3 Voidwalker), -1 none or other gear, -2 no live gear owner.
 int ActiveRadialSlot();
+// Deathgrip probe (griptest.cpp), game thread: the gear owner's Deathgrip gear (the lookup the game's
+// GhostHookConditional calls) and its target record fields (type, target-valid flag). False if not found.
+bool DeathgripTarget(void** gear, int* type, bool* valid);
 }
