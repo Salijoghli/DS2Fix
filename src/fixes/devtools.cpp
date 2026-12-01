@@ -1,0 +1,884 @@
+// Dev toolkit (see devtools.h for the commands). Development / testing only.
+//
+// Game paths used (addresses in patches.h unless noted):
+//   Travel: the global script object TeleportHelper's warpToMap(world, region, spawn point, load region, loading
+//     screen window) (binding 0x1402535F4), what the world map's fast travel (MapMenu script) calls with a map icon's
+//     FastTravelWorld / Region / SpawnPoint / LoadRegion and "ui_core/loadingscreen": it checks the world, tells its
+//     onPreWarpToMap listeners, posts the map load (GameHelper.warpToMap 0x14014246C) and shows the loading screen
+//     with the HUD as the UI transition. The spawn point is a waypoint object of the region (the map icons name
+//     "Start" or respawn waypoints). DS2Fix calls it like the movies call script functions: an ExternalInterface "A"
+//     call (target, function, args...; strings pass for Name parameters), made on the HUD movie during the HUD update
+//     (gfx::CallGameOn). The arrival autosave the game makes is redirected by the save guard.
+//   Position: WorldObject vtable +0x68 setPosition(this, const Vector3*) (script Actor.setPosition / MainPlayer.
+//     setPosition, what the Arbiter portal plinths use to move Death), +0x70 getPosition.
+//   Scenes: World::findObjectByName (kFindObjectByName) on the cinematic object, its CinematicComponent and
+//     CinematicComponent::play(component, cinematic, null listener) (kCineModuleInput's calls), as a CinematicModule's
+//     Play input does; without the module nothing fires its outputs (the level script's follow-up doesn't run).
+//   Events: WorldObject::executeEvent (kExecuteEvent), as foundry.cpp. Save flags: kGetSaveFlag / kSetSaveFlag with
+//     Death's world name (World +0x10). Quests, items, level, XP, health, god mode: cheats::dev.
+// Places and scenes: src/devplaces_list.h (tools/devplaces.py from media/worlds.bin).
+#include "fixes/devtools.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <fstream>
+#include <iterator>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "devplaces_list.h"
+#include "fixes/cheats.h"
+#include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
+#include "fixes/hud.h"
+#include "fixes/itemhelp.h"
+#include "fixes/savebackup.h"
+#include "fixes/worldmap.h"
+#include "gfx.h"
+#include "log.h"
+#include "memory.h"
+#include "patches.h"
+#include "timing.h"
+
+namespace fixes::devtools {
+namespace {
+using Name = uint64_t;
+using NameCtor_t = void*(__fastcall*)(Name*, const char*, bool);
+using NameDtor_t = void(__fastcall*)(Name*);
+using NameStr_t = const char*(__fastcall*)(const Name*);
+using FindObject_t = void*(__fastcall*)(void* world, const Name*);
+using ExecEvent_t = bool(__fastcall*)(void* obj, const Name*);
+using GetFlag_t = Name*(__fastcall*)(void*, Name* out, const Name* world, const Name* level, const Name* flag);
+using SetFlag_t = void(__fastcall*)(void*, const Name* world, const Name* level, const Name* flag, const Name* value,
+                                    bool ngp);
+using GetPos_t = float*(__fastcall*)(void*, float*);
+using SetPos_t = void(__fastcall*)(void*, const float*);
+using GetCineComp_t = void**(__fastcall*)(void* obj, void** handleOut);
+using CinePlay_t = void*(__fastcall*)(void* component, void* cinematic, void* listener);
+
+constexpr int kWorldOffset = 0x58;  // WorldObject: World*
+constexpr int kWorldName = 0x10;    // World: Name
+constexpr int kSetPosSlot = 0x68;
+constexpr int kGetPosSlot = 0x70;
+constexpr int kCompOwner = 0x10;      // CinematicComponent: owner object
+constexpr int kCompCinematic = 0x20;  // CinematicComponent: DSCinematic
+
+NameCtor_t g_nameCtor = nullptr;
+NameDtor_t g_nameDtor = nullptr;
+NameStr_t g_nameStr = nullptr;
+FindObject_t g_find = nullptr;
+ExecEvent_t g_exec = nullptr;
+GetFlag_t g_getFlag = nullptr;
+SetFlag_t g_setFlag = nullptr;
+GetCineComp_t g_cineComp = nullptr;
+CinePlay_t g_cinePlay = nullptr;
+
+std::wstring g_dir;
+std::mutex g_m;
+std::deque<std::string> g_queue;
+std::deque<std::string> g_recent;
+std::string g_busy;
+std::string g_whereWorld;
+float g_wherePos[3] = {};
+bool g_whereOk = false;
+std::atomic<bool> g_loadSeen{false};
+
+// Probe (DS2Fix_devtest)
+bool g_probe = false;
+double g_probeDelay = 3;
+int g_probeTotal = 0, g_probeFailed = 0;
+bool g_probeReported = false;
+double g_played = 0, g_lastHud = 0;
+
+// The command being run when it takes more than one step.
+enum class Phase { Idle, Wait, TravelStart, TravelArrive };
+struct Run {
+    Phase phase = Phase::Idle;
+    std::string what;
+    double start = 0, waitLeft = 0, arrivedAt = 0;
+    bool place = false;
+    float target[3] = {};
+    std::string after;  // queued at the front once this finishes (scene after its region's travel)
+};
+Run g_run;
+
+// ---- small text helpers
+
+std::string Trim(std::string s) {
+    size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
+    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+}
+bool IEq(const std::string& a, const char* b) { return _stricmp(a.c_str(), b) == 0; }
+std::vector<std::string> Split(const std::string& s, char sep) {
+    std::vector<std::string> out;
+    size_t p = 0;
+    for (;;) {
+        size_t q = s.find(sep, p);
+        out.push_back(Trim(s.substr(p, q == std::string::npos ? std::string::npos : q - p)));
+        if (q == std::string::npos) break;
+        p = q + 1;
+    }
+    return out;
+}
+bool ParseVec(const std::string& s, float out[3]) {
+    auto parts = Split(s, ',');
+    if (parts.size() != 3) return false;
+    for (int i = 0; i < 3; ++i) {
+        char* end = nullptr;
+        out[i] = std::strtof(parts[i].c_str(), &end);
+        if (!end || end == parts[i].c_str() || !std::isfinite(out[i])) return false;
+    }
+    return true;
+}
+std::string Vec(const float p[3]) {
+    char b[96];
+    std::snprintf(b, sizeof b, "(%.0f, %.0f, %.0f)", p[0], p[1], p[2]);
+    return b;
+}
+
+void Note(const std::string& line, bool failed = false) {
+    logger::Info("Dev: {}", line);
+    if (g_probe && failed) ++g_probeFailed;
+    std::lock_guard lk(g_m);
+    g_recent.push_back(line);
+    while (g_recent.size() > 12) g_recent.pop_front();
+}
+void Fail(const std::string& line) { Note(line + " FAILED", true); }
+
+void Guard(const std::string& why) {
+    if (!savebackup::DevGuard()) savebackup::SetDevGuard(true, ("dev: " + why).c_str());
+}
+
+// ---- guarded game calls (SEH; no C++ objects inside)
+
+void* WorldOf(void* obj) {
+    __try {
+        return obj ? *reinterpret_cast<void**>(static_cast<char*>(obj) + kWorldOffset) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+const char* WorldNameOf(void* world) {
+    __try {
+        auto* n = reinterpret_cast<const Name*>(static_cast<char*>(world) + kWorldName);
+        return *n ? g_nameStr(n) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+bool GetPos(void* obj, float* out) {
+    __try {
+        auto fn = *reinterpret_cast<GetPos_t*>(*reinterpret_cast<char**>(obj) + kGetPosSlot);
+        fn(obj, out);
+        return std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool SetPosRaw(void* obj, const float* in) {
+    __try {
+        auto fn = *reinterpret_cast<SetPos_t*>(*reinterpret_cast<char**>(obj) + kSetPosSlot);
+        fn(obj, in);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void* FindRaw(void* world, const char* name) {
+    Name n[2] = {};
+    void* obj = nullptr;
+    __try {
+        g_nameCtor(n, name, false);
+        obj = g_find(world, n);
+        g_nameDtor(n);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        obj = nullptr;
+    }
+    return obj;
+}
+
+int FireRaw(void* obj, const char* event) {  // 1 / 0 = the game's result, -1 = failed
+    Name n[2] = {};
+    int r = -1;
+    __try {
+        g_nameCtor(n, event, false);
+        r = g_exec(obj, n) ? 1 : 0;
+        g_nameDtor(n);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        r = -1;
+    }
+    return r;
+}
+
+// The flag's value into out ("" = never set); false if the call failed.
+bool ReadFlagRaw(void* world, const char* level, const char* flag, char* out, size_t cap) {
+    Name l[2] = {}, f[2] = {}, v[2] = {};
+    __try {
+        g_nameCtor(l, level, false);
+        g_nameCtor(f, flag, false);
+        g_getFlag(nullptr, v, reinterpret_cast<const Name*>(static_cast<char*>(world) + kWorldName), l, f);
+        const char* s = v[0] ? g_nameStr(v) : "";
+        strncpy_s(out, cap, s ? s : "", _TRUNCATE);
+        g_nameDtor(v);
+        g_nameDtor(f);
+        g_nameDtor(l);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool SetFlagRaw(void* world, const char* level, const char* flag, const char* value) {
+    Name l[2] = {}, f[2] = {}, v[2] = {};
+    __try {
+        g_nameCtor(l, level, false);
+        g_nameCtor(f, flag, false);
+        g_nameCtor(v, value, false);
+        g_setFlag(nullptr, reinterpret_cast<const Name*>(static_cast<char*>(world) + kWorldName), l, f, v, false);
+        g_nameDtor(v);
+        g_nameDtor(f);
+        g_nameDtor(l);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void ReleaseHandle(void* p) {  // the game's intrusive ref count at +8
+    if (!p) return;
+    auto* rc = reinterpret_cast<volatile long*>(static_cast<char*>(p) + 8);
+    if (_InterlockedDecrement(rc) == 0) {
+        *reinterpret_cast<uint32_t*>(static_cast<char*>(p) + 8) = 0xDEADDEAD;
+        (*reinterpret_cast<void(__fastcall***)(void*, int)>(p))[0](p, 1);
+    }
+}
+
+// 3 = started, 2 = component found but the game didn't start it, 1 = object has no playable CinematicComponent,
+// -1 = failed.
+int PlaySceneRaw(void* obj) {
+    __try {
+        void* handle = nullptr;
+        void** got = g_cineComp(obj, &handle);
+        void* comp = got ? *got : nullptr;
+        int r = 1;
+        if (comp && *reinterpret_cast<void**>(static_cast<char*>(comp) + kCompOwner)) {
+            void* cine = *reinterpret_cast<void**>(static_cast<char*>(comp) + kCompCinematic);
+            r = cine && g_cinePlay(comp, cine, nullptr) ? 3 : 2;
+        }
+        ReleaseHandle(handle);
+        return r;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+// ---- game state
+
+void* Player() { return cheats::dev::Player(); }
+
+void* PlayerWorld() { return WorldOf(Player()); }
+
+std::string WorldName(void* world) {
+    const char* s = world ? WorldNameOf(world) : nullptr;
+    return s ? s : "";
+}
+
+bool SetPlayerPos(const float p[3], std::string& result) {
+    void* pl = Player();
+    if (!pl) {
+        result = "no player";
+        return false;
+    }
+    float before[4] = {};
+    GetPos(pl, before);
+    alignas(16) float in[4] = {p[0], p[1], p[2], 0.f};
+    if (!SetPosRaw(pl, in)) {
+        result = "setPosition failed";
+        return false;
+    }
+    float after[4] = {};
+    GetPos(pl, after);
+    float d = std::hypot(after[0] - p[0], after[1] - p[1], after[2] - p[2]);
+    result = "from " + Vec(before) + " to " + Vec(after) + (d > 50 ? " (NOT where asked: the game moved him back?)" : "");
+    return d <= 50;
+}
+
+// ---- tables
+
+const devplaces::Region* FindRegion(const std::string& name) {
+    for (auto& r : devplaces::kRegions)
+        if (IEq(name, r.name)) return &r;
+    return nullptr;
+}
+int RegionIndex(const devplaces::Region* r) { return static_cast<int>(r - devplaces::kRegions); }
+const devplaces::Waypoint* FindWaypoint(int region, const std::string& name) {
+    for (auto& w : devplaces::kWaypoints)
+        if (w.region == region && IEq(name, w.name)) return &w;
+    return nullptr;
+}
+const devplaces::Scene* FindScene(const std::string& name) {
+    for (auto& s : devplaces::kScenes)
+        if (IEq(name, s.name)) return &s;
+    return nullptr;
+}
+// The waypoint of world `world` (script name) nearest (x, y[, z]); null if none.
+const devplaces::Waypoint* NearestWaypoint(const std::string& world, const float* p, bool use3d) {
+    const devplaces::Waypoint* best = nullptr;
+    double bestD = 1e30;
+    for (auto& w : devplaces::kWaypoints) {
+        auto& r = devplaces::kRegions[w.region];
+        if (!IEq(world, devplaces::kWorlds[r.world].script)) continue;
+        double dx = w.pos[0] - p[0], dy = w.pos[1] - p[1], dz = use3d ? w.pos[2] - p[2] : 0;
+        double d = dx * dx + dy * dy + dz * dz;
+        if (d < bestD) bestD = d, best = &w;
+    }
+    return best;
+}
+
+// ---- positions file
+
+std::wstring PositionsPath() { return g_dir + L"DS2Fix_devpositions.txt"; }
+struct SavedPos {
+    std::string name, world;
+    float p[3];
+};
+std::vector<SavedPos> LoadPositions() {
+    std::vector<SavedPos> out;
+    std::ifstream f(PositionsPath());
+    std::string line;
+    while (std::getline(f, line)) {
+        auto parts = Split(line, '|');
+        if (parts.size() != 5 || parts[0].empty()) continue;
+        SavedPos s{parts[0], parts[1], {}};
+        for (int i = 0; i < 3; ++i) s.p[i] = std::strtof(parts[2 + i].c_str(), nullptr);
+        out.push_back(s);
+    }
+    return out;
+}
+bool StorePositions(const std::vector<SavedPos>& all) {
+    std::ofstream f(PositionsPath(), std::ios::trunc);
+    for (auto& s : all) {
+        char b[64];
+        std::snprintf(b, sizeof b, "|%.1f|%.1f|%.1f", s.p[0], s.p[1], s.p[2]);
+        f << s.name << "|" << s.world << b << "\n";
+    }
+    return static_cast<bool>(f);
+}
+
+// ---- running commands (game thread, during the HUD update)
+
+bool ScriptCall(void* movie, const std::vector<std::string>& parts) {
+    gfx::Value a[12];
+    unsigned n = 0;
+    for (auto& p : parts) {
+        if (n == 12) break;
+        bool num = p.size() > 1 && p[0] == '#';
+        a[n++] = num ? gfx::Value::Number(std::atof(p.c_str() + 1)) : gfx::Value::String(p.c_str());
+    }
+    return gfx::CallGameOn(movie, "A", a, n);
+}
+
+void StartTravel(void* movie, const char* world, const char* region, const char* spawn, const char* load,
+                 const std::string& label, const float* place) {
+    Guard("travel");
+    std::vector<std::string> args = {"TeleportHelper", "warpToMap", world, region, spawn, load,
+                                     "ui_core/loadingscreen"};
+    g_loadSeen = false;
+    if (!ScriptCall(movie, args)) {
+        Fail("travel to " + label + ": no ExternalInterface call seen yet to borrow");
+        return;
+    }
+    Note("travel to " + label + ": TeleportHelper.warpToMap(\"" + world + "\", \"" + region + "\", \"" + spawn +
+         "\", \"" + load + "\", \"ui_core/loadingscreen\") called");
+    g_run.phase = Phase::TravelStart;
+    g_run.what = label;
+    g_run.start = timing::Seconds();
+    g_run.place = place != nullptr;
+    if (place) std::copy(place, place + 3, g_run.target);
+}
+
+void GotoRegion(void* movie, const devplaces::Region& r, const std::string& waypoint, const float* place) {
+    const char* world = devplaces::kWorlds[r.world].script;
+    const char* spawn = r.spawn[0] ? r.spawn : "Start";
+    std::string label = std::string(r.name);
+    float target[3];
+    const float* placeAt = place;
+    if (!waypoint.empty()) {
+        auto* w = FindWaypoint(RegionIndex(&r), waypoint);
+        if (!w) return Fail("goto " + label + "/" + waypoint + ": no waypoint of that name in " + label);
+        spawn = w->name;
+        label += "/" + std::string(w->name);
+        std::copy(w->pos, w->pos + 3, target);
+        if (!placeAt) placeAt = target;  // checked on arrival; moved there if the game put him elsewhere
+    }
+    StartTravel(movie, world, r.name, spawn, r.load, label, placeAt);
+}
+
+void Execute(void* movie, const std::string& line);
+
+bool StartScene(const std::string& name, bool mayTravel, void* movie) {
+    void* world = PlayerWorld();
+    if (!world) return Fail("scene " + name + ": no player"), false;
+    void* obj = FindRaw(world, name.c_str());
+    if (!obj) {
+        auto* s = FindScene(name);
+        if (mayTravel && s) {
+            auto& r = devplaces::kRegions[s->region];
+            Note("scene " + name + ": not in " + WorldName(world) + " now; travelling to its region " + r.name + " first");
+            GotoRegion(movie, r, "", nullptr);
+            if (g_run.phase != Phase::Idle) g_run.after = "scene!=" + name;
+            return true;
+        }
+        return Fail("scene " + name + ": no object of that name in " + WorldName(world)), false;
+    }
+    Guard("scene");
+    int r = PlaySceneRaw(obj);
+    auto* s = FindScene(name);
+    char extra[160] = "";
+    if (s) std::snprintf(extra, sizeof extra, " (%.1f s, level script %s)", s->length, s->script[0] ? s->script : "-");
+    if (r == 3) Note("played scene " + name + extra + "; the level script's follow-up of its module does not run");
+    else Fail("play scene " + name + (r == 2 ? ": the game did not start it" : r == 1 ? ": no CinematicComponent" : ": call failed"));
+    return r == 3;
+}
+
+int ObjectiveState(const std::string& s) {
+    if (IEq(s, "locked") || s == "0") return 0;
+    if (IEq(s, "active") || s == "1") return 1;
+    if (IEq(s, "done") || s == "2") return 2;
+    if (IEq(s, "complete")) return 3;
+    return -9;
+}
+
+void Execute(void* movie, const std::string& raw) {
+    std::string line = Trim(raw);
+    if (line.empty() || line[0] == '#' || line[0] == ';') return;
+    size_t eq = line.find('=');
+    std::string cmd = Trim(line.substr(0, eq)), arg = eq == std::string::npos ? "" : Trim(line.substr(eq + 1));
+    std::transform(cmd.begin(), cmd.end(), cmd.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+    if (cmd == "goto") {
+        auto parts = Split(arg, '/');
+        auto* r = FindRegion(parts[0]);
+        if (!r) return Fail("goto " + arg + ": unknown region");
+        float p[3];
+        if (parts.size() > 1 && ParseVec(parts[1], p)) return GotoRegion(movie, *r, "", p);
+        return GotoRegion(movie, *r, parts.size() > 1 ? parts[1] : "", nullptr);
+    }
+    if (cmd == "fasttravel") {
+        for (auto& f : devplaces::kFastTravel)
+            if (IEq(arg, f.icon)) return StartTravel(movie, f.world, f.region, f.spawn, f.load, std::string("fast travel ") + f.icon, nullptr);
+        return Fail("fasttravel " + arg + ": unknown map icon");
+    }
+    if (cmd == "travel") {
+        auto p = Split(arg, '/');
+        if (p.size() < 3) return Fail("travel " + arg + ": needs world/region/spawn[/loadregion]");
+        if (p.size() < 4) p.push_back("");
+        return StartTravel(movie, p[0].c_str(), p[1].c_str(), p[2].c_str(), p[3].c_str(), arg, nullptr);
+    }
+    if (cmd == "pos") {
+        float p[3];
+        if (!ParseVec(arg, p)) return Fail("pos " + arg + ": needs x,y,z");
+        Guard("position");
+        std::string r;
+        bool ok = SetPlayerPos(p, r);
+        return ok ? Note("moved Death " + r) : Fail("move Death to " + Vec(p) + ": " + r);
+    }
+    if (cmd == "mapcursor") {
+        float c[3] = {};
+        if (!worldmap::ViewCenter(c[0], c[1])) return Fail("mapcursor: no world map seen yet");
+        std::string world = WorldName(PlayerWorld());
+        auto* w = world.empty() ? nullptr : NearestWaypoint(world, c, false);
+        if (!w) return Fail("mapcursor: no known waypoint in world " + world);
+        char b[160];
+        std::snprintf(b, sizeof b, "map cursor (%.0f, %.0f): nearest waypoint %s in %s, %.0f units away", c[0], c[1],
+                      w->name, devplaces::kRegions[w->region].name,
+                      std::hypot(w->pos[0] - c[0], w->pos[1] - c[1]));
+        Note(b);
+        return GotoRegion(movie, devplaces::kRegions[w->region], w->name, nullptr);
+    }
+    if (cmd == "savepos") {
+        if (arg.empty() || arg.find('|') != std::string::npos) return Fail("savepos: needs a name without '|'");
+        std::string world;
+        float p[3];
+        {
+            std::lock_guard lk(g_m);
+            if (!g_whereOk) return Fail("savepos " + arg + ": no player position");
+            world = g_whereWorld;
+            std::copy(g_wherePos, g_wherePos + 3, p);
+        }
+        auto all = LoadPositions();
+        all.erase(std::remove_if(all.begin(), all.end(), [&](const SavedPos& s) { return IEq(arg, s.name.c_str()); }),
+                  all.end());
+        all.push_back({arg, world, {p[0], p[1], p[2]}});
+        return StorePositions(all) ? Note("saved position " + arg + ": " + world + " " + Vec(p))
+                                   : Fail("save position " + arg + " to DS2Fix_devpositions.txt");
+    }
+    if (cmd == "loadpos" || cmd == "placepos") {
+        for (auto& s : LoadPositions()) {
+            if (!IEq(arg, s.name.c_str())) continue;
+            if (cmd == "placepos") {
+                if (!IEq(WorldName(PlayerWorld()), s.world.c_str()))
+                    return Fail("placepos " + arg + ": saved in world " + s.world + ", Death is elsewhere (use loadpos)");
+                Guard("position");
+                std::string r;
+                return SetPlayerPos(s.p, r) ? Note("placed Death at " + arg + " " + r) : Fail("place at " + arg + ": " + r);
+            }
+            auto* w = NearestWaypoint(s.world, s.p, true);
+            if (!w) return Fail("loadpos " + arg + ": no known waypoint in world " + s.world);
+            Note("loadpos " + arg + ": travelling to " + devplaces::kRegions[w->region].name + "/" + w->name +
+                 ", then Death goes to " + Vec(s.p));
+            return GotoRegion(movie, devplaces::kRegions[w->region], w->name, s.p);
+        }
+        return Fail(cmd + " " + arg + ": no saved position of that name");
+    }
+    if (cmd == "scene" || cmd == "scene!") {
+        StartScene(arg, cmd == "scene", movie);
+        return;
+    }
+    if (cmd == "event") {
+        auto p = Split(arg, '/');
+        if (p.size() != 2) return Fail("event " + arg + ": needs object/event");
+        void* world = PlayerWorld();
+        void* obj = world ? FindRaw(world, p[0].c_str()) : nullptr;
+        if (!obj) return Fail("event " + arg + ": no object " + p[0] + " in " + WorldName(world));
+        Guard("event");
+        int r = FireRaw(obj, p[1].c_str());
+        return r < 0 ? Fail("executeEvent " + arg) : Note("executeEvent(" + p[0] + ", " + p[1] + ") -> " + (r ? "true" : "false"));
+    }
+    if (cmd == "flag") {
+        size_t veq = arg.find('=');
+        std::string path = Trim(arg.substr(0, veq)), value = veq == std::string::npos ? "" : Trim(arg.substr(veq + 1));
+        auto p = Split(path, '/');
+        if (p.size() != 2) return Fail("flag " + arg + ": needs level/flag[=value]");
+        void* world = PlayerWorld();
+        if (!world) return Fail("flag " + arg + ": no player");
+        char before[64] = "", after[64] = "";
+        if (!ReadFlagRaw(world, p[0].c_str(), p[1].c_str(), before, sizeof before)) return Fail("read flag " + path);
+        if (veq == std::string::npos)
+            return Note("flag " + path + " in " + WorldName(world) + " = " + (before[0] ? before : "(unset)"));
+        Guard("flag");
+        if (!SetFlagRaw(world, p[0].c_str(), p[1].c_str(), value.c_str())) return Fail("set flag " + path);
+        ReadFlagRaw(world, p[0].c_str(), p[1].c_str(), after, sizeof after);
+        return Note("flag " + path + ": " + (before[0] ? before : "(unset)") + " -> " + (after[0] ? after : "(unset)"));
+    }
+    if (cmd == "objective") {
+        size_t veq = arg.find('=');
+        std::string path = Trim(arg.substr(0, veq)), value = veq == std::string::npos ? "" : Trim(arg.substr(veq + 1));
+        auto p = Split(path, '/');
+        if (p.size() != 2) return Fail("objective " + arg + ": needs quest/objective[=state]");
+        int before = cheats::dev::Objective(p[0].c_str(), p[1].c_str(), -1);
+        static const char* kNames[] = {"locked", "active", "completed"};
+        auto text = [](int s) {
+            return s == -1 ? std::string("quest not found") : s == -2 ? std::string("objective not found")
+                 : s >= 0 && s <= 2 ? std::string(kNames[s]) : std::to_string(s);
+        };
+        if (veq == std::string::npos || before < 0) {
+            if (before < 0) return Fail("objective " + path + ": " + text(before));
+            return Note("objective " + path + " is " + text(before));
+        }
+        int st = ObjectiveState(value);
+        if (st < 0) return Fail("objective " + arg + ": state must be locked, active, done or complete");
+        Guard("objective");
+        int now = cheats::dev::Objective(p[0].c_str(), p[1].c_str(), st);
+        return Note("objective " + path + ": " + text(before) + " -> " + text(now));
+    }
+    if (cmd == "quest") {
+        int st = cheats::dev::QuestStatus(arg.c_str());
+        return st < 0 ? Fail("quest " + arg + ": not found (not started?)") : Note("quest " + arg + " status " + std::to_string(st));
+    }
+    if (cmd == "give" || cmd == "gear") {
+        std::vector<std::string> items;
+        int count = 1;
+        if (cmd == "give") {
+            size_t star = arg.find('*');
+            items.push_back(Trim(arg.substr(0, star)));
+            if (star != std::string::npos) count = std::clamp(std::atoi(arg.c_str() + star + 1), 1, 99);
+        } else {
+            static const struct { const char* key; const char* cls; } kGear[] = {
+                {"deathgrip", "gear_ghosthook/death_ghosthook"}, {"voidwalker", "gear_voidwalker/death_voidwalker"},
+                {"redemption", "gear_gun/gear_gun"},             {"interdiction", "gear_deadlords/gear_deadlords"},
+                {"soulsplitter", "gear_splitter/playergearsplitter"},
+            };
+            for (auto& g : kGear)
+                if (IEq(arg, "all") || IEq(arg, g.key)) items.push_back(g.cls);
+            if (items.empty()) return Fail("gear " + arg + ": deathgrip, voidwalker, redemption, interdiction, soulsplitter or all");
+        }
+        Guard("give");
+        for (auto& it : items) {
+            int n = cheats::dev::GiveItem(it.c_str(), count);
+            if (n < 0) Fail("give " + it + ": no player / inventory");
+            else if (n == 0) Fail("give " + it + ": not an item class (or addItem failed)");
+            else Note("gave " + std::to_string(n) + " x " + it);
+        }
+        return;
+    }
+    if (cmd == "level") {
+        int want = std::atoi(arg.c_str()), from = cheats::dev::Level();
+        Guard("level");
+        int now = cheats::dev::LevelUpTo(want);
+        return now < 0 ? Fail("level " + arg + ": no player / level up not available")
+                       : Note("level " + std::to_string(from) + " -> " + std::to_string(now) + (now < want ? " (the cap for this playthrough)" : ""));
+    }
+    if (cmd == "xp") {
+        Guard("xp");
+        int from = cheats::dev::Level();
+        return cheats::dev::AddXp(std::atoi(arg.c_str())) ? Note("added " + arg + " XP (level " + std::to_string(from) + " -> " + std::to_string(cheats::dev::Level()) + ")")
+                                                          : Fail("add " + arg + " XP");
+    }
+    if (cmd == "heal") return cheats::dev::Heal() ? Note("health and wrath to full") : Fail("heal");
+    if (cmd == "god") {
+        bool on = arg != "0" && !IEq(arg, "off");
+        cheats::dev::SetGod(on);
+        return Note(std::string("god mode ") + (on ? "on" : "off") + " (dev toolkit)");
+    }
+    if (cmd == "script") {
+        size_t dot = arg.find('.'), open = arg.find('('), close = arg.rfind(')');
+        if (dot == std::string::npos || dot > open) return Fail("script " + arg + ": needs Object.function(args)");
+        std::vector<std::string> parts = {Trim(arg.substr(0, dot)), Trim(arg.substr(dot + 1, open == std::string::npos ? std::string::npos : open - dot - 1))};
+        if (open != std::string::npos && close != std::string::npos && close > open + 1)
+            for (auto& a : Split(arg.substr(open + 1, close - open - 1), ',')) {
+                std::string v = a;
+                if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
+                parts.push_back(v);
+            }
+        Guard("script");
+        return ScriptCall(movie, parts) ? Note("script " + arg + " called") : Fail("script " + arg + ": no ExternalInterface call seen yet");
+    }
+    if (cmd == "wait") {
+        g_run.phase = Phase::Wait;
+        g_run.what = "wait " + arg;
+        g_run.waitLeft = std::clamp(std::atof(arg.c_str()), 0.0, 3600.0);
+        return;
+    }
+    if (cmd == "saves") {
+        if (IEq(arg, "allow")) {
+            savebackup::SetDevGuard(false, "dev: saves=allow");
+            return Note("save guard OFF: the game saves to the real slot again");
+        }
+        if (IEq(arg, "block")) {
+            Guard("saves=block");
+            return Note("save guard on");
+        }
+        return Fail("saves " + arg + ": allow or block");
+    }
+    Fail("unknown command: " + line);
+}
+
+void FinishRun(const std::string& result, bool failed) {
+    if (failed) Fail(result);
+    else if (!result.empty()) Note(result);
+    std::string after = g_run.after;
+    g_run = Run{};
+    {
+        std::lock_guard lk(g_m);
+        g_busy.clear();
+    }
+    if (!after.empty() && !failed) {
+        std::lock_guard lk(g_m);
+        g_queue.push_front(after);
+    }
+}
+
+void Step(void* movie, double dt) {
+    double now = timing::Seconds();
+    bool gameplay = gamestate::InGameplay();
+    switch (g_run.phase) {
+        case Phase::Wait:
+            if (gameplay) g_run.waitLeft -= dt;
+            if (g_run.waitLeft <= 0) FinishRun("", false);
+            return;
+        case Phase::TravelStart:
+            // The HUD stops updating during the load; the tick listener notes the loading screen.
+            if (g_loadSeen) {
+                g_run.phase = Phase::TravelArrive;
+                g_run.arrivedAt = 0;
+            } else if (now - g_run.start > 15) {
+                FinishRun("travel to " + g_run.what + ": no level load started within 15 s (warpToMap refused it: "
+                          "unknown world, region or spawn point?)", true);
+            }
+            return;
+        case Phase::TravelArrive: {
+            if (framelimiter::Loading() || !gameplay) return;
+            if (g_run.arrivedAt == 0) g_run.arrivedAt = now;
+            if (now - g_run.arrivedAt < 1.0) return;  // let the spawn settle
+            void* pl = Player();
+            float p[4] = {};
+            if (!pl || !GetPos(pl, p)) return FinishRun("travel to " + g_run.what + ": no player after the load", true);
+            std::string world = WorldName(WorldOf(pl));
+            if (g_run.place) {
+                float d = std::hypot(p[0] - g_run.target[0], p[1] - g_run.target[1], p[2] - g_run.target[2]);
+                if (d > 300) {
+                    std::string r;
+                    bool ok = SetPlayerPos(g_run.target, r);
+                    return FinishRun("travelled to " + g_run.what + " (" + world + "); arrived " + std::to_string(static_cast<int>(d)) +
+                                         " units from the target, moved Death " + r, !ok);
+                }
+            }
+            return FinishRun("travelled to " + g_run.what + " (" + world + "), Death at " + Vec(p), false);
+        }
+        case Phase::Idle:
+            break;
+    }
+    std::string next;
+    {
+        std::lock_guard lk(g_m);
+        if (g_queue.empty()) return;
+        next = g_queue.front();
+        g_queue.pop_front();
+        g_busy = next;
+    }
+    Execute(movie, next);
+    std::lock_guard lk(g_m);
+    if (g_run.phase == Phase::Idle) g_busy.clear();
+}
+
+// ---- listeners
+
+void OnTick() {
+    if (framelimiter::Loading()) g_loadSeen = true;
+}
+
+void OnHudUpdate(void* /*hud*/, void* movie) {
+    double now = timing::Seconds();
+    double dt = g_lastHud > 0 ? std::min(now - g_lastHud, 0.25) : 0;
+    g_lastHud = now;
+    void* pl = Player();
+    float p[4] = {};
+    bool ok = pl && GetPos(pl, p);
+    std::string world = ok ? WorldName(WorldOf(pl)) : "";
+    {
+        std::lock_guard lk(g_m);
+        g_whereOk = ok;
+        g_whereWorld = world;
+        std::copy(p, p + 3, g_wherePos);
+        if (g_queue.empty() && g_run.phase == Phase::Idle && !g_probe) return;
+    }
+    if (!movie) return;
+    if (gamestate::InGameplay()) g_played += dt;
+    if (g_probe && g_played < g_probeDelay) return;
+    Step(movie, dt);
+    if (g_probe && !g_probeReported && g_run.phase == Phase::Idle) {
+        std::lock_guard lk(g_m);
+        if (g_queue.empty()) {
+            g_probeReported = true;
+            logger::Info("DevTest: RESULT {} ({} command(s), {} failure(s))", g_probeFailed ? "FAIL" : "PASS",
+                         g_probeTotal, g_probeFailed);
+        }
+    }
+}
+
+void ReadProbe() {
+    std::wstring flag = g_dir + L"DS2Fix_devtest";
+    if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    std::ifstream f(flag);
+    std::string line;
+    std::vector<std::string> cmds;
+    while (std::getline(f, line)) {
+        for (auto& part : Split(line, ';')) {
+            if (part.empty()) continue;
+            if (part.rfind("delay=", 0) == 0) {
+                g_probeDelay = std::clamp(std::atof(part.c_str() + 6), 0.0, 3600.0);
+                continue;
+            }
+            cmds.push_back(part);
+        }
+    }
+    f.close();
+    DeleteFileW(flag.c_str());
+    g_probe = true;
+    g_probeTotal = static_cast<int>(cmds.size());
+    {
+        std::lock_guard lk(g_m);
+        for (auto& c : cmds) g_queue.push_back(c);
+    }
+    logger::Info("DevTest: probe on, {} command(s) after {:.0f} s of gameplay", cmds.size(), g_probeDelay);
+}
+}  // namespace
+
+void Install(const std::wstring& gameDir) {
+    g_dir = gameDir;
+    auto call = [](uintptr_t insn) -> uintptr_t {
+        return insn && *reinterpret_cast<const uint8_t*>(insn) == 0xE8 ? memory::RelTarget(insn, 1, 5) : 0;
+    };
+    if (uintptr_t site = memory::Resolve(patches::kInventoryFind)) {
+        g_nameCtor = reinterpret_cast<NameCtor_t>(call(site + 0x4A));
+        g_nameDtor = reinterpret_cast<NameDtor_t>(call(site + 0xB9));
+    }
+    // Name -> C string from itemhelp: it has inline-hooked the item list builder by now, so resolving
+    // kItemListEntry here no longer matches (and logged a pattern warning).
+    g_nameStr = [](const Name* n) -> const char* { return fixes::itemhelp::NameString(n); };
+    g_find = reinterpret_cast<FindObject_t>(memory::Resolve(patches::kFindObjectByName));
+    g_exec = reinterpret_cast<ExecEvent_t>(memory::Resolve(patches::kExecuteEvent));
+    g_getFlag = reinterpret_cast<GetFlag_t>(memory::Resolve(patches::kGetSaveFlag));
+    g_setFlag = reinterpret_cast<SetFlag_t>(memory::Resolve(patches::kSetSaveFlag));
+    if (uintptr_t site = memory::Resolve(patches::kCineModuleInput)) {
+        g_cineComp = reinterpret_cast<GetCineComp_t>(call(site + patches::kCineModuleGetComponentCall));
+        g_cinePlay = reinterpret_cast<CinePlay_t>(call(site + patches::kCineModulePlayCall));
+    }
+    bool external = gfx::InstallExternal();
+    if (!g_nameCtor || !g_nameDtor || !g_nameStr || !g_find || !external) {
+        logger::Info("Dev: toolkit NOT installed (names {}/{}/{}, find {}, script calls {})", g_nameCtor != nullptr,
+                     g_nameDtor != nullptr, g_nameStr != nullptr, g_find != nullptr, external);
+        return;
+    }
+    framelimiter::AddTickListener(&OnTick);
+    hud::AddUpdateListener(&OnHudUpdate);
+    ReadProbe();
+    logger::Info("Dev: toolkit ready ({} worlds, {} regions, {} waypoints, {} fast travel points, {} scenes; events {}, "
+                 "flags {}, scenes {})",
+                 std::size(devplaces::kWorlds), std::size(devplaces::kRegions), std::size(devplaces::kWaypoints),
+                 std::size(devplaces::kFastTravel), std::size(devplaces::kScenes), g_exec != nullptr,
+                 g_getFlag && g_setFlag, g_cineComp && g_cinePlay);
+}
+
+bool Queue(const std::string& command) {
+    std::lock_guard lk(g_m);
+    if (g_queue.size() >= 64) return false;
+    g_queue.push_back(command);
+    return true;
+}
+
+std::vector<std::string> Recent() {
+    std::lock_guard lk(g_m);
+    return {g_recent.begin(), g_recent.end()};
+}
+
+std::string Busy() {
+    std::lock_guard lk(g_m);
+    return g_busy;
+}
+
+size_t Pending() {
+    std::lock_guard lk(g_m);
+    return g_queue.size();
+}
+
+bool Where(std::string& world, float pos[3]) {
+    std::lock_guard lk(g_m);
+    if (!g_whereOk) return false;
+    world = g_whereWorld;
+    std::copy(g_wherePos, g_wherePos + 3, pos);
+    return true;
+}
+
+std::vector<std::string> PositionNames() {
+    std::vector<std::string> out;
+    for (auto& s : LoadPositions()) out.push_back(s.name);
+    return out;
+}
+
+bool MapCursor(float& x, float& y) { return worldmap::ViewCenter(x, y); }
+}  // namespace fixes::devtools

@@ -303,10 +303,7 @@ int HoldMs() { return fixes::gun::HoldMs(); }
 }  // namespace test
 
 void Reload() {
-    int hold = std::clamp(config::GetInt(kSection, L"DropHoldMs", 500), 0, kMaxHoldMs);
     int circle = std::clamp(config::GetInt(kSection, L"AimCircleScale", 45), kMinCircle, kMaxCircle);
-    bool changed = hold != g_holdMs.exchange(hold) || circle != g_circle.exchange(circle);
-    int circle = std::clamp(config::GetInt(kSection, L"AimCircleScale", 70), kMinCircle, kMaxCircle);
     bool changed = circle != g_circle.exchange(circle);
     static bool first = true;
     if (changed || first) logger::Info("Gun: aim circle {}%, hold to drop {} ms", circle, kHoldMs);

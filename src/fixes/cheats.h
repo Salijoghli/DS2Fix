@@ -29,6 +29,24 @@ bool QuestTurnIn(bool stonebites, int& found, int& turnedIn, int& total);
 // objects (see collectibles.cpp). Null with no save loaded.
 void* PlayerDataObject();
 
+// Dev toolkit (src/fixes/devtools.cpp): game thread only, independent of the master switch. Results are logged by the
+// caller.
+namespace dev {
+void* Player();                                   // the player character, null with no save loaded
+int GiveItem(const char* classPath, int count);  // items given through Inventory::addItem (-1 = no player / not ready)
+int Level();                                      // -1 = no player
+bool AddXp(int xp);                               // the game's addExperience (not scaled, never held for a scene)
+int LevelUpTo(int level);                         // levels up (as Level up) until `level` or the cap; the level after
+bool Heal();                                      // health (and wrath) to full
+void SetGod(bool on);                             // god mode on regardless of [Cheats]
+bool God();
+// Quest objective status: 0 locked, 1 active, 2 completed through setStatus; 3 = complete as the quest scripts do
+// (quantity to RequiredQuantity); -1 (read only) leaves it. Returns the status afterwards, -1 = quest not found /
+// failed, -2 = objective not found.
+int Objective(const char* questId, const char* objectiveId, int status);
+int QuestStatus(const char* questId);             // quest vtable +0x78; -1 = not found
+}  // namespace dev
+
 // In-game test support (src/cheattest.cpp, flag file DS2Fix_cheattest). Not used otherwise.
 namespace test {
 void ForceHorseStamina(bool on);  // unlimited horse stamina on regardless of the ini (off = back to the ini)

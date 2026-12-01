@@ -32,6 +32,7 @@
 #include "input.h"
 #include "log.h"
 #include "menu/cameditor.h"
+#include "menu/devmenu.h"
 #include "menu/photomode.h"
 #include "settings.h"
 
@@ -275,6 +276,10 @@ void DrawMenu() {
                     if (settings::TabOf(all[i].group) == group) ResetToDefault(i);
             ImGui::SameLine();
             ImGui::TextDisabled("Saved to DS2Fix.ini automatically. Esc closes.");
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Dev")) {  // dev toolkit (development / testing only)
+            devmenu::Draw();
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
