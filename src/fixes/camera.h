@@ -64,18 +64,33 @@ struct EditorProbe {
 void SetProbe(bool on);  // on: clears the probe and starts filling it
 EditorProbe Probe();
 
-// Aerial attack camera check only (jumptest.cpp). Heights are along the camera's up axis, in game units, sampled
-// once per platform camera update while recording (game thread).
+// Jump camera hold (see camera.cpp): on by default; the F2 Dev tab's "Jump camera hold" switch (not saved) turns it
+// off to compare with the game's camera. Any thread.
+bool JumpHoldEnabled();
+void SetJumpHold(bool on);
+
+// Jump camera check only (jumptest.cpp). Heights in game units, pitch in degrees (above the horizon).
 struct AerialStats {
-    unsigned frames = 0;        // platform camera updates seen
+    unsigned frames = 0;        // platform camera updates seen (game thread)
     unsigned attackFrames = 0;  // ... with the focus character in an AirAttack move state
-    unsigned holdFrames = 0;    // ... with the height hold active (AerialFollow off)
-    unsigned heldSteps = 0;     // height steps actually replaced by the hold
-    float holdLook0 = 0, holdLookMax = 0;    // look-at height on the first held frame (take-off) and its maximum
-    float holdFocus0 = 0, holdFocusMax = 0;  // focus height on the first held frame and its maximum while held
-    float focus0 = 0, focusMin = 0, focusMax = 0, focusEnd = 0;  // focus point (Death + FocusActorHeightOffset)
-    float look0 = 0, lookMin = 0, lookMax = 0, lookEnd = 0;      // camera look-at point
-    float cam0 = 0, camMin = 0, camMax = 0, camEnd = 0;          // rendered camera position (NaN: not seen)
+    unsigned slamFrames = 0;    // ... in a slam move state (jumpcamlogic.h IsSlamName)
+    unsigned holdFrames = 0;    // ... with the hold deciding "held"
+    unsigned holds = 0;         // holds started while recording (a hold running at the start counts as one)
+    unsigned holdsBase = 0;     // the decision's hold count before recording started
+    bool holding = false;       // the hold decides "held" right now
+    float focus0 = 0, focusMax = 0, focusEnd = 0;  // focus height (Death + focus height offset): first, max, last
+    float holdFocus0 = 0, holdFocusMax = 0;        // focus height at the first hold's take-off, and its max while held
+    // Rendered gameplay matrices while the camera was held (not during the release ease), relative to the held values
+    // (the camera when the hold started): the game's own camera, and what rendering got. Max absolute change.
+    unsigned heldMatrices = 0;
+    unsigned framedMatrices = 0;  // ... of them turned toward Death to keep him in the picture (KeepInFrame)
+    float maxFrameTurn = 0;       // the largest such turn (degrees)
+    float gameDz = 0, gameDpitch = 0;  // the game's camera (what the hold undoes)
+    float outDz = 0, outDpitch = 0;    // the rendered camera (should stay ~0)
+    float outDxy = 0;                  // the rendered camera's horizontal move (it should follow Death)
+    // The last rendered gameplay matrix: correction still applied (0 once the release ease is over).
+    float endDz = 0, endDpitch = 0;
+    bool easing = false;               // the release ease is running
     // The focus character's move states seen while recording, in order of first appearance (a move state desc is
     // one entry; its name: the desc's Name fields the game can turn into text, with offsets, else its class name).
     struct Move {
@@ -90,8 +105,6 @@ struct AerialStats {
     unsigned movesDropped = 0;  // frames in move states past the first kMaxMoves
     int current = -1;           // moves[] entry of the latest recorded frame (-1: none yet, or past kMaxMoves)
 };
-// Overrides [Camera] AerialFollow until the next Reload() (which reads the ini again).
-void SetAerialFollowForTest(bool follow);
 void AerialRecord(bool on);  // on: clear the stats and start recording; off: stop
 AerialStats AerialResult();
 
