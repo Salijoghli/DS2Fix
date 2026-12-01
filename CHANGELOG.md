@@ -54,6 +54,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **GnoMAD: the Gnomad scythe arrives**: when all four gnome statues were found but the Serpent Tome letter came
   empty, DS2Fix gives the scythe to the inventory, which also completes the quest (also on saves where it already
   happened).
+- **No soft-lock at the Archon**: a level-up during a cutscene or NPC dialogue (or right at its end) now waits until
+  gameplay resumes, then happens as usual (XP kept). Meeting the Archon in Lostlight with an almost full XP bar no
+  longer gets the game stuck or crashes it.
 - **No hitches from empty controller slots**: with no controller, or after one is unplugged, the game's controller
   checks for the empty slots are answered by DS2Fix and only really re-checked every 2 s (Windows can take
   milliseconds per check of an empty slot). A controller plugged in is noticed right away or within 2 s; connected
