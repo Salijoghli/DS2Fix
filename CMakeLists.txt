@@ -83,6 +83,7 @@ add_library(DS2Fix SHARED
     src/fixes/navbar.cpp
     src/fixes/dialogexit.cpp
     src/fixes/workers.cpp
+    src/fixes/achievements.cpp
     src/fixes/itemhelp.cpp
     src/fixes/appearance.cpp
     src/fixes/appearancemenu.cpp
