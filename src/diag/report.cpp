@@ -6,6 +6,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <format>
 #include <mutex>
@@ -374,7 +375,11 @@ bool ExportReport(std::wstring& zipPath, std::string& summaryOut) {
     return true;
 }
 
-void ExportAction() {
+namespace {
+std::atomic<bool> g_busy{false};
+
+// The export itself, on its own thread: reading the logs and dumps, wevtutil and the zip take up to a few seconds.
+void RunExport() {
     std::wstring path;
     std::string summary;
     bool ok = ExportReport(path, summary);
@@ -397,6 +402,36 @@ void ExportAction() {
                     : "DS2Fix: the problem report could not be written (see DS2Fix.log)",
                  12);
 }
+
+DWORD WINAPI ExportThread(LPVOID) {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    RunExport();
+    g_busy = false;
+    return 0;
+}
+}  // namespace
+
+// Menu button (game thread): starts the export on a worker thread so the game keeps running. Every line logged up to
+// the click is already handed to Windows, so the worker's copy of DS2Fix.log has it.
+void ExportAction() {
+    if (g_busy.exchange(true)) {
+        menu::Notify("DS2Fix: the problem report is still being written", 4);
+        return;
+    }
+    {
+        std::lock_guard lock(g_statusMutex);
+        g_status = "Exporting...";
+        g_pageStatus = "Exporting...";
+    }
+    if (HANDLE t = CreateThread(nullptr, 0, ExportThread, nullptr, 0, nullptr)) {
+        CloseHandle(t);
+    } else {
+        RunExport();
+        g_busy = false;
+    }
+}
+
+bool ExportBusy() { return g_busy; }
 
 std::wstring LastReportPath() {
     std::lock_guard lock(g_statusMutex);
