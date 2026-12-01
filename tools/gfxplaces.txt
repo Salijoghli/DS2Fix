@@ -1,0 +1,15 @@
+# Places for tools/gfxtest.ps1 -Places default: place=<name>[ shadow]: <dev toolkit commands> (src/fixes/devtools.h).
+# The whole graphics test runs at each place (a "shadow" place: only the baseline and Death's shadow check).
+# Where the save starts: the plain place.
+place=start:
+# Forge Lands meadow: bright sun, long view (god rays, draw distance, depth of field, sun shadows).
+place=meadow: goto=Z1_OS_01
+# Tri-Stone: walls and courtyards in the sun (the shadow black-out when the camera turns, TODO).
+place=courtyard: goto=Z1_Twn_Rm01
+# Lava inside a dungeon (heat haze, point lights over lava).
+place=lava_cave: goto=Z1_LD_Rm08
+# Lava outdoors in the Forge Lands, above the lava fields (heat haze with the sun). (Z1_OS_08_05's start faces a door.)
+place=lava_outdoor: goto=Z1_OS_08_BN/Z1_OS_08_BN_KillRegWaypoint_01
+# Psychameron room 12: point lights by the round rune (portal) doors, where Death was reported to cast no shadow.
+place=runedoor: goto=Z3_LD_Rm12/Z3_LD_Rm12_KillRegion_Spwn_12
+place=runedoor2 shadow: goto=Z3_LD_Rm12/Z3_LD_Rm12_KillRegion_Spwn_11

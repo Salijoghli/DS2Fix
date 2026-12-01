@@ -23,7 +23,9 @@ alongside it; that launches the game a second time for nothing.
 
 - **One session, many checks.** Bundle every pending probe into as few launches as possible; don't launch once
   per feature. A fresh test agent per session with a short brief; ask for a short report.
-- **Never build while the user plays** (CPU). The user says when the game is closed; don't poll for it.
+- **Never build while Darksiders2.exe runs** - any instance, the user's game or a test session (CPU heat). Check
+  `tasklist | findstr /i darksiders` before every build; if it runs, commit unbuilt work and report, don't poll. No
+  agent builds in parallel with a test session.
 - **Back up, then restore by SHA-256**: DS2Fix.ini, DS2Fix.ini.bak, DS2Fix.log and every rotated DS2Fix.N.log,
   both save copies (`Documents\My Games\Darksiders2\<id>\dssave0.dsav` and
   `E:\Steam\userdata\<id>\388410\remote\dssave0.dsav`), `options.dopt`, the game folder's file list, and a full
@@ -54,6 +56,11 @@ Flag file `DS2Fix_devtest` in the game folder, read once at launch (one command 
 | survive / level | `god=1`, `heal`, `level=<n>` |
 | story state | `scene=<name>`, `event=<object>/<event>`, `flag=<level>/<flag>=<value>`, `objective=<quest>/<obj>=<state>` |
 | timing | `wait=<s>` |
+
+A goto waits for the load (map loader or loading screen; a warp inside the same world shows only the latter) and
+falls back to the world's nearest fast travel point; `travelcases=1` in `DS2Fix_devtest` checks every kind of travel.
+Graphics at several places and on both renderers: `tools/gfxtest.ps1 -Places default -Renderers DirectX9,Vulkan`
+(one launch per renderer, contact sheets and a setting x place matrix in build\shots\gfx-places-<date>).
 
 ## Probes
 
