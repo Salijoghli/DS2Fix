@@ -18,6 +18,14 @@ void Install();
 bool Active();
 // What started the next load, for its log line ("Restart from checkpoint", "checkpoint reload"); kept for 10 s.
 void NoteTrigger(const char* what);
+// fixes/title: the press-any-key screen is drawn; the startup line ends there (game thread).
+void NoteTitleScreen();
+// fixes/title (game thread): the save list asked for its save (Save.loadGame) / the main menu is up. The load between is
+// followed as "save load at the title" also when its loading screen window isn't seen (gamestate's window tracking
+// comes in late in the startup, and Start in your last save picks the save before that).
+void SetTitleLoad(bool on);
+// Seconds since the process started. Any thread.
+double SinceStart();
 
 // Test probe (loadtest): streaming during the frame limiter's wait on loading screens, on or off (in memory; normal
 // play has it on). Any thread.

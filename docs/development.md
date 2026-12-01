@@ -103,37 +103,36 @@ Screenshots with the panel go to `DS2Fix_camedtest_captures\`, the result to `DS
 PASS|FAIL|SKIP`). `delay=<s>` waits longer before starting. It needs Death on open ground with no wall right behind the
 camera. See an in-game check.
 
-## How the title gets you into the game faster
+## How the title into the game works (timing, Start in your last save)
 
 `src/fixes/title.cpp` (details there), measured by `LoadTimes:` and `Title:` lines in `DS2Fix.log`.
-The game's way in: press-any-key screen -> save list -> the picked save's world loads behind a loading screen
-(`Save.loadGame(slot)`, the title load: run 26 took 4.86 s, 282 frames at the 60 FPS loading cap with the main
-thread idle 79% and the disk idle) -> main menu with Death in his world -> Continue (0.08 s).
+The game's way in: press-any-key screen -> save list -> autosave notification (Space accepts) -> the picked save's
+world loads behind a loading screen (`Save.loadGame(slot)`, the title load) -> main menu with Death in his world ->
+Continue. Run 30 baseline: launch to press-any-key 5.4 s, key to save list 0.35 s, load asked to main menu 4.4 s,
+main menu to gameplay 1.8 s. The title movies are told apart by their file name (`_root._url`, %-escaped), the save
+list also by its window name; `Save.loadGame` is hooked only to time the load request.
 
-- **Title loads without the frame cap** (`src/fixes/loadtimes.cpp`, `[Debug] TitleUncapped`, F2 Dev > Testing): the
-  title load, the early load below and Continue run with no frame cap for at most 15 s each, then the 60 FPS loading
-  cap is back (it guards against the high frame rate loading screen hang players reported). The game's own per-frame
-  load steps come as often as the main thread can run them. Each load line says how many of its frames ran uncapped.
-- **Early save load** (`[Debug] TitlePreload`, F2 Dev > Testing, used from the next start): while the press-any-key
-  screen (or the save list) is up, no player exists yet and the save manager lists a save in the active slot,
-  DS2Fix makes the save list's own request for that slot (`Save.loadGame`, native hooked as `title.loadGame`), so the
-  world loads while the player looks at the title. A key pressed meanwhile waits (at most 15 s) until it is done, so
-  the game's next steps don't load anything at the same time. When the save list then picks that slot, the game's
-  request is left out and its loading screen finds the world loaded; if that screen is still up 4 s after the load
-  was done, the request is made after all. Another slot, a new game, or a world that changed meanwhile (another
-  game state or player object, the map loader ran) get the game's own request as usual. The story recap is left out
-  for the early load (no loading screen to show it on). Only the first title of a session; back at the title from
-  the game, nothing changes.
 - **Start in your last save** (`[IntroVideos] SkipTitle`, off by default): DS2Fix takes the player's steps through
   the movies' own ActionScript: the press-any-key screen's `_root.onExit` (what its button animation ends with), the
   save list's row of the active save slot (`selectedIndex`, read back before going on) and `_root.activateSelectedGame`
-  (only for a plain save; empty, damaged, recovered or content-restricted rows leave the save list to the player),
-  and the main menu's first row when it is Continue (`_root.OnMenuListItemClick` with that row, once the menu is set
-  up). Shift or Esc held while the game starts (or pressed before Continue) stops it; a step with no next screen in
-  90 s stops it too. `SkipTitle:` lines in the log.
+  (only for a plain save; empty, damaged, recovered or content-restricted rows leave the save list to the player;
+  and only 1 s after DS2Fix's own hook installs are over: picked during them, run 31's load took 7.5 s, not 4.4),
+  the autosave notification's Accept (`_root.OnButtonClick` with its `m_Button1`, what Space does), and the main
+  menu's first row when it is Continue (`_root.OnMenuListItemClick` with that row, once the menu is set up). Shift or
+  Esc held while the game starts (or pressed before Continue) stops it; a step with no next screen in 90 s stops it
+  too. `SkipTitle:` lines in the log.
+- **Tried and dropped: title loads without the frame cap.** The title load looked frame-paced (main thread idle 79%
+  in the limiter's wait), but uncapped it took longer (run 30: 5.36 s / 728 frames against 4.37 s / 258 frames at
+  the 60 FPS loading cap), so it keeps the cap.
+- **Tried and dropped: loading the save early** (at the press-any-key screen, then at the save list). A level load
+  (0x14015EAFC) and a playing Bink video (0x1407417E8 / 0x140743D68) take the same one-user memory block
+  (0x140126B90, flag 0x141EEC96E); taken twice, the game sleeps 10 s and crashes on purpose. The title's background
+  video holds it on both screens: run 29 crashed in every launch at the press-any-key screen, and in run 30 the block
+  never came free at the save list (12 s). The game's own title load starts only once that video has stopped.
 - **Loader threads**: the "thread 0x140a175dc" Sleep that looked like loader polling is an idle heartbeat (no work,
   nothing waits on it), so it is left alone; the load lines now give the loader threads' CPU time and the game's
   waits by call site instead.
+
 ## Deathgrip on creatures (findings, vanilla)
 
 The game's only Deathgrip marker outside aiming is the GhostHookPoint effect, spawned by the scripts of grab points

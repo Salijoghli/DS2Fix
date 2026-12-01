@@ -89,6 +89,7 @@ add_library(DS2Fix SHARED
     src/fixes/gamestate.cpp
     src/fixes/gametiming.cpp
     src/fixes/loadtimes.cpp
+    src/fixes/title.cpp
     src/fixes/background.cpp
     src/fixes/audio.cpp
     src/fixes/cursor.cpp
@@ -227,6 +228,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_savebackup.cpp
         tests/test_diag.cpp
         tests/test_loadtimes.cpp
+        tests/test_title.cpp
         tests/test_padcache.cpp
         tests/test_gnomad.cpp
         tests/test_leveldefer.cpp

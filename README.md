@@ -49,6 +49,7 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - A Mod Settings page in the pause and title menu
 - Restart from checkpoint in the pause menu
 - Skip intro videos and short in-game scenes
+- Start straight in your last save, without the title screens
 
 **Inventory and appearance**
 - Gear categories hold 42 items instead of 21

@@ -45,6 +45,7 @@
 #include "fixes/enemyinfo.h"
 #include "fixes/levelscaling.h"
 #include "fixes/loadtimes.h"
+#include "fixes/title.h"
 #include "fixes/postfx.h"
 #include "fixes/radialmenu.h"
 #include "fixes/sacrifice.h"
@@ -108,6 +109,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::lightfade::Install();
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
     menu::native::Install(g_dir);
+    fixes::title::Install();  // after native (gfx hooks), hud (draw listener) and loadtimes (tick listener order)
     fixes::postfx::Install();
     fixes::leveldefer::Install();  // after camera / gamestate, before cheats hooks addExperience
     fixes::cheats::Install();
@@ -133,6 +135,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::inventorygrid::Install();   // after appearancemenu: pads the grid list after the catalog filled it
     fixes::devtools::Install(g_dir);   // dev toolkit (F2 Dev tab, DS2Fix_devtest); after cheats, hud and worldmap
     diag::Install(g_dir);  // last: the patch summary covers every hook above; watchdog / health thread
+    fixes::title::NoteHooksDone();  // Start in your last save picks the save once this is over
     return 0;
 }
 

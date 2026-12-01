@@ -17,11 +17,11 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   from launch straight into your last save, without the press-any-key screen, the save list and the main menu.
   Hold Shift or Esc while the game starts to get the title screen; with no save to continue the save list stays
   up. `[IntroVideos] SkipTitle`
-- **Boss name and level**: Interface → HUD → **Boss name** Top shows the name of the boss you're fighting at the
-  top centre of the screen while its health bar is up (the game shows a boss's name nowhere; with a HUD layout that
-  puts the bars at the top, the name sits under the boss bar). **Boss level** adds its level while locked on to the
-  boss (Game), also while the camera looks at it (Looking), or never (Never). Both Game by default; other enemies
-  keep the game's name and level on the lock-on reticle. `[HUD] BossName`, `BossLevel`
+- **Enemy name and level**: Interface → HUD → **Enemy name** Top shows the name of the enemy you're fighting
+  (locked on, or the one you last hit or that hit you) at the top centre of the screen while you play; **Enemy
+  level** adds its level while locked on (Game), also while the camera looks at it (Looking), or never (Never, also
+  off the lock-on reticle). Bosses keep their health bar. Both Game by default (as the game: name and level only on
+  the lock-on reticle). `[HUD] EnemyName`, `EnemyLevel`
 - **Vulkan renderer**: F2 → Graphics → Display → **Renderer** (`[Graphics] Renderer`, DirectX9 by default,
   restart): Vulkan draws the game through DXVK 3.2 (Direct3D 9 on Vulkan), which ships in the new `DS2Fix\dxvk`
   folder (extract it with `dinput8.dll`; no game file is replaced). DS2Fix's menus, effects and fixes work the

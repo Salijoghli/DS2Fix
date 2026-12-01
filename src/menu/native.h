@@ -21,6 +21,9 @@ void TestChoosePhotoRow();
 // Test probe (pausetest): the next pause menu leaves out Photo mode (drop 1) or Restart and Photo mode (2), as when
 // photo mode isn't available or in a state without Restart. Any thread.
 void SetTestDrop(int drop);
+// getActiveSaveSlot (int(void*), `this` unused: the active save slot), taken from Save.loadContinueGame before
+// Restart from checkpoint hooks it; 0 if not found. For fixes/title, which must not resolve that hooked pattern again.
+uintptr_t ActiveSaveSlotFunction();
 // The pause list as DS2Fix last set it up (game thread, while it is shown): per movie row its label (the game's text
 // key or DS2Fix's label), what choosing it does ("game", "restart", "photo", "modsettings", "f2menu") and the game's
 // index it is handed with that index's text; the frame's bottom edge, the row step and the frame seam (stage px).
