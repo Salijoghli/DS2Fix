@@ -165,12 +165,16 @@ struct Watch {
     bool inAir = false, changed = false;
     int ctx0 = -1;
     bool gated = false;
+    bool used = false;  // the game used the press (chest, item, lever, ...) instead of the drop
     const char* what = "";  // the script step that pressed the key ("" = a player press)
     float z0 = NAN, zMax = NAN;  // Death's height at the press and the highest in the window (jump)
 } g_jump, g_press;
 unsigned g_jumpsAir = 0, g_jumpsIgnored = 0, g_drops = 0, g_pressesKept = 0;
 // The hold to drop check: tap -> kept, hold -> dropped, re-pick -> back in hand. 0 = not run, 1 = ok, -1 = failed.
 int g_tapKept = 0, g_holdDropped = 0, g_repicked = 0;
+// "chest": the first tap, next to a chest: the game uses it (the chest opens) and the gun stays in hand.
+int g_chestTap = 0;
+bool g_chest = false;
 const char* g_lastInteract = "";  // the auto step that last pressed interact
 
 void Finish(const char* verdict, const std::string& why) {
@@ -208,13 +212,15 @@ std::string Summary() {
     return std::format("mode {}; {} shots, max heat {:.2f}, {} overheat(s); recoil kicks {} ({} removed); kick (normal "
                        "fire) aim camera pitch {}, rendered pitch {}; kick (charged shot) aim camera pitch {}, rendered "
                        "pitch {}; {}; {}; {}; jumps {} ({} left the ground, {} ignored); interact presses {} (held back "
-                       "{}, passed after the hold {}, gun dropped {} time(s), kept {}); hold to drop (hold {} ms): tap "
-                       "keeps the gun {}, hold drops it {}, picked up again {}",
+                       "{}, used by the game {}, passed after the hold {}, gun dropped {} time(s), kept {}); hold to drop "
+                       "(hold {} ms): tap keeps the gun {}, hold drops it {}, picked up again {}, tap at a chest opens "
+                       "it {}",
                        g_game ? "game" : "DS2Fix", g_shots, g_heatMax, g_overheats, s.recoilStarts, s.recoilSkipped,
                        g_kickAim.Text(), g_kickView.Text(), g_kickAimCharged.Text(), g_kickViewCharged.Text(), cam,
                        pair("not firing", g_walk, g_stand), pair("firing", g_walkFire, g_standFire),
-                       g_jumpsAir + g_jumpsIgnored, g_jumpsAir, g_jumpsIgnored, s.presses, s.tapsHeld, s.holdsPassed,
-                       g_drops, g_pressesKept, gt::HoldMs(), check(g_tapKept), check(g_holdDropped), check(g_repicked));
+                       g_jumpsAir + g_jumpsIgnored, g_jumpsAir, g_jumpsIgnored, s.presses, s.tapsHeld, s.pressesUsed,
+                       s.holdsPassed, g_drops, g_pressesKept, gt::HoldMs(), check(g_tapKept), check(g_holdDropped),
+                       check(g_repicked), check(g_chestTap));
 }
 
 void LogGun(uintptr_t weapon, uintptr_t desc) {
@@ -312,9 +318,16 @@ void BuildScript() {
                  g_keys.aim, g_keys.fire, g_keys.charge, g_keys.forward, g_keys.jump, g_keys.interact);
     // The hold to drop as it applies now (any slider value; 0 in game mode): hold 0.3 s past it, at least 0.6 s.
     g_holdT = std::max(0.6, gt::HoldMs() / 1000.0 + 0.3);
+    double off = 0;  // later steps start this much later ("chest": time for the chest to open)
     auto at = [&](double t, int Keys::*k, bool down, const char* w, int cond = 0) {
-        g_script.push_back({t, k, down, w, cond});
+        g_script.push_back({t + off, k, down, w, cond});
     };
+    // "chest": Death stands next to a closed chest with the gun: a tap opens it (the game drops the gun there).
+    if (g_chest) {
+        at(0.5, &Keys::interact, true, "interact tap near a chest");
+        at(0.6, &Keys::interact, false, nullptr);
+        off = 4.0;
+    }
     // Walk without firing first (the reticle / spread from movement alone), then stand.
     at(1.0, &Keys::forward, true, "walk (not firing)");
     at(3.0, &Keys::forward, false, "stop");
@@ -534,7 +547,7 @@ void WatchKeys(double now) {
         g_lastPresses = s.presses;
         // Every press goes to the game; a drop waits for the hold time: watch until then plus the drop.
         double window = gt::HoldMs() / 1000.0 + 1.2;
-        g_press = {true, now, window, {}, false, false, s.pressContext, s.pressGated, g_lastInteract};
+        g_press = {true, now, window, {}, false, false, s.pressContext, s.pressGated, false, g_lastInteract};
         g_lastInteract = "";
         int c = s.pressContext;
         const char* name = c == 0 ? " (none)" : c == 7 ? " (pick up item)" : c == 12 ? " (NPC)" : c == 15 ? " (pick up gun)" : "";
@@ -550,6 +563,10 @@ void WatchKeys(double now) {
         g_lastHolds = s.holdsPassed;
         logger::Info("EarthGunTest: interact hold passed on after the hold time");
     }
+    if (g_press.active && s.pressUsed && !g_press.used) {
+        g_press.used = true;
+        logger::Info("EarthGunTest: the game used the interact press (context {}): the drop was not run", s.pressContext);
+    }
     if (g_press.active && now - g_press.t0 >= g_press.window) {
         g_press.active = false;
         int ctx = gt::ContextType();
@@ -559,12 +576,15 @@ void WatchKeys(double now) {
         int* result = std::strcmp(what, "interact tap") == 0    ? &g_tapKept
                       : std::strcmp(what, "interact hold") == 0 ? &g_holdDropped
                                                                 : nullptr;
-        if (result && g_game && result == &g_tapKept) result = nullptr;  // the game drops on a tap
-        bool want = result == &g_holdDropped;                             // a hold drops, a tap keeps
-        if (result) *result = dropped == want ? 1 : -1;
-        logger::Info("EarthGunTest: {:.1f} s after the interact press{}{}{}: context {} -> {}, gun {}{}", g_press.window,
-                     *what ? " (" : "", what, *what ? ")" : "", g_press.ctx0, ctx, dropped ? "DROPPED" : "kept",
-                     !result ? "" : dropped == want ? " (as expected)" : " (NOT as expected)");
+        bool chest = std::strcmp(what, "interact tap near a chest") == 0;
+        if (chest) result = &g_chestTap;
+        if (result && g_game && result != &g_holdDropped) result = nullptr;  // the game drops on a tap
+        bool want = result == &g_holdDropped;                                // a hold drops, a tap keeps
+        if (result) *result = dropped == want && (!chest || g_press.used) ? 1 : -1;
+        logger::Info("EarthGunTest: {:.1f} s after the interact press{}{}{}: context {} -> {}, {}gun {}{}",
+                     g_press.window, *what ? " (" : "", what, *what ? ")" : "", g_press.ctx0, ctx,
+                     g_press.used ? "used by the game, " : "", dropped ? "DROPPED" : "kept",
+                     !result ? "" : *result > 0 ? " (as expected)" : " (NOT as expected)");
     }
     if (g_expect.active && now >= g_expect.t) {
         g_expect.active = false;
@@ -666,6 +686,7 @@ void Install(const std::wstring& gameDir) {
     };
     g_game = word("game");
     g_auto = word("auto");
+    g_chest = word("chest");
     fixes::framelimiter::AddTickListener(&OnTick);
     logger::Info("EarthGunTest: probe on ({} behaviour{}, delay {:.0f} s, timeout {:.0f} s)", g_game ? "game" : "DS2Fix",
                  g_auto ? ", auto keys" : "", g_delay, g_timeout);
