@@ -7,8 +7,22 @@
 // Note: returning null from BinkOpen is NOT safe. The open-failure path (0x140742CCB) skips creating the
 // frame textures, but the player's cleanup (0x1407433F1) releases them unconditionally -> null read crash.
 //
-// [IntroVideos] Skip = 1 finishes each logo on its first frame check (before any frame is decoded or drawn); 0 leaves
-// them alone. Only the logo files are affected; story cutscenes are untouched.
+// [IntroVideos] Skip = 1 finishes each logo on the player's first update, before its first frame is put into the video
+// textures or drawn (kVideoBeforeDraw, where the first-update path and the BinkWait path meet); 0 leaves them alone.
+// Only the logo files are affected; story cutscenes are untouched.
+//
+// The logo list is the game's `base/logos` object (scripts.obsp: Media = three Movie entries plus a ui_logos slide,
+// GracePeriod, CanInterrupt); the player for each movie is still created and opened (~0.1 s apart), only its frames
+// never show. Two things let logo frames through:
+//   - the code hooks went in from the hook thread after a dozen other modules, ~1.6 s after launch: the first logo
+//     (NG_Logo) opened before them in some runs and played until they were in. Now they are installed first on the
+//     hook thread, and if a logo opens before that, from the BinkOpen hook itself (the video thread waits for it).
+//   - the first update (right after the open) decodes and draws frame 1 without asking BinkWait, so a hook after
+//     BinkWait (the earlier kVideoAfterWait) never saw it.
+// Between the skipped logos the game presents whatever is behind the videos. [Debug] IntroBlackout (F2 Testing, read
+// at start, default on) presents black from the first logo's open until 0.25 s after the last one finished (back
+// buffer ColorFill at Present, before the overlay), so the start goes black -> loading screen.
+// Probe: DS2Fix_introtest (introtest.h) logs every Present of the startup with its picture and the video events.
 //
 // Stuck videos (#64, always on): cutscenes are Bink videos with their sound in the file (BinkSetSoundTrack picks the
 // music / effects tracks and the language's voice track before BinkOpen; Bink plays them through its own DirectSound
@@ -32,13 +46,17 @@
 #include "fixes/introvideos.h"
 
 #include <windows.h>
+#include <d3d9.h>
 #include <atomic>
 #include <cstring>
+#include <mutex>
 
 #include <safetyhook.hpp>
 
 #include "config.h"
+#include "d3d9hook.h"
 #include "iat.h"
+#include "introtest.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -57,7 +75,13 @@ BinkHandleInt_t g_BinkPause, g_BinkSetSoundOnOff;
 BinkWait_t g_BinkWait;
 bool g_skipLogos = true;
 constexpr double kStuckSeconds = 2.5;
-SafetyHookMid g_endHook, g_waitHook;
+SafetyHookMid g_endHook, g_drawHook;
+std::mutex g_hookMutex;
+bool g_hooksTried = false;
+std::atomic<bool> g_hooksIn{false};
+bool g_blackout = true;               // [Debug] IntroBlackout, read at start
+std::atomic<double> g_blackUntil{0};  // timing::Seconds(): present black until then
+constexpr double kBlackAfterLogo = 0.25;
 uintptr_t g_endCheckAt = 0;  // the end check itself (its hook finishes the video)
 uintptr_t g_skipTo = 0;  // finish call in the end check
 
@@ -116,10 +140,15 @@ bool IsLogoHandle(void* h) {
     return false;
 }
 
+void InstallVideoHooks(const char* from);
+
 void* __stdcall HookBinkOpen(const char* name, unsigned flags) {
     if (name) strncpy_s(g_lastName, BaseName(name), _TRUNCATE);
     g_opens.fetch_add(1);
     if (g_skipLogos && IsLogo(name)) {
+        // Before the first update of this player: the hook thread may not have got to the code hooks yet.
+        if (!g_hooksIn.load()) InstallVideoHooks("the first logo's open");
+        if (g_blackout) g_blackUntil = timing::Seconds() + 1.0;  // until its finish (+0.25 s), at most 1 s
         void* h = g_BinkOpen(name, flags);
         if (h) {
             for (auto& s : g_logoHandles) {
@@ -128,9 +157,12 @@ void* __stdcall HookBinkOpen(const char* name, unsigned flags) {
             }
             logger::Info("IntroVideos: skipping {}", BaseName(name));
         }
+        introtest::NoteOpen(h, name ? BaseName(name) : "", true);
         return h;
     }
-    return g_BinkOpen(name, flags);
+    void* h = g_BinkOpen(name, flags);
+    introtest::NoteOpen(h, name ? BaseName(name) : "", false);
+    return h;
 }
 
 int __stdcall HookBinkPause(void* bink, int pause) {
@@ -181,14 +213,61 @@ void OnEndCheck(safetyhook::Context& ctx) {
         void* expected = bink;
         s.compare_exchange_strong(expected, nullptr);
     }
+    if (g_blackout) g_blackUntil = timing::Seconds() + kBlackAfterLogo;
+    introtest::NoteFinish(bink);
     ctx.rip = g_skipTo;
 }
 
-// Right after the player's BinkWait: a logo video goes straight to the end check, so no frame is decoded or drawn
-// (the end check alone comes after the draw, which let a frame flicker).
-void OnAfterWait(safetyhook::Context& ctx) {
+// Before the frame goes into the video textures and is drawn (first update and BinkWait path alike): a logo video goes
+// straight to the end check, so none of its frames reaches the screen.
+void OnBeforeDraw(safetyhook::Context& ctx) {
     void* bink = *reinterpret_cast<void**>(ctx.rbx + 0x90);
-    if (IsLogoHandle(bink)) ctx.rip = g_endCheckAt;
+    if (IsLogoHandle(bink)) {
+        ctx.rip = g_endCheckAt;
+        return;
+    }
+    introtest::NoteDraw(bink);
+}
+
+// Present (before the overlay): black while logos are being skipped. The probe looks at the game's picture first.
+void OnPresent(IDirect3DDevice9* device) {
+    bool black = g_blackout && timing::Seconds() < g_blackUntil.load();
+    introtest::OnPresent(device, black);
+    if (!black) return;
+    IDirect3DSurface9* bb = nullptr;
+    if (SUCCEEDED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)) && bb) {
+        device->ColorFill(bb, nullptr, D3DCOLOR_XRGB(0, 0, 0));
+        bb->Release();
+    }
+}
+
+void OnBeforeReset() { introtest::OnBeforeReset(); }
+
+// The two player hooks. Hook thread (first thing) or the video thread (a logo opening before that); once.
+void InstallVideoHooks(const char* from) {
+    std::lock_guard lk(g_hookMutex);
+    if (g_hooksTried) return;
+    g_hooksTried = true;
+    uintptr_t at = memory::Resolve(patches::kVideoEndCheck);
+    if (!at) {
+        logger::Write("IntroVideos: NOT applied");
+        return;
+    }
+    g_skipTo = at + patches::kVideoEndCheck.skipOffset;
+    g_endCheckAt = at;
+    g_endHook = safetyhook::create_mid(reinterpret_cast<void*>(at), OnEndCheck);
+    if (!g_endHook) {
+        logger::Info("IntroVideos: failed to hook {:#x}", at);
+        return;
+    }
+    if (uintptr_t d = memory::Resolve(patches::kVideoBeforeDraw)) {
+        g_drawHook = safetyhook::create_mid(reinterpret_cast<void*>(d), OnBeforeDraw);
+        if (!g_drawHook) logger::Info("IntroVideos: failed to hook {:#x}", d);
+    }
+    g_hooksIn = true;
+    introtest::NoteHooksIn();
+    logger::Info("IntroVideos: logo skip hooks in (from {}; logo frames drawn: {}; black while skipping: {})", from,
+                 g_drawHook ? "none" : "the first of each (draw hook missing)", g_blackout ? "on" : "off");
 }
 
 // Always hooked (the hook does nothing while SkipRecap = 0), so the menu toggle works without a restart.
@@ -210,8 +289,11 @@ void InstallRecap() {
 
 }  // namespace
 
-void InstallEarly() {
+void InstallEarly(const std::wstring& gameDir) {
     g_skipLogos = config::GetBool(kSection, L"Skip", true);
+    g_blackout = config::GetBool(L"Debug", L"IntroBlackout", true);
+    introtest::InstallEarly(gameDir);
+    d3d9hook::AddListener(&OnPresent, &OnBeforeReset);
     g_BinkOpen = reinterpret_cast<BinkOpen_t>(iat::Hook("binkw64.dll", "BinkOpen", reinterpret_cast<void*>(&HookBinkOpen)));
     if (!g_BinkOpen) {
         logger::Write("IntroVideos: import binkw64.dll!BinkOpen not found, NOT applied");
@@ -233,24 +315,17 @@ void InstallEarly() {
 
 void Reload() { LoadSettings(); }
 
+bool BlackoutEnabled() { return config::GetBool(L"Debug", L"IntroBlackout", true); }
+void SetBlackout(bool on) {
+    if (on)
+        config::RemoveKey(L"Debug", L"IntroBlackout");  // the default
+    else
+        config::SetBool(L"Debug", L"IntroBlackout", false);
+}
+
 void InstallHooks() {
+    // The logo hooks first: the first logo opens ~1.5 s after launch.
+    if (g_BinkOpen && g_skipLogos) InstallVideoHooks("the hook thread");
     InstallRecap();
-    if (!g_BinkOpen || !g_skipLogos) return;
-    uintptr_t at = memory::Resolve(patches::kVideoEndCheck);
-    if (!at) {
-        logger::Write("IntroVideos: NOT applied");
-        return;
-    }
-    g_skipTo = at + patches::kVideoEndCheck.skipOffset;
-    g_endHook = safetyhook::create_mid(reinterpret_cast<void*>(at), OnEndCheck);
-    if (!g_endHook) {
-        logger::Info("IntroVideos: failed to hook {:#x}", at);
-        return;
-    }
-    g_endCheckAt = at;
-    if (uintptr_t w = memory::Resolve(patches::kVideoAfterWait)) {
-        g_waitHook = safetyhook::create_mid(reinterpret_cast<void*>(w), OnAfterWait);
-        if (!g_waitHook) logger::Info("IntroVideos: failed to hook {:#x}", w);
-    }
 }
 }  // namespace fixes::introvideos

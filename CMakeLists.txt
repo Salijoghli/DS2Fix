@@ -132,6 +132,7 @@ add_library(DS2Fix SHARED
     src/cutscenetest.cpp
     src/ridetest.cpp
     src/pausetest.cpp
+    src/introtest.cpp
     src/bgtest.cpp
     src/cheattest.cpp
     src/earthguntest.cpp
