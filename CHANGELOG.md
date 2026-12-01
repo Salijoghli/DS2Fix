@@ -96,6 +96,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   wrong way. They now fade out as the sun leaves the view (unchanged while it is on or near the screen).
 
 ### Changes
+- **Aim higher**: aiming (Redemption, pickup guns, Deathgrip, Voidwalker) looks up to 80 degrees instead of the
+  game's 35; past the game's own limit the camera stays put and only the view turns, so it never dips into the ground
+  or into Death, and shots go where the reticle points (testing: F2 → Dev → Testing → **Aim higher**).
 - **Intro logo skip without a flicker**: no frame of the studio logo videos reaches the screen any more (the first
   one could play for a moment, and each logo drew its first frame), and the screen stays black until the loading
   screen instead of flashing between the skipped logos.
