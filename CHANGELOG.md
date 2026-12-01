@@ -51,9 +51,12 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Skip story recap on load** is now off by default: the narrated "story so far" screen shows again when a
   save loads, as in the game. Turn it on in F2 → General → Startup (`[IntroVideos] SkipRecap`).
 - **Collectibles on the world map** show each item's art (the large pickup art where there is one) without a
-  badge around it, no black squares (Stonebites sit on a small dark disc), sized like the quest markers and a
-  little bigger when zoomed in. Found ones are greyed out. The legend and the dungeon panel show round icons. On a map only the items of the floor shown and of rooms already revealed are drawn, nothing in the
-  empty area around it.
+  badge around it, with a soft dark outline so they read on light and dark parts of the map; art with a square
+  background (Lost Relics, Stonebites) sits on a small dark disc instead. Sized like the quest markers and a
+  little bigger when zoomed in; items on the same spot are spread apart. Found ones are darker. The legend and the
+  dungeon panel show round icons, and for Lost Relics and Stonebites how many were turned in to Ostegoth /
+  Blackroot (from their quest). On a map only the items of the floor shown and of rooms already revealed are
+  drawn, nothing in the empty area around it.
 - **Pause menu and title menu open cleanly**: the pause menu's rows no longer flash for a moment when it opens,
   and the title menu's logo no longer jumps up after sliding in.
 
