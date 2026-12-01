@@ -20,6 +20,7 @@ delete `dinput8.dll` and `DS2Fix.ini`.
 - No more freeze in loading screens and menus on high-refresh monitors, and less streaming stutter
 - Faster loading screens, and every load timed in the log
 - No hitches from empty controller slots (no controller, or one unplugged)
+- Smoother on CPUs with many cores (the game no longer starts a job thread per core)
 - Fixes the crash with very high damage numbers, and the game running out of interface memory
 - Missing sound effects in busy moments
 - Known quest bugs: The Foundry's second heartstone, The Bloodless kill credit, the Drenchfort
