@@ -23,6 +23,7 @@
 #include <safetyhook.hpp>
 
 #include "config.h"
+#include "diag/perf.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -147,18 +148,26 @@ void UpdateFreeze(uintptr_t game) {
 }
 
 void __fastcall TickDetour(void* game) {
+    diag::perf::EndFrame();  // the frame that just ended (read by the tick listeners: gametiming's long frame line)
     UpdateFreeze(reinterpret_cast<uintptr_t>(game));
     State s = Detect(reinterpret_cast<uintptr_t>(game));
     g_paused = s == State::Paused;
     g_loading = s == State::Loading;
     g_frame.fetch_add(1, std::memory_order_relaxed);
-    for (auto fn : g_tickListeners)
-        if (fn) fn();
+    {
+        diag::perf::CpuScope scope(diag::perf::kOurTick);
+        for (auto fn : g_tickListeners)
+            if (fn) fn();
+    }
     // After the listeners: loadtimes has just decided whether this frame is part of a load.
     if (s == State::Gameplay && g_loadActive.load(std::memory_order_relaxed)) s = State::Loading;
     TrackState(s, Now());
     double testCap = g_testCap.load(std::memory_order_relaxed);
-    Pace(s == State::Gameplay ? (testCap >= 0 ? testCap : g_maxFps) : g_safeFps);
+    {
+        diag::perf::CpuScope scope(diag::perf::kLimiterWait);
+        Pace(s == State::Gameplay ? (testCap >= 0 ? testCap : g_maxFps) : g_safeFps);
+    }
+    diag::perf::CpuScope scope(diag::perf::kGameTick);
     g_hook.call<void>(game);
 }
 void LoadSettings() {
