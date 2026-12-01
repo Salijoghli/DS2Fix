@@ -17,6 +17,7 @@
 #include "fixes/collectibles.h"
 #include "fixes/climb.h"
 #include "fixes/rolleyball.h"
+#include "fixes/leveldefer.h"
 #include "fixes/randomizer.h"
 #include "fixes/background.h"
 #include "fixes/borderless.h"
@@ -104,6 +105,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
     menu::native::Install(g_dir);
     fixes::postfx::Install();
+    fixes::leveldefer::Install();  // after camera / gamestate, before cheats hooks addExperience
     fixes::cheats::Install();
     fixes::collectibles::Install();  // after waypoint, worldmap and cheats (player data)
     fixes::foundry::Install();
