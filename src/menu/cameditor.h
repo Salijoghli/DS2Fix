@@ -22,8 +22,8 @@ bool Busy();
 bool Update();
 void Draw();
 
-// ---- In-game check (camedtest.cpp). Rows: 0 FOV, 1 distance, 2 height, 3 side offset, 4 aim strength, 5 shake.
-constexpr int kRows = 6;
+// ---- In-game check (camedtest.cpp). Rows: 0 FOV, 1 distance, 2 height, 3 side offset, 4 shake.
+constexpr int kRows = 5;
 struct Status {
     bool active = false;
     float values[kRows] = {};  // what the editor applies now (ini units: FOV scale, distance factor, ..., percent)

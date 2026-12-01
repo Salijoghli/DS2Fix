@@ -1,4 +1,4 @@
-// Camera options: distance, height / side offset, auto-centering, aim camera strength, camera shake.
+// Camera options: distance, height / side offset, auto-centering, no aim camera zoom, camera shake.
 //
 // The gameplay camera is a StateCamera (World +0x1D8) driven by its current CameraState (camera +0x180). Each frame
 // StateCamera::Update (0x14028B934) lets the state write the camera matrix at camera +0xA0, copies it to +0xE0 and
@@ -52,10 +52,12 @@
 //           for 3 frames), stands on another object, or the platform stood still for 0.5 s; both are logged
 //           ("Camera: moving platform ride ..."). Rail cameras and cinematics don't run the platform camera, so
 //           nothing is carried there. The height / side offset and FOV apply on top as always.
-// Aim       TargetCameraState (aiming Redemption, Deathgrip, ...) eases its side / up offset, distance and FOV toward
-//           its desc values in one function. Around that call the desc values are replaced by a blend between the
-//           on-foot camera (last seen platform distance and FOV, no side offset) and the aim values, by strength
-//           (100% = game), and restored right after; the focus height is blended the same way where it is read.
+// Aim       TargetCameraState (aiming Redemption, Deathgrip, a pickup gun, ...) eases its side / up offset, distance
+//           and FOV toward its desc values in one function. Around that call the desc values are replaced by the
+//           on-foot camera's (last seen platform distance and FOV, no side / up offset) and restored right after; the
+//           focus height is replaced the same way where it is read. So aiming never zooms in (always on). Instead,
+//           while that blend step ran in the last kAimSeenS, the side offset (see Height / side) gets kAimSide more,
+//           eased in and out like the offset itself, so the reticle sits beside Death instead of on his head.
 // Shake     Every camera shake is added through one function; its horizontal / vertical power are scaled (0 = the
 //           shake is not added at all; its screen blur still plays). Shakes started during cinematics are left alone.
 // Aerial    PlatformCameraState steps its look-at height once per frame (see kCamAerialUpdate / kCamAerialHold in
@@ -105,12 +107,14 @@ namespace fixes::camera {
 namespace {
 constexpr const wchar_t* kSection = L"Camera";
 constexpr float kOffsetRate = 6.0f;  // 1/s, easing of the height / side offset
-// Ranges (the ini and the menus use the same ones; aim strength and shake in percent there).
+constexpr float kAimSide = 20.0f;     // side offset added while aiming ([Camera] Side units: + = camera to the right)
+constexpr double kAimSeenS = 0.1;     // aiming = the aim camera's blend step ran this recently
+// Ranges (the ini and the menus use the same ones; shake in percent there).
 constexpr float kMinDistance = 0.6f, kMaxDistance = 2.0f, kMinHeight = -40.0f, kMaxHeight = 80.0f, kMaxSide = 60.0f;
 
 // Settings (written by the menu thread, read by game hooks).
-std::atomic<float> g_distance{1.0f}, g_height{0.0f}, g_side{0.0f}, g_aimStrength{1.0f}, g_shake{1.0f};
-std::atomic<bool> g_aimChange{true}, g_aerialFollow{true};
+std::atomic<float> g_distance{1.0f}, g_height{0.0f}, g_side{0.0f}, g_shake{1.0f};
+std::atomic<bool> g_aerialFollow{true};
 
 SafetyHookInline g_maxHook, g_minHook, g_aimHook, g_matrixHook;
 SafetyHookMid g_groundHook;
@@ -125,6 +129,7 @@ float g_platMaxGame = 200.0f;             // on-foot max distance (game value) a
 float g_platFov = 45.0f;
 float g_platHeight = NAN;                 // on-foot focus height (PlatformCameraStateDesc FocusActorHeightOffset)
 uintptr_t g_lastAimState = 0;
+std::atomic<double> g_aimSeenT{-1.0};  // timing::Seconds of the last aim camera blend step
 
 // Offset easing (GetCameraMatrix).
 timing::DeltaTimer g_offsetTimer;
@@ -171,8 +176,6 @@ template <class T>
 T Read(uintptr_t p) {
     return *reinterpret_cast<const T*>(p);
 }
-
-float AimFactor() { return g_aimChange.load(std::memory_order_relaxed) ? g_aimStrength.load(std::memory_order_relaxed) : 0.0f; }
 
 // A gameplay camera state (platform, wall climb, aim) ran: remember its camera (state +0x38 points back to it).
 void NoteGameplayState(uintptr_t state) {
@@ -267,9 +270,9 @@ void NoteAim(uintptr_t state) {  // after the blend step: what the state uses no
 
 void __fastcall AimBlendDetour(uintptr_t state, float dt) {
     NoteGameplayState(state);
-    float s = AimFactor();
+    g_aimSeenT.store(timing::Seconds(), std::memory_order_relaxed);
     uintptr_t desc = state ? Read<uintptr_t>(state + 0x40) : 0;
-    if (s >= 1.0f || !desc) {
+    if (!desc) {
         g_aimHook.call<void>(state, dt);
         NoteAim(state);
         return;
@@ -279,7 +282,7 @@ void __fastcall AimBlendDetour(uintptr_t state, float dt) {
     const float zoom = d[0x38 / 4], lr = d[0x3C / 4], ud = d[0x40 / 4], fov = d[0x64 / 4];
     const float nZoom = g_platMaxGame * g_distance.load(std::memory_order_relaxed);  // where the on-foot camera sits
     const float nFov = g_platFov;
-    const float mZoom = nZoom + (zoom - nZoom) * s, mLr = lr * s, mUd = ud * s, mFov = nFov + (fov - nFov) * s;
+    const float mZoom = nZoom, mLr = 0.0f, mUd = 0.0f, mFov = nFov;
 
     // A new aim state starts at the desc values (constructor); start it at ours instead of easing over from there.
     bool fresh = state != g_lastAimState || (st[0xC8 / 4] == zoom && st[0xC0 / 4] == lr && zoom != mZoom);
@@ -290,9 +293,9 @@ void __fastcall AimBlendDetour(uintptr_t state, float dt) {
         st[0xC8 / 4] = mZoom;
     }
     if (!g_logAim.exchange(true))
-        logger::Info("Camera: aim camera at {:.0f}% applied (game distance {:.0f} -> {:.0f}, side {:.0f} -> {:.0f}, "
-                     "FOV {:.1f} -> {:.1f})",
-                     s * 100.0f, zoom, mZoom, lr, mLr, fov, mFov);
+        logger::Info("Camera: aim camera kept at the normal view (game distance {:.0f} -> {:.0f}, side {:.0f} -> "
+                     "{:.0f}, FOV {:.1f} -> {:.1f})",
+                     zoom, mZoom, lr, mLr, fov, mFov);
 
     d[0x38 / 4] = mZoom;
     d[0x3C / 4] = mLr;
@@ -307,10 +310,8 @@ void __fastcall AimBlendDetour(uintptr_t state, float dt) {
 }
 
 void OnAimHeight(safetyhook::Context& ctx) {
-    float s = AimFactor();
-    if (s >= 1.0f || std::isnan(g_platHeight)) return;
-    float h = ctx.xmm0.f32[0];
-    ctx.xmm0.f32[0] = g_platHeight + (h - g_platHeight) * s;
+    if (std::isnan(g_platHeight)) return;
+    ctx.xmm0.f32[0] = g_platHeight;
 }
 
 // ---- Shake
@@ -427,6 +428,8 @@ bool RailCamera(uintptr_t world) {
 // `cam` is the active camera (world +0x1D8), `rail` its state is a rail camera.
 void ApplyOffset(uintptr_t world, uintptr_t cam, float* m, bool rail) {
     float h = g_height.load(std::memory_order_relaxed), sd = g_side.load(std::memory_order_relaxed);
+    bool aiming = timing::Seconds() - g_aimSeenT.load(std::memory_order_relaxed) < kAimSeenS;
+    if (aiming) sd += kAimSide;
     if (h == 0.0f && sd == 0.0f && g_curHeight == 0.0f && g_curSide == 0.0f) {
         g_offsetTimer.Reset();
         return;
@@ -454,7 +457,7 @@ void ApplyOffset(uintptr_t world, uintptr_t cam, float* m, bool rail) {
     }
     m[14] += g_curHeight;
     if ((h != 0.0f || sd != 0.0f) && !g_logOffset.exchange(true))
-        logger::Info("Camera: offset applied (height {:+.0f}, side {:+.0f})", h, sd);
+        logger::Info("Camera: offset applied (height {:+.0f}, side {:+.0f}{})", h, sd, aiming ? ", aiming" : "");
 }
 
 // ---- Camera editor orbit: the rendered view turned around Death (the focus point), render copy only
@@ -519,7 +522,6 @@ void NoteProbe(const float* game, const float* m) {
     p.platformUpdates = g_platformUpdates.load(std::memory_order_relaxed);
     p.curHeight = g_curHeight;
     p.curSide = g_curSide;
-    p.aimFactor = AimFactor();
     p.shake = g_shake.load(std::memory_order_relaxed);
     p.orbit = g_orbitOn.load(std::memory_order_relaxed);
 }
@@ -931,8 +933,6 @@ void LoadSettings() {
     g_distance.store(std::clamp(config::GetFloat(kSection, L"Distance", 1.0f), kMinDistance, kMaxDistance));
     g_height.store(std::clamp(config::GetFloat(kSection, L"Height", 0.0f), kMinHeight, kMaxHeight));
     g_side.store(std::clamp(config::GetFloat(kSection, L"Side", 0.0f), -kMaxSide, kMaxSide));
-    g_aimChange.store(config::GetBool(kSection, L"AimChange", false));
-    g_aimStrength.store(std::clamp(config::GetFloat(kSection, L"AimStrength", 100.0f), 0.0f, 100.0f) / 100.0f);
     g_shake.store(std::clamp(config::GetFloat(kSection, L"Shake", 100.0f), 0.0f, 100.0f) / 100.0f);
     g_aerialFollow.store(config::GetBool(kSection, L"AerialFollow", true));
     for (auto* f : {&g_logDist, &g_logWallDist, &g_logOffset, &g_logAim, &g_logShake, &g_logWallCenter, &g_logAerial})
@@ -940,11 +940,8 @@ void LoadSettings() {
 }
 
 void LogSettings() {
-    logger::Info("Camera: distance x{:.2f}, height {:+.0f}, side {:+.0f}, aim camera {}, shake {:.0f}%, aerial "
-                 "attacks: {}",
-                 g_distance.load(), g_height.load(), g_side.load(),
-                 g_aimChange.load() ? std::format("{:.0f}%", g_aimStrength.load() * 100.0f) : std::string("off"),
-                 g_shake.load() * 100.0f, g_aerialFollow.load() ? "camera follows (game)" : "height held");
+    logger::Info("Camera: distance x{:.2f}, height {:+.0f}, side {:+.0f}, shake {:.0f}%, aerial attacks: {}",
+                 g_distance.load(), g_height.load(), g_side.load(), g_shake.load() * 100.0f, g_aerialFollow.load() ? "camera follows (game)" : "height held");
 }
 
 bool HookInline(const PatchSpec& spec, SafetyHookInline& hook, void* detour, const char* what) {
@@ -978,8 +975,6 @@ bool HookMid(const PatchSpec& spec, SafetyHookMid& hook, safetyhook::MidHookFn f
 }
 }  // namespace
 
-bool AimChangeEnabled() { return g_aimChange.load(std::memory_order_relaxed); }
-
 AimSample Aim() {
     return {g_aimSteps.load(std::memory_order_relaxed), g_aimSide.load(std::memory_order_relaxed),
             g_aimUp.load(std::memory_order_relaxed), g_aimZoom.load(std::memory_order_relaxed),
@@ -988,14 +983,13 @@ AimSample Aim() {
 }
 
 Live GetLive() {
-    return {g_distance.load(), g_height.load(), g_side.load(), g_aimStrength.load() * 100.0f, g_shake.load() * 100.0f};
+    return {g_distance.load(), g_height.load(), g_side.load(), g_shake.load() * 100.0f};
 }
 
 void SetLive(const Live& v) {
     g_distance.store(std::clamp(v.distance, kMinDistance, kMaxDistance));
     g_height.store(std::clamp(v.height, kMinHeight, kMaxHeight));
     g_side.store(std::clamp(v.side, -kMaxSide, kMaxSide));
-    g_aimStrength.store(std::clamp(v.aimStrength, 0.0f, 100.0f) / 100.0f);
     g_shake.store(std::clamp(v.shake, 0.0f, 100.0f) / 100.0f);
 }
 
