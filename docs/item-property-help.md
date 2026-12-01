@@ -339,7 +339,7 @@ found at run time **[U, untested in game]**:
 - Logged: `ItemHelp: panel rows in <path> (...) in <movie url> (window <name>; N clips searched)`, `panel rows not
   found in ...`, `panel text field ...`, `panel text for N rows at ...`, `panel text shown|hidden in ... (window ...)`.
 - Not covered: the possessed weapon upgrade's sacrifice list (inventory movie, `_root.m_PossessedFeedInterface`)
-  already shows DS2Fix's carry-over note under its rows (sacrifice.cpp); its More Info has the paragraph.
+  already shows DS2Fix's carry-over note in the free right column of its rows (sacrifice.cpp, sacrificelogic::PlaceNote; under the rows it ran onto the panel's lower frame); its More Info has the paragraph.
 
 ## 13. Formatting and fit
 
