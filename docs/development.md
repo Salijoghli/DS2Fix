@@ -63,6 +63,15 @@ tried in the game before a release.
 All hook locations live in `src/patches.h`. Fix code resolves them from there, and `patchcheck` verifies the
 same table, so the two can't drift apart. Add new hooks to that table.
 
+At exit the game calls `SteamAPI_Shutdown` (it unloads `steamclient64.dll`) before Windows tells DS2Fix the
+process is ending; DS2Fix logs "the game is closing", then its static destructors run. A `SafetyHookInline` /
+`SafetyHookMid` destructor writes the hooked function's original bytes back, so a hook on code in a module that can
+be unloaded first (anything outside the game exe and the system DLLs it imports, e.g. the Steam Cloud write hook)
+must be a never-destroyed object (`SafetyHookInline& h = *new SafetyHookInline;`), or the exit crashes writing to
+the unloaded module. The logger's statics live in the library init segment (`#pragma init_seg(lib)` in
+`src/log.cpp`), so they outlive every other file's, and its last one logs `DS2Fix: closed cleanly` once the
+teardown is done (`tools/exitcheck.ps1`).
+
 GitHub Actions builds and tests every push. Pushing a tag like `v0.1.0` also publishes a release with
 `DS2Fix.zip`.
 

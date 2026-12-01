@@ -425,8 +425,11 @@ BOOL WINAPI HookDeleteFileW(LPCWSTR path) {
 
 // Steam Cloud: the game also writes each save with ISteamRemoteStorage::FileWrite(name, data, size) (vtable slot 0;
 // the save code's `jmp [rax]` at 0x1407829E0). Hooked only once the dev guard is switched on.
+// Never destroyed (no static destructor): the game's SteamAPI_Shutdown unloads steamclient64.dll, where FileWrite
+// lives, before DS2Fix's static destructors run at exit, and a SafetyHookInline destructor writes the saved bytes back
+// into the hooked function, by then unmapped memory: an access violation in DS2Fix after "the game is closing".
 using SteamRemoteStorage_t = void*(__cdecl*)();
-SafetyHookInline g_steamWriteHook;
+SafetyHookInline& g_steamWriteHook = *new SafetyHookInline;
 
 bool __fastcall SteamFileWriteDetour(void* self, const char* name, const void* data, int size) {
     if (g_devGuard && name && sbl::SlotOf(Widen(name)) >= 0) {
@@ -504,6 +507,10 @@ void SetDevGuard(bool on, const char* why) {
                         : std::string("; the game saves to the real slot again"));
 }
 bool DevGuard() { return g_devGuard; }
+bool HookSteamWriteForTest() {
+    HookSteamWrite();
+    return static_cast<bool>(g_steamWriteHook);
+}
 std::wstring DevDir() { return DevDirImpl(); }
 std::string ArmedList() { return g_armed; }
 
