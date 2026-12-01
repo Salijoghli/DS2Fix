@@ -6,6 +6,7 @@
 #include <format>
 #include <string>
 
+#include "diag/perf.h"
 #include "iat.h"
 #include "log.h"
 
@@ -16,6 +17,8 @@ using CreateDevice_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3D9*, UINT, D3DDEVTYPE
                                                    IDirect3DDevice9**);
 using Reset_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
 using Present_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
+using EndScene_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*);
+using SetDepthStencil_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, IDirect3DSurface9*);
 using CreateTexture_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, UINT, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL,
                                                     IDirect3DTexture9**, HANDLE*);
 
@@ -23,12 +26,16 @@ constexpr int kD3D9CreateDevice = 16;  // IDirect3D9
 constexpr int kDeviceReset = 16;       // IDirect3DDevice9
 constexpr int kDevicePresent = 17;
 constexpr int kDeviceCreateTexture = 23;
+constexpr int kDeviceSetDepthStencil = 39;
+constexpr int kDeviceEndScene = 42;
 
 Direct3DCreate9_t g_Direct3DCreate9;
 CreateDevice_t g_CreateDevice;
 Reset_t g_Reset;
 Present_t g_Present;
 CreateTexture_t g_CreateTexture;
+EndScene_t g_EndScene;
+SetDepthStencil_t g_SetDepthStencil;
 std::atomic<void (*)(IDirect3DTexture9*, unsigned, unsigned, unsigned long, int, int)> g_onRenderTarget{nullptr};
 bool g_forceWindowed = false;
 void (*g_paramsFilter)(D3DPRESENT_PARAMETERS*, HWND) = nullptr;
@@ -123,6 +130,7 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMET
     for (int i = 0, n = g_listenerCount.load(); i < n; ++i)
         if (g_listeners[i].onBeforeReset) g_listeners[i].onBeforeReset();
     if (g_cb.onBeforeReset) g_cb.onBeforeReset();
+    diag::perf::OnBeforeReset();
     HRESULT hr = g_Reset(device, pp);
     if (pp)
         logger::Info("D3D9: device reset {}x{} {}; {} -> {:#x}", pp->BackBufferWidth, pp->BackBufferHeight,
@@ -138,12 +146,29 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMET
 HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* src, const RECT* dst, HWND wnd,
                                       const RGNDATA* dirty) {
     g_presents.fetch_add(1, std::memory_order_relaxed);
-    for (int i = 0, n = g_listenerCount.load(); i < n; ++i)
-        if (g_listeners[i].onPresent) g_listeners[i].onPresent(device);
-    if (g_cb.onPresent) g_cb.onPresent(device);
+    {
+        diag::perf::CpuScope scope(diag::perf::kOurPresent);
+        for (int i = 0, n = g_listenerCount.load(); i < n; ++i)
+            if (g_listeners[i].onPresent) g_listeners[i].onPresent(device);
+        if (g_cb.onPresent) g_cb.onPresent(device);
+        diag::perf::OnPresent(device);  // GPU timing frame boundary
+    }
     RECT fit;
     if (!src && !dst && g_presentDest && g_presentDest(&fit)) dst = &fit;  // back buffer smaller than the window
+    diag::perf::CpuScope scope(diag::perf::kPresent);
     return g_Present(device, src, dst, wnd, dirty);
+}
+
+HRESULT STDMETHODCALLTYPE HookEndScene(IDirect3DDevice9* device) {
+    diag::perf::OnEndScene();
+    diag::perf::CpuScope scope(diag::perf::kEndScene);
+    return g_EndScene(device);
+}
+
+// Shadow map spans for the GPU timing (diag/perf).
+HRESULT STDMETHODCALLTYPE HookSetDepthStencil(IDirect3DDevice9* device, IDirect3DSurface9* surface) {
+    diag::perf::OnSetDepthStencil(device, surface);
+    return g_SetDepthStencil(device, surface);
 }
 
 // Only render-target textures are reported (the engine's screen buffers); everything else passes straight through.
@@ -175,6 +200,10 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
             g_Present = reinterpret_cast<Present_t>(o);
         if (auto o = SwapVtable(*out, kDeviceCreateTexture, reinterpret_cast<void*>(&HookCreateTexture)))
             g_CreateTexture = reinterpret_cast<CreateTexture_t>(o);
+        if (auto o = SwapVtable(*out, kDeviceEndScene, reinterpret_cast<void*>(&HookEndScene)))
+            g_EndScene = reinterpret_cast<EndScene_t>(o);
+        if (auto o = SwapVtable(*out, kDeviceSetDepthStencil, reinterpret_cast<void*>(&HookSetDepthStencil)))
+            g_SetDepthStencil = reinterpret_cast<SetDepthStencil_t>(o);
         HWND window = pp && pp->hDeviceWindow ? pp->hDeviceWindow : focus;
         if (g_cb.onDeviceCreated) g_cb.onDeviceCreated(*out, window);
     }

@@ -23,8 +23,9 @@
 // the smoothed frame time, so gameplay starts again with its own value. (Keeping the game's whole budget during loads
 // was measured: no faster; loadtimes' streaming in the frame limiter's wait is what speeds loading screens up.)
 //
-// Also logs frames that take far longer than usual (with how long the streaming slice took), so a periodic
-// hitch can be traced from DS2Fix.log. The slice's time is added up for the load time lines (SliceSeconds).
+// Also logs frames that take far longer than usual (with how long the streaming slice took and where the rest went,
+// diag/perf), so a periodic hitch can be traced from DS2Fix.log. The slice's time is added up for the load time
+// lines (SliceSeconds).
 
 #include "fixes/gametiming.h"
 
@@ -34,6 +35,7 @@
 
 #include <safetyhook.hpp>
 
+#include "diag/perf.h"
 #include "fixes/framelimiter.h"
 #include "fixes/loadtimes.h"
 #include "log.h"
@@ -82,12 +84,13 @@ void OnTick() {
 
     // Hitch report: well above the usual frame time and long enough to notice.
     double usual = g_workEma > 0 ? g_workEma : frameMs;
-    if (g_frames > 60 && frameMs > 50.0 && frameMs > usual * 4) {
+    if (g_frames > 60 && frameMs > 50.0 && frameMs > usual * 2.5) {
         if (g_hitchLines < kMaxHitchLines && (g_lastHitchLog == 0 || Ms(now - g_lastHitchLog) > 2000.0)) {
             ++g_hitchLines;
             g_lastHitchLog = now;
-            logger::Info("GameTiming: long frame {:.0f} ms (usual {:.1f} ms, streaming {:.1f} ms of it{}){}",
+            logger::Info("GameTiming: long frame {:.0f} ms (usual {:.1f} ms, streaming {:.1f} ms of it{}; {}){}",
                          frameMs, usual, sliceMs, framelimiter::Paused() ? ", paused" : "",
+                         diag::perf::LastFrameText(),
                          g_hitchSuppressed ? std::format(", {} more since last line", g_hitchSuppressed)
                                            : std::string());
             g_hitchSuppressed = 0;

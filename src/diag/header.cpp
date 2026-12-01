@@ -317,7 +317,7 @@ void WriteHeader(const std::wstring& gameDir) {
     logger::WriteRaw(rule);
     for (auto& l : g_header) logger::WriteRaw(l);
     logger::WriteRaw("Later in the log: \"D3D9: adapter\" (the GPU the game uses), \"Modules:\" (overlays), "
-                     "\"patches:\", \"Health:\" every 60 s.");
+                     "\"patches:\", \"Health:\" and \"Perf:\" (frame costs) every 60 s.");
     logger::WriteRaw(rule);
     if (!g_unknownExe.empty()) logger::Warn("{}", g_unknownExe);
 }

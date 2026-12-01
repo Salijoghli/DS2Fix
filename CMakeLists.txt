@@ -56,6 +56,7 @@ add_library(DS2Fix SHARED
     src/diag/header.cpp
     src/diag/monitor.cpp
     src/diag/report.cpp
+    src/diag/perf.cpp
     src/diagtest.cpp
     src/fixes/worldmap.cpp
     src/fixes/waypoint.cpp

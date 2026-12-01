@@ -71,6 +71,7 @@
 
 #include "config.h"
 #include "d3d9hook.h"
+#include "diag/perf.h"
 #include "fixes/fov.h"
 #include "log.h"
 #include "memory.h"
@@ -906,8 +907,15 @@ void __fastcall PostChainDetour(void* renderer) {
         D3DSURFACE_DESC rd, bd;
         // Only a full-size target: smaller ones are render-to-texture views (reflections, previews).
         if (SUCCEEDED(rt->GetDesc(&rd)) && SUCCEEDED(back->GetDesc(&bd)) && rd.Width == bd.Width && rd.Height == bd.Height) {
-            if (ao) RunAo(dev, rt, rd, renderer, presents);  // first: sharpening works on the shaded picture
-            if (sharpen) done = Sharpen(dev, rt, s, true);
+            diag::perf::CpuScope cpu(diag::perf::kOurRender);
+            if (ao) {
+                diag::perf::GpuScope gpu(dev, diag::perf::kGpuAo);
+                RunAo(dev, rt, rd, renderer, presents);  // first: sharpening works on the shaded picture
+            }
+            if (sharpen) {
+                diag::perf::GpuScope gpu(dev, diag::perf::kGpuSharpen);
+                done = Sharpen(dev, rt, s, true);
+            }
         } else if (!g_loggedSkip) {
             g_loggedSkip = true;
             logger::Info("PostFX: post chain ended on a {}x{} target (back buffer {}x{}), not sharpened there", rd.Width,
@@ -1054,8 +1062,14 @@ void OnPresent(IDirect3DDevice9* dev) {
 
     IDirect3DSurface9* back = nullptr;
     if (FAILED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) || !back) return;
-    if (sharpenHere) Sharpen(dev, back, sharpen, false);
-    if (grainHere) DrawGrain(dev, back, grain);
+    if (sharpenHere) {
+        diag::perf::GpuScope gpu(dev, diag::perf::kGpuSharpen);
+        Sharpen(dev, back, sharpen, false);
+    }
+    if (grainHere) {
+        diag::perf::GpuScope gpu(dev, diag::perf::kGpuGrain);
+        DrawGrain(dev, back, grain);
+    }
     back->Release();
 }
 
