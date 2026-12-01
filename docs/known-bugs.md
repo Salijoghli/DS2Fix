@@ -28,9 +28,9 @@ MaxFps = 120` (or 60) is the workaround.
 
 | Status | Count |
 |---|---|
-| fixed | 8 (The Bloodless and the Drenchfort ball new on this branch) |
+| fixed | 9 (The Bloodless and the Drenchfort ball new on work/known-bugs, key bindings (#23) on work/known-bugs2) |
 | partly | 19 |
-| open | 26 |
+| open | 25 |
 | vanilla-design | 8 |
 | not reproducible | 16 |
 | not fixable from a dll | 5 |
@@ -67,7 +67,7 @@ MaxFps = 120` (or 60) is the workaround.
 | 20 | Ultrawide minimap | Minimap icons drawn outside the minimap above 16:9 | several; S/598514698788281455, S/572669961863164758, S/4702412621944779370 | open | The minimap movie places icons with a 16:9 stage scale. Fixable in the HUD movie transform like `[HUDLayout]`, but needs an ultrawide test setup; not a blocker. |
 | 21 | Minimap shows unlocked doors as locked | Door icon stays red | one; S/598514698788281455 | open | Map tile state not refreshed when the door's save flag changes. |
 | 22 | Skill tree won't scroll | Upgrade descriptions can't be read to the end | several; S/1291817837628066969 | partly | DS2Fix's menu scrolling (wheel / W S / right stick) and description wheel scrolling cover most text panels; the skill tree panel itself unverified. |
-| 23 | Key bindings reset on launch | Changed keys are lost unless the game is left through its own menu | one; S/1631916343904320053 | open | The game writes its options (with the bindings) only on a clean exit. Fix idea: call the game's options save after a binding change (keybinds.cpp already hooks the remap). Needs the save function found. |
+| 23 | Key bindings reset on launch | Changed keys are lost unless the game is left through its own menu | one; S/1631916343904320053 | **fixed** (work/known-bugs2, `src/fixes/keybinds.cpp`; untested in game) | Cause found: `controls.dcon` is written only by the input owner's shutdown (0x140268554 calls the map's save, vtable +0x150 = 0x14016C99C), which runs only when the game is left through its menu. DS2Fix calls the same save on the tick after each remap and Reset Keys (log: "key bindings saved"). |
 | 24 | Key bindings only in the pause menu | Not reachable from Options | PCGW-DE | vanilla-design | |
 | 25 | Horse / construct remapping, shooter-mode mouse sensitivity | Keys can't be bound to the horse; aim far too fast | several; S/496881136917315780, GOG hotfix thread | not reproducible (Patch 1) | |
 | 26 | Aim acceleration (controller reticle, mouse acceleration) | Reticle speeds up the longer it moves; no option to turn mouse acceleration off | several; S/496881136927436269, PCGW-orig | vanilla-design | Could become a DS2Fix setting later (aim curve), not a bug. |

@@ -30,6 +30,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   Land of the Dead: only a step, then stuck; any wall above ~140 FPS). The game's check for "stuck against
   something" measured the move per frame, so a normal climb looked stuck at high frame rates; it now measures
   per time. The same check for walking and ledges too.
+- **Key bindings kept**: changed keys are saved to `controls.dcon` right after each change or Reset Keys; the
+  game saved them only when it was left through its own menu, so Alt+F4 or a crash lost them.
 - **No hitches from empty controller slots**: with no controller, or after one is unplugged, the game's controller
   checks for the empty slots are answered by DS2Fix and only really re-checked every 2 s (Windows can take
   milliseconds per check of an empty slot). A controller plugged in is noticed right away or within 2 s; connected
