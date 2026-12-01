@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -16,12 +17,20 @@
 #include "diaglogic.h"
 #include "fixes/devtools.h"
 #include "fixes/framelimiter.h"
+#include "fixes/savebackup.h"
 #include "log.h"
 
 namespace diagtest {
 namespace {
 double g_delay = 0, g_stall = 12;
 bool g_failed = false;
+// exit: 1 = hook the Steam Cloud write on the next frame, 2 = hooking, 3 = hooked, 4 = not hooked.
+std::atomic<int> g_exitArm{0};
+
+void OnTick() {
+    int want = 1;
+    if (g_exitArm.compare_exchange_strong(want, 2)) g_exitArm = fixes::savebackup::HookSteamWriteForTest() ? 3 : 4;
+}
 
 void Check(bool ok, const std::string& what) {
     logger::Info("DiagTest: {} {}", ok ? "ok  " : "FAIL", what);
@@ -204,6 +213,14 @@ DWORD WINAPI Run(LPVOID) {
     // ---- health
     Check(WaitFor([] { return diag::GetWatchdogInfo().healthLines > 0; }, 75), "health: a Health line was written");
 
+    // ---- exit: the run must close with a hook in steamclient64.dll, which the game unloads (SteamAPI_Shutdown)
+    // before DS2Fix's static teardown; that hook's destructor writing into the unloaded module crashed every exit.
+    g_exitArm = 1;
+    WaitFor([] { return g_exitArm.load() >= 3; }, 10);
+    Check(g_exitArm.load() == 3, "exit: Steam Cloud write hooked (passes every write through) for the exit check");
+    logger::Info("DiagTest: exit check: close the game normally; DS2Fix.log must then end with \"DS2Fix: closed "
+                 "cleanly\" and have no CRASH or exception after \"the game is closing\" (tools/exitcheck.ps1)");
+
     // The probe's own fake freeze logs one "ERROR: HANG" per hang: not counted as errors of the run.
     const char* kOwn = "ERROR: HANG: the game has not finished a frame";
     auto counts = logger::GetCounts();
@@ -237,8 +254,9 @@ void Install(const std::wstring& gameDir) {
         double d = std::atof(s + 6);
         if (d >= 11 && d <= 60) g_stall = d;
     }
-    logger::Info("DiagTest: probe on (header, export, a {:.0f} s fake freeze, health line){}", g_stall,
+    logger::Info("DiagTest: probe on (header, export, a {:.0f} s fake freeze, health line, clean exit){}", g_stall,
                  g_delay > 0 ? " after the delay" : "");
+    fixes::framelimiter::AddTickListener(&OnTick);
     if (HANDLE t = CreateThread(nullptr, 0, Run, nullptr, 0, nullptr)) CloseHandle(t);
 }
 }  // namespace diagtest

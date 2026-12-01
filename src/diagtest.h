@@ -16,7 +16,11 @@
 //            watchdog must log "HANG" with the main thread's stack and write DS2Fix_hang_<date>.dmp (window focus
 //            is ignored for this test), then "Hang over" once frames run again
 //   health   a "Health:" line within 75 s of the watchdog start
-// Then "DiagTest: RESULT PASS|FAIL". Settings are not changed.
+//   exit     hooks the Steam Cloud write (steamclient64.dll) as dev mode does, passing every write through; the game
+//            unloads that module before DS2Fix's static teardown. After the result, close the game normally and run
+//            tools\exitcheck.ps1: DS2Fix.log must end with "DS2Fix: closed cleanly" and have no CRASH or exception
+//            after "the game is closing"
+// Then "DiagTest: RESULT PASS|FAIL" (the exit itself is checked by tools\exitcheck.ps1). Settings are not changed.
 #include <string>
 
 namespace diagtest {
