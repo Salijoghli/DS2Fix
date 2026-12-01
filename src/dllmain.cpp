@@ -28,6 +28,7 @@
 #include "hudtest.h"
 #include "invtest.h"
 #include "itemhelptest.h"
+#include "itemtexttest.h"
 #include "jumptest.h"
 #include "lifttest.h"
 #include "movetest.h"
@@ -200,6 +201,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     camedtest::Install(g_dir);  // live camera editor check; nothing without the flag file
     phototest::Install(g_dir);  // photo mode check; nothing without the flag file
     itemhelptest::Install(g_dir);  // item help text check; nothing without the flag file
+    itemtexttest::Install(g_dir);  // item panel / skill description text check; nothing without the flag file
     soundtest::Install(g_dir);  // roll sound check; nothing without the flag file
     idletest::Install(g_dir);   // idle footstep check; nothing without the flag file
     hudtest::Install(g_dir);    // HUD layout preset check; nothing without the flag file

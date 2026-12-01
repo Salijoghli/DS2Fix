@@ -7,6 +7,7 @@
 //     holds the property rows, and where the help text goes under them.
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -254,6 +255,130 @@ inline std::string StripTags(const std::string& html) {
         }
     }
     return out;
+}
+
+// ---- Plain text + colour spans (DS2Fix's own panel fields) ----------------------------------------------------------
+// The panel fields DS2Fix creates (createTextField) are filled as plain text with the row label's TextFormat, then
+// coloured span by span with setTextFormat(begin, end, format). Not htmlText: Scaleform's html parser starts from the
+// field's creation defaults (not the format given with setNewTextFormat), i.e. a font the movie doesn't embed in a
+// black colour, so the uncoloured text was invisible and the coloured words drew as boxes (v0.5.0-94).
+struct ColorSpan {
+    size_t begin = 0, end = 0;  // character positions in the plain text, end exclusive
+    unsigned rgb = 0;
+};
+
+inline bool ParseColor(const std::string& s, unsigned& rgb) {
+    if (s.size() != 7 || s[0] != '#') return false;
+    unsigned v = 0;
+    for (size_t i = 1; i < 7; ++i) {
+        char c = s[i];
+        int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (d < 0) return false;
+        v = v * 16 + static_cast<unsigned>(d);
+    }
+    rgb = v;
+    return true;
+}
+
+// The html DS2Fix builds (Font(): <font color="#RRGGBB">, nesting allowed, &amp; &lt; &gt;) as plain text plus the
+// coloured spans in it (innermost colour wins: spans are listed outer first, so applying them in order is right).
+// Other tags are dropped; a '<' without '>' ends the text.
+inline std::string HtmlToSpans(const std::string& html, std::vector<ColorSpan>& spans) {
+    spans.clear();
+    std::string out;
+    std::vector<size_t> open;  // indexes into spans of the open <font color> tags (-1 = a <font> without colour)
+    for (size_t i = 0; i < html.size(); ++i) {
+        char c = html[i];
+        if (c == '<') {
+            size_t e = html.find('>', i);
+            if (e == std::string::npos) break;
+            std::string tag = html.substr(i + 1, e - i - 1);
+            i = e;
+            if (tag.compare(0, 5, "font ") == 0 || tag == "font") {
+                size_t q = tag.find("color=");
+                unsigned rgb = 0;
+                bool ok = false;
+                if (q != std::string::npos && q + 6 < tag.size()) {
+                    char quote = tag[q + 6];
+                    size_t vb = q + 7, ve = tag.find(quote, vb);
+                    if ((quote == '"' || quote == '\'') && ve != std::string::npos) ok = ParseColor(tag.substr(vb, ve - vb), rgb);
+                }
+                if (ok) {
+                    ColorSpan s;
+                    s.begin = out.size();
+                    s.rgb = rgb;
+                    spans.push_back(s);
+                    open.push_back(spans.size() - 1);
+                } else {
+                    open.push_back(static_cast<size_t>(-1));
+                }
+            } else if (tag == "/font" && !open.empty()) {
+                if (open.back() != static_cast<size_t>(-1)) spans[open.back()].end = out.size();
+                open.pop_back();
+            }
+        } else if (html.compare(i, 5, "&amp;") == 0) {
+            out += '&';
+            i += 4;
+        } else if (html.compare(i, 4, "&lt;") == 0) {
+            out += '<';
+            i += 3;
+        } else if (html.compare(i, 4, "&gt;") == 0) {
+            out += '>';
+            i += 3;
+        } else {
+            out += c;
+        }
+    }
+    for (size_t k : open)
+        if (k != static_cast<size_t>(-1)) spans[k].end = out.size();
+    spans.erase(std::remove_if(spans.begin(), spans.end(), [](const ColorSpan& s) { return s.end <= s.begin; }),
+                spans.end());
+    return out;
+}
+
+// ---- Text checks (DS2Fix_itemtexttest) -------------------------------------------------------------------------------
+// What is wrong with a text as a panel field holds it (UTF-8), "" if nothing: empty, html shown as text, characters the
+// menu fonts lack (anything outside printable ASCII and Latin-1 letters / punctuation: bullets, arrows, thin and
+// zero-width spaces, the replacement character, control characters other than newlines / tabs).
+inline std::string TextIssue(const std::string& text, bool mayBeEmpty = false) {
+    size_t n = 0;
+    for (char c : text)
+        if (c != ' ' && c != '\n' && c != '\r' && c != '\t') ++n;
+    if (n == 0) return mayBeEmpty ? std::string() : std::string("empty");
+    if (text.find("<font") != std::string::npos || text.find("</") != std::string::npos ||
+        text.find("&lt;") != std::string::npos || text.find("&amp;") != std::string::npos)
+        return "markup shown as text";
+    for (size_t i = 0; i < text.size(); ++i) {
+        unsigned char c = static_cast<unsigned char>(text[i]);
+        if (c < 0x20) {
+            if (c == '\n' || c == '\r' || c == '\t') continue;
+            return "control character " + std::to_string(c);
+        }
+        if (c < 0x7F) continue;
+        if (c == 0x7F) return "control character 127";
+        unsigned cp = 0;
+        int more = 0;
+        if ((c & 0xE0) == 0xC0) { cp = c & 0x1F; more = 1; }
+        else if ((c & 0xF0) == 0xE0) { cp = c & 0x0F; more = 2; }
+        else if ((c & 0xF8) == 0xF0) { cp = c & 0x07; more = 3; }
+        else return "invalid UTF-8";
+        if (i + more >= text.size()) return "invalid UTF-8";
+        for (int k = 1; k <= more; ++k) {
+            unsigned char d = static_cast<unsigned char>(text[i + k]);
+            if ((d & 0xC0) != 0x80) return "invalid UTF-8";
+            cp = (cp << 6) | (d & 0x3F);
+        }
+        i += more;
+        bool latin1 = cp >= 0xA1 && cp <= 0xFF && cp != 0xAD;  // letters, accents, punctuation (not the soft hyphen)
+        bool typo = cp == 0x2013 || cp == 0x2014 || cp == 0x2018 || cp == 0x2019 || cp == 0x201C || cp == 0x201D ||
+                    cp == 0x2026;  // dashes, curly quotes, ellipsis: in the game's own strings
+        if (!latin1 && !typo) {
+            char buf[16];
+            std::snprintf(buf, sizeof buf, "U+%04X", cp);
+            return std::string("character the menu font may lack: ") + buf;
+        }
+    }
+    return {};
 }
 
 // Lines a word-wrapping field needs for `text` at `perLine` characters (greedy, as the field wraps; newlines break).
