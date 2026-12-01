@@ -13,6 +13,10 @@ void Install();
 // thread right before (before = true) and after each step of a SpawnMonsterEventModule. One listener.
 void SetSpawnStepListener(void (*fn)(void* module, bool before));
 
+// Moves a Monster (an NPC spawned by an encounter or spawn point) to pos with the game's Monster.warp, game thread.
+// False if obj isn't a Monster or the call failed. Also used by the cutscene skip (a walk completed at once).
+bool WarpMonster(void* obj, const arenalogic::Vec3& pos);
+
 // For the test probe (src/arenatest.cpp), game thread only.
 // An enemy a fight is waiting for, in a fight whose area Death is in (the one closest to Death). False if none.
 bool TestPick(void** monster, arenalogic::Arena* area);

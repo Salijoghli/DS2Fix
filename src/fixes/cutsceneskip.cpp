@@ -45,6 +45,15 @@
 //      Tavi to combat at 3.1 s, but the script summons Rick, Tick and Tavi at 7.7-9.3 s and then sets them to their
 //      intro idle, so they never got the combat behaviour; afterwards the throne in Z2_MD3 gave no Action prompt
 //      (fine when the scene played out). Scenes whose steps run to within 1 s of their end aren't offered a skip.
+//   5. Scenes whose finish cancels a walk their start began (cutscenetimed::kWalks, z3_Earth_Rm03/Rm05_AngelBarrier_Cine:
+//      the start sends Uriel to the barrier, her arrival plays "Cine - RemoveBarrier" and 1.5 s later removes the
+//      barrier, the finish sets her ambient). The scene's CinematicModule firing its start output (Module::fireOutput
+//      hook) names the walk module: the link's target whose own links match worlds.bin. A skip first warps the
+//      character onto the walk's end (Monster.warp, as the arena fix does) and keeps the scene playing until the walk
+//      module fires its arrival output itself (at most 2 s), then fast-forwards. If the finish comes before the arrival
+//      (that wait ran out, or in the game alone a walk slower than the scene), the walk module's arrival output is
+//      fired right before the finish runs, through the game's own fireOutput, so the script runs in the game's order
+//      (arrival chain, then the finish's "ambient"). A walk scene whose walk module wasn't found isn't skipped.
 // Each skip is logged ("CutsceneSkip: skipped <scene> ...") with what the module was told.
 
 #include "fixes/cutsceneskip.h"
@@ -58,6 +67,7 @@
 
 #include "config.h"
 #include "cutscenelogic.h"
+#include "fixes/arena.h"
 #include "fixes/framelimiter.h"
 #include "gearlist.h"
 #include "input.h"
@@ -100,7 +110,7 @@ IsAName_t g_isAName = nullptr;
 NameStr_t g_nameStr = nullptr;
 
 SafetyHookInline g_updateHook, g_stopHook;
-SafetyHookMid g_skippableHook, g_triggerHook, g_playedHook, g_moduleHook;
+SafetyHookMid g_skippableHook, g_triggerHook, g_playedHook, g_moduleHook, g_fireHook;
 uintptr_t g_skippableTo = 0, g_triggerSkipTo = 0;
 
 std::atomic<bool> g_enabled{true};
@@ -251,6 +261,219 @@ const char* NameOf(void* inst) {
     return "";
 }
 
+// ---- walks (cutscenetimed::kWalks)
+
+using NameCtor_t = void*(__fastcall*)(Name*, const char*, bool);
+using NameDtor_t = void(__fastcall*)(Name*);
+using GetPlayer_t = void*(__fastcall*)(void*);
+using FindObject_t = void*(__fastcall*)(void* world, const Name*);
+using GetPos_t = float*(__fastcall*)(void*, float*);
+using SetPos_t = void(__fastcall*)(void*, const float*);
+using FireOutput_t = void(__fastcall*)(void*, int);
+constexpr int kModuleLinks = 0x30, kModuleLinkCount = 0x38, kLinkSize = 0x18;  // Module: {int output, int input, target}
+constexpr int kFireOutputSlot = 0xC8;                                         // Module vtable: fireOutput(module, output)
+constexpr int kWorldOffset = 0x58;                                            // WorldObject: World*
+constexpr int kSetPosSlot = 0x68, kGetPosSlot = 0x70;                         // WorldObject vtable
+
+NameCtor_t g_nameCtor = nullptr;
+NameDtor_t g_nameDtor = nullptr;
+GetPlayer_t g_getPlayer = nullptr;
+FindObject_t g_find = nullptr;
+uint64_t g_walkHash[std::size(cutscenetimed::kWalks)] = {};
+
+struct WalkState {
+    const cutscenetimed::Walk* walk = nullptr;  // started by its scene, not finished yet
+    void* cine = nullptr;                       // the scene's CinematicModule
+    void* module = nullptr;                     // its walk module (aifollowpathmodule)
+    bool arrived = false, moved = false, warned = false;
+    double heldAt = 0;  // a skip waits for the arrival since
+};
+WalkState g_walk;
+
+struct Link {
+    int output, input;
+    void* target;
+};
+
+int ReadLinks(void* module, Link* out, int cap) {  // the module's link count, -1 if unreadable
+    __try {
+        int n = *reinterpret_cast<int*>(static_cast<char*>(module) + kModuleLinkCount);
+        auto arr = *reinterpret_cast<char**>(static_cast<char*>(module) + kModuleLinks);
+        if (n < 0 || n > 256 || (n && !arr)) return -1;
+        for (int i = 0; i < n && i < cap; ++i)
+            out[i] = {*reinterpret_cast<int*>(arr + i * kLinkSize), *reinterpret_cast<int*>(arr + i * kLinkSize + 8),
+                      *reinterpret_cast<void**>(arr + i * kLinkSize + 0x10)};
+        return n;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+uint64_t ReadName(void* module) {  // CinematicModule: CinematicName (a Name is its 64-bit hash)
+    __try {
+        return *reinterpret_cast<uint64_t*>(static_cast<char*>(module) + kModuleName);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+bool FireOutput(void* module, int output) {  // the game's own call, as CinematicModule fires its outputs
+    __try {
+        (*reinterpret_cast<FireOutput_t**>(module))[kFireOutputSlot / 8](module, output);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void* FindObject(const char* name) {  // in Death's world
+    if (!g_nameCtor || !g_nameDtor || !g_getPlayer || !g_find) return nullptr;
+    __try {
+        void* player = g_getPlayer(nullptr);
+        void* world = player ? *reinterpret_cast<void**>(static_cast<char*>(player) + kWorldOffset) : nullptr;
+        if (!world) return nullptr;
+        Name n = 0;
+        g_nameCtor(&n, name, false);
+        void* obj = g_find(world, &n);
+        g_nameDtor(&n);
+        return obj;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+bool GetPos(void* obj, float* out) {
+    __try {
+        (*reinterpret_cast<GetPos_t**>(obj))[kGetPosSlot / 8](obj, out);
+        return std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool SetPos(void* obj, const float* p) {
+    __try {
+        (*reinterpret_cast<SetPos_t**>(obj))[kSetPosSlot / 8](obj, p);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Puts the walking character on the walk's end (once per walk).
+void MoveToEnd() {
+    if (g_walk.moved) return;
+    g_walk.moved = true;
+    const auto& w = *g_walk.walk;
+    char who[64] = "";
+    strncpy_s(who, w.character.data(), std::min(w.character.size(), sizeof who - 1));
+    void* c = FindObject(who);
+    if (!c) {
+        logger::Info("CutsceneSkip: {} not found; NOT moved to the walk's end", who);
+        return;
+    }
+    alignas(16) float from[4] = {}, to[4] = {w.end[0], w.end[1], w.end[2], 0.f}, now[4] = {};
+    bool had = GetPos(c, from);
+    const char* how = "Monster.warp";
+    bool ok = fixes::arena::WarpMonster(c, {to[0], to[1], to[2]});
+    if (!ok) {
+        how = "setPosition (not a Monster)";
+        ok = SetPos(c, to);
+    }
+    bool read = GetPos(c, now);
+    logger::Info("CutsceneSkip: {} moved to the walk's end ({:.0f}, {:.0f}, {:.0f}) with {}: {} (was at {:.0f}, {:.0f}, "
+                 "{:.0f}{}; now {:.0f}, {:.0f}, {:.0f}{})",
+                 who, to[0], to[1], to[2], how, ok ? "done" : "FAILED", from[0], from[1], from[2], had ? "" : " ?", now[0],
+                 now[1], now[2], read ? "" : " ?");
+}
+
+// Module::fireOutput entry (rcx = module, edx = output), game thread.
+void OnFireOutput(safetyhook::Context& ctx) {
+    void* m = reinterpret_cast<void*>(ctx.rcx);
+    int out = static_cast<int>(ctx.rdx & 0xFFFFFFFF);
+    if (!m) return;
+    if (g_walk.walk && m == g_walk.module && out == 1) {
+        if (!g_walk.arrived)
+            logger::Info("CutsceneSkip: {}'s walk arrived (its arrival output fired){}", g_walk.walk->character,
+                         g_walk.moved ? ", after the move to its end" : "");
+        g_walk.arrived = true;
+        return;
+    }
+    if (g_walk.walk && m == g_walk.cine && out == 1) {  // the scene's finish, about to run its links
+        const auto* w = g_walk.walk;
+        if (g_walk.module && !g_walk.arrived) {
+            logger::Info("CutsceneSkip: {} finishing before {}'s walk arrived (the finish cancels it); completing the "
+                         "walk first",
+                         w->scene, w->character);
+            MoveToEnd();
+            bool ok = FireOutput(g_walk.module, 1);
+            logger::Info("CutsceneSkip: {}'s walk: arrival output fired by DS2Fix ({}); now the scene's finish",
+                         w->character, ok ? "its script chain ran" : "call FAILED");
+        }
+        g_walk = {};
+        return;
+    }
+    if (out != 0) return;
+    uint64_t h = ReadName(m);
+    if (!h) return;
+    for (size_t i = 0; i < std::size(cutscenetimed::kWalks); ++i) {
+        if (h != g_walkHash[i]) continue;
+        const auto& w = cutscenetimed::kWalks[i];
+        Link links[16];
+        int n = ReadLinks(m, links, 16);
+        void* found = nullptr;
+        for (int k = 0; k < n && k < 16 && !found; ++k) {
+            if (links[k].output != 0 || links[k].input != w.startInput || !links[k].target) continue;
+            Link tl[4];
+            int tn = ReadLinks(links[k].target, tl, 4);
+            if (tn < 0 || tn > 4) continue;
+            cutscenetimed::WalkLink wl[4] = {};
+            for (int j = 0; j < tn; ++j) wl[j] = {tl[j].output, tl[j].input};
+            if (cutscenelogic::WalkLinksMatch(w, wl, tn)) found = links[k].target;
+        }
+        g_walk = {};
+        g_walk.walk = &w;
+        g_walk.cine = m;
+        g_walk.module = found;
+        if (found)
+            logger::Info("CutsceneSkip: {} started {}'s walk (its finish cancels it): a skip completes the walk first",
+                         w.scene, w.character);
+        else
+            logger::Info("CutsceneSkip: {} started {}'s walk but the walk module wasn't found ({} links); the scene won't "
+                         "be skipped",
+                         w.scene, w.character, n);
+        return;
+    }
+}
+
+// A skip asked for in the current scene: true = keep the scene playing this frame (its walk hasn't arrived yet).
+bool WalkHold() {
+    const auto* w = cutscenelogic::FindWalk(g_curName);
+    if (!w) return false;
+    if (g_walk.walk != w || !g_walk.module) {
+        if (!g_walk.warned) {
+            g_walk.warned = true;
+            logger::Info("CutsceneSkip: {} NOT skipped: its finish cancels {}'s walk and the walk wasn't found", w->scene,
+                         w->character);
+        }
+        return true;
+    }
+    double now = timing::Seconds();
+    if (!g_walk.moved && !g_walk.arrived) {
+        g_walk.heldAt = now;
+        MoveToEnd();
+        logger::Info("CutsceneSkip: skip waits up to {:.0f} s for {}'s arrival", cutscenelogic::kArrivalWait, w->character);
+    }
+    if (cutscenelogic::WaitForArrival(true, g_walk.arrived, now - g_walk.heldAt)) return true;
+    if (!g_walk.arrived && !g_walk.warned) {
+        g_walk.warned = true;
+        logger::Info("CutsceneSkip: {} didn't arrive within {:.0f} s; finishing the scene (her arrival output is fired "
+                     "before the finish)",
+                     w->character, cutscenelogic::kArrivalWait);
+    }
+    return false;
+}
+
 // ---- hooks
 
 using Update_t = bool(__fastcall*)(void*, float);
@@ -349,8 +572,9 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
             reason = "test";
         }
         if (reason && s.time < g_curSkipFrom) Hold(reason);
-        else if (reason) return FastForward(inst, s, reason);
-        if (g_pending && s.time >= g_curSkipFrom) {
+        else if (reason && !WalkHold()) return FastForward(inst, s, reason);
+        else if (reason && !g_pending) g_pending = reason;
+        if (g_pending && s.time >= g_curSkipFrom && !WalkHold()) {
             const char* r = g_pending;
             g_pending = nullptr;
             return FastForward(inst, s, r);
@@ -359,9 +583,10 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
     bool running = g_updateHook.call<bool>(inst, dt);
     // The game's own prompt (switched on for these scenes in OnSkippableTest) was confirmed this frame.
     if (!running && eligible && g_enabled && SkippedFlag(inst) && s.time < s.length) {
-        if (s.time >= g_curSkipFrom) return FastForward(inst, s, "skip prompt");
-        SkippedFlag(inst) = false;  // too early for this scene's script: keep playing, skip once its steps ran
-        Hold("skip prompt");
+        if (s.time >= g_curSkipFrom && !WalkHold()) return FastForward(inst, s, "skip prompt");
+        SkippedFlag(inst) = false;  // too early for this scene's script (or its walk): keep playing, skip after
+        if (s.time < g_curSkipFrom) Hold("skip prompt");
+        else if (!g_pending) g_pending = "skip prompt";
         return true;
     }
     return running;
@@ -393,6 +618,7 @@ void OnKey(RAWKEYBOARD& k) {
 
 // Game thread, every frame: ends the post-skip Esc guard.
 void OnTick() {
+    if (g_walk.walk && framelimiter::Loading()) g_walk = {};  // a level load: its modules are gone
     if (!g_quietWait) return;
     double now = timing::Seconds();
     bool held = false;
@@ -520,6 +746,19 @@ void Install() {
     input::AddKeyFilter(&OnKey);
     framelimiter::AddTickListener(&OnTick);
     Mid(g_moduleHook, patches::kCineModuleDone, OnModuleDone);
+    auto call = [](uintptr_t insn) -> uintptr_t {  // target of an E8 call, 0 if it isn't one
+        return insn && *reinterpret_cast<const uint8_t*>(insn) == 0xE8 ? memory::RelTarget(insn, 1, 5) : 0;
+    };
+    if (uintptr_t site = memory::Resolve(patches::kInventoryFind)) {
+        g_nameCtor = reinterpret_cast<NameCtor_t>(call(site + 0x4A));
+        g_nameDtor = reinterpret_cast<NameDtor_t>(call(site + 0xB9));
+    }
+    g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
+    g_find = reinterpret_cast<FindObject_t>(memory::Resolve(patches::kFindObjectByName));
+    for (size_t i = 0; i < std::size(cutscenetimed::kWalks); ++i)
+        g_walkHash[i] = gearlist::NameHash(cutscenetimed::kWalks[i].scene);
+    if (!Mid(g_fireHook, patches::kModuleFireOutput, OnFireOutput))
+        logger::Write("CutsceneSkip: module output hook missing; scenes whose finish cancels a walk won't be skipped");
     g_updateHook = safetyhook::create_inline(reinterpret_cast<void*>(upd), reinterpret_cast<void*>(&UpdateDetour));
     g_stopHook = safetyhook::create_inline(reinterpret_cast<void*>(stop), reinterpret_cast<void*>(&StopDetour));
     if (!g_updateHook || !g_stopHook) {

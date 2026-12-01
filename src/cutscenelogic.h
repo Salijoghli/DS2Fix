@@ -47,6 +47,27 @@ inline float SkipFrom(std::string_view scene) {
 // Not worth offering a skip when it could only come in the last second.
 inline bool SkipPossible(float skipFrom, float length) { return skipFrom <= 0 || skipFrom < length - 1.0f; }
 
+// Scenes whose finish cancels a walk their start began (cutscenetimed::kWalks). A skip first moves the character to
+// the walk's end and waits up to kArrivalWait for the game's own arrival before finishing the scene; if the walk still
+// hasn't arrived when the finish comes (skip or not), its arrival output is fired then, before the finish runs.
+constexpr double kArrivalWait = 2.0;
+inline const cutscenetimed::Walk* FindWalk(std::string_view scene) {
+    for (auto& w : cutscenetimed::kWalks)
+        if (SameName(w.scene, scene)) return &w;
+    return nullptr;
+}
+// The module a scene's start link leads to is the walk module when its links are the ones worlds.bin gives it.
+inline bool WalkLinksMatch(const cutscenetimed::Walk& w, const cutscenetimed::WalkLink* links, int n) {
+    if (n != w.links) return false;
+    for (int i = 0; i < n; ++i)
+        if (links[i].output != w.link[i].output || links[i].input != w.link[i].input) return false;
+    return true;
+}
+// While a skip waits for the arrival: true = keep the scene playing this frame.
+inline bool WaitForArrival(bool walking, bool arrived, double waited) {
+    return walking && !arrived && waited < kArrivalWait;
+}
+
 // The fast-forward: the instance's own update is called again and again with this time step until the director says
 // the scene is over (its time passed Length). Every trigger fires in order on the way, curves end on their last key.
 // About 100 steps whatever the length, between 1/30 s and 0.5 s each.

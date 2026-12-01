@@ -31,6 +31,15 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   or disconnects.
 
 ### Changes
+- **Export problem report** no longer freezes the game for a few seconds: the zip is written in the background.
+- **Frame cost diagnostics** in `DS2Fix.log`: long frames say where the time went (game update, Present / GPU wait,
+  frame limiter, DS2Fix's own work, page faults), and a `Perf:` line every minute gives the GPU cost of shadow maps
+  and of DS2Fix's own passes.
+- **Skipping in-game scenes is always on**, with Space or Esc; its two settings are gone.
+- **Cutscene skip**: Uriel's angel barrier scenes on Earth can be skipped again: the skip first puts her at the
+  barrier and lets her break it. Also fixes the game's own race where she was too slow and the barrier stayed up.
+- **New defaults**: Aim camera change is off (the camera no longer zooms in when aiming) and Smooth keyboard
+  movement is on. Both can be switched back in F2 (`[Camera] AimChange`, `[Movement] SmoothKeyboard`).
 - **Faster loading screens**: the game's loader gets its work done during the 60 FPS loading screen's idle time,
   reloads (after a death, Restart from checkpoint, fast travel back) can come from the Windows file cache, and
   every load is timed in `DS2Fix.log` (`LoadTimes:` lines).
