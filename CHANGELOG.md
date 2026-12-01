@@ -30,6 +30,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   Land of the Dead: only a step, then stuck; any wall above ~140 FPS). The game's check for "stuck against
   something" measured the move per frame, so a normal climb looked stuck at high frame rates; it now measures
   per time. The same check for walking and ledges too.
+- **BFA achievement unlocks**: once every other achievement is unlocked on Steam, BFA is unlocked too (at start,
+  after any unlock, and once a minute). The game counted its own list and could stay one short for good.
 - **Smoother on many-core CPUs**: the game started a job thread for every logical processor, and on 16 or more
   they spent their time fighting over one job queue (players worked around it with `start /affinity`). The job
   system now uses at most 8 processors (7 worker threads). The log notes it when it caps.

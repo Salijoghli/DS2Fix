@@ -28,9 +28,9 @@ MaxFps = 120` (or 60) is the workaround.
 
 | Status | Count |
 |---|---|
-| fixed | 10 (The Bloodless and the Drenchfort ball new on work/known-bugs, key bindings (#23) and many-core FPS (#72) on work/known-bugs2) |
+| fixed | 11 (The Bloodless and the Drenchfort ball new on work/known-bugs, key bindings (#23) many-core FPS (#72) and BFA (#54) on work/known-bugs2) |
 | partly | 19 |
-| open | 24 |
+| open | 23 |
 | vanilla-design | 8 |
 | not reproducible | 16 |
 | not fixable from a dll | 5 |
@@ -64,7 +64,7 @@ MaxFps = 120` (or 60) is the workaround.
 | 17 | Freeze / white overlay after leaving a menu | Leaving inventory, map or pause menu freezes the game or leaves a white panel over 80% of the screen | wide (10+ threads); S/563661399292682471, S/492378806378859971, S/617710833111355939, S/654855914502976358, S/2995422855905115410, S/3034851135424730465 | **fixed** (High-FPS menu/loading freeze: menus and loading screens held at 60 FPS, `framelimiter.cpp`) | |
 | 18 | Can't move after opening two menus at once | Opening a second menu as the first opens leaves the first invisible and Death frozen until restart | PCGW-DE | open | The first window stays on the WindowManager stack (in front for input) but hidden. DS2Fix's `gamestate` sees the window stack every frame and could pop an invisible front window; needs a repro to see which window it is. |
 | 19 | Stuck at the end of the Guardian scene | After the "weapon received" screen the scene sometimes never ends | PCGW-DE, S/1471967615855310870 (objective stays) | open | The scene probably waits for the popup's close event, which fired before the scene subscribed. Way out today: Restart from checkpoint (DS2Fix) or quit and continue. |
-| 20 | Ultrawide minimap | Minimap icons drawn outside the minimap above 16:9 | several; S/598514698788281455, S/572669961863164758, S/4702412621944779370 | open | The minimap movie places icons with a 16:9 stage scale. Fixable in the HUD movie transform like `[HUDLayout]`, but needs an ultrawide test setup; not a blocker. |
+| 20 | Ultrawide minimap | Minimap icons drawn outside the minimap above 16:9 | several; S/598514698788281455, S/572669961863164758, S/4702412621944779370 | open | The minimap movie places icons with a 16:9 stage scale. Fixable in the HUD movie transform like `[HUDLayout]`, but needs an ultrawide test setup; not a blocker. The icons are drawn by HudMinimap's draw (0x140289688): canvas translated by +0x1C8/+0x1CC, ring radius from +0x1C4 / +0x1A0, then the map's HUD icon pass (0x140919730); compare those with the movie's minimap clip at 21:9. |
 | 21 | Minimap shows unlocked doors as locked | Door icon stays red | one; S/598514698788281455 | open | Map tile state not refreshed when the door's save flag changes. |
 | 22 | Skill tree won't scroll | Upgrade descriptions can't be read to the end | several; S/1291817837628066969 | partly | DS2Fix's menu scrolling (wheel / W S / right stick) and description wheel scrolling cover most text panels; the skill tree panel itself unverified. |
 | 23 | Key bindings reset on launch | Changed keys are lost unless the game is left through its own menu | one; S/1631916343904320053 | **fixed** (work/known-bugs2, `src/fixes/keybinds.cpp`; untested in game) | Cause found: `controls.dcon` is written only by the input owner's shutdown (0x140268554 calls the map's save, vtable +0x150 = 0x14016C99C), which runs only when the game is left through its menu. DS2Fix calls the same save on the tick after each remap and Reset Keys (log: "key bindings saved"). |
@@ -108,7 +108,7 @@ MaxFps = 120` (or 60) is the workaround.
 | # | Bug | Symptom | Sources | DS2Fix status | Cause hypothesis / notes |
 |---|---|---|---|---|---|
 | 53 | GnoMAD | After all four gnome statues the Serpent Tome letter is empty; achievement never unlocks | several; S/4768836821361378388, S/494631967650993359 | open | Decoded (scripts.obsp `gbl_statue_gn/item_gbl_statue_gn`): each statue's onConsumableAdded updates `quest_sq15_gnomads_statues` / `Z1SQ15_obj1_find_gnomes`, then subscribes `onAddToTome` to the world timer; when the quantity is complete it adds a GiftComponent gift (letter + `weapons/weapon_scythe_gnomad`). An empty letter means the gift was added without its item (or lost it on save / load). Fix idea: on load, if the objective is complete and no Gnomad scythe is owned or pending, add the scythe to that gift. Needs the GiftComponent layout and a broken save. |
-| 54 | BFA (unlock-all) | Doesn't unlock after the last achievement | wide; S/364039785163978820, S/492378265878316701, Destructoid (Xbox patch May 2019) | open | Probably only checked when another achievement unlocks; if the last one unlocked in an earlier session the check never runs again. Fix idea: run the game's achievement check once after load. |
+| 54 | BFA (unlock-all) | Doesn't unlock after the last achievement | wide; S/364039785163978820, S/492378265878316701, Destructoid (Xbox patch May 2019) | **fixed** (work/known-bugs2, `src/fixes/achievements.cpp`; untested in game) | The game counts its own table of 50 names (0x141C36540, BFA = 48) at stats load (0x140D42D68) and on unlock (0x140D4299C) and unlocks BFA at 49; a name Steam doesn't match keeps that count short for good. DS2Fix checks Steam's own list after both and once a minute: all others unlocked and BFA not -> unlocks BFA (log: "BFA unlocked"). Which name is off is unknown (needs the Steam list of an affected account). |
 | 55 | Achievements not unlocking at all (e.g. Crow Carrion) | | several; S/368542844484406321 | not fixable from a dll | Steam client state (restart Steam, admin account). |
 | 56 | It's Definitive after NG+ | | one (PS4); S/1319962683445570981 | vanilla-design | Needs a full run on Deathinitive difficulty. |
 | 57 | Voidwalker, Epic (level 30), Legendary | Isolated reports | TrueAchievements thread 1465902, S/496881136921092475 | not reproducible | |
