@@ -1,0 +1,51 @@
+#pragma once
+// Dev toolkit (development / testing only; the F2 Dev tab, src/menu/devmenu.cpp, and the flag file DS2Fix_devtest).
+// Sets up a place, a scene or a player state without needing a save that has it. Every action is a text command,
+// queued from any thread and run in order on the game thread while the gameplay HUD is up; each one is logged
+// ("Dev: ..."). See devtools.cpp for the game calls.
+//
+// Commands (one per line; names are matched without case):
+//   goto=<region>[/<waypoint>]   travel with the game's own fast travel (TeleportHelper.warpToMap) to a level region
+//                                (src/devplaces_list.h), arriving at its spawn waypoint or at <waypoint>
+//   goto=<region>/<x>,<y>,<z>    the same, then Death is put at that position
+//   fasttravel=<map icon>        a fast travel point of the world map, exactly as the map passes it
+//   travel=<World>/<region>/<spawn>/<loadregion>   raw warpToMap arguments
+//   pos=<x>,<y>,<z>              put Death there now (setPosition, as script Actor.setPosition)
+//   mapcursor                    travel to the waypoint nearest the world map's centre (cursor) in Death's world
+//   savepos=<name> / loadpos=<name> / placepos=<name>   named positions (DS2Fix_devpositions.txt): loadpos travels to
+//                                the nearest region first, placepos only moves Death
+//   scene=<name>                 play a scene (cinematic object) through its CinematicComponent, as a CinematicModule
+//                                does; the level script's follow-up of that module does not run
+//   event=<object>/<event>       WorldObject::executeEvent on an object of Death's world (the objects' scripts and
+//                                their VisScript listeners run)
+//   flag=<level>/<flag>=<value>  set a save flag (SaveDataModule); flag=<level>/<flag> reads it
+//   objective=<quest>/<objective>=<locked|active|done|complete>   (complete = quantity, as quest scripts count);
+//                                objective=<quest>/<objective> reads it; quest=<quest> reads the quest's status
+//   give=<item class>[*<n>]      e.g. give=gear_ghosthook/death_ghosthook
+//   gear=<deathgrip|voidwalker|redemption|interdiction|soulsplitter|all>
+//   level=<n> / xp=<n> / heal / god=<0|1>
+//   script=<Object>.<function>(<arg>, ...)   a global script object's function, as the movies call them ("#n" = number)
+//   wait=<seconds>               gameplay seconds before the next command
+//   saves=allow                  switch the save guard off again (menu only; logged)
+// Save guard: the first command that changes the game (anything but reads and wait) switches on
+// savebackup::SetDevGuard: from then on, for the rest of the session, the game's save writes go to a temp folder and its
+// Steam Cloud writes are dropped, so an autosave after a dev jump never replaces the real save.
+#include <string>
+#include <vector>
+
+namespace fixes::devtools {
+void Install(const std::wstring& gameDir);  // gameDir: flag file DS2Fix_devtest, DS2Fix_devpositions.txt
+
+// Queues a command (any thread). False if the queue is full (64).
+bool Queue(const std::string& command);
+// The last log lines of the toolkit (newest last) and what runs now ("" = idle). Any thread.
+std::vector<std::string> Recent();
+std::string Busy();
+size_t Pending();
+// Death's world (script name, e.g. "World") and position as of the last HUD update; false with no player.
+bool Where(std::string& world, float pos[3]);
+// Named positions from DS2Fix_devpositions.txt.
+std::vector<std::string> PositionNames();
+// The world map's centre (the cursor) is known (map open now or seen).
+bool MapCursor(float& x, float& y);
+}  // namespace fixes::devtools

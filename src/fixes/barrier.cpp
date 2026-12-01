@@ -271,7 +271,7 @@ void Poll(size_t i, void* world, void* player, double now, double dt) {
     bool flagSet = std::strcmp(flag, "True") == 0;
     bool due = flagSet || s.sceneDone || g_test;
     float pp[4] = {}, bp[4] = {};
-    bool near = Pos(player, pp) && Pos(obj, bp) &&
+    bool inRoom = Pos(player, pp) && Pos(obj, bp) &&
                 std::hypot(pp[0] - bp[0], pp[1] - bp[1], pp[2] - bp[2]) <= bl::kRoomRadius;
     if (up && due && !s.loggedOverdue && !s.rescue.Fired()) {
         s.loggedOverdue = true;
@@ -280,7 +280,7 @@ void Poll(size_t i, void* world, void* player, double now, double dt) {
                      b.name, b.flag, flag[0] ? flag : "(unset)", s.sceneDone ? ", its scene finished" : "",
                      g_test ? ", TEST" : "", g_test ? kTestGrace : bl::Rescue::kGraceSeconds);
     }
-    if (!s.rescue.Step(due, up, near, gamestate::InGameplay(), dt, g_test ? kTestGrace : bl::Rescue::kGraceSeconds))
+    if (!s.rescue.Step(due, up, inRoom, gamestate::InGameplay(), dt, g_test ? kTestGrace : bl::Rescue::kGraceSeconds))
         return;
     int bitBefore = ObstacleBit(obj);
     std::string where = Where(obj), death = Where(player);

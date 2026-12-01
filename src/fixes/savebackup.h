@@ -18,6 +18,15 @@ void Reload();
 // [SaveBackup] Enabled (the menu greys out Keep while off).
 bool Enabled();
 
+// Dev mode (devtools.cpp, the F2 Dev tab and DS2Fix_devtest): while on, the game's writes to a save slot file go to
+// DevDir() (%TEMP%\DS2Fix dev saves\dssave<N>.dsav) instead, deletes / replaces of a slot are skipped and the
+// game's Steam Cloud write of a slot (ISteamRemoteStorage::FileWrite) is dropped, so a dev jump's autosave never
+// replaces the real save. Each redirected write is logged. Loads still read the real slot. Any thread; the first
+// switch-on hooks the Steam write (call it from the game thread).
+void SetDevGuard(bool on, const char* why);
+bool DevGuard();
+std::wstring DevDir();
+
 // ---- test probe support (backuptest.cpp)
 // Whether the fopen import (the game's save write) is hooked.
 bool Armed();

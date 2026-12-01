@@ -15,6 +15,8 @@
 #include <thread>
 #include <vector>
 
+#include <safetyhook.hpp>
+
 #include "config.h"
 #include "diag/perf.h"
 #include "iat.h"
@@ -31,6 +33,9 @@ constexpr size_t kMaxSave = 64u << 20;  // larger files are not backed up (a sav
 std::atomic<bool> g_enabled{true};
 std::atomic<int> g_keep{sbl::kKeepDefault};
 std::atomic<int> g_testEnabled{-1}, g_testKeep{0};
+// Dev mode (devtools.cpp): the game's writes to a save slot go to DevDir() instead, Steam Cloud writes of a slot are
+// dropped, deletes and replaces of a slot are skipped. Never switched off by itself.
+std::atomic<bool> g_devGuard{false};
 
 int Keep() {
     int t = g_testKeep.load();
@@ -258,6 +263,31 @@ void Before(const std::wstring& rawPath, const char* reason) {
     SetLastError(err);
 }
 
+// ---- dev mode guard
+
+std::wstring DevDirImpl() {
+    wchar_t tmp[MAX_PATH] = {};
+    DWORD n = GetTempPathW(MAX_PATH, tmp);
+    std::wstring dir = (n && n < MAX_PATH) ? std::wstring(tmp) : std::wstring(L".\\");
+    if (!dir.empty() && dir.back() != L'\\') dir += L'\\';
+    return dir + L"DS2Fix dev saves";
+}
+
+// The file a write to `raw` goes to while the guard is on: "" = not a save slot (or the guard is off).
+std::wstring DevTarget(const std::wstring& raw) {
+    if (!g_devGuard || raw.empty()) return {};
+    int slot = sbl::SlotOf(raw);
+    if (slot < 0) return {};
+    std::wstring dir = DevDirImpl();
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir + L"\\dssave" + std::to_wstring(slot) + L".dsav";
+}
+
+void LogRedirect(const std::wstring& raw, const std::wstring& to, const char* how) {
+    logger::Info("SaveBackup: dev mode, {} of {} redirected to {} (the real save is left alone)", how, Utf8(raw),
+                 Utf8(to));
+}
+
 // ---- hooks
 
 using Fopen_t = void*(__cdecl*)(const char*, const char*);
@@ -283,42 +313,147 @@ DeleteFileW_t g_deleteW;
 constexpr DWORD kWriteAccess = GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA;
 
 void* __cdecl HookFopen(const char* path, const char* mode) {
-    if (path && sbl::IsWriteMode(mode)) Before(Widen(path), "save (fopen)");
+    if (path && sbl::IsWriteMode(mode)) {
+        std::wstring raw = Widen(path), to = DevTarget(raw);
+        if (!to.empty()) {
+            // The FILE* must come from the game's own CRT (MSVCR120), which then writes to it.
+            Wfopen_t wf = g_wfopen ? g_wfopen
+                                   : reinterpret_cast<Wfopen_t>(
+                                         GetProcAddress(GetModuleHandleW(L"MSVCR120.dll"), "_wfopen"));
+            if (wf) {
+                LogRedirect(raw, to, "save (fopen)");
+                return wf(to.c_str(), Widen(mode).c_str());
+            }
+            logger::Info("SaveBackup: dev mode, save write to {} BLOCKED (no _wfopen to redirect it)", path);
+            return nullptr;
+        }
+        Before(raw, "save (fopen)");
+    }
     return g_fopen(path, mode);
 }
 void* __cdecl HookWfopen(const wchar_t* path, const wchar_t* mode) {
-    if (path && sbl::IsWriteMode(mode)) Before(path, "save (_wfopen)");
+    if (path && sbl::IsWriteMode(mode)) {
+        std::wstring to = DevTarget(path);
+        if (!to.empty()) {
+            LogRedirect(path, to, "save (_wfopen)");
+            return g_wfopen(to.c_str(), mode);
+        }
+        Before(path, "save (_wfopen)");
+    }
     return g_wfopen(path, mode);
 }
 int __cdecl HookWfopenS(void** file, const wchar_t* path, const wchar_t* mode) {
-    if (path && sbl::IsWriteMode(mode)) Before(path, "save (_wfopen_s)");
+    if (path && sbl::IsWriteMode(mode)) {
+        std::wstring to = DevTarget(path);
+        if (!to.empty()) {
+            LogRedirect(path, to, "save (_wfopen_s)");
+            return g_wfopenS(file, to.c_str(), mode);
+        }
+        Before(path, "save (_wfopen_s)");
+    }
     return g_wfopenS(file, path, mode);
 }
 HANDLE WINAPI HookCreateFileA(LPCSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp, DWORD flags,
                               HANDLE tmpl) {
-    if (path && (access & kWriteAccess)) Before(Widen(path), "save (CreateFileA)");
+    if (path && (access & kWriteAccess)) {
+        std::wstring raw = Widen(path), to = DevTarget(raw);
+        if (!to.empty()) {
+            LogRedirect(raw, to, "save (CreateFileA)");
+            return g_createW ? g_createW(to.c_str(), access, share, sa, disp, flags, tmpl)
+                             : CreateFileW(to.c_str(), access, share, sa, disp, flags, tmpl);
+        }
+        Before(raw, "save (CreateFileA)");
+    }
     return g_createA(path, access, share, sa, disp, flags, tmpl);
 }
 HANDLE WINAPI HookCreateFileW(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp, DWORD flags,
                               HANDLE tmpl) {
-    if (path && (access & kWriteAccess)) Before(path, "save (CreateFileW)");
+    if (path && (access & kWriteAccess)) {
+        std::wstring to = DevTarget(path);
+        if (!to.empty()) {
+            LogRedirect(path, to, "save (CreateFileW)");
+            return g_createW(to.c_str(), access, share, sa, disp, flags, tmpl);
+        }
+        Before(path, "save (CreateFileW)");
+    }
     return g_createW(path, access, share, sa, disp, flags, tmpl);
 }
 BOOL WINAPI HookMoveFileA(LPCSTR from, LPCSTR to) {
-    if (to) Before(Widen(to), "replace (MoveFileA)");
+    if (to) {
+        std::wstring raw = Widen(to), dev = DevTarget(raw);
+        if (!dev.empty()) {
+            LogRedirect(raw, dev, "replace (MoveFileA)");
+            return MoveFileExW(Widen(from ? from : "").c_str(), dev.c_str(),
+                               MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED);
+        }
+        Before(raw, "replace (MoveFileA)");
+    }
     return g_moveA(from, to);
 }
 BOOL WINAPI HookCopyFileA(LPCSTR from, LPCSTR to, BOOL failIfExists) {
-    if (to && !failIfExists) Before(Widen(to), "replace (CopyFileA)");
+    if (to) {
+        std::wstring raw = Widen(to), dev = DevTarget(raw);
+        if (!dev.empty()) {
+            LogRedirect(raw, dev, "replace (CopyFileA)");
+            return CopyFileW(Widen(from ? from : "").c_str(), dev.c_str(), failIfExists);
+        }
+        if (!failIfExists) Before(raw, "replace (CopyFileA)");
+    }
     return g_copyA(from, to, failIfExists);
 }
 BOOL WINAPI HookDeleteFileA(LPCSTR path) {
-    if (path) Before(Widen(path), "delete (DeleteFileA)");
+    if (path) {
+        std::wstring raw = Widen(path);
+        if (!DevTarget(raw).empty()) {
+            logger::Info("SaveBackup: dev mode, delete of {} skipped", path);
+            return TRUE;
+        }
+        Before(raw, "delete (DeleteFileA)");
+    }
     return g_deleteA(path);
 }
 BOOL WINAPI HookDeleteFileW(LPCWSTR path) {
-    if (path) Before(path, "delete (DeleteFileW)");
+    if (path) {
+        if (!DevTarget(path).empty()) {
+            logger::Info("SaveBackup: dev mode, delete of {} skipped", Utf8(path));
+            return TRUE;
+        }
+        Before(path, "delete (DeleteFileW)");
+    }
     return g_deleteW(path);
+}
+
+// Steam Cloud: the game also writes each save with ISteamRemoteStorage::FileWrite(name, data, size) (vtable slot 0;
+// the save code's `jmp [rax]` at 0x1407829E0). Hooked only once the dev guard is switched on.
+using SteamRemoteStorage_t = void*(__cdecl*)();
+SafetyHookInline g_steamWriteHook;
+
+bool __fastcall SteamFileWriteDetour(void* self, const char* name, const void* data, int size) {
+    if (g_devGuard && name && sbl::SlotOf(Widen(name)) >= 0) {
+        logger::Info("SaveBackup: dev mode, Steam Cloud write of {} ({} bytes) dropped (the cloud copy is left alone)",
+                     name, size);
+        return true;
+    }
+    return g_steamWriteHook.call<bool>(self, name, data, size);
+}
+
+void* SteamRemoteStorageNow() {
+    HMODULE api = GetModuleHandleW(L"steam_api64.dll");
+    auto get = api ? reinterpret_cast<SteamRemoteStorage_t>(GetProcAddress(api, "SteamRemoteStorage")) : nullptr;
+    __try {
+        return get ? get() : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+void HookSteamWrite() {
+    if (g_steamWriteHook) return;
+    void* rs = SteamRemoteStorageNow();
+    void* fn = rs ? (*reinterpret_cast<void***>(rs))[0] : nullptr;
+    if (fn) g_steamWriteHook = safetyhook::create_inline(fn, reinterpret_cast<void*>(&SteamFileWriteDetour));
+    logger::Info("SaveBackup: dev mode Steam Cloud write block {}",
+                 g_steamWriteHook ? "armed" : rs ? "NOT armed (hook failed)" : "not armed (no Steam remote storage)");
 }
 
 std::string g_armed;
@@ -359,6 +494,17 @@ void Install() {
 }
 
 bool Armed() { return g_fopen != nullptr; }
+
+void SetDevGuard(bool on, const char* why) {
+    bool was = g_devGuard.exchange(on);
+    if (on) HookSteamWrite();
+    if (was != on)
+        logger::Info("SaveBackup: dev mode save guard {} ({}){}", on ? "ON" : "OFF", why ? why : "",
+                     on ? "; save slot writes go to " + Utf8(DevDirImpl()) + ", Steam Cloud writes are dropped"
+                        : std::string("; the game saves to the real slot again"));
+}
+bool DevGuard() { return g_devGuard; }
+std::wstring DevDir() { return DevDirImpl(); }
 std::string ArmedList() { return g_armed; }
 
 void SetTestOverride(int enabled, int keep) {

@@ -173,6 +173,7 @@ std::atomic<void*> g_player{nullptr};  // last player seen by the game thread
 // Log limits (per session), so the next test shows what happened without flooding the log.
 std::atomic<int> g_oneHitLogged{0}, g_oneHitSkipLogged{0}, g_oneHitBackLogged{0}, g_bossHitLogged{0};
 std::atomic<bool> g_maxLevelQueued{false};
+std::atomic<bool> g_devGod{false};  // dev toolkit (devtools.cpp): god mode regardless of the ini and the master switch
 // Victims the cheat brought to 0 health (game thread only), to log it if one comes back with health.
 void* g_killed[16] = {};
 int g_killedNext = 0;
@@ -429,7 +430,7 @@ void* FindPlayer(bool explain) {
 // ---- damage
 
 uintptr_t __fastcall PlayerDamageDetour(void* self, void* event) {
-    if (g_god && event) *reinterpret_cast<float*>(static_cast<char*>(event) + kDamageOffset) = 0.f;
+    if ((g_god || g_devGod) && event) *reinterpret_cast<float*>(static_cast<char*>(event) + kDamageOffset) = 0.f;
     return g_playerDmgHook.call<uintptr_t>(self, event);
 }
 
@@ -1302,7 +1303,7 @@ void OnTick() {
     if (g_maxLevelQueued.exchange(false)) levels = -1;  // -1 = up to the cap
     unsigned collect = g_collectQueued.exchange(0);
     if (!g_enabled) gilt = skill = levels = coins = 0, collect = 0;  // queued before the switch went off
-    bool god = g_god && g_haveGod && g_addHealth && g_getMaxHealth, wrath = g_infWrath && g_haveWrath;
+    bool god = (g_god || g_devGod) && g_haveGod && g_addHealth && g_getMaxHealth, wrath = g_infWrath && g_haveWrath;
     bool oneHit = (g_oneHit || g_oneHitBoss) && g_haveOneHit;  // only to know the player
     bool status = g_enabled && g_haveCollect && g_getQuest;      // turn-in state for the menu
     if (!god && !wrath && !oneHit && !gilt && !skill && !levels && !coins && !collect && !status) return;
@@ -1498,6 +1499,127 @@ int HorsePips(void* horse) {
     }
 }
 }  // namespace test
+
+// ---- dev toolkit (devtools.cpp); game thread, independent of the master switch
+
+namespace dev {
+namespace {
+int ObjectiveCall(void* qc, const char* questId, const char* objectiveId, int status) {
+    void* qn[2] = {};
+    void* on[2] = {};
+    int now = -1;
+    __try {
+        g_nameCtor(qn, questId, false);
+        g_nameCtor(on, objectiveId, false);
+        void* quest = nullptr;
+        g_getQuest(qc, &quest, qn);
+        if (quest) {
+            void* obj = nullptr;
+            g_getObjective(quest, &obj, on);
+            if (obj) {
+                if (status >= 0 && status <= 2) VFunc<SetInt_t>(obj, 0x78)(obj, status);
+                now = VFunc<VInt_t>(obj, 0x80)(obj);
+                Release(obj);
+            } else {
+                now = -2;  // quest found, objective not
+            }
+            Release(quest);
+        }
+        g_nameDtor(on);
+        g_nameDtor(qn);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        now = -1;
+    }
+    return now;
+}
+
+int QuestStatusCall(void* qc, const char* questId) {
+    void* qn[2] = {};
+    int st = -1;
+    __try {
+        g_nameCtor(qn, questId, false);
+        void* quest = nullptr;
+        g_getQuest(qc, &quest, qn);
+        if (quest) {
+            st = VFunc<VInt_t>(quest, 0x78)(quest);
+            Release(quest);
+        }
+        g_nameDtor(qn);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        st = -1;
+    }
+    return st;
+}
+}  // namespace
+
+void* Player() { return FindPlayer(false); }
+
+int GiveItem(const char* classPath, int count) {
+    void* p = FindPlayer(false);
+    if (!p || !g_findClass || !g_classRegistry || !g_invAdd || !g_castItem) return -1;
+    void* inv = GetInventory(p);
+    if (!inv) return -1;
+    int given = 0;
+    for (int i = 0; i < count && i < 999; ++i) {
+        if (!GiveOne(inv, classPath)) break;
+        ++given;
+    }
+    Release(inv);
+    return given;
+}
+
+int Level() {
+    void* p = FindPlayer(false);
+    return p ? ReadLevel(p) : -1;
+}
+
+bool AddXp(int xp) {
+    void* p = FindPlayer(false);
+    if (!p || !g_haveXp) return false;
+    leveldefer::Bypass bypass;
+    return CallAddXp(p, xp);
+}
+
+int LevelUpTo(int level) {
+    void* p = FindPlayer(false);
+    if (!p || !g_haveLevel) return -1;
+    for (int guard = 0; guard < 200 && ReadLevel(p) < level; ++guard)
+        if (!DoLevelUp(p, false)) break;
+    return ReadLevel(p);
+}
+
+bool Heal() {
+    void* p = FindPlayer(false);
+    if (!p || !g_addHealth || !g_getMaxHealth) return false;
+    return TopUp(p, true, g_haveWrath).ok;
+}
+
+void SetGod(bool on) { g_devGod = on; }
+bool God() { return g_devGod; }
+
+int Objective(const char* questId, const char* objectiveId, int status) {
+    void* p = FindPlayer(false);
+    void* qc = p ? GetQuestComponent(p) : nullptr;
+    if (!qc) return -1;
+    if (status == 3) {  // complete the way quest scripts count it (quantity), as the collectibles buttons do
+        int r = CompleteObjective(qc, questId, objectiveId);
+        Release(qc);
+        return r;
+    }
+    int r = ObjectiveCall(qc, questId, objectiveId, status);
+    Release(qc);
+    return r;
+}
+
+int QuestStatus(const char* questId) {
+    void* p = FindPlayer(false);
+    void* qc = p ? GetQuestComponent(p) : nullptr;
+    if (!qc) return -1;
+    int r = QuestStatusCall(qc, questId);
+    Release(qc);
+    return r;
+}
+}  // namespace dev
 
 void Reload() {
     auto mult = [](const wchar_t* key) {
