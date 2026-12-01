@@ -84,6 +84,11 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 
 ### Changes
 - **Key combos**: a modifier with its own action always waits (tap or 50 ms hold fires it); the Wait / Instant and hold-time settings are gone.
+- **Mod Settings page uses the whole screen**: the rows fill the height down to the button bar and flow into up to
+  three columns side by side (as many as the screen shows), so most tabs fit without scrolling; a box right of the
+  tab icons shows the selected setting's help. Arrow keys / D-pad / mouse wheel move between rows and columns
+  (Left / Right on a slider still change its value). The **Camera editor** and **Appearance...** buttons there close
+  the menus reliably again (they hold Esc long enough for the game to see it).
 - **Pause menu with Photo mode** (eight rows): the frame behind the rows no longer shows a band of its title art
   across Restart and Photo mode; every row sits inside the frame, and each row runs its own action.
 - **Export problem report** no longer freezes the game for a few seconds: the zip is written in the background.
