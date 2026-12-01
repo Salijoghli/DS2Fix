@@ -55,6 +55,7 @@ add_library(DS2Fix SHARED
     src/menu/modpage.cpp
     src/menu/cameditor.cpp
     src/menu/photomode.cpp
+    src/menu/devmenu.cpp
     src/crashlog.cpp
     src/diag/header.cpp
     src/diag/monitor.cpp
@@ -99,6 +100,7 @@ add_library(DS2Fix SHARED
     src/fixes/cheats.cpp
     src/fixes/foundry.cpp
     src/fixes/barrier.cpp
+    src/fixes/devtools.cpp
     src/fixes/arena.cpp
     src/fixes/bloodless.cpp
     src/fixes/rolleyball.cpp

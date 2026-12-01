@@ -1059,6 +1059,22 @@ inline constexpr PatchSpec kMonsterWarp{
     "24 30 48 83 C4 20 5F 48 FF 60 28",
     0, 0x57FE60, 0};
 
+// Dev toolkit (src/fixes/devtools.cpp). CinematicModule's input handler (vtable +0xD0, 0x140928F7C; edx = input:
+// 0 Play, 1 Enable, 2 Disable): Play finds the module's CinematicName (+0x58) in its world (+0x68) with
+// World::findObjectByName, gets the object's CinematicComponent (call at +0x4E: (object, Handle* out) -> Handle*,
+// 0x1403E4DEC) and, if the component has an owner (+0x10), plays its DSCinematic (+0x20) through
+// CinematicComponent::play(component, cinematic, listener) (call at +0x8D, 0x14098D910; listener = the module, may be
+// null: script CinematicComponent.playCinematic passes its argument the same way) -> CinematicInstance* (null = not
+// started); else it fires output 2 (onFail). Not hooked; the two call targets are used.
+inline constexpr PatchSpec kCineModuleInput{
+    "devtools.cineModuleInput",
+    "48 89 5C 24 08 57 48 83 EC 20 48 8B D9 85 D2 74 1D FF CA 74 10 FF CA 0F 85 ?? ?? ?? ?? 88 51 60 E9 ?? ?? ?? ?? C6 41 "
+    "60 01 E9 ?? ?? ?? ?? 80 79 60 00 74 ?? 48 8D 51 58 48 8B 49 68 E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8D 54 24 40 48 8B "
+    "C8 E8 ?? ?? ?? ?? 48 8B 4C 24 40 48 8B 38",
+    0, 0x928F7C, 0};
+inline constexpr int kCineModuleGetComponentCall = 0x4E;
+inline constexpr int kCineModulePlayCall = 0x8D;
+
 // Skip in-game scenes (src/fixes/cutsceneskip.cpp). The short scripted scenes are DSCinematic sequences (worlds.bin
 // "cinematic" objects with a CinematicComponent): a DSCinematicDirector group (Length +0x20, MainCinematic +0x24 = it
 // takes the camera, flag word +0x4C: bit 2 Skippable, bit 1 RestoreCameraOnExit, bit 3 ShowBars) plus world-object
@@ -1467,6 +1483,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kItemCanAddTo, kStackCanAddTo,
+                                 kCineModuleInput,
                                  kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
                                  kBirdFlightUpdate,
                                  kSpawnPointSpawn, kSpawnPointTick,

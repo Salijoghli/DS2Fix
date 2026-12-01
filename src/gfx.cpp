@@ -1,5 +1,7 @@
 #include "gfx.h"
 
+#include <atomic>
+
 #include <windows.h>
 
 #include <safetyhook.hpp>
@@ -20,6 +22,8 @@ thread_local bool g_selfCall = false;
 // The ExternalInterface call being filtered on this thread (for CallGame).
 thread_local void* g_extSelf = nullptr;
 thread_local void* g_extMovie = nullptr;
+// The ExternalInterface handler object of the last call seen (one long-lived object; CallGameOn hands it on).
+std::atomic<void*> g_lastExtSelf{nullptr};
 
 void** Vtbl(void* p) { return *reinterpret_cast<void***>(p); }
 
@@ -34,6 +38,7 @@ bool __fastcall InvokeDetour(void* root, const char* path, Value* result, const 
 // (vtable 0x14140A850 slot 1). movie is the GFx::MovieImpl; its AS2::MovieRoot (the root Invoke gets) is at +0x18.
 void __fastcall ExternalDetour(void* self, void* movie, const char* method, Value* args, unsigned n) {
     void* root = movie ? *reinterpret_cast<void**>(static_cast<char*>(movie) + 0x18) : nullptr;
+    if (self) g_lastExtSelf = self;
     if (method && root) {
         void* outerSelf = g_extSelf;
         void* outerMovie = g_extMovie;
@@ -91,6 +96,13 @@ bool InstallExternal() {
 bool CallGame(const char* method, Value* args, unsigned n) {
     if (!g_externalHook || !g_extSelf || !g_extMovie || !method) return false;
     g_externalHook.call(g_extSelf, g_extMovie, method, args, n);
+    return true;
+}
+
+bool CallGameOn(void* movie, const char* method, Value* args, unsigned n) {
+    void* self = g_lastExtSelf.load();
+    if (!g_externalHook || !self || !movie || !method) return false;
+    g_externalHook.call(self, movie, method, args, n);
     return true;
 }
 
