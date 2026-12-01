@@ -42,3 +42,37 @@ TEST_CASE("textscroll: _target to dotted path") {
     CHECK(TargetToPath("/a//b") == "");
     CHECK(TargetToPath("/a/") == "");
 }
+
+TEST_CASE("textscroll: movie URLs are matched decoded and in lower case") {
+    CHECK(UrlKey("ui%5finventory/charactermenu%5fskills") == "ui_inventory/charactermenu_skills");
+    CHECK(UrlKey("UI%5FInventory/CharacterMenu_Character.swf") == "ui_inventory/charactermenu_character.swf");
+    CHECK(UrlKey("a%2") == "a%2");   // cut escape kept
+    CHECK(UrlKey("a%zz") == "a%zz"); // not hex
+    CHECK(UrlKey("") == "");
+}
+
+TEST_CASE("textscroll: dragging the scroll bar") {
+    // a 200 px bar with a 20 px thumb: its centre travels from 10 to 190
+    CHECK(DragFraction(10, 200, 20) == doctest::Approx(0));
+    CHECK(DragFraction(100, 200, 20) == doctest::Approx(0.5));
+    CHECK(DragFraction(190, 200, 20) == doctest::Approx(1));
+    CHECK(DragFraction(-50, 200, 20) == 0);    // above the bar
+    CHECK(DragFraction(500, 200, 20) == 1);    // below it
+    CHECK(DragFraction(50, 200, 0) == doctest::Approx(0.25));  // thumb size unknown
+    CHECK(DragFraction(50, 20, 20) == 0);      // no travel
+    CHECK(DragFraction(50, 0, 0) == 0);
+    CHECK(DraggedY(0, 400, 100) == 0);
+    CHECK(DraggedY(1, 400, 100) == doctest::Approx(-300));
+    CHECK(DraggedY(0.5, 400, 100) == doctest::Approx(-150));
+    CHECK(DraggedY(2, 400, 100) == doctest::Approx(-300));
+    CHECK(DraggedY(1, 80, 100) == 0);          // fits: nothing to scroll
+    // the scroll bar position the component would show agrees with the text
+    CHECK(ScrollbarPosition(DraggedY(1, 400, 100), 400, 100) == doctest::Approx(400));
+}
+
+TEST_CASE("textscroll: the last line is visible at the end only") {
+    CHECK(EndVisible(-300, 400, 100));
+    CHECK_FALSE(EndVisible(-200, 400, 100));
+    CHECK(EndVisible(0, 80, 100));
+    CHECK(EndVisible(ScrolledY(0, 400, 100, -1000), 400, 100));
+}

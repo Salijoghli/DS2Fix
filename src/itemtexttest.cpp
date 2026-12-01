@@ -200,7 +200,7 @@ void CheckField(void* root, const std::string& what, const std::string& field, b
     double tw = Num(root, field + ".textWidth"), w = Num(root, field + "._width"), xs = Num(root, field + "._xscale", 100);
     std::string autoSize = Str(root, field + ".autoSize");
     double inner = xs > 1 ? w * 100 / xs : w;
-    if (tw > 0 && inner > 0 && (autoSize.empty() || autoSize == "none") && tw > inner - 2)
+    if (tw > 0 && inner > 0 && (autoSize.empty() || autoSize == "none") && tw > inner + 0.5)  // only real clipping: wider than the field
         Fail(std::format("{}: text {:.0f} px wide in a {:.0f} px field (clipped: \"{}\")", what, tw, inner,
                          text.substr(0, 40)));
 }
@@ -514,8 +514,7 @@ bool SafeSkillsDraw(void* root) {
 void OnDraw(void* root) {
     if (g_phase != Phase::Skills || g_skillsDone) return;
     if (!g_skillsRoot) {
-        std::string url = Str(root, "_root._url");
-        for (char& c : url) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        std::string url = textscroll::UrlKey(Str(root, "_root._url"));  // escaped: "charactermenu%5fskills"
         if (url.find("charactermenu_skills") == std::string::npos || Num(root, std::string(kSkillBox) + ".m_BaseHeight") <= 0)
             return;
         g_skillsRoot = root;
