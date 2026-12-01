@@ -425,3 +425,25 @@ background fix skips the game's focus-loss suspend as a whole, and its resume on
 nothing is left paused; the UI memory extension is Scaleform's arena, separate from Wwise's pools; the streaming slice
 limit only applies above ~100 fps and Wwise streams its sounds on its own I/O thread.
 
+## How the Where lines work
+
+Once a second during the HUD update (`devtools.cpp` OnWhere, installed even when the rest of the dev toolkit is not)
+DS2Fix takes Death's world and position, the map area the game keeps (DSMapManager +0x50, the object the minimap or
+the full map last drew with), his level, the traversal gear in his inventory (every 5 s) and the equipped items
+(appearance's slot texts). The level region is the region of the waypoint nearest him in his world
+(`src/wherelogic.h`, unit tested), the same pick as the toolkit's `loadpos`; the game has no level-region field of
+its own. A `Where:` line goes to the log when world / region / map area changed and held for 3 s, under a crash or
+`HANG` line (a try-lock: never blocks) and at a report export, whose `summary.txt` gets the block and whose
+`DS2Fix_devtest` runs `level=`, `gear=` and `goto=<region>/<x>,<y>,<z>` (equipped items, quests and save flags are
+not recreated).
+
+## How the dev toolkit travels
+
+`goto=` calls the global script object TeleportHelper's warpToMap with the region's world, spawn waypoint and load
+region (`src/devplaces_list.h`), as the world map's fast travel does, then waits for the load. A level in another world
+runs the map loader, but a warp inside Death's world (another dungeon room, the same region again) only puts the
+loading screen up while the game is paused, so a load counts when either is seen (loadtimes' own detection), or when
+Death moved more than 1000 units. On arrival he is put at the waypoint / position asked for (more than 300 units off),
+or at the region's spawn point (more than 1500 off). If no load starts within 15 s, the fast travel point of that world
+nearest the target is used and Death is put at the target (`src/wherelogic.h` travel helpers, unit tested). The probe
+option `travelcases=1` in `DS2Fix_devtest` runs every kind of travel.

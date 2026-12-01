@@ -27,23 +27,40 @@
 //   script=<Object>.<function>(<arg>, ...)   a global script object's function, as the movies call them ("#n" = number)
 //   wait=<seconds>               gameplay seconds before the next command
 //   saves=allow                  switch the save guard off again (menu only; logged)
+// Probe (flag file DS2Fix_devtest, read once at launch): its commands run after `delay=<s>` of gameplay, then
+// "DevTest: RESULT PASS|FAIL". `travelcases=1` adds every kind of travel (another world, a dungeon room in the same
+// world, the same region again, a waypoint, back). A travel counts as done when a level load or a loading screen was
+// seen (a warp inside Death's world shows only the loading screen) or Death moved far; refused for a region, the
+// nearest fast travel point of its world is used and Death is put at the target.
 // Save guard: the first command that changes the game (anything but reads and wait) switches on
 // savebackup::SetDevGuard: from then on, for the rest of the session, the game's save writes go to a temp folder and its
 // Steam Cloud writes are dropped, so an autosave after a dev jump never replaces the real save.
 #include <string>
 #include <vector>
 
+#include "wherelogic.h"
+
 namespace fixes::devtools {
 void Install(const std::wstring& gameDir);  // gameDir: flag file DS2Fix_devtest, DS2Fix_devpositions.txt
 
 // Queues a command (any thread). False if the queue is full (64).
 bool Queue(const std::string& command);
+// The toolkit installed (commands run). Failed commands so far (counts up; the graphics test's places check it). Any
+// thread.
+bool Ready();
+unsigned FailCount();
 // The last log lines of the toolkit (newest last) and what runs now ("" = idle). Any thread.
 std::vector<std::string> Recent();
 std::string Busy();
 size_t Pending();
 // Death's world (script name, e.g. "World") and position as of the last HUD update; false with no player.
 bool Where(std::string& world, float pos[3]);
+// Where Death is for problem reports and the log (always on, also when the toolkit itself could not install): taken
+// once a second during the HUD update; a "Where:" line (wherelogic::LogLine) is logged once per change of world /
+// region / map area. WhereNow: the last snapshot with its age (ok = false before any); WhereLine: that line ("" if
+// none or the cache is busy; never blocks, the crash handler and the hang watchdog call it). Any thread.
+wherelogic::Snapshot WhereNow();
+std::string WhereLine();
 // Named positions from DS2Fix_devpositions.txt.
 std::vector<std::string> PositionNames();
 // The world map's centre (the cursor) is known (map open now or seen).

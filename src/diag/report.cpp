@@ -16,8 +16,10 @@
 #include "diag/diag.h"
 #include "diag/internal.h"
 #include "diaglogic.h"
+#include "fixes/devtools.h"
 #include "log.h"
 #include "menu/menu.h"
+#include "wherelogic.h"
 
 namespace diag {
 namespace {
@@ -235,13 +237,17 @@ const char* kReadme =
     "Send the whole zip to the person who gave you DS2Fix, with a few words about what happened and when.\r\n"
     "\r\n"
     "What is inside:\r\n"
-    "  summary.txt         the short version: DS2Fix and game version, your PC, warnings, crashes and freezes\r\n"
+    "  summary.txt         the short version: where Death was, DS2Fix and game version, your PC, warnings,\r\n"
+    "                      crashes and freezes\r\n"
     "  DS2Fix.log          the current (or last) game session; DS2Fix.1.log .. DS2Fix.4.log are the sessions before\r\n"
     "  DS2Fix_crash_*.dmp  memory snapshots written when the game crashed (newest few)\r\n"
     "  DS2Fix_hang_*.dmp   memory snapshots written when the game froze (newest few)\r\n"
     "  DS2Fix.ini          your DS2Fix settings\r\n"
     "  options.dopt        the game's own options (resolution, volumes, ...)\r\n"
     "  windows_events.txt  Windows' own crash records for the game, if any\r\n"
+    "  DS2Fix_devtest      for the DS2Fix developer (you don't need it): put it next to Darksiders2.exe, load any\r\n"
+    "                      save and play a few seconds; DS2Fix's dev toolkit then takes Death to the spot of this\r\n"
+    "                      report (level, gear, region and position, see \"Where\" in summary.txt)\r\n"
     "\r\n"
     "Privacy: your Windows user name, computer name and Steam id were replaced in the text files\r\n"
     "(%USERPROFILE%, <user>, <computer>, <steamid>). Save games are NOT included. The .dmp files are\r\n"
@@ -250,6 +256,10 @@ const char* kReadme =
 
 bool ExportReport(std::wstring& zipPath, std::string& summaryOut) {
     std::lock_guard exportLock(g_exportMutex);
+    // Where Death is (the game thread's last snapshot): logged first, so the log copy in the zip carries it too.
+    const wherelogic::Snapshot where = fixes::devtools::WhereNow();
+    const wherelogic::Spot spot = where.ok ? wherelogic::Locate(where.world, where.pos) : wherelogic::Spot{};
+    logger::Info("Diagnostics: report {}", wherelogic::LogLine(where, spot));
     logger::Commit();  // the current log up to this moment
     const std::wstring dir = GameDir();
     const Anon anon = MakeAnon();
@@ -304,6 +314,9 @@ bool ExportReport(std::wstring& zipPath, std::string& summaryOut) {
     // summary.txt
     std::string s;
     s += std::format("DS2Fix problem report, made {}\n\n", diaglogic::Stamp(now));
+    s += "Where (Death; DS2Fix_devtest in this zip takes the dev toolkit there):\n";
+    for (auto& l : wherelogic::Block(where, spot)) s += l + "\n";
+    s += "\n";
     for (auto& l : HeaderLines()) s += l + "\n";
     for (auto& l : LateInfo()) s += "Later     " + l + "\n";
     s += std::format("\nThis run (up {}):\n", RunTime());
@@ -325,6 +338,12 @@ bool ExportReport(std::wstring& zipPath, std::string& summaryOut) {
     std::vector<std::pair<std::string, const std::string*>> order;
     std::string readme = diaglogic::NotepadText(kReadme);
     order.push_back({"README.txt", &readme});
+    // CRLF but no byte order mark: the toolkit reads it as plain lines.
+    std::string devtest = wherelogic::DevtestFile(where, spot);
+    if (!devtest.empty()) {
+        devtest = diaglogic::NotepadText(devtest).substr(3);
+        order.push_back({"DS2Fix_devtest", &devtest});
+    }
     for (auto& [n, t] : logs) {
         t = diaglogic::NotepadText(t);
         order.push_back({n, &t});

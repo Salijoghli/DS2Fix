@@ -107,6 +107,7 @@ std::atomic<float> g_targetX{0}, g_targetY{0};
 std::atomic<float> g_view[4] = {};          // last visible world rect (min x, min y, max x, max y)
 std::atomic<void*> g_mapMovie{nullptr};     // the map screen movie root (ChronicleMenu_Quest)
 std::atomic<void*> g_mapObject{nullptr};    // the map object last seen rendering the full map
+std::atomic<void*> g_anyMapObject{nullptr};  // the map object last seen rendering (full map or minimap)
 bool g_travel = false;                      // game thread: press Enter once the glide has arrived
 ULONGLONG g_travelAt = 0;                   // game thread: when the double click happened
 ULONGLONG g_arrivedAt = 0;                  // game thread: when the glide arrived (0 = still moving)
@@ -136,6 +137,7 @@ int g_loggedLegendTint = -1;  // colour last logged
 bool FullMap(const safetyhook::Context& ctx) { return reinterpret_cast<const uint8_t*>(ctx.rdi)[0x10] == 0; }
 
 void OnMapZoom(safetyhook::Context& ctx) {
+    g_anyMapObject.store(reinterpret_cast<void*>(ctx.rdi), std::memory_order_relaxed);
     if (!FullMap(ctx)) return;
     g_lastFullmapTick.store(GetTickCount64(), std::memory_order_relaxed);
     ctx.xmm6.f32[0] *= g_scale.load(std::memory_order_relaxed);
@@ -1042,6 +1044,7 @@ bool ViewCenter(float& x, float& y) {
 bool ClickMoving() { return g_glide || g_travel; }
 
 void* MapMovie() { return g_mapMovie.load(std::memory_order_relaxed); }
+void* MapObject() { return g_anyMapObject.load(std::memory_order_relaxed); }
 
 bool ViewRect(float out[4]) {
     for (int i = 0; i < 4; ++i) out[i] = g_view[i].load(std::memory_order_relaxed);
