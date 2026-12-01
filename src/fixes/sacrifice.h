@@ -36,4 +36,12 @@ bool RemoveCopiedAbility(void* possessed, void* copy);
 void* CopyOwner(void* copy);  // the copy's owner item (modifier+0x370)
 int AttributeCount(void* modifier);
 int EffectCount(void* modifier);
+
+// ---- Possessed level through drop and pickup (possessedtest.cpp). Game thread only. ----
+bool PickupHooked();  // the onPickup fix is installed
+// The possessed component's level, cap and XP (false: not a possessed weapon).
+bool PossessedLevel(void* item, int& level, int& cap, int& xp);
+bool SetPossessedLevel(void* item, int level, int cap);  // test only
+// Runs the game's EquippableItem::onPickup on `item`: through DS2Fix's fix, or the unpatched original (`vanilla`).
+bool SimulatePickup(void* item, bool vanilla);
 }  // namespace fixes::sacrifice

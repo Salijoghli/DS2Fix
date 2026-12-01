@@ -40,6 +40,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   everything the level does there still happen as usual.
 
 ### Bug fixes (game bugs, always on)
+- **Possessed weapon level reset**: dropping a fully levelled possessed weapon and picking it up again no longer
+  lets it level up 5 more times; it keeps the levels it has (the game reset its level count on pickup). Weapons
+  already levelled past the maximum this way keep their stats.
 - **Climbing at high frame rates**: Death no longer locks up on climbable walls above 60 FPS (vine walls in the
   Land of the Dead: only a step, then stuck; any wall above ~140 FPS). The game's check for "stuck against
   something" measured the move per frame, so a normal climb looked stuck at high frame rates; it now measures

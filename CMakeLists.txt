@@ -122,6 +122,7 @@ add_library(DS2Fix SHARED
     src/lifttest.cpp
     src/movetest.cpp
     src/sacrificetest.cpp
+    src/possessedtest.cpp
     src/gnomadtest.cpp
     src/invtest.cpp
     src/cutscenetest.cpp
