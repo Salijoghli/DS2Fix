@@ -15,6 +15,7 @@
 #include "randomizertest.h"
 #include "scalingtest.h"
 #include "bgtest.h"
+#include "aimpitchtest.h"
 #include "camedtest.h"
 #include "phototest.h"
 #include "combotest.h"
@@ -203,6 +204,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     cursortest::Install(g_dir);  // mouse cursor check; nothing without the flag file
     restest::Install(g_dir);  // resolution / borderless scaling check; nothing without the flag file
     camedtest::Install(g_dir);  // live camera editor check; nothing without the flag file
+    aimpitchtest::Install(g_dir);  // aim pitch limit probe; nothing without the flag file
     phototest::Install(g_dir);  // photo mode check; nothing without the flag file
     itemhelptest::Install(g_dir);  // item help text check; nothing without the flag file
     itemtexttest::Install(g_dir);  // item panel / skill description text check; nothing without the flag file

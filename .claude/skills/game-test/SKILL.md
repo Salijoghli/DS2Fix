@@ -111,18 +111,14 @@ than guess a key from one test run:
 | Tab | radial menu (gear/abilities wheel); on the map screen: quest display |
 | Escape | back / pause menu |
 | I | the PAUSE menu (also Esc), not the character menu |
-| Q | aim mode - a TOGGLE: holding then releasing leaves Death aiming, a short tap ends it |
-| right mouse | secondary weapon attack (e.g. the hammer slam) |
-| middle click | gear button: uses the selected gear (fires Redemption / Deathgrip / Voidwalker while aiming; Soul Splitter splits) |
+| Q | aim (the aim camera) |
+| right mouse | use the selected gear (holding it aims Redemption / Deathgrip / Voidwalker) |
+| middle click | secondary attack (the gun on this save); with Soul Splitter selected DS2Fix uses Soul Splitter |
 | LShift | lock-on (focus) |
 | LAlt | roll / evade - so never tap Alt to give the window focus |
 | LCtrl | bound (check controls.dcon before using it) |
 
-More (run27-29, 2026-12-02):
-- Game menus: arrow keys move through the inventory (mouse hover doesn't update the item panel); Space opens the Equip popup.
-- jumptest: pass `weaponkey=0x2` (right mouse, the secondary weapon) and equip a heavy secondary for the slam round.
-- Shot names repeat across launches: prefix screenshots with the launch letter (A_, B_, ...).
-- Defaults can crash: after installing a build, the first launch should have no probe at all except god=1, to catch a crash in default settings before stacking probes.
+More (run27, 2026-12-02):
 - Refocusing the window: use an unbound key such as F24, never Alt (it rolls). The game loses focus after tool
   calls, so keep refocusing while driving it; find the window with Win32 calls (tasklist from Python can hang).
 - The F2 overlay: the cursor moves by raw mouse deltas scaled by screen height/1080 and starts at the centre; the
@@ -145,7 +141,7 @@ kill the `play.ps1` PowerShell process, and leave the game alone unless they wan
 
 - **Log**: `grep -E "<Feature>|CRASH|NOT applied|failed" "/d/steam/steamapps/common/Darksiders II Deathinitive Edition/DS2Fix.log"`.
   Add temporary `logger::Info("DBG ...")` lines when a value matters, and remove them before committing.
-- **Screenshots** are 1280x720 (half size). To view several at once, paste them into one grid with PIL:
+- **Screenshots** from play.ps1 are half-size PNGs (1280x720 at 2560x1440). To view several at once, paste them into one grid with PIL:
   ```
   cd build/shots && python -c "
   from PIL import Image

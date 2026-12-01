@@ -58,6 +58,14 @@
 //           focus height is replaced the same way where it is read. So aiming never zooms in (always on). Instead,
 //           while that blend step ran in the last kAimSeenS, the side offset (see Height / side) gets kAimSide more,
 //           eased in and out like the offset itself, so the reticle sits beside Death instead of on his head.
+// Aim       Aim higher (F2 Dev > Testing "Aim higher", on by default at 80 degrees; aimpitchlogic.h): the aim camera
+// pitch    keeps its pitch within its desc's MinTiltAngle .. MaxTiltAngle (on foot 35 degrees down / 35 up). Around the
+//           state's update (kCamAimUpdate) MaxTiltAngle is raised to the setting and put back right after, so both
+//           places that clamp (mouse / stick look, recoil) let the view go higher. After the update, while the view is
+//           above the orbit limit (the game's MaxTiltAngle, or lower where the orbit would take the camera within
+//           aimpitch::kFloor of Death's feet), the matrix's position is moved back to the orbit at that limit (and the
+//           look-at with it): the camera stays put and only the view turns up, never into the ground or into Death.
+//           The game's aim ray comes from this matrix (next update), so shots go where the reticle is.
 // Shake     Every camera shake is added through one function; its horizontal / vertical power are scaled (0 = the
 //           shake is not added at all; its screen blur still plays). Shakes started during cinematics are left alone.
 // Jump      Jump camera hold (always on; F2 Dev tab "Jump camera hold" switches it off to compare): when Death leaves
@@ -102,6 +110,7 @@
 
 #include <safetyhook.hpp>
 
+#include "aimpitchlogic.h"
 #include "config.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
@@ -321,6 +330,70 @@ void __fastcall AimBlendDetour(uintptr_t state, float dt) {
 void OnAimHeight(safetyhook::Context& ctx) {
     if (std::isnan(g_platHeight)) return;
     ctx.xmm0.f32[0] = g_platHeight;
+}
+
+// ---- Aim higher (F2 Dev > Testing; aimpitchlogic.h): the up limit raised around the update, the orbit kept after it.
+std::atomic<bool> g_aimHigh{true};
+std::atomic<float> g_aimUpDeg{aimpitch::kDefaultUp};
+std::atomic<bool> g_logAimHigh{false};
+SafetyHookInline g_aimUpdateHook;
+std::mutex g_aimPitchMx;
+AimPitchSample g_aimPitchSample;
+
+void __fastcall AimUpdateDetour(uintptr_t state, float* out, float dt, uintptr_t a4) {
+    uintptr_t desc = state ? Read<uintptr_t>(state + 0x40) : 0;
+    const bool on = g_aimHigh.load(std::memory_order_relaxed);
+    if (!desc || !out) {
+        g_aimUpdateHook.call<void>(state, out, dt, a4);
+        return;
+    }
+    auto* d = reinterpret_cast<float*>(desc);
+    auto* st = reinterpret_cast<float*>(state);
+    const float gameMax = d[0x4C / 4], gameMin = d[0x50 / 4];
+    const float max = on ? aimpitch::RaisedMax(gameMax, g_aimUpDeg.load(std::memory_order_relaxed)) : gameMax;
+    // The look step and the recoil clamp both read the desc within this call; it's put back right after.
+    float before[16];
+    std::memcpy(before, out, sizeof before);
+    d[0x4C / 4] = max;
+    g_aimUpdateHook.call<void>(state, out, dt, a4);
+    d[0x4C / 4] = gameMax;
+    // No new matrix (no player; or exactly the last one, which needed no correction): never correct one twice.
+    const bool fresh = std::memcmp(before, out, sizeof before) != 0;
+
+    // Focus height above Death's feet: what the focus point added (DS2Fix's on-foot height, else the desc's).
+    const float above = std::isnan(g_platHeight) ? d[0x44 / 4] : g_platHeight;
+    const float* focus = st + 0x80 / 4;
+    aimpitch::Offset off = aimpitch::OffsetOf(out, focus);
+    float orbitMax = std::min(gameMax, aimpitch::OrbitLimit(off.up, off.dist, above));
+    float delta[3] = {};
+    bool kept = on && fresh && aimpitch::KeepOrbit(out, focus, orbitMax, delta);
+    if (kept)
+        for (int i = 0; i < 3; ++i) st[0x90 / 4 + i] += delta[i];  // the look-at moves with the position
+    if (on && !g_logAimHigh.exchange(true))
+        logger::Info("Camera: aim higher: pitch limit {:.0f} -> {:.0f} (game units, 90 = level; down limit {:.0f} kept), "
+                     "camera orbit up to {:.1f}, above that only the view turns",
+                     gameMax, max, gameMin, orbitMax);
+
+    std::lock_guard lock(g_aimPitchMx);
+    AimPitchSample& s = g_aimPitchSample;
+    ++s.updates;
+    if (kept) ++s.kept;
+    s.on = on;
+    s.gameMax = gameMax;
+    s.gameMin = gameMin;
+    s.max = max;
+    s.orbitMax = orbitMax;
+    s.pitch = st[0xA4 / 4];
+    s.viewPitch = aimpitch::PitchOf(out);
+    s.viewYaw = std::atan2(-out[9], -out[8]) * 57.29578f;
+    s.rayYaw = st[0xB0 / 4];
+    s.rayPitch = st[0xB4 / 4];
+    s.focusAbove = above;
+    for (int i = 0; i < 3; ++i) {
+        s.cam[i] = out[12 + i];
+        s.focus[i] = focus[i];
+        s.moved[i] = delta[i];
+    }
 }
 
 // ---- Shake
@@ -1105,9 +1178,10 @@ void LoadSettings() {
 }
 
 void LogSettings() {
-    logger::Info("Camera: distance x{:.2f}, height {:+.0f}, side {:+.0f}, shake {:.0f}%, jump camera hold {}",
+    logger::Info("Camera: distance x{:.2f}, height {:+.0f}, side {:+.0f}, shake {:.0f}%, jump camera hold {}, aim higher "
+                 "{:.0f} degrees {}",
                  g_distance.load(), g_height.load(), g_side.load(), g_shake.load() * 100.0f,
-                 g_jumpHold.load() ? "on" : "off (Dev tab)");
+                 g_jumpHold.load() ? "on" : "off (Dev tab)", g_aimUpDeg.load(), g_aimHigh.load() ? "on" : "off (Dev tab)");
 }
 
 bool HookInline(const PatchSpec& spec, SafetyHookInline& hook, void* detour, const char* what) {
@@ -1213,6 +1287,24 @@ EditorProbe Probe() {
 
 bool JumpHoldEnabled() { return g_jumpHold.load(std::memory_order_relaxed); }
 
+bool AimHighEnabled() { return g_aimHigh.load(std::memory_order_relaxed); }
+float AimHighDegrees() { return g_aimUpDeg.load(std::memory_order_relaxed); }
+
+void SetAimHigh(bool on, float upDeg) {
+    upDeg = std::clamp(upDeg, aimpitch::kMinUp, aimpitch::kMaxUp);
+    bool was = g_aimHigh.exchange(on);
+    float old = g_aimUpDeg.exchange(upDeg);
+    if (was == on && old == upDeg) return;
+    g_logAimHigh.store(false);
+    if (on) logger::Info("Camera: aim higher on, up to {:.0f} degrees above level (Dev tab)", upDeg);
+    else logger::Write("Camera: aim higher off: the game's aim pitch limits (Dev tab)");
+}
+
+AimPitchSample AimPitch() {
+    std::lock_guard lock(g_aimPitchMx);
+    return g_aimPitchSample;
+}
+
 void SetJumpHold(bool on) {
     if (g_jumpHold.exchange(on) == on) return;
     g_logAerial.store(false);
@@ -1277,6 +1369,7 @@ void Install() {
     HookMid(patches::kCamWallClimbMinDist, g_wallMinHook, OnWallClimbMin, "wall-climb distance (min)");
     HookInline(patches::kCamWorldMatrix, g_matrixHook, reinterpret_cast<void*>(&MatrixDetour), "height/side offset");
     HookInline(patches::kCamAimBlend, g_aimHook, reinterpret_cast<void*>(&AimBlendDetour), "aim camera");
+    HookInline(patches::kCamAimUpdate, g_aimUpdateHook, reinterpret_cast<void*>(&AimUpdateDetour), "aim pitch");
     HookMid(patches::kCamAimHeight, g_aimHeightHook, OnAimHeight, "aim camera height");
     HookMid(patches::kCamShakeAdd, g_shakeHook, OnShakeAdd, "shake");
     HookMid(patches::kCamAutoCenterFollow, g_followHook, OnAutoCenterFollow, "auto-centering (follow)");
