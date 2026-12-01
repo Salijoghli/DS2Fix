@@ -20,7 +20,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   no recoil and a steady aim (always on: the aim circle no longer grows while walking or shooting), **Aim circle
   size** (`[Gun] AimCircleScale`, 70%) and **Hold to drop gun** (a tap of the interact key no longer drops the gun,
   hold it 0.5 s; `[Gun] DropHoldMs`, 500, 0 = drop at once; the drop press can't pick the gun right back up; taps at chests and other things
-  to interact with go to the game).
+  to interact with go to the game; only in gameplay with a gun in hand, never in dialogue or menus).
+- **Right click leaves a conversation**: in NPC dialogue (the topic choice), the right mouse button goes back
+  like the game's Back (E). Right click elsewhere is unchanged.
 - **No gun overheat** cheat: the guns you pick up never overheat (`[Cheats] NoOverheat`, off).
 
 ### Bug fixes (game bugs, always on)
