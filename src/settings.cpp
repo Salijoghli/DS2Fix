@@ -158,8 +158,8 @@ std::vector<Setting> Build() {
         using fixes::gun::Reload;
         constexpr const char* kGuns = "Controls/Guns";
         add({kGuns, L"Gun", L"AimCircleScale", "Aim circle size",
-             "For the guns you pick up (like Salvation on Earth): the size of the aim circle, in percent of the "
-             "game's. It no longer grows while you walk or shoot. 100 = game size.",
+             "For Redemption and the guns you pick up (like Salvation on Earth): the size of the aim circle, in "
+             "percent of the game's. It no longer grows while you walk or shoot. 100 = game size.",
              K::Int, 45, 40, 150, "%.0f%%", nullptr, {}, false, Reload});
     }
 

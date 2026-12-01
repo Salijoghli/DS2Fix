@@ -1,6 +1,6 @@
 #pragma once
 // Pickup guns ([Gun] in DS2Fix.ini; "Controls > Guns"): no recoil kick and steady aim (always on), aim circle
-// size, hold to drop.
+// size (also Redemption's), hold to drop.
 // See gun.cpp.
 
 namespace fixes::gun {
@@ -8,6 +8,9 @@ void Install();
 void Reload();  // re-read settings (menu)
 // The pickup gun in Death's hands (the game's input context is the gun one), nullptr if none. Game thread.
 void* HeldGun();
+// Hold to drop (F2 Dev > Testing, on by default; dev toggle, not in the ini): off = a tap drops the gun as in the game.
+bool HoldToDrop();
+void SetHoldToDrop(bool on);
 
 // Earth gun probe only (earthguntest.cpp). Game thread for everything that touches the game.
 namespace test {
@@ -25,7 +28,9 @@ struct Stats {
     unsigned shotSpreadSkips = 0;  // shots in a row whose spread growth was skipped (steady aim)
     unsigned presses = 0;        // interact key presses seen while holding a gun (input context 6)
     int pressContext = -1;       // the player's active context type at the last such press (0 = none: drops)
-    bool pressGated = false;     // ... the game's drop was cancelled for it (nothing to interact with, short press)
+    bool pressGated = false;     // ... the game's drop was cancelled for it (short press)
+    bool pressUsed = false;      // ... the context manager used it instead (chest, item, lever, ...)
+    unsigned pressesUsed = 0;    // presses with a gun whose drop was cancelled and the context manager used
     unsigned tapsHeld = 0;       // presses whose drop was cancelled and that ended before the hold time
     unsigned holdsPassed = 0;    // presses held to the hold time (the drop then goes through)
     unsigned jumpPresses = 0;    // jump key presses seen while holding a gun
