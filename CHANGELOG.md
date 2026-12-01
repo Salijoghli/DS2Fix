@@ -145,7 +145,12 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **New default**: Smooth keyboard movement is on (switch it back in F2, `[Movement] SmoothKeyboard`).
 - **Faster loading screens**: the game's loader gets its work done during the 60 FPS loading screen's idle time,
   reloads (after a death, Restart from checkpoint, fast travel back) can come from the Windows file cache, and
-  every load is timed in `DS2Fix.log` (`LoadTimes:` lines).
+  every load is timed in `DS2Fix.log` (`LoadTimes:` lines). In testing a Restart from checkpoint took 2.7 s
+  instead of 6.3 s.
+  Every loading screen now runs at that 60 FPS cap, so Restart from checkpoint gets the speed-up also with
+  the gameplay FPS cap off.
+- **Load times in the log** now also show the loader threads' CPU time and where the game's threads waited, and
+  no longer count an idle background thread's sleeps as loader time.
 - **Unlimited ammo** cheat: only keeps the ammo full now; not overheating is the new **No gun overheat** cheat.
 - **Gear switching with the mouse wheel**: scrolling up now steps forward in the inventory's Gear order
   (Redemption, Deathgrip, Soul Splitter, Voidwalker), scrolling down steps back.

@@ -30,7 +30,13 @@ TEST_CASE("loadtimes: counters subtract") {
     b.limiterWait = 1;
     b.reads = 4;
     b.bytes = 400;
+    a.otherWait = 5;
+    b.otherWait = 1.5;
+    a.loaderCpu = 2;
+    b.loaderCpu = 0.5;
     Counters d = a - b;
+    CHECK(d.otherWait == doctest::Approx(3.5));
+    CHECK(d.loaderCpu == doctest::Approx(1.5));
     CHECK(d.limiterWait == doctest::Approx(2));
     CHECK(d.reads == 6);
     CHECK(d.bytes == 600);
@@ -60,7 +66,11 @@ TEST_CASE("loadtimes: log line") {
     r.screenFrom = 0;
     r.screenTo = 5.2;
     r.queueBusyTo = 4.9;
+    r.d.workerSleep = 0.04;
+    r.d.loaderCpu = 3.1;
+    r.d.otherWait = 7.25;
     std::string s = Format(r);
+    CHECK(s.find("loader threads: Sleep 0.04 s, CPU 3.10 s; other threads waited 7.25 s") != std::string::npos);
     CHECK(s.find("Restart from checkpoint 5.25 s, 300 frames (longest 40 ms)") == 0);
     CHECK(s.find("streaming 1.50 s (in the frame limiter's wait 0.50 s)") != std::string::npos);
     CHECK(s.find("100 reads, 50.0 MB, busy 2.00 s (avg read 5.0 ms)") != std::string::npos);
