@@ -126,6 +126,14 @@ inline constexpr PatchSpec kBlockingLoad{
     "loadtimes.blockingLoad",
     "40 53 48 83 EC 20 8B 81 54 01 00 00 48 8B D9 EB 1E BA E8 03 00 00 48 8B CB E8 ?? ?? ?? ?? B9 0A 00 00 00 FF 15", 0,
     0x9F173C, 0};
+// Load times: an idle heartbeat thread (0x140A175A8): while (obj+0x18) { EnterCriticalSection(0x141FEE4B0);
+// LeaveCriticalSection(same); Sleep(100); }. No work and nothing waits on it. Not hooked: the hooked instruction is the
+// one after its Sleep call (the call's return address), so the Sleep hook can leave it out of the loader threads' total.
+inline constexpr PatchSpec kIdleHeartbeat{
+    "loadtimes.idleHeartbeat",
+    "40 53 48 83 EC 20 80 79 18 00 48 8B D9 74 2B 48 8D 0D ?? ?? ?? ?? FF 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? FF 15 ?? "
+    "?? ?? ?? B9 64 00 00 00 FF 15 ?? ?? ?? ?? 80 7B 18 00 75 D5",
+    0x34, 0xA175DC, 0};
 
 // Background running: the game window's "suspend" (0x1400A18E0), called by the window procedure (0x1400A19E4) on
 // WM_ACTIVATEAPP (deactivate), WM_SIZE (minimized), WM_MOVE and WM_ENTERSIZEMOVE. It sets the inactive flag
@@ -1522,7 +1530,7 @@ inline constexpr PatchSpec kFocusTargetCtor{
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
-                                 kGameTick,       kGameTime, kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
+                                 kGameTick,       kGameTime, kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kIdleHeartbeat, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kWorldGetNear,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,
