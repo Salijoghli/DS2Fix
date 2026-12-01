@@ -387,12 +387,35 @@ void GoldAbilityValue(void* root, const std::string& row) {
         SetNum(root, field, itemhelplogic::kGoldRgb);
 }
 
-// The colour of a row's value (white in the panels), for the body of DS2Fix's text: the copied row label format is
-// the label's lavender. 0xFFFFFF if unreadable.
-double ValueColor(void* root, const std::string& row) {
-    double c = -1;
-    if (!Num(root, row + ".m_SubTextField.textColor", c) || c < 0 || c > 0xFFFFFF) c = 0xFFFFFF;
-    return c;
+// The body colour of DS2Fix's panel text: the white of the row values. (v0.5.0-94 read row 1's value colour, which
+// is the comparison's red / green when that row compares a stat.)
+constexpr double kBodyRgb = 0xFFFFFF;
+
+// Fills one of DS2Fix's panel text fields with the help (itemhelplogic html): the plain text in `fmtPath`'s
+// TextFormat (the row label's font, embedded; body colour), then each coloured span with setTextFormat(begin, end).
+// The field is not an html field: see itemhelplogic::HtmlToSpans for why.
+void SetHelpText(void* root, const std::string& field, const std::string& fmtPath, const std::string& html) {
+    std::vector<itemhelplogic::ColorSpan> spans;
+    std::string plain = itemhelplogic::HtmlToSpans(html, spans);
+    Value fmt;
+    if (!gfx::GetValue(root, fmtPath.c_str(), fmt)) {
+        gfx::SetString(root, (field + ".text").c_str(), plain.c_str());
+        return;
+    }
+    gfx::Invoke(root, (field + ".setNewTextFormat").c_str(), &fmt, 1);
+    gfx::ReleaseValue(fmt);
+    gfx::SetString(root, (field + ".text").c_str(), plain.c_str());
+    double body = kBodyRgb;
+    Num(root, fmtPath + ".color", body);
+    for (const auto& sp : spans) {
+        SetNum(root, fmtPath + ".color", sp.rgb);
+        Value f2;
+        if (!gfx::GetValue(root, fmtPath.c_str(), f2)) break;
+        Value args[3] = {Value::Number(static_cast<double>(sp.begin)), Value::Number(static_cast<double>(sp.end)), f2};
+        gfx::Invoke(root, (field + ".setTextFormat").c_str(), args, 3);
+        gfx::ReleaseValue(f2);
+    }
+    SetNum(root, fmtPath + ".color", body);
 }
 
 void ResetInventoryRoot() {
@@ -493,7 +516,7 @@ bool CreatePanelField(void* root) {
     SetBool(root, f + ".multiline", true);
     SetBool(root, f + ".wordWrap", true);
     SetBool(root, f + ".selectable", false);
-    SetBool(root, f + ".html", true);  // the help is html (itemhelplogic: coloured name, numbers, terms)
+    SetBool(root, f + ".html", false);  // plain text, coloured span by span (SetHelpText)
     gfx::SetString(root, (f + ".autoSize").c_str(), "left");
     double embed = 1;
     Num(root, label + ".embedFonts", embed);
@@ -523,8 +546,8 @@ bool CreatePanelField(void* root) {
         SetNum(root, std::string(kFmt) + ".size", size);
     }
     gfx::SetString(root, (std::string(kFmt) + ".align").c_str(), "left");
-    color = ValueColor(root, Row(1));
-    SetNum(root, std::string(kFmt) + ".color", color);  // body in the value colour; html colours the rest
+    color = kBodyRgb;
+    SetNum(root, std::string(kFmt) + ".color", color);  // body in the value colour; SetHelpText colours the rest
     g_ps.baseSize = size;
     SetBool(root, f + "._visible", false);
     SetBool(root, std::string(kSel) + ".ds2AbilityBg._visible", false);
@@ -560,12 +583,7 @@ void FillPanelField(void* root, const std::string& text, int rows) {
     double size = g_ps.baseSize, h = 0;
     for (int step = 0; step < 8; ++step) {
         SetNum(root, std::string(kFmt) + ".size", size);
-        Value fmt;
-        if (gfx::GetValue(root, kFmt, fmt)) {
-            gfx::Invoke(root, (f + ".setNewTextFormat").c_str(), &fmt, 1);
-            gfx::ReleaseValue(fmt);
-        }
-        gfx::SetString(root, (f + ".htmlText").c_str(), text.c_str());
+        SetHelpText(root, f, kFmt, text);
         if (!Num(root, f + "._height", h)) break;
         if (h <= a.h || size <= g_ps.baseSize * 0.75) break;
         size = std::max(g_ps.baseSize * 0.75, size - 1);
@@ -837,7 +855,7 @@ bool CreateGenField(void* root, GenPanel& g) {
     SetBool(root, f + ".multiline", true);
     SetBool(root, f + ".wordWrap", true);
     SetBool(root, f + ".selectable", false);
-    SetBool(root, f + ".html", true);
+    SetBool(root, f + ".html", false);
     gfx::SetString(root, (f + ".autoSize").c_str(), "left");
     double embed = 1;
     Num(root, label + ".embedFonts", embed);
@@ -859,7 +877,7 @@ bool CreateGenField(void* root, GenPanel& g) {
         SetNum(root, fmtPath + ".size", size);
     }
     gfx::SetString(root, (fmtPath + ".align").c_str(), "left");
-    SetNum(root, fmtPath + ".color", ValueColor(root, g.panelRows[0]));
+    SetNum(root, fmtPath + ".color", kBodyRgb);
     g.baseSize = size;
     SetBool(root, f + "._visible", false);
     SetBool(root, g.parent + ".ds2HelpBg._visible", false);
@@ -891,12 +909,7 @@ void FillGenField(void* root, GenPanel& g, const std::vector<itemhelplogic::Box>
     double size = g.baseSize, h = 0;
     for (int step = 0; step < 8; ++step) {
         SetNum(root, fmtPath + ".size", size);
-        Value fmt;
-        if (gfx::GetValue(root, fmtPath.c_str(), fmt)) {
-            gfx::Invoke(root, (f + ".setNewTextFormat").c_str(), &fmt, 1);
-            gfx::ReleaseValue(fmt);
-        }
-        gfx::SetString(root, (f + ".htmlText").c_str(), g.text.c_str());
+        SetHelpText(root, f, fmtPath, g.text);
         if (!Num(root, f + "._height", h)) break;
         if (a.h <= 0 || h <= a.h || size <= g.baseSize * 0.75) break;
         size = std::max(g.baseSize * 0.75, size - 1);
