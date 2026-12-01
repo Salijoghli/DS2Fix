@@ -46,6 +46,11 @@ bool Invoke(void* root, const char* path, const Value* args, unsigned n);  // ca
 // movie had made it (not seen by the filters), e.g. ("A", {"Save", "loadContinueGame"}) runs that script function the
 // way the movies' own calls do. The return value goes to the movie and is lost. False if there is no call to borrow.
 bool CallGame(const char* method, Value* args, unsigned n);
+// The same call for a movie the caller knows is alive (a GFx::MovieImpl, e.g. the HUD movie during a HUD update
+// listener), outside any filter; game thread. Hands on the handler object of the last ExternalInterface call seen
+// (false if none was seen yet). The "A" method resolves a global script object by name (not "this" / "parent", which
+// need the movie's own control), so ("A", {"TeleportHelper", "warpToMap", ...}) works from any movie.
+bool CallGameOn(void* movie, const char* method, Value* args, unsigned n);
 // For a filter that forwards the game's call itself: like Invoke, but calls the game makes into a movie while this
 // one runs (e.g. the CallbackMoveList that answers a getMoveList the movie makes meanwhile) still go through the
 // filters. Invoke hides them from the filters.

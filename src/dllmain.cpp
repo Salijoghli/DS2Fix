@@ -28,6 +28,7 @@
 #include "fixes/cheats.h"
 #include "fixes/foundry.h"
 #include "fixes/barrier.h"
+#include "fixes/devtools.h"
 #include "fixes/inventory.h"
 #include "fixes/inventorygrid.h"
 #include "fixes/cutsceneskip.h"
@@ -127,6 +128,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
     fixes::inventorygrid::Install();   // after appearancemenu: pads the grid list after the catalog filled it
+    fixes::devtools::Install(g_dir);   // dev toolkit (F2 Dev tab, DS2Fix_devtest); after cheats, hud and worldmap
     diag::Install(g_dir);  // last: the patch summary covers every hook above; watchdog / health thread
     return 0;
 }

@@ -166,12 +166,6 @@ std::vector<Setting> Build() {
              "For the guns you pick up (like Salvation on Earth): the size of the aim circle, in percent of the "
              "game's. It no longer grows while you walk or shoot. 100 = game size.",
              K::Int, 45, 40, 150, "%.0f%%", nullptr, {}, false, Reload});
-        add({kGuns, L"Gun", L"DropHoldMs", "Hold to drop gun",
-             "The interact key drops a gun you carry. With a hold time a tap no longer drops it: hold the key this "
-             "long. Picking things up and other interactions still work on a tap. 0 = game default (drops at once). "
-             "Keyboard and mouse.",
-             K::Int, 500, 0, 2000, "%.0f ms", nullptr, {}, false, Reload});
-             K::Int, 70, 40, 150, "%.0f%%", nullptr, {}, false, Reload});
     }
 
     // ---- Armor appearance (per slot: Default or one of appearancelist's looks that has a piece for the slot)
