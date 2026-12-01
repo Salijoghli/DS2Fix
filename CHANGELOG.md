@@ -35,6 +35,11 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   never in dialogue or menus).
 - **Right click leaves a conversation**: in NPC dialogue (the topic choice), the right mouse button goes back
   like the game's Back (E). Right click elsewhere is unchanged.
+- **HUD corner**: Interface → HUD layout → **HUD corner** (`[HUDLayout] HealthSide`): Top left (the game's layout),
+  Top right (its mirror image, the former Health bars side Right), and new Bottom left / Bottom right: the health
+  bars at the bottom with the potion slots above them and the gilt counter beside them, the button prompts and the
+  boss health bar at the top, the gear icon at the top left. The minimap stays where it is (with Bottom right the
+  health bars sit at the bottom edge left of it). Works with every preset and Custom. Old values Left / Right still work.
 - **No gun overheat** cheat: the guns you pick up never overheat (`[Cheats] NoOverheat`, off).
 - **Skip the griffon flight** to the Lostlight (test build only until confirmed in game, flag file
   `DS2Fix_ridetest`): Space or Esc jumps the ride ahead along its path to shortly before its end; the landing and
@@ -126,6 +131,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   drawn, nothing in the empty area around it.
 - **Pause menu and title menu open cleanly**: the pause menu's rows no longer flash for a moment when it opens,
   and the title menu's logo no longer jumps up after sliding in.
+- **HUD layout**: a part's size (`[HUDLayout] <Part>Scale`) now keeps it in its corner: it grows or shrinks from the
+  point nearest the screen edge (health bars from their top-left, the gear icon from its top-right), and no size or
+  X / Y can push a part off screen. The presets keep the potion slots docked under the health bars.
 
 ## v0.5.0 (2026-11-30)
 

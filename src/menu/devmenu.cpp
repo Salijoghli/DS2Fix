@@ -13,10 +13,13 @@
 
 #include <imgui.h>
 
+#include "config.h"
+#include "hudpresetlogic.h"
 #include "devplaces_list.h"
 #include "fixes/camera.h"
 #include "fixes/devtools.h"
 #include "fixes/gun.h"
+#include "fixes/hud.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
 #include "menu/photomode.h"
@@ -236,6 +239,23 @@ void Testing() {
     if (ImGui::Checkbox("Photo: close-up near plane", &nearPlane)) menu::photomode::SetCloseNear(nearPlane);
     ImGui::SameLine();
     ImGui::TextDisabled("on: near plane 3 in photo mode (close-ups don't cut into Death); off: the game's own");
+    // [HUDLayout] HealthSide ("HUD corner"), switched for this session only (an in-memory override; DS2Fix.ini is not
+    // written). The HUD works the preset out again for the new corner within a second.
+    int corner = std::max(0, hudpresets::CornerIndex(config::GetString(L"HUDLayout", L"HealthSide").c_str()));
+    ImGui::TextUnformatted("HUD corner:");
+    for (int c = 0; c < hudpresets::kCorners; ++c) {
+        ImGui::SameLine();
+        if (ImGui::RadioButton(hudpresets::kCornerTags[c], corner == c) && corner != c) {
+            config::SetOverride(L"HUDLayout", L"HealthSide", hudpresets::kCornerNames[c]);
+            fixes::hud::Reload();
+        }
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("bottom: health bottom, potions above, gilt beside; prompts / boss bar top, gear top left");
+    bool medallion = fixes::hud::KeepMedallion();
+    if (ImGui::Checkbox("Right side: medallion unflipped", &medallion)) fixes::hud::SetKeepMedallion(medallion);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the medallion glyph reads as in the game (its frame stays mirrored); off: all mirrored");
 }
 }  // namespace
 

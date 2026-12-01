@@ -29,6 +29,7 @@
 
 #include "config.h"
 #include "d3d9hook.h"
+#include "hudpresetlogic.h"
 #include "input.h"
 #include "log.h"
 #include "menu/cameditor.h"
@@ -256,13 +257,14 @@ void DrawMenu() {
                     lastGroup = all[i].group;
                     lastPart = nullptr;
                 }
+                if (!settings::Visible(all[i])) continue;  // HUD layout part rows outside Custom
                 bool disabled = all[i].enabled && !all[i].enabled();
                 if (disabled && all[i].disabledHint && all[i].disabledHint != lastHint)
                     ImGui::TextDisabled("%s", all[i].disabledHint);
                 lastHint = disabled ? all[i].disabledHint : nullptr;
                 if (disabled) ImGui::BeginDisabled();
                 // X / Y / size per HUD part, under the part's name (the preset row above them has none)
-                bool layout = section == "HUD layout" && std::wcscmp(all[i].key, L"Preset") != 0;
+                bool layout = section == "HUD layout" && hudpresets::IsMember(all[i].section, all[i].key);
                 if (layout && (!lastPart || std::strcmp(lastPart, all[i].label) != 0)) {
                     ImGui::TextDisabled("%s", all[i].label);
                     lastPart = all[i].label;
