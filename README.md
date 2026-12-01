@@ -24,7 +24,7 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - Fixes the crash with very high damage numbers, and the game running out of interface memory
 - Missing sound effects in busy moments
 - Known quest bugs: The Foundry's second heartstone, The Bloodless kill credit, the Drenchfort
-  push ball, enemies that get stuck in arena fights
+  push ball, enemies that get stuck in arena fights, the Archon level-up soft-lock
 - Crash and freeze logs, with a one-click problem report
 
 **Display and graphics**

@@ -89,6 +89,7 @@
 
 #include "config.h"
 #include "fixes/framelimiter.h"
+#include "fixes/leveldefer.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -759,6 +760,7 @@ bool CallAddXp(void* p, int xp) {
 
 // One level up through addExperience. Returns false at the cap or on failure (logged).
 bool DoLevelUp(void* p, bool log) {
+    leveldefer::Bypass bypass;  // asked for: never held back for a scene (leveldefer.cpp)
     bool atMax = false;
     int level = 0;
     unsigned req = RequiredXp(p, &atMax, &level);

@@ -712,6 +712,14 @@ inline constexpr PatchSpec kMoveStuckCheck{
 inline constexpr PatchSpec kAddExperience{
     "cheats.addExperience",
     "48 8B C4 89 50 10 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 70 48 C7 45 F0 FE FF FF FF", 0, 0x4A73D8, 0};
+// Player::addExperience's level-up check (0x1404A7649): `cmp [rsi+0x24], ebx` (XP into the level vs the XP the level
+// needs, from the required-XP call just before) then `jb` past the level-up loop. rdi = player, rsi = XP holder.
+// Mid hook (src/fixes/leveldefer.cpp): rbx = 0xFFFFFFFF holds a level-up back during cutscenes / NPC dialogue.
+inline constexpr PatchSpec kLevelUpCheck{
+    "leveldefer.levelUpCheck",
+    "FF 90 50 02 00 00 8B D0 48 8B CB E8 ?? ?? ?? ?? 8B D8 48 8B 4D D0 48 85 C9 74 17 F0 FF 49 08 75 11 C7 41 08 AD DE "
+    "AD DE 48 8B 01 BA 01 00 00 00 FF 10 39 5E 24 0F 82",
+    0x32, 0x4A7649, 0};
 // Player::addCurrency(this, int gold, bool applyGoldBonus) (script addCurrency). Inline hook.
 inline constexpr PatchSpec kAddCurrency{
     "cheats.addCurrency",
@@ -1399,6 +1407,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
+                                 kLevelUpCheck,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef,
