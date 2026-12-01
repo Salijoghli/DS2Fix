@@ -89,3 +89,22 @@ TEST_CASE("sacrifice: panel note") {
     CHECK(NoteText(true, true, true, false, 0, "Midas Touch", 10) == "10% chance that Midas Touch carries over");
     CHECK(CarriedText("Arcing") == "Arcing carried over to your possessed weapon!");
 }
+
+TEST_CASE("sacrifice: possessed weapon level count survives drop and pickup") {
+    // Item level 15: levels 15..20, cap 20. onPickup sets level 15, cap 20 again.
+    CHECK(GainedLevels(15, 20) == 0);
+    CHECK(GainedLevels(18, 20) == 3);
+    CHECK(GainedLevels(20, 20) == 5);
+    CHECK(GainedLevels(1, 10) == 0);   // component defaults (never set from an item level)
+    CHECK(GainedLevels(25, 20) == 5);  // clamped
+    CHECK(PickupLevel(20, 20, 15, 20) == 20);  // maxed stays maxed
+    CHECK(PickupLevel(17, 20, 15, 20) == 17);  // partly levelled keeps its levels
+    CHECK(PickupLevel(15, 20, 15, 20) == 15);  // fresh weapon: the game's value
+    CHECK(PickupLevel(1, 10, 15, 20) == 15);   // fresh loot with default component values
+    // A level change of the item on pickup (scaling items): the gained levels move with the new range.
+    CHECK(PickupLevel(12, 15, 20, 25) == 22);
+    CHECK(PickupLevel(15, 15, 20, 25) == 25);
+    // Never past the new cap, never below what the game set.
+    CHECK(PickupLevel(20, 20, 18, 20) == 20);
+    CHECK(PickupLevel(15, 20, 18, 23) == 18);
+}
