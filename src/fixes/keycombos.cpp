@@ -540,19 +540,10 @@ void OnKey(RAWKEYBOARD& k) {
 // ---- settings ----
 
 void ReadSettings() {
-    std::string text;
-    for (Mod mod : {kShift, kCtrl, kAlt}) {
-        std::wstring key = std::wstring(mod == kShift ? L"Shift" : mod == kCtrl ? L"Ctrl" : L"Alt") + L"Action";
-        std::wstring v = config::GetString(kSection, key.c_str());
-        auto m = keycombologic::Mode::kWait;
-        if (!v.empty() && !keycombologic::ParseMode(v, m))
-            logger::Info("KeyCombos: [KeyCombos] {} = \"{}\" is not Instant or Wait, using Wait", Narrow(key), Narrow(v));
-        g_mode[mod] = static_cast<uint8_t>(m);
-        text += std::string(text.empty() ? "" : ", ") + kModNames[mod] + " " + Narrow(keycombologic::ModeName(m));
-    }
-    int ms = config::GetInt(kSection, L"WaitHoldMs", static_cast<int>(keycombologic::kDefaultHoldMs));
-    g_holdMs = keycombologic::ClampHoldMs(ms);
-    logger::Info("KeyCombos: a modifier with its own action and combos: {}; Wait sends a held modifier after {} ms", text,
+    // Fixed (user, 2026-12-01): every modifier with its own action and combos waits; a held one is sent after 50 ms.
+    for (Mod mod : {kShift, kCtrl, kAlt}) g_mode[mod] = static_cast<uint8_t>(keycombologic::Mode::kWait);
+    g_holdMs = keycombologic::ClampHoldMs(50);
+    logger::Info("KeyCombos: a modifier with its own action and combos waits; a held one is sent after {} ms",
                  g_holdMs.load());
 }
 

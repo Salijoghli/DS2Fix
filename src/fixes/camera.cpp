@@ -931,7 +931,7 @@ void LoadSettings() {
     g_distance.store(std::clamp(config::GetFloat(kSection, L"Distance", 1.0f), kMinDistance, kMaxDistance));
     g_height.store(std::clamp(config::GetFloat(kSection, L"Height", 0.0f), kMinHeight, kMaxHeight));
     g_side.store(std::clamp(config::GetFloat(kSection, L"Side", 0.0f), -kMaxSide, kMaxSide));
-    g_aimChange.store(config::GetBool(kSection, L"AimChange", true));
+    g_aimChange.store(config::GetBool(kSection, L"AimChange", false));
     g_aimStrength.store(std::clamp(config::GetFloat(kSection, L"AimStrength", 100.0f), 0.0f, 100.0f) / 100.0f);
     g_shake.store(std::clamp(config::GetFloat(kSection, L"Shake", 100.0f), 0.0f, 100.0f) / 100.0f);
     g_aerialFollow.store(config::GetBool(kSection, L"AerialFollow", true));

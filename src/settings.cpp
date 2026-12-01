@@ -117,7 +117,7 @@ std::vector<Setting> Build() {
              K::Float, 0, -60, 60, "%+.0f", nullptr, {}, false, Reload});
         add({kCam, L"Camera", L"AimChange", "Aim camera change",
              "Off = aiming (Redemption, Deathgrip, ...) keeps the normal camera instead of zooming over the shoulder.",
-             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, Reload});
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload});
         add({kCam, L"Camera", L"AimStrength", "Aim camera strength",
              "How far the camera zooms and shifts when aiming. 100% = game default, 0% = the camera stays as it is.",
              K::Float, 100, 0, 100, "%.0f%%", nullptr, {}, false, Reload, fixes::camera::AimChangeEnabled,
@@ -155,14 +155,6 @@ std::vector<Setting> Build() {
 
     // ---- Controls
     {
-        using fixes::keymove::Reload;
-        constexpr const char* kMove = "Controls/Movement";
-        add({kMove, L"Movement", L"SmoothKeyboard", "Smooth keyboard movement",
-             "Off = game default: with W A S D Death turns in 45 and 90 degree steps. On = the direction turns "
-             "smoothly toward the keys, like a controller stick sweeping round. Releasing "
-             "the keys still stops at once, and turning right around (W to S) still happens at once. The "
-             "controller, menus and the world map are not affected.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload});
         const std::vector<const wchar_t*> pad = {L"None", L"DPadUp", L"DPadDown", L"DPadLeft", L"DPadRight", L"LB", L"RB", L"LeftStick", L"RightStick", L"Back", L"A", L"B", L"X", L"Y"};
         add({"Controls/Gear", L"Gear", L"ControllerNext", "Controller: next gear",
              "Button that picks the next gear during gameplay (it does nothing else then; menus are unaffected).",
@@ -171,32 +163,6 @@ std::vector<Setting> Build() {
              "Button that picks the previous gear during gameplay.", K::Choice, 0, 0, 0, nullptr, L"DPadLeft", pad,
              false, fixes::gearscroll::Reload});
 
-        // Key combos (Shift / Ctrl / Alt + key, bound on the game's Key Bindings screen).
-        constexpr const char* kCombos = "Controls/Key combos";
-        auto modifier = [&](const wchar_t* key, const char* label, const char* help) {
-            add({kCombos, L"KeyCombos", key, label, help, K::Choice, 0, 0, 0, nullptr, L"Wait", {L"Wait", L"Instant"},
-                 false, fixes::keycombos::Reload});
-        };
-        modifier(L"ShiftAction", "Shift action with combos",
-                 "Only matters when Shift has an action of its own AND you bound Shift combos (e.g. Shift = sprint, "
-                 "plus Shift + 1). Wait: Shift's action fires when you tap and release Shift, or when you hold it "
-                 "a moment (Wait hold time); while you hold Shift for a combo, only the combo fires. Use Wait when "
-                 "the action gets in the way of your combos. Instant: Shift's action fires the moment you press it, "
-                 "also when you go on to a combo (no delay; use it when the action must be instant and doing it "
-                 "with a combo doesn't hurt).");
-        modifier(L"CtrlAction", "Ctrl action with combos",
-                 "Only matters when Ctrl has an action of its own AND you bound Ctrl combos. Wait: Ctrl's action "
-                 "fires on a tap (on release) or after holding it a moment, never with a Ctrl combo. Instant: it "
-                 "fires at the press, also before a combo.");
-        modifier(L"AltAction", "Alt action with combos",
-                 "Only matters when Alt has an action of its own AND you bound Alt combos (e.g. Alt = roll, plus "
-                 "Alt + E). Wait: Alt + E only does E's combo, and a quick tap of Alt rolls (on release). Instant: "
-                 "Alt rolls the moment you press it, also when you go on to press E.");
-        add({kCombos, L"KeyCombos", L"WaitHoldMs", "Wait hold time",
-             "With Wait: a modifier held this long without a combo key fires its action then, so held actions "
-             "(sprint-like) still work, this much late. Shorter = held actions start sooner, but a slow combo "
-             "press may fire the action first.",
-             K::Int, 200, 50, 1000, "%.0f ms", nullptr, {}, false, fixes::keycombos::Reload});
     }
 
     // ---- Pickup guns (Salvation on Earth and the other guns Death picks up and carries in both hands)
@@ -206,7 +172,7 @@ std::vector<Setting> Build() {
         add({kGuns, L"Gun", L"AimCircleScale", "Aim circle size",
              "For the guns you pick up (like Salvation on Earth): the size of the aim circle, in percent of the "
              "game's. It no longer grows while you walk or shoot. 100 = game size.",
-             K::Int, 70, 40, 150, "%.0f%%", nullptr, {}, false, Reload});
+             K::Int, 45, 40, 150, "%.0f%%", nullptr, {}, false, Reload});
         add({kGuns, L"Gun", L"DropHoldMs", "Hold to drop gun",
              "The interact key drops a gun you carry. With a hold time a tap no longer drops it: hold the key this "
              "long. Picking things up and other interactions still work on a tap. 0 = game default (drops at once). "
@@ -559,9 +525,6 @@ std::vector<Setting> Build() {
         {L"Camera", L"EditorKey", "Editor key"},
         {L"Gear", L"ControllerNext", "Pad next gear"},
         {L"Gear", L"ControllerPrev", "Pad prev gear"},
-        {L"KeyCombos", L"ShiftAction", "Shift action"},
-        {L"KeyCombos", L"CtrlAction", "Ctrl action"},
-        {L"KeyCombos", L"AltAction", "Alt action"},
         {L"HUD", L"ToggleKey", "HUD key"},
         {L"HUD", L"HideSouls", "Hide gilt/XP pop-ups"},
         {L"HUD", L"HideSplitterPrompt", "Hide Splitter prompt"},
@@ -585,7 +548,6 @@ std::vector<Setting> Build() {
         {L"Appearance", L"Shoulders", "Shoulder"},
         {L"Appearance", L"Primary", "Primary"},
         {L"Appearance", L"Secondary", "Secondary"},
-        {L"Movement", L"SmoothKeyboard", "Smooth WASD movement"},
         {L"Sacrifice", L"Enabled", "Ability carry-over"},
         {L"SaveBackup", L"Enabled", "Back up saves"},
         {L"SaveBackup", L"Keep", "Backups per slot"},

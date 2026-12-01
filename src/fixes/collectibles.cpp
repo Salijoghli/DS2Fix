@@ -154,7 +154,7 @@ constexpr float kFoundAlpha = 0.55f, kFoundIcon = 0.45f;  // found (Collected = 
 // (about 1:1 to 1.5:1 on screen) so they aren't blown up blurry. Found ones are darker (kMapFoundIcon) and a little
 // see-through; art on a disc stays opaque (a see-through square would show its edges on the disc).
 constexpr float kHalo = 1.14f, kHaloAlpha = 0.5f;
-constexpr float kBackedDisc = 0.8f, kSquareDiag = 1.42f, kSmallArtMax = 26.0f;
+constexpr float kBackedDisc = 0.8f, kSquareDiag = 1.42f, kSmallArtMax = 44.0f;  // user: stonebites were barely visible at 26
 constexpr float kMapFoundIcon = 0.5f, kMapFoundAlpha = 0.8f;
 // Items closer than kSpreadNear of the marker size on screen are spread on a small circle (kSpreadRadius of the
 // marker size) around their middle, in a fixed order, so they don't cover each other. Map icon units are taken as
@@ -631,7 +631,9 @@ void OnIconPass(void* map, int level, float dt) {
                 float disc[4] = {kDiscTint[0], kDiscTint[1], kDiscTint[2], dim ? 0.9f : 1.0f};
                 ok = waypoint::DrawIcon(g_badge, map, it.x, it.y, level, disc, dt, art * kSquareDiag);
             }
-            float k = dim ? kMapFoundIcon : 1.0f;
+            // The small 32 px icons (stonebites) are dark gems: drawn brighter so they read on the map.
+            float lift = IconSmall(s.icon) ? 1.6f : 1.0f;
+            float k = (dim ? std::max(kMapFoundIcon, 0.6f) : 1.0f) * lift;
             float rgba[4] = {k, k, k, 1.0f};
             ok = ok && waypoint::DrawIcon(icon, map, it.x, it.y, level, rgba, dt, art);
         } else {  // art alone, on its dark halo
