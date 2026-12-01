@@ -24,6 +24,7 @@
 #include "gfxtest.h"
 #include "horsetest.h"
 #include "hudalwaystest.h"
+#include "enemyinfotest.h"
 #include "hudtest.h"
 #include "invtest.h"
 #include "itemhelptest.h"
@@ -81,6 +82,7 @@
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
 #include "fixes/keybinds.h"
+#include "fixes/enemyinfo.h"
 #include "fixes/levelscaling.h"
 #include "fixes/loadtimes.h"
 #include "fixes/postfx.h"
@@ -159,6 +161,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::cutsceneskip::Install();
     fixes::barrier::Install(g_dir);  // after cutsceneskip (its walk-scene listener); DS2Fix_barriertest probe
     fixes::randomizer::Install();  // after arena: shares its encounter spawn step hook
+    fixes::enemyinfo::Install();  // after hud (update listener)
     fixes::levelscaling::Install();  // before itemhelp: resolves its item list entry pattern before that is hooked
     fixes::itemhelp::Install();
     fixes::sacrifice::Install();  // after itemhelp: its details hook and window tracking feed the panel note
@@ -201,6 +204,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     idletest::Install(g_dir);   // idle footstep check; nothing without the flag file
     hudtest::Install(g_dir);    // HUD layout preset check; nothing without the flag file
     hudalwaystest::Install(g_dir);  // HUD always-show check; nothing without the flag file
+    enemyinfotest::Install(g_dir);  // enemy name / level check; nothing without the flag file
     backuptest::Install(g_dir);  // save backup check; nothing without the flag file
     collecttest::Install(g_dir);  // collectibles on the map check; nothing without the flag file
     pausetest::Install(g_dir);  // pause menu flicker check (DS2Fix_pausetest "delay=<s>"); after menu::native

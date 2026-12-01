@@ -75,6 +75,8 @@ This builds `build/dinput8.dll`, runs the unit tests, and runs the patch check a
 | Climb check (flag file `DS2Fix_climbtest`, optional `delay=<s>`, `wait=<s>`, `step=<s>`, `fps=60,240,0`) | Local, in a running game session with Death on a climbable wall (see `src/climbtest.h`) | Holds Forward / Back on the wall at each frame cap and compares the climbing speed; logs the dt the climb code gets and its per-frame snaps (`ClimbTest: RESULT PASS` = same speed at every cap). A measurement for the frame-rate climbing reports, not a fix |
 | Diagnostics check (flag file `DS2Fix_diagtest`, optional `delay=<s>`, `stall=<s>`) | Local, any game session, no gameplay or focus needed (see `src/diagtest.h`) | Header lines, patch summary and adapter line in `DS2Fix.log`; Export problem report (zip on the Desktop, left there: summary.txt first, README, the current log up to the export, DS2Fix.ini, CRCs, no Windows user name in text files); a fake 12 s freeze of the game thread must give a `HANG` line with the stack, a hang dump and `Hang over`; a `Health:` line (`DiagTest: RESULT PASS/FAIL`, with the run's error count not counting the probe's own `HANG` error) |
 | HUD always-show check (flag file `DS2Fix_hudalwaystest`, optional `delay=<s>`, `timeout=<s>`) | Local, in a running game session with Death standing idle in gameplay (see `src/hudalwaystest.h`) | Holds `[HUD] HideAll` / `HideSouls` off and runs four idle phases through in-memory overrides: all `AlwaysShow*` off (10 s), all on (10 s), only potions (10 s), all off again (12 s); every 0.5 s logs the health bars (HudHealth `HealthControl_mc` _alpha / _visible, bar state), potion slots (hudcanvas `_root.gearmenu`, gearStayAlive, forceGearHide) and gilt counter (HudSouls `_root`, currentState, forceShow). PASS: every part shown (visible, _alpha >= 95) from 3 s on while on, the potion slots also without the health bars, and nothing that faded in the first phase still shown after the last (`HudAlwaysTest: RESULT PASS/FAIL/SKIP`) |
+| Boss name / level check (flag file `DS2Fix_enemyinfotest`, optional `delay=<s>`, `wait=<s>`, `timeout=<s>`) | Local, in a running game session with a boss fight to start: a save before a boss, then e.g. `goto=Z1_MD1_Rm09` (Drenchfort, Gharn) or `goto=Z1_MD2_Rm17` with the dev toolkit, or the Crucible's boss waves (see `src/enemyinfotest.h`) | Runs `[HUD] BossName` / `BossLevel` through Game/Game (no label), Top/Looking (start the fight, keep the boss in the middle, turn away, lock on), Top/Never (no level) and Top/Game (level exactly while locked on); every 0.5 s logs the decision, the boss bar's bounds and the label read back from the HUD movie (text, y, `textWidth`, font, glyph check); the label must show exactly with the boss bar, in letters (not boxes), at the top or under a boss bar that is at the top, never over it; `SHOT` lines for screenshots (`EnemyInfoTest: RESULT PASS/FAIL/SKIP`) |
+| Title timing check (flag file `DS2Fix_titletest`, optional `skip=1`, `settle=<s>`, `wait=<s>`, `list=<s>`, `menu=<s>`) | Local, a game launch with a test save in the save list's first slot; the game window in front (see `src/titletest.h`) | Plays launch -> press-any-key (`wait` s after it showed, default 6, then Space) -> save list (Space on the first slot) -> autosave notification (Space) -> main menu (Space: Continue) -> gameplay and logs `TitleTest: RESULT PASS/FAIL` with each step's time (launch to press-any-key, key to save list, load asked to main menu = the title load, key to gameplay without the probe's own waits) and the title loads' `LoadTimes`; `skip=1` times Start in your last save (no keys pressed, launch to gameplay; PASS only when it got into the game itself), `settle=<s>` with it: how long after DS2Fix's startup it picks the save (default 1) |
 | Graphics test (`tools/gfxtest.ps1`) | Local, launches the game | Switches every graphics setting in game (DS2Fix.ini untouched) and checks that the picture changes and comes back and that each module reports the value: post effects, ambient occlusion (and the depth buffer it found), the game's SSAO override, stable lighting, draw distance, FPS cap; applies each graphics preset and checks every value it sets, Custom after one change, and Original against Ultra+ on screen. `-ShadowSweep` adds the restart-only shadow resolutions |
 
 ### Code layout
@@ -127,6 +129,68 @@ cancels and checks that the live values are exactly the opened ones and `DS2Fix.
 Screenshots with the panel go to `DS2Fix_camedtest_captures\`, the result to `DS2Fix.log` (`CamEdTest: RESULT
 PASS|FAIL|SKIP`). `delay=<s>` waits longer before starting. It needs Death on open ground with no wall right behind the
 camera. See `src/camedtest.h`.
+
+## How the title gets you into the game faster
+
+`src/fixes/title.cpp` (details there), measured by `LoadTimes:` and `Title:` lines in `DS2Fix.log`.
+The game's way in: press-any-key screen -> save list -> the picked save's world loads behind a loading screen
+(`Save.loadGame(slot)`, the title load: run 26 took 4.86 s, 282 frames at the 60 FPS loading cap with the main
+thread idle 79% and the disk idle) -> main menu with Death in his world -> Continue (0.08 s).
+
+- **Title loads without the frame cap** (`src/fixes/loadtimes.cpp`, `[Debug] TitleUncapped`, F2 Dev > Testing): the
+  title load, the early load below and Continue run with no frame cap for at most 15 s each, then the 60 FPS loading
+  cap is back (it guards against the high frame rate loading screen hang players reported). The game's own per-frame
+  load steps come as often as the main thread can run them. Each load line says how many of its frames ran uncapped.
+- **Early save load** (`[Debug] TitlePreload`, F2 Dev > Testing, used from the next start): while the press-any-key
+  screen (or the save list) is up, no player exists yet and the save manager lists a save in the active slot,
+  DS2Fix makes the save list's own request for that slot (`Save.loadGame`, native hooked as `title.loadGame`), so the
+  world loads while the player looks at the title. A key pressed meanwhile waits (at most 15 s) until it is done, so
+  the game's next steps don't load anything at the same time. When the save list then picks that slot, the game's
+  request is left out and its loading screen finds the world loaded; if that screen is still up 4 s after the load
+  was done, the request is made after all. Another slot, a new game, or a world that changed meanwhile (another
+  game state or player object, the map loader ran) get the game's own request as usual. The story recap is left out
+  for the early load (no loading screen to show it on). Only the first title of a session; back at the title from
+  the game, nothing changes.
+- **Start in your last save** (`[IntroVideos] SkipTitle`, off by default): DS2Fix takes the player's steps through
+  the movies' own ActionScript: the press-any-key screen's `_root.onExit` (what its button animation ends with), the
+  save list's row of the active save slot (`selectedIndex`, read back before going on) and `_root.activateSelectedGame`
+  (only for a plain save; empty, damaged, recovered or content-restricted rows leave the save list to the player),
+  and the main menu's first row when it is Continue (`_root.OnMenuListItemClick` with that row, once the menu is set
+  up). Shift or Esc held while the game starts (or pressed before Continue) stops it; a step with no next screen in
+  90 s stops it too. `SkipTitle:` lines in the log.
+- **Loader threads**: the "thread 0x140a175dc" Sleep that looked like loader polling is an idle heartbeat (no work,
+  nothing waits on it), so it is left alone; the load lines now give the loader threads' CPU time and the game's
+  waits by call site instead.
+## Deathgrip on creatures (findings, vanilla)
+
+The game's only Deathgrip marker outside aiming is the GhostHookPoint effect, spawned by the scripts of grab points
+(traversal nubs, flip walls, heartstones, Dead Lord / Archon / Construct boss weak points). Creatures get none. The
+Deathgrip gear keeps a target record (+0x490..+0x528: type +0x4A0, target-valid flag +0x520, objects at +0x4B0 / +0x4B8);
+the game's GhostHookConditional pulls only when both type and valid are set. The DS2Fix_griptest probe (griptest.cpp)
+logs that record, the interact prompt and the aim reticle state. On the Swarm's phantoms (swarm/swarm, body
+PhantomBody) the record is type 4 with valid always 0, also while aiming with Deathgrip (record type 0 then, reticle
+state flickering 1 / 3), and no pull happens. The Swarm is not among the creatures with a "grabbed by Deathgrip" state
+(MonsterGhostHookGrab in scripts.obsp: constructs, skeletons, makers, human ghosts, vengeful spirits, ...), so the
+game sees the phantom as a candidate but never validates it: vanilla behaviour; DS2Fix doesn't touch Deathgrip
+targeting.
+
+## How aim higher works
+
+The aim camera (TargetCameraState: Redemption, pickup guns, Deathgrip, Voidwalker) keeps its pitch within its
+TargetCameraStateDesc's MinTiltAngle (+0x50) .. MaxTiltAngle (+0x4C), in degrees from straight down (90 = level). The
+game's values: `base/targetcamerastate` (every aimed gear on foot; the guns, grabbable and no-weapon descs inherit it)
+55 .. 125, i.e. 35 degrees down and 35 up; `base/ruintargetcamerastate` (aiming on Despair) 75 .. 150 (15 down, 60
+up); the engine default is 45 .. 145. Three places clamp: the state's activation (0x1401C34E4), the mouse / stick look
+(0x1401C4E04) and the recoil kick in the update (0x1401C3EB4). DS2Fix hooks the update and raises MaxTiltAngle for the
+length of the call (put back right after), so look and recoil allow the higher limit. The update then builds the camera
+matrix as an orbit around the focus point (Death + focus height): T(side, up, distance) * Rx(pitch) * Rz(yaw) *
+T(focus). Above level the orbit takes the camera below the focus point, so after the update, while the view's pitch is
+above the orbit limit (the game's MaxTiltAngle, lower where the camera would come within 25 units of the height of
+Death's feet), DS2Fix moves the matrix's position back to the orbit at that limit and leaves the rows (the view) at
+the full pitch: the camera stays put and only the view turns. The game computes its aim ray (0x1401C5284: the reticle
+through this matrix, the next update; aim yaw / pitch at +0xB0 / +0xB4, copied to the player +0xA70 / +0xA74) from
+the same matrix, so shots go where the reticle points. Math in `src/aimpitchlogic.h` (unit tested). F2 Dev > Testing
+**Aim higher** (on, 80 degrees; 35 to 85) until it is confirmed in game.
 
 ## How Restart from checkpoint works
 
@@ -353,6 +417,21 @@ the heaps in its arena (pGlobalHeap's children, under its lock). It logs a `UIMe
 whenever arena use crosses a new 10% step of the game's block size (above 100% is where the game would have
 crashed), with the live, created (`_root.damageNumberID`) and skipped damage-number counts.
 
+
+## How the boss name works
+
+The game shows an enemy's name, level and health only on the lock-on reticle (HUD control `HudFocusTargetID`, movie
+`reticule_focus`, whose ActionScript hands its text fields to the game with `REGISTER`), while locked on. A boss (the
+script's `registerBoss`: bit 10 of the monster's +0xCE4, kept by the boss manager singleton at +0x70) gets its own
+reticle without text and the health bar (hudcanvas `_root.bosshealth`, bottom centre) without a name, so its name shows
+nowhere. With `[HUD] BossName` Top, DS2Fix adds a text field to the HUD movie (hudcanvas, a black copy under it as a
+shadow; its own TextFormat with the first font of `$MenuFontMedium`, `Ascender Serif`, ... whose "MMMMMMMM" lays out
+wider than "iiiiiiii": a font the movie lacks draws boxes) and, after every HUD update, shows the registered boss's
+name (its description's text key, looked up in the player's language) while the boss bar is visible: at the top
+centre, or right under the bar when the bar's bounds reach the top. The level is added while the boss reticle is on
+screen (locked on), also while the boss is within a few degrees of the camera's axis (`Looking`; the active camera's
+matrix from the World singleton), or never. Regular enemies are not touched. Decisions in `src/enemyinfologic.h` (unit
+tested), game side in `src/fixes/enemyinfo.cpp`.
 
 ## How the sound fix works
 

@@ -1491,6 +1491,32 @@ inline constexpr PatchSpec kAkEngineStartTimer{
     0x1D, 0xDA6B6D, 0};
 inline constexpr int kAkMainOutputChannelConfig = 0x3C, kAkPlatformRefills = 0x34;
 
+// Boss name (src/fixes/enemyinfo.cpp): inside Monster::registerBoss (0x14057D998, after its bts and the handle set-up)
+// `mov rcx, [rip+X]`, X = the boss manager singleton's global (0x141EEC368; null until made). registerBoss stores the
+// boss there at +0x70 (0x1401435C0, which also raises onRegisterBoss); getBoss (0x1401436B4) reads it, and the lock-on
+// picks the boss reticle when its target is that boss (0x14021B4B8). Not hooked (registerBoss itself is inline-hooked
+// by levelscaling; this pattern starts after the bytes such a hook rewrites).
+inline constexpr PatchSpec kBossManagerRef{
+    "enemyinfo.bossManagerRef",
+    "49 8D 43 08 49 89 43 10 49 89 4B 08 48 85 C9 74 04 F0 FF 41 08 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 2F 88 0D ?? ?? ?? "
+    "?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 89 05 ?? ?? ?? ?? 4C 8D 05 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 48 8B 0D "
+    "?? ?? ?? ?? 48 8D 54 24 40 E8 ?? ?? ?? ?? 48 83 C4 38 C3",
+    0x15, 0x57D9C4, 0};
+// The lock-on reticle (HUD control HudFocusTargetID, Hud+0x214; movie reticule_focus, whose onInit REGISTERs
+// mcCharInfo.txtName / txtLevel / mcHealthbar) is a UIFlashControl subclass; its constructor (0x14020A974) after the
+// base constructor: `lea rax, [rip+X]` (X = its vtable 0x141436680) at +5 from the pattern start. The HUD makes a
+// subclass of it (vtable 0x141436A90, factory 0x14020A630); both have the same update (slot 0x228, 0x14020A9D8),
+// which is how DS2Fix recognises the control. Fields: +0x1C8 the
+// locked-on target (referenced; set at focus begin 0x14020AADC, cleared at focus end 0x14020AD44), +0x1E0 / +0x1E8 /
+// +0x1F0 GFx::Value* of txtName / txtLevel / mcHealthbar. Focus begin fills the name from the target's description
+// (+0x1F8, a name handle) and the level as "%i." (getLevel, vtable 0x250), only for classes whose description has bit
+// 21 of +0x46C; the boss reticle (Hud+0x218, reticule_focusboss) registers nothing. Not hooked.
+inline constexpr PatchSpec kFocusTargetCtor{
+    "enemyinfo.focusTargetCtor",
+    "E8 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 48 89 03 48 8D 05 ?? ?? ?? ?? 48 89 43 10 33 C0 48 89 83 C8 01 00 00 88 83 "
+    "D4 01 00 00",
+    5, 0x20A982, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kGameTime, kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kVideoEndCheck, kVideoAfterWait,  kStoryboardLoad, kWorldGetFov,
@@ -1521,5 +1547,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr,
                                  kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor,
                                  kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId,
-                                 kAkInitSettingsCopy, kAkPlatformSettingsCopy, kAkEngineStartTimer};
+                                 kAkInitSettingsCopy, kAkPlatformSettingsCopy, kAkEngineStartTimer,
+                                 kBossManagerRef, kFocusTargetCtor};
 }  // namespace patches
