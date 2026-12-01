@@ -80,6 +80,7 @@ add_library(DS2Fix SHARED
     src/fixes/radialmenu.cpp
     src/fixes/menuscroll.cpp
     src/fixes/navbar.cpp
+    src/fixes/dialogexit.cpp
     src/fixes/itemhelp.cpp
     src/fixes/appearance.cpp
     src/fixes/appearancemenu.cpp
