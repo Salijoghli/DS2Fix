@@ -15,12 +15,49 @@
 // scale +0x130, in pixels), and the movie (stage 600x256 / 550x85 / 300x300, ShowAll) is drawn and clipped inside
 // it. Moving the clip inside the movie cut it off at the box edge, so these parts are moved and scaled by moving and
 // scaling the viewport itself (hook on MovieImpl::SetViewport). The other parts are clips of the full-screen
-// hudcanvas movie (1280x720 stage) and are still moved with _x/_y/_xscale/_yscale.
+// hudcanvas movie (1280x720 stage) and are still moved with _x/_y/_xscale/_yscale. Either way a part's Scale is
+// applied about its anchor: the point of its visible content nearest the screen edge / corner it sits at (Health:
+// top-left, gear icon: top-right; hudpresets::ScaleAnchor), so scaling keeps it in place, and the result is kept on
+// screen (hudpresets::Place). The content is measured live (Measure, MovieClip.getBounds).
+//
+// Gem / Boatman coin counter: a second HudSouls control (scripts.obsp "hudboatmancoins", AnchorRelOffset to
+// "hudsouls", currency mode boatman) the game puts right of the gilt counter, on the same baseline. It has its own
+// movie and viewport, so moving only the gilt counter broke the row (Compact: gilt in the corner, gems left behind).
+// It is not a part of its own: the Souls part is both counters (the union of their content, anchored at its
+// bottom-left), and both viewports get the same scale and shift (hudpresets::PlacePiece), so they stay one row.
+//
+// Health on the right ([HUDLayout] HealthSide = Right): a mirror image of the game's layout. Health, Potions and the
+// gear icon are placed where the mirror image of their place is (hudpresets::PlaceSide; their X counts toward the
+// screen centre), so Health sits at the top-right, the potions under it and the gear icon at the top-left. Only the
+// health movie's art is flipped (HudHealth _root._xscale negative, _x = stage width - _x: the bars grow from the right
+// edge toward the centre; it has no text). In the medallion (HealthControl_mc.specialMeter_MC, HudHealth sprite 176)
+// only the Reaper energy glyph is flipped back, so it reads as in the game: its spiked black frame (child at SWF depth
+// 5, sprite 53: HUDMisc atlas art) stays mirrored with the bars, because in the game its wide side covers the square
+// end of the bars' backing (flipping the whole medallion back left that end showing past it). The medallion is
+// flipped back about the glyph's centre (child at depth 7, sprite 55) and the frame flipped again about the same line.
+// Potions (docked under the bars, hudpresets::PlaceDocked) and the gear icon keep their art; the gun ammo pips and
+// overheat meter next to the gear icon are mirrored about the icon (left of it -> right of it).
+//
+// HUD corner Bottom left / Bottom right (the same setting, hudpresets::CornerDef): every part is placed from its
+// "corner place" instead of the game's: the health part at the bottom edge (art upright; flipped as above on the
+// right), the potion slots above the bars and the combo counter above them (DockToHealth), the gilt / gem row beside
+// the bars, the boss bar and the button prompts at the top edge, the gear icon at the top-left (mirrored as with Top
+// right, so the pips and the Splitter prompt follow as there). The minimap is not moved: HudMinimap's draw
+// (0x140289688) puts the marker pass at a canvas offset of its own (+0x1C8 / +0x1CC, MapOffset scaled), not at the
+// clip's place, so moving _root.hudminimap would leave the markers behind; with Bottom right the cluster sits at the
+// bottom edge left of it instead. The potion slots and the gilt row dock to the bars (HealthControl_mc.HealthBar_mc +
+// wrathBar_mc, measured: kBarsRect), not to the health part's box (its medallion glow runs past the screen edge).
+// The places need the health part (live) and the potion slots / minimap as last measured (SceneNow).
 //
 // Soul Splitter prompt (_root.splitterprompt, a hudcanvas clip): not user-movable. It is pinned under the top-right
 // gear icon (the ActiveGear control's box, as the SetViewport hook last drew it, moved or not), converted into
-// hudcanvas stage units, and scales with that box. [HUD] HideSplitterPrompt forces it invisible and off screen
-// every frame (dropping the SplitterPrompt_Show call alone did not hide it).
+// hudcanvas stage units, and scales with that box; with the icon at the top-left (HealthSide = Right) its text is the
+// mirror image (left-aligned under the icon), and it always stays a margin inside the screen. [HUD] HideSplitterPrompt
+// forces it invisible and off screen every frame (dropping the SplitterPrompt_Show call alone did not hide it).
+//
+// Combo counter (_root.hudcombo): follows the health group like the potion slots (ApplyCombo), so on the right it sits
+// under the bars instead of under the Splitter prompt. The boss health bar is kept clear of the gilt / gem row and the
+// button prompts by the presets (hudpresets::KeepClear).
 //
 // Gun ammo pips (_root.gunPipsContainer, "IIIIIIIIII" left of the icon) and the gun overheat meter
 // (_root.hudGunOverheat) are hudcanvas clips too, placed next to the gear icon but not part of its movie, so moving
@@ -76,6 +113,7 @@
 namespace fixes::hud {
 namespace {
 constexpr const wchar_t* kSection = L"HUD";
+constexpr int kSoulsIdOffset = 0x1D0;  // Hud: HudSoulsID (the gilt counter)
 
 struct Element {
     const wchar_t* key;  // ini key
@@ -297,7 +335,15 @@ struct LayoutElem {
     bool badMovieLogged = false;
     double stageW = 0, stageH = 0;  // own-SWF parts: the movie's stage (shown whole and centred in its viewport)
     Box defBox, drawnBox;           // own-SWF parts: viewport as the game gives it / as drawn (g_boxMutex)
-    bool active() const { return dx != 0 || dy != 0 || scale != 100; }
+    // The part's visible content where the game puts it, in its movie's stage units (own-SWF: its own stage, under
+    // g_boxMutex; hudcanvas clips: _root, game thread). Scale is applied about its anchor (hudpresets::ScaleAnchor).
+    hudpresets::Rect content;
+    bool haveContent = false;
+    bool mirror = false;  // placed as the mirror image of the game's place (Top right; the gear icon also in the
+                          // bottom corners: hudpresets::CornerMirrorX)
+    bool corner = false;  // HUD corner Bottom left / right: placed from its corner place (hudpresets::CornerDef)
+    bool docked = false;  // Potions while the health bars are moved: placed under them (PlacePotions)
+    bool active() const { return dx != 0 || dy != 0 || scale != 100 || mirror || docked || corner; }
 };
 // In hudpresets::kPartKeys order (the presets index both the same way).
 LayoutElem g_layout[] = {
@@ -310,11 +356,99 @@ LayoutElem g_layout[] = {
     {L"Souls", 5005, "_root"},
 };
 static_assert(std::size(g_layout) == hudpresets::kParts);
+constexpr int kHealthPart = 0;
+constexpr int kPotionsPart = 1;
+constexpr int kSoulsPart = 5;  // g_layout / kPartKeys index of Souls: gilt counter + gem counter
+constexpr int kSoulsControlId = 5005;
+
+// HealthSide = Right: the health movie's root is flipped (ApplyHealthFlip, game thread). SetViewportDetour and Measure
+// map its content flipped only while the flip is really on the movie.
+std::atomic<bool> g_healthFlipped{false};
+std::atomic<int> g_corner{hudpresets::kTopLeft};  // [HUDLayout] HealthSide ("HUD corner"), LoadSettings
+std::atomic<bool> g_keepMedallion{true};  // flip the medallion back (F2 Dev > Testing compares)
+
+// The gem / Boatman coin counter (see the top of the file): found each HUD update (FindBoatman), moved with Souls.
+struct {
+    std::atomic<void*> movie{nullptr};  // its GFx::MovieImpl (SetViewportDetour)
+    int id = 0;                         // its control id (game thread; 0 = not found)
+    uint64_t scanAt = 0;                // frame of the last search
+    Box defBox, drawnBox;               // viewport as the game gives it / as drawn (g_boxMutex)
+    hudpresets::Rect content;           // visible content in its stage (HudSouls 550x85), g_boxMutex
+    bool haveContent = false;
+} g_boatman;
 struct StageSize {
     int controlId;
     double w, h;
 };
 constexpr StageSize kStageSizes[] = {{5000, 600, 256}, {5017, 300, 300}, {5005, 550, 85}};  // own-SWF movies
+constexpr double kStageW = 1280.0, kStageH = 720.0;  // hudcanvas stage
+bool ClipBounds(void* root, const std::string& clip, hudpresets::Rect& out);  // MovieClip.getBounds(_root), below
+
+// A rect in a movie's stage, mirrored in it (the movie's root flipped: x -> stage width - x).
+hudpresets::Rect FlipInStage(const hudpresets::Rect& r, double sw) { return {sw - r.r, r.t, sw - r.l, r.b}; }
+
+// Stage rect -> pixels in a viewport that shows the stage whole and centred.
+hudpresets::Rect StageToBox(const hudpresets::Rect& r, const Box& b, double sw, double sh, double* scaleOut = nullptr) {
+    double s = std::min(b.width / sw, b.height / sh);
+    double ox = b.left + (b.width - sw * s) / 2, oy = b.top + (b.height - sh * s) / 2;
+    if (scaleOut) *scaleOut = s;
+    return {ox + r.l * s, oy + r.t * s, ox + r.r * s, oy + r.b * s};
+}
+
+void StageSizeOf(int controlId, double& sw, double& sh) {
+    sw = sh = 0;
+    for (auto& st : kStageSizes)
+        if (st.controlId == controlId) sw = st.w, sh = st.h;
+}
+
+hudpresets::CornerScene SceneNow(double w, double h);  // below
+
+// Part `e`'s content (pixels where the game puts it: `def`) with its [HUDLayout] values applied on a w x h screen:
+// scaled about its anchor, moved by X / Y (`unit` pixels each), kept on screen (hudpresets::Place); the mirror image
+// with HealthSide = Right (hudpresets::PlaceSide).
+hudpresets::Rect PlaceElem(const LayoutElem& e, const hudpresets::Rect& def, double unit, double w, double h) {
+    hudpresets::Part p;
+    p.valid = true;
+    p.def = def;
+    p.unit = unit;
+    hudpresets::ScaleAnchor(def, w, h, p.px, p.py);
+    if (e.corner) {  // a bottom corner: from its corner place (hudpresets::CornerDef)
+        int i = static_cast<int>(&e - g_layout);
+        hudpresets::CornerScene sc = SceneNow(w, h);
+        if (i == kHealthPart) sc.health = def, sc.haveHealth = true;
+        if (sc.haveHealth || (i != kSoulsPart && i != kPotionsPart))
+            return hudpresets::Place(hudpresets::CornerPart(sc, i, p), hudpresets::CornerValues(sc.corner, i, {e.dx, e.dy, e.scale}),
+                                     w, h);
+    }
+    return hudpresets::PlaceSide(p, {e.dx, e.dy, e.scale}, w, h, e.mirror);
+}
+
+// The potion slots' visible content in _root's coordinates: the slot row's backing (potionIconContainer's shape at
+// 0,0 - 102.65,51.6 in the container, hudcanvas sprite 537), through the container's and gearmenu's transforms. Not
+// MovieClip.getBounds of the clips: _root.gearmenu also holds the d-pad glyph, its backing and two more slots far
+// off to the side (1765x920 px at 1440p), which put the group's anchor and on-screen clamp in the wrong place.
+bool PotionContent(void* root, hudpresets::Rect& out) {
+    const std::string g = "_root.gearmenu", c = g + ".potionIconContainer";
+    double gx, gy, gsx = 100, gsy = 100, cx, cy, csx = 100, csy = 100;
+    if (!GetNumber(root, g + "._x", gx) || !GetNumber(root, g + "._y", gy) || !GetNumber(root, c + "._x", cx) ||
+        !GetNumber(root, c + "._y", cy))
+        return false;
+    GetNumber(root, g + "._xscale", gsx);
+    GetNumber(root, g + "._yscale", gsy);
+    GetNumber(root, c + "._xscale", csx);
+    GetNumber(root, c + "._yscale", csy);
+    constexpr double kW = 102.65, kH = 51.6;
+    double ax = gsx / 100, ay = gsy / 100;
+    double l = gx + ax * cx, t = gy + ay * cy;
+    double r = l + ax * csx / 100 * kW, b = t + ay * csy / 100 * kH;
+    out = {std::min(l, r), std::min(t, b), std::max(l, r), std::max(t, b)};
+    return out.w() > 0 && out.h() > 0;
+}
+
+// A hudcanvas part's content in _root's coordinates as drawn now.
+bool CanvasContent(void* root, const LayoutElem& e, hudpresets::Rect& out) {
+    return &e == &g_layout[kPotionsPart] ? PotionContent(root, out) : ClipBounds(root, e.path, out);
+}
 
 // ---- layout through the movie viewport (own-SWF parts) ----
 struct Viewport {  // Scaleform Render::Viewport, as the control draw fills it (0x140A0476F)
@@ -341,6 +475,71 @@ void StoreBox(Box& b, const Viewport& v) {
     b = {v.left, v.top, v.width, v.height, v.bufferWidth, v.bufferHeight, v.width > 0 && v.height > 0};
 }
 
+// The health part's content where the game puts it (pixels), on a w x h screen; false while its movie was not drawn
+// on that screen yet.
+bool HealthDef(double w, double h, hudpresets::Rect& out) {
+    const LayoutElem& e = g_layout[kHealthPart];
+    Box b;
+    hudpresets::Rect c;
+    bool have;
+    {
+        std::lock_guard lock(g_boxMutex);
+        b = e.defBox;
+        c = e.content;
+        have = e.haveContent;
+    }
+    if (!g_setViewport || !b.valid || b.bufferWidth != static_cast<int>(w) || b.bufferHeight != static_cast<int>(h))
+        return false;
+    double sw = 0, sh = 0;
+    StageSizeOf(e.controlId, sw, sh);
+    if (!have) c = {0, 0, sw, sh};
+    out = StageToBox(c, b, sw, sh);
+    return true;
+}
+
+// The potion slots (content `def`, pixels where the game puts it) docked under the health bars wherever those go:
+// the game's offset from the health part's final rect, scaled with its Scale, the mirror image with HealthSide =
+// Right (hudpresets::PlaceDockedSide); their own X / Y / Scale move and size them from there. Without a measured
+// health part: placed on their own (PlaceElem).
+// A clip that belongs to the health group (content `def`, pixels where the game puts it) docked to the health part
+// wherever it goes (hudpresets::PlaceDockedSide with its own layout `own`); false without a measured health part.
+// In a bottom corner both go to their corner places first (the potion slots above the bars, the combo counter
+// above them: hudpresets::CornerDef / CornerCombo). `combo`: the clip is the combo counter.
+bool DockToHealth(const hudpresets::Rect& def, double unit, const hudpresets::Layout& own, double w, double h,
+                  hudpresets::Rect& out, bool combo = false) {
+    hudpresets::Rect hd;
+    if (!HealthDef(w, h, hd)) return false;
+    const LayoutElem& he = g_layout[kHealthPart];
+    hudpresets::Part lead, f;
+    lead.valid = f.valid = true;
+    lead.def = hd;
+    lead.unit = h / 720.0;  // own-SWF parts: 1 unit = 1 pixel at 720p (SetViewportDetour)
+    hudpresets::ScaleAnchor(hd, w, h, lead.px, lead.py);
+    f.def = def;
+    f.unit = unit;
+    hudpresets::ScaleAnchor(def, w, h, f.px, f.py);
+    if (he.corner) {
+        hudpresets::CornerScene sc = SceneNow(w, h);
+        sc.haveHealth = true;
+        sc.health = hd;
+        hudpresets::Part vf = f;
+        vf.def = combo ? hudpresets::CornerCombo(sc, def) : hudpresets::CornerDef(sc, kPotionsPart, def);
+        hudpresets::ScaleAnchor(vf.def, w, h, vf.px, vf.py);
+        hudpresets::Layout ownV = combo ? own : hudpresets::CornerValues(sc.corner, kPotionsPart, own);
+        out = hudpresets::PlaceDocked(vf, ownV, hudpresets::CornerPart(sc, kHealthPart, lead),
+                                      hudpresets::CornerValues(sc.corner, kHealthPart, {he.dx, he.dy, he.scale}), w, h);
+        return true;
+    }
+    out = hudpresets::PlaceDockedSide(f, own, lead, {he.dx, he.dy, he.scale}, w, h, he.mirror);
+    return true;
+}
+
+hudpresets::Rect PlacePotions(const LayoutElem& e, const hudpresets::Rect& def, double unit, double w, double h) {
+    hudpresets::Rect r;
+    if (!DockToHealth(def, unit, {e.dx, e.dy, e.scale}, w, h, r)) return PlaceElem(e, def, unit, w, h);
+    return r;
+}
+
 std::string Narrow(const wchar_t* w) {
     std::string s;
     for (; *w; ++w) s += static_cast<char>(*w);
@@ -356,6 +555,66 @@ void LogViewport(const char* what, const Viewport& v) {
 void (*g_drawListeners[32])(void* root) = {};  // 9 in use on 2026-11-30 (8 dropped the 9th silently)
 void (*g_updateListeners[4])(void* hud, void* movie) = {};
 
+// The Souls part where the game puts it (pixels): the gilt counter's content `gilt` joined with the gem counter's, when
+// that was drawn on this screen (else the gilt counter alone).
+hudpresets::Rect SoulsGroup(const hudpresets::Rect& gilt, int bufferW, int bufferH) {
+    Box b;
+    hudpresets::Rect c;
+    bool have;
+    {
+        std::lock_guard lock(g_boxMutex);
+        b = g_boatman.defBox;
+        c = g_boatman.content;
+        have = g_boatman.haveContent;
+    }
+    if (!b.valid || b.bufferWidth != bufferW || b.bufferHeight != bufferH) return gilt;
+    double sw = 0, sh = 0;
+    StageSizeOf(kSoulsControlId, sw, sh);
+    if (!have) c = {0, 0, sw, sh};  // not measured yet: the whole stage
+    return hudpresets::Union(gilt, StageToBox(c, b, sw, sh));
+}
+
+// The viewport `vp` (the box the game gives a piece of a part whose content `d` goes to `n` at Scale `scale`), scaled
+// and shifted with it (hudpresets::PlacePiece).
+Viewport MovedViewport(const Viewport& vp, const hudpresets::Rect& d, const hudpresets::Rect& n, double scale) {
+    hudpresets::Rect box{double(vp.left), double(vp.top), double(vp.left) + vp.width, double(vp.top) + vp.height};
+    hudpresets::Rect m = hudpresets::PlacePiece(d, n, scale, box);
+    Viewport v = vp;
+    v.width = std::max(1, static_cast<int32_t>(std::lround(m.w())));
+    v.height = std::max(1, static_cast<int32_t>(std::lround(m.h())));
+    v.left = static_cast<int32_t>(std::lround(m.l));
+    v.top = static_cast<int32_t>(std::lround(m.t));
+    return v;
+}
+
+// The gem counter's viewport: moved and scaled with the Souls part (the gilt counter's box as the game last gave it).
+void BoatmanViewport(void* movie, const Viewport* vp) {
+    StoreBox(g_boatman.defBox, *vp);
+    LayoutElem& e = g_layout[kSoulsPart];
+    Box souls;
+    hudpresets::Rect c;
+    bool have;
+    {
+        std::lock_guard lock(g_boxMutex);
+        souls = e.defBox;
+        c = e.content;
+        have = e.haveContent;
+    }
+    if (!e.active() || !souls.valid || souls.bufferWidth != vp->bufferWidth || souls.bufferHeight != vp->bufferHeight) {
+        StoreBox(g_boatman.drawnBox, *vp);
+        g_viewportHook.call<void>(movie, vp);
+        return;
+    }
+    double sw = 0, sh = 0;
+    StageSizeOf(kSoulsControlId, sw, sh);
+    if (!have) c = {0, 0, sw, sh};
+    hudpresets::Rect d = SoulsGroup(StageToBox(c, souls, sw, sh), vp->bufferWidth, vp->bufferHeight);
+    hudpresets::Rect n = PlaceElem(e, d, vp->bufferHeight / 720.0, vp->bufferWidth, vp->bufferHeight);
+    Viewport v = MovedViewport(*vp, d, n, e.scale);
+    StoreBox(g_boatman.drawnBox, v);
+    g_viewportHook.call<void>(movie, &v);
+}
+
 void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
     if (movie)
         if (void* root = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(movie) + 0x18))
@@ -368,6 +627,10 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
                 g_loggedMainMovie = movie;
                 LogViewport("main HUD movie", *vp);
             }
+        }
+        if (movie == g_boatman.movie.load(std::memory_order_relaxed)) {
+            BoatmanViewport(movie, vp);
+            return;
         }
         for (auto& e : g_layout) {
             if (e.controlId == 0 || movie != e.movie.load(std::memory_order_relaxed)) continue;
@@ -383,15 +646,26 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
                 StoreBox(e.drawnBox, *vp);
                 break;
             }
-            // HUD units: 1 unit = 1 pixel at 720p. The box scales from its top-left corner, like _xscale on _root did.
-            Viewport v = *vp;
+            // HUD units: 1 unit = 1 pixel at 720p. The content is scaled about its anchor (the corner / edge nearest
+            // the screen edge it sits at) and kept on screen; the box moves with it (same scale, same shift). Souls:
+            // the content is both counters (SoulsGroup); the gem counter's box moves the same way (BoatmanViewport).
             double k = vp->bufferHeight / 720.0;
-            double s = e.scale / 100.0;
-            v.width = std::max(1, static_cast<int32_t>(std::lround(vp->width * s)));
-            v.height = std::max(1, static_cast<int32_t>(std::lround(vp->height * s)));
-            // Keep at least one pixel of the box on screen.
-            v.left = std::clamp(static_cast<int32_t>(std::lround(vp->left + e.dx * k)), 1 - v.width, vp->bufferWidth - 1);
-            v.top = std::clamp(static_cast<int32_t>(std::lround(vp->top + e.dy * k)), 1 - v.height, vp->bufferHeight - 1);
+            double sw = 0, sh = 0;
+            StageSizeOf(e.controlId, sw, sh);
+            hudpresets::Rect c{0, 0, sw, sh};  // not measured yet: the whole stage
+            {
+                std::lock_guard lock(g_boxMutex);
+                if (e.haveContent) c = e.content;
+            }
+            Box gameBox{vp->left, vp->top, vp->width, vp->height, vp->bufferWidth, vp->bufferHeight, true};
+            hudpresets::Rect d = StageToBox(c, gameBox, sw, sh);
+            if (&e == &g_layout[kSoulsPart]) d = SoulsGroup(d, vp->bufferWidth, vp->bufferHeight);
+            hudpresets::Rect n = PlaceElem(e, d, k, vp->bufferWidth, vp->bufferHeight);
+            // Flipped health art: the content sits mirrored in its stage, so the box is placed from that.
+            hudpresets::Rect from = d;
+            if (&e == &g_layout[kHealthPart] && g_healthFlipped.load(std::memory_order_relaxed))
+                from = StageToBox(FlipInStage(c, sw), gameBox, sw, sh);
+            Viewport v = MovedViewport(*vp, from, n, e.scale);
             if (gear) StoreBox(g_gearBox, v);
             StoreBox(e.drawnBox, v);
             g_viewportHook.call<void>(movie, &v);
@@ -405,6 +679,36 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
 void* CheckedMovie(void* movie) {
     if (!movie || !InImage(Vtbl(movie))) return nullptr;
     return reinterpret_cast<uintptr_t>(Vtbl(movie)[0x50 / 8]) == g_setViewport ? movie : nullptr;
+}
+
+// The gem counter's movie: the HudSouls control other than the gilt counter (same class: same update function, vtable
+// slot 0x228). The Hud object has no id field for it: the HUD window's ids (5000-5099) are searched, about every 2 s
+// until found, and the id is kept while it still holds such a control.
+constexpr int kBoatmanFirstId = 5000, kBoatmanLastId = 5099;
+void* FindBoatman(void* hud) {
+    auto findById = reinterpret_cast<FindById_t>(Vtbl(hud)[0x238 / 8]);
+    int giltId = *reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(hud) + kSoulsIdOffset);
+    auto gilt = reinterpret_cast<uint8_t*>(findById(hud, giltId));
+    if (!gilt || !InImage(Vtbl(gilt))) return nullptr;
+    void* update = Vtbl(gilt)[0x228 / 8];
+    auto souls = [&](int id) -> uint8_t* {
+        if (id == giltId || id == kSoulsControlId) return nullptr;  // the gilt counter (g_layout's Souls control)
+        auto c = reinterpret_cast<uint8_t*>(findById(hud, id));
+        return c && InImage(Vtbl(c)) && Vtbl(c)[0x228 / 8] == update ? c : nullptr;
+    };
+    uint8_t* c = g_boatman.id ? souls(g_boatman.id) : nullptr;
+    if (!c) {
+        g_boatman.id = 0;
+        uint64_t frame = framelimiter::Frame();
+        if (g_boatman.scanAt && frame - g_boatman.scanAt < 120) return nullptr;
+        g_boatman.scanAt = frame;
+        for (int id = kBoatmanFirstId; id <= kBoatmanLastId && !c; ++id)
+            if ((c = souls(id))) g_boatman.id = id;
+        if (!c) return nullptr;
+        logger::Info("HUD: gem counter found (control {}, gilt counter {}): moves and scales with Souls", g_boatman.id,
+                     giltId);
+    }
+    return CheckedMovie(*reinterpret_cast<void**>(c + 0x188));
 }
 
 // Each frame on the game thread: publish the movies whose viewport the SetViewport hook adjusts.
@@ -425,6 +729,7 @@ void UpdateLayoutMovies(void* hud) {
         }
         e.movie = movie;
     }
+    g_boatman.movie = FindBoatman(hud);
 }
 
 void ApplyLayout(void* hud) {
@@ -452,16 +757,151 @@ void ApplyLayout(void* hud) {
             if (!GetNumber(root, p + "._x", e.baseX) || !GetNumber(root, p + "._y", e.baseY)) continue;
             GetNumber(root, p + "._xscale", e.baseSX);
             GetNumber(root, p + "._yscale", e.baseSY);
+            e.haveContent = CanvasContent(root, e, e.content);  // not moved yet: where the game puts it
             e.cachedRoot = root;
             std::wstring k(e.key);
             logger::Info("HUD: {} original x {:.1f} y {:.1f} scale {:.1f}/{:.1f}", std::string(k.begin(), k.end()), e.baseX,
                          e.baseY, e.baseSX, e.baseSY);
         }
-        SetNumber(root, p + "._x", e.baseX + e.dx);
-        SetNumber(root, p + "._y", e.baseY + e.dy);
+        double s = e.scale / 100.0, x = e.baseX + e.dx, y = e.baseY + e.dy;  // not measured: about the clip's origin
+        Box main;
+        {
+            std::lock_guard lock(g_boxMutex);
+            main = g_mainBox;
+        }
+        if (e.haveContent && main.valid && main.bufferWidth > 0 && main.bufferHeight > 0) {
+            // Content scaled about its anchor and kept on screen, in pixels; the clip's origin moves with it.
+            double ms = 0;
+            hudpresets::Rect d = StageToBox(e.content, main, kStageW, kStageH, &ms);
+            hudpresets::Rect n = &e == &g_layout[kPotionsPart]
+                                     ? PlacePotions(e, d, ms, main.bufferWidth, main.bufferHeight)
+                                     : PlaceElem(e, d, ms, main.bufferWidth, main.bufferHeight);
+            hudpresets::Rect o = StageToBox({}, main, kStageW, kStageH);  // stage origin in pixels
+            x = (n.l - o.l) / ms + s * (e.baseX - e.content.l);
+            y = (n.t - o.t) / ms + s * (e.baseY - e.content.t);
+        }
+        SetNumber(root, p + "._x", x);
+        SetNumber(root, p + "._y", y);
         SetNumber(root, p + "._xscale", e.baseSX * e.scale / 100.0);
         SetNumber(root, p + "._yscale", e.baseSY * e.scale / 100.0);
     }
+}
+
+// ---- HealthSide = Right: the health movie's art flipped (see the top of the file) ----
+const std::string kMedallionPath = "_root.HealthControl_mc.specialMeter_MC";
+const std::string kMedFrameRef = "_root.ds2fixMedFrame";  // our reference to the medallion's frame (unnamed child)
+constexpr int kMedFrameDepth = 5, kMedGlyphDepth = 7;      // SWF depths in sprite 176 (AS depth = SWF depth - 16384)
+struct {
+    void* root = nullptr;  // health movie root the originals below belong to
+    double baseX = 0, baseSX = 100;            // _root
+    double medX = 0, medSX = 100;              // the medallion
+    double frameX = 0, frameSX = 100;          // its frame (kMedFrameRef)
+    double axisLocal = 0;                      // the glyph's centre line, in the medallion's coordinates
+    bool haveMedallion = false, haveFrame = false;
+    bool flipped = false, medFlipped = false;  // we flipped it last frame
+} g_flip;
+
+// MovieClip.getBounds(space) of `clip`.
+bool ClipBoundsIn(void* root, const std::string& clip, const std::string& space, hudpresets::Rect& out);
+
+// Points `var` at the child of `parent` placed at SWF depth `depth`.
+bool RefAtDepth(void* root, const std::string& parent, int depth, const std::string& var) {
+    gfx::Value d = gfx::Value::Number(depth - 16384), clip;
+    bool ok = gfx::InvokeResult(root, (parent + ".getInstanceAtDepth").c_str(), &d, 1, clip) && (clip.type & 0x8F) == 10 &&
+              gfx::SetValue(root, var.c_str(), clip);
+    gfx::ReleaseValue(clip);
+    double x = 0;
+    return ok && GetNumber(root, var + "._x", x);
+}
+
+// The medallion's originals (not flipped by us yet): its transform, its frame's, and the glyph's centre line.
+void ReadMedallion(void* root) {
+    g_flip.haveMedallion = GetNumber(root, kMedallionPath + "._x", g_flip.medX) &&
+                           GetNumber(root, kMedallionPath + "._xscale", g_flip.medSX) && g_flip.medSX > 0;
+    if (!g_flip.haveMedallion) return;
+    hudpresets::Rect b;
+    std::string glyph = "_root.ds2fixMedGlyph";
+    bool haveGlyph = RefAtDepth(root, kMedallionPath, kMedGlyphDepth, glyph) && ClipBoundsIn(root, glyph, kMedallionPath, b);
+    if (!haveGlyph && !ClipBoundsIn(root, kMedallionPath, kMedallionPath, b)) {
+        g_flip.haveMedallion = false;
+        return;
+    }
+    g_flip.axisLocal = (b.l + b.r) / 2;
+    g_flip.haveFrame = RefAtDepth(root, kMedallionPath, kMedFrameDepth, kMedFrameRef) &&
+                       GetNumber(root, kMedFrameRef + "._x", g_flip.frameX) &&
+                       GetNumber(root, kMedFrameRef + "._xscale", g_flip.frameSX) && g_flip.frameSX > 0;
+    logger::Info("HUD: health medallion: glyph {} (centre line x {:.1f}), frame {}", haveGlyph ? "found" : "NOT found (whole medallion)",
+                 g_flip.axisLocal, g_flip.haveFrame ? "found (stays mirrored with the bars)" : "NOT found (flipped back too)");
+}
+
+void ApplyHealthFlip(void* hud) {
+    LayoutElem& e = g_layout[kHealthPart];
+    void* root = RootForId(hud, e.controlId);
+    if (!root || !g_setViewport) {  // no viewport hook: the health part is not mirrored at all (moved in its box)
+        g_flip.root = nullptr;
+        g_healthFlipped = false;
+        return;
+    }
+    if (root != g_flip.root) {  // new movie instance: read the original transforms
+        g_flip = {};
+        if (!GetNumber(root, "_root._x", g_flip.baseX) || !GetNumber(root, "_root._xscale", g_flip.baseSX)) {
+            g_healthFlipped = false;
+            return;
+        }
+        if (g_flip.baseSX < 0) {  // still flipped by us (the root was briefly not found): take the original back
+            double sw0 = 0, sh0 = 0;
+            StageSizeOf(e.controlId, sw0, sh0);
+            g_flip.baseSX = -g_flip.baseSX;
+            g_flip.baseX = sw0 - g_flip.baseX;
+        }
+        ReadMedallion(root);
+        g_flip.root = root;
+    }
+    double sw = 0, sh = 0;
+    StageSizeOf(e.controlId, sw, sh);
+    bool want = e.mirror;
+    if (want) {
+        SetNumber(root, "_root._xscale", -g_flip.baseSX);
+        SetNumber(root, "_root._x", sw - g_flip.baseX);
+        if (!g_flip.flipped) logger::Info("HUD: health bars on the right: art flipped (stage {:.0f})", sw);
+        g_flip.flipped = true;
+    } else if (g_flip.flipped) {
+        SetNumber(root, "_root._xscale", g_flip.baseSX);
+        SetNumber(root, "_root._x", g_flip.baseX);
+        g_flip.flipped = false;
+    }
+    g_healthFlipped = g_flip.flipped;
+    // The glyph flipped back: the medallion about the glyph's centre line (axis, in its parent), the frame again about
+    // the same line (in the medallion), so the frame ends up as the bars: mirrored.
+    bool med = want && g_flip.haveMedallion && g_keepMedallion.load(std::memory_order_relaxed);
+    double axis = g_flip.medX + g_flip.medSX / 100 * g_flip.axisLocal;
+    double fx = 0;
+    bool frame = g_flip.haveFrame && GetNumber(root, kMedFrameRef + "._x", fx);
+    if (med) {
+        SetNumber(root, kMedallionPath + "._xscale", -g_flip.medSX);
+        SetNumber(root, kMedallionPath + "._x", 2 * axis - g_flip.medX);
+        if (frame) {
+            SetNumber(root, kMedFrameRef + "._xscale", -g_flip.frameSX);
+            SetNumber(root, kMedFrameRef + "._x", 2 * g_flip.axisLocal - g_flip.frameX);
+        }
+        g_flip.medFlipped = true;
+    } else if (g_flip.medFlipped) {
+        SetNumber(root, kMedallionPath + "._xscale", g_flip.medSX);
+        SetNumber(root, kMedallionPath + "._x", g_flip.medX);
+        if (frame) {
+            SetNumber(root, kMedFrameRef + "._xscale", g_flip.frameSX);
+            SetNumber(root, kMedFrameRef + "._x", g_flip.frameX);
+        }
+        g_flip.medFlipped = false;
+    }
+}
+
+// Pixels -> hudcanvas stage units, for a rect.
+hudpresets::Rect PxToStage(const Box& main, const hudpresets::Rect& r) {
+    double s = std::min(main.width / kStageW, main.height / kStageH);
+    double ox = main.left + (main.width - kStageW * s) / 2;
+    double oy = main.top + (main.height - kStageH * s) / 2;
+    return {(r.l - ox) / s, (r.t - oy) / s, (r.r - ox) / s, (r.b - oy) / s};
 }
 
 // ---- Soul Splitter "Switch Forms (Hold)" prompt: pinned under the gear icon, or hidden ----
@@ -473,8 +913,10 @@ constexpr double kAnchorX = (994.0 - 941.5) / 300.0;
 constexpr double kAnchorY = (169.7 - 10.5) / 300.0;
 constexpr double kPromptScale = 0.94;
 constexpr double kGearBoxUnits = 300.0;
-constexpr double kStageW = 1280.0, kStageH = 720.0;  // hudcanvas stage
+constexpr double kPromptMargin = 16.0;  // stage units the text keeps from the screen's left / right edge
+constexpr double kPromptGap = 2.0;      // stage units: extra room once the text is moved off the gear icon
 const std::string kPromptPath = "_root.splitterprompt";
+constexpr int kGearPart = 2;
 
 struct {
     void* root = nullptr;  // hudcanvas root the originals below belong to
@@ -484,6 +926,30 @@ struct {
     bool noBoxLogged = false;
     double loggedX = -1e9, loggedY = -1e9;
 } g_prompt;
+
+// The prompt's text in its own units (x: where the text is, y: the field's height). The text field (SwitchForms in
+// internal_mc, hudcanvas sprite 438) is far wider than its text and right-aligned, so the clip's bounds start
+// hundreds of units left of the "E"; the text is its right end, TextField.textWidth wide (+ 2 units gutter each side).
+// Without textWidth: the whole field.
+bool PromptTextLocal(void* root, hudpresets::Rect& out) {
+    hudpresets::Rect lb;
+    if (!ClipBoundsIn(root, kPromptPath, kPromptPath, lb)) return false;
+    double tw = 0;
+    out = lb;
+    if (GetNumber(root, kPromptPath + ".internal_mc.SwitchForms.textWidth", tw) && tw > 0 && tw + 4 < lb.w())
+        out.l = lb.r - tw - 4;
+    return true;
+}
+
+// The prompt's text on screen in _root's units (as drawn now): its local text rect through the clip's bounds.
+bool PromptText(void* root, hudpresets::Rect& out) {
+    hudpresets::Rect lb, b, t;
+    if (!ClipBoundsIn(root, kPromptPath, kPromptPath, lb) || !ClipBounds(root, kPromptPath, b) || !PromptTextLocal(root, t))
+        return false;
+    double kx = b.w() / lb.w(), ky = b.h() / lb.h();
+    out = {b.l + (t.l - lb.l) * kx, b.t + (t.t - lb.t) * ky, b.l + (t.r - lb.l) * kx, b.t + (t.b - lb.t) * ky};
+    return true;
+}
 
 void RestorePrompt(void* root) {
     SetNumber(root, kPromptPath + "._x", g_prompt.baseX);
@@ -523,11 +989,16 @@ void ApplySplitterPrompt(void* hud) {
         SetBool(root, kPromptPath + "._visible", g_prompt.baseVisible != 0);
         g_prompt.forcedHidden = false;
     }
-    Box main, gear;
+    Box main, gear, gearDef;
+    hudpresets::Rect icon;
+    bool haveIcon;
     {
         std::lock_guard lock(g_boxMutex);
         main = g_mainBox;
         gear = g_gearBox;
+        gearDef = g_gearDefaultBox;
+        icon = g_layout[kGearPart].content;
+        haveIcon = g_layout[kGearPart].haveContent;
     }
     if (!main.valid || !gear.valid) {  // gear icon not drawn yet (or no viewport hook): leave it where the game has it
         if (g_prompt.pinned) RestorePrompt(root);
@@ -541,11 +1012,50 @@ void ApplySplitterPrompt(void* hud) {
     double s = std::min(main.width / kStageW, main.height / kStageH);
     double ox = main.left + (main.width - kStageW * s) / 2;
     double oy = main.top + (main.height - kStageH * s) / 2;
-    double gx = (gear.left - ox) / s, gy = (gear.top - oy) / s;
-    double gw = gear.width / s, gh = gear.height / s;
-    double x = gx + kAnchorX * gw;
-    double y = gy + kAnchorY * gh;
-    double k = kPromptScale * gh / kGearBoxUnits;
+    // HealthSide = Right (gear icon at the top-left): placed under the box mirrored back to the game's side, then its
+    // text mirrored (hudpresets::MirrorTextOrigin): left-aligned under the icon, as far from the left edge as the
+    // game's is from the right edge. Either way the text stays kPromptMargin inside the screen.
+    // The box mirrored back is the box whose content is the mirror image of the drawn content (the icon's art is not
+    // flipped and need not be centred in its box, so this is not the mirror image of the box itself).
+    bool mirror = g_layout[kGearPart].mirror;
+    double isw = 0, ish = 0;
+    StageSizeOf(g_layout[kGearPart].controlId, isw, ish);
+    if (!haveIcon) icon = {0, 0, isw, ish};
+    hudpresets::Rect iconPx = StageToBox(icon, gear, isw, ish);
+    double boxLeft = mirror ? main.bufferWidth - iconPx.r - iconPx.l + gear.left : gear.left;
+    double sl = (0 - ox) / s, sr = (main.bufferWidth - ox) / s;  // the screen's left / right edge in stage units
+    hudpresets::Rect t;
+    bool haveText = PromptTextLocal(root, t);
+    // Origin, scale and text rect (stage units) of the prompt under a gear box at `left`,`top` (pixels), `bh` high.
+    auto place = [&](double left, double top, double bw, double bh, bool mirrored, double& px, double& py, double& pk,
+                     hudpresets::Rect& text) {
+        double gx = (left - ox) / s, gy = (top - oy) / s, gw = bw / s, gh = bh / s;
+        px = gx + kAnchorX * gw;
+        py = gy + kAnchorY * gh;
+        pk = kPromptScale * gh / kGearBoxUnits;
+        if (!haveText) return;
+        double f = g_prompt.baseSX * pk / 100.0, fy = g_prompt.baseSY * pk / 100.0;
+        if (mirrored) px = hudpresets::MirrorTextOrigin(px, t.l, t.r, f, sl + sr);
+        px += hudpresets::MarginShift(px + f * t.l, px + f * t.r, sl, sr, kPromptMargin);
+        text = {px + f * t.l, py + fy * t.t, px + f * t.r, py + fy * t.b};
+    };
+    double x, y, k;
+    hudpresets::Rect text;
+    place(boxLeft, gear.top, gear.width, gear.height, mirror, x, y, k, text);
+    double gx = (boxLeft - ox) / s, gy = (gear.top - oy) / s, gw = gear.width / s, gh = gear.height / s;
+    // Never over the icon more than in the game's layout (the prompt under the box as the game draws it; grown with a
+    // larger box, never shrunk): the text moved sideways off the icon, plus a small gap (Compact with the icon at the
+    // top-left had it 334 px across the icon's frame against the game's ~305).
+    if (haveText && gearDef.valid && gearDef.height > 0 && gearDef.bufferWidth == gear.bufferWidth) {
+        double rx, ry, rk;
+        hudpresets::Rect refText;
+        place(gearDef.left, gearDef.top, gearDef.width, gearDef.height, false, rx, ry, rk, refText);
+        hudpresets::Rect iconNow = PxToStage(main, iconPx), iconRef = PxToStage(main, StageToBox(icon, gearDef, isw, ish));
+        int dir = mirror ? 1 : -1;  // away from the icon: the text runs from under it toward the screen centre
+        double grow = std::max(1.0, double(gear.height) / gearDef.height);  // the game's overlap, grown with the box
+        double dx = hudpresets::ClearAside(text, iconNow, refText, iconRef, grow, kPromptGap, dir);
+        x += dir * dx;
+    }
     SetNumber(root, kPromptPath + "._x", x);
     SetNumber(root, kPromptPath + "._y", y);
     SetNumber(root, kPromptPath + "._xscale", g_prompt.baseSX * k);
@@ -597,11 +1107,25 @@ void RestoreFollower(void* root, Follower& f) {
 void ApplyGearFollowers(void* hud) {
     void* root = MainHudRoot(hud);
     Box main, gear, def;
+    hudpresets::Rect icon;
+    bool haveIcon;
     {
         std::lock_guard lock(g_boxMutex);
         main = g_mainBox;
         gear = g_gearBox;
         def = g_gearDefaultBox;
+        icon = g_layout[kGearPart].content;
+        haveIcon = g_layout[kGearPart].haveContent;
+    }
+    // HealthSide = Right: the gear icon is at the top-left, the pips and the meter go to its other side.
+    bool mirror = g_layout[kGearPart].mirror;
+    hudpresets::Rect iconDef, iconNow;  // the icon's content in hudcanvas stage units: game's place / drawn
+    if (mirror && main.valid && gear.valid && def.valid) {
+        double sw = 0, sh = 0;
+        StageSizeOf(g_layout[kGearPart].controlId, sw, sh);
+        if (!haveIcon) icon = {0, 0, sw, sh};
+        iconDef = PxToStage(main, StageToBox(icon, def, sw, sh));
+        iconNow = PxToStage(main, StageToBox(icon, gear, sw, sh));
     }
     // Box not moved or scaled (or not drawn yet): the game's own place.
     bool follow = main.valid && gear.valid && def.valid &&
@@ -632,6 +1156,15 @@ void ApplyGearFollowers(void* hud) {
         double k = g.h / d.h;
         double x = g.x + (f.baseX - d.x) * k;
         double y = g.y + (f.baseY - d.y) * k;
+        hudpresets::Rect b;
+        double curX = 0, curSX = 0;
+        if (mirror && ClipBounds(root, p, b) && GetNumber(root, p + "._x", curX) && GetNumber(root, p + "._xscale", curSX) &&
+            curSX != 0 && f.baseSX != 0) {
+            // Its content relative to its origin at the original size, then mirrored about the icon.
+            double r = curSX / f.baseSX;
+            double lo = (b.l - curX) / r, hi = (b.r - curX) / r;
+            x = iconNow.r - k * (f.baseX + hi - iconDef.l) - k * lo;
+        }
         SetNumber(root, p + "._x", x);
         SetNumber(root, p + "._y", y);
         SetNumber(root, p + "._xscale", f.baseSX * k);
@@ -648,15 +1181,101 @@ void ApplyGearFollowers(void* hud) {
     }
 }
 
+// ---- Combo counter ("x12", _root.hudcombo, hudcanvas): follows the health group ----
+// The game puts it under the health bars and potions (top-left). It is not a part of its own: it is docked to the
+// health part like the potion slots (DockToHealth: the game's offset, scaled with the bars, the mirror image with
+// HealthSide = Right), so with the bars at the top-right it sits under them on the right, away from the gear icon and
+// the Soul Splitter prompt now at the top-left, and it grows with Large instead of running into the potion slots.
+// Its content: the glyphs (attached by _UpdateComboDisplay into all.combo_mc.combo_sub, "x" then the digits from the
+// left) in combo_sub's own units, at the rest offset of all / combo_mc in hudcombo (hudcanvas sprites 508 / 507:
+// all at -38.05,8, combo_mc at -49.5,-48.65; the "t" / fade frames only wobble them a few units about that). On the
+// right the content is mirrored, so more digits grow toward the screen centre. Without glyphs (never shown yet) or a
+// measured health part: the game's place.
+const std::string kComboPath = "_root.hudcombo";
+const std::string kComboGlyphs = "_root.hudcombo.all.combo_mc.combo_sub";
+constexpr double kComboRestX = -38.05 - 49.5, kComboRestY = 8.0 - 48.65;
+struct {
+    void* root = nullptr;  // hudcanvas root the originals below belong to
+    double baseX = 0, baseY = 0, baseSX = 100, baseSY = 100;
+    bool pinned = false;
+    double loggedK = 0;  // last scale / side logged (its x changes with every count on the right: not logged)
+    bool loggedMirror = false;
+} g_combo;
+
+void RestoreCombo(void* root) {
+    SetNumber(root, kComboPath + "._x", g_combo.baseX);
+    SetNumber(root, kComboPath + "._y", g_combo.baseY);
+    SetNumber(root, kComboPath + "._xscale", g_combo.baseSX);
+    SetNumber(root, kComboPath + "._yscale", g_combo.baseSY);
+    g_combo.pinned = false;
+}
+
+void ApplyCombo(void* hud) {
+    void* root = MainHudRoot(hud);
+    if (!root) {
+        g_combo.root = nullptr;
+        return;
+    }
+    if (root != g_combo.root) {  // new movie instance (level load): read the clip's original transform
+        if (!GetNumber(root, kComboPath + "._x", g_combo.baseX) || !GetNumber(root, kComboPath + "._y", g_combo.baseY)) return;
+        GetNumber(root, kComboPath + "._xscale", g_combo.baseSX);
+        GetNumber(root, kComboPath + "._yscale", g_combo.baseSY);
+        g_combo.root = root;
+        g_combo.pinned = false;
+        g_combo.loggedK = 0;
+    }
+    const LayoutElem& he = g_layout[kHealthPart];
+    Box main;
+    {
+        std::lock_guard lock(g_boxMutex);
+        main = g_mainBox;
+    }
+    hudpresets::Rect g;
+    if (!he.active() || !main.valid || main.bufferWidth <= 0 || main.bufferHeight <= 0 ||
+        !ClipBoundsIn(root, kComboGlyphs, kComboGlyphs, g)) {
+        if (g_combo.pinned) RestoreCombo(root);
+        g_combo.loggedK = 0;
+        return;
+    }
+    // The content where the game puts it (stage units), then in pixels, docked to the health part.
+    double ax = g_combo.baseSX / 100.0, ay = g_combo.baseSY / 100.0;
+    hudpresets::Rect d{g_combo.baseX + ax * (g.l + kComboRestX), g_combo.baseY + ay * (g.t + kComboRestY),
+                       g_combo.baseX + ax * (g.r + kComboRestX), g_combo.baseY + ay * (g.b + kComboRestY)};
+    double ms = 0;
+    hudpresets::Rect dp = StageToBox(d, main, kStageW, kStageH, &ms), n;
+    if (ms <= 0 || !DockToHealth(dp, ms, {0, 0, he.scale}, main.bufferWidth, main.bufferHeight, n, true)) {
+        if (g_combo.pinned) RestoreCombo(root);
+        return;
+    }
+    hudpresets::Rect o = StageToBox({}, main, kStageW, kStageH);  // stage origin in pixels
+    double k = he.scale / 100.0;
+    double x = (n.l - o.l) / ms + k * (g_combo.baseX - d.l);
+    double y = (n.t - o.t) / ms + k * (g_combo.baseY - d.t);
+    SetNumber(root, kComboPath + "._x", x);
+    SetNumber(root, kComboPath + "._y", y);
+    SetNumber(root, kComboPath + "._xscale", g_combo.baseSX * k);
+    SetNumber(root, kComboPath + "._yscale", g_combo.baseSY * k);
+    g_combo.pinned = true;
+    if (std::abs(k - g_combo.loggedK) > 0.005 || he.mirror != g_combo.loggedMirror) {
+        g_combo.loggedK = k;
+        g_combo.loggedMirror = he.mirror;
+        logger::Info("HUD: combo counter follows the health bars{}: x {:.1f} y {:.1f} (original {:.1f},{:.1f}) scale {:.1f}%",
+                     he.corner ? " (above the potion slots, bottom corner)" : he.mirror ? " (mirrored, top right)" : "", x,
+                     y, g_combo.baseX, g_combo.baseY, k * 100.0);
+    }
+}
+
 // ---- measuring the parts for the layout presets (hudpresetlogic.h) and the hudtest probe ----
 // About once a second on the game thread (and when asked): each movable part's visible content (MovieClip.getBounds)
 // in screen pixels, as drawn now and where the game itself puts it, plus the pips and the Splitter prompt.
 //   Own-SWF parts: content bounds in the movie's stage (cut to the stage: the movie is clipped to its viewport),
-//   mapped through the viewport the game gives (default) and the one we draw (now). Scale origin = the game's
-//   viewport top-left, 1 HUD unit = screen height / 720 pixels (SetViewportDetour).
+//   mapped through the viewport the game gives (default) and the one we draw (now). 1 HUD unit = screen height / 720
+//   pixels (SetViewportDetour).
 //   hudcanvas clips: bounds in _root (stage units, our _x/_y/_xscale applied), mapped through the hudcanvas viewport
 //   (stage shown whole and centred). The game's place is the same bounds without our move: origin + (bounds - moved
-//   origin) / scale. Scale origin = the clip's own origin, 1 HUD unit = 1 stage unit.
+//   origin) / scale. 1 HUD unit = 1 stage unit.
+// Every part is scaled about its anchor (hudpresets::ScaleAnchor of where the game puts its content); the measured
+// content (stage units) is kept in LayoutElem::content for SetViewportDetour / ApplyLayout.
 struct Snapshot {
     bool valid = false;
     int w = 0, h = 0;
@@ -669,6 +1288,27 @@ std::atomic<bool> g_measureNow{false};
 uint64_t g_lastMeasure = 0;
 int g_presetLevel = hudpresets::kOriginal;    // [HUDLayout] Preset line (LoadSettings)
 std::atomic<int> g_presetW{0}, g_presetH{0};  // screen the preset was last worked out for
+std::atomic<int> g_presetCorner{-1};          // and the HUD corner
+
+// What the bottom corners' places depend on (hudpresets::CornerScene), on a w x h screen: the health part where the game
+// puts it (live), the potion slots and the minimap as last measured. Any thread.
+hudpresets::CornerScene SceneNow(double w, double h) {
+    hudpresets::CornerScene s;
+    s.corner = g_corner.load(std::memory_order_relaxed);
+    s.w = w;
+    s.h = h;
+    s.haveHealth = HealthDef(w, h, s.health);
+    std::lock_guard lock(g_snapMutex);
+    if (g_snap.valid && g_snap.w == static_cast<int>(w) && g_snap.h == static_cast<int>(h)) {
+        const MeasuredRect& p = g_snap.rects[kPotionsPart];
+        if (p.valid && p.dr > p.dl && p.db > p.dt) s.havePotions = true, s.potions = {p.dl, p.dt, p.dr, p.db};
+        const MeasuredRect& m = g_snap.rects[kMinimapRect];
+        if (m.valid && m.dr > m.dl && m.db > m.dt) s.haveMinimap = true, s.minimap = {m.dl, m.dt, m.dr, m.db};
+        const MeasuredRect& b = g_snap.rects[kBarsRect];
+        if (b.valid && b.dr > b.dl && b.db > b.dt) s.haveBars = true, s.bars = {b.dl, b.dt, b.dr, b.db};
+    }
+    return s;
+}
 constexpr const char* kPartNames[hudpresets::kParts] = {"Health", "Potions", "Gear", "BossHealth", "ButtonPrompts", "Souls"};
 
 template <class Fn>
@@ -683,9 +1323,11 @@ bool ObjMember(const gfx::Value& obj, const char* name, gfx::Value& out) {
 }
 
 // MovieClip.getBounds(_root) of `clip`, in _root's coordinates.
-bool ClipBounds(void* root, const std::string& clip, hudpresets::Rect& out) {
+bool ClipBounds(void* root, const std::string& clip, hudpresets::Rect& out) { return ClipBoundsIn(root, clip, "_root", out); }
+
+bool ClipBoundsIn(void* root, const std::string& clip, const std::string& spacePath, hudpresets::Rect& out) {
     gfx::Value space, b;
-    if (!gfx::GetValue(root, "_root", space)) return false;
+    if (!gfx::GetValue(root, spacePath.c_str(), space)) return false;
     bool ok = gfx::InvokeResult(root, (clip + ".getBounds").c_str(), &space, 1, b) && (b.type & 0x8F) >= 8 && b.objif;
     gfx::ReleaseValue(space);
     double v[4] = {};
@@ -705,12 +1347,38 @@ bool ClipVisible(void* root, const std::string& clip) {
     return !gfx::GetNumber(root, (clip + "._visible").c_str(), v) || v != 0;
 }
 
-// Stage rect -> pixels in a viewport that shows the stage whole and centred.
-hudpresets::Rect StageToBox(const hudpresets::Rect& r, const Box& b, double sw, double sh, double* scaleOut = nullptr) {
-    double s = std::min(b.width / sw, b.height / sh);
-    double ox = b.left + (b.width - sw * s) / 2, oy = b.top + (b.height - sh * s) / 2;
-    if (scaleOut) *scaleOut = s;
-    return {ox + r.l * s, oy + r.t * s, ox + r.r * s, oy + r.b * s};
+// The gem counter's content on screen, as drawn and where the game puts it, on the screen of `souls` (the gilt
+// counter's box). Also keeps its content (stage units) for SoulsGroup.
+bool MeasureBoatman(void* hud, const Box& souls, MeasuredRect& m) {
+    m.name = "Gem counter";
+    if (!g_boatman.id) return false;
+    Box def, drawn;
+    {
+        std::lock_guard lock(g_boxMutex);
+        def = g_boatman.defBox;
+        drawn = g_boatman.drawnBox;
+    }
+    if (!def.valid || !drawn.valid || def.bufferWidth != souls.bufferWidth || def.bufferHeight != souls.bufferHeight)
+        return false;
+    void* root = RootForId(hud, g_boatman.id);
+    if (!root) return false;
+    double sw = 0, sh = 0;
+    StageSizeOf(kSoulsControlId, sw, sh);
+    hudpresets::Rect c;
+    if (!ClipBounds(root, "_root", c)) return false;
+    c = {std::max(c.l, 0.0), std::max(c.t, 0.0), std::min(c.r, sw), std::min(c.b, sh)};
+    if (c.w() <= 0 || c.h() <= 0) return false;
+    {
+        std::lock_guard lock(g_boxMutex);
+        g_boatman.content = c;
+        g_boatman.haveContent = true;
+    }
+    hudpresets::Rect d = StageToBox(c, def, sw, sh), n = StageToBox(c, drawn, sw, sh);
+    m.valid = true;
+    m.visible = ClipVisible(root, "_root");
+    m.l = n.l, m.t = n.t, m.r = n.r, m.b = n.b;
+    m.dl = d.l, m.dt = d.t, m.dr = d.r, m.db = d.b;
+    return true;
 }
 
 void Measure(void* hud) {
@@ -731,6 +1399,7 @@ void Measure(void* hud) {
         LayoutElem& e = g_layout[i];
         MeasuredRect& m = snap.rects[i];
         m.name = kPartNames[i];
+        m.mirrored = e.mirror;
         m.x = e.dx;
         m.y = e.dy;
         m.scale = e.scale;
@@ -745,25 +1414,74 @@ void Measure(void* hud) {
             void* root = RootForId(hud, e.controlId);
             if (!root || !def.valid || !drawn.valid) continue;
             double sw = 0, sh = 0;
-            for (auto& st : kStageSizes)
-                if (st.controlId == e.controlId) sw = st.w, sh = st.h;
+            StageSizeOf(e.controlId, sw, sh);
             hudpresets::Rect c;
-            if (!ClipBounds(root, "_root", c)) c = {0, 0, sw, sh};
+            bool bounds = ClipBounds(root, "_root", c);
+            if (!bounds) c = {0, 0, sw, sh};
             c = {std::max(c.l, 0.0), std::max(c.t, 0.0), std::min(c.r, sw), std::min(c.b, sh)};
-            if (c.w() <= 0 || c.h() <= 0) c = {0, 0, sw, sh};
+            if (c.w() <= 0 || c.h() <= 0) c = {0, 0, sw, sh}, bounds = false;
+            if (bounds) {  // the anchor SetViewportDetour scales the box about
+                std::lock_guard lock(g_boxMutex);
+                e.content = c;
+                e.haveContent = true;
+            }
             hudpresets::Rect d = StageToBox(c, def, sw, sh), n = StageToBox(c, drawn, sw, sh);
+            if (i == kHealthPart && g_healthFlipped.load(std::memory_order_relaxed))
+                n = StageToBox(FlipInStage(c, sw), drawn, sw, sh);
             m.valid = true;
             m.visible = ClipVisible(root, "_root");
+            if (i == kSoulsPart) {  // the part is both counters; each one on its own for the hudtest row check
+                MeasuredRect& g = snap.rects[kGiltRect];
+                g.name = "Gilt counter";
+                g.valid = true;
+                g.visible = m.visible;
+                g.l = n.l, g.t = n.t, g.r = n.r, g.b = n.b;
+                g.dl = d.l, g.dt = d.t, g.dr = d.r, g.db = d.b;
+                MeasuredRect& b = snap.rects[kBoatmanRect];
+                if (MeasureBoatman(hud, def, b)) {
+                    d = hudpresets::Union(d, {b.dl, b.dt, b.dr, b.db});
+                    n = hudpresets::Union(n, {b.l, b.t, b.r, b.b});
+                    m.visible = m.visible || b.visible;
+                }
+            }
+            if (i == kHealthPart) {  // the medallion as drawn (its bounds in the health stage, flipped with it)
+                MeasuredRect& md = snap.rects[kMedallionRect];
+                hudpresets::Rect mc;
+                if (ClipBoundsIn(root, kMedallionPath, "_root", mc)) {
+                    if (g_healthFlipped.load(std::memory_order_relaxed)) mc = FlipInStage(mc, sw);
+                    hudpresets::Rect mn = StageToBox(mc, drawn, sw, sh);
+                    md.name = "Medallion";
+                    md.valid = true;
+                    md.visible = m.visible;
+                    md.l = mn.l, md.t = mn.t, md.r = mn.r, md.b = mn.b;
+                }
+                // The bars (health with XP, wrath): the bottom corners put the potion slots and the gilt row next to
+                // them (hudpresets::CornerScene::bars).
+                hudpresets::Rect hb, wb;
+                bool hbOk = ClipBoundsIn(root, "_root.HealthControl_mc.HealthBar_mc", "_root", hb);
+                bool wbOk = ClipBoundsIn(root, "_root.HealthControl_mc.wrathBar_mc", "_root", wb);
+                if (hbOk || wbOk) {
+                    hudpresets::Rect bc = hbOk && wbOk ? hudpresets::Union(hb, wb) : hbOk ? hb : wb;
+                    hudpresets::Rect bd = StageToBox(bc, def, sw, sh);
+                    if (g_healthFlipped.load(std::memory_order_relaxed)) bc = FlipInStage(bc, sw);
+                    hudpresets::Rect bn = StageToBox(bc, drawn, sw, sh);
+                    MeasuredRect& br = snap.rects[kBarsRect];
+                    br.name = "Health bars";
+                    br.valid = true;
+                    br.visible = m.visible;
+                    br.l = bn.l, br.t = bn.t, br.r = bn.r, br.b = bn.b;
+                    br.dl = bd.l, br.dt = bd.t, br.dr = bd.r, br.db = bd.b;
+                }
+            }
             m.l = n.l, m.t = n.t, m.r = n.r, m.b = n.b;
             m.dl = d.l, m.dt = d.t, m.dr = d.r, m.db = d.b;
-            m.px = def.left;
-            m.py = def.top;
+            hudpresets::ScaleAnchor(d, snap.w, snap.h, m.px, m.py);
             m.unit = def.bufferHeight / 720.0;
         } else {
             hudpresets::Rect c;
             double x = 0, y = 0;
             std::string p(e.path);
-            if (!ClipBounds(hudRoot, p, c) || !GetNumber(hudRoot, p + "._x", x) || !GetNumber(hudRoot, p + "._y", y)) continue;
+            if (!CanvasContent(hudRoot, e, c) || !GetNumber(hudRoot, p + "._x", x) || !GetNumber(hudRoot, p + "._y", y)) continue;
             double bx = x, by = y, k = 1;
             if (e.active()) {  // our move is on the clip (ApplyLayout this frame): take it off again
                 if (e.cachedRoot != hudRoot) continue;
@@ -772,26 +1490,60 @@ void Measure(void* hud) {
                 k = e.scale / 100.0;
             }
             hudpresets::Rect d = {bx + (c.l - x) / k, by + (c.t - y) / k, bx + (c.r - x) / k, by + (c.b - y) / k};
+            e.content = d;  // the anchor ApplyLayout scales the clip about
+            e.haveContent = true;
             hudpresets::Rect n = StageToBox(c, main, kStageW, kStageH), dp = StageToBox(d, main, kStageW, kStageH);
-            hudpresets::Rect o = StageToBox({bx, by, bx, by}, main, kStageW, kStageH);
             m.valid = true;
             m.visible = ClipVisible(hudRoot, p);
             m.l = n.l, m.t = n.t, m.r = n.r, m.b = n.b;
             m.dl = dp.l, m.dt = dp.t, m.dr = dp.r, m.db = dp.b;
-            m.px = o.l;
-            m.py = o.t;
+            hudpresets::ScaleAnchor(dp, snap.w, snap.h, m.px, m.py);
             m.unit = ms;
         }
     }
-    const char* extras[2][2] = {{"_root.gunPipsContainer", "Ammo pips"}, {"_root.splitterprompt", "Splitter prompt"}};
-    for (int j = 0; j < 2; ++j) {
-        MeasuredRect& m = snap.rects[hudpresets::kParts + j];
-        m.name = extras[j][1];
+    struct Extra {
+        int index;
+        const char* path;
+        const char* name;
+    };
+    const Extra extras[] = {{kAmmoRect, "_root.gunPipsContainer", "Ammo pips"},
+                            {kPromptRect, "_root.splitterprompt", "Splitter prompt"},
+                            {kComboRect, "_root.hudcombo", "Combo counter"},
+                            {kMinimapRect, "_root.hudminimap", "Minimap"},
+                            {kOverheatRect, "_root.hudGunOverheat", "Gun overheat meter"}};
+    for (auto& x : extras) {
+        MeasuredRect& m = snap.rects[x.index];
+        m.name = x.name;
         hudpresets::Rect c;
-        if (!ClipBounds(hudRoot, extras[j][0], c)) continue;
+        // The prompt: its text, not the far wider text field (PromptText).
+        if (!(x.index == kPromptRect ? PromptText(hudRoot, c) : ClipBounds(hudRoot, x.path, c))) continue;
         hudpresets::Rect n = StageToBox(c, main, kStageW, kStageH);
+        // Where the game puts it: its own content at the transform the game gave the clip (we only change _x / _y /
+        // scale; the minimap is never moved).
+        hudpresets::Rect local, d = c;
+        const double* base = nullptr;  // x, y, xscale, yscale
+        double pips[4] = {g_followers[0].baseX, g_followers[0].baseY, g_followers[0].baseSX, g_followers[0].baseSY};
+        double prompt[4] = {g_prompt.baseX, g_prompt.baseY, g_prompt.baseSX, g_prompt.baseSY};
+        double combo[4] = {g_combo.baseX, g_combo.baseY, g_combo.baseSX, g_combo.baseSY};
+        double heat[4] = {g_followers[1].baseX, g_followers[1].baseY, g_followers[1].baseSX, g_followers[1].baseSY};
+        if (x.index == kAmmoRect && g_followers[0].root == hudRoot) base = pips;
+        if (x.index == kOverheatRect && g_followers[1].root == hudRoot) base = heat;
+        if (x.index == kPromptRect && g_prompt.root == hudRoot) base = prompt;
+        if (x.index == kComboRect && g_combo.root == hudRoot) base = combo;
+        bool haveLocal = x.index == kPromptRect ? PromptTextLocal(hudRoot, local) : ClipBoundsIn(hudRoot, x.path, x.path, local);
+        if (base && haveLocal)
+            d = {base[0] + base[2] / 100 * local.l, base[1] + base[3] / 100 * local.t, base[0] + base[2] / 100 * local.r,
+                 base[1] + base[3] / 100 * local.b};
+        if (base || x.index == kMinimapRect) {
+            hudpresets::Rect dp = StageToBox(d, main, kStageW, kStageH);
+            m.dl = dp.l, m.dt = dp.t, m.dr = dp.r, m.db = dp.b;
+        }
         m.valid = true;
-        m.visible = ClipVisible(hudRoot, extras[j][0]) && !(j == 1 && g_hideSplitter);
+        m.visible = ClipVisible(hudRoot, x.path) && !(x.index == kPromptRect && g_hideSplitter);
+        if (x.index == kComboRect) {  // faded out between combos (the alpha is on combo_mc)
+            double a = 100;
+            m.visible = m.visible && (!GetNumber(hudRoot, "_root.hudcombo.all.combo_mc._alpha", a) || a > 0);
+        }
         m.l = n.l, m.t = n.t, m.r = n.r, m.b = n.b;
     }
     // Health and the gear icon are always there in gameplay: without them the HUD is not really up (hidden, the
@@ -827,17 +1579,19 @@ void UpdatePresets(void* hud) {
         h = g_snap.h;
     }
     if (g_presetLevel <= hudpresets::kOriginal || g_presetLevel >= hudpresets::kCount) return;
-    if (w == g_presetW && h == g_presetH) return;
-    logger::Info("HUD: layout preset {} to be worked out for {}x{}", Narrow(hudpresets::kNames[g_presetLevel]), w, h);
+    if (w == g_presetW && h == g_presetH && g_corner == g_presetCorner) return;
+    logger::Info("HUD: layout preset {} to be worked out for {}x{}, HUD corner {}", Narrow(hudpresets::kNames[g_presetLevel]),
+                 w, h, Narrow(hudpresets::kCornerNames[g_corner.load()]));
     settings::ApplyHudLayoutPreset();
 }
 
 // ---- always show: keep the parts the game fades out when idle on screen (see the top of the file) ----
 constexpr int kHealthControlId = 5000;  // HudHealthWrathControl (ui_core/HudHealth), as in g_layout
-constexpr int kSoulsIdOffset = 0x1D0;   // Hud: HudSoulsID
 constexpr const wchar_t* kAlwaysKeys[kAlwaysParts] = {L"AlwaysShowHealth", L"AlwaysShowPotions", L"AlwaysShowGilt"};
 std::atomic<bool> g_alwaysOn[kAlwaysParts] = {};  // [HUD] AlwaysShow*, in AlwaysPart order
 std::atomic<bool> g_alwaysGate{false};  // last HUD update: gameplay, HUD not hidden (always-show may act)
+std::atomic<bool> g_showAll{false};     // hudtest showall: every HUD part forced on screen (ApplyShowAll)
+bool AlwaysOn(int part) { return g_showAll.load(std::memory_order_relaxed) || g_alwaysOn[part].load(std::memory_order_relaxed); }
 uintptr_t g_barVtbl = 0;    // health bar controller vtable (kHealthBarCtor)
 void* g_soulsUpdate = nullptr;  // HudSouls control update (slot 0x228 of the kHudSoulsCtor vtable)
 SafetyHookInline g_gearUpdateHook;
@@ -878,17 +1632,25 @@ void ApplyAlwaysShow(void* hud) {
     bool gate = ui && ui[0x08] == 0 && gamestate::InGameplay() && !framelimiter::Loading();
     g_alwaysGate.store(gate, std::memory_order_relaxed);
     if (!gate) return;
-    if (g_alwaysOn[kAlwaysHealth].load(std::memory_order_relaxed))
+    if (AlwaysOn(kAlwaysHealth))
         if (uint8_t* bar = HealthBar(hud)) bar[0x4C] = 1;  // "changed": buildOn if off, 4.5 s timer restarted
-    if (g_alwaysOn[kAlwaysGilt].load(std::memory_order_relaxed) && !ElementHidden(L"HideSouls"))
+    if (AlwaysOn(kAlwaysGilt) && !ElementHidden(L"HideSouls"))
         if (uint8_t* souls = SoulsControl(hud)) {
             auto& timer = *reinterpret_cast<float*>(souls + 0x1E4);
             if (!(timer >= 1.0f)) timer = 1.0f;  // display timer: the control keeps forceShow on while it runs
         }
+    if (g_showAll.load(std::memory_order_relaxed) && g_boatman.id) {  // the gem counter: same class, same timer
+        auto findById = reinterpret_cast<FindById_t>(Vtbl(hud)[0x238 / 8]);
+        auto gem = reinterpret_cast<uint8_t*>(findById(hud, g_boatman.id));
+        if (gem && InImage(Vtbl(gem)) && Vtbl(gem)[0x228 / 8] == g_soulsUpdate) {
+            auto& timer = *reinterpret_cast<float*>(gem + 0x1E4);
+            if (!(timer >= 1.0f)) timer = 1.0f;
+        }
+    }
 }
 
 void __fastcall GearUpdateDetour(uint8_t* gear, float dt) {
-    if (gear && g_alwaysOn[kAlwaysPotions].load(std::memory_order_relaxed) &&
+    if (gear && AlwaysOn(kAlwaysPotions) &&
         g_alwaysGate.load(std::memory_order_relaxed)) {
         gear[0x1A4] = 1;  // a reason to stay shown; the game's own gates (hide UI, menus) still decide
         g_gearForced.fetch_add(1, std::memory_order_relaxed);
@@ -957,6 +1719,72 @@ void SampleAlwaysShow(void* hud) {
     g_alwaysLast = s;
 }
 
+// ---- hudtest showall: every HUD part on screen at once (screenshots of the layout) ----
+// Health / potions / gilt / gem counters through always-show (AlwaysOn); the rest through the hudcanvas movie's own
+// functions: a boss health bar at 75 %, the gun ammo pips (full) and overheat meter, the Soul Splitter prompt, a combo
+// count; the button prompts clip kept visible. Taken back when it goes off (boss bar, pips, meter, prompt and combo
+// hidden as the game hides them, the gem counter's allowToDisplay and the prompts clip as they were).
+struct {
+    bool on = false;
+    void* root = nullptr;  // hudcanvas root it was switched on in
+    double nextCombo = 0;  // re-shown about every 1.5 s (it fades out)
+    double promptsVisible = 1, promptsAlpha = 100;
+    double gemAllow = 1;
+    bool haveGemAllow = false;
+} g_showAllState;
+
+void ApplyShowAll(void* hud) {
+    bool want = g_showAll.load(std::memory_order_relaxed);
+    void* root = MainHudRoot(hud);
+    void* gemRoot = g_boatman.id ? RootForId(hud, g_boatman.id) : nullptr;
+    if (!want) {
+        if (!g_showAllState.on) return;
+        g_showAllState.on = false;
+        if (root && root == g_showAllState.root) {
+            gfx::Call(root, "_root.hideBossHealth");
+            gfx::Call(root, "_root.GunPips_Visible", {gfx::Value::Bool(false)});
+            gfx::Call(root, "_root.GunOverheat_Amount", {gfx::Value::Number(0)});
+            gfx::Call(root, "_root.GunOverheat_Show", {gfx::Value::Bool(false)});
+            gfx::Call(root, "_root.SplitterPrompt_Hide");
+            gfx::Call(root, "_root.hideComboDisplay");
+            SetBool(root, "_root.cinemaHelper._visible", g_showAllState.promptsVisible != 0);
+            SetNumber(root, "_root.cinemaHelper._alpha", g_showAllState.promptsAlpha);
+        }
+        if (gemRoot && g_showAllState.haveGemAllow) gfx::Call(gemRoot, "_root.setAllowToDisplay", {gfx::Value::Bool(g_showAllState.gemAllow != 0)});
+        logger::Write("HUD: show all off");
+        return;
+    }
+    if (!root) return;
+    double now = GetTickCount64() / 1000.0;
+    if (!g_showAllState.on || root != g_showAllState.root) {
+        g_showAllState.on = true;
+        g_showAllState.root = root;
+        g_showAllState.nextCombo = 0;
+        if (!gfx::GetNumber(root, "_root.cinemaHelper._visible", g_showAllState.promptsVisible)) g_showAllState.promptsVisible = 1;
+        if (!gfx::GetNumber(root, "_root.cinemaHelper._alpha", g_showAllState.promptsAlpha)) g_showAllState.promptsAlpha = 100;
+        g_showAllState.haveGemAllow = gemRoot && gfx::GetNumber(gemRoot, "_root.allowToDisplay", g_showAllState.gemAllow);
+        gfx::Call(root, "_root.setBossHealth", {gfx::Value::Number(0.75)});
+        gfx::Call(root, "_root.GunPips_Visible", {gfx::Value::Bool(true)});
+        gfx::Call(root, "_root.GunPips_SetAmmo", {gfx::Value::Number(10)});
+        gfx::Call(root, "_root.GunOverheat_Show", {gfx::Value::Bool(true)});
+        gfx::Call(root, "_root.GunOverheat_Amount", {gfx::Value::Number(0.5)});
+        gfx::Call(root, "_root.SplitterPrompt_Show");
+        if (gemRoot) {
+            gfx::Call(gemRoot, "_root.setAllowToDisplay", {gfx::Value::Bool(true)});
+            gfx::Call(gemRoot, "_root.doForceShow");
+        }
+        logger::Info("HUD: show all on (gem counter {})", gemRoot ? "found" : "NOT found");
+    }
+    if (now >= g_showAllState.nextCombo) {
+        g_showAllState.nextCombo = now + 1.5;
+        gfx::Call(root, "_root.showComboDisplay");
+        gfx::Call(root, "_root.setComboCount", {gfx::Value::Number(12)});
+    }
+    SetBool(root, "_root.cinemaHelper._visible", true);
+    SetNumber(root, "_root.cinemaHelper._alpha", 100);
+    SetBool(root, "_root.bosshealth._visible", true);
+}
+
 void InstallPathLogging() {
     if (uintptr_t a = memory::Resolve(patches::kGfxGetVariable))
         g_getVarHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&GetVariableDetour));
@@ -990,6 +1818,7 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
         std::lock_guard lock(g_boxMutex);
         g_gearBox.valid = g_gearDefaultBox.valid = false;
         for (auto& e : g_layout) e.defBox.valid = e.drawnBox.valid = false;
+        g_boatman.defBox.valid = g_boatman.drawnBox.valid = false;
     }
     g_activeGearRoot = gearRoot;
     PollToggle();
@@ -997,11 +1826,14 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     ApplyAlwaysShow(hud);
     g_hook.call<void>(hud, dt);
     ApplyElements(hud);
+    ApplyShowAll(hud);
     SampleAlwaysShow(hud);
     UpdateLayoutMovies(hud);
     ApplyLayout(hud);
+    ApplyHealthFlip(hud);
     ApplySplitterPrompt(hud);
     ApplyGearFollowers(hud);
+    ApplyCombo(hud);
     UpdatePresets(hud);
     ApplyDebugHide(hud);
     void* movie = g_mainMovie.load(std::memory_order_relaxed);
@@ -1032,8 +1864,15 @@ std::string LoadSettings() {
     }
     if (!always.empty()) summary += (summary.empty() ? "" : "; ") + std::string("always shown: ") + always;
     std::string moved;
-    for (auto& e : g_layout) {
+    int corner = std::max(0, hudpresets::CornerIndex(config::GetString(L"HUDLayout", L"HealthSide").c_str()));
+    g_corner = corner;
+    bool right = hudpresets::CornerRight(corner), bottom = hudpresets::CornerBottom(corner);
+    for (int i = 0; i < hudpresets::kParts; ++i) {
+        LayoutElem& e = g_layout[i];
         bool was = e.active();
+        e.mirror = i == kGearPart ? hudpresets::CornerMirrorX(corner, i) : right && hudpresets::MirroredWithHealth(i);
+        e.corner = bottom;
+        e.docked = hudpresets::kLeader[i] >= 0 && g_layout[hudpresets::kLeader[i]].active();
         std::wstring k(e.key);
         e.dx = config::GetFloat(L"HUDLayout", (k + L"X").c_str(), 0.0f);
         e.dy = config::GetFloat(L"HUDLayout", (k + L"Y").c_str(), 0.0f);
@@ -1043,6 +1882,8 @@ std::string LoadSettings() {
     }
     g_presetLevel = hudpresets::Index(config::GetString(L"HUDLayout", L"Preset").c_str());
     if (!moved.empty()) summary += (summary.empty() ? "" : "; ") + std::string("moved: ") + moved;
+    if (corner != hudpresets::kTopLeft)
+        summary += (summary.empty() ? "" : "; ") + std::string("HUD corner ") + Narrow(hudpresets::kCornerNames[corner]);
     return summary.empty() ? std::string("no changes") : summary;
 }
 }  // namespace
@@ -1073,6 +1914,10 @@ void AddUpdateListener(void (*fn)(void* hud, void* movie)) {
 
 void Reload() { LoadSettings(); }
 
+void SetKeepMedallion(bool on) { g_keepMedallion = on; }
+void SetShowAll(bool on) { g_showAll = on; }
+bool KeepMedallion() { return g_keepMedallion; }
+
 bool PresetLayout(int level, float (*out)[3]) {
     Snapshot snap;
     {
@@ -1081,8 +1926,29 @@ bool PresetLayout(int level, float (*out)[3]) {
     }
     if (!snap.valid) return false;
     std::string text;
+    hudpresets::Part parts[hudpresets::kParts];
+    hudpresets::Layout layouts[hudpresets::kParts];
+    for (int i = 0; i < hudpresets::kParts; ++i) parts[i] = PartOf(snap.rects[i]);
+    // The other clips (where the game puts them), kept clear of too: combo counter with Health, pips and prompt
+    // with Gear, the minimap fixed.
+    struct {
+        int rect, lead;
+    } const extraOf[] = {{kComboRect, kHealthPart}, {kPromptRect, kGearPart}, {kAmmoRect, kGearPart}, {kMinimapRect, -1},
+                         {kOverheatRect, kGearPart}};
+    hudpresets::Extra extras[std::size(extraOf)];
+    int nExtras = 0;
+    for (auto& x : extraOf) {
+        const MeasuredRect& m = snap.rects[x.rect];
+        if (!m.valid || m.dr <= m.dl || m.db <= m.dt) continue;
+        extras[nExtras++] = {true, {m.dl, m.dt, m.dr, m.db}, x.lead};
+    }
+    int corner = std::max(0, hudpresets::CornerIndex(config::GetString(L"HUDLayout", L"HealthSide").c_str()));
+    const MeasuredRect& bm = snap.rects[kBarsRect];
+    hudpresets::Rect bars{bm.dl, bm.dt, bm.dr, bm.db};
+    bool haveBars = bm.valid && bm.dr > bm.dl && bm.db > bm.dt;
+    hudpresets::ComputeCorner(level, corner, parts, snap.w, snap.h, layouts, extras, nExtras, haveBars ? &bars : nullptr);
     for (int i = 0; i < hudpresets::kParts; ++i) {
-        hudpresets::Layout l = hudpresets::Compute(level, PartOf(snap.rects[i]), snap.w, snap.h);
+        hudpresets::Layout l = layouts[i];
         if (!snap.rects[i].valid) l = {g_layout[i].dx, g_layout[i].dy, g_layout[i].scale};  // not measured: kept
         out[i][0] = static_cast<float>(l.x);
         out[i][1] = static_cast<float>(l.y);
@@ -1092,9 +1958,10 @@ bool PresetLayout(int level, float (*out)[3]) {
     }
     g_presetW = snap.w;
     g_presetH = snap.h;
-    logger::Info("HUD: layout preset {} on {}x{}: {}",
+    g_presetCorner = corner;
+    logger::Info("HUD: layout preset {} on {}x{}, HUD corner {}: {}",
                  level >= 0 && level <= hudpresets::kCount ? Narrow(hudpresets::kNames[level]) : std::string("?"), snap.w,
-                 snap.h, text);
+                 snap.h, Narrow(hudpresets::kCornerNames[corner]), text);
     return true;
 }
 

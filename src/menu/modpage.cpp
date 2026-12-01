@@ -134,6 +134,7 @@ struct Row {
     double x0 = 0;          // the clip's x in the first column
     bool slider = false;
     bool disabled = false;
+    bool hidden = false;  // settings::Visible false (HUD layout part rows outside Custom): no place in the columns
     double shownX = 1e9, shownY = 1e9;  // last placement sent to the movie
     int shown = -1;       // -1 unknown, 0 hidden, 1 shown, 2 focus stand-in (visible at alpha 0)
 };
@@ -263,7 +264,9 @@ void UpdateDisabled(Row& r, bool force) {
     if (r.slider) SetBool(r.path + ".m_Slider.disabled", dis);
 }
 
-bool Focusable(const Row& r) { return r.setting >= 0 && !r.disabled; }
+bool Focusable(const Row& r) { return r.setting >= 0 && !r.disabled && !r.hidden; }
+
+bool HiddenNow(const Row& r) { return r.setting >= 0 && !settings::Visible(SettingOf(r)); }
 
 int SliderIndex(const settings::Setting& s, const settings::Value& v) {
     if (s.kind == Kind::Choice) return std::max(0, settings::ChoiceIndex(s, v.text));
@@ -328,6 +331,11 @@ Flow FlowRows(Tab& t, double room, bool keepSections) {
     auto& rows = t.rows;
     for (size_t i = 0; i < rows.size(); ++i) {
         Row& r = rows[i];
+        if (r.hidden) {  // takes no room
+            r.col = col;
+            r.y = y;
+            continue;
+        }
         bool next = false;
         if (room > 0 && !empty) {
             double need = r.gap + r.h;
@@ -335,7 +343,8 @@ Flow FlowRows(Tab& t, double room, bool keepSections) {
             next = y + need > room + 0.5;
             if (!next && keepSections && r.setting < 0) {
                 double section = r.h;  // the section as the top of a column
-                for (size_t j = i + 1; j < rows.size() && rows[j].setting >= 0; ++j) section += rows[j].gap + rows[j].h;
+                for (size_t j = i + 1; j < rows.size() && rows[j].setting >= 0; ++j)
+                    if (!rows[j].hidden) section += rows[j].gap + rows[j].h;
                 next = y + r.gap + section > room + 0.5 && section <= room + 0.5;
             }
         }
@@ -419,14 +428,14 @@ void Layout(Tab& t) {
     // (r.y / r.h: the visible box; the clip sits clipOffset from its top)
     for (int i = 0; i < static_cast<int>(t.rows.size()); ++i) {
         const Row& r = t.rows[i];
-        if (inside(r) || !Focusable(r) || r.col >= kMaxCols) continue;
+        if (!Focusable(r) || inside(r) || r.col >= kMaxCols) continue;
         if (r.y < t.scroll) above[r.col] = i;
         else if (below[r.col] < 0) below[r.col] = i;
     }
     for (int i = 0; i < static_cast<int>(t.rows.size()); ++i) {
         Row& r = t.rows[i];
         bool standIn = r.col < kMaxCols && (i == above[r.col] || i == below[r.col]);
-        int state = inside(r) ? 1 : standIn ? 2 : 0;
+        int state = r.hidden ? 0 : inside(r) ? 1 : standIn ? 2 : 0;
         if (state != r.shown) {
             SetBool(r.path + "._visible", state != 0);
             SetNum(r.path + "._alpha", state == 2 ? 0 : 100);
@@ -808,6 +817,7 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
         bool afterHeading = !t.rows.empty() && t.rows.back().setting < 0;
         place(r, r.slider ? kSliderBox : kToggleBox, afterHeading ? kRowGap - 2 : kRowGap);
         SetupRow(r, rootObj);
+        r.hidden = HiddenNow(r);
         t.rows.push_back(r);
     }
     Arrange(t);
@@ -942,13 +952,19 @@ void Commit(const settings::Setting& s, const settings::Value& v) {
 
 void RefreshDisabled() {
     for (auto& t : g_tabs) {
-        bool changed = false;
+        bool changed = false, flow = false;
         for (auto& r : t.rows) {
             bool was = r.disabled;
             UpdateDisabled(r, false);
             changed |= was != r.disabled;
+            bool hid = HiddenNow(r);
+            if (hid != r.hidden) {  // the HUD layout preset went to / left Custom: the columns are made again
+                r.hidden = hid;
+                flow = true;
+            }
         }
-        if (changed) Layout(t);
+        if (flow) Arrange(t);
+        if (flow || changed) Layout(t);
     }
     UpdateNav();
 }

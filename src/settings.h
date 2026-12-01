@@ -28,6 +28,9 @@ struct Setting {
     // shown once above a run of such rows. The value itself is kept.
     bool (*enabled)() = nullptr;
     const char* disabledHint = nullptr;
+    // Optional: while this returns false the row is not shown at all (both menus; the value is kept): the HUD layout
+    // rows of each part, shown only while the HUD layout preset is Custom.
+    bool (*visible)() = nullptr;
     // Optional: a short state shown next to the row in the F2 menu (empty = nothing shown); cheat buttons, the
     // armor appearance rows.
     const char* (*status)() = nullptr;
@@ -70,6 +73,8 @@ unsigned Generation();
 // measured the parts on the current screen (nothing for Custom, or before the parts were first drawn). fixes::hud
 // calls it when the screen size changes; the Preset row's apply. Reads as Custom once a part was moved by hand.
 void ApplyHudLayoutPreset();
+// Whether a setting's row is shown right now (Setting::visible).
+inline bool Visible(const Setting& s) { return !s.visible || s.visible(); }
 // The value as the menus show it: "On"/"Off", the number with `format`, the choice, the key name.
 std::string Format(const Setting& s, const Value& v);
 // Float / Int as a slider of whole steps (the native page's sliders), index 0..Steps: min, the values default + j * Step

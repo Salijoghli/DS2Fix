@@ -72,6 +72,7 @@
 #include "config.h"
 #include "d3d9hook.h"
 #include "gfxmetrics.h"
+#include "hudpresetlogic.h"
 #include "presetlogic.h"
 #include "projmath.h"
 #include "input.h"
@@ -947,7 +948,9 @@ bool Evaluate(const Case& c, const Capture& rest) {
         text += h;
         // Only where the portrait is where we look: default health layout, 16:9.
         bool layout = config::GetFloat(L"HUDLayout", L"HealthX", 0) == 0 && config::GetFloat(L"HUDLayout", L"HealthY", 0) == 0 &&
-                      config::GetFloat(L"HUDLayout", L"HealthScale", 100) == 100 && g_value.thumb.w * 9 == g_value.thumb.h * 16;
+                      config::GetFloat(L"HUDLayout", L"HealthScale", 100) == 100 &&
+                      hudpresets::CornerIndex(config::GetString(L"HUDLayout", L"HealthSide").c_str()) <= hudpresets::kTopLeft &&
+                      g_value.thumb.w * 9 == g_value.thumb.h * 16;
         bool hudChecked = layout && g_hudPresent;
         if (!layout) text += " (not judged: HUD layout or aspect ratio not the default)";
         else if (!g_hudPresent) text += " (not judged: the health portrait isn't on screen, the 3D scene shows there)";
