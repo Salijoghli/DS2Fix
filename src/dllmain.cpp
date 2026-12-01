@@ -20,6 +20,7 @@
 #include "combotest.h"
 #include "cheattest.h"
 #include "earthguntest.h"
+#include "griptest.h"
 #include "gfxtest.h"
 #include "horsetest.h"
 #include "hudalwaystest.h"
@@ -39,6 +40,7 @@
 #include "restest.h"
 #include "dxvktest.h"
 #include "soundtest.h"
+#include "idletest.h"
 #include "backuptest.h"
 #include "collecttest.h"
 #include "loadtest.h"
@@ -174,6 +176,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     lifttest::Install(g_dir);   // moving platform camera test; nothing without the flag file
     cheattest::Install(g_dir);  // cheats test; nothing without the flag file
     earthguntest::Install(g_dir);  // pickup gun (Earth) probe; nothing without the flag file
+    griptest::Install(g_dir);  // Deathgrip target / prompt probe; nothing without the flag file
     arenatest::Install(g_dir);  // arena stuck-enemy test; nothing without the flag file
     climbtest::Install(g_dir);  // climbing frame-rate measurement; nothing (no hook) without the flag file
     leveldefertest::Install(g_dir);  // level-up hold check; nothing without the flag file
@@ -195,6 +198,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     phototest::Install(g_dir);  // photo mode check; nothing without the flag file
     itemhelptest::Install(g_dir);  // item help text check; nothing without the flag file
     soundtest::Install(g_dir);  // roll sound check; nothing without the flag file
+    idletest::Install(g_dir);   // idle footstep check; nothing without the flag file
     hudtest::Install(g_dir);    // HUD layout preset check; nothing without the flag file
     hudalwaystest::Install(g_dir);  // HUD always-show check; nothing without the flag file
     backuptest::Install(g_dir);  // save backup check; nothing without the flag file

@@ -78,6 +78,7 @@ SafetyHookInline g_playIdHook;
 std::atomic<uint64_t> g_posted{0}, g_refused{0}, g_culled{0};
 std::atomic<int> g_voiceWant{256};
 std::atomic<void (*)(const char*, uint32_t)> g_postListener{nullptr};
+std::atomic<void (*)(const char*, uint32_t)> g_postWatcher{nullptr};  // SetPostWatcher (gear wheel in focus)
 std::atomic<void (*)(int, int, uintptr_t)> g_playIdListener{nullptr};
 
 // Refused event names, logged the first time each (any thread).
@@ -119,21 +120,28 @@ void OnPostDone(safetyhook::Context& ctx) {
     g_posted.fetch_add(1, std::memory_order_relaxed);
     uint32_t id = static_cast<uint32_t>(ctx.rax);
     auto listener = g_postListener.load(std::memory_order_acquire);
-    if (id && !listener) return;
+    auto watcher = g_postWatcher.load(std::memory_order_acquire);
+    if (id && !listener && !watcher) return;
     const char* name = EventName(reinterpret_cast<const void*>(ctx.r14));
     if (!id) {
         g_refused.fetch_add(1, std::memory_order_relaxed);
         NoteRefused(name ? name : "?");
     }
     if (listener) listener(name ? name : "?", id);
+    if (watcher) watcher(name ? name : "?", id);
 }
 
 void OnCull(safetyhook::Context&) { g_culled.fetch_add(1, std::memory_order_relaxed); }
 
+thread_local void* t_triggerComp = nullptr;
+
 int __fastcall PlayIdDetour(void* comp, int id, bool flag) {
     int r = g_playIdHook.call<int>(comp, id, flag);
-    if (auto fn = g_playIdListener.load(std::memory_order_acquire))
+    if (auto fn = g_playIdListener.load(std::memory_order_acquire)) {
+        t_triggerComp = comp;
         fn(id, r, reinterpret_cast<uintptr_t>(_ReturnAddress()));
+        t_triggerComp = nullptr;
+    }
     return r;
 }
 
@@ -496,6 +504,10 @@ void Reload() {
 }
 
 void SetPostListener(void (*fn)(const char*, uint32_t)) { g_postListener.store(fn, std::memory_order_release); }
+void SetPostWatcher(void (*fn)(const char*, uint32_t)) { g_postWatcher.store(fn, std::memory_order_release); }
+bool PostHooked() { return static_cast<bool>(g_postHook); }
+
+void* TriggerComponent() { return t_triggerComp; }
 
 void HookSoundTriggers(void (*fn)(int, int, uintptr_t)) {
     if (!g_playIdHook) {

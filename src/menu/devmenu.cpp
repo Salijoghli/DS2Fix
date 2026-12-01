@@ -18,8 +18,10 @@
 #include "devplaces_list.h"
 #include "fixes/camera.h"
 #include "fixes/devtools.h"
+#include "fixes/gearscroll.h"
 #include "fixes/gun.h"
 #include "fixes/hud.h"
+#include "fixes/keymove.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
 #include "menu/photomode.h"
@@ -223,6 +225,10 @@ void Player() {
 // Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
 // goes once the change is confirmed.
 void Testing() {
+    bool smooth = fixes::keymove::SmoothEnabled();
+    if (ImGui::Checkbox("Smooth keyboard movement", &smooth)) fixes::keymove::SetSmoothForTest(smooth);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: W A S D turns ease round (always on); off: the game's 45 / 90 degree steps");
     bool hold = fixes::camera::JumpHoldEnabled();
     if (ImGui::Checkbox("Jump camera hold", &hold)) fixes::camera::SetJumpHold(hold);
     ImGui::SameLine();
@@ -231,6 +237,22 @@ void Testing() {
     if (ImGui::Checkbox("Hold to drop gun", &drop)) fixes::gun::SetHoldToDrop(drop);
     ImGui::SameLine();
     ImGui::TextDisabled("(pickup guns: tap interact keeps the gun and uses chests / items; hold 0.3 s drops it)");
+    bool circleAll = fixes::gun::CircleAll();
+    if (ImGui::Checkbox("Aim circle for all gear", &circleAll)) fixes::gun::SetCircleAll(circleAll);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: AimCircleScale for Deathgrip, Voidwalker and every aimed item; off: guns and Redemption");
+    bool splitStill = fixes::gearscroll::SplitStill();
+    if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: movement is held at rest for 3 frames before middle click splits; off: splits at once");
+    bool focusGear = fixes::gearscroll::FocusWheelGear();
+    if (ImGui::Checkbox("Gear wheel with one focus target", &focusGear)) fixes::gearscroll::SetFocusWheelGear(focusGear);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: in lock-on, a wheel notch that switches no target (only one) switches gear");
+    bool noSplitterAim = fixes::gun::NoSplitterAim();
+    if (ImGui::Checkbox("No aim with Soul Splitter", &noSplitterAim)) fixes::gun::SetNoSplitterAim(noSplitterAim);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the aim key does nothing while Soul Splitter is selected; off: it aims the gear under it");
     bool unfaded = menu::photomode::KeepUnfaded();
     if (ImGui::Checkbox("Photo: keep Death unfaded", &unfaded)) menu::photomode::SetKeepUnfaded(unfaded);
     ImGui::SameLine();

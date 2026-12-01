@@ -16,4 +16,8 @@ uintptr_t FindPattern(std::string_view pattern);
 uintptr_t Resolve(const PatchSpec& spec);
 // Target of a rip-relative instruction at `insn` (call rel32, lea/mov [rip+disp32]): disp32 at insn+dispOffset.
 uintptr_t RelTarget(uintptr_t insn, int dispOffset, int insnLength);
+// The game object at p looks real: p is readable committed memory and its first 8 bytes (the vtable) point into a
+// loaded module image. For pointers read out of game structures whose layout is a guess (test probes): a value that
+// is not an object is refused here instead of faulting (and logging a first-chance exception) inside a guarded call.
+bool LooksLikeObject(const void* p);
 }  // namespace memory

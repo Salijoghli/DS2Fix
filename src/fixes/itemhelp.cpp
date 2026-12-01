@@ -1381,7 +1381,7 @@ bool ScalesWithLevel(const void* item, bool* onLevelUp) {
 }
 
 std::string ItemClassName(const void* item) {
-    const char* cls = item && g_cstr ? SafeClassName(item) : nullptr;
+    const char* cls = item && g_cstr && memory::LooksLikeObject(item) ? SafeClassName(item) : nullptr;
     return cls ? cls : "";
 }
 

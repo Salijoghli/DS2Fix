@@ -49,6 +49,7 @@ std::atomic<bool> g_smooth{false};
 std::atomic<bool> g_loggedEase{false};
 void (*g_recorder)(const Sample&) = nullptr;
 smoothmove::Easer g_easer;  // game thread only
+std::atomic<int> g_stillReads{0};  // HoldStill: player reads still to answer with a zero stick
 
 void __fastcall GetMoveStickDetour(void* map, uint8_t* state, float* x, float* y) {
     g_hook.call<void>(map, state, x, y);
@@ -73,6 +74,13 @@ void __fastcall GetMoveStickDetour(void* map, uint8_t* state, float* x, float* y
         g_easer.Reset();  // turning it on later starts from the keys
     }
     if (auto rec = g_recorder) rec(Sample{now, kx, ky, sx, sy, smooth});
+    if (g_stillReads.load(std::memory_order_relaxed) > 0) {  // HoldStill: no movement for these reads
+        g_stillReads.fetch_sub(1, std::memory_order_relaxed);
+        *x = *y = 0;
+        *reinterpret_cast<float*>(state + kStateX) = 0;
+        *reinterpret_cast<float*>(state + kStateY) = 0;
+        g_easer.Reset();
+    }
 }
 
 void LoadSettings() {
@@ -91,6 +99,8 @@ void LogSettings() {
 
 bool SmoothEnabled() { return g_smooth.load(std::memory_order_relaxed); }
 bool Hooked() { return static_cast<bool>(g_hook); }
+void HoldStill(int reads) { g_stillReads.store(reads, std::memory_order_relaxed); }
+int StillReadsLeft() { return g_stillReads.load(std::memory_order_relaxed); }
 void SetRecorder(void (*fn)(const Sample&)) { g_recorder = fn; }
 
 void SetSmoothForTest(bool on) {
