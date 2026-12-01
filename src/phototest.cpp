@@ -48,6 +48,8 @@ unsigned g_shots0 = 0, g_errors0 = 0, g_applied0 = 0;
 unsigned g_timeHeld0 = 0, g_grabs0 = 0, g_inputFrames0 = 0;
 float g_freeStill[3] = {};
 std::wstring g_testShot;
+unsigned g_nearSkips0 = 0;
+float g_nearGame = 0;
 
 void Fail(const std::string& what) {
     ++g_fails;
@@ -275,6 +277,54 @@ void BuildSteps() {
     });
     g_steps.push_back([] {
         if (DeleteFileW(g_testShot.c_str())) logger::Info("PhotoTest:   test screenshot deleted");
+        return 0.0;
+    });
+    // Close-up: Death 40 units in front of the camera, no filter. The game's near fade (switch off) against photo
+    // mode's (on): the frames are compared, and the near plane must be at most 3 while the switch is on.
+    g_steps.push_back([] {
+        pm::TestSetAdjust(1, 1, 1, 1);
+        pm::TestSetLook(1.0f, 0, 0.0f, false);
+        pm::TestCloseUp(40.0f);
+        pm::SetKeepUnfaded(false);
+        pm::SetCloseNear(false);
+        g_nearSkips0 = pm::GetStatus().nearFadeSkips;
+        return 0.5;
+    });
+    g_steps.push_back([] {
+        auto st = pm::GetStatus();
+        g_nearGame = st.nearPlane;
+        Check(st.nearFadeSkips == g_nearSkips0, "switches off: the game's near fade runs (none kept off)");
+        g_grabs0 = st.grabs;
+        pm::TestGrab();
+        return 0.0;
+    });
+    g_steps.push_back([] {
+        if (pm::GetStatus().grabs < g_grabs0 + 1) return Waited(3.0) ? (Fail("close-up frame not read"), 0.0) : kPoll;
+        pm::SetKeepUnfaded(true);
+        pm::SetCloseNear(true);
+        pm::TestMove(0, 0, 0, 0, 0, 0);  // applies the switches
+        return 0.5;
+    });
+    g_steps.push_back([] {
+        auto st = pm::GetStatus();
+        g_grabs0 = st.grabs;
+        pm::TestGrab();
+        return 0.0;
+    });
+    g_steps.push_back([] {
+        auto st = pm::GetStatus();
+        if (st.grabs < g_grabs0 + 1) return Waited(3.0) ? (Fail("close-up frame not read"), 0.0) : kPoll;
+        Check(fixes::fov::NearHooked() && st.nearPlane > 0.0f && st.nearPlane <= 3.01f,
+              F("near plane %.2f with the switch on (the game's %.2f)", st.nearPlane, g_nearGame));
+        if (st.nearFadeSkips > g_nearSkips0)
+            Note(F("character near fade kept off at 40 units (%.0f draws, largest NearFadeStart %.0f)",
+                   st.nearFadeSkips - g_nearSkips0, st.nearFadeMaxStart));
+        else
+            Note("no character near fade at 40 units (Death has none there, or it is not this path)");
+        pm::FrameDiff d;
+        if (pm::TestFrameDiff(d))
+            Note(F("close-up, game's fade + near plane vs photo mode's: %.2f%% of pixels differ by more than 8, mean %.2f",
+                   d.pixels ? 100.0 * d.over8 / d.pixels : 0.0, d.meanAbs));
         return 0.0;
     });
     g_steps.push_back([] {

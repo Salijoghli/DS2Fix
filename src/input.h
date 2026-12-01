@@ -55,6 +55,12 @@ bool SendAltTab();
 bool CursorPos(POINT& p);
 // Hooks the exe's GetCursorPos import (borderless); returns the original, or null.
 void* HookCursorPosImport(void* replacement);
+// The device the player used last: true = the pad (a button, stick or trigger), false = keyboard / mouse (a key or
+// button press, the wheel, or a real mouse movement). Followed on every input the game window gets. Any thread.
+bool PadUsedLast();
+// A PlayStation pad is plugged in (Sony game pad in the Raw Input device list; it reaches the game through Steam
+// Input / DS4Windows as XInput). Looked up again after a device change and every few seconds. Present thread.
+bool PlayStationPad();
 // XInputGetState without DS2Fix's pad filter (what the pad really does), idle while another window is active.
 // An empty slot is answered from the same cache as the game's calls (re-checked every 2 s).
 DWORD ReadPad(DWORD user, XINPUT_STATE* state);

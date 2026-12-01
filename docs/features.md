@@ -48,33 +48,41 @@ the distance. A loading screen, a cutscene or dialogue closes the editor and put
 
 Choose **Photo mode** in the pause menu (right after Restart from checkpoint; it is left out in cutscenes, dialogue
 and loading screens). The pause menu closes, the world freezes where it is (rain on walls, water and other animated
-surfaces stop too), the HUD is hidden and the camera comes loose from Death. A small panel in the bottom left corner lists the keys:
+surfaces stop too), the HUD is hidden and the camera comes loose from Death. Death and other characters stay as they
+are when the camera comes close (the game would fade them out), and the camera can get much closer before it cuts
+into them.
+
+The controls show as button prompts around the screen edges, like the game's own: camera along the bottom left,
+framing on the left, the look on the right, photo and back at the bottom right, each with its current value. They show
+the keys of the device you used last and switch as soon as you touch the other one: keyboard keys, Xbox buttons, or
+PlayStation buttons (Cross, Circle, Square, Triangle, L1, R1...) when a PlayStation controller is plugged in. H / pad
+Back hides all of them for a clean screen (and shows them again). Screenshots never include them.
 
 | Key | Pad | |
 |---|---|---|
 | mouse | right stick | look around |
 | W / A / S / D | left stick | move along the view (Shift / left stick click faster, Ctrl slower) |
-| Q / E | RT / LT | up / down |
+| Q / E | RT / LT (R2 / L2) | up / down |
 | mouse wheel | D-pad up / down | zoom (field of view) |
-| Z / C | LB / RB | roll the camera |
-| R | | back to the view photo mode started with |
-| F | X | filter: none, black and white, sepia, warm, cold, noir, vivid, faded film, teal and orange, cel, clarity |
-| V | | vignette: off, light, strong |
-| T | | film grain: as set in PostFX, off, light, medium, strong |
+| Z / C | LB / RB (L1 / R1) | roll the camera |
+| R | right stick click | back to the view photo mode started with |
+| F | X (Square) | filter: none, black and white, sepia, warm, cold, noir, vivid, faded film, teal and orange, cel, clarity |
+| V | D-pad left | vignette: off, light, strong |
+| T | D-pad right | film grain: as set in PostFX, off, light, medium, strong |
 | B / N / M + wheel | | brightness / contrast / saturation (hold the key and turn the wheel) |
 | X | | brightness, contrast and saturation back to normal |
-| G | Y | hide or show Death (with his weapons and a pickup gun in his hands) |
-| H | Back | hide or show the panel |
-| **Enter** | A | screenshot |
-| **Esc** | B | back to the pause menu |
+| G | Y (Triangle) | hide or show Death (with his weapons and a pickup gun in his hands) |
+| H | Back (View / Share) | hide or show the controls |
+| **Enter** | A (Cross) | screenshot |
+| **Esc** | B (Circle) | back to the pause menu |
 
 Screenshots are PNG files in **Pictures\DS2Fix photos**, at the game's resolution, with the filters and without the
-panel or anything else of DS2Fix's. Each one is also added to the game's Steam screenshot library (F2 → General →
-Photo mode → **Add photos to Steam**, `[Photo] SteamScreenshots`, on by default; nothing happens without Steam).
-F12 stays Steam's own screenshot key. The camera stays within a few dozen metres
-of Death (the world further away isn't loaded). Leaving puts everything back: camera, zoom, HUD, filters, Death and
-the running world. Alt-tab or the Windows key don't end photo mode: it waits, frozen as it was, and takes keys again
-when you come back.
+button prompts or anything else of DS2Fix's. Each one is also added to the game's Steam screenshot library (F2 →
+General → Photo mode → **Add photos to Steam**, `[Photo] SteamScreenshots`, on by default; nothing happens without
+Steam). F12 stays Steam's own screenshot key. The camera stays within a few dozen metres of Death (the world further
+away isn't loaded). Leaving puts everything back: camera, zoom, HUD, filters, Death, the game's character fade and the
+running world. Alt-tab or the Windows key don't end photo mode: it waits, frozen as it was, and takes keys again when
+you come back.
 
 ## Fixes and features
 

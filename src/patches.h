@@ -177,6 +177,15 @@ inline constexpr PatchSpec kAttachObjectCamClassRef{
 inline constexpr PatchSpec kAnimCamClassRef{
     "fov.AnimCameraStateRef", "48 8B 15 ?? ?? ?? ?? 48 8B C8 41 FF 50 20 84 C0 74 1E 80 BF 65 01 00 00 00", 0,
     0x11FF30, 0};
+// FOV: World::GetNear(World*) -> float, the near plane every projection (render, culling) is built with: the cinematic
+// camera's own near, else the World default (0x1409E7D84). Inline hook; photo mode lowers it for close-ups.
+inline constexpr PatchSpec kWorldGetNear{
+    "fov.WorldGetNear",
+    "48 8B C4 57 48 83 EC 40 48 C7 40 D8 FE FF FF FF 48 89 58 08 48 89 70 18 0F 29 70 E8 48 8B F1 48 8D 50 10 E8 ?? ?? "
+    "?? ?? 90 48 8B 5C 24 58 48 85 DB 0F 84 81 00 00 00 48 8B BB 80 01 00 00 48 85 FF 74 75 48 8B 07 48 8B CF FF 50 08 "
+    "4C 8B 00 48 8B 15 ?? ?? ?? ?? 48 8B C8 41 FF 50 20 84 C0 74 1B 48 8B 87 80 00 00 00 48 85 C0 74 0A F3 0F 10 B0 90 "
+    "00 00 00",
+    0, 0x11FEA8, 0};
 
 // Camera: PlatformCameraState (the normal on-foot / combat / climbing camera; GhostHookCameraState shares these)
 // getters for its follow distance. Each returns the World camera-settings override (script, -1 = none; +0x30 max,
@@ -661,6 +670,12 @@ inline constexpr PatchSpec kVisualCullCompare{
 // with the LODDistances array. Mid hook: xmm0 /= multiplier^2.
 inline constexpr PatchSpec kSkinLodDistance{
     "drawdistance.skinLod", "F3 0F 59 D2 F3 0F 58 C2 E8 ?? ?? ?? ?? 39 5F 68 76 1B 48 8B 4F 60", 8, 0x8DCE83, 0};
+// SkinMeshVisual draw (0x140905008), near fade: `comiss xmm0, xmm11` with xmm0 = NearFadeStartDistance (Visual+0x20,
+// r14 = the visual). Above 0 the character fades out (drawn translucent, then not at all) as the camera comes closer
+// than NearFadeStart..NearFadeEnd; 0 takes the far-fade-only path. Mid hook: photo mode clears xmm0.
+inline constexpr PatchSpec kSkinNearFade{
+    "drawdistance.skinNearFade",
+    "F3 41 0F 10 46 20 48 8B 05 ?? ?? ?? ?? 41 0F 2F C3 0F 86 ?? ?? ?? ?? F3 0F 10 30 44 0F 28 CE", 13, 0x905192, 0};
 // Cheats (src/fixes/cheats.cpp). Damage events: float damage at +0x28, attacker at +0x160 / +0x168. Characters keep
 // their stats at [this+0x3D0] (+0 health, +4 wrath, floats).
 // Player::applyDamage(this, DamageEvent*), vtable slot 0x2D8 of most player classes. Death's own class (vtable
@@ -1478,7 +1493,7 @@ inline constexpr int kAkMainOutputChannelConfig = 0x3C, kAkPlatformRefills = 0x3
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kGameTime, kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kVideoEndCheck, kVideoAfterWait,  kStoryboardLoad, kWorldGetFov,
-                                 kAttachObjectCamClassRef, kAnimCamClassRef,
+                                 kAttachObjectCamClassRef, kAnimCamClassRef, kWorldGetNear,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,
                                  kCamAutoCenterFollow, kCamAutoCenterRotate, kCamAutoCenterWallClimb, kCamAerialUpdate, kCamGroundObject,
@@ -1489,7 +1504,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
-                                 kFadeModifierRef, kVisualCullCompare, kSkinLodDistance,
+                                 kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kLevelUpCheck,
