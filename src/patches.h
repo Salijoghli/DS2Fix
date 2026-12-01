@@ -422,6 +422,11 @@ inline constexpr PatchSpec kKeyRemapFindConflict{
     0, 0x1A8C00, 0};
 inline constexpr PatchSpec kKeyRemapSetBinding{
     "keybinds.SetBinding", "48 8B C4 89 50 10 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 50", 0, 0x16E940, 0};
+// Job workers (#72): in the platform object's lazy init (0x14074F828), `lea rax, [rip+X]` (0x14074F876) puts its
+// vtable in place; slot +0x20 is the processor count (0x1409E2208) the ThreadSystem sizes its workers by. Data patch.
+inline constexpr PatchSpec kPlatformVtable{
+    "workers.platformVtable", "F3 0F 11 05 ?? ?? ?? ?? 66 0F 7F 0D ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 88 15", 16, 0x74F876,
+    0};
 // Key Bindings: the keyboard input map's save (vtable slot 0x150, 0x14016C99C): writes controls.dcon. The game
 // calls it only from the input owner's shutdown (0x140268554, when map+0x2D, set by the load, is set), so bindings
 // were lost when the game wasn't left through its menu. Called (through the map's vtable, checked against this).
@@ -1356,7 +1361,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kHudUpdate, kUiManagerRef, kHudGearUpdate, kHealthBarCtor, kHudSoulsCtor,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
-                                 kGearFind,       kGhostHookConditional, kGearInputState, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave,
+                                 kGearFind,       kGhostHookConditional, kGearInputState, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable,
                                  kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,

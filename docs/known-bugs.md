@@ -28,9 +28,9 @@ MaxFps = 120` (or 60) is the workaround.
 
 | Status | Count |
 |---|---|
-| fixed | 9 (The Bloodless and the Drenchfort ball new on work/known-bugs, key bindings (#23) on work/known-bugs2) |
+| fixed | 10 (The Bloodless and the Drenchfort ball new on work/known-bugs, key bindings (#23) and many-core FPS (#72) on work/known-bugs2) |
 | partly | 19 |
-| open | 25 |
+| open | 24 |
 | vanilla-design | 8 |
 | not reproducible | 16 |
 | not fixable from a dll | 5 |
@@ -141,7 +141,7 @@ MaxFps = 120` (or 60) is the workaround.
 | 69 | Narrow FOV, no option; Gorehammer caps FOV at 50° | | S/154642447926185078, S/837249796380047200, PCGW-DE | **fixed** (Field of view, `fov.cpp`) | The Gorehammer cap not checked separately. |
 | 70 | Camera bobs / rises on lifts | | S/496881136917315780, DS2Fix user | partly | Lift camera fix built, in-game check `DS2Fix_lifttest` pending. |
 | 71 | Stutter and frame drops (Baneswood, Forge Lands, portals) | | wide; S/562533390397598462, S/586184264603665354, S/802344996812556584, PCGW-DE | partly | High-FPS streaming stutter fix and 1 ms timer (`gametiming.cpp`); empty controller slots answered from a cache instead of polled (`input.cpp`, `padcache.h`); DX9 shader / streaming hitches remain. |
-| 72 | Low FPS on many-core CPUs | Better with `start /affinity 3` or `AA` | PCGW-DE, S/1458455461492338760 | open | Worker threads spinning against each other or cross-CCD cache traffic. DS2Fix could set the affinity at startup, but it needs a measurement on an affected CPU first. |
+| 72 | Low FPS on many-core CPUs | Better with `start /affinity 3` or `AA` | PCGW-DE, S/1458455461492338760 | **fixed** (work/known-bugs2, `src/fixes/workers.cpp`; needs a check on an affected CPU) | Cause found: the ThreadSystem (0x1400C3634) starts one worker per logical processor minus one (count from GetSystemInfo, 0x1409E2208), and all workers share one job queue behind a spin lock that falls back to Sleep(0) (0x1400C3204); on 16-32 threads they fight over it. DS2Fix reports at most 8 processors to it (7 workers), as on the CPUs the game was made for. |
 | 73 | VSync behaves badly at 144 Hz | | GOG forum "issues with deathfinitive edition" | partly | DS2Fix frame limiter (`[FrameLimiter] MaxFps`) instead of the game's VSync. |
 | 74 | Black screen at 1440p fullscreen | | one; S/585055827813129691 | partly | Borderless mode avoids the exclusive mode change. |
 | 75 | Light shafts broken (Crowfather's first appearance) | Beam jumps | S/496880503073603518 | open | God-rays pass uses a screen-space sun position that jumps when the sun leaves the view; DS2Fix can only turn god rays off (`[PostFX] GodRays`). |

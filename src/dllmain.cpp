@@ -87,6 +87,7 @@
 #include "fixes/dialogexit.h"
 #include "fixes/waypoint.h"
 #include "fixes/worldmap.h"
+#include "fixes/workers.h"
 #include "log.h"
 
 static std::wstring GameDir(HMODULE self) {
@@ -209,6 +210,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         fixes::loadtimes::InstallEarly(g_dir);  // file / Sleep imports (load times, buffered archive reads)
         // Data only (no hook), before the game starts its sound engine.
         fixes::audio::InstallEarly();
+        fixes::workers::InstallEarly();  // before WinMain starts the job system
 
         if (HANDLE t = CreateThread(nullptr, 0, InitHooks, nullptr, 0, nullptr)) CloseHandle(t);
     } else if (reason == DLL_PROCESS_DETACH) {
