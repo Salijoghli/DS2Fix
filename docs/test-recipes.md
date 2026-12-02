@@ -261,3 +261,84 @@ Death (HitInfo flags ...)` (a crit shows `critical`), `Sacrifice: <ability> fire
 `Sacrifice: <ability> script ran: onHitVictim`, the per-minute line, then `SacrificeTest: FIGHT RESULT PASS fired:
 <ability> (N hits, C crits)`. SKIP: no possessed weapon equipped / no hit landed. FAIL lists what never fired; also
 look for `- not working?` warnings.
+
+## Lift camera (lifttest) and the elevator rail camera
+
+Both need a save that has reached the Kingdom of the Dead's dungeons (Z2_MD3 for the lift, Z2_MD2 for the chain
+elevator); the goto travels there. The user's settings for the report: `set=` lines below (session only).
+```
+DS2Fix_devtest:   god=1
+                  set=Camera/Height=28
+                  set=Camera/Side=16
+                  goto=Z2_MD3_Rm10/Z2_MD3_Rm10_Elevator_WP_Low
+DS2Fix_lifttest:  delay=20
+                  rides=2
+```
+The Z2_MD3 room 10 lift runs on its pressure switches (`Z2_MD3_Rm10_PressureSwitch_01x` / `02x`): if it doesn't move
+on arrival, step onto the switch on the platform (`do.py "hold:W:600"`, look at a shot first). Ride 1 standing still;
+on ride 2 jump once mid-ride (`do.py "key:space"`). Expected: `Camera: moving platform ride: Death stands on a ...
+moving up|down`, `LiftTest: ride 1 ended ...`, on ride 2 `Camera: jump on a moving lift: the jump camera hold is left
+out`, then `Camera: moving platform ride ended (...)` and `LiftTest: RESULT PASS` (camera-to-Death height within 6
+units; the jump ride may read FAIL in the probe's sample: what counts there is the log line and that the camera stays
+with Death in the shots). Off-switch comparison: F2 Dev > Testing "Lift: camera rides along" / "Lift: jumps keep the
+game's camera" off, ride again: the camera drifts (needs the game's Camera Autocenter off) / stays high on a jump.
+Not yet run in a session: the first run confirms the waypoint is on the platform and updates this recipe.
+
+Chain elevator (rail camera, `TrackCameraState`) in the same session or its own launch:
+```
+DS2Fix_devtest:   god=1
+                  set=Camera/Height=28
+                  goto=Z2_MD2_Rm03/Z2_MD2_Rm03_Elevator_Wpt_Level_01
+```
+Ride it with its switch (`Z2_MD2_Rm03_Elevator_PlayerOnSwitch`). Expected: `Camera: camera state TrackCameraState (rail
+camera: height/side offset eased out)`, then `Camera: camera state PlatformCameraState (free camera again)`; shots
+during the ride frame the lift as the game does (no view pushed up). F2 Dev > Testing "Rail cameras: no height/side
+offset" off for comparison (the view sits 28 higher, looking over the scene).
+
+## Redemption on Despair (horsetest aim=1)
+
+```
+DS2Fix_devtest:    god=1
+                   gear=redemption
+                   goto=Z1_OS_03/12956,-4499,13042
+DS2Fix_horsetest:  delay=20
+                   aim=1
+                   shots=4
+```
+Meadow: open ground where Despair can be summoned. The probe summons Despair (the Mount key), rolls the wheel (gear
+must stay Redemption), fires 4 normal + 4 one-frame clicks, then aims (aim key held 0.4 s) and fires 4 with the game's
+aim camera and 4 with DS2Fix's, then dismounts; it presses keys, so nothing else may press keys meanwhile (~40 s).
+Expected: `GearScroll: riding Despair, ...`, `HorseTest: after wheel ... -> ok` x4, `Camera: riding Despair: the aim
+camera is the game's own (distance .., side 38 ...)` (side near 38 = over the shoulder), `HorseTest: aim round 1 (the
+game's aim camera): aim camera running, side ..`, `HorseTest: aim round 2 (DS2Fix's aim camera): ... side 0 ...`,
+`HorseTest: SHOT horse_aim_game`, `..._game_fired`, `horse_aim_ds2fix`, `..._ds2fix_fired` (the watcher takes them),
+`HorseTest: RESULT PASS wheel checks 4/4 ok, normal clicks 4/4 shots, ..., aiming: 4/4 shots with the game's aim
+camera, 4/4 with DS2Fix's ...`. The ammo counts a shot even when it goes into Despair, so look at the `*_fired` shots:
+with the game's aim camera the reticle sits right of Death and the shots fly off; with DS2Fix's the reticle sits on
+Death / Despair's head. Report both pictures to the user (the cause is not proven by the count alone).
+
+## Arena fight after its last wave (arenatest done=1)
+
+A fight spawned by a `SpawnMonsterEventModule`, with Death standing in it until every wave is out. Best: a save made
+right before an arena fight (or the user's DLC cave rooms `Cave_Rm07`, `goto=Cave_Rm07/56174,-18952,-2850`, if that
+save hasn't done them). Without one, the Forge Lands construct fight, re-armed:
+```
+DS2Fix_devtest:    god=1
+                   goto=Z1_OS_06_01/Z1_OS_06_01_Enc01_Home_Wpt
+                   flag=z1os0801/gatecombatdone=False
+                   goto=Z1_OS_06_01/Z1_OS_06_01_Respawn_Wpt_02
+                   goto=Z1_OS_06_01/Z1_OS_06_01_Enc01_Home_Wpt
+DS2Fix_arenatest:  done=1
+                   wait=600
+```
+The flag line must log `Dev: flag z1os0801/gatecombatdone: True -> False`; the second goto leaves and the third comes
+back so the encounter's trigger (`Z1_OS_06_01_TrgReg_GCombat_01`) fires again. Unconfirmed place: the first run
+confirms or fixes it (then the `Arena: encounter ...` lines give the area's centre). Stand still (god mode) so the
+fight doesn't end first. Expected: `Arena: encounter 0x...: N enemies alive, M spawn points (M seen), ...`,
+`Arena: encounter 0x...: spawning done (the game emptied its spawn point list); the area stays the M spawn points
+seen (radius ...)`, `ArenaTest: fight's spawn points: 0 in the game's list, M kept by DS2Fix`, `ArenaTest: fight area
+around ... (0 spawn points in the game's list, M kept); holding the enemy at ...`, `Arena: enemy from spawn point ...
+stuck: outside the fight's area ...; brought it back ...`, `ArenaTest: RESULT PASS enemy at ...: still on the fight's
+list, inside the area ...`. With F2 Dev > Testing "Arena: keep the spawn points" off the same run ends in `RESULT SKIP
+no arena fight with Death inside it came up` (the old behaviour: no area after the last wave). Several launches may be
+needed: the fight's gates close once (autosave guard: the dev toolkit's save guard is on from its first command).

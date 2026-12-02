@@ -198,6 +198,25 @@ state flickering 1 / 3), and no pull happens. The Swarm is not among the creatur
 game sees the phantom as a candidate but never validates it: vanilla behaviour; DS2Fix doesn't touch Deathgrip
 targeting.
 
+## How the lift, horse aim and arena fixes work (user reports, 2026-12-02)
+
+- **Lifts** (`src/fixes/camera.cpp` "Moving platforms", decision in `src/liftlogic.h`, unit tested): the on-foot camera
+  is carried with Death's moving ground object (the character physics' contact under his feet); a jump that takes off
+  during a ride or within 0.5 s of one gets no jump camera hold, because the hold keeps the camera at its take-off
+  height in the world while the lift goes on moving Death. Rail cameras (`TrackCameraState`, elevator rides) get no
+  height / side offset. F2 Dev > Testing: "Lift: camera rides along", "Lift: jumps keep the game's camera", "Rail
+  cameras: no height/side offset". Check: `DS2Fix_lifttest` (docs/test-recipes.md).
+- **Aiming on Despair** (`camera.cpp` "Aim on the horse"): the horse aims with the same `TargetCameraState` as on foot,
+  so DS2Fix's aim view (platform distance, no side offset, on-foot focus height, aim higher) applied there too and put
+  the reticle's aim ray through Death into the horse. While the gear owner's mounted flag is set
+  (`gearscroll::Riding()`) the aim camera is the game's. F2 Dev > Testing "Horse: the game's aim camera". Check:
+  `DS2Fix_horsetest` with `aim=1`.
+- **Arena fights after the last wave** (`src/fixes/arena.cpp`, `arenalogic::PointSet`, unit tested): the game empties a
+  `SpawnMonsterEventModule`'s spawn point list right after its last spawn (0x1406B47D1, after output 2 "Done
+  Spawning"), and the fight's area came from that list, so a stuck last enemy was never brought back. The spawn-step
+  hook now reads the list before every step and the fight keeps every point it saw. F2 Dev > Testing "Arena: keep the
+  spawn points". Check: `DS2Fix_arenatest` with `done=1`.
+
 ## How aim higher works
 
 The aim camera (TargetCameraState: Redemption, pickup guns, Deathgrip, Voidwalker) keeps its pitch within its

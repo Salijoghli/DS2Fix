@@ -90,6 +90,18 @@ EditorProbe Probe();
 
 // Jump camera hold (see camera.cpp): always on; the setter is for the jump camera probe only (not saved). Any thread.
 bool JumpHoldEnabled();
+// F2 Dev > Testing switches (session only, all on by default; each goes once the user confirms its fix in game):
+// riding Despair the aim camera is the game's own (no DS2Fix distance / side / height / aim higher); the on-foot
+// camera rides along with a moving lift; a jump on a moving lift gets no jump camera hold; rail cameras (elevator
+// rides) get no height / side offset. Any thread.
+bool HorseGameAimOn();
+void SetHorseGameAim(bool on);
+bool LiftRide();
+void SetLiftRide(bool on);
+bool LiftJumpGame();
+void SetLiftJumpGame(bool on);
+bool RailNoOffset();
+void SetRailNoOffset(bool on);
 void SetJumpHold(bool on);
 // F2 Dev "Testing" switches (session only, both on) until the landing behaviour is confirmed in game: after a jump the
 // view waits for the game's camera instead of easing to it, and a normal jump landing's camera shake is skipped.

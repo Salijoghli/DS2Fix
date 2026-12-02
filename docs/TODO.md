@@ -143,6 +143,33 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   Drenchfort entrance room: expect "Rolleyball: Z1_MD2_Rm01_PushStatue was below its room ... put back" and
   "BallTest: RESULT PASS".
 
+- [ ] Paths that stay blocked (user, 2026-11-30, build/shots/user_blocked_path.webp: a Forge Lands cave mouth Death
+  can't walk into; vanilla too). Work on work/fix-userbugs: the arena fix (src/fixes/arena.cpp) never covered a stuck
+  LAST enemy: the game empties a SpawnMonsterEventModule's spawn point list after its last spawn (0x1406B47D1), the
+  fix worked out the fight's area from that live list, so after the last wave no area, Death never "inside", no
+  bring-back, gates and exits shut (the user's log 2026-12-02 shows "7 spawn points" -> "0 spawn points, area around
+  (0, 0, 0)"). Fixed: every spawn point seen is kept per fight (read in the spawn-step hook before each step); F2 Dev >
+  Testing "Arena: keep the spawn points". Probe DS2Fix_arenatest "done=1" (docs/test-recipes.md). Still open: the
+  user's cave is not identified; blockers that aren't arena gates (room load gates "_Door_ForceLoad", script
+  "_PlayerBlocker_"s, 449 "_Blocker_" objects in worlds.bin) are not covered: next time it happens, a problem report
+  export right there (Where: line, Arena: lines) tells which.
+- [ ] Redemption on Despair: the pistol sometimes doesn't shoot while aiming (user, 2026-11-28). work/horse-aim (no wheel
+  gear switching / Soul Splitter while riding) is in test/v05. Work on work/fix-userbugs: the horse aims with the same
+  TargetCameraState, so DS2Fix's on-foot aim view applied there too (distance, side 0 instead of the horse's 38, the
+  on-foot focus height, aim higher): the aim ray through the reticle ran through Death into Despair's head / neck
+  (cause suspected, not proven in game). Now the aim camera is the game's own while riding (camera.cpp "Aim on the
+  horse"); F2 Dev > Testing "Horse: the game's aim camera". Probe DS2Fix_horsetest "aim=1": rounds with the game's and
+  DS2Fix's aim camera, SHOT horse_aim_* lines; look at where the shots go. Vanilla #87 (middle-mouse binding on the
+  horse) stays open: the input map falls back to the gameplay binding in context 2, no difference found statically.
+- [ ] Elevator camera (user, 2026-11-28, [Camera] Height=28, Side=16, FOV x1.7). In test/v05 already: no height / side
+  offset on rail cameras (TrackCameraState, e.g. the Z2_MD2 room 3 chain elevator) and the on-foot camera carried
+  with a moving lift (Z2_MD3 room 10 shaft; the drift there is the game's Camera Autocenter off). Work on
+  work/fix-userbugs: a jump on a moving lift got the jump camera hold, which keeps the camera at its take-off height
+  in the world while the lift moves Death (on a lift going down: the camera stays high above him): no hold for jumps
+  during / within 0.5 s of a ride (liftlogic.h, unit tested; ride decision moved there too). F2 Dev > Testing: "Lift:
+  camera rides along", "Lift: jumps keep the game's camera", "Rail cameras: no height/side offset". Probe
+  DS2Fix_lifttest (docs/test-recipes.md), then the user rides an elevator with Height 28.
+
 ## Before 1.0
 - [ ] Movable minimap (user, 2026-12-02): MinimapX / MinimapY / MinimapScale in [HUDLayout] (Custom), and presets /
   HUD corners free to place it (e.g. Bottom right could then swap it to the opposite corner). Needs the markers to
@@ -184,13 +211,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 - [ ] Pause menu text flickers for ~0.1 s when it opens with Esc (user, 2026-11-30): the rows flash once. Check
   whether DS2Fix's pause menu changes (Restart row insert, frame fit, row layout in native.cpp) re-layout the rows
   after the first frame; if so, apply them before the menu is first drawn. (2026-11-30)
-- [ ] Bug: paths sometimes stay blocked, the area can't be continued without restarting (user, 2026-11-30).
-  Screenshot build/shots/user_blocked_path.webp: a cave mouth in orange rock (Forge Lands look) with a dark pool
-  inside, Death can't walk in. User: "these kind of doors" = room-transition openings (cave mouths / doorways
-  into the next room) that stay blocked. Vanilla bug: the user had it before DS2Fix. Find what keeps the door closed (room streaming /
-  load gate / script state) and add an always-on fix. Needs: which path / room, a screenshot, and the log or a problem report export right when it happens,
-  ideally a save from just before. Then find which barrier / script state doesn't clear and add an always-on fix
-  (like the arena and Drenchfort fixes). (2026-11-30)
 - [ ] Earth weapon aiming (user, 2026-11-30): the gun Death holds in the Earth location (not Redemption); check
   each against vanilla first:
   - Cheat: no cooldown / no overheat for that weapon (Cheats tab, off by default).
@@ -304,33 +324,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   checks, "HudTest: RESULT ...". To test: one session in gameplay with the HUD up, then look at each preset in F2.
 - [x] HUD corner layouts (user, 2026-12-01): built as "HUD corner presets" above (work/hud-final); the open
   questions (minimap, Top left, potions over the bars) were decided there. (2026-12-01)
-- [ ] Bug: aiming Redemption from the horse, the pistol sometimes doesn't shoot (user, 2026-11-28). Check whether
-  it is ours (aim camera hook / AimStrength, mouse button handling in input.cpp, gear switching, key combos) or vanilla;
-  try with the aim camera change off and with a controller. (2026-11-28)
-  Found (2026-11-29, branch work/horse-aim): on Despair the game allows only Redemption (setActiveGear refuses gear
-  without MountEquippable while mounted), but the DS2Fix wheel loop could still select Soul Splitter itself, and then
-  middle click was swallowed and sent to the (refused) setter: no shot. Fixed: wheel / pad gear switching paused and
-  Soul Splitter selection dropped while riding. Vanilla limits: 0.333 s cooldown, 10 ammo with timed regen. In-game
-  check: DS2Fix_horsetest flag file (see src/horsetest.h).
-- [ ] Elevator camera: riding an elevator the camera goes up (user, 2026-11-28). User has [Camera] Height=28, Side=16,
-  FOV x1.7; the log shows cinematic/gameplay camera switches around elevator rides. Check whether our height/side
-  offset or distance hook applies to the elevator camera state (should it be excluded like dialogue/cinematic?),
-  or whether it is vanilla. (2026-11-28)
-  Cause found (work/camera-elevator): elevator rides use the level scripts' CameraTrackModule = TrackCameraState
-  (a designer camera path + look-at path); our height/side offset moved that placed camera up without re-aiming.
-  Fixed: offset eased out on TrackCameraState (and back after). Needs the in-game check: ride the chain elevator in
-  Z2_MD2 room 3 (or Z1_LD rooms 2/10, Z0_CF room 6, Z2_LD Tn06) and look for "Camera: camera state TrackCameraState
-  (rail camera ...)" then "(free camera again)" in DS2Fix.log.
-  Second elevator (Z2_MD3 room 10 shaft, PlatformCameraState only, 2026-11-29): not DS2Fix. In that session the log
-  shows height +0, side +0, distance x1.00 and AerialFollow on during the ride; only FOV x1.7 was active. The
-  camera's height drift comes from the game's Camera Autocenter option being off (sideways follow only, no tilt
-  recentering; vertical moves only through the distance clamp, pinned to 300/300 by the room's influence region).
-  Now logged: "Camera: the game's Camera Autocenter option is on/off" and "Camera: on-foot camera distance (game)
-  min..max (area override ...)". User wants it fixed anyway (2026-11-29): work/camera-elevator now carries the
-  on-foot camera with Death's moving ground object (lift), always on. Needs the in-game check: flag file
-  DS2Fix_lifttest (optional "delay=<s>", "rides=<n>", "log"), ride the Z2_MD3 room 10 lift standing still; expect
-  "Camera: moving platform ride: Death stands on a ... moving up/down" then "... ride ended ..." and
-  "LiftTest: RESULT PASS" (camera-to-Death height within 6 units).
 - [ ] Controller test (gear buttons, menu scrolling, XInput, Steam Input in background); afterwards remove the
   controller gear-button settings. (2026-11-28) Include the empty-slot cache (2026-12-01, the friend's stutter
   with no / disconnected controller): start without a pad, plug one in and unplug it mid-session; expect

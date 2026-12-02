@@ -26,6 +26,11 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Stuck enemies in arena fights**: the fix now also works after a fight's last wave has come out. Until now it
   lost track of the fight's area as soon as the game had spawned every enemy, so a stuck last enemy (the usual case)
   kept the gates and the room's exits shut.
+- **Redemption on Despair**: aiming from the horse keeps the game's own over-the-shoulder aim camera. DS2Fix's on-foot
+  aim view (camera centred behind Death) could put the aim point on Despair's head, so the pistol sometimes seemed
+  not to shoot.
+- **Lifts**: a jump on a moving lift keeps the game's camera instead of the jump camera's fixed height, which left the
+  camera far above Death on a lift going down.
 ### Changes
 - **Possessed weapon sacrifice**: `DS2Fix.log` records when a carried-over special ability fires in combat (the
   first 5 times in detail, then a count per minute) and warns when one should have fired and never did.
