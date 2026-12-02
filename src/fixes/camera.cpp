@@ -88,8 +88,8 @@
 //           the take-off height, ends on landing (also in a ground move state such as "Land" / "Idle - Move" while the
 //           grounded flag still reads clear on stairs), on a ledge or wall grab or when the
 //           platform camera stops running (wall climb, cinematics). After landing the view stays where it
-//           was until the game's camera comes to it (jumpcamlogic.h CatchUp; what is left after 1 s eases out over
-//           0.35 s), and a normal landing's camera shake is skipped (OnShakeAdd; not after falls or heavy landings). A move state with its
+//           was while the game's camera settles (until it stops moving for 0.2 s, at most 0.6 s), then the
+//           difference blends out over 2 s (jumpcamlogic.h Release), and a normal landing's camera shake is skipped (OnShakeAdd; not after falls or heavy landings). A move state with its
 //           own camera desc (the slam's "combatplatformcamerastate") may swap the camera state mid-air; the decision
 //           carries on across a swap and starts over only after a gap (level load).
 // Editor   The live camera editor (menu/cameditor.cpp) sets the values without the ini (SetLive, fov::SetScaleLive),
@@ -688,7 +688,8 @@ unsigned g_jhApplied = 0;                     // hold id whose held values are s
 bool g_jhRendering = false;                   // the last gameplay matrix was held
 float g_heldZ = 0, g_heldPitch = 0, g_heldX = 0, g_heldY = 0;  // the camera when the hold started
 float g_lastDz = 0, g_lastDp = 0;             // correction applied to the last held matrix
-float g_relDz = 0, g_relDp = 0;               // correction during the release (CatchUp, then eased out)
+float g_relDz = 0, g_relDp = 0;               // correction at landing (the plain ease, Dev switch off)
+jumpcam::Release g_release;                   // the release after landing (Dev switch on)
 double g_easeAt = -1;                         // release start (landing, s), -1 = none
 float g_lastGameZ = 0, g_lastGamePitch = 0;   // the game's camera on the last held matrix
 // The 0.5 s after a landing (jumptest): the rendered and the game's camera at landing.
@@ -757,6 +758,7 @@ void ApplyJumpHold(float* m) {
     if (!prev) {  // back from another camera (cinematic, rail, menu): nothing carried over
         g_jhRendering = false;
         g_easeAt = -1;
+        g_release.active = false;
     }
     float dz = 0, dp = 0, frameTurn = 0;
     if (held) {
@@ -795,6 +797,8 @@ void ApplyJumpHold(float* m) {
             g_relDz = g_lastDz;
             g_relDp = g_lastDp;
             g_easeAt = now;
+            g_release.Begin(now, g_prevZ, g_prevPitch, m[14], pitch);
+            if (!g_landCatchUp.load(std::memory_order_relaxed)) g_release.active = false;
             g_landAt = now;
             g_landZ = g_prevZ;
             g_landPitch = g_prevPitch;
@@ -806,16 +810,15 @@ void ApplyJumpHold(float* m) {
             }
         }
         if (g_easeAt >= 0) {
-            double t = now - g_easeAt;
-            double catchUp = g_landCatchUp.load(std::memory_order_relaxed) ? jumpcam::kCatchUpMax : 0.0;
-            if (t < catchUp) {  // the view stays where it was until the game's camera comes to it
-                g_relDz = jumpcam::CatchUp(g_relDz, g_prevZ - m[14]);
-                g_relDp = jumpcam::CatchUp(g_relDp, g_prevPitch - pitch);
-                dz = g_relDz;
-                dp = g_relDp;
-                if (dz == 0.0f && dp == 0.0f) g_easeAt = -1;
-            } else {  // not settled (the game's camera went elsewhere): ease the rest out
-                float w = jumpcam::EaseOutWeight(static_cast<float>((t - catchUp) / kHoldEase));
+            if (g_release.active) {  // still at landing while the game's camera settles, then a slow blend
+                if (g_release.Step(now, m[14], pitch)) {
+                    dz = g_release.dz;
+                    dp = g_release.dp;
+                } else {
+                    g_easeAt = -1;
+                }
+            } else {  // Dev switch off: the plain ease from the correction at landing
+                float w = jumpcam::EaseOutWeight(static_cast<float>((now - g_easeAt) / kHoldEase));
                 if (w <= 0.0f) g_easeAt = -1;
                 dz = g_relDz * w;
                 dp = g_relDp * w;
@@ -1353,7 +1356,8 @@ bool JumpHoldEnabled() { return g_jumpHold.load(std::memory_order_relaxed); }
 bool LandingCatchUp() { return g_landCatchUp.load(std::memory_order_relaxed); }
 void SetLandingCatchUp(bool on) {
     if (g_landCatchUp.exchange(on) != on)
-        logger::Info("Camera: landing {} (Dev tab)", on ? "waits for the game's camera" : "eases to the game's camera");
+        logger::Info("Camera: landing {} (Dev tab)", on ? "kept still while the game's camera settles"
+                                                       : "eases to the game's camera in 0.35 s");
 }
 bool LandingShakeSkip() { return g_landShakeSkip.load(std::memory_order_relaxed); }
 void SetLandingShakeSkip(bool on) {

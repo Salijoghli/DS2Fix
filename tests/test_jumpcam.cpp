@@ -1,5 +1,8 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <cmath>
+
 #include "jumpcamlogic.h"
 
 using namespace jumpcam;
@@ -192,24 +195,65 @@ TEST_CASE("jump camera: move state names") {
     CHECK_FALSE(IsTraversalName("+0x18 Melee - Air Combo 1"));
 }
 
-TEST_CASE("jump camera: the release keeps the view still while the game's camera comes to it") {
-    // Held 20 above the game's camera at landing; the game's camera springs up toward the held one.
-    float c = 20.0f, rendered = 120.0f;
-    for (float game = 100.0f; game <= 125.0f; game += 2.5f) {
-        c = CatchUp(c, rendered - game);
-        if (game < rendered) {
-            CHECK(game + c == doctest::Approx(rendered));  // the view doesn't move
-        } else {
-            CHECK(c == 0.0f);  // reached / passed: the game's camera from here on, no ease
+namespace {
+// Runs a release at 60 FPS with the game's camera settling from (z0, p0) by (dZ, dP) over `settle` s after landing;
+// returns the largest move of the rendered camera (game + correction) against landing in the first 0.5 s, and how
+// long the release lasted.
+struct ReleaseRun {
+    float maxDz = 0, maxDp = 0;
+    double length = 0;
+};
+ReleaseRun RunRelease(float dZ, float dP, double settle, float heldDz = 0.0f, float heldDp = 0.0f) {
+    const float z0 = 100.0f, p0 = -15.0f;
+    Release r;
+    r.Begin(0.0, z0 + heldDz, p0 + heldDp, z0, p0);
+    ReleaseRun out;
+    for (int i = 1; i < 600; ++i) {
+        double t = i / 60.0;
+        float k = settle > 0 ? static_cast<float>(std::min(1.0, t / settle)) : 1.0f;
+        float gz = z0 + dZ * k, gp = p0 + dP * k;
+        if (!r.Step(t, gz, gp)) {
+            out.length = t;
+            break;
+        }
+        if (t <= 0.5) {
+            out.maxDz = std::max(out.maxDz, std::fabs(gz + r.dz - (z0 + heldDz)));
+            out.maxDp = std::max(out.maxDp, std::fabs(gp + r.dp - (p0 + heldDp)));
         }
     }
-    // The game's camera moves away (Death walks downhill): the correction is kept, the view follows the game's.
-    CHECK(CatchUp(5.0f, 8.0f) == 5.0f);
-    // Below, the same way round.
-    CHECK(CatchUp(-6.0f, -4.0f) == -4.0f);
-    CHECK(CatchUp(-6.0f, 1.0f) == 0.0f);
-    CHECK(CatchUp(0.0f, 3.0f) == 0.0f);
-    CHECK(CatchUp(3.0f, 0.001f) == 0.0f);
+    return out;
+}
+}  // namespace
+
+TEST_CASE("jump camera: the release keeps the view still while the game's camera settles after landing") {
+    for (double settle : {0.1, 0.2, 0.3, 0.45}) {  // the game's camera turns 7 degrees and drops 4 after landing
+        ReleaseRun r = RunRelease(-4.0f, 7.0f, settle);
+        CHECK(r.maxDz < 1.0f);
+        CHECK(r.maxDp < 0.5f);
+        CHECK(r.length > 0.0);  // it ends (blended out)
+        CHECK(r.length < Release::kStillMax + Release::kResidualBlend + 0.1);
+    }
+    // A correction still held at landing (held 6 above, 3 degrees down) is released the same way.
+    ReleaseRun r = RunRelease(2.0f, -5.0f, 0.3, 6.0f, -3.0f);
+    CHECK(r.maxDz < 1.0f);
+    CHECK(r.maxDp < 0.5f);
+}
+
+TEST_CASE("jump camera: the release starts blending at once when the game's camera goes far (view turned)") {
+    Release r;
+    r.Begin(0.0, 100.0f, -15.0f, 100.0f, -15.0f);
+    float gp = -15.0f;
+    double t = 0;
+    for (int i = 1; i < 30 && !r.blending; ++i) {  // the player turns the view up fast (90 degrees / s)
+        t = i / 60.0;
+        gp += 1.5f;
+        r.Step(t, 100.0f, gp);
+    }
+    CHECK(r.blending);
+    CHECK(std::fabs(r.dp) <= Release::kMaxP);
+    float before = gp + r.dp;
+    r.Step(t + 1.0 / 60.0, 100.0f, gp);
+    CHECK(std::fabs(gp + r.dp - before) < 0.1f);  // no step when blending starts
 }
 
 TEST_CASE("jump camera: release ease") {

@@ -234,7 +234,7 @@ void Testing() {
     bool catchUp = fixes::camera::LandingCatchUp();
     if (ImGui::Checkbox("Landing: wait for the game's camera", &catchUp)) fixes::camera::SetLandingCatchUp(catchUp);
     ImGui::SameLine();
-    ImGui::TextDisabled("on: after a jump the view stays still until the game's camera reaches it; off: 0.35 s ease");
+    ImGui::TextDisabled("on: at landing the view stays still while the game's camera settles, then blends in 2 s; off: 0.35 s ease");
     bool shakeSkip = fixes::camera::LandingShakeSkip();
     if (ImGui::Checkbox("Landing: skip the landing shake", &shakeSkip)) fixes::camera::SetLandingShakeSkip(shakeSkip);
     ImGui::SameLine();
