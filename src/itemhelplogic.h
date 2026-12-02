@@ -455,6 +455,11 @@ constexpr int kPanelLinesSmall = 7;  // 102.6 / (17.7 * 0.75): after the step do
 //   2. Under all shown rows, across both columns, up to textRight.
 // Both down to textBottom (h <= 0 when there is no room). The caller takes the first the text fits in (stepping the
 // font down to 75 %), else the last one with the panel's backing extended under the text.
+struct Box {
+    double x = 0, y = 0, w = 0, h = 0;
+    bool visible = true;
+};
+
 struct TextArea {
     Box box;
     bool column = false;  // the right column (else under the rows)
@@ -540,11 +545,6 @@ inline bool LabelMatches(const std::string& label, const std::vector<std::string
     if (label.empty()) return false;
     return std::find(sent.begin(), sent.end(), label) != sent.end();
 }
-
-struct Box {
-    double x = 0, y = 0, w = 0, h = 0;
-    bool visible = true;
-};
 
 // Where the help text goes in a run-time panel: under the lowest shown row (+gap), as wide as all the rows together
 // (both columns), down to the panel's bottom (- margin) when it is known and below that point (else 0 height: the
