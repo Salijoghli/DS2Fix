@@ -182,7 +182,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
     fixes::inventorygrid::Install();   // after appearancemenu: pads the grid list after the catalog filled it
-    fixes::shop::Install();  // after itemhelp (window names, Name strings) and gamestate
+    fixes::shop::Install();  // after itemhelp (window lookups feed gamestate) and gamestate
     fixes::devtools::Install(g_dir);   // dev toolkit (F2 Dev tab, DS2Fix_devtest); after cheats, hud and worldmap
     gfxtest::Install(g_dir);  // after postfx: its capture must see the film grain; nothing without the flag file
     bgtest::Install(g_dir);   // background-running test probe; nothing without the flag file
@@ -215,7 +215,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     aimpitchtest::Install(g_dir);  // aim pitch limit probe; nothing without the flag file
     phototest::Install(g_dir);  // photo mode check; nothing without the flag file
     itemhelptest::Install(g_dir);  // item help text check; nothing without the flag file
-    shoptest::Install(g_dir);  // shop quantity / item popup check; nothing without the flag file
+    shoptest::Install(g_dir);  // shop item popup check; nothing without the flag file
     itemtexttest::Install(g_dir);  // item panel / skill description text check; nothing without the flag file
     soundtest::Install(g_dir);  // roll sound check; nothing without the flag file
     idletest::Install(g_dir);   // idle footstep check; nothing without the flag file

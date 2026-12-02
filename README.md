@@ -59,7 +59,6 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 
 **Inventory and appearance**
 - Gear categories hold 42 items instead of 21
-- Buy several of Vulgrim's boxes at once, one popup listing what you got
 - No "Random Item" popup for shop items that are always the same (Legacy Artifact)
 - Wear the look of another armor set or weapon while keeping the stats of the equipped one
 - Sacrificed weapons can pass their special abilities to a possessed weapon, and legendary weapons can now be

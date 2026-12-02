@@ -290,7 +290,6 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_bloom.cpp
         tests/test_splitteraim.cpp
         tests/test_blackbars.cpp
-        tests/test_shop.cpp
         tests/test_modpage.cpp
         tests/test_bosses.cpp
         tests/stubs.cpp)

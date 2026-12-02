@@ -17,11 +17,6 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   (`[Camera] NoLockOnBars`) and **No black bars in cutscenes** (`[Camera] NoCutsceneBars`, also finishers and other
   scripted moves) remove the letterbox bars the game slides in. The picture under them is always drawn, so the full
   frame shows; pre-rendered videos keep the bars that are in the video.
-- **Buy several boxes at once** in Vulgrim's shop: on a box (Gilded, Jeweled, ... and the Legacy Artifact)
-  Left / Right (D-pad, left stick) set how many to buy, up to what your gilt and Boatman coins pay for (20 at
-  most); a message at the top of the screen shows the number and the total. Accept buys them one after another
-  and stops early if one can't be bought; one popup lists everything the boxes gave. Respec, potions and gear
-  stay one at a time. `[Shop] MultiBuy` (on)
 - **No "Random Item" popup for fixed items**: the popup only comes when a purchase's result is random
   (Vulgrim's boxes); the Legacy Artifact just goes to the inventory. `[Shop] SkipFixedPopup` (on)
 ### Changes
