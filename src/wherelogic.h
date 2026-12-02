@@ -255,9 +255,24 @@ inline TravelStep TravelProgress(bool loadSeen, double secs, double movedFromSta
     return secs > kTravelTimeout ? TravelStep::Refused : TravelStep::Waiting;
 }
 
-// How far from the target Death may arrive before the toolkit puts him there: a waypoint or position is exact (the
-// game spawns him on it), a region's own spawn point is where the game should put him but may pick another start.
-inline double ArrivalSlack(bool exactSpot) { return exactSpot ? 300.0 : 1500.0; }
+// What a goto aims at, and how far from it Death may arrive before the toolkit puts him there: a position given with
+// the goto (a problem report's spot) always (only rounding is left), a waypoint (the game spawns him on it) beyond
+// 300, a region's own spawn point (the game may pick another start) beyond 1500.
+enum class TargetKind { Position, Waypoint, RegionSpawn };
+inline double ArrivalSlack(TargetKind k) {
+    return k == TargetKind::Position ? 5.0 : k == TargetKind::Waypoint ? 300.0 : 1500.0;
+}
+
+// Whether a toolkit command changes the game (and so must switch the save guard on first). Reads stay reads: flag /
+// objective without "=value", quest, savepos (a file of ours), wait, saves (handled by itself). Anything unknown counts
+// as a change.
+inline bool DevChangesGame(const std::string& cmd, const std::string& arg) {
+    static const char* kReads[] = {"quest", "savepos", "wait", "saves"};
+    for (const char* r : kReads)
+        if (IEq(cmd.c_str(), r)) return false;
+    if (IEq(cmd.c_str(), "flag") || IEq(cmd.c_str(), "objective")) return arg.find('=') != std::string::npos;
+    return !cmd.empty();
+}
 
 // Where a goto to `region` should end: the waypoint `waypoint` (>= 0), else the region's spawn point when it has one
 // (its position is the spawn waypoint's); false if neither (a region without a known spawn: no arrival check).

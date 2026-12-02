@@ -163,6 +163,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         fixes::postfx::InstallEarly();     // CreateTexture listener: finds the engine's depth buffer
         fixes::introvideos::InstallEarly(g_dir);  // and the startup probe (DS2Fix_introtest)
         fixes::savebackup::Install();      // file imports: copies a save slot before the game overwrites it
+        fixes::devtools::InstallEarly(g_dir);  // DS2Fix_devtest that changes the game: save guard on before the title
         fixes::loadtimes::InstallEarly(g_dir);  // file / Sleep imports (load times, buffered archive reads)
         // Data only (no hook), before the game starts its sound engine.
         fixes::audio::InstallEarly();
