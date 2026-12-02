@@ -43,6 +43,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Skipping with Esc / Start** no longer opens the pause menu, also for cutscenes, videos and scenes the game skips
   itself (the key let go after the scene ended reached the game).
 ### Bug fixes
+- **Hold to drop for every pickup gun**: the DLC demon gun was dropped on a tap of the interact key and chests didn't
+  open with it; now a tap opens chests, picks things up or talks with any carried gun, and only holding the key
+  0.3 s drops it.
 - **Enemy name and level while aiming** (Earth guns, Redemption, Deathgrip, Voidwalker) keep the size they have when
   locked on; they were drawn much bigger while aiming.
 - **Pause menu rows**: Mod Settings, Restart from checkpoint and Photo mode no longer go missing from the pause menu

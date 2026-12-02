@@ -246,6 +246,10 @@ void Testing() {
     if (ImGui::Checkbox("Aim: target name at lock-on size", &targetScale)) fixes::gun::SetAimTargetScaleFix(targetScale);
     ImGui::SameLine();
     ImGui::TextDisabled("on: while aiming, the target's name / level keep their lock-on size; off: the game's aim scale");
+    bool holdAll = fixes::gun::HoldAllGuns();
+    if (ImGui::Checkbox("Hold to drop: every gun", &holdAll)) fixes::gun::SetHoldAllGuns(holdAll);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the interact press is held back from its start (DLC demon gun too); off: handler only");
     bool aimLeave = fixes::gun::AimLeave();
     if (ImGui::Checkbox("Splitter: aim can always be left", &aimLeave)) fixes::gun::SetAimLeave(aimLeave);
     ImGui::SameLine();

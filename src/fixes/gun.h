@@ -15,6 +15,12 @@ bool AimingNow();
 // selected the aim key, gear key and middle click only keep aim mode from starting; while the aim camera is up they
 // reach the game, so the aim can be toggled off / fired (splitteraimlogic.h). Off = always held back (could stick).
 bool AimLeave();
+// Hold to drop for every pickup gun (F2 Dev > Testing, on by default; gunpresslogic.h): a keyboard / mouse interact
+// press with a gun in hand is held back from its start; the context manager acts on it (chest, item, lever, NPC);
+// held for the hold time it reaches the game, which drops the gun. Off = only through the game's interact handler
+// (works for Salvation, not for the DLC demon gun, which drops on the raw press).
+bool HoldAllGuns();
+void SetHoldAllGuns(bool on);
 // Aim target name at lock-on size (F2 Dev > Testing, on by default): while aiming, the lock-on reticle over the aimed
 // target (name, level, health) gets the fixed {1, 1} scale it has when locked on, not the aim camera's UI scale pair.
 bool AimTargetScaleFix();
