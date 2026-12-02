@@ -6,6 +6,7 @@
 // [HUD] BossName  Game: as the game (no boss name).
 //                 Top: the name of the boss whose health bar is on screen, at the top centre of the screen, in the
 //                 lock-on reticle's name style.
+#include <algorithm>
 #include <cwchar>
 
 namespace enemyinfo {
@@ -27,10 +28,11 @@ inline NameMode ParseName(const wchar_t* s) { return SameText(s, L"Top") ? NameM
 // The lock-on reticle's name text (reticule_focus.swf txtName, DefineEditText 15): font $MenuFontMedium, 30 px,
 // #FF0000, centred, no filters, the name as the game has it. In the reticle movie mcCharInfo is scaled 2x and the
 // movie is drawn small: "The Swarm" covers about 92 HUD stage units on screen (run28 screenshot, 2560x1440), which is
-// $MenuFontMedium at about 21 in the HUD movie (1280 x 720 stage).
+// $MenuFontMedium at about 21 in the HUD movie (1280 x 720 stage); the boss name is a bit larger (user: 21 * 1.28).
+// The label is also scaled with the HUD part it lines up with (Compact smaller, Large bigger; see PlaceLabel).
 inline constexpr const char* kReticleFont = "$MenuFontMedium";
 inline constexpr double kReticleNameColor = 0xFF0000;
-inline constexpr double kNameSize = 21;
+inline constexpr double kNameSize = 27;
 
 // Locked on: a lock-on reticle is on screen (visible, not faded out); it can keep a target while hidden.
 inline bool ReticleOn(bool visible, float opacity) { return visible && opacity > 0.01f; }
@@ -42,13 +44,84 @@ inline bool ShowLabel(NameMode n, bool inGameplay, bool hudHidden, bool haveBoss
     return n == NameMode::Top && inGameplay && !hudHidden && haveBoss && bossBarShown;
 }
 
-// Where the label goes (HUD stage units, 1280 x 720, y down): at the top (topY) unless the boss bar is up there (it
-// is with a HUD layout that has the bars at the top, e.g. bottom HUD corners): then right under the bar.
-inline constexpr double kLabelTop = 10, kLabelHeight = 30, kLabelGap = 4;
-inline double LabelY(bool haveBar, double barTop, double barBottom, double topY = kLabelTop,
-                     double height = kLabelHeight, double gap = kLabelGap) {
-    if (!haveBar || barTop >= topY + height + gap || barBottom <= topY - gap) return topY;
-    return barBottom + gap;
+// Where the label goes. The HUD movie (hudcanvas) has a 1280 x 720 stage drawn ShowAll over the whole screen (W x H
+// pixels): scale min(W / 1280, H / 720), centred, so on 16:10 / 21:9 the stage has room above / beside it.
+inline constexpr double kStageW = 1280, kStageH = 720;
+inline constexpr double kLabelTop = 10, kLabelHeight = 36, kLabelGap = 4;  // field height at scale 1 (stage units)
+
+struct PxRect {  // on screen, pixels (hud::Measured)
+    bool valid = false;
+    double l = 0, t = 0, r = 0, b = 0;
+};
+struct StageRect {
+    double l = 0, t = 0, r = 0, b = 0;
+    bool Overlaps(const StageRect& o) const { return l < o.r && o.l < r && t < o.b && o.t < b; }
+};
+struct StageMap {
+    double s = 1, ox = 0, oy = 0;  // pixel = stage * s + offset
+    StageMap(double w, double h) {
+        s = w > 0 && h > 0 ? std::min(w / kStageW, h / kStageH) : 1;
+        ox = (w - kStageW * s) / 2;
+        oy = (h - kStageH * s) / 2;
+    }
+    StageRect ToStage(const PxRect& p) const { return {(p.l - ox) / s, (p.t - oy) / s, (p.r - ox) / s, (p.b - oy) / s}; }
+    double TopVisible() const { return -oy / s; }  // stage y of the screen's top edge (< 0 on 16:10)
+};
+
+enum class AlignedTo { None, Health, Gear };
+inline const char* AlignedName(AlignedTo a) {
+    return a == AlignedTo::Health ? "health" : a == AlignedTo::Gear ? "gear" : "none";
+}
+struct Placement {
+    double y = kLabelTop;   // field top, stage units
+    double scale = 1;       // field scale (1 = kNameSize)
+    double centre = -1;     // stage y it was lined up with (-1 = none: plain top)
+    AlignedTo aligned = AlignedTo::None;
+    bool moved = false;     // moved off the line to keep clear of another HUD part / the boss bar
+};
+
+// The label's place: vertically centred on the top HUD row: the health part's centre line when health is at the top
+// (top corners), else the gear icon's (bottom corners: the gear icon sits at the top). Scaled like that part
+// (its [HUDLayout] Scale, from the preset or Custom; 50..200 %). Horizontally centred on the stage, `textW` wide at
+// scale 1. If that place overlaps one of `avoid` (health, potions, gear icon, minimap, ...: on screen, pixels) or the
+// boss bar (stage units; bottom corners put it at the top), it goes right under the lowest one it hits, repeatedly,
+// until clear. Plain top (kLabelTop) when neither part is known at the top.
+inline Placement PlaceLabel(double screenW, double screenH, const PxRect& health, double healthScale, const PxRect& gear,
+                            double gearScale, const PxRect* avoid, int nAvoid, const StageRect* bossBar, double textW) {
+    StageMap m(screenW, screenH);
+    Placement p;
+    auto top = [&](const PxRect& r) { return r.valid && (r.t + r.b) / 2 < screenH / 2; };
+    double partScale = 100;
+    if (top(health)) {
+        p.aligned = AlignedTo::Health;
+        StageRect s = m.ToStage(health);
+        p.centre = (s.t + s.b) / 2;
+        partScale = healthScale;
+    } else if (top(gear)) {
+        p.aligned = AlignedTo::Gear;
+        StageRect s = m.ToStage(gear);
+        p.centre = (s.t + s.b) / 2;
+        partScale = gearScale;
+    }
+    p.scale = std::clamp(partScale > 0 ? partScale / 100 : 1.0, 0.5, 2.0);
+    double h = kLabelHeight * p.scale, w = std::max(textW, 1.0) * p.scale;
+    p.y = p.centre >= 0 ? p.centre - h / 2 : kLabelTop;
+    p.y = std::max(p.y, m.TopVisible() + 2);
+    StageRect obs[24];
+    int n = 0;
+    for (int i = 0; i < nAvoid && n < 23; ++i)
+        if (avoid[i].valid) obs[n++] = m.ToStage(avoid[i]);
+    if (bossBar) obs[n++] = *bossBar;
+    for (int pass = 0; pass < n + 1; ++pass) {
+        StageRect me{kStageW / 2 - w / 2, p.y, kStageW / 2 + w / 2, p.y + h};
+        double below = -1;
+        for (int i = 0; i < n; ++i)
+            if (me.Overlaps(obs[i])) below = std::max(below, obs[i].b);
+        if (below < 0) break;
+        p.y = below + kLabelGap;
+        p.moved = true;
+    }
+    return p;
 }
 
 // Glyph check of the label's font: textWidth of "MMMMMMMM" (wide) against "iiiiiiii" (narrow) in that font. A font the

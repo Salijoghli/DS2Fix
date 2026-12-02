@@ -590,9 +590,13 @@ script's `registerBoss`: bit 10 of the monster's +0xCE4, kept by the boss manage
 reticle without text and the health bar (hudcanvas `_root.bosshealth`, bottom centre) without a name, so its name shows
 nowhere. With `[HUD] BossName` Top, DS2Fix adds a text field to the HUD movie (hudcanvas) and, after every HUD update,
 shows the registered boss's name (its description's text key, looked up in the player's language) while the boss bar
-is visible: at the top centre, or right under the bar when the bar's bounds reach the top. Its TextFormat is the
-reticle's `txtName` (DefineEditText in `reticule_focus.swf`): `$MenuFontMedium`, #FF0000, centred, no filters, plain
-case, with the size matched to how big the reticle's name looks on screen. The reticle's own clip can't be attached:
+is visible, centred on the stage. Its line is the top HUD row as the HUD layout last placed it (`hud::Measured`, the
+parts' rects on screen, converted to stage units through the movie's ShowAll mapping): the health part's centre line
+in the top corners, the gear icon's in the bottom corners, scaled with that part's `[HUDLayout]` Scale; if that place
+overlaps the health part, potions, gear icon, minimap (or the ammo pips / Splitter prompt / overheat meter while
+shown) or the boss bar, it moves down right under it (`PlaceLabel`). Its TextFormat is the reticle's `txtName`
+(DefineEditText in `reticule_focus.swf`): `$MenuFontMedium`, #FF0000, centred, no filters, plain case, size 27 (the
+reticle's name as it looks on screen, 21, plus about 30 %). The reticle's own clip can't be attached:
 it is a symbol of another movie. A glyph check ("MMMMMMMM" must lay out wider than "iiiiiiii"; a font the movie lacks
 draws boxes) keeps a label of boxes off screen. Regular enemies are not touched. Decisions in `src/enemyinfologic.h`
 (unit tested), game side in `src/fixes/enemyinfo.cpp`.

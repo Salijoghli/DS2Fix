@@ -10,9 +10,11 @@
 // BossName = Top: a text field DS2Fix adds to the HUD movie (hudcanvas _root.ds2EnemyName) shows the boss's name at the
 // top centre of the screen while its health bar is on screen (_root.bosshealth visible), in gameplay only, styled like
 // the reticle's txtName (font, colour, centred, no filters; size matched to how big the reticle's name looks on
-// screen). The description's name is a text key ("$Creature.TheSwarm.Name"), looked up in the player's language. With a
-// HUD layout that puts the bars at the top (the boss bar's bounds reach the label's place), the name goes right under
-// the bar instead. The reticle's own clip can't be used: it is a symbol of another movie (reticule_focus), and a movie
+// screen, a bit larger). The description's name is a text key ("$Creature.TheSwarm.Name"), looked up in the player's
+// language. It sits on the top HUD row: centred on the health part's centre line (top corners) or the gear icon's
+// (bottom corners), as the HUD layout (preset, Custom, corner) last placed them (hud::Measured), and scaled with that
+// part's [HUDLayout] Scale; if that overlaps the health bars, potions, gear icon, minimap or the boss bar (at the top
+// in the bottom corners), it moves down right under it (enemyinfologic.h PlaceLabel). The reticle's own clip can't be used: it is a symbol of another movie (reticule_focus), and a movie
 // can only attach its own library's symbols.
 //
 // Also: LockedTarget() for gearscroll (the regular lock-on reticle's target while that reticle is on screen).
@@ -75,6 +77,8 @@ void* g_labelRoot = nullptr;  // movie root the label was made in
 bool g_labelShown = false;
 std::string g_labelText;
 double g_labelY = -1;
+double g_labelScale = -1;
+double g_textWidth = 0;  // the label's textWidth for its text (field units, scale 1)
 double g_labelCheckAt = 0;
 
 std::mutex g_statusMutex;
@@ -180,17 +184,21 @@ bool ObjNumber(const gfx::Value& obj, const char* name, double& out) {
 }
 
 // The bar is on screen (visible, not faded out) and where (getBounds in _root's units).
-bool BossBar(void* root, double& top, double& bottom) {
+bool BossBar(void* root, ::enemyinfo::StageRect& r, bool& haveRect) {
     double vis = 0, alpha = 0;
     if (!gfx::GetNumber(root, (std::string(kBossBar) + "._visible").c_str(), vis) || vis == 0) return false;
     if (gfx::GetNumber(root, (std::string(kBossBar) + "._alpha").c_str(), alpha) && alpha < 1) return false;
     gfx::Value space, b;
-    top = bottom = -1;
+    haveRect = false;
     if (gfx::GetValue(root, "_root", space)) {
         if (gfx::InvokeResult(root, (std::string(kBossBar) + ".getBounds").c_str(), &space, 1, b) && (b.type & 0x8F) >= 8 &&
             b.objif) {
-            double t = 0, bt = 0;
-            if (ObjNumber(b, "yMin", t) && ObjNumber(b, "yMax", bt) && bt > t) top = t, bottom = bt;
+            double l = 0, t = 0, rr = 0, bt = 0;
+            if (ObjNumber(b, "xMin", l) && ObjNumber(b, "yMin", t) && ObjNumber(b, "xMax", rr) && ObjNumber(b, "yMax", bt) &&
+                bt > t && rr > l) {
+                r = {l, t, rr, bt};
+                haveRect = true;
+            }
         }
         gfx::ReleaseValue(b);
     }
@@ -277,6 +285,7 @@ bool EnsureLabel(void* root) {
     g_labelShown = false;
     g_labelText.clear();
     g_labelY = -1;
+    g_labelScale = -1;
     if (!MakeField(root) || !SetUpFormat(root)) {
         static int logged = 0;
         if (logged++ < 3) logger::Info("EnemyInfo: could not add the boss name to the HUD movie");
@@ -294,23 +303,37 @@ void HideLabel() {
     g_labelShown = false;
 }
 
-void ShowLabel(void* root, const std::string& text, double y) {
+// Text first (its width decides the placement), then PlaceAndShow.
+bool SetLabelText(void* root, const std::string& text) {
     double now = timing::Seconds();
     bool check = root != g_labelRoot || !g_labelShown || now >= g_labelCheckAt;
     if (check) {
         g_labelCheckAt = now + 1.0;
         if (!EnsureLabel(root)) {
             HideLabel();
-            return;
+            return false;
         }
     }
     if (text != g_labelText) {
         gfx::SetString(root, (std::string(kLabel) + ".text").c_str(), text.c_str());
         g_labelText = text;
+        g_textWidth = 0;
+        gfx::GetNumber(root, (std::string(kLabel) + ".textWidth").c_str(), g_textWidth);
     }
-    if (y != g_labelY) {
-        gfx::SetNumber(root, (std::string(kLabel) + "._y").c_str(), y);
-        g_labelY = y;
+    return true;
+}
+
+void PlaceAndShow(void* root, const ::enemyinfo::Placement& p) {
+    std::string f = kLabel;
+    if (p.scale != g_labelScale) {
+        gfx::SetNumber(root, (f + "._xscale").c_str(), p.scale * 100);
+        gfx::SetNumber(root, (f + "._yscale").c_str(), p.scale * 100);
+        gfx::SetNumber(root, (f + "._x").c_str(), ::enemyinfo::kStageW / 2 - kW * p.scale / 2);  // centred
+        g_labelScale = p.scale;
+    }
+    if (p.y != g_labelY) {
+        gfx::SetNumber(root, (f + "._y").c_str(), p.y);
+        g_labelY = p.y;
     }
     if (!g_labelShown) {
         gfx::SetValue(root, (std::string(kLabel) + "._visible").c_str(), gfx::Value::Bool(true));
@@ -341,6 +364,7 @@ void OnHudUpdate(void* hud, void* movie) {
         g_labelShown = false;
         g_labelText.clear();
         g_labelY = -1;
+        g_labelScale = -1;
     }
     Status st;
     st.frame = framelimiter::Frame();
@@ -357,15 +381,48 @@ void OnHudUpdate(void* hud, void* movie) {
     st.bossAlive = boss && ReadAlive(boss);
     const char* name = st.bossAlive ? ReadName(boss) : nullptr;
     if (name) st.name = name;
-    double barTop = -1, barBottom = -1;
-    st.bossBar = root && BossBar(root, barTop, barBottom);
-    st.barTop = barTop;
-    st.barBottom = barBottom;
+    ::enemyinfo::StageRect bar;
+    bool haveBar = false;
+    st.bossBar = root && BossBar(root, bar, haveBar);
+    st.barTop = haveBar ? bar.t : -1;
+    st.barBottom = haveBar ? bar.b : -1;
     bool inGameplay = gamestate::InGameplay() && !framelimiter::Loading();
     st.labelWanted = root && ::enemyinfo::ShowLabel(nameMode, inGameplay, hud::HiddenNow(), name != nullptr, st.bossBar);
-    st.labelY = ::enemyinfo::LabelY(barTop >= 0, barTop, barBottom);
-    if (st.labelWanted) ShowLabel(root, st.name, st.labelY);
-    else HideLabel();
+    if (st.labelWanted && SetLabelText(root, st.name)) {
+        // Line up with the top HUD row as the HUD layout (preset / Custom / corner) last placed it (hud::Measured, on
+        // screen, about once a second), and keep clear of the parts that could be in the way.
+        hud::MeasuredRect mr[hud::kMeasuredRects];
+        int sw = 0, sh = 0;
+        uint64_t frame = 0;
+        ::enemyinfo::PxRect health, gear, avoid[8];
+        double healthScale = 100, gearScale = 100;
+        int n = 0;
+        if (hud::Measured(mr, sw, sh, frame)) {
+            auto px = [](const hud::MeasuredRect& r) {
+                ::enemyinfo::PxRect q;
+                q.valid = r.valid && r.r > r.l && r.b > r.t;
+                q.l = r.l, q.t = r.t, q.r = r.r, q.b = r.b;
+                return q;
+            };
+            health = px(mr[0]);  // hudpresets::kPartKeys order: Health, Potions, ActiveGear, BossHealth, ...
+            gear = px(mr[2]);
+            healthScale = mr[0].scale;
+            gearScale = mr[2].scale;
+            for (int i : {0, 1, 2, hud::kMinimapRect}) avoid[n++] = px(mr[i]);
+            for (int i : {hud::kAmmoRect, hud::kPromptRect, hud::kOverheatRect})
+                if (mr[i].visible) avoid[n++] = px(mr[i]);
+        }
+        ::enemyinfo::Placement pl = ::enemyinfo::PlaceLabel(sw, sh, health, healthScale, gear, gearScale, avoid, n,
+                                                            haveBar ? &bar : nullptr, g_textWidth);
+        st.labelY = pl.y;
+        st.labelScale = pl.scale;
+        st.alignCentre = pl.centre;
+        st.aligned = ::enemyinfo::AlignedName(pl.aligned);
+        st.moved = pl.moved;
+        PlaceAndShow(root, pl);
+    } else {
+        HideLabel();
+    }
 
     st.font = g_font;
     st.glyphRatio = g_glyphRatio;
@@ -378,6 +435,7 @@ void OnHudUpdate(void* hud, void* movie) {
         gfx::GetString(root, (f + ".text").c_str(), st.labelText);
         gfx::GetNumber(root, (f + ".textWidth").c_str(), st.labelWidth);
         gfx::GetNumber(root, (f + "._y").c_str(), st.labelReadY);
+        gfx::GetNumber(root, (f + "._yscale").c_str(), st.labelReadScale);
         gfx::Value fmt;  // the format the text has now (read back: what the player sees)
         if (gfx::InvokeResult(root, (f + ".getTextFormat").c_str(), nullptr, 0, fmt) && (fmt.type & 0x8F) >= 8 &&
             gfx::SetValue(root, "_root.ds2EnemyFmtNow", fmt)) {

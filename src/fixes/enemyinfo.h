@@ -18,12 +18,17 @@ struct Status {
     double barTop = -1, barBottom = -1;  // its bounds (HUD stage units; -1 = not read)
     std::string name;            // the boss's name ("" = none)
     bool labelWanted = false;    // decided: the label is on screen
-    double labelY = 0;           // decided: its y (top, or under a boss bar at the top)
+    double labelY = 0;           // decided: its y (field top, HUD stage units)
+    double labelScale = 1;       // decided: its scale (the lined-up part's [HUDLayout] Scale)
+    double alignCentre = -1;     // decided: the stage y it is centred on (-1 = none: plain top)
+    std::string aligned;         // "health" / "gear" / "none": the top-row part it lines up with
+    bool moved = false;          // moved off that line to keep clear of another part / the boss bar
     bool labelFound = false;     // the label's text field exists in the HUD movie (read back)
     bool labelVisible = false;   // its _visible (read back)
     std::string labelText;       // its text (read back)
     double labelWidth = 0;       // its textWidth (read back; 0 = nothing laid out)
     double labelReadY = 0;       // its _y (read back)
+    double labelReadScale = 0;   // its _yscale (read back, percent)
     std::string fmtFont;         // its text format now (read back): font, size, colour
     double fmtSize = 0, fmtColor = -1;
     std::string font;            // font the label uses ("" = it failed the glyph check)

@@ -25,13 +25,102 @@ TEST_CASE("Boss name: only for a boss with its bar on screen") {
     CHECK_FALSE(ShowLabel(NameMode::Top, true, false, true, false));  // boss bar not shown / hidden
 }
 
-TEST_CASE("Boss name: at the top, under the boss bar when the bar is up there") {
-    CHECK(LabelY(false, -1, -1) == kLabelTop);
-    CHECK(LabelY(true, 610, 640) == kLabelTop);     // the game's bar: bottom centre
-    CHECK(LabelY(true, 20, 44) == 44 + kLabelGap);  // bars at the top (bottom HUD corners)
-    CHECK(LabelY(true, kLabelTop + kLabelHeight + kLabelGap, 120) == kLabelTop);  // just clear of it
-    double y = LabelY(true, 12, 40);
-    CHECK((y >= 40 || y + kLabelHeight <= 12));  // never overlapping
+namespace {
+// A HUD part on screen (pixels) from its place in HUD stage units on a W x H screen (as the HUD layout draws it).
+PxRect Px(double w, double h, double l, double t, double r, double b) {
+    StageMap m(w, h);
+    return {true, l * m.s + m.ox, t * m.s + m.oy, r * m.s + m.ox, b * m.s + m.oy};
+}
+double Centre(const Placement& p) { return p.y + kLabelHeight * p.scale / 2; }
+StageRect Label(const Placement& p, double textW) {
+    return {kStageW / 2 - textW * p.scale / 2, p.y, kStageW / 2 + textW * p.scale / 2, p.y + kLabelHeight * p.scale};
+}
+struct Screen {
+    const char* name;
+    double w, h;
+};
+constexpr Screen kScreens[] = {{"16:9", 1920, 1080}, {"16:10", 1920, 1200}, {"21:9", 2560, 1080}, {"4:3", 1600, 1200}};
+}  // namespace
+
+TEST_CASE("Boss name: on the top row with the health bars (top corners), every screen and preset scale") {
+    const double textW = 140;
+    for (auto& sc : kScreens)
+        for (double scale : {80.0, 100.0, 130.0})  // Compact, Original, Large
+            for (bool right : {false, true}) {     // top left / top right corner
+                CAPTURE(sc.name);
+                CAPTURE(scale);
+                CAPTURE(right);
+                double k = scale / 100;
+                // Health at one top corner (medallion + bars), gear icon at the other, potions under the health.
+                PxRect health = right ? Px(sc.w, sc.h, 1270 - 300 * k, 20, 1270, 20 + 70 * k)
+                                      : Px(sc.w, sc.h, 10, 20, 10 + 300 * k, 20 + 70 * k);
+                PxRect gear = right ? Px(sc.w, sc.h, 10, 20, 10 + 60 * k, 20 + 60 * k)
+                                    : Px(sc.w, sc.h, 1270 - 60 * k, 20, 1270, 20 + 60 * k);
+                PxRect potions = right ? Px(sc.w, sc.h, 1270 - 120 * k, 100, 1270, 140)
+                                       : Px(sc.w, sc.h, 10, 100, 10 + 120 * k, 140);
+                PxRect minimap = Px(sc.w, sc.h, 1100, 560, 1270, 710);
+                PxRect avoid[] = {health, potions, gear, minimap};
+                StageRect bar{440, 610, 840, 640};  // the game's boss bar: bottom centre
+                Placement p = PlaceLabel(sc.w, sc.h, health, scale, gear, scale, avoid, 4, &bar, textW);
+                CHECK(p.aligned == AlignedTo::Health);
+                CHECK(p.scale == doctest::Approx(k));
+                CHECK_FALSE(p.moved);
+                CHECK(Centre(p) == doctest::Approx(20 + 35 * k).epsilon(0.001));  // the health part's centre line
+                StageMap m(sc.w, sc.h);
+                for (auto& r : avoid) CHECK_FALSE(Label(p, textW).Overlaps(m.ToStage(r)));
+                CHECK_FALSE(Label(p, textW).Overlaps(bar));
+            }
+}
+
+TEST_CASE("Boss name: bottom corners line up with the gear icon and keep clear of the boss bar at the top") {
+    const double textW = 140;
+    for (auto& sc : kScreens)
+        for (double scale : {80.0, 100.0, 130.0}) {
+            CAPTURE(sc.name);
+            CAPTURE(scale);
+            double k = scale / 100;
+            PxRect health = Px(sc.w, sc.h, 10, 640 - 70 * k, 10 + 300 * k, 640);  // bottom left
+            PxRect gear = Px(sc.w, sc.h, 10, 20, 10 + 60 * k, 20 + 60 * k);        // top left
+            PxRect avoid[] = {health, gear};
+            // Boss bar at the top, clear of the gear icon's line: the name stays on that line.
+            StageRect barAside{440, 120, 840, 150};
+            Placement p = PlaceLabel(sc.w, sc.h, health, scale, gear, scale, avoid, 2, &barAside, textW);
+            CHECK(p.aligned == AlignedTo::Gear);
+            CHECK(p.scale == doctest::Approx(k));
+            CHECK_FALSE(p.moved);
+            CHECK(Centre(p) == doctest::Approx(20 + 30 * k).epsilon(0.001));
+            // Boss bar right on that line: the name goes under it, never over it.
+            StageRect barOn{440, 30, 840, 60};
+            Placement q = PlaceLabel(sc.w, sc.h, health, scale, gear, scale, avoid, 2, &barOn, textW);
+            CHECK(q.moved);
+            CHECK_FALSE(Label(q, textW).Overlaps(barOn));
+            CHECK(q.y == doctest::Approx(60 + kLabelGap));
+        }
+}
+
+TEST_CASE("Boss name: Custom edits and odd places") {
+    const double textW = 200;
+    // Health moved by hand to the top centre: the name lines up with it, then moves under it (it would overlap).
+    PxRect health = Px(1920, 1080, 500, 20, 800, 90);
+    PxRect avoid[] = {health};
+    Placement p = PlaceLabel(1920, 1080, health, 100, {}, 100, avoid, 1, nullptr, textW);
+    CHECK(p.aligned == AlignedTo::Health);
+    CHECK(p.moved);
+    CHECK(p.y == doctest::Approx(90 + kLabelGap));
+    // Nothing measured yet: plain top, scale 1.
+    Placement none = PlaceLabel(1920, 1080, {}, 100, {}, 100, nullptr, 0, nullptr, textW);
+    CHECK(none.aligned == AlignedTo::None);
+    CHECK(none.y == kLabelTop);
+    CHECK(none.scale == 1);
+    // Scales out of range are clamped (50 .. 200 %).
+    PxRect h2 = Px(1920, 1080, 10, 20, 100, 60);
+    CHECK(PlaceLabel(1920, 1080, h2, 10, {}, 100, nullptr, 0, nullptr, textW).scale == doctest::Approx(0.5));
+    CHECK(PlaceLabel(1920, 1080, h2, 400, {}, 100, nullptr, 0, nullptr, textW).scale == doctest::Approx(2));
+    // 16:10: the stage starts below the screen's top edge; a part above the stage still lines up (y < 0 allowed).
+    PxRect high = Px(1920, 1200, 10, -40, 300, -10);
+    Placement hp = PlaceLabel(1920, 1200, high, 100, {}, 100, nullptr, 0, nullptr, textW);
+    StageMap m(1920, 1200);
+    CHECK(hp.y >= m.TopVisible());
 }
 
 TEST_CASE("Boss name: the reticle name's style") {
@@ -39,6 +128,7 @@ TEST_CASE("Boss name: the reticle name's style") {
     CHECK(kReticleNameColor == 0xFF0000);                    // its colour
     CHECK(kNameSize > 10);
     CHECK(kLabelHeight >= kNameSize);
+    CHECK(kNameSize == doctest::Approx(21 * 1.28).epsilon(0.02));  // a bit larger than the reticle's look
 }
 
 TEST_CASE("Lock-on target only while the reticle is on screen") {
