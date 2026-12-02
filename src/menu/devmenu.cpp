@@ -20,6 +20,7 @@
 #include "fixes/devtools.h"
 #include "fixes/gearscroll.h"
 #include "fixes/gun.h"
+#include "fixes/sacrifice.h"
 #include "fixes/enemyinfo.h"
 #include "fixes/hud.h"
 #include "fixes/postfx.h"
@@ -242,6 +243,10 @@ void Player() {
 // Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
 // goes once the change is confirmed.
 void Testing() {
+    bool carry = fixes::sacrifice::AlwaysCarry();
+    if (ImGui::Checkbox("Sacrifice: always carry over", &carry)) fixes::sacrifice::SetAlwaysCarry(carry);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: every sacrificed special ability carries over (test the transfer); off: the normal 10%% chance");
     bool targetScale = fixes::gun::AimTargetScaleFix();
     if (ImGui::Checkbox("Aim: target name at lock-on size", &targetScale)) fixes::gun::SetAimTargetScaleFix(targetScale);
     ImGui::SameLine();

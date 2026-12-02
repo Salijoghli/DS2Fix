@@ -365,6 +365,8 @@ bool HasKey(const std::vector<Ability>& list, const std::string& key) {
 std::string g_flash;
 double g_flashUntil = 0;
 
+std::atomic<bool> g_alwaysCarry{false};  // F2 Dev > Testing "Sacrifice: always carry over" (session only)
+
 void* Decide(void* possessed, const Ability& ab, bool forceWin) {
     auto have = ReadAbilities(possessed);
     int roll = forceWin ? 0 : std::uniform_int_distribution<int>(0, 99)(g_rng);
@@ -435,7 +437,7 @@ bool __fastcall FeedDetour(void* possessed, void* pending, void* items, void* ou
             for (int i = 0; i < c.n; ++i) {
                 logger::Info("Sacrifice: {} sacrificed to {} (special ability {})", ClassName(c.item[i]),
                              ClassName(possessed), c.ab[i].key);
-                Decide(possessed, MakeAbility(c.ab[i]), false);
+                Decide(possessed, MakeAbility(c.ab[i]), g_alwaysCarry.load(std::memory_order_relaxed));
             }
         } else {
             logger::Write("Sacrifice: the game refused the sacrifice; no roll");
@@ -770,6 +772,12 @@ std::string NoteFor(void* possessed, void* candidate) {
     auto have = ReadAbilities(possessed);
     return sl::NoteText(true, pick->transferable, HasKey(have, pick->key), static_cast<int>(have.size()),
                         AbilityLabel(pick->key), sl::kChance);
+}
+
+bool AlwaysCarry() { return g_alwaysCarry.load(); }
+void SetAlwaysCarry(bool on) {
+    if (g_alwaysCarry.exchange(on) != on)
+        logger::Info("Sacrifice: special abilities {} (F2 Dev > Testing)", on ? "always carry over" : "carry over at the normal chance");
 }
 
 void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin) {
