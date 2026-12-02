@@ -21,10 +21,14 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - Faster loading screens, and every load timed in the log
 - No hitches from empty controller slots (no controller, or one unplugged)
 - Smoother on CPUs with many cores (the game no longer starts a job thread per core)
+- Climbing no longer locks up at high frame rates
+- Sound on headphones behind a 5.1 / 7.1 device, cutscenes stuck on a green screen, light shafts that jump
 - Fixes the crash with very high damage numbers, and the game running out of interface memory
 - Missing sound effects in busy moments
 - Known quest bugs: The Foundry's second heartstone, The Bloodless kill credit, the Drenchfort
-  push ball, enemies that get stuck in arena fights, the Archon level-up soft-lock
+  push ball, enemies that get stuck in arena fights, the Archon level-up soft-lock, Uriel's barriers on Earth,
+  the GnoMAD scythe
+- Possessed weapons keep their levels when dropped, BFA unlocks, key bindings are saved at once
 - Crash and freeze logs, with a one-click problem report
 
 **Display and graphics**
@@ -35,16 +39,17 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 
 **Camera and controls**
 - Camera options with a live camera editor
+- A steady jump camera, and aiming up to 80 degrees
 - Photo mode from the pause menu: free camera, filters, PNG screenshots
 - Free-moving radial menu with the mouse, smooth keyboard movement, gear switching with the mouse wheel
 - Mouse pointer and key binding fixes
 - Pickup guns (Salvation on Earth): no recoil, a steady aim circle you can size, hold the key to drop
 
 **Interface and menus**
-- Hide parts of the HUD, choose a HUD layout
+- Hide parts of the HUD, choose a HUD layout and corner
 - Keep the health bars, potions and gilt on screen instead of fading out
-- The boss's name at the top of the screen, its level while you look at it
-- Scrolling and clickable button prompts in menus, explanations for special abilities
+- Optional: the boss's name at the top of the screen, its level while you look at it
+- Scrolling and clickable button prompts in menus, explanations for special abilities, scrolling skill descriptions
 - Right click leaves NPC conversations
 - A Mod Settings page in the pause and title menu
 - Restart from checkpoint in the pause menu
