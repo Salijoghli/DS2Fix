@@ -125,6 +125,14 @@ void* OwnerRaw(void* obj) {
     }
 }
 
+void* ContainerRaw(void* item) {
+    __try {
+        return At<void*>(item, kContainer);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
 const char* SlotRaw(void* item) {
     __try {
         void* c = At<void*>(item, kContainer);
@@ -135,10 +143,13 @@ const char* SlotRaw(void* item) {
 }
 
 // Attach to the possessed weapon's container (owner), share its Description, onEquip. 0 = ok, else the failed step.
-int ArmRaw(void* standIn, void* possessed, bool weapon) {
+// `fallback`: the inventory container that lists the weapon, for a weapon whose own container pointer is empty (seen
+// on an equipped DLC scythe, weapon_dlc_doublescythe_e01, 2026-12-02: every arm failed at "no container").
+int ArmRaw(void* standIn, void* possessed, bool weapon, void* fallback) {
     int step = 1;
     __try {
         void* container = At<void*>(possessed, kContainer);
+        if (!container) container = fallback;
         if (!container) return 1;
         step = 2;
         g_baseAttach(standIn, container);
@@ -219,6 +230,33 @@ int EquippedRaw(void* player, void** out, int max) {
     return n;
 }
 
+// The inventory container whose item list holds `item` (borrowed), nullptr if none.
+void* ContainerOfRaw(void* player, void* item) {
+    void* found = nullptr;
+    __try {
+        void* inv = nullptr;
+        g_getInventory(player, &inv);
+        if (!inv) return nullptr;
+        int nc = At<int>(inv, 0x18 + 8);
+        void** cs = At<void**>(inv, 0x18);
+        for (int i = 0; i < nc && i < 64 && cs && !found; ++i) {
+            void* c = cs[i];
+            if (!c) continue;
+            int ni = At<int>(c, 0x38);
+            void** items = At<void**>(c, 0x30);
+            for (int k = 0; k < ni && k < 1024 && items; ++k)
+                if (items[k] == item) {
+                    found = c;
+                    break;
+                }
+        }
+        Release(inv);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+    return found;
+}
+
 void* PlayerRaw() {
     __try {
         return g_getPlayer(nullptr);
@@ -238,6 +276,14 @@ std::vector<Carried> g_carried;  // every special ability on an equipped possess
 void* g_player = nullptr;
 double g_next = 0;
 int g_failLogs = 0;
+// A failed arm is tried again after kRetry seconds (not 4 times a second: run35 logged it 21 times at startup).
+struct Failed {
+    void* item;
+    std::string cls;
+    double retryAt;
+};
+std::vector<Failed> g_failed;
+constexpr double kRetry = 10;
 
 void DropAll(const char* why) {
     for (auto& a : g_armed) {
@@ -254,6 +300,7 @@ void Poll() {
     if (player != g_player) {
         DropAll("new player object");
         g_carried.clear();
+        g_failed.clear();
         g_player = player;
     }
     if (!player) return;
@@ -296,14 +343,29 @@ void Poll() {
         bool have = false;
         for (auto& a : g_armed) have = have || (a.item == w.item && a.cls == w.cls);
         if (have) continue;
+        double now = timing::Seconds();
+        bool wait = false;
+        for (auto& f : g_failed) wait = wait || (f.item == w.item && f.cls == w.cls && now < f.retryAt);
+        if (wait) continue;
         void* s = Arm(w.item, w.cls.c_str());
         if (!s) {
             if (g_failLogs < 10) {
                 ++g_failLogs;
-                logger::Info("Sacrifice: could not run {} for {}", w.cls, sacrifice::ClassName(w.item));
+                logger::Info("Sacrifice: could not run {} for {} (tried again in {:.0f} s)", w.cls,
+                             sacrifice::ClassName(w.item), kRetry);
             }
+            bool known = false;
+            for (auto& f : g_failed)
+                if (f.item == w.item && f.cls == w.cls) {
+                    f.retryAt = now + kRetry;
+                    known = true;
+                }
+            if (!known) g_failed.push_back({w.item, w.cls, now + kRetry});
             continue;
         }
+        for (size_t i = 0; i < g_failed.size();)
+            if (g_failed[i].item == w.item && g_failed[i].cls == w.cls) g_failed.erase(g_failed.begin() + static_cast<long>(i));
+            else ++i;
         AddRefRaw(w.item);
         g_armed.push_back({w.item, s, w.cls});
         logger::Info("Sacrifice: {} script running for the equipped {}", w.cls, sacrifice::ClassName(w.item));
@@ -347,10 +409,22 @@ void* Arm(void* possessed, const char* className) {
         logger::Info("Sacrifice: class {} not found or not an item", className);
         return nullptr;
     }
-    int failed = ArmRaw(s, possessed, std::strncmp(className, "weapons/", 8) == 0);
+    void* fallback = nullptr;
+    if (!ContainerRaw(possessed))
+        if (void* player = PlayerRaw()) fallback = ContainerOfRaw(player, possessed);
+    int failed = ArmRaw(s, possessed, std::strncmp(className, "weapons/", 8) == 0, fallback);
+    if (fallback && !failed)
+        logger::Info("Sacrifice: {} has no container pointer; {} attached to the inventory container that lists it",
+                     sacrifice::ClassName(possessed), className);
     if (failed) {
         static const char* kSteps[] = {"", "no container", "attach", "description", "onEquip"};
-        logger::Info("Sacrifice: running {} failed at {}", className, kSteps[failed < 5 ? failed : 0]);
+        static int logs = 0;
+        if (logs < 10) {
+            ++logs;
+            logger::Info("Sacrifice: running {} for {} failed at {}{}", className, sacrifice::ClassName(possessed),
+                         kSteps[failed < 5 ? failed : 0],
+                         failed == 1 ? " (not in any inventory container either)" : "");
+        }
         if (failed >= 3) DisarmRaw(s);  // attached: undo it
         else ReleaseRaw(s);
         return nullptr;

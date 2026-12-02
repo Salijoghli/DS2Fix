@@ -174,9 +174,18 @@ void Run() {
         logger::Info("SacrificeTest: sacrifice list: {} of {} carry-over abilities on items the game offers{}{}", offered,
                      sources.size(), refused ? "; not offered: " : "", refusedNames);
         check(offered > 0, "special ability weapons are in the sacrifice list (canFeed)");
-        bool anyPossessed = false;
-        for (void* q : possessed) anyPossessed = anyPossessed || sac::CanFeed(q);
-        check(!anyPossessed, "possessed weapons are not in the sacrifice list");
+        // Possessed weapons: the game itself offers them (that is what its own sacrifice question is for); DS2Fix's
+        // hook must leave its answer as it is.
+        int offeredPossessed = 0;
+        bool same = true;
+        for (void* q : possessed) {
+            bool hooked = sac::CanFeed(q);
+            offeredPossessed += hooked;
+            same = same && hooked == sac::GameCanFeed(q);
+        }
+        logger::Info("SacrificeTest: sacrifice list: {} of {} possessed weapons offered (the game's own rule)",
+                     offeredPossessed, possessed.size());
+        check(same, "possessed weapons: the sacrifice list keeps the game's own answer");
         // The question before a sacrifice: DS2Fix's text for the legendaries, the game's own for possessed weapons.
         std::string warn = sac::WarnFor(p, sources[0].item);
         logger::Info("SacrificeTest: sacrifice question for {}: \"{}\"", sac::ClassName(sources[0].item), warn);

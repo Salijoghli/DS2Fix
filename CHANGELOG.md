@@ -31,6 +31,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   not to shoot.
 - **Lifts**: a jump on a moving lift keeps the game's camera instead of the jump camera's fixed height, which left the
   camera far above Death on a lift going down.
+- **Carried-over script abilities** (Fate, Midas Touch, Execution, ...) now also work on a possessed weapon the game
+  keeps without a container (seen on the DLC double scythe), and the possessed weapon's panel in the Upgrade view no
+  longer explains the highlighted legendary's ability as if the weapon would get it.
 ### Changes
 - **Possessed weapon sacrifice**: `DS2Fix.log` records when a carried-over special ability fires in combat (the
   first 5 times in detail, then a count per minute) and warns when one should have fired and never did.

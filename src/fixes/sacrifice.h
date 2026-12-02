@@ -9,6 +9,9 @@ void Install();
 // From itemhelp's item details builder hook (game thread): rows were just built for `item`. Only used while the
 // possessed helper's getFeedItemDetails runs, i.e. for the highlighted sacrifice candidate.
 void OnItemDetails(const void* item);
+// True while the possessed helper's getFeedItemDetails builds a sacrifice candidate's rows (game thread): itemhelp
+// leaves the inventory panel's explanation alone then (it is the possessed weapon's panel).
+bool InFeedDetails();
 // From itemhelp's item details builder hook, before the rows are built (game thread): on a possessed weapon, its
 // special ability modifiers are moved after its stats (level-ups append stats after a carried-over ability), so the
 // panel lists them last as on the game's legendaries. Also puts older saves in order.
@@ -27,6 +30,7 @@ void SetAlwaysCarry(bool on);
 bool Ready();                                   // every game function was found
 bool IsPossessed(void* item);                   // has a PossessedItemComponent
 bool CanFeed(void* item);                       // the game's canFeed, through DS2Fix's hook (sacrifice list filter)
+bool GameCanFeed(void* item);                   // the game's canFeed without DS2Fix's change
 std::vector<Ability> Abilities(void* item);     // its special abilities, in modifier order
 int ModifierCount(void* item);                  // item+0x340 (-1 if unreadable)
 int RowCount(void* item);  // attribute rows its item panel shows (stats and special abilities; -1 unreadable)

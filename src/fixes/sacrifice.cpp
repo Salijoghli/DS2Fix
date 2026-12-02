@@ -905,12 +905,22 @@ void BeforeItemDetails(const void* item) {
 
 int AbilitiesLast(void* item) { return Ready() && item ? AbilitiesLastRaw(item) : -1; }
 
+bool InFeedDetails() { return g_inFeedDetails; }
+
 bool IsPossessed(void* item) { return Ready() && IsPossessedRaw(item); }
 
 bool CanFeed(void* item) {
     if (!g_canFeedFn || !item) return false;
     __try {
         return reinterpret_cast<CanFeed_t>(g_canFeedFn)(item);  // through the hook, as the game calls it
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool GameCanFeed(void* item) {
+    if (!g_canFeedHook || !item) return false;
+    __try {
+        return g_canFeedHook.original<CanFeed_t>()(item);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }

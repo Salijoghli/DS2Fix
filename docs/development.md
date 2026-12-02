@@ -267,7 +267,9 @@ owner (`getOwner().attachEventHandler(this)`, or sets a player flag / adds a buf
 it (`onHitVictim` for hits, `onKilled` for kills). DS2Fix keeps a stand-in of the source weapon's class, attaches it to
 the possessed weapon's owner with the inventory's own attach, gives it the possessed weapon's description (the scripts
 only act on hits with a weapon of their own type) and raises `onEquip` on it, the call the game makes when an item
-is equipped; on unequip it raises `onUnequip` and detaches it. A watcher checks the equipped items four times a
+is equipped; on unequip it raises `onUnequip` and detaches it. A weapon whose own container pointer (+0x320) is
+empty (an equipped DLC scythe, run35) gets the stand-in attached to the inventory container that lists it; a failed
+start is tried again every 10 s instead of four times a second. A watcher checks the equipped items four times a
 second, so this also comes back after loading a save. The panel line is a text field DS2Fix adds to the sacrifice panel of the
 inventory movie, under the candidate's property rows, in the rows' own font.
 
