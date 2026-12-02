@@ -436,10 +436,11 @@ bool HasKey(const std::vector<Ability>& list, const std::string& key) {
 
 std::atomic<bool> g_alwaysCarry{false};  // F2 Dev > Testing "Sacrifice: always carry over" (session only)
 
-void* Decide(void* possessed, const Ability& ab, bool forceWin) {
+void* Decide(void* possessed, const Ability& ab, bool forceWin, bool ignoreLimit = false) {
     auto have = ReadAbilities(possessed);
     int rows = RowCountRaw(possessed);
     if (rows < 0) rows = sl::kMaxRows;  // unreadable: nothing is added
+    if (ignoreLimit) rows = 0;          // test probe only (the fight check needs an ability on the weapon)
     int roll = forceWin ? 0 : std::uniform_int_distribution<int>(0, 99)(g_rng);
     // The F2 "always carry over" switch only forces the roll; the limit still applies.
     auto v = sl::Decide(ab.transferable, HasKey(have, ab.key), rows, forceWin ? 100 : sl::kChance, roll);
@@ -978,9 +979,9 @@ void SetAlwaysCarry(bool on) {
         logger::Info("Sacrifice: special abilities {} (F2 Dev > Testing)", on ? "always carry over" : "carry over at the normal chance");
 }
 
-void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin) {
+void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin, bool ignoreLimit) {
     if (!Ready() || !possessed || !ability.modifier) return nullptr;
-    return Decide(possessed, ability, forceWin);
+    return Decide(possessed, ability, forceWin, ignoreLimit);
 }
 
 bool RemoveCopiedAbility(void* possessed, void* copy) { return Ready() && possessed && copy && RemoveRaw(possessed, copy); }

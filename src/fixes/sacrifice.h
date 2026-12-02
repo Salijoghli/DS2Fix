@@ -41,7 +41,8 @@ bool WarnLegendary();  // F2 Dev > Testing: the game's sacrifice question also b
 void SetWarnLegendary(bool on);
 // The sacrifice decision and copy, exactly as a sacrifice runs them, with the roll forced to win. Returns the copied
 // modifier now attached to `possessed`, or nullptr (verdict logged).
-void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin);
+// `ignoreLimit`: test only, the 4 attribute rows limit is not applied.
+void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin, bool ignoreLimit = false);
 // Test only: takes a copy made by SacrificeAbility off the weapon again (detach, remove, release).
 bool RemoveCopiedAbility(void* possessed, void* copy);
 void* CopyOwner(void* copy);  // the copy's owner item (modifier+0x370)

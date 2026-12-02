@@ -245,3 +245,19 @@ question: '<title>' / '<game text>'`, `Sacrifice: <class> is a legendary: the ga
 `Native menu: popup text '$UI.FeedItem.Confirmation' -> '...'`, `Native menu: confirmation fitted (...)`. A possessed
 weapon in the same list keeps the game's own text (no `popup text` line). F2 Dev > Testing "Sacrifice: ask before a
 legendary" off: Sacrifice on the legendary goes through at once (vanilla), so only test that with a throwaway item.
+
+## Carried-over abilities in combat (sacrificetest fight=)
+
+```
+DS2Fix_devtest:        god=1
+                       boss=gharn/skip
+DS2Fix_sacrificetest:  fight=60
+```
+Needs a save with a possessed weapon equipped; if it has no special ability, the probe copies one from the inventory
+onto it for the fight (Defile first) and takes it off at the end (restore.py puts the saves back anyway). After the
+normal check it turns god mode on and taps the primary attack key every 0.3 s for 60 s; Death must be next to an
+enemy (the boss fight above, or an arena). Expected: `Sacrifice: watching <ability> ...`, `Sacrifice: hit #1 by
+Death (HitInfo flags ...)` (a crit shows `critical`), `Sacrifice: <ability> fired: <enhancement> applied ...` or
+`Sacrifice: <ability> script ran: onHitVictim`, the per-minute line, then `SacrificeTest: FIGHT RESULT PASS fired:
+<ability> (N hits, C crits)`. SKIP: no possessed weapon equipped / no hit landed. FAIL lists what never fired; also
+look for `- not working?` warnings.

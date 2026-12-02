@@ -1520,6 +1520,28 @@ inline constexpr PatchSpec kPassiveIncreases{
     "0F 29 70 B8 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 20 4C 8B E2 48 89 54 24 60 48 89 55 80",
     0, 0x59E68C, 0};
 
+// ---- Carried-over abilities in combat (src/fixes/sacrificefire.cpp; logging only, the hooks call the original) ----
+// Raise a script event with one argument on an object and its event handlers (0x14052D718): (object, const Name*
+// event, Handle* arg) -> bool. The attacker's hit raises "onHitVictim" with the HitInfo (0x1405426E5; HitInfo+0x154 bit
+// 0x20 = IsCritical, from its property copy 0x14067B040 registered next to "IsCritical"). The handler list is
+// object+0x70 (node: +0 object, +8 native handler, +0x10 next, +0x18 removed); each handler is called through the
+// call at +0x183: 0x1403AA7A8 (handler object, const Name* event, Handle* raiser, Handle* arg), which calls its script
+// method of that name (an inline template shared by several functions, so it is reached through this call site).
+inline constexpr int kEventRaiseHandlerCall = 0x183;  // the E8 of the handler call
+inline constexpr PatchSpec kEventRaise{
+    "sacrificefire.eventRaise",
+    "48 8B C4 48 89 48 08 55 57 41 54 41 56 41 57 48 8B EC 48 83 EC 70 48 C7 45 D8 FE FF FF FF 48 89 58 10 48 89 70 18 "
+    "4D 8B E0 4C 8B FA 48 8B D9 E8 ?? ?? ?? ?? 48 8B F8 BE 01 00 00 00",
+    0, 0x52D718, 0};
+// The Enhancement combat effect's apply (0x1406F13C4, a vfunc: no direct callers): (effect, context). The enhancement
+// class to apply is the Name at effect+0x58 (looked up with findClass, created, "onQueryAllowEnhancement" asked of
+// the target, then attached). Every timed effect a combat effect puts on an enemy or on Death goes through it.
+inline constexpr PatchSpec kEnhancementApply{
+    "sacrificefire.enhancementApply",
+    "40 55 53 56 57 41 54 41 56 41 57 48 8D 6C 24 D9 48 81 EC D0 00 00 00 48 C7 45 17 FE FF FF FF 4C 8B FA 4C 8B E1 "
+    "83 65 77 00 48 8B 01 FF 50 58 84 C0 0F 84",
+    0, 0x6F13C4, 0};
+
 // canFeed(item) (0x14059FF40): the item can be sacrificed to a possessed weapon: an equippable item, not of two
 // excluded classes, and rarity (0x1405C389C: item+0x308 override, else its description's +0x2C0) not 4, which is
 // what legendary weapons have (Rarity = 4 in scripts.obsp), so vanilla never offers them. Used by the sacrifice list
@@ -1696,7 +1718,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
                                  kFindObjectByName, kExecuteEvent, kVisScriptCall, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
-                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kItemCanAddTo, kStackCanAddTo,
+                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kEventRaise, kEnhancementApply, kItemCanAddTo, kStackCanAddTo,
                                  kCineModuleInput,
                                  kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
                                  kCharStateByName, kSetCharacterControl,

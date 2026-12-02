@@ -23,6 +23,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   one it shows for possessed weapons): the item is destroyed, and what happens to its special ability (10% chance to
   carry over, or why it can't).
 ### Changes
+- **Possessed weapon sacrifice**: `DS2Fix.log` records when a carried-over special ability fires in combat (the
+  first 5 times in detail, then a count per minute) and warns when one should have fired and never did.
 - **Possessed weapon sacrifice**: whether a special ability carried over is no longer announced (the sacrifice
   panel's gold line is gone); look at the weapon. An ability now carries over only to a possessed weapon with fewer
   than 4 attribute rows (stats such as Damage or Critical Chance count, not only special abilities); the panel note

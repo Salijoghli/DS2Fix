@@ -234,6 +234,7 @@ struct ArmedEntry {
     std::string cls;
 };
 std::vector<ArmedEntry> g_armed;
+std::vector<Carried> g_carried;  // every special ability on an equipped possessed weapon (sacrificefire)
 void* g_player = nullptr;
 double g_next = 0;
 int g_failLogs = 0;
@@ -252,6 +253,7 @@ void Poll() {
     void* player = PlayerRaw();
     if (player != g_player) {
         DropAll("new player object");
+        g_carried.clear();
         g_player = player;
     }
     if (!player) return;
@@ -263,10 +265,12 @@ void Poll() {
         std::string cls;
     };
     std::vector<Want> want;
+    std::vector<Carried> carried;
     for (int i = 0; i < n; ++i) {
         if (!sacrifice::IsPossessed(eq[i])) continue;
         for (auto& ab : sacrifice::Abilities(eq[i])) {
-            std::string cls = ClassFor(eq[i], ab.key);
+            carried.push_back({eq[i], ab.key, nullptr, ClassFor(eq[i], ab.key)});
+            std::string cls = carried.back().cls;
             if (cls.empty()) continue;
             bool dup = false;
             for (auto& w : want) dup = dup || (w.item == eq[i] && w.cls == cls);  // Might + Gaze of Saron: one class
@@ -304,6 +308,10 @@ void Poll() {
         g_armed.push_back({w.item, s, w.cls});
         logger::Info("Sacrifice: {} script running for the equipped {}", w.cls, sacrifice::ClassName(w.item));
     }
+    for (auto& c : carried)
+        for (auto& a : g_armed)
+            if (a.item == c.item && a.cls == c.cls) c.standIn = a.standIn;
+    g_carried = std::move(carried);
 }
 
 void OnTick() {
@@ -353,6 +361,8 @@ void* Arm(void* possessed, const char* className) {
 bool Disarm(void* standIn) { return standIn && DisarmRaw(standIn); }
 void* Owner(void* object) { return object ? OwnerRaw(object) : nullptr; }
 int Armed() { return static_cast<int>(g_armed.size()); }
+std::vector<Carried> CarriedEquipped() { return g_carried; }
+void* Player() { return g_player; }
 
 void Install() {
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));

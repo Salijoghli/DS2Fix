@@ -2,6 +2,7 @@
 // Script special abilities carried over to a possessed weapon (Midas Touch, Execution, Fate, ...): runs the source
 // weapon's script class for the possessed weapon while it is equipped. See sacrificescript.cpp.
 #include <string>
+#include <vector>
 
 namespace fixes::sacrificescript {
 void Install();  // after fixes::sacrifice
@@ -16,4 +17,17 @@ bool Disarm(void* standIn);
 void* Owner(void* object);           // the object's owner (getOwner), borrowed; nullptr if none
 int Armed();                         // stand-ins the equip watcher keeps armed right now
 std::string ClassFor(void* possessed, const std::string& abilityKey);  // "" = not a script ability
+
+// ---- For sacrificefire (game thread) ----
+// Every special ability on an equipped possessed weapon (all of them are copies: legendaries are never possessed), as
+// the equip watcher saw them at its last check (4 times a second). Script abilities: the source class and, while it
+// runs, its stand-in.
+struct Carried {
+    void* item;       // the possessed weapon (borrowed)
+    std::string key;  // $Item.Attributes.Legendary.<Name>
+    void* standIn;    // script ability running: its stand-in (borrowed), else nullptr
+    std::string cls;  // script ability: source class, else ""
+};
+std::vector<Carried> CarriedEquipped();
+void* Player();  // the player object the watcher last saw (borrowed; nullptr before gameplay)
 }  // namespace fixes::sacrificescript

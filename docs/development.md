@@ -256,6 +256,20 @@ come right too). The level-up preview ("The following attributes will increase",
 attribute modifier of every modifier; a special ability's label attribute has no attribute (id -2, shown as "INVALID
 ID -1 > -1"), so DS2Fix takes entries without an attribute out of that list (`sacrifice.passiveIncreases`).
 
+Does a carried-over ability fire (`src/fixes/sacrificefire.cpp`, logging only): three hooks count and then run the
+game's code. The script event raise (`0x14052D718`, (object, Name* event, Handle* arg)): the player's `onHitVictim`
+with its HitInfo is one hit, HitInfo+0x154 bit 0x20 a crit (IsCritical; the property copy next to its registration,
+[L]; the first three hits log the raw flags to confirm). The handler call it makes for every event handler
+(`0x1403AA7A8`, reached through the raise's call at +0x183): a call into a script ability's stand-in is its script
+running. The Enhancement combat effect's apply (`0x1406F13C4`, a vfunc; the class name is the Name at effect+0x58):
+most data abilities fire by applying an enhancement (Defile: `enhancement_elemental_defile` on a crit, 50 %), as do
+Execution and Might of Saron (`sacrificelogic::kFireSpecs`). Watched: every ability on an equipped possessed weapon.
+Log: `Sacrifice: <ability> fired: <enhancement> applied on a critical hit` (first 5 per ability), `Sacrifice: <ability>
+script ran: onHitVictim` (first 5), then `<ability> fired N times in the last minute (H hits, C crits)` each minute,
+and a warning once about 10 fires were expected and none came (`Defile: 0 fires in 30 crits - not working?`). Not
+watched: effects that are no enhancement (Midas Touch's gilt, Mortis' projectile, Gnomad, Gaze of Saron: their
+script calls are the evidence), and data abilities without one (Bloodlust).
+
 The question before a sacrifice: the game asks only for possessed weapons. On Sacrifice the sacrifice screen
 (`PossessedFeedInterface.onSelectionPopupClick`) calls the inventory script's `needsFeedConfirmation(container,
 index)` (`ui_inventory/charactermenu_inventory` in `scripts.obsp`: `getItem`, then `Game.isPossessed(item)`); on true

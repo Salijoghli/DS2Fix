@@ -158,6 +158,42 @@ TEST_CASE("sacrifice: question before a legendary") {
     CHECK(HtmlEscape("a < b & c > d") == "a &lt; b &amp; c &gt; d");
 }
 
+TEST_CASE("sacrifice: what a carried-over ability's firing looks like") {
+    FireSpec d = FireSpecFor("$Item.Attributes.Legendary.Defile");
+    REQUIRE(d.name != nullptr);
+    CHECK(d.trigger == Trigger::Crit);
+    CHECK(d.chancePct == 50);
+    CHECK(EffectMatches(d, "items/enhancement_elemental_defile"));
+    CHECK_FALSE(EffectMatches(d, "items/enhancement_elemental_shock"));
+    CHECK_FALSE(EffectMatches(d, nullptr));
+    FireSpec m = FireSpecFor("MidasTouch");  // script ability, nothing to watch but its handlers
+    REQUIRE(m.name != nullptr);
+    CHECK(m.trigger == Trigger::Script);
+    CHECK(m.effect == nullptr);
+    CHECK_FALSE(EffectMatches(m, "items/enhancement_elemental_defile"));
+    FireSpec e = FireSpecFor("Execution");  // script ability that also applies a buff
+    CHECK(e.trigger == Trigger::Script);
+    CHECK(EffectMatches(e, "items/enhancement_executioner_buff"));
+    CHECK(FireSpecFor("Bloodlust").name == nullptr);  // data ability with nothing to watch
+    for (auto& f : kFireSpecs) CHECK(f.effect != nullptr);
+}
+
+TEST_CASE("sacrifice: expected to fire but never did") {
+    CHECK_FALSE(LooksBroken(19, 0, 50));  // 9.5 expected
+    CHECK(LooksBroken(20, 0, 50));        // 10 expected
+    CHECK(LooksBroken(30, 0, 50));
+    CHECK_FALSE(LooksBroken(30, 1, 50));  // fired once: working
+    CHECK_FALSE(LooksBroken(99, 0, 10));
+    CHECK(LooksBroken(100, 0, 10));
+    CHECK(LooksBroken(10, 0, 100));
+    CHECK_FALSE(LooksBroken(0, 0, 100));
+    CHECK_FALSE(LooksBroken(50, 0, 0));
+    CHECK(BrokenText("Defile", Trigger::Crit, 30) == "Defile: 0 fires in 30 crits - not working?");
+    CHECK(BrokenText("Midas Touch", Trigger::Hit, 40) == "Midas Touch: 0 fires in 40 hits - not working?");
+    CHECK(RateText("Defile", 7, 41, 12) == "Defile fired 7 times in the last minute (41 hits, 12 crits)");
+    CHECK(RateText("Defile", 1, 1, 1) == "Defile fired 1 time in the last minute (1 hit, 1 crit)");
+}
+
 TEST_CASE("sacrifice: special abilities after the stats") {
     auto isAb = [](char c) { return c == 'A'; };
     char a[] = {'A', 'd', 'c'};  // carried-over ability, then stats a level-up appended

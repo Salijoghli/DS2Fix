@@ -242,6 +242,71 @@ inline int DropInvalidPassives(int* entries, int count) {
     return kept;
 }
 
+// ---- Does a carried-over ability fire in combat (src/fixes/sacrificefire.cpp) ----------------------------------------
+// How each ability shows that it worked (docs/item-property-help.md section 4): most data abilities apply an
+// enhancement (a timed effect item) to the enemy or to Death through their combat effect: `effect` is a part of that
+// enhancement's class name, `trigger` what it rolls on and `chancePct` its chance there. Script abilities run their
+// source script's handlers (onHitVictim, ...); some of them also apply an enhancement (Execution, Might of Saron).
+enum class Trigger { Hit, Crit, Script };
+struct FireSpec {
+    const char* name;    // key suffix ($Item.Attributes.Legendary.<name>)
+    const char* effect;  // part of the enhancement class it applies (nullptr: none to watch)
+    Trigger trigger;
+    int chancePct;       // per hit / crit (Script: unused)
+};
+inline constexpr FireSpec kFireSpecs[] = {
+    {"Defile", "enhancement_elemental_defile", Trigger::Crit, 50},
+    {"BheithirsFire", "enhancement_elemental_fire_bheithirtalons", Trigger::Hit, 10},
+    {"Demonfire", "enhancement_elemental_demonfire", Trigger::Crit, 100},
+    {"Lifebane", "enhancement_elemental_lifebane", Trigger::Hit, 100},
+    {"Absolution", "enhancement_elemental_absolution", Trigger::Hit, 20},
+    {"Arcing", "enhancement_elemental_storming", Trigger::Crit, 100},
+    {"StaticShock", "enhancement_elemental_static_shock", Trigger::Crit, 100},
+    {"LichLightning", "enhancement_lich_spines_buff", Trigger::Crit, 100},
+    {"Shielding", "enhancement_sunder_buff", Trigger::Crit, 100},
+    {"Execution", "enhancement_executioner_buff", Trigger::Script, 0},
+    {"MightOfSaron", "enhancement_might_of_saron_buff", Trigger::Script, 0},
+    {"Fate", "enhancement_guillotine_buff", Trigger::Script, 0},
+};
+
+// The spec for an ability key ("$Item.Attributes.Legendary.Defile" or "Defile"). Script abilities without an
+// enhancement to watch get {name, nullptr, Script, 0}; a data ability not in the table gets name nullptr.
+inline FireSpec FireSpecFor(const char* key) {
+    std::string n = AbilityName(key);
+    for (auto& f : kFireSpecs)
+        if (n == f.name) return f;
+    for (auto& a : kScriptAbilities)
+        if (n == a.name) return {a.name, nullptr, Trigger::Script, 0};
+    return {nullptr, nullptr, Trigger::Hit, 0};
+}
+
+// An enhancement class name (e.g. "items/enhancement_elemental_defile") is the one `spec` applies.
+inline bool EffectMatches(const FireSpec& spec, const char* cls) {
+    return spec.effect && cls && std::strstr(cls, spec.effect) != nullptr;
+}
+
+// Expected to fire but doesn't: `attempts` = crits (Crit), hits (Hit) or hits for a script ability's handler calls
+// (Script, chance 100: every hit reaches onHitVictim). True when at least kBrokenExpected fires were expected and
+// none came.
+constexpr int kBrokenExpected = 10;
+inline bool LooksBroken(int attempts, int fires, int chancePct) {
+    if (fires > 0 || attempts <= 0 || chancePct <= 0) return false;
+    return attempts * ClampChance(chancePct) >= kBrokenExpected * 100;
+}
+
+// The log line for a summary period ("Defile fired 7 times in the last minute (41 hits, 12 crits)").
+inline std::string RateText(const std::string& label, int fires, int hits, int crits) {
+    return label + " fired " + std::to_string(fires) + (fires == 1 ? " time" : " times") + " in the last minute (" +
+           std::to_string(hits) + (hits == 1 ? " hit, " : " hits, ") + std::to_string(crits) +
+           (crits == 1 ? " crit)" : " crits)");
+}
+
+// The warning line when LooksBroken ("Defile: 0 fires in 30 crits - not working?").
+inline std::string BrokenText(const std::string& label, Trigger t, int attempts) {
+    const char* what = t == Trigger::Crit ? (attempts == 1 ? " crit" : " crits") : (attempts == 1 ? " hit" : " hits");
+    return label + ": 0 fires in " + std::to_string(attempts) + what + " - not working?";
+}
+
 // Possessed weapon level count through drop and pickup (vanilla exploit). The weapon's PossessedItemComponent keeps
 // the level (+0x1C, from the item level up to the cap) and the cap (+0x20, item level + kPossessedLevels; a level-up
 // past the cap is refused). EquippableItem::onPickup sets both again from the item level, so a dropped and picked up
