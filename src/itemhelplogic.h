@@ -107,12 +107,13 @@ constexpr const char* kScalingLabel = "Scales with Death's level";
 // The note after the label for a scaling item. onLevelUp: the class also re-levels the item in a level-up handler
 // (Abyssal armor); else only its onAttach does, which runs when the item is set up: picked up / given, and on every
 // save load.
+// "Scales with Death's level" already says it follows level-ups, so that case gets no note (user, 2026-12-02).
 inline const char* ScalingNote(bool onLevelUp) {
-    return onLevelUp ? "(also at every level up)." : "(updated on every load).";
+    return onLevelUp ? "" : " (updated on every load)";
 }
 
 // The plain line: "Scales with Death's level (updated on every load)."
-inline std::string ScalingText(bool onLevelUp) { return std::string(kScalingLabel) + " " + ScalingNote(onLevelUp); }
+inline std::string ScalingText(bool onLevelUp) { return std::string(kScalingLabel) + ScalingNote(onLevelUp) + "."; }
 
 // The help text: the paragraphs that are not empty, one per line.
 inline std::string JoinHelp(const std::string& ability, const std::string& scaling) {
@@ -230,7 +231,7 @@ inline std::string AbilityParagraph(const std::string& name, const char* text) {
 
 // "<label>Scales with Death's level</label> (updated on every load)."
 inline std::string ScalingParagraph(bool onLevelUp) {
-    return Font(kLabel, Escape(kScalingLabel)) + " " + Colorize(ScalingNote(onLevelUp));
+    return Font(kLabel, Escape(kScalingLabel)) + Colorize(std::string(ScalingNote(onLevelUp)) + ".");
 }
 
 // The visible text of html (tags dropped, the three entities decoded).

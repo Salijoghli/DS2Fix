@@ -38,7 +38,7 @@ TEST_CASE("itemhelp: the generated list has item classes only, each once") {
 TEST_CASE("itemhelp: scaling line and help paragraphs") {
     std::string load = ScalingText(false), up = ScalingText(true);
     CHECK(load == "Scales with Death's level (updated on every load).");
-    CHECK(up == "Scales with Death's level (also at every level up).");
+    CHECK(up == "Scales with Death's level.");
     CHECK(JoinHelp("", "") == "");
     CHECK(JoinHelp("Execution: x", "") == "Execution: x");
     CHECK(JoinHelp("", load) == load);
