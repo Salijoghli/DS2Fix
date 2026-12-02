@@ -149,7 +149,7 @@ function Watch-Tour([string]$prefix, [switch]$AllShots) {
     $all = Wait-Line 'ModMenuTest: (\d+) of (\d+) settings have a row([^\r\n]*)' 10
     Check "$prefix every setting has a row" ([bool]$all -and $all.Groups[1].Value -eq $all.Groups[2].Value) $(if ($all) { $all.Value } else { 'no line within 10 s' })
     Note (First-Line "ModMenuTest: 'HUD layout preset' row")
-    $r = Wait-Line "ModMenuTest: READY to toggle 'Skip intro logo videos' \(tab (\d+) '[^']+', focused (\w+), DS2Fix.ini \[IntroVideos\] Skip = ([^)]*)\) column (\d+) of (\d+), keys: left (none|'[^']*'), right (none|'[^']*'), up (none|'[^']*'), down (none|'[^']*')" 10
+    $r = Wait-Line "ModMenuTest: READY to toggle 'Skip intro logo videos' \(tab (\d+) '[^']+', focused (\w+), DS2Fix.ini \[IntroVideos\] Skip = ([^)]*)\) column (\d+) of (\d+), keys: left (none|'[^']*'), right (none|'[^']*'), up (none|'[^']*'), down (none|'[^']*')(?:; slider targets: ([a-z ]+))?" 10
     Check "$prefix toggle row ready" ([bool]$r -and $r.Groups[2].Value -eq 'yes') $(if ($r) { $r.Value } else { 'no READY line within 10 s' })
     return $r
 }
@@ -207,7 +207,12 @@ function Invoke-PauseSection {
 function Test-Keys($r) {
     Note "keys from Skip intro logo videos (column $($r.Groups[4].Value) of $($r.Groups[5].Value)): left $($r.Groups[6].Value), right $($r.Groups[7].Value), up $($r.Groups[8].Value), down $($r.Groups[9].Value)"
     $pairs = @(@('Down', 'Up', 9), @('Up', 'Down', 8))
-    if ($r.Groups[7].Value -ne 'none') { $pairs += , @('Right', 'Left', 7) } else { $pairs += , @('Left', 'Right', 6) }
+    # Left / Right only toward a checkbox / button row: on a slider the key back would change its value (run 34:
+    # 'Carry-over chance' 10 -> 9 %), not move the focus.
+    $sliders = if ($r.Groups[10].Success) { $r.Groups[10].Value.Trim() -split ' ' } else { @('left', 'right') }
+    if ($r.Groups[7].Value -ne 'none' -and $sliders -notcontains 'right') { $pairs += , @('Right', 'Left', 7) }
+    elseif ($r.Groups[6].Value -ne 'none' -and $sliders -notcontains 'left') { $pairs += , @('Left', 'Right', 6) }
+    else { Note 'Left / Right not pressed: no checkbox / button row beside Skip intro logo videos (sliders keep Left / Right)' }
     $done = $false
     foreach ($p in $pairs) {
         $go, $back, $g = $p

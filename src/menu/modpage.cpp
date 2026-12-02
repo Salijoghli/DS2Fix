@@ -999,7 +999,8 @@ bool PadB() {
 // first row of its section), each row's art (getBounds) must be on screen too, and every setting's help text is put
 // into the help box once to see that it fits. "ModMenuTest: tab k/N ..." ends in "layout ok" or "layout BAD: ...",
 // then "ModMenuTest: SHOT tab<k>" for the test session's screenshot. A tab that scrolls is then scrolled to its end
-// (its last row focused, as the keys would) and checked again: "... scrolled to the end ...", "SHOT tab<k>_end".
+// (the row that scrolls it furthest focused, as the keys would: the last one of the tallest column) and checked again,
+// and that position must be the tab's end: "... scrolled to the end ...", "SHOT tab<k>_end".
 struct Test {
     int tab = 0, phase = 0;  // phase: 0 show the tab, 1 check it, 2 scroll to its end, 3 check that, 4 next tab
     double next = 0;
@@ -1109,11 +1110,21 @@ void CheckHelpTexts(Tab& t, Probe& p) {
     ShowHelp(t, g_focusRow >= 0 && g_focusRow < static_cast<int>(t.rows.size()) ? &t.rows[g_focusRow] : nullptr);
 }
 
-int LastFocusable(const Tab& t) {
-    int last = -1;
-    for (int i = 0; i < static_cast<int>(t.rows.size()); ++i)
-        if (Focusable(t.rows[i])) last = i;
-    return last;
+// The focusable row that scrolls the tab furthest down (the last one of the tallest column, not necessarily the last
+// in reading order): the tab's end as the keys / wheel reach it.
+int DeepestFocusable(Tab& t) {
+    SyncFocusable(t);
+    int best = -1;
+    double deepest = -1;
+    for (int i = 0; i < static_cast<int>(t.rows.size()); ++i) {
+        if (!Focusable(t.rows[i])) continue;
+        double s = ml::ScrollTo(t.rows, i, 0, g_area.Room(), t.fit.height);
+        if (s >= deepest) {
+            deepest = s;
+            best = i;
+        }
+    }
+    return best;
 }
 
 void TestTick() {
@@ -1140,9 +1151,11 @@ void TestTick() {
                                  t.fit.scrolls ? "yes" : "no", t.help.empty() ? "no" : "yes",
                                  p.bad.empty() ? std::string("ok") : "BAD: " + Join(p.bad, 700));
                 } else {
-                    int last = LastFocusable(t);
+                    int last = DeepestFocusable(t);
                     if (last >= 0 && t.rows[last].shown != ml::kShown)
-                        p.bad.push_back(std::format("the last row '{}' is not shown", SettingOf(t.rows[last]).label));
+                        p.bad.push_back(std::format("the focused row '{}' is not shown", SettingOf(t.rows[last]).label));
+                    if (t.scroll < t.fit.height - g_area.Room() - 0.5)
+                        p.bad.push_back("the end of the tallest column can't be scrolled to by focusing a row");
                     logger::Info("ModMenuTest: tab {}/{} '{}' scrolled to the end: {} on screen, scroll {:.0f} of "
                                  "{:.0f}, layout {}",
                                  k + 1, count, t.name, p.shown, t.scroll, t.fit.height - g_area.Room(),
@@ -1154,7 +1167,7 @@ void TestTick() {
                 return;
             }
             case 2:
-                if (int last = LastFocusable(t); last >= 0) {
+                if (int last = DeepestFocusable(t); last >= 0) {
                     ScrollTo(t, last);  // shown before it takes the focus
                     Layout(t);
                     SetNum(t.rows[last].path + ".focused", 1);
@@ -1222,10 +1235,17 @@ void TestTick() {
         int to = NavTarget(g_tabs[tab], row, dir);
         return to < 0 ? std::string("none") : "'" + std::string(SettingOf(g_tabs[tab].rows[to]).label) + "'";
     };
+    // Keys whose target is a slider: there Left / Right change the value, so the script doesn't use them to go back.
+    std::string sliders;
+    static const char* kDirNames[4] = {"up", "down", "left", "right"};
+    for (int d = 0; d < 4; ++d)
+        if (int to = NavTarget(g_tabs[tab], row, d); to >= 0 && g_tabs[tab].rows[to].slider)
+            sliders += std::string(sliders.empty() ? "" : " ") + kDirNames[d];
     logger::Info("ModMenuTest: READY to toggle '{}' (tab {} '{}', focused {}, DS2Fix.ini [IntroVideos] Skip = {}) "
-                 "column {} of {}, keys: left {}, right {}, up {}, down {}",
+                 "column {} of {}, keys: left {}, right {}, up {}, down {}; slider targets: {}",
                  SettingOf(r).label, tab + 1, g_tabs[tab].name, f != 0 ? "yes" : "NO", IniText(SettingOf(r)),
-                 r.col + 1, g_tabs[tab].fit.cols, target(kLeft), target(kRight), target(kUp), target(kDown));
+                 r.col + 1, g_tabs[tab].fit.cols, target(kLeft), target(kRight), target(kUp), target(kDown),
+                 sliders.empty() ? "none" : sliders);
 }
 
 // ---- hooks
