@@ -23,12 +23,18 @@ struct Status {
     double alignCentre = -1;     // decided: the stage y it is centred on (-1 = none: plain top)
     std::string aligned;         // "health" / "gear" / "none": the top-row part it lines up with
     bool moved = false;          // moved off that line to keep clear of another part / the boss bar
+    double labelCx = 640;        // decided: the text's centre x (stage units)
+    double gapL = -1, gapR = -1; // the gap between the health bars and the gear icon it's centred in (-1 = none)
+    bool gearLastKnown = false;  // the gear icon wasn't drawn: its last place was used
     bool labelFound = false;     // the label's text field exists in the HUD movie (read back)
     bool labelVisible = false;   // its _visible (read back)
     std::string labelText;       // its text (read back)
     double labelWidth = 0;       // its textWidth (read back; 0 = nothing laid out)
     double labelReadY = 0;       // its _y (read back)
     double labelReadScale = 0;   // its _yscale (read back, percent)
+    double labelReadX = 0;       // its _x (read back)
+    double labelReadCx = 0;      // the text's centre x on the stage (read back: getLineMetrics, else the box's middle)
+    bool lineMetrics = false;    // labelReadCx came from getLineMetrics
     std::string fmtFont;         // its text format now (read back): font, size, colour
     double fmtSize = 0, fmtColor = -1;
     std::string font;            // font the label uses ("" = it failed the glyph check)

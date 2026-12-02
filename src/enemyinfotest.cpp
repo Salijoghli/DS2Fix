@@ -65,11 +65,14 @@ void Sample(double t, double now) {
     const char* phase = g_step == Step::Game ? "game" : "boss";
     logger::Info("EnemyInfoTest: {} t={:.1f} boss reg={} alive={} bar={} ({:.0f}..{:.0f}) name='{}' | label wanted={} "
                  "y={:.0f} scale={:.2f} on {} line {:.0f}{} found={} visible={} text='{}' width={:.0f} y={:.0f} yscale={:.0f} "
-                 "format font='{}' size={:.0f} color={:#08x} | glyphs={:.2f}",
+                 "format font='{}' size={:.0f} color={:#08x} | glyphs={:.2f} | x: gap {:.1f}..{:.1f}{} centre {:.1f}, "
+                 "text centre read {:.1f}{}",
                  phase, t, s.bossRegistered ? 1 : 0, s.bossAlive ? 1 : 0, s.bossBar ? 1 : 0, s.barTop, s.barBottom,
                  s.name, s.labelWanted ? 1 : 0, s.labelY, s.labelScale, s.aligned, s.alignCentre, s.moved ? " (moved clear)" : "",
                  s.labelFound ? 1 : 0, s.labelVisible ? 1 : 0, s.labelText,
-                 s.labelWidth, s.labelReadY, s.labelReadScale, s.fmtFont, s.fmtSize, static_cast<long long>(s.fmtColor), s.glyphRatio);
+                 s.labelWidth, s.labelReadY, s.labelReadScale, s.fmtFont, s.fmtSize, static_cast<long long>(s.fmtColor), s.glyphRatio,
+                 s.gapL, s.gapR, s.gearLastKnown ? " (gear icon's last place)" : "", s.labelCx, s.labelReadCx,
+                 s.lineMetrics ? "" : " (box)");
     if (!fixes::gamestate::InGameplay() || fixes::hud::HiddenNow()) return;  // not judged
     ++g_judged;
     std::string where = std::format("{} t={:.1f}", phase, t);
@@ -101,6 +104,14 @@ void Sample(double t, double now) {
             if (std::fabs(sc - s.labelScale) > 0.01)
                 Fail(std::format("{}: label scale {:.2f}, want {:.2f} (the {} part's)", where, sc, s.labelScale, s.aligned));
             // Centred on the top HUD row (health, or the gear icon in the bottom corners) unless moved clear.
+            // Horizontally: the text's middle (read back) where decided: the middle of the gap between the health bars
+            // and the gear icon (or the stage centre without both).
+            if (std::fabs(s.labelReadCx - s.labelCx) > 3)
+                Fail(std::format("{}: text centre x {:.1f}, placed at {:.1f}{}", where, s.labelReadCx, s.labelCx,
+                                 s.lineMetrics ? "" : " (box middle; no line metrics)"));
+            if (s.gapL >= 0 && std::fabs(s.labelCx - (s.gapL + s.gapR) / 2) > 0.5)
+                Fail(std::format("{}: centre x {:.1f} is not the middle of the gap {:.1f}..{:.1f}", where, s.labelCx,
+                                 s.gapL, s.gapR));
             if (s.alignCentre >= 0 && !s.moved && std::fabs((top + bottom) / 2 - s.alignCentre) > 2)
                 Fail(std::format("{}: label centre y {:.0f}, the {} line is at {:.0f}", where, (top + bottom) / 2, s.aligned,
                                  s.alignCentre));

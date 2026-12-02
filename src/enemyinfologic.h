@@ -80,6 +80,7 @@ struct Placement {
     double centre = -1;     // stage y it was lined up with (-1 = none: plain top)
     AlignedTo aligned = AlignedTo::None;
     bool moved = false;     // moved off the line to keep clear of another HUD part / the boss bar
+    double gapL = -1, gapR = -1;  // the gap between the health bars and the gear icon it is centred in (-1 = none)
 };
 
 // The label's place: vertically centred on the top HUD row: the health part's centre line when health is at the top
@@ -89,8 +90,11 @@ struct Placement {
 // scale 1. If that place overlaps one of `avoid` (health, potions, gear icon, minimap, ...: on screen, pixels) or the
 // boss bar (stage units; bottom corners put it at the top), it goes right under the lowest one it hits, repeatedly,
 // until clear. Plain top (kLabelTop) when neither part is known at the top.
+// `healthBars`: the bars inside the health part (their visible end is the gap's health side; nullptr / invalid = the
+// health part's own edge).
 inline Placement PlaceLabel(double screenW, double screenH, const PxRect& health, double healthScale, const PxRect& gear,
-                            double gearScale, const PxRect* avoid, int nAvoid, const StageRect* bossBar, double textW) {
+                            double gearScale, const PxRect* avoid, int nAvoid, const StageRect* bossBar, double textW,
+                            const PxRect* healthBars = nullptr) {
     StageMap m(screenW, screenH);
     Placement p;
     auto top = [&](const PxRect& r) { return r.valid && (r.t + r.b) / 2 < screenH / 2; };
@@ -108,9 +112,13 @@ inline Placement PlaceLabel(double screenW, double screenH, const PxRect& health
     }
     p.scale = std::clamp(partScale > 0 ? partScale / 100 : 1.0, 0.5, 2.0);
     if (top(health) && top(gear)) {  // centred in the gap between the two (the side nearer each other)
-        StageRect hs = m.ToStage(health), gs = m.ToStage(gear);
-        double gapL = hs.r <= gs.l ? hs.r : gs.r, gapR = hs.r <= gs.l ? gs.l : hs.l;
-        if (gapR > gapL) p.cx = (gapL + gapR) / 2;
+        StageRect hs = m.ToStage(healthBars && healthBars->valid ? *healthBars : health), gs = m.ToStage(gear);
+        bool left = (hs.l + hs.r) / 2 <= (gs.l + gs.r) / 2;  // health on the left of the gear icon
+        double gapL = left ? hs.r : gs.r, gapR = left ? gs.l : hs.l;
+        if (gapR > gapL) {
+            p.cx = (gapL + gapR) / 2;
+            p.gapL = gapL, p.gapR = gapR;
+        }
     }
     double h = kLabelHeight * p.scale, w = std::max(textW, 1.0) * p.scale;
     p.y = p.centre >= 0 ? p.centre - h / 2 : kLabelTop;

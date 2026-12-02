@@ -78,6 +78,8 @@ bool g_labelShown = false;
 std::string g_labelText;
 double g_labelY = -1;
 double g_labelScale = -1;
+::enemyinfo::PxRect g_lastGear;  // the gear icon's last place while drawn (game thread)
+int g_lastGearW = 0, g_lastGearH = 0;
 double g_labelCx = -1;  // the label's placed centre x (stage units)
 double g_textWidth = 0;  // the label's textWidth for its text (field units, scale 1)
 double g_labelCheckAt = 0;
@@ -398,7 +400,7 @@ void OnHudUpdate(void* hud, void* movie) {
         hud::MeasuredRect mr[hud::kMeasuredRects];
         int sw = 0, sh = 0;
         uint64_t frame = 0;
-        ::enemyinfo::PxRect health, gear, avoid[8];
+        ::enemyinfo::PxRect health, gear, bars, avoid[8];
         double healthScale = 100, gearScale = 100;
         int n = 0;
         if (hud::Measured(mr, sw, sh, frame)) {
@@ -409,7 +411,19 @@ void OnHudUpdate(void* hud, void* movie) {
                 return q;
             };
             health = px(mr[0]);  // hudpresets::kPartKeys order: Health, Potions, ActiveGear, BossHealth, ...
+            bars = px(mr[hud::kBarsRect]);
             gear = px(mr[2]);
+            // The gear icon isn't drawn without gear (run35: the name sat 60 px off the gap's middle): its last place
+            // on this screen size stands in.
+            if (gear.valid && mr[2].visible) {
+                g_lastGear = gear;
+                g_lastGearW = sw, g_lastGearH = sh;
+            } else if (g_lastGear.valid && g_lastGearW == sw && g_lastGearH == sh) {
+                gear = g_lastGear;
+                st.gearLastKnown = true;
+            } else {
+                gear.valid = false;
+            }
             healthScale = mr[0].scale;
             gearScale = mr[2].scale;
             for (int i : {0, 1, 2, hud::kMinimapRect}) avoid[n++] = px(mr[i]);
@@ -417,12 +431,14 @@ void OnHudUpdate(void* hud, void* movie) {
                 if (mr[i].visible) avoid[n++] = px(mr[i]);
         }
         ::enemyinfo::Placement pl = ::enemyinfo::PlaceLabel(sw, sh, health, healthScale, gear, gearScale, avoid, n,
-                                                            haveBar ? &bar : nullptr, g_textWidth);
+                                                            haveBar ? &bar : nullptr, g_textWidth, &bars);
         st.labelY = pl.y;
         st.labelScale = pl.scale;
         st.alignCentre = pl.centre;
         st.aligned = ::enemyinfo::AlignedName(pl.aligned);
         st.moved = pl.moved;
+        st.labelCx = pl.cx;
+        st.gapL = pl.gapL, st.gapR = pl.gapR;
         PlaceAndShow(root, pl);
     } else {
         HideLabel();
@@ -440,6 +456,20 @@ void OnHudUpdate(void* hud, void* movie) {
         gfx::GetNumber(root, (f + ".textWidth").c_str(), st.labelWidth);
         gfx::GetNumber(root, (f + "._y").c_str(), st.labelReadY);
         gfx::GetNumber(root, (f + "._yscale").c_str(), st.labelReadScale);
+        gfx::GetNumber(root, (f + "._x").c_str(), st.labelReadX);
+        // Where the text itself is: TextField.getLineMetrics(0).x is the line's left edge inside the field (it is what
+        // the centring did), .width its width; both in field units, scaled by _xscale. Fallback: the box's middle.
+        double sc = st.labelReadScale / 100;
+        st.labelReadCx = st.labelReadX + kW * sc / 2;
+        gfx::Value line0 = gfx::Value::Number(0), lm;
+        if (gfx::InvokeResult(root, (f + ".getLineMetrics").c_str(), &line0, 1, lm) && (lm.type & 0x8F) >= 8 && lm.objif) {
+            double lx = 0, lw = 0;
+            if (ObjNumber(lm, "x", lx) && ObjNumber(lm, "width", lw) && lw > 0) {
+                st.labelReadCx = st.labelReadX + (lx + lw / 2) * sc;
+                st.lineMetrics = true;
+            }
+        }
+        gfx::ReleaseValue(lm);
         gfx::Value fmt;  // the format the text has now (read back: what the player sees)
         if (gfx::InvokeResult(root, (f + ".getTextFormat").c_str(), nullptr, 0, fmt) && (fmt.type & 0x8F) >= 8 &&
             gfx::SetValue(root, "_root.ds2EnemyFmtNow", fmt)) {

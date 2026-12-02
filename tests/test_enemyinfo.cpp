@@ -159,3 +159,19 @@ TEST_CASE("Boss name: horizontally centred between the health part and the gear 
     Placement r = PlaceLabel(2560, 1440, health, 100, gearB, 100, nullptr, 0, nullptr, 100);
     CHECK(r.cx == doctest::Approx(kStageW / 2));
 }
+
+TEST_CASE("Boss name: the gap's health side is the bars' end, not the whole health part") {
+    using namespace enemyinfo;
+    // run35 (2560x1440): bars end at 762 px, the health part's box reaches further right; gear icon 2266..2368 px.
+    PxRect health{true, 150, 70, 900, 250}, bars{true, 330, 130, 762, 210}, gear{true, 2266, 120, 2368, 230};
+    Placement p = PlaceLabel(2560, 1440, health, 100, gear, 100, nullptr, 0, nullptr, 100, &bars);
+    CHECK(p.gapL == doctest::Approx(762 / 2.0));
+    CHECK(p.gapR == doctest::Approx(2266 / 2.0));
+    CHECK(p.cx == doctest::Approx((762 + 2266) / 4.0));  // 757 stage = 1514 px, the gap's middle
+    // Without the bars' rect: the health part's edge (as before).
+    Placement q = PlaceLabel(2560, 1440, health, 100, gear, 100, nullptr, 0, nullptr, 100);
+    CHECK(q.cx == doctest::Approx((900 + 2266) / 4.0));
+    // An invalid bars rect counts as none.
+    PxRect none;
+    CHECK(PlaceLabel(2560, 1440, health, 100, gear, 100, nullptr, 0, nullptr, 100, &none).cx == doctest::Approx(q.cx));
+}
