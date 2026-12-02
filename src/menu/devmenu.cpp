@@ -259,6 +259,10 @@ void Testing() {
     if (ImGui::Checkbox("Hold to drop: every gun", &holdAll)) fixes::gun::SetHoldAllGuns(holdAll);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the interact press is held back from its start (DLC demon gun too); off: handler only");
+    bool carryWins = fixes::gearscroll::CarryWins();
+    if (ImGui::Checkbox("Splitter: carried objects win", &carryWins)) fixes::gearscroll::SetCarryWins(carryWins);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: carrying a bomb ball / stone / gun, middle click throws it even with Soul Splitter selected");
     bool aimLeave = fixes::gun::AimLeave();
     if (ImGui::Checkbox("Splitter: aim can always be left", &aimLeave)) fixes::gun::SetAimLeave(aimLeave);
     ImGui::SameLine();

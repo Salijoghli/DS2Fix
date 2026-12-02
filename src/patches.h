@@ -458,6 +458,13 @@ inline constexpr PatchSpec kGhostHookConditional{
     "8A 57 30 48 8B C8 E8 ?? ?? ?? ?? 80 7F 31 00 74 12 83 BE ?? ?? ?? ?? 00 74 0D 80 BE ?? ?? ?? ?? 00",
     0, 0x3621EC, 0};
 
+// Character isCarrying (0x140543174, script native "isCarrying"; also asked by the aim camera): (character) -> true
+// if any of its attach points (+0x430 array of 16-byte entries, count +0x438) holds an object: a carried bomb ball,
+// held bomb, lantern, stone, pickup gun. The gear wheel calls it (not hooked).
+inline constexpr PatchSpec kIsCarrying{
+    "gear.isCarrying", "48 63 91 38 04 00 00 85 D2 7E 1F 48 8B 81 30 04 00 00 33 C9 48 83 C0 08 48 83 38 00 75 0F", 0,
+    0x543174, 0};
+
 // Class isA by name (0x1400AA134): (class, const Name*) -> walks the class chain (name = class vtbl+0x10 call,
 // parent at +0x10) comparing each class name's 8-byte hash with the Name's. The radial menu's gear lookup uses the
 // same test (by class object) to fill its gear slots; the gear wheel calls it with the radial's class names.
@@ -1677,7 +1684,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kHudUpdate, kUiManagerRef, kHudGearUpdate, kHealthBarCtor, kHudSoulsCtor,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
-                                 kGearFind,       kGhostHookConditional, kGearInputState, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
+                                 kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
                                  kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,

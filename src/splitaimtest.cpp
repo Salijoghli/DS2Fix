@@ -31,15 +31,17 @@ timing::Sustain g_steady;
 double g_delay = 0, g_timeout = 900, g_start = 0;
 
 void* g_body = nullptr;
-bool g_aiming = false, g_instant = false;
+bool g_aiming = false, g_instant = false, g_carrying = false;
+int g_clickPass = -1;
 double g_aimSince = 0, g_stuckLogged = -1;
 unsigned g_passed = 0, g_blocked = 0;
 double g_checkT = -1;  // a passed press waiting for the aim to end
-int g_checks = 0, g_ok = 0, g_failed = 0, g_bodySwitchesAiming = 0;
+int g_checks = 0, g_ok = 0, g_failed = 0, g_bodySwitchesAiming = 0, g_carryOk = 0;
 
 std::string Summary() {
-    return std::format("{} check(s): {} ok, {} failed; aim key held back {}x, passed {}x; body switches while aiming {}",
-                       g_checks, g_ok, g_failed, g_blocked, g_passed, g_bodySwitchesAiming);
+    return std::format("{} check(s): {} ok, {} failed; aim key held back {}x, passed {}x; body switches while aiming {}; "
+                       "carrying with the click to the game {}x",
+                       g_checks, g_ok, g_failed, g_blocked, g_passed, g_bodySwitchesAiming, g_carryOk);
 }
 
 void Finish() {
@@ -75,6 +77,22 @@ void OnTick() {
                 g_instant = instant;
                 logger::Info("SplitAimTest: Soul Splitter selected {} (aim camera {})", instant ? 1 : 0,
                              aiming ? "up" : "down");
+            }
+            if (instant && (gs::Carrying() != g_carrying || gs::ClickPass() != g_clickPass)) {
+                g_carrying = gs::Carrying();
+                g_clickPass = gs::ClickPass();
+                static const char* kPass[] = {"Soul Splitter", "game (Deathgrip target)", "game (state uses the button)",
+                                              "game (carrying: throw)"};
+                logger::Info("SplitAimTest: carrying {}: middle click goes to {}", g_carrying ? 1 : 0,
+                             g_clickPass >= 0 && g_clickPass < 4 ? kPass[g_clickPass] : "?");
+                if (g_carrying && g_clickPass != 3) {
+                    ++g_checks;
+                    ++g_failed;
+                    logger::Info("SplitAimTest: carrying but the click isn't the game's FAILED");
+                } else if (g_carrying) {
+                    ++g_checks;
+                    ++g_carryOk;
+                }
             }
             if (aiming != g_aiming) {
                 g_aiming = aiming;

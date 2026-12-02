@@ -47,6 +47,13 @@
 // calls) and while one is set a middle click is left to the game unchanged (press and its release). Interdiction is
 // holdable gear (real active gear), so its targets never went through this path.
 //
+// Carried objects win too. Carrying a big object (the bomb balls in the DLC caves, Karn's stones, lanterns, a held
+// bomb, a pickup gun) the game throws / uses it with the gear button, and some of those carry states allow gear, so the
+// state check below let Soul Splitter take the click (v0.6.0 report: the split instead of the throw). DS2Fix asks the
+// game's isCarrying (patches::kIsCarrying: anything on the character's attach points) each frame; while it's true the
+// middle click and the gear key go to the game (splitterclicklogic.h). F2 Dev > Testing "Splitter: carried objects
+// win".
+//
 // More generally DS2Fix takes the middle click for Soul Splitter only when the game's own gear button would use the
 // gear. The game's gear-button handler (0x1406185BC) uses the active gear only if the player's current move state
 // allows it (state desc AllowGear, flags +0x144 bit 13); holding a corruption bomb or another throwable, carrying an
@@ -88,6 +95,7 @@
 #include "config.h"
 #include "gearlist.h"
 #include "splitteraimlogic.h"
+#include "splitterclicklogic.h"
 #include "fixes/audio.h"
 #include "fixes/camera.h"
 #include "fixes/enemyinfo.h"
@@ -194,9 +202,14 @@ int g_hookTargetOff = 0, g_hookValidOff = 0;
 int g_stateOff = 0, g_descOff = 0, g_flagsOff = 0;
 uint32_t g_allowGearMask = 0;
 // Why a middle click goes to the game instead of Soul Splitter (game thread -> window thread).
-enum Pass : int { kTake = 0, kHookTarget, kNoGearState };
+using splitterclick::kTake, splitterclick::kHookTarget, splitterclick::kNoGearState, splitterclick::kCarrying;
 std::atomic<int> g_pass{kTake};
-std::atomic<int> g_clicksToGame[3] = {}, g_clicksToSplitter{0};  // window thread -> game thread, for the log
+std::atomic<int> g_clicksToGame[splitterclick::kCount] = {}, g_clicksToSplitter{0};  // window -> game thread (log)
+// Carried objects win over Soul Splitter (F2 Dev > Testing "Splitter: carried objects win").
+using IsCarrying_t = bool(__fastcall*)(void* character);
+IsCarrying_t g_isCarrying = nullptr;
+std::atomic<bool> g_carryWins{true};
+std::atomic<bool> g_carrying{false};  // game thread -> probe
 
 struct PadButton {
     const wchar_t* name;
@@ -335,14 +348,25 @@ int StateAllowsGear(void* owner) {
 }
 
 const char* PassReason(int pass) {
-    return pass == kHookTarget ? "Deathgrip target in reach"
-                               : "the move state uses the button itself: holding, carrying, grabbing, ...";
+    if (pass == kHookTarget) return "Deathgrip target in reach";
+    if (pass == kCarrying) return "Death carries something: the gear button throws / uses it";
+    return "the move state uses the button itself: holding, carrying, grabbing, ...";
+}
+
+// The game's isCarrying for the gear owner (anything on its attach points); false if unknown.
+bool CarryingNow(void* owner) {
+    if (!g_isCarrying || !owner) return false;
+    __try {
+        return g_isCarrying(owner);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 }
 
 // Game thread: log what the middle clicks did while Soul Splitter was selected.
 void LogClicks() {
     static int logs = 0;
-    for (int r = kHookTarget; r <= kNoGearState; ++r)
+    for (int r = kHookTarget; r < splitterclick::kCount; ++r)
         if (int n = g_clicksToGame[r].exchange(0); n && logs < 40) {
             ++logs;
             logger::Info("GearScroll: middle click left to the game ({}), {}x", PassReason(r), n);
@@ -633,8 +657,10 @@ void OnTick() {
     NoteMounted(mounted);
     int pass = kTake;
     if (g_virtual) {
-        if (StateAllowsGear(owner) == 0) pass = kNoGearState;
-        else if (HookTargetAvailable(owner)) pass = kHookTarget;
+        bool carrying = CarryingNow(owner);
+        g_carrying.store(carrying, std::memory_order_relaxed);
+        pass = splitterclick::Decide(StateAllowsGear(owner), carrying, HookTargetAvailable(owner),
+                                     g_carryWins.load(std::memory_order_relaxed));
     }
     if (pass != g_pass.exchange(pass) && g_virtual) {
         static int logs = 0;
@@ -754,6 +780,14 @@ void OnMouse(RAWMOUSE& m) {
 
 bool Riding() { return g_mounted; }
 bool InstantSelected() { return g_virtual != nullptr; }
+bool CarryWins() { return g_carryWins.load(); }
+void SetCarryWins(bool on) {
+    if (g_carryWins.exchange(on) != on)
+        logger::Info("GearScroll: with Soul Splitter selected, a carried object {} (F2 Dev > Testing)",
+                     on ? "gets the middle click (throw)" : "doesn't change the middle click (as before)");
+}
+bool Carrying() { return g_carrying.load(std::memory_order_relaxed); }
+int ClickPass() { return g_pass.load(std::memory_order_relaxed); }
 bool SplitStill() { return g_splitStill.load(); }
 void SetSplitStill(bool on) {
     if (g_splitStill.exchange(on) != on)
@@ -875,6 +909,8 @@ void Install() {
             logger::Write("GearScroll: mounted check not found (wheel stays on while riding Despair)");
         }
     }
+    g_isCarrying = reinterpret_cast<IsCarrying_t>(memory::Resolve(patches::kIsCarrying));
+    if (!g_isCarrying) logger::Write("GearScroll: isCarrying not found (a carried object doesn't win over Soul Splitter)");
     // The game's GhostHookConditional: the Deathgrip gear lookup it calls and the two target fields it tests.
     if (uintptr_t cond = memory::Resolve(patches::kGhostHookConditional)) {
         g_hookGear = reinterpret_cast<GetHookGear_t>(memory::RelTarget(cond + 0x65, 1, 5));

@@ -52,6 +52,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Skipping with Esc / Start** no longer opens the pause menu, also for cutscenes, videos and scenes the game skips
   itself (the key let go after the scene ended reached the game).
 ### Bug fixes
+- **Soul Splitter and carried objects**: carrying a bomb ball, a stone, a lantern or a gun with Soul Splitter selected,
+  middle click throws or uses it again instead of splitting.
 - **Carried-over special abilities**: the possessed weapon's level-up preview no longer shows an "INVALID ID -1 > -1"
   row for them, and the item panel lists the ability after the weapon's stats (it came first after a level-up), also
   for weapons in older saves.
