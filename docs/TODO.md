@@ -4,6 +4,12 @@ The one list of open work. Managed with the `todo` skill (`.claude/skills/todo/S
 finish items here, never in scattered notes. Dates are when the user asked for it.
 
 ## In progress
+- [ ] Black bars (user, 2026-12-02): two settings, off by default, on work/black-bars (src/fixes/blackbars.cpp):
+  `[Camera] NoLockOnBars` / `NoCutsceneBars` (Controls > Camera). The game has no option; the bars are the gameplay
+  camera's own overlay (two black rectangles over a fully rendered picture, no viewport / FOV change), skipped per
+  set. Cutscene set also covers finishers / scripted moves (AnimCameraState ShowCinematicBars); Bink videos untouched.
+  Open: build (unbuilt: game was running) and one in-game run of `DS2Fix_barstest` (forced + lock-on parts; add
+  `goto=` / `scene=` lines for a real scene), then the user's look at both settings.
 - [ ] Climbing at high frame rates (#32 vine walls, #33 above ~140 FPS). Built on work/climb-fps
   (src/fixes/climb.cpp, always on): the climb state's stuck check (move < 1.22 units per frame for 11 frames ->
   that direction refused) and the move states' one (0.32 units per frame) scaled with dt above 60 FPS. Open: one
@@ -133,9 +139,6 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   follow: HudMinimap's draw (0x140289688) uses its own canvas offset (+0x1C8 / +0x1CC, ring radius +0x1C4 / +0x1A0),
   so move `_root.hudminimap` and shift those offsets by the same pixels every frame; check 16:9 / 16:10 / 21:9
   (#20: the offsets don't follow the stage scale) and quest markers, Dust and the waypoint in a screenshot test.
-- [ ] Black bars (user, 2026-12-02): option to remove the letterbox bars, two separate settings: one for focus
-  (lock-on) and one for cutscenes. First check whether the game has its own option; find where the bars are drawn
-  (HUD movie letterbox clip or a renderer pass) and whether cutscene framing needs a wider FOV / crop to fill the screen.
 - [ ] HUD corner presets (user, 2026-12-01): built on work/hud-final (feat(hud)): [HUDLayout] HealthSide is now the
   "HUD corner" row (Top left / Top right / Bottom left / Bottom right; Left / Right still read), F2 Dev > Testing has
   session radio buttons. Decisions applied: (2) Top left = today's layout unchanged, Top right = today's mirror;
