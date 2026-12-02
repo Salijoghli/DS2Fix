@@ -197,14 +197,15 @@ finish -> onCinematicComplete (output 1)`, `CutsceneTest: RESULT PASS 1 of 1 sce
 Death free at `Z4_Boss_DeathStart_Present` (a `Where:` line). Then the fight: `EnemyInfo: boss name at the top`,
 `EnemyInfoTest: SHOT boss_name` (the name "Samael" at the top, in the reticle's style), `EnemyInfoTest: RESULT PASS`.
 To repeat the intro in the same launch: F2 > Dev command `flag=Z4_LD/Z4_LD_08_BossFightStarted=False`, then
-`pos=5,6900,3470`, `walk=5,5608,3460/3` (dev.py). Not yet seen in a session: the boss bar and name after a skipped
+`pos=5,6900,3470`, `walk=5,5608,3460/3` (dev.py). In a save past Samael the intro plays but no fight follows (session
+2026-12-02): use `boss=samael/skip` (below) for the boss name. Not yet seen in a session: the boss bar and name after a skipped
 intro (run34 closed right after the skip); the first run confirms and updates this line.
 
 ## Boss name at any boss (boss=)
 
 `boss=<name>[/skip]` starts a boss fight the way its level script does (`boss=list` lists them: guardian, gharn,
-archon, samael, absalom, ...) and finishes at `Dev: ... boss registered: <name>`. It is on the branch work/boss-cmd,
-not merged yet: until then use the Samael recipe above. Recipe once merged:
+archon, samael, absalom, ...) and finishes at `Dev: ... boss registered: <name>`. Merged (test/v05). `boss=samael/skip`
+worked in session 2026-12-02; `boss=gharn/skip` did not ("trigger Z1_MD1_RM09_ENC01_TRG not in world now", no boss). Recipe:
 ```
 DS2Fix_devtest:        god=1
                        set=HUD/BossName=Top
@@ -265,7 +266,7 @@ question`, `ok   <ability>: the weapon's special abilities come after its stats`
 ability last, the next feed's "The following attributes will increase" has no `INVALID ID` row (log `Sacrifice:
 level-up preview: 1 entry without an attribute left out`).
 The popup itself (by hand, after the probe): inventory, possessed weapon, Upgrade, highlight the legendary, Sacrifice
-(`shot:` it), then **No** (Backspace) so nothing is sacrificed. Expected: the game's sacrifice popup with DS2Fix's
+(`shot:` it), then **Cancel** (Down, then Space; Backspace does nothing there) so nothing is sacrificed. Expected: the game's sacrifice popup with DS2Fix's
 text and the game's title and Yes / No, fitted (no text under the buttons); log `Sacrifice: the game's sacrifice
 question: '<title>' / '<game text>'`, `Sacrifice: <class> is a legendary: the game's sacrifice question is asked`,
 `Native menu: popup text '$UI.FeedItem.Confirmation' -> '...'`, `Native menu: confirmation fitted (...)`. A possessed
@@ -331,7 +332,9 @@ DS2Fix_horsetest:  delay=20
                    aim=1
                    shots=4
 ```
-Meadow: open ground where Despair can be summoned. The probe summons Despair (the Mount key), rolls the wheel (gear
+Meadow: open ground where Despair can be summoned. `gear=redemption` can open an item popup that halts the dev queue
+until Space (session 2026-12-02). After the probe Death may still sit on Despair (a jumptest later in the same launch
+failed: "Mounted - Normal"), so don't share a launch with jumptest. The probe summons Despair (the Mount key), rolls the wheel (gear
 must stay Redemption), fires 4 normal + 4 one-frame clicks, then aims (aim key held 0.4 s) and fires 4 with the game's
 aim camera and 4 with DS2Fix's, then dismounts; it presses keys, so nothing else may press keys meanwhile (~40 s).
 Expected: `GearScroll: riding Despair, ...`, `HorseTest: after wheel ... -> ok` x4, `Camera: riding Despair: the aim
