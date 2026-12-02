@@ -42,7 +42,8 @@
 // "Scales with Death's level" line in the same places as the ability text (docs section 11).
 //
 // Other screens (merchants, Vulgrim, Blackroot, trainer, tome, popups; movies not dumped): the panel text goes under
-// the rows of a panel found at run time in the movie the details builder ran for (docs section 12, GenericDraw).
+// the rows only where the screen's movie uses a known panel layout, read at fixed paths once the screen is still (no
+// clip walk: it faulted in the game's Invoke while shops rebuilt their lists; docs section 12, GenericDraw).
 //
 // Item grid (DS2Fix's larger inventory, fixes/inventory.cpp): the TileList scrolls by rows past 21 entries, but the
 // game placed its scroll indicator hidden and sends the movie no wheel. While the shown category has more entries
@@ -79,6 +80,7 @@
 #include "memory.h"
 #include "patches.h"
 #include "textscroll.h"
+#include "timing.h"
 
 namespace fixes::itemhelp {
 namespace {
@@ -649,22 +651,23 @@ void UpdatePanel(void* root) {
 }
 
 // ---- Item panels of other screens (merchants, Vulgrim, Blackroot, trainer, tome, chronicle, popups) -------------------
-// Their movies are not dumped, so the panel is found at run time, in the movie whose item details the game just built
-// (the details builder's movie+0x18 MovieRoot): a breadth-first walk over its clips (MovieClip.getInstanceAtDepth over
-// the timeline depths and the first dynamic ones, each child addressed by its _target), a few thousand calls per
-// frame, finds every property row clip (the shared SubHeader component: m_TextField label + m_SubTextField value,
-// SH_CLIK_Library) and every ScrollingTextBox (the "More Info" description). The rows' clip is the parent with the
-// most rows whose label is one of the rows the game just sent (itemhelplogic::PickRowParent). DS2Fix then puts its
-// own text field into that clip, under the lowest shown row, across the rows' width, with the row label's text format
-// (as in the inventory), shrinking to 75 % before running past the panel's bottom (the clip's bounds), and a backing in
-// the panel's black below it if it still does. Hidden while the description box's clip in the panel is shown over it
-// (More Info open) and when the item has no help text. Logged ("ItemHelp: panel ...").
+// Their movies are not dumped. v0.5/v0.6 found the panel by walking every clip of the movie the details builder ran
+// for (MovieClip.getInstanceAtDepth over all depths, getBounds, ...). That walk ran while the screen was still building
+// its lists and faulted inside the game's Invoke (exe+0xC5A17E, a null read in the clip lookup): caught when Vulgrim's
+// shop switched to Sell (2026-12-02 21:00:02) and with the tome open (21:10:28), and very likely the game crash at
+// 20:49:51 with the same address. It also never found a panel in any logged session. So there is no walk any more:
+// only the panel layouts the dumped movies use (CharacterMenu_Inventory: m_ItemSelection holding m_ItemStat1..8 and
+// m_MoreInfoMC) are looked for, at fixed paths, with plain variable reads (no method call into a clip that may not
+// exist yet), and only once the screen has been still for kGenSettle seconds after its last details build or window
+// switch. A screen without such a layout gets nothing here (its More Info description still has the help: the item
+// list entry builder adds it for every screen). Where found, DS2Fix puts its own text field into that clip, under the
+// lowest shown row, across the rows' width, with the row label's text format (as in the inventory). Hidden while the
+// layout's More Info clip is shown and when the item has no help text. Logged ("ItemHelp: panel ...").
 constexpr int kGenSlots = 3;
-constexpr int kGenMaxClips = 500;     // clips visited per search
-constexpr int kGenBudget = 3000;      // game calls per frame for the search
-constexpr int kTimelineDepths = 256;  // timeline children: getInstanceAtDepth(-16384 + 1 .. 256)
-constexpr int kDynamicDepths = 48;    // attachMovie / createEmptyMovieClip children at depths 0..47
-constexpr int kMaxPathSegments = 12;
+constexpr double kGenSettle = 0.5;  // s of no details build / window switch before the panel is looked for
+// Panel clips of the dumped layouts, for movies that reuse them (the inventory movie itself is handled above).
+constexpr const char* kGenParents[] = {"_root.m_PageMC.m_ItemSelection", "_root.m_ItemSelection"};
+constexpr int kGenRows = 8;  // m_ItemStat1..8
 
 struct GenPanel {
     void* root = nullptr;
@@ -672,20 +675,16 @@ struct GenPanel {
     std::string text;  // the highlighted item's help ("" none)
     int serial = 0;    // +1 when the text changes
     std::vector<std::string> labels;  // row labels the game sent last (keys and their translations)
-    enum Phase { kIdle, kSearch, kFound, kFailed } phase = kIdle;
-    std::vector<std::string> queue, seen;
-    size_t next = 0;
-    int clips = 0;
-    std::vector<itemhelplogic::RowClip> rows;
-    std::vector<std::string> boxes;      // ScrollingTextBox paths
+    enum Phase { kIdle, kFound, kFailed } phase = kIdle;
+    double changedAt = 0;                // last details build or window switch (timing::Seconds)
     std::string parent;                  // the rows' clip
     std::vector<std::string> panelRows;  // its row clips
-    std::string moreInfo;                // the description box's ancestor directly under parent ("" none)
+    std::string moreInfo;                // the layout's More Info clip ("" none)
     int windowSerial = -1;
     bool created = false, failed = false;
     double baseSize = 0;
-    bool haveBounds = false;
-    double left = 0, right = 0, bottom = 0;  // the rows' clip's bounds (own coordinates)
+    bool haveBounds = false;                 // never set now (no getBounds call): no backing, the text keeps its height
+    double left = 0, right = 0, bottom = 0;
     int shownSerial = -1, shownRows = -1;
     bool visible = false, bgVisible = false;
     int logs = 0;
@@ -713,126 +712,56 @@ std::string MovieUrlOf(void* root) {
     return url.empty() ? std::string("(no url)") : url;
 }
 
-// Bounds of `clip` in `space`'s coordinates (MovieClip.getBounds).
-bool Bounds(void* root, const std::string& clip, const std::string& space, double& xMin, double& xMax, double& yMin,
-            double& yMax) {
-    Value sp, b;
-    if (!gfx::GetValue(root, space.c_str(), sp)) return false;
-    bool ok = gfx::InvokeResult(root, (clip + ".getBounds").c_str(), &sp, 1, b) && (b.type & 0x8F) >= 8;
-    gfx::ReleaseValue(sp);
-    if (ok) {
-        const char* names[4] = {"xMin", "xMax", "yMin", "yMax"};
-        double* outs[4] = {&xMin, &xMax, &yMin, &yMax};
-        for (int i = 0; i < 4 && ok; ++i) {
-            Value v;
-            ok = GetMember(b, names[i], v) && v.Num(*outs[i]);
-            Release(v);
-        }
-    }
-    gfx::ReleaseValue(b);
-    return ok && xMax > xMin && yMax > yMin && xMax - xMin < 1e6;
+// A movie clip at this path right now (a variable read, no call into it).
+bool ClipAlive(void* root, const std::string& p) {
+    double v;
+    return Num(root, p + "._currentframe", v);
 }
 
 bool IsRowClip(void* root, const std::string& p) {
     double v;
-    return Num(root, p + ".m_TextField._x", v) && Num(root, p + ".m_SubTextField._x", v);
-}
-bool IsTextBoxClip(void* root, const std::string& p) {
-    double v;
-    return Num(root, p + ".m_BaseHeight", v) && Num(root, p + ".m_Text._height", v);
+    return ClipAlive(root, p) && Num(root, p + ".m_TextField._x", v) && Num(root, p + ".m_SubTextField._x", v);
 }
 
-// Queues the clip children of `p`; returns the game calls made.
-int QueueChildren(void* root, GenPanel& g, const std::string& p) {
-    double frame;
-    if (!Num(root, p + "._currentframe", frame)) return 1;  // not a movie clip
-    if (std::count(p.begin(), p.end(), '.') >= kMaxPathSegments) return 1;
-    std::string fn = p + ".getInstanceAtDepth";
-    int calls = 1;
-    auto visit = [&](int depth) {
-        Value d = Value::Number(depth), child;
-        ++calls;
-        if (gfx::InvokeResult(root, fn.c_str(), &d, 1, child) && IsDObj(child)) {
-            std::string path = textscroll::TargetToPath(MemberString(child, "_target"));
-            if (!path.empty() && path != p && std::find(g.seen.begin(), g.seen.end(), path) == g.seen.end()) {
-                g.seen.push_back(path);
-                g.queue.push_back(path);
-            }
-        }
-        gfx::ReleaseValue(child);
-    };
-    for (int i = 1; i <= kTimelineDepths; ++i) visit(-16384 + i);
-    for (int i = 0; i < kDynamicDepths; ++i) visit(i);
-    return calls;
-}
-
-void StartSearch(GenPanel& g) {
-    g.phase = GenPanel::kSearch;
-    g.queue.assign(1, "_root");
-    g.seen.assign(1, "_root");
-    g.next = 0;
-    g.clips = 0;
-    g.rows.clear();
-    g.boxes.clear();
-    g.parent.clear();
-    g.panelRows.clear();
-    g.moreInfo.clear();
-    g.created = g.failed = false;
-    g.shownSerial = g.shownRows = -1;
-    g.visible = g.bgVisible = false;
-}
-
-void FinishSearch(void* root, GenPanel& g) {
-    g.queue.clear();
-    g.seen.clear();
-    g.parent = itemhelplogic::PickRowParent(g.rows);
-    if (g.parent.empty()) {
-        g.phase = GenPanel::kFailed;
-        logger::Info("ItemHelp: panel rows not found in {} ({} clips, {} row clips; window {})", MovieUrlOf(root),
-                     g.clips, g.rows.size(), gamestate::ActiveWindowName());
-        return;
-    }
-    for (const auto& r : g.rows)
-        if (r.parent == g.parent) g.panelRows.push_back(r.path);
-    for (const auto& b : g.boxes)
-        if (b.size() > g.parent.size() + 1 && b.compare(0, g.parent.size() + 1, g.parent + ".") == 0) {
-            size_t end = b.find('.', g.parent.size() + 1);
-            g.moreInfo = b.substr(0, end);
-            break;
-        }
-    double y0 = 0;
-    g.haveBounds = Bounds(root, g.parent, g.parent, g.left, g.right, y0, g.bottom);
-    g.phase = GenPanel::kFound;
-    logger::Info("ItemHelp: panel rows in {} ({} rows, description box {}, bounds x {:.0f}..{:.0f} bottom {:.0f}{}) in "
-                 "{} (window {}; {} clips searched)",
-                 g.parent, g.panelRows.size(), g.moreInfo.empty() ? "-" : g.moreInfo, g.left, g.right, g.bottom,
-                 g.haveBounds ? "" : " (unknown)", MovieUrlOf(root), gamestate::ActiveWindowName(), g.clips);
-}
-
-void SearchStep(void* root, GenPanel& g) {
-    int budget = kGenBudget;
-    while (budget > 0 && g.next < g.queue.size() && g.clips < kGenMaxClips) {
-        std::string p = g.queue[g.next++];
-        ++g.clips;
-        if (IsRowClip(root, p)) {
+// Looks for a known panel layout holding the rows the game just sent (plain reads only).
+void FindKnownPanel(void* root, GenPanel& g) {
+    std::vector<itemhelplogic::RowClip> rows;
+    for (const char* parent : kGenParents) {
+        if (!ClipAlive(root, parent)) continue;
+        for (int i = 1; i <= kGenRows; ++i) {
+            std::string p = std::string(parent) + ".m_ItemStat" + std::to_string(i);
+            if (!IsRowClip(root, p)) continue;
             itemhelplogic::RowClip r;
             r.path = p;
-            r.parent = itemhelplogic::ParentPath(p);
+            r.parent = parent;
             std::string label;
             gfx::GetString(root, (p + ".text").c_str(), label);
             r.matches = itemhelplogic::LabelMatches(label, g.labels);
-            g.rows.push_back(r);
-            budget -= 3;
-            continue;
+            rows.push_back(r);
         }
-        if (IsTextBoxClip(root, p)) {
-            g.boxes.push_back(p);
-            budget -= 2;
-            continue;
-        }
-        budget -= QueueChildren(root, g, p);
     }
-    if (g.next >= g.queue.size() || g.clips >= kGenMaxClips) FinishSearch(root, g);
+    g.parent = itemhelplogic::PickRowParent(rows);
+    g.panelRows.clear();
+    g.moreInfo.clear();
+    g.created = false;
+    g.shownSerial = g.shownRows = -1;
+    g.visible = g.bgVisible = false;
+    if (g.parent.empty()) {
+        g.phase = GenPanel::kFailed;
+        if (g.logs < 12) {
+            ++g.logs;
+            logger::Info("ItemHelp: no known item panel layout in {} (window {}); only the More Info text there",
+                         MovieUrlOf(root), gamestate::ActiveWindowName());
+        }
+        return;
+    }
+    for (const auto& r : rows)
+        if (r.parent == g.parent) g.panelRows.push_back(r.path);
+    std::string mi = g.parent + ".m_MoreInfoMC";
+    if (ClipAlive(root, mi)) g.moreInfo = mi;
+    g.phase = GenPanel::kFound;
+    logger::Info("ItemHelp: panel rows in {} ({} rows, More Info {}) in {} (window {})", g.parent, g.panelRows.size(),
+                 g.moreInfo.empty() ? "-" : g.moreInfo, MovieUrlOf(root), gamestate::ActiveWindowName());
 }
 
 bool CreateGenField(void* root, GenPanel& g) {
@@ -936,35 +865,28 @@ void FillGenField(void* root, GenPanel& g, const std::vector<itemhelplogic::Box>
     }
 }
 
-// The description box covers our text (More Info open)?
-bool MoreInfoOver(void* root, const GenPanel& g) {
-    if (g.moreInfo.empty() || !Visible(root, g.moreInfo)) return false;
-    double x0, x1, y0, y1;
-    if (!Bounds(root, g.moreInfo, g.parent, x0, x1, y0, y1)) return false;
-    itemhelplogic::Box mi{x0, y0, x1 - x0, y1 - y0, true}, me;
-    std::string f = g.parent + ".ds2Help";
-    if (!(Num(root, f + "._x", me.x) && Num(root, f + "._y", me.y) && Num(root, f + "._width", me.w) &&
-          Num(root, f + "._height", me.h)))
-        return false;
-    return itemhelplogic::Overlap(mi, me);
-}
+// The layout's More Info clip is shown (it covers the area under the rows, as in the inventory).
+bool MoreInfoOver(void* root, const GenPanel& g) { return !g.moreInfo.empty() && Visible(root, g.moreInfo); }
 
 void GenericDraw(void* root, GenPanel& g) {
-    if (g.windowSerial != g_windowSerial) {  // another window came and went: check the found paths still hold
+    double now = timing::Seconds();
+    if (g.windowSerial != g_windowSerial) {  // another window came and went: look again once the screen is still
         g.windowSerial = g_windowSerial;
-        if (g.phase == GenPanel::kFound && (g.panelRows.empty() || !IsRowClip(root, g.panelRows[0])))
-            g.phase = GenPanel::kIdle;
+        g.phase = GenPanel::kIdle;
+        g.changedAt = now;
         g.created = false;
         g.shownSerial = -1;
         g.visible = false;
     }
     if (g.text.empty() && !g.visible) return;  // nothing to show, nothing shown
-    if (g.phase == GenPanel::kIdle) StartSearch(g);
-    if (g.phase == GenPanel::kSearch) {
-        SearchStep(root, g);
+    if (now - g.changedAt < kGenSettle) return;  // the screen may still be building its lists
+    if (g.phase == GenPanel::kIdle) FindKnownPanel(root, g);
+    if (g.phase != GenPanel::kFound || g.failed) return;
+    if (!IsRowClip(root, g.panelRows[0]) || !ClipAlive(root, g.parent)) {  // the screen rebuilt its panel
+        g.phase = GenPanel::kIdle;
+        g.changedAt = now;
         return;
     }
-    if (g.phase != GenPanel::kFound || g.failed) return;
     if (!g.created) {
         g.created = CreateGenField(root, g);
         if (!g.created) {
@@ -1079,6 +1001,8 @@ bool SafeInventoryDraw(void* root) {
     }
 }
 
+int g_faultsOther = 0, g_faultsInventory = 0;
+
 void OnDraw(void* root) {
     if (GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return;
     if (!InventoryOpen()) {
@@ -1086,6 +1010,7 @@ void OnDraw(void* root) {
             static bool loggedGen = false;
             if (!g->failed && !SafeGenericDraw(root, *g)) {
                 g->failed = true;
+                ++g_faultsOther;
                 if (!loggedGen) {
                     loggedGen = true;
                     logger::Write("ItemHelp: exception in the item panel code of another screen; panel text off there");
@@ -1097,6 +1022,7 @@ void OnDraw(void* root) {
     static bool logged = false;
     if (!SafeInventoryDraw(root)) {
         g_ps.failed = true;
+        ++g_faultsInventory;
         if (!logged) {
             logged = true;
             logger::Write("ItemHelp: exception in the inventory panel code; panel text off");
@@ -1130,6 +1056,7 @@ bool SafeNotePanelItem(const void* item) {
 void NoteGeneric(const char* item, const Value* rows, void* root) {
     GenPanel& g = *GenFor(root, true);
     g.lastUse = ++g_genClock;
+    g.changedAt = timing::Seconds();  // the screen is (re)building: no clip access for kGenSettle
     std::string text = HelpFor(item);
     if (text != g.text) {
         g.text = text;
@@ -1152,7 +1079,7 @@ void NoteGeneric(const char* item, const Value* rows, void* root) {
         }
     }
     if (!labels.empty()) g.labels = labels;
-    // A search that found no rows tries again with the next item (rows may not have been shown yet), a few times.
+    // A look that found no rows tries again with the next item (rows may not have been shown yet), a few times.
     static int retries = 0;
     if (g.phase == GenPanel::kFailed && retries < 6) {
         ++retries;
@@ -1397,6 +1324,8 @@ std::string ItemClassName(const void* item) {
     const char* cls = item && g_cstr && memory::LooksLikeObject(item) ? SafeClassName(item) : nullptr;
     return cls ? cls : "";
 }
+
+int PanelFaults(bool otherScreens) { return otherScreens ? g_faultsOther : g_faultsInventory; }
 
 int OtherPanelShows(std::string* window) {
     if (window) *window = g_genLastWindow;

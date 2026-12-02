@@ -19,8 +19,11 @@
 //   4. "ItemTextTest: RESULT PASS|FAIL|SKIP <counts and failures>". Esc closes the menu afterwards.
 // Not covered (manual check): the possessed weapon sacrifice panel (needs a possessed weapon and its feed screen;
 // the carry-over note must sit beside the rows, wrapped, inside the panel; log "Sacrifice: panel note at ...").
+//   With screens=<s>: then watches that long for other item screens (merchant / Vulgrim Buy and Sell, tome,
+//   chronicle, item popups; opened by hand or by the shop probe, DS2Fix_shoptest), logs and SHOTs each one.
+//   The run FAILs on any exception caught in DS2Fix's item panel code (itemhelp::PanelFaults), whatever part.
 // Options in the flag file (one per line or ';'-separated): delay=<s> (0-600), shots=<n> per tab (default 2),
-// hold=<s> per SHOT (default 1.5), skills=0 (skip part 3).
+// hold=<s> per SHOT (default 1.5), skills=0 (skip part 3), screens=<s> (0-3600, default 0: no watch).
 #include <string>
 
 namespace itemtexttest {

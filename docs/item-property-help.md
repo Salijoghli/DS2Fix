@@ -324,20 +324,26 @@ non-listed item has it. With `wait=` it also waits for the help text under the r
 The panel text (section 8) was only in the inventory; the More Info paragraph was everywhere already (one list
 entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`, `ui_merchant/BlackrootMenu`,
 `ui_merchant/TrainerMenu`, `ui_vulgrim_menu/VenderMenu`, `ui_merchant/genericitempopup`, `ui_tome/tomemenu`,
-`ui_chronicle/ChronicleMenu_QuestInventory`, `ui_core/InventoryOverlayMenu`, ...) are **not dumped**, so the panel is
-found at run time **[U, untested in game]**:
+`ui_chronicle/ChronicleMenu_QuestInventory`, `ui_core/InventoryOverlayMenu`, ...) are **not dumped**.
 - The item details builder hook gets the screen's MovieRoot (`movie+0x18`), the item (help text) and the rows it sent
   (their labels, keys and translations). Outside the inventory window this goes to a per-movie state (3 kept).
-- On the next draws of that movie, a breadth-first walk over its clips (`getInstanceAtDepth` over timeline depths
-  -16383..-16128 and dynamic 0..47, children addressed by `_target`; at most 500 clips, 3000 calls per frame) finds
-  the property row clips (SH_CLIK_Library `SubHeader`: `m_TextField` + `m_SubTextField`) and ScrollingTextBoxes.
-  The rows' clip is the parent with the most rows whose label matches a sent row (itemhelplogic::PickRowParent).
-- A text field `ds2Help` in that clip, under the lowest shown row, across all rows' width, with the row label's
-  TextFormat; 75 % font before running past the clip's bounds; a black backing `ds2HelpBg` below the panel if it
-  still runs past. Hidden when the item has no help, no row is shown, or the description box's clip in the panel is
-  visible over it (More Info open). Re-checked after window switches; the field is reused.
-- Logged: `ItemHelp: panel rows in <path> (...) in <movie url> (window <name>; N clips searched)`, `panel rows not
-  found in ...`, `panel text field ...`, `panel text for N rows at ...`, `panel text shown|hidden in ... (window ...)`.
+- v0.5/v0.6 then walked every clip of that movie (`getInstanceAtDepth` over all depths, `_target`, `getBounds`) to
+  find the rows. That walk faulted inside the game's Invoke (exe+0xC5A17E, a null read in the clip lookup) when
+  Vulgrim's shop switched to Sell and with the tome open (2026-12-02, caught; "exception in the item panel code of
+  another screen"), most likely also the game crash with the same address that day, and never found a panel in any
+  logged session. **Removed.**
+- Now only the panel layout of the dumped inventory movie is looked for, at fixed paths
+  (`_root.m_PageMC.m_ItemSelection` / `_root.m_ItemSelection` holding `m_ItemStat1..8`, `m_MoreInfoMC`), with plain
+  variable reads (`_currentframe`, the rows' text fields), and only 0.5 s after the screen's last details build or
+  window switch (its lists are built by then). The rows' clip must hold a row whose label is one of the sent rows
+  (itemhelplogic::PickRowParent). A screen without that layout gets no panel text, only the More Info paragraph.
+- Where found: a text field `ds2Help` in that clip, under the lowest shown row, across all rows' width, with the row
+  label's TextFormat. Hidden when the item has no help, no row is shown, or the layout's `m_MoreInfoMC` is shown.
+  Looked for again after window switches and when the panel's clips are gone.
+- Logged: `ItemHelp: panel rows in <path> (...) in <movie url> (window <name>)`, `no known item panel layout in ...`,
+  `panel text field ...`, `panel text for N rows at ...`, `panel text shown|hidden in ... (window ...)`.
+- Probe: `DS2Fix_itemtexttest` with `screens=<s>` watches the shops / tome after its menu parts and fails on any
+  exception caught in the panel code.
 - Not covered: the possessed weapon upgrade's sacrifice list (inventory movie, `_root.m_PossessedFeedInterface`)
   already shows DS2Fix's carry-over note in the free right column of its rows (sacrifice.cpp, sacrificelogic::PlaceNote; under the rows it ran onto the panel's lower frame); its More Info has the paragraph.
 
