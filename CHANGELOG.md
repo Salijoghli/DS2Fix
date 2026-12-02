@@ -27,6 +27,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 ### Changes
 - **Mod Settings: only player choices**; debug and tuning settings moved to the F2 Dev tab or fixed (possessed
   ability carry-over always on at 10%, sound voice limit 256, 20 backups per save slot).
+- **HUD part rows only with the Custom layout**: the per-part Hide and Always show rows appear in the menus, like
+  the parts' place and size, when the HUD layout preset is Custom; their values still apply with any preset.
 - **Collectibles on the world map**: one switch for all types (Interface → World map → **Collectibles on map**,
   `[Collectibles] Show`), and the ones you already found are hidden by default (`[Collectibles] Collected`: Hide,
   Dim or Show).

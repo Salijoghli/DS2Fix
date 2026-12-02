@@ -217,8 +217,12 @@ std::vector<Setting> Build() {
     for (auto [key, label] : {std::pair{L"HideMinimap", "Hide minimap"}, {L"HideButtonPrompts", "Hide button prompts"},
                               {L"HideBossHealth", "Hide boss health"}, {L"HideComboCounter", "Hide combo counter"},
                               {L"HideSouls", "Hide gilt and XP pop-ups"}, {L"HideReticle", "Hide target reticle"},
-                              {L"HideSplitterPrompt", "Hide Soul Splitter prompt"}})
-        add({"Interface/HUD", L"HUD", key, label, nullptr, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
+                              {L"HideSplitterPrompt", "Hide Soul Splitter prompt"}}) {
+        // Per-part rows: shown only with the HUD layout preset at Custom (HudPartRowsVisible), like the X / Y / size rows.
+        Setting x{"Interface/HUD", L"HUD", key, label, nullptr, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload};
+        x.visible = HudPartRowsVisible;
+        add(x);
+    }
     for (auto [key, label, help] :
          {std::tuple{L"AlwaysShowHealth", "Always show health bars",
                      "Health, wrath and experience bars stay on screen instead of fading out when nothing happens. "
@@ -227,8 +231,11 @@ std::vector<Setting> Build() {
            "The potion slots stay on screen instead of fading out. Not during cutscenes, dialogue or menus."},
           {L"AlwaysShowGilt", "Always show gilt",
            "The gilt counter stays on screen instead of fading out a few seconds after it changes. Hide gilt "
-           "and XP pop-ups wins. Not during cutscenes, dialogue or menus."}})
-        add({"Interface/HUD", L"HUD", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
+           "and XP pop-ups wins. Not during cutscenes, dialogue or menus."}}) {
+        Setting x{"Interface/HUD", L"HUD", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload};
+        x.visible = HudPartRowsVisible;  // per part, as above
+        add(x);
+    }
     add({"Interface/HUD", L"HUD", L"BossName", "Boss name",
          "The game shows a boss's name nowhere. Top = the name of the boss you're fighting at the top of the screen "
          "while its health bar is up, in the style of the lock-on reticle's names (under the bar when your HUD layout "
