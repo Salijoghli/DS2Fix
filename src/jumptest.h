@@ -29,6 +29,8 @@
 // secondary key, or the secondary weapon isn't a heavy one). Rounds 4-6 also FAIL when the hold started over or
 // ended mid-air; round 7 FAILs on any hold (SKIP when no roll / evade move state showed up). Held matrices that the
 // hold turned toward Death to keep him in the picture (KeepInFrame) don't count as pitch changes; they are logged. Phase changes of the first 20 holds of every session are logged too.
+// Nothing is pressed while the game isn't in gameplay (pause menu, Mod Settings, other menus, scenes, loading) or the
+// F2 menu is open: the round in progress is dropped and runs again after 2 s back in gameplay ("JumpTest: paused").
 // Needs: Death standing on open, flat ground with headroom (no ledge, water or enemies close by), and the game
 // window in the foreground. Keys come from the gameplay bindings (keyboard key or mouse button; Primary Attack is the
 // left mouse button by default). Flag file content: "rounds=<n>" repeats the seven rounds n times (1-4, default 1),
