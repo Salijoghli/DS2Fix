@@ -78,6 +78,52 @@ TEST_CASE("itemhelp: the right column ends inside the panel's frame") {
     CHECK(kPanelCharsPerLine == 29);
 }
 
+static void InventoryRows(Box (&rows)[8], int shown) {
+    for (int i = 0; i < 8; ++i)
+        rows[i] = {i < 4 ? -34.7 : 201.3, 439.4 + 22 * (i % 4), 232.6, 21.9, i < shown};
+}
+
+TEST_CASE("itemhelp: inventory text areas stay inside the frame") {
+    Box rows[8];
+    // 3 rows: the right column from row 5's top, 209.7 x 102.6
+    InventoryRows(rows, 3);
+    auto a = InventoryAreas(rows, kInventoryTextRight, kInventoryTextBottom, 4);
+    REQUIRE(a.size() == 2);
+    CHECK(a[0].column);
+    CHECK(a[0].box.x == doctest::Approx(201.3));
+    CHECK(a[0].box.y == doctest::Approx(439.4));
+    CHECK(a[0].box.w == doctest::Approx(209.7));
+    CHECK(a[0].box.h == doctest::Approx(102.6));
+    // 5 rows (the screenshot: 4 left + Arcane right): the right column under row 5 comes first (76.7 high); under all
+    // rows only 10.7 is left above the frame, the fallback with the backing
+    InventoryRows(rows, 5);
+    a = InventoryAreas(rows, kInventoryTextRight, kInventoryTextBottom, 4);
+    REQUIRE(a.size() == 2);
+    CHECK(a[0].column);
+    CHECK(a[0].box.y == doctest::Approx(439.4 + 21.9 + 4));
+    CHECK(a[0].box.h == doctest::Approx(kInventoryTextBottom - (439.4 + 21.9 + 4)));
+    CHECK_FALSE(a[1].column);
+    CHECK(a[1].box.x == doctest::Approx(-34.7));
+    CHECK(a[1].box.y == doctest::Approx(439.4 + 66 + 21.9 + 4));
+    CHECK(a[1].box.x + a[1].box.w <= kInventoryTextRight);
+    CHECK(a[1].box.y + a[1].box.h <= kInventoryTextBottom);
+    // 8 rows: under them only
+    InventoryRows(rows, 8);
+    a = InventoryAreas(rows, kInventoryTextRight, kInventoryTextBottom, 4);
+    REQUIRE(a.size() == 1);
+    CHECK_FALSE(a[0].column);
+    CHECK(a[0].box.h == doctest::Approx(kInventoryTextBottom - (439.4 + 66 + 21.9 + 4)));  // 10.7: the backing
+    // every area ends inside the frame
+    for (int n = 0; n <= 8; ++n) {
+        InventoryRows(rows, n);
+        for (const auto& t : InventoryAreas(rows, kInventoryTextRight, kInventoryTextBottom, 4)) {
+            CHECK(t.box.x + t.box.w <= kInventoryTextRight + 1e-9);
+            CHECK(t.box.y + t.box.h <= kInventoryTextBottom + 1e-9);
+        }
+    }
+    CHECK(kFrameBottomInset == doctest::Approx(24));
+}
+
 TEST_CASE("itemhelp: wrapped line count") {
     CHECK(WrappedLines("", 10) == 1);
     CHECK(WrappedLines("aaaa bbbb", 10) == 1);
@@ -104,11 +150,11 @@ TEST_CASE("itemhelp: every explanation fits the inventory panel without being cu
     for (const auto& a : kAbilities) {
         std::string ability = StripTags(AbilityParagraph(Spaced(a.name), a.text));
         CAPTURE(ability);
-        CHECK(WrappedLines(ability, kPanelCharsPerLine) <= kPanelLines - 1);
+        CHECK(WrappedLines(ability, kPanelCharsPerLine) <= kPanelLines);  // full size
         std::string both = JoinHelp(ability, ScalingText(false));
-        CHECK(WrappedLines(both, kPanelCharsPerLine) <= kPanelLines);
+        CHECK(WrappedLines(both, kPanelCharsPerLine) <= kPanelLinesSmall);  // after the 75 % step
         std::string both2 = JoinHelp(ability, ScalingText(true));
-        CHECK(WrappedLines(both2, kPanelCharsPerLine) <= kPanelLines);
+        CHECK(WrappedLines(both2, kPanelCharsPerLine) <= kPanelLinesSmall);
     }
 }
 

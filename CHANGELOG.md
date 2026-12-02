@@ -20,6 +20,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **No "Random Item" popup for fixed items**: the popup only comes when a purchase's result is random
   (Vulgrim's boxes); the Legacy Artifact just goes to the inventory. `[Shop] SkipFixedPopup` (on)
 ### Changes
+- **Item panels**: an explanation that doesn't fit beside the rows (items with five or more rows) is no longer cut
+  by the panel's bottom frame: it uses the free part of the right column first, then goes under the rows smaller,
+  and the panel is extended under it when needed; the sacrifice panel's note too.
 - **Shops and the tome**: DS2Fix no longer searches their screens for the item panel; that search could crash the
   game (seen when switching Vulgrim's shop to Sell and when opening the tome). The explanation stays in the item's
   More Info text there.

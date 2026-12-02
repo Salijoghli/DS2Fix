@@ -475,7 +475,11 @@ void __fastcall FeedDetailsDetour(void* helper, void* movie, void* path, void* c
 constexpr const char* kFeed = "_root.m_PossessedFeedInterface";
 constexpr const char* kField = "_root.m_PossessedFeedInterface.ds2Sacrifice";
 constexpr const char* kFmt = "_root.m_PossessedFeedInterface.ds2SacrificeFmt";
-constexpr double kPanelRight = 1038, kPanelBottom = 652, kMargin = 6;
+constexpr double kPanelLeft = 488, kPanelRight = 1038, kPanelBottom = 652, kMargin = 6;
+// The inner area's bottom: the background's SWF bound minus its frame strip and padding, as measured in the inventory
+// panel (itemhelplogic::kFrameBottomInset). Text below it ran onto the frame.
+constexpr double kTextBottom = kPanelBottom - itemhelplogic::kFrameBottomInset;
+constexpr const char* kBg = "_root.m_PossessedFeedInterface.ds2SacrificeBg";
 constexpr unsigned kNoteColor = 0xAAD4FF, kFlashColor = 0xFFD24A, kWarnColor = 0xB0B0B0;
 
 std::atomic<DWORD> g_gameThread{0};
@@ -488,6 +492,7 @@ struct Field {
     unsigned shownColor = 0;
     int shownRows = -1;
     bool visible = false;
+    bool bgVisible = false;  // the note runs past the inner area: the backing extends the panel under it
     int logs = 0;
 } g_f;
 
@@ -507,6 +512,9 @@ bool CreateField(void* root) {
     if (gfx::InvokeResult(root, P(kFeed, "getNextHighestDepth").c_str(), nullptr, 0, d)) d.Num(depth);
     gfx::ReleaseValue(d);
     if (depth <= 0) depth = 16200;
+    Value bgArgs[2] = {Value::String("ds2SacrificeBg"), Value::Number(depth)};  // backing, under the field
+    gfx::Invoke(root, P(kFeed, "createEmptyMovieClip").c_str(), bgArgs, 2);
+    depth += 1;
     Value a[6] = {Value::String("ds2Sacrifice"), Value::Number(depth), Value::Number(522), Value::Number(620),
                   Value::Number(500), Value::Number(24)};
     if (!gfx::Invoke(root, P(kFeed, "createTextField").c_str(), a, 6)) return false;
@@ -577,14 +585,32 @@ void Layout(void* root, const std::string& text, unsigned color) {
         }
         gfx::SetString(root, (f + ".text").c_str(), text.c_str());
         if (!Num(root, f + "._height", h)) break;
-        if (y + h <= kPanelBottom - kMargin || size <= g_f.baseSize * 0.75) break;
+        if (y + h <= kTextBottom || size <= g_f.baseSize * 0.75) break;
         size = std::max(g_f.baseSize * 0.75, size - 1);
     }
+    // Still past the inner area (five or six rows): the panel's black is extended under the note, over the frame's
+    // lower strip, so no line is cut.
+    g_f.bgVisible = y + h > kTextBottom;
+    if (g_f.bgVisible) {
+        std::string bg = kBg;
+        gfx::Invoke(root, (bg + ".clear").c_str(), nullptr, 0);
+        Value fill[2] = {Value::Number(0x000000), Value::Number(90)};
+        gfx::Invoke(root, (bg + ".beginFill").c_str(), fill, 2);
+        double bottom = y + h + kMargin;
+        double pts[5][2] = {{kPanelLeft, kTextBottom}, {kPanelRight, kTextBottom}, {kPanelRight, bottom},
+                            {kPanelLeft, bottom}, {kPanelLeft, kTextBottom}};
+        for (int i = 0; i < 5; ++i) {
+            Value xy[2] = {Value::Number(pts[i][0]), Value::Number(pts[i][1])};
+            gfx::Invoke(root, (bg + (i == 0 ? ".moveTo" : ".lineTo")).c_str(), xy, 2);
+        }
+        gfx::Invoke(root, (bg + ".endFill").c_str(), nullptr, 0);
+    }
+    gfx::SetValue(root, (std::string(kBg) + "._visible").c_str(), Value::Bool(g_f.visible && g_f.bgVisible));
     if (g_f.logs < 8) {
         ++g_f.logs;
         logger::Info("Sacrifice: panel note at ({:.0f}, {:.0f}) width {:.0f}, {:.0f} px high, size {:.0f}, {} rows, {}{}",
                      left, y, w, h, size, shown, spot.beside ? "right column" : "under the rows",
-                     y + h > kPanelBottom ? " (runs past the panel bottom)" : "");
+                     g_f.bgVisible ? " (past the inner area: panel extended below)" : "");
     }
     g_f.shownRows = shown;
 }
@@ -622,6 +648,7 @@ void UpdatePanel(void* root) {
     if (want != g_f.visible) {
         g_f.visible = want;
         gfx::SetValue(root, (std::string(kField) + "._visible").c_str(), Value::Bool(want));
+        gfx::SetValue(root, (std::string(kBg) + "._visible").c_str(), Value::Bool(want && g_f.bgVisible));
     }
 }
 

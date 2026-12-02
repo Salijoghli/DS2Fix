@@ -427,17 +427,75 @@ constexpr double kInventoryTextRight = 411;
 // x 488..1038): the frame's 29 units plus the 12 units of padding.
 constexpr double kFrameTextInset = 452 - kInventoryTextRight;  // 41
 
+// Bottom limit for DS2Fix's text in the inventory panel. The background shape ends at y 566 (SWF) but its frame covers
+// the lowest ~20 units: in the user's screenshot (Possessed Double Scythes, 2 px per unit measured from the rows) the
+// dark inner area ends near y 546, and the second line of a text placed under five rows (531..566) was cut there.
+// 4 units of padding above it.
+constexpr double kInventoryTextBottom = 542;
+// The same frame strip for other panels from that SWF family (the sacrifice panel, bottom 652): 20 + 4 units.
+constexpr double kFrameBottomInset = 566 - kInventoryTextBottom;  // 24
+
 // Width of a text column that starts at x, at most the row cell's width and never past textRight. 0 if no room.
 inline double ColumnWidth(double x, double cellWidth, double textRight) {
     double w = std::min(cellWidth, textRight - x);
     return w > 0 ? w : 0;
 }
 
-// The inventory panel's text area for up to 4 rows (the free right column, from row 5 at x 201.3 to
-// kInventoryTextRight: 209.7 x 120.6 at the row label's font, $MenuFontSmall 14 px, about 17.7 px per line).
-// Conservative: 7 px per character on average (measured: about 6 in the Guillotine screenshot).
+// The inventory panel's text area for up to 4 rows (the free right column, from row 5 at x 201.3 / y 439.4 to
+// kInventoryTextRight / kInventoryTextBottom: 209.7 x 102.6 at the row label's font, $MenuFontSmall 14 px, about
+// 17.7 px per line). Conservative: 7 px per character on average (measured: about 6 in the Guillotine screenshot).
 constexpr int kPanelCharsPerLine = static_cast<int>((kInventoryTextRight - 201.3) / 7);  // 29
-constexpr int kPanelLines = 6;                                                          // 120.6 / 17.7, rounded down
+constexpr int kPanelLines = 5;       // 102.6 / 17.7 at the full size
+constexpr int kPanelLinesSmall = 7;  // 102.6 / (17.7 * 0.75): after the step down to 75 %
+
+// Where DS2Fix's text can go in the inventory panel, best first. rows[0..7] = m_ItemStat1..8 (rows 1-4 the left
+// column, 5-8 the right; the movie fills them in order; visible = shown, w <= 0 = unreadable).
+//   1. The right column's free part (fewer than 8 rows shown): from row 5's top when no right row is shown, else under
+//      the lowest shown right row, at row 5's x, up to textRight.
+//   2. Under all shown rows, across both columns, up to textRight.
+// Both down to textBottom (h <= 0 when there is no room). The caller takes the first the text fits in (stepping the
+// font down to 75 %), else the last one with the panel's backing extended under the text.
+struct TextArea {
+    Box box;
+    bool column = false;  // the right column (else under the rows)
+};
+inline std::vector<TextArea> InventoryAreas(const Box (&rows)[8], double textRight, double textBottom, double gap) {
+    std::vector<TextArea> out;
+    double minX = 1e9, maxR = -1e9, bottomAll = -1e9, bottomRight = -1e9;
+    int shownRight = 0, shown = 0;
+    for (int i = 0; i < 8; ++i) {
+        const Box& r = rows[i];
+        if (r.w <= 0) continue;
+        minX = std::min(minX, r.x);
+        maxR = std::max(maxR, r.x + r.w);
+        if (!r.visible) continue;
+        ++shown;
+        bottomAll = std::max(bottomAll, r.y + r.h);
+        if (i >= 4) {
+            ++shownRight;
+            bottomRight = std::max(bottomRight, r.y + r.h);
+        }
+    }
+    const Box& r5 = rows[4];
+    if (shownRight < 4 && r5.w > 0) {
+        TextArea a;
+        a.column = true;
+        a.box.x = r5.x;
+        a.box.y = shownRight == 0 ? r5.y : bottomRight + gap;
+        a.box.w = ColumnWidth(r5.x, r5.w, textRight);
+        a.box.h = textBottom - a.box.y;
+        if (a.box.w > 0) out.push_back(a);
+    }
+    if (maxR > minX) {
+        TextArea a;
+        a.box.x = minX;
+        a.box.y = (shown ? bottomAll : rows[0].y) + gap;
+        a.box.w = std::min(maxR, textRight) - minX;
+        a.box.h = textBottom - a.box.y;
+        if (a.box.w > 0) out.push_back(a);
+    }
+    return out;
+}
 
 // ---- Item panels found at run time -----------------------------------------------------------------------------------
 // A property row clip (the shared SubHeader component: m_TextField = label, m_SubTextField = value), by path.

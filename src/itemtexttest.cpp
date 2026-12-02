@@ -47,7 +47,7 @@ constexpr const char* kDescText = "_root.m_PageMC.m_ItemSelection.m_MoreInfoMC.m
 constexpr const char* kHelp = "_root.m_PageMC.m_ItemSelection.ds2Ability";
 constexpr const char* kHelpBg = "_root.m_PageMC.m_ItemSelection.ds2AbilityBg";
 constexpr const char* kFmtTmp = "_root.ds2TextProbeFmt";
-constexpr double kPanelBottom = 566;  // m_ItemSelection units (itemhelp.cpp, from the SWF)
+constexpr double kPanelBottom = itemhelplogic::kInventoryTextBottom;  // inner area's bottom (inside the frame)
 constexpr const char* kBags[] = {"PrimaryWeapon", "SecondaryWeapon", "Shoulder", "BodyArmor",
                                  "Gauntlet",      "Boot",            "Talisman"};
 constexpr const char* kSkillBox = "_root.m_PageMC.m_Info.m_DescriptionText";
@@ -280,7 +280,7 @@ bool CheckPanel(void* root, const std::string& where) {
     for (size_t i = 0; i < rows.size(); ++i)
         if (rows[i].visible && ihl::Overlap(hb, rows[i])) Fail(std::format("{}: DS2Fix help covers row {}", w, i + 1));
     if (hb.y + hb.h > kPanelBottom + 1 && !Visible(root, kHelpBg))
-        Fail(std::format("{}: DS2Fix help runs past the panel ({:.0f} > {:.0f}) without the backing", w, hb.y + hb.h,
+        Fail(std::format("{}: DS2Fix help runs into the panel's frame ({:.0f} > {:.0f}) without the backing", w, hb.y + hb.h,
                          kPanelBottom));
     double textRight = hb.x + std::max(0.0, std::min(hb.w, Num(root, std::string(kHelp) + ".textWidth", 0) + 4));
     if (textRight > ihl::kInventoryTextRight + 1)

@@ -222,10 +222,16 @@ probing drawn movies; the found root is forgotten on every window switch, and dr
    `m_ItemSelection.ds2AbilityFmt`; the More Info description's format is the fallback). Placement, from the
    measured row clips and the panel background (unnamed clip; from the SWF: x -69..452, bottom 566 in
    `m_ItemSelection` coordinates):
-   - 4 or fewer rows shown: the free right column, from row 5's position and width down to the panel bottom - 6;
-   - 5 or more: full row width under the lowest shown row + 4 px, down to the panel bottom - 6.
-   If the text is taller than that, the font size steps down to 75 %; if it still runs past the panel bottom, a
-   backing clip (`ds2AbilityBg`, drawn in the panel's black at 90 %) extends the panel under it, so nothing is cut.
+   - first choice, fewer than 8 rows shown: the free part of the right column (from row 5's top when no right row
+     is shown, else under the lowest shown right row), up to x 411;
+   - else (or when the text doesn't fit there even at 75 %): under all shown rows, across both columns, up to x 411;
+   - both down to y 542 (`itemhelplogic::InventoryAreas`, `kInventoryTextRight` / `kInventoryTextBottom`): the
+     background shape reaches 452 / 566, but its frame covers the outer ~29 / ~20 units (screenshots: Guillotine's
+     text on the right frame, Possessed Double Scythes' second line under five rows cut by the bottom frame).
+   If the text is taller than that, the font size steps down to 75 %; if it fits in no area, the last one is used
+   and a backing clip (`ds2AbilityBg`, the panel's black at 90 %) covers from y 542 (the frame's lower strip too)
+   down under the text, so nothing is cut. The sacrifice panel's note does the same (`ds2SacrificeBg`, from its
+   background's bottom 652 - 24).
    Re-laid out when the item or the number of shown rows changes. Visible when the item has a special ability, a
    row is shown, the panel is visible and More Info is closed.
    v1 bug (field never visible): the "level-up popup shown" check used `m_PosssessedLevelUp._visible`, but that

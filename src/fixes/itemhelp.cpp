@@ -471,28 +471,16 @@ bool MeasureRows(void* root) {
     return g_ps.rowOk[1] && g_ps.rowOk[5];
 }
 
-// The area for the text, for `rows` visible property rows: with 4 or fewer, the free right column (rows 5..8 down to
-// the panel's bottom); with more, the full width under the lowest visible row.
-Rect Area(int rows) {
-    Rect a;
-    if (rows <= 4) {
-        a.x = g_ps.row[5].x;
-        a.y = g_ps.row[5].y;
-        a.w = itemhelplogic::ColumnWidth(a.x, g_ps.row[5].w, itemhelplogic::kInventoryTextRight);
-    } else {
-        double minX = 1e9, maxR = -1e9, maxB = -1e9;
-        for (int i = 1; i <= 8; ++i) {
-            if (!g_ps.rowOk[i]) continue;
-            minX = std::min(minX, g_ps.row[i].x);
-            maxR = std::max(maxR, g_ps.row[i].x + g_ps.row[i].w);
-            if (i <= rows) maxB = std::max(maxB, g_ps.row[i].y + g_ps.row[i].h);  // rows 1..rows are the shown ones
-        }
-        a.x = minX;
-        a.y = maxB + kGap;
-        a.w = std::min(maxR, itemhelplogic::kInventoryTextRight) - minX;  // inside the frame (itemhelplogic)
+// Where the text can go for `rows` visible property rows (rows 1..rows are the shown ones), best first: the right
+// column's free part, then under all rows (itemhelplogic::InventoryAreas), inside the frame.
+std::vector<itemhelplogic::TextArea> Areas(int rows) {
+    itemhelplogic::Box b[8];
+    for (int i = 1; i <= 8; ++i) {
+        if (!g_ps.rowOk[i]) continue;
+        b[i - 1] = {g_ps.row[i].x, g_ps.row[i].y, g_ps.row[i].w, g_ps.row[i].h, i <= rows};
     }
-    a.h = kPanelBottom - kMargin - a.y;
-    return a;
+    return itemhelplogic::InventoryAreas(b, itemhelplogic::kInventoryTextRight, itemhelplogic::kInventoryTextBottom,
+                                         kGap);
 }
 
 // Creates the text field once per movie in m_ItemSelection (the rows' own clip), at the next free depth: multi-line,
@@ -565,8 +553,10 @@ void DrawBacking(void* root, double bottom) {
     gfx::Invoke(root, (bg + ".clear").c_str(), nullptr, 0);
     Value fill[2] = {Value::Number(0x000000), Value::Number(90)};
     gfx::Invoke(root, (bg + ".beginFill").c_str(), fill, 2);
-    double pts[5][2] = {{kPanelLeft, kPanelBottom - 1}, {kPanelRight, kPanelBottom - 1}, {kPanelRight, bottom},
-                        {kPanelLeft, bottom}, {kPanelLeft, kPanelBottom - 1}};
+    // From the inner area's bottom (the frame's lower strip is covered too, so no line sits on it) down.
+    double top = itemhelplogic::kInventoryTextBottom;
+    double pts[5][2] = {{kPanelLeft, top}, {kPanelRight, top}, {kPanelRight, bottom}, {kPanelLeft, bottom},
+                        {kPanelLeft, top}};
     for (int i = 0; i < 5; ++i) {
         Value xy[2] = {Value::Number(pts[i][0]), Value::Number(pts[i][1])};
         gfx::Invoke(root, (bg + (i == 0 ? ".moveTo" : ".lineTo")).c_str(), xy, 2);
@@ -578,20 +568,29 @@ void DrawBacking(void* root, double bottom) {
 // past the panel's bottom, the backing clip extends the panel under it (nothing is ever cut).
 void FillPanelField(void* root, const std::string& text, int rows) {
     std::string f = kField;
-    Rect a = Area(rows);
-    SetNum(root, f + "._x", a.x);
-    SetNum(root, f + "._y", a.y);
-    SetNum(root, f + "._width", a.w);
+    std::vector<itemhelplogic::TextArea> areas = Areas(rows);
+    if (areas.empty()) return;
+    itemhelplogic::Box a;
+    bool column = false;
     double size = g_ps.baseSize, h = 0;
-    for (int step = 0; step < 8; ++step) {
-        SetNum(root, std::string(kFmt) + ".size", size);
-        SetHelpText(root, f, kFmt, text);
-        if (!Num(root, f + "._height", h)) break;
-        if (h <= a.h || size <= g_ps.baseSize * 0.75) break;
-        size = std::max(g_ps.baseSize * 0.75, size - 1);
+    for (const auto& area : areas) {  // the first area the text fits in, at full size or stepped down to 75 %
+        a = area.box;
+        column = area.column;
+        SetNum(root, f + "._x", a.x);
+        SetNum(root, f + "._y", a.y);
+        SetNum(root, f + "._width", a.w);
+        size = g_ps.baseSize;
+        for (int step = 0; step < 8; ++step) {
+            SetNum(root, std::string(kFmt) + ".size", size);
+            SetHelpText(root, f, kFmt, text);
+            if (!Num(root, f + "._height", h)) break;
+            if (h <= a.h || size <= g_ps.baseSize * 0.75) break;
+            size = std::max(g_ps.baseSize * 0.75, size - 1);
+        }
+        if (h <= a.h) break;
     }
     double bottom = a.y + h;
-    g_ps.bgVisible = bottom > kPanelBottom - kMargin;
+    g_ps.bgVisible = bottom > itemhelplogic::kInventoryTextBottom;  // past the inner area: the backing extends it
     if (g_ps.bgVisible) DrawBacking(root, bottom + kMargin);
     SetBool(root, std::string(kSel) + ".ds2AbilityBg._visible", g_ps.visible && g_ps.bgVisible);
     if (g_ps.logs < 6) {
@@ -603,7 +602,7 @@ void FillPanelField(void* root, const std::string& text, int rows) {
         Num(root, f + "._height", fh);
         logger::Info("ItemHelp: panel text for {} rows: {} area ({:.1f}, {:.1f}) {:.1f} x {:.1f}; field ({:.1f}, {:.1f}) "
                      "{:.1f} x {:.1f} at size {:.0f}{}",
-                     rows, rows <= 4 ? "right column" : "under the rows", a.x, a.y, a.w, a.h, fx, fy, fw, fh, size,
+                     rows, column ? "right column" : "under the rows", a.x, a.y, a.w, a.h, fx, fy, fw, fh, size,
                      g_ps.bgVisible ? "; panel extended below" : "");
     }
 }
