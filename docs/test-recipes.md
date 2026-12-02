@@ -24,7 +24,7 @@ Places used below (all from `src/devplaces_list.h` or a session's `Where:` line)
 | Forge lava hall | `Z1_OS_08_BN/Z1_OS_08_BN_KillRegWaypoint_01` | lava in view on arrival (bloom) |
 | Vulgrim, first world | `Z1_OS_RN_5B/-15637,-19585,12720` | ~250 units from his spawn point (-15424,-19716,12683) |
 | Samael's arena door | `Z4_LD_08/5,6900,3470` | in front of `Z4_LD_08_StartFight_Trig` (box around -5,5251,3517) |
-| Ivory Citadel climbing wall (Land of the Dead) | `Z3_LD_Rm06/29671,45837,1258` | the Sycophant climb (`Z3_LD_Rm06_ClimbSyco_01_Seen`): wall between y 45800 and 47200 at x ~29500-29750, z 1258-1933 (worlds.bin, not walked yet) |
+| Root climbing wall (Kingdom of the Dead, Z2_LD room 3) | `Z2_LD_Rm03/12560,5380,-2880` | the room's floor, ~180 in front of the foot of the root wall `Z2_TRV_WC_Roots_A_03` / `_B_01` / `_B_02` (12570-12590, 5557-5602, -2880; `_A_05` higher up at 5790, -2446): a `_WC_` (wall climb) mesh from worlds.bin. Not walked yet |
 | Ivory Citadel statue hatch | `Z3_LD_Rm02/Z3_LD_Rm02_StatueDownGrate_Waypoint` | on the hatch (25815,41827,1000) the statue drops through; target grate at Z3_LD_Rm08's entrance (29517,42141,983) |
 
 ## Plain launch (always first after a new build)
@@ -252,7 +252,9 @@ DS2Fix_shoptest:  qty=3
 ```
 Other spots (see `src/shoptest.h`): `Z1_OS_06/18694,764,13090`, `Z2_OS_Cave/-18297,-7108,2950`,
 `Z3_AO_01/2671,-42671,-700`. Not `fasttravel=Z1_OS_05_Vulgrim_Icon_01`: it arrives at Z1_OS_05's Start, far from him.
-The probe interacts and picks Shop itself. Expected: `ShopTest: SHOT shop_quantity`, `ShopTest: SHOT shop_summary`,
+The probe interacts and picks Shop itself: within 700 of a spot it logs `ShopTest: Death N units from Vulgrim (<spawn
+point>): interact used` every 3 s until the conversation opens. No such line at all = the probe didn't match the world
+(session 2026-12-02: Where says `world`, the table `World`; names now compare without case). Expected: `ShopTest: SHOT shop_quantity`, `ShopTest: SHOT shop_summary`,
 `ShopTest: SHOT shop_fixed`, `ShopTest: RESULT PASS`. "interact did nothing": Vulgrim isn't at that spot in this save's
 story; try the next spot.
 
@@ -305,15 +307,26 @@ DS2Fix_devtest:   god=1
 DS2Fix_lifttest:  delay=20
                   rides=2
 ```
-The Z2_MD3 room 10 lift runs on its pressure switches (`Z2_MD3_Rm10_PressureSwitch_01x` / `02x`): if it doesn't move
-on arrival, step onto the switch on the platform (`do.py "hold:W:600"`, look at a shot first). Ride 1 standing still;
-on ride 2 jump once mid-ride (`do.py "key:space"`). Expected: `Camera: moving platform ride: Death stands on a ...
+How the Z2_MD3 room 10 lift runs (its level script `Z2_MD3_Rm10_Elevator_VSM`, worlds.bin): two **crystal switches
+on the platform that Death hits with a weapon** (`onhitscriptmodule`), not the round pressure switches
+(`Z2_MD3_Rm10_PressureSwitch_01x` / `02x` at the middle floor only lower spikes; session 2026-12-02 stood on one and
+pressed E for 40 s: nothing). `Z2_MD3_Rm10_Switch_Two` (the numeral II crystal, placed at 10976, -33760, -2548: ~230
+north-west of the Low waypoint 11136, -33920, -2560) sends the lift to the top floor (z -1152); `Z2_MD3_Rm10_Switch_One`
+(numeral I, 11296, -34080, -2548: ~230 south-east) sends it back to the bottom. Both ride with the platform. Save
+needs: the room's corruption cleared (flag `Z2_MD3/Z2_MD3_Rm10_Corruption_Removed` True; without it switch II only
+goes to the middle floor, which is still a ride) and the lift at the bottom on arrival (flags
+`Z2_MD3_Rm10_Elevator_F1` True / `_F2` False; if it sits at the top, use `goto=Z2_MD3_Rm10/Z2_MD3_Rm10_Elevator_WP_High`
+and switch I). Ride 1: turn toward crystal II (look at the arrival shot; `do.py "move:<dx>,0"`), walk up to it
+(`do.py "hold:w,400"`) and attack (`do.py "click:lmb; wait:0.4; click:lmb"`); stand still for the ride. Ride 2 (down
+with switch I): jump once mid-ride (`do.py "key:space"`). Untried shortcut: `dev.py
+"event=Z2_MD3_Rm10_Switch_Two/onHit"` (whether the on-hit module listens to an executed event is not known). Expected: `Camera: moving platform ride: Death stands on a ...
 moving up|down`, `LiftTest: ride 1 ended ...`, on ride 2 `Camera: jump on a moving lift: the jump camera hold is left
 out`, then `Camera: moving platform ride ended (...)` and `LiftTest: RESULT PASS` (camera-to-Death height within 6
 units; the jump ride may read FAIL in the probe's sample: what counts there is the log line and that the camera stays
 with Death in the shots). Off-switch comparison: F2 Dev > Testing "Lift: camera rides along" / "Lift: jumps keep the
 game's camera" off, ride again: the camera drifts (needs the game's Camera Autocenter off) / stays high on a jump.
-Not yet run in a session: the first run confirms the waypoint is on the platform and updates this recipe.
+Session 2026-12-02: the Low waypoint is on the platform (confirmed); the switches above are from the level data, not
+ridden yet.
 
 Chain elevator (rail camera, `TrackCameraState`) in the same session or its own launch:
 ```
@@ -337,16 +350,21 @@ DS2Fix_horsetest:  delay=20
                    shots=4
 ```
 Meadow: open ground where Despair can be summoned. `gear=redemption` can open an item popup that halts the dev queue
-until Space (session 2026-12-02). After the probe Death may still sit on Despair (a jumptest later in the same launch
-failed: "Mounted - Normal"), so don't share a launch with jumptest. The probe summons Despair (the Mount key), rolls the wheel (gear
+until Space (session 2026-12-02). The probe summons Despair (the Mount key), rolls the wheel (gear
 must stay Redemption), fires 4 normal + 4 one-frame clicks, then aims (aim key held 0.4 s) and fires 4 with the game's
-aim camera and 4 with DS2Fix's, then dismounts; it presses keys, so nothing else may press keys meanwhile (~40 s).
+aim camera and 4 with DS2Fix's, then ends aim mode (checked) and gets off: the mount key only while the riding flag is
+set (up to 3 tries), the flag must stay off 1.5 s, then one jump must lift Death (`HorseTest: jump after getting off:
+Death rose N (on foot)`). It presses keys, so nothing else may press keys meanwhile (~45 s). Session 2026-12-02 read
+"Death stayed on Despair" from a jumptest in the same launch: the log shows he did get off (`GearScroll: off the
+horse`, landing 46 below the saddle), then no jump of that jumptest lifted him and its roll round put him back on
+Despair ("Mounted - Normal"). Keep jumptest in another launch until the new jump line shows on-foot jumps work.
 Expected: `GearScroll: riding Despair, ...`, `HorseTest: after wheel ... -> ok` x4, `Camera: riding Despair: the aim
 camera is the game's own (distance .., side 38 ...)` (side near 38 = over the shoulder), `HorseTest: aim round 1 (the
 game's aim camera): aim camera running, side ..`, `HorseTest: aim round 2 (DS2Fix's aim camera): ... side 0 ...`,
 `HorseTest: SHOT horse_aim_game`, `..._game_fired`, `horse_aim_ds2fix`, `..._ds2fix_fired` (the watcher takes them),
 `HorseTest: RESULT PASS wheel checks 4/4 ok, normal clicks 4/4 shots, ..., aiming: 4/4 shots with the game's aim
-camera, 4/4 with DS2Fix's ...`. The ammo counts a shot even when it goes into Despair, so look at the `*_fired` shots:
+camera, 4/4 with DS2Fix's ..., off the horse (riding flag off, a jump works)` (`STILL RIDING` = FAIL: get off by
+hand with the mount key before the next check). The ammo counts a shot even when it goes into Despair, so look at the `*_fired` shots:
 with the game's aim camera the reticle sits right of Death and the shots fly off; with DS2Fix's the reticle sits on
 Death / Despair's head. Report both pictures to the user (the cause is not proven by the count alone).
 
@@ -379,13 +397,20 @@ needed: the fight's gates close once (autosave guard: the dev toolkit's save gua
 
 ```
 DS2Fix_devtest:    god=1
-                   goto=Z3_LD_Rm06/29671,45837,1258
+                   goto=Z2_LD_Rm03/12560,5380,-2880
 DS2Fix_climbtest:  fps=60,144,240,0
                    wait=600
 ```
-No flags or gear needed. The place is the Ivory Citadel's Sycophant climbing wall from the level data (not walked
-yet): if Death doesn't arrive next to it, jump onto the nearest climbable wall (vines or handholds; any PlayerClimb
-wall shows the bug) within `wait`. A save standing at a reported vine wall works the same without `goto=`. The probe
+No flags or gear needed; any save that has reached the Kingdom of the Dead (the goto travels there). The old spot
+(`Z3_LD_Rm06/29671,45837,1258`, the "Sycophant climb") was a stone floor under an arch with no wall in reach
+(session 2026-12-02): don't use it. The place is the floor of Z2_LD room 3 in front of a root wall (`_WC_` = wall
+climb meshes in worlds.bin, the vine-like walls of #32): the roots start at floor height (-2880) at y ~5560 and rise
+toward +y, so the wall faces the room's Start (12480, 4896). Get on it: look at the arrival shot, turn toward the roots
+(`do.py "mmove:..."`), then `do.py "hold:W:800; key:space"` (jump into the wall). Not walked yet: the first run
+confirms the spot (or notes a better one here). Other root walls from the same data: Z2_LD_Rm07 (`z2_ld_rm07_wc_axx`,
+4992, 4896, -2240), Z2_OS_RN03b (`Z2_TRV_WC_Roots_B_01`, -6529, -2017, 1492; overworld), Z1_MD2_Rm08 (the
+Drenchfort, `Z1_Trav_WC_SPC_Root_A_01`, -10812, -30452, 14864: 700 above that room's Start). A save standing at a
+reported vine wall works the same without `goto=`. The probe
 starts once Death has hung on the wall for 1 s, then holds Forward / Back for 2 s each per cap and the last cap once
 more with the fix off. Expected: `ClimbTest: Death is climbing; keys ...`, one `ClimbTest: cap <n> fps: <speed>
 units/s climbing ...; move refused as stuck in 0 updates` line per cap, the vanilla phase with `refused` > 0 at 240 /
@@ -428,9 +453,16 @@ Shadow Helm bridge (#42), launch 1:
 DS2Fix_devtest:   god=1
                   goto=DLC2_SD_R05
 DS2Fix_balltest:  stuck=1
+                  ball=DLC2_SD_Rm05
                   delay=10
 ```
-`goto=DLC2_SD_R05` arrives at the room's Start (13184, 6208, 392), 1600 from the bridge's pivot (11584, 6208, 128):
+Save needs: the Abyssal Forge DLC, and the Shadow Helm's room 5 puzzle **not** done: a ball resting on
+DLC2_SD_Rm05_ConSwitch_01 (10816, 6208, 128) or the plate is a solved puzzle that the fix never moves, and the probe
+passes it over (`BallTest: passing over ...: on its puzzle's plate (solved)`, then `RESULT SKIP ... (passed over:
+...)`). The probe takes a ball only after the devtest commands have run (the goto arrived) and the toolkit was idle
+2 s, and with `ball=` only that one: session 2026-12-02's save stood in DLC2_Rm06, whose rolleyball_02 updated at once
+and was taken before the travel. A move that doesn't hold ends in `RESULT SKIP ... the move did not hold` (the ball is
+held by its puzzle), not FAIL. `goto=DLC2_SD_R05` arrives at the room's Start (13184, 6208, 392), 1600 from the bridge's pivot (11584, 6208, 128):
 the ball (DLC2_SD_Rm05_rolleyball_01) on its ledge at (11840, 6208, 768) loads with the room. Death must stay put (no
 keys). The probe moves the ball onto the bridge (11834, 6208, 200) and shortens the fix's wait to 8 s. Expected:
 `Rolleyball: put-back fix installed (9 balls: ...)`, `BallTest: DLC2_SD_Rm05_rolleyball_01 is updating at ...`,
@@ -449,14 +481,18 @@ Other Abyssal Forge balls (#43), launch 2:
 DS2Fix_devtest:   god=1
                   goto=DLC2_Rm09
 DS2Fix_balltest:  stuck=1
+                  ball=DLC2_Rm09
                   delay=10
 ```
 Arrives at DLC2_Rm09's Start (5504, -2304, 201); DLC2_Rm09_Rolleyball starts at (5219, -1744, -576). The probe puts
 the ball 200 units from Death; stand still (Death within 400 counts as trying). Expected: `BallTest: moved
 DLC2_Rm09_Rolleyball next to Death ...`, about 8 s later `Rolleyball: DLC2_Rm09_Rolleyball was stuck where it can't
 be moved ... put back on its spot (5219, -1744, -576): done`, `BallTest: RESULT PASS`. If the ball rolls away from
-Death (a slope) the probe FAILs with "no put-back within 40 s": then use `goto=DLC2_Rm06` (rolleyball_02) or
-`goto=DLC2_Rm02` (rolleyball, the main quest's ball) instead. A world name hash line `Rolleyball: a ball named ... in
+Death (a slope) the probe FAILs with "no put-back within 40 s": then use `goto=DLC2_Rm06` with `ball=rolleyball_02` or
+`goto=DLC2_Rm02` with `ball=rolleyball` (the main quest's ball; `rolleyball` also matches `rolleyball_02`, which
+updates only in Rm06) instead. Session 2026-12-02 (no goto, the save's own DLC2_Rm06): rolleyball_02 sat on its spot
+and read back there right after the probe's move (`RESULT FAIL no put-back`): the move didn't hold, which now ends in
+SKIP; a save before that room's puzzle is needed for it. A world name hash line `Rolleyball: a ball named ... in
 another world` means the DLC world check didn't recognise the world: the DLC rules are then off (report it).
 
 ## Foundry third heartstone (foundrytest)
@@ -521,8 +557,11 @@ DS2Fix_devtest:        god=1
                        goto=Z1_OS_03/12956,-4499,13042
 DS2Fix_menustucktest:  delay=20
 ```
-Simulated (default `mode=sim`): the probe opens the character menu with its key, then lets the fix see it as drawing
-nothing. The game window must be in front; nothing else presses keys. Expected: `ScriptFixTest: menu: sim (keys ...)`,
+Simulated (default `mode=sim`): the probe opens the character menu with the input map's Chronicle menu key (command
+0x10, O by default; never the key of command 0x11, I, which opens the PAUSE menu: session 2026-12-02 pressed I and left
+the game paused for 3 min), then lets the fix see it as drawing nothing. A key that opens the pause menu ends in
+`RESULT menu SKIP the key opened the PAUSE menu ...`; after any result the probe presses Esc (held, up to 5 times)
+until gameplay is back. The game window must be in front; nothing else presses keys. Expected: `ScriptFixTest: menu: sim (keys ...)`,
 `ScriptFixTest: menu menu open: active ui_inventory/..., under it ui_hud/hud..., ...`, `ScriptFixTest: SHOT
 menustuck_1_menu_open`, `MenuStuck: probe: the active menu window now counts as drawing nothing`, `MenuStuck: <window>
 is the active window but none of its N movie(s) drew for 1.0 s while the gameplay HUD shows (probe: simulated) (...);
@@ -532,7 +571,7 @@ closing it with popWindow`, `MenuStuck: popWindow done: active window now ui_hud
 note the names, the fix needs that pair.
 
 The vanilla race, a separate launch (key-pressing): `DS2Fix_menustucktest: delay=20 mode=race` (optional
-`gaps=0,30,60,100,150,250`): per gap the character menu key, then the Chronicle menu key that many ms later; logs the
+`gaps=0,30,60,100,150,250`): per gap the menu key (O), then the second menu key (command 0x11's, I: the pause menu) that many ms later; logs the
 windows 3 s after (`ScriptFixTest: menu 3 s after the try: ...`, `SHOT menustuck_<n>_try`) and Esc's out. Expected:
 `RESULT menu SKIP not reproduced ...` (the race didn't hit) or `PASS ... gap X ms: hidden menu closed by the fix`;
 FAIL names the gap whose hidden menu stayed. With F2 Dev > Testing "Hidden menu: close it" off, a reproduced hang
@@ -550,7 +589,10 @@ DS2Fix_gearswaptest:   wait=120
 ```
 Watches only. `event=` runs Lilith's own handler (removeItem Voidwalker, addItem Phasewalker) on her NPC (spawned in
 Z4_LD_04 from `Z4_LD_04_LilithNPC_Spawn` only while the story has her there: `Dev: ... not found` = this save is past
-or before her; then use a save right before her scene and play it, with only the gearswaptest flag). Expected:
+or before her; then use a save right before her scene and play it, with only the gearswaptest flag). Save needs: Lilith
+still in Z4_LD_04, i.e. before she swaps the Voidwalker for the Phasewalker. The user's current save (session
+2026-12-02: `executeEvent(LilithNPC, onLilithAddPhasewalker) -> false`) is past her: SKIP this check unless the user
+gives a save from before that scene; don't try other places. Expected:
 `ScriptFixTest: gear now: Redemption (equipped), ..., Voidwalker / Phasewalker (equipped) [active]`, `GearScroll: gear
 swap by a script: Voidwalker / Phasewalker item ... left the inventory, new item ... came in its place; refreshing it as
 a load does after 1 s of gameplay`, `GearScroll: gear refresh after the swap (Voidwalker / Phasewalker): unequip +

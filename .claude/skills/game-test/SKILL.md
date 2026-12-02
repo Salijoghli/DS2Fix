@@ -71,7 +71,10 @@ F2), plus reading and rewriting last session's scratch scripts.
 ## Dev toolkit: put Death anywhere with anything
 
 Flag file `DS2Fix_devtest` in the game folder, read once at launch (one command per line or `;`-separated,
-`delay=<s>` of gameplay first); during a session use F2 > Dev with the same commands. Full list in
+`delay=<s>` of gameplay first); during a session `python -I tools/session/dev.py "<cmd>" ["<cmd>" ...]` with the same
+commands (one at a time through the file `DS2Fix_devcmd`; needs `listen=1` in the launch's DS2Fix_devtest, which
+start.py adds). Never type commands into F2 > Dev by clicking (run35: F2 reopened on the Graphics tab and the click
+moved the Ambient occlusion slider, which F2 saved into DS2Fix.ini). Full list in
 `src/fixes/devtools.h`; places, waypoints and scenes in `src/devplaces_list.h`. The log must say
 `Dev: toolkit ready` (not `NOT installed`).
 
@@ -161,9 +164,14 @@ More (run27-29, 2026-12-02):
 - Defaults can crash: after installing a build, the first launch should have no probe at all except god=1, to catch a crash in default settings before stacking probes.
 - Refocusing the window: use an unbound key such as F24, never Alt (it rolls). The game loses focus after tool
   calls, so keep refocusing while driving it; find the window with Win32 calls (tasklist from Python can hang).
-- The F2 overlay: the cursor moves by raw mouse deltas scaled by screen height/1080 and starts at the centre; the
-  Dev tab's command field moves when the tab scrolls; after a goto, the next Enter in the overlay re-runs the
-  previous command (the Enter release is lost when the menu closes), so clear the field first.
+- The F2 overlay: the cursor moves by raw mouse deltas scaled by screen height/1080 and starts at the centre; F2
+  reopens on the tab it was left on (any click can change a setting, and F2 saves it into DS2Fix.ini): dev commands
+  go through `dev.py` (file), never through clicks.
+- run35 probe pitfalls, fixed in the probes: names compare without case (Where says `world`, worlds.bin `World`:
+  shoptest never found Vulgrim); menustucktest opens the menu with the Chronicle key (O), not I (= pause menu), and
+  Esc's back to gameplay after any result; horsetest checks it really got off (riding flag off 1.5 s and a jump
+  lifts Death, `STILL RIDING` = FAIL); balltest takes a ball only after the devtest travel and never a solved one
+  (`ball=<name>` picks one); `modmenutest.ps1 -Attach -Title` waits for the test mode line instead of failing.
 - A dev `goto` that stays in the same world may log "no level load started ... FAILED" in builds before
   work/gfx-places although Death arrived: check his position (F2 Dev, or the `Where:` line).
 | F2 | DS2Fix menu |
