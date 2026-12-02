@@ -1,7 +1,7 @@
 #pragma once
 // Probe for the jump camera hold (fixes/camera.cpp; one section of a combined test session).
 // Inactive unless the flag file DS2Fix_jumptest is in the game folder at launch: then it deletes the flag file and,
-// once Death has been in gameplay for 2 s, turns the hold on (the Dev tab switch; put back afterwards) and runs seven
+// once Death has been in gameplay for 2 s, turns the hold on (put back afterwards) and runs seven
 // rounds itself, logging "JumpTest:" lines:
 //  1. Space jump: Jump only.
 //  2. Space jump attack: Jump, then the primary attack at 0.25 s.
