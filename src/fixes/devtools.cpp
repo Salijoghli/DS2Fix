@@ -103,6 +103,7 @@ double g_whereAt = 0;              // timing::Seconds() of it
 std::string g_whereLine;
 double g_whereNext = 0, g_gearNext = 0;
 std::vector<std::string> g_gearHeld;
+std::atomic<bool> g_whereNow{false};  // log the Where line at the next snapshot (after a travel), changed or not
 bool g_gearKnown = false;
 wherelogic::ChangeTracker g_whereTracker;
 
@@ -121,7 +122,7 @@ struct Run {
     double start = 0, waitLeft = 0, arrivedAt = 0;
     bool place = false;
     float target[3] = {};
-    bool exact = true;      // target is a waypoint / position (else the region's spawn point: wherelogic::ArrivalSlack)
+    wherelogic::TargetKind kind = wherelogic::TargetKind::Waypoint;  // what the target is (wherelogic::ArrivalSlack)
     bool fromOk = false;    // where Death stood when the call was made
     float from[3] = {};
     int region = -1;        // goto's region (kRegions index), -1 for fasttravel / travel
@@ -406,7 +407,8 @@ bool ScriptCall(void* movie, const std::vector<std::string>& parts) {
 }
 
 void StartTravel(void* movie, const char* world, const char* region, const char* spawn, const char* load,
-                 const std::string& label, const float* place, bool exact = true, int regionIndex = -1,
+                 const std::string& label, const float* place,
+                 wherelogic::TargetKind kind = wherelogic::TargetKind::Waypoint, int regionIndex = -1,
                  bool fallback = false) {
     Guard("travel");
     float from[4] = {};
@@ -426,7 +428,7 @@ void StartTravel(void* movie, const char* world, const char* region, const char*
     g_run.start = timing::Seconds();
     g_run.place = place != nullptr;
     if (place) std::copy(place, place + 3, g_run.target);
-    g_run.exact = exact;
+    g_run.kind = kind;
     g_run.fromOk = fromOk;
     std::copy(from, from + 3, g_run.from);
     g_run.region = regionIndex;
@@ -447,9 +449,11 @@ void GotoRegion(void* movie, const devplaces::Region& r, const std::string& wayp
     // Checked on arrival; moved there if the game put him elsewhere (the region's own spawn with more slack).
     float target[3];
     const float* placeAt = place;
-    bool exact = place != nullptr || wi >= 0;
+    auto kind = place ? wherelogic::TargetKind::Position
+                : wi >= 0 ? wherelogic::TargetKind::Waypoint
+                          : wherelogic::TargetKind::RegionSpawn;
     if (!placeAt && wherelogic::TravelTarget(ri, wi, target)) placeAt = target;
-    StartTravel(movie, world, r.name, spawn, r.load, label, placeAt, exact, ri);
+    StartTravel(movie, world, r.name, spawn, r.load, label, placeAt, kind, ri);
 }
 
 void Execute(void* movie, const std::string& line);
@@ -493,6 +497,9 @@ void Execute(void* movie, const std::string& raw) {
     size_t eq = line.find('=');
     std::string cmd = Trim(line.substr(0, eq)), arg = eq == std::string::npos ? "" : Trim(line.substr(eq + 1));
     std::transform(cmd.begin(), cmd.end(), cmd.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    // Every command that changes the game switches the save guard on first (god mode and the rest too, not only the
+    // ones that call Guard themselves), so no save made afterwards replaces the real one.
+    if (wherelogic::DevChangesGame(cmd, arg)) Guard(cmd);
 
     if (cmd == "goto") {
         auto parts = Split(arg, '/');
@@ -698,6 +705,7 @@ void Execute(void* movie, const std::string& raw) {
 }
 
 void FinishRun(const std::string& result, bool failed) {
+    if (g_run.phase == Phase::TravelArrive) g_whereNow = true;  // where he ended up, in the log right after
     if (failed) Fail(result);
     else if (!result.empty()) Note(result);
     std::string after = g_run.after;
@@ -754,7 +762,8 @@ void Step(void* movie, double dt) {
             std::copy(g_run.target, g_run.target + 3, target);
             std::string after = g_run.after;
             int region = g_run.region;
-            StartTravel(movie, f.world, f.region, f.spawn, f.load, what + " via " + f.icon, target, true, region, true);
+            auto kind = g_run.kind == wherelogic::TargetKind::RegionSpawn ? wherelogic::TargetKind::Waypoint : g_run.kind;
+            StartTravel(movie, f.world, f.region, f.spawn, f.load, what + " via " + f.icon, target, kind, region, true);
             g_run.after = after;
             return;
         }
@@ -768,7 +777,7 @@ void Step(void* movie, double dt) {
             std::string world = WorldName(WorldOf(pl));
             if (g_run.place) {
                 float d = std::hypot(p[0] - g_run.target[0], p[1] - g_run.target[1], p[2] - g_run.target[2]);
-                if (d > wherelogic::ArrivalSlack(g_run.exact)) {
+                if (d > wherelogic::ArrivalSlack(g_run.kind)) {
                     std::string r;
                     bool ok = SetPlayerPos(g_run.target, r);
                     return FinishRun("travelled to " + g_run.what + " (" + world + "); arrived " + std::to_string(static_cast<int>(d)) +
@@ -827,7 +836,10 @@ void OnWhere(void* /*hud*/, void* /*movie*/) {
         std::copy(p, p + 3, g_wherePos);
     }
     double now = timing::Seconds();
-    if (!ok || world.empty() || now < g_whereNext) return;
+    if (!ok || world.empty()) return;
+    bool force = g_whereNow.load() && !framelimiter::Loading() && !loadtimes::Active();
+    if (!force && now < g_whereNext) return;
+    if (force) g_whereNow = false;
     g_whereNext = now + 1.0;
     wherelogic::Snapshot w;
     w.ok = true;
@@ -864,7 +876,7 @@ void OnWhere(void* /*hud*/, void* /*movie*/) {
     g_whereAt = now;
     g_whereLine = line;
     ReleaseSRWLockExclusive(&g_whereLock);
-    if (changed) logger::Info("{}", line);
+    if (changed || force) logger::Info("{}", line);
 }
 
 void OnHudUpdate(void* /*hud*/, void* movie) {
@@ -889,9 +901,8 @@ void OnHudUpdate(void* /*hud*/, void* movie) {
     }
 }
 
-void ReadProbe() {
-    std::wstring flag = g_dir + L"DS2Fix_devtest";
-    if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+// The commands of a DS2Fix_devtest file (delay=, if any, into *delay).
+std::vector<std::string> ProbeCommands(const std::wstring& flag, double* delay) {
     std::ifstream f(flag);
     std::string line;
     std::vector<std::string> cmds;
@@ -900,7 +911,7 @@ void ReadProbe() {
         for (auto& part : Split(line, ';')) {
             if (part.empty()) continue;
             if (part.rfind("delay=", 0) == 0) {
-                g_probeDelay = std::clamp(std::atof(part.c_str() + 6), 0.0, 3600.0);
+                if (delay) *delay = std::clamp(std::atof(part.c_str() + 6), 0.0, 3600.0);
                 continue;
             }
             if (part == "travelcases=1") {
@@ -914,8 +925,28 @@ void ReadProbe() {
             cmds.push_back(part);
         }
     }
-    f.close();
+    return cmds;
+}
+
+// A command list that changes the game (the session is a dev session from the start then).
+bool ChangesGame(const std::vector<std::string>& cmds) {
+    for (auto& c : cmds) {
+        size_t eq = c.find('=');
+        std::string name = Trim(c.substr(0, eq)), arg = eq == std::string::npos ? "" : Trim(c.substr(eq + 1));
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        if (wherelogic::DevChangesGame(name, arg)) return true;
+    }
+    return false;
+}
+
+void ReadProbe() {
+    std::wstring flag = g_dir + L"DS2Fix_devtest";
+    if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    std::vector<std::string> cmds = ProbeCommands(flag, &g_probeDelay);
     DeleteFileW(flag.c_str());
+    // On at launch, before the game's Continue autosave (which would otherwise rotate a real backup and write the real
+    // slot): InstallEarly switched it on from DllMain already; this also hooks the Steam write once Steam is up.
+    if (ChangesGame(cmds)) savebackup::SetDevGuard(true, "dev: DS2Fix_devtest at launch");
     g_probe = true;
     g_probeTotal = static_cast<int>(cmds.size());
     {
@@ -925,6 +956,14 @@ void ReadProbe() {
     logger::Info("DevTest: probe on, {} command(s) after {:.0f} s of gameplay", cmds.size(), g_probeDelay);
 }
 }  // namespace
+
+void InstallEarly(const std::wstring& gameDir) {
+    std::wstring flag = gameDir + L"DS2Fix_devtest";
+    if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    // Read, not deleted (ReadProbe takes it later): the guard is on before the title can load and autosave a slot
+    // (Start in your last save picks it ~6 s after launch, before the hooks are in).
+    if (ChangesGame(ProbeCommands(flag, nullptr))) savebackup::SetDevGuardEarly("dev: DS2Fix_devtest at launch");
+}
 
 void Install(const std::wstring& gameDir) {
     g_dir = gameDir;

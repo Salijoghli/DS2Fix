@@ -207,7 +207,10 @@ TEST_CASE("Travel: a load is the level loader or the loading screen; refused onl
     CHECK(TravelProgress(false, 3.0, 5000) == TravelStep::MovedWithoutLoad);
     CHECK(TravelProgress(false, 16.0, 50) == TravelStep::Refused);
     CHECK(TravelProgress(false, 14.9, 50) == TravelStep::Waiting);
-    CHECK(ArrivalSlack(true) < ArrivalSlack(false));
+    // A goto with coordinates always places him (run28: a report's spot 162 units from the region's spawn was kept).
+    CHECK(ArrivalSlack(TargetKind::Position) < 10);
+    CHECK(ArrivalSlack(TargetKind::Position) < ArrivalSlack(TargetKind::Waypoint));
+    CHECK(ArrivalSlack(TargetKind::Waypoint) < ArrivalSlack(TargetKind::RegionSpawn));
 }
 
 TEST_CASE("Travel: the fallback fast travel point is in the region's world") {
@@ -218,4 +221,16 @@ TEST_CASE("Travel: the fallback fast travel point is in the region's world") {
     REQUIRE(ft >= 0);
     CHECK(std::string(devplaces::kFastTravel[ft].world) == "Z3_World");
     CHECK(FallbackFastTravel(-1, t) == -1);
+}
+
+TEST_CASE("Dev toolkit: every command that changes the game arms the save guard") {
+    for (const char* c : {"god", "GOD", "level", "xp", "give", "gear", "heal", "goto", "fasttravel", "travel", "pos",
+                          "mapcursor", "loadpos", "placepos", "scene", "event", "script", "somethingnew"})
+        CHECK(DevChangesGame(c, "1"));
+    CHECK(DevChangesGame("flag", "Z1/Flag=1"));
+    CHECK_FALSE(DevChangesGame("flag", "Z1/Flag"));  // a read
+    CHECK(DevChangesGame("objective", "q/o=done"));
+    CHECK_FALSE(DevChangesGame("objective", "q/o"));
+    for (const char* c : {"quest", "savepos", "wait", "saves"}) CHECK_FALSE(DevChangesGame(c, "x"));
+    CHECK_FALSE(DevChangesGame("", ""));
 }
