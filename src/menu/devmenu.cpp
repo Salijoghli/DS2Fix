@@ -151,6 +151,21 @@ void Scenes() {
     }
     ImGui::EndChild();
 
+    // Bosses: travel there and start the fight as the level does (boss=, see devtools.h)
+    ImGui::TextDisabled("Bosses (travels, resets the boss's save flags, starts the fight; Skip also skips scenes)");
+    ImGui::BeginChild("bosses", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 5), true);
+    for (auto& b : devplaces::kBosses) {
+        if (!Match(b.key, g_sceneFilter) && !Match(b.label, g_sceneFilter)) continue;
+        ImGui::PushID(&b);
+        if (ImGui::SmallButton("Fight")) Send(std::string("boss=") + b.key);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Skip")) Send(std::string("boss=") + b.key + "/skip");
+        ImGui::SameLine();
+        ImGui::Text("%s  %s  (%s)", b.key, b.label, devplaces::kRegions[b.region].name);
+        ImGui::PopID();
+    }
+    ImGui::EndChild();
+
     float w = ImGui::GetContentRegionAvail().x * 0.25f;
     ImGui::SetNextItemWidth(w);
     ImGui::InputTextWithHint("##evobj", "object", g_eventObj, sizeof g_eventObj);

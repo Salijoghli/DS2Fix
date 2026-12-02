@@ -16,6 +16,11 @@
 //     Play input does; without the module nothing fires its outputs (the level script's follow-up doesn't run).
 //   Events: WorldObject::executeEvent (kExecuteEvent), as foundry.cpp. Save flags: kGetSaveFlag / kSetSaveFlag with
 //     Death's world name (World +0x10). Quests, items, level, XP, health, god mode: cheats::dev.
+//   Bosses (boss=): the table devplaces::kBosses (how the level scripts start each fight, tools/devplaces.py); the start
+//     is Death walked into the trigger region (walk=), executeEvent on the object, or the region's load; the
+//     fallback is the level script's next external call through WorldObject::visScriptCall (kVisScriptCall, made on
+//     Death, as a VisScriptCallModule / a script's visScriptCall does). Done when the boss manager has a new live boss
+//     (enemyinfo::RegisteredBoss, the HUD's boss bar).
 // Places and scenes: src/devplaces_list.h (tools/devplaces.py from media/worlds.bin).
 #include "fixes/devtools.h"
 
@@ -35,9 +40,12 @@
 #include <string>
 #include <vector>
 
+#include "bosslogic.h"
 #include "devplaces_list.h"
 #include "fixes/appearance.h"
 #include "fixes/cheats.h"
+#include "fixes/cutsceneskip.h"
+#include "fixes/enemyinfo.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
@@ -67,6 +75,7 @@ using GetPos_t = float*(__fastcall*)(void*, float*);
 using SetPos_t = void(__fastcall*)(void*, const float*);
 using GetCineComp_t = void**(__fastcall*)(void* obj, void** handleOut);
 using CinePlay_t = void*(__fastcall*)(void* component, void* cinematic, void* listener);
+using VisCall_t = void(__fastcall*)(void* obj, const Name* script, const Name* call);
 
 constexpr int kWorldOffset = 0x58;  // WorldObject: World*
 constexpr int kWorldName = 0x10;    // World: Name
@@ -84,6 +93,7 @@ GetFlag_t g_getFlag = nullptr;
 SetFlag_t g_setFlag = nullptr;
 GetCineComp_t g_cineComp = nullptr;
 CinePlay_t g_cinePlay = nullptr;
+VisCall_t g_visCall = nullptr;
 
 std::wstring g_dir;
 std::mutex g_m;
@@ -116,7 +126,7 @@ bool g_probeReported = false;
 double g_played = 0, g_lastHud = 0;
 
 // The command being run when it takes more than one step.
-enum class Phase { Idle, Wait, TravelStart, TravelArrive, Walk };
+enum class Phase { Idle, Wait, TravelStart, TravelArrive, Walk, BossWait };
 struct Run {
     Phase phase = Phase::Idle;
     std::string what;
@@ -131,8 +141,14 @@ struct Run {
     std::string after;  // queued at the front once this finishes (scene after its region's travel)
     double walkSecs = 0;  // walk: its length; from / target = its ends
     int walkSteps = 0;
+    // BossWait: kBosses index, scenes skipped, gameplay seconds since the start / since the external call
+    int boss = -1;
+    bool bossSkip = false, bossCalled = false, bossSceneSeen = false;
+    double bossPlayed = 0, bossCallPlayed = 0;
+    unsigned bossSkipSerial = 0;
 };
 Run g_run;
+void* g_bossBefore = nullptr;  // the live boss registered when the last boss command started (it doesn't count)
 
 // ---- small text helpers
 
@@ -275,6 +291,59 @@ bool SetFlagRaw(void* world, const char* level, const char* flag, const char* va
         g_nameDtor(v);
         g_nameDtor(f);
         g_nameDtor(l);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The same with the world given by name ("Global", "z3_world", ...): flags of another world, before travelling there.
+bool ReadFlagNamed(const char* worldName, const char* level, const char* flag, char* out, size_t cap) {
+    Name w[2] = {}, l[2] = {}, f[2] = {}, v[2] = {};
+    __try {
+        g_nameCtor(w, worldName, false);
+        g_nameCtor(l, level, false);
+        g_nameCtor(f, flag, false);
+        g_getFlag(nullptr, v, w, l, f);
+        const char* s = v[0] ? g_nameStr(v) : "";
+        strncpy_s(out, cap, s ? s : "", _TRUNCATE);
+        g_nameDtor(v);
+        g_nameDtor(f);
+        g_nameDtor(l);
+        g_nameDtor(w);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool SetFlagNamed(const char* worldName, const char* level, const char* flag, const char* value) {
+    Name w[2] = {}, l[2] = {}, f[2] = {}, v[2] = {};
+    __try {
+        g_nameCtor(w, worldName, false);
+        g_nameCtor(l, level, false);
+        g_nameCtor(f, flag, false);
+        g_nameCtor(v, value, false);
+        g_setFlag(nullptr, w, l, f, v, false);
+        g_nameDtor(v);
+        g_nameDtor(f);
+        g_nameDtor(l);
+        g_nameDtor(w);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// WorldObject::visScriptCall(obj, script, call): the level script `script` of obj's world runs its external call.
+bool VisScriptCallRaw(void* obj, const char* script, const char* call) {
+    Name a[2] = {}, b[2] = {};
+    __try {
+        g_nameCtor(a, script, false);
+        g_nameCtor(b, call, false);
+        g_visCall(obj, a, b);
+        g_nameDtor(b);
+        g_nameDtor(a);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -486,6 +555,139 @@ bool StartScene(const std::string& name, bool mayTravel, void* movie) {
     return r == 3;
 }
 
+// ---- bosses (boss=<name>, see devtools.h)
+
+std::string Value(const char* v) { return v[0] ? v : "(unset)"; }
+
+// Sets the boss's flags (gates and defeat flags) to the values that let the fight start, logging each change. Before
+// the travel (beforeTravel) under the boss world's name; after it again in Death's world, so whatever the level's load
+// read is logged.
+void WriteBossFlags(int bi, const std::string& label, bool beforeTravel) {
+    auto& b = devplaces::kBosses[bi];
+    std::string current = WorldName(PlayerWorld());
+    for (int fi : bosslogic::Flags(bi)) {
+        auto& f = devplaces::kBossFlags[fi];
+        std::string world = bosslogic::FlagWorld(f, b, current);
+        std::string path = world + "/" + (f.level[0] ? f.level : "(no level)") + "/" + f.flag;
+        char before[64] = "", after[64] = "";
+        if (!ReadFlagNamed(world.c_str(), f.level, f.flag, before, sizeof before)) {
+            Fail(label + ": read flag " + path);
+            continue;
+        }
+        if (wherelogic::IEq(before, f.value)) {
+            Note(label + ": flag " + path + " = " + Value(before) + (beforeTravel ? " (already)" : " (as set)"));
+            continue;
+        }
+        if (!SetFlagNamed(world.c_str(), f.level, f.flag, f.value)) {
+            Fail(label + ": set flag " + path);
+            continue;
+        }
+        ReadFlagNamed(world.c_str(), f.level, f.flag, after, sizeof after);
+        Note(label + ": flag " + path + ": " + Value(before) + " -> " + Value(after) +
+             (beforeTravel ? "" : " (after arriving: the level's load read the old value)"));
+    }
+}
+
+void LogBossObjectives(int bi, const std::string& label) {
+    static const char* kNames[] = {"locked", "active", "completed"};
+    for (int oi : bosslogic::Objectives(bi)) {
+        auto& o = devplaces::kBossObjectives[oi];
+        int st = cheats::dev::Objective(o.quest, o.objective, -1);
+        std::string now = st == -1 ? "quest not found" : st == -2 ? "objective not found"
+                        : st >= 0 && st <= 2 ? kNames[st] : std::to_string(st);
+        std::string want = o.status < 0 ? "its default status" : o.status <= 2 ? kNames[o.status] : std::to_string(o.status);
+        Note(label + ": the start checks objective " + o.quest + "/" + o.objective + (o.equal ? " is " : " is not ") +
+             want + "; now " + now + " (not changed)");
+    }
+}
+
+std::string BossStart(const devplaces::Boss& b) {
+    std::string k = b.kind;
+    std::string s = k == "trigger" ? std::string("Death walks into the trigger ") + b.object
+                  : k == "event"   ? std::string("event ") + b.object + "/" + b.event
+                  : k == "load"    ? std::string("the region's load spawns it")
+                                   : std::string("the external call");
+    if (b.callScript[0]) s += std::string("; fallback call ") + b.callScript + "/" + b.callName;
+    return s;
+}
+
+void BossCall(const devplaces::Boss& b, const std::string& label) {
+    void* pl = Player();
+    void* world = PlayerWorld();
+    if (!pl || !world || !g_visCall) return Fail(label + ": call " + b.callScript + "/" + b.callName + ": " +
+                                                 (g_visCall ? "no player" : "visScriptCall not found"));
+    bool found = FindRaw(world, b.callScript) != nullptr;
+    if (!VisScriptCallRaw(pl, b.callScript, b.callName)) return Fail(label + ": visScriptCall failed");
+    Note(label + ": visScriptCall(" + b.callScript + ", " + b.callName + ") made" +
+         (found ? "" : " (that level script isn't in " + WorldName(world) + " now: nothing to run)"));
+}
+
+// stage 0: boss=, flags and travel; 1: boss! after the travel, flags again and the start (a trigger: a walk into it);
+// 2: boss!! after that walk, the wait.
+void StartBoss(void* movie, const std::string& arg, int stage) {
+    if (IEq(arg, "list")) {
+        for (auto& l : bosslogic::ListLines()) Note("boss " + l);
+        return;
+    }
+    bool skip = false, ambiguous = false;
+    std::string name = bosslogic::ParseArg(arg, skip);
+    int bi = bosslogic::Find(name, &ambiguous);
+    if (bi < 0) return Fail("boss " + name + (ambiguous ? ": several bosses match (boss=list)" : ": unknown (boss=list)"));
+    auto& b = devplaces::kBosses[bi];
+    std::string label = std::string("boss ") + b.key;
+    Guard("boss");
+    if (stage == 0) {
+        void* boss = nullptr;
+        bool alive = false;
+        std::string bossName;
+        enemyinfo::RegisteredBoss(boss, alive, bossName);
+        g_bossBefore = alive ? boss : nullptr;
+        Note(label + ": " + b.label + " (" + b.cls + "); start: " + BossStart(b));
+        LogBossObjectives(bi, label);
+        WriteBossFlags(bi, label, true);
+        Note(label + ": travelling to " + devplaces::kRegions[b.region].name + ", Death waits at " + Vec(b.spot));
+        GotoRegion(movie, devplaces::kRegions[b.region], "", b.spot);
+        if (g_run.phase != Phase::Idle) g_run.after = "boss!=" + std::string(b.key) + (skip ? "/skip" : "");
+        return;
+    }
+    std::string kind = b.kind;
+    void* world = PlayerWorld();
+    std::string again = std::string(b.key) + (skip ? "/skip" : "");
+    if (stage == 1) {
+        WriteBossFlags(bi, label, false);
+        if (kind == "trigger") {
+            // As walk= does: small steps, so the trigger region sees Death come in (a setPosition jump into it doesn't
+            // fire it).
+            if (world && !FindRaw(world, b.object)) Note(label + ": trigger " + b.object + " not in " + WorldName(world) + " now");
+            Note(label + ": walking Death into the trigger " + b.object + " at " + Vec(b.at));
+            Execute(movie, "walk=" + std::to_string(b.at[0]) + "," + std::to_string(b.at[1]) + "," + std::to_string(b.at[2]));
+            if (g_run.phase != Phase::Walk) return Fail(label + ": the walk into the trigger didn't start");
+            g_run.after = "boss!!=" + again;
+            return;
+        }
+    }
+    if (kind == "trigger") {
+        // stage 2: the walk is done
+    } else if (kind == "event") {
+        void* obj = world ? FindRaw(world, b.object) : nullptr;
+        int r = obj ? FireRaw(obj, b.event) : -1;
+        if (!obj) Note(label + ": no object " + b.object + " in " + WorldName(world) + " now; event not fired");
+        else Note(label + ": executeEvent(" + b.object + ", " + b.event + ") -> " + (r < 0 ? "failed" : r ? "true" : "false"));
+    } else if (kind == "load") {
+        Note(label + ": waiting for the region's level script to spawn it");
+    }
+    g_run.phase = Phase::BossWait;
+    g_run.what = label;
+    g_run.start = timing::Seconds();
+    g_run.boss = bi;
+    g_run.bossSkip = skip;
+    g_run.bossPlayed = g_run.bossCallPlayed = 0;
+    g_run.bossCalled = kind == "call";
+    g_run.bossSceneSeen = false;
+    g_run.bossSkipSerial = 0;
+    if (g_run.bossCalled) BossCall(b, label);
+}
+
 int ObjectiveState(const std::string& s) {
     if (IEq(s, "locked") || s == "0") return 0;
     if (IEq(s, "active") || s == "1") return 1;
@@ -620,6 +822,7 @@ void Execute(void* movie, const std::string& raw) {
         }
         return Fail(cmd + " " + arg + ": no saved position of that name");
     }
+    if (cmd == "boss" || cmd == "boss!" || cmd == "boss!!") return StartBoss(movie, arg, static_cast<int>(cmd.size()) - 4);
     if (cmd == "scene" || cmd == "scene!") {
         StartScene(arg, cmd == "scene", movie);
         return;
@@ -848,6 +1051,60 @@ void Step(void* movie, double dt) {
                                  std::to_string(g_run.walkSteps) + " steps",
                              false);
         }
+        case Phase::BossWait: {
+            auto& b = devplaces::kBosses[g_run.boss];
+            if (gameplay) {
+                g_run.bossPlayed += dt;
+                if (g_run.bossCalled) g_run.bossCallPlayed += dt;
+            } else if (!g_run.bossSceneSeen) {
+                g_run.bossSceneSeen = true;
+                Note(g_run.what + ": out of gameplay now (" + std::string(gamestate::Reason()) + "): the start ran");
+            }
+            if (g_run.bossSkip) {
+                auto c = cutsceneskip::Now();
+                if (c.active && c.serial != g_run.bossSkipSerial) {
+                    g_run.bossSkipSerial = c.serial;
+                    cutsceneskip::RequestSkip();
+                    Note(g_run.what + ": skipping scene " + (c.name[0] ? c.name : "(unnamed)"));
+                }
+            }
+            void* boss = nullptr;
+            bool alive = false;
+            std::string name;
+            enemyinfo::RegisteredBoss(boss, alive, name);
+            bosslogic::Progress pr;
+            pr.bossNew = alive && boss != g_bossBefore;
+            pr.played = g_run.bossPlayed;
+            pr.total = now - g_run.start;
+            pr.hasCall = b.callScript[0] != 0;
+            pr.called = g_run.bossCalled;
+            pr.playedSinceCall = g_run.bossCallPlayed;
+            char t[160];
+            switch (bosslogic::Next(b, pr)) {
+                case bosslogic::Step::Wait:
+                    return;
+                case bosslogic::Step::Call:
+                    std::snprintf(t, sizeof t, ": no boss after %.0f s of gameplay; calling the level script's next step",
+                                  pr.played);
+                    Note(g_run.what + t);
+                    g_run.bossCalled = true;
+                    BossCall(b, g_run.what);
+                    return;
+                case bosslogic::Step::Done: {
+                    float bp[4] = {}, pp[4] = {};
+                    void* pl = Player();
+                    double d = pl && GetPos(boss, bp) && GetPos(pl, pp) ? std::hypot(bp[0] - pp[0], bp[1] - pp[1], bp[2] - pp[2]) : -1;
+                    std::snprintf(t, sizeof t, " (%s, %.0f s after the start, %.0f s of it gameplay%s; Death %.0f units from it)",
+                                  b.key, pr.total, pr.played, g_run.bossCalled && std::string(b.kind) != "call" ? ", after the call" : "", d);
+                    return FinishRun("boss registered: " + (name.empty() ? std::string("(no name)") : name) + t, false);
+                }
+                case bosslogic::Step::Fail:
+                    std::snprintf(t, sizeof t, ": no boss registered (%.0f s, %.0f s of gameplay%s)", pr.total, pr.played,
+                                  g_run.bossCalled ? ", external call made" : ", no external call to try");
+                    return FinishRun(g_run.what + t, true);
+            }
+            return;
+        }
         case Phase::Idle:
             break;
     }
@@ -976,6 +1233,14 @@ std::vector<std::string> ProbeCommands(const std::wstring& flag, double* delay) 
                 if (delay) *delay = std::clamp(std::atof(part.c_str() + 6), 0.0, 3600.0);
                 continue;
             }
+            if (part == "bosscases=1") {
+                // A few bosses one after the other (scenes skipped, god mode), each until "boss registered", then back
+                // to where Death started.
+                for (const char* c : {"god=1", "savepos=bosscases_start", "boss=archon/skip", "boss=gharn/skip",
+                                      "boss=wailinghost/skip", "boss=bheithir/skip", "loadpos=bosscases_start"})
+                    cmds.push_back(c);
+                continue;
+            }
             if (part == "travelcases=1") {
                 // Every kind of travel: another world, a dungeon room in the same world (the case once reported as
                 // refused: only the loading screen shows), the same region again, a waypoint, and back.
@@ -1047,6 +1312,7 @@ void Install(const std::wstring& gameDir) {
         g_cineComp = reinterpret_cast<GetCineComp_t>(call(site + patches::kCineModuleGetComponentCall));
         g_cinePlay = reinterpret_cast<CinePlay_t>(call(site + patches::kCineModulePlayCall));
     }
+    g_visCall = reinterpret_cast<VisCall_t>(memory::Resolve(patches::kVisScriptCall));
     hud::AddUpdateListener(&OnWhere);  // always: problem reports and the log say where Death is
     bool external = gfx::InstallExternal();
     if (!g_nameCtor || !g_nameDtor || !g_nameStr || !g_find || !external) {
@@ -1058,11 +1324,11 @@ void Install(const std::wstring& gameDir) {
     hud::AddUpdateListener(&OnHudUpdate);
     g_ready = true;
     ReadProbe();
-    logger::Info("Dev: toolkit ready ({} worlds, {} regions, {} waypoints, {} fast travel points, {} scenes; events {}, "
-                 "flags {}, scenes {})",
+    logger::Info("Dev: toolkit ready ({} worlds, {} regions, {} waypoints, {} fast travel points, {} scenes, {} bosses; "
+                 "events {}, flags {}, scenes {}, script calls {})",
                  std::size(devplaces::kWorlds), std::size(devplaces::kRegions), std::size(devplaces::kWaypoints),
-                 std::size(devplaces::kFastTravel), std::size(devplaces::kScenes), g_exec != nullptr,
-                 g_getFlag && g_setFlag, g_cineComp && g_cinePlay);
+                 std::size(devplaces::kFastTravel), std::size(devplaces::kScenes), std::size(devplaces::kBosses),
+                 g_exec != nullptr, g_getFlag && g_setFlag, g_cineComp && g_cinePlay, g_visCall != nullptr);
 }
 
 bool Ready() { return g_ready; }

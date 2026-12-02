@@ -25,6 +25,10 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **No "Random Item" popup for fixed items**: the popup only comes when a purchase's result is random
   (Vulgrim's boxes); the Legacy Artifact just goes to the inventory. `[Shop] SkipFixedPopup` (on)
 ### Changes
+- **Dev toolkit: start a boss fight** (for testers): `boss=<name>` in the F2 Dev tab or a `DS2Fix_devtest` file
+  takes Death to a boss's arena and starts the fight the way the level does (trigger, door or the room's load, with
+  the save flags reset so a beaten boss comes back), for 31 fights from the Guardian to Absalom, the DLC bosses and
+  the Crucible's boss floors; `boss=list` lists them. Saves stay off while it is used.
 - **Mod Settings: only player choices**; debug and tuning settings moved to the F2 Dev tab or fixed (possessed
   ability carry-over always on at 10%, sound voice limit 256, 20 backups per save slot).
 - **HUD part rows only with the Custom layout**: the per-part Hide and Always show rows appear in the menus, like

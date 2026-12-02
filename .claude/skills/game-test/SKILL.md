@@ -82,11 +82,13 @@ Flag file `DS2Fix_devtest` in the game folder, read once at launch (one command 
 | gear | `gear=soulsplitter|deathgrip|voidwalker|redemption|interdiction|all`, `give=<item class>` |
 | survive / level | `god=1`, `heal`, `level=<n>` |
 | story state | `scene=<name>`, `event=<object>/<event>`, `flag=<level>/<flag>=<value>`, `objective=<quest>/<obj>=<state>` |
+| a boss fight | `boss=<name>[/skip]` (travels, resets the boss's flags, starts it as the level does; `/skip` skips scenes), `boss=list` |
 | timing | `wait=<s>` |
 | a setting | `set=<Section>/<Key>=<value>` (live, memory only: DS2Fix.ini untouched; no save guard), `set=<Section>/<Key>` reads |
 
 A goto waits for the load (map loader or loading screen; a warp inside the same world shows only the latter) and
-falls back to the world's nearest fast travel point; `travelcases=1` in `DS2Fix_devtest` checks every kind of travel.
+falls back to the world's nearest fast travel point; `travelcases=1` in `DS2Fix_devtest` checks every kind of travel,
+`bosscases=1` starts a few bosses one after the other (look for `boss registered:` lines).
 Graphics at several places and on both renderers: `tools/gfxtest.ps1 -Places default -Renderers DirectX9,Vulkan`
 (one launch per renderer, contact sheets and a setting x place matrix in build\shots\gfx-places-<date>).
 

@@ -28,6 +28,14 @@
 //   gear=<deathgrip|voidwalker|redemption|interdiction|soulsplitter|all>
 //   level=<n> / xp=<n> / heal / god=<0|1>
 //   script=<Object>.<function>(<arg>, ...)   a global script object's function, as the movies call them ("#n" = number)
+//   boss=<name>[/skip]           start a boss fight the way its level script does (src/devplaces_list.h kBosses; name =
+//                                key, a key's start or part of the label): sets the save flags the start checks and
+//                                the ones the boss's death set, travels to the fight's region with Death at a spot
+//                                outside its trigger, then walks him into the trigger (walk=) / fires the object's event /
+//                                waits for the region's load to spawn it; with no boss after a while, calls the level
+//                                script's next external call (visScriptCall). Done at "boss registered: <name>" (the
+//                                boss manager has a new live boss). /skip skips the scenes DS2Fix may skip on the way.
+//                                boss=list lists them. Objectives the start checks are logged, not changed.
 //   wait=<seconds>               gameplay seconds before the next command
 //   set=<Section>/<Key>=<value>  a DS2Fix setting (DS2Fix.ini section and key), applied live through the settings
 //                                registry like F2 / Mod Settings, in memory only: DS2Fix.ini is not written, the value
@@ -35,7 +43,8 @@
 //                                reads it. Not game state: it doesn't switch the save guard on.
 //   saves=allow                  switch the save guard off again (menu only; logged)
 // Probe (flag file DS2Fix_devtest, read once at launch): its commands run after `delay=<s>` of gameplay, then
-// "DevTest: RESULT PASS|FAIL". `travelcases=1` adds every kind of travel (another world, a dungeon room in the same
+// "DevTest: RESULT PASS|FAIL". `bosscases=1` adds god mode and a few bosses (Archon, Gharn, Wailing Host, Bheithir,
+// scenes skipped), each until it is registered, then travels back. `travelcases=1` adds every kind of travel (another world, a dungeon room in the same
 // world, the same region again, a waypoint, back). A travel counts as done when a level load or a loading screen was
 // seen (a warp inside Death's world shows only the loading screen) or Death moved far; refused for a region, the
 // nearest fast travel point of its world is used and Death is put at the target.

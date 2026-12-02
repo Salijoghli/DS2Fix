@@ -689,3 +689,44 @@ setter becomes an in-memory override, so the modules react as to a menu change a
 is gone at the next start). A later real write of that key (the player in F2 or Mod Settings) drops the override, so
 the menu change wins. `set=<Section>/<Key>` logs the value. A setting is not game state, so set= doesn't arm the save
 guard (`wherelogic::DevChangesGame`).
+
+## How the dev toolkit starts a boss fight
+
+A boss is a class whose script calls `registerBoss` (the HUD's boss bar); standing in a boss's arena starts nothing,
+because the level script spawns the boss from a trigger, an event or the region's load and the boss's own script then
+registers it. `tools/devplaces.py` works out each fight of its `BOSSES` list (key, label, world, the boss's spawn point)
+from `media/worlds.bin` into `kBosses` / `kBossFlags` / `kBossObjectives` in `src/devplaces_list.h`: from the
+SpawnMonsterEventModule that spawns that spawn point it follows the level scripts' links backwards (module outputs,
+VisScriptCallModule -> ExternalCallModule, a cinematic's VisScriptTrack -> the CinematicModule that plays it) to the
+nearest start: a trigger region (TriggerEventModule), an event on an object (AttachEventModule; the event is the one on
+the output used), the region's load (StartModule) or an external call nothing in the level scripts makes (a script or
+a menu does). It notes the save flags the chain checks (SaveDataModule output 0 = the flag has the value, 1 = it
+hasn't; the value written is the one that takes the chain's output; the debug `*_Cutscene_PlayOne` switches are
+skipped), the flags and objectives that enable the trigger or listener, the flags the boss's death sets (named like
+dead / defeat / killed / complete / played / boss: cleared, so the arena's own load checks see an unbeaten boss), the
+first external call after the start, and a spot: the nearest waypoint outside the trigger (else beside it, away from
+the boss; near the boss for a fight that starts by itself). `python -I tools/devplaces.py --bosses` prints every
+chain. The Crucible's flags are its progress and are left out; its boss floors start from the stage script's
+`FL_0nn_Complete` call (the floor before), Wicked K from `CR_FightKillingtonManual` (override: his platform trigger is
+off until the centre scene ran).
+
+`boss=<name>` (devtools.cpp StartBoss): switches the save guard on, logs the objectives the start checks (not changed),
+writes the flags under the boss world's name (taken to be the lower-case file name, as the save names worlds; the
+read-back in the log shows whether it took; `Global` as is),
+travels to the spot's region with Death at the spot, then `boss!=<key>` writes the flags again in Death's world (so the
+log shows what the level's load read) and starts it: Death walked into the trigger with `walk=` (small setPosition steps over 1.5 s; a single jump
+into a trigger doesn't fire it), then `boss!!=<key>` waits;
+executeEvent on the object (its AttachEventModule listeners run), nothing (the load spawned it), or the call. The call is
+WorldObject::visScriptCall (`kVisScriptCall`, the script function `obj.visScriptCall(script, call)`, made on Death): it
+finds the level script by name in Death's world and fires its ExternalCallModule of that name, as a VisScriptCallModule
+does, so the rest of the chain (scenes, layer loads, the spawn) runs. When 12 s of gameplay after the start (30 s for a
+load) bring no boss, the call is made as the fallback (`src/bosslogic.h`, unit tested: lookup, timings, flag world). A
+scene or loading screen doesn't count as gameplay; `/skip` skips the scenes cutsceneskip may skip. Done when the boss
+manager (enemyinfo::RegisteredBoss, the `kBossManagerRef` global) holds a live boss other than the one registered when
+the command started: `boss registered: <name> (<key>, seconds, Death's distance)`; it gives up 45 s of gameplay after the
+call or 10 minutes after the start. `bosscases=1` in `DS2Fix_devtest` runs god mode, the Archon, Gharn, the Wailing Host
+and Bheithir with `/skip`, then travels back.
+
+Not covered: bosses whose class doesn't call `registerBoss` (the Crowfather, `crow_father/cfather`) or that no spawn
+point places (e.g. Gnashor, the horse lord); the ordinary monsters that also call it
+(bone giants, jailers, mud golems outside Gorewood) are not listed.

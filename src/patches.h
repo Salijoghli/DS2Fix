@@ -1092,6 +1092,16 @@ inline constexpr PatchSpec kExecuteEvent{
     "48 89 5C 24 10 48 89 6C 24 18 48 89 4C 24 08 56 57 41 56 48 83 EC 20 48 8B EA 48 8B F9 E8 ?? ?? ?? ?? FF 47 78 48 "
     "8B 5F 70",
     0, 0x118E70, 0};
+// Dev toolkit's boss command (src/fixes/devtools.cpp). WorldObject::visScriptCall(object, const Name* script,
+// const Name* call) (script obj.visScriptCall, 0x14095EBD0; the binding at 0x14095B99D): finds the level script
+// (visscriptmodulesystem) named `script` in the object's world (+0x58) with World::findObjectByName, checks its class,
+// and runs the first of its modules whose Name at +0x58 is `call` through that module's vtable +0x110: an
+// ExternalCallModule (EventName at +0x58) fires its output, as a VisScriptCallModule's call does. Not hooked; called.
+inline constexpr PatchSpec kVisScriptCall{
+    "devtools.visScriptCall",
+    "40 56 57 41 56 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 58 4D 8B F0 48 8B 49 58 48 85 C9 0F 84 ?? ?? ?? "
+    "?? E8 ?? ?? ?? ?? 48 8B D8 48 85 C0 0F 84",
+    0, 0x95EBD0, 0};
 // Save flags (what VisScript SaveDataModule checks / sets): get(unused, Name* out, const Name* world, const Name* level,
 // const Name* flag) -> out; set(unused, const Name* world, const Name* level, const Name* flag, const Name* value,
 // bool newGamePlusPersistence). The save stores them under hash(level + flag) in the world's section.
@@ -1693,7 +1703,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kLevelUpCheck,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kGunInteractDrop, kGunInteractFirst,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
-                                 kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef,
+                                 kFindObjectByName, kExecuteEvent, kVisScriptCall, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kItemCanAddTo, kStackCanAddTo,
                                  kCineModuleInput,

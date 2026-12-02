@@ -267,12 +267,13 @@ inline double ArrivalSlack(TargetKind k) {
 
 // Whether a toolkit command changes the game (and so must switch the save guard on first). Reads stay reads: flag /
 // objective without "=value", quest, savepos (a file of ours), wait, saves (handled by itself), set (a DS2Fix setting
-// in memory, not game state: no save carries it). Anything unknown counts as a change.
+// in memory, not game state: no save carries it), boss=list. Anything unknown counts as a change.
 inline bool DevChangesGame(const std::string& cmd, const std::string& arg) {
     static const char* kReads[] = {"quest", "savepos", "wait", "saves", "set"};
     for (const char* r : kReads)
         if (IEq(cmd.c_str(), r)) return false;
     if (IEq(cmd.c_str(), "flag") || IEq(cmd.c_str(), "objective")) return arg.find('=') != std::string::npos;
+    if (IEq(cmd.c_str(), "boss")) return !IEq(arg.c_str(), "list");
     return !cmd.empty();
 }
 
