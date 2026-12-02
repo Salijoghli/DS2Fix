@@ -1719,6 +1719,14 @@ inline constexpr PatchSpec kDialogResult{
     "shop.dialogResult",
     "48 89 54 24 10 53 57 48 83 EC 38 48 C7 44 24 28 FE FF FF FF 48 8B FA 48 8B D9 8B 05 ?? ?? ?? ??", 0, 0x233744,
     0};
+// WindowManager::popWindow (0x140232DF8; script WindowManager.popWindow): (wm). Takes the window on top of the stack
+// under the active one (+0x38 array, +0x40 count; nothing when empty) and makes it the active window again through
+// set-active-window (onDeactivateWindow on the one leaving). menustuck.cpp closes an invisible menu with it. Called,
+// not hooked.
+inline constexpr PatchSpec kWindowPop{
+    "menustuck.popWindow",
+    "40 53 55 56 57 41 56 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 8B E9 83 79 40 00 0F 84 E4 00 00 00 48 8D 79 38",
+    0, 0x232DF8, 0};
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kMinimapDraw, kMinimapIconPos, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
@@ -1755,5 +1763,5 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId,
                                  kAkInitSettingsCopy, kAkPlatformSettingsCopy, kAkEngineStartTimer,
                                  kBossManagerRef, kFocusTargetCtor,
-                                 kMerchantCommit, kMerchantLootRoll, kDialogResult};
+                                 kMerchantCommit, kMerchantLootRoll, kDialogResult, kWindowPop};
 }  // namespace patches

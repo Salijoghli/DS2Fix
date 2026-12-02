@@ -763,6 +763,35 @@ only sets states that are already set). The first stone isn't covered (its onGro
 standing still far from Death (`foundrylogic::KarnWatch`: within 100 units for 120 s of play, Death over 2500 away) is
 logged once per level load with his move state and the game's own catch-up flags (`Z1_LD_Karn_Is_Trapped_At_*`,
 `_Karn_CatchUp_VSM`); nothing is moved (#37).
+## How the three hang fixes work (#48 Phasewalker, #19 stuck scene, #18 invisible menu)
+
+Decision logic in `src/scriptfixlogic.h` (unit tested, `tests/test_scriptfixes.cpp`); each acts only on its exact
+state, logs every action and has an F2 Dev > Testing switch (on by default) until confirmed in game.
+
+- **Phasewalker after Lilith** (`src/fixes/gearscroll.cpp`). Lilith's `onLilithAddPhasewalker` removes
+  `items/death_voidwalker` and adds `items/gear_phasewalker`. Item vfuncs: attach 0x450 (an item flagged equipped,
+  +0x330, is equipped through 0x540: the load path, 0x14066E9E4), detach 0x458 (equipped: unequip 0x550, flag kept),
+  equip 0x540 (gear 0x1403B0F74: base equip, onEquip raised now or deferred via +0x3CE, hotkey +0x3F0 from the desc's
+  AutoHotkey), unequip 0x550 (gear 0x1403B155C: releases +0x460/+0x468/+0x470, onUnequip). Four times a second the
+  Gear container is read (gear-class items, radial slot by isA on gearlist's slot classes, equipped flag) with the
+  active gear; one item of a slot gone and exactly one new item of that slot (same owner) is a swap
+  (`gearswap::Detect`). After 1 s of gameplay in a row: unequip (if flagged) + equip through the item's vfuncs, then
+  the game's setActiveGear when the old item was active or the active gear isn't owned (`gearswap::Decide`). An active
+  gear no longer owned for 1 s of gameplay is replaced by the owned item of its slot. Which state was stale in vanilla
+  (active gear or the portal proxy) is not confirmed; the refresh covers both.
+- **Stuck scene** (`src/fixes/cutsceneskip.cpp`). A main scene's update (kCineUpdate) that still returns "running"
+  after 5 s of its own updates at its end (time >= length - 0.05) with no menu / popup window (gamestate
+  `MenuWindowUpNow`) and no loading screen is finished like a skip: skipped flag set for the stop (the game's skip path),
+  cleared before the listener, so the CinematicModule fires onCinematicComplete (`scenestuck::Watch`). The Guardian:
+  BossLoad_VSM -> Cutscene 9 -> Cutscene 9.1 (Z1_Boss_Corruption_Cinematic) whose complete output runs "Cutscene9.1
+  Done" (control, Z1_LD_BossDead, RewardPlayerForDefeatingBoss: objective Z1MQ6_obj4 complete, MQ7, tarot card).
+  Probe hold: `HoldNextSceneAtEnd` keeps the next main scene's normal end back so the finish can be seen.
+- **Invisible menu** (`src/fixes/menustuck.cpp`). WindowManager: active window +0x50, stack of windows to go back to
+  +0x38/+0x40; popWindow (0x140232DF8, kWindowPop) re-activates the stack's top. A window is a _UIControl (children
+  +0x20, next sibling +0x30); its movies are the UIFlashControl children (vtable +0x358 = kUiMovieGetter, movie +0x188,
+  root movie +0x18), and every visible one draws each frame through MovieImpl::SetViewport (hud draw listener). Stuck =
+  active menu window with movie controls, none drawn in 0.3 s, the HUD's gear movie drawn, no loading / scene / video,
+  for 1 s (`hiddenmenu::Watch`); popWindow only when the stack's top is ui_hud/hud*, at most 10 times a session.
 
 ## How the dev toolkit travels
 

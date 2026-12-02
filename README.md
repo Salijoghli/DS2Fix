@@ -28,6 +28,10 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - Known quest bugs: The Foundry's second and third heartstone, The Bloodless kill credit, the Drenchfort
   push ball, the Abyssal Forge's stuck balls, enemies that get stuck in arena fights, the Archon level-up soft-lock,
   Uriel's barriers on Earth, the GnoMAD scythe
+- Known quest bugs: The Foundry's second heartstone, The Bloodless kill credit, the Drenchfort
+  push ball, enemies that get stuck in arena fights, the Archon level-up soft-lock, Uriel's barriers on Earth,
+  the GnoMAD scythe, the Phasewalker after Lilith, the Guardian scene that never ends, the invisible menu after
+  opening two at once
 - Possessed weapons keep their levels when dropped, BFA unlocks, key bindings are saved at once
 - Crash and freeze logs, with a one-click problem report
 

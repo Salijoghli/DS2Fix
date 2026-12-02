@@ -482,3 +482,72 @@ Karn watch (#37), same launch or any Foundry save: leave Karn behind (`goto=` an
 `goto=Z1_LD_Rm06`, Karn stays where he was) and wait 2 min in gameplay. Expected once: `Foundry: Karn hasn't moved for
 120 s of play, N from Death (Karn at (...) state ...; ...; catch-up flags or "no catch-up flag set"). Logged only`.
 Nothing about Karn changes.
+## Stuck scene finished (scenestucktest, #19)
+
+```
+DS2Fix_devtest:          delay=3
+                         god=1
+                         level=30
+                         goto=Z4_LD_08/5,6900,3470
+                         flag=Z4_LD/Z4_LD_08_BossFightStarted=False
+                         pos=5,6900,3470
+                         walk=5,5608,3460/3
+DS2Fix_scenestucktest:   delay=2
+```
+The Samael intro (`Intro_Cine`, 12 s, started by its CinematicModule) is let play to its end: press nothing (no
+cutscenetest in this launch, it would skip it). The probe holds its normal end back as if stuck. Expected:
+`ScriptFixTest: scene: armed ...`, `CutsceneSkip: probe: scene Intro_Cine held at its end as if stuck`,
+`ScriptFixTest: SHOT scenestuck_held`, `CutsceneSkip: scene Intro_Cine sits at its end ... finishes it in 4 s`,
+`CutsceneSkip: scene Intro_Cine stuck at its end (12.0 of 12.0 s) for 5 s with no popup or menu up: finished by DS2Fix
+as a normal finish`, `CutsceneSkip: Intro_Cine stopped ...`, `CutsceneSkip: CinematicModule Intro_Cine got a normal
+finish -> onCinematicComplete (output 1)`, `ScriptFixTest: SHOT scenestuck_after` (Death free, Samael's fight on),
+`ScriptFixTest: RESULT scene PASS Intro_Cine: its CinematicModule got a normal finish ...`. F2 Dev > Testing "Stuck
+scene: finish it" off: the probe's RESULT is FAIL "still held after 15 s" (the vanilla hang; Restart from checkpoint
+gets out). The real Guardian chain (Heart of the Mountain boss, `boss=guardian`) only after beating him: look for
+`CutsceneSkip: scene Z1_Boss_Corruption_Cinematic ...` and the objective (`objective=quest_mq6_heart_of_the_mountain/
+Z1MQ6_obj4_kill_heart_of_mountain` reads it: done).
+
+## Hidden menu closed (menustucktest, #18)
+
+```
+DS2Fix_devtest:        god=1
+                       goto=Z1_OS_03/12956,-4499,13042
+DS2Fix_menustucktest:  delay=20
+```
+Simulated (default `mode=sim`): the probe opens the character menu with its key, then lets the fix see it as drawing
+nothing. The game window must be in front; nothing else presses keys. Expected: `ScriptFixTest: menu: sim (keys ...)`,
+`ScriptFixTest: menu menu open: active ui_inventory/..., under it ui_hud/hud..., ...`, `ScriptFixTest: SHOT
+menustuck_1_menu_open`, `MenuStuck: probe: the active menu window now counts as drawing nothing`, `MenuStuck: <window>
+is the active window but none of its N movie(s) drew for 1.0 s while the gameplay HUD shows (probe: simulated) (...);
+closing it with popWindow`, `MenuStuck: popWindow done: active window now ui_hud/hud..., game not paused`,
+`ScriptFixTest: SHOT menustuck_2_after` (gameplay, no menu), `ScriptFixTest: RESULT menu PASS ...`.
+`MenuStuck: ... NOT closed: the window under it is ...` means the character menu doesn't sit directly over the HUD:
+note the names, the fix needs that pair.
+
+The vanilla race, a separate launch (key-pressing): `DS2Fix_menustucktest: delay=20 mode=race` (optional
+`gaps=0,30,60,100,150,250`): per gap the character menu key, then the Chronicle menu key that many ms later; logs the
+windows 3 s after (`ScriptFixTest: menu 3 s after the try: ...`, `SHOT menustuck_<n>_try`) and Esc's out. Expected:
+`RESULT menu SKIP not reproduced ...` (the race didn't hit) or `PASS ... gap X ms: hidden menu closed by the fix`;
+FAIL names the gap whose hidden menu stayed. With F2 Dev > Testing "Hidden menu: close it" off, a reproduced hang
+shows `hidden yes` in the try line (then Restart from checkpoint, or quit).
+
+## Gear refresh after Lilith's swap (gearswaptest, #48)
+
+```
+DS2Fix_devtest:        god=1
+                       gear=voidwalker
+                       goto=Z4_LD_04
+                       wait=3
+                       event=LilithNPC/onLilithAddPhasewalker
+DS2Fix_gearswaptest:   wait=120
+```
+Watches only. `event=` runs Lilith's own handler (removeItem Voidwalker, addItem Phasewalker) on her NPC (spawned in
+Z4_LD_04 from `Z4_LD_04_LilithNPC_Spawn` only while the story has her there: `Dev: ... not found` = this save is past
+or before her; then use a save right before her scene and play it, with only the gearswaptest flag). Expected:
+`ScriptFixTest: gear now: Redemption (equipped), ..., Voidwalker / Phasewalker (equipped) [active]`, `GearScroll: gear
+swap by a script: Voidwalker / Phasewalker item ... left the inventory, new item ... came in its place; refreshing it as
+a load does after 1 s of gameplay`, `GearScroll: gear refresh after the swap (Voidwalker / Phasewalker): unequip +
+equip done, made the active gear ...; now equipped yes, active gear is it`, `ScriptFixTest: SHOT gearswap_after` (the
+Phasewalker icon top right), `ScriptFixTest: RESULT gear PASS slot 3: equipped 1, the active gear yes`. Then by hand:
+aim and throw a portal at the next Phasewalker portal (middle click / the gear key): it must open. F2 Dev > Testing
+"Gear refresh after a story swap" off gives the vanilla state for comparison (the swap is still logged).

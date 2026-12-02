@@ -416,6 +416,15 @@ Open bugs from the web sweep of 2026-11-30; details, sources and cause hypothese
   F2 Dev > Testing "Minimap: markers on wide screens"). In-game check: DS2Fix_minimaptest (docs/test-recipes.md:
   21:9 / 32:9 / 16:10 live, then back), then drop the switch. Minimap door icons stay locked (#21): no report found
   (the cited thread has no door post, 2026-12-02); needs a save with such a door before anything is changed.
+- [ ] Can't move after opening two menus at once (#18): fixed on work/fix-scripts (src/fixes/menustuck.cpp, not tested
+  in game): an active menu window none of whose movies drew for 1 s while the HUD drew, over the HUD on the stack, is
+  closed with popWindow. Test: DS2Fix_menustucktest (sim, then `mode=race` to find the menu pair), recipes in
+  docs/test-recipes.md; then the user's check. F2 Dev > Testing "Hidden menu: close it". (2026-12-02)
+- [ ] Guardian scene never ends after the weapon popup (#19): fixed on work/fix-scripts (cutsceneskip.cpp): a main
+  scene still running 5 s at its end with no popup / menu up gets a normal finish. The Guardian = Heart of the Mountain
+  boss; its Cutscene 9.1 (Z1_Boss_Corruption_Cinematic) carries the objective chain. Test: DS2Fix_scenestucktest
+  (simulated hang) and `boss=guardian` to see the real chain end; then the user's check. F2 "Stuck scene: finish it".
+- [ ] Ultrawide minimap icons outside the minimap (#20); minimap door icons stay locked (#21).
 - [x] Key bindings lost unless the game is left through its menu (#23): saved after every remap / reset (work/known-bugs2).
 - [ ] Space jump from beams on a French layout (#29).
 - [x] Earth angel barrier stays up (user 2026-12-01, also vanilla): z3_Earth_Rm03/Rm05_AngelBarrier_Cine; the scene's
@@ -454,8 +463,10 @@ Open bugs from the web sweep of 2026-11-30; details, sources and cause hypothese
   wait for is spawned by SpawnMonsterEventModules, so the arena fix covers stuck ones (its DS2Fix_arenatest check also
   covers this). Open edge cases needing a repro save: wave 2's trigger enabled while Death stands in it; in DLC3_Rm05a
   the opening legion staying on its ledge if its scripted leap fails (outside the arena fix's reach).
-- [ ] Phasewalker unusable at the first portal after Lilith (#48): script decoded (Voidwalker removed, Phasewalker
-  added in the scene); needs a save before Lilith's scene to see which equip state is stale (see the row).
+- [ ] Phasewalker unusable at the first portal after Lilith (#48): fixed on work/fix-scripts (gearscroll.cpp): a gear
+  swap in one radial slot is refreshed after 1 s of gameplay as a load does (unequip + equip, made active). Test:
+  DS2Fix_gearswaptest with Lilith's event (recipe), then throw a portal; needs a save before her scene for the real
+  check. F2 "Gear refresh after a story swap".
 - [ ] Crashes without a dump: Frostwyrm stagger and other Argul's Tomb crashes (#3, #4). A DS2Fix_crash.dmp from
   there would show the place.
 - [ ] GnoMAD letter empty (#53): add the scythe to the gift when the objective is complete and none is owned. Needs

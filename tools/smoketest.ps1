@@ -48,6 +48,7 @@ $required = @(
     'IntroVideos: installed',
     'RadialMenu: installed',
     'GearScroll: installed',
+    'MenuStuck: installed',
     'MenuScroll: installed',
     'FOV: ',
     'Camera: installed',

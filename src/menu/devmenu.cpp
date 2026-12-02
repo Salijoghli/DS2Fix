@@ -27,6 +27,7 @@
 #include "fixes/enemyinfo.h"
 #include "fixes/foundry.h"
 #include "fixes/hud.h"
+#include "fixes/menustuck.h"
 #include "fixes/postfx.h"
 #include "fixes/rolleyball.h"
 #include "fixes/savebackup.h"
@@ -308,6 +309,10 @@ void Testing() {
     if (ImGui::Checkbox("Gear refresh after a story swap", &gearRefresh)) fixes::gearscroll::SetGearRefresh(gearRefresh);
     ImGui::SameLine();
     ImGui::TextDisabled("on: gear a script swaps (Voidwalker -> Phasewalker) is equipped and selected as a load does (#48)");
+    bool hiddenMenu = fixes::menustuck::On();
+    if (ImGui::Checkbox("Hidden menu: close it", &hiddenMenu)) fixes::menustuck::SetOn(hiddenMenu);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a menu drawing nothing for 1 s while the HUD shows is closed (popWindow) (#18)");
     bool splitStill = fixes::gearscroll::SplitStill();
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();

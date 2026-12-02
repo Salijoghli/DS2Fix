@@ -74,6 +74,12 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   without Karn picking it up, he is asked again, as for the second one.
 - **Skipping with Esc / Start** no longer opens the pause menu, also for cutscenes, videos and scenes the game skips
   itself (the key let go after the scene ended reached the game).
+- **Phasewalker after Lilith**: when the story swaps the Voidwalker for the Phasewalker, the Phasewalker is equipped
+  and selected the way loading a save does, so it works at the next portal without quitting and continuing.
+- **Scene stuck at its end** (the Guardian scene after the Heart of the Mountain boss): a scene that sits at its end
+  for 5 seconds with no popup open gets its normal finish, so the objective and the way on follow.
+- **Frozen after opening two menus at once**: a menu that stays invisible while it holds the controls is closed after
+  a second, back to gameplay.
 ### Bug fixes
 - **Soul Splitter and carried objects**: carrying a bomb ball, a stone, a lantern or a gun with Soul Splitter selected,
   middle click throws or uses it again instead of splitting.

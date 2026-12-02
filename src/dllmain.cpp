@@ -41,6 +41,7 @@
 #include "possessedtest.h"
 #include "sacrificetest.h"
 #include "gnomadtest.h"
+#include "scriptfixtest.h"
 #include "cutscenetest.h"
 #include "ridetest.h"
 #include "pausetest.h"
@@ -103,6 +104,7 @@
 #include "fixes/sacrificefire.h"
 #include "fixes/sacrificescript.h"
 #include "fixes/gnomad.h"
+#include "fixes/menustuck.h"
 #include "fixes/resolution.h"
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
@@ -189,6 +191,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
     fixes::inventorygrid::Install();   // after appearancemenu: pads the grid list after the catalog filled it
+    fixes::menustuck::Install();  // after gamestate and hud: an invisible menu holding the input (#18)
     fixes::shop::Install();  // after itemhelp (window lookups feed gamestate) and gamestate
     fixes::devtools::Install(g_dir);   // dev toolkit (F2 Dev tab, DS2Fix_devtest); after cheats, hud and worldmap
     gfxtest::Install(g_dir);  // after postfx: its capture must see the film grain; nothing without the flag file
@@ -213,6 +216,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     sacrificetest::Install(g_dir);  // sacrifice carry-over test; nothing without the flag file
     possessedtest::Install(g_dir);  // possessed level through drop and pickup test; nothing without the flag file
     gnomadtest::Install(g_dir);  // GnoMAD lost-scythe check; nothing without the flag file
+    scriptfixtest::Install(g_dir);  // gear swap / stuck scene / hidden menu checks; nothing without the flag files
     invtest::Install(g_dir);    // inventory size test; nothing without the flag file
     cutscenetest::Install(g_dir);  // in-game scene skip test; nothing without the flag file
     ridetest::Install(g_dir);      // ride skip test (and the ride skip itself until confirmed); flag file only
