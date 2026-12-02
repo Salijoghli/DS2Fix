@@ -4,6 +4,12 @@ The one list of open work. Managed with the `todo` skill (`.claude/skills/todo/S
 finish items here, never in scattered notes. Dates are when the user asked for it.
 
 ## In progress
+- [ ] Pause menu without Mod Settings / Restart / Photo mode (user, 2026-12-02, v0.6.0-31): a fault in ItemHelp's
+  clip walk inside one of DS2Fix's own Invoke calls (merchant sell list, exe+0xC5A17E) left gfx's own-call flag
+  set, so no Invoke filter saw the game's calls for the rest of the session. Fixed on work/pause-rows (flag restored
+  in a __finally; pause rows added at the list's draw if ShowDialog is missed; probe openings 6 and 7). Open: build,
+  DS2Fix_pausetest `delay=` run, then the user's check after a shop visit. Separately: ItemHelp's clip walk still
+  faults in the merchant's sell list and the tome menu (guarded; panel text off there).
 - [ ] Black bars (user, 2026-12-02): two settings, off by default, on work/black-bars (src/fixes/blackbars.cpp):
   `[Camera] NoLockOnBars` / `NoCutsceneBars` (Controls > Camera). The game has no option; the bars are the gameplay
   camera's own overlay (two black rectangles over a fully rendered picture, no viewport / FOV change), skipped per

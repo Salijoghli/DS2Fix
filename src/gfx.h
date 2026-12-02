@@ -57,6 +57,14 @@ bool CallGameOn(void* movie, const char* method, Value* args, unsigned n);
 bool ForwardInvoke(void* root, const char* path, const Value* args, unsigned n);
 // Same, and hands back the function's return value (release it with ReleaseValue).
 bool InvokeResult(void* root, const char* path, const Value* args, unsigned n, Value& result);
+// The game's calls reach the Invoke filters on this thread now (false while one of DS2Fix's own calls runs, and if a
+// faulting one ever left the flag set). For the pause-menu probe.
+bool FiltersOn();
+// Probe checks: a fault inside one of DS2Fix's own Invoke calls, taken by an __except outside it, as the draw
+// listeners' guards do; true when the filters are still on after it. TestFiltersOff turns the filters off on this
+// thread (the 2026-12-02 bug) until called with false.
+bool TestOwnCallFault();
+void TestFiltersOff(bool off);
 bool GetNumber(void* root, const char* path, double& out);                // reads a number/bool variable
 bool GetString(void* root, const char* path, std::string& out);           // reads a string variable
 bool SetString(void* root, const char* path, const char* value);          // sets a variable to a string

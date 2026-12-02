@@ -45,6 +45,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 ### Bug fixes
 - **Enemy name and level while aiming** (Earth guns, Redemption, Deathgrip, Voidwalker) keep the size they have when
   locked on; they were drawn much bigger while aiming.
+- **Pause menu rows**: Mod Settings, Restart from checkpoint and Photo mode no longer go missing from the pause menu
+  for the rest of a session (it happened after visiting a merchant's sell list).
 - **Mod Settings page layout**: section headings sit right above their own settings again, no setting runs off the
   right edge of the screen, and the help box stays on screen; long tabs fit more before they scroll. Checked for 16:9,
   16:10, 21:9 and 4:3 screens. Every row of a column now has the same width and left edge, with its heading lined up

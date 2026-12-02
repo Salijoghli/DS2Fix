@@ -167,6 +167,18 @@ bypassing `OptionsMenu`.
 Detection uses the Quit key. That list is the only genericselection list with it (the Save/Load chooser uses
 `$UI.LoadSave.*`). If the game ever passed already-translated text, nothing would be added, so it fails safe.
 
+7. Fallback (2026-12-02, user: "Mod Settings and Photo mode are randomly gone"): if a genericselection list has rows
+   but no `ShowDialog` reached the filter by its 10th draw, `SelectionDraw` reads the game's texts back from the
+   movie (`g_ButtonDataProvider.join`, else `g_ButtonDataProvider.<i>`) and its default from `m_List.selectedIndex`;
+   for the pause list it adds the rows there as at ShowDialog (without Restart: the game's Quit confirmation may not be
+   retitled then) and calls `Callback_ShowDialog` again. Log: `pause list
+   shown without the game's ShowDialog reaching DS2Fix` and `list rows drawn at a draw without ShowDialog, pause rows
+   added there`. The cause that day: ItemHelp's clip walk faulted inside one of DS2Fix's own `Invoke` calls in the
+   merchant's sell list (exe+0xC5A17E, inside Invoke 0x140B9F088), its draw guard took the fault, and the
+   "own call" flag that hides DS2Fix's calls from the filters stayed set, so for the rest of the session no
+   Invoke filter saw the game's calls. `gfx::CallInvoke` now restores that flag in a `__finally`. The pause probe
+   (`src/pausetest.h`) checks both: openings 6 (a simulated, caught fault) and 7 (filters off, fallback rows).
+
 ### (b) The settings screen: reuse the same dialog in place (recommended)
 
 When Mod Settings is chosen, DS2Fix repopulates **the same genericselection movie** instead of opening a new window.

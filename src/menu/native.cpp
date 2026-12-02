@@ -129,6 +129,8 @@ void* g_pauseRoot = nullptr;  // the pause menu movie while it shows our entry
 // The pause list as the movie shows it: per row the game's index, or one of ours. Empty while it isn't our list.
 constexpr int kRowMod = -1, kRowRestart = -2, kRowPhoto = -3;
 std::atomic<bool> g_photoShown{false};  // the last pause menu offered Photo mode (phototest)
+bool g_lateRows = false;  // the shown pause list got DS2Fix's rows at a later draw, not at ShowDialog (pausetest)
+bool g_addingLate = false;  // PauseRowsLate is setting the list up
 std::vector<int> g_rows;
 int g_quitIndex = -1;         // the game's index of its Quit row
 bool g_confirm = false;       // the game's Quit confirmation is up, asking for our Restart row
@@ -805,6 +807,10 @@ void OnShowDialog(void* root) {
                             : !HavePlayer()                  ? "no player"
                             : drop >= 2                      ? "test probe"
                                                              : nullptr;
+    // Rows added late (PauseRowsLate): the game's calls into movies may not reach DS2Fix, so its Quit confirmation
+    // couldn't be retitled for Restart. Photo mode and Mod Settings go through the movie's answers only.
+    const char* lateNoRestart = g_addingLate && !noRestart ? "rows added at a later draw: the game's Quit "
+                                                             "confirmation couldn't be retitled" : nullptr;
     bool back = g_backFromConfirm;
     g_confirm = false;
     g_popupRoot = nullptr;
@@ -817,6 +823,7 @@ void OnShowDialog(void* root) {
     // Photo mode after Restart, where Restart may be (gameplay with a player) and the gameplay camera is the rendered
     // one; choosing it hands the game its Resume row.
     const bool photo = haveResume && !noRestart && drop < 1 && menu::photomode::Available();
+    if (lateNoRestart) noRestart = lateNoRestart;
     g_photoShown = photo;
     g_rows.clear();
     for (int i = 0; i < count; ++i) {
@@ -924,6 +931,58 @@ void SettleList(void* root, const char* why) {
                  why, rows, early, pending, wasHidden ? hiddenDraws : 0, first);
 }
 
+// The game's texts in the movie's list: Callback_SetButtonText keeps them in g_ButtonDataProvider. False if a row
+// can't be read.
+bool ReadButtonTexts(void* root, int count, std::vector<std::string>& texts) {
+    texts.clear();
+    gfx::Value sep = gfx::Value::String("\n"), joined;
+    if (gfx::InvokeResult(root, "_root.g_ButtonDataProvider.join", &sep, 1, joined) && joined.Str()) {
+        std::string all = joined.Str();
+        size_t at = 0;
+        for (size_t nl; (nl = all.find('\n', at)) != std::string::npos; at = nl + 1)
+            texts.push_back(all.substr(at, nl - at));
+        texts.push_back(all.substr(at));
+    }
+    gfx::ReleaseValue(joined);
+    if (static_cast<int>(texts.size()) == count) return true;
+    texts.clear();
+    for (int i = 0; i < count; ++i) {
+        std::string t;
+        if (!gfx::GetString(root, std::format("_root.g_ButtonDataProvider.{}", i).c_str(), t)) return false;
+        texts.push_back(t);
+    }
+    return true;
+}
+
+// A pause list shown without its ShowDialog reaching OnInvoke (none of the game's calls into the movie did: the
+// Invoke filters were off, 2026-12-02, see gfx::CallInvoke): DS2Fix's rows are added now, from the game's texts and
+// default row read back from the movie, as OnShowDialog does at ShowDialog. True when they were.
+bool PauseRowsLate(void* root) {
+    if (root == g_pauseRoot) return false;
+    double count = 0, sel = -1;
+    if (!gfx::GetNumber(root, "_root.g_ButtonDataProvider.length", count) || count <= 0 || count >= 64) return false;
+    Dialog d{root};
+    if (!ReadButtonTexts(root, static_cast<int>(count), d.texts)) {
+        logger::Info("Native menu: list of {:.0f} rows shown without ShowDialog, its texts unreadable; left as it is",
+                     count);
+        return false;
+    }
+    if (std::find(d.texts.begin(), d.texts.end(), kQuitText) == d.texts.end()) return false;  // not the pause menu
+    if (gfx::GetNumber(root, "_root.m_PageMC.m_List.selectedIndex", sel) && sel >= 0 && sel < count)
+        d.def = static_cast<int>(sel);
+    gfx::GetString(root, "_root.m_PageMC.m_TitleText.text", d.title);
+    g_dlg = d;
+    logger::Info("Native menu: pause list shown without the game's ShowDialog reaching DS2Fix (its calls into the "
+                 "movie were not seen); adding the rows at its draw");
+    g_addingLate = true;
+    OnShowDialog(root);
+    g_addingLate = false;
+    if (root != g_pauseRoot) return false;
+    Call(root, "_root.Callback_ShowDialog", {});  // the movie takes the new list, as after the game's ShowDialog
+    g_lateRows = true;
+    return true;
+}
+
 // Every draw of a genericselection movie (game thread, before the movie is drawn).
 void SelectionDraw(void* root) {
     double shown = 0;
@@ -939,12 +998,15 @@ void SelectionDraw(void* root) {
     }
     double count = 0, waited = 0;
     if (gfx::GetNumber(root, "_root.g_ButtonDataProvider.length", count) && count > 0) {
-        // Rows given but no ShowDialog yet (not a path the game is known to take): wait a few draws for it, then show
-        // the rows as they are, so a list is never left hidden.
+        // Rows given but no ShowDialog seen (the game sets the list up and shows it in one go, so its ShowDialog
+        // didn't reach OnInvoke): wait a few draws for it, then add DS2Fix's rows to a pause list here and show the
+        // rows, so a list is never left hidden or without our rows.
         gfx::GetNumber(root, "_root.ds2fixShowWait", waited);
         gfx::SetNumber(root, "_root.ds2fixShowWait", waited + 1);
         if (waited + 1 >= kSettleDraws) {
-            SettleList(root, "a draw without ShowDialog");
+            bool late = PauseRowsLate(root);
+            SettleList(root, late ? "a draw without ShowDialog, pause rows added there" : "a draw without ShowDialog");
+            if (late && g_shownListener) g_shownListener(root, static_cast<int>(g_rows.size()));
             return;
         }
     }
@@ -1025,7 +1087,10 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
         return false;
     }
     if (std::strcmp(fn, "ShowDialog") == 0 && IsSelection(root)) {
-        if (root != g_pauseRoot && root == g_dlg.root) OnShowDialog(root);
+        if (root != g_pauseRoot && root == g_dlg.root) {
+            g_lateRows = false;
+            OnShowDialog(root);
+        }
         gfx::ForwardInvoke(root, path, a, n);  // the movie's own ShowDialog first, then the rows drawn at once
         SettleList(root, "ShowDialog");
         if (root == g_pauseRoot && g_shownListener) g_shownListener(root, static_cast<int>(g_rows.size()));
@@ -1355,6 +1420,7 @@ PauseInfo GetPauseInfo() {
     info.frameBottom = g_frameBottom;
     info.rowStep = g_rowStep;
     info.seam = g_seam;
+    info.late = g_lateRows;
     info.gameRows = static_cast<int>(g_dlg.texts.size());
     for (int i = 0; i < static_cast<int>(g_rows.size()); ++i) {
         const Choice c = Resolve(i);
