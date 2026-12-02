@@ -12,167 +12,76 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 
 ## Unreleased
 
+## v0.6.0 (2026-12-02)
+
 ### New features
-- **Start in your last save**: General → Startup → **Start in your last save (skip title)** (off by default) goes
-  from launch straight into your last save, without the press-any-key screen, the save list and the main menu.
-  Hold Shift or Esc while the game starts to get the title screen; with no save to continue the save list stays
-  up. `[IntroVideos] SkipTitle`
-- **Enemy name and level**: Interface → HUD → **Enemy name** Top shows the name of the enemy you're fighting
-  (locked on, or the one you last hit or that hit you) at the top centre of the screen while you play; **Enemy
-  level** adds its level while locked on (Game), also while the camera looks at it (Looking), or never (Never, also
-  off the lock-on reticle). Bosses keep their health bar. Both Game by default (as the game: name and level only on
-  the lock-on reticle). `[HUD] EnemyName`, `EnemyLevel`
-- **Vulkan renderer**: F2 → Graphics → Display → **Renderer** (`[Graphics] Renderer`, DirectX9 by default,
-  restart): Vulkan draws the game through DXVK 3.2 (Direct3D 9 on Vulkan), which ships in the new `DS2Fix\dxvk`
-  folder (extract it with `dinput8.dll`; no game file is replaced). DS2Fix's menus, effects and fixes work the
-  same on it. If Vulkan can't start, the game runs on DirectX 9 and `DS2Fix.log` says why. DXVK's own settings:
-  `DS2Fix\dxvk\dxvk.conf`.
-- **Photo mode**: a "Photo mode" row in the pause menu freezes the game, hides the HUD and gives a free camera
-  (mouse / WASD, Q / E up and down, wheel zoom, Z / C roll, pad sticks too), with black and white / sepia filters,
-  vignette, depth of field and Death hidden on request; Enter saves a PNG to Pictures\DS2Fix photos, Esc returns to
-  the pause menu.
-- **Photo mode screenshots in Steam**: every photo mode screenshot is also added to the game's Steam screenshot
-  library (F2 → General → Photo mode → **Add photos to Steam**, `[Photo] SteamScreenshots`, on by default).
-- **HUD always on screen**: the health, wrath and XP bars, the potion slots and the gilt counter can stay on
-  screen instead of fading out when nothing happens (F2 → Interface → HUD, `[HUD] AlwaysShowHealth`,
-  `AlwaysShowPotions`, `AlwaysShowGilt`, all off by default). Cutscenes, dialogue and menus still hide them.
-- **Pickup guns** (Salvation on Earth and the other guns Death carries in both hands), F2 → Controls → Guns:
-  no recoil and a steady aim (always on: the aim circle no longer grows while walking or shooting), **Aim circle
-  size** for every aimed gear: Redemption, Deathgrip, Voidwalker and the guns you pick up (`[Gun] AimCircleScale`,
-  45%) and hold to drop (always on: a tap of
-  the interact key no longer drops the gun, hold it 0.3 s; next to a chest, an item or a lever a tap uses it, as it
-  would without the gun; the drop press can't pick the gun right back up; only in gameplay with a gun in hand,
-  never in dialogue or menus).
-- **Right click leaves a conversation**: in NPC dialogue (the topic choice), the right mouse button goes back
-  like the game's Back (E). Right click elsewhere is unchanged.
-- **HUD corner**: Interface → HUD layout → **HUD corner** (`[HUDLayout] HealthSide`): Top left (the game's layout),
-  Top right (its mirror image, the former Health bars side Right), and new Bottom left / Bottom right: the health
-  bars at the bottom with the potion slots above them and the gilt counter beside them, the button prompts and the
-  boss health bar at the top, the gear icon at the top left. The minimap stays where it is (with Bottom right the
-  health bars sit at the bottom edge left of it). Works with every preset and Custom. Old values Left / Right still work.
-- **No gun overheat** cheat: the guns you pick up never overheat (`[Cheats] NoOverheat`, off).
-- **Skip the griffon flight** to the Lostlight (test build only until confirmed in game, flag file
-  `DS2Fix_ridetest`): Space or Esc jumps the ride ahead along its path to shortly before its end; the landing and
-  everything the level does there still happen as usual.
+- **Photo mode**: a Photo mode row in the pause menu freezes the game, hides the HUD and gives a free camera (mouse /
+  WASD, Q / E up and down, wheel zoom, Z / C roll, or a controller), with filters, vignette, film grain and Death
+  hidden on request. Enter saves a PNG to Pictures\DS2Fix photos and also adds it to Steam's screenshots
+  (`[Photo] SteamScreenshots`, on). The button prompts follow the device you use.
+- **Vulkan renderer** (optional): Graphics → Display → **Renderer** = Vulkan draws the game through DXVK, which ships in
+  the new `DS2Fix\dxvk` folder. DirectX9 stays the default; if Vulkan can't start, the game runs on DirectX 9.
+  `[Graphics] Renderer` (restart)
+- **Start in your last save** (off by default): General → Startup → **Start in your last save (skip title)** goes from
+  launch straight into your last save. Hold Shift or Esc while the game starts to get the title screen.
+  `[IntroVideos] SkipTitle`
+- **HUD always on screen**: the health bars, potion slots and gilt counter can stay up instead of fading out
+  (`[HUD] AlwaysShowHealth`, `AlwaysShowPotions`, `AlwaysShowGilt`, all off).
+- **HUD corner**: Interface → HUD layout → **HUD corner**: Top left (the game's), Top right, Bottom left or Bottom
+  right, with every preset. `[HUDLayout] HealthSide`
+- **Boss name and level** (off by default): Interface → HUD → **Boss name** Top shows the boss's name at the top while
+  its health bar is up; **Boss level** chooses when its level shows. `[HUD] BossName`, `BossLevel`
+- **Pickup guns** (Salvation on Earth and the other two-handed guns): no recoil, a steady aim circle, and hold the
+  interact key 0.3 s to drop the gun (a tap opens a chest or picks up an item next to it).
+- **Aim circle size** for every aimed gear: Redemption, Deathgrip, Voidwalker and the pickup guns (`[Gun]
+  AimCircleScale`, 45%).
+- **Aim higher**: aiming looks up to 80 degrees instead of 35; the camera stays put and only the view turns, and shots
+  go where the reticle points.
+- **Right click leaves a conversation** in NPC dialogue, like the game's Back.
+- **No gun overheat** cheat (`[Cheats] NoOverheat`, off). Unlimited ammo now only keeps the ammo full.
 
 ### Bug fixes (game bugs, always on)
-- **Possessed weapon level reset**: dropping a fully levelled possessed weapon and picking it up again no longer
-  lets it level up 5 more times; it keeps the levels it has (the game reset its level count on pickup). Weapons
-  already levelled past the maximum this way keep their stats.
-- **Climbing at high frame rates**: Death no longer locks up on climbable walls above 60 FPS (vine walls in the
-  Land of the Dead: only a step, then stuck; any wall above ~140 FPS). The game's check for "stuck against
-  something" measured the move per frame, so a normal climb looked stuck at high frame rates; it now measures
-  per time. The same check for walking and ledges too.
-- **Uriel's angel barriers on Earth go down**: if a barrier is still up 10 s after Uriel's barrier scene (or with
-  its "barrier down" flag set) while Death is in that room, DS2Fix removes it the way the level script does
-  (logged). Before, only reloading the save took it down.
-- **BFA achievement unlocks**: once every other achievement is unlocked on Steam, BFA is unlocked too (at start,
-  after any unlock, and once a minute). The game counted its own list and could stay one short for good.
-- **Smoother on many-core CPUs**: the game started a job thread for every logical processor, and on 16 or more
-  they spent their time fighting over one job queue (players worked around it with `start /affinity`). The job
-  system now uses at most 8 processors (7 worker threads). The log notes it when it caps.
-- **Key bindings kept**: changed keys are saved to `controls.dcon` right after each change or Reset Keys; the
-  game saved them only when it was left through its own menu, so Alt+F4 or a crash lost them.
-- **GnoMAD: the Gnomad scythe arrives**: when all four gnome statues were found but the Serpent Tome letter came
-  empty, DS2Fix gives the scythe to the inventory, which also completes the quest (also on saves where it already
-  happened).
-- **No soft-lock at the Archon**: a level-up during a cutscene or NPC dialogue (or right at its end) now waits until
-  gameplay resumes, then happens as usual (XP kept). Meeting the Archon in Lostlight with an almost full XP bar no
-  longer gets the game stuck or crashes it.
-- **No hitches from empty controller slots**: with no controller, or after one is unplugged, the game's controller
-  checks for the empty slots are answered by DS2Fix and only really re-checked every 2 s (Windows can take
-  milliseconds per check of an empty slot). A controller plugged in is noticed right away or within 2 s; connected
-  controllers are read as before. `DS2Fix.log` notes which slots have a controller at start and when one connects
-  or disconnects.
-- **Sound on headphones or two speakers behind a 5.1 / 7.1 device** (#63): when Windows mixes the playback device
-  for 5.1 / 7.1 but says only two speakers or ears are there (headphones, headset, speaker setup), the game's sound
-  engine now mixes stereo, so dialogue on the centre channel and surround sounds are heard. A device not at 48 kHz
-  gets a little more output buffering against crackling. The device and its format are noted in `DS2Fix.log`.
-- **Green screen in cutscenes** (#64): at some Windows output formats (e.g. 384 kHz) a cutscene video's own sound
-  never starts and the video stays on a green screen with only the subtitles. A video that hasn't moved for 2.5 s
-  now plays without its sound instead (logged). 48 kHz in Windows keeps the sound.
-- **Light shafts jumping** (#75): the god rays were aimed at the sun's point on screen even with the sun beside or
-  behind the camera, where that point flies off and comes back mirrored, so the shafts swung round or pointed the
-  wrong way. They now fade out as the sun leaves the view (unchanged while it is on or near the screen).
+- **Climbing at high frame rates**: Death no longer locks up on climbable walls above 60 FPS.
+- **Uriel's barriers on Earth** go down even when the level script left one up.
+- **GnoMAD**: the Gnomad scythe arrives when the Serpent Tome letter came empty (also on saves where it happened).
+- **No soft-lock at the Archon**: a level-up during a cutscene or dialogue waits until gameplay resumes.
+- **Possessed weapons** keep their levels when dropped and picked up again.
+- **BFA achievement** unlocks once every other achievement is unlocked.
+- **Smoother on many-core CPUs**: the job system uses at most 8 processors.
+- **Key bindings are saved** right after each change, so Alt+F4 or a crash no longer loses them.
+- **No hitches from empty controller slots** (no controller, or one unplugged).
+- **Sound on headphones or two speakers behind a 5.1 / 7.1 device**: dialogue and surround sounds are heard (#63).
+- **Green screen in cutscenes**: a video stuck on its sound plays without it after 2.5 s (#64).
+- **Light shafts** no longer swing round when the sun is beside or behind the camera (#75).
 
 ### Changes
-- **Aim higher**: aiming (Redemption, pickup guns, Deathgrip, Voidwalker) looks up to 80 degrees instead of the
-  game's 35; past the game's own limit the camera stays put and only the view turns, so it never dips into the ground
-  or into Death, and shots go where the reticle points (testing: F2 → Dev → Testing → **Aim higher**).
-- **Closing the game after dev mode**: the game no longer crashes on the way out (with a crash report) after the
-  dev toolkit's save guard was on.
-- **Intro logo skip without a flicker**: no frame of the studio logo videos reaches the screen any more (the first
-  one could play for a moment, and each logo drew its first frame), and the screen stays black until the loading
-  screen instead of flashing between the skipped logos.
-- **Problem reports say where Death is**: `summary.txt` starts with the world, level region, position, nearest
-  waypoint / fast travel point, level, traversal gear and equipped items, and the zip has a `DS2Fix_devtest` file that
-  takes the dev toolkit to that spot; `DS2Fix.log` gets a `Where:` line on each area change and under a crash or freeze.
-- **No aim with Soul Splitter**: while Soul Splitter is selected with the wheel, the aim key does nothing (it aimed
-  the gear underneath while the HUD showed Soul Splitter).
-- **Soul Splitter by middle click**: Death's movement is held at rest for a moment before the split, so the body
-  you leave doesn't keep walking.
-- **Gear wheel during lock-on**: with only one target in reach the wheel switches gear (with more targets it still
-  switches the target).
-- **Item panels**: the special ability explanation under the property rows is readable again (it showed as a few
-  rows of small boxes with the rest of the text missing, e.g. on GnoMAD Scythes), in the inventory, shops and the
-  other item screens, in the rows' font with its colours.
-- **Sacrifice panel**: the carry-over chance line ("10% chance that Bheithir's Fire carries over") sits in the free
-  column beside the item's rows, wrapped inside the panel, instead of running onto its bottom edge.
-- **Skill descriptions scroll**: a long skill description (e.g. Frenzy) scrolls with the mouse wheel over it, by
-  dragging its scroll bar, with Page Up / Page Down and with the right stick; so do the Character page's.
-- **Key combos**: a modifier with its own action always waits (tap or 50 ms hold fires it); the Wait / Instant and hold-time settings are gone.
-- **Mod Settings page uses the whole screen**: the rows fill the height down to the button bar and flow into up to
-  three columns side by side (as many as the screen shows), so most tabs fit without scrolling; a box right of the
-  tab icons shows the selected setting's help. Arrow keys / D-pad / mouse wheel move between rows and columns
-  (Left / Right on a slider still change its value). The **Camera editor** and **Appearance...** buttons there close
-  the menus reliably again (they hold Esc long enough for the game to see it).
-- **Pause menu with Photo mode** (eight rows): the frame behind the rows no longer shows a band of its title art
-  across Restart and Photo mode; every row sits inside the frame, and each row runs its own action.
-- **Export problem report** no longer freezes the game for a few seconds: the zip is written in the background.
-- **Frame cost diagnostics** in `DS2Fix.log`: long frames say where the time went (game update, Present / GPU wait,
-  frame limiter, DS2Fix's own work, page faults), and a `Perf:` line every minute gives the GPU cost of shadow maps
-  and of DS2Fix's own passes.
-- **Skipping in-game scenes is always on**, with Space or Esc; its two settings are gone.
-- **Cutscene skip**: Uriel's angel barrier scenes on Earth can be skipped again: the skip first puts her at the
-  barrier and lets her break it. Also fixes the game's own race where she was too slow and the barrier stayed up.
-- **Smooth keyboard movement is always on**; its setting is gone. Aim camera change is off by default.
-- **Aim view**: aiming (Redemption, Deathgrip, pickup guns) no longer zooms in; the camera eases a little to the
-  right instead, so the aim circle sits beside Death rather than on his head. The `[Camera] AimChange` and
-  `AimStrength` settings are gone (also from the camera editor).
-- **Jump camera**: jumps, jump attacks, air combos and launchers no longer move the camera up and down: it keeps
-  its take-off height and angle until Death lands, following him only sideways. Walking or falling off a ledge
-  still follows him down. Always on; the `[Camera] AerialFollow` setting is gone.
-- **Jump camera, combos and rolls**: combos that end in a jump attack (attack, attack, jump: flip kick, launchers,
-  secondary weapon air specials, uppercuts) are held still from take-off to landing like a slam; rolls and running
-  up or down stairs no longer start a hold, a jump up stairs lets go as soon as Death lands on a step, so the camera no longer ends up below the steps or looking steeply up
-  at Death; a held camera never strays more than 120 units from the game's own and turns toward Death whenever
-  he would leave the picture (a flip kick onto a ledge, a fall far below).
-- **New default**: Smooth keyboard movement is on (switch it back in F2, `[Movement] SmoothKeyboard`).
-- **Faster loading screens**: the game's loader gets its work done during the 60 FPS loading screen's idle time,
-  reloads (after a death, Restart from checkpoint, fast travel back) can come from the Windows file cache, and
-  every load is timed in `DS2Fix.log` (`LoadTimes:` lines). In testing a Restart from checkpoint took 2.7 s
-  instead of 6.3 s.
-  Every loading screen now runs at that 60 FPS cap, so Restart from checkpoint gets the speed-up also with
-  the gameplay FPS cap off.
-- **Load times in the log** now also show the loader threads' CPU time and where the game's threads waited, and
-  no longer count an idle background thread's sleeps as loader time.
-- **Unlimited ammo** cheat: only keeps the ammo full now; not overheating is the new **No gun overheat** cheat.
-- **Gear switching with the mouse wheel**: scrolling up now steps forward in the inventory's Gear order
-  (Redemption, Deathgrip, Soul Splitter, Voidwalker), scrolling down steps back.
-- **Skip story recap on load** is now off by default: the narrated "story so far" screen shows again when a
-  save loads, as in the game. Turn it on in F2 → General → Startup (`[IntroVideos] SkipRecap`).
-- **Collectibles on the world map** show each item's art (the large pickup art where there is one) without a
-  badge around it, with a soft dark outline so they read on light and dark parts of the map; art with a square
-  background (Lost Relics, Stonebites) sits on a small dark disc instead. Sized like the quest markers and a
-  little bigger when zoomed in; items on the same spot are spread apart. Found ones are darker. The legend and the
-  dungeon panel show round icons, and for Lost Relics and Stonebites how many were turned in to Ostegoth /
-  Blackroot (from their quest). On a map only the items of the floor shown and of rooms already revealed are
-  drawn, nothing in the empty area around it.
-- **Pause menu and title menu open cleanly**: the pause menu's rows no longer flash for a moment when it opens,
-  and the title menu's logo no longer jumps up after sliding in.
-- **HUD layout**: a part's size (`[HUDLayout] <Part>Scale`) now keeps it in its corner: it grows or shrinks from the
-  point nearest the screen edge (health bars from their top-left, the gear icon from its top-right), and no size or
-  X / Y can push a part off screen. The presets keep the potion slots docked under the health bars.
+- **Faster loading screens**: the loader works during the loading screen's idle time and every loading screen runs at
+  60 FPS; Restart from checkpoint is about twice as fast. Every load is timed in `DS2Fix.log`.
+- **Jump camera**: jumps, jump attacks, air combos, launchers and slams keep the take-off height and angle until Death
+  lands; walking or falling off a ledge still follows him down. The `[Camera] AerialFollow` setting is gone.
+- **Aim view**: aiming no longer zooms in; the camera eases a little to the right so the aim circle sits beside Death.
+  The `[Camera] AimChange` and `AimStrength` settings are gone.
+- **Smooth keyboard movement** is always on, and **key combos** always wait for a modifier's own action (a tap or a
+  50 ms hold fires it); their settings are gone.
+- **Skipping in-game scenes** is always on (Space or Esc); its settings are gone. Uriel's barrier scenes on Earth can be
+  skipped again.
+- **Soul Splitter**: while it is selected, the aim and gear keys no longer aim the gear underneath, the wheel skips it
+  while aiming, and a middle-click split no longer leaves the body walking.
+- **Gear switching**: mouse wheel up steps forward in the inventory's Gear order; during lock-on with only one target
+  the wheel switches gear.
+- **Item panels**: special ability explanations are readable again, and the Sacrifice panel's carry-over line fits
+  inside the panel.
+- **Skill descriptions scroll** with the mouse wheel, the scroll bar, Page Up / Page Down and the right stick.
+- **Mod Settings page** uses the whole screen in up to three columns with a help box; the Camera editor and
+  Appearance buttons there work again.
+- **Pause and title menus** open without a flicker, and the pause menu fits its eight rows.
+- **Intro logo skip** shows no logo frame or flash.
+- **HUD layout**: a part's size keeps it in its corner, and no size or position can push it off screen.
+- **Collectibles on the world map** show each item's art, only for the floor shown and rooms already revealed; the
+  legend shows how many Lost Relics and Stonebites were turned in.
+- **Skip story recap on load** is off by default again.
+- **Problem reports** say where Death is, and **Export problem report** no longer freezes the game.
+- **Diagnostics**: long frames and load times in `DS2Fix.log` say where the time went.
 
 ## v0.5.0 (2026-11-30)
 

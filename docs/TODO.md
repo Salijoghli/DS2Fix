@@ -4,6 +4,32 @@ The one list of open work. Managed with the `todo` skill (`.claude/skills/todo/S
 finish items here, never in scattered notes. Dates are when the user asked for it.
 
 ## In progress
+- [ ] Climbing at high frame rates (#32 vine walls, #33 above ~140 FPS). Built on work/climb-fps
+  (src/fixes/climb.cpp, always on): the climb state's stuck check (move < 1.22 units per frame for 11 frames ->
+  that direction refused) and the move states' one (0.32 units per frame) scaled with dt above 60 FPS. Open: one
+  in-game run of DS2Fix_climbtest with a save where Death hangs on a climbable wall (vines ideally; default caps
+  60, 240, uncapped, then uncapped without the fix): RESULT PASS and "the fix is what helps" confirm it; then drop
+  the probe's vanilla phase / SetTestEnabled.
+- [ ] Photo mode (user, 2026-12-01). Built on work/photo-mode (src/menu/photomode.cpp): "Photo mode" pause row (after
+  Restart; hands the game Resume), world frozen, HUD hidden, free camera (render copy of the camera matrix), FOV,
+  roll, 11 filters + vignette + grain + brightness / contrast / saturation (DS2Fix shader at Present), Death, his
+  weapons and a held pickup gun hidden (mesh parts out of the scene), PNG screenshots via WIC to Pictures\DS2Fix
+  photos taken before the overlay draws; Esc restores and reopens the pause menu; focus loss only pauses input
+  (work/photo-freeze, 2026-12-01: also the depth of field option removed, shader time gTime held while frozen).
+  Open: in-game check DS2Fix_phototest (see src/phototest.h): still frames pixel-identical (particles may still run:
+  only the shader time is held, the effect system's own update was not traced), the held gun's visual at +0xE8.
+- [ ] Faster load times (user, 2026-11-30). Built on work/load-times (src/fixes/loadtimes.cpp): every load logged as
+  "LoadTimes:" lines (startup to the title screen, save at the title, Continue, Restart from checkpoint, checkpoint
+  reload, level load / fast travel, long blocking loads): wall time, frames, main thread streaming / blocking load /
+  game Sleep / frame limiter wait, disk reads / MB / busy time / files, streaming queue empty time, CPU / I/O-bound or
+  frame-paced; second line with the most read files and Sleep call sites. Found: loader threads hand work to the main
+  thread and block until its once-per-frame streaming slice, so loading moves at the frame rate (60 on DS2Fix's
+  loading cap); the archives are opened FILE_FLAG_NO_BUFFERING (no file cache on reloads); the blocking load polls
+  with Sleep(10); no minimum loading screen time found in the LoadingScreen movie. Speed-ups (always on): streaming
+  slices in the frame limiter's wait while loading (the 60 fps loading cap stays; run 17: Restart from checkpoint
+  6.25 s -> 2.6 s), buffered archive reads. Dropped after run 17 (+0%): the full streaming slice while loading and
+  the 1 ms blocking-load poll (restarts don't use the blocking load). Open: DS2Fix_loadtest once more with
+  "unbuffered" in the flag file to compare the file cache.
 - [ ] Diagnostics for remote debugging (user 2026-11-30, the mod goes to a friend). Built on work/diagnostics: log
   rotation (5 runs), dated crash dumps (5 kept), header block (version / commit / build date, game build and store,
   Windows, CPU, RAM, GPUs, monitors, options.dopt, changed settings), patch summary, D3D9 adapter line, module list
@@ -65,7 +91,9 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   with straight edges. Not the resolution override (game picks 4096 itself). Meadow case found and fixed on
   feat/gfx-test-motion: the cascade fit uses the scaled FOV, but its shadow camera sits a fixed 20000 units sunward,
   and at FOV x1.7 the last cascade's slice reaches past it (tools/gfxtest.ps1 -Cascades). Courtyard still to confirm
-  in game. (2026-11-28)
+  in game. (2026-11-28) Built on work/gfx-places (2026-12-02): `tools/gfxtest.ps1 -Places default -Renderers
+  DirectX9,Vulkan` runs every graphics setting at the meadow, Tri-Stone (courtyard orbit), lava inside / outside and
+  the Psychameron rune doors (Death's shadow with StableLights on / off), on both renderers; waiting for the run.
 - [ ] Smooth keyboard movement: WASD snaps Death to 90° turns; ease the direction, turn-speed setting. (2026-11-27)
   Built on work/smooth-move: [Movement] SmoothKeyboard (default off) + TurnSpeed (deg/s, default 540), hook on the
   keyboard input map's GetMoveStick (0x14016B66C) for the player controller's read only; easing in src/smoothmove.h
@@ -100,6 +128,97 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   "BallTest: RESULT PASS".
 
 ## Before 1.0
+- [ ] Movable minimap (user, 2026-12-02): MinimapX / MinimapY / MinimapScale in [HUDLayout] (Custom), and presets /
+  HUD corners free to place it (e.g. Bottom right could then swap it to the opposite corner). Needs the markers to
+  follow: HudMinimap's draw (0x140289688) uses its own canvas offset (+0x1C8 / +0x1CC, ring radius +0x1C4 / +0x1A0),
+  so move `_root.hudminimap` and shift those offsets by the same pixels every frame; check 16:9 / 16:10 / 21:9
+  (#20: the offsets don't follow the stage scale) and quest markers, Dust and the waypoint in a screenshot test.
+- [ ] Black bars (user, 2026-12-02): option to remove the letterbox bars, two separate settings: one for focus
+  (lock-on) and one for cutscenes. First check whether the game has its own option; find where the bars are drawn
+  (HUD movie letterbox clip or a renderer pass) and whether cutscene framing needs a wider FOV / crop to fill the screen.
+- [ ] HUD corner presets (user, 2026-12-01): built on work/hud-final (feat(hud)): [HUDLayout] HealthSide is now the
+  "HUD corner" row (Top left / Top right / Bottom left / Bottom right; Left / Right still read), F2 Dev > Testing has
+  session radio buttons. Decisions applied: (2) Top left = today's layout unchanged, Top right = today's mirror;
+  (3) bottom corners: bars at the bottom edge (art upright), potions right above the bars, combo counter above them,
+  gilt + gem row beside the bars toward the middle, button prompts and boss bar flipped to the top edge, gear + ammo +
+  Splitter at the top-left; (1) minimap: not moved (see below), Bottom right puts the cluster at the bottom edge left of it. Unit tests:
+  4 corners x presets x 16:9 / 16:10 / 21:9. Open: in-game check with `DS2Fix_hudtest` "showall=1" (SHOT
+  Corner_<TopLeft|TopRight|BottomLeft|BottomRight>_<Preset>, look at the bottom corners: potions above the bars as
+  the user wanted to see, the bars' top is the health part's top, not measured from HealthControl_mc.HealthBar_mc);
+  then drop the F2 Testing radio buttons. Minimap research (code only, not tried in game): HudMinimap's draw
+  (0x140289688) puts the marker pass at its own canvas offset (+0x1C8 / +0x1CC, MapOffset scaled; ring radius
+  +0x1C4 / +0x1A0), not at the hudcanvas clip's place, so moving `_root.hudminimap` alone leaves quest markers, Dust
+  and the waypoint behind. Moving it would need the clip moved and those two offsets shifted by the same pixels each
+  frame (and checked at 16:9 and 21:9, where #20 already shows the offsets don't follow the stage scale).
+- [ ] Tree of Life / Archon soft-lock (forum report, vanilla, 2015): the game gets stuck at the Archon in the angel
+  level of the Tree of Life when Death's XP bar is almost full on arrival (a level-up during the scripted event
+  breaks it). Fixed on work/archon (src/fixes/leveldefer.cpp, mid hook kLevelUpCheck in Player::addExperience): a
+  level-up during a cutscene / NPC dialogue camera or within 1.5 s after it is held back (XP kept) and made by the
+  game's own addExperience(0) once gameplay resumes. In-game check: flag file DS2Fix_leveltest ("delay=<s>"; with
+  "scene=1" it waits for a real NPC dialogue: talk to any NPC) on a backup save (gains a level): expect
+  "LevelUp: level-up held back ...", "LevelUp: held level-up made: level N -> N+1" and "LevelTest: RESULT PASS".
+  The Archon scene itself (Z3_AO, CS14) is only checked if a save before it is at hand. (2026-12-01)
+- [ ] Hitches of 75-190 ms every minute or two in gameplay with no streaming in them (other PC, RTX 4060 at 2560x1440,
+  report 2026-12-01 17:47, build/tmp/report_1747). Log what a long frame spent its time on (GPU wait in Present vs CPU,
+  which game system), then fix if it's ours. Also: the problem report export runs on the game thread and stalls up to
+  ~4 s; move it to a worker thread.
+- [ ] Skip the flying travel scene (user, 2026-12-01, build/shots/user_flying_scene.webp). Built (work/flight-skip):
+  the griffon flight in Z3_AO_03 (the only ride in worlds.bin, tools/rides.py -> src/ridelist.h) jumps along its own
+  path to ~69,700 of 86,235 (before the region name and dismount triggers) on Space / Esc. Off until confirmed in game:
+  test with the flag file DS2Fix_ridetest (auto Space 3 s after boarding; "manual" = press yourself) from a save before
+  Cutscene 15.1 / the griffon; check the RideTest RESULT line, that Death lands normally at Z3_LD_Rm01 (no fall, level
+  loaded, minimap / Dust / fast travel back) and the autosave. Then switch it on always (drop EnableRideSkip).
+- [ ] Pause menu text flickers for ~0.1 s when it opens with Esc (user, 2026-11-30): the rows flash once. Check
+  whether DS2Fix's pause menu changes (Restart row insert, frame fit, row layout in native.cpp) re-layout the rows
+  after the first frame; if so, apply them before the menu is first drawn. (2026-11-30)
+- [ ] Bug: paths sometimes stay blocked, the area can't be continued without restarting (user, 2026-11-30).
+  Screenshot build/shots/user_blocked_path.webp: a cave mouth in orange rock (Forge Lands look) with a dark pool
+  inside, Death can't walk in. User: "these kind of doors" = room-transition openings (cave mouths / doorways
+  into the next room) that stay blocked. Vanilla bug: the user had it before DS2Fix. Find what keeps the door closed (room streaming /
+  load gate / script state) and add an always-on fix. Needs: which path / room, a screenshot, and the log or a problem report export right when it happens,
+  ideally a save from just before. Then find which barrier / script state doesn't clear and add an always-on fix
+  (like the arena and Drenchfort fixes). (2026-11-30)
+- [ ] Earth weapon aiming (user, 2026-11-30): the gun Death holds in the Earth location (not Redemption); check
+  each against vanilla first:
+  - Cheat: no cooldown / no overheat for that weapon (Cheats tab, off by default).
+  - Shooting while aiming (right mouse) kicks the aim upwards each shot (recoil): remove it (setting, default off?).
+  - While aiming and walking the camera zoom grows: keep the aim zoom fixed while moving.
+  - Dropping it: the interact key drops the weapon at once, so picking up potions on the ground also drops it.
+    Make the drop need a hold of the key (e.g. 0.5 s); a tap only picks up / interacts.
+  - Jump doesn't work while holding that weapon: allow jumping (check whether aim mode blocks the jump
+    input, and whether our aim camera hook / key handling is involved). (2026-11-30)
+- [ ] Earth weapon aiming (user, 2026-11-30): the gun is Salvation (angel_gun/angel_gun, a ScriptedProjectileWeapon,
+  native ProjectileWeapon; UseAmmo, ForceTargetCamera, attach point BFG, input context 6 while held). Built on
+  work/earth-weapon (fixes/gun.cpp, probe DS2Fix_earthguntest; needs an in-game run on an Earth save with the gun):
+  - Cheat **No gun overheat** (`[Cheats] NoOverheat`): heat is the gun's data (OverheatIncrement / Multiplier,
+    OverheatDuration 1.5 s), vanilla. Before, only Unlimited ammo stopped it; now its own toggle. The shot cooldown
+    (fire rate 0.1 s / 1 s charged) is left as is.
+  - **No recoil** (`[Gun] NoRecoil`, on): vanilla (SecondaryFire RecoilHeight 10..17; startRecoil skipped).
+  - **Steady aim when moving** (`[Gun] SteadyAim`, on): no camera change with movement was found (the aim camera
+    eases to fixed desc values; DS2Fix's aim blend passes through at 100%); what grows is the reticle / spread from
+    the gun's UseMovementScatter (vanilla). The probe logs camera distance / FOV standing vs walking to confirm.
+  - **Hold to drop gun** (`[Gun] DropHoldMs`, 500): the interact press goes to the move state's handler; it lets the
+    context manager act first (types 1..7, 9, 10, 12..15: pick up, NPC, levers, the gun itself) and only when that did
+    nothing (type 0 = no context, 8, 11) the gun's move state drops the gun, vanilla (run 17: context 0 at the press
+    -> dropped). Presses with a gun in those types are held back in the KB/M command query; the controller is not
+    covered. Run 17 gated only type 8, so a tap with nothing around still dropped the gun: fixed, probe re-checks.
+  - Jump: vanilla, not changed. The jump command arrives (context 6 falls back to the gameplay binding); the gun's
+    move state (MoveState 101251) has no jump transition. Allowing it means forcing a jump move state while the gun
+    is attached (the weapon resets on move state changes); needs in-game experiments first. (2026-11-30)
+    Redemption is gear used from the normal move states (they have OnJump), the pickup guns force their own move
+    state without one. Candidate: the player's forceJump (script native, character vtable 0x610), called on the jump
+    press; DS2Fix_earthguntest runs it as a test step at 25 s (log: jump height, forceJump calls, gun in hand).
+    Chests with a gun (user, 2026-12-01): taps with any context now go to the game; the log prints the context type
+    of each press with a gun, so a chest's type and what the game does there can be read from a run. (2026-12-01)
+- [ ] Faster load times (user, 2026-11-30): measure where loading time goes (save load, fast travel, area streaming,
+  startup) from the log, then look for safe speed-ups (e.g. the frame cap / sleeps during loading screens, streaming
+  slice limits in gametiming.cpp, file I/O buffering, loading-screen minimum display time). (2026-11-30)
+- [ ] HUD parts always on screen (user, 2026-11-30): some HUD items fade out on their own (e.g. health / wrath,
+  potions, gear icon, gilt / XP counters when idle). Add an option per part (or one switch) to keep them always
+  visible instead of auto-hiding; check the game's own options first. (2026-11-30)
+  Built (work/hud-always): `[HUD] AlwaysShowHealth` / `AlwaysShowPotions` / `AlwaysShowGilt`; the game has no such
+  option. Fading parts: health / wrath / XP bars (4.5 s timer), potion slots (follow the bars), gilt counter (5 s).
+  The gear icon and minimap don't fade on their own. Needs the in-game probe `DS2Fix_hudalwaystest`.
 - [ ] Borderless ignores the game's Video Resolution option (test run 6, 2026-11-30): with [Borderless] Enabled=1 and
   the option set to 1920x1200, the window and D3D9 device were still 2560x1440, although DS2Fix.ini says other
   resolutions are scaled to fit. Check the borderless code path and either honour the game's resolution (render size
@@ -149,6 +268,13 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   name for dungeon groups, legend rows bottom left. [Collectibles] Pages/Relics/Stonebites/Gnomes/Chests/Coins,
   Collected = Dim|Hide|Show. In-game check: DS2Fix_collecttest flag file (see src/collecttest.h). Unverified in
   game: icon textures loading, floor guesses, panel / legend placement.
+  Look pass (user, 2026-11-30, work/collect-icons): round badges like the game's markers (gold quest circle tinted
+  per type as rim, dark disc, item art from the 256 px pickup icons in ui_icons_tips where they exist), size = quest
+  marker x (1/zoom)^0.3 clamped 0.8..1.4, same badges in legend and panel; only the shown floor and revealed rooms
+  are drawn (room per item from the chest's MapTileComponent or the nearest room sample; 95 items have their nearest
+  sample farther than 1500 units, so their room is a guess). Unverified in game: ui_icons_tips textures loading in
+  the map's MapTileIcon and via img://, the region tile array (DSMapManager +0x110, +0x20/+0x28; MapTile +0xA0 Room,
+  +0xF4 Revealed), the probe's zoom shots.
 - [ ] HUD layout presets (user, 2026-11-29): a Preset row for the HUD layout like the graphics presets: Original
   (game layout) plus a few ready layouts (e.g. Compact: smaller and closer to the edges; Centered for ultrawide;
   Large for TV / readability), and Custom as soon as the player moves or scales a part. Presets set
@@ -163,6 +289,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   Moving or resizing a part shows Custom. Probe: flag file DS2Fix_hudtest ("delay=<s> hold=<s>"), cycles the four
   presets with setting overrides (ini untouched) and logs every part's rect, inside-the-screen and expected-place
   checks, "HudTest: RESULT ...". To test: one session in gameplay with the HUD up, then look at each preset in F2.
+- [x] HUD corner layouts (user, 2026-12-01): built as "HUD corner presets" above (work/hud-final); the open
+  questions (minimap, Top left, potions over the bars) were decided there. (2026-12-01)
 - [ ] Bug: aiming Redemption from the horse, the pistol sometimes doesn't shoot (user, 2026-11-28). Check whether
   it is ours (aim camera hook / AimStrength, mouse button handling in input.cpp, gear switching, key combos) or vanilla;
   try with the aim camera change off and with a controller. (2026-11-28)
@@ -191,12 +319,27 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   "Camera: moving platform ride: Death stands on a ... moving up/down" then "... ride ended ..." and
   "LiftTest: RESULT PASS" (camera-to-Death height within 6 units).
 - [ ] Controller test (gear buttons, menu scrolling, XInput, Steam Input in background); afterwards remove the
-  controller gear-button settings. (2026-11-28)
-- [ ] Turned-in awareness for Lost Relics (Ostegoth) and Stonebites (Blackroot) collect buttons. Nice to have.
+  controller gear-button settings. (2026-11-28) Include the empty-slot cache (2026-12-01, the friend's stutter
+  with no / disconnected controller): start without a pad, plug one in and unplug it mid-session; expect
+  "Input: controller slots at start: ..." and "Input: controller slot 0 connected / disconnected" in DS2Fix.log,
+  the pad working within 2 s of plugging in, and no hitch after unplugging.
+- [x] Turned-in awareness for Lost Relics (Ostegoth) and Stonebites (Blackroot) collect buttons. Nice to have.
+  Map legend / dungeon panel show "(N of M turned in)" from the quest; turned-in pieces stay found (save values).
 - [ ] No "untested" rows in docs/features.md; clean run from the release zip, ideally on the friend's PC.
 - [ ] Release notes from CHANGELOG.md Unreleased. (2026-11-30)
 
 ## After 1.0
+- [ ] Accessibility (user, 2026-12-01: wants all of these, later; analysis in docs/accessibility.md; no damage
+  sliders — the game's difficulty covers that). In the analysis's order:
+  1. Subtitles: size and background box (speaker names if a source is found).
+  2. Item rarity as a word + "level too high" marker in the item panel (no colour-only cues).
+  3. Small bundle: no screen blur when camera shake is 0 %, a centre dot against motion sickness, mono audio.
+  4. Aim as a toggle (careful with guns and on the horse); other hold-vs-toggle actions (sprint, block, Reaper, lock-on).
+  5. Hold instead of mashing (grabs: Moss Warden, mud golem, lurchers; Dead Lord finisher; Mad Smith, Belial fights).
+  6. On-screen captions for important sounds (DS2Fix sees every sound event by name).
+  7. Flash reduction (brightness limiter before the HUD).
+  8. Later / maybe: colour-blind filter and colour cues, larger menu text / high contrast, controller remapping,
+     menu narration, aim assist, one-handed play helpers.
 - [ ] Enemy level scaling: earlier areas scale to the player's level; design open (loot, bosses, XP, setting).
   (2026-11-27)
   Built on work/level-scaling: [LevelScaling] Enabled (off) / Mode Match|Below / LevelsBelow / Bosses (off), General >
@@ -220,8 +363,19 @@ finish items here, never in scattered notes. Dates are when the user asked for i
     DS2Fix's hooks by design, option design there; the D3D11 renderer needs a missing Darksiders2.wsl; RTX Remix not
     compatible as shipped). Next: contact shadows (sun direction in view space), then a `[Graphics] Renderer` DXVK
     option after one measured DXVK run.
+  - Built on work/dxvk (2026-12-01): `[Graphics] Renderer = DirectX9 | Vulkan` with DXVK 3.2 in `DS2Fix\dxvk\`
+    (CMake fetch, CI zip), fallback to DirectX 9. Needs an in-game run: `DS2Fix_dxvktest` with `renderer=Vulkan`,
+    then overlay, gfxtest, borderless scaling (COPY + Present dest rect), FPS cap / loading 60 FPS hold on DXVK.
 
 ## Low priority
+- [ ] Possessed weapon level reset (forum report, vanilla): after a possessed weapon is maxed, dropping it and picking
+  it up lets it level up again (4+ extra times reported). User: fix it. (2026-12-01)
+  Built on work/possessed-level (2026-12-01): EquippableItem::onPickup (0x14066E54C) set the component's level back
+  to the item level and the cap to item level + 5; an inline hook keeps the gained levels (always on, logged
+  "Possessed: ... picked up"). Saves unchanged; ability carry-over untouched; weapons already over-levelled keep
+  their stats (their counter can't be told apart from a fresh one). Needs the in-game check: flag file
+  DS2Fix_possessedtest (possessed weapon in the inventory; simulates the pickup, see src/possessedtest.h), plus one
+  real drop and pickup of a maxed possessed weapon (log line, then the sacrifice panel refuses levels).
 - [ ] Stuck enemies block arena fights (vanilla): a construct got stuck outside the arena wall over the lava
   (Forge Lands), so the gate never opened. Fix: always-on, the mod brings back (teleports onto the walkable area near the arena) an enemy that has
   been out of reach for a while during a locked fight; never kills it (user, 2026-11-29) (no "kill enemies near you" cheat: user doesn't want it, 2026-11-29). Cheats were off; not caused by DS2Fix. (2026-11-28)
@@ -232,11 +386,26 @@ finish items here, never in scattered notes. Dates are when the user asked for i
 
 ## Known bugs (web sweep)
 Open bugs from the web sweep of 2026-11-30; details, sources and cause hypotheses in docs/known-bugs.md (row numbers).
-- [ ] Can't move after opening two menus at once (#18): find the hidden front window, pop it. Needs a repro.
-- [ ] Guardian scene never ends after the weapon popup (#19).
+- [ ] Can't move after opening two menus at once (#18): find the hidden front window, pop it. Needs a repro (which two
+  menus) and its DS2Fix.log (`GameState: menu window:` lines name the stuck window).
+- [ ] Guardian scene never ends after the weapon popup (#19): needs the scene name (DS2Fix.log `CutsceneSkip: scene
+  ... started`) from an affected player or a save before it.
 - [ ] Ultrawide minimap icons outside the minimap (#20); minimap door icons stay locked (#21).
-- [ ] Key bindings lost unless the game is left through its menu (#23): save options after a binding change.
+- [x] Key bindings lost unless the game is left through its menu (#23): saved after every remap / reset (work/known-bugs2).
 - [ ] Space jump from beams on a French layout (#29).
+- [x] Earth angel barrier stays up (user 2026-12-01, also vanilla): z3_Earth_Rm03/Rm05_AngelBarrier_Cine; the scene's
+  finish cancelled Uriel's walk. Fixed in cutsceneskip.cpp (walk completed before the finish); test in game.
+- [ ] Key bindings lost unless the game is left through its menu (#23): save options after a binding change.
+- [ ] Space jump from beams on a French layout (#29): checked statically, no layout-specific key path (see the row);
+  needs the reporter's key bindings.
+- [ ] Earth angel barrier stays up, last-resort rescue (user 2026-12-01, also vanilla): built on work/barrier-rescue
+  (src/fixes/barrier.cpp, always on): Z3_Earth_03_Barrier2 / Z3_Earth_05_Barrier1 still up 10 s of gameplay after
+  their flag (Z3_Earth_Barrier2_Down / Barrier03_Down) is True or their scene finished, Death within 3,000 units ->
+  the barrier's script function deactivate through 0x140105480, the call InvokeMethodModule makes (checked
+  statically; executeEvent makes it too, plus listeners). Up/down is tracked by a mid hook on that call (the
+  script's activate / deactivate since the load), not read from the script state. Test in game: the probe flag
+  DS2Fix_barriertest acts without the flag after 3 s near a barrier that is up (Earth before Uriel opens it) and
+  logs "BarrierTest: RESULT"; check the barrier is gone (no collision, End animation) and reload restores it.
 - [ ] Frame-rate dependent climbing: vine walls (#32), climbing above ~140 FPS (#33), Ivory Citadel statue (#34).
   Workaround `[FrameLimiter] MaxFps`. Static pass 2026-11-30 found no culprit (PlayerClimb update 0x140609F84: only a
   0.5-unit per-frame snap threshold with a dt-scaled 150 u/s follow). Next: run the probe DS2Fix_climbtest on a save
@@ -244,6 +413,12 @@ Open bugs from the web sweep of 2026-11-30; details, sources and cause hypothese
   Forward / Back per frame cap and logs climb speed, the climb update's dt and the snaps per cap, "ClimbTest: RESULT
   PASS" if the speed is the same at every cap, FAIL with the speeds if not. Then fix the system the numbers point at
   (dt clamp / accumulation for that state only, no forced cap).
+- [ ] Ivory Citadel statue stops at the grate (#34), possibly frame-rate dependent: identify the statue's mover
+  (grab-push states? path mover?) and look for a per-frame threshold like the climb one. Climbing (#32, #33): see
+  In progress.
+  (dt clamp / accumulation for that state only, no forced cap). Second sweep (2026-12-01): players get Death climbing
+  by holding Caps Lock (keyboard) or RB / LB (pad) with the move input, or by limiting the game to CPU cores 0-1;
+  Caps Lock on at launch makes him hang. Run the probe once more with Caps Lock held to compare.
 - [ ] Karn: stuck in chains in the Foundry (#37), soul stone not picked up in Heart of the Mountain (#38), won't
   talk about the carved stone (#39). Foundry construct wedged in a corner (#40).
 - [ ] Balls stuck where the player can reach them: Shadow Helm bridge (#42), Abyssal Forge (#43). (Fallen
@@ -252,14 +427,33 @@ Open bugs from the web sweep of 2026-11-30; details, sources and cause hypothese
   wait for is spawned by SpawnMonsterEventModules, so the arena fix covers stuck ones (its DS2Fix_arenatest check also
   covers this). Open edge cases needing a repro save: wave 2's trigger enabled while Death stands in it; in DLC3_Rm05a
   the opening legion staying on its ledge if its scripted leap fails (outside the arena fix's reach).
-- [ ] Phasewalker unusable at the first portal after Lilith (#48).
+- [ ] Phasewalker unusable at the first portal after Lilith (#48): script decoded (Voidwalker removed, Phasewalker
+  added in the scene); needs a save before Lilith's scene to see which equip state is stale (see the row).
 - [ ] Crashes without a dump: Frostwyrm stagger and other Argul's Tomb crashes (#3, #4). A DS2Fix_crash.dmp from
   there would show the place.
 - [ ] GnoMAD letter empty (#53): add the scythe to the gift when the objective is complete and none is owned. Needs
   the GiftComponent layout and a broken save.
+- [x] BFA doesn't unlock (#54): checked against Steam's list at stats load, after each unlock and once a minute (work/known-bugs2).
+- [ ] GnoMAD letter empty (#53): fixed on work/known-bugs3 (`src/fixes/gnomad.cpp`): gives the scythe when all four
+  statues are found, the mailbox objective is open and no scythe is held or waiting in a gift. Needs the in-game check
+  `DS2Fix_gnomadtest` (any save reads the gift layout; a save with the empty letter is the real test).
 - [ ] BFA doesn't unlock (#54): re-run the achievement check after load.
 - [ ] Speakers switched to 7.1 / crackling (#63); green screen in cutscenes at some audio formats (#64, BinkOpen
   retry without sound).
+- [x] Low FPS on many-core CPUs (#72): job workers capped at 7 (work/known-bugs2; check on a 16+ thread CPU).
+- [ ] Broken light shafts (#75), blurry inventory model (#76), Tri-Stone
+- [ ] Check in game (#63): `Audio: playback device` line, stereo chosen with headphones behind a 7.1 setting.
+- [ ] Check in game (#64): a cutscene at 384 kHz / 32-bit output (if the device offers it) plays, `IntroVideos: ...
+  stuck` line; at 48 kHz no such line.
+- [ ] Check in game (#75): turn the camera from the sun to away from it with god rays in view (Crowfather scene if
+  possible); shafts fade instead of swinging, `PostFX: god rays faded` once.
+- [ ] Blurry inventory model (#76): capture the doll view's render target / viewport in game (known-bugs.md has the
+  static findings), then scale that target with the resolution.
+- [ ] Low FPS on many-core CPUs (#72, affinity), Tri-Stone moss flicker (#77).
+- [ ] Second sweep 2026-12-01 (#83-#95), all single reports needing a save or dump: Abyssal Gauntlets reward lost
+  with a full inventory (#83), Interdiction missing from the wheel (#85), "Other Campaigns" crash (#86), Redemption
+  dead on the horse with a middle-mouse binding (#87), wrath potions vs Black Death scythes (#88), Judicator's Tomb
+  lantern (#89), Ivory Citadel portal device missing (#90), Russian VO clipped (#91), Steam Controller trackpads (#95).
 - [ ] Low FPS on many-core CPUs (#72, affinity), broken light shafts (#75), blurry inventory model (#76), Tri-Stone
   moss flicker (#77).
 
