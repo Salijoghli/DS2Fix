@@ -24,9 +24,12 @@ struct Seen {
     int stuckRule = 0;      // 0 none (Drenchfort), 1 trap zone (Shadow Helm bridge), 2 Death trying at it
     float trap[3] = {};     // stuckRule 1: a resting place inside the trap
     bool lastStuck = false; // the last put-back was for "stuck" (not "out of its area")
+    bool onPlate = false;   // resting on one of its puzzle's pressure plates (solved: the fix leaves it there)
 };
 // The covered ball that updated most recently (within the last second); false if none.
 bool TestCurrent(Seen* out);
+// Every covered ball that updated within the last second (at most `max`); how many.
+int TestAll(Seen* out, int max);
 // The same for one ball (updated within the last second); false if not.
 bool TestBall(void* ball, Seen* out);
 // Moves `ball` with the game's setPosition (the probe drops it below the level / into the trap).

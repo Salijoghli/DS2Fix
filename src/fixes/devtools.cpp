@@ -1378,6 +1378,7 @@ void Install(const std::wstring& gameDir) {
 
 bool Ready() { return g_ready; }
 unsigned FailCount() { return g_failCount.load(); }
+bool ProbeRunning() { return g_probe && !g_probeReported; }
 
 bool Queue(const std::string& command) {
     std::lock_guard lk(g_m);

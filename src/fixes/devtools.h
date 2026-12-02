@@ -71,6 +71,8 @@ bool Queue(const std::string& command);
 // thread.
 bool Ready();
 unsigned FailCount();
+// The DS2Fix_devtest commands given at launch have not all run yet (false without that file). Game thread.
+bool ProbeRunning();
 // The last log lines of the toolkit (newest last) and what runs now ("" = idle). Any thread.
 std::vector<std::string> Recent();
 std::string Busy();

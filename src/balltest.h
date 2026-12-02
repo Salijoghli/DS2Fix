@@ -12,7 +12,11 @@
 // there, docs/test-recipes.md): it waits for a DLC ball with a stuck rule, shortens the stuck wait to 8 s and moves the
 // ball into its trap (the Shadow Helm bridge ball onto the bridge) or 200 units from Death (the others: Death must
 // stand still next to it), then expects a put-back for "stuck" within 40 s and the ball back on its spot 2 s later.
-// Flag file content (optional): "delay=<seconds> wait=<seconds> stuck=1". Zero cost without the flag file.
+// A ball is taken only after the DS2Fix_devtest commands have run (a goto has arrived) and the toolkit was idle for 2 s,
+// never one resting on its puzzle's pressure plate (solved), and with "ball=<part of its name>" only that one (e.g.
+// ball=DLC2_SD_Rm05 for the Shadow Helm bridge ball); balls passed over are logged. A move that doesn't hold (the ball
+// reads back at its old spot 1 s later) ends in SKIP, not FAIL.
+// Flag file content (optional): "delay=<seconds> wait=<seconds> stuck=1 ball=<name>". Zero cost without the flag file.
 #include <string>
 
 namespace balltest {

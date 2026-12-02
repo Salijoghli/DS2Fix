@@ -362,11 +362,19 @@ bool Fill(int i, Seen* out) {
         out->trap[0] = b.zone.center.x + 250.f, out->trap[1] = b.zone.center.y, out->trap[2] = 200.f;
     }
     out->lastStuck = s.last == Action::Stuck;
+    out->onPlate = balllogic::Watch::OnGoal(b, balllogic::Vec3{s.pos[0], s.pos[1], s.pos[2]});
     return true;
 }
 }  // namespace
 
 bool TestCurrent(Seen* out) { return g_last >= 0 && Fill(g_last, out); }
+
+int TestAll(Seen* out, int max) {
+    int n = 0;
+    for (int i = 0; i < kNumBalls && n < max; ++i)
+        if (Fill(i, &out[n])) ++n;
+    return n;
+}
 
 bool TestBall(void* ball, Seen* out) {
     for (int i = 0; i < kNumBalls; ++i)

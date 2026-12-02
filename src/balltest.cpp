@@ -9,10 +9,12 @@
 #include <cstring>
 #include <string>
 
+#include "fixes/devtools.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/rolleyball.h"
 #include "log.h"
+#include "probelogic.h"
 #include "timing.h"
 
 namespace balltest {
@@ -26,6 +28,11 @@ bool g_stuck = false;  // stuck=1: the stuck rule (Abyssal Forge balls) instead 
 double g_played = 0, g_last = 0, g_t = 0;
 void* g_ball = nullptr;
 int g_resets0 = 0;
+std::string g_want;          // ball=<part of its name>: only that ball
+double g_quiet = 0;          // gameplay seconds with the dev toolkit idle (its DS2Fix_devtest travel done)
+std::string g_skipped;       // balls passed over (logged once each)
+float g_before[3] = {}, g_drop[3] = {};
+bool g_moveChecked = false;
 
 void Finish(const char* verdict, const std::string& why) {
     rb::SetTestDelay(-1);
@@ -34,9 +41,33 @@ void Finish(const char* verdict, const std::string& why) {
     g_step = Step::Done;
 }
 
-float DistTo(const rb::Seen& s) {
-    float dx = s.pos[0] - s.home[0], dy = s.pos[1] - s.home[1], dz = s.pos[2] - s.home[2];
+float Dist(const float a[3], const float b[3]) {
+    float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
     return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+float DistTo(const rb::Seen& s) { return Dist(s.pos, s.home); }
+
+// Wait: a ball only once the dev toolkit is idle for 2 s (a DS2Fix_devtest goto has arrived: the save's own room may
+// have a ball that updates at once, run35 took DLC2_Rm06's before the travel to R05), and only one it may use: the
+// one asked for (ball=), not resting on its puzzle's plate (solved), with a stuck rule when stuck=1.
+bool PickBall(rb::Seen& out) {
+    rb::Seen all[16];
+    int n = rb::TestAll(all, 16);
+    for (int i = 0; i < n; ++i) {
+        const rb::Seen& b = all[i];
+        if (probelogic::BallUsable(b.name, g_want, b.onPlate, g_stuck, b.stuckRule)) {
+            out = b;
+            return true;
+        }
+        if (g_skipped.find(b.name) == std::string::npos) {
+            g_skipped += std::string(b.name) + ";";
+            logger::Info("BallTest: passing over {} at ({:.0f}, {:.0f}, {:.0f}): {}", b.name, b.pos[0], b.pos[1], b.pos[2],
+                         !probelogic::HasName(b.name, g_want) ? "not the ball asked for (ball=" + g_want + ")"
+                         : b.onPlate                          ? std::string("on its puzzle's plate (solved)")
+                                                              : std::string("no stuck rule"));
+        }
+    }
+    return false;
 }
 
 void OnTick() {
@@ -48,18 +79,23 @@ void OnTick() {
     g_played += dt;
     g_t += dt;
     rb::Seen s;
-    bool have = g_ball ? rb::TestBall(g_ball, &s) : rb::TestCurrent(&s);
+    bool have = g_ball ? rb::TestBall(g_ball, &s) : false;
     switch (g_step) {
         case Step::Wait:
-            if (have && (!g_stuck || s.stuckRule != 0)) {
+            if (fixes::devtools::ProbeRunning() || !fixes::devtools::Busy().empty() || fixes::devtools::Pending())
+                g_quiet = 0;
+            else
+                g_quiet += dt;
+            if (g_quiet >= 2.0 && PickBall(s)) {
                 g_ball = s.ball;
                 g_step = Step::Delay;
                 g_t = 0;
                 logger::Info("BallTest: {} is updating at ({:.0f}, {:.0f}, {:.0f}), {:.0f} from its placed position",
                              s.name, s.pos[0], s.pos[1], s.pos[2], DistTo(s));
             } else if (g_played >= g_wait) {
-                Finish("SKIP", g_stuck ? "no Abyssal Forge ball came up within the wait"
-                                       : "no covered push ball came up within the wait");
+                Finish("SKIP", std::string(g_stuck ? "no Abyssal Forge ball came up within the wait"
+                                                   : "no covered push ball came up within the wait") +
+                                   (g_skipped.empty() ? "" : " (passed over: " + g_skipped + ")"));
             }
             return;
         case Step::Delay: {
@@ -82,6 +118,9 @@ void OnTick() {
             } else {
                 rb::SetTestDelay(2.0);
             }
+            std::memcpy(g_before, s.pos, sizeof g_before);
+            std::memcpy(g_drop, drop, sizeof g_drop);
+            g_moveChecked = false;
             bool ok = rb::TestMove(g_ball, drop);
             logger::Info("BallTest: moved {} {} to ({:.0f}, {:.0f}, {:.0f}): {}", s.name, how, drop[0], drop[1], drop[2],
                          ok ? "ok" : "setPosition FAILED");
@@ -91,6 +130,14 @@ void OnTick() {
             return;
         }
         case Step::Dropped:
+            // The move must hold: run35's rolleyball_02 read back at its old spot right after "ok" (held by its
+            // puzzle), which says nothing about the fix.
+            if (!g_moveChecked && g_t >= 1.0 && have && s.resets == g_resets0) {
+                g_moveChecked = true;
+                if (Dist(s.pos, g_before) < 50.f && Dist(g_before, g_drop) > 150.f)
+                    return Finish("SKIP", std::string(s.name) + ": the move did not hold (back at its spot 1 s later; "
+                                                                "held by its puzzle?): no check of the fix");
+            }
             if (have && s.ball == g_ball && s.resets > g_resets0) {
                 if (g_stuck && !s.lastStuck) return Finish("FAIL", "put back, but as out of its area, not as stuck");
                 g_step = Step::Settle;
@@ -139,8 +186,11 @@ void Install(const std::wstring& gameDir) {
         if (n >= 30 && n <= 7200) g_wait = n;
     }
     if (const char* s = std::strstr(buf, "stuck=")) g_stuck = std::atoi(s + 6) != 0;
+    if (const char* s = std::strstr(buf, "ball=")) g_want.assign(s + 5, std::strcspn(s + 5, " ;\r\n"));
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("BallTest: probe on ({}; waits up to {:.0f} s for a covered ball, then {:.0f} s)",
-                 g_stuck ? "stuck rule, Abyssal Forge balls" : "fall-out rule", g_wait, g_delay);
+    logger::Info("BallTest: probe on ({}; ball {}; after the dev toolkit's travel, waits up to {:.0f} s for a covered "
+                 "ball not on its plate, then {:.0f} s)",
+                 g_stuck ? "stuck rule, Abyssal Forge balls" : "fall-out rule", g_want.empty() ? "any" : g_want, g_wait,
+                 g_delay);
 }
 }  // namespace balltest
