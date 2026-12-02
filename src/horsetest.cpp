@@ -9,12 +9,15 @@
 #include "horsetest.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
+#include <string>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 #include "fixes/camera.h"
+#include "fixes/devtools.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/gearscroll.h"
@@ -31,7 +34,7 @@ namespace {
 namespace gs = fixes::gearscroll;
 
 // GameplayCommandId values (table at 0x1402685F8).
-constexpr int kCmdGearUp = 0x15, kCmdAimMode = 0x17, kCmdMount = 0x1D, kCmdFire = 0x20;
+constexpr int kCmdJump = 0x04, kCmdGearUp = 0x15, kCmdAimMode = 0x17, kCmdMount = 0x1D, kCmdFire = 0x20;
 constexpr double kClickHold = 0.08, kClickGap = 0.7, kWheelWait = 0.6;
 
 using GetPlayer_t = void*(__fastcall*)(void*);
@@ -101,7 +104,7 @@ const char* SlotName(int slot) {
 // ---- the check (game thread, start of each frame)
 enum class Step {
     WaitGameplay, Mount, WaitMounted, Settle, Wheel, WaitAmmo, Fire, ShortFire, AimOn, AimSettle, AimFire, AimOff,
-    Dismount, WaitDismount, Done
+    AimCheck, Dismount, WaitDismount, JumpCheck, Done
 };
 Step g_step = Step::WaitGameplay;
 double g_t = 0;  // time the current step (or its current action) started
@@ -125,6 +128,15 @@ int g_aimShots[2] = {-1, -1};
 unsigned g_aimSteps0 = 0;
 bool g_horseAimWas = true;
 bool g_aimSeen = false;
+// Getting off: the aim key's tap is checked (aim camera steps stop), the mount key is held 0.2 s, then the riding
+// flag must stay off for 1.5 s and a jump must lift Death. The mount key is pressed only while the flag says riding
+// (on foot it calls Despair); up to 3 tries. The result says what held; still riding = FAIL. Run35's "dismounted"
+// came from the flag alone.
+int g_aimOffTries = 0, g_dismountTries = 0;
+unsigned g_aimSteps1 = 0;
+double g_offSince = -1;
+float g_jumpZ0 = 0, g_jumpZMax = 0;
+bool g_jumpOk = false, g_jumpTried = false;
 
 void* Player() {
     __try {
@@ -328,29 +340,108 @@ void OnTick() {
                 SendVk(g_aimKey, false);
                 g_down = true;
                 g_t = now;
-            } else if (now - g_t >= 0.1) {
+            } else if (now - g_t >= 0.15) {
                 SendVk(g_aimKey, true);
-                Go(Step::Dismount, now);
+                ++g_aimOffTries;
+                Go(Step::AimCheck, now);
             }
             return;
-        case Step::Dismount:
+        case Step::AimCheck:  // aim mode over: the aim camera's blend steps stop counting (sampled 1.0 .. 1.5 s after)
             if (now - g_t < 1.0) return;
-            if (!riding) {
-                Go(Step::WaitDismount, now);
+            if (g_i == 0) {
+                g_aimSteps1 = fixes::camera::Aim().steps;
+                g_i = 1;
                 return;
             }
+            if (now - g_t < 1.5) return;
+            if (fixes::camera::Aim().steps != g_aimSteps1) {
+                logger::Info("HorseTest: still aiming after the aim key's tap ({}): tapping it again", g_aimOffTries);
+                if (g_aimOffTries < 3) {
+                    Go(Step::AimOff, now);
+                    return;
+                }
+            }
+            Go(Step::Dismount, now);
+            return;
+        case Step::Dismount:
+            if (!g_down && now - g_t < 1.0) return;
             if (!g_down) {
+                if (!riding) {  // never press the mount key on foot: it would call Despair and put Death on him
+                    Go(Step::WaitDismount, now);
+                    return;
+                }
                 SendVk(g_mountKey, false);
                 g_down = true;
                 g_t = now;
-            } else if (now - g_t >= 0.1) {
+            } else if (now - g_t >= 0.2) {
                 SendVk(g_mountKey, true);
+                ++g_dismountTries;
+                logger::Info("HorseTest: dismount: mount key {:#x} pressed (try {})", g_mountKey, g_dismountTries);
+                g_offSince = -1;
                 Go(Step::WaitDismount, now);
             }
             return;
-        case Step::WaitDismount: {
-            if (riding && now - g_t < 6.0) return;
-            char why[512];
+        case Step::WaitDismount:  // the flag off for 1.5 s in a row
+            if (riding) {
+                g_offSince = -1;
+                if (now - g_t < 6.0) return;
+                if (g_dismountTries < 3) {
+                    Go(Step::Dismount, now);
+                    return;
+                }
+                Go(Step::JumpCheck, now);
+                g_i = 99;  // no jump: report
+                return;
+            }
+            if (g_offSince < 0) g_offSince = now;
+            if (now - g_offSince < 1.5) return;
+            Go(Step::JumpCheck, now);
+            return;
+        case Step::JumpCheck: {  // on foot, a jump lifts Death (Where's position, every HUD update)
+            std::string world;
+            float pos[3] = {};
+            bool where = fixes::devtools::Where(world, pos);
+            int jumpKey = fixes::keybinds::BoundKey(kCmdJump);
+            if (g_i == 0) {
+                if (!jumpKey || !where || IsMouseVk(jumpKey)) {
+                    g_i = 99;
+                    return;
+                }
+                g_jumpZ0 = g_jumpZMax = pos[2];
+                g_jumpTried = true;
+                SendVk(jumpKey, false);
+                g_i = 1;
+                g_t = now;
+                return;
+            }
+            if (g_i == 1) {
+                if (where) g_jumpZMax = (std::max)(g_jumpZMax, pos[2]);
+                if (now - g_t >= 0.15) {
+                    SendVk(jumpKey, true);
+                    g_i = 2;
+                }
+                return;
+            }
+            if (g_i == 2) {
+                if (where) g_jumpZMax = (std::max)(g_jumpZMax, pos[2]);
+                if (riding) {  // the press put him back on: off again
+                    logger::Info("HorseTest: riding again after the jump key");
+                    if (g_dismountTries < 3) {
+                        Go(Step::Dismount, now);
+                        return;
+                    }
+                    g_i = 99;
+                    return;
+                }
+                if (now - g_t < 1.2) return;
+                g_jumpOk = g_jumpZMax - g_jumpZ0 > 30.f;
+                logger::Info("HorseTest: jump after getting off: Death rose {:.0f} ({})", g_jumpZMax - g_jumpZ0,
+                             g_jumpOk ? "on foot" : "no jump: still held by the horse?");
+                g_i = 99;
+                return;
+            }
+            if (now - g_t < 1.5) return;  // landed
+            char why[640];
             char aim[192] = "";
             if (g_aimRounds)
                 std::snprintf(aim, sizeof aim,
@@ -360,9 +451,13 @@ void OnTick() {
             std::snprintf(why, sizeof why,
                           "wheel checks %d/4 ok, normal clicks %d/%d shots, one-frame clicks %d/%d shots%s%s, ammo calls %d",
                           4 - g_wheelFails, g_normalShots, g_shots, g_shortShots, g_shots, aim,
-                          riding ? ", still riding" : ", dismounted", g_ammoCalls);
+                          riding ? ", STILL RIDING (get off by hand: the mount key)"
+                          : !g_jumpTried ? ", off the horse (riding flag off; jump not checked)"
+                          : g_jumpOk     ? ", off the horse (riding flag off, a jump works)"
+                                         : ", riding flag off but a jump did nothing (still held by the horse?)",
+                          g_ammoCalls);
             bool aimOk = !g_aimRounds || g_aimShots[0] == g_shots;
-            Finish(g_wheelFails == 0 && g_normalShots == g_shots && aimOk ? "PASS" : "FAIL", why);
+            Finish(g_wheelFails == 0 && g_normalShots == g_shots && aimOk && !riding ? "PASS" : "FAIL", why);
             return;
         }
         case Step::Done:
