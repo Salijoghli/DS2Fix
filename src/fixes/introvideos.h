@@ -8,7 +8,4 @@ void InstallEarly(const std::wstring& gameDir);
 void InstallHooks();
 // Re-read settings (menu).
 void Reload();
-// F2 Testing: [Debug] IntroBlackout (black while the logos are skipped), written to DS2Fix.ini; used at the next start.
-bool BlackoutEnabled();
-void SetBlackout(bool on);
 }  // namespace fixes::introvideos
