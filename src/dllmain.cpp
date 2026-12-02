@@ -22,6 +22,7 @@
 #include "cheattest.h"
 #include "earthguntest.h"
 #include "griptest.h"
+#include "splitaimtest.h"
 #include "gfxtest.h"
 #include "horsetest.h"
 #include "hudalwaystest.h"
@@ -186,6 +187,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     cheattest::Install(g_dir);  // cheats test; nothing without the flag file
     earthguntest::Install(g_dir);  // pickup gun (Earth) probe; nothing without the flag file
     griptest::Install(g_dir);  // Deathgrip target / prompt probe; nothing without the flag file
+    splitaimtest::Install(g_dir);  // Soul Splitter + aim probe; nothing without the flag file
     arenatest::Install(g_dir);  // arena stuck-enemy test; nothing without the flag file
     climbtest::Install(g_dir);  // climbing frame-rate measurement; nothing (no hook) without the flag file
     leveldefertest::Install(g_dir);  // level-up hold check; nothing without the flag file

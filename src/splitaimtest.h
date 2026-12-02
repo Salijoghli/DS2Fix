@@ -1,0 +1,17 @@
+#pragma once
+// Soul Splitter + aim probe (the v0.6.0 "aim stuck" report). Inactive unless the flag file DS2Fix_splitaimtest is in the
+// game folder at launch: then it deletes the flag file and, once Death has been in gameplay for 2 s (plus
+// "delay=<s>"), logs "SplitAimTest:" lines. Driven by hand (keyboard): select a real gear (Deathgrip), aim (aim key),
+// select Soul Splitter with the wheel / split with middle click, switch to the other body and back, use the gear key /
+// middle click, then press the aim key while the aim camera is up. It logs: the controlled body changes (split bodies
+// are separate gear owners), aim camera up / down (and on which body), Soul Splitter selection, and every aim key press
+// DS2Fix held back or passed with Soul Splitter selected. Each passed press is a check: the aim camera must be gone
+// within 1 s ("aim left" ok / FAILED). The aim camera up with Soul Splitter selected for 20 s without a press is logged
+// as a possible stuck aim. "timeout=<s>" (default 900); ends early after 3 checks. Ends with
+// "SplitAimTest: RESULT PASS|FAIL|SKIP <summary>" (SKIP: no press while aiming with Soul Splitter selected).
+#include <string>
+
+namespace splitaimtest {
+// After fixes::gun and gearscroll. Zero cost without the flag file.
+void Install(const std::wstring& gameDir);
+}  // namespace splitaimtest

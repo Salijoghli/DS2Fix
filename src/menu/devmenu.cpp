@@ -19,6 +19,7 @@
 #include "fixes/cutsceneskip.h"
 #include "fixes/devtools.h"
 #include "fixes/gearscroll.h"
+#include "fixes/gun.h"
 #include "fixes/enemyinfo.h"
 #include "fixes/hud.h"
 #include "fixes/postfx.h"
@@ -225,6 +226,10 @@ void Player() {
 // Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
 // goes once the change is confirmed.
 void Testing() {
+    bool aimLeave = fixes::gun::AimLeave();
+    if (ImGui::Checkbox("Splitter: aim can always be left", &aimLeave)) fixes::gun::SetAimLeave(aimLeave);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: with Soul Splitter selected, aim/gear keys still end an aim that is up; off: blocked");
     bool catchUp = fixes::camera::LandingCatchUp();
     if (ImGui::Checkbox("Landing: wait for the game's camera", &catchUp)) fixes::camera::SetLandingCatchUp(catchUp);
     ImGui::SameLine();

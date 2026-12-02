@@ -87,6 +87,7 @@
 
 #include "config.h"
 #include "gearlist.h"
+#include "splitteraimlogic.h"
 #include "fixes/audio.h"
 #include "fixes/camera.h"
 #include "fixes/enemyinfo.h"
@@ -513,6 +514,23 @@ void FollowOwner(void* owner) {
 // reach, a state that allows gear), it answers the state's own "no gear" transition, as the handler does without a
 // usable gear, so the real gear underneath is neither used nor aimed (holding the gear key aims Redemption,
 // Deathgrip, Voidwalker). With "No aim with Soul Splitter" off, or a Deathgrip target in reach, the game's handler.
+// Soul Splitter selected: the gear key / middle click are taken from the game, except while the aim camera is up
+// (then they fire / end the aim of the aimed gear; splitteraimlogic.h). Any thread.
+bool TakeForSplitter() {
+    splitteraim::Input in;
+    in.splitterSelected = true;
+    in.aiming = fixes::gun::AimingNow();
+    in.leaveAllowed = fixes::gun::AimLeave();
+    if (splitteraim::TakeGearKey(in)) return true;
+    static double lastLog = -10;
+    double now = timing::Seconds();
+    if (now - lastLog > 5) {
+        lastLog = now;
+        logger::Write("GearScroll: aim is up with Soul Splitter selected: gear key and middle click go to the game");
+    }
+    return false;
+}
+
 // The state's player and its "no gear" transition; false if unreadable.
 bool ReadGearState(void* state, void** player, int* none) {
     __try {
@@ -528,7 +546,7 @@ bool ReadGearState(void* state, void** player, int* none) {
 int __fastcall GearButtonDetour(void* state) {
     void* player = nullptr;
     int none = 0;
-    if (g_virtual && g_gearDefaultOff && !g_mounted && g_pass == kTake &&
+    if (g_virtual && g_gearDefaultOff && !g_mounted && g_pass == kTake && TakeForSplitter() &&
         ReadGearState(state, &player, &none) && player && player == g_virtualOwner) {
         static void* loggedFor = nullptr;  // once per Soul Splitter selection (the handler runs every frame)
         if (loggedFor != g_virtual.load()) {
@@ -716,7 +734,7 @@ void OnMouse(RAWMOUSE& m) {
     static bool hidden = false;  // the current middle press was taken for Soul Splitter
     USHORT f = m.usButtonFlags;
     if (f & RI_MOUSE_MIDDLE_BUTTON_DOWN) {
-        hidden = g_virtual && g_owner == g_virtualOwner && !g_mounted && InGameplay();
+        hidden = g_virtual && g_owner == g_virtualOwner && !g_mounted && InGameplay() && TakeForSplitter();
         if (int pass = g_pass; hidden && pass != kTake) {
             hidden = false;
             ++g_clicksToGame[pass];
