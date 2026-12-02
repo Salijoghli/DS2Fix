@@ -22,27 +22,22 @@
 //    game's own data: the merchant script either rolled a loot table for this purchase or it didn't. Respec and the
 //    bone keys use another popup (showKeyItemPopup, ui_core/MerchantInfoDialog) and are left alone.
 // 2. Several at once ([Shop] MultiBuy). The highlighted row (getItemDetails, mid hook: menu and index) takes a
-//    quantity when it buys one item at a time from an unlimited stock: not a stacking item (Consumable class: potions
-//    keep the game's own count), DepletesFromMerchant off (Vulgrim's boxes, the Legacy Artifact, Respec), the
-//    merchant script sells it, and the player can pay for two or more. Left / Right (hidden from the game), the D-pad
-//    left / right (hidden), the left stick and the mouse wheel over the row (menuscroll hands the notches over through
-//    TakeWheel) change it, between 1 and what gilt and Boatman coins pay for (shoplogic::Affordable, at most 20). On
-//    Accept the game's own commitTransaction runs that many times, each for one item; before every further one the
-//    checks canTransactionCommit makes are repeated (the same list entry, gilt, coins, willSellItemToPlayer, a free
-//    slot in the item's container) and the loop stops at the first that fails, or when a purchase took no money.
-//    Item popups in between are answered at once; the last one stays (a rolled result) and its "You received:" line
-//    lists everything the purchases gave ("You received: 3x Talisman, 1x Axe"), the names taken from what the game
-//    sent each popup (Callback_SetItem's object `name`). Fixed results get no popup (1.). The quantity goes back to 1
-//    after Accept, on another row and when the shop closes.
-// 3. The row shows it. The movies are not dumped, so the highlighted row is found at run time in the merchant movie
-//    (the root that made the getItemDetails call): a breadth-first walk over its clips finds the row clip (its CLIK
-//    `data.merchantIndex` is the highlighted index, else the clip whose text field shows the item's name); its text
-//    fields are read and the leftmost number left of the name is the quantity, the number equal to the gold price the
-//    price, the one equal to the Boatman price the coins (shoplogic::PickRowFields). While the quantity is above 1
-//    they show N, price x N and coins x N (in the movie's number format), checked every draw; back to the movie's own
-//    text at 1. The wheel counts as "over the row" when the row clip's hitTest has the pointer. The quantity only
-//    changes while those fields are found and show the highlighted row, so it is never chosen without being seen; if
-//    the row is not found the shop stays one at a time (logged).
+//    quantity only for a repeatable purchase: a loot box (the item's name key is one of $Items.Consumable.LootBox.*:
+//    Vulgrim's Gilded, Jeweled, Ornate and Possessed boxes and the Legacy Artifact; never Respec or anything else),
+//    one item at a time (not the Consumable class) from an unlimited stock (DepletesFromMerchant off), the merchant
+//    script sells it, and the player can pay for two or more. Left / Right (hidden from the game), the D-pad left /
+//    right (hidden) and the left stick change it, between 1 and what gilt and Boatman coins pay for
+//    (shoplogic::Affordable, at most 20). On Accept the game's own commitTransaction runs that many times, each for one
+//    item; before every further one the checks canTransactionCommit makes are repeated (the same list entry, gilt,
+//    coins, willSellItemToPlayer, a free slot in the item's container) and the loop stops at the first that fails, or
+//    when a purchase took no money. Item popups in between are answered at once; the last one stays (a rolled
+//    result) and its "You received:" line lists everything the purchases gave ("You received: 3x Talisman, 1x Axe"),
+//    the names taken from what the game sent each popup (Callback_SetItem's object `name`). The quantity goes back to
+//    1 after Accept, on another row and when the shop closes.
+// 3. Shown in DS2Fix's own message box at the top of the screen (menu::Notify: "Gilded Box x3: 3000 gilt, 3 Boatman
+//    coins"), while it is above 1. Nothing in the merchant movie is read or written: v1 searched the movie's clips for
+//    the row's text fields and crashed the game in a GetVariable on a clip path right after the shop opened (crash
+//    2026-12-02, exe+0xC5A17E under GetVariable 0x140B9F088).
 // Every decision is logged ("Shop: ..."); the first calls of the merchant movie are logged with their arguments.
 
 #include "fixes/shop.h"
@@ -63,15 +58,14 @@
 #include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
-#include "fixes/hud.h"
 #include "fixes/itemhelp.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
+#include "menu/menu.h"
 #include "memory.h"
 #include "patches.h"
 #include "shoplogic.h"
-#include "textscroll.h"
 #include "timing.h"
 
 namespace fixes::shop {
@@ -121,7 +115,6 @@ void* const* g_consumableClass = nullptr;  // the global holding the Consumable 
 
 std::atomic<bool> g_multi{true}, g_skipFixed{true};
 std::atomic<DWORD> g_gameThread{0};
-uint64_t g_frame = 0;  // game thread
 
 template <class T>
 T At(const void* p, int off) {
@@ -304,9 +297,11 @@ bool DisplayNameRaw(void* item, char* out, size_t cap) {
         return false;
     }
 }
-std::string DisplayName(void* item) {
+std::string DisplayName(void* item, std::string* key = nullptr) {
     char buf[160];
-    return DisplayNameRaw(item, buf, sizeof buf) ? Translate(buf) : std::string();
+    if (!DisplayNameRaw(item, buf, sizeof buf)) return std::string();
+    if (key) *key = buf;
+    return Translate(buf);
 }
 
 // A stand-in for the script value WindowManager.dialogResult reads (vtable slot 0x48: the value as an int). Every
@@ -364,12 +359,7 @@ Row g_row;
 int g_quantity = 1;
 std::atomic<int> g_pendingDelta{0};
 std::atomic<bool> g_eligibleNow{false};
-uint64_t g_overRowFrame = 0;
-void* g_merchantRoot = nullptr;  // the merchant movie (the root of its getItemDetails / getMerchantItems calls)
 int g_rowLogs = 0, g_qtyLogs = 0, g_extLogs = 0, g_overlayLogs = 0;
-// The highlighted row's number fields are found and show this row (draw listener). The quantity only changes while
-// they are, so it is never chosen without being shown.
-std::atomic<bool> g_displayReady{false};
 LastBuy g_last;
 
 // The purchase running now (inside commitTransaction).
@@ -397,7 +387,8 @@ Row ComputeRow(void* menu, int index) {
         r.why = "no item";
         return r;
     }
-    r.name = DisplayName(r.item);
+    std::string key;
+    r.name = DisplayName(r.item, &key);
     if (Mode(menu) != 0) {
         r.why = "selling";
         return r;
@@ -406,7 +397,8 @@ Row ComputeRow(void* menu, int index) {
     r.boatman = BoatmanPrice(r.item);
     int stacks = Stacks(r.item), depletes = Depletes(r.item);
     long long gilt = ReadGilt(), coins = ReadCoins();
-    if (r.price < 0 || r.boatman < 0 || gilt < 0) r.why = "price or funds unknown";
+    if (!sl::IsRepeatable(key)) r.why = "not a box (" + (key.empty() ? std::string("no name key") : key) + ")";
+    else if (r.price < 0 || r.boatman < 0 || gilt < 0) r.why = "price or funds unknown";
     else if (stacks != 0) r.why = stacks > 0 ? "stacking item (the game's own count)" : "item class unknown";
     else if (depletes != 0) r.why = depletes > 0 ? "limited stock" : "stock unknown";
     else if (!WillSell(menu, r.item)) r.why = "the merchant doesn't sell it now";
@@ -559,7 +551,6 @@ void OnItemDetails(safetyhook::Context& ctx) {
     if (index != g_focus) {
         g_focus = index;
         g_quantity = 1;
-        g_displayReady = false;
     }
     g_rowDirty = true;
 }
@@ -641,15 +632,12 @@ bool IsMerchantNative(const char* fn) {
     return false;
 }
 
-bool OnExternal(void* root, const char* method, Value* args, unsigned n) {
+bool OnExternal(void*, const char* method, Value* args, unsigned n) {
     if (std::strcmp(method, "A") != 0 || n < 2) return false;
     const char* target = args[0].Str();
     const char* fn = args[1].Str();
     if (!target || !fn || std::strcmp(target, "parent") != 0 || !IsMerchantNative(fn)) return false;
-    if (root != g_merchantRoot) {
-        g_merchantRoot = root;
-        logger::Write("Shop: merchant movie found (its calls to the shop)");
-    }
+    if (!g_open) return false;  // other menus share some of these names (the inventory's getItemDetails)
     if (g_extLogs < 24) {
         ++g_extLogs;
         std::string a;
@@ -657,290 +645,6 @@ bool OnExternal(void* root, const char* method, Value* args, unsigned n) {
         logger::Info("Shop: movie calls {}({})", fn, a);
     }
     return false;
-}
-
-// ---- The row in the movie (draw listener, merchant movie, game thread) ---------------------------------------------
-constexpr int kMaxClips = 400;
-constexpr int kBudget = 3000;
-constexpr int kTimelineDepths = 256, kDynamicDepths = 48;
-
-struct RowField {
-    std::string path, original, set;  // set = what DS2Fix wrote last ("" = nothing)
-    long long value = -1;
-};
-struct Display {
-    int index = -1;  // the row the fields belong to (-1 none)
-    std::string renderer;
-    bool byIndex = false;
-    std::string nameField;
-    RowField qty, price, coins;
-    bool searching = false, failed = false;
-    std::vector<std::string> queue, seen;
-    size_t next = 0;
-    int clips = 0;
-    std::string candidate;  // a clip whose text field shows the item's name
-    int logs = 0;
-    std::string hint;  // the clip holding the last row found (its siblings are the other rows): searched first
-} g_disp;
-
-// Clears the row state, keeping the log count and the search hint.
-void ResetDisplay() {
-    int logs = g_disp.logs;
-    std::string hint = g_disp.hint;
-    g_disp = Display();
-    g_disp.logs = logs;
-    g_disp.hint = hint;
-}
-
-bool Num(void* root, const std::string& path, double& out) { return gfx::GetNumber(root, path.c_str(), out); }
-bool Str(void* root, const std::string& path, std::string& out) { return gfx::GetString(root, path.c_str(), out); }
-
-std::string Trimmed(std::string s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.pop_back();
-    size_t i = 0;
-    while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) ++i;
-    return s.substr(i);
-}
-bool SameText(const std::string& a, const std::string& b) {
-    std::string x = Trimmed(a), y = Trimmed(b);
-    return !x.empty() && x.size() == y.size() &&
-           std::equal(x.begin(), x.end(), y.begin(), [](char c, char d) { return std::tolower((unsigned char)c) ==
-                                                                                     std::tolower((unsigned char)d); });
-}
-
-// Children of clip `p` (timeline and first dynamic depths): clips go to `clips`, text fields to `fields`.
-int Children(void* root, const std::string& p, std::vector<std::string>& clips, std::vector<std::string>* fields) {
-    std::string fn = p + ".getInstanceAtDepth";
-    int calls = 0;
-    auto visit = [&](int depth) {
-        Value d = Value::Number(depth), child;
-        ++calls;
-        if (gfx::InvokeResult(root, fn.c_str(), &d, 1, child) && (child.type & 0x8F) == 10) {
-            std::string path = textscroll::TargetToPath(MemberString(child, "_target"));
-            if (path.empty()) {  // no _target (a text field?): its name under the parent
-                std::string name = MemberString(child, "_name");
-                if (!name.empty() && name.find_first_of(". /:") == std::string::npos) path = p + "." + name;
-            }
-            if (!path.empty() && path != p) {
-                double f;
-                if (Num(root, path + "._currentframe", f)) clips.push_back(path);
-                else if (fields) fields->push_back(path);
-                calls += 2;
-            }
-        }
-        gfx::ReleaseValue(child);
-    };
-    for (int i = 1; i <= kTimelineDepths; ++i) visit(-16384 + i);
-    for (int i = 0; i < kDynamicDepths; ++i) visit(i);
-    return calls;
-}
-
-void RestoreField(void* root, RowField& f) {
-    if (f.path.empty() || f.set.empty()) return;
-    std::string now;
-    if (Str(root, f.path + ".text", now) && now == f.set) gfx::SetString(root, (f.path + ".text").c_str(), f.original.c_str());
-    f.set.clear();
-}
-
-void ClearDisplay(void* root) {
-    if (root) {
-        RestoreField(root, g_disp.qty);
-        RestoreField(root, g_disp.price);
-        RestoreField(root, g_disp.coins);
-    }
-    ResetDisplay();
-}
-
-// Reads the row clip's text fields (two levels of sub-clips) and picks the number fields.
-bool ScanRow(void* root, const std::string& renderer) {
-    struct F {
-        std::string path, text;
-        double x;
-    };
-    std::vector<F> found;
-    std::vector<std::pair<std::string, double>> level = {{renderer, 0.0}};
-    for (int depth = 0; depth < 3 && !level.empty(); ++depth) {
-        std::vector<std::pair<std::string, double>> nextLevel;
-        for (const auto& [clip, baseX] : level) {
-            std::vector<std::string> clips, fields;
-            Children(root, clip, clips, &fields);
-            for (const auto& f : fields) {
-                std::string text;
-                double x = 0;
-                if (!Str(root, f + ".text", text)) continue;
-                Num(root, f + "._x", x);
-                found.push_back({f, text, baseX + x});
-            }
-            for (const auto& c : clips) {
-                double x = 0;
-                Num(root, c + "._x", x);
-                nextLevel.emplace_back(c, baseX + x);
-            }
-        }
-        level.swap(nextLevel);
-    }
-    std::vector<sl::Field> fields;
-    for (const auto& f : found) fields.push_back({f.x, sl::ParseCount(f.text), SameText(f.text, g_row.name)});
-    sl::RowFields pick = sl::PickRowFields(fields, g_row.price, g_row.boatman);
-    if (pick.quantity < 0 && pick.price < 0) return false;
-    auto take = [&](int i, RowField& out) {
-        if (i < 0) return;
-        out.path = found[i].path;
-        out.original = found[i].text;
-        out.value = fields[i].value;
-    };
-    take(pick.quantity, g_disp.qty);
-    take(pick.price, g_disp.price);
-    take(pick.coins, g_disp.coins);
-    g_disp.renderer = renderer;
-    size_t dot = renderer.rfind('.');
-    if (dot != std::string::npos) g_disp.hint = renderer.substr(0, dot);
-    g_disp.nameField.clear();
-    for (size_t i = 0; i < found.size(); ++i)
-        if (fields[i].name) g_disp.nameField = found[i].path;
-    if (g_disp.logs < 12) {
-        ++g_disp.logs;
-        std::string all;
-        for (const auto& f : found) all += std::format(" [{} \"{}\" x {:.0f}]", f.path, f.text, f.x);
-        logger::Info("Shop: row {} shown by {} (found by {}): quantity {}, price {}, coins {}; text fields:{}",
-                     g_row.index, renderer, g_disp.byIndex ? "data.merchantIndex" : "the item's name",
-                     g_disp.qty.path.empty() ? "-" : g_disp.qty.path, g_disp.price.path.empty() ? "-" : g_disp.price.path,
-                     g_disp.coins.path.empty() ? "-" : g_disp.coins.path, all);
-    }
-    return true;
-}
-
-void StartSearch() {
-    g_disp.index = g_row.index;
-    g_disp.searching = true;
-    g_disp.failed = false;
-    g_disp.queue.assign(1, "_root");
-    g_disp.seen.assign(1, "_root");
-    if (!g_disp.hint.empty()) {  // the rows' clip first: the highlighted row is one of its children
-        g_disp.queue.insert(g_disp.queue.begin(), g_disp.hint);
-        g_disp.seen.push_back(g_disp.hint);
-    }
-    g_disp.next = 0;
-    g_disp.clips = 0;
-    g_disp.candidate.clear();
-    g_disp.renderer.clear();
-    g_disp.byIndex = false;
-}
-
-void SearchStep(void* root) {
-    int budget = kBudget;
-    std::string found;
-    while (budget > 0 && g_disp.next < g_disp.queue.size() && g_disp.clips < kMaxClips && found.empty()) {
-        std::string p = g_disp.queue[g_disp.next++];
-        ++g_disp.clips;
-        double mi;
-        if (Num(root, p + ".data.merchantIndex", mi) && static_cast<int>(mi) == g_row.index) {
-            found = p;
-            g_disp.byIndex = true;
-            break;
-        }
-        std::vector<std::string> clips, fields;
-        budget -= Children(root, p, clips, &fields) + 1;
-        for (const auto& f : fields) {
-            std::string text;
-            if (g_disp.candidate.empty() && Str(root, f + ".text", text) && SameText(text, g_row.name))
-                g_disp.candidate = p;
-            --budget;
-        }
-        for (auto& c : clips)
-            if (std::find(g_disp.seen.begin(), g_disp.seen.end(), c) == g_disp.seen.end()) {
-                g_disp.seen.push_back(c);
-                g_disp.queue.push_back(c);
-            }
-    }
-    bool done = !found.empty() || g_disp.next >= g_disp.queue.size() || g_disp.clips >= kMaxClips;
-    if (!done) return;
-    g_disp.searching = false;
-    g_disp.queue.clear();
-    g_disp.seen.clear();
-    bool ok = false;
-    if (!found.empty()) {
-        ok = ScanRow(root, found);
-    } else if (!g_disp.candidate.empty()) {
-        // The name's clip, or the clip around it that also holds the price.
-        std::string c = g_disp.candidate;
-        for (int up = 0; up < 3 && !ok; ++up) {
-            ok = ScanRow(root, c) && (g_row.price <= 0 || !g_disp.price.path.empty());
-            size_t dot = c.rfind('.');
-            if (dot == std::string::npos) break;
-            c = c.substr(0, dot);
-        }
-    }
-    if (!ok) {
-        g_disp.failed = true;
-        if (g_disp.logs < 12) {
-            ++g_disp.logs;
-            logger::Info("Shop: row {} \"{}\" not found in the merchant movie ({} clips searched); the quantity "
-                         "works, the row doesn't show it",
-                         g_row.index, g_row.name, g_disp.clips);
-        }
-    }
-}
-
-// The row clip still shows the highlighted row.
-bool RowStillShown(void* root) {
-    if (g_disp.renderer.empty()) return false;
-    if (g_disp.byIndex) {
-        double mi;
-        return Num(root, g_disp.renderer + ".data.merchantIndex", mi) && static_cast<int>(mi) == g_row.index;
-    }
-    std::string text;
-    return !g_disp.nameField.empty() && Str(root, g_disp.nameField + ".text", text) && SameText(text, g_row.name);
-}
-
-void ApplyField(void* root, RowField& f, long long value) {
-    if (f.path.empty()) return;
-    std::string want = sl::FormatLike(f.original, value);
-    std::string now;
-    if (!Str(root, f.path + ".text", now)) return;
-    if (now != want && (now == f.original || now == f.set))
-        gfx::SetString(root, (f.path + ".text").c_str(), want.c_str());
-    f.set = want;
-}
-
-void OnDraw(void* root) {
-    if (root != g_merchantRoot || GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return;
-    bool want = g_multi && g_open && !g_overlay && g_row.eligible;
-    if (!want || g_disp.index != g_row.index) {
-        g_displayReady = false;
-        if (g_disp.index >= 0) ClearDisplay(root);
-        if (!want) return;
-    }
-    if (g_disp.index < 0) StartSearch();
-    if (g_disp.searching) {
-        SearchStep(root);
-        if (g_disp.searching) return;
-    }
-    if (g_disp.failed) return;
-    if (!RowStillShown(root)) {  // the list scrolled / was rebuilt: find it again
-        g_displayReady = false;
-        ClearDisplay(root);
-        return;
-    }
-    g_displayReady = !g_disp.qty.path.empty() || !g_disp.price.path.empty();
-    int n = g_quantity;
-    if (n > 1) {
-        ApplyField(root, g_disp.qty, n);
-        ApplyField(root, g_disp.price, sl::Total(g_disp.price.value, n));
-        ApplyField(root, g_disp.coins, sl::Total(g_disp.coins.value, n));
-    } else {
-        RestoreField(root, g_disp.qty);
-        RestoreField(root, g_disp.price);
-        RestoreField(root, g_disp.coins);
-    }
-    double mx = 0, my = 0;
-    Value hit;
-    if (Num(root, "_root._xmouse", mx) && Num(root, "_root._ymouse", my)) {
-        Value a[3] = {Value::Number(mx), Value::Number(my), Value::Bool(false)};
-        if (gfx::InvokeResult(root, (g_disp.renderer + ".hitTest").c_str(), a, 3, hit) && (hit.type & 0x8F) == 2 && hit.b)
-            g_overRowFrame = g_frame;
-        gfx::ReleaseValue(hit);
-    }
 }
 
 // ---- Input ---------------------------------------------------------------------------------------------------------
@@ -1024,6 +728,27 @@ int StickDelta(double now) {
 }
 
 // ---- Frame ---------------------------------------------------------------------------------------------------------
+// The chosen quantity in DS2Fix's message box at the top of the screen, refreshed while it is above 1 (the box goes
+// after its time; cleared at 1).
+std::string g_shown;  // what the box says now ("" = nothing shown)
+double g_shownAt = -100;
+void ShowQuantity(bool show) {
+    double now = timing::Seconds();
+    if (!show) {
+        if (!g_shown.empty()) menu::Notify("", 0);
+        g_shown.clear();
+        return;
+    }
+    std::string text = std::format("{} x{}: {} gilt", g_row.name.empty() ? std::string("Item") : g_row.name, g_quantity,
+                                   sl::Total(g_row.price, g_quantity));
+    if (g_row.boatman > 0) text += std::format(", {} Boatman coins", sl::Total(g_row.boatman, g_quantity));
+    text += " (Left / Right: how many; Accept buys them)";
+    if (text == g_shown && now - g_shownAt < 1.0) return;
+    menu::Notify(text, 2.0);
+    g_shown = text;
+    g_shownAt = now;
+}
+
 void ResetShop(const char* why) {
     if (g_open) logger::Info("Shop: {}", why);
     g_open = false;
@@ -1034,14 +759,12 @@ void ResetShop(const char* why) {
     g_quantity = 1;
     g_rowDirty = false;
     g_eligibleNow = false;
-    g_displayReady = false;
     g_summary = Summary();
-    ResetDisplay();  // the movie's clips go with the shop; nothing to restore
+    ShowQuantity(false);
 }
 
 void Tick() {
     g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
-    ++g_frame;
     double now = timing::Seconds();
     void* active = gamestate::ActiveWindowNow();
     if (g_menu && !g_menuWindow && active && sl::IsShopWindow(gamestate::WindowName(active))) g_menuWindow = active;
@@ -1062,7 +785,7 @@ void Tick() {
         g_row = ComputeRow(g_menu, g_focus);
         g_quantity = g_row.eligible ? std::clamp(g_quantity, 1, g_row.max) : 1;
     }
-    g_eligibleNow = g_multi && g_row.eligible && !g_overlay && g_row.index == g_focus && g_displayReady;
+    g_eligibleNow = g_multi && g_row.eligible && !g_overlay && g_row.index == g_focus;
     int d = g_pendingDelta.exchange(0) + StickDelta(now);
     if (d != 0 && g_eligibleNow) {
         int q = sl::Step(g_quantity, d, g_row.max);
@@ -1073,14 +796,9 @@ void Tick() {
         }
         g_quantity = q;
     }
+    ShowQuantity(g_eligibleNow && g_quantity > 1);
 }
 }  // namespace
-
-bool TakeWheel(int notches) {
-    if (notches == 0 || !g_eligibleNow || g_frame - g_overRowFrame > 2) return false;
-    g_pendingDelta += notches;
-    return true;
-}
 
 void Reload() {
     g_multi = config::GetBool(L"Shop", L"MultiBuy", true);
@@ -1098,17 +816,7 @@ TestState Test() {
     t.max = g_row.max;
     t.price = g_row.price;
     t.boatman = g_row.boatman;
-    t.display = !g_disp.renderer.empty() && !g_disp.failed;
-    if (g_merchantRoot && t.display) {
-        auto read = [](const RowField& f) {
-            std::string s;
-            if (!f.path.empty()) gfx::GetString(g_merchantRoot, (f.path + ".text").c_str(), s);
-            return s;
-        };
-        t.shownQuantity = read(g_disp.qty);
-        t.shownPrice = read(g_disp.price);
-        t.shownCoins = read(g_disp.coins);
-    }
+    t.shown = g_shown;
     return t;
 }
 long long Gilt() { return ReadGilt(); }
@@ -1176,7 +884,6 @@ void Install() {
     input::AddKeyFilter(&OnKey);
     input::AddPadFilter(&OnPad);
     framelimiter::AddTickListener(&Tick);
-    hud::AddDrawListener(&OnDraw);
     logger::Info("Shop: installed (buy several at once {}, item popup only for rolled results {})",
                  g_multi ? "on" : "off", g_skipFixed ? "on" : "off");
 }

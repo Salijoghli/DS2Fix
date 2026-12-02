@@ -84,7 +84,7 @@ without optimisation (`DS2FIX_NO_OPTIMIZE`).
 | Level-up hold check (flag file `DS2Fix_leveltest`, optional `delay=<s>`, `wait=<s>`, `scene=1`) | Local, in a running game session on a backup save (it gains a level; see `src/leveldefertest.h`) | Holds level-ups as a scene would (or waits for a real NPC dialogue with `scene=1`), gives the XP the level needs, checks the level stays until the hold ends and then goes up by one (`LevelTest: RESULT PASS`) |
 | Climb check (flag file `DS2Fix_climbtest`, optional `delay=<s>`, `wait=<s>`, `step=<s>`, `fps=60,240,0`) | Local, in a running game session with Death on a climbable wall (see `src/climbtest.h`) | Holds Forward / Back on the wall at each frame cap and compares the climbing speed; logs the dt the climb code gets and its per-frame snaps (`ClimbTest: RESULT PASS` = same speed at every cap). A measurement for the frame-rate climbing reports, not a fix |
 | Diagnostics check (flag file `DS2Fix_diagtest`, optional `delay=<s>`, `stall=<s>`) | Local, any game session, no gameplay or focus needed (see `src/diagtest.h`) | Header lines, patch summary and adapter line in `DS2Fix.log`; Export problem report (zip on the Desktop, left there: summary.txt first, README, the current log up to the export, DS2Fix.ini, CRCs, no Windows user name in text files, the Where block; with a save loaded, a `DS2Fix_devtest` with the summary's `goto=` line: start the probe with `delay=` long enough to load a save); a fake 12 s freeze of the game thread must give a `HANG` line with the stack, a hang dump and `Hang over`; a `Health:` line; hooks the Steam Cloud write in `steamclient64.dll` (passes every write through), a module the game unloads before DS2Fix's teardown, so closing the game afterwards and running `tools/exitcheck.ps1` checks a clean exit with such a hook (`DiagTest: RESULT PASS/FAIL`, with the run's error count not counting the probe's own `HANG` error) |
-| Shop check (flag file `DS2Fix_shoptest`, optional `wait=<s>`, `qty=<n>`, `fixed=0`, `talk=0`, `row=<text>`, `other=<text>`) | Local, in a running game session with a `DS2Fix_devtest` that puts Death next to Vulgrim (see `src/shoptest.h`): `goto=Z1_OS_RN_5B/-15637,-19585,12720` (first world, his Z1_OS_05 spot), `goto=Z1_OS_06/18694,764,13090` (first world, Z1_OS_06 spot), `goto=Z2_OS_Cave/-18297,-7108,2950` (second world), `goto=Z3_AO_01/2671,-42671,-700` (third world); each ~250 units from his spawn point (media/worlds.bin) on the way in, no facing (goto sets none). `fasttravel=Z1_OS_05_Vulgrim_Icon_01` is no good: it arrives at Z1_OS_05's Start, far from him. Vulgrim is only at a spot once the story brought him there | Switches the save guard on for the session (box purchases autosave). Within 700 units of a spot it does the interact key's action (the context manager, `fixes::gun::test::Interact`) until the conversation opens and selects its merchant option itself (the movie's own `getDialogOptions` / `selectDialogOption` calls); moves the highlight to the row with `row` ("box"), gives gilt / coins if short, presses Right `qty - 1` times and checks the quantity and the row's fields (n, price x n, coins x n; `SHOT shop_quantity`), presses Accept and checks n bought, gilt and coins spent = n x the prices, and for a rolled result the item popup with the summary line (`SHOT shop_summary`), closes it; then moves to the row with `other` ("artifact") and buys one: a fixed result must leave no item popup (`SHOT shop_fixed`). `ShopTest: RESULT PASS/FAIL/SKIP` |
+| Shop check (flag file `DS2Fix_shoptest`, optional `wait=<s>`, `qty=<n>`, `fixed=0`, `talk=0`, `row=<text>`, `other=<text>`) | Local, in a running game session with a `DS2Fix_devtest` that puts Death next to Vulgrim (see `src/shoptest.h`): `goto=Z1_OS_RN_5B/-15637,-19585,12720` (first world, his Z1_OS_05 spot), `goto=Z1_OS_06/18694,764,13090` (first world, Z1_OS_06 spot), `goto=Z2_OS_Cave/-18297,-7108,2950` (second world), `goto=Z3_AO_01/2671,-42671,-700` (third world); each ~250 units from his spawn point (media/worlds.bin) on the way in, no facing (goto sets none). `fasttravel=Z1_OS_05_Vulgrim_Icon_01` is no good: it arrives at Z1_OS_05's Start, far from him. Vulgrim is only at a spot once the story brought him there | Switches the save guard on for the session (box purchases autosave). Within 700 units of a spot it does the interact key's action (the context manager, `fixes::gun::test::Interact`) until the conversation opens and selects its merchant option itself (the movie's own `getDialogOptions` / `selectDialogOption` calls); moves the highlight to the row with `row` ("box"), gives gilt / coins if short, presses Right `qty - 1` times and checks the quantity and DS2Fix's message about it (`SHOT shop_quantity`), presses Accept and checks n bought, gilt and coins spent = n x the prices, and for a rolled result the item popup with the summary line (`SHOT shop_summary`), closes it; then moves to the row with `other` ("artifact") and buys one: a fixed result must leave no item popup (`SHOT shop_fixed`). `ShopTest: RESULT PASS/FAIL/SKIP` |
 | HUD always-show check (flag file `DS2Fix_hudalwaystest`, optional `delay=<s>`, `timeout=<s>`) | Local, in a running game session with Death standing idle in gameplay (see `src/hudalwaystest.h`) | Holds `[HUD] HideAll` / `HideSouls` off and runs four idle phases through in-memory overrides: all `AlwaysShow*` off (10 s), all on (10 s), only potions (10 s), all off again (12 s); every 0.5 s logs the health bars (HudHealth `HealthControl_mc` _alpha / _visible, bar state), potion slots (hudcanvas `_root.gearmenu`, gearStayAlive, forceGearHide) and gilt counter (HudSouls `_root`, currentState, forceShow). PASS: every part shown (visible, _alpha >= 95) from 3 s on while on, the potion slots also without the health bars, and nothing that faded in the first phase still shown after the last (`HudAlwaysTest: RESULT PASS/FAIL/SKIP`) |
 | Boss name check (flag file `DS2Fix_enemyinfotest`, optional `delay=<s>`, `wait=<s>`, `timeout=<s>`) | Local, in a running game session with a boss fight to start: a save before a boss, then e.g. `goto=Z1_MD1_Rm09` (Drenchfort, Gharn) or `goto=Z1_MD2_Rm17` with the dev toolkit, or the Crucible's boss waves (see `src/enemyinfotest.h`) | `[HUD] BossName` Game (no label, 6 s), then Top until the boss name has shown 10 s; every 0.5 s logs the decision, the boss bar's bounds and the label read back from the HUD movie (text, y, `textWidth`, text format: font, size, colour, glyph check); the label must show exactly with the boss bar, saying the boss's name, in the reticle name's font and colour, in letters (not boxes), at the top or under a boss bar that is at the top, never over it; `SHOT boss_name` for a screenshot (`EnemyInfoTest: RESULT PASS/FAIL/SKIP`) |
 | Title timing check (flag file `DS2Fix_titletest`, optional `skip=1`, `settle=<s>`, `wait=<s>`, `list=<s>`, `menu=<s>`) | Local, a game launch with a test save in the save list's first slot; the game window in front (see `src/titletest.h`) | Plays launch -> press-any-key (`wait` s after it showed, default 6, then Space) -> save list (Space on the first slot) -> autosave notification (Space) -> main menu (Space: Continue) -> gameplay and logs `TitleTest: RESULT PASS/FAIL` with each step's time (launch to press-any-key, key to save list, load asked to main menu = the title load, key to gameplay without the probe's own waits) and the title loads' `LoadTimes`; `skip=1` times Start in your last save (no keys pressed, launch to gameplay; PASS only when it got into the game itself), `settle=<s>` with it: how long after DS2Fix's startup it picks the save (default 1) |
@@ -560,36 +560,36 @@ popup closes in the same frame, before it is drawn. The rule is the game's own: 
 script rolled it from a loot table for that purchase.
 
 **Several at once** (`[Shop] MultiBuy`). A mid hook on `getItemDetails` gives the menu and the highlighted index. The
-row takes a quantity when it is one item from an unlimited stock: not a `Consumable` (stacks keep the game's own
-count), `DepletesFromMerchant` off, `willSellItemToPlayer` true, and gilt / coins for two or more
-(`shoplogic::Affordable`, at most 20). Left / Right (raw key filter: hidden from the game, the release too), the D-pad
-(pad filter, hidden, repeats when held), the left stick (read, not hidden) and the wheel over the row (menuscroll asks
-`shop::TakeWheel` before it turns notches into Up / Down presses) step it. It changes only while the row's fields
-(below) are found, so it is never chosen unseen. On Accept the hook runs the original `commitTransaction(menu, index,
-1)` n times. Before each further one it repeats `canTransactionCommit`'s checks (the same item at the index, mode,
-gilt, coins, `willSellItemToPlayer`, a free slot in `Inventory::getContainer` (`0x1406010BC`) of the description's
-`Container` (`+0x1D8`)) and stops at the first that fails, or when a purchase took neither gilt nor coins. Item popups
-in between are closed with `dialogResult(1)` right after their purchase (the loop stops if one doesn't close); the last
-one stays for a rolled result, and its description is set (`Callback_SetDescriptionText` on the popup's movie, kept if
-the movie is sent it again) to the game's line plus the list, counted in the order received (`shoplogic::SummaryLine`:
-"You received: 3x Talisman, 1x Axe"), with the names from each popup's `Callback_SetItem` object (`name`, translated).
-The quantity goes back to 1 after Accept, on another row and when the shop closes.
+row takes a quantity only for a repeatable purchase: a loot box by its name key (`$Items.Consumable.LootBox.*`, the raw
+key of the item's display name, vtable `0x4F0`: Vulgrim's Gilded / Jeweled / Ornate / Possessed boxes and the Legacy
+Artifact; `shoplogic::IsRepeatable`), one item (not the `Consumable` class), `DepletesFromMerchant` off,
+`willSellItemToPlayer` true, and gilt / coins for two or more (`shoplogic::Affordable`, at most 20). Respec
+(`$Items.Consumable.Respec.Label`), potions and gear never do. Left / Right (raw key filter: hidden from the game, the
+release too), the D-pad (pad filter, hidden, repeats when held) and the left stick (read, not hidden) step it. It is
+shown in DS2Fix's own message box at the top of the screen (`menu::Notify`, refreshed while above 1: "Gilded Box x3:
+3000 gilt, 3 Boatman coins"). On Accept the hook runs the original `commitTransaction(menu, index, 1)` n times. Before
+each further one it repeats `canTransactionCommit`'s checks (the same item at the index, mode, gilt, coins,
+`willSellItemToPlayer`, a free slot in `Inventory::getContainer` (`0x1406010BC`) of the description's `Container`
+(`+0x1D8`)) and stops at the first that fails, or when a purchase took neither gilt nor coins. Item popups in between
+are closed with `dialogResult(1)` right after their purchase (the loop stops if one doesn't close); the last one stays
+for a rolled result, and its description is set (`Callback_SetDescriptionText` on the popup's movie, kept if the movie
+is sent it again) to the game's line plus the list, counted in the order received (`shoplogic::SummaryLine`: "You
+received: 3x Talisman, 1x Axe"), with the names from each popup's `Callback_SetItem` object (`name`, translated). The
+quantity goes back to 1 after Accept, on another row and when the shop closes.
 
-**The row shows it.** The merchant movie is the root of the `("A", "parent", getItemDetails | getMerchantItems | ...)`
-calls. On its draws a breadth-first walk (`getInstanceAtDepth` over the timeline depths and the first dynamic ones,
-3000 calls a frame, at most 400 clips; the parent of the last row found first) finds the row clip: a clip whose
-`data.merchantIndex` is the highlighted index (CLIK renderers keep their row object in `data`), else the clip whose text
-field shows the item's name (or a parent of it that holds the price). Its text fields (two levels down) are read with
-their `_x`: the leftmost number left of the name is the quantity, the number equal to the gold price the price, the one
-equal to the Boatman price (right of the price) the coins (`shoplogic::PickRowFields`). While the quantity is above 1
-they show n, price x n and coins x n (the movie's thousands separator kept); at 1 they get the movie's own text back.
-Checked every draw (a scrolled or rebuilt list is searched again). The wheel counts when the row clip's `hitTest` has
-`_root._xmouse` / `_ymouse`.
+**Nothing in the merchant movie is read or written.** The first version found the highlighted row at run time (a
+breadth-first walk over the merchant movie's clips with `getInstanceAtDepth` and `GetVariable` on paths such as
+`<clip>.data.merchantIndex`, then wrote the row's number and price fields) and crashed the game the moment Vulgrim's
+shop opened (2026-12-02, 7 ms after the first row was worked out: a read of address 0 at `exe+0xC5A17E`, an object's
+vtable call on a null object, under `GFx GetVariable` `0x140B9F088`; the movie was still being built). The movies are
+not dumped, so no path into them is documented: the quantity is shown outside the movie instead. To show it in the row
+again, dump `ui_merchant/MerchantMenu` / `ui_vulgrim_menu/VenderMenu` first (research/dump) and use their documented
+fields only, after the movie's own list is filled.
 
-Logged: `Shop: row <i> "<name>": ...` (and why a row takes no quantity), `Shop: quantity n ...`, `Shop: bought k of n
-...` (spent, rolled or fixed, popups skipped / closed, why it stopped), `Shop: summary: ...`, `Shop: row ... shown by
-<clip> ...` with every text field of the row (or `not found`), other overlays open after a purchase, and the first 24
-calls of the merchant movie with their arguments (`Shop: movie calls ...`).
+Logged: `Shop: row <i> "<name>": ...` (and why a row takes no quantity, e.g. `not a box ($Items.Consumable.Respec.Label)`),
+`Shop: quantity n ...`, `Shop: bought k of n ...` (spent, rolled or fixed, popups skipped / closed, why it stopped),
+`Shop: summary: ...`, other overlays open after a purchase, and the first 24 calls of the merchant movie while a shop is
+open, with their arguments (`Shop: movie calls ...`; read from the call only).
 
 ## How the UI memory fix works
 

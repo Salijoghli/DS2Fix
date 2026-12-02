@@ -16,8 +16,8 @@
 //   2. Moves the highlight down to the row whose name has `row` (default "box": the Gilded Box) and waits for it to
 //      take a quantity; gives gilt and Boatman coins if Death can't pay for `qty` (Player::addCurrency /
 //      addBoatmanCurrency).
-//   3. Presses Right qty-1 times as a player would and checks the quantity and the row's text fields (the number,
-//      price x qty, coins x qty); SHOT shop_quantity.
+//   3. Presses Right qty-1 times as a player would and checks the quantity and DS2Fix's message about it (name xqty,
+//      price x qty); SHOT shop_quantity.
 //   4. Presses Accept (Space; once more if a confirmation popup comes) and checks: qty bought, gilt and coins spent =
 //      qty x the row's prices, and for a rolled result (boxes) the item popup open with the summary line;
 //      SHOT shop_summary; Space closes the popup. A fixed result must leave no item popup.

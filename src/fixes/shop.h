@@ -7,10 +7,6 @@ namespace fixes::shop {
 void Install();
 void Reload();  // re-read settings (menus)
 
-// menuscroll, game thread, before it turns wheel notches into Up / Down presses in a menu: true when the pointer is
-// over the highlighted shop row that takes a quantity, which then changes by `notches` (+ = up = more) instead.
-bool TakeWheel(int notches);
-
 // ---- For the in-game check (shoptest.cpp). Game thread. ----
 struct TestState {
     bool open = false;          // a shop window (merchant / Vulgrim) is in front, in Buy mode
@@ -20,8 +16,7 @@ struct TestState {
     bool eligible = false;      // the row takes a quantity
     int quantity = 1, max = 1;  // chosen quantity, most the player can buy now
     long long price = 0, boatman = 0;
-    bool display = false;       // the row's number fields were found in the movie
-    std::string shownQuantity, shownPrice, shownCoins;  // what they show now ("" = field not found)
+    std::string shown;          // what DS2Fix's message box says about the quantity ("" = nothing)
 };
 TestState Test();
 long long Gilt();   // -1 unknown

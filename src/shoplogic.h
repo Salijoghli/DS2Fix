@@ -1,6 +1,6 @@
 #pragma once
-// Pure logic of the shop features (fixes/shop.cpp): how many of a row the player can buy at once, stepping the
-// quantity, the totals shown in the row and the summary line of a multi-buy. No game access; unit tested
+// Pure logic of the shop features (fixes/shop.cpp): which rows can be bought several at once and how many, stepping
+// the quantity, the totals and the summary line of a multi-buy. No game access; unit tested
 // (tests/test_shop.cpp).
 #include <algorithm>
 #include <cctype>
@@ -53,29 +53,6 @@ inline long long ParseCount(const std::string& text) {
     return digits > 0 ? v : -1;
 }
 
-// `value` written the way `like` writes its number: the same thousands separator (',', '.', '\'' or a space) if it
-// has one between digits, else plain digits.
-inline std::string FormatLike(const std::string& like, long long value) {
-    std::string digits = std::to_string(value < 0 ? 0 : value);
-    char sep = 0;
-    for (size_t i = 1; i + 1 < like.size(); ++i) {
-        char c = like[i];
-        if ((c == ',' || c == '.' || c == '\'' || c == ' ') && std::isdigit(static_cast<unsigned char>(like[i - 1])) &&
-            std::isdigit(static_cast<unsigned char>(like[i + 1]))) {
-            sep = c;
-            break;
-        }
-    }
-    if (!sep) return digits;
-    std::string out;
-    int lead = static_cast<int>(digits.size() % 3);
-    for (size_t i = 0; i < digits.size(); ++i) {
-        if (i > 0 && (static_cast<int>(i) - lead) % 3 == 0) out += sep;
-        out += digits[i];
-    }
-    return out;
-}
-
 // &, <, > for an html text field.
 inline std::string EscapeHtml(const std::string& s) {
     std::string out;
@@ -124,6 +101,14 @@ inline bool IsShopWindow(const char* name) {
     return n == "ui_merchant/merchantmenu" || n == "ui_vulgrim_menu/vendermenu";
 }
 
+// A purchase that can be repeated: a loot box, by its name key ($Items.Consumable.LootBox.Gilded / .Jeweled /
+// .Ornate / .Legacy / .Artifact: Vulgrim's boxes and the Legacy Artifact). Respec ($Items.Consumable.Respec.Label),
+// potions, gear and everything else buy one at a time.
+inline bool IsRepeatable(const std::string& nameKey) {
+    static const std::string prefix = "$Items.Consumable.LootBox.";
+    return nameKey.size() > prefix.size() && nameKey.compare(0, prefix.size(), prefix) == 0;
+}
+
 // The overlay window that shows what a box gave ("Random Item", ui_merchant/genericitempopup).
 inline bool IsItemPopup(const char* name) {
     if (!name) return false;
@@ -133,33 +118,4 @@ inline bool IsItemPopup(const char* name) {
     return n.size() >= tail.size() && n.compare(n.size() - tail.size(), tail.size(), tail) == 0;
 }
 
-// The number fields of the highlighted row, picked from the row's text fields (left to right): the quantity is the
-// leftmost number when it is left of the item's name (or there is no name); the price is the number equal to the
-// gold price; the coins the number equal to the Boatman price right of the price. -1 = none.
-struct Field {
-    double x = 0;
-    long long value = -1;  // ParseCount of its text
-    bool name = false;     // shows the item's name
-};
-struct RowFields {
-    int quantity = -1, price = -1, coins = -1;
-};
-inline RowFields PickRowFields(const std::vector<Field>& f, long long price, long long boatman) {
-    RowFields r;
-    double nameX = 1e18;
-    for (const auto& x : f)
-        if (x.name) nameX = std::min(nameX, x.x);
-    int left = -1;
-    for (int i = 0; i < static_cast<int>(f.size()); ++i)
-        if (f[i].value >= 0 && (left < 0 || f[i].x < f[left].x)) left = i;
-    if (left >= 0 && f[left].x < nameX) r.quantity = left;
-    for (int i = 0; i < static_cast<int>(f.size()); ++i)
-        if (i != r.quantity && price > 0 && f[i].value == price && (r.price < 0 || f[i].x < f[r.price].x)) r.price = i;
-    for (int i = 0; i < static_cast<int>(f.size()); ++i) {
-        if (i == r.quantity || i == r.price || boatman <= 0 || f[i].value != boatman) continue;
-        if (r.price >= 0 && f[i].x <= f[r.price].x) continue;
-        if (r.coins < 0 || f[i].x > f[r.coins].x) r.coins = i;
-    }
-    return r;
-}
 }  // namespace shoplogic

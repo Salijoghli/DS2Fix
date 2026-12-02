@@ -404,10 +404,10 @@ std::vector<Setting> Build() {
 
     // ---- Shops
     add({"General/Shops", L"Shop", L"MultiBuy", "Buy several at once",
-         "In the merchants' and Vulgrim's shops, Left / Right (D-pad, left stick, or the mouse wheel over the row) "
-         "set how many of the highlighted item to buy, up to what your gilt and Boatman coins pay for (20 at most). "
-         "Accept buys them one after another; what boxes gave is listed in one popup. For items the shop sells "
-         "without limit (Vulgrim's boxes, ...); potions keep the game's own count.",
+         "In Vulgrim's shop, on a box (Gilded, Jeweled, ... and the Legacy Artifact), Left / Right (D-pad, left "
+         "stick) set how many to buy, up to what your gilt and Boatman coins pay for (20 at most); a message at the "
+         "top of the screen shows the number and the total. Accept buys them one after another; what the boxes gave "
+         "is listed in one popup. Everything else (Respec, potions, gear) is bought one at a time.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::shop::Reload});
     add({"General/Shops", L"Shop", L"SkipFixedPopup", "Skip the popup for fixed items",
          "The \"Random Item\" popup only comes for purchases whose result is random (Vulgrim's Gilded, Jeweled and "

@@ -279,9 +279,7 @@ void Fund(const shop::TestState& r, int n) {
     shop::TestRefresh();
 }
 
-std::string Shown(const shop::TestState& r) {
-    return std::format("quantity \"{}\", price \"{}\", coins \"{}\"", r.shownQuantity, r.shownPrice, r.shownCoins);
-}
+std::string Shown(const shop::TestState& r) { return "message \"" + r.shown + "\""; }
 
 bool ItemPopupOpen() {
     void* ov = fixes::gamestate::OverlayWindowNow();
@@ -369,11 +367,10 @@ void OnTick() {
                 }
                 return;
             }
-            if (!r.display && now - g_stableSince < 10) return;  // the row's fields are being searched
             g_row = r;
             g_firstFocus = r.focus;
-            Note(std::format("row {} \"{}\": {} gilt, {} coins, quantity up to {}; display {} ({})", r.focus, r.name,
-                             r.price, r.boatman, r.max, r.display ? "found" : "not found", Shown(r)));
+            Note(std::format("row {} \"{}\": {} gilt, {} coins, quantity up to {}", r.focus, r.name, r.price,
+                             r.boatman, r.max));
             g_keysLeft = g_qty - 1;
             go(Step::Keys);
             return;
@@ -395,18 +392,9 @@ void OnTick() {
             }
             g_checked = true;
             if (r.quantity != g_qty) Fail(std::format("quantity {} after {} Right presses", r.quantity, g_qty - 1));
-            if (!r.display) {
-                Fail("the row's number fields were not found in the movie");
-            } else {
-                if (!r.shownQuantity.empty() && shoplogic::ParseCount(r.shownQuantity) != g_qty)
-                    Fail("the row shows quantity \"" + r.shownQuantity + "\"");
-                if (r.shownQuantity.empty()) Fail("no quantity field in the row");
-                if (!r.shownPrice.empty() && shoplogic::ParseCount(r.shownPrice) != shoplogic::Total(r.price, g_qty))
-                    Fail("the row shows price \"" + r.shownPrice + "\"");
-                if (r.boatman > 0 && !r.shownCoins.empty() &&
-                    shoplogic::ParseCount(r.shownCoins) != shoplogic::Total(r.boatman, g_qty))
-                    Fail("the row shows coins \"" + r.shownCoins + "\"");
-            }
+            if (r.shown.find(std::format("x{}:", g_qty)) == std::string::npos ||
+                r.shown.find(std::to_string(shoplogic::Total(r.price, g_qty))) == std::string::npos)
+                Fail("the quantity message says \"" + r.shown + "\"");
             Note("row with quantity " + std::to_string(r.quantity) + ": " + Shown(r));
             logger::Info("ShopTest: SHOT shop_quantity");
             return;
