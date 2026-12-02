@@ -23,6 +23,10 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   one it shows for possessed weapons): the item is destroyed, and what happens to its special ability (10% chance to
   carry over, or why it can't).
 ### Changes
+- **Possessed weapon sacrifice**: whether a special ability carried over is no longer announced (the sacrifice
+  panel's gold line is gone); look at the weapon. An ability now carries over only to a possessed weapon with fewer
+  than 4 attribute rows (stats such as Damage or Critical Chance count, not only special abilities); the panel note
+  and the legendary question say so.
 - **Item panels**: an explanation that doesn't fit beside the rows (items with five or more rows) is no longer cut
   by the panel's bottom frame: it uses the free part of the right column first, then goes under the rows smaller,
   and the panel is extended under it when needed; the sacrifice panel's note too.

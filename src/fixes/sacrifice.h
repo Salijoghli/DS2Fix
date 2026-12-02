@@ -29,6 +29,7 @@ bool IsPossessed(void* item);                   // has a PossessedItemComponent
 bool CanFeed(void* item);                       // the game's canFeed, through DS2Fix's hook (sacrifice list filter)
 std::vector<Ability> Abilities(void* item);     // its special abilities, in modifier order
 int ModifierCount(void* item);                  // item+0x340 (-1 if unreadable)
+int RowCount(void* item);  // attribute rows its item panel shows (stats and special abilities; -1 unreadable)
 int AbilitiesLast(void* item);  // BeforeItemDetails' reorder on any item: abilities moved (0 = in order, -1 = unreadable)
 std::string ClassName(const void* object);      // script class name, e.g. "weapons/weapon_tonfa_lich_spines"
 std::string AbilityLabel(const std::string& key);  // the game's translation of the key ("Lich Lightning")

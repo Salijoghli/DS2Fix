@@ -32,10 +32,11 @@
 //
 // UI: the sacrifice panel of the inventory movie (CharacterMenu_Inventory, _root.m_PossessedFeedInterface: the
 // candidate's rows m_ItemStat1..6, background x 488..1038, y 202..652 from the SWF) gets one line of text: the chance,
-// or why the ability can't carry over (possessed weapon full / already has it / script ability). It goes into the free
+// or why the ability can't carry over (the possessed weapon already shows 4 attribute rows / already has it / can't
+// be copied). It goes into the free
 // right column of the rows (sacrificelogic::PlaceNote; under three rows it ran onto the panel's lower frame), word
 // wrapped there; only with all six rows shown under them, shrinking to 75 % before passing the panel's bottom.
-// After a carry-over the same line says so (gold) for a few seconds.
+// Whether an ability carried over is never shown to the player (only logged): the user's "mystery" rule.
 // Sacrificing a legendary (special ability, not possessed) asks first, in the game's own sacrifice question (which the
 // game shows only for possessed weapons), with DS2Fix's text: see "Warning before a legendary" below.
 
@@ -264,6 +265,25 @@ int AbilitiesLastRaw(void* item) {
     }
 }
 
+// Attribute rows the item panel shows for the item: the details builder (0x1402BE52C) lists modifier i (up to 10)
+// when 0x1402BCFF0 finds a first attribute modifier, i.e. the modifier has a label (+0x330 set) and at least one
+// attribute modifier (+0x358). Stats (Damage, Critical Chance, ...) and special abilities alike. -1 = unreadable.
+int RowCountRaw(void* item) {
+    __try {
+        int count = At<int>(item, kItemMods + 8);
+        void** mods = At<void**>(item, kItemMods);
+        if (count < 0 || count > 64 || (count && !mods)) return -1;
+        int rows = 0;
+        for (int i = 0; i < count && rows < 10; ++i) {
+            void* m = mods[i];
+            if (m && At<void*>(m, kModLabel) && At<int>(m, kModAttrs + 8) > 0) ++rows;
+        }
+        return rows;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
 // Possessed weapon level-up preview (patches::kPassiveIncreases): entries {attributeId, now, attributeId, next} for
 // every attribute modifier of the weapon. A special ability's label attribute has no attribute (id -2: the game's
 // "INVALID ID -1 > -1" row); such entries are taken out (a special ability doesn't increase with the level).
@@ -414,21 +434,21 @@ bool HasKey(const std::vector<Ability>& list, const std::string& key) {
     return false;
 }
 
-// Carry-over message for the panel.
-std::string g_flash;
-double g_flashUntil = 0;
-
 std::atomic<bool> g_alwaysCarry{false};  // F2 Dev > Testing "Sacrifice: always carry over" (session only)
 
 void* Decide(void* possessed, const Ability& ab, bool forceWin) {
     auto have = ReadAbilities(possessed);
+    int rows = RowCountRaw(possessed);
+    if (rows < 0) rows = sl::kMaxRows;  // unreadable: nothing is added
     int roll = forceWin ? 0 : std::uniform_int_distribution<int>(0, 99)(g_rng);
-    auto v = sl::Decide(ab.transferable, HasKey(have, ab.key), static_cast<int>(have.size()),
-                        forceWin ? 100 : sl::kChance, roll);
+    // The F2 "always carry over" switch only forces the roll; the limit still applies.
+    auto v = sl::Decide(ab.transferable, HasKey(have, ab.key), rows, forceWin ? 100 : sl::kChance, roll);
     std::string label = AbilityLabel(ab.key);
-    logger::Info("Sacrifice: {} -> {}: {}{}{} (roll {} of chance {}%{}, weapon has {} special abilit{})", label,
-                 ClassName(possessed), sl::VerdictName(v), *ab.why ? ": " : "", ab.why, roll,
-                 forceWin ? 100 : sl::kChance, forceWin ? ", forced" : "", have.size(), have.size() == 1 ? "y" : "ies");
+    logger::Info("Sacrifice: {} -> {}: {}{}{} (roll {} of chance {}%{}, weapon shows {} attribute row(s), {} special "
+                 "abilit{})",
+                 label, ClassName(possessed), sl::VerdictName(v), *ab.why ? ": " : "", ab.why, roll,
+                 forceWin ? 100 : sl::kChance, forceWin ? ", forced" : "", rows, have.size(),
+                 have.size() == 1 ? "y" : "ies");
     if (v != sl::Verdict::kCarriedOver) return nullptr;
     void* copy = CloneAndAttachRaw(possessed, ab.modifier);
     if (!copy) {
@@ -436,14 +456,12 @@ void* Decide(void* possessed, const Ability& ab, bool forceWin) {
         return nullptr;
     }
     logger::Info("Sacrifice: {} carried over to {}: {} attribute(s), {} combat effect(s), now {} special abilities, {} "
-                 "modifiers",
+                 "modifiers, {} rows (nothing is shown to the player)",
                  label, ClassName(possessed), AttributeCount(copy), EffectCount(copy), ReadAbilities(possessed).size(),
-                 ModifierCount(possessed));
+                 ModifierCount(possessed), RowCountRaw(possessed));
     if (ab.script)
         logger::Info("Sacrifice: {} is a script ability: its source script runs for this weapon while it is equipped",
                      label);
-    g_flash = sl::CarriedText(label);
-    g_flashUntil = timing::Seconds() + 8;
     return copy;
 }
 
@@ -594,7 +612,7 @@ constexpr double kPanelLeft = 488, kPanelRight = 1038, kPanelBottom = 652, kMarg
 // panel (itemhelplogic::kFrameBottomInset). Text below it ran onto the frame.
 constexpr double kTextBottom = kPanelBottom - itemhelplogic::kFrameBottomInset;
 constexpr const char* kBg = "_root.m_PossessedFeedInterface.ds2SacrificeBg";
-constexpr unsigned kNoteColor = 0xAAD4FF, kFlashColor = 0xFFD24A, kWarnColor = 0xB0B0B0;
+constexpr unsigned kNoteColor = 0xAAD4FF, kWarnColor = 0xB0B0B0;
 
 std::atomic<DWORD> g_gameThread{0};
 void* g_root = nullptr;
@@ -731,16 +749,12 @@ void Layout(void* root, const std::string& text, unsigned color) {
 
 void UpdatePanel(void* root) {
     if (g_f.failed) return;
-    double now = timing::Seconds();
     bool open = Visible(root, kFeed);
     bool levelUp = Visible(root, "_root.m_LevelUp");
-    if (levelUp) g_flashUntil = std::max(g_flashUntil, now + 4);  // keep the message for after the level-up choice
-    if (!open) g_flashUntil = 0;
-    bool flash = !g_flash.empty() && now < g_flashUntil;
     bool rows = Visible(root, Row(1));
-    std::string text = flash ? g_flash : (rows ? g_note : std::string());
-    unsigned color = flash ? kFlashColor
-                           : (g_note.find('%') != std::string::npos ? kNoteColor : kWarnColor);
+    // Only the note before a sacrifice: whether an ability carried over is never shown (the user's "mystery" rule).
+    std::string text = rows ? g_note : std::string();
+    unsigned color = g_note.find('%') != std::string::npos ? kNoteColor : kWarnColor;
     bool want = open && !levelUp && !text.empty();
     if (want && !g_f.created) {
         g_f.created = CreateField(root);
@@ -901,6 +915,7 @@ bool CanFeed(void* item) {
     }
 }
 std::vector<Ability> Abilities(void* item) { return Ready() ? ReadAbilities(item) : std::vector<Ability>{}; }
+int RowCount(void* item) { return Ready() && item ? RowCountRaw(item) : -1; }
 int ModifierCount(void* item) { return ReadIntRaw(item, kItemMods + 8); }
 int AttributeCount(void* modifier) { return ReadIntRaw(modifier, kModAttrs + 8); }
 int EffectCount(void* modifier) { return ReadIntRaw(modifier, kModEffects + 8); }
@@ -935,7 +950,8 @@ std::string NoteFor(void* possessed, void* candidate) {
     const Ability* pick = Shown(abilities);
     if (!pick) return {};
     auto have = ReadAbilities(possessed);
-    return sl::NoteText(true, pick->transferable, HasKey(have, pick->key), static_cast<int>(have.size()),
+    int rows = RowCountRaw(possessed);
+    return sl::NoteText(true, pick->transferable, HasKey(have, pick->key), rows < 0 ? sl::kMaxRows : rows,
                         AbilityLabel(pick->key), sl::kChance);
 }
 
@@ -945,7 +961,8 @@ std::string WarnFor(void* possessed, void* candidate) {
     if (!sl::WarnBeforeSacrifice(true, IsPossessedRaw(candidate), !abilities.empty())) return {};
     const Ability* pick = Shown(abilities);
     auto have = ReadAbilities(possessed);
-    return sl::WarnText(pick->transferable, HasKey(have, pick->key), static_cast<int>(have.size()),
+    int rows = RowCountRaw(possessed);
+    return sl::WarnText(pick->transferable, HasKey(have, pick->key), rows < 0 ? sl::kMaxRows : rows,
                         AbilityLabel(pick->key), sl::kChance);
 }
 
@@ -1050,9 +1067,9 @@ void Install() {
         if ((warn = gfx::Install() && gfx::InstallExternal())) gfx::AddExternalFilter(OnExternal);
     }
     logger::Info("Sacrifice: installed (carry-over {}, panel note {}, legendaries in the sacrifice list {}, question "
-                 "before a legendary {}, level-up preview without ability rows {}); {}% chance, cap {} special "
-                 "abilities",
+                 "before a legendary {}, level-up preview without ability rows {}); {}% chance, not on a weapon with {} "
+                 "attribute rows",
                  g_feedHook ? "on" : "NOT hooked", g_detailsHook ? "on" : "off", g_canFeedHook ? "on" : "NOT hooked",
-                 warn ? "on" : "off", g_passiveHook ? "on" : "NOT hooked", sl::kChance, sl::kMaxAbilities);
+                 warn ? "on" : "off", g_passiveHook ? "on" : "NOT hooked", sl::kChance, sl::kMaxRows);
 }
 }  // namespace fixes::sacrifice

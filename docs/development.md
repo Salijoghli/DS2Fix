@@ -231,7 +231,10 @@ An item's properties are `ItemModifier` objects in a list on the item; a special
 Possessed weapon level-ups add their new stats to the weapon the same way, and the game saves every modifier of an
 item in full, so a modifier added there stays in the save. DS2Fix hooks the game's feed function (it gets the
 possessed weapon and the items being sacrificed): it notes their special ability modifiers first, and when the game
-reports the sacrifice as done, rolls for each one. On a win it builds a copy with the game's own allocator and
+reports the sacrifice as done, rolls for each one (not when the possessed weapon already shows 4 attribute rows:
+the item panel lists a modifier when it has a label and an attribute modifier, 0x1402BCFF0, stats and special
+abilities alike; the F2 "always carry over" switch only forces the roll). Nothing tells the player the result; the
+log does. On a win it builds a copy with the game's own allocator and
 `ItemModifier` constructor (label, level offset and attribute modifiers copied, the combat effects shared with the
 sacrificed weapon, which the game destroys right after), adds it to the possessed weapon's modifiers and attaches it
 with the game's own attach call, then runs the item refresh the game runs after a level-up. Abilities whose effect is

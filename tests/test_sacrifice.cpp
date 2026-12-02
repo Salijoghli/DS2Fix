@@ -123,11 +123,13 @@ TEST_CASE("sacrifice: panel note") {
     CHECK(NoteText(false, true, false, 0, "", 10).empty());
     CHECK(NoteText(true, true, false, 1, "Lich Lightning", 10) == "10% chance that Lich Lightning carries over");
     CHECK(NoteText(true, true, false, 4, "Lich Lightning", 10) ==
-          "Your possessed weapon has 4 special abilities and can't gain more");
+          "Lich Lightning can't carry over: the weapon already has 4 attributes");
+    CHECK(NoteText(true, true, false, 6, "Lich Lightning", 10) ==
+          "Lich Lightning can't carry over: the weapon already has 4 attributes");  // 4 or more rows
+    CHECK(NoteText(true, true, false, 3, "Lich Lightning", 10) == "10% chance that Lich Lightning carries over");
     CHECK(NoteText(true, true, true, 4, "Lich Lightning", 10) == "Your possessed weapon already has Lich Lightning");
     CHECK(NoteText(true, false, false, 0, "Something", 10) == "Something can't carry over");
     CHECK(NoteText(true, true, false, 0, "Midas Touch", 10) == "10% chance that Midas Touch carries over");
-    CHECK(CarriedText("Arcing") == "Arcing carried over to your possessed weapon!");
 }
 
 TEST_CASE("sacrifice: question before a legendary") {
@@ -146,7 +148,7 @@ TEST_CASE("sacrifice: question before a legendary") {
     CHECK(WarnText(true, true, 2, "Lich Lightning", 10) ==
           head + "Your possessed weapon already has Lich Lightning, so it won't carry over. Sacrifice it?");
     CHECK(WarnText(true, false, 4, "Lich Lightning", 10) ==
-          head + "Your possessed weapon has 4 special abilities, so Lich Lightning won't carry over. Sacrifice it?");
+          head + "Lich Lightning can't carry over: your possessed weapon already has 4 attributes. Sacrifice it?");
     CHECK(WarnText(false, false, 0, "Something", 10) ==
           head + "Something can't carry over to your possessed weapon. Sacrifice it?");
     // Already having it wins over being full, as in the panel note.

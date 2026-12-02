@@ -11,8 +11,9 @@
 //     source weapon's (or talisman's) script class (onEquip attaches it as an event handler of its owner, then
 //     onHitVictim / onKilled / ... do the work). For those the copied modifier names the ability and DS2Fix runs that
 //     script class for the possessed weapon (src/fixes/sacrificescript.cpp); ScriptSource gives the class.
-// Not when the possessed weapon already has that ability, or already has kMaxAbilities special abilities (the game's
-// limit of 4, from the user).
+// Not when the possessed weapon already has that ability, or already shows kMaxRows attribute rows (stats such as
+// Damage, Critical Chance, Fire Damage plus any special ability rows: every row its item panel lists; the user's rule,
+// 2026-12-02, replacing a limit of 4 special abilities).
 
 #include <cctype>
 #include <cstring>
@@ -20,7 +21,7 @@
 
 namespace sacrificelogic {
 
-constexpr int kMaxAbilities = 4;
+constexpr int kMaxRows = 4;  // attribute rows the possessed weapon may have before an ability can't carry over
 constexpr int kChance = 10;  // percent (fixed: low so possessed weapons don't get overpowered)
 constexpr int kMinChance = 1, kMaxChance = 100;
 
@@ -81,16 +82,17 @@ inline bool RollWins(int roll, int chancePct) { return roll >= 0 && roll < Clamp
 enum class Verdict {
     kNotTransferable,  // script ability / nothing to copy
     kAlreadyHas,       // the possessed weapon has this ability
-    kFull,             // the possessed weapon has kMaxAbilities special abilities
+    kFull,             // the possessed weapon already shows kMaxRows attribute rows
     kLost,             // the roll failed
     kCarriedOver,      // the roll won: copy the ability
 };
 
-// One sacrificed ability. `abilities` = special abilities the possessed weapon has now; `roll` in [0, 100).
-inline Verdict Decide(bool transferable, bool alreadyHas, int abilities, int chancePct, int roll) {
+// One sacrificed ability. `rows` = attribute rows the possessed weapon shows now (stats and special abilities);
+// `roll` in [0, 100).
+inline Verdict Decide(bool transferable, bool alreadyHas, int rows, int chancePct, int roll) {
     if (!transferable) return Verdict::kNotTransferable;
     if (alreadyHas) return Verdict::kAlreadyHas;
-    if (abilities >= kMaxAbilities) return Verdict::kFull;
+    if (rows >= kMaxRows) return Verdict::kFull;
     return RollWins(roll, chancePct) ? Verdict::kCarriedOver : Verdict::kLost;
 }
 
@@ -106,14 +108,13 @@ inline const char* VerdictName(Verdict v) {
 }
 
 // The line in the sacrifice panel for the highlighted item (empty: no line). `ability` is the shown ability name.
-inline std::string NoteText(bool hasAbility, bool transferable, bool alreadyHas, int abilities,
+inline std::string NoteText(bool hasAbility, bool transferable, bool alreadyHas, int rows,
                             const std::string& ability, int chancePct) {
     if (!hasAbility) return {};
     if (!transferable) return ability + " can't carry over";
     if (alreadyHas) return "Your possessed weapon already has " + ability;
-    if (abilities >= kMaxAbilities)
-        return "Your possessed weapon has " + std::to_string(kMaxAbilities) +
-               " special abilities and can't gain more";
+    if (rows >= kMaxRows)
+        return ability + " can't carry over: the weapon already has " + std::to_string(kMaxRows) + " attributes";
     return std::to_string(ClampChance(chancePct)) + "% chance that " + ability + " carries over";
 }
 
@@ -127,14 +128,14 @@ inline bool WarnBeforeSacrifice(bool enabled, bool possessed, bool hasAbility) {
 }
 
 // The popup text for a legendary (same cases as NoteText; `ability` is the shown ability name).
-inline std::string WarnText(bool transferable, bool alreadyHas, int abilities, const std::string& ability,
+inline std::string WarnText(bool transferable, bool alreadyHas, int rows, const std::string& ability,
                             int chancePct) {
     std::string s = "This is a legendary item: sacrificing it destroys it. ";
     if (!transferable) s += ability + " can't carry over to your possessed weapon.";
     else if (alreadyHas) s += "Your possessed weapon already has " + ability + ", so it won't carry over.";
-    else if (abilities >= kMaxAbilities)
-        s += "Your possessed weapon has " + std::to_string(kMaxAbilities) + " special abilities, so " + ability +
-             " won't carry over.";
+    else if (rows >= kMaxRows)
+        s += ability + " can't carry over: your possessed weapon already has " + std::to_string(kMaxRows) +
+             " attributes.";
     else
         s += "Its special ability, " + ability + ", has a " + std::to_string(ClampChance(chancePct)) +
              "% chance to carry over.";
@@ -240,8 +241,6 @@ inline int DropInvalidPassives(int* entries, int count) {
     }
     return kept;
 }
-
-inline std::string CarriedText(const std::string& ability) { return ability + " carried over to your possessed weapon!"; }
 
 // Possessed weapon level count through drop and pickup (vanilla exploit). The weapon's PossessedItemComponent keeps
 // the level (+0x1C, from the item level up to the cap) and the cap (+0x20, item level + kPossessedLevels; a level-up
