@@ -146,6 +146,10 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   3 s. In-game check: flag file DS2Fix_balltest (optional "delay=<s> wait=<s>", see src/balltest.h) on a save in the
   Drenchfort entrance room: expect "Rolleyball: Z1_MD2_Rm01_PushStatue was below its room ... put back" and
   "BallTest: RESULT PASS".
+- [ ] Abyssal Forge stuck balls (#42 Shadow Helm bridge, #43): done on work/fix-balls (src/fixes/rolleyball.cpp; F2 Dev
+  > Testing "Ball: Shadow Helm bridge", "Ball: Abyssal Forge stuck balls", both on), unverified in game. Check
+  (docs/test-recipes.md "Abyssal Forge balls"): DS2Fix_balltest with "stuck=1" -> "BallTest: RESULT PASS"; also look
+  whether a put-back ball rolls again (its physics may be off when wedged). (2026-12-02)
 
 - [ ] Paths that stay blocked (user, 2026-11-30, build/shots/user_blocked_path.webp: a Forge Lands cave mouth Death
   can't walk into; vanilla too). Work on work/fix-userbugs: the arena fix (src/fixes/arena.cpp) never covered a stuck
@@ -423,8 +427,7 @@ Open bugs from the web sweep of 2026-11-30; details, sources and cause hypothese
   logs "BarrierTest: RESULT"; check the barrier is gone (no collision, End animation) and reload restores it.
 - [ ] Karn: stuck in chains in the Foundry (#37), soul stone not picked up in Heart of the Mountain (#38), won't
   talk about the carved stone (#39). Foundry construct wedged in a corner (#40).
-- [ ] Balls stuck where the player can reach them: Shadow Helm bridge (#42), Abyssal Forge (#43). (Fallen
-  Drenchfort balls: fixed, see In progress.)
+- [ ] Balls stuck where the player can reach them: see In progress (Abyssal Forge balls).
 - [ ] Belial DLC Ash Town doors stay locked (#44): checked 2026-11-30: Ash Town = DLC3_Rm07, every enemy the barriers
   wait for is spawned by SpawnMonsterEventModules, so the arena fix covers stuck ones (its DS2Fix_arenatest check also
   covers this). Open edge cases needing a repro save: wave 2's trigger enabled while Death stands in it; in DLC3_Rm05a

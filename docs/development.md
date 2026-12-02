@@ -80,7 +80,7 @@ without optimisation (`DS2FIX_NO_OPTIMIZE`).
 | Idle footstep check (flag file `DS2Fix_idletest`, optional `secs=<n>`, `phases=<n>`, `delay=<s>`) | Local, in a running game session with Death standing still, keyboard untouched (see `src/idletest.h`) | Alternates smooth keyboard movement on / off per phase and logs every second the keyboard move stick reads (non-zero as the game made them / as sent on), animation sound triggers (with the object each belongs to, "(you)" = the body you control, so a Soul Splitter twin or an NPC shows apart), step-like Wwise events and Death's move states (`IdleTest: RESULT PASS|FAIL|SKIP`; FAIL names the phases with sounds while idle) |
 | Bloodless check (flag file `DS2Fix_bloodlesstest`, optional `delay=<s>`, `wait=<s>`) | Local, in a running game session (see `src/bloodlesstest.h`) | For the session, every enemy killed by something other than Death (summoned ghouls or crows) is credited to him like a Bloodless; logs each death with victim and attacker class and `BloodlessTest: RESULT PASS` once such a credit went through the game's own call |
 | Save backup check (flag file `DS2Fix_backuptest`, optional `delay=<s>`) | Local, any game session, no gameplay needed (see `src/backuptest.h`) | Never saves the game: checks the exe's fopen import is hooked and the backup folder is writable, then runs the backup on a fake slot file in `%TEMP%` through the game's own fopen / fwrite (a write backs up, a read doesn't, unchanged is skipped, keep 2 prunes, off backs up nothing); `BackupTest: RESULT PASS/FAIL` |
-| Ball check (flag file `DS2Fix_balltest`, optional `delay=<s>`, `wait=<s>`) | Local, in a running game session in the Drenchfort (see `src/balltest.h`) | Drops a Drenchfort push ball 3000 units under its statue and checks that the put-back brings it back within 300 units (`BallTest: RESULT PASS`) |
+| Ball check (flag file `DS2Fix_balltest`, optional `delay=<s>`, `wait=<s>`, `stuck=1`) | Local, in a running game session in the Drenchfort, or (`stuck=1`) in an Abyssal Forge ball room (recipe in `docs/test-recipes.md`; see `src/balltest.h`) | Drops a Drenchfort push ball 3000 units under its statue and checks that the put-back brings it back within 300 units; `stuck=1`: moves an Abyssal Forge ball into its trap (the Shadow Helm bridge) or next to Death, shortens the stuck wait to 8 s and checks it goes back to its spot as "stuck" (`BallTest: RESULT PASS`) |
 | Level-up hold check (flag file `DS2Fix_leveltest`, optional `delay=<s>`, `wait=<s>`, `scene=1`) | Local, in a running game session on a backup save (it gains a level; see `src/leveldefertest.h`) | Holds level-ups as a scene would (or waits for a real NPC dialogue with `scene=1`), gives the XP the level needs, checks the level stays until the hold ends and then goes up by one (`LevelTest: RESULT PASS`) |
 | Climb check (flag file `DS2Fix_climbtest`, optional `delay=<s>`, `wait=<s>`, `step=<s>`, `fps=60,240,0`, `vanilla=0`) | Local, in a running game session with Death on a climbable wall (see `src/climbtest.h`, recipe in `docs/test-recipes.md`) | Holds Forward / Back on the wall at each frame cap and compares the climbing speed; logs the dt the climb code gets, its per-frame snaps, how often the stuck check refused the move and its counter; then the last cap once more with the fix off (`ClimbTest: RESULT PASS` = same speed at every cap with the fix; "the fix is what helps" when the run without it is slower) |
 | Portal flight check (flag file `DS2Fix_portaltest`, optional `count=<n>`, `wait=<s>`, `fps=<cap>`) | Local, in a running game session; the Ivory Citadel statue puzzle (Z3_LD_Rm02) for a verdict, any portal flight for numbers (see `src/portaltest.h`, recipe in `docs/test-recipes.md`) | Hooks the portal exit state (only with the flag file) and logs each flight at the current frame rate: push-out speed, the exit point, distance and speed per second, the stick and the move check's stuck counter, where it stopped and the closest it came to the grate (`PortalTest: RESULT PASS` = reached the grate, FAIL = stopped short, SKIP = no flight near it). Run at 60 and 144+ FPS and with F2 "Move: stuck check per time" off to compare |
@@ -730,6 +730,25 @@ its own. A `Where:` line goes to the log when world / region / map area changed 
 `HANG` line (a try-lock: never blocks) and at a report export, whose `summary.txt` gets the block and whose
 `DS2Fix_devtest` runs `level=`, `gear=` and `goto=<region>/<x>,<y>,<z>` (equipped items, quests and save flags are
 not recreated).
+
+## How the stuck puzzle rescues work (push balls)
+
+Push balls (`src/fixes/rolleyball.cpp`, rules in `src/balllogic.h`, unit tested in `tests/test_balls.cpp`): an inline
+hook after the game's rolleyball update (`kRolleyballUpdate`, called every frame per loaded ball) finds the ball in a
+table by its Name hash (vtable +0x58; for the Abyssal Forge balls also the world's Name, `dlc2_world`, World +0x10, so a
+ball called plain "rolleyball" elsewhere is left alone) and feeds `balllogic::Watch` its position (vtable +0x70),
+Death's, whether it is dragged (PhysicsDraggableActor +0x330: the dragging object, set by the player's physics drag
+state before it raises onBeginDrag, 0x14043BD99, cleared after onEndDrag, 0x14064BB80; a ball right at Death and above
+his head also counts as held) and whether the player is in gameplay. Out of its area (below `minZ` or beyond
+`maxFromHome`) for 3 s, or stuck (Shadow Helm: resting inside the bridge's pit, not at the one-way gate, for 60 s with
+Death in the room; the other DLC balls: resting away from their start and plates for 90 s in total with Death within 400
+of it), it goes back to its placed position with setPosition (vtable +0x68), the game's own call for the Z1_LD ball;
+5 times per ball and session at most. The waits only count in gameplay and are held (not restarted) in scenes and
+menus; a dragged ball restarts them. F2 Dev > Testing switches the two DLC groups. Placed positions, plates, the
+bridge and the gate are from `media/worlds.bin` (rolleyball, physicsball_pressureswitch / pressureswitch,
+z2_ld_rm03_rotatebridge, blocker / resistancefield objects; known-bugs.md #42, #43). Open question: the rolleyball
+script removes the ball's rigid body on onPhysicsDisabled and adds it back on onPhysicsEnabled; if a wedged ball is
+unmovable because its body is out of the physics world, setPosition alone won't make it roll again.
 
 ## How the dev toolkit travels
 

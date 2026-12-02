@@ -265,6 +265,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_audio.cpp
         tests/test_gearlist.cpp
         tests/test_foundry.cpp
+        tests/test_balls.cpp
         tests/test_barrier.cpp
         tests/test_arena.cpp
         tests/test_cutsceneskip.cpp

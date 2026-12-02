@@ -26,8 +26,8 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - Fixes the crash with very high damage numbers, and the game running out of interface memory
 - Missing sound effects in busy moments
 - Known quest bugs: The Foundry's second heartstone, The Bloodless kill credit, the Drenchfort
-  push ball, enemies that get stuck in arena fights, the Archon level-up soft-lock, Uriel's barriers on Earth,
-  the GnoMAD scythe
+  push ball, the Abyssal Forge's stuck balls, enemies that get stuck in arena fights, the Archon level-up soft-lock,
+  Uriel's barriers on Earth, the GnoMAD scythe
 - Possessed weapons keep their levels when dropped, BFA unlocks, key bindings are saved at once
 - Crash and freeze logs, with a one-click problem report
 

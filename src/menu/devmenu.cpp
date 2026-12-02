@@ -27,6 +27,7 @@
 #include "fixes/enemyinfo.h"
 #include "fixes/hud.h"
 #include "fixes/postfx.h"
+#include "fixes/rolleyball.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
 #include "log.h"
@@ -346,6 +347,14 @@ void Testing() {
     if (ImGui::Checkbox("Bloom above 1: soft limit", &bloomLimit)) fixes::postfx::SetBloomLimit(bloomLimit);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Bloom 1-3 grows halos but wide bright areas (lava) don't wash out; off: a plain scale");
+    bool helmBall = fixes::rolleyball::ShadowHelmFix();
+    if (ImGui::Checkbox("Ball: Shadow Helm bridge", &helmBall)) fixes::rolleyball::SetShadowHelmFix(helmBall);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the ball wedged on the rotating bridge for 60 s goes back onto its ledge (plate drops it again)");
+    bool forgeBall = fixes::rolleyball::AbyssalForgeFix();
+    if (ImGui::Checkbox("Ball: Abyssal Forge stuck balls", &forgeBall)) fixes::rolleyball::SetAbyssalForgeFix(forgeBall);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a DLC ball that won't move while Death tries at it (90 s) or fell out goes back to its spot");
     // [HUD] BossName, switched for this session only (an in-memory override; DS2Fix.ini is not written).
     bool bossTop = _wcsicmp(config::GetString(L"HUD", L"BossName").c_str(), L"Top") == 0;
     if (ImGui::Checkbox("Boss name at the top", &bossTop)) {

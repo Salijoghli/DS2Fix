@@ -414,3 +414,41 @@ then `PortalTest: RESULT PASS|FAIL`. Compare distance per second, the stuck coun
 144+: a counter above 10 / `blocked yes` only at 144+ points at the move check; same speeds but a shorter flight
 point at the fall physics. Any other portal flight (Death through charged portals anywhere) is measured too (`RESULT
 SKIP ... none near the grate` with the numbers).
+## Abyssal Forge balls (balltest stuck=1)
+
+Shadow Helm bridge (#42), launch 1:
+```
+DS2Fix_devtest:   god=1
+                  goto=DLC2_SD_R05
+DS2Fix_balltest:  stuck=1
+                  delay=10
+```
+`goto=DLC2_SD_R05` arrives at the room's Start (13184, 6208, 392), 1600 from the bridge's pivot (11584, 6208, 128):
+the ball (DLC2_SD_Rm05_rolleyball_01) on its ledge at (11840, 6208, 768) loads with the room. Death must stay put (no
+keys). The probe moves the ball onto the bridge (11834, 6208, 200) and shortens the fix's wait to 8 s. Expected:
+`Rolleyball: put-back fix installed (9 balls: ...)`, `BallTest: DLC2_SD_Rm05_rolleyball_01 is updating at ...`,
+`BallTest: moved DLC2_SD_Rm05_rolleyball_01 into its trap (the bridge) to (11834, 6208, 200): ok`, about 8 s after it
+comes to rest `Rolleyball: DLC2_SD_Rm05_rolleyball_01 was stuck where it can't be moved at (...) (Death ... from it,
+resting 8 s); put back on its spot (11840, 6208, 768): done, now at (11840, 6208, 768)`, then `BallTest: RESULT PASS
+... put back; 2 s later at (...), N from its placed position` (N <= 300). Before the probe's move (the 10 s of
+`delay`) there must be no `Rolleyball:` line for a ball resting on its ledge. By hand afterwards (optional, 2 min):
+stand on DLC2_SD_Rm05_pressureplate_01 (12736, 6848, 638): the ball drops onto the bridge again; turn the crank
+(12736, 5568, 640) and roll it west onto DLC2_SD_Rm05_ConSwitch_01: the chest appears; while the bridge is turned or
+the ball rolls there is no `Rolleyball:` line. F2 Dev > Testing "Ball: Shadow Helm bridge" off: no put-back
+(`BallTest: RESULT FAIL no put-back within 40 s`), which is the comparison.
+
+Other Abyssal Forge balls (#43), launch 2:
+```
+DS2Fix_devtest:   god=1
+                  goto=DLC2_Rm09
+DS2Fix_balltest:  stuck=1
+                  delay=10
+```
+Arrives at DLC2_Rm09's Start (5504, -2304, 201); DLC2_Rm09_Rolleyball starts at (5219, -1744, -576). The probe puts
+the ball 200 units from Death; stand still (Death within 400 counts as trying). Expected: `BallTest: moved
+DLC2_Rm09_Rolleyball next to Death ...`, about 8 s later `Rolleyball: DLC2_Rm09_Rolleyball was stuck where it can't
+be moved ... put back on its spot (5219, -1744, -576): done`, `BallTest: RESULT PASS`. If the ball rolls away from
+Death (a slope) the probe FAILs with "no put-back within 40 s": then use `goto=DLC2_Rm06` (rolleyball_02) or
+`goto=DLC2_Rm02` (rolleyball, the main quest's ball) instead. A world name hash line `Rolleyball: a ball named ... in
+another world` means the DLC world check didn't recognise the world: the DLC rules are then off (report it).
+
