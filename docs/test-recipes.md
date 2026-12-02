@@ -24,6 +24,8 @@ Places used below (all from `src/devplaces_list.h` or a session's `Where:` line)
 | Forge lava hall | `Z1_OS_08_BN/Z1_OS_08_BN_KillRegWaypoint_01` | lava in view on arrival (bloom) |
 | Vulgrim, first world | `Z1_OS_RN_5B/-15637,-19585,12720` | ~250 units from his spawn point (-15424,-19716,12683) |
 | Samael's arena door | `Z4_LD_08/5,6900,3470` | in front of `Z4_LD_08_StartFight_Trig` (box around -5,5251,3517) |
+| Ivory Citadel climbing wall (Land of the Dead) | `Z3_LD_Rm06/29671,45837,1258` | the Sycophant climb (`Z3_LD_Rm06_ClimbSyco_01_Seen`): wall between y 45800 and 47200 at x ~29500-29750, z 1258-1933 (worlds.bin, not walked yet) |
+| Ivory Citadel statue hatch | `Z3_LD_Rm02/Z3_LD_Rm02_StatueDownGrate_Waypoint` | on the hatch (25815,41827,1000) the statue drops through; target grate at Z3_LD_Rm08's entrance (29517,42141,983) |
 
 ## Plain launch (always first after a new build)
 
@@ -366,3 +368,49 @@ stuck: outside the fight's area ...; brought it back ...`, `ArenaTest: RESULT PA
 list, inside the area ...`. With F2 Dev > Testing "Arena: keep the spawn points" off the same run ends in `RESULT SKIP
 no arena fight with Death inside it came up` (the old behaviour: no area after the last wave). Several launches may be
 needed: the fight's gates close once (autosave guard: the dev toolkit's save guard is on from its first command).
+## Climbing at 60 and 144+ FPS (climbtest; #32 vine walls, #33)
+
+```
+DS2Fix_devtest:    god=1
+                   goto=Z3_LD_Rm06/29671,45837,1258
+DS2Fix_climbtest:  fps=60,144,240,0
+                   wait=600
+```
+No flags or gear needed. The place is the Ivory Citadel's Sycophant climbing wall from the level data (not walked
+yet): if Death doesn't arrive next to it, jump onto the nearest climbable wall (vines or handholds; any PlayerClimb
+wall shows the bug) within `wait`. A save standing at a reported vine wall works the same without `goto=`. The probe
+starts once Death has hung on the wall for 1 s, then holds Forward / Back for 2 s each per cap and the last cap once
+more with the fix off. Expected: `ClimbTest: Death is climbing; keys ...`, one `ClimbTest: cap <n> fps: <speed>
+units/s climbing ...; move refused as stuck in 0 updates` line per cap, the vanilla phase with `refused` > 0 at 240 /
+uncapped, `ClimbTest: RESULT PASS climb speed is the same at every cap (fix on): ...; ... (the vanilla check blocks
+it: the fix is what helps)`. By hand: F2 Dev > Testing "Climb: stuck check per time" off at 144+ FPS: one step, then
+Death hangs still (the bug); on: he climbs. Once more with Caps Lock held (the players' workaround) to compare.
+
+## Ivory Citadel statue flight at 60 and 144+ FPS (portaltest; #34)
+
+```
+DS2Fix_devtest:     god=1
+                    gear=voidwalker
+                    gear=soulsplitter
+                    flag=Z3_LD/Z3_LD_Rm02_Intro_Cine_Played=True
+                    flag=Z3_LD/Z3_LD_Rm02_Initial_Enc_Complete=True
+                    flag=Z3_LD/Z3_LD_Rm02_Statue_Puzzle_Completed=False
+                    goto=Z3_LD_Rm02/Z3_LD_Rm02_StatueDownGrate_Waypoint
+DS2Fix_portaltest:  count=1
+                    wait=1800
+```
+By hand (the probe only watches): with the Voidwalker below the hatch make the two portals charged (hold the fire
+button until it releases): one on the floor under the hatch, one on the wall facing the grate; go up, stand on the
+hatch (`Z3_LD_Rm02_SplitterTriggerRegion`), split with Soul Splitter, put the two souls on the pressure plates
+(`Z3_LD_Rm02_Switch_PressurePlate_01` at 26155,42211,1146 and `_02` at 25498,41130,996). The hatch opens, the statue
+drops into the floor portal and flies out of the wall portal to the grate (Z3_LD_Rm08 entrance, 29517,42141). A save
+from before the puzzle is safer than the flags (the room's other state is not set by them). Run it once at 60 FPS
+(`fps=60` in the probe file, or `[FrameLimiter] MaxFps = 60`) and once at 144+ (`fps=144` / `fps=0`), and at 144+
+once more with F2 Dev > Testing "Move: stuck check per time" off. Expected per flight: `PortalTest: flight 1 starts:
+... push-out <n> units/s ... near the Ivory Citadel grate`, `PortalTest: through the portal after ...`, one `+<t> s:
+<d> units from the exit (<v> u/s this second) ... stuck counter <n>, blocked <yes|no>` line a second, `PortalTest:
+flight 1 ended (...)`, `PortalTest: flight 1 reached|stopped short of the Ivory Citadel grate (closest <d> units)`,
+then `PortalTest: RESULT PASS|FAIL`. Compare distance per second, the stuck counter and `blocked` between 60 and
+144+: a counter above 10 / `blocked yes` only at 144+ points at the move check; same speeds but a shorter flight
+point at the fall physics. Any other portal flight (Death through charged portals anywhere) is measured too (`RESULT
+SKIP ... none near the grate` with the numbers).

@@ -169,6 +169,7 @@ add_library(DS2Fix SHARED
     src/minimaptest.cpp
     src/leveldefertest.cpp
     src/climbtest.cpp
+    src/portaltest.cpp
     src/randomizertest.cpp
     src/scalingtest.cpp
     src/appearancetest.cpp
