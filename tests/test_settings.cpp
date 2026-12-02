@@ -93,7 +93,8 @@ TEST_CASE("the menus hold only player choices: no fixes, tuning numbers or devel
         {L"Sacrifice", L"Enabled"}, {L"Sacrifice", L"Chance"},  {L"Audio", L"VoiceLimit"}, {L"SaveBackup", L"Keep"},
         {L"CrashLog", L"Enabled"},  {L"Debug", L"VerboseLog"},  {L"Collectibles", L"Pages"}, {L"Collectibles", L"Relics"},
         {L"Collectibles", L"Stonebites"}, {L"Collectibles", L"Gnomes"}, {L"Collectibles", L"Chests"},
-        {L"Collectibles", L"Coins"}, {L"Gun", L"AimCircleScale"}, {L"Photo", L"SteamScreenshots"}};
+        {L"Collectibles", L"Coins"}, {L"Gun", L"AimCircleScale"}, {L"Photo", L"SteamScreenshots"},
+        {L"Camera", L"EditorKey"}};
     for (auto& s : settings::All())
         for (auto& [section, key] : dropped) {
             CAPTURE(N(std::wstring(section) + L"." + key));

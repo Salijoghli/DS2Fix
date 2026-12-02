@@ -42,6 +42,14 @@ void AddMouseFilter(void (*fn)(RAWMOUSE& m));
 bool IsGameActive();
 // GetAsyncKeyState(vk) is down, and the game is active (not a key typed in another app).
 bool KeyDown(int vk);
+// DS2Fix's key bindings (menu key, HUD key) may act now: the game is active, no Alt or Windows key is held (Alt+Tab,
+// Win+... belong to Windows), and the game has been the active window for 0.3 s (not the press that brought it back).
+// Callers fire on a press edge seen with KeyDown and only if this is true at that moment, so a press made while it
+// was false never fires later.
+bool HotkeysAllowed();
+// For a key row waiting for a key: the first key held now that config::KeyBindable accepts (not Esc, which cancels),
+// or 0; always 0 while Alt or a Windows key is held (Alt+Tab is never taken) or another app is active.
+int PressedBindableKey();
 // The physical key state, also while another app is active. Only for noticing keys that are up (lost releases),
 // never to act on a press.
 bool PhysicalKeyDown(int vk);

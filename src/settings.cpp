@@ -118,9 +118,6 @@ std::vector<Setting> Build() {
              "Screen shake from hits, landings, explosions and bosses. 100% = game default, 0% = none. Cutscenes "
              "are unchanged.",
              K::Float, 100, 0, 100, "%.0f%%", nullptr, {}, false, Reload});
-        add({kCam, L"Camera", L"EditorKey", "Camera editor key",
-             "Opens the camera editor during gameplay. None by default.", K::Key, 0, 0, 0, nullptr, L"", {}, false,
-             menu::cameditor::Reload});
         add({kCam, L"Camera", L"NoLockOnBars", "No black bars when locked on",
              "The game slides thin black bars in at the top and bottom while you're locked on to an enemy. On = no "
              "bars; the picture under them is always drawn, so nothing else changes.",
@@ -507,7 +504,6 @@ std::vector<Setting> Build() {
         const char* label;
     } kShort[] = {
         {L"Collectibles", L"Collected", "Found collectibles"},
-        {L"Camera", L"EditorKey", "Editor key"},
         {L"Camera", L"NoLockOnBars", "No lock-on black bars"},
         {L"Camera", L"NoCutsceneBars", "No cutscene black bars"},
         {L"Gear", L"ControllerNext", "Pad next gear"},
@@ -746,7 +742,9 @@ size_t PageTextMax(const Setting& s) {
             }
             break;
         case Kind::Key:
-            v.text = L"PageDown";  // a long key name
+            v.text = L"PageDown";  // shown as "Page Down"; a long key name (the longest bindable: "Middle mouse")
+            take();
+            v.text = L"MouseMiddle";
             take();
             break;
         default: break;
@@ -874,6 +872,7 @@ bool Parse(const Setting& s, const std::wstring& text, Value& out, std::string& 
             if (is(L"none")) return true;  // no key ("0" is the 0 key)
             auto vk = config::ParseKey(text);
             if (!vk) return err = "needs a key name (F5, PageDown, A) or a 0x code", false;
+            if (!config::KeyBindable(*vk)) return err = "can't be a Windows, Alt, Shift or Ctrl key", false;
             out.text = config::KeyName(*vk);
             return true;
         }
@@ -903,7 +902,10 @@ std::string Format(const Setting& s, const Value& v) {
             std::snprintf(buf, sizeof buf, fmt.c_str(), static_cast<double>(v.f));
             return buf;
         }
-        case Kind::Key: return v.text.empty() ? "None" : Narrow(v.text);
+        case Kind::Key: {  // the key's name as people know it: "Page Down", "F2", "None"
+            auto vk = v.text.empty() ? std::nullopt : config::ParseKey(v.text);
+            return vk ? Narrow(config::KeyLabel(*vk)) : v.text.empty() ? std::string("None") : Narrow(v.text);
+        }
         case Kind::Choice: return Narrow(v.text);
         case Kind::Action: return "";
     }

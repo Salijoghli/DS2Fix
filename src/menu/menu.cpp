@@ -128,14 +128,11 @@ void PollKeyBinding() {
         g_binding = -1;
         return;
     }
-    for (int vk = 3; vk < 255; ++vk) {  // skip left/right mouse buttons (used to click the button itself)
-        if (vk == VK_ESCAPE || vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU) continue;
-        if (input::KeyDown(vk)) {
-            g_values[g_binding].text = config::KeyName(vk);
-            Commit(g_binding);
-            g_binding = -1;
-            return;
-        }
+    // Not the Windows / Alt / modifier keys, nothing while Alt is held (Alt+Tab), not the mouse buttons that click.
+    if (int vk = input::PressedBindableKey()) {
+        g_values[g_binding].text = config::KeyName(vk);
+        Commit(g_binding);
+        g_binding = -1;
     }
 }
 
@@ -170,7 +167,7 @@ void DrawSetting(size_t i) {
             break;
         }
         case settings::Kind::Key: {
-            std::string text = g_binding == static_cast<int>(i) ? "press a key... (Esc cancels)" : Narrow(v.text);
+            std::string text = g_binding == static_cast<int>(i) ? "press a key... (Esc cancels)" : settings::Format(s, v);
             if (ImGui::Button(text.c_str(), ImVec2(ImGui::GetContentRegionAvail().x * 0.55f, 0))) g_binding = static_cast<int>(i);
             ImGui::SameLine();
             ImGui::TextUnformatted(label);
@@ -437,7 +434,8 @@ void PresentImpl(IDirect3DDevice9* device) {
     if (!g_initialized) return;
     bool down = g_menuKey && input::KeyDown(g_menuKey);
     bool editorBusy = cameditor::Busy() || photomode::Busy();  // camera editor / photo mode: no menu meanwhile
-    if (down && !g_keyWasDown && g_binding < 0 && !editorBusy) SetOpen(!g_open);
+    // A press while Alt / a Windows key is held or on the way back to the game (input::HotkeysAllowed) never counts.
+    if (down && !g_keyWasDown && g_binding < 0 && !editorBusy && input::HotkeysAllowed()) SetOpen(!g_open);
     g_keyWasDown = down;
     if (g_openRequest.exchange(false) && !g_open && !editorBusy) SetOpen(true);
 

@@ -1358,14 +1358,8 @@ void OnTick() {
             EndCapture(0, VK_ESCAPE, false);
         } else if (PadB()) {
             EndCapture(0, 0, true);
-        } else {
-            for (int vk = 3; vk < 255; ++vk) {  // not the left / right mouse buttons (used to click the row)
-                if (vk == VK_ESCAPE || vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU) continue;
-                if (input::KeyDown(vk)) {
-                    EndCapture(vk, vk, false);
-                    break;
-                }
-            }
+        } else if (int vk = input::PressedBindableKey()) {  // no Windows / Alt / modifier key, nothing during Alt+Tab
+            EndCapture(vk, vk, false);
         }
     }
     if (g_loadCheckAt > 0 && Now() >= g_loadCheckAt && Alive()) {
