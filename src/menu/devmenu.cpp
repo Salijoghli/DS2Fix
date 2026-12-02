@@ -304,6 +304,10 @@ void Testing() {
     if (ImGui::Checkbox("Stuck scene: finish it", &stuckScene)) fixes::cutsceneskip::SetStuckFinish(stuckScene);
     ImGui::SameLine();
     ImGui::TextDisabled("on: a scene sitting at its end for 5 s (no popup up) gets a normal finish (#19, Guardian)");
+    bool gearRefresh = fixes::gearscroll::GearRefresh();
+    if (ImGui::Checkbox("Gear refresh after a story swap", &gearRefresh)) fixes::gearscroll::SetGearRefresh(gearRefresh);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: gear a script swaps (Voidwalker -> Phasewalker) is equipped and selected as a load does (#48)");
     bool splitStill = fixes::gearscroll::SplitStill();
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();

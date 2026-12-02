@@ -33,4 +33,18 @@ bool TestSelectGear(int slot);
 // Deathgrip probe (griptest.cpp), game thread: the gear owner's Deathgrip gear (the lookup the game's
 // GhostHookConditional calls) and its target record fields (type, target-valid flag). False if not found.
 bool DeathgripTarget(void** gear, int* type, bool* valid);
+
+// Gear refresh after a story swap (#48, Lilith's Voidwalker -> Phasewalker): on by default; F2 Dev > Testing switches
+// it until confirmed in game. Any thread.
+bool GearRefresh();
+void SetGearRefresh(bool on);
+struct GearSwapInfo {
+    unsigned swaps = 0, refreshes = 0;  // swaps seen / refreshes run so far
+    int slot = -1;                      // radial slot of the last swap
+    int equipped = -1, active = -1;     // after the last refresh: the new item equipped / the active gear (-1 unknown)
+    bool pending = false;               // a refresh waits for gameplay
+};
+GearSwapInfo GearSwapNow();  // game thread
+// Game thread: the gear as of the last look ("Redemption (equipped) [active], ..."), the item count (-1 = not read).
+int GearSummary(char* out, size_t cap);
 }
