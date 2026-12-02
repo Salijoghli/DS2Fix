@@ -36,6 +36,8 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - A steady jump camera, and aiming up to 80 degrees
 - Photo mode from the pause menu: free camera, filters, PNG screenshots
 - Free-moving radial menu with the mouse, smooth keyboard movement, gear switching with the mouse wheel
+- Key combos: bind Shift, Ctrl or Alt + a key (e.g. Shift + 1) on the Key Bindings screen; picking a key that is
+  already taken swaps the two actions
 - Mouse pointer and key binding fixes
 - Pickup guns (Salvation on Earth): no recoil, a small steady aim circle, hold the key to drop
 
