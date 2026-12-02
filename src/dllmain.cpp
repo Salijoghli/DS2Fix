@@ -205,7 +205,6 @@ static DWORD WINAPI InitHooks(LPVOID) {
     climbtest::Install(g_dir);  // climbing frame-rate measurement; nothing (no hook) without the flag file
     portaltest::Install(g_dir);  // portal flight measurement (Ivory Citadel statue); hooks only with the flag file
     leveldefertest::Install(g_dir);  // level-up hold check; nothing without the flag file
-    balltest::Install(g_dir);  // Drenchfort ball put-back check; nothing without the flag file
     minimaptest::Install(g_dir);  // minimap markers against the minimap; nothing without the flag file
     balltest::Install(g_dir);  // push ball put-back check; nothing without the flag file
     foundrytest::Install(g_dir);  // Foundry third heartstone retry check; nothing without the flag file
