@@ -56,6 +56,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "itemhelplogic.h"
 #include "sacrificelogic.h"
 #include "timing.h"
 
@@ -555,7 +556,9 @@ int ReadRows(void* root, sl::NoteRow (&rows)[6]) {
 void Layout(void* root, const std::string& text, unsigned color) {
     sl::NoteRow rows[6];
     int shown = ReadRows(root, rows);
-    sl::NoteSpot spot = sl::PlaceNote(rows, kPanelRight, kMargin, 2, 545, 522);
+    // Right edge: the background's SWF bound minus its frame and the inner padding, as in the inventory panel
+    // (itemhelplogic::kFrameTextInset; text up to the bound touched the frame there).
+    sl::NoteSpot spot = sl::PlaceNote(rows, kPanelRight, itemhelplogic::kFrameTextInset, 2, 545, 522);
     double left = spot.x, y = spot.y, w = spot.w;
     std::string f = kField;
     gfx::SetNumber(root, (f + "._x").c_str(), left);

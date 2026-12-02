@@ -417,10 +417,27 @@ inline int WrappedLines(const std::string& text, int perLine) {
     return lines;
 }
 
-// The inventory panel's text area for up to 4 rows (the free right column, measured in game: 232.6 x 120.6 at the
-// row label's font, $MenuFontSmall 14 px, about 17.7 px per line). Conservative: 7 px per character on average.
-constexpr int kPanelCharsPerLine = 232 / 7;  // 33
-constexpr int kPanelLines = 6;               // 120.6 / 17.7, rounded down
+// Right edge for DS2Fix's text in the inventory panel (m_ItemSelection units). The panel's background shape reaches
+// x 452 (SWF), but its ragged frame covers the outer part: in the user's screenshot (Guillotine, 1.0 px per unit
+// measured from the rows) the dark inner area ends near x 423 and the game's own "Level: 19" ends at x 411. Text
+// wrapped at the row cell's right edge (433.9) touched the frame ("rises with" on it), so DS2Fix's text ends where
+// the level text does: the same inner padding as the panel's left side.
+constexpr double kInventoryTextRight = 411;
+// The same inset for other panels whose background bounds come from a SWF shape with that frame (the sacrifice panel:
+// x 488..1038): the frame's 29 units plus the 12 units of padding.
+constexpr double kFrameTextInset = 452 - kInventoryTextRight;  // 41
+
+// Width of a text column that starts at x, at most the row cell's width and never past textRight. 0 if no room.
+inline double ColumnWidth(double x, double cellWidth, double textRight) {
+    double w = std::min(cellWidth, textRight - x);
+    return w > 0 ? w : 0;
+}
+
+// The inventory panel's text area for up to 4 rows (the free right column, from row 5 at x 201.3 to
+// kInventoryTextRight: 209.7 x 120.6 at the row label's font, $MenuFontSmall 14 px, about 17.7 px per line).
+// Conservative: 7 px per character on average (measured: about 6 in the Guillotine screenshot).
+constexpr int kPanelCharsPerLine = static_cast<int>((kInventoryTextRight - 201.3) / 7);  // 29
+constexpr int kPanelLines = 6;                                                          // 120.6 / 17.7, rounded down
 
 // ---- Item panels found at run time -----------------------------------------------------------------------------------
 // A property row clip (the shared SubHeader component: m_TextField = label, m_SubTextField = value), by path.

@@ -68,6 +68,16 @@ TEST_CASE("itemhelp: colouring keeps the text and marks the core words") {
     CHECK(AbilityParagraph("Midas Touch", "x").rfind(std::string("<font color=\"") + kGold + "\">Midas Touch</font>: ", 0) == 0);
 }
 
+TEST_CASE("itemhelp: the right column ends inside the panel's frame") {
+    // Row 5 (x 201.3, 232.6 wide): wrapped at 411, not at the cell's edge 433.9 (the frame, user screenshot).
+    CHECK(ColumnWidth(201.3, 232.6, kInventoryTextRight) == doctest::Approx(209.7));
+    CHECK(201.3 + ColumnWidth(201.3, 232.6, kInventoryTextRight) <= kInventoryTextRight);
+    CHECK(ColumnWidth(201.3, 100, kInventoryTextRight) == doctest::Approx(100));  // a narrower cell stays
+    CHECK(ColumnWidth(420, 232.6, kInventoryTextRight) == 0);                     // no room
+    CHECK(kFrameTextInset == doctest::Approx(41));
+    CHECK(kPanelCharsPerLine == 29);
+}
+
 TEST_CASE("itemhelp: wrapped line count") {
     CHECK(WrappedLines("", 10) == 1);
     CHECK(WrappedLines("aaaa bbbb", 10) == 1);
@@ -87,13 +97,14 @@ static std::string Spaced(const char* key) {
 }
 
 TEST_CASE("itemhelp: every explanation fits the inventory panel without being cut") {
-    // The free right column (4 or fewer rows; measured 232.6 x 120.6 px at the 14 px row font): at a conservative
-    // 7 px per character, 33 characters a line and 6 lines, with the scaling line too (an item can have both).
+    // The free right column (4 or fewer rows; 209.7 x 120.6 px at the 14 px row font, kept inside the frame): at a
+    // conservative 7 px per character, 29 characters a line and 6 lines, with the one-line scaling line too (an item
+    // can have both).
     // (With 5+ rows the text spans both columns and the panel extends below it; More Info scrolls.)
     for (const auto& a : kAbilities) {
         std::string ability = StripTags(AbilityParagraph(Spaced(a.name), a.text));
         CAPTURE(ability);
-        CHECK(WrappedLines(ability, kPanelCharsPerLine) <= kPanelLines - 2);
+        CHECK(WrappedLines(ability, kPanelCharsPerLine) <= kPanelLines - 1);
         std::string both = JoinHelp(ability, ScalingText(false));
         CHECK(WrappedLines(both, kPanelCharsPerLine) <= kPanelLines);
         std::string both2 = JoinHelp(ability, ScalingText(true));

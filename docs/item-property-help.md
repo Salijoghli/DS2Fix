@@ -363,8 +363,12 @@ found at run time **[U, untested in game]**:
 - The game's own "Special Ability: <name>" row value (plain text field `m_SubTextField`) is recoloured gold with
   `textColor` while the row shows the Special Ability label (inventory and run-time panels; re-applied every frame,
   since the movie refills the rows on each highlight).
-- Fit: the inventory panel's right column is 232.6 x 120.6 px at the row font ($MenuFontSmall 14 px, ~17.7 px per
-  line; measured in game). A unit test wraps every explanation (with the game-style name) plus either scaling line at
-  33 characters per line (7 px a character, conservative) and requires at most 6 lines (4 for the ability alone).
+- Fit: the inventory panel's right column is 209.7 x 120.6 px at the row font ($MenuFontSmall 14 px, ~17.7 px per
+  line; measured in game): from row 5 (x 201.3) to x 411 (`itemhelplogic::kInventoryTextRight`), where the game's
+  "Level" text ends. Wrapped at the row cell's edge (433.9) the text touched the panel's ragged frame (user screenshot,
+  Guillotine), whose dark inner area ends near x 423 although the background shape reaches 452. The sacrifice panel's
+  note keeps the same inset from its background's right bound (`kFrameTextInset`, 41). A unit test wraps every
+  explanation (with the game-style name) plus the scaling line at 29 characters per line (7 px a character,
+  conservative; about 6 measured) and requires at most 6 lines (5 for the ability alone).
   Demonfire was shortened to fit. Beyond that the field still never cuts: it shrinks to 75 % and the panel's backing
   extends below it; with 5+ rows it spans both columns; More Info scrolls.

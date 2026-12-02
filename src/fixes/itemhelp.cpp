@@ -476,7 +476,7 @@ Rect Area(int rows) {
     if (rows <= 4) {
         a.x = g_ps.row[5].x;
         a.y = g_ps.row[5].y;
-        a.w = std::min(g_ps.row[5].w, kPanelRight - kMargin - a.x);
+        a.w = itemhelplogic::ColumnWidth(a.x, g_ps.row[5].w, itemhelplogic::kInventoryTextRight);
     } else {
         double minX = 1e9, maxR = -1e9, maxB = -1e9;
         for (int i = 1; i <= 8; ++i) {
@@ -487,7 +487,7 @@ Rect Area(int rows) {
         }
         a.x = minX;
         a.y = maxB + kGap;
-        a.w = std::min(maxR, kPanelRight - kMargin) - minX;
+        a.w = std::min(maxR, itemhelplogic::kInventoryTextRight) - minX;  // inside the frame (itemhelplogic)
     }
     a.h = kPanelBottom - kMargin - a.y;
     return a;

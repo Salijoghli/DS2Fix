@@ -10,6 +10,7 @@
 #include "itemtexttest.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -278,6 +279,10 @@ bool CheckPanel(void* root, const std::string& where) {
     if (hb.y + hb.h > kPanelBottom + 1 && !Visible(root, kHelpBg))
         Fail(std::format("{}: DS2Fix help runs past the panel ({:.0f} > {:.0f}) without the backing", w, hb.y + hb.h,
                          kPanelBottom));
+    double textRight = hb.x + std::max(0.0, std::min(hb.w, Num(root, std::string(kHelp) + ".textWidth", 0) + 4));
+    if (textRight > ihl::kInventoryTextRight + 1)
+        Fail(std::format("{}: DS2Fix help reaches x {:.0f}, into the panel's frame (text ends at {:.0f})", w, textRight,
+                         ihl::kInventoryTextRight));
     return true;
 }
 
