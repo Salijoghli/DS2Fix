@@ -246,6 +246,20 @@ is equipped; on unequip it raises `onUnequip` and detaches it. A watcher checks 
 second, so this also comes back after loading a save. The panel line is a text field DS2Fix adds to the sacrifice panel of the
 inventory movie, under the candidate's property rows, in the rows' own font.
 
+The question before a sacrifice: the game asks only for possessed weapons. On Sacrifice the sacrifice screen
+(`PossessedFeedInterface.onSelectionPopupClick`) calls the inventory script's `needsFeedConfirmation(container,
+index)` (`ui_inventory/charactermenu_inventory` in `scripts.obsp`: `getItem`, then `Game.isPossessed(item)`); on true
+it calls `confirmFeedOperation`, which opens the game's `ui_core/genericpopup` with `$UI.FeedItem.Header` /
+`$UI.FeedItem.Confirmation` (MenuMode `FEEDCONFIRM`), and Yes runs the movie's `onFeedConfirm`, the sacrifice. A
+legendary (special ability, not possessed) got no question, since only DS2Fix lists them. DS2Fix works its question
+out with the highlighted candidate's rows (`WarnFor`, by container index), answers `needsFeedConfirmation` with true
+for it (ExternalInterface filter; `gfx::SetExternalResult`, the AS2 MovieRoot's SetExternalInterfaceRetVal, vtable
+slot 0xE0: GFx clears the return value before the handler runs and hands it to ActionScript after, 0x140C85643 /
+0x140C85671) and asks the native menu to show its text in place of `$UI.FeedItem.Confirmation` for that one popup
+(`menu::native::SetPopupText`; the popup is fitted to the text as the other game popups). Title, buttons and the Yes
+path stay the game's. The game's own text is logged once (`Sacrifice: the game's sacrifice question: ...`). F2 Dev >
+Testing "Sacrifice: ask before a legendary" switches it off for comparison.
+
 Developer test: an empty file `DS2Fix_sacrificetest` in the game folder makes DS2Fix check the copy once in gameplay
 (with the roll forced to win) on a possessed weapon, for a data ability and a script ability from the inventory (for
 the script one it also starts and stops its script, and with Fate checks its buff), and take it all off again within

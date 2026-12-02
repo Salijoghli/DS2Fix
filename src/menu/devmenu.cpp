@@ -247,6 +247,10 @@ void Testing() {
     if (ImGui::Checkbox("Sacrifice: always carry over", &carry)) fixes::sacrifice::SetAlwaysCarry(carry);
     ImGui::SameLine();
     ImGui::TextDisabled("on: every sacrificed special ability carries over (test the transfer); off: the normal 10%% chance");
+    bool warn = fixes::sacrifice::WarnLegendary();
+    if (ImGui::Checkbox("Sacrifice: ask before a legendary", &warn)) fixes::sacrifice::SetWarnLegendary(warn);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the game's sacrifice question (as for possessed weapons) also for legendaries; off: none");
     bool targetScale = fixes::gun::AimTargetScaleFix();
     if (ImGui::Checkbox("Aim: target name at lock-on size", &targetScale)) fixes::gun::SetAimTargetScaleFix(targetScale);
     ImGui::SameLine();

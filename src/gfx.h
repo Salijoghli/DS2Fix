@@ -46,6 +46,10 @@ bool Invoke(void* root, const char* path, const Value* args, unsigned n);  // ca
 // movie had made it (not seen by the filters), e.g. ("A", {"Save", "loadContinueGame"}) runs that script function the
 // way the movies' own calls do. The return value goes to the movie and is lost. False if there is no call to borrow.
 bool CallGame(const char* method, Value* args, unsigned n);
+// Only from inside an ExternalFilter: the value ExternalInterface.call returns to ActionScript for the call being
+// filtered (the AS2 MovieRoot's SetExternalInterfaceRetVal, vtable slot 0xE0, which the game's own handlers call with
+// a script function's result). Then drop the call (return true), or the game's handler sets it again.
+bool SetExternalResult(void* root, const Value& v);
 // The same call for a movie the caller knows is alive (a GFx::MovieImpl, e.g. the HUD movie during a HUD update
 // listener), outside any filter; game thread. Hands on the handler object of the last ExternalInterface call seen
 // (false if none was seen yet). The "A" method resolves a global script object by name (not "this" / "parent", which

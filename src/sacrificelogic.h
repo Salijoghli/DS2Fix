@@ -117,6 +117,42 @@ inline std::string NoteText(bool hasAbility, bool transferable, bool alreadyHas,
     return std::to_string(ClampChance(chancePct)) + "% chance that " + ability + " carries over";
 }
 
+// Warning before a sacrifice. The game asks only before a possessed weapon is sacrificed: the sacrifice screen calls
+// the inventory script's needsFeedConfirmation(container, index), which answers Game.isPossessed(item), and on true
+// confirmFeedOperation opens the game's popup ($UI.FeedItem.Header / $UI.FeedItem.Confirmation, Yes / No). Legendaries
+// (items with a special ability, which only DS2Fix puts in the list) got no question. DS2Fix answers true for them,
+// so the same popup comes, with WarnText as its text. Possessed weapons keep the game's own text.
+inline bool WarnBeforeSacrifice(bool enabled, bool possessed, bool hasAbility) {
+    return enabled && !possessed && hasAbility;
+}
+
+// The popup text for a legendary (same cases as NoteText; `ability` is the shown ability name).
+inline std::string WarnText(bool transferable, bool alreadyHas, int abilities, const std::string& ability,
+                            int chancePct) {
+    std::string s = "This is a legendary item: sacrificing it destroys it. ";
+    if (!transferable) s += ability + " can't carry over to your possessed weapon.";
+    else if (alreadyHas) s += "Your possessed weapon already has " + ability + ", so it won't carry over.";
+    else if (abilities >= kMaxAbilities)
+        s += "Your possessed weapon has " + std::to_string(kMaxAbilities) + " special abilities, so " + ability +
+             " won't carry over.";
+    else
+        s += "Its special ability, " + ability + ", has a " + std::to_string(ClampChance(chancePct)) +
+             "% chance to carry over.";
+    return s + " Sacrifice it?";
+}
+
+// For the popup's htmlText field: & < > as entities.
+inline std::string HtmlEscape(const std::string& s) {
+    std::string out;
+    for (char c : s) {
+        if (c == '&') out += "&amp;";
+        else if (c == '<') out += "&lt;";
+        else if (c == '>') out += "&gt;";
+        else out += c;
+    }
+    return out;
+}
+
 // Where the panel note goes. The candidate's rows are two columns of three (rows 1-3 left, 4-6 right; the movie fills
 // them in order). Under the rows the panel's dark area ends right below row 3 (user screenshot: the note under three
 // rows sat on the frame's lower edge), so the note goes into the free right column: beside row 1 when no right row

@@ -130,6 +130,32 @@ TEST_CASE("sacrifice: panel note") {
     CHECK(CarriedText("Arcing") == "Arcing carried over to your possessed weapon!");
 }
 
+TEST_CASE("sacrifice: question before a legendary") {
+    // Only legendaries (a special ability) that aren't possessed: the game asks itself for possessed weapons.
+    CHECK(WarnBeforeSacrifice(true, false, true));
+    CHECK_FALSE(WarnBeforeSacrifice(true, true, true));    // possessed: the game's own question
+    CHECK_FALSE(WarnBeforeSacrifice(true, true, false));
+    CHECK_FALSE(WarnBeforeSacrifice(true, false, false));  // plain item: no question, as in the game
+    CHECK_FALSE(WarnBeforeSacrifice(false, false, true));  // switched off (F2)
+
+    const std::string head = "This is a legendary item: sacrificing it destroys it. ";
+    CHECK(WarnText(true, false, 1, "Lich Lightning", 10) ==
+          head + "Its special ability, Lich Lightning, has a 10% chance to carry over. Sacrifice it?");
+    CHECK(WarnText(true, false, 0, "Midas Touch", 250) ==
+          head + "Its special ability, Midas Touch, has a 100% chance to carry over. Sacrifice it?");
+    CHECK(WarnText(true, true, 2, "Lich Lightning", 10) ==
+          head + "Your possessed weapon already has Lich Lightning, so it won't carry over. Sacrifice it?");
+    CHECK(WarnText(true, false, 4, "Lich Lightning", 10) ==
+          head + "Your possessed weapon has 4 special abilities, so Lich Lightning won't carry over. Sacrifice it?");
+    CHECK(WarnText(false, false, 0, "Something", 10) ==
+          head + "Something can't carry over to your possessed weapon. Sacrifice it?");
+    // Already having it wins over being full, as in the panel note.
+    CHECK(WarnText(true, true, 4, "Arcing", 10).find("already has Arcing") != std::string::npos);
+
+    CHECK(HtmlEscape("Bheithir's Fire") == "Bheithir's Fire");
+    CHECK(HtmlEscape("a < b & c > d") == "a &lt; b &amp; c &gt; d");
+}
+
 TEST_CASE("sacrifice: possessed weapon level count survives drop and pickup") {
     // Item level 15: levels 15..20, cap 20. onPickup sets level 15, cap 20 again.
     CHECK(GainedLevels(15, 20) == 0);

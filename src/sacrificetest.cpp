@@ -166,6 +166,14 @@ void Run() {
         bool anyPossessed = false;
         for (void* q : possessed) anyPossessed = anyPossessed || sac::CanFeed(q);
         check(!anyPossessed, "possessed weapons are not in the sacrifice list");
+        // The question before a sacrifice: DS2Fix's text for the legendaries, the game's own for possessed weapons.
+        std::string warn = sac::WarnFor(p, sources[0].item);
+        logger::Info("SacrificeTest: sacrifice question for {}: \"{}\"", sac::ClassName(sources[0].item), warn);
+        check(warn.find("legendary") != std::string::npos && warn.find("Sacrifice it?") != std::string::npos,
+              "a legendary gets the sacrifice question");
+        bool possessedText = false;
+        for (void* q : possessed) possessedText = possessedText || !sac::WarnFor(p, q).empty();
+        check(!possessedText, "possessed weapons keep the game's own question");
     }
     auto countClass = [&](const char* cls) {
         int c = 0, m = CollectRaw(items, 2048);
@@ -195,6 +203,8 @@ void Run() {
               label + ": same attribute and combat effect modifiers as the source");
         check(sac::NoteFor(p, src.item).find("already has") != std::string::npos,
               label + ": the note then says the weapon already has it");
+        check(sac::WarnFor(p, src.item).find("already has") != std::string::npos,
+              label + ": the sacrifice question then says the weapon already has it");
         check(sac::SacrificeAbility(p, src.ab, true) == nullptr, label + ": a second copy is refused");
         if (src.ab.script) {
             std::string cls = scr::ClassFor(p, src.ab.key);

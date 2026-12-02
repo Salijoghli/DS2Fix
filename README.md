@@ -62,7 +62,7 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - No "Random Item" popup for shop items that are always the same (Legacy Artifact)
 - Wear the look of another armor set or weapon while keeping the stats of the equipped one
 - Sacrificed weapons can pass their special abilities to a possessed weapon, and legendary weapons can now be
-  sacrificed too (the game didn't allow it)
+  sacrificed too (the game didn't allow it), after the game's own "are you sure" question
 
 **World map**
 - Zoom, pan, set waypoints, and see collectibles (pages, relics, stonebites and more)

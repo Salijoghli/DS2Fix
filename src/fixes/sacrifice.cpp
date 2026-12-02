@@ -36,6 +36,8 @@
 // right column of the rows (sacrificelogic::PlaceNote; under three rows it ran onto the panel's lower frame), word
 // wrapped there; only with all six rows shown under them, shrinking to 75 % before passing the panel's bottom.
 // After a carry-over the same line says so (gold) for a few seconds.
+// Sacrificing a legendary (special ability, not possessed) asks first, in the game's own sacrifice question (which the
+// game shows only for possessed weapons), with DS2Fix's text: see "Warning before a legendary" below.
 
 #include "fixes/sacrifice.h"
 
@@ -57,6 +59,7 @@
 #include "memory.h"
 #include "patches.h"
 #include "itemhelplogic.h"
+#include "menu/native.h"
 #include "sacrificelogic.h"
 #include "timing.h"
 
@@ -462,10 +465,70 @@ void SetNote(const std::string& s) {
     }
 }
 
+// ---- Warning before a legendary is sacrificed (sacrificelogic::WarnBeforeSacrifice) ---------------------------------
+// The highlighted candidate's warning is worked out with its panel rows (OnItemDetails, the item at hand); the
+// sacrifice screen then asks needsFeedConfirmation for the item it is about to sacrifice, by the same container
+// index. No item pointer is kept between the two.
+constexpr const char* kFeedConfirmKey = "$UI.FeedItem.Confirmation";  // the game's popup text for possessed weapons
+int g_detailIndex = -1;  // containerIndex of the getFeedItemDetails call running
+struct Warn {
+    int index = -1;
+    std::string text;  // "" = no warning (not a legendary, or a possessed weapon: the game asks itself)
+    std::string what;  // class name, for the log
+} g_warn;
+std::atomic<bool> g_warnOn{true};  // F2 Dev > Testing "Sacrifice: ask before a legendary" (session only)
+int g_warnLogs = 0;
+bool g_gameTextLogged = false;
+
+bool IsStr(const gfx::Value& v, const char* s) {
+    const char* x = v.Str();
+    return x && std::strcmp(x, s) == 0;
+}
+
+// ActionScript calls from the movies (game thread).
+bool OnExternal(void* root, const char* method, gfx::Value* args, unsigned n) {
+    if (!method || std::strcmp(method, "A") != 0 || n < 2 || !IsStr(args[0], "parent") ||
+        !IsStr(args[1], "needsFeedConfirmation"))
+        return false;
+    menu::native::SetPopupText(kFeedConfirmKey, {});  // the game's own text unless this is a legendary
+    if (!g_warnOn.load(std::memory_order_relaxed) || g_warn.text.empty()) return false;
+    double index = -1;
+    if (n < 4 || !args[3].Num(index) || static_cast<int>(index) != g_warn.index) {
+        if (g_warnLogs < 20) {
+            ++g_warnLogs;
+            logger::Info("Sacrifice: sacrifice question for container index {:.0f}, but the warning is for {} ({}); the "
+                         "game decides",
+                         index, g_warn.index, g_warn.what);
+        }
+        return false;
+    }
+    if (!g_gameTextLogged) {
+        g_gameTextLogged = true;
+        const char* header = TranslateRaw("$UI.FeedItem.Header");
+        const char* desc = TranslateRaw(kFeedConfirmKey);
+        logger::Info("Sacrifice: the game's sacrifice question: '{}' / '{}'", header ? header : "?", desc ? desc : "?");
+    }
+    // The game's script would answer false (not possessed); the movie gets true and asks confirmFeedOperation, the
+    // game's own popup. Only its text is DS2Fix's.
+    if (!gfx::SetExternalResult(root, gfx::Value::Bool(true))) {
+        logger::Write("Sacrifice: could not answer the sacrifice question; no warning, the game decides");
+        return false;
+    }
+    menu::native::SetPopupText(kFeedConfirmKey, sl::HtmlEscape(g_warn.text));
+    if (g_warnLogs < 20) {
+        ++g_warnLogs;
+        logger::Info("Sacrifice: {} is a legendary: the game's sacrifice question is asked (\"{}\")", g_warn.what,
+                     g_warn.text);
+    }
+    return true;  // answered
+}
+
 void __fastcall FeedDetailsDetour(void* helper, void* movie, void* path, void* container, int index) {
     g_helper = helper;
     g_inFeedDetails = true;
     g_noteSet = false;
+    g_detailIndex = index;
+    g_warn = Warn();
     g_detailsHook.call<void>(helper, movie, path, container, index);
     g_inFeedDetails = false;
     if (!g_noteSet) SetNote({});
@@ -683,6 +746,7 @@ void OnDraw(void* root) {
         g_rootSerial = itemhelp::WindowSerial();
         g_root = nullptr;
         g_f = Field();
+        g_warn = Warn();
     }
     static bool logged = false;
     if (!SafeDraw(root)) {
@@ -751,7 +815,14 @@ void OnItemDetails(const void* item) {
     if (!g_inFeedDetails || !item || !Ready()) return;
     g_noteSet = true;
     void* possessed = HelperPossessedRaw(g_helper);
-    SetNote(possessed ? NoteFor(possessed, const_cast<void*>(item)) : std::string());
+    void* candidate = const_cast<void*>(item);
+    SetNote(possessed ? NoteFor(possessed, candidate) : std::string());
+    g_warn = Warn();
+    if (possessed) {
+        g_warn.index = g_detailIndex;
+        g_warn.text = WarnFor(possessed, candidate);
+        if (!g_warn.text.empty()) g_warn.what = ClassName(candidate);
+    }
 }
 
 bool IsPossessed(void* item) { return Ready() && IsPossessedRaw(item); }
@@ -786,19 +857,37 @@ std::string AbilityLabel(const std::string& key) {
     return sl::AbilityName(key.c_str());
 }
 
+// The ability the panel and the warning talk about: the first that can carry over (Fists of Saron has two script
+// ones), else the first. nullptr when the item has none.
+static const Ability* Shown(const std::vector<Ability>& abilities) {
+    for (auto& a : abilities)
+        if (a.transferable) return &a;
+    return abilities.empty() ? nullptr : &abilities[0];
+}
+
 std::string NoteFor(void* possessed, void* candidate) {
     auto abilities = ReadAbilities(candidate);
-    if (abilities.empty()) return {};
-    // The first ability that can carry over (Fists of Saron has two script ones), else the first.
-    const Ability* pick = &abilities[0];
-    for (auto& a : abilities)
-        if (a.transferable) {
-            pick = &a;
-            break;
-        }
+    const Ability* pick = Shown(abilities);
+    if (!pick) return {};
     auto have = ReadAbilities(possessed);
     return sl::NoteText(true, pick->transferable, HasKey(have, pick->key), static_cast<int>(have.size()),
                         AbilityLabel(pick->key), sl::kChance);
+}
+
+std::string WarnFor(void* possessed, void* candidate) {
+    if (!Ready() || !possessed || !candidate) return {};
+    auto abilities = ReadAbilities(candidate);
+    if (!sl::WarnBeforeSacrifice(true, IsPossessedRaw(candidate), !abilities.empty())) return {};
+    const Ability* pick = Shown(abilities);
+    auto have = ReadAbilities(possessed);
+    return sl::WarnText(pick->transferable, HasKey(have, pick->key), static_cast<int>(have.size()),
+                        AbilityLabel(pick->key), sl::kChance);
+}
+
+bool WarnLegendary() { return g_warnOn.load(); }
+void SetWarnLegendary(bool on) {
+    if (g_warnOn.exchange(on) != on)
+        logger::Info("Sacrifice: question before a legendary is sacrificed {} (F2 Dev > Testing)", on ? "on" : "off");
 }
 
 bool AlwaysCarry() { return g_alwaysCarry.load(); }
@@ -887,13 +976,15 @@ void Install() {
         g_detailsHook = safetyhook::create_inline(reinterpret_cast<void*>(det), reinterpret_cast<void*>(&FeedDetailsDetour));
     if ((g_canFeedFn = memory::Resolve(patches::kCanFeed)))
         g_canFeedHook = safetyhook::create_inline(reinterpret_cast<void*>(g_canFeedFn), reinterpret_cast<void*>(&CanFeedDetour));
+    bool warn = false;
     if (g_detailsHook) {
         framelimiter::AddTickListener(OnTick);
         hud::AddDrawListener(OnDraw);
+        if ((warn = gfx::Install() && gfx::InstallExternal())) gfx::AddExternalFilter(OnExternal);
     }
-    logger::Info("Sacrifice: installed (carry-over {}, panel note {}, legendaries in the sacrifice list {}); {}% "
-                 "chance, cap {} special abilities",
+    logger::Info("Sacrifice: installed (carry-over {}, panel note {}, legendaries in the sacrifice list {}, question "
+                 "before a legendary {}); {}% chance, cap {} special abilities",
                  g_feedHook ? "on" : "NOT hooked", g_detailsHook ? "on" : "off", g_canFeedHook ? "on" : "NOT hooked",
-                 sl::kChance, sl::kMaxAbilities);
+                 warn ? "on" : "off", sl::kChance, sl::kMaxAbilities);
 }
 }  // namespace fixes::sacrifice

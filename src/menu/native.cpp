@@ -612,6 +612,8 @@ constexpr double kPopupMsgY = 249, kPopupYesY = 387, kPopupNoY = 423, kPopupRowS
 constexpr double kPopupTextGap = 26;  // from the end of the question to Yes
 constexpr double kPopupSeamY = 280;   // below the title band, above the moved bottom piece's border art
 void* g_fittedPopup = nullptr;        // the popup movie whose layout we changed (put back for the game's own dialogs)
+// SetPopupText: the next genericpopup text the game sends as this key gets this text instead (one shot).
+std::string g_popupKey, g_popupText;
 
 // True for a genericpopup movie with its layout (title / question where the SWF puts them).
 bool IsPopup(void* root) {
@@ -1064,6 +1066,21 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
     fn += 9;
     if (g_confirm && OnConfirmInvoke(root, fn, a, n)) return true;
     if (std::strcmp(fn, "ShowDialog") == 0 && IsPopup(root)) OnPopupShow(root);
+    if (std::strcmp(fn, "SetDescriptionText") == 0 && !g_popupKey.empty() && ArgStr(a, n, 0) == g_popupKey) {
+        // A text another module asked for (SetPopupText): the movie gets it in place of the game's key, then the
+        // popup is fitted to it as usual (here when it is already fitted, else at its ShowDialog).
+        std::string text = std::move(g_popupText);
+        logger::Info("Native menu: popup text '{}' -> '{}'", g_popupKey, text);
+        g_popupKey.clear();
+        g_popupText.clear();
+        gfx::Value v = gfx::Value::String(text.c_str());
+        gfx::ForwardInvoke(root, path, &v, 1);
+        double mode = -1;
+        gfx::GetNumber(root, "_root.g_SelectionMode", mode);
+        int rows = mode == 0 || mode == 1 ? 2 : mode == 2 ? 1 : 0;
+        if (root == g_fittedPopup && rows > 0) FitPopup(root, rows);
+        return true;
+    }
     if (std::strcmp(fn, "SetDescriptionText") == 0 && root == g_fittedPopup) {
         // A new text for a popup we fitted (a dialog that changes its text while shown): fit to the new height.
         gfx::ForwardInvoke(root, path, a, n);
@@ -1414,6 +1431,11 @@ bool PhotoRowShown() { return g_photoShown.load(); }
 void TestChoosePhotoRow() { g_choosePhoto = true; }
 
 void SetTestDrop(int drop) { g_testDrop = drop; }
+
+void SetPopupText(const char* key, const std::string& text) {
+    g_popupKey = key && !text.empty() ? key : "";
+    g_popupText = g_popupKey.empty() ? std::string() : text;
+}
 
 PauseInfo GetPauseInfo() {
     PauseInfo info;

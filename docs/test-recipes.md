@@ -224,3 +224,21 @@ Other spots (see `src/shoptest.h`): `Z1_OS_06/18694,764,13090`, `Z2_OS_Cave/-182
 The probe interacts and picks Shop itself. Expected: `ShopTest: SHOT shop_quantity`, `ShopTest: SHOT shop_summary`,
 `ShopTest: SHOT shop_fixed`, `ShopTest: RESULT PASS`. "interact did nothing": Vulgrim isn't at that spot in this save's
 story; try the next spot.
+
+## Sacrifice carry-over and the question before a legendary (sacrificetest)
+
+```
+DS2Fix_devtest:        god=1
+DS2Fix_sacrificetest:  (empty)
+```
+Needs a save with a possessed weapon and a legendary (special ability weapon) in the inventory. The probe runs once
+in gameplay, in one frame, and changes nothing. Expected: `SacrificeTest: sacrifice question for <class>: "This is a
+legendary item: ..."`, `ok   a legendary gets the sacrifice question`, `ok   possessed weapons keep the game's own
+question`, `SacrificeTest: RESULT PASS` (SKIP names what the save lacks).
+The popup itself (by hand, after the probe): inventory, possessed weapon, Upgrade, highlight the legendary, Sacrifice
+(`shot:` it), then **No** (Backspace) so nothing is sacrificed. Expected: the game's sacrifice popup with DS2Fix's
+text and the game's title and Yes / No, fitted (no text under the buttons); log `Sacrifice: the game's sacrifice
+question: '<title>' / '<game text>'`, `Sacrifice: <class> is a legendary: the game's sacrifice question is asked`,
+`Native menu: popup text '$UI.FeedItem.Confirmation' -> '...'`, `Native menu: confirmation fitted (...)`. A possessed
+weapon in the same list keeps the game's own text (no `popup text` line). F2 Dev > Testing "Sacrifice: ask before a
+legendary" off: Sacrifice on the legendary goes through at once (vanilla), so only test that with a throwaway item.

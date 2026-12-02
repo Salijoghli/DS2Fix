@@ -19,6 +19,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   frame shows; pre-rendered videos keep the bars that are in the video.
 - **No "Random Item" popup for fixed items**: the popup only comes when a purchase's result is random
   (Vulgrim's boxes); the Legacy Artifact just goes to the inventory. `[Shop] SkipFixedPopup` (on)
+- **Possessed weapon sacrifice**: sacrificing a legendary now asks first, in the game's own sacrifice question (the
+  one it shows for possessed weapons): the item is destroyed, and what happens to its special ability (10% chance to
+  carry over, or why it can't).
 ### Changes
 - **Item panels**: an explanation that doesn't fit beside the rows (items with five or more rows) is no longer cut
   by the panel's bottom frame: it uses the free part of the right column first, then goes under the rows smaller,
