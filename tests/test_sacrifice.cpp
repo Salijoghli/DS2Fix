@@ -156,6 +156,39 @@ TEST_CASE("sacrifice: question before a legendary") {
     CHECK(HtmlEscape("a < b & c > d") == "a &lt; b &amp; c &gt; d");
 }
 
+TEST_CASE("sacrifice: special abilities after the stats") {
+    auto isAb = [](char c) { return c == 'A'; };
+    char a[] = {'A', 'd', 'c'};  // carried-over ability, then stats a level-up appended
+    CHECK(AbilitiesLast(a, 3, isAb) == 1);
+    CHECK(std::string(a, 3) == "dcA");
+    CHECK(AbilitiesLast(a, 3, isAb) == 0);  // in order: nothing changes
+    CHECK(std::string(a, 3) == "dcA");
+    char b[] = {'x', 'A', 'y', 'B', 'z'};
+    auto isAb2 = [](char c) { return c == 'A' || c == 'B'; };
+    CHECK(AbilitiesLast(b, 5, isAb2) == 2);
+    CHECK(std::string(b, 5) == "xyzAB");  // both groups keep their order
+    char c[] = {'x', 'y'};
+    CHECK(AbilitiesLast(c, 2, isAb) == 0);  // no ability
+    char d[] = {'A'};
+    CHECK(AbilitiesLast(d, 1, isAb) == 0);
+    CHECK(AbilitiesLast<char>(nullptr, 3, isAb) == 0);
+}
+
+TEST_CASE("sacrifice: level-up preview leaves out entries without an attribute") {
+    // {id, now, id, next}: Damage 201 > 208, the special ability's label attribute (id -2), Crit 5 > 6.
+    int e[] = {7, 201, 7, 208, -2, -1, -2, -1, 12, 5, 12, 6};
+    CHECK(DropInvalidPassives(e, 3) == 2);
+    CHECK(e[0] == 7);
+    CHECK(e[3] == 208);
+    CHECK(e[4] == 12);
+    CHECK(e[7] == 6);
+    int f[] = {-1, 0, -1, 0};
+    CHECK(DropInvalidPassives(f, 1) == 0);
+    int g[] = {3, 1, 3, 2};
+    CHECK(DropInvalidPassives(g, 1) == 1);
+    CHECK(DropInvalidPassives(nullptr, 0) == 0);
+}
+
 TEST_CASE("sacrifice: possessed weapon level count survives drop and pickup") {
     // Item level 15: levels 15..20, cap 20. onPickup sets level 15, cap 20 again.
     CHECK(GainedLevels(15, 20) == 0);

@@ -198,6 +198,7 @@ void Run() {
         check(sac::ModifierCount(p) == mods + 1, label + ": the weapon has one more modifier");
         check(HasKey(after, src.ab.key) && after.size() == abilities + 1, label + ": listed on the weapon");
         check(sac::CopyOwner(copy) == p, label + ": the copy is attached to the weapon");
+        check(sac::AbilitiesLast(p) == 0, label + ": the weapon's special abilities come after its stats");
         check(sac::AttributeCount(copy) == sac::AttributeCount(src.ab.modifier) &&
                   sac::EffectCount(copy) == sac::EffectCount(src.ab.modifier),
               label + ": same attribute and combat effect modifiers as the source");

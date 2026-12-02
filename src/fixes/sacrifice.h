@@ -9,6 +9,10 @@ void Install();
 // From itemhelp's item details builder hook (game thread): rows were just built for `item`. Only used while the
 // possessed helper's getFeedItemDetails runs, i.e. for the highlighted sacrifice candidate.
 void OnItemDetails(const void* item);
+// From itemhelp's item details builder hook, before the rows are built (game thread): on a possessed weapon, its
+// special ability modifiers are moved after its stats (level-ups append stats after a carried-over ability), so the
+// panel lists them last as on the game's legendaries. Also puts older saves in order.
+void BeforeItemDetails(const void* item);
 
 // ---- For the in-game check (sacrificetest.cpp). Game thread only. ----
 struct Ability {
@@ -25,6 +29,7 @@ bool IsPossessed(void* item);                   // has a PossessedItemComponent
 bool CanFeed(void* item);                       // the game's canFeed, through DS2Fix's hook (sacrifice list filter)
 std::vector<Ability> Abilities(void* item);     // its special abilities, in modifier order
 int ModifierCount(void* item);                  // item+0x340 (-1 if unreadable)
+int AbilitiesLast(void* item);  // BeforeItemDetails' reorder on any item: abilities moved (0 = in order, -1 = unreadable)
 std::string ClassName(const void* object);      // script class name, e.g. "weapons/weapon_tonfa_lich_spines"
 std::string AbilityLabel(const std::string& key);  // the game's translation of the key ("Lich Lightning")
 std::string NoteFor(void* possessed, void* candidate);  // the sacrifice panel line for this pair ("" = none)

@@ -203,6 +203,44 @@ inline NoteSpot PlaceNote(const NoteRow (&rows)[6], double panelRight, double ma
     return s;
 }
 
+// Special abilities after the stats (the item panel lists an item's modifiers in list order; a possessed weapon's
+// level-ups append stats after a carried-over ability). Moves every entry `isAbility` picks to the end, keeping the
+// order within both groups. Returns how many abilities were moved (0: already in order, nothing changed). Up to 64.
+template <class T, class IsAbility>
+int AbilitiesLast(T* list, int count, IsAbility isAbility) {
+    if (!list || count < 2 || count > 64) return 0;
+    T others[64], abilities[64];
+    int no = 0, na = 0;
+    bool outOfPlace = false;
+    for (int i = 0; i < count; ++i) {
+        if (isAbility(list[i])) {
+            abilities[na++] = list[i];
+        } else {
+            others[no++] = list[i];
+            outOfPlace = outOfPlace || na > 0;  // a stat after an ability
+        }
+    }
+    if (!outOfPlace) return 0;
+    for (int i = 0; i < no; ++i) list[i] = others[i];
+    for (int i = 0; i < na; ++i) list[no + i] = abilities[i];
+    return na;
+}
+
+// The possessed weapon's level-up preview: entries of 4 ints {attributeId, now, attributeId, next}. Entries without an
+// attribute (id < 0: a special ability's label attribute, shown as "INVALID ID -1 > -1") are taken out, the others
+// keep their order. Returns the new count.
+inline int DropInvalidPassives(int* entries, int count) {
+    if (!entries || count <= 0) return count < 0 ? 0 : count;
+    int kept = 0;
+    for (int i = 0; i < count; ++i) {
+        if (entries[i * 4] < 0) continue;
+        if (kept != i)
+            for (int k = 0; k < 4; ++k) entries[kept * 4 + k] = entries[i * 4 + k];
+        ++kept;
+    }
+    return kept;
+}
+
 inline std::string CarriedText(const std::string& ability) { return ability + " carried over to your possessed weapon!"; }
 
 // Possessed weapon level count through drop and pickup (vanilla exploit). The weapon's PossessedItemComponent keeps

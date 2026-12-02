@@ -244,6 +244,56 @@ bool IsPossessedRaw(void* item) {
     }
 }
 
+// Special abilities after the stats, as on the game's legendaries: the item panel lists the modifiers in their order
+// (item+0x338), and a possessed weapon gets new stat modifiers appended by its level-ups after a carried-over ability,
+// so the ability row ended up above them. Moves the special ability modifiers to the end of the list, keeping the order
+// of the others (a permutation of the same references: nothing added, released or re-attached; the next save keeps
+// the new order). Returns how many were moved (0 = already last, -1 = unreadable).
+bool IsAbilityModRaw(void* m) {
+    const char* label = m ? g_cstr(static_cast<char*>(m) + kModLabel) : nullptr;
+    return label && std::strcmp(label, kSpecialLabel) == 0;
+}
+
+int AbilitiesLastRaw(void* item) {
+    __try {
+        int count = At<int>(item, kItemMods + 8);
+        void** mods = At<void**>(item, kItemMods);
+        return sl::AbilitiesLast(mods, count, &IsAbilityModRaw);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+// Possessed weapon level-up preview (patches::kPassiveIncreases): entries {attributeId, now, attributeId, next} for
+// every attribute modifier of the weapon. A special ability's label attribute has no attribute (id -2: the game's
+// "INVALID ID -1 > -1" row); such entries are taken out (a special ability doesn't increase with the level).
+SafetyHookInline g_passiveHook;
+int g_passiveLogs = 0;
+
+int DropInvalidPassivesRaw(void* out) {
+    __try {
+        int& count = At<int>(out, 8);
+        int* entries = At<int*>(out, 0);
+        if (count <= 0 || count > 4096) return 0;
+        int kept = sl::DropInvalidPassives(entries, count);
+        int dropped = count - kept;
+        count = kept;
+        return dropped;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+void* __fastcall PassiveDetour(void* itemRef, void* out) {
+    void* r = g_passiveHook.call<void*>(itemRef, out);
+    if (int dropped = out ? DropInvalidPassivesRaw(out) : 0; dropped > 0 && g_passiveLogs < 20) {
+        ++g_passiveLogs;
+        logger::Info("Sacrifice: level-up preview: {} entr{} without an attribute left out (special ability)", dropped,
+                     dropped == 1 ? "y" : "ies");
+    }
+    return r;
+}
+
 const char* ClassNameRaw(const void* obj) {
     __try {
         void* cls = VFunc<void*(__fastcall*)(const void*)>(const_cast<void*>(obj), 8)(obj);
@@ -447,6 +497,7 @@ bool __fastcall FeedDetour(void* possessed, void* pending, void* items, void* ou
         }
         ReleaseRaw(c);
     }
+    if (ok && possessed) AbilitiesLastRaw(possessed);  // stats a partial level added go above the abilities
     return ok;
 }
 
@@ -825,6 +876,20 @@ void OnItemDetails(const void* item) {
     }
 }
 
+int g_orderLogs = 0;
+void BeforeItemDetails(const void* item) {
+    void* it = const_cast<void*>(item);
+    if (!it || !Ready() || !IsPossessedRaw(it)) return;
+    int moved = AbilitiesLastRaw(it);
+    if (moved > 0 && g_orderLogs < 20) {
+        ++g_orderLogs;
+        logger::Info("Sacrifice: {}: {} special abilit{} moved after the stats (item panel order)", ClassName(it), moved,
+                     moved == 1 ? "y" : "ies");
+    }
+}
+
+int AbilitiesLast(void* item) { return Ready() && item ? AbilitiesLastRaw(item) : -1; }
+
 bool IsPossessed(void* item) { return Ready() && IsPossessedRaw(item); }
 
 bool CanFeed(void* item) {
@@ -976,6 +1041,8 @@ void Install() {
         g_detailsHook = safetyhook::create_inline(reinterpret_cast<void*>(det), reinterpret_cast<void*>(&FeedDetailsDetour));
     if ((g_canFeedFn = memory::Resolve(patches::kCanFeed)))
         g_canFeedHook = safetyhook::create_inline(reinterpret_cast<void*>(g_canFeedFn), reinterpret_cast<void*>(&CanFeedDetour));
+    if (uintptr_t passive = memory::Resolve(patches::kPassiveIncreases))
+        g_passiveHook = safetyhook::create_inline(reinterpret_cast<void*>(passive), reinterpret_cast<void*>(&PassiveDetour));
     bool warn = false;
     if (g_detailsHook) {
         framelimiter::AddTickListener(OnTick);
@@ -983,8 +1050,9 @@ void Install() {
         if ((warn = gfx::Install() && gfx::InstallExternal())) gfx::AddExternalFilter(OnExternal);
     }
     logger::Info("Sacrifice: installed (carry-over {}, panel note {}, legendaries in the sacrifice list {}, question "
-                 "before a legendary {}); {}% chance, cap {} special abilities",
+                 "before a legendary {}, level-up preview without ability rows {}); {}% chance, cap {} special "
+                 "abilities",
                  g_feedHook ? "on" : "NOT hooked", g_detailsHook ? "on" : "off", g_canFeedHook ? "on" : "NOT hooked",
-                 warn ? "on" : "off", sl::kChance, sl::kMaxAbilities);
+                 warn ? "on" : "off", g_passiveHook ? "on" : "NOT hooked", sl::kChance, sl::kMaxAbilities);
 }
 }  // namespace fixes::sacrifice

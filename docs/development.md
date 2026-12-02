@@ -246,6 +246,13 @@ is equipped; on unequip it raises `onUnequip` and detaches it. A watcher checks 
 second, so this also comes back after loading a save. The panel line is a text field DS2Fix adds to the sacrifice panel of the
 inventory movie, under the candidate's property rows, in the rows' own font.
 
+A possessed weapon's level-ups append their new stat modifiers after a carried-over ability, and
+the item panel lists modifiers in list order, so before each item panel DS2Fix moves a possessed weapon's special
+ability modifiers to the end (only the order of the same references changes; the next save keeps it, so older saves
+come right too). The level-up preview ("The following attributes will increase", `0x14059E68C`) makes one entry per
+attribute modifier of every modifier; a special ability's label attribute has no attribute (id -2, shown as "INVALID
+ID -1 > -1"), so DS2Fix takes entries without an attribute out of that list (`sacrifice.passiveIncreases`).
+
 The question before a sacrifice: the game asks only for possessed weapons. On Sacrifice the sacrifice screen
 (`PossessedFeedInterface.onSelectionPopupClick`) calls the inventory script's `needsFeedConfirmation(container,
 index)` (`ui_inventory/charactermenu_inventory` in `scripts.obsp`: `getItem`, then `Game.isPossessed(item)`); on true

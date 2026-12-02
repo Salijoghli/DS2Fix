@@ -234,7 +234,10 @@ DS2Fix_sacrificetest:  (empty)
 Needs a save with a possessed weapon and a legendary (special ability weapon) in the inventory. The probe runs once
 in gameplay, in one frame, and changes nothing. Expected: `SacrificeTest: sacrifice question for <class>: "This is a
 legendary item: ..."`, `ok   a legendary gets the sacrifice question`, `ok   possessed weapons keep the game's own
-question`, `SacrificeTest: RESULT PASS` (SKIP names what the save lacks).
+question`, `ok   <ability>: the weapon's special abilities come after its stats`, `SacrificeTest: RESULT PASS`
+(SKIP names what the save lacks). After a real carry-over and a level-up: the possessed weapon's panel lists the
+ability last, the next feed's "The following attributes will increase" has no `INVALID ID` row (log `Sacrifice:
+level-up preview: 1 entry without an attribute left out`).
 The popup itself (by hand, after the probe): inventory, possessed weapon, Upgrade, highlight the legendary, Sacrifice
 (`shot:` it), then **No** (Backspace) so nothing is sacrificed. Expected: the game's sacrifice popup with DS2Fix's
 text and the game's title and Yes / No, fitted (no text under the buttons); log `Sacrifice: the game's sacrifice
