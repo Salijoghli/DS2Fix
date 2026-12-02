@@ -37,6 +37,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "probelogic.h"
 #include "timing.h"
 
 namespace shoptest {
@@ -179,7 +180,7 @@ void TryTalk(double now) {
     const Spot* best = nullptr;
     double dist = 1e18;
     for (const auto& v : kVulgrim) {
-        if (world != v.world) continue;
+        if (!probelogic::SameName(world, v.world)) continue;  // Where says "world", worlds.bin "World"
         double d = std::sqrt(std::pow(pos[0] - v.pos[0], 2) + std::pow(pos[1] - v.pos[1], 2) +
                              std::pow(pos[2] - v.pos[2], 2));
         if (d < dist) {
