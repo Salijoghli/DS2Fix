@@ -74,6 +74,8 @@ inline const char* AlignedName(AlignedTo a) {
 }
 struct Placement {
     double y = kLabelTop;   // field top, stage units
+    double cx = kStageW / 2;  // field centre x, stage units: between the health part and the gear icon when both are
+                              // on the top row (user: same gap to each), else the stage centre
     double scale = 1;       // field scale (1 = kNameSize)
     double centre = -1;     // stage y it was lined up with (-1 = none: plain top)
     AlignedTo aligned = AlignedTo::None;
@@ -82,7 +84,8 @@ struct Placement {
 
 // The label's place: vertically centred on the top HUD row: the health part's centre line when health is at the top
 // (top corners), else the gear icon's (bottom corners: the gear icon sits at the top). Scaled like that part
-// (its [HUDLayout] Scale, from the preset or Custom; 50..200 %). Horizontally centred on the stage, `textW` wide at
+// (its [HUDLayout] Scale, from the preset or Custom; 50..200 %). Horizontally centred in the gap between the health
+// part and the gear icon when both are on the top row, else on the stage; `textW` wide at
 // scale 1. If that place overlaps one of `avoid` (health, potions, gear icon, minimap, ...: on screen, pixels) or the
 // boss bar (stage units; bottom corners put it at the top), it goes right under the lowest one it hits, repeatedly,
 // until clear. Plain top (kLabelTop) when neither part is known at the top.
@@ -104,6 +107,11 @@ inline Placement PlaceLabel(double screenW, double screenH, const PxRect& health
         partScale = gearScale;
     }
     p.scale = std::clamp(partScale > 0 ? partScale / 100 : 1.0, 0.5, 2.0);
+    if (top(health) && top(gear)) {  // centred in the gap between the two (the side nearer each other)
+        StageRect hs = m.ToStage(health), gs = m.ToStage(gear);
+        double gapL = hs.r <= gs.l ? hs.r : gs.r, gapR = hs.r <= gs.l ? gs.l : hs.l;
+        if (gapR > gapL) p.cx = (gapL + gapR) / 2;
+    }
     double h = kLabelHeight * p.scale, w = std::max(textW, 1.0) * p.scale;
     p.y = p.centre >= 0 ? p.centre - h / 2 : kLabelTop;
     p.y = std::max(p.y, m.TopVisible() + 2);
@@ -113,7 +121,7 @@ inline Placement PlaceLabel(double screenW, double screenH, const PxRect& health
         if (avoid[i].valid) obs[n++] = m.ToStage(avoid[i]);
     if (bossBar) obs[n++] = *bossBar;
     for (int pass = 0; pass < n + 1; ++pass) {
-        StageRect me{kStageW / 2 - w / 2, p.y, kStageW / 2 + w / 2, p.y + h};
+        StageRect me{p.cx - w / 2, p.y, p.cx + w / 2, p.y + h};
         double below = -1;
         for (int i = 0; i < n; ++i)
             if (me.Overlaps(obs[i])) below = std::max(below, obs[i].b);

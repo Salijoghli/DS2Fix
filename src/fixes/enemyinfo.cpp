@@ -78,6 +78,7 @@ bool g_labelShown = false;
 std::string g_labelText;
 double g_labelY = -1;
 double g_labelScale = -1;
+double g_labelCx = -1;  // the label's placed centre x (stage units)
 double g_textWidth = 0;  // the label's textWidth for its text (field units, scale 1)
 double g_labelCheckAt = 0;
 
@@ -286,6 +287,7 @@ bool EnsureLabel(void* root) {
     g_labelText.clear();
     g_labelY = -1;
     g_labelScale = -1;
+    g_labelCx = -1;
     if (!MakeField(root) || !SetUpFormat(root)) {
         static int logged = 0;
         if (logged++ < 3) logger::Info("EnemyInfo: could not add the boss name to the HUD movie");
@@ -325,11 +327,12 @@ bool SetLabelText(void* root, const std::string& text) {
 
 void PlaceAndShow(void* root, const ::enemyinfo::Placement& p) {
     std::string f = kLabel;
-    if (p.scale != g_labelScale) {
+    if (p.scale != g_labelScale || p.cx != g_labelCx) {
         gfx::SetNumber(root, (f + "._xscale").c_str(), p.scale * 100);
         gfx::SetNumber(root, (f + "._yscale").c_str(), p.scale * 100);
-        gfx::SetNumber(root, (f + "._x").c_str(), ::enemyinfo::kStageW / 2 - kW * p.scale / 2);  // centred
+        gfx::SetNumber(root, (f + "._x").c_str(), p.cx - kW * p.scale / 2);  // centred on p.cx
         g_labelScale = p.scale;
+        g_labelCx = p.cx;
     }
     if (p.y != g_labelY) {
         gfx::SetNumber(root, (f + "._y").c_str(), p.y);
@@ -365,6 +368,7 @@ void OnHudUpdate(void* hud, void* movie) {
         g_labelText.clear();
         g_labelY = -1;
         g_labelScale = -1;
+        g_labelCx = -1;
     }
     Status st;
     st.frame = framelimiter::Frame();

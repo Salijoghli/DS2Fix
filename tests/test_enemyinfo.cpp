@@ -143,3 +143,19 @@ TEST_CASE("Boss name: glyph check tells letters from boxes") {
     CHECK_FALSE(GlyphsDrawn(60, 50));
     CHECK_FALSE(GlyphsDrawn(0, 0));
 }
+
+TEST_CASE("Boss name: horizontally centred between the health part and the gear icon") {
+    using namespace enemyinfo;
+    // 2560x1440: stage scale 2. Health 40..640 px (stage 20..320), gear 2000..2200 px (stage 1000..1100), both on top.
+    PxRect health{true, 40, 20, 640, 160}, gear{true, 2000, 30, 2200, 150};
+    Placement p = PlaceLabel(2560, 1440, health, 100, gear, 100, nullptr, 0, nullptr, 100);
+    CHECK(p.cx == doctest::Approx((320 + 1000) / 2.0));
+    // Mirrored (health on the right): the gap is gear.r .. health.l.
+    PxRect healthR{true, 1920, 20, 2520, 160}, gearL{true, 360, 30, 560, 150};
+    Placement q = PlaceLabel(2560, 1440, healthR, 100, gearL, 100, nullptr, 0, nullptr, 100);
+    CHECK(q.cx == doctest::Approx((280 + 960) / 2.0));
+    // Gear at the bottom: plain stage centre.
+    PxRect gearB{true, 2000, 1300, 2200, 1420};
+    Placement r = PlaceLabel(2560, 1440, health, 100, gearB, 100, nullptr, 0, nullptr, 100);
+    CHECK(r.cx == doctest::Approx(kStageW / 2));
+}
