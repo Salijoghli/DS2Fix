@@ -6,6 +6,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
@@ -200,4 +201,78 @@ TEST_CASE("every row of the native Mod Settings page fits its fixed width") {
         CAPTURE(settings::PageText(s, settings::Default(s), true));
         CHECK(settings::PageTextMax(s) <= room);
     }
+}
+
+TEST_CASE("set= values are parsed per kind and clamped to the range") {
+    settings::Value v;
+    std::string err;
+    bool clamped = false;
+    auto& bloom = Find(L"PostFX", L"Bloom");  // Float 0..3
+    CHECK(settings::Parse(bloom, L"2.5", v, err, &clamped));
+    CHECK(v.f == doctest::Approx(2.5f));
+    CHECK_FALSE(clamped);
+    CHECK(settings::Parse(bloom, L"9", v, err, &clamped));
+    CHECK(v.f == doctest::Approx(3.0f));
+    CHECK(clamped);
+    CHECK_FALSE(settings::Parse(bloom, L"lots", v, err));
+    CHECK_FALSE(settings::Parse(bloom, L"", v, err));
+    CHECK_FALSE(settings::Parse(bloom, L"1.5x", v, err));
+    auto& seed = Find(L"Randomizer", L"Seed");  // Int: rounded
+    CHECK(settings::Parse(seed, L"59.6", v, err));
+    CHECK(v.f == 60);
+    auto& hide = Find(L"HUD", L"HideAll");  // Bool
+    for (const wchar_t* t : {L"1", L"on", L"TRUE", L"yes"}) {
+        CHECK(settings::Parse(hide, t, v, err));
+        CHECK(v.f == 1);
+    }
+    for (const wchar_t* t : {L"0", L"Off", L"false", L"no"}) {
+        CHECK(settings::Parse(hide, t, v, err));
+        CHECK(v.f == 0);
+    }
+    CHECK_FALSE(settings::Parse(hide, L"2", v, err));
+    auto& color = Find(L"Waypoint", L"Color");  // Choice: stored in the list's spelling
+    CHECK(settings::Parse(color, L"cyan", v, err));
+    CHECK(v.text == L"Cyan");
+    CHECK_FALSE(settings::Parse(color, L"Magenta", v, err));
+    CHECK(err.find("Cyan") != std::string::npos);  // the error lists the choices
+    auto& key = Find(L"Menu", L"Key");  // Key
+    CHECK(settings::Parse(key, L"f5", v, err));
+    CHECK(v.text == L"F5");
+    CHECK(settings::Parse(key, L"0x22", v, err));
+    CHECK(v.text == L"PageDown");
+    CHECK(settings::Parse(key, L"none", v, err));
+    CHECK(v.text.empty());
+    CHECK_FALSE(settings::Parse(key, L"Banana", v, err));
+    CHECK(settings::Find(L"postfx", L"BLOOM") == &bloom);  // case-insensitive
+    CHECK(settings::Find(L"PostFX", L"Nope") == nullptr);
+}
+
+TEST_CASE("set= writes in memory only: the ini stays, a menu write wins again") {
+    auto path = std::filesystem::temp_directory_path() / "ds2fix_set_test.ini";
+    const char* text = "[PostFX]\nBloom = 1.0 ; comment\n[Waypoint]\nColor = Green\n";
+    std::ofstream(path, std::ios::binary) << text;
+    config::Init(path.wstring());
+    auto read = [&] {
+        std::ifstream f(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(f), {});
+    };
+    auto& bloom = Find(L"PostFX", L"Bloom");
+    settings::Value v;
+    v.f = 3;
+    settings::WriteMemory(bloom, v);
+    CHECK(settings::Read(bloom).f == doctest::Approx(3.0f));
+    CHECK(read() == text);  // the file is untouched
+    auto& color = Find(L"Waypoint", L"Color");
+    v.text = L"Cyan";
+    settings::WriteMemory(color, v);
+    CHECK(settings::Read(color).text == L"Cyan");
+    CHECK(read() == text);
+    // The player changes Bloom in a menu: written to the file, and the memory value no longer counts.
+    v.f = 2;
+    settings::Write(bloom, v);
+    CHECK(settings::Read(bloom).f == doctest::Approx(2.0f));
+    CHECK(read().find("Bloom = 2.0 ; comment") != std::string::npos);
+    config::ClearOverrides();
+    CHECK(settings::Read(color).text == L"Green");  // the memory value is gone, the ini value counts
+    std::filesystem::remove(path);
 }

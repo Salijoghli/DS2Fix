@@ -266,14 +266,40 @@ inline double ArrivalSlack(TargetKind k) {
 }
 
 // Whether a toolkit command changes the game (and so must switch the save guard on first). Reads stay reads: flag /
-// objective without "=value", quest, savepos (a file of ours), wait, saves (handled by itself). Anything unknown counts
-// as a change.
+// objective without "=value", quest, savepos (a file of ours), wait, saves (handled by itself), set (a DS2Fix setting
+// in memory, not game state: no save carries it). Anything unknown counts as a change.
 inline bool DevChangesGame(const std::string& cmd, const std::string& arg) {
-    static const char* kReads[] = {"quest", "savepos", "wait", "saves"};
+    static const char* kReads[] = {"quest", "savepos", "wait", "saves", "set"};
     for (const char* r : kReads)
         if (IEq(cmd.c_str(), r)) return false;
     if (IEq(cmd.c_str(), "flag") || IEq(cmd.c_str(), "objective")) return arg.find('=') != std::string::npos;
     return !cmd.empty();
+}
+
+// The dev toolkit's set=<Section>/<Key>[=<value>] argument: the ini section, the key and, after the first '=', the
+// value (hasValue false = a read). Spaces around each part are dropped; the value may be empty and may hold '=' or '/'.
+// False without a '/', with an empty section or key, or with a second '/' before the '='.
+struct SetArg {
+    std::string section, key, value;
+    bool hasValue = false;
+};
+inline bool ParseSetArg(const std::string& arg, SetArg& out) {
+    auto trim = [](const std::string& t) {
+        size_t a = t.find_first_not_of(" \t\r\n"), b = t.find_last_not_of(" \t\r\n");
+        return a == std::string::npos ? std::string() : t.substr(a, b - a + 1);
+    };
+    out = SetArg{};
+    size_t eq = arg.find('=');
+    std::string path = arg.substr(0, eq);
+    size_t slash = path.find('/');
+    if (slash == std::string::npos) return false;
+    out.section = trim(path.substr(0, slash));
+    out.key = trim(path.substr(slash + 1));
+    if (eq != std::string::npos) {
+        out.hasValue = true;
+        out.value = trim(arg.substr(eq + 1));
+    }
+    return !out.section.empty() && !out.key.empty() && out.key.find('/') == std::string::npos;
 }
 
 // Where a goto to `region` should end: the waypoint `waypoint` (>= 0), else the region's spawn point when it has one

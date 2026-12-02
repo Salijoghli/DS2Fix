@@ -65,6 +65,15 @@ Value Read(const Setting& s);
 // Action settings have no value: Write calls apply. Returns true if the setting needs a restart.
 bool Write(const Setting& s, const Value& v);
 Value Default(const Setting& s);
+// The setting with this ini section and key (case-insensitive), nullptr if none.
+const Setting* Find(const wchar_t* section, const wchar_t* key);
+// A value typed as ini text (the dev toolkit's set=): Bool 1/0, on/off, true/false, yes/no; Float / Int a number,
+// clamped to min..max (`clamped` says so); Choice one of the choices (case-insensitive; stored in the list's spelling);
+// Key a key name or 0x code ("none" = no key). False with `err` set when the text doesn't fit, and for Action.
+bool Parse(const Setting& s, const std::wstring& text, Value& out, std::string& err, bool* clamped = nullptr);
+// Write in memory only (config::MemoryWrites): the setting and everything its apply writes (preset members) change for
+// this session through the same apply path, DS2Fix.ini stays as it is. Returns true if the setting needs a restart.
+bool WriteMemory(const Setting& s, const Value& v);
 // Counts up whenever a Write changed other settings too ([Graphics] Preset writes its members, a member write turns the
 // preset into another one or Custom): menus that keep copies of the values re-read them all when it moves.
 // [Graphics] Preset itself always reads as the preset the current values match (Custom if none).

@@ -324,7 +324,7 @@ void Draw() {
     if (ImGui::CollapsingHeader("Diagnostics")) Diagnostics();
     ImGui::SeparatorText("Command");
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.7f);
-    bool enter = ImGui::InputTextWithHint("##cmd", "any DS2Fix_devtest line, e.g. goto=Z1_OS_05", g_command,
+    bool enter = ImGui::InputTextWithHint("##cmd", "any DS2Fix_devtest line, e.g. goto=Z1_OS_05 or set=PostFX/Bloom=3", g_command,
                                           sizeof g_command, ImGuiInputTextFlags_EnterReturnsTrue);
     ImGui::SameLine();
     if ((ImGui::Button("Run") || enter) && g_command[0]) {

@@ -679,3 +679,12 @@ nearest the target is used and Death is put at the target (`src/wherelogic.h` tr
 option `travelcases=1` in `DS2Fix_devtest` runs every kind of travel. Every command that changes the game (all but reads, `wait`,
 `savepos`) switches the save guard on first; a `DS2Fix_devtest` that changes the game switches it on at launch, before
 the Continue autosave (the Steam Cloud block is armed at the first redirected save, once Steam is up).
+
+`set=<Section>/<Key>=<value>` changes a DS2Fix setting for the session: it looks the key up in the settings registry
+(`settings::Find`), parses the text as the setting's kind (`settings::Parse`: numbers clamped to the slider's range, a
+choice in the list's spelling, a key name) and writes it with `settings::WriteMemory`, which is `settings::Write` (the
+setting's apply, preset members, the preset line) inside a `config::MemoryWrites` scope: on that thread every config
+setter becomes an in-memory override, so the modules react as to a menu change and DS2Fix.ini is never written (the value
+is gone at the next start). A later real write of that key (the player in F2 or Mod Settings) drops the override, so
+the menu change wins. `set=<Section>/<Key>` logs the value. A setting is not game state, so set= doesn't arm the save
+guard (`wherelogic::DevChangesGame`).

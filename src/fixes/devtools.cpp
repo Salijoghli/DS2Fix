@@ -49,6 +49,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "settings.h"
 #include "timing.h"
 
 namespace fixes::devtools {
@@ -493,6 +494,30 @@ int ObjectiveState(const std::string& s) {
     return -9;
 }
 
+// set=<Section>/<Key>[=<value>]: a DS2Fix setting, through the settings registry like F2 / Mod Settings (its apply runs,
+// so the module reacts at once), in memory only (settings::WriteMemory): DS2Fix.ini is never written, the value is gone
+// at the next start. Not game state, so it doesn't arm the save guard. Without "=value" it reads the setting.
+void SetSetting(const std::string& arg) {
+    wherelogic::SetArg a;
+    if (!wherelogic::ParseSetArg(arg, a)) return Fail("set " + arg + ": needs <Section>/<Key>[=<value>]");
+    std::wstring section(a.section.begin(), a.section.end()), key(a.key.begin(), a.key.end());
+    const settings::Setting* s = settings::Find(section.c_str(), key.c_str());
+    std::string name = "[" + a.section + "] " + a.key;
+    if (!s) return Fail("set " + name + ": no such setting (see DS2Fix.ini)");
+    name = "[" + settings::Narrow(s->section) + "] " + settings::Narrow(s->key);  // the registry's spelling
+    std::string before = settings::Format(*s, settings::Read(*s));
+    if (!a.hasValue) return Note("set " + name + " = " + before);
+    settings::Value v;
+    std::string err;
+    bool clamped = false;
+    if (!settings::Parse(*s, std::wstring(a.value.begin(), a.value.end()), v, err, &clamped))
+        return Fail("set " + name + "=" + a.value + ": " + err);
+    bool restart = settings::WriteMemory(*s, v);
+    std::string now = settings::Format(*s, settings::Read(*s));
+    Note("set " + name + ": " + before + " -> " + now + (clamped ? " (clamped to its range)" : "") +
+         " (this session only, DS2Fix.ini unchanged)" + (restart ? "; takes effect after a restart" : ""));
+}
+
 void Execute(void* movie, const std::string& raw) {
     std::string line = Trim(raw);
     if (line.empty() || line[0] == '#' || line[0] == ';') return;
@@ -709,6 +734,7 @@ void Execute(void* movie, const std::string& raw) {
         g_run.waitLeft = std::clamp(std::atof(arg.c_str()), 0.0, 3600.0);
         return;
     }
+    if (cmd == "set") return SetSetting(arg);
     if (cmd == "saves") {
         if (IEq(arg, "allow")) {
             savebackup::SetDevGuard(false, "dev: saves=allow");

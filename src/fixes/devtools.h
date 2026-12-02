@@ -29,6 +29,10 @@
 //   level=<n> / xp=<n> / heal / god=<0|1>
 //   script=<Object>.<function>(<arg>, ...)   a global script object's function, as the movies call them ("#n" = number)
 //   wait=<seconds>               gameplay seconds before the next command
+//   set=<Section>/<Key>=<value>  a DS2Fix setting (DS2Fix.ini section and key), applied live through the settings
+//                                registry like F2 / Mod Settings, in memory only: DS2Fix.ini is not written, the value
+//                                lasts until the game closes (or the player changes it in a menu). set=<Section>/<Key>
+//                                reads it. Not game state: it doesn't switch the save guard on.
 //   saves=allow                  switch the save guard off again (menu only; logged)
 // Probe (flag file DS2Fix_devtest, read once at launch): its commands run after `delay=<s>` of gameplay, then
 // "DevTest: RESULT PASS|FAIL". `travelcases=1` adds every kind of travel (another world, a dungeon room in the same

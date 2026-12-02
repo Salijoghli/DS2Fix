@@ -835,6 +835,60 @@ bool Write(const Setting& s, const Value& v) {
     return s.restart;
 }
 
+const Setting* Find(const wchar_t* section, const wchar_t* key) { return FindSetting(section, key); }
+
+bool Parse(const Setting& s, const std::wstring& text, Value& out, std::string& err, bool* clamped) {
+    if (clamped) *clamped = false;
+    out = Value{};
+    auto is = [&](const wchar_t* w) { return _wcsicmp(text.c_str(), w) == 0; };
+    switch (s.kind) {
+        case Kind::Bool:
+            if (is(L"1") || is(L"on") || is(L"true") || is(L"yes")) out.f = 1;
+            else if (is(L"0") || is(L"off") || is(L"false") || is(L"no")) out.f = 0;
+            else return err = "needs 1 or 0 (on/off)", false;
+            return true;
+        case Kind::Float:
+        case Kind::Int: {
+            wchar_t* end = nullptr;
+            double d = text.empty() ? 0 : std::wcstod(text.c_str(), &end);
+            if (text.empty() || !end || *end != 0 || !std::isfinite(d)) return err = "needs a number", false;
+            float v = static_cast<float>(d);
+            if (s.kind == Kind::Int) v = static_cast<float>(std::lround(v));
+            if (s.max > s.min) {
+                float c = std::clamp(v, s.min, s.max);
+                if (clamped) *clamped = c != v;
+                v = c;
+            }
+            out.f = v;
+            return true;
+        }
+        case Kind::Choice: {
+            int i = ChoiceIndex(s, text);
+            if (i < 0) {
+                err = "needs one of:";
+                for (auto* c : s.choices) err += " " + Narrow(c);
+                return false;
+            }
+            out.text = s.choices[static_cast<size_t>(i)];
+            return true;
+        }
+        case Kind::Key: {
+            if (is(L"none")) return true;  // no key ("0" is the 0 key)
+            auto vk = config::ParseKey(text);
+            if (!vk) return err = "needs a key name (F5, PageDown, A) or a 0x code", false;
+            out.text = config::KeyName(*vk);
+            return true;
+        }
+        case Kind::Action: return err = "is a button, not a value", false;
+    }
+    return false;
+}
+
+bool WriteMemory(const Setting& s, const Value& v) {
+    config::MemoryWrites memory;
+    return Write(s, v);
+}
+
 std::string Format(const Setting& s, const Value& v) {
     switch (s.kind) {
         case Kind::Bool: return v.f != 0 ? "On" : "Off";

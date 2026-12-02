@@ -257,3 +257,30 @@ TEST_CASE("Dev toolkit: every command that changes the game arms the save guard"
     for (const char* c : {"quest", "savepos", "wait", "saves"}) CHECK_FALSE(DevChangesGame(c, "x"));
     CHECK_FALSE(DevChangesGame("", ""));
 }
+
+TEST_CASE("Dev toolkit: set= parses Section/Key[=value] and never arms the save guard") {
+    SetArg a;
+    REQUIRE(ParseSetArg("PostFX/Bloom=3", a));
+    CHECK(a.section == "PostFX");
+    CHECK(a.key == "Bloom");
+    CHECK(a.value == "3");
+    CHECK(a.hasValue);
+    REQUIRE(ParseSetArg(" HUD / HideAll ", a));  // a read
+    CHECK(a.section == "HUD");
+    CHECK(a.key == "HideAll");
+    CHECK_FALSE(a.hasValue);
+    REQUIRE(ParseSetArg("Menu/Key = PageDown ", a));
+    CHECK(a.value == "PageDown");
+    REQUIRE(ParseSetArg("X/Y=a=b/c", a));  // the value keeps '=' and '/'
+    CHECK(a.value == "a=b/c");
+    REQUIRE(ParseSetArg("X/Y=", a));  // an empty value is still a write
+    CHECK(a.hasValue);
+    CHECK(a.value.empty());
+    CHECK_FALSE(ParseSetArg("Bloom=3", a));       // no section
+    CHECK_FALSE(ParseSetArg("/Bloom=3", a));      // empty section
+    CHECK_FALSE(ParseSetArg("PostFX/=3", a));     // empty key
+    CHECK_FALSE(ParseSetArg("A/B/C=1", a));       // a second '/' before '='
+    CHECK_FALSE(ParseSetArg("", a));
+    CHECK_FALSE(DevChangesGame("set", "PostFX/Bloom=3"));
+    CHECK_FALSE(DevChangesGame("SET", "PostFX/Bloom"));
+}

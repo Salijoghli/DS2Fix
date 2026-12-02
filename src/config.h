@@ -27,6 +27,18 @@ void SetOverride(const wchar_t* section, const wchar_t* key, const std::wstring&
 void ClearOverrides();
 void ClearOverride(const wchar_t* section, const wchar_t* key);  // drops one (the ini value counts again)
 
+// While a MemoryWrites object lives on this thread, every setter (and RemoveKey) of this thread sets an override
+// instead of writing DS2Fix.ini: the dev toolkit's set= changes a setting through settings::Write (its apply, the
+// preset members) without touching the user's file. A later real write of that key (the player in F2 / Mod Settings)
+// drops that override again, so the player's change wins. Overrides from SetOverride itself (the probes) stay.
+class MemoryWrites {
+public:
+    MemoryWrites();
+    ~MemoryWrites();
+    MemoryWrites(const MemoryWrites&) = delete;
+    MemoryWrites& operator=(const MemoryWrites&) = delete;
+};
+
 // Key name or "0x.." hex virtual-key code -> virtual-key code.
 std::optional<int> ParseKey(const std::wstring& s);
 // Virtual-key code -> the name ParseKey accepts (PageDown, F5, A, 0x2C for unnamed keys). Empty for 0.

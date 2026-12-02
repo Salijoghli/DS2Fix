@@ -31,10 +31,12 @@ static void Warn(const wchar_t* section, const wchar_t* key, const std::wstring&
 namespace {
 struct Override {
     std::wstring section, key, value;
+    bool weak = false;  // from a MemoryWrites write: a real write of the key drops it
 };
 std::mutex g_overrideMutex;
 std::vector<Override> g_overrides;
 std::atomic<bool> g_haveOverrides{false};  // keeps the normal path to a single load
+thread_local int t_memoryWrites = 0;        // MemoryWrites objects alive on this thread
 
 bool FindOverride(const wchar_t* section, const wchar_t* key, std::wstring& out) {
     if (!g_haveOverrides.load(std::memory_order_acquire)) return false;
@@ -48,15 +50,36 @@ bool FindOverride(const wchar_t* section, const wchar_t* key, std::wstring& out)
 }
 }  // namespace
 
-void SetOverride(const wchar_t* section, const wchar_t* key, const std::wstring& value) {
+static void PutOverride(const wchar_t* section, const wchar_t* key, const std::wstring& value, bool weak) {
     std::lock_guard lock(g_overrideMutex);
     for (auto& o : g_overrides)
         if (_wcsicmp(o.section.c_str(), section) == 0 && _wcsicmp(o.key.c_str(), key) == 0) {
             o.value = value;
+            o.weak = weak;
             return;
         }
-    g_overrides.push_back({section, key, value});
+    g_overrides.push_back({section, key, value, weak});
     g_haveOverrides.store(true, std::memory_order_release);
+}
+
+void SetOverride(const wchar_t* section, const wchar_t* key, const std::wstring& value) {
+    PutOverride(section, key, value, false);
+}
+
+MemoryWrites::MemoryWrites() { ++t_memoryWrites; }
+MemoryWrites::~MemoryWrites() { --t_memoryWrites; }
+
+// A real write of a key: a MemoryWrites value of it no longer counts (the player's change wins).
+static void DropWeakOverride(const wchar_t* section, const wchar_t* key) {
+    if (!g_haveOverrides.load(std::memory_order_acquire)) return;
+    std::lock_guard lock(g_overrideMutex);
+    for (size_t i = 0; i < g_overrides.size(); ++i)
+        if (g_overrides[i].weak && _wcsicmp(g_overrides[i].section.c_str(), section) == 0 &&
+            _wcsicmp(g_overrides[i].key.c_str(), key) == 0) {
+            g_overrides.erase(g_overrides.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    g_haveOverrides.store(!g_overrides.empty(), std::memory_order_release);
 }
 
 void ClearOverrides() {
@@ -171,6 +194,8 @@ int GetKey(const wchar_t* section, const wchar_t* key, int def) {
 static std::mutex g_writeMutex;
 
 static void WriteValue(const wchar_t* section, const wchar_t* key, const std::wstring& value) {
+    if (t_memoryWrites > 0) return PutOverride(section, key, value, true);
+    DropWeakOverride(section, key);
     std::lock_guard lock(g_writeMutex);
     bool ascii = true;
     for (wchar_t c : value) ascii &= c >= 32 && c < 127;
@@ -260,6 +285,8 @@ void SetString(const wchar_t* section, const wchar_t* key, const std::wstring& v
 }
 
 void RemoveKey(const wchar_t* section, const wchar_t* key) {
+    if (t_memoryWrites > 0) return PutOverride(section, key, L"", true);  // empty reads as missing: the default
+    DropWeakOverride(section, key);
     WritePrivateProfileStringW(section, key, nullptr, g_ini.c_str());
 }
 
