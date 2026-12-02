@@ -281,6 +281,37 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    Start after a scene" switches it until confirmed. In-game check: `DS2Fix_cutscenetest` with `first=5` (Enter shows
    the game's prompt, Esc confirms it and is held past the scene's end; the release must be kept and the pause menu
    must stay closed).
+7. Control back after a skip. The table in 4 followed only Delay chains, but the level scripts hang the "walk Death
+   into the room" chain off `enablecharactercontrolmodule`'s third output (InputDisabled, fired by the scene start's
+   "control off"; its events in `scripts.obsp` are Out, InputEnabled, InputDisabled). v0.6.0, Z4_LD_08 `Intro_Cine`
+   (the Samael boss intro, 12 s): start -> control off -> 5 s -> Death `Special - Walk Forward`; the scene's own
+   VisScript event `EndWalk` at 12.0 s sets him back to `Idle - Move`. Skipped at 3.3 s, `EndWalk` fired in the
+   fast-forward, the finish gave control back and 1.7 s later the walk started with nothing left to end it: Death
+   stuck in a slow scripted walk. `tools/cutscenelate.py` lists the scenes whose start chain (through those outputs)
+   sets Death's move state later than the table says; the seven where that state holds him or ends such a hold were
+   raised / added (`Intro_Cine` now waits until 5.3 s). As a safety net for any scene (`cutscenelogic::AfterSkip`),
+   from the skip until the scene's natural end + 1 s, while no other scene, dialogue camera or video plays: Death in a
+   move state only scripts set and that holds him (`Special - Walk Forward`, `Idle - Cinematic`, the cinematic
+   idles) while the player has control is put in `Idle - Move` with `Character::stateByName` (`0x1405437E4`, what
+   the scripts' `setcharactermovestate` calls; the state they end those holds with), and control switched off after
+   the skip and still off at the natural end is switched on (`Game.setEnableCharacterControl`, `0x14014351C`: game
+   object +0x1E0). A hold with control off is left alone (a scripted sequence walking Death into the next scene).
+   Logged `CutsceneSkip: control given back after the skip of <scene>: ...`; F2 Dev > Testing "Control back after a
+   skip" switches it until confirmed. The cutscene probe checks after each skip that nothing holds Death once the
+   scene's natural end has passed. To reach the boss intro again, a `DS2Fix_devtest` next to `Darksiders2.exe` (it
+   clears the "fight started" flag the intro's trigger checks, travels in front of the trigger and walks Death in):
+   ```
+   delay=3
+   level=30
+   gear=all
+   flag=Z4_LD/Z4_LD_08_BossFightStarted=False
+   goto=Z4_LD_08/5,6900,3470
+   wait=2
+   pos=5,5608,3460
+   ```
+   Skip at once (Space / Esc): the skip waits until 5.3 s, then Death must stand free at `Z4_Boss_DeathStart_Present`
+   (no `control given back` line needed); F2 Dev > Testing has no switch for the table, so to see the safety net
+   instead, set `Intro_Cine` back to 3.0 in a local build.
 
 ## How the enemy randomizer works
 

@@ -54,6 +54,18 @@
 //      (that wait ran out, or in the game alone a walk slower than the scene), the walk module's arrival output is
 //      fired right before the finish runs, through the game's own fireOutput, so the script runs in the game's order
 //      (arrival chain, then the finish's "ambient"). A walk scene whose walk module wasn't found isn't skipped.
+//   6. Control back after a skip (cutscenelogic::AfterSkip; F2 Dev > Testing "Control back after a skip" until
+//      confirmed). The table in 4 comes from worlds.bin; a step it misses can still land after the skip and undo the
+//      scene's own end: v0.6.0, Z4_LD_08 Intro_Cine (the Samael boss intro, 12 s): its start turns control off, and
+//      control-off's InputDisabled output starts a 5 s Delay -> Death "Special - Walk Forward"; the scene's VisScript
+//      event EndWalk at 12.0 s puts him back in "Idle - Move". Skipped at 3.3 s (the table said 3.0), EndWalk fired in
+//      the fast-forward, the finish gave control back, and 1.7 s later the walk started with nothing left to stop it:
+//      Death stuck in a slow scripted walk. The table now covers those outputs (Intro_Cine waits until 5.3 s), and as a
+//      safety net, from the skip until the scene's natural end + 1 s, with no other scene playing: Death in a move
+//      state only scripts set and that holds him (the walk, the cinematic idles) while the player has control is put
+//      in "Idle - Move" with Character::stateByName, the call the scripts' setcharactermovestate makes and the state
+//      they end those with; control switched off after the skip and still off at the natural end is switched back on
+//      (Game.setEnableCharacterControl). Logged "CutsceneSkip: control given back after the skip ...".
 // Each skip is logged ("CutsceneSkip: skipped <scene> ...") with what the module was told.
 //
 // Esc / Start after any scene (escguardlogic.h): the game opens its pause menu on the pause key's release. A press made
@@ -83,6 +95,7 @@
 
 #include <windows.h>
 #include <xinput.h>
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -331,6 +344,23 @@ struct WalkState {
 WalkState g_walk;
 void (*g_walkDone)(const char* scene) = nullptr;
 
+// ---- control back after a skip (cutscenelogic::AfterSkip; game thread)
+using StateByName_t = bool(__fastcall*)(void* character, const Name* state, bool onlyIfOther);
+using SetControl_t = void(__fastcall*)(void* unused, bool on);
+constexpr int kCharMoveStates = 0x3B0;  // Character: move state machine; its +0x10 = current state, Name at +0x18
+constexpr int kGameControl = 0x1E0;     // game object: 1 = the player controls Death
+
+StateByName_t g_stateByName = nullptr;
+SetControl_t g_setControl = nullptr;
+void** g_gameObject = nullptr;            // the global that holds the game object
+std::atomic<bool> g_controlBackOn{true};  // F2 Dev > Testing switch (until confirmed in game)
+cutscenelogic::AfterSkip g_after;
+char g_afterScene[96] = "";
+float g_ffTime = 0, g_ffLength = 0;  // scene time and length at the last fast-forward
+double g_afterStop = 0;
+std::atomic<unsigned> g_afterResets{0}, g_afterControl{0};
+std::atomic<bool> g_afterHeld{false}, g_afterWatching{false};
+
 struct Link {
     int output, input;
     void* target;
@@ -527,6 +557,8 @@ using Update_t = bool(__fastcall*)(void*, float);
 // Runs the scene to its end within this frame, then lets it stop through the game's skip path.
 bool FastForward(uint8_t* inst, const cutscenelogic::Scene& s, const char* reason) {
     auto plan = cutscenelogic::PlanFastForward(s.length, s.time);
+    g_ffTime = s.time;
+    g_ffLength = s.length;
     SkippedFlag(inst) = false;
     g_fastForward = true;
     g_fired = g_muted = 0;
@@ -747,10 +779,113 @@ void GuardTick() {
     }
 }
 
+// ---- control back after a skip: game calls (SEH; no C++ objects inside)
+
+void* PlayerNow() {
+    if (!g_getPlayer) return nullptr;
+    __try {
+        return g_getPlayer(nullptr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+// The character's current move state name into out ("" if none, "?" if unreadable).
+void MoveStateName(void* chr, char* out, size_t cap) {
+    out[0] = 0;
+    const Name* n = nullptr;
+    __try {
+        char* sm = *reinterpret_cast<char**>(static_cast<char*>(chr) + kCharMoveStates);
+        char* st = sm ? *reinterpret_cast<char**>(sm + 0x10) : nullptr;
+        n = st ? reinterpret_cast<const Name*>(st + 0x18) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        n = nullptr;
+        out[0] = '?';
+        out[1] = 0;
+    }
+    if (n) CopyName(n, out, cap);
+}
+
+// The player has control (Game.setEnableCharacterControl); true when it can't be read (nothing is done then).
+bool ControlOn() {
+    if (!g_gameObject) return true;
+    __try {
+        auto game = static_cast<const uint8_t*>(*g_gameObject);
+        return !game || game[kGameControl] != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return true;
+    }
+}
+
+bool SetMoveState(void* chr, const char* state) {
+    if (!g_stateByName || !g_nameCtor || !g_nameDtor) return false;
+    __try {
+        Name n = 0;
+        g_nameCtor(&n, state, false);
+        bool ok = g_stateByName(chr, &n, false);
+        g_nameDtor(&n);
+        return ok;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool SetControl() {
+    if (!g_setControl) return false;
+    __try {
+        g_setControl(nullptr, true);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Game thread, every frame: the watch after a skip (cutscenelogic::AfterSkip).
+void ControlBackTick() {
+    if (!g_after.active) return;
+    if (!g_controlBackOn || framelimiter::Loading()) {
+        g_after.active = false;
+        g_afterWatching = false;
+        return;
+    }
+    if (framelimiter::Paused()) return;  // a pause menu over gameplay: nothing to do meanwhile
+    double now = timing::Seconds();
+    // Another scene takes Death over: a new one of these (g_cur), a video, or any scene once the skipped one's camera
+    // is surely gone (it goes back at once; 0.5 s of margin).
+    bool scene = g_cur != nullptr || introvideos::VideoPlaying() ||
+                 (now - g_afterStop > 0.5 && camera::ScriptedCameraActive());
+    void* chr = scene ? nullptr : PlayerNow();
+    char state[96] = "";
+    if (chr) MoveStateName(chr, state, sizeof state);
+    bool held = chr && cutscenelogic::IsHeldState(state);
+    bool control = ControlOn();
+    g_afterHeld = held;
+    auto act = g_after.Tick(now, scene || !chr, held, control);
+    if (act == cutscenelogic::AfterSkip::ResetMove) {
+        bool ok = SetMoveState(chr, cutscenelogic::kFreeState);
+        char after[96] = "";
+        MoveStateName(chr, after, sizeof after);
+        ++g_afterResets;
+        logger::Info("CutsceneSkip: control given back after the skip of {}: Death's scripted move state '{}' ended "
+                     "{:.1f} s after the skip, {:.1f} s before the scene would have ended -> '{}' ({}; now '{}')",
+                     g_afterScene, state, now - g_afterStop,
+                     std::max(0.0, g_after.until - cutscenelogic::kAfterSkipGrace - now), cutscenelogic::kFreeState,
+                     ok ? "set" : "call FAILED", after);
+    } else if (act == cutscenelogic::AfterSkip::GiveControl) {
+        bool ok = SetControl();
+        ++g_afterControl;
+        logger::Info("CutsceneSkip: control given back after the skip of {}: control was switched off after the skip "
+                     "and still off when the scene would have ended -> switched on ({}; now {})",
+                     g_afterScene, ok ? "done" : "call FAILED", ControlOn() ? "on" : "off");
+    }
+    if (!g_after.active) g_afterWatching = false;
+}
+
 // Game thread, every frame: ends the post-skip Esc guard.
 void OnTick() {
     if (g_walk.walk && framelimiter::Loading()) g_walk = {};  // a level load: its modules are gone
     GuardTick();
+    ControlBackTick();
     if (!g_quietWait) return;
     double now = timing::Seconds();
     bool held = false;
@@ -774,6 +909,12 @@ void __fastcall StopDetour(uint8_t* inst) {
         const char* name = NameOf(inst);
         logger::Info("CutsceneSkip: {} stopped (camera back at once); its script is told the scene finished normally",
                      name[0] ? name : "scene");
+        if (g_controlBackOn) {  // until the scene's natural end nothing of its script may hold Death
+            g_after.Start(g_lastStop, g_ffLength, g_ffTime);
+            g_afterStop = g_lastStop;
+            strncpy_s(g_afterScene, name[0] ? name : "scene", _TRUNCATE);
+            g_afterWatching = true;
+        }
         Notify({Event::Stopped, name, "", 0, 0, 0, 0, 0, true, false});
     }
     if (inst == g_cur) g_cur = nullptr;
@@ -950,6 +1091,22 @@ unsigned EndGuardKept() { return g_endKept.load(); }
 
 void SetEscToGame(bool on) { g_escToGame = on; }
 
+bool ControlBack() { return g_controlBackOn.load(); }
+
+void SetControlBack(bool on) {
+    if (g_controlBackOn.exchange(on) != on)
+        logger::Info("CutsceneSkip: control back after a skip {} (F2 Dev > Testing)", on ? "on" : "off");
+}
+
+AfterSkipInfo AfterSkipNow() {
+    AfterSkipInfo a;
+    a.watching = g_afterWatching.load();
+    a.held = g_afterHeld.load();
+    a.resets = g_afterResets.load();
+    a.controlGiven = g_afterControl.load();
+    return a;
+}
+
 Ride RideNow() {
     Ride r = g_ride;
     r.active = g_rideDef && timing::Seconds() - g_ride.seen < 0.5;
@@ -1003,6 +1160,15 @@ void Install() {
     g_find = reinterpret_cast<FindObject_t>(memory::Resolve(patches::kFindObjectByName));
     for (size_t i = 0; i < std::size(cutscenetimed::kWalks); ++i)
         g_walkHash[i] = gearlist::NameHash(cutscenetimed::kWalks[i].scene);
+    g_stateByName = reinterpret_cast<StateByName_t>(memory::Resolve(patches::kCharStateByName));
+    if (uintptr_t ctl = memory::Resolve(patches::kSetCharacterControl)) {
+        g_setControl = reinterpret_cast<SetControl_t>(ctl);
+        g_gameObject = reinterpret_cast<void**>(memory::RelTarget(ctl + 6, 3, 7));  // mov rax, [rip+X]
+    }
+    if (!g_stateByName || !g_setControl || !g_nameCtor || !g_getPlayer)
+        logger::Info("CutsceneSkip: control back after a skip incomplete (stateByName {}, setControl {}, name {}, "
+                     "player {})",
+                     g_stateByName != nullptr, g_setControl != nullptr, g_nameCtor != nullptr, g_getPlayer != nullptr);
     if (!Mid(g_fireHook, patches::kModuleFireOutput, OnFireOutput))
         logger::Write("CutsceneSkip: module output hook missing; scenes whose finish cancels a walk won't be skipped");
     g_updateHook = safetyhook::create_inline(reinterpret_cast<void*>(upd), reinterpret_cast<void*>(&UpdateDetour));

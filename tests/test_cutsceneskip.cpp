@@ -80,6 +80,95 @@ TEST_CASE("CutsceneSkip: scenes with timed script steps wait for them") {
     CHECK_FALSE(SkipPossible(9.5f, 10.0f));
 }
 
+TEST_CASE("CutsceneSkip: steps behind control-off's output count too") {
+    // Z4_LD_08 Intro_Cine (12 s): start -> control off -> InputDisabled -> 5 s -> Death walks forward; EndWalk at
+    // 12 s stops him. A skip before 5 s left him walking (v0.6.0, skipped at 3.3 s): it now waits until after 5 s.
+    float intro = SkipFrom("Intro_Cine");
+    CHECK(intro > 5.0f);
+    CHECK(SkipPossible(intro, 12.0f));
+    CHECK(SkipFrom("Z1_MD2_Rm17_Cine_01") > 7.1f);  // walk forward at 0.1 s, "Idle - Move" 7.1 s (Delay chain)
+    CHECK(SkipFrom("Z2_MD2_RM14_Undead_Abom_Reveal_Director") > 7.5f);  // "Idle - Cinematic" 3.6 s .. 7.5 s
+    CHECK(SkipFrom("Z1_LD_Rm11_Intro_Cine_01") > 4.0f);                 // walk forward 0 s .. 4 s
+    CHECK(SkipFrom("Z2_MD2_Rm11_DeadLord_Riveal_Cine_02") > 9.0f);      // "Special - Idle" at 9 s
+}
+
+TEST_CASE("CutsceneSkip: scripted hold states") {
+    CHECK(IsHeldState("Special - Walk Forward"));
+    CHECK(IsHeldState("special - walk forward"));
+    CHECK(IsHeldState("Idle - Cinematic"));
+    CHECK(IsHeldState("Special - Idle Look Around (Cinematic)"));
+    CHECK_FALSE(IsHeldState(kFreeState));
+    CHECK_FALSE(IsHeldState("Scythe - Idle"));
+    CHECK_FALSE(IsHeldState("Jump"));
+    CHECK_FALSE(IsHeldState(""));
+    CHECK_FALSE(IsHeldState("?"));
+}
+
+TEST_CASE("CutsceneSkip: control back after a skip") {
+    using A = AfterSkip;
+    // Intro_Cine skipped at 3.3 of 12 s: watched until 8.7 s + grace after the stop.
+    A a;
+    a.Start(100.0, 12.0f, 3.3f);
+    CHECK(a.active);
+    CHECK(a.until == doctest::Approx(100.0 + 8.7 + kAfterSkipGrace).epsilon(1e-4));
+    CHECK(a.Tick(100.0, false, false, true) == A::None);  // the finish gave control back; Death free
+    CHECK(a.Tick(101.0, false, false, true) == A::None);
+    CHECK(a.Tick(101.7, false, true, true) == A::ResetMove);  // the late walk starts with control on: ended
+    CHECK(a.Tick(101.8, false, true, true) == A::None);       // not every frame ...
+    CHECK(a.Tick(102.3, false, true, true) == A::ResetMove);  // ... but again if it is still there
+    CHECK(a.Tick(105.0, false, false, true) == A::None);
+    CHECK(a.active);
+    CHECK(a.Tick(109.8, false, false, true) == A::None);  // the natural end + grace: done
+    CHECK_FALSE(a.active);
+    CHECK(a.Tick(110.0, false, true, true) == A::None);  // after the watch nothing is touched
+    CHECK(a.resets == 2);
+
+    // A held state with control off is a scripted sequence (walking Death into the next scene): left alone.
+    A b;
+    b.Start(0.0, 10.0f, 2.0f);
+    CHECK(b.Tick(0.0, false, false, false) == A::None);
+    CHECK(b.Tick(1.0, false, true, false) == A::None);
+    // Control off right after the stop (the finish's own doing) is not given back at the end.
+    CHECK(b.Tick(20.0, false, false, false) == A::None);
+    CHECK_FALSE(b.active);
+
+    // Control switched off after the skip and still off at the natural end: given back.
+    A c;
+    c.Start(0.0, 10.0f, 2.0f);
+    CHECK(c.Tick(0.0, false, false, true) == A::None);
+    CHECK(c.Tick(2.0, false, false, false) == A::None);
+    CHECK(c.Tick(8.9, false, false, false) == A::None);
+    CHECK(c.Tick(9.1, false, false, false) == A::GiveControl);
+    CHECK_FALSE(c.active);
+    // ... unless the script gave it back itself meanwhile.
+    A d;
+    d.Start(0.0, 10.0f, 2.0f);
+    CHECK(d.Tick(0.0, false, false, true) == A::None);
+    CHECK(d.Tick(2.0, false, false, false) == A::None);
+    CHECK(d.Tick(3.0, false, false, true) == A::None);
+    CHECK(d.Tick(9.1, false, false, true) == A::None);
+    CHECK_FALSE(d.active);
+
+    // Another scene takes Death over: the watch ends, nothing is done.
+    A e;
+    e.Start(0.0, 10.0f, 2.0f);
+    CHECK(e.Tick(0.0, false, false, true) == A::None);
+    CHECK(e.Tick(1.0, true, true, true) == A::None);
+    CHECK_FALSE(e.active);
+    CHECK(e.Tick(2.0, false, true, true) == A::None);
+
+    // A state that won't go away is tried a few times only; odd lengths keep the watch short.
+    A f;
+    f.Start(0.0, 60.0f, 1.0f);
+    CHECK(f.until <= kAfterSkipMax + 1e-9);
+    int n = 0;
+    for (double t = 0; t < 30.0; t += 0.1) n += f.Tick(t, false, true, true) == A::ResetMove;
+    CHECK(n == A::kMaxResets);
+    A g;
+    g.Start(5.0, std::nanf(""), 1.0f);
+    CHECK(g.until == doctest::Approx(5.0 + kAfterSkipGrace));
+}
+
 TEST_CASE("CutsceneSkip: scenes whose finish cancels a walk complete it first") {
     // Uriel walks to the Earth barrier during the scene and breaks it on arrival: skippable, the walk completed first.
     CHECK(SkipFrom("z3_Earth_Rm05_AngelBarrier_Cine") == 0.0f);

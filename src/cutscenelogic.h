@@ -103,4 +103,76 @@ inline bool RideSkippable(const ridelist::Ride& r, float dist, bool rider) {
     return rider && std::isfinite(dist) && dist >= kRideMinDist && dist < r.skipTo - kRideMinSaved;
 }
 
+// Control back after a skip. A scene's script can run steps on world time (Delay chains started with the scene) that
+// in the game always land inside the scene and are undone by a later step of it: Z4_LD_08 Intro_Cine walks Death
+// forward 5 s in and its EndWalk event at 12 s stops him. cutscenetimed.h holds a skip until such steps have run, for
+// the scenes known from worlds.bin; this is the safety net for the rest. From the skip until the scene's natural end
+// (plus kAfterSkipGrace), with no scene playing:
+//   - Death in a move state that only level scripts set and that holds him (kHeldStates: the scripted walk, the
+//     cinematic idles) while the player has control: he is put in "Idle - Move", the state the scripts end those
+//     with (setcharactermovestate, 112 of them in worlds.bin), at once and again if a later step sets it again.
+//     With control off it is left alone (a scripted sequence that walks him into the next scene runs with control off).
+//   - control (Game.setEnableCharacterControl) going off after the skip and still off at the natural end: given back.
+// A new scene (the cinematic camera, the NPC dialogue camera, a video) ends the watch: it owns Death from then on.
+inline constexpr std::string_view kHeldStates[] = {
+    "Special - Walk Forward",                  // 61 setcharactermovestate on Death in worlds.bin
+    "Idle - Cinematic",                        // 25
+    "Special - Idle No Look",                  // 9
+    "Special - Idle Look Around (Cinematic)",  // 8
+    "Special - Idle",                          // 5
+    "Special - Scythe Idle",                   // 2
+};
+inline constexpr const char* kFreeState = "Idle - Move";
+inline bool IsHeldState(std::string_view s) {
+    for (auto h : kHeldStates)
+        if (SameName(h, s)) return true;
+    return false;
+}
+constexpr double kAfterSkipGrace = 1.0;  // seconds past the scene's natural end
+constexpr double kAfterSkipMax = 40.0;   // the watch never lasts longer than this
+
+struct AfterSkip {
+    enum Action { None, ResetMove, GiveControl };
+    bool active = false;
+    double until = 0;          // the scene's natural end + grace
+    bool started = false;      // first look taken (right after the stop)
+    bool lastControl = true;   // control at the previous look
+    bool controlLost = false;  // control went from on to off during the watch (and hasn't come back)
+    int resets = 0;
+    double lastReset = -100;
+
+    static constexpr int kMaxResets = 5;      // a state that won't go away isn't fought every frame
+    static constexpr double kResetGap = 0.5;  // seconds between two resets
+
+    void Start(double now, float length, float time) {
+        float remaining = std::isfinite(length) && std::isfinite(time) ? std::max(0.0f, length - time) : 0.0f;
+        *this = {};
+        active = true;
+        until = now + std::min(kAfterSkipMax, static_cast<double>(remaining) + kAfterSkipGrace);
+    }
+    // Once per frame while active. held = Death is in a kHeldStates state now, controlOn = the player has control.
+    Action Tick(double now, bool sceneRunning, bool held, bool controlOn) {
+        if (!active) return None;
+        if (sceneRunning) {
+            active = false;
+            return None;
+        }
+        if (!started) {
+            started = true;  // control off right after the stop is the finish's own doing: left alone
+        } else {
+            if (lastControl && !controlOn) controlLost = true;
+            if (controlOn) controlLost = false;  // the script gave it back itself
+        }
+        lastControl = controlOn;
+        if (held && controlOn && resets < kMaxResets && now - lastReset >= kResetGap) {
+            ++resets;
+            lastReset = now;
+            return ResetMove;
+        }
+        if (now < until) return None;
+        active = false;
+        return controlLost && !controlOn ? GiveControl : None;
+    }
+};
+
 }  // namespace cutscenelogic

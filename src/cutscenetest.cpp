@@ -26,6 +26,7 @@ namespace cs = fixes::cutsceneskip;
 
 constexpr double kPress = 0.1;     // key held
 constexpr double kAfter = 5.0;     // wait for the stop / module / camera after the skip
+constexpr double kAfterWatch = 45.0;  // ... and for the control-back watch (until the scene's natural end + 1 s)
 constexpr float kKeyAt = 1.2f;     // scene time of the skip key press
 constexpr float kPromptAt = 2.4f;  // scene time of the first prompt press (the game shows the prompt after 2 s)
 constexpr double kPromptGap = 0.6;
@@ -57,6 +58,7 @@ bool g_paused = false;     // the pause menu opened after the skip
 double g_skipT = 0;        // After: when the skip was seen
 int g_escAgain = 0;        // Esc mode: 1 = second Esc sent inside the post-skip guard
 unsigned g_keptBefore = 0;  // EscPrompt mode: cutsceneskip::EndGuardKept() at the scene start
+cs::AfterSkipInfo g_afterBefore;  // control-back counters at the scene start
 
 Mode ModeOf(int i) {
     i += g_first;
@@ -128,6 +130,7 @@ void StartScene(const cs::Current& c) {
     g_skipped = g_reachedEnd = g_stopped = g_moduleSeen = g_moduleSkipped = g_cameraBack = g_paused = false;
     g_escAgain = 0;
     g_keptBefore = cs::EndGuardKept();
+    g_afterBefore = cs::AfterSkipNow();
     g_fired = g_muted = 0;
     g_reason.clear();
     g_module.clear();
@@ -154,6 +157,12 @@ void Verdict() {
     need(!g_paused, "the pause menu opened after the skip (the skipping press reached the game)");
     bool escPrompt = ModeOf(g_index) == Mode::EscPrompt;
     unsigned kept = cs::EndGuardKept() - g_keptBefore;
+    // Control back: nothing of the scene's script holds Death after its natural end (Z4_LD_08 Intro_Cine: a late
+    // scripted walk). The watch's own ends are counted; a hold still there at its end is a failure.
+    auto after = cs::AfterSkipNow();
+    unsigned resets = after.resets - g_afterBefore.resets, given = after.controlGiven - g_afterBefore.controlGiven;
+    if (cs::ControlBack())
+        need(!g_skipped || !after.held, "Death still in a scripted walk / cinematic idle after the scene's end");
     if (escPrompt) {
         cs::SetEscToGame(false);
         need(!g_skipped || g_reason == "skip prompt", "not skipped by the game's prompt (the Esc didn't confirm it)");
@@ -161,6 +170,10 @@ void Verdict() {
     }
     if (ok) ++g_passed;
     else ++g_failed;
+    logger::Info("CutsceneTest: scene {} {} via {} ({}): control back after the skip: {} scripted move state(s) "
+                 "ended, control given back {}x{}",
+                 g_index + 1, g_name, ModeName(ModeOf(g_index)), g_reason.empty() ? "-" : g_reason, resets, given,
+                 cs::ControlBack() ? "" : " (switched off in F2 Dev > Testing)");
     logger::Info("CutsceneTest: scene {} {} via {} ({}): {} timed events fired, {} muted, stopped {}, module {}, "
                  "camera back {}, pause menu {}{}{} -> {}{}",
                  g_index + 1, g_name, ModeName(ModeOf(g_index)), g_reason.empty() ? "-" : g_reason, g_fired, g_muted,
@@ -258,8 +271,10 @@ void OnTick() {
             if (g_stopped && !g_cameraBack && now - g_stopAt > 0.2 && !fixes::camera::ScriptedCameraActive())
                 g_cameraBack = true;
             // At least 1.5 s after the skip: the pause menu came ~0.1 s after the skip when the press got through.
-            if ((g_stopped && g_cameraBack && (g_moduleSeen || now - g_stopAt > 2.0) && now - g_stopAt > 1.5) ||
-                now - g_skipT > kAfter)
+            // And the control-back watch has ended (the scene's natural end + 1 s), so a late scripted step is seen.
+            if ((g_stopped && g_cameraBack && (g_moduleSeen || now - g_stopAt > 2.0) && now - g_stopAt > 1.5 &&
+                 !cs::AfterSkipNow().watching) ||
+                (now - g_skipT > kAfter && !cs::AfterSkipNow().watching) || now - g_skipT > kAfterWatch)
                 Verdict();
             return;
         case Step::Done:

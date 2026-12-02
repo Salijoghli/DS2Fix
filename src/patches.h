@@ -1184,6 +1184,25 @@ inline constexpr PatchSpec kModuleFireOutput{
     "cutsceneskip.fireOutput",
     "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 83 79 38 00 8B F2 7E 06 48 8B 59 30 EB 02 33 DB 48 63 41 38", 0,
     0xD6920, 0};
+// Control back after a skip (src/fixes/cutsceneskip.cpp). Both called, not hooked.
+// Character::stateByName(character, const Name* moveState, bool onlyIfOther) -> bool (0x1405437E4, script
+// stateByName, the call the level scripts' setcharactermovestate module makes): looks the move state up by name in the
+// character's move state lists, creates it and sets it (Character::setMoveState 0x14053E958); the bool only changes
+// what happens when the character is already in that state. Death's current move state: character +0x3B0, its +0x10,
+// Name at +0x18 (foundry.cpp).
+inline constexpr PatchSpec kCharStateByName{
+    "cutsceneskip.stateByName",
+    "48 8B C4 57 48 83 EC 50 48 C7 40 D0 FE FF FF FF 48 89 58 08 48 89 68 10 48 89 70 18 41 8A E8 48 8B F2 48 8B D9 E8 "
+    "?? ?? ?? ?? 4C 8B C6 48 8D 54 24 78 48 8B C8 E8 ?? ?? ?? ?? 90 48 8B 4C 24 78 48 85 C9 0F 84 ?? ?? ?? ?? 48 83 BB "
+    "B0 03 00 00 00",
+    0, 0x5437E4, 0};
+// Game.setEnableCharacterControl(bool) (0x14014351C, the script binding enablecharactercontrolmodule calls; ignores
+// rcx): stores dl in the game object's +0x1E0 (1 = the player controls Death). The game object is the `mov rax,
+// [rip+X]` at +6 (X = 0x141EEC2C0, as in kGetPlayer); its getter (0x140143548) reads the same byte.
+inline constexpr PatchSpec kSetCharacterControl{
+    "cutsceneskip.setCharacterControl",
+    "40 53 48 83 EC 20 48 8B 05 ?? ?? ?? ?? 8A DA 48 85 C0 75 0C E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 88 98 E0 01 00 00",
+    0, 0x14351C, 0};
 // BirdFlight move state update (state, float dt) (0x1405ABA14, vtable 0x14154C6A0 +0x98): flies a Bird actor (rides:
 // the griffon in Z3_AO_03, griffon/griffon_ao) along its path with the rider on its back. State +0x18 = the Bird
 // (its vtable +0x338 = the rider, null when none), +0xD8 = the BezierCurve, +0xE0 = its length (curve +0x100),
@@ -1596,6 +1615,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kItemCanAddTo, kStackCanAddTo,
                                  kCineModuleInput,
                                  kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
+                                 kCharStateByName, kSetCharacterControl,
                                  kBirdFlightUpdate,
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr,

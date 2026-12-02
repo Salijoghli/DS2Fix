@@ -28,6 +28,19 @@ unsigned EndGuardKept();
 // Probe only: Esc in DS2Fix's scenes goes to the game (as in the game's own cutscenes) instead of skipping at once.
 void SetEscToGame(bool on);
 
+// Control back after a skip (cutscenelogic::AfterSkip): until the skipped scene's natural end, a scripted walk /
+// cinematic idle on Death with control on is ended ("Idle - Move"), and control switched off after the skip is given
+// back at that end. On by default; F2 Dev > Testing switches it until it is confirmed in game. Any thread.
+bool ControlBack();
+void SetControlBack(bool on);
+struct AfterSkipInfo {
+    bool watching = false;      // the watch after the last skip still runs
+    bool held = false;          // Death was in a scripted hold state at the last look
+    unsigned resets = 0;        // move states ended so far (all skips)
+    unsigned controlGiven = 0;  // control given back so far (all skips)
+};
+AfterSkipInfo AfterSkipNow();
+
 struct Event {
     enum Kind { Skipped, Stopped, ModuleDone } kind;
     const char* name;    // scene (Skipped / Stopped) or the CinematicModule's CinematicName (ModuleDone)

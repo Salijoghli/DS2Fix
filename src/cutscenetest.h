@@ -15,8 +15,11 @@
 // and for each: the fast-forward ran to the scene's end (timed script events fired on the way), the instance stopped,
 // the level script's CinematicModule was told a normal finish (onCinematicComplete, not onSkipped) and the camera went
 // back to gameplay, and the pause menu did not open in the 1.5 s after the skip (the skipping press must never reach
-// the game). A scene too short for its press (it ends first) is noted and the next one is used. After the last
-// scene: "CutsceneTest: RESULT PASS|FAIL ...".
+// the game), and once the scene's natural end has passed (+1 s, the control-back watch) Death is not in a scripted
+// walk / cinematic idle (the scripted move states ended and control given back are logged per scene). The Z4_LD_08
+// boss intro (Intro_Cine, the v0.6.0 stuck walk) is reached with a DS2Fix_devtest recipe (docs/development.md, "How
+// the in-game scene skip works"). A scene too short for its press (it ends first) is noted and the next one is used.
+// After the last scene: "CutsceneTest: RESULT PASS|FAIL ...".
 // Needs: a scene to be triggered while the probe runs (it waits as long as it takes; the user's save is in a Kingdom
 // of the Dead dungeon, Z2_MD2, whose rooms have many: e.g. the chain elevator in room 3, Z2_MD2_Rm03_Elevator_Lift_Cine
 // 11 s, or the room 2 wall, the room 5 bridge, the room 7 general reveal), [CutsceneSkip] Enabled = 1 and the game

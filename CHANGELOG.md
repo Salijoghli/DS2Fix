@@ -20,6 +20,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Skipping with Esc / Start** no longer opens the pause menu, also for cutscenes, videos and scenes the game skips
   itself (the key let go after the scene ended reached the game).
 ### Bug fixes
+- **Scene skip**: skipping a scene no longer leaves Death stuck in a slow scripted walk (seen at the Samael boss
+  intro). The skip waits for the scene's walk steps, and after any skip Death is given back free movement and control
+  if the scene's script still held him.
 - **Photo mode**: hiding Death (G / pad Y) now also hides the effects on him, such as the Deathgrip and Voidwalker glow
   on his hands and weapon trails and glows; they come back with him.
 
