@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <initializer_list>
 #include <windows.h>
 #include <filesystem>
 #include <fstream>
@@ -147,7 +148,7 @@ TEST_CASE("Windows, Alt and modifier keys are never DS2Fix keys; menus show key 
     for (int vk : {VK_LWIN, VK_RWIN, VK_APPS, VK_MENU, VK_LMENU, VK_RMENU, VK_SHIFT, VK_LSHIFT, VK_CONTROL, VK_RCONTROL,
                    VK_LBUTTON, VK_RBUTTON, 0})
         CHECK_FALSE(config::KeyBindable(vk));
-    for (int vk : {VK_F2, 'H', VK_NEXT, VK_SPACE, VK_TAB, VK_MBUTTON, VK_NUMPAD3, VK_OEM_COMMA}) CHECK(config::KeyBindable(vk));
+    for (int vk : std::initializer_list<int>{VK_F2, 'H', VK_NEXT, VK_SPACE, VK_TAB, VK_MBUTTON, VK_NUMPAD3, VK_OEM_COMMA}) CHECK(config::KeyBindable(vk));
     CHECK(config::ParseKey(L"LeftWindows") == VK_LWIN);
     CHECK(config::ParseKey(L"0x5b") == VK_LWIN);
     CHECK(config::KeyName(VK_LWIN) == L"LeftWindows");
