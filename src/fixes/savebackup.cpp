@@ -31,7 +31,6 @@ namespace sbl = savebackuplogic;
 constexpr size_t kMaxSave = 64u << 20;  // larger files are not backed up (a save is ~170 KB)
 
 std::atomic<bool> g_enabled{true};
-std::atomic<int> g_keep{sbl::kKeepDefault};
 std::atomic<int> g_testEnabled{-1}, g_testKeep{0};
 // Dev mode (devtools.cpp): the game's writes to a save slot go to DevDir() instead, Steam Cloud writes of a slot are
 // dropped, deletes and replaces of a slot are skipped. Never switched off by itself.
@@ -39,7 +38,7 @@ std::atomic<bool> g_devGuard{false};
 
 int Keep() {
     int t = g_testKeep.load();
-    return t > 0 ? t : g_keep.load();
+    return t > 0 ? t : sbl::kKeep;
 }
 
 std::string Utf8(const std::wstring& w) {
@@ -495,7 +494,6 @@ bool Enabled() {
 
 void Reload() {
     g_enabled = config::GetBool(L"SaveBackup", L"Enabled", true);
-    g_keep = std::clamp(config::GetInt(L"SaveBackup", L"Keep", sbl::kKeepDefault), sbl::kKeepMin, sbl::kKeepMax);
 }
 
 void Install() {
@@ -511,7 +509,7 @@ void Install() {
     HookOne("KERNEL32.dll", "DeleteFileW", g_deleteW, &HookDeleteFileW);
     g_remoteStorage = reinterpret_cast<SteamRemoteStorage_t>(
         iat::Hook("steam_api64.dll", "SteamRemoteStorage", reinterpret_cast<void*>(&HookRemoteStorage)));
-    logger::Info("SaveBackup: {} (keep {} per slot); watching {}", g_enabled.load() ? "on" : "off", g_keep.load(),
+    logger::Info("SaveBackup: {} (keep {} per slot); watching {}", g_enabled.load() ? "on" : "off", sbl::kKeep,
                  g_armed.empty() ? std::string("nothing (imports not found)") : g_armed);
     if (!g_fopen) logger::Info("SaveBackup: WARNING fopen import not found; the game's save writes are not seen");
 }

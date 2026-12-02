@@ -273,8 +273,8 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   save key. src/fixes/collectibles.cpp draws them with the game's MapTileIcon code (waypoint icon pass listener) on
   the map region shown, reads found state live from the save values the pickups' scripts set (PageGrabbed,
   RelicGrabbed, HitFlag, Grabbed, gotGrabbed, chests Triggered) in the player data, hover panel under the location
-  name for dungeon groups, legend rows bottom left. [Collectibles] Pages/Relics/Stonebites/Gnomes/Chests/Coins,
-  Collected = Dim|Hide|Show. In-game check: DS2Fix_collecttest flag file (see src/collecttest.h). Unverified in
+  name for dungeon groups, legend rows bottom left. [Collectibles] Show (one switch for all types),
+  Collected = Hide|Dim|Show (default Hide). In-game check: DS2Fix_collecttest flag file (see src/collecttest.h). Unverified in
   game: icon textures loading, floor guesses, panel / legend placement.
   Look pass (user, 2026-11-30, work/collect-icons): round badges like the game's markers (gold quest circle tinted
   per type as rim, dark disc, item art from the 256 px pickup icons in ui_icons_tips where they exist), size = quest

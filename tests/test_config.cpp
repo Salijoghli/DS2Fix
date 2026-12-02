@@ -91,7 +91,10 @@ TEST_CASE("the shipped DS2Fix.ini parses cleanly") {
     CHECK(config::GetBool(L"Borderless", L"Enabled", false));
     CHECK(config::GetFloat(L"FrameLimiter", L"MaxFps", -1.f) == doctest::Approx(0.0f));
     CHECK(config::GetBool(L"IntroVideos", L"Skip", false));
-    CHECK(config::GetBool(L"CrashLog", L"Enabled", false));
+    CHECK(config::GetBool(L"SaveBackup", L"Enabled", false));
+    CHECK(config::GetBool(L"Collectibles", L"Show", false));
+    CHECK(config::GetString(L"Collectibles", L"Collected") == L"Hide");
+    CHECK(config::GetString(L"CrashLog", L"Enabled").empty());  // developer switch: F2 Dev tab, not shipped
 }
 
 TEST_CASE("SetFloat round-trips") {

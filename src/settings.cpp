@@ -12,13 +12,11 @@
 #include "appearancelist.h"
 #include "config.h"
 #include "diag/diag.h"
-#include "log.h"
 #include "hudpresetlogic.h"
 #include "presetlogic.h"
 
 #include "fixes/appearance.h"
 #include "fixes/appearancemenu.h"
-#include "fixes/audio.h"
 #include "fixes/drawdistance.h"
 #include "fixes/blackbars.h"
 #include "fixes/camera.h"
@@ -38,7 +36,6 @@
 #include "fixes/levelscaling.h"
 #include "fixes/lightfade.h"
 #include "fixes/postfx.h"
-#include "fixes/sacrifice.h"
 #include "fixes/savebackup.h"
 #include "fixes/shop.h"
 #include "fixes/randomizer.h"
@@ -66,33 +63,16 @@ std::vector<Setting> Build() {
     {
         using fixes::collectibles::Reload;
         constexpr const char* kMap = "Interface/World map";
-        const char* where =
-            " On the map of the area they are in they show at their place; a dungeon's are listed when the selection "
-            "is on the dungeon on the overworld map.";
-        static const std::string help[] = {
-            std::string("Show the Book of the Dead pages (40) on the world map.") + where,
-            std::string("Show Ostegoth's Lost Relics (30) on the world map.") + where,
-            std::string("Show Blackroot's Stonebites (69: blue, red and gold) on the world map.") + where,
-            std::string("Show the gnome statues (4) on the world map.") + where,
-            std::string("Show the chests (343, with the Death Tomb, key and map chests) on the world map.") + where,
-            std::string("Show the Boatman coins (100) on the world map.") + where,
-        };
-        add({kMap, L"Collectibles", L"Pages", "Book of the Dead pages on map", help[0].c_str(), K::Bool, 1, 0, 0,
-             nullptr, nullptr, {}, false, Reload});
-        add({kMap, L"Collectibles", L"Relics", "Lost Relics on map", help[1].c_str(), K::Bool, 1, 0, 0, nullptr,
-             nullptr, {}, false, Reload});
-        add({kMap, L"Collectibles", L"Stonebites", "Stonebites on map", help[2].c_str(), K::Bool, 1, 0, 0, nullptr,
-             nullptr, {}, false, Reload});
-        add({kMap, L"Collectibles", L"Gnomes", "Gnome statues on map", help[3].c_str(), K::Bool, 1, 0, 0, nullptr,
-             nullptr, {}, false, Reload});
-        add({kMap, L"Collectibles", L"Chests", "Chests on map", help[4].c_str(), K::Bool, 1, 0, 0, nullptr, nullptr,
-             {}, false, Reload});
-        add({kMap, L"Collectibles", L"Coins", "Boatman coins on map", help[5].c_str(), K::Bool, 1, 0, 0, nullptr,
-             nullptr, {}, false, Reload});
+        add({kMap, L"Collectibles", L"Show", "Collectibles on map",
+             "Book of the Dead pages, Lost Relics, Stonebites, gnome statues, chests and Boatman coins on the world "
+             "map. On the map of the area they are in they show at their place; a dungeon's are listed when the "
+             "selection is on the dungeon on the overworld map.",
+             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, Reload});
         add({kMap, L"Collectibles", L"Collected", "Found collectibles on map",
-             "Collectibles you already picked up or opened (read from your save): Dim = shown faded, Hide = not shown, "
-             "Show = shown like the others.",
-             K::Choice, 0, 0, 0, nullptr, L"Dim", {L"Dim", L"Hide", L"Show"}, false, Reload});
+             "Collectibles you already picked up or opened (read from your save): Hide = not shown, Dim = shown "
+             "faded, Show = shown like the others.",
+             K::Choice, 0, 0, 0, nullptr, L"Hide", {L"Hide", L"Dim", L"Show"}, false, Reload,
+             [] { return config::GetBool(L"Collectibles", L"Show", true); }, "Turn on Collectibles on map to use this"});
     }
 
     // ---- Camera (FOV keeps its own [FOV] ini section)
@@ -372,13 +352,6 @@ std::vector<Setting> Build() {
          "continue (an empty or damaged slot) the save list stays up as usual.",
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, true});
 
-    // ---- Sound
-    add({"General/Sound", L"Audio", L"VoiceLimit", "Sound voice limit",
-         "How many sounds may play at once. When more want to play, the sound engine stops the least important ones "
-         "(short effects such as a roll), which in big fights can make sounds go missing. Game = the game's own limit; "
-         "256 / 512 = at least that many. Higher limits cost a little CPU time and busy fights sound fuller.",
-         K::Choice, 0, 0, 0, nullptr, L"256", {L"Game", L"256", L"512"}, false, fixes::audio::Reload});
-
     // ---- Enemy randomizer
     {
         using fixes::randomizer::Enabled;
@@ -399,8 +372,6 @@ std::vector<Setting> Build() {
     }
 
     // ---- Stability
-    add({"General/Stability", L"CrashLog", L"Enabled", "Crash log", "Writes the crash location and a dump if the game crashes.", K::Bool,
-         1, 0, 0, nullptr, nullptr, {}, true});
     {
         Setting x{"General/Stability", L"Debug", L"ExportReport", "Export problem report",
                   "Something went wrong? Writes DS2Fix_report_<date>.zip to your Desktop: DS2Fix's logs of the last 5 "
@@ -412,40 +383,18 @@ std::vector<Setting> Build() {
         x.pageStatus = diag::ExportPageStatus;
         add(std::move(x));
     }
-    add({"General/Stability", L"Debug", L"VerboseLog", "Verbose log",
-         "Also logs chatty details (every render target the game creates, ...) in DS2Fix.log. Only needed when asked "
-         "for while hunting a problem.",
-         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false,
-         [] { logger::SetVerbose(config::GetBool(L"Debug", L"VerboseLog", false)); }});
-
     // ---- Save backups
     add({"General/Saves", L"SaveBackup", L"Enabled", "Back up saves automatically",
          "Before the game overwrites a save slot, the current file is copied to Documents\\My Games\\Darksiders2\\"
          "DS2Fix backups, named with the slot, date, time and Death's level. A copy identical to the newest backup is "
          "skipped. FEATURES.md says how to restore one.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::savebackup::Reload});
-    add({"General/Saves", L"SaveBackup", L"Keep", "Backups kept per slot",
-         "How many backups of each save slot are kept; the oldest beyond that are deleted at the next backup.",
-         K::Int, 20, 1, 100, "%.0f", nullptr, {}, false, fixes::savebackup::Reload, fixes::savebackup::Enabled,
-         "Turn on Back up saves automatically to use this"});
-
     // ---- Photo mode
     add({"General/Photo mode", L"Photo", L"SteamScreenshots", "Add photos to Steam",
          "Each photo mode screenshot is also added to the game's Steam screenshot library (the PNG in Pictures\\DS2Fix "
          "photos stays).",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false});
 
-    // ---- Possessed weapons
-    add({"General/Possessed weapons", L"Sacrifice", L"Enabled", "Special abilities can carry over",
-         "When you sacrifice a weapon with a special ability (Lich Lightning, Bheithir's Fire, ...) to a possessed "
-         "weapon, there is a small chance the possessed weapon gains that ability (up to 4). The sacrifice panel "
-         "shows the chance. Abilities from a weapon's own script (Midas Touch, Execution, Fate, ...) work too, "
-         "while the possessed weapon is equipped.",
-         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::sacrifice::Reload});
-    add({"General/Possessed weapons", L"Sacrifice", L"Chance", "Carry-over chance",
-         "Chance per sacrificed special ability. Kept low on purpose so possessed weapons don't get overpowered.",
-         K::Int, 10, 1, 100, "%.0f%%", nullptr, {}, false, fixes::sacrifice::Reload, fixes::sacrifice::Enabled,
-         "Turn on Special abilities can carry over to use this"});
     // ---- Shops
     add({"General/Shops", L"Shop", L"MultiBuy", "Buy several at once",
          "In the merchants' and Vulgrim's shops, Left / Right (D-pad, left stick, or the mouse wheel over the row) "
@@ -552,7 +501,6 @@ std::vector<Setting> Build() {
         const wchar_t* key;
         const char* label;
     } kShort[] = {
-        {L"Collectibles", L"Pages", "Book of the Dead pages"},
         {L"Collectibles", L"Collected", "Found collectibles"},
         {L"Camera", L"EditorKey", "Editor key"},
         {L"Camera", L"NoLockOnBars", "No lock-on black bars"},
@@ -583,10 +531,8 @@ std::vector<Setting> Build() {
         {L"Appearance", L"Shoulders", "Shoulder"},
         {L"Appearance", L"Primary", "Primary"},
         {L"Appearance", L"Secondary", "Secondary"},
-        {L"Sacrifice", L"Enabled", "Ability carry-over"},
         {L"Shop", L"SkipFixedPopup", "No popup, fixed items"},
         {L"SaveBackup", L"Enabled", "Back up saves"},
-        {L"SaveBackup", L"Keep", "Backups per slot"},
     };
     for (auto& x : s)
         for (auto& k : kShort)

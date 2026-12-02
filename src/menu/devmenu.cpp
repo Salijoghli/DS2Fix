@@ -25,6 +25,7 @@
 #include "fixes/postfx.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
+#include "log.h"
 #include "menu/photomode.h"
 
 namespace menu::devmenu {
@@ -283,6 +284,21 @@ void Testing() {
     ImGui::SameLine();
     ImGui::TextDisabled("on: the boss's name at the top centre while its health bar is up (reticle name style)");
 }
+// Developer switches kept in DS2Fix.ini but not on the Mod Settings page or the player tabs ([CrashLog] Enabled,
+// [Debug] VerboseLog; missing keys read as the defaults). Saved to the ini.
+void Diagnostics() {
+    bool crashLog = config::GetBool(L"CrashLog", L"Enabled", true);
+    if (ImGui::Checkbox("Crash log (restart)", &crashLog)) config::SetBool(L"CrashLog", L"Enabled", crashLog);
+    ImGui::SameLine();
+    ImGui::TextDisabled("[CrashLog] Enabled: crash location in DS2Fix.log and a dump; read at startup");
+    bool verbose = config::GetBool(L"Debug", L"VerboseLog", false);
+    if (ImGui::Checkbox("Verbose log", &verbose)) {
+        config::SetBool(L"Debug", L"VerboseLog", verbose);
+        logger::SetVerbose(verbose);
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("[Debug] VerboseLog: chatty lines (every render target the game creates, ...)");
+}
 }  // namespace
 
 void Draw() {
@@ -305,6 +321,7 @@ void Draw() {
     if (ImGui::CollapsingHeader("Scenes, events, flags, quests")) Scenes();
     if (ImGui::CollapsingHeader("Player")) Player();
     if (ImGui::CollapsingHeader("Testing", ImGuiTreeNodeFlags_DefaultOpen)) Testing();
+    if (ImGui::CollapsingHeader("Diagnostics")) Diagnostics();
     ImGui::SeparatorText("Command");
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.7f);
     bool enter = ImGui::InputTextWithHint("##cmd", "any DS2Fix_devtest line, e.g. goto=Z1_OS_05", g_command,

@@ -13,7 +13,7 @@
 #include <vector>
 
 namespace savebackuplogic {
-constexpr int kKeepDefault = 20, kKeepMin = 1, kKeepMax = 100;
+constexpr int kKeep = 20, kKeepMin = 1, kKeepMax = 100;  // backups kept per slot (fixed; the probe sets others)
 constexpr uint32_t kVersion = 0x8000000D;
 constexpr size_t kLevelOffset = 0x23;  // tools/savelevel.py: header+0x2C, Death's level
 

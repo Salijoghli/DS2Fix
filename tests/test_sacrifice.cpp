@@ -110,25 +110,23 @@ TEST_CASE("sacrifice: roll") {
 }
 
 TEST_CASE("sacrifice: verdicts in order of precedence") {
-    CHECK(Decide(false, true, false, 0, 10, 0) == Verdict::kOff);
-    CHECK(Decide(true, false, false, 0, 10, 0) == Verdict::kNotTransferable);
-    CHECK(Decide(true, true, true, 4, 10, 0) == Verdict::kAlreadyHas);
-    CHECK(Decide(true, true, false, 4, 100, 0) == Verdict::kFull);
-    CHECK(Decide(true, true, false, 5, 100, 0) == Verdict::kFull);
-    CHECK(Decide(true, true, false, 3, 10, 9) == Verdict::kCarriedOver);
-    CHECK(Decide(true, true, false, 3, 10, 10) == Verdict::kLost);
-    CHECK(Decide(true, true, false, 0, 100, 99) == Verdict::kCarriedOver);
+    CHECK(Decide(false, false, 0, 10, 0) == Verdict::kNotTransferable);
+    CHECK(Decide(true, true, 4, 10, 0) == Verdict::kAlreadyHas);
+    CHECK(Decide(true, false, 4, 100, 0) == Verdict::kFull);
+    CHECK(Decide(true, false, 5, 100, 0) == Verdict::kFull);
+    CHECK(Decide(true, false, 3, 10, 9) == Verdict::kCarriedOver);
+    CHECK(Decide(true, false, 3, 10, 10) == Verdict::kLost);
+    CHECK(Decide(true, false, 0, 100, 99) == Verdict::kCarriedOver);
 }
 
 TEST_CASE("sacrifice: panel note") {
-    CHECK(NoteText(false, true, true, false, 0, "Lich Lightning", 10).empty());
-    CHECK(NoteText(true, false, true, false, 0, "", 10).empty());
-    CHECK(NoteText(true, true, true, false, 1, "Lich Lightning", 10) == "10% chance that Lich Lightning carries over");
-    CHECK(NoteText(true, true, true, false, 4, "Lich Lightning", 10) ==
+    CHECK(NoteText(false, true, false, 0, "", 10).empty());
+    CHECK(NoteText(true, true, false, 1, "Lich Lightning", 10) == "10% chance that Lich Lightning carries over");
+    CHECK(NoteText(true, true, false, 4, "Lich Lightning", 10) ==
           "Your possessed weapon has 4 special abilities and can't gain more");
-    CHECK(NoteText(true, true, true, true, 4, "Lich Lightning", 10) == "Your possessed weapon already has Lich Lightning");
-    CHECK(NoteText(true, true, false, false, 0, "Something", 10) == "Something can't carry over");
-    CHECK(NoteText(true, true, true, false, 0, "Midas Touch", 10) == "10% chance that Midas Touch carries over");
+    CHECK(NoteText(true, true, true, 4, "Lich Lightning", 10) == "Your possessed weapon already has Lich Lightning");
+    CHECK(NoteText(true, false, false, 0, "Something", 10) == "Something can't carry over");
+    CHECK(NoteText(true, true, false, 0, "Midas Touch", 10) == "10% chance that Midas Touch carries over");
     CHECK(CarriedText("Arcing") == "Arcing carried over to your possessed weapon!");
 }
 

@@ -1,13 +1,11 @@
 #pragma once
 // Possessed weapon sacrifice: a small chance that a sacrificed weapon's special ability carries over to the possessed
-// weapon ([Sacrifice] Enabled / Chance), with a note in the sacrifice panel. See sacrifice.cpp.
+// weapon (always on, sacrificelogic::kChance), with a note in the sacrifice panel. See sacrifice.cpp.
 #include <string>
 #include <vector>
 
 namespace fixes::sacrifice {
 void Install();
-void Reload();  // re-read settings (menu)
-bool Enabled();  // [Sacrifice] Enabled (the menu greys the chance row out while it is off)
 // From itemhelp's item details builder hook (game thread): rows were just built for `item`. Only used while the
 // possessed helper's getFeedItemDetails runs, i.e. for the highlighted sacrifice candidate.
 void OnItemDetails(const void* item);

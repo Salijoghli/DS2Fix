@@ -1198,15 +1198,16 @@ void TestTick() {
         logger::Info("ModMenuTest: {} of {} settings have a row{}", rows, settings::All().size(),
                      missing.empty() ? "" : " (MISSING: " + missing + ")");
     }
-    // The row the script toggles: Crash log (only read at startup, so toggling it changes nothing in the session).
+    // The row the script toggles: Skip intro logo videos (only read at startup, so toggling it changes nothing in the
+    // session).
     int tab = -1, row = -1;
     for (int i = 0; i < static_cast<int>(settings::All().size()); ++i) {
         auto& x = settings::All()[i];
-        if (std::wcscmp(x.section, L"CrashLog") == 0 && std::wcscmp(x.key, L"Enabled") == 0) FindRow(i, tab, row);
+        if (std::wcscmp(x.section, L"IntroVideos") == 0 && std::wcscmp(x.key, L"Skip") == 0) FindRow(i, tab, row);
     }
     g_testRun.done = true;
     if (tab < 0) {
-        logger::Info("ModMenuTest: FAILED, the Crash log row was not found");
+        logger::Info("ModMenuTest: FAILED, the Skip intro logo videos row was not found");
         return;
     }
     gfx::Call(g_root, "_root.changeCategory", {gfx::Value::Number(tab + 1)});
@@ -1221,7 +1222,7 @@ void TestTick() {
         int to = NavTarget(g_tabs[tab], row, dir);
         return to < 0 ? std::string("none") : "'" + std::string(SettingOf(g_tabs[tab].rows[to]).label) + "'";
     };
-    logger::Info("ModMenuTest: READY to toggle '{}' (tab {} '{}', focused {}, DS2Fix.ini [CrashLog] Enabled = {}) "
+    logger::Info("ModMenuTest: READY to toggle '{}' (tab {} '{}', focused {}, DS2Fix.ini [IntroVideos] Skip = {}) "
                  "column {} of {}, keys: left {}, right {}, up {}, down {}",
                  SettingOf(r).label, tab + 1, g_tabs[tab].name, f != 0 ? "yes" : "NO", IniText(SettingOf(r)),
                  r.col + 1, g_tabs[tab].fit.cols, target(kLeft), target(kRight), target(kUp), target(kDown));

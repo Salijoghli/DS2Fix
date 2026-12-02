@@ -86,6 +86,20 @@ TEST_CASE("menu defaults match the shipped ini") {
     }
 }
 
+TEST_CASE("the menus hold only player choices: no fixes, tuning numbers or developer switches") {
+    // Dropped settings: always on / fixed values in code, or the F2 Dev tab (their ini keys are ignored or dev-only).
+    const std::pair<const wchar_t*, const wchar_t*> dropped[] = {
+        {L"Sacrifice", L"Enabled"}, {L"Sacrifice", L"Chance"},  {L"Audio", L"VoiceLimit"}, {L"SaveBackup", L"Keep"},
+        {L"CrashLog", L"Enabled"},  {L"Debug", L"VerboseLog"},  {L"Collectibles", L"Pages"}, {L"Collectibles", L"Relics"},
+        {L"Collectibles", L"Stonebites"}, {L"Collectibles", L"Gnomes"}, {L"Collectibles", L"Chests"},
+        {L"Collectibles", L"Coins"}};
+    for (auto& s : settings::All())
+        for (auto& [section, key] : dropped) {
+            CAPTURE(N(std::wstring(section) + L"." + key));
+            CHECK_FALSE((std::wstring(s.section) == section && std::wstring(s.key) == key));
+        }
+}
+
 TEST_CASE("KeyName round-trips through ParseKey") {
     for (int vk : {VK_PRIOR, VK_NEXT, VK_HOME, VK_F2, VK_F12, int('H'), int('7'), VK_NUMPAD3, VK_ADD, VK_SPACE, VK_XBUTTON1, 0x2C}) {
         CAPTURE(vk);

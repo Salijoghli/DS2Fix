@@ -13,11 +13,9 @@ TEST_CASE("pool sizes are only ever raised") {
     CHECK(kDefaultPoolBytes != kLowerPoolBytes);                  // told apart in the pool list
 }
 
-TEST_CASE("voice limit choices") {
-    CHECK(VoiceChoiceValue(0) == 0);
-    CHECK(VoiceChoiceValue(1) == 256);
-    CHECK(VoiceChoiceValue(2) == 512);
-    CHECK(VoiceLimitFor(0, 64) == 64);     // Game: the project's limit
+TEST_CASE("voice limit is raised to at least kVoiceLimit, never lowered") {
+    CHECK(kVoiceLimit == 256);
+    CHECK(VoiceLimitFor(0, 64) == 64);     // 0: the project's limit
     CHECK(VoiceLimitFor(256, 64) == 256);  // raised
     CHECK(VoiceLimitFor(256, 400) == 400); // never lowered
     CHECK(VoiceLimitFor(512, 256) == 512);

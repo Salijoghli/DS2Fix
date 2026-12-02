@@ -3,7 +3,7 @@
 // texts, pure and unit tested (tests/test_sacrifice.cpp) without a game.
 //
 // When a weapon with a special ability (an item modifier labelled $Item.Attributes.SpecialAbility, ability key
-// $Item.Attributes.Legendary.<Name>) is fed to a possessed weapon, there is a small chance (setting, default 10 %)
+// $Item.Attributes.Legendary.<Name>) is fed to a possessed weapon, there is a small chance (kChance, 10 %)
 // that the possessed weapon gains that ability. Two kinds of abilities:
 //   - data abilities (Lich Lightning, Bheithir's Fire, ...): what they do is in the modifier itself (attributes and
 //     combat effects), so the copied modifier does it;
@@ -21,7 +21,7 @@
 namespace sacrificelogic {
 
 constexpr int kMaxAbilities = 4;
-constexpr int kDefaultChance = 10;  // percent
+constexpr int kChance = 10;  // percent (fixed: low so possessed weapons don't get overpowered)
 constexpr int kMinChance = 1, kMaxChance = 100;
 
 // Script abilities: the item class whose script does the work (docs/item-property-help.md section 4, scripts.obsp).
@@ -79,7 +79,6 @@ inline int ClampChance(int pct) { return pct < kMinChance ? kMinChance : pct > k
 inline bool RollWins(int roll, int chancePct) { return roll >= 0 && roll < ClampChance(chancePct); }
 
 enum class Verdict {
-    kOff,              // setting off
     kNotTransferable,  // script ability / nothing to copy
     kAlreadyHas,       // the possessed weapon has this ability
     kFull,             // the possessed weapon has kMaxAbilities special abilities
@@ -88,8 +87,7 @@ enum class Verdict {
 };
 
 // One sacrificed ability. `abilities` = special abilities the possessed weapon has now; `roll` in [0, 100).
-inline Verdict Decide(bool enabled, bool transferable, bool alreadyHas, int abilities, int chancePct, int roll) {
-    if (!enabled) return Verdict::kOff;
+inline Verdict Decide(bool transferable, bool alreadyHas, int abilities, int chancePct, int roll) {
     if (!transferable) return Verdict::kNotTransferable;
     if (alreadyHas) return Verdict::kAlreadyHas;
     if (abilities >= kMaxAbilities) return Verdict::kFull;
@@ -98,7 +96,6 @@ inline Verdict Decide(bool enabled, bool transferable, bool alreadyHas, int abil
 
 inline const char* VerdictName(Verdict v) {
     switch (v) {
-        case Verdict::kOff: return "off";
         case Verdict::kNotTransferable: return "can't carry over";
         case Verdict::kAlreadyHas: return "already has it";
         case Verdict::kFull: return "weapon full";
@@ -109,9 +106,9 @@ inline const char* VerdictName(Verdict v) {
 }
 
 // The line in the sacrifice panel for the highlighted item (empty: no line). `ability` is the shown ability name.
-inline std::string NoteText(bool enabled, bool hasAbility, bool transferable, bool alreadyHas, int abilities,
+inline std::string NoteText(bool hasAbility, bool transferable, bool alreadyHas, int abilities,
                             const std::string& ability, int chancePct) {
-    if (!enabled || !hasAbility) return {};
+    if (!hasAbility) return {};
     if (!transferable) return ability + " can't carry over";
     if (alreadyHas) return "Your possessed weapon already has " + ability;
     if (abilities >= kMaxAbilities)

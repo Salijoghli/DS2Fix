@@ -49,7 +49,6 @@
 
 #include <safetyhook.hpp>
 
-#include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
@@ -109,8 +108,6 @@ uintptr_t g_pickupFn = 0;
 using Pickup_t = void(__fastcall*)(void*);
 uintptr_t g_canFeedFn = 0;
 
-bool g_enabled = true;
-int g_chance = sl::kDefaultChance;
 std::mt19937 g_rng{std::random_device{}()};
 
 template <class T>
@@ -370,12 +367,12 @@ double g_flashUntil = 0;
 void* Decide(void* possessed, const Ability& ab, bool forceWin) {
     auto have = ReadAbilities(possessed);
     int roll = forceWin ? 0 : std::uniform_int_distribution<int>(0, 99)(g_rng);
-    auto v = sl::Decide(g_enabled || forceWin, ab.transferable, HasKey(have, ab.key), static_cast<int>(have.size()),
-                        forceWin ? 100 : g_chance, roll);
+    auto v = sl::Decide(ab.transferable, HasKey(have, ab.key), static_cast<int>(have.size()),
+                        forceWin ? 100 : sl::kChance, roll);
     std::string label = AbilityLabel(ab.key);
     logger::Info("Sacrifice: {} -> {}: {}{}{} (roll {} of chance {}%{}, weapon has {} special abilit{})", label,
                  ClassName(possessed), sl::VerdictName(v), *ab.why ? ": " : "", ab.why, roll,
-                 forceWin ? 100 : g_chance, forceWin ? ", forced" : "", have.size(), have.size() == 1 ? "y" : "ies");
+                 forceWin ? 100 : sl::kChance, forceWin ? ", forced" : "", have.size(), have.size() == 1 ? "y" : "ies");
     if (v != sl::Verdict::kCarriedOver) return nullptr;
     void* copy = CloneAndAttachRaw(possessed, ab.modifier);
     if (!copy) {
@@ -430,7 +427,7 @@ void ReleaseRaw(Captured& c) {
 
 bool __fastcall FeedDetour(void* possessed, void* pending, void* items, void* out) {
     Captured c;
-    if (g_enabled && possessed && items) CaptureRaw(items, c);
+    if (possessed && items) CaptureRaw(items, c);
     bool ok = g_feedHook.call<bool>(possessed, pending, items, out);
     if (c.n) {
         if (ok) {
@@ -599,7 +596,7 @@ void UpdatePanel(void* root) {
     std::string text = flash ? g_flash : (rows ? g_note : std::string());
     unsigned color = flash ? kFlashColor
                            : (g_note.find('%') != std::string::npos ? kNoteColor : kWarnColor);
-    bool want = g_enabled && open && !levelUp && !text.empty();
+    bool want = open && !levelUp && !text.empty();
     if (want && !g_f.created) {
         g_f.created = CreateField(root);
         if (!g_f.created) {
@@ -700,7 +697,7 @@ bool CanFeedAsRarity3Raw(void* item) {
 
 bool __fastcall CanFeedDetour(void* item) {
     bool r = g_canFeedHook.call<bool>(item);
-    if (r || !g_enabled || !item || IsPossessedRaw(item)) return r;
+    if (r || !item || IsPossessedRaw(item)) return r;
     bool carry = false;
     for (auto& a : ReadAbilities(item)) carry = carry || a.transferable;
     if (!carry) return false;
@@ -714,13 +711,6 @@ bool __fastcall CanFeedDetour(void* item) {
 }
 
 // ---- Public -----------------------------------------------------------------------------------------------------------
-void Reload() {
-    g_enabled = config::GetBool(L"Sacrifice", L"Enabled", true);
-    g_chance = sl::ClampChance(config::GetInt(L"Sacrifice", L"Chance", sl::kDefaultChance));
-}
-
-bool Enabled() { return g_enabled; }
-
 bool Ready() {
     return g_alloc && g_modCtor && g_assign && g_push && g_getComponent && g_refresh && g_cstr && g_modVtbl && g_attrVtbl;
 }
@@ -775,8 +765,8 @@ std::string NoteFor(void* possessed, void* candidate) {
             break;
         }
     auto have = ReadAbilities(possessed);
-    return sl::NoteText(g_enabled, true, pick->transferable, HasKey(have, pick->key), static_cast<int>(have.size()),
-                        AbilityLabel(pick->key), g_chance);
+    return sl::NoteText(true, pick->transferable, HasKey(have, pick->key), static_cast<int>(have.size()),
+                        AbilityLabel(pick->key), sl::kChance);
 }
 
 void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin) {
@@ -804,7 +794,6 @@ bool SimulatePickup(void* item, bool vanilla) {
 }
 
 void Install() {
-    Reload();
     // The pickup fix needs only its own function and the component getter in it, so it goes in first, whatever the
     // carry-over lookups find.
     if (uintptr_t pickup = g_pickupFn = memory::Resolve(patches::kPossessedPickup)) {
@@ -864,9 +853,9 @@ void Install() {
         framelimiter::AddTickListener(OnTick);
         hud::AddDrawListener(OnDraw);
     }
-    logger::Info("Sacrifice: installed (carry-over {}, panel note {}, legendaries in the sacrifice list {}); {} at {}% "
+    logger::Info("Sacrifice: installed (carry-over {}, panel note {}, legendaries in the sacrifice list {}); {}% "
                  "chance, cap {} special abilities",
-                 g_feedHook ? "on" : "NOT hooked", g_detailsHook ? "on" : "off", g_canFeedHook ? "on" : "NOT hooked", g_enabled ? "enabled" : "disabled",
-                 g_chance, sl::kMaxAbilities);
+                 g_feedHook ? "on" : "NOT hooked", g_detailsHook ? "on" : "off", g_canFeedHook ? "on" : "NOT hooked",
+                 sl::kChance, sl::kMaxAbilities);
 }
 }  // namespace fixes::sacrifice

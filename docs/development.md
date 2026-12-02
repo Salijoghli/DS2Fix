@@ -7,7 +7,7 @@ Build, tests, code layout and how each fix works. For players: [README](../READM
 Import hooks on the game's file functions. The game writes a save with `fopen(path, "wb")` and `fwrite` (MSVCR120),
 so before that open empties the slot file, DS2Fix reads the old file into memory (one ~170 KB read on the saving
 thread). A worker thread then writes the backup (to a `.tmp` name first, then renamed), skips it when it equals the
-slot's newest backup, and deletes the oldest beyond `[SaveBackup] Keep` of that slot. The same check runs for
+slot's newest backup, and deletes the oldest beyond the newest 20 of that slot. The same check runs for
 `_wfopen`, `CreateFileA/W` with write access, the target of `MoveFileA` / `CopyFileA` and `DeleteFileA/W` (deleting
 a slot from the menu is backed up too). Only files named `dssave<N>.dsav` count. The level is read from the save's
 header (offset 0x23, see `tools/savelevel.py`).
@@ -66,7 +66,7 @@ without optimisation (`DS2FIX_NO_OPTIMIZE`).
 | Game driver (`tools/play.ps1`) | Local, launches the game | Scripted launch, key presses (DirectInput-visible scan codes), mouse clicks and screenshots, e.g. to load the save and compare a setting visually |
 | Smoke test (`tools/smoketest.ps1`) | Local, launches the game | Launches via Steam, waits for the main menu, closes the game, and checks `DS2Fix.log` for every expected hook/startup line and for crash or failure lines, and the exit (`tools/exitcheck.ps1`) |
 | Exit check (`tools/exitcheck.ps1`, optional `-Log <path>`) | Local, after a game run closed normally (the smoke test runs it) | The last run in the log has `DS2Fix: the game is closing`, then `DS2Fix: closed cleanly` (logged after DS2Fix's static teardown), and no new `CRASH`, first-chance exception or `HANG` line in between (the run summary's indented repeats of earlier ones don't count) |
-| Mod Settings test (`tools/modmenutest.ps1`) | Local, launches the game (or `-Attach` / `-Attach -Title` to a running test session) | Pause menu → Mod Settings: the page is built, a screenshot of every tab at its `SHOT` line, each tab's rows, headings, help box and legend read back from the movie and checked (on screen at the current resolution, inside the list area, nothing overlapping, headings right above their rows, every help text fits; a tab that scrolls also scrolled to its end), the Crash log checkbox toggled with Space and back (DS2Fix.ini changed, then byte-for-byte restored), Esc closes it (back to the pause menu, then Esc resumes, and Esc in gameplay must open the pause menu again; `-Vanilla` does the same round trip through the game's own Options); with the title section the same from the title menu |
+| Mod Settings test (`tools/modmenutest.ps1`) | Local, launches the game (or `-Attach` / `-Attach -Title` to a running test session) | Pause menu → Mod Settings: the page is built, a screenshot of every tab at its `SHOT` line, each tab's rows, headings, help box and legend read back from the movie and checked (on screen at the current resolution, inside the list area, nothing overlapping, headings right above their rows, every help text fits; a tab that scrolls also scrolled to its end), the Skip intro logo videos checkbox (read only at startup) toggled with Space and back (DS2Fix.ini changed, then byte-for-byte restored), Esc closes it (back to the pause menu, then Esc resumes, and Esc in gameplay must open the pause menu again; `-Vanilla` does the same round trip through the game's own Options); with the title section the same from the title menu |
 | Restart test (`tools/restarttest.ps1`) | Local, launches the game (or `-Attach` to a running test session) | Pause menu → Restart from checkpoint → Yes: checks in `DS2Fix.log` that the game's load was queued, the loading screen came and gameplay came back (player position before and after), and that the save file was not written |
 | Appearance test (`tools/appearancetest.ps1`, flag file `DS2Fix_appearancetest`) | Local, launches the game (or `-Attach` to a running test session started with the flag file) | For one armor slot and one weapon slot: sets another look in memory (the ini is not written), screenshots Death before / with it / after, and checks in `DS2Fix.log` that the same item stayed equipped (object, description, modifiers), a new visual was made from the other look's Visual name and put on Death, Death's attributes didn't change, the old look came back, and that the save file was not written |
 | Item text check (flag file `DS2Fix_itemtexttest`, optional `delay=<s>`, `shots=<n>`, `hold=<s>`, `skills=0`) | Local, in a running game session with Death in gameplay (see `src/itemtexttest.h`) | Opens the Character Menu (its keyboard key), the Inventory tab, highlights every item of every gear category and reads the panel back from the movie: name, level, rows, More Info description and DS2Fix's help field; flags empty text, html shown as text, characters the menu fonts lack (bullets, arrows, thin spaces, ...), clipped values, a help field not in the rows' font / in black / with hidden lines / over a row; More Info once with the help (help hidden, description holds it). Then the Skills tab: every node's name and description, and on the first description longer than its box: scroll to the end (last line visible, scroll bar at the end) and drag the scroll bar to the top and the end. `SHOT` lines for the session's screenshots; `ItemTextTest: RESULT PASS/FAIL/SKIP`. Nothing is changed or saved |
@@ -113,7 +113,10 @@ GitHub Actions builds and tests every push. Pushing a tag like `v0.1.0` also pub
 The menu is a Dear ImGui overlay drawn at `IDirect3DDevice9::Present`. Mouse input comes from the game's Raw
 Input stream (`GetRawInputData` is hooked and blanked for the game while the menu is open). The menu is generated
 from the settings registry in `src/settings.cpp`; unit tests fail if the shipped `DS2Fix.ini` and the registry
-differ (keys or defaults).
+differ (keys or defaults). The registry holds only player choices: fixes and confirmed behaviour have no setting, and
+tuning numbers are constants (possessed carry-over 10 %, voice limit 256, 20 backups per slot). Developer switches
+live in the F2 Dev tab (`src/menu/devmenu.cpp`): Testing (session-only toggles for behaviour still being tried) and
+Diagnostics (`[CrashLog] Enabled`, `[Debug] VerboseLog`, still read from the ini when present, not in the shipped one).
 
 ## How the Mod Settings page works
 
@@ -634,7 +637,7 @@ tracks, ambience, UI. A posted event can go unheard in three places, all in the 
 
 The game creates both pools at 8 MB (config vars `WW_DEFAULT_POOL_SIZE`, `WW_LOWER_ENGINE_POOL_SIZE`; Wwise's own
 defaults are 16 MB). DS2Fix raises them to 32 MB and 48 MB before the game starts (always on; only memory), and,
-once Init.bnk has set the project's voice limit, raises it to `[Audio] VoiceLimit` with
+once Init.bnk has set the project's voice limit, raises it to at least 256 with
 `AK::SoundEngine::SetMaxNumVoicesLimit` (never lowers it). It logs the project's limit, every event Wwise refused
 (once per name), the first voice the limiter stopped, Wwise pool use (a warning above 95%), every pause / resume of
 the sound manager's four categories (flags at `+0xE4C`, whatever changed them) and a summary every 5 minutes.

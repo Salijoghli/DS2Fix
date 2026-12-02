@@ -39,8 +39,8 @@
 // ones are kept small enough not to be blown up blurry. Size: the game's quest marker size (48 map icon units, which
 // the quad drawer scales to the screen like the game's own markers) at the game's zoom, growing with DS2Fix's zoom
 // (read live) up to 1.4x, down to 0.8x zoomed out; per type so they look alike. Items that would cover each other are
-// spread on a small circle around their middle. Found ones: dimmed (darker art, a little see-through), hidden or
-// unchanged ([Collectibles] Collected).
+// spread on a small circle around their middle. Found ones: hidden (default), dimmed (darker art, a little
+// see-through) or unchanged ([Collectibles] Collected).
 // Only what lies in the part of the map that shows: the floor shown, and rooms that are revealed. Each collectible's
 // room (MapTile Room) comes from the table: a chest's own MapTileComponent, else the nearest room sample of its map
 // (pathfinding waypoints, reveal triggers, map icons, chests). The shown region's tiles say which rooms exist and
@@ -91,11 +91,10 @@ constexpr int kMapCount = static_cast<int>(sizeof(d::kMaps) / sizeof(d::kMaps[0]
 constexpr int kWorldCount = static_cast<int>(sizeof(d::kWorlds) / sizeof(d::kWorlds[0]));
 static_assert(kTypes == 6, "test::Stats arrays");
 
-// ---- settings
-constexpr const wchar_t* kTypeKeys[kTypes] = {L"Pages", L"Relics", L"Stonebites", L"Gnomes", L"Chests", L"Coins"};
+// ---- settings ([Collectibles] Show switches every type; the per-type keys of older versions are ignored)
 enum FoundMode { kDim, kHide, kShow };
 std::atomic<bool> g_show[kTypes];
-std::atomic<int> g_foundMode{kDim};
+std::atomic<int> g_foundMode{kHide};
 
 // ---- icons
 // Sources per icon, best first: the item's 256 px pickup art (its PickupIcon; the game looks a PickupIcon without a
@@ -1195,9 +1194,10 @@ void OnDraw(void* root) {
 }  // namespace
 
 void Reload() {
-    for (int t = 0; t < kTypes; ++t) g_show[t] = config::GetBool(L"Collectibles", kTypeKeys[t], true);
+    bool show = config::GetBool(L"Collectibles", L"Show", true);
+    for (int t = 0; t < kTypes; ++t) g_show[t] = show;
     std::wstring m = config::GetString(L"Collectibles", L"Collected");
-    g_foundMode = _wcsicmp(m.c_str(), L"Hide") == 0 ? kHide : _wcsicmp(m.c_str(), L"Show") == 0 ? kShow : kDim;
+    g_foundMode = _wcsicmp(m.c_str(), L"Dim") == 0 ? kDim : _wcsicmp(m.c_str(), L"Show") == 0 ? kShow : kHide;
 }
 
 void Install() {
