@@ -135,7 +135,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **No gun overheat** cheat (`[Cheats] NoOverheat`, off). Unlimited ammo now only keeps the ammo full.
 
 ### Bug fixes (game bugs, always on)
-- **Climbing at high frame rates**: Death no longer locks up on climbable walls above 60 FPS.
+- **Climbing at high frame rates**: Death no longer locks up on climbable walls above 60 FPS (the vine walls in
+  the Land of the Dead); walking, ledges and falls get the same frame-rate independent "stuck" check. At 60 FPS and
+  below nothing changes.
 - **Uriel's barriers on Earth** go down even when the level script left one up.
 - **GnoMAD**: the Gnomad scythe arrives when the Serpent Tome letter came empty (also on saves where it happened).
 - **No soft-lock at the Archon**: a level-up during a cutscene or dialogue waits until gameplay resumes.

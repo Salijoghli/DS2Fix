@@ -28,16 +28,19 @@
 // i.e. exactly the vanilla value at 60 FPS and below, 1.22 units per 1/60 s = 73 units/s (climb) and 19 units/s
 // (move) above. Mid hooks right after each threshold is loaded (xmm0). The climb update's dt comes from an inline hook
 // on it (the stack slot holding dt is reused by then); the move check still has its dt in xmm6. Logged once: "Climb:".
-// Not covered: #34 (Ivory Citadel statue), a different object.
+// The math is in climblogic.h (unit tested: the thresholds are bit-identical to the game's at 60 FPS and below).
+// F2 Dev > Testing switches each check back to the game's per-frame distance (on by default, not saved).
+// #34 (Ivory Citadel statue flight): the portal exit state (PlayerPortalExit, a PlayerFall) runs the move check after
+// it left the portal, so a flight with the stick pushed gets the scaled threshold too; see docs/known-bugs.md #34.
 #include "fixes/climb.h"
 
 #include <windows.h>
-#include <algorithm>
 #include <atomic>
 #include <cstdint>
 
 #include <safetyhook.hpp>
 
+#include "climblogic.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -47,21 +50,12 @@ namespace {
 using Update_t = uintptr_t(__fastcall*)(void* state, float dt);
 
 constexpr int kStateBlocked = 0x54;  // PlayerClimb: the move was refused this frame
-constexpr float kClimbStuckSq = 1.5f;
-constexpr float kMoveStuckSq = 0.1f;
-constexpr float kRefFps = 60.f;
 
 SafetyHookInline g_update;
 SafetyHookMid g_climbCheck, g_moveCheck;
-float g_climbDt = 1.f / kRefFps;  // the running climb update's dt (game thread)
-std::atomic<bool> g_enabled{true};
+float g_climbDt = 1.f / climblogic::kRefFps;  // the running climb update's dt (game thread)
+std::atomic<bool> g_climbOn{true}, g_moveOn{true};
 void (*g_listener)(void*, float, bool) = nullptr;
-
-float Scale(float dt) {
-    if (!(dt > 0.f)) return 0.f;  // no time passed: nothing can look stuck
-    float k = std::min(1.f, dt * kRefFps);
-    return k * k;
-}
 
 uintptr_t __fastcall UpdateDetour(void* state, float dt) {
     g_climbDt = dt;
@@ -79,18 +73,31 @@ uintptr_t __fastcall UpdateDetour(void* state, float dt) {
 
 // xmm0 = 1.5 (just loaded), xmm2 = this frame's squared move.
 void OnClimbCheck(safetyhook::Context& ctx) {
-    if (g_enabled.load(std::memory_order_relaxed)) ctx.xmm0.f32[0] = kClimbStuckSq * Scale(g_climbDt);
+    if (g_climbOn.load(std::memory_order_relaxed)) ctx.xmm0.f32[0] = climblogic::ClimbStuckSq(g_climbDt, true);
 }
 
 // xmm0 = 0.1 (just loaded), xmm6 = the move state's dt.
 void OnMoveCheck(safetyhook::Context& ctx) {
-    if (g_enabled.load(std::memory_order_relaxed)) ctx.xmm0.f32[0] = kMoveStuckSq * Scale(ctx.xmm6.f32[0]);
+    if (g_moveOn.load(std::memory_order_relaxed)) ctx.xmm0.f32[0] = climblogic::MoveStuckSq(ctx.xmm6.f32[0], true);
 }
 }  // namespace
 
 void SetUpdateListener(void (*fn)(void*, float, bool)) { g_listener = fn; }
-void SetTestEnabled(bool on) { g_enabled.store(on); }
-bool TestEnabled() { return g_enabled.load(); }
+void SetTestEnabled(bool on) {
+    g_climbOn.store(on);
+    g_moveOn.store(on);
+}
+bool TestEnabled() { return g_climbOn.load() && g_moveOn.load(); }
+bool ClimbFix() { return g_climbOn.load(); }
+void SetClimbFix(bool on) {
+    if (g_climbOn.exchange(on) != on)
+        logger::Info("Climb: climb stuck check {} (F2 Dev)", on ? "per time (fix)" : "per frame (game)");
+}
+bool MoveFix() { return g_moveOn.load(); }
+void SetMoveFix(bool on) {
+    if (g_moveOn.exchange(on) != on)
+        logger::Info("Climb: move stuck check {} (F2 Dev)", on ? "per time (fix)" : "per frame (game)");
+}
 
 void Install() {
     uintptr_t upd = memory::Resolve(patches::kClimbUpdate);

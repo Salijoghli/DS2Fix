@@ -20,12 +20,16 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   game sends it Callback_SetItem (its window has no name), answered at the next frame; test with DS2Fix_shoptest at
   Vulgrim (docs/development.md). Buying several at once dropped (user: game UI or nothing; the merchant movies are
   packed in media.upak, not dumped; the loop is in 64f5f43). Reopen only with a live dump of ui_merchant/MerchantMenu.
-- [ ] Climbing at high frame rates (#32 vine walls, #33 above ~140 FPS). Built on work/climb-fps
-  (src/fixes/climb.cpp, always on): the climb state's stuck check (move < 1.22 units per frame for 11 frames ->
-  that direction refused) and the move states' one (0.32 units per frame) scaled with dt above 60 FPS. Open: one
-  in-game run of DS2Fix_climbtest with a save where Death hangs on a climbable wall (vines ideally; default caps
-  60, 240, uncapped, then uncapped without the fix): RESULT PASS and "the fix is what helps" confirm it; then drop
-  the probe's vanilla phase / SetTestEnabled.
+- [ ] Climbing at high frame rates (#32 vine walls, #33 above ~140 FPS) and the Ivory Citadel statue (#34). Built
+  on work/climb-fps + work/fix-climb (src/fixes/climb.cpp, always on; math in src/climblogic.h, unit tests prove 60
+  FPS and below unchanged): the climb state's stuck check (move < 1.22 units per frame for 11 frames -> that
+  direction refused) and the move states' one (0.32 units per frame; walking, falling, ledges, portal exits) scaled
+  with dt above 60 FPS. F2 Dev > Testing: "Climb: stuck check per time" and "Move: stuck check per time" (on). #34:
+  the statue flight is PlayerPortalExit (a PlayerFall); no statue-only per-frame threshold found statically, probe
+  DS2Fix_portaltest measures it. Open (recipes in docs/test-recipes.md): DS2Fix_climbtest on a vine wall in the Land
+  of the Dead (60, 144+, uncapped, then without the fix; once more with Caps Lock held); DS2Fix_portaltest in
+  Z3_LD_Rm02 at 60 and 144+ FPS, also with "Move: stuck check per time" off; then fix what the portal numbers point
+  at (that state only, no forced cap) and drop the F2 toggles / the probes' vanilla phases once confirmed.
 - [ ] Photo mode (user, 2026-12-01). Built on work/photo-mode (src/menu/photomode.cpp): "Photo mode" pause row (after
   Restart; hands the game Resume), world frozen, HUD hidden, free camera (render copy of the camera matrix), FOV,
   roll, 11 filters + vignette + grain + brightness / contrast / saturation (DS2Fix shader at Present), Death, his
@@ -417,19 +421,6 @@ Open bugs from the web sweep of 2026-11-30; details, sources and cause hypothese
   script's activate / deactivate since the load), not read from the script state. Test in game: the probe flag
   DS2Fix_barriertest acts without the flag after 3 s near a barrier that is up (Earth before Uriel opens it) and
   logs "BarrierTest: RESULT"; check the barrier is gone (no collision, End animation) and reload restores it.
-- [ ] Frame-rate dependent climbing: vine walls (#32), climbing above ~140 FPS (#33), Ivory Citadel statue (#34).
-  Workaround `[FrameLimiter] MaxFps`. Static pass 2026-11-30 found no culprit (PlayerClimb update 0x140609F84: only a
-  0.5-unit per-frame snap threshold with a dt-scaled 150 u/s follow). Next: run the probe DS2Fix_climbtest on a save
-  with Death on a climbable wall (optional "fps=60,144,240,0 step=<s> delay=<s>", see src/climbtest.h): it holds
-  Forward / Back per frame cap and logs climb speed, the climb update's dt and the snaps per cap, "ClimbTest: RESULT
-  PASS" if the speed is the same at every cap, FAIL with the speeds if not. Then fix the system the numbers point at
-  (dt clamp / accumulation for that state only, no forced cap).
-- [ ] Ivory Citadel statue stops at the grate (#34), possibly frame-rate dependent: identify the statue's mover
-  (grab-push states? path mover?) and look for a per-frame threshold like the climb one. Climbing (#32, #33): see
-  In progress.
-  (dt clamp / accumulation for that state only, no forced cap). Second sweep (2026-12-01): players get Death climbing
-  by holding Caps Lock (keyboard) or RB / LB (pad) with the move input, or by limiting the game to CPU cores 0-1;
-  Caps Lock on at launch makes him hang. Run the probe once more with Caps Lock held to compare.
 - [ ] Karn: stuck in chains in the Foundry (#37), soul stone not picked up in Heart of the Mountain (#38), won't
   talk about the carved stone (#39). Foundry construct wedged in a corner (#40).
 - [ ] Balls stuck where the player can reach them: Shadow Helm bridge (#42), Abyssal Forge (#43). (Fallen

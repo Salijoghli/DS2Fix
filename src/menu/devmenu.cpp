@@ -18,6 +18,7 @@
 #include "fixes/arena.h"
 #include "fixes/minimap.h"
 #include "fixes/camera.h"
+#include "fixes/climb.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/devtools.h"
 #include "fixes/gearscroll.h"
@@ -249,6 +250,14 @@ void Testing() {
     if (ImGui::Checkbox("Minimap: markers on wide screens", &minimapFix)) fixes::minimap::SetMarkerFix(minimapFix);
     ImGui::SameLine();
     ImGui::TextDisabled("on: wider than 16:9, quest markers / Dust / waypoint stay on the minimap; off: the game's places");
+    bool climbFix = fixes::climb::ClimbFix();
+    if (ImGui::Checkbox("Climb: stuck check per time", &climbFix)) fixes::climb::SetClimbFix(climbFix);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: climbing walls (vines) work above 60 FPS; off: the game's per-frame check (#32, #33)");
+    bool moveFix = fixes::climb::MoveFix();
+    if (ImGui::Checkbox("Move: stuck check per time", &moveFix)) fixes::climb::SetMoveFix(moveFix);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: walking / falling / ledges / portal flights the same at any FPS; off: the game's per-frame check");
     bool carry = fixes::sacrifice::AlwaysCarry();
     if (ImGui::Checkbox("Sacrifice: always carry over", &carry)) fixes::sacrifice::SetAlwaysCarry(carry);
     ImGui::SameLine();

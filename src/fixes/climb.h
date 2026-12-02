@@ -12,7 +12,13 @@ void Install();
 // Called after every climb update (PlayerClimb, vtable slot 0x90) with the state, its dt and whether the state
 // marked the move as blocked this frame (+0x54). Null = none.
 void SetUpdateListener(void (*fn)(void* state, float dt, bool blocked));
-// Test only: false = the vanilla per-frame distances (to compare in one run). Default true.
+// Test only: false = the vanilla per-frame distances (to compare in one run). Default true. Sets both checks.
 void SetTestEnabled(bool on);
 bool TestEnabled();
+// F2 Dev > Testing: each check on its own (true = scaled with dt, the fix; false = the game's per-frame distance).
+// Not saved; dropped once the fix is confirmed in game. Any thread.
+bool ClimbFix();
+void SetClimbFix(bool on);
+bool MoveFix();
+void SetMoveFix(bool on);
 }  // namespace fixes::climb
