@@ -24,6 +24,10 @@ bool Enabled();
 // replaces the real save. Each redirected write is logged. Loads still read the real slot. Any thread; the first
 // switch-on hooks the Steam write (call it from the game thread).
 void SetDevGuard(bool on, const char* why);
+// The same switch-on from DllMain (devtools::InstallEarly: a DS2Fix_devtest that changes the game), before the title
+// can load a save: no Steam hook there (Steam isn't up and the loader lock is held); the game's first
+// SteamRemoteStorage call hooks it (or the first guarded save).
+void SetDevGuardEarly(const char* why);
 bool DevGuard();
 std::wstring DevDir();
 

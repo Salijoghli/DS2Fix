@@ -106,6 +106,7 @@
 #include "fixes/gun.h"
 #include "fixes/lightfade.h"
 #include "fixes/postfx.h"
+#include "fixes/savebackup.h"
 #include "fixes/shadows.h"
 
 namespace gfxtest {
@@ -3089,6 +3090,8 @@ void Install(const std::wstring& gameDir) {
     g_bisectBaselineOnly = std::strstr(buf, "bisect-baseline") != nullptr;
     if (!g_places.empty() && (g_shadowsOnly || g_bisect)) g_places.clear();  // those modes stay at the start spot
     g_placeReady = g_places.empty();
+    // The places move Death with the dev toolkit: saves are redirected from the start, before the Continue autosave.
+    if (!g_places.empty()) fixes::savebackup::SetDevGuard(true, "graphics test at places");
     d3d9hook::AddListener(&OnPresent, nullptr);
     fixes::framelimiter::AddTickListener(&OnGameTick);
     logger::Info("GfxTest: DS2Fix_gfxtest found, the graphics self-test runs once in gameplay{}{}",

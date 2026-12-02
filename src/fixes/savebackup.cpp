@@ -274,10 +274,14 @@ std::wstring DevDirImpl() {
 }
 
 // The file a write to `raw` goes to while the guard is on: "" = not a save slot (or the guard is off).
+void HookSteamWrite();
+
 std::wstring DevTarget(const std::wstring& raw) {
     if (!g_devGuard || raw.empty()) return {};
     int slot = sbl::SlotOf(raw);
     if (slot < 0) return {};
+    // Guard switched on before Steam was up (a DS2Fix_devtest at launch): block the cloud write that follows this save.
+    HookSteamWrite();
     std::wstring dir = DevDirImpl();
     CreateDirectoryW(dir.c_str(), nullptr);
     return dir + L"\\dssave" + std::to_wstring(slot) + L".dsav";
@@ -451,12 +455,26 @@ void* SteamRemoteStorageNow() {
 }
 
 void HookSteamWrite() {
+    static std::mutex s_mutex;  // the game thread (a guarded save) and the game's SteamRemoteStorage call
+    std::lock_guard lock(s_mutex);
     if (g_steamWriteHook) return;
+    static int s_failLogged = 0;
     void* rs = SteamRemoteStorageNow();
     void* fn = rs ? (*reinterpret_cast<void***>(rs))[0] : nullptr;
     if (fn) g_steamWriteHook = safetyhook::create_inline(fn, reinterpret_cast<void*>(&SteamFileWriteDetour));
-    logger::Info("SaveBackup: dev mode Steam Cloud write block {}",
-                 g_steamWriteHook ? "armed" : rs ? "NOT armed (hook failed)" : "not armed (no Steam remote storage)");
+    if (g_steamWriteHook || s_failLogged++ < 2)  // retried at each guarded save until Steam is up
+        logger::Info("SaveBackup: dev mode Steam Cloud write block {}",
+                     g_steamWriteHook ? "armed" : rs ? "NOT armed (hook failed)" : "not armed yet (no Steam remote storage)");
+}
+
+// The exe's import of steam_api64.dll!SteamRemoteStorage: the game asks for the remote storage interface before any
+// cloud write, so with the dev guard on the write block is armed right there (Steam is up by then), not only at the
+// first guarded save.
+SteamRemoteStorage_t g_remoteStorage = nullptr;
+void* __cdecl HookRemoteStorage() {
+    void* rs = g_remoteStorage ? g_remoteStorage() : nullptr;
+    if (rs && g_devGuard && !g_steamWriteHook) HookSteamWrite();
+    return rs;
 }
 
 std::string g_armed;
@@ -491,6 +509,8 @@ void Install() {
     HookOne("KERNEL32.dll", "CopyFileA", g_copyA, &HookCopyFileA);
     HookOne("KERNEL32.dll", "DeleteFileA", g_deleteA, &HookDeleteFileA);
     HookOne("KERNEL32.dll", "DeleteFileW", g_deleteW, &HookDeleteFileW);
+    g_remoteStorage = reinterpret_cast<SteamRemoteStorage_t>(
+        iat::Hook("steam_api64.dll", "SteamRemoteStorage", reinterpret_cast<void*>(&HookRemoteStorage)));
     logger::Info("SaveBackup: {} (keep {} per slot); watching {}", g_enabled.load() ? "on" : "off", g_keep.load(),
                  g_armed.empty() ? std::string("nothing (imports not found)") : g_armed);
     if (!g_fopen) logger::Info("SaveBackup: WARNING fopen import not found; the game's save writes are not seen");
@@ -505,6 +525,13 @@ void SetDevGuard(bool on, const char* why) {
         logger::Info("SaveBackup: dev mode save guard {} ({}){}", on ? "ON" : "OFF", why ? why : "",
                      on ? "; save slot writes go to " + Utf8(DevDirImpl()) + ", Steam Cloud writes are dropped"
                         : std::string("; the game saves to the real slot again"));
+}
+void SetDevGuardEarly(const char* why) {
+    if (!g_devGuard.exchange(true))
+        logger::Info("SaveBackup: dev mode save guard ON ({}); save slot writes go to the dev saves folder, Steam "
+                     "Cloud writes are dropped (the block is armed when the game first asks Steam for its cloud "
+                     "storage{})",
+                     why ? why : "", g_remoteStorage ? "" : "; that import was NOT found, so at the first guarded save");
 }
 bool DevGuard() { return g_devGuard; }
 bool HookSteamWriteForTest() {

@@ -514,7 +514,10 @@ not recreated).
 region (`src/devplaces_list.h`), as the world map's fast travel does, then waits for the load. A level in another world
 runs the map loader, but a warp inside Death's world (another dungeon room, the same region again) only puts the
 loading screen up while the game is paused, so a load counts when either is seen (loadtimes' own detection), or when
-Death moved more than 1000 units. On arrival he is put at the waypoint / position asked for (more than 300 units off),
-or at the region's spawn point (more than 1500 off). If no load starts within 15 s, the fast travel point of that world
+Death moved more than 1000 units. On arrival he is put at a position given with the goto (always: a problem report's
+spot), at the waypoint asked for (more than 300 units off) or at the region's spawn point (more than 1500 off), and a
+`Where:` line logs where he ended up. If no load starts within 15 s, the fast travel point of that world
 nearest the target is used and Death is put at the target (`src/wherelogic.h` travel helpers, unit tested). The probe
-option `travelcases=1` in `DS2Fix_devtest` runs every kind of travel.
+option `travelcases=1` in `DS2Fix_devtest` runs every kind of travel. Every command that changes the game (all but reads, `wait`,
+`savepos`) switches the save guard on first; a `DS2Fix_devtest` that changes the game switches it on at launch, before
+the Continue autosave (the Steam Cloud block is armed at the first redirected save, once Steam is up).
