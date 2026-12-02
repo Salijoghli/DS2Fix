@@ -490,7 +490,10 @@ then in the fullest category adds copies until 2 items are past one screen and c
 last item, the scroll indicator and a wheel step before removing the copies and checking the list is back. For
 `watch=<s>` seconds afterwards (default 600) it logs the layout again whenever the inventory shows at another
 resolution. `InvTest: RESULT PASS|FAIL|SKIP` sums up both parts. Nothing is saved. File content `logonly` only logs the
-containers.
+containers. Every run also lists every item of every container (`InvTest:   item <container>[<index>] <class>`, with
+`equipped`, `new` and `NOT SAVED` when the save writer's +0x314 / +0x318 fields are set) at the start and again at
+the end, so a report of missing items can be checked against what the containers hold. For a saved game without the
+game running, `tools/saveinventory.py` gives the per-category counts.
 
 ## How the UI memory fix works
 

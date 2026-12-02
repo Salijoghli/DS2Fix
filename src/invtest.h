@@ -40,7 +40,8 @@
 //      client size or Stage size, the layout and screen lines are logged again ("InvTest: UI: layout (WxH)"), so one
 //      launch can check several resolutions (change it in the game's options or resize the window, open the
 //      inventory again).
-// Nothing is ever saved. Flag file content: "logonly" (only the container list), "items=1" (the parts that add copies), "openkey=<hex VK>" (presses that
+// Every run lists every item of every container (container[index] class, equipped / new / not saved) at the start
+// (part 1) and at the end. Nothing is ever saved. Flag file content: "logonly" (only the container and item lists), "items=1" (the parts that add copies), "openkey=<hex VK>" (presses that
 // key once after part 1 to open the menu, e.g. the session's inventory key), "watch=<s>". Needs a loaded save with an item in a
 // gear category and room for 2 entries past one screen in the fullest one.
 #include <string>
