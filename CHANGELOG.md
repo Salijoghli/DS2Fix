@@ -23,6 +23,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Scene skip**: skipping a scene no longer leaves Death stuck in a slow scripted walk (seen at the Samael boss
   intro). The skip waits for the scene's walk steps, and after any skip Death is given back free movement and control
   if the scene's script still held him.
+- **World map collectibles legend**: every row shows its text again after reopening the map or switching between a
+  dungeon and the overworld map (rows were left with only an icon); types with nothing on the shown map stay hidden.
 - **Photo mode**: hiding Death (G / pad Y) now also hides the effects on him, such as the Deathgrip and Voidwalker glow
   on his hands and weapon trails and glows; they come back with him.
 

@@ -392,6 +392,13 @@ It reads the active `MapParams` (`MinimapParams` or `FullmapParams` from the lev
 object is 0 when rendering the full map. DS2Fix mid-hooks right after the zoom product is computed and
 scales it for the full map only.
 
+Collectibles legend and hover panel rows (`src/fixes/collectibles.cpp`, row logic in `src/legendrowlogic.h`): a row
+shows only for a type with spots in the shown map and its dungeons, and the rows close up. The map screen re-creates
+DS2Fix's text fields on the same movie (reopening the map, another map shown), so after the fields are built again
+every shown row is laid out and written again; a cache of "already written" text that survived the rebuild left
+rows with a badge and no text. Every 0.5 s the shown rows' fields are read back; one without its text is written
+again and logged (`CollectTest` fails on it).
+
 ## How the damage numbers guard works
 
 Floating damage numbers are Scaleform clips built by `HudDamageIndicator` (spawn at `0x1402A1598`). The game

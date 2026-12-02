@@ -79,6 +79,7 @@
 #include "fixes/waypoint.h"
 #include "fixes/worldmap.h"
 #include "gfx.h"
+#include "legendrowlogic.h"
 #include "log.h"
 
 namespace fixes::collectibles {
@@ -696,9 +697,15 @@ constexpr ULONGLONG kIconTimeoutMs = 2000;  // a source not loaded by then: the 
 void* g_uiRoot = nullptr;
 bool g_uiFailed = false, g_uiOff = false;
 double g_uiDepth = 0;
-std::string g_legendText[kTypes], g_panelText[kTypes];  // text set per row (cache)
+// Rows shown and the text written per row (legendrowlogic): reset whenever the fields are (re)created.
+legendrowlogic::Rows g_legendRowState, g_panelRowState;
 int g_legendRows = 0;
-int g_legendMask = -1, g_panelMask = -1;  // types shown (bit per type), -1 = not laid out
+// Read-back check of the shown rows' text fields (every kTextCheckMs): rows found without their text, per list
+// (0 legend, 1 panel), for the test; logged once per list.
+constexpr ULONGLONG kTextCheckMs = 500;
+ULONGLONG g_textCheckAt[2] = {};
+std::string g_noText[2];
+bool g_noTextLogged[2] = {};
 bool g_panelLogged = false;
 std::string g_lastPanel;  // for the test
 
@@ -962,40 +969,51 @@ bool BuildUi(void* root) {
     return true;
 }
 
-void SetText(void* root, const std::string& field, const std::string& text, std::string& cache) {
-    if (text == cache) return;
-    cache = text;
-    gfx::SetString(root, (Pv(field) + ".text").c_str(), text.c_str());
-}
-
-// Rows of badge + text for the types in `mask` (row k = the k-th type shown). `firstY`: the first row's top
-// (top-down), or with `fromBottom` the last row's. `badgeX`: the badges' centre.
-void LayoutRows(void* root, UiBadge* badges, const char* txtFmt, std::string* cache, const std::string* text,
-                int mask, int& lastMask, double badgeX, double firstY, bool fromBottom, int which) {
-    int n = 0;
-    for (int t = 0; t < kTypes; ++t) n += (mask >> t) & 1;
-    int row = 0;
+// Rows of badge + text (legendrowlogic): a row shows only with text (a type with no spots in the shown map has none),
+// stacked in type order; `firstY`: the first row's top (top-down), or with `fromBottom` the last row's. `badgeX`: the
+// badges' centre. The map screen re-creates the fields on the same movie (reopening the map, another map shown), so
+// UpdateUi resets the row state after BuildUi and every shown row is written again. Every kTextCheckMs the shown rows'
+// fields are read back; one that lost its text is written again on the next frame (logged once per list).
+void LayoutRows(void* root, UiBadge* badges, const char* txtFmt, legendrowlogic::Rows& rows, const std::string* text,
+                double badgeX, double firstY, bool fromBottom, int which) {
+    legendrowlogic::RowAction act[kTypes];
+    rows.Update(kTypes, text, firstY, fromBottom, kRowGap, act);
+    ULONGLONG now = GetTickCount64();
+    bool check = now - g_textCheckAt[which] >= kTextCheckMs;
+    if (check) {
+        g_textCheckAt[which] = now;
+        g_noText[which].clear();
+    }
     for (int t = 0; t < kTypes; ++t) {
-        bool show = (mask >> t) & 1;
         char txt[32];
         std::snprintf(txt, sizeof(txt), txtFmt, t);
-        if (mask != lastMask) {  // layout changed: place / hide
-            gfx::SetNumber(root, (badges[t].path + "._visible").c_str(), show ? 1 : 0);
-            gfx::SetNumber(root, (Pv(txt) + "._visible").c_str(), show ? 1 : 0);
-            if (show) {
-                double y = fromBottom ? firstY - (n - 1 - row) * kRowGap : firstY + row * kRowGap;
+        std::string field = Pv(txt);
+        const legendrowlogic::RowAction& a = act[t];
+        if (a.layout) {
+            gfx::SetNumber(root, (badges[t].path + "._visible").c_str(), a.visible ? 1 : 0);
+            gfx::SetNumber(root, (field + "._visible").c_str(), a.visible ? 1 : 0);
+            if (a.visible) {
                 gfx::SetNumber(root, (badges[t].path + "._x").c_str(), badgeX);
-                gfx::SetNumber(root, (badges[t].path + "._y").c_str(), y + kUiBadge / 2);
-                gfx::SetNumber(root, (Pv(txt) + "._y").c_str(), y - 1);
+                gfx::SetNumber(root, (badges[t].path + "._y").c_str(), a.y + kUiBadge / 2);
+                gfx::SetNumber(root, (field + "._y").c_str(), a.y - 1);
             }
         }
-        if (show) {
-            SetText(root, txt, text[t], cache[t]);
-            ++row;
+        if (a.writeText) {
+            gfx::SetString(root, (field + ".text").c_str(), text[t].c_str());
+        } else if (check && !text[t].empty()) {
+            std::string got;
+            if (!gfx::GetString(root, (field + ".text").c_str(), got) || got != text[t]) {
+                g_noText[which] += std::string(g_noText[which].empty() ? "" : ", ") + d::kTypes[t].label;
+                rows.Forget(t);
+                if (!g_noTextLogged[which]) {
+                    g_noTextLogged[which] = true;
+                    logger::Info("Collectibles: {} row {} read back '{}' instead of '{}'; written again",
+                                 which ? "panel" : "legend", d::kTypes[t].label, got, text[t]);
+                }
+            }
         }
         PollBadge(root, badges[t], which);  // hidden ones load too, so they are ready when shown
     }
-    lastMask = mask;
 }
 
 void UpdateProbe(void* root) {
@@ -1061,10 +1079,9 @@ void UpdateUi(void* root) {
     if (root != g_uiRoot) {
         g_uiRoot = root;
         g_uiFailed = false;
-        for (auto& s : g_legendText) s = "\x01";
-        for (auto& s : g_panelText) s = "\x01";
+        g_legendRowState.Reset();
+        g_panelRowState.Reset();
         g_legendRows = -1;
-        g_legendMask = g_panelMask = -1;
         for (int t = 0; t < kTypes; ++t) g_legendBadge[t] = g_panelBadge[t] = UiBadge{};
         g_probeBuilt = false;
     }
@@ -1076,6 +1093,10 @@ void UpdateUi(void* root) {
             g_uiFailed = true;
             return;
         }
+        // New, empty fields (the map page was rebuilt on the same movie): lay out and write every row again.
+        g_legendRowState.Reset();
+        g_panelRowState.Reset();
+        g_legendRows = -1;
         logger::Write("Collectibles: map panel and legend created");
     }
     if (g_probeWanted || (g_probeBuilt && !g_probeDone)) UpdateProbe(root);
@@ -1087,7 +1108,6 @@ void UpdateUi(void* root) {
 
     // Hover panel: a dungeon group under the screen centre (selection rectangle) or the pointer.
     std::string panel, ptext[kTypes];
-    int pmask = 0;
     float view[4];
     if (mi >= 0 && worldmap::ViewRect(view)) {
         double mx = -1000, my = -1000;
@@ -1113,7 +1133,6 @@ void UpdateUi(void* root) {
                 char line[128];
                 std::snprintf(line, sizeof(line), "%s  %d / %d%s", d::kTypes[t].label, got, total, TurnInNote(t));
                 ptext[t] = line;
-                pmask |= 1 << t;
                 panel += (panel.empty() ? "" : "\n") + ptext[t];
             }
             if (!g_panelLogged && !panel.empty()) {
@@ -1125,13 +1144,13 @@ void UpdateUi(void* root) {
         }
     }
     const PanelBox& p = g_panelBox;
-    LayoutRows(root, g_panelBadge, "ds2ColPTxt%d", g_panelText, ptext, pmask, g_panelMask,
-               p.x + p.w - kUiBadge / 2, p.y + p.h, false, 1);
+    LayoutRows(root, g_panelBadge, "ds2ColPTxt%d", g_panelRowState, ptext, p.x + p.w - kUiBadge / 2, p.y + p.h,
+               false, 1);
     g_lastPanel = panel;
 
     // Legend: the shown map with its dungeons, enabled types that have any.
     std::string text[kTypes];
-    int mask = 0, rows = 0;
+    int rows = 0;
     if (mi >= 0 && !questOpen) {
         for (int t = 0; t < kTypes; ++t) {
             if (!g_show[t].load()) continue;
@@ -1145,14 +1164,13 @@ void UpdateUi(void* root) {
             char line[128];
             std::snprintf(line, sizeof(line), "%s  %d / %d%s", d::kTypes[t].label, got, total, TurnInNote(t));
             text[t] = line;
-            mask |= 1 << t;
             ++rows;
         }
     }
-    int before = g_legendMask;
-    LayoutRows(root, g_legendBadge, "ds2ColTxt%d", g_legendText, text, mask, g_legendMask, kLegendX + kUiBadge / 2,
-               kLegendBottom, true, 0);
-    if (mask != before) {
+    int before = g_legendRowState.Mask();
+    LayoutRows(root, g_legendBadge, "ds2ColTxt%d", g_legendRowState, text, kLegendX + kUiBadge / 2, kLegendBottom,
+               true, 0);
+    if (g_legendRowState.Mask() != before) {
         if (rows > 0 && rows != g_legendRows) logger::Info("Collectibles: legend {} rows", rows);
         g_legendRows = rows;
     }
@@ -1236,10 +1254,13 @@ Stats Read() {
     s.saveWorlds = g_saveWorlds;
     ReleaseSRWLockShared(&g_worldsLock);
     s.panel = g_lastPanel;
+    s.legendNoText = g_noText[0];
+    s.panelNoText = g_noText[1];
     s.legendRows = std::max(0, g_legendRows);
     for (int t = 0; t < kTypes; ++t) {
         const UiBadge& b = g_legendBadge[t];
-        if (g_legendMask >= 0 && (g_legendMask & (1 << t))) {
+        int lmask = g_legendRowState.Mask(), pmask = g_panelRowState.Mask();
+        if (lmask >= 0 && (lmask & (1 << t))) {
             std::string name = d::kTypes[t].label;
             if (b.state == 0) s.legendNoIcon += (s.legendNoIcon.empty() ? "" : ", ") + name;
             else ++s.legendIcons;
@@ -1251,7 +1272,7 @@ Stats Read() {
                           d::kTypes[t].label, SrcUrl(kTypeIcon[t], b.src).substr(6).c_str(), b.w, b.h);
             s.legendSources += line;
         }
-        if (g_panelMask > 0 && (g_panelMask & (1 << t))) {
+        if (pmask > 0 && (pmask & (1 << t))) {
             ++s.panelRows;
             if (g_panelBadge[t].state) ++s.panelIcons;
         }
