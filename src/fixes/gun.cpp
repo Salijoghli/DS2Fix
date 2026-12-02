@@ -28,6 +28,13 @@
 //             for Redemption and the pickup guns, portalgun for Voidwalker, ghosthook for Deathgrip, grabbable). It
 //             gets kCircle / 100 (45%) instead: a fixed size that never grows, the same for every aimed gear
 //             (Redemption, Deathgrip, Voidwalker, pickup guns, anything else that aims).
+// Aim target While aiming, the aim camera also puts the lock-on reticle (reticule_focus: the target's name, level and
+// name        health) over the aimed target and scales it by the UIManager's +0x1B0 pair (patches::kAimTargetScale);
+//             locked on without aiming the focus camera gives the same reticle a fixed {1, 1}. With that pair above 1
+//             the name and level were much bigger while aiming (user report, Earth gun). DS2Fix passes {1, 1} there
+//             too (the centring uses the same value), so the text has its lock-on size with every aimed gear; the
+//             aim circle (_root.targetreticle, no text in it) is scaled separately. F2 Dev > Testing "Aim: target
+//             name at lock-on size".
 // No Soul     Soul Splitter is instant-use gear: the game never makes it the active gear, so DS2Fix selects it itself
 // Splitter    (gearscroll.cpp) and the real active gear stays underneath. The aim key (GameplayCommandId AIMMODE 0x17,
 // aim         right mouse by default; the keyboard / mouse map builds the aim bit of its controller state from it)
@@ -68,6 +75,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 #include <string>
 
 #include <safetyhook.hpp>
@@ -101,6 +109,7 @@ using GetPlayer_t = void*(__fastcall*)(void*);
 using InputContext_t = int(__fastcall*)();
 
 SafetyHookInline g_recoilHook, g_cmdHook;
+SafetyHookMid g_targetScaleHook;
 SafetyHookMid g_scatterHook, g_shotSpreadHook, g_reticleHook, g_dropHook, g_firstHook;
 uintptr_t g_scatterSkip = 0, g_shotSpreadSkip = 0, g_dropSkip = 0, g_firstSkip = 0;
 using Activate_t = bool(__fastcall*)(void*);
@@ -114,6 +123,7 @@ std::atomic<int> g_circle{kCircle};
 std::atomic<bool> g_logRecoil{false}, g_logScatter{false};
 test::AimInfo g_aim;                   // game thread: the last aim camera reticle step
 std::atomic<double> g_aimT{-10};       // timing::Seconds of the last aim camera reticle step
+std::atomic<bool> g_targetScale1{true};  // F2 Dev > Testing "Aim: target name at lock-on size"
 std::atomic<bool> g_aimLeave{true};    // F2 Dev > Testing "Splitter: aim can always be left"
 test::SplitAimStats g_splitAim;        // game thread: aim key with Soul Splitter selected (probe)
 
@@ -234,6 +244,21 @@ void OnReticleScale(safetyhook::Context& ctx) {
     NoteAimItem(item, apply);
     if (!apply) return;
     ctx.xmm8.f32[0] = static_cast<float>(g_circle.load(std::memory_order_relaxed)) / 100.0f;
+}
+
+// ---- Aim target name: rcx = the scale pair (two floats) for the lock-on reticle over the aimed target.
+void OnAimTargetScale(safetyhook::Context& ctx) {
+    uint64_t game = ctx.rcx;
+    static uint64_t logged = 0;
+    bool fix = !GameMode() && g_targetScale1.load(std::memory_order_relaxed);
+    if (game != logged) {
+        logged = game;
+        float f[2];
+        std::memcpy(f, &game, sizeof f);
+        logger::Info("Gun: aim target name / level: game scale {:.2f} x {:.2f}{}", f[0], f[1],
+                     fix ? ", shown at the lock-on size 1 x 1" : "");
+    }
+    if (fix) ctx.rcx = 0x3F8000003F800000ull;  // {1.0f, 1.0f}
 }
 
 // ---- No Soul Splitter aim: the keyboard / mouse map's AIMMODE answer while Soul Splitter is selected on foot.
@@ -416,6 +441,12 @@ void* HeldGun() { return GunHeld() ? g_stats.weapon : nullptr; }
 
 bool AimingNow() { return timing::Seconds() - g_aimT.load(std::memory_order_relaxed) < 0.25; }
 bool AimLeave() { return g_aimLeave.load(); }
+bool AimTargetScaleFix() { return g_targetScale1.load(); }
+void SetAimTargetScaleFix(bool on) {
+    if (g_targetScale1.exchange(on) != on)
+        logger::Info("Gun: aim target name / level {} (F2 Dev > Testing)",
+                     on ? "at the lock-on size" : "at the game's aim size");
+}
 void SetAimLeave(bool on) {
     if (g_aimLeave.exchange(on) != on)
         logger::Info("Gun: with Soul Splitter selected, an aim already up {} (F2 Dev > Testing)",
@@ -472,6 +503,8 @@ void Install() {
         g_shotSpreadSkip = a + patches::kGunShotSpread.skipOffset;
         g_shotSpreadHook = safetyhook::create_mid(reinterpret_cast<void*>(a), &OnShotSpread);
     }
+    if (uintptr_t a = memory::Resolve(patches::kAimTargetScale))
+        g_targetScaleHook = safetyhook::create_mid(reinterpret_cast<void*>(a), &OnAimTargetScale);
     if (uintptr_t a = memory::Resolve(patches::kGunReticleScale); a && g_inputContext)
         g_reticleHook = safetyhook::create_mid(reinterpret_cast<void*>(a), &OnReticleScale);
     if (uintptr_t a = memory::Resolve(patches::kGunInteractDrop); a && g_inputContext) {

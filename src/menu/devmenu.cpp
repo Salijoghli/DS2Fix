@@ -242,6 +242,10 @@ void Player() {
 // Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
 // goes once the change is confirmed.
 void Testing() {
+    bool targetScale = fixes::gun::AimTargetScaleFix();
+    if (ImGui::Checkbox("Aim: target name at lock-on size", &targetScale)) fixes::gun::SetAimTargetScaleFix(targetScale);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: while aiming, the target's name / level keep their lock-on size; off: the game's aim scale");
     bool aimLeave = fixes::gun::AimLeave();
     if (ImGui::Checkbox("Splitter: aim can always be left", &aimLeave)) fixes::gun::SetAimLeave(aimLeave);
     ImGui::SameLine();

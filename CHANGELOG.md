@@ -43,6 +43,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Skipping with Esc / Start** no longer opens the pause menu, also for cutscenes, videos and scenes the game skips
   itself (the key let go after the scene ended reached the game).
 ### Bug fixes
+- **Enemy name and level while aiming** (Earth guns, Redemption, Deathgrip, Voidwalker) keep the size they have when
+  locked on; they were drawn much bigger while aiming.
 - **Mod Settings page layout**: section headings sit right above their own settings again, no setting runs off the
   right edge of the screen, and the help box stays on screen; long tabs fit more before they scroll. Checked for 16:9,
   16:10, 21:9 and 4:3 screens. Every row of a column now has the same width and left edge, with its heading lined up
