@@ -5,7 +5,7 @@
 // close-ups. Button prompts for the device in use show over the game; filters, grain and the brightness / contrast /
 // saturation adjustments come from postfx::SetPhoto, hiding Death (and a pickup gun in his hands) from
 // appearance::SetDeathHidden. Screenshots are PNG files in Pictures\DS2Fix photos (also added to the Steam
-// screenshot library, [Photo] SteamScreenshots), taken from the back buffer before the prompts are drawn. Esc (pad B)
+// screenshot library), taken from the back buffer before the prompts are drawn. Esc (pad B)
 // puts everything back and opens the pause menu again; a loading screen or a cutscene / dialogue camera also ends it.
 // The window losing focus (alt-tab, the Windows key) does not: photo mode stays as it is and only stops reading input
 // until the window is back. See photomode.cpp.

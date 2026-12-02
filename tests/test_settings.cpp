@@ -93,7 +93,7 @@ TEST_CASE("the menus hold only player choices: no fixes, tuning numbers or devel
         {L"Sacrifice", L"Enabled"}, {L"Sacrifice", L"Chance"},  {L"Audio", L"VoiceLimit"}, {L"SaveBackup", L"Keep"},
         {L"CrashLog", L"Enabled"},  {L"Debug", L"VerboseLog"},  {L"Collectibles", L"Pages"}, {L"Collectibles", L"Relics"},
         {L"Collectibles", L"Stonebites"}, {L"Collectibles", L"Gnomes"}, {L"Collectibles", L"Chests"},
-        {L"Collectibles", L"Coins"}};
+        {L"Collectibles", L"Coins"}, {L"Gun", L"AimCircleScale"}, {L"Photo", L"SteamScreenshots"}};
     for (auto& s : settings::All())
         for (auto& [section, key] : dropped) {
             CAPTURE(N(std::wstring(section) + L"." + key));
@@ -275,4 +275,24 @@ TEST_CASE("set= writes in memory only: the ini stays, a menu write wins again") 
     config::ClearOverrides();
     CHECK(settings::Read(color).text == L"Green");  // the memory value is gone, the ini value counts
     std::filesystem::remove(path);
+}
+
+TEST_CASE("the Mod Settings page leaves out the F2 menu key and the per-slot appearance lists") {
+    int page = 0;
+    for (auto& s : settings::All()) {
+        CAPTURE(N(std::wstring(s.section) + L"." + s.key));
+        bool off = (std::wstring(s.section) == L"Menu" && std::wstring(s.key) == L"Key") ||
+                   (std::wstring(s.section) == L"Appearance" && std::wstring(s.key) != L"Catalog" &&
+                    std::wstring(s.key) != L"AnyLook");
+        CHECK(s.page == !off);
+        page += s.page;
+        if (s.swatch) CHECK(s.kind == settings::Kind::Choice);
+    }
+    CHECK(page > 0);
+    // The waypoint colour row shows a swatch for every colour.
+    for (auto& s : settings::All())
+        if (std::wstring(s.section) == L"Waypoint" && std::wstring(s.key) == L"Color") {
+            REQUIRE(s.swatch != nullptr);
+            for (auto* c : s.choices) CHECK(s.swatch(c) != 0x808080u);
+        }
 }

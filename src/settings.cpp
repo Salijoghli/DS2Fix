@@ -56,10 +56,25 @@ std::vector<Setting> Build() {
     auto add = [&](Setting x) { s.push_back(std::move(x)); };
 
     // ---- World map
-    add({"Interface/World map", L"Waypoint", L"Color", "Waypoint colour", "Colour of the waypoint you place with a right click on the world map.",
-         K::Choice, 0, 0, 0, nullptr, L"Red",
-         {L"Red", L"Orange", L"Yellow", L"Green", L"Cyan", L"Blue", L"Purple", L"Pink", L"White"}, false,
-         fixes::waypoint::Reload});
+    {
+        Setting x{"Interface/World map", L"Waypoint", L"Color", "Waypoint colour",
+                  "Colour of the waypoint you place with a right click on the world map.", K::Choice, 0, 0, 0, nullptr,
+                  L"Red", {L"Red", L"Orange", L"Yellow", L"Green", L"Cyan", L"Blue", L"Purple", L"Pink", L"White"},
+                  false, fixes::waypoint::Reload};
+        // The swatch on the Mod Settings page: about how each colour looks on the map (a tint on the gold marker).
+        x.swatch = [](const std::wstring& c) -> unsigned {
+            static const struct {
+                const wchar_t* name;
+                unsigned rgb;
+            } kColors[] = {{L"Red", 0xE83A2E},  {L"Orange", 0xF08A24}, {L"Yellow", 0xF2D43A},
+                           {L"Green", 0x4CC84A}, {L"Cyan", 0x3AD6E0},   {L"Blue", 0x3A6EF0},
+                           {L"Purple", 0xA45AF0}, {L"Pink", 0xF27AC8},  {L"White", 0xF2F2F2}};
+            for (auto& k : kColors)
+                if (_wcsicmp(k.name, c.c_str()) == 0) return k.rgb;
+            return 0x808080;
+        };
+        add(x);
+    }
     {
         using fixes::collectibles::Reload;
         constexpr const char* kMap = "Interface/World map";
@@ -146,16 +161,6 @@ std::vector<Setting> Build() {
 
     }
 
-    // ---- Pickup guns (Salvation on Earth and the other guns Death picks up and carries in both hands)
-    {
-        using fixes::gun::Reload;
-        constexpr const char* kGuns = "Controls/Guns";
-        add({kGuns, L"Gun", L"AimCircleScale", "Aim circle size",
-             "For Redemption and the guns you pick up (like Salvation on Earth): the size of the aim circle, in "
-             "percent of the game's. It no longer grows while you walk or shoot. 100 = game size.",
-             K::Int, 45, 40, 150, "%.0f%%", nullptr, {}, false, Reload});
-    }
-
     // ---- Armor appearance (per slot: Default or one of appearancelist's looks that has a piece for the slot)
     {
         namespace al = appearancelist;
@@ -199,13 +204,13 @@ std::vector<Setting> Build() {
                       K::Choice, 0, 0, 0, nullptr, al::kDefault, looks[slot], false, fixes::appearance::Reload};
             x.status = status[slot];
             x.choiceAvailable = offered;
+            x.page = false;  // Mod Settings: looks are picked in the catalog (Appearance...); the F2 menu keeps the lists
             add(x);
         }
         add({kApp, L"Appearance", L"AnyLook", "Offer every look",
-             "Off = the lists above and the catalog offer only looks of items you have (equipped or in the "
-             "inventory). On = every "
-             "armor set and weapon in the game, including ones you haven't found (weapons still only of the kind "
-             "you hold).",
+             "Off = the catalog (and the F2 menu's lists) offer only looks of items you have (equipped or in the "
+             "inventory). On = every armor set and weapon in the game, including ones you haven't found (weapons "
+             "still only of the kind you hold).",
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});
     }
 
@@ -396,11 +401,6 @@ std::vector<Setting> Build() {
          "DS2Fix backups, named with the slot, date, time and Death's level. A copy identical to the newest backup is "
          "skipped. FEATURES.md says how to restore one.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::savebackup::Reload});
-    // ---- Photo mode
-    add({"General/Photo mode", L"Photo", L"SteamScreenshots", "Add photos to Steam",
-         "Each photo mode screenshot is also added to the game's Steam screenshot library (the PNG in Pictures\\DS2Fix "
-         "photos stays).",
-         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false});
 
     // ---- Shops
     add({"General/Shops", L"Shop", L"MultiBuy", "Buy several at once",
@@ -499,8 +499,12 @@ std::vector<Setting> Build() {
     }
 
     // ---- Menu
-    add({"Controls/DS2Fix menu", L"Menu", L"Key", "Open menu key", "Opens and closes this menu.", K::Key, 0, 0, 0, nullptr, L"F2", {}, false,
-         menu::Reload});
+    {
+        Setting x{"Controls/DS2Fix menu", L"Menu", L"Key", "Open menu key", "Opens and closes this menu.", K::Key, 0,
+                  0, 0, nullptr, L"F2", {}, false, menu::Reload};
+        x.page = false;  // the F2 menu's own key: there and in DS2Fix.ini only
+        add(x);
+    }
 
     // Short labels for the native Mod Settings page (fixed-width rows; settings::PageText, unit-tested to fit).
     static const struct {

@@ -43,6 +43,12 @@ struct Setting {
     // Optional, Action only: after the action ran, the native Mod Settings page shows this text in the row (at most
     // kPageCheckChars; empty = the label stays), e.g. "Report saved".
     const char* (*pageStatus)() = nullptr;
+    // false: not on the native Mod Settings page (still in the F2 menu and DS2Fix.ini): the F2 menu key, the per-slot
+    // appearance lists (looks are picked in the inventory's catalog).
+    bool page = true;
+    // Optional, Choice only: the colour (0xRRGGBB) a choice stands for; the Mod Settings page shows it as a swatch in
+    // the row (the waypoint colour).
+    unsigned (*swatch)(const std::wstring& choice) = nullptr;
 };
 // Whether choice `k` of a Choice setting is offered (Setting::choiceAvailable; the current value always is).
 bool ChoiceOffered(const Setting& s, size_t k, const std::wstring& current);

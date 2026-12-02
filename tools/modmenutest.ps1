@@ -8,9 +8,10 @@
   (DS2Fix.log then has "Native menu TEST MODE"). With the content "modsettings" the pause menu opens with Mod Settings
   highlighted, the title menu's Mod Settings row is highlighted once, and the page itself (src/menu/modpage.cpp)
   shows each of its tabs in turn ("ModMenuTest: tab k/N ..." lines: rows on screen, columns, whether it scrolls, the
-  help box, and "layout ok" when every row, heading, the help box and the legend read back from the movie are where
-  the layout put them, on screen, inside the list area, not over each other, each heading right above its first row,
-  and every help text fits the help box; then "ModMenuTest: SHOT tab<k>", the screenshot; a tab that scrolls is then
+  help box, and "layout ok" when every row, heading and the help box read back from the movie are where the layout put
+  them, on screen, inside the list area, not over each other, every row of a column with the same left and right
+  edge, each heading at that edge right above its first row, the help box draws letters (not boxes), every help text
+  fits it, and the pane shows nothing else; then "ModMenuTest: SHOT tab<k>", the screenshot; a tab that scrolls is then
   scrolled to its end and checked again: "... scrolled to the end ...", SHOT tab<k>_end), checks that every setting has a row ("ModMenuTest: N of N settings have a row", plus where the HUD
   layout preset row is) and then focuses the Skip intro logo videos row (General tab; the setting is only read at startup, so
   toggling it changes nothing in the session) and logs "ModMenuTest: READY to toggle" with the rows the arrow keys

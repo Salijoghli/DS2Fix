@@ -32,7 +32,10 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   the save flags reset so a beaten boss comes back), for 31 fights from the Guardian to Absalom, the DLC bosses and
   the Crucible's boss floors; `boss=list` lists them. Saves stay off while it is used.
 - **Mod Settings: only player choices**; debug and tuning settings moved to the F2 Dev tab or fixed (possessed
-  ability carry-over always on at 10%, sound voice limit 256, 20 backups per save slot).
+  ability carry-over always on at 10%, sound voice limit 256, 20 backups per save slot, the aim circle at 45%, photos
+  always added to Steam). The F2 menu key and the per-slot appearance lists are only in the F2 menu and `DS2Fix.ini`
+  (looks are picked in the inventory's catalog: Interface → Appearance...).
+- **Mod Settings waypoint colour** shows the colour itself next to its name.
 - **HUD part rows only with the Custom layout**: the per-part Hide and Always show rows appear in the menus, like
   the parts' place and size, when the HUD layout preset is Custom; their values still apply with any preset.
 - **Collectibles on the world map**: one switch for all types (Interface → World map → **Collectibles on map**,
@@ -47,7 +50,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 ### Bug fixes
 - **Mod Settings page layout**: section headings sit right above their own settings again, no setting runs off the
   right edge of the screen, and the help box stays on screen; long tabs fit more before they scroll. Checked for 16:9,
-  16:10, 21:9 and 4:3 screens.
+  16:10, 21:9 and 4:3 screens. Every row of a column now has the same width and left edge, with its heading lined up
+  and even gaps; the help box shows letters on every tab (it showed boxes on some), and the separate
+  "* after a restart" note is gone (the help box explains the *).
 - **Soul Splitter and aiming**: an aim that is already up (started before Soul Splitter was selected, or on the
   other split body) can always be ended with the aim key or used with the gear key; it no longer gets stuck.
 - **Scene skip**: skipping a scene no longer leaves Death stuck in a slow scripted walk (seen at the Samael boss

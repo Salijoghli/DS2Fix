@@ -620,3 +620,26 @@ Dumps: `D:\dev\re\swf2\CharacterMenu_Options.swf` (AS: `D:\dev\re\as2\CharacterM
   `modpagelogic::Check` (on screen, inside the list area, no overlaps, headings right above their rows) plus each
   row's art (`getBounds`) on screen and every help text in the help box; `ModMenuTest: SHOT tab<k>`, and for a tab
   that scrolls the same scrolled to its end (`SHOT tab<k>_end`).
+
+### 10.10 Alignment, help font, fewer rows (2026-12-02, user review of 485fe59)
+
+- Help box drew a box per letter on some tabs: its TextFormat came from the pane's m_DifficultyText, set only on tabs
+  with restart settings; an empty field's format names a font the movie doesn't have. Now the field's own format with
+  `font = "$MenuFontLarge"` (the only font CharacterMenu_Options' fields use, from gfxfontlib), colour 0xCCCCCC (the
+  movie's grey), embedFonts; glyph check "MMMMMMMM" vs "iiiiiiii" at the build (no help box if it fails) and in the
+  probe. The "* after a restart" legend is gone (the help box says it per setting).
+- Alignment: bodies measured on in-game shots (1280 x 720 and 2560 x 1440): checkbox row x 2..302, y 0..28; slider
+  row x 1..314, y -7..41 (pointed ends -22..339 at mid-height); heading glyphs start 2.5 right of the clip. Checkbox
+  rows get `_xscale` 313 / 300 (CLIK Button: `Constraints(this, true)` counter-scales the label field; nothing resets
+  a Button's scale), every clip is placed so its body starts at the column's edge, headings too; gaps 10 / 20 / 6
+  between visible boxes for every kind (compact 6 / 12 / 4). Unit tests check equal edges per column; the probe
+  reads each clip's stage origin and scale from getBounds and checks the same.
+- The unchecked checkbox: m_Toggle (sprite 276) has frames up / over / down / disabled; every frame shows the same
+  box (shape 273, the 32 x 32 external image SH_CLIK_Library_I110.dds), "down" adds the tick (sprite 271). The game's
+  own Options shows unchecked rows the same way (session 2026-11-30 run6 s_options.png), so it is left as is.
+- Off the page (Setting::page = false, still in the F2 menu and the ini): [Menu] Key, the six [Appearance] slot
+  lists. Removed (fixed): [Gun] AimCircleScale (45%), [Photo] SteamScreenshots (always on).
+- Waypoint colour swatch: Setting::swatch gives 0xRRGGBB per choice; a clip of the row (depth 1000) draws a 20 x 18
+  square with a grey frame at x 285..305 of the label line, redrawn when the value changes.
+- Probe: also every visible child of the pane at its timeline depths and dynamic depths 0..rows+108 that isn't the
+  tab's own clip is reported as stray.

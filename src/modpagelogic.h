@@ -1,6 +1,6 @@
 #pragma once
 // Layout of the native Mod Settings page (src/menu/modpage.cpp): which column each row and section heading goes to,
-// where the columns, the help box and the "* after a restart" legend sit on the visible part of the screen,
+// where the columns and the help box sit on the visible part of the screen,
 // scrolling, and a check that everything shown is on screen and that nothing overlaps.
 // Pure, unit tested (tests/test_modpage.cpp: the registry's tabs at 16:9, 16:10, 21:9 and 4:3, the movie shown whole
 // or cropped); the page's test mode (ModMenuTest) runs the same check on the rects it reads back from the movie.
@@ -40,32 +40,43 @@ inline bool Overlap(const Rect& a, const Rect& b, double tol = 0.5) {
 }
 inline std::string Str(const Rect& a) { return std::format("x {:.0f}..{:.0f} y {:.0f}..{:.0f}", a.l, a.r, a.t, a.b); }
 
-// What a row shows, relative to its clip (SH_CLIK_Library: ClickableSubHeader's backing x -4..310, SliderSubHeader's
-// x -22..339; the visible parts from the in-game screenshots: checkbox rows y -1..30, slider rows -5..40, the label
-// above the bar). A heading is the Header label's text: from x 2, 30 tall, as wide as its text.
-constexpr Rect kToggleBox{-4, -1, 310, 30}, kSliderBox{-22, -5, 339, 40};
-constexpr double kHeadingTextX = 2, kHeadingH = 30;
+// Rows and headings line up in their column: every row's dark body (checkbox, slider, choice, key or button row) has
+// the same left and right edge, and a heading's text starts at that left edge. Measured on in-game screenshots at
+// 1280 x 720 and 2560 x 1440 (stage units, relative to the clip): a checkbox row's body is x 2..302, y 0..28 (the
+// ClickableSubHeader backing, without its ragged edge), a slider row's x 1..314, y -7..41 (with the label above the
+// bar; its pointed ends reach x -22..339 at mid-height), a heading's text starts 2.5 right of its clip. So checkbox
+// rows are stretched to the slider body's width (_xscale kToggleScale: CLIK's scaled Constraints keep the label
+// unstretched) and every clip is placed so that its body starts at the column's body edge.
+constexpr Rect kToggleBody{2, 0, 302, 28}, kSliderBody{1, -7, 314, 41};
+constexpr double kToggleScale = (kSliderBody.r - kSliderBody.l) / (kToggleBody.r - kToggleBody.l);
+constexpr double kBodyL = kSliderBody.l, kBodyR = kSliderBody.r;  // relative to the column's x
+constexpr double kHeadingTextX = 2.5, kHeadingH = 30;
 // A heading text's width when the movie can't be asked (the probe reads textField.textWidth): an estimate.
 inline double HeadingTextW(size_t chars) { return 12.0 * static_cast<double>(chars) + 4; }
+// The visible box relative to the clip (checkbox rows: with their stretch).
 inline Rect BoxOf(Kind k, double textW = 0) {
-    return k == Kind::Heading ? Rect{kHeadingTextX, 0, kHeadingTextX + textW, kHeadingH}
-           : k == Kind::Slider ? kSliderBox
-                               : kToggleBox;
+    switch (k) {
+        case Kind::Heading: return {kHeadingTextX, 0, kHeadingTextX + textW, kHeadingH};
+        case Kind::Slider: return kSliderBody;
+        default: return {kToggleBody.l * kToggleScale, kToggleBody.t, kToggleBody.r * kToggleScale, kToggleBody.b};
+    }
 }
 inline double ClipOffset(Kind k) { return -BoxOf(k).t; }  // the clip's y below its box's top
+// The clip's x relative to the column's x (the column's x = where a slider row's clip sits).
+inline double ClipDX(Kind k) { return kBodyL - BoxOf(k).l; }
+inline double ClipScale(Kind k) { return k == Kind::Toggle ? kToggleScale : 1; }
 
-// Columns, relative to a column's x (where its rows' clips sit): a heading 9.5 px left of its rows (the pane's Header
-// to its rows), the scroll indicator right of the last column's slider rows. Columns kPitch apart, closer (down to
-// kMinPitch: a slider row and a small gap) when the visible width needs it.
-constexpr double kHeadingDX = kHeadingX - kRowX;
-constexpr double kColLeft = kSliderBox.l, kBarDX = 343, kBarW = 5, kColRight = kBarDX + kBarW;
-constexpr double kPitch = 385, kMinPitch = kSliderBox.r - kSliderBox.l + 6;
+// Columns, relative to a column's x: everything a row draws (a slider's pointed ends x -22..339) and the scroll
+// indicator right of the last column. Columns kPitch apart, closer (down to kMinPitch: a slider row and a small gap)
+// when the visible width needs it.
+constexpr double kArtL = -22, kArtR = 339;
+constexpr double kColLeft = kArtL, kBarDX = 343, kBarW = 5, kColRight = kBarDX + kBarW;
+constexpr double kPitch = 385, kMinPitch = kArtR - kArtL + 6;
 constexpr int kMaxCols = 3;
 constexpr double kMargin = 16;  // kept from the edges of the visible stage
 // The help box right of the tab icons (the title backing ends at x 571, the header text at y 120; the help box may
-// start higher where it is clear of both), and under it the legend, right-aligned above the list.
-constexpr double kHelpX = 600, kHelpTop = 110, kHelpMinW = 300, kHelpMinH = 60;
-constexpr double kLegendW = 300, kLegendH = 22, kLegendGap = 3, kHelpGap = 4;
+// start higher where it is clear of both), down to just above the list.
+constexpr double kHelpX = 600, kHelpTop = 110, kHelpMinW = 300, kHelpMinH = 60, kHelpGap = 8;
 
 // The visible part of the stage: Stage.visibleRect (movie units) clipped to the stage (outside it the page has no
 // backdrop); the whole stage if the movie doesn't tell.
@@ -91,7 +102,7 @@ struct Area {
     int cols = kMaxCols;               // columns that fit side by side
     double top = kListTop, bottom = kListBottom;
     bool help = false;
-    Rect helpBox, legend;
+    Rect helpBox;
     double ColX(int c) const { return x0 + c * pitch; }
     double Room() const { return bottom - top; }
     Rect List() const { return {x0 + kColLeft, top, ColX(cols - 1) + kColRight, bottom}; }
@@ -108,8 +119,7 @@ inline Area Measure(const Rect& vis) {
     a.cols = 1;
     while (a.cols < kMaxCols && span >= a.cols * kMinPitch - 0.01) ++a.cols;
     a.pitch = a.cols > 1 ? std::min(kPitch, span / (a.cols - 1)) : kPitch;
-    a.legend = {in.r - kLegendW, a.top - kLegendGap - kLegendH, in.r, a.top - kLegendGap};
-    a.helpBox = {std::max(kHelpX, in.l), std::max(kHelpTop, in.t), in.r, a.legend.t - kHelpGap};
+    a.helpBox = {std::max(kHelpX, in.l), std::max(kHelpTop, in.t), in.r, a.top - kHelpGap};
     a.help = a.helpBox.w() >= kHelpMinW && a.helpBox.h() >= kHelpMinH;
     return a;
 }
@@ -119,7 +129,8 @@ struct Spacing {
     double row, heading, afterHeading;
     const char* name;
 };
-inline constexpr Spacing kNormal{10, 22, 8, "normal"}, kCompact{5, 12, 4, "compact"};
+// The same gaps for every kind of row (between visible boxes, which differ in height).
+inline constexpr Spacing kNormal{10, 20, 6, "normal"}, kCompact{6, 12, 4, "compact"};
 
 // A row or heading of a tab, in reading order (sections one after another). The caller sets kind, hidden (rows not
 // shown right now: HUD layout part rows outside Custom) and focusable; the layout sets the rest (and hides headings
@@ -320,7 +331,7 @@ double ScrollTo(const std::vector<T>& v, int i, double scroll, double room, doub
 // Where the movie gets an item's clip (stage units; the pane's own coordinates are these minus kPaneX / kPaneY).
 template <class T>
 double ClipX(const Area& a, const T& it) {
-    return a.ColX(it.col) + (it.kind == Kind::Heading ? kHeadingDX : 0);
+    return a.ColX(it.col) + ClipDX(it.kind);
 }
 template <class T>
 double ClipY(const Area& a, const T& it, double scroll) {
@@ -335,6 +346,7 @@ inline Rect ScrollBar(const Area& a, int cols) {
 // What a tab shows (stage rects), in reading order: from the layout (tests) or read back from the movie (the probe).
 struct Shown {
     Kind kind = Kind::Toggle;
+    int col = 0;
     double x = 0, y = 0;  // the clip
     Rect box;             // its visible part (BoxOf, at the clip)
     std::string name;
@@ -344,6 +356,7 @@ template <class T>
 Shown Place(const Area& a, const T& it, double scroll, double textW, std::string name) {
     Shown s;
     s.kind = it.kind;
+    s.col = it.col;
     s.x = ClipX(a, it);
     s.y = ClipY(a, it, scroll);
     s.box = Offset(BoxOf(it.kind, textW), s.x, s.y);
@@ -352,12 +365,15 @@ Shown Place(const Area& a, const T& it, double scroll, double textW, std::string
 }
 
 // The problems with what a tab shows (empty: none): anything outside the visible stage or the list area; boxes that
-// overlap each other, the help box, the legend or the scroll indicator; a heading that isn't directly above the first
-// row of its section (the next item shown, in the same column, below it with at most a heading gap between); the help
-// box or the legend outside the visible stage or over the list.
-inline std::vector<std::string> Check(const std::vector<Shown>& s, const Area& a, const Rect* help, const Rect* legend,
-                                      const Rect* bar) {
+// overlap each other, the help box or the scroll indicator; rows of a column whose left or right edges differ, a
+// heading whose text doesn't start at its column's left edge; a heading that isn't directly above the first row of its
+// section (the next item shown, in the same column, below it with at most a heading gap between); the help box outside
+// the visible stage or over the list.
+inline std::vector<std::string> Check(const std::vector<Shown>& s, const Area& a, const Rect* help, const Rect* bar) {
     std::vector<std::string> out;
+    const Shown* firstRow[kMaxCols + 1] = {};  // the first row shown per column: the edges the others must match
+    for (auto& x : s)
+        if (x.kind != Kind::Heading && x.col >= 0 && x.col <= kMaxCols && !firstRow[x.col]) firstRow[x.col] = &x;
     for (size_t i = 0; i < s.size(); ++i) {
         const Shown& x = s[i];
         if (!Inside(x.box, a.vis)) out.push_back(std::format("'{}' off the screen ({})", x.name, Str(x.box)));
@@ -366,27 +382,36 @@ inline std::vector<std::string> Check(const std::vector<Shown>& s, const Area& a
         for (size_t j = i + 1; j < s.size(); ++j)
             if (Overlap(x.box, s[j].box)) out.push_back(std::format("'{}' over '{}'", x.name, s[j].name));
         if (help && Overlap(x.box, *help)) out.push_back(std::format("'{}' under the help box", x.name));
-        if (legend && Overlap(x.box, *legend)) out.push_back(std::format("'{}' under the legend", x.name));
         if (bar && Overlap(x.box, *bar)) out.push_back(std::format("'{}' under the scroll indicator", x.name));
+        const Shown* ref = x.col >= 0 && x.col <= kMaxCols ? firstRow[x.col] : nullptr;
+        if (ref && &x != ref) {
+            if (std::fabs(x.box.l - ref->box.l) > 1)
+                out.push_back(std::format("'{}' starts at x {:.1f}, '{}' above at {:.1f}", x.name, x.box.l, ref->name,
+                                          ref->box.l));
+            if (x.kind != Kind::Heading && std::fabs(x.box.r - ref->box.r) > 1)
+                out.push_back(std::format("'{}' ends at x {:.1f}, '{}' at {:.1f}", x.name, x.box.r, ref->name,
+                                          ref->box.r));
+        }
         if (x.kind == Kind::Heading) {
             const Shown* row = i + 1 < s.size() ? &s[i + 1] : nullptr;
             double dy = row ? row->box.t - x.box.b : 0;
-            if (!row || row->kind == Kind::Heading || std::fabs(row->x - x.x + kHeadingDX) > 2 || dy < -0.5 ||
+            if (!row || row->kind == Kind::Heading || std::fabs(row->box.l - x.box.l) > 1 || dy < -0.5 ||
                 dy > kNormal.afterHeading + 0.5)
                 out.push_back(std::format("heading '{}' not directly above its first row{}", x.name,
                                           row ? std::format(" ('{}': dx {:.0f}, dy {:.0f})", row->name,
-                                                            row->x - x.x, dy)
+                                                            row->box.l - x.box.l, dy)
                                               : std::string(" (none shown)")));
         }
     }
-    auto edge = [&](const Rect* r, const char* what) {
-        if (!r) return;
-        if (!Inside(*r, a.vis)) out.push_back(std::format("{} off the screen ({})", what, Str(*r)));
-        if (Overlap(*r, a.List())) out.push_back(std::format("{} over the list ({})", what, Str(*r)));
-    };
-    edge(help, "help box");
-    edge(legend, "legend");
+    if (help) {
+        if (!Inside(*help, a.vis)) out.push_back(std::format("help box off the screen ({})", Str(*help)));
+        if (Overlap(*help, a.List())) out.push_back(std::format("help box over the list ({})", Str(*help)));
+    }
     if (bar && !Inside(*bar, a.vis)) out.push_back(std::format("scroll indicator off the screen ({})", Str(*bar)));
     return out;
 }
+
+// Whether a text field draws letters: in a font the movie has, "MMMMMMMM" lays out much wider than "iiiiiiii";
+// missing glyphs are all the same box (or nothing).
+inline bool GlyphsDrawn(double wideW, double narrowW) { return narrowW > 0 && wideW > 1.6 * narrowW; }
 }  // namespace modpagelogic
