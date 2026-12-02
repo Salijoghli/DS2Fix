@@ -1199,7 +1199,9 @@ void __fastcall DetailsDetour(void* owner, void* item, Value* out, void* movie, 
     sacrifice::BeforeItemDetails(item);  // a possessed weapon's special abilities after its stats
     g_detailsHook.call<void>(owner, item, out, movie, a, b);
     if (!item || !out || !movie) return;
-    if (InventoryOpen()) {
+    // Not for a sacrifice candidate (the possessed weapon upgrade's list): its rows are built through the same builder,
+    // and its ability's explanation then showed in the possessed weapon's panel as if the weapon would get it (run35).
+    if (InventoryOpen() && !sacrifice::InFeedDetails()) {
         g_highlighted = item;
         SafeNotePanelItem(item);  // the panel text follows every highlight change
     }
