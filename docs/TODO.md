@@ -76,6 +76,7 @@ Waiting for the user's decision:
 ## Open
 
 ### Before 1.0
+- [ ] README screenshots for the 1.0 release (user, 2026-12-03): a few images of the main features (photo mode, HUD layouts / corners, Mod Settings page, world map collectibles, item panel explanations), taken in game by a test session at 2560x1440 and stored in docs/images/.
 - [ ] **Movable minimap** (user, 2026-12-02): MinimapX / MinimapY / MinimapScale in [HUDLayout] (Custom); presets and HUD
   corners free to place it (e.g. Bottom right swaps it to the opposite corner). Markers follow through the #20 draw
   hook's placement; check 16:9 / 16:10 / 21:9 with quest markers, Dust and the waypoint in a screenshot test.
