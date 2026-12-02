@@ -16,6 +16,7 @@
 #include "input.h"
 #include "log.h"
 #include "navprompts.h"
+#include "probelogic.h"
 #include "timing.h"
 
 namespace scriptfixtest {
@@ -174,6 +175,8 @@ unsigned g_pops0 = 0;
 bool g_reproduced = false, g_fixed = false, g_failed = false;
 int g_escs = 0;
 std::string g_menuNotes;
+double g_escUpAt = -1;  // a held Esc is released then (a press and release in one frame is never seen)
+int g_closeTries = 0;
 
 void SendVk(int vk, bool up) {
     INPUT in{};
@@ -200,25 +203,65 @@ bool MenuOpen() {
     void* a = gs::ActiveWindowNow();
     return (a && !gs::IsHudWindow(gs::WindowName(a))) || fixes::framelimiter::Paused();
 }
+bool PauseMenuOpen() {
+    const char* w = gs::ActiveWindowName();
+    return w && probelogic::SameName(w, "ui_core/pausemenu");
+}
 
+// Esc held for 0.15 s (released in EscTick).
+void PressEsc(double now) {
+    if (g_escUpAt >= 0) return;
+    SendVk(VK_ESCAPE, false);
+    g_escUpAt = now + 0.15;
+}
+void EscTick(double now) {
+    if (g_escUpAt >= 0 && now >= g_escUpAt) {
+        SendVk(VK_ESCAPE, true);
+        g_escUpAt = -1;
+    }
+}
+
+// Done: the result, then step 98 closes whatever menu is still open (Esc, up to 5 times), so the game is never left
+// paused behind the probe (run35: 3 min in the pause menu).
 void MenuFinish(const char* r, const std::string& why) {
     Result("menu", r, why);
     fixes::menustuck::TestSimulateHidden(false);
-    g_menuStep = 99;
+    g_menuStep = 98;
+    g_closeTries = 0;
 }
 
 // Sim: 1 press A, 2 wait for it to draw, 3 simulated, waiting for the fix, 4 gameplay check.
 // Race: 10 press A, 11 press B after the gap, 12 release, 13 watch 3 s, 14 Esc out, then the next gap.
 void MenuTick(double now, double dt) {
+    EscTick(now);
     if (g_menuStep == 99) return;
     auto info = fixes::menustuck::Now();
     switch (g_menuStep) {
-        case 0:
+        case 98:  // after the result: back to gameplay
+            if (g_escUpAt >= 0) return;
+            if (!MenuOpen()) {
+                g_menuStep = 99;
+                return;
+            }
+            if (now - g_menuT < 1.2) return;
+            if (++g_closeTries > 5) {
+                const char* w = gs::ActiveWindowName();
+                logger::Info("ScriptFixTest: menu: still in a menu after 5 Esc presses ({}): close it by hand",
+                             w ? w : "?");
+                g_menuStep = 99;
+                return;
+            }
+            PressEsc(now);
+            g_menuT = now;
+            return;
+        case 0: {
             if (gs::InGameplay() && input::IsGameActive()) g_menuPlayed += dt;
             if (g_menuPlayed < g_menuDelay) return;
-            g_keyA = fixes::keybinds::BoundKey(navprompts::kCmdCharacterMenu);
-            g_keyB = fixes::keybinds::BoundKey(navprompts::kCmdChronicleMenu);
-            if (!g_keyA || navprompts::IsMouseVk(g_keyA)) g_keyA = 'O';
+            // A: the menu with the character tabs, from the input map's Chronicle command (0x10, "O"); never the key
+            // of command 0x11 ("I" opens the pause menu on PC). B (race only): a second menu key right after it.
+            int chron = fixes::keybinds::BoundKey(navprompts::kCmdChronicleMenu);
+            g_keyA = probelogic::MenuKey(chron, navprompts::IsMouseVk(chron));
+            g_keyB = fixes::keybinds::BoundKey(navprompts::kCmdCharacterMenu);
             if (!g_keyB || navprompts::IsMouseVk(g_keyB) || g_keyB == g_keyA) g_keyB = VK_ESCAPE;
             g_pops0 = info.pops;
             logger::Info("ScriptFixTest: menu: {} (keys {:#x} then {:#x}); fix {}", g_race ? "race" : "sim", g_keyA, g_keyB,
@@ -227,6 +270,7 @@ void MenuTick(double now, double dt) {
             g_menuStep = g_race ? 10 : 1;
             g_menuT = now;
             return;
+        }
         case 1:
             SendVk(g_keyA, false);
             g_menuStep = 101;
@@ -243,14 +287,13 @@ void MenuTick(double now, double dt) {
             if (!MenuOpen()) return MenuFinish("SKIP", "the character menu key opened nothing");
             LogWindows("menu open");
             Shot("menu_open");
+            if (PauseMenuOpen())
+                return MenuFinish("SKIP", "the key opened the PAUSE menu, not the character menu (check the input map's "
+                                          "Chronicle menu key)");
             if (info.movies <= 0) {
-                SendVk(VK_ESCAPE, false);
-                SendVk(VK_ESCAPE, true);
                 return MenuFinish("FAIL", "no movie control found under the open menu window: the fix can't see it");
             }
             if (!info.drawn) {
-                SendVk(VK_ESCAPE, false);
-                SendVk(VK_ESCAPE, true);
                 return MenuFinish("FAIL", std::string("the open menu's movies were not seen drawing: the fix would take "
                                                       "it for hidden") + (info.hudShown ? " (and the HUD draws under it)" : ""));
             }
@@ -268,8 +311,6 @@ void MenuTick(double now, double dt) {
             }
             if (now - g_menuT > 4.0) {
                 LogWindows("not closed");
-                SendVk(VK_ESCAPE, false);
-                SendVk(VK_ESCAPE, true);
                 return MenuFinish("FAIL", "the simulated hidden menu was not closed within 4 s");
             }
             return;
@@ -340,14 +381,13 @@ void MenuTick(double now, double dt) {
                 g_menuT = now;
                 return;
             }
-            if (now - g_menuT < 1.2) return;
+            if (g_escUpAt >= 0 || now - g_menuT < 1.2) return;
             if (++g_escs > 4) {
                 LogWindows("can't get back to gameplay");
                 g_failed = true;
                 return MenuFinish("FAIL", "no gameplay after 4 Esc presses" + g_menuNotes);
             }
-            SendVk(VK_ESCAPE, false);
-            SendVk(VK_ESCAPE, true);
+            PressEsc(now);
             g_menuT = now;
             return;
     }
