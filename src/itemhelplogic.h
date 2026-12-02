@@ -108,11 +108,10 @@ constexpr const char* kScalingLabel = "Scales with Death's level";
 // (Abyssal armor); else only its onAttach does, which runs when the item is set up: picked up / given, and on every
 // save load.
 // "Scales with Death's level" already says it follows level-ups, so that case gets no note (user, 2026-12-02).
-inline const char* ScalingNote(bool onLevelUp) {
-    return onLevelUp ? "" : " (updated on every load)";
-}
+// No note either way: "Scales with Death's level." says enough (user, 2026-12-02).
+inline const char* ScalingNote(bool) { return ""; }
 
-// The plain line: "Scales with Death's level (updated on every load)."
+// The plain line: "Scales with Death's level."
 inline std::string ScalingText(bool onLevelUp) { return std::string(kScalingLabel) + ScalingNote(onLevelUp) + "."; }
 
 // The help text: the paragraphs that are not empty, one per line.
@@ -229,7 +228,7 @@ inline std::string AbilityParagraph(const std::string& name, const char* text) {
     return Font(kGold, Escape(name)) + ": " + Colorize(text);
 }
 
-// "<label>Scales with Death's level</label> (updated on every load)."
+// "<label>Scales with Death's level</label>."
 inline std::string ScalingParagraph(bool onLevelUp) {
     return Font(kLabel, Escape(kScalingLabel)) + Colorize(std::string(ScalingNote(onLevelUp)) + ".");
 }

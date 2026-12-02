@@ -259,7 +259,7 @@ probing drawn movies; the found root is forgotten on every window switch, and dr
 ## 11. Items that scale with Death's level
 
 Some items keep following Death's level; nothing in the game's text says so. DS2Fix adds
-"Scales with Death's level (updated on every load)." (Abyssal armor: "(also at every level up).") to their help
+"Scales with Death's level." to their help
 text (the panel text under the rows and the More Info description, the same path as the special ability
 explanation; one line each when an item has both).
 
