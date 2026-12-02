@@ -42,6 +42,9 @@
 
 namespace fixes::devtools {
 void Install(const std::wstring& gameDir);  // gameDir: flag file DS2Fix_devtest, DS2Fix_devpositions.txt
+// DllMain, after savebackup::Install: a DS2Fix_devtest whose commands change the game turns the save guard on at once
+// (before the title can load and autosave a slot). The file is read, not deleted; Install's probe takes it.
+void InstallEarly(const std::wstring& gameDir);
 
 // Queues a command (any thread). False if the queue is full (64).
 bool Queue(const std::string& command);

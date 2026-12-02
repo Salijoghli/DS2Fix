@@ -30,7 +30,10 @@ alongside it; that launches the game a second time for nothing.
   both save copies (`Documents\My Games\Darksiders2\<id>\dssave0.dsav` and
   `E:\Steam\userdata\<id>\388410\remote\dssave0.dsav`), `options.dopt`, the game folder's file list, and a full
   **copy** of `Documents\My Games\Darksiders2\DS2Fix backups` (an autosave on Continue rotates it and deletes the
-  oldest backup: hashing alone lost one). Remove flag files, dumps, report zips and extra logs you created.
+  oldest backup: hashing alone lost one). Remove flag files, dumps and extra logs you created. Desktop report
+  zips (`DS2Fix_report_*.zip`): list them before; afterwards MOVE only the ones not in that list into the work dir,
+  never delete by name pattern (run30 deleted two of the user's). Redirected dev saves land in
+  `%TEMP%\DS2Fix dev saves\`; leave that folder.
 - **Never save; Cloud Conflict dialog = stop and report.** Use the dev toolkit early: its first changing command
   turns on the save guard (saves go to a temp folder for the rest of the session).
 - **Set up preconditions yourself, never SKIP for a missing one.** Wrong gear, wrong place, no enemy, menu
