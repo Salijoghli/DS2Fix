@@ -150,6 +150,12 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   > Testing "Ball: Shadow Helm bridge", "Ball: Abyssal Forge stuck balls", both on), unverified in game. Check
   (docs/test-recipes.md "Abyssal Forge balls"): DS2Fix_balltest with "stuck=1" -> "BallTest: RESULT PASS"; also look
   whether a put-back ball rolls again (its physics may be off when wedged). (2026-12-02)
+- [ ] Foundry third heartstone (#38): done on work/fix-balls (src/fixes/foundry.cpp; F2 Dev > Testing "Foundry: third
+  heartstone", on), unverified in game. Check (docs/test-recipes.md "Foundry third heartstone"): DS2Fix_foundrytest on a
+  Foundry save with Karn -> "FoundryTest: RESULT PASS". Karn stuck far from Death (#37) is only logged ("Foundry: Karn
+  hasn't moved for 120 s ..."): a log from a stuck save decides the rescue. Not fixed: first heartstone (#38, its fall
+  starts the room collapse), carved stone dialogue (#39, needs a broken save; way out:
+  objective=quest_sq13_shamans_craft/Z1SQ13_obj3b_return_to_karn_ask_stone=complete), Foundry construct (#40). (2026-12-02)
 
 - [ ] Paths that stay blocked (user, 2026-11-30, build/shots/user_blocked_path.webp: a Forge Lands cave mouth Death
   can't walk into; vanilla too). Work on work/fix-userbugs: the arena fix (src/fixes/arena.cpp) never covered a stuck
@@ -428,6 +434,22 @@ Open bugs from the web sweep of 2026-11-30; details, sources and cause hypothese
 - [ ] Karn: stuck in chains in the Foundry (#37), soul stone not picked up in Heart of the Mountain (#38), won't
   talk about the carved stone (#39). Foundry construct wedged in a corner (#40).
 - [ ] Balls stuck where the player can reach them: see In progress (Abyssal Forge balls).
+- [ ] Frame-rate dependent climbing: vine walls (#32), climbing above ~140 FPS (#33), Ivory Citadel statue (#34).
+  Workaround `[FrameLimiter] MaxFps`. Static pass 2026-11-30 found no culprit (PlayerClimb update 0x140609F84: only a
+  0.5-unit per-frame snap threshold with a dt-scaled 150 u/s follow). Next: run the probe DS2Fix_climbtest on a save
+  with Death on a climbable wall (optional "fps=60,144,240,0 step=<s> delay=<s>", see src/climbtest.h): it holds
+  Forward / Back per frame cap and logs climb speed, the climb update's dt and the snaps per cap, "ClimbTest: RESULT
+  PASS" if the speed is the same at every cap, FAIL with the speeds if not. Then fix the system the numbers point at
+  (dt clamp / accumulation for that state only, no forced cap).
+- [ ] Ivory Citadel statue stops at the grate (#34), possibly frame-rate dependent: identify the statue's mover
+  (grab-push states? path mover?) and look for a per-frame threshold like the climb one. Climbing (#32, #33): see
+  In progress.
+  (dt clamp / accumulation for that state only, no forced cap). Second sweep (2026-12-01): players get Death climbing
+  by holding Caps Lock (keyboard) or RB / LB (pad) with the move input, or by limiting the game to CPU cores 0-1;
+  Caps Lock on at launch makes him hang. Run the probe once more with Caps Lock held to compare.
+- [ ] Karn: stuck in chains / frozen in the Foundry (#37, now logged), won't talk about the carved stone (#39), Foundry
+  construct wedged in a corner (#40): each needs a save in that state (see known-bugs.md). Third heartstone and the
+  Abyssal Forge balls: see In progress.
 - [ ] Belial DLC Ash Town doors stay locked (#44): checked 2026-11-30: Ash Town = DLC3_Rm07, every enemy the barriers
   wait for is spawned by SpawnMonsterEventModules, so the arena fix covers stuck ones (its DS2Fix_arenatest check also
   covers this). Open edge cases needing a repro save: wave 2's trigger enabled while Death stands in it; in DLC3_Rm05a

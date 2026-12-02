@@ -452,3 +452,33 @@ Death (a slope) the probe FAILs with "no put-back within 40 s": then use `goto=D
 `goto=DLC2_Rm02` (rolleyball, the main quest's ball) instead. A world name hash line `Rolleyball: a ball named ... in
 another world` means the DLC world check didn't recognise the world: the DLC rules are then off (report it).
 
+## Foundry third heartstone (foundrytest)
+
+Needs a save in The Foundry (first world, Z1_LD) with Karn in it, before the third heartstone is placed (any time
+after the Foundry's start). The flags make the fix see a fallen, never-picked-up third stone:
+```
+DS2Fix_devtest:      god=1
+                     flag=Z1_LD/Z1_LD_Rm12_ENC_Complete=True
+                     flag=Z1_LD/Z1_LD_Rm12_HeartstoneOnGround=True
+                     flag=Z1_LD/HasHeartStoneRm12=False
+                     flag=Z1_LD/Z1_LD_BossConstructed=False
+                     goto=Z1_LD_Rm12
+DS2Fix_foundrytest:  karn=1
+                     delay=5
+```
+The flags go first (they are read by the room's scripts when Rm12 loads: with ENC_Complete True its fight doesn't
+start). Rm12's Start is (3200, -51872, 13561); the stone hangs at (3200, -53056, 14012). The probe puts the stone on
+the floor (3200, -53000, 13620) and Karn by his wait spot (2997, -52977, 13580) and shortens the fix's wait to 5 s.
+Expected: `Foundry: third heartstone on the ground but Karn doesn't have it (Z1_LD_Rm12_HeartstoneOnGround=True,
+Z1_LD_Rm12_ENC_Complete=True, HasHeartStoneRm12=False, Z1_LD_BossConstructed=False, Karn state ..., stone at ...)`,
+5 s later `Foundry: Karn never picked up the third heartstone; asking him again (onGround on Youngin_Rm12_HeartStone:
+sent; ...)`, then `Foundry: Karn picked up the third heartstone (Karn at ... state HS_...; HasHeartStoneRm12=True)`,
+`FoundryTest: SHOT foundry_karn_pickup` (screenshot: Karn holding the stone) and `FoundryTest: RESULT PASS`. FAIL
+"the fix never asked Karn": read the `Foundry:` line's flag values (a `flag=` that didn't take shows in the devtest
+lines). F2 Dev > Testing "Foundry: third heartstone" off: no `asking him again` line. The real test is a save where
+Karn left the third stone lying (#38): just load it and wait 30 s in Rm12.
+
+Karn watch (#37), same launch or any Foundry save: leave Karn behind (`goto=` another Foundry room, e.g.
+`goto=Z1_LD_Rm06`, Karn stays where he was) and wait 2 min in gameplay. Expected once: `Foundry: Karn hasn't moved for
+120 s of play, N from Death (Karn at (...) state ...; ...; catch-up flags or "no catch-up flag set"). Logged only`.
+Nothing about Karn changes.

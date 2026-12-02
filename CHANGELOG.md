@@ -70,6 +70,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   ledge after resting there for a minute (stand on the plate to drop it again), so the chest can still be reached;
   the DLC's other balls go back to their start when they fall out of their room or won't move for a minute and a half
   while you try at them. A ball you hold or one resting on a pressure plate is never moved.
+- **The Foundry: Karn won't take the third heartstone**: when the corrupted heartstone lies in its room for 30 s
+  without Karn picking it up, he is asked again, as for the second one.
 - **Skipping with Esc / Start** no longer opens the pause menu, also for cutscenes, videos and scenes the game skips
   itself (the key let go after the scene ended reached the game).
 ### Bug fixes

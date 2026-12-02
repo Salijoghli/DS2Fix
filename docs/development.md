@@ -81,6 +81,7 @@ without optimisation (`DS2FIX_NO_OPTIMIZE`).
 | Bloodless check (flag file `DS2Fix_bloodlesstest`, optional `delay=<s>`, `wait=<s>`) | Local, in a running game session (see `src/bloodlesstest.h`) | For the session, every enemy killed by something other than Death (summoned ghouls or crows) is credited to him like a Bloodless; logs each death with victim and attacker class and `BloodlessTest: RESULT PASS` once such a credit went through the game's own call |
 | Save backup check (flag file `DS2Fix_backuptest`, optional `delay=<s>`) | Local, any game session, no gameplay needed (see `src/backuptest.h`) | Never saves the game: checks the exe's fopen import is hooked and the backup folder is writable, then runs the backup on a fake slot file in `%TEMP%` through the game's own fopen / fwrite (a write backs up, a read doesn't, unchanged is skipped, keep 2 prunes, off backs up nothing); `BackupTest: RESULT PASS/FAIL` |
 | Ball check (flag file `DS2Fix_balltest`, optional `delay=<s>`, `wait=<s>`, `stuck=1`) | Local, in a running game session in the Drenchfort, or (`stuck=1`) in an Abyssal Forge ball room (recipe in `docs/test-recipes.md`; see `src/balltest.h`) | Drops a Drenchfort push ball 3000 units under its statue and checks that the put-back brings it back within 300 units; `stuck=1`: moves an Abyssal Forge ball into its trap (the Shadow Helm bridge) or next to Death, shortens the stuck wait to 8 s and checks it goes back to its spot as "stuck" (`BallTest: RESULT PASS`) |
+| Foundry third heartstone check (flag file `DS2Fix_foundrytest`, optional `delay=<s>`, `wait=<s>`, `karn=1`) | Local, on a Foundry save with Karn, with the recipe's flags (`docs/test-recipes.md`; see `src/foundrytest.h`) | Puts the third heartstone on Rm12's floor (and Karn by his wait spot), shortens the fix's wait to 5 s and checks that Karn is asked again and picks it up (`FoundryTest: RESULT PASS`, `SHOT foundry_karn_pickup`) |
 | Level-up hold check (flag file `DS2Fix_leveltest`, optional `delay=<s>`, `wait=<s>`, `scene=1`) | Local, in a running game session on a backup save (it gains a level; see `src/leveldefertest.h`) | Holds level-ups as a scene would (or waits for a real NPC dialogue with `scene=1`), gives the XP the level needs, checks the level stays until the hold ends and then goes up by one (`LevelTest: RESULT PASS`) |
 | Climb check (flag file `DS2Fix_climbtest`, optional `delay=<s>`, `wait=<s>`, `step=<s>`, `fps=60,240,0`, `vanilla=0`) | Local, in a running game session with Death on a climbable wall (see `src/climbtest.h`, recipe in `docs/test-recipes.md`) | Holds Forward / Back on the wall at each frame cap and compares the climbing speed; logs the dt the climb code gets, its per-frame snaps, how often the stuck check refused the move and its counter; then the last cap once more with the fix off (`ClimbTest: RESULT PASS` = same speed at every cap with the fix; "the fix is what helps" when the run without it is slower) |
 | Portal flight check (flag file `DS2Fix_portaltest`, optional `count=<n>`, `wait=<s>`, `fps=<cap>`) | Local, in a running game session; the Ivory Citadel statue puzzle (Z3_LD_Rm02) for a verdict, any portal flight for numbers (see `src/portaltest.h`, recipe in `docs/test-recipes.md`) | Hooks the portal exit state (only with the flag file) and logs each flight at the current frame rate: push-out speed, the exit point, distance and speed per second, the stick and the move check's stuck counter, where it stopped and the closest it came to the grate (`PortalTest: RESULT PASS` = reached the grate, FAIL = stopped short, SKIP = no flight near it). Run at 60 and 144+ FPS and with F2 "Move: stuck check per time" off to compare |
@@ -731,7 +732,7 @@ its own. A `Where:` line goes to the log when world / region / map area changed 
 `DS2Fix_devtest` runs `level=`, `gear=` and `goto=<region>/<x>,<y>,<z>` (equipped items, quests and save flags are
 not recreated).
 
-## How the stuck puzzle rescues work (push balls)
+## How the stuck puzzle rescues work (push balls, Karn)
 
 Push balls (`src/fixes/rolleyball.cpp`, rules in `src/balllogic.h`, unit tested in `tests/test_balls.cpp`): an inline
 hook after the game's rolleyball update (`kRolleyballUpdate`, called every frame per loaded ball) finds the ball in a
@@ -749,6 +750,19 @@ bridge and the gate are from `media/worlds.bin` (rolleyball, physicsball_pressur
 z2_ld_rm03_rotatebridge, blocker / resistancefield objects; known-bugs.md #42, #43). Open question: the rolleyball
 script removes the ball's rigid body on onPhysicsDisabled and adds it back on onPhysicsEnabled; if a wedged ball is
 unmovable because its body is out of the physics world, setPosition alone won't make it roll again.
+
+Karn's heartstones (`src/fixes/foundry.cpp`, `src/foundrylogic.h`, `tests/test_foundry.cpp`): once a second in
+gameplay in the Foundry (one of the stones exists in Death's world), per stone a `foundrylogic::State` from the level's
+save flags (`kGetSaveFlag` with the world's Name and level Z1_LD), Karn's move state (Character +0x3B0 -> +0x10 ->
+Name +0x18) and, for the third stone, the stone's own position (it must lie on Rm12's floor: Rm06 resets
+HasHeartStoneRm12 when it takes the stone, so the flags alone can't tell "never picked up"). After 30 s stuck, the event
+that starts Karn's walk is fired on the stone with `WorldObject::executeEvent` (`kExecuteEvent`): the stone's script and
+every VisScript listener run, so the level's own chain walks Karn there and he picks it up; once per stone and level
+load; the pickup (or not) is logged 90 s later. Second stone: onGhostHookImpactEvent; third: onGround (each listener
+only sets states that are already set). The first stone isn't covered (its onGround also collapses the room). Karn
+standing still far from Death (`foundrylogic::KarnWatch`: within 100 units for 120 s of play, Death over 2500 away) is
+logged once per level load with his move state and the game's own catch-up flags (`Z1_LD_Karn_Is_Trapped_At_*`,
+`_Karn_CatchUp_VSM`); nothing is moved (#37).
 
 ## How the dev toolkit travels
 
