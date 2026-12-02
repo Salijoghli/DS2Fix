@@ -19,20 +19,10 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 **Fixes for game bugs and crashes**
 - No more freeze in loading screens and menus on high-refresh monitors, and less streaming stutter
 - Faster loading screens, and every load timed in the log
-- No hitches from empty controller slots (no controller, or one unplugged)
-- Smoother on CPUs with many cores (the game no longer starts a job thread per core)
-- Climbing no longer locks up at high frame rates
-- Sound on headphones behind a 5.1 / 7.1 device, cutscenes stuck on a green screen, light shafts that jump
 - Fixes the crash with very high damage numbers, and the game running out of interface memory
 - Missing sound effects in busy moments
-- Known quest bugs: The Foundry's second and third heartstone, The Bloodless kill credit, the Drenchfort
-  push ball, the Abyssal Forge's stuck balls, enemies that get stuck in arena fights, the Archon level-up soft-lock,
-  Uriel's barriers on Earth, the GnoMAD scythe
 - Known quest bugs: The Foundry's second heartstone, The Bloodless kill credit, the Drenchfort
-  push ball, enemies that get stuck in arena fights, the Archon level-up soft-lock, Uriel's barriers on Earth,
-  the GnoMAD scythe, the Phasewalker after Lilith, the Guardian scene that never ends, the invisible menu after
-  opening two at once
-- Possessed weapons keep their levels when dropped, BFA unlocks, key bindings are saved at once
+  push ball, enemies that get stuck in arena fights
 - Crash and freeze logs, with a one-click problem report
 
 **Display and graphics**
@@ -44,7 +34,6 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 **Camera and controls**
 - Camera options with a live camera editor
 - A steady jump camera, and aiming up to 80 degrees
-- Optional: no black bars when locked on or in cutscenes
 - Photo mode from the pause menu: free camera, filters, PNG screenshots
 - Free-moving radial menu with the mouse, smooth keyboard movement, gear switching with the mouse wheel
 - Mouse pointer and key binding fixes
@@ -63,20 +52,17 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 
 **Inventory and appearance**
 - Gear categories hold 42 items instead of 21
-- No "Random Item" popup for shop items that are always the same (Legacy Artifact)
-- Wear the look of another armor set or weapon while keeping the stats of the equipped one
 - Sacrificed weapons can pass their special abilities to a possessed weapon, and legendary weapons can now be
-  sacrificed too (the game didn't allow it), after the game's own "are you sure" question
+  sacrificed too (the game didn't allow it)
 
 **World map**
 - Zoom, pan, set waypoints, and see collectibles (pages, relics, stonebites and more)
-- Minimap icons stay on the minimap on ultrawide screens (21:9, 32:9)
 
 **Saves**
 - Automatic backups before the game overwrites a save, with a way to restore one
 
 **Optional extras (off by default)**
-- Cheats, an enemy randomizer and enemy level scaling
+- Cheats
 
 Full feature list and details: [docs/features.md](docs/features.md)
 
