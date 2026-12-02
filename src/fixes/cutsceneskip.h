@@ -12,6 +12,8 @@ struct Current {
     bool active = false;
     const char* name = "";  // the cinematic object's name, "" if unknown
     float time = 0, length = 0;
+    float skipFrom = 0;   // a skip asked for earlier is held until this scene time (cutscenetimed.h; 0 = none)
+    bool noSkip = false;  // not skippable (its script's timed steps run to its end)
     unsigned serial = 0;  // counts up with every new scene
 };
 Current Now();

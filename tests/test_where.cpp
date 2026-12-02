@@ -24,6 +24,29 @@ Snapshot At(const char* world, float x, float y, float z) {
 }
 }  // namespace
 
+TEST_CASE("Where: walk= moves Death in steps along a straight line") {
+    float to[3];
+    double secs = 0;
+    REQUIRE(WalkArg("5,5608,3460", to, secs));
+    CHECK(to[1] == 5608.0f);
+    CHECK(secs == kWalkSeconds);
+    REQUIRE(WalkArg("5,5608,3460/2.5", to, secs));
+    CHECK(secs == 2.5);
+    CHECK_FALSE(WalkArg("5,5608", to, secs));
+    CHECK_FALSE(WalkArg("5,5608,3460/0", to, secs));
+    CHECK_FALSE(WalkArg("5,5608,3460/99", to, secs));
+    float from[3] = {5, 6900, 3470}, p[3];
+    WalkPoint(from, to, 0.0, 2.0, p);
+    CHECK(p[1] == 6900.0f);
+    WalkPoint(from, to, 1.0, 2.0, p);
+    CHECK(p[1] == doctest::Approx(6254.0f));
+    CHECK(p[2] == doctest::Approx(3465.0f));
+    WalkPoint(from, to, 5.0, 2.0, p);
+    CHECK(p[1] == 5608.0f);
+    WalkPoint(from, to, 1.0, 0.0, p);
+    CHECK(p[1] == 5608.0f);
+}
+
 TEST_CASE("Where: nearest waypoint gives the region, in Death's world only") {
     // Z1_OS_01_Respawn_Wpt (Z1_OS_01, World) at 20066.6, -1169.8, 13034.2
     float p[3] = {20100.f, -1170.f, 13034.f};

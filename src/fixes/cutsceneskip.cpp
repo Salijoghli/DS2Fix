@@ -1074,6 +1074,8 @@ Current Now() {
     c.name = g_curName;
     c.time = g_curTime;
     c.length = g_curLength;
+    c.skipFrom = g_curSkipFrom;
+    c.noSkip = g_curNoSkip;
     c.serial = g_serial;
     return c;
 }

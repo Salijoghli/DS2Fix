@@ -11,6 +11,9 @@
 //   fasttravel=<map icon>        a fast travel point of the world map, exactly as the map passes it
 //   travel=<World>/<region>/<spawn>/<loadregion>   raw warpToMap arguments
 //   pos=<x>,<y>,<z>              put Death there now (setPosition, as script Actor.setPosition)
+//   walk=<x>,<y>,<z>[/<seconds>] move Death there in a straight line, a small step every frame (default 1.5 s), so a
+//                                trigger region on the way sees him come in (a pos= jump into Z4_LD_08's boss intro
+//                                trigger didn't start it)
 //   mapcursor                    travel to the waypoint nearest the world map's centre (cursor) in Death's world
 //   savepos=<name> / loadpos=<name> / placepos=<name>   named positions (DS2Fix_devpositions.txt): loadpos travels to
 //                                the nearest region first, placepos only moves Death

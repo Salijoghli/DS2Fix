@@ -18,6 +18,7 @@
 #include "fixes/gamestate.h"
 #include "input.h"
 #include "log.h"
+#include "menu/menu.h"
 #include "timing.h"
 
 namespace cutscenetest {
@@ -46,6 +47,7 @@ bool g_down = false;
 int g_downKey = 0;
 double g_hold = kPress;  // how long the key in g_downKey is held
 std::string g_name;
+float g_skipFrom = 0;  // the scene holds a skip asked for earlier until this scene time (cutscenetimed.h)
 bool g_loggedWait = false;
 
 // What happened to the scene under test (filled by the listener).
@@ -122,6 +124,13 @@ void OnEvent(const cs::Event& e) {
     }
 }
 
+// The F2 menu blocks the game's input and DS2Fix's skip keys: closed before the probe presses anything.
+void CloseMenu() {
+    if (!menu::IsOpen()) return;
+    menu::Close();
+    logger::Write("CutsceneTest: F2 menu was open; closed it before pressing");
+}
+
 void StartScene(const cs::Current& c) {
     g_serial = c.serial;
     g_name = c.name[0] ? c.name : "(unnamed)";
@@ -134,8 +143,11 @@ void StartScene(const cs::Current& c) {
     g_fired = g_muted = 0;
     g_reason.clear();
     g_module.clear();
-    logger::Info("CutsceneTest: scene {} {} ({:.1f} s) seen at {:.1f} s, testing the {}", g_index + 1, g_name, c.length,
-                 c.time, ModeName(ModeOf(g_index)));
+    g_skipFrom = c.skipFrom;
+    logger::Info("CutsceneTest: scene {} {} ({:.1f} s) seen at {:.1f} s, testing the {}; skip point {:.1f} s{}",
+                 g_index + 1, g_name, c.length, c.time, ModeName(ModeOf(g_index)), c.skipFrom,
+                 c.noSkip ? " (not skippable)" : c.skipFrom > 0 ? " (an earlier skip is held until then)" : "");
+    CloseMenu();
 }
 
 void Verdict() {
@@ -223,6 +235,7 @@ void OnTick() {
                 return;
             }
             Mode m = ModeOf(g_index);
+            CloseMenu();
             if (m == Mode::Key && g_presses == 0 && c.time >= kKeyAt) {
                 int key = config::GetKey(L"CutsceneSkip", L"Key", VK_SPACE);
                 logger::Info("CutsceneTest: pressing the skip key {:#x} at {:.1f} s", key, c.time);
@@ -250,9 +263,13 @@ void OnTick() {
                 logger::Info("CutsceneTest: requesting the skip at {:.1f} s", c.time);
                 cs::RequestSkip();
             }
-            if (g_presses > 0 && !g_down && now - g_t > 3.0 &&
+            // A press before the scene's skip point waits for it (the scene's script runs timed steps until then):
+            // not skipped = 3 s after the last press and 1 s past that point.
+            if (g_presses > 0 && !g_down && now - g_t > 3.0 && c.time >= g_skipFrom + 1.0f &&
                 ((m != Mode::Prompt && m != Mode::EscPrompt) || g_presses >= 2)) {
-                logger::Info("CutsceneTest: scene {} not skipped 3 s after the last press", g_name);
+                logger::Info("CutsceneTest: scene {} not skipped 3 s after the last press (skip point {:.1f} s, now "
+                             "{:.1f} s)",
+                             g_name, g_skipFrom, c.time);
                 Verdict();
             }
             return;

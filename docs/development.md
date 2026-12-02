@@ -303,20 +303,24 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    object +0x1E0). A hold with control off is left alone (a scripted sequence walking Death into the next scene).
    Logged `CutsceneSkip: control given back after the skip of <scene>: ...`; F2 Dev > Testing "Control back after a
    skip" switches it until confirmed. The cutscene probe checks after each skip that nothing holds Death once the
-   scene's natural end has passed. To reach the boss intro again, a `DS2Fix_devtest` next to `Darksiders2.exe` (it
-   clears the "fight started" flag the intro's trigger checks, travels in front of the trigger and walks Death in):
+   scene's natural end has passed (it waits for the scene's skip point + 1 s before calling a press unanswered, and
+   closes the F2 menu before pressing). To reach the boss intro again, a `DS2Fix_devtest` next to `Darksiders2.exe`.
+   The intro starts when Death enters `Z4_LD_08_StartFight_Trig` (a box around (-5, 5251, 3517)) while
+   `Z4_LD/Z4_LD_08_BossFightStarted` isn't True; the level load sets that flag True again, so it is cleared after
+   arriving. A `pos=` jump into the box didn't start it (run34), so Death is walked in with `walk=` (small steps every
+   frame from (5, 6900), on the path he walks into the arena, to `Z4_Boss_DeathStart_Present`):
    ```
    delay=3
    level=30
    gear=all
-   flag=Z4_LD/Z4_LD_08_BossFightStarted=False
    goto=Z4_LD_08/5,6900,3470
-   wait=2
-   pos=5,5608,3460
+   flag=Z4_LD/Z4_LD_08_BossFightStarted=False
+   pos=5,6900,3470
+   walk=5,5608,3460/3
    ```
-   Skip at once (Space / Esc): the skip waits until 5.3 s, then Death must stand free at `Z4_Boss_DeathStart_Present`
-   (no `control given back` line needed); F2 Dev > Testing has no switch for the table, so to see the safety net
-   instead, set `Intro_Cine` back to 3.0 in a local build.
+   Skip at once (Space / Esc): the skip waits until 5.3 s ("skip (key) held until 5.3 s"), then Death must stand free
+   at `Z4_Boss_DeathStart_Present` (no `control given back` line needed; by hand in run34). F2 Dev > Testing has no
+   switch for the table, so to see the safety net instead, set `Intro_Cine` back to 3.0 in a local build.
 
 ## How the enemy randomizer works
 

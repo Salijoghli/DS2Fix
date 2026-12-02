@@ -115,7 +115,7 @@ bool g_probeReported = false;
 double g_played = 0, g_lastHud = 0;
 
 // The command being run when it takes more than one step.
-enum class Phase { Idle, Wait, TravelStart, TravelArrive };
+enum class Phase { Idle, Wait, TravelStart, TravelArrive, Walk };
 struct Run {
     Phase phase = Phase::Idle;
     std::string what;
@@ -128,6 +128,8 @@ struct Run {
     int region = -1;        // goto's region (kRegions index), -1 for fasttravel / travel
     bool fallback = false;  // this is the fast travel fallback after warpToMap refused the region
     std::string after;  // queued at the front once this finishes (scene after its region's travel)
+    double walkSecs = 0;  // walk: its length; from / target = its ends
+    int walkSteps = 0;
 };
 Run g_run;
 
@@ -528,6 +530,23 @@ void Execute(void* movie, const std::string& raw) {
         bool ok = SetPlayerPos(p, r);
         return ok ? Note("moved Death " + r) : Fail("move Death to " + Vec(p) + ": " + r);
     }
+    if (cmd == "walk") {
+        float to[3];
+        double secs = 0;
+        if (!wherelogic::WalkArg(arg, to, secs)) return Fail("walk " + arg + ": needs x,y,z[/seconds 0.05..30]");
+        void* pl = Player();
+        float from[4] = {};
+        if (!pl || !GetPos(pl, from)) return Fail("walk " + arg + ": no player");
+        Guard("position");
+        g_run.phase = Phase::Walk;
+        g_run.what = "walk to " + Vec(to);
+        g_run.start = timing::Seconds();
+        g_run.walkSecs = secs;
+        g_run.walkSteps = 0;
+        std::copy(from, from + 3, g_run.from);
+        std::copy(to, to + 3, g_run.target);
+        return;
+    }
     if (cmd == "mapcursor") {
         float c[3] = {};
         if (!worldmap::ViewCenter(c[0], c[1])) return Fail("mapcursor: no world map seen yet");
@@ -785,6 +804,23 @@ void Step(void* movie, double dt) {
                 }
             }
             return FinishRun("travelled to " + g_run.what + " (" + world + "), Death at " + Vec(p), false);
+        }
+        case Phase::Walk: {
+            // A small step every HUD update (setPosition), so a trigger region on the way sees Death come in.
+            if (!gameplay) return;
+            double elapsed = now - g_run.start;
+            float p[3];
+            wherelogic::WalkPoint(g_run.from, g_run.target, elapsed, g_run.walkSecs, p);
+            void* pl = Player();
+            alignas(16) float in[4] = {p[0], p[1], p[2], 0.f};
+            if (!pl || !SetPosRaw(pl, in)) return FinishRun(g_run.what + ": setPosition failed", true);
+            ++g_run.walkSteps;
+            if (elapsed < g_run.walkSecs) return;
+            float at[4] = {};
+            GetPos(pl, at);
+            return FinishRun("walked Death from " + Vec(g_run.from) + " to " + Vec(at) + " in " +
+                                 std::to_string(g_run.walkSteps) + " steps",
+                             false);
         }
         case Phase::Idle:
             break;

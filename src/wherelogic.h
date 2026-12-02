@@ -6,8 +6,10 @@
 // The level region: the region of the waypoint nearest Death in his world (3D; the region's own spawn / cell centre
 // if the world has no waypoints), the same pick as the toolkit's loadpos. The game itself only keeps the map area
 // (DSMapManager +0x50, e.g. Z1_OS), which is recorded next to it.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -293,6 +295,25 @@ inline bool TravelTarget(int region, int waypoint, float out[3]) {
 inline int FallbackFastTravel(int region, const float target[3]) {
     if (region < 0) return -1;
     return Locate(devplaces::kWorlds[devplaces::kRegions[region].world].script, target).fastTravel;
+}
+
+// walk=<x>,<y>,<z>[/<seconds>]: Death is moved there in a straight line, a small step every frame, so trigger regions
+// on the way see him come in as when he walks (a single pos= jump into a region doesn't start its script). Where he is
+// `elapsed` seconds into a walk of `seconds` from `from` to `to` (at `to` from the end on).
+constexpr double kWalkSeconds = 1.5;
+inline bool WalkArg(const std::string& arg, float to[3], double& seconds) {
+    size_t slash = arg.find('/');
+    seconds = kWalkSeconds;
+    if (slash != std::string::npos) {
+        seconds = std::atof(arg.c_str() + slash + 1);
+        if (!(seconds > 0.05 && seconds <= 30)) return false;
+    }
+    std::string v = arg.substr(0, slash);
+    return std::sscanf(v.c_str(), "%f,%f,%f", &to[0], &to[1], &to[2]) == 3;
+}
+inline void WalkPoint(const float from[3], const float to[3], double elapsed, double seconds, float out[3]) {
+    double t = seconds > 0 ? std::clamp(elapsed / seconds, 0.0, 1.0) : 1.0;
+    for (int i = 0; i < 3; ++i) out[i] = static_cast<float>(from[i] + (to[i] - from[i]) * t);
 }
 
 }  // namespace wherelogic
