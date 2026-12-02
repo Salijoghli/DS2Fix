@@ -128,7 +128,7 @@ TEST_CASE("Boss name: the reticle name's style") {
     CHECK(kReticleNameColor == 0xFF0000);                    // its colour
     CHECK(kNameSize > 10);
     CHECK(kLabelHeight >= kNameSize);
-    CHECK(kNameSize == doctest::Approx(21 * 1.28).epsilon(0.02));  // a bit larger than the reticle's look
+    CHECK(kNameSize == doctest::Approx(34).epsilon(0.02));  // larger than the reticle look (user asked twice)
 }
 
 TEST_CASE("Lock-on target only while the reticle is on screen") {

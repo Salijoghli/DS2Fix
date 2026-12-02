@@ -28,11 +28,11 @@ inline NameMode ParseName(const wchar_t* s) { return SameText(s, L"Top") ? NameM
 // The lock-on reticle's name text (reticule_focus.swf txtName, DefineEditText 15): font $MenuFontMedium, 30 px,
 // #FF0000, centred, no filters, the name as the game has it. In the reticle movie mcCharInfo is scaled 2x and the
 // movie is drawn small: "The Swarm" covers about 92 HUD stage units on screen (run28 screenshot, 2560x1440), which is
-// $MenuFontMedium at about 21 in the HUD movie (1280 x 720 stage); the boss name is a bit larger (user: 21 * 1.28).
+// $MenuFontMedium at about 21 in the HUD movie (1280 x 720 stage); the boss name is larger (user: 21 * 1.28, then bigger again: 34).
 // The label is also scaled with the HUD part it lines up with (Compact smaller, Large bigger; see PlaceLabel).
 inline constexpr const char* kReticleFont = "$MenuFontMedium";
 inline constexpr double kReticleNameColor = 0xFF0000;
-inline constexpr double kNameSize = 27;
+inline constexpr double kNameSize = 34;
 
 // Locked on: a lock-on reticle is on screen (visible, not faded out); it can keep a target while hidden.
 inline bool ReticleOn(bool visible, float opacity) { return visible && opacity > 0.01f; }
@@ -47,7 +47,7 @@ inline bool ShowLabel(NameMode n, bool inGameplay, bool hudHidden, bool haveBoss
 // Where the label goes. The HUD movie (hudcanvas) has a 1280 x 720 stage drawn ShowAll over the whole screen (W x H
 // pixels): scale min(W / 1280, H / 720), centred, so on 16:10 / 21:9 the stage has room above / beside it.
 inline constexpr double kStageW = 1280, kStageH = 720;
-inline constexpr double kLabelTop = 10, kLabelHeight = 36, kLabelGap = 4;  // field height at scale 1 (stage units)
+inline constexpr double kLabelTop = 10, kLabelHeight = 44, kLabelGap = 4;  // field height at scale 1 (stage units)
 
 struct PxRect {  // on screen, pixels (hud::Measured)
     bool valid = false;

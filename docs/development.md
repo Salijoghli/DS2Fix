@@ -616,7 +616,7 @@ parts' rects on screen, converted to stage units through the movie's ShowAll map
 in the top corners, the gear icon's in the bottom corners, scaled with that part's `[HUDLayout]` Scale; if that place
 overlaps the health part, potions, gear icon, minimap (or the ammo pips / Splitter prompt / overheat meter while
 shown) or the boss bar, it moves down right under it (`PlaceLabel`). Its TextFormat is the reticle's `txtName`
-(DefineEditText in `reticule_focus.swf`): `$MenuFontMedium`, #FF0000, centred, no filters, plain case, size 27 (the
+(DefineEditText in `reticule_focus.swf`): `$MenuFontMedium`, #FF0000, centred, no filters, plain case, size 34 (the
 reticle's name as it looks on screen, 21, plus about 30 %). The reticle's own clip can't be attached:
 it is a symbol of another movie. A glyph check ("MMMMMMMM" must lay out wider than "iiiiiiii"; a font the movie lacks
 draws boxes) keeps a label of boxes off screen. Regular enemies are not touched. Decisions in `src/enemyinfologic.h`
