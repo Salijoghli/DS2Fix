@@ -15,6 +15,7 @@
 
 #include "config.h"
 #include "devplaces_list.h"
+#include "fixes/arena.h"
 #include "fixes/camera.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/devtools.h"
@@ -307,6 +308,10 @@ void Testing() {
     if (ImGui::Checkbox("Right side: medallion unflipped", &medallion)) fixes::hud::SetKeepMedallion(medallion);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the medallion glyph reads as in the game (its frame stays mirrored); off: all mirrored");
+    bool keepPoints = fixes::arena::RememberSpawnPoints();
+    if (ImGui::Checkbox("Arena: keep the spawn points", &keepPoints)) fixes::arena::SetRememberSpawnPoints(keepPoints);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a stuck last enemy is still brought back after the fight's last wave; off: only while spawning");
     bool bloomLimit = fixes::postfx::BloomLimit();
     if (ImGui::Checkbox("Bloom above 1: soft limit", &bloomLimit)) fixes::postfx::SetBloomLimit(bloomLimit);
     ImGui::SameLine();

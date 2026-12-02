@@ -14,7 +14,10 @@
 //   fight (killed, fell out of the world) during the hold. The fix's normal waits are restored afterwards.
 // Needs: a save next to an arena fight; walk in (or let the session's input do it) so the fight starts, then keep
 // Death inside it, ideally standing still with the cheats' god mode on so the fight doesn't end first. Flag file
-// content "wait=<seconds>" sets how long to wait for a fight (30-3600). Zero cost without the flag file.
+// content "wait=<seconds>" sets how long to wait for a fight (30-3600); "done=1" starts only once the fight has spawned
+// its last enemy (the game then empties its spawn point list; the fix keeps the points it saw: the case of a stuck
+// last enemy). Each change of the counts is logged ("fight's spawn points: N in the game's list, M kept by DS2Fix").
+// Zero cost without the flag file.
 #include <string>
 
 namespace arenatest {

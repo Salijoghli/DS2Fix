@@ -169,3 +169,40 @@ TEST_CASE("Arena: all spawn points close to the player: the farthest one") {
     CHECK(PickDestination(pts, 3, {0, 0, 0}, a) == 1);
     CHECK(PickDestination(pts, 0, {0, 0, 0}, a) == -1);
 }
+
+TEST_CASE("Arena: spawn points seen are kept after the game empties its list") {
+    PointSet seen;
+    const Vec3 wave1[] = {{-1000, -1000, 100}, {1000, -1000, 100}};
+    const Vec3 wave2[] = {{1000, 1000, 100}, {-1000, 1000, 300}, {1000, -1010, 100}};  // last one = a known point
+    CHECK(seen.AddAll(wave1, 2) == 2);
+    CHECK(seen.AddAll(wave2, 3) == 2);  // within kSame of one already kept: the same point
+    CHECK(seen.n == 4);
+    // The game's list is empty after the last spawn: the live area is gone, the kept one is the full arena.
+    Arena live = MakeArena(nullptr, 0);
+    CHECK_FALSE(live.valid);
+    CHECK_FALSE(live.HasPlayer({0, 0, 100}));
+    Arena kept = MakeArena(seen.p, seen.n);
+    Arena full = Square();
+    CHECK(kept.valid);
+    CHECK(kept.radius == doctest::Approx(full.radius));
+    CHECK(kept.center.z == doctest::Approx(100.f));
+    CHECK(kept.HasPlayer({0, 0, 100}));
+    // And a stuck enemy outside it is still detected (the fix can act once spawning is done).
+    Watch w;
+    Sample s{{0, 4000, 100}, {0, 0, 100}, true};
+    CHECK(Run(w, kept, s, 25) == Reason::Outside);
+}
+
+TEST_CASE("Arena: kept spawn points ignore bad values and stop at the cap") {
+    PointSet seen;
+    CHECK_FALSE(seen.Add({NAN, 0, 0}));
+    CHECK_FALSE(seen.Add({0, INFINITY, 0}));
+    for (int i = 0; i < PointSet::kCap + 10; ++i) seen.Add({i * 100.f, 0, 0});
+    CHECK(seen.n == PointSet::kCap);
+    CHECK_FALSE(seen.Add({-5000, 0, 0}));
+    // The same place again is not new, whatever the order.
+    PointSet again;
+    CHECK(again.Add({10, 10, 10}));
+    CHECK_FALSE(again.Add({10 + PointSet::kSame * 0.5f, 10, 10}));
+    CHECK(again.Add({10 + PointSet::kSame * 2.f, 10, 10}));
+}

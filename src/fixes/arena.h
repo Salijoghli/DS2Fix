@@ -17,7 +17,15 @@ void SetSpawnStepListener(void (*fn)(void* module, bool before));
 // False if obj isn't a Monster or the call failed. Also used by the cutscene skip (a walk completed at once).
 bool WarpMonster(void* obj, const arenalogic::Vec3& pos);
 
+// F2 Dev > Testing "Arena: keep the spawn points" (on by default, session only): a fight's area comes from every
+// spawn point seen while it ran, also after the game emptied its list at the end of spawning; off = the live list
+// only (no area once spawning is done, as before). Any thread.
+bool RememberSpawnPoints();
+void SetRememberSpawnPoints(bool on);
+
 // For the test probe (src/arenatest.cpp), game thread only.
+// The fight `monster` is on: the game's live spawn point count and the count DS2Fix keeps. False if on no fight.
+bool TestSpawnPoints(void* monster, int* live, int* seen);
 // An enemy a fight is waiting for, in a fight whose area Death is in (the one closest to Death). False if none.
 bool TestPick(void** monster, arenalogic::Arena* area);
 bool TestPosition(void* monster, arenalogic::Vec3* out);

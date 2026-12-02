@@ -26,14 +26,25 @@
 //
 // Fights built without a SpawnMonsterEventModule (enemies placed in the level and counted by their own onDead) are
 // not covered.
+//
+// Spawn points seen (fix, 2026-12-02): the module empties its spawn point list right after its last spawn ("Done
+// Spawning": the spawn step at 0x1406B47D1 clears +0xB8 after firing output 2; the user's log showed "7 spawn points"
+// becoming "0 spawn points, area around (0, 0, 0)" as the last wave came). The area was worked out from that live list
+// every second, so once spawning was over every fight had no area, Death was never "inside" and a stuck last enemy was
+// never brought back: the gates (and the room's exits) stayed shut. Now the spawn step's hook reads the list before
+// each step, and every spawn point seen stays in the fight's PointSet (arenalogic.h) for its area and the bring-back
+// places. Logged once per fight ("... spawning done ..."). F2 Dev > Testing "Arena: keep the spawn points" (off = the
+// live list only, as before).
 #include "fixes/arena.h"
 
 #include <windows.h>
 #include <intrin.h>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <format>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -88,7 +99,10 @@ struct Fight {
     int alive = 0;
     Arena area;
     bool playerInside = false;
+    arenalogic::PointSet seen;  // every spawn point seen while the fight ran (the game empties its list when done)
+    bool loggedDone = false;    // "spawning done" logged
 };
+std::atomic<bool> g_remember{true};  // F2 Dev > Testing "Arena: keep the spawn points"
 struct Enemy {
     arenalogic::Watch watch;
     bool seen = false;
@@ -228,19 +242,26 @@ void* Player() {
 // ---- hook (game thread)
 
 void (*g_stepListener)(void*, bool) = nullptr;
+void NoteSpawnPoints(void* module);  // below
 
+// Tracks the module (from its first step on) and keeps its spawn points: read before the step, which may be the last
+// one (the game empties the list after it), and after it.
 void __fastcall SpawnStepDetour(void* module, void* a, void* b, void* c) {
+    if (module) {
+        bool known = false;
+        for (const Fight& f : g_fights) known |= f.module == module;
+        if (!known && g_fights.size() < 32) {
+            AddRef(module);  // `this` of a running method: alive
+            Fight f;
+            f.module = module;
+            g_fights.push_back(f);
+        }
+        NoteSpawnPoints(module);
+    }
     if (g_stepListener) g_stepListener(module, true);
     g_spawnHook.call<void>(module, a, b, c);
     if (g_stepListener) g_stepListener(module, false);
-    if (!module) return;
-    for (const Fight& f : g_fights)
-        if (f.module == module) return;
-    if (g_fights.size() >= 32) return;
-    AddRef(module);  // `this` of a running method: alive
-    Fight f;
-    f.module = module;
-    g_fights.push_back(f);
+    if (module) NoteSpawnPoints(module);
 }
 
 // ---- game thread
@@ -285,6 +306,28 @@ Points SpawnPoints(void* module) {
     int n = ReadList(module, kSpawnPoints, sp, kMaxList);
     for (int i = 0; i < n; ++i)
         if (sp[i] && Pos(sp[i], &pts.p[pts.n])) ++pts.n;
+    return pts;
+}
+
+Fight* FindFight(void* module) {
+    for (Fight& f : g_fights)
+        if (f.module == module) return &f;
+    return nullptr;
+}
+
+// The module's live spawn points go into the fight's remembered set (game thread: spawn step and poll).
+void NoteSpawnPoints(void* module) {
+    Fight* f = FindFight(module);
+    if (!f) return;
+    Points live = SpawnPoints(module);
+    f->seen.AddAll(live.p, live.n);
+}
+
+// The points the fight's area and the bring-back places come from: every one seen (or, switched off, the live list).
+Points FightPoints(const Fight& f, const Points& live) {
+    if (!g_remember.load(std::memory_order_relaxed)) return live;
+    Points pts;
+    for (int i = 0; i < f.seen.n && pts.n < kMaxList; ++i) pts.p[pts.n++] = f.seen.p[i];
     return pts;
 }
 
@@ -355,15 +398,26 @@ void OnTick() {
             DropFight(i, n < 0 ? "alive list unreadable, no longer watched" : "no enemies left alive (fight over)");
             continue;
         }
-        Points pts = SpawnPoints(f.module);
+        Points live = SpawnPoints(f.module);
+        f.seen.AddAll(live.p, live.n);
+        Points pts = FightPoints(f, live);
         f.area = arenalogic::MakeArena(pts.p, pts.n);
         f.playerInside = f.area.HasPlayer(player);
         if (!f.logged || n > f.alive) {
-            logger::Info("Arena: encounter {:#x}: {} enemies alive, {} spawn points, area around {} radius {:.0f}, "
-                         "Death {} ({:.0f} from its centre)",
-                         reinterpret_cast<uintptr_t>(f.module), n, pts.n, Text(f.area.center), f.area.radius,
+            logger::Info("Arena: encounter {:#x}: {} enemies alive, {} spawn points ({} seen), area around {} radius "
+                         "{:.0f}, Death {} ({:.0f} from its centre)",
+                         reinterpret_cast<uintptr_t>(f.module), n, live.n, f.seen.n, Text(f.area.center), f.area.radius,
                          f.playerInside ? "inside" : "outside", arenalogic::DistXY(player, f.area.center));
             f.logged = true;
+        }
+        if (live.n == 0 && f.seen.n > 0 && !f.loggedDone) {
+            f.loggedDone = true;
+            logger::Info("Arena: encounter {:#x}: spawning done (the game emptied its spawn point list); {}",
+                         reinterpret_cast<uintptr_t>(f.module),
+                         g_remember.load(std::memory_order_relaxed)
+                             ? std::format("the area stays the {} spawn points seen (radius {:.0f})", f.seen.n,
+                                           f.area.radius)
+                             : std::string("no area any more (F2 Dev > Testing \"Arena: keep the spawn points\" is off)"));
         }
         f.alive = n;
         for (int k = 0; k < n; ++k) {
@@ -406,7 +460,7 @@ bool TestPick(void** monster, Arena* area) {
     if (!Pos(Player(), &player)) return false;
     float bestD = 1e30f;
     for (const Fight& f : g_fights) {
-        Points pts = SpawnPoints(f.module);
+        Points pts = FightPoints(f, SpawnPoints(f.module));
         Arena a = arenalogic::MakeArena(pts.p, pts.n);
         if (!a.HasPlayer(player)) continue;
         void* alive[kMaxList];
@@ -422,6 +476,28 @@ bool TestPick(void** monster, Arena* area) {
 }
 
 void SetSpawnStepListener(void (*fn)(void* module, bool before)) { g_stepListener = fn; }
+
+bool RememberSpawnPoints() { return g_remember.load(); }
+void SetRememberSpawnPoints(bool on) {
+    if (g_remember.exchange(on) != on)
+        logger::Info("Arena: fight areas {} (F2 Dev > Testing)",
+                     on ? "from every spawn point seen (also after spawning is done)"
+                        : "from the game's live spawn point list only (none once spawning is done), as before");
+}
+
+bool TestSpawnPoints(void* monster, int* live, int* seen) {
+    for (const Fight& f : g_fights) {
+        void* alive[kMaxList];
+        int n = ReadList(f.module, kAlive, alive, kMaxList);
+        for (int k = 0; k < n; ++k)
+            if (alive[k] == monster) {
+                *live = SpawnPoints(f.module).n;
+                *seen = f.seen.n;
+                return true;
+            }
+    }
+    return false;
+}
 float TestHealth(void* monster) { return monster ? Health(monster) : -1.f; }
 bool TestIsMonster(void* obj) { return obj && g_monsterClass && IsMonster(obj); }
 

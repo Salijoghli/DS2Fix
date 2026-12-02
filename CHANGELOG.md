@@ -22,6 +22,10 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Possessed weapon sacrifice**: sacrificing a legendary now asks first, in the game's own sacrifice question (the
   one it shows for possessed weapons): the item is destroyed, and what happens to its special ability (10% chance to
   carry over, or why it can't).
+### Fixes
+- **Stuck enemies in arena fights**: the fix now also works after a fight's last wave has come out. Until now it
+  lost track of the fight's area as soon as the game had spawned every enemy, so a stuck last enemy (the usual case)
+  kept the gates and the room's exits shut.
 ### Changes
 - **Possessed weapon sacrifice**: `DS2Fix.log` records when a carried-over special ability fires in combat (the
   first 5 times in detail, then a count per minute) and warns when one should have fired and never did.
