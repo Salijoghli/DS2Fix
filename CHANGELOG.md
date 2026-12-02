@@ -29,8 +29,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   (`[HUD] AlwaysShowHealth`, `AlwaysShowPotions`, `AlwaysShowGilt`, all off).
 - **HUD corner**: Interface → HUD layout → **HUD corner**: Top left (the game's), Top right, Bottom left or Bottom
   right, with every preset. `[HUDLayout] HealthSide`
-- **Boss name and level** (off by default): Interface → HUD → **Boss name** Top shows the boss's name at the top while
-  its health bar is up; **Boss level** chooses when its level shows. `[HUD] BossName`, `BossLevel`
+- **Boss name** (off by default): Interface → HUD → **Boss name** Top shows the boss's name at the top centre while
+  its health bar is up, in the lock-on reticle's name style (the game shows a boss's name nowhere). `[HUD] BossName`
 - **Pickup guns** (Salvation on Earth and the other two-handed guns): no recoil, a steady aim circle, and hold the
   interact key 0.3 s to drop the gun (a tap opens a chest or picks up an item next to it).
 - **Aim circle size** for every aimed gear: Redemption, Deathgrip, Voidwalker and the pickup guns (`[Gun]

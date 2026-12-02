@@ -242,40 +242,14 @@ void Testing() {
     if (ImGui::Checkbox("Right side: medallion unflipped", &medallion)) fixes::hud::SetKeepMedallion(medallion);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the medallion glyph reads as in the game (its frame stays mirrored); off: all mirrored");
-    // [HUD] BossName / BossLevel, switched for this session only (in-memory overrides; DS2Fix.ini is not written).
-    {
-        static const wchar_t* kName[] = {L"Game", L"Top"};
-        static const wchar_t* kLevel[] = {L"Game", L"Looking", L"Never"};
-        auto narrow = [](const wchar_t* w) {  // ASCII choice names
-            std::string n;
-            for (; *w; ++w) n += static_cast<char>(*w);
-            return n;
-        };
-        auto pick = [&narrow](const char* label, const wchar_t* key, const wchar_t* const* values, int count) {
-            std::wstring cur = config::GetString(L"HUD", key);
-            int sel = 0;
-            for (int i = 0; i < count; ++i)
-                if (_wcsicmp(cur.c_str(), values[i]) == 0) sel = i;
-            ImGui::SetNextItemWidth(110);
-            if (ImGui::BeginCombo(label, narrow(values[sel]).c_str())) {
-                for (int i = 0; i < count; ++i)
-                    if (ImGui::Selectable(narrow(values[i]).c_str(), i == sel)) {
-                        config::SetOverride(L"HUD", key, values[i]);
-                        fixes::enemyinfo::Reload();
-                    }
-                ImGui::EndCombo();
-            }
-        };
-        pick("Boss name##devname", L"BossName", kName, 2);
-        ImGui::SameLine();
-        pick("Boss level##devlevel", L"BossLevel", kLevel, 3);
-        ImGui::SameLine();
-        ImGui::TextDisabled("Top: the boss's name at the top while its bar is up; Looking: level when it's near the middle");
-        float deg = fixes::enemyinfo::LookDegrees();
-        ImGui::SetNextItemWidth(220);
-        if (ImGui::SliderFloat("Looking: degrees off centre", &deg, 2.f, 45.f, "%.0f"))
-            fixes::enemyinfo::SetLookDegrees(deg);
+    // [HUD] BossName, switched for this session only (an in-memory override; DS2Fix.ini is not written).
+    bool bossTop = _wcsicmp(config::GetString(L"HUD", L"BossName").c_str(), L"Top") == 0;
+    if (ImGui::Checkbox("Boss name at the top", &bossTop)) {
+        config::SetOverride(L"HUD", L"BossName", bossTop ? L"Top" : L"Game");
+        fixes::enemyinfo::Reload();
     }
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the boss's name at the top centre while its health bar is up (reticle name style)");
 }
 }  // namespace
 
