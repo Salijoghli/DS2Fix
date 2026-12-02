@@ -122,6 +122,12 @@ than guess a key from one test run:
 | LCtrl | bound (check controls.dcon before using it) |
 
 More (run27-29, 2026-12-02):
+- run34: a `DS2Fix_pausetest` set to `modsettings` at launch preselects Mod Settings on the title menu, so the
+  `ingame` Space taps open it and flip rows: run `tools\modmenutest.ps1 -Attach -Title` first, or Esc + Continue.
+- `gear=all` in a devtest file can open an item popup (Interdiction) that halts the queue until Space is pressed.
+- Moving through Mod Settings: use Up/Down; Left/Right on a slider row changes its value.
+- Close the F2 menu before a probe presses keys in the game.
+- Cutscene skips can be held by the scene's script (log: "skip (key) held until N s"): wait past N before checking.
 - Game menus: arrow keys move through the inventory (mouse hover doesn't update the item panel); Space opens the Equip popup.
 - jumptest: pass `weaponkey=0x2` (right mouse, the secondary weapon) and equip a heavy secondary for the slam round.
 - Shot names repeat across launches: prefix screenshots with the launch letter (A_, B_, ...).
