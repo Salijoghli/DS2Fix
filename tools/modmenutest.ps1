@@ -334,8 +334,13 @@ try {
         & powershell -NoProfile -ExecutionPolicy Bypass -File $play -RequireFresh -Steps 'launch;waitlog:Menu: ready' | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "launching the game did not work (play.ps1 exit $LASTEXITCODE)" }
     }
+    # The test mode line comes a few seconds after "Menu: ready" (run35: ~2.5 s): wait for it, don't race it.
+    $deadline = (Get-Date).AddSeconds(20)
+    while (-not ((Read-Log) -match 'Native menu TEST MODE') -and (Get-Date) -lt $deadline -and (Get-Game)) {
+        Start-Sleep -Milliseconds 250
+    }
     if (-not ((Read-Log) -match 'Native menu TEST MODE')) {
-        throw 'pause menu test mode is off (start the game with the DS2Fix_pausetest flag file present)'
+        throw 'pause menu test mode is off: no "Native menu TEST MODE" line within 20 s (start the game with the DS2Fix_pausetest flag file present)'
     }
     if ($Attach) {
         if ($Title) { Invoke-TitleSection } elseif ($Vanilla) { Invoke-VanillaSection } else { Invoke-PauseSection }
