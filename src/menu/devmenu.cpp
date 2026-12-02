@@ -16,6 +16,7 @@
 #include "config.h"
 #include "devplaces_list.h"
 #include "fixes/arena.h"
+#include "fixes/minimap.h"
 #include "fixes/camera.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/devtools.h"
@@ -244,6 +245,10 @@ void Player() {
 // Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
 // goes once the change is confirmed.
 void Testing() {
+    bool minimapFix = fixes::minimap::MarkerFix();
+    if (ImGui::Checkbox("Minimap: markers on wide screens", &minimapFix)) fixes::minimap::SetMarkerFix(minimapFix);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: wider than 16:9, quest markers / Dust / waypoint stay on the minimap; off: the game's places");
     bool carry = fixes::sacrifice::AlwaysCarry();
     if (ImGui::Checkbox("Sacrifice: always carry over", &carry)) fixes::sacrifice::SetAlwaysCarry(carry);
     ImGui::SameLine();

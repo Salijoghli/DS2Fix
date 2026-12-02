@@ -90,6 +90,7 @@ without optimisation (`DS2FIX_NO_OPTIMIZE`).
 | Title timing check (flag file `DS2Fix_titletest`, optional `skip=1`, `settle=<s>`, `wait=<s>`, `list=<s>`, `menu=<s>`) | Local, a game launch with a test save in the save list's first slot; the game window in front (see `src/titletest.h`) | Plays launch -> press-any-key (`wait` s after it showed, default 6, then Space) -> save list (Space on the first slot) -> autosave notification (Space) -> main menu (Space: Continue) -> gameplay and logs `TitleTest: RESULT PASS/FAIL` with each step's time (launch to press-any-key, key to save list, load asked to main menu = the title load, key to gameplay without the probe's own waits) and the title loads' `LoadTimes`; `skip=1` times Start in your last save (no keys pressed, launch to gameplay; PASS only when it got into the game itself), `settle=<s>` with it: how long after DS2Fix's startup it picks the save (default 1) |
 | Graphics test (`tools/gfxtest.ps1`) | Local, launches the game | Switches every graphics setting in game (DS2Fix.ini untouched) and checks that the picture changes and comes back and that each module reports the value: post effects, ambient occlusion (and the depth buffer it found), the game's SSAO override, stable lighting, draw distance, FPS cap; applies each graphics preset and checks every value it sets, Custom after one change, and Original against Ultra+ on screen. `-ShadowSweep` adds the restart-only shadow resolutions |
 | Black bars check (flag file `DS2Fix_barstest`, optional `delay=<s>`, `hold=<s>`, `watch=<s>`, `force=0`, `lockon=0`, plus dev toolkit lines) | Local, in a running game session with Death in gameplay (see `src/barstest.h`) | For each bar set (cutscene, lock-on) and source (`forced`: the probe sets the camera's flag; `lockon`: it holds the Focus key, needs an enemy in reach; `scene`: cutscene bars the game switches on while it watches, e.g. after `goto=<region>` + `scene=<name>` lines in the flag file): the game's draw (bar height against `blackbarslogic::BarHeight`, back buffer top rows black), then hidden (no draw, kept height 0, the scene visible in the top rows); per-0.25 s lines, `SHOT bars_<set>_<source>_<game|hidden>` and `BarsTest: RESULT PASS/FAIL/SKIP`; settings switched in memory only |
+| Minimap markers check (flag file `DS2Fix_minimaptest`, optional `delay=<s>`, `hold=<s>`, `sizes=<w>x<h>,...`, `res=<w>x<h>`) | Local, in a running game session with the minimap up (see `src/minimaptest.h`; recipe in test-recipes.md) | At the start size and each live size (default 21:9 2560x1080, 32:9 3840x1080, 16:10 1920x1200, then back; never saved), the game's marker placement (fix off) and DS2Fix's (on): every minimap draw's marker ring and each marker's place on screen against the minimap clip as the movie draws it (getBounds through Stage.visibleRect); per phase the offset in stage units, markers outside, `SHOT minimap_<W>x<H>_<game|fixed>`; `MinimapTest: RESULT PASS/FAIL/SKIP` (PASS: no marker outside with the fix at every size, its ring where the game has it at 16:9, nothing changed at 16:9-or-narrower sizes) |
 | Graphics test (`tools/gfxtest.ps1`) | Local, launches the game | Switches every graphics setting in game (DS2Fix.ini untouched) and checks that the picture changes and comes back and that each module reports the value: post effects, ambient occlusion (and the depth buffer it found), the game's SSAO override, stable lighting, draw distance, FPS cap; applies each graphics preset and checks every value it sets, Custom after one change, and Original against Ultra+ on screen. `-ShadowSweep` adds the restart-only shadow resolutions. `-Places default` (tools/gfxplaces.txt) runs it at several places in one launch, Death put there by the dev toolkit (meadow, Tri-Stone, lava inside and out, Psychameron rune doors): the natural effects along a camera turn count there (heat haze, the game's light fades, depth of field, draw distance), Death's shadow is checked by taking him out of the scene with StableLights on and off, and frame times from each arrival are reported; `-Renderers DirectX9,Vulkan` repeats it per renderer (session-only switch), with stability lines, DXVK errors, contact sheets per place and a setting x place matrix (tools/gfxsheets.py) |
 
 ### Code layout
@@ -472,6 +473,37 @@ every shown row is laid out and written again; a cache of "already written" text
 rows with a badge and no text. Every 0.5 s the shown rows' fields are read back; one without its text is written
 again and logged (`CollectTest` fails on it). Both lists sit on a dark translucent rounded panel (`ds2ColBack` /
 `ds2ColPBack`, below the rows) sized to the badges and the text shown, redrawn when the rows or their text change.
+
+## How the minimap markers work (wide screens, #20)
+
+The minimap picture is a clip of the hudcanvas movie (`_root.hudminimap`), drawn with the movie: its 1280x720 stage
+shown whole and centred (ShowAll). The markers on it (quest markers, Dust, Death's crow, doors, DS2Fix's waypoint) are
+drawn by the engine on top: HudMinimap's draw (`0x140289688`) translates the canvas by `+0x1C8 / +0x1CC` and calls the
+map's HUD icon pass (`0x140919730`) with `+0x1C4` (MapRadius in pixels) and `+0x1A0` (RadiusOffset in pixels); the
+pass centres the ring at `+0x1C4 / 2` from there with radius `+0x1C4 / 2 + +0x1A0` and draws every marker inside it
+(out of range: on it). HudMinimap's init (`0x1402893C8`) computes those once from the MapOffset (1044, 482: the
+minimap box's top-left), MapRadius (189) and RadiusOffset (-1/1280) properties for a stage scaled to the window's
+width and centred vertically (`k = W / 1280`; `+0x1CC = k * 482 + (H - 720 k) / 2`; `+0x1A0 = RadiusOffset * W`;
+the window size from HudMinimap vtbl `0x348`). That is ShowAll up to 16:9 and on narrower screens; wider, the movie
+is scaled to the height and centred sideways, so the markers' circle was 4/3 too large and ~250 px right of the
+minimap at 2560x1080 (32:9: twice the size, ~1280 px right at 5120x1440).
+
+`src/fixes/minimap.cpp` (inline hook `kMinimapDraw`) puts the ShowAll values (`src/minimaplogic.h`, unit tests in
+`tests/test_minimap.cpp` for 16:9, 16:10, 4:3, 21:9, 32:9) into the four fields for the call and the game's values
+back right after, so the init / deinit pair (`0x140289624` divides `+0x1A0` by the width again) keeps working on
+its own numbers. It writes only when the result differs from the game's by more than half a pixel, so at 16:9 and
+narrower the draw is the game's own (1366x768, a hair wider than 16:9, is 0.2 px apart and also left alone). The
+waypoint is drawn in the same pass and follows. F2 Dev > Testing "Minimap: markers on wide screens" switches it off
+for comparison. The probe `DS2Fix_minimaptest` (recipe in test-recipes.md) also reads each marker's place on screen
+through a mid hook in the base MapTileIcon HUD draw (`kMinimapIconPos`, installed only for the probe).
+
+Minimap door icons (#21, not fixed): the door icon is the script class `ui_core/maptileicon_door` (members Door,
+Locked, LockedTexture / UnlockedTexture, PlayerHasKey; handlers onDoorLocked / onDoorUnlocked, onKeyForDoorAdded,
+onTileRevealed, refreshKeyIcon). The door's own script (base door, `updateMapTile`) calls
+`getComponent(MapTileComponent).getTile().onDoorUnlocked()` (state Unlocked) or `onDoorLocked()` (Locked /
+LockedFromKey save value) from its setState and init, also for the second map tile of two-sided doors. A door
+unlocked while its tile doesn't exist yet would leave the icon on its default; this was not confirmed, and the one
+report cited for it could not be found (see known-bugs.md #21).
 
 ## How the bloom soft limit works
 

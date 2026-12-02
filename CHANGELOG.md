@@ -64,6 +64,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   where it was until the game's own camera has caught up with it, and the small camera shake of a normal jump
   landing is skipped (falls and heavy landings keep theirs).
 ### Bug fixes (game bugs, always on)
+- **Minimap icons on ultrawide screens** (21:9, 32:9): quest markers, Dust, the waypoint and the other minimap icons
+  stay on the minimap instead of being drawn off to its right; 16:9 and narrower screens are unchanged.
 - **Skipping with Esc / Start** no longer opens the pause menu, also for cutscenes, videos and scenes the game skips
   itself (the key let go after the scene ended reached the game).
 ### Bug fixes

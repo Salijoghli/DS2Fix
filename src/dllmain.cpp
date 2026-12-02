@@ -10,6 +10,7 @@
 #include "arenatest.h"
 #include "bloodlesstest.h"
 #include "balltest.h"
+#include "minimaptest.h"
 #include "leveldefertest.h"
 #include "climbtest.h"
 #include "randomizertest.h"
@@ -111,6 +112,7 @@
 #include "fixes/navbar.h"
 #include "fixes/dialogexit.h"
 #include "fixes/waypoint.h"
+#include "fixes/minimap.h"
 #include "fixes/worldmap.h"
 #include "fixes/workers.h"
 #include "fixes/achievements.h"
@@ -135,6 +137,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::audio::Install();  // before background: finds the sound manager through the window suspend's code
     fixes::worldmap::Install(g_dir);
     fixes::waypoint::Install();
+    fixes::minimap::Install();  // markers on the minimap at any aspect ratio (#20)
     fixes::damagenumbers::Install(g_dir);
     fixes::uimemory::Install();  // after damagenumbers (test switch)
     fixes::framelimiter::Install();
@@ -200,6 +203,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     climbtest::Install(g_dir);  // climbing frame-rate measurement; nothing (no hook) without the flag file
     leveldefertest::Install(g_dir);  // level-up hold check; nothing without the flag file
     balltest::Install(g_dir);  // Drenchfort ball put-back check; nothing without the flag file
+    minimaptest::Install(g_dir);  // minimap markers against the minimap; nothing without the flag file
     bloodlesstest::Install(g_dir);  // Bloodless kill credit check; nothing without the flag file
     movetest::Install(g_dir);   // smooth keyboard movement test; nothing without the flag file
     sacrificetest::Install(g_dir);  // sacrifice carry-over test; nothing without the flag file

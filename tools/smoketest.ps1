@@ -38,6 +38,7 @@ $required = @(
     'Menu: ready',
     'WorldMap: installed',
     'Waypoint: installed',
+    'Minimap: installed',
     'DamageNumbers: guard damagenumbers\.addDamageIndicator',
     'DamageNumbers: guard damagenumbers\.AttachMovie',
     'DamageNumbers: guard damagenumbers\._parent',

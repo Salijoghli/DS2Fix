@@ -126,6 +126,7 @@ add_library(DS2Fix SHARED
     src/fixes/arena.cpp
     src/fixes/bloodless.cpp
     src/fixes/rolleyball.cpp
+    src/fixes/minimap.cpp
     src/fixes/climb.cpp
     src/fixes/leveldefer.cpp
     src/fixes/inventory.cpp
@@ -165,6 +166,7 @@ add_library(DS2Fix SHARED
     src/arenatest.cpp
     src/bloodlesstest.cpp
     src/balltest.cpp
+    src/minimaptest.cpp
     src/leveldefertest.cpp
     src/climbtest.cpp
     src/randomizertest.cpp
@@ -296,6 +298,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_modpage.cpp
         tests/test_bosses.cpp
         tests/test_lift.cpp
+        tests/test_minimap.cpp
         tests/stubs.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core ds2fix_settings doctest::doctest)
     target_compile_definitions(ds2fix_tests PRIVATE DS2FIX_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

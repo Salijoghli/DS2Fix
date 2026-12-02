@@ -175,7 +175,9 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   HUD corners free to place it (e.g. Bottom right could then swap it to the opposite corner). Needs the markers to
   follow: HudMinimap's draw (0x140289688) uses its own canvas offset (+0x1C8 / +0x1CC, ring radius +0x1C4 / +0x1A0),
   so move `_root.hudminimap` and shift those offsets by the same pixels every frame; check 16:9 / 16:10 / 21:9
-  (#20: the offsets don't follow the stage scale) and quest markers, Dust and the waypoint in a screenshot test.
+  and quest markers, Dust and the waypoint in a screenshot test. #20 (offsets not following the stage scale) is fixed
+  in src/fixes/minimap.cpp's draw hook (work/fix-minimap): a move / scale goes into the same Placement there, and
+  DS2Fix_minimaptest measures the markers against the clip wherever it is.
 - [ ] HUD corner presets (user, 2026-12-01): built on work/hud-final (feat(hud)): [HUDLayout] HealthSide is now the
   "HUD corner" row (Top left / Top right / Bottom left / Bottom right; Left / Right still read), F2 Dev > Testing has
   session radio buttons. Decisions applied: (2) Top left = today's layout unchanged, Top right = today's mirror;
@@ -396,7 +398,10 @@ Open bugs from the web sweep of 2026-11-30; details, sources and cause hypothese
   menus) and its DS2Fix.log (`GameState: menu window:` lines name the stuck window).
 - [ ] Guardian scene never ends after the weapon popup (#19): needs the scene name (DS2Fix.log `CutsceneSkip: scene
   ... started`) from an affected player or a save before it.
-- [ ] Ultrawide minimap icons outside the minimap (#20); minimap door icons stay locked (#21).
+- [ ] Ultrawide minimap icons outside the minimap (#20): built on work/fix-minimap (src/fixes/minimap.cpp, always on;
+  F2 Dev > Testing "Minimap: markers on wide screens"). In-game check: DS2Fix_minimaptest (docs/test-recipes.md:
+  21:9 / 32:9 / 16:10 live, then back), then drop the switch. Minimap door icons stay locked (#21): no report found
+  (the cited thread has no door post, 2026-12-02); needs a save with such a door before anything is changed.
 - [x] Key bindings lost unless the game is left through its menu (#23): saved after every remap / reset (work/known-bugs2).
 - [ ] Space jump from beams on a French layout (#29).
 - [x] Earth angel barrier stays up (user 2026-12-01, also vanilla): z3_Earth_Rm03/Rm05_AngelBarrier_Cine; the scene's

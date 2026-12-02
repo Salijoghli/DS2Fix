@@ -117,6 +117,30 @@ any-key 5.3 s, key->save list 0.37 s, load asked->main menu 4.4 s, main menu->ga
 `TitleTest: RESULT PASS | skip title (in gameplay, settle 1.00 s) | launch->press-any-key ...`. Startup timings include
 the press-any-key wait. One variant per launch.
 
+## Minimap markers on wide screens (minimaptest)
+
+```
+DS2Fix_devtest:      god=1
+                     goto=Z1_OS_03/12956,-4499,13042
+DS2Fix_minimaptest:  delay=20
+                     sizes=2560x1080,3840x1080,1920x1200
+```
+The user's monitor is 16:9, so ultrawide is simulated: the probe changes the game's resolution live through the options
+screen's own call (never saved to options.dopt; `[Borderless]` on, the default, scales a 3840x1080 picture to fit the
+monitor with bars) at each size, then goes back to the start size. To start at another size instead, add
+`res=2560x1080` to the flag file (read at launch). The place: open ground in the first world; any place with the
+minimap works. A marker on the minimap's edge is guaranteed: unless the save has a waypoint, the probe places DS2Fix's
+waypoint 30000 units east of Death (on the ring, pointing the way) and clears it at the end; the save's own quest
+markers (gold, at the ring when far) are measured too. Presses no keys; can share a launch with watching probes, not
+with menu tests. Expected: `Minimap: installed ...`, `MinimapTest: waypoint placed ...`, per size `MinimapTest: live
+change to WxH asked for`, `now at WxH`, `Minimap: 2560x1080 is wider than 16:9: markers placed on the minimap ...`,
+two phase lines per phase (`game`: fix off, `fixed`: on) with the clip circle, the ring's offset in stage units and
+`N marker draws, K outside`, `SHOT minimap_<W>x<H>_<game|fixed>` (the watcher's screenshots: at 2560x1080 / 3840x1080
+the `game` shots show the gold markers / red waypoint off to the right of the minimap, the `fixed` shots on its ring),
+and `MinimapTest: RESULT PASS ... 2560x1440 fixed: unchanged (the game's own placement); 2560x1080 fixed: on the
+minimap; ...`. At the start size (16:9) and 1920x1200 the `fixed` phase must report 0 corrected draws (nothing
+changed). ~45 s in all.
+
 ## Mod Settings layout (modmenutest)
 
 ```

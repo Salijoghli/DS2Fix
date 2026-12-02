@@ -66,6 +66,7 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 
 **World map**
 - Zoom, pan, set waypoints, and see collectibles (pages, relics, stonebites and more)
+- Minimap icons stay on the minimap on ultrawide screens (21:9, 32:9)
 
 **Saves**
 - Automatic backups before the game overwrites a save, with a way to restore one

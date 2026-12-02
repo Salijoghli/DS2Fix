@@ -1,0 +1,25 @@
+#pragma once
+// Probe for the minimap markers on wide screens (src/fixes/minimap.cpp, #20). Inactive unless the flag file
+// DS2Fix_minimaptest is in the game folder at launch: then it deletes the flag file and, once Death is in gameplay
+// with the minimap drawn (plus "delay=<s>", default 5), runs at the start size and then at each "sizes=" size
+// (default 2560x1080,3840x1080,1920x1200: 21:9, 32:9, 16:10; "sizes=none" for the start size only), changed live
+// through the options screen's own call (fixes/resolution.cpp, never saved), then back to the start size. At each size:
+//   game   the fix off (the game's own marker placement), "hold=<s>" (default 3) of minimap draws;
+//   fixed  the fix on, the same.
+// Every minimap draw is compared with the minimap clip as the movie draws it: the clip's getBounds (_root.hudminimap)
+// through Stage.visibleRect (ShowAll if unreadable) to window pixels, against the marker pass' circle and every
+// marker's place on screen (read in the game's icon draw). Per phase one line: the clip's circle, the markers' ring,
+// their offset from the clip in stage units (the same at every size when the markers follow the minimap), how many
+// markers lay outside the clip's circle (and by how much). "SHOT minimap_<W>x<H>_<game|fixed>" lines for screenshots.
+// "MinimapTest: RESULT PASS|FAIL|SKIP": PASS when, at every size, the fixed phase has no marker outside and its ring
+// sits where it sits at the start size (16:9: the baseline, offset within 2 stage units, size within 3 %), and at the
+// 16:9-or-narrower sizes the fix changed nothing (no corrected draw, the game's values). The size at launch can be set
+// with "res=<w>x<h>" (fixes/resolution.cpp reads it). Unless a waypoint is set (or "waypoint=0"), it places DS2Fix's
+// waypoint 30000 units east of Death first, so at least one marker sits on the minimap's ring (its edge), and clears it
+// at the end. Zero cost without the flag file.
+#include <string>
+
+namespace minimaptest {
+// After fixes::minimap, fixes::hud and fixes::resolution.
+void Install(const std::wstring& gameDir);
+}  // namespace minimaptest
