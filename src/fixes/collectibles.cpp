@@ -57,6 +57,8 @@
 //   colours, the icon (img://<package>/<texture>, the way the inventory loads item icons, smoothed) masked to the
 //   disc. Its sources are tried in order, 2 s each (pickup art, small icon, then the gold quest circle).
 //   Text fields copy the legend's Fast Travel label (format, font embedding, drop shadow).
+//   ds2ColBack / ds2ColPBack: a dark translucent rounded panel behind the legend's / panel's shown rows, below them,
+//   so the text reads over light-grey rooms (the map can be panned anywhere under it).
 
 #include "fixes/collectibles.h"
 
@@ -705,6 +707,8 @@ constexpr ULONGLONG kTextCheckMs = 500;
 ULONGLONG g_textCheckAt[2] = {};
 std::string g_noText[2];
 bool g_noTextLogged[2] = {};
+constexpr const char* kBackName[2] = {"ds2ColBack", "ds2ColPBack"};  // backing clips (legend, panel)
+int g_backDirty[2] = {};  // frames the backing is still redrawn
 bool g_panelLogged = false;
 std::string g_lastPanel;  // for the test
 
@@ -940,6 +944,12 @@ bool BuildUi(void* root) {
     if (!(depth > 0 && depth < 1048000)) depth = 1100;
     depth += 20;  // room for the worldmap legend row's clips
     g_uiDepth = depth;
+    // Backings below every row (depth - 1 / - 2: the rows use depth + 1 .. + 24).
+    for (int which = 0; which < 2; ++which) {
+        gfx::Value mk[2] = {gfx::Value::String(kBackName[which]), gfx::Value::Number(depth - 1 - which)};
+        gfx::Invoke(root, Pv("createEmptyMovieClip").c_str(), mk, 2);
+        gfx::SetNumber(root, (Pv(kBackName[which]) + "._visible").c_str(), 0);
+    }
     PanelBox& p = g_panelBox;
     p = PanelBox{};
     gfx::GetNumber(root, Pv("m_LocationName._x").c_str(), p.x);
@@ -968,6 +978,68 @@ bool BuildUi(void* root) {
     return true;
 }
 
+// Backing behind a list's shown rows (0 legend, 1 panel): a dark translucent rounded panel around the badges and the
+// text actually there (each field's textWidth), kBackPad around it. Hidden without rows. User (2026-12-02): legend
+// text over light-grey rooms was hard to read.
+constexpr uint32_t kBackRgb = 0x0A0A0C;
+constexpr double kBackAlpha = 72, kBackPad = 7, kBackRadius = 7;
+
+void RoundRect(void* root, const std::string& clip, double x0, double y0, double x1, double y1, double r) {
+    r = std::min({r, (x1 - x0) / 2, (y1 - y0) / 2});
+    auto to = [&](const char* fn, double x, double y) {
+        gfx::Value xy[2] = {gfx::Value::Number(x), gfx::Value::Number(y)};
+        gfx::Invoke(root, (clip + fn).c_str(), xy, 2);
+    };
+    auto curve = [&](double cx, double cy, double x, double y) {
+        gfx::Value v[4] = {gfx::Value::Number(cx), gfx::Value::Number(cy), gfx::Value::Number(x), gfx::Value::Number(y)};
+        gfx::Invoke(root, (clip + ".curveTo").c_str(), v, 4);
+    };
+    gfx::Invoke(root, (clip + ".clear").c_str(), nullptr, 0);
+    gfx::Value fill[2] = {gfx::Value::Number(kBackRgb), gfx::Value::Number(kBackAlpha)};
+    gfx::Invoke(root, (clip + ".beginFill").c_str(), fill, 2);
+    to(".moveTo", x0 + r, y0);
+    to(".lineTo", x1 - r, y0);
+    curve(x1, y0, x1, y0 + r);
+    to(".lineTo", x1, y1 - r);
+    curve(x1, y1, x1 - r, y1);
+    to(".lineTo", x0 + r, y1);
+    curve(x0, y1, x0, y1 - r);
+    to(".lineTo", x0, y0 + r);
+    curve(x0, y0, x0 + r, y0);
+    gfx::Invoke(root, (clip + ".endFill").c_str(), nullptr, 0);
+}
+
+void DrawBacking(void* root, int which, const UiBadge* badges, const char* txtFmt, int mask) {
+    std::string clip = Pv(kBackName[which]);
+    double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (int t = 0; mask > 0 && t < kTypes; ++t) {
+        if (!((mask >> t) & 1)) continue;
+        char txt[32];
+        std::snprintf(txt, sizeof(txt), txtFmt, t);
+        std::string field = Pv(txt);
+        double bx = 0, by = 0, fx = 0, fy = 0, fw = 0, tw = 0, scale = 100;
+        gfx::GetNumber(root, (badges[t].path + "._x").c_str(), bx);
+        gfx::GetNumber(root, (badges[t].path + "._y").c_str(), by);
+        gfx::GetNumber(root, (field + "._x").c_str(), fx);
+        gfx::GetNumber(root, (field + "._y").c_str(), fy);
+        gfx::GetNumber(root, (field + "._width").c_str(), fw);
+        gfx::GetNumber(root, (field + ".textWidth").c_str(), tw);
+        gfx::GetNumber(root, (field + "._xscale").c_str(), scale);
+        double w = std::clamp(tw * scale / 100 + 4, 0.0, fw);  // the field's text (2 px margins each side)
+        double tx0 = which ? fx + fw - w : fx, tx1 = which ? fx + fw : fx + w;
+        x0 = std::min({x0, bx - kUiBadge / 2, tx0});
+        x1 = std::max({x1, bx + kUiBadge / 2, tx1});
+        y0 = std::min({y0, by - kUiBadge / 2, fy + 1});
+        y1 = std::max({y1, by + kUiBadge / 2, fy + kRowGap});
+    }
+    if (x1 <= x0 || y1 <= y0) {
+        gfx::SetNumber(root, (clip + "._visible").c_str(), 0);
+        return;
+    }
+    RoundRect(root, clip, x0 - kBackPad, y0 - kBackPad, x1 + kBackPad, y1 + kBackPad, kBackRadius);
+    gfx::SetNumber(root, (clip + "._visible").c_str(), 1);
+}
+
 // Rows of badge + text (legendrowlogic): a row shows only with text (a type with no spots in the shown map has none),
 // stacked in type order; `firstY`: the first row's top (top-down), or with `fromBottom` the last row's. `badgeX`: the
 // badges' centre. The map screen re-creates the fields on the same movie (reopening the map, another map shown), so
@@ -976,7 +1048,8 @@ bool BuildUi(void* root) {
 void LayoutRows(void* root, UiBadge* badges, const char* txtFmt, legendrowlogic::Rows& rows, const std::string* text,
                 double badgeX, double firstY, bool fromBottom, int which) {
     legendrowlogic::RowAction act[kTypes];
-    rows.Update(kTypes, text, firstY, fromBottom, kRowGap, act);
+    int mask = rows.Update(kTypes, text, firstY, fromBottom, kRowGap, act);
+    bool changed = false;
     ULONGLONG now = GetTickCount64();
     bool check = now - g_textCheckAt[which] >= kTextCheckMs;
     if (check) {
@@ -988,6 +1061,7 @@ void LayoutRows(void* root, UiBadge* badges, const char* txtFmt, legendrowlogic:
         std::snprintf(txt, sizeof(txt), txtFmt, t);
         std::string field = Pv(txt);
         const legendrowlogic::RowAction& a = act[t];
+        changed |= a.layout || a.writeText;
         if (a.layout) {
             gfx::SetNumber(root, (badges[t].path + "._visible").c_str(), a.visible ? 1 : 0);
             gfx::SetNumber(root, (field + "._visible").c_str(), a.visible ? 1 : 0);
@@ -1012,6 +1086,12 @@ void LayoutRows(void* root, UiBadge* badges, const char* txtFmt, legendrowlogic:
             }
         }
         PollBadge(root, badges[t], which);  // hidden ones load too, so they are ready when shown
+    }
+    // The backing follows the rows; once more on the next frame, in case a text's width settles a frame late.
+    if (changed) g_backDirty[which] = 2;
+    if (g_backDirty[which] > 0) {
+        --g_backDirty[which];
+        DrawBacking(root, which, badges, txtFmt, mask);
     }
 }
 

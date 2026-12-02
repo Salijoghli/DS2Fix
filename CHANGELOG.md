@@ -49,6 +49,7 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   if the scene's script still held him.
 - **World map collectibles legend**: every row shows its text again after reopening the map or switching between a
   dungeon and the overworld map (rows were left with only an icon); types with nothing on the shown map stay hidden.
+  The legend and the dungeon panel now sit on a dark backing, so they stay readable over the map's rooms.
 - **Bloom above 1.0** no longer washes bright areas such as lava out to a flat colour: the glow around lights still
   grows, wide bright areas level off.
 - **Photo mode**: hiding Death (G / pad Y) now also hides the effects on him, such as the Deathgrip and Voidwalker glow

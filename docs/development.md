@@ -408,7 +408,8 @@ shows only for a type with spots in the shown map and its dungeons, and the rows
 DS2Fix's text fields on the same movie (reopening the map, another map shown), so after the fields are built again
 every shown row is laid out and written again; a cache of "already written" text that survived the rebuild left
 rows with a badge and no text. Every 0.5 s the shown rows' fields are read back; one without its text is written
-again and logged (`CollectTest` fails on it).
+again and logged (`CollectTest` fails on it). Both lists sit on a dark translucent rounded panel (`ds2ColBack` /
+`ds2ColPBack`, below the rows) sized to the badges and the text shown, redrawn when the rows or their text change.
 
 ## How the bloom soft limit works
 
