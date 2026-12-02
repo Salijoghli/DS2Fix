@@ -91,6 +91,12 @@ EditorProbe Probe();
 // Jump camera hold (see camera.cpp): always on; the setter is for the jump camera probe only (not saved). Any thread.
 bool JumpHoldEnabled();
 void SetJumpHold(bool on);
+// F2 Dev "Testing" switches (session only, both on) until the landing behaviour is confirmed in game: after a jump the
+// view waits for the game's camera instead of easing to it, and a normal jump landing's camera shake is skipped.
+bool LandingCatchUp();
+void SetLandingCatchUp(bool on);
+bool LandingShakeSkip();
+void SetLandingShakeSkip(bool on);
 
 // Jump camera check only (jumptest.cpp). Heights in game units, pitch in degrees (above the horizon).
 struct AerialStats {

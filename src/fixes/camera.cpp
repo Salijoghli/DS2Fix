@@ -400,12 +400,15 @@ void __fastcall AimUpdateDetour(uintptr_t state, float* out, float dt, uintptr_t
 
 // ---- Shake
 std::atomic<double> g_landShakeUntil{-1.0};  // a normal held landing's camera shake is skipped until then (s)
+std::atomic<bool> g_landShakeSkip{true};      // F2 Dev Testing switch
+std::atomic<bool> g_landCatchUp{true};        // F2 Dev Testing switch: off = the old 0.35 s ease at landing
 std::atomic<unsigned> g_landShakesSkipped{0};
 std::atomic<bool> g_logLandShake{false};
 
 void OnShakeAdd(safetyhook::Context& ctx) {
     // A normal jump landing's shake: skipped (the jump camera keeps landings still). Falls and heavy landings keep it.
-    if (timing::Seconds() < g_landShakeUntil.load(std::memory_order_relaxed) &&
+    if (g_landShakeSkip.load(std::memory_order_relaxed) &&
+        timing::Seconds() < g_landShakeUntil.load(std::memory_order_relaxed) &&
         !ScriptedCamera(g_world.load(std::memory_order_relaxed))) {
         if (!g_logLandShake.exchange(true))
             logger::Info("Camera: landing shake skipped (game power {:.2f} / {:.2f}; jump landings stay still)",
@@ -804,14 +807,15 @@ void ApplyJumpHold(float* m) {
         }
         if (g_easeAt >= 0) {
             double t = now - g_easeAt;
-            if (t < jumpcam::kCatchUpMax) {  // the view stays where it was until the game's camera comes to it
+            double catchUp = g_landCatchUp.load(std::memory_order_relaxed) ? jumpcam::kCatchUpMax : 0.0;
+            if (t < catchUp) {  // the view stays where it was until the game's camera comes to it
                 g_relDz = jumpcam::CatchUp(g_relDz, g_prevZ - m[14]);
                 g_relDp = jumpcam::CatchUp(g_relDp, g_prevPitch - pitch);
                 dz = g_relDz;
                 dp = g_relDp;
                 if (dz == 0.0f && dp == 0.0f) g_easeAt = -1;
             } else {  // not settled (the game's camera went elsewhere): ease the rest out
-                float w = jumpcam::EaseOutWeight(static_cast<float>((t - jumpcam::kCatchUpMax) / kHoldEase));
+                float w = jumpcam::EaseOutWeight(static_cast<float>((t - catchUp) / kHoldEase));
                 if (w <= 0.0f) g_easeAt = -1;
                 dz = g_relDz * w;
                 dp = g_relDp * w;
@@ -1345,6 +1349,17 @@ EditorProbe Probe() {
 }
 
 bool JumpHoldEnabled() { return g_jumpHold.load(std::memory_order_relaxed); }
+
+bool LandingCatchUp() { return g_landCatchUp.load(std::memory_order_relaxed); }
+void SetLandingCatchUp(bool on) {
+    if (g_landCatchUp.exchange(on) != on)
+        logger::Info("Camera: landing {} (Dev tab)", on ? "waits for the game's camera" : "eases to the game's camera");
+}
+bool LandingShakeSkip() { return g_landShakeSkip.load(std::memory_order_relaxed); }
+void SetLandingShakeSkip(bool on) {
+    if (g_landShakeSkip.exchange(on) != on)
+        logger::Info("Camera: jump landing shake {} (Dev tab)", on ? "skipped" : "kept");
+}
 
 bool AimHighEnabled() { return g_aimHigh.load(std::memory_order_relaxed); }
 float AimHighDegrees() { return g_aimUpDeg.load(std::memory_order_relaxed); }

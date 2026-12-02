@@ -15,6 +15,7 @@
 
 #include "config.h"
 #include "devplaces_list.h"
+#include "fixes/camera.h"
 #include "fixes/devtools.h"
 #include "fixes/gearscroll.h"
 #include "fixes/enemyinfo.h"
@@ -222,6 +223,14 @@ void Player() {
 // Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
 // goes once the change is confirmed.
 void Testing() {
+    bool catchUp = fixes::camera::LandingCatchUp();
+    if (ImGui::Checkbox("Landing: wait for the game's camera", &catchUp)) fixes::camera::SetLandingCatchUp(catchUp);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: after a jump the view stays still until the game's camera reaches it; off: 0.35 s ease");
+    bool shakeSkip = fixes::camera::LandingShakeSkip();
+    if (ImGui::Checkbox("Landing: skip the landing shake", &shakeSkip)) fixes::camera::SetLandingShakeSkip(shakeSkip);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a normal jump landing doesn't shake the camera (falls, heavy landings still do)");
     bool splitStill = fixes::gearscroll::SplitStill();
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();
