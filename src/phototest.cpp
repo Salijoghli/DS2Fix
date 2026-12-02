@@ -17,6 +17,7 @@
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
+#include "fixes/gearscroll.h"
 #include "fixes/hud.h"
 #include "fixes/postfx.h"
 #include "input.h"
@@ -50,6 +51,16 @@ float g_freeStill[3] = {};
 std::wstring g_testShot;
 unsigned g_nearSkips0 = 0;
 float g_nearGame = 0;
+// Effects on Death: the gear to select for the effects part (option gear=deathgrip,voidwalker,...), and the effects
+// he had (and of those, not drawn by the game itself) when photo mode opened.
+struct GearRun {
+    const char* name;
+    int slot;  // radial slot (gearscroll::TestSelectGear)
+};
+std::vector<GearRun> g_gears;
+size_t g_gearIndex = 0;
+int g_gear0 = -1;  // the gear selected when the check started (selected again at the end)
+int g_fxTotal0 = 0, g_fxHidden0 = 0;
 
 void Fail(const std::string& what) {
     ++g_fails;
@@ -86,6 +97,32 @@ void CheckDeathBack(const char* what) {
               h.backInOwnScene == h.restoredParts,
           std::string(what) + F(": drawn again (%.0f of %.0f parts back in their own scene)", h.backInOwnScene,
                                 h.restoredParts));
+    int hidden = 0, total = fixes::appearance::DeathEffects(hidden);
+    if (total >= 0)
+        Check(h.effects == 0 && hidden == g_fxHidden0,
+              std::string(what) + F(": his effects drawn as before (%.0f of %.0f not drawn, %.0f when photo mode "
+                                    "opened; %.0f put back)",
+                                    hidden, total, g_fxHidden0, h.effectsRestored));
+}
+
+// Photo mode just opened: the effects on Death as the game has them.
+void NoteEffects0() {
+    g_fxTotal0 = fixes::appearance::DeathEffects(g_fxHidden0);
+    if (g_fxTotal0 < 0) Note("effects on Death can't be read (effect set not found)");
+    else logger::Info("PhotoTest:   {} effects on Death ({} of them not drawn by the game)", g_fxTotal0, g_fxHidden0);
+}
+
+// Death hidden: every effect on him not drawn (read back from the effects themselves, and DS2Fix's own list).
+void CheckEffectsHidden(const std::string& what) {
+    auto h = fixes::appearance::GetHideState();
+    int hidden = 0, total = fixes::appearance::DeathEffects(hidden);
+    if (total < 0) return Fail(what + ": effects on Death can't be read");
+    Check(h.effectsDrawn == 0 && hidden == total,
+          what + F(": his effects not drawn (%.0f of %.0f; %.0f hidden by photo mode, %.0f of them drawn)", hidden, total,
+                   h.effects, h.effectsDrawn));
+    if (total == 0) Note(what + ": no effects on Death to hide");
+    if (h.effectsRetaken) logger::Info("PhotoTest:   the game showed {} effect(s) again meanwhile; hidden again",
+                                       h.effectsRetaken);
 }
 
 float Dist(const float* a, const float* b) {
@@ -117,6 +154,8 @@ void ReleaseEsc(double now, bool force = false) {
 }
 bool Waited(double s) { return timing::Seconds() - g_stepStart >= s; }
 
+void AddGearSteps();
+
 void BuildSteps() {
     g_steps.push_back([] {
         g_fov0 = fixes::fov::Scale();
@@ -140,6 +179,7 @@ void BuildSteps() {
     });
     g_steps.push_back([] {
         if (!pm::Active()) return Waited(15.0) ? (Fail("photo mode did not open within 15 s"), kAbort) : kPoll;
+        NoteEffects0();
         cam::SetProbe(true);
         g_applied0 = cam::FreeCamApplied();
         g_timeHeld0 = fixes::framelimiter::TimeHeldFrames();
@@ -223,7 +263,10 @@ void BuildSteps() {
         auto fx = fixes::postfx::GetPhotoState();
         Check(fx.filterRuns > g_fx0.filterRuns, F("filter pass drawn (%.0f times)", fx.filterRuns - g_fx0.filterRuns));
         if (!st.deathVisualFound) Fail("Death's visual not found (or the scene calls)");
-        else CheckDeathHidden("Death hidden");
+        else {
+            CheckDeathHidden("Death hidden");
+            CheckEffectsHidden("Death hidden");
+        }
         pm::TestSetLook(std::fmin(g_fov0 + 0.3f, 2.5f), 8, 0.7f, false);  // G: shown; teal and orange
         pm::TestSetAdjust(1.2f, 1.1f, 1.3f, 3);
         g_fx0 = fixes::postfx::GetPhotoState();
@@ -242,6 +285,7 @@ void BuildSteps() {
     g_steps.push_back([] {
         auto st = pm::GetStatus();
         CheckDeathHidden("G again: Death hidden again");
+        CheckEffectsHidden("G again");
         g_shots0 = st.shots;
         g_errors0 = st.shotErrors;
         pm::TestShot();
@@ -371,11 +415,106 @@ void BuildSteps() {
                 Dist(now, g_freeMoved)));
         return 0.0;
     });
+    for (size_t i = 0; i < g_gears.size(); ++i) AddGearSteps();
+}
+
+// The effects part, once per gear of the gear= option: the gear selected in gameplay, photo mode opened from the pause
+// menu, Death hidden (his effects not drawn), the F2 switch off (effects drawn again) and on, a focus loss, and leaving
+// (effects exactly as before). Screenshots without the prompts at each stage (SHOT lines; 3 s each for the session).
+constexpr double kShotWait = 3.0;  // s the session gets for each SHOT screenshot
+
+void AddGearSteps() {
+    auto shot = [](const char* stage) {
+        logger::Info("PhotoTest: SHOT photo_{}_{}", g_gears[g_gearIndex].name, stage);
+        return kShotWait;
+    };
+    g_steps.push_back([] {
+        const GearRun& g = g_gears[g_gearIndex];
+        logger::Info("PhotoTest: effects with {} selected", g.name);
+        if (!fixes::gearscroll::TestSelectGear(g.slot)) Note(std::string(g.name) + " could not be selected (not owned?)");
+        return 2.0;  // its hand effect starts
+    });
+    g_steps.push_back([] {
+        TapEsc();
+        return 0.0;
+    });
+    g_steps.push_back([] {
+        if (!fixes::framelimiter::Paused()) return Waited(5.0) ? (Fail("the pause menu did not open"), kAbort) : kPoll;
+        return 1.0;
+    });
+    g_steps.push_back([] {
+        menu::native::TestChoosePhotoRow();
+        return 0.0;
+    });
+    g_steps.push_back([] {
+        if (!pm::Active()) return Waited(15.0) ? (Fail("photo mode did not open within 15 s"), kAbort) : kPoll;
+        NoteEffects0();
+        pm::TestShowControls(false);
+        return 1.0;
+    });
+    g_steps.push_back([shot] { return shot("shown"); });
+    g_steps.push_back([] {
+        pm::TestSetLook(pm::GetStatus().fovScale, 0, 0.0f, true);  // G
+        return 0.5;
+    });
+    g_steps.push_back([shot] {
+        std::string what = std::string(g_gears[g_gearIndex].name) + ": Death hidden";
+        CheckDeathHidden(what.c_str());
+        CheckEffectsHidden(what);
+        return shot("hidden");
+    });
+    g_steps.push_back([] {
+        pm::SetHideEffects(false);  // the F2 switch
+        return 0.4;
+    });
+    g_steps.push_back([shot] {
+        int hidden = 0, total = fixes::appearance::DeathEffects(hidden);
+        Check(hidden == g_fxHidden0 && fixes::appearance::GetHideState().effects == 0,
+              F("switch off: his effects drawn again while he stays hidden (%.0f of %.0f not drawn, %.0f before)", hidden,
+                total, g_fxHidden0));
+        return shot("effects_only");
+    });
+    g_steps.push_back([] {
+        pm::SetHideEffects(true);
+        return 0.4;
+    });
+    g_steps.push_back([] {
+        CheckEffectsHidden("switch on again");
+        pm::TestFocusLoss(true);  // as alt-tab
+        return 0.6;
+    });
+    g_steps.push_back([] {
+        CheckEffectsHidden("window not active");
+        pm::TestFocusLoss(false);
+        return 0.4;
+    });
+    g_steps.push_back([] {
+        CheckEffectsHidden("window back");
+        pm::TestShowControls(true);
+        pm::TestExit();
+        return 0.0;
+    });
+    g_steps.push_back([] {
+        if (pm::Busy()) return Waited(10.0) ? (Fail("photo mode did not finish closing within 10 s"), 0.0) : kPoll;
+        return 0.5;
+    });
+    g_steps.push_back([] {
+        CheckDeathBack((std::string(g_gears[g_gearIndex].name) + ": Death back after leaving").c_str());
+        TapEsc();
+        return 0.0;
+    });
+    g_steps.push_back([shot] {
+        if (!fixes::gamestate::InGameplay()) return Waited(6.0) ? (Fail("did not get back to gameplay"), kAbort) : kPoll;
+        double w = shot("back");
+        ++g_gearIndex;
+        return w;
+    });
 }
 
 void Finish(const char* verdict, const std::string& why) {
     ReleaseEsc(0, true);
     if (pm::Active()) pm::TestExit();
+    if (!g_gears.empty() && g_gear0 >= 0) fixes::gearscroll::TestSelectGear(g_gear0);  // the player's gear back
     cam::SetProbe(false);
     logger::Info("PhotoTest: RESULT {} {}", verdict, why);
     g_done = true;
@@ -390,6 +529,7 @@ void OnTick() {
         if (!g_steady.Update(fixes::gamestate::InGameplay() && !cam::ScriptedCameraActive(), now, 30, 2.0 + g_delay))
             return;
         g_started = true;
+        g_gear0 = fixes::gearscroll::ActiveRadialSlot();
         BuildSteps();
         g_next = g_stepStart = now;
     }
@@ -412,7 +552,7 @@ void OnTick() {
 void Install(const std::wstring& gameDir) {
     std::wstring flag = gameDir + L"DS2Fix_phototest";
     if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
-    char buf[64]{};
+    char buf[256]{};
     if (FILE* f = _wfopen(flag.c_str(), L"rb")) {
         size_t n = std::fread(buf, 1, sizeof buf - 1, f);
         buf[n] = 0;
@@ -423,7 +563,16 @@ void Install(const std::wstring& gameDir) {
         double d = std::atof(s + 6);
         if (d >= 0 && d <= 1200) g_delay = d;
     }
+    // gear=<deathgrip|voidwalker|redemption|interdiction>[,...]: the effects part, once per gear (radial slots).
+    std::string gears;
+    if (const char* s = std::strstr(buf, "gear=")) {
+        static const GearRun kKnown[] = {{"redemption", 0}, {"deathgrip", 1}, {"interdiction", 2}, {"voidwalker", 3}};
+        std::string list(s + 5, std::strcspn(s + 5, "\r\n \t"));
+        for (const GearRun& g : kKnown)
+            if (list.find(g.name) != std::string::npos) g_gears.push_back(g);
+        for (const GearRun& g : g_gears) gears += std::string(gears.empty() ? "" : ", ") + g.name;
+    }
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("PhotoTest: probe on (delay {:.0f} s)", g_delay);
+    logger::Info("PhotoTest: probe on (delay {:.0f} s{}{})", g_delay, gears.empty() ? "" : "; effects with ", gears);
 }
 }  // namespace phototest

@@ -15,8 +15,9 @@
 // as set / off / light / medium / strong; its pattern holds still), B / N / M held + wheel brightness / contrast /
 // saturation, X those three back to normal (all postfx::SetPhoto, drawn at Present), G Death shown / hidden
 // (appearance::SetDeathHidden on the game thread: his, his weapons' and a held pickup gun's mesh parts out of the
-// scene; the horse stays), H the controls shown / hidden, Enter a screenshot. Pad: sticks move / look, triggers down /
-// up, L3 faster, LB / RB roll, D-pad up / down FOV, D-pad left vignette, D-pad right grain, R3 reset view, A screenshot,
+// scene, and the effects played on them not drawn: Deathgrip's and Voidwalker's hand effects, weapon trails and glows,
+// item ambient effects; the horse, Dust and world effects stay), H the controls shown / hidden, Enter a screenshot.
+// Pad: sticks move / look, triggers down / up, L3 faster, LB / RB roll, D-pad up / down FOV, D-pad left vignette, D-pad right grain, R3 reset view, A screenshot,
 // X filter, Y Death, Back (View / Share) the controls, B back. The camera stays within kRange of Death (the world around
 // Death is what is streamed in).
 //
@@ -108,6 +109,7 @@ constexpr double kHiddenHint = 2.5;  // s the "show controls" hint stays after t
 
 std::atomic<bool> g_keepUnfaded{true};  // F2 Dev > Testing switches (not saved)
 std::atomic<bool> g_closeNear{true};
+std::atomic<bool> g_hideEffects{true};  // G also hides the effects on Death (gear hand effects, trails, glows)
 
 enum class St { Idle, Entering, Active, Releasing, Reopen };
 
@@ -627,31 +629,48 @@ void KeyFilter(RAWKEYBOARD& k) {
     }
 }
 
-// Game thread: Death hidden while photo mode is up and G is on, put back (exactly) otherwise.
+// Game thread: Death hidden while photo mode is up and G is on, put back (exactly) otherwise. The effects on him go
+// with him unless the F2 test switch is off (switching it while hidden puts them back / hides them at once).
 void OnTick() {
-    static bool hiding = false;
+    static bool hiding = false, effects = false;
+    static void* gun = nullptr;  // the held gun of the hide: its effects are put back with it
     bool want = g_wantHide.load() && g_pub.load() == St::Active;
     if (want) {
-        bool ok = fixes::appearance::SetDeathHidden(true, fixes::gun::HeldGun());  // every frame: keeps him out
+        bool fx = g_hideEffects.load();
+        gun = fixes::gun::HeldGun();
+        bool ok = fixes::appearance::SetDeathHidden(true, gun, fx);  // every frame: keeps him out
         g_visualFound = ok;
         if (!hiding) {
             hiding = true;
+            effects = fx;
             auto h = fixes::appearance::GetHideState();
+            std::string fxText = !fx                   ? "his effects left drawn (test switch)"
+                                 : !h.effectsAvailable ? "his effects can't be hidden (effect set not found)"
+                                                       : std::to_string(h.effects) + " effects on him not drawn (" +
+                                                             std::to_string(h.effectsBody) + " on his own visual)";
             if (ok)
                 logger::Info("PhotoMode: Death hidden ({} mesh parts of his, {} of his weapons and {} of a held gun out "
-                             "of the scene)",
-                             h.bodyParts, h.weaponParts, h.gunParts);
+                             "of the scene; {})",
+                             h.bodyParts, h.weaponParts, h.gunParts, fxText);
             else
                 logger::Write(h.available ? "PhotoMode: Death's visual not found, Death stays shown"
                                           : "PhotoMode: hiding Death is not available (scene calls not found)");
+        } else if (fx != effects) {
+            effects = fx;
+            auto h = fixes::appearance::GetHideState();
+            logger::Info("PhotoMode: Death's effects {} (test switch; {} not drawn now, {} drawn again)",
+                         fx ? "hidden too" : "shown again", h.effects, h.effectsRestored);
         }
     } else if (hiding) {
         hiding = false;
         g_visualFound = false;
-        fixes::appearance::SetDeathHidden(false);
+        fixes::appearance::SetDeathHidden(false, gun);
+        gun = nullptr;
         auto h = fixes::appearance::GetHideState();
-        logger::Info("PhotoMode: Death shown again ({} of {} mesh parts back in their scene{})", h.restored,
-                     h.restoredParts, h.gone ? ", the rest dropped by the game meanwhile" : "");
+        logger::Info("PhotoMode: Death shown again ({} of {} mesh parts back in their scene{}; {} effects drawn again, "
+                     "{} gone or shown meanwhile)",
+                     h.restored, h.restoredParts, h.gone ? ", the rest dropped by the game meanwhile" : "",
+                     h.effectsRestored, h.effectsGone);
     }
 }
 
@@ -1080,6 +1099,8 @@ void SetKeepUnfaded(bool on) { g_keepUnfaded = on; }
 bool KeepUnfaded() { return g_keepUnfaded.load(); }
 void SetCloseNear(bool on) { g_closeNear = on; }
 bool CloseNear() { return g_closeNear.load(); }
+void SetHideEffects(bool on) { g_hideEffects = on; }
+bool HideEffects() { return g_hideEffects.load(); }
 
 bool Busy() { return g_pub.load() != St::Idle; }
 
@@ -1207,6 +1228,12 @@ void TestCloseUp(float distance) {
     for (int i = 0; i < 3; ++i) g_cam.pos[i] = focus[i] - f[i] * distance;
     g_hideDeath = false;
     ApplyLook();
+}
+
+void TestShowControls(bool shown) {
+    std::lock_guard lock(g_mx);
+    g_panel = shown;
+    g_panelHiddenAt = -100;  // no "show controls" hint either
 }
 
 void TestExit() {

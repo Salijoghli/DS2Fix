@@ -2342,7 +2342,7 @@ void DeathShadowTick(IDirect3DDevice9* dev, double dt) {
 void OnGameTick() {
     static bool hiding = false;
     if (g_hideWant.load()) {
-        g_hideOk = fixes::appearance::SetDeathHidden(true, fixes::gun::HeldGun());
+        g_hideOk = fixes::appearance::SetDeathHidden(true, fixes::gun::HeldGun(), false);  // mesh parts only (shadow)
         g_hideParts = fixes::appearance::GetHideState().bodyParts;  // game thread, as the hide itself
         hiding = true;
     } else if (hiding) {

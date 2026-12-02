@@ -48,7 +48,9 @@
 //     destructor).
 //   - Photo mode's "hide Death" (SetDeathHidden) uses the same parts: each mesh sub-visual of Death's visual and of
 //     his equipped weapons' visuals is taken out of its scene with Scene::remove (the call inside removeVisual) and
-//     later put back into that scene with Scene::add (the call inside addVisual).
+//     later put back into that scene with Scene::add (the call inside addVisual). The effects played on those visuals
+//     (gear hand effects, weapon trails, item ambient effects) are not mesh parts: each visual keeps them in its effect
+//     set, and their render proxies get the not-drawn byte the game's own fade sets (see "the effects played on Death").
 //   The Names for the override visuals are made with the game's Name constructor (registers the string with the
 //   game's name table) and kept for the session; their hashes are checked against gearlist::NameHash.
 //
@@ -72,6 +74,7 @@
 
 #include "appearancelist.h"
 #include "config.h"
+#include "effecthidelogic.h"
 #include "fixes/framelimiter.h"
 #include "fixes/itemhelp.h"
 #include "gearlist.h"
@@ -695,6 +698,123 @@ void CountScenes(const OutPart* parts, int n, int& inOwn, int& inAny) {
     }
 }
 
+// The pickup gun's visual (a WorldObject: its visual at the same place as an item's), nullptr if unreadable.
+void* GunVisual(void* gun) {
+    __try {
+        return gun ? At<void*>(gun, kItemVisual) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+// ---- photo mode: the effects played on Death (game thread)
+// Every effect played on a visual (Deathgrip's and Voidwalker's hand effects, weapon trails and glows, item ambient
+// effects, script effects) is in the visual's effect set (patches::kVisualEffectsGet / kVisualEffectsHide): weak
+// handles to its particle systems, each with a render proxy whose byte +0x120 keeps it from being drawn (what the
+// game's own fade of an actor sets). Death's mesh parts going out of the scene doesn't touch them: they are drawn on
+// their own at his nodes.
+constexpr int kVisualEffectSet = 0x80;  // Visual: effect set (nullptr until an effect was played on it)
+constexpr int kSetHandles = 0x20;       // effect set: weak handles {block, serial}, 16 bytes each, count at +0x28
+constexpr int kEffectProxy = 0x140;     // effect (particle system): its render proxy
+constexpr int kProxyHidden = 0x120;     // render proxy: not drawn while set
+bool g_fxReady = false;                 // both patterns found (the offsets above are the game's)
+struct OutFx {
+    void* proxy = nullptr;  // a proxy whose byte DS2Fix set (no reference: only ever matched against live effects)
+    int kind = 0;           // 0 Death, 1 an equipped weapon, 2 the pickup gun in his hands
+};
+constexpr int kMaxFx = 256;
+OutFx g_fx[kMaxFx];
+int g_fxCount = 0;
+void* g_fxGun = nullptr;  // the held gun of the last hide (read back through GunVisual, under SEH)
+std::atomic<int> g_fxOut{0}, g_fxBack{0}, g_fxGone{0};
+std::atomic<unsigned> g_fxRetaken{0};
+
+int FindFx(void* proxy) {
+    for (int i = 0; i < g_fxCount; ++i)
+        if (g_fx[i].proxy == proxy) return i;
+    return -1;
+}
+
+// Calls fn(proxy) for every live effect of `visual` with a render proxy (SEH).
+template <class Fn>
+void ForEachEffect(void* visual, Fn&& fn) {
+    __try {
+        void* set = visual ? At<void*>(visual, kVisualEffectSet) : nullptr;
+        if (!set) return;
+        int n = At<int>(set, kSetHandles + 8);
+        auto* h = n > 0 ? At<char*>(set, kSetHandles) : nullptr;
+        for (int i = 0; i < n && i < 512 && h; ++i, h += 16) {
+            void* block = At<void*>(h, 0);
+            if (!block || !effecthide::HandleLive(At<uint32_t>(block, 8), At<uint32_t>(h, 8))) continue;
+            void* effect = At<void*>(block, 0);
+            if (void* proxy = effect ? At<void*>(effect, kEffectProxy) : nullptr) fn(proxy);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void HideEffects(void* visual, int kind) {
+    ForEachEffect(visual, [kind](void* proxy) {
+        auto* hidden = static_cast<uint8_t*>(proxy) + kProxyHidden;
+        switch (effecthide::Decide(FindFx(proxy) >= 0, *hidden != 0)) {
+            case effecthide::OnHide::Take:
+                if (g_fxCount >= kMaxFx) return;
+                *hidden = 1;
+                g_fx[g_fxCount++] = {proxy, kind};
+                return;
+            case effecthide::OnHide::Retake:
+                *hidden = 1;
+                g_fxRetaken.fetch_add(1);
+                return;
+            default: return;
+        }
+    });
+}
+
+// The visuals whose effects are Death's: his own, his equipped weapons' and the held pickup gun's (nullptr skipped).
+template <class Fn>
+void ForEachDeathVisual(void* player, void* heldGun, Fn&& fn) {
+    if (void* v = ActorVisual(player)) fn(v, 0);
+    ForEachArmor(player, [&](void* item, void*, int slot) {
+        if (!al::IsWeaponSlot(slot) || !At<uint8_t>(item, kItemEquipped)) return;
+        if (void* wv = At<void*>(item, kItemVisual)) fn(wv, 1);
+    });
+    if (void* gv = GunVisual(heldGun)) fn(gv, 2);
+}
+
+// Clears the byte of every effect DS2Fix hid that is still live; the rest the game dropped meanwhile.
+void PutBackEffects(void* heldGun) {
+    int back = 0;
+    if (void* player = g_fxCount ? Player() : nullptr) {
+        ForEachDeathVisual(player, heldGun, [&](void* visual, int) {
+            ForEachEffect(visual, [&](void* proxy) {
+                auto* hidden = static_cast<uint8_t*>(proxy) + kProxyHidden;
+                int i = FindFx(proxy);
+                if (i < 0 || !effecthide::Restore(true, *hidden != 0)) return;
+                *hidden = 0;
+                g_fx[i].proxy = nullptr;  // once only (a proxy listed in two sets)
+                ++back;
+            });
+        });
+    }
+    g_fxBack = back;
+    g_fxGone = g_fxCount - back;
+    g_fxCount = 0;
+    g_fxOut = 0;
+}
+
+// DS2Fix's hidden effects that are drawn now (byte cleared), read back.
+int EffectsDrawn(void* heldGun) {
+    int drawn = 0;
+    if (void* player = g_fxCount ? Player() : nullptr)
+        ForEachDeathVisual(player, heldGun, [&](void* visual, int) {
+            ForEachEffect(visual, [&](void* proxy) {
+                if (FindFx(proxy) >= 0 && !At<uint8_t>(proxy, kProxyHidden)) ++drawn;
+            });
+        });
+    return drawn;
+}
+
 void __fastcall DollSetupDetour(void* doll, void* visual, void* desc) {
     g_dollSetupHook.call<void>(doll, visual, desc);
     for (void* d : g_dolls)
@@ -963,16 +1083,10 @@ bool PreviewParts(int& parts, int& inPreview) {
     return doll && CountInScene(visual, At<void*>(doll, kDollScene), parts, inPreview);
 }
 
-// The pickup gun's visual (a WorldObject: its visual at the same place as an item's), nullptr if unreadable.
-void* GunVisual(void* gun) {
-    __try {
-        return gun ? At<void*>(gun, kItemVisual) : nullptr;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return nullptr;
+bool SetDeathHidden(bool hidden, void* heldGun, bool effects) {
+    if (!hidden || !effects) {
+        if (g_fxCount) PutBackEffects(heldGun);
     }
-}
-
-bool SetDeathHidden(bool hidden, void* heldGun) {
     if (!hidden) {
         if (g_outCount) PutBackAll();
         return true;
@@ -984,7 +1098,7 @@ bool SetDeathHidden(bool hidden, void* heldGun) {
     if (!g_outCount) g_backCount = 0;  // a new hide: the last put-back list is history (its parts may be gone)
     TakeOutVisual(visual, 0);
     // His weapons (in hand or on his back): their own visuals, attached to his node tree. Nothing else (the horse, Dust,
-    // effects) is touched.
+    // world effects) is touched.
     ForEachArmor(player, [](void* item, void*, int slot) {
         if (!al::IsWeaponSlot(slot) || !At<uint8_t>(item, kItemEquipped)) return;
         if (void* wv = At<void*>(item, kItemVisual)) TakeOutVisual(wv, 1);
@@ -997,6 +1111,13 @@ bool SetDeathHidden(bool hidden, void* heldGun) {
     g_outBody = counts[0];
     g_outWeapons = counts[1];
     g_outGun = counts[2];
+    // The effects played on those visuals (every frame too: one the game starts or shows again is hidden again).
+    if (effects && g_fxReady) {
+        if (!g_fxCount) g_fxBack = g_fxGone = 0;
+        g_fxGun = heldGun;
+        ForEachDeathVisual(player, heldGun, [](void* v, int kind) { HideEffects(v, kind); });
+        g_fxOut = g_fxCount;
+    }
     return true;
 }
 
@@ -1013,7 +1134,29 @@ HideState GetHideState() {
     s.gone = g_lastGone.load();
     s.restoredParts = g_backCount;
     CountScenes(g_back, g_backCount, s.backInOwnScene, own);
+    s.effectsAvailable = g_fxReady;
+    s.effects = g_fxOut.load();
+    for (int i = 0; i < g_fxCount; ++i) s.effectsBody += g_fx[i].kind == 0;
+    s.effectsDrawn = EffectsDrawn(g_fxGun);
+    s.effectsRetaken = g_fxRetaken.load();
+    s.effectsRestored = g_fxBack.load();
+    s.effectsGone = g_fxGone.load();
     return s;
+}
+
+int DeathEffects(int& hidden) {
+    int total = 0;
+    hidden = 0;
+    if (!g_fxReady) return -1;
+    void* player = Player();
+    if (!player) return -1;
+    ForEachDeathVisual(player, nullptr, [&](void* visual, int) {
+        ForEachEffect(visual, [&](void* proxy) {
+            ++total;
+            hidden += At<uint8_t>(proxy, kProxyHidden) != 0;
+        });
+    });
+    return total;
 }
 
 // The inventory preview hooks (optional: without them a look changed while the inventory is open shows in the world
@@ -1123,6 +1266,8 @@ void Install() {
         return;
     }
     InstallPreview();
+    g_fxReady = memory::Resolve(patches::kVisualEffectsGet) && memory::Resolve(patches::kVisualEffectsHide);
+    if (!g_fxReady) logger::Write("Appearance: effect set calls not found; photo mode hides Death without his effects");
     g_ready = true;
     framelimiter::AddTickListener(OnTick);
     int weapons = 0;

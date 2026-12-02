@@ -34,6 +34,10 @@ void SetKeepUnfaded(bool on);
 bool KeepUnfaded();
 void SetCloseNear(bool on);
 bool CloseNear();
+// G (hide Death) also keeps the effects on him from being drawn (Deathgrip / Voidwalker hand effects, weapon trails and
+// glows); off: only his mesh parts, as before. Switching it while he is hidden applies at once.
+void SetHideEffects(bool on);
+bool HideEffects();
 
 // ---- In-game check (phototest.cpp)
 struct Status {
@@ -69,6 +73,7 @@ void TestSetAdjust(float brightness, float contrast, float saturation, int grain
 void TestShot();
 // Puts the camera distance units in front of Death's focus point, level, looking at him (and Death shown).
 void TestCloseUp(float distance);
+void TestShowControls(bool shown);  // as H: the button prompts shown / hidden (the check's screenshots)
 void TestExit();                // as Esc
 void TestFocusLoss(bool lost);  // as the window losing focus (true) / getting it back (false)
 // Frame reads: TestGrab reads the back buffer at the next frame (as a screenshot would, before the prompts);

@@ -9,6 +9,7 @@
 
 #include "appearanceicons_list.h"
 #include "appearancelist.h"
+#include "effecthidelogic.h"
 #include "settings.h"
 
 using namespace appearancelist;
@@ -151,4 +152,41 @@ TEST_CASE("appearance: every look's piece has an inventory icon (appearanceicons
         }
     CHECK(appearanceicons::kIconCount == 201 + 194);
     CHECK(std::string(appearanceicons::kSlotIcons[kShoulders]).rfind("ui_icons_small/", 0) == 0);
+}
+
+TEST_CASE("appearance: photo mode's effect hiding (effecthidelogic.h)") {
+    using namespace effecthide;
+    // The effect set's weak handle: live while the block word holds serial << 2 (low bits are flags).
+    CHECK(HandleLive(7u << 2, 7));
+    CHECK(HandleLive((7u << 2) | 3, 7));
+    CHECK_FALSE(HandleLive(8u << 2, 7));
+    CHECK_FALSE(HandleLive(0, 7));
+    // Hiding: only effects the game shows are taken; one the game hid itself is left to the game.
+    CHECK(Decide(false, false) == OnHide::Take);
+    CHECK(Decide(false, true) == OnHide::Leave);
+    CHECK(Decide(true, false) == OnHide::Retake);
+    CHECK(Decide(true, true) == OnHide::Keep);
+    // Putting back: only DS2Fix's own, and only while still hidden.
+    CHECK(Restore(true, true));
+    CHECK_FALSE(Restore(true, false));
+    CHECK_FALSE(Restore(false, true));
+    CHECK_FALSE(Restore(false, false));
+    // A whole hide / show round: the game had hidden one effect itself; after the round exactly that one stays hidden.
+    struct Fx {
+        bool hidden, recorded = false;
+    };
+    Fx fx[3] = {{false}, {true}, {false}};
+    for (Fx& f : fx) {
+        OnHide d = Decide(f.recorded, f.hidden);
+        if (d == OnHide::Take || d == OnHide::Retake) f.hidden = f.recorded = true;
+    }
+    for (const Fx& f : fx) CHECK(f.hidden);
+    fx[2].hidden = false;  // the game showed one again meanwhile: hidden again next frame
+    CHECK(Decide(fx[2].recorded, fx[2].hidden) == OnHide::Retake);
+    fx[2].hidden = true;
+    for (Fx& f : fx)
+        if (Restore(f.recorded, f.hidden)) f.hidden = f.recorded = false;
+    CHECK_FALSE(fx[0].hidden);
+    CHECK(fx[1].hidden);
+    CHECK_FALSE(fx[2].hidden);
 }

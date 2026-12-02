@@ -19,6 +19,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 ### Bug fixes (game bugs, always on)
 - **Skipping with Esc / Start** no longer opens the pause menu, also for cutscenes, videos and scenes the game skips
   itself (the key let go after the scene ended reached the game).
+### Bug fixes
+- **Photo mode**: hiding Death (G / pad Y) now also hides the effects on him, such as the Deathgrip and Voidwalker glow
+  on his hands and weapon trails and glows; they come back with him.
 
 ## v0.6.0 (2026-12-02)
 

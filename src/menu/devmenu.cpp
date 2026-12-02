@@ -252,6 +252,10 @@ void Testing() {
     if (ImGui::Checkbox("Photo: close-up near plane", &nearPlane)) menu::photomode::SetCloseNear(nearPlane);
     ImGui::SameLine();
     ImGui::TextDisabled("on: near plane 3 in photo mode (close-ups don't cut into Death); off: the game's own");
+    bool hideFx = menu::photomode::HideEffects();
+    if (ImGui::Checkbox("Photo: hide Death's effects too", &hideFx)) menu::photomode::SetHideEffects(hideFx);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: G also hides gear hand effects, trails and glows on Death; off: only his body and weapons");
     bool medallion = fixes::hud::KeepMedallion();
     if (ImGui::Checkbox("Right side: medallion unflipped", &medallion)) fixes::hud::SetKeepMedallion(medallion);
     ImGui::SameLine();

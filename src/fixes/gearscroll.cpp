@@ -772,7 +772,39 @@ int ActiveSlotGuarded(void* owner) {
         return -2;
     }
 }
+
+int SlotOfItem(void* item) {
+    void* cls = ClassOf(item);
+    for (int slot = 0; slot < gearlist::kSlots; ++slot)
+        for (std::string_view name : gearlist::kRadialGear[slot]) {
+            if (name.empty()) break;
+            uint64_t h = gearlist::NameHash(name);
+            if (g_isAName(cls, &h)) return slot;
+        }
+    return -1;
+}
+
+bool SelectSlot(void* owner, int slot) {
+    if (!g_canSet(owner)) return false;
+    Handle gear[kMaxGear];
+    int n = OwnedGear(owner, gear);
+    for (int i = 0; i < n; ++i)
+        if (SlotOfItem(gear[i].p) == slot) {
+            if (g_virtualOwner == owner) g_virtual = nullptr;
+            CallSetter(owner, gear[i].p);
+            return true;
+        }
+    return false;
+}
 }  // namespace
+
+bool TestSelectGear(int slot) {
+    void* owner = g_owner;
+    if (!owner || !OwnerAlive(owner) || !g_setActive || !g_isAName) return false;
+    bool ok = SelectSlot(owner, slot);
+    logger::Info("GearScroll: check: radial gear slot {} {}", slot, ok ? "selected" : "not owned / not selectable now");
+    return ok;
+}
 
 bool DeathgripTarget(void** gear, int* type, bool* valid) {
     void* owner = g_owner;

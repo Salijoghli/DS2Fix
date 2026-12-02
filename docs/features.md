@@ -71,7 +71,7 @@ Back hides all of them for a clean screen (and shows them again). Screenshots ne
 | T | D-pad right | film grain: as set in PostFX, off, light, medium, strong |
 | B / N / M + wheel | | brightness / contrast / saturation (hold the key and turn the wheel) |
 | X | | brightness, contrast and saturation back to normal |
-| G | Y (Triangle) | hide or show Death (with his weapons and a pickup gun in his hands) |
+| G | Y (Triangle) | hide or show Death (with his weapons, a pickup gun in his hands and the effects on him: Deathgrip's and Voidwalker's hand glow, weapon trails and glows) |
 | H | Back (View / Share) | hide or show the controls |
 | **Enter** | A (Cross) | screenshot |
 | **Esc** | B (Circle) | back to the pause menu |
