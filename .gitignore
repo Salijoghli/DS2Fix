@@ -3,3 +3,4 @@ out/
 .vs/
 *.log
 *.dmp
+__pycache__/
