@@ -399,6 +399,16 @@ every shown row is laid out and written again; a cache of "already written" text
 rows with a badge and no text. Every 0.5 s the shown rows' fields are read back; one without its text is written
 again and logged (`CollectTest` fails on it).
 
+## How the bloom soft limit works
+
+The HDR final pass (`0x14077A8C0`) adds its bloom texture (sampler 1) times the bloom scale (pixel shader c6, HDR
+object `+0x38`). `[PostFX] Bloom` up to 1.0 scales c6 (1.0 = the game). Above 1.0 a plain scale clipped wide bright
+areas (lava) to a flat sheet, so the game keeps its own 1x and DS2Fix draws the rest right after the pass's quad
+(`postfx.bloomDrawn`, `0x14077ADA2`, before the textures are unbound and the per-frame bloom texture is released):
+`shaders/bloom_add.hlsl`, additive, `(k - 1) * knee * (1 - exp(-x / knee))` per channel with `x` the game's bloom
+there (curve in `src/bloomlogic.h`, knee 0.15). Faint halos grow almost like the plain scale, large bloom levels off
+at `(k - 1) * 0.15`. If the pass can't run the plain scale is used. F2 Dev Testing switch while being tried.
+
 ## How the damage numbers guard works
 
 Floating damage numbers are Scaleform clips built by `HudDamageIndicator` (spawn at `0x1402A1598`). The game

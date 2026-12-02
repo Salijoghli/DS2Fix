@@ -21,7 +21,11 @@
 //                   multiplier (pRayParams.w) down to 0 (projmath::GodRayFade); on screen nothing changes.
 //   Heat haze       Bit 0xB gates the distortion composite (0x14076A620): heat haze and other refraction effects.
 //   Bloom           The HDR final pass (0x14077A8C0) passes the bloom scale (HDR object +0x38) to the pixel shader
-//                   (c6) every frame.
+//                   (c6) every frame; up to 1.0 DS2Fix scales it. Above 1.0 (soft limit, bloomlogic.h) the game keeps
+//                   its own 1x and DS2Fix draws the rest right after the pass's quad (patches::kPostBloomDrawn), from
+//                   the bloom texture still bound to sampler 1, additively through a soft knee (shaders/bloom_add.hlsl):
+//                   halos grow as before, wide bright areas (lava) level off instead of clipping to a flat sheet. If
+//                   that pass can't run, the plain scale is used. F2 Dev Testing switch while it is being tried.
 //   Sharpen         Not used by the D3D9 renderer. DS2Fix's own contrast-adaptive sharpen (CAS), run right after the
 //                   post chain returns, on the render target it left bound, so the HUD (drawn later) isn't
 //                   sharpened. If that never works (other thread, unexpected target format), it runs on the back
@@ -80,12 +84,14 @@
 #include "fixes/fov.h"
 #include "log.h"
 #include "memory.h"
+#include "bloomlogic.h"
 #include "patches.h"
 #include "projmath.h"
 #include "timing.h"
 
 #include "fixes/shaders/ao_blur_ps.h"
 #include "fixes/shaders/ao_ps.h"
+#include "fixes/shaders/bloom_add_ps.h"
 #include "fixes/shaders/fullscreen_vs.h"
 #include "fixes/shaders/photo_ps.h"
 #include "fixes/shaders/sharpen_ps.h"
@@ -109,6 +115,14 @@ std::atomic<uint32_t> g_dofHits{0}, g_clutHits{0}, g_clutOn{0}, g_godRayHits{0},
     g_hazeOn{0}, g_bloomHits{0}, g_sharpenRuns{0}, g_grainDraws{0};
 std::atomic<float> g_gameMaxBlur{0}, g_gameBloom{0}, g_gameBlurStart{0}, g_gameBlurRange{0};
 
+// Bloom above 1x (bloomlogic.h): the soft limit (F2 Dev Testing switch, not saved), its pass's runs, and whether it
+// failed (then the plain scale for the session). g_bloomExtra / g_bloomGame: render thread, set by OnBloom for the
+// pass's quad that follows.
+std::atomic<bool> g_bloomLimit{true};
+std::atomic<bool> g_bloomAddFailed{false};
+std::atomic<uint32_t> g_bloomAddRuns{0};
+float g_bloomExtra = 0, g_bloomGame = 0;
+
 // Self-test overrides (SetTestFocus / SetTestDistortion).
 std::atomic<bool> g_testFocus{false}, g_testDistortion{false};
 std::atomic<uint32_t> g_focusForced{0}, g_distortionFilled{0};
@@ -128,8 +142,8 @@ using SetParam_t = void(__fastcall*)(void* material, void* handle, const float* 
 SetParam_t g_setParam = nullptr;
 std::atomic<uint32_t> g_godRayFaded{0};
 SafetyHookMid g_godRayLightHook;
-SafetyHookMid g_dofHook, g_clutHook, g_godRaysHook, g_distortionHook, g_distortionClearHook, g_bloomHook, g_ssaoPassHook,
-    g_ssaoAmbientHook;
+SafetyHookMid g_dofHook, g_clutHook, g_godRaysHook, g_distortionHook, g_distortionClearHook, g_bloomHook,
+    g_bloomDrawnHook, g_ssaoPassHook, g_ssaoAmbientHook;
 SafetyHookInline g_chainHook;
 
 // ---- engine hooks (render thread)
@@ -243,12 +257,18 @@ void OnDistortionClear(safetyhook::Context&) {
     if (SUCCEEDED(dev->Clear(n, stripes, D3DCLEAR_TARGET, D3DCOLOR_ARGB(255, 255, 255, 255), 1.0f, 0)))
         g_distortionFilled.fetch_add(1, std::memory_order_relaxed);
 }
-// At 0x14077AA1D, after `movss xmm0, [rsi+0x38]`: xmm0 = bloom scale for this frame.
+// At 0x14077AA1D, after `movss xmm0, [rsi+0x38]`: xmm0 = bloom scale for this frame. Above 1x with the soft limit
+// the game keeps its scale and OnBloomDrawn adds the rest (bloomlogic::SplitBloom).
 void OnBloom(safetyhook::Context& ctx) {
     g_bloomHits.fetch_add(1, std::memory_order_relaxed);
-    g_gameBloom.store(ctx.xmm0.f32[0], std::memory_order_relaxed);
-    float k = g_bloom.load(std::memory_order_relaxed);
-    if (k != 1.0f) ctx.xmm0.f32[0] *= k;
+    float game = ctx.xmm0.f32[0];
+    g_gameBloom.store(game, std::memory_order_relaxed);
+    bool limit = g_bloomLimit.load(std::memory_order_relaxed) && g_bloomDrawnHook &&
+                 !g_bloomAddFailed.load(std::memory_order_relaxed);
+    bloomlogic::Split split = bloomlogic::SplitBloom(g_bloom.load(std::memory_order_relaxed), limit);
+    g_bloomExtra = split.extra;
+    g_bloomGame = game;
+    if (split.gameMul != 1.0f) ctx.xmm0.f32[0] *= split.gameMul;
 }
 
 // ---- shared D3D9 state (render thread)
@@ -351,6 +371,83 @@ HRESULT CreateOwnTexture(IDirect3DDevice9* dev, UINT w, UINT h, DWORD usage, D3D
     HRESULT hr = dev->CreateTexture(w, h, 1, usage, format, D3DPOOL_DEFAULT, out, nullptr);
     t_ownTexture = false;
     return hr;
+}
+
+// ---- bloom above 1x
+
+IDirect3DPixelShader9* g_bloomPS = nullptr;  // not a pool resource: survives Reset
+bool g_bloomLogged = false;
+
+// Draws the extra bloom (shaders/bloom_add.hlsl) additively into the HDR final pass's target, from its bloom texture
+// (sampler 1). True if drawn or nothing to draw (no bloom texture bound); false if it can't work (then the plain scale).
+bool AddBloom(IDirect3DDevice9* dev, float extra, float game) {
+    IDirect3DBaseTexture9* bloom = nullptr;
+    if (FAILED(dev->GetTexture(1, &bloom))) return false;
+    if (!bloom) return true;
+    IDirect3DSurface9* rt = nullptr;
+    D3DSURFACE_DESC rd{};
+    bool ok = bloom->GetType() == D3DRTYPE_TEXTURE && SUCCEEDED(dev->GetRenderTarget(0, &rt)) && rt &&
+              SUCCEEDED(rt->GetDesc(&rd));
+    if (ok && !g_bloomPS && FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(kBloomAddPS), &g_bloomPS))) {
+        g_bloomPS = nullptr;
+        ok = false;
+    }
+    if (ok) {
+        // The game's own pass: its sRGB read / write (the extra goes into the same space as its bloom) and its UV
+        // constant (c47, logged once: the quad here covers the whole target with UV 0..1).
+        DWORD srgbWrite = FALSE, srgbRead = FALSE;
+        dev->GetRenderState(D3DRS_SRGBWRITEENABLE, &srgbWrite);
+        dev->GetSamplerState(1, D3DSAMP_SRGBTEXTURE, &srgbRead);
+        float uv[4] = {};
+        dev->GetPixelShaderConstantF(47, uv, 1);
+        SavedState saved(dev, g_chainState);
+        ok = saved.ok();
+        if (ok) {
+            CommonStates(dev, rt);
+            dev->SetRenderState(D3DRS_SRGBWRITEENABLE, srgbWrite);
+            dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+            dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
+            dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+            dev->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+            dev->SetPixelShader(g_bloomPS);
+            dev->SetTexture(0, bloom);
+            dev->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+            dev->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+            dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+            dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+            dev->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+            dev->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, srgbRead);
+            float c0[4] = {game, extra, bloomlogic::kKnee, 1.0f / bloomlogic::kKnee};
+            dev->SetPixelShaderConstantF(0, c0, 1);
+            InScene(dev, [&] {
+                DrawQuad(dev, static_cast<float>(rd.Width), static_cast<float>(rd.Height), 0xFFFFFFFF, 0, 0, 1, 1);
+            });
+            g_bloomAddRuns.fetch_add(1, std::memory_order_relaxed);
+            if (!g_bloomLogged) {
+                g_bloomLogged = true;
+                D3DSURFACE_DESC bd{};
+                static_cast<IDirect3DTexture9*>(bloom)->GetLevelDesc(0, &bd);
+                logger::Info("PostFX: bloom above 1x through the soft limit (x{:.2f} extra, game scale {:.3f}): target "
+                             "{}x{} format {} sRGB write {}, bloom texture {}x{} format {}, game UV constant ({:.3f}, "
+                             "{:.3f}, {:.3f}, {:.3f})", extra, game, rd.Width, rd.Height, static_cast<int>(rd.Format),
+                             srgbWrite, bd.Width, bd.Height, static_cast<int>(bd.Format), uv[0], uv[1], uv[2], uv[3]);
+            }
+        }
+    }
+    if (rt) rt->Release();
+    bloom->Release();
+    return ok;
+}
+
+// At 0x14077ADA2, right after the HDR final pass drew its quad (render thread): the extra bloom above 1x.
+void OnBloomDrawn(safetyhook::Context&) {
+    float extra = g_bloomExtra, game = g_bloomGame;
+    g_bloomExtra = 0;
+    if (!(extra > 0.0f) || !(game > 0.0f)) return;
+    IDirect3DDevice9* dev = g_device.load();
+    if (!dev) return;
+    if (!AddBloom(dev, extra, game) && !g_bloomAddFailed.exchange(true))
+        logger::Write("PostFX: the bloom soft limit pass could not run; bloom above 1x is the plain scale");
 }
 
 // ---- sharpen
@@ -1303,6 +1400,8 @@ TestState GetTestState() {
     t.hazeHits = g_hazeHits.load(r);
     t.hazeGameOn = g_hazeOn.load(r);
     t.bloomHits = g_bloomHits.load(r);
+    t.bloomLimit = g_bloomLimit.load(r) && g_bloomDrawnHook && !g_bloomAddFailed.load(r);
+    t.bloomAddRuns = g_bloomAddRuns.load(r);
     t.sharpenRuns = g_sharpenRuns.load(r);
     t.grainDraws = g_grainDraws.load(r);
     t.lastGameMaxBlur = g_gameMaxBlur.load(r);
@@ -1342,6 +1441,12 @@ TestState GetTestState() {
 }
 
 void SetTestFocus(bool on) { g_testFocus = on; }
+
+bool BloomLimit() { return g_bloomLimit.load(std::memory_order_relaxed); }
+void SetBloomLimit(bool on) {
+    if (g_bloomLimit.exchange(on) != on)
+        logger::Info("PostFX: bloom above 1x {} (Dev tab)", on ? "through the soft limit" : "as a plain scale");
+}
 
 const char* PhotoFilterName(int filter) { return kLooks[std::clamp(filter, 0, kPhotoFilterCount - 1)].name; }
 
@@ -1383,6 +1488,7 @@ void Install() {
     add(Hook(g_distortionHook, patches::kPostDistortion, OnDistortion), "heat haze");
     add(Hook(g_distortionClearHook, patches::kPostDistortionClear, OnDistortionClear), "heat haze test fill");
     add(Hook(g_bloomHook, patches::kPostBloom, OnBloom), "bloom");
+    add(Hook(g_bloomDrawnHook, patches::kPostBloomDrawn, OnBloomDrawn), "bloom soft limit");
     bool ssaoPass = Hook(g_ssaoPassHook, patches::kPostSsaoPass, OnSsaoPass);
     bool ssaoAmbient = Hook(g_ssaoAmbientHook, patches::kPostSsaoAmbient, OnSsaoAmbient);
     if (ssaoPass != ssaoAmbient) {  // half an override would compute SSAO the ambient pass ignores (or the reverse)

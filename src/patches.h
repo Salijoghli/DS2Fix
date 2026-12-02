@@ -666,6 +666,13 @@ inline constexpr PatchSpec kPostDistortionClear{
 // HDR final pass (0x14077A8C0): after `movss xmm0, [rsi+0x38]` (bloom scale), before it goes to pixel shader c6.
 inline constexpr PatchSpec kPostBloom{
     "postfx.bloom", "F3 0F 10 46 38 F3 0F 11 45 B7 F3 0F 10 4E 24", 5, 0x77AA1D, 0};
+// HDR final pass: right after its full-screen quad is drawn (`call 0x14074C4A8` with the renderer at rsi+0x108), before
+// the material ends and its textures are unbound: the pass's target is still render target 0 and its bloom texture
+// sampler 1 (linear filtering; sampler 0 = the scene, 2 = the adapted luminance). The bloom texture is a per-frame
+// temporary, released at the end of this function. Bloom above 1x adds its soft-knee pass here.
+inline constexpr PatchSpec kPostBloomDrawn{
+    "postfx.bloomDrawn", "48 8B 8E 08 01 00 00 E8 ?? ?? ?? ?? 48 8B 03 48 8B CB FF 50 68 48 8B 8E 10 01 00 00", 12,
+    0x77ADA2, 0};
 // Scene pass (renderer vfunc 0xA8, 0x14076B5D8): `shr eax, 4` on the renderer flags right before the game's SSAO pass
 // (0x140768D44) is called; bit 4 = SSAO (the Options screen's SSAO switch).
 inline constexpr PatchSpec kPostSsaoPass{"postfx.ssaoPass", "8B 46 24 C1 E8 04 41 84 C4 74 08 48 8B CE E8", 3, 0x76B8C0, 0};
@@ -1602,7 +1609,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
                                  kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
-                                 kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostChain,
+                                 kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck,

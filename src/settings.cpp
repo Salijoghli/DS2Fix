@@ -338,7 +338,8 @@ std::vector<Setting> Build() {
     add({"Graphics/Effects", L"PostFX", L"DepthOfField", "Depth of field strength",
          "Blur of distant (or near) areas. 1.0 = game default, 0 = always sharp.", K::Float, 1, 0, 2, "%.2f", nullptr,
          {}, false, fixes::postfx::Reload});
-    add({"Graphics/Effects", L"PostFX", L"Bloom", "Bloom strength", "Glow around bright light. 1.0 = game default, 0 = off.",
+    add({"Graphics/Effects", L"PostFX", L"Bloom", "Bloom strength", "Glow around bright light. 1.0 = game default, 0 = off. Above 1 halos grow; wide bright areas such as lava "
+         "level off instead of washing out.",
          K::Float, 1, 0, 3, "%.2f", nullptr, {}, false, fixes::postfx::Reload});
     add({"Graphics/Effects", L"PostFX", L"ColorGrading", "Colour grading",
          "The colour tint each area applies to the picture. Off shows the unfiltered colours.", K::Bool, 1, 0, 0,

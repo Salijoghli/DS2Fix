@@ -21,6 +21,7 @@
 #include "fixes/gearscroll.h"
 #include "fixes/enemyinfo.h"
 #include "fixes/hud.h"
+#include "fixes/postfx.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
 #include "menu/photomode.h"
@@ -264,6 +265,10 @@ void Testing() {
     if (ImGui::Checkbox("Right side: medallion unflipped", &medallion)) fixes::hud::SetKeepMedallion(medallion);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the medallion glyph reads as in the game (its frame stays mirrored); off: all mirrored");
+    bool bloomLimit = fixes::postfx::BloomLimit();
+    if (ImGui::Checkbox("Bloom above 1: soft limit", &bloomLimit)) fixes::postfx::SetBloomLimit(bloomLimit);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: Bloom 1-3 grows halos but wide bright areas (lava) don't wash out; off: a plain scale");
     // [HUD] BossName, switched for this session only (an in-memory override; DS2Fix.ini is not written).
     bool bossTop = _wcsicmp(config::GetString(L"HUD", L"BossName").c_str(), L"Top") == 0;
     if (ImGui::Checkbox("Boss name at the top", &bossTop)) {
