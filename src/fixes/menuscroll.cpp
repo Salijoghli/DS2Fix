@@ -75,6 +75,7 @@
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
+#include "fixes/shop.h"
 #include "fixes/keycombos.h"
 #include "fixes/radialmenu.h"
 #include "fixes/worldmap.h"
@@ -657,6 +658,8 @@ void OnTick() {
         int wheelNotches = static_cast<int>(dw / 120);
         if (menu && OverDescription()) {
             g_desc.notches += wheelNotches;  // scrolled by the page's next draw; no arrow press
+        } else if (menu && shop::TakeWheel(wheelNotches)) {
+            // over the highlighted shop row that takes a quantity: the quantity changes (fixes/shop.cpp)
         } else {
             notches += wheelNotches;
             if (menu && g_test.on)

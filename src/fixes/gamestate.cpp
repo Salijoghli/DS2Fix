@@ -148,6 +148,17 @@ const char* ActiveWindowName() {
     return name ? name : "";
 }
 
+void* WindowManager() { return g_wm.load(std::memory_order_relaxed); }
+void* ActiveWindowNow() {
+    void* wm = WindowManager();
+    return wm ? ReadPtr(wm, kActiveOffset) : nullptr;
+}
+void* OverlayWindowNow() {
+    void* wm = WindowManager();
+    return wm ? ReadPtr(wm, kOverlayOffset) : nullptr;
+}
+const char* WindowName(void* window) { return window ? NameOf(window) : nullptr; }
+
 void Install() {
     framelimiter::AddTickListener(Update);
     logger::Write("GameState: installed (gameplay vs menus, for gear switching and menu scrolling)");

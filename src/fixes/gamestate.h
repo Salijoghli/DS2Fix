@@ -18,4 +18,11 @@ bool InMenu();
 const char* Reason();
 // Game thread: name of the menu window in front ("ui_inventory/CharacterMenu_Character", ...), "" if none or unknown.
 const char* ActiveWindowName();
+// Live reads of the WindowManager (game thread; nullptr before it was found / when none): the active window and the
+// overlay window right now (not as of the frame start), and the name a window object was looked up by (nullptr if
+// unknown). For features that must see a window open or close within the frame (shop popups).
+void* WindowManager();
+void* ActiveWindowNow();
+void* OverlayWindowNow();
+const char* WindowName(void* window);
 }  // namespace fixes::gamestate

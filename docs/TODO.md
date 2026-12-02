@@ -10,6 +10,11 @@ finish items here, never in scattered notes. Dates are when the user asked for i
   set. Cutscene set also covers finishers / scripted moves (AnimCameraState ShowCinematicBars); Bink videos untouched.
   Open: build (unbuilt: game was running) and one in-game run of `DS2Fix_barstest` (forced + lock-on parts; add
   `goto=` / `scene=` lines for a real scene), then the user's look at both settings.
+- [ ] Shops (user, 2026-12-02): "Random Item" popup only for random results (Legacy Artifact gave it too) and buying
+  several at once. Built on work/shop-multi (src/fixes/shop.cpp, `[Shop] MultiBuy` / `SkipFixedPopup`), unbuilt
+  and untested in game: the merchant movies are not dumped, so the row's number fields are found at run time and
+  the popup is closed through WindowManager.dialogResult. Test with DS2Fix_shoptest at Vulgrim (docs/development.md);
+  if the row is not found, dump ui_vulgrim_menu/VenderMenu and ui_merchant/genericitempopup (research/dump).
 - [ ] Climbing at high frame rates (#32 vine walls, #33 above ~140 FPS). Built on work/climb-fps
   (src/fixes/climb.cpp, always on): the climb state's stuck check (move < 1.22 units per frame for 11 frames ->
   that direction refused) and the move states' one (0.32 units per frame) scaled with dt above 60 FPS. Open: one

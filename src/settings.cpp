@@ -40,6 +40,7 @@
 #include "fixes/postfx.h"
 #include "fixes/sacrifice.h"
 #include "fixes/savebackup.h"
+#include "fixes/shop.h"
 #include "fixes/randomizer.h"
 #include "fixes/renderer.h"
 #include "menu/cameditor.h"
@@ -445,6 +446,17 @@ std::vector<Setting> Build() {
          "Chance per sacrificed special ability. Kept low on purpose so possessed weapons don't get overpowered.",
          K::Int, 10, 1, 100, "%.0f%%", nullptr, {}, false, fixes::sacrifice::Reload, fixes::sacrifice::Enabled,
          "Turn on Special abilities can carry over to use this"});
+    // ---- Shops
+    add({"General/Shops", L"Shop", L"MultiBuy", "Buy several at once",
+         "In the merchants' and Vulgrim's shops, Left / Right (D-pad, left stick, or the mouse wheel over the row) "
+         "set how many of the highlighted item to buy, up to what your gilt and Boatman coins pay for (20 at most). "
+         "Accept buys them one after another; what boxes gave is listed in one popup. For items the shop sells "
+         "without limit (Vulgrim's boxes, ...); potions keep the game's own count.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::shop::Reload});
+    add({"General/Shops", L"Shop", L"SkipFixedPopup", "Skip the popup for fixed items",
+         "The \"Random Item\" popup only comes for purchases whose result is random (Vulgrim's Gilded, Jeweled and "
+         "other boxes). An item that is always the same (the Legacy Artifact, ...) just goes to the inventory.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::shop::Reload});
     // ---- Enemy level scaling
     {
         using namespace fixes::levelscaling;
@@ -572,6 +584,7 @@ std::vector<Setting> Build() {
         {L"Appearance", L"Primary", "Primary"},
         {L"Appearance", L"Secondary", "Secondary"},
         {L"Sacrifice", L"Enabled", "Ability carry-over"},
+        {L"Shop", L"SkipFixedPopup", "No popup, fixed items"},
         {L"SaveBackup", L"Enabled", "Back up saves"},
         {L"SaveBackup", L"Keep", "Backups per slot"},
     };

@@ -17,6 +17,13 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   (`[Camera] NoLockOnBars`) and **No black bars in cutscenes** (`[Camera] NoCutsceneBars`, also finishers and other
   scripted moves) remove the letterbox bars the game slides in. The picture under them is always drawn, so the full
   frame shows; pre-rendered videos keep the bars that are in the video.
+- **Buy several at once** in the merchants' and Vulgrim's shops: Left / Right (D-pad, left stick, or the mouse
+  wheel over the row) set how many of the highlighted item to buy, up to what your gilt and Boatman coins pay
+  for (20 at most); the row shows the number and the total price. Accept buys them one after another and stops
+  early if one can't be bought; for boxes one popup lists everything they gave. For items the shop sells without
+  limit (Vulgrim's boxes, the Legacy Artifact, ...). `[Shop] MultiBuy` (on)
+- **No "Random Item" popup for fixed items**: the popup only comes when a purchase's result is random
+  (Vulgrim's boxes); the Legacy Artifact just goes to the inventory. `[Shop] SkipFixedPopup` (on)
 ### Changes
 - **Jump camera landings stay still**: after a jump the camera no longer slides or dips when Death lands. It stays
   where it was until the game's own camera has caught up with it, and the small camera shake of a normal jump

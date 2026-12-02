@@ -1611,6 +1611,67 @@ inline constexpr PatchSpec kFocusTargetCtor{
     "D4 01 00 00",
     5, 0x20A982, 0};
 
+// Shops (src/fixes/shop.cpp). The merchant screens' UI control, script class MerchantMenu (natives registered at
+// 0x14024B4BE..0x14024C4BA; Vulgrim's ui_vulgrim_menu/vendermenu holds one): +0x178 the merchant's script object,
+// +0x180 mode (0 = the player buys), +0x190 Item** shown list, +0x198 its count (merchantIndex = position).
+// MerchantMenu::commitTransaction(menu, int index, int count) (0x14024FAB0): one purchase of list entry `index`
+// (count only for stacks; anything else is one item, a clone when the item's DepletesFromMerchant is off), takes the
+// gilt and Boatman coins, then fires the merchant script's onItemPurchased(player, item) and onTransactionComplete(menu)
+// (Vulgrim's boxes roll their loot in the first and open the "Random Item" popup in the second). No funds or room
+// check of its own (canTransactionCommit is asked first). Inline hook.
+inline constexpr PatchSpec kMerchantCommit{
+    "shop.commitTransaction",
+    "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 B8 48 81 EC 10 01 00 00 48 C7 45 08 FE FF FF FF", 0,
+    0x24FAB0, 0};
+// MerchantMenu::getItemDetails(menu, control, callbackName, int index) (0x1402504C8): the movie asks for the
+// highlighted row's details (fires onMerchantItemChangeFocus). Mid hook at the entry: rcx = menu, r9d = index.
+inline constexpr PatchSpec kMerchantItemDetails{
+    "shop.getItemDetails",
+    "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC D0 00 00 00 48 C7 45 17 FE FF FF FF 48 89 58 18 49 "
+    "63 D9",
+    0, 0x2504C8, 0};
+// Script Merchant.generateItemsWithAttributeLevelTable (0x1404BC3A0): rolls items from a loot table. Merchant scripts
+// use it for their stock and Vulgrim's (and the DLC merchants') boxes for what a box gives. Mid hook at the entry.
+inline constexpr PatchSpec kMerchantLootRoll{
+    "shop.generateItems",
+    "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 50 83 64 24 40 00 49 8B D9 41 8B F8 48 8B F2 E8 ?? ?? ?? ?? 48 8B 84 24 "
+    "88 00 00 00",
+    0, 0x4BC3A0, 0};
+// Script WindowManager.dialogResult(int) (0x140233744): (wm, ScriptValue** value; the reference is consumed). What a
+// popup's buttons end in (ui_core/genericpopup returnTrue = dialogResult(1)): the overlay's setDialogResults and the
+// active window's setDialogResultsEx get the value. Called, not hooked.
+inline constexpr PatchSpec kDialogResult{
+    "shop.dialogResult",
+    "48 89 54 24 10 53 57 48 83 EC 38 48 C7 44 24 28 FE FF FF FF 48 8B FA 48 8B D9 8B 05 ?? ?? ?? ??", 0, 0x233744,
+    0};
+// MerchantMenu::canTransactionCommit's funds check (0x14024F4AF): price(menu, item) (call at +6, 0x14024CAE0: the
+// buyback price or the item's value times the merchant script's price scalar), the player's gilt (call at +0x10,
+// 0x1404A37D4; ignores rcx), and the Boatman price (item +0x318, else call at +0x26, 0x1405C265C: its description's
+// BoatmanCost) against the coins ([player+0xE18]+0x30). Not hooked.
+inline constexpr PatchSpec kMerchantFundsCheck{
+    "shop.fundsCheck",
+    "48 8B D7 49 8B CE E8 ?? ?? ?? ?? 8B D8 48 8B CE E8 ?? ?? ?? ?? 3B D8 7F ?? 8B 87 18 03 00 00 85 C0 7F ?? 48 8B CF "
+    "E8 ?? ?? ?? ?? 48 8B 8E 18 0E 00 00 3B 41 30",
+    0, 0x24F4AF, 0};
+inline constexpr int kFundsPriceCall = 6, kFundsGiltCall = 0x10, kFundsBoatmanCall = 0x26;
+// MerchantMenu's willTrade(menu, Item** ref) (0x14024F154; the reference is consumed): in Buy mode the merchant
+// script's willSellItemToPlayer(item), in Sell mode willBuyItemFromPlayer. canTransactionCommit and the row builder
+// ask it. Called, not hooked.
+inline constexpr PatchSpec kMerchantWillTrade{
+    "shop.willTrade", "48 89 54 24 10 55 53 56 57 41 57 48 8B EC 48 83 EC 40 48 C7 45 F8 FE FF FF FF 48 8B F2 4C 8B F9",
+    0, 0x24F154, 0};
+// In commitTransaction, the stack test (`mov rdx, [rip+X]` before isA, 0x1402502AB): X holds the Consumable class
+// (stacking items: potions, ...). Not hooked.
+inline constexpr PatchSpec kMerchantConsumableRef{
+    "shop.consumableClassRef",
+    "48 8B 15 ?? ?? ?? ?? 48 8B C8 41 FF 50 20 84 C0 0F 84 ?? ?? ?? ?? 48 8B 07 48 8B CF FF 50 08 48 8B 10", 0,
+    0x2502AB, 0};
+// Inventory::getContainer(inventory, Handle* out, const Name* container) (0x1406010BC), as canTransactionCommit asks
+// for the bought item's container (its description's Container, +0x1D8). Not hooked.
+inline constexpr PatchSpec kInventoryGetContainer{
+    "shop.getContainer",
+    "48 8B C4 48 89 50 10 56 57 41 56 48 83 EC 40 48 C7 40 E0 FE FF FF FF 48 89 58 18 48 89 68 20", 0, 0x6010BC, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kGameTime, kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kIdleHeartbeat, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
@@ -1645,5 +1706,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kVisualEffectsGet, kVisualEffectsHide,
                                  kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId,
                                  kAkInitSettingsCopy, kAkPlatformSettingsCopy, kAkEngineStartTimer,
-                                 kBossManagerRef, kFocusTargetCtor};
+                                 kBossManagerRef, kFocusTargetCtor,
+                                 kMerchantCommit, kMerchantItemDetails, kMerchantLootRoll, kDialogResult,
+                                 kMerchantFundsCheck, kMerchantWillTrade, kMerchantConsumableRef, kInventoryGetContainer};
 }  // namespace patches
