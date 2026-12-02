@@ -60,6 +60,8 @@ F2), plus reading and rewriting last session's scratch scripts.
 - **Fewest launches**: one launch for all self-driving probes that don't fight over keys (several flag files at
   once); one more for the checks that need a different place or setting. Back up once per session, hash-check after
   every launch.
+- **Key-pressing probes never share a launch with menu tests** (run34: JumpTest's Space presses toggled Mod Settings
+  rows ~60 times while that page was open).
 - **Never at launch**: probes that open menus at startup (pausetest `modsettings`); start them with `-Attach` once
   in the world.
 - **Report as you go**: write each check's result line into the work dir as soon as it's known, so an aborted
