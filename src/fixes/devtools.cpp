@@ -123,6 +123,11 @@ bool g_probe = false;
 double g_probeDelay = 3;
 int g_probeTotal = 0, g_probeFailed = 0;
 bool g_probeReported = false;
+// "listen=1" in DS2Fix_devtest: commands written into DS2Fix_devcmd during the session are run (tools/session/dev.py).
+bool g_listen = false;
+double g_listenNext = 0;
+int g_listenBatch = 0;      // commands of the file batch still to report ("done" line once the queue is empty)
+unsigned g_listenFails = 0;  // FailCount() when the batch was queued
 double g_played = 0, g_lastHud = 0;
 
 // The command being run when it takes more than one step.
@@ -1198,10 +1203,43 @@ void OnWhere(void* /*hud*/, void* /*movie*/) {
     if (changed || force) logger::Info("{}", line);
 }
 
+std::vector<std::string> ProbeCommands(const std::wstring& flag, double* delay, bool* listen = nullptr);
+
+// listen=1: a DS2Fix_devcmd file (one command per line or ';'-separated) is read twice a second, deleted and its
+// commands queued; once they have all run, "Dev: DS2Fix_devcmd done" (dev.py waits for that line).
+void PollCommandFile(double now) {
+    if (!g_listen || now < g_listenNext) return;
+    g_listenNext = now + 0.5;
+    if (g_listenBatch > 0) {
+        bool idle;
+        {
+            std::lock_guard lk(g_m);
+            idle = g_queue.empty() && g_run.phase == Phase::Idle;
+        }
+        if (idle) {
+            logger::Info("Dev: DS2Fix_devcmd done ({} command(s), {} failure(s))", g_listenBatch,
+                         g_failCount.load() - g_listenFails);
+            g_listenBatch = 0;
+        }
+        return;
+    }
+    std::wstring file = g_dir + L"DS2Fix_devcmd";
+    if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    std::vector<std::string> cmds = ProbeCommands(file, nullptr);
+    DeleteFileW(file.c_str());
+    g_listenFails = g_failCount.load();
+    int queued = 0;
+    for (auto& c : cmds) queued += Queue(c) ? 1 : 0;
+    g_listenBatch = queued > 0 ? queued : 0;
+    logger::Info("Dev: DS2Fix_devcmd: {} of {} command(s) queued", queued, cmds.size());
+    if (!queued) logger::Info("Dev: DS2Fix_devcmd done (0 command(s), 0 failure(s))");
+}
+
 void OnHudUpdate(void* /*hud*/, void* movie) {
     double now = timing::Seconds();
     double dt = g_lastHud > 0 ? std::min(now - g_lastHud, 0.25) : 0;
     g_lastHud = now;
+    PollCommandFile(now);
     {
         std::lock_guard lk(g_m);
         if (g_queue.empty() && g_run.phase == Phase::Idle && !g_probe) return;
@@ -1221,7 +1259,7 @@ void OnHudUpdate(void* /*hud*/, void* movie) {
 }
 
 // The commands of a DS2Fix_devtest file (delay=, if any, into *delay).
-std::vector<std::string> ProbeCommands(const std::wstring& flag, double* delay) {
+std::vector<std::string> ProbeCommands(const std::wstring& flag, double* delay, bool* listen) {
     std::ifstream f(flag);
     std::string line;
     std::vector<std::string> cmds;
@@ -1231,6 +1269,10 @@ std::vector<std::string> ProbeCommands(const std::wstring& flag, double* delay) 
             if (part.empty()) continue;
             if (part.rfind("delay=", 0) == 0) {
                 if (delay) *delay = std::clamp(std::atof(part.c_str() + 6), 0.0, 3600.0);
+                continue;
+            }
+            if (part == "listen=1") {
+                if (listen) *listen = true;
                 continue;
             }
             if (part == "bosscases=1") {
@@ -1269,7 +1311,7 @@ bool ChangesGame(const std::vector<std::string>& cmds) {
 void ReadProbe() {
     std::wstring flag = g_dir + L"DS2Fix_devtest";
     if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
-    std::vector<std::string> cmds = ProbeCommands(flag, &g_probeDelay);
+    std::vector<std::string> cmds = ProbeCommands(flag, &g_probeDelay, &g_listen);
     DeleteFileW(flag.c_str());
     // On at launch, before the game's Continue autosave (which would otherwise rotate a real backup and write the real
     // slot): InstallEarly switched it on from DllMain already; this also hooks the Steam write once Steam is up.
@@ -1281,6 +1323,9 @@ void ReadProbe() {
         for (auto& c : cmds) g_queue.push_back(c);
     }
     logger::Info("DevTest: probe on, {} command(s) after {:.0f} s of gameplay", cmds.size(), g_probeDelay);
+    if (g_listen)
+        logger::Info("Dev: listening for commands in DS2Fix_devcmd (one per line; read and deleted every 0.5 s in "
+                     "gameplay)");
 }
 }  // namespace
 

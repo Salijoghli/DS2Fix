@@ -20,11 +20,11 @@ python -I tools/session/close.py && python -I tools/session/restore.py A    # mu
 | `launch.py`, `ingame.py` | The two halves of start.py on their own |
 | `do.py "<steps>"` | Keys, holds, mouse, waits, screenshots, F2 clicks, `waitlog:` on the running game (list in its header) |
 | `waitfor.py <regex> [s] [now]` | Waits for a log line (only new ones with `now`) |
-| `menu.py open\|closed`, `dev.py "<cmd>"`, `pos.py` | F2 menu state; one dev toolkit command typed into F2 > Dev; where Death is (last `Where:` line, F2 crop) |
+| `menu.py open\|closed`, `dev.py "<cmd>" ["<cmd>" ...]`, `pos.py` | F2 menu state; dev toolkit commands mid-session, one at a time, through the file `DS2Fix_devcmd` (start.py puts `listen=1` into DS2Fix_devtest; no F2 clicks: run35's click hit a Graphics slider and wrote DS2Fix.ini), each waiting for `Dev: DS2Fix_devcmd done`; where Death is (last `Where:` line, F2 crop) |
 | `grid.py <out> <globs>` | Contact sheet with file names, to review many shots in one picture |
 | `close.py` | WM_CLOSE, waits for the exit, runs `tools/exitcheck.ps1` |
 
 Paths: `DS2_WORK` (default: a new `build/session/session-<date>[-n]`, remembered in `build/session/current`),
 `DS2_SHOTS` (default `build/shots/<work dir name>`), `DS2_GAME` (default: found through Steam). The save folders are
-found by listing, so no Steam user id appears in the scripts. Window pixels in `dev.py` / `pos.py` are for 2560x1440.
+found by listing, so no Steam user id appears in the scripts. Window pixels in `pos.py` are for 2560x1440.
 Write each check's result line into `<work>/results.txt` as soon as it is known.

@@ -48,6 +48,9 @@
 // world, the same region again, a waypoint, back). A travel counts as done when a level load or a loading screen was
 // seen (a warp inside Death's world shows only the loading screen) or Death moved far; refused for a region, the
 // nearest fast travel point of its world is used and Death is put at the target.
+// `listen=1` in DS2Fix_devtest: during the session, a file DS2Fix_devcmd in the game folder (commands as in
+// DS2Fix_devtest) is read every 0.5 s of HUD updates, deleted, and its commands queued; "Dev: DS2Fix_devcmd done (N
+// command(s), M failure(s))" once they have run (tools/session/dev.py writes it: no clicking in F2).
 // Save guard: the first command that changes the game (anything but reads and wait) switches on
 // savebackup::SetDevGuard: from then on, for the rest of the session, the game's save writes go to a temp folder and its
 // Steam Cloud writes are dropped, so an autosave after a dev jump never replaces the real save.

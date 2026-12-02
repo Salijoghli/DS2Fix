@@ -8,7 +8,7 @@
 #   shot:<name> (<shots>/<name>.jpg) | half:<name> (<work>/<name>.jpg, half size)
 #   aim:<name>,<s> (hold Q for s seconds, screenshot, release) | raim:<name>,<s> (the same with the right mouse button)
 #   f2:open|closed | mclick:<x>,<y> | cursor:<x>,<y> (F2 overlay, window pixels) | type:<text>
-#   dev:<command> (F2 > Dev command field at y 882; dev.py)
+#   dev:<command> (one dev toolkit command through dev.py: the DS2Fix_devcmd file, no F2 clicks)
 # Every step is logged to <work>/driver.log; the last game menu window is printed at the end.
 import os
 import re

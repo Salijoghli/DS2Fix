@@ -810,7 +810,10 @@ spot), at the waypoint asked for (more than 300 units off) or at the region's sp
 nearest the target is used and Death is put at the target (`src/wherelogic.h` travel helpers, unit tested). The probe
 option `travelcases=1` in `DS2Fix_devtest` runs every kind of travel. Every command that changes the game (all but reads, `wait`,
 `savepos`) switches the save guard on first; a `DS2Fix_devtest` that changes the game switches it on at launch, before
-the Continue autosave (the Steam Cloud block is armed at the first redirected save, once Steam is up).
+the Continue autosave (the Steam Cloud block is armed at the first redirected save, once Steam is up). With
+`listen=1` in `DS2Fix_devtest` the toolkit also reads a file `DS2Fix_devcmd` (same command syntax) every 0.5 s of HUD
+updates, deletes it, queues its commands and logs `Dev: DS2Fix_devcmd done (N command(s), M failure(s))` once they
+have run: `tools/session/dev.py` sends mid-session commands that way instead of clicking into the F2 overlay.
 
 `set=<Section>/<Key>=<value>` changes a DS2Fix setting for the session: it looks the key up in the settings registry
 (`settings::Find`), parses the text as the setting's kind (`settings::Parse`: numbers clamped to the slider's range, a
