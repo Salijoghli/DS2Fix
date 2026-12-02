@@ -595,3 +595,28 @@ Dumps: `D:\dev\re\swf2\CharacterMenu_Options.swf` (AS: `D:\dev\re\as2\CharacterM
 - Probe: `ModMenuTest: tab ...` adds columns / scrolls / help box / `layout ok` (rows where the layout put them,
   inside the area and the visible stage), `N of N settings have a row`, the HUD preset row's place, and the READY
   line lists the key targets; modmenutest.ps1 checks them and presses Down / Up and Right / Left.
+
+### 10.9 v0.6.0 layout broken at 2560 x 1440 (2026-12-02)
+
+- User screenshot (Graphics tab): the headings "Preset" / "Detail" in a column of their own left of their rows,
+  "Effects" drawn over "Stop light popping", the third column cut at the right edge, the help box at the bottom right,
+  cut off. The log's visible stage was the whole 1280 x 720, so the cause was not the screen shape.
+- Cause: 10.8 read the rows' x (`_x` of each new row copy) and the pane's position (`_x` / `_y` of the pane copy) right
+  after `duplicateMovieClip`, inside OnPageStart. Those reads gave 0 (the copies are drawn where the SWF has them:
+  the Game pane at 320, 419, its rows at x -203, its Header at -212.5; the timeline-placed Header read fine). So every
+  row went to pane x 0 + column * 385, 203 px right of its heading (which overlapped the previous column's rows), the
+  third column ended at stage x 1429, and the help box, placed relative to the pane, went 320 / 419 px right and down.
+- Fix: the positions are the SWF's constants (`src/modpagelogic.h`), nothing is read back during the build (the read
+  is logged for the record: "pane copy reads ..."). The layout maths moved to `modpagelogic.h`, unit tested
+  (`tests/test_modpage.cpp`) for every tab of the registry at 16:9, 16:10, 21:9 and 4:3, the movie shown whole
+  (Stage.visibleRect larger than the stage) or cropped (smaller): columns fit the visible width (up to 3, 367..385 px
+  apart, moved in from a cropped left edge), headings sit 9.5 px left of and right above the first row of their
+  section, a heading is shown only together with that row when the tab scrolls, a section without a shown row loses
+  its heading, a tab tries normal spacing, then compact spacing (5 / 12 / 4 px), then sections split, before it
+  scrolls; the last focusable row of a column scrolls to the column's end. The help box is y 110..230 (clear of the
+  header text) and as wide as the visible stage allows; its font steps 16 / 14 / 12 / 11 px until the text fits.
+- Probe (pause test flag "modsettings", modmenutest.ps1): per tab, every shown row's and heading's stage position from
+  `getBounds` (in the clip's own space and in `_root`'s), the help box / legend from their fields, checked with
+  `modpagelogic::Check` (on screen, inside the list area, no overlaps, headings right above their rows) plus each
+  row's art (`getBounds`) on screen and every help text in the help box; `ModMenuTest: SHOT tab<k>`, and for a tab
+  that scrolls the same scrolled to its end (`SHOT tab<k>_end`).

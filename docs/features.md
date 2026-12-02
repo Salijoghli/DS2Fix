@@ -9,7 +9,9 @@ file as `FEATURES.md`.
 Choose **Mod Settings** in the pause menu (Esc) or in the title menu: the game's own Options screen opens with
 DS2Fix's settings instead of the game's, in the same tabs as the F2 menu (Graphics, Controls, Interface, General,
 Cheats; click a tab icon, or L2 / R2 on a controller). Checkboxes, sliders (Left / Right, or drag them) and buttons work
-like the game's own options; a key setting asks for the next key you press (Esc cancels). Long tabs scroll as you move
+like the game's own options; a key setting asks for the next key you press (Esc cancels). The settings are laid out in
+up to three columns that fit your screen, each section under its heading, and the box at the top right explains the
+selected setting. Long tabs scroll as you move
 down or turn the mouse wheel; a thin bar on the right shows where you are. Back (Esc, B) returns to the menu you came from (the pause menu or the title menu). Settings marked * apply
 after restarting the game.
 

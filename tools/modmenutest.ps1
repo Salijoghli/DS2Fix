@@ -7,9 +7,11 @@
   Uses the pause menu test mode of src/menu/native.cpp: the flag file DS2Fix_pausetest must exist when the game starts
   (DS2Fix.log then has "Native menu TEST MODE"). With the content "modsettings" the pause menu opens with Mod Settings
   highlighted, the title menu's Mod Settings row is highlighted once, and the page itself (src/menu/modpage.cpp)
-  shows each of its tabs in turn ("ModMenuTest: tab k/N ..." lines, 3 s apart: rows on screen, columns, whether it
-  scrolls, the help box, and "layout ok" when every shown row is where the layout put it, inside the list area and the
-  visible stage), checks that every setting has a row ("ModMenuTest: N of N settings have a row", plus where the HUD
+  shows each of its tabs in turn ("ModMenuTest: tab k/N ..." lines: rows on screen, columns, whether it scrolls, the
+  help box, and "layout ok" when every row, heading, the help box and the legend read back from the movie are where
+  the layout put them, on screen, inside the list area, not over each other, each heading right above its first row,
+  and every help text fits the help box; then "ModMenuTest: SHOT tab<k>", the screenshot; a tab that scrolls is then
+  scrolled to its end and checked again: "... scrolled to the end ...", SHOT tab<k>_end), checks that every setting has a row ("ModMenuTest: N of N settings have a row", plus where the HUD
   layout preset row is) and then focuses the Crash log row (General tab; the setting is only read at startup, so
   toggling it changes nothing in the session) and logs "ModMenuTest: READY to toggle" with the rows the arrow keys
   lead to from there.
@@ -17,7 +19,7 @@
   Pause section (needs the game in gameplay):
     1. Escape: the pause menu shows Mod Settings (screenshot modmenu_<Label>_pause).
     2. Space: the game's Options screen opens as the page ("Mod Settings: page built from the Options screen").
-    3. A screenshot of every tab (modmenu_<Label>_tab<k>) as the page shows it.
+    3. A screenshot of every tab (modmenu_<Label>_tab<k>, and _tab<k>_end for a tab scrolled to its end) at its SHOT line.
     4. Space toggles the Crash log checkbox: the log line "Mod Settings: 'Crash log' = ..." must come and DS2Fix.ini
        [CrashLog] Enabled must have changed (screenshot modmenu_<Label>_toggled); Space again: it must be back, and
        DS2Fix.ini must hold the old value again and be byte-for-byte what it was before (SHA-256; DS2Fix keeps the
@@ -133,7 +135,16 @@ function Watch-Tour([string]$prefix, [switch]$AllShots) {
         Check "$prefix tab $k layout" ($t.Groups[9].Value -eq 'ok') $t.Groups[9].Value
         # A tab that doesn't scroll shows all its rows.
         if ($t.Groups[7].Value -eq 'no') { Check "$prefix tab $k all rows on screen" ($t.Groups[2].Value -eq $t.Groups[3].Value) "$($t.Groups[3].Value) of $($t.Groups[2].Value)" }
-        if ($AllShots -or $k -eq 1) { Start-Sleep -Milliseconds 1200; Shot "${prefix}_tab$k" }
+        # The page holds the tab for the screenshot after its SHOT line.
+        $s = Wait-Line "ModMenuTest: SHOT tab$k\r?\n" 5
+        if ($AllShots -or $k -eq 1) { if ($s) { Shot "${prefix}_tab$k" } else { Check "$prefix tab $k SHOT line" $false 'no line within 5 s' } }
+        # A tab that scrolls is then scrolled to its end (last row focused) and checked again.
+        if ($t.Groups[7].Value -eq 'yes') {
+            $e = Wait-Line "ModMenuTest: tab $k/$count '[^']+' scrolled to the end: ([^\r\n]*), layout ([^\r\n]*)" 8
+            Check "$prefix tab $k scrolled to the end" ([bool]$e -and $e.Groups[2].Value -eq 'ok') $(if ($e) { $e.Value } else { 'no line within 8 s' })
+            $s = Wait-Line "ModMenuTest: SHOT tab${k}_end" 5
+            if ($AllShots -and $s) { Shot "${prefix}_tab${k}_end" }
+        }
     }
     $all = Wait-Line 'ModMenuTest: (\d+) of (\d+) settings have a row([^\r\n]*)' 10
     Check "$prefix every setting has a row" ([bool]$all -and $all.Groups[1].Value -eq $all.Groups[2].Value) $(if ($all) { $all.Value } else { 'no line within 10 s' })

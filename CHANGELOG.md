@@ -32,6 +32,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Skipping with Esc / Start** no longer opens the pause menu, also for cutscenes, videos and scenes the game skips
   itself (the key let go after the scene ended reached the game).
 ### Bug fixes
+- **Mod Settings page layout**: section headings sit right above their own settings again, no setting runs off the
+  right edge of the screen, and the help box stays on screen; long tabs fit more before they scroll. Checked for 16:9,
+  16:10, 21:9 and 4:3 screens.
 - **Soul Splitter and aiming**: an aim that is already up (started before Soul Splitter was selected, or on the
   other split body) can always be ended with the aim key or used with the gear key; it no longer gets stuck.
 - **Scene skip**: skipping a scene no longer leaves Death stuck in a slow scripted walk (seen at the Samael boss
