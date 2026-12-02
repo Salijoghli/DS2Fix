@@ -192,6 +192,26 @@ TEST_CASE("jump camera: move state names") {
     CHECK_FALSE(IsTraversalName("+0x18 Melee - Air Combo 1"));
 }
 
+TEST_CASE("jump camera: the release keeps the view still while the game's camera comes to it") {
+    // Held 20 above the game's camera at landing; the game's camera springs up toward the held one.
+    float c = 20.0f, rendered = 120.0f;
+    for (float game = 100.0f; game <= 125.0f; game += 2.5f) {
+        c = CatchUp(c, rendered - game);
+        if (game < rendered) {
+            CHECK(game + c == doctest::Approx(rendered));  // the view doesn't move
+        } else {
+            CHECK(c == 0.0f);  // reached / passed: the game's camera from here on, no ease
+        }
+    }
+    // The game's camera moves away (Death walks downhill): the correction is kept, the view follows the game's.
+    CHECK(CatchUp(5.0f, 8.0f) == 5.0f);
+    // Below, the same way round.
+    CHECK(CatchUp(-6.0f, -4.0f) == -4.0f);
+    CHECK(CatchUp(-6.0f, 1.0f) == 0.0f);
+    CHECK(CatchUp(0.0f, 3.0f) == 0.0f);
+    CHECK(CatchUp(3.0f, 0.001f) == 0.0f);
+}
+
 TEST_CASE("jump camera: release ease") {
     CHECK(EaseOutWeight(0.0f) == 1.0f);
     CHECK(EaseOutWeight(0.5f) == doctest::Approx(0.5f));

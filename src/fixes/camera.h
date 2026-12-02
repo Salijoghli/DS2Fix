@@ -113,7 +113,13 @@ struct AerialStats {
     float outDxy = 0;                  // the rendered camera's horizontal move (it should follow Death)
     // The last rendered gameplay matrix: correction still applied (0 once the release ease is over).
     float endDz = 0, endDpitch = 0;
-    bool easing = false;               // the release ease is running
+    bool easing = false;               // the release (catch-up / ease) is running
+    // The 0.5 s after a held landing: max change of the rendered camera against the last held one (should be ~0), and
+    // of the game's own camera against its own at landing; camera shakes skipped at normal landings.
+    unsigned landings = 0;
+    float landDz = 0, landDpitch = 0, landGameDz = 0, landGameDpitch = 0;
+    unsigned landShakesSkipped = 0;
+    unsigned landShakesBase = 0;  // the session's skipped count when recording started
     // The focus character's move states seen while recording, in order of first appearance (a move state desc is
     // one entry; its name: the desc's Name fields the game can turn into text, with offsets, else its class name).
     struct Move {

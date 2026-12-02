@@ -13,6 +13,9 @@
 //  - a fall (walked off a ledge, down stairs, knocked off) when he drops kDrop below it first: released, the game's
 //    camera follows the fall as always. A jump or an air attack later in that fall (a move state named "Jump ..."
 //    that isn't a fall state, or an AirAttack one) starts a hold from where the camera is then.
+// After the hold (camera.cpp) the rendered camera stays where it was until the game's camera comes to it (CatchUp):
+// landing never moves the view; what isn't settled after kCatchUpMax is eased out. A normal landing's camera shake
+// (within kLandShakeWindow of a held landing that isn't a heavy one, "Land - Heavy") is skipped; falls keep theirs.
 // The hold ends when Death is grounded again and out of the air move states, at once when he is in a ground move state
 // (IsGroundName: "Land", "Idle - Move", ...; also while the grounded flag still reads clear, e.g. landed on stairs and
 // running up them), when he is kOffAir in a move state that is neither an air state nor the one he took off in and is
@@ -31,12 +34,14 @@
 // held view toward Death as far as needed to keep him within kFrameShare of the half view height of where the game's
 // own camera frames him (a launch that throws him high above, a fall far below: he never leaves the picture).
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace jumpcam {
 constexpr float kRise = 8.0f, kDrop = 8.0f, kSlack = 10.0f;  // game units (focus height)
 constexpr float kSteady = 30.0f;  // game units / s: slower up / down counts as keeping his height (hanging, standing)
 constexpr double kOffAir = 0.25, kMaxHold = 15.0;  // seconds
+constexpr double kLandShakeWindow = 0.2;             // s after a held landing: its camera shake is skipped
 constexpr float kMaxHoldDz = 120.0f;    // the held camera stays within this of the game's camera height (units)
 constexpr float kFrameShare = 0.6f;     // Death stays within this share of the half vertical FOV of the game's framing
 
@@ -208,6 +213,19 @@ inline float KeepInFrame(float gamePitch, float elevGame, float elevHeld, float 
     dp += turn;
     return turn;
 }
+
+// The release after landing: one component (height or pitch) of the correction still applied, `prev`, and the one
+// that would keep the rendered camera exactly where it was last frame, `still` (last rendered - the game's camera now).
+// The rendered camera stays put while the game's camera comes toward it (the correction shrinks to `still`); once the
+// game's camera reaches or passes it the correction is gone (0), so the release itself never moves the view. While
+// the game's camera moves away (Death walks off, the player turns the view) the correction is kept and the view moves
+// with the game's camera; ReleaseFallback then eases what is left out.
+inline float CatchUp(float prev, float still) {
+    if (prev == 0.0f || still * prev <= 0.0f) return 0.0f;  // nothing left, or the game's camera reached / passed it
+    if (std::fabs(still) < 0.01f) return 0.0f;
+    return std::fabs(still) <= std::fabs(prev) ? still : prev;
+}
+constexpr double kCatchUpMax = 1.0;  // s after landing: what CatchUp hasn't settled by then is eased out
 
 // Smooth 1 -> 0 over [0, 1] (the release ease's weight).
 inline float EaseOutWeight(float t) {

@@ -168,6 +168,10 @@ void Judge(int round, const cam::AerialStats& s, bool timedOut) {
     if (s.framedMatrices)
         logger::Info("JumpTest:   kept Death in the picture: {} held matrices turned toward him, up to {:.1f} deg",
                      s.framedMatrices, s.maxFrameTurn);
+    if (s.landings)
+        logger::Info("JumpTest:   0.5 s after landing: the rendered camera moved {:.2f} up/down, {:.3f} deg pitch "
+                     "(limits {:.0f} / {:.1f}); the game's own {:.2f} / {:.3f} deg; {} landing shake(s) skipped",
+                     s.landDz, s.landDpitch, kMaxDz, kMaxDpitch, s.landGameDz, s.landGameDpitch, s.landShakesSkipped);
     LogMoves(s);
     char buf[200];
     auto problem = [&](const char* what) {
@@ -251,6 +255,12 @@ void Judge(int round, const cam::AerialStats& s, bool timedOut) {
             problem(buf);
             bad = true;
         }
+    }
+    if (s.landings && (s.landDz >= kMaxDz || s.landDpitch >= kMaxDpitch)) {
+        std::snprintf(buf, sizeof buf, "the camera moved %.1f / %.2f deg in the 0.5 s after landing (game %.1f / %.2f)",
+                      s.landDz, s.landDpitch, s.landGameDz, s.landGameDpitch);
+        problem(buf);
+        bad = true;
     }
     if (timedOut || s.holding) {
         problem("still held at the end (no landing seen)");
