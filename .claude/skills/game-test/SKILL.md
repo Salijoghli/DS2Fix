@@ -33,7 +33,8 @@ alongside it; that launches the game a second time for nothing.
   oldest backup: hashing alone lost one). Remove flag files, dumps and extra logs you created. Desktop report
   zips (`DS2Fix_report_*.zip`): list them before; afterwards MOVE only the ones not in that list into the work dir,
   never delete by name pattern (run30 deleted two of the user's). Redirected dev saves land in
-  `%TEMP%\DS2Fix dev saves\`; leave that folder.
+  `%TEMP%\DS2Fix dev saves\`; leave that folder. `tools/session/backup.py` and `restore.py <tag>` do all of this
+  (restore moves new files into the work dir and prints `ALL MATCH`, `SAME FILE SET`, `BACKUPS SAME`, `SAME ZIPS`).
 - **Never save; Cloud Conflict dialog = stop and report.** Use the dev toolkit early: its first changing command
   turns on the save guard (saves go to a temp folder for the rest of the session).
 - **Set up preconditions yourself, never SKIP for a missing one.** Wrong gear, wrong place, no enemy, menu
@@ -82,6 +83,7 @@ Flag file `DS2Fix_devtest` in the game folder, read once at launch (one command 
 | survive / level | `god=1`, `heal`, `level=<n>` |
 | story state | `scene=<name>`, `event=<object>/<event>`, `flag=<level>/<flag>=<value>`, `objective=<quest>/<obj>=<state>` |
 | timing | `wait=<s>` |
+| a setting | `set=<Section>/<Key>=<value>` (live, memory only: DS2Fix.ini untouched; no save guard), `set=<Section>/<Key>` reads |
 
 A goto waits for the load (map loader or loading screen; a warp inside the same world shows only the latter) and
 falls back to the world's nearest fast travel point; `travelcases=1` in `DS2Fix_devtest` checks every kind of travel.
@@ -106,8 +108,8 @@ check they reached the right window (the pause menu is not the character menu).
   it to the `Camera:` log lines. Try stairs and rolls, not only flat ground, and once with the F2 toggle off.
 - **HUD**: all four corners x all presets; check alignment (gear vs bars on the same edge), overlaps, nothing off
   screen.
-- **Contact sheets** to review many shots: PowerShell System.Drawing grid (scratch `sheet.ps1`), labelled with the
-  file name; read the sheet, then crop details. Send the user the sheets plus a list of what's wrong.
+- **Contact sheets** to review many shots: `python -I tools/session/grid.py <out.jpg> "<shots>/A_*.jpg"`, labelled
+  with the file name; read the sheet, then crop details. Send the user the sheets plus a list of what's wrong.
 - Name files after the SHOT line or `<check>_<n>`; put them in `build\shots\session-<date>\`.
 
 ## Get into the world: always `launch; waitlog:Menu: ready; ingame`
@@ -177,16 +179,9 @@ kill the `play.ps1` PowerShell process, and leave the game alone unless they wan
 
 - **Log**: `grep -E "<Feature>|CRASH|NOT applied|failed" "/d/steam/steamapps/common/Darksiders II Deathinitive Edition/DS2Fix.log"`.
   Add temporary `logger::Info("DBG ...")` lines when a value matters, and remove them before committing.
-- **Screenshots** from play.ps1 are half-size PNGs (1280x720 at 2560x1440). To view several at once, paste them into one grid with PIL:
-  ```
-  cd build/shots && python -c "
-  from PIL import Image
-  ims=[Image.open(f'map_{i}.png').resize((640,360)) for i in range(3)]
-  w=Image.new('RGB',(1920,360*((len(ims)+2)//3)))
-  [w.paste(im,(640*(i%3),360*(i//3))) for i,im in enumerate(ims)]
-  w.save('grid.png')"
-  ```
-  Then Read `build/shots/grid.png`. Crop the relevant part (e.g. the top-right HUD icon) when it's small.
+- **Screenshots** from play.ps1 are half-size PNGs (1280x720 at 2560x1440); the session watcher saves full-size JPGs.
+  To view several at once: `python -I tools/session/grid.py build/shots/grid.jpg "build/shots/map_*.png"`, then Read
+  the sheet. Crop the relevant part (e.g. the top-right HUD icon) when it's small.
 - Report what each screenshot shows against what was expected, and say plainly what wasn't tested (the
   controller can't be driven from the script: XInput isn't simulated).
 
