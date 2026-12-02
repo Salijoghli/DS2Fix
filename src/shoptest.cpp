@@ -5,19 +5,33 @@
 // which passes the amount on as is at the default gilt multiplier), Death::addBoatmanCurrency (vtable slot 0x708,
 // kAddBoatmanCoins). Keys go through input::Send as scan codes (what the raw input the game and DS2Fix's
 // key filter read gets).
+//
+// Opening the shop: within reach of one of Vulgrim's spots (kVulgrim, from media/worlds.bin: his spawn points), the
+// probe does what the interact key does (fixes::gun::test::Interact: the player's context manager acts on its target)
+// every 3 s until the conversation opens. The conversation movie (ui_hud/NPCDialog, decompiled in D:\dev\re\as2)
+// asks the game for its options with ("A", "this", "getDialogOptions", "this", "CallbackUpdateOptions"); the probe
+// makes that call itself (gfx::CallGame), reads the answer the game sends back (objects { label, index, merchant }),
+// and selects the merchant option the way the movie's ActivateOption does ("selectDialogOption", index): the shop
+// opens as from a click. Then Up / Down presses move the highlight to the row whose name has `row` (default "box"),
+// and later to `other` (default "artifact").
 
 #include "shoptest.h"
 
 #include <windows.h>
 #include <cstdio>
 #include <cstdlib>
+#include <cctype>
+#include <cmath>
 #include <cstring>
 #include <format>
 #include <string>
 
 #include "config.h"
+#include "gfx.h"
+#include "fixes/devtools.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
+#include "fixes/gun.h"
 #include "fixes/savebackup.h"
 #include "fixes/shop.h"
 #include "input.h"
@@ -41,6 +55,32 @@ double g_wait = 600;
 int g_qty = 3;
 bool g_fixed = true;
 bool g_multiOn = true, g_skipOn = true;  // [Shop] at launch
+bool g_talk = true;                      // open the shop by talking to Vulgrim when in reach
+std::string g_rowText = "box", g_otherText = "artifact";
+
+// Vulgrim's spots (spawn points in media/worlds.bin; docs/development.md "Shop check" has a goto= for each).
+struct Spot {
+    const char* world;
+    const char* label;
+    float pos[3];
+};
+constexpr Spot kVulgrim[] = {
+    {"World", "Z1_OS_05_Vulgrim_SpwnPnt", {-15424.5f, -19716.5f, 12682.9f}},
+    {"World", "Z1_OS_06_Vulgrim_SpwnPnt", {18795.3f, 992.4f, 13084.1f}},
+    {"Z2_World", "Z2_05_Vulgrim_SpwnPt", {-18452.2f, -7304.5f, 2945.7f}},
+    {"Z2_World", "Z2_OS_09_Vulgrim_SpwnPnt", {26884.7f, -20524.6f, -1756.9f}},
+    {"Z3_World", "Z3_AO_01_Vulgrim_SpwnPnt", {2710.1f, -42424.3f, -741.0f}},
+};
+constexpr double kReach = 700, kTalkEvery = 3;
+constexpr int kMaxTalks = 6, kMaxNav = 10;
+double g_talkAt = -100;
+int g_talks = 0, g_navPresses = 0;
+bool g_navKey = false;
+WORD g_navScan = 0;
+bool g_wantShop = false;      // the probe waits for the shop: the conversation's merchant option is selected
+bool g_inOptions = false;     // the probe's own getDialogOptions call runs
+int g_merchantOption = -1;    // its merchant option's index (-1 none)
+std::string g_merchantLabel;
 
 enum class Step { WaitRow, Keys, CheckQty, Buy, CheckBuy, ClosePopup, WaitOther, BuyOther, CheckOther, CloseOther, Done };
 Step g_step = Step::WaitRow;
@@ -95,7 +135,110 @@ bool Tap(WORD scan, bool extended, double now) {
     g_keyAt = now;
     return true;
 }
-constexpr WORD kRight = 0x4D, kSpace = 0x39;
+constexpr WORD kRight = 0x4D, kSpace = 0x39, kUp = 0x48, kDown = 0x50;
+
+bool Contains(const std::string& text, const std::string& part) {
+    if (part.empty()) return true;
+    auto low = [](std::string x) {
+        for (char& c : x) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return x;
+    };
+    return low(text).find(low(part)) != std::string::npos;
+}
+
+// ---- Opening the shop ---------------------------------------------------------------------------------------------
+// Within reach of a Vulgrim spot: the interact key's action, every kTalkEvery s (at most kMaxTalks).
+void TryTalk(double now) {
+    if (!g_talk || g_talks >= kMaxTalks || now - g_talkAt < kTalkEvery || !fixes::gamestate::InGameplay()) return;
+    std::string world;
+    float pos[3];
+    if (!fixes::devtools::Where(world, pos)) return;
+    const Spot* best = nullptr;
+    double dist = 1e18;
+    for (const auto& v : kVulgrim) {
+        if (world != v.world) continue;
+        double d = std::sqrt(std::pow(pos[0] - v.pos[0], 2) + std::pow(pos[1] - v.pos[1], 2) +
+                             std::pow(pos[2] - v.pos[2], 2));
+        if (d < dist) {
+            dist = d;
+            best = &v;
+        }
+    }
+    if (!best || dist > kReach) return;
+    g_talkAt = now;
+    ++g_talks;
+    bool used = fixes::gun::test::Interact();
+    logger::Info("ShopTest: Death {:.0f} units from Vulgrim ({}): interact {} (context type {})", dist, best->label,
+                 used ? "used" : "did nothing", fixes::gun::test::ContextType());
+}
+
+using Value = gfx::Value;
+template <class Fn>
+Fn Slot(const Value& v, size_t off) {
+    return reinterpret_cast<Fn>((*reinterpret_cast<void***>(v.objif))[off / 8]);
+}
+void* Data(const Value& v) { return *reinterpret_cast<void* const*>(&v.n); }
+bool IsObj(const Value& v) { return v.objif && (v.type & 0x8F) >= 8; }
+void ReleaseVal(Value& v) {
+    if (v.objif && (v.type & 0x40)) Slot<void(__fastcall*)(void*, Value*, void*)>(v, 0x10)(v.objif, &v, Data(v));
+    v = Value();
+}
+bool Member(const Value& obj, const char* name, Value& out) {
+    return IsObj(obj) && Slot<bool(__fastcall*)(void*, void*, const char*, Value*, bool)>(obj, 0x20)(
+                             obj.objif, Data(obj), name, &out, (obj.type & 0x8F) == 10);
+}
+
+// The game answering the probe's getDialogOptions: the options array (GFx 4.1 array slots as in itemhelp.cpp).
+bool OnInvoke(void*, const char* path, const Value* args, unsigned n) {
+    if (!g_inOptions || n < 1 || (args[0].type & 0x8F) != 9 || !args[0].objif) return false;
+    if (!std::strstr(path, "CallbackUpdateOptions")) return false;
+    const Value& arr = args[0];
+    unsigned count = Slot<unsigned(__fastcall*)(void*, void*)>(arr, 0x50)(arr.objif, Data(arr));
+    std::string all;
+    for (unsigned i = 0; i < count && i < 16; ++i) {
+        Value e, merchant, index, label;
+        if (!Slot<bool(__fastcall*)(void*, void*, unsigned, Value*)>(arr, 0x60)(arr.objif, Data(arr), i, &e)) continue;
+        bool isMerchant = Member(e, "merchant", merchant) && (merchant.type & 0x8F) == 2 && merchant.b;
+        double idx = -1;
+        if (Member(e, "index", index)) index.Num(idx);
+        std::string text = Member(e, "label", label) && label.Str() ? label.Str() : "";
+        all += std::format(" [{} \"{}\"{}]", idx, text, isMerchant ? " merchant" : "");
+        if (isMerchant && g_merchantOption < 0 && idx >= 0) {
+            g_merchantOption = static_cast<int>(idx);
+            g_merchantLabel = text;
+        }
+        ReleaseVal(label);
+        ReleaseVal(index);
+        ReleaseVal(merchant);
+        ReleaseVal(e);
+    }
+    logger::Info("ShopTest: conversation options:{}", all);
+    return false;
+}
+
+// The conversation asks for its options: the probe asks itself and picks the merchant option, as a click on it would.
+bool OnExternal(void*, const char* method, Value* args, unsigned n) {
+    if (!g_wantShop || std::strcmp(method, "A") != 0 || n < 2) return false;
+    const char* target = args[0].Str();
+    const char* fn = args[1].Str();
+    if (!target || !fn || std::strcmp(target, "this") != 0 || std::strcmp(fn, "getDialogOptions") != 0) return false;
+    g_merchantOption = -1;
+    g_merchantLabel.clear();
+    g_inOptions = true;
+    bool asked = gfx::CallGame("A", args, n);
+    g_inOptions = false;
+    if (!asked) return false;  // the movie asks the game itself
+    if (g_merchantOption < 0) {
+        logger::Write("ShopTest: the conversation has no merchant option; open the shop by hand");
+        return true;
+    }
+    Value sel[3] = {Value::String("this"), Value::String("selectDialogOption"),
+                    Value::Number(static_cast<double>(g_merchantOption))};
+    bool ok = gfx::CallGame("A", sel, 3);
+    logger::Info("ShopTest: selected the conversation's merchant option {} \"{}\": {}", g_merchantOption,
+                 g_merchantLabel, ok ? "ok" : "not possible");
+    return true;
+}
 
 void* Player() {
     __try {
@@ -194,13 +337,29 @@ void OnTick() {
                 logger::Info("ShopTest: open Vulgrim's shop (Buy) and highlight the Gilded Box (up to {:.0f} s)", g_wait);
             }
             if (now - g_start > g_wait) return Finish("SKIP", "no shop row that takes a quantity was highlighted");
-            bool ok = r.open && !r.overlay && r.focus >= 0;
+            g_wantShop = !r.open;
+            if (!r.open) {
+                TryTalk(now);
+                g_lastFocus = -1;
+                return;
+            }
+            if (g_navKey) {  // an Up / Down press under way
+                if (Tap(g_navScan, true, now)) g_navKey = false;
+                return;
+            }
+            bool ok = !r.overlay && r.focus >= 0;
             if (!ok || r.focus != g_lastFocus) {
                 g_lastFocus = ok ? r.focus : -1;
                 g_stableSince = now;
                 return;
             }
             if (now - g_stableSince < 1.5) return;
+            if (!Contains(r.name, g_rowText) && g_navPresses < kMaxNav) {  // move the highlight down to the row
+                ++g_navPresses;
+                g_navKey = true;
+                g_navScan = kDown;
+                return;
+            }
             if (!r.eligible || r.max < g_qty) {
                 // With too little gilt / coins a row takes no quantity: give them once per row.
                 if (g_fundedFocus != r.focus) {
@@ -287,20 +446,34 @@ void OnTick() {
                 Fail("the item popup did not close with Accept");
             }
             if (!g_fixed) return Finish(g_fail ? "FAIL" : "PASS", g_fail ? g_failures : g_notes);
-            logger::Info("ShopTest: now highlight another row, the Legacy Artifact best (up to {:.0f} s)", g_wait);
+            logger::Info("ShopTest: now the row with \"{}\" (the Legacy Artifact; highlighted by the probe, or by hand, up "
+                         "to {:.0f} s)",
+                         g_otherText, g_wait);
             g_lastFocus = -1;
+            g_navPresses = 0;
             go(Step::WaitOther);
             return;
         case Step::WaitOther: {
             if (inStep > g_wait) return Finish(g_fail ? "FAIL" : "PASS", (g_fail ? g_failures : g_notes) +
                                                                           "; part 2 skipped: no other row highlighted");
-            bool ok = r.open && !r.overlay && r.focus >= 0 && r.focus != g_firstFocus;
+            if (g_navKey) {
+                if (Tap(g_navScan, true, now)) g_navKey = false;
+                return;
+            }
+            bool ok = r.open && !r.overlay && r.focus >= 0;
             if (!ok || r.focus != g_lastFocus) {
                 g_lastFocus = ok ? r.focus : -1;
                 g_stableSince = now;
                 return;
             }
-            if (now - g_stableSince < 2.0) return;
+            if (now - g_stableSince < 1.5) return;
+            if (!Contains(r.name, g_otherText) && g_navPresses < 2 * kMaxNav) {  // up first, then down
+                g_navScan = g_navPresses < kMaxNav ? kUp : kDown;
+                ++g_navPresses;
+                g_navKey = true;
+                return;
+            }
+            if (r.focus == g_firstFocus) return;  // still on the first row: wait for the tester
             if (shop::Gilt() < r.price || shop::Coins() < r.boatman) Fund(r, 1);
             g_row = r;
             Note(std::format("second row {} \"{}\": {} gilt, {} coins", r.focus, r.name, r.price, r.boatman));
@@ -372,15 +545,27 @@ void Install(const std::wstring& gameDir) {
     g_wait = Option(buf, "wait=", 30, 3600, 600);
     g_qty = static_cast<int>(Option(buf, "qty=", 2, 5, 3));
     g_fixed = Option(buf, "fixed=", 0, 1, 1) != 0;
+    g_talk = Option(buf, "talk=", 0, 1, 1) != 0;
+    auto text = [&](const char* key, std::string& out) {
+        if (const char* p = std::strstr(buf, key)) {
+            p += std::strlen(key);
+            size_t len = std::strcspn(p, ";\r\n");
+            out.assign(p, len);
+        }
+    };
+    text("row=", g_rowText);
+    text("other=", g_otherText);
     g_multiOn = config::GetBool(L"Shop", L"MultiBuy", true);
     g_skipOn = config::GetBool(L"Shop", L"SkipFixedPopup", true);
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
     if (uintptr_t ret = memory::Resolve(patches::kSellGoldReturn))
         g_addCurrency = reinterpret_cast<AddCurrency_t>(memory::RelTarget(ret - 5, 1, 5));
     g_addBoatmanFn = memory::Resolve(patches::kAddBoatmanCoins);
+    if (gfx::Install()) gfx::AddInvokeFilter(&OnInvoke);
+    if (gfx::InstallExternal()) gfx::AddExternalFilter(&OnExternal);
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("ShopTest: probe on: wait {:.0f} s, quantity {}, fixed-result part {}; this session's saves go to a "
-                 "temp folder",
-                 g_wait, g_qty, g_fixed ? "on" : "off");
+    logger::Info("ShopTest: probe on: wait {:.0f} s, quantity {}, row \"{}\", fixed-result part {} (row \"{}\"), "
+                 "talk to Vulgrim {}; this session's saves go to a temp folder",
+                 g_wait, g_qty, g_rowText, g_fixed ? "on" : "off", g_otherText, g_talk ? "on" : "off");
 }
 }  // namespace shoptest

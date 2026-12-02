@@ -62,6 +62,9 @@ SplitAimStats SplitAim();
 // The player's active context type (PlayerContextMan +0xD0: 0 none, 7 pickup item, 12 NPC, 15 pick up the gun, ...),
 // -1 if there is no player.
 int ContextType();
+// What the interact key does in gameplay: the player's context manager acts on its current target (talk to the NPC,
+// open the chest, ...). True if it did something. Game thread (shoptest opens Vulgrim's conversation with it).
+bool Interact();
 // Jump with a gun (candidate, test only): on, a jump key press with a gun held calls the player's forceJump (the
 // script native's character vtable slot 0x610). Returns how many calls were made.
 void TryForceJump(bool on);

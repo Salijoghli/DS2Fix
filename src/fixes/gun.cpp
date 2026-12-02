@@ -439,6 +439,11 @@ Stats Get() { return g_stats; }
 AimInfo Aim() { return g_aim; }
 SplitAimStats SplitAim() { return g_splitAim; }
 int ContextType() { return ReadContextType(); }
+bool Interact() {
+    auto player = reinterpret_cast<uintptr_t>(CallGetPlayer());
+    uintptr_t man = player ? ReadSafe<uintptr_t>(player + kContextMan, 0) : 0;
+    return man && g_activate && CallActivate(reinterpret_cast<void*>(man));
+}
 void* Player() { return CallGetPlayer(); }
 int HoldMs() { return fixes::gun::HoldMs(); }
 }  // namespace test
