@@ -231,7 +231,7 @@ TEST_CASE("jump camera: the release keeps the view still while the game's camera
         CHECK(r.maxDz < 1.0f);
         CHECK(r.maxDp < 0.5f);
         CHECK(r.length > 0.0);  // it ends (blended out)
-        CHECK(r.length < Release::kStillMax + Release::kResidualBlend + 0.1);
+        CHECK(r.length < Release::kStillMax + Release::kResidualBlend + Release::kRampIn + 0.1);
     }
     // A correction still held at landing (held 6 above, 3 degrees down) is released the same way.
     ReleaseRun r = RunRelease(2.0f, -5.0f, 0.3, 6.0f, -3.0f);
@@ -250,10 +250,71 @@ TEST_CASE("jump camera: the release starts blending at once when the game's came
         r.Step(t, 100.0f, gp);
     }
     CHECK(r.blending);
-    CHECK(std::fabs(r.dp) <= Release::kMaxP);
+    CHECK(std::fabs(r.dp) == doctest::Approx(Release::kMaxP).epsilon(0.2));  // handed over where it then was
     float before = gp + r.dp;
     r.Step(t + 1.0 / 60.0, 100.0f, gp);
     CHECK(std::fabs(gp + r.dp - before) < 0.1f);  // no step when blending starts
+}
+
+TEST_CASE("jump camera: landing out of an air attack (game camera far from the held one) stays still") {
+    // run35 round 2: the game's camera 45 units above and 23 degrees off the held view at landing, then settling
+    // 7.6 degrees; round 4 (slam): 12 degrees, settling; round 3: 14 degrees turned toward Death, game still.
+    struct Case {
+        float heldDz, heldDp, settleDz, settleDp;
+        double settle;
+    };
+    for (Case c : {Case{-45.0f, -23.0f, -0.2f, 7.6f, 0.3}, Case{-4.0f, -12.0f, 3.0f, 10.0f, 0.4},
+                   Case{0.0f, 14.0f, 0.0f, 0.0f, 0.0}, Case{-20.0f, 15.0f, 2.0f, -6.0f, 0.15}}) {
+        ReleaseRun r = RunRelease(c.settleDz, c.settleDp, c.settle, c.heldDz, c.heldDp);
+        CHECK(r.maxDz < 1.0f);
+        CHECK(r.maxDp < 0.5f);
+        CHECK(r.length > 0.0);
+    }
+}
+
+TEST_CASE("jump camera: the release's rest goes along with the view's own turning and travel") {
+    Release r;
+    r.Begin(0.0, 80.0f, -5.0f, 100.0f, -15.0f);  // held 20 below, 10 up
+    double t = 0;
+    for (int i = 1; i <= 40; ++i) {  // settles (game still)
+        t = i / 60.0;
+        r.Step(t, 100.0f, -15.0f);
+    }
+    REQUIRE(r.blending);
+    float yaw = 0;
+    for (int i = 0; i < 30 && r.active; ++i) {  // the player turns the view 2 degrees per frame
+        t += 1.0 / 60.0;
+        yaw += 2.0f;
+        r.Step(t, 100.0f, -15.0f, yaw);
+    }
+    CHECK_FALSE(r.active);  // absorbed within the turn (40 degrees), long before the slow blend would end
+    CHECK(t < 1.4);
+    Release m;
+    m.Begin(0.0, 80.0f, -5.0f, 100.0f, -15.0f);
+    for (int i = 1; i <= 40; ++i) m.Step(i / 60.0, 100.0f, -15.0f);
+    float x = 0;
+    t = 40 / 60.0;
+    for (int i = 0; i < 60 && m.active; ++i) {  // Death runs: the camera travels 6 units per frame
+        t += 1.0 / 60.0;
+        x += 6.0f;
+        m.Step(t, 100.0f, -15.0f, 0.0f, x, 0.0f);
+    }
+    CHECK_FALSE(m.active);
+}
+
+TEST_CASE("jump camera: a launch's first frames on the take-off ground don't lift the camera") {
+    Tracker k;
+    k.Step(Ground(0, 0.0, kCombo1));
+    k.Step(Ground(2, 0.03, kFlipStart));  // grounded flag still set while the animation lifts him a little
+    k.Step(Ground(4, 0.06, kFlipStart));
+    REQUIRE(k.phase == Phase::Hold);
+    CHECK(k.lift == 0.0f);
+    CHECK(k.Drop(4) == 0.0f);
+    k.Step(Air(40, 0.3, kFlipLaunch, true, false));
+    Frame hit = Ground(30, 0.5, kFlipLaunch);  // lands on a step 30 above, still in the launch state
+    hit.inAir = true;
+    k.Step(hit);
+    CHECK(k.lift == doctest::Approx(30.0f));
 }
 
 TEST_CASE("jump camera: release ease") {

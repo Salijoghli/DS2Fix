@@ -106,7 +106,8 @@
 //           grounded flag still reads clear on stairs), on a ledge or wall grab or when the
 //           platform camera stops running (wall climb, cinematics). After landing the view stays where it
 //           was while the game's camera settles (until it stops moving for 0.2 s, at most 0.6 s), then the
-//           difference blends out over 2 s (jumpcamlogic.h Release), and a normal landing's camera shake is skipped (OnShakeAdd; not after falls or heavy landings). A move state with its
+//           difference is absorbed along with the view's own turning / travel, else slowly over 4 s
+//           (jumpcamlogic.h Release), and a normal landing's camera shake is skipped (OnShakeAdd; not after falls or heavy landings). A move state with its
 //           own camera desc (the slam's "combatplatformcamerastate") may swap the camera state mid-air; the decision
 //           carries on across a swap and starts over only after a gap (level load).
 // Editor   The live camera editor (menu/cameditor.cpp) sets the values without the ini (SetLive, fov::SetScaleLive),
@@ -752,6 +753,7 @@ float g_prevZ = 0, g_prevPitch = 0, g_prevX = 0, g_prevY = 0;  // last rendered 
 uint64_t g_prevFrame = 0;                                        // ... in this framelimiter frame (0 = none)
 
 float PitchOf(const float* m) { return std::asin(std::clamp(-m[10], -1.0f, 1.0f)) * 57.29578f; }  // forward = -back
+float YawOf(const float* m) { return std::atan2(-m[9], -m[8]) * 57.29578f; }
 
 // Turns the view rows (right, up, back) in place so the view's pitch changes by `deg` (+ = looks up), around the
 // horizontal axis forward x world up; works for either handedness of the game's matrix. The position row stays.
@@ -866,7 +868,7 @@ void ApplyJumpHold(float* m) {
             g_relDz = g_lastDz;
             g_relDp = g_lastDp;
             g_easeAt = now;
-            g_release.Begin(now, g_prevZ, g_prevPitch, m[14], pitch);
+            g_release.Begin(now, g_prevZ, g_prevPitch, m[14], pitch, YawOf(m), m[12], m[13]);
             if (!g_landCatchUp.load(std::memory_order_relaxed)) g_release.active = false;
             g_landAt = now;
             g_landZ = g_prevZ;
@@ -880,7 +882,7 @@ void ApplyJumpHold(float* m) {
         }
         if (g_easeAt >= 0) {
             if (g_release.active) {  // still at landing while the game's camera settles, then a slow blend
-                if (g_release.Step(now, m[14], pitch)) {
+                if (g_release.Step(now, m[14], pitch, YawOf(m), m[12], m[13])) {
                     dz = g_release.dz;
                     dp = g_release.dp;
                 } else {

@@ -72,6 +72,7 @@ struct Tracker {
     bool slamming = false;     // a slam / launch state showed up in this hold: the drop is frozen until landing
     float slamDrop = 0;        // the drop when the slam started
     float lift = 0;            // ground touched above the take-off height while held (>= 0)
+    bool leftGround = false;   // the grounded flag read clear since take-off
     float lastFocus = 0;       // focus height on the previous update
     double lastNow = -1;       // time of the previous update
     unsigned holds = 0;        // holds started (counts up; a new value = a new take-off)
@@ -128,7 +129,9 @@ struct Tracker {
                     End("held too long");
                     break;
                 }
-                if (f.grounded) lift = std::max(lift, f.focus - focus0);  // touching ground in an attack
+                if (!f.grounded) leftGround = true;
+                // Touching ground again in an attack (not the launch's first frames, still on the take-off ground).
+                if (f.grounded && leftGround) lift = std::max(lift, f.focus - focus0);
                 Slam(f.focus, freeze);
                 if (slam && descending) {  // a slam on its way down: never "left the air states"
                     offAirSince = -1;
@@ -174,6 +177,7 @@ private:
         slamming = false;
         slamDrop = 0;
         lift = 0;
+        leftGround = !f.grounded;
         ++holds;
         why = reason;
     }
@@ -217,70 +221,86 @@ inline float KeepInFrame(float gamePitch, float elevGame, float elevHeld, float 
 // Smooth 1 -> 0 over [0, 1] (the release ease's weight).
 inline float EaseOutWeight(float t);
 
-// The release after landing. The game's own camera keeps settling after a landing (4-7 degrees of pitch and a few
-// units of height over a few tenths of a second, in game), so handing over at once lets that through. Instead the
-// rendered camera stays exactly where it was at landing (height and pitch; it still follows sideways and turns with the
-// view) while the game's camera settles: until it has moved less than kSettleRateZ / kSettleRateP for kSettleTime, at
-// most kStillMax. Then the remaining difference blends out slowly over kResidualBlend (smooth start, so the first
-// tenths of a second barely move). If the game's camera moves far from the frozen one meanwhile (the player turns the
-// view, Death walks down a slope), blending starts at once from where it is (no step).
+// The release after landing. The game's own camera keeps settling after a landing (4-12 degrees of pitch and a few
+// units of height over a few tenths of a second, in game), and after an air attack it can be far from the held view
+// (20+ degrees, 45 units). Handing over by easing shows all of that. Instead the rendered camera stays exactly where it
+// was at landing (height and pitch; it still follows sideways and turns with the view) while the game's camera
+// settles: until it has moved less than kSettleRateZ / kSettleRateP for kSettleTime, at most kStillMax, or until it
+// has moved kMaxZ / kMaxP away from where it was at landing (the player turns the view up / down, Death walks down a
+// slope). Then the remaining difference (whatever its size) is absorbed where it can't be seen: along with the view's
+// own movement (turning, kAbsorbYaw degrees of yaw take it all; Death moving, kAbsorbMove units take it all) and
+// otherwise very slowly (all of it over kResidualBlend, starting gently over kRampIn). No step anywhere.
 struct Release {
     static constexpr float kSettleRateZ = 3.0f, kSettleRateP = 2.0f;  // units / s, degrees / s
-    static constexpr double kSettleTime = 0.2, kStillMax = 0.6, kResidualBlend = 2.0;  // s
-    static constexpr float kMaxZ = 30.0f, kMaxP = 12.0f;  // frozen this far from the game's camera at most
+    static constexpr double kSettleTime = 0.2, kStillMax = 0.6;      // s
+    static constexpr float kMaxZ = 30.0f, kMaxP = 12.0f;             // the game's camera moved this far: hand over
+    static constexpr double kResidualBlend = 4.0, kRampIn = 1.0;     // s
+    static constexpr float kAbsorbYaw = 40.0f, kAbsorbMove = 250.0f; // degrees of yaw / units of camera travel
 
     bool active = false;
     bool blending = false;
     float z = 0, p = 0;            // the frozen rendered camera (height, pitch)
     float dz = 0, dp = 0;          // the correction to apply now
+    float dzLand = 0, dpLand = 0;  // ... at landing
     float dz0 = 0, dp0 = 0;        // ... when blending started
+    float left = 1.0f;             // share of dz0 / dp0 still applied while blending
     double start = 0, blendAt = 0, settled = 0, last = -1;
-    float gameZ = 0, gameP = 0;    // the game's camera on the last step
+    float gameZ = 0, gameP = 0, gameYaw = 0, gameX = 0, gameY = 0;  // the game's camera on the last step
 
-    // `renderedZ / P`: the camera as rendered on the last held frame; `gZ / gP`: the game's camera now.
-    void Begin(double now, float renderedZ, float renderedP, float gZ, float gP) {
+    // `renderedZ / P`: the camera as rendered on the last held frame; `gZ / gP / gYaw / gX / gY`: the game's camera now.
+    void Begin(double now, float renderedZ, float renderedP, float gZ, float gP, float gYaw = 0, float gX = 0,
+               float gY = 0) {
         active = true;
         blending = false;
         z = renderedZ;
         p = renderedP;
-        dz = z - gZ;
-        dp = p - gP;
+        dz = dzLand = z - gZ;
+        dp = dpLand = p - gP;
         start = now;
         settled = 0;
         last = now;
         gameZ = gZ;
         gameP = gP;
+        gameYaw = gYaw;
+        gameX = gX;
+        gameY = gY;
     }
 
-    // One rendered frame with the game's camera at gZ / gP; sets dz / dp. False once the release is over.
-    bool Step(double now, float gZ, float gP) {
+    // One rendered frame with the game's camera at gZ / gP (yaw, position for the absorption); sets dz / dp. False
+    // once the release is over.
+    bool Step(double now, float gZ, float gP, float gYaw = 0, float gX = 0, float gY = 0) {
         if (!active) return false;
         double dt = now - last;
         last = now;
+        float yawStep = std::fabs(std::remainder(gYaw - gameYaw, 360.0f));
+        float moveStep = std::hypot(gX - gameX, gY - gameY);
+        bool moving = dt > 0 && (std::fabs(gZ - gameZ) > kSettleRateZ * dt || std::fabs(gP - gameP) > kSettleRateP * dt);
+        gameZ = gZ;
+        gameP = gP;
+        gameYaw = gYaw;
+        gameX = gX;
+        gameY = gY;
         if (!blending) {
-            bool moving = dt > 0 && (std::fabs(gZ - gameZ) > kSettleRateZ * dt || std::fabs(gP - gameP) > kSettleRateP * dt);
-            gameZ = gZ;
-            gameP = gP;
             settled = moving ? 0.0 : settled + (dt > 0 ? dt : 0.0);
             dz = z - gZ;
             dp = p - gP;
-            bool tooFar = std::fabs(dz) > kMaxZ || std::fabs(dp) > kMaxP;
-            if (tooFar) {
-                dz = std::clamp(dz, -kMaxZ, kMaxZ);
-                dp = std::clamp(dp, -kMaxP, kMaxP);
-            }
-            if (tooFar || settled >= kSettleTime || now - start >= kStillMax) {
+            bool away = std::fabs(dz - dzLand) > kMaxZ || std::fabs(dp - dpLand) > kMaxP;
+            if (away || settled >= kSettleTime || now - start >= kStillMax) {
                 blending = true;
                 blendAt = now;
                 dz0 = dz;
                 dp0 = dp;
+                left = 1.0f;
             }
             return true;
         }
-        float w = EaseOutWeight(static_cast<float>((now - blendAt) / kResidualBlend));
-        dz = dz0 * w;
-        dp = dp0 * w;
-        if (w <= 0.0f) active = false;
+        double ramp = std::min(1.0, (now - blendAt) / kRampIn);
+        float take = static_cast<float>(ramp * (dt > 0 ? dt : 0.0) / kResidualBlend) + yawStep / kAbsorbYaw +
+                     moveStep / kAbsorbMove;
+        left = std::max(0.0f, left - take);
+        dz = dz0 * left;
+        dp = dp0 * left;
+        if (left <= 0.0f) active = false;
         return active;
     }
 };
