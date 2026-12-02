@@ -44,6 +44,27 @@ alongside it; that launches the game a second time for nothing.
 - **Startup timings include the title's "press any key" wait** when nobody presses a key; don't read a slow
   "LoadTimes: startup" in a test launch as a regression.
 
+## Make it fast (run34 took 31 min for 9 checks; most of it was avoidable)
+
+Where run34's time went: B 5 min (2 min stuck because a pausetest flag at launch opened Mod Settings on the title),
+E 13 min (finding Vulgrim by looking around, a cutscene recipe worked out by hand, bloom values set by clicking in
+F2), plus reading and rewriting last session's scratch scripts.
+- **Reuse, don't rewrite**: the session scripts live in `tools/session/` (backup, restore + hash check, launch,
+  ingame, watcher that screenshots SHOT lines, contact sheets). Use them as they are; fix them there if they break.
+  Never copy a previous run's scratch folder.
+- **Recipes, not exploring**: `docs/test-recipes.md` has a ready `DS2Fix_devtest` block per check (place, flags,
+  gear, settings). Use the recipe; if a check has none and needs a place, SKIP it and say a recipe is missing.
+- **Settings without the menu**: change settings for a check with the dev toolkit's `set=<Section>/<Key>=<value>`
+  line, not by clicking through F2 or Mod Settings.
+- **Timebox**: 3 minutes per check from "in world". Over that: SKIP with what blocked it, move on.
+- **Fewest launches**: one launch for all self-driving probes that don't fight over keys (several flag files at
+  once); one more for the checks that need a different place or setting. Back up once per session, hash-check after
+  every launch.
+- **Never at launch**: probes that open menus at startup (pausetest `modsettings`); start them with `-Attach` once
+  in the world.
+- **Report as you go**: write each check's result line into the work dir as soon as it's known, so an aborted
+  session still has its results.
+
 ## Dev toolkit: put Death anywhere with anything
 
 Flag file `DS2Fix_devtest` in the game folder, read once at launch (one command per line or `;`-separated,
