@@ -27,15 +27,14 @@
 //             its whole _root.targetreticle by it, whichever reticle the item shows (hudcanvas: generic, generic_gun
 //             for Redemption and the pickup guns, portalgun for Voidwalker, ghosthook for Deathgrip, grabbable). It
 //             gets AimCircleScale / 100 instead: a fixed size that never grows, the same for every aimed gear
-//             (Redemption, Deathgrip, Voidwalker, pickup guns, anything else that aims). F2 Dev > Testing "Aim circle
-//             for all gear" off: only with a gun held or Redemption (script class gear_gun/gear_gun), as before.
+//             (Redemption, Deathgrip, Voidwalker, pickup guns, anything else that aims).
 // No Soul     Soul Splitter is instant-use gear: the game never makes it the active gear, so DS2Fix selects it itself
 // Splitter    (gearscroll.cpp) and the real active gear stays underneath. The aim key (GameplayCommandId AIMMODE 0x17,
 // aim         right mouse by default; the keyboard / mouse map builds the aim bit of its controller state from it)
 //             then aimed that hidden gear (Redemption, Voidwalker, ...) while the HUD showed Soul Splitter. While
 //             Soul Splitter is selected (gearscroll::InstantSelected) on foot (input context 0) in gameplay, the map's
 //             answer for AIMMODE is "up", so the game never enters aim mode. Keyboard / mouse only (the controller's
-//             map has its own query). F2 Dev > Testing "No aim with Soul Splitter".
+//             map has its own query).
 // Hold to     The interact key (GameplayCommandId CONTEXT 5) goes to the move state's interact handler (base
 // drop        MoveState 0x140618858). Its desc's AllowContext (flags +0x144 bit 8) must be set; OverrideContext
 //             (bit 7) picks the order. Without it the player's context manager acts first (PlayerContextMan, player
@@ -43,8 +42,8 @@
 //             and the state's own interact transition (OnContext, desc +0xE0) runs only when that did nothing
 //             (patches::kGunInteractDrop). The gun's move state has OverrideContext: its OnContext transition (the
 //             drop) runs FIRST, so in the game a tap drops the gun even next to a chest
-//             (patches::kGunInteractFirst). While the keyboard / mouse press is shorter than the hold time (kHoldMs;
-//             F2 Dev > Testing "Hold to drop gun", on by default) that transition is cancelled at either place; at
+//             (patches::kGunInteractFirst). While the keyboard / mouse press is shorter than the hold time (kHoldMs)
+//             that transition is cancelled at either place; at
 //             the first one DS2Fix runs the context manager itself instead and the handler returns its answer, so a
 //             tap opens a chest, picks up an item or pulls a lever. A press the context manager used never drops
 //             the gun, even held on. Every press goes to the game as it is. If the key is
@@ -107,16 +106,13 @@ std::atomic<bool> g_forceGame{false}, g_tryJump{false};
 std::atomic<unsigned> g_forceJumps{0};
 std::atomic<int> g_circle{70};
 std::atomic<bool> g_logRecoil{false}, g_logScatter{false};
-std::atomic<bool> g_holdToDrop{true};  // F2 Dev > Testing "Hold to drop gun" (dev only, not in the ini)
-std::atomic<bool> g_circleAll{true};   // F2 Dev > Testing "Aim circle for all gear"
-std::atomic<bool> g_noSplitterAim{true};  // F2 Dev > Testing "No aim with Soul Splitter"
 test::AimInfo g_aim;                   // game thread: the last aim camera reticle step
 std::atomic<double> g_aimT{-10};       // timing::Seconds of the last aim camera reticle step
 
 test::Stats g_stats;  // game thread
 
 bool GameMode() { return g_forceGame.load(std::memory_order_relaxed); }
-int HoldMs() { return GameMode() || !g_holdToDrop.load(std::memory_order_relaxed) ? 0 : kHoldMs; }
+int HoldMs() { return GameMode() ? 0 : kHoldMs; }
 
 bool GunHeld() {
     if (!g_inputContext) return false;
@@ -192,22 +188,6 @@ void OnShotSpread(safetyhook::Context& ctx) {
 }
 
 // ---- Aim circle: xmm8 = the reticle scale going to the HUD, rbx = the aimed weapon (0 = none)
-// Redemption (the gear pistol): script class gear_gun/gear_gun. Cached per weapon object, checked again every second.
-bool IsRedemption(uintptr_t weapon) {
-    static uintptr_t last = 0;
-    static bool lastIs = false;
-    static double lastT = -10;
-    if (!weapon) return false;
-    double now = timing::Seconds();
-    if (weapon != last || now - lastT > 1.0) {
-        std::string cls = fixes::itemhelp::ItemClassName(reinterpret_cast<void*>(weapon));
-        bool is = cls.find("gear_gun/gear_gun") != std::string::npos;
-        last = weapon;
-        lastIs = is;
-        lastT = now;
-    }
-    return lastIs;
-}
 
 // Every aimed item (rdi = TargetCameraState): its class is logged once per item.
 void NoteAimItem(uintptr_t item, bool applied) {
@@ -234,7 +214,7 @@ void OnReticleScale(safetyhook::Context& ctx) {
     ++g_aim.steps;
     // Aim mode reached with Soul Splitter selected: a path the aim block doesn't cover (logged once per aim).
     static unsigned splitterAimSteps = 0;
-    if (g_noSplitterAim.load(std::memory_order_relaxed) && fixes::gearscroll::InstantSelected()) {
+    if (fixes::gearscroll::InstantSelected()) {
         if (splitterAimSteps++ == 0)
             logger::Info("Gun: aim camera opened with Soul Splitter selected (not blocked; input context {}, aimed {})",
                          g_inputContext ? g_inputContext() : -1,
@@ -242,7 +222,7 @@ void OnReticleScale(safetyhook::Context& ctx) {
     } else {
         splitterAimSteps = 0;
     }
-    bool apply = !GameMode() && (g_circleAll.load(std::memory_order_relaxed) || GunHeld() || IsRedemption(ctx.rbx));
+    bool apply = !GameMode();
     NoteAimItem(item, apply);
     if (!apply) return;
     ctx.xmm8.f32[0] = static_cast<float>(g_circle.load(std::memory_order_relaxed)) / 100.0f;
@@ -255,7 +235,7 @@ bool BlockSplitterAim(int inputContext, bool down) {
         blocking = false;
         return false;
     }
-    if (GameMode() || !g_noSplitterAim.load(std::memory_order_relaxed) || inputContext != kFootInputContext ||
+    if (GameMode() || inputContext != kFootInputContext ||
         !fixes::gearscroll::InstantSelected() || !gamestate::InGameplay())
         return false;
     if (!blocking) {
@@ -415,24 +395,7 @@ bool __fastcall CommandDownDetour(void* map, int command, int inputContext) {
 
 void* HeldGun() { return GunHeld() ? g_stats.weapon : nullptr; }
 
-bool CircleAll() { return g_circleAll.load(); }
-void SetCircleAll(bool on) {
-    if (g_circleAll.exchange(on) != on)
-        logger::Info("Gun: aim circle {} (F2 Dev > Testing)",
-                     on ? "for every aimed gear" : "for pickup guns and Redemption only");
-}
-bool NoSplitterAim() { return g_noSplitterAim.load(); }
 bool AimingNow() { return timing::Seconds() - g_aimT.load(std::memory_order_relaxed) < 0.25; }
-void SetNoSplitterAim(bool on) {
-    if (g_noSplitterAim.exchange(on) != on)
-        logger::Info("Gun: aim with Soul Splitter selected {} (F2 Dev > Testing)", on ? "blocked" : "allowed (as before)");
-}
-
-bool HoldToDrop() { return g_holdToDrop.load(); }
-void SetHoldToDrop(bool on) {
-    if (g_holdToDrop.exchange(on) != on)
-        logger::Info("Gun: hold to drop {} (F2 Dev > Testing)", on ? "on" : "off: a tap drops the gun as in the game");
-}
 
 namespace test {
 void ForceGame(bool on) { g_forceGame = on; }
@@ -458,9 +421,7 @@ void Reload() {
     bool changed = circle != g_circle.exchange(circle);
     static bool first = true;
     if (changed || first)
-        logger::Info("Gun: aim circle {}% ({}), hold to drop {}", circle,
-                     g_circleAll ? "every aimed gear" : "pickup guns and Redemption",
-                     g_holdToDrop ? std::to_string(kHoldMs) + " ms" : std::string("off"));
+        logger::Info("Gun: aim circle {}% (every aimed gear), hold to drop {} ms", circle, kHoldMs);
     first = false;
     g_logRecoil = false;
     g_logScatter = false;

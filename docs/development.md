@@ -224,8 +224,8 @@ above the orbit limit (the game's MaxTiltAngle, lower where the camera would com
 Death's feet), DS2Fix moves the matrix's position back to the orbit at that limit and leaves the rows (the view) at
 the full pitch: the camera stays put and only the view turns. The game computes its aim ray (0x1401C5284: the reticle
 through this matrix, the next update; aim yaw / pitch at +0xB0 / +0xB4, copied to the player +0xA70 / +0xA74) from
-the same matrix, so shots go where the reticle points. Math in `src/aimpitchlogic.h` (unit tested). F2 Dev > Testing
-**Aim higher** (on, 80 degrees; 35 to 85) until it is confirmed in game.
+the same matrix, so shots go where the reticle points. Math in `src/aimpitchlogic.h` (unit tested). Always on at 80
+degrees; the aim pitch probe (`DS2Fix_aimpitchtest`) can switch it.
 
 ## How Restart from checkpoint works
 

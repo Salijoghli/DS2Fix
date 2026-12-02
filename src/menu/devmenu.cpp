@@ -13,18 +13,12 @@
 
 #include <imgui.h>
 
-#include "aimpitchlogic.h"
 #include "config.h"
-#include "hudpresetlogic.h"
 #include "devplaces_list.h"
-#include "fixes/camera.h"
 #include "fixes/devtools.h"
 #include "fixes/gearscroll.h"
 #include "fixes/enemyinfo.h"
-#include "fixes/gun.h"
 #include "fixes/hud.h"
-#include "fixes/introvideos.h"
-#include "fixes/keymove.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
 #include "menu/photomode.h"
@@ -228,36 +222,6 @@ void Player() {
 // Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
 // goes once the change is confirmed.
 void Testing() {
-    bool introBlack = fixes::introvideos::BlackoutEnabled();
-    if (ImGui::Checkbox("Intro: black while logos are skipped", &introBlack))
-        fixes::introvideos::SetBlackout(introBlack);
-    ImGui::SameLine();
-    ImGui::TextDisabled("next game start ([Debug] IntroBlackout); off: the game's own frames between the skipped logos");
-    bool smooth = fixes::keymove::SmoothEnabled();
-    if (ImGui::Checkbox("Smooth keyboard movement", &smooth)) fixes::keymove::SetSmoothForTest(smooth);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: W A S D turns ease round (always on); off: the game's 45 / 90 degree steps");
-    bool hold = fixes::camera::JumpHoldEnabled();
-    if (ImGui::Checkbox("Jump camera hold", &hold)) fixes::camera::SetJumpHold(hold);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: jumps and air attacks keep the take-off height and angle; off: the game's camera");
-    bool aimHigh = fixes::camera::AimHighEnabled();
-    float aimUp = fixes::camera::AimHighDegrees();
-    if (ImGui::Checkbox("Aim higher", &aimHigh)) fixes::camera::SetAimHigh(aimHigh, aimUp);
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(160);
-    if (ImGui::SliderFloat("degrees up##aimup", &aimUp, aimpitch::kMinUp, aimpitch::kMaxUp, "%.0f"))
-        fixes::camera::SetAimHigh(aimHigh, aimUp);
-    ImGui::SameLine();
-    ImGui::TextDisabled("aiming looks up to this far (the game: 35); past its own limit only the view turns");
-    bool drop = fixes::gun::HoldToDrop();
-    if (ImGui::Checkbox("Hold to drop gun", &drop)) fixes::gun::SetHoldToDrop(drop);
-    ImGui::SameLine();
-    ImGui::TextDisabled("(pickup guns: tap interact keeps the gun and uses chests / items; hold 0.3 s drops it)");
-    bool circleAll = fixes::gun::CircleAll();
-    if (ImGui::Checkbox("Aim circle for all gear", &circleAll)) fixes::gun::SetCircleAll(circleAll);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: AimCircleScale for Deathgrip, Voidwalker and every aimed item; off: guns and Redemption");
     bool splitStill = fixes::gearscroll::SplitStill();
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();
@@ -266,10 +230,6 @@ void Testing() {
     if (ImGui::Checkbox("Gear wheel with one focus target", &focusGear)) fixes::gearscroll::SetFocusWheelGear(focusGear);
     ImGui::SameLine();
     ImGui::TextDisabled("on: in lock-on, a wheel notch that switches no target (only one) switches gear");
-    bool noSplitterAim = fixes::gun::NoSplitterAim();
-    if (ImGui::Checkbox("No aim with Soul Splitter", &noSplitterAim)) fixes::gun::SetNoSplitterAim(noSplitterAim);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: the aim key does nothing while Soul Splitter is selected; off: it aims the gear under it");
     bool unfaded = menu::photomode::KeepUnfaded();
     if (ImGui::Checkbox("Photo: keep Death unfaded", &unfaded)) menu::photomode::SetKeepUnfaded(unfaded);
     ImGui::SameLine();
@@ -278,19 +238,6 @@ void Testing() {
     if (ImGui::Checkbox("Photo: close-up near plane", &nearPlane)) menu::photomode::SetCloseNear(nearPlane);
     ImGui::SameLine();
     ImGui::TextDisabled("on: near plane 3 in photo mode (close-ups don't cut into Death); off: the game's own");
-    // [HUDLayout] HealthSide ("HUD corner"), switched for this session only (an in-memory override; DS2Fix.ini is not
-    // written). The HUD works the preset out again for the new corner within a second.
-    int corner = std::max(0, hudpresets::CornerIndex(config::GetString(L"HUDLayout", L"HealthSide").c_str()));
-    ImGui::TextUnformatted("HUD corner:");
-    for (int c = 0; c < hudpresets::kCorners; ++c) {
-        ImGui::SameLine();
-        if (ImGui::RadioButton(hudpresets::kCornerTags[c], corner == c) && corner != c) {
-            config::SetOverride(L"HUDLayout", L"HealthSide", hudpresets::kCornerNames[c]);
-            fixes::hud::Reload();
-        }
-    }
-    ImGui::SameLine();
-    ImGui::TextDisabled("bottom: health bottom, potions above, gilt beside; prompts / boss bar top, gear top left");
     bool medallion = fixes::hud::KeepMedallion();
     if (ImGui::Checkbox("Right side: medallion unflipped", &medallion)) fixes::hud::SetKeepMedallion(medallion);
     ImGui::SameLine();
