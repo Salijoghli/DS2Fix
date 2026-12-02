@@ -16,6 +16,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Jump camera landings stay still**: after a jump the camera no longer slides or dips when Death lands. It stays
   where it was until the game's own camera has caught up with it, and the small camera shake of a normal jump
   landing is skipped (falls and heavy landings keep theirs).
+### Bug fixes (game bugs, always on)
+- **Skipping with Esc / Start** no longer opens the pause menu, also for cutscenes, videos and scenes the game skips
+  itself (the key let go after the scene ended reached the game).
 
 ## v0.6.0 (2026-12-02)
 

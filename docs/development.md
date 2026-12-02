@@ -270,6 +270,17 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
 5. The skipping press is kept from the game (a raw keyboard filter): while such a scene plays, Esc and the skip key's
    press and release never reach it, and after any skip Esc stays blocked until the keys held at the skip are released
    plus 200 ms. Without this the game opened its pause menu about 0.1 s after an Esc skip.
+6. Esc / Start after any scene: the game opens its pause menu on the pause key's release, so a press that skips a
+   scene the game handles (its own skip prompt, in its cutscenes or in these; a video; leaving an NPC dialogue) and is
+   let go after the scene ended opened the pause menu in gameplay (v0.6.0, a scene in Z4_LD_04). A release whose press
+   came during a scene (cinematic or NPC dialogue camera, a Bink video) and that arrives after the scene ended is kept
+   from the game (Esc: raw keyboard filter; Start: pad filter, which keeps reporting the button held), and a press
+   within 0.3 s of that end, when the key was pressed in the scene within 0.5 s of its end, counts as the same skip.
+   The game then still thinks the key is held: it gets the release at the next scene or loading screen, or the
+   player's next press settles it. Decision logic in `src/escguardlogic.h` (unit tested); F2 Dev > Testing "Esc /
+   Start after a scene" switches it until confirmed. In-game check: `DS2Fix_cutscenetest` with `first=5` (Enter shows
+   the game's prompt, Esc confirms it and is held past the scene's end; the release must be kept and the pause menu
+   must stay closed).
 
 ## How the enemy randomizer works
 
