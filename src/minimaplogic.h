@@ -70,6 +70,21 @@ inline bool Differs(const Placement& have, const Placement& want, double tol = 0
            std::fabs(have.x - want.x) > tol || std::fabs(have.y - want.y) > tol;
 }
 
+// The screen is wider than 16:9 (by more than rounding: 1366x768 counts as 16:9).
+inline bool Wide(double w, double h) { return w * 9 > h * 16 + 8; }
+
+// What the game's init gives for a W x H window started fresh at that size, from the fields as an init at any size
+// left them (MapRadius / MapOffset are kept; +0x1A0 = RadiusOffset * the init's width). The game keeps its init's
+// values over a live resolution change, so after one its numbers are those of the size it started at. False if the
+// fields can't be read back.
+inline bool FreshGame(const Fields& f, float w, float h, Placement& out) {
+    if (!(std::fabs(f.mapRadius) > 1e-3f) || !(std::fabs(f.radius) > 1e-3f) || !(w > 0 && h > 0)) return false;
+    Fields raw = f;
+    raw.radiusOffset = f.radiusOffset / (1280.0f * (f.radius / f.mapRadius));
+    out = Of(GameInit(raw, w, h));
+    return true;
+}
+
 // The marker pass's circle (pixels, before the canvas' base transform): centre and ring radius.
 struct Circle {
     double x = 0, y = 0, r = 0;

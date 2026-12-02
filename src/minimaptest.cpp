@@ -39,6 +39,8 @@ struct Acc {
     double worst = 0;           // farthest a marker lay outside the clip's circle (px)
     int corrected = 0;          // samples drawn with DS2Fix's placement
     bool sameAsGame = true;     // every sample used the game's own values
+    int notFresh = 0;           // samples whose values differ from the game's for this size started fresh
+    int staleGame = 0;          // samples where the game's own values were not those (kept from another size)
     ml::Circle clip, ring;      // last sample: the clip's circle and the markers' ring (px)
     double nx = 0, ny = 0, nr = 0, clipR = 0;  // last: ring centre - clip centre and ring radius (stage units)
     double scale = 0;           // last: stage units -> px
@@ -65,7 +67,7 @@ std::mutex g_accMutex;
 Acc g_acc;           // current phase (g_accMutex)
 bool g_collect = false;
 
-bool Wide(int w, int h) { return static_cast<int64_t>(w) * 9 > static_cast<int64_t>(h) * 16 + 8; }  // > 16:9
+bool Wide(int w, int h) { return ml::Wide(w, h); }
 
 std::string SizeName(int w, int h) { return std::format("{}x{}", w, h); }
 
@@ -94,6 +96,13 @@ void OnHudUpdate(void*, void* movie) {
     ++a.samples;
     if (s.corrected) ++a.corrected;
     if (ml::Differs(s.used, s.game, 1e-4)) a.sameAsGame = false;
+    ml::Placement fresh;
+    if (ml::FreshGame(s.fields, static_cast<float>(s.w), static_cast<float>(s.h), fresh)) {
+        if (ml::Differs(s.used, fresh)) ++a.notFresh;
+        if (ml::Differs(s.game, fresh)) ++a.staleGame;
+    } else {
+        ++a.notFresh;
+    }
     if (std::hypot(ring.x - clip.x, ring.y - clip.y) + ring.r > clip.r + tol) ++a.ringOut;
     for (int i = 0; i < s.markers; ++i) {
         ++a.markers;
@@ -148,8 +157,12 @@ void EndPhase() {
     logger::Info("MinimapTest: {} {}: {} marker draws, {} outside the minimap{}{}; ring outside the clip in {} of {} draws",
                  sz, name, a.markers, a.outside, a.outside ? std::format(" (worst {:.0f} px, first at {})", a.worst, a.firstOut) : "",
                  a.markers ? "" : " (no markers drawn: nothing on the map in range or on the ring)", a.ringOut, a.samples);
-    // Baseline: the game's own placement at a 16:9-or-narrower size.
-    if (g_phase == 0 && !wide && !g_haveBase) {
+    if (a.staleGame)
+        logger::Info("MinimapTest: {} {}: the game's own values were kept from another size in {} of {} draws (a live "
+                     "resolution change doesn't redo its minimap init)",
+                     sz, name, a.staleGame, a.samples);
+    // Baseline: the game's own placement at a 16:9-or-narrower size, made for that size.
+    if (g_phase == 0 && !wide && !g_haveBase && a.staleGame == 0) {
         g_haveBase = true;
         g_bx = a.nx, g_by = a.ny, g_br = a.nr;
         logger::Info("MinimapTest: baseline (the game at {}): offset {:+.1f},{:+.1f} r {:.1f} stage units", sz, g_bx, g_by, g_br);
@@ -159,9 +172,12 @@ void EndPhase() {
     std::string verdict;
     if (g_phase == 1) {
         bool ok = a.outside == 0 && matches && (g_haveBase || a.ringOut == 0);
-        if (!wide && (a.corrected > 0 || !a.sameAsGame)) {
+        // 16:9 and narrower: exactly what the game gives at this size when started fresh (after a live resolution
+        // change the game itself still has the start size's values; those are the ones that would be wrong).
+        if (!wide && a.notFresh > 0) {
             ok = false;
-            verdict = "changed the game's placement at a 16:9-or-narrower size";
+            verdict = std::format("differs from the game's placement for {} started fresh in {} of {} draws", sz,
+                                  a.notFresh, a.samples);
         }
         if (wide) g_wideTested = true;
         if (!ok) {
@@ -169,7 +185,10 @@ void EndPhase() {
             if (verdict.empty())
                 verdict = std::format("{} markers outside, ring {}", a.outside, matches ? "at the baseline" : "NOT at the baseline");
         } else {
-            verdict = wide ? "on the minimap" : "unchanged (the game's own placement)";
+            verdict = wide ? "on the minimap"
+                           : (a.corrected ? "the game's placement for this size started fresh (its own values were kept "
+                                            "from the start size)"
+                                          : "unchanged (the game's own placement)");
         }
         g_results.push_back(sz + " fixed: " + verdict);
     } else {

@@ -26,6 +26,7 @@ struct Sample {
     bool corrected = false;           // this draw used DS2Fix's placement
     minimaplogic::Placement game;     // the game's values (+0x1A0, +0x1C4, +0x1C8, +0x1CC)
     minimaplogic::Placement used;     // the values the marker pass got
+    minimaplogic::Fields fields;      // the HudMinimap fields as the game had them (properties and init values)
     float base[6] = {1, 0, 0, 0, 1, 0};  // the canvas' transform at the draw (row-major, first two rows)
     double cx = 0, cy = 0, ring = 0;  // the marker pass' circle on screen
     int markers = 0, dropped = 0;

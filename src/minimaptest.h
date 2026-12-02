@@ -13,7 +13,9 @@
 // markers lay outside the clip's circle (and by how much). "SHOT minimap_<W>x<H>_<game|fixed>" lines for screenshots.
 // "MinimapTest: RESULT PASS|FAIL|SKIP": PASS when, at every size, the fixed phase has no marker outside and its ring
 // sits where it sits at the start size (16:9: the baseline, offset within 2 stage units, size within 3 %), and at the
-// 16:9-or-narrower sizes the fix changed nothing (no corrected draw, the game's values). The size at launch can be set
+// 16:9-or-narrower sizes the values used are exactly the game's for that size started fresh (minimaplogic::FreshGame:
+// at the start size the game's own; after a live change the game keeps its start size's values, which the fix
+// replaces, so there "with DS2Fix's placement" draws are expected and logged as such). The size at launch can be set
 // with "res=<w>x<h>" (fixes/resolution.cpp reads it). Unless a waypoint is set (or "waypoint=0"), it places DS2Fix's
 // waypoint 30000 units east of Death first, so at least one marker sits on the minimap's ring (its edge), and clears it
 // at the end. Zero cost without the flag file.

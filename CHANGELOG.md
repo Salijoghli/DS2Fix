@@ -65,7 +65,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   landing is skipped (falls and heavy landings keep theirs).
 ### Bug fixes (game bugs, always on)
 - **Minimap icons on ultrawide screens** (21:9, 32:9): quest markers, Dust, the waypoint and the other minimap icons
-  stay on the minimap instead of being drawn off to its right; 16:9 and narrower screens are unchanged.
+  stay on the minimap instead of being drawn off to its right; 16:9 and narrower screens are unchanged. They also
+  follow a resolution change made in the options (they stayed where they were for the old size).
 - **Abyssal Forge: stuck balls**: in the Shadow Helm, the ball that wedges on the rotating bridge goes back onto its
   ledge after resting there for a minute (stand on the plate to drop it again), so the chest can still be reached;
   the DLC's other balls go back to their start when they fall out of their room or won't move for a minute and a half

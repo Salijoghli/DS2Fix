@@ -152,3 +152,37 @@ TEST_CASE("Minimap probe: visibleRect mapping and outside test") {
     CHECK_FALSE(Outside(151, 100, c, 2));
     CHECK(Outside(153, 100, c, 2));
 }
+
+TEST_CASE("Minimap markers: aspect check (16:10 and 16:9 are not wide)") {
+    CHECK_FALSE(Wide(1920, 1200));
+    CHECK_FALSE(Wide(2560, 1600));
+    CHECK_FALSE(Wide(1920, 1080));
+    CHECK_FALSE(Wide(2560, 1440));
+    CHECK_FALSE(Wide(1366, 768));
+    CHECK(Wide(2560, 1080));
+    CHECK(Wide(3440, 1440));
+    CHECK(Wide(3840, 1080));
+}
+
+TEST_CASE("Minimap markers: after a live change to 16:10 the fix gives the game's fresh 16:10 placement") {
+    // Started at 2560x1440, changed live to 1920x1200: the game keeps its 2560x1440 values.
+    Fields kept = GameInit(Raw(), 2560, 1440);
+    Placement fresh, fixed;
+    REQUIRE(FreshGame(kept, 1920, 1200, fresh));
+    REQUIRE(Correct(kept, 1920, 1200, fixed));
+    CHECK(Differs(Of(kept), fixed));  // the kept values are wrong for 16:10: the fix writes
+    CHECK_FALSE(Differs(fresh, fixed, 1e-3));  // and what it writes is exactly the fresh init's
+    Placement direct = Of(GameInit(Raw(), 1920, 1200));
+    CHECK_FALSE(Differs(direct, fresh, 1e-3));
+    // Started fresh at 16:10: nothing to do.
+    Fields started = GameInit(Raw(), 1920, 1200);
+    REQUIRE(Correct(started, 1920, 1200, fixed));
+    CHECK_FALSE(Differs(Of(started), fixed));
+    // 16:9 sizes the same way, 2560x1440 -> 1920x1080 -> 1280x720.
+    for (auto [w, h] : {std::pair{1920.f, 1080.f}, {1280.f, 720.f}, {1024.f, 768.f}}) {
+        CAPTURE(w);
+        REQUIRE(FreshGame(kept, w, h, fresh));
+        REQUIRE(Correct(kept, w, h, fixed));
+        CHECK_FALSE(Differs(fresh, fixed, 1e-3));
+    }
+}

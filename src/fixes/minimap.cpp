@@ -16,7 +16,10 @@
 // window size the init used, HudMinimap vtbl[0x348]) into the four fields for the call and puts the game's values back
 // right after, so the init / deinit pair (0x140289624 divides +0x1A0 by the width again) keeps working on its own
 // numbers. It only writes when the result differs from the game's by more than half a pixel: at 16:9 and on narrower
-// screens (16:10, 4:3) the game's numbers are used untouched, the draw is the game's own. The waypoint (waypoint.cpp)
+// screens (16:10, 4:3) the game's numbers are used untouched, the draw is the game's own. One more case: the game
+// keeps its init's values over a live resolution change (Options > Video), so after one its markers sit where they sat
+// at the size it started at; the fix places them for the new size, which at 16:9 and narrower is exactly what the game
+// gives when started fresh at that size (minimaplogic::FreshGame, unit tested). The waypoint (waypoint.cpp)
 // is drawn in the same pass and follows.
 //
 // Probe support (minimaptest.cpp): while sampling, a mid hook in the base MapTileIcon HUD draw (vtbl[0x250],
@@ -120,9 +123,10 @@ void LogSize(int w, int h, bool fix, const ml::Placement& game, const ml::Placem
     g_loggedW = w, g_loggedH = h;
     ml::Circle g = ml::PassCircle(game), n = ml::PassCircle(want);
     if (fix)
-        logger::Info("Minimap: {}x{} is wider than 16:9: markers placed on the minimap (ring at {:.0f},{:.0f} r {:.0f} px; "
-                     "the game's at {:.0f},{:.0f} r {:.0f})",
-                     w, h, n.x, n.y, n.r, g.x, g.y, g.r);
+        logger::Info("Minimap: {}x{}: markers placed on the minimap (ring at {:.0f},{:.0f} r {:.0f} px; the game's at "
+                     "{:.0f},{:.0f} r {:.0f}: {})",
+                     w, h, n.x, n.y, n.r, g.x, g.y, g.r,
+                     ml::Wide(w, h) ? "wider than 16:9" : "made for the size the game started at (live resolution change)");
     else
         logger::Info("Minimap: {}x{}: the game's marker placement is used (ring at {:.0f},{:.0f} r {:.0f} px)", w, h, g.x,
                      g.y, g.r);
@@ -156,6 +160,7 @@ void __fastcall DrawDetour(void* self, void* canvas) {
         g_building.corrected = fix;
         g_building.game = game;
         g_building.used = fix ? want : game;
+        g_building.fields = f;
         if (canvas) TopMatrix(canvas, g_building.base);
         const float* b = g_building.base;
         ml::Circle c = ml::PassCircle(g_building.used);

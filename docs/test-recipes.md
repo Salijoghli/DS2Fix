@@ -135,13 +135,17 @@ minimap works. A marker on the minimap's edge is guaranteed: unless the save has
 waypoint 30000 units east of Death (on the ring, pointing the way) and clears it at the end; the save's own quest
 markers (gold, at the ring when far) are measured too. Presses no keys; can share a launch with watching probes, not
 with menu tests. Expected: `Minimap: installed ...`, `MinimapTest: waypoint placed ...`, per size `MinimapTest: live
-change to WxH asked for`, `now at WxH`, `Minimap: 2560x1080 is wider than 16:9: markers placed on the minimap ...`,
+change to WxH asked for`, `now at WxH`, `Minimap: 2560x1080: markers placed on the minimap (... wider than 16:9)`,
 two phase lines per phase (`game`: fix off, `fixed`: on) with the clip circle, the ring's offset in stage units and
 `N marker draws, K outside`, `SHOT minimap_<W>x<H>_<game|fixed>` (the watcher's screenshots: at 2560x1080 / 3840x1080
 the `game` shots show the gold markers / red waypoint off to the right of the minimap, the `fixed` shots on its ring),
 and `MinimapTest: RESULT PASS ... 2560x1440 fixed: unchanged (the game's own placement); 2560x1080 fixed: on the
-minimap; ...`. At the start size (16:9) and 1920x1200 the `fixed` phase must report 0 corrected draws (nothing
-changed). ~45 s in all.
+minimap; ...`. At the start size (16:9) the `fixed` phase must report 0 draws with DS2Fix's placement. After a live
+change the game keeps its minimap values from the start size (it doesn't redo the minimap's init), so at 1920x1200 its
+own `game` phase is wrong (`the game's own values were kept from another size`) and the fix places the markers for
+16:10 (`Minimap: 1920x1200: markers placed ... (made for the size the game started at ...)`); the probe checks those
+are exactly the game's values for 16:10 started fresh (`1920x1200 fixed: the game's placement for this size started
+fresh ...`). To see 16:10 with nothing changed at all, start there: `res=1920x1200` and `sizes=none`. ~45 s in all.
 
 ## Mod Settings layout (modmenutest)
 
