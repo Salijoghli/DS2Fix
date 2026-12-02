@@ -286,6 +286,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_title.cpp
         tests/test_padcache.cpp
         tests/test_gnomad.cpp
+        tests/test_scriptfixes.cpp
         tests/test_leveldefer.cpp
         tests/test_jumpcam.cpp
         tests/test_aimpitch.cpp

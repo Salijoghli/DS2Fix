@@ -25,4 +25,12 @@ void* WindowManager();
 void* ActiveWindowNow();
 void* OverlayWindowNow();
 const char* WindowName(void* window);
+// Window names ui_hud/hud* are the gameplay HUD.
+bool IsHudWindow(const char* name);
+// Game thread, live: a menu window (active or overlay, not the HUD) is up now; its name ("(unnamed)" if unknown) in
+// *name. For fixes that must not act while a popup or menu shows.
+bool MenuWindowUpNow(const char** name = nullptr);
+// Game thread, live: the window popWindow would go back to (the top of the WindowManager's stack under the active
+// window: +0x38 array, +0x40 count), nullptr if the stack is empty or unreadable.
+void* WindowUnderActiveNow();
 }  // namespace fixes::gamestate

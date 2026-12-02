@@ -37,8 +37,10 @@
 #include "log.h"
 
 namespace fixes::gamestate {
+bool IsHudWindow(const char* name) { return name && _strnicmp(name, "ui_hud/hud", 10) == 0; }
+
 namespace {
-constexpr size_t kOverlayOffset = 0x48, kActiveOffset = 0x50;
+constexpr size_t kStackOffset = 0x38, kOverlayOffset = 0x48, kActiveOffset = 0x50;
 
 std::atomic<void*> g_wm{nullptr};
 std::atomic<bool> g_gameplay{false}, g_menu{true};
@@ -70,7 +72,6 @@ const char* NameOf(void* window) {
     return nullptr;
 }
 
-bool IsHudWindow(const char* name) { return name && _strnicmp(name, "ui_hud/hud", 10) == 0; }
 
 void LogWindow(const char* what, void* window) {
     if (g_windowLogs >= 60) return;
@@ -158,6 +159,36 @@ void* OverlayWindowNow() {
     return wm ? ReadPtr(wm, kOverlayOffset) : nullptr;
 }
 const char* WindowName(void* window) { return window ? NameOf(window) : nullptr; }
+
+bool MenuWindowUpNow(const char** name) {
+    void* windows[2] = {ActiveWindowNow(), OverlayWindowNow()};
+    for (void* w : windows) {
+        if (!w) continue;
+        const char* n = NameOf(w);
+        if (IsHudWindow(n)) continue;
+        if (name) *name = n ? n : "(unnamed)";
+        return true;
+    }
+    return false;
+}
+
+namespace {
+void* StackTop(void* wm) {
+    __try {
+        auto* p = static_cast<char*>(wm);
+        int count = *reinterpret_cast<int*>(p + kStackOffset + 8);
+        void** arr = *reinterpret_cast<void***>(p + kStackOffset);
+        return count > 0 && count < 64 && arr ? arr[count - 1] : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+}  // namespace
+
+void* WindowUnderActiveNow() {
+    void* wm = WindowManager();
+    return wm ? StackTop(wm) : nullptr;
+}
 
 void Install() {
     framelimiter::AddTickListener(Update);

@@ -43,6 +43,21 @@ struct AfterSkipInfo {
 };
 AfterSkipInfo AfterSkipNow();
 
+// Scenes stuck at their end (#19): a main scene that sits at its end still running for 5 s with no popup or menu up is
+// finished by DS2Fix as a normal finish. On by default; F2 Dev > Testing switches it until confirmed. Any thread.
+bool StuckFinish();
+void SetStuckFinish(bool on);
+struct StuckInfo {
+    unsigned finished = 0;  // scenes finished that way so far
+    unsigned told = 0;      // ... whose CinematicModule then got a normal finish (onCinematicComplete)
+    const char* name = "";  // the last one
+    bool holding = false;   // the probe holds a scene at its end now
+};
+StuckInfo StuckNow();  // game thread
+// Probe only (game thread): the next main scene that ends is held at its end as if stuck (its normal end kept back),
+// so the finish above can be seen working.
+void HoldNextSceneAtEnd();
+
 struct Event {
     enum Kind { Skipped, Stopped, ModuleDone } kind;
     const char* name;    // scene (Skipped / Stopped) or the CinematicModule's CinematicName (ModuleDone)

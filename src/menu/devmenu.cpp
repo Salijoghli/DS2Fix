@@ -300,6 +300,10 @@ void Testing() {
     if (ImGui::Checkbox("Control back after a skip", &controlBack)) fixes::cutsceneskip::SetControlBack(controlBack);
     ImGui::SameLine();
     ImGui::TextDisabled("on: a scripted walk / cinematic idle the skipped scene's script starts late is ended at once");
+    bool stuckScene = fixes::cutsceneskip::StuckFinish();
+    if (ImGui::Checkbox("Stuck scene: finish it", &stuckScene)) fixes::cutsceneskip::SetStuckFinish(stuckScene);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a scene sitting at its end for 5 s (no popup up) gets a normal finish (#19, Guardian)");
     bool splitStill = fixes::gearscroll::SplitStill();
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();
