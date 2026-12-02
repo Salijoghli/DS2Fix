@@ -1,4 +1,4 @@
-// Smooth keyboard movement ([Movement] SmoothKeyboard).
+// Smooth keyboard movement (always on).
 //
 // Where the keys become the move vector. The player controller's update (0x1402D3A28) asks its active input map
 // for the move stick through vtable slot 0x70 (x, y in the game's stick axes), then applies a 0.35 radial dead zone

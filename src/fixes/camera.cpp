@@ -58,7 +58,7 @@
 //           focus height is replaced the same way where it is read. So aiming never zooms in (always on). Instead,
 //           while that blend step ran in the last kAimSeenS, the side offset (see Height / side) gets kAimSide more,
 //           eased in and out like the offset itself, so the reticle sits beside Death instead of on his head.
-// Aim       Aim higher (F2 Dev > Testing "Aim higher", on by default at 80 degrees; aimpitchlogic.h): the aim camera
+// Aim       Aim higher (always on, 80 degrees; aimpitchlogic.h; the aim pitch probe can switch it): the aim camera
 // pitch    keeps its pitch within its desc's MinTiltAngle .. MaxTiltAngle (on foot 35 degrees down / 35 up). Around the
 //           state's update (kCamAimUpdate) MaxTiltAngle is raised to the setting and put back right after, so both
 //           places that clamp (mouse / stick look, recoil) let the view go higher. After the update, while the view is
@@ -68,7 +68,7 @@
 //           The game's aim ray comes from this matrix (next update), so shots go where the reticle is.
 // Shake     Every camera shake is added through one function; its horizontal / vertical power are scaled (0 = the
 //           shake is not added at all; its screen blur still plays). Shakes started during cinematics are left alone.
-// Jump      Jump camera hold (always on; F2 Dev tab "Jump camera hold" switches it off to compare): when Death leaves
+// Jump      Jump camera hold (always on; the jump camera probe can switch it off): when Death leaves
 // camera    the ground by a jump or an attack (Space jump, jump attack, air combo, launcher), the rendered camera keeps
 //           its take-off height and pitch until he lands; it still follows him horizontally and turns with the mouse
 //           (yaw). The game moves the view up and down with Death in several places (the look-at height step with its
@@ -332,7 +332,7 @@ void OnAimHeight(safetyhook::Context& ctx) {
     ctx.xmm0.f32[0] = g_platHeight;
 }
 
-// ---- Aim higher (F2 Dev > Testing; aimpitchlogic.h): the up limit raised around the update, the orbit kept after it.
+// ---- Aim higher (aimpitchlogic.h): the up limit raised around the update, the orbit kept after it.
 std::atomic<bool> g_aimHigh{true};
 std::atomic<float> g_aimUpDeg{aimpitch::kDefaultUp};
 std::atomic<bool> g_logAimHigh{false};
@@ -652,7 +652,7 @@ void ApplyFree(float* m) {
 
 // ---- Jump camera hold: shared state (decision: OnAerialUpdate, game thread; render: ApplyJumpHold, matrix hook)
 constexpr double kHoldEase = 0.35;            // s, release ease after landing
-std::atomic<bool> g_jumpHold{true};           // F2 Dev tab switch (not saved)
+std::atomic<bool> g_jumpHold{true};           // probe switch (not saved)
 std::atomic<bool> g_jhActive{false};          // the decision says "held"
 std::atomic<unsigned> g_jhId{0};              // counts up with every take-off (a new hold: new held values)
 std::atomic<float> g_jhDrop{0.0f};            // how far the held camera goes down with Death (<= 0)
@@ -1143,7 +1143,7 @@ void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, r
     f.groundName = (kind & kNameGround) != 0;
     unsigned holdsBefore = g_tracker.holds;
     bool on = g_jumpHold.load(std::memory_order_relaxed);
-    if (on != g_holdLogOn) {  // the Dev tab switch, as the hold log sees it
+    if (on != g_holdLogOn) {  // the probe switch, as the hold log sees it
         g_holdLogOn = on;
         if (!on) logger::Info("Camera: jump hold off (game camera)");
     }
@@ -1181,7 +1181,7 @@ void LogSettings() {
     logger::Info("Camera: distance x{:.2f}, height {:+.0f}, side {:+.0f}, shake {:.0f}%, jump camera hold {}, aim higher "
                  "{:.0f} degrees {}",
                  g_distance.load(), g_height.load(), g_side.load(), g_shake.load() * 100.0f,
-                 g_jumpHold.load() ? "on" : "off (Dev tab)", g_aimUpDeg.load(), g_aimHigh.load() ? "on" : "off (Dev tab)");
+                 g_jumpHold.load() ? "on" : "off (probe)", g_aimUpDeg.load(), g_aimHigh.load() ? "on" : "off (probe)");
 }
 
 bool HookInline(const PatchSpec& spec, SafetyHookInline& hook, void* detour, const char* what) {
@@ -1296,8 +1296,8 @@ void SetAimHigh(bool on, float upDeg) {
     float old = g_aimUpDeg.exchange(upDeg);
     if (was == on && old == upDeg) return;
     g_logAimHigh.store(false);
-    if (on) logger::Info("Camera: aim higher on, up to {:.0f} degrees above level (Dev tab)", upDeg);
-    else logger::Write("Camera: aim higher off: the game's aim pitch limits (Dev tab)");
+    if (on) logger::Info("Camera: aim higher on, up to {:.0f} degrees above level (probe)", upDeg);
+    else logger::Write("Camera: aim higher off: the game's aim pitch limits (probe)");
 }
 
 AimPitchSample AimPitch() {
@@ -1308,7 +1308,7 @@ AimPitchSample AimPitch() {
 void SetJumpHold(bool on) {
     if (g_jumpHold.exchange(on) == on) return;
     g_logAerial.store(false);
-    logger::Info("Camera: jump camera hold {} (Dev tab)", on ? "on" : "off: the game's camera follows jumps");
+    logger::Info("Camera: jump camera hold {} (probe)", on ? "on" : "off: the game's camera follows jumps");
 }
 
 void AerialRecord(bool on) {

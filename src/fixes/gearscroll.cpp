@@ -463,7 +463,7 @@ void Step(void* owner, int dir) {
     void* item = gear[next].p;
     bool instant = holdable && CanActivateFn(item) != holdable;
     // While aiming, Soul Splitter (no aim) is skipped: selecting it left the aim running on the gear under it.
-    if (instant && fixes::gun::NoSplitterAim() && fixes::gun::AimingNow()) {
+    if (instant && fixes::gun::AimingNow()) {
         int after = (next + dir + n) % n;
         static int logs = 0;
         if (logs++ < 10) logger::Write("GearScroll: aiming: Soul Splitter skipped (it doesn't aim)");
@@ -528,7 +528,7 @@ bool ReadGearState(void* state, void** player, int* none) {
 int __fastcall GearButtonDetour(void* state) {
     void* player = nullptr;
     int none = 0;
-    if (g_virtual && g_gearDefaultOff && fixes::gun::NoSplitterAim() && !g_mounted && g_pass == kTake &&
+    if (g_virtual && g_gearDefaultOff && !g_mounted && g_pass == kTake &&
         ReadGearState(state, &player, &none) && player && player == g_virtualOwner) {
         static void* loggedFor = nullptr;  // once per Soul Splitter selection (the handler runs every frame)
         if (loggedFor != g_virtual.load()) {

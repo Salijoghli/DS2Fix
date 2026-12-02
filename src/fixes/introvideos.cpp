@@ -19,9 +19,9 @@
 //     hook thread, and if a logo opens before that, from the BinkOpen hook itself (the video thread waits for it).
 //   - the first update (right after the open) decodes and draws frame 1 without asking BinkWait, so a hook after
 //     BinkWait (the earlier kVideoAfterWait) never saw it.
-// Between the skipped logos the game presents whatever is behind the videos. [Debug] IntroBlackout (F2 Testing, read
-// at start, default on) presents black from the first logo's open until 0.25 s after the last one finished (back
-// buffer ColorFill at Present, before the overlay), so the start goes black -> loading screen.
+// Between the skipped logos the game presents whatever is behind the videos, so DS2Fix presents black from the first
+// logo's open until 0.25 s after the last one finished (back buffer ColorFill at Present, before the overlay), and the
+// start goes black -> loading screen.
 // Probe: DS2Fix_introtest (introtest.h) logs every Present of the startup with its picture and the video events.
 //
 // Stuck videos (#64, always on): cutscenes are Bink videos with their sound in the file (BinkSetSoundTrack picks the
@@ -79,7 +79,6 @@ SafetyHookMid g_endHook, g_drawHook;
 std::mutex g_hookMutex;
 bool g_hooksTried = false;
 std::atomic<bool> g_hooksIn{false};
-bool g_blackout = true;               // [Debug] IntroBlackout, read at start
 std::atomic<double> g_blackUntil{0};  // timing::Seconds(): present black until then
 constexpr double kBlackAfterLogo = 0.25;
 uintptr_t g_endCheckAt = 0;  // the end check itself (its hook finishes the video)
@@ -148,7 +147,7 @@ void* __stdcall HookBinkOpen(const char* name, unsigned flags) {
     if (g_skipLogos && IsLogo(name)) {
         // Before the first update of this player: the hook thread may not have got to the code hooks yet.
         if (!g_hooksIn.load()) InstallVideoHooks("the first logo's open");
-        if (g_blackout) g_blackUntil = timing::Seconds() + 1.0;  // until its finish (+0.25 s), at most 1 s
+        g_blackUntil = timing::Seconds() + 1.0;  // until its finish (+0.25 s), at most 1 s
         void* h = g_BinkOpen(name, flags);
         if (h) {
             for (auto& s : g_logoHandles) {
@@ -213,7 +212,7 @@ void OnEndCheck(safetyhook::Context& ctx) {
         void* expected = bink;
         s.compare_exchange_strong(expected, nullptr);
     }
-    if (g_blackout) g_blackUntil = timing::Seconds() + kBlackAfterLogo;
+    g_blackUntil = timing::Seconds() + kBlackAfterLogo;
     introtest::NoteFinish(bink);
     ctx.rip = g_skipTo;
 }
@@ -231,7 +230,7 @@ void OnBeforeDraw(safetyhook::Context& ctx) {
 
 // Present (before the overlay): black while logos are being skipped. The probe looks at the game's picture first.
 void OnPresent(IDirect3DDevice9* device) {
-    bool black = g_blackout && timing::Seconds() < g_blackUntil.load();
+    bool black = timing::Seconds() < g_blackUntil.load();
     introtest::OnPresent(device, black);
     if (!black) return;
     IDirect3DSurface9* bb = nullptr;
@@ -266,8 +265,8 @@ void InstallVideoHooks(const char* from) {
     }
     g_hooksIn = true;
     introtest::NoteHooksIn();
-    logger::Info("IntroVideos: logo skip hooks in (from {}; logo frames drawn: {}; black while skipping: {})", from,
-                 g_drawHook ? "none" : "the first of each (draw hook missing)", g_blackout ? "on" : "off");
+    logger::Info("IntroVideos: logo skip hooks in (from {}; logo frames drawn: {})", from,
+                 g_drawHook ? "none" : "the first of each (draw hook missing)");
 }
 
 // Always hooked (the hook does nothing while SkipRecap = 0), so the menu toggle works without a restart.
@@ -291,7 +290,6 @@ void InstallRecap() {
 
 void InstallEarly(const std::wstring& gameDir) {
     g_skipLogos = config::GetBool(kSection, L"Skip", true);
-    g_blackout = config::GetBool(L"Debug", L"IntroBlackout", true);
     introtest::InstallEarly(gameDir);
     d3d9hook::AddListener(&OnPresent, &OnBeforeReset);
     g_BinkOpen = reinterpret_cast<BinkOpen_t>(iat::Hook("binkw64.dll", "BinkOpen", reinterpret_cast<void*>(&HookBinkOpen)));
@@ -314,14 +312,6 @@ void InstallEarly(const std::wstring& gameDir) {
 }
 
 void Reload() { LoadSettings(); }
-
-bool BlackoutEnabled() { return config::GetBool(L"Debug", L"IntroBlackout", true); }
-void SetBlackout(bool on) {
-    if (on)
-        config::RemoveKey(L"Debug", L"IntroBlackout");  // the default
-    else
-        config::SetBool(L"Debug", L"IntroBlackout", false);
-}
 
 void InstallHooks() {
     // The logo hooks first: the first logo opens ~1.5 s after launch.

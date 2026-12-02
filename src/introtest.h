@@ -20,8 +20,7 @@
 //   (peak > 24) shown in the logo phase, a logo frame drawn, or no logo seen.
 // Note: LoadTimes' "startup ... to the title screen" includes the time the Start Game screen waits for a key.
 // Run: create an empty DS2Fix_introtest in the game folder, start the game and leave it ~15 s (no key needed), quit;
-// read the IntroTest lines in DS2Fix.log. With F2 > Testing "Intro: black while logos are skipped" off ([Debug]
-// IntroBlackout = 0) the same run shows the game's own frames between the skipped logos.
+// read the IntroTest lines in DS2Fix.log.
 #include <string>
 
 struct IDirect3DDevice9;

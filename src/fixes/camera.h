@@ -29,9 +29,9 @@ struct AimSample {
     float yaw = 0, pitch = 0;
 };
 AimSample Aim();
-// Aim higher (F2 Dev > Testing; camera.cpp "Aim pitch"): the aim camera may look up to `upDeg` above level (clamped to
+// Aim higher (camera.cpp "Aim pitch"): the aim camera may look up to `upDeg` above level (clamped to
 // aimpitch::kMinUp..kMaxUp; never below the game's own limit); above the camera's orbit limit only the view turns.
-// On by default; not saved. Any thread.
+// Always on; the setter is for the aim pitch probe only (not saved). Any thread.
 bool AimHighEnabled();
 float AimHighDegrees();
 void SetAimHigh(bool on, float upDeg);
@@ -88,8 +88,7 @@ struct EditorProbe {
 void SetProbe(bool on);  // on: clears the probe and starts filling it
 EditorProbe Probe();
 
-// Jump camera hold (see camera.cpp): on by default; the F2 Dev tab's "Jump camera hold" switch (not saved) turns it
-// off to compare with the game's camera. Any thread.
+// Jump camera hold (see camera.cpp): always on; the setter is for the jump camera probe only (not saved). Any thread.
 bool JumpHoldEnabled();
 void SetJumpHold(bool on);
 

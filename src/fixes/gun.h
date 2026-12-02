@@ -9,17 +9,6 @@ void Install();
 void Reload();  // re-read settings (menu)
 // The pickup gun in Death's hands (the game's input context is the gun one), nullptr if none. Game thread.
 void* HeldGun();
-// Hold to drop (F2 Dev > Testing, on by default; dev toggle, not in the ini): off = a tap drops the gun as in the game.
-bool HoldToDrop();
-void SetHoldToDrop(bool on);
-// Aim circle for all gear (F2 Dev > Testing, on by default): AimCircleScale for every aimed item; off = only with a
-// pickup gun held or Redemption.
-bool CircleAll();
-void SetCircleAll(bool on);
-// No aim with Soul Splitter (F2 Dev > Testing, on by default): the aim key does nothing while DS2Fix has Soul
-// Splitter selected (keyboard / mouse); off = it aims the real active gear underneath, as before.
-bool NoSplitterAim();
-void SetNoSplitterAim(bool on);
 // The aim camera ran its reticle step in the last 0.25 s (Death is aiming something). Any thread.
 bool AimingNow();
 
