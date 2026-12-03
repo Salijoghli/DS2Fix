@@ -12,18 +12,28 @@ namespace liftlogic {
 
 class Ride {
 public:
-    static constexpr int kConfirmFrames = 2;       // moving this many frames in a row before the camera rides along
+    // A ride needs real, sustained motion: the object moves the same way (up or down) every frame for kConfirmTime,
+    // at least kMinTravel in all and kMinSpeed on average. Physics props jiggling under Death (a breakable bench, a
+    // barrel, an office chair: 0.0 .. 0.7 units a frame, turning up / down every few frames; 2026-12-03 / -04 logs)
+    // never count; their rides also made every jump right after them "a jump on a moving lift". The travel while the
+    // ride was being confirmed is carried in over kCatchUp once it starts, so the camera ends up where it would have.
+    static constexpr double kConfirmTime = 0.25;   // s of one-way motion before the camera rides along
+    static constexpr float kMinTravel = 10.0f;     // units moved one way in that time (at least)
+    static constexpr float kMinSpeed = 30.0f;      // units / s on average over that time (at least)
+    static constexpr double kCatchUp = 0.2;        // s to carry in the travel of the confirmation
     static constexpr double kStopAfter = 0.5;      // ride over after the platform stood still this long (s)
     static constexpr float kMinStep = 0.005f;      // per-frame height change below this is noise
     static constexpr float kMaxStep = 100.0f;      // ... above this a teleport / respawn, not a ride
 
     enum class Event { None, Started, Ended };
     struct Result {
-        float carry = 0.0f;   // height to add to the camera this frame (0 unless riding and moving)
+        float carry = 0.0f;   // height to add to the camera this frame (0 unless riding)
         float dz = 0.0f;      // the object's height change this frame (after the bounds)
         Event event = Event::None;
         const char* why = "";  // why a ride ended (Event::Ended)
         bool restarted = false;  // a ride ended and a new one started in the same frame
+        float travel = 0.0f;  // Event::Started: the one-way travel that confirmed the ride (units, + = up)
+        float speed = 0.0f;   // ... and its average speed (units / s)
     };
 
     // have: Death has a ground object this frame (recorded within the last frames) and its height z could be read;
@@ -37,7 +47,16 @@ public:
         obj_ = have ? obj : 0;
         objZ_ = have ? z : NAN;
         const bool moving = std::fabs(dz) > kMinStep;
-        moveFrames_ = moving ? moveFrames_ + 1 : 0;
+        const double dt = lastNow_ >= 0 && now > lastNow_ ? now - lastNow_ : 0.0;
+        // The one-way motion so far (from the frame before its first moving frame).
+        const int dir = !moving ? 0 : dz > 0 ? 1 : -1;
+        if (dir == 0 || dir != dir_) {
+            dir_ = dir;
+            runStart_ = lastNow_ >= 0 ? lastNow_ : now;
+            runTravel_ = 0.0f;
+        }
+        runTravel_ += dz * (dir != 0);
+        lastNow_ = now;
         if (moving) lastMoveAt_ = now;
         r.dz = dz;
         if (riding_ && (!have || changed)) {
@@ -50,20 +69,40 @@ public:
             r.event = Event::Ended;
             r.why = "platform stopped";
         }
-        if (!riding_ && moveFrames_ >= kConfirmFrames) {
+        if (!riding_) pending_ = 0.0f;
+        const double run = dir_ != 0 ? now - runStart_ : 0.0;
+        if (!riding_ && dir_ != 0 && run >= kConfirmTime && std::fabs(runTravel_) >= kMinTravel &&
+            std::fabs(runTravel_) >= kMinSpeed * run) {
             riding_ = true;
             r.restarted = r.event == Event::Ended;
             r.event = Event::Started;
+            r.travel = runTravel_;
+            r.speed = static_cast<float>(std::fabs(runTravel_) / run);
+            pending_ = runTravel_ - dz;  // this frame's step is carried below; the earlier ones over kCatchUp
+            pendingRate_ = static_cast<float>(std::fabs(pending_) / kCatchUp);
+            r.carry = dz;
+            lastRideAt_ = now;
+            return r;
         }
         if (riding_) lastRideAt_ = now;
-        if (riding_ && moving) r.carry = dz;
+        if (riding_) {
+            if (moving) r.carry = dz;
+            if (pending_ != 0.0f) {
+                float step = std::fmin(std::fabs(pending_), pendingRate_ * static_cast<float>(dt));
+                step = pending_ > 0 ? step : -step;
+                pending_ -= step;
+                r.carry += step;
+            }
+        }
         return r;
     }
 
-    // Ends a ride from outside (the switch went off); the next movement starts a new one.
+    // Ends a ride from outside (the switch went off); the next sustained movement starts a new one.
     void Stop() {
         riding_ = false;
-        moveFrames_ = 0;
+        pending_ = 0.0f;
+        dir_ = 0;
+        runTravel_ = 0.0f;
     }
 
     bool Riding() const { return riding_; }
@@ -73,9 +112,14 @@ public:
 private:
     uintptr_t obj_ = 0;
     float objZ_ = NAN;
-    int moveFrames_ = 0;
+    int dir_ = 0;              // direction of the current one-way motion (0 = none)
+    double runStart_ = 0;      // ... since (the frame before its first moving frame)
+    float runTravel_ = 0.0f;   // ... and how far
+    double lastNow_ = -1;
     double lastMoveAt_ = 0;
     double lastRideAt_ = -1e9;
+    float pending_ = 0.0f;     // confirmation travel still to carry in
+    float pendingRate_ = 0.0f; // units / s
     bool riding_ = false;
 };
 

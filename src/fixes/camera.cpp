@@ -48,7 +48,9 @@
 //           is added to the camera position, and in the aerial hook to the look-at point: the clamp, collision and
 //           the look-at spring then see everything where it was relative to Death, so height and pitch stay as
 //           before the ride. The platform's own motion is the step, so starting and stopping are as smooth as the
-//           lift. A ride starts after 2 frames of movement and ends when Death steps off or jumps (no ground object
+//           lift. A ride starts after 0.25 s of one-way motion (at least 10 units, 30 units/s; the travel until then is
+//           carried in over 0.2 s), so physics props jiggling under Death (breakable benches, barrels, chairs:
+//           2026-12-04) never count, and ends when Death steps off or jumps (no ground object
 //           for 3 frames), stands on another object, or the platform stood still for 0.5 s; both are logged
 //           ("Camera: moving platform ride ..."). Rail cameras and cinematics don't run the platform camera, so
 //           nothing is carried there. The height / side offset and FOV apply on top as always. The decision is
@@ -1116,9 +1118,10 @@ void RideStep(uintptr_t state, uintptr_t chr, float* m) {
         g_rideFrames = 0;
         char name[96];
         ObjectClassName(obj, name, sizeof name);
-        logger::Info("Camera: moving platform ride: Death stands on a {} moving {} ({:.1f} units/frame); the on-foot "
-                     "camera rides along",
-                     name, r.dz > 0 ? "up" : "down", std::fabs(r.dz));
+        logger::Info("Camera: moving platform ride: Death stands on a {} moving {} ({:.0f} units in {:.2f} s, {:.0f} "
+                     "units/s); the on-foot camera rides along",
+                     name, r.travel > 0 ? "up" : "down", std::fabs(r.travel),
+                     r.speed > 0 ? std::fabs(r.travel) / r.speed : 0.0f, r.speed);
     }
     if (r.carry == 0.0f || !m) return;
     m[14] += r.carry;  // camera position (row 3) along world Z

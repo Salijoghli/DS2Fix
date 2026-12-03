@@ -11,28 +11,77 @@ constexpr double kFrame = 1.0 / 60.0;
 constexpr uintptr_t kLift = 0x1000, kOther = 0x2000;
 }  // namespace
 
-TEST_CASE("Lift: a ride starts after two moving frames and carries the lift's motion") {
+TEST_CASE("Lift: a ride starts after sustained one-way motion and carries all of the lift's travel") {
     Ride r;
     double t = 0;
     float z = 100;
     auto first = r.Step(true, kLift, z, t);  // first sight: no height change yet
     CHECK(first.event == Ride::Event::None);
     CHECK(first.carry == 0.0f);
-    z += 2;
-    auto a = r.Step(true, kLift, z, t += kFrame);
-    CHECK(a.event == Ride::Event::None);
-    CHECK(a.carry == 0.0f);  // one moving frame: not confirmed yet
-    z += 2;
-    auto b = r.Step(true, kLift, z, t += kFrame);
-    CHECK(b.event == Ride::Event::Started);
-    CHECK(b.carry == doctest::Approx(2.0f));
+    // A lift going up at 120 units/s (2 a frame): confirmed after kConfirmTime, nothing carried before.
+    float carried = 0;
+    int started = -1;
+    for (int i = 1; i <= 60; ++i) {
+        z += 2;
+        auto s = r.Step(true, kLift, z, t += kFrame);
+        if (s.event == Ride::Event::Started) {
+            started = i;
+            CHECK(s.travel == doctest::Approx(2.0f * i));
+            CHECK(s.speed == doctest::Approx(120.0f).epsilon(0.01));
+        }
+        if (started < 0) CHECK(s.carry == 0.0f);
+        carried += s.carry;
+    }
+    CHECK(started * kFrame == doctest::Approx(Ride::kConfirmTime).epsilon(0.1));
     CHECK(r.Riding());
-    float carried = b.carry;
+    // The travel of the confirmation is carried in over kCatchUp: by now the camera carried the whole ride.
+    CHECK(carried == doctest::Approx(120.0f));
     for (int i = 0; i < 30; ++i) {
         z -= 3;  // the lift turns round: going down is carried the same way
         carried += r.Step(true, kLift, z, t += kFrame).carry;
     }
-    CHECK(carried == doctest::Approx(2.0f - 90.0f));
+    CHECK(carried == doctest::Approx(120.0f - 90.0f));
+}
+
+TEST_CASE("Lift: a physics prop jiggling under Death never rides (2026-12-04: breakable bench)") {
+    // Logged from a bench: 0.0 .. 0.7 units a frame, up and down every few frames, +8 units in 14 frames at most.
+    Ride r;
+    double t = 0;
+    float z = 0;
+    const float pattern[] = {0.2f, 0.6f, 0.7f, 0.4f, -0.3f, -0.6f, -0.2f, 0.1f, 0.5f, 0.6f, 0.6f, 0.5f, 0.3f, -0.7f,
+                             -0.5f, -0.1f, 0.0f, 0.2f, -0.2f};
+    for (int rep = 0; rep < 20; ++rep)
+        for (float d : pattern) {
+            auto s = r.Step(true, kLift, z += d, t += 1.0 / 90.0);
+            CHECK(s.event == Ride::Event::None);
+            CHECK(s.carry == 0.0f);
+        }
+    // Pushed up steadily, but slowly and briefly (+8 in 14 frames at 90 fps): not a lift either.
+    for (int i = 0; i < 14; ++i) CHECK(r.Step(true, kLift, z += 8.0f / 14, t += 1.0 / 90.0).event == Ride::Event::None);
+    CHECK(r.Step(true, kLift, z, t += 1.0 / 90.0).event == Ride::Event::None);
+    // A slow steady creep (20 units/s) for a whole second: below kMinSpeed.
+    for (int i = 0; i < 60; ++i) CHECK(r.Step(true, kLift, z += 20.0f / 60, t += kFrame).event == Ride::Event::None);
+    CHECK_FALSE(r.Riding());
+    CHECK_FALSE(liftlogic::LiftJump(t, r.LastRideAt()));  // so a jump off it keeps the jump camera hold
+}
+
+TEST_CASE("Lift: a slow lift (40 units/s) still rides, at any frame rate") {
+    for (double fps : {30.0, 60.0, 144.0}) {
+        Ride r;
+        double t = 0;
+        float z = 0;
+        r.Step(true, kLift, z, t);
+        bool started = false;
+        for (int i = 0; i < static_cast<int>(fps); ++i) {
+            auto s = r.Step(true, kLift, z -= static_cast<float>(40.0 / fps), t += 1.0 / fps);
+            if (s.event == Ride::Event::Started) {
+                started = true;
+                CHECK(t == doctest::Approx(Ride::kConfirmTime).epsilon(0.15));
+            }
+        }
+        CHECK(started);
+        CHECK(r.Riding());
+    }
 }
 
 TEST_CASE("Lift: standing on still or static ground never rides") {
@@ -52,7 +101,7 @@ TEST_CASE("Lift: a ride ends when Death steps off, stands on another object, or 
     {
         Ride r;
         float z = 0;
-        for (int i = 0; i < 5; ++i) r.Step(true, kLift, z += 1, t += kFrame);
+        for (int i = 0; i < 30; ++i) r.Step(true, kLift, z += 2, t += kFrame);
         REQUIRE(r.Riding());
         auto s = r.Step(false, 0, 0, t += kFrame);
         CHECK(s.event == Ride::Event::Ended);
@@ -62,7 +111,7 @@ TEST_CASE("Lift: a ride ends when Death steps off, stands on another object, or 
     {
         Ride r;
         float z = 0;
-        for (int i = 0; i < 5; ++i) r.Step(true, kLift, z += 1, t += kFrame);
+        for (int i = 0; i < 30; ++i) r.Step(true, kLift, z += 2, t += kFrame);
         auto s = r.Step(true, kOther, 500, t += kFrame);
         CHECK(s.event == Ride::Event::Ended);
         CHECK(std::string(s.why) == "other ground object");
@@ -71,7 +120,7 @@ TEST_CASE("Lift: a ride ends when Death steps off, stands on another object, or 
     {
         Ride r;
         float z = 0;
-        for (int i = 0; i < 5; ++i) r.Step(true, kLift, z += 1, t += kFrame);
+        for (int i = 0; i < 30; ++i) r.Step(true, kLift, z += 2, t += kFrame);
         Ride::Result s;
         int frames = 0;
         do {
@@ -88,7 +137,7 @@ TEST_CASE("Lift: a teleport is not carried") {
     Ride r;
     double t = 0;
     float z = 0;
-    for (int i = 0; i < 5; ++i) r.Step(true, kLift, z += 1, t += kFrame);
+    for (int i = 0; i < 30; ++i) r.Step(true, kLift, z += 2, t += kFrame);
     REQUIRE(r.Riding());
     auto s = r.Step(true, kLift, z += 5000, t += kFrame);  // respawned / warped with its object
     CHECK(s.carry == 0.0f);
@@ -98,11 +147,14 @@ TEST_CASE("Lift: Stop ends a ride; the next movement starts a new one") {
     Ride r;
     double t = 0;
     float z = 0;
-    for (int i = 0; i < 5; ++i) r.Step(true, kLift, z += 1, t += kFrame);
+    for (int i = 0; i < 30; ++i) r.Step(true, kLift, z += 2, t += kFrame);
     r.Stop();
     CHECK_FALSE(r.Riding());
-    CHECK(r.Step(true, kLift, z += 1, t += kFrame).event == Ride::Event::None);
-    CHECK(r.Step(true, kLift, z += 1, t += kFrame).event == Ride::Event::Started);
+    CHECK(r.Step(true, kLift, z += 2, t += kFrame).event == Ride::Event::None);  // not confirmed again yet
+    bool again = false;
+    for (int i = 0; i < 30 && !again; ++i)
+        again = r.Step(true, kLift, z += 2, t += kFrame).event == Ride::Event::Started;
+    CHECK(again);
 }
 
 TEST_CASE("Lift: jumps during or right after a ride keep the game's camera") {
@@ -110,7 +162,7 @@ TEST_CASE("Lift: jumps during or right after a ride keep the game's camera") {
     double t = 10;
     float z = 0;
     CHECK_FALSE(liftlogic::LiftJump(t, r.LastRideAt()));  // never rode
-    for (int i = 0; i < 5; ++i) r.Step(true, kLift, z -= 2, t += kFrame);
+    for (int i = 0; i < 30; ++i) r.Step(true, kLift, z -= 2, t += kFrame);
     REQUIRE(r.Riding());
     double last = r.LastRideAt();
     CHECK(liftlogic::LiftJump(t, last));                // jump while riding
