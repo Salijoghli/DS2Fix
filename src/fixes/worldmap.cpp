@@ -80,6 +80,7 @@
 
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
+#include "fixes/itemhelp.h"
 #include "fixes/navbar.h"
 #include "fixes/waypoint.h"
 #include "gfx.h"
@@ -948,12 +949,71 @@ void OnKey(RAWKEYBOARD& k) {
     k.MakeCode = 0;
 }
 
+// ---- Log: what the map shows (game thread)
+// What the game's map object holds for the full map: its area name (+0x50 Name), the map region the view draws
+// (+0x110, see collectibles.cpp) and that region's tile count (region +0x28: room meshes and icons), and the view
+// (center +0x1C0, visible rect +0x17C). False if no full map was seen.
+struct MapState {
+    char area[64];
+    bool region;
+    int tiles;
+    float cx, cy, w, h;
+};
+bool MapStateRaw(MapState& st) {
+    st = {};
+    st.tiles = -1;
+    auto obj = static_cast<const uint8_t*>(g_mapObject.load(std::memory_order_relaxed));
+    if (!obj) return false;
+    __try {
+        if (*reinterpret_cast<const uint64_t*>(obj + 0x50))
+            if (const char* s = itemhelp::NameString(obj + 0x50)) strncpy_s(st.area, s, _TRUNCATE);
+        auto region = *reinterpret_cast<const uint8_t* const*>(obj + 0x110);
+        st.region = region != nullptr;
+        if (region) st.tiles = *reinterpret_cast<const int*>(region + 0x28);
+        st.cx = *reinterpret_cast<const float*>(obj + 0x1C0);
+        st.cy = *reinterpret_cast<const float*>(obj + 0x1C4);
+        auto v = reinterpret_cast<const float*>(obj + 0x17C);
+        st.w = v[2] - v[0];
+        st.h = v[3] - v[1];
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The game drew the full map's icons with map data for the view in the last half second.
+bool GameMapShown(ULONGLONG now) {
+    ULONGLONG t = waypoint::LastFullIconPass();
+    return t && now - t < 500;
+}
+
+// One line on what the map screen shows: logged a second after it opens, and again when the game's map appears
+// later in the same open (a map that opened empty, e.g. right after a load while the area's map was not set up).
+std::string MapStateText(ULONGLONG now) {
+    MapState st;
+    if (!MapStateRaw(st)) return "map object not readable";
+    char buf[320];
+    std::snprintf(buf, sizeof(buf),
+                  "area %s, map region %s (%d tiles), game's map icons %s; view %.0f x %.0f world units around "
+                  "(%.0f, %.0f), zoom %.2f",
+                  st.area[0] ? st.area : "(none)", st.region ? "set" : "NONE", st.tiles,
+                  GameMapShown(now) ? "drawn" : "NOT drawn (no map data for this view)", st.w, st.h, st.cx, st.cy,
+                  g_scale.load());
+    return buf;
+}
+
 // Game thread, every frame.
 void OnTick() {
     g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
     static timing::DeltaTimer timer;
     static long lastWheel = 0;
     static bool wasOpen = false;
+    // Log state: when the map opened, whether its state line is still due / the game's map is still missing, and
+    // a wheel zoom not logged yet (logged once the wheel rests: start zoom, notches, last turn).
+    static ULONGLONG openedAt = 0, wheelAt = 0;
+    static bool stateDue = false, mapMissing = false;
+    static float wheelFrom = 0;
+    static long wheelNotches = 0;
     ULONGLONG now = GetTickCount64();  // coarse: only for the 100 ms+ waits below
     float dt = timer.Step();
     long wheel = input::WheelTotal();
@@ -966,7 +1026,13 @@ void OnTick() {
     if (!open) {
         lastWheel = wheel;
         if (wasOpen) {
-            logger::Info("WorldMap: closed (zoom {:.2f})", g_scale.load());
+            if (wheelNotches)
+                logger::Info("WorldMap: zoom {:.2f} -> {:.2f} (wheel, {:+} notches, + = in)", wheelFrom,
+                             g_scale.load(), wheelNotches);
+            logger::Info("WorldMap: closed (zoom {:.2f}){}", g_scale.load(),
+                         mapMissing ? "; the game showed no map the whole time it was open" : "");
+            wheelNotches = 0;
+            stateDue = mapMissing = false;
             if (g_qt.step != TestStep::Off && g_qt.step != TestStep::Start && g_qt.step != TestStep::Done)
                 TestFinish(nullptr, "map closed during the test");
             g_pendX = g_pendY = 0;
@@ -979,10 +1045,29 @@ void OnTick() {
         return;
     }
     if (!wasOpen) {
-        logger::Write("WorldMap: opened");
+        logger::Info("WorldMap: opened (zoom {:.2f})", g_scale.load());
         if (g_qt.step == TestStep::Start) g_qt.at = now + 1500;  // let the screen settle
+        openedAt = now;
+        stateDue = true;
+        mapMissing = false;
+        wheelNotches = 0;
     }
     wasOpen = true;
+    if (stateDue && now - openedAt >= 1000) {
+        stateDue = false;
+        mapMissing = !GameMapShown(now);
+        logger::Info("WorldMap: {}: {}", mapMissing ? "the game shows NO map here" : "map shown",
+                     MapStateText(now));
+    } else if (mapMissing && GameMapShown(now)) {
+        mapMissing = false;
+        logger::Info("WorldMap: the game's map appeared {:.1f} s after opening: {}", (now - openedAt) / 1000.0,
+                     MapStateText(now));
+    }
+    if (wheelNotches && now - wheelAt >= 600) {
+        logger::Info("WorldMap: zoom {:.2f} -> {:.2f} (wheel, {:+} notches, + = in); {}", wheelFrom, g_scale.load(),
+                     wheelNotches, MapStateText(now));
+        wheelNotches = 0;
+    }
     if (dw <= -120 || dw >= 120) {  // scroll up = zoom in
         lastWheel = wheel - dw % 120;
         void* movie = g_mapMovie;
@@ -991,6 +1076,11 @@ void OnTick() {
             OverQuestPanel(movie, mx, my)) {
             StepQuestList(movie, dw / 120);
             dw = 0;  // no zoom
+        }
+        if (dw / 120 != 0) {
+            if (!wheelNotches) wheelFrom = g_scale;
+            wheelNotches += dw / 120;
+            wheelAt = now;
         }
         float s = g_scale;
         for (long k = dw / 120; k != 0; k += k > 0 ? -1 : 1) s = k > 0 ? s / kWheelStep : s * kWheelStep;

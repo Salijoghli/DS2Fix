@@ -11,6 +11,9 @@ void Reload();  // re-read [Waypoint] Color (menu)
 void Set(void* map, float x, float y);
 void Clear();
 bool Get(void*& map, float& x, float& y);
+// GetTickCount64 of the last time the game drew the full map's icons with map data for the view (0 = never): a full
+// map open without it shows no map (worldmap.cpp logs it). Any thread.
+unsigned long long LastFullIconPass();
 // The chosen colour: its index (changes when the setting does) and the tint multiplied onto the gold quest marker.
 int TintIndex();
 void TintRgb(float rgb[3]);

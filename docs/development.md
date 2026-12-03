@@ -491,6 +491,15 @@ It reads the active `MapParams` (`MinimapParams` or `FullmapParams` from the lev
 object is 0 when rendering the full map. DS2Fix mid-hooks right after the zoom product is computed and
 scales it for the full map only.
 
+Log lines for map reports: `WorldMap: opened (zoom Z)`; a second later `WorldMap: map shown: ...` or `WorldMap: the game
+shows NO map here: ...` with the map area (`+0x50`), the map region the view draws (`+0x110`) and its tile count,
+whether the game drew the full map's icons with map data (the waypoint icon pass hook sees `+0x160 == 1`), the view
+size, center and zoom; `WorldMap: the game's map appeared N s after opening` if it comes later; `WorldMap: zoom A -> B
+(wheel, N notches)` once the wheel rests; and `closed (zoom Z)`, noting a map that never showed. A map screen that
+opened empty (2026-12-03, Abyssal Forge, first open after loading a save in DLC2_Rm12, with no map drawn, minimap
+included, since the load) had no game icon pass at all, so neither the collectibles nor the waypoint drew; the next
+open in Rm03 showed the map at the same zoom.
+
 Collectibles legend and hover panel rows (`src/fixes/collectibles.cpp`, row logic in `src/legendrowlogic.h`): a row
 shows only for a type with spots in the shown map and its dungeons, and the rows close up. The map screen re-creates
 DS2Fix's text fields on the same movie (reopening the map, another map shown), so after the fields are built again
