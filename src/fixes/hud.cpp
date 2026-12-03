@@ -63,6 +63,12 @@
 // (_root.hudGunOverheat) are hudcanvas clips too, placed next to the gear icon but not part of its movie, so moving
 // the ActiveGear box left them behind. They follow the box: shifted by the box's move and scaled with it about its
 // top-left corner (box as the game draws it -> box as we draw it), which keeps their place relative to the icon.
+// With the icon at the top-left (HUD corner Top right / the bottom corners) they go to its other side, at the mirror
+// image of their place about the icon's own centre (the icon art, activeDisplay.iconGear.iconMC.iconMCSub, measured
+// in the gear movie; hudpresets::MirrorBeside). Mirrored about the gear movie's whole content they sat far right of
+// the icon: its ink frame and Ruin bar make that content lopsided (v0.6.0-90 report, Compact + Top right). The pips
+// also swap places there (pip i at pip 9-i's x; the art isn't flipped): the game empties them from pip 9 down, which
+// is the pip farthest from the icon in its layout, so mirrored the farthest one still empties first.
 //
 // Always show ([HUD] AlwaysShowHealth / AlwaysShowPotions / AlwaysShowGilt): the parts the game fades out when nothing
 // happens. Each is kept up through the game's own "show it" path, only in gameplay (gamestate::InGameplay: no menu,
@@ -1071,18 +1077,32 @@ void ApplySplitterPrompt(void* hud) {
 }
 
 // ---- Gun ammo pips and overheat meter: follow the gear icon's box ----
+constexpr int kPips = 10;  // _root.gunPipsContainer.holder.pip0..pip9 (GunPips_SetAmmo: pip i is on while i < ammo)
 struct Follower {
     const char* path;  // hudcanvas clip
     const char* name;  // for the log
+    bool pips = false;     // the ammo pips (reversed while mirrored)
     void* root = nullptr;  // hudcanvas root the originals below belong to
     double baseX = 0, baseY = 0, baseSX = 100, baseSY = 100;
-    bool pinned = false;  // we moved it last frame
+    double pipX[kPips] = {};  // the pips' original x in their holder (pips only)
+    bool havePips = false;
+    bool reversed = false;  // the pips are in reverse order
+    bool pinned = false;    // we moved it last frame
     double loggedX = -1e9, loggedY = -1e9, loggedK = 0;  // last place logged
 };
 Follower g_followers[] = {
-    {"_root.gunPipsContainer", "Ammo pips"},
+    {"_root.gunPipsContainer", "Ammo pips", true},
     {"_root.hudGunOverheat", "Gun overheat meter"},
 };
+
+std::string PipPath(const Follower& f, int i) { return std::string(f.path) + ".holder.pip" + std::to_string(i) + "._x"; }
+
+// The pips in reverse order (mirrored beside the icon) or back in the game's.
+void ReversePips(void* root, Follower& f, bool reverse) {
+    if (!f.havePips || f.reversed == reverse) return;
+    for (int i = 0; i < kPips; ++i) SetNumber(root, PipPath(f, i), f.pipX[reverse ? kPips - 1 - i : i]);
+    f.reversed = reverse;
+}
 
 struct StageRect {
     double x, y, w, h;
@@ -1102,7 +1122,14 @@ void RestoreFollower(void* root, Follower& f) {
     SetNumber(root, p + "._y", f.baseY);
     SetNumber(root, p + "._xscale", f.baseSX);
     SetNumber(root, p + "._yscale", f.baseSY);
+    ReversePips(root, f, false);
     f.pinned = false;
+}
+
+// The gear icon's art (without its ink frame and the Ruin bar) in the gear movie's stage; false if not measurable.
+bool GearIconArt(void* hud, hudpresets::Rect& out) {
+    void* root = RootForId(hud, g_layout[kGearPart].controlId);
+    return root && ClipBounds(root, "_root.activeDisplay.iconGear.iconMC.iconMCSub", out) && out.w() > 1 && out.h() > 1;
 }
 
 void ApplyGearFollowers(void* hud) {
@@ -1120,11 +1147,13 @@ void ApplyGearFollowers(void* hud) {
     }
     // HealthSide = Right: the gear icon is at the top-left, the pips and the meter go to its other side.
     bool mirror = g_layout[kGearPart].mirror;
-    hudpresets::Rect iconDef, iconNow;  // the icon's content in hudcanvas stage units: game's place / drawn
+    hudpresets::Rect iconDef, iconNow;  // the icon art in hudcanvas stage units: game's place / drawn
     if (mirror && main.valid && gear.valid && def.valid) {
         double sw = 0, sh = 0;
         StageSizeOf(g_layout[kGearPart].controlId, sw, sh);
-        if (!haveIcon) icon = {0, 0, sw, sh};
+        hudpresets::Rect art;
+        if (GearIconArt(hud, art)) icon = art;  // else the movie's whole content (lopsided, see above)
+        else if (!haveIcon) icon = {0, 0, sw, sh};
         iconDef = PxToStage(main, StageToBox(icon, def, sw, sh));
         iconNow = PxToStage(main, StageToBox(icon, gear, sw, sh));
     }
@@ -1146,6 +1175,9 @@ void ApplyGearFollowers(void* hud) {
             if (!GetNumber(root, p + "._x", f.baseX) || !GetNumber(root, p + "._y", f.baseY)) continue;
             GetNumber(root, p + "._xscale", f.baseSX);
             GetNumber(root, p + "._yscale", f.baseSY);
+            f.havePips = f.pips;
+            for (int i = 0; f.havePips && i < kPips; ++i) f.havePips = GetNumber(root, PipPath(f, i), f.pipX[i]);
+            f.reversed = false;
             f.root = root;
             f.pinned = false;
             f.loggedX = f.loggedY = -1e9;
@@ -1161,11 +1193,12 @@ void ApplyGearFollowers(void* hud) {
         double curX = 0, curSX = 0;
         if (mirror && ClipBounds(root, p, b) && GetNumber(root, p + "._x", curX) && GetNumber(root, p + "._xscale", curSX) &&
             curSX != 0 && f.baseSX != 0) {
-            // Its content relative to its origin at the original size, then mirrored about the icon.
+            // Its content relative to its origin at the original size, then mirrored about the icon's centre.
             double r = curSX / f.baseSX;
             double lo = (b.l - curX) / r, hi = (b.r - curX) / r;
-            x = iconNow.r - k * (f.baseX + hi - iconDef.l) - k * lo;
+            x = hudpresets::MirrorBeside(f.baseX, lo, hi, (iconDef.l + iconDef.r) / 2, (iconNow.l + iconNow.r) / 2, k);
         }
+        ReversePips(root, f, mirror);
         SetNumber(root, p + "._x", x);
         SetNumber(root, p + "._y", y);
         SetNumber(root, p + "._xscale", f.baseSX * k);

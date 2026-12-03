@@ -29,6 +29,9 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 - **Soul Splitter and the radial**: picking a gear in the Tab radial (or with its hotkey) while Soul Splitter was
   selected with the wheel now really selects it. Picking the gear that was under Soul Splitter (usually Redemption)
   kept Soul Splitter selected behind it: the aim key did nothing and middle click split.
+- **Gun ammo pips with the gear icon at the top-left** (HUD corner Top right or a bottom corner): the pips and the
+  overheat meter sit next to the icon at the game's distance instead of far to its right, and the pip farthest from
+  the icon empties first, as in the game.
 - The game no longer crashes at startup after VSync was turned off in the options (DS2Fix forced VSync back on with a display reset while the title loaded).
 - **Camera behind the pause menu**: pausing while aiming (or in a jump, or with a camera offset) no longer moves the
   view behind the menu and again on resume; DS2Fix's camera changes stand still while the game is paused and go on

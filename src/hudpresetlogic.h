@@ -738,6 +738,14 @@ inline Rect PlaceCornerExtra(const Extra& x, const Part (&parts)[kParts], const 
 // Returns the origin that puts the text there.
 inline double MirrorTextOrigin(double x0, double a, double b, double f, double sum) { return sum - x0 - f * (a + b); }
 
+// A clip beside the gear icon (the gun ammo pips, the overheat meter) when the icon is at the top-left: its content
+// spans [lo, hi] about its origin at the original size and sits at `baseX` in the game's layout, beside the icon art
+// centred at `cDef`; with the icon art now centred at `cNow` and everything scaled by `k`, it goes to the mirror image
+// of its place about the icon's centre (same distance from the icon, scaled, on the other side). Returns its origin x.
+inline double MirrorBeside(double baseX, double lo, double hi, double cDef, double cNow, double k) {
+    return cNow + k * (cDef - (baseX + hi)) - k * lo;
+}
+
 // How far `a` (a clip under / beside `b`, e.g. the Soul Splitter prompt's text under the gear icon) has to move
 // sideways, in direction `dir` (+1 right, -1 left), so the two cover each other no more than in the game's layout
 // (Clear with `ga` / `gb` = their game's rects, `k` = scale), plus `gap` once a move is needed; 0 if they are clear.

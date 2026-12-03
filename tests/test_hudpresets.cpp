@@ -731,3 +731,23 @@ TEST_CASE("HUD corner: the gear icon stays in line with the health bars on the t
                 CHECK(std::fabs((r[2].t - r[0].t) - s[2] / 100 * (g[2].t - g[0].t)) <= unit + 0.5);
             }
 }
+
+TEST_CASE("HUD corner: the ammo pips go beside the icon's other side at the game's distance (MirrorBeside)") {
+    // The game's layout (hudcanvas stage units): the pips clip at 883 with its pips 60..156 about its origin, left of
+    // the gear icon art at 1085..1149 (a 46 unit gap).
+    const double baseX = 883, lo = 60, hi = 156, artL = 1085, artR = 1149, cDef = (artL + artR) / 2;
+    for (double k : {0.5, 0.8, 1.0, 1.25})
+        for (double cNow : {cDef, 100.0, 40.0}) {
+            CAPTURE(k);
+            CAPTURE(cNow);
+            double x = hp::MirrorBeside(baseX, lo, hi, cDef, cNow, k);
+            double l = x + k * lo, r = x + k * hi;          // the pips now
+            double iconR = cNow + k * (artR - artL) / 2;    // the icon art's right edge now
+            CHECK(l > iconR);                                // right of the icon
+            CHECK(std::fabs((l - iconR) - k * (artL - (baseX + hi))) < 1e-9);  // the game's gap, scaled
+            CHECK(std::fabs((r - l) - k * (hi - lo)) < 1e-9);
+        }
+    // Same scale, icon in place: the exact mirror image about the icon's centre.
+    double x = hp::MirrorBeside(baseX, lo, hi, cDef, cDef, 1.0);
+    CHECK(std::fabs((x + lo) - (2 * cDef - (baseX + hi))) < 1e-9);
+}
