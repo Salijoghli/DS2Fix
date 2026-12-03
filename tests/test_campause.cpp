@@ -108,3 +108,33 @@ TEST_CASE("camera pause: paused but the game's camera moves: live") {
     f.Rendered(m);
     CHECK(f.Step(0.2, m, true, true, resumed));
 }
+
+TEST_CASE("camera pause: the matrix read several times a frame (render view, picking) is live in gameplay") {
+    // 2026-12-03 (report 23:37): every repeated read of a frame matched the first and counted as paused, so the camera
+    // clock stood still all through gameplay.
+    Freeze f;
+    float m[16], out[16];
+    bool resumed = false;
+    double t = 0;
+    for (int i = 0; i < 180; ++i, t += 1.0 / 60) {
+        Mat(m, 100.0f + i, 0.1f);  // Death moving: a new matrix each frame
+        for (int read = 0; read < 3; ++read) {
+            CHECK_FALSE(f.Step(t + read * 0.001, m, true, false, resumed));
+            CHECK_FALSE(resumed);
+            Mat(out, 100.0f + i, 0.1f);
+            f.Rendered(out);
+        }
+    }
+    CHECK(f.paused == 0.0);
+    CHECK(f.Now(t) == doctest::Approx(t).epsilon(1e-9));
+    // Paused for 2 s, still read three times a frame: all frozen, the clock stops; the resume reports how long.
+    double clock = f.Now(t - 1.0 / 60 + 0.002);
+    for (int i = 0; i < 120; ++i, t += 1.0 / 60)
+        for (int read = 0; read < 3; ++read) CHECK(f.Step(t + read * 0.001, m, true, true, resumed));
+    CHECK(f.Now(t - 1.0 / 60 + 0.002) == doctest::Approx(clock).epsilon(1e-9));  // as of the last paused read
+    Mat(m, 500.0f, 0.1f);
+    CHECK_FALSE(f.Step(t, m, true, false, resumed));
+    CHECK(resumed);
+    CHECK(f.heldFor == doctest::Approx(2.0).epsilon(0.02));
+    CHECK(f.Now(t) == doctest::Approx(clock).epsilon(1e-9));
+}

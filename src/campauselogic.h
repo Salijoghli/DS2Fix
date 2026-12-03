@@ -11,6 +11,10 @@
 // still, aiming without turning: the aim camera starts at DS2Fix's values, so it has nothing to blend). Freezing those
 // frames (7cfa991) stopped the aim side offset from easing in (2026-12-03, user: "aim works but I no longer get that
 // offset"): every still frame returned the view from before the aim and reset the ease timer on the next live frame.
+// Worse, the game reads its camera matrix more than once per frame (render view, picking, ...): every repeated read of
+// a frame matched the first and counted as paused, so the camera clock stood still all through gameplay (ride lengths
+// logged as "-0.0 s"; every jump after a lift ride left to the game's camera as "a jump on a moving lift"; a landing's
+// release never timed out). With the pause flag, repeated reads in gameplay are live (the same corrections again).
 // Pure; unit-tested in tests/test_campause.cpp.
 #include <cstring>
 
@@ -24,6 +28,8 @@ struct Freeze {
     double paused = 0;     // seconds left out of the clock
     double last = -1;      // real time of the last frame
     unsigned resumes = 0;  // frozen -> live transitions (log / tests)
+    double heldFor = 0;    // seconds the view stood frozen in the freeze that ended at the last `resumed` (log)
+    double pausedAtFreeze = 0;  // `paused` when the current freeze began
 
     // The camera clock: real time minus the time the view stood frozen.
     double Now(double real) const { return real - paused; }
@@ -36,6 +42,7 @@ struct Freeze {
         resumed = false;
         bool same = allowed && gamePaused && have && std::memcmp(m, game, sizeof game) == 0;
         if (same) {
+            if (!frozen) pausedAtFreeze = paused;
             if (last >= 0 && real > last) paused += real - last;
             frozen = true;
         } else if (frozen) {
@@ -43,6 +50,7 @@ struct Freeze {
             frozen = false;
             resumed = true;
             ++resumes;
+            heldFor = paused - pausedAtFreeze;
         }
         last = real;
         if (!same) {

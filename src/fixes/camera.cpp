@@ -117,6 +117,10 @@
 //           and lift ride run on (campauselogic.h). Only while the game is really paused: a still camera in gameplay
 //           (standing, aiming without turning) is bit-identical too, and freezing it kept the aim side offset from
 //           easing in (2026-12-03). Each aim logs its side offset ease ("Camera: aim side offset easing in / out").
+//           The game reads its camera matrix several times a frame; without the pause flag every repeated read
+//           counted as paused and the camera clock stood still all through play (report 2026-12-03 23:37: every jump
+//           after a lift ride left to the game, landing releases that never timed out). Logged: "Camera: view held
+//           behind the pause for ..." per resume, "landing release over after X s (Y s real time)".
 // Editor   The live camera editor (menu/cameditor.cpp) sets the values without the ini (SetLive, fov::SetScaleLive),
 //          turns the rendered view around Death in GetCameraMatrix (SetOrbit: around the platform camera's focus point,
 //          state +0x140, after the height / side offset; render copy only, so the camera itself never moves) and reads
@@ -791,7 +795,7 @@ jumpcam::Release g_release;                   // the release after landing (Dev 
 double g_easeAt = -1;                         // release start (landing, s), -1 = none
 float g_lastGameZ = 0, g_lastGamePitch = 0;   // the game's camera on the last held matrix
 // The 0.5 s after a landing (jumptest): the rendered and the game's camera at landing.
-double g_landAt = -1;
+double g_landAt = -1, g_landAtReal = -1;  // landing time: camera clock, real time (log)
 float g_landZ = 0, g_landPitch = 0, g_landGameZ = 0, g_landGamePitch = 0;
 float g_prevZ = 0, g_prevPitch = 0, g_prevX = 0, g_prevY = 0;  // last rendered platform camera (after the hold) ...
 uint64_t g_prevFrame = 0;                                        // ... in this framelimiter frame (0 = none)
@@ -860,8 +864,9 @@ void ApplyJumpHold(float* m) {
                            liftlogic::LiftJump(now, g_lastRideAt.load(std::memory_order_relaxed));
             static int logs = 0;
             if (g_jhLiftSkip && logs++ < 20)
-                logger::Write("Camera: jump on a moving lift: the jump camera hold is left out (the lift moves Death "
-                              "under a held camera)");
+                logger::Write(std::format("Camera: jump on a moving lift: the jump camera hold is left out (the lift "
+                                          "moves Death under a held camera; last ride frame {:.2f} s ago)",
+                                          now - g_lastRideAt.load(std::memory_order_relaxed)));
         }
         g_jhDecided = held;
         g_jhDecidedId = id;
@@ -915,6 +920,7 @@ void ApplyJumpHold(float* m) {
             g_release.Begin(now, g_prevZ, g_prevPitch, m[14], pitch, YawOf(m), m[12], m[13]);
             if (!g_landCatchUp.load(std::memory_order_relaxed)) g_release.active = false;
             g_landAt = now;
+            g_landAtReal = timing::Seconds();
             g_landZ = g_prevZ;
             g_landPitch = g_prevPitch;
             g_landGameZ = g_lastGameZ;
@@ -931,6 +937,12 @@ void ApplyJumpHold(float* m) {
                     dp = g_release.dp;
                 } else {
                     g_easeAt = -1;
+                    // The two clocks should agree outside pauses: a camera clock far behind the real one means a
+                    // landing that stood still too long (report 2026-12-03, the clock stood still in gameplay).
+                    static int logs = 0;
+                    if (logs++ < 20)
+                        logger::Info("Camera: landing release over after {:.2f} s ({:.2f} s real time)",
+                                     now - g_landAt, timing::Seconds() - g_landAtReal);
                 }
             } else {  // Dev switch off: the plain ease from the correction at landing
                 float w = jumpcam::EaseOutWeight(static_cast<float>((now - g_easeAt) / kHoldEase));
@@ -991,7 +1003,14 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
             else NoteRendered(m);
             return m;
         }
-        if (resumed) g_offsetTimer.Reset();  // the offset ease goes on from where it stood, no catch-up step
+        if (resumed) {
+            g_offsetTimer.Reset();  // the offset ease goes on from where it stood, no catch-up step
+            static int logs = 0;
+            if (logs++ < 30)
+                logger::Info("Camera: view held behind the pause for {:.1f} s; camera clock {:.1f} s behind real time "
+                             "(the paused time in all)",
+                             g_freeze.heldFor, g_freeze.paused);
+        }
     }
     if (m && g_testView.load(std::memory_order_relaxed)) TurnView(m);
     float game[16];
