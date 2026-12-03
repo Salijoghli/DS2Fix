@@ -15,6 +15,13 @@
 // (HudActiveGear's setGearIcon), and middle click triggers it through the setter instead of using the real gear.
 // Moving on restores the real gear (re-activated so the HUD redraws its icon). While split, the game controls a
 // different gear owner (each split body has its own copy of the gear); the selection follows the body you control.
+// The game's own gear selection (the Tab radial, a gear hotkey) ends DS2Fix's Soul Splitter selection: DS2Fix hooks
+// the setter (patches::kSetActiveGear) and a call it didn't make, for a holdable gear of the body Soul Splitter is
+// selected on, drops the selection and redraws that gear's icon. Picking the gear that was under Soul Splitter (the
+// usual case: Redemption) left the active gear unchanged, so the selection stayed: the aim key was ignored ("Soul
+// Splitter is selected") and middle click split, while the player had picked Redemption (v0.6.0-90 report, "aim
+// doesn't work at all"). For 2 s after DS2Fix used Soul Splitter (split / rejoin) such calls are only logged, in case
+// the game sets the bodies' gear itself then.
 //
 // The owned gear is read from the inventory the same way the game's getGearByHotKey does (gear class, available),
 // then picked like the radial does. The gear owner (`this`) is captured from the game's own getActiveGear calls.
@@ -105,6 +112,7 @@
 #include "fixes/gearscroll.h"
 
 #include <windows.h>
+#include <intrin.h>
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -170,7 +178,7 @@ using InventoryGet_t = Handle*(__fastcall*)(void*, Handle*);
 using ContainerGet_t = Handle*(__fastcall*)(void*, Handle*, void*);
 using ClassIsAName_t = bool(__fastcall*)(void* cls, const uint64_t* nameHash);
 
-SafetyHookInline g_getActiveHook, g_gearButtonHook;
+SafetyHookInline g_getActiveHook, g_gearButtonHook, g_setActiveHook;
 int g_gearDefaultOff = 0;  // the state desc's own gear-button transition (the handler's "no gear" answer)
 GetGearByHotKey_t g_getByHotKey = nullptr;
 SetActiveGear_t g_setActive = nullptr;
@@ -219,6 +227,9 @@ void* g_lastOwner = nullptr;      // game thread: owner seen last tick
 uint64_t g_iconUntil = 0;         // game thread: keep re-applying the icon until then (the HUD redraws late)
 std::atomic<int> g_useQueued{0};  // middle clicks to turn into "use the instant gear"
 std::atomic<bool> g_mounted{false};  // the gear owner rides Despair (game thread -> window / XInput threads)
+thread_local int t_ownSetter = 0;  // DS2Fix's own setActiveGear calls in progress on this thread
+std::atomic<double> g_ownUseT{-10};  // timing::Seconds when DS2Fix last used Soul Splitter (split / rejoin)
+std::atomic<void*> g_redraw{nullptr};  // the game selected this gear over Soul Splitter: redraw its icon (game thread)
 // Deathgrip target in reach, from the game's GhostHookConditional fields.
 using GetHookGear_t = void*(__fastcall*)(void* player, bool active);
 GetHookGear_t g_hookGear = nullptr;
@@ -471,8 +482,48 @@ void CallSetter(void* owner, void* item) {
     Handle arg;
     arg.p = item;
     AddRef(item);
+    ++t_ownSetter;
     g_setActive(owner, &arg, 0);
+    --t_ownSetter;
     arg.p = nullptr;  // consumed
+}
+
+// The item is holdable gear (the real active gear can be it), not instant gear like the selected Soul Splitter.
+bool HoldableGuarded(void* item, void* instant) {
+    __try {
+        return CanActivateFn(item) != CanActivateFn(instant);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The game's setActiveGear (any caller). A call DS2Fix didn't make, for holdable gear of the body Soul Splitter is
+// selected on, is the player picking a gear (Tab radial, gear hotkey): the Soul Splitter selection ends, even when the
+// picked gear is the one that was already active under it.
+bool __fastcall SetActiveGearDetour(void* owner, Handle* gear, int flag) {
+    void* item = gear ? gear->p : nullptr;  // read first: the call consumes the handle
+    void* v = g_virtual;
+    bool picked = t_ownSetter == 0 && v && item && item != v && owner == g_virtualOwner && HoldableGuarded(item, v);
+    auto caller = reinterpret_cast<uintptr_t>(_ReturnAddress());
+    bool ok = g_setActiveHook.call<bool>(owner, gear, flag);
+    if (!picked) return ok;
+    static int logs = 0;
+    uintptr_t rva = caller - memory::ModuleBase();
+    if (timing::Seconds() - g_ownUseT.load(std::memory_order_relaxed) < 2.0) {
+        if (logs++ < 20)
+            logger::Info("GearScroll: the game set the active gear right after a split / rejoin (caller +{:#x}): Soul "
+                         "Splitter stays selected",
+                         rva);
+        return ok;
+    }
+    if (g_virtual.compare_exchange_strong(v, nullptr)) {
+        g_redraw = item;
+        if (logs++ < 20)
+            logger::Info("GearScroll: the game selected a gear (radial / hotkey, caller +{:#x}{}): Soul Splitter "
+                         "selection dropped, aim and middle click use that gear",
+                         rva, ok ? "" : ", the setter refused");
+    }
+    return ok;
 }
 
 bool InvokeGuarded(void* root, const gfx::Value* args) {
@@ -526,9 +577,11 @@ void Step(void* owner, int dir) {
         if (instant) return;
     }
     if (instant) {
-        g_virtual = item;
+        g_splitPending = false;
+        g_redraw = nullptr;
         g_virtualOver = active.p;
         g_virtualOwner = owner;
+        g_virtual = item;
         ShowIcon(kInstantIcon);
     } else {
         if (mine) g_virtual = nullptr;
@@ -630,14 +683,25 @@ void Tick(void* owner, long dw, int pad, int use) {
             g_splitPending = true;
             g_splitT = timing::Seconds();
         } else if (use > 0 && g_canSet(owner)) {
+            g_ownUseT = timing::Seconds();
             CallSetter(owner, v);  // instant gear: the setter uses it
         }
         if (g_splitPending && (keymove::StillReadsLeft() == 0 || timing::Seconds() - g_splitT > 0.25)) {
             g_splitPending = false;
+            g_ownUseT = timing::Seconds();
             if (g_canSet(owner)) CallSetter(owner, v);
             static int logs = 0;
             if (logs++ < 10) logger::Write("GearScroll: Soul Splitter used after the move stick was held at rest");
         }
+    }
+    // The game picked a gear over Soul Splitter: set it again through the setter (as the wheel does when it comes back
+    // to the same gear), which redraws its icon; picking the gear already under Soul Splitter changed nothing the HUD
+    // would notice.
+    if (void* r = g_redraw.exchange(nullptr); r && !g_virtual) {
+        g_splitPending = false;
+        Handle active;
+        g_getActiveHook.call<Handle*>(owner, &active);
+        if (active.p == r && g_canSet(owner)) CallSetter(owner, r);
     }
     for (; pad != 0; pad += pad > 0 ? -1 : 1) Step(owner, pad > 0 ? 1 : -1);
     // Scrolling up (away from you) steps forward in the inventory's Gear order (Redemption, Deathgrip, Soul Splitter,
@@ -1193,6 +1257,9 @@ void Install() {
     }
     if (!g_gearButtonHook)
         logger::Write("GearScroll: gear-button handler not hooked (the gear key can aim the gear under Soul Splitter)");
+    g_setActiveHook = safetyhook::create_inline(reinterpret_cast<void*>(g_setActive), reinterpret_cast<void*>(&SetActiveGearDetour));
+    if (!g_setActiveHook)
+        logger::Write("GearScroll: setActiveGear not hooked (a gear picked in the radial keeps a Soul Splitter selection)");
     framelimiter::AddTickListener(OnTick);
     audio::SetPostWatcher(OnSoundPosted);
     input::AddPadFilter(OnPad);

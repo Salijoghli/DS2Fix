@@ -26,6 +26,9 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 - **Possessed weapon sacrifice**: a carried-over script ability (Fate, Midas Touch, Execution, ...) now works right
   after loading a save (until now it only started after the first Soul Splitter use), and Soul Splitter no longer
   starts a second copy of it with every switch (Fate added one more critical chance buff each time).
+- **Soul Splitter and the radial**: picking a gear in the Tab radial (or with its hotkey) while Soul Splitter was
+  selected with the wheel now really selects it. Picking the gear that was under Soul Splitter (usually Redemption)
+  kept Soul Splitter selected behind it: the aim key did nothing and middle click split.
 - The game no longer crashes at startup after VSync was turned off in the options (DS2Fix forced VSync back on with a display reset while the title loaded).
 - **Camera behind the pause menu**: pausing while aiming (or in a jump, or with a camera offset) no longer moves the
   view behind the menu and again on resume; DS2Fix's camera changes stand still while the game is paused and go on
