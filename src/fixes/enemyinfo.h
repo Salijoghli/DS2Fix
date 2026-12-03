@@ -4,6 +4,8 @@
 #include <string>
 
 namespace fixes::enemyinfo {
+bool AlignToRow();          // F2 Dev > Testing: boss name lined up with the health / gear row (off: top centre)
+void SetAlignToRow(bool on);
 void Install();  // after fixes::hud (HUD update listener)
 void Reload();   // re-read [HUD] BossName (menu)
 

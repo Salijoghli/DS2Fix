@@ -249,6 +249,10 @@ void Player() {
 // Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
 // goes once the change is confirmed.
 void Testing() {
+    bool bossRow = fixes::enemyinfo::AlignToRow();
+    if (ImGui::Checkbox("Boss name: on the HUD row", &bossRow)) fixes::enemyinfo::SetAlignToRow(bossRow);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: lined up with the health bars / gear icon; off (default): plain top centre");
     bool minimapFix = fixes::minimap::MarkerFix();
     if (ImGui::Checkbox("Minimap: markers on wide screens", &minimapFix)) fixes::minimap::SetMarkerFix(minimapFix);
     ImGui::SameLine();

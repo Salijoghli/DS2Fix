@@ -80,7 +80,8 @@ double g_labelY = -1;
 double g_labelScale = -1;
 ::enemyinfo::PxRect g_lastGear;  // the gear icon's last place while drawn (game thread)
 int g_lastGearW = 0, g_lastGearH = 0;
-double g_labelCx = -1;  // the label's placed centre x (stage units)
+double g_labelCx = -1;
+std::atomic<bool> g_alignToRow{false};  // F2 Dev > Testing "Boss name: on the HUD row" (off = plain top centre)  // the label's placed centre x (stage units)
 double g_textWidth = 0;  // the label's textWidth for its text (field units, scale 1)
 double g_labelCheckAt = 0;
 
@@ -430,7 +431,12 @@ void OnHudUpdate(void* hud, void* movie) {
             for (int i : {hud::kAmmoRect, hud::kPromptRect, hud::kOverheatRect})
                 if (mr[i].visible) avoid[n++] = px(mr[i]);
         }
-        ::enemyinfo::Placement pl = ::enemyinfo::PlaceLabel(sw, sh, health, healthScale, gear, gearScale, avoid, n,
+        // The user wants the name back at the plain top centre (2026-12-03: "bring back where it was"): no lining up
+        // with the health / gear row, no preset scale; it still keeps clear of the HUD parts and the boss bar.
+        const bool alignToRow = g_alignToRow.load(std::memory_order_relaxed);
+        ::enemyinfo::PxRect none;
+        ::enemyinfo::Placement pl = ::enemyinfo::PlaceLabel(sw, sh, alignToRow ? health : none, healthScale,
+                                                            alignToRow ? gear : none, gearScale, avoid, n,
                                                             haveBar ? &bar : nullptr, g_textWidth, &bars);
         st.labelY = pl.y;
         st.labelScale = pl.scale;
@@ -482,6 +488,9 @@ void OnHudUpdate(void* hud, void* movie) {
     Publish(st);
 }
 }  // namespace
+
+bool AlignToRow() { return g_alignToRow.load(); }
+void SetAlignToRow(bool on) { g_alignToRow = on; }
 
 void Reload() {
     int n = static_cast<int>(::enemyinfo::ParseName(config::GetString(L"HUD", L"BossName").c_str()));
