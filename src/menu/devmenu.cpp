@@ -32,6 +32,7 @@
 #include "fixes/postfx.h"
 #include "fixes/rolleyball.h"
 #include "fixes/savebackup.h"
+#include "fixes/shop.h"
 #include "fixes/worldmap.h"
 #include "log.h"
 #include "menu/photomode.h"
@@ -307,6 +308,10 @@ void Testing() {
     if (ImGui::Checkbox("Hidden menu: close it", &hiddenMenu)) fixes::menustuck::SetOn(hiddenMenu);
     ImGui::SameLine();
     ImGui::TextDisabled("on: a menu drawing nothing for 1 s while the HUD shows is closed (popWindow) (#18)");
+    bool shopFocus = fixes::shop::FocusFix();
+    if (ImGui::Checkbox("Shop: list focus back after a dialog", &shopFocus)) fixes::shop::SetFocusFix(shopFocus);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a merchant list that lost its focus to a Buy? / Sell? question gets it back (wheel, arrows)");
     bool splitStill = fixes::gearscroll::SplitStill();
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();

@@ -720,6 +720,35 @@ own `commitTransaction` n times with `canTransactionCommit`'s checks in between,
 Logged: `Shop: item popup for a fixed / rolled result[: skipped]`, `Shop: item popup answered ...`, `Shop: no item
 popup after the purchase ...`.
 
+**Merchant dialogs and the list's focus** (user report 2026-12-03, DLC3 merchant with mouse and keyboard: after an
+item was picked in Buy or Sell and the question answered with No, maybe also Yes, the list no longer scrolled).
+From the screen script's strings in `scripts.obsp` (`ui_merchant/merchantmenu`): `showTransactionPopup` opens
+`ui_core/genericpopup` as the overlay window (`$UI.Merchant.Buy.*` / `$UI.Merchant.Sell.*`, mode `CONFIRMTRANSACTION`);
+the popup's Yes / No / Esc call `returnTrue` / `returnFalse` / `returnCancel` (decompiled genericpopup), and the
+script's `setDialogResults` clears the overlay, starts `setFocusTimer` and, only for Yes, invokes
+`Callback_TransactionConfirm` on the merchant movie (`FlashMenu`), which rebuilds the list. After No the movie gets no
+call. DS2Fix's wheel is Up / Down arrow presses (menuscroll.cpp) that the movie's CLIK `FocusHandler` passes to the
+focused component, so a movie left without a focus ignores them (and the arrow keys). The merchant movie is not dumped,
+so `src/fixes/shop.cpp` checks this at run time, with plain reads only: while a merchant window (`ui_merchant/...`,
+`ui_vulgrim_menu/...`, not the popups) is in front and no overlay is up, the list movie (found by `_root._url`:
+merchantmenu / vendermenu / blackrootmenu / trainermenu) has its focus read every 10 frames: `Selection.getFocus()` and
+`_global.gfx.managers.FocusHandler._instance.currentFocusLookup[0]._target`. Overlays over the merchant are logged
+opening and closing with the answer the popup sent. 0.3 s after one closes the focus is read again; where the movie
+had a focus before and has none now, the clip that last had it gets it back (`Selection.setFocus(path)`, which CLIK's
+FocusHandler hears as `onSetFocus`; `FocusHandler.setFocus(clip, 0)` when only CLIK lost it), retried until 2 s.
+F2 Dev > Testing "Shop: list focus back after a dialog" (on) switches the give-back off, the logging stays. Not
+confirmed in game yet: if the log shows the focus kept and the list still stuck, the input is lost above the movie
+(the game's window focus, `setFocusTimer`), and the next step is the live dump of `ui_merchant/MerchantMenu`
+(research/dump).
+
+Logged: `Shop: merchant window ... in front`, `Shop: merchant list movie ...`, `Shop: list focus ...`, `Shop: dialog
+<window> opened over <merchant>; list focus before it: ...`, `Shop: list focus with the dialog up: ...`, `Shop: dialog
+... closed, answer Yes (returnTrue) / No (returnFalse) / Esc / Back (returnCancel) / none seen`, `Shop: list focus
+after the dialog: ...` or `Shop: list focus LOST after the dialog (...); given back to ...`, `Shop: wheel in the
+merchant after a dialog: list focus ...` (10 s after a dialog). MenuScroll logs the first wheel notch in every active
+window / overlay combination: `MenuScroll: wheel in <window>[, dialog <overlay>]: Up / Down arrow presses ...` (or why
+not).
+
 ## How the UI memory fix works
 
 Each Scaleform movie has its own heap (Scaleform HeapPT), and the game puts UI heaps in memory arenas

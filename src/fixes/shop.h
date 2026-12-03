@@ -5,6 +5,11 @@ namespace fixes::shop {
 void Install();
 void Reload();  // re-read settings (menus)
 
+// Merchant dialogs: the list's focus is given back after a Buy? / Sell? question if the movie lost it (F2 Dev >
+// Testing, on until confirmed). The dialogs and the focus are logged either way.
+bool FocusFix();
+void SetFocusFix(bool on);
+
 // ---- For the in-game check (shoptest.cpp). Game thread. ----
 struct LastBuy {
     int serial = 0;              // +1 per purchase (commitTransaction while buying)

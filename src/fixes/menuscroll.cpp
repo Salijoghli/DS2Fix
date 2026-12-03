@@ -55,6 +55,9 @@
 // The menu opens on whichever tab was last used, so the boxes are searched in every drawn movie of either page (up
 // to kMaxRoots movies); a box only counts while it and its parents are visible.
 //
+// Log: the first wheel notch in every active window / dialog (overlay window) combination says what the wheel did
+// there ("MenuScroll: wheel in ui_merchant/merchantmenu: Up / Down arrow presses ..."), up to 60 lines a session.
+//
 // Test (developer): an empty file DS2Fix_menuscrolltest in the game folder (deleted at start) makes the DLL move the
 // pointer onto the description once it is found and log the text's scroll position before and after every wheel
 // notch ("MenuScrollTest: ..."); the wheel itself comes from outside (tools/play.ps1 wheel:<n>).
@@ -617,6 +620,52 @@ bool MenuOpen() {
     return gamestate::InMenu();
 }
 
+// ---- Log: what the wheel does in each window (once per active window / overlay pair, game thread) -----------------
+// After a report of a list that stopped scrolling (a merchant after its Buy? / Sell? question) the log said nothing
+// about where the wheel went; now the first notch in every window / dialog combination says it.
+void* g_ctxActive = nullptr;
+void* g_ctxOverlay = nullptr;
+bool g_ctxLogged = false;
+int g_ctxLogs = 0;
+
+const char* WindowOr(void* w, const char* none) {
+    if (!w) return none;
+    const char* n = gamestate::WindowName(w);
+    return n ? n : "(window without a known name)";
+}
+
+void TrackWheelContext() {
+    void* a = gamestate::ActiveWindowNow();
+    void* o = gamestate::OverlayWindowNow();
+    if (a == g_ctxActive && o == g_ctxOverlay) return;
+    g_ctxActive = a;
+    g_ctxOverlay = o;
+    g_ctxLogged = false;
+}
+
+const char* OffReason() {
+    if (input::Blocked()) return "game window in the background";
+    if (radialmenu::Open()) return "radial menu";
+    if (worldmap::IsOpen()) return "world map (zoom)";
+    if (keycombos::PromptOpen()) return "key binding prompt";
+    if (itemhelp::InventoryOpen()) return "inventory grid (scrolled by ItemHelp)";
+    return "no menu (gameplay, cutscene or dialogue)";
+}
+
+void LogWheel(bool menu, const char* what) {
+    if (g_ctxLogged || g_ctxLogs >= 60) return;
+    // Outside menus only where a menu window is up (gameplay wheel use is gear switching, logged by GearScroll).
+    if (!menu && (!g_ctxActive || gamestate::IsHudWindow(gamestate::WindowName(g_ctxActive))) && !g_ctxOverlay) return;
+    g_ctxLogged = true;
+    if (++g_ctxLogs == 60) {
+        logger::Write("MenuScroll: (further wheel targets not logged)");
+        return;
+    }
+    logger::Info("MenuScroll: wheel in {}{}{}: {}", WindowOr(g_ctxActive, "no menu window"),
+                 g_ctxOverlay ? ", dialog " : "", g_ctxOverlay ? WindowOr(g_ctxOverlay, "") : "",
+                 menu ? what : OffReason());
+}
+
 // Window thread: W / S in a menu queue an Up / Down press; Page Up / Page Down scroll a shown description.
 void OnKey(RAWKEYBOARD& k) {
     if (k.Flags & RI_KEY_BREAK) return;
@@ -637,6 +686,7 @@ void OnTick() {
     g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
     ++g_frame;
     DescTick();
+    TrackWheelContext();
     double now = timing::Seconds();
     bool phaseDone = !g_inPhase || g_phase.Update(true, now, 2, kPhaseSeconds);
     long wheel = input::WheelTotal();
@@ -659,10 +709,13 @@ void OnTick() {
         int wheelNotches = static_cast<int>(dw / 120);
         if (::menu::modpage::OwnsWheel()) {
             // The Mod Settings page on a tab that scrolls: it scrolls its rows itself, no arrow press.
+            LogWheel(true, "the Mod Settings page scrolls its rows");
         } else if (menu && OverDescription()) {
             g_desc.notches += wheelNotches;  // scrolled by the page's next draw; no arrow press
+            LogWheel(true, "scrolls the description under the pointer");
         } else {
             notches += wheelNotches;
+            LogWheel(menu, "Up / Down arrow presses to the menu in front");
             if (menu && g_test.on)
                 logger::Info("MenuScrollTest: wheel {} notch(es) sent as arrow presses (window {})", wheelNotches,
                              gamestate::ActiveWindowName());
