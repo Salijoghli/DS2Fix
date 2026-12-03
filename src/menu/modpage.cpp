@@ -801,6 +801,7 @@ void Measure() {
     bool vr = Num("Stage.visibleRect.x", vx) && Num("Stage.visibleRect.y", vy) && Num("Stage.visibleRect.width", vw) &&
               Num("Stage.visibleRect.height", vh) && vw > 0 && vh > 0;
     g_area = ml::Measure(ml::VisibleStage(vr, vx, vy, vw, vh));
+    g_area.help = false;  // no help box (user, 2026-12-03: "drop these texts"); help stays in the F2 menu
     logger::Info("Mod Settings: visible stage {}, {} column(s) {:.0f} px apart from x {:.0f}, list y {:.0f}..{:.0f}, "
                  "help box {}",
                  vr ? std::format("x {:.0f}..{:.0f} y {:.0f}..{:.0f}", vx, vx + vw, vy, vy + vh)
