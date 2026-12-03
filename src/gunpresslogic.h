@@ -7,7 +7,22 @@
 // move state routing the press through the interact handler (the Earth DLC gun, demon_gun/demon_gun_dlc, drops on
 // the raw press, so the handler hooks never saw it). Pure logic, unit tested (tests/test_gunpress.cpp).
 
+#include <string_view>
+
 namespace gunpress {
+// A pickup gun's class (item class name "package/name"): the DLC demon guns (demon_gun/...) drop on the raw interact
+// press, so their press is held back from its start; the other guns (angel_gun/... and any other "gun" class) drop
+// through the move state's interact handler, where the drop is held back. Anything else (no class, or an object that
+// isn't a gun) is Unknown.
+enum class Kind { Unknown, RawDrop, Handler };
+inline Kind Classify(std::string_view cls) {
+    if (cls.empty()) return Kind::Unknown;
+    if (cls.substr(0, 10) == "demon_gun/") return Kind::RawDrop;
+    // A player gear gun (gear_gun/..., Redemption) is never the gun in hand (input context 6).
+    if (cls.substr(0, 9) == "gear_gun/") return Kind::Unknown;
+    return cls.find("gun") != std::string_view::npos ? Kind::Handler : Kind::Unknown;
+}
+
 // What the game sees of the interact key for such a press right now.
 enum class Show { Up, Down };
 

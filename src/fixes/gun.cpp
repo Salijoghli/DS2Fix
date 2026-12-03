@@ -90,6 +90,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include <safetyhook.hpp>
 
@@ -330,30 +331,48 @@ bool g_jumpDown = false;
 // the handler gating: the game must see the press, its context manager only finds a chest / item / lever while the
 // key is down (held back from the start, a tap at a chest found context 0 and opened nothing: v0.6.0-80 report).
 // Unknown class (weapon not seen yet): the handler gating.
+// Where the gun is found: the objects on the player's attach points (the game's isCarrying list), and the item the aim
+// camera aims (TargetCameraState +0x130, the item NoteAimItem logs): a pickup gun forces the aim camera, so while it
+// is in hand that is the gun. The attach list alone missed the DLC90 demon gun (demon_gun/demon_gun_dlc90: logged as
+// aimed, never found in the list), so a tap dropped it (v0.6.0 report); the aimed item is asked first.
 bool RawDropGun() {
-    // The objects on the player's attach points (the game's isCarrying list: +0x430 entries of 16 bytes, object at
-    // +8, count +0x438); the pickup gun is the one on the BFG point.
-    auto player = reinterpret_cast<uintptr_t>(CallGetPlayer());
-    if (!player) return false;
-    uintptr_t list = ReadSafe<uintptr_t>(player + 0x430, 0);
-    int n = ReadSafe<int>(player + 0x438, 0);
     static void* last = nullptr;
-    static bool lastRaw = false;
-    for (int i = 0; list && i < n && i < 16; ++i) {
-        void* obj = reinterpret_cast<void*>(ReadSafe<uintptr_t>(list + i * 16 + 8, 0));
-        if (!obj) continue;
-        if (obj != last) {
-            std::string cls = fixes::itemhelp::ItemClassName(obj);
-            bool raw = cls.rfind("demon_gun/", 0) == 0;
-            if (!raw && cls.find("gun") == std::string::npos) continue;  // not a gun (another carried object)
-            last = obj;
-            lastRaw = raw;
-            logger::Info("Gun: pickup gun {}: interact press {}", cls.empty() ? "?" : cls,
-                         raw ? "held back from its start (it drops on the raw press)"
-                             : "goes to the game, the drop is held back in its interact handler");
+    static gunpress::Kind lastKind = gunpress::Kind::Unknown;
+    void* cand[17];
+    int nc = 0;
+    // The aimed item, if the aim camera ran just now.
+    if (timing::Seconds() - g_aimT.load(std::memory_order_relaxed) < 1.0 && g_aim.item) cand[nc++] = g_aim.item;
+    // The objects on the player's attach points (+0x430 entries of 16 bytes, object at +8, count +0x438); the pickup
+    // gun is the one on the BFG point.
+    auto player = reinterpret_cast<uintptr_t>(CallGetPlayer());
+    uintptr_t list = player ? ReadSafe<uintptr_t>(player + 0x430, 0) : 0;
+    int n = player ? ReadSafe<int>(player + 0x438, 0) : 0;
+    for (int i = 0; list && i < n && i < 16; ++i)
+        if (void* obj = reinterpret_cast<void*>(ReadSafe<uintptr_t>(list + i * 16 + 8, 0))) cand[nc++] = obj;
+    std::string seen;  // what was looked at, for the "class unknown" line
+    for (int i = 0; i < nc; ++i) {
+        void* obj = cand[i];
+        if (obj == last) return lastKind == gunpress::Kind::RawDrop;
+        std::string cls = fixes::itemhelp::ItemClassName(obj);
+        gunpress::Kind kind = gunpress::Classify(cls);
+        if (kind == gunpress::Kind::Unknown) {  // not a gun (another carried object, Redemption) or no class
+            if (seen.size() < 200) seen += (seen.empty() ? "" : ", ") + (cls.empty() ? std::string("?") : cls);
+            continue;
         }
-        return lastRaw;
+        last = obj;
+        lastKind = kind;
+        bool raw = kind == gunpress::Kind::RawDrop;
+        const char* where = i == 0 && cand[0] == g_aim.item ? "aimed" : "carried";
+        logger::Info("Gun: pickup gun {} ({}): interact press {}", cls, where,
+                     raw ? "held back from its start (it drops on the raw press)"
+                         : "goes to the game, the drop is held back in its interact handler");
+        return raw;
     }
+    static bool unknownLogged = false;
+    if (!std::exchange(unknownLogged, true))
+        logger::Warn("Gun: a gun is in hand but its class wasn't found (looked at {} object(s): {}); the interact press "
+                     "goes to the game, so a tap may drop it",
+                     nc, seen.empty() ? "none" : seen);
     return false;
 }
 

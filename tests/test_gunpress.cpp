@@ -26,3 +26,16 @@ TEST_CASE("gun press: no hold time is the game's behaviour") {
     CHECK(Answer(0, 0, false) == Show::Down);
     CHECK_FALSE(KeptOnRelease(0, 0, false));
 }
+
+TEST_CASE("gun press: which pickup guns drop on the raw press") {
+    CHECK(Classify("demon_gun/demon_gun") == Kind::RawDrop);
+    CHECK(Classify("demon_gun/demon_gun_dlc") == Kind::RawDrop);
+    CHECK(Classify("demon_gun/demon_gun_dlc90") == Kind::RawDrop);
+    CHECK(Classify("angel_gun/angel_gun") == Kind::Handler);
+    CHECK(Classify("guns/angel_gun") == Kind::Handler);
+    // Not the gun in hand: no class, Redemption, other carried or aimed objects.
+    CHECK(Classify("") == Kind::Unknown);
+    CHECK(Classify("gear_gun/gear_gun_dlc3") == Kind::Unknown);
+    CHECK(Classify("gear_ghosthook/death_ghosthook_dlc3") == Kind::Unknown);
+    CHECK(Classify("weapons/weapon_tonfa_icedragon") == Kind::Unknown);
+}
