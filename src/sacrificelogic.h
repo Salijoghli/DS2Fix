@@ -285,6 +285,47 @@ inline bool EffectMatches(const FireSpec& spec, const char* cls) {
     return spec.effect && cls && std::strstr(cls, spec.effect) != nullptr;
 }
 
+// What starts a script ability: the event its source script handles and the check the script makes before it acts
+// (scripts.obsp: handler names and the strings of each handler's condition; "this weapon's type" = the hit's WType
+// against the script item's Description.WeaponType, which DS2Fix points at the possessed weapon's). Fate, Execution
+// and Might of Saron add their buff items to Death's inventory themselves (getInventory().addItem; Fate once on equip,
+// then on each qualifying hit `mBuffItem.Level = getCurrentComboCount()` and executeEvent("updateMods")), so the
+// Enhancement apply never sees them: what proves them is the script doing something while its handler runs.
+enum class ScriptEvent { Hit, Kill, Equip };
+struct ScriptTrigger {
+    const char* name;  // key suffix
+    ScriptEvent event;
+    const char* when;  // the condition, as the log names it
+};
+inline constexpr ScriptTrigger kScriptTriggers[] = {
+    {"MidasTouch", ScriptEvent::Hit, "a hit on a monster with this weapon's type, then its gilt roll"},
+    {"Execution", ScriptEvent::Hit, "a max-damage hit on a monster with this weapon's type"},
+    {"Fate", ScriptEvent::Hit, "a hit on a monster with this weapon's type (the buff's level follows the combo)"},
+    {"MightOfSaron", ScriptEvent::Hit, "a hit on a monster"},
+    {"GazeOfSaron", ScriptEvent::Hit, "a critical hit on a monster with Might of Saron stacks"},
+    {"Gnomad", ScriptEvent::Hit, "a hit with this weapon's type, then its roll"},
+    {"Mortis", ScriptEvent::Hit, "a hit with this weapon's type, then its roll"},
+    {"Skeletal", ScriptEvent::Hit, "a critical hit with this weapon's type"},
+    {"SearingVenom", ScriptEvent::Hit, "a critical hit on a monster"},
+    {"DarkTalons", ScriptEvent::Hit, "a hit with this weapon's type"},
+    {"BlackenedHeart", ScriptEvent::Equip, "being equipped"},
+    {"Grim", ScriptEvent::Equip, "being equipped"},
+    {"Demonheart", ScriptEvent::Equip, "being equipped"},
+    {"Hoardseeker", ScriptEvent::Kill, "a kill"},
+    {"Blademaster", ScriptEvent::Equip, "being equipped"},
+};
+// The trigger of a script ability (name nullptr: not a script ability).
+inline ScriptTrigger ScriptTriggerFor(const char* key) {
+    std::string n = AbilityName(key);
+    for (auto& t : kScriptTriggers)
+        if (n == t.name) return t;
+    return {nullptr, ScriptEvent::Hit, ""};
+}
+// The handler that event reaches ("onHitVictim", "onKilled"; nullptr for Equip).
+inline const char* ScriptHandler(ScriptEvent e) {
+    return e == ScriptEvent::Hit ? "onHitVictim" : e == ScriptEvent::Kill ? "onKilled" : nullptr;
+}
+
 // Expected to fire but doesn't: `attempts` = crits (Crit), hits (Hit) or hits for a script ability's handler calls
 // (Script, chance 100: every hit reaches onHitVictim). True when at least kBrokenExpected fires were expected and
 // none came.
@@ -294,11 +335,40 @@ inline bool LooksBroken(int attempts, int fires, int chancePct) {
     return attempts * ClampChance(chancePct) >= kBrokenExpected * 100;
 }
 
-// The log line for a summary period ("Defile fired 7 times in the last minute (41 hits, 12 crits)").
-inline std::string RateText(const std::string& label, int fires, int hits, int crits) {
-    return label + " fired " + std::to_string(fires) + (fires == 1 ? " time" : " times") + " in the last minute (" +
-           std::to_string(hits) + (hits == 1 ? " hit, " : " hits, ") + std::to_string(crits) +
-           (crits == 1 ? " crit)" : " crits)");
+inline std::string CountText(int n, const char* one, const char* many) {
+    return std::to_string(n) + " " + (n == 1 ? one : many);
+}
+
+// The minute line of a data ability: was its trigger met, and did it fire as often as its chance says ("Defile:
+// trigger (critical hit) met 12 times in the last minute, fired 6 times (50% chance: about 6 expected)").
+inline std::string DataRateText(const std::string& label, Trigger t, int attempts, int fires, int chancePct) {
+    std::string s = label + ": trigger (" + (t == Trigger::Crit ? "critical hit" : "hit") + ") met " +
+                    CountText(attempts, "time", "times") + " in the last minute, fired " +
+                    CountText(fires, "time", "times");
+    if (chancePct > 0)
+        s += " (" + std::to_string(chancePct) + "% chance: about " +
+             std::to_string((attempts * ClampChance(chancePct) + 50) / 100) + " expected)";
+    return s;
+}
+
+// The minute line of a script ability started by hits or kills: how many of them reached its script and on how many
+// its own condition passed (it did something while its handler ran). `visible` false: what the script does can't be
+// seen (the script call hook is missing). ("Fate: its script got 22 of 22 hits in the last minute; trigger (a hit on
+// a monster ...) met on 18 of them")
+inline std::string ScriptRateText(const std::string& label, ScriptEvent e, int events, int calls, int acted,
+                                  bool visible, const char* when) {
+    const char* what = e == ScriptEvent::Kill ? "kills" : "hits";
+    std::string s = label + ": its script got " + std::to_string(calls) + " of " + std::to_string(events) + " " + what +
+                    " in the last minute; trigger (" + (when ? when : "?") + ") ";
+    if (!visible) return s + "can't be checked";
+    return s + "met on " + std::to_string(acted) + " of them";
+}
+
+// The warning when a script ability's handler got none of the events: DS2Fix's copy of the script isn't attached
+// ("Fate: its script got 0 of 18 hits - not running?").
+inline std::string ScriptMissText(const std::string& label, ScriptEvent e, int events) {
+    return label + ": its script got 0 of " + std::to_string(events) + (e == ScriptEvent::Kill ? " kills" : " hits") +
+           " - not running?";
 }
 
 // The warning line when LooksBroken ("Defile: 0 fires in 30 crits - not working?").

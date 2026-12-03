@@ -371,9 +371,11 @@ void FightResult() {
     int hits = fixes::sacrificefire::Hits() - g_hits0, crits = fixes::sacrificefire::Crits() - g_crits0;
     std::string fired, silent;
     for (auto& st : fixes::sacrificefire::Stats()) {
-        logger::Info("SacrificeTest: fight: {}: {} fire(s), {} script call(s) in {} hit(s), {} crit(s){}", st.label,
-                     st.fires, st.handlerCalls, st.hits, st.crits, st.watched ? "" : " (no effect known to watch)");
-        bool ok = (st.watched && st.fires > 0) || (st.script && st.handlerCalls > 0);
+        logger::Info("SacrificeTest: fight: {}: {} fire(s), {} script call(s) ({} of its trigger handler, trigger met on "
+                     "{}) in {} hit(s), {} crit(s){}",
+                     st.label, st.fires, st.handlerCalls, st.triggerCalls, st.triggerMet, st.hits, st.crits,
+                     st.watched || st.script ? "" : " (no effect known to watch)");
+        bool ok = st.script ? st.triggerCalls > 0 : st.watched && st.fires > 0;
         std::string& list = ok ? fired : silent;
         list += (list.empty() ? "" : ", ") + st.label;
     }

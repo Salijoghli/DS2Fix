@@ -23,8 +23,22 @@
 // equip watcher below scans the player's equipped items four times a second, and any possessed weapon with a script
 // ability's modifier gets its stand-in armed again, also after loading. Legendary weapons are never possessed, so a
 // script ability on a possessed weapon is always a copy.
-// A new player object (save loaded, level reloaded) drops the old stand-ins without calling into them: their owner is
-// gone with the old player, so only their container pointer is cleared before they are released.
+//
+// When a stand-in starts: only in gameplay (gamestate::InGameplay) and only once the game has attached the weapon to
+// its inventory container (+0x320 set). During a save load the equipped weapon is already listed in its container but
+// its own container pointer is still empty; v0.6 then attached the stand-in to that listing container, and those
+// stand-ins never got a single handler call (2026-12-03: "Fate: 0 fires in 18 hits", 0 script calls, while the ones
+// started in gameplay got onHitVictim on every hit), and one such session logged five access violations in game
+// script code right after (exe+0x95FBAF, 4 a second). So that fallback is gone: the watcher waits.
+//
+// Bodies: the player object the watcher scans is the body in control. Soul Splitter switches it (each split body has
+// its own copy of the gear), and the body left behind lives on with its stand-in still registered as its event
+// handler. v0.6 dropped every stand-in on each switch without onUnequip and started a new one, so Death's handler list
+// and inventory kept the old ones (and for Fate one more Guillotine buff item per switch). Now a switch only parks
+// them (no calls, nothing released): a parked stand-in runs on for its own body, and when that body is in control
+// again with the same weapon in the same container it is simply taken up again. A load (framelimiter::Loading) parks
+// everything too; stand-ins whose weapon isn't back after it are dropped without calling into them (their owner went
+// with the old world), as are parked ones beyond kMaxParked (the oldest first: split bodies that are gone).
 
 #include "fixes/sacrificescript.h"
 
@@ -35,6 +49,7 @@
 #include <vector>
 
 #include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
 #include "fixes/sacrifice.h"
 #include "log.h"
 #include "memory.h"
@@ -142,18 +157,22 @@ const char* SlotRaw(void* item) {
     }
 }
 
-// Attach to the possessed weapon's container (owner), share its Description, onEquip. 0 = ok, else the failed step.
-// `fallback`: the inventory container that lists the weapon, for a weapon whose own container pointer is empty (seen
-// on an equipped DLC scythe, weapon_dlc_doublescythe_e01, 2026-12-02: every arm failed at "no container").
-int ArmRaw(void* standIn, void* possessed, bool weapon, void* fallback) {
+// Attach to the possessed weapon's container (owner), share its Description, onEquip. 0 = ok, else the failed step
+// (1 no container, 2 attach, 3 no owner after the attach, 4 description, 5 onEquip). The container is the weapon's
+// own (+0x320), set when the game attaches it; never the container that merely lists it (see the top).
+int ArmRaw(void* standIn, void* possessed, bool weapon) {
     int step = 1;
     __try {
         void* container = At<void*>(possessed, kContainer);
-        if (!container) container = fallback;
         if (!container) return 1;
         step = 2;
         g_baseAttach(standIn, container);
         step = 3;
+        void* owner = nullptr;
+        VFunc<void**(__fastcall*)(void*, void**)>(standIn, kVOwner)(standIn, &owner);
+        if (!owner) return 3;  // the script's getOwner().attachEventHandler(this) would go nowhere
+        Release(owner);        // borrowed: the container keeps it
+        step = 4;
         if (weapon) {
             void* desc = g_getDesc(possessed);
             g_getDesc(standIn);  // fills the stand-in's own cache first, so the swap below replaces it
@@ -164,7 +183,7 @@ int ArmRaw(void* standIn, void* possessed, bool weapon, void* fallback) {
                 if (old) Release(old);
             }
         }
-        step = 4;
+        step = 5;
         g_raise(standIn, g_nameEquip);
         return 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -180,6 +199,15 @@ bool DisarmRaw(void* standIn) {
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
+    }
+}
+
+// Attached, but onEquip never ran: detach (no onUnequip) and release.
+void DetachRaw(void* standIn) {
+    __try {
+        g_baseDetach(standIn);
+        Release(standIn);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
 
@@ -230,31 +258,28 @@ int EquippedRaw(void* player, void** out, int max) {
     return n;
 }
 
-// The inventory container whose item list holds `item` (borrowed), nullptr if none.
-void* ContainerOfRaw(void* player, void* item) {
-    void* found = nullptr;
+// Every item in the player's inventory, all containers (borrowed). -1 = unreadable.
+int AllItemsRaw(void* player, void** out, int max) {
+    int n = 0;
     __try {
         void* inv = nullptr;
         g_getInventory(player, &inv);
-        if (!inv) return nullptr;
+        if (!inv) return -1;
         int nc = At<int>(inv, 0x18 + 8);
         void** cs = At<void**>(inv, 0x18);
-        for (int i = 0; i < nc && i < 64 && cs && !found; ++i) {
+        for (int i = 0; i < nc && i < 64 && cs; ++i) {
             void* c = cs[i];
             if (!c) continue;
             int ni = At<int>(c, 0x38);
             void** items = At<void**>(c, 0x30);
-            for (int k = 0; k < ni && k < 1024 && items; ++k)
-                if (items[k] == item) {
-                    found = c;
-                    break;
-                }
+            for (int k = 0; k < ni && k < 1024 && items && n < max; ++k)
+                if (items[k]) out[n++] = items[k];
         }
         Release(inv);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return nullptr;
+        return -1;
     }
-    return found;
+    return n;
 }
 
 void* PlayerRaw() {
@@ -267,15 +292,19 @@ void* PlayerRaw() {
 
 // ---- Equip watcher ---------------------------------------------------------------------------------------------------
 struct ArmedEntry {
-    void* item;     // possessed weapon (we hold a reference)
-    void* standIn;  // our reference
+    void* item;       // possessed weapon (we hold a reference)
+    void* standIn;    // our reference
     std::string cls;
+    void* container;      // the weapon's container when it was armed: the stand-in is attached to it
+    bool parked = false;  // its body isn't in control, or a load runs: no calls into it
+    bool byLoad = false;  // parked by a load: dropped after it unless its weapon is back
+    double parkedAt = 0;
 };
 std::vector<ArmedEntry> g_armed;
 std::vector<Carried> g_carried;  // every special ability on an equipped possessed weapon (sacrificefire)
 void* g_player = nullptr;
 double g_next = 0;
-int g_failLogs = 0;
+int g_failLogs = 0, g_waitLogs = 0, g_parkLogs = 0;
 // A failed arm is tried again after kRetry seconds (not 4 times a second: run35 logged it 21 times at startup).
 struct Failed {
     void* item;
@@ -284,21 +313,48 @@ struct Failed {
 };
 std::vector<Failed> g_failed;
 constexpr double kRetry = 10;
+constexpr size_t kMaxParked = 8;
+constexpr int kParkLogs = 40;
 
-void DropAll(const char* why) {
-    for (auto& a : g_armed) {
-        DropRaw(a.standIn);
-        ReleaseRaw(a.item);
+// Without calling into it (see the top): container pointer cleared, both references released.
+void Drop(size_t i, const char* why) {
+    ArmedEntry& a = g_armed[i];
+    if (g_parkLogs < kParkLogs) {
+        ++g_parkLogs;
+        logger::Info("Sacrifice: {} for {} dropped ({}; nothing called)", a.cls, sacrifice::ClassName(a.item), why);
     }
-    if (!g_armed.empty()) logger::Info("Sacrifice: {} script abilit{} dropped ({})", g_armed.size(),
-                                       g_armed.size() == 1 ? "y" : "ies", why);
-    g_armed.clear();
+    DropRaw(a.standIn);
+    ReleaseRaw(a.item);
+    g_armed.erase(g_armed.begin() + static_cast<long>(i));
+}
+
+void ParkAll(const char* why, bool byLoad) {
+    int n = 0;
+    for (auto& a : g_armed) {
+        if (!a.parked) {
+            a.parked = true;
+            a.parkedAt = timing::Seconds();
+            ++n;
+        }
+        a.byLoad = a.byLoad || byLoad;
+    }
+    if (n && g_parkLogs < kParkLogs) {
+        ++g_parkLogs;
+        logger::Info("Sacrifice: {} script abilit{} parked ({}): left running for their body, not stopped", n,
+                     n == 1 ? "y" : "ies", why);
+    }
 }
 
 void Poll() {
+    // While a load runs nothing is called and nothing scanned: the old world's objects are going away.
+    if (framelimiter::Loading()) {
+        ParkAll("a load is running", true);
+        return;
+    }
     void* player = PlayerRaw();
     if (player != g_player) {
-        DropAll("new player object");
+        if (g_player)
+            ParkAll(player ? "the body in control changed: Soul Splitter or a new player object" : "no player", false);
         g_carried.clear();
         g_failed.clear();
         g_player = player;
@@ -324,11 +380,36 @@ void Poll() {
             if (!dup) want.push_back({eq[i], cls});
         }
     }
-    // Disarm what is no longer wanted.
+    auto wanted = [&](const ArmedEntry& a) {
+        for (auto& w : want)
+            if (w.item == a.item && w.cls == a.cls) return true;
+        return false;
+    };
+    // Parked ones whose weapon the body in control has equipped, in the same container: taken up again (they never
+    // stopped). In another container now: dropped, and armed anew below.
     for (size_t i = 0; i < g_armed.size();) {
-        bool keep = false;
-        for (auto& w : want) keep = keep || (w.item == g_armed[i].item && w.cls == g_armed[i].cls);
-        if (keep) {
+        ArmedEntry& a = g_armed[i];
+        if (a.parked && wanted(a)) {
+            if (ContainerRaw(a.item) != a.container) {
+                Drop(i, "its weapon is in another container now");
+                continue;
+            }
+            a.parked = a.byLoad = false;
+            if (g_parkLogs < kParkLogs) {
+                ++g_parkLogs;
+                logger::Info("Sacrifice: {} for {} taken up again (its body is in control)", a.cls,
+                             sacrifice::ClassName(a.item));
+            }
+        }
+        ++i;
+    }
+    // Parked by a load and not back: their owner went with the old world.
+    for (size_t i = 0; i < g_armed.size();)
+        if (g_armed[i].parked && g_armed[i].byLoad) Drop(i, "its weapon isn't back after the load");
+        else ++i;
+    // Running for the body in control and no longer equipped: stopped as the game stops an item (onUnequip, detach).
+    for (size_t i = 0; i < g_armed.size();) {
+        if (g_armed[i].parked || wanted(g_armed[i])) {
             ++i;
             continue;
         }
@@ -338,11 +419,21 @@ void Poll() {
         ReleaseRaw(g_armed[i].item);
         g_armed.erase(g_armed.begin() + static_cast<long>(i));
     }
-    // Arm what is new.
+    // Arm what is new: in gameplay, once the game has attached the weapon (see the top).
+    bool gameplay = gamestate::InGameplay();
     for (auto& w : want) {
         bool have = false;
         for (auto& a : g_armed) have = have || (a.item == w.item && a.cls == w.cls);
         if (have) continue;
+        bool attached = ContainerRaw(w.item) != nullptr;
+        if (!gameplay || !attached) {
+            if (g_waitLogs < 5) {
+                ++g_waitLogs;
+                logger::Info("Sacrifice: {} for the equipped {} starts later ({})", w.cls, sacrifice::ClassName(w.item),
+                             attached ? "not in gameplay" : "the game hasn't attached the weapon yet");
+            }
+            continue;
+        }
         double now = timing::Seconds();
         bool wait = false;
         for (auto& f : g_failed) wait = wait || (f.item == w.item && f.cls == w.cls && now < f.retryAt);
@@ -367,12 +458,23 @@ void Poll() {
             if (g_failed[i].item == w.item && g_failed[i].cls == w.cls) g_failed.erase(g_failed.begin() + static_cast<long>(i));
             else ++i;
         AddRefRaw(w.item);
-        g_armed.push_back({w.item, s, w.cls});
+        g_armed.push_back({w.item, s, w.cls, ContainerRaw(w.item)});
         logger::Info("Sacrifice: {} script running for the equipped {}", w.cls, sacrifice::ClassName(w.item));
+    }
+    // Too many parked (split bodies come and go without a load): the one parked longest is dropped.
+    for (;;) {
+        size_t parked = 0, oldest = g_armed.size();
+        for (size_t i = 0; i < g_armed.size(); ++i) {
+            if (!g_armed[i].parked) continue;
+            ++parked;
+            if (oldest == g_armed.size() || g_armed[i].parkedAt < g_armed[oldest].parkedAt) oldest = i;
+        }
+        if (parked <= kMaxParked) break;
+        Drop(oldest, "parked the longest, more than 8 parked");
     }
     for (auto& c : carried)
         for (auto& a : g_armed)
-            if (a.item == c.item && a.cls == c.cls) c.standIn = a.standIn;
+            if (!a.parked && a.item == c.item && a.cls == c.cls) c.standIn = a.standIn;
     g_carried = std::move(carried);
 }
 
@@ -404,28 +506,28 @@ std::string ClassFor(void* possessed, const std::string& abilityKey) {
 
 void* Arm(void* possessed, const char* className) {
     if (!Ready() || !possessed || !className) return nullptr;
+    if (!ContainerRaw(possessed)) {
+        logger::Info("Sacrifice: {} not started for {}: the weapon isn't attached to a container yet", className,
+                     sacrifice::ClassName(possessed));
+        return nullptr;
+    }
     void* s = CreateRaw(className);
     if (!s) {
         logger::Info("Sacrifice: class {} not found or not an item", className);
         return nullptr;
     }
-    void* fallback = nullptr;
-    if (!ContainerRaw(possessed))
-        if (void* player = PlayerRaw()) fallback = ContainerOfRaw(player, possessed);
-    int failed = ArmRaw(s, possessed, std::strncmp(className, "weapons/", 8) == 0, fallback);
-    if (fallback && !failed)
-        logger::Info("Sacrifice: {} has no container pointer; {} attached to the inventory container that lists it",
-                     sacrifice::ClassName(possessed), className);
+    int failed = ArmRaw(s, possessed, std::strncmp(className, "weapons/", 8) == 0);
     if (failed) {
-        static const char* kSteps[] = {"", "no container", "attach", "description", "onEquip"};
+        static const char* kSteps[] = {"", "no container", "attach", "no owner after the attach", "description",
+                                       "onEquip"};
         static int logs = 0;
         if (logs < 10) {
             ++logs;
-            logger::Info("Sacrifice: running {} for {} failed at {}{}", className, sacrifice::ClassName(possessed),
-                         kSteps[failed < 5 ? failed : 0],
-                         failed == 1 ? " (not in any inventory container either)" : "");
+            logger::Info("Sacrifice: running {} for {} failed at {}", className, sacrifice::ClassName(possessed),
+                         kSteps[failed < 6 ? failed : 0]);
         }
-        if (failed >= 3) DisarmRaw(s);  // attached: undo it
+        if (failed == 5) DisarmRaw(s);       // onEquip ran (in part): undo it as the game would
+        else if (failed >= 2) DetachRaw(s);  // attached, no script ran
         else ReleaseRaw(s);
         return nullptr;
     }
@@ -434,9 +536,24 @@ void* Arm(void* possessed, const char* className) {
 
 bool Disarm(void* standIn) { return standIn && DisarmRaw(standIn); }
 void* Owner(void* object) { return object ? OwnerRaw(object) : nullptr; }
-int Armed() { return static_cast<int>(g_armed.size()); }
+int Armed() {
+    int n = 0;
+    for (auto& a : g_armed) n += !a.parked;
+    return n;
+}
+int Parked() { return static_cast<int>(g_armed.size()) - Armed(); }
 std::vector<Carried> CarriedEquipped() { return g_carried; }
 void* Player() { return g_player; }
+
+int CountInInventory(const char* className) {
+    if (!g_player || !className || !Ready()) return -1;
+    static void* items[2048];  // game thread only
+    int n = AllItemsRaw(g_player, items, 2048);
+    if (n < 0) return -1;
+    int c = 0;
+    for (int i = 0; i < n; ++i) c += sacrifice::ClassName(items[i]) == className;
+    return c;
+}
 
 void Install() {
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));

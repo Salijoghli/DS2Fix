@@ -190,8 +190,31 @@ TEST_CASE("sacrifice: expected to fire but never did") {
     CHECK_FALSE(LooksBroken(50, 0, 0));
     CHECK(BrokenText("Defile", Trigger::Crit, 30) == "Defile: 0 fires in 30 crits - not working?");
     CHECK(BrokenText("Midas Touch", Trigger::Hit, 40) == "Midas Touch: 0 fires in 40 hits - not working?");
-    CHECK(RateText("Defile", 7, 41, 12) == "Defile fired 7 times in the last minute (41 hits, 12 crits)");
-    CHECK(RateText("Defile", 1, 1, 1) == "Defile fired 1 time in the last minute (1 hit, 1 crit)");
+    CHECK(DataRateText("Defile", Trigger::Crit, 12, 6, 50) ==
+          "Defile: trigger (critical hit) met 12 times in the last minute, fired 6 times (50% chance: about 6 expected)");
+    CHECK(DataRateText("Lifebane", Trigger::Hit, 1, 1, 100) ==
+          "Lifebane: trigger (hit) met 1 time in the last minute, fired 1 time (100% chance: about 1 expected)");
+    CHECK(DataRateText("X", Trigger::Hit, 5, 0, 0) == "X: trigger (hit) met 5 times in the last minute, fired 0 times");
+}
+
+TEST_CASE("sacrifice: a script ability's trigger") {
+    ScriptTrigger f = ScriptTriggerFor("$Item.Attributes.Legendary.Fate");
+    REQUIRE(f.name != nullptr);
+    CHECK(f.event == ScriptEvent::Hit);
+    CHECK(std::string(ScriptHandler(f.event)) == "onHitVictim");
+    CHECK(ScriptTriggerFor("Hoardseeker").event == ScriptEvent::Kill);
+    CHECK(std::string(ScriptHandler(ScriptEvent::Kill)) == "onKilled");
+    CHECK(ScriptTriggerFor("Demonheart").event == ScriptEvent::Equip);
+    CHECK(ScriptHandler(ScriptEvent::Equip) == nullptr);
+    CHECK(ScriptTriggerFor("Defile").name == nullptr);
+    for (auto& a : kScriptAbilities) CHECK(ScriptTriggerFor(a.name).name != nullptr);  // every script ability
+    CHECK(ScriptRateText("Fate", ScriptEvent::Hit, 22, 22, 18, true, "a hit") ==
+          "Fate: its script got 22 of 22 hits in the last minute; trigger (a hit) met on 18 of them");
+    CHECK(ScriptRateText("Fate", ScriptEvent::Hit, 3, 3, 0, false, "a hit") ==
+          "Fate: its script got 3 of 3 hits in the last minute; trigger (a hit) can't be checked");
+    CHECK(ScriptMissText("Fate", ScriptEvent::Hit, 18) == "Fate: its script got 0 of 18 hits - not running?");
+    CHECK(ScriptMissText("Hoardseeker", ScriptEvent::Kill, 10) ==
+          "Hoardseeker: its script got 0 of 10 kills - not running?");
 }
 
 TEST_CASE("sacrifice: special abilities after the stats") {

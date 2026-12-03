@@ -1547,8 +1547,9 @@ inline constexpr PatchSpec kPassiveIncreases{
 
 // ---- Carried-over abilities in combat (src/fixes/sacrificefire.cpp; logging only, the hooks call the original) ----
 // Raise a script event with one argument on an object and its event handlers (0x14052D718): (object, const Name*
-// event, Handle* arg) -> bool. The attacker's hit raises "onHitVictim" with the HitInfo (0x1405426E5; HitInfo+0x154 bit
-// 0x20 = IsCritical, from its property copy 0x14067B040 registered next to "IsCritical"). The handler list is
+// event, Handle* arg) -> bool. The attacker's hit raises "onHitVictim" with the HitInfo (0x1405426E5; HitInfo byte
+// +0x158 bit 0x20 = IsCritical: its property's copy function 0x14067B170 is vtable slot 9 beside the init 0x14067B060
+// naming it; +0x154 bit 0x20, copy 0x14067B040, is DoesHitPause). The handler list is
 // object+0x70 (node: +0 object, +8 native handler, +0x10 next, +0x18 removed); each handler is called through the
 // call at +0x183: 0x1403AA7A8 (handler object, const Name* event, Handle* raiser, Handle* arg), which calls its script
 // method of that name (an inline template shared by several functions, so it is reached through this call site).

@@ -269,10 +269,17 @@ owner (`getOwner().attachEventHandler(this)`, or sets a player flag / adds a buf
 it (`onHitVictim` for hits, `onKilled` for kills). DS2Fix keeps a stand-in of the source weapon's class, attaches it to
 the possessed weapon's owner with the inventory's own attach, gives it the possessed weapon's description (the scripts
 only act on hits with a weapon of their own type) and raises `onEquip` on it, the call the game makes when an item
-is equipped; on unequip it raises `onUnequip` and detaches it. A weapon whose own container pointer (+0x320) is
-empty (an equipped DLC scythe, run35) gets the stand-in attached to the inventory container that lists it; a failed
-start is tried again every 10 s instead of four times a second. A watcher checks the equipped items four times a
-second, so this also comes back after loading a save. The panel line is a text field DS2Fix adds to the sacrifice panel of the
+is equipped; on unequip it raises `onUnequip` and detaches it. A stand-in starts only in gameplay and only once the
+game has attached the weapon (its own container pointer +0x320 set): during a save load an equipped weapon is listed in
+its container with that pointer still empty, and stand-ins attached to the listing container then never got a handler
+call (2026-12-03 report: Fate, 0 script calls in 18 hits; the ones started in gameplay got every hit). A failed start
+is tried again every 10 s. A watcher checks the equipped items of the body in control four times a second, so this
+also comes back after loading a save. Soul Splitter switches the body in control (each split body has its own gear);
+the body left behind keeps its stand-in, so a switch only parks the running ones (no calls into them) and takes them
+up again when their body, weapon and container are back in control. A load parks everything; parked stand-ins whose
+weapon isn't back after it, and the oldest beyond 8 parked, are dropped without calling into them (container pointer
+cleared, released). Until 2026-12-03 every switch dropped them without `onUnequip` and started new ones, which left the
+old ones registered with Death and, for Fate, added one more Guillotine buff item per switch. The panel line is a text field DS2Fix adds to the sacrifice panel of the
 inventory movie, under the candidate's property rows, in the rows' own font.
 
 A possessed weapon's level-ups append their new stat modifiers after a carried-over ability, and
@@ -282,19 +289,31 @@ come right too). The level-up preview ("The following attributes will increase",
 attribute modifier of every modifier; a special ability's label attribute has no attribute (id -2, shown as "INVALID
 ID -1 > -1"), so DS2Fix takes entries without an attribute out of that list (`sacrifice.passiveIncreases`).
 
-Does a carried-over ability fire (`src/fixes/sacrificefire.cpp`, logging only): three hooks count and then run the
+Does a carried-over ability fire (`src/fixes/sacrificefire.cpp`, logging only): hooks that count and then run the
 game's code. The script event raise (`0x14052D718`, (object, Name* event, Handle* arg)): the player's `onHitVictim`
-with its HitInfo is one hit, HitInfo+0x154 bit 0x20 a crit (IsCritical; the property copy next to its registration,
-[L]; the first three hits log the raw flags to confirm). The handler call it makes for every event handler
-(`0x1403AA7A8`, reached through the raise's call at +0x183): a call into a script ability's stand-in is its script
-running. The Enhancement combat effect's apply (`0x1406F13C4`, a vfunc; the class name is the Name at effect+0x58):
-most data abilities fire by applying an enhancement (Defile: `enhancement_elemental_defile` on a crit, 50 %), as do
-Execution and Might of Saron (`sacrificelogic::kFireSpecs`). Watched: every ability on an equipped possessed weapon.
-Log: `Sacrifice: <ability> fired: <enhancement> applied on a critical hit` (first 5 per ability), `Sacrifice: <ability>
-script ran: onHitVictim` (first 5), then `<ability> fired N times in the last minute (H hits, C crits)` each minute,
-and a warning once about 10 fires were expected and none came (`Defile: 0 fires in 30 crits - not working?`). Not
-watched: effects that are no enhancement (Midas Touch's gilt, Mortis' projectile, Gnomad, Gaze of Saron: their
-script calls are the evidence), and data abilities without one (Bloodlust).
+with its HitInfo is one hit, its `onKilled` one kill; HitInfo byte +0x158 bit 0x20 is IsCritical (its property's copy
+function `0x14067B170`, vtable slot 9 beside the init `0x14067B060` that names it; +0x154 bit 0x20 is DoesHitPause,
+copy `0x14067B040`, which v0.6 read as the crit bit; the first 5 hits log both). The handler call it makes for every
+event handler (`0x1403AA7A8`, reached through the raise's call at +0x183): a call into a script ability's stand-in is
+its script running. The Enhancement combat effect's apply (`0x1406F13C4`, a vfunc; the class name is the Name at
+effect+0x58): the data abilities fire by applying an enhancement (Defile: `enhancement_elemental_defile` on a crit,
+50 %; `sacrificelogic::kFireSpecs`). Script abilities never go through it: Fate adds `items/enhancement_guillotine_buff`
+to the inventory on equip (`getInventory().addItem`) and on every hit on a monster with the weapon's type sets the
+buff's Level to `getCurrentComboCount()` and calls `executeEvent("updateMods")` on it (scripts.obsp; the buff's
+`updateMods` copies its Level to its CriticalChance modifier); Execution and Might of Saron add their buff items. So
+for them the script call by name (`0x140105480`, the call `executeEvent` makes; `fixes::barrier` keeps a mid hook on
+it and passes each call to `sacrificefire` through `SetScriptCallListener`) is watched while a stand-in's trigger
+handler runs: a call on another object than the stand-in and the HitInfo is the script acting, i.e. its own condition
+passed (`sacrificelogic::kScriptTriggers` names each condition). Log: `watching <ability> ...: trigger: <condition>`,
+the first 5 trigger handler calls per ability (`Fate script got onHitVictim (a critical hit): trigger met: updateMods on
+items/enhancement_guillotine_buff` or `trigger not met (needs ...)`), the first 5 fires of a data ability, then each
+minute `Defile: trigger (critical hit) met 12 times in the last minute, fired 6 times (50% chance: about 6 expected)`
+or `Fate: its script got 22 of 22 hits in the last minute; trigger (...) met on 18 of them; its buff item in the
+inventory: 1 (1 expected)`. Warnings: a data ability with about 10 fires expected and none (`Defile: 0 fires in 30
+crits - not working?`), a script ability whose handler got none of 10+ hits (`Fate: its script got 0 of 18 hits - not
+running?`: the stand-in isn't attached). A script that runs but never meets its condition in 20 calls is an info line.
+Not watched: data abilities without an enhancement (Bloodlust), equip-only scripts (Blackened Heart, Grim, Demonheart,
+Blademaster).
 
 The question before a sacrifice: the game asks only for possessed weapons. On Sacrifice the sacrifice screen
 (`PossessedFeedInterface.onSelectionPopupClick`) calls the inventory script's `needsFeedConfirmation(container,
