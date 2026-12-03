@@ -673,3 +673,36 @@ Dumps: `D:\dev\re\swf2\CharacterMenu_Options.swf` (AS: `D:\dev\re\as2\CharacterM
   screen (modpagelogic::TipPlace, unit tested). Any key or pad button hides it until the mouse moves.
 - Probe: grid check (box centres a whole number of slots apart), continued headings read back too, tooltips of three
   rows per tab (on screen, not over the row, glyph check); the tab line says "tooltips yes / no".
+
+### 10.12 Rows, titles, tooltips, icons, wheel (2026-12-03, user review: screenshots 141-149)
+
+- Checkbox rows were stretched over the slider rows' pointed ends (313 / 300), so they started further left and ended
+  further right than the slider rows' bodies. Now the column is the rows' bodies: checkbox rows at the game's size
+  (300 wide; narrowing them would shrink their label field: CLIK's scaled Constraints set its width to
+  `width - left - right` of the scaled row, and the checkbox sits at x 271), slider rows narrowed to 300 / 313 and
+  flattened to 0.88 so they fit a 43.75 slot (SliderSubHeader has no Constraints: its label is drawn ~9% wider than
+  tall). The pointed ends reach ~21 px past the column on both sides (the scroll indicator moved right of them; the
+  minimum column pitch is their extent + 12). modpagelogic::Check compares the bodies (BodyOf), BoxOf stays the
+  drawn extent for the on-screen / overlap checks.
+- No "<section> (cont.)" clips: a section that goes on in the next column goes on in its first slot. The layout's
+  "whole sections" try counts every column break inside a section (Flow::splits).
+- Cheats' toggles joined Enable cheats under no title ("Cheats/Toggles" -> "Cheats"), the graphics preset row has none
+  either ("Graphics/Preset" -> "Graphics"). The Appearance section moved after the HUD sections so the Interface tab
+  (now with the Hide / Always show rows) fits 3 x 8 slots without scrolling outside Custom.
+- Tooltip right above the row's body (or the tab icon), 12 px in from its left edge, 3 px gap; below it only when
+  there is no room above.
+- Tab title: the ds2fixTitle copy is still made (the headings are copies of it) and hidden with the old Header
+  afterwards. The icons' tooltips name the tabs (IconRect: the middle 55 px of each 64 px icon).
+- Tab icons: the Options movie has only Button_Game / UI / Audio / Video (Button = Button_Game's controller). Cheats
+  gets CategoryIconMC (normal) / CategoryIconMC2 (lit) from SH_CLIK_Library (the character menu header's icons, frames
+  character, inventory, quest, skills, movelist, stats; atlas SH_CLIK_Library_IB6.dds), attached on m_PageMC at the
+  icon's place, over a duplicate of the controller button at _alpha 0 (click, selection, sound). The lit one shows
+  while the tab is selected or hovered. If attachMovie can't find the symbol (it is exported by the imported library,
+  not imported by name into the Options movie) or it draws nothing, the copy stays visible and the log says "NOT
+  distinct".
+- Mouse wheel: on Cheats (9 of 8 slots) the wheel's Up / Down presses only moved the focus, and the rows moved once
+  the focus left the area. The page now reads input::WheelTotal itself on a tab that scrolls (a slot per notch, the
+  focus stays) and menuscroll sends no presses then (modpage::OwnsWheel); a left press on the scroll indicator drags
+  it (ScrollAtPointer, whole slots). The test tour checks both paths ("wheel and scroll indicator ok").
+- F2 menu: no settings tabs (Appearance lists and the menu key row gone); [Menu] Key and the [Appearance] lines stay
+  in DS2Fix.ini.

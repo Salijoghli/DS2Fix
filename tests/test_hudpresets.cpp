@@ -439,6 +439,16 @@ TEST_CASE("moving a part by hand turns the HUD preset into Custom (it stays Cust
     CHECK(settings::Read(*x).f == doctest::Approx(0.0f));
     CHECK(settings::Read(*preset).text == L"Original");
     CHECK_FALSE(settings::Visible(*x));  // a preset sets the part rows: hidden
+    // The per-part Hide and Always show rows stay with every preset (user report 2026-12-03: Hide Soul Splitter prompt
+    // not found with Compact); they apply with any preset (fixes/hud.cpp reads them on their own).
+    for (auto* key : {L"HideMinimap", L"HideButtonPrompts", L"HideBossHealth", L"HideComboCounter", L"HideSouls",
+                      L"HideReticle", L"HideSplitterPrompt", L"AlwaysShowHealth", L"AlwaysShowPotions",
+                      L"AlwaysShowGilt"}) {
+        const settings::Setting* h = Find(L"HUD", key);
+        REQUIRE(h != nullptr);
+        CHECK(h->visible == nullptr);
+        CHECK(settings::Visible(*h));
+    }
     const settings::Setting* side = Find(L"HUDLayout", L"HealthSide");
     REQUIRE(side != nullptr);
     CHECK(settings::Visible(*side));

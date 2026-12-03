@@ -67,11 +67,16 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   the Crucible's boss floors; `boss=list` lists them. Saves stay off while it is used.
 - **Mod Settings: only player choices**; debug and tuning settings moved to the F2 Dev tab or fixed (possessed
   ability carry-over always on at 10%, sound voice limit 256, 20 backups per save slot, the aim circle at 45%, photos
-  always added to Steam). The F2 menu key and the per-slot appearance lists are only in the F2 menu and `DS2Fix.ini`
-  (looks are picked in the inventory's catalog: Interface → Appearance...).
+  always added to Steam). The F2 menu key and the per-slot appearance lists are only in `DS2Fix.ini` (looks are
+  picked in the inventory's catalog: Interface → Appearance...).
 - **Mod Settings waypoint colour** shows the colour itself next to its name.
-- **HUD part rows only with the Custom layout**: the per-part Hide and Always show rows appear in the menus, like
-  the parts' place and size, when the HUD layout preset is Custom; their values still apply with any preset.
+- **HUD part place and size rows only with the Custom layout**; the per-part **Hide ...** and **Always show ...**
+  rows are always there and apply with every HUD layout preset.
+- **Mod Settings page layout**: checkbox rows line up with the slider rows (same left and right edge); a section that
+  goes on in the next column has no "(cont.)" title, and Cheats' toggles and the graphics preset have no title of
+  their own; tooltips show right above the row; every tab has its own icon (Cheats no longer shares the controller),
+  with the tab's name as a tooltip instead of a title above the icons; long tabs scroll with the mouse wheel and by
+  dragging the scroll bar.
 - **Collectibles on the world map**: one switch for all types (Interface → World map → **Collectibles on map**,
   `[Collectibles] Show`), and the ones you already found are hidden by default (`[Collectibles] Collected`: Hide,
   Dim or Show).

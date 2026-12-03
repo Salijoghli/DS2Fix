@@ -19,7 +19,8 @@
 // not in the world (main menu, no gameplay HUD), or a menu window is in front (merchant, Vulgrim, trainer, tome,
 // chronicle: these don't pause the game). Not cutscenes or NPC dialogue. Skipped where the wheel already does something: gameplay (gear switching), the world map
 // (zoom), the radial menu (stepping through items), the inventory item grid (user request: the presses moved the
-// grid while "More Info" was open; the possessed weapon sacrifice list in it does scroll), and the DS2Fix menu.
+// grid while "More Info" was open; the possessed weapon sacrifice list in it does scroll), the DS2Fix menu, and the
+// Mod Settings page on a tab that scrolls (the wheel scrolls its rows there: menu::modpage::OwnsWheel).
 //
 // Description text boxes: on the Character page (Abilities row, Gear row, and a long lore description with its own
 // scroll bar) the Up / Down presses moved the highlighted icon to the Gear row instead of scrolling the description.
@@ -80,6 +81,7 @@
 #include "fixes/worldmap.h"
 #include "gfx.h"
 #include "input.h"
+#include "menu/modpage.h"
 #include "log.h"
 #include "textscroll.h"
 #include "timing.h"
@@ -655,7 +657,9 @@ void OnTick() {
     if (dw <= -120 || dw >= 120) {
         g_lastWheel = wheel - dw % 120;
         int wheelNotches = static_cast<int>(dw / 120);
-        if (menu && OverDescription()) {
+        if (::menu::modpage::OwnsWheel()) {
+            // The Mod Settings page on a tab that scrolls: it scrolls its rows itself, no arrow press.
+        } else if (menu && OverDescription()) {
             g_desc.notches += wheelNotches;  // scrolled by the page's next draw; no arrow press
         } else {
             notches += wheelNotches;

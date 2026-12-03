@@ -13,4 +13,7 @@ void Request(const char* from);
 void SetTest(bool on);
 // The Mod Settings page is up (built, not closed yet). Any thread (the camera editor watches it close).
 bool Shown();
+// The page is up on a tab that scrolls: the mouse wheel scrolls its rows (game thread). fixes/menuscroll then turns
+// the wheel into no arrow presses.
+bool OwnsWheel();
 }  // namespace menu::modpage

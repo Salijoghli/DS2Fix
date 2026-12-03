@@ -30,7 +30,10 @@
 //      headings (settings::SectionOf), each with optionName "ds2fix_<index>", in g_OptionLookup, with the movie's own
 //      toggle / change listeners;
 //   3. arranges the tab icons: Graphics = monitor (Video), Controls = controller (Game), Interface = UI, General =
-//      speaker (Audio), more tabs get copies of the controller icon (the movie has only four icons);
+//      speaker (Audio); the movie has only four, so Cheats gets one of the character menu's category icons
+//      (CategoryIconMC from SH_CLIK_Library, which the movie imports) over an invisible copy of the controller icon
+//      that does the click and the selection (a visible copy if the category icon can't be shown, logged); no tab
+//      title above them, the icons' tooltips name the tabs;
 //   4. drops the query (the game's PC graphics rows stay out: they would point the Video pane's default selection at
 //      a row the copies don't have).
 // The rest of OnPageStart then wires the new tabs, shows the first one and adds the focus listeners, as for its own
@@ -46,26 +49,29 @@
 // (Stage.visibleRect in movie units, clipped to the stage) has room for, up to 3 (3 at 16:9 and any wider screen),
 // closer together or moved in where the movie is cropped. Positions are the SWF's (the Game pane at 320, 419, its rows
 // at x -203, its Header at -212.5), never read back from the copies while they are built (fresh copies read _x / _y
-// as 0 there: v0.6.0 put the rows 203 px right of their headings and its help box off the screen). Every column has
-// the same left and right edge (checkbox rows stretched, slider rows shrunk so their pointed ends fit), every row and
-// heading takes one slot (kSlot) on the same Y lines in every column, and a section that goes on in the next column
-// gets its heading there again ("Give (cont.)"). A tab spreads over the columns as short as it can: whole sections per
-// column where that fits the list area, else sections split between rows; a heading never ends a column without its
-// first row. Settings that apply after a restart keep their "*" (their tooltip says what it means).
+// as 0 there: v0.6.0 put the rows 203 px right of their headings and its help box off the screen). Every row of a
+// column has its body (the dark backing) at the same left and right edge (checkbox rows at the game's size, slider
+// rows narrowed to their width; a slider's pointed ends reach past them), every row and heading takes one slot (kSlot)
+// on the same Y lines in every column, and a section that goes on in the next column just goes on at its top (no
+// heading there). A tab spreads over the columns as short as it can: whole sections per column where that fits the
+// list area, else sections split between rows; a heading never ends a column without its first row. Settings that
+// apply after a restart keep their "*" (their tooltip says what it means).
 // A tab that still doesn't fit scrolls (all columns together, whole slots): only the rows inside the area are shown (a
 // heading only together with its first row), plus per column the next focusable row above and below at alpha 0, so
 // the movie's directional focus search (Selection.findFocus, which skips invisible clips: the left stick) can step
 // onto them; when one gets the focus (every focus change ends in the movie's updateNavItem -> "A parent
 // updateNavigationButton"), the rows move so it is inside.
+// On a tab that scrolls, the mouse wheel moves the rows a slot per notch (the focus stays where it is) and the scroll
+// indicator can be dragged.
 // Keys: the arrow keys and the D-pad move the focus themselves (the movie's geometric search could jump between
 // columns): Up / Down the row above / below in the column, past the end of a column on to the next / previous column
-// (also the mouse wheel and W / S: fixes/menuscroll sends them as arrow presses); Left / Right to the nearest row of
-// the column beside it, except on a slider, which keeps Left / Right for its value. A move is taken from the key /
+// (also W / S, and the mouse wheel on a tab that fits: fixes/menuscroll sends them as arrow presses); Left / Right
+// to the nearest row of the column beside it, except on a slider, which keeps Left / Right for its value. A move is taken from the key /
 // pad filter (the movie never sees that press or its release) and made on the next tick (`focused` = 1, the movie's own
 // focus path: sound, nav prompts).
-// Tooltip: while the mouse rests on a row for half a second, a small box next to it shows the setting's short help
-// (settings::Tip); none for keyboard / pad use. No permanent help text on the page (the F2 menu and DS2Fix.ini have
-// the full help). A Choice row with a colour per choice (the waypoint colour) shows the chosen colour as a swatch.
+// Tooltip: while the mouse rests on a row for half a second, a small box right above it shows the setting's short help
+// (settings::Tip), on a tab icon the tab's name; none for keyboard / pad use. No permanent help text on the page
+// (DS2Fix.ini has the full help). A Choice row with a colour per choice (the waypoint colour) shows the chosen colour as a swatch.
 // Back leaves the page like the game's Options: back to the pause menu, or to the title menu.
 
 #include "menu/modpage.h"
@@ -103,8 +109,9 @@ constexpr const char* kPage = "_root.m_PageMC";
 constexpr const char* kPrefix = "ds2fix_";  // optionName of our rows: ds2fix_<index in settings::All()>
 constexpr const char* kTitle = "Mod Settings";
 namespace ml = modpagelogic;
-// Tab icons: the game's four at x 161, 216, 271, 326 (y 189); the right arrow button 64 px after the last.
-constexpr double kSelX = 161, kSelStep = 55, kSelY = 189, kRightButtonGap = 64;
+// Tab icons: the game's four at x 161, 216, 271, 326 (y 189, modpagelogic kSel*); the right arrow button 64 px after
+// the last.
+constexpr double kRightButtonGap = 64;
 // The Game pane's own rows (sprite 69), hidden in our copies.
 constexpr const char* kGameRows[] = {"m_AimSensitivity", "m_AutoCollect", "m_DamageIndicators",
                                      "m_Rumble",         "m_InvertAxis",  "m_Difficulty",
@@ -128,8 +135,7 @@ struct Tab {
     ml::Fit fit;
     double scroll = 0;
     std::string oldTitle;     // the pane's own Header, kept out of sight (see HideOldTitle)
-    std::vector<std::string> conts;   // clips for a continued section's heading, one per column (ds2fixCont<c>)
-    std::vector<std::string> contShown;  // the label each shows now ("" hidden)
+    std::string tabTitle;     // its copy, the source of the section headings, kept out of sight too
     double scrollDrawn = -1;  // the scroll position the scroll indicator was last drawn for
 };
 
@@ -288,12 +294,15 @@ void SetupRow(Row& r, const gfx::Value& rootObj) {
     UpdateDisabled(r, true);
 }
 
-// The pane's own Header (title "Game Options"), see BuildTab.
+// The pane's own Header (title "Game Options") and the tab title copied from it (the headings' source; no title shows
+// above the tab icons: user review 2026-12-03, the icons' tooltips name the tabs), see BuildTab.
 void HideOldTitle(const Tab& t) {
-    if (t.oldTitle.empty()) return;
-    SetBool(t.oldTitle + "._visible", false);
-    SetNum(t.oldTitle + "._alpha", 0);
-    SetNum(t.oldTitle + "._x", -5000);
+    for (const std::string* clip : {&t.oldTitle, &t.tabTitle}) {
+        if (clip->empty()) continue;
+        SetBool(*clip + "._visible", false);
+        SetNum(*clip + "._alpha", 0);
+        SetNum(*clip + "._x", -5000);
+    }
 }
 
 // ---- columns and scrolling (modpagelogic)
@@ -307,9 +316,8 @@ void Arrange(Tab& t) {
 }
 
 // A scroll indicator right of the last column for a tab whose rows don't all fit (the Options movie has none): a dim
-// track over the list area and a light thumb for the part shown. Drawn with the movie's drawing API into a clip of the
-// pane.
-constexpr double kMinThumb = 24;
+// track over the list area and a light thumb for the part shown (modpagelogic::Thumb). Drawn with the movie's drawing
+// API into a clip of the pane. The mouse wheel scrolls the tab, and the indicator can be dragged (see WheelTick).
 
 void Rect(const std::string& clip, double x0, double y0, double x1, double y1, unsigned color, double alpha) {
     gfx::Call(g_root, clip + ".beginFill", {gfx::Value::Number(color), gfx::Value::Number(alpha)});
@@ -348,12 +356,10 @@ void DrawScrollBar(Tab& t) {
                   {gfx::Value::String("ds2fixScroll"), gfx::Value::Number(95)});
     t.scrollDrawn = t.scroll;
     gfx::Call(g_root, bar + ".clear");
-    double room = g_area.Room();
-    double thumb = std::max(kMinThumb, room * room / t.fit.height);
     ml::Rect b = ml::Offset(ml::ScrollBar(g_area, t.fit.cols), -ml::kPaneX, -ml::kPaneY);
-    double y = b.t + (room - thumb) * t.scroll / (t.fit.height - room);
+    ml::Rect th = ml::Offset(ml::Thumb(g_area, t.fit.cols, t.fit.height, t.scroll), -ml::kPaneX, -ml::kPaneY);
     Rect(bar, b.l, b.t, b.r, b.b, 0x000000, 45);
-    Rect(bar, b.l, y, b.r, y + thumb, 0xC8C8C8, 85);
+    Rect(bar, th.l, th.t, th.r, th.b, 0xC8C8C8, 85);
 }
 
 void Layout(Tab& t) {
@@ -379,24 +385,6 @@ void Layout(Tab& t) {
             SetNum(r.path + "._y", y);
             r.shownY = y;
         }
-    }
-    // A section going on in the next column: its heading again at the top of that column ("Give (cont.)").
-    for (size_t c = 0; c < t.conts.size(); ++c) {
-        const ml::Cont* cont = nullptr;
-        for (auto& x : t.fit.conts)
-            if (x.col == static_cast<int>(c)) cont = &x;
-        std::string label;
-        if (cont && cont->heading >= 0 && ml::ContShown(t.rows, *cont, t.scroll, room))
-            label = t.rows[cont->heading].heading + " (cont.)";
-        if (label == t.contShown[c]) continue;
-        t.contShown[c] = label;
-        if (!label.empty()) {
-            SetLabel(t.conts[c], label);
-            SetNum(t.conts[c] + "._x", ml::ContClipX(g_area, static_cast<int>(c)) - ml::kPaneX);
-            SetNum(t.conts[c] + "._y", ml::ContClipY(g_area, t.scroll) - ml::kPaneY);
-            SetNum(t.conts[c] + "._alpha", 100);
-        }
-        SetBool(t.conts[c] + "._visible", !label.empty());
     }
     DrawScrollBar(t);
 }
@@ -455,24 +443,36 @@ void UpdateNav() {
     g_navOn = on;
 }
 
-// ---- tooltip: the setting's short help (settings::Tip) while the mouse rests on its row (kTipDelay s); nothing for
-// keyboard / pad use (a key or button press hides it until the mouse moves again). One clip on m_PageMC above the
-// panes: a dark translucent backing and a text field with its own TextFormat in the Options movie's font
-// ($MenuFontLarge, embedded: the only font its fields use; a new field's default format names a font the movie
-// doesn't have and Scaleform then draws a box per letter). Glyph check at the build: "MMMMMMMM" must lay out much
-// wider than "iiiiiiii", else no tooltips (logged). Placed next to the row (modpagelogic::TipPlace).
+// ---- tooltip: the setting's short help (settings::Tip) while the mouse rests on its row (kTipDelay s), the tab's name
+// while it rests on a tab icon; nothing for keyboard / pad use (a key or button press hides it until the mouse moves
+// again). One clip on m_PageMC above the panes: a dark translucent backing and a text field with its own TextFormat in
+// the Options movie's font ($MenuFontLarge, embedded: the only font its fields use; a new field's default format names
+// a font the movie doesn't have and Scaleform then draws a box per letter). Glyph check at the build: "MMMMMMMM" must
+// lay out much wider than "iiiiiiii", else no tooltips (logged). Placed right above the row or icon, a little in from
+// its left edge (modpagelogic::TipPlace).
 constexpr const char* kTip = "_root.m_PageMC.ds2fixTip";
 constexpr const char* kTipText = "_root.m_PageMC.ds2fixTip.txt";
 constexpr const char* kTipFmt = "_root.m_PageMC.ds2fixTipFmt";
 constexpr const char* kTipFont = "$MenuFontLarge";
 constexpr double kTipColor = 0xDDDDDD, kTipSize = 15, kTipPad = 6, kTipDelay = 0.5;
+constexpr int kIconKey = 100000;  // hover / tooltip key of tab icon k: kIconKey + k (rows: their index)
 bool g_tipOk = false;          // the tooltip clip was made and draws letters
-int g_tipRow = -1, g_tipTab = -1;  // the row the tooltip shows (-1: hidden)
-int g_hoverRow = -1;           // the row under the mouse, and since when
+int g_tipRow = -1, g_tipTab = -1;  // what the tooltip shows (a row, or kIconKey + icon; -1: hidden)
+int g_hoverRow = -1;           // the row or icon under the mouse, and since when
 double g_hoverSince = 0;
 double g_mouseX = -1e9, g_mouseY = -1e9;
 std::atomic<bool> g_tipBlocked{false};  // a key / button was pressed: no tooltip until the mouse moves
 ml::Rect g_tipRect;            // where the tooltip is (stage), for the probe
+
+// Tab icons beyond the game's four (BuildSelectors): one of the character menu's category icons over an invisible copy
+// of a game icon (the copy keeps the click and the selection). The icon's lit version shows while the tab is selected
+// or the mouse is on it.
+struct TabIcon {
+    int tab = 0;  // 0-based
+    std::string normal, lit;
+    int litShown = -1;
+};
+std::vector<TabIcon> g_icons;
 
 double TextWidth(const char* text) {
     SetStr(std::string(kTipText) + ".text", text);
@@ -532,10 +532,36 @@ void HideTip() {
     if (g_root) SetBool(std::string(kTip) + "._visible", false);
 }
 
-// The row's box on the stage, as the layout has it.
+// The row's box (with a slider's pointed ends) and body on the stage, as the layout has them.
 ml::Rect RowBox(const Tab& t, const Row& r) {
     return ml::Offset(ml::BoxOf(r.kind, ml::HeadingTextW(r.heading.size())), ml::ClipX(g_area, r),
                       ml::ClipY(g_area, r, t.scroll));
+}
+ml::Rect RowBody(const Tab& t, const Row& r) {
+    return ml::Offset(ml::BodyOf(r.kind, ml::HeadingTextW(r.heading.size())), ml::ClipX(g_area, r),
+                      ml::ClipY(g_area, r, t.scroll));
+}
+
+// Shows `text` in the tooltip right above `anchor` (stage); `key` / `tab`: what it belongs to.
+bool ShowTipText(const std::string& text, const ml::Rect& anchor, int key, int tab) {
+    if (text.empty()) return false;
+    std::string f = kTipText;
+    SetStr(f + ".text", text);
+    double tw = 0, th = 0;
+    Num(f + ".textWidth", tw);
+    Num(f + ".textHeight", th);
+    double w = std::min(ml::kTipTextW, tw + 6) + 2 * kTipPad, h = th + 6 + 2 * kTipPad;
+    SetNum(f + "._height", th + 8);
+    g_tipRect = ml::TipPlace(g_area.vis, anchor, w, h);
+    std::string tip = kTip;
+    gfx::Call(g_root, tip + ".clear");
+    Rect(tip, 0, 0, w, h, 0x000000, 78);
+    SetNum(tip + "._x", g_tipRect.l);
+    SetNum(tip + "._y", g_tipRect.t);
+    SetBool(tip + "._visible", true);
+    g_tipRow = key;
+    g_tipTab = tab;
+    return true;
 }
 
 // Shows row i's tooltip (also the probe's way of "hovering" a row). False if there is none to show.
@@ -546,43 +572,54 @@ bool ShowTip(int tab, int i) {
     if (r.setting < 0 || r.shown != ml::kShown) return false;
     std::string text = settings::Tip(SettingOf(r));
     if (r.disabled && SettingOf(r).disabledHint) text += std::string("\n") + SettingOf(r).disabledHint + ".";
-    if (text.empty()) return false;
-    std::string f = kTipText;
-    SetStr(f + ".text", text);
-    double tw = 0, th = 0;
-    Num(f + ".textWidth", tw);
-    Num(f + ".textHeight", th);
-    double w = std::min(ml::kTipTextW, tw + 6) + 2 * kTipPad, h = th + 6 + 2 * kTipPad;
-    SetNum(f + "._height", th + 8);
-    g_tipRect = ml::TipPlace(g_area.vis, RowBox(t, r), w, h);
-    std::string tip = kTip;
-    gfx::Call(g_root, tip + ".clear");
-    Rect(tip, 0, 0, w, h, 0x000000, 78);
-    SetNum(tip + "._x", g_tipRect.l);
-    SetNum(tip + "._y", g_tipRect.t);
-    SetBool(tip + "._visible", true);
-    g_tipRow = i;
-    g_tipTab = tab;
-    return true;
+    return ShowTipText(text, RowBody(t, r), i, tab);
 }
 
-// Every tick while the page is up: the row under the mouse, and the tooltip after it rested there.
+// Tab icon k's tooltip: the tab's name (`tab`: the tab shown now).
+bool ShowIconTip(int k, int tab) {
+    if (!g_tipOk || k < 0 || k >= static_cast<int>(g_tabs.size())) return false;
+    return ShowTipText(g_tabs[k].name, ml::IconRect(k), kIconKey + k, tab);
+}
+
+// Category icons: the lit one while the tab is selected or under the mouse (applied only when that changes).
+void UpdateIcons(int current, int overIcon) {
+    for (auto& ic : g_icons) {
+        int lit = ic.tab == current || ic.tab == overIcon ? 1 : 0;
+        if (lit == ic.litShown) continue;
+        ic.litShown = lit;
+        SetBool(ic.lit + "._visible", lit != 0);
+        SetBool(ic.normal + "._visible", lit == 0);
+    }
+}
+
+// Every tick while the page is up: the row or tab icon under the mouse, and the tooltip after it rested there.
 void TipTick() {
-    if (!g_tipOk || !g_root) return;
+    if (!g_root) return;
     double mx = 0, my = 0;
     if (!Num("_root._xmouse", mx) || !Num("_root._ymouse", my)) return;
     bool moved = std::fabs(mx - g_mouseX) > 1 || std::fabs(my - g_mouseY) > 1;
     g_mouseX = mx, g_mouseY = my;
     if (moved) g_tipBlocked = false;
     int k = CurrentTab();
+    int overIcon = -1;
+    for (int i = 0; i < static_cast<int>(g_tabs.size()) && overIcon < 0; ++i) {
+        ml::Rect b = ml::IconRect(i);
+        if (mx >= b.l && mx <= b.r && my >= b.t && my <= b.b) overIcon = i;
+    }
+    UpdateIcons(k, overIcon);
+    if (!g_tipOk) return;
     int over = -1;
-    if (k >= 0 && !g_tipBlocked && g_captureTab < 0) {
-        Tab& t = g_tabs[k];
-        for (int i = 0; i < static_cast<int>(t.rows.size()) && over < 0; ++i) {
-            const Row& r = t.rows[i];
-            if (r.setting < 0 || r.shown != ml::kShown) continue;
-            ml::Rect b = RowBox(t, r);
-            if (mx >= b.l && mx <= b.r && my >= b.t && my <= b.b) over = i;
+    if (!g_tipBlocked && g_captureTab < 0) {
+        if (overIcon >= 0) {
+            over = kIconKey + overIcon;
+        } else if (k >= 0) {
+            Tab& t = g_tabs[k];
+            for (int i = 0; i < static_cast<int>(t.rows.size()) && over < 0; ++i) {
+                const Row& r = t.rows[i];
+                if (r.setting < 0 || r.shown != ml::kShown) continue;
+                ml::Rect b = RowBox(t, r);
+                if (mx >= b.l && mx <= b.r && my >= b.t && my <= b.b) over = i;
+            }
         }
     }
     double now = timing::Seconds();
@@ -591,7 +628,56 @@ void TipTick() {
         g_hoverSince = now;
     }
     if (over < 0 || (g_tipRow >= 0 && (g_tipRow != over || g_tipTab != k))) HideTip();
-    if (over >= 0 && g_tipRow < 0 && now - g_hoverSince >= kTipDelay) ShowTip(k, over);
+    if (over >= 0 && g_tipRow < 0 && now - g_hoverSince >= kTipDelay) {
+        if (over >= kIconKey) ShowIconTip(over - kIconKey, k);
+        else ShowTip(k, over);
+    }
+}
+
+// ---- mouse wheel and scroll indicator: on a tab that scrolls, the wheel moves the rows a slot per notch (the focus
+// stays; fixes/menuscroll sends no arrow presses for it then, see OwnsWheel), and a press on the indicator drags it.
+// On a tab that fits, the wheel stays menuscroll's (Up / Down presses: the focus moves).
+// (User report 2026-12-03: the wheel did nothing on Cheats; its arrow presses only moved the focus, and the rows moved
+// only once the focus left the area.)
+long g_wheelSeen = 0;  // input::WheelTotal() taken so far (game thread)
+bool g_barDrag = false, g_buttonWas = false;
+
+Tab* ScrollingTab() {
+    int k = CurrentTab();
+    if (k < 0 || g_captureTab >= 0 || !g_tabs[k].fit.scrolls) return nullptr;
+    return &g_tabs[k];
+}
+
+void ScrollTab(Tab& t, double scroll) {
+    if (scroll == t.scroll) return;
+    t.scroll = scroll;
+    HideTip();
+    Layout(t);
+}
+
+void WheelTick() {
+    long w = input::WheelTotal();
+    long d = w - g_wheelSeen;
+    int notches = static_cast<int>(d / 120);
+    if (notches == 0) return;
+    g_wheelSeen = w - d % 120;
+    if (Tab* t = ScrollingTab()) ScrollTab(*t, ml::WheelScroll(t->scroll, notches, t->fit.height, g_area.Room()));
+}
+
+void BarTick() {
+    int button = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;  // the primary button
+    bool down = input::KeyDown(button);
+    bool pressed = down && !g_buttonWas;
+    g_buttonWas = down;
+    Tab* t = ScrollingTab();
+    if (!down || !t) {
+        g_barDrag = false;
+        return;
+    }
+    ml::Rect bar = ml::ScrollBar(g_area, t->fit.cols);
+    if (pressed && g_mouseX >= bar.l - 8 && g_mouseX <= bar.r + 8 && g_mouseY >= bar.t && g_mouseY <= bar.b)
+        g_barDrag = true;
+    if (g_barDrag) ScrollTab(*t, ml::ScrollAtPointer(g_area, t->fit.cols, t->fit.height, g_mouseY));
 }
 
 // After a focus change: scroll the current tab to the focused row, work out where the keys go.
@@ -700,13 +786,67 @@ void OnPad(DWORD user, WORD& buttons) {
 }
 
 // ---- building the page
-// Arranges the tab icons for the tabs (see the top of the file). False if the movie's icons aren't there.
+// Shows the character menu's category icon `label` (CategoryIconMC / CategoryIconMC2: normal and lit, from
+// SH_CLIK_Library, which the Options movie imports; frames character, inventory, quest, skills, movelist, stats) at tab
+// icon k (0-based) on m_PageMC. False (nothing left behind) if the movie can't attach them or they draw nothing.
+bool AttachCategoryIcon(int k, const char* label, TabIcon& out, std::string& why) {
+    std::string page = kPage;
+    std::string names[2] = {"ds2fixTabIcon" + std::to_string(k + 1), "ds2fixTabIconLit" + std::to_string(k + 1)};
+    static const char* kSymbols[2] = {"CategoryIconMC", "CategoryIconMC2"};
+    bool ok = true;
+    double width[2] = {};
+    for (int i = 0; i < 2; ++i) {
+        gfx::Call(g_root, page + ".attachMovie",
+                  {gfx::Value::String(kSymbols[i]), gfx::Value::String(names[i].c_str()),
+                   gfx::Value::Number(450 + 2 * k + i)});
+        std::string clip = page + "." + names[i];
+        if (!Exists(clip)) {
+            why = std::string(kSymbols[i]) + " could not be attached";
+            ok = false;
+            break;
+        }
+        gfx::Call(g_root, clip + ".gotoAndStop", {gfx::Value::String(label)});
+        SetNum(clip + "._x", ml::kSelX + ml::kSelStep * k);
+        SetNum(clip + "._y", ml::kSelY);
+        SetBool(clip + "._visible", i == 0);
+        Num(clip + "._width", width[i]);
+        if (width[i] < 8) {
+            why = std::format("{} '{}' draws nothing (width {:.0f})", kSymbols[i], label, width[i]);
+            ok = false;
+            break;
+        }
+    }
+    if (!ok) {
+        for (auto& n : names)
+            if (Exists(page + "." + n)) gfx::Call(g_root, page + "." + n + ".removeMovieClip");
+        return false;
+    }
+    out.tab = k;
+    out.normal = page + "." + names[0];
+    out.lit = page + "." + names[1];
+    out.litShown = 0;
+    logger::Info("Mod Settings: tab icon {} is the character menu's '{}' icon ({:.0f} / {:.0f} px wide)", k + 1, label,
+                 width[0], width[1]);
+    return true;
+}
+
+// Arranges the tab icons for the tabs (see the top of the file). False if the movie's icons aren't there. Every tab
+// has its own icon (user review 2026-12-03: Cheats had a second controller): the game's four for the first four, the
+// character menu's category icons for more (over an invisible copy of a game icon, which does the click and the
+// selection); a copy of the controller only if the category icon can't be shown (logged).
 bool BuildSelectors(const std::vector<const char*>& groups) {
     struct Icon {
         const char* tab;
-        int game;  // the game's icon: 1 Game (controller), 2 UI, 3 Audio (speaker), 4 Video (monitor)
+        int game;               // the game's icon: 1 Game (controller), 2 UI, 3 Audio (speaker), 4 Video (monitor)
+        const char* category;   // else: a category icon's frame label (AttachCategoryIcon)
     };
-    static const Icon kIcons[] = {{"Graphics", 4}, {"Controls", 1}, {"Interface", 2}, {"General", 3}};
+    static const Icon kIcons[] = {{"Graphics", 4, nullptr},
+                                  {"Controls", 1, nullptr},
+                                  {"Interface", 2, nullptr},
+                                  {"General", 3, nullptr},
+                                  {"Cheats", 0, "stats"}};
+    static const char* kNames[] = {"", "controller", "UI", "speaker", "monitor"};
+    g_icons.clear();
     std::string cur[5];
     bool used[5] = {};
     for (int i = 1; i <= 4; ++i) {
@@ -715,28 +855,41 @@ bool BuildSelectors(const std::vector<const char*>& groups) {
     }
     std::string icons;
     for (int k = 1; k <= static_cast<int>(groups.size()); ++k) {
-        int game = 1;
+        const Icon* want = nullptr;
         for (auto& ic : kIcons)
-            if (std::strcmp(ic.tab, groups[k - 1]) == 0) game = ic.game;
+            if (std::strcmp(ic.tab, groups[k - 1]) == 0) want = &ic;
+        int game = want && want->game ? want->game : 1;
         std::string target = "m_OptionPaneSelector" + std::to_string(k);
-        static const char* kNames[] = {"", "controller", "UI", "speaker", "monitor"};
-        if (!used[game]) {
+        std::string what;
+        if (want && want->game && !used[game]) {
             Rename(std::string(kPage) + "." + cur[game], target);
             cur[game] = target;
             used[game] = true;
-            icons += std::string(icons.empty() ? "" : ", ") + groups[k - 1] + " " + kNames[game];
+            what = kNames[game];
         } else {
             gfx::Call(g_root, std::string(kPage) + "." + cur[game] + ".duplicateMovieClip",
                       {gfx::Value::String(target.c_str()), gfx::Value::Number(400 + k)});
-            icons += std::string(icons.empty() ? "" : ", ") + groups[k - 1] + " " + kNames[game] + " (copy)";
+            TabIcon ic;
+            std::string why = "no icon of its own";
+            if (want && want->category && AttachCategoryIcon(k - 1, want->category, ic, why)) {
+                SetNum(std::string(kPage) + "." + target + "._alpha", 0);  // clickable, the category icon shows
+                g_icons.push_back(ic);
+                what = std::string("character menu '") + want->category + "'";
+            } else {
+                what = std::string(kNames[game]) + " (copy)";
+                logger::Info("Mod Settings: tab icon for '{}' NOT distinct ({}): a copy of the {} icon", groups[k - 1],
+                             why, kNames[game]);
+            }
         }
-        SetNum(std::string(kPage) + "." + target + "._x", kSelX + kSelStep * (k - 1));
-        SetNum(std::string(kPage) + "." + target + "._y", kSelY);
+        icons += std::string(icons.empty() ? "" : ", ") + groups[k - 1] + " " + what;
+        SetNum(std::string(kPage) + "." + target + "._x", ml::kSelX + ml::kSelStep * (k - 1));
+        SetNum(std::string(kPage) + "." + target + "._y", ml::kSelY);
         SetBool(std::string(kPage) + "." + target + "._visible", true);
     }
     for (int i = 1; i <= 4; ++i)
         if (!used[i]) SetBool(std::string(kPage) + "." + cur[i] + "._visible", false);
-    SetNum(std::string(kPage) + ".m_RightCategoryButton._x", kSelX + kSelStep * (groups.size() - 1) + kRightButtonGap);
+    SetNum(std::string(kPage) + ".m_RightCategoryButton._x",
+           ml::kSelX + ml::kSelStep * (groups.size() - 1) + kRightButtonGap);
     logger::Info("Mod Settings: tab icons {}", icons);
     return true;
 }
@@ -767,10 +920,12 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
     // over "Game Options"): it is also made transparent and moved off the screen, which on(construct) doesn't touch,
     // and that is applied again for the first seconds and at every focus change (HideOldTitle).
     // The section headings are copies too: of the tab title copy, not of the hidden Header (duplicateMovieClip copies
-    // the clip's position and alpha, so copies of the hidden one were off screen: session 7, headings missing).
+    // the clip's position and alpha, so copies of the hidden one were off screen: session 7, headings missing). The
+    // tab title itself is hidden once the headings are made (no title above the tab icons, see HideOldTitle).
     std::string headingSource = title;
+    std::string tabTitle;
     if (!title.empty()) {
-        std::string tabTitle = t.pane + ".ds2fixTitle";
+        tabTitle = t.pane + ".ds2fixTitle";
         gfx::Call(g_root, title + ".duplicateMovieClip", {gfx::Value::String("ds2fixTitle"), gfx::Value::Number(99)});
         if (Exists(tabTitle)) {
             SetLabel(tabTitle, name);
@@ -778,7 +933,8 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
             t.oldTitle = title;
             HideOldTitle(t);
         } else {
-            SetLabel(title, name);
+            tabTitle.clear();
+            SetLabel(title, "");
         }
     }
     // The pane's m_DifficultyText (the Game pane's difficulty text) is renamed and hidden: the rest of OnPageStart
@@ -829,17 +985,8 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
         r.hidden = HiddenNow(r);
         t.rows.push_back(r);
     }
-    // Clips for a continued section's heading (one per column), copies of the tab title like the headings.
-    if (!title.empty())
-        for (int c = 0; c < ml::kMaxCols; ++c) {
-            std::string clip = "ds2fixCont" + std::to_string(c);
-            gfx::Call(g_root, headingSource + ".duplicateMovieClip",
-                      {gfx::Value::String(clip.c_str()), gfx::Value::Number(90 + c)});
-            if (!Exists(t.pane + "." + clip)) break;
-            SetBool(t.pane + "." + clip + "._visible", false);
-            t.conts.push_back(t.pane + "." + clip);
-            t.contShown.push_back("");
-        }
+    t.tabTitle = tabTitle;
+    HideOldTitle(t);
     Arrange(t);
     std::string def;
     for (auto& r : t.rows)
@@ -853,9 +1000,9 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
     for (auto& r : t.rows)
         if (r.setting >= 0) ++(r.slider ? sliders : checks);
     logger::Info("Mod Settings: tab {} '{}': {} rows ({} checkbox / button rows, {} sliders), {} column(s) ({}), "
-                 "{} of {} slots, {} continued heading(s){}",
+                 "{} of {} slots, {} section(s) going on in the next column{}",
                  k, name, checks + sliders, checks, sliders, t.fit.cols, t.fit.how, t.fit.slots, g_area.Slots(),
-                 t.fit.conts.size(), t.fit.scrolls ? ", scrolls" : "");
+                 t.fit.splits, t.fit.scrolls ? ", scrolls" : "");
     g_tabs.push_back(std::move(t));
 }
 
@@ -917,6 +1064,8 @@ bool Build(void* root) {
     gfx::ReleaseValue(rootObj);
     SetHeader();
     MakeTip();
+    g_wheelSeen = input::WheelTotal();
+    g_barDrag = false;
     int rows = 0, onPage = 0;
     for (auto& t : g_tabs) {
         rows += static_cast<int>(t.rows.size());
@@ -1112,6 +1261,7 @@ struct Test {
     int tab = 0, phase = 0;  // phase: 0 show the tab, 1 check it, 2 scroll to its end, 3 check that, 4 next tab
     double next = 0;
     bool done = false;
+    std::string wheelBad;  // phase 2: what the wheel / scroll indicator path did wrong
 } g_testRun;
 
 double Now() { return GetTickCount64() / 1000.0; }
@@ -1157,13 +1307,11 @@ struct Probe {
 };
 
 // Anything else the pane shows: its children at every depth (the SWF's timeline depths and the dynamic ones DS2Fix
-// uses) that are visible, not transparent and not one of the tab's own clips (rows, headings, continued headings, the
-// tab title, the scroll indicator). The game's own rows of the pane must stay hidden too.
+// uses) that are visible, not transparent and not one of the tab's own clips (rows, headings, the scroll indicator).
+// The game's own rows of the pane and the tab title (hidden: no title above the tab icons) must stay hidden too.
 void ProbeStray(Tab& t, Probe& p) {
-    std::vector<std::string> own = {"ds2fixTitle", "ds2fixScroll", "ds2fixBounds"};
-    for (auto& c : t.conts) own.push_back(c.substr(c.rfind('.') + 1));
+    std::vector<std::string> own = {"ds2fixScroll", "ds2fixBounds"};
     for (auto& r : t.rows) own.push_back(r.path.substr(r.path.rfind('.') + 1));
-    if (!t.oldTitle.empty()) own.push_back(t.oldTitle.substr(t.oldTitle.rfind('.') + 1));
     auto check = [&](int depth) {
         gfx::Value clip;
         gfx::Value arg = gfx::Value::Number(depth);
@@ -1215,25 +1363,11 @@ Probe ProbeTab(Tab& t) {
         if (r.setting < 0 && (!Num(r.path + ".textField.textWidth", textW) || textW <= 0))
             textW = ml::HeadingTextW(r.heading.size());
         s.box = ml::Offset(ml::BoxOf(r.kind, textW), s.x, s.y);
+        s.body = ml::Offset(ml::BodyOf(r.kind, textW), s.x, s.y);
         double art[4] = {};
         if (r.setting >= 0 && Bounds(r.path, "_root", art) && !ml::Inside({art[0], art[1], art[2], art[3]}, g_area.vis))
             p.bad.push_back(std::format("'{}' drawn past the screen's edge (x {:.0f}..{:.0f} y {:.0f}..{:.0f})", s.name,
                                         art[0], art[2], art[1], art[3]));
-        shown.push_back(std::move(s));
-    }
-    for (size_t c = 0; c < t.conts.size(); ++c) {  // continued headings
-        if (t.contShown[c].empty()) continue;
-        ml::Shown s;
-        s.kind = ml::Kind::Heading;
-        s.col = static_cast<int>(c);
-        s.name = t.contShown[c];
-        if (!StageOrigin(t.conts[c], s.x, s.y)) {
-            p.bad.push_back(std::format("'{}' unreadable", s.name));
-            continue;
-        }
-        double textW = 0;
-        if (!Num(t.conts[c] + ".textField.textWidth", textW) || textW <= 0) textW = ml::HeadingTextW(s.name.size());
-        s.box = ml::Offset(ml::BoxOf(ml::Kind::Heading, textW), s.x, s.y);
         shown.push_back(std::move(s));
     }
     ml::Rect bar;
@@ -1243,8 +1377,8 @@ Probe ProbeTab(Tab& t) {
     return p;
 }
 
-// The tooltip, "hovered" on the first, a middle and the last row shown (ShowTip, as the mouse would): on screen, not
-// over its row, drawing letters; hidden again after.
+// The tooltip, "hovered" on the first, a middle and the last row shown (ShowTip, as the mouse would) and on the tab's
+// icon (ShowIconTip): on screen, right above it (not over it), drawing letters; hidden again after.
 void ProbeTips(int k, Probe& p) {
     Tab& t = g_tabs[k];
     if (!g_tipOk) {
@@ -1268,6 +1402,7 @@ void ProbeTips(int k, Probe& p) {
             p.bad.push_back(std::format("tooltip of '{}' not where it was put ({})", name, ml::Str(r)));
         if (!ml::Inside(r, g_area.vis)) p.bad.push_back(std::format("tooltip of '{}' off the screen ({})", name, ml::Str(r)));
         if (ml::Overlap(r, row)) p.bad.push_back(std::format("tooltip of '{}' over its row", name));
+        if (r.b > row.t + 0.5) p.bad.push_back(std::format("tooltip of '{}' not above its row ({})", name, ml::Str(r)));
         std::string text;
         gfx::GetString(g_root, (std::string(kTipText) + ".text").c_str(), text);
         if (text.empty()) p.bad.push_back(std::format("tooltip of '{}' empty", name));
@@ -1275,6 +1410,15 @@ void ProbeTips(int k, Probe& p) {
         wi = TextWidth("iiiiiiii");
         if (!ml::GlyphsDrawn(wm, wi))
             p.bad.push_back(std::format("tooltip draws boxes, not letters (MMMMMMMM {:.1f}, iiiiiiii {:.1f})", wm, wi));
+        HideTip();
+    }
+    if (!ShowIconTip(k, k)) {
+        p.bad.push_back(std::format("no tooltip for the tab icon of '{}'", t.name));
+    } else {
+        ml::Rect r = g_tipRect, icon = ml::IconRect(k);
+        if (!ml::Inside(r, g_area.vis) || ml::Overlap(r, icon))
+            p.bad.push_back(
+                std::format("tab icon tooltip of '{}' off the screen or over the icon ({})", t.name, ml::Str(r)));
         HideTip();
     }
 }
@@ -1325,6 +1469,7 @@ void TestTick() {
                         p.bad.push_back(std::format("the focused row '{}' is not shown", SettingOf(t.rows[last]).label));
                     if (t.scroll < t.fit.height - g_area.Room() - 0.5)
                         p.bad.push_back("the end of the tallest column can't be scrolled to by focusing a row");
+                    if (!g_testRun.wheelBad.empty()) p.bad.push_back(g_testRun.wheelBad);
                     logger::Info("ModMenuTest: tab {}/{} '{}' scrolled to the end: {} on screen, scroll {:.0f} of "
                                  "{:.0f}, layout {}",
                                  k + 1, count, t.name, p.shown, t.scroll, t.fit.height - g_area.Room(),
@@ -1335,7 +1480,26 @@ void TestTick() {
                 g_testRun.next = Now() + 2.5;
                 return;
             }
-            case 2:
+            case 2: {
+                // The wheel's and the indicator's way (WheelTick / BarTick): one notch down, then a drag to the end
+                // and back to the top; the tab must take the wheel from menuscroll.
+                g_testRun.wheelBad.clear();
+                double room = g_area.Room(), end = t.fit.height - room, before = t.scroll;
+                if (ScrollingTab() != &t) g_testRun.wheelBad = "the tab doesn't take the mouse wheel";
+                ScrollTab(t, ml::WheelScroll(t.scroll, -1, t.fit.height, room));
+                double wheel = t.scroll;
+                ml::Rect bar = ml::ScrollBar(g_area, t.fit.cols);
+                ScrollTab(t, ml::ScrollAtPointer(g_area, t.fit.cols, t.fit.height, bar.b));
+                double dragEnd = t.scroll;
+                ScrollTab(t, ml::ScrollAtPointer(g_area, t.fit.cols, t.fit.height, bar.t));
+                if (std::fabs(wheel - std::min(end, before + ml::kSlot)) > 0.5 || std::fabs(dragEnd - end) > 0.5 ||
+                    t.scroll != 0)
+                    g_testRun.wheelBad += std::format("{}wheel notch {:.0f} -> {:.0f}, drag to the end {:.0f} of {:.0f}, "
+                                                      "back to the top {:.0f}",
+                                                      g_testRun.wheelBad.empty() ? "" : "; ", before, wheel, dragEnd,
+                                                      end, t.scroll);
+                logger::Info("ModMenuTest: tab {} '{}' wheel and scroll indicator {}", k + 1, t.name,
+                             g_testRun.wheelBad.empty() ? std::string("ok") : "BAD: " + g_testRun.wheelBad);
                 if (int last = DeepestFocusable(t); last >= 0) {
                     ScrollTo(t, last);  // shown before it takes the focus
                     Layout(t);
@@ -1345,6 +1509,7 @@ void TestTick() {
                 g_testRun.phase = 3;
                 g_testRun.next = Now() + 1.0;
                 return;
+            }
             default:
                 ++g_testRun.tab;
                 g_testRun.phase = 0;
@@ -1477,7 +1642,11 @@ void OnTick() {
     }
     if (g_navOn && (!g_root || !Alive())) g_navOn = false;  // the page went away without its Back: keys are the game's
     if (int dir = g_navPending.exchange(-1); dir >= 0 && g_root && Alive()) Navigate(dir);
-    if (g_root && Alive()) TipTick();
+    if (g_root && Alive()) {
+        TipTick();
+        WheelTick();
+        BarTick();
+    }
     if (g_root && g_focusRow >= 0 && g_navOn == (input::Blocked() || g_captureTab >= 0) && Alive())
         UpdateNav();  // off during a key capture / input hold (the keys are the capture's), on again after
     TestTick();
@@ -1534,6 +1703,8 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
         g_focusRow = -1;
         g_tipOk = false;  // the tooltip goes with the movie
         g_tipRow = g_tipTab = g_hoverRow = -1;
+        g_icons.clear();
+        g_barDrag = false;
         g_tabs.clear();
         g_revealed = nullptr;
         g_loadCheckAt = 0;
@@ -1559,6 +1730,8 @@ void Request(const char* from) {
 void SetTest(bool on) { g_test = on; }
 
 bool Shown() { return g_shown.load(); }
+
+bool OwnsWheel() { return g_root && g_shown && Alive() && ScrollingTab() != nullptr; }
 
 void Install() {
     if (!gfx::Install() || !gfx::InstallExternal()) {

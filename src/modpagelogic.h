@@ -28,8 +28,8 @@ enum class Kind { Heading, Toggle, Slider };
 
 struct Rect {
     double l = 0, t = 0, r = 0, b = 0;
-    double w() const { return r - l; }
-    double h() const { return b - t; }
+    constexpr double w() const { return r - l; }
+    constexpr double h() const { return b - t; }
 };
 inline Rect Offset(const Rect& a, double x, double y) { return {a.l + x, a.t + y, a.r + x, a.b + y}; }
 inline bool Inside(const Rect& a, const Rect& in, double tol = 0.5) {
@@ -45,38 +45,50 @@ inline std::string Str(const Rect& a) { return std::format("x {:.0f}..{:.0f} y {
 // 1280 x 720 and 2560 x 1440 (stage units, relative to the clip): a checkbox row's body is x 2..302, y 0..28 (the
 // ClickableSubHeader backing, without its ragged edge); a slider row's body x 1..314, y -7..41 (the label above the
 // bar), its pointed ends reaching x -22..339 at mid-height; a heading's text starts 2.5 right of its clip, 30 tall.
-// Checkbox, key and button rows are stretched (_xscale kToggleScale) to the column's width; slider and choice rows are
-// shrunk (both ways, kSliderScale) so that their pointed ends just fit the column (CLIK's scaled Constraints keep the
-// labels unstretched); headings start at the column's left edge.
+// The rows' bodies (the dark backing under the label) fill the column: checkbox, key and button rows at the game's own
+// size (300 wide: their label field and checkbox need it, CLIK's scaled Constraints would shrink the label with the
+// row), slider and choice rows narrowed to that width (kSliderScaleX) and flattened to fit a slot (kSliderScaleY;
+// their label has no Constraints and is drawn about 9% wider than tall); a slider's pointed ends reach out past the
+// column on both sides, as in the game's own Options. Headings start at the column's left edge.
 constexpr Rect kToggleBody{2, 0, 302, 28}, kSliderBody{1, -7, 314, 41};
 constexpr double kArtL = -22, kArtR = 339;                          // a slider row's pointed ends
-constexpr double kBodyL = 1, kBodyR = 314;                           // the column, relative to its x
-constexpr double kToggleScale = (kBodyR - kBodyL) / (kToggleBody.r - kToggleBody.l);
-constexpr double kSliderScale = (kBodyR - kBodyL) / (kArtR - kArtL);
+constexpr double kBodyL = 1, kBodyR = 301;                           // the column (rows' bodies), relative to its x
+constexpr double kToggleScale = (kBodyR - kBodyL) / kToggleBody.w();  // 1: the game's own size
+constexpr double kSliderScaleX = (kBodyR - kBodyL) / kSliderBody.w(), kSliderScaleY = 0.88;
 constexpr double kHeadingTextX = 2.5, kHeadingH = 30;
 constexpr double kSlot = 43.75;  // one row or heading; 8 slots fill the list area (350)
 // A heading text's width when the movie can't be asked (the probe reads textField.textWidth): an estimate.
 inline double HeadingTextW(size_t chars) { return 12.0 * static_cast<double>(chars) + 4; }
-// The visible box relative to the clip, with the clip's scale (a slider row: its pointed ends, its body's height).
-inline Rect BoxOf(Kind k, double textW = 0) {
+// A row's body relative to the clip, with the clip's scale: what lines up with the column (a heading: its text).
+inline Rect BodyOf(Kind k, double textW = 0) {
     switch (k) {
         case Kind::Heading: return {kHeadingTextX, 0, kHeadingTextX + textW, kHeadingH};
         case Kind::Slider:
-            return {kArtL * kSliderScale, kSliderBody.t * kSliderScale, kArtR * kSliderScale,
-                    kSliderBody.b * kSliderScale};
+            return {kSliderBody.l * kSliderScaleX, kSliderBody.t * kSliderScaleY, kSliderBody.r * kSliderScaleX,
+                    kSliderBody.b * kSliderScaleY};
         default: return {kToggleBody.l * kToggleScale, kToggleBody.t, kToggleBody.r * kToggleScale, kToggleBody.b};
     }
 }
+// The visible box relative to the clip (a slider row: its pointed ends, its body's height): what must be on screen
+// and not over anything else.
+inline Rect BoxOf(Kind k, double textW = 0) {
+    Rect b = BodyOf(k, textW);
+    if (k == Kind::Slider) b.l = kArtL * kSliderScaleX, b.r = kArtR * kSliderScaleX;
+    return b;
+}
 inline double ClipOffset(Kind k) { return -BoxOf(k).t; }  // the clip's y below its box's top
 // The clip's x relative to the column's x, and its scale.
-inline double ClipDX(Kind k) { return kBodyL - BoxOf(k).l; }
-inline double ClipScale(Kind k) { return k == Kind::Toggle ? kToggleScale : k == Kind::Slider ? kSliderScale : 1; }
-inline double ClipScaleY(Kind k) { return k == Kind::Slider ? kSliderScale : 1; }
+inline double ClipDX(Kind k) { return kBodyL - BodyOf(k).l; }
+inline double ClipScale(Kind k) { return k == Kind::Toggle ? kToggleScale : k == Kind::Slider ? kSliderScaleX : 1; }
+inline double ClipScaleY(Kind k) { return k == Kind::Slider ? kSliderScaleY : 1; }
 
 // Columns kPitch apart, closer (down to kMinPitch) when the visible width needs it; the scroll indicator right of the
-// last column.
-constexpr double kColLeft = kBodyL, kBarDX = kBodyR + 6, kBarW = 5, kColRight = kBarDX + kBarW;
-constexpr double kPitch = 385, kMinPitch = kBodyR - kBodyL + 12;
+// last column's pointed ends. kColLeft / kColRight: what a column draws (slider ends, the indicator), relative to
+// its x.
+constexpr double kColLeft = kBodyL + (kArtL - kSliderBody.l) * kSliderScaleX;
+constexpr double kArtRight = kBodyL + (kArtR - kSliderBody.l) * kSliderScaleX;
+constexpr double kBarDX = kArtRight + 6, kBarW = 5, kColRight = kBarDX + kBarW;
+constexpr double kPitch = 385, kMinPitch = kArtRight - kColLeft + 12;
 constexpr int kMaxCols = 3;
 constexpr double kMargin = 16;  // kept from the edges of the visible stage
 
@@ -124,20 +136,14 @@ inline Area Measure(const Rect& vis) {
 }
 
 // A row or heading of a tab, in reading order (sections one after another). The caller sets kind, hidden (rows not
-// shown right now: HUD layout part rows outside Custom) and focusable; the layout sets the rest (and hides headings
-// whose section has no row shown).
+// shown right now: HUD layout X / Y / size rows outside Custom) and focusable; the layout sets the rest (and hides
+// headings whose section has no row shown).
 struct Item {
     Kind kind = Kind::Toggle;
     bool hidden = false;
     bool focusable = false;
     int col = 0, slot = 0;
     double y = 0, h = 0;  // the box's top in its column (0 = the list's top) and its height
-};
-
-// A section that goes on in the next column: its heading again ("<section> (cont.)") in that column's first slot.
-struct Cont {
-    int col = 0;
-    int heading = -1;  // the heading item it repeats
 };
 
 template <class T>
@@ -159,19 +165,19 @@ void HideEmptyHeadings(std::vector<T>& v) {
 
 struct Flow {
     int cols = 1;
-    int slots = 0;  // the fullest column
-    std::vector<Cont> conts;
+    int slots = 0;   // the fullest column
+    int splits = 0;  // columns that start inside a section (its rows go on at the top, no heading)
 };
 
 // Puts the items into columns of `slots` slots (0: one column, any length); sets each one's col, slot, y and h.
 // keepSections: a section that doesn't fit the rest of a column but fits a column of its own starts the next one.
-// A heading never ends a column (it moves on with its first row); a section that goes on in the next column gets its
-// heading repeated in that column's first slot (a Cont).
+// A heading never ends a column (it moves on with its first row); a section that goes on in the next column goes on
+// in its first slot, without a heading (user review 2026-12-03: no "<section> (cont.)" titles).
 template <class T>
 Flow FlowItems(std::vector<T>& v, int slots, bool keepSections) {
     int n = static_cast<int>(v.size());
     Flow f;
-    int col = 0, slot = 0, heading = -1;  // heading: the current section's (shown) heading
+    int col = 0, slot = 0;
     auto place = [&](T& r) {
         r.col = col;
         r.slot = slot;
@@ -190,7 +196,6 @@ Flow FlowItems(std::vector<T>& v, int slots, bool keepSections) {
             continue;
         }
         if (r.kind == Kind::Heading) {
-            heading = i;
             if (slots > 0 && slot > 0) {
                 int section = 1;
                 for (int j = i + 1; j < n && v[j].kind != Kind::Heading; ++j) section += !v[j].hidden;
@@ -204,10 +209,7 @@ Flow FlowItems(std::vector<T>& v, int slots, bool keepSections) {
         if (slots > 0 && slot >= slots) {
             ++col;
             slot = 0;
-            if (heading >= 0) {
-                f.conts.push_back({col, heading});
-                ++slot;
-            }
+            ++f.splits;
         }
         place(r);
     }
@@ -221,15 +223,15 @@ struct Fit {
     double height = 0;     // slots * kSlot
     bool scrolls = false;
     const char* how = "";
-    std::vector<Cont> conts;
+    int splits = 0;  // sections that go on in the next column
 };
 
 // Picks the columns for a tab: as short as it can be in the columns that fit (so a tab spreads over all of them),
-// first with every section whole in one column, then with sections going on in the next column (their heading
-// repeated there), then with sections split wherever a column is full; each only where it fits the list area. If none
-// does, the shortest that fits the columns (sections split): the tab then scrolls. A column is never shorter than 2
-// slots (a heading and its first row) and a layout only counts if no column is longer than asked (a repeated heading
-// takes a slot too).
+// first with every section whole in one column, then with sections going on in the next column (a section that
+// doesn't fit the rest of a column starts the next one where it fits a column), then with sections split wherever a
+// column is full; each only where it fits the list area. If none does, the shortest that fits the columns (sections
+// split): the tab then scrolls. A column is never shorter than 2 slots (a heading and its first row) and a layout only
+// counts if no column is longer than asked.
 template <class T>
 Fit Arrange(std::vector<T>& v, int maxCols, int listSlots) {
     HideEmptyHeadings(v);
@@ -239,7 +241,7 @@ Fit Arrange(std::vector<T>& v, int maxCols, int listSlots) {
     auto shortest = [&](bool keep, bool whole) {
         for (int s = 2; s <= most; ++s) {
             Flow f = FlowItems(v, s, keep);
-            if (f.cols <= maxCols && f.slots <= s && (!whole || f.conts.empty())) return s;
+            if (f.cols <= maxCols && f.slots <= s && (!whole || f.splits == 0)) return s;
         }
         return most + 1;  // none
     };
@@ -266,7 +268,7 @@ Fit Arrange(std::vector<T>& v, int maxCols, int listSlots) {
     fit.slots = f.slots;
     fit.height = f.slots * kSlot;
     fit.scrolls = f.slots > listSlots;
-    fit.conts = f.conts;
+    fit.splits = f.splits;
     return fit;
 }
 
@@ -274,11 +276,6 @@ inline double ClampScroll(double scroll, double height, double room) {
     return std::max(0.0, std::min(scroll, height - room));
 }
 
-// A continued section's heading: its box in its column (first slot).
-inline Rect ContBox(double textW = 0) {
-    double y = (kSlot - kHeadingH) / 2;
-    return {kHeadingTextX, y, kHeadingTextX + textW, y + kHeadingH};
-}
 // The first shown item of column `col` (-1: none).
 template <class T>
 int FirstInColumn(const std::vector<T>& v, int col) {
@@ -313,14 +310,6 @@ std::vector<int> States(const std::vector<T>& v, double scroll, double room) {
         if (below[c] >= 0) st[below[c]] = kStandIn;
     }
     return st;
-}
-// Whether a continued section's heading shows (its slot and the column's first row inside the area).
-template <class T>
-bool ContShown(const std::vector<T>& v, const Cont& c, double scroll, double room) {
-    Rect b = ContBox();
-    int first = FirstInColumn(v, c.col);
-    return first >= 0 && b.t >= scroll - 0.5 && b.b <= scroll + room + 0.5 && v[first].y >= scroll - 0.5 &&
-           v[first].y + v[first].h <= scroll + room + 0.5;
 }
 
 // The scroll position (whole slots) that brings item i inside the area, with the headings right above it. The
@@ -359,27 +348,52 @@ template <class T>
 double ClipY(const Area& a, const T& it, double scroll) {
     return a.top + it.y - scroll + ClipOffset(it.kind);
 }
-inline double ContClipX(const Area& a, int col) { return a.ColX(col) + ClipDX(Kind::Heading); }
-inline double ContClipY(const Area& a, double scroll) { return a.top + ContBox().t - scroll; }
 // The scroll indicator right of the last column.
 inline Rect ScrollBar(const Area& a, int cols) {
     double x = a.ColX(cols - 1) + kBarDX;
     return {x, a.top, x + kBarW, a.bottom};
 }
+// Its thumb at a scroll position (height: the tab's, taller than the list area), at least kMinThumb tall.
+constexpr double kMinThumb = 24;
+inline Rect Thumb(const Area& a, int cols, double height, double scroll) {
+    Rect b = ScrollBar(a, cols);
+    double room = a.Room();
+    double h = std::max(kMinThumb, std::min(room, room * room / height));
+    double y = b.t + (height > room ? (room - h) * scroll / (height - room) : 0);
+    return {b.l, y, b.r, y + h};
+}
+// Dragging the indicator: the scroll position (whole slots) that puts the thumb's middle at stage y `py`.
+inline double ScrollAtPointer(const Area& a, int cols, double height, double py) {
+    double room = a.Room();
+    if (height <= room) return 0;
+    double h = Thumb(a, cols, height, 0).h();
+    double f = std::max(0.0, std::min(1.0, (py - a.top - h / 2) / (room - h)));
+    return ClampScroll(std::round(f * (height - room) / kSlot) * kSlot, height, room);
+}
+// The mouse wheel: whole slots per notch (+ = up, as Windows counts them).
+inline double WheelScroll(double scroll, int notches, double height, double room) {
+    return ClampScroll(scroll - notches * kSlot, height, room);
+}
 
-// The tooltip (a box of w x h) next to the hovered row: right of it, else left of it, else below or above it; always
-// inside the visible stage (kMargin from its edges, when it fits) and never over the row itself.
-constexpr double kTipTextW = 300, kTipGap = 8;
+// The tab icons (m_OptionPaneSelector<k>: 64 x 64 images kSelStep apart from x kSelX, y kSelY): the part of icon k
+// (0 = the first) that counts as under the mouse for its tooltip, its middle kSelStep px (neighbours don't overlap).
+constexpr double kSelX = 161, kSelStep = 55, kSelY = 189, kSelSize = 64;
+inline Rect IconRect(int k) {
+    double cx = kSelX + kSelStep * k + kSelSize / 2;
+    return {cx - kSelStep / 2, kSelY + 4, cx + kSelStep / 2, kSelY + kSelSize - 4};
+}
+
+// The tooltip (a box of w x h) right above the hovered row (or tab icon), its left edge kTipInset in from the row's
+// (user review 2026-12-03: next to the row it was out of the way of the eye); below the row when there is no room
+// above. Always inside the visible stage (kMargin from its edges, when it fits) and never over the row itself (unless
+// neither above nor below has room).
+constexpr double kTipTextW = 300, kTipGap = 3, kTipInset = 12;
 inline Rect TipPlace(const Rect& vis, const Rect& row, double w, double h) {
     Rect in{vis.l + kMargin, vis.t + kMargin, vis.r - kMargin, vis.b - kMargin};
-    auto clamp = [](double v, double lo, double hi) { return std::max(lo, std::min(v, hi)); };
-    double y = clamp((row.t + row.b) / 2 - h / 2, in.t, in.b - h);
-    if (row.r + kTipGap + w <= in.r) return {row.r + kTipGap, y, row.r + kTipGap + w, y + h};
-    if (row.l - kTipGap - w >= in.l) return {row.l - kTipGap - w, y, row.l - kTipGap, y + h};
-    double x = clamp(row.l, in.l, in.r - w);
+    double x = std::max(in.l, std::min(row.l + kTipInset, in.r - w));
+    if (row.t - kTipGap - h >= in.t) return {x, row.t - kTipGap - h, x + w, row.t - kTipGap};
     if (row.b + kTipGap + h <= in.b) return {x, row.b + kTipGap, x + w, row.b + kTipGap + h};
-    double top = std::max(in.t, row.t - kTipGap - h);
-    return {x, top, x + w, top + h};
+    return {x, in.t, x + w, in.t + h};
 }
 
 // What a tab shows (stage rects): from the layout (tests) or read back from the movie (the probe), in any order.
@@ -388,6 +402,7 @@ struct Shown {
     int col = 0;
     double x = 0, y = 0;  // the clip
     Rect box;             // its visible part (BoxOf, at the clip)
+    Rect body;            // what lines up with the column (BodyOf, at the clip)
     std::string name;
 };
 
@@ -399,24 +414,16 @@ Shown Place(const Area& a, const T& it, double scroll, double textW, std::string
     s.x = ClipX(a, it);
     s.y = ClipY(a, it, scroll);
     s.box = Offset(BoxOf(it.kind, textW), s.x, s.y);
-    s.name = std::move(name);
-    return s;
-}
-inline Shown PlaceCont(const Area& a, int col, double scroll, double textW, std::string name) {
-    Shown s;
-    s.kind = Kind::Heading;
-    s.col = col;
-    s.x = ContClipX(a, col);
-    s.y = ContClipY(a, scroll);
-    s.box = Offset(BoxOf(Kind::Heading, textW), s.x, s.y);
+    s.body = Offset(BodyOf(it.kind, textW), s.x, s.y);
     s.name = std::move(name);
     return s;
 }
 
 // The problems with what a tab shows (empty: none): anything outside the visible stage or the list area; boxes that
-// overlap each other or the scroll indicator; rows of a column whose left or right edges differ, a heading whose text
-// doesn't start at its column's left edge; anything off the grid (box centres kSlot apart, the same lines in every
-// column); a heading that isn't directly above a row of its column (the next slot).
+// overlap each other or the scroll indicator; rows of a column whose bodies' left or right edges differ (checkbox
+// and slider rows alike; a slider's pointed ends reach past them), a heading whose text doesn't start at its column's
+// left edge; anything off the grid (box centres kSlot apart, the same lines in every column); a heading that isn't
+// directly above a row of its column (the next slot).
 inline std::vector<std::string> Check(std::vector<Shown> s, const Area& a, const Rect* bar) {
     std::vector<std::string> out;
     auto mid = [](const Shown& x) { return (x.box.t + x.box.b) / 2; };
@@ -436,12 +443,12 @@ inline std::vector<std::string> Check(std::vector<Shown> s, const Area& a, const
         if (bar && Overlap(x.box, *bar)) out.push_back(std::format("'{}' under the scroll indicator", x.name));
         const Shown* ref = x.col >= 0 && x.col <= kMaxCols ? firstRow[x.col] : nullptr;
         if (ref && &x != ref) {
-            if (std::fabs(x.box.l - ref->box.l) > 1)
-                out.push_back(std::format("'{}' starts at x {:.1f}, '{}' at {:.1f}", x.name, x.box.l, ref->name,
-                                          ref->box.l));
-            if (x.kind != Kind::Heading && std::fabs(x.box.r - ref->box.r) > 1)
-                out.push_back(std::format("'{}' ends at x {:.1f}, '{}' at {:.1f}", x.name, x.box.r, ref->name,
-                                          ref->box.r));
+            if (std::fabs(x.body.l - ref->body.l) > 1)
+                out.push_back(std::format("'{}' starts at x {:.1f}, '{}' at {:.1f}", x.name, x.body.l, ref->name,
+                                          ref->body.l));
+            if (x.kind != Kind::Heading && std::fabs(x.body.r - ref->body.r) > 1)
+                out.push_back(std::format("'{}' ends at x {:.1f}, '{}' at {:.1f}", x.name, x.body.r, ref->name,
+                                          ref->body.r));
         }
         if (!s.empty()) {
             double k = (mid(x) - mid(s[0])) / kSlot;

@@ -129,10 +129,11 @@ std::vector<Setting> Build() {
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::blackbars::Reload});
     }
 
-    // ---- Graphics: preset (first row of the tab; Read shows the preset the current values match, see below)
+    // ---- Graphics: preset (first row of the tab, no section heading: the row names itself; Read shows the preset the
+    // current values match, see below)
     {
         std::vector<const wchar_t*> names(std::begin(presets::kNames), std::end(presets::kNames));
-        add({"Graphics/Preset", L"Graphics", L"Preset", "Graphics preset",
+        add({"Graphics", L"Graphics", L"Preset", "Graphics preset",
              "Sets draw distance, stable lights, shadow resolution, the game's SSAO, DS2Fix's ambient occlusion, sharpening, "
              "god rays and heat haze at once. Original = the game's own rendering. Low / Medium / High / Ultra trade speed "
              "for quality; Ultra+ adds DS2Fix's ambient occlusion and 8192 shadow maps (8 GB of video memory or more). "
@@ -158,59 +159,6 @@ std::vector<Setting> Build() {
 
     }
 
-    // ---- Armor appearance (per slot: Default or one of appearancelist's looks that has a piece for the slot)
-    {
-        namespace al = appearancelist;
-        static std::vector<const wchar_t*> looks[al::kSlotCount];
-        for (int slot = 0; slot < al::kSlotCount; ++slot) {
-            looks[slot] = {al::kDefault};
-            for (auto& l : al::kLooks)
-                if (l.visual[slot]) looks[slot].push_back(l.label);
-        }
-        auto offered = [](const Setting& st, const wchar_t* choice) {
-            return fixes::appearance::ChoiceAvailable(st.key, choice);
-        };
-        const char* (*status[al::kSlotCount])() = {fixes::appearance::StatusShoulders, fixes::appearance::StatusChest,
-                                                   fixes::appearance::StatusGloves,    fixes::appearance::StatusBoots,
-                                                   fixes::appearance::StatusPrimary,   fixes::appearance::StatusSecondary};
-        constexpr const char* kApp = "Interface/Appearance";
-        add({kApp, L"Appearance", L"Catalog", "Appearance...",
-             "The catalog of looks: closes the menus and opens the inventory, whose Shoulders, Body Armor, Gauntlets, "
-             "Boots, Primary and Secondary tabs then show every look as item icons, with Death next to them. Accept "
-             "(or double-click) on a look and Death wears it at once (saved here); the equipped item keeps its stats. "
-             "\"Default look\" goes back to the item's own look, \"Show my items\" back to the inventory. Only looks "
-             "of items you have unless \"Offer every look\" is on; weapons only of the kind you hold. Also in the "
-             "inventory: Accept on an armor piece or weapon, then All looks. Needs a loaded game.",
-             K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearancemenu::OpenCatalogAction,
-             fixes::appearancemenu::CatalogAvailable, "Load a game to open the catalog"});
-        for (int slot = 0; slot < al::kSlotCount; ++slot) {
-            const char* help =
-                al::IsWeaponSlot(slot)
-                    ? "The look Death's weapon in this slot shows (held and stowed). Default = the weapon's own look. "
-                      "Another look only changes the model: the equipped weapon, its stats and its name stay. Only "
-                      "weapons of the same kind are listed (scythes; hammers, axes, glaives, ... for the secondary), "
-                      "only ones you have (equipped or in the inventory) unless \"Offer every look\" is on. A look "
-                      "of another kind than the weapon you hold is not used. Easier: \"Appearance...\" above (the "
-                      "catalog with the item icons), or in the inventory Accept on a weapon, then Use this look."
-                    : "The look Death shows for this armor slot. Default = the equipped piece's own look. Another look "
-                      "only changes the mesh: the equipped piece, its stats and its name stay. Lists the armor you have "
-                      "(equipped or in the inventory) unless \"Offer every look\" is on. Easier: \"Appearance...\" "
-                      "above (the catalog with the item icons), or in the inventory Accept on an armor piece, then "
-                      "Use this look.";
-            Setting x{kApp, L"Appearance", al::kSlots[slot].key, al::kSlots[slot].label, help,
-                      K::Choice, 0, 0, 0, nullptr, al::kDefault, looks[slot], false, fixes::appearance::Reload};
-            x.status = status[slot];
-            x.choiceAvailable = offered;
-            x.page = false;  // Mod Settings: looks are picked in the catalog (Appearance...); the F2 menu keeps the lists
-            add(x);
-        }
-        add({kApp, L"Appearance", L"AnyLook", "Offer every look",
-             "Off = the catalog (and the F2 menu's lists) offer only looks of items you have (equipped or in the "
-             "inventory). On = every armor set and weapon in the game, including ones you haven't found (weapons "
-             "still only of the kind you hold).",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});
-    }
-
     // ---- HUD
     add({"Interface/HUD", L"HUD", L"HideAll", "Hide the whole HUD", "Menus and important pop-ups stay visible.", K::Bool, 0, 0, 0, nullptr,
          nullptr, {}, false, fixes::hud::Reload});
@@ -220,11 +168,9 @@ std::vector<Setting> Build() {
                               {L"HideBossHealth", "Hide boss health"}, {L"HideComboCounter", "Hide combo counter"},
                               {L"HideSouls", "Hide gilt and XP pop-ups"}, {L"HideReticle", "Hide target reticle"},
                               {L"HideSplitterPrompt", "Hide Soul Splitter prompt"}}) {
-        // Per-part rows: shown only with the HUD layout preset at Custom (HudPartRowsVisible), like the X / Y / size rows.
-        Setting x{"Interface/HUD", L"HUD", key, label, "That part of the HUD is not shown; the rest of the HUD stays.",
-                  K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload};
-        x.visible = HudPartRowsVisible;
-        add(x);
+        // Per-part rows: always shown, they apply with every HUD layout preset (only the X / Y / size rows are Custom's).
+        add({"Interface/HUD", L"HUD", key, label, "That part of the HUD is not shown; the rest of the HUD stays.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
     }
     for (auto [key, label, help] :
          {std::tuple{L"AlwaysShowHealth", "Always show health bars",
@@ -235,9 +181,7 @@ std::vector<Setting> Build() {
           {L"AlwaysShowGilt", "Always show gilt",
            "The gilt counter stays on screen instead of fading out a few seconds after it changes. Hide gilt "
            "and XP pop-ups wins. Not during cutscenes, dialogue or menus."}}) {
-        Setting x{"Interface/HUD", L"HUD", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload};
-        x.visible = HudPartRowsVisible;  // per part, as above
-        add(x);
+        add({"Interface/HUD", L"HUD", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
     }
     add({"Interface/HUD", L"HUD", L"BossName", "Boss name",
          "The game shows a boss's name nowhere. Top = the name of the boss you're fighting at the top of the screen "
@@ -286,6 +230,59 @@ std::vector<Setting> Build() {
             row->visible = HudPartRowsVisible;
             add(*row);
         }
+    }
+
+    // ---- Armor appearance, after the HUD in the Interface tab (so the tab fits the Mod Settings page without
+    // scrolling); per slot: Default or one of appearancelist's looks that has a piece for the slot
+    {
+        namespace al = appearancelist;
+        static std::vector<const wchar_t*> looks[al::kSlotCount];
+        for (int slot = 0; slot < al::kSlotCount; ++slot) {
+            looks[slot] = {al::kDefault};
+            for (auto& l : al::kLooks)
+                if (l.visual[slot]) looks[slot].push_back(l.label);
+        }
+        auto offered = [](const Setting& st, const wchar_t* choice) {
+            return fixes::appearance::ChoiceAvailable(st.key, choice);
+        };
+        const char* (*status[al::kSlotCount])() = {fixes::appearance::StatusShoulders, fixes::appearance::StatusChest,
+                                                   fixes::appearance::StatusGloves,    fixes::appearance::StatusBoots,
+                                                   fixes::appearance::StatusPrimary,   fixes::appearance::StatusSecondary};
+        constexpr const char* kApp = "Interface/Appearance";
+        add({kApp, L"Appearance", L"Catalog", "Appearance...",
+             "The catalog of looks: closes the menus and opens the inventory, whose Shoulders, Body Armor, Gauntlets, "
+             "Boots, Primary and Secondary tabs then show every look as item icons, with Death next to them. Accept "
+             "(or double-click) on a look and Death wears it at once (saved here); the equipped item keeps its stats. "
+             "\"Default look\" goes back to the item's own look, \"Show my items\" back to the inventory. Only looks "
+             "of items you have unless \"Offer every look\" is on; weapons only of the kind you hold. Also in the "
+             "inventory: Accept on an armor piece or weapon, then All looks. Needs a loaded game.",
+             K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearancemenu::OpenCatalogAction,
+             fixes::appearancemenu::CatalogAvailable, "Load a game to open the catalog"});
+        for (int slot = 0; slot < al::kSlotCount; ++slot) {
+            const char* help =
+                al::IsWeaponSlot(slot)
+                    ? "The look Death's weapon in this slot shows (held and stowed). Default = the weapon's own look. "
+                      "Another look only changes the model: the equipped weapon, its stats and its name stay. Only "
+                      "weapons of the same kind are listed (scythes; hammers, axes, glaives, ... for the secondary), "
+                      "only ones you have (equipped or in the inventory) unless \"Offer every look\" is on. A look "
+                      "of another kind than the weapon you hold is not used. Easier: \"Appearance...\" above (the "
+                      "catalog with the item icons), or in the inventory Accept on a weapon, then Use this look."
+                    : "The look Death shows for this armor slot. Default = the equipped piece's own look. Another look "
+                      "only changes the mesh: the equipped piece, its stats and its name stay. Lists the armor you have "
+                      "(equipped or in the inventory) unless \"Offer every look\" is on. Easier: \"Appearance...\" "
+                      "above (the catalog with the item icons), or in the inventory Accept on an armor piece, then "
+                      "Use this look.";
+            Setting x{kApp, L"Appearance", al::kSlots[slot].key, al::kSlots[slot].label, help,
+                      K::Choice, 0, 0, 0, nullptr, al::kDefault, looks[slot], false, fixes::appearance::Reload};
+            x.status = status[slot];
+            x.choiceAvailable = offered;
+            x.page = false;  // looks are picked in the catalog (Appearance...); the lists are DS2Fix.ini lines only
+            add(x);
+        }
+        add({kApp, L"Appearance", L"AnyLook", "Offer every look",
+             "Off = the catalog offers only looks of items you have (equipped or in the inventory). On = every armor set and weapon in the game, including ones you haven't found (weapons "
+             "still only of the kind you hold).",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});
     }
 
     // ---- Display
@@ -439,8 +436,9 @@ std::vector<Setting> Build() {
              "Master switch. While off, every cheat below does nothing (their settings are kept).", K::Bool, 0, 0, 0,
              nullptr, nullptr, {}, false, Reload});
         auto cheat = [&](const wchar_t* key, const char* label, const char* help) {
-            add({"Cheats/Toggles", L"Cheats", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload,
-                 Enabled, kOff});
+            // No section heading: the toggles go on under Enable cheats (user review 2026-12-03).
+            add({"Cheats", L"Cheats", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Enabled,
+                 kOff});
         };
         cheat(L"GodMode", "God mode", "Death takes no damage.");
         cheat(L"InfiniteWrath", "Infinite wrath", "Wrath stays full.");
@@ -494,7 +492,7 @@ std::vector<Setting> Build() {
     {
         Setting x{"Controls/DS2Fix menu", L"Menu", L"Key", "Open menu key", "Opens and closes this menu.", K::Key, 0,
                   0, 0, nullptr, L"F2", {}, false, menu::Reload};
-        x.page = false;  // the F2 menu's own key: there and in DS2Fix.ini only
+        x.page = false;  // the F2 menu's own key: in DS2Fix.ini only
         add(x);
     }
 
