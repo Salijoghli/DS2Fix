@@ -70,13 +70,15 @@ Full feature list and details: [docs/features.md](docs/features.md)
 
 ## Settings
 
-Press **F2** in the game for the DS2Fix menu, or choose **Mod Settings** in the pause or title menu. Changes are saved to
+Choose **Mod Settings** in the pause or title menu: every setting is there. Changes are saved to
 `DS2Fix.ini` at once and most apply right away; settings marked *(restart)* apply the next time the game starts. You can
-also edit `DS2Fix.ini` with a text editor while the game is closed; each setting is explained there.
+also edit `DS2Fix.ini` with a text editor while the game is closed; each setting is explained there. **F2** opens the
+developer menu (the F2 key itself, diagnostics and test tools).
 
 ## Reporting a problem
 
-Press **F2** → **General** → **Stability** → **Export problem report**, then send the zip it puts on your Desktop with
+Choose **Mod Settings** (pause menu) → **General** → **Stability** → **Export problem report** (or F2 → **Dev** →
+**Diagnostics**), then send the zip it puts on your Desktop with
 a few words about what happened and when. If the game crashed, start it once more and export then; the logs of the last
 5 sessions are included. Save games are not, and your user and computer name are blanked out.
 

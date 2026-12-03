@@ -114,7 +114,9 @@ GitHub Actions builds and tests every push. Pushing a tag like `v0.1.0` also pub
 
 ## How the menu works
 
-The menu is a Dear ImGui overlay drawn at `IDirect3DDevice9::Present`. Mouse input comes from the game's Raw
+The menu is a Dear ImGui overlay drawn at `IDirect3DDevice9::Present`. It is the developer menu: its player tabs show
+only the settings the Mod Settings page leaves out (`Setting::page` false), tabs with none are not shown, and the Dev
+tab has the toolkit, test switches and diagnostics. Mouse input comes from the game's Raw
 Input stream (`GetRawInputData` is hooked and blanked for the game while the menu is open). The menu is generated
 from the settings registry in `src/settings.cpp`; unit tests fail if the shipped `DS2Fix.ini` and the registry
 differ (keys or defaults). The registry holds only player choices: fixes and confirmed behaviour have no setting, and

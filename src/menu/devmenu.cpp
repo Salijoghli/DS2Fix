@@ -14,6 +14,7 @@
 #include <imgui.h>
 
 #include "config.h"
+#include "diag/diag.h"
 #include "devplaces_list.h"
 #include "fixes/arena.h"
 #include "fixes/minimap.h"
@@ -400,6 +401,10 @@ void Diagnostics() {
     }
     ImGui::SameLine();
     ImGui::TextDisabled("[Debug] VerboseLog: chatty lines (every render target the game creates, ...)");
+    // Also on the Mod Settings page (General > Stability); here for when the page isn't available.
+    if (ImGui::Button("Export problem report")) diag::ExportAction();
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", diag::ExportStatus());
 }
 }  // namespace
 

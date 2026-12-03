@@ -239,14 +239,18 @@ void DrawMenu() {
         ImGui::TextColored(ImVec4(1.f, 0.8f, 0.3f, 1.f), "Some changes apply after restarting the game.");
     auto& all = settings::All();
     if (ImGui::BeginTabBar("groups")) {
+        // Only what the Mod Settings page doesn't have (Setting::page false: the menu key, the per-slot appearance
+        // lists); every other setting is on the page. Tabs with nothing left are not shown.
         for (auto* group : settings::Groups()) {
-            if (!ImGui::BeginTabItem(group)) continue;
+            bool any = false;
+            for (auto& s : all) any |= !s.page && settings::TabOf(s.group) == group;
+            if (!any || !ImGui::BeginTabItem(group)) continue;
             ImGui::BeginChild("scroll", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() * 1.4f));
             const char* lastPart = nullptr;
             const char* lastGroup = nullptr;
             const char* lastHint = nullptr;  // hint shown above the current run of disabled rows
             for (size_t i = 0; i < all.size(); ++i) {
-                if (settings::TabOf(all[i].group) != group) continue;
+                if (settings::TabOf(all[i].group) != group || all[i].page) continue;
                 auto section = settings::SectionOf(all[i].group);
                 if (!lastGroup || std::strcmp(lastGroup, all[i].group) != 0) {  // section heading
                     if (lastGroup) ImGui::Spacing();
@@ -272,9 +276,9 @@ void DrawMenu() {
             ImGui::EndChild();
             if (ImGui::Button("Reset this tab to defaults"))
                 for (size_t i = 0; i < all.size(); ++i)
-                    if (settings::TabOf(all[i].group) == group) ResetToDefault(i);
+                    if (settings::TabOf(all[i].group) == group && !all[i].page) ResetToDefault(i);
             ImGui::SameLine();
-            ImGui::TextDisabled("Saved to DS2Fix.ini automatically. Esc closes.");
+            ImGui::TextDisabled("Saved to DS2Fix.ini automatically. Everything else: Mod Settings (pause menu).");
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Dev")) {  // dev toolkit (development / testing only)

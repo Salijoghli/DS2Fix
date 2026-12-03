@@ -40,6 +40,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 ### Changes
 - **Items with two special abilities** (Fists of Elhazar: Elhazar's Glare and Elhazar's Might; possessed weapons
   with carried-over abilities): every ability is explained, one paragraph each, in the panel, More Info and shops.
+- **F2 is the developer menu**: it keeps only what the Mod Settings page doesn't have (the F2 key itself, the per-slot
+  armor and weapon look lists, and the Dev tab with test tools and diagnostics, now also with **Export problem
+  report**). Every other setting is on the Mod Settings page.
 - **Possessed weapon sacrifice**: `DS2Fix.log` records when a carried-over special ability fires in combat (the
   first 5 times in detail, then a count per minute) and warns when one should have fired and never did.
 - **Possessed weapon sacrifice**: whether a special ability carried over is no longer announced (the sacrifice
