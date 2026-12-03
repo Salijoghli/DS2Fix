@@ -28,11 +28,11 @@ struct Setting {
     // shown once above a run of such rows. The value itself is kept.
     bool (*enabled)() = nullptr;
     const char* disabledHint = nullptr;
-    // Optional: while this returns false the row is not shown at all (both menus; the value is kept): the HUD layout
+    // Optional: while this returns false the row is not shown at all (the value is kept): the HUD layout X / Y / size
     // rows of each part, shown only while the HUD layout preset is Custom.
     bool (*visible)() = nullptr;
-    // Optional: a short state shown next to the row in the F2 menu (empty = nothing shown); cheat buttons, the
-    // armor appearance rows.
+    // Optional: a short state of the setting (empty = none); cheat buttons, the armor appearance slots, the problem
+    // report. No menu shows it any more (the F2 menu had it); kept with the setting it describes.
     const char* (*status)() = nullptr;
     // Shorter label for the native Mod Settings page, whose rows have a fixed width (set from a table in settings.cpp
     // where `label` is too long; PageLabel falls back to `label`).
@@ -43,8 +43,8 @@ struct Setting {
     // Optional, Action only: after the action ran, the native Mod Settings page shows this text in the row (at most
     // kPageCheckChars; empty = the label stays), e.g. "Report saved".
     const char* (*pageStatus)() = nullptr;
-    // false: not on the native Mod Settings page (still in the F2 menu and DS2Fix.ini): the F2 menu key, the per-slot
-    // appearance lists (looks are picked in the inventory's catalog).
+    // false: not on the native Mod Settings page, only in DS2Fix.ini (the F2 menu shows no settings): the F2 menu key,
+    // the per-slot appearance lists (looks are picked in the inventory's catalog).
     bool page = true;
     // Optional, Choice only: the colour (0xRRGGBB) a choice stands for; the Mod Settings page shows it as a swatch in
     // the row (the waypoint colour).

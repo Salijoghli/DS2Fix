@@ -7,8 +7,8 @@ How this file is kept:
 - At release time **Unreleased** is renamed to the new version, and that section becomes the GitHub release notes
   (plus the install steps). A new, empty **Unreleased** section starts on top.
 
-Where settings live: the **F2** menu in game, or **Mod Settings** in the pause / title menu (same tabs: Graphics,
-Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
+Where settings live: **Mod Settings** in the pause / title menu (tabs: Graphics, Controls, Interface, General,
+Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 
 ## Unreleased
 
@@ -44,9 +44,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 ### Changes
 - **Items with two special abilities** (Fists of Elhazar: Elhazar's Glare and Elhazar's Might; possessed weapons
   with carried-over abilities): every ability is explained, one paragraph each, in the panel, More Info and shops.
-- **F2 is the developer menu**: it keeps only what the Mod Settings page doesn't have (the F2 key itself, the per-slot
-  armor and weapon look lists, and the Dev tab with test tools and diagnostics, now also with **Export problem
-  report**). Every other setting is on the Mod Settings page.
+- **F2 is the developer menu**: only the Dev tab with test tools and diagnostics (now also with **Export problem
+  report**). Every setting is on the Mod Settings page; the F2 key itself and the per-slot armor and weapon look lists
+  are set in `DS2Fix.ini` (looks are picked in the inventory's catalog).
 - **Possessed weapon sacrifice**: `DS2Fix.log` records when a carried-over special ability fires in combat (the
   first 5 times in detail, then a count per minute) and warns when one should have fired and never did.
 - **Possessed weapon sacrifice**: whether a special ability carried over is no longer announced (the sacrifice

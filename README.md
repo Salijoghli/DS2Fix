@@ -73,7 +73,7 @@ Full feature list and details: [docs/features.md](docs/features.md)
 Choose **Mod Settings** in the pause or title menu: every setting is there. Changes are saved to
 `DS2Fix.ini` at once and most apply right away; settings marked *(restart)* apply the next time the game starts. You can
 also edit `DS2Fix.ini` with a text editor while the game is closed; each setting is explained there. **F2** opens the
-developer menu (the F2 key itself, diagnostics and test tools).
+developer menu (diagnostics and test tools).
 
 ## Reporting a problem
 
