@@ -448,8 +448,8 @@ void UpdateNav() {
 // again). One clip on m_PageMC above the panes: a dark translucent backing and a text field with its own TextFormat in
 // the Options movie's font ($MenuFontLarge, embedded: the only font its fields use; a new field's default format names
 // a font the movie doesn't have and Scaleform then draws a box per letter). Glyph check at the build: "MMMMMMMM" must
-// lay out much wider than "iiiiiiii", else no tooltips (logged). Placed right above the row or icon, a little in from
-// its left edge (modpagelogic::TipPlace).
+// lay out much wider than "iiiiiiii", else no tooltips (logged). Placed right on the row (above a tab icon), a little in
+// from its left edge (modpagelogic::TipPlace).
 constexpr const char* kTip = "_root.m_PageMC.ds2fixTip";
 constexpr const char* kTipText = "_root.m_PageMC.ds2fixTip.txt";
 constexpr const char* kTipFmt = "_root.m_PageMC.ds2fixTipFmt";
@@ -542,8 +542,8 @@ ml::Rect RowBody(const Tab& t, const Row& r) {
                       ml::ClipY(g_area, r, t.scroll));
 }
 
-// Shows `text` in the tooltip right above `anchor` (stage); `key` / `tab`: what it belongs to.
-bool ShowTipText(const std::string& text, const ml::Rect& anchor, int key, int tab) {
+// Shows `text` in the tooltip on a row (`over`) or right above a tab icon `anchor` (stage); `key` / `tab`: what it belongs to.
+bool ShowTipText(const std::string& text, const ml::Rect& anchor, int key, int tab, bool over) {
     if (text.empty()) return false;
     std::string f = kTipText;
     SetStr(f + ".text", text);
@@ -552,7 +552,7 @@ bool ShowTipText(const std::string& text, const ml::Rect& anchor, int key, int t
     Num(f + ".textHeight", th);
     double w = std::min(ml::kTipTextW, tw + 6) + 2 * kTipPad, h = th + 6 + 2 * kTipPad;
     SetNum(f + "._height", th + 8);
-    g_tipRect = ml::TipPlace(g_area.vis, anchor, w, h);
+    g_tipRect = ml::TipPlace(g_area.vis, anchor, w, h, over);
     std::string tip = kTip;
     gfx::Call(g_root, tip + ".clear");
     Rect(tip, 0, 0, w, h, 0x000000, 78);
@@ -572,13 +572,13 @@ bool ShowTip(int tab, int i) {
     if (r.setting < 0 || r.shown != ml::kShown) return false;
     std::string text = settings::Tip(SettingOf(r));
     if (r.disabled && SettingOf(r).disabledHint) text += std::string("\n") + SettingOf(r).disabledHint + ".";
-    return ShowTipText(text, RowBody(t, r), i, tab);
+    return ShowTipText(text, RowBody(t, r), i, tab, true);
 }
 
 // Tab icon k's tooltip: the tab's name (`tab`: the tab shown now).
 bool ShowIconTip(int k, int tab) {
     if (!g_tipOk || k < 0 || k >= static_cast<int>(g_tabs.size())) return false;
-    return ShowTipText(g_tabs[k].name, ml::IconRect(k), kIconKey + k, tab);
+    return ShowTipText(g_tabs[k].name, ml::IconRect(k), kIconKey + k, tab, false);
 }
 
 // Category icons: the lit one while the tab is selected or under the mouse (applied only when that changes).

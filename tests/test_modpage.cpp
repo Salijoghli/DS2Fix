@@ -428,16 +428,17 @@ TEST_CASE("Mod Settings: the tooltip goes right above its row, a little in from 
                     for (double h : {30.0, 60.0, 110.0}) {
                         Rect row{a.ColX(c) + kBodyL, a.top + slot * kSlot + 5, a.ColX(c) + kBodyR,
                                  a.top + (slot + 1) * kSlot - 5};
-                        Rect tip = TipPlace(a.vis, row, kTipTextW + 12, h);
+                        Rect tip = TipPlace(a.vis, row, kTipTextW + 12, h, true);
                         CAPTURE(c);
                         CAPTURE(slot);
                         CAPTURE(h);
                         CHECK(Inside(tip, in));
-                        CHECK_FALSE(Overlap(tip, row));
+                        CHECK(Overlap(tip, row));  // right on the row
                         CHECK(tip.w() == doctest::Approx(kTipTextW + 12));
-                        CHECK(tip.b == doctest::Approx(row.t - kTipGap));  // right above it (the list has room)
+                        if (row.t + h <= in.b) CHECK(tip.t == doctest::Approx(row.t));  // its top on the row's top
+                        else CHECK(tip.b == doctest::Approx(in.b));                     // near the bottom: moved up
                         if (row.l + kTipInset + tip.w() <= in.r) CHECK(tip.l == doctest::Approx(row.l + kTipInset));
-                        else CHECK(tip.r == doctest::Approx(in.r));  // the last column: moved in, still above
+                        else CHECK(tip.r == doctest::Approx(in.r));  // the last column: moved in
                     }
             // The tab icons: the tab's name right above its icon.
             for (int k = 0; k < 6; ++k) {

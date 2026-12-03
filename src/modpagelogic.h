@@ -383,14 +383,18 @@ inline Rect IconRect(int k) {
     return {cx - kSelStep / 2, kSelY + 4, cx + kSelStep / 2, kSelY + kSelSize - 4};
 }
 
-// The tooltip (a box of w x h) right above the hovered row (or tab icon), its left edge kTipInset in from the row's
-// (user review 2026-12-03: next to the row it was out of the way of the eye); below the row when there is no room
-// above. Always inside the visible stage (kMargin from its edges, when it fits) and never over the row itself (unless
-// neither above nor below has room).
+// The tooltip (a box of w x h). A row's (`over`): right on the row, its top on the row's top and its left edge
+// kTipInset in from the row's (user review 2026-12-03: "right on them", not next to or above the row); moved up only
+// as far as it must to stay on screen. A tab icon's: right above the icon, kTipInset in (below it when there is no
+// room above). Always inside the visible stage (kMargin from its edges, when it fits).
 constexpr double kTipTextW = 300, kTipGap = 3, kTipInset = 12;
-inline Rect TipPlace(const Rect& vis, const Rect& row, double w, double h) {
+inline Rect TipPlace(const Rect& vis, const Rect& row, double w, double h, bool over = false) {
     Rect in{vis.l + kMargin, vis.t + kMargin, vis.r - kMargin, vis.b - kMargin};
     double x = std::max(in.l, std::min(row.l + kTipInset, in.r - w));
+    if (over) {
+        double y = std::max(in.t, std::min(row.t, in.b - h));
+        return {x, y, x + w, y + h};
+    }
     if (row.t - kTipGap - h >= in.t) return {x, row.t - kTipGap - h, x + w, row.t - kTipGap};
     if (row.b + kTipGap + h <= in.b) return {x, row.b + kTipGap, x + w, row.b + kTipGap + h};
     return {x, in.t, x + w, in.t + h};
