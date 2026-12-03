@@ -324,7 +324,7 @@ void ReportScript(Track& t) {
         if (sl::AbilityName(t.key.c_str()) == "Fate") {
             int buffs = scr::CountInInventory(kFateBuff);
             line += "; its buff item in the inventory: " + (buffs < 0 ? std::string("?") : std::to_string(buffs)) +
-                    " (1 expected)";
+                    " (1 expected); " + std::to_string(t.mCrits) + " of " + std::to_string(t.mHits) + " hits critical";
         }
         logger::Info("Sacrifice: {}", line);
     }

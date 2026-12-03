@@ -38,7 +38,21 @@
 // them (no calls, nothing released): a parked stand-in runs on for its own body, and when that body is in control
 // again with the same weapon in the same container it is simply taken up again. A load (framelimiter::Loading) parks
 // everything too; stand-ins whose weapon isn't back after it are dropped without calling into them (their owner went
-// with the old world), as are parked ones beyond kMaxParked (the oldest first: split bodies that are gone).
+// with the old world), as are parked ones beyond kMaxParked (the oldest first), and so are all parked ones when a
+// different Death object appears (death and respawn: no load screen in framelimiter's sense).
+//
+// Only Death himself runs stand-ins (vtable slot 0x708 is his addBoatmanCurrency, as cheats.cpp checks); a Soul
+// Splitter body gets none. The split bodies' inventory is Death's: a stand-in started on a body (2026-12-03 run,
+// 23:06) added its Fate buff to Death's inventory, and nothing ever took it away when the body went.
+//
+// Equip buffs (sacrificelogic::EquipBuff: Fate's items/enhancement_guillotine_buff). The buff item is saved with the
+// inventory, so every onEquip without its onUnequip left one more in the save: v0.6 restarted the script on every
+// load and every switch, and the report save had 134. A start notes the buff its onEquip added (the one new item of
+// that class), and Dedupe takes every other one out of the inventory of Death with the game's own removal
+// (Container::removeItem, what Fate's own onUnequip does), right after a start or a take-up and every 10 s, logged with
+// the counts. Buffs of armed copies (running or parked) stay. Each one gives Critical Chance from
+// base/Misc_Modifier_Values GuillotineCriticalChance at its own Level (the combo count at its last update; 10 at
+// levels 1-4 up to 18 at 40), so equipped leftovers at a level of 1 or more raised Death's crit chance.
 
 #include "fixes/sacrificescript.h"
 
@@ -91,6 +105,10 @@ ObjFn_t g_getDesc = nullptr;
 Attach_t g_baseAttach = nullptr;
 Detach_t g_baseDetach = nullptr;
 CStr_t g_cstr = nullptr;
+using ItemOp_t = void(__fastcall*)(void*, void**);  // (container, Handle* item), reference consumed
+ItemOp_t g_containerRemove = nullptr;
+uintptr_t g_addBoatman = 0;  // Death::addBoatmanCurrency: only Death's own class has it in vtable slot 0x708
+constexpr int kBoatmanSlot = 0x708;
 void* g_nameEquip[2] = {};    // Name objects, built once (the game keeps its event names static the same way)
 void* g_nameUnequip[2] = {};
 
@@ -282,6 +300,40 @@ int AllItemsRaw(void* player, void** out, int max) {
     return n;
 }
 
+// Death himself (not a Soul Splitter body): his class's vtable slot 0x708 is addBoatmanCurrency (cheats.cpp checks the
+// same). Without that function found every player counts as Death.
+bool IsDeathRaw(void* player) {
+    if (!g_addBoatman) return true;
+    __try {
+        return reinterpret_cast<uintptr_t>((*reinterpret_cast<void***>(player))[kBoatmanSlot / 8]) == g_addBoatman;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool IsEquippedRaw(void* item) {
+    __try {
+        return At<uint8_t>(item, kEquipped) != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The game's own removal from the item's container (Container::removeItem, what merchants and Fate's own onUnequip
+// use). False if the item has no container or the call failed.
+bool RemoveRaw(void* item) {
+    __try {
+        void* c = At<void*>(item, kContainer);
+        if (!c) return false;
+        AddRef(item);  // the handle's reference is consumed
+        void* arg = item;
+        g_containerRemove(c, &arg);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 void* PlayerRaw() {
     __try {
         return g_getPlayer(nullptr);
@@ -299,12 +351,16 @@ struct ArmedEntry {
     bool parked = false;  // its body isn't in control, or a load runs: no calls into it
     bool byLoad = false;  // parked by a load: dropped after it unless its weapon is back
     double parkedAt = 0;
+    void* buff = nullptr;  // the buff item its onEquip added (Fate), our reference; nullptr if none
 };
 std::vector<ArmedEntry> g_armed;
 std::vector<Carried> g_carried;  // every special ability on an equipped possessed weapon (sacrificefire)
 void* g_player = nullptr;
 double g_next = 0;
-int g_failLogs = 0, g_waitLogs = 0, g_parkLogs = 0;
+int g_failLogs = 0, g_waitLogs = 0, g_parkLogs = 0, g_dedupeLogs = 0;
+void* g_lastDeath = nullptr;  // the last player object that was Death himself
+bool g_bodyLogged = false;
+double g_nextDedupe = 0;
 // A failed arm is tried again after kRetry seconds (not 4 times a second: run35 logged it 21 times at startup).
 struct Failed {
     void* item;
@@ -325,7 +381,48 @@ void Drop(size_t i, const char* why) {
     }
     DropRaw(a.standIn);
     ReleaseRaw(a.item);
+    if (a.buff) ReleaseRaw(a.buff);  // left where it is: its inventory may be gone with its owner
     g_armed.erase(g_armed.begin() + static_cast<long>(i));
+}
+
+// Items of `cls` in the player's inventory (borrowed), at most `max`.
+int ClassItems(void* player, const char* cls, void** out, int max) {
+    static void* all[2048];  // game thread only
+    int n = AllItemsRaw(player, all, 2048), k = 0;
+    for (int i = 0; i < n && k < max; ++i)
+        if (sacrifice::ClassName(all[i]) == cls) out[k++] = all[i];
+    return n < 0 ? -1 : k;
+}
+
+// One equip buff per running copy: every other item of a buff class in the inventory of the body in control is taken
+// out with the game's own removal. Those are left over from onEquips whose onUnequip never came (v0.6 restarts on load
+// and Soul Splitter switches); the buff is saved with the inventory, so they had piled up in the save. Buffs of any
+// armed copy (running or parked) are kept.
+void Dedupe(void* player) {
+    for (auto& a : g_armed) {
+        const char* cls = sl::EquipBuff(a.cls.c_str());
+        if (!cls || a.parked || !a.buff) continue;  // its own buff unknown: nothing is taken out
+        static void* found[2048];
+        int n = ClassItems(player, cls, found, 2048);
+        if (n <= 1) continue;
+        int removed = 0, equipped = 0, failed = 0;
+        for (int i = 0; i < n; ++i) {
+            bool owned = false;
+            for (auto& b : g_armed) owned = owned || b.buff == found[i];
+            if (owned) continue;
+            equipped += IsEquippedRaw(found[i]);
+            if (RemoveRaw(found[i])) ++removed;
+            else ++failed;
+        }
+        if ((removed || failed) && g_dedupeLogs < 10) {
+            ++g_dedupeLogs;
+            logger::Info("Sacrifice: {} {} items in the inventory: {} extra removed ({} of them equipped), {} kept (the "
+                         "running copy's own){}",
+                         n, cls, removed, equipped, n - removed,
+                         failed ? ", " + std::to_string(failed) + " could not be removed" : std::string());
+        }
+        break;  // one buff class (Fate) is all there is
+    }
 }
 
 void ParkAll(const char* why, bool byLoad) {
@@ -358,6 +455,13 @@ void Poll() {
         g_carried.clear();
         g_failed.clear();
         g_player = player;
+        // Another Death than before (death and respawn, a reload the load screen check missed): the old one is gone,
+        // and so are the bodies of every parked copy.
+        if (player && IsDeathRaw(player)) {
+            if (g_lastDeath && g_lastDeath != player)
+                for (auto& a : g_armed) a.byLoad = a.byLoad || a.parked;
+            g_lastDeath = player;
+        }
     }
     if (!player) return;
     void* eq[64];
@@ -395,6 +499,7 @@ void Poll() {
                 continue;
             }
             a.parked = a.byLoad = false;
+            g_nextDedupe = 0;
             if (g_parkLogs < kParkLogs) {
                 ++g_parkLogs;
                 logger::Info("Sacrifice: {} for {} taken up again (its body is in control)", a.cls,
@@ -413,18 +518,29 @@ void Poll() {
             ++i;
             continue;
         }
-        bool ok = DisarmRaw(g_armed[i].standIn);
+        bool ok = DisarmRaw(g_armed[i].standIn);  // its onUnequip takes its buff away
         logger::Info("Sacrifice: {} script stopped for {} (unequipped){}", g_armed[i].cls,
                      sacrifice::ClassName(g_armed[i].item), ok ? "" : " - EXCEPTION in onUnequip");
         ReleaseRaw(g_armed[i].item);
+        if (g_armed[i].buff) ReleaseRaw(g_armed[i].buff);
         g_armed.erase(g_armed.begin() + static_cast<long>(i));
     }
-    // Arm what is new: in gameplay, once the game has attached the weapon (see the top).
+    // Arm what is new: in gameplay, once the game has attached the weapon (see the top), and only on Death himself.
     bool gameplay = gamestate::InGameplay();
+    bool death = IsDeathRaw(player);
     for (auto& w : want) {
         bool have = false;
         for (auto& a : g_armed) have = have || (a.item == w.item && a.cls == w.cls);
         if (have) continue;
+        if (!death) {
+            if (!g_bodyLogged) {
+                g_bodyLogged = true;
+                logger::Info("Sacrifice: {} not started on a Soul Splitter body (its copy stays with Death; each start "
+                             "on a body left one more buff behind)",
+                             w.cls);
+            }
+            continue;
+        }
         bool attached = ContainerRaw(w.item) != nullptr;
         if (!gameplay || !attached) {
             if (g_waitLogs < 5) {
@@ -438,6 +554,9 @@ void Poll() {
         bool wait = false;
         for (auto& f : g_failed) wait = wait || (f.item == w.item && f.cls == w.cls && now < f.retryAt);
         if (wait) continue;
+        const char* buffCls = sl::EquipBuff(w.cls.c_str());
+        static void* before[2048];
+        int nb = buffCls ? ClassItems(player, buffCls, before, 2048) : 0;
         void* s = Arm(w.item, w.cls.c_str());
         if (!s) {
             if (g_failLogs < 10) {
@@ -459,7 +578,32 @@ void Poll() {
             else ++i;
         AddRefRaw(w.item);
         g_armed.push_back({w.item, s, w.cls, ContainerRaw(w.item)});
-        logger::Info("Sacrifice: {} script running for the equipped {}", w.cls, sacrifice::ClassName(w.item));
+        // Its own buff: the one item of the buff class its onEquip just added.
+        if (buffCls && nb >= 0) {
+            static void* after[2048];
+            int na = ClassItems(player, buffCls, after, 2048);
+            void* mine = nullptr;
+            int fresh = 0;
+            for (int i = 0; i < na; ++i) {
+                bool old = false;
+                for (int k = 0; k < nb && !old; ++k) old = before[k] == after[i];
+                if (!old) mine = after[i], ++fresh;
+            }
+            if (fresh == 1) {
+                AddRefRaw(mine);
+                g_armed.back().buff = mine;
+            }
+            logger::Info("Sacrifice: {} script running for the equipped {} ({} {} items before its onEquip, {} after)",
+                         w.cls, sacrifice::ClassName(w.item), nb, buffCls, na);
+            g_nextDedupe = 0;  // right away
+        } else {
+            logger::Info("Sacrifice: {} script running for the equipped {}", w.cls, sacrifice::ClassName(w.item));
+        }
+    }
+    // Leftover equip buffs: right after a start, then every 10 s (in gameplay, on Death).
+    if (gameplay && death && timing::Seconds() >= g_nextDedupe) {
+        g_nextDedupe = timing::Seconds() + 10;
+        Dedupe(player);
     }
     // Too many parked (split bodies come and go without a load): the one parked longest is dropped.
     for (;;) {
@@ -493,7 +637,7 @@ uintptr_t CallTarget(uintptr_t site) {
 
 bool Ready() {
     return g_getPlayer && g_getInventory && g_nameCtor && g_nameDtor && g_classRegistry && g_findClass && g_castItem &&
-           g_raise && g_getDesc && g_baseAttach && g_baseDetach && g_cstr && sacrifice::Ready();
+           g_raise && g_getDesc && g_baseAttach && g_baseDetach && g_cstr && g_containerRemove && sacrifice::Ready();
 }
 
 std::string ClassFor(void* possessed, const std::string& abilityKey) {
@@ -583,17 +727,22 @@ void Install() {
                 g_baseDetach = reinterpret_cast<Detach_t>(vt[kVDetach / 8]);
             }
         }
+    if (uintptr_t site = memory::Resolve(patches::kContainerRemove))
+        g_containerRemove = reinterpret_cast<ItemOp_t>(CallTarget(site + 0xA7));
+    g_addBoatman = memory::Resolve(patches::kAddBoatmanCoins);
+    if (!g_addBoatman) logger::Info("Sacrifice: Death's class check not found: script abilities also start on Soul "
+                                    "Splitter bodies");
     if (g_nameCtor) {
         g_nameCtor(g_nameEquip, "onEquip", false);
         g_nameCtor(g_nameUnequip, "onUnequip", false);
     }
     if (!Ready()) {
         logger::Info("Sacrifice: script abilities NOT available (player {} inventory {} names {} classes {}/{}/{} raise {} "
-                     "description {} attach {}/{} cstr {} sacrifice {})",
+                     "description {} attach {}/{} cstr {} remove {} sacrifice {})",
                      g_getPlayer != nullptr, g_getInventory != nullptr, g_nameCtor && g_nameDtor,
                      g_classRegistry != nullptr, g_findClass != nullptr, g_castItem != nullptr, g_raise != nullptr,
                      g_getDesc != nullptr, g_baseAttach != nullptr, g_baseDetach != nullptr, g_cstr != nullptr,
-                     sacrifice::Ready());
+                     g_containerRemove != nullptr, sacrifice::Ready());
         return;
     }
     framelimiter::AddTickListener(OnTick);

@@ -278,8 +278,17 @@ also comes back after loading a save. Soul Splitter switches the body in control
 the body left behind keeps its stand-in, so a switch only parks the running ones (no calls into them) and takes them
 up again when their body, weapon and container are back in control. A load parks everything; parked stand-ins whose
 weapon isn't back after it, and the oldest beyond 8 parked, are dropped without calling into them (container pointer
-cleared, released). Until 2026-12-03 every switch dropped them without `onUnequip` and started new ones, which left the
-old ones registered with Death and, for Fate, added one more Guillotine buff item per switch. The panel line is a text field DS2Fix adds to the sacrifice panel of the
+cleared, released), as are all parked ones when a different Death object appears (death and respawn). Stand-ins run
+only on Death himself (his class's vtable slot 0x708 is `addBoatmanCurrency`, as in `cheats.cpp`): the split bodies
+share Death's inventory, and a stand-in started on one added its buff there for good. Fate's buff item
+(`items/enhancement_guillotine_buff`, `sacrificelogic::EquipBuff`) is saved with the inventory, so every `onEquip`
+without its `onUnequip` left one more in the save (v0.6 restarted the script on every load and switch; a report save
+had 134). A start notes the buff its `onEquip` added (the one new item of that class), and `Dedupe` takes every other
+one out of Death's inventory with the game's `Container::removeItem` (what Fate's own `onUnequip` uses; `kContainerRemove`
++0xA7) right after a start and every 10 s, logged with the counts (`Sacrifice: 135 items/enhancement_guillotine_buff
+items in the inventory: 134 extra removed (N of them equipped), 1 kept`). Each buff gives Critical Chance from
+`base/Misc_Modifier_Values` `GuillotineCriticalChance` at its own Level (the combo count when it was last updated: 10 at
+levels 1-4 up to 18 at 40). The minute line of Fate also gives the crit count, to compare before and after. The panel line is a text field DS2Fix adds to the sacrifice panel of the
 inventory movie, under the candidate's property rows, in the rows' own font.
 
 A possessed weapon's level-ups append their new stat modifiers after a carried-over ability, and

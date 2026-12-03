@@ -207,6 +207,9 @@ TEST_CASE("sacrifice: a script ability's trigger") {
     CHECK(ScriptTriggerFor("Demonheart").event == ScriptEvent::Equip);
     CHECK(ScriptHandler(ScriptEvent::Equip) == nullptr);
     CHECK(ScriptTriggerFor("Defile").name == nullptr);
+    CHECK(std::string(EquipBuff("weapons/weapon_scythe_guillotine")) == "items/enhancement_guillotine_buff");
+    CHECK(EquipBuff("weapons/weapon_claws_executioners_hooks") == nullptr);  // per-hit buff, cleared by its script
+    CHECK(EquipBuff(nullptr) == nullptr);
     for (auto& a : kScriptAbilities) CHECK(ScriptTriggerFor(a.name).name != nullptr);  // every script ability
     CHECK(ScriptRateText("Fate", ScriptEvent::Hit, 22, 22, 18, true, "a hit") ==
           "Fate: its script got 22 of 22 hits in the last minute; trigger (a hit) met on 18 of them");

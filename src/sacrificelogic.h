@@ -321,6 +321,17 @@ inline ScriptTrigger ScriptTriggerFor(const char* key) {
         if (n == t.name) return t;
     return {nullptr, ScriptEvent::Hit, ""};
 }
+// The buff item a script class adds to its owner's inventory in onEquip and removes in onUnequip (nullptr: none).
+// Only the Guillotine (Fate) keeps one for as long as it is equipped; Execution and Might of Saron add theirs per hit
+// and their own scripts take them away again (by type on the next crit, clearAllItems), so those can't pile up. The
+// buff item is saved with the inventory, so every onEquip without its onUnequip leaves one more in the save (v0.6:
+// one per load and per Soul Splitter switch; a report save had 134).
+inline const char* EquipBuff(const char* scriptClass) {
+    return scriptClass && std::strcmp(scriptClass, "weapons/weapon_scythe_guillotine") == 0
+               ? "items/enhancement_guillotine_buff"
+               : nullptr;
+}
+
 // The handler that event reaches ("onHitVictim", "onKilled"; nullptr for Equip).
 inline const char* ScriptHandler(ScriptEvent e) {
     return e == ScriptEvent::Hit ? "onHitVictim" : e == ScriptEvent::Kill ? "onKilled" : nullptr;
