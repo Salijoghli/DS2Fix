@@ -110,12 +110,16 @@ const char* Translate(const char* key) {
     return (s && *s) ? s : nullptr;
 }
 
-// The item's special ability key ($Item.Attributes.Legendary.<Name>), or "" if it has none. Same data the item
-// details builder (0x1402BE52C) and its value helpers (0x1402BC560 / 0x1402BCFF0) read for the property rows.
-std::string SpecialAbilityKey(const char* item) {
+// The item's special ability keys ($Item.Attributes.Legendary.<Name>), one per "Special Ability" modifier in the
+// item's order (a legendary can have two, a possessed weapon one per carried-over ability); empty if none. Same data
+// the item details builder (0x1402BE52C) and its value helpers (0x1402BC560 / 0x1402BCFF0) read for the property rows,
+// which show one "Special Ability:" row per such modifier. (v0.6 read only the first: Fists of Elhazar explained
+// Elhazar's Glare but not Elhazar's Might.)
+std::vector<std::string> SpecialAbilityKeys(const char* item) {
+    std::vector<std::string> keys;
     int n = *reinterpret_cast<const int*>(item + 0x340);
     void* const* mods = *reinterpret_cast<void* const* const*>(item + 0x338);
-    if (n <= 0 || n > 64 || !mods) return {};
+    if (n <= 0 || n > 64 || !mods) return keys;
     for (int i = 0; i < n; ++i) {
         const char* mod = static_cast<const char*>(mods[i]);
         if (!mod) continue;
@@ -125,9 +129,9 @@ std::string SpecialAbilityKey(const char* item) {
         void* const* ams = *reinterpret_cast<void* const* const*>(mod + 0x350);
         if (am <= 0 || !ams || !ams[0]) continue;
         const char* key = g_cstr(static_cast<const char*>(ams[0]) + 0x38);
-        if (key && *key) return key;
+        if (key && *key) keys.push_back(key);
     }
-    return {};
+    return itemhelplogic::UniqueAbilityKeys(keys);
 }
 
 // The object's script class name ("weapons/weapon_scythe_chaos_fang"): class = vtable slot 0x08, its Name = class
@@ -144,20 +148,21 @@ const char* ClassNameOf(const void* obj) {
 int g_loggedMissing = 0;
 int g_loggedScaling = 0;
 
-// The help text for an item ("" if none): its special ability explained ("Execution: ..."), and the scaling line
-// for items whose script class keeps them at Death's level (itemhelplogic.h, generated list). Callers run under SEH.
+// The help text for an item ("" if none): each of its special abilities explained, one paragraph each with its gold
+// name ("Execution: ..."), and the scaling line for items whose script class keeps them at Death's level
+// (itemhelplogic.h, generated list). Callers run under SEH.
 std::string HelpFor(const char* item) {
-    std::string ability;
-    std::string key = SpecialAbilityKey(item);
-    if (!key.empty()) {
+    std::vector<std::string> paragraphs;
+    for (const std::string& key : SpecialAbilityKeys(item)) {
         if (const Ability* a = FindAbility(key.c_str())) {
             const char* name = Translate(key.c_str());
-            ability = itemhelplogic::AbilityParagraph(name ? name : a->name, a->text);
+            paragraphs.push_back(itemhelplogic::AbilityParagraph(name ? name : a->name, a->text));
         } else if (g_loggedMissing < 20) {
             ++g_loggedMissing;
             logger::Info("ItemHelp: no explanation for special ability \"{}\"", key);
         }
     }
+    std::string ability = itemhelplogic::JoinLines(paragraphs);
     std::string scaling;
     const char* cls = ClassNameOf(item);
     if (const auto* sc = itemhelplogic::FindScalingClass(cls)) {

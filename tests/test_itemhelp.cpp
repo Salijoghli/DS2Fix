@@ -124,6 +124,56 @@ TEST_CASE("itemhelp: inventory text areas stay inside the frame") {
     CHECK(kFrameBottomInset == doctest::Approx(24));
 }
 
+static std::string Spaced(const char* key);  // below: "BheithirsFire" -> "Bheithirs Fire"
+
+TEST_CASE("itemhelp: items with several special abilities explain each one") {
+    // Fists of Elhazar: two "Special Ability" modifiers
+    auto keys = UniqueAbilityKeys({"$Item.Attributes.Legendary.GazeOfSaron", "$Item.Attributes.Legendary.MightOfSaron"});
+    REQUIRE(keys.size() == 2);
+    std::vector<std::string> paras;
+    const char* names[] = {"Elhazar's Glare", "Elhazar's Might"};
+    for (size_t i = 0; i < keys.size(); ++i) {
+        const Ability* a = FindAbility(keys[i].c_str());
+        REQUIRE(a != nullptr);
+        paras.push_back(AbilityParagraph(names[i], a->text));
+    }
+    std::string html = JoinHelp(JoinLines(paras), ScalingParagraph(false));
+    std::vector<ColorSpan> spans;
+    std::string plain = HtmlToSpans(html, spans);
+    CHECK(plain.rfind("Elhazar's Glare: ", 0) == 0);
+    CHECK(plain.find("\nElhazar's Might: ") != std::string::npos);
+    CHECK(plain.find("\nScales with Death's level") != std::string::npos);
+    int gold = 0;
+    for (const auto& s : spans) gold += s.rgb == kGoldRgb;
+    CHECK(gold == 2);  // each ability name in gold
+    // repeats (the same key twice, or a possessed weapon carrying the ability it already has) count once
+    CHECK(UniqueAbilityKeys({"$Item.Attributes.Legendary.Fate", "$Item.Attributes.Legendary.Fate", ""}).size() == 1);
+    CHECK(UniqueAbilityKeys({"$Item.Attributes.Legendary.Fate", "Fate"}).size() == 1);
+    // unknown keys stay (they are logged), in order
+    auto k2 = UniqueAbilityKeys({"$Item.Attributes.Legendary.X", "$Item.Attributes.Legendary.Fate"});
+    REQUIRE(k2.size() == 2);
+    CHECK(k2[0] == "$Item.Attributes.Legendary.X");
+    CHECK(JoinLines({"a", "", "b"}) == "a\nb");
+    CHECK(JoinLines({}).empty());
+}
+
+TEST_CASE("itemhelp: two abilities fit the inventory's right column at 75 %") {
+    // Fists of Elhazar's pair beside four rows: 102.6 px of column; stepped down to 75 % it holds 7 lines of 38
+    // characters (conservative). Longer pairs go under the rows, with the panel's backing (InventoryAreas).
+    std::string glare = std::string("Elhazar's Glare: ") + FindAbility("GazeOfSaron")->text;
+    std::string might = std::string("Elhazar's Might: ") + FindAbility("MightOfSaron")->text;
+    CHECK(WrappedLines(glare + "\n" + might, kPanelCharsPerLineSmall) <= kPanelLinesSmall);
+    // any pair fits the column at 75 %, or takes at most 4 lines across the full width under the rows (445 px, 84
+    // characters at 75 %), so the backing below the panel stays short
+    for (const auto& a : kAbilities)
+        for (const auto& b : kAbilities) {
+            if (&a == &b) continue;
+            std::string t = Spaced(a.name) + ": " + a.text + "\n" + Spaced(b.name) + ": " + b.text;
+            CAPTURE(t);
+            CHECK((WrappedLines(t, kPanelCharsPerLineSmall) <= kPanelLinesSmall || WrappedLines(t, 445 / 7 * 4 / 3) <= 4));
+        }
+}
+
 TEST_CASE("itemhelp: wrapped line count") {
     CHECK(WrappedLines("", 10) == 1);
     CHECK(WrappedLines("aaaa bbbb", 10) == 1);

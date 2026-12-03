@@ -38,6 +38,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   keeps without a container (seen on the DLC double scythe), and the possessed weapon's panel in the Upgrade view no
   longer explains the highlighted legendary's ability as if the weapon would get it.
 ### Changes
+- **Items with two special abilities** (Fists of Elhazar: Elhazar's Glare and Elhazar's Might; possessed weapons
+  with carried-over abilities): every ability is explained, one paragraph each, in the panel, More Info and shops.
 - **Possessed weapon sacrifice**: `DS2Fix.log` records when a carried-over special ability fires in combat (the
   first 5 times in detail, then a count per minute) and warns when one should have fired and never did.
 - **Possessed weapon sacrifice**: whether a special ability carried over is no longer announced (the sacrifice

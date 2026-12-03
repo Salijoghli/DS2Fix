@@ -157,6 +157,12 @@ WeaponCombatEffectModifiers [...] }`.
 - Crash guard: the post-processing runs under SEH; on an exception the entry stays as the game built it (logged
   once).
 
+Several special abilities: an item has one "Special Ability" modifier per ability (Fists of Elhazar: GazeOfSaron
+shown as "Elhazar's Glare" and MightOfSaron as "Elhazar's Might"; a possessed weapon one per carried-over ability),
+and the panel shows one row each. Every one is explained, one paragraph each with its gold name, in the item's
+order, repeats once (`SpecialAbilityKeys`, `itemhelplogic::UniqueAbilityKeys`). v0.6 explained only the first. All
+25 `$Item.Attributes.Legendary.*` keys in scripts.obsp have an explanation (unit test).
+
 ## 6. Comparison rows
 
 - The details builder's second loop (0x1402BEDCB) runs when the highlighted item is compared with another item

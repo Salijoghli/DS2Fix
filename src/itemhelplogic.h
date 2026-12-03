@@ -114,6 +114,37 @@ inline const char* ScalingNote(bool) { return ""; }
 // The plain line: "Scales with Death's level."
 inline std::string ScalingText(bool onLevelUp) { return std::string(kScalingLabel) + ScalingNote(onLevelUp) + "."; }
 
+// The item's special ability keys in the item's order with repeats dropped (keys naming the same ability count once):
+// legendaries can have two (Fists of Elhazar: Elhazar's Glare = GazeOfSaron and Elhazar's Might = MightOfSaron), a
+// possessed weapon one per carried-over ability.
+inline std::vector<std::string> UniqueAbilityKeys(const std::vector<std::string>& keys) {
+    std::vector<std::string> out;
+    std::vector<const Ability*> seen;
+    for (const auto& k : keys) {
+        if (k.empty()) continue;
+        const Ability* a = FindAbility(k.c_str());
+        bool dup = false;
+        for (const auto& o : out) dup |= o == k;
+        if (a)
+            for (const Ability* s : seen) dup |= s == a;
+        if (dup) continue;
+        out.push_back(k);
+        if (a) seen.push_back(a);
+    }
+    return out;
+}
+
+// Paragraphs joined one per line, empty ones left out.
+inline std::string JoinLines(const std::vector<std::string>& paragraphs) {
+    std::string out;
+    for (const auto& p : paragraphs) {
+        if (p.empty()) continue;
+        if (!out.empty()) out += "\n";
+        out += p;
+    }
+    return out;
+}
+
 // The help text: the paragraphs that are not empty, one per line.
 inline std::string JoinHelp(const std::string& ability, const std::string& scaling) {
     if (ability.empty()) return scaling;
@@ -447,6 +478,7 @@ inline double ColumnWidth(double x, double cellWidth, double textRight) {
 constexpr int kPanelCharsPerLine = static_cast<int>((kInventoryTextRight - 201.3) / 7);  // 29
 constexpr int kPanelLines = 5;       // 102.6 / 17.7 at the full size
 constexpr int kPanelLinesSmall = 7;  // 102.6 / (17.7 * 0.75): after the step down to 75 %
+constexpr int kPanelCharsPerLineSmall = kPanelCharsPerLine * 4 / 3;  // 38: the same width at 75 %
 
 // Where DS2Fix's text can go in the inventory panel, best first. rows[0..7] = m_ItemStat1..8 (rows 1-4 the left
 // column, 5-8 the right; the movie fills them in order; visible = shown, w <= 0 = unreadable).
