@@ -25,7 +25,9 @@ TEST_CASE("camera pause: a paused game (same matrix) gets the last rendered view
         Mat(out, 120.0f + i, 0.1f);
         f.Rendered(out);
     }
-    double clock = f.Now(t);
+    // The clock as of the last live frame (t has already moved on one frame): the frame interval that ends in the first
+    // frozen frame is paused time too (the view stood still through it).
+    double clock = f.Now(t - 1.0 / 60);
     // Paused 5 s: the game's matrix stays the same; every frame gets the last rendered one back.
     for (int i = 0; i < 300; ++i, t += 1.0 / 60) {
         CHECK(f.Step(t, m, true, resumed));
