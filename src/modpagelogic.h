@@ -224,28 +224,43 @@ struct Fit {
     std::vector<Cont> conts;
 };
 
-// Picks the columns for a tab: as short as it can be in the columns that fit (so a short tab spreads over all of
-// them), whole sections in a column where that fits the list area, else sections split between rows; if neither fits
-// the list area, the shortest that fits the columns (sections split): the tab then scrolls.
+// Picks the columns for a tab: as short as it can be in the columns that fit (so a tab spreads over all of them),
+// first with every section whole in one column, then with sections going on in the next column (their heading
+// repeated there), then with sections split wherever a column is full; each only where it fits the list area. If none
+// does, the shortest that fits the columns (sections split): the tab then scrolls. A column is never shorter than 2
+// slots (a heading and its first row) and a layout only counts if no column is longer than asked (a repeated heading
+// takes a slot too).
 template <class T>
 Fit Arrange(std::vector<T>& v, int maxCols, int listSlots) {
     HideEmptyHeadings(v);
-    auto shortest = [&](bool keep) {
-        int total = 0;
-        for (auto& r : v) total += !r.hidden;
-        for (int s = 1; s <= std::max(1, total) * 2 + 2; ++s)
-            if (FlowItems(v, s, keep).cols <= maxCols) return s;
-        return std::max(1, total) * 2 + 2;
+    int total = 0;
+    for (auto& r : v) total += !r.hidden;
+    int most = std::max(2, total * 2 + 2);
+    auto shortest = [&](bool keep, bool whole) {
+        for (int s = 2; s <= most; ++s) {
+            Flow f = FlowItems(v, s, keep);
+            if (f.cols <= maxCols && f.slots <= s && (!whole || f.conts.empty())) return s;
+        }
+        return most + 1;  // none
     };
+    struct Try {
+        bool keep, whole;
+        const char* how;
+    };
+    static const Try kTries[] = {{true, true, "whole sections"},
+                                 {true, false, "sections go on in the next column"},
+                                 {false, false, "sections split"}};
     Fit fit;
-    int s = shortest(true);
-    bool keep = true;
-    fit.how = "sections kept together";
-    if (s > listSlots) {
-        s = shortest(false);
-        keep = false;
-        fit.how = s > listSlots ? "scrolls" : "sections split";
+    int s = 0;
+    bool keep = false;
+    for (auto& t : kTries) {
+        s = shortest(t.keep, t.whole);
+        keep = t.keep;
+        fit.how = t.how;
+        if (s <= listSlots) break;
     }
+    if (s > listSlots) fit.how = "scrolls";
+    if (s > most) s = most;
     Flow f = FlowItems(v, s, keep);
     fit.cols = f.cols;
     fit.slots = f.slots;
@@ -446,4 +461,6 @@ inline std::vector<std::string> Check(std::vector<Shown> s, const Area& a, const
     if (bar && !Inside(*bar, a.vis)) out.push_back(std::format("scroll indicator off the screen ({})", Str(*bar)));
     return out;
 }
+// A font the movie has lays "MMMMMMMM" out much wider than "iiiiiiii"; a missing one draws the same box for both.
+inline bool GlyphsDrawn(double wideW, double narrowW) { return narrowW > 0 && wideW > 1.6 * narrowW; }
 }  // namespace modpagelogic

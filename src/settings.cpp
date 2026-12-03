@@ -221,7 +221,8 @@ std::vector<Setting> Build() {
                               {L"HideSouls", "Hide gilt and XP pop-ups"}, {L"HideReticle", "Hide target reticle"},
                               {L"HideSplitterPrompt", "Hide Soul Splitter prompt"}}) {
         // Per-part rows: shown only with the HUD layout preset at Custom (HudPartRowsVisible), like the X / Y / size rows.
-        Setting x{"Interface/HUD", L"HUD", key, label, nullptr, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload};
+        Setting x{"Interface/HUD", L"HUD", key, label, "That part of the HUD is not shown; the rest of the HUD stays.",
+                  K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload};
         x.visible = HudPartRowsVisible;
         add(x);
     }
