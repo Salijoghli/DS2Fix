@@ -23,6 +23,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   one it shows for possessed weapons): the item is destroyed, and what happens to its special ability (10% chance to
   carry over, or why it can't).
 ### Fixes
+- **Camera behind the pause menu**: pausing while aiming (or in a jump, or with a camera offset) no longer moves the
+  view behind the menu and again on resume; DS2Fix's camera changes stand still while the game is paused and go on
+  where they were.
 - **Stuck enemies in arena fights**: the fix now also works after a fight's last wave has come out. Until now it
   lost track of the fight's area as soon as the game had spawned every enemy, so a stuck last enemy (the usual case)
   kept the gates and the room's exits shut.

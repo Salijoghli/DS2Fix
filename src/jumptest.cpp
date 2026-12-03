@@ -40,10 +40,10 @@ constexpr float kMaxDz = 2.0f, kMaxDpitch = 0.5f;  // rendered camera change all
 constexpr float kMinRise = 20.0f;                  // Death must rise this much for the round to count
 constexpr float kBackDz = 0.5f, kBackDpitch = 0.05f;  // at the end: correction gone (camera back on the game's)
 
-enum class Kind { Jump, JumpAttack, AirCombo, Slam, ComboJump, WeaponComboJump, Roll };
+enum class Kind { Jump, JumpAttack, AirCombo, Slam, ComboJump, WeaponComboJump, Roll, AimPause };
 constexpr Kind kKinds[] = {Kind::Jump,      Kind::JumpAttack,      Kind::AirCombo, Kind::Slam,
-                           Kind::ComboJump, Kind::WeaponComboJump, Kind::Roll};
-constexpr int kKindCount = 7;
+                           Kind::ComboJump, Kind::WeaponComboJump, Kind::Roll,     Kind::AimPause};
+constexpr int kKindCount = 8;
 const char* KindName(Kind k) {
     switch (k) {
         case Kind::Jump: return "Space jump";
@@ -53,6 +53,7 @@ const char* KindName(Kind k) {
         case Kind::ComboJump: return "primary, primary, jump";
         case Kind::WeaponComboJump: return "secondary, secondary, jump";
         case Kind::Roll: return "two rolls";
+        case Kind::AimPause: return "aim, pause, resume";
     }
     return "?";
 }
@@ -76,7 +77,17 @@ constexpr Press kWeaponComboJumpPresses[] = {{0.0, Key::Weapon}, {0.45, Key::Wea
 constexpr Press kRollPresses[] = {{0.0, Key::Evade}, {0.9, Key::Evade}};
 
 int g_repeats = 1;
-int g_jumpKey = 0, g_attackKey = 0, g_weaponKey = 0, g_evadeKey = 0;
+int g_jumpKey = 0, g_attackKey = 0, g_weaponKey = 0, g_evadeKey = 0, g_aimKey = 0;
+constexpr int kCmdAimMode = 0x17;  // GAMEPLAY_AIMMODE (held: aim the gear on foot)
+
+// Aim + pause round: the rendered camera (position, yaw, pitch) aiming before the pause, twice while paused, after
+// the resume; whether the game was paused in between.
+struct AimPauseRun {
+    bool aimHeld = false, escPaused = false, escResumed = false, wasPaused = false;
+    int samples = 0;
+    float pos[4][3] = {}, yaw[4] = {}, pitch[4] = {};
+    bool have[4] = {};
+} g_ap;
 bool g_holdWas = true;
 
 bool IsMouseVk(int vk) { return vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2; }
@@ -128,8 +139,15 @@ void Release() {
     g_down = false;
 }
 
+// Lets go of the aim key the aim + pause round holds (round dropped or the probe ending).
+void ReleaseAim() {
+    if (g_ap.aimHeld && g_aimKey) SendVk(g_aimKey, true);
+    g_ap.aimHeld = false;
+}
+
 void Finish(const char* verdict, const std::string& why) {
     Release();
+    ReleaseAim();
     cam::AerialRecord(false);
     cam::SetJumpHold(g_holdWas);
     logger::Info("JumpTest: RESULT {} {}", verdict, why);
@@ -183,6 +201,42 @@ void Judge(int round, const cam::AerialStats& s, bool timedOut) {
     if (s.frames == 0) {
         ++g_skip;
         return problem("no platform camera updates (not on foot?)");
+    }
+    if (kind == Kind::AimPause) {  // the rendered view must not move while the game is paused
+        if (!g_aimKey) {
+            ++g_skip;
+            return problem("no key bound to aim (GAMEPLAY_AIMMODE)");
+        }
+        if (g_ap.samples < 4 || !g_ap.have[0] || !g_ap.have[1] || !g_ap.have[2]) {
+            ++g_skip;
+            return problem("not all samples taken (no rendered gameplay camera?)");
+        }
+        if (!g_ap.wasPaused) {
+            ++g_skip;
+            return problem("Esc didn't pause the game");
+        }
+        auto diff = [&](int a, int b, float& dPos, float& dAng) {
+            dPos = std::hypot(g_ap.pos[a][0] - g_ap.pos[b][0], g_ap.pos[a][1] - g_ap.pos[b][1],
+                              g_ap.pos[a][2] - g_ap.pos[b][2]);
+            dAng = std::max(std::fabs(std::remainder(g_ap.yaw[a] - g_ap.yaw[b], 360.0f)),
+                            std::fabs(g_ap.pitch[a] - g_ap.pitch[b]));
+        };
+        float p1, a1, p2, a2, p3, a3;
+        diff(1, 0, p1, a1);
+        diff(2, 0, p2, a2);
+        diff(3, 0, p3, a3);
+        logger::Info("JumpTest:   aim view against before the pause: paused {:.2f} units / {:.3f} deg, still paused "
+                     "{:.2f} / {:.3f} deg, after the resume {:.2f} / {:.3f} deg (limits 0.5 / 0.1 while paused)",
+                     p1, a1, p2, a2, p3, a3);
+        if (std::max(p1, p2) > 0.5f || std::max(a1, a2) > 0.1f) {
+            std::snprintf(buf, sizeof buf, "the view moved behind the pause menu (%.1f units / %.2f deg)",
+                          std::max(p1, p2), std::max(a1, a2));
+            problem(buf);
+            ++g_fail;
+        } else {
+            ++g_pass;
+        }
+        return;
     }
     if (kind == Kind::Roll) {  // a roll never holds the camera
         if (!g_evadeKey) {
@@ -282,6 +336,62 @@ bool RunRound(double now, bool& timedOut) {
     if (g_down && now - g_downAt >= kPress) Release();
     if (g_down) return false;
     Kind kind = KindOf(g_round);
+    if (kind == Kind::AimPause) {
+        // 0 s hold aim; 1.0 s sample; 1.1 s Esc (pause menu); 2.0 s and 2.6 s samples (paused); 2.8 s Esc (resume);
+        // 3.6 s sample; let go of aim.
+        auto sample = [&](int i, const char* shot) {
+            g_ap.have[i] = cam::RenderedCamera(g_ap.pos[i], g_ap.yaw[i], g_ap.pitch[i]);
+            logger::Info("JumpTest: SHOT {} (rendered camera {:.1f}, {:.1f}, {:.1f}, yaw {:.2f}, pitch {:.2f}; {})",
+                         shot, g_ap.pos[i][0], g_ap.pos[i][1], g_ap.pos[i][2], g_ap.yaw[i], g_ap.pitch[i],
+                         fixes::gamestate::InGameplay() ? "gameplay" : fixes::gamestate::Reason());
+        };
+        if (!g_ap.aimHeld) {
+            g_ap = {};
+            g_ap.aimHeld = true;
+            if (g_aimKey) SendVk(g_aimKey, false);
+            return false;
+        }
+        if (g_ap.samples == 0 && t >= 1.0) {
+            sample(0, "aimpause_before");
+            ++g_ap.samples;
+            return false;
+        }
+        if (!g_ap.escPaused && t >= 1.1) {
+            g_ap.escPaused = true;
+            Tap(VK_ESCAPE, now);
+            return false;
+        }
+        if (g_ap.samples == 1 && t >= 2.0) {
+            g_ap.wasPaused = !fixes::gamestate::InGameplay();
+            sample(1, "aimpause_paused");
+            ++g_ap.samples;
+            return false;
+        }
+        if (g_ap.samples == 2 && t >= 2.6) {
+            sample(2, "aimpause_paused2");
+            ++g_ap.samples;
+            return false;
+        }
+        if (!g_ap.escResumed && t >= 2.8) {
+            g_ap.escResumed = true;
+            Tap(VK_ESCAPE, now);
+            return false;
+        }
+        if (g_ap.samples == 3 && t >= 3.6) {
+            sample(3, "aimpause_resumed");
+            ++g_ap.samples;
+            if (g_aimKey) SendVk(g_aimKey, true);
+            g_ap.aimHeld = false;
+            return true;
+        }
+        if (t >= kTimeout) {
+            if (g_aimKey) SendVk(g_aimKey, true);
+            g_ap.aimHeld = false;
+            timedOut = true;
+            return true;
+        }
+        return false;
+    }
     if (kind != Kind::AirCombo) {  // scripted presses
         const Press* list = kJumpPresses;
         int count = 1;
@@ -338,8 +448,10 @@ void OnTick() {
     // Keys only reach gameplay: while a game menu, the pause menu, a scene or the F2 menu is up nothing is pressed (the
     // round in progress is dropped and run again once back in gameplay for 2 s).
     bool playing = fixes::gamestate::InGameplay() && !menu::IsOpen();
-    if ((g_step == Step::Settle || g_step == Step::Run) && !playing) {
+    bool ownPause = g_step == Step::Run && KindOf(g_round) == Kind::AimPause;  // that round opens the pause menu
+    if ((g_step == Step::Settle || g_step == Step::Run) && !playing && !ownPause) {
         Release();
+        ReleaseAim();
         if (g_step == Step::Run) cam::AerialRecord(false);
         logger::Info("JumpTest: paused in round {} (not in gameplay: {}); it runs again once back", g_round + 1,
                      menu::IsOpen() ? "DS2Fix menu" : fixes::gamestate::Reason());
@@ -360,6 +472,7 @@ void OnTick() {
             if (!g_attackKey) g_attackKey = fixes::keybinds::GameplayInput(kCmdAttack);
             if (!g_weaponKey) g_weaponKey = fixes::keybinds::GameplayInput(kCmdPower);
             if (!g_evadeKey) g_evadeKey = fixes::keybinds::GameplayInput(kCmdEvade);
+            if (!g_aimKey) g_aimKey = fixes::keybinds::GameplayInput(kCmdAimMode);
             logger::Info("JumpTest: keys (VK): jump {:#x}, primary attack {:#x}, secondary {:#x}{}, evade {:#x}; {} "
                          "rounds",
                          g_jumpKey, g_attackKey, g_weaponKey,
@@ -444,7 +557,7 @@ void Install(const std::wstring& gameDir) {
     }
     fixes::framelimiter::AddTickListener(&OnTick);
     logger::Info("JumpTest: probe on, {} rounds (Space jump, Space jump attack, weapon air combo, slam, primary / "
-                 "secondary combo ending in a jump, rolls)",
+                 "secondary combo ending in a jump, rolls, aim + pause)",
                  g_rounds);
 }
 }  // namespace jumptest
