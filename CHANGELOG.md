@@ -38,6 +38,8 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 - **Camera behind the pause menu**: pausing while aiming (or in a jump, or with a camera offset) no longer moves the
   view behind the menu and again on resume; DS2Fix's camera changes stand still while the game is paused and go on
   where they were.
+- **Aim view eases right again**: aiming eases the camera to the right again while Death and the view stand still (the
+  pause-menu fix above froze the camera then, so aiming stayed centred behind Death).
 - **Stuck enemies in arena fights**: the fix now also works after a fight's last wave has come out. Until now it
   lost track of the fight's area as soon as the game had spawned every enemy, so a stuck last enemy (the usual case)
   kept the gates and the room's exits shut.

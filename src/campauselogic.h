@@ -3,9 +3,14 @@
 // freeze, Alt+Tab with the game paused) its camera states don't run, so the game's camera matrix stays the same bit for
 // bit. DS2Fix's camera changes on the rendered matrix (aim side offset, jump hold and landing, height / side offset)
 // decide from time and from "the camera state ran recently" tests, which would read the pause as the end of aiming
-// or of a hold and move the view behind the menu, then again on resume. Instead, a frame whose game matrix equals the
-// last one gets the last rendered matrix back as it was (nothing recomputed), and the time the view stood frozen is
-// left out of the camera clock (Now), so eases, holds and landings carry on after the pause exactly where they were.
+// or of a hold and move the view behind the menu, then again on resume. Instead, a frame while the game is paused (its
+// own pause count, fixes::framelimiter::Paused) whose game matrix equals the last one gets the last rendered matrix
+// back as it was (nothing recomputed), and the time the view stood frozen is left out of the camera clock (Now), so
+// eases, holds and landings carry on after the pause exactly where they were.
+// The pause flag is required: in gameplay the game's matrix is bit-identical too whenever nothing moves (standing
+// still, aiming without turning: the aim camera starts at DS2Fix's values, so it has nothing to blend). Freezing those
+// frames (7cfa991) stopped the aim side offset from easing in (2026-12-03, user: "aim works but I no longer get that
+// offset"): every still frame returned the view from before the aim and reset the ease timer on the next live frame.
 // Pure; unit-tested in tests/test_campause.cpp.
 #include <cstring>
 
@@ -24,11 +29,12 @@ struct Freeze {
     double Now(double real) const { return real - paused; }
 
     // One rendered gameplay frame at real time `real` with the game's matrix `m`. `allowed`: freezing makes sense now
-    // (gameplay camera, no camera editor, no cinematic). True = frozen: the caller copies `out` into its matrix and
-    // skips its corrections. On the first live frame after a freeze, `resumed` is set.
-    bool Step(double real, const float* m, bool allowed, bool& resumed) {
+    // (gameplay camera, no camera editor, no cinematic). `gamePaused`: the game's own pause count is up (pause menu,
+    // menus, photo mode / camera editor freeze); a still camera in gameplay is never frozen. True = frozen: the caller
+    // copies `out` into its matrix and skips its corrections. On the first live frame after a freeze, `resumed` is set.
+    bool Step(double real, const float* m, bool allowed, bool gamePaused, bool& resumed) {
         resumed = false;
-        bool same = allowed && have && std::memcmp(m, game, sizeof game) == 0;
+        bool same = allowed && gamePaused && have && std::memcmp(m, game, sizeof game) == 0;
         if (same) {
             if (last >= 0 && real > last) paused += real - last;
             frozen = true;
