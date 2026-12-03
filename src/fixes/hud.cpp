@@ -115,6 +115,7 @@
 #include "memory.h"
 #include "patches.h"
 #include "settings.h"
+#include "timing.h"
 
 namespace fixes::hud {
 namespace {
@@ -346,6 +347,7 @@ struct LayoutElem {
     // g_boxMutex; hudcanvas clips: _root, game thread). Scale is applied about its anchor (hudpresets::ScaleAnchor).
     hudpresets::Rect content;
     bool haveContent = false;
+    hudpresets::SteadyRect steady;  // the gear icon: its content kept steady through the use flash (Measure)
     bool mirror = false;  // placed as the mirror image of the game's place (Top right; the gear icon also in the
                           // bottom corners: hudpresets::CornerMirrorX)
     bool corner = false;  // HUD corner Bottom left / right: placed from its corner place (hudpresets::CornerDef)
@@ -1309,7 +1311,8 @@ void ApplyCombo(void* hud) {
 //   (stage shown whole and centred). The game's place is the same bounds without our move: origin + (bounds - moved
 //   origin) / scale. 1 HUD unit = 1 stage unit.
 // Every part is scaled about its anchor (hudpresets::ScaleAnchor of where the game puts its content); the measured
-// content (stage units) is kept in LayoutElem::content for SetViewportDetour / ApplyLayout.
+// content (stage units) is kept in LayoutElem::content for SetViewportDetour / ApplyLayout. The gear icon's content
+// changes only once a new measurement has held for 2 s (its use flash is short; hudpresets::SteadyRect).
 struct Snapshot {
     bool valid = false;
     int w = 0, h = 0;
@@ -1454,6 +1457,16 @@ void Measure(void* hud) {
             if (!bounds) c = {0, 0, sw, sh};
             c = {std::max(c.l, 0.0), std::max(c.t, 0.0), std::min(c.r, sw), std::min(c.b, sh)};
             if (c.w() <= 0 || c.h() <= 0) c = {0, 0, sw, sh}, bounds = false;
+            // The gear icon: a measure during its ink flash (a gear use, a Soul Splitter split / rejoin, a gear
+            // change: the burst reaches the stage edges) moved the box by a unit or two for a second, and the pips,
+            // the overheat meter and the Splitter prompt with it (v0.6.0-90 report: "the icon moves 2-5 pixels after
+            // using it"). Its content is only replaced once a new one has held for 2 s (hudpresets::SteadyRect).
+            if (bounds && i == kGearPart) {
+                if (e.steady.Step(c, timing::Seconds()))
+                    logger::Info("HUD: gear icon content {:.1f},{:.1f} {:.1f}x{:.1f} (stage units)", e.steady.cur.l,
+                                 e.steady.cur.t, e.steady.cur.w(), e.steady.cur.h());
+                c = e.steady.cur;
+            }
             if (bounds) {  // the anchor SetViewportDetour scales the box about
                 std::lock_guard lock(g_boxMutex);
                 e.content = c;

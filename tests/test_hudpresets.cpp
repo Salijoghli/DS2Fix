@@ -751,3 +751,33 @@ TEST_CASE("HUD corner: the ammo pips go beside the icon's other side at the game
     double x = hp::MirrorBeside(baseX, lo, hi, cDef, cDef, 1.0);
     CHECK(std::fabs((x + lo) - (2 * cDef - (baseX + hi))) < 1e-9);
 }
+
+TEST_CASE("the gear icon's measured content stays put through its use flash (SteadyRect)") {
+    hp::SteadyRect s;
+    const hp::Rect rest{40, 20, 280, 260}, flash{0, 0, 300, 300}, other{50, 30, 290, 270};
+    CHECK(s.Step(rest, 0.0));  // the first measure is taken at once
+    CHECK(s.cur.t == 20);
+    // A measure mid-flash, then rest again: no change.
+    CHECK_FALSE(s.Step(flash, 1.0));
+    CHECK_FALSE(s.Step(rest, 2.0));
+    CHECK(s.cur.t == 20);
+    // Flashes caught by two measures in a row (shorter than the hold): no change either.
+    CHECK_FALSE(s.Step(flash, 3.0));
+    CHECK_FALSE(s.Step(flash, 4.0));
+    CHECK_FALSE(s.Step(rest, 5.0));
+    CHECK(s.cur.t == 20);
+    // Measure noise within the tolerance is the same content.
+    CHECK_FALSE(s.Step({40.3, 19.8, 280.2, 260.4}, 6.0));
+    CHECK(s.cur.t == 20);
+    // A real change (held for the hold time) is taken.
+    CHECK_FALSE(s.Step(other, 7.0));
+    CHECK_FALSE(s.Step(other, 8.0));
+    CHECK(s.Step(other, 9.0));
+    CHECK(s.cur.t == 30);
+    // A candidate that keeps changing never replaces it.
+    CHECK_FALSE(s.Step({0, 0, 300, 300}, 10.0));
+    CHECK_FALSE(s.Step({10, 5, 300, 300}, 11.0));
+    CHECK_FALSE(s.Step({0, 0, 300, 300}, 12.0));
+    CHECK_FALSE(s.Step({10, 5, 300, 300}, 13.0));
+    CHECK(s.cur.t == 30);
+}
