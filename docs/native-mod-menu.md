@@ -655,3 +655,21 @@ Dumps: `D:\dev\re\swf2\CharacterMenu_Options.swf` (AS: `D:\dev\re\as2\CharacterM
   square with a grey frame at x 285..305 of the label line, redrawn when the value changes.
 - Probe: also every visible child of the pane at its timeline depths and dynamic depths 0..rows+108 that isn't the
   tab's own clip is reported as stray.
+
+### 10.11 Grid and tooltips (2026-12-03, user review: Cheats / Controls screenshots, "remove these texts")
+
+- Columns didn't share Y lines (slider rows 48 tall, checkbox rows 28, different gaps), a section continued in the next
+  column had no heading there, slider ends stuck out of the column, short tabs used two columns of three. Now a grid:
+  one slot of 43.75 px (8 slots = the 350 px list area) for every row and heading, boxes centred in their slot; slider
+  rows scaled 313 / 361 both ways so their pointed ends fill the column exactly (checkbox rows stretched 313 / 300 as
+  before); a section that goes on in the next column gets "<section> (cont.)" in that column's first slot (clips
+  ds2fixCont<c>, copies of the tab title); a tab is laid out as short as it can be in the columns that fit (whole
+  sections per column when that fits 8 slots, else split), so short tabs spread over all columns. Scrolling moves
+  whole slots.
+- The help box is gone (no field made). A tooltip clip on m_PageMC (depth 5000: backing + createTextField in
+  $MenuFontLarge, glyph-checked) shows `settings::Tip` (the setting's `tip`, else its help's first sentence, at most
+  100 characters, plus "Applies after a restart." for * settings) while the mouse (`_root._xmouse` / `_ymouse` against
+  the layout's row boxes) rests 0.5 s on a row; placed right of the row, else left, else below / above, inside the
+  screen (modpagelogic::TipPlace, unit tested). Any key or pad button hides it until the mouse moves.
+- Probe: grid check (box centres a whole number of slots apart), continued headings read back too, tooltips of three
+  rows per tab (on screen, not over the row, glyph check); the tab line says "tooltips yes / no".

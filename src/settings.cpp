@@ -538,6 +538,35 @@ std::vector<Setting> Build() {
     for (auto& x : s)
         for (auto& k : kShort)
             if (std::wcscmp(x.section, k.section) == 0 && std::wcscmp(x.key, k.key) == 0) x.shortLabel = k.label;
+    // Mod Settings tooltips (settings::Tip) where the help's first sentence is too long (at most kTipChars).
+    static const struct {
+        const wchar_t* section;
+        const wchar_t* key;
+        const char* tip;
+    } kTips[] = {
+        {L"Collectibles", L"Show", "Collectibles (pages, relics, stones, gnomes, chests, coins) on the world map."},
+        {L"Collectibles", L"Collected", "Ones you already found: Hide, Dim (faded) or Show."},
+        {L"Camera", L"Editor", "Tune the camera while you watch the game (FOV, distance, height, side, shake)."},
+        {L"Camera", L"NoCutsceneBars", "No black bars at the top and bottom in cutscenes and finishers."},
+        {L"Graphics", L"Preset", "Sets the detail and effect settings at once."},
+        {L"Appearance", L"Catalog", "Opens the inventory with every look of your armor and weapons to pick from."},
+        {L"Appearance", L"AnyLook", "Off: only looks of items you have. On: every armor set and weapon."},
+        {L"HUDLayout", L"Preset", "Sets the place and size of every HUD part at once, for your screen."},
+        {L"Lighting", L"StableLights", "Lights no longer switch on and off as you turn the camera."},
+        {L"Graphics", L"GameSSAO", "The game's own soft shading in corners and under objects."},
+        {L"PostFX", L"AmbientOcclusion", "DS2Fix's own ambient occlusion: darkens creases, corners and contact areas."},
+        {L"IntroVideos", L"SkipRecap", "Skips the narrated \"story so far\" shown when a save loads."},
+        {L"IntroVideos", L"SkipTitle", "Starts straight in your last save, as Continue would."},
+        {L"Randomizer", L"Enabled", "Regular enemies spawn as another type of the same size from the area."},
+        {L"SaveBackup", L"Enabled", "Keeps a copy of a save slot before the game overwrites it (DS2Fix backups folder)."},
+        {L"Shop", L"SkipFixedPopup", "The \"Random Item\" popup only for purchases whose result is random."},
+        {L"LevelScaling", L"LevelsBelow", "With Below: how many levels under yours enemies are raised to."},
+        {L"Cheats", L"NoOverheat", "The guns you pick up never overheat."},
+        {L"Cheats", L"CollectBookOfTheDead", "Finishes every Book of the Dead chapter still missing. Changes your save."},
+    };
+    for (auto& x : s)
+        for (auto& k : kTips)
+            if (std::wcscmp(x.section, k.section) == 0 && std::wcscmp(x.key, k.key) == 0) x.tip = k.tip;
     return s;
 }
 }  // namespace
@@ -711,6 +740,23 @@ std::string PageLabel(const Setting& s) {
     if (SectionOf(s.group) == "HUD layout" && std::wstring_view(s.key).ends_with(L"Scale")) label += " size";
     if (s.restart) label += " *";
     return label;
+}
+
+std::string Tip(const Setting& s) {
+    std::string t = s.tip ? s.tip : s.help ? s.help : "";
+    if (!s.tip) {  // the help's first sentence
+        for (size_t i = 0; i + 1 < t.size(); ++i)
+            if ((t[i] == '.' || t[i] == '!' || t[i] == '?') && t[i + 1] == ' ') {
+                t.resize(i + 1);
+                break;
+            }
+    }
+    if (t.size() > kTipChars) {  // a safety net: the unit test wants every tip to fit
+        size_t cut = t.rfind(' ', kTipChars - 3);
+        t = t.substr(0, cut == std::string::npos ? kTipChars - 3 : cut) + "...";
+    }
+    if (s.restart) t += t.empty() ? "Applies after a restart." : "\nApplies after a restart.";
+    return t;
 }
 
 std::string PageText(const Setting& s, const Value& v, bool capturing) {

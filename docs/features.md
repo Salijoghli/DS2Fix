@@ -10,8 +10,10 @@ Choose **Mod Settings** in the pause menu (Esc) or in the title menu: the game's
 DS2Fix's settings instead of the game's, in the same tabs as the F2 menu (Graphics, Controls, Interface, General,
 Cheats; click a tab icon, or L2 / R2 on a controller). Checkboxes, sliders (Left / Right, or drag them) and buttons work
 like the game's own options; a key setting asks for the next key you press (Esc cancels). The settings are laid out in
-up to three columns that fit your screen, every row of a column the same width, each section under its heading, and
-the box at the top right explains the selected setting (a * after a name: it applies after restarting the game). The
+a grid of up to three columns that fit your screen, every row of a column the same width and on the same lines in
+every column, each section under its heading (repeated at the top of the next column when a section goes on there).
+Rest the mouse on a row for half a second to see a short explanation next to it (a * after a name: it applies after
+restarting the game). The
 waypoint colour row shows the colour itself. Armor and weapon looks are picked in the inventory's catalog
 (**Interface > Appearance...**), the F2 menu key in the F2 menu or `DS2Fix.ini`. Long tabs scroll as you move
 down or turn the mouse wheel; a thin bar on the right shows where you are. Back (Esc, B) returns to the menu you came from (the pause menu or the title menu). Settings marked * apply

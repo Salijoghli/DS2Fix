@@ -49,6 +49,8 @@ struct Setting {
     // Optional, Choice only: the colour (0xRRGGBB) a choice stands for; the Mod Settings page shows it as a swatch in
     // the row (the waypoint colour).
     unsigned (*swatch)(const std::wstring& choice) = nullptr;
+    // Mod Settings tooltip text when the help's first sentence is too long (settings::Tip; set from a table).
+    const char* tip = nullptr;
 };
 // Whether choice `k` of a Choice setting is offered (Setting::choiceAvailable; the current value always is).
 bool ChoiceOffered(const Setting& s, size_t k, const std::wstring& current);
@@ -108,6 +110,10 @@ std::string PageLabel(const Setting& s);
 std::string PageText(const Setting& s, const Value& v, bool capturing = false);
 // Longest text the row can show (every choice / slider step, the default, a long key name).
 size_t PageTextMax(const Setting& s);
+// The Mod Settings page's tooltip for a setting (shown while the mouse rests on its row): `tip`, else the help's first
+// sentence, at most kTipChars; settings that apply after a restart add a line saying so.
+constexpr size_t kTipChars = 100;
+std::string Tip(const Setting& s);
 // Characters that fit a row at the game's font: checkbox / button rows (248 px label field) and slider rows (275 px).
 constexpr size_t kPageCheckChars = 23, kPageSliderChars = 25;  // "Unlimited horse stamina" fit (session 4)
 

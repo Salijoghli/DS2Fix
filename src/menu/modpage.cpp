@@ -41,33 +41,31 @@
 // the game's own value fields would (the slider's value text field is invisible by design). Key rows ask for the next key (input blocked meanwhile, as the F2 menu's key capture); Action rows (cheat
 // buttons) run their action. Settings that are disabled (Setting::enabled) are greyed out and skipped by the focus.
 //
-// Columns (layout maths in src/modpagelogic.h, unit tested): the list area runs from under the tab icons to just above
+// Grid (layout maths in src/modpagelogic.h, unit tested): the list area runs from under the tab icons to just above
 // the button bar, and a tab's rows flow into columns side by side, as many as the visible part of the stage
 // (Stage.visibleRect in movie units, clipped to the stage) has room for, up to 3 (3 at 16:9 and any wider screen),
 // closer together or moved in where the movie is cropped. Positions are the SWF's (the Game pane at 320, 419, its rows
 // at x -203, its Header at -212.5), never read back from the copies while they are built (fresh copies read _x / _y
-// as 0 there: v0.6.0 put the rows 203 px right of their headings and the help box off the screen). Every row of a
-// column has the same left and right edge (checkbox rows are stretched to the slider rows' width), a heading's text
-// starts at that left edge, right above the first row of its section, and the gaps between rows are the same for
-// every kind of row.
-// A tab uses as few columns as it needs: whole sections move to the next column when they don't fit the rest of one,
-// with normal spacing, else compact spacing, else sections split between rows; a heading never ends a column without
-// its first row. Settings that apply after a restart keep their "*"; the help box says what it means.
-// A tab that still doesn't fit scrolls (all columns together, at the height that fits the tab into the columns): only
-// the rows inside the area are shown (a heading only together with its first row), plus per column the next focusable
-// row above and below at alpha 0, so the movie's directional focus search (Selection.findFocus, which skips invisible
-// clips: the left stick) can step onto them; when one gets the focus (every focus change ends in the movie's
-// updateNavItem -> "A parent updateNavigationButton"), the rows move so it is inside.
+// as 0 there: v0.6.0 put the rows 203 px right of their headings and its help box off the screen). Every column has
+// the same left and right edge (checkbox rows stretched, slider rows shrunk so their pointed ends fit), every row and
+// heading takes one slot (kSlot) on the same Y lines in every column, and a section that goes on in the next column
+// gets its heading there again ("Give (cont.)"). A tab spreads over the columns as short as it can: whole sections per
+// column where that fits the list area, else sections split between rows; a heading never ends a column without its
+// first row. Settings that apply after a restart keep their "*" (their tooltip says what it means).
+// A tab that still doesn't fit scrolls (all columns together, whole slots): only the rows inside the area are shown (a
+// heading only together with its first row), plus per column the next focusable row above and below at alpha 0, so
+// the movie's directional focus search (Selection.findFocus, which skips invisible clips: the left stick) can step
+// onto them; when one gets the focus (every focus change ends in the movie's updateNavItem -> "A parent
+// updateNavigationButton"), the rows move so it is inside.
 // Keys: the arrow keys and the D-pad move the focus themselves (the movie's geometric search could jump between
 // columns): Up / Down the row above / below in the column, past the end of a column on to the next / previous column
 // (also the mouse wheel and W / S: fixes/menuscroll sends them as arrow presses); Left / Right to the nearest row of
 // the column beside it, except on a slider, which keeps Left / Right for its value. A move is taken from the key /
 // pad filter (the movie never sees that press or its release) and made on the next tick (`focused` = 1, the movie's own
 // focus path: sound, nav prompts).
-// Help: right of the tab icons, a text box shows the focused setting's name and help text (a field made with
-// createTextField with its own TextFormat in the movie's font $MenuFontLarge; word-wrapped, the font made smaller
-// until the text fits the box), where the visible stage has room for it. A Choice row with a colour per choice (the
-// waypoint colour) shows the chosen colour as a swatch in the row.
+// Tooltip: while the mouse rests on a row for half a second, a small box next to it shows the setting's short help
+// (settings::Tip); none for keyboard / pad use. No permanent help text on the page (the F2 menu and DS2Fix.ini have
+// the full help). A Choice row with a colour per choice (the waypoint colour) shows the chosen colour as a swatch.
 // Back leaves the page like the game's Options: back to the pause menu, or to the title menu.
 
 #include "menu/modpage.h"
@@ -105,12 +103,6 @@ constexpr const char* kPage = "_root.m_PageMC";
 constexpr const char* kPrefix = "ds2fix_";  // optionName of our rows: ds2fix_<index in settings::All()>
 constexpr const char* kTitle = "Mod Settings";
 namespace ml = modpagelogic;
-// The help box's font sizes, tried in turn until the text fits.
-constexpr double kHelpSizes[] = {16, 14, 12, 11};
-// The help box's font (the one every text field of the Options movie uses, from gfxfontlib) and colour (the movie's
-// m_DifficultyText grey).
-constexpr const char* kHelpFont = "$MenuFontLarge";
-constexpr double kHelpColor = 0xCCCCCC;
 // Tab icons: the game's four at x 161, 216, 271, 326 (y 189); the right arrow button 64 px after the last.
 constexpr double kSelX = 161, kSelStep = 55, kSelY = 189, kRightButtonGap = 64;
 // The Game pane's own rows (sprite 69), hidden in our copies.
@@ -136,7 +128,8 @@ struct Tab {
     ml::Fit fit;
     double scroll = 0;
     std::string oldTitle;     // the pane's own Header, kept out of sight (see HideOldTitle)
-    std::string help;         // the help box (createTextField), "" if none
+    std::vector<std::string> conts;   // clips for a continued section's heading, one per column (ds2fixCont<c>)
+    std::vector<std::string> contShown;  // the label each shows now ("" hidden)
     double scrollDrawn = -1;  // the scroll position the scroll indicator was last drawn for
 };
 
@@ -157,7 +150,7 @@ ULONGLONG g_revealedAt = 0;
 double g_loadCheckAt = 0;  // when to check that the rows ran their CLIK init (onLoad)
 double g_afterClose = 0;   // when to log the state after the page closed
 double g_hideTitlesUntil = 0;  // keep the panes' own titles hidden every frame until then
-// Page geometry from the visible stage (Measure): columns, list area, help box (stage units).
+// Page geometry from the visible stage (Measure): columns and list area (stage units).
 ml::Area g_area;
 // Focus and keys (see the top of the file). g_focusRow: the focused row of the current tab (game thread). The key / pad
 // filters read g_navOn and g_navTarget (a target per direction: up, down, left, right; -1 = the movie's own handling)
@@ -310,7 +303,7 @@ void SyncFocusable(Tab& t) {
 
 void Arrange(Tab& t) {
     SyncFocusable(t);
-    t.fit = ml::Arrange(t.rows, g_area.cols, g_area.Room());
+    t.fit = ml::Arrange(t.rows, g_area.cols, g_area.Slots());
 }
 
 // A scroll indicator right of the last column for a tab whose rows don't all fit (the Options movie has none): a dim
@@ -387,6 +380,24 @@ void Layout(Tab& t) {
             r.shownY = y;
         }
     }
+    // A section going on in the next column: its heading again at the top of that column ("Give (cont.)").
+    for (size_t c = 0; c < t.conts.size(); ++c) {
+        const ml::Cont* cont = nullptr;
+        for (auto& x : t.fit.conts)
+            if (x.col == static_cast<int>(c)) cont = &x;
+        std::string label;
+        if (cont && cont->heading >= 0 && ml::ContShown(t.rows, *cont, t.scroll, room))
+            label = t.rows[cont->heading].heading + " (cont.)";
+        if (label == t.contShown[c]) continue;
+        t.contShown[c] = label;
+        if (!label.empty()) {
+            SetLabel(t.conts[c], label);
+            SetNum(t.conts[c] + "._x", ml::ContClipX(g_area, static_cast<int>(c)) - ml::kPaneX);
+            SetNum(t.conts[c] + "._y", ml::ContClipY(g_area, t.scroll) - ml::kPaneY);
+            SetNum(t.conts[c] + "._alpha", 100);
+        }
+        SetBool(t.conts[c] + "._visible", !label.empty());
+    }
     DrawScrollBar(t);
 }
 
@@ -444,62 +455,146 @@ void UpdateNav() {
     g_navOn = on;
 }
 
-// The help box: the focused setting's name and help text (and why it is greyed out, or that it applies after a
-// restart). The font is made smaller (kHelpSizes) until the text fits the box. False if it doesn't fit even then.
-std::string HelpText(const Row* r) {
-    std::string text;
-    if (r && r->setting >= 0) {
-        auto& s = SettingOf(*r);
-        text = s.label;
-        if (s.help && *s.help) text += std::string("\n") + s.help;
-        if (r->disabled && s.disabledHint) text += std::string("\n") + s.disabledHint + ".";
-        if (s.restart) text += "\n(* after a restart)";
-    }
-    return text;
+// ---- tooltip: the setting's short help (settings::Tip) while the mouse rests on its row (kTipDelay s); nothing for
+// keyboard / pad use (a key or button press hides it until the mouse moves again). One clip on m_PageMC above the
+// panes: a dark translucent backing and a text field with its own TextFormat in the Options movie's font
+// ($MenuFontLarge, embedded: the only font its fields use; a new field's default format names a font the movie
+// doesn't have and Scaleform then draws a box per letter). Glyph check at the build: "MMMMMMMM" must lay out much
+// wider than "iiiiiiii", else no tooltips (logged). Placed next to the row (modpagelogic::TipPlace).
+constexpr const char* kTip = "_root.m_PageMC.ds2fixTip";
+constexpr const char* kTipText = "_root.m_PageMC.ds2fixTip.txt";
+constexpr const char* kTipFmt = "_root.m_PageMC.ds2fixTipFmt";
+constexpr const char* kTipFont = "$MenuFontLarge";
+constexpr double kTipColor = 0xDDDDDD, kTipSize = 15, kTipPad = 6, kTipDelay = 0.5;
+bool g_tipOk = false;          // the tooltip clip was made and draws letters
+int g_tipRow = -1, g_tipTab = -1;  // the row the tooltip shows (-1: hidden)
+int g_hoverRow = -1;           // the row under the mouse, and since when
+double g_hoverSince = 0;
+double g_mouseX = -1e9, g_mouseY = -1e9;
+std::atomic<bool> g_tipBlocked{false};  // a key / button was pressed: no tooltip until the mouse moves
+ml::Rect g_tipRect;            // where the tooltip is (stage), for the probe
+
+double TextWidth(const char* text) {
+    SetStr(std::string(kTipText) + ".text", text);
+    double w = 0;
+    Num(std::string(kTipText) + ".textWidth", w);
+    return w;
 }
 
-bool ShowHelp(Tab& t, const Row* r, double* sizeOut = nullptr, double* heightOut = nullptr) {
-    if (t.help.empty()) return true;
-    std::string fmtPath = t.pane + ".ds2fixFmt";
-    auto apply = [&](double size, const char* how) {
-        SetNum(fmtPath + ".size", size);
-        gfx::Value fmt;
-        bool ok = gfx::GetValue(g_root, fmtPath.c_str(), fmt) && IsObject(fmt);
-        if (ok) gfx::Invoke(g_root, (t.help + how).c_str(), &fmt, 1);
-        gfx::ReleaseValue(fmt);
-        return ok;
-    };
-    bool haveFmt = apply(kHelpSizes[0], ".setNewTextFormat");
-    SetStr(t.help + ".text", HelpText(r));
-    double room = g_area.helpBox.h() - 4, h = 0, size = kHelpSizes[0];
-    bool fits = !haveFmt || !Num(t.help + ".textHeight", h) || h <= room;
-    for (size_t k = 1; k < std::size(kHelpSizes) && haveFmt && !fits; ++k) {
-        size = kHelpSizes[k];
-        apply(size, ".setTextFormat");
-        fits = !Num(t.help + ".textHeight", h) || h <= room;
+void MakeTip() {
+    g_tipOk = false;
+    g_tipRow = g_tipTab = g_hoverRow = -1;
+    gfx::Call(g_root, std::string(kPage) + ".createEmptyMovieClip",
+              {gfx::Value::String("ds2fixTip"), gfx::Value::Number(5000)});
+    if (!Exists(kTip)) {
+        logger::Info("Mod Settings: no tooltips (clip not made)");
+        return;
     }
-    if (sizeOut) *sizeOut = size;
-    if (heightOut) *heightOut = h;
-    return fits;
-}
-
-// The help field's glyph check (see BuildTab): the widths of "MMMMMMMM" and "iiiiiiii" in the help format.
-void HelpGlyphs(const std::string& pane, const std::string& help, double& wm, double& wi) {
-    std::string fmtPath = pane + ".ds2fixFmt";
-    SetNum(fmtPath + ".size", kHelpSizes[0]);
+    gfx::Call(g_root, std::string(kTip) + ".createTextField",
+              {gfx::Value::String("txt"), gfx::Value::Number(2), gfx::Value::Number(kTipPad),
+               gfx::Value::Number(kTipPad), gfx::Value::Number(ml::kTipTextW), gfx::Value::Number(100)});
     gfx::Value fmt;
-    if (gfx::GetValue(g_root, fmtPath.c_str(), fmt) && IsObject(fmt))
-        gfx::Invoke(g_root, (help + ".setNewTextFormat").c_str(), &fmt, 1);
+    bool made = gfx::InvokeResult(g_root, (std::string(kTipText) + ".getTextFormat").c_str(), nullptr, 0, fmt) &&
+                IsObject(fmt) && gfx::SetValue(g_root, kTipFmt, fmt);
     gfx::ReleaseValue(fmt);
-    wm = wi = 0;
-    SetStr(help + ".text", "MMMMMMMM");
-    Num(help + ".textWidth", wm);
-    SetStr(help + ".text", "iiiiiiii");
-    Num(help + ".textWidth", wi);
-    SetStr(help + ".text", "");
+    if (!made) {
+        logger::Info("Mod Settings: no tooltips (text field or text format missing)");
+        SetBool(std::string(kTip) + "._visible", false);
+        return;
+    }
+    std::string f = kTipFmt, t = kTipText;
+    SetStr(f + ".font", kTipFont);
+    SetNum(f + ".size", kTipSize);
+    SetNum(f + ".color", kTipColor);
+    SetStr(f + ".align", "left");
+    SetNum(f + ".leading", 1);
+    SetBool(f + ".bold", false);
+    SetBool(f + ".italic", false);
+    SetBool(f + ".underline", false);
+    SetBool(t + ".embedFonts", true);
+    SetBool(t + ".html", false);
+    SetBool(t + ".multiline", true);
+    SetBool(t + ".wordWrap", true);
+    SetBool(t + ".selectable", false);
+    if (gfx::GetValue(g_root, kTipFmt, fmt) && IsObject(fmt)) gfx::Invoke(g_root, (t + ".setNewTextFormat").c_str(), &fmt, 1);
+    gfx::ReleaseValue(fmt);
+    double wm = TextWidth("MMMMMMMM"), wi = TextWidth("iiiiiiii");
+    SetStr(t + ".text", "");
+    SetBool(std::string(kTip) + "._visible", false);
+    g_tipOk = ml::GlyphsDrawn(wm, wi);
+    logger::Info("Mod Settings: tooltips {} (font {}: MMMMMMMM {:.1f}, iiiiiiii {:.1f})",
+                 g_tipOk ? "on" : "OFF, the font draws no letters", kTipFont, wm, wi);
 }
 
-// After a focus change: scroll the current tab to the focused row, show its help, work out where the keys go.
+void HideTip() {
+    if (g_tipRow < 0) return;
+    g_tipRow = g_tipTab = -1;
+    if (g_root) SetBool(std::string(kTip) + "._visible", false);
+}
+
+// The row's box on the stage, as the layout has it.
+ml::Rect RowBox(const Tab& t, const Row& r) {
+    return ml::Offset(ml::BoxOf(r.kind, ml::HeadingTextW(r.heading.size())), ml::ClipX(g_area, r),
+                      ml::ClipY(g_area, r, t.scroll));
+}
+
+// Shows row i's tooltip (also the probe's way of "hovering" a row). False if there is none to show.
+bool ShowTip(int tab, int i) {
+    if (!g_tipOk || tab < 0 || i < 0) return false;
+    Tab& t = g_tabs[tab];
+    Row& r = t.rows[i];
+    if (r.setting < 0 || r.shown != ml::kShown) return false;
+    std::string text = settings::Tip(SettingOf(r));
+    if (r.disabled && SettingOf(r).disabledHint) text += std::string("\n") + SettingOf(r).disabledHint + ".";
+    if (text.empty()) return false;
+    std::string f = kTipText;
+    SetStr(f + ".text", text);
+    double tw = 0, th = 0;
+    Num(f + ".textWidth", tw);
+    Num(f + ".textHeight", th);
+    double w = std::min(ml::kTipTextW, tw + 6) + 2 * kTipPad, h = th + 6 + 2 * kTipPad;
+    SetNum(f + "._height", th + 8);
+    g_tipRect = ml::TipPlace(g_area.vis, RowBox(t, r), w, h);
+    std::string tip = kTip;
+    gfx::Call(g_root, tip + ".clear");
+    Rect(tip, 0, 0, w, h, 0x000000, 78);
+    SetNum(tip + "._x", g_tipRect.l);
+    SetNum(tip + "._y", g_tipRect.t);
+    SetBool(tip + "._visible", true);
+    g_tipRow = i;
+    g_tipTab = tab;
+    return true;
+}
+
+// Every tick while the page is up: the row under the mouse, and the tooltip after it rested there.
+void TipTick() {
+    if (!g_tipOk || !g_root) return;
+    double mx = 0, my = 0;
+    if (!Num("_root._xmouse", mx) || !Num("_root._ymouse", my)) return;
+    bool moved = std::fabs(mx - g_mouseX) > 1 || std::fabs(my - g_mouseY) > 1;
+    g_mouseX = mx, g_mouseY = my;
+    if (moved) g_tipBlocked = false;
+    int k = CurrentTab();
+    int over = -1;
+    if (k >= 0 && !g_tipBlocked && g_captureTab < 0) {
+        Tab& t = g_tabs[k];
+        for (int i = 0; i < static_cast<int>(t.rows.size()) && over < 0; ++i) {
+            const Row& r = t.rows[i];
+            if (r.setting < 0 || r.shown != ml::kShown) continue;
+            ml::Rect b = RowBox(t, r);
+            if (mx >= b.l && mx <= b.r && my >= b.t && my <= b.b) over = i;
+        }
+    }
+    double now = timing::Seconds();
+    if (over != g_hoverRow) {
+        g_hoverRow = over;
+        g_hoverSince = now;
+    }
+    if (over < 0 || (g_tipRow >= 0 && (g_tipRow != over || g_tipTab != k))) HideTip();
+    if (over >= 0 && g_tipRow < 0 && now - g_hoverSince >= kTipDelay) ShowTip(k, over);
+}
+
+// After a focus change: scroll the current tab to the focused row, work out where the keys go.
 void OnFocus() {
     int k = CurrentTab();
     g_focusRow = -1;
@@ -522,7 +617,6 @@ void OnFocus() {
         }
     }
     Layout(t);
-    ShowHelp(t, g_focusRow >= 0 ? &t.rows[g_focusRow] : nullptr);
     UpdateNav();
 }
 
@@ -551,6 +645,7 @@ void OnKey(RAWKEYBOARD& k) {
               : k.VKey == VK_LEFT ? kLeft
               : k.VKey == VK_RIGHT ? kRight
                                    : -1;
+    if (!(k.Flags & RI_KEY_BREAK) && g_shown) g_tipBlocked = true;  // keyboard use: no tooltip until the mouse moves
     if (dir < 0) return;
     unsigned bit = 1u << dir;
     if (k.Flags & RI_KEY_BREAK) {
@@ -578,6 +673,7 @@ void OnPad(DWORD user, WORD& buttons) {
     static double repeatAt[4] = {};
     if (user != 0) return;
     WORD held = buttons;
+    if (held && g_shown) g_tipBlocked = true;  // pad use: no tooltip until the mouse moves
     double now = timing::Seconds();
     for (int d = 0; d < 4; ++d) {
         WORD b = kBits[d];
@@ -686,51 +782,9 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
         }
     }
     // The pane's m_DifficultyText (the Game pane's difficulty text) is renamed and hidden: the rest of OnPageStart
-    // moves and fills m_OptionPane1.m_DifficultyText by name. (It held the "* after a restart" legend; the help box
+    // moves and fills m_OptionPane1.m_DifficultyText by name. (It held the "* after a restart" legend; the tooltip
     // says that for each setting now.)
     if (Rename(t.pane + ".m_DifficultyText", "ds2fixLegend")) SetBool(t.pane + ".ds2fixLegend._visible", false);
-    // The help box: a new text field with its own TextFormat in the Options movie's font ($MenuFontLarge, embedded: the
-    // only font its fields use). A createTextField field's default format names a font the movie doesn't have, and
-    // Scaleform then draws a box per letter (v0.6.0: the help box was boxes on every tab without the legend's text).
-    // Glyph check: "MMMMMMMM" must lay out much wider than "iiiiiiii"; if not, the tab has no help box (logged).
-    if (g_area.help) {
-        std::string help = t.pane + ".ds2fixHelp";
-        std::string fmtPath = t.pane + ".ds2fixFmt";
-        const ml::Rect& hb = g_area.helpBox;
-        gfx::Call(g_root, t.pane + ".createTextField",
-                  {gfx::Value::String("ds2fixHelp"), gfx::Value::Number(97), gfx::Value::Number(hb.l - ml::kPaneX),
-                   gfx::Value::Number(hb.t - ml::kPaneY), gfx::Value::Number(hb.w()), gfx::Value::Number(hb.h())});
-        gfx::Value fmt;
-        bool made = Exists(help) && gfx::InvokeResult(g_root, (help + ".getTextFormat").c_str(), nullptr, 0, fmt) &&
-                    IsObject(fmt) && gfx::SetValue(g_root, fmtPath.c_str(), fmt);
-        gfx::ReleaseValue(fmt);
-        if (made) {
-            SetBool(help + ".embedFonts", true);
-            SetBool(help + ".html", false);
-            SetBool(help + ".multiline", true);
-            SetBool(help + ".wordWrap", true);
-            SetBool(help + ".selectable", false);
-            SetStr(fmtPath + ".font", kHelpFont);
-            SetNum(fmtPath + ".color", kHelpColor);
-            SetStr(fmtPath + ".align", "left");
-            SetNum(fmtPath + ".leading", 2);
-            SetBool(fmtPath + ".bold", false);
-            SetBool(fmtPath + ".italic", false);
-            SetBool(fmtPath + ".underline", false);
-            double wi = 0, wm = 0;
-            HelpGlyphs(t.pane, help, wm, wi);
-            if (!ml::GlyphsDrawn(wm, wi)) {
-                SetBool(help + "._visible", false);
-                logger::Info("Mod Settings: tab '{}': help box font {} draws no letters (MMMMMMMM {:.1f}, iiiiiiii "
-                             "{:.1f}), no help box",
-                             name, kHelpFont, wm, wi);
-            } else {
-                t.help = help;
-            }
-        } else {
-            logger::Info("Mod Settings: tab '{}': no help box (text field or text format missing)", name);
-        }
-    }
     const std::string_view* lastSection = nullptr;
     int n = 0;
     for (int i : order) {
@@ -767,13 +821,25 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
             continue;
         }
         r.kind = r.slider ? ml::Kind::Slider : ml::Kind::Toggle;
-        // Checkbox rows stretched to the slider rows' width (modpagelogic: one left and right edge per column).
-        if (!r.slider) SetNum(r.path + "._xscale", ml::ClipScale(r.kind) * 100);
+        // The grid's column width (modpagelogic): checkbox rows stretched, slider rows shrunk to fit their ends.
+        SetNum(r.path + "._xscale", ml::ClipScale(r.kind) * 100);
+        SetNum(r.path + "._yscale", ml::ClipScaleY(r.kind) * 100);
         SetupRow(r, rootObj);
         DrawSwatch(r);
         r.hidden = HiddenNow(r);
         t.rows.push_back(r);
     }
+    // Clips for a continued section's heading (one per column), copies of the tab title like the headings.
+    if (!title.empty())
+        for (int c = 0; c < ml::kMaxCols; ++c) {
+            std::string clip = "ds2fixCont" + std::to_string(c);
+            gfx::Call(g_root, headingSource + ".duplicateMovieClip",
+                      {gfx::Value::String(clip.c_str()), gfx::Value::Number(90 + c)});
+            if (!Exists(t.pane + "." + clip)) break;
+            SetBool(t.pane + "." + clip + "._visible", false);
+            t.conts.push_back(t.pane + "." + clip);
+            t.contShown.push_back("");
+        }
     Arrange(t);
     std::string def;
     for (auto& r : t.rows)
@@ -783,31 +849,28 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
         }
     if (!def.empty()) SetStr("_root.defaultSelections.m_OptionPane" + std::to_string(k), def);
     Layout(t);
-    ShowHelp(t, nullptr);
     int sliders = 0, checks = 0;
     for (auto& r : t.rows)
         if (r.setting >= 0) ++(r.slider ? sliders : checks);
-    logger::Info("Mod Settings: tab {} '{}': {} rows ({} checkbox / button rows, {} sliders), {} column(s) ({}, {} "
-                 "spacing), tallest {:.0f} px of {:.0f} px{}{}",
-                 k, name, checks + sliders, checks, sliders, t.fit.cols, t.fit.how, t.fit.spacing, t.fit.height,
-                 g_area.Room(), t.fit.scrolls ? ", scrolls" : "", t.help.empty() ? "" : ", help box");
+    logger::Info("Mod Settings: tab {} '{}': {} rows ({} checkbox / button rows, {} sliders), {} column(s) ({}), "
+                 "{} of {} slots, {} continued heading(s){}",
+                 k, name, checks + sliders, checks, sliders, t.fit.cols, t.fit.how, t.fit.slots, g_area.Slots(),
+                 t.fit.conts.size(), t.fit.scrolls ? ", scrolls" : "");
     g_tabs.push_back(std::move(t));
 }
 
-// The page's geometry from the visible part of the stage (movie units): columns, list area, help box. The pane's own
+// The page's geometry from the visible part of the stage (movie units): columns and list area. The pane's own
 // position is the SWF's (see the top of the file; a fresh copy reads _x / _y as 0, confirmed in game).
 void Measure() {
     double vx = 0, vy = 0, vw = 0, vh = 0;
     bool vr = Num("Stage.visibleRect.x", vx) && Num("Stage.visibleRect.y", vy) && Num("Stage.visibleRect.width", vw) &&
               Num("Stage.visibleRect.height", vh) && vw > 0 && vh > 0;
     g_area = ml::Measure(ml::VisibleStage(vr, vx, vy, vw, vh));
-    g_area.help = false;  // no help box (user, 2026-12-03: "drop these texts"); help stays in the F2 menu
-    logger::Info("Mod Settings: visible stage {}, {} column(s) {:.0f} px apart from x {:.0f}, list y {:.0f}..{:.0f}, "
-                 "help box {}",
+    logger::Info("Mod Settings: visible stage {}, {} column(s) {:.0f} px apart from x {:.0f}, list y {:.0f}..{:.0f} "
+                 "({} slots of {:.2f} px)",
                  vr ? std::format("x {:.0f}..{:.0f} y {:.0f}..{:.0f}", vx, vx + vw, vy, vy + vh)
                     : std::string("unknown (taken as the whole 1280 x 720 stage)"),
-                 g_area.cols, g_area.pitch, g_area.x0, g_area.top, g_area.bottom,
-                 g_area.help ? ml::Str(g_area.helpBox) : std::string("doesn't fit"));
+                 g_area.cols, g_area.pitch, g_area.x0, g_area.top, g_area.bottom, g_area.Slots(), ml::kSlot);
 }
 
 // The screen's header text ("Options": a text field inside the unnamed clip at depth 5 of m_PageMC).
@@ -853,6 +916,7 @@ bool Build(void* root) {
     for (int k = 1; k <= count && k <= panes; ++k) BuildTab(k, groups[k - 1], rootObj);
     gfx::ReleaseValue(rootObj);
     SetHeader();
+    MakeTip();
     int rows = 0, onPage = 0;
     for (auto& t : g_tabs) {
         rows += static_cast<int>(t.rows.size());
@@ -1035,10 +1099,12 @@ bool PadB() {
 
 // ---- test mode (tools/modmenutest.ps1)
 // The page tours its tabs. Each is shown, then everything it shows is read back from the movie (each row's and
-// heading's place on the stage from getBounds, the help box and the legend from their fields) and checked with
-// modpagelogic::Check (on screen, inside the list area, nothing over anything else, every heading right above the
-// first row of its section), each row's art (getBounds) must be on screen too, and every setting's help text is put
-// into the help box once to see that it fits. "ModMenuTest: tab k/N ..." ends in "layout ok" or "layout BAD: ...",
+// heading's place and scale on the stage from getBounds, the continued headings too) and checked with
+// modpagelogic::Check (on screen, inside the list area, on the grid, every column's rows with the same edges, nothing
+// over anything else, every heading right above a row), each row's art (getBounds) must be on screen too, nothing else
+// may show in the pane, and the tooltip is shown for the first, a middle and the last row ("hovered" through the same
+// ShowTip the mouse uses): on screen, not over its row, in a font that draws letters. "ModMenuTest: tab k/N ..." ends
+// in "layout ok" or "layout BAD: ...",
 // then "ModMenuTest: SHOT tab<k>" for the test session's screenshot. A tab that scrolls is then scrolled to its end
 // (the row that scrolls it furthest focused, as the keys would: the last one of the tallest column) and checked again,
 // and that position must be the tab's end: "... scrolled to the end ...", "SHOT tab<k>_end".
@@ -1076,16 +1142,6 @@ bool StageOrigin(const std::string& clip, double& x, double& y, double* sx = nul
     return true;
 }
 
-// A text field's rect on the stage (fields have no getBounds: its place in the pane plus the pane's origin).
-bool FieldRect(const std::string& pane, const std::string& field, ml::Rect& out) {
-    double px = 0, py = 0, x = 0, y = 0, w = 0, h = 0;
-    if (!StageOrigin(pane, px, py) || !Num(field + "._x", x) || !Num(field + "._y", y) || !Num(field + "._width", w) ||
-        !Num(field + "._height", h))
-        return false;
-    out = {px + x, py + y, px + x + w, py + y + h};
-    return true;
-}
-
 std::string Join(const std::vector<std::string>& v, size_t max) {
     std::string out;
     for (auto& x : v) {
@@ -1101,10 +1157,11 @@ struct Probe {
 };
 
 // Anything else the pane shows: its children at every depth (the SWF's timeline depths and the dynamic ones DS2Fix
-// uses) that are visible, not transparent and not one of the tab's own clips (rows, headings, the tab title, the help
-// box, the scroll indicator). The game's own rows of the pane must stay hidden too.
+// uses) that are visible, not transparent and not one of the tab's own clips (rows, headings, continued headings, the
+// tab title, the scroll indicator). The game's own rows of the pane must stay hidden too.
 void ProbeStray(Tab& t, Probe& p) {
-    std::vector<std::string> own = {"ds2fixTitle", "ds2fixHelp", "ds2fixScroll", "ds2fixBounds"};
+    std::vector<std::string> own = {"ds2fixTitle", "ds2fixScroll", "ds2fixBounds"};
+    for (auto& c : t.conts) own.push_back(c.substr(c.rfind('.') + 1));
     for (auto& r : t.rows) own.push_back(r.path.substr(r.path.rfind('.') + 1));
     if (!t.oldTitle.empty()) own.push_back(t.oldTitle.substr(t.oldTitle.rfind('.') + 1));
     auto check = [&](int depth) {
@@ -1164,35 +1221,62 @@ Probe ProbeTab(Tab& t) {
                                         art[0], art[2], art[1], art[3]));
         shown.push_back(std::move(s));
     }
-    ml::Rect help, bar;
-    bool haveHelp = !t.help.empty() && FieldRect(t.pane, t.help, help);
-    if (!t.help.empty() && !haveHelp) p.bad.push_back("help box unreadable");
+    for (size_t c = 0; c < t.conts.size(); ++c) {  // continued headings
+        if (t.contShown[c].empty()) continue;
+        ml::Shown s;
+        s.kind = ml::Kind::Heading;
+        s.col = static_cast<int>(c);
+        s.name = t.contShown[c];
+        if (!StageOrigin(t.conts[c], s.x, s.y)) {
+            p.bad.push_back(std::format("'{}' unreadable", s.name));
+            continue;
+        }
+        double textW = 0;
+        if (!Num(t.conts[c] + ".textField.textWidth", textW) || textW <= 0) textW = ml::HeadingTextW(s.name.size());
+        s.box = ml::Offset(ml::BoxOf(ml::Kind::Heading, textW), s.x, s.y);
+        shown.push_back(std::move(s));
+    }
+    ml::Rect bar;
     if (t.fit.scrolls) bar = ml::ScrollBar(g_area, t.fit.cols);
-    for (auto& b : ml::Check(shown, g_area, haveHelp ? &help : nullptr, t.fit.scrolls ? &bar : nullptr))
-        p.bad.push_back(b);
+    for (auto& b : ml::Check(shown, g_area, t.fit.scrolls ? &bar : nullptr)) p.bad.push_back(b);
     ProbeStray(t, p);
     return p;
 }
 
-// The help box draws letters (glyph check, as at the build), and every setting's help text in it once (then the
-// focused row's again): those that don't fit even at the smallest font size.
-void CheckHelpTexts(Tab& t, Probe& p) {
-    if (t.help.empty()) {
-        if (g_area.help) p.bad.push_back("no help box (see the build's log line)");
+// The tooltip, "hovered" on the first, a middle and the last row shown (ShowTip, as the mouse would): on screen, not
+// over its row, drawing letters; hidden again after.
+void ProbeTips(int k, Probe& p) {
+    Tab& t = g_tabs[k];
+    if (!g_tipOk) {
+        p.bad.push_back("no tooltips (see the build's log line)");
         return;
     }
-    double wm = 0, wi = 0;
-    HelpGlyphs(t.pane, t.help, wm, wi);
-    if (!ml::GlyphsDrawn(wm, wi))
-        p.bad.push_back(std::format("help box draws boxes, not letters (MMMMMMMM {:.1f}, iiiiiiii {:.1f})", wm, wi));
-    for (auto& r : t.rows) {
-        if (r.setting < 0) continue;
-        double size = 0, h = 0;
-        if (!ShowHelp(t, &r, &size, &h))
-            p.bad.push_back(std::format("help text of '{}' doesn't fit the help box ({:.0f} of {:.0f} px at {:.0f} px)",
-                                        SettingOf(r).label, h, g_area.helpBox.h() - 4, size));
+    std::vector<int> rows;
+    for (int i = 0; i < static_cast<int>(t.rows.size()); ++i)
+        if (t.rows[i].setting >= 0 && t.rows[i].shown == ml::kShown) rows.push_back(i);
+    if (rows.empty()) return;
+    for (int i : {rows.front(), rows[rows.size() / 2], rows.back()}) {
+        const char* name = SettingOf(t.rows[i]).label;
+        if (!ShowTip(k, i)) {
+            p.bad.push_back(std::format("no tooltip for '{}'", name));
+            continue;
+        }
+        double x = 0, y = 0, wi = 0, wm = 0;
+        bool read = StageOrigin(kTip, x, y);
+        ml::Rect r = g_tipRect, row = RowBox(t, t.rows[i]);
+        if (!read || std::fabs(x - r.l) > 1 || std::fabs(y - r.t) > 1)
+            p.bad.push_back(std::format("tooltip of '{}' not where it was put ({})", name, ml::Str(r)));
+        if (!ml::Inside(r, g_area.vis)) p.bad.push_back(std::format("tooltip of '{}' off the screen ({})", name, ml::Str(r)));
+        if (ml::Overlap(r, row)) p.bad.push_back(std::format("tooltip of '{}' over its row", name));
+        std::string text;
+        gfx::GetString(g_root, (std::string(kTipText) + ".text").c_str(), text);
+        if (text.empty()) p.bad.push_back(std::format("tooltip of '{}' empty", name));
+        wm = TextWidth("MMMMMMMM");
+        wi = TextWidth("iiiiiiii");
+        if (!ml::GlyphsDrawn(wm, wi))
+            p.bad.push_back(std::format("tooltip draws boxes, not letters (MMMMMMMM {:.1f}, iiiiiiii {:.1f})", wm, wi));
+        HideTip();
     }
-    ShowHelp(t, g_focusRow >= 0 && g_focusRow < static_cast<int>(t.rows.size()) ? &t.rows[g_focusRow] : nullptr);
 }
 
 // The focusable row that scrolls the tab furthest down (the last one of the tallest column, not necessarily the last
@@ -1229,11 +1313,11 @@ void TestTick() {
                 bool end = g_testRun.phase == 3;
                 Probe p = ProbeTab(t);
                 if (!end) {
-                    CheckHelpTexts(t, p);
+                    ProbeTips(k, p);
                     logger::Info("ModMenuTest: tab {}/{} '{}' shown: {} rows, {} on screen, {} focusable, current tab {}, "
-                                 "{} column(s), scrolls {}, help box {}, layout {}",
+                                 "{} column(s), scrolls {}, tooltips {}, layout {}",
                                  k + 1, count, t.name, p.items, p.shown, p.focusable, CurrentTab() + 1, t.fit.cols,
-                                 t.fit.scrolls ? "yes" : "no", t.help.empty() ? "no" : "yes",
+                                 t.fit.scrolls ? "yes" : "no", g_tipOk ? "yes" : "no",
                                  p.bad.empty() ? std::string("ok") : "BAD: " + Join(p.bad, 700));
                 } else {
                     int last = DeepestFocusable(t);
@@ -1393,6 +1477,7 @@ void OnTick() {
     }
     if (g_navOn && (!g_root || !Alive())) g_navOn = false;  // the page went away without its Back: keys are the game's
     if (int dir = g_navPending.exchange(-1); dir >= 0 && g_root && Alive()) Navigate(dir);
+    if (g_root && Alive()) TipTick();
     if (g_root && g_focusRow >= 0 && g_navOn == (input::Blocked() || g_captureTab >= 0) && Alive())
         UpdateNav();  // off during a key capture / input hold (the keys are the capture's), on again after
     TestTick();
@@ -1447,6 +1532,8 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
         g_navOn = false;
         g_navPending = -1;
         g_focusRow = -1;
+        g_tipOk = false;  // the tooltip goes with the movie
+        g_tipRow = g_tipTab = g_hoverRow = -1;
         g_tabs.clear();
         g_revealed = nullptr;
         g_loadCheckAt = 0;

@@ -109,9 +109,11 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   for the rest of a session (it happened after visiting a merchant's sell list).
 - **Mod Settings page layout**: section headings sit right above their own settings again, no setting runs off the
   right edge of the screen, and the help box stays on screen; long tabs fit more before they scroll. Checked for 16:9,
-  16:10, 21:9 and 4:3 screens. Every row of a column now has the same width and left edge, with its heading lined up
-  and even gaps; the help box shows letters on every tab (it showed boxes on some), and the separate
-  "* after a restart" note is gone (the help box explains the *).
+  16:10, 21:9 and 4:3 screens. The page is a grid: every column the same width with the slider ends inside it, every
+  row and heading one slot on the same lines in every column, a section that goes on in the next column shows its
+  heading there again ("Give (cont.)"), and short tabs use all three columns. The help texts are gone from the page:
+  resting the mouse on a row for half a second shows a short tooltip next to it instead (also saying when a setting
+  applies after a restart).
 - **Soul Splitter and aiming**: an aim that is already up (started before Soul Splitter was selected, or on the
   other split body) can always be ended with the aim key or used with the gear key; it no longer gets stuck.
 - **Scene skip**: skipping a scene no longer leaves Death stuck in a slow scripted walk (seen at the Samael boss

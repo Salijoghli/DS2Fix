@@ -8,10 +8,11 @@
   (DS2Fix.log then has "Native menu TEST MODE"). With the content "modsettings" the pause menu opens with Mod Settings
   highlighted, the title menu's Mod Settings row is highlighted once, and the page itself (src/menu/modpage.cpp)
   shows each of its tabs in turn ("ModMenuTest: tab k/N ..." lines: rows on screen, columns, whether it scrolls, the
-  help box, and "layout ok" when every row, heading and the help box read back from the movie are where the layout put
-  them, on screen, inside the list area, not over each other, every row of a column with the same left and right
-  edge, each heading at that edge right above its first row, the help box draws letters (not boxes), every help text
-  fits it, and the pane shows nothing else; then "ModMenuTest: SHOT tab<k>", the screenshot; a tab that scrolls is then
+  tooltips, and "layout ok" when every row and heading read back from the movie is where the layout put it, on
+  screen, inside the list area, on the grid (one slot each, the same Y lines in every column), not over each other,
+  every row of a column with the same left and right edge, each heading at that edge right above a row, the pane shows
+  nothing else, and the tooltip of the first, a middle and the last row is on screen, not over its row and draws
+  letters (not boxes); then "ModMenuTest: SHOT tab<k>", the screenshot; a tab that scrolls is then
   scrolled to its end and checked again: "... scrolled to the end ...", SHOT tab<k>_end), checks that every setting has a row ("ModMenuTest: N of N settings have a row", plus where the HUD
   layout preset row is) and then focuses the Skip intro logo videos row (General tab; the setting is only read at startup, so
   toggling it changes nothing in the session) and logs "ModMenuTest: READY to toggle" with the rows the arrow keys
@@ -130,7 +131,7 @@ function Watch-Tour([string]$prefix, [switch]$AllShots) {
     if (-not $m) { return $null }
     $count = [int]$m.Groups[1].Value
     for ($k = 1; $k -le $count; $k++) {
-        $t = Wait-Line "ModMenuTest: tab $k/$count '([^']+)' shown: (\d+) rows, (\d+) on screen, (\d+) focusable, current tab (\d+), (\d+) column\(s\), scrolls (yes|no), help box (yes|no), layout ([^\r\n]*)" 10
+        $t = Wait-Line "ModMenuTest: tab $k/$count '([^']+)' shown: (\d+) rows, (\d+) on screen, (\d+) focusable, current tab (\d+), (\d+) column\(s\), scrolls (yes|no), tooltips (yes|no), layout ([^\r\n]*)" 10
         if (-not $t) { Check "$prefix tab $k shown" $false 'no line within 10 s'; continue }
         Check "$prefix tab $k '$($t.Groups[1].Value)'" (([int]$t.Groups[2].Value -gt 0) -and ([int]$t.Groups[3].Value -gt 0) -and ([int]$t.Groups[5].Value -eq $k)) $t.Value
         Check "$prefix tab $k layout" ($t.Groups[9].Value -eq 'ok') $t.Groups[9].Value

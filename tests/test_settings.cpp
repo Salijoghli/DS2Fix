@@ -297,3 +297,21 @@ TEST_CASE("the Mod Settings page leaves out the F2 menu key and the per-slot app
             for (auto* c : s.choices) CHECK(s.swatch(c) != 0x808080u);
         }
 }
+
+TEST_CASE("every Mod Settings row has a short tooltip (the help's first sentence or its own tip)") {
+    for (auto& s : settings::All()) {
+        if (!s.page) continue;
+        CAPTURE(N(std::wstring(s.section) + L"." + s.key));
+        std::string tip = settings::Tip(s);
+        if (s.restart) {
+            REQUIRE(tip.size() >= 24);
+            CHECK(tip.ends_with("Applies after a restart."));
+            tip.resize(tip.size() - 24);
+            if (!tip.empty() && tip.back() == '\n') tip.pop_back();
+        }
+        CAPTURE(tip);
+        CHECK(!tip.empty());
+        CHECK(tip.size() <= settings::kTipChars);
+        CHECK_FALSE(tip.ends_with("..."));  // cut: give the setting its own tip
+    }
+}
