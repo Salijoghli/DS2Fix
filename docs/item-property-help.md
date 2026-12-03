@@ -236,7 +236,8 @@ probing drawn movies; the found root is forgotten on every window switch, and dr
      text on the right frame, Possessed Double Scythes' second line under five rows cut by the bottom frame).
    If the text is taller than that, the font size steps down to 75 %; if it fits in no area, the last one is used
    and a backing clip (`ds2AbilityBg`, the panel's black at 90 %) covers from y 542 (the frame's lower strip too)
-   down under the text, so nothing is cut. The sacrifice panel's note does the same (`ds2SacrificeBg`, from its
+   down under the text, so nothing is cut. The sacrifice panel's note goes beside the candidate's name on the header
+   line first when it doesn't fit under six rows, and only then does the same (`ds2SacrificeBg`, from its
    background's bottom 652 - 24).
    Re-laid out when the item or the number of shown rows changes. Visible when the item has a special ability, a
    row is shown, the panel is visible and More Info is closed.

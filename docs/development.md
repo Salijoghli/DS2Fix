@@ -289,7 +289,12 @@ one out of Death's inventory with the game's `Container::removeItem` (what Fate'
 items in the inventory: 134 extra removed (N of them equipped), 1 kept`). Each buff gives Critical Chance from
 `base/Misc_Modifier_Values` `GuillotineCriticalChance` at its own Level (the combo count when it was last updated: 10 at
 levels 1-4 up to 18 at 40). The minute line of Fate also gives the crit count, to compare before and after. The panel line is a text field DS2Fix adds to the sacrifice panel of the
-inventory movie, under the candidate's property rows, in the rows' own font.
+inventory movie, in the rows' own font: in the free right column or under the candidate's property rows; with all six
+rows shown there is no room left inside the box under them (about 10 px above the frame; a backing drawn past it showed
+as a strip below the box, 2026-12-03 screenshot), so it goes on the header line beside the candidate's name
+(`m_ItemHeader`, from where its text ends, at least the right column, to the inner right edge, down to row 1's top;
+right-aligned like the game's `m_LevelRequirement` there, not while that shows; `sacrificelogic::HeaderSpot`). Only
+if that fails too does the backing extend the panel.
 
 A possessed weapon's level-ups append their new stat modifiers after a carried-over ability, and
 the item panel lists modifiers in list order, so before each item panel DS2Fix moves a possessed weapon's special

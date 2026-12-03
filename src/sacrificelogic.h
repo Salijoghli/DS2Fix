@@ -204,6 +204,27 @@ inline NoteSpot PlaceNote(const NoteRow (&rows)[6], double panelRight, double ma
     return s;
 }
 
+// The second place for the note, when it doesn't fit under the rows inside the panel's inner area (six rows shown:
+// under them only ~10 px are left above the frame, and a backing drawn past it showed as a strip below the box): the
+// header line's free right part, beside the candidate's name, where the game puts its level requirement. From
+// `titleRight` + `gap` (at least the right column's x) to the inner right edge (`panelRight` - `inset`), from the
+// header's top to the first row's top. `ok` when it is at least kHeaderMinW wide and 10 px high.
+constexpr double kHeaderMinW = 80;
+struct HeaderArea {
+    double x = 0, y = 0, w = 0, h = 0;
+    bool ok = false;
+};
+inline HeaderArea HeaderSpot(double titleRight, double columnX, double panelRight, double inset, double top,
+                             double bottom, double gap) {
+    HeaderArea a;
+    a.x = titleRight + gap > columnX ? titleRight + gap : columnX;
+    a.y = top;
+    a.w = panelRight - inset - a.x;
+    a.h = bottom - top;
+    a.ok = a.w >= kHeaderMinW && a.h >= 10;
+    return a;
+}
+
 // Special abilities after the stats (the item panel lists an item's modifiers in list order; a possessed weapon's
 // level-ups append stats after a carried-over ability). Moves every entry `isAbility` picks to the end, keeping the
 // order within both groups. Returns how many abilities were moved (0: already in order, nothing changed). Up to 64.

@@ -23,6 +23,8 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   one it shows for possessed weapons): the item is destroyed, and what happens to its special ability (10% chance to
   carry over, or why it can't).
 ### Fixes
+- **Sacrifice panel**: with six properties shown, the carry-over note now sits beside the item's name inside the
+  panel instead of below its frame.
 - **Skip in-game scenes at once again**: scenes whose level script runs timed steps alongside them (many DLC
   rooms, boss intros) can be skipped right away again instead of holding the skip for seconds or not skipping at
   all; the skip runs those steps in their order, so nothing is left behind (no stuck slow walk). A left click

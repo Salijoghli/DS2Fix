@@ -220,6 +220,20 @@ TEST_CASE("sacrifice: a script ability's trigger") {
           "Hoardseeker: its script got 0 of 10 kills - not running?");
 }
 
+TEST_CASE("sacrifice: the note beside the candidate's name") {
+    // Inventory movie: right column at 779, panel bound 1038 less the 41 frame inset, header 511 to the first row 545.
+    HeaderArea a = HeaderSpot(700, 779, 1038, 41, 511, 545, 12);  // short name: from the right column
+    CHECK(a.ok);
+    CHECK(a.x == 779);
+    CHECK(a.w == 1038 - 41 - 779);
+    CHECK(a.h == 34);
+    a = HeaderSpot(800, 779, 1038, 41, 511, 545, 12);  // long name: after it
+    CHECK(a.x == 812);
+    CHECK(a.ok);
+    CHECK_FALSE(HeaderSpot(920, 779, 1038, 41, 511, 545, 12).ok);  // no room left beside the name
+    CHECK_FALSE(HeaderSpot(700, 779, 1038, 41, 540, 545, 12).ok);  // no height
+}
+
 TEST_CASE("sacrifice: special abilities after the stats") {
     auto isAb = [](char c) { return c == 'A'; };
     char a[] = {'A', 'd', 'c'};  // carried-over ability, then stats a level-up appended

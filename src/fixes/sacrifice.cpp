@@ -624,6 +624,7 @@ struct Field {
     std::string shown;
     unsigned shownColor = 0;
     int shownRows = -1;
+    double shownTitle = -2;  // where the candidate's name ended at the last layout (the note may sit beside it)
     bool visible = false;
     bool bgVisible = false;  // the note runs past the inner area: the backing extends the panel under it
     int logs = 0;
@@ -696,19 +697,17 @@ int ReadRows(void* root, sl::NoteRow (&rows)[6]) {
     return shown;
 }
 
-void Layout(void* root, const std::string& text, unsigned color) {
-    sl::NoteRow rows[6];
-    int shown = ReadRows(root, rows);
-    // Right edge: the background's SWF bound minus its frame and the inner padding, as in the inventory panel
-    // (itemhelplogic::kFrameTextInset; text up to the bound touched the frame there).
-    sl::NoteSpot spot = sl::PlaceNote(rows, kPanelRight, itemhelplogic::kFrameTextInset, 2, 545, 522);
-    double left = spot.x, y = spot.y, w = spot.w;
+// Puts the note at x / y, `w` wide, and steps the text down from the rows' size (to 75 % at most) until it ends at
+// `maxBottom`. Returns its height; `size` is the size used.
+double Fit(void* root, const std::string& text, double x, double y, double w, double maxBottom, const char* align,
+           double& size) {
     std::string f = kField;
-    gfx::SetNumber(root, (f + "._x").c_str(), left);
+    gfx::SetNumber(root, (f + "._x").c_str(), x);
     gfx::SetNumber(root, (f + "._y").c_str(), y);
     gfx::SetNumber(root, (f + "._width").c_str(), w);
-    gfx::SetNumber(root, (std::string(kFmt) + ".color").c_str(), color);
-    double size = g_f.baseSize, h = 0;
+    gfx::SetString(root, (std::string(kFmt) + ".align").c_str(), align);
+    size = g_f.baseSize;
+    double h = 0;
     for (int step = 0; step < 6; ++step) {
         gfx::SetNumber(root, (std::string(kFmt) + ".size").c_str(), size);
         Value fmt;
@@ -718,11 +717,54 @@ void Layout(void* root, const std::string& text, unsigned color) {
         }
         gfx::SetString(root, (f + ".text").c_str(), text.c_str());
         if (!Num(root, f + "._height", h)) break;
-        if (y + h <= kTextBottom || size <= g_f.baseSize * 0.75) break;
+        if (y + h <= maxBottom || size <= g_f.baseSize * 0.75) break;
         size = std::max(g_f.baseSize * 0.75, size - 1);
     }
-    // Still past the inner area (five or six rows): the panel's black is extended under the note, over the frame's
-    // lower strip, so no line is cut.
+    return h;
+}
+
+// Where the candidate's name ends on the header line (x), or -1 if unreadable.
+double TitleRight(void* root) {
+    std::string hd = P(kFeed, "m_ItemHeader");
+    double hx = 0, tx = 0, tw = 0;
+    if (!Num(root, hd + "._x", hx) || !Num(root, hd + ".textField.textWidth", tw)) return -1;
+    Num(root, hd + ".textField._x", tx);
+    return hx + tx + tw;
+}
+
+void Layout(void* root, const std::string& text, unsigned color) {
+    sl::NoteRow rows[6];
+    int shown = ReadRows(root, rows);
+    gfx::SetNumber(root, (std::string(kFmt) + ".color").c_str(), color);
+    // Right edge: the background's SWF bound minus its frame and the inner padding, as in the inventory panel
+    // (itemhelplogic::kFrameTextInset; text up to the bound touched the frame there).
+    sl::NoteSpot spot = sl::PlaceNote(rows, kPanelRight, itemhelplogic::kFrameTextInset, 2, 545, 522);
+    double x = spot.x, y = spot.y, w = spot.w, size = 0;
+    double h = Fit(root, text, x, y, w, kTextBottom, "left", size);
+    const char* where = spot.beside ? "right column" : "under the rows";
+    double titleRight = -1;
+    // Under six rows there is no room inside the box: beside the candidate's name on the header line instead (where
+    // the game shows its level requirement, so not while that shows), vertically centred there.
+    if (y + h > kTextBottom && rows[0].ok && rows[3].ok && !Visible(root, P(kFeed, "m_LevelRequirement"))) {
+        double top = 0;
+        titleRight = TitleRight(root);
+        if (Num(root, P(kFeed, "m_ItemHeader._y"), top)) {
+            sl::HeaderArea a = sl::HeaderSpot(titleRight < 0 ? rows[3].x - 12 : titleRight, rows[3].x, kPanelRight,
+                                              itemhelplogic::kFrameTextInset, top, rows[0].y - 1, 12);
+            double s2 = 0;
+            double h2 = a.ok ? Fit(root, text, a.x, a.y, a.w, a.y + a.h, "right", s2) : 0;
+            if (a.ok && h2 > 0 && h2 <= a.h) {
+                x = a.x, w = a.w, size = s2, h = h2;
+                y = a.y + (a.h - h2) / 2;
+                gfx::SetNumber(root, (std::string(kField) + "._y").c_str(), y);
+                where = "beside the name";
+            } else if (a.ok) {
+                h = Fit(root, text, x, y, w, kTextBottom, "left", size);  // back under the rows
+            }
+        }
+    }
+    // Still past the inner area: the panel's black is extended under the note, over the frame's lower strip, so no
+    // line is cut (last resort: it shows as a strip below the box).
     g_f.bgVisible = y + h > kTextBottom;
     if (g_f.bgVisible) {
         std::string bg = kBg;
@@ -741,11 +783,15 @@ void Layout(void* root, const std::string& text, unsigned color) {
     gfx::SetValue(root, (std::string(kBg) + "._visible").c_str(), Value::Bool(g_f.visible && g_f.bgVisible));
     if (g_f.logs < 8) {
         ++g_f.logs;
-        logger::Info("Sacrifice: panel note at ({:.0f}, {:.0f}) width {:.0f}, {:.0f} px high, size {:.0f}, {} rows, {}{}",
-                     left, y, w, h, size, shown, spot.beside ? "right column" : "under the rows",
+        logger::Info("Sacrifice: panel note at ({:.0f}, {:.0f}) width {:.0f}, {:.0f} px high, size {:.0f} of {:.0f}, {} "
+                     "rows, {}{}{}",
+                     x, y, w, h, size, g_f.baseSize, shown, where,
+                     titleRight >= 0 ? " (name ends at x " + std::to_string(static_cast<int>(titleRight)) + ")"
+                                     : std::string(),
                      g_f.bgVisible ? " (past the inner area: panel extended below)" : "");
     }
     g_f.shownRows = shown;
+    g_f.shownTitle = TitleRight(root);
 }
 
 void UpdatePanel(void* root) {
@@ -768,7 +814,8 @@ void UpdatePanel(void* root) {
     if (want) {
         sl::NoteRow rows[6];
         int shown = ReadRows(root, rows);
-        if (text != g_f.shown || color != g_f.shownColor || shown != g_f.shownRows) {
+        if (text != g_f.shown || color != g_f.shownColor || shown != g_f.shownRows ||
+            TitleRight(root) != g_f.shownTitle) {
             g_f.shown = text;
             g_f.shownColor = color;
             Layout(root, text, color);
