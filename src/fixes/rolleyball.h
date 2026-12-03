@@ -7,6 +7,9 @@
 // rolleyball.cpp and balllogic.h.
 namespace fixes::rolleyball {
 void Install();
+// Death holds or drags a push ball (any rolleyball: its drag field set, or right at him above his head), seen within
+// the last 0.5 s. Any thread. The gear wheel uses it: the gear button throws the ball, Soul Splitter must not take it.
+bool PlayerHoldsBall();
 
 // F2 Dev > Testing switches (session only, on by default) until the DLC rules are confirmed in game.
 bool ShadowHelmFix();

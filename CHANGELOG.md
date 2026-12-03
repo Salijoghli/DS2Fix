@@ -88,8 +88,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **Frozen after opening two menus at once**: a menu that stays invisible while it holds the controls is closed after
   a second, back to gameplay.
 ### Bug fixes
-- **Soul Splitter and carried objects**: carrying a bomb ball, a stone, a lantern or a gun with Soul Splitter selected,
-  middle click throws or uses it again instead of splitting.
+- **Soul Splitter and carried objects**: carrying a ball (the Abyssal Forge's push balls too), a bomb, a stone, a
+  lantern or a gun with Soul Splitter selected, middle click throws or uses it again instead of splitting.
 - **Carried-over special abilities**: the possessed weapon's level-up preview no longer shows an "INVALID ID -1 > -1"
   row for them, and the item panel lists the ability after the weapon's stats (it came first after a level-up), also
   for weapons in older saves.

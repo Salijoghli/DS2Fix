@@ -44,6 +44,7 @@
 
 #include <windows.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -327,13 +328,32 @@ void Check(void* ball) {
                  Text(home), ok ? "done" : "setPosition FAILED", read ? ", now at " + Text(q) : std::string());
 }
 
+std::atomic<double> g_heldT{-10};  // timing::Seconds when a ball was last seen held / dragged by Death
+
+// Any rolleyball (covered or not) Death holds: dragged (+0x330 set: the physics drag / carry state) or right at him
+// and above his head. For the gear wheel (Soul Splitter must not take the throw's gear button).
+void NoteHeld(void* ball) {
+    bool held = Dragged(ball) == 1;
+    if (!held) {
+        float b[3], d[3];
+        void* pl = Player();
+        held = pl && PosOf(ball, b) && PosOf(pl, d) && std::hypot(b[0] - d[0], b[1] - d[1]) < 120.f && b[2] > d[2] + 170.f;
+    }
+    if (held) g_heldT.store(timing::Seconds(), std::memory_order_relaxed);
+}
+
 uintptr_t __fastcall UpdateDetour(void* ball, float dt) {
     uintptr_t r = g_hook.call<uintptr_t>(ball, dt);
-    if (ball) Check(ball);
+    if (ball) {
+        NoteHeld(ball);
+        Check(ball);
+    }
     return r;
 }
 
 }  // namespace
+
+bool PlayerHoldsBall() { return timing::Seconds() - g_heldT.load(std::memory_order_relaxed) < 0.5; }
 
 bool ShadowHelmFix() { return g_groupOn[kShadowHelm]; }
 void SetShadowHelmFix(bool on) {

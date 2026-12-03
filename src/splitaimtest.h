@@ -8,7 +8,9 @@
 // DS2Fix held back or passed with Soul Splitter selected. Each passed press is a check: the aim camera must be gone
 // within 1 s ("aim left" ok / FAILED). The aim camera up with Soul Splitter selected for 20 s without a press is logged
 // as a possible stuck aim. Carrying something (bomb ball, stone, gun) with Soul Splitter selected: logs who gets the
-// middle click; anything but the game (throw) is FAILED. "timeout=<s>" (default 900); ends early after 3 checks. Ends with
+// middle click; anything but the game (throw) is FAILED. Every middle click that used Soul Splitter logs whether a
+// push ball was held and the move state (to find a carry the checks miss); one while carrying is FAILED. Ball recipe:
+// in the Abyssal Forge, pick up a push ball with Soul Splitter selected, middle click: the ball must be thrown. "timeout=<s>" (default 900); ends early after 3 checks. Ends with
 // "SplitAimTest: RESULT PASS|FAIL|SKIP <summary>" (SKIP: no press while aiming with Soul Splitter selected).
 #include <string>
 

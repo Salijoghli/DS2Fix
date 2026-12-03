@@ -13,6 +13,8 @@
 #include "fixes/gamestate.h"
 #include "fixes/gearscroll.h"
 #include "fixes/gun.h"
+#include "fixes/itemhelp.h"
+#include "fixes/rolleyball.h"
 #include "log.h"
 #include "timing.h"
 
@@ -33,6 +35,7 @@ double g_delay = 0, g_timeout = 900, g_start = 0;
 void* g_body = nullptr;
 bool g_aiming = false, g_instant = false, g_carrying = false;
 int g_clickPass = -1;
+unsigned g_splitClicks = 0;
 double g_aimSince = 0, g_stuckLogged = -1;
 unsigned g_passed = 0, g_blocked = 0;
 double g_checkT = -1;  // a passed press waiting for the aim to end
@@ -92,6 +95,20 @@ void OnTick() {
                 } else if (g_carrying) {
                     ++g_checks;
                     ++g_carryOk;
+                }
+            }
+            if (unsigned n = gs::SplitterClicks(); n != g_splitClicks) {  // a middle click used Soul Splitter
+                g_splitClicks = n;
+                void *st = nullptr, *desc = nullptr;
+                gs::MoveState(&st, &desc);
+                logger::Info("SplitAimTest: middle click used Soul Splitter: carrying (attach points / ball) {} / {}, "
+                             "move state {} ({}), desc {}",
+                             gs::Carrying() ? 1 : 0, fixes::rolleyball::PlayerHoldsBall() ? 1 : 0, st,
+                             fixes::itemhelp::ItemClassName(st), desc);
+                if (fixes::rolleyball::PlayerHoldsBall() || gs::Carrying()) {
+                    ++g_checks;
+                    ++g_failed;
+                    logger::Info("SplitAimTest: Soul Splitter used while carrying FAILED");
                 }
             }
             if (aiming != g_aiming) {

@@ -50,7 +50,9 @@
 // Carried objects win too. Carrying a big object (the bomb balls in the DLC caves, Karn's stones, lanterns, a held
 // bomb, a pickup gun) the game throws / uses it with the gear button, and some of those carry states allow gear, so the
 // state check below let Soul Splitter take the click (v0.6.0 report: the split instead of the throw). DS2Fix asks the
-// game's isCarrying (patches::kIsCarrying: anything on the character's attach points) each frame; while it's true the
+// game's isCarrying (patches::kIsCarrying: anything on the character's attach points) each frame, and the push balls
+// (rolleyball.cpp: the DLC caves' balls are held through the physics drag, not an attach point, so isCarrying stayed
+// false and the split still came, v0.6.0-80 report); while either is true the
 // middle click and the gear key go to the game (splitterclicklogic.h). F2 Dev > Testing "Splitter: carried objects
 // win".
 //
@@ -125,6 +127,7 @@
 #include "fixes/keymove.h"
 #include "fixes/hud.h"
 #include "fixes/radialmenu.h"
+#include "fixes/rolleyball.h"
 #include "fixes/worldmap.h"
 #include "gfx.h"
 #include "input.h"
@@ -233,6 +236,7 @@ using IsCarrying_t = bool(__fastcall*)(void* character);
 IsCarrying_t g_isCarrying = nullptr;
 std::atomic<bool> g_carryWins{true};
 std::atomic<bool> g_carrying{false};  // game thread -> probe
+std::atomic<unsigned> g_splitterClicksTotal{0};  // middle clicks that used Soul Splitter (probe)
 
 struct PadButton {
     const wchar_t* name;
@@ -681,7 +685,9 @@ void OnTick() {
     NoteMounted(mounted);
     int pass = kTake;
     if (g_virtual) {
-        bool carrying = CarryingNow(owner);
+        // On an attach point (bomb, stone, lantern, gun) or a push ball held / dragged (the DLC balls aren't on the
+        // attach points: isCarrying says no, v0.6.0-80 report).
+        bool carrying = CarryingNow(owner) || rolleyball::PlayerHoldsBall();
         g_carrying.store(carrying, std::memory_order_relaxed);
         pass = splitterclick::Decide(StateAllowsGear(owner), carrying, HookTargetAvailable(owner),
                                      g_carryWins.load(std::memory_order_relaxed));
@@ -791,6 +797,7 @@ void OnMouse(RAWMOUSE& m) {
         } else if (hidden) {
             ++g_useQueued;
             ++g_clicksToSplitter;
+            ++g_splitterClicksTotal;
         }
         if (hidden) f &= static_cast<USHORT>(~RI_MOUSE_MIDDLE_BUTTON_DOWN);
     }
@@ -812,6 +819,19 @@ void SetCarryWins(bool on) {
 }
 bool Carrying() { return g_carrying.load(std::memory_order_relaxed); }
 int ClickPass() { return g_pass.load(std::memory_order_relaxed); }
+unsigned SplitterClicks() { return g_splitterClicksTotal.load(std::memory_order_relaxed); }
+bool MoveState(void** state, void** desc) {
+    void* owner = g_owner;
+    if (!owner || !g_stateOff) return false;
+    __try {
+        auto* st = *reinterpret_cast<char* const*>(static_cast<const char*>(owner) + g_stateOff);
+        *state = st;
+        *desc = st ? *reinterpret_cast<void* const*>(st + g_descOff) : nullptr;
+        return st != nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 bool SplitStill() { return g_splitStill.load(); }
 void SetSplitStill(bool on) {
     if (g_splitStill.exchange(on) != on)
