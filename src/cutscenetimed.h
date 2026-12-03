@@ -6,7 +6,9 @@
 // 7.7-9.3 s in, after the finish had already set the fighters to combat, so they never got it). Only scenes played by a
 // CinematicModule are covered; steps that only make sound or music are ignored. Generated offline (worlds.bin package
 // dump, each CinematicModule's start output and its trigger's other outputs followed through Delay chains); only
-// scenes whose last step comes after 1 s are listed. Pure data, used by cutscenelogic.h.
+// scenes whose last step comes after 1 s are listed. Pure data, used by cutscenelogic.h. Since the skip runs the
+// script's delays on with its fast-forward (cutsceneskip.cpp, 4), these times only hold a skip when that isn't
+// available (its game code not found); they are kept for that and for the log.
 // That generator followed only Delay chains, so steps behind another module's output were missed: the level scripts
 // hang their "walk Death into the room" chain off enablecharactercontrolmodule's InputDisabled output (output 2, fired
 // by the scene start's "control off"; scripts.obsp: events Out, InputEnabled, InputDisabled). Z4_LD_08 Intro_Cine

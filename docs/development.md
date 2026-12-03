@@ -361,13 +361,30 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
 3. The stop takes the game's skip path (camera back at once, cinematic sounds stopped), then the skipped flag is
    cleared, so the CinematicModule is told a normal finish and the script carries on as if the scene had played.
 4. Scenes whose script runs timed steps alongside them (world-time delay chains started with the scene: spawns,
-   move states, method calls) are only skipped after the last of those steps (`src/cutscenetimed.h`, generated from
-   worlds.bin for the 128 scenes whose last step comes after 1 s). Skipping earlier gave the script its "finished"
-   first: in the Z2_MD3 Lich intro the helpers were summoned after the finish had set everyone to combat, and later
-   the throne gave no Action prompt.
-5. The skipping press is kept from the game (a raw keyboard filter): while such a scene plays, Esc and the skip key's
-   press and release never reach it, and after any skip Esc stays blocked until the keys held at the skip are released
-   plus 200 ms. Without this the game opened its pause menu about 0.1 s after an Esc skip.
+   move states, method calls; `src/cutscenetimed.h` lists the 128 whose last step comes after 1 s). Skipping before
+   them gave the script its "finished" first: in the Z2_MD3 Lich intro the helpers were summoned after the finish had
+   set everyone to combat, and later the throne gave no Action prompt; in the Samael intro Death walked on slowly
+   (7). Holding the skip until the last step (v0.6.x) made many scenes wait seconds or not skip at all (DLC rooms:
+   `DLC90_Rm02_MageReveal_Cine_01` held until 12.8 of 15 s, `DLC60_Rm07_Sorcerer_Cine_01` not skippable). Now the
+   script's delays run on with the fast-forward instead: a DelayModule's Start makes a one-shot timer in its world's
+   timer list (World +0xA0; `kDelayInput`, `kTimerTick`: timer +0x10 duration, +0x14 elapsed, +0x18 one-shot, +0x19
+   removed, +0x20 the module, +0x28 its callback, which fires the module's output 0 and restarts it if it loops).
+   With every fast-forward step of the scene, each running DelayModule timer of the scene's world (and Death's) is
+   moved on by the same time, and those that come due fire in due order, the way the list's tick does it (marked
+   removed, then the callback), so steps and scene events happen in the scene's order (Samael: the 5 s walk, then
+   the scene's EndWalk at 12 s) and every step due before the scene's natural end has run when its finish is told.
+   Delays due later are moved on by the scene's remaining time, as if it had played. Looping delays keep their own
+   pace; at most 256 fires per skip. Since a delay may play another scene, the fast-forward now runs at the start of
+   the CinematicManager's update (`kCineManagerUpdate`) in the frame after the press, not inside its loop over the
+   playing scenes (that loop reads the array's begin and end once; a scene played meanwhile would be appended to it).
+   Logged `CutsceneSkip: the script's delays ran on ...` and one line per fired delay (first 12). Without those
+   game functions (not found), or with F2 Dev > Testing "Skip runs the scene's script delays" off (until confirmed in
+   game), the skip waits for the table's time as before, and the game's skip prompt isn't shown until then (or at all
+   for a scene that can't be skipped).
+5. The skipping press is kept from the game (a raw keyboard filter; a left click, which skips too, by the raw mouse
+   filter): while such a scene plays, Esc, the skip key's and the click's press and release never reach it, and
+   after any skip Esc stays blocked until the keys held at the skip are released plus 200 ms. Without this the game
+   opened its pause menu about 0.1 s after an Esc skip.
 6. Esc / Start after any scene: the game opens its pause menu on the pause key's release, so a press that skips a
    scene the game handles (its own skip prompt, in its cutscenes or in these; a video; leaving an NPC dialogue) and is
    let go after the scene ended opened the pause menu in gameplay (v0.6.0, a scene in Z4_LD_04). A release whose press
@@ -387,13 +404,14 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    fast-forward, the finish gave control back and 1.7 s later the walk started with nothing left to end it: Death
    stuck in a slow scripted walk. `tools/cutscenelate.py` lists the scenes whose start chain (through those outputs)
    sets Death's move state later than the table says; the seven where that state holds him or ends such a hold were
-   raised / added (`Intro_Cine` now waits until 5.3 s). As a safety net for any scene (`cutscenelogic::AfterSkip`),
-   from the skip until the scene's natural end + 1 s, while no other scene, dialogue camera or video plays: Death in a
-   move state only scripts set and that holds him (`Special - Walk Forward`, `Idle - Cinematic`, the cinematic
-   idles) while the player has control is put in `Idle - Move` with `Character::stateByName` (`0x1405437E4`, what
-   the scripts' `setcharactermovestate` calls; the state they end those holds with), and control switched off after
-   the skip and still off at the natural end is switched on (`Game.setEnableCharacterControl`, `0x14014351C`: game
-   object +0x1E0). A hold with control off is left alone (a scripted sequence walking Death into the next scene).
+   raised / added (`Intro_Cine` waited until 5.3 s; now the walk's delay runs in the skip itself, see 4). As a
+   safety net for any scene (`cutscenelogic::AfterSkip`), from the skip until the scene's natural end + 1 s, while
+   no other scene, dialogue camera or video plays: Death in a move state only scripts set and that holds him
+   (`Special - Walk Forward`, `Idle - Cinematic`, the cinematic idles) while the player has control is put in
+   `Idle - Move` with `Character::stateByName` (`0x1405437E4`, what the scripts' `setcharactermovestate` calls; the
+   state they end those holds with), and control switched off after the skip and still off at the natural end is
+   switched on (`Game.setEnableCharacterControl`, `0x14014351C`: game object +0x1E0). A hold with control off is left
+   alone (a scripted sequence walking Death into the next scene).
    Logged `CutsceneSkip: control given back after the skip of <scene>: ...`; F2 Dev > Testing "Control back after a
    skip" switches it until confirmed. The cutscene probe checks after each skip that nothing holds Death once the
    scene's natural end has passed (it waits for the scene's skip point + 1 s before calling a press unanswered, and
@@ -411,9 +429,10 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    pos=5,6900,3470
    walk=5,5608,3460/3
    ```
-   Skip at once (Space / Esc): the skip waits until 5.3 s ("skip (key) held until 5.3 s"), then Death must stand free
-   at `Z4_Boss_DeathStart_Present` (no `control given back` line needed; by hand in run34). F2 Dev > Testing has no
-   switch for the table, so to see the safety net instead, set `Intro_Cine` back to 3.0 in a local build.
+   Skip at once (Space / Esc / click, from 1 s): the skip runs right away; the log shows `script delay of 5.0 s done
+   in the fast-forward, at scene time 5.0` before the finish, and Death must stand free at
+   `Z4_Boss_DeathStart_Present` (no `control given back` line needed). Without the delay hooks (fallback) the skip
+   waits until 5.3 s (`skip (key) held until 5.3 s`).
 
 ## How the enemy randomizer works
 

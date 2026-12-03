@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstring>
 
 #include "cutscenelogic.h"
@@ -90,6 +91,84 @@ TEST_CASE("CutsceneSkip: steps behind control-off's output count too") {
     CHECK(SkipFrom("Z2_MD2_RM14_Undead_Abom_Reveal_Director") > 7.5f);  // "Idle - Cinematic" 3.6 s .. 7.5 s
     CHECK(SkipFrom("Z1_LD_Rm11_Intro_Cine_01") > 4.0f);                 // walk forward 0 s .. 4 s
     CHECK(SkipFrom("Z2_MD2_Rm11_DeadLord_Riveal_Cine_02") > 9.0f);      // "Special - Idle" at 9 s
+}
+
+TEST_CASE("CutsceneSkip: with the script's delays run on, every scene skips at once") {
+    // The table only holds a skip when the delays can't be run on with the fast-forward.
+    float lich = SkipFrom("Z2_MD3_Rm04_Combat_Cine");
+    CHECK(HoldUntil(true, lich) == 0.0f);
+    CHECK(SkipPossible(HoldUntil(true, lich), 12.0f));
+    CHECK(HoldUntil(false, lich) == lich);
+    CHECK(HoldUntil(true, 0.0f) == 0.0f);
+    // DLC scenes reported held or not skippable (v0.6.x): skippable at 1 s with the delays run on.
+    for (const char* name : {"DLC2_Rm07_cinematic_01", "DLC60_Rm07_Sorcerer_Cine_01", "DLC90_Rm02_MageReveal_Cine_01",
+                             "DLC60_Rm08_Cinematic_01"}) {
+        CAPTURE(name);
+        float table = SkipFrom(name);
+        CHECK(table > 0.0f);
+        float from = HoldUntil(true, table);
+        CHECK(PromptNow(!SkipPossible(from, 4.0f), 1.0f, from));
+    }
+}
+
+TEST_CASE("CutsceneSkip: the skip prompt shows only when a skip would run") {
+    CHECK(PromptNow(false, 0.5f, 0.0f));
+    CHECK_FALSE(PromptNow(true, 5.0f, 0.0f));   // not skippable at all
+    CHECK_FALSE(PromptNow(false, 3.0f, 7.8f));  // held until 7.8 s
+    CHECK(PromptNow(false, 7.8f, 7.8f));
+}
+
+TEST_CASE("CutsceneSkip: delays due in a step fire earliest first") {
+    Delay d[5];
+    d[0] = {5.0f, 3.3f, false};  // due in 1.7 s
+    d[1] = {2.0f, 1.9f, false};  // due in 0.1 s
+    d[2] = {1.0f, 0.2f, true};   // a loop: keeps its own pace
+    d[3] = {9.0f, 3.3f, false};  // due after this step
+    d[4] = {0.0f, 0.0f, false};  // a 0 s delay started this frame: due at once
+    int order[5];
+    int n = DueInStep(d, 5, 2.0f, order, 5);
+    REQUIRE(n == 3);
+    CHECK(order[0] == 4);
+    CHECK(order[1] == 1);
+    CHECK(order[2] == 0);
+    // the game's test is strict: elapsed > duration
+    Delay exact{1.0f, 0.5f, false};
+    CHECK(DueInStep(&exact, 1, 0.5f, order, 1) == 0);
+    CHECK(DueInStep(&exact, 1, 0.51f, order, 1) == 1);
+    // the cap
+    CHECK(DueInStep(d, 5, 2.0f, order, 2) == 2);
+    Delay bad{std::nanf(""), 0.0f, false};
+    CHECK(DueInStep(&bad, 1, 10.0f, order, 1) == 0);
+}
+
+TEST_CASE("CutsceneSkip: the delays move on by the scene's remaining time, no more") {
+    // A skip at 3.3 of 12 s: 8.7 s in steps of 0.087 s.
+    auto plan = PlanFastForward(12.0f, 3.3f);
+    float remaining = 12.0f - 3.3f, advanced = 0;
+    int steps = 0;
+    while (steps < plan.maxSteps + 5) {
+        float dt = DelayStep(plan.step, remaining, advanced);
+        if (dt <= 0) break;
+        advanced += dt;
+        ++steps;
+    }
+    CHECK(advanced == doctest::Approx(remaining));
+    CHECK(steps <= plan.maxSteps);
+    CHECK(DelayStep(0.5f, 1.0f, 0.8f) == doctest::Approx(0.2f));
+    CHECK(DelayStep(0.5f, 1.0f, 1.0f) == 0.0f);
+    CHECK(DelayStep(0.5f, 1.0f, 2.0f) == 0.0f);
+    CHECK(DelayStep(std::nanf(""), 1.0f, 0.0f) == 0.0f);
+    // Z4_LD_08 Intro_Cine skipped at 3.3 s: the 5 s walk delay (started with the scene) comes due 1.7 s into the
+    // fast-forward, before the scene's EndWalk event at 12 s, as in the game.
+    Delay walk{5.0f, 3.3f, false};
+    float t = 0;
+    int order[1];
+    while (DueInStep(&walk, 1, plan.step, order, 1) == 0) {
+        walk.elapsed += plan.step;
+        t += plan.step;
+    }
+    CHECK(3.3f + t + plan.step < 12.0f);
+    CHECK(3.3f + t + plan.step >= 5.0f);
 }
 
 TEST_CASE("CutsceneSkip: scripted hold states") {

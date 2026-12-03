@@ -48,6 +48,44 @@ inline float SkipFrom(std::string_view scene) {
 // Not worth offering a skip when it could only come in the last second.
 inline bool SkipPossible(float skipFrom, float length) { return skipFrom <= 0 || skipFrom < length - 1.0f; }
 
+// The script's world-time delays (DelayModule timers) run on with a skip's fast-forward (see Delay below), so the
+// steps of the table above happen inside the skip, in order with the scene's own events: a skip runs at once. Only
+// when that isn't available (its game code wasn't found) does a skip wait for the table's time.
+inline float HoldUntil(bool delaysRunOn, float tableSkipFrom) { return delaysRunOn ? 0.0f : tableSkipFrom; }
+// The game's skip prompt is shown only when a confirmed skip would run at once (not for a scene that can't be
+// skipped, nor before a held scene's time).
+inline bool PromptNow(bool noSkip, float time, float skipFrom) { return !noSkip && time >= skipFrom; }
+
+// A DelayModule's running timer (the world's script timer list): it fires once its elapsed time passes its duration
+// (the game's own test: elapsed > duration); the module then fires its output, and a looping one starts again.
+// During a skip's fast-forward every one of them is moved on by each step's time, and those that come due fire in
+// the order they would have, so the script reaches the state it would have at the scene's natural end. Looping ones
+// (ambient cycles, not steps of a scene) keep their own pace.
+struct Delay {
+    float duration = 0, elapsed = 0;
+    bool loop = false;
+};
+inline bool DelayRunsOn(const Delay& d) {
+    return !d.loop && std::isfinite(d.duration) && std::isfinite(d.elapsed) && d.duration >= 0.0f;
+}
+// The delays (indices into d) that come due within the next dt, earliest first; returns how many (at most cap).
+inline int DueInStep(const Delay* d, int n, float dt, int* order, int cap) {
+    int k = 0;
+    for (int i = 0; i < n && k < cap; ++i)
+        if (DelayRunsOn(d[i]) && d[i].elapsed + dt > d[i].duration) order[k++] = i;
+    std::stable_sort(order, order + k,
+                     [d](int a, int b) { return d[a].duration - d[a].elapsed < d[b].duration - d[b].elapsed; });
+    return k;
+}
+// The world time the delays are moved on by in one fast-forward step: the step, but never past the scene's end
+// (remaining = the scene's length - its time at the skip; advanced = moved on so far).
+inline float DelayStep(float step, float remaining, float advanced) {
+    if (!std::isfinite(step) || !std::isfinite(remaining) || !std::isfinite(advanced)) return 0.0f;
+    return std::clamp(remaining - advanced, 0.0f, std::max(step, 0.0f));
+}
+// Fires per skip at most (a chain that restarts itself would otherwise never end within the frame).
+constexpr int kMaxDelayFires = 256;
+
 // Scenes whose finish cancels a walk their start began (cutscenetimed::kWalks). A skip first moves the character to
 // the walk's end and waits up to kArrivalWait for the game's own arrival before finishing the scene; if the walk still
 // hasn't arrived when the finish comes (skip or not), its arrival output is fired then, before the finish runs.

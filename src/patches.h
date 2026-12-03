@@ -1254,6 +1254,43 @@ inline constexpr PatchSpec kModuleFireOutput{
     "cutsceneskip.fireOutput",
     "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 83 79 38 00 8B F2 7E 06 48 8B 59 30 EB 02 33 DB 48 63 41 38", 0,
     0xD6920, 0};
+// The script's world-time delays run on with a skip (src/fixes/cutsceneskip.cpp).
+// CinematicManager::Update(manager, float dt) (0x14099B6F8; a World component, vtable call): calls every playing
+// instance's update (kCineUpdate) over its +0x10 array (count +0x18) with the array's begin and end read once, then
+// its +0x78 (stop the finished ones: kCineStop, then the listener). A cinematic played while that loop runs is appended
+// to the same array (CinematicManager::play 0x14099B414), so a skip's fast-forward, which fires script delays that may
+// play one, runs at this function's entry, before the loop. Inline hook.
+inline constexpr PatchSpec kCineManagerUpdate{
+    "cutsceneskip.managerUpdate",
+    "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 30 83 79 18 00 0F 29 74 24 20 48 8B F9 0F 28 F1 7E 06 48 8B 59 10 EB 02 "
+    "33 DB 48 63 41 18 48 8D 34 C3",
+    0, 0x99B6F8, 0};
+// DelayModule's input handler (vtable +0xD0, 0x140992EB8; edx = input: 0 Start, 1 Enable (+0x5C), 2 Stop (its timers
+// removed, +0x5C = 0), 3 Loop (+0x5D)). Start (enabled, world +0x68 set): duration = Delay (+0x58) plus a random
+// part (+0x60), a timer made by the call at +0x162 (0x1409930A8: (Handle* out, module) -> a 0x30-byte delegate timer:
+// vtable `lea rcx, [rip+X]` at +0x44 (0x1416349F0, shared by every member-function timer), owner at +0x20 (the
+// module, referenced), callback at +0x28 = `lea rcx, [rip+X]` at +0x6C (0x140993078: fireOutput(0), then Start again
+// when +0x5D is set)), added to the world's (+0x68) timer list at +0xA0 one-shot (0x1408E31D4: (list, Handle*, float
+// duration, bool oneShot): timer +0x10 duration, +0x14 elapsed = 0, +0x18 one-shot). Not hooked; addresses read.
+inline constexpr PatchSpec kDelayInput{
+    "cutsceneskip.delayInput",
+    "40 53 48 83 EC 50 48 C7 44 24 20 FE FF FF FF 0F 29 7C 24 40 44 0F 29 44 24 30 48 8B D9 85 D2 74 3E FF CA 74 31 FF CA "
+    "74 11 FF CA 0F 85 ?? ?? ?? ?? C6 41 5D 01 E9 ?? ?? ?? ?? 48 8B 49 68 48 8B D3 48 8B 89 A0 00 00 00 E8",
+    0, 0x992EB8, 0};
+inline constexpr int kDelayMakeTimerCall = 0x162;
+inline constexpr int kTimerVtableLea = 0x44;
+inline constexpr int kTimerCallbackLea = 0x6C;
+// The timer list's tick (list, float dt) (0x1408E32E4; World update 0x14090C598 ticks World +0xA0 with the world's
+// dt): +0x34 += dt; for each timer of the +0x10 array (count +0x18): dropped when its vtable +0x10 says it is gone
+// (delegate: +0x19 removed flag set, or the owner's last reference), else +0x14 elapsed += dt and when elapsed >
+// +0x10 duration: a one-shot (+0x18) is taken off the list, a repeating one keeps elapsed - duration; then vtable +0x8
+// fires it (delegate: callback(owner)). Timers added meanwhile wait in +0x20 (+0x30 set while it runs). Not hooked:
+// checks the layout the skip relies on.
+inline constexpr PatchSpec kTimerTick{
+    "cutsceneskip.timerTick",
+    "48 8B C4 55 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 50 48 C7 45 D0 FE FF FF FF 48 89 58 10 48 89 70 18 48 89 78 "
+    "20 0F 29 70 C8 0F 28 F1 4C 8B F9 0F 28 C1 F3 0F 58 41 34 F3 0F 11 41 34",
+    0, 0x8E32E4, 0};
 // Control back after a skip (src/fixes/cutsceneskip.cpp). Both called, not hooked.
 // Character::stateByName(character, const Name* moveState, bool onlyIfOther) -> bool (0x1405437E4, script
 // stateByName, the call the level scripts' setcharactermovestate module makes): looks the move state up by name in the
@@ -1755,6 +1792,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kEventRaise, kEnhancementApply, kItemCanAddTo, kStackCanAddTo,
                                  kCineModuleInput,
                                  kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
+                                 kCineManagerUpdate, kDelayInput, kTimerTick,
                                  kCharStateByName, kSetCharacterControl,
                                  kBirdFlightUpdate,
                                  kSpawnPointSpawn, kSpawnPointTick,

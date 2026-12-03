@@ -286,6 +286,11 @@ void Testing() {
     if (ImGui::Checkbox("Esc / Start after a scene", &endGuard)) fixes::cutsceneskip::SetEndGuard(endGuard);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Esc / Start pressed in any scene and let go after it ended don't open the pause menu");
+    bool delaysRunOn = fixes::cutsceneskip::DelaysRunOn();
+    if (ImGui::Checkbox("Skip runs the scene's script delays", &delaysRunOn))
+        fixes::cutsceneskip::SetDelaysRunOn(delaysRunOn);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: scenes with timed script steps skip at once, the steps run in the skip; off: held until then");
     bool controlBack = fixes::cutsceneskip::ControlBack();
     if (ImGui::Checkbox("Control back after a skip", &controlBack)) fixes::cutsceneskip::SetControlBack(controlBack);
     ImGui::SameLine();

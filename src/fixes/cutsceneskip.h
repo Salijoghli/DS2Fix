@@ -35,6 +35,12 @@ void SetEscToGame(bool on);
 // back at that end. On by default; F2 Dev > Testing switches it until it is confirmed in game. Any thread.
 bool ControlBack();
 void SetControlBack(bool on);
+// The script's world-time delays run on with a skip's fast-forward, so a scene with timed script steps skips at once
+// (cutsceneskip.cpp, 4). On by default; F2 Dev > Testing switches it until it is confirmed in game (off: such a skip
+// waits for the table's time, cutscenetimed.h). Any thread; applies from the next scene.
+bool DelaysRunOn();
+void SetDelaysRunOn(bool on);
+
 struct AfterSkipInfo {
     bool watching = false;      // the watch after the last skip still runs
     bool held = false;          // Death was in a scripted hold state at the last look
@@ -61,7 +67,7 @@ void HoldNextSceneAtEnd();
 struct Event {
     enum Kind { Skipped, Stopped, ModuleDone } kind;
     const char* name;    // scene (Skipped / Stopped) or the CinematicModule's CinematicName (ModuleDone)
-    const char* reason;  // Skipped: "key", "skip prompt", "test"
+    const char* reason;  // Skipped: "key", "Esc", "click", "skip prompt", "test"
     float time, length;  // Skipped: scene time when skipped, its length
     int steps;           // Skipped: fast-forward steps
     int fired, muted;    // Skipped: triggers fired / muted on the way

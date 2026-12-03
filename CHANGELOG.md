@@ -23,6 +23,10 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   one it shows for possessed weapons): the item is destroyed, and what happens to its special ability (10% chance to
   carry over, or why it can't).
 ### Fixes
+- **Skip in-game scenes at once again**: scenes whose level script runs timed steps alongside them (many DLC
+  rooms, boss intros) can be skipped right away again instead of holding the skip for seconds or not skipping at
+  all; the skip runs those steps in their order, so nothing is left behind (no stuck slow walk). A left click
+  skips too.
 - **Possessed weapon sacrifice**: a carried-over script ability (Fate, Midas Touch, Execution, ...) now works right
   after loading a save (until now it only started after the first Soul Splitter use), and Soul Splitter no longer
   starts a second copy of it with every switch. Fate's critical chance buff had piled up in saves (one more with every

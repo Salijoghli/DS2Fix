@@ -26,7 +26,8 @@
 // keep the game's own skip unchanged):
 //   1. The game's own skip prompt is switched on for them (the director's Skippable test, kCineSkippable): any key or
 //      pad button after 2 s shows "Skip", a second press confirms, exactly as in the game's skippable cutscenes. The
-//      skip key ([CutsceneSkip] Key, default Space) and Esc skip at once, once the scene has run 1 s. Their press and
+//      skip key ([CutsceneSkip] Key, default Space), Esc and a left click skip at once, once the scene has run 1 s
+//      (the click's press and release are kept from the game by the raw mouse filter). Their press and
 //      release are kept from the game (raw keyboard filter), and after any skip Esc is kept from it until the keys
 //      held at the skip are released + 200 ms (an Esc skip used to open the pause menu ~0.1 s later). Esc skips
 //      directly rather than counting as a prompt press: it's the key players reach for to skip, opening the pause
@@ -39,12 +40,19 @@
 //      the skipped flag is cleared again, so the listener is told a normal finish: the CinematicModule fires output 1
 //      (onCinematicComplete) and the level script carries on as if the scene had played out.
 //   4. Scenes whose level script runs timed steps alongside them (world-time Delay chains started together with the
-//      scene: spawns, move states, method calls) are only skipped once the last of those steps has run (table in
-//      cutscenetimed.h, from worlds.bin); a skip asked for earlier waits. Skipping before them handed the script its
-//      "finished" too early: in Z2_MD3_Rm04_Combat_Cine (skipped at 3.1 of 12 s) the finish set Ben, Rick, Tick and
-//      Tavi to combat at 3.1 s, but the script summons Rick, Tick and Tavi at 7.7-9.3 s and then sets them to their
-//      intro idle, so they never got the combat behaviour; afterwards the throne in Z2_MD3 gave no Action prompt
-//      (fine when the scene played out). Scenes whose steps run to within 1 s of their end aren't offered a skip.
+//      scene: spawns, move states, method calls; cutscenetimed.h lists them). Skipping before them handed the script
+//      its "finished" too early: in Z2_MD3_Rm04_Combat_Cine (skipped at 3.1 of 12 s) the finish set Ben, Rick, Tick
+//      and Tavi to combat at 3.1 s, but the script summons Rick, Tick and Tavi at 7.7-9.3 s and then sets them to
+//      their intro idle, so they never got the combat behaviour; afterwards the throne in Z2_MD3 gave no Action prompt.
+//      v0.6.x held the skip until the table's time (many DLC scenes waited seconds or couldn't be skipped). Now the
+//      script's delays run on with the fast-forward: every running DelayModule timer of the scene's world (the
+//      world's timer list, kDelayInput / kTimerTick) is moved on by each step's time, and those that come due fire in
+//      due order, as the list's tick does (marked removed, then the module's callback: output 0, restart if it
+//      loops), so they happen in the scene's order and before its finish. Delays due after the scene's natural end
+//      are moved on by its remaining time; looping ones keep their pace. A delay may play another scene, so the
+//      fast-forward runs at the start of the CinematicManager's update (kCineManagerUpdate) in the next frame, not
+//      inside its loop over the playing scenes. Without those (game code not found) a skip waits for the table's
+//      time as before, with no skip prompt until then.
 //   5. Scenes whose finish cancels a walk their start began (cutscenetimed::kWalks, z3_Earth_Rm03/Rm05_AngelBarrier_Cine:
 //      the start sends Uriel to the barrier, her arrival plays "Cine - RemoveBarrier" and 1.5 s later removes the
 //      barrier, the finish sets her ambient). The scene's CinematicModule firing its start output (Module::fireOutput
@@ -60,10 +68,10 @@
 //      control-off's InputDisabled output starts a 5 s Delay -> Death "Special - Walk Forward"; the scene's VisScript
 //      event EndWalk at 12.0 s puts him back in "Idle - Move". Skipped at 3.3 s (the table said 3.0), EndWalk fired in
 //      the fast-forward, the finish gave control back, and 1.7 s later the walk started with nothing left to stop it:
-//      Death stuck in a slow scripted walk. The table now covers those outputs (Intro_Cine waits until 5.3 s), and as a
-//      safety net, from the skip until the scene's natural end + 1 s, with no other scene playing: Death in a move
-//      state only scripts set and that holds him (the walk, the cinematic idles) while the player has control is put
-//      in "Idle - Move" with Character::stateByName, the call the scripts' setcharactermovestate makes and the state
+//      Death stuck in a slow scripted walk. The table now covers those outputs, the skip runs that 5 s delay before the
+//      scene's EndWalk (4), and as a safety net, from the skip until the scene's natural end + 1 s, with no other
+//      scene playing: Death in a move state only scripts set and that holds him (the walk, the cinematic idles) while
+//      the player has control is put in "Idle - Move" with Character::stateByName, the call the scripts' setcharactermovestate makes and the state
 //      they end those with; control switched off after the skip and still off at the natural end is switched back on
 //      (Game.setEnableCharacterControl). Logged "CutsceneSkip: control given back after the skip ...".
 // Each skip is logged ("CutsceneSkip: skipped <scene> ...") with what the module was told.
@@ -191,9 +199,42 @@ double g_curSeen = 0;  // when it last updated
 unsigned g_serial = 0;
 bool g_keyWas = false;  // mouse-button skip key only (keyboard keys come from OnKey)
 bool g_skipRequest = false;
-float g_curSkipFrom = 0;          // scene time from which the current scene may be skipped (cutscenetimed.h)
+float g_curSkipFrom = 0;          // scene time from which the current scene may be skipped (0 = at once)
 bool g_curNoSkip = false;         // its script's timed steps run to (nearly) its end: no skip offered
 const char* g_pending = nullptr;  // a skip asked for before g_curSkipFrom (its reason)
+
+// ---- the script's delays run on with a skip (kCineManagerUpdate, kDelayInput, kTimerTick; game thread)
+constexpr int kInstWorld = 0xA8;     // CinematicInstance: World
+constexpr int kWorldTimers = 0xA0;   // World: the script timer list
+constexpr int kArrayPtr = 0x10;      // timer list / CinematicManager: pointer array
+constexpr int kArrayCount = 0x18;    // its count
+constexpr int kTimerDuration = 0x10, kTimerElapsed = 0x14, kTimerOneShot = 0x18, kTimerRemoved = 0x19;
+constexpr int kTimerOwner = 0x20, kTimerCallback = 0x28;
+constexpr int kDelayLoop = 0x5D;     // DelayModule: Loop
+constexpr int kMaxTimers = 2048;     // per list and step (every kind of timer of the world is on that list)
+using DelayFire_t = void(__fastcall*)(void* module);
+
+SafetyHookInline g_managerHook;
+const void* g_timerVt = nullptr;      // the delegate timer's vtable
+DelayFire_t g_delayFire = nullptr;    // DelayModule's timer callback
+bool g_delaysOn = false;              // all found and hooked: a skip runs the script's delays on, so no hold
+std::atomic<bool> g_delaysSwitch{true};  // F2 Dev > Testing (until confirmed in game); off = hold as v0.6.x
+
+bool DelaysNow() { return g_delaysOn && g_delaysSwitch.load(std::memory_order_relaxed); }
+void* g_ffInst = nullptr;             // a skip asked for: fast-forwarded at its manager's next update
+const char* g_ffReason = nullptr;
+int g_ffWait = 0;                     // updates it waited for that
+void* g_ffDone = nullptr;             // fast-forwarded this frame: its update returns "over"
+
+struct DelayRun {
+    void* lists[2] = {};
+    int nLists = 0;
+    float remaining = 0, advanced = 0;  // scene time left at the skip, world time moved on so far
+    float sceneTime = 0;                // scene time at the skip
+    int fired = 0, moved = 0, loops = 0, logged = 0;
+    bool capped = false;
+};
+DelayRun g_run;
 
 void Hold(const char* reason) {
     if (g_pending) return;
@@ -579,6 +620,169 @@ bool WalkHold() {
     return false;
 }
 
+// ---- the script's delays (DelayModule timers in the world's timer list) run on with a skip: SEH reads / calls
+
+// A pointer array (+0x10, count +0x18: the timer list, the CinematicManager's instances): count, -1 if unreadable.
+int ReadPtrArray(void* owner, void** out, int cap) {
+    __try {
+        int n = *reinterpret_cast<int*>(static_cast<char*>(owner) + kArrayCount);
+        auto arr = *reinterpret_cast<void***>(static_cast<char*>(owner) + kArrayPtr);
+        if (n < 0 || n > 4096 || (n && !arr)) return -1;
+        for (int i = 0; i < n && i < cap; ++i) out[i] = arr[i];
+        return n;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+bool ArrayHolds(void* owner, void* p) {
+    __try {
+        int n = *reinterpret_cast<int*>(static_cast<char*>(owner) + kArrayCount);
+        auto arr = *reinterpret_cast<void***>(static_cast<char*>(owner) + kArrayPtr);
+        if (n < 0 || n > 4096 || (n && !arr)) return false;
+        for (int i = 0; i < n; ++i)
+            if (arr[i] == p) return true;
+        return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void* TimerList(void* world) {
+    __try {
+        return world ? *reinterpret_cast<void**>(static_cast<char*>(world) + kWorldTimers) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+void* InstWorld(uint8_t* inst) {
+    __try {
+        return *reinterpret_cast<void**>(inst + kInstWorld);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+void* PlayerWorld() {
+    if (!g_getPlayer) return nullptr;
+    __try {
+        void* player = g_getPlayer(nullptr);
+        return player ? *reinterpret_cast<void**>(static_cast<char*>(player) + kWorldOffset) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+// A running DelayModule timer: the delegate timer type with DelayModule's callback, one-shot, not removed.
+bool ReadDelay(void* t, cutscenelogic::Delay& d, void*& owner) {
+    owner = nullptr;
+    if (!t) return false;
+    __try {
+        auto p = static_cast<uint8_t*>(t);
+        if (*reinterpret_cast<const void**>(p) != g_timerVt) return false;
+        if (*reinterpret_cast<void**>(p + kTimerCallback) != reinterpret_cast<void*>(g_delayFire)) return false;
+        if (p[kTimerRemoved] || !p[kTimerOneShot]) return false;
+        owner = *reinterpret_cast<void**>(p + kTimerOwner);
+        if (!owner) return false;
+        d.duration = *reinterpret_cast<float*>(p + kTimerDuration);
+        d.elapsed = *reinterpret_cast<float*>(p + kTimerElapsed);
+        d.loop = static_cast<uint8_t*>(owner)[kDelayLoop] != 0;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        owner = nullptr;
+        return false;
+    }
+}
+
+void MoveOn(void* t, float dt) {
+    __try {
+        *reinterpret_cast<float*>(static_cast<char*>(t) + kTimerElapsed) += dt;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+// What the timer list's tick does with a due one-shot timer: off the list (the removed flag: the next tick drops it,
+// as after a module's Stop), then its callback, DelayModule's: fireOutput(0), and Start again if it loops.
+bool FireDelay(void* t, void* owner) {
+    __try {
+        static_cast<uint8_t*>(t)[kTimerRemoved] = 1;
+        g_delayFire(owner);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void DelaysBegin(uint8_t* inst, float time, float length) {
+    g_run = {};
+    if (!DelaysNow()) return;
+    g_run.sceneTime = time;
+    g_run.remaining = std::isfinite(length) && std::isfinite(time) ? std::max(0.0f, length - time) : 0.0f;
+    void* worlds[2] = {PlayerWorld(), InstWorld(inst)};
+    for (void* w : worlds) {
+        void* l = TimerList(w);
+        if (l && (g_run.nLists == 0 || g_run.lists[0] != l)) g_run.lists[g_run.nLists++] = l;
+    }
+}
+
+// One fast-forward step of the scene: the script's delays move on by the same time, and those that come due fire, in
+// the order they would have.
+void DelaysStep(float step) {
+    float dt = cutscenelogic::DelayStep(step, g_run.remaining, g_run.advanced);
+    if (dt <= 0) return;
+    bool first = g_run.advanced == 0;
+    g_run.advanced += dt;
+    static void* timers[kMaxTimers];
+    static void* ptrs[kMaxTimers];
+    static void* owners[kMaxTimers];
+    static cutscenelogic::Delay d[kMaxTimers];
+    static int order[kMaxTimers];
+    static bool due[kMaxTimers];
+    for (int li = 0; li < g_run.nLists; ++li) {
+        void* list = g_run.lists[li];
+        int n = std::min(ReadPtrArray(list, timers, kMaxTimers), kMaxTimers);
+        int m = 0;
+        for (int i = 0; i < n; ++i) {
+            void* owner;
+            if (!ReadDelay(timers[i], d[m], owner)) continue;
+            if (d[m].loop) {
+                if (first) ++g_run.loops;
+                continue;
+            }
+            ptrs[m] = timers[i];
+            owners[m] = owner;
+            ++m;
+        }
+        if (first) g_run.moved += m;
+        int k = cutscenelogic::DueInStep(d, m, dt, order, kMaxTimers);
+        for (int i = 0; i < m; ++i) due[i] = false;
+        for (int j = 0; j < k; ++j) due[order[j]] = true;
+        for (int i = 0; i < m; ++i)
+            if (!due[i] && cutscenelogic::DelayRunsOn(d[i])) MoveOn(ptrs[i], dt);
+        for (int j = 0; j < k; ++j) {
+            int i = order[j];
+            if (g_run.fired >= cutscenelogic::kMaxDelayFires) {
+                g_run.capped = true;
+                MoveOn(ptrs[i], dt);
+                continue;
+            }
+            // A delay fired before it in this step may have stopped it (its module's Stop takes it off the list).
+            cutscenelogic::Delay again;
+            void* owner;
+            if (!ArrayHolds(list, ptrs[i]) || !ReadDelay(ptrs[i], again, owner) || owner != owners[i]) continue;
+            float at = g_run.sceneTime + g_run.advanced - dt + std::max(0.0f, d[i].duration - d[i].elapsed);
+            bool ok = FireDelay(ptrs[i], owners[i]);
+            ++g_run.fired;
+            if (g_run.logged < 12) {
+                ++g_run.logged;
+                logger::Info("CutsceneSkip:   script delay of {:.1f} s done in the fast-forward, at scene time {:.1f}{}",
+                             d[i].duration, at, ok ? "" : ": its call FAILED");
+            }
+        }
+    }
+}
+
 // ---- hooks
 
 using Update_t = bool(__fastcall*)(void*, float);
@@ -591,15 +795,20 @@ bool FastForward(uint8_t* inst, const cutscenelogic::Scene& s, const char* reaso
     SkippedFlag(inst) = false;
     g_fastForward = true;
     g_fired = g_muted = 0;
+    DelaysBegin(inst, s.time, s.length);
     int steps = 0;
     bool ended = false;
     while (steps < plan.maxSteps) {
         ++steps;
-        if (!g_updateHook.call<bool>(inst, plan.step)) {
+        bool running = g_updateHook.call<bool>(inst, plan.step);
+        DelaysStep(plan.step);  // the script's world-time delays alongside, step by step
+        if (!running) {
             ended = true;
             break;
         }
     }
+    // The rest of the scene's time for the delays (the scene's last step may have ended it early, or the cap).
+    for (int i = 0; i < 64 && g_run.nLists && g_run.advanced < g_run.remaining; ++i) DelaysStep(plan.step);
     g_fastForward = false;
     g_sceneUntilMs = 0;
     g_pressedVk = 0;
@@ -622,8 +831,45 @@ bool FastForward(uint8_t* inst, const cutscenelogic::Scene& s, const char* reaso
                  name[0] ? name : "scene", s.time, s.length, reason, ended ? "ran to its end in" : "did NOT reach its end in",
                  steps, g_fired, g_muted);
     if (!ended) logger::Write("CutsceneSkip: stopping it with the game's own skip instead");
+    if (g_run.nLists)
+        logger::Info("CutsceneSkip: the script's delays ran on {:.1f} s with it: {} came due and fired in order{} ({} "
+                     "were running at the skip; {} looping ones left at their pace)",
+                     g_run.advanced, g_run.fired, g_run.capped ? " (cap reached: the rest fire later)" : "", g_run.moved,
+                     g_run.loops);
+    else if (DelaysNow())
+        logger::Write("CutsceneSkip: the script's timer list wasn't found; its delays run on their own time");
     Notify({Event::Skipped, name, reason, s.time, s.length, steps, g_fired, g_muted, ended, true});
     return false;
+}
+
+// A skip that may run now. It runs at the start of the scene's CinematicManager update next frame: the script's delays
+// run on with it and may play another scene, which must not be added while the manager's loop over its scenes runs
+// (that loop reads the array's begin and end once). Without that hook it runs here. true = done here (the update then
+// returns "over").
+bool Skip(uint8_t* inst, const cutscenelogic::Scene& s, const char* reason) {
+    if (!g_managerHook) {
+        FastForward(inst, s, reason);
+        return true;
+    }
+    g_ffInst = inst;
+    g_ffReason = reason;
+    g_ffWait = 0;
+    return false;
+}
+
+// CinematicManager::Update entry (kCineManagerUpdate): a skip asked for in one of its scenes runs now, before its loop.
+uintptr_t __fastcall ManagerUpdateDetour(uint8_t* mgr, float dt) {
+    if (g_ffInst && !g_fastForward && ArrayHolds(mgr, g_ffInst)) {
+        auto inst = static_cast<uint8_t*>(g_ffInst);
+        const char* reason = g_ffReason;
+        g_ffInst = nullptr;
+        auto s = Inspect(inst);
+        if (cutscenelogic::Eligible(s)) {
+            FastForward(inst, s, reason);
+            g_ffDone = inst;
+        }
+    }
+    return g_managerHook.call<uintptr_t>(mgr, dt);
 }
 
 // A main scene's update said "still running" (or the probe holds it): true = DS2Fix finished it now (return false).
@@ -679,8 +925,20 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
         return false;
     }
     if (g_fastForward) return g_updateHook.call<bool>(inst, dt);  // not reached (the loop calls the original)
+    if (inst == g_ffDone) {  // fast-forwarded at its manager's update entry this frame: it is over
+        g_ffDone = nullptr;
+        return false;
+    }
     auto s = Inspect(inst);
     bool eligible = cutscenelogic::Eligible(s);
+    if (inst == g_ffInst && eligible && ++g_ffWait > 2) {  // the manager's entry never got to it: skip it here
+        const char* r = g_ffReason;
+        g_ffInst = nullptr;
+        logger::Info("CutsceneSkip: skip ({}) not reached at the cinematic manager's update; fast-forwarded in the "
+                     "scene's own update instead",
+                     r);
+        return FastForward(inst, s, r);
+    }
     if (eligible) {
         if (inst != g_cur) {
             g_cur = inst;
@@ -690,19 +948,26 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
             g_keyWas = key && input::KeyDown(key);  // a key still held from gameplay doesn't count
             g_pressedVk = 0;
             g_pending = nullptr;
-            g_curSkipFrom = cutscenelogic::SkipFrom(g_curName);
+            float table = cutscenelogic::SkipFrom(g_curName);
+            g_curSkipFrom = cutscenelogic::HoldUntil(DelaysNow(), table);
             g_curNoSkip = !cutscenelogic::SkipPossible(g_curSkipFrom, s.length);
             const char* name = g_curName[0] ? g_curName : "(unnamed)";
             if (!g_enabled)
                 logger::Info("CutsceneSkip: scene {} started ({:.1f} s, no skip in the game)", name, s.length);
             else if (g_curNoSkip)
-                logger::Info("CutsceneSkip: scene {} started ({:.1f} s, no skip in the game); NOT skippable: its script "
-                             "runs timed steps alongside it until {:.1f} s",
+                logger::Info("CutsceneSkip: scene {} started ({:.1f} s, no skip in the game); NOT skippable (no skip "
+                             "prompt): its script runs timed steps alongside it until {:.1f} s and the delays aren't run "
+                             "on with a skip (game code not found, or off in F2 Dev > Testing)",
                              name, s.length, g_curSkipFrom - cutscenelogic::kTimedMargin);
             else if (g_curSkipFrom > 0)
-                logger::Info("CutsceneSkip: scene {} started ({:.1f} s, no skip in the game); skippable from {:.1f} s "
-                             "(its script runs timed steps alongside it until then)",
+                logger::Info("CutsceneSkip: scene {} started ({:.1f} s, no skip in the game); skippable from {:.1f} s, "
+                             "no skip prompt until then (its script runs timed steps alongside it until then and the "
+                             "delays aren't run on with a skip)",
                              name, s.length, g_curSkipFrom);
+            else if (table > 0)
+                logger::Info("CutsceneSkip: scene {} started ({:.1f} s, no skip in the game; skippable now): its script "
+                             "runs timed steps alongside it until {:.1f} s, a skip runs them on with the scene",
+                             name, s.length, table - cutscenelogic::kTimedMargin);
             else
                 logger::Info("CutsceneSkip: scene {} started ({:.1f} s, no skip in the game; skippable now)", name, s.length);
         }
@@ -723,20 +988,22 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
             int vk = g_pressedVk.load();
             if (vk && cutscenelogic::KeyAllowed(s)) {
                 g_pressedVk = 0;
-                reason = vk == VK_ESCAPE ? "Esc" : "key";
+                reason = vk == VK_ESCAPE ? "Esc" : vk == VK_LBUTTON ? "click" : "key";
             }
         }
         if (g_skipRequest) {
             g_skipRequest = false;
             reason = "test";
         }
+        if (inst == g_ffInst) reason = nullptr;  // already on its way
         if (reason && s.time < g_curSkipFrom) Hold(reason);
-        else if (reason && !WalkHold()) return FastForward(inst, s, reason);
-        else if (reason && !g_pending) g_pending = reason;
-        if (g_pending && s.time >= g_curSkipFrom && !WalkHold()) {
+        else if (reason && !WalkHold()) {
+            if (Skip(inst, s, reason)) return false;
+        } else if (reason && !g_pending) g_pending = reason;
+        if (g_pending && inst != g_ffInst && s.time >= g_curSkipFrom && !WalkHold()) {
             const char* r = g_pending;
             g_pending = nullptr;
-            return FastForward(inst, s, r);
+            if (Skip(inst, s, r)) return false;
         }
     }
     bool running = g_updateHook.call<bool>(inst, dt);
@@ -748,15 +1015,22 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
                      NameOf(inst)[0] ? NameOf(inst) : "(unnamed)");
         return true;
     }
-    if (!running && s.director && s.main) NoteSceneEnd();
+    bool promptSkip = !running && eligible && g_enabled && SkippedFlag(inst) && s.time < s.length;
+    if (!running && s.director && s.main && !promptSkip) NoteSceneEnd();
     if (running && s.director && s.main && !SkippedFlag(inst)) {
         auto after = Inspect(inst);  // the time this update reached
         if (after.director && StuckCheck(inst, after)) return false;
     }
     // The game's own prompt (switched on for these scenes in OnSkippableTest) was confirmed this frame.
-    if (!running && eligible && g_enabled && SkippedFlag(inst) && s.time < s.length) {
-        if (s.time >= g_curSkipFrom && !WalkHold()) return FastForward(inst, s, "skip prompt");
+    if (promptSkip) {
+        if (inst != g_ffInst && s.time >= g_curSkipFrom && !WalkHold()) {
+            if (!g_managerHook) return FastForward(inst, s, "skip prompt");
+            SkippedFlag(inst) = false;  // keeps playing until its manager's next update fast-forwards it
+            Skip(inst, s, "skip prompt");
+            return true;
+        }
         SkippedFlag(inst) = false;  // too early for this scene's script (or its walk): keep playing, skip after
+        if (inst == g_ffInst) return true;
         if (s.time < g_curSkipFrom) Hold("skip prompt");
         else if (!g_pending) g_pending = "skip prompt";
         return true;
@@ -808,6 +1082,24 @@ void OnKey(RAWKEYBOARD& k) {
                            "game (no pause menu)"
                          : "CutsceneSkip: Esc pressed again right after the scene it skipped: kept from the game");
     }
+}
+
+// Mouse filter (window thread, every raw mouse event before the game sees it): a left click skips like Space while a
+// skippable scene plays; its press and release are kept from the game.
+std::atomic<bool> g_clickUp{false};  // the release of a click kept from the game is kept too
+
+void OnMouse(RAWMOUSE& m) {
+    USHORT f = m.usButtonFlags;
+    bool down = (f & RI_MOUSE_LEFT_BUTTON_DOWN) != 0, up = (f & RI_MOUSE_LEFT_BUTTON_UP) != 0;
+    if (up && !down && g_clickUp.exchange(false)) {
+        m.usButtonFlags &= static_cast<USHORT>(~RI_MOUSE_LEFT_BUTTON_UP);
+        return;
+    }
+    if (!down || !g_enabled || input::Blocked()) return;
+    if (static_cast<int64_t>(timing::Ms()) >= g_sceneUntilMs.load()) return;
+    m.usButtonFlags &= static_cast<USHORT>(~(RI_MOUSE_LEFT_BUTTON_DOWN | (up ? RI_MOUSE_LEFT_BUTTON_UP : 0)));
+    g_clickUp = !up;
+    g_pressedVk = VK_LBUTTON;
 }
 
 // Pad filter (every XInputGetState the game makes): Start, as Esc above. A release kept from the game is reported as
@@ -975,7 +1267,10 @@ void ControlBackTick() {
 
 // Game thread, every frame: ends the post-skip Esc guard.
 void OnTick() {
-    if (g_walk.walk && framelimiter::Loading()) g_walk = {};  // a level load: its modules are gone
+    if (framelimiter::Loading()) {  // a level load: its modules and scenes are gone
+        g_walk = {};
+        g_ffInst = g_ffDone = nullptr;
+    }
     GuardTick();
     ControlBackTick();
     if (!g_quietWait) return;
@@ -1013,6 +1308,8 @@ void __fastcall StopDetour(uint8_t* inst) {
         Notify({Event::Stopped, name, "", 0, 0, 0, 0, 0, true, false});
     }
     if (inst == g_cur) g_cur = nullptr;
+    if (inst == g_ffInst) g_ffInst = nullptr;
+    if (inst == g_ffDone) g_ffDone = nullptr;
     if (inst == g_simInst) g_simInst = nullptr;
     if (inst == g_stuck.inst) g_stuck = {};
     for (auto& n : g_names)
@@ -1022,7 +1319,10 @@ void __fastcall StopDetour(uint8_t* inst) {
 // Director's Skippable test: rax = director desc. Enters the game's skip-prompt block for eligible scenes.
 void OnSkippableTest(safetyhook::Context& ctx) {
     if (!g_enabled || g_fastForward) return;
-    if (g_curNoSkip && reinterpret_cast<void*>(ctx.rdi) == g_cur) return;  // its script times steps to the scene
+    // No prompt while a confirmed skip couldn't run (a scene held for its script's timed steps; only without the
+    // delays run on with a skip).
+    if (reinterpret_cast<void*>(ctx.rdi) == g_cur && !cutscenelogic::PromptNow(g_curNoSkip, g_curTime, g_curSkipFrom))
+        return;
     if (DescEligible(reinterpret_cast<uint8_t*>(ctx.rax))) ctx.rip = g_skippableTo;
 }
 
@@ -1155,6 +1455,33 @@ void LoadSettings() {
     g_key = VK_SPACE;
 }
 
+// The script's delays run on with a skip: DelayModule's timer type and callback, the timer list's layout (its tick) and
+// the CinematicManager update hook. Anything missing: a skip waits for the table's time instead (cutscenetimed.h).
+void InstallDelays() {
+    uintptr_t input = memory::Resolve(patches::kDelayInput), tick = memory::Resolve(patches::kTimerTick);
+    uintptr_t mgr = memory::Resolve(patches::kCineManagerUpdate);
+    uintptr_t make = 0;
+    if (input && *reinterpret_cast<const uint8_t*>(input + patches::kDelayMakeTimerCall) == 0xE8)
+        make = memory::RelTarget(input + patches::kDelayMakeTimerCall, 1, 5);
+    auto lea = [](uintptr_t at) -> uintptr_t {  // lea rcx, [rip+X]
+        auto b = reinterpret_cast<const uint8_t*>(at);
+        return b[0] == 0x48 && b[1] == 0x8D && b[2] == 0x0D ? memory::RelTarget(at, 3, 7) : 0;
+    };
+    if (make) {
+        g_timerVt = reinterpret_cast<const void*>(lea(make + patches::kTimerVtableLea));
+        g_delayFire = reinterpret_cast<DelayFire_t>(lea(make + patches::kTimerCallbackLea));
+    }
+    if (mgr && g_timerVt && g_delayFire && tick && g_getPlayer)
+        g_managerHook = safetyhook::create_inline(reinterpret_cast<void*>(mgr), reinterpret_cast<void*>(&ManagerUpdateDetour));
+    g_delaysOn = static_cast<bool>(g_managerHook);
+    if (g_delaysOn)
+        logger::Write("CutsceneSkip: a skip runs the script's delays on with the scene (skippable at once)");
+    else
+        logger::Info("CutsceneSkip: script delays NOT run on with a skip (delay {}, timer type {}, callback {}, tick {}, "
+                     "manager {}, player {}): scenes with timed script steps wait for them",
+                     input != 0, g_timerVt != nullptr, g_delayFire != nullptr, tick != 0, mgr != 0, g_getPlayer != nullptr);
+}
+
 template <class Fn>
 bool Mid(SafetyHookMid& hook, const PatchSpec& spec, Fn fn, uintptr_t* skipTo = nullptr) {
     uintptr_t at = memory::Resolve(spec);
@@ -1192,6 +1519,14 @@ unsigned EndGuardKept() { return g_endKept.load(); }
 void SetEscToGame(bool on) { g_escToGame = on; }
 
 bool ControlBack() { return g_controlBackOn.load(); }
+
+bool DelaysRunOn() { return g_delaysSwitch.load(); }
+
+void SetDelaysRunOn(bool on) {
+    if (g_delaysSwitch.exchange(on) != on)
+        logger::Info("CutsceneSkip: script delays run on with a skip {} (F2 Dev > Testing){}", on ? "on" : "off",
+                     g_delaysOn ? "" : "; not available (game code not found)");
+}
 
 void SetControlBack(bool on) {
     if (g_controlBackOn.exchange(on) != on)
@@ -1265,6 +1600,7 @@ void Install() {
     Mid(g_playedHook, patches::kCinePlayed, OnPlayed);
     input::AddKeyFilter(&OnKey);
     input::AddPadFilter(&OnPad);
+    input::AddMouseFilter(&OnMouse);
     framelimiter::AddTickListener(&OnTick);
     Mid(g_moduleHook, patches::kCineModuleDone, OnModuleDone);
     auto call = [](uintptr_t insn) -> uintptr_t {  // target of an E8 call, 0 if it isn't one
@@ -1297,6 +1633,7 @@ void Install() {
         g_stopHook = {};
         return;
     }
+    InstallDelays();
     if (uintptr_t fly = memory::Resolve(patches::kBirdFlightUpdate)) {
         g_flightHook = safetyhook::create_inline(reinterpret_cast<void*>(fly), reinterpret_cast<void*>(&FlightDetour));
         if (!g_flightHook) logger::Info("CutsceneSkip: failed to hook the ride update {:#x} (no ride skip)", fly);
