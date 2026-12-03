@@ -70,6 +70,9 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   keeps without a container (seen on the DLC double scythe), and the possessed weapon's panel in the Upgrade view no
   longer explains the highlighted legendary's ability as if the weapon would get it.
 ### Changes
+- **Aiming steeply up**: the camera comes in toward Death as the view turns up, so he stays in the lower part of the
+  view instead of sliding off the bottom edge (only at the very top of the range does he leave it). The reachable
+  aim angle and where shots go are unchanged.
 - **Items with two special abilities** (Fists of Elhazar: Elhazar's Glare and Elhazar's Might; possessed weapons
   with carried-over abilities): every ability is explained, one paragraph each, in the panel, More Info and shops.
 - **F2 is the developer menu**: only the Dev tab with test tools and diagnostics (now also with **Export problem

@@ -85,6 +85,10 @@
 //           aimpitch::kFloor of Death's feet), the matrix's position is moved back to the orbit at that limit (and the
 //           look-at with it): the camera stays put and only the view turns up, never into the ground or into Death.
 //           The game's aim ray comes from this matrix (next update), so shots go where the reticle is.
+//           Above that, once Death would sink into the bottom part of the view, the camera slides horizontally toward
+//           him at the same height (aimpitch::KeepInFrame), just enough to keep him in the lower part of the view,
+//           down to 50 units from his focus point; only at the very top of the range does he leave the frame
+//           (2026-12-04, user: aiming the demon gun steeply up left only his head at the bottom edge).
 // Shake     Every camera shake is added through one function; its horizontal / vertical power are scaled (0 = the
 //           shake is not added at all; its screen blur still plays). Shakes started during cinematics are left alone.
 // Jump      Jump camera hold (always on; the jump camera probe can switch it off): when Death leaves
@@ -441,12 +445,45 @@ void __fastcall AimUpdateDetour(uintptr_t state, float* out, float dt, uintptr_t
     float orbitMax = std::min(gameMax, aimpitch::OrbitLimit(off.up, off.dist, above));
     float delta[3] = {};
     bool kept = on && fresh && aimpitch::KeepOrbit(out, focus, orbitMax, delta);
+    // Death kept in the lower part of the view: the camera comes in toward him (same height) as the view turns up.
+    const float camFov = st[0xCC / 4];
+    const float vFov = camFov > 10.0f && camFov < 120.0f ? camFov : g_platFov;
+    float inDelta[3] = {};
+    bool cameIn = kept && aimpitch::KeepInFrame(out, focus, vFov, inDelta);
+    if (cameIn)
+        for (int i = 0; i < 3; ++i) delta[i] += inDelta[i];
     if (kept)
         for (int i = 0; i < 3; ++i) st[0x90 / 4 + i] += delta[i];  // the look-at moves with the position
     if (on && !g_logAimHigh.exchange(true))
         logger::Info("Camera: aim higher: pitch limit {:.0f} -> {:.0f} (game units, 90 = level; down limit {:.0f} kept), "
-                     "camera orbit up to {:.1f}, above that only the view turns",
-                     gameMax, max, gameMin, orbitMax);
+                     "camera orbit up to {:.1f}, above that the view turns and the camera comes in toward Death (down "
+                     "to {:.0f} units) to keep him in the lower part of the view",
+                     gameMax, max, gameMin, orbitMax, aimpitch::kFrameMinDist);
+    {
+        // Each steep aim (capped): when the camera starts to come in, and when it is as close as it gets.
+        static bool s_inLogged = false, s_minLogged = false;
+        static int s_logs = 0;
+        if (cameIn && s_logs < 40) {
+            const float h = std::hypot(out[12] - focus[0], out[13] - focus[1]);
+            const float up = aimpitch::PitchOf(out) - aimpitch::kLevel;
+            if (!s_inLogged) {
+                s_inLogged = true;
+                ++s_logs;
+                logger::Info("Camera: aiming steeply up ({:.0f} degrees): the camera comes in toward Death to keep "
+                             "him in view ({:.0f} units behind him, FOV {:.0f})",
+                             up, h, vFov);
+            }
+            if (!s_minLogged && h <= aimpitch::kFrameMinDist + 0.5f) {
+                s_minLogged = true;
+                ++s_logs;
+                logger::Info("Camera: aiming steeply up ({:.0f} degrees): the camera is as close as it gets ({:.0f} "
+                             "units); higher, Death sinks out of the view",
+                             up, h);
+            }
+        } else if (!kept && fresh) {
+            s_inLogged = s_minLogged = false;
+        }
+    }
 
     std::lock_guard lock(g_aimPitchMx);
     AimPitchSample& s = g_aimPitchSample;
