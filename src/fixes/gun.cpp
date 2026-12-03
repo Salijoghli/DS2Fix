@@ -32,8 +32,10 @@
 //             handler (Salvation, angel_gun/angel_gun). The DLC demon gun (demon_gun/demon_gun_dlc, ScriptedProjectile-
 //             Weapon like the others, also on the BFG attach point: input context 6) drops on the raw press: neither
 //             hook ran, a tap dropped it and chests didn't open (v0.6.0 report). So with a gun in hand (input context
-//             6, whatever its class: angel_gun, guns/angel_gun, demon_gun, demon_gun_dlc, demon_gun_dlc90) a keyboard /
-//             mouse interact press is held back from the game from its first frame (gunpresslogic.h). On the next game
+//             6) of class demon_gun/... (demon_gun, demon_gun_dlc, demon_gun_dlc90) a keyboard / mouse interact
+//             press is held back from the game from its first frame (gunpresslogic.h). Not for Salvation
+//             (angel_gun/...): held back, the game's context manager never saw the key down and found no chest (a
+//             tap opened nothing: v0.6.0-80 report); it keeps the handler gating, which lets the press through. On the next game
 //             tick DS2Fix runs the player's context manager for it, as the handler would: a press it used (chest,
 //             item, lever, NPC) stays hidden and never drops the gun. Otherwise the game sees the press only once it
 //             is held for kHoldMs; then the gun's own drop runs, and once the gun is down the rest of the press is held
@@ -323,6 +325,38 @@ Press g_press;
 double g_blockUntil = 0;  // timing::Seconds until which new interact presses are held back (after a drop)
 bool g_jumpDown = false;
 
+// The gun in hand drops on the raw interact press, not through the move state's interact handler (the DLC demon guns,
+// demon_gun/...): only for those the press is held back from its start. The others (Salvation, angel_gun/...) keep
+// the handler gating: the game must see the press, its context manager only finds a chest / item / lever while the
+// key is down (held back from the start, a tap at a chest found context 0 and opened nothing: v0.6.0-80 report).
+// Unknown class (weapon not seen yet): the handler gating.
+bool RawDropGun() {
+    // The objects on the player's attach points (the game's isCarrying list: +0x430 entries of 16 bytes, object at
+    // +8, count +0x438); the pickup gun is the one on the BFG point.
+    auto player = reinterpret_cast<uintptr_t>(CallGetPlayer());
+    if (!player) return false;
+    uintptr_t list = ReadSafe<uintptr_t>(player + 0x430, 0);
+    int n = ReadSafe<int>(player + 0x438, 0);
+    static void* last = nullptr;
+    static bool lastRaw = false;
+    for (int i = 0; list && i < n && i < 16; ++i) {
+        void* obj = reinterpret_cast<void*>(ReadSafe<uintptr_t>(list + i * 16 + 8, 0));
+        if (!obj) continue;
+        if (obj != last) {
+            std::string cls = fixes::itemhelp::ItemClassName(obj);
+            bool raw = cls.rfind("demon_gun/", 0) == 0;
+            if (!raw && cls.find("gun") == std::string::npos) continue;  // not a gun (another carried object)
+            last = obj;
+            lastRaw = raw;
+            logger::Info("Gun: pickup gun {}: interact press {}", cls.empty() ? "?" : cls,
+                         raw ? "held back from its start (it drops on the raw press)"
+                             : "goes to the game, the drop is held back in its interact handler");
+        }
+        return lastRaw;
+    }
+    return false;
+}
+
 bool GateContext(void* map, int inputContext, bool down) {
     double now = timing::Seconds();
     if (!down) {
@@ -359,7 +393,8 @@ bool GateContext(void* map, int inputContext, bool down) {
             g_stats.pressContext = ReadContextType();
             g_stats.pressGated = false;
             g_stats.pressUsed = false;
-            if (!GameMode() && HoldMs() > 0 && g_activate && g_holdAllGuns.load(std::memory_order_relaxed)) {
+            if (!GameMode() && HoldMs() > 0 && g_activate && g_holdAllGuns.load(std::memory_order_relaxed) &&
+                RawDropGun()) {
                 g_press.hidden = true;  // the game sees it only after the hold time (or never, if it was used)
                 g_press.activateDue = true;
                 logger::Info("Gun: interact key pressed with a gun (context {}): held back, the context manager acts "

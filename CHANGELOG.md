@@ -96,9 +96,8 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   moment after the game comes back to the front. Key rows show key names ("Page Down", "None") instead of codes. The
   camera editor has no key of its own any more: it opens from **Camera editor...** in Controls → Camera
   (`[Camera] EditorKey` is ignored).
-- **Hold to drop for every pickup gun**: the DLC demon gun was dropped on a tap of the interact key and chests didn't
-  open with it; now a tap opens chests, picks things up or talks with any carried gun, and only holding the key
-  0.3 s drops it.
+- **Hold to drop for every pickup gun**: the DLC demon gun was dropped on a tap of the interact key; now only holding
+  the key 0.3 s drops it. With Salvation (Earth) a tap at a chest opens it again.
 - **Enemy name and level while aiming** (Earth guns, Redemption, Deathgrip, Voidwalker) keep the size they have when
   locked on; they were drawn much bigger while aiming.
 - **Pause menu rows**: Mod Settings, Restart from checkpoint and Photo mode no longer go missing from the pause menu
