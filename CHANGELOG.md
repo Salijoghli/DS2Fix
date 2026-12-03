@@ -23,6 +23,7 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   one it shows for possessed weapons): the item is destroyed, and what happens to its special ability (10% chance to
   carry over, or why it can't).
 ### Fixes
+- The game no longer crashes at startup after VSync was turned off in the options (DS2Fix forced VSync back on with a display reset while the title loaded).
 - **Camera behind the pause menu**: pausing while aiming (or in a jump, or with a camera offset) no longer moves the
   view behind the menu and again on resume; DS2Fix's camera changes stand still while the game is paused and go on
   where they were.
