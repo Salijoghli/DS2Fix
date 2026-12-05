@@ -86,6 +86,7 @@
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
+#include "mapiconlogic.h"
 #include "memory.h"
 #include "patches.h"
 #include "timing.h"
@@ -109,6 +110,8 @@ std::atomic<float> g_view[4] = {};          // last visible world rect (min x, m
 std::atomic<void*> g_mapMovie{nullptr};     // the map screen movie root (ChronicleMenu_Quest)
 std::atomic<void*> g_mapObject{nullptr};    // the map object last seen rendering the full map
 std::atomic<void*> g_anyMapObject{nullptr};  // the map object last seen rendering (full map or minimap)
+std::atomic<float> g_iconScale{0};          // full map: MapParams IconScreenSizeScale last frame
+std::atomic<int> g_viewportW{0};            // full map: the viewport width (pixels) last frame
 bool g_travel = false;                      // game thread: press Enter once the glide has arrived
 ULONGLONG g_travelAt = 0;                   // game thread: when the double click happened
 ULONGLONG g_arrivedAt = 0;                  // game thread: when the glide arrived (0 = still moving)
@@ -142,6 +145,10 @@ void OnMapZoom(safetyhook::Context& ctx) {
     if (!FullMap(ctx)) return;
     g_lastFullmapTick.store(GetTickCount64(), std::memory_order_relaxed);
     ctx.xmm6.f32[0] *= g_scale.load(std::memory_order_relaxed);
+    // For the map icon size (mapiconlogic.h): rax = MapParams (IconScreenSizeScale +0x30), edx = the viewport width
+    // in pixels (ecx its height), both just used by the game for this view.
+    if (ctx.rax) g_iconScale.store(*reinterpret_cast<const float*>(ctx.rax + 0x30), std::memory_order_relaxed);
+    g_viewportW.store(static_cast<int>(static_cast<uint32_t>(ctx.rdx)), std::memory_order_relaxed);
 }
 
 void OnMapCenter(safetyhook::Context& ctx) {
@@ -992,13 +999,15 @@ bool GameMapShown(ULONGLONG now) {
 std::string MapStateText(ULONGLONG now) {
     MapState st;
     if (!MapStateRaw(st)) return "map object not readable";
-    char buf[320];
+    char buf[448];
     std::snprintf(buf, sizeof(buf),
                   "area %s, map region %s (%d tiles), game's map icons %s; view %.0f x %.0f world units around "
-                  "(%.0f, %.0f), zoom %.2f",
+                  "(%.0f, %.0f), zoom %.2f; icon scale %.2f, viewport %d px (quest marker %.0f px, %.0f world units)",
                   st.area[0] ? st.area : "(none)", st.region ? "set" : "NONE", st.tiles,
                   GameMapShown(now) ? "drawn" : "NOT drawn (no map data for this view)", st.w, st.h, st.cx, st.cy,
-                  g_scale.load());
+                  g_scale.load(), g_iconScale.load(), g_viewportW.load(),
+                  mapiconlogic::IconPixels(waypoint::kMarkerSize, g_iconScale.load()),
+                  waypoint::kMarkerSize * IconUnitWorld());
     return buf;
 }
 
@@ -1135,6 +1144,13 @@ bool ClickMoving() { return g_glide || g_travel; }
 
 void* MapMovie() { return g_mapMovie.load(std::memory_order_relaxed); }
 void* MapObject() { return g_anyMapObject.load(std::memory_order_relaxed); }
+
+float IconUnitWorld() {
+    float v[4];
+    if (!ViewRect(v)) return 0;
+    return mapiconlogic::WorldPerUnit(v[2] - v[0], g_iconScale.load(std::memory_order_relaxed),
+                                      static_cast<float>(g_viewportW.load(std::memory_order_relaxed)));
+}
 
 bool ViewRect(float out[4]) {
     for (int i = 0; i < 4; ++i) out[i] = g_view[i].load(std::memory_order_relaxed);

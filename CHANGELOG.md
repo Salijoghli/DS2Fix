@@ -31,6 +31,9 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 - **Gear icon after Soul Splitter**: when the Soul Splitter selection ends (a gear picked in the radial or with a
   hotkey, a switch to the body without Soul Splitter, a gear change by the game), the gear icon now always shows the
   real gear again; it could stay on Soul Splitter. Mounting Despair right after no longer loses the selection.
+- **World map collectible icons stay on their spot when zooming**: icons near each other were moved onto a circle
+  several icons wide, a fixed distance on screen that the map did not keep when zooming in or out, so they seemed to
+  slide around. Only icons that really cover each other are now moved apart, by about one icon.
 - **Startup freeze**: the game could stop during startup, before the title screen, until Windows closed it as not
   responding. Two of DS2Fix's hooks going in at the same moment could leave game code unrunnable; they now go in one
   at a time. The freeze watchdog now also watches the startup and a game in the background, and logs every thread

@@ -83,6 +83,7 @@
 #include "gfx.h"
 #include "legendrowlogic.h"
 #include "log.h"
+#include "mapiconlogic.h"
 
 namespace fixes::collectibles {
 namespace {
@@ -159,9 +160,9 @@ constexpr float kHalo = 1.14f, kHaloAlpha = 0.5f;
 constexpr float kBackedDisc = 0.8f, kSquareDiag = 1.42f, kSmallArtMax = 44.0f;  // user: stonebites were barely visible at 26
 constexpr float kMapFoundIcon = 0.5f, kMapFoundAlpha = 0.8f;
 // Items closer than kSpreadNear of the marker size on screen are spread on a small circle (kSpreadRadius of the
-// marker size) around their middle, in a fixed order, so they don't cover each other. Map icon units are taken as
-// the movie's stage units (1280 across the screen) to turn that into world units.
-constexpr float kSpreadNear = 0.75f, kSpreadRadius = 0.5f, kIconUnitsAcross = 1280.0f;
+// marker size) around their middle, in a fixed order, so they don't cover each other. Map icon units are turned
+// into world units with the game's icon scale and viewport (worldmap::IconUnitWorld, mapiconlogic.h).
+constexpr float kSpreadNear = 0.75f, kSpreadRadius = 0.5f;
 // Size on the map, in the game's map icon units (the quad drawer scales them to the screen exactly as the game's own
 // markers, so the ratio holds at any resolution): the quest marker's size at the game's zoom, growing as DS2Fix's
 // zoom goes in, (1 / zoom) ^ kGrow, clamped to kMinSize .. kMaxSize of the marker (zoom 0.5: 1.23, 0.25: 1.4,
@@ -582,37 +583,11 @@ void OnIconPass(void* map, int level, float dt) {
             items.push_back({idx, s.x, s.y, got && mode == kDim});
         }
     }
-    // Spread the ones that would overlap (groups of items within kSpreadNear of each other, in table order).
-    if (haveView && items.size() > 1 && view[2] > view[0]) {
-        float perUnit = (view[2] - view[0]) / kIconUnitsAcross;  // world units per map icon unit
-        float nearDist = badge * kSpreadNear * perUnit, radius = badge * kSpreadRadius * perUnit;
-        std::vector<int> group(items.size(), -1);
-        for (size_t i = 0; i < items.size(); ++i) {
-            if (group[i] >= 0) continue;
-            group[i] = static_cast<int>(i);
-            std::vector<size_t> members{i};
-            for (size_t m = 0; m < members.size(); ++m)  // everything chained to the group
-                for (size_t j = i + 1; j < items.size(); ++j)
-                    if (group[j] < 0 && std::fabs(items[j].x - items[members[m]].x) < nearDist &&
-                        std::fabs(items[j].y - items[members[m]].y) < nearDist) {
-                        group[j] = static_cast<int>(i);
-                        members.push_back(j);
-                    }
-            if (members.size() < 2 || members.size() > 8) continue;  // a dense field (zoomed out): left as is
-            float cx = 0, cy = 0;
-            for (size_t m : members) {
-                cx += items[m].x;
-                cy += items[m].y;
-            }
-            cx /= members.size();
-            cy /= members.size();
-            for (size_t k = 0; k < members.size(); ++k) {
-                float a = 3.14159265f * (1.0f + 2.0f * k / members.size());  // first one to the left
-                items[members[k]].x = cx + radius * std::cos(a);
-                items[members[k]].y = cy + radius * std::sin(a);
-            }
-        }
-    }
+    // Spread the ones that would overlap (groups of items within kSpreadNear of each other, in table order), in
+    // the game's own icon size on screen (mapiconlogic.h): a fixed fraction of an icon, so the spread stays small.
+    float perUnit = haveView ? worldmap::IconUnitWorld() : 0;  // world units per map icon unit
+    if (!(perUnit > 0) && haveView) perUnit = mapiconlogic::WorldPerUnit(view[2] - view[0], 0, 0);
+    if (perUnit > 0) mapiconlogic::Spread(items, badge * kSpreadNear * perUnit, badge * kSpreadRadius * perUnit);
     for (const Item& it : items) {
         const auto& s = d::kSpots[it.idx];
         bool dim = it.dim;

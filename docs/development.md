@@ -531,6 +531,19 @@ It reads the active `MapParams` (`MinimapParams` or `FullmapParams` from the lev
 object is 0 when rendering the full map. DS2Fix mid-hooks right after the zoom product is computed and
 scales it for the full map only.
 
+Map icon size (`src/mapiconlogic.h`, unit tests in `tests/test_mapicons.cpp`): the full map's quad drawer
+(`0x140919E94`) draws an icon `size` map icon units square centred on its projected position, `size *
+IconScreenSizeScale^2 / viewport width` clip units across: `size * scale^2 / 2` pixels at any resolution
+(IconScreenSizeScale is MapParams `+0x30`; the viewport width is the renderer's, which the view function also takes,
+`edx` at the zoom hook, `ecx` the height). The full map is orthographic (MapParams `+0x34` AngleMap off: projection `2
+/ (ViewWidth * zoom)`, no parallax), so the game's icons, DS2Fix's collectibles and the waypoint all project with the
+same matrix and stay on their spots at any zoom. The collectibles' overlap spread took map icon units as 1280 across
+the screen: at 2560 px and scale 1 four times the real icon, so items 2-3 icons apart on screen counted as overlapping
+and were put on a circle two icons wide around their middle, a fixed distance on screen; zooming scaled the map art
+under them but not that offset, and groups formed and broke up as the distance on screen crossed the (too large)
+limit. The spread now uses the game's icon size (`worldmap::IconUnitWorld`, read each frame in the zoom hook); the map
+state log line names the icon scale, the viewport and the quest marker's size in pixels and world units.
+
 Log lines for map reports: `WorldMap: opened (zoom Z)`; a second later `WorldMap: map shown: ...` or `WorldMap: the game
 shows NO map here: ...` with the map area (`+0x50`), the map region the view draws (`+0x110`) and its tile count,
 whether the game drew the full map's icons with map data (the waypoint icon pass hook sees `+0x160 == 1`), the view
