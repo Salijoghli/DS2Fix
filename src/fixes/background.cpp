@@ -106,20 +106,28 @@ void Install() {
         logger::Write("Background: NOT applied (the game still pauses when its window loses focus)");
         return;
     }
+    // The pause the game may have taken already: its resume, and the flag through the platform object's getter. Read
+    // from the resume (never hooked), before the suspend is hooked: the hook's jump overwrites the suspend's call at
+    // +4 (a run with the read after the hook never had the lift).
+    if (uintptr_t resume = memory::Resolve(patches::kFocusResume)) {
+        uintptr_t call = resume + patches::kFocusPlatformCall;
+        if (*reinterpret_cast<const uint8_t*>(call) == 0xE8) {
+            uintptr_t getter = memory::RelTarget(call, 1, 5) + patches::kPlatformGetterLoad;
+            auto* b = reinterpret_cast<const uint8_t*>(getter);
+            if (b[0] == 0x48 && b[1] == 0x8B && b[2] == 0x05) {  // mov rax, [rip+X]
+                g_platform = reinterpret_cast<uint8_t* const*>(memory::RelTarget(getter, 3, 7));
+                g_resume = reinterpret_cast<void (*)()>(resume);
+            }
+        }
+    }
+    // fixes::audio reads the suspend's sound manager call at +0x54 later (SuspendAddress); the hook only rewrites the
+    // first two instructions (9 bytes), so that call stays as it is.
     g_hook = safetyhook::create_inline(reinterpret_cast<void*>(addr), reinterpret_cast<void*>(&SuspendDetour));
     if (!g_hook) {
         logger::Info("Background: failed to hook {:#x}", addr);
+        g_resume = nullptr;
         return;
     }
-    // The pause the game may have taken already: its resume, and the flag through the platform object's getter.
-    uintptr_t call = addr + patches::kFocusPlatformCall;
-    if (*reinterpret_cast<const uint8_t*>(call) == 0xE8) {
-        uintptr_t getter = memory::RelTarget(call, 1, 5) + patches::kPlatformGetterLoad;
-        auto* b = reinterpret_cast<const uint8_t*>(getter);
-        if (b[0] == 0x48 && b[1] == 0x8B && b[2] == 0x05)  // mov rax, [rip+X]
-            g_platform = reinterpret_cast<uint8_t* const*>(memory::RelTarget(getter, 3, 7));
-    }
-    if (g_platform.load()) g_resume = reinterpret_cast<void (*)()>(memory::Resolve(patches::kFocusResume));
     framelimiter::AddTickListener(&OnTick);
     int flag = FlagState();
     logger::Info("Background: the game keeps running when its window loses focus (suspend at {:#x} skipped); a "

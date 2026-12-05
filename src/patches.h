@@ -160,8 +160,8 @@ inline constexpr PatchSpec kFocusSuspend{
 inline constexpr PatchSpec kFocusResume{
     "background.focusResume", "48 83 EC 28 E8 ?? ?? ?? ?? 80 78 40 00 74 ?? E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 33 D2", 0,
     0xA196C, 0};
-// Both call the platform object's getter (0x14074F828) at +4; its `mov rax, [rip+X]` at +4 loads the object (null
-// until made), whose byte +0x40 is the inactive flag.
+// Both call the platform object's getter (0x14074F828) at +4 (read from the resume: the suspend's is under the hook's
+// jump); its `mov rax, [rip+X]` at +4 loads the object (null until made), whose byte +0x40 is the inactive flag.
 inline constexpr int kFocusPlatformCall = 4, kPlatformGetterLoad = 4, kPlatformInactiveFlag = 0x40;
 
 // Mouse cursor: in the per-frame player input update, where the game decides whether the Windows cursor shows
