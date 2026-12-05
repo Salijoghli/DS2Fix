@@ -23,6 +23,9 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   one it shows for possessed weapons): the item is destroyed, and what happens to its special ability (10% chance to
   carry over, or why it can't).
 ### Fixes
+- **Soul Splitter after riding Despair**: a Soul Splitter selection put aside while riding comes back after getting
+  off the horse, instead of being lost; it also stays selected when the game sets the gear of the bodies right after
+  a split or rejoin.
 - **Demon gun hold to drop** (DLC): the demon gun in the DLC90 area (`demon_gun_dlc90`) no longer drops on an
   interact tap; as with the other pickup guns, hold the key 0.3 s to drop it, and a tap opens chests and picks up items.
 - **Sacrifice panel**: with six properties shown, the carry-over note now sits beside the item's name inside the

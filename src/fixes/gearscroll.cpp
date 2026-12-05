@@ -33,7 +33,9 @@
 // Splitter, which DS2Fix selects itself: the middle click then went to the setter (refused) instead of firing
 // Redemption, and the shot was lost. A wheel notch is easy to roll by accident when clicking the wheel to fire. While
 // mounted the wheel and the controller buttons are left alone (the game's own D-pad use passes), an instant-gear
-// selection is dropped and middle click goes to the game.
+// selection is dropped and middle click goes to the game. It comes back 1 s after getting off the horse (on the body
+// you then control, if it has Soul Splitter): riding dropped it for good, which read as Soul Splitter getting lost
+// (live_1205 report: split, then Despair, 12:28:13).
 //
 // Split from standing. The game's gear button doesn't use gear directly: its handler (PlayerState, 0x1406185BC) asks
 // the active gear (vtable +0x590) and answers a move-state transition from the gear's desc (+0x3EC..+0x3F8), so the
@@ -227,6 +229,8 @@ void* g_lastOwner = nullptr;      // game thread: owner seen last tick
 uint64_t g_iconUntil = 0;         // game thread: keep re-applying the icon until then (the HUD redraws late)
 std::atomic<int> g_useQueued{0};  // middle clicks to turn into "use the instant gear"
 std::atomic<bool> g_mounted{false};  // the gear owner rides Despair (game thread -> window / XInput threads)
+bool g_selectAfterRide = false;      // game thread: Soul Splitter was selected when Despair was mounted
+double g_selectAfterRideT = 1e300;   // game thread: when to select it again (1 s after getting off)
 thread_local int t_ownSetter = 0;  // DS2Fix's own setActiveGear calls in progress on this thread
 std::atomic<double> g_ownUseT{-10};  // timing::Seconds when DS2Fix last used Soul Splitter (split / rejoin)
 std::atomic<void*> g_redraw{nullptr};  // the game selected this gear over Soul Splitter: redraw its icon (game thread)
@@ -349,8 +353,11 @@ void NoteMounted(bool mounted) {
     if (g_mounted.exchange(mounted) == mounted) return;
     if (mounted && g_virtual) {
         g_virtual = nullptr;  // middle click must reach the game (Redemption)
-        logger::Write("GearScroll: Soul Splitter selection dropped (riding Despair)");
+        g_selectAfterRide = true;
+        g_splitPending = false;
+        logger::Write("GearScroll: Soul Splitter selection put aside while riding Despair (back after getting off)");
     }
+    if (!mounted && g_selectAfterRide) g_selectAfterRideT = timing::Seconds() + 1.0;
     static int logs = 0;
     if (logs++ < 20)
         logger::Write(mounted ? "GearScroll: riding Despair, wheel and controller gear switching paused (only Redemption "
@@ -550,6 +557,7 @@ void ShowIcon(const char* icon, bool flash = true) {
 
 void Step(void* owner, int dir) {
     if (!g_canSet(owner)) return;
+    g_selectAfterRide = false;  // the player picks the gear himself now
     Handle gear[kMaxGear];
     int n = OwnedGear(owner, gear);
     Handle active;
@@ -611,6 +619,8 @@ void FollowOwner(void* owner) {
             logger::Write("GearScroll: Soul Splitter stays selected on the body you control");
             return;
         }
+    static int logs = 0;
+    if (logs++ < 20) logger::Write("GearScroll: the body you control has no Soul Splitter: selection ended");
 }
 
 // Game thread: the game's gear-button handler (PlayerState, this = the move state; +0x10 its desc, +0x18 the player).
@@ -674,9 +684,16 @@ void Tick(void* owner, long dw, int pad, int use) {
         else g_iconUntil = 0;
         Handle active;
         g_getActiveHook.call<Handle*>(owner, &active);
-        if (active.p != g_virtualOver) {
-            g_virtual = nullptr;  // the gear was changed some other way (the wheel); drop our selection
+        if (active.p != g_virtualOver && timing::Seconds() - g_ownUseT.load(std::memory_order_relaxed) < 2.0) {
+            g_virtualOver = active.p;  // the game set the body's gear right after a split / rejoin: keep the selection
+            static int logs = 0;
+            if (logs++ < 10)
+                logger::Write("GearScroll: active gear changed right after a split / rejoin: Soul Splitter stays selected");
+        } else if (active.p != g_virtualOver) {
+            g_virtual = nullptr;  // the gear was changed some other way: drop our selection
             g_splitPending = false;
+            static int logs = 0;
+            if (logs++ < 20) logger::Write("GearScroll: the active gear changed under Soul Splitter: selection ended");
         } else if (use > 0 && g_splitStill.load(std::memory_order_relaxed) && keymove::Hooked()) {
             // Stop first: a few move stick reads of zero, then the split (see "Split from standing" above).
             keymove::HoldStill(kStillReads);
@@ -692,6 +709,15 @@ void Tick(void* owner, long dw, int pad, int use) {
             if (g_canSet(owner)) CallSetter(owner, v);
             static int logs = 0;
             if (logs++ < 10) logger::Write("GearScroll: Soul Splitter used after the move stick was held at rest");
+        }
+    }
+    // Soul Splitter selected again after a ride on Despair (see NoteMounted).
+    if (g_selectAfterRide && timing::Seconds() >= g_selectAfterRideT) {
+        g_selectAfterRide = false;
+        g_selectAfterRideT = 1e300;
+        if (!g_virtual) {
+            FollowOwner(owner);
+            if (g_virtual) logger::Write("GearScroll: off Despair: Soul Splitter selected again");
         }
     }
     // The game picked a gear over Soul Splitter: set it again through the setter (as the wheel does when it comes back
