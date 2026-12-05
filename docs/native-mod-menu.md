@@ -689,8 +689,9 @@ Dumps: `D:\dev\re\swf2\CharacterMenu_Options.swf` (AS: `D:\dev\re\as2\CharacterM
 - Cheats' toggles joined Enable cheats under no title ("Cheats/Toggles" -> "Cheats"), the graphics preset row has none
   either ("Graphics/Preset" -> "Graphics"). The Appearance section moved after the HUD sections so the Interface tab
   (now with the Hide / Always show rows) fits 3 x 8 slots without scrolling outside Custom.
-- Tooltip right above the row's body (or the tab icon), 12 px in from its left edge, 3 px gap; below it only when
-  there is no room above.
+- Tooltip right on the row's body, its top on the row's top and 12 px in from its left edge, moved up / in only to
+  stay on screen (user review 2026-12-03: "right on them"). A tab icon's goes right above the icon, 3 px gap; below
+  it only when there is no room above.
 - Tab title: the ds2fixTitle copy is still made (the headings are copies of it) and hidden with the old Header
   afterwards. The icons' tooltips name the tabs (IconRect: the middle 55 px of each 64 px icon).
 - Tab icons: the Options movie has only Button_Game / UI / Audio / Video (Button = Button_Game's controller). Cheats

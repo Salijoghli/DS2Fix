@@ -112,7 +112,7 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   rows are always there and apply with every HUD layout preset.
 - **Mod Settings page layout**: checkbox rows line up with the slider rows (same left and right edge); a section that
   goes on in the next column has no "(cont.)" title, and Cheats' toggles and the graphics preset have no title of
-  their own; tooltips show right above the row; every tab has its own icon (Cheats no longer shares the controller),
+  their own; tooltips show right on the row; every tab has its own icon (Cheats no longer shares the controller),
   with the tab's name as a tooltip instead of a title above the icons; long tabs scroll with the mouse wheel and by
   dragging the scroll bar. Every column's rows start on the same line (a column that goes on with a section leaves its
   title line empty), no section leaves a single row alone at a column's top, and sections stay whole where they fit;

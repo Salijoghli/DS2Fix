@@ -3,7 +3,7 @@
 // at the same left and right edge (checkbox and slider rows alike), every row and heading in one slot on the same Y
 // lines in every column, headings right above their rows (a section going on in the next column just goes on at its
 // top, without a heading), nothing over anything else; a tab that doesn't fit scrolls to every row, also with the
-// mouse wheel and the scroll indicator. The tooltip goes right above its row or tab icon, on screen, never over it.
+// mouse wheel and the scroll indicator. A row's tooltip goes right on the row (top on its top, kTipInset in), a tab icon's right above the icon, on screen.
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -452,7 +452,7 @@ TEST_CASE("Mod Settings: a cropped screen moves the columns in and fits fewer of
     CHECK(v.b == kStageH);
 }
 
-TEST_CASE("Mod Settings: the tooltip goes right above its row, a little in from its left edge, inside the screen") {
+TEST_CASE("Mod Settings: the tooltip goes right on its row, a little in from its left edge, inside the screen") {
     for (auto& sc : kScreens)
         for (bool cropped : {false, true}) {
             Area a = AreaFor(sc, cropped);
