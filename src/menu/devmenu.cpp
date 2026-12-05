@@ -279,6 +279,12 @@ void Testing() {
     if (ImGui::Checkbox("Aim: target name at lock-on size", &targetScale)) fixes::gun::SetAimTargetScaleFix(targetScale);
     ImGui::SameLine();
     ImGui::TextDisabled("on: while aiming, the target's name / level keep their lock-on size; off: the game's aim scale");
+    // The game's own pickup guns (recoil kick, movement spread, aim circle, drop on a tap): for comparing with
+    // DS2Fix's changes in game. Session only, starts off.
+    static bool s_gunsGame = false;
+    if (ImGui::Checkbox("Guns: the game's own behaviour", &s_gunsGame)) fixes::gun::test::ForceGame(s_gunsGame);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: DS2Fix's pickup gun changes off (tap drops, recoil, spread, aim circle); this session only");
     bool holdAll = fixes::gun::HoldAllGuns();
     if (ImGui::Checkbox("Hold to drop: every gun", &holdAll)) fixes::gun::SetHoldAllGuns(holdAll);
     ImGui::SameLine();
