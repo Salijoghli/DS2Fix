@@ -648,6 +648,7 @@ int g_walkLogs = 0;               // fault log lines written (at most 10 per ses
 bool g_walkLoggedThisHide = false;
 unsigned g_walkFaultsHide = 0;    // g_walkFault.count when the current hide started
 bool g_attachLoggedThisHide = false;
+bool g_hiding = false;            // between the first SetDeathHidden(true) of a hide and the put-back
 
 void* RenderObject(void* sub) { return static_cast<char*>(sub) + kSubRenderObject; }
 
@@ -798,7 +799,6 @@ int FindBodies(void* player, void* (&out)[deathbodies::kMax], int (&role)[deathb
 constexpr int kObjWorld = 0x58;          // WorldObject: World*
 constexpr int kWorldComponents = 0x170;  // World: component map (head node at +0)
 constexpr int kAttachMap = 0x10;         // attachment manager: its map of attached objects (head node at +0)
-constexpr int kNodeLeft = 0, kNodeRoot = 8, kNodeRight = 0x10, kNodeIsNil = 0x19, kNodeKey = 0x20, kNodeValue = 0x28;
 constexpr int kAttachParent = 0x30;      // attached object's node: the object it hangs on
 constexpr int kMaxPairs = 1024;
 const uint64_t* g_attachType = nullptr;  // the attachment manager's type key (nullptr: pattern not found)
@@ -807,63 +807,83 @@ int g_pairCount = 0;
 void* g_attached[attachwalk::kMaxOut] = {};
 int g_attachedCount = 0;
 
-bool IsNil(void* node) { return !node || At<uint8_t>(node, kNodeIsNil) != 0; }
-
-// The value under `key` in the std::map whose head node is `head`. SEH by the caller.
-void* MapFind(void* head, uint64_t key) {
-    void* best = nullptr;
-    void* node = At<void*>(head, kNodeRoot);
-    for (int g = 0; g < 64 && !IsNil(node); ++g) {
-        if (At<uint64_t>(node, kNodeKey) < key) {
-            node = At<void*>(node, kNodeRight);
-        } else {
-            best = node;
-            node = At<void*>(node, kNodeLeft);
-        }
-    }
-    return best && At<uint64_t>(best, kNodeKey) == key ? At<void*>(best, kNodeValue) : nullptr;
+// The value under `key` in the std::map at `map` (stdmap, effecthidelogic.h). SEH by the caller.
+void* MapFind(void* map, uint64_t key) {
+    const void* node = stdmap::Find(map, key);
+    return node ? stdmap::Read<void*>(node, stdmap::kValue) : nullptr;
 }
 
-// Every node of the attachment map (in order): {child, parent}. SEH by the caller.
-int ReadPairs(void* head) {
-    void* stack[64];
-    int sp = 0, n = 0, guard = 0;
-    void* node = At<void*>(head, kNodeRoot);
-    while ((!IsNil(node) || sp) && ++guard < 4 * kMaxPairs) {
-        if (!IsNil(node)) {
-            if (sp >= 64) break;
-            stack[sp++] = node;
-            node = At<void*>(node, kNodeLeft);
-        } else {
-            node = stack[--sp];
-            if (n < kMaxPairs) {
-                g_pairs[n][0] = At<void*>(node, kNodeKey);
-                g_pairs[n][1] = At<void*>(node, kAttachParent);
-                ++n;
-            }
-            node = At<void*>(node, kNodeRight);
-        }
-    }
+// Every node of the attachment map at `map` (in order): {child, parent}. SEH by the caller.
+int ReadPairs(void* map) {
+    int n = 0;
+    stdmap::ForEach(map, kMaxPairs, [&n](const void* node) {
+        g_pairs[n][0] = stdmap::Read<void*>(node, stdmap::kKey);
+        g_pairs[n][1] = stdmap::Read<void*>(node, kAttachParent);
+        ++n;
+    });
     return n;
 }
+
+// Why the last FindAttached found nothing (for the log).
+enum class AttachWhy { Ok, NoPattern, NoWorld, NoManager, Fault, Off };
+AttachWhy g_attachWhy = AttachWhy::Ok;
+bool g_attachOff = false;  // a fault while reading the maps: not read again this session (never a fault per frame)
 
 // What hangs on the bodies (and, split, what they hang on) right now, into g_attached. false: the manager wasn't found.
 bool FindAttached(void* const* bodies, int nb, bool split) {
     g_attachedCount = 0;
     g_pairCount = 0;
-    if (!g_attachType || nb <= 0) return false;
+    if (nb <= 0) return false;
+    if (!g_attachType || g_attachOff) {
+        g_attachWhy = g_attachOff ? AttachWhy::Off : AttachWhy::NoPattern;
+        return false;
+    }
     __try {
         void* world = At<void*>(bodies[0], kObjWorld);
-        if (!memory::LooksLikeObject(world)) return false;
+        if (!memory::LooksLikeObject(world)) {
+            g_attachWhy = AttachWhy::NoWorld;
+            return false;
+        }
         void* mgr = MapFind(static_cast<char*>(world) + kWorldComponents, *g_attachType);
-        if (!memory::LooksLikeObject(mgr)) return false;
+        if (!memory::LooksLikeObject(mgr)) {
+            g_attachWhy = AttachWhy::NoManager;
+            return false;
+        }
         g_pairCount = ReadPairs(static_cast<char*>(mgr) + kAttachMap);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_pairCount = 0;
+        g_attachOff = true;
+        g_attachWhy = AttachWhy::Fault;
         return false;
     }
+    g_attachWhy = AttachWhy::Ok;
     g_attachedCount = attachwalk::Collect<void*>(&g_pairs[0][0], g_pairCount, bodies, nb, split, g_attached);
     return true;
+}
+
+// Split: every object of Soul Splitter's own in the attachment map (script class gear_splitter/..., not one of the
+// bodies), whatever it hangs on or what hangs on it: the reaper figure (gear_splitter/splitterfocusactor) is hidden
+// even when it hangs on none of the bodies. Found once per hide (class names are not read every frame); a reference
+// is held on each until the hide ends.
+constexpr int kMaxSplitObjs = 8;
+void* g_splitObjs[kMaxSplitObjs] = {};
+int g_splitObjCount = 0;
+
+void DropSplitterObjects() {
+    for (int i = 0; i < g_splitObjCount; ++i) Release(g_splitObjs[i]);
+    g_splitObjCount = 0;
+}
+
+void ScanSplitterObjects(void* const* bodies, int nb) {
+    DropSplitterObjects();
+    for (int k = 0; k < g_pairCount * 2 && g_splitObjCount < kMaxSplitObjs; ++k) {
+        void* obj = g_pairs[k / 2][k % 2];
+        if (!obj || attachwalk::In<void*>(bodies, nb, obj) || attachwalk::In<void*>(g_splitObjs, g_splitObjCount, obj))
+            continue;
+        if (itemhelp::ItemClassName(obj).rfind("gear_splitter/", 0) != 0) continue;
+        _InterlockedIncrement(reinterpret_cast<volatile long*>(static_cast<char*>(obj) + 8));
+        g_splitObjs[g_splitObjCount++] = obj;
+    }
 }
 
 // The visual of an object hanging on Death (a WorldObject's, +0xE8), nullptr if none or not an object.
@@ -1008,6 +1028,8 @@ void ForEachDeathVisual(void* player, void* heldGun, Fn&& fn) {
     FindAttached(bodies, n, split);
     for (int i = 0; i < g_attachedCount; ++i)
         if (void* av = AttachedVisual(g_attached[i])) fn(av, 1);
+    for (int i = 0; i < g_splitObjCount; ++i)
+        if (void* sv = AttachedVisual(g_splitObjs[i])) fn(sv, 1);
     if (void* gv = GunVisual(heldGun)) fn(gv, 2);
 }
 
@@ -1323,9 +1345,15 @@ std::string ObjLabel(void* obj) {
 
 void LogAttached(bool ok) {
     if (!ok) {
+        const char* why = g_attachWhy == AttachWhy::NoPattern ? "pattern not found"
+                          : g_attachWhy == AttachWhy::NoWorld   ? "not reached (Death's world pointer is no object)"
+                          : g_attachWhy == AttachWhy::NoManager ? "not found in the world's components"
+                          : g_attachWhy == AttachWhy::Fault     ? "could not be read (a guarded fault; not read again)"
+                          : g_attachWhy == AttachWhy::Off       ? "not read (a fault earlier this session)"
+                                                                : "not found";
         logger::Info("Appearance: photo mode hide: the world's attachment manager {}; objects hanging on Death are not "
                      "hidden",
-                     g_attachType ? "not found" : "pattern not found");
+                     why);
         return;
     }
     std::string list;
@@ -1342,13 +1370,16 @@ void LogAttached(bool ok) {
                  g_pairCount, g_attachedCount, g_attachedCount ? ": " : "", list);
     if (!g_split) return;
     std::string spl;
-    int shown = 0;
-    for (int k = 0; k < g_pairCount && shown < 8; ++k) {
-        std::string c = ObjLabel(g_pairs[k][0]), p = ObjLabel(g_pairs[k][1]);
-        if (c.find("splitter") == std::string::npos && p.find("splitter") == std::string::npos) continue;
-        spl += std::string(shown++ ? ", " : "") + c + " on " + p;
+    for (int i = 0; i < g_splitObjCount; ++i) {
+        void* with = nullptr;
+        for (int k = 0; k < g_pairCount && !with; ++k)
+            if (g_pairs[k][0] == g_splitObjs[i]) with = g_pairs[k][1];
+            else if (g_pairs[k][1] == g_splitObjs[i]) with = g_pairs[k][0];
+        spl += std::string(i ? ", " : "") + ObjLabel(g_splitObjs[i]) + " (with " + (with ? ObjLabel(with) : "?") +
+               (AttachedVisual(g_splitObjs[i]) ? ")" : ", no visual)");
     }
-    logger::Info("Appearance: photo mode hide: Soul Splitter attachments: {}", shown ? spl : std::string("none"));
+    logger::Info("Appearance: photo mode hide: Soul Splitter objects in the attachments (hidden too): {}",
+                 g_splitObjCount ? spl : std::string("none"));
 }
 
 bool SetDeathHidden(bool hidden, void* heldGun, bool effects) {
@@ -1357,17 +1388,21 @@ bool SetDeathHidden(bool hidden, void* heldGun, bool effects) {
     }
     if (!hidden) {
         if (g_outCount) PutBackAll();
+        DropSplitterObjects();
+        g_hiding = false;
         return true;
     }
     if (!g_ready || !g_sceneAdd || !g_sceneRemove) return false;
     void* player = Player();
     if (!ActorVisual(player)) return false;
-    if (!g_outCount) {  // a new hide: the last put-back list is history (its parts may be gone)
+    if (!g_hiding) {  // a new hide: the last put-back list is history (its parts may be gone)
+        g_hiding = true;
         g_backCount = 0;
         g_itemsHidden = 0;
         g_walkLoggedThisHide = false;
         g_walkFaultsHide = g_walkFault.count;
         g_attachLoggedThisHide = false;
+        DropSplitterObjects();
     }
     // Every body of Death's: the one in control and, split by Soul Splitter, the other soul and his stone body.
     g_bodyCount = FindBodies(player, g_bodies, g_bodyRole, g_split);
@@ -1384,12 +1419,15 @@ bool SetDeathHidden(bool hidden, void* heldGun, bool effects) {
     // What hangs on his bodies (the attachment manager; Soul Splitter's reaper figure between the souls) and, split,
     // what they hang on.
     bool attachOk = FindAttached(g_bodies, g_bodyCount, g_split);
-    for (int i = 0; i < g_attachedCount; ++i)
-        if (void* av = AttachedVisual(g_attached[i])) TakeOutVisual(av, 4, 0, true);
-    if (!g_attachLoggedThisHide) {
+    if (!g_attachLoggedThisHide) {  // the first frame of a hide
         g_attachLoggedThisHide = true;
+        if (attachOk && g_split) ScanSplitterObjects(g_bodies, g_bodyCount);
         LogAttached(attachOk);
     }
+    for (int i = 0; i < g_attachedCount; ++i)
+        if (void* av = AttachedVisual(g_attached[i])) TakeOutVisual(av, 4, 0, true);
+    for (int i = 0; i < g_splitObjCount; ++i)
+        if (void* sv = AttachedVisual(g_splitObjs[i])) TakeOutVisual(sv, 4, 0, true);
     // A pickup gun in his hands (Salvation, the Earth guns): not an inventory item, its own world object on his BFG
     // attach point.
     if (void* gv = GunVisual(heldGun)) TakeOutVisual(gv, 2, 0, true);

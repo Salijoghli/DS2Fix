@@ -7,6 +7,7 @@
 // "not drawn" byte, the one the game's own fade sets for all effects of a visual. DS2Fix sets that byte while Death is
 // hidden and remembers which ones it set, so only those are cleared again.
 #include <cstdint>
+#include <cstring>
 
 namespace effecthide {
 // The effect set's weak handle {block, serial}: alive while the block's word at +8 holds serial << 2 (the game's check).
@@ -131,3 +132,68 @@ constexpr int Collect(const P* pairs, int n, const P* bodies, int nb, bool split
     return m;
 }
 }  // namespace attachwalk
+
+// Reading an MSVC std::map in game memory (the world's component map, the attachment manager's map). The map object
+// holds its head node pointer at +0 (+8: the size); the head's +8 is the root. Nodes: left +0, parent +8, right +0x10,
+// isnil byte +0x19 (the head and the leaves' children are nil), key +0x20, value from +0x28. 090fedf read the map
+// object's +8 (the size, 0x25) as the root: a fault every frame. Plain reads: the caller guards them (SEH).
+namespace stdmap {
+constexpr int kLeft = 0, kRoot = 8, kRight = 0x10, kIsNil = 0x19, kKey = 0x20, kValue = 0x28;
+
+template <class T>
+T Read(const void* p, int off) {
+    T v;
+    std::memcpy(&v, static_cast<const char*>(p) + off, sizeof v);
+    return v;
+}
+// A node pointer that can be one (heap address, 8-aligned); anything else ends a walk as if it were nil.
+inline bool Plausible(const void* p) {
+    auto v = reinterpret_cast<uintptr_t>(p);
+    return v >= 0x10000 && v < 0x00007FFFFFFFFFFFull && !(v & 7);
+}
+inline bool IsNil(const void* node) { return !Plausible(node) || Read<uint8_t>(node, kIsNil) != 0; }
+inline const void* Head(const void* map) {
+    auto h = Read<const void*>(map, 0);
+    return Plausible(h) ? h : nullptr;
+}
+
+// The node with `key` (keys compared unsigned, as the game's lookups do), nullptr if none.
+inline const void* Find(const void* map, uint64_t key) {
+    const void* head = Head(map);
+    if (!head) return nullptr;
+    const void* best = nullptr;
+    const void* node = Read<const void*>(head, kRoot);
+    for (int g = 0; g < 64 && !IsNil(node); ++g) {
+        if (Read<uint64_t>(node, kKey) < key) {
+            node = Read<const void*>(node, kRight);
+        } else {
+            best = node;
+            node = Read<const void*>(node, kLeft);
+        }
+    }
+    return best && Read<uint64_t>(best, kKey) == key ? best : nullptr;
+}
+
+// Calls fn(node) for every node in key order, at most `cap`; returns how many.
+template <class Fn>
+int ForEach(const void* map, int cap, Fn&& fn) {
+    const void* head = Head(map);
+    if (!head) return 0;
+    const void* stack[64];
+    int sp = 0, n = 0, guard = 0;
+    const void* node = Read<const void*>(head, kRoot);
+    while ((!IsNil(node) || sp) && n < cap && ++guard < 4 * cap + 64) {
+        if (!IsNil(node)) {
+            if (sp >= 64) break;
+            stack[sp++] = node;
+            node = Read<const void*>(node, kLeft);
+        } else {
+            node = stack[--sp];
+            fn(node);
+            ++n;
+            node = Read<const void*>(node, kRight);
+        }
+    }
+    return n;
+}
+}  // namespace stdmap

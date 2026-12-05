@@ -543,9 +543,14 @@ component map at World+0x170, found under the type key the attach code passes; b
 calling anything) has a node per attached object, child at +0x20 and the object it hangs on at +0x30. Objects hanging
 on a body, and on those in turn, are hidden with him (a carried lantern, Dust if perched on him); split, also what a
 body hangs on (on the horse Death hangs on Despair, who stays: only while split). Soul Splitter's big see-through reaper
-figure between the souls stayed drawn without this. Each hide logs the attachments it found by script class
-(`Appearance: photo mode hide: N attachment(s) in the world, M object(s) hang on Death's bodies: ...`) and, split,
-every attachment of a Soul Splitter object (`gear_splitter/...`), to tell what else might still be drawn.
+figure between the souls stayed drawn without this. Split, every object of Soul Splitter's own found in the
+attachment map (script class `gear_splitter/...`, not a body: the reaper figure is `gear_splitter/splitterfocusactor`)
+is hidden too, whatever it hangs on; those are looked up once per hide and held (a reference) until it ends. Each hide
+logs the attachments it found by script class (`Appearance: photo mode hide: N attachment(s) in the world, M object(s)
+hang on Death's bodies: ...`, split also `... Soul Splitter objects in the attachments (hidden too): ...`). A map
+object holds its head node pointer at +0 and the head's +8 is the root (`effecthidelogic.h` `stdmap`, unit tested);
+reading the map object's +8 (its size) as the root faulted every frame in the first try. A fault while reading the
+maps turns this part off for the session (logged), never a fault per frame.
 
 Effects are not mesh parts: everything the game plays on a visual (Deathgrip's GhostHook_Gauntlet_Active / _Inactive
 and Voidwalker's Voidwalker_Active on his hands, weapon trails and attack effects, item ambient effects, script

@@ -2,6 +2,8 @@
 #include <doctest/doctest.h>
 
 #include <cctype>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <cwchar>
 #include <set>
@@ -280,4 +282,60 @@ TEST_CASE("appearance: photo mode hides what hangs on Death (effecthidelogic.h a
     CHECK(Collect<P>(bodyOnBody, 4, bodies, 3, true, out) == 1);
     CHECK(In<P>(bodies, 3, death));
     CHECK_FALSE(In<P>(bodies, 3, horse));
+}
+
+namespace {
+// An MSVC std::map node as the game lays it out (the attachment manager's: key = child, +0x30 = what it hangs on).
+struct alignas(8) MapNode {
+    MapNode* left = nullptr;
+    MapNode* parent = nullptr;
+    MapNode* right = nullptr;
+    char color = 0, isnil = 0;
+    char pad[6] = {};
+    uint64_t key = 0;
+    uint64_t value = 0;
+    uint64_t hangsOn = 0;
+};
+static_assert(offsetof(MapNode, isnil) == 0x19 && offsetof(MapNode, key) == 0x20 && offsetof(MapNode, value) == 0x28 &&
+              offsetof(MapNode, hangsOn) == 0x30);
+struct MapObj {
+    MapNode* head;
+    uint64_t size;
+};
+}  // namespace
+
+TEST_CASE("appearance: reading the game's std::map (effecthidelogic.h stdmap)") {
+    // head (nil) <- root 20, children 10 and 30.
+    MapNode head, n10, n20, n30;
+    head.isnil = 1;
+    head.parent = &n20;  // the head's +8: the root
+    n20.key = 20, n20.value = 200, n20.left = &n10, n20.right = &n30, n20.parent = &head;
+    n10.key = 10, n10.value = 100, n10.left = &head, n10.right = &head, n10.parent = &n20;
+    n30.key = 30, n30.value = 300, n30.left = &head, n30.right = &head, n30.parent = &n20;
+    head.left = &n10, head.right = &n30;
+    MapObj map{&head, 3};  // +8 is the size: 090fedf took it for the root (a small number, a fault every frame)
+    auto* found = static_cast<const MapNode*>(stdmap::Find(&map, 30));
+    REQUIRE(found != nullptr);
+    CHECK(found->value == 300);
+    CHECK(stdmap::Find(&map, 10) == &n10);
+    CHECK(stdmap::Find(&map, 25) == nullptr);
+    CHECK(stdmap::Find(&map, 40) == nullptr);
+    uint64_t keys[4] = {};
+    int seen = 0;
+    int n = stdmap::ForEach(&map, 8, [&](const void* node) { keys[seen++] = static_cast<const MapNode*>(node)->key; });
+    CHECK(n == 3);
+    CHECK(keys[0] == 10);
+    CHECK(keys[1] == 20);
+    CHECK(keys[2] == 30);
+    CHECK(stdmap::ForEach(&map, 2, [](const void*) {}) == 2);  // capped
+    // An empty map (root = head) and a map object whose head isn't a pointer: nothing, no read through it.
+    MapNode emptyHead;
+    emptyHead.isnil = 1;
+    emptyHead.parent = &emptyHead;
+    MapObj empty{&emptyHead, 0};
+    CHECK(stdmap::Find(&empty, 10) == nullptr);
+    CHECK(stdmap::ForEach(&empty, 8, [](const void*) {}) == 0);
+    MapObj bogus{reinterpret_cast<MapNode*>(uintptr_t{0x25}), 0};
+    CHECK(stdmap::Find(&bogus, 10) == nullptr);
+    CHECK(stdmap::ForEach(&bogus, 8, [](const void*) {}) == 0);
 }
