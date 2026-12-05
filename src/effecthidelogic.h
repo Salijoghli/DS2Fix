@@ -69,3 +69,27 @@ constexpr const char* RoleName(int role) {
     return role == kInControl ? "the body in control" : role == kDeath ? "Death's stone body" : "the other soul";
 }
 }  // namespace deathbodies
+
+// Where the mesh parts are under a visual (a body's visual, an item's visual). Depth 0 is that visual, 1 its own
+// sub-visuals (what the hide always looked at), deeper ones the sub-visuals of sub-visuals that are no mesh themselves
+// (a visual holding two pistol meshes). A mesh visual is taken as a whole and never looked into: its +0x28 is no
+// sub-visual list (read as one, it gave 0xFFFFFFFFFFFFFFFF pointers and a fault that stopped the whole walk after the
+// first part, 2026-12-05 test: 1 part hidden instead of 19). Below depth 1 a pointer must look like an object, and a
+// list read below the top visual may have at most kMaxDeepList entries.
+namespace meshwalk {
+constexpr int kMaxDepth = 4;
+constexpr int kMaxTopList = 256, kMaxDeepList = 64;
+enum class Step { Take, Descend, Skip };
+// looksLikeObject is only asked for below depth 1 (pass true otherwise).
+constexpr Step Decide(bool isMesh, bool looksLikeObject, int depth) {
+    if (depth >= 2 && !looksLikeObject) return Step::Skip;
+    if (isMesh) return Step::Take;
+    return depth < kMaxDepth ? Step::Descend : Step::Skip;
+}
+// How many entries of a visual's sub-visual list at `depth` (its count n) are looked at; 0 = not a list.
+constexpr int ListCount(int n, int depth) {
+    if (n <= 0) return 0;
+    if (depth == 0) return n < kMaxTopList ? n : kMaxTopList;
+    return n <= kMaxDeepList ? n : 0;
+}
+}  // namespace meshwalk

@@ -92,6 +92,8 @@ void CheckDeathHidden(const char* what) {
     logger::Info("PhotoTest:   {} bod{}{}; {} mesh parts of his gear and other items ({} items with parts)", h.bodies,
                  h.bodies == 1 ? "y" : "ies", h.split ? " (split by Soul Splitter)" : "", h.itemParts, h.items);
     if (h.retaken) logger::Info("PhotoTest:   the game put {} part(s) back meanwhile; taken out again", h.retaken);
+    Check(h.walkFaults == 0, std::string(what) + F(": no guarded faults while looking through his visuals (%.0f)",
+                                                    h.walkFaults));
 }
 void CheckDeathBack(const char* what) {
     auto h = fixes::appearance::GetHideState();

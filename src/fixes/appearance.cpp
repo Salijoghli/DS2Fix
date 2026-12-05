@@ -619,7 +619,6 @@ SceneRemove_t g_sceneRemove = nullptr;
 // in a scene).
 constexpr int kKinds = 4;
 static_assert(sizeof(HideState::partsOf) / sizeof(int) == deathbodies::kMax, "HideState's per-body arrays");
-constexpr int kMaxMeshDepth = 4;       // sub-visual levels looked through for mesh parts
 constexpr int kPlayerShared = 0xE18;   // Player: the player data Death and his Soul Splitter bodies share
 constexpr int kSharedSplitter = 0x18;  // player data: the DeathSplitter (nullptr until Soul Splitter was used)
 constexpr int kSharedSplit = 0x11;     // player data: set while split
@@ -643,6 +642,10 @@ int g_bodyCount = 0;
 int g_bodyParts[deathbodies::kMax] = {};
 bool g_split = false;
 int g_itemsHidden = 0;  // inventory items of his whose visual had parts taken out (kinds 1 and 3)
+unsigned g_walkFaultsLogged = 0;  // guarded faults of the mesh walk already logged
+int g_walkLogs = 0;               // fault log lines written (at most 10 per session)
+bool g_walkLoggedThisHide = false;
+unsigned g_walkFaultsHide = 0;    // g_walkFault.count when the current hide started
 
 void* RenderObject(void* sub) { return static_cast<char*>(sub) + kSubRenderObject; }
 
@@ -664,26 +667,61 @@ bool TakeOut(void* sub, int kind, int body) {
     return true;
 }
 
-// The mesh parts under a visual: its mesh sub-visuals and theirs, also below sub-visuals that are no mesh themselves
-// (a visual holding two pistol meshes; only the first level was looked at before and Redemption's pistols stayed).
-// `self`: the visual itself is a part too when it is a mesh visual (an item's visual; not Death's own, whose meshes
-// are its sub-visuals). Every sub-visual is a Visual (+0x28 / +0x30 its own sub-visuals, as the attach code reads them).
-// Returns the parts newly taken out. SEH by the caller.
-int TakeOutTree(void* visual, int kind, int body, bool self, int depth) {
-    int taken = 0;
-    if (self && IsMeshVisual(visual)) taken += TakeOut(visual, kind, body);
-    if (depth >= kMaxMeshDepth) return taken;
-    int n = At<int>(visual, kVisualSubs + 8);
+// The mesh parts under a visual (meshwalk, effecthidelogic.h): its mesh sub-visuals, and those under sub-visuals that
+// are no mesh themselves (a visual holding two pistol meshes). A mesh visual is taken as a whole, never looked into.
+// Every visual is looked at under its own guard, so a fault (counted and logged) loses only that branch; a fault in
+// the first part's branch used to stop the whole walk. Returns the parts newly taken out.
+struct WalkFault {
+    unsigned count = 0;     // guarded faults since startup
+    uintptr_t at = 0, read = 0;
+    unsigned code = 0;
+    int depth = 0, kind = 0;
+};
+WalkFault g_walkFault;
+
+int WalkFilter(EXCEPTION_POINTERS* e, int depth, int kind) {
+    ++g_walkFault.count;
+    g_walkFault.code = e->ExceptionRecord->ExceptionCode;
+    g_walkFault.at = reinterpret_cast<uintptr_t>(e->ExceptionRecord->ExceptionAddress);
+    g_walkFault.read = e->ExceptionRecord->NumberParameters >= 2 ? e->ExceptionRecord->ExceptionInformation[1] : 0;
+    g_walkFault.depth = depth;
+    g_walkFault.kind = kind;
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+int TakeOutNode(void* v, int kind, int body, int depth);
+
+// The entries of `visual`'s sub-visual list (the visual at `depth`). SEH by the caller.
+int TakeOutSubs(void* visual, int kind, int body, int depth) {
+    int n = meshwalk::ListCount(At<int>(visual, kVisualSubs + 8), depth);
     void** subs = n > 0 ? At<void**>(visual, kVisualSubs) : nullptr;
-    for (int i = 0; i < n && i < 256 && subs; ++i)
-        if (subs[i] && subs[i] != visual) taken += TakeOutTree(subs[i], kind, body, true, depth + 1);
+    int taken = 0;
+    for (int i = 0; i < n && subs; ++i)
+        if (subs[i] && subs[i] != visual) taken += TakeOutNode(subs[i], kind, body, depth + 1);
     return taken;
 }
 
-int TakeOutVisual(void* visual, int kind, int body, bool self) {
+// One visual at `depth`, under its own guard.
+int TakeOutNode(void* v, int kind, int body, int depth) {
     __try {
-        return TakeOutTree(visual, kind, body, self, 0);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        bool looks = depth < 2 || memory::LooksLikeObject(v);
+        switch (meshwalk::Decide(looks && IsMeshVisual(v), looks, depth)) {
+            case meshwalk::Step::Take: return TakeOut(v, kind, body) ? 1 : 0;
+            case meshwalk::Step::Descend: return TakeOutSubs(v, kind, body, depth);
+            default: return 0;
+        }
+    } __except (WalkFilter(GetExceptionInformation(), depth, kind)) {
+        return 0;
+    }
+}
+
+// `self`: the visual itself may be a part (an item's visual: a mesh is taken, anything else looked into); not for a
+// body's visual, whose meshes are its sub-visuals.
+int TakeOutVisual(void* visual, int kind, int body, bool self) {
+    if (self) return TakeOutNode(visual, kind, body, 0);
+    __try {
+        return TakeOutSubs(visual, kind, body, 0);
+    } __except (WalkFilter(GetExceptionInformation(), 0, kind)) {
         return 0;
     }
 }
@@ -1197,6 +1235,8 @@ bool SetDeathHidden(bool hidden, void* heldGun, bool effects) {
     if (!g_outCount) {  // a new hide: the last put-back list is history (its parts may be gone)
         g_backCount = 0;
         g_itemsHidden = 0;
+        g_walkLoggedThisHide = false;
+        g_walkFaultsHide = g_walkFault.count;
     }
     // Every body of Death's: the one in control and, split by Soul Splitter, the other soul and his stone body.
     g_bodyCount = FindBodies(player, g_bodies, g_bodyRole, g_split);
@@ -1213,6 +1253,16 @@ bool SetDeathHidden(bool hidden, void* heldGun, bool effects) {
     // A pickup gun in his hands (Salvation, the Earth guns): not an inventory item, its own world object on his BFG
     // attach point.
     if (void* gv = GunVisual(heldGun)) TakeOutVisual(gv, 2, 0, true);
+    // One line per hide (the walk runs every frame), at most 10 in a session.
+    if (g_walkFault.count != g_walkFaultsLogged && !g_walkLoggedThisHide && g_walkLogs < 10) {
+        ++g_walkLogs;
+        g_walkLoggedThisHide = true;
+        logger::Info("Appearance: photo mode hide: {} guarded fault(s) while looking through Death's visuals (last: code "
+                     "{:#x} reading {:#x} at {:#x}, depth {}, kind {}); that branch was skipped",
+                     g_walkFault.count - g_walkFaultsLogged, g_walkFault.code, g_walkFault.read, g_walkFault.at,
+                     g_walkFault.depth, g_walkFault.kind);
+    }
+    g_walkFaultsLogged = g_walkFault.count;
     int counts[kKinds] = {};
     int perBody[deathbodies::kMax] = {};
     for (int i = 0; i < g_outCount; ++i) {
@@ -1242,6 +1292,7 @@ HideState GetHideState() {
     s.gunParts = g_outGun.load();
     s.itemParts = g_outItems.load();
     s.items = g_itemsHidden;
+    s.walkFaults = g_walkFault.count - g_walkFaultsHide;
     s.split = g_split;
     s.bodies = g_bodyCount;
     for (int b = 0; b < g_bodyCount && b < deathbodies::kMax; ++b) {

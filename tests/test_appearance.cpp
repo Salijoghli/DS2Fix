@@ -224,3 +224,28 @@ TEST_CASE("appearance: photo mode hides every body of Death's (effecthidelogic.h
     CHECK(role[0] == kDeath);
     CHECK(std::string(RoleName(kOtherSoul)) == "the other soul");
 }
+
+TEST_CASE("appearance: photo mode's walk for mesh parts (effecthidelogic.h meshwalk)") {
+    using namespace meshwalk;
+    // A body's own sub-visuals (depth 1): meshes taken, anything else looked into; as before, no object check there.
+    CHECK(Decide(true, true, 1) == Step::Take);
+    CHECK(Decide(false, true, 1) == Step::Descend);
+    // An item's visual itself (depth 0): a mesh is taken whole (never looked into), anything else looked into.
+    CHECK(Decide(true, true, 0) == Step::Take);
+    CHECK(Decide(false, true, 0) == Step::Descend);
+    // Deeper: only what looks like an object (0xFFFFFFFFFFFFFFFF entries were read under a mesh's +0x28), and not past
+    // the depth limit.
+    CHECK(Decide(false, false, 2) == Step::Skip);
+    CHECK(Decide(true, false, 3) == Step::Skip);
+    CHECK(Decide(true, true, 2) == Step::Take);
+    CHECK(Decide(false, true, kMaxDepth - 1) == Step::Descend);
+    CHECK(Decide(false, true, kMaxDepth) == Step::Skip);
+    CHECK(Decide(true, true, kMaxDepth) == Step::Take);
+    // Lists: the top visual's capped as before; deeper ones with an unlikely count are not lists.
+    CHECK(ListCount(19, 0) == 19);
+    CHECK(ListCount(1000, 0) == kMaxTopList);
+    CHECK(ListCount(0, 0) == 0);
+    CHECK(ListCount(-5, 1) == 0);
+    CHECK(ListCount(2, 1) == 2);
+    CHECK(ListCount(kMaxDeepList + 1, 2) == 0);
+}

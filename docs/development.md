@@ -505,8 +505,11 @@ G in photo mode (`appearance::SetDeathHidden`, game thread, every frame while hi
 skin / cloth sub-visuals) of Death's visual, of the visuals of every item of his inventory (equipped weapons, gear:
 Redemption's holstered pistols stayed drawn while only the two weapon slots were looked at) and of a held pickup gun out
 of their scene (Scene::remove, put back with Scene::add). Mesh parts are also looked for below sub-visuals that are no
-mesh themselves (up to 4 levels; every sub-visual is a Visual with its own list at +0x28 / +0x30, as the attach code
-0x1408DCEF4 reads it).
+mesh themselves (up to 4 levels, their lists at +0x28 / +0x30 as the attach code 0x1408DCEF4 reads them; below the
+first level only pointers that look like objects and lists of at most 64). A mesh visual is taken whole and never
+looked into: its +0x28 is no such list (read as one it gave 0xFFFFFFFFFFFFFFFF entries, and the fault stopped the whole
+walk after the first part). Each visual is looked at under its own guard; a fault skips only that branch and is logged
+(`Appearance: photo mode hide: N guarded fault(s) ...`, once per hide) and counted in the hide line.
 
 Soul Splitter: split, Death is three bodies, and the player (`getPlayer`) is only the soul in control. Each player
 body's +0xE18 is the player data the clones share with Death (copied onto each clone at its spawn, 0x1406DA3C8); its

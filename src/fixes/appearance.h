@@ -77,6 +77,7 @@ struct HideState {
     int bodyParts = 0, weaponParts = 0, gunParts = 0;  // out of their scene now
     int itemParts = 0;       // of his other items (gear: Redemption's pistols, ...)
     int items = 0;           // inventory items whose visual had parts taken out (weapons and the rest)
+    unsigned walkFaults = 0; // guarded faults while looking through his visuals since the hide started (0 = none)
     bool split = false;      // Soul Splitter had him split at the last hide
     int bodies = 0;          // his bodies at the last hide (1; 3 while split: the souls and his stone body)
     int bodyRole[5] = {};    // deathbodies::Role of each (0 = the body in control)
