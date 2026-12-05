@@ -2,7 +2,8 @@
 #
 # Picks the work dir (DS2_WORK, else a new build/session/session-<date>[-n], remembered in build/session/current for
 # the other scripts) and writes <work>/backup/:
-#   game/       DS2Fix.ini, DS2Fix.ini.bak, DS2Fix.log, every rotated DS2Fix.<n>.log
+#   game/       DS2Fix.ini, DS2Fix.ini.bak, DS2Fix.log, every rotated DS2Fix.<n>.log, every DS2Fix_crash_<date>.dmp
+#               (DS2Fix keeps the newest 5: a dump written in a test launch deletes the user's oldest one)
 #   dirs/<label>/  full copies of: both save slot folders (Documents\My Games\Darksiders2\<id>, Steam userdata remote),
 #               %LOCALAPPDATA%\Darksiders2 (options.dopt, controls), Documents\My Games\Darksiders2\DS2Fix backups
 #   manifest.json  SHA-256 of every file above, dinput8.dll and DS2Fix_crash.dmp (checked, not restored), the game
@@ -21,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import drv  # noqa: E402
 
 ROT = re.compile(r'^DS2Fix\.\d+\.log$', re.I)
+DUMPS = re.compile(r'^DS2Fix_crash_.+\.dmp$', re.I)  # rotated crash dumps (newest 5 kept by DS2Fix)
 GAME_FILES = ['DS2Fix.ini', 'DS2Fix.ini.bak', 'DS2Fix.log']
 CHECK_ONLY = ['dinput8.dll', 'DS2Fix_crash.dmp']
 
@@ -64,7 +66,7 @@ def desktop_zips():
 
 
 def game_files():
-    return [n for n in game_list() if n in GAME_FILES or ROT.match(n)]
+    return [n for n in game_list() if n in GAME_FILES or ROT.match(n) or DUMPS.match(n)]
 
 
 def main():
