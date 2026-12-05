@@ -387,4 +387,57 @@ inline std::vector<ZipEntry> ReadZip(const uint8_t* d, size_t n) {
     }
     return v;
 }
+
+// ---- hang watch: the watchdog thread's decision, every ~0.5 s from DS2Fix's load on.
+// `beat` is the main thread's progress counter (a finished frame; before the first frame and in blocking loads also a
+// file read or open on that thread). A beat that doesn't move for kHangSeconds is a hang, also before the first frame
+// (startup) and with the game window in the background; on a loading screen the limit is kHangLoadingSeconds (a
+// blocking load may hold the thread). A gap between two checks longer than kHangMaxStep is not counted (the PC was
+// asleep or the watchdog itself didn't run), and nothing is counted while `ignore` is set (a debugger is attached, or
+// the game window is gone: the game is closing).
+constexpr double kHangSeconds = 8.0;
+constexpr double kHangLoadingSeconds = 30.0;
+constexpr double kHangMaxStep = 2.0;
+
+struct HangWatch {
+    uint64_t beat = 0;      // the last beat seen
+    double stall = 0;       // seconds counted since it last moved
+    bool inHang = false;    // reported; waits for the beat to move again
+    double overAfter = 0;   // the stall that a HangStep::Over ended
+};
+enum class HangStep { None, Hang, Over };
+struct HangInput {
+    uint64_t beat = 0;
+    double dt = 0;          // seconds since the previous check
+    bool loading = false;
+    bool ignore = false;
+};
+inline double HangLimit(bool loading) { return loading ? kHangLoadingSeconds : kHangSeconds; }
+inline HangStep StepHang(HangWatch& w, const HangInput& in) {
+    if (in.beat != w.beat) {
+        bool was = w.inHang;
+        w.overAfter = w.stall;
+        w.beat = in.beat;
+        w.stall = 0;
+        w.inHang = false;
+        return was ? HangStep::Over : HangStep::None;
+    }
+    if (in.ignore || !(in.dt > 0) || in.dt > kHangMaxStep) return HangStep::None;
+    w.stall += in.dt;
+    if (!w.inHang && w.stall >= HangLimit(in.loading)) {
+        w.inHang = true;
+        return HangStep::Hang;
+    }
+    return HangStep::None;
+}
+
+// CPU time a thread used over a stall, as words for the HANG line: a spinning thread (a busy loop, an exception retried
+// over and over) uses about all of it, a blocked one (a wait, a lock, a suspended thread) about none.
+inline const char* CpuVerdict(double cpuSeconds, double wallSeconds) {
+    if (!(wallSeconds > 0)) return "unknown";
+    double share = cpuSeconds / wallSeconds;
+    if (share >= 0.7) return "spinning (busy the whole time)";
+    if (share <= 0.1) return "blocked (waiting, not running)";
+    return "partly running";
+}
 }  // namespace diaglogic

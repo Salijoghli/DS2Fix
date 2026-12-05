@@ -831,6 +831,30 @@ nothing is left paused; the UI memory extension is Scaleform's arena, separate f
 limit only applies above ~100 fps and Wwise streams its sounds on its own I/O thread.
 
 
+## How hooks are written safely, and the hang watchdog
+
+Hook writes are serialised. safetyhook writes a hook by making the target's code page and the trampoline's page
+read/write (not executable) for a moment, writing the jump and restoring the protection it read before; a thread that
+runs into such a page meanwhile faults and safetyhook's exception handler lets it retry until the page is back. The
+guard is per hook only, and DS2Fix hooks from more than one thread at startup (the hook thread, and the game thread
+installing the shadow hooks from CreateDevice). Two hooks at once could each read the other's temporary protection as
+"old" and leave a shared trampoline page non-executable for good: the next thread to run a hook on it faulted and
+retried forever. That was a startup hang (2026-12-05, launch B: the game thread stopped right after creating the
+device, before the shadow size hook it had just installed, while the hook thread went on to the end). DS2Fix patches
+safetyhook's `trap_threads` at configure time (`cmake/safetyhook_serial.cmake`, idempotent, fails the configure if
+the function changed) so one trap runs at a time across the process.
+
+The watchdog (`src/diag/monitor.cpp`, decision in `diaglogic::StepHang`, unit tested in `tests/test_diag.cpp`) starts
+in DllMain. Its heartbeat is the main thread's progress: the frame count plus file reads / opens on the main thread
+(fixes::loadtimes calls `diag::MainThreadBeat`); the main thread is the one that loaded DS2Fix until the frame loop's
+tick says otherwise. Every 0.5 s it checks the beat: 8 s without progress (30 s on a loading screen) is a hang, also
+before the first frame and with the window in the background; gaps over 2 s between checks (sleep, hibernate) and a
+debugger or a destroyed game window (closing) are not counted. A hang logs `HANG:` with the main thread's place, its
+CPU use over the stall (spinning or blocked), its stack (exe offsets, return addresses into other modules), then one
+line per other thread (start address, CPU time, where it is, stack), and writes `DS2Fix_hang_<date-time>.dmp` once a
+run (the problem report packs the newest ones). Each thread is suspended only while its registers and stack are
+copied into a static buffer, one at a time. `Hang over` follows when the beat moves again.
+
 ## How the Where lines work
 
 Once a second during the HUD update (`devtools.cpp` OnWhere, installed even when the rest of the dev toolkit is not)

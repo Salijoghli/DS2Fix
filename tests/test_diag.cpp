@@ -144,3 +144,55 @@ TEST_CASE("diag: report text for Notepad") {
           "DS2Fix_hang_2026-11-30_18-20-11.dmp");
     CHECK(DumpWrittenName("Hang dump failed (5)").empty());
 }
+
+TEST_CASE("diag: hang watch counts a beat that stands still") {
+    HangWatch w;
+    HangInput in;
+    // Startup: no beat yet (0) still counts, so a hang before the first frame is seen.
+    for (int i = 0; i < 15; ++i) {
+        in.dt = 0.5;
+        CHECK(StepHang(w, in) == HangStep::None);
+    }
+    in.dt = 0.5;
+    CHECK(StepHang(w, in) == HangStep::Hang);  // 16 x 0.5 = 8 s
+    CHECK(w.inHang);
+    CHECK(StepHang(w, in) == HangStep::None);  // reported once
+    in.beat = 1;
+    CHECK(StepHang(w, in) == HangStep::Over);
+    CHECK(w.overAfter == doctest::Approx(8.5));
+    CHECK(w.stall == 0);
+    CHECK(StepHang(w, in) == HangStep::None);
+}
+
+TEST_CASE("diag: hang watch limits") {
+    HangWatch w;
+    w.beat = 5;
+    HangInput in{5, 0.5, true, false};
+    // Loading: 30 s.
+    for (int i = 0; i < 59; ++i) CHECK(StepHang(w, in) == HangStep::None);
+    CHECK(StepHang(w, in) == HangStep::Hang);
+
+    // A moving beat never hangs.
+    HangWatch m;
+    for (uint64_t b = 1; b < 100; ++b) CHECK(StepHang(m, {b, 0.5, false, false}) == HangStep::None);
+
+    // Gaps over kHangMaxStep (PC asleep) and ignored checks (debugger, closing) add nothing.
+    HangWatch s;
+    CHECK(StepHang(s, {0, 60.0, false, false}) == HangStep::None);
+    CHECK(StepHang(s, {0, 0.5, false, true}) == HangStep::None);
+    CHECK(StepHang(s, {0, -1.0, false, false}) == HangStep::None);
+    CHECK(s.stall == 0);
+    CHECK(StepHang(s, {0, 2.0, false, false}) == HangStep::None);
+    CHECK(s.stall == doctest::Approx(2.0));
+
+    // Background: the input has no focus flag at all; the same 8 s apply.
+    CHECK(HangLimit(false) == kHangSeconds);
+    CHECK(kHangSeconds == 8.0);
+}
+
+TEST_CASE("diag: CPU verdict of a stalled thread") {
+    CHECK(std::string(CpuVerdict(7.9, 8.0)).starts_with("spinning"));
+    CHECK(std::string(CpuVerdict(0.0, 8.0)).starts_with("blocked"));
+    CHECK(std::string(CpuVerdict(3.0, 8.0)) == "partly running");
+    CHECK(std::string(CpuVerdict(1.0, 0.0)) == "unknown");
+}

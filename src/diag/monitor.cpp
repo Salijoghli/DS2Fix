@@ -5,6 +5,7 @@
 #include <d3d9.h>
 #include <dbghelp.h>
 #include <psapi.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <atomic>
@@ -19,6 +20,7 @@
 #include "diag/diag.h"
 #include "diag/internal.h"
 #include "diag/perf.h"
+#include "fixes/borderless.h"
 #include "fixes/devtools.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -52,8 +54,10 @@ std::atomic<uint32_t> g_textureMemMb{0};
 std::atomic<bool> g_adapterLogged{false};
 
 // ---- watchdog
+// The main thread: the one that loaded DS2Fix (the game's first thread), then the one running the frame loop.
 std::atomic<HANDLE> g_mainThread{nullptr};
 std::atomic<DWORD> g_mainThreadId{0};
+std::atomic<uint64_t> g_beats{0};  // main thread progress (frames, file reads on it), read by the watchdog
 std::atomic<int> g_testStallMs{0};
 std::atomic<bool> g_testIgnoreFocus{false};
 std::mutex g_infoMutex;
@@ -137,13 +141,15 @@ void OnPresent(IDirect3DDevice9* dev) {
         logger::Plain("Stall: a frame took {:.1f} s ({})", dtMs / 1000, State());
 }
 
+void SetMainThread(DWORD id) {
+    HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, id);
+    g_mainThread = h;  // the old handle stays open: the watchdog may be using it (one handle, once a run)
+    g_mainThreadId = id;
+}
+
 void OnTick() {
-    if (!g_mainThreadId.load()) {
-        HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE,
-                              GetCurrentThreadId());
-        g_mainThread = h;
-        g_mainThreadId = GetCurrentThreadId();
-    }
+    g_beats.fetch_add(1, std::memory_order_relaxed);
+    if (DWORD id = GetCurrentThreadId(); id != g_mainThreadId.load(std::memory_order_relaxed)) SetMainThread(id);
     if (int ms = g_testStallMs.exchange(0); ms > 0) {
         logger::Info("Diagnostics: test stall of the game thread for {} ms (DS2Fix_diagtest)", ms);
         Sleep(static_cast<DWORD>(ms));
@@ -284,50 +290,156 @@ void WriteHangDump() {
     logger::Commit();
 }
 
-void ReportHang(double seconds, bool focusIgnored) {
-    static uint64_t stack[2048];  // static: nothing allocated while the main thread is suspended
-    SIZE_T got = 0;
+double ThreadCpu(HANDLE th) {
+    FILETIME c{}, e{}, k{}, u{};
+    if (!th || !GetThreadTimes(th, &c, &e, &k, &u)) return -1;
+    auto ft = [](const FILETIME& f) { return (static_cast<uint64_t>(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+    return static_cast<double>(ft(k) + ft(u)) / 1e7;
+}
+
+// A thread's start address (NtQueryInformationThread, ThreadQuerySetWin32StartAddress): which thread it is.
+uintptr_t ThreadStart(HANDLE th) {
+    using Query = LONG(NTAPI*)(HANDLE, int, PVOID, ULONG, PULONG);
+    static Query query =
+        reinterpret_cast<Query>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread"));
+    uintptr_t start = 0;
+    if (!query || query(th, 9, &start, sizeof start, nullptr) < 0) return 0;
+    return start;
+}
+
+// One thread's registers and the top of its stack. The thread is suspended only while they are copied: no heap, no
+// locks in between (it may hold them). False if it can't be read.
+struct Shot {
     CONTEXT ctx{};
-    ctx.ContextFlags = CONTEXT_FULL;
-    bool haveCtx = false;
-    HANDLE th = g_mainThread.load();
-    if (th && SuspendThread(th) != static_cast<DWORD>(-1)) {
-        // Between suspend and resume: no heap, no locks (the main thread may hold them).
-        haveCtx = GetThreadContext(th, &ctx) != 0;
-        if (haveCtx) ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(ctx.Rsp), stack, sizeof stack, &got);
-        ResumeThread(th);
+    size_t words = 0;
+};
+bool TakeShot(HANDLE th, Shot& s, uint64_t* stack, size_t maxWords) {
+    s.ctx = CONTEXT{};
+    s.ctx.ContextFlags = CONTEXT_FULL;
+    s.words = 0;
+    if (!th || SuspendThread(th) == static_cast<DWORD>(-1)) return false;
+    bool ok = GetThreadContext(th, &s.ctx) != 0;
+    if (ok) {
+        // Up to the end of the committed stack region holding rsp (a read past it would fail as a whole).
+        MEMORY_BASIC_INFORMATION mbi{};
+        size_t bytes = maxWords * 8;
+        if (VirtualQuery(reinterpret_cast<void*>(s.ctx.Rsp), &mbi, sizeof mbi)) {
+            uintptr_t end = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+            bytes = std::min<size_t>(bytes, end > s.ctx.Rsp ? end - s.ctx.Rsp : 0);
+        }
+        SIZE_T got = 0;
+        if (bytes && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(s.ctx.Rsp), stack, bytes, &got))
+            s.words = got / 8;
     }
+    ResumeThread(th);
+    return ok;
+}
+
+// Exe offsets (any value in the exe's range, newest first) and return addresses into other modules, from a stack copy.
+void ScanStack(const uint64_t* stack, size_t words, int maxExe, int maxOther, std::string& exe, std::string& other) {
+    auto base = memory::ModuleBase();
+    auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    uintptr_t end = base + nt->OptionalHeader.SizeOfImage;
+    int nExe = 0, nOther = 0;
+    for (size_t i = 0; i < words && (nExe < maxExe || nOther < maxOther); ++i) {
+        uintptr_t v = stack[i];
+        if (v > base + 0x1000 && v < end) {
+            if (nExe < maxExe) exe += std::format(" +{:#x}", v - base), ++nExe;
+        } else if (v > 0x10000 && nOther < maxOther) {
+            std::string d = DescribeCached(v);  // in a module, and right after a call: a return address
+            if (d.find('+') != std::string::npos && AfterCall(v)) other += " " + d, ++nOther;
+        }
+    }
+}
+
+// Every other thread of the game, one line each: start address, CPU time, where it is and its stack.
+void LogOtherThreads(DWORD mainId, uint64_t* stack, size_t maxWords) {
+    std::vector<DWORD> ids;
+    if (HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); snap != INVALID_HANDLE_VALUE) {
+        THREADENTRY32 te{};
+        te.dwSize = sizeof te;
+        DWORD pid = GetCurrentProcessId(), self = GetCurrentThreadId();
+        for (BOOL more = Thread32First(snap, &te); more; more = Thread32Next(snap, &te))
+            if (te.th32OwnerProcessID == pid && te.th32ThreadID != self && te.th32ThreadID != mainId)
+                ids.push_back(te.th32ThreadID);
+        CloseHandle(snap);
+    }
+    logger::Plain("  other threads ({}; the watchdog itself left out):", ids.size());
+    constexpr size_t kMaxThreads = 128;
+    for (size_t i = 0; i < ids.size() && i < kMaxThreads; ++i) {
+        HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, ids[i]);
+        if (!th) continue;  // ended meanwhile
+        uintptr_t start = ThreadStart(th);
+        double cpu = ThreadCpu(th);
+        Shot s;
+        bool ok = TakeShot(th, s, stack, maxWords);
+        CloseHandle(th);
+        std::string line = std::format("  thread {} start {}, CPU {:.1f} s", ids[i],
+                                       start ? DescribeCached(start) : std::string("?"), cpu);
+        if (!ok) {
+            logger::Plain("{}: not readable", line);
+            continue;
+        }
+        std::string exe, other;
+        ScanStack(stack, s.words, 10, 6, exe, other);
+        logger::Plain("{}: at {}{}{}", line, DescribeCached(s.ctx.Rip), exe.empty() ? "" : "; exe" + exe,
+                      other.empty() ? "" : ";" + other);
+    }
+    if (ids.size() > kMaxThreads) logger::Plain("  ... {} more threads not listed", ids.size() - kMaxThreads);
+}
+
+bool GameWindowActive() {
+    HWND fg = GetForegroundWindow();
+    DWORD pid = 0;
+    if (fg) GetWindowThreadProcessId(fg, &pid);
+    return fg && pid == GetCurrentProcessId() && !IsIconic(fg);
+}
+
+// What the HANG line says about the window.
+const char* WindowState() {
+    HWND w = reinterpret_cast<HWND>(fixes::borderless::Window());
+    if (GameWindowActive()) return "window active";
+    if (!w) return "no game window yet";
+    return IsIconic(w) ? "window minimized" : "window in the background";
+}
+
+// `seconds` without progress (as counted); `cpu` the main thread's CPU time over the last `wall` seconds (-1 if
+// unknown); `test` the probe's own fake freeze.
+void ReportHang(double seconds, double cpu, double wall, bool test) {
+    static uint64_t stack[2048];  // static: nothing allocated while a thread is suspended
+    {
+        auto snap = Snapshot();  // fresh module ranges (a startup hang comes before the first module list)
+        std::lock_guard lock(g_modMutex);
+        g_modules = std::move(snap);
+    }
+    HANDLE th = g_mainThread.load();
+    DWORD mainId = g_mainThreadId.load();
+    Shot s;
+    bool haveCtx = TakeShot(th, s, stack, std::size(stack));
     int count;
     {
         std::lock_guard lock(g_infoMutex);
         count = ++g_info.hangs;
     }
     if (count > 5) return;  // a game that keeps freezing: the first ones say enough
-    logger::Error("HANG: the game has not finished a frame for {:.0f} s ({}{}); main thread {} at {}", seconds, State(),
-                  focusIgnored ? ", test" : ", window active", g_mainThreadId.load(),
-                  haveCtx ? DescribeCached(ctx.Rip) : std::string("? (thread not readable)"));
+    bool startup = fixes::framelimiter::Frame() == 0;
+    std::string cpuText =
+        cpu >= 0 ? std::format(", {} ({:.1f} s CPU)", diaglogic::CpuVerdict(cpu, wall), cpu) : std::string();
+    logger::Error("HANG: the game has not finished a frame for {:.0f} s ({}; {}{}); main thread {} at {}{}", seconds,
+                  startup ? "startup, before the first frame" : State(), WindowState(), test ? ", test" : "", mainId,
+                  haveCtx ? DescribeCached(s.ctx.Rip) : std::string("? (thread not readable)"), cpuText);
     if (std::string where = fixes::devtools::WhereLine(); !where.empty()) logger::Plain("  {}", where);
     if (haveCtx) {
-        auto base = memory::ModuleBase();
-        auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
-        uintptr_t end = base + nt->OptionalHeader.SizeOfImage;
         std::string exe, other;
-        int nExe = 0, nOther = 0;
-        for (size_t i = 0; i < got / 8 && (nExe < 16 || nOther < 10); ++i) {
-            uintptr_t v = stack[i];
-            if (v > base + 0x1000 && v < end) {
-                if (nExe < 16) exe += std::format(" +{:#x}", v - base), ++nExe;
-            } else if (v > 0x10000 && nOther < 10) {
-                std::string d = DescribeCached(v);  // in a module, and right after a call: a return address
-                if (d.find('+') != std::string::npos && AfterCall(v)) other += " " + d, ++nOther;
-            }
-        }
-        logger::Plain("  rip={:016x} rsp={:016x} rbp={:016x}", ctx.Rip, ctx.Rsp, ctx.Rbp);
+        ScanStack(stack, s.words, 16, 10, exe, other);
+        logger::Plain("  rip={:016x} rsp={:016x} rbp={:016x}", s.ctx.Rip, s.ctx.Rsp, s.ctx.Rbp);
         if (!exe.empty()) logger::Plain("  stack (exe offsets):{}", exe);
         if (!other.empty()) logger::Plain("  stack (other modules, return addresses):{}", other);
         std::lock_guard lock(g_infoMutex);
         g_info.stackLogged = true;
     }
+    logger::Commit();
+    LogOtherThreads(mainId, stack, std::size(stack));
     logger::Commit();
     bool first;
     {
@@ -386,37 +498,51 @@ void LogModules(bool first) {
     if (!line.empty()) logger::Plain("  {}", line);
 }
 
-bool GameWindowActive() {
-    HWND fg = GetForegroundWindow();
-    DWORD pid = 0;
-    if (fg) GetWindowThreadProcessId(fg, &pid);
-    return fg && pid == GetCurrentProcessId() && !IsIconic(fg);
-}
+// The main thread's progress: frames (the frame limiter's count, and this module's tick) and file reads / opens on it.
+uint64_t Beat() { return fixes::framelimiter::Frame() + g_beats.load(std::memory_order_relaxed); }
 
+// Started from DllMain, so a hang during startup (before the first frame) is seen too; also with the window in the
+// background (see diaglogic::StepHang).
 DWORD WINAPI Watchdog(LPVOID) {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);  // must run while the game spins
+    diaglogic::HangWatch hw;
+    hw.beat = Beat();
+    double last = NowSec(), nextHealth = last + kHealthSeconds, modulesAt = 0, beatAt = last;
+    double cpuAtBeat = ThreadCpu(g_mainThread.load());
     uint64_t lastFrame = fixes::framelimiter::Frame();
-    double stall = 0, last = NowSec(), nextHealth = last + kHealthSeconds, modulesAt = 0;
-    bool inHang = false, modulesListed = false;
+    bool modulesListed = false;
     for (;;) {
         Sleep(500);
         double now = NowSec(), dt = now - last;
         last = now;
         uint64_t frame = fixes::framelimiter::Frame();
         if (frame != lastFrame) {
-            if (inHang) logger::Plain("Hang over: the game finishes frames again (after {:.0f} s)", stall);
             if (lastFrame == 0 || modulesAt == 0) modulesAt = now + 10;
-            inHang = false;
-            stall = 0;
             lastFrame = frame;
-        } else if (frame > 0) {
-            bool ignoreFocus = g_testIgnoreFocus.load();
-            if ((ignoreFocus || GameWindowActive()) && !fixes::framelimiter::Loading() && !IsDebuggerPresent())
-                stall += dt;
-            if (stall >= kHangSeconds && !inHang) {
-                inHang = true;
-                ReportHang(stall, ignoreFocus);
+        }
+        HWND w = reinterpret_cast<HWND>(fixes::borderless::Window());
+        diaglogic::HangInput in;
+        in.beat = Beat();
+        in.dt = dt;
+        in.loading = fixes::framelimiter::Loading();
+        in.ignore = IsDebuggerPresent() || (w && !IsWindow(w));  // a debugger break; the window gone: closing
+        bool moved = in.beat != hw.beat;
+        switch (diaglogic::StepHang(hw, in)) {
+            case diaglogic::HangStep::Hang: {
+                // CPU over the stall (-1: unknown, or the main thread changed meanwhile).
+                double cpu = ThreadCpu(g_mainThread.load()), used = cpu >= 0 && cpuAtBeat >= 0 ? cpu - cpuAtBeat : -1;
+                ReportHang(hw.stall, used >= 0 ? used : -1, now - beatAt, g_testIgnoreFocus.load());
+                break;
             }
+            case diaglogic::HangStep::Over:
+                logger::Plain("Hang over: the game finishes frames again (after {:.0f} s)", now - beatAt);
+                logger::Commit();
+                break;
+            case diaglogic::HangStep::None: break;
+        }
+        if (moved) {
+            beatAt = now;
+            cpuAtBeat = ThreadCpu(g_mainThread.load());
         }
         if (!modulesListed && modulesAt > 0 && now >= modulesAt) {
             LogModules(true);
@@ -424,7 +550,7 @@ DWORD WINAPI Watchdog(LPVOID) {
         }
         if (now >= nextHealth) {
             nextHealth = now + kHealthSeconds;
-            if (lastFrame > 0 && !inHang) {
+            if (lastFrame > 0 && !hw.inHang) {
                 if (modulesListed) LogModules(false);
                 HealthLine();
                 perf::PerfLine();
@@ -435,14 +561,22 @@ DWORD WINAPI Watchdog(LPVOID) {
 }
 }  // namespace
 
+void MainThreadBeat() {
+    if (GetCurrentThreadId() == g_mainThreadId.load(std::memory_order_relaxed))
+        g_beats.fetch_add(1, std::memory_order_relaxed);
+}
+
 void InstallEarly() {
     QueryPerformanceFrequency(&g_freq);
     d3d9hook::AddListener(OnPresent, nullptr);
+    // DllMain runs on the game's first thread, the one that goes on to run the frame loop; OnTick switches to the
+    // frame loop's thread if that is another one. The watchdog thread starts once the loader lock is released.
+    SetMainThread(GetCurrentThreadId());
+    fixes::framelimiter::AddTickListener(OnTick);
+    if (HANDLE t = CreateThread(nullptr, 0, Watchdog, nullptr, 0, nullptr)) CloseHandle(t);
 }
 
 void Install(const std::wstring&) {
-    QueryPerformanceFrequency(&g_freq);
-    fixes::framelimiter::AddTickListener(OnTick);
     {
         auto snap = Snapshot();  // module ranges for a hang report before the first module list
         std::lock_guard lock(g_modMutex);
@@ -456,10 +590,10 @@ void Install(const std::wstring&) {
     else
         logger::Warn("{}", summary);
     AddLateInfo(summary);
-    if (HANDLE t = CreateThread(nullptr, 0, Watchdog, nullptr, 0, nullptr)) CloseHandle(t);
-    logger::Info("Diagnostics: watchdog on (a frame loop stalled for {:.0f} s with the window active is logged), health "
-                 "line every {:.0f} s",
-                 kHangSeconds, kHealthSeconds);
+    logger::Info("Diagnostics: watchdog on since launch (the main thread making no progress for {:.0f} s, {:.0f} s on a "
+                 "loading screen, is logged with every thread's stack and a hang dump, also before the first frame and "
+                 "in the background), health line every {:.0f} s",
+                 diaglogic::kHangSeconds, diaglogic::kHangLoadingSeconds, kHealthSeconds);
 }
 
 void OnExit() {

@@ -23,6 +23,10 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   one it shows for possessed weapons): the item is destroyed, and what happens to its special ability (10% chance to
   carry over, or why it can't).
 ### Fixes
+- **Startup freeze**: the game could stop during startup, before the title screen, until Windows closed it as not
+  responding. Two of DS2Fix's hooks going in at the same moment could leave game code unrunnable; they now go in one
+  at a time. The freeze watchdog now also watches the startup and a game in the background, and logs every thread
+  with a hang dump (`DS2Fix_hang_<date>.dmp`, packed by Export problem report).
 - **Soul Splitter after riding Despair**: a Soul Splitter selection put aside while riding comes back after getting
   off the horse, instead of being lost; it also stays selected when the game sets the gear of the bodies right after
   a split or rejoin.
