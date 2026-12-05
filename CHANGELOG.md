@@ -88,6 +88,7 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   keeps without a container (seen on the DLC double scythe), and the possessed weapon's panel in the Upgrade view no
   longer explains the highlighted legendary's ability as if the weapon would get it.
 ### Changes
+- **Jump camera**: the game's own jump camera again by default; DS2Fix's still jump camera (view held through a jump, no landing shake) is an F2 Dev > Testing switch until it is finished.
 - **Aiming from Despair** keeps the riding view like aiming on foot: no zoom-in and no FOV change, only the
   over-the-shoulder offset the shots need to clear Death and the horse.
 - **Aiming steeply up**: the camera comes in toward Death as the view turns up, so he stays in the lower part of the

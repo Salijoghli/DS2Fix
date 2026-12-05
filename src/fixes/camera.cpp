@@ -587,7 +587,7 @@ void __fastcall AimUpdateDetour(uintptr_t state, float* out, float dt, uintptr_t
 
 // ---- Shake
 std::atomic<double> g_landShakeUntil{-1.0};  // a normal held landing's camera shake is skipped until then (s)
-std::atomic<bool> g_landShakeSkip{true};      // F2 Dev Testing switch
+std::atomic<bool> g_landShakeSkip{false};     // F2 Dev Testing switch; off = the game's landing shake (with the jump hold)
 std::atomic<bool> g_landCatchUp{true};        // F2 Dev Testing switch: off = the old 0.35 s ease at landing
 std::atomic<unsigned> g_landShakesSkipped{0};
 std::atomic<bool> g_logLandShake{false};
@@ -888,7 +888,7 @@ std::atomic<double> g_lastRideAt{-1e9};  // CamSeconds of the last frame a lift 
 
 // ---- Jump camera hold: shared state (decision: OnAerialUpdate, game thread; render: ApplyJumpHold, matrix hook)
 constexpr double kHoldEase = 0.35;            // s, release ease after landing
-std::atomic<bool> g_jumpHold{true};           // probe switch (not saved)
+std::atomic<bool> g_jumpHold{false};          // F2 Dev Testing switch (not saved); off = the game's jump camera (user 2026-12-05: "still needs work")
 std::atomic<bool> g_jhActive{false};          // the decision says "held"
 std::atomic<unsigned> g_jhId{0};              // counts up with every take-off (a new hold: new held values)
 std::atomic<float> g_jhDrop{0.0f};            // how far the held camera goes down with Death (<= 0)
@@ -1525,7 +1525,7 @@ void LogSettings() {
     logger::Info("Camera: distance x{:.2f}, height {:+.0f}, side {:+.0f}, shake {:.0f}%, jump camera hold {}, aim higher "
                  "{:.0f} degrees {}",
                  g_distance.load(), g_height.load(), g_side.load(), g_shake.load() * 100.0f,
-                 g_jumpHold.load() ? "on" : "off (probe)", g_aimUpDeg.load(), g_aimHigh.load() ? "on" : "off (probe)");
+                 g_jumpHold.load() ? "on (F2 Dev test switch)" : "off (the game's jump camera)", g_aimUpDeg.load(), g_aimHigh.load() ? "on" : "off (probe)");
 }
 
 bool HookInline(const PatchSpec& spec, SafetyHookInline& hook, void* detour, const char* what) {

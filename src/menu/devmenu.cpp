@@ -279,6 +279,15 @@ void Testing() {
     if (ImGui::Checkbox("Aim: target name at lock-on size", &targetScale)) fixes::gun::SetAimTargetScaleFix(targetScale);
     ImGui::SameLine();
     ImGui::TextDisabled("on: while aiming, the target's name / level keep their lock-on size; off: the game's aim scale");
+    // Jump camera changes: off by default (the game's jump camera) until they are finished.
+    bool jumpHold = fixes::camera::JumpHoldEnabled();
+    if (ImGui::Checkbox("Jump camera: hold through jumps", &jumpHold)) fixes::camera::SetJumpHold(jumpHold);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the view stays still in a jump and catches up after the landing; off: the game's camera");
+    bool shakeSkip = fixes::camera::LandingShakeSkip();
+    if (ImGui::Checkbox("Jump camera: skip the landing shake", &shakeSkip)) fixes::camera::SetLandingShakeSkip(shakeSkip);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a normal jump landing doesn't shake the camera (falls, heavy landings still do)");
     // The game's own pickup guns (recoil kick, movement spread, aim circle, drop on a tap): for comparing with
     // DS2Fix's changes in game. Session only, starts off.
     static bool s_gunsGame = false;
