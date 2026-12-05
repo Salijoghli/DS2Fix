@@ -25,25 +25,31 @@
 // Buying several at once was dropped (user decision, 2026-12-02): the quantity could not be shown with the game's own
 // UI, the merchant movies are packed in media.upak (OBPK) and not dumped.
 //
-// Merchant dialogs and the list's focus (user report 2026-12-03, DLC3 merchant, mouse and keyboard: after picking an
-// item in Buy or Sell and answering the "Buy?" / "Sell?" question with No, and maybe Yes, the list no longer
-// scrolled). The question is the merchant script's showTransactionPopup (scripts.obsp, ui_merchant/merchantmenu):
+// Merchant dialogs and the list's focus (user reports 2026-12-03 / 12-05, DLC3 merchant and Vulgrim, mouse: after
+// clicking an item in Buy or Sell and answering the "Buy?" / "Sell?" question with No, the list no longer scrolled
+// with the wheel). The question is the merchant script's showTransactionPopup (scripts.obsp, ui_merchant/merchantmenu):
 // WindowManager.setOverlayWindow("ui_core/genericpopup"); its Yes / No call returnTrue / returnFalse (Esc:
-// returnCancel), and the script's setDialogResults clears the overlay, starts a timer that focuses the screen again
-// (setFocusTimer) and, only for Yes, invokes Callback_TransactionConfirm on the merchant movie, which rebuilds the
-// list. After No the movie gets no call at all, so whatever the popup did to the movie's own keyboard focus stays.
-// DS2Fix's wheel scrolling is Up / Down arrow presses (menuscroll.cpp), which the movie's CLIK FocusHandler hands to
-// the focused component: with no focused component the list ignores them, keyboard arrows included. That is the
-// likely cause; the merchant movie is not dumped, so it is checked at run time:
-//   - while a merchant window (ui_merchant/..., ui_vulgrim_menu/...) is in front and no dialog is up, its list movie's
-//     focus is read every 10 frames: Selection.getFocus() (the movie's focused clip, a native call, no clip walk) and
-//     the CLIK FocusHandler's current focus (_global.gfx.managers.FocusHandler._instance.currentFocusLookup[0]);
+// returnCancel), and the script's setDialogResults clears the overlay, starts setFocusTimer and, only for Yes, invokes
+// Callback_TransactionConfirm on the merchant movie, which rebuilds the list and focuses it again. After No the movie
+// gets no call. The 2026-12-05 log (this module's focus lines) showed what that leaves: the list is the CLIK
+// component _level0.m_PageMC.m_MerchantList and its rows are separate clips m_PageMC.m_Renderer1..N; the mouse press
+// on a row puts the keyboard focus on that row clip (m_Renderer2), the question opens, and after No the focus stays on
+// the row. Up / Down (DS2Fix's wheel, menuscroll.cpp, and the arrow keys) then go to the row, which does not handle
+// them, so CLIK's FocusHandler moves the focus to the next clip in that direction (rows' m_MouseBarrier clips, the
+// category arrow m_RightCategoryButton) instead of moving the list's selection: the list never scrolls. A vanilla bug
+// with the mouse (Space on a highlighted row leaves the focus on the list). Fix, at run time (the merchant movie is not
+// dumped; plain reads, no clip walk):
+//   - while a merchant window (ui_merchant/..., ui_vulgrim_menu/..., not the popups) is in front and no dialog is up,
+//     its list movie's focus is read every 10 frames: Selection.getFocus() (a native call) and the CLIK FocusHandler's
+//     current focus (_global.gfx.managers.FocusHandler._instance.currentFocusLookup[0]._target). A focused clip whose
+//     name ends in "List" (m_MerchantList, the inventory side's m_InventoryList) is remembered as the list;
 //   - a dialog (the WindowManager's overlay window) over the merchant is logged when it opens and when it closes, with
 //     the answer its buttons sent (returnTrue = Yes, returnFalse = No, returnCancel = Esc / Back);
-//   - 0.3 s after it closed the focus is read again; if the movie has none (or CLIK lost it), the clip that had it
-//     before the dialog gets it back (Selection.setFocus, whose listener CLIK's FocusHandler is; FocusHandler.setFocus
-//     when only CLIK lost it), retried up to 2 s;
-//   - wheel use in the 10 s after a dialog logs the focus at that moment.
+//   - 0.3 s after it closed (or at the first wheel notch before that), if the focus is not on a list (a row, a row's
+//     mouse barrier, a category button, nothing) the remembered list gets it back: Selection.setFocus(list path), which
+//     CLIK's FocusHandler hears (onSetFocus); FocusHandler.setFocus(list, 0) when only CLIK lost it. Retried up to 2 s.
+//     After Yes the game has refocused the list already and nothing is done;
+//   - the same at any wheel notch in the merchant with the focus off the list (a row clicked without a question).
 // Nothing else in the merchant movie is read or written (see above: a clip walk there crashed). F2 Dev > Testing
 // "Shop: list focus back after a dialog" (on) switches the give-back off; the logging stays.
 
@@ -191,8 +197,11 @@ void Tick() {
 
 // ---- Merchant dialogs and the list's focus (see the top of the file) -----------------------------------------------
 constexpr double kFocusCheckAfter = 0.3, kFocusGiveUpAfter = 2.0, kWheelLogFor = 10.0;
-constexpr int kFocusReadEvery = 10;  // frames, while no dialog is up
+constexpr int kFocusReadEvery = 10;   // frames, while no dialog is up
 constexpr int kMaxDialogLogs = 150;
+constexpr int kMaxFocusLogs = 20;     // "list focus" change lines per merchant visit
+constexpr int kMaxWheelLogs = 4;      // "wheel ... after a dialog" lines per dialog (focus changes only)
+constexpr int kMaxWheelFixLogs = 10;  // give-backs at a wheel notch logged per merchant visit
 constexpr const char* kClikHandler = "_global.gfx.managers.FocusHandler._instance";
 constexpr const char* kClikFocus = "_global.gfx.managers.FocusHandler._instance.currentFocusLookup.0";
 constexpr const char* kMerchantMovies[] = {"merchantmenu", "vendermenu", "blackrootmenu", "trainermenu"};
@@ -214,9 +223,12 @@ struct DialogWatch {
     int notCount = 0;
     Focus focus;               // last read while no dialog was up
     uint64_t focusFrame = 0;
-    std::string lastSel;       // last clip that had the focus (Selection path) in this visit
+    std::string listSel;       // the list: last focused clip named ...List (Selection path) in this visit
     bool hadClik = false;      // CLIK's FocusHandler had a focus in this visit
     int focusLogs = 0;         // "list focus" change lines in this visit
+    int wheelLogs = 0;         // "wheel ... after a dialog" lines since the last dialog
+    std::string wheelLogged;   // the focus the last of them showed
+    int wheelFixLogs = 0;      // give-backs at a wheel notch logged in this visit
     void* overlay = nullptr;   // dialog up over the merchant
     bool openRead = false;     // the focus was read once with the dialog up
     const char* answer = nullptr;
@@ -292,16 +304,26 @@ std::string Describe(const Focus& f) {
     return s;
 }
 
-// No focus where the movie had one before in this visit (Selection's, or CLIK's).
-bool Lost(const Focus& f) {
-    return (f.read && f.sel.empty() && !g_dw.lastSel.empty()) || (f.clikUp && f.clik.empty() && g_dw.hadClik);
+// A list component: the focused clip's own name ends in "List" (m_MerchantList, m_InventoryList). Rows
+// (m_RendererN), their m_MouseBarrier, category buttons and headers are not.
+bool IsList(const std::string& path) {
+    size_t dot = path.rfind('.');
+    std::string name = textscroll::UrlKey(dot == std::string::npos ? path : path.substr(dot + 1));
+    return name.size() > 4 && name.compare(name.size() - 4, 4, "list") == 0;
 }
 
-// The clip that had the focus before the dialog gets it again. True if the movie has a focus afterwards.
+// The focus is off the list the movie had focused before (Selection on a row / nothing, or CLIK lost it).
+bool OffList(const Focus& f) {
+    if (g_dw.listSel.empty()) return false;
+    if (f.read && !IsList(f.sel)) return true;
+    return f.clikUp && f.clik.empty() && g_dw.hadClik;
+}
+
+// The remembered list gets the focus again. True if the focus is on a list afterwards.
 bool GiveBack(void* root, Focus& now) {
-    const std::string& target = g_dw.lastSel;
+    const std::string& target = g_dw.listSel;
     if (target.empty()) return false;
-    if (now.read && now.sel.empty() && g_selSet) {
+    if (now.read && !IsList(now.sel) && g_selSet) {
         Value arg = Value::String(target.c_str());
         gfx::Invoke(root, g_selSet, &arg, 1);  // CLIK's FocusHandler listens (onSetFocus)
     }
@@ -315,7 +337,7 @@ bool GiveBack(void* root, Focus& now) {
         gfx::ReleaseValue(clip);
         now = ReadFocus(root);
     }
-    return !Lost(now);
+    return !OffList(now);
 }
 
 bool IsMerchantMovie(void* root) {
@@ -348,14 +370,16 @@ void DialogDraw(void* root) {
         }
         return;
     }
-    if (g_dw.closedAt >= 0 && now >= g_dw.closedAt + kFocusCheckAfter) {
+    bool wheel = g_dw.wheelNote;
+    g_dw.wheelNote = false;
+    if (g_dw.closedAt >= 0 && (wheel || now >= g_dw.closedAt + kFocusCheckAfter)) {
         Focus f = ReadFocus(root);
         bool done = true;
-        if (!Lost(f)) {
+        if (!OffList(f)) {
             DialogLog("Shop: list focus after the dialog: {} (before it: {})", Describe(f), Describe(g_dw.focus));
         } else if (!g_focusFix.load(std::memory_order_relaxed)) {
-            DialogLog("Shop: list focus LOST after the dialog: {} (before it: {}); not given back (F2 Dev > Testing "
-                      "off)",
+            DialogLog("Shop: list focus OFF the list after the dialog: {} (before it: {}); not given back (F2 Dev > "
+                      "Testing off)",
                       Describe(f), Describe(g_dw.focus));
         } else {
             Focus was = f;
@@ -363,8 +387,9 @@ void DialogDraw(void* root) {
             ++g_dw.restoreTries;
             done = ok || now >= g_dw.closedAt + kFocusGiveUpAfter;
             if (ok || done || g_dw.restoreTries == 1)
-                DialogLog("Shop: list focus LOST after the dialog ({}); given back to {}: {} ({}try {})", Describe(was),
-                          g_dw.lastSel, Describe(f), ok ? "" : done ? "giving up, " : "retrying, ", g_dw.restoreTries);
+                DialogLog("Shop: list focus OFF the list after the dialog ({}); given back to {}: {} ({}try {}{})",
+                          Describe(was), g_dw.listSel, Describe(f), ok ? "" : done ? "giving up, " : "retrying, ",
+                          g_dw.restoreTries, wheel ? ", at a wheel notch" : "");
         }
         if (done) {
             g_dw.closedAt = -1;
@@ -373,21 +398,36 @@ void DialogDraw(void* root) {
         }
         return;
     }
-    if (g_dw.wheelNote) {
-        g_dw.wheelNote = false;
-        DialogLog("Shop: wheel in the merchant after a dialog: list focus {}", Describe(ReadFocus(root)));
+    if (wheel) {
+        Focus f = ReadFocus(root);
+        if (OffList(f) && g_focusFix.load(std::memory_order_relaxed)) {
+            Focus was = f;
+            bool ok = GiveBack(root, f);
+            if (g_dw.wheelFixLogs < kMaxWheelFixLogs) {
+                ++g_dw.wheelFixLogs;
+                DialogLog("Shop: wheel with the focus off the list ({}); given back to {}: {}", Describe(was),
+                          g_dw.listSel, ok ? Describe(f) : "FAILED, " + Describe(f));
+            }
+        } else if (now < g_dw.wheelUntil && g_dw.wheelLogs < kMaxWheelLogs) {
+            std::string d = Describe(f);
+            if (d != g_dw.wheelLogged) {
+                ++g_dw.wheelLogs;
+                g_dw.wheelLogged = d;
+                DialogLog("Shop: wheel in the merchant after a dialog: list focus {}", d);
+            }
+        }
     }
     bool due = g_dw.focusFrame == 0 || g_frame - g_dw.focusFrame >= static_cast<uint64_t>(kFocusReadEvery);
-    if (g_dw.closedAt < 0 && due) {
+    if (due) {
         g_dw.focusFrame = g_frame;
         Focus f = ReadFocus(root);
         bool changed = f.sel != g_dw.focus.sel || f.clik != g_dw.focus.clik || f.read != g_dw.focus.read;
-        if (changed && g_dw.focusLogs < 10) {
+        if (changed && g_dw.focusLogs < kMaxFocusLogs) {
             ++g_dw.focusLogs;
             DialogLog("Shop: list focus {}", Describe(f));
         }
         g_dw.focus = f;
-        if (!f.sel.empty()) g_dw.lastSel = f.sel;
+        if (IsList(f.sel)) g_dw.listSel = f.sel;
         if (!f.clik.empty()) g_dw.hadClik = true;
     }
 }
@@ -436,6 +476,7 @@ void DialogTick() {
         else if (g_dw.window) DialogLog("Shop: merchant window closed (now {})", NameOr(active, "none"));
         g_dw = DialogWatch();
         g_dw.window = merchant;
+        g_dw.wheelSeen = input::WheelTotal();
     }
     if (!g_dw.window) return;
     double now = timing::Seconds();
@@ -447,7 +488,8 @@ void DialogTick() {
             g_dw.closedAt = now;
             g_dw.restoreTries = 0;
             g_dw.wheelUntil = now + kWheelLogFor;
-            g_dw.wheelSeen = input::WheelTotal();
+            g_dw.wheelLogs = 0;
+            g_dw.wheelLogged.clear();
         }
         if (overlay) {
             std::string before = g_dw.movie ? Describe(g_dw.focus) : std::string("list movie not found");
@@ -459,13 +501,9 @@ void DialogTick() {
         }
         g_dw.overlay = overlay;
     }
-    if (!g_dw.overlay && g_dw.wheelUntil > now) {
-        long w = input::WheelTotal();
-        if (w != g_dw.wheelSeen) {
-            g_dw.wheelSeen = w;
-            g_dw.wheelNote = true;
-        }
-    }
+    long w = input::WheelTotal();  // a notch: the focus is checked at the list movie's next draw
+    if (w != g_dw.wheelSeen && !g_dw.overlay) g_dw.wheelNote = true;
+    g_dw.wheelSeen = w;
 }
 }  // namespace
 

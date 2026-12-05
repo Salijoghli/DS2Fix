@@ -12,10 +12,11 @@ Built after v0.6.0 (CHANGELOG.md Unreleased):
   cutscene and a finisher; videos keep theirs (recipe "Black bars").
 - [ ] **Shops** (user, 2026-12-02): no "Random Item" popup for a fixed item (Legacy Artifact), still one for Vulgrim's
   boxes (recipe "Vulgrim's shop"). Buying several at once was dropped by the user.
-- [ ] **Merchant list scroll after a question** (user, 2026-12-03): pick an item in Buy and in Sell, answer No, then
-  Yes; the wheel and the arrows still move through the list each time. `DS2Fix.log`: `Shop: dialog ... closed,
-  answer ...` and `Shop: list focus ...` lines (LOST + given back, or kept). If the focus is kept and the list is still
-  stuck: dump ui_merchant/MerchantMenu (research/dump). F2: "Shop: list focus back after a dialog".
+- [ ] **Merchant list scroll after a question** (user, 2026-12-03; still stuck after Sell -> No at Vulgrim with
+  e871bf5, 2026-12-05): click an item in Buy and in Sell, answer No, then Yes; the wheel and the arrows still scroll the
+  list each time. `DS2Fix.log`: `Shop: dialog ... closed, answer No ...` followed by `Shop: list focus OFF the list
+  after the dialog (... m_RendererN ...); given back to _level0.m_PageMC.m_MerchantList`. F2: "Shop: list focus back
+  after a dialog".
 - [ ] **Pause menu rows** (user, 2026-12-02): Mod Settings / Restart / Photo mode still there after Vulgrim's Sell list;
   the Sell list and the tome open without a crash (item panel search is off there).
 - [ ] **Possessed weapon sacrifice**: the question before a legendary, carry-over only below 4 attribute rows, result

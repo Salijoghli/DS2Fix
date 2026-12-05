@@ -27,10 +27,10 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   interact tap; as with the other pickup guns, hold the key 0.3 s to drop it, and a tap opens chests and picks up items.
 - **Sacrifice panel**: with six properties shown, the carry-over note now sits beside the item's name inside the
   panel instead of below its frame.
-- **Merchant lists scroll after a Buy? / Sell? question**: answering the game's question with No (or Yes) could leave
-  the merchant's list without its keyboard focus, so the mouse wheel and the arrow keys no longer moved through it.
-  The list gets its focus back when the question closes. The merchant dialogs and where the wheel goes are now in
-  `DS2Fix.log`.
+- **Merchant lists scroll after a Buy? / Sell? question**: clicking an item and answering the game's question with No
+  left the keyboard focus on the clicked row (a game bug), so the mouse wheel and the arrow keys jumped between rows
+  and buttons instead of scrolling the list. The list gets the focus back when the question closes (and at the next
+  wheel notch if a row still has it). The merchant dialogs and where the wheel goes are now in `DS2Fix.log`.
 - **Skip in-game scenes at once again**: scenes whose level script runs timed steps alongside them (many DLC
   rooms, boss intros) can be skipped right away again instead of holding the skip for seconds or not skipping at
   all; the skip runs those steps in their order, so nothing is left behind (no stuck slow walk). A left click
