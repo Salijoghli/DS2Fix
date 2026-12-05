@@ -706,3 +706,21 @@ Dumps: `D:\dev\re\swf2\CharacterMenu_Options.swf` (AS: `D:\dev\re\as2\CharacterM
   it (ScrollAtPointer, whole slots). The test tour checks both paths ("wheel and scroll indicator ok").
 - F2 menu: no settings tabs (Appearance lists and the menu key row gone); [Menu] Key and the [Appearance] lines stay
   in DS2Fix.ini.
+
+### 10.13 One grid across the columns (2026-12-05, user review: Graphics and Controls screenshots 157, 158)
+
+- Columns that started with a heading had their rows a slot lower than columns that went on with a section (rows at
+  the top), and Controls' third column began with a lone "No cutscene black bars". Now every column's slot 0 is its
+  title slot: a heading, or empty above the rows of a section going on (and above a tab's untitled first rows), so all
+  columns' rows start in slot 1. modpagelogic::FlowItems lays out whole sections: a heading moves to the next column
+  rather than keep a single row of a longer section, and a split leaves at least 2 rows on each side (Chunks);
+  Arrange prefers layouts without a lone row (Fit::orphans) and only accepts one where nothing else fits.
+- Tab strip: sprite 50 (m_PageMC depth 1, at y 131.1) holds two copies of one ragged box (sprite 49, a 512 x 128
+  bitmap with its dark part in rows ~36..87): depth 3 scaled 1.156 x 0.749 (the wider upper band, behind the pane
+  title, art y 158..196) and depth 1 unscaled (the icon box, art y 194..245). The upper one is hidden and the strip,
+  the icons and the pad's arrow buttons move up 36 px (icon box art 158..209), so the list starts at 215.25 and holds
+  9 slots (Measure(vis, raised); 8 at the game's 259 if the clips aren't found, logged "tab strip NOT raised").
+- Sections: Interface = World map, HUD layout, HUD (whole-HUD switch, key, always-show rows, boss name), HUD parts
+  (the 7 Hide rows); Appearance moved to General (last section); Cheats = untitled toggles (9 rows: 7 + 2 under an
+  empty title slot), Give, Collect, Multipliers. At 16:9 every tab fits without scrolling and only Cheats splits a
+  section (unit test). The layout preview (tools/modpreview) draws every tab for every screen of the unit tests.

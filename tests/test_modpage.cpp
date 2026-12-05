@@ -14,47 +14,51 @@
 #include <vector>
 
 #include "modpagelogic.h"
+#include "modpagetabs.h"
 #include "settings.h"
 
 using namespace modpagelogic;
 
 namespace {
-struct Row : Item {
-    std::string name;
-};
+using Row = TabItem;
 
-// A tab's rows as menu/modpage.cpp builds them: section by section (sections in the order they first appear), a
-// heading before each named section. hudCustom: the HUD layout part rows shown (Setting::visible: only with the HUD
-// layout preset Custom: the X / Y / size rows), else hidden.
+// A tab's rows as menu/modpage.cpp builds them (modpagetabs.h), named by the settings' labels. hudCustom: the HUD
+// layout X / Y / size rows shown (only with the HUD layout preset Custom), else hidden.
 std::vector<Row> TabRows(std::string_view tab, bool hudCustom) {
-    auto& all = settings::All();
-    std::vector<std::string_view> sections;
-    for (auto& s : all)
-        if (settings::TabOf(s.group) == tab && s.page) {
-            auto sec = settings::SectionOf(s.group);
-            if (std::find(sections.begin(), sections.end(), sec) == sections.end()) sections.push_back(sec);
-        }
-    std::vector<Row> rows;
-    for (auto sec : sections) {
-        if (!sec.empty()) {
-            Row h;
-            h.kind = Kind::Heading;
-            h.name = std::string(sec);
-            rows.push_back(h);
-        }
-        for (auto& s : all) {
-            if (settings::TabOf(s.group) != tab || settings::SectionOf(s.group) != sec || !s.page) continue;
-            Row r;
-            bool slider = s.kind == settings::Kind::Float || s.kind == settings::Kind::Int ||
-                          s.kind == settings::Kind::Choice;
-            r.kind = slider ? Kind::Slider : Kind::Toggle;
-            r.hidden = s.visible != nullptr && !hudCustom;
-            r.focusable = !r.hidden;
-            r.name = s.label;
-            rows.push_back(r);
-        }
-    }
+    std::vector<Row> rows = TabItems(tab, hudCustom);
+    for (auto& r : rows) r.name = r.label;
     return rows;
+}
+
+// Each column starts on the common grid (user review 2026-12-05): its title slot holds a heading or stays empty, so
+// its first row is in slot 1; no section of 2 or more rows leaves a single row in a column. Returns the problems.
+std::vector<std::string> GridProblems(const std::vector<Row>& rows, const Fit& fit) {
+    std::vector<std::string> out;
+    for (int c = 0; c < fit.cols; ++c) {
+        int first = FirstInColumn(rows, c);
+        if (first < 0) {
+            out.push_back(std::format("column {} empty", c + 1));
+            continue;
+        }
+        if (rows[first].kind == Kind::Heading ? rows[first].slot != 0 : rows[first].slot != 1)
+            out.push_back(std::format("column {} starts with '{}' in slot {}", c + 1, rows[first].name, rows[first].slot));
+    }
+    // Runs of one section in one column.
+    int n = static_cast<int>(rows.size());
+    for (int i = 0; i < n;) {
+        int end = i + (rows[i].kind == Kind::Heading ? 1 : 0);
+        while (end < n && rows[end].kind != Kind::Heading) ++end;
+        int total = 0;
+        for (int j = i; j < end; ++j) total += rows[j].kind != Kind::Heading && !rows[j].hidden;
+        for (int j = i; j < end && total >= 2; ++j) {
+            if (rows[j].kind == Kind::Heading || rows[j].hidden) continue;
+            int run = 0;
+            for (int k = i; k < end; ++k) run += rows[k].kind != Kind::Heading && !rows[k].hidden && rows[k].col == rows[j].col;
+            if (run == 1) out.push_back(std::format("'{}' alone in column {}", rows[j].name, rows[j].col + 1));
+        }
+        i = end;
+    }
+    return out;
 }
 
 std::vector<Shown> ShownAt(const Area& a, const std::vector<Row>& rows, double scroll) {
@@ -81,9 +85,9 @@ const Screen kScreens[] = {{1920, 1080, "16:9"},  {2560, 1440, "16:9"},  {3840, 
                            {1920, 1200, "16:10"}, {2560, 1600, "16:10"}, {1680, 1050, "16:10"},
                            {2560, 1080, "21:9"},  {3440, 1440, "21:9"},  {1024, 768, "4:3"},   {1600, 1200, "4:3"}};
 
-Area AreaFor(const Screen& s, bool cropped) {
+Area AreaFor(const Screen& s, bool cropped, bool raised = true) {
     Rect v = ScreenVisibleRect(s.w, s.h, cropped);
-    return Measure(VisibleStage(true, v.l, v.t, v.w(), v.h()));
+    return Measure(VisibleStage(true, v.l, v.t, v.w(), v.h()), raised);
 }
 
 // Everything a tab shows at `scroll` is checked; returns the problems. Also: every row's body of a column from the
@@ -112,10 +116,12 @@ std::vector<std::string> CheckAt(const Area& a, const std::vector<Row>& rows, co
 TEST_CASE("Mod Settings: every tab is a grid on the screen at 16:9, 16:10, 21:9 and 4:3, shown whole or cropped") {
     for (auto& sc : kScreens)
         for (bool cropped : {false, true})
-            for (bool hudCustom : {false, true}) {
-                Area a = AreaFor(sc, cropped);
-                std::string where = std::format("{}x{} ({}) {}, HUD layout rows {}", sc.w, sc.h, sc.shape,
-                                                cropped ? "cropped" : "whole", hudCustom ? "shown" : "hidden");
+            for (bool hudCustom : {false, true})
+                for (bool raised : {true, false}) {
+                Area a = AreaFor(sc, cropped, raised);
+                std::string where = std::format("{}x{} ({}) {}, HUD layout rows {}, tab strip {}", sc.w, sc.h, sc.shape,
+                                                cropped ? "cropped" : "whole", hudCustom ? "shown" : "hidden",
+                                                raised ? "raised" : "at the game's place");
                 CAPTURE(where);
                 REQUIRE(a.cols >= 2);
                 CHECK(Inside(a.List(), a.vis));
@@ -137,16 +143,12 @@ TEST_CASE("Mod Settings: every tab is a grid on the screen at 16:9, 16:10, 21:9 
                         CHECK(rows[first].col == rows[i].col);
                         CHECK(rows[first].slot == rows[i].slot + 1);
                     }
-                    // A column that starts inside a section goes on with its rows in the first slot (no heading).
-                    int splits = 0;
-                    for (int c = 1; c < fit.cols; ++c) {
-                        int first = FirstInColumn(rows, c);
-                        REQUIRE(first >= 0);
-                        CAPTURE(c);
-                        CHECK(rows[first].slot == 0);
-                        splits += rows[first].kind != Kind::Heading;
-                    }
-                    CHECK(splits == fit.splits);
+                    // Every column on the common grid: a heading in its title slot, or the slot empty above its
+                    // first row; no lone row of a section where the tab fits (a tab that scrolls may need one).
+                    std::string grid = Problems(GridProblems(rows, fit));
+                    if (fit.orphans > 0) CHECK(fit.scrolls);
+                    if (!fit.scrolls) CHECK_MESSAGE(grid.empty(), grid);
+                    else CHECK_MESSAGE(grid.find("starts with") == std::string::npos, grid);
                     // At the top, scrolled to every row (as the keys and the focus do), and at the end.
                     std::string bad = Problems(CheckAt(a, rows, fit, 0));
                     CHECK_MESSAGE(bad.empty(), bad);
@@ -163,7 +165,7 @@ TEST_CASE("Mod Settings: every tab is a grid on the screen at 16:9, 16:10, 21:9 
                     // The end of the tallest column is reached too.
                     CHECK(deepest == doctest::Approx(std::max(0.0, fit.height - a.Room())));
                 }
-            }
+                }
 }
 
 TEST_CASE("Mod Settings: 16:9 has three columns, all on screen, and short tabs use all of them") {
@@ -173,17 +175,29 @@ TEST_CASE("Mod Settings: 16:9 has three columns, all on screen, and short tabs u
         CHECK(a.pitch == kPitch);
         CHECK(a.x0 == kPaneX + kRowX);  // where the game's own rows are
         CHECK(a.ColX(2) + kColRight <= kStageW - kMargin);
-        CHECK(a.top == kListTop);
+        CHECK(a.top == kRaisedListTop);  // the tab strip raised: 9 slots
         CHECK(a.bottom == kListBottom);
-        CHECK(a.Slots() == 8);
-        for (const char* tab : {"Graphics", "Controls"}) {
+        CHECK(a.Slots() == 9);
+        CHECK(IconRect(a, 0).b < a.top);
+        CHECK(kStripY - kStripRaise + 128 * 0.68 < a.top);  // the raised box's dark part ends above the list
+        Area game = AreaFor(sc, false, false);  // the strip at the game's place (not found): 8 slots
+        CHECK(game.top == kListTop);
+        CHECK(game.Slots() == 8);
+        CHECK(IconRect(game, 0).t == doctest::Approx(kSelY + 4));
+        // Every tab fits without scrolling, every column on the common grid, sections whole (Cheats: its untitled
+        // toggles, 9 rows, go on in the next column, 7 + 2).
+        for (const char* tab : settings::Groups()) {
             CAPTURE(tab);
             std::vector<Row> rows = TabRows(tab, false);
             Fit fit = Arrange(rows, a.cols, a.Slots());
             CHECK_FALSE(fit.scrolls);
+            CHECK(fit.orphans == 0);
+            CHECK(fit.splits == (std::string_view(tab) == "Cheats" ? 1 : 0));
+            std::string grid = Problems(GridProblems(rows, fit));
+            CHECK_MESSAGE(grid.empty(), grid);
             int shown = 0;
             for (auto& r : rows) shown += !r.hidden;
-            if (shown > a.Slots()) CHECK(fit.cols == a.cols);  // spread over the three columns
+            if (shown > a.Slots() && std::string_view(tab) != "Controls") CHECK(fit.cols == a.cols);
         }
     }
 }
@@ -328,8 +342,28 @@ TEST_CASE("Mod Settings: sections stay together where they fit, a split section 
         int first = FirstInColumn(rows, c);
         REQUIRE(first >= 0);
         CHECK(rows[first].kind != Kind::Heading);
-        CHECK(rows[first].slot == 0);
+        CHECK(rows[first].slot == 1);  // under the column's empty title slot
     }
+    CHECK(Problems(GridProblems(rows, fit)).empty());
+    // No lone row: a section of 3 that would leave its last row alone at the next column's top moves whole; a section
+    // of 8 rows in columns of 8 goes 6 + 2, not 7 + 1.
+    rows = make({4, 3});
+    Flow f = FlowItems(rows, 8, false);
+    CHECK(f.orphans == 0);
+    CHECK(rows[5].col == 1);  // the second heading (in slot 5 it would keep 2 rows, its third alone) starts column 2
+    CHECK(rows[5].slot == 0);
+    rows = make({8});
+    f = FlowItems(rows, 8, false);  // heading + 6, then 2 under an empty title slot
+    CHECK(f.orphans == 0);
+    CHECK(rows[6].col == 0);
+    CHECK(rows[7].col == 1);
+    CHECK(rows[7].slot == 1);
+    // A tab's untitled first rows start under an empty title slot.
+    std::vector<Row> lead(3);
+    lead[0].kind = Kind::Toggle, lead[1].kind = Kind::Heading, lead[2].kind = Kind::Slider;
+    FlowItems(lead, 8, true);
+    CHECK(lead[0].slot == 1);
+    CHECK(lead[1].slot == 2);
     // No column ends with a heading.
     rows = make({3, 6, 2, 6, 4, 1, 5});
     for (bool keep : {true, false}) {
@@ -442,13 +476,13 @@ TEST_CASE("Mod Settings: the tooltip goes right above its row, a little in from 
                     }
             // The tab icons: the tab's name right above its icon.
             for (int k = 0; k < 6; ++k) {
-                Rect icon = IconRect(k);
+                Rect icon = IconRect(a, k);
                 Rect tip = TipPlace(a.vis, icon, 90, 27);
                 CAPTURE(k);
                 CHECK(Inside(tip, in));
                 CHECK(tip.b == doctest::Approx(icon.t - kTipGap));
                 CHECK(tip.l == doctest::Approx(icon.l + kTipInset));
-                if (k > 0) CHECK_FALSE(Overlap(icon, IconRect(k - 1)));
+                if (k > 0) CHECK_FALSE(Overlap(icon, IconRect(a, k - 1)));
             }
         }
     // No room above (a row at the top of the screen): below it; no room either way: at the top, inside the screen.

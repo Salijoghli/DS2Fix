@@ -35,7 +35,7 @@
 //   "Show my items"  last: back to the inventory's own items.
 // Accept (pad A, Enter, Space) or a double click on a tile applies it at once, saved like the popup rows; there is no
 // popup and no preview step. The catalog ends when the inventory closes (or with "Show my items").
-// Ways in: the popup row "All looks"; the "Appearance..." button (Mod Settings / F2 menu, Interface tab, Appearance
+// Ways in: the popup row "All looks"; the "Appearance..." button (Mod Settings, General tab, Appearance
 // section, OpenCatalog): it closes the menus (Esc presses held 0.1 s while the game is paused, each once the menu before
 // reacted, esctap.h, as the camera editor does; a request while one is under way is ignored), opens the
 // game's tabbed menu (map / inventory / skills / ...) with its key and switches it to the Inventory page, where the

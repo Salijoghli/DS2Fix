@@ -73,7 +73,7 @@ void DrawMenu() {
     }
     // Only the developer tools: every setting is on the Mod Settings page (pause / title menu) and in DS2Fix.ini;
     // the per-slot appearance lists and the menu key are only in DS2Fix.ini (looks are picked in the inventory's
-    // catalog, Interface > Appearance...).
+    // catalog, General > Appearance...).
     if (ImGui::BeginTabBar("groups")) {
         if (ImGui::BeginTabItem("Dev")) {  // dev toolkit (development / testing only)
             devmenu::Draw();

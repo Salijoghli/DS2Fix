@@ -159,37 +159,6 @@ std::vector<Setting> Build() {
 
     }
 
-    // ---- HUD
-    add({"Interface/HUD", L"HUD", L"HideAll", "Hide the whole HUD", "Menus and important pop-ups stay visible.", K::Bool, 0, 0, 0, nullptr,
-         nullptr, {}, false, fixes::hud::Reload});
-    add({"Interface/HUD", L"HUD", L"ToggleKey", "Show/hide HUD key", "Shows or hides the whole HUD while playing.", K::Key, 0, 0, 0, nullptr,
-         L"H", {}, false, fixes::hud::Reload});
-    for (auto [key, label] : {std::pair{L"HideMinimap", "Hide minimap"}, {L"HideButtonPrompts", "Hide button prompts"},
-                              {L"HideBossHealth", "Hide boss health"}, {L"HideComboCounter", "Hide combo counter"},
-                              {L"HideSouls", "Hide gilt and XP pop-ups"}, {L"HideReticle", "Hide target reticle"},
-                              {L"HideSplitterPrompt", "Hide Soul Splitter prompt"}}) {
-        // Per-part rows: always shown, they apply with every HUD layout preset (only the X / Y / size rows are Custom's).
-        add({"Interface/HUD", L"HUD", key, label, "That part of the HUD is not shown; the rest of the HUD stays.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
-    }
-    for (auto [key, label, help] :
-         {std::tuple{L"AlwaysShowHealth", "Always show health bars",
-                     "Health, wrath and experience bars stay on screen instead of fading out when nothing happens. "
-                     "The potion slots show with them, as in the game. Not during cutscenes, dialogue or menus."},
-          {L"AlwaysShowPotions", "Always show potions",
-           "The potion slots stay on screen instead of fading out. Not during cutscenes, dialogue or menus."},
-          {L"AlwaysShowGilt", "Always show gilt",
-           "The gilt counter stays on screen instead of fading out a few seconds after it changes. Hide gilt "
-           "and XP pop-ups wins. Not during cutscenes, dialogue or menus."}}) {
-        add({"Interface/HUD", L"HUD", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
-    }
-    add({"Interface/HUD", L"HUD", L"BossName", "Boss name",
-         "The game shows a boss's name nowhere. Top = the name of the boss you're fighting at the top of the screen "
-         "while its health bar is up, in the style of the lock-on reticle's names (under the bar when your HUD layout "
-         "puts the bars at the top). Game = none. Other enemies keep the game's own name and level on the lock-on "
-         "reticle.",
-         K::Choice, 0, 0, 0, nullptr, L"Game", {L"Game", L"Top"}, false, fixes::enemyinfo::Reload});
-
     // ---- HUD layout: preset (first row of the section; Read shows Custom once a part was moved by hand, see below)
     {
         std::vector<const wchar_t*> names(std::begin(hudpresets::kNames), std::end(hudpresets::kNames));
@@ -232,58 +201,37 @@ std::vector<Setting> Build() {
         }
     }
 
-    // ---- Armor appearance, after the HUD in the Interface tab (so the tab fits the Mod Settings page without
-    // scrolling); per slot: Default or one of appearancelist's looks that has a piece for the slot
-    {
-        namespace al = appearancelist;
-        static std::vector<const wchar_t*> looks[al::kSlotCount];
-        for (int slot = 0; slot < al::kSlotCount; ++slot) {
-            looks[slot] = {al::kDefault};
-            for (auto& l : al::kLooks)
-                if (l.visual[slot]) looks[slot].push_back(l.label);
-        }
-        auto offered = [](const Setting& st, const wchar_t* choice) {
-            return fixes::appearance::ChoiceAvailable(st.key, choice);
-        };
-        const char* (*status[al::kSlotCount])() = {fixes::appearance::StatusShoulders, fixes::appearance::StatusChest,
-                                                   fixes::appearance::StatusGloves,    fixes::appearance::StatusBoots,
-                                                   fixes::appearance::StatusPrimary,   fixes::appearance::StatusSecondary};
-        constexpr const char* kApp = "Interface/Appearance";
-        add({kApp, L"Appearance", L"Catalog", "Appearance...",
-             "The catalog of looks: closes the menus and opens the inventory, whose Shoulders, Body Armor, Gauntlets, "
-             "Boots, Primary and Secondary tabs then show every look as item icons, with Death next to them. Accept "
-             "(or double-click) on a look and Death wears it at once (saved here); the equipped item keeps its stats. "
-             "\"Default look\" goes back to the item's own look, \"Show my items\" back to the inventory. Only looks "
-             "of items you have unless \"Offer every look\" is on; weapons only of the kind you hold. Also in the "
-             "inventory: Accept on an armor piece or weapon, then All looks. Needs a loaded game.",
-             K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearancemenu::OpenCatalogAction,
-             fixes::appearancemenu::CatalogAvailable, "Load a game to open the catalog"});
-        for (int slot = 0; slot < al::kSlotCount; ++slot) {
-            const char* help =
-                al::IsWeaponSlot(slot)
-                    ? "The look Death's weapon in this slot shows (held and stowed). Default = the weapon's own look. "
-                      "Another look only changes the model: the equipped weapon, its stats and its name stay. Only "
-                      "weapons of the same kind are listed (scythes; hammers, axes, glaives, ... for the secondary), "
-                      "only ones you have (equipped or in the inventory) unless \"Offer every look\" is on. A look "
-                      "of another kind than the weapon you hold is not used. Easier: \"Appearance...\" above (the "
-                      "catalog with the item icons), or in the inventory Accept on a weapon, then Use this look."
-                    : "The look Death shows for this armor slot. Default = the equipped piece's own look. Another look "
-                      "only changes the mesh: the equipped piece, its stats and its name stay. Lists the armor you have "
-                      "(equipped or in the inventory) unless \"Offer every look\" is on. Easier: \"Appearance...\" "
-                      "above (the catalog with the item icons), or in the inventory Accept on an armor piece, then "
-                      "Use this look.";
-            Setting x{kApp, L"Appearance", al::kSlots[slot].key, al::kSlots[slot].label, help,
-                      K::Choice, 0, 0, 0, nullptr, al::kDefault, looks[slot], false, fixes::appearance::Reload};
-            x.status = status[slot];
-            x.choiceAvailable = offered;
-            x.page = false;  // looks are picked in the catalog (Appearance...); the lists are DS2Fix.ini lines only
-            add(x);
-        }
-        add({kApp, L"Appearance", L"AnyLook", "Offer every look",
-             "Off = the catalog offers only looks of items you have (equipped or in the inventory). On = every armor set and weapon in the game, including ones you haven't found (weapons "
-             "still only of the kind you hold).",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});
+    // ---- HUD
+    add({"Interface/HUD", L"HUD", L"HideAll", "Hide the whole HUD", "Menus and important pop-ups stay visible.", K::Bool, 0, 0, 0, nullptr,
+         nullptr, {}, false, fixes::hud::Reload});
+    add({"Interface/HUD", L"HUD", L"ToggleKey", "Show/hide HUD key", "Shows or hides the whole HUD while playing.", K::Key, 0, 0, 0, nullptr,
+         L"H", {}, false, fixes::hud::Reload});
+    for (auto [key, label] : {std::pair{L"HideMinimap", "Hide minimap"}, {L"HideButtonPrompts", "Hide button prompts"},
+                              {L"HideBossHealth", "Hide boss health"}, {L"HideComboCounter", "Hide combo counter"},
+                              {L"HideSouls", "Hide gilt and XP pop-ups"}, {L"HideReticle", "Hide target reticle"},
+                              {L"HideSplitterPrompt", "Hide Soul Splitter prompt"}}) {
+        // Per-part rows, their own section: always shown, they apply with every HUD layout preset (only the X / Y /
+        // size rows are Custom's).
+        add({"Interface/HUD parts", L"HUD", key, label, "That part of the HUD is not shown; the rest of the HUD stays.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
     }
+    for (auto [key, label, help] :
+         {std::tuple{L"AlwaysShowHealth", "Always show health bars",
+                     "Health, wrath and experience bars stay on screen instead of fading out when nothing happens. "
+                     "The potion slots show with them, as in the game. Not during cutscenes, dialogue or menus."},
+          {L"AlwaysShowPotions", "Always show potions",
+           "The potion slots stay on screen instead of fading out. Not during cutscenes, dialogue or menus."},
+          {L"AlwaysShowGilt", "Always show gilt",
+           "The gilt counter stays on screen instead of fading out a few seconds after it changes. Hide gilt "
+           "and XP pop-ups wins. Not during cutscenes, dialogue or menus."}}) {
+        add({"Interface/HUD", L"HUD", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
+    }
+    add({"Interface/HUD", L"HUD", L"BossName", "Boss name",
+         "The game shows a boss's name nowhere. Top = the name of the boss you're fighting at the top of the screen "
+         "while its health bar is up, in the style of the lock-on reticle's names (under the bar when your HUD layout "
+         "puts the bars at the top). Game = none. Other enemies keep the game's own name and level on the lock-on "
+         "reticle.",
+         K::Choice, 0, 0, 0, nullptr, L"Game", {L"Game", L"Top"}, false, fixes::enemyinfo::Reload});
 
     // ---- Display
     add({"Graphics/Display", L"Borderless", L"Enabled", "Borderless fullscreen",
@@ -428,6 +376,59 @@ std::vector<Setting> Build() {
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Enabled, kOff});
     }
 
+    // ---- Armor appearance, the last section of the General tab (Interface fills its three columns with the HUD); per
+    // slot: Default or one of appearancelist's looks that has a piece for the slot
+    {
+        namespace al = appearancelist;
+        static std::vector<const wchar_t*> looks[al::kSlotCount];
+        for (int slot = 0; slot < al::kSlotCount; ++slot) {
+            looks[slot] = {al::kDefault};
+            for (auto& l : al::kLooks)
+                if (l.visual[slot]) looks[slot].push_back(l.label);
+        }
+        auto offered = [](const Setting& st, const wchar_t* choice) {
+            return fixes::appearance::ChoiceAvailable(st.key, choice);
+        };
+        const char* (*status[al::kSlotCount])() = {fixes::appearance::StatusShoulders, fixes::appearance::StatusChest,
+                                                   fixes::appearance::StatusGloves,    fixes::appearance::StatusBoots,
+                                                   fixes::appearance::StatusPrimary,   fixes::appearance::StatusSecondary};
+        constexpr const char* kApp = "General/Appearance";
+        add({kApp, L"Appearance", L"Catalog", "Appearance...",
+             "The catalog of looks: closes the menus and opens the inventory, whose Shoulders, Body Armor, Gauntlets, "
+             "Boots, Primary and Secondary tabs then show every look as item icons, with Death next to them. Accept "
+             "(or double-click) on a look and Death wears it at once (saved here); the equipped item keeps its stats. "
+             "\"Default look\" goes back to the item's own look, \"Show my items\" back to the inventory. Only looks "
+             "of items you have unless \"Offer every look\" is on; weapons only of the kind you hold. Also in the "
+             "inventory: Accept on an armor piece or weapon, then All looks. Needs a loaded game.",
+             K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearancemenu::OpenCatalogAction,
+             fixes::appearancemenu::CatalogAvailable, "Load a game to open the catalog"});
+        for (int slot = 0; slot < al::kSlotCount; ++slot) {
+            const char* help =
+                al::IsWeaponSlot(slot)
+                    ? "The look Death's weapon in this slot shows (held and stowed). Default = the weapon's own look. "
+                      "Another look only changes the model: the equipped weapon, its stats and its name stay. Only "
+                      "weapons of the same kind are listed (scythes; hammers, axes, glaives, ... for the secondary), "
+                      "only ones you have (equipped or in the inventory) unless \"Offer every look\" is on. A look "
+                      "of another kind than the weapon you hold is not used. Easier: \"Appearance...\" above (the "
+                      "catalog with the item icons), or in the inventory Accept on a weapon, then Use this look."
+                    : "The look Death shows for this armor slot. Default = the equipped piece's own look. Another look "
+                      "only changes the mesh: the equipped piece, its stats and its name stay. Lists the armor you have "
+                      "(equipped or in the inventory) unless \"Offer every look\" is on. Easier: \"Appearance...\" "
+                      "above (the catalog with the item icons), or in the inventory Accept on an armor piece, then "
+                      "Use this look.";
+            Setting x{kApp, L"Appearance", al::kSlots[slot].key, al::kSlots[slot].label, help,
+                      K::Choice, 0, 0, 0, nullptr, al::kDefault, looks[slot], false, fixes::appearance::Reload};
+            x.status = status[slot];
+            x.choiceAvailable = offered;
+            x.page = false;  // looks are picked in the catalog (Appearance...); the lists are DS2Fix.ini lines only
+            add(x);
+        }
+        add({kApp, L"Appearance", L"AnyLook", "Offer every look",
+             "Off = the catalog offers only looks of items you have (equipped or in the inventory). On = every armor set and weapon in the game, including ones you haven't found (weapons "
+             "still only of the kind you hold).",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});
+    }
+
     // ---- Cheats
     {
         using namespace fixes::cheats;
@@ -453,14 +454,11 @@ std::vector<Setting> Build() {
         cheat(L"NoOverheat", "No gun overheat",
               "The guns you pick up (like Salvation on Earth) never overheat, so you never wait for them to cool "
               "down. Their fire rate stays the same.");
-        add({"Cheats/Multipliers", L"Cheats", L"XpMultiplier", "XP multiplier", "1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
-             nullptr, {}, false, Reload, Enabled, kOff});
-        add({"Cheats/Multipliers", L"Cheats", L"GiltMultiplier", "Gilt multiplier",
-             "Gilt from pickups, loot and rewards (not from selling). 1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
-             nullptr, {}, false, Reload, Enabled, kOff});
+        // Sections Give, Collect and Multipliers (in that order: each whole in a column of the Mod Settings page).
+        const char* section = "Cheats/Give";
         auto action = [&](const wchar_t* key, const char* label, void (*fn)(), const char* help = "Changes your save.",
                           const char* (*status)() = nullptr) {
-            add({"Cheats/Give", L"Cheats", key, label, help, K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fn, Enabled,
+            add({section, L"Cheats", key, label, help, K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fn, Enabled,
                  kOff, nullptr, status});
         };
         action(L"AddGilt100k", "Add 100,000 gilt", AddGilt100k);
@@ -468,6 +466,7 @@ std::vector<Setting> Build() {
         action(L"LevelUp", "Level up (+1)", LevelUp);
         action(L"MaxLevel", "Max level", MaxLevel);
         action(L"AddBoatmanCoins20", "Add 20 Boatman Coins", AddBoatmanCoins20);
+        section = "Cheats/Collect";
         action(L"CollectBookOfTheDead", "Collect all Book of the Dead chapters", CollectBookOfTheDead,
                "Finishes every chapter still missing like its 10th page would: completes its quest step, takes the loose "
                "pages and gives the chapter for Vulgrim (chapters held or already turned in are skipped). Changes your "
@@ -486,6 +485,11 @@ std::vector<Setting> Build() {
                "Gives the missing gnome statues (4) for Gnomad's mailbox. Changes your save.");
         action(L"CollectArbiterScrolls", "Collect all Soul Arbiter's Maze scrolls", CollectArbiterScrolls,
                "Gives the 20 maze scrolls you don't have. Changes your save.");
+        add({"Cheats/Multipliers", L"Cheats", L"XpMultiplier", "XP multiplier", "1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
+             nullptr, {}, false, Reload, Enabled, kOff});
+        add({"Cheats/Multipliers", L"Cheats", L"GiltMultiplier", "Gilt multiplier",
+             "Gilt from pickups, loot and rewards (not from selling). 1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
+             nullptr, {}, false, Reload, Enabled, kOff});
     }
 
     // ---- Menu

@@ -52,9 +52,11 @@
 // as 0 there: v0.6.0 put the rows 203 px right of their headings and its help box off the screen). Every row of a
 // column has its body (the dark backing) at the same left and right edge (checkbox rows at the game's size, slider
 // rows narrowed to their width; a slider's pointed ends reach past them), every row and heading takes one slot (kSlot)
-// on the same Y lines in every column, and a section that goes on in the next column just goes on at its top (no
-// heading there). A tab spreads over the columns as short as it can: whole sections per column where that fits the
-// list area, else sections split between rows; a heading never ends a column without its first row. Settings that
+// on the same Y lines in every column, and every column's first slot is its title slot (a heading, or empty above
+// the rows of a section going on from the column before), so all columns' rows start on the same line. A tab spreads
+// over the columns as short as it can: whole sections per column where that fits the list area, else sections split
+// between rows, never leaving a single row of a section alone in a column where that can be helped. The tab strip
+// is raised into the band its hidden title left (RaiseTabStrip), which gives the list a ninth slot. Settings that
 // apply after a restart keep their "*" (their tooltip says what it means).
 // A tab that still doesn't fit scrolls (all columns together, whole slots): only the rows inside the area are shown (a
 // heading only together with its first row), plus per column the next focusable row above and below at alpha 0, so
@@ -578,7 +580,7 @@ bool ShowTip(int tab, int i) {
 // Tab icon k's tooltip: the tab's name (`tab`: the tab shown now).
 bool ShowIconTip(int k, int tab) {
     if (!g_tipOk || k < 0 || k >= static_cast<int>(g_tabs.size())) return false;
-    return ShowTipText(g_tabs[k].name, ml::IconRect(k), kIconKey + k, tab, false);
+    return ShowTipText(g_tabs[k].name, ml::IconRect(g_area, k), kIconKey + k, tab, false);
 }
 
 // Category icons: the lit one while the tab is selected or under the mouse (applied only when that changes).
@@ -603,7 +605,7 @@ void TipTick() {
     int k = CurrentTab();
     int overIcon = -1;
     for (int i = 0; i < static_cast<int>(g_tabs.size()) && overIcon < 0; ++i) {
-        ml::Rect b = ml::IconRect(i);
+        ml::Rect b = ml::IconRect(g_area, i);
         if (mx >= b.l && mx <= b.r && my >= b.t && my <= b.b) overIcon = i;
     }
     UpdateIcons(k, overIcon);
@@ -786,6 +788,32 @@ void OnPad(DWORD user, WORD& buttons) {
 }
 
 // ---- building the page
+// The tab strip (sprite 50: the unnamed clip at timeline depth 1 of m_PageMC, two copies of one ragged dark box; the
+// wider upper one, depth 3 in it, sat behind the pane title that is hidden now and left an empty band): the upper box
+// hidden, the rest moved up kStripRaise with the icons (BuildSelectors) and the pad's arrow buttons, so the list starts
+// higher (9 slots, modpagelogic::Measure). Left as it is if the clips aren't found (8 slots, logged).
+bool g_stripRaised = false;
+double IconY() { return ml::kSelY - (g_stripRaised ? ml::kStripRaise : 0); }
+
+void RaiseTabStrip() {
+    g_stripRaised = false;
+    std::string strip = InstanceAt(kPage, 1);
+    std::string upper = strip.empty() ? std::string() : InstanceAt(strip, 3);
+    std::string lower = strip.empty() ? std::string() : InstanceAt(strip, 1);
+    if (upper.empty() || lower.empty()) {
+        logger::Info("Mod Settings: tab strip NOT raised (its boxes were not found: '{}' '{}' '{}'), the list keeps the "
+                     "game's top", strip, upper, lower);
+        return;
+    }
+    SetBool(upper + "._visible", false);
+    SetNum(strip + "._y", ml::kStripY - ml::kStripRaise);
+    for (const char* b : {"m_LeftCategoryButton", "m_RightCategoryButton"})
+        SetNum(std::string(kPage) + "." + b + "._y", ml::kCategoryButtonY - ml::kStripRaise);
+    g_stripRaised = true;
+    logger::Info("Mod Settings: tab strip raised {:.0f} px without its upper box ({}), icons at y {:.0f}",
+                 ml::kStripRaise, upper, IconY());
+}
+
 // Shows the character menu's category icon `label` (CategoryIconMC / CategoryIconMC2: normal and lit, from
 // SH_CLIK_Library, which the Options movie imports; frames character, inventory, quest, skills, movelist, stats) at tab
 // icon k (0-based) on m_PageMC. False (nothing left behind) if the movie can't attach them or they draw nothing.
@@ -807,7 +835,7 @@ bool AttachCategoryIcon(int k, const char* label, TabIcon& out, std::string& why
         }
         gfx::Call(g_root, clip + ".gotoAndStop", {gfx::Value::String(label)});
         SetNum(clip + "._x", ml::kSelX + ml::kSelStep * k);
-        SetNum(clip + "._y", ml::kSelY);
+        SetNum(clip + "._y", IconY());
         SetBool(clip + "._visible", i == 0);
         Num(clip + "._width", width[i]);
         if (width[i] < 8) {
@@ -883,7 +911,7 @@ bool BuildSelectors(const std::vector<const char*>& groups) {
         }
         icons += std::string(icons.empty() ? "" : ", ") + groups[k - 1] + " " + what;
         SetNum(std::string(kPage) + "." + target + "._x", ml::kSelX + ml::kSelStep * (k - 1));
-        SetNum(std::string(kPage) + "." + target + "._y", ml::kSelY);
+        SetNum(std::string(kPage) + "." + target + "._y", IconY());
         SetBool(std::string(kPage) + "." + target + "._visible", true);
     }
     for (int i = 1; i <= 4; ++i)
@@ -1012,7 +1040,7 @@ void Measure() {
     double vx = 0, vy = 0, vw = 0, vh = 0;
     bool vr = Num("Stage.visibleRect.x", vx) && Num("Stage.visibleRect.y", vy) && Num("Stage.visibleRect.width", vw) &&
               Num("Stage.visibleRect.height", vh) && vw > 0 && vh > 0;
-    g_area = ml::Measure(ml::VisibleStage(vr, vx, vy, vw, vh));
+    g_area = ml::Measure(ml::VisibleStage(vr, vx, vy, vw, vh), g_stripRaised);
     logger::Info("Mod Settings: visible stage {}, {} column(s) {:.0f} px apart from x {:.0f}, list y {:.0f}..{:.0f} "
                  "({} slots of {:.2f} px)",
                  vr ? std::format("x {:.0f}..{:.0f} y {:.0f}..{:.0f}", vx, vx + vw, vy, vy + vh)
@@ -1056,6 +1084,7 @@ bool Build(void* root) {
     int panes = 0;
     for (int k = 1; k <= count; ++k)
         panes += Rename(std::string(kPage) + ".ds2fixPane" + std::to_string(k), "m_OptionPane" + std::to_string(k));
+    RaiseTabStrip();
     bool icons = BuildSelectors(groups);
     Measure();
     gfx::Value rootObj;
@@ -1415,7 +1444,7 @@ void ProbeTips(int k, Probe& p) {
     if (!ShowIconTip(k, k)) {
         p.bad.push_back(std::format("no tooltip for the tab icon of '{}'", t.name));
     } else {
-        ml::Rect r = g_tipRect, icon = ml::IconRect(k);
+        ml::Rect r = g_tipRect, icon = ml::IconRect(g_area, k);
         if (!ml::Inside(r, g_area.vis) || ml::Overlap(r, icon))
             p.bad.push_back(
                 std::format("tab icon tooltip of '{}' off the screen or over the icon ({})", t.name, ml::Str(r)));

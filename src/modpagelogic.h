@@ -23,6 +23,9 @@ constexpr double kStageW = 1280, kStageH = 720;
 constexpr double kPaneX = 320, kPaneY = 419, kRowX = -203, kHeadingX = -212.5;
 // The list area: from under the tab icons (y 189..253) to just above the button bar (its backing starts at y 610).
 constexpr double kListTop = kPaneY - 160, kListBottom = kPaneY + 190;
+// The tab strip (the icons' dark box: two copies of one ragged box, the wider upper one behind the screen's title text
+// in the game's own Options) without its upper box and moved up kStripRaise into the band the title had (user review
+// 2026-12-05: an empty black band above the icons). The list then starts higher: 9 slots instead of 8.
 
 enum class Kind { Heading, Toggle, Slider };
 
@@ -56,7 +59,12 @@ constexpr double kBodyL = 1, kBodyR = 301;                           // the colu
 constexpr double kToggleScale = (kBodyR - kBodyL) / kToggleBody.w();  // 1: the game's own size
 constexpr double kSliderScaleX = (kBodyR - kBodyL) / kSliderBody.w(), kSliderScaleY = 0.88;
 constexpr double kHeadingTextX = 2.5, kHeadingH = 30;
-constexpr double kSlot = 43.75;  // one row or heading; 8 slots fill the list area (350)
+constexpr double kSlot = 43.75;  // one row or heading; 8 slots fill the game's list area (350), 9 the raised one
+// The tab icons (m_OptionPaneSelector<k>: 64 x 64 images kSelStep apart from x kSelX, y kSelY in the SWF); the tab
+// strip (sprite 50 at y kStripY: its icon box's dark part ends at y 245) moved up kStripRaise.
+constexpr double kSelX = 161, kSelStep = 55, kSelY = 189, kSelSize = 64;
+constexpr double kStripY = 131.1, kStripRaise = 36, kCategoryButtonY = 198;
+constexpr double kRaisedListTop = kListBottom - 9 * kSlot;  // 215.25: under the raised box (its dark part ends at 209)
 // A heading text's width when the movie can't be asked (the probe reads textField.textWidth): an estimate.
 inline double HeadingTextW(size_t chars) { return 12.0 * static_cast<double>(chars) + 4; }
 // A row's body relative to the clip, with the clip's scale: what lines up with the column (a heading: its text).
@@ -115,18 +123,21 @@ struct Area {
     double pitch = kPitch;
     int cols = kMaxCols;               // columns that fit side by side
     double top = kListTop, bottom = kListBottom;
+    double iconY = kSelY;              // the tab icons' y (kSelY - kStripRaise with the strip raised)
     double ColX(int c) const { return x0 + c * pitch; }
     double Room() const { return bottom - top; }
     int Slots() const { return std::max(1, static_cast<int>(std::floor(Room() / kSlot + 0.01))); }
     Rect List() const { return {x0 + kColLeft, top, ColX(cols - 1) + kColRight, bottom}; }
 };
 
-inline Area Measure(const Rect& vis) {
+// raised: the tab strip was moved up (kStripRaise); else the game's place (8 slots).
+inline Area Measure(const Rect& vis, bool raised = true) {
     Area a;
     a.vis = vis;
     Rect in{vis.l + kMargin, vis.t + kMargin, vis.r - kMargin, vis.b - kMargin};
     a.x0 = std::max(kPaneX + kRowX, in.l - kColLeft);  // the game's place, moved in where the left is cropped
-    a.top = std::max(kListTop, in.t);
+    a.iconY = raised ? kSelY - kStripRaise : kSelY;
+    a.top = std::max(raised ? kRaisedListTop : kListTop, in.t);
     a.bottom = std::min(kListBottom, in.b);
     double span = in.r - kColRight - a.x0;  // room for the column x's after the first
     a.cols = 1;
@@ -165,20 +176,45 @@ void HideEmptyHeadings(std::vector<T>& v) {
 
 struct Flow {
     int cols = 1;
-    int slots = 0;   // the fullest column
-    int splits = 0;  // columns that start inside a section (its rows go on at the top, no heading)
+    int slots = 0;    // the fullest column
+    int splits = 0;   // column breaks inside a section (its rows go on under the next column's empty title slot)
+    int orphans = 0;  // runs of a single row of a section of more rows (at a column's top or end)
 };
 
+// How a section's `n` rows go into columns: `first` fit the column it starts in, `per` each next one. A single row
+// left at the end moves along with one more (no lone row at a column's top) where the run before keeps 2.
+inline std::vector<int> Chunks(int n, int first, int per) {
+    std::vector<int> c;
+    int left = n;
+    c.push_back(std::max(0, std::min(first, left)));
+    left -= c.back();
+    while (left > 0) {
+        c.push_back(std::min(std::max(1, per), left));
+        left -= c.back();
+    }
+    if (c.size() > 1 && c.back() == 1 && c[c.size() - 2] >= 3) --c[c.size() - 2], c.back() = 2;
+    return c;
+}
+inline int ChunkOrphans(const std::vector<int>& c, int n) {
+    if (n < 2) return 0;
+    int o = 0;
+    for (int k : c) o += k == 1;
+    return o;
+}
+
 // Puts the items into columns of `slots` slots (0: one column, any length); sets each one's col, slot, y and h.
-// keepSections: a section that doesn't fit the rest of a column but fits a column of its own starts the next one.
-// A heading never ends a column (it moves on with its first row); a section that goes on in the next column goes on
-// in its first slot, without a heading (user review 2026-12-03: no "<section> (cont.)" titles).
+// Every column's first slot is its title slot (user review 2026-12-05: rows on one grid across the columns): a section
+// heading, or empty where the column starts with rows (a section going on from the column before, the tab's untitled
+// first section), so every column's rows start on the same line. A section is laid out whole:
+// - a heading never ends a column, nor stays with a single row of a longer section (it moves to the next column);
+// - keepSections: a section that doesn't fit the rest of a column but fits a column of its own starts the next one;
+// - a section that goes on in the next column leaves at least 2 of its rows on each side where it can (Chunks).
 template <class T>
 Flow FlowItems(std::vector<T>& v, int slots, bool keepSections) {
     int n = static_cast<int>(v.size());
     Flow f;
     int col = 0, slot = 0;
-    auto place = [&](T& r) {
+    auto put = [&](T& r) {
         r.col = col;
         r.slot = slot;
         r.h = BoxOf(r.kind).h();
@@ -186,32 +222,60 @@ Flow FlowItems(std::vector<T>& v, int slots, bool keepSections) {
         ++slot;
         f.slots = std::max(f.slots, slot);
     };
-    for (int i = 0; i < n; ++i) {
-        T& r = v[i];
-        if (r.hidden) {  // takes no room
-            r.col = col;
-            r.slot = slot;
-            r.h = BoxOf(r.kind).h();
-            r.y = slot * kSlot;
+    auto park = [&](T& r) {  // hidden: takes no room
+        r.col = col;
+        r.slot = slot;
+        r.h = BoxOf(r.kind).h();
+        r.y = slot * kSlot;
+    };
+    for (int i = 0; i < n;) {
+        int head = v[i].kind == Kind::Heading ? i : -1;
+        int end = i + (head >= 0 ? 1 : 0);
+        while (end < n && v[end].kind != Kind::Heading) ++end;
+        int count = 0;
+        for (int j = i + (head >= 0 ? 1 : 0); j < end; ++j) count += !v[j].hidden;
+        bool titled = head >= 0 && !v[head].hidden && count > 0;
+        if (head >= 0 && !titled) park(v[head]);
+        if (count == 0) {
+            for (int j = i + (head >= 0 ? 1 : 0); j < end; ++j) park(v[j]);
+            i = end;
             continue;
         }
-        if (r.kind == Kind::Heading) {
-            if (slots > 0 && slot > 0) {
-                int section = 1;
-                for (int j = i + 1; j < n && v[j].kind != Kind::Heading; ++j) section += !v[j].hidden;
-                bool next = slot + 2 > slots ||  // with its first row
-                            (keepSections && slot + section > slots && section <= slots);
-                if (next) ++col, slot = 0;
+        std::vector<int> chunks{count};
+        if (slots > 0) {
+            if (titled && slot > 0) {
+                int avail = slots - slot - 1;
+                std::vector<int> here = Chunks(count, avail, slots - 1);
+                bool split = count > avail;
+                bool fresh = count <= slots - 1;  // fits a column of its own
+                if (split && ((keepSections && fresh) || avail < std::min(2, count) ||
+                              (fresh && ChunkOrphans(here, count) > 0)))
+                    ++col, slot = 0;
             }
-            place(r);
-            continue;
+            if (!titled && slot == 0) slot = 1;  // the empty title slot
+            chunks = Chunks(count, slots - slot - (titled ? 1 : 0), slots - 1);
+            f.orphans += ChunkOrphans(chunks, count);
         }
-        if (slots > 0 && slot >= slots) {
-            ++col;
-            slot = 0;
-            ++f.splits;
+        if (titled) put(v[head]);
+        size_t chunk = 0;
+        int inChunk = 0;
+        for (int j = i + (head >= 0 ? 1 : 0); j < end; ++j) {
+            T& r = v[j];
+            if (r.hidden) {
+                park(r);
+                continue;
+            }
+            while (chunk < chunks.size() && inChunk >= chunks[chunk]) {
+                ++chunk;
+                inChunk = 0;
+                ++col;
+                slot = 1;  // under the empty title slot
+                ++f.splits;
+            }
+            put(r);
+            ++inChunk;
         }
-        place(r);
+        i = end;
     }
     f.cols = col + 1;
     return f;
@@ -223,7 +287,8 @@ struct Fit {
     double height = 0;     // slots * kSlot
     bool scrolls = false;
     const char* how = "";
-    int splits = 0;  // sections that go on in the next column
+    int splits = 0;   // column breaks inside sections
+    int orphans = 0;  // lone rows of a section at a column's top or end (none where it can be helped)
 };
 
 // Picks the columns for a tab: as short as it can be in the columns that fit (so a tab spreads over all of them),
@@ -231,32 +296,34 @@ struct Fit {
 // doesn't fit the rest of a column starts the next one where it fits a column), then with sections split wherever a
 // column is full; each only where it fits the list area. If none does, the shortest that fits the columns (sections
 // split): the tab then scrolls. A column is never shorter than 2 slots (a heading and its first row) and a layout only
-// counts if no column is longer than asked.
+// counts if no column is longer than asked; a lone row of a section at a column's top or end only as a last resort.
 template <class T>
 Fit Arrange(std::vector<T>& v, int maxCols, int listSlots) {
     HideEmptyHeadings(v);
     int total = 0;
     for (auto& r : v) total += !r.hidden;
     int most = std::max(2, total * 2 + 2);
-    auto shortest = [&](bool keep, bool whole) {
+    auto shortest = [&](bool keep, bool whole, bool strict) {
         for (int s = 2; s <= most; ++s) {
             Flow f = FlowItems(v, s, keep);
-            if (f.cols <= maxCols && f.slots <= s && (!whole || f.splits == 0)) return s;
+            if (f.cols <= maxCols && f.slots <= s && (!whole || f.splits == 0) && (!strict || f.orphans == 0))
+                return s;
         }
         return most + 1;  // none
     };
     struct Try {
-        bool keep, whole;
+        bool keep, whole, strict;
         const char* how;
     };
-    static const Try kTries[] = {{true, true, "whole sections"},
-                                 {true, false, "sections go on in the next column"},
-                                 {false, false, "sections split"}};
+    static const Try kTries[] = {{true, true, true, "whole sections"},
+                                 {true, false, true, "sections go on in the next column"},
+                                 {false, false, true, "sections split"},
+                                 {false, false, false, "sections split, a lone row"}};
     Fit fit;
     int s = 0;
     bool keep = false;
     for (auto& t : kTries) {
-        s = shortest(t.keep, t.whole);
+        s = shortest(t.keep, t.whole, t.strict);
         keep = t.keep;
         fit.how = t.how;
         if (s <= listSlots) break;
@@ -269,6 +336,7 @@ Fit Arrange(std::vector<T>& v, int maxCols, int listSlots) {
     fit.height = f.slots * kSlot;
     fit.scrolls = f.slots > listSlots;
     fit.splits = f.splits;
+    fit.orphans = f.orphans;
     return fit;
 }
 
@@ -375,12 +443,11 @@ inline double WheelScroll(double scroll, int notches, double height, double room
     return ClampScroll(scroll - notches * kSlot, height, room);
 }
 
-// The tab icons (m_OptionPaneSelector<k>: 64 x 64 images kSelStep apart from x kSelX, y kSelY): the part of icon k
-// (0 = the first) that counts as under the mouse for its tooltip, its middle kSelStep px (neighbours don't overlap).
-constexpr double kSelX = 161, kSelStep = 55, kSelY = 189, kSelSize = 64;
-inline Rect IconRect(int k) {
+// The part of tab icon k (0 = the first) that counts as under the mouse for its tooltip: its middle kSelStep px
+// (neighbours don't overlap).
+inline Rect IconRect(const Area& a, int k) {
     double cx = kSelX + kSelStep * k + kSelSize / 2;
-    return {cx - kSelStep / 2, kSelY + 4, cx + kSelStep / 2, kSelY + kSelSize - 4};
+    return {cx - kSelStep / 2, a.iconY + 4, cx + kSelStep / 2, a.iconY + kSelSize - 4};
 }
 
 // The tooltip (a box of w x h). A row's (`over`): right on the row, its top on the row's top and its left edge

@@ -102,7 +102,7 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 - **Mod Settings: only player choices**; debug and tuning settings moved to the F2 Dev tab or fixed (possessed
   ability carry-over always on at 10%, sound voice limit 256, 20 backups per save slot, the aim circle at 45%, photos
   always added to Steam). The F2 menu key and the per-slot appearance lists are only in `DS2Fix.ini` (looks are
-  picked in the inventory's catalog: Interface → Appearance...).
+  picked in the inventory's catalog: General → Appearance...).
 - **Mod Settings waypoint colour** shows the colour itself next to its name.
 - **HUD part place and size rows only with the Custom layout**; the per-part **Hide ...** and **Always show ...**
   rows are always there and apply with every HUD layout preset.
@@ -110,7 +110,10 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   goes on in the next column has no "(cont.)" title, and Cheats' toggles and the graphics preset have no title of
   their own; tooltips show right above the row; every tab has its own icon (Cheats no longer shares the controller),
   with the tab's name as a tooltip instead of a title above the icons; long tabs scroll with the mouse wheel and by
-  dragging the scroll bar.
+  dragging the scroll bar. Every column's rows start on the same line (a column that goes on with a section leaves its
+  title line empty), no section leaves a single row alone at a column's top, and sections stay whole where they fit;
+  the tab icons moved up into the empty band above them, so each column has room for one more row. Interface now has
+  HUD, HUD parts and HUD layout; Appearance moved to General; Cheats has Give, Collect and Multipliers.
 - **Collectibles on the world map**: one switch for all types (Interface → World map → **Collectibles on map**,
   `[Collectibles] Show`), and the ones you already found are hidden by default (`[Collectibles] Collected`: Hide,
   Dim or Show).
