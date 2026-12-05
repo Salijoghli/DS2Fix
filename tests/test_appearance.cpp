@@ -190,3 +190,37 @@ TEST_CASE("appearance: photo mode's effect hiding (effecthidelogic.h)") {
     CHECK(fx[1].hidden);
     CHECK_FALSE(fx[2].hidden);
 }
+
+TEST_CASE("appearance: photo mode hides every body of Death's (effecthidelogic.h deathbodies)") {
+    using namespace deathbodies;
+    using P = uintptr_t;
+    P out[kMax] = {};
+    int role[kMax] = {};
+    // Not split: only the player, whatever the splitter still holds.
+    const P stale[4] = {0x100, 0x100, 0x200, 0x300};
+    CHECK(Collect<P>(0x100, false, stale, out, role) == 1);
+    CHECK(out[0] == 0x100);
+    CHECK(role[0] == kInControl);
+    // Split: the soul in control (one of the splitter's two), the other soul and Death's stone body (Death himself, at
+    // +0x78 and +0x18): three bodies, each once, the one in control first.
+    const P split[4] = {0x100, 0x100, 0x200, 0x300};
+    CHECK(Collect<P>(0x300, true, split, out, role) == 3);
+    CHECK(out[0] == 0x300);
+    CHECK(role[0] == kInControl);
+    CHECK(out[1] == 0x100);
+    CHECK(role[1] == kDeath);
+    CHECK(out[2] == 0x200);
+    CHECK(role[2] == kOtherSoul);
+    // Control switched to the other soul: still the same three.
+    CHECK(Collect<P>(0x200, true, split, out, role) == 3);
+    CHECK(out[0] == 0x200);
+    CHECK(out[2] == 0x300);
+    // Slots that are empty (or failed the object check) are skipped; no player: none.
+    const P partial[4] = {0, 0x100, 0, 0x300};
+    CHECK(Collect<P>(0x300, true, partial, out, role) == 2);
+    CHECK(Collect<P>(0, false, partial, out, role) == 0);
+    CHECK(Collect<P>(0, true, partial, out, role) == 2);
+    CHECK(out[0] == 0x100);
+    CHECK(role[0] == kDeath);
+    CHECK(std::string(RoleName(kOtherSoul)) == "the other soul");
+}

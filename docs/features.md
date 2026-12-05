@@ -82,7 +82,7 @@ Back hides all of them for a clean screen (and shows them again). Screenshots ne
 | T | D-pad right | film grain: as set in PostFX, off, light, medium, strong |
 | B / N / M + wheel | | brightness / contrast / saturation (hold the key and turn the wheel) |
 | X | | brightness, contrast and saturation back to normal |
-| G | Y (Triangle) | hide or show Death (with his weapons, a pickup gun in his hands and the effects on him: Deathgrip's and Voidwalker's hand glow, weapon trails and glows) |
+| G | Y (Triangle) | hide or show Death (with his weapons, gear such as Redemption's pistols, a pickup gun in his hands and the effects on him: Deathgrip's and Voidwalker's hand glow, weapon trails and glows; split by Soul Splitter, both souls and his stone body) |
 | H | Back (View / Share) | hide or show the controls |
 | **Enter** | A (Cross) | screenshot |
 | **Esc** | B (Circle) | back to the pause menu |
@@ -91,7 +91,7 @@ Screenshots are PNG files in **Pictures\DS2Fix photos**, at the game's resolutio
 button prompts or anything else of DS2Fix's. Each one is also added to the game's Steam screenshot library (always; nothing happens without
 Steam). F12 stays Steam's own screenshot key. The camera stays within a few dozen metres of Death (the world further
 away isn't loaded). Leaving puts everything back: camera, zoom, HUD, filters, Death, the game's character fade and the
-running world. Alt-tab or the Windows key don't end photo mode: it waits, frozen as it was, and takes keys again when
+running world, and the pause menu opens again (with Photo mode in it). Alt-tab or the Windows key don't end photo mode: it waits, frozen as it was, and takes keys again when
 you come back.
 
 ## Fixes and features

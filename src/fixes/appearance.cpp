@@ -46,11 +46,16 @@
 //     after the items it equips itself have loaded (removeVisual + addVisual); DS2Fix does the same after each re-load
 //     it finished, for every live doll that shows Death's visual (the dolls are tracked by hooks on their setup and
 //     destructor).
-//   - Photo mode's "hide Death" (SetDeathHidden) uses the same parts: each mesh sub-visual of Death's visual and of
-//     his equipped weapons' visuals is taken out of its scene with Scene::remove (the call inside removeVisual) and
-//     later put back into that scene with Scene::add (the call inside addVisual). The effects played on those visuals
-//     (gear hand effects, weapon trails, item ambient effects) are not mesh parts: each visual keeps them in its effect
-//     set, and their render proxies get the not-drawn byte the game's own fade sets (see "the effects played on Death").
+//   - Photo mode's "hide Death" (SetDeathHidden) uses the same parts: each mesh sub-visual of Death's visual (also
+//     further down, under sub-visuals that are no mesh themselves) and of the visuals of every item of his inventory
+//     (equipped weapons, gear: Redemption's pistols in their holsters were left drawn while only the weapon slots were
+//     looked at) is taken out of its scene with Scene::remove (the call inside removeVisual) and later put back into
+//     that scene with Scene::add (the call inside addVisual). Split by Soul Splitter, Death has three bodies (two souls
+//     and his own, turned to stone); the one in control is the player, the other two come from the split's
+//     DeathSplitter (effecthidelogic.h deathbodies), and each is hidden the same way (only the one in control was).
+//     The effects played on those visuals (gear hand effects, weapon trails, item ambient effects) are not mesh parts:
+//     each visual keeps them in its effect set, and their render proxies get the not-drawn byte the game's own fade
+//     sets (see "the effects played on Death").
 //   The Names for the override visuals are made with the game's Name constructor (registers the string with the
 //   game's name table) and kept for the session; their hashes are checked against gearlist::NameHash.
 //
@@ -609,23 +614,40 @@ using SceneAdd_t = void(__fastcall*)(void* scene, void* renderObject, bool);
 using SceneRemove_t = void(__fastcall*)(void* scene, void* renderObject);
 SceneAdd_t g_sceneAdd = nullptr;
 SceneRemove_t g_sceneRemove = nullptr;
+// Kinds of parts: 0 Death's visual (with what is attached to it as a sub-visual), 1 an equipped weapon, 2 the pickup
+// gun in his hands, 3 his other items (gear such as Redemption's pistols, anything else of his inventory with a visual
+// in a scene).
+constexpr int kKinds = 4;
+static_assert(sizeof(HideState::partsOf) / sizeof(int) == deathbodies::kMax, "HideState's per-body arrays");
+constexpr int kMaxMeshDepth = 4;       // sub-visual levels looked through for mesh parts
+constexpr int kPlayerShared = 0xE18;   // Player: the player data Death and his Soul Splitter bodies share
+constexpr int kSharedSplitter = 0x18;  // player data: the DeathSplitter (nullptr until Soul Splitter was used)
+constexpr int kSharedSplit = 0x11;     // player data: set while split
 struct OutPart {
     void* sub = nullptr;    // the mesh sub-visual (a reference held while it is out)
     void* scene = nullptr;  // the scene it was taken out of
-    int kind = 0;           // 0 Death, 1 an equipped weapon, 2 the pickup gun in his hands
+    int kind = 0;
+    int body = 0;           // index in the bodies of the hide (0 = the body in control)
 };
-constexpr int kMaxOut = 128;
+constexpr int kMaxOut = 512;
 OutPart g_out[kMaxOut];      // out of their scene now
 int g_outCount = 0;
 OutPart g_back[kMaxOut];     // put back by the last restore (no references held; read under SEH)
 int g_backCount = 0;
-std::atomic<int> g_outBody{0}, g_outWeapons{0}, g_outGun{0}, g_lastBack{0}, g_lastGone{0};
+std::atomic<int> g_outBody{0}, g_outWeapons{0}, g_outGun{0}, g_outItems{0}, g_lastBack{0}, g_lastGone{0};
 std::atomic<unsigned> g_retaken{0};
+// Death's bodies (deathbodies::Collect), as of the last hide; game thread.
+void* g_bodies[deathbodies::kMax] = {};
+int g_bodyRole[deathbodies::kMax] = {};
+int g_bodyCount = 0;
+int g_bodyParts[deathbodies::kMax] = {};
+bool g_split = false;
+int g_itemsHidden = 0;  // inventory items of his whose visual had parts taken out (kinds 1 and 3)
 
 void* RenderObject(void* sub) { return static_cast<char*>(sub) + kSubRenderObject; }
 
 // Takes one mesh sub-visual out of the scene it is in (already out / in no scene: nothing). SEH by the caller.
-bool TakeOut(void* sub, int kind) {
+bool TakeOut(void* sub, int kind, int body) {
     for (int i = 0; i < g_outCount; ++i) {
         if (g_out[i].sub != sub) continue;
         if (void* s = At<void*>(RenderObject(sub), kRenderScene)) {  // the game put it back: out again
@@ -638,24 +660,96 @@ bool TakeOut(void* sub, int kind) {
     if (!scene || g_outCount >= kMaxOut) return false;
     _InterlockedIncrement(reinterpret_cast<volatile long*>(static_cast<char*>(sub) + 8));
     g_sceneRemove(scene, RenderObject(sub));
-    g_out[g_outCount++] = {sub, scene, kind};
+    g_out[g_outCount++] = {sub, scene, kind, body};
     return true;
 }
 
-// A visual's mesh parts: its mesh sub-visuals (what addVisual moves for Death's visual) or, for a weapon's visual
-// that is itself a mesh visual, that one.
-void TakeOutVisual(void* visual, int kind) {
+// The mesh parts under a visual: its mesh sub-visuals and theirs, also below sub-visuals that are no mesh themselves
+// (a visual holding two pistol meshes; only the first level was looked at before and Redemption's pistols stayed).
+// `self`: the visual itself is a part too when it is a mesh visual (an item's visual; not Death's own, whose meshes
+// are its sub-visuals). Every sub-visual is a Visual (+0x28 / +0x30 its own sub-visuals, as the attach code reads them).
+// Returns the parts newly taken out. SEH by the caller.
+int TakeOutTree(void* visual, int kind, int body, bool self, int depth) {
+    int taken = 0;
+    if (self && IsMeshVisual(visual)) taken += TakeOut(visual, kind, body);
+    if (depth >= kMaxMeshDepth) return taken;
+    int n = At<int>(visual, kVisualSubs + 8);
+    void** subs = n > 0 ? At<void**>(visual, kVisualSubs) : nullptr;
+    for (int i = 0; i < n && i < 256 && subs; ++i)
+        if (subs[i] && subs[i] != visual) taken += TakeOutTree(subs[i], kind, body, true, depth + 1);
+    return taken;
+}
+
+int TakeOutVisual(void* visual, int kind, int body, bool self) {
     __try {
-        if (kind && IsMeshVisual(visual)) {
-            TakeOut(visual, kind);
-            return;
-        }
-        int n = At<int>(visual, kVisualSubs + 8);
-        void** subs = n > 0 ? At<void**>(visual, kVisualSubs) : nullptr;
-        for (int i = 0; i < n && i < 256 && subs; ++i)
-            if (subs[i] && IsMeshVisual(subs[i])) TakeOut(subs[i], kind);
+        return TakeOutTree(visual, kind, body, self, 0);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
     }
+}
+
+// Every item of an actor's inventory (all containers, not only armor and weapons), with its armor slot (-1: none, or
+// not an equippable item). SEH.
+template <class Fn>
+bool ForEachItem(void* actor, Fn&& fn) {
+    void* inv = nullptr;
+    __try {
+        g_getInventory(actor, &inv);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        inv = nullptr;
+    }
+    if (!inv) return false;
+    bool ok = true;
+    __try {
+        int nc = At<int>(inv, kInvContainers + 8);
+        void** containers = nc > 0 ? At<void**>(inv, kInvContainers) : nullptr;
+        for (int c = 0; c < nc && c < 64 && containers; ++c) {
+            void* cont = containers[c];
+            if (!cont) continue;
+            int ni = At<int>(cont, kContainerItems + 8);
+            void** items = ni > 0 ? At<void**>(cont, kContainerItems) : nullptr;
+            for (int i = 0; i < ni && i < 512 && items; ++i) {
+                void* item = items[i];
+                if (!item) continue;
+                int slot = -1;
+                void* desc = IsEquippable(item) ? At<void*>(item, kItemDescCache) : nullptr;
+                if (desc) slot = al::SlotOfContainer(At<uint64_t>(desc, kDescContainer));
+                fn(item, slot);
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    Release(inv);
+    return ok;
+}
+
+// The visual of an inventory item (a WorldObject's), nullptr if none or unreadable.
+void* ItemVisual(void* item) {
+    __try {
+        return item ? At<void*>(item, kItemVisual) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+// Death's bodies right now: the body in control and, while Soul Splitter has him split, the other soul and his stone
+// body (deathbodies, effecthidelogic.h). Pointers read out of the splitter are checked to look like objects. SEH.
+int FindBodies(void* player, void* (&out)[deathbodies::kMax], int (&role)[deathbodies::kMax], bool& split) {
+    void* slots[4] = {};
+    split = false;
+    __try {
+        void* data = player ? At<void*>(player, kPlayerShared) : nullptr;
+        void* splitter = data ? At<void*>(data, kSharedSplitter) : nullptr;
+        split = splitter && At<uint8_t>(data, kSharedSplit) != 0 && memory::LooksLikeObject(splitter);
+        for (int i = 0; split && i < 4; ++i) {
+            void* b = At<void*>(splitter, deathbodies::kSlotOffsets[i]);
+            slots[i] = memory::LooksLikeObject(b) ? b : nullptr;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        split = false;
+    }
+    return deathbodies::Collect(player, split, slots, out, role);
 }
 
 void PutBackAll() {
@@ -678,7 +772,7 @@ void PutBackAll() {
     }
     g_backCount = g_outCount;
     g_outCount = 0;
-    g_outBody = g_outWeapons = g_outGun = 0;
+    g_outBody = g_outWeapons = g_outGun = g_outItems = 0;
     g_lastBack = back;
     g_lastGone = gone;
 }
@@ -771,14 +865,20 @@ void HideEffects(void* visual, int kind) {
     });
 }
 
-// The visuals whose effects are Death's: his own, his equipped weapons' and the held pickup gun's (nullptr skipped).
+// The visuals whose effects are Death's: those of each of his bodies (FindBodies; kind 0), of every item of their
+// inventories with a visual (weapons, gear and the rest; 1) and of the held pickup gun (2).
 template <class Fn>
 void ForEachDeathVisual(void* player, void* heldGun, Fn&& fn) {
-    if (void* v = ActorVisual(player)) fn(v, 0);
-    ForEachArmor(player, [&](void* item, void*, int slot) {
-        if (!al::IsWeaponSlot(slot) || !At<uint8_t>(item, kItemEquipped)) return;
-        if (void* wv = At<void*>(item, kItemVisual)) fn(wv, 1);
-    });
+    void* bodies[deathbodies::kMax];
+    int role[deathbodies::kMax];
+    bool split = false;
+    int n = FindBodies(player, bodies, role, split);
+    for (int b = 0; b < n; ++b) {
+        if (void* v = ActorVisual(bodies[b])) fn(v, 0);
+        ForEachItem(bodies[b], [&](void* item, int) {
+            if (void* iv = ItemVisual(item)) fn(iv, 1);
+        });
+    }
     if (void* gv = GunVisual(heldGun)) fn(gv, 2);
 }
 
@@ -1093,24 +1193,37 @@ bool SetDeathHidden(bool hidden, void* heldGun, bool effects) {
     }
     if (!g_ready || !g_sceneAdd || !g_sceneRemove) return false;
     void* player = Player();
-    void* visual = ActorVisual(player);
-    if (!visual) return false;
-    if (!g_outCount) g_backCount = 0;  // a new hide: the last put-back list is history (its parts may be gone)
-    TakeOutVisual(visual, 0);
-    // His weapons (in hand or on his back): their own visuals, attached to his node tree. Nothing else (the horse, Dust,
-    // world effects) is touched.
-    ForEachArmor(player, [](void* item, void*, int slot) {
-        if (!al::IsWeaponSlot(slot) || !At<uint8_t>(item, kItemEquipped)) return;
-        if (void* wv = At<void*>(item, kItemVisual)) TakeOutVisual(wv, 1);
-    });
+    if (!ActorVisual(player)) return false;
+    if (!g_outCount) {  // a new hide: the last put-back list is history (its parts may be gone)
+        g_backCount = 0;
+        g_itemsHidden = 0;
+    }
+    // Every body of Death's: the one in control and, split by Soul Splitter, the other soul and his stone body.
+    g_bodyCount = FindBodies(player, g_bodies, g_bodyRole, g_split);
+    for (int b = 0; b < g_bodyCount; ++b) {
+        if (void* visual = ActorVisual(g_bodies[b])) TakeOutVisual(visual, 0, b, false);
+        // What he carries: equipped weapons (in hand or on his back), gear (Redemption's pistols in their holsters) and
+        // any other item of his with a visual in a scene; their own visuals, attached to his. Nothing else (the horse,
+        // Dust, world effects) is touched.
+        ForEachItem(g_bodies[b], [b](void* item, int slot) {
+            void* iv = ItemVisual(item);
+            if (iv && TakeOutVisual(iv, al::IsWeaponSlot(slot) ? 1 : 3, b, true) > 0) ++g_itemsHidden;
+        });
+    }
     // A pickup gun in his hands (Salvation, the Earth guns): not an inventory item, its own world object on his BFG
     // attach point.
-    if (void* gv = GunVisual(heldGun)) TakeOutVisual(gv, 2);
-    int counts[3] = {};
-    for (int i = 0; i < g_outCount; ++i) ++counts[std::clamp(g_out[i].kind, 0, 2)];
+    if (void* gv = GunVisual(heldGun)) TakeOutVisual(gv, 2, 0, true);
+    int counts[kKinds] = {};
+    int perBody[deathbodies::kMax] = {};
+    for (int i = 0; i < g_outCount; ++i) {
+        ++counts[std::clamp(g_out[i].kind, 0, kKinds - 1)];
+        ++perBody[std::clamp(g_out[i].body, 0, deathbodies::kMax - 1)];
+    }
     g_outBody = counts[0];
     g_outWeapons = counts[1];
     g_outGun = counts[2];
+    g_outItems = counts[3];
+    std::memcpy(g_bodyParts, perBody, sizeof perBody);
     // The effects played on those visuals (every frame too: one the game starts or shows again is hidden again).
     if (effects && g_fxReady) {
         if (!g_fxCount) g_fxBack = g_fxGone = 0;
@@ -1127,6 +1240,14 @@ HideState GetHideState() {
     s.bodyParts = g_outBody.load();
     s.weaponParts = g_outWeapons.load();
     s.gunParts = g_outGun.load();
+    s.itemParts = g_outItems.load();
+    s.items = g_itemsHidden;
+    s.split = g_split;
+    s.bodies = g_bodyCount;
+    for (int b = 0; b < g_bodyCount && b < deathbodies::kMax; ++b) {
+        s.bodyRole[b] = g_bodyRole[b];
+        s.partsOf[b] = g_bodyParts[b];
+    }
     int own = 0;
     CountScenes(g_out, g_outCount, own, s.drawn);
     s.retaken = g_retaken.load();

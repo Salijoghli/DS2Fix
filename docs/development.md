@@ -502,20 +502,39 @@ visual again (its own unload / load, which also rebuilds the weapon's trail effe
 ## How photo mode hides Death
 
 G in photo mode (`appearance::SetDeathHidden`, game thread, every frame while hidden) takes the mesh parts (static /
-skin / cloth sub-visuals) of Death's visual, of his equipped weapons' visuals and of a held pickup gun out of their
-scene (Scene::remove, put back with Scene::add). Effects are not mesh parts: everything the game plays on a visual
-(Deathgrip's GhostHook_Gauntlet_Active / _Inactive and Voidwalker's Voidwalker_Active on his hands, weapon trails and
-attack effects, item ambient effects, script `playEffect`) goes through that visual's effect set (`[visual+0x80]`,
+skin / cloth sub-visuals) of Death's visual, of the visuals of every item of his inventory (equipped weapons, gear:
+Redemption's holstered pistols stayed drawn while only the two weapon slots were looked at) and of a held pickup gun out
+of their scene (Scene::remove, put back with Scene::add). Mesh parts are also looked for below sub-visuals that are no
+mesh themselves (up to 4 levels; every sub-visual is a Visual with its own list at +0x28 / +0x30, as the attach code
+0x1408DCEF4 reads it).
+
+Soul Splitter: split, Death is three bodies, and the player (`getPlayer`) is only the soul in control. Each player
+body's +0xE18 is the player data the clones share with Death (copied onto each clone at its spawn, 0x1406DA3C8); its
++0x18 is the split's DeathSplitter (the game's getter 0x1406DA3AC) and +0x11 is set while split (set in splitApart
+0x1404EFA08, cleared at the rejoin 0x1406DD0AE). The DeathSplitter holds Death himself at +0x78 (script `getDeath`),
+his stone body at +0x18 (`getStoneForm`: Death himself, turned to stone) and the two souls at +0x20 / +0x28
+(`getOtherForm` returns the other one, `getCurrentForm` picks by the player data's +0x10); each is a ref-counted object
+pointer. While split, photo mode hides all of them, each with its own inventory's items (`effecthidelogic.h`
+`deathbodies`, unit tested); the log line says how many mesh parts per body (`PhotoMode: Death hidden (3 bodies, split
+by Soul Splitter: ...)`).
+
+Effects are not mesh parts: everything the game plays on a visual (Deathgrip's GhostHook_Gauntlet_Active / _Inactive
+and Voidwalker's Voidwalker_Active on his hands, weapon trails and attack effects, item ambient effects, script
+`playEffect`) goes through that visual's effect set (`[visual+0x80]`,
 `kVisualEffectsGet`): weak handles to particle systems, each with a render proxy (`[effect+0x140]`) whose byte +0x120
 makes its draw skip it. The game's own fade of an actor sets that byte for all effects of a visual (`kVisualEffectsHide`).
-DS2Fix sets it per effect of the same three kinds of visual and remembers which ones it set (`src/effecthidelogic.h`,
-unit tested); showing Death clears only those, so an effect the game had hidden itself stays hidden. Effects started
+DS2Fix sets it per effect of the same visuals (each body, its items, the held gun) and remembers which ones it set
+(`src/effecthidelogic.h`, unit tested); showing Death clears only those, so an effect the game had hidden itself stays hidden. Effects started
 or shown again while hidden are hidden at the next frame. The horse, Dust (a creature of its own) and effects spawned
 into the world stay. F2 Dev > Testing **Photo: hide Death's effects too** switches the effects part off for comparison.
 
 In-game check: `DS2Fix_phototest` (see `src/phototest.h`) checks every effect on Death is not drawn while he is hidden
 and exactly as before after G off and after leaving; `gear=deathgrip,voidwalker` in the file adds a pass per gear
 (selected with the game's own setter) with `SHOT photo_<gear>_shown / _hidden / _effects_only / _back` lines.
+
+The pause menu photo mode opens again on leaving is built (ShowDialog) a few ms before photo mode sees the game paused
+and goes back to idle; `photomode::Available()` counts that reopen state as idle (`photomodelogic.h`, unit tested), so
+that menu has its Photo mode row too (it was the one menu without it).
 
 ## How the black bars work
 
