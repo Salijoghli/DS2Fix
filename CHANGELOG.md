@@ -23,6 +23,8 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   one it shows for possessed weapons): the item is destroyed, and what happens to its special ability (10% chance to
   carry over, or why it can't).
 ### Fixes
+- **No pistol ammo next to Soul Splitter**: while the gear icon shows Soul Splitter, Redemption's ammo pips and the
+  gun overheat meter are hidden; they come back when a gear is shown again.
 - **Gear icon after Soul Splitter**: when the Soul Splitter selection ends (a gear picked in the radial or with a
   hotkey, a switch to the body without Soul Splitter, a gear change by the game), the gear icon now always shows the
   real gear again; it could stay on Soul Splitter. Mounting Despair right after no longer loses the selection.

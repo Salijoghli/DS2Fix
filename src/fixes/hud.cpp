@@ -108,6 +108,8 @@
 #include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
+#include "fixes/gearscroll.h"
+#include "fixes/gun.h"
 #include "hudpresetlogic.h"
 #include "gfx.h"
 #include "input.h"
@@ -1090,6 +1092,7 @@ struct Follower {
     bool havePips = false;
     bool reversed = false;  // the pips are in reverse order
     bool pinned = false;    // we moved it last frame
+    bool hidden = false;    // hidden by us (Soul Splitter shown in the gear icon)
     double loggedX = -1e9, loggedY = -1e9, loggedK = 0;  // last place logged
 };
 Follower g_followers[] = {
@@ -1180,9 +1183,20 @@ void ApplyGearFollowers(void* hud) {
             f.havePips = f.pips;
             for (int i = 0; f.havePips && i < kPips; ++i) f.havePips = GetNumber(root, PipPath(f, i), f.pipX[i]);
             f.reversed = false;
+            f.hidden = false;
             f.root = root;
             f.pinned = false;
             f.loggedX = f.loggedY = -1e9;
+        }
+        // Soul Splitter shown in the gear icon (DS2Fix's selection; the real active gear under it is often Redemption,
+        // whose pips and heat the game keeps showing): hidden until a gear is shown again. Not while the aim camera is
+        // up: a pickup gun in hand (it forces the aim camera) shows its own overheat meter.
+        if (bool hide = gearscroll::InstantSelected() && !gun::AimingNow(); hide != f.hidden) {
+            SetBool(root, p + "._visible", !hide);
+            f.hidden = hide;
+            static int logs = 0;
+            if (logs++ < 10) logger::Info("HUD: {} {} (Soul Splitter {})", f.name, hide ? "hidden" : "shown again",
+                                          hide ? "shown in the gear icon" : "no longer selected");
         }
         if (!follow) {
             if (f.pinned) RestoreFollower(root, f);
