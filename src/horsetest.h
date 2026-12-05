@@ -15,9 +15,10 @@
 // Flag file content "shots=<n>" sets N (1-5, default 4); "delay=<s>" waits that much gameplay first; "aim=1" adds two
 // rounds before the dismount while aiming (aim key held 0.4 s, then let go: the game's aim toggle stays on): N shots
 // with the game's own aim camera on the horse (F2 Dev > Testing "Horse: the game's aim camera" on), then N with
-// DS2Fix's on-foot aim camera (off), each with the aim camera's side / distance / FOV, the view and aim ray pitch and
-// "SHOT horse_aim_<game|ds2fix>" / "..._fired" lines for screenshots (the shot count comes from the ammo, which a
-// shot into Despair still uses: the pictures tell where the shots go). The switch is put back afterwards.
+// DS2Fix's horse aim (off: the riding view's distance and FOV, the game's over-the-shoulder offset), each with the aim
+// camera's side / distance / FOV, the view and aim ray pitch and "SHOT horse_aim_<game|ds2fix>" / "..._fired" lines for
+// screenshots (the shot count comes from the ammo, which a shot into Despair still uses: the pictures tell where the
+// shots go). The switch is put back afterwards.
 // Zero cost without the flag file.
 #include <string>
 

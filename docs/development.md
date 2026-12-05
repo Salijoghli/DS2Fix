@@ -212,10 +212,13 @@ targeting.
   height in the world while the lift goes on moving Death. Rail cameras (`TrackCameraState`, elevator rides) get no
   height / side offset. F2 Dev > Testing: "Lift: camera rides along", "Lift: jumps keep the game's camera", "Rail
   cameras: no height/side offset". Check: `DS2Fix_lifttest` (docs/test-recipes.md).
-- **Aiming on Despair** (`camera.cpp` "Aim on the horse"): the horse aims with the same `TargetCameraState` as on foot,
-  so DS2Fix's aim view (platform distance, no side offset, on-foot focus height, aim higher) applied there too and put
-  the reticle's aim ray through Death into the horse. While the gear owner's mounted flag is set
-  (`gearscroll::Riding()`) the aim camera is the game's. F2 Dev > Testing "Horse: the game's aim camera". Check:
+- **Aiming on Despair** (`camera.cpp` "Aim on the horse", `src/horseaimlogic.h`, unit tested): the horse aims with the
+  same `TargetCameraState` as on foot. Centred behind Death (the on-foot aim view: no side offset) the reticle's aim ray
+  ran through Death into the horse (2026-12-02), so while the gear owner's mounted flag is set (`gearscroll::Riding()`)
+  the game's side / up offset stays (`ruintargetcamerastate`: side 60, up 0; the ray runs that far beside Death at any
+  distance). Since 2026-12-05 the zoom and FOV change are left out like on foot: the aim camera's distance and FOV are
+  the riding camera's just before the aim (the game's aim camera: 150 / 55); focus height and pitch limits are the
+  game's, no aim higher. F2 Dev > Testing "Horse: the game's aim camera" (on = the game's own aim camera). Check:
   `DS2Fix_horsetest` with `aim=1`.
 - **Arena fights after the last wave** (`src/fixes/arena.cpp`, `arenalogic::PointSet`, unit tested): the game empties a
   `SpawnMonsterEventModule`'s spawn point list right after its last spawn (0x1406B47D1, after output 2 "Done

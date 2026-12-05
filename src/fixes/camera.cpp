@@ -67,16 +67,24 @@
 //           focus height is replaced the same way where it is read. So aiming never zooms in (always on). Instead,
 //           while that blend step ran in the last kAimSeenS, the side offset (see Height / side) gets kAimSide more,
 //           eased in and out like the offset itself, so the reticle sits beside Death instead of on his head.
-// Aim on    Riding Despair (fix, 2026-12-02; user: aiming Redemption from the horse, the pistol sometimes doesn't
-// the horse shoot): the horse aims with the same TargetCameraState, so the on-foot changes above applied there too:
+// Aim on    Riding Despair (2026-12-05, user: "since we removed the camera changes when aiming, let's remove that for
+// the horse the horse aim too"): no zoom and no FOV change either. The aim camera's distance and FOV are the riding
+//           camera's as rendered just before the aim (its distance from the aim's focus point, worked out once per
+//           aim; horseaimlogic.h, unit tested). The game's side /
+//           up offset (ruintargetcamerastate: side 60, up 0) stays: the aim ray runs parallel to the view as far
+//           beside Death as that offset, at any distance, so it clears him and the horse. The focus height and the
+//           pitch limits are the game's, no aim side offset, no aim higher. Logged once per ride ("Camera: riding
+//           Despair: aiming keeps the riding view ..."). F2 Dev > Testing "Horse: the game's aim camera" (on = the
+//           game's own aim camera, as from 2026-12-02 to -05).
+//           Before (fix, 2026-12-02; user: aiming Redemption from the horse, the pistol sometimes doesn't
+//           shoot): the horse aims with the same TargetCameraState, so the on-foot changes above applied there too:
 //           the camera pulled back to the platform camera's distance, its side / up offset 0 (the horse's aim camera
 //           sits 38 to the right: over the shoulder), the focus height of the on-foot desc and the aim-higher orbit
 //           clamp. The game's aim ray comes from that camera through the reticle; centred right behind Death it runs
 //           through him and on into Despair's head and neck in front of him (the player is ignored by the aim trace,
 //           his mount most likely not), so the aim point sat on the horse and the shot went nowhere, more often the
 //           lower the view. While gearscroll::Riding() (the gear owner's mounted flag) the aim camera is left to the
-//           game: no distance / side / height / FOV replacement, no aim side offset, no aim higher. Logged once per
-//           ride ("Camera: riding Despair: ..."). F2 Dev > Testing "Horse: the game's aim camera" (off = as before).
+//           game: no distance / side / height / FOV replacement, no aim side offset, no aim higher.
 // Aim       Aim higher (always on, 80 degrees; aimpitchlogic.h; the aim pitch probe can switch it): the aim camera
 // pitch    keeps its pitch within its desc's MinTiltAngle .. MaxTiltAngle (on foot 35 degrees down / 35 up). Around the
 //           state's update (kCamAimUpdate) MaxTiltAngle is raised to the setting and put back right after, so both
@@ -148,6 +156,7 @@
 #include <safetyhook.hpp>
 
 #include "aimpitchlogic.h"
+#include "horseaimlogic.h"
 #include "config.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
@@ -339,9 +348,17 @@ void NoteAim(uintptr_t state) {  // after the blend step: what the state uses no
     g_aimSteps.fetch_add(1, std::memory_order_relaxed);
 }
 
-// Riding Despair: the horse's aim camera is the game's own (see "Aim on the horse").
-std::atomic<bool> g_horseGameAim{true};  // F2 Dev > Testing "Horse: the game's aim camera"
+// Riding Despair (see "Aim on the horse"): the normal view with the game's over-the-shoulder offset, or with the F2
+// switch the game's own aim camera.
+std::atomic<bool> g_horseGameAim{false};  // F2 Dev > Testing "Horse: the game's aim camera" (fallback)
 std::atomic<bool> g_horseAimLogged{false};
+// The riding camera as last rendered before an aim (MatrixDetour, while riding and not aiming): position, own FOV.
+std::atomic<float> g_rideCam[3] = {NAN, NAN, NAN};
+std::atomic<float> g_rideFov{NAN};
+// The horse aim state's distance / FOV, set once per aim (AimBlendDetour, game thread).
+uintptr_t g_horseAimState = 0;
+int g_horseAimTries = 0;
+float g_horseZoom = NAN, g_horseFov = NAN;
 
 bool HorseGameAim() {
     if (!g_horseGameAim.load(std::memory_order_relaxed) || !gearscroll::Riding()) {
@@ -349,6 +366,61 @@ bool HorseGameAim() {
         return false;
     }
     return true;
+}
+
+// Riding Despair, the normal view (horseaimlogic.h): the blend's distance and FOV are the riding camera's as it was
+// just before the aim (worked out once per aim), the game's side / up offset stays (the aim ray clears Death and the
+// horse); no aim side offset, focus height and aim higher are the game's.
+void HorseAim(uintptr_t state, float dt) {
+    uintptr_t desc = state ? Read<uintptr_t>(state + 0x40) : 0;
+    if (!desc) {
+        g_aimHook.call<void>(state, dt);
+        NoteAim(state);
+        return;
+    }
+    auto* d = reinterpret_cast<float*>(desc);
+    auto* st = reinterpret_cast<float*>(state);
+    const horseaim::View game{d[0x38 / 4], d[0x3C / 4], d[0x40 / 4], d[0x64 / 4]};
+    const bool fresh = state != g_horseAimState;
+    if (fresh) {
+        g_horseAimState = state;
+        g_horseAimTries = 0;
+        g_horseZoom = g_horseFov = NAN;
+    }
+    // Once per aim, the riding camera's distance from the aim's focus point (Death + focus height); the focus point
+    // may not be set on the state's first frame, so a few tries.
+    if (std::isnan(g_horseZoom) && g_horseAimTries < 5) {
+        ++g_horseAimTries;
+        const float* f = st + 0x80 / 4;
+        const float c[3] = {g_rideCam[0].load(std::memory_order_relaxed), g_rideCam[1].load(std::memory_order_relaxed),
+                            g_rideCam[2].load(std::memory_order_relaxed)};
+        const float dist = std::sqrt((c[0] - f[0]) * (c[0] - f[0]) + (c[1] - f[1]) * (c[1] - f[1]) +
+                                     (c[2] - f[2]) * (c[2] - f[2]));
+        g_horseZoom = horseaim::DistanceFor(dist, game.side, game.up);
+        g_horseFov = g_rideFov.load(std::memory_order_relaxed);
+        if (std::isnan(g_horseZoom) && g_horseAimTries == 5)
+            logger::Info("Camera: riding Despair: no riding camera distance for the aim (camera {:.0f} from the aim's "
+                         "focus point); the on-foot distance is used",
+                         dist);
+    }
+    const float nZoom = g_platMaxGame * g_distance.load(std::memory_order_relaxed);
+    const horseaim::View v = horseaim::Targets(game, g_horseZoom, g_horseFov, nZoom);
+    if (fresh) {  // the game starts a new aim state at its desc values: start at ours (offsets as the game's)
+        st[0xC0 / 4] = v.side;
+        st[0xC4 / 4] = v.up;
+        st[0xC8 / 4] = v.zoom;
+    }
+    if (!std::isnan(g_horseZoom) && !g_horseAimLogged.exchange(true))
+        logger::Info("Camera: riding Despair: aiming keeps the riding view (game distance {:.0f} -> {:.0f}, FOV {:.1f} "
+                     "-> {:.1f}); the game's over-the-shoulder offset (side {:.0f}, up {:.0f}) stays so shots clear "
+                     "Death and Despair; no aim higher",
+                     game.zoom, v.zoom, game.fov, v.fov, game.side, game.up);
+    d[0x38 / 4] = v.zoom;
+    d[0x64 / 4] = v.fov;
+    g_aimHook.call<void>(state, dt);
+    NoteAim(state);
+    d[0x38 / 4] = game.zoom;
+    d[0x64 / 4] = game.fov;
 }
 
 void __fastcall AimBlendDetour(uintptr_t state, float dt) {
@@ -366,6 +438,12 @@ void __fastcall AimBlendDetour(uintptr_t state, float dt) {
         NoteAim(state);
         return;
     }
+    if (gearscroll::Riding()) {
+        g_lastAimState = 0;  // off the horse the next aim starts at the on-foot values again
+        HorseAim(state, dt);
+        return;
+    }
+    g_horseAimState = 0;  // the next aim on the horse is worked out again
     g_aimSeenT.store(timing::Seconds(), std::memory_order_relaxed);
     uintptr_t desc = state ? Read<uintptr_t>(state + 0x40) : 0;
     if (!desc) {
@@ -406,7 +484,7 @@ void __fastcall AimBlendDetour(uintptr_t state, float dt) {
 }
 
 void OnAimHeight(safetyhook::Context& ctx) {
-    if (std::isnan(g_platHeight) || HorseGameAim()) return;
+    if (std::isnan(g_platHeight) || gearscroll::Riding()) return;  // on the horse the game's focus height
     ctx.xmm0.f32[0] = g_platHeight;
 }
 
@@ -420,7 +498,7 @@ AimPitchSample g_aimPitchSample;
 
 void __fastcall AimUpdateDetour(uintptr_t state, float* out, float dt, uintptr_t a4) {
     uintptr_t desc = state ? Read<uintptr_t>(state + 0x40) : 0;
-    const bool on = g_aimHigh.load(std::memory_order_relaxed) && !HorseGameAim();
+    const bool on = g_aimHigh.load(std::memory_order_relaxed) && !gearscroll::Riding();
     if (!desc || !out) {
         g_aimUpdateHook.call<void>(state, out, dt, a4);
         return;
@@ -1015,6 +1093,14 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
             rail = RailCamera(world);  // every frame, so the state log works at any offset
         }
         g_gameplayActive.store(gameplayCam, std::memory_order_relaxed);
+        // Riding Despair and not aiming: the riding camera, for the horse aim's distance and FOV ("Aim on the horse").
+        // (The aim state's camera is the gameplay one; another camera object is never the aim.)
+        const bool aimCam = gameplayCam && g_stateName >= 0 &&
+                            std::string_view(kStateNames[g_stateName]) == "TargetCameraState";
+        if (cam && !aimCam && gearscroll::Riding() && !ScriptedCamera(world)) {
+            for (int i = 0; i < 3; ++i) g_rideCam[i].store(m[12 + i], std::memory_order_relaxed);
+            g_rideFov.store(fov::GetState().cameraDeg, std::memory_order_relaxed);
+        }
     }
     const bool editor = g_orbitOn.load(std::memory_order_relaxed) || g_probeOn.load(std::memory_order_relaxed);
     const bool free = g_freeOn.load(std::memory_order_relaxed);
@@ -1550,7 +1636,8 @@ void SetHorseGameAim(bool on) {
     if (g_horseGameAim.exchange(on) == on) return;
     g_horseAimLogged.store(false);
     logger::Info("Camera: aiming on Despair: {} (F2 Dev > Testing)",
-                 on ? "the game's own aim camera" : "DS2Fix's on-foot aim camera (distance, side 0, height, aim higher)");
+                 on ? "the game's own aim camera"
+                    : "the riding view kept (no zoom / FOV change), the game's over-the-shoulder offset stays");
 }
 bool LiftRide() { return g_liftRide.load(std::memory_order_relaxed); }
 void SetLiftRide(bool on) {

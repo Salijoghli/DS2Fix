@@ -74,9 +74,9 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 - **Stuck enemies in arena fights**: the fix now also works after a fight's last wave has come out. Until now it
   lost track of the fight's area as soon as the game had spawned every enemy, so a stuck last enemy (the usual case)
   kept the gates and the room's exits shut.
-- **Redemption on Despair**: aiming from the horse keeps the game's own over-the-shoulder aim camera. DS2Fix's on-foot
-  aim view (camera centred behind Death) could put the aim point on Despair's head, so the pistol sometimes seemed
-  not to shoot.
+- **Redemption on Despair**: aiming from the horse keeps the camera over Death's shoulder. DS2Fix's on-foot aim view
+  (camera centred behind Death) could put the aim point on Despair's head, so the pistol sometimes seemed not to
+  shoot.
 - **Lifts**: a jump on a moving lift keeps the game's camera instead of the jump camera's fixed height, which left the
   camera far above Death on a lift going down.
 - **Props are not lifts**: standing on a bench, barrel or chair that wobbles under Death no longer counts as riding a
@@ -85,6 +85,8 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   keeps without a container (seen on the DLC double scythe), and the possessed weapon's panel in the Upgrade view no
   longer explains the highlighted legendary's ability as if the weapon would get it.
 ### Changes
+- **Aiming from Despair** keeps the riding view like aiming on foot: no zoom-in and no FOV change, only the
+  over-the-shoulder offset the shots need to clear Death and the horse.
 - **Aiming steeply up**: the camera comes in toward Death as the view turns up, so he stays in the lower part of the
   view instead of sliding off the bottom edge (only at the very top of the range does he leave it). The reachable
   aim angle and where shots go are unchanged.

@@ -120,13 +120,14 @@ double g_fireT0 = 0;
 bool g_wasRiding = false;
 bool g_ownerChecked = false;
 // "aim=1": two more rounds while aiming (the aim key held as the game's toggle wants), the first with the horse's own
-// aim camera (F2 Dev > Testing "Horse: the game's aim camera" on), the second with DS2Fix's on-foot aim camera (off).
+// aim camera (F2 Dev > Testing "Horse: the game's aim camera" on), the second with DS2Fix's horse aim (off: the riding
+// view's distance and FOV, the game's over-the-shoulder offset).
 bool g_aimRounds = false;
 int g_aimKey = 0;
 int g_aimRound = 0;  // 0 = the game's aim camera, 1 = DS2Fix's
 int g_aimShots[2] = {-1, -1};
 unsigned g_aimSteps0 = 0;
-bool g_horseAimWas = true;
+bool g_horseAimWas = false;
 bool g_aimSeen = false;
 // Getting off: the aim key's tap is checked (aim camera steps stop), the mount key is held 0.2 s, then the riding
 // flag must stay off for 1.5 s and a jump must lift Death. The mount key is pressed only while the flag says riding

@@ -349,7 +349,7 @@ void Testing() {
     bool horseAim = fixes::camera::HorseGameAimOn();
     if (ImGui::Checkbox("Horse: the game's aim camera", &horseAim)) fixes::camera::SetHorseGameAim(horseAim);
     ImGui::SameLine();
-    ImGui::TextDisabled("on: aiming from Despair uses the game's aim camera (over the shoulder); off: DS2Fix's on-foot one");
+    ImGui::TextDisabled("on: horse aim is the game's camera (zoomed in); off: the riding view, over the shoulder");
     bool liftRide = fixes::camera::LiftRide();
     if (ImGui::Checkbox("Lift: camera rides along", &liftRide)) fixes::camera::SetLiftRide(liftRide);
     ImGui::SameLine();
