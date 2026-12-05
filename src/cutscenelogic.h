@@ -75,6 +75,14 @@ inline bool PromptConfirms(bool shown, double shownFor, bool promptKey) {
     return shown && promptKey && std::isfinite(shownFor) && shownFor >= kPromptMinShown;
 }
 inline bool GameConfirmCounts(bool padUsedLast) { return padUsedLast; }
+// The game's confirm sets "confirmed" and clears "shown" in one write (word 0x100 at +0x30), which also stops it
+// drawing the prompt. Undoing it puts the prompt back up (it was up: the game only confirms a shown prompt), with its
+// shown-at time kept, so it stays drawn and the next fresh Enter confirms it (Enter opening the prompt: its own press,
+// still held a frame later, was taken by the game's confirm and left no prompt).
+struct PromptFlags {
+    bool shown = false, confirmed = false;
+};
+inline PromptFlags UndoGameConfirm(PromptFlags) { return {true, false}; }
 
 // A DelayModule's running timer (the world's script timer list): it fires once its elapsed time passes its duration
 // (the game's own test: elapsed > duration); the module then fires its output, and a looping one starts again.

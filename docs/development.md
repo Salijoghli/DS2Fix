@@ -379,7 +379,11 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    press that showed it never skips and movement keys never do. The game's own confirm counts only when a controller
    was used last (`input::PadUsedLast`, the game's pad flow); from the keyboard or mouse it is undone (skipped flag
    and the prompt's confirmed byte cleared; logged once `the game's skip prompt confirm from a key or mouse button
-   undone`). Space, Esc and a left click skip at once as before.
+   undone`): the skipped flag is cleared and, since the game's confirm writes the word 0x100 (confirmed set, shown
+   cleared), the prompt is put back up with its shown-at time (`cutscenelogic::UndoGameConfirm`), so it stays drawn
+   and the next fresh Enter confirms it. Without that, an Enter that opened the prompt (still held the next frame, so
+   the game confirmed it) left no prompt, and every later Enter showed and lost it again (session 4, H). Space, Esc
+   and a left click skip at once as before.
 2. A skip fast-forwards the scene to its end within the frame: the sequence's own update runs in ~100 time steps
    until the director says it is over, so every track ends in its final state and every timed event fires in order.
    Sound, VO, rumble and camera shake triggers are muted on the way.

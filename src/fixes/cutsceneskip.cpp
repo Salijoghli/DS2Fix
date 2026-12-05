@@ -429,10 +429,12 @@ bool ShowPrompt(uint8_t* p, float time) {  // the game's code draws it from its 
     }
 }
 
-bool ClearConfirmed(uint8_t* p) {
+bool UndoConfirm(uint8_t* p) {  // cutscenelogic::UndoGameConfirm on the game's bytes (+0x38 shown-at kept)
     if (!p) return false;
     __try {
-        p[1] = 0;
+        auto f = cutscenelogic::UndoGameConfirm({p[0] != 0, p[1] != 0});
+        p[0] = f.shown ? 1 : 0;
+        p[1] = f.confirmed ? 1 : 0;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -1122,10 +1124,11 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
     }
     // The game's own prompt (switched on for these scenes in OnSkippableTest) was confirmed this frame. It takes any key
     // or button, even one still held from the press that showed it: from the keyboard or mouse only DS2Fix's confirm
-    // above counts (Enter), so it is undone (its confirmed flag too, or it would be taken again every frame).
+    // above counts (Enter), so it is undone: confirmed cleared (or it would be taken again every frame) and the prompt
+    // put back up (the game's confirm took it down), so it stays drawn for the next Enter.
     if (promptSkip && !cutscenelogic::GameConfirmCounts(input::PadUsedLast())) {
         SkippedFlag(inst) = false;
-        ClearConfirmed(PromptOf(inst));
+        UndoConfirm(PromptOf(inst));
         if (!g_promptUndoLogged) {
             g_promptUndoLogged = true;
             logger::Info("CutsceneSkip: the game's skip prompt confirm from a key or mouse button undone at {:.1f} s "

@@ -142,6 +142,59 @@ TEST_CASE("CutsceneSkip: the skip prompt from the keyboard: any key shows it, on
     CHECK_FALSE(GameConfirmCounts(false));
 }
 
+namespace {
+// One scene with the game's skip prompt from the keyboard, frame by frame: DS2Fix's confirm before the game's update,
+// the game's own confirm in it (a shown prompt + Enter held -> word 0x100: confirmed, shown cleared), DS2Fix undoing
+// that from the keyboard, and DS2Fix's show after the update.
+struct PromptScene {
+    PromptFlags f;
+    double now = 0, shownAt = 0;  // shownAt: first seen up (0 = not up)
+    float delay = 2.0f;
+    bool skipped = false;
+    // dt later; enterDown = Enter held this frame, fresh = a new press this frame (of Enter when enter, else of W)
+    void Frame(double dt, bool enterDown, bool fresh, bool enter = true) {
+        now += dt;
+        if (!f.shown) shownAt = 0;
+        else if (shownAt <= 0) shownAt = now;
+        bool before = f.shown;
+        if (fresh && PromptConfirms(f.shown, now - shownAt, enter && IsPromptKey(0x0D, false))) skipped = true;
+        if (f.shown && enterDown) f = {false, true};  // the game's confirm
+        if (f.confirmed && !GameConfirmCounts(false)) f = UndoGameConfirm(f);
+        if (fresh && !before && PromptShows(f.shown, static_cast<float>(now), delay)) f.shown = true;
+    }
+};
+}  // namespace
+
+TEST_CASE("CutsceneSkip: Enter opening the skip prompt leaves it up, the next Enter skips") {
+    PromptScene s;
+    s.now = 2.3;
+    // First Enter at 2.4 s, held 0.1 s (6 frames): shows the prompt; the game's confirm on the held key is undone and
+    // the prompt stays up.
+    s.Frame(0.1, true, true);
+    for (int i = 0; i < 6; ++i) {
+        s.Frame(1.0 / 60, i < 5, false);
+        CHECK(s.f.shown);
+        CHECK_FALSE(s.f.confirmed);
+        CHECK_FALSE(s.skipped);
+    }
+    // Released; second Enter at 3.0 s: skips.
+    s.Frame(0.5, false, false);
+    CHECK(s.f.shown);
+    s.Frame(0.0, true, true);
+    CHECK(s.skipped);
+}
+
+TEST_CASE("CutsceneSkip: a key opening the skip prompt, then Enter, skips; W alone never does") {
+    PromptScene s;
+    s.now = 2.1;
+    s.Frame(0.1, false, true, false);  // W
+    CHECK(s.f.shown);
+    for (int i = 0; i < 30; ++i) s.Frame(1.0 / 60, false, i % 10 == 0, false);  // more W presses
+    CHECK_FALSE(s.skipped);
+    s.Frame(0.5, true, true);  // Enter
+    CHECK(s.skipped);
+}
+
 TEST_CASE("CutsceneSkip: delays due in a step fire earliest first") {
     Delay d[5];
     d[0] = {5.0f, 3.3f, false};  // due in 1.7 s
