@@ -23,6 +23,9 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   one it shows for possessed weapons): the item is destroyed, and what happens to its special ability (10% chance to
   carry over, or why it can't).
 ### Fixes
+- **Gear icon after Soul Splitter**: when the Soul Splitter selection ends (a gear picked in the radial or with a
+  hotkey, a switch to the body without Soul Splitter, a gear change by the game), the gear icon now always shows the
+  real gear again; it could stay on Soul Splitter. Mounting Despair right after no longer loses the selection.
 - **Startup freeze**: the game could stop during startup, before the title screen, until Windows closed it as not
   responding. Two of DS2Fix's hooks going in at the same moment could leave game code unrunnable; they now go in one
   at a time. The freeze watchdog now also watches the startup and a game in the background, and logs every thread

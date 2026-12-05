@@ -17,7 +17,9 @@
 // different gear owner (each split body has its own copy of the gear); the selection follows the body you control.
 // The game's own gear selection (the Tab radial, a gear hotkey) ends DS2Fix's Soul Splitter selection: DS2Fix hooks
 // the setter (patches::kSetActiveGear) and a call it didn't make, for a holdable gear of the body Soul Splitter is
-// selected on, drops the selection and redraws that gear's icon. Picking the gear that was under Soul Splitter (the
+// selected on, drops the selection (0.15 s later: a call right before mounting Despair is the horse script setting
+// Redemption, and the selection is put aside for the ride instead) and redraws that gear's icon. Picking the gear
+// that was under Soul Splitter (the
 // usual case: Redemption) left the active gear unchanged, so the selection stayed: the aim key was ignored ("Soul
 // Splitter is selected") and middle click split, while the player had picked Redemption (v0.6.0-90 report, "aim
 // doesn't work at all"). For 2 s after DS2Fix used Soul Splitter (split / rejoin) such calls are only logged, in case
@@ -233,7 +235,17 @@ bool g_selectAfterRide = false;      // game thread: Soul Splitter was selected 
 double g_selectAfterRideT = 1e300;   // game thread: when to select it again (1 s after getting off)
 thread_local int t_ownSetter = 0;  // DS2Fix's own setActiveGear calls in progress on this thread
 std::atomic<double> g_ownUseT{-10};  // timing::Seconds when DS2Fix last used Soul Splitter (split / rejoin)
-std::atomic<void*> g_redraw{nullptr};  // the game selected this gear over Soul Splitter: redraw its icon (game thread)
+// The HUD icon of the real active gear must be drawn again (the Soul Splitter selection ended): set it again through
+// the setter, as the wheel does when it comes back to the same gear. Any thread; done on the game thread as soon as
+// the game lets the gear be set (canSetActiveGear), for up to kRedrawS.
+constexpr double kRedrawS = 3.0;
+std::atomic<bool> g_redrawReq{false};
+double g_redrawUntil = 0;  // game thread: 0 = the request wasn't seen yet
+void RequestRedraw() { g_redrawReq.store(true, std::memory_order_relaxed); }
+// The game picked a gear over Soul Splitter (setActiveGear hook): the selection ends at the next tick after
+// kPickWaitS, unless Despair was mounted meanwhile (then it is put aside for the ride).
+constexpr double kPickWaitS = 0.15;
+std::atomic<double> g_pickT{0};  // timing::Seconds of the pick, 0 = none pending
 // Deathgrip target in reach, from the game's GhostHookConditional fields.
 using GetHookGear_t = void*(__fastcall*)(void* player, bool active);
 GetHookGear_t g_hookGear = nullptr;
@@ -352,6 +364,7 @@ bool Mounted(void* owner) {
 void NoteMounted(bool mounted) {
     if (g_mounted.exchange(mounted) == mounted) return;
     if (mounted && g_virtual) {
+        g_pickT = 0;          // the horse script's Redemption, not a pick
         g_virtual = nullptr;  // middle click must reach the game (Redemption)
         g_selectAfterRide = true;
         g_splitPending = false;
@@ -523,13 +536,11 @@ bool __fastcall SetActiveGearDetour(void* owner, Handle* gear, int flag) {
                          rva);
         return ok;
     }
-    if (g_virtual.compare_exchange_strong(v, nullptr)) {
-        g_redraw = item;
-        if (logs++ < 20)
-            logger::Info("GearScroll: the game selected a gear (radial / hotkey, caller +{:#x}{}): Soul Splitter "
-                         "selection dropped, aim and middle click use that gear",
-                         rva, ok ? "" : ", the setter refused");
-    }
+    g_pickT.store(timing::Seconds(), std::memory_order_relaxed);
+    if (logs++ < 20)
+        logger::Info("GearScroll: the game selected a gear (radial / hotkey, caller +{:#x}{}): Soul Splitter selection "
+                     "ends, aim and middle click use that gear",
+                     rva, ok ? "" : ", the setter answered no");
     return ok;
 }
 
@@ -586,7 +597,8 @@ void Step(void* owner, int dir) {
     }
     if (instant) {
         g_splitPending = false;
-        g_redraw = nullptr;
+        g_redrawReq = false;
+        g_pickT = 0;
         g_virtualOver = active.p;
         g_virtualOwner = owner;
         g_virtual = item;
@@ -619,6 +631,7 @@ void FollowOwner(void* owner) {
             logger::Write("GearScroll: Soul Splitter stays selected on the body you control");
             return;
         }
+    RequestRedraw();  // the icon still shows Soul Splitter from the other body
     static int logs = 0;
     if (logs++ < 20) logger::Write("GearScroll: the body you control has no Soul Splitter: selection ended");
 }
@@ -679,6 +692,15 @@ void Tick(void* owner, long dw, int pad, int use) {
         g_lastOwner = owner;
         if (g_virtual && owner != g_virtualOwner) FollowOwner(owner);
     }
+    // A gear the game picked over Soul Splitter (radial / hotkey): the selection ends now (see SetActiveGearDetour).
+    if (double t = g_pickT.load(std::memory_order_relaxed); t > 0 && timing::Seconds() - t >= kPickWaitS) {
+        g_pickT = 0;
+        if (g_virtual) {
+            g_virtual = nullptr;
+            g_splitPending = false;
+            RequestRedraw();
+        }
+    }
     if (void* v = g_virtual; v && owner == g_virtualOwner) {
         if (g_iconUntil && GetTickCount64() < g_iconUntil) ShowIcon(kInstantIcon, false);
         else g_iconUntil = 0;
@@ -692,6 +714,7 @@ void Tick(void* owner, long dw, int pad, int use) {
         } else if (active.p != g_virtualOver) {
             g_virtual = nullptr;  // the gear was changed some other way: drop our selection
             g_splitPending = false;
+            RequestRedraw();
             static int logs = 0;
             if (logs++ < 20) logger::Write("GearScroll: the active gear changed under Soul Splitter: selection ended");
         } else if (use > 0 && g_splitStill.load(std::memory_order_relaxed) && keymove::Hooked()) {
@@ -720,14 +743,24 @@ void Tick(void* owner, long dw, int pad, int use) {
             if (g_virtual) logger::Write("GearScroll: off Despair: Soul Splitter selected again");
         }
     }
-    // The game picked a gear over Soul Splitter: set it again through the setter (as the wheel does when it comes back
-    // to the same gear), which redraws its icon; picking the gear already under Soul Splitter changed nothing the HUD
-    // would notice.
-    if (void* r = g_redraw.exchange(nullptr); r && !g_virtual) {
-        g_splitPending = false;
+    // The Soul Splitter selection ended: the real active gear set again through the setter (as the wheel does when it
+    // comes back to the same gear), which redraws its icon. Picking the gear already under Soul Splitter, or a body
+    // switch, changed nothing the HUD would notice. Retried while the game refuses gear changes (canSetActiveGear:
+    // mid-attack, ...); it was dropped at the first refusal, and the icon kept showing Soul Splitter (live_1205b report).
+    if (g_redrawReq.load(std::memory_order_relaxed) && !g_virtual) {
+        double now = timing::Seconds();
+        if (g_redrawUntil == 0) g_redrawUntil = now + kRedrawS;
         Handle active;
         g_getActiveHook.call<Handle*>(owner, &active);
-        if (active.p == r && g_canSet(owner)) CallSetter(owner, r);
+        bool done = active.p && g_canSet(owner);
+        if (done) CallSetter(owner, active.p);
+        if (done || now > g_redrawUntil) {
+            static int logs = 0;
+            if (!done && logs++ < 10)
+                logger::Write("GearScroll: gear icon not redrawn (the game refused gear changes for 3 s)");
+            g_redrawReq = false;
+            g_redrawUntil = 0;
+        }
     }
     for (; pad != 0; pad += pad > 0 ? -1 : 1) Step(owner, pad > 0 ? 1 : -1);
     // Scrolling up (away from you) steps forward in the inventory's Gear order (Redemption, Deathgrip, Soul Splitter,
