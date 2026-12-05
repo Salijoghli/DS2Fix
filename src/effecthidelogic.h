@@ -93,3 +93,41 @@ constexpr int ListCount(int n, int depth) {
     return n <= kMaxDeepList ? n : 0;
 }
 }  // namespace meshwalk
+
+// Objects attached to Death (the world's attachment manager: a map child -> parent, filled by WorldObject
+// attachToObject 0x14095F07C): what hangs on his bodies is hidden with them, and what hangs on that in turn. While
+// split, also what the bodies hang on (only then: on the horse Death hangs on Despair, who stays). Soul Splitter's
+// reaper figure between the souls stayed drawn while only the bodies' own visuals and items were hidden.
+namespace attachwalk {
+constexpr int kMaxOut = 32;
+constexpr int kRounds = 4;  // levels of objects hanging on objects
+
+template <class P>
+constexpr bool In(const P* list, int n, P p) {
+    for (int i = 0; i < n; ++i)
+        if (list[i] == p) return true;
+    return false;
+}
+
+// pairs: n entries of {child, parent}, flat (pairs[2 * i] the child, pairs[2 * i + 1] the object it hangs on). bodies:
+// nb. Fills out (at most kMaxOut, no bodies, each once); returns the count.
+template <class P>
+constexpr int Collect(const P* pairs, int n, const P* bodies, int nb, bool split, P (&out)[kMaxOut]) {
+    int m = 0;
+    for (int round = 0; round < kRounds; ++round) {
+        int before = m;
+        for (int i = 0; i < n && m < kMaxOut; ++i) {
+            P child = pairs[2 * i], parent = pairs[2 * i + 1];
+            if (!child || !parent || In(bodies, nb, child) || In(out, m, child)) continue;
+            if (In(bodies, nb, parent) || In(out, before, parent)) out[m++] = child;
+        }
+        if (m == before) break;
+    }
+    if (split)
+        for (int i = 0; i < n && m < kMaxOut; ++i) {
+            P child = pairs[2 * i], parent = pairs[2 * i + 1];
+            if (parent && In(bodies, nb, child) && !In(bodies, nb, parent) && !In(out, m, parent)) out[m++] = parent;
+        }
+    return m;
+}
+}  // namespace attachwalk

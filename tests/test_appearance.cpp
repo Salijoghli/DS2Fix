@@ -249,3 +249,35 @@ TEST_CASE("appearance: photo mode's walk for mesh parts (effecthidelogic.h meshw
     CHECK(ListCount(2, 1) == 2);
     CHECK(ListCount(kMaxDeepList + 1, 2) == 0);
 }
+
+TEST_CASE("appearance: photo mode hides what hangs on Death (effecthidelogic.h attachwalk)") {
+    using namespace attachwalk;
+    using P = uintptr_t;
+    const P death = 0x10, soulA = 0x20, soulB = 0x30, horse = 0x40;
+    const P figure = 0x100, onFigure = 0x110, lantern = 0x120, other = 0x200, otherChild = 0x210;
+    // {child, parent}: the reaper figure on Death, something on the figure, a lantern on a soul, an unrelated pair.
+    const P pairs[] = {figure, death, onFigure, figure, lantern, soulA, otherChild, other};
+    const P bodies[] = {soulA, death, soulB};
+    P out[kMaxOut] = {};
+    int n = Collect<P>(pairs, 4, bodies, 3, false, out);
+    CHECK(n == 3);
+    CHECK(out[0] == figure);
+    CHECK(out[1] == lantern);
+    CHECK(out[2] == onFigure);  // one level further, next round
+    // Pairs listed child-before-parent order doesn't matter: a deeper object found in a later round.
+    const P reversed[] = {onFigure, figure, figure, death};
+    CHECK(Collect<P>(reversed, 2, bodies, 3, false, out) == 2);
+    // On the horse (not split): Death hangs on Despair, who stays.
+    const P riding[] = {death, horse};
+    const P alone[] = {death};
+    CHECK(Collect<P>(riding, 1, alone, 1, false, out) == 0);
+    // Split: what a body hangs on goes too.
+    const P onFocus[] = {soulA, other};
+    CHECK(Collect<P>(onFocus, 1, bodies, 3, true, out) == 1);
+    CHECK(out[0] == other);
+    // A body hanging on a body is no extra object; nulls skipped; nothing twice.
+    const P bodyOnBody[] = {soulA, death, 0, death, figure, death, figure, death};
+    CHECK(Collect<P>(bodyOnBody, 4, bodies, 3, true, out) == 1);
+    CHECK(In<P>(bodies, 3, death));
+    CHECK_FALSE(In<P>(bodies, 3, horse));
+}

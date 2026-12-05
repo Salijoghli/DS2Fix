@@ -89,15 +89,16 @@ void CheckDeathHidden(const char* what) {
                                 "%.0f in one)", h.bodyParts, h.weaponParts, h.drawn));
     if (h.weaponParts == 0) Note("no weapon mesh parts hidden (none equipped, or they are among his own parts)");
     if (h.gunParts > 0) logger::Info("PhotoTest:   a held pickup gun hidden too ({} mesh parts)", h.gunParts);
-    logger::Info("PhotoTest:   {} bod{}{}; {} mesh parts of his gear and other items ({} items with parts)", h.bodies,
-                 h.bodies == 1 ? "y" : "ies", h.split ? " (split by Soul Splitter)" : "", h.itemParts, h.items);
+    logger::Info("PhotoTest:   {} bod{}{}; {} mesh parts of his gear and other items ({} items with parts), {} of {} "
+                 "object(s) hanging on him", h.bodies, h.bodies == 1 ? "y" : "ies",
+                 h.split ? " (split by Soul Splitter)" : "", h.itemParts, h.items, h.attachedParts, h.attached);
     if (h.retaken) logger::Info("PhotoTest:   the game put {} part(s) back meanwhile; taken out again", h.retaken);
     Check(h.walkFaults == 0, std::string(what) + F(": no guarded faults while looking through his visuals (%.0f)",
                                                     h.walkFaults));
 }
 void CheckDeathBack(const char* what) {
     auto h = fixes::appearance::GetHideState();
-    Check(h.bodyParts + h.weaponParts + h.itemParts + h.gunParts == 0 && h.restoredParts > 0 &&
+    Check(h.bodyParts + h.weaponParts + h.itemParts + h.attachedParts + h.gunParts == 0 && h.restoredParts > 0 &&
               h.restored == h.restoredParts && h.backInOwnScene == h.restoredParts,
           std::string(what) + F(": drawn again (%.0f of %.0f parts back in their own scene)", h.backInOwnScene,
                                 h.restoredParts));

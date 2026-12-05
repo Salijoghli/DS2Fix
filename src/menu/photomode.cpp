@@ -661,11 +661,11 @@ void OnTick() {
                     per += std::string(b ? ", " : "") + deathbodies::RoleName(h.bodyRole[b]) + " " +
                            std::to_string(h.partsOf[b]);
                 logger::Info("PhotoMode: Death hidden ({} bod{}{}: {} mesh parts out of the scene ({}): {} of his "
-                             "visual, {} of his weapons, {} of his gear and other items ({} items with parts), {} of a "
-                             "held gun; {}{})",
+                             "visual, {} of his weapons, {} of his gear and other items ({} items with parts), {} of "
+                             "{} object(s) hanging on him, {} of a held gun; {}{})",
                              h.bodies, h.bodies == 1 ? "y" : "ies", h.split ? ", split by Soul Splitter" : "",
-                             h.bodyParts + h.weaponParts + h.itemParts + h.gunParts, per, h.bodyParts, h.weaponParts,
-                             h.itemParts, h.items, h.gunParts, fxText,
+                             h.bodyParts + h.weaponParts + h.itemParts + h.attachedParts + h.gunParts, per, h.bodyParts,
+                             h.weaponParts, h.itemParts, h.items, h.attachedParts, h.attached, h.gunParts, fxText,
                              h.walkFaults ? "; " + std::to_string(h.walkFaults) + " guarded fault(s) while looking" : "");
             } else {
                 logger::Write(h.available ? "PhotoMode: Death's visual not found, Death stays shown"

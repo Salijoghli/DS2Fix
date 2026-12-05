@@ -62,12 +62,13 @@ bool PreviewParts(int& parts, int& inPreview);
 // him split, the other soul and his stone body too (the split's DeathSplitter, effecthidelogic.h deathbodies). Of each,
 // the mesh parts of his visual (its static / skin / cloth sub-visuals, which is how the inventory preview takes him,
 // and those further down under sub-visuals that are no mesh themselves), those of every item of his inventory with a
-// visual (equipped weapons, gear such as Redemption's pistols in their holsters) and those of `heldGun` (the pickup gun
-// in his hands, fixes::gun::HeldGun; nullptr = none) are taken out of the scene they are drawn in (Scene::remove; a
-// reference is held on each) and later put back into that same scene (Scene::add). With `effects`, the effects played
+// visual (equipped weapons, gear such as Redemption's pistols in their holsters), those of the objects hanging on his
+// bodies (the world's attachment manager; split, also what they hang on: Soul Splitter's reaper figure) and those of
+// `heldGun` (the pickup gun in his hands, fixes::gun::HeldGun; nullptr = none) are taken out of the scene they are
+// drawn in (Scene::remove; a reference is held on each) and later put back into that same scene (Scene::add). With `effects`, the effects played
 // on those visuals (Deathgrip's and Voidwalker's hand effects, weapon trails and glows, item ambient effects: the
 // visuals' effect sets) are kept from being drawn too (their render proxy's not-drawn byte, the game's own; only the
-// ones DS2Fix set are cleared again). His horse, Dust and world effects stay. SetDeathHidden(true) is called every
+// ones DS2Fix set are cleared again). His horse, Dust (unless perched on him) and world effects stay. SetDeathHidden(true) is called every
 // frame while hidden: a part the game put back, or a new one, is taken out again (an effect started or shown again
 // likewise); false when Death's visual or the scene calls are not there. SetDeathHidden(false) (or true without
 // `effects`, for the effects) puts everything back; pass the same heldGun. Game thread.
@@ -77,6 +78,8 @@ struct HideState {
     int bodyParts = 0, weaponParts = 0, gunParts = 0;  // out of their scene now
     int itemParts = 0;       // of his other items (gear: Redemption's pistols, ...)
     int items = 0;           // inventory items whose visual had parts taken out (weapons and the rest)
+    int attachedParts = 0;   // of objects hanging on his bodies (Soul Splitter's reaper figure, a carried object)
+    int attached = 0;        // objects hanging on his bodies (and, split, what they hang on)
     unsigned walkFaults = 0; // guarded faults while looking through his visuals since the hide started (0 = none)
     bool split = false;      // Soul Splitter had him split at the last hide
     int bodies = 0;          // his bodies at the last hide (1; 3 while split: the souls and his stone body)

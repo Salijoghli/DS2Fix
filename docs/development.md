@@ -534,6 +534,15 @@ pointer. While split, photo mode hides all of them, each with its own inventory'
 `deathbodies`, unit tested); the log line says how many mesh parts per body (`PhotoMode: Death hidden (3 bodies, split
 by Soul Splitter: ...)`).
 
+What hangs on his bodies goes too: the world's attachment manager (`kAttachToObject`: a component of the world's
+component map at World+0x170, found under the type key the attach code passes; both MSVC std::maps, read without
+calling anything) has a node per attached object, child at +0x20 and the object it hangs on at +0x30. Objects hanging
+on a body, and on those in turn, are hidden with him (a carried lantern, Dust if perched on him); split, also what a
+body hangs on (on the horse Death hangs on Despair, who stays: only while split). Soul Splitter's big see-through reaper
+figure between the souls stayed drawn without this. Each hide logs the attachments it found by script class
+(`Appearance: photo mode hide: N attachment(s) in the world, M object(s) hang on Death's bodies: ...`) and, split,
+every attachment of a Soul Splitter object (`gear_splitter/...`), to tell what else might still be drawn.
+
 Effects are not mesh parts: everything the game plays on a visual (Deathgrip's GhostHook_Gauntlet_Active / _Inactive
 and Voidwalker's Voidwalker_Active on his hands, weapon trails and attack effects, item ambient effects, script
 `playEffect`) goes through that visual's effect set (`[visual+0x80]`,

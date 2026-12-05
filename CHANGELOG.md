@@ -37,8 +37,9 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   several icons wide, a fixed distance on screen that the map did not keep when zooming in or out, so they seemed to
   slide around. Only icons that really cover each other are now moved apart, by about one icon.
 - **Photo mode, hiding Death**: G / pad Y now hides everything he carries, also Redemption's pistols in their
-  holsters, and with Soul Splitter both souls and his stone body (only the soul in control went before). The pause menu
-  that opens on leaving photo mode offers Photo mode again (it was missing from exactly that menu).
+  holsters and objects hanging on him, and with Soul Splitter both souls, his stone body and the reaper figure (only
+  the soul in control went before). The pause menu that opens on leaving photo mode offers Photo mode again (it was
+  missing from exactly that menu).
 - **Startup freeze**: the game could stop during startup, before the title screen, until Windows closed it as not
   responding. Two of DS2Fix's hooks going in at the same moment could leave game code unrunnable; they now go in one
   at a time. The freeze watchdog now also watches the startup and a game in the background, and logs every thread
