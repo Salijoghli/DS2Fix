@@ -56,6 +56,18 @@ inline float HoldUntil(bool delaysRunOn, float tableSkipFrom) { return delaysRun
 // skipped, nor before a held scene's time).
 inline bool PromptNow(bool noSkip, float time, float skipFrom) { return !noSkip && time >= skipFrom; }
 
+// The game's skip prompt keeps its state in the playing DSCinematic (+0x30: shown, confirmed; prompt delay 2 s, shown
+// at, shown for 5 s). Its own key check (0x14030AF0C) can miss a keyboard press (it asks the active input device; seen
+// in a test session: Enter at 2.4 s and 3.0 s showed nothing), so DS2Fix answers each fresh key press too, after the
+// game's update had its go: shown before the press = the second press (the game's confirm didn't come) -> skip;
+// not shown and the game didn't show it now -> show it (from the prompt delay on, as the game does).
+enum class PromptPress { None, Show, Confirm };
+inline PromptPress OnPromptPress(bool shownBefore, bool shownAfter, float time, float delay) {
+    if (shownBefore) return PromptPress::Confirm;
+    if (shownAfter) return PromptPress::None;
+    return std::isfinite(time) && std::isfinite(delay) && time > delay ? PromptPress::Show : PromptPress::None;
+}
+
 // A DelayModule's running timer (the world's script timer list): it fires once its elapsed time passes its duration
 // (the game's own test: elapsed > duration); the module then fires its output, and a looping one starts again.
 // During a skip's fast-forward every one of them is moved on by each step's time, and those that come due fire in

@@ -118,6 +118,17 @@ TEST_CASE("CutsceneSkip: the skip prompt shows only when a skip would run") {
     CHECK(PromptNow(false, 7.8f, 7.8f));
 }
 
+TEST_CASE("CutsceneSkip: a key press the game's prompt missed shows it, a second one skips") {
+    using P = PromptPress;
+    CHECK(OnPromptPress(false, false, 2.4f, 2.0f) == P::Show);     // the game's check missed it: DS2Fix shows it
+    CHECK(OnPromptPress(false, true, 2.4f, 2.0f) == P::None);      // the game showed it itself
+    CHECK(OnPromptPress(true, true, 3.0f, 2.0f) == P::Confirm);    // second press, the game's confirm didn't come
+    CHECK(OnPromptPress(true, false, 3.0f, 2.0f) == P::Confirm);
+    CHECK(OnPromptPress(false, false, 1.5f, 2.0f) == P::None);     // before the prompt delay, as in the game
+    CHECK(OnPromptPress(false, false, 2.0f, 2.0f) == P::None);     // the game's test is strict too
+    CHECK(OnPromptPress(false, false, std::nanf(""), 2.0f) == P::None);
+}
+
 TEST_CASE("CutsceneSkip: delays due in a step fire earliest first") {
     Delay d[5];
     d[0] = {5.0f, 3.3f, false};  // due in 1.7 s

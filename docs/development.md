@@ -366,7 +366,14 @@ reports "skipped" (output onSkipped), which the scripts of the unflagged scenes 
 point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
 
 1. For main scenes without the flag it switches on the game's own skip prompt (any key after 2 s shows Skip, a second
-   press confirms), and adds the skip key.
+   press confirms), and adds the skip key. The prompt's state lives in the DSCinematic (+0x30: shown, confirmed, delay
+   2 s, shown at, shown for 5 s; set up only by its constructor 0x14030B418 and never cleared by the game), so it is
+   cleared when the scene starts again (logged `skip prompt state left from an earlier play ... cleared`). The game's
+   key check asks the active input device and missed keyboard presses in a test session (Enter at 2.4 / 3.0 s in
+   `Intro_Cine` showed nothing), so DS2Fix answers every fresh key press too (raw keyboard filter; not Space / Esc,
+   which skip at once), after the game's update: not shown and the game didn't show it -> DS2Fix sets shown and the
+   time (the game draws it and hides it after 5 s); already shown and the game didn't confirm -> skip
+   (`cutscenelogic::OnPromptPress`; logged `skip prompt shown by DS2Fix` / `skip prompt confirmed`).
 2. A skip fast-forwards the scene to its end within the frame: the sequence's own update runs in ~100 time steps
    until the director says it is over, so every track ends in its final state and every timed event fires in order.
    Sound, VO, rumble and camera shake triggers are muted on the way.
