@@ -8,22 +8,8 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of docs/known-b
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
 Built after v0.6.0 (CHANGELOG.md Unreleased):
-- [ ] **No black bars** (user, 2026-12-02): `[Camera] NoLockOnBars` / `NoCutsceneBars` on: no bars at lock-on, in a
-  cutscene and a finisher; videos keep theirs (recipe "Black bars").
-- [ ] **Shops** (user, 2026-12-02): no "Random Item" popup for a fixed item (Legacy Artifact), still one for Vulgrim's
-  boxes (recipe "Vulgrim's shop"). Buying several at once was dropped by the user.
-- [ ] **Merchant list scroll after a question** (user, 2026-12-03; still stuck after Sell -> No at Vulgrim with
-  e871bf5, 2026-12-05): click an item in Buy and in Sell, answer No, then Yes; the wheel and the arrows still scroll the
-  list each time. `DS2Fix.log`: `Shop: dialog ... closed, answer No ...` followed by `Shop: list focus OFF the list
-  after the dialog (... m_RendererN ...); given back to _level0.m_PageMC.m_MerchantList`. F2: "Shop: list focus back
-  after a dialog".
 - [ ] **Pause menu rows** (user, 2026-12-02): Mod Settings / Restart / Photo mode still there after Vulgrim's Sell list;
   the Sell list and the tome open without a crash (item panel search is off there).
-- [ ] **Possessed weapon sacrifice**: the question before a legendary, carry-over only below 4 attribute rows, result
-  not announced, no "INVALID ID" row, ability listed after the stats, carry-over firing in `DS2Fix.log` (recipes
-  "Sacrifice carry-over ..." and "Carried-over abilities in combat"). F2: "Sacrifice: ask before a legendary".
-- [ ] **Item panels**: an explanation on items with 5+ rows isn't cut by the bottom frame and keeps a margin from the
-  right frame (e.g. Guillotine); level-scaling items say "Scales with Death's level." (recipe "Item text").
 - [ ] **Mod Settings**: page layout at 16:9 / 16:10 / 21:9 / 4:3 (rows, headings, help box), only player choices left,
   waypoint colour swatch, HUD part rows only with Custom (recipe "Mod Settings layout").
 - [ ] **Collectibles on the map**: one switch, found ones hidden by default; legend rows keep their text after
@@ -49,12 +35,8 @@ Built after v0.6.0 (CHANGELOG.md Unreleased):
   F2: "Gear refresh after a story swap".
 - [ ] **Scene skips**: Esc / Start that skip a scene don't open the pause menu; no slow scripted walk after a skip
   (Samael's intro, recipe "Samael's intro"). F2: "Esc / Start after a scene", "Control back after a skip".
-- [ ] **Soul Splitter**: carried bomb ball / stone / lantern / gun get the middle click; an aim that is already up can
-  be left. F2: "Splitter: carried objects win", "Splitter: aim can always be left".
 - [ ] **Pickup guns**: hold to drop works on every gun (DLC demon gun too); enemy name / level keep the lock-on size
   while aiming. F2: "Hold to drop: every gun", "Aim: target name at lock-on size".
-- [ ] **Keys and Alt-Tab**: Alt-Tab fires no DS2Fix key (camera editor, F2, HUD); key rows show names; the camera
-  editor opens only from its button.
 - [ ] **Bloom above 1.0**: Forge lava doesn't wash out (recipe "Bloom at the Forge lava"). F2: "Bloom above 1: soft
   limit".
 - [ ] **Photo mode**: G also hides Death's gear effects, trails and glows. F2: "Photo: hide Death's effects too".
