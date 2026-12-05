@@ -289,6 +289,10 @@ void Testing() {
     if (ImGui::Checkbox("Hold to drop: every gun", &holdAll)) fixes::gun::SetHoldAllGuns(holdAll);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the interact press is held back from its start (DLC demon gun too); off: handler only");
+    bool splitGun = fixes::gun::SplitBodyGun();
+    if (ImGui::Checkbox("Gun on a split body: gun keys", &splitGun)) fixes::gun::SetSplitBodyGun(splitGun);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a Soul Splitter body with a pickup gun gets the gun keys; off: on-foot keys");
     bool endGuard = fixes::cutsceneskip::EndGuard();
     if (ImGui::Checkbox("Esc / Start after a scene", &endGuard)) fixes::cutsceneskip::SetEndGuard(endGuard);
     ImGui::SameLine();

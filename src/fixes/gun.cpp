@@ -61,6 +61,14 @@
 //             (v0.6.0 report). Decided once per press (splitteraimlogic.h). F2 Dev > Testing "Splitter: aim can
 //             always be left" (off = the old block). An aim left running on the body you switched away from stays
 //             as the game keeps it; switching back shows it and the keys leave it.
+// Split body The game's input context (patches::kInputContext, 6 = a gun on the BFG attach point) looks at one
+// gun         player object, and with Soul Splitter's split bodies that wasn't the body holding the gun: a pickup gun
+//             taken by a split body left the context at 0 (live_1205b report: "aim camera opened ... input context 0,
+//             aimed angel_gun"), so the keys kept their on-foot meaning (left click did the gun's other attack, right
+//             click nothing: one of the gun's three attacks worked). When the game answers 0 and the body you control
+//             (the gear owner, gearscroll::Owner) has an item on its BFG attach point (the game's own lookup,
+//             0x1404A2BB4, called from the context query), the answer is 6, as for the main body. F2 Dev > Testing
+//             "Gun on a split body: gun keys".
 // Hold to     The interact key (GameplayCommandId CONTEXT 5) goes to the move state's interact handler (base
 // drop        MoveState 0x140618858). Its desc's AllowContext (flags +0x144 bit 8) must be set; OverrideContext
 //             (bit 7) picks the order. Without it the player's context manager acts first (PlayerContextMan, player
@@ -132,6 +140,10 @@ using Activate_t = bool(__fastcall*)(void*);
 Activate_t g_activate = nullptr;  // PlayerContextMan activate (0x14065106C), read from the call in kGunInteractFirst
 GetPlayer_t g_getPlayer = nullptr;
 InputContext_t g_inputContext = nullptr;
+SafetyHookInline g_ctxHook;
+using BfgItem_t = void**(__fastcall*)(void* character, void** out);  // the BFG attach point's item (a ref'd handle)
+BfgItem_t g_bfgItem = nullptr;
+std::atomic<bool> g_splitBodyGun{true};  // F2 Dev > Testing "Gun on a split body: gun keys"
 
 std::atomic<bool> g_forceGame{false}, g_tryJump{false};
 std::atomic<unsigned> g_forceJumps{0};
@@ -181,6 +193,38 @@ int ReadContextType() {
     if (!player) return -1;
     uintptr_t man = ReadSafe<uintptr_t>(player + kContextMan, 0);
     return man ? ReadSafe<int>(man + kContextType, -1) : -1;
+}
+
+// ---- Gun on a split body: the input context of the body you control
+bool BodyHoldsGun(void* body) {
+    void* out = nullptr;
+    __try {
+        g_bfgItem(body, &out);
+        if (!out) return false;
+        // Release the handle, as the game does.
+        auto* rc = reinterpret_cast<volatile long*>(static_cast<char*>(out) + 8);
+        if (_InterlockedDecrement(rc) == 0) {
+            *rc = static_cast<long>(0xdeaddead);
+            (*reinterpret_cast<void (***)(void*, int)>(out))[0](out, 1);
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+int __fastcall InputContextDetour() {
+    int c = g_ctxHook.call<int>();
+    if (c != 0 || !g_bfgItem || !g_splitBodyGun.load(std::memory_order_relaxed)) return c;
+    void* body = fixes::gearscroll::Owner();
+    if (!body || !BodyHoldsGun(body)) return c;
+    static void* logged = nullptr;
+    if (logged != body) {
+        logged = body;
+        logger::Info("Gun: the body you control holds a gun but the game's input context is 0 (a split body?): gun "
+                     "keys (context 6) for it");
+    }
+    return kGunInputContext;
 }
 
 // ---- No recoil
@@ -559,6 +603,12 @@ void* HeldGun() { return GunHeld() ? g_stats.weapon : nullptr; }
 
 bool AimingNow() { return timing::Seconds() - g_aimT.load(std::memory_order_relaxed) < 0.25; }
 bool AimLeave() { return g_aimLeave.load(); }
+bool SplitBodyGun() { return g_splitBodyGun.load(); }
+void SetSplitBodyGun(bool on) {
+    if (g_splitBodyGun.exchange(on) != on)
+        logger::Info("Gun: a gun on a split body {} (F2 Dev > Testing)",
+                     on ? "gets the gun keys" : "keeps the game's input context (on-foot keys)");
+}
 bool HoldAllGuns() { return g_holdAllGuns.load(); }
 void SetHoldAllGuns(bool on) {
     if (g_holdAllGuns.exchange(on) != on)
@@ -624,6 +674,14 @@ void Install() {
         g_stats.hooked[1] = static_cast<bool>(g_scatterHook);
     }
     g_inputContext = reinterpret_cast<InputContext_t>(memory::Resolve(patches::kInputContext));
+    // Its BFG item lookup: call 0x1404A2BB4 at +0xC1 (rcx = the player, rdx = the out handle).
+    if (auto* c = reinterpret_cast<const uint8_t*>(g_inputContext); c && c[0xC1] == 0xE8) {
+        g_bfgItem = reinterpret_cast<BfgItem_t>(c + 0xC6 + *reinterpret_cast<const int32_t*>(c + 0xC2));
+        g_ctxHook = safetyhook::create_inline(reinterpret_cast<void*>(g_inputContext),
+                                              reinterpret_cast<void*>(&InputContextDetour));
+    }
+    if (!g_ctxHook)
+        logger::Write("Gun: input context not hooked (a gun on a Soul Splitter body keeps the on-foot keys)");
     if (uintptr_t a = memory::Resolve(patches::kGunShotSpread); a && g_inputContext) {
         g_shotSpreadSkip = a + patches::kGunShotSpread.skipOffset;
         g_shotSpreadHook = safetyhook::create_mid(reinterpret_cast<void*>(a), &OnShotSpread);

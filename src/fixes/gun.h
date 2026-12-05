@@ -21,6 +21,10 @@ bool AimLeave();
 // (works for Salvation, not for the DLC demon gun, which drops on the raw press).
 bool HoldAllGuns();
 void SetHoldAllGuns(bool on);
+// Gun on a split body (F2 Dev > Testing, on by default): the game's input context is 6 (gun keys) also when the gun
+// is held by the Soul Splitter body you control; off = the game's answer (0 there: on-foot keys).
+bool SplitBodyGun();
+void SetSplitBodyGun(bool on);
 // Aim target name at lock-on size (F2 Dev > Testing, on by default): while aiming, the lock-on reticle over the aimed
 // target (name, level, health) gets the fixed {1, 1} scale it has when locked on, not the aim camera's UI scale pair.
 bool AimTargetScaleFix();

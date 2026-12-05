@@ -23,6 +23,9 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   one it shows for possessed weapons): the item is destroyed, and what happens to its special ability (10% chance to
   carry over, or why it can't).
 ### Fixes
+- **Pickup gun on a Soul Splitter body**: a gun taken while split now has its fire, secondary fire and aim on the
+  usual keys; the game kept the on-foot keys for the split body, so only one of the gun's attacks worked. F2 Dev >
+  Testing "Gun on a split body: gun keys" (on) until confirmed.
 - **No pistol ammo next to Soul Splitter**: while the gear icon shows Soul Splitter, Redemption's ammo pips and the
   gun overheat meter are hidden; they come back when a gear is shown again.
 - **Gear icon after Soul Splitter**: when the Soul Splitter selection ends (a gear picked in the radial or with a
