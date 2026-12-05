@@ -28,9 +28,10 @@
 //      pad button after 2 s shows "Skip", a second press confirms, exactly as in the game's skippable cutscenes. The
 //      skip key ([CutsceneSkip] Key, default Space), Esc and a left click skip at once, once the scene has run 1 s
 //      (the click's press and release are kept from the game by the raw mouse filter). The prompt's state sits in the
-//      DSCinematic (+0x30) and the game never clears it, so it is cleared when the scene starts again; and since the
-//      game's key check can miss keyboard presses, DS2Fix answers each fresh key press after the game's update too
-//      (shows the prompt the game didn't show, or confirms one already shown: cutscenelogic::OnPromptPress). Their press and
+//      DSCinematic (+0x30) and the game never clears it, so it is cleared when the scene starts again. From the
+//      keyboard DS2Fix decides the prompt itself (the game's show check missed keyboard presses, its confirm takes any
+//      key still held): any fresh key shows it, only a later fresh Enter confirms it, the game's own confirm counts
+//      only from a controller (cutscenelogic::PromptShows / PromptConfirms / GameConfirmCounts). Their press and
 //      release are kept from the game (raw keyboard filter), and after any skip Esc is kept from it until the keys
 //      held at the skip are released + 200 ms (an Esc skip used to open the pause menu ~0.1 s later). Esc skips
 //      directly rather than counting as a prompt press: it's the key players reach for to skip, opening the pause
@@ -206,6 +207,8 @@ float g_curSkipFrom = 0;          // scene time from which the current scene may
 bool g_curNoSkip = false;         // its script's timed steps run to (nearly) its end: no skip offered
 const char* g_pending = nullptr;  // a skip asked for before g_curSkipFrom (its reason)
 bool g_promptShownLogged = false;  // "skip prompt shown by DS2Fix" logged for the current scene
+bool g_promptUndoLogged = false;   // "the game's confirm from a key undone" logged for the current scene
+double g_promptShownAt = 0;        // when the current scene's prompt was first seen up (0 = not up)
 
 // ---- the script's delays run on with a skip (kCineManagerUpdate, kDelayInput, kTimerTick; game thread)
 constexpr int kInstWorld = 0xA8;     // CinematicInstance: World
@@ -255,6 +258,7 @@ std::atomic<int64_t> g_sceneUntilMs{0};  // an eligible scene updated lately (se
 std::atomic<int64_t> g_quietUntilMs{0};  // post-skip Esc guard
 std::atomic<int> g_pressedVk{0};         // a skip press waiting for the game thread
 std::atomic<bool> g_promptPress{false};  // a key press for the game's skip prompt waiting for the game thread
+std::atomic<bool> g_promptKeyPress{false};  // ... of the prompt key (Enter), which may confirm it
 std::atomic<bool> g_keyHeld[256] = {};   // keys down (window thread): a press is counted once, not its auto-repeat
 std::atomic<bool> g_swallowUp[256] = {};  // swallowed presses whose release (and auto-repeat) is swallowed too
 bool g_quietWait = false;                // game thread: waiting for the held keys' release
@@ -419,6 +423,16 @@ bool ShowPrompt(uint8_t* p, float time) {  // the game's code draws it from its 
     __try {
         *reinterpret_cast<float*>(p + 8) = time;
         p[0] = 1;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool ClearConfirmed(uint8_t* p) {
+    if (!p) return false;
+    __try {
+        p[1] = 0;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -1009,7 +1023,9 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
             g_pressedVk = 0;
             g_pending = nullptr;
             g_promptPress = false;
-            g_promptShownLogged = false;
+            g_promptKeyPress = false;
+            g_promptShownLogged = g_promptUndoLogged = false;
+            g_promptShownAt = 0;
             PromptState left;
             if (ReadPrompt(PromptOf(inst), left) && (left.shown || left.confirmed)) {
                 ClearPrompt(PromptOf(inst));
@@ -1063,10 +1079,20 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
             g_skipRequest = false;
             reason = "test";
         }
-        press = g_promptPress.exchange(false) && g_enabled && !g_curNoSkip && s.time >= g_curSkipFrom;
-        if (press) {
-            prompt = PromptOf(inst);
-            press = ReadPrompt(prompt, before);
+        // The game's skip prompt from the keyboard (cutscenelogic::PromptConfirms): the prompt key confirms it once it
+        // has been up a moment; any key shows it (after the game's update, below).
+        prompt = PromptOf(inst);
+        bool haveState = ReadPrompt(prompt, before);
+        double nowS = timing::Seconds();
+        if (haveState && !before.shown) g_promptShownAt = 0;
+        else if (haveState && g_promptShownAt <= 0) g_promptShownAt = nowS;
+        bool allowed = haveState && g_enabled && !g_curNoSkip && s.time >= g_curSkipFrom;
+        press = g_promptPress.exchange(false) && allowed;
+        bool keyPress = g_promptKeyPress.exchange(false) && allowed;
+        if (keyPress && !reason && cutscenelogic::PromptConfirms(before.shown, nowS - g_promptShownAt, true)) {
+            reason = "skip prompt";
+            logger::Info("CutsceneSkip: skip prompt confirmed with Enter at {:.1f} s (up for {:.1f} s)", s.time,
+                         nowS - g_promptShownAt);
         }
         if (inst == g_ffInst) reason = nullptr;  // already on its way
         if (reason && s.time < g_curSkipFrom) Hold(reason);
@@ -1094,7 +1120,20 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
         auto after = Inspect(inst);  // the time this update reached
         if (after.director && StuckCheck(inst, after)) return false;
     }
-    // The game's own prompt (switched on for these scenes in OnSkippableTest) was confirmed this frame.
+    // The game's own prompt (switched on for these scenes in OnSkippableTest) was confirmed this frame. It takes any key
+    // or button, even one still held from the press that showed it: from the keyboard or mouse only DS2Fix's confirm
+    // above counts (Enter), so it is undone (its confirmed flag too, or it would be taken again every frame).
+    if (promptSkip && !cutscenelogic::GameConfirmCounts(input::PadUsedLast())) {
+        SkippedFlag(inst) = false;
+        ClearConfirmed(PromptOf(inst));
+        if (!g_promptUndoLogged) {
+            g_promptUndoLogged = true;
+            logger::Info("CutsceneSkip: the game's skip prompt confirm from a key or mouse button undone at {:.1f} s "
+                         "(from the keyboard Enter confirms it; Space, Esc and a left click skip at once)",
+                         s.time);
+        }
+        return true;
+    }
     if (promptSkip) {
         if (inst != g_ffInst && s.time >= g_curSkipFrom && !WalkHold()) {
             if (!g_managerHook) return FastForward(inst, s, "skip prompt");
@@ -1108,27 +1147,17 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
         else if (!g_pending) g_pending = "skip prompt";
         return true;
     }
-    // A key press the game's own prompt check didn't answer: DS2Fix shows the prompt, or takes it as the confirm.
+    // A key press the game's own check didn't show the prompt for: DS2Fix shows it (the game draws it from its next
+    // update and hides it after 5 s). It never confirms it: that takes a later Enter (above).
     PromptState after;
-    if (press && running && inst != g_ffInst && ReadPrompt(prompt, after)) {
-        auto act = cutscenelogic::OnPromptPress(before.shown, after.shown, s.time, before.delay);
-        if (act == cutscenelogic::PromptPress::Confirm) {
-            logger::Info("CutsceneSkip: skip prompt confirmed at {:.1f} s (a second key press; the game's own check "
-                         "didn't take it)",
-                         s.time);
-            if (WalkHold()) {
-                if (!g_pending) g_pending = "skip prompt";
-            } else if (Skip(inst, s, "skip prompt")) {
-                return false;
-            }
-        } else if (act == cutscenelogic::PromptPress::Show) {
-            bool ok = ShowPrompt(prompt, s.time);
-            if (!g_promptShownLogged) {
-                g_promptShownLogged = true;
-                logger::Info("CutsceneSkip: skip prompt shown by DS2Fix at {:.1f} s (a key press the game's own check "
-                             "didn't take){}",
-                             s.time, ok ? "" : ": write FAILED");
-            }
+    if (press && running && inst != g_ffInst && !before.shown && ReadPrompt(prompt, after) &&
+        cutscenelogic::PromptShows(after.shown, s.time, before.delay)) {
+        bool ok = ShowPrompt(prompt, s.time);
+        if (!g_promptShownLogged) {
+            g_promptShownLogged = true;
+            logger::Info("CutsceneSkip: skip prompt shown by DS2Fix at {:.1f} s (a key press the game's own check "
+                         "didn't take){}",
+                         s.time, ok ? "" : ": write FAILED");
         }
     }
     return running;
@@ -1152,7 +1181,10 @@ void OnKey(RAWKEYBOARD& k) {
     if (!up && g_enabled && !input::Blocked()) {
         int64_t now = static_cast<int64_t>(timing::Ms());
         bool scene = now < g_sceneUntilMs.load();
-        if (scene && fresh && !(vk == VK_ESCAPE && !g_escToGame.load()) && vk != g_key.load()) g_promptPress = true;
+        if (scene && fresh && !(vk == VK_ESCAPE && !g_escToGame.load()) && vk != g_key.load()) {
+            g_promptPress = true;
+            if (cutscenelogic::IsPromptKey(vk, g_escToGame.load())) g_promptKeyPress = true;
+        }
         if (scene && ((vk == VK_ESCAPE && !g_escToGame.load()) || vk == g_key.load())) {
             g_swallowUp[vk] = true;
             k.VKey = 0xFF;

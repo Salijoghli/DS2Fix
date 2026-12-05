@@ -57,16 +57,24 @@ inline float HoldUntil(bool delaysRunOn, float tableSkipFrom) { return delaysRun
 inline bool PromptNow(bool noSkip, float time, float skipFrom) { return !noSkip && time >= skipFrom; }
 
 // The game's skip prompt keeps its state in the playing DSCinematic (+0x30: shown, confirmed; prompt delay 2 s, shown
-// at, shown for 5 s). Its own key check (0x14030AF0C) can miss a keyboard press (it asks the active input device; seen
-// in a test session: Enter at 2.4 s and 3.0 s showed nothing), so DS2Fix answers each fresh key press too, after the
-// game's update had its go: shown before the press = the second press (the game's confirm didn't come) -> skip;
-// not shown and the game didn't show it now -> show it (from the prompt delay on, as the game does).
-enum class PromptPress { None, Show, Confirm };
-inline PromptPress OnPromptPress(bool shownBefore, bool shownAfter, float time, float delay) {
-    if (shownBefore) return PromptPress::Confirm;
-    if (shownAfter) return PromptPress::None;
-    return std::isfinite(time) && std::isfinite(delay) && time > delay ? PromptPress::Show : PromptPress::None;
+// at, shown for 5 s). Its own key check (0x14030AF0C) missed keyboard presses for the show in a test session (Enter at
+// 2.4 s showed nothing), while its confirm takes any key or button still held, so once DS2Fix showed the prompt the
+// same 0.1 s press confirmed it a frame later. DS2Fix therefore decides both for the keyboard:
+//   - show: any fresh key press (not its auto-repeat, not a key held from before the scene) once the prompt delay has
+//     passed and the prompt isn't up;
+//   - confirm: a fresh press of the prompt key (Enter; Esc too when the probe hands Esc to the game) with the prompt up
+//     for kPromptMinShown already, so the press that showed it never confirms it and movement keys never skip;
+//   - the game's own confirm counts only when a controller was used last (its pad flow is the game's own); from the
+//     keyboard or mouse it is undone. Space, Esc and a left click skip at once anyway.
+constexpr double kPromptMinShown = 0.3;
+inline bool IsPromptKey(int vk, bool escToGame) { return vk == 0x0D || (escToGame && vk == 0x1B); }
+inline bool PromptShows(bool shown, float time, float delay) {
+    return !shown && std::isfinite(time) && std::isfinite(delay) && time > delay;
 }
+inline bool PromptConfirms(bool shown, double shownFor, bool promptKey) {
+    return shown && promptKey && std::isfinite(shownFor) && shownFor >= kPromptMinShown;
+}
+inline bool GameConfirmCounts(bool padUsedLast) { return padUsedLast; }
 
 // A DelayModule's running timer (the world's script timer list): it fires once its elapsed time passes its duration
 // (the game's own test: elapsed > duration); the module then fires its output, and a looping one starts again.

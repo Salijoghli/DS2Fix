@@ -369,11 +369,17 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    press confirms), and adds the skip key. The prompt's state lives in the DSCinematic (+0x30: shown, confirmed, delay
    2 s, shown at, shown for 5 s; set up only by its constructor 0x14030B418 and never cleared by the game), so it is
    cleared when the scene starts again (logged `skip prompt state left from an earlier play ... cleared`). The game's
-   key check asks the active input device and missed keyboard presses in a test session (Enter at 2.4 / 3.0 s in
-   `Intro_Cine` showed nothing), so DS2Fix answers every fresh key press too (raw keyboard filter; not Space / Esc,
-   which skip at once), after the game's update: not shown and the game didn't show it -> DS2Fix sets shown and the
-   time (the game draws it and hides it after 5 s); already shown and the game didn't confirm -> skip
-   (`cutscenelogic::OnPromptPress`; logged `skip prompt shown by DS2Fix` / `skip prompt confirmed`).
+   show check asks the active input device and missed keyboard presses in a test session (Enter at 2.4 / 3.0 s in
+   `Intro_Cine` showed nothing), while its confirm takes any key or button still held (once DS2Fix showed the prompt,
+   the same 0.1 s Enter confirmed it a frame later). So for the keyboard DS2Fix decides both (raw keyboard filter,
+   `cutscenelogic::PromptShows` / `PromptConfirms` / `GameConfirmCounts`): any fresh key press (not auto-repeat, not a
+   key held from before the scene) after the 2 s delay shows the prompt when it isn't up (DS2Fix sets shown and the
+   time after the game's update; the game draws it and hides it after 5 s; logged `skip prompt shown by DS2Fix`);
+   only a fresh Enter with the prompt up for 0.3 s confirms it (logged `skip prompt confirmed with Enter`), so the
+   press that showed it never skips and movement keys never do. The game's own confirm counts only when a controller
+   was used last (`input::PadUsedLast`, the game's pad flow); from the keyboard or mouse it is undone (skipped flag
+   and the prompt's confirmed byte cleared; logged once `the game's skip prompt confirm from a key or mouse button
+   undone`). Space, Esc and a left click skip at once as before.
 2. A skip fast-forwards the scene to its end within the frame: the sequence's own update runs in ~100 time steps
    until the director says it is over, so every track ends in its final state and every timed event fires in order.
    Sound, VO, rumble and camera shake triggers are muted on the way.

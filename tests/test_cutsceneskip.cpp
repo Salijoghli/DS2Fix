@@ -118,15 +118,28 @@ TEST_CASE("CutsceneSkip: the skip prompt shows only when a skip would run") {
     CHECK(PromptNow(false, 7.8f, 7.8f));
 }
 
-TEST_CASE("CutsceneSkip: a key press the game's prompt missed shows it, a second one skips") {
-    using P = PromptPress;
-    CHECK(OnPromptPress(false, false, 2.4f, 2.0f) == P::Show);     // the game's check missed it: DS2Fix shows it
-    CHECK(OnPromptPress(false, true, 2.4f, 2.0f) == P::None);      // the game showed it itself
-    CHECK(OnPromptPress(true, true, 3.0f, 2.0f) == P::Confirm);    // second press, the game's confirm didn't come
-    CHECK(OnPromptPress(true, false, 3.0f, 2.0f) == P::Confirm);
-    CHECK(OnPromptPress(false, false, 1.5f, 2.0f) == P::None);     // before the prompt delay, as in the game
-    CHECK(OnPromptPress(false, false, 2.0f, 2.0f) == P::None);     // the game's test is strict too
-    CHECK(OnPromptPress(false, false, std::nanf(""), 2.0f) == P::None);
+TEST_CASE("CutsceneSkip: the skip prompt from the keyboard: any key shows it, only a later Enter skips") {
+    // Show: any fresh key after the prompt delay (2 s), not while it is up.
+    CHECK(PromptShows(false, 2.4f, 2.0f));
+    CHECK_FALSE(PromptShows(true, 2.4f, 2.0f));
+    CHECK_FALSE(PromptShows(false, 1.5f, 2.0f));
+    CHECK_FALSE(PromptShows(false, 2.0f, 2.0f));  // the game's test is strict
+    CHECK_FALSE(PromptShows(false, std::nanf(""), 2.0f));
+    // Confirm: the prompt key only, with the prompt up for a moment already (the press that showed it, still held or
+    // not, never confirms it).
+    CHECK(IsPromptKey(0x0D, false));           // Enter
+    CHECK_FALSE(IsPromptKey('W', false));      // movement keys never confirm
+    CHECK_FALSE(IsPromptKey('A', false));
+    CHECK_FALSE(IsPromptKey(0x1B, false));     // Esc skips at once instead
+    CHECK(IsPromptKey(0x1B, true));            // probe: Esc handed to the game confirms the prompt
+    CHECK_FALSE(PromptConfirms(false, 0.0, true));           // not up: this press shows it
+    CHECK_FALSE(PromptConfirms(true, 0.016, true));          // up since the last frame (the showing press)
+    CHECK(PromptConfirms(true, kPromptMinShown, true));
+    CHECK(PromptConfirms(true, 0.6, true));                  // probe: second Enter 0.6 s later
+    CHECK_FALSE(PromptConfirms(true, 0.6, false));           // W while the prompt is up
+    // The game's own confirm (any key, even still held) counts only from a controller.
+    CHECK(GameConfirmCounts(true));
+    CHECK_FALSE(GameConfirmCounts(false));
 }
 
 TEST_CASE("CutsceneSkip: delays due in a step fire earliest first") {
