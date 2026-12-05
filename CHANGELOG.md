@@ -23,6 +23,8 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   one it shows for possessed weapons): the item is destroyed, and what happens to its special ability (10% chance to
   carry over, or why it can't).
 ### Fixes
+- **Alt-Tab during launch**: switching to another window in the first seconds after starting the game no longer
+  holds it before the logo videos until you come back; it goes on to the title screen in the background.
 - **Pickup gun on a Soul Splitter body**: a gun taken while split now has its fire, secondary fire and aim on the
   usual keys; the game kept the on-foot keys for the split body, so only one of the gun's attacks worked. F2 Dev >
   Testing "Gun on a split body: gun keys" (on) until confirmed.

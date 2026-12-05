@@ -893,6 +893,18 @@ line per other thread (start address, CPU time, where it is, stack), and writes 
 run (the problem report packs the newest ones). Each thread is suspended only while its registers and stack are
 copied into a static buffer, one at a time. `Hang over` follows when the beat moves again.
 
+A start held while frames keep coming is not a hang: `diaglogic::StepSlowStart` logs one `Diagnostics: the start is
+held` warning when there is still no title screen (`title::GetTimeline`) 30 s after launch, frames are running and the
+game window is not active, with the game's own focus-loss pause flag and the frame limiter's state.
+
+The game's focus-loss suspend (`fixes/background.cpp`) is the first hook InitHooks writes, before the game window
+exists (~0.4 s after launch). A focus loss before it still reached the game's suspend in a test (window pushed back
+0.8 s after launch, the hook in at 1.8 s): the game sat paused, logos and title held while it drew at 60 fps, for
+3 min 11 s until the window was active again. So the background tick checks the inactive flag (platform object +0x40,
+found through the suspend's getter call) every frame and, while it is set, calls the game's resume (`kFocusResume`)
+on the game thread, as the window procedure does on activation (`Background: the game had paused itself ...`, once).
+fixes::audio takes the suspend's address from fixes::background (the hooked entry no longer matches the pattern).
+
 ## How the Where lines work
 
 Once a second during the HUD update (`devtools.cpp` OnWhere, installed even when the rest of the dev toolkit is not)

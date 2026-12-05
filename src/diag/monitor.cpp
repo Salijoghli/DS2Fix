@@ -20,10 +20,12 @@
 #include "diag/diag.h"
 #include "diag/internal.h"
 #include "diag/perf.h"
+#include "fixes/background.h"
 #include "fixes/borderless.h"
 #include "fixes/devtools.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
+#include "fixes/title.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -498,6 +500,12 @@ void LogModules(bool first) {
     if (!line.empty()) logger::Plain("  {}", line);
 }
 
+// The title screen (or anything after it) was drawn: the start is over.
+bool TitleShown() {
+    auto t = fixes::title::GetTimeline();
+    return t.pressAnyKey >= 0 || t.saveList >= 0 || t.mainMenu >= 0 || t.gameplay >= 0;
+}
+
 // The main thread's progress: frames (the frame limiter's count, and this module's tick) and file reads / opens on it.
 uint64_t Beat() { return fixes::framelimiter::Frame() + g_beats.load(std::memory_order_relaxed); }
 
@@ -507,7 +515,9 @@ DWORD WINAPI Watchdog(LPVOID) {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);  // must run while the game spins
     diaglogic::HangWatch hw;
     hw.beat = Beat();
-    double last = NowSec(), nextHealth = last + kHealthSeconds, modulesAt = 0, beatAt = last;
+    double last = NowSec(), nextHealth = last + kHealthSeconds, modulesAt = 0, beatAt = last, launchAt = last;
+    diaglogic::SlowStart slow;
+    uint64_t slowFrame = 0;  // the frame count at the slow-start line's check, for its frame rate
     double cpuAtBeat = ThreadCpu(g_mainThread.load());
     uint64_t lastFrame = fixes::framelimiter::Frame();
     bool modulesListed = false;
@@ -544,6 +554,20 @@ DWORD WINAPI Watchdog(LPVOID) {
             beatAt = now;
             cpuAtBeat = ThreadCpu(g_mainThread.load());
         }
+        // A start held in the background (frames, no title, window inactive): once.
+        bool title = slow.logged || TitleShown();
+        if (diaglogic::StepSlowStart(slow, now - launchAt, title, frame > 0 && !hw.inHang && frame != slowFrame,
+                                     GameWindowActive())) {
+            int pause = fixes::background::GameFocusPause();
+            logger::Warn("Diagnostics: the start is held: {:.0f} s since launch, frames running, no title screen yet, "
+                         "{}; the game's own focus-loss pause is {} (DS2Fix lifted {} such pause(s)); "
+                         "frame limiter {}",
+                         now - launchAt, WindowState(), pause == 1 ? "ON" : pause == 0 ? "off" : "not known",
+                         fixes::background::PausesLifted(),
+                         fixes::framelimiter::Paused() ? "paused" : fixes::framelimiter::Loading() ? "loading" : "running");
+            logger::Commit();
+        }
+        slowFrame = frame;
         if (!modulesListed && modulesAt > 0 && now >= modulesAt) {
             LogModules(true);
             modulesListed = true;

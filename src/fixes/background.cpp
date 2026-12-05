@@ -23,6 +23,11 @@
 // kept hiding the cursor in gameplay while another window was active, so it vanished over the game's window.
 // fixes/cursor.cpp keeps it visible then (and logs the cursor state on focus changes).
 // Input stays blocked by input.cpp (no raw input sink, keys / mouse / pad blanked while another window is active).
+// Startup: the hook goes in first thing on the hook thread, but the window exists ~0.4 s after launch, so a focus loss
+// right then can still reach the game's own suspend. The game then sat paused (logos and title held, frames still
+// drawn) until its window was active again (test 2026-12-05: 3 min 11 s). So every tick checks the inactive flag and,
+// while it is set, calls the game's own resume (kFocusResume) on the game thread, as the window procedure would on
+// activation; logged once.
 // A pause the player opens (pause menu, inventory) is a pause count of its own and is not affected. The D3D9 device is
 // windowed (borderless), so focus changes never lose or reset it.
 
@@ -44,6 +49,18 @@ namespace {
 SafetyHookInline g_hook;
 std::atomic<uint32_t> g_skipped{0};
 std::atomic<bool> g_letPause{false};
+uintptr_t g_suspendAt = 0;
+void (*g_resume)() = nullptr;                    // the game's resume (kFocusResume)
+std::atomic<uint8_t* const*> g_platform{nullptr};  // the platform object's global (its +0x40: inactive flag)
+std::atomic<uint32_t> g_lifted{0};
+
+// 1 / 0: the game's inactive flag; -1: not known (not found, or the object not made yet).
+int FlagState() {
+    uint8_t* const* global = g_platform.load(std::memory_order_relaxed);
+    if (!global) return -1;
+    const uint8_t* obj = *global;
+    return obj ? (obj[patches::kPlatformInactiveFlag] != 0 ? 1 : 0) : -1;
+}
 
 void __fastcall SuspendDetour() {
     if (g_letPause) {
@@ -56,9 +73,17 @@ void __fastcall SuspendDetour() {
     g_skipped.fetch_add(1, std::memory_order_relaxed);
 }
 
-// Game thread, every frame: one log line per focus change.
+// Game thread, every frame: lifts a focus-loss pause the game took before the hook was in; one log line per focus
+// change.
 int g_lastActive = -1;
 void OnTick() {
+    if (g_resume && !g_letPause && FlagState() == 1) {
+        g_resume();
+        if (g_lifted.fetch_add(1) == 0)
+            logger::Info("Background: the game had paused itself for a focus loss before DS2Fix's hook was in "
+                         "(frame {}); resumed it, so the start goes on with the window in the background",
+                         framelimiter::Frame());
+    }
     int active = input::IsGameActive() ? 1 : 0;
     if (active == g_lastActive) return;
     if (g_lastActive >= 0)
@@ -69,10 +94,14 @@ void OnTick() {
 }  // namespace
 
 uint32_t SuspendsSkipped() { return g_skipped.load(std::memory_order_relaxed); }
+uintptr_t SuspendAddress() { return g_suspendAt; }
+int GameFocusPause() { return FlagState(); }
+uint32_t PausesLifted() { return g_lifted.load(std::memory_order_relaxed); }
 void SetTestLetGamePause(bool on) { g_letPause = on; }
 
 void Install() {
     uintptr_t addr = memory::Resolve(patches::kFocusSuspend);
+    g_suspendAt = addr;
     if (!addr) {
         logger::Write("Background: NOT applied (the game still pauses when its window loses focus)");
         return;
@@ -82,7 +111,20 @@ void Install() {
         logger::Info("Background: failed to hook {:#x}", addr);
         return;
     }
+    // The pause the game may have taken already: its resume, and the flag through the platform object's getter.
+    uintptr_t call = addr + patches::kFocusPlatformCall;
+    if (*reinterpret_cast<const uint8_t*>(call) == 0xE8) {
+        uintptr_t getter = memory::RelTarget(call, 1, 5) + patches::kPlatformGetterLoad;
+        auto* b = reinterpret_cast<const uint8_t*>(getter);
+        if (b[0] == 0x48 && b[1] == 0x8B && b[2] == 0x05)  // mov rax, [rip+X]
+            g_platform = reinterpret_cast<uint8_t* const*>(memory::RelTarget(getter, 3, 7));
+    }
+    if (g_platform.load()) g_resume = reinterpret_cast<void (*)()>(memory::Resolve(patches::kFocusResume));
     framelimiter::AddTickListener(&OnTick);
-    logger::Info("Background: the game keeps running when its window loses focus (suspend at {:#x} skipped)", addr);
+    int flag = FlagState();
+    logger::Info("Background: the game keeps running when its window loses focus (suspend at {:#x} skipped); a "
+                 "focus-loss pause taken before this is lifted: {}{}",
+                 addr, g_resume ? "on" : "NOT available",
+                 flag == 1 ? " (the game is paused for a focus loss now)" : "");
 }
 }  // namespace fixes::background

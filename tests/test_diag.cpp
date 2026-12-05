@@ -196,3 +196,15 @@ TEST_CASE("diag: CPU verdict of a stalled thread") {
     CHECK(std::string(CpuVerdict(3.0, 8.0)) == "partly running");
     CHECK(std::string(CpuVerdict(1.0, 0.0)) == "unknown");
 }
+
+TEST_CASE("diag: a start held in the background is logged once") {
+    SlowStart s;
+    CHECK_FALSE(StepSlowStart(s, 10, false, true, false));   // too early
+    CHECK_FALSE(StepSlowStart(s, 31, false, true, true));    // window active: the player sees it
+    CHECK_FALSE(StepSlowStart(s, 31, false, false, false));  // no frames: the hang watch's case
+    CHECK(StepSlowStart(s, 31, false, true, false));
+    CHECK_FALSE(StepSlowStart(s, 40, false, true, false));   // once
+    SlowStart t;
+    CHECK_FALSE(StepSlowStart(t, 5, true, true, false));      // the title came: done
+    CHECK_FALSE(StepSlowStart(t, 60, false, true, false));
+}

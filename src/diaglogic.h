@@ -431,6 +431,23 @@ inline HangStep StepHang(HangWatch& w, const HangInput& in) {
     return HangStep::None;
 }
 
+// A start held in the background: frames keep coming (so no hang) but no title screen kSlowStartSeconds after launch
+// while the game window is not active (the game's own focus-loss pause held the logos and the title for minutes in a
+// test, 2026-12-05). True once, when the line is to be logged. 30 s: the logo videos alone (not skipped) take ~15 s.
+constexpr double kSlowStartSeconds = 30.0;
+struct SlowStart {
+    bool logged = false;
+};
+inline bool StepSlowStart(SlowStart& s, double sinceLaunch, bool titleShown, bool framesRunning, bool windowActive) {
+    if (s.logged || titleShown) {
+        if (titleShown) s.logged = true;  // started: nothing to watch any more
+        return false;
+    }
+    if (sinceLaunch < kSlowStartSeconds || !framesRunning || windowActive) return false;
+    s.logged = true;
+    return true;
+}
+
 // CPU time a thread used over a stall, as words for the HANG line: a spinning thread (a busy loop, an exception retried
 // over and over) uses about all of it, a blocked one (a wait, a lock, a suspended thread) about none.
 inline const char* CpuVerdict(double cpuSeconds, double wallSeconds) {
