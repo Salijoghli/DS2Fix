@@ -4,7 +4,7 @@
 namespace fixes::appearance {
 // Armor and weapon appearance override ("transmog"): per slot (shoulders, chest, gloves, boots, primary and secondary
 // weapon), Death shows the look of another armor family / weapon of the same class ([Appearance] in DS2Fix.ini, the
-// Interface tab's Appearance section) while the equipped piece and its stats stay as they are. See appearance.cpp.
+// General tab's Appearance section) while the equipped piece and its stats stay as they are. See appearance.cpp.
 void Install();
 void Reload();  // re-read [Appearance] (menu); the game thread re-applies the looks at its next frame
 

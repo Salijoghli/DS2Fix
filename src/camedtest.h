@@ -6,7 +6,7 @@
 //      as the Mod Settings page / F2 menu do, so the editor has to close the pause menu itself ("frommenu=0": from
 //      gameplay instead); the editor must be open within 20 s, with the HUD hidden and the opened values = the live
 //      ones;
-//   2. per value (FOV, distance, height, side offset, aim camera strength, shake) moves it with the editor's own
+//   2. per value (FOV, distance, height, side offset, shake) moves it with the editor's own
 //      coarse steps to its minimum, then its maximum (ends it is already at are skipped), waits for the camera to get
 //      there and checks what the game uses: FOV = the rendered FOV (World::GetFOV readback against the camera's own
 //      FOV scaled), distance = the on-foot max distance returned and the camera's distance to Death's focus point

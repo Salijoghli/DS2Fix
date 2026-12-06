@@ -1,7 +1,7 @@
 #pragma once
 // Automatic save backups. Before the game overwrites (or deletes) a save slot file (dssave<N>.dsav), the current file
 // is copied to "Documents\My Games\Darksiders2\DS2Fix backups" as "dssave<N> <date> <time> lvl<level>.dsav"; per slot
-// the newest [SaveBackup] Keep are kept. A copy identical to the slot's newest backup is skipped.
+// the newest 20 (savebackuplogic::kKeep) are kept. A copy identical to the slot's newest backup is skipped.
 //
 // How: import hooks on the exe's file functions. The game writes a save with MSVCR120 fopen(path, "wb") (its write
 // stream, 0x1400C4678) and fwrite; the hooks also cover _wfopen / _wfopen_s, CreateFileA/W with write access, the
@@ -15,7 +15,7 @@ namespace fixes::savebackup {
 void Install();
 // Re-read [SaveBackup] (menu).
 void Reload();
-// [SaveBackup] Enabled (the menu greys out Keep while off).
+// [SaveBackup] Enabled.
 bool Enabled();
 
 // Dev mode (devtools.cpp, the F2 Dev tab and DS2Fix_devtest): while on, the game's writes to a save slot file go to

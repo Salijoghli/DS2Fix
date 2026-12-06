@@ -1,5 +1,5 @@
 #pragma once
-// Sound: more memory for the Wwise sound engine (always on), an optional higher voice limit ([Audio] VoiceLimit), and
+// Sound: more memory for the Wwise sound engine and a higher voice limit (both always on), and
 // diagnostics in DS2Fix.log for sounds that don't play (events the engine refused, voices stopped by the voice limit,
 // nearly full sound memory, sound categories paused / resumed).
 #include <cstdint>
@@ -9,7 +9,6 @@ namespace fixes::audio {
 void InstallEarly();
 // With the other hooks, before fixes::background (resolves the sound manager through the window suspend's code).
 void Install();
-void Reload();  // [Audio] VoiceLimit (menu)
 
 // Roll probe (soundtest.cpp). Listener for every sound event the game posts (name, playing ID; 0 = refused), called on
 // the posting thread; nullptr = none.

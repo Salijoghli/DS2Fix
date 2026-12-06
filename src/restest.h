@@ -28,7 +28,7 @@
 // setDisplayResolution (what the options slider calls), then back to the size of run 1: "ResTest: live change to
 // WxH asked for", then "ResTest: live change to WxH: device reset WxH (as asked) ... run N" and run N, or
 // "no device reset after 12 s" and "RESULT FAIL". The probe's sizes are never saved to options.dopt (the options
-// writer keeps the size the file had, unless the user picks one in Options > Video); "live changes done" at the end.
+// writer keeps the size the file had, unless the player picks one in Options > Video); "live changes done" at the end.
 // "vsync=0,1" / "fullscreen=0,1" (after the live sizes): each value is set through the options screen's own path
 // (updateVSync / setDisplayFullscreen, fixes/displaymode.cpp), then back to the value at the start: "ResTest: VSync
 // on asked for", "... applied N s after asking", then checks - VSync: the present interval in effect (ONE / IMMEDIATE)

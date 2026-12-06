@@ -14,14 +14,14 @@
 #include <imgui.h>
 
 #include "config.h"
+#include "diag/diag.h"
 #include "devplaces_list.h"
 #include "fixes/devtools.h"
 #include "fixes/gearscroll.h"
-#include "fixes/enemyinfo.h"
 #include "fixes/hud.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
-#include "menu/photomode.h"
+#include "log.h"
 
 namespace menu::devmenu {
 namespace {
@@ -230,52 +230,29 @@ void Testing() {
     if (ImGui::Checkbox("Gear wheel with one focus target", &focusGear)) fixes::gearscroll::SetFocusWheelGear(focusGear);
     ImGui::SameLine();
     ImGui::TextDisabled("on: in lock-on, a wheel notch that switches no target (only one) switches gear");
-    bool unfaded = menu::photomode::KeepUnfaded();
-    if (ImGui::Checkbox("Photo: keep Death unfaded", &unfaded)) menu::photomode::SetKeepUnfaded(unfaded);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: characters don't fade out near the photo camera; off: the game's near fade");
-    bool nearPlane = menu::photomode::CloseNear();
-    if (ImGui::Checkbox("Photo: close-up near plane", &nearPlane)) menu::photomode::SetCloseNear(nearPlane);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: near plane 3 in photo mode (close-ups don't cut into Death); off: the game's own");
     bool medallion = fixes::hud::KeepMedallion();
     if (ImGui::Checkbox("Right side: medallion unflipped", &medallion)) fixes::hud::SetKeepMedallion(medallion);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the medallion glyph reads as in the game (its frame stays mirrored); off: all mirrored");
-    // [HUD] BossName / BossLevel, switched for this session only (in-memory overrides; DS2Fix.ini is not written).
-    {
-        static const wchar_t* kName[] = {L"Game", L"Top"};
-        static const wchar_t* kLevel[] = {L"Game", L"Looking", L"Never"};
-        auto narrow = [](const wchar_t* w) {  // ASCII choice names
-            std::string n;
-            for (; *w; ++w) n += static_cast<char>(*w);
-            return n;
-        };
-        auto pick = [&narrow](const char* label, const wchar_t* key, const wchar_t* const* values, int count) {
-            std::wstring cur = config::GetString(L"HUD", key);
-            int sel = 0;
-            for (int i = 0; i < count; ++i)
-                if (_wcsicmp(cur.c_str(), values[i]) == 0) sel = i;
-            ImGui::SetNextItemWidth(110);
-            if (ImGui::BeginCombo(label, narrow(values[sel]).c_str())) {
-                for (int i = 0; i < count; ++i)
-                    if (ImGui::Selectable(narrow(values[i]).c_str(), i == sel)) {
-                        config::SetOverride(L"HUD", key, values[i]);
-                        fixes::enemyinfo::Reload();
-                    }
-                ImGui::EndCombo();
-            }
-        };
-        pick("Boss name##devname", L"BossName", kName, 2);
-        ImGui::SameLine();
-        pick("Boss level##devlevel", L"BossLevel", kLevel, 3);
-        ImGui::SameLine();
-        ImGui::TextDisabled("Top: the boss's name at the top while its bar is up; Looking: level when it's near the middle");
-        float deg = fixes::enemyinfo::LookDegrees();
-        ImGui::SetNextItemWidth(220);
-        if (ImGui::SliderFloat("Looking: degrees off centre", &deg, 2.f, 45.f, "%.0f"))
-            fixes::enemyinfo::SetLookDegrees(deg);
+}
+// Developer switches kept in DS2Fix.ini but not on the Mod Settings page or the player tabs ([CrashLog] Enabled,
+// [Debug] VerboseLog; missing keys read as the defaults). Saved to the ini.
+void Diagnostics() {
+    bool crashLog = config::GetBool(L"CrashLog", L"Enabled", true);
+    if (ImGui::Checkbox("Crash log (restart)", &crashLog)) config::SetBool(L"CrashLog", L"Enabled", crashLog);
+    ImGui::SameLine();
+    ImGui::TextDisabled("[CrashLog] Enabled: crash location in DS2Fix.log and a dump; read at startup");
+    bool verbose = config::GetBool(L"Debug", L"VerboseLog", false);
+    if (ImGui::Checkbox("Verbose log", &verbose)) {
+        config::SetBool(L"Debug", L"VerboseLog", verbose);
+        logger::SetVerbose(verbose);
     }
+    ImGui::SameLine();
+    ImGui::TextDisabled("[Debug] VerboseLog: chatty lines (every render target the game creates, ...)");
+    // Also on the Mod Settings page (General > Stability); here for when the page isn't available.
+    if (ImGui::Button("Export problem report")) diag::ExportAction();
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", diag::ExportStatus());
 }
 }  // namespace
 
@@ -299,6 +276,7 @@ void Draw() {
     if (ImGui::CollapsingHeader("Scenes, events, flags, quests")) Scenes();
     if (ImGui::CollapsingHeader("Player")) Player();
     if (ImGui::CollapsingHeader("Testing", ImGuiTreeNodeFlags_DefaultOpen)) Testing();
+    if (ImGui::CollapsingHeader("Diagnostics")) Diagnostics();
     ImGui::SeparatorText("Command");
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.7f);
     bool enter = ImGui::InputTextWithHint("##cmd", "any DS2Fix_devtest line, e.g. goto=Z1_OS_05", g_command,

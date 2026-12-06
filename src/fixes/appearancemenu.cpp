@@ -11,7 +11,7 @@
 // Weapons only offer looks of the class of the weapon equipped in that slot (appearancelist::Fits). Mouse, keyboard
 // and pad all work: it is the game's own popup. (There is no separate preview: equipping an item already shows it.)
 //
-// How (CharacterMenu_Inventory, decompiled in <dev>\re\as2): the Inventory component (SH_CLIK_Library
+// How (CharacterMenu_Inventory, decompiled in <dumps>\as2): the Inventory component (SH_CLIK_Library
 // com.darksiders.components.Inventory) dispatches "showSelectionPopup"; the movie's handler
 // (onShowInventorySelectionPopup) fills a new array of { label, id, color, allow } and stores it in the component
 // (selectionPopupDataProvider -> m_SelectionPopupDataProvider), then calls fixPopupColors, whose first line asks the
@@ -35,7 +35,7 @@
 //   "Show my items"  last: back to the inventory's own items.
 // Accept (pad A, Enter, Space) or a double click on a tile applies it at once, saved like the popup rows; there is no
 // popup and no preview step. The catalog ends when the inventory closes (or with "Show my items").
-// Ways in: the popup row "All looks"; the "Appearance..." button (Mod Settings / F2 menu, Interface tab, Appearance
+// Ways in: the popup row "All looks"; the "Appearance..." button (Mod Settings, General tab, Appearance
 // section, OpenCatalog): it closes the menus (Esc presses held 0.1 s while the game is paused, each once the menu before
 // reacted, esctap.h, as the camera editor does; a request while one is under way is ignored), opens the
 // game's tabbed menu (map / inventory / skills / ...) with its key and switches it to the Inventory page, where the
@@ -43,7 +43,7 @@
 // default): that one opens the tabbed menu, on the page it was last on. The Character Menu command
 // (GAMEPLAY_CHARACTERMENU, I) opens the pause menu in this version (first in-game test: I brought up '$UI.Paused').
 // The page switch is the tab row's own click path: the tab row is the movie SH_CategoryHeader (decompiled in
-// <dev>\re\as2), a separate movie in each tabbed window; a click on a tab dispatches "categoryChange" to the movie's
+// <dumps>\as2), a separate movie in each tabbed window; a click on a tab dispatches "categoryChange" to the movie's
 // OnCategoryClick(target), which calls ExternalInterface "parent.selectCategory(target.item.category or .item)", and
 // the game's menu script swaps the window (CharacterMenu.SelectCategory("inventory") -> swapWindow). DS2Fix finds that
 // movie while it draws (_root.m_CategoryHeader), and on the next tick (same window, see itemhelp::WindowSerial) calls

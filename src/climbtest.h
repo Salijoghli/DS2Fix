@@ -1,6 +1,6 @@
 #pragma once
 // Climbing at different frame rates (web sweep: vine walls lock movement, climbing fails above ~140 FPS; see
-// docs/known-bugs.md #32-#33 and src/fixes/climb.cpp, which scales the climb state's per-frame stuck check with dt).
+// docs/development.md, known bug #32-#33 and src/fixes/climb.cpp, which scales the climb state's per-frame stuck check with dt).
 // Checks the fix in one run: inactive unless the flag file DS2Fix_climbtest is in the game folder at launch (it listens
 // to the climb update through the fix's hook; nothing extra is hooked): it deletes the flag file and logs "ClimbTest:"
 // lines:

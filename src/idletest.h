@@ -1,5 +1,5 @@
 #pragma once
-// Probe for footstep sounds while Death stands still (user report: a steady walking sound while idle, keyboard and
+// Probe for footstep sounds while Death stands still (reported in play: a steady walking sound while idle, keyboard and
 // mouse). Inactive unless the flag file DS2Fix_idletest is in the game folder at launch: then it deletes the flag file
 // and, once Death has been in gameplay for 2 s, runs phases of `secs` seconds each, alternating smooth keyboard
 // movement on / off (fixes::keymove::SetSmoothForTest; the ini is not written), starting with on. It sends no input:
