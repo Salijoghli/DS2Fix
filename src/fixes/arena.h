@@ -17,7 +17,10 @@ void SetSpawnStepListener(void (*fn)(void* module, bool before));
 // False if obj isn't a Monster or the call failed. Also used by the cutscene skip (a walk completed at once).
 bool WarpMonster(void* obj, const arenalogic::Vec3& pos);
 
+
 // For the test probe (src/arenatest.cpp), game thread only.
+// The fight `monster` is on: the game's live spawn point count and the count DS2Fix keeps. False if on no fight.
+bool TestSpawnPoints(void* monster, int* live, int* seen);
 // An enemy a fight is waiting for, in a fight whose area Death is in (the one closest to Death). False if none.
 bool TestPick(void** monster, arenalogic::Arena* area);
 bool TestPosition(void* monster, arenalogic::Vec3* out);
