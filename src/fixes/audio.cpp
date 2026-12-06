@@ -83,6 +83,7 @@ std::atomic<uint64_t> g_posted{0}, g_refused{0}, g_culled{0};
 std::atomic<void (*)(const char*, uint32_t)> g_postListener{nullptr};
 std::atomic<void (*)(const char*, uint32_t)> g_postWatcher{nullptr};  // SetPostWatcher (gear wheel in focus)
 std::atomic<void (*)(const char*, uint32_t, uint64_t)> g_captionWatcher{nullptr};  // SetCaptionWatcher
+std::atomic<void (*)(const char*, uint32_t)> g_voiceWatcher{nullptr};  // SetVoiceWatcher (subtitle speaker names)
 std::atomic<void (*)(int, int, uintptr_t)> g_playIdListener{nullptr};
 
 // Refused event names, logged the first time each (any thread).
@@ -127,6 +128,8 @@ void OnPostDone(safetyhook::Context& ctx) {
     auto watcher = g_postWatcher.load(std::memory_order_acquire);
     auto captions = g_captionWatcher.load(std::memory_order_acquire);
     if (id && !listener && !watcher && !captions) return;
+    auto voice = g_voiceWatcher.load(std::memory_order_acquire);
+    if (id && !listener && !watcher && !voice) return;
     const char* name = EventName(reinterpret_cast<const void*>(ctx.r14));
     if (!id) {
         g_refused.fetch_add(1, std::memory_order_relaxed);
@@ -135,6 +138,7 @@ void OnPostDone(safetyhook::Context& ctx) {
     if (listener) listener(name ? name : "?", id);
     if (watcher) watcher(name ? name : "?", id);
     if (captions && id && name) captions(name, id, static_cast<uint64_t>(ctx.r15));
+    if (voice && id) voice(name ? name : "?", id);
 }
 
 void OnCull(safetyhook::Context&) { g_culled.fetch_add(1, std::memory_order_relaxed); }
@@ -605,6 +609,7 @@ void SetCaptionWatcher(void (*fn)(const char*, uint32_t, uint64_t)) {
 
 void SetPostListener(void (*fn)(const char*, uint32_t)) { g_postListener.store(fn, std::memory_order_release); }
 void SetPostWatcher(void (*fn)(const char*, uint32_t)) { g_postWatcher.store(fn, std::memory_order_release); }
+void SetVoiceWatcher(void (*fn)(const char*, uint32_t)) { g_voiceWatcher.store(fn, std::memory_order_release); }
 bool PostHooked() { return static_cast<bool>(g_postHook); }
 
 void* TriggerComponent() { return t_triggerComp; }

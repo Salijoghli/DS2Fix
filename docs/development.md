@@ -138,7 +138,7 @@ Options choice and takes the screen over as it opens: it copies the Game pane on
 copies of the pane's checkbox / slider rows and of its heading (one row per setting, a heading per section), points
 the tab icons at the copies and lets the movie's own code wire up focus, tabs and listeners. Changes reaching the game
 as `setOption` for DS2Fix's rows are kept from the game and written through the settings registry
-(`settings::Write`). The page is a grid: up to three columns that fit the visible part of the screen, every row of a column with its body (the dark backing) at the same left and right edge (checkbox rows at the game's size, slider rows narrowed to that width and flattened to a slot with `_xscale` / `_yscale`, their pointed ends reaching past the column; a checkbox row can't be narrowed, CLIK's scaled Constraints would shrink its label field), every row and heading one slot (43.75 px) on the same lines in every column, every column's first slot a title slot (a heading, or empty where the column goes on with a section, so every column's rows start on the same line), no lone row of a section in a column, sections whole where they fit (the tab strip without its upper box and raised 36 px, so the list has 9 slots); a tooltip (a `createTextField` with its own TextFormat in `$MenuFontLarge`, as a new field's default font draws boxes) shows a setting's short help (`settings::Tip`) right on its row (its top on the row's top, 12 px in) while the mouse rests on it, and a tab's name above its icon; long tabs scroll with the mouse wheel (the page reads it itself; `fixes/menuscroll` sends no arrow presses then), by dragging the scroll indicator, and with the focus. Tabs past the game's four get one of the character menu's category icons (`CategoryIconMC` from `SH_CLIK_Library`, attached on `m_PageMC`) over an invisible copy of a game icon that does the click. The layout maths (grid, headings, scrolling, tooltip placement, and the on-screen / grid / overlap check the in-game probe also uses) is in `src/modpagelogic.h`, unit tested for every tab at 16:9, 16:10, 21:9 and 4:3; the movie's positions are the SWF's constants, never read back from the copies while they are built. Details in `src/menu/modpage.cpp` and [The game's menus behind the Mod Settings page](#the-games-menus-behind-the-mod-settings-page).
+(`settings::Write`). The page is a grid: up to three columns that fit the visible part of the screen, every row of a column with its body (the dark backing) at the same left and right edge (checkbox rows at the game's size, slider rows narrowed to that width and flattened to a slot with `_xscale` / `_yscale`, their pointed ends reaching past the column; a checkbox row can't be narrowed, CLIK's scaled Constraints would shrink its label field), every row and heading one slot (43.75 px) on the same lines in every column, every column's first slot a title slot (a heading, or empty where the column goes on with a section, so every column's rows start on the same line), no lone row of a section in a column, sections whole where they fit (the tab strip without its upper box and raised 36 px, so the list has 9 slots); a tooltip (a `createTextField` with its own TextFormat in `$MenuFontLarge`, as a new field's default font draws boxes) shows a setting's short help (`settings::Tip`) right on its row (its top on the row's top, 12 px in) while the mouse rests on it, and a tab's name above its icon; long tabs scroll with the mouse wheel (the page reads it itself; `fixes/menuscroll` sends no arrow presses then), by dragging the scroll indicator, and with the focus. Tabs past the game's four get one of the character menu's category icons (`CategoryIconMC` from `SH_CLIK_Library`, attached on `m_PageMC`; Accessibility `character`, Cheats `stats`) over an invisible copy of a game icon that does the click; the strip's box (x 19..531) holds six icons 55 px apart (the last ends at x 500; a seventh would need a smaller step, unit tested). The layout maths (grid, headings, scrolling, tooltip placement, and the on-screen / grid / overlap check the in-game probe also uses) is in `src/modpagelogic.h`, unit tested for every tab at 16:9, 16:10, 21:9 and 4:3; the movie's positions are the SWF's constants, never read back from the copies while they are built. Details in `src/menu/modpage.cpp` and [The game's menus behind the Mod Settings page](#the-games-menus-behind-the-mod-settings-page).
 
 ## How the camera editor works
 
@@ -1572,6 +1572,41 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   conservative; about 6 measured) and requires at most 6 lines (5 for the ability alone).
   Demonfire was shortened to fit. Beyond that the field still never cuts: it shrinks to 75 % and the panel's backing
   extends below it; with 5+ rows it spans both columns; More Info scrolls.
+
+## How the subtitle options work
+
+`src/fixes/subtitles.cpp`, layout maths and speaker table in `src/subtitlelogic.h` (unit tested). Tags as above.
+
+- **Movie** `ui_Subtitles` (dump `<dumps>\swf2\subtitles.swf`, AS in `<dumps>\as2\subtitles`): stage 1280 x 150 **[C]**.
+  `_root.subtitleText` (sprite 8, at (144.95, 33.8), scale 1.0 x 0.9577) > `allTxt` (alpha fade on the labels
+  `turnon` / `turnoff`) > `mainTxt` > `txtFld`: multi-line, word wrap, centred, `$MenuFontMedium` 22 px, #CCCCCC, drop
+  shadow; its box in subtitleText units x 0..1000, y 8.7..112.45 **[C]**. The AS also writes `txt1..txt16` (outline
+  copies) and has `bg.turnon` for `showBG`, but this SWF has no `txt<n>` clips and sprite 3 (`bg`) has no shapes, so the
+  game's subtitle background draws nothing **[C]**.
+- **Calls:** `_root.displayText(txt, showBG)`: from C++ (0x140142E56, 0x1401FF750: `MovieRoot::Invoke`, one argument)
+  and from the Subtitles script classes (`ui_core/subtitles`, `videosubtitles` for the Bink cutscenes, `cutscenesubtitle`,
+  `questsubtitles`, ...; scripts.obsp) **[C]**. The text reaches the field at once (`cycleSubtitles` -> `setText`) or,
+  while a line fades out, from sprite 8's frame 14 (`_root.cycleSubtitles()`) **[C]**. So DS2Fix works at the movie's
+  draws (`hud::AddDrawListener`): a line is new when `txtFld.text` differs from what DS2Fix left there.
+- **Size:** `subtitleText` scaled by k and centred; `txtFld._width` = min(1000, visible width / k) so a larger line wraps
+  instead of running off screen; `txtFld._height` = the text's height (no line cut); the first line stays where the game
+  puts it while the block fits `Stage.visibleRect`, else it moves up; if it still doesn't fit, k is lowered for that
+  line (never below the game's) **[C]** maths, **[U]** whether the subtitle viewport shows anything outside the
+  1280 x 150 stage (logged: `Subtitles: layout ...` with the visible area).
+- **Background:** an empty clip `allTxt.ds2fixBg` at depth -16384 (under `mainTxt`; if refused, made on top and
+  swapped under it), a black rectangle around the text block (`textWidth` x `textHeight` + 8 units), alpha = the
+  opacity. Inside `allTxt`, so it fades with the text **[L]**.
+- **Speaker names:** the voice of a dialogue line is a Wwise event named after the line (`DialogVO.LocalizationKey`,
+  e.g. `vo_z1_mq1_dlg04_line02_maker_eld`; scripts.obsp has 4686 `vo_` names; `DialogVO.Speaker` is filled in only 41
+  of them, with `MC` / `Death`, so it is no source) **[C]**; posted through the sound manager's PostEvent wrapper, which
+  `fixes/audio` hooks (`audio::SetVoiceWatcher`, events that started). The speaker is the name's last part before an
+  optional take number and variant letter (`subtitlelogic::SpeakerOf`; only speakers listed in `kSpeakers`). A new line
+  takes the newest voice event posted within 4 s before it (or 0.8 s after it), each event once; the next part of the
+  same line (the text changes without going empty for more than 0.6 s) keeps the speaker **[U]**: the order and timing
+  of voice event and text, and whether the event names carry a prefix, are logged (`Subtitles: voice event ...`,
+  `Subtitles: line ... speaker ...`). The Bink cutscenes' voices are in the video files: no event, no name **[C]**.
+  The name goes in front of the first word inside the line's opening tags (`subtitlelogic::WithSpeaker`), in the gold
+  of legendary item names.
 
 ## The game's menus behind the Mod Settings page
 
