@@ -102,6 +102,7 @@ bool g_fsReverting = false;
 
 // VSync (game thread)
 double g_vsAt = -1;  // last updateVSync call
+std::atomic<bool> g_vsToggled{false};  // VSync toggled in the options after the first frame (never at startup)
 bool g_vsSent = false;
 double g_vsSentAt = 0;
 int g_vsSentResets = 0;
@@ -202,7 +203,7 @@ int ReadOption(int offset) {  // the options object's toggle (+0x48 Fullscreen, 
 }
 
 // The probe's values are not saved: the file keeps the value the options object had before the probe's first change.
-// The user's own toggle in Options > Video drops that (saved as usual from then on).
+// The player's own toggle in Options > Video drops that (saved as usual from then on).
 void NoteToggle(std::atomic<int>& keep, int before, bool on, const char* what) {
     if (g_probeCall) {
         if (keep.load() < 0 && before >= 0) keep = before;
@@ -225,6 +226,7 @@ void __fastcall UpdateVSyncDetour(void* self, bool on) {
     g_vsHook.call<void>(self, on);
     NoteToggle(g_keepVs, before, on, "VSync");
     g_vsAt = timing::Seconds();
+    if (g_startLogged) g_vsToggled = true;
 }
 
 HWND RendererWindow(const uint8_t* r) {  // +0x1A8, the game window
@@ -362,6 +364,10 @@ void VSyncTick(double now, void* app, uint8_t* r, const RendererState& rs, const
         g_vsOffLogged = true;
         return;
     }
+    // Only a toggle in the options is applied live. At startup the renderer's VSync can differ from the interval the
+    // device was made with (VSync off in the options file, renderer still at its default "on"); a Reset then, while
+    // the title loads, fails (D3DERR_INVALIDCALL) and the game crashes on the lost device.
+    if (!g_vsToggled.load()) return;
     if (g_vsAt >= 0 && now - g_vsAt < kSettle) return;  // just toggled: let it rest
     if (rs.resetPending || AppDirty(app)) return;        // the game resets its device anyway (with the new interval)
     if (!RequestReset(r)) {
@@ -439,7 +445,7 @@ void OnTick() {
     g_fsNow = rs.fullscreen ? 1 : 0;
     g_vsNow = VSyncOf(ps.interval);
     g_vsWanted = rs.vsMode == 1 ? 1 : rs.vsMode == 2 ? 0 : -1;
-    g_busy = g_fsWant >= 0 || g_fsSent >= 0 || g_vsSent || (g_vsLive.load() && ps.interval != IntervalFor(rs.vsMode));
+    g_busy = g_fsWant >= 0 || g_fsSent >= 0 || g_vsSent || (g_vsLive.load() && g_vsToggled.load() && ps.interval != IntervalFor(rs.vsMode));
 }
 }  // namespace
 
