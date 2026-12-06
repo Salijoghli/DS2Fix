@@ -32,10 +32,13 @@
 //
 // UI: the sacrifice panel of the inventory movie (CharacterMenu_Inventory, _root.m_PossessedFeedInterface: the
 // candidate's rows m_ItemStat1..6, background x 488..1038, y 202..652 from the SWF) gets one line of text: the chance,
-// or why the ability can't carry over (possessed weapon full / already has it / script ability). It goes into the free
+// or why the ability can't carry over (the possessed weapon already shows 4 attribute rows / already has it / can't
+// be copied). It goes into the free
 // right column of the rows (sacrificelogic::PlaceNote; under three rows it ran onto the panel's lower frame), word
 // wrapped there; only with all six rows shown under them, shrinking to 75 % before passing the panel's bottom.
-// After a carry-over the same line says so (gold) for a few seconds.
+// Whether an ability carried over is never shown to the player (only logged): the "mystery" rule: the result stays a secret.
+// Sacrificing a legendary (special ability, not possessed) asks first, in the game's own sacrifice question (which the
+// game shows only for possessed weapons), with DS2Fix's text: see "Warning before a legendary" below.
 
 #include "fixes/sacrifice.h"
 
@@ -56,6 +59,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "itemhelplogic.h"
 #include "menu/native.h"
 #include "sacrificelogic.h"
 #include "timing.h"
@@ -241,6 +245,75 @@ bool IsPossessedRaw(void* item) {
     }
 }
 
+// Special abilities after the stats, as on the game's legendaries: the item panel lists the modifiers in their order
+// (item+0x338), and a possessed weapon gets new stat modifiers appended by its level-ups after a carried-over ability,
+// so the ability row ended up above them. Moves the special ability modifiers to the end of the list, keeping the order
+// of the others (a permutation of the same references: nothing added, released or re-attached; the next save keeps
+// the new order). Returns how many were moved (0 = already last, -1 = unreadable).
+bool IsAbilityModRaw(void* m) {
+    const char* label = m ? g_cstr(static_cast<char*>(m) + kModLabel) : nullptr;
+    return label && std::strcmp(label, kSpecialLabel) == 0;
+}
+
+int AbilitiesLastRaw(void* item) {
+    __try {
+        int count = At<int>(item, kItemMods + 8);
+        void** mods = At<void**>(item, kItemMods);
+        return sl::AbilitiesLast(mods, count, &IsAbilityModRaw);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+// Attribute rows the item panel shows for the item: the details builder (0x1402BE52C) lists modifier i (up to 10)
+// when 0x1402BCFF0 finds a first attribute modifier, i.e. the modifier has a label (+0x330 set) and at least one
+// attribute modifier (+0x358). Stats (Damage, Critical Chance, ...) and special abilities alike. -1 = unreadable.
+int RowCountRaw(void* item) {
+    __try {
+        int count = At<int>(item, kItemMods + 8);
+        void** mods = At<void**>(item, kItemMods);
+        if (count < 0 || count > 64 || (count && !mods)) return -1;
+        int rows = 0;
+        for (int i = 0; i < count && rows < 10; ++i) {
+            void* m = mods[i];
+            if (m && At<void*>(m, kModLabel) && At<int>(m, kModAttrs + 8) > 0) ++rows;
+        }
+        return rows;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+// Possessed weapon level-up preview (patches::kPassiveIncreases): entries {attributeId, now, attributeId, next} for
+// every attribute modifier of the weapon. A special ability's label attribute has no attribute (id -2: the game's
+// "INVALID ID -1 > -1" row); such entries are taken out (a special ability doesn't increase with the level).
+SafetyHookInline g_passiveHook;
+int g_passiveLogs = 0;
+
+int DropInvalidPassivesRaw(void* out) {
+    __try {
+        int& count = At<int>(out, 8);
+        int* entries = At<int*>(out, 0);
+        if (count <= 0 || count > 4096) return 0;
+        int kept = sl::DropInvalidPassives(entries, count);
+        int dropped = count - kept;
+        count = kept;
+        return dropped;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+void* __fastcall PassiveDetour(void* itemRef, void* out) {
+    void* r = g_passiveHook.call<void*>(itemRef, out);
+    if (int dropped = out ? DropInvalidPassivesRaw(out) : 0; dropped > 0 && g_passiveLogs < 20) {
+        ++g_passiveLogs;
+        logger::Info("Sacrifice: level-up preview: {} entr{} without an attribute left out (special ability)", dropped,
+                     dropped == 1 ? "y" : "ies");
+    }
+    return r;
+}
+
 const char* ClassNameRaw(const void* obj) {
     __try {
         void* cls = VFunc<void*(__fastcall*)(const void*)>(const_cast<void*>(obj), 8)(obj);
@@ -361,20 +434,22 @@ bool HasKey(const std::vector<Ability>& list, const std::string& key) {
     return false;
 }
 
-// Carry-over message for the panel.
-std::string g_flash;
-double g_flashUntil = 0;
+std::atomic<bool> g_alwaysCarry{false};  // F2 Dev > Testing "Sacrifice: always carry over" (session only)
 
 void* Decide(void* possessed, const Ability& ab, bool forceWin, bool ignoreLimit = false) {
     auto have = ReadAbilities(possessed);
+    int rows = RowCountRaw(possessed);
+    if (rows < 0) rows = sl::kMaxRows;  // unreadable: nothing is added
     if (ignoreLimit) rows = 0;          // test probe only (the fight check needs an ability on the weapon)
     int roll = forceWin ? 0 : std::uniform_int_distribution<int>(0, 99)(g_rng);
-    auto v = sl::Decide(g_enabled || forceWin, ab.transferable, HasKey(have, ab.key), static_cast<int>(have.size()),
-                        forceWin ? 100 : g_chance, roll);
+    // The F2 "always carry over" switch only forces the roll; the limit still applies.
+    auto v = sl::Decide(ab.transferable, HasKey(have, ab.key), rows, forceWin ? 100 : sl::kChance, roll);
     std::string label = AbilityLabel(ab.key);
-    logger::Info("Sacrifice: {} -> {}: {}{}{} (roll {} of chance {}%{}, weapon has {} special abilit{})", label,
-                 ClassName(possessed), sl::VerdictName(v), *ab.why ? ": " : "", ab.why, roll,
-                 forceWin ? 100 : g_chance, forceWin ? ", forced" : "", have.size(), have.size() == 1 ? "y" : "ies");
+    logger::Info("Sacrifice: {} -> {}: {}{}{} (roll {} of chance {}%{}, weapon shows {} attribute row(s), {} special "
+                 "abilit{})",
+                 label, ClassName(possessed), sl::VerdictName(v), *ab.why ? ": " : "", ab.why, roll,
+                 forceWin ? 100 : sl::kChance, forceWin ? ", forced" : "", rows, have.size(),
+                 have.size() == 1 ? "y" : "ies");
     if (v != sl::Verdict::kCarriedOver) return nullptr;
     void* copy = CloneAndAttachRaw(possessed, ab.modifier);
     if (!copy) {
@@ -382,14 +457,12 @@ void* Decide(void* possessed, const Ability& ab, bool forceWin, bool ignoreLimit
         return nullptr;
     }
     logger::Info("Sacrifice: {} carried over to {}: {} attribute(s), {} combat effect(s), now {} special abilities, {} "
-                 "modifiers",
+                 "modifiers, {} rows (nothing is shown to the player)",
                  label, ClassName(possessed), AttributeCount(copy), EffectCount(copy), ReadAbilities(possessed).size(),
-                 ModifierCount(possessed));
+                 ModifierCount(possessed), RowCountRaw(possessed));
     if (ab.script)
         logger::Info("Sacrifice: {} is a script ability: its source script runs for this weapon while it is equipped",
                      label);
-    g_flash = sl::CarriedText(label);
-    g_flashUntil = timing::Seconds() + 8;
     return copy;
 }
 
@@ -443,6 +516,7 @@ bool __fastcall FeedDetour(void* possessed, void* pending, void* items, void* ou
         }
         ReleaseRaw(c);
     }
+    if (ok && possessed) AbilitiesLastRaw(possessed);  // stats a partial level added go above the abilities
     return ok;
 }
 
@@ -534,8 +608,12 @@ void __fastcall FeedDetailsDetour(void* helper, void* movie, void* path, void* c
 constexpr const char* kFeed = "_root.m_PossessedFeedInterface";
 constexpr const char* kField = "_root.m_PossessedFeedInterface.ds2Sacrifice";
 constexpr const char* kFmt = "_root.m_PossessedFeedInterface.ds2SacrificeFmt";
-constexpr double kPanelRight = 1038, kPanelBottom = 652, kMargin = 6;
-constexpr unsigned kNoteColor = 0xAAD4FF, kFlashColor = 0xFFD24A, kWarnColor = 0xB0B0B0;
+constexpr double kPanelLeft = 488, kPanelRight = 1038, kPanelBottom = 652, kMargin = 6;
+// The inner area's bottom: the background's SWF bound minus its frame strip and padding, as measured in the inventory
+// panel (itemhelplogic::kFrameBottomInset). Text below it ran onto the frame.
+constexpr double kTextBottom = kPanelBottom - itemhelplogic::kFrameBottomInset;
+constexpr const char* kBg = "_root.m_PossessedFeedInterface.ds2SacrificeBg";
+constexpr unsigned kNoteColor = 0xAAD4FF, kWarnColor = 0xB0B0B0;
 
 std::atomic<DWORD> g_gameThread{0};
 void* g_root = nullptr;
@@ -546,7 +624,9 @@ struct Field {
     std::string shown;
     unsigned shownColor = 0;
     int shownRows = -1;
+    double shownTitle = -2;  // where the candidate's name ended at the last layout (the note may sit beside it)
     bool visible = false;
+    bool bgVisible = false;  // the note runs past the inner area: the backing extends the panel under it
     int logs = 0;
 } g_f;
 
@@ -566,6 +646,9 @@ bool CreateField(void* root) {
     if (gfx::InvokeResult(root, P(kFeed, "getNextHighestDepth").c_str(), nullptr, 0, d)) d.Num(depth);
     gfx::ReleaseValue(d);
     if (depth <= 0) depth = 16200;
+    Value bgArgs[2] = {Value::String("ds2SacrificeBg"), Value::Number(depth)};  // backing, under the field
+    gfx::Invoke(root, P(kFeed, "createEmptyMovieClip").c_str(), bgArgs, 2);
+    depth += 1;
     Value a[6] = {Value::String("ds2Sacrifice"), Value::Number(depth), Value::Number(522), Value::Number(620),
                   Value::Number(500), Value::Number(24)};
     if (!gfx::Invoke(root, P(kFeed, "createTextField").c_str(), a, 6)) return false;
@@ -614,17 +697,17 @@ int ReadRows(void* root, sl::NoteRow (&rows)[6]) {
     return shown;
 }
 
-void Layout(void* root, const std::string& text, unsigned color) {
-    sl::NoteRow rows[6];
-    int shown = ReadRows(root, rows);
-    sl::NoteSpot spot = sl::PlaceNote(rows, kPanelRight, kMargin, 2, 545, 522);
-    double left = spot.x, y = spot.y, w = spot.w;
+// Puts the note at x / y, `w` wide, and steps the text down from the rows' size (to 75 % at most) until it ends at
+// `maxBottom`. Returns its height; `size` is the size used.
+double Fit(void* root, const std::string& text, double x, double y, double w, double maxBottom, const char* align,
+           double& size) {
     std::string f = kField;
-    gfx::SetNumber(root, (f + "._x").c_str(), left);
+    gfx::SetNumber(root, (f + "._x").c_str(), x);
     gfx::SetNumber(root, (f + "._y").c_str(), y);
     gfx::SetNumber(root, (f + "._width").c_str(), w);
-    gfx::SetNumber(root, (std::string(kFmt) + ".color").c_str(), color);
-    double size = g_f.baseSize, h = 0;
+    gfx::SetString(root, (std::string(kFmt) + ".align").c_str(), align);
+    size = g_f.baseSize;
+    double h = 0;
     for (int step = 0; step < 6; ++step) {
         gfx::SetNumber(root, (std::string(kFmt) + ".size").c_str(), size);
         Value fmt;
@@ -634,31 +717,92 @@ void Layout(void* root, const std::string& text, unsigned color) {
         }
         gfx::SetString(root, (f + ".text").c_str(), text.c_str());
         if (!Num(root, f + "._height", h)) break;
-        if (y + h <= kPanelBottom - kMargin || size <= g_f.baseSize * 0.75) break;
+        if (y + h <= maxBottom || size <= g_f.baseSize * 0.75) break;
         size = std::max(g_f.baseSize * 0.75, size - 1);
     }
+    return h;
+}
+
+// Where the candidate's name ends on the header line (x), or -1 if unreadable.
+double TitleRight(void* root) {
+    std::string hd = P(kFeed, "m_ItemHeader");
+    double hx = 0, tx = 0, tw = 0;
+    if (!Num(root, hd + "._x", hx) || !Num(root, hd + ".textField.textWidth", tw)) return -1;
+    Num(root, hd + ".textField._x", tx);
+    return hx + tx + tw;
+}
+
+void Layout(void* root, const std::string& text, unsigned color) {
+    sl::NoteRow rows[6];
+    int shown = ReadRows(root, rows);
+    gfx::SetNumber(root, (std::string(kFmt) + ".color").c_str(), color);
+    // Right edge: the background's SWF bound minus its frame and the inner padding, as in the inventory panel
+    // (itemhelplogic::kFrameTextInset; text up to the bound touched the frame there).
+    sl::NoteSpot spot = sl::PlaceNote(rows, kPanelRight, itemhelplogic::kFrameTextInset, 2, 545, 522);
+    double x = spot.x, y = spot.y, w = spot.w, size = 0;
+    double h = Fit(root, text, x, y, w, kTextBottom, "left", size);
+    const char* where = spot.beside ? "right column" : "under the rows";
+    double titleRight = -1;
+    // Under six rows there is no room inside the box: beside the candidate's name on the header line instead (where
+    // the game shows its level requirement, so not while that shows), vertically centred there.
+    if (y + h > kTextBottom && rows[0].ok && rows[3].ok && !Visible(root, P(kFeed, "m_LevelRequirement"))) {
+        double top = 0;
+        titleRight = TitleRight(root);
+        if (Num(root, P(kFeed, "m_ItemHeader._y"), top)) {
+            sl::HeaderArea a = sl::HeaderSpot(titleRight < 0 ? rows[3].x - 12 : titleRight, rows[3].x, kPanelRight,
+                                              itemhelplogic::kFrameTextInset, top, rows[0].y - 1, 12);
+            double s2 = 0;
+            double h2 = a.ok ? Fit(root, text, a.x, a.y, a.w, a.y + a.h, "right", s2) : 0;
+            if (a.ok && h2 > 0 && h2 <= a.h) {
+                x = a.x, w = a.w, size = s2, h = h2;
+                y = a.y + (a.h - h2) / 2;
+                gfx::SetNumber(root, (std::string(kField) + "._y").c_str(), y);
+                where = "beside the name";
+            } else if (a.ok) {
+                h = Fit(root, text, x, y, w, kTextBottom, "left", size);  // back under the rows
+            }
+        }
+    }
+    // Still past the inner area: the panel's black is extended under the note, over the frame's lower strip, so no
+    // line is cut (last resort: it shows as a strip below the box).
+    g_f.bgVisible = y + h > kTextBottom;
+    if (g_f.bgVisible) {
+        std::string bg = kBg;
+        gfx::Invoke(root, (bg + ".clear").c_str(), nullptr, 0);
+        Value fill[2] = {Value::Number(0x000000), Value::Number(90)};
+        gfx::Invoke(root, (bg + ".beginFill").c_str(), fill, 2);
+        double bottom = y + h + kMargin;
+        double pts[5][2] = {{kPanelLeft, kTextBottom}, {kPanelRight, kTextBottom}, {kPanelRight, bottom},
+                            {kPanelLeft, bottom}, {kPanelLeft, kTextBottom}};
+        for (int i = 0; i < 5; ++i) {
+            Value xy[2] = {Value::Number(pts[i][0]), Value::Number(pts[i][1])};
+            gfx::Invoke(root, (bg + (i == 0 ? ".moveTo" : ".lineTo")).c_str(), xy, 2);
+        }
+        gfx::Invoke(root, (bg + ".endFill").c_str(), nullptr, 0);
+    }
+    gfx::SetValue(root, (std::string(kBg) + "._visible").c_str(), Value::Bool(g_f.visible && g_f.bgVisible));
     if (g_f.logs < 8) {
         ++g_f.logs;
-        logger::Info("Sacrifice: panel note at ({:.0f}, {:.0f}) width {:.0f}, {:.0f} px high, size {:.0f}, {} rows, {}{}",
-                     left, y, w, h, size, shown, spot.beside ? "right column" : "under the rows",
-                     y + h > kPanelBottom ? " (runs past the panel bottom)" : "");
+        logger::Info("Sacrifice: panel note at ({:.0f}, {:.0f}) width {:.0f}, {:.0f} px high, size {:.0f} of {:.0f}, {} "
+                     "rows, {}{}{}",
+                     x, y, w, h, size, g_f.baseSize, shown, where,
+                     titleRight >= 0 ? " (name ends at x " + std::to_string(static_cast<int>(titleRight)) + ")"
+                                     : std::string(),
+                     g_f.bgVisible ? " (past the inner area: panel extended below)" : "");
     }
     g_f.shownRows = shown;
+    g_f.shownTitle = TitleRight(root);
 }
 
 void UpdatePanel(void* root) {
     if (g_f.failed) return;
-    double now = timing::Seconds();
     bool open = Visible(root, kFeed);
     bool levelUp = Visible(root, "_root.m_LevelUp");
-    if (levelUp) g_flashUntil = std::max(g_flashUntil, now + 4);  // keep the message for after the level-up choice
-    if (!open) g_flashUntil = 0;
-    bool flash = !g_flash.empty() && now < g_flashUntil;
     bool rows = Visible(root, Row(1));
-    std::string text = flash ? g_flash : (rows ? g_note : std::string());
-    unsigned color = flash ? kFlashColor
-                           : (g_note.find('%') != std::string::npos ? kNoteColor : kWarnColor);
-    bool want = g_enabled && open && !levelUp && !text.empty();
+    // Only the note before a sacrifice: whether an ability carried over is never shown (the "mystery" rule: the result stays a secret).
+    std::string text = rows ? g_note : std::string();
+    unsigned color = g_note.find('%') != std::string::npos ? kNoteColor : kWarnColor;
+    bool want = open && !levelUp && !text.empty();
     if (want && !g_f.created) {
         g_f.created = CreateField(root);
         if (!g_f.created) {
@@ -670,7 +814,8 @@ void UpdatePanel(void* root) {
     if (want) {
         sl::NoteRow rows[6];
         int shown = ReadRows(root, rows);
-        if (text != g_f.shown || color != g_f.shownColor || shown != g_f.shownRows) {
+        if (text != g_f.shown || color != g_f.shownColor || shown != g_f.shownRows ||
+            TitleRight(root) != g_f.shownTitle) {
             g_f.shown = text;
             g_f.shownColor = color;
             Layout(root, text, color);
@@ -679,6 +824,7 @@ void UpdatePanel(void* root) {
     if (want != g_f.visible) {
         g_f.visible = want;
         gfx::SetValue(root, (std::string(kField) + "._visible").c_str(), Value::Bool(want));
+        gfx::SetValue(root, (std::string(kBg) + "._visible").c_str(), Value::Bool(want && g_f.bgVisible));
     }
 }
 
@@ -782,8 +928,29 @@ void OnItemDetails(const void* item) {
     if (!g_inFeedDetails || !item || !Ready()) return;
     g_noteSet = true;
     void* possessed = HelperPossessedRaw(g_helper);
-    SetNote(possessed ? NoteFor(possessed, const_cast<void*>(item)) : std::string());
+    void* candidate = const_cast<void*>(item);
+    SetNote(possessed ? NoteFor(possessed, candidate) : std::string());
+    g_warn = Warn();
+    if (possessed) {
+        g_warn.index = g_detailIndex;
+        g_warn.text = WarnFor(possessed, candidate);
+        if (!g_warn.text.empty()) g_warn.what = ClassName(candidate);
+    }
 }
+
+int g_orderLogs = 0;
+void BeforeItemDetails(const void* item) {
+    void* it = const_cast<void*>(item);
+    if (!it || !Ready() || !IsPossessedRaw(it)) return;
+    int moved = AbilitiesLastRaw(it);
+    if (moved > 0 && g_orderLogs < 20) {
+        ++g_orderLogs;
+        logger::Info("Sacrifice: {}: {} special abilit{} moved after the stats (item panel order)", ClassName(it), moved,
+                     moved == 1 ? "y" : "ies");
+    }
+}
+
+int AbilitiesLast(void* item) { return Ready() && item ? AbilitiesLastRaw(item) : -1; }
 
 bool InFeedDetails() { return g_inFeedDetails; }
 
@@ -806,6 +973,7 @@ bool GameCanFeed(void* item) {
     }
 }
 std::vector<Ability> Abilities(void* item) { return Ready() ? ReadAbilities(item) : std::vector<Ability>{}; }
+int RowCount(void* item) { return Ready() && item ? RowCountRaw(item) : -1; }
 int ModifierCount(void* item) { return ReadIntRaw(item, kItemMods + 8); }
 int AttributeCount(void* modifier) { return ReadIntRaw(modifier, kModAttrs + 8); }
 int EffectCount(void* modifier) { return ReadIntRaw(modifier, kModEffects + 8); }
@@ -837,17 +1005,35 @@ static const Ability* Shown(const std::vector<Ability>& abilities) {
 
 std::string NoteFor(void* possessed, void* candidate) {
     auto abilities = ReadAbilities(candidate);
-    if (abilities.empty()) return {};
-    // The first ability that can carry over (Fists of Saron has two script ones), else the first.
-    const Ability* pick = &abilities[0];
-    for (auto& a : abilities)
-        if (a.transferable) {
-            pick = &a;
-            break;
-        }
+    const Ability* pick = Shown(abilities);
+    if (!pick) return {};
     auto have = ReadAbilities(possessed);
-    return sl::NoteText(g_enabled, true, pick->transferable, HasKey(have, pick->key), static_cast<int>(have.size()),
-                        AbilityLabel(pick->key), g_chance);
+    int rows = RowCountRaw(possessed);
+    return sl::NoteText(true, pick->transferable, HasKey(have, pick->key), rows < 0 ? sl::kMaxRows : rows,
+                        AbilityLabel(pick->key), sl::kChance);
+}
+
+std::string WarnFor(void* possessed, void* candidate) {
+    if (!Ready() || !possessed || !candidate) return {};
+    auto abilities = ReadAbilities(candidate);
+    if (!sl::WarnBeforeSacrifice(true, IsPossessedRaw(candidate), !abilities.empty())) return {};
+    const Ability* pick = Shown(abilities);
+    auto have = ReadAbilities(possessed);
+    int rows = RowCountRaw(possessed);
+    return sl::WarnText(pick->transferable, HasKey(have, pick->key), rows < 0 ? sl::kMaxRows : rows,
+                        AbilityLabel(pick->key), sl::kChance);
+}
+
+bool WarnLegendary() { return g_warnOn.load(); }
+void SetWarnLegendary(bool on) {
+    if (g_warnOn.exchange(on) != on)
+        logger::Info("Sacrifice: question before a legendary is sacrificed {} (F2 Dev > Testing)", on ? "on" : "off");
+}
+
+bool AlwaysCarry() { return g_alwaysCarry.load(); }
+void SetAlwaysCarry(bool on) {
+    if (g_alwaysCarry.exchange(on) != on)
+        logger::Info("Sacrifice: special abilities {} (F2 Dev > Testing)", on ? "always carry over" : "carry over at the normal chance");
 }
 
 void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin, bool ignoreLimit) {
@@ -930,15 +1116,18 @@ void Install() {
         g_detailsHook = safetyhook::create_inline(reinterpret_cast<void*>(det), reinterpret_cast<void*>(&FeedDetailsDetour));
     if ((g_canFeedFn = memory::Resolve(patches::kCanFeed)))
         g_canFeedHook = safetyhook::create_inline(reinterpret_cast<void*>(g_canFeedFn), reinterpret_cast<void*>(&CanFeedDetour));
+    if (uintptr_t passive = memory::Resolve(patches::kPassiveIncreases))
+        g_passiveHook = safetyhook::create_inline(reinterpret_cast<void*>(passive), reinterpret_cast<void*>(&PassiveDetour));
     bool warn = false;
     if (g_detailsHook) {
         framelimiter::AddTickListener(OnTick);
         hud::AddDrawListener(OnDraw);
         if ((warn = gfx::Install() && gfx::InstallExternal())) gfx::AddExternalFilter(OnExternal);
     }
-    logger::Info("Sacrifice: installed (carry-over {}, panel note {}, legendaries in the sacrifice list {}); {} at {}% "
-                 "chance, cap {} special abilities",
-                 g_feedHook ? "on" : "NOT hooked", g_detailsHook ? "on" : "off", g_canFeedHook ? "on" : "NOT hooked", g_enabled ? "enabled" : "disabled",
-                 g_chance, sl::kMaxAbilities);
+    logger::Info("Sacrifice: installed (carry-over {}, panel note {}, legendaries in the sacrifice list {}, question "
+                 "before a legendary {}, level-up preview without ability rows {}); {}% chance, not on a weapon with {} "
+                 "attribute rows",
+                 g_feedHook ? "on" : "NOT hooked", g_detailsHook ? "on" : "off", g_canFeedHook ? "on" : "NOT hooked",
+                 warn ? "on" : "off", g_passiveHook ? "on" : "NOT hooked", sl::kChance, sl::kMaxRows);
 }
 }  // namespace fixes::sacrifice
