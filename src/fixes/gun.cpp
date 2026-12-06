@@ -28,13 +28,37 @@
 //             for Redemption and the pickup guns, portalgun for Voidwalker, ghosthook for Deathgrip, grabbable). It
 //             gets kCircle / 100 (45%) instead: a fixed size that never grows, the same for every aimed gear
 //             (Redemption, Deathgrip, Voidwalker, pickup guns, anything else that aims).
+// Every gun  The handler gating above only works for guns whose move state sends the press through the interact
+//             handler (Salvation, angel_gun/angel_gun). The DLC demon gun (demon_gun/demon_gun_dlc, ScriptedProjectile-
+//             Weapon like the others, also on the BFG attach point: input context 6) drops on the raw press: neither
+//             hook ran, a tap dropped it and chests didn't open (v0.6.0 report). So with a gun in hand (input context
+//             6) of class demon_gun/... (demon_gun, demon_gun_dlc, demon_gun_dlc90) a keyboard / mouse interact
+//             press is held back from the game from its first frame (gunpresslogic.h). Not for Salvation
+//             (angel_gun/...): held back, the game's context manager never saw the key down and found no chest (a
+//             tap opened nothing: v0.6.0-80 report); it keeps the handler gating, which lets the press through. On the next game
+//             tick DS2Fix runs the player's context manager for it, as the handler would: a press it used (chest,
+//             item, lever, NPC) stays hidden and never drops the gun. Otherwise the game sees the press only once it
+//             is held for kHoldMs; then the gun's own drop runs, and once the gun is down the rest of the press is held
+//             back (and the block time after the release applies). Currently off (kHoldToDrop below).
 // No Soul     Soul Splitter is instant-use gear: the game never makes it the active gear, so DS2Fix selects it itself
 // Splitter    (gearscroll.cpp) and the real active gear stays underneath. The aim key (GameplayCommandId AIMMODE 0x17,
 // aim         right mouse by default; the keyboard / mouse map builds the aim bit of its controller state from it)
 //             then aimed that hidden gear (Redemption, Voidwalker, ...) while the HUD showed Soul Splitter. While
 //             Soul Splitter is selected (gearscroll::InstantSelected) on foot (input context 0) in gameplay, the map's
 //             answer for AIMMODE is "up", so the game never enters aim mode. Keyboard / mouse only (the controller's
-//             map has its own query).
+//             map has its own query). That block only keeps aim mode from STARTING: while the aim camera is up (aim
+//             started before Soul Splitter was selected, or on the other split body, whose aim shows when you control
+//             it again) the press reaches the game, which toggles the aim off; the gear key and middle click pass
+//             the same way (gearscroll.cpp), so the aimed gear fires / ends. Blocking them there left the aim stuck
+//             (v0.6.0 report). Decided once per press (splitteraimlogic.h). An aim left running on the body you
+//             switched away from stays as the game keeps it; switching back shows it and the keys leave it.
+// Split body The game's input context (patches::kInputContext, 6 = a gun on the BFG attach point) looks at one
+// gun         player object, and with Soul Splitter's split bodies that wasn't the body holding the gun: a pickup gun
+//             taken by a split body left the context at 0 (live_1205b report: "aim camera opened ... input context 0,
+//             aimed angel_gun"), so the keys kept their on-foot meaning (left click did the gun's other attack, right
+//             click nothing: one of the gun's three attacks worked). When the game answers 0 and the body you control
+//             (the gear owner, gearscroll::Owner) has an item on its BFG attach point (the game's own lookup,
+//             0x1404A2BB4, called from the context query), the answer is 6, as for the main body.
 // Hold to     The interact key (GameplayCommandId CONTEXT 5) goes to the move state's interact handler (base
 // drop        MoveState 0x140618858). Its desc's AllowContext (flags +0x144 bit 8) must be set; OverrideContext
 //             (bit 7) picks the order. Without it the player's context manager acts first (PlayerContextMan, player
@@ -63,13 +87,16 @@
 #include <atomic>
 #include <cstdint>
 #include <string>
+#include <utility>
 
 #include <safetyhook.hpp>
 
 #include "config.h"
+#include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/gearscroll.h"
 #include "fixes/itemhelp.h"
+#include "gunpresslogic.h"
 #include "splitteraimlogic.h"
 #include "log.h"
 #include "memory.h"
@@ -116,7 +143,10 @@ test::SplitAimStats g_splitAim;        // game thread: aim key with Soul Splitte
 test::Stats g_stats;  // game thread
 
 bool GameMode() { return g_forceGame.load(std::memory_order_relaxed); }
-int HoldMs() { return GameMode() ? 0 : kHoldMs; }
+// Hold to drop is off (decided after play: the aim fixes stay, the hold doesn't): the interact key goes to the game as
+// it is (a tap drops the gun, as in the game). The code stays for a later try; kHoldToDrop = true brings it back.
+constexpr bool kHoldToDrop = false;
+int HoldMs() { return GameMode() || !kHoldToDrop ? 0 : kHoldMs; }
 
 bool GunHeld() {
     if (!g_inputContext) return false;
@@ -304,16 +334,73 @@ struct Press {
     bool dropped = false;    // drop and the gun is down: the rest of the press is held back
     bool blocked = false;    // a press inside the block time after a drop: held back whole
     bool used = false;       // the context manager used the press (chest, item, lever, ...): never a drop
+    bool hidden = false;     // every-gun mode: hidden from the game from its start (gunpresslogic.h)
+    bool activateDue = false;  // ... the context manager is still to be run for it (next game tick)
 };
 Press g_press;
 double g_blockUntil = 0;  // timing::Seconds until which new interact presses are held back (after a drop)
 bool g_jumpDown = false;
 
+// The gun in hand drops on the raw interact press, not through the move state's interact handler (the DLC demon guns,
+// demon_gun/...): only for those the press is held back from its start. The others (Salvation, angel_gun/...) keep
+// the handler gating: the game must see the press, its context manager only finds a chest / item / lever while the
+// key is down (held back from the start, a tap at a chest found context 0 and opened nothing: v0.6.0-80 report).
+// Unknown class (weapon not seen yet): the handler gating.
+// Where the gun is found: the objects on the player's attach points (the game's isCarrying list), and the item the aim
+// camera aims (TargetCameraState +0x130, the item NoteAimItem logs): a pickup gun forces the aim camera, so while it
+// is in hand that is the gun. The attach list alone missed the DLC90 demon gun (demon_gun/demon_gun_dlc90: logged as
+// aimed, never found in the list), so a tap dropped it (v0.6.0 report); the aimed item is asked first.
+bool RawDropGun() {
+    static void* last = nullptr;
+    static gunpress::Kind lastKind = gunpress::Kind::Unknown;
+    void* cand[17];
+    int nc = 0;
+    // The aimed item, if the aim camera ran just now.
+    if (timing::Seconds() - g_aimT.load(std::memory_order_relaxed) < 1.0 && g_aim.item) cand[nc++] = g_aim.item;
+    // The objects on the player's attach points (+0x430 entries of 16 bytes, object at +8, count +0x438); the pickup
+    // gun is the one on the BFG point.
+    auto player = reinterpret_cast<uintptr_t>(CallGetPlayer());
+    uintptr_t list = player ? ReadSafe<uintptr_t>(player + 0x430, 0) : 0;
+    int n = player ? ReadSafe<int>(player + 0x438, 0) : 0;
+    for (int i = 0; list && i < n && i < 16; ++i)
+        if (void* obj = reinterpret_cast<void*>(ReadSafe<uintptr_t>(list + i * 16 + 8, 0))) cand[nc++] = obj;
+    std::string seen;  // what was looked at, for the "class unknown" line
+    for (int i = 0; i < nc; ++i) {
+        void* obj = cand[i];
+        if (obj == last) return lastKind == gunpress::Kind::RawDrop;
+        std::string cls = fixes::itemhelp::ItemClassName(obj);
+        gunpress::Kind kind = gunpress::Classify(cls);
+        if (kind == gunpress::Kind::Unknown) {  // not a gun (another carried object, Redemption) or no class
+            if (seen.size() < 200) seen += (seen.empty() ? "" : ", ") + (cls.empty() ? std::string("?") : cls);
+            continue;
+        }
+        last = obj;
+        lastKind = kind;
+        bool raw = kind == gunpress::Kind::RawDrop;
+        const char* where = i == 0 && cand[0] == g_aim.item ? "aimed" : "carried";
+        logger::Info("Gun: pickup gun {} ({}): interact press {}", cls, where,
+                     raw ? "held back from its start (it drops on the raw press)"
+                         : "goes to the game, the drop is held back in its interact handler");
+        return raw;
+    }
+    static bool unknownLogged = false;
+    if (!std::exchange(unknownLogged, true))
+        logger::Warn("Gun: a gun is in hand but its class wasn't found (looked at {} object(s): {}); the interact press "
+                     "goes to the game, so a tap may drop it",
+                     nc, seen.empty() ? "none" : seen);
+    return false;
+}
+
 bool GateContext(void* map, int inputContext, bool down) {
     double now = timing::Seconds();
     if (!down) {
         if (map == g_press.map) {
-            if (g_press.cancelled && !g_press.drop && !g_press.used) {
+            if (g_press.hidden && !g_press.allow &&
+                gunpress::KeptOnRelease((now - g_press.t0) * 1000.0, HoldMs(), g_press.used)) {
+                ++g_stats.tapsHeld;
+                logger::Info("Gun: interact key released after {:.2f} s: gun kept (hold {} ms to drop it)",
+                             now - g_press.t0, HoldMs());
+            } else if (g_press.cancelled && !g_press.drop && !g_press.used) {
                 ++g_stats.tapsHeld;
                 logger::Info("Gun: interact key released after {:.2f} s: gun kept (hold {} ms to drop it)",
                              now - g_press.t0, HoldMs());
@@ -340,7 +427,15 @@ bool GateContext(void* map, int inputContext, bool down) {
             g_stats.pressContext = ReadContextType();
             g_stats.pressGated = false;
             g_stats.pressUsed = false;
-            logger::Info("Gun: interact key pressed with a gun (context {}): passed on", g_stats.pressContext);
+            if (!GameMode() && HoldMs() > 0 && g_activate && RawDropGun()) {
+                g_press.hidden = true;  // the game sees it only after the hold time (or never, if it was used)
+                g_press.activateDue = true;
+                logger::Info("Gun: interact key pressed with a gun (context {}): held back, the context manager acts "
+                             "on it",
+                             g_stats.pressContext);
+            } else {
+                logger::Info("Gun: interact key pressed with a gun (context {}): passed on", g_stats.pressContext);
+            }
         }
     }
     if (map != g_press.map) return true;
@@ -349,6 +444,24 @@ bool GateContext(void* map, int inputContext, bool down) {
     if (g_press.drop && inputContext != kGunInputContext) {  // the gun is down: hold back the rest of the press
         g_press.dropped = true;
         return false;
+    }
+    if (g_press.hidden && g_press.allow) {  // shown since the hold time: until the gun is down, then held back
+        if (inputContext != kGunInputContext) {
+            g_press.drop = true;  // the release starts the block time (no re-pick of the dropped gun)
+            g_press.dropped = true;
+            return false;
+        }
+        return true;
+    }
+    if (g_press.hidden && !g_press.allow) {
+        double heldMs = (now - g_press.t0) * 1000.0;
+        if (g_press.activateDue || gunpress::Answer(heldMs, HoldMs(), g_press.used) == gunpress::Show::Up)
+            return false;  // tap so far, or used by the context manager (activateDue: not run yet, wait for it)
+        if (inputContext != kGunInputContext) return false;  // the gun is gone some other way
+        g_press.allow = true;  // the game sees the press now (first time): its drop goes through
+        ++g_stats.holdsPassed;
+        logger::Info("Gun: interact key held {:.2f} s: dropping the gun", now - g_press.t0);
+        return true;
     }
     if (g_press.cancelled && !g_press.used && !g_press.allow && inputContext == kGunInputContext &&
         (now - g_press.t0) * 1000.0 >= HoldMs()) {
@@ -407,6 +520,23 @@ void OnInteractFirst(safetyhook::Context& ctx) {
     }
     ctx.rcx = used ? 1 : 0;
     ctx.rip = g_firstSkip;
+}
+
+// Game thread, start of every frame: the context manager for a held-back gun press (every-gun mode), as the game's
+// interact handler would run it. Used (chest, item, lever, NPC) = the press stays hidden and never drops the gun.
+void OnTick() {
+    if (!g_press.activateDue) return;
+    g_press.activateDue = false;
+    if (!GunHeld() || !gamestate::InGameplay()) return;
+    auto player = reinterpret_cast<uintptr_t>(CallGetPlayer());
+    uintptr_t man = player ? ReadSafe<uintptr_t>(player + kContextMan, 0) : 0;
+    bool used = man && CallActivate(reinterpret_cast<void*>(man));
+    if (used) {
+        g_press.used = true;
+        g_stats.pressUsed = true;
+        ++g_stats.pressesUsed;
+        logger::Info("Gun: interact press used by the game (context {}): gun kept", g_stats.pressContext);
+    }
 }
 
 // Test only: the player's forceJump (script native 0x1404ACF5C: character vtable slot 0x610).
@@ -469,11 +599,10 @@ int HoldMs() { return fixes::gun::HoldMs(); }
 }  // namespace test
 
 void Reload() {
-    int circle = std::clamp(config::GetInt(kSection, L"AimCircleScale", 45), kMinCircle, kMaxCircle);
-    bool changed = circle != g_circle.exchange(circle);
     static bool first = true;
-    if (changed || first)
-        logger::Info("Gun: aim circle {}% (every aimed gear), hold to drop {} ms", circle, kHoldMs);
+    if (first)
+        logger::Info("Gun: aim circle {}% (every aimed gear), hold to drop {}", g_circle.load(),
+                     kHoldToDrop ? std::to_string(kHoldMs) + " ms" : std::string("off (a tap drops, as in the game)"));
     first = false;
     g_logRecoil = false;
     g_logScatter = false;
@@ -518,6 +647,7 @@ void Install() {
             g_firstHook = safetyhook::create_mid(reinterpret_cast<void*>(a), &OnInteractFirst);
         }
     }
+    framelimiter::AddTickListener(&OnTick);
     if (uintptr_t a = memory::Resolve(patches::kInputCommandDown)) {
         g_cmdHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&CommandDownDetour));
         g_stats.hooked[2] = static_cast<bool>(g_cmdHook);
