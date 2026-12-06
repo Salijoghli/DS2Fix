@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <string>
 
 namespace captionlogic {
@@ -46,6 +47,7 @@ struct Rule {
     const char* pattern;  // event name or glob (case-insensitive)
     const char* text;     // the caption
     Group group;          // World / Enemy: placed (left / right / behind) when the sound has a place
+    float cooldown = 0;   // seconds before the rule shows again for the same side (sounds that repeat); 0 = none
 };
 
 // clang-format off
@@ -77,6 +79,8 @@ inline constexpr Rule kRules[] = {
     {"ball_switch_activate*", "Switch activated", Group::World},
     {"Barrier_On", "Barrier up", Group::World},
     {"Barrier_Off", "Barrier down", Group::World},
+    // Dust (Death's crow) caws when enemies are near.
+    {"voc_dust_caw_angry*", "Dust caws (enemies near)", Group::Ui, 5},
     // Enemies (parts of names, see the top)
     {"*_warning*", "Attack warning", Group::Enemy},
     {"*_warn", "Attack warning", Group::Enemy},
@@ -88,6 +92,14 @@ inline constexpr Rule kRules[] = {
     {"*_summon_start*", "Summoning", Group::Enemy},
     {"*atk_summon*", "Summoning", Group::Enemy},
     {"*spawn_emerge*", "Enemy emerging", Group::Enemy},
+    // From a construct fight in the Forge Lands (session 2026-12-06-6): the sounds enemies really play there.
+    {"*_spawn_portal*", "Enemies appearing", Group::Enemy, 3},
+    {"*_spawnportal*", "Enemies appearing", Group::Enemy, 3},
+    {"*_spawn", "Enemies appearing", Group::Enemy, 3},
+    {"*_spawn_*", "Enemies appearing", Group::Enemy, 3},
+    {"*_impact_hard_ground*", "Heavy impact", Group::Enemy, 1},
+    {"voc_*_idle*", "Enemy nearby", Group::Enemy, 5},
+    {"footstep_creature_large_*", "Large enemy moving", Group::Enemy, 5},
     {"*_alert", "Enemy alerted", Group::Enemy},
     {"*_charge_start*", "Attack charging", Group::Enemy},
     // An enemy's attack starting (its wind-up sound, e.g. Construct_Melee_Atk_Chop_Start, Construct_Boss_Attack_Start;
@@ -98,8 +110,11 @@ inline constexpr Rule kRules[] = {
 // Names the Enemy rules never match: Death's own sounds, menus, music, voice-over, weapons and impacts.
 inline constexpr const char* kNotEnemy[] = {
     "ui_", "gui_", "death_", "d_", "voc_death", "vo_", "mus_", "music_", "amb", "gear_", "weapon_", "impact_", "ifx_",
-    "armor_", "cutscene", "global_",
+    "armor_", "cutscene", "global_", "footstep_player", "itemactors", "chest", "dust_", "voc_dust", "melee_",
+    "throw_", "scythe_", "sde_", "hit_",
 };
+// ... nor names containing these anywhere (the player's and Dust's sounds under other prefixes).
+inline constexpr const char* kNotEnemyAnywhere[] = {"player", "_death_", "dust", "despair"};
 // clang-format on
 
 inline const Rule* Match(const char* name) {
@@ -111,6 +126,12 @@ inline const Rule* Match(const char* name) {
         for (size_t i = 0; i < n && prefix; ++i) prefix = name[i] && Lower(name[i]) == x[i];
         if (prefix) enemyOk = false;
     }
+    for (const char* x : kNotEnemyAnywhere)
+        for (const char* p = name; *p && enemyOk; ++p) {
+            size_t i = 0;
+            while (x[i] && p[i] && Lower(p[i]) == x[i]) ++i;
+            if (!x[i]) enemyOk = false;
+        }
     for (const Rule& r : kRules)
         if ((r.group != Group::Enemy || enemyOk) && Glob(r.pattern, name)) return &r;
     return nullptr;
@@ -176,6 +197,20 @@ inline Side SideOf(Vec front, Vec top, Vec listener, Vec sound) {
     if (r < -0.38f) return Side::Left;
     return f < 0 ? Side::Behind : Side::None;
 }
+
+// Rules with a cooldown show at most once per cooldown and side (a creature's idle voice repeats every few seconds).
+struct Cooldowns {
+    double last[std::size(kRules)][4] = {};
+    bool Allow(const Rule* r, Side side, double now) {
+        if (!r || r->cooldown <= 0) return true;
+        size_t k = static_cast<size_t>(r - kRules);
+        if (k >= std::size(kRules)) return true;
+        double& t = last[k][static_cast<int>(side)];
+        if (t > 0 && now - t < r->cooldown) return false;
+        t = now;
+        return true;
+    }
+};
 
 // ---- The lines on screen: newest at the bottom, at most kMax; the same caption again refreshes its line (time and
 // side) instead of adding one. A line fades in over kFadeIn and out over the last kFadeOut seconds.

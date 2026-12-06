@@ -71,6 +71,7 @@ std::mutex g_logMutex;
 std::unordered_set<std::string> g_logged;  // g_logMutex
 bool g_ruleLogged[std::size(cl::kRules)] = {};  // game thread
 cl::FightNames g_fight;                         // g_mutex
+cl::Cooldowns g_cooldowns;                      // g_mutex (repeating sounds, Rule::cooldown)
 
 cl::Side SideOfSafe(uint64_t obj) {
     if (!g_getPosition || !g_getListener) return cl::Side::None;
@@ -152,7 +153,8 @@ void OnTick() {
     double now = timing::Seconds();
     std::lock_guard lock(g_mutex);
     if (!g_enabled.load()) return;
-    for (int i = 0; i < n; ++i) g_board.Add(p[i].rule->text, side[i], now);
+    for (int i = 0; i < n; ++i)
+        if (g_cooldowns.Allow(p[i].rule, side[i], now)) g_board.Add(p[i].rule->text, side[i], now);
     g_any = g_board.n > 0;
 }
 

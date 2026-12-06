@@ -998,7 +998,13 @@ last 5 s) are kept, and after two minutes of fighting without any caption they a
 (`Captions: no caption in 120 s of fighting; ... events heard in the fights: ...`, `captionlogic::FightNames`).
 Enemy attack wind-ups are captioned from their `*_Atk_*_Start` / `*_Attack_*Start` sounds (the construct names in
 `scripts.obsp`: `Construct_Melee_Atk_Chop_Start`, `Construct_Boss_Attack_Start`, ...); the swing (`*_Whoosh`) and the
-hit (`*_Strike`, `*_Impact`) get none.
+hit (`*_Strike`, `*_Impact`) get none. The construct fight in the Forge Lands (session 2026-12-06-6) played no such
+sound; from the names it did log: `*_Spawn_Portal` / `*_Spawn*` "Enemies appearing", `*_Impact_Hard_Ground` "Heavy
+impact", `voc_*_Idle*` "Enemy nearby", `footstep_creature_large_*` "Large enemy moving", `voc_dust_caw_angry` "Dust caws
+(enemies near)". Enemy rules also skip names containing `player`, `_death_`, `dust` or `despair` and more prefixes
+(Death's footsteps, Dust, melee / throw / scythe whooshes, `hit_`, item actors, chests). Sounds that repeat have a
+`Rule::cooldown`: shown at most once per cooldown and side (`captionlogic::Cooldowns`; idle voices and large footsteps
+5 s).
 
 ## How menu narration works
 

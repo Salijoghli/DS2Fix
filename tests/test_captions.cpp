@@ -142,3 +142,45 @@ TEST_CASE("captions: fight names are kept for the log when no caption came in tw
     h.Event("x_attack", false, 0);
     CHECK_FALSE(h.Tick(200.0, 100, true));  // 100 s after the last combat sound: not fighting
 }
+
+TEST_CASE("captions: sounds of the Forge Lands construct fight (session 2026-12-06-6)") {
+    CHECK(Caption("Construct_Common_Spawn_Portal") == "Enemies appearing");
+    CHECK(Caption("Abomination_SpawnPortal") == "Enemies appearing");
+    CHECK(Caption("Construct_Common_Impact_Hard_Ground") == "Heavy impact");
+    CHECK(Caption("voc_Stalker_Idle") == "Enemy nearby");
+    CHECK(Caption("voc_Stalker_Idle_100") == "Enemy nearby");
+    CHECK(Caption("footstep_creature_large_stone_run") == "Large enemy moving");
+    CHECK(Caption("voc_dust_caw_angry") == "Dust caws (enemies near)");
+    // Heard in the same fight, never captioned: Death, Dust, weapons, UI, ambience, light impacts.
+    for (const char* n : {"Death_Fall_Whoosh", "UI_quest_nudge", "UI_return_to_game", "global_fade_in", "Ambient_Start",
+                          "DefaultRegionChanged", "Itemactors_Boatman_Coin_Loop", "dust_glide_loop", "voc_dust_idle_fly",
+                          "dust_slow_wingflap", "Fire_Generic_Small_Loop", "Construct_Common_Idle_Loop",
+                          "armor_base_foley_walk", "UI_health_status_bar_slides_on", "dust_teleport", "hit_ground_lite",
+                          "dust_fast_wingflap", "Scythe_Sweetener_High", "Weapon_Doublescythe_Normal_Rotate_Ringing",
+                          "Melee_Whoosh_Long", "Voc_Death_Attack_Short", "footstep_player_stone_run", "Melee_Whoosh_2",
+                          "footstep_player_stone_scuff", "voc_dust_idle_chatter", "Throw_Weapon_Ranged_Combo1",
+                          "Weapon_Scythe_Boomerang_01", "footstep_player_water_shallow_run",
+                          "Breakable_Stone_Ceramic_Break_Pot_Medium", "Construct_Common_Foley_Crumble",
+                          "Weapon_Elemental_Fire_Large_Whoosh", "footstep_creature_medium_stone_run",
+                          "Weapon_Heavy_Mace_Whoosh_Mid", "Voc_Death_Attack_Long_100", "Death_Crossover_Special",
+                          "sde_impact_generic_rock", "Construct_Common_Impact_Light_Ground", "death_scythe_weapon_foley",
+                          "voc_Player_Idle", "Despair_footstep_creature_large_run", "Chest_Rare_SpawnPortal",
+                          "D_Spawn_Portal"}) {
+        CAPTURE(n);
+        CHECK(Caption(n).empty());
+    }
+}
+
+TEST_CASE("captions: repeating sounds show once per cooldown and side") {
+    Cooldowns c;
+    const Rule* idle = Match("voc_Stalker_Idle");
+    REQUIRE(idle);
+    CHECK(idle->cooldown == doctest::Approx(5.0f));
+    CHECK(c.Allow(idle, Side::Left, 10));
+    CHECK_FALSE(c.Allow(idle, Side::Left, 12));  // the same side within 5 s
+    CHECK(c.Allow(idle, Side::Right, 12));       // another side
+    CHECK(c.Allow(idle, Side::Left, 15.1));
+    const Rule* puzzle = Match("Puzzle_Correct");  // no cooldown
+    CHECK(c.Allow(puzzle, Side::None, 1));
+    CHECK(c.Allow(puzzle, Side::None, 1));
+}
