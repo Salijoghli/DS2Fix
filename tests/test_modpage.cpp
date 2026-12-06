@@ -513,6 +513,21 @@ TEST_CASE("Mod Settings: the tooltip goes right on its row, a little in from its
     CHECK(Inside(tip, {kMargin, kMargin, kStageW - kMargin, kStageH - kMargin}));
 }
 
+TEST_CASE("Mod Settings: tooltips at the largest menu text size (150 %) stay inside the screen") {
+    for (auto& sc : kScreens)
+        for (bool cropped : {false, true}) {
+            Area a = AreaFor(sc, cropped);
+            Rect in{a.vis.l + kMargin, a.vis.t + kMargin, a.vis.r - kMargin, a.vis.b - kMargin};
+            for (int c = 0; c < a.cols; ++c)
+                for (int slot = 0; slot < a.Slots(); ++slot) {
+                    Rect row{a.ColX(c) + kBodyL, a.top + slot * kSlot + 5, a.ColX(c) + kBodyR,
+                             a.top + (slot + 1) * kSlot - 5};
+                    Rect tip = TipPlace(a.vis, row, kTipTextW * 1.5 + 12, 120, true);
+                    CHECK(Inside(tip, in));
+                }
+        }
+}
+
 TEST_CASE("Mod Settings: the mouse wheel and the scroll indicator scroll a tab by whole slots, to both ends") {
     Area a = AreaFor({1920, 1080, "16:9"}, false);
     double room = a.Room(), height = 13 * kSlot, end = height - room;

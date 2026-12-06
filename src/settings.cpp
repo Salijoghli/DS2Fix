@@ -39,6 +39,7 @@
 #include "fixes/keycombos.h"
 #include "fixes/keymove.h"
 #include "fixes/levelscaling.h"
+#include "fixes/menutext.h"
 #include "fixes/lightfade.h"
 #include "fixes/postfx.h"
 #include "fixes/savebackup.h"
@@ -491,6 +492,20 @@ std::vector<Setting> Build() {
              "Puts the name of who is talking in front of a subtitle (\"Death: ...\") when DS2Fix knows the speaker "
              "from the line's voice recording (main characters only; other lines stay as they are).",
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::subtitles::Reload});
+        constexpr const char* kText = "Accessibility/Text";
+        add({kText, L"MenuText", L"Size", "Menu text size",
+             "Bigger text where DS2Fix can enlarge it without breaking the layout: the item description (More Info), "
+             "DS2Fix's ability text in the item panel, the Mod Settings tooltips and the pause menu (the whole list "
+             "dialog is shown larger). The game's other menus keep their size.",
+             K::Float, 100, 100, 150, "%.0f%%", nullptr, {}, false, fixes::menutext::Reload});
+        add({kText, L"ItemPanel", L"RarityName", "Show item rarity",
+             "Writes the rarity after the name of weapons, armor and talismans (Common, Enchanted, Rare, Elite, "
+             "Legendary, Possessed), so it doesn't depend on the name's colour.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload});
+        add({kText, L"ItemPanel", L"LevelMarker", "Mark too-high levels",
+             "Items whose required level is above Death's get \"level too high\" after their name, not only a red "
+             "level number.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload});
     }
 
     // ---- Cheats
@@ -678,6 +693,9 @@ std::vector<Setting> Build() {
         {L"Appearance", L"AnyLook", "Off: only looks of items you have. On: every armor set and weapon."},
         {L"HUDLayout", L"Preset", "Sets the place and size of every HUD part at once, for your screen."},
         {L"Subtitles", L"SpeakerNames", "\"Death: ...\" in front of a subtitle when the speaker is known."},
+        {L"MenuText", L"Size", "Bigger item descriptions, item panel text, these tooltips and pause menu."},
+        {L"ItemPanel", L"RarityName", "The rarity after the name of weapons and armor (Common ... Possessed)."},
+        {L"ItemPanel", L"LevelMarker", "\"level too high\" after the name of items above Death's level."},
         {L"Lighting", L"StableLights", "Lights no longer switch on and off as you turn the camera."},
         {L"Graphics", L"GameSSAO", "The game's own soft shading in corners and under objects."},
         {L"PostFX", L"AmbientOcclusion", "DS2Fix's own ambient occlusion: darkens creases, corners and contact areas."},
