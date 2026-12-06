@@ -16,6 +16,7 @@
 #include "config.h"
 #include "diag/diag.h"
 #include "devplaces_list.h"
+#include "fixes/camera.h"
 #include "fixes/devtools.h"
 #include "fixes/gearscroll.h"
 #include "fixes/hud.h"
@@ -222,6 +223,15 @@ void Player() {
 // Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
 // goes once the change is confirmed.
 void Testing() {
+    // Jump camera changes: off by default (the game's jump camera) until they are finished.
+    bool jumpHold = fixes::camera::JumpHoldEnabled();
+    if (ImGui::Checkbox("Jump camera: hold through jumps", &jumpHold)) fixes::camera::SetJumpHold(jumpHold);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the view stays still in a jump and catches up after the landing; off: the game's camera");
+    bool shakeSkip = fixes::camera::LandingShakeSkip();
+    if (ImGui::Checkbox("Jump camera: skip the landing shake", &shakeSkip)) fixes::camera::SetLandingShakeSkip(shakeSkip);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a normal jump landing doesn't shake the camera (falls, heavy landings still do)");
     bool splitStill = fixes::gearscroll::SplitStill();
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();

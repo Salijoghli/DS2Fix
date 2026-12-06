@@ -88,9 +88,20 @@ struct EditorProbe {
 void SetProbe(bool on);  // on: clears the probe and starts filling it
 EditorProbe Probe();
 
-// Jump camera hold (see camera.cpp): always on; the setter is for the jump camera probe only (not saved). Any thread.
+// Jump camera hold (see camera.cpp): off by default until it is finished; F2 Dev > Testing switch and the jump camera
+// probe (not saved). Any thread.
 bool JumpHoldEnabled();
+// Horse probe only: riding Despair the aim camera is the game's own (no DS2Fix distance / side / height / aim higher).
+bool HorseGameAimOn();
+void SetHorseGameAim(bool on);
+// F2 Dev > Testing switches (session only, all on by default; each goes once its fix is confirmed in game): the
+// on-foot camera rides along with a moving lift; a jump on a moving lift gets no jump camera hold; rail cameras
+// (elevator rides) get no height / side offset. Any thread.
 void SetJumpHold(bool on);
+// F2 Dev > Testing switch (session only, off by default, with the jump camera hold): a normal jump landing's camera
+// shake is skipped.
+bool LandingShakeSkip();
+void SetLandingShakeSkip(bool on);
 
 // Jump camera check only (jumptest.cpp). Heights in game units, pitch in degrees (above the horizon).
 struct AerialStats {
@@ -113,7 +124,13 @@ struct AerialStats {
     float outDxy = 0;                  // the rendered camera's horizontal move (it should follow Death)
     // The last rendered gameplay matrix: correction still applied (0 once the release ease is over).
     float endDz = 0, endDpitch = 0;
-    bool easing = false;               // the release ease is running
+    bool easing = false;               // the release (catch-up / ease) is running
+    // The 0.5 s after a held landing: max change of the rendered camera against the last held one (should be ~0), and
+    // of the game's own camera against its own at landing; camera shakes skipped at normal landings.
+    unsigned landings = 0;
+    float landDz = 0, landDpitch = 0, landGameDz = 0, landGameDpitch = 0;
+    unsigned landShakesSkipped = 0;
+    unsigned landShakesBase = 0;  // the session's skipped count when recording started
     // The focus character's move states seen while recording, in order of first appearance (a move state desc is
     // one entry; its name: the desc's Name fields the game can turn into text, with offsets, else its class name).
     struct Move {

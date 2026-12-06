@@ -87,7 +87,10 @@
 //           at all during a slam or launch: held still all the way down), up to ground he touches mid-attack above
 //           the take-off height, ends on landing (also in a ground move state such as "Land" / "Idle - Move" while the
 //           grounded flag still reads clear on stairs), on a ledge or wall grab or when the
-//           platform camera stops running (wall climb, cinematics), and eases out over 0.35 s. A move state with its
+//           platform camera stops running (wall climb, cinematics). After landing the view stays where it
+//           was while the game's camera settles (until it stops moving for 0.2 s, at most 0.6 s), then the
+//           difference is absorbed along with the view's own turning / travel, else slowly over 4 s
+//           (jumpcamlogic.h Release), and a normal landing's camera shake is skipped (OnShakeAdd; not after falls or heavy landings). A move state with its
 //           own camera desc (the slam's "combatplatformcamerastate") may swap the camera state mid-air; the decision
 //           carries on across a swap and starts over only after a gap (level load).
 // Pause    While the game is paused (its pause count, framelimiter::Paused) its camera states don't run and its camera
@@ -422,7 +425,25 @@ void __fastcall AimUpdateDetour(uintptr_t state, float* out, float dt, uintptr_t
 }
 
 // ---- Shake
+std::atomic<double> g_landShakeUntil{-1.0};  // a normal held landing's camera shake is skipped until then (s)
+std::atomic<bool> g_landShakeSkip{false};     // F2 Dev Testing switch; off = the game's landing shake (with the jump hold)
+
+std::atomic<unsigned> g_landShakesSkipped{0};
+std::atomic<bool> g_logLandShake{false};
+
 void OnShakeAdd(safetyhook::Context& ctx) {
+    // A normal jump landing's shake: skipped (the jump camera keeps landings still). Falls and heavy landings keep it.
+    if (g_landShakeSkip.load(std::memory_order_relaxed) &&
+        CamSeconds() < g_landShakeUntil.load(std::memory_order_relaxed) &&
+        !ScriptedCamera(g_world.load(std::memory_order_relaxed))) {
+        if (!g_logLandShake.exchange(true))
+            logger::Info("Camera: landing shake skipped (game power {:.2f} / {:.2f}; jump landings stay still)",
+                         ctx.xmm2.f32[0], ctx.xmm3.f32[0]);
+        ctx.xmm2.f32[0] = 0.0f;
+        ctx.xmm3.f32[0] = 0.0f;
+        g_landShakesSkipped.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
     float k = g_shake.load(std::memory_order_relaxed);
     if (k == 1.0f) return;
     if (ScriptedCamera(g_world.load(std::memory_order_relaxed))) return;
@@ -716,12 +737,18 @@ unsigned g_jhApplied = 0;                     // hold id whose held values are s
 bool g_jhRendering = false;                   // the last gameplay matrix was held
 float g_heldZ = 0, g_heldPitch = 0, g_heldX = 0, g_heldY = 0;  // the camera when the hold started
 float g_lastDz = 0, g_lastDp = 0;             // correction applied to the last held matrix
-float g_easeDz = 0, g_easeDp = 0;
-double g_easeAt = -1;                         // release ease start (s), -1 = none
+float g_relDz = 0, g_relDp = 0;               // correction at landing (the plain ease, Dev switch off)
+jumpcam::Release g_release;                   // the release after landing (Dev switch on)
+double g_easeAt = -1;                         // release start (landing, s), -1 = none
+float g_lastGameZ = 0, g_lastGamePitch = 0;   // the game's camera on the last held matrix
+// The 0.5 s after a landing (jumptest): the rendered and the game's camera at landing.
+double g_landAt = -1, g_landAtReal = -1;  // landing time: camera clock, real time (log)
+float g_landZ = 0, g_landPitch = 0, g_landGameZ = 0, g_landGamePitch = 0;
 float g_prevZ = 0, g_prevPitch = 0, g_prevX = 0, g_prevY = 0;  // last rendered platform camera (after the hold) ...
 uint64_t g_prevFrame = 0;                                        // ... in this framelimiter frame (0 = none)
 
 float PitchOf(const float* m) { return std::asin(std::clamp(-m[10], -1.0f, 1.0f)) * 57.29578f; }  // forward = -back
+float YawOf(const float* m) { return std::atan2(-m[9], -m[8]) * 57.29578f; }
 
 // Turns the view rows (right, up, back) in place so the view's pitch changes by `deg` (+ = looks up), around the
 // horizontal axis forward x world up; works for either handedness of the game's matrix. The position row stays.
@@ -740,7 +767,17 @@ void HoldStats(const float* game, const float* m, bool held, float frameTurn) {
     s.endDz = m[14] - game[14];
     s.endDpitch = PitchOf(m) - PitchOf(game);
     s.easing = g_easeAt >= 0;
-    if (!held) return;
+    s.landShakesSkipped = g_landShakesSkipped.load(std::memory_order_relaxed) - s.landShakesBase;
+    if (!held) {
+        if (g_landAt >= 0 && CamSeconds() - g_landAt <= 0.5) {
+            auto mx = [](float& v, float d) { v = std::max(v, std::fabs(d)); };
+            mx(s.landDz, m[14] - g_landZ);
+            mx(s.landDpitch, PitchOf(m) - g_landPitch);
+            mx(s.landGameDz, game[14] - g_landGameZ);
+            mx(s.landGameDpitch, PitchOf(game) - g_landGamePitch);
+        }
+        return;
+    }
     ++s.heldMatrices;
     auto mx = [](float& v, float d) { v = std::max(v, std::fabs(d)); };
     mx(s.gameDz, game[14] - g_heldZ);
@@ -771,12 +808,14 @@ void ApplyJumpHold(float* m) {
     if (!prev) {  // back from another camera (cinematic, rail, menu): nothing carried over
         g_jhRendering = false;
         g_easeAt = -1;
+        g_release.active = false;
     }
     float dz = 0, dp = 0, frameTurn = 0;
     if (held) {
         unsigned id = g_jhId.load(std::memory_order_relaxed);
         if (id != g_jhApplied || !g_jhRendering) {  // take-off: hold the camera as it was rendered last
             g_jhApplied = id;
+            g_landAt = -1;
             g_heldZ = prev ? g_prevZ : m[14];
             g_heldPitch = prev ? g_prevPitch : pitch;
             g_heldX = prev ? g_prevX : m[12];
@@ -799,19 +838,48 @@ void ApplyJumpHold(float* m) {
         }
         g_lastDz = dz;
         g_lastDp = dp;
+        g_lastGameZ = m[14];
+        g_lastGamePitch = pitch;
         g_jhRendering = true;
     } else {
-        if (g_jhRendering) {  // landed (or the hold was switched off / the camera state changed): ease out
+        if (g_jhRendering) {  // landed (or the hold was switched off / the camera state changed): release
             g_jhRendering = false;
-            g_easeDz = g_lastDz;
-            g_easeDp = g_lastDp;
+            g_relDz = g_lastDz;
+            g_relDp = g_lastDp;
             g_easeAt = now;
+            g_release.Begin(now, g_prevZ, g_prevPitch, m[14], pitch, YawOf(m), m[12], m[13]);
+
+            g_landAt = now;
+            g_landAtReal = timing::Seconds();
+            g_landZ = g_prevZ;
+            g_landPitch = g_prevPitch;
+            g_landGameZ = g_lastGameZ;
+            g_landGamePitch = g_lastGamePitch;
+            if (g_recording.load(std::memory_order_relaxed)) {
+                std::lock_guard lock(g_statsMx);
+                ++g_stats.landings;
+            }
         }
         if (g_easeAt >= 0) {
-            float w = jumpcam::EaseOutWeight(static_cast<float>((now - g_easeAt) / kHoldEase));
-            if (w <= 0.0f) g_easeAt = -1;
-            dz = g_easeDz * w;
-            dp = g_easeDp * w;
+            if (g_release.active) {  // still at landing while the game's camera settles, then a slow blend
+                if (g_release.Step(now, m[14], pitch, YawOf(m), m[12], m[13])) {
+                    dz = g_release.dz;
+                    dp = g_release.dp;
+                } else {
+                    g_easeAt = -1;
+                    // The two clocks should agree outside pauses: a camera clock far behind the real one means a
+                    // landing that stood still too long (report 2026-12-03, the clock stood still in gameplay).
+                    static int logs = 0;
+                    if (logs++ < 20)
+                        logger::Info("Camera: landing release over after {:.2f} s ({:.2f} s real time)",
+                                     now - g_landAt, timing::Seconds() - g_landAtReal);
+                }
+            } else {  // Dev switch off: the plain ease from the correction at landing
+                float w = jumpcam::EaseOutWeight(static_cast<float>((now - g_easeAt) / kHoldEase));
+                if (w <= 0.0f) g_easeAt = -1;
+                dz = g_relDz * w;
+                dp = g_relDp * w;
+            }
         }
     }
     m[14] += dz;
@@ -1223,6 +1291,7 @@ void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, r
     f.traversal = !desc || (kind & kNameTraversal) != 0;
     f.groundName = (kind & kNameGround) != 0;
     unsigned holdsBefore = g_tracker.holds;
+    bool wasHolding = g_tracker.Holding();
     bool on = g_jumpHold.load(std::memory_order_relaxed);
     if (on != g_holdLogOn) {  // the probe switch, as the hold log sees it
         g_holdLogOn = on;
@@ -1241,6 +1310,12 @@ void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, r
                      "take-off)",
                      PhaseName(g_tracker.phase), g_tracker.why, name, flags, f.slam ? " slam" : "",
                      f.launch ? " launch" : "", f.grounded, f.focus - g_tracker.focus0);
+    }
+    if (on && wasHolding && g_tracker.phase == jumpcam::Phase::Ground) {  // a held landing: still, unless heavy
+        char name[128];
+        MoveName(ms, desc, name, sizeof name);
+        if (!jumpcam::NameHas(name, "heavy") && !jumpcam::NameHas(name, "hard"))
+            g_landShakeUntil.store(f.now + jumpcam::kLandShakeWindow, std::memory_order_relaxed);
     }
     g_jhId.store(g_tracker.holds, std::memory_order_relaxed);
     g_jhDrop.store(g_tracker.Drop(f.focus), std::memory_order_relaxed);
@@ -1262,7 +1337,7 @@ void LogSettings() {
     logger::Info("Camera: distance x{:.2f}, height {:+.0f}, side {:+.0f}, shake {:.0f}%, jump camera hold {}, aim higher "
                  "{:.0f} degrees {}",
                  g_distance.load(), g_height.load(), g_side.load(), g_shake.load() * 100.0f,
-                 g_jumpHold.load() ? "on" : "off (probe)", g_aimUpDeg.load(), g_aimHigh.load() ? "on" : "off (probe)");
+                 g_jumpHold.load() ? "on (F2 Dev test switch)" : "off (the game's jump camera)", g_aimUpDeg.load(), g_aimHigh.load() ? "on" : "off (probe)");
 }
 
 bool HookInline(const PatchSpec& spec, SafetyHookInline& hook, void* detour, const char* what) {
@@ -1368,6 +1443,12 @@ EditorProbe Probe() {
 
 bool JumpHoldEnabled() { return g_jumpHold.load(std::memory_order_relaxed); }
 
+bool LandingShakeSkip() { return g_landShakeSkip.load(std::memory_order_relaxed); }
+void SetLandingShakeSkip(bool on) {
+    if (g_landShakeSkip.exchange(on) != on)
+        logger::Info("Camera: jump landing shake {} (Dev tab)", on ? "skipped" : "kept");
+}
+
 bool AimHighEnabled() { return g_aimHigh.load(std::memory_order_relaxed); }
 float AimHighDegrees() { return g_aimUpDeg.load(std::memory_order_relaxed); }
 
@@ -1394,7 +1475,10 @@ void SetJumpHold(bool on) {
 
 void AerialRecord(bool on) {
     std::lock_guard lock(g_statsMx);
-    if (on) g_stats = AerialStats{};
+    if (on) {
+        g_stats = AerialStats{};
+        g_stats.landShakesBase = g_landShakesSkipped.load(std::memory_order_relaxed);
+    }
     g_recording.store(on, std::memory_order_relaxed);
 }
 

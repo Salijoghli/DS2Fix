@@ -23,13 +23,17 @@
 // while the camera is held, its height and pitch against the camera at take-off, next to what the game's own matrix
 // did in the same frames. Each round logs Death's rise, the held updates / matrices, the game's and the rendered
 // camera's up/down and pitch change, the sideways follow, the correction left at the end, and every move state Death
-// went through (name, flags, frames). "JumpTest: RESULT PASS|FAIL|SKIP": PASS needs, in every round, the hold acting
+// went through (name, flags, frames), and for the 0.5 s after each landing how far the rendered camera moved against
+// the last held one (FAIL from 2 units / 0.5 deg: landings must be still) next to the game's own camera, and the
+// landing shakes skipped. "JumpTest: RESULT PASS|FAIL|SKIP": PASS needs, in every round, the hold acting
 // (5+ held matrices), the rendered camera within 2 units and 0.5 degrees of take-off while held, and back on the
 // game's camera (correction under 0.5 / 0.05 deg) after landing. A round is SKIP when Death rose less than 20 units
 // (no jump came out), in rounds 2-4 no AirAttack move state showed up, or in round 4 no slam move state (no
 // secondary key, or the secondary weapon isn't a heavy one). Rounds 4-6 also FAIL when the hold started over or
 // ended mid-air; round 7 FAILs on any hold (SKIP when no roll / evade move state showed up). Held matrices that the
 // hold turned toward Death to keep him in the picture (KeepInFrame) don't count as pitch changes; they are logged. Phase changes of the first 20 holds of every session are logged too.
+// Nothing is pressed while the game isn't in gameplay (pause menu, Mod Settings, other menus, scenes, loading) or the
+// F2 menu is open: the round in progress is dropped and runs again after 2 s back in gameplay ("JumpTest: paused").
 // Needs: Death standing on open, flat ground with headroom (no ledge, water or enemies close by), and the game
 // window in the foreground. Keys come from the gameplay bindings (keyboard key or mouse button; Primary Attack is the
 // left mouse button by default). Flag file content: "rounds=<n>" repeats the eight rounds n times (1-4, default 1),

@@ -23,6 +23,7 @@
 #include "input.h"
 #include "jumpcamlogic.h"
 #include "log.h"
+#include "menu/menu.h"
 #include "timing.h"
 
 namespace jumptest {
@@ -113,7 +114,7 @@ void SendVk(int vk, bool up) {
     input::Send(in);
 }
 
-enum class Step { WaitGameplay, Settle, Run, Done };
+enum class Step { WaitGameplay, Settle, Run, Paused, Done };
 Step g_step = Step::WaitGameplay;
 timing::Sustain g_steady;
 double g_delay = 0;  // flag file "delay=<s>": extra gameplay seconds before starting (combined sessions)
@@ -186,6 +187,10 @@ void Judge(int round, const cam::AerialStats& s, bool timedOut) {
     if (s.framedMatrices)
         logger::Info("JumpTest:   kept Death in the picture: {} held matrices turned toward him, up to {:.1f} deg",
                      s.framedMatrices, s.maxFrameTurn);
+    if (s.landings)
+        logger::Info("JumpTest:   0.5 s after landing: the rendered camera moved {:.2f} up/down, {:.3f} deg pitch "
+                     "(limits {:.0f} / {:.1f}); the game's own {:.2f} / {:.3f} deg; {} landing shake(s) skipped",
+                     s.landDz, s.landDpitch, kMaxDz, kMaxDpitch, s.landGameDz, s.landGameDpitch, s.landShakesSkipped);
     LogMoves(s);
     char buf[200];
     auto problem = [&](const char* what) {
@@ -305,6 +310,12 @@ void Judge(int round, const cam::AerialStats& s, bool timedOut) {
             problem(buf);
             bad = true;
         }
+    }
+    if (s.landings && (s.landDz >= kMaxDz || s.landDpitch >= kMaxDpitch)) {
+        std::snprintf(buf, sizeof buf, "the camera moved %.1f / %.2f deg in the 0.5 s after landing (game %.1f / %.2f)",
+                      s.landDz, s.landDpitch, s.landGameDz, s.landGameDpitch);
+        problem(buf);
+        bad = true;
     }
     if (timedOut || s.holding) {
         problem("still held at the end (no landing seen)");
@@ -434,10 +445,27 @@ void StartSettle(double now) {
 void OnTick() {
     if (g_step == Step::Done) return;
     double now = timing::Seconds();
-    if (g_step != Step::WaitGameplay && !fixes::gamestate::InGameplay()) return Finish("SKIP", "left gameplay");
+    // Keys only reach gameplay: while a game menu, the pause menu, a scene or the F2 menu is up nothing is pressed (the
+    // round in progress is dropped and run again once back in gameplay for 2 s).
+    bool playing = fixes::gamestate::InGameplay() && !menu::IsOpen();
+    bool ownPause = g_step == Step::Run && KindOf(g_round) == Kind::AimPause;  // that round opens the pause menu
+    if ((g_step == Step::Settle || g_step == Step::Run) && !playing && !ownPause) {
+        Release();
+        ReleaseAim();
+        if (g_step == Step::Run) cam::AerialRecord(false);
+        logger::Info("JumpTest: paused in round {} (not in gameplay: {}); it runs again once back", g_round + 1,
+                     menu::IsOpen() ? "DS2Fix menu" : fixes::gamestate::Reason());
+        g_step = Step::Paused;
+        g_steady = {};
+        return;
+    }
     switch (g_step) {
+        case Step::Paused:
+            if (!g_steady.Update(playing && !cam::ScriptedCameraActive(), now, 30, 2.0)) return;
+            logger::Info("JumpTest: back in gameplay, round {} again", g_round + 1);
+            return StartSettle(now);
         case Step::WaitGameplay:
-            if (!g_steady.Update(fixes::gamestate::InGameplay() && !cam::ScriptedCameraActive(), now, 30, 2.0 + g_delay)) return;
+            if (!g_steady.Update(playing && !cam::ScriptedCameraActive(), now, 30, 2.0 + g_delay)) return;
             // The gameplay bindings (context 0): Primary Attack is the left mouse button there by default and
             // Enter only in the menus' context, which BoundKey (any context, keyboard only) would pick.
             if (!g_jumpKey) g_jumpKey = fixes::keybinds::GameplayInput(kCmdJump);
