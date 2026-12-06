@@ -13,6 +13,11 @@ Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[
 ## Unreleased
 
 ### New
+- **Skip in-game scenes can be switched off**: Controls → Scenes → **Skip in-game scenes** (`[CutsceneSkip]
+  Enabled`, on). Off: no Skip prompt and no skipping in any scene, the game's own skippable cutscenes and
+  pre-rendered videos included. Next to it, **Show skip prompt** (`[CutsceneSkip] ShowPrompt`, on): off hides the
+  Skip prompt in every scene and video while Space, Enter or a left click still skip at once (Esc too in the short
+  scenes; in story cutscenes and videos Esc still pauses, as in the game).
 - **No blur at 0 % camera shake**: Controls → Camera → **Camera shake** (`[Camera] Shake`) now also scales the radial
   screen blur that comes with hits, landings and slams; at 0 % no shake blur plays at all, cutscenes included.
 - **Colour-blind filter** (off): Accessibility → **Colour-blind filter** (`[Vision] ColorBlind`: Protanopia,

@@ -75,6 +75,22 @@ inline bool PromptConfirms(bool shown, double shownFor, bool promptKey) {
     return shown && promptKey && std::isfinite(shownFor) && shownFor >= kPromptMinShown;
 }
 inline bool GameConfirmCounts(bool padUsedLast) { return padUsedLast; }
+
+// The two options ([CutsceneSkip] Enabled = skip in-game scenes, ShowPrompt = show the Skip prompt; both on by
+// default, read live). The game's prompt runs (its own in Skippable scenes, the one DS2Fix raises in the others) only
+// with both on; the pre-rendered videos are Skippable scenes and follow the same.
+inline bool GamePromptAllowed(bool enabled, bool showPrompt) { return enabled && showPrompt; }
+// Keys that skip at once (keyboard; a left click too): Space and Esc always, Enter only with the prompt hidden (there is
+// nothing to show, so it skips directly; with the prompt shown Enter confirms it). Movement and other keys never.
+constexpr int kSpace = 0x20, kEsc = 0x1B, kEnter = 0x0D;
+inline bool SkipsAtOnce(int vk, bool showPrompt, bool escToGame) {
+    return vk == kSpace || (vk == kEsc && !escToGame) || (vk == kEnter && !showPrompt);
+}
+// With the prompt hidden, DS2Fix skips the game's own Skippable scenes itself (their prompt was the only way): the
+// press sets the instance's skipped flag, the game's own skip path (its scripts expect onSkipped there).
+inline bool HandlesGameSkippable(bool enabled, bool showPrompt, bool skippable) {
+    return enabled && !showPrompt && skippable;
+}
 // The game's confirm sets "confirmed" and clears "shown" in one write (word 0x100 at +0x30), which also stops it
 // drawing the prompt. Undoing it puts the prompt back up (it was up: the game only confirms a shown prompt), with its
 // shown-at time kept, so it stays drawn and the next fresh Enter confirms it (Enter opening the prompt: its own press,
