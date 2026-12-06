@@ -355,7 +355,7 @@ TEST_CASE("HealthSide Right places health and gear as the exact mirror image, wi
 
 TEST_CASE("the gilt and the gem counter (Souls) stay one row in every preset and at every Scale") {
     // Souls = gilt counter (bottom left) + gem / Boatman coin counter right of it on the same baseline (as in the
-    // user's 2560x1440 screenshot: the gem counter ends near 445 units); the group's anchor is its bottom-left.
+    // a 2560x1440 screenshot from play: the gem counter ends near 445 units); the group's anchor is its bottom-left.
     for (auto& sc : kScreens) {
         double u = sc.h / 720.0;
         hp::Rect gilt{40 * u, 620 * u, 170 * u, 670 * u}, gem{320 * u, 628 * u, 445 * u, 670 * u};
@@ -439,6 +439,16 @@ TEST_CASE("moving a part by hand turns the HUD preset into Custom (it stays Cust
     CHECK(settings::Read(*x).f == doctest::Approx(0.0f));
     CHECK(settings::Read(*preset).text == L"Original");
     CHECK_FALSE(settings::Visible(*x));  // a preset sets the part rows: hidden
+    // The per-part Hide and Always show rows stay with every preset (reported in play 2026-12-03: Hide Soul Splitter prompt
+    // not found with Compact); they apply with any preset (fixes/hud.cpp reads them on their own).
+    for (auto* key : {L"HideMinimap", L"HideButtonPrompts", L"HideBossHealth", L"HideComboCounter", L"HideSouls",
+                      L"HideReticle", L"HideSplitterPrompt", L"AlwaysShowHealth", L"AlwaysShowPotions",
+                      L"AlwaysShowGilt"}) {
+        const settings::Setting* h = Find(L"HUD", key);
+        REQUIRE(h != nullptr);
+        CHECK(h->visible == nullptr);
+        CHECK(settings::Visible(*h));
+    }
     const settings::Setting* side = Find(L"HUDLayout", L"HealthSide");
     REQUIRE(side != nullptr);
     CHECK(settings::Visible(*side));
@@ -720,4 +730,54 @@ TEST_CASE("HUD corner: the gear icon stays in line with the health bars on the t
                 double unit = sc.h / 720.0;
                 CHECK(std::fabs((r[2].t - r[0].t) - s[2] / 100 * (g[2].t - g[0].t)) <= unit + 0.5);
             }
+}
+
+TEST_CASE("HUD corner: the ammo pips go beside the icon's other side at the game's distance (MirrorBeside)") {
+    // The game's layout (hudcanvas stage units): the pips clip at 883 with its pips 60..156 about its origin, left of
+    // the gear icon art at 1085..1149 (a 46 unit gap).
+    const double baseX = 883, lo = 60, hi = 156, artL = 1085, artR = 1149, cDef = (artL + artR) / 2;
+    for (double k : {0.5, 0.8, 1.0, 1.25})
+        for (double cNow : {cDef, 100.0, 40.0}) {
+            CAPTURE(k);
+            CAPTURE(cNow);
+            double x = hp::MirrorBeside(baseX, lo, hi, cDef, cNow, k);
+            double l = x + k * lo, r = x + k * hi;          // the pips now
+            double iconR = cNow + k * (artR - artL) / 2;    // the icon art's right edge now
+            CHECK(l > iconR);                                // right of the icon
+            CHECK(std::fabs((l - iconR) - k * (artL - (baseX + hi))) < 1e-9);  // the game's gap, scaled
+            CHECK(std::fabs((r - l) - k * (hi - lo)) < 1e-9);
+        }
+    // Same scale, icon in place: the exact mirror image about the icon's centre.
+    double x = hp::MirrorBeside(baseX, lo, hi, cDef, cDef, 1.0);
+    CHECK(std::fabs((x + lo) - (2 * cDef - (baseX + hi))) < 1e-9);
+}
+
+TEST_CASE("the gear icon's measured content stays put through its use flash (SteadyRect)") {
+    hp::SteadyRect s;
+    const hp::Rect rest{40, 20, 280, 260}, flash{0, 0, 300, 300}, other{50, 30, 290, 270};
+    CHECK(s.Step(rest, 0.0));  // the first measure is taken at once
+    CHECK(s.cur.t == 20);
+    // A measure mid-flash, then rest again: no change.
+    CHECK_FALSE(s.Step(flash, 1.0));
+    CHECK_FALSE(s.Step(rest, 2.0));
+    CHECK(s.cur.t == 20);
+    // Flashes caught by two measures in a row (shorter than the hold): no change either.
+    CHECK_FALSE(s.Step(flash, 3.0));
+    CHECK_FALSE(s.Step(flash, 4.0));
+    CHECK_FALSE(s.Step(rest, 5.0));
+    CHECK(s.cur.t == 20);
+    // Measure noise within the tolerance is the same content.
+    CHECK_FALSE(s.Step({40.3, 19.8, 280.2, 260.4}, 6.0));
+    CHECK(s.cur.t == 20);
+    // A real change (held for the hold time) is taken.
+    CHECK_FALSE(s.Step(other, 7.0));
+    CHECK_FALSE(s.Step(other, 8.0));
+    CHECK(s.Step(other, 9.0));
+    CHECK(s.cur.t == 30);
+    // A candidate that keeps changing never replaces it.
+    CHECK_FALSE(s.Step({0, 0, 300, 300}, 10.0));
+    CHECK_FALSE(s.Step({10, 5, 300, 300}, 11.0));
+    CHECK_FALSE(s.Step({0, 0, 300, 300}, 12.0));
+    CHECK_FALSE(s.Step({10, 5, 300, 300}, 13.0));
+    CHECK(s.cur.t == 30);
 }
