@@ -39,6 +39,7 @@
 #include "fixes/postfx.h"
 #include "fixes/sacrifice.h"
 #include "fixes/savebackup.h"
+#include "fixes/shop.h"
 #include "fixes/randomizer.h"
 #include "fixes/renderer.h"
 #include "menu/cameditor.h"
