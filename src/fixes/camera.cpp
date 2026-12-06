@@ -30,7 +30,7 @@
 //           and swinging round) and the auto-rotate step (off = no yaw / tilt recentering after AutoCenterDelay
 //           without camera input, and none forced by scripts). It does not depend on mouse vs pad. It does not cover
 //           WallClimbCameraState, which recenters on its own timer. DS2Fix extends the game's option instead of
-//           adding its own (user: one switch, where the game already has it): while the option is off, the
+//           adding its own (one switch, where the game already has it): while the option is off, the
 //           wall-climb camera's "recenter now" flag is cleared before it is checked. The Options pointer is taken
 //           from the two PlatformCamera checks (rbx / r13 there), which run every frame on foot.
 //           With the option off the follow step moves the camera only along its flattened right vector (Death's
@@ -53,13 +53,38 @@
 //           2026-12-04) never count, and ends when Death steps off or jumps (no ground object
 //           for 3 frames), stands on another object, or the platform stood still for 0.5 s; both are logged
 //           ("Camera: moving platform ride ..."). Rail cameras and cinematics don't run the platform camera, so
-//           nothing is carried there. The height / side offset and FOV apply on top as always.
+//           nothing is carried there. The height / side offset and FOV apply on top as always. The decision is
+//           liftlogic::Ride (unit tested).
+//           A jump that takes off during a ride (or within 0.5 s of one) gets no jump camera hold: the hold keeps the
+//           camera at its take-off height in the world while the lift keeps moving Death, so on a lift going down a
+//           jump left the camera high above him (2026-12-02; liftlogic::LiftJump). Logged "Camera: jump on a moving
+//           lift ...".
+//           F2 Dev > Testing: "Lift: camera rides along", "Lift: jumps keep the game's camera" and "Rail cameras: no
+//           height/side offset" (all on; off = as before each fix).
 // Aim       TargetCameraState (aiming Redemption, Deathgrip, a pickup gun, ...) eases its side / up offset, distance
 //           and FOV toward its desc values in one function. Around that call the desc values are replaced by the
 //           on-foot camera's (last seen platform distance and FOV, no side / up offset) and restored right after; the
 //           focus height is replaced the same way where it is read. So aiming never zooms in (always on). Instead,
 //           while that blend step ran in the last kAimSeenS, the side offset (see Height / side) gets kAimSide more,
 //           eased in and out like the offset itself, so the reticle sits beside Death instead of on his head.
+// Aim on    Riding Despair (2026-12-05, like aiming on foot, which no longer changes the camera): no zoom and no FOV
+// the horse change either. The aim camera's distance and FOV are the riding
+//           camera's as rendered just before the aim (its distance from the aim's focus point, worked out once per
+//           aim; horseaimlogic.h, unit tested). The game's side /
+//           up offset (ruintargetcamerastate: side 60, up 0) stays: the aim ray runs parallel to the view as far
+//           beside Death as that offset, at any distance, so it clears him and the horse. The focus height and the
+//           pitch limits are the game's, no aim side offset, no aim higher. Logged once per ride ("Camera: riding
+//           Despair: aiming keeps the riding view ..."). The horse probe can switch to the game's own aim camera
+//           (as from 2026-12-02 to -05) to compare.
+//           Before (fix, 2026-12-02; reported in play: aiming Redemption from the horse, the pistol sometimes
+//           doesn't shoot): the horse aims with the same TargetCameraState, so the on-foot changes above applied there too:
+//           the camera pulled back to the platform camera's distance, its side / up offset 0 (the horse's aim camera
+//           sits 38 to the right: over the shoulder), the focus height of the on-foot desc and the aim-higher orbit
+//           clamp. The game's aim ray comes from that camera through the reticle; centred right behind Death it runs
+//           through him and on into Despair's head and neck in front of him (the player is ignored by the aim trace,
+//           his mount most likely not), so the aim point sat on the horse and the shot went nowhere, more often the
+//           lower the view. While gearscroll::Riding() (the gear owner's mounted flag) the aim camera is left to the
+//           game: no distance / side / height / FOV replacement, no aim side offset, no aim higher.
 // Aim       Aim higher (always on, 80 degrees; aimpitchlogic.h; the aim pitch probe can switch it): the aim camera
 // pitch    keeps its pitch within its desc's MinTiltAngle .. MaxTiltAngle (on foot 35 degrees down / 35 up). Around the
 //           state's update (kCamAimUpdate) MaxTiltAngle is raised to the setting and put back right after, so both
@@ -68,6 +93,7 @@
 //           aimpitch::kFloor of Death's feet), the matrix's position is moved back to the orbit at that limit (and the
 //           look-at with it): the camera stays put and only the view turns up, never into the ground or into Death.
 //           The game's aim ray comes from this matrix (next update), so shots go where the reticle is.
+//           (2026-12-04, reported in play: aiming the demon gun steeply up left only his head at the bottom edge).
 // Shake     Every camera shake is added through one function; its horizontal / vertical power are scaled (0 = the
 //           shake is not added at all; its screen blur still plays). Shakes started during cinematics are left alone.
 // Jump      Jump camera hold (always on; the jump camera probe can switch it off): when Death leaves
@@ -127,13 +153,16 @@
 #include <safetyhook.hpp>
 
 #include "aimpitchlogic.h"
+#include "horseaimlogic.h"
 #include "config.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
+#include "fixes/gearscroll.h"
 #include "fixes/itemhelp.h"
 #include "gearlist.h"
 #include "campauselogic.h"
 #include "jumpcamlogic.h"
+#include "liftlogic.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -316,8 +345,102 @@ void NoteAim(uintptr_t state) {  // after the blend step: what the state uses no
     g_aimSteps.fetch_add(1, std::memory_order_relaxed);
 }
 
+// Riding Despair (see "Aim on the horse"): the normal view with the game's over-the-shoulder offset, or (horse probe
+// only, to compare) the game's own aim camera.
+std::atomic<bool> g_horseGameAim{false};
+std::atomic<bool> g_horseAimLogged{false};
+// The riding camera as last rendered before an aim (MatrixDetour, while riding and not aiming): position, own FOV.
+std::atomic<float> g_rideCam[3] = {NAN, NAN, NAN};
+std::atomic<float> g_rideFov{NAN};
+// The horse aim state's distance / FOV, set once per aim (AimBlendDetour, game thread).
+uintptr_t g_horseAimState = 0;
+int g_horseAimTries = 0;
+float g_horseZoom = NAN, g_horseFov = NAN;
+
+bool HorseGameAim() {
+    if (!g_horseGameAim.load(std::memory_order_relaxed) || !gearscroll::Riding()) {
+        if (!gearscroll::Riding()) g_horseAimLogged.store(false, std::memory_order_relaxed);
+        return false;
+    }
+    return true;
+}
+
+// Riding Despair, the normal view (horseaimlogic.h): the blend's distance and FOV are the riding camera's as it was
+// just before the aim (worked out once per aim), the game's side / up offset stays (the aim ray clears Death and the
+// horse); no aim side offset, focus height and aim higher are the game's.
+void HorseAim(uintptr_t state, float dt) {
+    uintptr_t desc = state ? Read<uintptr_t>(state + 0x40) : 0;
+    if (!desc) {
+        g_aimHook.call<void>(state, dt);
+        NoteAim(state);
+        return;
+    }
+    auto* d = reinterpret_cast<float*>(desc);
+    auto* st = reinterpret_cast<float*>(state);
+    const horseaim::View game{d[0x38 / 4], d[0x3C / 4], d[0x40 / 4], d[0x64 / 4]};
+    const bool fresh = state != g_horseAimState;
+    if (fresh) {
+        g_horseAimState = state;
+        g_horseAimTries = 0;
+        g_horseZoom = g_horseFov = NAN;
+    }
+    // Once per aim, the riding camera's distance from the aim's focus point (Death + focus height); the focus point
+    // may not be set on the state's first frame, so a few tries.
+    if (std::isnan(g_horseZoom) && g_horseAimTries < 5) {
+        ++g_horseAimTries;
+        const float* f = st + 0x80 / 4;
+        const float c[3] = {g_rideCam[0].load(std::memory_order_relaxed), g_rideCam[1].load(std::memory_order_relaxed),
+                            g_rideCam[2].load(std::memory_order_relaxed)};
+        const float dist = std::sqrt((c[0] - f[0]) * (c[0] - f[0]) + (c[1] - f[1]) * (c[1] - f[1]) +
+                                     (c[2] - f[2]) * (c[2] - f[2]));
+        g_horseZoom = horseaim::DistanceFor(dist, game.side, game.up);
+        g_horseFov = g_rideFov.load(std::memory_order_relaxed);
+        if (std::isnan(g_horseZoom) && g_horseAimTries == 5)
+            logger::Info("Camera: riding Despair: no riding camera distance for the aim (camera {:.0f} from the aim's "
+                         "focus point); the on-foot distance is used",
+                         dist);
+    }
+    const float nZoom = g_platMaxGame * g_distance.load(std::memory_order_relaxed);
+    const horseaim::View v = horseaim::Targets(game, g_horseZoom, g_horseFov, nZoom);
+    if (fresh) {  // the game starts a new aim state at its desc values: start at ours (offsets as the game's)
+        st[0xC0 / 4] = v.side;
+        st[0xC4 / 4] = v.up;
+        st[0xC8 / 4] = v.zoom;
+    }
+    if (!std::isnan(g_horseZoom) && !g_horseAimLogged.exchange(true))
+        logger::Info("Camera: riding Despair: aiming keeps the riding view (game distance {:.0f} -> {:.0f}, FOV {:.1f} "
+                     "-> {:.1f}); the game's over-the-shoulder offset (side {:.0f}, up {:.0f}) stays so shots clear "
+                     "Death and Despair; no aim higher",
+                     game.zoom, v.zoom, game.fov, v.fov, game.side, game.up);
+    d[0x38 / 4] = v.zoom;
+    d[0x64 / 4] = v.fov;
+    g_aimHook.call<void>(state, dt);
+    NoteAim(state);
+    d[0x38 / 4] = game.zoom;
+    d[0x64 / 4] = game.fov;
+}
+
 void __fastcall AimBlendDetour(uintptr_t state, float dt) {
     NoteGameplayState(state);
+    if (HorseGameAim()) {
+        if (!g_horseAimLogged.exchange(true)) {
+            uintptr_t desc = state ? Read<uintptr_t>(state + 0x40) : 0;
+            auto* d = reinterpret_cast<const float*>(desc);
+            logger::Info("Camera: riding Despair: the aim camera is the game's own (distance {:.0f}, side {:.0f}, up "
+                         "{:.0f}, FOV {:.1f}; no aim higher)",
+                         d ? d[0x38 / 4] : NAN, d ? d[0x3C / 4] : NAN, d ? d[0x40 / 4] : NAN, d ? d[0x64 / 4] : NAN);
+        }
+        g_lastAimState = 0;  // off the horse the next aim starts at DS2Fix's values again
+        g_aimHook.call<void>(state, dt);
+        NoteAim(state);
+        return;
+    }
+    if (gearscroll::Riding()) {
+        g_lastAimState = 0;  // off the horse the next aim starts at the on-foot values again
+        HorseAim(state, dt);
+        return;
+    }
+    g_horseAimState = 0;  // the next aim on the horse is worked out again
     g_aimSeenT.store(timing::Seconds(), std::memory_order_relaxed);
     uintptr_t desc = state ? Read<uintptr_t>(state + 0x40) : 0;
     if (!desc) {
@@ -358,7 +481,7 @@ void __fastcall AimBlendDetour(uintptr_t state, float dt) {
 }
 
 void OnAimHeight(safetyhook::Context& ctx) {
-    if (std::isnan(g_platHeight)) return;
+    if (std::isnan(g_platHeight) || gearscroll::Riding()) return;  // on the horse the game's focus height
     ctx.xmm0.f32[0] = g_platHeight;
 }
 
@@ -372,7 +495,7 @@ AimPitchSample g_aimPitchSample;
 
 void __fastcall AimUpdateDetour(uintptr_t state, float* out, float dt, uintptr_t a4) {
     uintptr_t desc = state ? Read<uintptr_t>(state + 0x40) : 0;
-    const bool on = g_aimHigh.load(std::memory_order_relaxed);
+    const bool on = g_aimHigh.load(std::memory_order_relaxed) && !gearscroll::Riding();
     if (!desc || !out) {
         g_aimUpdateHook.call<void>(state, out, dt, a4);
         return;
@@ -721,9 +844,15 @@ void ApplyFree(float* m) {
     g_freeApplied.fetch_add(1, std::memory_order_relaxed);
 }
 
+// ---- Elevator / lift switches (F2 Dev > Testing, session only, all on; see "Moving platforms" and "Height / side")
+std::atomic<bool> g_liftRide{true};      // "Lift: camera rides along": the on-foot camera carried with a moving lift
+std::atomic<bool> g_liftJump{true};      // "Lift: jumps keep the game's camera": no jump hold on a moving lift
+std::atomic<bool> g_railNoOffset{true};  // "Rail cameras: no height/side offset"
+std::atomic<double> g_lastRideAt{-1e9};  // CamSeconds of the last frame a lift ride was active
+
 // ---- Jump camera hold: shared state (decision: OnAerialUpdate, game thread; render: ApplyJumpHold, matrix hook)
 constexpr double kHoldEase = 0.35;            // s, release ease after landing
-std::atomic<bool> g_jumpHold{true};           // probe switch (not saved)
+std::atomic<bool> g_jumpHold{false};          // F2 Dev Testing switch (not saved); off = the game's jump camera (unfinished)
 std::atomic<bool> g_jhActive{false};          // the decision says "held"
 std::atomic<unsigned> g_jhId{0};              // counts up with every take-off (a new hold: new held values)
 std::atomic<float> g_jhDrop{0.0f};            // how far the held camera goes down with Death (<= 0)
@@ -736,6 +865,9 @@ AerialStats g_stats;
 
 // Matrix hook only.
 unsigned g_jhApplied = 0;                     // hold id whose held values are set
+bool g_jhDecided = false;                     // the decision said "held" last time (take-off = its rising edge)
+unsigned g_jhDecidedId = 0;                   // ... for this hold id
+bool g_jhLiftSkip = false;                    // the current hold is a jump on a moving lift: left to the game
 bool g_jhRendering = false;                   // the last gameplay matrix was held
 float g_heldZ = 0, g_heldPitch = 0, g_heldX = 0, g_heldY = 0;  // the camera when the hold started
 float g_lastDz = 0, g_lastDp = 0;             // correction applied to the last held matrix
@@ -804,7 +936,24 @@ void ApplyJumpHold(float* m) {
     bool fresh = framelimiter::Frame() - g_jhFrame.load(std::memory_order_relaxed) <= 3;
     bool held = fresh && g_jhActive.load(std::memory_order_relaxed) && g_jumpHold.load(std::memory_order_relaxed);
     float pitch = PitchOf(m);
-    double now = timing::Seconds();
+    double now = CamSeconds();
+    // A take-off on (or right off) a moving lift: left to the game's camera (liftlogic::LiftJump), the whole jump.
+    {
+        unsigned id = g_jhId.load(std::memory_order_relaxed);
+        if (held && (!g_jhDecided || id != g_jhDecidedId)) {  // a take-off
+            g_jhLiftSkip = g_liftJump.load(std::memory_order_relaxed) &&
+                           liftlogic::LiftJump(now, g_lastRideAt.load(std::memory_order_relaxed));
+            static int logs = 0;
+            if (g_jhLiftSkip && logs++ < 20)
+                logger::Write(std::format("Camera: jump on a moving lift: the jump camera hold is left out (the lift "
+                                          "moves Death under a held camera; last ride frame {:.2f} s ago)",
+                                          now - g_lastRideAt.load(std::memory_order_relaxed)));
+        }
+        g_jhDecided = held;
+        g_jhDecidedId = id;
+        if (!held) g_jhLiftSkip = false;
+        if (g_jhLiftSkip) held = false;
+    }
     uint64_t frame = framelimiter::Frame();
     bool prev = g_prevFrame && frame - g_prevFrame <= 2;  // the platform camera rendered just before
     if (!prev) {  // back from another camera (cinematic, rail, menu): nothing carried over
@@ -908,6 +1057,14 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
             rail = RailCamera(world);  // every frame, so the state log works at any offset
         }
         g_gameplayActive.store(gameplayCam, std::memory_order_relaxed);
+        // Riding Despair and not aiming: the riding camera, for the horse aim's distance and FOV ("Aim on the horse").
+        // (The aim state's camera is the gameplay one; another camera object is never the aim.)
+        const bool aimCam = gameplayCam && g_stateName >= 0 &&
+                            std::string_view(kStateNames[g_stateName]) == "TargetCameraState";
+        if (cam && !aimCam && gearscroll::Riding() && !ScriptedCamera(world)) {
+            for (int i = 0; i < 3; ++i) g_rideCam[i].store(m[12 + i], std::memory_order_relaxed);
+            g_rideFov.store(fov::GetState().cameraDeg, std::memory_order_relaxed);
+        }
     }
     const bool editor = g_orbitOn.load(std::memory_order_relaxed) || g_probeOn.load(std::memory_order_relaxed);
     const bool free = g_freeOn.load(std::memory_order_relaxed);
@@ -948,7 +1105,8 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
     float game[16];
     if (m && editor) std::memcpy(game, m, sizeof game);
     if (m && gameplayCam && !rail && !ScriptedCamera(world)) ApplyJumpHold(m);
-    ApplyOffset(world, cam, m, rail);
+    ApplyOffset(world, cam, m, rail && g_railNoOffset.load(std::memory_order_relaxed));
+    if (m && gameplayCam) g_freeze.Rendered(m);
     if (!m || !gameplayCam || ScriptedCamera(world)) return m;
     if (g_orbitOn.load(std::memory_order_relaxed) && !rail) ApplyOrbit(m);
     if (free) ApplyFree(m);
@@ -960,15 +1118,12 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
 // ---- Auto-centering
 int g_autoCenterLogged = -1;  // game thread: the game's Camera Autocenter option as last logged
 
-// ---- Moving platform ride (game thread; see the header)
+// ---- Moving platform ride (game thread; see the header; the decision is liftlogic::Ride)
 std::atomic<uintptr_t> g_rideChr{0};      // the platform camera's focus character (Death), from the follow hook
 std::atomic<uintptr_t> g_groundObj{0};    // ... its ground object as last recorded by the contact handler
 std::atomic<uint64_t> g_groundFrame{0};   // framelimiter frame of that record
-uintptr_t g_rideObj = 0;                  // ground object followed (last frame)
-float g_rideObjZ = NAN;                   // ... its height last frame
-int g_moveFrames = 0;                     // consecutive frames it moved
-double g_lastMoveAt = 0;                  // when it last moved (s)
-bool g_riding = false;
+liftlogic::Ride g_ride;
+bool g_riding = false;                    // a ride is logged as started (the decision's Riding() as last acted on)
 double g_rideStart = 0;
 float g_rideTotal = 0;                    // height the camera was carried this ride
 unsigned g_rideFrames = 0;
@@ -978,9 +1133,6 @@ uint64_t g_rideDzFrame = 0;
 std::atomic<bool> g_ridingPub{false};
 std::atomic<unsigned> g_rides{0};
 std::atomic<float> g_rideTotalPub{0.0f};
-constexpr int kRideConfirmFrames = 2;     // moving this many frames in a row before the camera rides along
-constexpr double kRideStopAfter = 0.5;    // ride over after the platform stood still this long (s)
-constexpr float kRideMinStep = 0.005f, kRideMaxStep = 100.0f;  // per-frame height change: noise / teleport bounds
 
 void OnGroundObject(safetyhook::Context& ctx) {  // rsi = physics component (character at +0x130), rdi = object
     uintptr_t chr = g_rideChr.load(std::memory_order_relaxed);
@@ -1030,24 +1182,21 @@ void EndRide(const char* why) {
 // where it was relative to Death (height and pitch kept); the look-at gets the same step in OnAerialUpdate.
 void RideStep(uintptr_t state, uintptr_t chr, float* m) {
     g_rideChr.store(chr, std::memory_order_relaxed);
+    if (!g_liftRide.load(std::memory_order_relaxed)) {  // F2 Dev > Testing switch off: the game's camera
+        if (g_ride.Riding()) g_ride.Stop();
+        EndRide("switched off");
+        return;
+    }
     uint64_t frame = framelimiter::Frame();
     uintptr_t obj = g_groundObj.load(std::memory_order_relaxed);
     bool fresh = obj && frame - g_groundFrame.load(std::memory_order_relaxed) <= 3;
     float z = 0;
     bool have = fresh && ObjectZ(obj, &z);
-    float dz = 0;
-    if (have && obj == g_rideObj && !std::isnan(g_rideObjZ)) dz = z - g_rideObjZ;
-    if (std::fabs(dz) > kRideMaxStep) dz = 0;  // teleported / respawned
-    bool changed = have && g_rideObj && obj != g_rideObj;
-    g_rideObj = have ? obj : 0;
-    g_rideObjZ = have ? z : NAN;
-    double now = timing::Seconds();
-    bool moving = std::fabs(dz) > kRideMinStep;
-    g_moveFrames = moving ? g_moveFrames + 1 : 0;
-    if (moving) g_lastMoveAt = now;
-    if (g_riding && (!have || changed)) EndRide(!have ? "stepped off or jumped" : "other ground object");
-    if (g_riding && now - g_lastMoveAt > kRideStopAfter) EndRide("platform stopped");
-    if (!g_riding && g_moveFrames >= kRideConfirmFrames) {
+    double now = CamSeconds();
+    liftlogic::Ride::Result r = g_ride.Step(have, have ? obj : 0, z, now);
+    if (g_ride.Riding()) g_lastRideAt.store(now, std::memory_order_relaxed);
+    if (r.event == liftlogic::Ride::Event::Ended || r.restarted) EndRide(r.why);
+    if (r.event == liftlogic::Ride::Event::Started) {
         g_riding = true;
         g_ridingPub.store(true, std::memory_order_relaxed);
         g_rides.fetch_add(1, std::memory_order_relaxed);
@@ -1056,16 +1205,17 @@ void RideStep(uintptr_t state, uintptr_t chr, float* m) {
         g_rideFrames = 0;
         char name[96];
         ObjectClassName(obj, name, sizeof name);
-        logger::Info("Camera: moving platform ride: Death stands on a {} moving {} ({:.1f} units/frame); the on-foot "
-                     "camera rides along",
-                     name, dz > 0 ? "up" : "down", std::fabs(dz));
+        logger::Info("Camera: moving platform ride: Death stands on a {} moving {} ({:.0f} units in {:.2f} s, {:.0f} "
+                     "units/s); the on-foot camera rides along",
+                     name, r.travel > 0 ? "up" : "down", std::fabs(r.travel),
+                     r.speed > 0 ? std::fabs(r.travel) / r.speed : 0.0f, r.speed);
     }
-    if (!g_riding || !moving || !m) return;
-    m[14] += dz;  // camera position (row 3) along world Z
-    g_rideTotal += dz;
+    if (r.carry == 0.0f || !m) return;
+    m[14] += r.carry;  // camera position (row 3) along world Z
+    g_rideTotal += r.carry;
     ++g_rideFrames;
     g_rideTotalPub.store(g_rideTotal, std::memory_order_relaxed);
-    g_rideDz = dz;
+    g_rideDz = r.carry;
     g_rideDzState = state;
     g_rideDzFrame = frame;
 }
@@ -1444,6 +1594,34 @@ EditorProbe Probe() {
 }
 
 bool JumpHoldEnabled() { return g_jumpHold.load(std::memory_order_relaxed); }
+
+bool HorseGameAimOn() { return g_horseGameAim.load(std::memory_order_relaxed); }
+void SetHorseGameAim(bool on) {
+    if (g_horseGameAim.exchange(on) == on) return;
+    g_horseAimLogged.store(false);
+    logger::Info("Camera: aiming on Despair: {} (horse probe)",
+                 on ? "the game's own aim camera"
+                    : "the riding view kept (no zoom / FOV change), the game's over-the-shoulder offset stays");
+}
+bool LiftRide() { return g_liftRide.load(std::memory_order_relaxed); }
+void SetLiftRide(bool on) {
+    if (g_liftRide.exchange(on) != on)
+        logger::Info("Camera: on a moving lift the camera {} (F2 Dev > Testing)",
+                     on ? "rides along" : "is the game's (follows only through the distance clamp)");
+}
+bool LiftJumpGame() { return g_liftJump.load(std::memory_order_relaxed); }
+void SetLiftJumpGame(bool on) {
+    if (g_liftJump.exchange(on) != on)
+        logger::Info("Camera: a jump on a moving lift {} (F2 Dev > Testing)",
+                     on ? "keeps the game's camera" : "gets the jump camera hold like any jump");
+}
+bool RailNoOffset() { return g_railNoOffset.load(std::memory_order_relaxed); }
+void SetRailNoOffset(bool on) {
+    if (g_railNoOffset.exchange(on) != on)
+        logger::Info("Camera: rail cameras (elevator rides, TrackCameraState) {} (F2 Dev > Testing)",
+                     on ? "get no height / side offset" : "get the height / side offset too");
+}
+
 
 bool LandingShakeSkip() { return g_landShakeSkip.load(std::memory_order_relaxed); }
 void SetLandingShakeSkip(bool on) {

@@ -97,6 +97,12 @@ void SetHorseGameAim(bool on);
 // F2 Dev > Testing switches (session only, all on by default; each goes once its fix is confirmed in game): the
 // on-foot camera rides along with a moving lift; a jump on a moving lift gets no jump camera hold; rail cameras
 // (elevator rides) get no height / side offset. Any thread.
+bool LiftRide();
+void SetLiftRide(bool on);
+bool LiftJumpGame();
+void SetLiftJumpGame(bool on);
+bool RailNoOffset();
+void SetRailNoOffset(bool on);
 void SetJumpHold(bool on);
 // F2 Dev > Testing switch (session only, off by default, with the jump camera hold): a normal jump landing's camera
 // shake is skipped.
