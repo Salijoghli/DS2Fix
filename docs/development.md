@@ -360,6 +360,18 @@ the same frame; nothing is sacrificed or saved. See `src/sacrificetest.h`.
 
 ## How the in-game scene skip works
 
+`[CutsceneSkip] Enabled` (Mod Settings Controls > Scenes "Skip in-game scenes", on by default, read live) switches it
+all: off, no key or click skips, the key / mouse filters pass everything to the game, no ride skip, and the game's
+prompt is suppressed in every in-game scene: the `kCineSkippable` mid hook, which normally jumps eligible scenes into
+the prompt block, sends scenes with the game's own Skippable flag past it instead (to the target of the hook's
+`test r8b, 1; je` at +0x0C, `kCineSkippableJe`, where a scene without the flag goes), so the prompt never shows and
+never sets the instance's skipped flag. The pre-rendered videos are Skippable scenes and are handled the same.
+`[CutsceneSkip] ShowPrompt` ("Show skip prompt", on, greyed while skipping is off) off hides the prompt the same way
+(`cutscenelogic::GamePromptAllowed`) while skipping stays: Enter joins Space / Esc / a left click as a skip-at-once key
+(`SkipsAtOnce`), and the game's own Skippable scenes, whose prompt was their only skip, are skipped by DS2Fix on those
+keys by setting the instance's skipped flag before its update (`HandlesGameSkippable`): the game's own skip path, whose
+onSkipped their scripts handle (logged `skipped <scene> ... with the game's own skip (skip prompt hidden)`).
+
 The short scenes are DSCinematic sequences (worlds.bin "cinematic" objects): a director (length, takes the camera,
 the game's own Skippable flag) and tracks of camera states, curves, animations, timed script events (VisScriptTrack),
 sound, VO, fades and so on. Level scripts start them with a CinematicModule and hang their follow-up (control back,
