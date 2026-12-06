@@ -571,7 +571,7 @@ std::vector<Setting> Build() {
              nullptr, {}, false, Reload, Enabled, kOff});
     }
 
-    // ---- Accessibility: assist (damage) and game speed ([Assist], fixes/assist.cpp)
+    // ---- Accessibility: assist (damage) ([Assist], fixes/assist.cpp)
     {
         using fixes::assist::Reload;
         add({"Accessibility/Assist", L"Assist", L"DamageTaken", "Damage taken",
@@ -583,13 +583,6 @@ std::vector<Setting> Build() {
              "How much damage Death's attacks do, whatever the difficulty. Counts his summons and Soul Splitter bodies "
              "too. 100% = the game's own, 200% = double. Bosses still go through their fight phases.",
              K::Float, 100, 50, 300, "%.0f%%", nullptr, {}, false, Reload});
-        add({"Accessibility/Game speed", L"Assist", L"GameSpeed", "Game speed",
-             "Slows the game world down for more time to react. 100% = the game's own, 50% = half speed. Menus, "
-             "cutscenes and dialogue run at normal speed, and sound keeps its pitch.",
-             K::Float, 100, 50, 125, "%.0f%%", nullptr, {}, false, Reload});
-        add({"Accessibility/Game speed", L"Assist", L"GameSpeedKey", "Speed key",
-             "Switches between your game speed and normal speed while playing. None = no key.", K::Key, 0, 0, 0,
-             nullptr, L"", {}, false, Reload});
     }
     // ---- Accessibility: sound (mono audio)
     add({"Accessibility/Sound", L"Audio", L"Mono", "Mono audio",
