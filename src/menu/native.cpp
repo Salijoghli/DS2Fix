@@ -28,7 +28,7 @@
 // own height from the first row (LayoutRows): 37.25 px apart as in the SWF while the frame ends above kMaxFrameBottom
 // (eight rows end at y 584 of the 720 px stage), closer together beyond that, so no row ever ends below the frame.
 //
-// "Restart from checkpoint" is the second row, right after Resume (user, 2026-11-29). It reloads the active save slot (the last checkpoint
+// "Restart from checkpoint" is the second row, right after Resume (2026-11-29). It reloads the active save slot (the last checkpoint
 // autosave, or a later manual save) the way the game's own "Load Last Save" script module (base/loadlastsave, event
 // LoadAutosave, used by level scripts) does, without the main menu and without saving:
 //   Save.loadContinueGame()                        native 0x1402B1374 (patch restart.loadContinueGame): queues a load
@@ -57,7 +57,7 @@
 // rendered). Choosing it hands the game its Resume row and starts photo mode (menu/photomode.cpp), which opens the
 // pause menu again when it ends.
 //
-// The title menu (movie ui_dlc/DLC_MainMenu, docs/native-mod-menu.md section 7) builds its rows in ActionScript:
+// The title menu (movie ui_dlc/DLC_MainMenu, docs/development.md, The title menu entry) builds its rows in ActionScript:
 // OnPageStart pushes {label, action} objects into _root.g_MainMenuDataProvider (Continue, Options, Credits,
 // Additional Campaigns, Exit to Desktop) and gives it to the list m_PageMC.m_MainMenu.m_Menu.m_List; a click sends
 // "A parent handleMenuAction (action)". At the movie's first "A parent getDLCStatus" (OnPageLoop, the list is filled)
@@ -129,6 +129,8 @@ void* g_pauseRoot = nullptr;  // the pause menu movie while it shows our entry
 // The pause list as the movie shows it: per row the game's index, or one of ours. Empty while it isn't our list.
 constexpr int kRowMod = -1, kRowRestart = -2, kRowPhoto = -3;
 std::atomic<bool> g_photoShown{false};  // the last pause menu offered Photo mode (phototest)
+bool g_lateRows = false;  // the shown pause list got DS2Fix's rows at a later draw, not at ShowDialog (pausetest)
+bool g_addingLate = false;  // PauseRowsLate is setting the list up
 std::vector<int> g_rows;
 int g_quitIndex = -1;         // the game's index of its Quit row
 bool g_confirm = false;       // the game's Quit confirmation is up, asking for our Restart row
@@ -157,7 +159,7 @@ constexpr double kTopGap = kFirstRowY - kTitleBottom;  // 31 px
 // (66.75 px from the last row to the bitmap edge looked like a ~56 px empty band).
 constexpr double kBottomBorder = 11;
 // From the end of the last row to the bitmap's bottom edge. The same gap as above the first row (42) still looked
-// too tall under Quit Game (the row box ends below the text), so 12 px less (user, 2026-11-28).
+// too tall under Quit Game (the row box ends below the text), so 12 px less (2026-11-28).
 constexpr double kBottomMargin = kTopGap + kBottomBorder - 12;
 // Where the frame's two pieces meet (see FitFrame): in the row area, below the title band and the first row, and high
 // enough that with three rows (bottom piece 103 px up) the bottom piece still starts above its border art.
@@ -526,7 +528,7 @@ std::string FindFrame(void* root, int timelineDepth = 3) {
 }
 
 // Fits the frame to `rows` rows: the same gap below the last row whatever the count, taller with our extra row, shorter
-// when the game leaves rows out (no Save during a locked fight, only Resume and Quit in a cutscene; user: no gap where
+// when the game leaves rows out (no Save during a locked fight, only Resume and Quit in a cutscene; review in game: no gap where
 // Save was).
 // The frame is one bitmap with a title band at the top and a border at the bottom, so it isn't scaled (that squashed
 // the title band to 0.73 with three rows): it is shown as two pieces at scale 1. The top piece is the frame itself in
@@ -602,7 +604,7 @@ bool FrameTwoPieces(void* root, const std::string& frame, double bottom, double 
 // the rows m_Button1 / m_Button2 at y 387 / 423 (37.25 px row fields as in the pause menu, 36 px apart). Nothing
 // else: the movie's only other elements are the dim backdrop and an empty clip. Its Callback_SetSelectionMode
 // (_root.g_SelectionMode) shows both rows (0 Accept / Cancel, 1 Yes / No), only m_Button1 (2, Accept) or none.
-// The game sizes it for long texts; a one-line question left ~120 px of black above the rows (user: Restart, then
+// The game sizes it for long texts; a one-line question left ~120 px of black above the rows (review in game: Restart, then
 // the game's own Quit). At every ShowDialog the rows move up to a normal gap under the text's real height and the
 // frame ends the pause menu's gap below the last row, for dialogs with one or two rows. Dialogs without rows (none
 // seen; their use can't be told from the movie) get the movie's own layout.
@@ -805,6 +807,10 @@ void OnShowDialog(void* root) {
                             : !HavePlayer()                  ? "no player"
                             : drop >= 2                      ? "test probe"
                                                              : nullptr;
+    // Rows added late (PauseRowsLate): the game's calls into movies may not reach DS2Fix, so its Quit confirmation
+    // couldn't be retitled for Restart. Photo mode and Mod Settings go through the movie's answers only.
+    const char* lateNoRestart = g_addingLate && !noRestart ? "rows added at a later draw: the game's Quit "
+                                                             "confirmation couldn't be retitled" : nullptr;
     bool back = g_backFromConfirm;
     g_confirm = false;
     g_popupRoot = nullptr;
@@ -817,6 +823,7 @@ void OnShowDialog(void* root) {
     // Photo mode after Restart, where Restart may be (gameplay with a player) and the gameplay camera is the rendered
     // one; choosing it hands the game its Resume row.
     const bool photo = haveResume && !noRestart && drop < 1 && menu::photomode::Available();
+    if (lateNoRestart) noRestart = lateNoRestart;
     g_photoShown = photo;
     g_rows.clear();
     for (int i = 0; i < count; ++i) {
@@ -851,7 +858,7 @@ void OnShowDialog(void* root) {
     FitFrame(root, rows);
 }
 
-// ---- No row flicker as a list opens (user, 2026-11-30: the pause menu's rows flashed for ~0.1 s on Esc)
+// ---- No row flicker as a list opens (2026-11-30: the pause menu's rows flashed for ~0.1 s on Esc)
 // The movie fills its rows late: Callback_SetButtonCount gives the CLIK list a new data provider, which only marks it
 // invalid (UIComponent.invalidate: setInterval(validateNow, 1)), so the row labels are written at the movie's next
 // Advance, not when the game (and DS2Fix, which sends the list again with its rows) sets them up. The movie is also
@@ -924,6 +931,58 @@ void SettleList(void* root, const char* why) {
                  why, rows, early, pending, wasHidden ? hiddenDraws : 0, first);
 }
 
+// The game's texts in the movie's list: Callback_SetButtonText keeps them in g_ButtonDataProvider. False if a row
+// can't be read.
+bool ReadButtonTexts(void* root, int count, std::vector<std::string>& texts) {
+    texts.clear();
+    gfx::Value sep = gfx::Value::String("\n"), joined;
+    if (gfx::InvokeResult(root, "_root.g_ButtonDataProvider.join", &sep, 1, joined) && joined.Str()) {
+        std::string all = joined.Str();
+        size_t at = 0;
+        for (size_t nl; (nl = all.find('\n', at)) != std::string::npos; at = nl + 1)
+            texts.push_back(all.substr(at, nl - at));
+        texts.push_back(all.substr(at));
+    }
+    gfx::ReleaseValue(joined);
+    if (static_cast<int>(texts.size()) == count) return true;
+    texts.clear();
+    for (int i = 0; i < count; ++i) {
+        std::string t;
+        if (!gfx::GetString(root, std::format("_root.g_ButtonDataProvider.{}", i).c_str(), t)) return false;
+        texts.push_back(t);
+    }
+    return true;
+}
+
+// A pause list shown without its ShowDialog reaching OnInvoke (none of the game's calls into the movie did: the
+// Invoke filters were off, 2026-12-02, see gfx::CallInvoke): DS2Fix's rows are added now, from the game's texts and
+// default row read back from the movie, as OnShowDialog does at ShowDialog. True when they were.
+bool PauseRowsLate(void* root) {
+    if (root == g_pauseRoot) return false;
+    double count = 0, sel = -1;
+    if (!gfx::GetNumber(root, "_root.g_ButtonDataProvider.length", count) || count <= 0 || count >= 64) return false;
+    Dialog d{root};
+    if (!ReadButtonTexts(root, static_cast<int>(count), d.texts)) {
+        logger::Info("Native menu: list of {:.0f} rows shown without ShowDialog, its texts unreadable; left as it is",
+                     count);
+        return false;
+    }
+    if (std::find(d.texts.begin(), d.texts.end(), kQuitText) == d.texts.end()) return false;  // not the pause menu
+    if (gfx::GetNumber(root, "_root.m_PageMC.m_List.selectedIndex", sel) && sel >= 0 && sel < count)
+        d.def = static_cast<int>(sel);
+    gfx::GetString(root, "_root.m_PageMC.m_TitleText.text", d.title);
+    g_dlg = d;
+    logger::Info("Native menu: pause list shown without the game's ShowDialog reaching DS2Fix (its calls into the "
+                 "movie were not seen); adding the rows at its draw");
+    g_addingLate = true;
+    OnShowDialog(root);
+    g_addingLate = false;
+    if (root != g_pauseRoot) return false;
+    Call(root, "_root.Callback_ShowDialog", {});  // the movie takes the new list, as after the game's ShowDialog
+    g_lateRows = true;
+    return true;
+}
+
 // Every draw of a genericselection movie (game thread, before the movie is drawn).
 void SelectionDraw(void* root) {
     double shown = 0;
@@ -939,12 +998,15 @@ void SelectionDraw(void* root) {
     }
     double count = 0, waited = 0;
     if (gfx::GetNumber(root, "_root.g_ButtonDataProvider.length", count) && count > 0) {
-        // Rows given but no ShowDialog yet (not a path the game is known to take): wait a few draws for it, then show
-        // the rows as they are, so a list is never left hidden.
+        // Rows given but no ShowDialog seen (the game sets the list up and shows it in one go, so its ShowDialog
+        // didn't reach OnInvoke): wait a few draws for it, then add DS2Fix's rows to a pause list here and show the
+        // rows, so a list is never left hidden or without our rows.
         gfx::GetNumber(root, "_root.ds2fixShowWait", waited);
         gfx::SetNumber(root, "_root.ds2fixShowWait", waited + 1);
         if (waited + 1 >= kSettleDraws) {
-            SettleList(root, "a draw without ShowDialog");
+            bool late = PauseRowsLate(root);
+            SettleList(root, late ? "a draw without ShowDialog, pause rows added there" : "a draw without ShowDialog");
+            if (late && g_shownListener) g_shownListener(root, static_cast<int>(g_rows.size()));
             return;
         }
     }
@@ -1025,7 +1087,10 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
         return false;
     }
     if (std::strcmp(fn, "ShowDialog") == 0 && IsSelection(root)) {
-        if (root != g_pauseRoot && root == g_dlg.root) OnShowDialog(root);
+        if (root != g_pauseRoot && root == g_dlg.root) {
+            g_lateRows = false;
+            OnShowDialog(root);
+        }
         gfx::ForwardInvoke(root, path, a, n);  // the movie's own ShowDialog first, then the rows drawn at once
         SettleList(root, "ShowDialog");
         if (root == g_pauseRoot && g_shownListener) g_shownListener(root, static_cast<int>(g_rows.size()));
@@ -1162,7 +1227,7 @@ void OnTitleMenu(void* root, const char* when) {
     for (int i = 1; i <= count; ++i)
         gfx::SetBool(root, (menuPath + ".m_Item" + std::to_string(i) + "._visible").c_str(), true);
     Call(root, (menuPath + ".m_List.invalidateData").c_str(), {});
-    // With a sixth row the last one sat on the bottom bar (y 610 in m_PageMC, user screenshot): the menus (rows from
+    // With a sixth row the last one sat on the bottom bar (y 610 in m_PageMC, in-game screenshot): the menus (rows from
     // y 400, 42 px apart) and the logo above them (unnamed clip at timeline depth 26, y 256..384) move up together.
     // The menus are hidden until m_PageMC frame 13 (SwitchMenu "show"), so moving them now is never seen; the logo's
     // art follows (ShiftLogo).
@@ -1355,6 +1420,7 @@ PauseInfo GetPauseInfo() {
     info.frameBottom = g_frameBottom;
     info.rowStep = g_rowStep;
     info.seam = g_seam;
+    info.late = g_lateRows;
     info.gameRows = static_cast<int>(g_dlg.texts.size());
     for (int i = 0; i < static_cast<int>(g_rows.size()); ++i) {
         const Choice c = Resolve(i);

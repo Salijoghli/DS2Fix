@@ -25,7 +25,7 @@
 
 namespace pausetest {
 namespace {
-constexpr int kOpens = 5;
+constexpr int kOpens = 7;
 constexpr int kDraws = 10;        // draws logged per opening, from the first one
 constexpr int kRows = 8;          // row clips looked at (the vanilla five and DS2Fix's three)
 constexpr double kPress = 0.1;    // key held
@@ -34,7 +34,13 @@ constexpr double kDrawWait = 3;   // for the 10 draws
 constexpr double kCloseAfter = 0.5, kCloseWait = 4, kGap = 1.5;
 // Rows DS2Fix leaves out per opening (menu::native::SetTestDrop): all of them, without Photo mode, without Restart
 // and Photo mode (8, 7 and 6 rows with the game's usual five).
-constexpr int kDrop[kOpens] = {0, 1, 2, 0, 0};
+constexpr int kDrop[kOpens] = {0, 1, 2, 0, 0, 0, 0};
+// Regression checks for the pause menu without DS2Fix's rows (2026-12-02: a fault inside one of DS2Fix's own movie
+// calls, caught by its guard, left the game's calls into movies unseen for the rest of the session). Before opening
+// kFaultOpen a fault inside an own call is simulated and taken by an __except (gfx::TestOwnCallFault); the rows must
+// still come at ShowDialog. For opening kFiltersOffOpen the game's calls are hidden from DS2Fix (gfx::TestFiltersOff,
+// the bug itself) until its verdict; the rows must then be added at the list's draw (menu::native's fallback).
+constexpr int kFaultOpen = 5, kFiltersOffOpen = 6;  // 0-based
 constexpr double kStageH = 720, kRowH = 37.25, kFirstRowY = 256, kFrameBorder = 11;
 constexpr const char* kResume = "$UI.PauseMenu.Resume";
 constexpr const char* kQuit = "$UI.PauseMenu.Quit";
@@ -53,6 +59,8 @@ int g_passed = 0, g_failed = 0;
 bool g_down = false;
 double g_downAt = 0;
 bool g_escSent = false;
+std::string g_preFail;     // found before this opening's Esc
+bool g_filtersOff = false;  // gfx::TestFiltersOff(true) is in force (game thread)
 
 struct Row {
     bool exists = false;
@@ -154,7 +162,8 @@ void CheckList(const Sample& s0, Add add) {
     if (mod < 0) add("no Mod Settings row");
     if (drop >= 1 && photo >= 0) add("Photo mode shown although left out");
     if (drop >= 2 && restart >= 0) add("Restart shown although left out");
-    if (drop == 0 && g_info.gameRows > 2 && restart < 0) add("no Restart row");
+    if (drop == 0 && g_info.gameRows > 2 && restart < 0 && !g_info.late) add("no Restart row");
+    if (g_info.late && restart >= 0) add("Restart offered with rows added late (its confirmation can't be retitled)");
     // Order: Resume first, then Restart, Photo mode; Mod Settings right before Quit, Quit last.
     if (n > 0 && rows[0].label != kResume) add(std::format("row 1 is '{}', not Resume", rows[0].label));
     if (restart >= 0 && restart != 1) add(std::format("Restart is row {}, not 2", restart + 1));
@@ -211,6 +220,17 @@ void Verdict(const char* failure) {
         why += text;
     };
     if (failure) add(failure);
+    if (!g_preFail.empty()) add(g_preFail);
+    if (g_filtersOff) {
+        gfx::TestFiltersOff(false);
+        g_filtersOff = false;
+    }
+    if (!g_samples.empty() || g_listRows > 0) {
+        if (g_open == kFiltersOffOpen && !g_info.late)
+            add("the game's calls were hidden from DS2Fix, yet the rows were not added by the fallback at the draw");
+        if (g_open != kFiltersOffOpen && g_info.late)
+            add("DS2Fix's rows were added only at a later draw: the game's ShowDialog did not reach DS2Fix");
+    }
     if (!g_samples.empty()) {
         const Sample& s0 = g_samples[0];
         CheckList(s0, add);
@@ -263,10 +283,11 @@ void OnShown(void* root, int rows) {
         list += std::format(" [{}] '{}' -> {}", i + 1, r.label, r.action);
         if (r.game >= 0) list += std::format(" (game row {} '{}')", r.game, r.gameText);
     }
-    logger::Info("PauseTest: open {}: pause list set up with {} rows (drop {}; {} game rows; frame bottom y {:.1f}, "
-                 "rows {:.2f} px apart, seam y {:.0f}; list: {:.0f} row clips, scroll {:.0f}, selected {:.0f}):{}",
-                 g_open + 1, rows, kDrop[g_open], g_info.gameRows, g_info.frameBottom, g_info.rowStep, g_info.seam,
-                 g_total, g_scroll, g_selected, list);
+    logger::Info("PauseTest: open {}: pause list set up with {} rows at {} (drop {}; {} game rows; frame bottom y "
+                 "{:.1f}, rows {:.2f} px apart, seam y {:.0f}; list: {:.0f} row clips, scroll {:.0f}, selected "
+                 "{:.0f}):{}",
+                 g_open + 1, rows, g_info.late ? "a later draw (fallback)" : "ShowDialog", kDrop[g_open],
+                 g_info.gameRows, g_info.frameBottom, g_info.rowStep, g_info.seam, g_total, g_scroll, g_selected, list);
 }
 
 // Every UI movie draw (right before it is drawn).
@@ -285,8 +306,13 @@ void OnDraw(void* root) {
 }
 
 void Next(double now) {
+    if (g_filtersOff) {
+        gfx::TestFiltersOff(false);
+        g_filtersOff = false;
+    }
     ++g_open;
     g_root = nullptr;
+    g_listRows = 0;
     if (g_open >= kOpens) {
         g_step = Step::Done;
         logger::Info("PauseTest: RESULT {} {} of {} openings steady with correct rows", g_failed ? "FAIL" : "PASS",
@@ -316,6 +342,25 @@ void OnTick() {
             [[fallthrough]];
         case Step::Gap:
             if (g_step == Step::Gap && (now - g_t < kGap || !fixes::gamestate::InGameplay())) return;
+            g_preFail.clear();
+            if (!gfx::FiltersOn())
+                g_preFail = "before Esc the game's calls into movies did not reach DS2Fix (Invoke filters off)";
+            if (g_open == kFaultOpen) {
+                bool on = gfx::TestOwnCallFault();
+                logger::Info("PauseTest: open {}: simulated a fault inside one of DS2Fix's own movie calls, caught "
+                             "outside it; the game's calls {}",
+                             g_open + 1, on ? "still reach DS2Fix" : "NO LONGER reach DS2Fix");
+                if (!on) {
+                    g_preFail = "after a caught fault inside an own movie call the game's calls no longer reach DS2Fix";
+                    gfx::TestFiltersOff(false);  // the later openings test the rest
+                }
+            }
+            if (g_open == kFiltersOffOpen) {
+                gfx::TestFiltersOff(true);
+                g_filtersOff = true;
+                logger::Info("PauseTest: open {}: the game's calls into movies hidden from DS2Fix (as in the "
+                             "2026-12-02 bug); the rows must come at the list's draw", g_open + 1);
+            }
             logger::Info("PauseTest: open {}: pressing Esc", g_open + 1);
             menu::native::SetTestDrop(kDrop[g_open]);
             PressEsc(now);
