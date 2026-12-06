@@ -7,10 +7,119 @@ How this file is kept:
 - At release time **Unreleased** is renamed to the new version, and that section becomes the GitHub release notes
   (plus the install steps). A new, empty **Unreleased** section starts on top.
 
-Where settings live: the **F2** menu in game, or **Mod Settings** in the pause / title menu (same tabs: Graphics,
-Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
+Where settings live: **Mod Settings** in the pause / title menu (tabs: Graphics, Controls, Interface, General,
+Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 
 ## Unreleased
+
+## v0.6.1 (2026-12-06)
+
+### New
+- **No black bars** (optional, both off): Controls → Camera → **No black bars when locked on** (`[Camera]
+  NoLockOnBars`) and **No black bars in cutscenes** (`[Camera] NoCutsceneBars`, also finishers and other scripted
+  moves) remove the letterbox bars the game slides in. Pre-rendered videos keep the bars that are in the video.
+- **No "Random Item" popup for fixed items**: the popup only comes when a purchase's result is really random
+  (Vulgrim's boxes); the Legacy Artifact just goes to the inventory. `[Shop] SkipFixedPopup` (on)
+- **Sacrificing a legendary asks first**, with the game's own sacrifice question (the one it shows for possessed
+  weapons): the item is destroyed, and what can happen to its special ability.
+- **Dev toolkit** (for testers, F2 Dev tab): `boss=<name>` takes Death to a boss's arena and starts the fight, for 31
+  fights from the Guardian to Absalom, the DLC bosses and the Crucible's boss floors (`boss=list` lists them).
+
+### Fixes
+- **Startup freeze**: the game no longer stops before the title screen until Windows closes it as not responding. A
+  freeze is now written to a hang dump (`DS2Fix_hang_<date>.dmp`, included in Export problem report).
+- **Crash at startup after turning VSync off** in the options is gone.
+- **Alt-Tab during launch** no longer holds the game before the logo videos; it goes on to the title screen in the
+  background.
+- **Alt-Tab no longer fires DS2Fix keys** (camera editor, HUD toggle): Windows keys, Alt, Shift and Ctrl can't be
+  picked as DS2Fix keys any more, and key rows show key names. The camera editor opens from **Camera editor...** in
+  Controls → Camera (`[Camera] EditorKey` is gone).
+- **Pause menu rows**: Mod Settings, Restart from checkpoint and Photo mode no longer go missing after visiting a
+  merchant's sell list.
+- **Shops and the tome** can no longer crash when they open; the special ability explanation stays in the item's More
+  Info text there.
+- **Mod Settings page**: headings sit above their own settings, nothing runs off the screen, columns line up on one
+  grid, every tab has its own icon, long tabs scroll with the wheel and the scroll bar, and resting the mouse on a row
+  shows a short tooltip instead of the old help texts (checked at 16:9, 16:10, 21:9 and 4:3).
+- **Camera behind the pause menu**: pausing while aiming or with a camera offset no longer moves the view behind the
+  menu and again on resume.
+- **Aiming Redemption from Despair** keeps the riding view with the game's over-the-shoulder offset (no zoom, no FOV
+  change), so shots no longer hit the horse's head.
+- **Wobbling props are not lifts**: standing on a bench, barrel or chair that wobbles no longer carries the camera
+  with it.
+- **Pickup gun on a Soul Splitter body**: a gun picked up while split has its fire, secondary fire and aim on the
+  usual keys (only one of its attacks worked).
+- **Soul Splitter**: an aim that is already up can always be ended; picking a gear in the radial or with its hotkey
+  really selects it; the selection comes back after riding Despair; carrying a ball, bomb, stone, lantern or gun,
+  middle click uses it instead of splitting.
+- **Gear icon**: it always shows the real gear again when the Soul Splitter selection ends, no longer shifts by a few
+  pixels when gear is used, and no pistol ammo pips show next to Soul Splitter.
+- **Gun ammo pips** next to a gear icon at the top left (HUD corner Top right or a bottom corner) sit at the game's
+  distance and empty from the far end, as in the game.
+- **World map collectibles**: icons stay on their spot when zooming and panning (only icons that really overlap are
+  moved apart), the legend rows always show their text, and the legend and dungeon panel sit on a dark backing.
+- **Photo mode**: G / pad Y hides everything Death carries (holstered pistols, things hanging on him, gear effects and
+  glows, both souls with Soul Splitter); the pause menu after leaving photo mode offers Photo mode again.
+- **Bloom above 1.0** no longer washes bright areas such as the Forge lava out to white or cream, at any value up to
+  3.0: the extra glow keeps the light's colour and goes into the darker surroundings.
+- **Skip in-game scenes**: scenes with timed script steps (many DLC rooms, boss intros) skip at once again, with
+  everything the scene would have done run in order; a left click skips too; any other key shows the game's Skip
+  prompt and Enter confirms it; no slow scripted walk is left after a skip (Samael's intro).
+- **Possessed weapons with a carried-over ability** (Fate, Midas Touch, Execution, ...): the ability works right
+  after loading a save and on every possessed weapon (also the DLC double scythe), Soul Splitter no longer starts a
+  second copy, and Fate's critical chance buff no longer piles up in the save (extra copies are removed on load).
+- **Possessed weapon panels**: no "INVALID ID -1 > -1" row in the level-up preview, the ability is listed after the
+  weapon's stats, the Upgrade view no longer explains the highlighted legendary's ability on the possessed weapon,
+  and the sacrifice panel's note stays inside the panel.
+- **Item panels**: every special ability of an item is explained (Fists of Elhazar have two), and an explanation is
+  no longer cut by the panel's frame on items with many rows.
+
+### Changes
+- **Pickup guns: hold to drop is gone**: the interact key works as in the game again (a tap drops the gun). No recoil,
+  steady aim and the aim circle size stay.
+- **Jump camera**: the game's own jump camera again. DS2Fix's still jump camera (view held through a jump, no landing
+  shake) is switched off while it is being reworked.
+- **Enemy level scaling and the enemy randomizer are disabled for now**: they haven't been tested in game yet, so
+  their Mod Settings rows are greyed out and `[LevelScaling]` / `[Randomizer]` in `DS2Fix.ini` are ignored (the values
+  are kept).
+- **Boss name** sits at the plain top centre again (no longer lined up with the health bars or sized with the HUD
+  layout).
+- **Aiming steeply up**: the camera comes in toward Death as the view turns up, so he stays in the lower part of the
+  view. Aim angle and where shots go are unchanged.
+- **Possessed weapon sacrifice**: whether a special ability carried over is no longer announced (look at the weapon),
+  and an ability carries over only to a possessed weapon with fewer than 4 attribute rows.
+- **Items that scale with Death's level** say just "Scales with Death's level."
+- **F2 is the developer menu** (test tools, diagnostics, Export problem report). Every player setting is on the Mod
+  Settings page; debug and tuning settings left it or were fixed (ability carry-over 10%, sound voice limit 256, 20
+  backups per save slot, aim circle 45%, photos always added to Steam). The F2 key and the per-slot look lists are set
+  in `DS2Fix.ini`.
+- **Collectibles on the world map**: one switch for all types (Interface → World map → **Collectibles on map**,
+  `[Collectibles] Show`); ones you already found are hidden by default (`[Collectibles] Collected`: Hide, Dim or
+  Show).
+- **HUD part place and size rows** show only with the Custom HUD layout; the per-part **Hide** and **Always show** rows
+  apply with every layout.
+- **Waypoint colour** in Mod Settings shows the colour itself next to its name.
+
+### Game bug fixes (always on)
+- **Minimap icons on ultrawide screens** (21:9, 32:9): quest markers, Dust and the waypoint stay on the minimap, also
+  after a resolution change.
+- **Stuck enemies in arena fights**: a stuck last enemy is now brought back also after the fight's last wave, so the
+  gates and exits open.
+- **Merchant lists scroll after a Buy? / Sell? question** answered with No (the focus stayed on the clicked row).
+- **Esc / Start that skip a scene**, cutscene or video no longer open the pause menu.
+- **Scene stuck at its end** (the Guardian scene after the Heart of the Mountain boss) gets its normal finish after 5
+  seconds, so the objective and the way on follow.
+- **Frozen after opening two menus at once**: a menu that stays invisible while holding the controls is closed after
+  a second, back to gameplay.
+- **Enemy name and level while aiming** (Earth guns, Redemption, Deathgrip, Voidwalker) keep their lock-on size
+  instead of being drawn much bigger.
+- **Phasewalker after Lilith**: when the story swaps the Voidwalker for the Phasewalker, it is equipped and selected so
+  it works at the next portal without reloading.
+- **Abyssal Forge balls**: the Shadow Helm ball that wedges on the rotating bridge goes back onto its ledge after a
+  minute, and the DLC's other balls go back to their start when they fall out of their room or won't move for a
+  minute and a half.
+- **The Foundry**: Karn is asked again when the third (corrupted) heartstone lies in its room for 30 s without him
+  picking it up.
 
 ## v0.6.0 (2026-12-02)
 
@@ -29,8 +138,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
   (`[HUD] AlwaysShowHealth`, `AlwaysShowPotions`, `AlwaysShowGilt`, all off).
 - **HUD corner**: Interface → HUD layout → **HUD corner**: Top left (the game's), Top right, Bottom left or Bottom
   right, with every preset. `[HUDLayout] HealthSide`
-- **Boss name and level** (off by default): Interface → HUD → **Boss name** Top shows the boss's name at the top while
-  its health bar is up; **Boss level** chooses when its level shows. `[HUD] BossName`, `BossLevel`
+- **Boss name** (off by default): Interface → HUD → **Boss name** Top shows the boss's name at the top centre while
+  its health bar is up, in the lock-on reticle's name style, on the same line as the health bars and gear icon and
+  sized with the HUD preset (the game shows a boss's name nowhere). `[HUD] BossName`
 - **Pickup guns** (Salvation on Earth and the other two-handed guns): no recoil, a steady aim circle, and hold the
   interact key 0.3 s to drop the gun (a tap opens a chest or picks up an item next to it).
 - **Aim circle size** for every aimed gear: Redemption, Deathgrip, Voidwalker and the pickup guns (`[Gun]
@@ -41,7 +151,9 @@ Controls, Interface, General, Cheats). Each setting is also a line in `DS2Fix.in
 - **No gun overheat** cheat (`[Cheats] NoOverheat`, off). Unlimited ammo now only keeps the ammo full.
 
 ### Bug fixes (game bugs, always on)
-- **Climbing at high frame rates**: Death no longer locks up on climbable walls above 60 FPS.
+- **Climbing at high frame rates**: Death no longer locks up on climbable walls above 60 FPS (the vine walls in
+  the Land of the Dead); walking, ledges and falls get the same frame-rate independent "stuck" check. At 60 FPS and
+  below nothing changes.
 - **Uriel's barriers on Earth** go down even when the level script left one up.
 - **GnoMAD**: the Gnomad scythe arrives when the Serpent Tome letter came empty (also on saves where it happened).
 - **No soft-lock at the Archon**: a level-up during a cutscene or dialogue waits until gameplay resumes.

@@ -7,7 +7,7 @@ Build, tests, code layout and how each fix works. For players: [README](../READM
 Import hooks on the game's file functions. The game writes a save with `fopen(path, "wb")` and `fwrite` (MSVCR120),
 so before that open empties the slot file, DS2Fix reads the old file into memory (one ~170 KB read on the saving
 thread). A worker thread then writes the backup (to a `.tmp` name first, then renamed), skips it when it equals the
-slot's newest backup, and deletes the oldest beyond `[SaveBackup] Keep` of that slot. The same check runs for
+slot's newest backup, and deletes the oldest beyond the newest 20 of that slot. The same check runs for
 `_wfopen`, `CreateFileA/W` with write access, the target of `MoveFileA` / `CopyFileA` and `DeleteFileA/W` (deleting
 a slot from the menu is backed up too). Only files named `dssave<N>.dsav` count. The level is read from the save's
 header (offset 0x23, see `tools/savelevel.py`).
@@ -41,7 +41,11 @@ area). See `src/scalingtest.h`.
 
 ## Build
 
-Requires Visual Studio 2022 Build Tools (C++ workload, includes CMake and Ninja). Dependencies
+Requires [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the
+**Desktop development with C++** workload (it includes CMake and Ninja) and [Git](https://git-scm.com/); get the
+source with `git clone https://github.com/Salijoghli/DS2Fix.git`. The game is found in your Steam libraries; if it
+is somewhere else, pass the path of `Darksiders2.exe`. Copy the resulting `build\dinput8.dll` and `DS2Fix.ini` next
+to `Darksiders2.exe`. Dependencies
 ([safetyhook](https://github.com/cursey/safetyhook), Zydis, [Dear ImGui](https://github.com/ocornut/imgui),
 doctest) are fetched by CMake.
 
@@ -64,9 +68,11 @@ without optimisation (`DS2FIX_NO_OPTIMIZE`).
 | Unit tests (`ds2fix_tests`) | `build.bat` and GitHub Actions | Pattern parsing/scanning, ini parsing, a malformed or overlapping patch table, graphics preset table (valid values, each preset recognised, one change = Custom) |
 | Patch check (`patchcheck`) | `build.bat` (needs the game exe, so not on CI) | A pattern that no longer matches or matches twice, a hook at the wrong address, a skip target that isn't an instruction boundary or leaves the function |
 | Game driver (`tools/play.ps1`) | Local, launches the game | Scripted launch, key presses (DirectInput-visible scan codes), mouse clicks and screenshots, e.g. to load the save and compare a setting visually |
+| Test session scripts (`tools/session/`, README there; recipes in `docs/test-recipes.md`) | Local, a combined in-game session: one backup, several launches | Backup once, launch into the world with a watcher that screenshots every probe `SHOT` line, drive keys / mouse / F2, close with the exit check, then restore: the launch's logs kept, new files moved aside (never deleted), every backed-up file, the game folder's file set, the DS2Fix backups folder and the Desktop zips checked against the backup (`ALL MATCH`, `SAME FILE SET`, `BACKUPS SAME`, `SAME ZIPS`) |
 | Smoke test (`tools/smoketest.ps1`) | Local, launches the game | Launches via Steam, waits for the main menu, closes the game, and checks `DS2Fix.log` for every expected hook/startup line and for crash or failure lines, and the exit (`tools/exitcheck.ps1`) |
 | Exit check (`tools/exitcheck.ps1`, optional `-Log <path>`) | Local, after a game run closed normally (the smoke test runs it) | The last run in the log has `DS2Fix: the game is closing`, then `DS2Fix: closed cleanly` (logged after DS2Fix's static teardown), and no new `CRASH`, first-chance exception or `HANG` line in between (the run summary's indented repeats of earlier ones don't count) |
-| Mod Settings test (`tools/modmenutest.ps1`) | Local, launches the game (or `-Attach` / `-Attach -Title` to a running test session) | Pause menu → Mod Settings: the page is built, a screenshot of every tab, the Crash log checkbox toggled with Space and back (DS2Fix.ini changed, then byte-for-byte restored), Esc closes it (back to the pause menu, then Esc resumes, and Esc in gameplay must open the pause menu again; `-Vanilla` does the same round trip through the game's own Options); with the title section the same from the title menu |
+| Mod Settings layout preview (`build/modpreview.exe [out_dir]`, built with the tests from `tools/modpreview`) | Local, no game | Draws every Mod Settings tab with the page's own layout maths (`src/modpagelogic.h`, rows from the registry via `src/modpagetabs.h`) for every screen of the unit tests, whole and cropped, as `build/modpreview/<tab>_<W>x<H>_<whole\|cropped>.svg` plus `index.html`, and prints each tab's columns, slots and lone rows. Placement only (boxes, text, tab strip, list area, scroll bar), no game art |
+| Mod Settings test (`tools/modmenutest.ps1`) | Local, launches the game (or `-Attach` / `-Attach -Title` to a running test session) | Pause menu → Mod Settings: the page is built, a screenshot of every tab at its `SHOT` line, each tab's rows and headings read back from the movie and checked (on screen at the current resolution, inside the list area, on the grid, nothing overlapping, every row of a column with the same left and right edge, headings at that edge right above a row, nothing else shown in the pane, the tooltip of three rows on screen, right on its row (top on the row's top, 12 px in from its left edge, moved up / in only to stay on screen) and drawing letters, the tab icon's tooltip above the icon; a tab that scrolls also scrolled to its end), the Skip intro logo videos checkbox (read only at startup) toggled with Space and back (DS2Fix.ini changed, then byte-for-byte restored), Esc closes it (back to the pause menu, then Esc resumes, and Esc in gameplay must open the pause menu again; `-Vanilla` does the same round trip through the game's own Options); with the title section the same from the title menu |
 | Restart test (`tools/restarttest.ps1`) | Local, launches the game (or `-Attach` to a running test session) | Pause menu → Restart from checkpoint → Yes: checks in `DS2Fix.log` that the game's load was queued, the loading screen came and gameplay came back (player position before and after), and that the save file was not written |
 | Appearance test (`tools/appearancetest.ps1`, flag file `DS2Fix_appearancetest`) | Local, launches the game (or `-Attach` to a running test session started with the flag file) | For one armor slot and one weapon slot: sets another look in memory (the ini is not written), screenshots Death before / with it / after, and checks in `DS2Fix.log` that the same item stayed equipped (object, description, modifiers), a new visual was made from the other look's Visual name and put on Death, Death's attributes didn't change, the old look came back, and that the save file was not written |
 | Item text check (flag file `DS2Fix_itemtexttest`, optional `delay=<s>`, `shots=<n>`, `hold=<s>`, `skills=0`) | Local, in a running game session with Death in gameplay (see `src/itemtexttest.h`) | Opens the Character Menu (its keyboard key), the Inventory tab, highlights every item of every gear category and reads the panel back from the movie: name, level, rows, More Info description and DS2Fix's help field; flags empty text, html shown as text, characters the menu fonts lack (bullets, arrows, thin spaces, ...), clipped values, a help field not in the rows' font / in black / with hidden lines / over a row; More Info once with the help (help hidden, description holds it). Then the Skills tab: every node's name and description, and on the first description longer than its box: scroll to the end (last line visible, scroll bar at the end) and drag the scroll bar to the top and the end. `SHOT` lines for the session's screenshots; `ItemTextTest: RESULT PASS/FAIL/SKIP`. Nothing is changed or saved |
@@ -79,14 +85,19 @@ without optimisation (`DS2FIX_NO_OPTIMIZE`).
 | Idle footstep check (flag file `DS2Fix_idletest`, optional `secs=<n>`, `phases=<n>`, `delay=<s>`) | Local, in a running game session with Death standing still, keyboard untouched (see `src/idletest.h`) | Alternates smooth keyboard movement on / off per phase and logs every second the keyboard move stick reads (non-zero as the game made them / as sent on), animation sound triggers (with the object each belongs to, "(you)" = the body you control, so a Soul Splitter twin or an NPC shows apart), step-like Wwise events and Death's move states (`IdleTest: RESULT PASS|FAIL|SKIP`; FAIL names the phases with sounds while idle) |
 | Bloodless check (flag file `DS2Fix_bloodlesstest`, optional `delay=<s>`, `wait=<s>`) | Local, in a running game session (see `src/bloodlesstest.h`) | For the session, every enemy killed by something other than Death (summoned ghouls or crows) is credited to him like a Bloodless; logs each death with victim and attacker class and `BloodlessTest: RESULT PASS` once such a credit went through the game's own call |
 | Save backup check (flag file `DS2Fix_backuptest`, optional `delay=<s>`) | Local, any game session, no gameplay needed (see `src/backuptest.h`) | Never saves the game: checks the exe's fopen import is hooked and the backup folder is writable, then runs the backup on a fake slot file in `%TEMP%` through the game's own fopen / fwrite (a write backs up, a read doesn't, unchanged is skipped, keep 2 prunes, off backs up nothing); `BackupTest: RESULT PASS/FAIL` |
-| Ball check (flag file `DS2Fix_balltest`, optional `delay=<s>`, `wait=<s>`) | Local, in a running game session in the Drenchfort (see `src/balltest.h`) | Drops a Drenchfort push ball 3000 units under its statue and checks that the put-back brings it back within 300 units (`BallTest: RESULT PASS`) |
+| Ball check (flag file `DS2Fix_balltest`, optional `delay=<s>`, `wait=<s>`, `stuck=1`) | Local, in a running game session in the Drenchfort, or (`stuck=1`) in an Abyssal Forge ball room (recipe in `docs/test-recipes.md`; see `src/balltest.h`) | Drops a Drenchfort push ball 3000 units under its statue and checks that the put-back brings it back within 300 units; `stuck=1`: moves an Abyssal Forge ball into its trap (the Shadow Helm bridge) or next to Death, shortens the stuck wait to 8 s and checks it goes back to its spot as "stuck" (`BallTest: RESULT PASS`) |
+| Foundry third heartstone check (flag file `DS2Fix_foundrytest`, optional `delay=<s>`, `wait=<s>`, `karn=1`) | Local, on a Foundry save with Karn, with the recipe's flags (`docs/test-recipes.md`; see `src/foundrytest.h`) | Puts the third heartstone on Rm12's floor (and Karn by his wait spot), shortens the fix's wait to 5 s and checks that Karn is asked again and picks it up (`FoundryTest: RESULT PASS`, `SHOT foundry_karn_pickup`) |
 | Level-up hold check (flag file `DS2Fix_leveltest`, optional `delay=<s>`, `wait=<s>`, `scene=1`) | Local, in a running game session on a backup save (it gains a level; see `src/leveldefertest.h`) | Holds level-ups as a scene would (or waits for a real NPC dialogue with `scene=1`), gives the XP the level needs, checks the level stays until the hold ends and then goes up by one (`LevelTest: RESULT PASS`) |
-| Climb check (flag file `DS2Fix_climbtest`, optional `delay=<s>`, `wait=<s>`, `step=<s>`, `fps=60,240,0`) | Local, in a running game session with Death on a climbable wall (see `src/climbtest.h`) | Holds Forward / Back on the wall at each frame cap and compares the climbing speed; logs the dt the climb code gets and its per-frame snaps (`ClimbTest: RESULT PASS` = same speed at every cap). A measurement for the frame-rate climbing reports, not a fix |
+| Climb check (flag file `DS2Fix_climbtest`, optional `delay=<s>`, `wait=<s>`, `step=<s>`, `fps=60,240,0`, `vanilla=0`) | Local, in a running game session with Death on a climbable wall (see `src/climbtest.h`, recipe in `docs/test-recipes.md`) | Holds Forward / Back on the wall at each frame cap and compares the climbing speed; logs the dt the climb code gets, its per-frame snaps, how often the stuck check refused the move and its counter; then the last cap once more with the fix off (`ClimbTest: RESULT PASS` = same speed at every cap with the fix; "the fix is what helps" when the run without it is slower) |
+| Portal flight check (flag file `DS2Fix_portaltest`, optional `count=<n>`, `wait=<s>`, `fps=<cap>`) | Local, in a running game session; the Ivory Citadel statue puzzle (Z3_LD_Rm02) for a verdict, any portal flight for numbers (see `src/portaltest.h`, recipe in `docs/test-recipes.md`) | Hooks the portal exit state (only with the flag file) and logs each flight at the current frame rate: push-out speed, the exit point, distance and speed per second, the stick and the move check's stuck counter, where it stopped and the closest it came to the grate (`PortalTest: RESULT PASS` = reached the grate, FAIL = stopped short, SKIP = no flight near it). Run at 60 and 144+ FPS and with F2 "Move: stuck check per time" off to compare |
 | Diagnostics check (flag file `DS2Fix_diagtest`, optional `delay=<s>`, `stall=<s>`) | Local, any game session, no gameplay or focus needed (see `src/diagtest.h`) | Header lines, patch summary and adapter line in `DS2Fix.log`; Export problem report (zip on the Desktop, left there: summary.txt first, README, the current log up to the export, DS2Fix.ini, CRCs, no Windows user name in text files, the Where block; with a save loaded, a `DS2Fix_devtest` with the summary's `goto=` line: start the probe with `delay=` long enough to load a save); a fake 12 s freeze of the game thread must give a `HANG` line with the stack, a hang dump and `Hang over`; a `Health:` line; hooks the Steam Cloud write in `steamclient64.dll` (passes every write through), a module the game unloads before DS2Fix's teardown, so closing the game afterwards and running `tools/exitcheck.ps1` checks a clean exit with such a hook (`DiagTest: RESULT PASS/FAIL`, with the run's error count not counting the probe's own `HANG` error) |
+| Shop check (flag file `DS2Fix_shoptest`, optional `wait=<s>`, `talk=0`, `fixed=<text>`, `rolled=<text>`) | Local, in a running game session with a `DS2Fix_devtest` that puts Death next to Vulgrim (see `src/shoptest.h`): `goto=Z1_OS_RN_5B/-15637,-19585,12720` (first world, his Z1_OS_05 spot), `goto=Z1_OS_06/18694,764,13090` (first world, Z1_OS_06 spot), `goto=Z2_OS_Cave/-18297,-7108,2950` (second world), `goto=Z3_AO_01/2671,-42671,-700` (third world); each ~250 units from his spawn point (media/worlds.bin) on the way in, no facing (goto sets none). `fasttravel=Z1_OS_05_Vulgrim_Icon_01` is no good: it arrives at Z1_OS_05's Start, far from him. Vulgrim is only at a spot once the story brought him there | Switches the save guard on for the session (box purchases autosave). Within 700 units of a spot it does the interact key's action (the context manager, `fixes::gun::test::Interact`) until the conversation opens and selects its merchant option itself (the movie's own `getDialogOptions` / `selectDialogOption` calls); gives gilt and coins; highlights the Legacy Artifact (row names from the game's `CallbackItemDetails` answers, Up / Down presses) and buys one: fixed result, item popup recognised and answered (`SHOT shop_fixed`); then the Gilded Box: rolled result, item popup open (`SHOT shop_rolled`), closed with Space. `ShopTest: RESULT PASS/FAIL/SKIP` |
 | HUD always-show check (flag file `DS2Fix_hudalwaystest`, optional `delay=<s>`, `timeout=<s>`) | Local, in a running game session with Death standing idle in gameplay (see `src/hudalwaystest.h`) | Holds `[HUD] HideAll` / `HideSouls` off and runs four idle phases through in-memory overrides: all `AlwaysShow*` off (10 s), all on (10 s), only potions (10 s), all off again (12 s); every 0.5 s logs the health bars (HudHealth `HealthControl_mc` _alpha / _visible, bar state), potion slots (hudcanvas `_root.gearmenu`, gearStayAlive, forceGearHide) and gilt counter (HudSouls `_root`, currentState, forceShow). PASS: every part shown (visible, _alpha >= 95) from 3 s on while on, the potion slots also without the health bars, and nothing that faded in the first phase still shown after the last (`HudAlwaysTest: RESULT PASS/FAIL/SKIP`) |
-| Boss name / level check (flag file `DS2Fix_enemyinfotest`, optional `delay=<s>`, `wait=<s>`, `timeout=<s>`) | Local, in a running game session with a boss fight to start: a save before a boss, then e.g. `goto=Z1_MD1_Rm09` (Drenchfort, Gharn) or `goto=Z1_MD2_Rm17` with the dev toolkit, or the Crucible's boss waves (see `src/enemyinfotest.h`) | Runs `[HUD] BossName` / `BossLevel` through Game/Game (no label), Top/Looking (start the fight, keep the boss in the middle, turn away, lock on), Top/Never (no level) and Top/Game (level exactly while locked on); every 0.5 s logs the decision, the boss bar's bounds and the label read back from the HUD movie (text, y, `textWidth`, font, glyph check); the label must show exactly with the boss bar, in letters (not boxes), at the top or under a boss bar that is at the top, never over it; `SHOT` lines for screenshots (`EnemyInfoTest: RESULT PASS/FAIL/SKIP`) |
+| Boss name check (flag file `DS2Fix_enemyinfotest`, optional `delay=<s>`, `wait=<s>`, `timeout=<s>`) | Local, in a running game session with a boss fight to start: a save before a boss, then e.g. `goto=Z1_MD1_Rm09` (Drenchfort, Gharn) or `goto=Z1_MD2_Rm17` with the dev toolkit, or the Crucible's boss waves (see `src/enemyinfotest.h`) | `[HUD] BossName` Game (no label, 6 s), then Top until the boss name has shown 10 s; every 0.5 s logs the decision, the boss bar's bounds and the label read back from the HUD movie (text, y, `textWidth`, text format: font, size, colour, glyph check); the label must show exactly with the boss bar, saying the boss's name, in the reticle name's font and colour, in letters (not boxes), at the top or under a boss bar that is at the top, never over it; `SHOT boss_name` for a screenshot (`EnemyInfoTest: RESULT PASS/FAIL/SKIP`) |
 | Title timing check (flag file `DS2Fix_titletest`, optional `skip=1`, `settle=<s>`, `wait=<s>`, `list=<s>`, `menu=<s>`) | Local, a game launch with a test save in the save list's first slot; the game window in front (see `src/titletest.h`) | Plays launch -> press-any-key (`wait` s after it showed, default 6, then Space) -> save list (Space on the first slot) -> autosave notification (Space) -> main menu (Space: Continue) -> gameplay and logs `TitleTest: RESULT PASS/FAIL` with each step's time (launch to press-any-key, key to save list, load asked to main menu = the title load, key to gameplay without the probe's own waits) and the title loads' `LoadTimes`; `skip=1` times Start in your last save (no keys pressed, launch to gameplay; PASS only when it got into the game itself), `settle=<s>` with it: how long after DS2Fix's startup it picks the save (default 1) |
 | Graphics test (`tools/gfxtest.ps1`) | Local, launches the game | Switches every graphics setting in game (DS2Fix.ini untouched) and checks that the picture changes and comes back and that each module reports the value: post effects, ambient occlusion (and the depth buffer it found), the game's SSAO override, stable lighting, draw distance, FPS cap; applies each graphics preset and checks every value it sets, Custom after one change, and Original against Ultra+ on screen. `-ShadowSweep` adds the restart-only shadow resolutions |
+| Black bars check (flag file `DS2Fix_barstest`, optional `delay=<s>`, `hold=<s>`, `watch=<s>`, `force=0`, `lockon=0`, plus dev toolkit lines) | Local, in a running game session with Death in gameplay (see `src/barstest.h`) | For each bar set (cutscene, lock-on) and source (`forced`: the probe sets the camera's flag; `lockon`: it holds the Focus key, needs an enemy in reach; `scene`: cutscene bars the game switches on while it watches, e.g. after `goto=<region>` + `scene=<name>` lines in the flag file): the game's draw (bar height against `blackbarslogic::BarHeight`, back buffer top rows black), then hidden (no draw, kept height 0, the scene visible in the top rows); per-0.25 s lines, `SHOT bars_<set>_<source>_<game|hidden>` and `BarsTest: RESULT PASS/FAIL/SKIP`; settings switched in memory only |
+| Minimap markers check (flag file `DS2Fix_minimaptest`, optional `delay=<s>`, `hold=<s>`, `sizes=<w>x<h>,...`, `res=<w>x<h>`) | Local, in a running game session with the minimap up (see `src/minimaptest.h`; recipe in test-recipes.md) | At the start size and each live size (default 21:9 2560x1080, 32:9 3840x1080, 16:10 1920x1200, then back; never saved), the game's marker placement (fix off) and DS2Fix's (on): every minimap draw's marker ring and each marker's place on screen against the minimap clip as the movie draws it (getBounds through Stage.visibleRect); per phase the offset in stage units, markers outside, `SHOT minimap_<W>x<H>_<game|fixed>`; `MinimapTest: RESULT PASS/FAIL/SKIP` (PASS: no marker outside with the fix at every size, its ring where the game has it at 16:9, at 16:9-or-narrower sizes exactly the game's placement for that size started fresh) |
 | Graphics test (`tools/gfxtest.ps1`) | Local, launches the game | Switches every graphics setting in game (DS2Fix.ini untouched) and checks that the picture changes and comes back and that each module reports the value: post effects, ambient occlusion (and the depth buffer it found), the game's SSAO override, stable lighting, draw distance, FPS cap; applies each graphics preset and checks every value it sets, Custom after one change, and Original against Ultra+ on screen. `-ShadowSweep` adds the restart-only shadow resolutions. `-Places default` (tools/gfxplaces.txt) runs it at several places in one launch, Death put there by the dev toolkit (meadow, Tri-Stone, lava inside and out, Psychameron rune doors): the natural effects along a camera turn count there (heat haze, the game's light fades, depth of field, draw distance), Death's shadow is checked by taking him out of the scene with StableLights on and off, and frame times from each arrival are reported; `-Renderers DirectX9,Vulkan` repeats it per renderer (session-only switch), with stability lines, DXVK errors, contact sheets per place and a setting x place matrix (tools/gfxsheets.py) |
 
 ### Code layout
@@ -108,10 +119,15 @@ GitHub Actions builds and tests every push. Pushing a tag like `v0.1.0` also pub
 
 ## How the menu works
 
-The menu is a Dear ImGui overlay drawn at `IDirect3DDevice9::Present`. Mouse input comes from the game's Raw
-Input stream (`GetRawInputData` is hooked and blanked for the game while the menu is open). The menu is generated
-from the settings registry in `src/settings.cpp`; unit tests fail if the shipped `DS2Fix.ini` and the registry
-differ (keys or defaults).
+The menu is a Dear ImGui overlay drawn at `IDirect3DDevice9::Present`. It is the developer menu: only the Dev tab
+(the toolkit, test switches and diagnostics); it shows no settings (every setting is on the Mod Settings page, the
+few the page leaves out, `Setting::page` false, only in `DS2Fix.ini`). Mouse input comes from the game's Raw
+Input stream (`GetRawInputData` is hooked and blanked for the game while the menu is open). The Mod Settings page is
+generated from the settings registry in `src/settings.cpp`; unit tests fail if the shipped `DS2Fix.ini` and the registry
+differ (keys or defaults). The registry holds only player choices: fixes and confirmed behaviour have no setting, and
+tuning numbers are constants (possessed carry-over 10 %, voice limit 256, 20 backups per slot). Developer switches
+live in the F2 Dev tab (`src/menu/devmenu.cpp`): Testing (session-only toggles for behaviour still being tried) and
+Diagnostics (`[CrashLog] Enabled`, `[Debug] VerboseLog`, still read from the ini when present, not in the shipped one).
 
 ## How the Mod Settings page works
 
@@ -121,8 +137,8 @@ read options and to report changes (`setOption`). When **Mod Settings** is chose
 Options choice and takes the screen over as it opens: it copies the Game pane once per DS2Fix tab, fills each copy with
 copies of the pane's checkbox / slider rows and of its heading (one row per setting, a heading per section), points
 the tab icons at the copies and lets the movie's own code wire up focus, tabs and listeners. Changes reaching the game
-as `setOption` for DS2Fix's rows are kept from the game and written through the settings registry, as the F2 menu
-writes them. Long tabs scroll with the focus (and the mouse wheel, which moves the focus) and show a scroll indicator. Details in `src/menu/modpage.cpp` and `docs/native-mod-menu.md`.
+as `setOption` for DS2Fix's rows are kept from the game and written through the settings registry
+(`settings::Write`). The page is a grid: up to three columns that fit the visible part of the screen, every row of a column with its body (the dark backing) at the same left and right edge (checkbox rows at the game's size, slider rows narrowed to that width and flattened to a slot with `_xscale` / `_yscale`, their pointed ends reaching past the column; a checkbox row can't be narrowed, CLIK's scaled Constraints would shrink its label field), every row and heading one slot (43.75 px) on the same lines in every column, every column's first slot a title slot (a heading, or empty where the column goes on with a section, so every column's rows start on the same line), no lone row of a section in a column, sections whole where they fit (the tab strip without its upper box and raised 36 px, so the list has 9 slots); a tooltip (a `createTextField` with its own TextFormat in `$MenuFontLarge`, as a new field's default font draws boxes) shows a setting's short help (`settings::Tip`) right on its row (its top on the row's top, 12 px in) while the mouse rests on it, and a tab's name above its icon; long tabs scroll with the mouse wheel (the page reads it itself; `fixes/menuscroll` sends no arrow presses then), by dragging the scroll indicator, and with the focus. Tabs past the game's four get one of the character menu's category icons (`CategoryIconMC` from `SH_CLIK_Library`, attached on `m_PageMC`) over an invisible copy of a game icon that does the click. The layout maths (grid, headings, scrolling, tooltip placement, and the on-screen / grid / overlap check the in-game probe also uses) is in `src/modpagelogic.h`, unit tested for every tab at 16:9, 16:10, 21:9 and 4:3; the movie's positions are the SWF's constants, never read back from the copies while they are built. Details in `src/menu/modpage.cpp` and [The game's menus behind the Mod Settings page](#the-games-menus-behind-the-mod-settings-page).
 
 ## How the camera editor works
 
@@ -192,23 +208,47 @@ state flickering 1 / 3), and no pull happens. The Swarm is not among the creatur
 game sees the phantom as a candidate but never validates it: vanilla behaviour; DS2Fix doesn't touch Deathgrip
 targeting.
 
+## How the lift, horse aim and arena fixes work (reported in play, 2026-12-02)
+
+- **Lifts** (`src/fixes/camera.cpp` "Moving platforms", decision in `src/liftlogic.h`, unit tested): the on-foot camera
+  is carried with Death's moving ground object (the character physics' contact under his feet); a jump that takes off
+  during a ride or within 0.5 s of one gets no jump camera hold (the hold is an F2 Dev > Testing switch, off by default: jumps use the game's camera), because the hold keeps the camera at its take-off
+  height in the world while the lift goes on moving Death. Rail cameras (`TrackCameraState`, elevator rides) get no
+  height / side offset. F2 Dev > Testing: "Lift: camera rides along", "Lift: jumps keep the game's camera", "Rail
+  cameras: no height/side offset". Check: `DS2Fix_lifttest` (docs/test-recipes.md).
+- **Aiming on Despair** (`camera.cpp` "Aim on the horse", `src/horseaimlogic.h`, unit tested): the horse aims with the
+  same `TargetCameraState` as on foot. Centred behind Death (the on-foot aim view: no side offset) the reticle's aim ray
+  ran through Death into the horse (2026-12-02), so while the gear owner's mounted flag is set (`gearscroll::Riding()`)
+  the game's side / up offset stays (`ruintargetcamerastate`: side 60, up 0; the ray runs that far beside Death at any
+  distance). Since 2026-12-05 the zoom and FOV change are left out like on foot: the aim camera's distance and FOV are
+  the riding camera's just before the aim (the game's aim camera: 150 / 55); focus height and pitch limits are the
+  game's, no aim higher. Check:
+  `DS2Fix_horsetest` with `aim=1`.
+- **Arena fights after the last wave** (`src/fixes/arena.cpp`, `arenalogic::PointSet`, unit tested): the game empties a
+  `SpawnMonsterEventModule`'s spawn point list right after its last spawn (0x1406B47D1, after output 2 "Done
+  Spawning"), and the fight's area came from that list, so a stuck last enemy was never brought back. The spawn-step
+  hook now reads the list before every step and the fight keeps every point it saw. Check: `DS2Fix_arenatest` with `done=1`.
+
 ## How aim higher works
 
 The aim camera (TargetCameraState: Redemption, pickup guns, Deathgrip, Voidwalker) keeps its pitch within its
 TargetCameraStateDesc's MinTiltAngle (+0x50) .. MaxTiltAngle (+0x4C), in degrees from straight down (90 = level). The
 game's values: `base/targetcamerastate` (every aimed gear on foot; the guns, grabbable and no-weapon descs inherit it)
-55 .. 125, i.e. 35 degrees down and 35 up; `base/ruintargetcamerastate` (aiming on Despair) 75 .. 150 (15 down, 60
-up); the engine default is 45 .. 145. Three places clamp: the state's activation (0x1401C34E4), the mouse / stick look
+55 .. 125, i.e. 35 degrees down and 35 up; `base/ruintargetcamerastate` (aiming on Despair) 75 .. 150 (15 down, 60 up);
+the engine default is 45 .. 145. Three places clamp: the state's activation (0x1401C34E4), the mouse / stick look
 (0x1401C4E04) and the recoil kick in the update (0x1401C3EB4). DS2Fix hooks the update and raises MaxTiltAngle for the
 length of the call (put back right after), so look and recoil allow the higher limit. The update then builds the camera
 matrix as an orbit around the focus point (Death + focus height): T(side, up, distance) * Rx(pitch) * Rz(yaw) *
 T(focus). Above level the orbit takes the camera below the focus point, so after the update, while the view's pitch is
 above the orbit limit (the game's MaxTiltAngle, lower where the camera would come within 25 units of the height of
-Death's feet), DS2Fix moves the matrix's position back to the orbit at that limit and leaves the rows (the view) at
-the full pitch: the camera stays put and only the view turns. The game computes its aim ray (0x1401C5284: the reticle
-through this matrix, the next update; aim yaw / pitch at +0xB0 / +0xB4, copied to the player +0xA70 / +0xA74) from
-the same matrix, so shots go where the reticle points. Math in `src/aimpitchlogic.h` (unit tested). Always on at 80
-degrees; the aim pitch probe (`DS2Fix_aimpitchtest`) can switch it.
+Death's feet), DS2Fix moves the matrix's position back to the orbit at that limit and leaves the rows (the view) at the
+full pitch: the camera stays put and only the view turns. Once Death's focus point would sink more than 65% of the half
+vertical FOV below the view's centre, the camera slides horizontally toward him at the same height (`KeepInFrame`), just
+enough to keep him there, down to 50 units from the focus point (closer would be inside his back); only at the very top
+of the range does he leave the view from the bottom. Never lower (the floor), and the rows stay, so the reticle stays
+true. The game computes its aim ray (0x1401C5284: the reticle through this matrix, the next update; aim yaw / pitch at
++0xB0 / +0xB4, copied to the player +0xA70 / +0xA74) from the same matrix, so shots go where the reticle points. Math in
+`src/aimpitchlogic.h` (unit tested). Always on at 80 degrees; the aim pitch probe (`DS2Fix_aimpitchtest`) can switch it.
 
 ## How Restart from checkpoint works
 
@@ -225,7 +265,10 @@ An item's properties are `ItemModifier` objects in a list on the item; a special
 Possessed weapon level-ups add their new stats to the weapon the same way, and the game saves every modifier of an
 item in full, so a modifier added there stays in the save. DS2Fix hooks the game's feed function (it gets the
 possessed weapon and the items being sacrificed): it notes their special ability modifiers first, and when the game
-reports the sacrifice as done, rolls for each one. On a win it builds a copy with the game's own allocator and
+reports the sacrifice as done, rolls for each one (not when the possessed weapon already shows 4 attribute rows:
+the item panel lists a modifier when it has a label and an attribute modifier, 0x1402BCFF0, stats and special
+abilities alike; the F2 "always carry over" switch only forces the roll). Nothing tells the player the result; the
+log does. On a win it builds a copy with the game's own allocator and
 `ItemModifier` constructor (label, level offset and attribute modifiers copied, the combat effects shared with the
 sacrificed weapon, which the game destroys right after), adds it to the possessed weapon's modifiers and attaches it
 with the game's own attach call, then runs the item refresh the game runs after a level-up. Abilities whose effect is
@@ -236,9 +279,79 @@ owner (`getOwner().attachEventHandler(this)`, or sets a player flag / adds a buf
 it (`onHitVictim` for hits, `onKilled` for kills). DS2Fix keeps a stand-in of the source weapon's class, attaches it to
 the possessed weapon's owner with the inventory's own attach, gives it the possessed weapon's description (the scripts
 only act on hits with a weapon of their own type) and raises `onEquip` on it, the call the game makes when an item
-is equipped; on unequip it raises `onUnequip` and detaches it. A watcher checks the equipped items four times a
-second, so this also comes back after loading a save. The panel line is a text field DS2Fix adds to the sacrifice panel of the
-inventory movie, under the candidate's property rows, in the rows' own font.
+is equipped; on unequip it raises `onUnequip` and detaches it. A stand-in starts only in gameplay and only once the
+game has attached the weapon (its own container pointer +0x320 set): during a save load an equipped weapon is listed in
+its container with that pointer still empty, and stand-ins attached to the listing container then never got a handler
+call (2026-12-03 report: Fate, 0 script calls in 18 hits; the ones started in gameplay got every hit). A failed start
+is tried again every 10 s. A watcher checks the equipped items of the body in control four times a second, so this
+also comes back after loading a save. Soul Splitter switches the body in control (each split body has its own gear);
+the body left behind keeps its stand-in, so a switch only parks the running ones (no calls into them) and takes them
+up again when their body, weapon and container are back in control. A load parks everything; parked stand-ins whose
+weapon isn't back after it, and the oldest beyond 8 parked, are dropped without calling into them (container pointer
+cleared, released), as are all parked ones when a different Death object appears (death and respawn). Stand-ins run
+only on Death himself (his class's vtable slot 0x708 is `addBoatmanCurrency`, as in `cheats.cpp`): the split bodies
+share Death's inventory, and a stand-in started on one added its buff there for good. Fate's buff item
+(`items/enhancement_guillotine_buff`, `sacrificelogic::EquipBuff`) is saved with the inventory, so every `onEquip`
+without its `onUnequip` left one more in the save (v0.6 restarted the script on every load and switch; a report save
+had 134). A start notes the buff its `onEquip` added (the one new item of that class), and `Dedupe` takes every other
+one out of Death's inventory with the game's `Container::removeItem` (what Fate's own `onUnequip` uses; `kContainerRemove`
++0xA7) right after a start and every 10 s, logged with the counts (`Sacrifice: 135 items/enhancement_guillotine_buff
+items in the inventory: 134 extra removed (N of them equipped), 1 kept`). Each buff gives Critical Chance from
+`base/Misc_Modifier_Values` `GuillotineCriticalChance` at its own Level (the combo count when it was last updated: 10 at
+levels 1-4 up to 18 at 40). The minute line of Fate also gives the crit count, to compare before and after. The panel line is a text field DS2Fix adds to the sacrifice panel of the
+inventory movie, in the rows' own font: in the free right column or under the candidate's property rows; with all six
+rows shown there is no room left inside the box under them (about 10 px above the frame; a backing drawn past it showed
+as a strip below the box, 2026-12-03 screenshot), so it goes on the header line beside the candidate's name
+(`m_ItemHeader`, from where its text ends, at least the right column, to the inner right edge, down to row 1's top;
+right-aligned like the game's `m_LevelRequirement` there, not while that shows; `sacrificelogic::HeaderSpot`). Only
+if that fails too does the backing extend the panel.
+
+A possessed weapon's level-ups append their new stat modifiers after a carried-over ability, and
+the item panel lists modifiers in list order, so before each item panel DS2Fix moves a possessed weapon's special
+ability modifiers to the end (only the order of the same references changes; the next save keeps it, so older saves
+come right too). The level-up preview ("The following attributes will increase", `0x14059E68C`) makes one entry per
+attribute modifier of every modifier; a special ability's label attribute has no attribute (id -2, shown as "INVALID
+ID -1 > -1"), so DS2Fix takes entries without an attribute out of that list (`sacrifice.passiveIncreases`).
+
+Does a carried-over ability fire (`src/fixes/sacrificefire.cpp`, logging only): hooks that count and then run the
+game's code. The script event raise (`0x14052D718`, (object, Name* event, Handle* arg)): the player's `onHitVictim`
+with its HitInfo is one hit, its `onKilled` one kill; HitInfo byte +0x158 bit 0x20 is IsCritical (its property's copy
+function `0x14067B170`, vtable slot 9 beside the init `0x14067B060` that names it; +0x154 bit 0x20 is DoesHitPause,
+copy `0x14067B040`, which v0.6 read as the crit bit; the first 5 hits log both). The handler call it makes for every
+event handler (`0x1403AA7A8`, reached through the raise's call at +0x183): a call into a script ability's stand-in is
+its script running. The Enhancement combat effect's apply (`0x1406F13C4`, a vfunc; the class name is the Name at
+effect+0x58): the data abilities fire by applying an enhancement (Defile: `enhancement_elemental_defile` on a crit,
+50 %; `sacrificelogic::kFireSpecs`). Script abilities never go through it: Fate adds `items/enhancement_guillotine_buff`
+to the inventory on equip (`getInventory().addItem`) and on every hit on a monster with the weapon's type sets the
+buff's Level to `getCurrentComboCount()` and calls `executeEvent("updateMods")` on it (scripts.obsp; the buff's
+`updateMods` copies its Level to its CriticalChance modifier); Execution and Might of Saron add their buff items. So
+for them the script call by name (`0x140105480`, the call `executeEvent` makes; `fixes::barrier` keeps a mid hook on
+it and passes each call to `sacrificefire` through `SetScriptCallListener`) is watched while a stand-in's trigger
+handler runs: a call on another object than the stand-in and the HitInfo is the script acting, i.e. its own condition
+passed (`sacrificelogic::kScriptTriggers` names each condition). Log: `watching <ability> ...: trigger: <condition>`,
+the first 5 trigger handler calls per ability (`Fate script got onHitVictim (a critical hit): trigger met: updateMods on
+items/enhancement_guillotine_buff` or `trigger not met (needs ...)`), the first 5 fires of a data ability, then each
+minute `Defile: trigger (critical hit) met 12 times in the last minute, fired 6 times (50% chance: about 6 expected)`
+or `Fate: its script got 22 of 22 hits in the last minute; trigger (...) met on 18 of them; its buff item in the
+inventory: 1 (1 expected)`. Warnings: a data ability with about 10 fires expected and none (`Defile: 0 fires in 30
+crits - not working?`), a script ability whose handler got none of 10+ hits (`Fate: its script got 0 of 18 hits - not
+running?`: the stand-in isn't attached). A script that runs but never meets its condition in 20 calls is an info line.
+Not watched: data abilities without an enhancement (Bloodlust), equip-only scripts (Blackened Heart, Grim, Demonheart,
+Blademaster).
+
+The question before a sacrifice: the game asks only for possessed weapons. On Sacrifice the sacrifice screen
+(`PossessedFeedInterface.onSelectionPopupClick`) calls the inventory script's `needsFeedConfirmation(container,
+index)` (`ui_inventory/charactermenu_inventory` in `scripts.obsp`: `getItem`, then `Game.isPossessed(item)`); on true
+it calls `confirmFeedOperation`, which opens the game's `ui_core/genericpopup` with `$UI.FeedItem.Header` /
+`$UI.FeedItem.Confirmation` (MenuMode `FEEDCONFIRM`), and Yes runs the movie's `onFeedConfirm`, the sacrifice. A
+legendary (special ability, not possessed) got no question, since only DS2Fix lists them. DS2Fix works its question
+out with the highlighted candidate's rows (`WarnFor`, by container index), answers `needsFeedConfirmation` with true
+for it (ExternalInterface filter; `gfx::SetExternalResult`, the AS2 MovieRoot's SetExternalInterfaceRetVal, vtable
+slot 0xE0: GFx clears the return value before the handler runs and hands it to ActionScript after, 0x140C85643 /
+0x140C85671) and asks the native menu to show its text in place of `$UI.FeedItem.Confirmation` for that one popup
+(`menu::native::SetPopupText`; the popup is fitted to the text as the other game popups). Title, buttons and the Yes
+path stay the game's. The game's own text is logged once (`Sacrifice: the game's sacrifice question: ...`). F2 Dev >
+Testing "Sacrifice: ask before a legendary" switches it off for comparison.
 
 Developer test: an empty file `DS2Fix_sacrificetest` in the game folder makes DS2Fix check the copy once in gameplay
 (with the roll forced to win) on a possessed weapon, for a data ability and a script ability from the inventory (for
@@ -256,20 +369,101 @@ reports "skipped" (output onSkipped), which the scripts of the unflagged scenes 
 point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
 
 1. For main scenes without the flag it switches on the game's own skip prompt (any key after 2 s shows Skip, a second
-   press confirms), and adds the skip key.
+   press confirms), and adds the skip key. The prompt's state lives in the DSCinematic (+0x30: shown, confirmed, delay
+   2 s, shown at, shown for 5 s; set up only by its constructor 0x14030B418 and never cleared by the game), so it is
+   cleared when the scene starts again (logged `skip prompt state left from an earlier play ... cleared`). The game's
+   show check asks the active input device and missed keyboard presses in a test session (Enter at 2.4 / 3.0 s in
+   `Intro_Cine` showed nothing), while its confirm takes any key or button still held (once DS2Fix showed the prompt,
+   the same 0.1 s Enter confirmed it a frame later). So for the keyboard DS2Fix decides both (raw keyboard filter,
+   `cutscenelogic::PromptShows` / `PromptConfirms` / `GameConfirmCounts`): any fresh key press (not auto-repeat, not a
+   key held from before the scene) after the 2 s delay shows the prompt when it isn't up (DS2Fix sets shown and the
+   time after the game's update; the game draws it and hides it after 5 s; logged `skip prompt shown by DS2Fix`);
+   only a fresh Enter with the prompt up for 0.3 s confirms it (logged `skip prompt confirmed with Enter`), so the
+   press that showed it never skips and movement keys never do. The game's own confirm counts only when a controller
+   was used last (`input::PadUsedLast`, the game's pad flow); from the keyboard or mouse it is undone (skipped flag
+   and the prompt's confirmed byte cleared; logged once `the game's skip prompt confirm from a key or mouse button
+   undone`): the skipped flag is cleared and, since the game's confirm writes the word 0x100 (confirmed set, shown
+   cleared), the prompt is put back up with its shown-at time (`cutscenelogic::UndoGameConfirm`), so it stays drawn
+   and the next fresh Enter confirms it. Without that, an Enter that opened the prompt (still held the next frame, so
+   the game confirmed it) left no prompt, and every later Enter showed and lost it again (session 4, H). Space, Esc
+   and a left click skip at once as before.
 2. A skip fast-forwards the scene to its end within the frame: the sequence's own update runs in ~100 time steps
    until the director says it is over, so every track ends in its final state and every timed event fires in order.
    Sound, VO, rumble and camera shake triggers are muted on the way.
 3. The stop takes the game's skip path (camera back at once, cinematic sounds stopped), then the skipped flag is
    cleared, so the CinematicModule is told a normal finish and the script carries on as if the scene had played.
 4. Scenes whose script runs timed steps alongside them (world-time delay chains started with the scene: spawns,
-   move states, method calls) are only skipped after the last of those steps (`src/cutscenetimed.h`, generated from
-   worlds.bin for the 128 scenes whose last step comes after 1 s). Skipping earlier gave the script its "finished"
-   first: in the Z2_MD3 Lich intro the helpers were summoned after the finish had set everyone to combat, and later
-   the throne gave no Action prompt.
-5. The skipping press is kept from the game (a raw keyboard filter): while such a scene plays, Esc and the skip key's
-   press and release never reach it, and after any skip Esc stays blocked until the keys held at the skip are released
-   plus 200 ms. Without this the game opened its pause menu about 0.1 s after an Esc skip.
+   move states, method calls; `src/cutscenetimed.h` lists the 128 whose last step comes after 1 s). Skipping before
+   them gave the script its "finished" first: in the Z2_MD3 Lich intro the helpers were summoned after the finish had
+   set everyone to combat, and later the throne gave no Action prompt; in the Samael intro Death walked on slowly
+   (7). Holding the skip until the last step (v0.6.x) made many scenes wait seconds or not skip at all (DLC rooms:
+   `DLC90_Rm02_MageReveal_Cine_01` held until 12.8 of 15 s, `DLC60_Rm07_Sorcerer_Cine_01` not skippable). Now the
+   script's delays run on with the fast-forward instead: a DelayModule's Start makes a one-shot timer in its world's
+   timer list (World +0xA0; `kDelayInput`, `kTimerTick`: timer +0x10 duration, +0x14 elapsed, +0x18 one-shot, +0x19
+   removed, +0x20 the module, +0x28 its callback, which fires the module's output 0 and restarts it if it loops).
+   With every fast-forward step of the scene, each running DelayModule timer of the scene's world (and Death's) is
+   moved on by the same time, and those that come due fire in due order, the way the list's tick does it (marked
+   removed, then the callback), so steps and scene events happen in the scene's order (Samael: the 5 s walk, then
+   the scene's EndWalk at 12 s) and every step due before the scene's natural end has run when its finish is told.
+   Delays due later are moved on by the scene's remaining time, as if it had played. Looping delays keep their own
+   pace; at most 256 fires per skip. Since a delay may play another scene, the fast-forward now runs at the start of
+   the CinematicManager's update (`kCineManagerUpdate`) in the frame after the press, not inside its loop over the
+   playing scenes (that loop reads the array's begin and end once; a scene played meanwhile would be appended to it).
+   Logged `CutsceneSkip: the script's delays ran on ...` and one line per fired delay (first 12). Without those
+   game functions (not found), the skip waits for the table's time as before, and the game's skip prompt isn't shown until then (or at all
+   for a scene that can't be skipped).
+5. The skipping press is kept from the game (a raw keyboard filter; a left click, which skips too, by the raw mouse
+   filter): while such a scene plays, Esc, the skip key's and the click's press and release never reach it, and
+   after any skip Esc stays blocked until the keys held at the skip are released plus 200 ms. Without this the game
+   opened its pause menu about 0.1 s after an Esc skip.
+6. Esc / Start after any scene: the game opens its pause menu on the pause key's release, so a press that skips a
+   scene the game handles (its own skip prompt, in its cutscenes or in these; a video; leaving an NPC dialogue) and is
+   let go after the scene ended opened the pause menu in gameplay (v0.6.0, a scene in Z4_LD_04). A release whose press
+   came during a scene (cinematic or NPC dialogue camera, a Bink video) and that arrives after the scene ended is kept
+   from the game (Esc: raw keyboard filter; Start: pad filter, which keeps reporting the button held), and a press
+   within 0.3 s of that end, when the key was pressed in the scene within 0.5 s of its end, counts as the same skip.
+   The game then still thinks the key is held: it gets the release at the next scene or loading screen, or the
+   player's next press settles it. Decision logic in `src/escguardlogic.h` (unit tested); F2 Dev > Testing "Esc /
+   Start after a scene" switches it until confirmed. In-game check: `DS2Fix_cutscenetest` with `first=5` (Enter shows
+   the game's prompt, Esc confirms it and is held past the scene's end; the release must be kept and the pause menu
+   must stay closed).
+7. Control back after a skip. The table in 4 followed only Delay chains, but the level scripts hang the "walk Death
+   into the room" chain off `enablecharactercontrolmodule`'s third output (InputDisabled, fired by the scene start's
+   "control off"; its events in `scripts.obsp` are Out, InputEnabled, InputDisabled). v0.6.0, Z4_LD_08 `Intro_Cine`
+   (the Samael boss intro, 12 s): start -> control off -> 5 s -> Death `Special - Walk Forward`; the scene's own
+   VisScript event `EndWalk` at 12.0 s sets him back to `Idle - Move`. Skipped at 3.3 s, `EndWalk` fired in the
+   fast-forward, the finish gave control back and 1.7 s later the walk started with nothing left to end it: Death
+   stuck in a slow scripted walk. `tools/cutscenelate.py` lists the scenes whose start chain (through those outputs)
+   sets Death's move state later than the table says; the seven where that state holds him or ends such a hold were
+   raised / added (`Intro_Cine` waited until 5.3 s; now the walk's delay runs in the skip itself, see 4). As a
+   safety net for any scene (`cutscenelogic::AfterSkip`), from the skip until the scene's natural end + 1 s, while
+   no other scene, dialogue camera or video plays: Death in a move state only scripts set and that holds him
+   (`Special - Walk Forward`, `Idle - Cinematic`, the cinematic idles) while the player has control is put in
+   `Idle - Move` with `Character::stateByName` (`0x1405437E4`, what the scripts' `setcharactermovestate` calls; the
+   state they end those holds with), and control switched off after the skip and still off at the natural end is
+   switched on (`Game.setEnableCharacterControl`, `0x14014351C`: game object +0x1E0). A hold with control off is left
+   alone (a scripted sequence walking Death into the next scene).
+   Logged `CutsceneSkip: control given back after the skip of <scene>: ...`; F2 Dev > Testing "Control back after a
+   skip" switches it until confirmed. The cutscene probe checks after each skip that nothing holds Death once the
+   scene's natural end has passed (it waits for the scene's skip point + 1 s before calling a press unanswered, and
+   closes the F2 menu before pressing). To reach the boss intro again, a `DS2Fix_devtest` next to `Darksiders2.exe`.
+   The intro starts when Death enters `Z4_LD_08_StartFight_Trig` (a box around (-5, 5251, 3517)) while
+   `Z4_LD/Z4_LD_08_BossFightStarted` isn't True; the level load sets that flag True again, so it is cleared after
+   arriving. A `pos=` jump into the box didn't start it (run34), so Death is walked in with `walk=` (small steps every
+   frame from (5, 6900), on the path he walks into the arena, to `Z4_Boss_DeathStart_Present`):
+   ```
+   delay=3
+   level=30
+   gear=all
+   goto=Z4_LD_08/5,6900,3470
+   flag=Z4_LD/Z4_LD_08_BossFightStarted=False
+   pos=5,6900,3470
+   walk=5,5608,3460/3
+   ```
+   Skip at once (Space / Esc / click, from 1 s): the skip runs right away; the log shows `script delay of 5.0 s done
+   in the fast-forward, at scene time 5.0` before the finish, and Death must stand free at
+   `Z4_Boss_DeathStart_Present` (no `control given back` line needed). Without the delay hooks (fallback) the skip
+   waits until 5.3 s (`skip (key) held until 5.3 s`).
 
 ## How the enemy randomizer works
 
@@ -308,6 +502,7 @@ as they are.
 Developer test: a file `DS2Fix_randomizertest` in the game folder turns the randomizer on for that session and checks
 the next swapped arena fight: the swapped enemies are Monsters on the fight's list of living enemies, and each one
 killed leaves that list (`RandomizerTest: RESULT ...` in `DS2Fix.log`; details in `src/randomizertest.h`).
+
 ## How the armor and weapon appearance works
 
 Armor pieces and weapons are `EquippableItem`s whose description names their model (`Visual`, e.g. `SlayerC02_body`,
@@ -324,6 +519,66 @@ visual again (its own unload / load, which also rebuilds the weapon's trail effe
 51 sets, 194 weapon models) come from the item descriptions in `scripts.obsp` (`src/appearancelist.h`). Details in
 `src/fixes/appearance.cpp`.
 
+## How photo mode hides Death
+
+G in photo mode (`appearance::SetDeathHidden`, game thread, every frame while hidden) takes the mesh parts (static /
+skin / cloth sub-visuals) of Death's visual, of the visuals of every item of his inventory (equipped weapons, gear:
+Redemption's holstered pistols stayed drawn while only the two weapon slots were looked at) and of a held pickup gun out
+of their scene (Scene::remove, put back with Scene::add). Mesh parts are also looked for below sub-visuals that are no
+mesh themselves (up to 4 levels, their lists at +0x28 / +0x30 as the attach code 0x1408DCEF4 reads them; below the
+first level only pointers that look like objects and lists of at most 64). A mesh visual is taken whole and never
+looked into: its +0x28 is no such list (read as one it gave 0xFFFFFFFFFFFFFFFF entries, and the fault stopped the whole
+walk after the first part). Each visual is looked at under its own guard; a fault skips only that branch and is logged
+(`Appearance: photo mode hide: N guarded fault(s) ...`, once per hide) and counted in the hide line.
+
+Soul Splitter: split, Death is three bodies, and the player (`getPlayer`) is only the soul in control. Each player
+body's +0xE18 is the player data the clones share with Death (copied onto each clone at its spawn, 0x1406DA3C8); its
++0x18 is the split's DeathSplitter (the game's getter 0x1406DA3AC) and +0x11 is set while split (set in splitApart
+0x1404EFA08, cleared at the rejoin 0x1406DD0AE). The DeathSplitter holds Death himself at +0x78 (script `getDeath`),
+his stone body at +0x18 (`getStoneForm`: Death himself, turned to stone) and the two souls at +0x20 / +0x28
+(`getOtherForm` returns the other one, `getCurrentForm` picks by the player data's +0x10); each is a ref-counted object
+pointer. While split, photo mode hides all of them, each with its own inventory's items (`effecthidelogic.h`
+`deathbodies`, unit tested); the log line says how many mesh parts per body (`PhotoMode: Death hidden (3 bodies, split
+by Soul Splitter: ...)`).
+
+What hangs on his bodies goes too: the world's attachment manager (`kAttachToObject`: a component of the world's
+component map at World+0x170, found under the type key the attach code passes; both MSVC std::maps, read without
+calling anything) has a node per attached object, child at +0x20 and the object it hangs on at +0x30. Objects hanging
+on a body, and on those in turn, are hidden with him (a carried lantern, Dust if perched on him); split, also what a
+body hangs on (on the horse Death hangs on Despair, who stays: only while split). Soul Splitter's big see-through reaper
+figure between the souls stayed drawn without this. Split, every object of Soul Splitter's own found in the
+attachment map (script class `gear_splitter/...`, not a body: the reaper figure is `gear_splitter/splitterfocusactor`)
+is hidden too, whatever it hangs on; those are looked up once per hide and held (a reference) until it ends. Each hide
+logs the attachments it found by script class (`Appearance: photo mode hide: N attachment(s) in the world, M object(s)
+hang on Death's bodies: ...`, split also `... Soul Splitter objects in the attachments (hidden too): ...`). A map
+object holds its head node pointer at +0 and the head's +8 is the root (`effecthidelogic.h` `stdmap`, unit tested);
+reading the map object's +8 (its size) as the root faulted every frame in the first try. A fault while reading the
+maps turns this part off for the session (logged), never a fault per frame.
+
+Effects are not mesh parts: everything the game plays on a visual (Deathgrip's GhostHook_Gauntlet_Active / _Inactive
+and Voidwalker's Voidwalker_Active on his hands, weapon trails and attack effects, item ambient effects, script
+`playEffect`) goes through that visual's effect set (`[visual+0x80]`,
+`kVisualEffectsGet`): weak handles to particle systems, each with a render proxy (`[effect+0x140]`) whose byte +0x120
+makes its draw skip it. The game's own fade of an actor sets that byte for all effects of a visual (`kVisualEffectsHide`).
+DS2Fix sets it per effect of the same visuals (each body, its items, the held gun) and remembers which ones it set
+(`src/effecthidelogic.h`, unit tested); showing Death clears only those, so an effect the game had hidden itself stays hidden. Effects started
+or shown again while hidden are hidden at the next frame. The horse, Dust (a creature of its own) and effects spawned
+into the world stay.
+
+In-game check: `DS2Fix_phototest` (see `src/phototest.h`) checks every effect on Death is not drawn while he is hidden
+and exactly as before after G off and after leaving; `gear=deathgrip,voidwalker` in the file adds a pass per gear
+(selected with the game's own setter) with `SHOT photo_<gear>_shown / _hidden / _effects_only / _back` lines.
+
+The pause menu photo mode opens again on leaving is built (ShowDialog) a few ms before photo mode sees the game paused
+and goes back to idle; `photomode::Available()` counts that reopen state as idle (`photomodelogic.h`, unit tested), so
+that menu has its Photo mode row too (it was the one menu without it).
+
+## How the black bars work
+
+`src/fixes/blackbars.cpp`, layout in `src/patches.h` (`kBarsDrawCinematic`). The bars are neither a HUD movie nor a narrower viewport: the gameplay camera (StateCamera, World +0x1D8) keeps two bar sets and draws them itself, as two black rectangles over the finished 3D picture in its overlay draw (vtable +0x70). Each set is 0x14 bytes: flag, amount (0..1), size, rate, and the bar height the draw keeps. The cinematic set (+0x70, size 1.0, 1.5 per second) is switched on by in-engine scenes whose director has ShowBars and by AnimCameraState descs with ShowCinematicBars (finishers, some interactions); its flag is also what the script function `isPlayingCinematic` reads. The lock-on set (+0x84, size 0.4, 4-5 per second) is switched by FocusCameraState (and ForcedFocusCameraState) as the lock-on camera starts and ends. StateCamera::Update moves each amount toward its flag; the draw (0x1402D9D70) computes the height (`blackbarslogic::BarHeight`: a 2.35:1 crop, 16:9 on screens narrower than 1.7:1, none on 21:9 and wider) and draws with alpha = amount. No projection, FOV or viewport depends on the bars, so the picture under them is always rendered in full. The only other reader of a kept height is the lock-on camera's on-screen check (0x140290710), which keeps the target out from under the bars.
+
+With `[Camera] NoLockOnBars` / `NoCutsceneBars` on, a mid hook at the set-up of that set's draw call skips the call and sets the kept height to 0 (so the on-screen check uses the whole screen). Flags, amounts, `isPlayingCinematic` and the HUD hiding in scenes stay the game's. Pre-rendered Bink videos are not touched. In-game check: `DS2Fix_barstest` (testing table above).
+
 ## How the world map fix works
 
 The map object (shared by minimap and full map) computes its view each frame at `0x140918B38`.
@@ -331,6 +586,104 @@ It reads the active `MapParams` (`MinimapParams` or `FullmapParams` from the lev
 `ViewWidth (+0x50) * Zoom (+0x14) * ZoomMultiplier (+0x18)` world units across. Byte `+0x10` of the map
 object is 0 when rendering the full map. DS2Fix mid-hooks right after the zoom product is computed and
 scales it for the full map only.
+
+Map icon size (`src/mapiconlogic.h`, unit tests in `tests/test_mapicons.cpp`): the full map's quad drawer
+(`0x140919E94`) draws an icon `size` map icon units square centred on its projected position, `size *
+IconScreenSizeScale^2 / viewport width` clip units across: `size * scale^2 / 2` pixels at any resolution
+(IconScreenSizeScale is MapParams `+0x30`; the viewport width is the renderer's, which the view function also takes,
+`edx` at the zoom hook, `ecx` the height). The full map is orthographic (MapParams `+0x34` AngleMap off: projection `2
+/ (ViewWidth * zoom)`, no parallax), so the game's icons, DS2Fix's collectibles and the waypoint all project with the
+same matrix and stay on their spots at any zoom. The collectibles' overlap spread took map icon units as 1280 across
+the screen: at 2560 px and scale 1 four times the real icon, so items 2-3 icons apart on screen counted as overlapping
+and were put on a circle two icons wide around their middle, a fixed distance on screen; zooming scaled the map art
+under them but not that offset, and groups formed and broke up as the distance on screen crossed the (too large)
+limit. The spread now uses the game's icon size, and it is measured once at the map's own scale
+(`mapiconlogic::SpreadAtGameZoom`: MapParams ViewWidth `+0x50` across the viewport, without the game's Zoom /
+ZoomMultiplier or DS2Fix's zoom; `worldmap::GameIconParams`, read each frame in the zoom hook), so the groups and the
+offsets are fixed in world units and no icon moves against the map at any zoom or pan (a spread measured on screen,
+the first version of this fix, still let groups form and break up and kept the offset a fixed number of pixels: small
+jumps). Zoomed in, spread icons sit further apart; zoomed out, they may overlap. The map state log line names the icon
+scale (1.00 on Z3_Earth at 2560 px: the quest marker is 24 px), the viewport, the quest marker's size in pixels and
+world units, the map's ViewWidth and the game's own zoom (Zoom * ZoomMultiplier).
+
+Log lines for map reports: `WorldMap: opened (zoom Z)`; a second later `WorldMap: map shown: ...` or `WorldMap: the game
+shows NO map here: ...` with the map area (`+0x50`), the map region the view draws (`+0x110`) and its tile count,
+whether the game drew the full map's icons with map data (the waypoint icon pass hook sees `+0x160 == 1`), the view
+size, center and zoom; `WorldMap: the game's map appeared N s after opening` if it comes later; `WorldMap: zoom A -> B
+(wheel, N notches)` once the wheel rests; and `closed (zoom Z)`, noting a map that never showed. A map screen that
+opened empty (2026-12-03, Abyssal Forge, first open after loading a save in DLC2_Rm12, with no map drawn, minimap
+included, since the load) had no game icon pass at all, so neither the collectibles nor the waypoint drew; the next
+open in Rm03 showed the map at the same zoom.
+
+Collectibles legend and hover panel rows (`src/fixes/collectibles.cpp`, row logic in `src/legendrowlogic.h`): a row
+shows only for a type with spots in the shown map and its dungeons, and the rows close up. The map screen re-creates
+DS2Fix's text fields on the same movie (reopening the map, another map shown), so after the fields are built again
+every shown row is laid out and written again; a cache of "already written" text that survived the rebuild left
+rows with a badge and no text. Every 0.5 s the shown rows' fields are read back; one without its text is written
+again and logged (`CollectTest` fails on it). Both lists sit on a dark translucent rounded panel (`ds2ColBack` /
+`ds2ColPBack`, below the rows) sized to the badges and the text shown, redrawn when the rows or their text change.
+
+## How the minimap markers work (wide screens, #20)
+
+The minimap picture is a clip of the hudcanvas movie (`_root.hudminimap`), drawn with the movie: its 1280x720 stage
+shown whole and centred (ShowAll). The markers on it (quest markers, Dust, Death's crow, doors, DS2Fix's waypoint) are
+drawn by the engine on top: HudMinimap's draw (`0x140289688`) translates the canvas by `+0x1C8 / +0x1CC` and calls the
+map's HUD icon pass (`0x140919730`) with `+0x1C4` (MapRadius in pixels) and `+0x1A0` (RadiusOffset in pixels); the
+pass centres the ring at `+0x1C4 / 2` from there with radius `+0x1C4 / 2 + +0x1A0` and draws every marker inside it
+(out of range: on it). HudMinimap's init (`0x1402893C8`) computes those once from the MapOffset (1044, 482: the
+minimap box's top-left), MapRadius (189) and RadiusOffset (-1/1280) properties for a stage scaled to the window's
+width and centred vertically (`k = W / 1280`; `+0x1CC = k * 482 + (H - 720 k) / 2`; `+0x1A0 = RadiusOffset * W`;
+the window size from HudMinimap vtbl `0x348`). That is ShowAll up to 16:9 and on narrower screens; wider, the movie
+is scaled to the height and centred sideways, so the markers' circle was 4/3 too large and ~250 px right of the
+minimap at 2560x1080 (32:9: twice the size, ~1280 px right at 5120x1440).
+
+`src/fixes/minimap.cpp` (inline hook `kMinimapDraw`) puts the ShowAll values (`src/minimaplogic.h`, unit tests in
+`tests/test_minimap.cpp` for 16:9, 16:10, 4:3, 21:9, 32:9) into the four fields for the call and the game's values
+back right after, so the init / deinit pair (`0x140289624` divides `+0x1A0` by the width again) keeps working on
+its own numbers. It writes only when the result differs from the game's by more than half a pixel, so at 16:9 and
+narrower the draw is the game's own (1366x768, a hair wider than 16:9, is 0.2 px apart and also left alone). The
+game keeps the init's values over a live resolution change (Options > Video; seen in run35 at 2560x1440 -> 1920x1200),
+so after one its markers sit where they sat at the start size, at any aspect; the fix places them for the new size,
+which at 16:9 and narrower equals the game's own init at that size (`minimaplogic::FreshGame`, unit tested). The
+waypoint is drawn in the same pass and follows. The probe switches it off for comparison. The probe `DS2Fix_minimaptest` (recipe in test-recipes.md) also reads each marker's place on screen
+through a mid hook in the base MapTileIcon HUD draw (`kMinimapIconPos`, installed only for the probe).
+
+Minimap door icons (#21, not fixed): the door icon is the script class `ui_core/maptileicon_door` (members Door,
+Locked, LockedTexture / UnlockedTexture, PlayerHasKey; handlers onDoorLocked / onDoorUnlocked, onKeyForDoorAdded,
+onTileRevealed, refreshKeyIcon). The door's own script (base door, `updateMapTile`) calls
+`getComponent(MapTileComponent).getTile().onDoorUnlocked()` (state Unlocked) or `onDoorLocked()` (Locked /
+LockedFromKey save value) from its setState and init, also for the second map tile of two-sided doors. A door
+unlocked while its tile doesn't exist yet would leave the icon on its default; this was not confirmed, and the one
+report cited for it could not be found (see [known bug #21](#known-game-bugs-research-list)).
+
+## How the bloom soft limit works
+
+The HDR final pass (`0x14077A8C0`) adds its bloom texture (sampler 1, 320x180 A8R8G8B8 at 2560x1440) times the bloom
+scale (pixel shader c6, HDR object `+0x38`) into an 8-bit target (A8R8G8B8, no sRGB write). `[PostFX] Bloom` up to 1.0
+scales c6 (1.0 = the game). Above 1.0 a plain scale clipped bright areas (lava) to a flat white sheet, so the game keeps
+its own 1x and DS2Fix draws the rest right after the pass's quad (`postfx.bloomDrawn`, `0x14077ADA2`, before the
+textures are unbound and the per-frame bloom texture is released), `shaders/bloom_add.hlsl`, curve in
+`src/bloomlogic.h`:
+
+- **Knee on the brightest channel, colour kept.** With `x` the game's bloom there (rgb) and `m` its brightest channel,
+  the pass outputs `x * E(m) / m` with `E(m) = cap * (1 - exp(-(k - 1) * m / cap))`. The ceiling `cap` is
+  `0.15 * (k - 1)` up to 2.0 and `0.15 * sqrt(k - 1)` above (0.21 at 3.0, not 0.30). Faint halos get almost the plain
+  `(k - 1) * x`, strong bloom levels off at the cap, and the glow keeps the bloom's hue. (The first version compressed
+  each channel on its own: orange bloom `(1, 0.5, 0.1)` became a near-white `(0.15, 0.14, 0.07)`.)
+- **White part held back.** The share all three channels have in common (the smallest channel `w`) is replaced by
+  `0.06 * (1 - exp(-w / 0.06))`; the coloured rest stays. Next to a very bright source the game's 8-bit bloom texture
+  is near white in every channel, so even a colour-keeping extra was pale: at 3.0 it covered the orange lava beside
+  the near Forge fall in a cream haze (in-game test: near-white pixels 5.0 % at 3.0 vs 2.1 % at 1.0). Coloured bloom
+  has a small white part and is barely touched.
+- **Screen blend** (`SRCBLEND INVDESTCOLOR, DESTBLEND ONE`): `out = dst + extra * (1 - dst)`. Dark pixels next to a
+  light get nearly all of the extra, already-bright pixels (the lava itself) almost none, and no channel below full
+  brightness reaches it. (The first version added it, `ONE, ONE`: the lava, close to 1 at the game's 1x, clipped white
+  at 2.0, and 3.0 looked the same as 2.0.)
+
+So 2.0 and 3.0 brighten the glow in the dark around lights while the lava keeps its colour (unit tests: 1.0 = the
+game, below 1 unchanged, monotonic, extra under the cap and never paler than the bloom, bright channels gain at most
+`(1 - dst) * cap`, mid-bright orange lava under pale bloom keeps its saturation within 8 % and hue within 5 degrees at
+3.0). If the pass can't run the plain scale is used.
 
 ## How the damage numbers guard works
 
@@ -413,7 +766,97 @@ then in the fullest category adds copies until 2 items are past one screen and c
 last item, the scroll indicator and a wheel step before removing the copies and checking the list is back. For
 `watch=<s>` seconds afterwards (default 600) it logs the layout again whenever the inventory shows at another
 resolution. `InvTest: RESULT PASS|FAIL|SKIP` sums up both parts. Nothing is saved. File content `logonly` only logs the
-containers.
+containers. Every run also lists every item of every container (`InvTest:   item <container>[<index>] <class>`, with
+`equipped`, `new` and `NOT SAVED` when the save writer's +0x314 / +0x318 fields are set) at the start and again at
+the end, so a report of missing items can be checked against what the containers hold. For a saved game without the
+game running, `tools/saveinventory.py` gives the per-category counts.
+
+## How the shop popup fix works
+
+`src/fixes/shop.cpp`. The merchant movies (`ui_merchant/MerchantMenu`, Vulgrim's `ui_vulgrim_menu/VenderMenu`) and the
+item popup are not dumped; everything below is from the exe and the scripts in `media/scripts.obsp`.
+
+**A purchase.** The merchant screens' UI control is the native script class `MerchantMenu` (natives registered at
+`0x14024B4BE..0x14024C4BA`): `+0x178` the merchant's script object, `+0x180` mode (0 = the player buys), `+0x190` the
+shown `Item**` list, `+0x198` its count. The movie calls it through ExternalInterface `("A", "parent", <native>, ...)`
+(`getMerchantItems`, `getItemDetails`, `canTransactionCommit`, `commitTransaction`, ...). `commitTransaction`
+(`0x14024FAB0`, `(menu, index, count)`) buys: it takes the gilt and Boatman coins, gives the item, then fires the
+merchant script's `onItemPurchased(player, item)` and `onTransactionComplete(menu)`.
+
+**Vulgrim's boxes.** `extended_base/merchant_vulgrimex` (on top of `base/merchant_vulgrim`), `onItemPurchased`: for
+`items/item_vulgrim_gildedbox` / `jeweledbox` / `ornatebox` / `possessedbox` it removes the box, rolls the result with
+`Merchant.generateItemsWithAttributeLevelTable` (`0x1404BC3A0`; loot tables `Vulgrim_Enchanted_Loot`,
+`Vulgrim_Rare_Loot`, `Vulgrim_Elite_Loot`, `Vulgrim_Possessed_Wepaon_Loot`), gives it (`tryGiveLoot`), autosaves and
+keeps it in `recentlySoldBoxItem`. The Legacy Artifact (`items/item_vulgrim_artifactbox`, 25000 gilt) goes the same
+way but gives one fixed item, `items/item_vulgrim_legacy_artifact`, without a roll. `onTransactionComplete` calls the
+screen script's `showItemPopup(recentlySoldBoxItem)` (`ui_merchant/merchantmenu`):
+`WindowManager.setOverlayWindow("ui_merchant/genericitempopup")` ("Random Item", "You received:"; pauses the game while
+open), `initFlash` (`Callback_SetTitleText`, `Callback_SetDescriptionText`, ...) and `updateItem` (`Callback_SetItem`).
+Respec and the bone keys use `showKeyItemPopup` (`ui_core/MerchantInfoDialog`). The popup's Accept is
+`ui_core/genericpopup`'s `returnTrue`: `WindowManager.dialogResult(1)` (native `0x140233744`, `(wm, value)`).
+
+**The fix** (`[Shop] SkipFixedPopup`). `commitTransaction` is hooked; a mid hook on
+`generateItemsWithAttributeLevelTable` notes a roll while a purchase runs. The item popup is recognised when the game
+sends a movie `Callback_SetItem` from the purchase until 3 s after it (one per purchase): the WindowManager's overlay
+window at that moment is the popup's window. Its window has no name the WindowManager lookups saw ("window without a
+known name"), and after the shop's "Buy?" confirmation it is set up after the purchase call, so it is not looked up
+right after the call (the first version did, by name, and never found it). For a purchase that rolled nothing the
+popup's `_root._visible` is set to false at once and at the next frame `dialogResult(1)` is called with a stand-in
+script value (vtable slot `0x48` = the int) while that window is still the overlay: the popup closes as with its Accept
+button, before it is drawn. The rule is the game's own: a result is random when the merchant script rolled it from a
+loot table for that purchase.
+
+**Buying several at once was dropped** (2026-12-02: show it with the game's own UI or not at all). The
+merchant movies could not be had offline: `media/media.upak` is an `OBPK` package with no raw `GFX` / `FWS` / `CWS`
+movie headers in it (scanned, 2026-12-02; the dumped `genericpopup.swf` body is not in it either), so its entries are
+packed and the format is not known; the only way is the live dump (research/dump, `DS2Fix_dumpswf`). Without the
+movie the quantity could only go into DS2Fix's own message box, which was turned down. The first version also
+searched the merchant movie's clips for the row's number fields at run time and crashed the game when Vulgrim's shop
+opened (2026-12-02: a read of address 0 at `exe+0xC5A17E`, a virtual call on a null object under `GFx GetVariable`
+`0x140B9F088`, 7 ms after the first row was worked out, the movie still being built). The working loop (the game's
+own `commitTransaction` n times with `canTransactionCommit`'s checks in between, loot boxes only) is in git history
+(64f5f43) if the movies are dumped later.
+
+Logged: `Shop: item popup for a fixed / rolled result[: skipped]`, `Shop: item popup answered ...`, `Shop: no item
+popup after the purchase ...`.
+
+**Merchant dialogs and the list's focus** (reported in play, DLC3 merchant and Vulgrim, mouse: after
+an item was clicked in Buy or Sell and the question answered with No, the wheel no longer scrolled the list).
+From the screen script's strings in `scripts.obsp` (`ui_merchant/merchantmenu`): `showTransactionPopup` opens
+`ui_core/genericpopup` as the overlay window (`$UI.Merchant.Buy.*` / `$UI.Merchant.Sell.*`, mode `CONFIRMTRANSACTION`);
+the popup's Yes / No / Esc call `returnTrue` / `returnFalse` / `returnCancel` (decompiled genericpopup), and the
+script's `setDialogResults` clears the overlay, starts `setFocusTimer` and, only for Yes, invokes
+`Callback_TransactionConfirm` on the merchant movie (`FlashMenu`), which rebuilds the list and focuses it. After No the
+movie gets no call. What that leaves (2026-12-05 log, the focus lines below): the list is the CLIK component
+`_level0.m_PageMC.m_MerchantList`, its rows are separate clips `m_PageMC.m_Renderer1..N`. The mouse press on a row
+puts the keyboard focus on the row clip (`m_Renderer2`), the question opens, and after No the focus stays there. Up /
+Down (DS2Fix's wheel is arrow presses, menuscroll.cpp; the arrow keys the same) go to the row, which doesn't handle
+them, so CLIK's `FocusHandler.handleInput` falls back to `Selection.findFocus` and moves the focus to the next clip in
+that direction (`m_Renderer3.m_MouseBarrier`, `m_Merchant.m_Inventory.m_RightCategoryButton`, ...) instead of the
+list's selection: the list never scrolls. A vanilla bug with the mouse.
+
+The fix (`src/fixes/shop.cpp`, plain reads only, the merchant movie is not dumped): while a merchant window
+(`ui_merchant/...`, `ui_vulgrim_menu/...`, not the popups) is in front and no overlay is up, the list movie (found by
+`_root._url`: merchantmenu / vendermenu / blackrootmenu / trainermenu) has its focus read every 10 frames:
+`Selection.getFocus()` and `_global.gfx.managers.FocusHandler._instance.currentFocusLookup[0]._target`. A focused clip
+whose own name ends in `List` (`m_MerchantList`, `m_Merchant.m_Inventory.m_InventoryList`) is remembered as the list.
+Overlays over the merchant are logged opening and closing with the answer the popup sent. 0.3 s after one closes (or at
+the first wheel notch before that), if the focus is not on a list (a row, a row's mouse barrier, a category button, a
+header, nothing), the remembered list gets it back: `Selection.setFocus(path)`, which CLIK's FocusHandler hears as
+`onSetFocus`; `FocusHandler.setFocus(clip, 0)` when only CLIK lost it; retried until 2 s. After Yes the game has
+focused the list again by then and nothing is done. The same check runs at every wheel notch in the merchant (the
+notch is noticed at the start of the frame, the list movie's draw in the same frame gives the focus back). After Yes the item
+popup (a second overlay) opens and is closed ~20 ms later by the fixed-result skip above ("answer none seen (closed by
+the game)").
+
+Logged: `Shop: merchant window ... in front`, `Shop: merchant list movie ...`, `Shop: list focus ...` (20 per visit),
+`Shop: dialog <window> opened over <merchant>; list focus before it: ...`, `Shop: list focus with the dialog up: ...`,
+`Shop: dialog ... closed, answer Yes (returnTrue) / No (returnFalse) / Esc / Back (returnCancel) / none seen`, `Shop:
+list focus after the dialog: ...` or `Shop: list focus OFF the list after the dialog (...); given back to ...`, `Shop:
+wheel with the focus off the list (...); given back to ...` (10 per visit), `Shop: wheel in the merchant after a
+dialog: list focus ...` (10 s after a dialog, only when the focus changed, 4 per dialog). MenuScroll logs the first
+wheel notch in every active window / overlay combination: `MenuScroll: wheel in <window>[, dialog <overlay>]: Up / Down
+arrow presses ...` (or why not).
 
 ## How the UI memory fix works
 
@@ -435,21 +878,24 @@ the heaps in its arena (pGlobalHeap's children, under its lock). It logs a `UIMe
 whenever arena use crosses a new 10% step of the game's block size (above 100% is where the game would have
 crashed), with the live, created (`_root.damageNumberID`) and skipped damage-number counts.
 
-
 ## How the boss name works
 
 The game shows an enemy's name, level and health only on the lock-on reticle (HUD control `HudFocusTargetID`, movie
 `reticule_focus`, whose ActionScript hands its text fields to the game with `REGISTER`), while locked on. A boss (the
 script's `registerBoss`: bit 10 of the monster's +0xCE4, kept by the boss manager singleton at +0x70) gets its own
 reticle without text and the health bar (hudcanvas `_root.bosshealth`, bottom centre) without a name, so its name shows
-nowhere. With `[HUD] BossName` Top, DS2Fix adds a text field to the HUD movie (hudcanvas, a black copy under it as a
-shadow; its own TextFormat with the first font of `$MenuFontMedium`, `Ascender Serif`, ... whose "MMMMMMMM" lays out
-wider than "iiiiiiii": a font the movie lacks draws boxes) and, after every HUD update, shows the registered boss's
-name (its description's text key, looked up in the player's language) while the boss bar is visible: at the top
-centre, or right under the bar when the bar's bounds reach the top. The level is added while the boss reticle is on
-screen (locked on), also while the boss is within a few degrees of the camera's axis (`Looking`; the active camera's
-matrix from the World singleton), or never. Regular enemies are not touched. Decisions in `src/enemyinfologic.h` (unit
-tested), game side in `src/fixes/enemyinfo.cpp`.
+nowhere. With `[HUD] BossName` Top, DS2Fix adds a text field to the HUD movie (hudcanvas) and, after every HUD update,
+shows the registered boss's name (its description's text key, looked up in the player's language) while the boss bar
+is visible, centred on the stage at the top, at a fixed size (lining it up with the top HUD row and scaling it with the
+HUD layout was tried and dropped). If that place overlaps a HUD part as the layout last placed it (`hud::Measured`, the
+parts' rects on screen, converted to stage units through the movie's ShowAll mapping: health part, potions, gear icon,
+minimap, or the ammo pips / Splitter prompt / overheat meter while shown) or the boss bar, it moves down right under
+it (`PlaceLabel`). Its TextFormat is the reticle's `txtName`
+(DefineEditText in `reticule_focus.swf`): `$MenuFontMedium`, #FF0000, centred, no filters, plain case, size 34 (the
+reticle's name as it looks on screen, 21, plus about 30 %). The reticle's own clip can't be attached:
+it is a symbol of another movie. A glyph check ("MMMMMMMM" must lay out wider than "iiiiiiii"; a font the movie lacks
+draws boxes) keeps a label of boxes off screen. Regular enemies are not touched. Decisions in `src/enemyinfologic.h`
+(unit tested), game side in `src/fixes/enemyinfo.cpp`.
 
 ## How the sound fix works
 
@@ -467,7 +913,7 @@ tracks, ambience, UI. A posted event can go unheard in three places, all in the 
 
 The game creates both pools at 8 MB (config vars `WW_DEFAULT_POOL_SIZE`, `WW_LOWER_ENGINE_POOL_SIZE`; Wwise's own
 defaults are 16 MB). DS2Fix raises them to 32 MB and 48 MB before the game starts (always on; only memory), and,
-once Init.bnk has set the project's voice limit, raises it to `[Audio] VoiceLimit` with
+once Init.bnk has set the project's voice limit, raises it to at least 256 with
 `AK::SoundEngine::SetMaxNumVoicesLimit` (never lowers it). It logs the project's limit, every event Wwise refused
 (once per name), the first voice the limiter stopped, Wwise pool use (a warning above 95%), every pause / resume of
 the sound manager's four categories (flags at `+0xE4C`, whatever changed them) and a summary every 5 minutes.
@@ -478,6 +924,41 @@ background fix skips the game's focus-loss suspend as a whole, and its resume on
 nothing is left paused; the UI memory extension is Scaleform's arena, separate from Wwise's pools; the streaming slice
 limit only applies above ~100 fps and Wwise streams its sounds on its own I/O thread.
 
+## How hooks are written safely, and the hang watchdog
+
+Hook writes are serialised. safetyhook writes a hook by making the target's code page and the trampoline's page
+read/write (not executable) for a moment, writing the jump and restoring the protection it read before; a thread that
+runs into such a page meanwhile faults and safetyhook's exception handler lets it retry until the page is back. The
+guard is per hook only, and DS2Fix hooks from more than one thread at startup (the hook thread, and the game thread
+installing the shadow hooks from CreateDevice). Two hooks at once could each read the other's temporary protection as
+"old" and leave a shared trampoline page non-executable for good: the next thread to run a hook on it faulted and
+retried forever. That was a startup hang (2026-12-05, launch B: the game thread stopped right after creating the
+device, before the shadow size hook it had just installed, while the hook thread went on to the end). DS2Fix patches
+safetyhook's `trap_threads` at configure time (`cmake/safetyhook_serial.cmake`, idempotent, fails the configure if
+the function changed) so one trap runs at a time across the process.
+
+The watchdog (`src/diag/monitor.cpp`, decision in `diaglogic::StepHang`, unit tested in `tests/test_diag.cpp`) starts
+in DllMain. Its heartbeat is the main thread's progress: the frame count plus file reads / opens on the main thread
+(fixes::loadtimes calls `diag::MainThreadBeat`); the main thread is the one that loaded DS2Fix until the frame loop's
+tick says otherwise. Every 0.5 s it checks the beat: 8 s without progress (30 s on a loading screen) is a hang, also
+before the first frame and with the window in the background; gaps over 2 s between checks (sleep, hibernate) and a
+debugger or a destroyed game window (closing) are not counted. A hang logs `HANG:` with the main thread's place, its
+CPU use over the stall (spinning or blocked), its stack (exe offsets, return addresses into other modules), then one
+line per other thread (start address, CPU time, where it is, stack), and writes `DS2Fix_hang_<date-time>.dmp` once a
+run (the problem report packs the newest ones). Each thread is suspended only while its registers and stack are
+copied into a static buffer, one at a time. `Hang over` follows when the beat moves again.
+
+A start held while frames keep coming is not a hang: `diaglogic::StepSlowStart` logs one `Diagnostics: the start is
+held` warning when there is still no title screen (`title::GetTimeline`) 30 s after launch, frames are running and the
+game window is not active, with the game's own focus-loss pause flag and the frame limiter's state.
+
+The game's focus-loss suspend (`fixes/background.cpp`) is the first hook InitHooks writes, before the game window
+exists (~0.4 s after launch). A focus loss before it still reached the game's suspend in a test (window pushed back
+0.8 s after launch, the hook in at 1.8 s): the game sat paused, logos and title held while it drew at 60 fps, for
+3 min 11 s until the window was active again. So the background tick checks the inactive flag (platform object +0x40,
+found through the suspend's getter call) every frame and, while it is set, calls the game's resume (`kFocusResume`)
+on the game thread, as the window procedure does on activation (`Background: the game had paused itself ...`, once).
+fixes::audio takes the suspend's address from fixes::background (the hooked entry no longer matches the pattern).
 
 ## How the Where lines work
 
@@ -491,6 +972,80 @@ its own. A `Where:` line goes to the log when world / region / map area changed 
 `DS2Fix_devtest` runs `level=`, `gear=` and `goto=<region>/<x>,<y>,<z>` (equipped items, quests and save flags are
 not recreated).
 
+## How the stuck puzzle rescues work (push balls, Karn)
+
+Push balls (`src/fixes/rolleyball.cpp`, rules in `src/balllogic.h`, unit tested in `tests/test_balls.cpp`): an inline
+hook after the game's rolleyball update (`kRolleyballUpdate`, called every frame per loaded ball) finds the ball in a
+table by its Name hash (vtable +0x58; for the Abyssal Forge balls also the world's Name, `dlc2_world`, World +0x10, so a
+ball called plain "rolleyball" elsewhere is left alone) and feeds `balllogic::Watch` its position (vtable +0x70),
+Death's, whether it is dragged (PhysicsDraggableActor +0x330: the dragging object, set by the player's physics drag
+state before it raises onBeginDrag, 0x14043BD99, cleared after onEndDrag, 0x14064BB80; a ball right at Death and above
+his head also counts as held) and whether the player is in gameplay. Out of its area (below `minZ` or beyond
+`maxFromHome`) for 3 s, or stuck (Shadow Helm: resting inside the bridge's pit, not at the one-way gate, for 60 s with
+Death in the room; the other DLC balls: resting away from their start and plates for 90 s in total with Death within 400
+of it), it goes back to its placed position with setPosition (vtable +0x68), the game's own call for the Z1_LD ball;
+5 times per ball and session at most. The waits only count in gameplay and are held (not restarted) in scenes and
+menus; a dragged ball restarts them. F2 Dev > Testing switches the two DLC groups. Placed positions, plates, the
+bridge and the gate are from `media/worlds.bin` (rolleyball, physicsball_pressureswitch / pressureswitch,
+z2_ld_rm03_rotatebridge, blocker / resistancefield objects; known bugs #42, #43). Open question: the rolleyball
+script removes the ball's rigid body on onPhysicsDisabled and adds it back on onPhysicsEnabled; if a wedged ball is
+unmovable because its body is out of the physics world, setPosition alone won't make it roll again.
+
+Karn's heartstones (`src/fixes/foundry.cpp`, `src/foundrylogic.h`, `tests/test_foundry.cpp`): once a second in
+gameplay in the Foundry (one of the stones exists in Death's world), per stone a `foundrylogic::State` from the level's
+save flags (`kGetSaveFlag` with the world's Name and level Z1_LD), Karn's move state (Character +0x3B0 -> +0x10 ->
+Name +0x18) and, for the third stone, the stone's own position (it must lie on Rm12's floor: Rm06 resets
+HasHeartStoneRm12 when it takes the stone, so the flags alone can't tell "never picked up"). After 30 s stuck, the event
+that starts Karn's walk is fired on the stone with `WorldObject::executeEvent` (`kExecuteEvent`): the stone's script and
+every VisScript listener run, so the level's own chain walks Karn there and he picks it up; once per stone and level
+load; the pickup (or not) is logged 90 s later. Second stone: onGhostHookImpactEvent; third: onGround (each listener
+only sets states that are already set). The first stone isn't covered (its onGround also collapses the room). Karn
+standing still far from Death (`foundrylogic::KarnWatch`: within 100 units for 120 s of play, Death over 2500 away) is
+logged once per level load with his move state and the game's own catch-up flags (`Z1_LD_Karn_Is_Trapped_At_*`,
+`_Karn_CatchUp_VSM`); nothing is moved (#37).
+
+## How the three hang fixes work (#48 Phasewalker, #19 stuck scene, #18 invisible menu)
+
+Decision logic in `src/scriptfixlogic.h` (unit tested, `tests/test_scriptfixes.cpp`); each acts only on its exact
+state, logs every action and has an F2 Dev > Testing switch (on by default) until confirmed in game.
+
+- **Phasewalker after Lilith** (`src/fixes/gearscroll.cpp`). Lilith's `onLilithAddPhasewalker` removes
+  `items/death_voidwalker` and adds `items/gear_phasewalker`. Item vfuncs: attach 0x450 (an item flagged equipped,
+  +0x330, is equipped through 0x540: the load path, 0x14066E9E4), detach 0x458 (equipped: unequip 0x550, flag kept),
+  equip 0x540 (gear 0x1403B0F74: base equip, onEquip raised now or deferred via +0x3CE, hotkey +0x3F0 from the desc's
+  AutoHotkey), unequip 0x550 (gear 0x1403B155C: releases +0x460/+0x468/+0x470, onUnequip). Four times a second the
+  Gear container is read (gear-class items, radial slot by isA on gearlist's slot classes, equipped flag) with the
+  active gear; one item of a slot gone and exactly one new item of that slot (same owner) is a swap
+  (`gearswap::Detect`). After 1 s of gameplay in a row: unequip (if flagged) + equip through the item's vfuncs, then
+  the game's setActiveGear when the old item was active or the active gear isn't owned (`gearswap::Decide`). An active
+  gear no longer owned for 1 s of gameplay is replaced by the owned item of its slot. Which state was stale in vanilla
+  (active gear or the portal proxy) is not confirmed; the refresh covers both.
+- **Stuck scene** (`src/fixes/cutsceneskip.cpp`). A main scene's update (kCineUpdate) that still returns "running"
+  after 5 s of its own updates at its end (time >= length - 0.05) with no menu / popup window (gamestate
+  `MenuWindowUpNow`) and no loading screen is finished like a skip: skipped flag set for the stop (the game's skip path),
+  cleared before the listener, so the CinematicModule fires onCinematicComplete (`scenestuck::Watch`). The Guardian:
+  BossLoad_VSM -> Cutscene 9 -> Cutscene 9.1 (Z1_Boss_Corruption_Cinematic) whose complete output runs "Cutscene9.1
+  Done" (control, Z1_LD_BossDead, RewardPlayerForDefeatingBoss: objective Z1MQ6_obj4 complete, MQ7, tarot card).
+  Probe hold: `HoldNextSceneAtEnd` keeps the next main scene's normal end back so the finish can be seen.
+- **Invisible menu** (`src/fixes/menustuck.cpp`). WindowManager: active window +0x50, stack of windows to go back to
+  +0x38/+0x40; popWindow (0x140232DF8, kWindowPop) re-activates the stack's top. A window is a _UIControl (children
+  +0x20, next sibling +0x30); its movies are the UIFlashControl children (vtable +0x358 = kUiMovieGetter, movie +0x188,
+  root movie +0x18), and every visible one draws each frame through MovieImpl::SetViewport (hud draw listener). Stuck =
+  active menu window with movie controls, none drawn in 0.3 s, the HUD's gear movie drawn, no loading / scene / video,
+  for 1 s (`hiddenmenu::Watch`), at most 10 closes a session. Closed first with the window's own script `onExit`
+  (called by name, 0x140105480 from kExecuteEvent +0x1D): the menu movies' cancel key does
+  `ExternalInterface.call("A", "parent", "onExit")`; charactermenu_base's onExit sets Focus off and calls postExit
+  (flags the window, +0x213), and the window's own UI update then runs onPostExitConfirm:
+  `swapWindow("ui_core/transitionscreenOut")` + `setUITransition("ui_hud/hud", "Hud", 3)` (the transition screen
+  loads the Hud UI category back, then setWindow; the menu's onDeInit unpauses). popWindow only when the window has no
+  onExit or is still hidden a second after it, and only back to ui_hud/hud* whose movie controls with a movie file
+  (+0x168) all have their movie (+0x188). Why: the character menu's transition swaps the Hud UI category for Inventory
+  and the HUD window's movie is released; popWindow re-adds the HUD (UI manager pending list +0x118, add pass in the
+  UI update 0x140C8F4C4 -> control +0x300 -> +0x2B8), its child controls ask the HUD for its movie (0x140A11A28 via
+  the movie getter 0x140A074F4, which can't load the file) and the null movie crashes at 0x140A11AB0 (read 0x18).
+  Session 2026-12-06-2: the probe's simulated hidden character menu (HUD unloaded, only counted as shown) crashed
+  26 ms after popWindow; popWindow also left the menu's pause on.
+
 ## How the dev toolkit travels
 
 `goto=` calls the global script object TeleportHelper's warpToMap with the region's world, spawn waypoint and load
@@ -503,4 +1058,872 @@ spot), at the waypoint asked for (more than 300 units off) or at the region's sp
 nearest the target is used and Death is put at the target (`src/wherelogic.h` travel helpers, unit tested). The probe
 option `travelcases=1` in `DS2Fix_devtest` runs every kind of travel. Every command that changes the game (all but reads, `wait`,
 `savepos`) switches the save guard on first; a `DS2Fix_devtest` that changes the game switches it on at launch, before
-the Continue autosave (the Steam Cloud block is armed at the first redirected save, once Steam is up).
+the Continue autosave (the Steam Cloud block is armed at the first redirected save, once Steam is up). With
+`listen=1` in `DS2Fix_devtest` the toolkit also reads a file `DS2Fix_devcmd` (same command syntax) every 0.5 s of HUD
+updates, deletes it, queues its commands and logs `Dev: DS2Fix_devcmd done (N command(s), M failure(s))` once they
+have run: `tools/session/dev.py` sends mid-session commands that way instead of clicking into the F2 overlay.
+
+`set=<Section>/<Key>=<value>` changes a DS2Fix setting for the session: it looks the key up in the settings registry
+(`settings::Find`), parses the text as the setting's kind (`settings::Parse`: numbers clamped to the slider's range, a
+choice in the list's spelling, a key name) and writes it with `settings::WriteMemory`, which is `settings::Write` (the
+setting's apply, preset members, the preset line) inside a `config::MemoryWrites` scope: on that thread every config
+setter becomes an in-memory override, so the modules react as to a menu change and DS2Fix.ini is never written (the value
+is gone at the next start). A later real write of that key (the player in F2 or Mod Settings) drops the override, so
+the menu change wins. `set=<Section>/<Key>` logs the value. A setting is not game state, so set= doesn't arm the save
+guard (`wherelogic::DevChangesGame`).
+
+## How the dev toolkit starts a boss fight
+
+A boss is a class whose script calls `registerBoss` (the HUD's boss bar); standing in a boss's arena starts nothing,
+because the level script spawns the boss from a trigger, an event or the region's load and the boss's own script then
+registers it. `tools/devplaces.py` works out each fight of its `BOSSES` list (key, label, world, the boss's spawn point)
+from `media/worlds.bin` into `kBosses` / `kBossFlags` / `kBossObjectives` in `src/devplaces_list.h`: from the
+SpawnMonsterEventModule that spawns that spawn point it follows the level scripts' links backwards (module outputs,
+VisScriptCallModule -> ExternalCallModule, a cinematic's VisScriptTrack -> the CinematicModule that plays it) to the
+nearest start: a trigger region (TriggerEventModule), an event on an object (AttachEventModule; the event is the one on
+the output used), the region's load (StartModule) or an external call nothing in the level scripts makes (a script or
+a menu does). It notes the save flags the chain checks (SaveDataModule output 0 = the flag has the value, 1 = it
+hasn't; the value written is the one that takes the chain's output; the debug `*_Cutscene_PlayOne` switches are
+skipped), the flags and objectives that enable the trigger or listener, the flags the boss's death sets (named like
+dead / defeat / killed / complete / played / boss: cleared, so the arena's own load checks see an unbeaten boss), the
+first external call after the start, and a spot: the nearest waypoint outside the trigger (else beside it, away from
+the boss; near the boss for a fight that starts by itself). `python -I tools/devplaces.py --bosses` prints every
+chain. The Crucible's flags are its progress and are left out; its boss floors start from the stage script's
+`FL_0nn_Complete` call (the floor before), Wicked K from `CR_FightKillingtonManual` (override: his platform trigger is
+off until the centre scene ran).
+
+`boss=<name>` (devtools.cpp StartBoss): switches the save guard on, logs the objectives the start checks (not changed),
+writes the flags under the boss world's name (taken to be the lower-case file name, as the save names worlds; the
+read-back in the log shows whether it took; `Global` as is),
+travels to the spot's region with Death at the spot, then `boss!=<key>` writes the flags again in Death's world (so the
+log shows what the level's load read) and starts it: Death walked into the trigger with `walk=` (small setPosition steps over 1.5 s; a single jump
+into a trigger doesn't fire it), then `boss!!=<key>` waits;
+executeEvent on the object (its AttachEventModule listeners run), nothing (the load spawned it), or the call. The call is
+WorldObject::visScriptCall (`kVisScriptCall`, the script function `obj.visScriptCall(script, call)`, made on Death): it
+finds the level script by name in Death's world and fires its ExternalCallModule of that name, as a VisScriptCallModule
+does, so the rest of the chain (scenes, layer loads, the spawn) runs. When 12 s of gameplay after the start (30 s for a
+load) bring no boss, the call is made as the fallback (`src/bosslogic.h`, unit tested: lookup, timings, flag world). A
+scene or loading screen doesn't count as gameplay; `/skip` skips the scenes cutsceneskip may skip. Done when the boss
+manager (enemyinfo::RegisteredBoss, the `kBossManagerRef` global) holds a live boss other than the one registered when
+the command started: `boss registered: <name> (<key>, seconds, Death's distance)`; it gives up 45 s of gameplay after the
+call or 10 minutes after the start. `bosscases=1` in `DS2Fix_devtest` runs god mode, the Archon, Gharn, the Wailing Host
+and Bheithir with `/skip`, then travels back.
+
+Not covered: bosses whose class doesn't call `registerBoss` (the Crowfather, `crow_father/cfather`) or that no spawn
+point places (e.g. Gnashor, the horse lord); the ordinary monsters that also call it
+(bone giants, jailers, mud golems outside Gorewood) are not listed.
+
+## How the cheats work
+
+They go through the game's own functions, so the HUD and the save stay consistent: the add-gilt button calls the
+game's `addCurrency`, skill points its `addBonusSkillPoints`, and level up calls `addExperience` with the XP the
+current level needs (the game then levels up normally, with the skill point and effect; max level repeats that up
+to the game's own cap), Boatman Coins its `addBoatmanCurrency`, and the collectible buttons create each missing item and hand it to the game's `Inventory::addItem` (the call the game's own scripts and its developers' "add all" test items use). God mode zeroes the damage in the player's
+damage handler, one-hit kills raise the damage of the player's hits in the enemies' damage handlers and, if the enemy
+still has health afterwards, run the game's own death handler. Bosses (the characters the game registers with
+`registerBoss`) are never forced: the boss's own script limits each hit to the end of its current fight phase, so
+every hit takes the boss to its next phase and the last one leaves it to its own death / execution scene. Infinite
+potions stop the consumable
+from being subtracted, unlimited horse stamina keeps the pip the game takes from Despair's dash meter for each dash
+(the meter still recharges as usual), unlimited ammo refills a gun to its maximum in the game's own shot code instead
+of taking the shot's ammo (the guns' own scripts then show full ammo pips), no gun overheat adds no heat in the same
+shot code (heat the gun already had still cools as usual), and the XP/gilt multipliers scale what `addExperience` / `addCurrency` receive (selling to a
+merchant is left alone). `DS2Fix.log` lists which cheats were found (`Cheats: installed: ...`) and logs each button.
+
+## How the item panel explanations work
+
+`src/fixes/itemhelp.cpp`: the explanation of each named special ability (and "Scales with Death's level.") under
+the inventory panel's property rows and in the More Info description of every item screen; also the comparison
+rows dropped for properties only the other item has, menu scrolling off in the inventory grid, wheel scrolling of
+More Info and the equipped "E" in the grid. Tags: **[C]** confirmed from code/data, **[L]** likely, **[U]**
+unverified.
+
+### Where the property rows come from
+
+- `getItemDetails` is a callback the movie calls; the CharacterMenu registers it at 0x1401984D1, handler
+  **0x1401A3CF8** **[C]**. The handler looks up the item (0x1401A4998), calls the **item details builder
+  0x1402BE52C** and then calls `MovieRoot::Invoke(path, nullptr, &rows, 1)` (MovieRoot vtable slot 0x160, the same
+  function DS2Fix's `gfx` hook sees) with the callback path the movie passed in **[C]**.
+- The same builder is used by the getItemDetails handlers of ChronicleMenu (0x14022D660), MerchantMenu
+  (0x1402504C8), TomeMenu (0x14027B0D4) and two others (0x14019B8E8, 0x140298F64; QuickMenu registers one too)
+  **[C]**. One hook covers all item panels.
+- **Builder 0x1402BE52C** `(owner, item, GFx::Value* out, movie, bool, bool)`, `movie+0x18` = MovieRoot **[C]**:
+  1. `root->CreateArray(out)` (vtable 0x110).
+  2. For each item modifier `i < min(item+0x340, 10)` (modifier object from 0x14024AC14): creates an object
+     (`root->CreateObject`, vtable 0x108) with
+     - `name` = the modifier's `ModifierLabel` (string at modifier+0x330), a **localization key** such as
+       `$Item.Attributes.CriticalDamage` (labels are passed as keys; the Stat builder below does the same with
+       `$UI.Character.PlayerStats.Level`) **[C]**;
+     - `attributeID` (int, from 0x1402BC560; -1 when unknown), `value` (string from 0x1402BC560, e.g. `64-84`
+       via `%i-%i`, `+150%`), `possessable` (bool, only for possessed weapons), `diff` (int, vs the compared item);
+     - pushes it (`ObjectInterface::PushBack`, vtable 0x78).
+  3. A second loop adds rows for properties of the compared item.
+  For the Special Ability row the `value` is the modifier's `DisplayedValueOverride` (key
+  `$Item.Attributes.Legendary.<Name>`) or its translation **[L]** (not traced; the code handles both).
+- **Item list entry builder 0x1402BD550** `(item, GFx::Value* outObject, movie)` **[C]** (17 call sites: the
+  character/inventory, chronicle, merchant, tome and quick menus). `root->CreateObject(out)` then members `name`
+  (item vtable 0x4F0), `description` (item vtable 0x4B0), `isNew`, `image`, `rarity`, `levelRequirement`, `color`,
+  `container`, `containerIndex`, `canFeed`, `equipped`, `isEquipment`, `canEquip`, `canDrop`, `possessed*`,
+  `consumable`, `quantity`, `transactionQuantity`. Both strings go through 0x1400C1BFC (name string handle -> C
+  string) and are set as plain type-6 strings.
+- Item modifiers, as the value helpers 0x1402BC560 / 0x1402BCFF0 read them **[C]**: `item+0x338` = modifier
+  pointer array, `item+0x340` = count; modifier `+0x330` = `ModifierLabel` handle, `+0x350` / `+0x358` =
+  attribute modifier array / count. For the row value the game uses the first attribute modifier: when its
+  `+0x38` handle (`DisplayedValueOverride`) is set, the value is that string, else a number. So the Special
+  Ability row value is the key `$Item.Attributes.Legendary.<Name>` (the movie translates it).
+- **Localization lookup 0x1400BAB90** `(const char* key, Entry** out) -> bool` **[C]**: strips a leading `$`,
+  looks the key up in the language table (0x141EEC708, tries the platform-specific variants first); `Entry+8` is
+  the translated C string. The script function `Game.getLocalizedString` (binding 0x140146528) is a wrapper.
+- 0x1402BF9A8 builds the player stat block `Stat0..Stat9` + `Label`/`Diff` (Level, Experience, weapon DPS) **[C]**.
+- GFx 4 `ObjectInterface` slots used: release 0x10, GetMember 0x20, SetMember 0x28, GetArraySize 0x50,
+  GetElement 0x60, PushBack 0x78. 0x10/0x20/0x28/0x78 are confirmed by the game's own calls (GetMember on clip
+  names like `txtValue`, PushBack in the builder); 0x50/0x60 follow the GFx 4.1 header layout that those match
+  (InvokeClosure at 0x38 shifts everything after Invoke by 8) **[L]**.
+
+### Does the game have its own descriptions?
+
+- **Per property: no.** There are no `$Item.Attributes.*.Desc` / tooltip keys in the exe or in `scripts.obsp`
+  (all 83 `$Item.Attributes.*` keys are labels only) **[C]**. No codex/tip entries for stats were found.
+- **Per item: yes, for legendary/unique items.** `$Item.Weapons.Legendary.<Class>.<Item>.Description` and
+  `.PickupDetails` (e.g. `...Scythe.BheithirsTalons.Description`), `$Items.Talismans.<Name>.Description`. These go
+  into the item's `description` (builder 0x1402BD550) and are probably what "More Info" shows **[L]**. The
+  translated text is in `media.upak` (compressed), so its wording (lore vs mechanics) is not known **[U]**.
+- So DS2Fix writes its own English explanations, kept in tables in `itemhelp.cpp`.
+
+### Special abilities: what the data says
+
+The 25 `$Item.Attributes.Legendary.*` keys: Absolution, Arcing, BheithirsFire, BlackenedHeart, Blademaster,
+Bloodlust, DarkTalons, Defile, Demonfire, Demonheart, Execution, Fate, GazeOfSaron, Gnomad, Grim, Hoardseeker,
+LichLightning, Lifebane, MidasTouch, MightOfSaron, Mortis, SearingVenom, Shielding, Skeletal, StaticShock.
+
+Source: `media\scripts.obsp` decoded with `tools/obspdump.py` (item packages `weapons/...`, `items/talisman_*`,
+enhancements `items/enhancement_*`), plus the strings of each item's script bytecode (method and member names).
+Every special ability row is an `ItemModifier { ModifierLabel = $Item.Attributes.SpecialAbility,
+AttributeModifier { Attribute, Value/ValueTable, DisplayedValueOverride = $Item.Attributes.Legendary.<Name> },
+WeaponCombatEffectModifiers [...] }`.
+
+| Ability | Item | Data / script | Conf. |
+|---|---|---|---|
+| BheithirsFire | Bheithir's Talons (scythe) | +FireDamage (weapon Damage table); every hit applies fire damage (HitInfo 1108); `Chance = 10` and `ApplyOnCritOnly` both apply `enhancement_elemental_fire_bheithirtalons` (burn: Duration 5, tick 0.5 s, Damage 20 + 2/level) | C |
+| Demonfire | Demonflame Renders (scythe) | +FireDamage; crit applies `enhancement_elemental_demonfire` (burn 5 s) whose script plays `DemonfireAOECEffect` (radius 900, Damage 100) with a fire burst | C (burst trigger timing U) |
+| Lifebane | Lifebane (scythe) | +IceDamage; every hit applies `enhancement_elemental_lifebane`: slow +0.1 per hit up to 0.7, `mFreezeEffect` (4 s), `mHealthMaxRestore 0.2` (meaning U) | L |
+| Absolution | Absolution (axe) | +IceDamage; `Chance = 20` → `enhancement_elemental_absolution_frost` (4 s, slow to 0.65 time scale, extra ice damage, `sBlastEffect` radius 300) | C |
+| DarkTalons | Dark Talons (claws) | Its Ice Damage modifier has `Chance = 15` FreezeCEffect; script: hit on a target in state `Frozen` plays `mSmashCEffect` | C |
+| Arcing | Demon Storm (scythe, 10%), Spear of Storms (polearm, 20%) | +LightningDamage; `Chance` → AOE radius 400, MaxTargets 2, beam + lightning damage; crit → `enhancement_elemental_storming` (4 s) | C |
+| StaticShock | Static Blades (scythe) | +LightningDamage; crit → `enhancement_elemental_static_shock` (3 s, tick 0.4, 40% impact, 10% `staticShockTransfer` to 1 enemy within 900) | C |
+| LichLightning | Lich Spines (tonfa) | +LightningDamage; crit → extra damage (1-3), `enhancement_elemental_shock` + `enhancement_lich_spines_buff` on you (Arcane, 5 s, max 3) | C |
+| Shielding | Sunder (polearm) | crit → `enhancement_sunder_buff` on you: Defense + Resistance (armor table) for 7 s | C |
+| Defile | Barbed Defilers (scythe) | crit with `Chance = 50` → `enhancement_elemental_defile` (10 s, enemy `DamageMod` reduced by `DefileDmgReduction`) | C |
+| Skeletal | Skeletal Axe of Rending | script: on hit, if `IsCritical` → `addHealth(Damage...)` | L |
+| SearingVenom | Achidna's Fangs (claws) | FireDamage 30; script: crit on a monster → `addHealth(Damage...)` | L |
+| Bloodlust | Savagery (gauntlets) | `Attribute = HealthDamageRange, Value = 150`; no script effect | U (read as a damage-range widening) |
+| Execution | Executioner's Hooks (claws) | script: hit with `IsMaxDamage` on a monster → adds `enhancement_executioner_buff` (CriticalChance 100) until the next crit, `bonusCooldown` timer | L |
+| Fate | Guillotine (scythe) | equips `enhancement_guillotine_buff` (CriticalChance from `GuillotineCriticalChance`), `updateMods` with `getCurrentComboCount` on each hit | L |
+| MightOfSaron | Fists of Saron (gauntlets) | each hit on a monster adds `enhancement_might_of_saron_buff` (CriticalChance +3, 5 s, container MightOfSaron); crit clears the container | L |
+| GazeOfSaron | Fists of Saron | crit with stacks → `GazeCEffect` (ApplyDamage, fire HitInfo 1100) scaled from `BuffStack` / target `HitPoints` | U |
+| Gnomad | Gnomad (scythe) | script rolls on hit and plays one of `sProcEffects`: fire, frost, shock (each with damage) or DamageMod 200 ("Item - Gnomad - Knockback Blast"); chance not decoded | L |
+| MidasTouch | Goldbringer (scythe), Belial's polearm | script: hit on a Monster → `goldRoll`, spawns `item_coin_lurcher` based on damage / max health, laugh sound | L |
+| BlackenedHeart | Black Demise (scythe) | onEquip/onUnequip set `MainPlayer.DisableWrathRegen`; item also has HealthSteal + HealingBonus | C |
+| Mortis | Mortis (buckler) | script fires `death/mortis_projectile` (homing) on a roll when hitting, and while in `Melee - SP - Buckler - Guard` | L |
+| Grim | Grim talisman | onEquip sets `MainPlayer.AltFormEnergyOnHitOverride` (value not decoded) | U |
+| Demonheart | Demonheart talisman | onEquip sets `MainPlayer.CommonWeaponsGenerateAsPossessed` | L |
+| Hoardseeker | Hoardseeker talisman | on kill: drops loot from `sLootTableMap[enemy class]` (Loot_Hoardseeker_Fodder/Soldier/Elite/Brute) | C |
+| Blademaster | Blademaster talisman | onEquip adds `Item_Trainer_*_Temporary` move items (Quickfall, scythe and heavy moves, ...) | C |
+
+### Design
+
+- **Hook** the item list entry builder (inline, `patches::kItemListEntry`, RVA 0x2BD550). After the game fills
+  the object, find the item's special ability: the modifier labelled `$Item.Attributes.SpecialAbility`, key from
+  its first attribute modifier's `DisplayedValueOverride` (plain memory reads + the game's own handle-to-string
+  function 0x1400C1BFC, resolved from the builder's call at +0x8D). No special ability, or no explanation for it:
+  the entry is not touched.
+- **Append one paragraph to `description`**: `<game description>` + blank line + `<ability name>: <explanation>`.
+  The ability name is the game's translation of the key (0x1400BAB90, `patches::kLocalize`), the explanation is
+  English (table in `itemhelp.cpp`). If the game's description is a `$` key, it is translated first (the movie
+  could not translate key + our text); if that lookup fails, or `description` is neither a string nor undefined,
+  the entry is left alone. An empty description becomes just the explanation.
+- No manual line wrapping: the description box is the panel's multi-line text (scrollable, "Scroll description"
+  control), so it wraps at its real width in every language and resolution, and long text scrolls instead of
+  being cut.
+- Extra property rows don't work: the rows are fixed-width cells in a two-column grid, so a sentence is clipped and
+  split; the Special Ability row's value cell is narrower still.
+- Unmatched ability keys are logged (`ItemHelp: no explanation for special ability "..."`, max 20).
+- Crash guard: the post-processing runs under SEH; on an exception the entry stays as the game built it (logged
+  once).
+
+Several special abilities: an item has one "Special Ability" modifier per ability (Fists of Elhazar: GazeOfSaron
+shown as "Elhazar's Glare" and MightOfSaron as "Elhazar's Might"; a possessed weapon one per carried-over ability),
+and the panel shows one row each. Every one is explained, one paragraph each with its gold name, in the item's
+order, repeats once (`SpecialAbilityKeys`, `itemhelplogic::UniqueAbilityKeys`). v0.6 explained only the first. All
+25 `$Item.Attributes.Legendary.*` keys in scripts.obsp have an explanation (unit test).
+
+### Comparison rows
+
+- The details builder's second loop (0x1402BEDCB) runs when the highlighted item is compared with another item
+  (`r15` = compared item, not the highlighted one): for each of its modifiers whose `attributeID` is not in the
+  first loop's ID list (`rbp+0x1A0`), it adds a row with the compared item's label, value 0 and a negative `diff`
+  ("Health Per Kill 0", red arrow) **[C]**.
+- DS2Fix hooks the builder again (`patches::kItemDetails`) and drops only the second loop's rows: `name` is not
+  one of the highlighted item's own modifier labels (first 10 modifiers, `item+0x338[i]+0x330`), **and** `value` is
+  zero ("0", "0%", ...), **and** `diff < 0`. (v1 dropped every row whose label was not a modifier label; that also
+  removed the base rows such as "Damage (Fast)" / "Defense", which the builder makes from the item itself, not from
+  a modifier. They have a real value, so they stay now, with their arrows.) The kept rows are copied into a new
+  array (`root->CreateArray`, vtable 0x110, then GetElement / PushBack) and the new array replaces the old one only
+  when complete; rows without a readable name are kept. Dropped labels are logged (first 10 panels). SEH guard.
+
+### Active menu window (menu scrolling off in the inventory)
+
+- Script `WindowManager.pushWindow` / `swapWindow` / `popWindow` (bindings 0x140232D74 / 0x140232F08 /
+  0x140232DF8) all end in **set-active-window 0x140233930** `(wm, WindowRef)`; push and swap first get the window
+  with **get-window-by-name 0x140232F70** `(wm, WindowRef* out, const NameHandle* name)` **[C]**.
+- DS2Fix hooks both (`kWindowByName`, `kWindowActivate`): it remembers the window objects returned for
+  `ui_inventory/charactermenu_inventory` and which window was activated last. `itemhelp::InventoryOpen()` is true
+  while an inventory window is in front; `menuscroll` then sends no arrow presses (mouse wheel, W / S, right
+  stick), so the wheel no longer moves the item grid under "More Info". Pointers are only compared.
+
+### The inventory movie
+
+Dump: `<dumps>\swf2\CharacterMenu_Inventory.swf` (+ `SH_CLIK_Library.swf`, which holds the shared components),
+decompiled to `<dumps>\as2\CharacterMenu_Inventory`. Movie layout **[C]**:
+
+- Root timeline frame 2 script; everything under `_root.m_PageMC`. The item panel is
+  `m_PageMC.m_ItemSelection` (sprite 134): `m_ItemHeader` (-37.7, 405.4), `m_ItemStat1..4` at x -34.7 and
+  `m_ItemStat5..8` at x 201.3, y 439.4 / 461.4 / 483.4 / 505.4 (two columns of four, class `SubHeader`: `text` =
+  label, `subText` = value, `indicatorType` = diff), `m_LevelRequirement`, `m_MoreInfoMC` (-48, 438),
+  `m_Inventory` (the grid, class `Inventory`), `m_PosssessedLevelUp`.
+- `CallbackItemDetails(rows)` fills `m_ItemStat1..8` from the rows array (so at most 8 rows show; rows 9-10 of the
+  builder are never visible) and hides the unused ones.
+- `OnInventoryItemChange` (grid `itemChanged`): sets the header from `name`, `m_MoreInfoMC.m_DescriptionText.text`
+  from `description`, then calls `getItemDetails` (-> details builder -> `CallbackItemDetails`).
+- More Info: CONTEXT2 key-up toggles `m_MoreInfoMC._visible`. `m_DescriptionText` is a `ScrollingTextBox`
+  (`m_Text` htmlText/autoSize/wordWrap, `m_BaseHeight`, `m_Scrollbar`); it scrolls on DPAD_DOWN / DPAD_UP input
+  only (gamepad), by moving `m_Text._y` within `[-(m_Text._height - m_BaseHeight), 0]` and setting
+  `m_Scrollbar.position`. The navigation bar hides the `dpad13` prompt on PC.
+- Grid slots: `m_Inventory.m_InventoryListRenderer<i>.m_Slot`, class `InventorySlot` (SH_CLIK_Library sprite 253):
+  `m_Frame` / `m_HL` / `m_Equipped` all `gotoAndStop(rarity + 2)` (the orange border of the equipped item is the
+  `m_Equipped` clip in the rarity colour, shown when `equipped` and `displayStates`), `m_New`, `m_CanEquip`, and
+  `m_TextField` at (11, 39): right-aligned `$MenuFontSmall` 18 px white, shows `data.text` (or `data.quantity`).
+
+What DS2Fix does with it (all on the game thread, from the draw listener `hud::AddDrawListener`, only while the
+inventory window is in front and only for the movie that has `_root.m_PageMC.m_ItemSelection.m_MoreInfoMC`, found by
+probing drawn movies; the found root is forgotten on every window switch, and drawing proves it is alive):
+
+1. **Wheel scrolls More Info**: while `m_MoreInfoMC._visible`, each wheel notch moves `m_Text._y` by a quarter of
+   `m_BaseHeight` (min 12 px) within the box's range and updates `m_Scrollbar.position` exactly as the component
+   does. menuscroll stays off in the inventory.
+2. **Ability text in the panel**: a text field `m_ItemSelection.ds2Ability` (createTextField in the rows' own
+   clip, at `getNextHighestDepth()`): multi-line, word wrap, `autoSize = "left"`, not selectable, with the property
+   row label's own TextFormat and font embedding (`m_ItemStat1.m_TextField.getTextFormat()`, kept as
+   `m_ItemSelection.ds2AbilityFmt`; the More Info description's format is the fallback). Placement, from the
+   measured row clips and the panel background (unnamed clip; from the SWF: x -69..452, bottom 566 in
+   `m_ItemSelection` coordinates):
+   - first choice, fewer than 8 rows shown: the free part of the right column (from row 5's top when no right row
+     is shown, else under the lowest shown right row), up to x 411;
+   - else (or when the text doesn't fit there even at 75 %): under all shown rows, across both columns, up to x 411;
+   - both down to y 542 (`itemhelplogic::InventoryAreas`, `kInventoryTextRight` / `kInventoryTextBottom`): the
+     background shape reaches 452 / 566, but its frame covers the outer ~29 / ~20 units (screenshots: Guillotine's
+     text on the right frame, Possessed Double Scythes' second line under five rows cut by the bottom frame).
+   If the text is taller than that, the font size steps down to 75 %; if it fits in no area, the last one is used
+   and a backing clip (`ds2AbilityBg`, the panel's black at 90 %) covers from y 542 (the frame's lower strip too)
+   down under the text, so nothing is cut. The sacrifice panel's note goes beside the candidate's name on the header
+   line first when it doesn't fit under six rows, and only then does the same (`ds2SacrificeBg`, from its
+   background's bottom 652 - 24).
+   Re-laid out when the item or the number of shown rows changes. Visible when the item has a special ability, a
+   row is shown, the panel is visible and More Info is closed.
+   Logged: rows, background, parent path / depth / format, area and final field bounds per layout, and the
+   field's `_visible` / `_alpha` on show / hide.
+3. **Equipped marker**: in the item list entry hook (inventory only), an entry with `equipped = true` and no
+   `quantity` / `text` gets `text = "E"`, which the slot shows in its corner text field (where stack counts go).
+   The movie's own border is unchanged.
+
+### Items that scale with Death's level
+- An item's level is the object level `[item+0xA4]` (getLevel = vtable slot 0x250, the base 0x140131890 in every item
+  vtable; setLevel slot 0x248). The panel's "Level" is `ItemDesc.LevelRequirementOffset (desc+0x270) + getLevel`,
+  at least 1 (0x1405C3810). Nothing native re-levels an item afterwards. The ways an item gets its level:
+  - **Rolled when it drops / is bought** (all generated loot): the item generator (0x14059A87C) calls setLevel with
+    the generated level when the ItemDesc's `UseGeneratedLevel` (desc+0x278, default true) is set. Fixed afterwards.
+  - **Template level**: `UseGeneratedLevel = False` items (legendaries, DLC gear) keep their template's `Level`
+    (e.g. Bheithir's Talons 15).
+  - **Once on pickup**: `SetToDeathsLevelOnPickup` (item+0x30C, Item property) makes Item::onPickup (0x1405C27E4)
+    call `setLevel(owner.getLevel())` once. Set on `weapon_dlc_hammer_p01`, `weapon_dlc_hammer_q01`,
+    `weapon_dlc_axe_p01` (false on `weapon_dlc_mace_p01`, `armor_gloves_dlc_c01`). Levelled once, not scaling.
+  - **Keeps scaling: the item's own script.** A few item script classes (scripts.obsp bytecode) do, in `onAttach`:
+    `this.Level = getPlayer().Level; for (mod in this.Modifiers) mod.Level = this.Level + mod.LevelOffset;` and
+    `MainPlayer.attachEventHandler(this)`. onAttach runs whenever the item object is set up: when it is picked up /
+    given, and on every save load. `armor/armor_abyssal_base` (all Abyssal armor pieces) also has an `onLevelUp`
+    handler doing the same with `MainPlayer.Level`, so it follows each level up at once; the weapons have no
+    onLevelUp in their class chain (weapon_base / weaponclass_*), so they catch up with Death on the next load.
+- There is no item flag for this: it lives in the class scripts, so DS2Fix uses a list generated from scripts.obsp
+  by `tools/scalingitems.py` (bytecode pattern `this . Level = (getPlayer() | MainPlayer) . Level` in an item
+  package, inherited by subclasses) into `src/fixes/scalingitems_list.h`, and matches the item's script class name
+  (object vtable 0x08 -> class, class vtable 0x10 -> Name) against it.
+- **Chaos Fang** is the second kind: `weapons/weapon_scythe_chaos_fang` has no template Level, `UseGeneratedLevel =
+  False`, no SetToDeathsLevelOnPickup; its script's onAttach sets it to Death's level. It keeps scaling, updated on
+  every save load. Seen in a test save (dssave0.dsav, item level = the byte after the class name): at one autosave
+  Death 28 / Chaos Fang 27, at the next one Chaos Fang 28; Mortis and Abyssal Hands 28 too, Bheithir's Talons stays
+  15, `weapon_dlc_hammer_q01` (SetToDeathsLevelOnPickup) stays at its pickup level 27.
+- Possessed weapons do not scale (their level comes from feeding); no talisman scales.
+
+The list (items and classes) is in `src/fixes/scalingitems_list.h`, generated by `python tools/scalingitems.py`;
+the player-facing list is in features.md. Probe: `DS2Fix_itemhelptest` (src/itemhelptest.cpp) logs every gear item
+with class, level and scaling, and fails when an owned scaling item lacks the line or isn't at Death's level.
+
+### Merchants and the other item screens
+
+The panel text (see The inventory movie) was only in the inventory; the More Info paragraph was everywhere already (one list
+entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`, `ui_merchant/BlackrootMenu`,
+`ui_merchant/TrainerMenu`, `ui_vulgrim_menu/VenderMenu`, `ui_merchant/genericitempopup`, `ui_tome/tomemenu`,
+`ui_chronicle/ChronicleMenu_QuestInventory`, `ui_core/InventoryOverlayMenu`, ...) are **not dumped**.
+- The item details builder hook gets the screen's MovieRoot (`movie+0x18`), the item (help text) and the rows it sent
+  (their labels, keys and translations). Outside the inventory window this goes to a per-movie state (3 kept).
+- v0.5/v0.6 then walked every clip of that movie (`getInstanceAtDepth` over all depths, `_target`, `getBounds`) to
+  find the rows. That walk faulted inside the game's Invoke (exe+0xC5A17E, a null read in the clip lookup) when
+  Vulgrim's shop switched to Sell and with the tome open (2026-12-02, caught; "exception in the item panel code of
+  another screen"), most likely also the game crash with the same address that day, and never found a panel in any
+  logged session. **Removed.**
+- Now only the panel layout of the dumped inventory movie is looked for, at fixed paths
+  (`_root.m_PageMC.m_ItemSelection` / `_root.m_ItemSelection` holding `m_ItemStat1..8`, `m_MoreInfoMC`), with plain
+  variable reads (`_currentframe`, the rows' text fields), and only 0.5 s after the screen's last details build or
+  window switch (its lists are built by then). The rows' clip must hold a row whose label is one of the sent rows
+  (itemhelplogic::PickRowParent). A screen without that layout gets no panel text, only the More Info paragraph.
+- Where found: a text field `ds2Help` in that clip, under the lowest shown row, across all rows' width, with the row
+  label's TextFormat. Hidden when the item has no help, no row is shown, or the layout's `m_MoreInfoMC` is shown.
+  Looked for again after window switches and when the panel's clips are gone.
+- Logged: `ItemHelp: panel rows in <path> (...) in <movie url> (window <name>)`, `no known item panel layout in ...`,
+  `panel text field ...`, `panel text for N rows at ...`, `panel text shown|hidden in ... (window ...)`.
+- Probe: `DS2Fix_itemtexttest` with `screens=<s>` watches the shops / tome after its menu parts and fails on any
+  exception caught in the panel code.
+- Not covered: the possessed weapon upgrade's sacrifice list (inventory movie, `_root.m_PossessedFeedInterface`)
+  already shows DS2Fix's carry-over note in the free right column of its rows (sacrifice.cpp, sacrificelogic::PlaceNote; under the rows it ran onto the panel's lower frame); its More Info has the paragraph.
+
+### Formatting and fit
+
+- The help is built as html (itemhelplogic.h `AbilityParagraph` / `ScalingParagraph` / `Colorize`). The More Info
+  description shows it as html (`ScrollingTextBox`: `m_Text.htmlText = text`, decompiled SH_CLIK_Library; that field
+  comes from the SWF with its own font). DS2Fix's own panel fields (`ds2Ability`, `ds2Help`) are **not** html fields:
+  `itemhelplogic::HtmlToSpans` turns the html into plain text plus colour spans, the text is set with the row label's
+  TextFormat (`setNewTextFormat`, `.text`) and each span gets `setTextFormat(begin, end, format)` with its colour
+  (`SetHelpText` in itemhelp.cpp). v0.5.0 set `htmlText` on them: Scaleform's html parser starts a created field's text
+  from the field's creation defaults, not from `setNewTextFormat`, so the text was in a font the movie doesn't embed
+  and in black: the plain words were invisible and the coloured ones drew as rows of small boxes (in-game screenshot of
+  GnoMAD Scythes: "You Mad?" and "freeze" as dots, nothing else). The body colour was also read from row 1's value,
+  which is the comparison's red / green when that row compares a stat; it is the value white now. Colours, from the game's
+  UI: the ability name in the gold of legendary item names (#EDE27C, measured in the inventory and merchant
+  screenshots), the "Scales with Death's level" label in the row label colour (#8B88B9), Fire / Ice / Lightning /
+  Arcane words in element colours (#FF9A4D / #9EE6FF / #8FB4FF / #C99BFF), numbers, chances and durations ("10%",
+  "10-20%", "+3%", "5s") in a softened stat-arrow green (#8CF08C), key terms (critical hit, Critical Chance, Wrath,
+  Life Steal, Defense, Resistance, heal, kill, gilt, combo count, loot, ...) in a light accent of the label colour
+  (#BEBBEA). The body of DS2Fix's panel text takes the row value colour (`m_SubTextField.textColor`, white); in More
+  Info it keeps the description's colour. `&`, `<`, `>` are escaped.
+- The game's own "Special Ability: <name>" row value (plain text field `m_SubTextField`) is recoloured gold with
+  `textColor` while the row shows the Special Ability label (inventory and run-time panels; re-applied every frame,
+  since the movie refills the rows on each highlight).
+- Fit: the inventory panel's right column is 209.7 x 120.6 px at the row font ($MenuFontSmall 14 px, ~17.7 px per
+  line; measured in game): from row 5 (x 201.3) to x 411 (`itemhelplogic::kInventoryTextRight`), where the game's
+  "Level" text ends. Wrapped at the row cell's edge (433.9) the text touched the panel's ragged frame (in-game screenshot,
+  Guillotine), whose dark inner area ends near x 423 although the background shape reaches 452. The sacrifice panel's
+  note keeps the same inset from its background's right bound (`kFrameTextInset`, 41). A unit test wraps every
+  explanation (with the game-style name) plus the scaling line at 29 characters per line (7 px a character,
+  conservative; about 6 measured) and requires at most 6 lines (5 for the ability alone).
+  Demonfire was shortened to fit. Beyond that the field still never cuts: it shrinks to 75 % and the panel's backing
+  extends below it; with 5+ rows it spans both columns; More Info scrolls.
+
+## The game's menus behind the Mod Settings page
+
+Reference for `src/menu/native.cpp` (the rows in the pause and title menus) and `src/menu/modpage.cpp` (the page).
+Tags: **[C]** confirmed (decompiled AS, disassembly or script bytecode), **[L]** likely, **[U]** unverified. Sources:
+the decompiled movies (`<dumps>\as`, `<dumps>\as2`; `<dumps>` is a local folder of SWF dumps made with
+`DS2Fix_dumpswf` and their decompiled ActionScript, not part of the repo), `media\scripts.obsp` and `Darksiders2.exe` (VAs, ImageBase
+0x140000000).
+
+### The pause menu
+
+**Movie: `ui_core/genericselection`** (SWF `038_genericselection`, export prefix `ui_GenericSelection`). It is a
+generic list dialog, and the pause menu is just one of its users. **[C]**
+
+- The pause menu is the script class **`PauseMenu`**, window `ui_core/pausemenu` (scripts.obsp around 0x9F567A). Its
+  `realSetupPauseMenu` does `WindowManager.setOverlayWindow("ui_core/genericselection")` and then sets fields on the
+  overlay. **[C]**
+  - `TitleText = "$UI.Paused"`.
+  - `ButtonText[idx] =` `$UI.PauseMenu.Resume`, `$UI.PauseMenu.Save` (only if `getShowSaveOption`, not in dialogue or
+    a cinematic), `$UI.PauseMenu.Options`, `$UI.CombatMove.Header.Remappable` (Key Bindings; PC button platform
+    only), `$UI.PauseMenu.Quit`. Each button's index is stored in `ResumeButton`, `SaveButton`, `OptionsButton`,
+    `KeyBindingsButton` and `QuitButton`.
+  - `DefaultButton`, then `overlay.initFlash()`.
+- **The item list comes from script, not from the SWF.** The `GenericSelection` script class (scripts.obsp around
+  0x9D3165, a `UIFlashControl` with `FlashFile` `genericselection`) runs `initFlash`, which invokes into the movie through
+  `invoke1P0R` / `invoke2P0R`. **[C]**
+  `Callback_SetTitleText(text)`, `Callback_SetButtonCount(n)`, `Callback_SetButtonText(i, text)` for each button,
+  `Callback_SetDefaultButton(i)`, `Callback_ShowDialog()`. The strings are the raw `$` keys. The movie puts them into
+  CLIK `ListItemRenderer` labels, and GFx's translator localizes them. **[L]** (raw keys passed: [C]; translation at
+  text assignment: [L])
+- **Movie → game.** `OnListClick` calls `ExternalInterface.call("A","parent","returnSelection", selectedIndex)`, on
+  highlight `"onSelectionChanged"`, and on Back (CANCEL keyUp) `"returnCancel"`. **[C]**
+  `GenericSelection.returnSelection` plays a sound and calls `WindowManager.dialogResult(index)`. That reaches
+  `PauseMenu.setDialogResults(result)` (C++ binding name at 0x1414202B0), which compares the result with the stored
+  button indices. **[C]**
+- **Native dispatcher.** Every `ExternalInterface.call` goes to the game's `GFx::ExternalInterface::Callback` at
+  **0x140A12FE8** (vtable 0x14140A850, slot 1). Its arguments are `(this, MovieImpl* movie, const char* method,
+  const Value* args, unsigned n)`. **[C]**
+  - It handles the methods `REGISTER`, `EVENT`, `A`, `B`, ….
+  - `A` → 0x140A137A0. That function resolves `args[0]` (`"parent"`, `"this"` or a global script object such as
+    `Sound` or `Platform`) with 0x140A1339C, looks up the script function named by `args[1]` (0x1400FC418), and
+    calls it with the remaining args (0x140A1486C).
+  - The movie's `AS2::MovieRoot` (the `root` that `gfx::Invoke` takes) is at `movie+0x18`.
+  - DS2Fix hooks this function as `gfx::InstallExternal` / `gfx::AddExternalFilter` (patch `gfx.ExternalCall`).
+- **Layout.** In `m_PageMC`, five row clips `m_Renderer1..5` (x 472 px, y 256 / 293.25 / 330.5 / 367.75 / 405, row
+  text field 41 px tall) feed the `ScrollingList` `m_List` through `inspectableRendererInstanceName = "m_Renderer"`. A
+  list with more items than rows scrolls. There is no scroll bar and no description field. The only other text is
+  `m_TitleText` (htmlText, at y 177). **[C]** (SWF tags of `<dumps>\swf\038_genericselection`)
+  - Depth 1: a full-screen dim shape.
+  - Depth 3: the **frame**, an unnamed clip of sprite 16 holding one shape: a single 658 x 386 px rectangle filled
+    with a clipped bitmap from `ui_img_PopUp_texturesheet` (external image). No 9-slice pieces. Its registration point
+    is its **bottom-left corner** (shape bounds x 0..658, y -386..0).
+  - `m_PageMC` frames 1-11 are an intro of the frame: zoom from scale 1.18 at (235.8, 531.95) down to scale 1.0 at
+    (299, 501) **and a fade from alpha 0** (frame 1 places it with colour multiplier alpha 0/256, frames 2-9 raise it
+    174, 211, …, 255, frame 10 clears it). The dim at depth 1 fades from alpha 10/256 to 102/256. Frame 11 runs
+    `OnPageLoop` and stops; frames 18-22 zoom / fade it back out. So the frame finally covers
+    x 299..957, y 115..501. The old note "reaches down to about y 532" was the first intro frame.
+  - With five rows the last row (y 405) ends at about 442, 59 px above the frame's bottom edge. A sixth row at
+    y 442.25 ends at about 480, on the frame's bottom border.
+
+### The Options screen (the game's own)
+
+- Pause → Options does the following. **[C]**
+  - `WindowManager.clearOverlayWindow()`
+  - `pushWindow("ui_core/transitionscreen")`
+  - `pushWindow("ui_inventory/charactermenu_optionsfrompausemenu")`
+  - `setUITransition("Inventory")`
+- That window (class `CharacterMenu_OptionsFromPauseMenu` → `charactermenu_optionsbase` → `charactermenu_base`) has
+  these children. **[C]**
+  - A `UIFlashControl` named `optionsFlash` with `FlashFile` **`ui_inventory/CharacterMenu_Options`**.
+  - `SH_NavigationBar` and `SH_CategoryHeader`.
+  - The C++ `OptionsMenu` control (`mOptionsMenu`). It is a `DSFlashFocusManager` with the script methods
+    `updateOptions`, `refreshOptions`, `setOption`, `commitOptions`, `resetOption` and `hasDifficultyChanged`
+    (strings around 0x141427D38).
+- The Options movie lays out and runs its rows in its own ActionScript and only talks to the window through
+  ExternalInterface (`updateOptions`, `setOption`, `onExit`, ...); the C++ focus items below exist in the exe, but
+  the movie doesn't depend on them.
+- Rows are script **OptionNodes** (`ui_inventory/optionnode_*`: `game_rumble`, `audio_musicvolume`,
+  `video_gamma`, …). Each node has `getValue`, `setValue`, `getDefaultValue` and **`getFocusManagerID`** (for
+  example `"game_gamepadlayout"`), and reads and writes `Game.getOptions().<Field>`. **[C]**
+  - The C++ focus items are `OptionsFocusItem`, `OptionsSliderFocusItem`, `OptionsToggleFocusItem` and
+    `OptionsButtonFocusItem`. They use the clip members `sliderInternal`, `sliderToggle`, `button` and
+    `txtDescription`, and the IDs `PanelID` / `OptionsID` (around 0x14142F0C8).
+  - So each row is bound **by name/ID to a clip that is laid out in the CharacterMenu_Options SWF**. It is not a
+    data provider. **[L]** (the SWF has not been dumped)
+- Value changes: the focus items call `OptionsMenu.setOption(optionName, value)` and the node's `setValue`.
+  `commitOptions` runs on exit and writes the options file. **[C for names, L for flow]**
+- Back from Options runs `onExit` → `commitOptions` (plus an autosave if the difficulty changed); from the pause
+  menu it returns to the pause menu, from the title menu to the title menu.
+- The `Page_Options` / `ControllerSettingsMC` in `041_CharacterMenu_MoveList` is a leftover page of the move-list
+  movie, not the real Options screen. **[L]**
+
+### The title menu entry
+
+As built: the row's item is an empty movie clip made with `_root.createEmptyMovieClip` (an object with `label` and
+`action` members is all the list and the click handler need; no `Object()` call), inserted with
+`g_MainMenuDataProvider.pop` / `push` before Exit to Desktop. Choosing it doesn't open the F2 menu: DS2Fix keeps
+`handleMenuAction "ds2fix_settings"` from the game and calls `handleMenuAction "options"` itself (`gfx::CallGame`), so
+the game opens its Options screen, which becomes the Mod Settings page (below).
+
+- **Movie:** `ui_dlc/DLC_MainMenu` (dump `<dumps>\swf\022_DLC_MainMenu`, AS in
+  `<dumps>\as\022_DLC_MainMenu`). It is the `FlashMenu` child of window `ui_dlc/dlc_mainmenu` (scripts.obsp
+  around 0xDDD72D). There is an older `ui_shell/mainmenu` window with `ui_shell/MainMenu` (around 0xA3576F) with
+  the same script methods; the Deathinitive Edition shows the DLC one ("Additional Campaigns"), but which one runs
+  should be confirmed from the log (see below). **[C]** for both windows, **[L]** for which one is used.
+  `001_startmenu` is only the "Press Start" screen.
+- **How the rows are built: in ActionScript, not by the game.** `OnPageStart` (root frame 2) pushes
+  `{label, action}` objects into `g_MainMenuDataProvider`: `$UI.MainMenu.ContinueGame` / `ContinueGamePlus`
+  (`continuegame` / `continuegameplus`, picked by `A parent getGameClassification`), `$UI.MainMenu.Options`
+  (`options`), `$UI.MainMenu.Credits` (`credits`), `$UI.MainMenu.DLC` (`campaignmenu`, only when one of the three
+  campaigns is unlocked, `A Game isDLCUnlocked`), `$UI.MainMenu.ExitToDesktop` (`exitdesktop`, `A Platform isPC`).
+  It assigns it to `m_PageMC.m_MainMenu.m_Menu.m_List.dataProvider` and hides unused row clips. **[C]**
+  So unlike the pause menu there is no `Callback_SetButton*` traffic from the game to rewrite.
+- **Click → game:** `OnMenuListItemClick` reads `selectedItem.action` and calls
+  `ExternalInterface.call("A","parent","handleMenuAction", action)` (except `campaignmenu`, which switches to the
+  sub-list in the movie). The window script's `handleMenuAction` maps the strings to `continueGame`,
+  `displayOptions`, `displayCredits`, `showExitConfirm`, …. Esc (keyUp, `DSConst.KEYBOARD_ESCAPE`) on the main list
+  calls `onReturnToStart`. **[C]**
+- **Layout:** `m_PageMC.m_MainMenu` (sprite 22, at (318, 509), slides in on its `show` label) → `m_Menu`
+  (sprite 21) with **five** row clips `m_Item1..5` (x -201, y -109 / -67 / -25 / 17 / 59, 42 px apart) and the
+  `ScrollingList` `m_List`. Five rows are exactly what a PC player with campaigns unlocked already has, so a sixth
+  row needs a duplicated row clip (the same `duplicateMovieClip` + `setUpRenderer` + `renderers.push` trick as the
+  pause menu, here at y 101) or the list scrolls. There is no frame behind this list, so no frame to resize; check
+  that y 101 + 509 = 610 doesn't collide with the ticker (`m_TickerMC` at y 627.5) or the navigation bar movie.
+  **[C]** positions, **[U]** visual fit.
+
+Dumps: `<dumps>\swf2\CharacterMenu_Options.swf` and `SH_CLIK_Library.swf` (AS in `<dumps>\as2`).
+
+### The Options movie **[C]**
+
+- `m_PageMC` (sprite 82 `Page_Options`, at 0, 0 on a 1280 x 720 stage): `OnPageStart` on frame 1, `OnPageLoop` on 7.
+  Children: the header clip (depth 5, sprite 54: `mc_menuHeader1BG` + the text "$UI.Character.Header.Options"), panes
+  `m_OptionPane1..4` (Game sprite 69 at (320, 419), UI 67, Audio 66, Video 65), tab icons `m_OptionPaneSelector1..4`
+  (`Button_Game`, `Button_UI`, `Button_Audio`, `Button_Video`, exported, at x 161 / 216 / 271 / 326, y 189),
+  `m_LeftCategoryButton` / `m_RightCategoryButton` (112 / 390, hidden on PC), `m_LegalText`.
+- Rows are imported from `SH_CLIK_Library`: **`ClickableSubHeader`** (class `com.darksiders.components.ClickableSubHeader`
+  extends `gfx.controls.Button`: `text`, `enableToggle`, `toggled`, dispatches `toggle` on click; row art 314 x 48,
+  label field 17..265 px, checkbox `m_Toggle` at x 271), **`SliderSubHeader`** (extends Button: `text`, `sliderMin`,
+  `sliderMax`, `sliderValue`, `sliderInterval`, `CustomSliderText(row)` for the value text, else "v / max";
+  dispatches `change`; label above a `gfx.controls.Slider` `m_Slider`), and **`Header`** (`gfx.controls.Label`, the
+  pane title, 24 px). In the Game pane: title at y -259, toggles 39 px apart from -160, sliders about 62-64 px.
+- `OnPageStart`: fills `g_OptionLookup` from the Game / UI / Audio rows, calls `A parent querySupportPCOptions` (the
+  game answers `CallbackSupportPCOptions(bool)`), then (PC) the Video rows and `queryGraphicsSettings`, `updateOptions`
+  (`CallbackUpdateOptions(obj)` sets every row by its option name), listeners (`onToggleOptionChange` /
+  `onSliderOptionChange` → `A parent setOption (optionName, value)`), counts `m_OptionPaneSelector<n>` into
+  `g_LastCategory` with click listeners, `changeCategory(1)` (shows `m_OptionPane<n>`, `displayFocus` on its icon,
+  focuses `defaultSelections["m_OptionPane" + n]`), and adds `focusIn` → `onFocusIn` to everything in `g_OptionLookup`
+  (`onFocusIn` → `updateNavItem` → `A parent updateNavigationButton accept/cancel/context1`).
+- `handleInput`: Esc keyUp / CANCEL / START → `A parent onExit`; L2 / R2 → previous / next tab; the rest goes to the
+  focused row (left / right to sliders), then CLIK's `FocusHandler` moves the focus with `Selection.findFocus`.
+- From the pause menu the window is `charactermenu_optionsfrompausemenu`, from the title menu
+  `charactermenu_optionsonly`; both use the same movie and the same calls.
+
+### The takeover
+
+- Request: the pause menu's Mod Settings row reaches the game as its Options row; the title menu row as
+  `handleMenuAction "options"`. `modpage::Request` arms the page for 20 s.
+- At `querySupportPCOptions` (mid `OnPageStart`, every name lookup of the game rows already done) DS2Fix:
+  copies the Game pane once per tab (`duplicateMovieClip`, depth 300+), renames the game's panes `ds2fixGamePane<n>`
+  (hidden) and the copies `m_OptionPane<n>`; hides the copy's own rows; duplicates its `m_Rumble` (checkbox) and
+  `m_AimSensitivity` (slider) rows and its Header (section headings) inside the copy; sets the rows up (text, toggle /
+  slider values, `optionName` `ds2fix_<index>`, `g_OptionLookup` and `g_ToggleOptions` entries, the movie's own
+  listeners, `defaultSelections`); renames / copies the tab icons; sets the header text to "Mod Settings"; and drops
+  the query, so the movie takes its console branch (no PC video rows, whose default selection `m_Vsync` the copies
+  don't have). The rest of `OnPageStart` wires the tabs and focus listeners for us.
+- Slider value text: the row's `_label` holds DS2Fix's text and `CustomSliderText` is set to the row's inherited
+  `Button.__get__label` (returns `this._label`), so every redraw of the row shows it. Sliders run over whole steps
+  (`settings::StepIndex`, `m_Slider.snapping = true`).
+- Long labels: the rows' CLIK `Constraints` would reset the text field at each redraw, so `disableConstraints` is set
+  and `constraints` nulled; the label is then scaled down (to 60 % at most) to fit 250 px (checkbox rows) / 400 px
+  (sliders).
+- Scrolling: rows outside the pane area (y -195..214 in the pane) are hidden, except the next focusable row above and
+  below, kept visible at alpha 0 for `Selection.findFocus`; at every `updateNavigationButton accept` (each focus
+  change) the focused row is scrolled into the area. A change on a row that was such a stand-in within 0.6 s of
+  getting the focus (a mouse click on the empty space below the list) is undone.
+- `setOption ds2fix_<i>`: kept from the game, `settings::Write` (ini + apply), log line
+  `Mod Settings: '<label>' = <value> (DS2Fix.ini [section] key = <ini text>)`. Key rows capture the next key on the
+  frame tick (input blocked, Esc / pad B cancel, blocked until the key is released). Action rows run their action.
+  Disabled settings (`Setting::enabled`) get `disabled = true` and are refreshed after every change.
+- `onExit` passes to the game (it commits its own, unchanged, options and goes back). Back returns to the pause menu or the title menu.
+
+## Renderers: the game's, DXVK, Direct3D 11, RTX Remix
+
+Static findings from `Darksiders2.exe` (Steam v1.0, ImageBase 0x140000000). The player-facing summary is in
+features.md, "Renderers". DS2Fix's ambient occlusion: the game renders scene depth into a texture (it is a light
+pre-pass renderer); DS2Fix picks that texture out of the render targets the game creates, works out how depth is
+stored in it from a small read-back, and computes the occlusion after the game's post effects, before the HUD
+(`src/fixes/postfx.cpp`, shaders in `src/fixes/shaders/ao*.hlsl`).
+
+### What the game renders with
+
+- The exe imports `d3d9.dll` (`Direct3DCreate9`, `D3DPERF_BeginEvent` / `EndEvent` / `SetMarker`), `d3d10.dll`
+  (`D3D10CreateBlob` only), `d3dx9_43`, `d3dx11_43`, `D3DCOMPILER_43`. It does not import `d3d11.dll` or `dxgi.dll`:
+  the Direct3D 11 renderer loads `d3d11.dll` at run time (`LoadLibrary`, string at 0x1412D6988, used at 0x140D6C839).
+- The config value `Platform/Renderer` picks the renderer at startup (0x1409E22B4, default 1; read at 0x1400A32C0):
+  1 = Direct3D 9 (loads the shader library named by `DX9.Filename`, default `./Darksiders2.dsl`, which ships with the
+  game), 2 = Direct3D 11 (`DX11.Filename`, default `./Darksiders2.wsl`, which does **not** ship). The command line
+  switch `-dx11` (0x1400A22E8) sets it to 2.
+- The Direct3D 9 renderer (vtable 0x1415DE3D0) is a light pre-pass renderer: a depth pass writes scene depth into a
+  render-target texture, a normals pass, light accumulation into diffuse / specular buffers, then the material pass
+  and the post chain (0x14076BD74). The shader generator names the screen buffers `FrameBuffer`, `DepthBuffer`,
+  `NormalsBuffer`, `DiffuseBuffer`, `SpecularBuffer`, `SSAOTexture` (0x1407FCDC0). There is no hardware depth
+  texture (the exe never uses the INTZ / RAWZ / DF24 formats), so the readable depth is that colour target.
+- The game's own SSAO (Options screen switch, `SSAOEnabled` = Options +0x58, mirrored into the renderer flags bit 4
+  every frame) is a half-resolution sphere-sampling SSAO (`pSpherePoints`, `pHalfDepthBuffer`, `pProjectionParams` =
+  {near, far / (far - near), tan of the two half FOVs}) applied to the ambient light only (`AmbientPS`).
+
+### Screen-space effects in DS2Fix's post chain
+
+DS2Fix runs its own passes right after the game's post chain returns (sharpening already did), on the render target
+the chain leaves bound: the 3D picture after tone mapping, depth of field and colour grading, before the HUD. For
+depth-based effects DS2Fix needs the engine's depth texture; it picks it out of the render-target textures the game
+creates (a `CreateTexture` listener in `d3d9hook.cpp`): a single-channel float target the size of the frame. Its
+encoding is decided from a 64x64 read-back (view depth in world units, view depth / far, or post-projection z / w),
+and near / far / FOV come from the renderer (+0x60, +0x64, +0x358, +0x35C). The first in-game run logs every
+screen-sized render target the game creates and the choice made (`PostFX: game render target texture ...`,
+`PostFX: depth buffer ...`), so if the guess is wrong the log shows what to pick instead.
+
+| Effect | Status | Notes |
+|---|---|---|
+| Ambient occlusion | Built: `[PostFX] AmbientOcclusion` (off by default), 40 % in the Ultra+ preset | Normal-oriented hemisphere test: 12 spiral samples at full resolution, radius 5 % of the view depth (a fixed size on screen, so it doesn't depend on the depth's absolute scale), normal rebuilt from the depth neighbours; each sample counts by its angle above the surface (cosine, less than 9 degrees ignored, so flat and gently curved ground stays open) and its distance, x2, at most 0.7; 4x4 rotation pattern removed by a depth-aware 4x4 blur. FOV from the frame's own camera projection (renderer+0x110, rebuilt every frame from World::GetFOV), so FOV changes, camera zooms and cutscenes apply at once (the renderer's two angles are not a square-pixel pair). Faded out from 12x to 24x the near end of the scene. Sky / cleared depth excluded (the cleared value the read-back finds, e.g. 0.9496 in the first test scene). Bright pixels (flames, lamps, glow) are spared. The graphics test (`tools/gfxtest.ps1`) checks that it finds the depth buffer, darkens 2-15 % on average (at most 10 % off the brightest 2 %, concentrated in dark detailed areas) and comes back when off. |
+| Contact shadows | Not built | Needs the sun direction in view space: the shadow module already reads the sun cascade light rows (`shadows::GetSunState`) and the camera matrix is known (`camera::GameView`, the cascade fit snapshot), so a screen-space ray march from each pixel towards the sun over ~30 cm is feasible next, reusing the AO pass's depth and linearisation. Best only for the sun; point lights would need each light's position. |
+| SSR (reflections) | Not built, doubtful | The post chain's target is after tone mapping and depth of field, and the game has few flat glossy surfaces; screen-space reflections would also need the material's gloss (the `NormalsBuffer` alpha holds the specular power, see `GeometryPS`), which makes it possible but the payoff small. |
+| GI-style indirect light | Not built, doubtful | A one-bounce screen-space GI on the post-tone-mapping picture brightens and bleeds colour but can't add light that isn't on screen; with the game's baked lighting it would mostly wash colours out. Lower priority than contact shadows. |
+| Camera motion blur | Possible now | The D3D9 renderer sets up MotionBlur / CameraBlur materials but never draws them. With the depth buffer and the previous frame's camera, a camera motion blur is straightforward; not requested. |
+
+All of these run in Direct3D 9 shader model 3 (`ps_3_0` with a `vs_3_0` full-screen quad; DS2Fix checks the caps
+and turns the effect off with a log line if the GPU lacks them).
+
+### Vulkan through DXVK
+
+DXVK's `d3d9.dll` translates Direct3D 9 to Vulkan. Linux / Steam Deck players already run this game that way (Proton
+uses DXVK for Direct3D 9 games), so the game itself works on it; the question is DS2Fix.
+
+**Do DS2Fix's hooks keep working?** By design, yes:
+
+- Load order: `dinput8.dll` (DS2Fix) and `d3d9.dll` are both imports of the exe, so both load before the game
+  starts; a `d3d9.dll` in the game folder wins over the system one (the application folder is searched first and
+  d3d9 is not a KnownDLL). DS2Fix's DllMain rewrites the exe's import of `Direct3DCreate9`, which then points into
+  whichever `d3d9.dll` the loader bound, so DS2Fix wraps DXVK's function exactly as it wraps Microsoft's.
+- From there DS2Fix swaps entries in the `IDirect3D9` / `IDirect3DDevice9` vtables (CreateDevice, Reset, Present,
+  CreateTexture). DXVK's objects are ordinary COM objects with vtables in its own image; the swap uses
+  `VirtualProtect`, which works the same there (ReShade and similar tools hook DXVK's D3D9 the same way).
+- The code hooks (post effects, shadows, light fade, draw distance, FOV) are in the game's renderer, above the API,
+  and don't care what implements D3D9.
+- What DS2Fix itself calls on the device is all supported by DXVK: state blocks, `StretchRect` between render targets
+  (including R32F), `GetRenderTargetData`, `ps_3_0` / `vs_3_0` with `VPOS`, `D3DCREATE_MULTITHREADED`, a windowed
+  device for borderless, and the Dear ImGui DX9 backend for the F2 menu.
+- The exe's other `d3d9.dll` imports, `D3DPERF_BeginEvent` / `EndEvent` / `SetMarker`, are exported by DXVK too.
+
+Things to check in a DXVK run: the overlay draws (Present hook), the graphics test passes, the
+depth buffer is found (DXVK may report a different `CreateTexture` order but not different formats), and the FPS cap
+/ loading-screen 60 FPS hold still behave (they time `Present`, which DXVK may make asynchronous with
+`dxvk.numPresentQueue`-style options; the defaults present synchronously).
+
+**As built**: `[Graphics] Renderer = DirectX9 | Vulkan` (restart). DXVK 3.2's x64 `d3d9.dll` is fetched by CMake (pinned release, SHA-256 checked) into
+`build/DS2Fix/dxvk/` with its licence and DS2Fix's `dxvk.conf`, and the release zip ships that folder. With Vulkan
+`fixes/renderer.cpp` gives d3d9hook a provider: the game's first `Direct3DCreate9` loads `DS2Fix\dxvk\d3d9.dll` (full
+path, outside the loader lock) after setting `DXVK_CONFIG_FILE` / `DXVK_LOG_PATH` (unless set), and hooks its
+`IDirect3D9` (own original `CreateDevice` per vtable). Missing dll, failed load or `Direct3DCreate9`: the imported
+one is used. `CreateDevice` failing on DXVK: the device is made with the system `d3d9.dll` instead (the game keeps
+DXVK's `IDirect3D9` for its other calls, e.g. adapter queries). The log always names the `d3d9.dll` behind
+`Direct3DCreate9` and behind the device. Probe: `DS2Fix_dxvktest` (`renderer=Vulkan|DirectX9`, `frames=<n>`; see
+src/dxvktest.h).
+
+### The unused Direct3D 11 renderer
+
+- The code is complete enough to have its own classes (`gfc::dx11Graphics`, `dx11RenderTexture`, `dx11Texture`,
+  `dx11ShaderCompiler`, `dx11InstanceManager`, `dx11SamplerManager`, ... around 0x140D4xxxx-0x140D7xxxx), creates
+  its device with `D3D11CreateDevice` from a run-time loaded `d3d11.dll`, and is selected with `-dx11` (above). It
+  looks like the renderer of the console / later ports of the engine (the shader generator also has GLSL and PSSL
+  paths: `GLSLAmbientPS`, `#pragma PSSL_target_output_format`, `StdCafePSInclude` for Wii U).
+- It needs `./Darksiders2.wsl`, which the PC release doesn't ship (only `darksiders2.dsl`, the D3D9 library). So
+  `-dx11` most likely fails at startup or renders without materials. Untested: one launch with `-dx11` (Steam launch
+  options) and a look at `DS2Fix.log` / the crash log would settle it.
+- Even if it ran, every DS2Fix graphics fix is a hook in the D3D9 renderer's code or on the D3D9 device (post effects,
+  shadow resolution and cascades, light fade, the F2 overlay, borderless via the D3D9 present parameters); none would
+  apply, and each would need a D3D11 counterpart. With DXVK available for a modern API path, reviving the D3D11
+  renderer isn't worth it.
+
+### RTX Remix
+
+RTX Remix replaces a Direct3D 9 game's rendering with path tracing by capturing its draw calls, textures and
+transforms. It targets fixed-function D3D9 games: it needs the world / view / projection matrices the game hands to
+`SetTransform`, and it treats each draw as a mesh with its albedo texture. This game is the opposite case:
+
+- Every draw uses vertex and pixel shaders with matrices in shader constants (`gWorldViewProj`, `gWorld`,
+  `gViewProj`); the game never calls `SetTransform` for its 3D scene. Remix's vertex-shader capture (experimental, as far as
+  known) can take positions after the vertex shader, but it still needs the camera, and without `SetTransform` it has
+  none.
+- The light pre-pass draws each object several times (depth, normals, then material, plus shadow-map passes), with
+  material shaders that combine several textures; Remix would see the same mesh four times with no plain albedo.
+- The exe is 64-bit; Remix's runtime can be used directly for 64-bit games (the bridge is for 32-bit ones), so that
+  part isn't a blocker.
+
+A DS2Fix shim could in principle feed Remix what it needs: call `SetTransform` with the camera and per-object world
+matrices (both known in the renderer), and skip the depth / normals / shadow passes so Remix sees each mesh once with
+its diffuse texture. That is a large project with an uncertain result (materials, skinned characters, particles and
+the baked lighting would all need work), so the realistic "ray traced" path stays the screen-space effects above.
+Compatibility verdict: not compatible as shipped; a test with the Remix runtime as `d3d9.dll` would most likely show
+the game unchanged or a black scene.
+
+### Graphics presets and the game's own options
+
+The game's Options screen (CharacterMenu_Options, Video page) has resolution, fullscreen, V-sync, Shadow quality
+(0-3), SSAO (on / off), anti-aliasing (post AA level) and gamma. DS2Fix's presets cover the two that are quality
+settings, without touching the Options file:
+
+- Shadow quality: DS2Fix's `[Shadows] Resolution` already replaces it while not `Game` (`shadows.cpp`).
+- SSAO: `[Graphics] GameSSAO` (Game / On / Off) forces bit 4 of the renderer flags at its two reads in the scene pass
+  (0x14076B8C0 before the SSAO pass, 0x14076B9C9 for the ambient pass). The SSAO target is created with the other
+  screen targets whatever the option says (0x1407639F0), so forcing it on is the same as the option on.
+- Anti-aliasing, V-sync and resolution stay with the game's Options (taste and monitor, not presets). If a preset
+  should ever set the AA level: the Options object copies it from a config int (0x141C3C428, probably Options +0x54)
+  and applies changes through `onAntiAliasingChanged` (Options vtable +0xB8); not verified.
+
+## Research: FPS drop at the Lord of Bones throne climb
+
+A single Reddit comment: on the DirectX 12 `closed` beta branch (the "Gen9" build, put on PC only in that branch in
+October 2024) the FPS dropped badly climbing to the Lord of Bones' throne, and relaunching fixed it. Nothing else
+was found (Steam, Reddit, PCGamingWiki), and DS2Fix targets the default DX9 exe, so it may not apply. To check:
+climb to the throne after a long session and again fresh, and compare the `Health` lines at area changes: GPU free
+memory or the working set shrinking / growing across areas means a leak (flush caches or free unused D3D resources
+on level change); a spike only at the throne means that room's content; one-time long frames that go away on a
+revisit mean shader compiles (DX12 build only).
+
+## Known game bugs: research list
+
+Web sweeps of 2026-11-30 and 2026-12-01: Steam community discussions for app 388410, PCGamingWiki, GOG forums and
+release notes, THQ Nordic's patch posts. Code comments cite rows as "known bug #N". The player-facing workarounds
+are in features.md, "Known game bugs and workarounds".
+
+Status:
+- **fixed**: DS2Fix fixes it (see the features.md row / source file).
+- **partly**: DS2Fix fixes one cause, makes it rarer, or gives a way out.
+- **open**: not fixed yet; a cause hypothesis is given.
+- **vanilla-design**: the game works as designed.
+- **not reproducible**: fixed by an official patch, only on the DX12 beta branch / another store build, or a single
+  report too vague to act on.
+- **not fixable from a dll**: outside the game process (Steam client, Steam Cloud, driver, config files).
+
+Second sweep 2026-12-01: every Steam thread with posts from Oct 2025 to Dec 2026 (pages 1-13 of the forum, newest
+first) and the threads they link, comments included; DX12 "closed" beta threads skipped. New rows from #83.
+
+Steam thread links: `S/<id>` = `https://steamcommunity.com/app/388410/discussions/0/<id>/`.
+PCGW-DE = https://www.pcgamingwiki.com/wiki/Darksiders_II:_Deathinitive_Edition,
+PCGW-orig = https://www.pcgamingwiki.com/wiki/Darksiders_II. Reports: wide = 5+ threads / reporters or a wiki entry,
+several = 2-5, one = a single thread.
+
+The moderator on the Steam forum blames many freezes and logic bugs on uncapped frame rates. DS2Fix holds loading
+screens and menus at 60 FPS but leaves gameplay uncapped by default; for the frame-rate rows below, `[FrameLimiter]
+MaxFps = 120` (or 60) is the workaround.
+
+### Summary
+
+| Status | Count |
+|---|---|
+| fixed | 22 (#18, #19, #20, #42, #48 since v0.6.0) |
+| partly | 25 |
+| open | 18 |
+| vanilla-design | 8 |
+| not reproducible | 16 |
+| not fixable from a dll | 7 |
+| **total** | **96** |
+
+### Crashes and freezes
+
+| # | Bug | Symptom | Sources | DS2Fix status | Cause hypothesis / notes |
+|---|---|---|---|---|---|
+| 1 | Damage numbers / mass-crit crash | Crash to desktop when crits land on many enemies at once (Harvest, Crucible waves, Soul Arbiter's Maze, NG+ crit builds, shooter sections) | wide; S/492378265877213923, S/562533727113348281, S/1291817837628066969, S/1736588252380580890, PCGW-DE | **fixed** (Damage numbers crash: reproduced and fixed, `src/fixes/damagenumbers.cpp`, `uimemory.cpp`) | |
+| 2 | Archon crash / soft-lock (Lostlight, Tree of Life) | Stuck or crash at the end of the Archon meeting scene when Death's XP bar is almost full on arrival; tied to the level-up from the XP he gives (workaround: level up first) | wide; S/496880503073164404, S/496880503078728521, S/458604254460610080, S/574933780658195373 (officer: "known issue that occurs when you level up while meeting him"), patch post S/496881136927436269, PCGW-DE | **fixed** (v0.6.0, `src/fixes/leveldefer.cpp`; in-game check pending) | Level data (worlds.bin, z3_world): Z3_MQ1_Archon_VSM plays CS14 (Z3_AO_01_cinematic via Z3_AO_01_VSM); its finish calls back "Cutscene14 Done", which in the same frame swaps the cinematic Archon for the dialogue one (Archon_QUEST), completes Z3MQ1_obj1_find_archon (the quest XP), adds the Rod of Arafel quest and autosaves 0.5 s later. Player::addExperience levels up right there: skill point, onLevelUp / onAddSkillPoint events, HUD message and Death's "LevelUp" animation on top of the scene handing back control. DS2Fix holds a level-up back while a cutscene / NPC dialogue camera is up and for 1.5 s after (generic: quest rewards at a scene's end or in a conversation work the same way), keeps the XP, and lets the game's own level-up run (addExperience with 0 XP) once gameplay resumes. Probe: flag file `DS2Fix_leveltest` (`src/leveldefertest.h`). |
+| 3 | Frostwyrm crash (Argul's Tomb) | Crash / freeze when hitting the boss during its slow-motion invincible stagger | several; S/358415206088190233 | open | Workaround "don't attack until its health bar returns" points at hit processing on an invulnerable boss (damage display of 0-damage hits, or the stagger script's hit reaction). DS2Fix's damage-number guards may cover it; unconfirmed without a dump (`DS2Fix_crash.dmp` would show it). |
+| 4 | Other Argul's Tomb crashes | Crash when a Deathstalker dies late in the cave; after the 5th frozen titan in the round arena | several; S/154645214958899846 | open | No dump; same area as #3. |
+| 5 | Absalom fight freeze | Picture freezes, audio goes on | several; S/1738841319809639405 | partly | Workarounds: damage numbers off, unequip Redemption, cap at 30 FPS. The damage-number path is guarded by DS2Fix (#1); a frame-rate cause would need `MaxFps`. |
+| 6 | Final boss freeze | Freeze after the mid-fight cutscene (50% / 75% health); audio keeps playing | several; S/412449431008873361, S/583935635494347500, PCGW-DE, S/2592234299534173853, S/682990896046854228 | partly | Same workarounds as #5 (damage numbers, Redemption). PCGW's "disconnect from the internet" fits a blocking Steam call (achievement / stats store at the phase change): the exe's only network code besides Steam is Havok's debugger socket, so no game-side server call can hang there. 2026 reports: freezes after phase 2 only when the pistol (Redemption) or big-damage skills are used; without them the fight finishes. |
+| 7 | Well of Souls crash | Crash when the cutscene / boss fight starts | several; S/492378806385317190 | not reproducible (beta branch only) | |
+| 8 | Maximum shadows / options change crash | Crash after raising shadows, even after reverting | wide; S/496880503064738174, GOG forum thread "crashing after changing graphics options" | not reproducible (Patch 1) | Workaround if it recurs: delete `options.dopt` in both save folders. DS2Fix's `[Shadows]` override sets the map size directly. |
+| 9 | Alt-Tab / minimize crash | Crash, or broken movement / graphics after Alt-Tab | several; S/458607699625598484, S/1291816880494828847, S/1752358461526178054 | partly | Borderless window (no device loss) and "keep running in the background" remove the exclusive-fullscreen reset that Alt-Tab triggers. |
+| 10 | Steam overlay crash / broken keyboard | Overlay causes crashes and dead keyboard / mouse | several; S/496880503073603518 | partly | Borderless mode makes the overlay a normal window; input loss not reproduced. |
+| 11 | "Could not initialize the graphics subsystem" | Startup error, often after switching to or from the DX12 beta | several; S/833873371400849963, S/833873623246904385, S/1696045708652794576 | not fixable from a dll | Stale `Darksiders2.cfg` / `Darksiders2_defaults.cfg`; delete them. |
+| 12 | DX12 "closed" beta crashes and stutter | Crashes, shader-compile stutter, input at the title screen | several; S/571539955565759879, S/4702412621944779370, overclock3d.net report | not fixable from a dll | Different exe; DS2Fix targets the default branch. |
+| 13 | Random crashes, Epic Games version | Fixed by going offline | one; PCGW-DE (Reddit r/Darksiders 1ehro05) | not reproducible | Epic build only (DS2Fix targets the Steam exe). |
+| 14 | Random crashes on Steam Deck | Workarounds damage numbers off, VSync, TDP limit | one; S/7428213661353988871 | partly | Damage-number cause covered by #1. |
+| 15 | Shadow Gorge crash | Crash on entering, GOG build | one; S/458607699625598484 | not reproducible | |
+| 16 | Freezes needing a PC restart | In cutscenes or gameplay | one; S/837249359736220371 | not reproducible | Too vague. |
+
+### Menus, UI and input
+
+| # | Bug | Symptom | Sources | DS2Fix status | Cause hypothesis / notes |
+|---|---|---|---|---|---|
+| 17 | Freeze / white overlay after leaving a menu | Leaving inventory, map or pause menu freezes the game or leaves a white panel over 80% of the screen | wide (10+ threads); S/563661399292682471, S/492378806378859971, S/617710833111355939, S/654855914502976358, S/2995422855905115410, S/3034851135424730465, S/574931289648444257, S/590685961608877438, S/685240629822960994, S/685241970578388902, S/757304275016882937, S/677355325413733602 (2025-2026) | **fixed** (High-FPS menu/loading freeze: menus and loading screens held at 60 FPS, `framelimiter.cpp`) | |
+| 18 | Can't move after opening two menus at once | Opening a second menu as the first opens leaves the first invisible and Death frozen until restart | PCGW-DE | fixed (verified in game) | The first window stays the WindowManager's active window (+0x50, gets the input) but draws nothing. `src/fixes/menustuck.cpp`: the active window is a menu (not ui_hud/hud*) with Scaleform movie controls (its UIFlashControl children, movie +0x188) of which none drew (MovieImpl::SetViewport, every visible control every frame) for 1 s while the gameplay HUD's movie did, outside loading, scenes and videos. Closed first with the window's own script onExit (what Back / Esc calls: the game's transition back to the HUD, which loads the Hud UI category again and unpauses); popWindow (0x140232DF8) only when the window has no exit or is still hidden a second later, and only back to the HUD with its movies loaded (popWindow onto a HUD whose UI category the character menu unloaded crashed the game, session 2026-12-06-2); at most 10 closes a session; logged `MenuStuck: ...` with the window names. Which menu pair causes it is still unknown: `DS2Fix_menustucktest mode=race` tries the character + Chronicle keys at gaps of 0-250 ms (test-recipes.md). F2 Dev > Testing "Hidden menu: close it". |
+| 19 | Stuck at the end of the Guardian scene | After the "weapon received" screen the scene sometimes never ends | PCGW-DE, S/1471967615855310870 (objective stays) | fixed (verified in game) | The Guardian is the Heart of the Mountain boss (construct_boss, Z1_OS_03, `boss=guardian`). Its death chain (BossLoad_VSM): Cutscene 9 (Z1_OS_03_Construct_Cinema9), then Cutscene 9.1 (Z1_Boss_Corruption_Cinematic, Z1_OS_03_Cinema_9_1_VSM); only that scene's complete output runs "Cutscene9.1 Done": control back, Z1_LD_BossDead, the reward script (RewardPlayerForDefeatingBoss: objective Z1MQ6_obj4_kill_heart_of_mountain complete, quest MQ7, the Fool tarot card, autosave). A scene that never ends leaves exactly the reported state (objective stays). Every scene ends within a frame of its length, so `cutsceneskip.cpp` now finishes a main scene that still runs after 5 s at its end with no popup or menu window up (a popup resets the wait), through the skip's normal-finish path (module gets onCinematicComplete); logged `CutsceneSkip: scene ... stuck at its end`. Not reproduced: why it hangs (a popup's close event, a track waiting) is unknown; the log line "sits at its end" names the scene in a player's log. F2 Dev > Testing "Stuck scene: finish it"; probe DS2Fix_scenestucktest. |
+| 20 | Ultrawide minimap | Minimap icons drawn outside the minimap above 16:9 ("placed off to the right") | several; S/598514698788281455, S/572669961863164758, S/4702412621944779370 | **fixed** (`src/fixes/minimap.cpp`; verified in game) | Cause: HudMinimap's init (0x1402893C8) turns MapOffset / MapRadius / RadiusOffset into pixels for a stage scaled to the window's width (k = W / 1280, centred vertically), but the hudcanvas movie that draws the minimap is shown whole and centred (scaled to the height above 16:9). The marker pass (HudMinimap draw 0x140289688, canvas +0x1C8 / +0x1CC, ring +0x1C4 / +0x1A0) is then 4/3 too large and ~250 px right at 2560x1080, twice the size at 32:9. DS2Fix gives the draw the ShowAll values; 16:9 and narrower keep the game's (unit tests; probe DS2Fix_minimaptest). |
+| 21 | Minimap shows unlocked doors as locked | Door icon stays red | none found: the cited thread S/598514698788281455 has no door post (checked 2026-12-02), a web search found no such report | not reproducible | No report to act on. How it works (scripts.obsp): the door's script (base door, updateMapTile) calls getTile().onDoorUnlocked() / onDoorLocked() on its map icon (ui_core/maptileicon_door: LockedTexture / UnlockedTexture) from setState and its init; a door unlocked while its icon doesn't exist yet would keep the icon red. Needs a save with such a door (its name from the Where line) before anything is changed. |
+| 22 | Skill tree won't scroll | Upgrade descriptions can't be read to the end | several; S/1291817837628066969 | partly | DS2Fix's menu scrolling (wheel / W S / right stick) and description wheel scrolling cover most text panels; the skill tree panel itself unverified. |
+| 23 | Key bindings reset on launch | Changed keys are lost unless the game is left through its own menu | one; S/1631916343904320053 | **fixed** (v0.6.0, `src/fixes/keybinds.cpp`; untested in game) | Cause found: `controls.dcon` is written only by the input owner's shutdown (0x140268554 calls the map's save, vtable +0x150 = 0x14016C99C), which runs only when the game is left through its menu. DS2Fix calls the same save on the tick after each remap and Reset Keys (log: "key bindings saved"). |
+| 24 | Key bindings only in the pause menu | Not reachable from Options | PCGW-DE | vanilla-design | |
+| 25 | Horse / construct remapping, shooter-mode mouse sensitivity | Keys can't be bound to the horse; aim far too fast | several; S/496881136917315780, GOG hotfix thread | not reproducible (Patch 1) | |
+| 26 | Aim acceleration (controller reticle, mouse acceleration) | Reticle speeds up the longer it moves; no option to turn mouse acceleration off | several; S/496881136927436269, PCGW-orig | vanilla-design | Could become a DS2Fix setting later (aim curve), not a bug. |
+| 27 | Keyboard and mouse ignored while a controller is connected; no hotplug | Keyboard dead in gameplay (works while paused) | several; S/807973829440724753, S/3487502671137387410, S/496880503072675167 | vanilla-design | The game picks one active device; unplug the pad. |
+| 28 | Keyboard locks out entirely | | one; S/583936729654870137 | not reproducible | |
+| 29 | Jump on Space doesn't fire while hanging from beams (French layout) | | one; S/598527550147286789 | open | Checked 2026-12-01, no layout path found: the game reads keys as RAWKEYBOARD.VKey (0x140751DA9), and Space is VK_SPACE on every layout. The layout check (0x1400BA1F8: language 0x07 German, 0x0C French) only picks the default bindings (`base/keyboardcontrols`, `base/AZERTYkeyboardcontrols`, `base/QWERTZkeyboardcontrols`, 0x14016CD94), and the three sets in scripts.obsp are identical. GAMEPLAY_JUMP = Space in input contexts 0 (on foot, beams included), 1 (no player) and 2 (mounted); context 3 (one mount class) has no jump, 4 is swimming, 6 a gun (context query 0x14016D30C). Likely the player's own bindings (ZQSD remap, a second action on Space or Z/Q in context 0) or keyboard rollover with Z/Q + Space. Needs the reporter's bindings; no DLL fix planned. |
+| 30 | Xbox One controller double inputs | | one; S/583936001036093766 | not reproducible | |
+| 31 | Controller button prompts blank | | GOG release notes 18 Nov 2016, GOG forum "blank xbox controls" | not reproducible (fixed Nov 2016) | |
+| 32 | Vine walls lock movement | Death can only jump or shuffle on vine walls (Land of the Dead) | several (about 9); S/458606877312563827, S/574931289648535800, S/565867561337577517, S/1700542332314811702, S/583935357196745501, S/583935635494319010, S/585058037498206207, S/687491161632340740, S/574933780658368858, S/807972525953823194 | **fixed** (v0.6.0, `src/fixes/climb.cpp`, F2 Dev > Testing "Climb: stuck check per time"; in-game check `DS2Fix_climbtest` pending, docs/test-recipes.md) | Cause (static): the climbing state PlayerClimb (update 0x140609F84) has a "stuck" check: while the stick is pushed (character +0xA14 > 0), a frame in which Death moved less than 1.22 units (squared 1.5) counts up +0xF4, a longer move counts down; above 10 the move direction is stored and every move within ~25 degrees of it is refused (+0x54) until the stick is released or turned. 1.22 units per frame is 73 units/s at 60 FPS but 177 at 144 FPS and 294 at 240 FPS, so a slow climb (vines) or any climb at high FPS reads as stuck after 11 frames: one step, then locked. DS2Fix scales that distance with the frame time: bit-identical to the game at 60 FPS and below, never stricter (unit tests `tests/test_climb.cpp`). The same check in the generic move states (0x14061A0A0: walking, falling, ledge grab, portal exit; 0.32 units per frame) gets the same scaling (F2 "Move: stuck check per time"). Fits the player workarounds: VSync / 60 Hz and limiting the game to CPU cores 0-1 lower the frame rate; Caps Lock / LB / RB held change the move input the check is gated on (not traced). The earlier suspect, the 0.5-unit snap (+0x263), only feeds a moving-wall smoothing and is harmless. |
+| 33 | Climbing fails and menus freeze above ~140 FPS | | PCGW-DE notes, S/1458455461492338760 | **fixed** (climbing as #32; in-game check `DS2Fix_climbtest` pending) | Menus fixed (#17); climbing is #32's stuck check (1.22 units per frame is 170 units/s at 140 FPS, about the normal climbing speed). |
+| 34 | Ivory Citadel statue stops at the grate | The soul-split statue stops short in the two-portal room | several; S/687491795858239789, S/1744518133242475566, S/682990896046853433 | open (probe `DS2Fix_portaltest`, docs/test-recipes.md) | Reported fixes: VSync, 60 / 120 FPS cap, reload, charged ("boosted") portals. The puzzle is Z3_LD_Rm02: Death stands on the hatch (Z3_LD_Rm02_FloorGrate_01, Z3_LD_Rm02_SplitterTriggerRegion), splits, the two souls hold the pressure plates, the hatch opens and the statue (most likely Death's own body: the Death class builds a portal exit state named "Grabbable_Medium_PortalExit", 0x1406D5D97) drops through a floor portal and flies out of the wall portal to the grate at Z3_LD_Rm08's entrance (29517, 42141). Static pass 2026-12-02: the flight state is PlayerPortalExit (a PlayerFall; vtable 0x1415D62D0, update 0x140701E9C): it pushes the body out of the exit portal at PortalExitSpeed x portal ExitSpeed / desc ExitSpeed (dt-scaled), then falls with PlayerFall's step, whose move check (0x14061A0A0) is #32's frame-rate dependent one and is scaled by the climb fix while the stick is pushed (Death flying himself, S/1744518133242475566). No per-frame threshold found for the statue without stick input (the fall's other checks are timed or divide by dt). `DS2Fix_portaltest` logs every portal flight (speed, distance per second, stuck counter, where it stopped, closest to the grate) at the current frame rate: compare 60 and 144+ FPS, then fix what the numbers point at. |
+| 35 | Port complaints | JPEG artefacts on option icons; on Windows 7 the cursor shadow stays off after exit | one; S/496881136917315780 | vanilla-design | Asset quality; the cursor shadow is a system setting the game changes. |
+
+### Progression blockers and quests
+
+| # | Bug | Symptom | Sources | DS2Fix status | Cause hypothesis / notes |
+|---|---|---|---|---|---|
+| 36 | The Foundry: Karn won't take the second heartstone | Karn never walks to the pulled-down stone; quest stuck | reported in play, S/3374780959384613509 (similar) | **fixed** (`foundry.cpp`, tested on a stuck save) | |
+| 37 | Karn stuck in chains / missing in the Foundry | Near the first rolling construct he is caught or vanishes; also frozen in a wall on the spiral stairs | several; S/3307213006838054003, S/837249543665899602, S/592902428426277819 | open (logged; no safe automatic rescue) | Place (worlds.bin): the "first rolling construct" is the Foundry's Rm02 (Z1_LD_Rm02: Z1_LD_Rm02_RolleyBall1 into Z1_LD_Rm02_PsyBall_Switch lowers the water, Youngin_Rm02_VS walks Karn with aifollowpath / setBehaviorThrow / setBehaviorCatchDoor). The game already has a catch-up for exactly this (_Karn_CatchUp_VSM): while Karn stands in Karn_CatchUp_Rm02_TrgReg (Rm01, Tn02, Tn03 likewise) it sets Z1_LD_Karn_Is_Trapped_At_Rm02, and when Death enters Karn_CatchUp_Check_Rm02_TrgReg with that flag set, Karn is aligned to Karn_CatchUp_Rm02_Wpt. A Karn caught outside those regions (in the chains' geometry, in the stair wall) gets nothing. Not fixed automatically: Karn also stands still far from Death on purpose (guard and wait regions, holding a maker door, waiting at a heartstone room) and DS2Fix can't read his AI mode (follow vs. wait) yet, so "still and far" is no safe signal to move him. `src/fixes/foundry.cpp` now logs it (`Foundry: Karn hasn't moved for 120 s of play, N from Death (... state, catch-up flags)`, once per level load): a log from a stuck save gives his move state and place, from which a rescue (align him to the nearest Karn_CatchUp_*_Wpt, as the game's own catch-up does) can be made safe. Player workarounds: hit him with the construct chain attack (twice), fast travel out and back (three or four times), enter the Foundry from its entrance. |
+| 38 | Heart of the Mountain: Karn doesn't pick up the soul stone | Stone disappears, Karn stuck behind the double gate | several; S/3374780959384613509 | **partly** (third stone: `src/fixes/foundry.cpp`, F2 Dev > Testing "Foundry: third heartstone"; in-game check `DS2Fix_foundrytest` pending) | The report doesn't say which stone. All three start Karn's walk the same way: the stone's event -> aifollowpath Youngin_RmNN_HeartStone_Move -> set HasHeartStoneRmNN -> executeEvent(Youngin, setBehaviorPickupHeartStone, stone); an interrupted walk leaves the flag unset and nothing retries (#36 was the second stone). Third stone (Rm12, corrupted): fired from onGround; every listener of it (Youngin_Rm12_VS, Z1_LD_Rm12_GHook_Heartstone_VSM, Z1_LD_Rm12_Construct Fight_VSM) only sets states that are already set the second time, so DS2Fix fires onGround again after 30 s of gameplay with Z1_LD_Rm12_HeartstoneOnGround and Z1_LD_Rm12_ENC_Complete True, HasHeartStoneRm12 and Z1_LD_BossConstructed not True, Karn not in an HS_ state, and the stone object itself on Rm12's floor (Rm06 resets HasHeartStoneRm12 to False when it takes the stone, so the position is what tells "never picked up" apart). First stone (Rm08): not fixed: its onGround also starts the room's crumble (ModSysContainerModule Z1_LD_Rm08_RoomCrumble), the lava escape, VO and fast-travel locks, so re-firing it would replay the collapse. Player report: restarting the game made the stone come back and Karn took it the second time. |
+| 39 | Karn won't talk about the carved stone (Russian thread "Шаманское ремесло") | Step "return to Karn" gives no dialogue | several; S/2915472677711604180, S/1631917609749577442 | open (decoded; needs a broken save) | Quest quest_sq13_shamans_craft (Shaman's Craft): obj1 find Karn, obj2 stalker's bone, obj2b return to Karn (ask dew), obj3 mordant dew, obj3b `Z1SQ13_obj3b_return_to_karn_ask_stone`, obj4 carven stone, obj5 return to the shaman. The talk option is DLG_Z1SQ13_MAKER_YOUNGIN_ASK_STONE in base/z1sq13_dialog (scripts.obsp): NPC `maker_youngin_quest`, OneShot, filters HasQuestFilter (quest not completed) and QuestObjectiveState (obj3b, state 1 = active); its only action besides the VO is dialogcompletequestobjective obj3b. So the option is missing when obj3b isn't active (an objective out of order) or when the Karn the player talks to isn't the `maker_youngin_quest` talker (Karn is a different object in the Foundry, in Tri-Stone and at his other locations, Z1_Karn_Location_Waypoint_VSM). Not fixed: which of the two needs a save in that state (the second thread is a different issue: no stingers left for the dew; they come back in the Crucible's wave 6). Way out meanwhile: the dev toolkit's `objective=quest_sq13_shamans_craft/Z1SQ13_obj3b_return_to_karn_ask_stone=complete` should do what the dialogue does (without its VO; not tried in game). |
+| 40 | Foundry construct wedged in a corner | The construct brought up from the water (after the sphere goes into its socket) sticks in a corner during the fight there | several (2024); S/7222135213514309989 | open (no safe automatic rescue) | Same room as #37: Foundry Rm02 (Z1_LD_Rm02_RolleyBall1 into Z1_LD_Rm02_PsyBall_Switch, Z1_LD_Rm02_LowerWater_VSM, then the fight Z1_LD_RM02_COMBAT_VSM_01). Not fixed: the construct is not a ball with a resting spot, and a construct standing still in a corner can't be told from one parked there by the player (it is rideable) without its AI / ride state; a put-back needs a repro save to see which object it is and what state it is in. Player workaround: slam the ground with heavy attacks (Y on a pad) next to it. Reload an earlier save otherwise. |
+| 41 | Drenchfort entrance ball missing | The blue ball on the Atlas statue at the first puzzle isn't there; the door can't be opened | several (about 5); S/496881136920492710, S/496880503079758418, S/833873371400839357 | **fixed** (v0.5.0, `src/fixes/rolleyball.cpp`; in-game check `DS2Fix_balltest`) | The ball is `Z1_MD2_Rm01_PushStatue` (class rolleyball) placed at (-6866, -23684, 15846) on `Z1_Statue_Atlas`. The exe already puts two other balls back by hand (rolleyball update: `Z1_LD_Rm11_RolleyBall` below z 13500 -> setPosition to its placed spot; rolleyball init: `Z1_MD3_Rm15_Rolleyball`'s saved position reset when more than 100 units off), i.e. balls falling out and saving that state was a known problem; the Drenchfort balls got no such fix. DS2Fix applies the same put-back to the four Drenchfort balls (rooms 01, 07, 13). A ball missing from the world entirely would not be covered. |
+| 42 | Shadow Helm DLC: ball stuck on the rotating bridge | Key-chest gate can't be opened | several (6-7, to 2021); S/154644045354433690 | **fixed** (`src/fixes/rolleyball.cpp`, F2 Dev > Testing "Ball: Shadow Helm bridge"; in-game check `DS2Fix_balltest stuck=1` pending) | The Shadow Helm is the Abyssal Forge's side dungeon (dlc2_world, DLC2_SD, map DLC60_SD_Dung), room R05: DLC2_SD_Rm05_rolleyball_01 sits on a ledge at (11840, 6208, 768) under DLC2_SD_Rm05_spikes_01; standing on DLC2_SD_Rm05_pressureplate_01 lowers them and the ball drops onto the rotating bridge DLC2_SD_RM05_gratebridge_b_01 (pivot (11584, 6208, 128), crank DLC2_SD_Rm05_switch_crank_01: MaxAngle 180, AlwaysUnwind); turned, it rolls west through the one-way gate DLC2_SD_R05_OneWay_Ball_Blocker (x 11062, flag DLC2_SD_R05_Ball_Exited_Bridge) onto DLC2_SD_Rm05_ConSwitch_01, which brings up the chest. Players: the ball wedges on the bridge, can be stood on but not grabbed or rolled; saving and restarting keep it there; Soul Split / roll-and-shove spam sometimes frees it. Fix: the ball resting (moved less than 40 units) inside the bridge's pit (600 around the pivot, not at the gate) for 60 s of gameplay with Death in the room, not dragged (PhysicsDraggableActor +0x330) or held, goes back onto its ledge with the game's setPosition (at most 5 times per session); the plate drops it again. Logged `Rolleyball: DLC2_SD_Rm05_rolleyball_01 was stuck where it can't be moved ...`. Unverified: whether a wedged ball's physics is still active (the rolleyball script removes its rigid body on onPhysicsDisabled and adds it back on onPhysicsEnabled; if the wedged ball has it removed, a setPosition alone may not make it roll). |
+| 43 | Abyssal Forge: ball stuck | "The ball doesn't move", "can't even use it" | one; S/1500126447385703162 | **partly** (`src/fixes/rolleyball.cpp`, F2 Dev > Testing "Ball: Abyssal Forge stuck balls"; in-game check `DS2Fix_balltest stuck=1` pending) | The thread names no room (a player suggests rolling it with the ramp and pushing / throwing it onto the switch). The DLC's other balls (dlc2_world): rolleyball (DLC2_Rm02, the main quest's get / place objectives, onto DLC2_Rm02_ConSwitch), rolleyball_02 (DLC2_Rm06, stairs, plates DLC2_Rm03_PresPlat_06 / _08 hold gate blockers open, onto DLC2_Rm03_ConSwitch_02), DLC2_Rm09_Rolleyball, DLC2_SD_R03_Rolleyball (drops 1136 to DLC2_SD_R01_ConSwitch); none has a one-way step, so a ball back at its start can always be rolled again. Fix: each goes back to its start when below its room (900 under the lowest of its start and plates) or 4000 beyond its farthest plate for 3 s, or when it rests (40 units) away from its start and its puzzle's plates for 90 s in total while Death stands within 400 of it (trying), never while dragged / held or outside gameplay; only in the DLC's world. A ball that doesn't move because its physics is off (see #42) is put back but may stay unmovable. |
+| 44 | Demon Lord Belial DLC: Ash Town doors stay locked | After the human sniper (the Hunter cutscene) all street doors stay red | wide; S/492379439687672953, S/1480982971177137952, S/3315110799607400383, S/801215295918300580, S/757304900494566418 (2026) | partly (the arena fix covers it; its in-game check is pending) | Level data checked (worlds.bin, dlc3_world): "Ash Town" is DLC3_Rm07 (quest quest_dlc_90mq1_towntoash; the sniper is the Hunter NPC's cutscene CS_Hunter). DLC90_Rm07_Combat_VSM turns the three red barriers (DLC90_Rm07_DemonBarrier_01-03, on the doors to Rm04, Rm06, Rm08) off and sets DLC90_Rm07_Combat_Complete only when its AccumulatorModule has counted 5 "All Dead" outputs: Wave_01a, Wave_01, Wave_01b, Wave_02a, Wave_02, all SpawnMonsterEventModules (one spawn point each). So every enemy the doors wait for is spawned, and a stuck one is what `arena.cpp` brings back (onto its spawn point in the street). No placed enemies take part, so no extension was needed. Remaining risk without a repro: wave 2 starts from trigger DLC90_Rm07_Wave_02_TRG, which is only enabled after two wave-1 kills; if Death already stands in it when it is enabled the wave may wait until he steps out and back in. The alley DLC3_Rm05a (barriers DLC90_Rm05a_DemonBarrier_01-03) works the same way (waves Enc_01, 01c, 01d all spawned); its opening legion (Ranged_Legion_Reveal) spawns on a ledge outside the alley and only comes down along a scripted path, so if that path fails it stays out of reach: the arena fix cannot help there (its fight area and only spawn point are that ledge). Moderator: happens (not always) when the Belial DLC is played last, right before the final boss; doing Belial first avoids it. |
+| 45 | Soul Arbiter's Maze level 5 gate | With a full inventory, picking up the scythes doesn't unlock the gate | one; S/1291816880494828847 | partly | The pickup fails when the category is full; DS2Fix's 42-slot inventory makes that rarer. |
+| 46 | The Bloodless: kills don't count | Quest stuck at 2/3 when a ghoul or crow lands the last hit; that Bloodless never respawns | wide (7+, 2012-2022); S/496881136917259332, S/135513421442137889, S/496881136924809355 | **fixed** (v0.5.0, `src/fixes/bloodless.cpp`; in-game check `DS2Fix_bloodlesstest`) | Cause found: the quest's kill objective listens to *Death's* onKilled; the creature death code sends onKilled to the attacker (only the horse is redirected to Death). DS2Fix sends Bloodless kills by anything else to Death too. Saves where a Bloodless already died uncounted are not repaired. |
+| 47 | Pieces / items not arriving or lost after a crash | Book of the Dead stuck at 39/40, a relic or Stone of Power missing, armour pieces gone | several; S/1744480967030427548, S/144512875333723739, S/135513421442137889, S/1291816880494828847, S/569289424252275671 | partly | DS2Fix's collect buttons (Cheats) give only the pieces never picked up (Book of the Dead, Lost Relics, Stonebites read the quest). A cheat, so only a way out. |
+| 48 | Phasewalker unusable at the first portal after Lilith | | PCGW-orig | fixed (not confirmed in game) | Lilith's `onLilithAddPhasewalker` (lilith/lilith_quest) does `getInventory().removeItem(items/death_voidwalker)` then `addItem(items/gear_phasewalker)`. Item vfuncs (exe): attach 0x450 (an item flagged equipped, +0x330, is equipped through 0x540: what a load does), detach 0x458 (an equipped item is unequipped, 0x550, flag kept), equip 0x540 (gear: 0x1403B0F74, hotkey from AutoHotkey, onEquip -> onEquipDelay -> the portal Proxy), unequip 0x550 (0x1403B155C, onUnequip -> removeProxy). Stale until a load: the active gear can stay the removed Voidwalker, or its late onUnload removes the proxy the Phasewalker made; which one is not confirmed. `gearscroll.cpp` sees the swap (one item of a radial slot gone, one new item of that slot, same owner), waits for 1 s of gameplay, then unequips + equips the new item as a load does and makes it the active gear when the old one was active / the active gear isn't owned; logged `GearScroll: gear swap ...` / `gear refresh ...`. F2 Dev > Testing "Gear refresh after a story swap"; probe DS2Fix_gearswaptest. |
+| 49 | Falling through the ground / stuck in geometry | At level boundaries | several; S/458607699625598484, S/833873371400839357 | partly | Restart from checkpoint (DS2Fix pause-menu row) gets Death out. |
+| 50 | Small single-report blockers | Psychameron gate (S/586184898468164649), Uriel's barriers stay up on Earth (S/1291816880494828847; also vanilla, confirmed in game: her walk was cancelled by the scene's finish; fixed in cutsceneskip.cpp, plus a last-resort rescue in barrier.cpp that takes a barrier down 10 s after its flag / scene if it is still up), stuck in the Tree of Life level (S/574933780658195373: the Archon level-up, see #2), Deathgrip missing in the Foundry on NG+ (S/574931717228387090) | one each | not reproducible | Reload fixed most; too little detail. |
+| 51 | Missing XP from some enemies | | S/496881136927436269 | not reproducible | |
+| 52 | Stuck enemies keep an arena locked | Construct stuck behind the arena wall over lava (Forge Lands) | reported in play | **fixed** (arena fix, `arena.cpp`, in-game check pending) | |
+
+### Achievements
+
+| # | Bug | Symptom | Sources | DS2Fix status | Cause hypothesis / notes |
+|---|---|---|---|---|---|
+| 53 | GnoMAD | After all four gnome statues the Serpent Tome letter is empty; achievement never unlocks | several; S/4768836821361378388, S/494631967650993359 | **fixed** (v0.6.0, `src/fixes/gnomad.cpp`; in-game check `DS2Fix_gnomadtest`) | Decoded (scripts.obsp `gbl_statue_gn/item_gbl_statue_gn`): each statue's onConsumableAdded updates `Z1SQ15_obj1_find_gnomes`, then subscribes `onAddToTome` to the world timer, which adds a GiftComponent gift (letter + `weapons/weapon_scythe_gnomad`); the scythe's own onAttach completes `Z1SQ15_obj2_visit_a_mailbox`. Gift layout from addGift (0x140369970): GiftComponent +0x20/+0x28 gifts, Gift +0x48/+0x50 items. DS2Fix: when obj1 is complete, obj2 isn't, no Gnomad scythe is in the inventory and none waits in any gift (10 s in a row), it gives the scythe through Inventory::addItem, so its onAttach completes the quest as the mailbox would. Works on already broken saves. Not checked in game yet. |
+| 54 | BFA (unlock-all) | Doesn't unlock after the last achievement | wide; S/364039785163978820, S/492378265878316701, Destructoid (Xbox patch May 2019) | **fixed** (v0.6.0, `src/fixes/achievements.cpp`; untested in game) | The game counts its own table of 50 names (0x141C36540, BFA = 48) at stats load (0x140D42D68) and on unlock (0x140D4299C) and unlocks BFA at 49; a name Steam doesn't match keeps that count short for good. DS2Fix checks Steam's own list after both and once a minute: all others unlocked and BFA not -> unlocks BFA (log: "BFA unlocked"). Which name is off is unknown (needs the Steam list of an affected account). |
+| 55 | Achievements not unlocking at all (e.g. Crow Carrion) | | several; S/368542844484406321 | not fixable from a dll | Steam client state (restart Steam, admin account). |
+| 56 | It's Definitive after NG+ | | one (PS4); S/1319962683445570981 | vanilla-design | Needs a full run on Deathinitive difficulty. |
+| 57 | Voidwalker, Epic (level 30), Legendary | Isolated reports | TrueAchievements thread 1465902, S/496881136921092475 | not reproducible | |
+
+### Saves
+
+| # | Bug | Symptom | Sources | DS2Fix status | Cause hypothesis / notes |
+|---|---|---|---|---|---|
+| 58 | Save loss (Steam Cloud, beta switching, shared folder with the original game) | Slots disappear; the original and the Deathinitive Edition share `Documents\My Games\Darksiders2` | several; S/494632768624526722, S/1291816369119769387, S/583935357196745501 | not fixable from a dll | Steam Cloud sync. DS2Fix copies a slot before the game overwrites it (save backups, v0.5.0). |
+| 59 | Saves not created (GOG) | | GOG forum "save files not created" | not reproducible | |
+| 60 | Late-game save corruption (original game, "ds2fix.exe" patch) | | PCGW-orig, S (app 50650) 846940248652120544 | not reproducible | Original game only; no Deathinitive reports. |
+| 61 | Auto-save corruption, no manual slots | | one; S/833873371400839357 | vanilla-design (no manual slots) | |
+
+### Audio
+
+| # | Bug | Symptom | Sources | DS2Fix status | Cause hypothesis / notes |
+|---|---|---|---|---|---|
+| 62 | Missing voices, sounds cutting out | No voices in scenes, sparse combat sound, all sound gone after long sessions (Psychameron, Earth, Tri-Stone) | several (about 6); S/496880503071305426, S/154642447922259842, S/2949168687329292211, S/496880503067247199, S/6887737060523011402 (echo on voices and water, silent hits; only a restart helps) | partly | DS2Fix gives Wwise more memory and a higher voice limit (`audio.cpp`, in-game check `DS2Fix_soundtest`). The 7.1-speaker cases are #63. |
+| 63 | Speakers switched to 7.1, crackling | Stereo speakers end up behind a 7.1 setting; no voices, few sounds | several; S/496880503071305426, PCGW-DE | partly | Wwise (XAudio2 sink) mixes 7.1 for a device with 7+ channels and 5.1 from 4, and the game leaves that to the device; on stereo speakers / headphones behind a 5.1 / 7.1 device the centre channel (dialogue) and surrounds are lost. The exe has no code that changes the Windows speaker setting. DS2Fix (`audio.cpp`, at Wwise start) reads the device from Windows and sets Wwise to stereo when it's headphones / a headset or the speaker setup has two speakers; a device not at 48 kHz gets 6 output buffers instead of 4 (crackling). Left: stereo speakers with Windows set to 7.1 for them can't be told from a real 7.1 set; the log line says to set Stereo. |
+| 64 | Green screen with subtitles in cutscenes | At some audio formats (384 kHz; 192 kHz / 48 kHz fixed it) | several; S/3274691833024882802 | partly | Cutscene sound is in the Bink files (BinkSetSoundTrack: music / effects and the language's voice track) and Bink times the picture by it; the player decodes a frame only when BinkWait says it is due. When Bink's DirectSound output doesn't run at that format no frame comes due: the frame textures stay empty (zero YUV = green) while the game's subtitles run. DS2Fix (`introvideos.cpp`) turns a video's sound off (BinkSetSoundOnOff) when BinkWait has said "wait" for 2.5 s while not paused, so the picture plays (without that video's sound). Not verified on such a format; the `Audio: playback device` line shows the format. |
+| 65 | Muffled "underwater" sound after a patch | | one; S/586184554739447687 | not reproducible | |
+| 66 | English voices with Spanish text | | one; S/574932022439551108 | vanilla-design | Steam language / region package. |
+
+### Graphics and performance
+
+| # | Bug | Symptom | Sources | DS2Fix status | Cause hypothesis / notes |
+|---|---|---|---|---|---|
+| 67 | Lighting flickers / areas switch between lit and dark | | S/1752358461526178054, reported in play | **fixed** (Stable lighting, `lightfade.cpp`) | |
+| 68 | Shadows shift with view angle, low-res self-shadowing, black-out on turning | | S/496881136927436269, reported in play | partly | Shadow resolution, FOV cascade fix (`shadows.cpp`); courtyard case still to confirm (TODO). |
+| 69 | Narrow FOV, no option; Gorehammer caps FOV at 50° | | S/154642447926185078, S/837249796380047200, PCGW-DE | **fixed** (Field of view, `fov.cpp`) | The Gorehammer cap not checked separately. |
+| 70 | Camera bobs / rises on lifts | | S/496881136917315780, reported in play | partly | Lift camera fix built, in-game check `DS2Fix_lifttest` pending. |
+| 71 | Stutter and frame drops (Baneswood, Forge Lands, portals) | | wide; S/562533390397598462, S/586184264603665354, S/802344996812556584, PCGW-DE | partly | High-FPS streaming stutter fix and 1 ms timer (`gametiming.cpp`); empty controller slots answered from a cache instead of polled (`input.cpp`, `padcache.h`); DX9 shader / streaming hitches remain. |
+| 72 | Low FPS on many-core CPUs | Better with `start /affinity 3` or `AA` | PCGW-DE, S/1458455461492338760 | **fixed** (v0.6.0, `src/fixes/workers.cpp`; needs a check on an affected CPU) | Cause found: the ThreadSystem (0x1400C3634) starts one worker per logical processor minus one (count from GetSystemInfo, 0x1409E2208), and all workers share one job queue behind a spin lock that falls back to Sleep(0) (0x1400C3204); on 16-32 threads they fight over it. DS2Fix reports at most 8 processors to it (7 workers), as on the CPUs the game was made for. |
+| 73 | VSync behaves badly at 144 Hz | | GOG forum "issues with deathfinitive edition" | partly | DS2Fix frame limiter (`[FrameLimiter] MaxFps`) instead of the game's VSync. |
+| 74 | Black screen at 1440p fullscreen | | one; S/585055827813129691 | partly | Borderless mode avoids the exclusive mode change. |
+| 75 | Light shafts broken (Crowfather's first appearance) | Beam jumps | S/496880503073603518 | fixed | The ray pass (0x140768538) radiates the rays from the sun's projected screen point (pLightPosition) and uses it whatever the clip w: beside the camera it flies off to infinity, behind it comes back mirrored, so the shafts swing round or point the wrong way. Resolution / FOV only move where that happens. DS2Fix (`postfx.cpp`, always on) projects the point itself and fades the ray shader's final multiplier (pRayParams.w) from 2 to 4 screen half-widths out, 0 behind; on screen unchanged. `[PostFX] GodRays` still turns them off. Not checked at the Crowfather scene. |
+| 76 | Blurry inventory 3D model and UI | "Completely pixelated and blurry in the Equip menu" at 1080p | S/496880503073603518 | open | The 3D Death is a PaperDoll, a View (vtable 0x1415DB718, made by createPaperDoll 0x14019E938) added to the UI scene's view list (0x1408F1DD0); views are composited through a material with `RenderTarget` / `RenderTargetFiltered` samplers (View setup around 0x1407F3400), so the doll is drawn into an off-screen target and scaled onto the menu. No fixed size in the code (no 1024 / 512 constants near the view or texture creation; the texture wrapper 0x140778A00 is reached only through vtables). The render targets the game makes at startup include six 1024x1024 A8R8G8B8 ones that don't follow the resolution (DS2Fix.log, `game render target texture`), none when the inventory opens: likely the view targets. Needed before a fix: one in-game capture of the render target and viewport the doll view draws into (d3d9hook SetRenderTarget / SetViewport while the inventory is open), then the place that sizes it. Not fixed. |
+| 77 | Flickering moss in Tri-Stone | | S/496881136927436269 | open | Z-fighting decal; not dll material without the asset. |
+| 78 | Floating props (upside-down car in the rainy city) | | reported in play | open | Prop placement in level data (TODO, low priority). |
+| 79 | Redemption plays its sound but doesn't shoot | | PCGW-orig | partly | DS2Fix's own case on the horse fixed (fixed); the vanilla report is from the original game. |
+| 80 | DXVK breaks ambient occlusion | | PCGW-DE | not fixable from a dll | DXVK issue; DS2Fix's own AO works from the depth buffer. |
+| 81 | Maximum shadows cost a lot of FPS | | S/837249693974016024 | vanilla-design | Graphics presets pick sane values. |
+| 82 | Ultra-high frame rates make physics / logic misbehave in general | Moderator's catch-all | many | partly | Menus and loading screens capped; gameplay `MaxFps` available. |
+
+### Second sweep (2026-12-01)
+
+| # | Bug | Symptom | Sources | DS2Fix status | Cause hypothesis / notes |
+|---|---|---|---|---|---|
+| 83 | Abyssal Gauntlets reward lost | Ostegoth's quest says the gauntlets were given, but with a full inventory they are nowhere (not in the Serpent Tome either) | one; S/572669660098722766 | partly | The reward should go to the Tome when the category is full; DS2Fix's 42-slot categories make a full one rarer. Needs a save at the turn-in to see why the Tome path failed. |
+| 84 | Armor piece can't be picked up | Death says "I can't" at a hand-wrap drop although the inventory isn't full, also after selling all hand wraps | one; S/730281040164160845 | partly | Most likely the gauntlets category check (21 slots) or a hidden quest item counting in it; DS2Fix's 42 slots cover the plain full case. |
+| 85 | Interdiction missing from the Tab wheel | Shown in the character screen (O) but not offered on the radial menu | one; S/682990732301133226 | open | Needs a save; DS2Fix's radial menu lists what the game's wheel holds. |
+| 86 | "Other Campaigns" crash | Choosing Argul's Tomb / Abyssal Forge from the title's Other Campaigns crashes | one thread, 2016 and again 2026; S/360672383115606934 | open | Needs a `DS2Fix_crash.dmp`. |
+| 87 | Redemption won't fire on the horse | Pistol does nothing while riding Despair (Guardian fight) | one; S/684118080246401770 | open | Fixed for that player by binding the pistol to another mouse button than the middle one: the mounted context reads that button differently. DS2Fix's own horse aim fix (#79) doesn't cover the binding. |
+| 88 | Wrath potions do nothing | Late game, wrath potions are used up without effect | one; S/2944747978650843305 | open | The player found it tied to the "Black Death" scythes (their hit restores health and wrath); with other scythes the potions work. Item ability interaction, not checked in scripts.obsp yet. |
+| 89 | Judicator's Tomb lantern won't go on the statue | Lantern can't be placed in the Realm of the Dead | several (2023-2025); S/3805031043418508646 | open | A player saw the same in the Phariseer's Tomb when statues were turned first: puzzle state depends on the order. Needs a save. |
+| 90 | Ivory Citadel portal mechanism missing | The blue portal device to unlock isn't there | one; S/679608596889269491 | open | Needs a save. |
+| 91 | Russian voice lines cut off | Lines clipped at start and end; later sounds play late and dialogue lines skip themselves | one; S/563661122262024045 | open | Possibly the streamed VO bank's start / end handling (Wwise); see #62. |
+| 92 | Controller not recognised (Steam Input) | A pad Windows sees as an Xbox 360 controller does nothing in game | one; S/569289747256853452 | not fixable from a dll | Fixed by changing the game's Steam Input setting (Properties > Controller). |
+| 93 | Game doesn't start at all | Steam shows "running" for a second, nothing opens | several; S/833873623246838495, S/685242271887786364, S/364039785168161994 | not fixable from a dll | Missing Visual C++ 2013 runtime (the exe's MSVCR120); DS2Fix is loaded by the game, so it can't help. |
+| 94 | Map icons tiny at 4K | World map icons nearly invisible at 3840x2160 | one; S/3960413699059481584 | partly | DS2Fix's world map zoom; the icon size itself isn't scaled. |
+| 95 | Steam Controller trackpads ignored, d-pad ignored in some menus | | one; S/569289424252267282 | open | |
+| 96 | Maxed possessed weapon levels up again after drop and pickup | Drop a fully levelled possessed weapon, pick it up, and it can be fed to 5 more levels (repeatable; stats stack) | one; forum report 2015 | fixed | EquippableItem::onPickup set the possessed level counter back to the item level (cap = item level + 5) and kept the gained stats. DS2Fix keeps the levels gained through the pickup (src/fixes/sacrifice.cpp, probe DS2Fix_possessedtest). Weapons over-levelled before keep their stats; their counter allows only the levels it still shows. |
