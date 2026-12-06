@@ -56,6 +56,33 @@ inline Arena MakeArena(const Vec3* pts, int n) {
     return a;
 }
 
+// The fight's spawn points as seen so far. The game empties a SpawnMonsterEventModule's spawn point list once it has
+// spawned its last enemy ("Done Spawning"), which is exactly when one stuck enemy keeps the gates shut; the area and
+// the bring-back places are therefore worked out from every spawn point seen while the fight ran. Points closer than
+// kSame to one already kept count as the same; at most kCap are kept.
+struct PointSet {
+    static constexpr int kCap = 64;
+    static constexpr float kSame = 50.f;
+
+    Vec3 p[kCap];
+    int n = 0;
+
+    // Returns true when the point was new.
+    bool Add(const Vec3& v) {
+        if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) return false;
+        for (int i = 0; i < n; ++i)
+            if (Dist(p[i], v) < kSame) return false;
+        if (n >= kCap) return false;
+        p[n++] = v;
+        return true;
+    }
+    int AddAll(const Vec3* pts, int count) {
+        int added = 0;
+        for (int i = 0; i < count; ++i) added += Add(pts[i]) ? 1 : 0;
+        return added;
+    }
+};
+
 // GaveUp: stuck again after kMaxRescues bring-backs; reported once, then the enemy is left alone.
 enum class Reason { None, Outside, Below, NoProgress, GaveUp };
 
