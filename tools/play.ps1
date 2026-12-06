@@ -30,9 +30,12 @@
 #>
 param(
     [Parameter(Mandatory)] [string]$Steps,
-    [string]$GameDir = (& "$PSScriptRoot\findgame.ps1" -Dir),
+    [string]$GameDir = '',
     [switch]$RequireFresh
 )
+# Not as the parameter's default: with a Mandatory parameter, Windows PowerShell 5.1 (build 26100) leaves
+# $PSScriptRoot empty while it evaluates the other parameters' defaults (session 2026-12-06).
+if (-not $GameDir) { $GameDir = & "$PSScriptRoot\findgame.ps1" -Dir }
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot

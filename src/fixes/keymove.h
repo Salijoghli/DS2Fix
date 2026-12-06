@@ -23,5 +23,8 @@ bool Hooked();      // the hook is in place
 // The player's next `reads` keyboard move stick reads answer 0, 0 (no movement), whatever keys are down. The gear
 // wheel uses it before a middle-click Soul Splitter split. Any thread. StillReadsLeft: reads not yet answered.
 void HoldStill(int reads);
+// A filter on the player's keyboard move stick (game axes: x = right - left, y = back - forward), run on every player
+// read before smoothing (accessinput: auto-run). nullptr: none. Game thread.
+void SetStickFilter(void (*fn)(float& x, float& y));
 int StillReadsLeft();
 }  // namespace fixes::keymove

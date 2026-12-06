@@ -1020,6 +1020,52 @@ Sources of text:
 - Inventory (`fixes/itemhelp.cpp`): the item list entry hook notes each entry's `name` (translated if a `$` key) per
   item while narration is on; the details hook's highlight in the inventory speaks the highlighted item's name when it
   moved to another item (or after 3 s).
+## How the accessibility input options work
+
+`src/fixes/accessinput.cpp`, decisions in `src/accessinputlogic.h` (unit tested, `tests/test_accessinput.cpp`). All off
+by default (`[Controls]`, `[Controller]`).
+
+**The controller state.** The player controller's update (`0x1402D3A28`) has its active input map build the frame's
+controller state into a local copy (`[rbp-0x70]`, map vtable `+0x68`): the keyboard map asks the input map for each
+GameplayCommandId (`0x14016AFB8`, e.g. AIMMODE 0x17 -> `+0x9F`, FOCUS 0x07 / FOCUS_TOGGLE 0x08 -> `+0x99`), the pad
+map reads its layout's buttons (`0x14023795C`; layout ids at map `+0x38..+0x74`, set by `0x140237500`: LT focus, RT
+`+0x8B`, A jump, X primary attack, Y `+0x8D` gear, B interact, RB evade, LB wrath, RS click aim, LS click Dust, D-pad
+`+0xA1..+0xA7`; the XInput device's button query `0x140752C84` maps the ids 4 / 5 to the triggers, 0x14..0x17 to A B X
+Y, 0x18 / 0x19 to LB / RB, 0x1A.. the stick clicks, Start, Back and the D-pad). Each button has a pair of bytes, "down"
+and before it "pressed"; right after the build the update sets pressed = down now and not down in the previous state
+(`[rsi+0x40]`). The player keeps the state at `+0xA00`, so `+0xA81 / +0xA82` are jump pressed / down, `+0xA83 / +0xA84`
+interact, `+0xA88 / +0xA89` primary attack, `+0xA8C / +0xA8D` gear, `+0xA98 / +0xA99` focus, `+0xA9E / +0xA9F` aim.
+
+**Aim is already a toggle.** Every reader of the aim button uses its pressed byte (`+0xA9E`, seven places), none the
+down byte, so aim mode starts and ends on a press (on foot and on Despair). Focus is read as held (`+0xA99`); the
+keyboard map's FOCUS_TOGGLE (F) flips a latch on the key's release (`0x14016B5FC`) and fills the same byte, the pad
+has no toggle. Despair's dash reads the evade press (`0x1406FAB40`, `+0xA7D`): a press, not a hold.
+
+**Lock-on toggle (controller).** A mid hook right after the build call (`patches::kPlayerInputBuilt`) runs
+`latch::Step` on the focus down byte while the active map is the pad map (its vtable slot `+0x68` is
+`patches::kPadStateBuild`), in gameplay, not riding. Elsewhere the byte passes and the latch drops.
+
+**Hold instead of mashing.** `CharacterDoInteractiveDesc` (grabs, finishers, struggles) has `ButtonMash` (`+0x2A4`
+bit 22), `ButtonMashButton` (`+0x1E0`: 0 interact, 1 jump, 2 primary attack, 3 gear, 5 any), `MashIncrement`
+(`+0x1EC`), `InitialMashValue`, `MashSuccessValue`, `MashDecayArray`. Its state's update calls the mash update
+(`0x1404AF690`, `patches::kMashUpdate`) every frame while ButtonMash is set: decay of the value (`+0x180`), then
+`+MashIncrement` for a press of the button (the player's pressed byte), or the struggle partner's path. DS2Fix hooks
+it: while the button's down byte is set and no real press came this frame, every `mash::kPeriod` (0.1 s) it sets the
+pressed byte for the length of the call and puts it back, so the game counts the press its own way.
+
+**Controller remapping.** `input::AddPadStateFilter` (the XInput import hook, before the button filters and the game):
+`padremap::Apply` builds the pad the game sees from the [Controller] rows, outside the menus (`!gamestate::InMenu`), with
+the held-across-the-switch rule; triggers stay analog on themselves. DS2Fix's own `input::ReadPad` stays physical.
+
+**Auto-run and camera keys.** Auto-run holds the move stick of the device it was started from forward: the keyboard
+through `keymove::SetStickFilter` (the player's GetMoveStick read), the pad in the state filter. Camera keys send
+relative mouse movement (`input::Send`) while held in gameplay (`camkeys::Counts`, 500 counts per second at speed 1).
+
+**Aim assist.** In the aim camera's update hook (`camera.cpp`, before the game's step) `AimAssist` takes the lock-on
+reticle's target (`enemyinfo::LockedTarget`: while aiming the game puts that reticle on the enemy the aim is over; if
+locked on before aiming, that enemy) and its position (WorldObject vtable `+0x70`), checks that the previous camera
+matrix was built from the state's yaw / pitch (`+0xA0 / +0xA4`; back row `(sin p sin y, -sin p cos y, cos p)`), and
+eases them toward it (`aimassist::Step`). The game's look step then adds the player's own input.
 
 ## How hooks are written safely, and the hang watchdog
 
