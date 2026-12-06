@@ -27,4 +27,6 @@ bool ScalesWithLevel(const void* item, bool* onLevelUp = nullptr);  // its class
 std::string ItemClassName(const void* item);                   // script class ("weapons/weapon_scythe_chaos_fang")
 // How often the help text was shown under the rows of a screen other than the inventory, and that screen's window.
 int OtherPanelShows(std::string* window = nullptr);
+// Exceptions caught in the panel code (inventory, other screens) since the start; for the probe.
+int PanelFaults(bool otherScreens);
 }
