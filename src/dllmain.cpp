@@ -111,6 +111,7 @@
 #include "fixes/lightfade.h"
 #include "fixes/blackbars.h"
 #include "fixes/audio.h"
+#include "fixes/captions.h"
 #include "fixes/gearscroll.h"
 #include "fixes/itemhelp.h"
 #include "fixes/menuscroll.h"
@@ -143,6 +144,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::resolution::Install();  // if SteamAPI_Init didn't already
     fixes::displaymode::Install();  // live Fullscreen / VSync (Options > Video)
     fixes::audio::Install();  // after background: finds the sound manager through the window suspend's code
+    fixes::captions::Install();  // after audio: listens to its sound event hook
     fixes::worldmap::Install(g_dir);
     fixes::waypoint::Install();
     fixes::minimap::Install();  // markers on the minimap at any aspect ratio (#20)

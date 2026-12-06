@@ -33,6 +33,9 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   on and off while playing. `[Assist] GameSpeed`, `GameSpeedKey`
 - **Mono audio** (optional, off): Accessibility → Audio → **Mono audio** mixes left and right together so both ears
   (or every speaker) hear the whole game sound. `[Audio] Mono`
+- **Sound captions** (optional, off): Accessibility → Captions → **Sound captions** shows short captions for important
+  sounds (attack warnings, roars, puzzle sounds, pickups, low health, quest updates) with the side they come from;
+  **Caption size** 75-250 %. `[Captions] Enabled`, `Size`
 
 ## v0.6.1 (2026-12-06)
 
