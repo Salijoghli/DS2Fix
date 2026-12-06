@@ -12,13 +12,11 @@
 #include "appearancelist.h"
 #include "config.h"
 #include "diag/diag.h"
-#include "log.h"
 #include "hudpresetlogic.h"
 #include "presetlogic.h"
 
 #include "fixes/appearance.h"
 #include "fixes/appearancemenu.h"
-#include "fixes/audio.h"
 #include "fixes/drawdistance.h"
 #include "fixes/camera.h"
 #include "fixes/cheats.h"
@@ -37,7 +35,6 @@
 #include "fixes/levelscaling.h"
 #include "fixes/lightfade.h"
 #include "fixes/postfx.h"
-#include "fixes/sacrifice.h"
 #include "fixes/savebackup.h"
 #include "fixes/shop.h"
 #include "fixes/randomizer.h"
@@ -58,40 +55,38 @@ std::vector<Setting> Build() {
     auto add = [&](Setting x) { s.push_back(std::move(x)); };
 
     // ---- World map
-    add({"Interface/World map", L"Waypoint", L"Color", "Waypoint colour", "Colour of the waypoint you place with a right click on the world map.",
-         K::Choice, 0, 0, 0, nullptr, L"Red",
-         {L"Red", L"Orange", L"Yellow", L"Green", L"Cyan", L"Blue", L"Purple", L"Pink", L"White"}, false,
-         fixes::waypoint::Reload});
+    {
+        Setting x{"Interface/World map", L"Waypoint", L"Color", "Waypoint colour",
+                  "Colour of the waypoint you place with a right click on the world map.", K::Choice, 0, 0, 0, nullptr,
+                  L"Red", {L"Red", L"Orange", L"Yellow", L"Green", L"Cyan", L"Blue", L"Purple", L"Pink", L"White"},
+                  false, fixes::waypoint::Reload};
+        // The swatch on the Mod Settings page: about how each colour looks on the map (a tint on the gold marker).
+        x.swatch = [](const std::wstring& c) -> unsigned {
+            static const struct {
+                const wchar_t* name;
+                unsigned rgb;
+            } kColors[] = {{L"Red", 0xE83A2E},  {L"Orange", 0xF08A24}, {L"Yellow", 0xF2D43A},
+                           {L"Green", 0x4CC84A}, {L"Cyan", 0x3AD6E0},   {L"Blue", 0x3A6EF0},
+                           {L"Purple", 0xA45AF0}, {L"Pink", 0xF27AC8},  {L"White", 0xF2F2F2}};
+            for (auto& k : kColors)
+                if (_wcsicmp(k.name, c.c_str()) == 0) return k.rgb;
+            return 0x808080;
+        };
+        add(x);
+    }
     {
         using fixes::collectibles::Reload;
         constexpr const char* kMap = "Interface/World map";
-        const char* where =
-            " On the map of the area they are in they show at their place; a dungeon's are listed when the selection "
-            "is on the dungeon on the overworld map.";
-        static const std::string help[] = {
-            std::string("Show the Book of the Dead pages (40) on the world map.") + where,
-            std::string("Show Ostegoth's Lost Relics (30) on the world map.") + where,
-            std::string("Show Blackroot's Stonebites (69: blue, red and gold) on the world map.") + where,
-            std::string("Show the gnome statues (4) on the world map.") + where,
-            std::string("Show the chests (343, with the Death Tomb, key and map chests) on the world map.") + where,
-            std::string("Show the Boatman coins (100) on the world map.") + where,
-        };
-        add({kMap, L"Collectibles", L"Pages", "Book of the Dead pages on map", help[0].c_str(), K::Bool, 1, 0, 0,
-             nullptr, nullptr, {}, false, Reload});
-        add({kMap, L"Collectibles", L"Relics", "Lost Relics on map", help[1].c_str(), K::Bool, 1, 0, 0, nullptr,
-             nullptr, {}, false, Reload});
-        add({kMap, L"Collectibles", L"Stonebites", "Stonebites on map", help[2].c_str(), K::Bool, 1, 0, 0, nullptr,
-             nullptr, {}, false, Reload});
-        add({kMap, L"Collectibles", L"Gnomes", "Gnome statues on map", help[3].c_str(), K::Bool, 1, 0, 0, nullptr,
-             nullptr, {}, false, Reload});
-        add({kMap, L"Collectibles", L"Chests", "Chests on map", help[4].c_str(), K::Bool, 1, 0, 0, nullptr, nullptr,
-             {}, false, Reload});
-        add({kMap, L"Collectibles", L"Coins", "Boatman coins on map", help[5].c_str(), K::Bool, 1, 0, 0, nullptr,
-             nullptr, {}, false, Reload});
+        add({kMap, L"Collectibles", L"Show", "Collectibles on map",
+             "Book of the Dead pages, Lost Relics, Stonebites, gnome statues, chests and Boatman coins on the world "
+             "map. On the map of the area they are in they show at their place; a dungeon's are listed when the "
+             "selection is on the dungeon on the overworld map.",
+             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, Reload});
         add({kMap, L"Collectibles", L"Collected", "Found collectibles on map",
-             "Collectibles you already picked up or opened (read from your save): Dim = shown faded, Hide = not shown, "
-             "Show = shown like the others.",
-             K::Choice, 0, 0, 0, nullptr, L"Dim", {L"Dim", L"Hide", L"Show"}, false, Reload});
+             "Collectibles you already picked up or opened (read from your save): Hide = not shown, Dim = shown "
+             "faded, Show = shown like the others.",
+             K::Choice, 0, 0, 0, nullptr, L"Hide", {L"Hide", L"Dim", L"Show"}, false, Reload,
+             [] { return config::GetBool(L"Collectibles", L"Show", true); }, "Turn on Collectibles on map to use this"});
     }
 
     // ---- Camera (FOV keeps its own [FOV] ini section)
@@ -100,7 +95,7 @@ std::vector<Setting> Build() {
         constexpr const char* kCam = "Controls/Camera";
         add({kCam, L"Camera", L"Editor", "Camera editor",
              "Tune the camera while you see the game: closes the menus and shows a small panel over the game with the "
-             "field of view, distance, height, side offset, aim camera strength and shake. Up / Down pick a value, "
+             "field of view, distance, height, side offset and shake. Up / Down pick a value, "
              "Left / Right or the mouse wheel change it (Shift: bigger steps), right mouse drag looks at Death from "
              "other sides. Enter saves, Esc puts the values back. Needs a loaded game.",
              K::Action, 0, 0, 0, nullptr, nullptr, {}, false, menu::cameditor::Open, menu::cameditor::Available,
@@ -122,15 +117,13 @@ std::vector<Setting> Build() {
              "Screen shake from hits, landings, explosions and bosses. 100% = game default, 0% = none. Cutscenes "
              "are unchanged.",
              K::Float, 100, 0, 100, "%.0f%%", nullptr, {}, false, Reload});
-        add({kCam, L"Camera", L"EditorKey", "Camera editor key",
-             "Opens the camera editor during gameplay. None by default.", K::Key, 0, 0, 0, nullptr, L"", {}, false,
-             menu::cameditor::Reload});
     }
 
-    // ---- Graphics: preset (first row of the tab; Read shows the preset the current values match, see below)
+    // ---- Graphics: preset (first row of the tab, no section heading: the row names itself; Read shows the preset the
+    // current values match, see below)
     {
         std::vector<const wchar_t*> names(std::begin(presets::kNames), std::end(presets::kNames));
-        add({"Graphics/Preset", L"Graphics", L"Preset", "Graphics preset",
+        add({"Graphics", L"Graphics", L"Preset", "Graphics preset",
              "Sets draw distance, stable lights, shadow resolution, the game's SSAO, DS2Fix's ambient occlusion, sharpening, "
              "god rays and heat haze at once. Original = the game's own rendering. Low / Medium / High / Ultra trade speed "
              "for quality; Ultra+ adds DS2Fix's ambient occlusion and 8192 shadow maps (8 GB of video memory or more). "
@@ -155,99 +148,6 @@ std::vector<Setting> Build() {
              false, fixes::gearscroll::Reload});
 
     }
-
-    // ---- Pickup guns (Salvation on Earth and the other guns Death picks up and carries in both hands)
-    {
-        using fixes::gun::Reload;
-        constexpr const char* kGuns = "Controls/Guns";
-        add({kGuns, L"Gun", L"AimCircleScale", "Aim circle size",
-             "For Redemption and the guns you pick up (like Salvation on Earth): the size of the aim circle, in "
-             "percent of the game's. It no longer grows while you walk or shoot. 100 = game size.",
-             K::Int, 45, 40, 150, "%.0f%%", nullptr, {}, false, Reload});
-    }
-
-    // ---- Armor appearance (per slot: Default or one of appearancelist's looks that has a piece for the slot)
-    {
-        namespace al = appearancelist;
-        static std::vector<const wchar_t*> looks[al::kSlotCount];
-        for (int slot = 0; slot < al::kSlotCount; ++slot) {
-            looks[slot] = {al::kDefault};
-            for (auto& l : al::kLooks)
-                if (l.visual[slot]) looks[slot].push_back(l.label);
-        }
-        auto offered = [](const Setting& st, const wchar_t* choice) {
-            return fixes::appearance::ChoiceAvailable(st.key, choice);
-        };
-        const char* (*status[al::kSlotCount])() = {fixes::appearance::StatusShoulders, fixes::appearance::StatusChest,
-                                                   fixes::appearance::StatusGloves,    fixes::appearance::StatusBoots,
-                                                   fixes::appearance::StatusPrimary,   fixes::appearance::StatusSecondary};
-        constexpr const char* kApp = "Interface/Appearance";
-        add({kApp, L"Appearance", L"Catalog", "Appearance...",
-             "The catalog of looks: closes the menus and opens the inventory, whose Shoulders, Body Armor, Gauntlets, "
-             "Boots, Primary and Secondary tabs then show every look as item icons, with Death next to them. Accept "
-             "(or double-click) on a look and Death wears it at once (saved here); the equipped item keeps its stats. "
-             "\"Default look\" goes back to the item's own look, \"Show my items\" back to the inventory. Only looks "
-             "of items you have unless \"Offer every look\" is on; weapons only of the kind you hold. Also in the "
-             "inventory: Accept on an armor piece or weapon, then All looks. Needs a loaded game.",
-             K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearancemenu::OpenCatalogAction,
-             fixes::appearancemenu::CatalogAvailable, "Load a game to open the catalog"});
-        for (int slot = 0; slot < al::kSlotCount; ++slot) {
-            const char* help =
-                al::IsWeaponSlot(slot)
-                    ? "The look Death's weapon in this slot shows (held and stowed). Default = the weapon's own look. "
-                      "Another look only changes the model: the equipped weapon, its stats and its name stay. Only "
-                      "weapons of the same kind are listed (scythes; hammers, axes, glaives, ... for the secondary), "
-                      "only ones you have (equipped or in the inventory) unless \"Offer every look\" is on. A look "
-                      "of another kind than the weapon you hold is not used. Easier: \"Appearance...\" above (the "
-                      "catalog with the item icons), or in the inventory Accept on a weapon, then Use this look."
-                    : "The look Death shows for this armor slot. Default = the equipped piece's own look. Another look "
-                      "only changes the mesh: the equipped piece, its stats and its name stay. Lists the armor you have "
-                      "(equipped or in the inventory) unless \"Offer every look\" is on. Easier: \"Appearance...\" "
-                      "above (the catalog with the item icons), or in the inventory Accept on an armor piece, then "
-                      "Use this look.";
-            Setting x{kApp, L"Appearance", al::kSlots[slot].key, al::kSlots[slot].label, help,
-                      K::Choice, 0, 0, 0, nullptr, al::kDefault, looks[slot], false, fixes::appearance::Reload};
-            x.status = status[slot];
-            x.choiceAvailable = offered;
-            add(x);
-        }
-        add({kApp, L"Appearance", L"AnyLook", "Offer every look",
-             "Off = the lists above and the catalog offer only looks of items you have (equipped or in the "
-             "inventory). On = every "
-             "armor set and weapon in the game, including ones you haven't found (weapons still only of the kind "
-             "you hold).",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});
-    }
-
-    // ---- HUD
-    add({"Interface/HUD", L"HUD", L"HideAll", "Hide the whole HUD", "Menus and important pop-ups stay visible.", K::Bool, 0, 0, 0, nullptr,
-         nullptr, {}, false, fixes::hud::Reload});
-    add({"Interface/HUD", L"HUD", L"ToggleKey", "Show/hide HUD key", "Shows or hides the whole HUD while playing.", K::Key, 0, 0, 0, nullptr,
-         L"H", {}, false, fixes::hud::Reload});
-    for (auto [key, label] : {std::pair{L"HideMinimap", "Hide minimap"}, {L"HideButtonPrompts", "Hide button prompts"},
-                              {L"HideBossHealth", "Hide boss health"}, {L"HideComboCounter", "Hide combo counter"},
-                              {L"HideSouls", "Hide gilt and XP pop-ups"}, {L"HideReticle", "Hide target reticle"},
-                              {L"HideSplitterPrompt", "Hide Soul Splitter prompt"}})
-        add({"Interface/HUD", L"HUD", key, label, nullptr, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
-    for (auto [key, label, help] :
-         {std::tuple{L"AlwaysShowHealth", "Always show health bars",
-                     "Health, wrath and experience bars stay on screen instead of fading out when nothing happens. "
-                     "The potion slots show with them, as in the game. Not during cutscenes, dialogue or menus."},
-          {L"AlwaysShowPotions", "Always show potions",
-           "The potion slots stay on screen instead of fading out. Not during cutscenes, dialogue or menus."},
-          {L"AlwaysShowGilt", "Always show gilt",
-           "The gilt counter stays on screen instead of fading out a few seconds after it changes. Hide gilt "
-           "and XP pop-ups wins. Not during cutscenes, dialogue or menus."}})
-        add({"Interface/HUD", L"HUD", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
-    add({"Interface/HUD", L"HUD", L"BossName", "Boss name",
-         "The game shows a boss's name nowhere. Top = the name of the boss you're fighting at the top of the screen "
-         "while its health bar is up (under the bar when your HUD layout puts the bars at the top). Game = none. "
-         "Other enemies keep the game's own name and level on the lock-on reticle.",
-         K::Choice, 0, 0, 0, nullptr, L"Game", {L"Game", L"Top"}, false, fixes::enemyinfo::Reload});
-    add({"Interface/HUD", L"HUD", L"BossLevel", "Boss level",
-         "Level after the boss's name at the top. Game = only while locked on to the boss. Looking = also while the "
-         "camera looks at the boss. Never = not shown.",
-         K::Choice, 0, 0, 0, nullptr, L"Game", {L"Game", L"Looking", L"Never"}, false, fixes::enemyinfo::Reload});
 
     // ---- HUD layout: preset (first row of the section; Read shows Custom once a part was moved by hand, see below)
     {
@@ -290,6 +190,38 @@ std::vector<Setting> Build() {
             add(*row);
         }
     }
+
+    // ---- HUD
+    add({"Interface/HUD", L"HUD", L"HideAll", "Hide the whole HUD", "Menus and important pop-ups stay visible.", K::Bool, 0, 0, 0, nullptr,
+         nullptr, {}, false, fixes::hud::Reload});
+    add({"Interface/HUD", L"HUD", L"ToggleKey", "Show/hide HUD key", "Shows or hides the whole HUD while playing.", K::Key, 0, 0, 0, nullptr,
+         L"H", {}, false, fixes::hud::Reload});
+    for (auto [key, label] : {std::pair{L"HideMinimap", "Hide minimap"}, {L"HideButtonPrompts", "Hide button prompts"},
+                              {L"HideBossHealth", "Hide boss health"}, {L"HideComboCounter", "Hide combo counter"},
+                              {L"HideSouls", "Hide gilt and XP pop-ups"}, {L"HideReticle", "Hide target reticle"},
+                              {L"HideSplitterPrompt", "Hide Soul Splitter prompt"}}) {
+        // Per-part rows, their own section: always shown, they apply with every HUD layout preset (only the X / Y /
+        // size rows are Custom's).
+        add({"Interface/HUD parts", L"HUD", key, label, "That part of the HUD is not shown; the rest of the HUD stays.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
+    }
+    for (auto [key, label, help] :
+         {std::tuple{L"AlwaysShowHealth", "Always show health bars",
+                     "Health, wrath and experience bars stay on screen instead of fading out when nothing happens. "
+                     "The potion slots show with them, as in the game. Not during cutscenes, dialogue or menus."},
+          {L"AlwaysShowPotions", "Always show potions",
+           "The potion slots stay on screen instead of fading out. Not during cutscenes, dialogue or menus."},
+          {L"AlwaysShowGilt", "Always show gilt",
+           "The gilt counter stays on screen instead of fading out a few seconds after it changes. Hide gilt "
+           "and XP pop-ups wins. Not during cutscenes, dialogue or menus."}}) {
+        add({"Interface/HUD", L"HUD", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
+    }
+    add({"Interface/HUD", L"HUD", L"BossName", "Boss name",
+         "The game shows a boss's name nowhere. Top = the name of the boss you're fighting at the top of the screen "
+         "while its health bar is up, in the style of the lock-on reticle's names (under the bar when your HUD layout "
+         "puts the bars at the top). Game = none. Other enemies keep the game's own name and level on the lock-on "
+         "reticle.",
+         K::Choice, 0, 0, 0, nullptr, L"Game", {L"Game", L"Top"}, false, fixes::enemyinfo::Reload});
 
     // ---- Display
     add({"Graphics/Display", L"Borderless", L"Enabled", "Borderless fullscreen",
@@ -364,13 +296,6 @@ std::vector<Setting> Build() {
          "continue (an empty or damaged slot) the save list stays up as usual.",
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, true});
 
-    // ---- Sound
-    add({"General/Sound", L"Audio", L"VoiceLimit", "Sound voice limit",
-         "How many sounds may play at once. When more want to play, the sound engine stops the least important ones "
-         "(short effects such as a roll), which in big fights can make sounds go missing. Game = the game's own limit; "
-         "256 / 512 = at least that many. Higher limits cost a little CPU time and busy fights sound fuller.",
-         K::Choice, 0, 0, 0, nullptr, L"256", {L"Game", L"256", L"512"}, false, fixes::audio::Reload});
-
     // ---- Enemy randomizer
     {
         using fixes::randomizer::Enabled;
@@ -391,8 +316,6 @@ std::vector<Setting> Build() {
     }
 
     // ---- Stability
-    add({"General/Stability", L"CrashLog", L"Enabled", "Crash log", "Writes the crash location and a dump if the game crashes.", K::Bool,
-         1, 0, 0, nullptr, nullptr, {}, true});
     {
         Setting x{"General/Stability", L"Debug", L"ExportReport", "Export problem report",
                   "Something went wrong? Writes DS2Fix_report_<date>.zip to your Desktop: DS2Fix's logs of the last 5 "
@@ -404,40 +327,18 @@ std::vector<Setting> Build() {
         x.pageStatus = diag::ExportPageStatus;
         add(std::move(x));
     }
-    add({"General/Stability", L"Debug", L"VerboseLog", "Verbose log",
-         "Also logs chatty details (every render target the game creates, ...) in DS2Fix.log. Only needed when asked "
-         "for while hunting a problem.",
-         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false,
-         [] { logger::SetVerbose(config::GetBool(L"Debug", L"VerboseLog", false)); }});
-
     // ---- Save backups
     add({"General/Saves", L"SaveBackup", L"Enabled", "Back up saves automatically",
          "Before the game overwrites a save slot, the current file is copied to Documents\\My Games\\Darksiders2\\"
          "DS2Fix backups, named with the slot, date, time and Death's level. A copy identical to the newest backup is "
          "skipped. FEATURES.md says how to restore one.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::savebackup::Reload});
-    add({"General/Saves", L"SaveBackup", L"Keep", "Backups kept per slot",
-         "How many backups of each save slot are kept; the oldest beyond that are deleted at the next backup.",
-         K::Int, 20, 1, 100, "%.0f", nullptr, {}, false, fixes::savebackup::Reload, fixes::savebackup::Enabled,
-         "Turn on Back up saves automatically to use this"});
 
-    // ---- Photo mode
-    add({"General/Photo mode", L"Photo", L"SteamScreenshots", "Add photos to Steam",
-         "Each photo mode screenshot is also added to the game's Steam screenshot library (the PNG in Pictures\\DS2Fix "
-         "photos stays).",
-         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false});
-
-    // ---- Possessed weapons
-    add({"General/Possessed weapons", L"Sacrifice", L"Enabled", "Special abilities can carry over",
-         "When you sacrifice a weapon with a special ability (Lich Lightning, Bheithir's Fire, ...) to a possessed "
-         "weapon, there is a small chance the possessed weapon gains that ability (up to 4). The sacrifice panel "
-         "shows the chance. Abilities from a weapon's own script (Midas Touch, Execution, Fate, ...) work too, "
-         "while the possessed weapon is equipped.",
-         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::sacrifice::Reload});
-    add({"General/Possessed weapons", L"Sacrifice", L"Chance", "Carry-over chance",
-         "Chance per sacrificed special ability. Kept low on purpose so possessed weapons don't get overpowered.",
-         K::Int, 10, 1, 100, "%.0f%%", nullptr, {}, false, fixes::sacrifice::Reload, fixes::sacrifice::Enabled,
-         "Turn on Special abilities can carry over to use this"});
+    // ---- Shops
+    add({"General/Shops", L"Shop", L"SkipFixedPopup", "Skip the popup for fixed items",
+         "The \"Random Item\" popup only comes for purchases whose result is random (Vulgrim's Gilded, Jeweled and "
+         "other boxes). An item that is always the same (the Legacy Artifact, ...) just goes to the inventory.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::shop::Reload});
     // ---- Enemy level scaling
     {
         using namespace fixes::levelscaling;
@@ -464,6 +365,59 @@ std::vector<Setting> Build() {
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Enabled, kOff});
     }
 
+    // ---- Armor appearance, the last section of the General tab (Interface fills its three columns with the HUD); per
+    // slot: Default or one of appearancelist's looks that has a piece for the slot
+    {
+        namespace al = appearancelist;
+        static std::vector<const wchar_t*> looks[al::kSlotCount];
+        for (int slot = 0; slot < al::kSlotCount; ++slot) {
+            looks[slot] = {al::kDefault};
+            for (auto& l : al::kLooks)
+                if (l.visual[slot]) looks[slot].push_back(l.label);
+        }
+        auto offered = [](const Setting& st, const wchar_t* choice) {
+            return fixes::appearance::ChoiceAvailable(st.key, choice);
+        };
+        const char* (*status[al::kSlotCount])() = {fixes::appearance::StatusShoulders, fixes::appearance::StatusChest,
+                                                   fixes::appearance::StatusGloves,    fixes::appearance::StatusBoots,
+                                                   fixes::appearance::StatusPrimary,   fixes::appearance::StatusSecondary};
+        constexpr const char* kApp = "General/Appearance";
+        add({kApp, L"Appearance", L"Catalog", "Appearance...",
+             "The catalog of looks: closes the menus and opens the inventory, whose Shoulders, Body Armor, Gauntlets, "
+             "Boots, Primary and Secondary tabs then show every look as item icons, with Death next to them. Accept "
+             "(or double-click) on a look and Death wears it at once (saved here); the equipped item keeps its stats. "
+             "\"Default look\" goes back to the item's own look, \"Show my items\" back to the inventory. Only looks "
+             "of items you have unless \"Offer every look\" is on; weapons only of the kind you hold. Also in the "
+             "inventory: Accept on an armor piece or weapon, then All looks. Needs a loaded game.",
+             K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearancemenu::OpenCatalogAction,
+             fixes::appearancemenu::CatalogAvailable, "Load a game to open the catalog"});
+        for (int slot = 0; slot < al::kSlotCount; ++slot) {
+            const char* help =
+                al::IsWeaponSlot(slot)
+                    ? "The look Death's weapon in this slot shows (held and stowed). Default = the weapon's own look. "
+                      "Another look only changes the model: the equipped weapon, its stats and its name stay. Only "
+                      "weapons of the same kind are listed (scythes; hammers, axes, glaives, ... for the secondary), "
+                      "only ones you have (equipped or in the inventory) unless \"Offer every look\" is on. A look "
+                      "of another kind than the weapon you hold is not used. Easier: \"Appearance...\" above (the "
+                      "catalog with the item icons), or in the inventory Accept on a weapon, then Use this look."
+                    : "The look Death shows for this armor slot. Default = the equipped piece's own look. Another look "
+                      "only changes the mesh: the equipped piece, its stats and its name stay. Lists the armor you have "
+                      "(equipped or in the inventory) unless \"Offer every look\" is on. Easier: \"Appearance...\" "
+                      "above (the catalog with the item icons), or in the inventory Accept on an armor piece, then "
+                      "Use this look.";
+            Setting x{kApp, L"Appearance", al::kSlots[slot].key, al::kSlots[slot].label, help,
+                      K::Choice, 0, 0, 0, nullptr, al::kDefault, looks[slot], false, fixes::appearance::Reload};
+            x.status = status[slot];
+            x.choiceAvailable = offered;
+            x.page = false;  // looks are picked in the catalog (Appearance...); the lists are DS2Fix.ini lines only
+            add(x);
+        }
+        add({kApp, L"Appearance", L"AnyLook", "Offer every look",
+             "Off = the catalog offers only looks of items you have (equipped or in the inventory). On = every armor set and weapon in the game, including ones you haven't found (weapons "
+             "still only of the kind you hold).",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});
+    }
+
     // ---- Cheats
     {
         using namespace fixes::cheats;
@@ -472,8 +426,9 @@ std::vector<Setting> Build() {
              "Master switch. While off, every cheat below does nothing (their settings are kept).", K::Bool, 0, 0, 0,
              nullptr, nullptr, {}, false, Reload});
         auto cheat = [&](const wchar_t* key, const char* label, const char* help) {
-            add({"Cheats/Toggles", L"Cheats", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload,
-                 Enabled, kOff});
+            // No section heading: the toggles go on under Enable cheats (review in game 2026-12-03).
+            add({"Cheats", L"Cheats", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Enabled,
+                 kOff});
         };
         cheat(L"GodMode", "God mode", "Death takes no damage.");
         cheat(L"InfiniteWrath", "Infinite wrath", "Wrath stays full.");
@@ -488,14 +443,11 @@ std::vector<Setting> Build() {
         cheat(L"NoOverheat", "No gun overheat",
               "The guns you pick up (like Salvation on Earth) never overheat, so you never wait for them to cool "
               "down. Their fire rate stays the same.");
-        add({"Cheats/Multipliers", L"Cheats", L"XpMultiplier", "XP multiplier", "1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
-             nullptr, {}, false, Reload, Enabled, kOff});
-        add({"Cheats/Multipliers", L"Cheats", L"GiltMultiplier", "Gilt multiplier",
-             "Gilt from pickups, loot and rewards (not from selling). 1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
-             nullptr, {}, false, Reload, Enabled, kOff});
+        // Sections Give, Collect and Multipliers (in that order: each whole in a column of the Mod Settings page).
+        const char* section = "Cheats/Give";
         auto action = [&](const wchar_t* key, const char* label, void (*fn)(), const char* help = "Changes your save.",
                           const char* (*status)() = nullptr) {
-            add({"Cheats/Give", L"Cheats", key, label, help, K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fn, Enabled,
+            add({section, L"Cheats", key, label, help, K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fn, Enabled,
                  kOff, nullptr, status});
         };
         action(L"AddGilt100k", "Add 100,000 gilt", AddGilt100k);
@@ -503,6 +455,7 @@ std::vector<Setting> Build() {
         action(L"LevelUp", "Level up (+1)", LevelUp);
         action(L"MaxLevel", "Max level", MaxLevel);
         action(L"AddBoatmanCoins20", "Add 20 Boatman Coins", AddBoatmanCoins20);
+        section = "Cheats/Collect";
         action(L"CollectBookOfTheDead", "Collect all Book of the Dead chapters", CollectBookOfTheDead,
                "Finishes every chapter still missing like its 10th page would: completes its quest step, takes the loose "
                "pages and gives the chapter for Vulgrim (chapters held or already turned in are skipped). Changes your "
@@ -521,11 +474,20 @@ std::vector<Setting> Build() {
                "Gives the missing gnome statues (4) for Gnomad's mailbox. Changes your save.");
         action(L"CollectArbiterScrolls", "Collect all Soul Arbiter's Maze scrolls", CollectArbiterScrolls,
                "Gives the 20 maze scrolls you don't have. Changes your save.");
+        add({"Cheats/Multipliers", L"Cheats", L"XpMultiplier", "XP multiplier", "1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
+             nullptr, {}, false, Reload, Enabled, kOff});
+        add({"Cheats/Multipliers", L"Cheats", L"GiltMultiplier", "Gilt multiplier",
+             "Gilt from pickups, loot and rewards (not from selling). 1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
+             nullptr, {}, false, Reload, Enabled, kOff});
     }
 
     // ---- Menu
-    add({"Controls/DS2Fix menu", L"Menu", L"Key", "Open menu key", "Opens and closes this menu.", K::Key, 0, 0, 0, nullptr, L"F2", {}, false,
-         menu::Reload});
+    {
+        Setting x{"Controls/DS2Fix menu", L"Menu", L"Key", "Open menu key", "Opens and closes this menu.", K::Key, 0,
+                  0, 0, nullptr, L"F2", {}, false, menu::Reload};
+        x.page = false;  // the F2 menu's own key: in DS2Fix.ini only
+        add(x);
+    }
 
     // Short labels for the native Mod Settings page (fixed-width rows; settings::PageText, unit-tested to fit).
     static const struct {
@@ -533,9 +495,7 @@ std::vector<Setting> Build() {
         const wchar_t* key;
         const char* label;
     } kShort[] = {
-        {L"Collectibles", L"Pages", "Book of the Dead pages"},
         {L"Collectibles", L"Collected", "Found collectibles"},
-        {L"Camera", L"EditorKey", "Editor key"},
         {L"Gear", L"ControllerNext", "Pad next gear"},
         {L"Gear", L"ControllerPrev", "Pad prev gear"},
         {L"HUD", L"ToggleKey", "HUD key"},
@@ -562,13 +522,41 @@ std::vector<Setting> Build() {
         {L"Appearance", L"Shoulders", "Shoulder"},
         {L"Appearance", L"Primary", "Primary"},
         {L"Appearance", L"Secondary", "Secondary"},
-        {L"Sacrifice", L"Enabled", "Ability carry-over"},
+        {L"Shop", L"SkipFixedPopup", "No popup, fixed items"},
         {L"SaveBackup", L"Enabled", "Back up saves"},
-        {L"SaveBackup", L"Keep", "Backups per slot"},
     };
     for (auto& x : s)
         for (auto& k : kShort)
             if (std::wcscmp(x.section, k.section) == 0 && std::wcscmp(x.key, k.key) == 0) x.shortLabel = k.label;
+    // Mod Settings tooltips (settings::Tip) where the help's first sentence is too long (at most kTipChars).
+    static const struct {
+        const wchar_t* section;
+        const wchar_t* key;
+        const char* tip;
+    } kTips[] = {
+        {L"Collectibles", L"Show", "Collectibles (pages, relics, stones, gnomes, chests, coins) on the world map."},
+        {L"Collectibles", L"Collected", "Ones you already found: Hide, Dim (faded) or Show."},
+        {L"Camera", L"Editor", "Tune the camera while you watch the game (FOV, distance, height, side, shake)."},
+        {L"Camera", L"NoCutsceneBars", "No black bars at the top and bottom in cutscenes and finishers."},
+        {L"Graphics", L"Preset", "Sets the detail and effect settings at once."},
+        {L"Appearance", L"Catalog", "Opens the inventory with every look of your armor and weapons to pick from."},
+        {L"Appearance", L"AnyLook", "Off: only looks of items you have. On: every armor set and weapon."},
+        {L"HUDLayout", L"Preset", "Sets the place and size of every HUD part at once, for your screen."},
+        {L"Lighting", L"StableLights", "Lights no longer switch on and off as you turn the camera."},
+        {L"Graphics", L"GameSSAO", "The game's own soft shading in corners and under objects."},
+        {L"PostFX", L"AmbientOcclusion", "DS2Fix's own ambient occlusion: darkens creases, corners and contact areas."},
+        {L"IntroVideos", L"SkipRecap", "Skips the narrated \"story so far\" shown when a save loads."},
+        {L"IntroVideos", L"SkipTitle", "Starts straight in your last save, as Continue would."},
+        {L"Randomizer", L"Enabled", "Regular enemies spawn as another type of the same size from the area."},
+        {L"SaveBackup", L"Enabled", "Keeps a copy of a save slot before the game overwrites it (DS2Fix backups folder)."},
+        {L"Shop", L"SkipFixedPopup", "The \"Random Item\" popup only for purchases whose result is random."},
+        {L"LevelScaling", L"LevelsBelow", "With Below: how many levels under yours enemies are raised to."},
+        {L"Cheats", L"NoOverheat", "The guns you pick up never overheat."},
+        {L"Cheats", L"CollectBookOfTheDead", "Finishes every Book of the Dead chapter still missing. Changes your save."},
+    };
+    for (auto& x : s)
+        for (auto& k : kTips)
+            if (std::wcscmp(x.section, k.section) == 0 && std::wcscmp(x.key, k.key) == 0) x.tip = k.tip;
     return s;
 }
 }  // namespace
@@ -744,6 +732,23 @@ std::string PageLabel(const Setting& s) {
     return label;
 }
 
+std::string Tip(const Setting& s) {
+    std::string t = s.tip ? s.tip : s.help ? s.help : "";
+    if (!s.tip) {  // the help's first sentence
+        for (size_t i = 0; i + 1 < t.size(); ++i)
+            if ((t[i] == '.' || t[i] == '!' || t[i] == '?') && t[i + 1] == ' ') {
+                t.resize(i + 1);
+                break;
+            }
+    }
+    if (t.size() > kTipChars) {  // a safety net: the unit test wants every tip to fit
+        size_t cut = t.rfind(' ', kTipChars - 3);
+        t = t.substr(0, cut == std::string::npos ? kTipChars - 3 : cut) + "...";
+    }
+    if (s.restart) t += t.empty() ? "Applies after a restart." : "\nApplies after a restart.";
+    return t;
+}
+
 std::string PageText(const Setting& s, const Value& v, bool capturing) {
     switch (s.kind) {
         case Kind::Float:
@@ -773,7 +778,9 @@ size_t PageTextMax(const Setting& s) {
             }
             break;
         case Kind::Key:
-            v.text = L"PageDown";  // a long key name
+            v.text = L"PageDown";  // shown as "Page Down"; a long key name (the longest bindable: "Middle mouse")
+            take();
+            v.text = L"MouseMiddle";
             take();
             break;
         default: break;
@@ -876,7 +883,10 @@ std::string Format(const Setting& s, const Value& v) {
             std::snprintf(buf, sizeof buf, fmt.c_str(), static_cast<double>(v.f));
             return buf;
         }
-        case Kind::Key: return v.text.empty() ? "None" : Narrow(v.text);
+        case Kind::Key: {  // the key's name as people know it: "Page Down", "F2", "None"
+            auto vk = v.text.empty() ? std::nullopt : config::ParseKey(v.text);
+            return vk ? Narrow(config::KeyLabel(*vk)) : v.text.empty() ? std::string("None") : Narrow(v.text);
+        }
         case Kind::Choice: return Narrow(v.text);
         case Kind::Action: return "";
     }

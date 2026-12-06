@@ -1,6 +1,6 @@
 #pragma once
 // The native "Mod Settings" page: the game's own Options screen (movie ui_inventory/CharacterMenu_Options) filled with
-// DS2Fix's settings instead of the game's (see docs/native-mod-menu.md, section 10).
+// DS2Fix's settings instead of the game's (see docs/development.md, The game's menus behind the Mod Settings page).
 
 namespace menu::modpage {
 void Install();
@@ -13,4 +13,7 @@ void Request(const char* from);
 void SetTest(bool on);
 // The Mod Settings page is up (built, not closed yet). Any thread (the camera editor watches it close).
 bool Shown();
+// The page is up on a tab that scrolls: the mouse wheel scrolls its rows (game thread). fixes/menuscroll then turns
+// the wheel into no arrow presses.
+bool OwnsWheel();
 }  // namespace menu::modpage

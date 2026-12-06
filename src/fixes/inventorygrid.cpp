@@ -1,7 +1,7 @@
 // The inventory screen's item grid: full-capacity gear lists, the scroll indicator against the grid, the panel moved
 // left by what the indicator adds.
 //
-// Movie (ui_inventory/CharacterMenu_Inventory, decompiled in <dev>\re\as2; placements from the SWF, stage 1280 x 720):
+// Movie (ui_inventory/CharacterMenu_Inventory, decompiled in <dumps>\as2; placements from the SWF, stage 1280 x 720):
 //   _root.m_PageMC (sprite 137; slides in on the root timeline, at rest at (0, 0)) holds the left-hand panel as three
 //   clips that the page never moves: an unnamed backdrop of the category header (sprite 117 at depth 2, i.e.
 //   getInstanceAtDepth(-16382): the black band behind "Armor" and the category icons), m_ItemSelection (sprite 134 at

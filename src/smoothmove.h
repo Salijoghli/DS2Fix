@@ -16,7 +16,7 @@
 
 namespace smoothmove {
 constexpr float kPi = 3.14159265358979f;
-constexpr float kTurnDegPerSec = 480.0f;  // turn speed (fixed by user choice): 90 degrees in 0.1875 s
+constexpr float kTurnDegPerSec = 480.0f;  // turn speed (fixed): 90 degrees in 0.1875 s
 constexpr float kDeadLen = 1e-3f;     // below this the keys count as released
 constexpr float kSnapDeg = 135.0f;    // turns this large or larger are not eased
 constexpr double kGapSeconds = 0.25;  // a longer pause between reads starts over

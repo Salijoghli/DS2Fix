@@ -1,6 +1,6 @@
 // The way from the title into the game: followed and timed, and Start in your last save.
 //
-// The game's way in (media/scripts.obsp, movies in <dev>\re\as2): the press-any-key screen (window ui_shell/startmenu,
+// The game's way in (media/scripts.obsp, movies in <dumps>\as2): the press-any-key screen (window ui_shell/startmenu,
 // movie startmenu: a key plays the button's animation, whose last frame calls _root.onExit -> "A parent
 // onStartMenuExit") -> a short loading screen (profile / storage) -> the save list (ui_shell/startmenu_gamedata, movie
 // StartMenu_GameData: picking a save calls "A parent loadGame index"; the script's loadGame first shows the autosave

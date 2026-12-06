@@ -17,9 +17,9 @@
 // What DS2Fix does:
 //   - Pools (always on, the fix): before the game starts, the two config ints are raised to 32 MB (default pool) and
 //     48 MB (lower engine pool). Only memory; nothing else in the sound changes.
-//   - Voice limit ([Audio] VoiceLimit, default 256): once Init.bnk has set the project's limit, raises it to at least
-//     that many voices with AK::SoundEngine::SetMaxNumVoicesLimit. "Game" keeps the project's limit. More voices
-//     cost a little audio thread time, and very busy scenes get louder rather than losing sounds.
+//   - Voice limit (always on, 256): once Init.bnk has set the project's limit, raises it to at least that many voices
+//     with AK::SoundEngine::SetMaxNumVoicesLimit. More voices cost a little audio thread time, and very busy scenes
+//     get louder rather than losing sounds.
 //   - Diagnostics: refused events (by name, the first time each), voices the limiter stopped, the voice count peak
 //     against the limit, Wwise pool use (a warning near full), and every pause / resume of the game's four sound
 //     categories (whatever did it). A summary line every 5 minutes when anything happened.
@@ -44,7 +44,6 @@
 
 #include "audiologic.h"
 #include "fixes/background.h"
-#include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "iat.h"
@@ -55,7 +54,6 @@
 
 namespace fixes::audio {
 namespace {
-constexpr const wchar_t* kSection = L"Audio";
 constexpr int kMaxRefusedNames = 40;
 constexpr double kSummaryEvery = 300.0;
 
@@ -77,7 +75,6 @@ SafetyHookMid g_postHook, g_cullStartHook, g_cullCheckHook;
 SafetyHookInline g_playIdHook;
 
 std::atomic<uint64_t> g_posted{0}, g_refused{0}, g_culled{0};
-std::atomic<int> g_voiceWant{256};
 std::atomic<void (*)(const char*, uint32_t)> g_postListener{nullptr};
 std::atomic<void (*)(const char*, uint32_t)> g_postWatcher{nullptr};  // SetPostWatcher (gear wheel in focus)
 std::atomic<void (*)(int, int, uintptr_t)> g_playIdListener{nullptr};
@@ -166,14 +163,11 @@ bool g_poolWarned[16] = {};
 
 void ApplyLimit() {
     if (!g_limitDone || !g_setMaxVoices || !g_voiceLimit) return;
-    int want = g_voiceWant.load();
-    uint16_t target = want > 0 ? audiologic::VoiceLimitFor(want, static_cast<uint16_t>(g_projectLimit))
-                               : static_cast<uint16_t>(g_projectLimit);
+    uint16_t target = audiologic::VoiceLimitFor(audiologic::kVoiceLimit, static_cast<uint16_t>(g_projectLimit));
     if (*g_voiceLimit == target) return;
     uint16_t before = *g_voiceLimit;
     g_setMaxVoices(target);
-    logger::Info("Audio: voice limit {} -> {} ({})", before, *g_voiceLimit,
-                 want > 0 ? std::format("[Audio] VoiceLimit = at least {}", want) : std::string("the game's own"));
+    logger::Info("Audio: voice limit {} -> {} (at least {})", before, *g_voiceLimit, audiologic::kVoiceLimit);
 }
 
 // Once Init.bnk has set the project's limit (level 2), or Wwise has been up for a while without one.
@@ -275,14 +269,6 @@ void OnTick() {
     g_lastRefused = refused;
     g_lastCulled = culled;
     g_peakWindow = 0;
-}
-
-void LoadSettings() {
-    std::wstring v = config::GetString(kSection, L"VoiceLimit");
-    int want = 256;
-    for (int i = 0; i < 3; ++i)
-        if (_wcsicmp(v.c_str(), audiologic::kVoiceChoices[i]) == 0) want = audiologic::VoiceChoiceValue(i);
-    g_voiceWant = want;
 }
 
 // ---- output setup (#63), on the game's thread inside AK::SoundEngine::Init
@@ -464,7 +450,6 @@ void InstallEarly() {
 }
 
 void Install() {
-    LoadSettings();
     if (uintptr_t at = memory::Resolve(patches::kSacrificeCStrCall))
         if (*reinterpret_cast<const uint8_t*>(at) == 0xE8) g_nameStr = reinterpret_cast<NameStr_t>(memory::RelTarget(at, 1, 5));
     if (uintptr_t at = memory::Resolve(patches::kAkGetPoolStats)) {
@@ -492,16 +477,10 @@ void Install() {
     bool post = g_nameStr && Mid(g_postHook, patches::kAudioPostEventDone, OnPostDone);
     framelimiter::AddTickListener(&OnTick);
     logger::Info("Audio: diagnostics on (events {}, voice limit {}, voice culling {}, pools {}, sound categories {}); "
-                 "[Audio] VoiceLimit {}",
+                 "voice limit at least {}",
                  post ? "watched" : "NOT watched", g_voiceLimit ? "found" : "NOT found",
                  g_cullStartHook ? "counted" : "NOT counted", g_poolTable ? "watched" : "NOT watched",
-                 g_soundMgr ? "watched" : "NOT watched",
-                 g_voiceWant.load() ? std::format("at least {}", g_voiceWant.load()) : std::string("Game"));
-}
-
-void Reload() {
-    LoadSettings();
-    ApplyLimit();  // from the menu (game thread)
+                 g_soundMgr ? "watched" : "NOT watched", audiologic::kVoiceLimit);
 }
 
 void SetPostListener(void (*fn)(const char*, uint32_t)) { g_postListener.store(fn, std::memory_order_release); }

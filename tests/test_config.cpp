@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <initializer_list>
 #include <windows.h>
 #include <filesystem>
 #include <fstream>
@@ -91,7 +92,10 @@ TEST_CASE("the shipped DS2Fix.ini parses cleanly") {
     CHECK(config::GetBool(L"Borderless", L"Enabled", false));
     CHECK(config::GetFloat(L"FrameLimiter", L"MaxFps", -1.f) == doctest::Approx(0.0f));
     CHECK(config::GetBool(L"IntroVideos", L"Skip", false));
-    CHECK(config::GetBool(L"CrashLog", L"Enabled", false));
+    CHECK(config::GetBool(L"SaveBackup", L"Enabled", false));
+    CHECK(config::GetBool(L"Collectibles", L"Show", false));
+    CHECK(config::GetString(L"Collectibles", L"Collected") == L"Hide");
+    CHECK(config::GetString(L"CrashLog", L"Enabled").empty());  // developer switch: F2 Dev tab, not shipped
 }
 
 TEST_CASE("SetFloat round-trips") {
@@ -138,4 +142,25 @@ TEST_CASE("overrides take precedence over the ini and are never written") {
     CHECK(config::GetFloat(L"PostFX", L"Bloom", 0.f) == doctest::Approx(1.0f));
     CHECK(config::GetBool(L"PostFX", L"GodRays", true));  // missing key -> default again
     std::filesystem::remove(path);
+}
+
+TEST_CASE("Windows, Alt and modifier keys are never DS2Fix keys; menus show key names") {
+    for (int vk : {VK_LWIN, VK_RWIN, VK_APPS, VK_MENU, VK_LMENU, VK_RMENU, VK_SHIFT, VK_LSHIFT, VK_CONTROL, VK_RCONTROL,
+                   VK_LBUTTON, VK_RBUTTON, 0})
+        CHECK_FALSE(config::KeyBindable(vk));
+    for (int vk : std::initializer_list<int>{VK_F2, 'H', VK_NEXT, VK_SPACE, VK_TAB, VK_MBUTTON, VK_NUMPAD3, VK_OEM_COMMA}) CHECK(config::KeyBindable(vk));
+    CHECK(config::ParseKey(L"LeftWindows") == VK_LWIN);
+    CHECK(config::ParseKey(L"0x5b") == VK_LWIN);
+    CHECK(config::KeyName(VK_LWIN) == L"LeftWindows");
+    CHECK(config::KeyLabel(VK_LWIN) == L"Left Windows");
+    CHECK(config::KeyLabel(VK_F2) == L"F2");
+    CHECK(config::KeyLabel(VK_NEXT) == L"Page Down");
+    CHECK(config::KeyLabel(VK_NUMPAD3) == L"Numpad 3");
+    CHECK(config::KeyLabel('H') == L"H");
+    CHECK(config::KeyLabel(0) == L"None");
+    for (int vk = 1; vk < 256; ++vk) {
+        CAPTURE(vk);
+        CHECK(config::ParseKey(config::KeyName(vk)) == vk);  // every name reads back
+        CHECK(config::KeyLabel(vk).substr(0, 2) != L"0x");  // never hex in a row
+    }
 }

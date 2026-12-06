@@ -11,6 +11,7 @@
 #include <dinput.h>
 #include <xinput.h>
 
+#include "config.h"
 #include "iat.h"
 #include "log.h"
 #include "padcache.h"
@@ -67,11 +68,18 @@ void NoteKeyboardMouse(const RAWINPUT* in) {
     }
 }
 
+// When the game was last seen not active (HotkeysAllowed): every GameActive check notes it; a gap of more than 0.25 s
+// between checks counts as possibly away too (nothing checked while the game wasn't running its frames).
+std::atomic<ULONGLONG> g_lastInactive{0}, g_lastCheck{0};
+
 // True while one of the game's windows is the active (foreground) window.
 bool GameActive() {
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-    return pid == GetCurrentProcessId();
+    bool active = pid == GetCurrentProcessId();
+    ULONGLONG now = GetTickCount64();
+    if (!active || now - g_lastCheck.exchange(now) > 250) g_lastInactive = now;
+    return active;
 }
 
 // vtable slots: IDirectInput8 CreateDevice = 3; IDirectInputDevice8 GetDeviceState = 9, GetDeviceData = 10
@@ -339,6 +347,21 @@ DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
 bool IsGameActive() { return GameActive(); }
 
 bool KeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) && GameActive(); }
+
+bool HotkeysAllowed() {
+    if (!GameActive()) return false;
+    if (PhysicalKeyDown(VK_MENU) || PhysicalKeyDown(VK_LWIN) || PhysicalKeyDown(VK_RWIN)) return false;
+    return GetTickCount64() - g_lastInactive.load() >= 300;
+}
+
+int PressedBindableKey() {
+    if (!GameActive() || PhysicalKeyDown(VK_MENU) || PhysicalKeyDown(VK_LWIN) || PhysicalKeyDown(VK_RWIN)) return 0;
+    for (int vk = 3; vk < 255; ++vk) {  // not the left / right mouse buttons (used to click the row)
+        if (vk == VK_ESCAPE || !config::KeyBindable(vk)) continue;
+        if (GetAsyncKeyState(vk) & 0x8000) return vk;
+    }
+    return 0;
+}
 
 bool PhysicalKeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 

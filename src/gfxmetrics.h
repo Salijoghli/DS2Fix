@@ -283,7 +283,7 @@ inline std::vector<float> BlockLuma(const Image& img, int size = 16) {
     return out;
 }
 
-// How much darker `value` is than the picture with the setting at the user's value (`base` before, `rest` after),
+// How much darker `value` is than the picture with the setting at the player's value (`base` before, `rest` after),
 // as mean luminance missing per block over the whole frame (0..255): per block max(0, (base + rest) / 2 - value -
 // |base - rest|), so animation (base and rest disagree) is discounted. Used for lights the game fades out.
 inline float Darkening(const Image& base, const Image& value, const Image& rest, int size = 16) {
