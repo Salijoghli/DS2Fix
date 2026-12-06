@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstring>
 
 #include "cutscenelogic.h"
@@ -78,6 +79,250 @@ TEST_CASE("CutsceneSkip: scenes with timed script steps wait for them") {
     CHECK(SkipPossible(0.0f, 4.0f));
     CHECK(SkipPossible(3.0f, 10.0f));
     CHECK_FALSE(SkipPossible(9.5f, 10.0f));
+}
+
+TEST_CASE("CutsceneSkip: steps behind control-off's output count too") {
+    // Z4_LD_08 Intro_Cine (12 s): start -> control off -> InputDisabled -> 5 s -> Death walks forward; EndWalk at
+    // 12 s stops him. A skip before 5 s left him walking (v0.6.0, skipped at 3.3 s): it now waits until after 5 s.
+    float intro = SkipFrom("Intro_Cine");
+    CHECK(intro > 5.0f);
+    CHECK(SkipPossible(intro, 12.0f));
+    CHECK(SkipFrom("Z1_MD2_Rm17_Cine_01") > 7.1f);  // walk forward at 0.1 s, "Idle - Move" 7.1 s (Delay chain)
+    CHECK(SkipFrom("Z2_MD2_RM14_Undead_Abom_Reveal_Director") > 7.5f);  // "Idle - Cinematic" 3.6 s .. 7.5 s
+    CHECK(SkipFrom("Z1_LD_Rm11_Intro_Cine_01") > 4.0f);                 // walk forward 0 s .. 4 s
+    CHECK(SkipFrom("Z2_MD2_Rm11_DeadLord_Riveal_Cine_02") > 9.0f);      // "Special - Idle" at 9 s
+}
+
+TEST_CASE("CutsceneSkip: with the script's delays run on, every scene skips at once") {
+    // The table only holds a skip when the delays can't be run on with the fast-forward.
+    float lich = SkipFrom("Z2_MD3_Rm04_Combat_Cine");
+    CHECK(HoldUntil(true, lich) == 0.0f);
+    CHECK(SkipPossible(HoldUntil(true, lich), 12.0f));
+    CHECK(HoldUntil(false, lich) == lich);
+    CHECK(HoldUntil(true, 0.0f) == 0.0f);
+    // DLC scenes reported held or not skippable (v0.6.x): skippable at 1 s with the delays run on.
+    for (const char* name : {"DLC2_Rm07_cinematic_01", "DLC60_Rm07_Sorcerer_Cine_01", "DLC90_Rm02_MageReveal_Cine_01",
+                             "DLC60_Rm08_Cinematic_01"}) {
+        CAPTURE(name);
+        float table = SkipFrom(name);
+        CHECK(table > 0.0f);
+        float from = HoldUntil(true, table);
+        CHECK(PromptNow(!SkipPossible(from, 4.0f), 1.0f, from));
+    }
+}
+
+TEST_CASE("CutsceneSkip: the skip prompt shows only when a skip would run") {
+    CHECK(PromptNow(false, 0.5f, 0.0f));
+    CHECK_FALSE(PromptNow(true, 5.0f, 0.0f));   // not skippable at all
+    CHECK_FALSE(PromptNow(false, 3.0f, 7.8f));  // held until 7.8 s
+    CHECK(PromptNow(false, 7.8f, 7.8f));
+}
+
+TEST_CASE("CutsceneSkip: the skip prompt from the keyboard: any key shows it, only a later Enter skips") {
+    // Show: any fresh key after the prompt delay (2 s), not while it is up.
+    CHECK(PromptShows(false, 2.4f, 2.0f));
+    CHECK_FALSE(PromptShows(true, 2.4f, 2.0f));
+    CHECK_FALSE(PromptShows(false, 1.5f, 2.0f));
+    CHECK_FALSE(PromptShows(false, 2.0f, 2.0f));  // the game's test is strict
+    CHECK_FALSE(PromptShows(false, std::nanf(""), 2.0f));
+    // Confirm: the prompt key only, with the prompt up for a moment already (the press that showed it, still held or
+    // not, never confirms it).
+    CHECK(IsPromptKey(0x0D, false));           // Enter
+    CHECK_FALSE(IsPromptKey('W', false));      // movement keys never confirm
+    CHECK_FALSE(IsPromptKey('A', false));
+    CHECK_FALSE(IsPromptKey(0x1B, false));     // Esc skips at once instead
+    CHECK(IsPromptKey(0x1B, true));            // probe: Esc handed to the game confirms the prompt
+    CHECK_FALSE(PromptConfirms(false, 0.0, true));           // not up: this press shows it
+    CHECK_FALSE(PromptConfirms(true, 0.016, true));          // up since the last frame (the showing press)
+    CHECK(PromptConfirms(true, kPromptMinShown, true));
+    CHECK(PromptConfirms(true, 0.6, true));                  // probe: second Enter 0.6 s later
+    CHECK_FALSE(PromptConfirms(true, 0.6, false));           // W while the prompt is up
+    // The game's own confirm (any key, even still held) counts only from a controller.
+    CHECK(GameConfirmCounts(true));
+    CHECK_FALSE(GameConfirmCounts(false));
+}
+
+namespace {
+// One scene with the game's skip prompt from the keyboard, frame by frame: DS2Fix's confirm before the game's update,
+// the game's own confirm in it (a shown prompt + Enter held -> word 0x100: confirmed, shown cleared), DS2Fix undoing
+// that from the keyboard, and DS2Fix's show after the update.
+struct PromptScene {
+    PromptFlags f;
+    double now = 0, shownAt = 0;  // shownAt: first seen up (0 = not up)
+    float delay = 2.0f;
+    bool skipped = false;
+    // dt later; enterDown = Enter held this frame, fresh = a new press this frame (of Enter when enter, else of W)
+    void Frame(double dt, bool enterDown, bool fresh, bool enter = true) {
+        now += dt;
+        if (!f.shown) shownAt = 0;
+        else if (shownAt <= 0) shownAt = now;
+        bool before = f.shown;
+        if (fresh && PromptConfirms(f.shown, now - shownAt, enter && IsPromptKey(0x0D, false))) skipped = true;
+        if (f.shown && enterDown) f = {false, true};  // the game's confirm
+        if (f.confirmed && !GameConfirmCounts(false)) f = UndoGameConfirm(f);
+        if (fresh && !before && PromptShows(f.shown, static_cast<float>(now), delay)) f.shown = true;
+    }
+};
+}  // namespace
+
+TEST_CASE("CutsceneSkip: Enter opening the skip prompt leaves it up, the next Enter skips") {
+    PromptScene s;
+    s.now = 2.3;
+    // First Enter at 2.4 s, held 0.1 s (6 frames): shows the prompt; the game's confirm on the held key is undone and
+    // the prompt stays up.
+    s.Frame(0.1, true, true);
+    for (int i = 0; i < 6; ++i) {
+        s.Frame(1.0 / 60, i < 5, false);
+        CHECK(s.f.shown);
+        CHECK_FALSE(s.f.confirmed);
+        CHECK_FALSE(s.skipped);
+    }
+    // Released; second Enter at 3.0 s: skips.
+    s.Frame(0.5, false, false);
+    CHECK(s.f.shown);
+    s.Frame(0.0, true, true);
+    CHECK(s.skipped);
+}
+
+TEST_CASE("CutsceneSkip: a key opening the skip prompt, then Enter, skips; W alone never does") {
+    PromptScene s;
+    s.now = 2.1;
+    s.Frame(0.1, false, true, false);  // W
+    CHECK(s.f.shown);
+    for (int i = 0; i < 30; ++i) s.Frame(1.0 / 60, false, i % 10 == 0, false);  // more W presses
+    CHECK_FALSE(s.skipped);
+    s.Frame(0.5, true, true);  // Enter
+    CHECK(s.skipped);
+}
+
+TEST_CASE("CutsceneSkip: delays due in a step fire earliest first") {
+    Delay d[5];
+    d[0] = {5.0f, 3.3f, false};  // due in 1.7 s
+    d[1] = {2.0f, 1.9f, false};  // due in 0.1 s
+    d[2] = {1.0f, 0.2f, true};   // a loop: keeps its own pace
+    d[3] = {9.0f, 3.3f, false};  // due after this step
+    d[4] = {0.0f, 0.0f, false};  // a 0 s delay started this frame: due at once
+    int order[5];
+    int n = DueInStep(d, 5, 2.0f, order, 5);
+    REQUIRE(n == 3);
+    CHECK(order[0] == 4);
+    CHECK(order[1] == 1);
+    CHECK(order[2] == 0);
+    // the game's test is strict: elapsed > duration
+    Delay exact{1.0f, 0.5f, false};
+    CHECK(DueInStep(&exact, 1, 0.5f, order, 1) == 0);
+    CHECK(DueInStep(&exact, 1, 0.51f, order, 1) == 1);
+    // the cap
+    CHECK(DueInStep(d, 5, 2.0f, order, 2) == 2);
+    Delay bad{std::nanf(""), 0.0f, false};
+    CHECK(DueInStep(&bad, 1, 10.0f, order, 1) == 0);
+}
+
+TEST_CASE("CutsceneSkip: the delays move on by the scene's remaining time, no more") {
+    // A skip at 3.3 of 12 s: 8.7 s in steps of 0.087 s.
+    auto plan = PlanFastForward(12.0f, 3.3f);
+    float remaining = 12.0f - 3.3f, advanced = 0;
+    int steps = 0;
+    while (steps < plan.maxSteps + 5) {
+        float dt = DelayStep(plan.step, remaining, advanced);
+        if (dt <= 0) break;
+        advanced += dt;
+        ++steps;
+    }
+    CHECK(advanced == doctest::Approx(remaining));
+    CHECK(steps <= plan.maxSteps);
+    CHECK(DelayStep(0.5f, 1.0f, 0.8f) == doctest::Approx(0.2f));
+    CHECK(DelayStep(0.5f, 1.0f, 1.0f) == 0.0f);
+    CHECK(DelayStep(0.5f, 1.0f, 2.0f) == 0.0f);
+    CHECK(DelayStep(std::nanf(""), 1.0f, 0.0f) == 0.0f);
+    // Z4_LD_08 Intro_Cine skipped at 3.3 s: the 5 s walk delay (started with the scene) comes due 1.7 s into the
+    // fast-forward, before the scene's EndWalk event at 12 s, as in the game.
+    Delay walk{5.0f, 3.3f, false};
+    float t = 0;
+    int order[1];
+    while (DueInStep(&walk, 1, plan.step, order, 1) == 0) {
+        walk.elapsed += plan.step;
+        t += plan.step;
+    }
+    CHECK(3.3f + t + plan.step < 12.0f);
+    CHECK(3.3f + t + plan.step >= 5.0f);
+}
+
+TEST_CASE("CutsceneSkip: scripted hold states") {
+    CHECK(IsHeldState("Special - Walk Forward"));
+    CHECK(IsHeldState("special - walk forward"));
+    CHECK(IsHeldState("Idle - Cinematic"));
+    CHECK(IsHeldState("Special - Idle Look Around (Cinematic)"));
+    CHECK_FALSE(IsHeldState(kFreeState));
+    CHECK_FALSE(IsHeldState("Scythe - Idle"));
+    CHECK_FALSE(IsHeldState("Jump"));
+    CHECK_FALSE(IsHeldState(""));
+    CHECK_FALSE(IsHeldState("?"));
+}
+
+TEST_CASE("CutsceneSkip: control back after a skip") {
+    using A = AfterSkip;
+    // Intro_Cine skipped at 3.3 of 12 s: watched until 8.7 s + grace after the stop.
+    A a;
+    a.Start(100.0, 12.0f, 3.3f);
+    CHECK(a.active);
+    CHECK(a.until == doctest::Approx(100.0 + 8.7 + kAfterSkipGrace).epsilon(1e-4));
+    CHECK(a.Tick(100.0, false, false, true) == A::None);  // the finish gave control back; Death free
+    CHECK(a.Tick(101.0, false, false, true) == A::None);
+    CHECK(a.Tick(101.7, false, true, true) == A::ResetMove);  // the late walk starts with control on: ended
+    CHECK(a.Tick(101.8, false, true, true) == A::None);       // not every frame ...
+    CHECK(a.Tick(102.3, false, true, true) == A::ResetMove);  // ... but again if it is still there
+    CHECK(a.Tick(105.0, false, false, true) == A::None);
+    CHECK(a.active);
+    CHECK(a.Tick(109.8, false, false, true) == A::None);  // the natural end + grace: done
+    CHECK_FALSE(a.active);
+    CHECK(a.Tick(110.0, false, true, true) == A::None);  // after the watch nothing is touched
+    CHECK(a.resets == 2);
+
+    // A held state with control off is a scripted sequence (walking Death into the next scene): left alone.
+    A b;
+    b.Start(0.0, 10.0f, 2.0f);
+    CHECK(b.Tick(0.0, false, false, false) == A::None);
+    CHECK(b.Tick(1.0, false, true, false) == A::None);
+    // Control off right after the stop (the finish's own doing) is not given back at the end.
+    CHECK(b.Tick(20.0, false, false, false) == A::None);
+    CHECK_FALSE(b.active);
+
+    // Control switched off after the skip and still off at the natural end: given back.
+    A c;
+    c.Start(0.0, 10.0f, 2.0f);
+    CHECK(c.Tick(0.0, false, false, true) == A::None);
+    CHECK(c.Tick(2.0, false, false, false) == A::None);
+    CHECK(c.Tick(8.9, false, false, false) == A::None);
+    CHECK(c.Tick(9.1, false, false, false) == A::GiveControl);
+    CHECK_FALSE(c.active);
+    // ... unless the script gave it back itself meanwhile.
+    A d;
+    d.Start(0.0, 10.0f, 2.0f);
+    CHECK(d.Tick(0.0, false, false, true) == A::None);
+    CHECK(d.Tick(2.0, false, false, false) == A::None);
+    CHECK(d.Tick(3.0, false, false, true) == A::None);
+    CHECK(d.Tick(9.1, false, false, true) == A::None);
+    CHECK_FALSE(d.active);
+
+    // Another scene takes Death over: the watch ends, nothing is done.
+    A e;
+    e.Start(0.0, 10.0f, 2.0f);
+    CHECK(e.Tick(0.0, false, false, true) == A::None);
+    CHECK(e.Tick(1.0, true, true, true) == A::None);
+    CHECK_FALSE(e.active);
+    CHECK(e.Tick(2.0, false, true, true) == A::None);
+
+    // A state that won't go away is tried a few times only; odd lengths keep the watch short.
+    A f;
+    f.Start(0.0, 60.0f, 1.0f);
+    CHECK(f.until <= kAfterSkipMax + 1e-9);
+    int n = 0;
+    for (double t = 0; t < 30.0; t += 0.1) n += f.Tick(t, false, true, true) == A::ResetMove;
+    CHECK(n == A::kMaxResets);
+    A g;
+    g.Start(5.0, std::nanf(""), 1.0f);
+    CHECK(g.until == doctest::Approx(5.0 + kAfterSkipGrace));
 }
 
 TEST_CASE("CutsceneSkip: scenes whose finish cancels a walk complete it first") {
