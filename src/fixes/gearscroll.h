@@ -30,6 +30,9 @@ void* Owner();           // the gear owner (the player), as captured from the ga
 // Game thread: radial slot of the active gear (0 Redemption, 1 Deathgrip, 2 Interdiction / Soul Splitter,
 // 3 Voidwalker), -1 none or other gear, -2 no live gear owner.
 int ActiveRadialSlot();
+// Photo mode probe (phototest.cpp), game thread: selects the owned gear of a radial slot (as above) with the game's own
+// setter, as a gear key would. False: no live gear owner, not owned, or the game refuses a gear change now.
+bool TestSelectGear(int slot);
 // Deathgrip probe (griptest.cpp), game thread: the gear owner's Deathgrip gear (the lookup the game's
 // GhostHookConditional calls) and its target record fields (type, target-valid flag). False if not found.
 bool DeathgripTarget(void** gear, int* type, bool* valid);

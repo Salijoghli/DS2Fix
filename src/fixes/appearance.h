@@ -58,21 +58,48 @@ void* AssetFor(void* item, uint64_t visualHash);
 // preview of Death is open (or the preview hooks aren't installed). Game thread.
 bool PreviewParts(int& parts, int& inPreview);
 
-// Photo mode (menu/photomode.cpp): hide Death. His mesh parts (his visual's static / skin / cloth sub-visuals, which
-// is how the inventory preview takes him), those of his equipped weapons and those of `heldGun` (the pickup gun in his
-// hands, fixes::gun::HeldGun; nullptr = none) are taken out of the scene they are drawn in (Scene::remove; a reference
-// is held on each) and later put back into that same scene (Scene::add). His horse and everything else stay. SetDeathHidden(true) is called every frame while hidden: a part the game put back, or a new
-// one, is taken out again; false when Death's visual or the scene calls are not there. SetDeathHidden(false) puts
-// everything back. Game thread.
-bool SetDeathHidden(bool hidden, void* heldGun = nullptr);
+// Photo mode (menu/photomode.cpp): hide Death. Every body of his: the player character and, while Soul Splitter has
+// him split, the other soul and his stone body too (the split's DeathSplitter, effecthidelogic.h deathbodies). Of each,
+// the mesh parts of his visual (its static / skin / cloth sub-visuals, which is how the inventory preview takes him,
+// and those further down under sub-visuals that are no mesh themselves), those of every item of his inventory with a
+// visual (equipped weapons, gear such as Redemption's pistols in their holsters), those of the objects hanging on his
+// bodies (the world's attachment manager; split, also what they hang on: Soul Splitter's reaper figure) and those of
+// `heldGun` (the pickup gun in his hands, fixes::gun::HeldGun; nullptr = none) are taken out of the scene they are
+// drawn in (Scene::remove; a reference is held on each) and later put back into that same scene (Scene::add). With `effects`, the effects played
+// on those visuals (Deathgrip's and Voidwalker's hand effects, weapon trails and glows, item ambient effects: the
+// visuals' effect sets) are kept from being drawn too (their render proxy's not-drawn byte, the game's own; only the
+// ones DS2Fix set are cleared again). His horse, Dust (unless perched on him) and world effects stay. SetDeathHidden(true) is called every
+// frame while hidden: a part the game put back, or a new one, is taken out again (an effect started or shown again
+// likewise); false when Death's visual or the scene calls are not there. SetDeathHidden(false) (or true without
+// `effects`, for the effects) puts everything back; pass the same heldGun. Game thread.
+bool SetDeathHidden(bool hidden, void* heldGun = nullptr, bool effects = true);
 struct HideState {
     bool available = false;  // the scene calls were found
     int bodyParts = 0, weaponParts = 0, gunParts = 0;  // out of their scene now
+    int itemParts = 0;       // of his other items (gear: Redemption's pistols, ...)
+    int items = 0;           // inventory items whose visual had parts taken out (weapons and the rest)
+    int attachedParts = 0;   // of objects hanging on his bodies (Soul Splitter's reaper figure, a carried object)
+    int attached = 0;        // objects hanging on his bodies (and, split, what they hang on)
+    unsigned walkFaults = 0; // guarded faults while looking through his visuals since the hide started (0 = none)
+    bool split = false;      // Soul Splitter had him split at the last hide
+    int bodies = 0;          // his bodies at the last hide (1; 3 while split: the souls and his stone body)
+    int bodyRole[5] = {};    // deathbodies::Role of each (0 = the body in control)
+    int partsOf[5] = {};     // mesh parts out per body (all kinds; the held gun's count with the body in control)
     int drawn = 0;           // of those, in a scene again right now (read back; 0 = none drawn)
     unsigned retaken = 0;    // parts the game had put back and were taken out again (counts up)
     int restoredParts = 0;   // parts the last SetDeathHidden(false) handled
     int restored = 0, gone = 0;  // put back / dropped by the game meanwhile
     int backInOwnScene = 0;  // of the restored ones, in the scene they were taken from right now
+    // Effects: hidden now (of those, on Death's own visual; the rest on his weapons / held gun), of those drawn right now
+    // (read back; 0 = none), shown again by the game and hidden again (counts up), and at the last put-back: cleared /
+    // not found any more (dropped by the game, or already shown).
+    bool effectsAvailable = false;
+    int effects = 0, effectsBody = 0, effectsDrawn = 0;
+    unsigned effectsRetaken = 0;
+    int effectsRestored = 0, effectsGone = 0;
 };
 HideState GetHideState();  // game thread
+// The effects played on Death now (his visual, equipped weapons; -1: not available / no player) and how many of them
+// are kept from being drawn (by DS2Fix or the game). Game thread.
+int DeathEffects(int& hidden);
 }  // namespace fixes::appearance

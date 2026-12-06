@@ -2,6 +2,8 @@
 #include <doctest/doctest.h>
 
 #include <cctype>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <cwchar>
 #include <set>
@@ -9,6 +11,7 @@
 
 #include "appearanceicons_list.h"
 #include "appearancelist.h"
+#include "effecthidelogic.h"
 #include "settings.h"
 
 using namespace appearancelist;
@@ -151,4 +154,188 @@ TEST_CASE("appearance: every look's piece has an inventory icon (appearanceicons
         }
     CHECK(appearanceicons::kIconCount == 201 + 194);
     CHECK(std::string(appearanceicons::kSlotIcons[kShoulders]).rfind("ui_icons_small/", 0) == 0);
+}
+
+TEST_CASE("appearance: photo mode's effect hiding (effecthidelogic.h)") {
+    using namespace effecthide;
+    // The effect set's weak handle: live while the block word holds serial << 2 (low bits are flags).
+    CHECK(HandleLive(7u << 2, 7));
+    CHECK(HandleLive((7u << 2) | 3, 7));
+    CHECK_FALSE(HandleLive(8u << 2, 7));
+    CHECK_FALSE(HandleLive(0, 7));
+    // Hiding: only effects the game shows are taken; one the game hid itself is left to the game.
+    CHECK(Decide(false, false) == OnHide::Take);
+    CHECK(Decide(false, true) == OnHide::Leave);
+    CHECK(Decide(true, false) == OnHide::Retake);
+    CHECK(Decide(true, true) == OnHide::Keep);
+    // Putting back: only DS2Fix's own, and only while still hidden.
+    CHECK(Restore(true, true));
+    CHECK_FALSE(Restore(true, false));
+    CHECK_FALSE(Restore(false, true));
+    CHECK_FALSE(Restore(false, false));
+    // A whole hide / show round: the game had hidden one effect itself; after the round exactly that one stays hidden.
+    struct Fx {
+        bool hidden, recorded = false;
+    };
+    Fx fx[3] = {{false}, {true}, {false}};
+    for (Fx& f : fx) {
+        OnHide d = Decide(f.recorded, f.hidden);
+        if (d == OnHide::Take || d == OnHide::Retake) f.hidden = f.recorded = true;
+    }
+    for (const Fx& f : fx) CHECK(f.hidden);
+    fx[2].hidden = false;  // the game showed one again meanwhile: hidden again next frame
+    CHECK(Decide(fx[2].recorded, fx[2].hidden) == OnHide::Retake);
+    fx[2].hidden = true;
+    for (Fx& f : fx)
+        if (Restore(f.recorded, f.hidden)) f.hidden = f.recorded = false;
+    CHECK_FALSE(fx[0].hidden);
+    CHECK(fx[1].hidden);
+    CHECK_FALSE(fx[2].hidden);
+}
+
+TEST_CASE("appearance: photo mode hides every body of Death's (effecthidelogic.h deathbodies)") {
+    using namespace deathbodies;
+    using P = uintptr_t;
+    P out[kMax] = {};
+    int role[kMax] = {};
+    // Not split: only the player, whatever the splitter still holds.
+    const P stale[4] = {0x100, 0x100, 0x200, 0x300};
+    CHECK(Collect<P>(0x100, false, stale, out, role) == 1);
+    CHECK(out[0] == 0x100);
+    CHECK(role[0] == kInControl);
+    // Split: the soul in control (one of the splitter's two), the other soul and Death's stone body (Death himself, at
+    // +0x78 and +0x18): three bodies, each once, the one in control first.
+    const P split[4] = {0x100, 0x100, 0x200, 0x300};
+    CHECK(Collect<P>(0x300, true, split, out, role) == 3);
+    CHECK(out[0] == 0x300);
+    CHECK(role[0] == kInControl);
+    CHECK(out[1] == 0x100);
+    CHECK(role[1] == kDeath);
+    CHECK(out[2] == 0x200);
+    CHECK(role[2] == kOtherSoul);
+    // Control switched to the other soul: still the same three.
+    CHECK(Collect<P>(0x200, true, split, out, role) == 3);
+    CHECK(out[0] == 0x200);
+    CHECK(out[2] == 0x300);
+    // Slots that are empty (or failed the object check) are skipped; no player: none.
+    const P partial[4] = {0, 0x100, 0, 0x300};
+    CHECK(Collect<P>(0x300, true, partial, out, role) == 2);
+    CHECK(Collect<P>(0, false, partial, out, role) == 0);
+    CHECK(Collect<P>(0, true, partial, out, role) == 2);
+    CHECK(out[0] == 0x100);
+    CHECK(role[0] == kDeath);
+    CHECK(std::string(RoleName(kOtherSoul)) == "the other soul");
+}
+
+TEST_CASE("appearance: photo mode's walk for mesh parts (effecthidelogic.h meshwalk)") {
+    using namespace meshwalk;
+    // A body's own sub-visuals (depth 1): meshes taken, anything else looked into; as before, no object check there.
+    CHECK(Decide(true, true, 1) == Step::Take);
+    CHECK(Decide(false, true, 1) == Step::Descend);
+    // An item's visual itself (depth 0): a mesh is taken whole (never looked into), anything else looked into.
+    CHECK(Decide(true, true, 0) == Step::Take);
+    CHECK(Decide(false, true, 0) == Step::Descend);
+    // Deeper: only what looks like an object (0xFFFFFFFFFFFFFFFF entries were read under a mesh's +0x28), and not past
+    // the depth limit.
+    CHECK(Decide(false, false, 2) == Step::Skip);
+    CHECK(Decide(true, false, 3) == Step::Skip);
+    CHECK(Decide(true, true, 2) == Step::Take);
+    CHECK(Decide(false, true, kMaxDepth - 1) == Step::Descend);
+    CHECK(Decide(false, true, kMaxDepth) == Step::Skip);
+    CHECK(Decide(true, true, kMaxDepth) == Step::Take);
+    // Lists: the top visual's capped as before; deeper ones with an unlikely count are not lists.
+    CHECK(ListCount(19, 0) == 19);
+    CHECK(ListCount(1000, 0) == kMaxTopList);
+    CHECK(ListCount(0, 0) == 0);
+    CHECK(ListCount(-5, 1) == 0);
+    CHECK(ListCount(2, 1) == 2);
+    CHECK(ListCount(kMaxDeepList + 1, 2) == 0);
+}
+
+TEST_CASE("appearance: photo mode hides what hangs on Death (effecthidelogic.h attachwalk)") {
+    using namespace attachwalk;
+    using P = uintptr_t;
+    const P death = 0x10, soulA = 0x20, soulB = 0x30, horse = 0x40;
+    const P figure = 0x100, onFigure = 0x110, lantern = 0x120, other = 0x200, otherChild = 0x210;
+    // {child, parent}: the reaper figure on Death, something on the figure, a lantern on a soul, an unrelated pair.
+    const P pairs[] = {figure, death, onFigure, figure, lantern, soulA, otherChild, other};
+    const P bodies[] = {soulA, death, soulB};
+    P out[kMaxOut] = {};
+    int n = Collect<P>(pairs, 4, bodies, 3, false, out);
+    CHECK(n == 3);
+    CHECK(out[0] == figure);
+    CHECK(out[1] == lantern);
+    CHECK(out[2] == onFigure);  // one level further, next round
+    // Pairs listed child-before-parent order doesn't matter: a deeper object found in a later round.
+    const P reversed[] = {onFigure, figure, figure, death};
+    CHECK(Collect<P>(reversed, 2, bodies, 3, false, out) == 2);
+    // On the horse (not split): Death hangs on Despair, who stays.
+    const P riding[] = {death, horse};
+    const P alone[] = {death};
+    CHECK(Collect<P>(riding, 1, alone, 1, false, out) == 0);
+    // Split: what a body hangs on goes too.
+    const P onFocus[] = {soulA, other};
+    CHECK(Collect<P>(onFocus, 1, bodies, 3, true, out) == 1);
+    CHECK(out[0] == other);
+    // A body hanging on a body is no extra object; nulls skipped; nothing twice.
+    const P bodyOnBody[] = {soulA, death, 0, death, figure, death, figure, death};
+    CHECK(Collect<P>(bodyOnBody, 4, bodies, 3, true, out) == 1);
+    CHECK(In<P>(bodies, 3, death));
+    CHECK_FALSE(In<P>(bodies, 3, horse));
+}
+
+namespace {
+// An MSVC std::map node as the game lays it out (the attachment manager's: key = child, +0x30 = what it hangs on).
+struct alignas(8) MapNode {
+    MapNode* left = nullptr;
+    MapNode* parent = nullptr;
+    MapNode* right = nullptr;
+    char color = 0, isnil = 0;
+    char pad[6] = {};
+    uint64_t key = 0;
+    uint64_t value = 0;
+    uint64_t hangsOn = 0;
+};
+static_assert(offsetof(MapNode, isnil) == 0x19 && offsetof(MapNode, key) == 0x20 && offsetof(MapNode, value) == 0x28 &&
+              offsetof(MapNode, hangsOn) == 0x30);
+struct MapObj {
+    MapNode* head;
+    uint64_t size;
+};
+}  // namespace
+
+TEST_CASE("appearance: reading the game's std::map (effecthidelogic.h stdmap)") {
+    // head (nil) <- root 20, children 10 and 30.
+    MapNode head, n10, n20, n30;
+    head.isnil = 1;
+    head.parent = &n20;  // the head's +8: the root
+    n20.key = 20, n20.value = 200, n20.left = &n10, n20.right = &n30, n20.parent = &head;
+    n10.key = 10, n10.value = 100, n10.left = &head, n10.right = &head, n10.parent = &n20;
+    n30.key = 30, n30.value = 300, n30.left = &head, n30.right = &head, n30.parent = &n20;
+    head.left = &n10, head.right = &n30;
+    MapObj map{&head, 3};  // +8 is the size: 090fedf took it for the root (a small number, a fault every frame)
+    auto* found = static_cast<const MapNode*>(stdmap::Find(&map, 30));
+    REQUIRE(found != nullptr);
+    CHECK(found->value == 300);
+    CHECK(stdmap::Find(&map, 10) == &n10);
+    CHECK(stdmap::Find(&map, 25) == nullptr);
+    CHECK(stdmap::Find(&map, 40) == nullptr);
+    uint64_t keys[4] = {};
+    int seen = 0;
+    int n = stdmap::ForEach(&map, 8, [&](const void* node) { keys[seen++] = static_cast<const MapNode*>(node)->key; });
+    CHECK(n == 3);
+    CHECK(keys[0] == 10);
+    CHECK(keys[1] == 20);
+    CHECK(keys[2] == 30);
+    CHECK(stdmap::ForEach(&map, 2, [](const void*) {}) == 2);  // capped
+    // An empty map (root = head) and a map object whose head isn't a pointer: nothing, no read through it.
+    MapNode emptyHead;
+    emptyHead.isnil = 1;
+    emptyHead.parent = &emptyHead;
+    MapObj empty{&emptyHead, 0};
+    CHECK(stdmap::Find(&empty, 10) == nullptr);
+    CHECK(stdmap::ForEach(&empty, 8, [](const void*) {}) == 0);
+    MapObj bogus{reinterpret_cast<MapNode*>(uintptr_t{0x25}), 0};
+    CHECK(stdmap::Find(&bogus, 10) == nullptr);
+    CHECK(stdmap::ForEach(&bogus, 8, [](const void*) {}) == 0);
 }

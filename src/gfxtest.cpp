@@ -7,10 +7,10 @@
 // game had the effect in this scene at all), so a setting that silently stopped working shows up as FAIL.
 //
 // Per value: apply (config override + the setting's apply(), exactly what the menu calls after writing the ini),
-// wait ~0.7 s of gameplay, capture; restore the user's value, wait, capture again. The world is never perfectly still
+// wait ~0.7 s of gameplay, capture; restore the player's value, wait, capture again. The world is never perfectly still
 // (Death's idle animation, foliage, animated HUD icons), so the change is counted in 16x16 blocks that changed from
 // the baseline to the value frame but not from the baseline to the restored frame (gfxmetrics::BlockChangePct):
-// animation drops out, a small local effect (a bloom halo, a distant object fading out) stays. A control case (a setting re-applied at the user's own value) measures what "no change"
+// animation drops out, a small local effect (a bloom halo, a distant object fading out) stays. A control case (a setting re-applied at the player's own value) measures what "no change"
 // looks like in this scene, and every threshold is set above it. If the restored frame doesn't match the baseline
 // (the camera drifted), the case is retried; only a repeated mismatch counts as "did not come back".
 //
@@ -25,19 +25,19 @@
 //         the light colour (the game's own fades may light nothing in view).
 //   - God rays (camera turn): camera::SetTestView turns the rendered view where the camera stands (Death and the
 //     game state don't move), in 6 degree steps all the way round, and once more tilted up for the sky. At every
-//     angle: frame, then each setting switched (and a control re-applied at the user's value), then the restored
+//     angle: frame, then each setting switched (and a control re-applied at the player's value), then the restored
 //     frame, each after a few frames' settling, so the turn's timing can't mix into the comparison. A setting passes
 //     when, at some angle, more blocks change than the control ever changes at any angle. The game's own light fades
 //     (with the darkening followed along the turn: sudden jumps between neighbouring angles are lights popping,
 //     gfxmetrics::CountPops) and natural heat haze are measured along the turn too and reported as notes.
 //   - Sun shadows: the camera orbits Death the way mouse look does (mouse moves sent to the game, steered on the
 //     rendered view direction; see "camera orbit" below), so the game itself moves the camera and refits the
-//     cascades. Main run: at every angle the near-black area of the user's wide-FOV frame against the game-FOV frame.
+//     cascades. Main run: at every angle the near-black area of the player's wide-FOV frame against the game-FOV frame.
 //     -ShadowSweep launches: every angle saved, each resolution compared block by block with the Game launch at the
 //     same angle (dark blocks that appear only with the override fail).
 //     Every orbit (and -Cascades launches, which only orbit): the sun cascades as fitted against the rendered view,
 //     geometrically: the share of each cascade's view slice that lies outside its shadow box (see "sun cascades"
-//     below). tools/gfxtest.ps1 -Cascades runs it at the user's FOV and again at FOV x1.0.
+//     below). tools/gfxtest.ps1 -Cascades runs it at the player's FOV and again at FOV x1.0.
 //
 // Graphics presets ([Graphics] Preset, presetlogic.h): after the cases, each preset's values are applied the way the
 // preset applies them (every member through its own apply; overrides only, so DS2Fix.ini is never written), and the
@@ -60,7 +60,7 @@
 //   - the natural effects along the camera turn, counted (not only notes): heat haze, stable lights (the game's own
 //     fades), depth of field (the game's own focus) and draw distance, as the game draws them there;
 //   - Death's shadow: frames with Death shown and taken out of the scene (appearance::SetDeathHidden, as photo mode),
-//     with StableLights at the user's value and switched; gfxmetrics::FindShadow counts blocks where the ground is a
+//     with StableLights at the player's value and switched; gfxmetrics::FindShadow counts blocks where the ground is a
 //     darkened copy of itself (his shadow), so a light that loses his shadow with one value shows;
 //   - frame times from the arrival on (first visit: shader compiles) with the longest frames and what ran then, and a
 //     black picture at the start.
@@ -137,7 +137,7 @@ bool g_shadowsOnly = false;  // flag file says "shadows": only the shadow-map st
 // Flag file says "cascades" (tools/gfxtest.ps1 -Cascades): only the camera orbit with the sun cascade coverage check
 // (also sets g_shadowsOnly: no setting cases, nothing compared with a Game launch).
 bool g_cascadesOnly = false;
-// Flag file also says "fov1": after the orbit at the user's FOV, the same orbit again with FOV x1.0 applied live (the
+// Flag file also says "fov1": after the orbit at the player's FOV, the same orbit again with FOV x1.0 applied live (the
 // FOV setting applies without a restart), reported with an "x1.0" prefix that doesn't count towards the result.
 bool g_cascadeFov1 = false, g_fov1Pass = false;
 // Flag file says "bisect" (tools/gfxtest.ps1 -Bisect): only the camera orbit, looking for the shadow black-out, then
@@ -173,11 +173,11 @@ struct Target {
     Id id;
     const wchar_t* section;
     const wchar_t* key;
-    std::vector<float> values;  // values to try (those equal to the user's value are skipped); Choice: index in choices
+    std::vector<float> values;  // values to try (those equal to the player's value are skipped); Choice: index in choices
     bool isBool;
 };
 
-// Re-applies Bloom at the user's own value: nothing may change. Measures the scene's noise for the thresholds.
+// Re-applies Bloom at the player's own value: nothing may change. Measures the scene's noise for the thresholds.
 const Target kControl = {Id::Control, L"PostFX", L"Bloom", {}, false};
 // Hides the HUD for one frame before the cases: whether the health portrait (where the sharpen check looks for HUD
 // sharpening) is on screen at all. The game fades the health HUD out after a while without fighting.
@@ -197,7 +197,7 @@ const Target kTargets[] = {
     {Id::MaxFps, L"FrameLimiter", L"MaxFps", {30, 45, 0}, false},
 };
 
-// Switched at every angle of the camera turn (the first value that isn't the user's), with nothing forced: heat haze,
+// Switched at every angle of the camera turn (the first value that isn't the player's), with nothing forced: heat haze,
 // stable lights, depth of field and draw distance here are as the game draws the place (whatever distorts in view,
 // the game's own light fades and focus, what stands at the fade edge), each its own verdict next to the forced still
 // case's.
@@ -208,11 +208,11 @@ const Target kTurnTargets[] = {
     {Id::DepthOfField, L"PostFX", L"DepthOfField", {0, 2}, false},
     {Id::DrawDistance, L"Graphics", L"DrawDistance", {0.5f, 3.0f}, false},
 };
-// Death's shadow check: StableLights at the user's value, then switched.
+// Death's shadow check: StableLights at the player's value, then switched.
 const Target kShadowLights = {Id::StableLights, L"Lighting", L"StableLights", {0, 1}, true};
 
 // Shadow check on the camera orbit, not an FOV test: at every angle the frame at the game's FOV is compared with the
-// middle of the user's wider frame (same view, gfxmetrics::CenterZoom). Black areas only in the wide frame mean the
+// middle of the player's wider frame (same view, gfxmetrics::CenterZoom). Black areas only in the wide frame mean the
 // sun shadow cascades don't cover the widened view.
 const Target kFovCheck = {Id::Fov, L"FOV", L"Scale", {1.0f}, false};
 // The occlusion case at 100 % runs again at each of these FOV scales, switched live (the menu's apply) in the same
@@ -221,8 +221,6 @@ const Target kFovCheck = {Id::Fov, L"FOV", L"Scale", {1.0f}, false};
 // horizontal / vertical tangents in the frame's aspect ratio.
 constexpr float kAoFovs[] = {1.0f, 1.7f, 2.5f};
 constexpr float kAoFovTolDeg = 0.5f;
-// Held on during the orbit, so the game doesn't swing the camera back behind Death between steps.
-const Target kNoAutoCenter = {Id::HudHide, L"Camera", L"NoAutoCenter", {1}, true};
 
 // Where the 3D scene is compared block by block, as fractions of the frame: inside the HUD (portrait and bars top
 // left, gear top right, minimap bottom right, souls bottom left at the default layout).
@@ -271,7 +269,7 @@ std::string Fmt(float v) {
     return b;
 }
 
-// The user's value as the module reads it (ini, or the registry default when the key is missing).
+// The player's value as the module reads it (ini, or the registry default when the key is missing).
 float Original(const Target& t) {
     const settings::Setting* s = Find(t.section, t.key);
     if (s && s->kind == settings::Kind::Choice) return static_cast<float>(std::max(0, settings::ChoiceIndex(*s, settings::Read(*s).text)));
@@ -537,8 +535,8 @@ StateResult CheckState(Id id, float v, const Snap& s0, const Snap& s1, bool natu
             bool gameBit = gameOn > 0;
             bool want = mode == 1 ? true : mode == 2 ? false : gameBit;
             r.ok = p.ssaoHooked && p.gameSsao == mode && hits > 0 && (on > 0) == want;
-            // The picture only changes if the effective SSAO differs from what the user's own setting gives.
-            int orig = s0.pfx.gameSsao;  // the user's override, from before the value was applied
+            // The picture only changes if the effective SSAO differs from what the player's own setting gives.
+            int orig = s0.pfx.gameSsao;  // the player's override, from before the value was applied
             bool before = orig == 1 ? true : orig == 2 ? false : gameBit;
             r.inScene = before != want;
             static const char* kNames[] = {"Game", "On", "Off"};
@@ -549,7 +547,7 @@ StateResult CheckState(Id id, float v, const Snap& s0, const Snap& s1, bool natu
         }
         case Id::Control:
             r.ok = Near(p.bloom, v);
-            r.text = "bloom re-applied at the user's value";
+            r.text = "bloom re-applied at the player's value";
             break;
         case Id::Fov:
             r.text = "FOV x" + Fmt(v) + " applied";
@@ -565,7 +563,7 @@ StateResult CheckState(Id id, float v, const Snap& s0, const Snap& s1, bool natu
     return r;
 }
 
-// Module state back at the user's values after a restore.
+// Module state back at the player's values after a restore.
 bool StateAtOriginal(Id id, float orig) {
     auto p = fixes::postfx::GetTestState();
     switch (id) {
@@ -627,7 +625,7 @@ struct Case {
     float value, original;
     std::string name;  // "PostFX.Bloom = 0"
     std::string file;  // capture name
-    float fov = 0;     // FOV scale held (switched live) for base, value and restored frames; 0 = the user's
+    float fov = 0;     // FOV scale held (switched live) for base, value and restored frames; 0 = the player's
 };
 
 enum class Phase { WaitGameplay, Travel, Still, Baseline, HudProbe, Cases, Presets, DeathShadow, Turn, Orbit, Finish, Done };
@@ -672,7 +670,7 @@ struct Pose {
 };
 
 struct TurnVariant {
-    const Target* t;  // nullptr = control (Bloom re-applied at the user's value)
+    const Target* t;  // nullptr = control (Bloom re-applied at the player's value)
     float value, original;
     std::string name, file;
     bool levelOnly = false;  // switched on the level ring only
@@ -719,9 +717,10 @@ int g_shadowRefs = 0;
 // the real way instead: mouse movement is sent to the game (input::Send, the same raw input the game reads), and the
 // game's own camera state moves the camera round Death and fits the cascades itself. Steered in a closed loop on
 // the view direction the game renders (camera::GameView), since mouse sensitivity and camera smoothing are unknown:
-// a probe first measures mouse counts per degree, then each angle is approached until within a degree. Camera
-// auto-centering is held off meanwhile ([Camera] NoAutoCenter override), and the camera is steered back to where it
-// started at the end. Death doesn't move: mouse look only moves the camera.
+// a probe first measures mouse counts per degree, then each angle is approached until within a degree (the game's
+// Camera Autocenter option, when on, only recenters after a while without camera input, and the closed loop corrects
+// for it). The camera is steered back to where it started at the end. Death doesn't move: mouse look only moves the
+// camera.
 struct OrbitPose {
     float yaw, pitch;  // relative to the start, degrees
 };
@@ -787,7 +786,7 @@ void BuildCases() {
     for (auto& t : kTargets) {
         float orig = Original(t);
         for (float v : t.values) {
-            if (Near(v, orig)) continue;  // the user's own value: nothing would change
+            if (Near(v, orig)) continue;  // the player's own value: nothing would change
             Case c{&t, v, orig, Narrow(t.section) + "." + Narrow(t.key) + " = " + Fmt(v), {}};
             char f[96];
             std::snprintf(f, sizeof f, "%02d_%s_%s", n++, Narrow(t.key).c_str(), Fmt(v).c_str());
@@ -795,7 +794,7 @@ void BuildCases() {
             g_cases.push_back(std::move(c));
             if (t.id == Id::AmbientOcclusion && v > 0) {
                 // The same at other FOV scales, switched live in this launch: the occlusion must follow the FOV the
-                // frame is drawn with (see kAoFovs). The user's own FOV is the case just added.
+                // frame is drawn with (see kAoFovs). The player's own FOV is the case just added.
                 float userFov = Original(kFovCheck);
                 for (float k : kAoFovs) {
                     if (Near(k, userFov, 0.01f)) continue;
@@ -808,7 +807,7 @@ void BuildCases() {
         }
     }
 
-    // Camera turn: the control, then the first non-user value of each turn setting.
+    // Camera turn: the control, then the first changed value of each turn setting.
     {
         float orig = Original(kControl);
         TurnVariant v{&kControl, orig, orig, "Control (camera turn)", "turn_control"};
@@ -911,7 +910,7 @@ ImageResult CompareImages(Id id, const Capture& base, const Capture& cap, const 
 }
 
 // The FOV the occlusion used against the FOV the game rendered with, at the value frame (s1). heldFov: the scale the
-// case switched to (0 = the user's). Appends to `text`; false on a mismatch.
+// case switched to (0 = the player's). Appends to `text`; false on a mismatch.
 bool CheckAoFov(float heldFov, const Snap& s1, const Image& frame, std::string& text) {
     const auto& p = s1.pfx;
     const auto& f = s1.fov;
@@ -971,7 +970,7 @@ bool Evaluate(const Case& c, const Capture& rest) {
                im.text + "; state: " + st.text + (quiet ? "" : "; the scene is noisy, image verdicts below are less reliable"));
         return true;
     }
-    std::string text = im.text + "; state: " + st.text + (back ? "" : "; module NOT back at the user's value");
+    std::string text = im.text + "; state: " + st.text + (back ? "" : "; module NOT back at the player's value");
     SaveBmp(g_value.thumb, c.file);
     if (id == Id::FilmGrain || id == Id::Sharpen || id == Id::DepthOfField || id == Id::AmbientOcclusion)
         SaveBmp(g_value.crop, c.file + "_crop");
@@ -1054,7 +1053,7 @@ void EvaluateFps(const Case& c) {
     char b[256];
     std::snprintf(b, sizeof b, "frames: %d, mean %.1f fps (%.2f ms), min %.2f ms, max %.2f ms, 99th %.2f ms (baseline %.1f fps); state: %s%s",
                   f.frames, f.meanFps, f.meanMs, f.minMs, f.maxMs, f.p99Ms, g_baseFps.meanFps, st.text.c_str(),
-                  back ? "" : "; cap NOT back at the user's value");
+                  back ? "" : "; cap NOT back at the player's value");
     if (!st.ok || !back || f.frames < 10) {
         Report("FAIL", c.name, b);
     } else if (c.value > 0) {
@@ -2143,7 +2142,6 @@ bool BisectPassDone() {
     g_orbitIdx = 0;
     g_bisectPassBlack.clear();
     RestoreAll();
-    Apply(kNoAutoCenter, 1);
     ApplyBisectPass();
     return true;
 }
@@ -2233,7 +2231,7 @@ void TravelTick(double now) {
 // ---- Death's shadow (see the top of the file)
 
 constexpr int kShadowMinBlocks = 24;  // shadow blocks (8x8 native px) that count as "Death casts a shadow"
-int g_shadowRound = 0;                // 0: StableLights at the user's value, 1: switched
+int g_shadowRound = 0;                // 0: StableLights at the player's value, 1: switched
 Capture g_shadowShown[2], g_shadowHidden[2];
 gfxmetrics::ShadowBlocks g_shadowFound[2];
 int g_shadowHiddenParts[2] = {};
@@ -2281,7 +2279,7 @@ void ReportDeathShadow() {
 void DeathShadowTick(IDirect3DDevice9* dev, double dt) {
     g_frameWhat = "Death's shadow";
     switch (g_sub) {
-        case 0:  // start (also after an interruption): Death shown, the user's StableLights
+        case 0:  // start (also after an interruption): Death shown, the player's StableLights
             g_shadowRound = 0;
             g_hideWant = false;
             g_waitLeft = kSettleSec;
@@ -2329,7 +2327,7 @@ void DeathShadowTick(IDirect3DDevice9* dev, double dt) {
             g_sub = 4;
             return;
         }
-        default:  // settled back at the user's values: fresh baseline, then on
+        default:  // settled back at the player's values: fresh baseline, then on
             if (!Wait(dt)) return;
             if (Capture rest = Grab(dev); rest.ok()) g_base = std::move(rest);
             g_sub = 0;
@@ -2342,7 +2340,7 @@ void DeathShadowTick(IDirect3DDevice9* dev, double dt) {
 void OnGameTick() {
     static bool hiding = false;
     if (g_hideWant.load()) {
-        g_hideOk = fixes::appearance::SetDeathHidden(true, fixes::gun::HeldGun());
+        g_hideOk = fixes::appearance::SetDeathHidden(true, fixes::gun::HeldGun(), false);  // mesh parts only (shadow)
         g_hideParts = fixes::appearance::GetHideState().bodyParts;  // game thread, as the hide itself
         hiding = true;
     } else if (hiding) {
@@ -2475,7 +2473,7 @@ void Tick(IDirect3DDevice9* dev) {
         g_phase = Phase::Finish;
     }
 
-    // An interruption (menu, pause, cutscene): put the user's values back, wait for gameplay to settle again, take a
+    // An interruption (menu, pause, cutscene): put the player's values back, wait for gameplay to settle again, take a
     // fresh baseline and redo the current case.
     if (g_interrupted && g_phase != Phase::Finish) {
         if (!fixes::gamestate::InGameplay()) {
@@ -2527,7 +2525,7 @@ void Tick(IDirect3DDevice9* dev) {
             return;
         }
         case Phase::Baseline:
-            // Three frames 0.7 s apart: the noise floor. The frame rate is measured meanwhile, at the user's settings.
+            // Three frames 0.7 s apart: the noise floor. The frame rate is measured meanwhile, at the player's settings.
             if (fixes::gamestate::InGameplay() && dt > 0) g_intervals.push_back(dt);
             if (!Wait(dt)) return;
             g_baselines.push_back(Grab(dev));
@@ -2557,7 +2555,7 @@ void Tick(IDirect3DDevice9* dev) {
                 char t[200];
                 std::snprintf(t, sizeof t,
                               "baseline: %dx%d capture, %.0f%% of the picture still, frame-to-frame diff %.2f, detail %.1f%%, %.1f fps "
-                              "at the user's settings",
+                              "at the player's settings",
                               g_base.thumb.w, g_base.thumb.h, g_baseStable, g_noise, g_hfNoise * 100, g_baseFps.meanFps);
                 Note(t);
                 {
@@ -2649,7 +2647,7 @@ void Tick(IDirect3DDevice9* dev) {
                         g_waitLeft = kSettleSec;
                         g_sub = 7;
                     }
-                    // A held FOV goes back to the user's after the last case that wants it (a different one is
+                    // A held FOV goes back to the player's after the last case that wants it (a different one is
                     // switched by the next case itself).
                     if (done && g_caseFov > 0 && (g_case + 1 >= g_cases.size() || g_cases[g_case + 1].fov == 0)) {
                         RestoreAll();
@@ -2747,7 +2745,7 @@ void Tick(IDirect3DDevice9* dev) {
                     g_waitLeft = kSettleSec;
                     g_sub = 3;
                     return;
-                default: {  // back at the user's values: Custom and picture verdicts, a fresh baseline, then on
+                default: {  // back at the player's values: Custom and picture verdicts, a fresh baseline, then on
                     if (!Wait(dt)) return;
                     CheckPresetCustomAndPicture(g_presetBase);
                     Capture rest = Grab(dev);
@@ -2853,14 +2851,13 @@ void Tick(IDirect3DDevice9* dev) {
                     g_sub = 0;
                     return;
                 }
-                if (g_fov1Pass) RestoreAll();  // the user's FOV back; the Restore check below counts again
+                if (g_fov1Pass) RestoreAll();  // the player's FOV back; the Restore check below counts again
                 g_fov1Pass = false;
                 g_cascadeFov1 = false;
                 g_phase = Phase::Finish;
             };
             switch (g_sub) {
-                case 0:  // auto-centering off, then where the camera is now
-                    Apply(kNoAutoCenter, 1);
+                case 0:  // where the camera is now
                     ApplyBisectPass();
                     g_framesLeft = kTurnPoseFrames;
                     g_sub = g_orbitStarted ? 4 : 1;
@@ -2935,7 +2932,7 @@ void Tick(IDirect3DDevice9* dev) {
                     g_framesLeft = kOrbitStepFrames;
                     return;
                 }
-                case 5:  // at the angle: the frame at the user's settings
+                case 5:  // at the angle: the frame at the player's settings
                     if (!WaitFrames()) return;
                     g_orbitBase = Grab(dev);
                     SampleSun(yaw);
@@ -2968,7 +2965,6 @@ void Tick(IDirect3DDevice9* dev) {
                     if (!WaitFrames()) return;
                     Capture gameFov = Grab(dev);
                     RestoreAll();
-                    Apply(kNoAutoCenter, 1);  // RestoreAll dropped it
                     OrbitFovPose(g_orbit[g_orbitIdx], gameFov);
                     g_framesLeft = kTurnSwitchFrames;
                     g_sub = 7;
