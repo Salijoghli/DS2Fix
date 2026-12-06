@@ -80,7 +80,6 @@ inline constexpr Rule kRules[] = {
     {"Barrier_On", "Barrier up", Group::World},
     {"Barrier_Off", "Barrier down", Group::World},
     // Dust (Death's crow) caws when enemies are near.
-    {"voc_dust_caw_angry*", "Dust caws (enemies near)", Group::Ui, 5},
     // Enemies (parts of names, see the top)
     {"*_warning*", "Attack warning", Group::Enemy},
     {"*_warn", "Attack warning", Group::Enemy},

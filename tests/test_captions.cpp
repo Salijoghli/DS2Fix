@@ -150,7 +150,7 @@ TEST_CASE("captions: sounds of the Forge Lands construct fight (session 2026-12-
     CHECK(Caption("voc_Stalker_Idle") == "Enemy nearby");
     CHECK(Caption("voc_Stalker_Idle_100") == "Enemy nearby");
     CHECK(Caption("footstep_creature_large_stone_run") == "Large enemy moving");
-    CHECK(Caption("voc_dust_caw_angry") == "Dust caws (enemies near)");
+    CHECK(Caption("voc_dust_caw_angry").empty());  // Dust caws in town too: no caption (false alarms)
     // Heard in the same fight, never captioned: Death, Dust, weapons, UI, ambience, light impacts.
     for (const char* n : {"Death_Fall_Whoosh", "UI_quest_nudge", "UI_return_to_game", "global_fade_in", "Ambient_Start",
                           "DefaultRegionChanged", "Itemactors_Boatman_Coin_Loop", "dust_glide_loop", "voc_dust_idle_fly",
