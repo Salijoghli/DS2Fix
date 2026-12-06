@@ -476,13 +476,13 @@ void OnTick() {
 }
 }  // namespace
 
-bool Enabled() { return config::GetBool(kSection, L"Enabled", false); }
+bool Enabled() { return kAvailable && config::GetBool(kSection, L"Enabled", false); }
 bool BelowModeEnabled() {
     return Enabled() && _wcsicmp(config::GetString(kSection, L"Mode").c_str(), L"Below") == 0;
 }
 
 void Reload() {
-    bool enabled = config::GetBool(kSection, L"Enabled", false);
+    bool enabled = kAvailable && config::GetBool(kSection, L"Enabled", false);
     int mode = _wcsicmp(config::GetString(kSection, L"Mode").c_str(), L"Below") == 0 ? 1 : 0;
     int below = config::GetInt(kSection, L"LevelsBelow", scalinglogic::kDefaultBelow);
     below = scalinglogic::Clamp(below, 1, scalinglogic::kMaxBelow);
@@ -499,6 +499,10 @@ void Reload() {
 }
 
 void Install() {
+    if (!kAvailable) {
+        logger::Info("LevelScaling: not installed: untested, disabled for now ([LevelScaling] in DS2Fix.ini is ignored)");
+        return;
+    }
     auto call = [](uintptr_t insn) -> uintptr_t {  // target of an E8 call, 0 if it isn't one
         return insn && *reinterpret_cast<const uint8_t*>(insn) == 0xE8 ? memory::RelTarget(insn, 1, 5) : 0;
     };
