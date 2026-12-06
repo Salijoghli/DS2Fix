@@ -195,6 +195,32 @@ TEST_CASE("CutsceneSkip: a key opening the skip prompt, then Enter, skips; W alo
     CHECK(s.skipped);
 }
 
+TEST_CASE("CutsceneSkip: the two options: skip in-game scenes, show skip prompt") {
+    // The game's prompt runs only with both on; a video scene keeps the game's own.
+    CHECK(GamePromptAllowed(true, true, false));
+    CHECK_FALSE(GamePromptAllowed(true, false, false));   // prompt hidden
+    CHECK_FALSE(GamePromptAllowed(false, true, false));   // skipping off: no prompt anywhere
+    CHECK_FALSE(GamePromptAllowed(false, false, false));
+    CHECK(GamePromptAllowed(false, false, true));         // pre-rendered video: the game's own
+    // Keys that skip at once: Space, Esc; Enter only with the prompt hidden; movement keys never.
+    CHECK(SkipsAtOnce(kSpace, true, false));
+    CHECK(SkipsAtOnce(kEsc, true, false));
+    CHECK_FALSE(SkipsAtOnce(kEsc, true, true));           // probe: Esc handed to the game
+    CHECK_FALSE(SkipsAtOnce(kEnter, true, false));        // prompt shown: Enter confirms it instead
+    CHECK(SkipsAtOnce(kEnter, false, false));             // prompt hidden: the first Enter skips
+    for (int vk : {int{'W'}, int{'A'}, int{'S'}, int{'D'}, int{'E'}, 0x10})
+        for (bool show : {true, false}) {
+            CAPTURE(vk);
+            CHECK_FALSE(SkipsAtOnce(vk, show, false));
+        }
+    // The game's own Skippable scenes: DS2Fix skips them only with skipping on and the prompt hidden, never videos.
+    CHECK(HandlesGameSkippable(true, false, true, false));
+    CHECK_FALSE(HandlesGameSkippable(true, true, true, false));   // the game's own prompt does it
+    CHECK_FALSE(HandlesGameSkippable(false, false, true, false));  // skipping off
+    CHECK_FALSE(HandlesGameSkippable(true, false, false, false));  // not Skippable: DS2Fix's own fast-forward
+    CHECK_FALSE(HandlesGameSkippable(true, false, true, true));    // video
+}
+
 TEST_CASE("CutsceneSkip: delays due in a step fire earliest first") {
     Delay d[5];
     d[0] = {5.0f, 3.3f, false};  // due in 1.7 s

@@ -118,6 +118,8 @@
 
 #include "fixes/cutsceneskip.h"
 
+#include "config.h"
+
 #include <windows.h>
 #include <xinput.h>
 #include <algorithm>
@@ -179,8 +181,10 @@ NameStr_t g_nameStr = nullptr;
 SafetyHookInline g_updateHook, g_stopHook;
 SafetyHookMid g_skippableHook, g_triggerHook, g_playedHook, g_moduleHook, g_fireHook;
 uintptr_t g_skippableTo = 0, g_triggerSkipTo = 0;
+uintptr_t g_skippablePast = 0;  // past the game's prompt block (the Skippable test's je target)
 
 std::atomic<bool> g_enabled{true};
+std::atomic<bool> g_showPrompt{true};  // [CutsceneSkip] ShowPrompt
 std::atomic<int> g_key{VK_SPACE};
 
 // ---- game thread state
@@ -195,6 +199,7 @@ Named g_names[8] = {};
 int g_nextName = 0;
 
 void* g_cur = nullptr;  // eligible scene seen last
+void* g_native = nullptr;  // the game's own Skippable scene seen last (prompt hidden)
 char g_curName[96] = "";
 float g_curTime = 0, g_curLength = 0;
 double g_curSeen = 0;  // when it last updated
@@ -350,6 +355,14 @@ cutscenelogic::Scene Inspect(uint8_t* inst) {
         s.director = false;
     }
     return s;
+}
+
+bool DescSkippable(uint8_t* desc) {  // the game's own Skippable flag (its prompt runs for it)
+    __try {
+        return (*reinterpret_cast<uint16_t*>(desc + kDescFlags) & 4) != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 }
 
 bool DescEligible(uint8_t* desc) {  // from the director desc alone (pre-update hook)
@@ -856,6 +869,17 @@ void DelaysStep(float step) {
 
 using Update_t = bool(__fastcall*)(void*, float);
 
+// After a skip DS2Fix made through the game's own skip path: keys held now are kept from the game until released.
+void GuardAfterSkip() {
+    g_sceneUntilMs = 0;
+    g_pressedVk = 0;
+    NoteSceneEnd();
+    for (int vk = 8; vk < 256; ++vk) g_heldAtSkip[vk] = !IsMouseVk(vk) && input::PhysicalKeyDown(vk);
+    g_skipAt = timing::Seconds();
+    g_quietWait = true;
+    g_quietUntilMs = INT64_MAX;
+}
+
 // Runs the scene to its end within this frame, then lets it stop through the game's skip path.
 bool FastForward(uint8_t* inst, const cutscenelogic::Scene& s, const char* reason) {
     auto plan = cutscenelogic::PlanFastForward(s.length, s.time);
@@ -1057,6 +1081,12 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
         g_curSeen = timing::Seconds();
 
         const char* reason = nullptr;
+        if (!g_enabled) {  // switched off: a prompt still up from before goes (the game no longer runs it)
+            PromptState st;
+            if (ReadPrompt(PromptOf(inst), st) && (st.shown || st.confirmed)) ClearPrompt(PromptOf(inst));
+            g_pending = nullptr;
+            g_pressedVk = 0;
+        }
         if (g_enabled && !g_curNoSkip) {
             g_sceneUntilMs = static_cast<int64_t>(timing::Ms()) + 250;
             int key = g_key.load();
@@ -1069,7 +1099,7 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
             int vk = g_pressedVk.load();
             if (vk && cutscenelogic::KeyAllowed(s)) {
                 g_pressedVk = 0;
-                reason = vk == VK_ESCAPE ? "Esc" : vk == VK_LBUTTON ? "click" : "key";
+                reason = vk == VK_ESCAPE ? "Esc" : vk == VK_LBUTTON ? "click" : vk == VK_RETURN ? "Enter" : "key";
             }
         }
         if (g_skipRequest) {
@@ -1084,7 +1114,7 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
         if (haveState && !before.shown) g_promptShownAt = 0;
         else if (haveState && g_promptShownAt <= 0) g_promptShownAt = nowS;
         bool allowed = haveState && g_enabled && !g_curNoSkip && s.time >= g_curSkipFrom;
-        press = g_promptPress.exchange(false) && allowed;
+        press = g_promptPress.exchange(false) && allowed && g_showPrompt;
         bool keyPress = g_promptKeyPress.exchange(false) && allowed;
         if (keyPress && !reason && cutscenelogic::PromptConfirms(before.shown, nowS - g_promptShownAt, true)) {
             reason = "skip prompt";
@@ -1100,6 +1130,27 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
             const char* r = g_pending;
             g_pending = nullptr;
             if (Skip(inst, s, r)) return false;
+        }
+    }
+    // The prompt hidden: the game's own Skippable scenes are skipped by DS2Fix on a skip key, through the game's skip
+    // path (the instance's skipped flag, as the prompt's confirm sets it; their scripts take onSkipped).
+    if (s.director && s.main && !g_fastForward &&
+        cutscenelogic::HandlesGameSkippable(g_enabled, g_showPrompt, s.skippable, introvideos::VideoPlaying())) {
+        if (inst != g_native) {
+            g_native = inst;
+            g_pressedVk = 0;
+        }
+        g_sceneUntilMs = static_cast<int64_t>(timing::Ms()) + 250;
+        int vk = g_pressedVk.load();
+        if (vk && s.time >= cutscenelogic::kMinKeyTime && !SkippedFlag(inst)) {
+            g_pressedVk = 0;
+            SkippedFlag(inst) = true;
+            GuardAfterSkip();
+            const char* name = NameOf(inst);
+            logger::Info("CutsceneSkip: skipped {} at {:.1f} of {:.1f} s ({}) with the game's own skip (skip prompt "
+                         "hidden)",
+                         name[0] ? name : "scene", s.time, s.length,
+                         vk == VK_ESCAPE ? "Esc" : vk == VK_LBUTTON ? "click" : vk == VK_RETURN ? "Enter" : "key");
         }
     }
     bool running = g_updateHook.call<bool>(inst, dt);
@@ -1179,11 +1230,12 @@ void OnKey(RAWKEYBOARD& k) {
     if (!up && g_enabled && !input::Blocked()) {
         int64_t now = static_cast<int64_t>(timing::Ms());
         bool scene = now < g_sceneUntilMs.load();
-        if (scene && fresh && !(vk == VK_ESCAPE && !g_escToGame.load()) && vk != g_key.load()) {
+        bool atOnce = cutscenelogic::SkipsAtOnce(vk, g_showPrompt.load(), g_escToGame.load()) || vk == g_key.load();
+        if (scene && fresh && !atOnce) {
             g_promptPress = true;
             if (cutscenelogic::IsPromptKey(vk, g_escToGame.load())) g_promptKeyPress = true;
         }
-        if (scene && ((vk == VK_ESCAPE && !g_escToGame.load()) || vk == g_key.load())) {
+        if (scene && atOnce && (fresh || vk != VK_RETURN)) {
             g_swallowUp[vk] = true;
             k.VKey = 0xFF;
             g_pressedVk = vk;
@@ -1440,6 +1492,7 @@ void __fastcall StopDetour(uint8_t* inst) {
         Notify({Event::Stopped, name, "", 0, 0, 0, 0, 0, true, false});
     }
     if (inst == g_cur) g_cur = nullptr;
+    if (inst == g_native) g_native = nullptr;
     if (inst == g_ffInst) g_ffInst = nullptr;
     if (inst == g_ffDone) g_ffDone = nullptr;
     if (inst == g_simInst) g_simInst = nullptr;
@@ -1450,7 +1503,15 @@ void __fastcall StopDetour(uint8_t* inst) {
 
 // Director's Skippable test: rax = director desc. Enters the game's skip-prompt block for eligible scenes.
 void OnSkippableTest(safetyhook::Context& ctx) {
-    if (!g_enabled || g_fastForward) return;
+    if (g_fastForward) return;
+    if (!cutscenelogic::GamePromptAllowed(g_enabled, g_showPrompt, introvideos::VideoPlaying())) {
+        // Skip in-game scenes off, or the prompt hidden: no prompt in any in-game scene, the game's Skippable ones
+        // included (their block is jumped over as for a scene without the flag; with skipping on, DS2Fix skips them
+        // on a key itself, in UpdateDetour). Cutscenes that play a pre-rendered video keep it.
+        if (g_skippablePast && DescSkippable(reinterpret_cast<uint8_t*>(ctx.rax))) ctx.rip = g_skippablePast;
+        return;
+    }
+    if (!g_enabled) return;  // a video scene: the game's own prompt where it has one, none raised by DS2Fix
     // No prompt while a confirmed skip couldn't run (a scene held for its script's timed steps; only without the
     // delays run on with a skip).
     if (reinterpret_cast<void*>(ctx.rdi) == g_cur && !cutscenelogic::PromptNow(g_curNoSkip, g_curTime, g_curSkipFrom))
@@ -1554,7 +1615,7 @@ void __fastcall FlightDetour(uint8_t* st, float dt) {
         g_ride.rider = rider;
         g_ride.seen = timing::Seconds();
         const char* reason = nullptr;
-        if (g_rideSkip && cutscenelogic::RideSkippable(*r, dist, rider)) {
+        if (g_enabled && g_rideSkip && cutscenelogic::RideSkippable(*r, dist, rider)) {
             // Space / Esc are the skip's while the ride can be skipped (OnKey keeps them from the game).
             g_sceneUntilMs = static_cast<int64_t>(timing::Ms()) + 250;
             if (int vk = g_pressedVk.exchange(0)) reason = vk == VK_ESCAPE ? "Esc" : "key";
@@ -1583,7 +1644,17 @@ void __fastcall FlightDetour(uint8_t* st, float dt) {
 }
 
 void LoadSettings() {
-    g_enabled = true;  // always on; Space or Esc skips
+    // [CutsceneSkip] Enabled (Mod Settings: Controls > Scenes > Skip in-game scenes), on by default. Off: no skip
+    // prompt in any in-game scene (the game's own Skippable ones too: OnSkippableTest jumps past its prompt block),
+    // Space / Esc / Enter / a left click never skip one (Esc reaches the game as in the game), no ride skip;
+    // pre-rendered videos keep their skip. Read live.
+    bool on = config::GetBool(L"CutsceneSkip", L"Enabled", true);
+    if (g_enabled.exchange(on) != on) logger::Info("CutsceneSkip: skip in-game scenes {}", on ? "on" : "off");
+    // [CutsceneSkip] ShowPrompt: off hides the Skip prompt in every in-game scene (DS2Fix's and the game's own) while
+    // skipping still works: Space / Esc / a left click and Enter skip at once (cutscenelogic::SkipsAtOnce); the game's
+    // own Skippable scenes are then skipped by DS2Fix through the game's skip path (HandlesGameSkippable).
+    bool show = config::GetBool(L"CutsceneSkip", L"ShowPrompt", true);
+    if (g_showPrompt.exchange(show) != show) logger::Info("CutsceneSkip: skip prompt {}", show ? "shown" : "hidden");
     g_key = VK_SPACE;
 }
 
@@ -1712,6 +1783,11 @@ void Install() {
     // Mid hooks first: the update / stop detours rely on the trigger muting and the prompt.
     bool trig = Mid(g_triggerHook, patches::kCineTrigger, OnTrigger, &g_triggerSkipTo);
     bool prompt = Mid(g_skippableHook, patches::kCineSkippable, OnSkippableTest, &g_skippableTo);
+    if (prompt) {  // the hook's `test r8b, 1; je past` (kCineSkippableJe): where a scene without the flag goes
+        uintptr_t je = g_skippableTo - patches::kCineSkippable.skipOffset + patches::kCineSkippableJe;
+        if (*reinterpret_cast<const uint8_t*>(je) == 0x74)
+            g_skippablePast = je + 2 + *reinterpret_cast<const int8_t*>(je + 1);
+    }
     if (!trig) {
         logger::Write("CutsceneSkip: NOT installed (trigger hook missing)");
         return;

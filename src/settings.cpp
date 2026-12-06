@@ -344,6 +344,17 @@ std::vector<Setting> Build() {
     add({"General/Startup", L"IntroVideos", L"SkipRecap", "Skip story recap on load",
          "Skips the narrated \"story so far\" painting shown when a save loads; the normal loading screen shows instead.",
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::introvideos::Reload});
+    add({"Controls/Scenes", L"CutsceneSkip", L"Enabled", "Skip in-game scenes",
+         "The short scenes the game gives no skip for (camera pans, boss intros) can be skipped: Space, Esc or a left "
+         "click skips, any key shows the Skip prompt and Enter confirms it. Off: no Skip prompt and no skipping in "
+         "any in-game scene, the story cutscenes the game itself lets you skip included (pre-rendered videos keep "
+         "their skip).",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::cutsceneskip::Reload});
+    add({"Controls/Scenes", L"CutsceneSkip", L"ShowPrompt", "Show skip prompt",
+         "Shows the Skip prompt in in-game scenes when a key is pressed. Off: no prompt in any in-game scene, but "
+         "skipping still works: Space, Esc, Enter or a left click skips at once.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::cutsceneskip::Reload,
+         [] { return config::GetBool(L"CutsceneSkip", L"Enabled", true); }, "Turn on Skip in-game scenes to use this"});
     add({"General/Startup", L"IntroVideos", L"SkipTitle", "Start in your last save (skip title)",
          "After the game starts, go straight into your last save, as Continue would: no press-any-key screen, save "
          "list or main menu. Hold Shift or Esc while the game starts to get the title screen instead. With no save to "
@@ -789,6 +800,8 @@ std::vector<Setting> Build() {
         {L"Graphics", L"GameSSAO", "The game's own soft shading in corners and under objects."},
         {L"PostFX", L"AmbientOcclusion", "DS2Fix's own ambient occlusion: darkens creases, corners and contact areas."},
         {L"IntroVideos", L"SkipRecap", "Skips the narrated \"story so far\" shown when a save loads."},
+        {L"CutsceneSkip", L"Enabled", "Space, Esc or a click skips the short scenes the game gives no skip for."},
+        {L"CutsceneSkip", L"ShowPrompt", "The Skip prompt in in-game scenes. Off: none, Space/Esc/Enter/click still skip."},
         {L"IntroVideos", L"SkipTitle", "Starts straight in your last save, as Continue would."},
         {L"Randomizer", L"Enabled", "Regular enemies spawn as another type of the same size from the area."},
         {L"SaveBackup", L"Enabled", "Keeps a copy of a save slot before the game overwrites it (DS2Fix backups folder)."},

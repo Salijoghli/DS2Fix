@@ -1242,6 +1242,9 @@ inline constexpr PatchSpec kCineSkippable{
     "cutsceneskip.skippableTest",
     "48 8B FA 48 8B D9 0F 28 F2 E8 ?? ?? ?? ?? 44 8A 40 4C 41 C0 E8 02 41 F6 C0 01 74 19 48 8D 4B 30", 14, 0x30B891,
     0x0E};
+// In it, the `je` (+0x0C from the hooked instruction, 0x14030B89D) that a scene without the flag takes past the prompt
+// block (to 0x14030B8B8). With Skip in-game scenes off the hook sends the game's Skippable scenes there too: no prompt.
+inline constexpr int kCineSkippableJe = 0x0C;
 // Trigger tracks' shared update (0x14030F49C; rdi = track desc, rbx = track instance, xmm6 = time): fires each trigger
 // whose time has come through the track's vtable +0x98. At the load of that vtable (rdi = track). Mid hook; skip = past
 // the call (the trigger counts as done without firing).
