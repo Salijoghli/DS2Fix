@@ -17,6 +17,7 @@
 
 #include "fixes/appearance.h"
 #include "fixes/appearancemenu.h"
+#include "fixes/assist.h"
 #include "fixes/drawdistance.h"
 #include "fixes/blackbars.h"
 #include "fixes/camera.h"
@@ -529,6 +530,20 @@ std::vector<Setting> Build() {
         add({"Cheats/Multipliers", L"Cheats", L"GiltMultiplier", "Gilt multiplier",
              "Gilt from pickups, loot and rewards (not from selling). 1.0 = normal.", K::Float, 1, 0.1f, 10, "x%.1f",
              nullptr, {}, false, Reload, Enabled, kOff});
+    }
+
+    // ---- Accessibility: assist (damage) ([Assist], fixes/assist.cpp)
+    {
+        using fixes::assist::Reload;
+        add({"Accessibility/Assist", L"Assist", L"DamageTaken", "Damage taken",
+             "How much damage Death takes from enemies, whatever the difficulty. 100% = the game's own, 50% = half. "
+             "Falls, traps and the game's scripted kills are unchanged. The difficulty is not changed: the game's "
+             "difficulty achievements go by the difficulty only.",
+             K::Float, 100, 25, 200, "%.0f%%", nullptr, {}, false, Reload});
+        add({"Accessibility/Assist", L"Assist", L"DamageDealt", "Damage dealt",
+             "How much damage Death's attacks do, whatever the difficulty. Counts his summons and Soul Splitter bodies "
+             "too. 100% = the game's own, 200% = double. Bosses still go through their fight phases.",
+             K::Float, 100, 50, 300, "%.0f%%", nullptr, {}, false, Reload});
     }
 
     // ---- Menu

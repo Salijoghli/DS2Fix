@@ -75,6 +75,7 @@
 #include "fixes/cursor.h"
 #include "fixes/keymove.h"
 #include "fixes/gun.h"
+#include "fixes/assist.h"
 #include "fixes/cheats.h"
 #include "fixes/foundry.h"
 #include "fixes/barrier.h"
@@ -172,6 +173,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::postfx::Install();
     fixes::leveldefer::Install();  // after camera / gamestate, before cheats hooks addExperience
     fixes::cheats::Install();
+    fixes::assist::Install();  // after cheats (its damage hooks read the settings)
     fixes::collectibles::Install();  // after waypoint, worldmap and cheats (player data)
     fixes::foundry::Install();
     fixes::arena::Install();
