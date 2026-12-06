@@ -46,9 +46,16 @@
 //     after the items it equips itself have loaded (removeVisual + addVisual); DS2Fix does the same after each re-load
 //     it finished, for every live doll that shows Death's visual (the dolls are tracked by hooks on their setup and
 //     destructor).
-//   - Photo mode's "hide Death" (SetDeathHidden) uses the same parts: each mesh sub-visual of Death's visual and of
-//     his equipped weapons' visuals is taken out of its scene with Scene::remove (the call inside removeVisual) and
-//     later put back into that scene with Scene::add (the call inside addVisual).
+//   - Photo mode's "hide Death" (SetDeathHidden) uses the same parts: each mesh sub-visual of Death's visual (also
+//     further down, under sub-visuals that are no mesh themselves) and of the visuals of every item of his inventory
+//     (equipped weapons, gear: Redemption's pistols in their holsters were left drawn while only the weapon slots were
+//     looked at) is taken out of its scene with Scene::remove (the call inside removeVisual) and later put back into
+//     that scene with Scene::add (the call inside addVisual). Split by Soul Splitter, Death has three bodies (two souls
+//     and his own, turned to stone); the one in control is the player, the other two come from the split's
+//     DeathSplitter (effecthidelogic.h deathbodies), and each is hidden the same way (only the one in control was).
+//     The effects played on those visuals (gear hand effects, weapon trails, item ambient effects) are not mesh parts:
+//     each visual keeps them in its effect set, and their render proxies get the not-drawn byte the game's own fade
+//     sets (see "the effects played on Death").
 //   The Names for the override visuals are made with the game's Name constructor (registers the string with the
 //   game's name table) and kept for the session; their hashes are checked against gearlist::NameHash.
 //
@@ -72,6 +79,7 @@
 
 #include "appearancelist.h"
 #include "config.h"
+#include "effecthidelogic.h"
 #include "fixes/framelimiter.h"
 #include "fixes/itemhelp.h"
 #include "gearlist.h"
@@ -606,23 +614,46 @@ using SceneAdd_t = void(__fastcall*)(void* scene, void* renderObject, bool);
 using SceneRemove_t = void(__fastcall*)(void* scene, void* renderObject);
 SceneAdd_t g_sceneAdd = nullptr;
 SceneRemove_t g_sceneRemove = nullptr;
+// Kinds of parts: 0 Death's visual (with what is attached to it as a sub-visual), 1 an equipped weapon, 2 the pickup
+// gun in his hands, 3 his other items (gear such as Redemption's pistols, anything else of his inventory with a visual
+// in a scene), 4 objects hanging on his bodies (the world's attachment manager: Soul Splitter's reaper figure).
+constexpr int kKinds = 5;
+static_assert(sizeof(HideState::partsOf) / sizeof(int) == deathbodies::kMax, "HideState's per-body arrays");
+constexpr int kPlayerShared = 0xE18;   // Player: the player data Death and his Soul Splitter bodies share
+constexpr int kSharedSplitter = 0x18;  // player data: the DeathSplitter (nullptr until Soul Splitter was used)
+constexpr int kSharedSplit = 0x11;     // player data: set while split
 struct OutPart {
     void* sub = nullptr;    // the mesh sub-visual (a reference held while it is out)
     void* scene = nullptr;  // the scene it was taken out of
-    int kind = 0;           // 0 Death, 1 an equipped weapon, 2 the pickup gun in his hands
+    int kind = 0;
+    int body = 0;           // index in the bodies of the hide (0 = the body in control)
 };
-constexpr int kMaxOut = 128;
+constexpr int kMaxOut = 512;
 OutPart g_out[kMaxOut];      // out of their scene now
 int g_outCount = 0;
 OutPart g_back[kMaxOut];     // put back by the last restore (no references held; read under SEH)
 int g_backCount = 0;
-std::atomic<int> g_outBody{0}, g_outWeapons{0}, g_outGun{0}, g_lastBack{0}, g_lastGone{0};
+std::atomic<int> g_outBody{0}, g_outWeapons{0}, g_outGun{0}, g_outItems{0}, g_outAttached{0}, g_lastBack{0},
+    g_lastGone{0};
 std::atomic<unsigned> g_retaken{0};
+// Death's bodies (deathbodies::Collect), as of the last hide; game thread.
+void* g_bodies[deathbodies::kMax] = {};
+int g_bodyRole[deathbodies::kMax] = {};
+int g_bodyCount = 0;
+int g_bodyParts[deathbodies::kMax] = {};
+bool g_split = false;
+int g_itemsHidden = 0;  // inventory items of his whose visual had parts taken out (kinds 1 and 3)
+unsigned g_walkFaultsLogged = 0;  // guarded faults of the mesh walk already logged
+int g_walkLogs = 0;               // fault log lines written (at most 10 per session)
+bool g_walkLoggedThisHide = false;
+unsigned g_walkFaultsHide = 0;    // g_walkFault.count when the current hide started
+bool g_attachLoggedThisHide = false;
+bool g_hiding = false;            // between the first SetDeathHidden(true) of a hide and the put-back
 
 void* RenderObject(void* sub) { return static_cast<char*>(sub) + kSubRenderObject; }
 
 // Takes one mesh sub-visual out of the scene it is in (already out / in no scene: nothing). SEH by the caller.
-bool TakeOut(void* sub, int kind) {
+bool TakeOut(void* sub, int kind, int body) {
     for (int i = 0; i < g_outCount; ++i) {
         if (g_out[i].sub != sub) continue;
         if (void* s = At<void*>(RenderObject(sub), kRenderScene)) {  // the game put it back: out again
@@ -635,24 +666,235 @@ bool TakeOut(void* sub, int kind) {
     if (!scene || g_outCount >= kMaxOut) return false;
     _InterlockedIncrement(reinterpret_cast<volatile long*>(static_cast<char*>(sub) + 8));
     g_sceneRemove(scene, RenderObject(sub));
-    g_out[g_outCount++] = {sub, scene, kind};
+    g_out[g_outCount++] = {sub, scene, kind, body};
     return true;
 }
 
-// A visual's mesh parts: its mesh sub-visuals (what addVisual moves for Death's visual) or, for a weapon's visual
-// that is itself a mesh visual, that one.
-void TakeOutVisual(void* visual, int kind) {
+// The mesh parts under a visual (meshwalk, effecthidelogic.h): its mesh sub-visuals, and those under sub-visuals that
+// are no mesh themselves (a visual holding two pistol meshes). A mesh visual is taken as a whole, never looked into.
+// Every visual is looked at under its own guard, so a fault (counted and logged) loses only that branch; a fault in
+// the first part's branch used to stop the whole walk. Returns the parts newly taken out.
+struct WalkFault {
+    unsigned count = 0;     // guarded faults since startup
+    uintptr_t at = 0, read = 0;
+    unsigned code = 0;
+    int depth = 0, kind = 0;
+};
+WalkFault g_walkFault;
+
+int WalkFilter(EXCEPTION_POINTERS* e, int depth, int kind) {
+    ++g_walkFault.count;
+    g_walkFault.code = e->ExceptionRecord->ExceptionCode;
+    g_walkFault.at = reinterpret_cast<uintptr_t>(e->ExceptionRecord->ExceptionAddress);
+    g_walkFault.read = e->ExceptionRecord->NumberParameters >= 2 ? e->ExceptionRecord->ExceptionInformation[1] : 0;
+    g_walkFault.depth = depth;
+    g_walkFault.kind = kind;
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+int TakeOutNode(void* v, int kind, int body, int depth);
+
+// The entries of `visual`'s sub-visual list (the visual at `depth`). SEH by the caller.
+int TakeOutSubs(void* visual, int kind, int body, int depth) {
+    int n = meshwalk::ListCount(At<int>(visual, kVisualSubs + 8), depth);
+    void** subs = n > 0 ? At<void**>(visual, kVisualSubs) : nullptr;
+    int taken = 0;
+    for (int i = 0; i < n && subs; ++i)
+        if (subs[i] && subs[i] != visual) taken += TakeOutNode(subs[i], kind, body, depth + 1);
+    return taken;
+}
+
+// One visual at `depth`, under its own guard.
+int TakeOutNode(void* v, int kind, int body, int depth) {
     __try {
-        if (kind && IsMeshVisual(visual)) {
-            TakeOut(visual, kind);
-            return;
+        bool looks = depth < 2 || memory::LooksLikeObject(v);
+        switch (meshwalk::Decide(looks && IsMeshVisual(v), looks, depth)) {
+            case meshwalk::Step::Take: return TakeOut(v, kind, body) ? 1 : 0;
+            case meshwalk::Step::Descend: return TakeOutSubs(v, kind, body, depth);
+            default: return 0;
         }
-        int n = At<int>(visual, kVisualSubs + 8);
-        void** subs = n > 0 ? At<void**>(visual, kVisualSubs) : nullptr;
-        for (int i = 0; i < n && i < 256 && subs; ++i)
-            if (subs[i] && IsMeshVisual(subs[i])) TakeOut(subs[i], kind);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (WalkFilter(GetExceptionInformation(), depth, kind)) {
+        return 0;
     }
+}
+
+// `self`: the visual itself may be a part (an item's visual: a mesh is taken, anything else looked into); not for a
+// body's visual, whose meshes are its sub-visuals.
+int TakeOutVisual(void* visual, int kind, int body, bool self) {
+    if (self) return TakeOutNode(visual, kind, body, 0);
+    __try {
+        return TakeOutSubs(visual, kind, body, 0);
+    } __except (WalkFilter(GetExceptionInformation(), 0, kind)) {
+        return 0;
+    }
+}
+
+// Every item of an actor's inventory (all containers, not only armor and weapons), with its armor slot (-1: none, or
+// not an equippable item). SEH.
+template <class Fn>
+bool ForEachItem(void* actor, Fn&& fn) {
+    void* inv = nullptr;
+    __try {
+        g_getInventory(actor, &inv);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        inv = nullptr;
+    }
+    if (!inv) return false;
+    bool ok = true;
+    __try {
+        int nc = At<int>(inv, kInvContainers + 8);
+        void** containers = nc > 0 ? At<void**>(inv, kInvContainers) : nullptr;
+        for (int c = 0; c < nc && c < 64 && containers; ++c) {
+            void* cont = containers[c];
+            if (!cont) continue;
+            int ni = At<int>(cont, kContainerItems + 8);
+            void** items = ni > 0 ? At<void**>(cont, kContainerItems) : nullptr;
+            for (int i = 0; i < ni && i < 512 && items; ++i) {
+                void* item = items[i];
+                if (!item) continue;
+                int slot = -1;
+                void* desc = IsEquippable(item) ? At<void*>(item, kItemDescCache) : nullptr;
+                if (desc) slot = al::SlotOfContainer(At<uint64_t>(desc, kDescContainer));
+                fn(item, slot);
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    Release(inv);
+    return ok;
+}
+
+// The visual of an inventory item (a WorldObject's), nullptr if none or unreadable.
+void* ItemVisual(void* item) {
+    __try {
+        return item ? At<void*>(item, kItemVisual) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+// Death's bodies right now: the body in control and, while Soul Splitter has him split, the other soul and his stone
+// body (deathbodies, effecthidelogic.h). Pointers read out of the splitter are checked to look like objects. SEH.
+int FindBodies(void* player, void* (&out)[deathbodies::kMax], int (&role)[deathbodies::kMax], bool& split) {
+    void* slots[4] = {};
+    split = false;
+    __try {
+        void* data = player ? At<void*>(player, kPlayerShared) : nullptr;
+        void* splitter = data ? At<void*>(data, kSharedSplitter) : nullptr;
+        split = splitter && At<uint8_t>(data, kSharedSplit) != 0 && memory::LooksLikeObject(splitter);
+        for (int i = 0; split && i < 4; ++i) {
+            void* b = At<void*>(splitter, deathbodies::kSlotOffsets[i]);
+            slots[i] = memory::LooksLikeObject(b) ? b : nullptr;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        split = false;
+    }
+    return deathbodies::Collect(player, split, slots, out, role);
+}
+
+// ---- photo mode: objects hanging on Death's bodies (attachwalk, effecthidelogic.h; game thread)
+// The world's attachment manager (patches::kAttachToObject): a component of the world's component map, with a map of
+// attached objects (child -> the object it hangs on). Both are MSVC std::maps, read here without calling anything.
+constexpr int kObjWorld = 0x58;          // WorldObject: World*
+constexpr int kWorldComponents = 0x170;  // World: component map (head node at +0)
+constexpr int kAttachMap = 0x10;         // attachment manager: its map of attached objects (head node at +0)
+constexpr int kAttachParent = 0x30;      // attached object's node: the object it hangs on
+constexpr int kMaxPairs = 1024;
+const uint64_t* g_attachType = nullptr;  // the attachment manager's type key (nullptr: pattern not found)
+void* g_pairs[kMaxPairs][2];             // child, parent (game thread scratch)
+int g_pairCount = 0;
+void* g_attached[attachwalk::kMaxOut] = {};
+int g_attachedCount = 0;
+
+// The value under `key` in the std::map at `map` (stdmap, effecthidelogic.h). SEH by the caller.
+void* MapFind(void* map, uint64_t key) {
+    const void* node = stdmap::Find(map, key);
+    return node ? stdmap::Read<void*>(node, stdmap::kValue) : nullptr;
+}
+
+// Every node of the attachment map at `map` (in order): {child, parent}. SEH by the caller.
+int ReadPairs(void* map) {
+    int n = 0;
+    stdmap::ForEach(map, kMaxPairs, [&n](const void* node) {
+        g_pairs[n][0] = stdmap::Read<void*>(node, stdmap::kKey);
+        g_pairs[n][1] = stdmap::Read<void*>(node, kAttachParent);
+        ++n;
+    });
+    return n;
+}
+
+// Why the last FindAttached found nothing (for the log).
+enum class AttachWhy { Ok, NoPattern, NoWorld, NoManager, Fault, Off };
+AttachWhy g_attachWhy = AttachWhy::Ok;
+bool g_attachOff = false;  // a fault while reading the maps: not read again this session (never a fault per frame)
+
+// What hangs on the bodies (and, split, what they hang on) right now, into g_attached. false: the manager wasn't found.
+bool FindAttached(void* const* bodies, int nb, bool split) {
+    g_attachedCount = 0;
+    g_pairCount = 0;
+    if (nb <= 0) return false;
+    if (!g_attachType || g_attachOff) {
+        g_attachWhy = g_attachOff ? AttachWhy::Off : AttachWhy::NoPattern;
+        return false;
+    }
+    __try {
+        void* world = At<void*>(bodies[0], kObjWorld);
+        if (!memory::LooksLikeObject(world)) {
+            g_attachWhy = AttachWhy::NoWorld;
+            return false;
+        }
+        void* mgr = MapFind(static_cast<char*>(world) + kWorldComponents, *g_attachType);
+        if (!memory::LooksLikeObject(mgr)) {
+            g_attachWhy = AttachWhy::NoManager;
+            return false;
+        }
+        g_pairCount = ReadPairs(static_cast<char*>(mgr) + kAttachMap);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_pairCount = 0;
+        g_attachOff = true;
+        g_attachWhy = AttachWhy::Fault;
+        return false;
+    }
+    g_attachWhy = AttachWhy::Ok;
+    g_attachedCount = attachwalk::Collect<void*>(&g_pairs[0][0], g_pairCount, bodies, nb, split, g_attached);
+    return true;
+}
+
+// Split: every object of Soul Splitter's own in the attachment map (script class gear_splitter/..., not one of the
+// bodies), whatever it hangs on or what hangs on it: the reaper figure (gear_splitter/splitterfocusactor) is hidden
+// even when it hangs on none of the bodies. Found once per hide (class names are not read every frame); a reference
+// is held on each until the hide ends.
+constexpr int kMaxSplitObjs = 8;
+void* g_splitObjs[kMaxSplitObjs] = {};
+int g_splitObjCount = 0;
+
+void DropSplitterObjects() {
+    for (int i = 0; i < g_splitObjCount; ++i) Release(g_splitObjs[i]);
+    g_splitObjCount = 0;
+}
+
+void ScanSplitterObjects(void* const* bodies, int nb) {
+    DropSplitterObjects();
+    for (int k = 0; k < g_pairCount * 2 && g_splitObjCount < kMaxSplitObjs; ++k) {
+        void* obj = g_pairs[k / 2][k % 2];
+        if (!obj || attachwalk::In<void*>(bodies, nb, obj) || attachwalk::In<void*>(g_splitObjs, g_splitObjCount, obj))
+            continue;
+        if (itemhelp::ItemClassName(obj).rfind("gear_splitter/", 0) != 0) continue;
+        _InterlockedIncrement(reinterpret_cast<volatile long*>(static_cast<char*>(obj) + 8));
+        g_splitObjs[g_splitObjCount++] = obj;
+    }
+}
+
+// The visual of an object hanging on Death (a WorldObject's, +0xE8), nullptr if none or not an object.
+void* AttachedVisual(void* obj) {
+    void* v = nullptr;
+    __try {
+        v = obj ? At<void*>(obj, kItemVisual) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        v = nullptr;
+    }
+    return memory::LooksLikeObject(v) ? v : nullptr;
 }
 
 void PutBackAll() {
@@ -675,7 +917,7 @@ void PutBackAll() {
     }
     g_backCount = g_outCount;
     g_outCount = 0;
-    g_outBody = g_outWeapons = g_outGun = 0;
+    g_outBody = g_outWeapons = g_outGun = g_outItems = g_outAttached = 0;
     g_lastBack = back;
     g_lastGone = gone;
 }
@@ -693,6 +935,135 @@ void CountScenes(const OutPart* parts, int n, int& inOwn, int& inAny) {
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }
+}
+
+// The pickup gun's visual (a WorldObject: its visual at the same place as an item's), nullptr if unreadable.
+void* GunVisual(void* gun) {
+    __try {
+        return gun ? At<void*>(gun, kItemVisual) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+// ---- photo mode: the effects played on Death (game thread)
+// Every effect played on a visual (Deathgrip's and Voidwalker's hand effects, weapon trails and glows, item ambient
+// effects, script effects) is in the visual's effect set (patches::kVisualEffectsGet / kVisualEffectsHide): weak
+// handles to its particle systems, each with a render proxy whose byte +0x120 keeps it from being drawn (what the
+// game's own fade of an actor sets). Death's mesh parts going out of the scene doesn't touch them: they are drawn on
+// their own at his nodes.
+constexpr int kVisualEffectSet = 0x80;  // Visual: effect set (nullptr until an effect was played on it)
+constexpr int kSetHandles = 0x20;       // effect set: weak handles {block, serial}, 16 bytes each, count at +0x28
+constexpr int kEffectProxy = 0x140;     // effect (particle system): its render proxy
+constexpr int kProxyHidden = 0x120;     // render proxy: not drawn while set
+bool g_fxReady = false;                 // both patterns found (the offsets above are the game's)
+struct OutFx {
+    void* proxy = nullptr;  // a proxy whose byte DS2Fix set (no reference: only ever matched against live effects)
+    int kind = 0;           // 0 Death, 1 an equipped weapon, 2 the pickup gun in his hands
+};
+constexpr int kMaxFx = 256;
+OutFx g_fx[kMaxFx];
+int g_fxCount = 0;
+void* g_fxGun = nullptr;  // the held gun of the last hide (read back through GunVisual, under SEH)
+std::atomic<int> g_fxOut{0}, g_fxBack{0}, g_fxGone{0};
+std::atomic<unsigned> g_fxRetaken{0};
+
+int FindFx(void* proxy) {
+    for (int i = 0; i < g_fxCount; ++i)
+        if (g_fx[i].proxy == proxy) return i;
+    return -1;
+}
+
+// Calls fn(proxy) for every live effect of `visual` with a render proxy (SEH).
+template <class Fn>
+void ForEachEffect(void* visual, Fn&& fn) {
+    __try {
+        void* set = visual ? At<void*>(visual, kVisualEffectSet) : nullptr;
+        if (!set) return;
+        int n = At<int>(set, kSetHandles + 8);
+        auto* h = n > 0 ? At<char*>(set, kSetHandles) : nullptr;
+        for (int i = 0; i < n && i < 512 && h; ++i, h += 16) {
+            void* block = At<void*>(h, 0);
+            if (!block || !effecthide::HandleLive(At<uint32_t>(block, 8), At<uint32_t>(h, 8))) continue;
+            void* effect = At<void*>(block, 0);
+            if (void* proxy = effect ? At<void*>(effect, kEffectProxy) : nullptr) fn(proxy);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void HideEffects(void* visual, int kind) {
+    ForEachEffect(visual, [kind](void* proxy) {
+        auto* hidden = static_cast<uint8_t*>(proxy) + kProxyHidden;
+        switch (effecthide::Decide(FindFx(proxy) >= 0, *hidden != 0)) {
+            case effecthide::OnHide::Take:
+                if (g_fxCount >= kMaxFx) return;
+                *hidden = 1;
+                g_fx[g_fxCount++] = {proxy, kind};
+                return;
+            case effecthide::OnHide::Retake:
+                *hidden = 1;
+                g_fxRetaken.fetch_add(1);
+                return;
+            default: return;
+        }
+    });
+}
+
+// The visuals whose effects are Death's: those of each of his bodies (FindBodies; kind 0), of every item of their
+// inventories with a visual and of the objects hanging on them (weapons, gear, the rest; 1) and of the held pickup gun
+// (2).
+template <class Fn>
+void ForEachDeathVisual(void* player, void* heldGun, Fn&& fn) {
+    void* bodies[deathbodies::kMax];
+    int role[deathbodies::kMax];
+    bool split = false;
+    int n = FindBodies(player, bodies, role, split);
+    for (int b = 0; b < n; ++b) {
+        if (void* v = ActorVisual(bodies[b])) fn(v, 0);
+        ForEachItem(bodies[b], [&](void* item, int) {
+            if (void* iv = ItemVisual(item)) fn(iv, 1);
+        });
+    }
+    FindAttached(bodies, n, split);
+    for (int i = 0; i < g_attachedCount; ++i)
+        if (void* av = AttachedVisual(g_attached[i])) fn(av, 1);
+    for (int i = 0; i < g_splitObjCount; ++i)
+        if (void* sv = AttachedVisual(g_splitObjs[i])) fn(sv, 1);
+    if (void* gv = GunVisual(heldGun)) fn(gv, 2);
+}
+
+// Clears the byte of every effect DS2Fix hid that is still live; the rest the game dropped meanwhile.
+void PutBackEffects(void* heldGun) {
+    int back = 0;
+    if (void* player = g_fxCount ? Player() : nullptr) {
+        ForEachDeathVisual(player, heldGun, [&](void* visual, int) {
+            ForEachEffect(visual, [&](void* proxy) {
+                auto* hidden = static_cast<uint8_t*>(proxy) + kProxyHidden;
+                int i = FindFx(proxy);
+                if (i < 0 || !effecthide::Restore(true, *hidden != 0)) return;
+                *hidden = 0;
+                g_fx[i].proxy = nullptr;  // once only (a proxy listed in two sets)
+                ++back;
+            });
+        });
+    }
+    g_fxBack = back;
+    g_fxGone = g_fxCount - back;
+    g_fxCount = 0;
+    g_fxOut = 0;
+}
+
+// DS2Fix's hidden effects that are drawn now (byte cleared), read back.
+int EffectsDrawn(void* heldGun) {
+    int drawn = 0;
+    if (void* player = g_fxCount ? Player() : nullptr)
+        ForEachDeathVisual(player, heldGun, [&](void* visual, int) {
+            ForEachEffect(visual, [&](void* proxy) {
+                if (FindFx(proxy) >= 0 && !At<uint8_t>(proxy, kProxyHidden)) ++drawn;
+            });
+        });
+    return drawn;
 }
 
 void __fastcall DollSetupDetour(void* doll, void* visual, void* desc) {
@@ -963,40 +1334,132 @@ bool PreviewParts(int& parts, int& inPreview) {
     return doll && CountInScene(visual, At<void*>(doll, kDollScene), parts, inPreview);
 }
 
-// The pickup gun's visual (a WorldObject: its visual at the same place as an item's), nullptr if unreadable.
-void* GunVisual(void* gun) {
-    __try {
-        return gun ? At<void*>(gun, kItemVisual) : nullptr;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return nullptr;
-    }
+// Once per hide: what hangs on Death's bodies, by script class and what it hangs on; split, also every attachment of a
+// Soul Splitter object (to find what is still drawn if something of it isn't hung on a body).
+std::string ObjLabel(void* obj) {
+    for (int b = 0; b < g_bodyCount; ++b)
+        if (g_bodies[b] == obj) return deathbodies::RoleName(g_bodyRole[b]);
+    std::string c = itemhelp::ItemClassName(obj);
+    return c.empty() ? "?" : c;
 }
 
-bool SetDeathHidden(bool hidden, void* heldGun) {
+void LogAttached(bool ok) {
+    if (!ok) {
+        const char* why = g_attachWhy == AttachWhy::NoPattern ? "pattern not found"
+                          : g_attachWhy == AttachWhy::NoWorld   ? "not reached (Death's world pointer is no object)"
+                          : g_attachWhy == AttachWhy::NoManager ? "not found in the world's components"
+                          : g_attachWhy == AttachWhy::Fault     ? "could not be read (a guarded fault; not read again)"
+                          : g_attachWhy == AttachWhy::Off       ? "not read (a fault earlier this session)"
+                                                                : "not found";
+        logger::Info("Appearance: photo mode hide: the world's attachment manager {}; objects hanging on Death are not "
+                     "hidden",
+                     why);
+        return;
+    }
+    std::string list;
+    for (int i = 0; i < g_attachedCount; ++i) {
+        void* parent = nullptr;
+        for (int k = 0; k < g_pairCount; ++k) {
+            if (g_pairs[k][0] == g_attached[i]) parent = g_pairs[k][1];
+            if (g_pairs[k][1] == g_attached[i] && !parent) parent = g_pairs[k][0];  // split: a body hangs on it
+        }
+        list += std::string(i ? ", " : "") + ObjLabel(g_attached[i]) + " (with " + (parent ? ObjLabel(parent) : "?") +
+                (AttachedVisual(g_attached[i]) ? ")" : ", no visual)");
+    }
+    logger::Info("Appearance: photo mode hide: {} attachment(s) in the world, {} object(s) hang on Death's bodies{}{}",
+                 g_pairCount, g_attachedCount, g_attachedCount ? ": " : "", list);
+    if (!g_split) return;
+    std::string spl;
+    for (int i = 0; i < g_splitObjCount; ++i) {
+        void* with = nullptr;
+        for (int k = 0; k < g_pairCount && !with; ++k)
+            if (g_pairs[k][0] == g_splitObjs[i]) with = g_pairs[k][1];
+            else if (g_pairs[k][1] == g_splitObjs[i]) with = g_pairs[k][0];
+        spl += std::string(i ? ", " : "") + ObjLabel(g_splitObjs[i]) + " (with " + (with ? ObjLabel(with) : "?") +
+               (AttachedVisual(g_splitObjs[i]) ? ")" : ", no visual)");
+    }
+    logger::Info("Appearance: photo mode hide: Soul Splitter objects in the attachments (hidden too): {}",
+                 g_splitObjCount ? spl : std::string("none"));
+}
+
+bool SetDeathHidden(bool hidden, void* heldGun, bool effects) {
+    if (!hidden || !effects) {
+        if (g_fxCount) PutBackEffects(heldGun);
+    }
     if (!hidden) {
         if (g_outCount) PutBackAll();
+        DropSplitterObjects();
+        g_hiding = false;
         return true;
     }
     if (!g_ready || !g_sceneAdd || !g_sceneRemove) return false;
     void* player = Player();
-    void* visual = ActorVisual(player);
-    if (!visual) return false;
-    if (!g_outCount) g_backCount = 0;  // a new hide: the last put-back list is history (its parts may be gone)
-    TakeOutVisual(visual, 0);
-    // His weapons (in hand or on his back): their own visuals, attached to his node tree. Nothing else (the horse, Dust,
-    // effects) is touched.
-    ForEachArmor(player, [](void* item, void*, int slot) {
-        if (!al::IsWeaponSlot(slot) || !At<uint8_t>(item, kItemEquipped)) return;
-        if (void* wv = At<void*>(item, kItemVisual)) TakeOutVisual(wv, 1);
-    });
+    if (!ActorVisual(player)) return false;
+    if (!g_hiding) {  // a new hide: the last put-back list is history (its parts may be gone)
+        g_hiding = true;
+        g_backCount = 0;
+        g_itemsHidden = 0;
+        g_walkLoggedThisHide = false;
+        g_walkFaultsHide = g_walkFault.count;
+        g_attachLoggedThisHide = false;
+        DropSplitterObjects();
+    }
+    // Every body of Death's: the one in control and, split by Soul Splitter, the other soul and his stone body.
+    g_bodyCount = FindBodies(player, g_bodies, g_bodyRole, g_split);
+    for (int b = 0; b < g_bodyCount; ++b) {
+        if (void* visual = ActorVisual(g_bodies[b])) TakeOutVisual(visual, 0, b, false);
+        // What he carries: equipped weapons (in hand or on his back), gear (Redemption's pistols in their holsters) and
+        // any other item of his with a visual in a scene; their own visuals, attached to his. Nothing else (the horse,
+        // Dust, world effects) is touched.
+        ForEachItem(g_bodies[b], [b](void* item, int slot) {
+            void* iv = ItemVisual(item);
+            if (iv && TakeOutVisual(iv, al::IsWeaponSlot(slot) ? 1 : 3, b, true) > 0) ++g_itemsHidden;
+        });
+    }
+    // What hangs on his bodies (the attachment manager; Soul Splitter's reaper figure between the souls) and, split,
+    // what they hang on.
+    bool attachOk = FindAttached(g_bodies, g_bodyCount, g_split);
+    if (!g_attachLoggedThisHide) {  // the first frame of a hide
+        g_attachLoggedThisHide = true;
+        if (attachOk && g_split) ScanSplitterObjects(g_bodies, g_bodyCount);
+        LogAttached(attachOk);
+    }
+    for (int i = 0; i < g_attachedCount; ++i)
+        if (void* av = AttachedVisual(g_attached[i])) TakeOutVisual(av, 4, 0, true);
+    for (int i = 0; i < g_splitObjCount; ++i)
+        if (void* sv = AttachedVisual(g_splitObjs[i])) TakeOutVisual(sv, 4, 0, true);
     // A pickup gun in his hands (Salvation, the Earth guns): not an inventory item, its own world object on his BFG
     // attach point.
-    if (void* gv = GunVisual(heldGun)) TakeOutVisual(gv, 2);
-    int counts[3] = {};
-    for (int i = 0; i < g_outCount; ++i) ++counts[std::clamp(g_out[i].kind, 0, 2)];
+    if (void* gv = GunVisual(heldGun)) TakeOutVisual(gv, 2, 0, true);
+    // One line per hide (the walk runs every frame), at most 10 in a session.
+    if (g_walkFault.count != g_walkFaultsLogged && !g_walkLoggedThisHide && g_walkLogs < 10) {
+        ++g_walkLogs;
+        g_walkLoggedThisHide = true;
+        logger::Info("Appearance: photo mode hide: {} guarded fault(s) while looking through Death's visuals (last: code "
+                     "{:#x} reading {:#x} at {:#x}, depth {}, kind {}); that branch was skipped",
+                     g_walkFault.count - g_walkFaultsLogged, g_walkFault.code, g_walkFault.read, g_walkFault.at,
+                     g_walkFault.depth, g_walkFault.kind);
+    }
+    g_walkFaultsLogged = g_walkFault.count;
+    int counts[kKinds] = {};
+    int perBody[deathbodies::kMax] = {};
+    for (int i = 0; i < g_outCount; ++i) {
+        ++counts[std::clamp(g_out[i].kind, 0, kKinds - 1)];
+        ++perBody[std::clamp(g_out[i].body, 0, deathbodies::kMax - 1)];
+    }
     g_outBody = counts[0];
     g_outWeapons = counts[1];
     g_outGun = counts[2];
+    g_outItems = counts[3];
+    g_outAttached = counts[4];
+    std::memcpy(g_bodyParts, perBody, sizeof perBody);
+    // The effects played on those visuals (every frame too: one the game starts or shows again is hidden again).
+    if (effects && g_fxReady) {
+        if (!g_fxCount) g_fxBack = g_fxGone = 0;
+        g_fxGun = heldGun;
+        ForEachDeathVisual(player, heldGun, [](void* v, int kind) { HideEffects(v, kind); });
+        g_fxOut = g_fxCount;
+    }
     return true;
 }
 
@@ -1006,6 +1469,17 @@ HideState GetHideState() {
     s.bodyParts = g_outBody.load();
     s.weaponParts = g_outWeapons.load();
     s.gunParts = g_outGun.load();
+    s.itemParts = g_outItems.load();
+    s.items = g_itemsHidden;
+    s.attachedParts = g_outAttached.load();
+    s.attached = g_attachedCount;
+    s.walkFaults = g_walkFault.count - g_walkFaultsHide;
+    s.split = g_split;
+    s.bodies = g_bodyCount;
+    for (int b = 0; b < g_bodyCount && b < deathbodies::kMax; ++b) {
+        s.bodyRole[b] = g_bodyRole[b];
+        s.partsOf[b] = g_bodyParts[b];
+    }
     int own = 0;
     CountScenes(g_out, g_outCount, own, s.drawn);
     s.retaken = g_retaken.load();
@@ -1013,7 +1487,29 @@ HideState GetHideState() {
     s.gone = g_lastGone.load();
     s.restoredParts = g_backCount;
     CountScenes(g_back, g_backCount, s.backInOwnScene, own);
+    s.effectsAvailable = g_fxReady;
+    s.effects = g_fxOut.load();
+    for (int i = 0; i < g_fxCount; ++i) s.effectsBody += g_fx[i].kind == 0;
+    s.effectsDrawn = EffectsDrawn(g_fxGun);
+    s.effectsRetaken = g_fxRetaken.load();
+    s.effectsRestored = g_fxBack.load();
+    s.effectsGone = g_fxGone.load();
     return s;
+}
+
+int DeathEffects(int& hidden) {
+    int total = 0;
+    hidden = 0;
+    if (!g_fxReady) return -1;
+    void* player = Player();
+    if (!player) return -1;
+    ForEachDeathVisual(player, nullptr, [&](void* visual, int) {
+        ForEachEffect(visual, [&](void* proxy) {
+            ++total;
+            hidden += At<uint8_t>(proxy, kProxyHidden) != 0;
+        });
+    });
+    return total;
 }
 
 // The inventory preview hooks (optional: without them a look changed while the inventory is open shows in the world
@@ -1123,6 +1619,12 @@ void Install() {
         return;
     }
     InstallPreview();
+    g_fxReady = memory::Resolve(patches::kVisualEffectsGet) && memory::Resolve(patches::kVisualEffectsHide);
+    if (!g_fxReady) logger::Write("Appearance: effect set calls not found; photo mode hides Death without his effects");
+    if (uintptr_t at = memory::Resolve(patches::kAttachToObject))
+        g_attachType = reinterpret_cast<const uint64_t*>(memory::RelTarget(at + patches::kAttachToObjectTypeLea, 3, 7));
+    else
+        logger::Write("Appearance: attachToObject not found; photo mode hides Death without what hangs on him");
     g_ready = true;
     framelimiter::AddTickListener(OnTick);
     int weapons = 0;
