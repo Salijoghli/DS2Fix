@@ -21,8 +21,11 @@ void* ActiveGearRoot();
 // listeners check the thread themselves.
 void AddDrawListener(void (*fn)(void* root));
 // fn(hud, movie) runs on the game thread at the end of every HUD update, with the HUD control and the main HUD
-// movie (hudcanvas, a GFx::MovieImpl; nullptr if not found). Both are alive for the duration of the call. Up to 4.
+// movie (hudcanvas, a GFx::MovieImpl; nullptr if not found). Both are alive for the duration of the call. Up to 8.
 void AddUpdateListener(void (*fn)(void* hud, void* movie));
+// A hudcanvas clip's MovieClip.getBounds(_root) (stage units), e.g. "_root.hudminimap", for a movie an update
+// listener got. Game thread.
+bool ClipStageBounds(void* movie, const char* clip, double& l, double& t, double& r, double& b);
 
 // HUD layout presets (hudpresetlogic.h): X / Y / Scale per part (rows in hudpresets::kPartKeys order) of preset
 // `level` on the current screen, from where the game last drew each part (measured on the game thread about once a

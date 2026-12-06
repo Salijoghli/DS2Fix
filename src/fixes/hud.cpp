@@ -564,7 +564,7 @@ void LogViewport(const char* what, const Viewport& v) {
 }
 
 void (*g_drawListeners[32])(void* root) = {};  // 9 in use on 2026-11-30 (8 dropped the 9th silently)
-void (*g_updateListeners[4])(void* hud, void* movie) = {};
+void (*g_updateListeners[8])(void* hud, void* movie) = {};  // 5 in use on 2026-12-02
 
 // The Souls part where the game puts it (pixels): the gilt counter's content `gilt` joined with the gem counter's, when
 // that was drawn on this screen (else the gilt counter alone).
@@ -1962,6 +1962,14 @@ void AddDrawListener(void (*fn)(void* root)) {
             return;
         }
     logger::Write("HUD: draw listener list full, a listener was NOT added");
+}
+
+bool ClipStageBounds(void* movie, const char* clip, double& l, double& t, double& r, double& b) {
+    void* root = movie ? *reinterpret_cast<void**>(static_cast<uint8_t*>(movie) + 0x18) : nullptr;
+    hudpresets::Rect c;
+    if (!root || !ClipBounds(root, clip, c)) return false;
+    l = c.l, t = c.t, r = c.r, b = c.b;
+    return true;
 }
 
 void AddUpdateListener(void (*fn)(void* hud, void* movie)) {

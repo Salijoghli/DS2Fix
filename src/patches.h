@@ -40,6 +40,18 @@ inline constexpr PatchSpec kWaypointHud{
     "F3 0F 11 74 24 28 48 8D 4C 24 30 48 89 4C 24 20 4C 8B CE 4D 8B C7 41 0F 28 C8 48 8B CB FF 90 D8 00 00 00", 0,
     0x919A5D, 0};
 
+// Minimap markers (#20): HudMinimap's draw (0x140289688; rcx = HudMinimap, rdx = canvas). It translates the canvas by
+// +0x1C8 / +0x1CC and calls the map's HUD icon pass (0x140919730) with +0x1C4 (MapRadius, pixels) and +0x1A0
+// (RadiusOffset, pixels), values its init (0x1402893C8) computed for a stage scaled to the window's width. Inline hook:
+// DS2Fix puts the values for the stage as the movie shows it in for the call and puts the game's back after.
+inline constexpr PatchSpec kMinimapDraw{
+    "minimap.draw", "48 89 5C 24 10 55 56 57 48 83 EC 30 83 B9 B8 01 00 00 03 48 8B FA 48 8B D9", 0, 0x289688, 0};
+// Minimap markers, probe only (reads, changes nothing): in the base MapTileIcon HUD draw (vtbl[0x250], 0x14096928C),
+// at the canvas translate to the icon's place: rcx = the canvas' top matrix (3x3 row-major, column vectors),
+// xmm8 / xmm9 = the icon's offset from the minimap centre (pixels, on the ring when out of range), r15b = out of range.
+inline constexpr PatchSpec kMinimapIconPos{
+    "minimap.iconPos", "41 0F 28 D1 41 0F 28 C8 E8 ?? ?? ?? ?? 83 7F 18 00 7E 1A", 0, 0x969684, 0};
+
 // Damage numbers: before each unchecked GFx::Value dereference. Skip = the game's cleanup path for that step.
 inline constexpr PatchSpec kDmgAddResult{
     "damagenumbers.addDamageIndicator", "FF 90 60 01 00 00 49 8D 8E F8 01 00 00 48 8D 55 F0 E8", 6, 0x2A1DFC, 0x26};
@@ -1719,7 +1731,7 @@ inline constexpr PatchSpec kWindowPop{
     "40 53 55 56 57 41 56 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 8B E9 83 79 40 00 0F 84 E4 00 00 00 48 8D 79 38",
     0, 0x232DF8, 0};
 
-inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
+inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kMinimapDraw, kMinimapIconPos, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kGameTime, kFocusSuspend, kFocusResume, kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kIdleHeartbeat, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kWorldGetNear,
