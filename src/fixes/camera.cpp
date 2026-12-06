@@ -90,6 +90,17 @@
 //           platform camera stops running (wall climb, cinematics), and eases out over 0.35 s. A move state with its
 //           own camera desc (the slam's "combatplatformcamerastate") may swap the camera state mid-air; the decision
 //           carries on across a swap and starts over only after a gap (level load).
+// Pause    While the game is paused (its pause count, framelimiter::Paused) its camera states don't run and its camera
+//           matrix stays the same bit for bit: such a frame gets the last rendered matrix back as it was (aim side
+//           offset, jump hold, landing, height / side offset not recomputed, so the pause doesn't read as the end of
+//           aiming or of a hold), and the paused time is left out of the camera clock (CamSeconds) the hold, landing
+//           and lift ride run on (campauselogic.h). Only while the game is really paused: a still camera in gameplay
+//           (standing, aiming without turning) is bit-identical too, and freezing it kept the aim side offset from
+//           easing in (2026-12-03). Each aim logs its side offset ease ("Camera: aim side offset easing in / out").
+//           The game reads its camera matrix several times a frame; without the pause flag every repeated read
+//           counted as paused and the camera clock stood still all through play (report 2026-12-03 23:37: every jump
+//           after a lift ride left to the game, landing releases that never timed out). Logged: "Camera: view held
+//           behind the pause for ..." per resume, "landing release over after X s (Y s real time)".
 // Editor   The live camera editor (menu/cameditor.cpp) sets the values without the ini (SetLive, fov::SetScaleLive),
 //          turns the rendered view around Death in GetCameraMatrix (SetOrbit: around the platform camera's focus point,
 //          state +0x140, after the height / side offset; render copy only, so the camera itself never moves) and reads
@@ -116,6 +127,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/itemhelp.h"
 #include "gearlist.h"
+#include "campauselogic.h"
 #include "jumpcamlogic.h"
 #include "log.h"
 #include "memory.h"
@@ -151,7 +163,20 @@ std::atomic<double> g_aimSeenT{-1.0};  // timing::Seconds of the last aim camera
 
 // Offset easing (GetCameraMatrix).
 timing::DeltaTimer g_offsetTimer;
+// Pause freeze (campauselogic.h): the render hook's state, and the time the view stood frozen, which the camera clock
+// leaves out (any thread).
+campause::Freeze g_freeze;
+std::atomic<double> g_pausedTotal{0.0};
+std::atomic<bool> g_logFreeze{false};
+// The camera clock: seconds without the time the game stood paused. The jump hold, landing and lift ride run on it, so
+// a pause never ends a hold, a landing or a ride by itself.
+double CamSeconds() { return timing::Seconds() - g_pausedTotal.load(std::memory_order_relaxed); }
 float g_curHeight = 0.0f, g_curSide = 0.0f;
+// Aim side offset log (ApplyOffset; two lines per aim: easing in, easing out with what the ease reached).
+bool g_aimWas = false;
+double g_aimStartT = 0, g_aimReachedT = -1;
+float g_aimMaxSide = 0.0f;
+unsigned g_aimFrames = 0;
 
 // Camera state classes (GetCameraMatrix thread). The class object's vtbl[2] returns its Name (first 8 bytes = hash).
 using ClassIsAName_t = bool(__fastcall*)(void* cls, const uint64_t* nameHash);
@@ -512,6 +537,24 @@ void ApplyOffset(uintptr_t world, uintptr_t cam, float* m, bool rail) {
     float h = g_height.load(std::memory_order_relaxed), sd = g_side.load(std::memory_order_relaxed);
     bool aiming = timing::Seconds() - g_aimSeenT.load(std::memory_order_relaxed) < kAimSeenS;
     if (aiming) sd += kAimSide;
+    if (aiming != g_aimWas) {
+        g_aimWas = aiming;
+        double now = timing::Seconds();
+        if (aiming) {
+            g_aimStartT = now;
+            g_aimReachedT = -1;
+            g_aimMaxSide = g_curSide;
+            g_aimFrames = 0;
+            logger::Info("Camera: aim side offset easing in (side {:+.0f} -> {:+.0f})", g_curSide, sd);
+        } else {
+            logger::Info("Camera: aim side offset easing out after {:.1f} s of aim (side {:+.0f} -> {:+.0f}; {} "
+                         "frames eased, {})",
+                         now - g_aimStartT, g_curSide, sd, g_aimFrames,
+                         g_aimReachedT >= 0 ? std::format("reached {:+.0f} after {:.2f} s", g_aimMaxSide,
+                                                          g_aimReachedT - g_aimStartT)
+                                            : std::format("never reached the aim side, got to {:+.0f}", g_aimMaxSide));
+        }
+    }
     if (h == 0.0f && sd == 0.0f && g_curHeight == 0.0f && g_curSide == 0.0f) {
         g_offsetTimer.Reset();
         return;
@@ -528,6 +571,11 @@ void ApplyOffset(uintptr_t world, uintptr_t cam, float* m, bool rail) {
     g_curSide += (sd - g_curSide) * a;
     if (std::fabs(g_curHeight - h) < 0.01f) g_curHeight = h;
     if (std::fabs(g_curSide - sd) < 0.01f) g_curSide = sd;
+    if (aiming) {
+        ++g_aimFrames;
+        g_aimMaxSide = std::max(g_aimMaxSide, g_curSide);
+        if (g_aimReachedT < 0 && g_curSide == sd) g_aimReachedT = timing::Seconds();
+    }
     if (!m || (g_curHeight == 0.0f && g_curSide == 0.0f)) return;
 
     // Rows: right, up, back, position (Z up). Side moves along the right vector projected on the ground.
@@ -791,9 +839,42 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
         }
         g_gameplayActive.store(gameplayCam, std::memory_order_relaxed);
     }
-    if (m && g_testView.load(std::memory_order_relaxed)) TurnView(m);
     const bool editor = g_orbitOn.load(std::memory_order_relaxed) || g_probeOn.load(std::memory_order_relaxed);
     const bool free = g_freeOn.load(std::memory_order_relaxed);
+    // Paused (the game's pause count up and its camera matrix the same bit for bit): the last rendered view as it was,
+    // nothing recomputed; the time doesn't count for our eases (campauselogic.h). A still camera in gameplay (standing,
+    // aiming without turning) is live. Not with the camera editor open (its values change while the game is frozen)
+    // or the test view turned.
+    if (m && gameplayCam) {
+        bool resumed = false;
+        // A height / side / distance setting changed meanwhile (F2 menu): live, so the change shows.
+        static float s_set[3] = {NAN, NAN, NAN};
+        const float set[3] = {g_height.load(std::memory_order_relaxed), g_side.load(std::memory_order_relaxed),
+                              g_distance.load(std::memory_order_relaxed)};
+        bool settingsSame = std::memcmp(set, s_set, sizeof set) == 0;
+        std::memcpy(s_set, set, sizeof set);
+        bool allowed = !editor && settingsSame && !ScriptedCamera(world) && !g_testView.load(std::memory_order_relaxed);
+        bool frozen = g_freeze.Step(timing::Seconds(), m, allowed, framelimiter::Paused(), resumed);
+        g_pausedTotal.store(g_freeze.paused, std::memory_order_relaxed);
+        if (frozen) {
+            std::memcpy(m, g_freeze.out, sizeof g_freeze.out);
+            g_prevFrame = framelimiter::Frame();  // the jump hold sees the platform camera as rendered just before
+            if (!g_logFreeze.exchange(true))
+                logger::Info("Camera: game paused: the view is kept exactly as rendered (aim view, jump hold, offset)");
+            if (free) ApplyFree(m);
+            else NoteRendered(m);
+            return m;
+        }
+        if (resumed) {
+            g_offsetTimer.Reset();  // the offset ease goes on from where it stood, no catch-up step
+            static int logs = 0;
+            if (logs++ < 30)
+                logger::Info("Camera: view held behind the pause for {:.1f} s; camera clock {:.1f} s behind real time "
+                             "(the paused time in all)",
+                             g_freeze.heldFor, g_freeze.paused);
+        }
+    }
+    if (m && g_testView.load(std::memory_order_relaxed)) TurnView(m);
     float game[16];
     if (m && editor) std::memcpy(game, m, sizeof game);
     if (m && gameplayCam && !rail && !ScriptedCamera(world)) ApplyJumpHold(m);
@@ -871,7 +952,7 @@ void EndRide(const char* why) {
     g_riding = false;
     g_ridingPub.store(false, std::memory_order_relaxed);
     logger::Info("Camera: moving platform ride ended ({}) after {:.1f} s: camera carried {:+.0f} units over {} frames",
-                 why, timing::Seconds() - g_rideStart, g_rideTotal, g_rideFrames);
+                 why, CamSeconds() - g_rideStart, g_rideTotal, g_rideFrames);
 }
 
 // Each platform camera frame, before the follow step and the distance clamp: while Death's ground object moves up or
@@ -1132,7 +1213,7 @@ void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, r
     f.airAttack = (flags & kMoveAirAttack) != 0;
     f.move = desc ? desc : ms;
     f.focus = Height(state, state + 0x140);  // this frame's focus point
-    f.now = timing::Seconds();
+    f.now = CamSeconds();
     // Names on the ground too: a launch attack is a take-off while the grounded flag is still set.
     uint8_t kind = NameKind(ms, desc);
     f.jumpName = (kind & kNameJump) != 0;
