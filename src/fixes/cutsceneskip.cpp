@@ -56,6 +56,19 @@
 //      (arrival chain, then the finish's "ambient"). A walk scene whose walk module wasn't found isn't skipped.
 // Each skip is logged ("CutsceneSkip: skipped <scene> ...") with what the module was told.
 //
+// Esc / Start after any scene (escguardlogic.h): the game opens its pause menu on the pause key's release. A press made
+// while any scene runs (the game's own skip prompt in its cutscenes or in these, a video, an NPC dialogue camera)
+// reaches the game and does its job there, but when the scene ends before the key is let go, the release used to land
+// in gameplay and open the pause menu (v0.6.0: a scene in Z4_LD_04 skipped with the game's own prompt). Such a
+// release is now kept from the game (Esc: raw keyboard filter; Start: pad filter, which keeps reporting the button
+// held), and a press within 0.3 s of that end, when the key was pressed in the scene within 0.5 s of its end, is taken
+// as more of the same skip. The game then still thinks the key is held; it gets the release at the next scene or
+// loading screen (Esc: sent then; Start: reported up then), or the player's next press settles it. "A scene runs" =
+// the camera is cinematic or the NPC dialogue camera (camera::ScriptedCameraActive), a Bink video plays, and not in
+// the 0.25 s after a main scene's update said it is over (the camera follows a frame or two later). Not while the game
+// is paused (a pause menu over a scene keeps the state). Logged "CutsceneSkip: Esc ... after the scene". F2 Dev >
+// Testing switches it until confirmed.
+//
 // Rides: the griffon flight to the Lostlight (Z3_AO_03, after Cutscene 15.1; the only ride in worlds.bin) is no scene:
 // the level script spawns a Bird actor (griffon/griffon_ao, native class Bird, PathToFollowNames =
 // Z3_AO_03_Griffin_FlightPath_01, 86,235 units), which grabs Death and flies its BirdFlight move state along that
@@ -69,17 +82,22 @@
 #include "fixes/cutsceneskip.h"
 
 #include <windows.h>
+#include <xinput.h>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 #include <safetyhook.hpp>
 
 #include "config.h"
 #include "cutscenelogic.h"
+#include "escguardlogic.h"
 #include "fixes/arena.h"
+#include "fixes/camera.h"
 #include "fixes/framelimiter.h"
+#include "fixes/introvideos.h"
 #include "gearlist.h"
 #include "input.h"
 #include "log.h"
@@ -172,6 +190,17 @@ constexpr double kQuietAfter = 0.2, kQuietMax = 3.0;
 bool IsMouseVk(int vk) {
     return vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2;
 }
+
+// ---- Esc / Start after any scene (escguardlogic.h; see the top of this file)
+std::atomic<bool> g_endGuardOn{true};  // F2 Dev > Testing switch (until confirmed in game)
+std::atomic<bool> g_escToGame{false};  // probe only: Esc in DS2Fix's scenes goes to the game, as in its own cutscenes
+std::atomic<bool> g_sceneOn{false};    // a scene runs (game thread; read by the keyboard and pad filters)
+std::atomic<int64_t> g_sceneEndMs{-1000000};  // a main scene's update said it is over
+std::atomic<unsigned> g_endKept{0};           // presses / releases kept from the game (probe)
+std::mutex g_guardMutex;                      // window thread (Esc), pad and game threads
+escguard::Guard g_escGuard, g_startGuard[4];
+
+void NoteSceneEnd() { g_sceneEndMs = static_cast<int64_t>(timing::Ms()); }
 
 void* g_pendingClear[4] = {};  // skipped instances whose skipped flag goes back to 0 after their stop
 char g_lastSkipped[96] = "";
@@ -513,6 +542,7 @@ bool FastForward(uint8_t* inst, const cutscenelogic::Scene& s, const char* reaso
     g_fastForward = false;
     g_sceneUntilMs = 0;
     g_pressedVk = 0;
+    NoteSceneEnd();
     // Esc guard until the keys held now (the confirming press) are released.
     for (int vk = 8; vk < 256; ++vk) g_heldAtSkip[vk] = !IsMouseVk(vk) && input::PhysicalKeyDown(vk);
     g_skipAt = timing::Seconds();
@@ -633,6 +663,39 @@ void OnKey(RAWKEYBOARD& k) {
     }
 }
 
+// Game thread, every frame: scene state for the Esc / Start guard, and owed releases given back at a safe moment.
+void GuardTick() {
+    double now = timing::Seconds();
+    bool on = g_endGuardOn.load();
+    if (!framelimiter::Paused()) {  // a pause menu over a scene keeps its state (the camera may not be read meanwhile)
+        bool ended = static_cast<int64_t>(timing::Ms()) - g_sceneEndMs.load() < 250;
+        g_sceneOn = !ended && (camera::ScriptedCameraActive() || introvideos::VideoPlaying());
+    }
+    bool scene = g_sceneOn.load();
+    bool safe = scene || framelimiter::Loading() || !on;
+    bool settleEsc = false, settleStart = false;
+    {
+        std::lock_guard<std::mutex> lock(g_guardMutex);
+        g_escGuard.Scene(scene, now);
+        g_escGuard.Physical(input::PhysicalKeyDown(VK_ESCAPE), now);
+        bool active = input::IsGameActive();
+        if (!active) g_escGuard.GameCleared();  // the game clears its keys when it loses focus
+        settleEsc = g_escGuard.Settle(safe);
+        for (auto& g : g_startGuard) {
+            g.Scene(scene, now);
+            if (!active) g.GameCleared();  // the pad reads idle to the game meanwhile (input.cpp)
+            settleStart |= g.Settle(safe);
+        }
+    }
+    if (settleStart) logger::Write("CutsceneSkip: controller Start reported up to the game again (scene or loading)");
+    if (settleEsc) {
+        INPUT in{};
+        in.type = INPUT_KEYBOARD;
+        in.ki.wScan = static_cast<WORD>(MapVirtualKeyW(VK_ESCAPE, MAPVK_VK_TO_VSC));
+        in.ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP;
+        bool sent = input::Send(in);
+        logger::Info("CutsceneSkip: Esc release given to the game now ({}): {}", on ? "scene or loading" : "guard off",
+                     sent ? "sent" : "not sent (game not active; it clears its keys itself)");
 // Game thread, every frame: ends the post-skip Esc guard.
 void OnTick() {
     if (g_walk.walk && framelimiter::Loading()) g_walk = {};  // a level load: its modules are gone
@@ -824,6 +887,17 @@ Current Now() {
 
 void RequestSkip() { g_skipRequest = true; }
 
+bool EndGuard() { return g_endGuardOn.load(); }
+
+void SetEndGuard(bool on) {
+    if (g_endGuardOn.exchange(on) != on)
+        logger::Info("CutsceneSkip: Esc / Start after a scene guard {} (F2 Dev > Testing)", on ? "on" : "off");
+}
+
+unsigned EndGuardKept() { return g_endKept.load(); }
+
+void SetEscToGame(bool on) { g_escToGame = on; }
+
 Ride RideNow() {
     Ride r = g_ride;
     r.active = g_rideDef && timing::Seconds() - g_ride.seen < 0.5;
@@ -863,6 +937,7 @@ void Install() {
     }
     Mid(g_playedHook, patches::kCinePlayed, OnPlayed);
     input::AddKeyFilter(&OnKey);
+    input::AddPadFilter(&OnPad);
     framelimiter::AddTickListener(&OnTick);
     Mid(g_moduleHook, patches::kCineModuleDone, OnModuleDone);
     auto call = [](uintptr_t insn) -> uintptr_t {  // target of an E8 call, 0 if it isn't one

@@ -19,6 +19,15 @@ Current Now();
 // Skips the current scene at its next update, exactly as the skip key does.
 void RequestSkip();
 
+// Esc / Start pressed in any scene and released after it ended don't reach the game (no pause menu). On by default;
+// F2 Dev > Testing switches it until it is confirmed in game. Any thread.
+bool EndGuard();
+void SetEndGuard(bool on);
+// Esc / Start presses and releases kept from the game by that guard so far (probe).
+unsigned EndGuardKept();
+// Probe only: Esc in DS2Fix's scenes goes to the game (as in the game's own cutscenes) instead of skipping at once.
+void SetEscToGame(bool on);
+
 struct Event {
     enum Kind { Skipped, Stopped, ModuleDone } kind;
     const char* name;    // scene (Skipped / Stopped) or the CinematicModule's CinematicName (ModuleDone)

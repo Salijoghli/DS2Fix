@@ -90,6 +90,8 @@ std::atomic<void*> g_logoHandles[4];
 // Stuck-video watch. BinkOpen and BinkWait run on the game's video player thread; one video plays at a time.
 std::atomic<unsigned> g_opens{0};      // BinkOpen calls: a new video restarts the watch even at the same address
 std::atomic<void*> g_paused{nullptr};  // handle the game paused (BinkPause), until it resumes
+std::atomic<double> g_waitAt{-100};    // last BinkWait call (VideoPlaying)
+std::atomic<bool> g_logoOpen{false};   // the video opened last is a studio logo (not a scene for VideoPlaying)
 char g_lastName[96] = {};
 struct Watch {
     void* bink = nullptr;
@@ -144,6 +146,7 @@ void InstallVideoHooks(const char* from);
 void* __stdcall HookBinkOpen(const char* name, unsigned flags) {
     if (name) strncpy_s(g_lastName, BaseName(name), _TRUNCATE);
     g_opens.fetch_add(1);
+    g_logoOpen = IsLogo(name);
     if (g_skipLogos && IsLogo(name)) {
         // Before the first update of this player: the hook thread may not have got to the code hooks yet.
         if (!g_hooksIn.load()) InstallVideoHooks("the first logo's open");
@@ -181,6 +184,7 @@ int __stdcall HookBinkWait(void* bink) {
     int wait = g_BinkWait(bink);
     if (!bink) return wait;
     double now = timing::Seconds();
+    g_waitAt = now;
     Watch& w = g_watch;
     unsigned open = g_opens.load();
     if (w.bink != bink || w.open != open) w = Watch{bink, open, now, now};
@@ -312,6 +316,8 @@ void InstallEarly(const std::wstring& gameDir) {
 }
 
 void Reload() { LoadSettings(); }
+
+bool VideoPlaying() { return !g_logoOpen.load() && timing::Seconds() - g_waitAt.load() < 0.25; }
 
 void InstallHooks() {
     // The logo hooks first: the first logo opens ~1.5 s after launch.
