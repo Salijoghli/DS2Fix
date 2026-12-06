@@ -17,6 +17,7 @@
 #include "diag/diag.h"
 #include "devplaces_list.h"
 #include "fixes/camera.h"
+#include "fixes/cutsceneskip.h"
 #include "fixes/devtools.h"
 #include "fixes/gearscroll.h"
 #include "fixes/gun.h"
@@ -237,6 +238,10 @@ void Testing() {
     if (ImGui::Checkbox("Jump camera: skip the landing shake", &shakeSkip)) fixes::camera::SetLandingShakeSkip(shakeSkip);
     ImGui::SameLine();
     ImGui::TextDisabled("on: a normal jump landing doesn't shake the camera (falls, heavy landings still do)");
+    bool endGuard = fixes::cutsceneskip::EndGuard();
+    if (ImGui::Checkbox("Esc / Start after a scene", &endGuard)) fixes::cutsceneskip::SetEndGuard(endGuard);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: Esc / Start pressed in any scene and let go after it ended don't open the pause menu");
     bool gearRefresh = fixes::gearscroll::GearRefresh();
     if (ImGui::Checkbox("Gear refresh after a story swap", &gearRefresh)) fixes::gearscroll::SetGearRefresh(gearRefresh);
     ImGui::SameLine();

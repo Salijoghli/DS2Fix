@@ -8,4 +8,7 @@ void InstallEarly(const std::wstring& gameDir);
 void InstallHooks();
 // Re-read settings (menu).
 void Reload();
+// A Bink video other than the studio logos is playing (BinkWait called in the last 0.25 s; false without the
+// stuck-video watch). Any thread.
+bool VideoPlaying();
 }  // namespace fixes::introvideos

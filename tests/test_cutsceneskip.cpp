@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "cutscenelogic.h"
+#include "escguardlogic.h"
 
 using namespace cutscenelogic;
 
@@ -110,4 +111,131 @@ TEST_CASE("CutsceneSkip: rides jump to before the triggers ahead") {
     CHECK_FALSE(RideSkippable(*g, 20000.0f, false));  // nobody riding
     CHECK_FALSE(RideSkippable(*g, g->skipTo - 10.0f, true));  // nothing left to save
     CHECK_FALSE(RideSkippable(*g, NAN, true));
+}
+
+// ---- Esc / Start after a scene (escguardlogic.h)
+
+TEST_CASE("EscGuard: a skip press let go after the scene ended doesn't reach gameplay") {
+    escguard::Guard g;
+    g.Scene(true, 0.0);
+    CHECK(g.Press(3.0, true));  // the game's own skip prompt gets the press
+    g.Scene(false, 3.02);       // the scene ends while the key is held
+    CHECK_FALSE(g.Release(3.08, false));  // its release would open the pause menu
+    CHECK(g.owed);
+    CHECK(g.GameSeesDown());  // the game still thinks it is held
+    CHECK_FALSE(g.Settle(false));  // not in gameplay
+    CHECK(g.Settle(true));          // at the next scene or loading screen
+    CHECK_FALSE(g.Settle(true));    // once
+}
+
+TEST_CASE("EscGuard: a press and release inside the scene pass") {
+    escguard::Guard g;
+    g.Scene(true, 0.0);
+    CHECK(g.Press(1.0, true));
+    CHECK(g.Release(1.1, true));
+    g.Scene(false, 4.0);
+    CHECK_FALSE(g.owed);
+    CHECK(g.Press(6.0, false));  // a later deliberate press opens the pause menu as usual
+    CHECK(g.Release(6.1, false));
+}
+
+TEST_CASE("EscGuard: gameplay presses are untouched") {
+    escguard::Guard g;
+    CHECK(g.Press(1.0, false));
+    CHECK(g.Press(1.03, false));  // auto-repeat
+    CHECK(g.Release(1.1, false));
+    // A press from gameplay held into a scene and let go in it: the release goes to the game.
+    CHECK(g.Press(2.0, false));
+    g.Scene(true, 2.05);
+    CHECK(g.Release(2.2, true));
+}
+
+TEST_CASE("EscGuard: a deliberate new press after the release passes") {
+    escguard::Guard g;
+    g.Scene(true, 0.0);
+    CHECK(g.Press(3.0, true));
+    g.Scene(false, 3.02);
+    CHECK_FALSE(g.Release(3.1, false));
+    // Well after the end: the game gets the press (it settles the owed release) and its release.
+    CHECK(g.Press(5.0, false));
+    CHECK_FALSE(g.owed);
+    CHECK(g.Release(5.1, false));
+    CHECK_FALSE(g.Settle(true));
+}
+
+TEST_CASE("EscGuard: mashing right after the end is the same skip") {
+    escguard::Guard g;
+    g.Scene(true, 0.0);
+    CHECK(g.Press(2.8, true));
+    CHECK(g.Release(2.9, true));  // tapped in the scene, released before its end
+    g.Scene(false, 3.0);          // ends within kRecent of that press
+    CHECK_FALSE(g.Press(3.0 + escguard::kAfterEnd - 0.05, false));  // the next tap, right after the end
+    CHECK_FALSE(g.Press(3.3, false));  // its auto-repeat
+    CHECK_FALSE(g.Release(3.35, false));
+    CHECK_FALSE(g.owed);  // the game never saw that press
+    CHECK(g.Press(3.0 + escguard::kAfterEnd + 0.05, false));  // later: a deliberate press
+    CHECK(g.Release(3.5, false));
+}
+
+TEST_CASE("EscGuard: no mash window when the scene's last press was long before its end") {
+    escguard::Guard g;
+    g.Scene(true, 0.0);
+    CHECK(g.Press(1.0, true));
+    CHECK(g.Release(1.1, true));
+    g.Scene(false, 1.0 + escguard::kRecent + 0.5);
+    CHECK(g.Press(1.0 + escguard::kRecent + 0.6, false));
+}
+
+TEST_CASE("EscGuard: a mashed press keeps the release still owed") {
+    escguard::Guard g;
+    g.Scene(true, 0.0);
+    CHECK(g.Press(3.0, true));
+    g.Scene(false, 3.02);
+    CHECK_FALSE(g.Release(3.06, false));
+    CHECK_FALSE(g.Press(3.15, false));  // kept: the game didn't get it, so it still owes the first release
+    CHECK_FALSE(g.Release(3.2, false));
+    CHECK(g.owed);
+    CHECK(g.Settle(true));
+}
+
+TEST_CASE("EscGuard: a controller button reports held until settled") {
+    escguard::Guard g;
+    g.Scene(true, 0.0);
+    CHECK(g.Poll(true, 3.0, true));   // Start pressed in the scene: the game sees it
+    CHECK(g.Poll(true, 3.01, true));
+    g.Scene(false, 3.02);
+    CHECK(g.Poll(true, 3.03, false));  // still held after the end
+    CHECK(g.Poll(false, 3.1, false));  // let go: still reported held (no release edge in gameplay)
+    CHECK(g.Poll(false, 3.5, false));
+    CHECK(g.Settle(true));             // next scene or loading screen
+    CHECK_FALSE(g.Poll(false, 9.0, true));
+}
+
+TEST_CASE("EscGuard: a controller's next press after the latch passes") {
+    escguard::Guard g;
+    g.Scene(true, 0.0);
+    CHECK(g.Poll(true, 3.0, true));
+    g.Scene(false, 3.02);
+    CHECK(g.Poll(false, 3.1, false));  // latched
+    CHECK(g.Poll(true, 6.0, false));   // the player presses Start again
+    CHECK_FALSE(g.owed);
+    CHECK_FALSE(g.Poll(false, 6.1, false));  // its release reaches the game: the pause menu opens as usual
+}
+
+TEST_CASE("EscGuard: a lost release is forgotten, the game's own clear drops the owed release") {
+    escguard::Guard g;
+    CHECK(g.Press(1.0, false));
+    g.Physical(false, 1.1);  // up, but its release event may still be on its way
+    CHECK(g.down);
+    g.Physical(false, 1.1 + escguard::kLostAfter);
+    CHECK_FALSE(g.down);
+    CHECK(g.Press(3.0, false));  // a real new press, not an auto-repeat
+
+    escguard::Guard h;
+    h.Scene(true, 0.0);
+    CHECK(h.Press(3.0, true));
+    h.Scene(false, 3.02);
+    CHECK_FALSE(h.Release(3.1, false));
+    h.GameCleared();  // focus lost
+    CHECK_FALSE(h.Settle(true));
 }
