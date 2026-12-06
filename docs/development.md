@@ -685,6 +685,29 @@ game, below 1 unchanged, monotonic, extra under the cap and never paler than the
 `(1 - dst) * cap`, mid-bright orange lava under pale bloom keeps its saturation within 8 % and hue within 5 degrees at
 3.0). If the pass can't run the plain scale is used.
 
+## How the accessibility picture options work
+
+Options for colour blindness, motion sickness and light sensitivity (`[Vision]`, the Accessibility tab; all off by
+default). The maths is in `src/accvisuallogic.h` (unit tested in `tests/test_accvisual.cpp`), the passes in
+`src/fixes/postfx.cpp` next to sharpening.
+
+- **No blur at 0 % camera shake.** The game has no motion blur pass (the D3D9 renderer sets up MotionBlur / CameraBlur
+  materials but never draws them). The blur players see on hits, landings and slams is the camera shake manager's own:
+  every shake goes through its add-shake function (`patches::kCamShakeAdd`), whose 12th argument is a blur power
+  (`patches::kShakeBlurArg`); while a blur runs the manager adds a radial blur material to the post effects and sets
+  its `BlurWidth` (faded over the blur's times and the distance to the shake) and `Center` (the shake's screen point)
+  every frame. `fixes/camera.cpp` scales that argument with `[Camera] Shake` like the shake powers, and at 0 % sets
+  it to 0 for every shake, cutscenes included (their shake itself is left alone).
+- **Colour-blind filter** (daltonization). For protanopia, deuteranopia or tritanopia the colours the viewer sees are
+  simulated with Machado, Oliveira and Fernandes' matrices (2009, severity 1); what is lost (the difference to the
+  original) is moved into channels the viewer still tells apart (Fidler's daltonize: red-green types get the lost red
+  in green and blue, tritanopia the lost blue in red and green) and added back. All of it is one 3x3 matrix per type
+  and strength, `accvisual::Daltonize`, applied in linear light (gamma 2.2) by `shaders/colorfilter.hlsl` on a copy
+  of the frame: before the HUD on the post chain's target (the 3D scene), or with `ColorBlindHud` at Present on the
+  back buffer (HUD, menus, title screen; then not before the HUD as well). Greys are unchanged at any strength; the
+  unit tests check that colour pairs each deficiency confuses end up at least 1.5x further apart as that viewer sees
+  them.
+
 ## How the damage numbers guard works
 
 Floating damage numbers are Scaleform clips built by `HudDamageIndicator` (spawn at `0x1402A1598`). The game
