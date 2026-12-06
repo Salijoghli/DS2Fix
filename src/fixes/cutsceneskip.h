@@ -12,6 +12,8 @@ struct Current {
     bool active = false;
     const char* name = "";  // the cinematic object's name, "" if unknown
     float time = 0, length = 0;
+    float skipFrom = 0;   // a skip asked for earlier is held until this scene time (cutscenetimed.h; 0 = none)
+    bool noSkip = false;  // not skippable (its script's timed steps run to its end)
     unsigned serial = 0;  // counts up with every new scene
 };
 Current Now();
@@ -28,10 +30,26 @@ unsigned EndGuardKept();
 // Probe only: Esc in DS2Fix's scenes goes to the game (as in the game's own cutscenes) instead of skipping at once.
 void SetEscToGame(bool on);
 
+// Control back after a skip (cutscenelogic::AfterSkip): until the skipped scene's natural end, a scripted walk /
+// cinematic idle on Death with control on is ended ("Idle - Move"), and control switched off after the skip is given
+// back at that end. On by default; F2 Dev > Testing switches it until it is confirmed in game. Any thread.
+bool ControlBack();
+void SetControlBack(bool on);
+
+struct AfterSkipInfo {
+    bool watching = false;      // the watch after the last skip still runs
+    bool held = false;          // Death was in a scripted hold state at the last look
+    unsigned resets = 0;        // move states ended so far (all skips)
+    unsigned controlGiven = 0;  // control given back so far (all skips)
+};
+AfterSkipInfo AfterSkipNow();
+
+// Scenes stuck at their end (#19): a main scene that sits at its end still running for 5 s with no popup or menu up is
+// finished by DS2Fix as a normal finish. Any thread.
 struct Event {
     enum Kind { Skipped, Stopped, ModuleDone } kind;
     const char* name;    // scene (Skipped / Stopped) or the CinematicModule's CinematicName (ModuleDone)
-    const char* reason;  // Skipped: "key", "skip prompt", "test"
+    const char* reason;  // Skipped: "key", "Esc", "click", "skip prompt", "test"
     float time, length;  // Skipped: scene time when skipped, its length
     int steps;           // Skipped: fast-forward steps
     int fired, muted;    // Skipped: triggers fired / muted on the way
