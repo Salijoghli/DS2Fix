@@ -118,6 +118,7 @@
 #include "fixes/menuscroll.h"
 #include "fixes/navbar.h"
 #include "fixes/dialogexit.h"
+#include "fixes/menutext.h"
 #include "fixes/subtitles.h"
 #include "fixes/waypoint.h"
 #include "fixes/minimap.h"
@@ -193,6 +194,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::randomizer::Install();  // after arena: shares its encounter spawn step hook
     fixes::enemyinfo::Install();  // after hud (update listener)
     fixes::levelscaling::Install();  // before itemhelp: resolves its item list entry pattern before that is hooked
+    fixes::menutext::Install();  // before itemhelp: the item name tags and text size it reads
     fixes::itemhelp::Install();
     fixes::sacrifice::Install();  // after itemhelp: its details hook and window tracking feed the panel note
     fixes::sacrificescript::Install();  // after sacrifice: runs carried-over script abilities

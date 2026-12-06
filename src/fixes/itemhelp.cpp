@@ -73,6 +73,8 @@
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/narration.h"
+#include "fixes/leveldefer.h"
+#include "fixes/menutext.h"
 #include "fixes/sacrifice.h"
 #include "gfx.h"
 #include "input.h"
@@ -301,8 +303,55 @@ bool SafeNoteName(const void* item, const Value* entry) {
     }
 }
 
+// Accessibility > Text ([ItemPanel]): the rarity word and "level too high" after the name of weapons and armor
+// (itemhelplogic::NameWithTags), in every item screen (the header of the item panel shows `name`). Death's level from
+// leveldefer (no player, e.g. the title menu: no level marker).
+int g_loggedTags = 0;
+int g_loggedContainers = 0;
+void TagName(Value* entry) {
+    bool rarityOn = menutext::RarityName(), levelOn = menutext::LevelMarker();
+    if ((!rarityOn && !levelOn) || (entry->type & 0x8F) < 8 || !entry->objif) return;
+    Value eq, rar, req;
+    bool equipment = GetMember(*entry, "isEquipment", eq) && (eq.type & 0x8F) == 2 && eq.b;
+    double rarity = -1, required = 0;
+    if (equipment && GetMember(*entry, "rarity", rar)) rar.Num(rarity);
+    if (equipment && GetMember(*entry, "levelRequirement", req)) req.Num(required);
+    Release(eq);
+    Release(rar);
+    Release(req);
+    if (!equipment) return;
+    // Death's level, read only with the level marker on (the 2026-12-06-6 log's "Death's level 0" was the marker off,
+    // not a failed read; 12-06-5 with it on read 30). Unknown (no player: title menu) marks nothing.
+    int level = 0;
+    unsigned xp = 0;
+    bool haveLevel = levelOn && leveldefer::PlayerLevel(&level, &xp);
+    bool tooHigh = levelOn && itemhelplogic::LevelTooHigh(required, haveLevel ? level : 0);
+    std::string name = MemberString(*entry, "name");
+    if (!name.empty() && name[0] == '$')
+        if (const char* t = Translate(name.c_str())) name = t;
+    // The rarity word only for weapons, armor and talismans (not gear: always rarity 0).
+    std::string container = MemberString(*entry, "container");
+    bool rarityItem = itemhelplogic::RarityContainer(container.c_str());
+    if (rarityOn && !rarityItem && g_loggedContainers < 6) {
+        ++g_loggedContainers;
+        logger::Info("ItemHelp: no rarity word for \"{}\" (container \"{}\", rarity {:.0f})", name, container, rarity);
+    }
+    std::string tagged =
+        itemhelplogic::NameWithTags(name, rarityOn && rarityItem ? static_cast<int>(rarity) : -1, tooHigh);
+    if (tagged == name) return;
+    SetMember(*entry, "name", Value::String(tagged.c_str()));
+    if (g_loggedTags < 5) {
+        ++g_loggedTags;
+        logger::Info("ItemHelp: item name tagged: \"{}\" (container \"{}\", rarity {:.0f}, level {:.0f}, Death's level {})",
+                     tagged, container, rarity, required,
+                     !levelOn ? std::string("not read, level marker off")
+                              : haveLevel ? std::to_string(level) : std::string("unknown (no player)"));
+    }
+}
+
 bool SafeAugment(const void* item, Value* entry) {
     __try {
+        TagName(entry);
         Augment(static_cast<const char*>(item), entry);
         if (InventoryOpen()) MarkEquipped(entry);
         return true;
@@ -371,6 +420,7 @@ struct PanelState {
     bool rowOk[9] = {};
     int shownSerial = -1;
     int shownRows = -1;     // visible row count the field was laid out for
+    int textSerial = -1;    // menutext::Serial() it was laid out at (the text size)
     bool visible = false;
     bool bgVisible = false;
     bool loggedWheel = false;
@@ -443,8 +493,24 @@ void SetHelpText(void* root, const std::string& field, const std::string& fmtPat
     SetNum(root, fmtPath + ".color", body);
 }
 
+// Accessibility > Text ([MenuText] Size): the More Info description at the larger size. The movie sets the description
+// on every highlight (ScrollingTextBox.text: htmlText, autoSize, back to the top); DS2Fix then sets the size of the whole
+// text with a TextFormat that carries only what is the same across the text (getTextFormat() without a range), so the
+// colours of DS2Fix's ability text stay, and sets the box's scroll range for the new height as the component does.
+struct MoreInfoSize {
+    std::string text;      // plain text last seen
+    int serial = -1;       // menutext::Serial() applied
+    double base = 0;       // the game's size of this text
+    double applied = 0;    // size DS2Fix set (0: none)
+    int logs = 0;
+};
+MoreInfoSize g_mi;
+bool g_headerHidden[2] = {};  // KeepHeaderClear hid m_ItemHeader / m_LevelRequirement
+
 void ResetInventoryRoot() {
     g_invRoot = nullptr;
+    g_mi = MoreInfoSize();
+    g_headerHidden[0] = g_headerHidden[1] = false;
     g_ps = PanelState();
     g_grid = GridState();
 }
@@ -595,20 +661,21 @@ void FillPanelField(void* root, const std::string& text, int rows) {
     if (areas.empty()) return;
     itemhelplogic::Box a;
     bool column = false;
-    double size = g_ps.baseSize, h = 0;
+    double base = g_ps.baseSize * menutext::TextScale();  // Accessibility > Text: [MenuText] Size
+    double size = base, h = 0;
     for (const auto& area : areas) {  // the first area the text fits in, at full size or stepped down to 75 %
         a = area.box;
         column = area.column;
         SetNum(root, f + "._x", a.x);
         SetNum(root, f + "._y", a.y);
         SetNum(root, f + "._width", a.w);
-        size = g_ps.baseSize;
+        size = base;
         for (int step = 0; step < 8; ++step) {
             SetNum(root, std::string(kFmt) + ".size", size);
             SetHelpText(root, f, kFmt, text);
             if (!Num(root, f + "._height", h)) break;
-            if (h <= a.h || size <= g_ps.baseSize * 0.75) break;
-            size = std::max(g_ps.baseSize * 0.75, size - 1);
+            if (h <= a.h || size <= base * 0.75) break;
+            size = std::max(base * 0.75, size - 1);
         }
         if (h <= a.h) break;
     }
@@ -651,7 +718,9 @@ void UpdatePanel(void* root) {
     int rows = VisibleRows(root);
     for (int i = 1; i <= rows; ++i)
         if (g_ps.rowOk[i]) GoldAbilityValue(root, Row(i));
-    if (g_panelHas && rows > 0 && (g_ps.shownSerial != g_panelSerial || g_ps.shownRows != rows)) {
+    if (g_panelHas && rows > 0 &&
+        (g_ps.shownSerial != g_panelSerial || g_ps.shownRows != rows || g_ps.textSerial != menutext::Serial())) {
+        g_ps.textSerial = menutext::Serial();
         g_ps.shownSerial = g_panelSerial;
         g_ps.shownRows = rows;
         FillPanelField(root, g_panelText, rows);
@@ -707,7 +776,7 @@ struct GenPanel {
     double baseSize = 0;
     bool haveBounds = false;                 // never set now (no getBounds call): no backing, the text keeps its height
     double left = 0, right = 0, bottom = 0;
-    int shownSerial = -1, shownRows = -1;
+    int shownSerial = -1, shownRows = -1, textSerial = -1;
     bool visible = false, bgVisible = false;
     int logs = 0;
 };
@@ -857,13 +926,14 @@ void FillGenField(void* root, GenPanel& g, const std::vector<itemhelplogic::Box>
     SetNum(root, f + "._x", a.x);
     SetNum(root, f + "._y", a.y);
     SetNum(root, f + "._width", a.w);
-    double size = g.baseSize, h = 0;
+    double base = g.baseSize * menutext::TextScale();  // Accessibility > Text: [MenuText] Size
+    double size = base, h = 0;
     for (int step = 0; step < 8; ++step) {
         SetNum(root, fmtPath + ".size", size);
         SetHelpText(root, f, fmtPath, g.text);
         if (!Num(root, f + "._height", h)) break;
-        if (a.h <= 0 || h <= a.h || size <= g.baseSize * 0.75) break;
-        size = std::max(g.baseSize * 0.75, size - 1);
+        if (a.h <= 0 || h <= a.h || size <= base * 0.75) break;
+        size = std::max(base * 0.75, size - 1);
     }
     double end = a.y + h;
     g.bgVisible = g.haveBounds && end > g.bottom - kMargin;
@@ -919,7 +989,9 @@ void GenericDraw(void* root, GenPanel& g) {
     std::vector<itemhelplogic::Box> rows;
     int shown = GenVisibleRows(root, g, rows);
     for (const auto& r : g.panelRows) GoldAbilityValue(root, r);
-    if (!g.text.empty() && shown > 0 && (g.shownSerial != g.serial || g.shownRows != shown)) {
+    if (!g.text.empty() && shown > 0 &&
+        (g.shownSerial != g.serial || g.shownRows != shown || g.textSerial != menutext::Serial())) {
+        g.textSerial = menutext::Serial();
         g.shownSerial = g.serial;
         g.shownRows = shown;
         FillGenField(root, g, rows, shown);
@@ -990,6 +1062,78 @@ void OnTick() {
     if (!InventoryOpen()) g_lastWheel = input::WheelTotal();
 }
 
+// With More Info open the description box lies over the item's name line (m_ItemHeader, m_LevelRequirement), which
+// shows through faded; at the larger size the description's first line runs right over it (2026-12-06 session,
+// W3_inv_moreinfo). While More Info is open at a size above 100 %, DS2Fix hides those two and shows them again when More
+// Info closes (the movie sets m_LevelRequirement._visible on every highlight, so it is checked every frame).
+void KeepHeaderClear(void* root) {
+    static const char* const kClips[2] = {"m_ItemHeader", "m_LevelRequirement"};
+    bool hide = menutext::TextScale() > 1.001 && Visible(root, P(kSel, "m_MoreInfoMC"));
+    for (int i = 0; i < 2; ++i) {
+        std::string clip = P(kSel, kClips[i]);
+        if (hide) {
+            if (Visible(root, clip)) {
+                SetBool(root, clip + "._visible", false);
+                if (!g_headerHidden[i] && g_mi.logs < 8) {
+                    ++g_mi.logs;
+                    logger::Info("ItemHelp: {} hidden while the larger More Info text is open", kClips[i]);
+                }
+                g_headerHidden[i] = true;
+            }
+        } else if (g_headerHidden[i]) {
+            SetBool(root, clip + "._visible", true);
+            g_headerHidden[i] = false;
+        }
+    }
+}
+
+void UpdateMoreInfoSize(void* root) {
+    double k = menutext::TextScale();
+    std::string text;
+    if (!gfx::GetString(root, P(kDesc, "m_Text.text").c_str(), text)) return;
+    bool fresh = text != g_mi.text;
+    if (!fresh && g_mi.serial == menutext::Serial()) return;
+    if (fresh) {
+        g_mi.text = text;
+        g_mi.applied = 0;
+        g_mi.base = 0;
+    }
+    g_mi.serial = menutext::Serial();
+    if (text.empty() || (std::fabs(k - 1) < 0.001 && g_mi.applied == 0)) return;  // the game's size
+    std::string field = P(kDesc, "m_Text"), fmtPath = P(kSel, "ds2MoreFmt");
+    if (g_mi.base <= 0) {
+        Value a[2] = {Value::Number(0), Value::Number(1)}, first;
+        if (gfx::InvokeResult(root, (field + ".getTextFormat").c_str(), a, 2, first) && (first.type & 0x8F) >= 8 &&
+            gfx::SetValue(root, fmtPath.c_str(), first))
+            Num(root, fmtPath + ".size", g_mi.base);
+        gfx::ReleaseValue(first);
+        if (g_mi.base <= 0) return;
+    }
+    Value whole;
+    bool ok = gfx::InvokeResult(root, (field + ".getTextFormat").c_str(), nullptr, 0, whole) && (whole.type & 0x8F) >= 8 &&
+              gfx::SetValue(root, fmtPath.c_str(), whole);
+    gfx::ReleaseValue(whole);
+    if (!ok) return;
+    double size = std::round(g_mi.base * k);
+    SetNum(root, fmtPath + ".size", size);
+    Value fmt;
+    if (!gfx::GetValue(root, fmtPath.c_str(), fmt)) return;
+    gfx::Invoke(root, (field + ".setTextFormat").c_str(), &fmt, 1);
+    gfx::ReleaseValue(fmt);
+    g_mi.applied = size;
+    // The component's own reset for a new text (ScrollingTextBox.text): top, scroll range, scroll bar shown if needed.
+    double th = 0, boxH = 0;
+    SetNum(root, field + "._y", 0);
+    if (Num(root, field + "._height", th) && Num(root, P(kDesc, "m_BaseHeight"), boxH)) {
+        gfx::Call(root, P(kDesc, "m_Scrollbar.setScrollProperties"), {Value::Number(1), Value::Number(0), Value::Number(th)});
+        SetNum(root, P(kDesc, "m_Scrollbar.position"), 0);
+        SetBool(root, P(kDesc, "m_Scrollbar._visible"), th > boxH);
+    }
+    if (g_mi.logs++ < 4)
+        logger::Info("ItemHelp: More Info text at size {:.0f} (game {:.0f}), {:.0f} px high in a {:.0f} px box", size,
+                     g_mi.base, th, boxH);
+}
+
 void InventoryDraw(void* root) {
     if (!g_invRoot) {
         double v;
@@ -1012,6 +1156,8 @@ void InventoryDraw(void* root) {
     UpdateGridBar(root);
     UpdateWheel(root);
     UpdatePanel(root);
+    UpdateMoreInfoSize(root);
+    KeepHeaderClear(root);
 }
 
 bool SafeInventoryDraw(void* root) {

@@ -109,6 +109,7 @@ add_library(DS2Fix SHARED
     src/fixes/hud.cpp
     src/fixes/radialmenu.cpp
     src/fixes/subtitles.cpp
+    src/fixes/menutext.cpp
     src/fixes/menuscroll.cpp
     src/fixes/navbar.cpp
     src/fixes/dialogexit.cpp
