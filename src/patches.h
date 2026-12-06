@@ -341,6 +341,20 @@ inline constexpr PatchSpec kCamGroundObject{
     "89 BE A0 00 00 00",
     0x24, 0x735E09, 0};
 
+// Black bars (src/fixes/blackbars.cpp). The StateCamera (World +0x1D8) keeps two bar sets of 0x14 bytes: cinematic at
+// +0x70, lock-on at +0x84, each {u8 on, f32 amount +4, f32 size +8 (1.0 / 0.4), f32 rate +0xC (1/s), f32 bar height
+// in pixels +0x10, written by the draw}. StateCamera::Update (0x14028B934) eases each amount toward its flag; the
+// camera's overlay draw (vtable +0x70, 0x14028BBB8; rsi = camera) then calls the bar draw (0x1402D9D70: bars,
+// renderer, float width +0x64, float height +0x68) once per set: two black rectangles at the top and bottom, alpha =
+// amount, nothing else (no viewport or FOV change). Mid hooks at the `lea rcx, [rsi+0x70]` / `[rsi+0x84]` that start
+// each call's set-up; skip = past that call (the second set-up / the copy after it).
+inline constexpr PatchSpec kBarsDrawCinematic{
+    "blackbars.drawCinematic",
+    "48 8D 4E 70 48 8B D5 66 0F 6E 5E 68 66 0F 6E 56 64 0F 5B DB 0F 5B D2 E8", 0, 0x28BC25, 0x1C};
+inline constexpr PatchSpec kBarsDrawFocus{
+    "blackbars.drawFocus",
+    "48 8D 8E 84 00 00 00 48 8B D5 66 0F 6E 5E 68 66 0F 6E 56 64 0F 5B DB 0F 5B D2 E8", 0, 0x28BC41, 0x1F};
+
 // HUD: Hud::Update(Hud*, float dt), once per frame on the game thread before the HUD movie advances. Inline hook.
 inline constexpr PatchSpec kHudUpdate{
     "hud.HudUpdate",
@@ -1597,6 +1611,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimUpdate, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,
                                  kCamAutoCenterFollow, kCamAutoCenterRotate, kCamAutoCenterWallClimb, kCamAerialUpdate, kCamGroundObject,
+                                 kBarsDrawCinematic, kBarsDrawFocus,
                                  kHudUpdate, kUiManagerRef, kHudGearUpdate, kHealthBarCtor, kHudSoulsCtor,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
