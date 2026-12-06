@@ -100,3 +100,45 @@ TEST_CASE("captions: board keeps the newest lines, refreshes repeats and fades")
     b.Expire(1 + Board::kHold + Board::kFadeOut + 0.01);
     CHECK(b.n == 0);
 }
+
+TEST_CASE("captions: construct attacks (Forge Lands) get a caption, their swings and hits don't") {
+    CHECK(Caption("Construct_Melee_Atk_Chop_Start") == "Enemy attack");
+    CHECK(Caption("Construct_Ranged_Atk_Swing_Start") == "Enemy attack");
+    CHECK(Caption("Construct_Champion_Atk_Smash_Start") == "Enemy attack");
+    CHECK(Caption("Construct_Boss_Attack_Start") == "Enemy attack");
+    CHECK(Caption("Construct_Champion_Atk_Charge_Start") == "Attack charging");
+    CHECK(Caption("Construct_Ghorn_Atk_Explode_Buildup") == "Attack charging");
+    CHECK(Caption("Dead_Lord_Atk_Summon_Start") == "Summoning");  // the specific rule before the general one
+    CHECK(Caption("Construct_Melee_Atk_Chop_Whoosh").empty());
+    CHECK(Caption("Construct_Melee_Atk_Chop_Strike").empty());
+    CHECK(Caption("Construct_Hulk_Atk_Ground_Impact").empty());
+    CHECK(Caption("D_Atk_Combo_Start").empty());  // Death's own
+}
+
+TEST_CASE("captions: fight names are kept for the log when no caption came in two minutes of fighting") {
+    FightNames f;
+    CHECK(CombatSound("Construct_Melee_Atk_Chop_Whoosh"));
+    CHECK_FALSE(CombatSound("Ambient_Wind_Loop"));
+    f.Event("Ambient_Wind_Loop", false, 0);  // no fight yet: not kept
+    CHECK(f.n == 0);
+    f.Event("Construct_Hulk_Atk_Ground_Impact", false, 1);
+    f.Event("Prowler_Mouth_Foley", false, 2);  // within the fight gap: kept
+    f.Event("Prowler_Mouth_Foley", false, 3);  // once
+    CHECK(f.n == 2);
+    double now = 3;
+    bool fired = false;
+    for (int i = 0; i < 200 && !fired; ++i) {
+        now += 1;
+        if (i % 4 == 0) f.Event("Construct_Melee_Atk_Chop_Whoosh", false, now);
+        fired = f.Tick(1.0, now, true);
+    }
+    CHECK(fired);
+    CHECK(f.fought >= FightNames::kFightSeconds);
+    CHECK_FALSE(f.Tick(1.0, now + 1, true));  // once
+    FightNames g;
+    g.Event("Construct_Melee_Atk_Chop_Start", true, 0);  // a caption came: nothing to report
+    for (int i = 0; i < 300; ++i) CHECK_FALSE(g.Tick(1.0, i, true));
+    FightNames h;
+    h.Event("x_attack", false, 0);
+    CHECK_FALSE(h.Tick(200.0, 100, true));  // 100 s after the last combat sound: not fighting
+}

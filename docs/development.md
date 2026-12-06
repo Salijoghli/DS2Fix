@@ -992,6 +992,13 @@ AkSoundPosition is {Position, Orientation}, AkListenerPosition {Front, Top, Posi
 left / right / behind with right = top x front (Wwise's left-handed axes). Lines go on a board (four lines, repeats
 refresh, 2.5 s plus a 0.5 s fade) that the overlay draws in `menu.cpp`'s present (ImGui foreground draw list).
 F2 > Dev > Testing "Captions: log sound event names" logs every event name once, for extending the table.
+Each rule's first caption is logged (`Captions: '<text>' for event '<name>' (<side>)`). Test aid: with captions on, the
+first 50 distinct event names heard while fighting (gameplay with a combat-like sound, `*atk*`, `*whoosh*`, ... in the
+last 5 s) are kept, and after two minutes of fighting without any caption they are logged in one line
+(`Captions: no caption in 120 s of fighting; ... events heard in the fights: ...`, `captionlogic::FightNames`).
+Enemy attack wind-ups are captioned from their `*_Atk_*_Start` / `*_Attack_*Start` sounds (the construct names in
+`scripts.obsp`: `Construct_Melee_Atk_Chop_Start`, `Construct_Boss_Attack_Start`, ...); the swing (`*_Whoosh`) and the
+hit (`*_Strike`, `*_Impact`) get none.
 
 ## How menu narration works
 

@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <string>
 
 namespace captionlogic {
 // Case-insensitive glob: '*' matches any run of characters (also none), everything else itself.
@@ -88,6 +89,11 @@ inline constexpr Rule kRules[] = {
     {"*atk_summon*", "Summoning", Group::Enemy},
     {"*spawn_emerge*", "Enemy emerging", Group::Enemy},
     {"*_alert", "Enemy alerted", Group::Enemy},
+    {"*_charge_start*", "Attack charging", Group::Enemy},
+    // An enemy's attack starting (its wind-up sound, e.g. Construct_Melee_Atk_Chop_Start, Construct_Boss_Attack_Start;
+    // the swing itself is a *_Whoosh and the hit a *_Strike, both left out).
+    {"*_atk_*start*", "Enemy attack", Group::Enemy},
+    {"*_attack_*start*", "Enemy attack", Group::Enemy},
 };
 // Names the Enemy rules never match: Death's own sounds, menus, music, voice-over, weapons and impacts.
 inline constexpr const char* kNotEnemy[] = {
@@ -109,6 +115,42 @@ inline const Rule* Match(const char* name) {
         if ((r.group != Group::Enemy || enemyOk) && Glob(r.pattern, name)) return &r;
     return nullptr;
 }
+
+// ---- Test aid: the sound event names heard in fights, for a log line when no caption came (to fix the rules from the
+// names the game really posts). A fight = gameplay with a combat-like sound (CombatSound) in the last kFightGap seconds.
+inline bool CombatSound(const char* name) {
+    for (const char* p : {"*atk*", "*attack*", "*impact*", "*whoosh*", "*strike*", "*swing*", "*_hit*"})
+        if (Glob(p, name)) return true;
+    return false;
+}
+
+struct FightNames {
+    static constexpr int kMax = 50;
+    static constexpr double kFightSeconds = 120, kFightGap = 5;
+    std::string names[kMax];
+    int n = 0;
+    double fought = 0, lastCombat = -1e9;
+    bool matched = false, reported = false;
+
+    // Every sound event (`caption`: a rule matched it).
+    void Event(const char* name, bool caption, double now) {
+        if (caption) matched = true;
+        if (reported || matched || !name) return;
+        if (CombatSound(name)) lastCombat = now;
+        if (now - lastCombat > kFightGap || n == kMax) return;
+        for (int i = 0; i < n; ++i)
+            if (names[i] == name) return;
+        names[n++] = name;
+    }
+    // Every frame: true once, when kFightSeconds of fighting went by without a caption (then log `names`).
+    bool Tick(double dt, double now, bool gameplay) {
+        if (reported || matched) return false;
+        if (gameplay && now - lastCombat <= kFightGap) fought += dt;
+        if (fought < kFightSeconds) return false;
+        reported = true;
+        return true;
+    }
+};
 
 // ---- Where a sound comes from, in Wwise's terms: listener front / top vectors and positions as the game gave them
 // to Wwise (left-handed: right = top x front). Whatever axes the game uses, this is what Wwise pans by.

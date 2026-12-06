@@ -51,6 +51,8 @@ Accessibility (2026-12-06, off by default):
   puzzle (right / wrong), a relic pickup, low health: captions come, `<` / `>` point the right way (swap the side test
   if mirrored), nothing for Death's own sounds; caption size at 75 / 250 %. F2 > Dev > Testing "Captions: log sound
   event names" lists the names heard: add the useful ones to `src/captionlogic.h`, drop rules that caption noise.
+  Log: `Captions: '<text>' for event ...` per rule; with no caption after 2 min of fighting, `Captions: no caption in
+  120 s of fighting; ... events heard` lists the real names (session-2026-12-06-5: no caption in the construct fight).
 - [ ] **Menu narration** (`[Narration] Enabled`): Mod Settings rows / tab names / changed values, pause menu (title
   "Paused" first), title menu rows (also the DLC / campaign lists), a merchant or load list, inventory item names
   while moving the highlight; each new focus cuts off the last; the Voice / Rate / Volume rows speak a sample (also with
