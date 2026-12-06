@@ -47,6 +47,9 @@ Accessibility (picture), work/acc-visual:
   dimmed; walking out of a cave into daylight brightens within about a second; no dark trails behind moving lights
   or when turning the camera; the HUD and opening menus never dimmed; frame time cost (perf overlay); does the
   game draw some flashes in the HUD (`HudScreenFade`), which this can't reach? Log `PostFX: flash reduction running`.
+- [ ] **Centre dot** (2026-12-06): screenshots at size 1 / 3 / 10 and opacity 10 / 80 / 100 (round, centred, rim
+  visible on a white sky); gone in the pause menu, inventory, a cutscene, NPC dialogue, a loading screen and photo
+  mode, back after each. Log `PostFX: centre dot drawn`.
 
 Open decisions:
 - [ ] F2 menu hidden in release builds?
@@ -75,7 +78,7 @@ Open decisions:
 - [ ] **Accessibility ideas** (2026-12-01; not started; no damage sliders, no game speed), in order:
   - subtitle size and background box
   - rarity as a word, a "level too high" marker
-  - no blur at 0 % camera shake (built, In progress), a centre dot
+  - no blur at 0 % camera shake, a centre dot (both built, In progress)
   - mono audio
   - aim as a toggle (and other holds)
   - hold instead of button mashing

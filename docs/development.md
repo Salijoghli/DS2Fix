@@ -719,6 +719,11 @@ default). The maths is in `src/accvisuallogic.h` (unit tested in `tests/test_acc
   pixel: a per-pixel history leaves trails behind anything that moves; per tile, moving lights are a small part of
   their tile's average and pass, while a flash lights whole tiles. Not covered: flashes the game draws in the HUD
   layer (its screen fades are HUD movies, `HudScreenFade`); that is for the in-game check.
+- **Centre dot**: drawn last in the post chain (before the HUD), only while `fixes::gamestate::InGameplay()` (no menu,
+  cutscene, NPC dialogue or loading screen) and not in photo mode (`postfx::SetPhoto`'s active flag). One small
+  pre-transformed quad around the screen centre whose texture coordinates are the pixel offsets from it;
+  `shaders/dot.hlsl` turns the distance into an anti-aliased white disc with a dark rim (premultiplied alpha, blend
+  ONE / INVSRCALPHA). Radius = size x height / 1080 (`accvisual::DotRadius`), rim 35 % of it (at least 1 px).
 
 ## How the damage numbers guard works
 
