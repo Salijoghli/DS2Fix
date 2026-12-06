@@ -64,7 +64,7 @@ TEST_CASE("savebackup: names") {
     CHECK(st == L"2026-11-30 21-05-07");
     CHECK(ParseBackupName(L"DSSAVE0 2026-11-30 21-05-07.DSAV", &slot, &st));
     CHECK_FALSE(ParseBackupName(L"dssave0.dsav", &slot, &st));
-    CHECK_FALSE(ParseBackupName(L"dssave0_lvl24_1837.dsav", &slot, &st));  // the user's own backup naming
+    CHECK_FALSE(ParseBackupName(L"dssave0_lvl24_1837.dsav", &slot, &st));  // the player's own backup naming
     CHECK_FALSE(ParseBackupName(L"dssave0 2026-11-30 21-05.dsav", &slot, &st));
     CHECK_FALSE(ParseBackupName(L"dssave0 2026-11-30 21-05-07 lvl24.dsav.tmp", &slot, &st));
     CHECK_FALSE(ParseBackupName(L"notes.txt", &slot, &st));

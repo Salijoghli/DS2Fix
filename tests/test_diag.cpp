@@ -76,8 +76,8 @@ TEST_CASE("diag: anonymisation") {
         "[2] options c:/users/jo smith/Documents/My Games/Darksiders2/12345678/options.dopt\n"
         "[3] escaped C:\\\\Users\\\\Jo Smith\\\\AppData\n"
         "[4] User Name: Jo Smith, Computer: DESKTOP-AB12\n"
-        "[5] D:\\steam\\userdata\\12345678\\388410\\remote\\options.dopt\n"
-        "[6] steam id 76561198183548038 and 765611981835480381 (not one)\n"
+        "[5] E:\\Steam\\userdata\\12345678\\388410\\remote\\options.dopt\n"
+        "[6] steam id 76561197972611406 and 765611979726114061 (not one)\n"
         "[7] Jo Smithson stays\n";
     std::string out = Anonymise(text, rules, {"12345678"});
     CHECK(out.find("Jo Smith\\") == std::string::npos);
@@ -86,7 +86,7 @@ TEST_CASE("diag: anonymisation") {
     CHECK(out.find("escaped %USERPROFILE%\\\\AppData") != std::string::npos);
     CHECK(out.find("User Name: <user>, Computer: <computer>") != std::string::npos);
     CHECK(out.find("userdata\\<steamid>\\388410") != std::string::npos);
-    CHECK(out.find("steam id <steamid> and 765611981835480381") != std::string::npos);
+    CHECK(out.find("steam id <steamid> and 765611979726114061") != std::string::npos);
     CHECK(out.find("Jo Smithson stays") != std::string::npos);  // whole words only
     CHECK(out.find("12345678") == std::string::npos);
     // Short names are left alone (too likely to hit ordinary words).
@@ -143,4 +143,68 @@ TEST_CASE("diag: report text for Notepad") {
     CHECK(DumpWrittenName("Hang dump written: DS2Fix_hang_2026-11-30_18-20-11.dmp") ==
           "DS2Fix_hang_2026-11-30_18-20-11.dmp");
     CHECK(DumpWrittenName("Hang dump failed (5)").empty());
+}
+
+TEST_CASE("diag: hang watch counts a beat that stands still") {
+    HangWatch w;
+    HangInput in;
+    // Startup: no beat yet (0) still counts, so a hang before the first frame is seen.
+    for (int i = 0; i < 15; ++i) {
+        in.dt = 0.5;
+        CHECK(StepHang(w, in) == HangStep::None);
+    }
+    in.dt = 0.5;
+    CHECK(StepHang(w, in) == HangStep::Hang);  // 16 x 0.5 = 8 s
+    CHECK(w.inHang);
+    CHECK(StepHang(w, in) == HangStep::None);  // reported once
+    in.beat = 1;
+    CHECK(StepHang(w, in) == HangStep::Over);
+    CHECK(w.overAfter == doctest::Approx(8.5));
+    CHECK(w.stall == 0);
+    CHECK(StepHang(w, in) == HangStep::None);
+}
+
+TEST_CASE("diag: hang watch limits") {
+    HangWatch w;
+    w.beat = 5;
+    HangInput in{5, 0.5, true, false};
+    // Loading: 30 s.
+    for (int i = 0; i < 59; ++i) CHECK(StepHang(w, in) == HangStep::None);
+    CHECK(StepHang(w, in) == HangStep::Hang);
+
+    // A moving beat never hangs.
+    HangWatch m;
+    for (uint64_t b = 1; b < 100; ++b) CHECK(StepHang(m, {b, 0.5, false, false}) == HangStep::None);
+
+    // Gaps over kHangMaxStep (PC asleep) and ignored checks (debugger, closing) add nothing.
+    HangWatch s;
+    CHECK(StepHang(s, {0, 60.0, false, false}) == HangStep::None);
+    CHECK(StepHang(s, {0, 0.5, false, true}) == HangStep::None);
+    CHECK(StepHang(s, {0, -1.0, false, false}) == HangStep::None);
+    CHECK(s.stall == 0);
+    CHECK(StepHang(s, {0, 2.0, false, false}) == HangStep::None);
+    CHECK(s.stall == doctest::Approx(2.0));
+
+    // Background: the input has no focus flag at all; the same 8 s apply.
+    CHECK(HangLimit(false) == kHangSeconds);
+    CHECK(kHangSeconds == 8.0);
+}
+
+TEST_CASE("diag: CPU verdict of a stalled thread") {
+    CHECK(std::string(CpuVerdict(7.9, 8.0)).starts_with("spinning"));
+    CHECK(std::string(CpuVerdict(0.0, 8.0)).starts_with("blocked"));
+    CHECK(std::string(CpuVerdict(3.0, 8.0)) == "partly running");
+    CHECK(std::string(CpuVerdict(1.0, 0.0)) == "unknown");
+}
+
+TEST_CASE("diag: a start held in the background is logged once") {
+    SlowStart s;
+    CHECK_FALSE(StepSlowStart(s, 10, false, true, false));   // too early
+    CHECK_FALSE(StepSlowStart(s, 31, false, true, true));    // window active: the player sees it
+    CHECK_FALSE(StepSlowStart(s, 31, false, false, false));  // no frames: the hang watch's case
+    CHECK(StepSlowStart(s, 31, false, true, false));
+    CHECK_FALSE(StepSlowStart(s, 40, false, true, false));   // once
+    SlowStart t;
+    CHECK_FALSE(StepSlowStart(t, 5, true, true, false));      // the title came: done
+    CHECK_FALSE(StepSlowStart(t, 60, false, true, false));
 }
