@@ -65,6 +65,7 @@
 #include "fixes/navbar.h"
 #include "fixes/dialogexit.h"
 #include "fixes/waypoint.h"
+#include "fixes/minimap.h"
 #include "fixes/worldmap.h"
 #include "fixes/workers.h"
 #include "fixes/achievements.h"
@@ -92,6 +93,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::audio::Install();  // after background: finds the sound manager through the window suspend's code
     fixes::worldmap::Install(g_dir);
     fixes::waypoint::Install();
+    fixes::minimap::Install();  // markers on the minimap at any aspect ratio (#20)
     fixes::damagenumbers::Install(g_dir);
     fixes::uimemory::Install();  // after damagenumbers (test switch)
     fixes::framelimiter::Install();

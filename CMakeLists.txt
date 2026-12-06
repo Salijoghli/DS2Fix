@@ -125,6 +125,7 @@ add_library(DS2Fix SHARED
     src/fixes/arena.cpp
     src/fixes/bloodless.cpp
     src/fixes/rolleyball.cpp
+    src/fixes/minimap.cpp
     src/fixes/climb.cpp
     src/fixes/leveldefer.cpp
     src/fixes/inventory.cpp
@@ -252,6 +253,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_blackbars.cpp
         tests/test_modpage.cpp
         tests/test_lift.cpp
+        tests/test_minimap.cpp
         tests/test_mapicons.cpp
         tests/test_photomode.cpp
         tests/stubs.cpp)
