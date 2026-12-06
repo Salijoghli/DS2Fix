@@ -7,7 +7,7 @@
 // background), only on the floor shown and in rooms that are revealed;
 // a dungeon's are grouped on its overworld map: with the selection on the dungeon (or the pointer over it) a panel
 // under the location name lists them per type, found / total (Lost Relics / Stonebites also how many were turned in,
-// from their quest). Found ones are dimmed or hidden ([Collectibles]
+// from their quest). All shown or none ([Collectibles] Show). Found ones are hidden, dimmed or shown ([Collectibles]
 // Collected), read live from the save values the pickups' own scripts set. Legend rows bottom left.
 namespace fixes::collectibles {
 void Install();  // after waypoint and worldmap

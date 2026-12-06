@@ -36,7 +36,7 @@ struct Closer {
         in.ki.dwFlags = KEYEVENTF_SCANCODE | (up ? KEYEVENTF_KEYUP : 0);
         return input::Send(in);
     }
-    // Lets go of a held Esc at once (closing gave up, or the user's request ended).
+    // Lets go of a held Esc at once (closing gave up, or the player's request ended).
     void Release() {
         if (held) Send(true);  // also when the window went away meanwhile: Windows then sees no stuck key
         held = false;

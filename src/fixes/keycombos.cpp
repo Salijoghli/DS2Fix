@@ -26,13 +26,12 @@
 // up without its release is forgotten after kLostReleaseSeconds, and losing focus forgets all of them. Otherwise a
 // stale Alt would turn every later key in the prompt into Alt + key.
 //
-// A modifier bound to an action itself (e.g. Alt = roll) while a combo with that modifier exists (Alt+E): the player
-// picks per modifier ([KeyCombos] ShiftAction / CtrlAction / AltAction, keycombologic.h has the decision, Gate).
-// Instant: its press reaches the game at once, so Alt+E rolls and does E's action. Wait (default): its press is held
-// back and decided when it is clear. A combo key -> the modifier never reaches the game (nor its release). Another
-// key, or held for WaitHoldMs (200 ms) -> the modifier press is sent then. Released before that -> pressed then,
-// released a couple of frames and at least 30 ms later (a tap). So that action fires on release of a short tap (or
-// 200 ms late when held), and never with Alt+E. Modifiers no action uses pass straight through.
+// A modifier bound to an action itself (e.g. Alt = roll) while a combo with that modifier exists (Alt+E): always Wait
+// (keycombologic.h has the decision, Gate; Instant is left for the combo probe only): its press is held back and
+// decided when it is clear. A combo key -> the modifier never reaches the game (nor its release). Another key, or held
+// for 50 ms -> the modifier press is sent then. Released before that -> pressed then, released a couple of frames and
+// at least 30 ms later (a tap). So that action fires on release of a short tap (or 50 ms late when held), and never
+// with Alt+E. Modifiers no action uses pass straight through.
 //
 // Display: the game names a key with GetKeyNameText of its scan code, and Windows has no name for F13-F24 on most
 // keyboard layouts, so the rows and the prompt show "Unlocalizable_Key" (code 0x14016E5B0) for every spare key: the
@@ -540,7 +539,7 @@ void OnKey(RAWKEYBOARD& k) {
 // ---- settings ----
 
 void ReadSettings() {
-    // Fixed (user, 2026-12-01): every modifier with its own action and combos waits; a held one is sent after 50 ms.
+    // Fixed (no setting): every modifier with its own action and combos waits; a held one is sent after 50 ms.
     for (Mod mod : {kShift, kCtrl, kAlt}) g_mode[mod] = static_cast<uint8_t>(keycombologic::Mode::kWait);
     g_holdMs = keycombologic::ClampHoldMs(50);
     logger::Info("KeyCombos: a modifier with its own action and combos waits; a held one is sent after {} ms",

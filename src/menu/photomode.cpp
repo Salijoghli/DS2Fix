@@ -36,8 +36,8 @@
 // then act only after a release).
 //
 // Screenshot: the back buffer is read at the start of Update, after DS2Fix's post effects (filters) and before the
-// overlay draws, so the panel is never in it. A worker thread writes it as PNG (WIC) to Pictures\DS2Fix photos and,
-// with [Photo] SteamScreenshots, adds it to the game's Steam screenshot library through steam_api64's flat exports
+// overlay draws, so the panel is never in it. A worker thread writes it as PNG (WIC) to Pictures\DS2Fix photos and
+// always adds it to the game's Steam screenshot library through steam_api64's flat exports
 // (AddScreenshotToLibrary with the PNG; WriteScreenshot with the pixels if that export is missing).
 //
 // Leaving: Esc / pad B, or a loading screen / cutscene camera (can't normally start while frozen). Everything is put
@@ -280,7 +280,6 @@ void* CallShots(SteamShots_t get) {
 // Worker thread, after the PNG is written: "added to Steam screenshots" or why not. bgr is turned into RGB for the
 // WriteScreenshot fallback.
 std::string AddToSteam(const std::string& path, int w, int h, std::vector<uint8_t>& bgr) {
-    if (!config::GetBool(L"Photo", L"SteamScreenshots", true)) return "not added to Steam screenshots (setting off)";
     HMODULE m = GetModuleHandleW(L"steam_api64.dll");
     if (!m) return "not added to Steam screenshots (steam_api64.dll not loaded)";
     auto get = reinterpret_cast<SteamShots_t>(GetProcAddress(m, "SteamAPI_SteamScreenshots_v003"));

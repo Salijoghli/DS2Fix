@@ -26,7 +26,7 @@
 //             standing, more while moving / firing; a fixed 1 for items that aren't ranged weapons). The HUD scales
 //             its whole _root.targetreticle by it, whichever reticle the item shows (hudcanvas: generic, generic_gun
 //             for Redemption and the pickup guns, portalgun for Voidwalker, ghosthook for Deathgrip, grabbable). It
-//             gets AimCircleScale / 100 instead: a fixed size that never grows, the same for every aimed gear
+//             gets kCircle / 100 (45%) instead: a fixed size that never grows, the same for every aimed gear
 //             (Redemption, Deathgrip, Voidwalker, pickup guns, anything else that aims).
 // No Soul     Soul Splitter is instant-use gear: the game never makes it the active gear, so DS2Fix selects it itself
 // Splitter    (gearscroll.cpp) and the real active gear stays underneath. The aim key (GameplayCommandId AIMMODE 0x17,
@@ -77,7 +77,6 @@
 
 namespace fixes::gun {
 namespace {
-constexpr const wchar_t* kSection = L"Gun";
 constexpr int kCmdJump = 4, kCmdContext = 5, kCmdAimMode = 0x17;  // GameplayCommandId
 constexpr int kGunInputContext = 6;           // input context while an item is on the BFG attach point
 constexpr int kFootInputContext = 0;          // input context on foot (gameplay)
@@ -86,7 +85,7 @@ constexpr int kContextMan = 0xB28, kContextType = 0xD0;
 constexpr int kDescUseAmmo = 0x424, kDescMoveScatter = 0x4D0;  // RangedWeaponDesc
 constexpr int kRecoilUp = 0x568;                                // ProjectileWeapon: picked kick height
 constexpr int kHoldMs = 300;  // hold the interact key this long to drop a gun
-constexpr int kMinCircle = 40, kMaxCircle = 150;
+constexpr int kCircle = 45;  // the aim circle's fixed size, percent of the game's (was the AimCircleScale setting)
 constexpr double kDropBlockS = 0.3;  // interact ignored this long after the key is released from a DS2Fix drop
 constexpr double kStaleS = 0.25;     // a press whose map wasn't asked this long is over (its release was never seen)
 constexpr double kRepressS = 0.05;   // key shown as up this long when the hold time is reached, then down again
@@ -104,7 +103,7 @@ InputContext_t g_inputContext = nullptr;
 
 std::atomic<bool> g_forceGame{false}, g_tryJump{false};
 std::atomic<unsigned> g_forceJumps{0};
-std::atomic<int> g_circle{70};
+std::atomic<int> g_circle{kCircle};
 std::atomic<bool> g_logRecoil{false}, g_logScatter{false};
 test::AimInfo g_aim;                   // game thread: the last aim camera reticle step
 std::atomic<double> g_aimT{-10};       // timing::Seconds of the last aim camera reticle step

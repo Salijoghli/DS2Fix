@@ -6,7 +6,7 @@
 namespace fixes::keycombos {
 // inputMap returns the game's input map (or nullptr); called on the game thread.
 void Install(const void* (*inputMap)());
-// Re-reads [KeyCombos] ShiftAction / CtrlAction / AltAction (Instant / Wait) and WaitHoldMs (settings menu).
+// Sets the fixed modifier handling again (every modifier with an action and combos waits, 50 ms) and logs it.
 void Reload();
 // Game thread, right before the game answers the key prompt (CallbackKeyRemapResponse): the prompt has its key.
 void OnRemapResponse();
@@ -25,7 +25,7 @@ int PromptSpare();
 // True while the Key Bindings prompt waits for a key (from requestKeyRemapping until the game answers it). Nothing
 // may send keys then: the prompt would take them (menuscroll's W / S -> arrow presses).
 bool PromptOpen();
-// Wait: how long a modifier is held back at most when no combo key comes (WaitHoldMs).
+// Wait: how long a modifier is held back at most when no combo key comes (50 ms).
 uint32_t HoldMs();
 
 // Combo test (combotest.cpp). TestBegin: a temporary combo mod + vk (mod 1 Shift, 2 Ctrl, 3 Alt) that is never saved

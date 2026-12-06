@@ -1,7 +1,7 @@
 // Hold back a level-up that comes during a cutscene or NPC dialogue and make it once gameplay resumes. Always on.
 //
 // The bug (vanilla since 2015; Steam 574933780658195373 "stuck in angel level of tree of life", the officer's answer:
-// "a known issue that occurs when you level up while meeting him"; known-bugs.md #2 / #50): Death meets the Archon in
+// "a known issue that occurs when you level up while meeting him"; known bugs #2 / #50 in docs/development.md): Death meets the Archon in
 // Lostlight (z3_world, Z3_AO) with an almost full XP bar, and the game gets stuck or crashes at the end of the scene.
 // Players' workaround: level up first.
 //

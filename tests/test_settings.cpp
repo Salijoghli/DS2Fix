@@ -86,6 +86,21 @@ TEST_CASE("menu defaults match the shipped ini") {
     }
 }
 
+TEST_CASE("the menus hold only player choices: no fixes, tuning numbers or developer switches") {
+    // Dropped settings: always on / fixed values in code, or the F2 Dev tab (their ini keys are ignored or dev-only).
+    const std::pair<const wchar_t*, const wchar_t*> dropped[] = {
+        {L"Sacrifice", L"Enabled"}, {L"Sacrifice", L"Chance"},  {L"Audio", L"VoiceLimit"}, {L"SaveBackup", L"Keep"},
+        {L"CrashLog", L"Enabled"},  {L"Debug", L"VerboseLog"},  {L"Collectibles", L"Pages"}, {L"Collectibles", L"Relics"},
+        {L"Collectibles", L"Stonebites"}, {L"Collectibles", L"Gnomes"}, {L"Collectibles", L"Chests"},
+        {L"Collectibles", L"Coins"}, {L"Gun", L"AimCircleScale"}, {L"Photo", L"SteamScreenshots"},
+        {L"Camera", L"EditorKey"}};
+    for (auto& s : settings::All())
+        for (auto& [section, key] : dropped) {
+            CAPTURE(N(std::wstring(section) + L"." + key));
+            CHECK_FALSE((std::wstring(s.section) == section && std::wstring(s.key) == key));
+        }
+}
+
 TEST_CASE("KeyName round-trips through ParseKey") {
     for (int vk : {VK_PRIOR, VK_NEXT, VK_HOME, VK_F2, VK_F12, int('H'), int('7'), VK_NUMPAD3, VK_ADD, VK_SPACE, VK_XBUTTON1, 0x2C}) {
         CAPTURE(vk);
@@ -185,5 +200,43 @@ TEST_CASE("every row of the native Mod Settings page fits its fixed width") {
         size_t room = slider ? settings::kPageSliderChars : settings::kPageCheckChars;
         CAPTURE(settings::PageText(s, settings::Default(s), true));
         CHECK(settings::PageTextMax(s) <= room);
+    }
+}
+
+TEST_CASE("the Mod Settings page leaves out the F2 menu key and the per-slot appearance lists") {
+    int page = 0;
+    for (auto& s : settings::All()) {
+        CAPTURE(N(std::wstring(s.section) + L"." + s.key));
+        bool off = (std::wstring(s.section) == L"Menu" && std::wstring(s.key) == L"Key") ||
+                   (std::wstring(s.section) == L"Appearance" && std::wstring(s.key) != L"Catalog" &&
+                    std::wstring(s.key) != L"AnyLook");
+        CHECK(s.page == !off);
+        page += s.page;
+        if (s.swatch) CHECK(s.kind == settings::Kind::Choice);
+    }
+    CHECK(page > 0);
+    // The waypoint colour row shows a swatch for every colour.
+    for (auto& s : settings::All())
+        if (std::wstring(s.section) == L"Waypoint" && std::wstring(s.key) == L"Color") {
+            REQUIRE(s.swatch != nullptr);
+            for (auto* c : s.choices) CHECK(s.swatch(c) != 0x808080u);
+        }
+}
+
+TEST_CASE("every Mod Settings row has a short tooltip (the help's first sentence or its own tip)") {
+    for (auto& s : settings::All()) {
+        if (!s.page) continue;
+        CAPTURE(N(std::wstring(s.section) + L"." + s.key));
+        std::string tip = settings::Tip(s);
+        if (s.restart) {
+            REQUIRE(tip.size() >= 24);
+            CHECK(tip.ends_with("Applies after a restart."));
+            tip.resize(tip.size() - 24);
+            if (!tip.empty() && tip.back() == '\n') tip.pop_back();
+        }
+        CAPTURE(tip);
+        CHECK(!tip.empty());
+        CHECK(tip.size() <= settings::kTipChars);
+        CHECK_FALSE(tip.ends_with("..."));  // cut: give the setting its own tip
     }
 }

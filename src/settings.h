@@ -28,11 +28,11 @@ struct Setting {
     // shown once above a run of such rows. The value itself is kept.
     bool (*enabled)() = nullptr;
     const char* disabledHint = nullptr;
-    // Optional: while this returns false the row is not shown at all (both menus; the value is kept): the HUD layout
+    // Optional: while this returns false the row is not shown at all (the value is kept): the HUD layout X / Y / size
     // rows of each part, shown only while the HUD layout preset is Custom.
     bool (*visible)() = nullptr;
-    // Optional: a short state shown next to the row in the F2 menu (empty = nothing shown); cheat buttons, the
-    // armor appearance rows.
+    // Optional: a short state of the setting (empty = none); cheat buttons, the armor appearance slots, the problem
+    // report. No menu shows it any more (the F2 menu had it); kept with the setting it describes.
     const char* (*status)() = nullptr;
     // Shorter label for the native Mod Settings page, whose rows have a fixed width (set from a table in settings.cpp
     // where `label` is too long; PageLabel falls back to `label`).
@@ -43,6 +43,14 @@ struct Setting {
     // Optional, Action only: after the action ran, the native Mod Settings page shows this text in the row (at most
     // kPageCheckChars; empty = the label stays), e.g. "Report saved".
     const char* (*pageStatus)() = nullptr;
+    // false: not on the native Mod Settings page, only in DS2Fix.ini (the F2 menu shows no settings): the F2 menu key,
+    // the per-slot appearance lists (looks are picked in the inventory's catalog).
+    bool page = true;
+    // Optional, Choice only: the colour (0xRRGGBB) a choice stands for; the Mod Settings page shows it as a swatch in
+    // the row (the waypoint colour).
+    unsigned (*swatch)(const std::wstring& choice) = nullptr;
+    // Mod Settings tooltip text when the help's first sentence is too long (settings::Tip; set from a table).
+    const char* tip = nullptr;
 };
 // Whether choice `k` of a Choice setting is offered (Setting::choiceAvailable; the current value always is).
 bool ChoiceOffered(const Setting& s, size_t k, const std::wstring& current);
@@ -93,6 +101,10 @@ std::string PageLabel(const Setting& s);
 std::string PageText(const Setting& s, const Value& v, bool capturing = false);
 // Longest text the row can show (every choice / slider step, the default, a long key name).
 size_t PageTextMax(const Setting& s);
+// The Mod Settings page's tooltip for a setting (shown while the mouse rests on its row): `tip`, else the help's first
+// sentence, at most kTipChars; settings that apply after a restart add a line saying so.
+constexpr size_t kTipChars = 100;
+std::string Tip(const Setting& s);
 // Characters that fit a row at the game's font: checkbox / button rows (248 px label field) and slider rows (275 px).
 constexpr size_t kPageCheckChars = 23, kPageSliderChars = 25;  // "Unlimited horse stamina" fit (session 4)
 

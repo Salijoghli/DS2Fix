@@ -284,6 +284,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_padglyphs.cpp
         tests/test_enemyinfo.cpp
         tests/test_where.cpp
+        tests/test_modpage.cpp
         tests/stubs.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core ds2fix_settings doctest::doctest)
     target_compile_definitions(ds2fix_tests PRIVATE DS2FIX_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -294,4 +295,7 @@ if(DS2FIX_BUILD_TESTS)
     target_precompile_headers(ds2fix_tests PRIVATE <doctest/doctest.h> <algorithm> <cmath> <cstring> <format> <string> <vector>)
     set_source_files_properties(tests/test_main.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     add_test(NAME unit COMMAND ds2fix_tests)
+    # Mod Settings layout preview (tools/modpreview): every tab at every screen of the unit tests as SVG files.
+    add_executable(modpreview tools/modpreview/main.cpp tests/stubs.cpp)
+    target_link_libraries(modpreview PRIVATE ds2fix_core ds2fix_settings)
 endif()

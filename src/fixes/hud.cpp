@@ -150,7 +150,8 @@ std::atomic<int> g_editorHide{-1};  // camera editor: -1 none, 0 HUD shown, 1 hi
 void PollToggle() {
     if (!g_toggleKey) return;
     bool down = input::KeyDown(g_toggleKey);
-    if (down && !g_keyWasDown && g_editorHide.load(std::memory_order_relaxed) < 0) {  // the editor has its own key
+    if (down && !g_keyWasDown && g_editorHide.load(std::memory_order_relaxed) < 0 &&  // the editor has its own key
+        input::HotkeysAllowed()) {  // not with Alt / a Windows key held, not on the way back to the game
         g_hideAll = !g_hideAll;
         logger::Write(g_hideAll ? "HUD: hidden (toggle key)" : "HUD: shown (toggle key)");
     }

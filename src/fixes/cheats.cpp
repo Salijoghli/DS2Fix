@@ -437,7 +437,7 @@ uintptr_t __fastcall PlayerDamageDetour(void* self, void* event) {
 // Raises the damage above the victim's health when the player hits a non-player character. Returns the value it
 // wrote (0 = untouched) so the caller can restore the event afterwards.
 float OneHit(void* self, void* event, bool boss, float* healthBefore) {
-    // Two independent toggles (user: the boss toggle alone did nothing while it depended on the main one).
+    // Two independent toggles (review in game: the boss toggle alone did nothing while it depended on the main one).
     if (!event || !(boss ? g_oneHitBoss : g_oneHit)) return 0.f;
     float& damage = *reinterpret_cast<float*>(static_cast<char*>(event) + kDamageOffset);
     if (!(damage > 0.f) || self == g_player || IsPlayerClass(self)) return 0.f;

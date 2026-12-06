@@ -12,10 +12,9 @@ inline constexpr uint32_t kLowerPoolBytes = 48u << 20;    // voices: decoders, m
 // Never shrink what the game asks for.
 constexpr uint32_t RaisedPool(uint32_t game, uint32_t want) { return game < want ? want : game; }
 
-// [Audio] VoiceLimit: "Game" keeps the Wwise project's limit, a number raises it to at least that many voices.
-// 0 = the limit stays as it is.
-inline constexpr const wchar_t* kVoiceChoices[] = {L"Game", L"256", L"512"};
-constexpr int VoiceChoiceValue(int index) { return index == 1 ? 256 : index == 2 ? 512 : 0; }
+// Voice limit: the Wwise project's limit is raised to at least kVoiceLimit voices (never lowered). 0 = the limit stays
+// as it is.
+inline constexpr int kVoiceLimit = 256;
 constexpr uint16_t VoiceLimitFor(int want, uint16_t project) {
     return want > 0 && project < want ? static_cast<uint16_t>(want) : project;
 }

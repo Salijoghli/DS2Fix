@@ -2,7 +2,7 @@
 // secondary weapon) Death can show the look of another armor family or weapon while the equipped piece stays equipped:
 // its stats, name, level and modifiers are the real item's, only the mesh on Death changes. [Appearance] Shoulders /
 // Chest / Gloves / Boots / Primary / Secondary in DS2Fix.ini (a look label from appearancelist.h, or Default), menu:
-// Interface tab, Appearance section. By default the menu offers only looks of items the player holds (equipped or in
+// General tab, Appearance section. By default the menu offers only looks of items the player holds (equipped or in
 // the bag); [Appearance] AnyLook (older name AnyArmor, still read) offers every look in the game. Weapons only take
 // looks of their own class (appearancelist::Fits): a secondary look set for a hammer applies while a hammer is held
 // and is left alone (logged) while an axe is.

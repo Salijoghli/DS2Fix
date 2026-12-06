@@ -17,7 +17,7 @@ namespace fixes::savebackup { void Reload() {} bool Enabled() { return true; } }
 namespace fixes::cutsceneskip { void Reload() {} }
 namespace menu { void Reload() {} }
 namespace diag { void ExportAction() {} const char* ExportStatus() { return ""; } const char* ExportPageStatus() { return ""; } }
-namespace menu::cameditor { void Reload() {} void Open() {} bool Available() { return true; } }
+namespace menu::cameditor { void Open() {} bool Available() { return true; } }
 namespace fixes::waypoint { void Reload() {} }
 namespace fixes::collectibles { void Reload() {} }
 namespace fixes::inventory { void Reload() {} }

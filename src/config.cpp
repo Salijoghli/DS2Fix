@@ -1,6 +1,7 @@
 #include "config.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <cwchar>
 #include <cwctype>
 #include <atomic>
@@ -136,6 +137,26 @@ constexpr NamedKey kKeyNames[] = {
     {L"NumpadDecimal", VK_DECIMAL}, {L"Minus", VK_OEM_MINUS}, {L"Plus", VK_OEM_PLUS},
     {L"Equals", VK_OEM_PLUS},    {L"LeftBracket", VK_OEM_4},  {L"RightBracket", VK_OEM_6},
     {L"MouseMiddle", VK_MBUTTON}, {L"Mouse4", VK_XBUTTON1},   {L"Mouse5", VK_XBUTTON2},
+    {L"Escape", VK_ESCAPE},      {L"CapsLock", VK_CAPITAL},   {L"Pause", VK_PAUSE},
+    {L"ScrollLock", VK_SCROLL},  {L"NumLock", VK_NUMLOCK},    {L"Comma", VK_OEM_COMMA},
+    {L"Period", VK_OEM_PERIOD},  {L"Slash", VK_OEM_2},        {L"Backquote", VK_OEM_3},
+    {L"Semicolon", VK_OEM_1},    {L"Quote", VK_OEM_7},        {L"Backslash", VK_OEM_5},
+    {L"LeftWindows", VK_LWIN},   {L"RightWindows", VK_RWIN},  {L"Apps", VK_APPS},
+};
+
+// How the menus show a key (KeyLabel), where it differs from its ini name.
+constexpr NamedKey kKeyLabels[] = {
+    {L"Page Up", VK_PRIOR},          {L"Page Down", VK_NEXT},           {L"Numpad +", VK_ADD},
+    {L"Numpad -", VK_SUBTRACT},      {L"Numpad *", VK_MULTIPLY},        {L"Numpad /", VK_DIVIDE},
+    {L"Numpad .", VK_DECIMAL},       {L"-", VK_OEM_MINUS},              {L"=", VK_OEM_PLUS},
+    {L"[", VK_OEM_4},                {L"]", VK_OEM_6},                  {L"Middle mouse", VK_MBUTTON},
+    {L"Mouse 4", VK_XBUTTON1},       {L"Mouse 5", VK_XBUTTON2},         {L"Caps Lock", VK_CAPITAL},
+    {L"Scroll Lock", VK_SCROLL},     {L"Num Lock", VK_NUMLOCK},         {L",", VK_OEM_COMMA},
+    {L".", VK_OEM_PERIOD},           {L"/", VK_OEM_2},                  {L"`", VK_OEM_3},
+    {L";", VK_OEM_1},                {L"'", VK_OEM_7},                  {L"\\", VK_OEM_5},
+    {L"Left Windows", VK_LWIN},      {L"Right Windows", VK_RWIN},       {L"Menu key", VK_APPS},
+    {L"Print Screen", VK_SNAPSHOT},  {L"Alt", VK_MENU},                 {L"Shift", VK_SHIFT},
+    {L"Ctrl", VK_CONTROL},
 };
 }  // namespace
 
@@ -157,10 +178,36 @@ std::optional<int> ParseKey(const std::wstring& s) {
     return std::nullopt;
 }
 
+bool KeyBindable(int vk) {
+    switch (vk) {
+        case VK_LWIN: case VK_RWIN: case VK_APPS:   // Windows' own (Start menu, Win+... shortcuts, context menu)
+        case VK_MENU: case VK_LMENU: case VK_RMENU:  // Alt (Alt+Tab, Alt+F4, Alt+Enter)
+        case VK_SHIFT: case VK_LSHIFT: case VK_RSHIFT: case VK_CONTROL: case VK_LCONTROL: case VK_RCONTROL:
+        case VK_LBUTTON: case VK_RBUTTON:
+            return false;
+        default: return vk > 0 && vk < 256;
+    }
+}
+
 int GetKey(const wchar_t* section, const wchar_t* key, int def) {
     auto s = GetString(section, key);
     if (s.empty()) return def;
-    if (auto vk = ParseKey(s)) return *vk;
+    if (auto vk = ParseKey(s)) {
+        if (KeyBindable(*vk)) return *vk;
+        // A Windows / Alt / modifier key (caught by accident in a key row): never a DS2Fix key. Logged once per key.
+        static std::mutex m;
+        static std::vector<std::wstring> logged;
+        std::lock_guard lock(m);
+        std::wstring id = std::wstring(section) + L"." + key;
+        if (std::find(logged.begin(), logged.end(), id) == logged.end()) {
+            logged.push_back(id);
+            logger::Info("Config: [{}] {} = {} ({}) can't be a DS2Fix key (Windows and Alt keys belong to Windows), "
+                         "using {}",
+                         Narrow(section), Narrow(key), Narrow(s), Narrow(KeyLabel(*vk)),
+                         def ? Narrow(KeyLabel(def)) : std::string("none"));
+        }
+        return def;
+    }
     Warn(section, key, s, "see the key names listed in the ini");
     return def;
 }
@@ -273,5 +320,20 @@ std::wstring KeyName(int vk) {
     if (vk >= VK_F1 && vk <= VK_F24) return L"F" + std::to_wstring(vk - VK_F1 + 1);
     if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return L"Numpad" + std::to_wstring(vk - VK_NUMPAD0);
     return std::format(L"{:#04x}", vk);
+}
+
+std::wstring KeyLabel(int vk) {
+    if (vk <= 0) return L"None";
+    for (auto& k : kKeyLabels)
+        if (k.vk == vk) return k.name;
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return L"Numpad " + std::to_wstring(vk - VK_NUMPAD0);
+    std::wstring name = KeyName(vk);
+    if (name.size() < 2 || name[0] != L'0') return name;  // a named key
+    // No name of ours: Windows' name for the key on this keyboard layout, else "Key 0x..".
+    if (UINT scan = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC)) {
+        wchar_t buf[64] = {};
+        if (GetKeyNameTextW(static_cast<LONG>(scan << 16), buf, 64) > 0) return buf;
+    }
+    return L"Key " + name;
 }
 }  // namespace config

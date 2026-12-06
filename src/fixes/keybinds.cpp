@@ -51,7 +51,7 @@
 // Reset Keys: the movie's onResetKeyBindingsClick calls ExternalInterface "A", "Gamepad", "resetKeyBindings" (then
 // reloads the list). DS2Fix drops that call and asks first, in the movie's own remap prompt window: header "Reset
 // Key Bindings", the question, and "Press Space to confirm, or Esc to cancel" in a compact popup in the game's look
-// (user: the full-size prompt had far too much empty space around three short lines; a plain black box didn't match
+// (review in game: the full-size prompt had far too much empty space around three short lines; a plain black box didn't match
 // the game's theme). The prompt window stays hidden. Its art is shape 51 of sprite 58: a black dimmer (alpha 91)
 // over the whole stage plus the ink-brush frame band (bitmap "ui_Master_ink_frame_texturesheet", two mirrored
 // halves, x -390..397, y -166..194). DS2Fix duplicates the window (duplicateMovieClip), hides the copy's text fields
@@ -883,7 +883,7 @@ bool BuildResetPopup(void* root) {
     }
     double textW = std::max(width[0], std::max(width[1], width[2]));
     double textH = height[0] + height[1] + height[2] + 2 * kPopupGap;
-    // Centred on the screen (user: centring on the prompt's own fields left it ~100 px left of and below the middle).
+    // Centred on the screen (review in game: centring on the prompt's own fields left it ~100 px left of and below the middle).
     // The stage centre (640, 360 of the 1280x720 stage) converted into the popup's coordinates: the popup sits at
     // the window's _x/_y on m_PageMC, which may itself be moved or scaled.
     double pageSx = Num(root, "_root.m_PageMC._xscale") / 100, pageSy = Num(root, "_root.m_PageMC._yscale") / 100;

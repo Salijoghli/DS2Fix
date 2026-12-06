@@ -1,6 +1,7 @@
 // Live camera editor (see cameditor.h).
 //
-// Opening: Open() (the rows' action, any thread) or [Camera] EditorKey in gameplay sets a request; Update (Present
+// Opening: Open() (the rows' action, any thread; the editor has no key, an old [Camera] EditorKey is ignored) sets a
+// request; Update (Present
 // thread, called by the overlay every frame) takes it: it closes the F2 menu, then, while the game is paused or a
 // menu window is in front (the Mod Settings page, the pause menu), presses Esc as the player would (Back on the page
 // returns to the pause menu, Esc there resumes; tools/modmenutest.ps1 does the same): each press held 0.1 s (the game
@@ -107,9 +108,7 @@ double g_padRetry = 0;
 
 std::atomic<bool> g_request{false};
 std::atomic<St> g_pub{St::Idle};  // g_st for other threads
-std::atomic<int> g_key{0};        // [Camera] EditorKey
 std::atomic<bool> g_eatEsc{false}, g_eatEnter{false};
-bool g_hotkeyWas = false;
 
 // ---- keys
 struct Edge {
@@ -366,14 +365,6 @@ void UpdateLocked(double now) {
                      g_st == St::Closing ? "closing the menus" : g_st == St::Active ? "open" : "closing");
     switch (g_st) {
         case St::Idle: {
-            int key = g_key.load();
-            bool down = key && input::KeyDown(key);
-            if (down && !g_hotkeyWas && !menu::IsOpen() && !input::Blocked() && fixes::gamestate::InGameplay() &&
-                Available()) {
-                logger::Info("CameraEditor: key {} pressed", settings::Narrow(config::KeyName(key)));
-                g_request = true;
-            }
-            g_hotkeyWas = down;
             if (!g_request.exchange(false)) return;
             if (!Available()) {
                 logger::Write("CameraEditor: not opened (no game loaded, or a cutscene / loading screen)");
@@ -523,12 +514,7 @@ void DrawLocked() {
 }
 }  // namespace
 
-void InstallEarly() {
-    Reload();
-    input::AddKeyFilter(&KeyFilter);
-}
-
-void Reload() { g_key = config::GetKey(L"Camera", L"EditorKey", 0); }
+void InstallEarly() { input::AddKeyFilter(&KeyFilter); }
 
 void Open() {
     g_request = true;
