@@ -11,6 +11,7 @@
 #include "bloodlesstest.h"
 #include "balltest.h"
 #include "minimaptest.h"
+#include "foundrytest.h"
 #include "leveldefertest.h"
 #include "climbtest.h"
 #include "randomizertest.h"
@@ -205,7 +206,9 @@ static DWORD WINAPI InitHooks(LPVOID) {
     arenatest::Install(g_dir);  // arena stuck-enemy test; nothing without the flag file
     climbtest::Install(g_dir);  // climbing frame-rate measurement; nothing (no hook) without the flag file
     leveldefertest::Install(g_dir);  // level-up hold check; nothing without the flag file
-    balltest::Install(g_dir);  // Drenchfort ball put-back check; nothing without the flag file
+    minimaptest::Install(g_dir);  // minimap markers against the minimap; nothing without the flag file
+    balltest::Install(g_dir);  // push ball put-back check; nothing without the flag file
+    foundrytest::Install(g_dir);  // Foundry third heartstone retry check; nothing without the flag file
     bloodlesstest::Install(g_dir);  // Bloodless kill credit check; nothing without the flag file
     movetest::Install(g_dir);   // smooth keyboard movement test; nothing without the flag file
     sacrificetest::Install(g_dir);  // sacrifice carry-over test; nothing without the flag file

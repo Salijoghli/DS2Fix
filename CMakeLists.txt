@@ -169,6 +169,7 @@ add_library(DS2Fix SHARED
     src/bloodlesstest.cpp
     src/balltest.cpp
     src/minimaptest.cpp
+    src/foundrytest.cpp
     src/leveldefertest.cpp
     src/climbtest.cpp
     src/randomizertest.cpp
