@@ -43,6 +43,10 @@ Accessibility (2026-12-06, off by default):
 - [ ] **Mono audio** (`[Audio] Mono`): with headphones, a sound from one side (an enemy left of Death) is heard in both
   ears, turning it off brings the stereo back; `Audio: mono on` in the log (no "NOT applied"); also on a 5.1 / 7.1
   device if one is at hand.
+- [ ] **Sound captions** (`[Captions] Enabled`): a fight with telegraphing enemies (Absalom's slam, Legion roars), a
+  puzzle (right / wrong), a relic pickup, low health: captions come, `<` / `>` point the right way (swap the side test
+  if mirrored), nothing for Death's own sounds; caption size at 75 / 250 %. F2 > Dev > Testing "Captions: log sound
+  event names" lists the names heard: add the useful ones to `src/captionlogic.h`, drop rules that caption noise.
 
 Released in v0.6.0, F2 test switches still in:
 - [ ] **Climbing at high FPS** (#32, #33): `DS2Fix_climbtest` on a vine wall at 60, 144+ and uncapped, once with Caps
@@ -102,6 +106,9 @@ Open decisions:
   - captions for important sounds
   - flash reduction (built, In progress)
   - colour-blind filter (built, In progress)
+  - captions for important sounds (built, In progress)
+  - flash reduction
+  - colour-blind filter
   - larger menu text
   - controller remapping
   - menu narration

@@ -978,6 +978,21 @@ The channel counts are checked against Wwise's own (a mismatch leaves the sound 
 applied`). XAudio2 serialises voice calls, so setting the matrix from the game thread while Wwise's audio thread
 submits buffers is safe.
 
+### Sound captions
+
+`fixes/captions.cpp` listens to the PostEvent hook (`fixes::audio::SetCaptionWatcher`: event name, playing ID and the
+Wwise game object, `r15` at `kAudioPostEventDone`) and looks the name up in `captionlogic::kRules` (unit-tested):
+exact names from the game's UI sound list and SoundDesc tables in `media/scripts.obsp` (`UI_Death_low_health_heartbeat`,
+`UI_quest_objective_complete`, `Pickup_Relic`, `Puzzle_Correct`, ...) and from `DS2Fix.log` (`Barrier_On`,
+`ball_switch_activate`), plus globs for enemy sounds (`*anticipation*`, `*_warning*`, `*_roar*`, ...) that never match
+names starting with Death's, UI, music or voice-over prefixes (enemy SoundDescs are in the compressed `media.upak`, so
+their exact names aren't known offline). Placed rules ask Wwise where the sound is: `AK::SoundEngine::Query::GetPosition`
+(game object) and `GetListenerPosition(0)`, both exported by the exe (called by their mangled names; this Wwise's
+AkSoundPosition is {Position, Orientation}, AkListenerPosition {Front, Top, Position}); `captionlogic::SideOf` gives
+left / right / behind with right = top x front (Wwise's left-handed axes). Lines go on a board (four lines, repeats
+refresh, 2.5 s plus a 0.5 s fade) that the overlay draws in `menu.cpp`'s present (ImGui foreground draw list).
+F2 > Dev > Testing "Captions: log sound event names" logs every event name once, for extending the table.
+
 ## How hooks are written safely, and the hang watchdog
 
 Hook writes are serialised. safetyhook writes a hook by making the target's code page and the trampoline's page

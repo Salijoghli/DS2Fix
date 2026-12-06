@@ -19,6 +19,7 @@
 #include "fixes/appearancemenu.h"
 #include "fixes/assist.h"
 #include "fixes/audio.h"
+#include "fixes/captions.h"
 #include "fixes/drawdistance.h"
 #include "fixes/blackbars.h"
 #include "fixes/camera.h"
@@ -558,6 +559,13 @@ std::vector<Setting> Build() {
          "Both ears (or every speaker) hear the whole game sound: left and right are mixed together. For hearing on "
          "one side or a single earbud. Applies at once.",
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::audio::Reload});
+    // ---- Accessibility: sound captions
+    add({"Accessibility/Captions", L"Captions", L"Enabled", "Sound captions",
+         "Short captions on screen for important sounds: attack warnings, roars, puzzle sounds, pickups, low health "
+         "and quest updates, with < or > (or \"behind\") when the sound comes from the side or from behind.",
+         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::captions::Reload});
+    add({"Accessibility/Captions", L"Captions", L"Size", "Caption size", "Size of the caption text in percent.",
+         K::Float, 100, 75, 250, "%.0f%%", nullptr, {}, false, fixes::captions::Reload});
 
     // ---- Menu
     {
@@ -632,6 +640,7 @@ std::vector<Setting> Build() {
         {L"Randomizer", L"Enabled", "Regular enemies spawn as another type of the same size from the area."},
         {L"SaveBackup", L"Enabled", "Keeps a copy of a save slot before the game overwrites it (DS2Fix backups folder)."},
         {L"Shop", L"SkipFixedPopup", "The \"Random Item\" popup only for purchases whose result is random."},
+        {L"Captions", L"Enabled", "Captions on screen for important sounds, with the side they come from."},
         {L"LevelScaling", L"LevelsBelow", "With Below: how many levels under yours enemies are raised to."},
         {L"Cheats", L"NoOverheat", "The guns you pick up never overheat."},
         {L"Cheats", L"CollectBookOfTheDead", "Finishes every Book of the Dead chapter still missing. Changes your save."},

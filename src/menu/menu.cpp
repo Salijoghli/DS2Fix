@@ -30,6 +30,7 @@
 
 #include "config.h"
 #include "d3d9hook.h"
+#include "fixes/captions.h"
 #include "input.h"
 #include "log.h"
 #include "menu/cameditor.h"
@@ -254,7 +255,8 @@ void PresentImpl(IDirect3DDevice9* device) {
     const bool editor = cameditor::Update();  // after the block release above: the editor re-blocks in the same frame
     const bool photo = photomode::Update(device);  // a screenshot is taken here, before the overlay draws
     const bool toast = ToastActive();
-    if (!g_open && !editor && !photo && !toast) return;
+    const bool captions = fixes::captions::Active();  // sound captions (fixes/captions.cpp)
+    if (!g_open && !editor && !photo && !toast && !captions) return;
     const bool wasOpen = g_open;
 
     ImGui_ImplDX9_NewFrame();
@@ -279,6 +281,7 @@ void PresentImpl(IDirect3DDevice9* device) {
     if (editor) cameditor::Draw();
     if (photo) photomode::Draw();
     if (toast) DrawToast();
+    if (captions) fixes::captions::Draw();
     ImGui::EndFrame();
     if (SUCCEEDED(device->BeginScene())) {
         ImGui::Render();

@@ -1,0 +1,176 @@
+#pragma once
+// Pure logic of the sound captions (src/fixes/captions.cpp), unit-tested: which Wwise sound events get a caption, the
+// side a sound comes from, and the lines on screen.
+//
+// Every sound the game makes is a Wwise event it posts by name (fixes::audio). The names below come from the game's
+// own data: the UI sound list and the SoundDesc tables in media/scripts.obsp (UI_*, Pickup_*, Puzzle_*), and event
+// names seen in DS2Fix.log (Barrier_On / Barrier_Off, ball_switch_activate). Enemy sounds live in the actors' data
+// (media.upak, compressed), so the enemy rules match parts of a name (`*anticipation*`, `*_roar*`) rather than whole
+// names, and only names that are not Death's own, the UI's, music or voice-over.
+//
+// To add a caption: one line in kRules (first match wins, so put specific names before general patterns). Event names
+// for a sound can be found in game with F2 > Dev > Testing > "Captions: log sound event names" (every event name, once
+// each, in DS2Fix.log as `Captions: event '<name>'`).
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+
+namespace captionlogic {
+// Case-insensitive glob: '*' matches any run of characters (also none), everything else itself.
+constexpr char Lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
+constexpr bool Glob(const char* p, const char* s) {
+    const char* star = nullptr;
+    const char* mark = nullptr;
+    while (*s) {
+        if (*p == '*') {
+            star = p++;
+            mark = s;
+        } else if (*p && Lower(*p) == Lower(*s)) {
+            ++p;
+            ++s;
+        } else if (star) {
+            p = star + 1;
+            s = ++mark;
+        } else {
+            return false;
+        }
+    }
+    while (*p == '*') ++p;
+    return *p == 0;
+}
+
+enum class Group : uint8_t { Ui, World, Enemy };
+
+struct Rule {
+    const char* pattern;  // event name or glob (case-insensitive)
+    const char* text;     // the caption
+    Group group;          // World / Enemy: placed (left / right / behind) when the sound has a place
+};
+
+// clang-format off
+inline constexpr Rule kRules[] = {
+    // Health, wrath, level (UI sound list)
+    {"UI_Death_low_health_heartbeat", "Heartbeat (low health)", Group::Ui},
+    {"UI_Death_low_health_ping", "Low health", Group::Ui},
+    {"UI_HUD_Reaper_Mode_Ready", "Reaper form ready", Group::Ui},
+    {"UI_HUD_Wrath_Meter_Full", "Wrath full", Group::Ui},
+    {"UI_level_up", "Level up", Group::Ui},
+    {"UI_possessed_weapon_level_up", "Possessed weapon levelled up", Group::Ui},
+    {"UI_health_healthstone_shatter", "Health stone shattered", Group::Ui},
+    // Quests
+    {"UI_quest_objective_complete", "Objective complete", Group::Ui},
+    {"UI_quest_complete", "Quest complete", Group::Ui},
+    {"UI_subquest_completed", "Side quest complete", Group::Ui},
+    {"UI_HUD_Quest_Info_Updated", "Quest updated", Group::Ui},
+    {"UI_quest_fail", "Quest failed", Group::Ui},
+    // Pickups
+    {"Pickup_Relic", "Relic found", Group::Ui},
+    {"Pickup_Book_Of_The_Dead*", "Book of the Dead page", Group::Ui},
+    {"UI_HUD_Currency_Increase_Boatmans_Coins", "Boatman coin", Group::Ui},
+    {"UI_gui_gun_pickup", "Gun picked up", Group::Ui},
+    // Puzzles and the world
+    {"Puzzle_Correct", "Puzzle: right", Group::World},
+    {"Puzzle_Incorrect", "Puzzle: wrong", Group::World},
+    {"MUS_Puzzle_Progress", "Puzzle progress", Group::Ui},
+    {"Music_Puzzle_Progress", "Puzzle progress", Group::Ui},
+    {"ball_switch_activate*", "Switch activated", Group::World},
+    {"Barrier_On", "Barrier up", Group::World},
+    {"Barrier_Off", "Barrier down", Group::World},
+    // Enemies (parts of names, see the top)
+    {"*_warning*", "Attack warning", Group::Enemy},
+    {"*_warn", "Attack warning", Group::Enemy},
+    {"*anticipation*", "Heavy attack coming", Group::Enemy},
+    {"*buildup*", "Attack charging", Group::Enemy},
+    {"*charge_up*", "Attack charging", Group::Enemy},
+    {"*_roar*", "Roar", Group::Enemy},
+    {"*scream*", "Scream", Group::Enemy},
+    {"*_summon_start*", "Summoning", Group::Enemy},
+    {"*atk_summon*", "Summoning", Group::Enemy},
+    {"*spawn_emerge*", "Enemy emerging", Group::Enemy},
+    {"*_alert", "Enemy alerted", Group::Enemy},
+};
+// Names the Enemy rules never match: Death's own sounds, menus, music, voice-over, weapons and impacts.
+inline constexpr const char* kNotEnemy[] = {
+    "ui_", "gui_", "death_", "d_", "voc_death", "vo_", "mus_", "music_", "amb", "gear_", "weapon_", "impact_", "ifx_",
+    "armor_", "cutscene", "global_",
+};
+// clang-format on
+
+inline const Rule* Match(const char* name) {
+    if (!name || !*name) return nullptr;
+    bool enemyOk = true;
+    for (const char* x : kNotEnemy) {
+        size_t n = std::strlen(x);
+        bool prefix = true;
+        for (size_t i = 0; i < n && prefix; ++i) prefix = name[i] && Lower(name[i]) == x[i];
+        if (prefix) enemyOk = false;
+    }
+    for (const Rule& r : kRules)
+        if ((r.group != Group::Enemy || enemyOk) && Glob(r.pattern, name)) return &r;
+    return nullptr;
+}
+
+// ---- Where a sound comes from, in Wwise's terms: listener front / top vectors and positions as the game gave them
+// to Wwise (left-handed: right = top x front). Whatever axes the game uses, this is what Wwise pans by.
+struct Vec {
+    float x = 0, y = 0, z = 0;
+};
+constexpr Vec Sub(Vec a, Vec b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+constexpr float Dot(Vec a, Vec b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+constexpr Vec Cross(Vec a, Vec b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+
+enum class Side : uint8_t { None, Left, Right, Behind };
+
+// None for a sound in front (or at the listener: Death's own, a 2D sound). Behind wins over left / right from 45
+// degrees behind the side; left / right from about 22 degrees off the front.
+inline Side SideOf(Vec front, Vec top, Vec listener, Vec sound) {
+    Vec rel = Sub(sound, listener);
+    Vec right = Cross(top, front);
+    float lr = std::sqrt(Dot(rel, rel)), lf = std::sqrt(Dot(front, front)), lright = std::sqrt(Dot(right, right));
+    if (!(lr > 1e-3f) || !(lf > 1e-6f) || !(lright > 1e-6f) || !std::isfinite(lr)) return Side::None;
+    float f = Dot(rel, front) / (lr * lf), r = Dot(rel, right) / (lr * lright);
+    if (f < -0.7071f) return Side::Behind;
+    if (r > 0.38f) return Side::Right;
+    if (r < -0.38f) return Side::Left;
+    return f < 0 ? Side::Behind : Side::None;
+}
+
+// ---- The lines on screen: newest at the bottom, at most kMax; the same caption again refreshes its line (time and
+// side) instead of adding one. A line fades in over kFadeIn and out over the last kFadeOut seconds.
+struct Board {
+    static constexpr int kMax = 4;
+    static constexpr double kHold = 2.5, kFadeIn = 0.15, kFadeOut = 0.5;
+    struct Line {
+        const char* text = nullptr;  // a kRules text (static)
+        Side side = Side::None;
+        double shown = 0, until = 0;
+    };
+    Line lines[kMax] = {};
+    int n = 0;
+
+    void Add(const char* text, Side side, double now) {
+        for (int i = 0; i < n; ++i)
+            if (lines[i].text == text || std::strcmp(lines[i].text, text) == 0) {
+                lines[i].side = side;
+                lines[i].until = now + kHold;
+                return;
+            }
+        if (n == kMax) {
+            for (int i = 1; i < n; ++i) lines[i - 1] = lines[i];
+            --n;
+        }
+        lines[n++] = Line{text, side, now, now + kHold};
+    }
+    void Expire(double now) {
+        int k = 0;
+        for (int i = 0; i < n; ++i)
+            if (now < lines[i].until + kFadeOut) lines[k++] = lines[i];
+        n = k;
+    }
+    static float Alpha(const Line& l, double now) {
+        double in = (now - l.shown) / kFadeIn, out = (l.until + kFadeOut - now) / kFadeOut;
+        double a = in < out ? in : out;
+        return a <= 0 ? 0.0f : a >= 1 ? 1.0f : static_cast<float>(a);
+    }
+};
+}  // namespace captionlogic
