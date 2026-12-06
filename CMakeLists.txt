@@ -140,6 +140,7 @@ add_library(DS2Fix SHARED
     src/fixes/shop.cpp
     src/fixes/sacrificescript.cpp
     src/fixes/gnomad.cpp
+    src/fixes/menustuck.cpp
     src/fixes/savebackup.cpp
     src/dinput8.def)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core ds2fix_settings safetyhook imgui dbghelp psapi dwmapi winmm version)

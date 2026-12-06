@@ -53,6 +53,7 @@
 #include "fixes/savebackup.h"
 #include "fixes/sacrificescript.h"
 #include "fixes/gnomad.h"
+#include "fixes/menustuck.h"
 #include "fixes/resolution.h"
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
@@ -138,6 +139,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
     fixes::inventorygrid::Install();   // after appearancemenu: pads the grid list after the catalog filled it
+    fixes::menustuck::Install();  // after gamestate and hud: an invisible menu holding the input (#18)
     fixes::shop::Install();  // after itemhelp (window lookups feed gamestate) and gamestate
     fixes::devtools::Install(g_dir);   // dev toolkit (F2 Dev tab, DS2Fix_devtest); after cheats, hud and worldmap
     diag::Install(g_dir);  // last: the patch summary covers every hook above; watchdog / health thread
