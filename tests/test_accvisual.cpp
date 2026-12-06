@@ -71,3 +71,70 @@ TEST_CASE("Colour-blind filter: red-green types keep red, tritanopia keeps blue"
     CHECK(m[2][0] == 0.0f);
     CHECK(m[2][1] == 0.0f);
 }
+
+TEST_CASE("Flash reduction: off limits nothing; stronger allows less rise and adapts slower") {
+    Flash off = FlashFor(0.0f);
+    for (float a : {0.0f, 0.3f, 1.0f})
+        for (float l : {0.0f, 0.5f, 1.0f}) CHECK(Gain(l, a, off) == 1.0f);
+    CHECK(AdaptRate(1.0f / 60, off.tau) == 1.0f);
+    Flash prev = FlashFor(0.01f);
+    for (float s : {0.25f, 0.5f, 0.75f, 1.0f}) {
+        Flash f = FlashFor(s);
+        CHECK(f.rise < prev.rise);
+        CHECK(f.tau > prev.tau);
+        prev = f;
+    }
+    CHECK(FlashFor(1.0f).rise == doctest::Approx(0.08f));
+    CHECK(FlashFor(1.0f).tau == doctest::Approx(0.5f));
+}
+
+TEST_CASE("Flash reduction: a white flash over a dark scene is held near the scene's brightness") {
+    Flash f = FlashFor(1.0f);
+    float adapted = 0.15f;
+    // Flash frame: the tile jumps to white. Its output luma is the allowed level, not 1.
+    float g = Gain(1.0f, adapted, f);
+    CHECK(1.0f * g == doctest::Approx(adapted + f.rise));
+    CHECK(g < 0.3f);
+    // Within the limit, or darker: unchanged.
+    CHECK(Gain(adapted + f.rise * 0.9f, adapted, f) == 1.0f);
+    CHECK(Gain(0.05f, adapted, f) == 1.0f);
+    // Black tiles never divide by zero.
+    CHECK(Gain(0.0f, 0.0f, f) == 1.0f);
+}
+
+TEST_CASE("Flash reduction: a short flash stays dimmed, a lasting change comes through within a few tau") {
+    for (float s : {0.5f, 1.0f}) {
+        Flash f = FlashFor(s);
+        const float dt = 1.0f / 60;
+        float rate = AdaptRate(dt, f.tau);
+        // Lightning: 6 frames (0.1 s) of white over a dark scene. Its brightest output stays well below white.
+        float a = 0.1f, brightest = 0;
+        for (int i = 0; i < 6; ++i) {
+            brightest = std::max(brightest, 1.0f * Gain(1.0f, a, f));
+            a = Adapt(a, 1.0f, rate);
+        }
+        CAPTURE(s);
+        CHECK(brightest < 0.75f);
+        // It drops back at once after the flash.
+        a = Adapt(a, 0.1f, rate);
+        CHECK(a == doctest::Approx(0.1f));
+        // Walking out into daylight (0.1 -> 0.7 for good): full brightness within 4 tau.
+        int frames = 0;
+        while (Gain(0.7f, a, f) < 0.99f && frames < 1000) {
+            a = Adapt(a, 0.7f, rate);
+            ++frames;
+        }
+        CHECK(frames * dt < 4.0f * f.tau);
+    }
+}
+
+TEST_CASE("Flash reduction: the adaptation is the same in time at any frame rate") {
+    Flash f = FlashFor(0.75f);
+    auto after = [&](float fps, float seconds) {
+        float a = 0.1f, rate = AdaptRate(1.0f / fps, f.tau);
+        for (int i = 0; i < static_cast<int>(fps * seconds + 0.5f); ++i) a = Adapt(a, 0.9f, rate);
+        return a;
+    };
+    CHECK(after(30, 0.2f) == doctest::Approx(after(144, 0.2f)).epsilon(0.01));
+    CHECK(after(60, 0.5f) == doctest::Approx(after(240, 0.5f)).epsilon(0.01));
+}

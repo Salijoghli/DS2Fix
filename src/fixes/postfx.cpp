@@ -70,6 +70,13 @@
 //   Colour-blind  Daltonization for protanopia, deuteranopia or tritanopia (shaders/colorfilter.hlsl, one 3x3 matrix
 //   filter        in linear light): before the HUD on the post chain's target like sharpening (3D scene only), or
 //                 with ColorBlindHud at Present on the back buffer (HUD, menus and the title screen too).
+//   Flash         A temporal limit on how fast parts of the 3D picture may brighten, before the HUD (so the HUD and
+//   reduction     menus opening are never dimmed). The frame is copied at a quarter size, reduced to 32x18 tile lumas
+//                 (flash_tiles.hlsl); each tile's adapted level (two small ping-pong textures, flash_adapt.hlsl) drops
+//                 at once and rises with a time constant; the frame is multiplied (blend, no copy) by allowed / luma
+//                 where a tile got brighter than its adapted level plus a margin (flash_apply.hlsl, bilinear between
+//                 tiles). Five draws on small targets plus one full-screen multiply. A gap of 0.25 s without it
+//                 (menus, loading) starts the levels over from the current picture.
 
 #include "fixes/postfx.h"
 
@@ -102,6 +109,9 @@
 #include "fixes/shaders/ao_ps.h"
 #include "fixes/shaders/bloom_add_ps.h"
 #include "fixes/shaders/colorfilter_ps.h"
+#include "fixes/shaders/flash_adapt_ps.h"
+#include "fixes/shaders/flash_apply_ps.h"
+#include "fixes/shaders/flash_tiles_ps.h"
 #include "fixes/shaders/fullscreen_vs.h"
 #include "fixes/shaders/photo_ps.h"
 #include "fixes/shaders/sharpen_ps.h"
@@ -124,6 +134,8 @@ std::atomic<int> g_cvd{0};                  // accvisual::Cvd
 std::atomic<float> g_cvdStrength{1.0f};     // 0..1
 std::atomic<bool> g_cvdHud{false};          // at Present (HUD and menus too) instead of before the HUD
 std::atomic<uint32_t> g_cvdRuns{0}, g_cvdHudRuns{0};
+std::atomic<float> g_flash{0.0f};           // flash reduction strength 0..1
+std::atomic<uint32_t> g_flashRuns{0};
 
 // Hook counters for GetTestState (render thread writes, any thread reads; a relaxed add per hook per frame).
 std::atomic<uint32_t> g_dofHits{0}, g_clutHits{0}, g_clutOn{0}, g_godRayHits{0}, g_godRayOn{0}, g_hazeHits{0},
@@ -1242,9 +1254,139 @@ bool ColorFilter(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3DSURF
     return true;
 }
 
+// Flash reduction (render thread, before the HUD).
+IDirect3DPixelShader9* g_flashTilesPS = nullptr;
+IDirect3DPixelShader9* g_flashApplyPS = nullptr;
+IDirect3DPixelShader9* g_flashAdaptPS = nullptr;
+std::atomic<bool> g_flashFailed{false};
+CopyTex g_flashSmall;                           // the frame at a quarter size
+IDirect3DTexture9* g_flashLuma = nullptr;       // this frame's tile lumas
+IDirect3DTexture9* g_flashLevel[2] = {};        // adapted levels, ping-pong
+int g_flashCur = 0;                             // g_flashLevel[g_flashCur] = the levels so far
+double g_flashLast = -1;                        // when the limiter last ran (s), -1 = start over
+bool g_loggedFlash = false;
+
+void ReleaseFlash() {
+    g_flashSmall.Release();
+    for (IDirect3DTexture9** t : {&g_flashLuma, &g_flashLevel[0], &g_flashLevel[1]}) {
+        if (*t) (*t)->Release();
+        *t = nullptr;
+    }
+    g_flashLast = -1;
+}
+
+// The tile textures: 16-bit float (the slow rise needs more than 8 bits at high frame rates), else 8-bit.
+D3DFORMAT g_flashFormat = D3DFMT_UNKNOWN;
+bool CreateFlashTiles(IDirect3DDevice9* dev) {
+    if (g_flashLuma) return true;
+    for (D3DFORMAT f : {D3DFMT_A16B16G16R16F, D3DFMT_A8R8G8B8}) {
+        bool ok = true;
+        for (IDirect3DTexture9** t : {&g_flashLuma, &g_flashLevel[0], &g_flashLevel[1]})
+            ok = ok && SUCCEEDED(CreateOwnTexture(dev, accvisual::kTilesX, accvisual::kTilesY, D3DUSAGE_RENDERTARGET, f, t));
+        if (ok) {
+            g_flashFormat = f;
+            for (IDirect3DTexture9* t : g_flashLevel) {  // defined contents (the first frame starts over anyway)
+                IDirect3DSurface9* s = nullptr;
+                if (SUCCEEDED(t->GetSurfaceLevel(0, &s))) {
+                    dev->ColorFill(s, nullptr, D3DCOLOR_ARGB(255, 0, 0, 0));
+                    s->Release();
+                }
+            }
+            return true;
+        }
+        ReleaseFlash();
+    }
+    return false;
+}
+
+void LinearSampler(IDirect3DDevice9* dev, DWORD stage) {
+    PointSampler(dev, stage);
+    dev->SetSamplerState(stage, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+    dev->SetSamplerState(stage, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+}
+
+bool FlashOn() { return g_flash.load(std::memory_order_relaxed) > 0.0f && !g_flashFailed.load(std::memory_order_relaxed); }
+
+bool FlashLimit(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3DSURFACE_DESC& d) {
+    if (!SharpenableFormat(d.Format)) return false;
+    if (!MakePS(dev, kFlashTilesPS, g_flashTilesPS) || !MakePS(dev, kFlashApplyPS, g_flashApplyPS) ||
+        !MakePS(dev, kFlashAdaptPS, g_flashAdaptPS) || !CreateFlashTiles(dev)) {
+        g_flashFailed = true;
+        logger::Write("PostFX: flash reduction shaders or textures could not be created, flash reduction disabled");
+        return false;
+    }
+    if (!CopyOf(dev, target, d.Format, g_flashSmall, std::max(1u, d.Width / 4), std::max(1u, d.Height / 4), D3DTEXF_LINEAR))
+        return false;
+    double now = timing::Seconds();
+    double dt = now - g_flashLast;
+    bool restart = g_flashLast < 0 || dt <= 0 || dt > accvisual::kFlashResetGap;
+    g_flashLast = now;
+    accvisual::Flash f = accvisual::FlashFor(g_flash.load(std::memory_order_relaxed));
+    float rate = restart ? 1.0f : accvisual::AdaptRate(static_cast<float>(dt), f.tau);
+    IDirect3DTexture9* level = g_flashLevel[g_flashCur];
+    IDirect3DTexture9* next = g_flashLevel[g_flashCur ^ 1];
+    IDirect3DSurface9 *lumaSurf = nullptr, *nextSurf = nullptr;
+    bool ok = SUCCEEDED(g_flashLuma->GetSurfaceLevel(0, &lumaSurf)) && SUCCEEDED(next->GetSurfaceLevel(0, &nextSurf));
+    if (ok) {
+        SavedState saved(dev, g_chainState);
+        ok = saved.ok();
+        if (ok) {
+            constexpr float tw = accvisual::kTilesX, th = accvisual::kTilesY;
+            // 1. Tile lumas from the quarter-size copy.
+            CommonStates(dev, lumaSurf);
+            dev->SetPixelShader(g_flashTilesPS);
+            dev->SetTexture(0, g_flashSmall.tex);
+            LinearSampler(dev, 0);
+            float tile[4] = {1.0f / tw, 1.0f / th, 0, 0};
+            dev->SetPixelShaderConstantF(0, tile, 1);
+            InScene(dev, [&] { DrawQuad(dev, tw, th, 0xFFFFFFFF, 0, 0, 1, 1); });
+            // 2. The frame times the allowed / luma scale (not when starting over: no levels yet).
+            if (!restart) {
+                CommonStates(dev, target);
+                dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+                dev->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+                dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ZERO);
+                dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR);
+                dev->SetPixelShader(g_flashApplyPS);
+                dev->SetTexture(0, g_flashLuma);
+                dev->SetTexture(1, level);
+                LinearSampler(dev, 0);
+                LinearSampler(dev, 1);
+                float rise[4] = {f.rise, 0, 0, 0};
+                dev->SetPixelShaderConstantF(0, rise, 1);
+                InScene(dev, [&] {
+                    DrawQuad(dev, static_cast<float>(d.Width), static_cast<float>(d.Height), 0xFFFFFFFF, 0, 0, 1, 1);
+                });
+            }
+            // 3. The adapted levels for the next frame.
+            CommonStates(dev, nextSurf);
+            dev->SetPixelShader(g_flashAdaptPS);
+            dev->SetTexture(0, g_flashLuma);
+            dev->SetTexture(1, level);
+            PointSampler(dev, 0);
+            PointSampler(dev, 1);
+            float r[4] = {rate, 0, 0, 0};
+            dev->SetPixelShaderConstantF(0, r, 1);
+            InScene(dev, [&] { DrawQuad(dev, tw, th, 0xFFFFFFFF, 0, 0, 1, 1); });
+        }
+    }
+    if (lumaSurf) lumaSurf->Release();
+    if (nextSurf) nextSurf->Release();
+    if (!ok) return false;
+    g_flashCur ^= 1;
+    g_flashRuns.fetch_add(1, std::memory_order_relaxed);
+    if (!g_loggedFlash) {
+        g_loggedFlash = true;
+        logger::Info("PostFX: flash reduction running before the HUD ({}x{}, {}x{} tiles, format {})", d.Width, d.Height,
+                     accvisual::kTilesX, accvisual::kTilesY, static_cast<int>(g_flashFormat));
+    }
+    return true;
+}
+
 // The accessibility passes that run before the HUD (post chain, render thread), on the full-size target `rt`.
-bool AccessBeforeHudWanted() { return ColorFilterOn() && !g_cvdHud.load(std::memory_order_relaxed); }
+bool AccessBeforeHudWanted() { return FlashOn() || (ColorFilterOn() && !g_cvdHud.load(std::memory_order_relaxed)); }
 void AccessBeforeHud(IDirect3DDevice9* dev, IDirect3DSurface9* rt, const D3DSURFACE_DESC& rd) {
+    if (FlashOn()) FlashLimit(dev, rt, rd);
     if (ColorFilterOn() && !g_cvdHud.load(std::memory_order_relaxed)) ColorFilter(dev, rt, rd, true);
 }
 uint32_t g_lastAccessPresent = ~0u;  // render thread: g_presents when the passes above last ran
@@ -1466,6 +1608,7 @@ void OnBeforeReset() {
     ReleasePhotoCopy();
     g_colorCopy.Release();
     g_colorHudCopy.Release();
+    ReleaseFlash();
     ReleaseAoTex();
     ReleaseProbe();
     ReleaseCandidates();  // the engine recreates its targets after the Reset (and the listener collects them again)
@@ -1496,6 +1639,7 @@ void LoadSettings() {
     g_cvd = type;
     g_cvdStrength = std::clamp(config::GetFloat(kVision, L"ColorBlindStrength", 100.0f), 0.0f, 100.0f) / 100.0f;
     g_cvdHud = config::GetBool(kVision, L"ColorBlindHud", false);
+    g_flash = std::clamp(config::GetFloat(kVision, L"FlashReduction", 0.0f), 0.0f, 100.0f) / 100.0f;
 }
 
 bool Hook(SafetyHookMid& out, const PatchSpec& spec, safetyhook::MidHookFn fn) {
@@ -1572,6 +1716,8 @@ TestState GetTestState() {
     t.colorBlindHud = g_cvdHud.load(r);
     t.colorRuns = g_cvdRuns.load(r);
     t.colorHudRuns = g_cvdHudRuns.load(r);
+    t.flashReduction = g_flash.load(r);
+    t.flashRuns = g_flashRuns.load(r);
     return t;
 }
 

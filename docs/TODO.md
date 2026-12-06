@@ -43,6 +43,10 @@ Accessibility (picture), work/acc-visual:
 - [ ] **Colour-blind filter** (2026-12-06): each type at 100 % and 50 % in a colourful scene, screenshots compared with
   off (greys unchanged, reds / greens shifted); Colour filter on HUD: the HUD, inventory rarity colours and the title
   screen filtered too, no double filtering; log `PostFX: colour-blind filter (...) running ...`.
+- [ ] **Flash reduction** (2026-12-06): at 50 % and 100 %, a white hit flash, lightning (a storm area) and an explosion
+  dimmed; walking out of a cave into daylight brightens within about a second; no dark trails behind moving lights
+  or when turning the camera; the HUD and opening menus never dimmed; frame time cost (perf overlay); does the
+  game draw some flashes in the HUD (`HudScreenFade`), which this can't reach? Log `PostFX: flash reduction running`.
 
 Open decisions:
 - [ ] F2 menu hidden in release builds?
@@ -76,7 +80,7 @@ Open decisions:
   - aim as a toggle (and other holds)
   - hold instead of button mashing
   - captions for important sounds
-  - flash reduction
+  - flash reduction (built, In progress)
   - colour-blind filter (built, In progress)
   - larger menu text
   - controller remapping
