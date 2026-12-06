@@ -87,9 +87,7 @@
 
 #include <safetyhook.hpp>
 
-#include "assistlogic.h"
 #include "config.h"
-#include "fixes/assist.h"
 #include "fixes/framelimiter.h"
 #include "fixes/leveldefer.h"
 #include "log.h"
@@ -429,133 +427,11 @@ void* FindPlayer(bool explain) {
     return nullptr;
 }
 
-// ---- assist: damage taken / dealt (settings in fixes/assist.cpp, math in assistlogic.h)
-//
-// Which hits count: taken = the attacker (event +0x160) is a character that isn't one of Death's bodies (falls, kill
-// regions, traps and other hits without a character behind them keep the game's damage); dealt = the attacker is one
-// of Death's bodies (+0x160 or +0x168, as FromPlayer) or a character of Death's faction (his summons). "Character" is
-// the game's own class check against the Player class's parent class ("Player" is registered with parent "Character",
-// 0x140492EB0; the class chain's parent is at +0x10, as the game's isA-by-name walks it).
-
-using Faction_t = int(__fastcall*)(void*);
-Faction_t g_faction = nullptr;  // the game's getFactionID (patches.h kGetFactionId)
-constexpr int kKindOffset = 0x21;  // DamageEvent: byte, 4 = set-to-value hit (assistlogic::kKindSetToAttribute)
-std::atomic<int> g_assistLogged{0}, g_assistSkipLogged{0};
-
-void* CharacterClass() {
-    __try {
-        void* player = g_playerClass ? *g_playerClass : nullptr;
-        return player ? *reinterpret_cast<void**>(static_cast<char*>(player) + 0x10) : nullptr;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return nullptr;
-    }
-}
-
-bool IsCharacter(void* obj) {
-    if (!obj) return false;
-    void* character = CharacterClass();
-    if (!character) return false;
-    __try {
-        void* cls = VFunc<GetClass_t>(obj, 8)(obj);
-        return cls && VFunc<IsA_t>(cls, 0x20)(cls, character);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
-int Faction(void* obj) {  // -1 = none / unknown
-    if (!g_faction || !obj) return -1;
-    __try {
-        return g_faction(obj);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return -1;
-    }
-}
-
-int ReadKind(void* event) {
-    __try {
-        return *reinterpret_cast<uint8_t*>(static_cast<char*>(event) + kKindOffset);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return -1;
-    }
-}
-
-int MaxHealth(void* character);
-
-// An enemy character hit Death (or one of his bodies).
-bool EnemyHit(void* event) {
-    void* a = ReadAttacker(event, kAttackerOffset);
-    return a && !IsPlayerClass(a) && IsCharacter(a);
-}
-
-// Death, one of his bodies or a character on his side (summons) hit someone.
-bool HitForDeath(void* event) {
-    void* a = ReadAttacker(event, kAttackerOffset);
-    void* b = ReadAttacker(event, kAttacker2Offset);
-    if ((a && IsPlayerClass(a)) || (b && IsPlayerClass(b))) return true;
-    if (!a || !IsCharacter(a)) return false;
-    void* player = CallGetPlayer();
-    int mine = player ? Faction(player) : -1;
-    return mine >= 0 && Faction(a) == mine;
-}
-
-// Scales the event's damage for the assist setting; true if it changed it (*original = the game's value, *wrote = the
-// value written, put back after the game used it).
-bool AssistScale(void* self, void* event, bool taken, float* original, float* wrote) {
-    float factor = taken ? fixes::assist::DamageTakenFactor() : fixes::assist::DamageDealtFactor();
-    if (!event || factor == 1.f) return false;
-    float& damage = *reinterpret_cast<float*>(static_cast<char*>(event) + kDamageOffset);
-    if (!(damage > 0.f)) return false;
-    assistlogic::Hit h;
-    h.damage = damage;
-    h.kind = ReadKind(event);
-    h.counts = taken ? EnemyHit(event) : HitForDeath(event);
-    if (!h.counts) {
-        if (taken && g_assistSkipLogged++ < 10) {
-            void* a = ReadAttacker(event, kAttackerOffset);
-            logger::Info("Assist: damage taken {:.0f} kept (no enemy character behind it: attacker vtable RVA {:#x}, "
-                         "kind {})",
-                         damage, Rva(a ? VTableOf(a) : nullptr), h.kind);
-        }
-        return false;
-    }
-    if (factor < 1.f) h.maxHealth = static_cast<float>(MaxHealth(self));
-    float v = assistlogic::ScaleHit(h, factor);
-    if (v == damage) {
-        if (g_assistSkipLogged++ < 10)
-            logger::Info("Assist: damage {} {:.0f} kept (kind {}, max health {:.0f})", taken ? "taken" : "dealt", damage,
-                         h.kind, h.maxHealth);
-        return false;
-    }
-    if (g_assistLogged++ < 20) {
-        void* a = ReadAttacker(event, kAttackerOffset);
-        logger::Info("Assist: damage {} {:.0f} -> {:.0f} (x{:.2f}, attacker vtable RVA {:#x}, victim {:#x})",
-                     taken ? "taken" : "dealt", damage, v, factor, Rva(a ? VTableOf(a) : nullptr), Rva(VTableOf(self)));
-    }
-    *original = damage;
-    *wrote = v;
-    damage = v;
-    return true;
-}
-
-// Puts the game's damage back after the call, unless the game changed it itself (a boss script's result).
-void AssistRestore(void* event, float original, float wrote) {
-    float& damage = *reinterpret_cast<float*>(static_cast<char*>(event) + kDamageOffset);
-    if (damage == wrote) damage = original;
-}
-
 // ---- damage
 
 uintptr_t __fastcall PlayerDamageDetour(void* self, void* event) {
-    if ((g_god || g_devGod) && event) {
-        *reinterpret_cast<float*>(static_cast<char*>(event) + kDamageOffset) = 0.f;
-        return g_playerDmgHook.call<uintptr_t>(self, event);
-    }
-    float original = 0.f, wrote = 0.f;
-    bool scaled = AssistScale(self, event, true, &original, &wrote);
-    uintptr_t r = g_playerDmgHook.call<uintptr_t>(self, event);
-    if (scaled) AssistRestore(event, original, wrote);
-    return r;
+    if ((g_god || g_devGod) && event) *reinterpret_cast<float*>(static_cast<char*>(event) + kDamageOffset) = 0.f;
+    return g_playerDmgHook.call<uintptr_t>(self, event);
 }
 
 // Raises the damage above the victim's health when the player hits a non-player character. Returns the value it
@@ -666,35 +542,22 @@ void Restore(void* self, void* event, float wrote, float original, float healthB
                      creature ? (ReadDeadFlag(self) > 0 ? ", death handled" : ", death NOT handled yet") : "");
 }
 
-// Damage dealt is scaled first; one-hit kills then raise the (scaled) hit. Both put the game's damage back afterwards
-// (one-hit kills' Restore to the value from before the scaling).
-bool AssistDealt(void* self, void* event, float* original, float* wrote) {
-    if (!event || fixes::assist::DamageDealtFactor() == 1.f || self == g_player || IsPlayerClass(self)) return false;
-    return AssistScale(self, event, false, original, wrote);
-}
-
 uintptr_t __fastcall CharDamageDetour(void* self, void* event) {
     float original = event ? *reinterpret_cast<float*>(static_cast<char*>(event) + kDamageOffset) : 0.f;
-    float assistOriginal = 0.f, assistWrote = 0.f;
-    bool scaled = AssistDealt(self, event, &assistOriginal, &assistWrote);
     float healthBefore = 0.f;
     float wrote = OneHit(self, event, false, &healthBefore);
     uintptr_t r = g_charDmgHook.call<uintptr_t>(self, event);
     Restore(self, event, wrote, original, healthBefore, false, false);
-    if (scaled && wrote == 0.f) AssistRestore(event, assistOriginal, assistWrote);
     return r;
 }
 
 uintptr_t __fastcall CreatureDamageDetour(void* self, void* event) {
     float original = event ? *reinterpret_cast<float*>(static_cast<char*>(event) + kDamageOffset) : 0.f;
-    float assistOriginal = 0.f, assistWrote = 0.f;
-    bool scaled = AssistDealt(self, event, &assistOriginal, &assistWrote);
     bool boss = (g_oneHit || g_oneHitBoss) && IsBoss(self);
     float healthBefore = 0.f;
     float wrote = OneHit(self, event, boss, &healthBefore);
     uintptr_t r = g_creatureDmgHook.call<uintptr_t>(self, event);
     Restore(self, event, wrote, original, healthBefore, boss, true);
-    if (scaled && wrote == 0.f) AssistRestore(event, assistOriginal, assistWrote);
     return r;
 }
 
@@ -1841,8 +1704,6 @@ void Install() {
     g_haveXp = addExp != 0;
     bool player = g_getPlayer && (g_playerClass || g_addExpFn);  // needed to find and recognise the player
 
-    g_faction = reinterpret_cast<Faction_t>(memory::Resolve(patches::kGetFactionId));  // assist: summons' hits
-    if (!g_faction) logger::Write("Cheats: getFactionID not found; damage dealt counts only Death's own hits");
     g_haveGod = inl(g_playerDmgHook, patches::kPlayerApplyDamage, reinterpret_cast<void*>(&PlayerDamageDetour)) != 0;
     uintptr_t addHealth = memory::Resolve(patches::kAddHealth);
     if (addHealth) {
