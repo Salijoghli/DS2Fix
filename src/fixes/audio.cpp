@@ -127,9 +127,8 @@ void OnPostDone(safetyhook::Context& ctx) {
     auto listener = g_postListener.load(std::memory_order_acquire);
     auto watcher = g_postWatcher.load(std::memory_order_acquire);
     auto captions = g_captionWatcher.load(std::memory_order_acquire);
-    if (id && !listener && !watcher && !captions) return;
     auto voice = g_voiceWatcher.load(std::memory_order_acquire);
-    if (id && !listener && !watcher && !voice) return;
+    if (id && !listener && !watcher && !captions && !voice) return;
     const char* name = EventName(reinterpret_cast<const void*>(ctx.r14));
     if (!id) {
         g_refused.fetch_add(1, std::memory_order_relaxed);
