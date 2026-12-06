@@ -17,6 +17,7 @@
 #include "diag/diag.h"
 #include "devplaces_list.h"
 #include "fixes/camera.h"
+#include "fixes/captions.h"
 #include "fixes/climb.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/devtools.h"
@@ -244,6 +245,10 @@ void Player() {
 // Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
 // goes once the change is confirmed.
 void Testing() {
+    bool captionLog = fixes::captions::LogEvents();
+    if (ImGui::Checkbox("Captions: log sound event names", &captionLog)) fixes::captions::SetLogEvents(captionLog);
+    ImGui::SameLine();
+    ImGui::TextDisabled("every sound event name once in DS2Fix.log (Captions: event ...), to add captions (captionlogic.h)");
     bool climbFix = fixes::climb::ClimbFix();
     if (ImGui::Checkbox("Climb: stuck check per time", &climbFix)) fixes::climb::SetClimbFix(climbFix);
     ImGui::SameLine();
