@@ -1,4 +1,4 @@
-// Boss name and level ([HUD] BossName / BossLevel; decisions in enemyinfologic.h).
+// Boss name ([HUD] BossName; decisions in enemyinfologic.h).
 //
 // What the game does: an enemy's name, level and health are shown only by the lock-on reticle (HUD control
 // HudFocusTargetID, Hud+0x214, movie reticule_focus: mcCharInfo.txtName / txtLevel / mcHealthbar), while locked on. A
@@ -7,23 +7,23 @@
 // (Hud+0x218, reticule_focusboss: no text), and its health bar (hudcanvas _root.bosshealth, bottom centre) has no name
 // either. So a boss's name shows nowhere. Regular enemies are left as the game has them.
 //
-// BossName = Top: a text field DS2Fix adds to the HUD movie (hudcanvas _root.ds2EnemyName, plus a black copy under it
-// as a shadow; centred, in the HUD's own font, see the label section) shows the boss's name at the top centre of the
-// screen while its health bar is on screen (_root.bosshealth visible), in gameplay only. The description's name is a
-// text key ("$Creature.TheSwarm.Name"), looked up in the player's language. With a HUD layout that puts the bars at the
-// top (the boss bar's bounds reach the label's place), the name goes right under the bar instead.
-// The level goes after the name ("Name  Lv 12") while locked on to the boss (Game: the boss reticle on screen), also
-// while the boss is within LookDegrees of the middle of the screen (Looking: the angle between the camera's forward
-// axis, from the active camera's matrix, and the line to the boss at three heights), or never (Never).
+// BossName = Top: a text field DS2Fix adds to the HUD movie (hudcanvas _root.ds2EnemyName) shows the boss's name at the
+// top centre of the screen while its health bar is on screen (_root.bosshealth visible), in gameplay only, styled like
+// the reticle's txtName (font, colour, centred, no filters; size matched to how big the reticle's name looks on
+// screen, a bit larger). The description's name is a text key ("$Creature.TheSwarm.Name"), looked up in the player's
+// language. It sits on the top HUD row: centred on the health part's centre line (top corners) or the gear icon's
+// (bottom corners), as the HUD layout (preset, Custom, corner) last placed them (hud::Measured), and scaled with that
+// part's [HUDLayout] Scale; if that overlaps the health bars, potions, gear icon, minimap or the boss bar (at the top
+// in the bottom corners), it moves down right under it (enemyinfologic.h PlaceLabel). The reticle's own clip can't be used: it is a symbol of another movie (reticule_focus), and a movie
+// can only attach its own library's symbols.
+//
+// Also: LockedTarget() for gearscroll (the regular lock-on reticle's target while that reticle is on screen).
 #include "fixes/enemyinfo.h"
 
 #include <windows.h>
-#include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <cstdio>
 #include <cstring>
-#include <format>
 #include <mutex>
 #include <string>
 
@@ -40,52 +40,48 @@
 
 namespace fixes::enemyinfo {
 namespace {
-using ::enemyinfo::LevelMode;
 using ::enemyinfo::NameMode;
 
 constexpr int kHudFocusId = 0x214;      // Hud: HudFocusTargetID (regular enemies' lock-on reticle)
 constexpr int kFocusTarget = 0x1C8;     // reticle: the locked-on target (kept while hidden, see ReticleOn)
-constexpr int kHudBossFocusId = 0x218;  // Hud: HudBossFocusTargetID (the boss's lock-on reticle)
 constexpr int kBossManagerBoss = 0x70;  // boss manager: the registered boss (referenced by the manager)
 constexpr int kWorld = 0x58;            // WorldObject: World* (0 once out of the world)
 constexpr int kStats = 0x3D0;           // Character: float* stats (+0 health)
 constexpr int kDescName = 0x1F8;        // description: name handle
 constexpr int kFocusUpdateSlot = 0x228;
-constexpr int kCamera = 0x1D8, kCameraMatrix = 0xE0;  // World: GameCamera*; camera: its final matrix
-constexpr int kGetPosSlot = 0x70, kGetLevelSlot = 0x250, kFindByIdSlot = 0x238;
+constexpr int kFindByIdSlot = 0x238;
 constexpr const char* kLabel = "_root.ds2EnemyName";
-constexpr const char* kShadow = "_root.ds2EnemyNameShadow";
 constexpr const char* kBossBar = "_root.bosshealth";
 // hudcanvas stage 1280 x 720: a 760-wide box centred at the top.
-constexpr double kX = 260, kW = 760, kH = ::enemyinfo::kLabelHeight, kShadowOff = 2;
-constexpr double kLabelDepth = 15901, kShadowDepth = 15900;
+constexpr double kX = 260, kW = 760, kH = ::enemyinfo::kLabelHeight;
+constexpr double kLabelDepth = 15901;
 
-using GetPlayer_t = void*(__fastcall*)(void*);
 using ObjFn_t = void*(__fastcall*)(void*);
 using CStr_t = const char*(__fastcall*)(const void*);
-using GetPos_t = float*(__fastcall*)(void*, float*);
-using VInt_t = int(__fastcall*)(void*);
 using FindById_t = void*(__fastcall*)(void*, int);
 using Localize_t = bool(__fastcall*)(const char*, void**);  // (key with '$', Entry** out); Entry+8 = text
 
 ObjFn_t g_getDesc = nullptr;
 CStr_t g_cstr = nullptr;
 Localize_t g_localize = nullptr;
-void** g_worldPtr = nullptr;        // global holding the World singleton (0x141EEC2C0)
-void** g_bossManagerPtr = nullptr;  // global holding the boss manager (0x141EEC368; null until a boss registered)
+void** g_bossManagerPtr = nullptr;  // global holding the boss manager (0x141EEC368; null until made)
 uintptr_t g_focusUpdate = 0;        // the reticle classes' update (vtable slot 0x228, 0x14020A9D8)
 bool g_installed = false;
-bool g_camLogged = false;
 
-std::atomic<int> g_nameMode{0}, g_levelMode{0};
-std::atomic<float> g_lookDeg{::enemyinfo::kDefaultLookDegrees};
+std::atomic<int> g_nameMode{0};
 std::atomic<bool> g_probe{false};
+std::atomic<void*> g_lockedNow{nullptr};  // lock-on target as of the last HUD update (LockedTarget)
 
 // Game thread only (HUD update listener).
 void* g_labelRoot = nullptr;  // movie root the label was made in
 bool g_labelShown = false;
 std::string g_labelText;
 double g_labelY = -1;
+double g_labelScale = -1;
+::enemyinfo::PxRect g_lastGear;  // the gear icon's last place while drawn (game thread)
+int g_lastGearW = 0, g_lastGearH = 0;
+double g_labelCx = -1;  // the label's placed centre x (stage units)
+double g_textWidth = 0;  // the label's textWidth for its text (field units, scale 1)
 double g_labelCheckAt = 0;
 
 std::mutex g_statusMutex;
@@ -129,23 +125,11 @@ bool ReadAlive(void* obj) {
     }
 }
 
-bool ReadPos(void* obj, float out[3]) {
+void* ReadPtr(const void* base, int off) {
     __try {
-        float p[4] = {};
-        float* r = VFunc<GetPos_t>(obj, kGetPosSlot)(obj, p);
-        if (!r) return false;
-        out[0] = r[0], out[1] = r[1], out[2] = r[2];
-        return std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]);
+        return *reinterpret_cast<void* const*>(static_cast<const char*>(base) + off);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
-int ReadLevel(void* obj) {
-    __try {
-        return VFunc<VInt_t>(obj, kGetLevelSlot)(obj);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return 0;
+        return nullptr;
     }
 }
 
@@ -182,35 +166,11 @@ uint8_t* FocusControl(void* hud, int idOffset) {
     }
 }
 
-struct ReticleState {
-    bool visible = false;  // UIElement +0xF8 bit 0
-    float opacity = 0;     // UIElement +0x50
-};
-ReticleState ReadReticle(uint8_t* focus) {
-    ReticleState r;
+// The reticle control is on screen: UIElement +0xF8 bit 0 (visible) and +0x50 (opacity).
+bool ReticleShown(uint8_t* focus) {
     __try {
-        r.visible = (*reinterpret_cast<uint32_t*>(focus + 0xF8) & 1) != 0;
-        r.opacity = *reinterpret_cast<float*>(focus + 0x50);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
-    return r;
-}
-
-// The active camera's final matrix: [World+0x1D8]+0xE0, what World vtbl 0xF8 GetCameraMatrix copies (read directly, so
-// camera.cpp's per-frame hook on that call isn't run an extra time). World = the game's World singleton (pointer at
-// 0x141EEC2C0, the `mov rcx, [rip+X]` at +6 of getPlayer); a character's +0x58 is NOT it (run28: that object's +0x1D8
-// led to a zero matrix, angle 180 every frame).
-bool ReadCameraMatrix(float m[16]) {
-    if (!g_worldPtr) return false;
-    __try {
-        auto* world = static_cast<char*>(*g_worldPtr);
-        if (!world) return false;
-        auto* cam = *reinterpret_cast<char**>(world + kCamera);
-        if (!cam) return false;
-        std::memcpy(m, cam + kCameraMatrix, 16 * sizeof(float));
-        for (int i = 0; i < 16; ++i)
-            if (!std::isfinite(m[i])) return false;
-        return true;
+        return ::enemyinfo::ReticleOn((*reinterpret_cast<uint32_t*>(focus + 0xF8) & 1) != 0,
+                                      *reinterpret_cast<float*>(focus + 0x50));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -227,17 +187,21 @@ bool ObjNumber(const gfx::Value& obj, const char* name, double& out) {
 }
 
 // The bar is on screen (visible, not faded out) and where (getBounds in _root's units).
-bool BossBar(void* root, double& top, double& bottom) {
+bool BossBar(void* root, ::enemyinfo::StageRect& r, bool& haveRect) {
     double vis = 0, alpha = 0;
     if (!gfx::GetNumber(root, (std::string(kBossBar) + "._visible").c_str(), vis) || vis == 0) return false;
     if (gfx::GetNumber(root, (std::string(kBossBar) + "._alpha").c_str(), alpha) && alpha < 1) return false;
     gfx::Value space, b;
-    top = bottom = -1;
+    haveRect = false;
     if (gfx::GetValue(root, "_root", space)) {
         if (gfx::InvokeResult(root, (std::string(kBossBar) + ".getBounds").c_str(), &space, 1, b) && (b.type & 0x8F) >= 8 &&
             b.objif) {
-            double t = 0, bt = 0;
-            if (ObjNumber(b, "yMin", t) && ObjNumber(b, "yMax", bt) && bt > t) top = t, bottom = bt;
+            double l = 0, t = 0, rr = 0, bt = 0;
+            if (ObjNumber(b, "xMin", l) && ObjNumber(b, "yMin", t) && ObjNumber(b, "xMax", rr) && ObjNumber(b, "yMax", bt) &&
+                bt > t && rr > l) {
+                r = {l, t, rr, bt};
+                haveRect = true;
+            }
         }
         gfx::ReleaseValue(b);
     }
@@ -245,26 +209,24 @@ bool BossBar(void* root, double& top, double& bottom) {
     return true;
 }
 
-// ---- the label (hudcanvas text fields)
+// ---- the label (hudcanvas text field)
 //
 // A text field made with createTextField has a default TextFormat whose font the HUD movie doesn't have: Scaleform
-// then draws a box for every letter (seen in game with HTML <font face="$MenuFontLarge">: boxes, at the field's left
-// edge). The label gets its own TextFormat instead (_root.ds2EnemyFmt: the field's own, with font, size, colour and
-// centring set), plain text, embedded fonts. The font is the first of kFonts that passes a glyph check: with a real
-// font "MMMMMMMM" lays out much wider than "iiiiiiii"; missing glyphs are all the same box.
+// then draws a box for every letter. The label gets its own TextFormat (_root.ds2EnemyFmt: the field's own, set to the
+// reticle name's font, colour and centring, size kNameSize), plain text, embedded fonts. Glyph check: with a font the
+// movie has, "MMMMMMMM" lays out much wider than "iiiiiiii"; missing glyphs are all the same box. If the reticle's font
+// fails it, the label stays hidden (logged).
 
-constexpr const char* kFonts[] = {"$MenuFontMedium", "Ascender Serif", "$MenuFontLarge", "Ascender Sans"};
 constexpr const char* kFmt = "_root.ds2EnemyFmt";
-constexpr double kFontSize = 24;
-std::string g_font;       // font the label uses ("" = none passed the glyph check)
-double g_glyphRatio = 0;  // textWidth("MMMMMMMM") / textWidth("iiiiiiii") of the font picked (or of the last tried)
+std::string g_font;       // font the label uses ("" = it failed the glyph check)
+double g_glyphRatio = 0;  // textWidth("MMMMMMMM") / textWidth("iiiiiiii")
 
-bool MakeField(void* root, const char* path, double depth, double x, double y) {
-    const char* name = path + 6;  // after "_root."
-    gfx::Value a[6] = {gfx::Value::String(name), gfx::Value::Number(depth), gfx::Value::Number(x),
-                       gfx::Value::Number(y),    gfx::Value::Number(kW),    gfx::Value::Number(kH)};
+bool MakeField(void* root) {
+    gfx::Value a[6] = {gfx::Value::String(kLabel + 6), gfx::Value::Number(kLabelDepth),
+                       gfx::Value::Number(kX),         gfx::Value::Number(::enemyinfo::kLabelTop),
+                       gfx::Value::Number(kW),         gfx::Value::Number(kH)};
     gfx::Invoke(root, "_root.createTextField", a, 6);
-    std::string f = path;
+    std::string f = kLabel;
     double probe = 0;
     if (!gfx::GetNumber(root, (f + "._x").c_str(), probe)) return false;
     gfx::SetValue(root, (f + ".selectable").c_str(), gfx::Value::Bool(false));
@@ -277,20 +239,6 @@ bool MakeField(void* root, const char* path, double depth, double x, double y) {
     return true;
 }
 
-// Gives the field the format _root.ds2EnemyFmt with this font and colour (for text set from now on).
-bool ApplyFormat(void* root, const std::string& f, const char* font, double color) {
-    gfx::SetString(root, (std::string(kFmt) + ".font").c_str(), font);
-    gfx::SetNumber(root, (std::string(kFmt) + ".color").c_str(), color);
-    gfx::Value fmt;
-    if (!gfx::GetValue(root, kFmt, fmt) || (fmt.type & 0x8F) < 8) {
-        gfx::ReleaseValue(fmt);
-        return false;
-    }
-    bool ok = gfx::Invoke(root, (f + ".setNewTextFormat").c_str(), &fmt, 1);
-    gfx::ReleaseValue(fmt);
-    return ok;
-}
-
 double TextWidth(void* root, const std::string& f, const char* text) {
     gfx::SetString(root, (f + ".text").c_str(), text);
     double w = 0;
@@ -298,35 +246,34 @@ double TextWidth(void* root, const std::string& f, const char* text) {
     return w;
 }
 
-// Makes the format object from the label's own and picks the font (glyph check). False if no format object.
+// The reticle name's format on the label, then the glyph check. False if no format object.
 bool SetUpFormat(void* root) {
-    std::string f = kLabel;
+    std::string f = kLabel, fmtPath = kFmt;
     gfx::Value fmt;
     bool ok = gfx::InvokeResult(root, (f + ".getTextFormat").c_str(), nullptr, 0, fmt) && (fmt.type & 0x8F) >= 8 &&
               gfx::SetValue(root, kFmt, fmt);
     gfx::ReleaseValue(fmt);
     if (!ok) return false;
-    gfx::SetNumber(root, (std::string(kFmt) + ".size").c_str(), kFontSize);
-    gfx::SetString(root, (std::string(kFmt) + ".align").c_str(), "center");
-    gfx::SetValue(root, (std::string(kFmt) + ".bold").c_str(), gfx::Value::Bool(false));
-    g_font.clear();
-    for (const char* font : kFonts) {
-        if (!ApplyFormat(root, f, font, 0xFFFFFF)) continue;
-        double wi = TextWidth(root, f, "iiiiiiii"), wm = TextWidth(root, f, "MMMMMMMM");
-        g_glyphRatio = wi > 0 ? wm / wi : 0;
-        logger::Info("EnemyInfo: font {}: width of MMMMMMMM {:.1f}, of iiiiiiii {:.1f}", font, wm, wi);
-        if (::enemyinfo::GlyphsDrawn(wm, wi)) {
-            g_font = font;
-            break;
-        }
+    gfx::SetString(root, (fmtPath + ".font").c_str(), ::enemyinfo::kReticleFont);
+    gfx::SetNumber(root, (fmtPath + ".size").c_str(), ::enemyinfo::kNameSize);
+    gfx::SetNumber(root, (fmtPath + ".color").c_str(), ::enemyinfo::kReticleNameColor);
+    gfx::SetString(root, (fmtPath + ".align").c_str(), "center");
+    gfx::SetValue(root, (fmtPath + ".bold").c_str(), gfx::Value::Bool(false));
+    gfx::SetValue(root, (fmtPath + ".italic").c_str(), gfx::Value::Bool(false));
+    gfx::SetNumber(root, (fmtPath + ".letterSpacing").c_str(), 0);
+    gfx::SetValue(root, (fmtPath + ".kerning").c_str(), gfx::Value::Bool(true));
+    if (!gfx::GetValue(root, kFmt, fmt) || (fmt.type & 0x8F) < 8) {
+        gfx::ReleaseValue(fmt);
+        return false;
     }
+    gfx::Invoke(root, (f + ".setNewTextFormat").c_str(), &fmt, 1);
+    gfx::ReleaseValue(fmt);
+    double wi = TextWidth(root, f, "iiiiiiii"), wm = TextWidth(root, f, "MMMMMMMM");
     gfx::SetString(root, (f + ".text").c_str(), "");
-    if (g_font.empty()) {
-        logger::Info("EnemyInfo: no font of the HUD movie draws the label's letters; the label stays hidden");
-        return true;
-    }
-    ApplyFormat(root, std::string(kShadow), g_font.c_str(), 0x000000);
-    ApplyFormat(root, f, g_font.c_str(), 0xFFFFFF);
+    g_glyphRatio = wi > 0 ? wm / wi : 0;
+    g_font = ::enemyinfo::GlyphsDrawn(wm, wi) ? ::enemyinfo::kReticleFont : "";
+    logger::Info("EnemyInfo: font {}: width of MMMMMMMM {:.1f}, of iiiiiiii {:.1f}{}", ::enemyinfo::kReticleFont, wm, wi,
+                 g_font.empty() ? ": letters not drawn, the boss name stays hidden" : "");
     return true;
 }
 
@@ -341,49 +288,60 @@ bool EnsureLabel(void* root) {
     g_labelShown = false;
     g_labelText.clear();
     g_labelY = -1;
-    if (!MakeField(root, kShadow, kShadowDepth, kX + kShadowOff, ::enemyinfo::kLabelTop + kShadowOff) ||
-        !MakeField(root, kLabel, kLabelDepth, kX, ::enemyinfo::kLabelTop) || !SetUpFormat(root)) {
+    g_labelScale = -1;
+    g_labelCx = -1;
+    if (!MakeField(root) || !SetUpFormat(root)) {
         static int logged = 0;
-        if (logged++ < 3) logger::Info("EnemyInfo: could not add the name label to the HUD movie");
+        if (logged++ < 3) logger::Info("EnemyInfo: could not add the boss name to the HUD movie");
         return false;
     }
     g_labelRoot = root;
-    logger::Info("EnemyInfo: name label added to the HUD movie (font {})", g_font.empty() ? "none" : g_font);
+    logger::Info("EnemyInfo: boss name label added to the HUD movie");
     return !g_font.empty();
 }
 
 void HideLabel() {
     if (!g_labelRoot || !g_labelShown) return;
-    if (LabelExists(g_labelRoot)) {
+    if (LabelExists(g_labelRoot))
         gfx::SetValue(g_labelRoot, (std::string(kLabel) + "._visible").c_str(), gfx::Value::Bool(false));
-        gfx::SetValue(g_labelRoot, (std::string(kShadow) + "._visible").c_str(), gfx::Value::Bool(false));
-    }
     g_labelShown = false;
 }
 
-void ShowLabel(void* root, const std::string& text, double y) {
+// Text first (its width decides the placement), then PlaceAndShow.
+bool SetLabelText(void* root, const std::string& text) {
     double now = timing::Seconds();
     bool check = root != g_labelRoot || !g_labelShown || now >= g_labelCheckAt;
     if (check) {
         g_labelCheckAt = now + 1.0;
         if (!EnsureLabel(root)) {
             HideLabel();
-            return;
+            return false;
         }
     }
     if (text != g_labelText) {
         gfx::SetString(root, (std::string(kLabel) + ".text").c_str(), text.c_str());
-        gfx::SetString(root, (std::string(kShadow) + ".text").c_str(), text.c_str());
         g_labelText = text;
+        g_textWidth = 0;
+        gfx::GetNumber(root, (std::string(kLabel) + ".textWidth").c_str(), g_textWidth);
     }
-    if (y != g_labelY) {
-        gfx::SetNumber(root, (std::string(kLabel) + "._y").c_str(), y);
-        gfx::SetNumber(root, (std::string(kShadow) + "._y").c_str(), y + kShadowOff);
-        g_labelY = y;
+    return true;
+}
+
+void PlaceAndShow(void* root, const ::enemyinfo::Placement& p) {
+    std::string f = kLabel;
+    if (p.scale != g_labelScale || p.cx != g_labelCx) {
+        gfx::SetNumber(root, (f + "._xscale").c_str(), p.scale * 100);
+        gfx::SetNumber(root, (f + "._yscale").c_str(), p.scale * 100);
+        gfx::SetNumber(root, (f + "._x").c_str(), p.cx - kW * p.scale / 2);  // centred on p.cx
+        g_labelScale = p.scale;
+        g_labelCx = p.cx;
+    }
+    if (p.y != g_labelY) {
+        gfx::SetNumber(root, (f + "._y").c_str(), p.y);
+        g_labelY = p.y;
     }
     if (!g_labelShown) {
         gfx::SetValue(root, (std::string(kLabel) + "._visible").c_str(), gfx::Value::Bool(true));
-        gfx::SetValue(root, (std::string(kShadow) + "._visible").c_str(), gfx::Value::Bool(true));
         g_labelShown = true;
     }
 }
@@ -395,27 +353,15 @@ void Publish(const Status& s) {
     g_status = s;
 }
 
-std::atomic<void*> g_lockedNow{nullptr};  // lock-on target as of the last HUD update (LockedTarget)
-
-void* ReadPtr(const void* base, int off) {
-    __try {
-        return *reinterpret_cast<void* const*>(static_cast<const char*>(base) + off);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return nullptr;
-    }
-}
-
 void OnHudUpdate(void* hud, void* movie) {
     // Regular lock-on target, for gearscroll (lock-on wheel): the reticle's target while the reticle is on screen.
     {
         uint8_t* focus = FocusControl(hud, kHudFocusId);
         void* target = focus ? ReadPtr(focus, kFocusTarget) : nullptr;
-        ReticleState rs = target ? ReadReticle(focus) : ReticleState{};
-        g_lockedNow.store(target && ::enemyinfo::ReticleOn(rs.visible, rs.opacity) ? target : nullptr,
-                          std::memory_order_relaxed);
+        g_lockedNow.store(target && ReticleShown(focus) ? target : nullptr, std::memory_order_relaxed);
     }
+
     auto nameMode = static_cast<NameMode>(g_nameMode.load(std::memory_order_relaxed));
-    auto levelMode = static_cast<LevelMode>(g_levelMode.load(std::memory_order_relaxed));
     bool probe = g_probe.load(std::memory_order_relaxed);
     void* root = movie ? *reinterpret_cast<void**>(static_cast<char*>(movie) + 0x18) : nullptr;
     if (root != g_labelRoot && g_labelRoot) {  // another HUD movie: the old label went with the old one
@@ -423,84 +369,118 @@ void OnHudUpdate(void* hud, void* movie) {
         g_labelShown = false;
         g_labelText.clear();
         g_labelY = -1;
+        g_labelScale = -1;
+        g_labelCx = -1;
     }
-    if (nameMode != NameMode::Top) {
-        HideLabel();
-        if (probe) {
-            Status st;
-            st.frame = framelimiter::Frame();
-            st.installed = g_installed;
-            st.nameMode = static_cast<int>(nameMode);
-            st.levelMode = static_cast<int>(levelMode);
-            Publish(st);
-        }
-        return;
-    }
-
     Status st;
     st.frame = framelimiter::Frame();
     st.installed = g_installed;
     st.nameMode = static_cast<int>(nameMode);
-    st.levelMode = static_cast<int>(levelMode);
+    if (nameMode != NameMode::Top) {
+        HideLabel();
+        if (probe) Publish(st);
+        return;
+    }
 
     void* boss = ReadBoss();
     st.bossRegistered = boss != nullptr;
     st.bossAlive = boss && ReadAlive(boss);
     const char* name = st.bossAlive ? ReadName(boss) : nullptr;
-    double barTop = -1, barBottom = -1;
-    st.bossBar = root && BossBar(root, barTop, barBottom);
-    st.barTop = barTop;
-    st.barBottom = barBottom;
-
-    if (uint8_t* focus = FocusControl(hud, kHudBossFocusId)) {
-        ReticleState rs = ReadReticle(focus);
-        st.reticleVisible = rs.visible;
-        st.reticleOpacity = rs.opacity;
-        st.locked = name && ::enemyinfo::ReticleOn(rs.visible, rs.opacity);
-    }
-    if (name) {
-        st.name = name;
-        st.level = ReadLevel(boss);
-        float m[16] = {}, cam[3] = {}, fwd[3] = {}, ep[3] = {};
-        bool haveM = ReadCameraMatrix(m);
-        st.cameraOk = haveM && ::enemyinfo::CameraFromMatrix(m, cam, fwd);
-        bool haveE = ReadPos(boss, ep);
-        if (st.cameraOk && haveE) {
-            float best = 180;
-            for (float h : {0.f, 120.f, 240.f}) {
-                float p[3] = {ep[0], ep[1], ep[2] + h};
-                best = std::min(best, ::enemyinfo::AngleFromView(cam, fwd, p));
-            }
-            st.angle = best;
-        }
-        if (!g_camLogged && (probe || !st.cameraOk)) {  // once: the raw numbers the angle comes from
-            g_camLogged = true;
-            logger::Info("EnemyInfo: camera matrix {} [{:.2f} {:.2f} {:.2f} {:.2f} | {:.2f} {:.2f} {:.2f} {:.2f} | {:.2f} "
-                         "{:.2f} {:.2f} {:.2f} | {:.1f} {:.1f} {:.1f} {:.2f}] -> cam ({:.1f}, {:.1f}, {:.1f}) fwd ({:.3f}, "
-                         "{:.3f}, {:.3f}); boss {} ({:.1f}, {:.1f}, {:.1f}); angle {:.1f}",
-                         haveM ? (st.cameraOk ? "ok" : "no unit axis") : "not read", m[0], m[1], m[2], m[3], m[4], m[5],
-                         m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15], cam[0], cam[1], cam[2], fwd[0],
-                         fwd[1], fwd[2], haveE ? "at" : "not read", ep[0], ep[1], ep[2], st.angle);
-        }
-        st.looking = ::enemyinfo::Looking(st.angle, g_lookDeg.load(std::memory_order_relaxed));
-        st.showLevel = ::enemyinfo::ShowLevel(levelMode, st.locked, st.looking);
-    }
+    if (name) st.name = name;
+    ::enemyinfo::StageRect bar;
+    bool haveBar = false;
+    st.bossBar = root && BossBar(root, bar, haveBar);
+    st.barTop = haveBar ? bar.t : -1;
+    st.barBottom = haveBar ? bar.b : -1;
     bool inGameplay = gamestate::InGameplay() && !framelimiter::Loading();
     st.labelWanted = root && ::enemyinfo::ShowLabel(nameMode, inGameplay, hud::HiddenNow(), name != nullptr, st.bossBar);
-    st.labelY = ::enemyinfo::LabelY(barTop >= 0, barTop, barBottom);
-    if (st.labelWanted) ShowLabel(root, ::enemyinfo::LabelText(st.name, st.level, st.showLevel), st.labelY);
-    else HideLabel();
+    if (st.labelWanted && SetLabelText(root, st.name)) {
+        // Line up with the top HUD row as the HUD layout (preset / Custom / corner) last placed it (hud::Measured, on
+        // screen, about once a second), and keep clear of the parts that could be in the way.
+        hud::MeasuredRect mr[hud::kMeasuredRects];
+        int sw = 0, sh = 0;
+        uint64_t frame = 0;
+        ::enemyinfo::PxRect health, gear, bars, avoid[8];
+        double healthScale = 100, gearScale = 100;
+        int n = 0;
+        if (hud::Measured(mr, sw, sh, frame)) {
+            auto px = [](const hud::MeasuredRect& r) {
+                ::enemyinfo::PxRect q;
+                q.valid = r.valid && r.r > r.l && r.b > r.t;
+                q.l = r.l, q.t = r.t, q.r = r.r, q.b = r.b;
+                return q;
+            };
+            health = px(mr[0]);  // hudpresets::kPartKeys order: Health, Potions, ActiveGear, BossHealth, ...
+            bars = px(mr[hud::kBarsRect]);
+            gear = px(mr[2]);
+            // The gear icon isn't drawn without gear (run35: the name sat 60 px off the gap's middle): its last place
+            // on this screen size stands in.
+            if (gear.valid && mr[2].visible) {
+                g_lastGear = gear;
+                g_lastGearW = sw, g_lastGearH = sh;
+            } else if (g_lastGear.valid && g_lastGearW == sw && g_lastGearH == sh) {
+                gear = g_lastGear;
+                st.gearLastKnown = true;
+            } else {
+                gear.valid = false;
+            }
+            healthScale = mr[0].scale;
+            gearScale = mr[2].scale;
+            for (int i : {0, 1, 2, hud::kMinimapRect}) avoid[n++] = px(mr[i]);
+            for (int i : {hud::kAmmoRect, hud::kPromptRect, hud::kOverheatRect})
+                if (mr[i].visible) avoid[n++] = px(mr[i]);
+        }
+        // The name stays at the plain top centre (lining it up with the health / gear row was tried and dropped after
+        // review in game): no preset scale; it still keeps clear of the HUD parts and the boss bar.
+        ::enemyinfo::PxRect none;
+        ::enemyinfo::Placement pl = ::enemyinfo::PlaceLabel(sw, sh, none, healthScale, none, gearScale, avoid, n,
+                                                            haveBar ? &bar : nullptr, g_textWidth, &bars);
+        st.labelY = pl.y;
+        st.labelScale = pl.scale;
+        st.alignCentre = pl.centre;
+        st.aligned = ::enemyinfo::AlignedName(pl.aligned);
+        st.moved = pl.moved;
+        st.labelCx = pl.cx;
+        st.gapL = pl.gapL, st.gapR = pl.gapR;
+        PlaceAndShow(root, pl);
+    } else {
+        HideLabel();
+    }
 
     st.font = g_font;
     st.glyphRatio = g_glyphRatio;
     if (probe && root && g_labelRoot == root && LabelExists(root)) {
+        std::string f = kLabel;
         st.labelFound = true;
         double v = 0;
-        gfx::GetNumber(root, (std::string(kLabel) + "._visible").c_str(), v);
+        gfx::GetNumber(root, (f + "._visible").c_str(), v);
         st.labelVisible = v != 0;
-        gfx::GetString(root, (std::string(kLabel) + ".text").c_str(), st.labelText);
-        gfx::GetNumber(root, (std::string(kLabel) + ".textWidth").c_str(), st.labelWidth);
-        gfx::GetNumber(root, (std::string(kLabel) + "._y").c_str(), st.labelReadY);
+        gfx::GetString(root, (f + ".text").c_str(), st.labelText);
+        gfx::GetNumber(root, (f + ".textWidth").c_str(), st.labelWidth);
+        gfx::GetNumber(root, (f + "._y").c_str(), st.labelReadY);
+        gfx::GetNumber(root, (f + "._yscale").c_str(), st.labelReadScale);
+        gfx::GetNumber(root, (f + "._x").c_str(), st.labelReadX);
+        // Where the text itself is: TextField.getLineMetrics(0).x is the line's left edge inside the field (it is what
+        // the centring did), .width its width; both in field units, scaled by _xscale. Fallback: the box's middle.
+        double sc = st.labelReadScale / 100;
+        st.labelReadCx = st.labelReadX + kW * sc / 2;
+        gfx::Value line0 = gfx::Value::Number(0), lm;
+        if (gfx::InvokeResult(root, (f + ".getLineMetrics").c_str(), &line0, 1, lm) && (lm.type & 0x8F) >= 8 && lm.objif) {
+            double lx = 0, lw = 0;
+            if (ObjNumber(lm, "x", lx) && ObjNumber(lm, "width", lw) && lw > 0) {
+                st.labelReadCx = st.labelReadX + (lx + lw / 2) * sc;
+                st.lineMetrics = true;
+            }
+        }
+        gfx::ReleaseValue(lm);
+        gfx::Value fmt;  // the format the text has now (read back: what the player sees)
+        if (gfx::InvokeResult(root, (f + ".getTextFormat").c_str(), nullptr, 0, fmt) && (fmt.type & 0x8F) >= 8 &&
+            gfx::SetValue(root, "_root.ds2EnemyFmtNow", fmt)) {
+            gfx::GetString(root, "_root.ds2EnemyFmtNow.font", st.fmtFont);
+            gfx::GetNumber(root, "_root.ds2EnemyFmtNow.size", st.fmtSize);
+            gfx::GetNumber(root, "_root.ds2EnemyFmtNow.color", st.fmtColor);
+        }
+        gfx::ReleaseValue(fmt);
     }
     Publish(st);
 }
@@ -508,19 +488,8 @@ void OnHudUpdate(void* hud, void* movie) {
 
 void Reload() {
     int n = static_cast<int>(::enemyinfo::ParseName(config::GetString(L"HUD", L"BossName").c_str()));
-    int l = static_cast<int>(::enemyinfo::ParseLevel(config::GetString(L"HUD", L"BossLevel").c_str()));
-    int on = g_nameMode.exchange(n), ol = g_levelMode.exchange(l);
-    if (on != n || ol != l)
-        logger::Info("EnemyInfo: boss name {}, level {}", n ? "at the top" : "game (none)",
-                     l == 0 ? "game (locked on)" : l == 1 ? "looking or locked on" : "never");
+    if (g_nameMode.exchange(n) != n) logger::Info("EnemyInfo: boss name {}", n ? "at the top" : "game (none)");
 }
-
-void SetLookDegrees(float deg) {
-    if (!(deg >= ::enemyinfo::kMinLookDegrees)) deg = ::enemyinfo::kMinLookDegrees;
-    if (deg > ::enemyinfo::kMaxLookDegrees) deg = ::enemyinfo::kMaxLookDegrees;
-    g_lookDeg = deg;
-}
-float LookDegrees() { return g_lookDeg.load(std::memory_order_relaxed); }
 
 void* LockedTarget() { return g_lockedNow.load(std::memory_order_relaxed); }
 
@@ -542,7 +511,6 @@ void Install() {
         return insn && b[0] == 0x48 && b[1] == 0x8B && b[2] == modrm ? reinterpret_cast<void**>(memory::RelTarget(insn, 3, 7))
                                                                       : nullptr;
     };
-    if (uintptr_t gp = memory::Resolve(patches::kGetPlayer)) g_worldPtr = movRip(gp + 6, 0x0D);
     g_bossManagerPtr = movRip(memory::Resolve(patches::kBossManagerRef), 0x0D);
     if (uintptr_t site = memory::Resolve(patches::kSacrificeDescCall)) g_getDesc = reinterpret_cast<ObjFn_t>(call(site));
     if (uintptr_t site = memory::Resolve(patches::kSacrificeCStrCall)) g_cstr = reinterpret_cast<CStr_t>(call(site));
@@ -555,17 +523,14 @@ void Install() {
             if (InImage(upd)) g_focusUpdate = upd;
         }
     }
-    g_installed = g_bossManagerPtr && g_getDesc && g_cstr && g_worldPtr && g_focusUpdate;
-    if (!g_bossManagerPtr || !g_getDesc || !g_cstr) {
-        logger::Info("EnemyInfo: NOT installed (boss manager {}, desc {}, name {})", g_bossManagerPtr != nullptr,
+    g_installed = g_bossManagerPtr && g_getDesc && g_cstr;
+    if (!g_focusUpdate) logger::Info("EnemyInfo: lock-on reticle class not found; LockedTarget stays empty");
+    if (!g_installed)
+        logger::Info("EnemyInfo: boss name NOT available (boss manager {}, desc {}, name {})", g_bossManagerPtr != nullptr,
                      g_getDesc != nullptr, g_cstr != nullptr);
-        return;
-    }
-    if (!g_worldPtr) logger::Info("EnemyInfo: World not found; the level never shows for looking at the boss");
-    if (!g_focusUpdate) logger::Info("EnemyInfo: lock-on reticle class not found; lock-on on the boss is not known");
-    hud::AddUpdateListener(&OnHudUpdate);
+    hud::AddUpdateListener(&OnHudUpdate);  // also for LockedTarget
     Reload();
-    logger::Info("EnemyInfo: installed (boss manager, World {}, reticle {}, localize {})", g_worldPtr != nullptr,
-                 g_focusUpdate != 0, g_localize != nullptr);
+    logger::Info("EnemyInfo: installed (boss name {}, reticle {}, localize {})", g_installed, g_focusUpdate != 0,
+                 g_localize != nullptr);
 }
 }  // namespace fixes::enemyinfo
