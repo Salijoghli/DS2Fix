@@ -206,8 +206,11 @@ const char* LastText(bl::Last l) {
     return l == bl::Last::Activate ? "up (activated)" : l == bl::Last::Deactivate ? "down (deactivated)" : "down (no call)";
 }
 
+ScriptCallListener g_listener = nullptr;  // set once at startup, before gameplay
+
 // Entry of the script-function call (rcx = object, rdx = const Name* function).
 void OnCallScript(safetyhook::Context& ctx) {
+    if (ScriptCallListener l = g_listener) l(reinterpret_cast<void*>(ctx.rcx), reinterpret_cast<const void*>(ctx.rdx));
     uint64_t f = ReadHash(reinterpret_cast<const Name*>(ctx.rdx));
     if (f != kActivate && f != kDeactivate) return;
     void* obj = reinterpret_cast<void*>(ctx.rcx);
@@ -364,5 +367,11 @@ void Install(const std::wstring& gameDir) {
     framelimiter::AddTickListener(&OnTick);
     logger::Info("Barrier: angel barrier rescue installed{}",
                  g_test ? " (TEST: DS2Fix_barriertest, acts without the flag after 3 s near a barrier that is up)" : "");
+}
+
+bool SetScriptCallListener(ScriptCallListener fn) {
+    if (!g_callHook) return false;
+    g_listener = fn;
+    return true;
 }
 }  // namespace fixes::barrier
