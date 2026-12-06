@@ -21,6 +21,7 @@
 #include "fixes/devtools.h"
 #include "fixes/gearscroll.h"
 #include "fixes/gun.h"
+#include "fixes/sacrifice.h"
 #include "fixes/foundry.h"
 #include "fixes/hud.h"
 #include "fixes/rolleyball.h"
@@ -227,6 +228,10 @@ void Player() {
 // Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
 // goes once the change is confirmed.
 void Testing() {
+    bool warn = fixes::sacrifice::WarnLegendary();
+    if (ImGui::Checkbox("Sacrifice: ask before a legendary", &warn)) fixes::sacrifice::SetWarnLegendary(warn);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the game's sacrifice question (as for possessed weapons) also for legendaries; off: none");
     bool targetScale = fixes::gun::AimTargetScaleFix();
     if (ImGui::Checkbox("Aim: target name at lock-on size", &targetScale)) fixes::gun::SetAimTargetScaleFix(targetScale);
     ImGui::SameLine();

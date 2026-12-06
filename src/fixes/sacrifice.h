@@ -28,6 +28,11 @@ int ModifierCount(void* item);                  // item+0x340 (-1 if unreadable)
 std::string ClassName(const void* object);      // script class name, e.g. "weapons/weapon_tonfa_lich_spines"
 std::string AbilityLabel(const std::string& key);  // the game's translation of the key ("Lich Lightning")
 std::string NoteFor(void* possessed, void* candidate);  // the sacrifice panel line for this pair ("" = none)
+// The text of the game's sacrifice question when `candidate` is a legendary (a special ability, not possessed), ""
+// when DS2Fix leaves the question to the game (sacrificelogic::WarnBeforeSacrifice / WarnText).
+std::string WarnFor(void* possessed, void* candidate);
+bool WarnLegendary();  // F2 Dev > Testing: the game's sacrifice question also before a legendary (session only)
+void SetWarnLegendary(bool on);
 // The sacrifice decision and copy, exactly as a sacrifice runs them, with the roll forced to win. Returns the copied
 // modifier now attached to `possessed`, or nullptr (verdict logged).
 void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin);
