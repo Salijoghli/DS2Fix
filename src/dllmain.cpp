@@ -31,6 +31,7 @@
 #include "fixes/devtools.h"
 #include "fixes/inventory.h"
 #include "fixes/inventorygrid.h"
+#include "fixes/shop.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/damagenumbers.h"
 #include "fixes/uimemory.h"
@@ -135,6 +136,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
     fixes::inventorygrid::Install();   // after appearancemenu: pads the grid list after the catalog filled it
+    fixes::shop::Install();  // after itemhelp (window lookups feed gamestate) and gamestate
     fixes::devtools::Install(g_dir);   // dev toolkit (F2 Dev tab, DS2Fix_devtest); after cheats, hud and worldmap
     diag::Install(g_dir);  // last: the patch summary covers every hook above; watchdog / health thread
     fixes::title::NoteHooksDone();  // Start in your last save picks the save once this is over

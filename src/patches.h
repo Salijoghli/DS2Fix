@@ -1563,6 +1563,33 @@ inline constexpr PatchSpec kFocusTargetCtor{
     "D4 01 00 00",
     5, 0x20A982, 0};
 
+// Shops (src/fixes/shop.cpp). The merchant screens' UI control, script class MerchantMenu (natives registered at
+// 0x14024B4BE..0x14024C4BA; Vulgrim's ui_vulgrim_menu/vendermenu holds one): +0x178 the merchant's script object,
+// +0x180 mode (0 = the player buys), +0x190 Item** shown list, +0x198 its count (merchantIndex = position).
+// MerchantMenu::commitTransaction(menu, int index, int count) (0x14024FAB0): one purchase of list entry `index`
+// (count only for stacks; anything else is one item, a clone when the item's DepletesFromMerchant is off), takes the
+// gilt and Boatman coins, then fires the merchant script's onItemPurchased(player, item) and onTransactionComplete(menu)
+// (Vulgrim's boxes roll their loot in the first and open the "Random Item" popup in the second). No funds or room
+// check of its own (canTransactionCommit is asked first). Inline hook.
+inline constexpr PatchSpec kMerchantCommit{
+    "shop.commitTransaction",
+    "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 B8 48 81 EC 10 01 00 00 48 C7 45 08 FE FF FF FF", 0,
+    0x24FAB0, 0};
+// Script Merchant.generateItemsWithAttributeLevelTable (0x1404BC3A0): rolls items from a loot table. Merchant scripts
+// use it for their stock and Vulgrim's (and the DLC merchants') boxes for what a box gives. Mid hook at the entry.
+inline constexpr PatchSpec kMerchantLootRoll{
+    "shop.generateItems",
+    "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 50 83 64 24 40 00 49 8B D9 41 8B F8 48 8B F2 E8 ?? ?? ?? ?? 48 8B 84 24 "
+    "88 00 00 00",
+    0, 0x4BC3A0, 0};
+// Script WindowManager.dialogResult(int) (0x140233744): (wm, ScriptValue** value; the reference is consumed). What a
+// popup's buttons end in (ui_core/genericpopup returnTrue = dialogResult(1)): the overlay's setDialogResults and the
+// active window's setDialogResultsEx get the value. Called, not hooked.
+inline constexpr PatchSpec kDialogResult{
+    "shop.dialogResult",
+    "48 89 54 24 10 53 57 48 83 EC 38 48 C7 44 24 28 FE FF FF FF 48 8B FA 48 8B D9 8B 05 ?? ?? ?? ??", 0, 0x233744,
+    0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kGameTime, kFocusSuspend, kFocusResume, kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kIdleHeartbeat, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,

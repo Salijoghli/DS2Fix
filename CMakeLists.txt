@@ -136,6 +136,7 @@ add_library(DS2Fix SHARED
     src/fixes/keymove.cpp
     src/fixes/gun.cpp
     src/fixes/sacrifice.cpp
+    src/fixes/shop.cpp
     src/fixes/sacrificescript.cpp
     src/fixes/gnomad.cpp
     src/fixes/savebackup.cpp
