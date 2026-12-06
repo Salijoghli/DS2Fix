@@ -581,6 +581,8 @@ void WatchKeys(double now) {
         if (result && g_game && result != &g_holdDropped) result = nullptr;  // the game drops on a tap
         bool want = result == &g_holdDropped;                                // a hold drops, a tap keeps
         if (result) *result = dropped == want && (!chest || g_press.used) ? 1 : -1;
+        if (chest && !g_press.used)
+            logger::Info("EarthGunTest: tap at the chest: the game did NOT use the press (chest not opened) FAILED");
         logger::Info("EarthGunTest: {:.1f} s after the interact press{}{}{}: context {} -> {}, {}gun {}{}",
                      g_press.window, *what ? " (" : "", what, *what ? ")" : "", g_press.ctx0, ctx,
                      g_press.used ? "used by the game, " : "", dropped ? "DROPPED" : "kept",
