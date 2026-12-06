@@ -57,6 +57,8 @@
 //   colours, the icon (img://<package>/<texture>, the way the inventory loads item icons, smoothed) masked to the
 //   disc. Its sources are tried in order, 2 s each (pickup art, small icon, then the gold quest circle).
 //   Text fields copy the legend's Fast Travel label (format, font embedding, drop shadow).
+//   ds2ColBack / ds2ColPBack: a dark translucent rounded panel behind the legend's / panel's shown rows, below them,
+//   so the text reads over light-grey rooms (the map can be panned anywhere under it).
 
 #include "fixes/collectibles.h"
 
@@ -79,7 +81,9 @@
 #include "fixes/waypoint.h"
 #include "fixes/worldmap.h"
 #include "gfx.h"
+#include "legendrowlogic.h"
 #include "log.h"
+#include "mapiconlogic.h"
 
 namespace fixes::collectibles {
 namespace {
@@ -153,12 +157,13 @@ constexpr float kFoundAlpha = 0.55f, kFoundIcon = 0.45f;  // found (Collected = 
 // (about 1:1 to 1.5:1 on screen) so they aren't blown up blurry. Found ones are darker (kMapFoundIcon) and a little
 // see-through; art on a disc stays opaque (a see-through square would show its edges on the disc).
 constexpr float kHalo = 1.14f, kHaloAlpha = 0.5f;
-constexpr float kBackedDisc = 0.8f, kSquareDiag = 1.42f, kSmallArtMax = 44.0f;  // user: stonebites were barely visible at 26
+constexpr float kBackedDisc = 0.8f, kSquareDiag = 1.42f, kSmallArtMax = 44.0f;  // stonebites were barely visible at 26
 constexpr float kMapFoundIcon = 0.5f, kMapFoundAlpha = 0.8f;
-// Items closer than kSpreadNear of the marker size on screen are spread on a small circle (kSpreadRadius of the
-// marker size) around their middle, in a fixed order, so they don't cover each other. Map icon units are taken as
-// the movie's stage units (1280 across the screen) to turn that into world units.
-constexpr float kSpreadNear = 0.75f, kSpreadRadius = 0.5f, kIconUnitsAcross = 1280.0f;
+// Items closer than kSpreadNear of the marker size are spread on a small circle (kSpreadRadius of the marker size)
+// around their middle, in a fixed order, so they don't cover each other. Both are measured once, at the map's own
+// scale (no zoom; mapiconlogic::SpreadAtGameZoom with worldmap::GameIconParams), so the spread positions are fixed
+// on the map: icons never move when zooming or panning.
+constexpr float kSpreadNear = 0.75f, kSpreadRadius = 0.5f;
 // Size on the map, in the game's map icon units (the quad drawer scales them to the screen exactly as the game's own
 // markers, so the ratio holds at any resolution): the quest marker's size at the game's zoom, growing as DS2Fix's
 // zoom goes in, (1 / zoom) ^ kGrow, clamped to kMinSize .. kMaxSize of the marker (zoom 0.5: 1.23, 0.25: 1.4,
@@ -579,37 +584,12 @@ void OnIconPass(void* map, int level, float dt) {
             items.push_back({idx, s.x, s.y, got && mode == kDim});
         }
     }
-    // Spread the ones that would overlap (groups of items within kSpreadNear of each other, in table order).
-    if (haveView && items.size() > 1 && view[2] > view[0]) {
-        float perUnit = (view[2] - view[0]) / kIconUnitsAcross;  // world units per map icon unit
-        float nearDist = badge * kSpreadNear * perUnit, radius = badge * kSpreadRadius * perUnit;
-        std::vector<int> group(items.size(), -1);
-        for (size_t i = 0; i < items.size(); ++i) {
-            if (group[i] >= 0) continue;
-            group[i] = static_cast<int>(i);
-            std::vector<size_t> members{i};
-            for (size_t m = 0; m < members.size(); ++m)  // everything chained to the group
-                for (size_t j = i + 1; j < items.size(); ++j)
-                    if (group[j] < 0 && std::fabs(items[j].x - items[members[m]].x) < nearDist &&
-                        std::fabs(items[j].y - items[members[m]].y) < nearDist) {
-                        group[j] = static_cast<int>(i);
-                        members.push_back(j);
-                    }
-            if (members.size() < 2 || members.size() > 8) continue;  // a dense field (zoomed out): left as is
-            float cx = 0, cy = 0;
-            for (size_t m : members) {
-                cx += items[m].x;
-                cy += items[m].y;
-            }
-            cx /= members.size();
-            cy /= members.size();
-            for (size_t k = 0; k < members.size(); ++k) {
-                float a = 3.14159265f * (1.0f + 2.0f * k / members.size());  // first one to the left
-                items[members[k]].x = cx + radius * std::cos(a);
-                items[members[k]].y = cy + radius * std::sin(a);
-            }
-        }
-    }
+    // Spread the ones that would overlap (groups of items within kSpreadNear of each other, in table order), at
+    // the map's own scale: fixed world positions, the same at every zoom (mapiconlogic.h).
+    float refWidth = 0, iconScale = 0, vpW = 0;
+    if (worldmap::GameIconParams(refWidth, iconScale, vpW))
+        mapiconlogic::SpreadAtGameZoom(items, refWidth, iconScale, vpW, waypoint::kMarkerSize, kSpreadNear,
+                                       kSpreadRadius);
     for (const Item& it : items) {
         const auto& s = d::kSpots[it.idx];
         bool dim = it.dim;
@@ -695,9 +675,17 @@ constexpr ULONGLONG kIconTimeoutMs = 2000;  // a source not loaded by then: the 
 void* g_uiRoot = nullptr;
 bool g_uiFailed = false, g_uiOff = false;
 double g_uiDepth = 0;
-std::string g_legendText[kTypes], g_panelText[kTypes];  // text set per row (cache)
+// Rows shown and the text written per row (legendrowlogic): reset whenever the fields are (re)created.
+legendrowlogic::Rows g_legendRowState, g_panelRowState;
 int g_legendRows = 0;
-int g_legendMask = -1, g_panelMask = -1;  // types shown (bit per type), -1 = not laid out
+// Read-back check of the shown rows' text fields (every kTextCheckMs): rows found without their text, per list
+// (0 legend, 1 panel), for the test; logged once per list.
+constexpr ULONGLONG kTextCheckMs = 500;
+ULONGLONG g_textCheckAt[2] = {};
+std::string g_noText[2];
+bool g_noTextLogged[2] = {};
+constexpr const char* kBackName[2] = {"ds2ColBack", "ds2ColPBack"};  // backing clips (legend, panel)
+int g_backDirty[2] = {};  // frames the backing is still redrawn
 bool g_panelLogged = false;
 std::string g_lastPanel;  // for the test
 
@@ -801,7 +789,7 @@ bool BuildBadge(void* root, UiBadge& b, const char* name, double depth, int type
         gfx::Invoke(root, (b.path + ".createEmptyMovieClip").c_str(), m, 2);
     }
     double r = kUiBadge / 2;
-    // No rim or disc (user, 2026-12-01: the circles are gone on the map, so here too): only the icon, cut to a circle
+    // No rim or disc (2026-12-01: the circles are gone on the map, so here too): only the icon, cut to a circle
     // so square-backed art (relics, stonebites) shows no corners.
     Disc(root, b.path + ".msk", r, 0xFFFFFF);
     gfx::Value m[2] = {gfx::Value::String("img"), gfx::Value::Number(1)};
@@ -933,6 +921,12 @@ bool BuildUi(void* root) {
     if (!(depth > 0 && depth < 1048000)) depth = 1100;
     depth += 20;  // room for the worldmap legend row's clips
     g_uiDepth = depth;
+    // Backings below every row (depth - 1 / - 2: the rows use depth + 1 .. + 24).
+    for (int which = 0; which < 2; ++which) {
+        gfx::Value mk[2] = {gfx::Value::String(kBackName[which]), gfx::Value::Number(depth - 1 - which)};
+        gfx::Invoke(root, Pv("createEmptyMovieClip").c_str(), mk, 2);
+        gfx::SetNumber(root, (Pv(kBackName[which]) + "._visible").c_str(), 0);
+    }
     PanelBox& p = g_panelBox;
     p = PanelBox{};
     gfx::GetNumber(root, Pv("m_LocationName._x").c_str(), p.x);
@@ -961,40 +955,121 @@ bool BuildUi(void* root) {
     return true;
 }
 
-void SetText(void* root, const std::string& field, const std::string& text, std::string& cache) {
-    if (text == cache) return;
-    cache = text;
-    gfx::SetString(root, (Pv(field) + ".text").c_str(), text.c_str());
+// Backing behind a list's shown rows (0 legend, 1 panel): a dark translucent rounded panel around the badges and the
+// text actually there (each field's textWidth), kBackPad around it. Hidden without rows. Reported in play (2026-12-02): legend
+// text over light-grey rooms was hard to read.
+constexpr uint32_t kBackRgb = 0x0A0A0C;
+constexpr double kBackAlpha = 72, kBackPad = 7, kBackRadius = 7;
+
+void RoundRect(void* root, const std::string& clip, double x0, double y0, double x1, double y1, double r) {
+    r = std::min({r, (x1 - x0) / 2, (y1 - y0) / 2});
+    auto to = [&](const char* fn, double x, double y) {
+        gfx::Value xy[2] = {gfx::Value::Number(x), gfx::Value::Number(y)};
+        gfx::Invoke(root, (clip + fn).c_str(), xy, 2);
+    };
+    auto curve = [&](double cx, double cy, double x, double y) {
+        gfx::Value v[4] = {gfx::Value::Number(cx), gfx::Value::Number(cy), gfx::Value::Number(x), gfx::Value::Number(y)};
+        gfx::Invoke(root, (clip + ".curveTo").c_str(), v, 4);
+    };
+    gfx::Invoke(root, (clip + ".clear").c_str(), nullptr, 0);
+    gfx::Value fill[2] = {gfx::Value::Number(kBackRgb), gfx::Value::Number(kBackAlpha)};
+    gfx::Invoke(root, (clip + ".beginFill").c_str(), fill, 2);
+    to(".moveTo", x0 + r, y0);
+    to(".lineTo", x1 - r, y0);
+    curve(x1, y0, x1, y0 + r);
+    to(".lineTo", x1, y1 - r);
+    curve(x1, y1, x1 - r, y1);
+    to(".lineTo", x0 + r, y1);
+    curve(x0, y1, x0, y1 - r);
+    to(".lineTo", x0, y0 + r);
+    curve(x0, y0, x0 + r, y0);
+    gfx::Invoke(root, (clip + ".endFill").c_str(), nullptr, 0);
 }
 
-// Rows of badge + text for the types in `mask` (row k = the k-th type shown). `firstY`: the first row's top
-// (top-down), or with `fromBottom` the last row's. `badgeX`: the badges' centre.
-void LayoutRows(void* root, UiBadge* badges, const char* txtFmt, std::string* cache, const std::string* text,
-                int mask, int& lastMask, double badgeX, double firstY, bool fromBottom, int which) {
-    int n = 0;
-    for (int t = 0; t < kTypes; ++t) n += (mask >> t) & 1;
-    int row = 0;
-    for (int t = 0; t < kTypes; ++t) {
-        bool show = (mask >> t) & 1;
+void DrawBacking(void* root, int which, const UiBadge* badges, const char* txtFmt, int mask) {
+    std::string clip = Pv(kBackName[which]);
+    double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (int t = 0; mask > 0 && t < kTypes; ++t) {
+        if (!((mask >> t) & 1)) continue;
         char txt[32];
         std::snprintf(txt, sizeof(txt), txtFmt, t);
-        if (mask != lastMask) {  // layout changed: place / hide
-            gfx::SetNumber(root, (badges[t].path + "._visible").c_str(), show ? 1 : 0);
-            gfx::SetNumber(root, (Pv(txt) + "._visible").c_str(), show ? 1 : 0);
-            if (show) {
-                double y = fromBottom ? firstY - (n - 1 - row) * kRowGap : firstY + row * kRowGap;
+        std::string field = Pv(txt);
+        double bx = 0, by = 0, fx = 0, fy = 0, fw = 0, tw = 0, scale = 100;
+        gfx::GetNumber(root, (badges[t].path + "._x").c_str(), bx);
+        gfx::GetNumber(root, (badges[t].path + "._y").c_str(), by);
+        gfx::GetNumber(root, (field + "._x").c_str(), fx);
+        gfx::GetNumber(root, (field + "._y").c_str(), fy);
+        gfx::GetNumber(root, (field + "._width").c_str(), fw);
+        gfx::GetNumber(root, (field + ".textWidth").c_str(), tw);
+        gfx::GetNumber(root, (field + "._xscale").c_str(), scale);
+        double w = std::clamp(tw * scale / 100 + 4, 0.0, fw);  // the field's text (2 px margins each side)
+        double tx0 = which ? fx + fw - w : fx, tx1 = which ? fx + fw : fx + w;
+        x0 = std::min({x0, bx - kUiBadge / 2, tx0});
+        x1 = std::max({x1, bx + kUiBadge / 2, tx1});
+        y0 = std::min({y0, by - kUiBadge / 2, fy + 1});
+        y1 = std::max({y1, by + kUiBadge / 2, fy + kRowGap});
+    }
+    if (x1 <= x0 || y1 <= y0) {
+        gfx::SetNumber(root, (clip + "._visible").c_str(), 0);
+        return;
+    }
+    RoundRect(root, clip, x0 - kBackPad, y0 - kBackPad, x1 + kBackPad, y1 + kBackPad, kBackRadius);
+    gfx::SetNumber(root, (clip + "._visible").c_str(), 1);
+}
+
+// Rows of badge + text (legendrowlogic): a row shows only with text (a type with no spots in the shown map has none),
+// stacked in type order; `firstY`: the first row's top (top-down), or with `fromBottom` the last row's. `badgeX`: the
+// badges' centre. The map screen re-creates the fields on the same movie (reopening the map, another map shown), so
+// UpdateUi resets the row state after BuildUi and every shown row is written again. Every kTextCheckMs the shown rows'
+// fields are read back; one that lost its text is written again on the next frame (logged once per list).
+void LayoutRows(void* root, UiBadge* badges, const char* txtFmt, legendrowlogic::Rows& rows, const std::string* text,
+                double badgeX, double firstY, bool fromBottom, int which) {
+    legendrowlogic::RowAction act[kTypes];
+    int mask = rows.Update(kTypes, text, firstY, fromBottom, kRowGap, act);
+    bool changed = false;
+    ULONGLONG now = GetTickCount64();
+    bool check = now - g_textCheckAt[which] >= kTextCheckMs;
+    if (check) {
+        g_textCheckAt[which] = now;
+        g_noText[which].clear();
+    }
+    for (int t = 0; t < kTypes; ++t) {
+        char txt[32];
+        std::snprintf(txt, sizeof(txt), txtFmt, t);
+        std::string field = Pv(txt);
+        const legendrowlogic::RowAction& a = act[t];
+        changed |= a.layout || a.writeText;
+        if (a.layout) {
+            gfx::SetNumber(root, (badges[t].path + "._visible").c_str(), a.visible ? 1 : 0);
+            gfx::SetNumber(root, (field + "._visible").c_str(), a.visible ? 1 : 0);
+            if (a.visible) {
                 gfx::SetNumber(root, (badges[t].path + "._x").c_str(), badgeX);
-                gfx::SetNumber(root, (badges[t].path + "._y").c_str(), y + kUiBadge / 2);
-                gfx::SetNumber(root, (Pv(txt) + "._y").c_str(), y - 1);
+                gfx::SetNumber(root, (badges[t].path + "._y").c_str(), a.y + kUiBadge / 2);
+                gfx::SetNumber(root, (field + "._y").c_str(), a.y - 1);
             }
         }
-        if (show) {
-            SetText(root, txt, text[t], cache[t]);
-            ++row;
+        if (a.writeText) {
+            gfx::SetString(root, (field + ".text").c_str(), text[t].c_str());
+        } else if (check && !text[t].empty()) {
+            std::string got;
+            if (!gfx::GetString(root, (field + ".text").c_str(), got) || got != text[t]) {
+                g_noText[which] += std::string(g_noText[which].empty() ? "" : ", ") + d::kTypes[t].label;
+                rows.Forget(t);
+                if (!g_noTextLogged[which]) {
+                    g_noTextLogged[which] = true;
+                    logger::Info("Collectibles: {} row {} read back '{}' instead of '{}'; written again",
+                                 which ? "panel" : "legend", d::kTypes[t].label, got, text[t]);
+                }
+            }
         }
         PollBadge(root, badges[t], which);  // hidden ones load too, so they are ready when shown
     }
-    lastMask = mask;
+    // The backing follows the rows; once more on the next frame, in case a text's width settles a frame late.
+    if (changed) g_backDirty[which] = 2;
+    if (g_backDirty[which] > 0) {
+        --g_backDirty[which];
+        DrawBacking(root, which, badges, txtFmt, mask);
+    }
 }
 
 void UpdateProbe(void* root) {
@@ -1060,10 +1135,9 @@ void UpdateUi(void* root) {
     if (root != g_uiRoot) {
         g_uiRoot = root;
         g_uiFailed = false;
-        for (auto& s : g_legendText) s = "\x01";
-        for (auto& s : g_panelText) s = "\x01";
+        g_legendRowState.Reset();
+        g_panelRowState.Reset();
         g_legendRows = -1;
-        g_legendMask = g_panelMask = -1;
         for (int t = 0; t < kTypes; ++t) g_legendBadge[t] = g_panelBadge[t] = UiBadge{};
         g_probeBuilt = false;
     }
@@ -1075,6 +1149,10 @@ void UpdateUi(void* root) {
             g_uiFailed = true;
             return;
         }
+        // New, empty fields (the map page was rebuilt on the same movie): lay out and write every row again.
+        g_legendRowState.Reset();
+        g_panelRowState.Reset();
+        g_legendRows = -1;
         logger::Write("Collectibles: map panel and legend created");
     }
     if (g_probeWanted || (g_probeBuilt && !g_probeDone)) UpdateProbe(root);
@@ -1086,7 +1164,6 @@ void UpdateUi(void* root) {
 
     // Hover panel: a dungeon group under the screen centre (selection rectangle) or the pointer.
     std::string panel, ptext[kTypes];
-    int pmask = 0;
     float view[4];
     if (mi >= 0 && worldmap::ViewRect(view)) {
         double mx = -1000, my = -1000;
@@ -1112,7 +1189,6 @@ void UpdateUi(void* root) {
                 char line[128];
                 std::snprintf(line, sizeof(line), "%s  %d / %d%s", d::kTypes[t].label, got, total, TurnInNote(t));
                 ptext[t] = line;
-                pmask |= 1 << t;
                 panel += (panel.empty() ? "" : "\n") + ptext[t];
             }
             if (!g_panelLogged && !panel.empty()) {
@@ -1124,13 +1200,13 @@ void UpdateUi(void* root) {
         }
     }
     const PanelBox& p = g_panelBox;
-    LayoutRows(root, g_panelBadge, "ds2ColPTxt%d", g_panelText, ptext, pmask, g_panelMask,
-               p.x + p.w - kUiBadge / 2, p.y + p.h, false, 1);
+    LayoutRows(root, g_panelBadge, "ds2ColPTxt%d", g_panelRowState, ptext, p.x + p.w - kUiBadge / 2, p.y + p.h,
+               false, 1);
     g_lastPanel = panel;
 
     // Legend: the shown map with its dungeons, enabled types that have any.
     std::string text[kTypes];
-    int mask = 0, rows = 0;
+    int rows = 0;
     if (mi >= 0 && !questOpen) {
         for (int t = 0; t < kTypes; ++t) {
             if (!g_show[t].load()) continue;
@@ -1144,14 +1220,13 @@ void UpdateUi(void* root) {
             char line[128];
             std::snprintf(line, sizeof(line), "%s  %d / %d%s", d::kTypes[t].label, got, total, TurnInNote(t));
             text[t] = line;
-            mask |= 1 << t;
             ++rows;
         }
     }
-    int before = g_legendMask;
-    LayoutRows(root, g_legendBadge, "ds2ColTxt%d", g_legendText, text, mask, g_legendMask, kLegendX + kUiBadge / 2,
-               kLegendBottom, true, 0);
-    if (mask != before) {
+    int before = g_legendRowState.Mask();
+    LayoutRows(root, g_legendBadge, "ds2ColTxt%d", g_legendRowState, text, kLegendX + kUiBadge / 2, kLegendBottom,
+               true, 0);
+    if (g_legendRowState.Mask() != before) {
         if (rows > 0 && rows != g_legendRows) logger::Info("Collectibles: legend {} rows", rows);
         g_legendRows = rows;
     }
@@ -1236,10 +1311,13 @@ Stats Read() {
     s.saveWorlds = g_saveWorlds;
     ReleaseSRWLockShared(&g_worldsLock);
     s.panel = g_lastPanel;
+    s.legendNoText = g_noText[0];
+    s.panelNoText = g_noText[1];
     s.legendRows = std::max(0, g_legendRows);
     for (int t = 0; t < kTypes; ++t) {
         const UiBadge& b = g_legendBadge[t];
-        if (g_legendMask >= 0 && (g_legendMask & (1 << t))) {
+        int lmask = g_legendRowState.Mask(), pmask = g_panelRowState.Mask();
+        if (lmask >= 0 && (lmask & (1 << t))) {
             std::string name = d::kTypes[t].label;
             if (b.state == 0) s.legendNoIcon += (s.legendNoIcon.empty() ? "" : ", ") + name;
             else ++s.legendIcons;
@@ -1251,7 +1329,7 @@ Stats Read() {
                           d::kTypes[t].label, SrcUrl(kTypeIcon[t], b.src).substr(6).c_str(), b.w, b.h);
             s.legendSources += line;
         }
-        if (g_panelMask > 0 && (g_panelMask & (1 << t))) {
+        if (pmask > 0 && (pmask & (1 << t))) {
             ++s.panelRows;
             if (g_panelBadge[t].state) ++s.panelIcons;
         }
