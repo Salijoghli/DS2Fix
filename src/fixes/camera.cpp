@@ -98,7 +98,11 @@
 //           down to 50 units from his focus point; only at the very top of the range does he leave the frame
 //           (2026-12-04, reported in play: aiming the demon gun steeply up left only his head at the bottom edge).
 // Shake     Every camera shake is added through one function; its horizontal / vertical power are scaled (0 = the
-//           shake is not added at all; its screen blur still plays). Shakes started during cinematics are left alone.
+//           shake is not added at all), and so is the radial screen blur that comes with many shakes (hits, landings,
+//           slams; patches::kShakeBlurArg). Shakes started during cinematics are left alone, except at 0 %: then no
+//           shake blur plays anywhere, cutscenes included (accessibility: no blur for players with motion sickness).
+//           The game has no other motion blur: the D3D9 renderer sets up MotionBlur / CameraBlur materials but never
+//           draws them (postfx.cpp).
 // Jump      Jump camera hold (always on; the jump camera probe can switch it off): when Death leaves
 // camera    the ground by a jump or an attack (Space jump, jump attack, air combo, launcher), the rendered camera keeps
 //           its take-off height and pitch until he lands; it still follows him horizontally and turns with the mouse
@@ -591,8 +595,15 @@ std::atomic<bool> g_landShakeSkip{false};     // F2 Dev Testing switch; off = th
 
 std::atomic<unsigned> g_landShakesSkipped{0};
 std::atomic<bool> g_logLandShake{false};
+std::atomic<bool> g_logShakeBlur{false};
 
 void OnShakeAdd(safetyhook::Context& ctx) {
+    float& blur = *reinterpret_cast<float*>(ctx.rsp + patches::kShakeBlurArg);
+    float k = g_shake.load(std::memory_order_relaxed);
+    if (k <= 0.0f && blur != 0.0f) {  // 0 %: no shake blur anywhere (cutscenes too)
+        if (!g_logShakeBlur.exchange(true)) logger::Info("Camera: shake blur removed (shake 0%, game blur {:.2f})", blur);
+        blur = 0.0f;
+    }
     // A normal jump landing's shake: skipped (the jump camera keeps landings still). Falls and heavy landings keep it.
     if (g_landShakeSkip.load(std::memory_order_relaxed) &&
         CamSeconds() < g_landShakeUntil.load(std::memory_order_relaxed) &&
@@ -605,15 +616,15 @@ void OnShakeAdd(safetyhook::Context& ctx) {
         g_landShakesSkipped.fetch_add(1, std::memory_order_relaxed);
         return;
     }
-    float k = g_shake.load(std::memory_order_relaxed);
     if (k == 1.0f) return;
     if (ScriptedCamera(g_world.load(std::memory_order_relaxed))) return;
     float h = ctx.xmm2.f32[0], v = ctx.xmm3.f32[0];
     if (!g_logShake.exchange(true))
-        logger::Info("Camera: shake x{:.2f} applied (game power {:.2f} / {:.2f} -> {:.2f} / {:.2f})", k, h, v, h * k,
-                     v * k);
+        logger::Info("Camera: shake x{:.2f} applied (game power {:.2f} / {:.2f} -> {:.2f} / {:.2f}, blur {:.2f} -> {:.2f})",
+                     k, h, v, h * k, v * k, blur, blur * k);
     ctx.xmm2.f32[0] = h * k;
     ctx.xmm3.f32[0] = v * k;
+    blur *= k;
 }
 
 // ---- NPC dialogue camera
