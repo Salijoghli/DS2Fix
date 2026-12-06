@@ -67,6 +67,7 @@
 
 #include <safetyhook.hpp>
 
+#include "diag/diag.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/gametiming.h"
@@ -357,6 +358,7 @@ double ReaderCpu() {
 }
 
 void CountRead(HANDLE f, DWORD n) {
+    diag::MainThreadBeat();  // the hang watchdog: a main thread reading files is busy, not hung
     g_reads.fetch_add(1, std::memory_order_relaxed);
     g_bytes.fetch_add(n, std::memory_order_relaxed);
     g_files[FileOf(f)].bytes.fetch_add(n, std::memory_order_relaxed);
@@ -410,6 +412,7 @@ DWORD BufferedFlags(DWORD access, DWORD disp, DWORD flags, const std::string& pa
 
 HANDLE WINAPI HookCreateFileW(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp,
                               DWORD flags, HANDLE tmpl) {
+    diag::MainThreadBeat();
     std::string name = path ? Narrow(path) : std::string();
     if (path) flags = BufferedFlags(access, disp, flags, name);
     HANDLE h = g_createW(path, access, share, sa, disp, flags, tmpl);
@@ -422,6 +425,7 @@ HANDLE WINAPI HookCreateFileW(LPCWSTR path, DWORD access, DWORD share, LPSECURIT
 
 HANDLE WINAPI HookCreateFileA(LPCSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp,
                               DWORD flags, HANDLE tmpl) {
+    diag::MainThreadBeat();
     std::string name = path ? path : "";
     if (path) flags = BufferedFlags(access, disp, flags, name);
     HANDLE h = g_createA(path, access, share, sa, disp, flags, tmpl);
