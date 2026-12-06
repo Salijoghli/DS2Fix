@@ -24,14 +24,6 @@ Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[
 - **Centre dot** (off): Accessibility → **Centre dot** (`[Vision] CenterDot`) shows a small dot in the middle of the
   screen during gameplay, against motion sickness, with a size (`CenterDotSize`, 3 px at 1080p) and opacity
   (`CenterDotOpacity`, 80 %). Hidden in menus, cutscenes, dialogue and photo mode.
-- **Damage taken / dealt** (Accessibility → Assist, both 100 %): scale the damage Death takes from enemies (25-200 %)
-  and the damage his attacks, summons and Soul Splitter bodies do (50-300 %), at any difficulty. Falls, traps and
-  scripted kills are unchanged; the difficulty and its achievements are not touched. `[Assist] DamageTaken`,
-  `DamageDealt`
-- **Game speed** (Accessibility → Game speed, 100 %): 50-125 % speed for the game world, for more time to react;
-  menus, cutscenes and dialogue run at normal speed and sound keeps its pitch. An optional **Speed key** switches it
-  on and off while playing. `[Assist] GameSpeed`, `GameSpeedKey`
-- **Mono audio** (optional, off): Accessibility → Audio → **Mono audio** mixes left and right together so both ears
 - **Mono audio** (optional, off): Accessibility → Sound → **Mono audio** mixes left and right together so both ears
   (or every speaker) hear the whole game sound. `[Audio] Mono`
 - **Sound captions** (optional, off): Accessibility → Sound → **Sound captions** shows short captions for important
