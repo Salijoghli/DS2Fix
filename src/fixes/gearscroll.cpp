@@ -89,6 +89,24 @@
 // (D-pad by default) are DS2Fix's own and hidden from the game, so they switch gear in focus anyway (the game's
 // target switch on the pad is the right stick).
 //
+// Gear refresh after a story swap (vanilla #48, "Phasewalker unusable at the first portal after Lilith"; quit and
+// continue fixes it). Lilith's onLilithAddPhasewalker (lilith/lilith_quest, in her scene) does
+// getInventory().removeItem(items/death_voidwalker) and then addItem(items/gear_phasewalker). The removal detaches the
+// Voidwalker (item vfunc 0x458: an equipped item is unequipped, 0x550, which raises onUnequip -> removeProxy); the add
+// attaches the Phasewalker (vfunc 0x450), which equips it (vfunc 0x540: equipped flag +0x330, hotkey from AutoHotkey,
+// onEquip -> onEquipDelay -> its portal Proxy) right away or later. Something of that is left stale until a load: the
+// active gear can still be the removed Voidwalker, and the Voidwalker's late onUnload (removeProxy) can take the
+// portal proxy away after the Phasewalker made it. A load attaches every saved item afresh, and an item saved as
+// equipped is equipped again through 0x540 (0x14066E9E4), with the active gear restored from the save.
+// DS2Fix does the same for the swapped item: four times a second it reads the gear owner's Gear container (gear-class
+// items, their radial slot and equipped flag) and the active gear; when one item of a radial slot left and exactly one
+// new item of that slot came (scriptfixlogic.h gearswap::Detect: same owner), it waits for 1 s of gameplay in a row
+// (the swap happens inside her scene), then: unequip (if flagged equipped) and equip through the item's own vfuncs,
+// as a load would, and make it the active gear with the game's setter when the removed item was the active one or the
+// active gear is no longer owned. Separately, an active gear that is not owned any more for 1 s of gameplay, with an
+// owned item in the radial slot it had, is replaced by that item. Logged "GearScroll: gear swap ..." / "GearScroll:
+// gear refresh ..."; F2 Dev > Testing "Gear refresh after a story swap" (on by default).
+//
 // Only in real gameplay (gamestate::InGameplay: not paused or loading, the gameplay HUD up, no menu window such as
 // the merchant / Vulgrim / trainer / tome / chronicle in front, no cutscene or NPC dialogue camera), and not while
 // the radial menu, the world map or the DS2Fix menu is open. Elsewhere the wheel and the controller buttons are left
@@ -99,7 +117,9 @@
 
 #include <windows.h>
 #include <intrin.h>
+#include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <xinput.h>
@@ -126,10 +146,13 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "scriptfixlogic.h"
 #include "timing.h"
 
 namespace fixes::gearscroll {
 namespace {
+void GearRefreshTick();  // gear refresh after a story swap (#48), defined below
+std::atomic<bool> g_refreshOn{true};  // F2 Dev > Testing "Gear refresh after a story swap"
 constexpr const wchar_t* kSection = L"Gear";
 constexpr int kMaxGear = 16;
 constexpr const char* kInstantIcon = "ui_icons_small/ui_hudicon_splitter";  // the only instant-use gear
@@ -755,6 +778,7 @@ bool TickGuarded(void* owner, long dw, int pad, int use) {
 
 // Game thread, start of every frame.
 void OnTick() {
+    GearRefreshTick();  // also outside gameplay: the swap happens in a scene
     long wheel = input::WheelTotal();
     long dw = wheel - g_lastWheel;
     void* owner = g_owner;
@@ -944,6 +968,12 @@ void SetFocusWheelGear(bool on) {
 }
 void* Owner() { return g_owner; }
 
+bool GearRefresh() { return g_refreshOn.load(); }
+void SetGearRefresh(bool on) {
+    if (g_refreshOn.exchange(on) != on)
+        logger::Info("GearScroll: gear refresh after a story swap {} (F2 Dev > Testing)", on ? "on" : "off");
+}
+
 namespace {
 int ActiveSlotOf(void* owner) {
     Handle active;
@@ -966,6 +996,177 @@ int ActiveSlotGuarded(void* owner) {
         return -2;
     }
 }
+// ---- gear refresh after a story swap (#48; see the top of the file). Game thread.
+namespace gs = scriptfix::gearswap;
+constexpr int kVEquip = 0x540, kVUnequip = 0x550;  // item vfuncs (the load's attach 0x450 equips through 0x540)
+constexpr int kItemEquipped = 0x330;
+constexpr const char* kSlotNames[gearlist::kSlots] = {"Redemption", "Deathgrip", "Interdiction / Soul Splitter",
+                                                      "Voidwalker / Phasewalker"};
+gs::Snapshot g_gearSnap;
+gs::Pending g_gearPending;
+const void* g_pendingOwner = nullptr;
+double g_gearLook = 0;
+double g_staleFor = 0;
+const void* g_staleDone = nullptr;  // stale active gear already replaced (once per pointer)
+std::atomic<unsigned> g_swaps{0}, g_refreshes{0};
+std::atomic<int> g_lastSwapSlot{-1}, g_afterEquipped{-1}, g_afterActive{-1};
+
+const char* SlotName(int slot) { return slot >= 0 && slot < gearlist::kSlots ? kSlotNames[slot] : "no radial slot"; }
+
+void ReadGear(void* owner, gs::Snapshot& out) {
+    out = {};
+    Handle active, inv, gear;
+    g_getActiveHook.call<Handle*>(owner, &active);
+    out.active = active.p;
+    if (!g_nameReady) {  // getGearByHotKey initializes the cached "Gear" name on its first call
+        Handle unused;
+        g_getByHotKey(owner, &unused, 0);
+        g_nameReady = true;
+    }
+    g_invGet(owner, &inv);
+    if (!inv.p) return;
+    g_containerGet(inv.p, &gear, g_gearName);
+    if (!gear.p) return;
+    auto* base = static_cast<char*>(gear.p);
+    int count = *reinterpret_cast<int32_t*>(base + 0x38);
+    void** items = count > 0 ? *reinterpret_cast<void***>(base + 0x30) : nullptr;
+    for (int i = 0; i < count && out.n < gs::kMaxItems; ++i) {
+        void* item = items[i];
+        if (!item) continue;
+        void* cls = ClassOf(item);
+        auto isA = reinterpret_cast<bool(__fastcall*)(void*, void*)>((*reinterpret_cast<void***>(cls))[4]);
+        if (!isA(cls, *g_gearClass)) continue;
+        out.items[out.n++] = {item, SlotOfItem(item), *(static_cast<const uint8_t*>(item) + kItemEquipped) != 0};
+    }
+    out.owner = owner;  // only a complete read counts
+}
+
+bool ReadGearGuarded(void* owner, gs::Snapshot& out) {
+    __try {
+        ReadGear(owner, out);
+        return out.owner != nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out = {};
+        return false;
+    }
+}
+
+bool CallItemVfunc(void* item, int slot) {
+    __try {
+        (*reinterpret_cast<void(__fastcall***)(void*)>(item))[slot / 8](item);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool SetActiveGuarded(void* owner, void* item) {
+    __try {
+        if (!g_canSet(owner)) return false;
+        CallSetter(owner, item);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The refresh, as a load does it: (unequip,) equip, active gear.
+void RefreshSwapped(void* owner, const gs::Swap& swap, const gs::Snapshot& now) {
+    gs::Plan plan = gs::Decide(swap, now);
+    if (!plan.act) {
+        logger::Info("GearScroll: gear refresh skipped: the new {} item is no longer owned", SlotName(swap.slot));
+        return;
+    }
+    void* item = const_cast<void*>(swap.newItem);
+    bool wantActive = plan.setActive || now.active == swap.newItem;
+    bool un = !plan.unequipFirst || CallItemVfunc(item, kVUnequip);
+    bool eq = un && CallItemVfunc(item, kVEquip);
+    gs::Snapshot after;
+    ReadGearGuarded(owner, after);
+    bool setter = false;
+    if (eq && wantActive && after.active != swap.newItem) {
+        setter = SetActiveGuarded(owner, item);
+        ReadGearGuarded(owner, after);
+    }
+    const gs::Item* it = after.Find(swap.newItem);
+    g_afterEquipped = it ? (it->equipped ? 1 : 0) : -1;
+    g_afterActive = after.active == swap.newItem ? 1 : 0;
+    ++g_refreshes;
+    logger::Info("GearScroll: gear refresh after the swap ({}): {}equip {}{}; now equipped {}, active gear {}",
+                 SlotName(swap.slot), plan.unequipFirst ? (un ? "unequip + " : "unequip FAILED, no ") : "",
+                 eq ? "done" : (un ? "FAILED" : "not run"),
+                 wantActive ? (setter ? ", made the active gear (setActiveGear)"
+                                      : (after.active == swap.newItem ? ", already the active gear"
+                                                                      : ", NOT made active (the game refused)"))
+                            : ", active gear left as the player chose",
+                 it ? (it->equipped ? "yes" : "no") : "?", after.active == swap.newItem ? "is it" : "is another");
+}
+
+void GearRefreshTick() {
+    double now = timing::Seconds();
+    if (now - g_gearLook < 0.25) return;
+    double dt = g_gearLook > 0 ? now - g_gearLook : 0;
+    g_gearLook = now;
+    void* owner = g_owner;
+    if (framelimiter::Loading() || !owner || !OwnerAlive(owner) || !g_invGet || !g_containerGet || !g_isAName ||
+        !g_gearClass) {
+        g_gearSnap = {};  // a load equips everything afresh itself
+        g_gearPending.active = false;
+        return;
+    }
+    gs::Snapshot cur;
+    if (!ReadGearGuarded(owner, cur)) return;
+    gs::Swap swap = gs::Detect(g_gearSnap, cur);
+    if (swap.found) {
+        const gs::Item* added = cur.Find(swap.newItem);
+        ++g_swaps;
+        g_lastSwapSlot = swap.slot;
+        logger::Info("GearScroll: gear swap by a script: {} item {} ({}equipped{}) left the inventory, new item {} "
+                     "(equipped flag {}) came in its place; {}",
+                     SlotName(swap.slot), swap.oldItem, swap.oldEquipped ? "" : "not ",
+                     swap.oldActive ? ", the active gear" : "", swap.newItem, added && added->equipped ? 1 : 0,
+                     g_refreshOn ? "refreshing it as a load does after 1 s of gameplay"
+                                 : "NOT refreshed (F2 Dev > Testing switch off)");
+        if (g_refreshOn) {
+            g_gearPending.Start(swap);
+            g_pendingOwner = owner;
+        }
+    }
+    // Remember the slot of the active gear while it is owned (for a stale one below).
+    static const void* activeSeen = nullptr;
+    static int activeSlot = -1;
+    if (const gs::Item* a = cur.Find(cur.active)) {
+        activeSeen = a->p;
+        activeSlot = a->slot;
+    }
+    g_gearSnap = cur;
+    if (g_pendingOwner != owner) g_gearPending.active = false;
+    bool gameplay = gamestate::InGameplay() && !Mounted(owner);
+    if (g_gearPending.Step(gameplay, dt)) {
+        RefreshSwapped(owner, g_gearPending.swap, cur);
+        g_staleFor = 0;
+        return;
+    }
+    // An active gear that isn't owned any more (and no swap pending): the owned item of its radial slot takes over.
+    bool stale = g_refreshOn && cur.active && !cur.Find(cur.active) && cur.active == activeSeen && activeSlot >= 0 &&
+                 cur.active != g_staleDone && !g_gearPending.active;
+    g_staleFor = stale && gameplay ? g_staleFor + std::min(dt, 0.5) : 0;
+    if (g_staleFor < gs::kGameplayFor) return;
+    g_staleFor = 0;
+    g_staleDone = cur.active;
+    for (int i = 0; i < cur.n; ++i)
+        if (cur.items[i].slot == activeSlot) {
+            bool ok = SetActiveGuarded(owner, const_cast<void*>(cur.items[i].p));
+            logger::Info("GearScroll: the active gear ({}) is no longer in the inventory: the owned {} item made active "
+                         "({})",
+                         SlotName(activeSlot), SlotName(activeSlot), ok ? "setActiveGear" : "the game refused");
+            return;
+        }
+    logger::Info("GearScroll: the active gear ({}) is no longer in the inventory and nothing owned replaces it; left "
+                 "alone",
+                 SlotName(activeSlot));
+}
+
 }  // namespace
 
 bool DeathgripTarget(void** gear, int* type, bool* valid) {
@@ -981,6 +1182,30 @@ bool DeathgripTarget(void** gear, int* type, bool* valid) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+
+GearSwapInfo GearSwapNow() {
+    GearSwapInfo i;
+    i.swaps = g_swaps.load();
+    i.refreshes = g_refreshes.load();
+    i.slot = g_lastSwapSlot.load();
+    i.equipped = g_afterEquipped.load();
+    i.active = g_afterActive.load();
+    i.pending = g_gearPending.active;
+    return i;
+}
+
+int GearSummary(char* out, size_t cap) {
+    out[0] = 0;
+    const gs::Snapshot& g = g_gearSnap;
+    size_t len = 0;
+    for (int i = 0; i < g.n && len + 64 < cap; ++i)
+        len += std::snprintf(out + len, cap - len, "%s%s%s%s", i ? ", " : "", SlotName(g.items[i].slot),
+                             g.items[i].equipped ? " (equipped)" : " (not equipped)",
+                             g.items[i].p == g.active ? " [active]" : "");
+    if (g.active && !g.Find(g.active) && len + 40 < cap)
+        std::snprintf(out + len, cap - len, "%sactive gear not in the inventory", g.n ? "; " : "");
+    return g.owner ? g.n : -1;
 }
 
 int ActiveRadialSlot() {

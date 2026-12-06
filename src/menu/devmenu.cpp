@@ -233,6 +233,10 @@ void Testing() {
     if (ImGui::Checkbox("Jump camera: skip the landing shake", &shakeSkip)) fixes::camera::SetLandingShakeSkip(shakeSkip);
     ImGui::SameLine();
     ImGui::TextDisabled("on: a normal jump landing doesn't shake the camera (falls, heavy landings still do)");
+    bool gearRefresh = fixes::gearscroll::GearRefresh();
+    if (ImGui::Checkbox("Gear refresh after a story swap", &gearRefresh)) fixes::gearscroll::SetGearRefresh(gearRefresh);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: gear a script swaps (Voidwalker -> Phasewalker) is equipped and selected as a load does (#48)");
     bool splitStill = fixes::gearscroll::SplitStill();
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();
