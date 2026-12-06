@@ -6,7 +6,20 @@
 // 7.7-9.3 s in, after the finish had already set the fighters to combat, so they never got it). Only scenes played by a
 // CinematicModule are covered; steps that only make sound or music are ignored. Generated offline (worlds.bin package
 // dump, each CinematicModule's start output and its trigger's other outputs followed through Delay chains); only
-// scenes whose last step comes after 1 s are listed. Pure data, used by cutscenelogic.h.
+// scenes whose last step comes after 1 s are listed. Pure data, used by cutscenelogic.h. Since the skip runs the
+// script's delays on with its fast-forward (cutsceneskip.cpp, 4), these times only hold a skip when that isn't
+// available (its game code not found); they are kept for that and for the log.
+// That generator followed only Delay chains, so steps behind another module's output were missed: the level scripts
+// hang their "walk Death into the room" chain off enablecharactercontrolmodule's InputDisabled output (output 2, fired
+// by the scene start's "control off"; scripts.obsp: events Out, InputEnabled, InputDisabled). Z4_LD_08 Intro_Cine
+// (the Samael boss intro): start -> control off -> 5 s -> Death "Special - Walk Forward"; the scene's own VisScript
+// event EndWalk at 12.0 s sets him back to "Idle - Move". Skipped at 3.3 s, EndWalk fired in the fast-forward first
+// and the walk came 1.7 s later, with nothing left to end it. tools/cutscenelate.py lists the scenes whose start chain
+// (through those outputs) sets Death's move state after the time given here; the 7 where that state holds Death
+// (a walk, a cinematic idle) or ends such a hold were raised / added (Intro_Cine, DLC60_Rm07_Construct_Intro_Cine_02,
+// Z1_LD_Rm11_Intro_Cine_01, Z1_MD2_Rm09_Combat_Cine_01, Z1_MD2_Rm17_Cine_01, Z2_MD2_RM14_Undead_Abom_Reveal_Director,
+// Z2_MD2_Rm11_DeadLord_Riveal_Cine_02). The others only set an idle late ("Scythe - Idle", "Alert to Idle"),
+// harmless after a skip.
 
 #include <cstdint>
 #include <string_view>
@@ -31,13 +44,14 @@ inline constexpr Entry kScenes[] = {
     {"DLC2_SD_Rm05_cinematic_02", 8.0f},  // AnimatorModule DLC2_SD_Rm05_flipwall_01
     {"DLC3_Rm01_cinematic_01", 15.0f},  // setcharactermovestate Idle - Move
     {"DLC3_Rm09_cinematic_01", 6.0f},  // setcharactermovestate Idle - Move
+    {"DLC60_Rm07_Construct_Intro_Cine_02", 3.0f},  // setcharactermovestate Idle - Move (ends Death's walk forward)
     {"DLC60_Rm07_Sorcerer_Cine_01", 7.0f},  // setcharactermovestate Attack - BOMBTurret Start
     {"DLC60_Rm08_Cinematic_01", 7.5f},  // setcharactermovestate Set Death to Scythe - Idle pose
     {"DLC60_Rm08_Cinematic_02", 3.5f},  // SpawnMonsterEventModule DLC60_Rm08_Enc_01c
     {"DLC60_Rm12_Cinematic_01", 4.0f},  // InvokeMethodModule Turn On Ambient FX
     {"DLC90_Rm02_MageReveal_Cine_01", 12.5f},  // ObjectToggleModule Demon Barriers
     {"DLC90_Rm12a_DemonBarrierOff_Cine_01", 2.0f},  // commitsavedatamodule 
-    {"Intro_Cine", 3.0f},  // setcharacterstatemodule 
+    {"Intro_Cine", 5.0f},  // setcharactermovestate Special - Walk Forward (Death; ended by the scene's EndWalk)
     {"Pre-Cinematic", 2.0f},  // setcharactermovestate Sets Death to Stop Walking Forward
     {"Rm09_Reveal_Cine", 4.0f},  // SaveDataModule Gates Down
     {"Spire_Rm04_cinematic_01", 3.0f},  // InvokeMethodModule Portcullis
@@ -55,6 +69,7 @@ inline constexpr Entry kScenes[] = {
     {"Z1_LD_Rm08_cinematic_01", 13.0f},  // setcharactermovestate Death Idle
     {"Z1_LD_Rm10_WaterHigh_Cine", 2.0f},  // ObjectMoverModule Z1_LD_Rm10_WaterReg
     {"Z1_LD_Rm10_cinematic_01", 4.0f},  // AnimatorModule Z1_LD_Rm10_Bridge_01 - Up
+    {"Z1_LD_Rm11_Intro_Cine_01", 4.0f},  // setcharactermovestate Idle - Move (ends Death's walk forward)
     {"Z1_LD_Rm12_CorruptedC_Scene_cinematic", 13.0f},  // titledisplaycharactermodule 
     {"Z1_MD1_RM01_Intro_Cine", 6.2f},  // setcharactermovestate Set Idle
     {"Z1_MD1_RM02_ENC01_Cine_02", 7.5f},  // setcharactermovestate 
@@ -67,9 +82,11 @@ inline constexpr Entry kScenes[] = {
     {"Z1_MD2_Rm02_Water_Cine_01", 3.0f},  // AnimatorModule 
     {"Z1_MD2_Rm02_Water_Cine_02", 8.0f},  // autosavemodule 
     {"Z1_MD2_Rm07_Water_Cinematic", 3.6f},  // SwitchModule 
+    {"Z1_MD2_Rm09_Combat_Cine_01", 3.0f},  // setcharactermovestate Idle - Move (ends Death's walk forward)
     {"Z1_MD2_Rm09_Combat_Cine_02", 2.0f},  // setcharactermovestate Scythe - Idle
     {"Z1_MD2_Rm10_Cine", 5.0f},  // LoaderModule Load water layers
     {"Z1_MD2_Rm13_Water_Cine", 3.6f},  // SwitchModule 
+    {"Z1_MD2_Rm17_Cine_01", 7.1f},  // setcharactermovestate Idle - Move (ends Death's walk forward)
     {"Z1_MD3_RM02_ENC01_Sentinel_Cine_01", 9.0f},  // headtracktarget 
     {"Z1_MD3_RM03_Run_Cine_01", 6.1f},  // SpawnMonsterEventModule Spawn Crazy Wave Part 4
     {"Z1_MD3_RM07_Intro_Cine", 12.3f},  // setfactionoverride 
@@ -110,8 +127,9 @@ inline constexpr Entry kScenes[] = {
     {"Z2_MD1_Rm05T_SkeleWall_Cine", 4.6f},  // SpawnMonsterEventModule Skeleton Wall (Set 2 - B)
     {"Z2_MD1_Rm06_Skele_Intro_Cine_New", 7.0f},  // setcharactermovestate Idle
     {"Z2_MD1_Rm12_cinematic_01", 4.0f},  // TriggerEventModule trigger to spawn Rm13 hallway guys
-    {"Z2_MD2_RM14_Undead_Abom_Reveal_Director", 2.5f},  // InvokeMethodModule turnOn Spikes 1 & 5 (far left & right)
+    {"Z2_MD2_RM14_Undead_Abom_Reveal_Director", 7.5f},  // setcharactermovestate Scythe - Idle (ends Idle - Cinematic)
     {"Z2_MD2_Rm10_Abom_Cine", 5.0f},  // SpawnMonsterEventModule Spawn another Abom
+    {"Z2_MD2_Rm11_DeadLord_Riveal_Cine_02", 9.0f},  // setcharactermovestate Special - Idle (Death)
     {"Z2_MD2_Rm14_Cine", 6.5f},  // AnimatorModule Z2_MD_Rm14_GH_Cage_01 Raise
     {"Z2_MD2_Rm17_BossDeadCin", 2.1f},  // commitsavedatamodule Resume saves
     {"Z2_MD3_Rm01_Door_Cine", 2.0f},  // InvokeMethodModule 
