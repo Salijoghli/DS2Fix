@@ -18,6 +18,7 @@
 #include "fixes/appearance.h"
 #include "fixes/appearancemenu.h"
 #include "fixes/assist.h"
+#include "fixes/audio.h"
 #include "fixes/drawdistance.h"
 #include "fixes/blackbars.h"
 #include "fixes/camera.h"
@@ -552,6 +553,11 @@ std::vector<Setting> Build() {
              "Switches between your game speed and normal speed while playing. None = no key.", K::Key, 0, 0, 0,
              nullptr, L"", {}, false, Reload});
     }
+    // ---- Accessibility: sound (mono audio)
+    add({"Accessibility/Audio", L"Audio", L"Mono", "Mono audio",
+         "Both ears (or every speaker) hear the whole game sound: left and right are mixed together. For hearing on "
+         "one side or a single earbud. Applies at once.",
+         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::audio::Reload});
 
     // ---- Menu
     {

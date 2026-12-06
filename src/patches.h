@@ -1752,6 +1752,24 @@ inline constexpr PatchSpec kAkEngineStartTimer{
     "48 89 5C 24 18 56 48 83 EC 20 48 8B F1 48 8D 4C 24 30 BB 01 00 00 00 FF 15 ?? ?? ?? ?? 48 B8 CF F7 53 E3 A5 9B C4 20",
     0x1D, 0xDA6B6D, 0};
 inline constexpr int kAkMainOutputChannelConfig = 0x3C, kAkPlatformRefills = 0x34;
+// Mono audio ([Audio] Mono). The XAudio2 sink's init (0x140E1C760, the function above that opens the output) keeps
+// IXAudio2 at sink+0x60, the mastering voice at +0x68 (CreateMasteringVoice, IXAudio2 vtable +0x50, with the device's
+// channel count) and the one source voice the whole Wwise mix plays through at +0x70 (CreateSourceVoice, +0x40; its
+// channel count at sink+0x58, its AkChannelConfig at +0x10). At its end it links itself into a list of sinks whose
+// head is the global behind `mov rax,[rip+X]` at the start of kAkSinkList (sink+0x50 = next; the sink's destructor
+// unlinks it). Not hooked: DS2Fix reads the head and sets an output matrix on the source voice from its frame tick.
+inline constexpr PatchSpec kAkSinkList{
+    "audio.akSinkList",
+    "48 8B 05 ?? ?? ?? ?? 48 85 C0 75 0D 48 89 1D ?? ?? ?? ?? 4C 89 73 50 EB 0B 48 89 43 50 48 89 1D ?? ?? ?? ??", 0,
+    0xE1CB04, 0};
+// The source voice's creation (IXAudio2::CreateSourceVoice, out pointer sink+0x70, callback sink+0x48) and its
+// SetVolume(1.0) (`mov rcx,[rbx+0x70]` ... `call [rax+0x60]`): checks the +0x70 offset. Not hooked.
+inline constexpr PatchSpec kAkSinkSourceVoice{
+    "audio.akSinkSourceVoice",
+    "4C 8B 11 48 8D 43 48 48 89 44 24 28 F3 0F 11 74 24 20 41 FF 52 40 85 C0 79 0A B8 02 00 00 00 E9 ?? ?? ?? ?? 48 8B "
+    "4B 70 0F 28 CE 45 33 C0 48 8B 01 FF 50 60",
+    0, 0xE1CA4B, 0};
+inline constexpr int kAkSinkMaster = 0x68, kAkSinkVoice = 0x70, kAkSinkChannelConfig = 0x10, kAkSinkNext = 0x50;
 
 // Boss name (src/fixes/enemyinfo.cpp): inside Monster::registerBoss (0x14057D998, after its bts and the handle set-up)
 // `mov rcx, [rip+X]`, X = the boss manager singleton's global (0x141EEC368; null until made). registerBoss stores the
@@ -1848,7 +1866,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor,
                                  kVisualEffectsGet, kVisualEffectsHide, kAttachToObject,
                                  kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId,
-                                 kAkInitSettingsCopy, kAkPlatformSettingsCopy, kAkEngineStartTimer,
+                                 kAkInitSettingsCopy, kAkPlatformSettingsCopy, kAkEngineStartTimer, kAkSinkList, kAkSinkSourceVoice,
                                  kBossManagerRef, kFocusTargetCtor,
                                  kMerchantCommit, kMerchantLootRoll, kDialogResult, kWindowPop};
 }  // namespace patches

@@ -112,4 +112,64 @@ constexpr uint16_t RefillsFor(uint32_t deviceRate, uint16_t game) {
     uint16_t want = deviceRate && deviceRate != kWwiseRate ? kWwiseRefillsConverted : game;
     return want > game ? want : game;
 }
+
+// ---- Mono audio (accessibility, [Audio] Mono)
+// Wwise's XAudio2 sink plays its whole mix through one source voice into the mastering voice. Mono = an output matrix
+// on that voice (XAudio2 SetOutputMatrix; layout m[out * inChannels + in]) where every output speaker gets the same
+// sum of all input channels. The LFE (subwoofer) channel stays on its own: it is not in the sum and only feeds the
+// output's LFE. Weights: front left / right 0.5 each (a sound panned to one side is heard on both at half level, one
+// in the middle at full level, no clipping), centre 0.707 (-3 dB, where Wwise puts most dialogue in 5.1 / 7.1), the
+// rest (surround, back) 0.354. A single input channel goes through at 1.
+inline constexpr uint32_t kSpeakerFrontLeft = 0x1, kSpeakerFrontRight = 0x2, kSpeakerFrontCenter = 0x4,
+                          kSpeakerLfe = 0x8;
+
+// The usual channel mask for a channel count (when the device's own mask isn't known): mono, stereo, 2.1, quad, 5.1,
+// 6.1 / 7.1 as Windows lays them out.
+constexpr uint32_t DefaultChannelMask(unsigned channels) {
+    switch (channels) {
+        case 1: return kSpeakerFrontCenter;
+        case 2: return 0x3;
+        case 3: return 0xB;
+        case 4: return 0x33;
+        case 5: return 0x37;
+        case 6: return 0x3F;
+        case 7: return 0x13F;
+        case 8: return 0x63F;
+        default: return 0;
+    }
+}
+
+// The speaker bit of channel i under `mask` (channels follow the mask's bits from the lowest up); 0 = not in the mask.
+constexpr uint32_t SpeakerOf(uint32_t mask, unsigned i) {
+    for (uint32_t m = mask; m; m &= m - 1)
+        if (i-- == 0) return m & (~m + 1);
+    return 0;
+}
+
+constexpr float MonoWeight(uint32_t speaker) {
+    if (speaker == kSpeakerLfe) return 0.0f;
+    if (speaker == kSpeakerFrontLeft || speaker == kSpeakerFrontRight) return 0.5f;
+    if (speaker == kSpeakerFrontCenter) return 0.7071f;
+    return 0.3536f;
+}
+
+// Fills m (outCh * inCh floats). False (m untouched) for channel counts XAudio2 can't have (0 or above 8).
+constexpr bool MonoMatrix(uint32_t inMask, unsigned inCh, uint32_t outMask, unsigned outCh, float* m) {
+    if (inCh == 0 || outCh == 0 || inCh > 8 || outCh > 8) return false;
+    if (!inMask) inMask = DefaultChannelMask(inCh);
+    if (!outMask) outMask = DefaultChannelMask(outCh);
+    unsigned sumChannels = 0;
+    for (unsigned i = 0; i < inCh; ++i) sumChannels += SpeakerOf(inMask, i) != kSpeakerLfe;
+    for (unsigned o = 0; o < outCh; ++o) {
+        bool outLfe = SpeakerOf(outMask, o) == kSpeakerLfe;
+        for (unsigned i = 0; i < inCh; ++i) {
+            uint32_t sp = SpeakerOf(inMask, i);
+            float w = 0.0f;
+            if (sp == kSpeakerLfe) w = outLfe ? 1.0f : 0.0f;
+            else if (!outLfe) w = sumChannels == 1 ? 1.0f : MonoWeight(sp ? sp : 0x200 /* unknown: surround weight */);
+            m[o * inCh + i] = w;
+        }
+    }
+    return true;
+}
 }  // namespace audiologic

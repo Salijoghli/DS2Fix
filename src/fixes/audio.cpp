@@ -30,6 +30,10 @@
 //     is set to stereo, so the centre channel (most dialogue) and the surround sounds are mixed into left / right
 //     instead of going to speakers that aren't there (audiologic::ForceStereo). A device at another rate than Wwise's
 //     48 kHz gets two more output buffers (audiologic::RefillsFor) against crackling.
+//   - Mono ([Audio] Mono, off by default, live): Wwise plays its whole mix through one XAudio2 source voice (the sink's,
+//     patches::kAkSinkList). With Mono on, that voice gets an output matrix that sends the same sum of all its channels
+//     to every speaker (audiologic::MonoMatrix; the subwoofer channel stays apart); off puts back the matrix it had.
+//     Checked every frame tick: a new sink (the output restarted) gets it again.
 #include "fixes/audio.h"
 
 #include <windows.h>
@@ -43,6 +47,7 @@
 #include <safetyhook.hpp>
 
 #include "audiologic.h"
+#include "config.h"
 #include "fixes/background.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -77,6 +82,7 @@ SafetyHookInline g_playIdHook;
 std::atomic<uint64_t> g_posted{0}, g_refused{0}, g_culled{0};
 std::atomic<void (*)(const char*, uint32_t)> g_postListener{nullptr};
 std::atomic<void (*)(const char*, uint32_t)> g_postWatcher{nullptr};  // SetPostWatcher (gear wheel in focus)
+std::atomic<void (*)(const char*, uint32_t, uint64_t)> g_captionWatcher{nullptr};  // SetCaptionWatcher
 std::atomic<void (*)(int, int, uintptr_t)> g_playIdListener{nullptr};
 
 // Refused event names, logged the first time each (any thread).
@@ -119,7 +125,8 @@ void OnPostDone(safetyhook::Context& ctx) {
     uint32_t id = static_cast<uint32_t>(ctx.rax);
     auto listener = g_postListener.load(std::memory_order_acquire);
     auto watcher = g_postWatcher.load(std::memory_order_acquire);
-    if (id && !listener && !watcher) return;
+    auto captions = g_captionWatcher.load(std::memory_order_acquire);
+    if (id && !listener && !watcher && !captions) return;
     const char* name = EventName(reinterpret_cast<const void*>(ctx.r14));
     if (!id) {
         g_refused.fetch_add(1, std::memory_order_relaxed);
@@ -127,6 +134,7 @@ void OnPostDone(safetyhook::Context& ctx) {
     }
     if (listener) listener(name ? name : "?", id);
     if (watcher) watcher(name ? name : "?", id);
+    if (captions && id && name) captions(name, id, static_cast<uint64_t>(ctx.r15));
 }
 
 void OnCull(safetyhook::Context&) { g_culled.fetch_add(1, std::memory_order_relaxed); }
@@ -234,8 +242,109 @@ void WatchCategories() {
     g_catKnown = true;
 }
 
+// ---- mono ([Audio] Mono), game thread
+// XAudio2 2.7 voice methods by vtable slot (IXAudio2Voice has no IUnknown): GetVoiceDetails 0, SetOutputMatrix 16,
+// GetOutputMatrix 17. XAUDIO2_VOICE_DETAILS (2.7) = {CreationFlags, InputChannels, InputSampleRate}.
+using GetDetails_t = void(__stdcall*)(void* self, uint32_t* details);
+using SetMatrix_t = long(__stdcall*)(void* self, void* dest, uint32_t src, uint32_t dst, const float* m, uint32_t op);
+using GetMatrix_t = void(__stdcall*)(void* self, void* dest, uint32_t src, uint32_t dst, float* m);
+
+std::atomic<bool> g_monoWanted{false};
+void* const* g_sinkHead = nullptr;      // the XAudio2 sink list's head (kAkSinkList)
+std::atomic<uint32_t> g_deviceMask{0};  // the mastering voice's channel mask (output setup), 0 = not known
+void* g_monoVoice = nullptr;            // the source voice the state below is for
+bool g_monoOn = false;                  // the mono matrix is set on g_monoVoice
+bool g_monoSaved = false, g_monoFailed = false;
+float g_savedMatrix[64] = {};
+uint32_t g_monoIn = 0, g_monoOut = 0;
+
+void* VSlot(void* obj, int slot) { return (*static_cast<void***>(obj))[slot]; }
+
+// The sink's voices (SEH: the sink can go away with the output). False if there is none.
+bool ReadSink(void*& voice, void*& master, uint32_t& config, uint32_t& inCh, uint32_t& outCh) {
+    __try {
+        auto* sink = static_cast<const uint8_t*>(*g_sinkHead);
+        if (!sink) return false;
+        voice = *reinterpret_cast<void* const*>(sink + patches::kAkSinkVoice);
+        master = *reinterpret_cast<void* const*>(sink + patches::kAkSinkMaster);
+        config = *reinterpret_cast<const uint32_t*>(sink + patches::kAkSinkChannelConfig);
+        if (!voice || !master) return false;
+        uint32_t d[4] = {};
+        reinterpret_cast<GetDetails_t>(VSlot(voice, 0))(voice, d);
+        inCh = d[1];
+        reinterpret_cast<GetDetails_t>(VSlot(master, 0))(master, d);
+        outCh = d[1];
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+long SetMatrixSafe(void* voice, void* master, uint32_t in, uint32_t out, const float* m) {
+    __try {
+        return reinterpret_cast<SetMatrix_t>(VSlot(voice, 16))(voice, master, in, out, m, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+bool GetMatrixSafe(void* voice, void* master, uint32_t in, uint32_t out, float* m) {
+    __try {
+        reinterpret_cast<GetMatrix_t>(VSlot(voice, 17))(voice, master, in, out, m);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void MonoTick() {
+    if (!g_sinkHead) return;
+    bool want = g_monoWanted.load(std::memory_order_relaxed);
+    if (!want && !g_monoOn) return;
+    void *voice = nullptr, *master = nullptr;
+    uint32_t config = 0, in = 0, out = 0;
+    if (!ReadSink(voice, master, config, in, out)) return;
+    if (voice != g_monoVoice) {  // a new output (or the first): nothing of ours is on it
+        g_monoVoice = voice;
+        g_monoOn = g_monoSaved = g_monoFailed = false;
+    }
+    if (want == g_monoOn || g_monoFailed) return;
+    uint32_t wwiseCh = config & 0xFF;
+    if (in == 0 || out == 0 || in > 8 || out > 8 || (wwiseCh && wwiseCh != in)) {
+        g_monoFailed = true;
+        logger::Info("Audio: mono NOT applied (Wwise output voice {} channels, Wwise says {}, device {})", in, wwiseCh,
+                     out);
+        return;
+    }
+    if (!g_monoSaved) {
+        g_monoSaved = GetMatrixSafe(voice, master, in, out, g_savedMatrix);
+        g_monoIn = in;
+        g_monoOut = out;
+    }
+    float m[64] = {};
+    const float* use = m;
+    if (want) {
+        audiologic::MonoMatrix(config >> 12, in, g_deviceMask.load(), out, m);
+    } else if (g_monoSaved && g_monoIn == in && g_monoOut == out) {
+        use = g_savedMatrix;
+    } else {
+        for (uint32_t o = 0; o < out; ++o) m[o * in + (o < in ? o : in - 1)] = 1.0f;  // fallback: channel to channel
+    }
+    long hr = SetMatrixSafe(voice, master, in, out, use);
+    if (hr < 0) {
+        g_monoFailed = true;
+        logger::Info("Audio: mono {} failed ({:#x}; {} -> {} channels)", want ? "on" : "off", static_cast<uint32_t>(hr),
+                     in, out);
+        return;
+    }
+    g_monoOn = want;
+    logger::Info("Audio: mono {} ({} Wwise channels -> {} device channels)",
+                 want ? "on, every speaker plays the whole mix" : "off", in, out);
+}
+
 void OnTick() {
     double now = timing::Seconds();
+    MonoTick();
     CheckLimit(now);
     WatchCategories();
     int v = VoicesNow();
@@ -360,6 +469,7 @@ void SetUpOutput(const DeviceInfo& d) {
     logger::Info("Audio: playback device '{}' ({}): {} Hz, {}-bit, {} channels (mask {:#x}); Windows speaker setup {}",
                  d.name, FormFactorName(d.e.formFactor), d.e.rate, d.bits, d.e.channels, d.mask,
                  d.e.physical ? std::format("{} speakers (mask {:#x})", sp, d.e.physical) : std::string("not set"));
+    if (d.mask && d.e.channels) g_deviceMask = d.mask;  // the mastering voice has the device's channels
     bool ears = d.e.formFactor == audiologic::kFormHeadphones || d.e.formFactor == audiologic::kFormHeadset;
     if (g_mainChannelConfig && *g_mainChannelConfig == 0 && audiologic::ForceStereo(d.e)) {
         *g_mainChannelConfig = audiologic::AkChannelConfig(audiologic::kStereoMask);
@@ -474,13 +584,23 @@ void Install() {
             g_soundMgr = reinterpret_cast<void* const*>(memory::RelTarget(getter + patches::kSoundMgrGetterLoad, 3, 7));
         }
     }
+    if (uintptr_t at = memory::Resolve(patches::kAkSinkList); at && memory::Resolve(patches::kAkSinkSourceVoice))
+        g_sinkHead = reinterpret_cast<void* const*>(memory::RelTarget(at, 3, 7));
+    Reload();
     bool post = g_nameStr && Mid(g_postHook, patches::kAudioPostEventDone, OnPostDone);
     framelimiter::AddTickListener(&OnTick);
     logger::Info("Audio: diagnostics on (events {}, voice limit {}, voice culling {}, pools {}, sound categories {}); "
-                 "voice limit at least {}",
+                 "voice limit at least {}; mono {}",
                  post ? "watched" : "NOT watched", g_voiceLimit ? "found" : "NOT found",
                  g_cullStartHook ? "counted" : "NOT counted", g_poolTable ? "watched" : "NOT watched",
-                 g_soundMgr ? "watched" : "NOT watched", audiologic::kVoiceLimit);
+                 g_soundMgr ? "watched" : "NOT watched", audiologic::kVoiceLimit,
+                 !g_sinkHead ? "NOT available (output code not found)" : g_monoWanted ? "on" : "off");
+}
+
+void Reload() { g_monoWanted = config::GetBool(L"Audio", L"Mono", false); }
+
+void SetCaptionWatcher(void (*fn)(const char*, uint32_t, uint64_t)) {
+    g_captionWatcher.store(fn, std::memory_order_release);
 }
 
 void SetPostListener(void (*fn)(const char*, uint32_t)) { g_postListener.store(fn, std::memory_order_release); }
