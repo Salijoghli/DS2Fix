@@ -1027,6 +1027,9 @@ Sources of text:
 - Inventory (`fixes/itemhelp.cpp`): the item list entry hook notes each entry's `name` (translated if a `$` key) per
   item while narration is on; the details hook's highlight in the inventory speaks the highlighted item's name when it
   moved to another item (or after 3 s).
+
+Log: the first 30 texts as `Narration: says "..."` (" (sample)" for a Voice / Rate / Volume sample while narration is
+off), then `Narration: N texts spoken so far` every 5 minutes when it changed and when narration is turned off.
 ## How the accessibility input options work
 
 `src/fixes/accessinput.cpp`, decisions in `src/accessinputlogic.h` (unit tested, `tests/test_accessinput.cpp`). All off

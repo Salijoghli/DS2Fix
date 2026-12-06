@@ -17,6 +17,8 @@
 //     _root.ds2fixKind): the selected row's text as the row shows it (the renderer's textField, already translated),
 //     read again whenever it changes; a list dialog's title ("Paused") before its first row.
 //   - Inventory (fixes/itemhelp.cpp): the name of the item highlighted, when the highlight moves to another item.
+// Log: the first kLoggedTexts texts as `Narration: says "..."` (for the in-game checks), then only a count (every
+// 5 minutes when it changed, and when narration is turned off).
 #include "fixes/narration.h"
 
 #include <windows.h>
@@ -53,6 +55,16 @@ unsigned g_settingsGen = 1;
 HANDLE g_wake = nullptr;
 std::once_flag g_started;
 std::atomic<bool> g_failed{false};
+constexpr unsigned kLoggedTexts = 30;
+std::atomic<unsigned> g_said{0};
+unsigned g_saidReported = 0;  // game thread
+
+void ReportCount() {
+    unsigned n = g_said.load();
+    if (n <= kLoggedTexts || n == g_saidReported) return;
+    g_saidReported = n;
+    logger::Info("Narration: {} texts spoken so far", n);
+}
 
 std::string Utf8(const std::wstring& w) {
     if (w.empty()) return {};
@@ -254,10 +266,14 @@ void OnDraw(void* root) {
 
 void OnTick() {
     g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
-    static double lastSweep = 0;
+    static double lastSweep = 0, lastCount = 0;
     double now = timing::Seconds();
     if (now - lastSweep < 5.0) return;
     lastSweep = now;
+    if (now - lastCount >= 300.0) {
+        lastCount = now;
+        ReportCount();
+    }
     for (auto it = g_seen.begin(); it != g_seen.end();)  // roots not drawn lately (closed movies)
         it = now - it->second.at > 5.0 ? g_seen.erase(it) : std::next(it);
 }
@@ -299,6 +315,7 @@ void Reload() {
     }
     g_enabled = on;
     if (on != was) logger::Info("Narration: {}", on ? "on" : "off");
+    if (was && !on) ReportCount();
     Wake();
 }
 
@@ -309,6 +326,9 @@ void Say(const std::string& text, bool always) {
     if (g_failed.load(std::memory_order_relaxed)) return;
     std::string clean = nl::CleanText(text);
     if (clean.empty()) return;
+    unsigned k = g_said.fetch_add(1) + 1;
+    if (k <= kLoggedTexts) logger::Info("Narration: says \"{}\"{}", clean, always && !g_enabled ? " (sample)" : "");
+    if (k == kLoggedTexts + 1) logger::Info("Narration: {} texts logged; further ones are only counted", kLoggedTexts);
     Start();
     {
         std::lock_guard lock(g_mutex);

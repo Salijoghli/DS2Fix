@@ -57,7 +57,8 @@ Accessibility (2026-12-06, off by default):
   "Paused" first), title menu rows (also the DLC / campaign lists), a merchant or load list, inventory item names
   while moving the highlight; each new focus cuts off the last; the Voice / Rate / Volume rows speak a sample (also with
   narration off) and every listed voice works (OneCore voices such as Mark through SAPI: if one fails the log says
-  "could not be used"); no hitch when a row is read (`Narration: Windows text-to-speech started` once).
+  "could not be used"); no hitch when a row is read (`Narration: Windows text-to-speech started` once). What is read is
+  in the log (`Narration: says "..."`, first 30).
 
 Released in v0.6.0, F2 test switches still in:
 - [ ] **Climbing at high FPS** (#32, #33): `DS2Fix_climbtest` on a vine wall at 60, 144+ and uncapped, once with Caps
