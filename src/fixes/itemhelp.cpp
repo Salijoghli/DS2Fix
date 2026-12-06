@@ -1201,6 +1201,7 @@ bool SafeDropForeignRows(const void* item, Value* arr, void* movie) {
 
 // The item details builder: (owner, item, Value* outArray, movie, bool, bool). movie+0x18 is its MovieRoot.
 void __fastcall DetailsDetour(void* owner, void* item, Value* out, void* movie, bool a, bool b) {
+    sacrifice::BeforeItemDetails(item);  // a possessed weapon's special abilities after its stats
     g_detailsHook.call<void>(owner, item, out, movie, a, b);
     if (!item || !out || !movie) return;
     // Not for a sacrifice candidate (the possessed weapon upgrade's list): its rows are built through the same builder,

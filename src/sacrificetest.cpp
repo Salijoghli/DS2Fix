@@ -122,10 +122,12 @@ void Run() {
         return Finish("SKIP", withAbility ? "only abilities that can't carry over in the inventory (reasons above)"
                                           : "no weapon with a special ability in the inventory");
 
-    // The possessed weapon with the fewest abilities; one data ability and one script ability it lacks.
+    // The possessed weapon with the fewest attribute rows (the limit counts them); one data ability and one script
+    // ability it lacks.
     void* p = possessed[0];
     for (void* q : possessed)
-        if (sac::Abilities(q).size() < sac::Abilities(p).size()) p = q;
+        if (sac::RowCount(q) < sac::RowCount(p)) p = q;
+    logger::Info("SacrificeTest: possessed weapon {} shows {} attribute row(s)", sac::ClassName(p), sac::RowCount(p));
     auto before = sac::Abilities(p);
     const Src* data = nullptr;
     const Src* script = nullptr;
@@ -139,15 +141,15 @@ void Run() {
         }
     }
     if (!data && !script) return Finish("SKIP", "the possessed weapon already has every carry-over ability in the inventory");
-    if (before.size() >= 4) {
+    if (sac::RowCount(p) >= sacrificelogic::kMaxRows) {
         const Src* src = data ? data : script;
         logger::Info("SacrificeTest: panel note \"{}\"", sac::NoteFor(p, src->item));
         void* copy = sac::SacrificeAbility(p, src->ab, true);
         if (copy) {
             sac::RemoveCopiedAbility(p, copy);
-            return Finish("FAIL", "a fifth special ability was added (removed again)");
+            return Finish("FAIL", "an ability was added to a weapon with 4 attribute rows (removed again)");
         }
-        return Finish("SKIP", "the possessed weapon already has 4 special abilities; checked that nothing is added and "
+        return Finish("SKIP", "every possessed weapon already shows 4 attribute rows; checked that nothing is added and "
                               "the note says so");
     }
 
@@ -216,6 +218,7 @@ void Run() {
         check(sac::ModifierCount(p) == mods + 1, label + ": the weapon has one more modifier");
         check(HasKey(after, src.ab.key) && after.size() == abilities + 1, label + ": listed on the weapon");
         check(sac::CopyOwner(copy) == p, label + ": the copy is attached to the weapon");
+        check(sac::AbilitiesLast(p) == 0, label + ": the weapon's special abilities come after its stats");
         check(sac::AttributeCount(copy) == sac::AttributeCount(src.ab.modifier) &&
                   sac::EffectCount(copy) == sac::EffectCount(src.ab.modifier),
               label + ": same attribute and combat effect modifiers as the source");

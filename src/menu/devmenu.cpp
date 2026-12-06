@@ -231,6 +231,7 @@ void Testing() {
     bool carry = fixes::sacrifice::AlwaysCarry();
     if (ImGui::Checkbox("Sacrifice: always carry over", &carry)) fixes::sacrifice::SetAlwaysCarry(carry);
     ImGui::SameLine();
+    ImGui::TextDisabled("on: every sacrificed special ability carries over unless the weapon has 4 attributes; off: 10%% chance");
     bool warn = fixes::sacrifice::WarnLegendary();
     if (ImGui::Checkbox("Sacrifice: ask before a legendary", &warn)) fixes::sacrifice::SetWarnLegendary(warn);
     ImGui::SameLine();
