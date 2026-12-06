@@ -100,6 +100,7 @@ add_library(DS2Fix SHARED
     src/fixes/introvideos.cpp
     src/fixes/fov.cpp
     src/fixes/camera.cpp
+    src/fixes/blackbars.cpp
     src/fixes/drawdistance.cpp
     src/fixes/hud.cpp
     src/fixes/radialmenu.cpp
@@ -239,6 +240,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_padglyphs.cpp
         tests/test_enemyinfo.cpp
         tests/test_where.cpp
+        tests/test_blackbars.cpp
         tests/test_modpage.cpp
         tests/stubs.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core ds2fix_settings doctest::doctest)

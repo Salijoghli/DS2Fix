@@ -56,6 +56,7 @@
 #include "fixes/resolution.h"
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
+#include "fixes/blackbars.h"
 #include "fixes/audio.h"
 #include "fixes/gearscroll.h"
 #include "fixes/itemhelp.h"
@@ -99,6 +100,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::cursor::Install();  // after gamestate and background: its state log reads them
     fixes::fov::Install();
     fixes::camera::Install();  // after fov: uses its cinematic camera check
+    fixes::blackbars::Install();  // [Camera] NoLockOnBars / NoCutsceneBars
     fixes::drawdistance::Install();
     fixes::hud::Install();
     fixes::radialmenu::Install();

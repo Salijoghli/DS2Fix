@@ -18,6 +18,7 @@
 #include "fixes/appearance.h"
 #include "fixes/appearancemenu.h"
 #include "fixes/drawdistance.h"
+#include "fixes/blackbars.h"
 #include "fixes/camera.h"
 #include "fixes/cheats.h"
 #include "fixes/cutsceneskip.h"
@@ -117,6 +118,15 @@ std::vector<Setting> Build() {
              "Screen shake from hits, landings, explosions and bosses. 100% = game default, 0% = none. Cutscenes "
              "are unchanged.",
              K::Float, 100, 0, 100, "%.0f%%", nullptr, {}, false, Reload});
+        add({kCam, L"Camera", L"NoLockOnBars", "No black bars when locked on",
+             "The game slides thin black bars in at the top and bottom while you're locked on to an enemy. On = no "
+             "bars; the picture under them is always drawn, so nothing else changes.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::blackbars::Reload});
+        add({kCam, L"Camera", L"NoCutsceneBars", "No black bars in cutscenes",
+             "The game puts black bars at the top and bottom in its in-engine cutscenes and in finishers and other "
+             "scripted moves. On = no bars: the full picture shows, a little more than the scenes were framed for. "
+             "Pre-rendered videos keep the bars that are in the video. Ultrawide screens have no bars anyway.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::blackbars::Reload});
     }
 
     // ---- Graphics: preset (first row of the tab, no section heading: the row names itself; Read shows the preset the
@@ -499,6 +509,8 @@ std::vector<Setting> Build() {
         const char* label;
     } kShort[] = {
         {L"Collectibles", L"Collected", "Found collectibles"},
+        {L"Camera", L"NoLockOnBars", "No lock-on black bars"},
+        {L"Camera", L"NoCutsceneBars", "No cutscene black bars"},
         {L"Gear", L"ControllerNext", "Pad next gear"},
         {L"Gear", L"ControllerPrev", "Pad prev gear"},
         {L"HUD", L"ToggleKey", "HUD key"},
