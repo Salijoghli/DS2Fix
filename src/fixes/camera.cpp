@@ -162,6 +162,7 @@
 #include "aimpitchlogic.h"
 #include "horseaimlogic.h"
 #include "config.h"
+#include "fixes/accessinput.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gearscroll.h"
@@ -514,6 +515,7 @@ void __fastcall AimUpdateDetour(uintptr_t state, float* out, float dt, uintptr_t
     // The look step and the recoil clamp both read the desc within this call; it's put back right after.
     float before[16];
     std::memcpy(before, out, sizeof before);
+    accessinput::AimAssist(st + 0xA0 / 4, out, dt, gameMin, max);  // [Controls] AimAssist (off by default)
     d[0x4C / 4] = max;
     g_aimUpdateHook.call<void>(state, out, dt, a4);
     d[0x4C / 4] = gameMax;

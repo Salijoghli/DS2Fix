@@ -42,6 +42,11 @@ Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[
   item panel text, the Mod Settings tooltips and the pause menu. `[MenuText] Size`
 - **Item rarity and "level too high" in item names** (optional): Accessibility → Text → **Show item rarity** and **Mark
   too-high levels**. `[ItemPanel]`
+- **Accessibility: controls** (Mod Settings > Accessibility, all off): **Lock-on toggle (pad)** (press LT to lock on,
+  again to let go), **Hold instead of mashing** (holding the button counts as mashing in grabs, finishers and
+  struggles), **Aim assist** (0-100%, pulls the aim toward the enemy the reticle is on or next to), **Auto-run** key,
+  **camera turn keys** for playing without the mouse, and **controller button remapping** with **Swap sticks**
+  (gameplay only, menus keep the standard buttons). `[Controls]`, `[Controller]`
 
 ## v0.6.1 (2026-12-06)
 

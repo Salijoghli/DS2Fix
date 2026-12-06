@@ -1812,6 +1812,34 @@ inline constexpr PatchSpec kWindowPop{
     "40 53 55 56 57 41 56 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 8B E9 83 79 40 00 0F 84 E4 00 00 00 48 8D 79 38",
     0, 0x232DF8, 0};
 
+// Accessibility input (src/fixes/accessinput.cpp). The player controller's update (0x1402D3A28) has its active input
+// map (rbx) build this frame's controller state into a local copy at [rbp-0x70] (map vtable +0x68: the keyboard map
+// asks its commands, the pad map reads its layout's buttons), then turns each button's "down" byte into a "pressed"
+// byte (down now, not down in the previous state [rsi+0x40]) and hands the state on (the player keeps it at +0xA00:
+// +0xA81 / +0xA82 jump pressed / down, +0xA83 / +0xA84 interact, +0xA88 / +0xA89 primary attack, +0xA8C / +0xA8D gear,
+// +0xA98 / +0xA99 focus (lock-on), +0xA9E aim pressed: aim mode is a toggle on that press). Mid hook right after the
+// build call (mov rcx, [rsi+0x10]): the down bytes can still be changed.
+inline constexpr PatchSpec kPlayerInputBuilt{
+    "accessinput.inputBuilt",
+    "48 8B 03 4C 8B 46 40 48 8D 55 90 48 8B CB FF 50 68 48 8B 4E 10 44 39 A1 88 09 00 00", 0x11, 0x2D43A3, 0};
+// The pad input map's controller state build (0x14023795C, vtable slot +0x68 of the map at input owner +0x60): its
+// address tells the pad map from the keyboard map in kPlayerInputBuilt. Not hooked.
+inline constexpr PatchSpec kPadStateBuild{
+    "accessinput.padStateBuild",
+    "48 8B C4 57 48 83 EC 30 48 C7 40 E8 FE FF FF FF 48 89 58 10 48 89 68 18 48 89 70 20 49 8B F0 48 8B FA 48 8B E9 48 "
+    "8B 99 88 00 00 00",
+    0, 0x23795C, 0};
+// Button mash update of the interactive move state (CharacterDoInteractive: grabs, finishers, struggles; 0x1404AF690,
+// (state, float dt), called each frame while its desc has ButtonMash, +0x2A4 bit 22): decays the mash value (+0x180)
+// by MashDecayArray, then a press of the desc's ButtonMashButton (+0x1E0: 0 interact, 1 jump, 2 primary attack,
+// 3 gear, 5 any) read from the player's pressed bytes ([state+0x18] +0xA83 / +0xA81 / +0xA88 / +0xA8C) adds
+// MashIncrement (+0x1EC). Inline hook.
+inline constexpr PatchSpec kMashUpdate{
+    "accessinput.mashUpdate",
+    "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 89 74 24 58 0F 28 E1 48 8B D9 48 8B 79 10 48 8B 71 "
+    "18 8B 97 F8 01 00 00",
+    0, 0x4AF690, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kMinimapDraw, kMinimapIconPos, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kGameTime, kFocusSuspend, kFocusResume, kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kIdleHeartbeat, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
@@ -1841,6 +1869,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kCineManagerUpdate, kDelayInput, kTimerTick,
                                  kCharStateByName, kSetCharacterControl,
                                  kBirdFlightUpdate,
+                                 kPlayerInputBuilt, kPadStateBuild, kMashUpdate,
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr,
                                  kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor,

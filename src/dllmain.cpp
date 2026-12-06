@@ -94,6 +94,7 @@
 #include "fixes/introvideos.h"
 #include "fixes/keybinds.h"
 #include "fixes/enemyinfo.h"
+#include "fixes/accessinput.h"
 #include "fixes/levelscaling.h"
 #include "fixes/loadtimes.h"
 #include "fixes/title.h"
@@ -191,6 +192,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::barrier::Install(g_dir);  // after cutsceneskip (its walk-scene listener); DS2Fix_barriertest probe
     fixes::randomizer::Install();  // after arena: shares its encounter spawn step hook
     fixes::enemyinfo::Install();  // after hud (update listener)
+    fixes::accessinput::Install();  // after gamestate, gearscroll, keymove and enemyinfo
     fixes::levelscaling::Install();  // before itemhelp: resolves its item list entry pattern before that is hooked
     fixes::menutext::Install();  // before itemhelp: the item name tags and text size it reads
     fixes::itemhelp::Install();

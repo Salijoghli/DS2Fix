@@ -7,6 +7,17 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+Accessibility, input (work/acc-input, 2026-12-06; Mod Settings > Accessibility, all off by default):
+- [ ] **Lock-on toggle (pad)**: with a controller, LT press locks on, the next press lets go; off again in menus and
+  on Despair. Log: `AccessInput: lock-on on / off (controller toggle)`.
+- [ ] **Hold instead of mashing**: hold the mash button in a grab / finisher / struggle prompt (e.g. a Leg Cut Off
+  finisher): it must succeed like mashing. Log: `AccessInput: mash button N held ...`.
+- [ ] **Aim assist** at 50% and 100%: aiming Redemption / a pickup gun near an enemy pulls the view onto it; no pull
+  far off. Log: `AccessInput: aim assist pulls ...`; a `... doesn't match its yaw / pitch` line means it can't work.
+- [ ] **Auto-run** key and a pad button set to AutoRun; **camera turn keys** (feel of the speed).
+- [ ] **Controller remap** (swap A / B, LB -> LT, sticks swapped): in gameplay only, menus standard, no stray press
+  when a menu opens with the button held.
+
 Built for v0.6.1 (CHANGELOG.md):
 - [ ] **Pause menu rows** (2026-12-02): Mod Settings / Restart / Photo mode still there after Vulgrim's Sell list;
   the Sell list and the tome open without a crash (item panel search is off there).
@@ -96,6 +107,21 @@ Open decisions:
   centre dot, flash reduction, colour-blind filter, mono audio, sound captions, menu narration. Not started yet:
   aim as a toggle (and other holds), hold instead of button mashing, controller remapping, aim assist, one-handed
   play (being built on work/acc-input).
+- [ ] **Accessibility ideas** (2026-12-01; not started; no damage sliders, no game speed), in order:
+  - subtitle size and background box
+  - rarity as a word, a "level too high" marker
+  - no blur at 0 % camera shake, a centre dot
+  - mono audio
+  - aim as a toggle (and other holds): built (work/acc-input, see In progress); aim is a toggle in the game already
+  - hold instead of button mashing: built (work/acc-input)
+  - captions for important sounds
+  - flash reduction
+  - colour-blind filter
+  - larger menu text
+  - controller remapping: built (work/acc-input)
+  - menu narration
+  - aim assist: built (work/acc-input)
+  - one-handed play: auto-run, camera keys, layouts in features.md (work/acc-input)
 - [ ] **Screen-space graphics**: contact shadows, reflections, global illumination and an "Ultra RT" preset (no
   "RTX" in the name); notes in docs/development.md, "Renderers". (2026-11-28)
 
