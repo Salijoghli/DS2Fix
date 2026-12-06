@@ -115,8 +115,8 @@ std::vector<Setting> Build() {
              "0 = game default. Not in cutscenes or dialogue.",
              K::Float, 0, -60, 60, "%+.0f", nullptr, {}, false, Reload});
         add({kCam, L"Camera", L"Shake", "Camera shake",
-             "Screen shake from hits, landings, explosions and bosses. 100% = game default, 0% = none. Cutscenes "
-             "are unchanged.",
+             "Screen shake from hits, landings, explosions and bosses, and the blur that comes with it. 100% = game "
+             "default, 0% = none. Cutscenes keep their shake; at 0% their shake blur is removed too.",
              K::Float, 100, 0, 100, "%.0f%%", nullptr, {}, false, Reload});
         add({kCam, L"Camera", L"NoLockOnBars", "No black bars when locked on",
              "The game slides thin black bars in at the top and bottom while you're locked on to an enemy. On = no "

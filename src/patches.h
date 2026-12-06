@@ -276,9 +276,15 @@ inline constexpr PatchSpec kCamAimHeight{
 // (0x140989438). Every shake goes through it: CameraShakeTrigger (hits, landings, explosions), the script functions
 // shake / shakeblur / shakeblurLoop / blur, and a few native callers. A shake whose powers are both ~0 is not added
 // (its blur part still is). Mid hook at the entry (xmm2, xmm3 = powers).
+// The blur part: the 12th argument, a float at [rsp + kShakeBlurArg] at the entry (read as `movss xmm0, [rsp+0xF8]`
+// after the `sub rsp, 0x98`). Above ~0 and above the blur already running (manager +0x70) it replaces it; the manager's
+// update (0x14098A3C9) fades it over its times and distance and sets it as BlurWidth (with the screen point as Center)
+// on a radial blur material it adds to the post effects list while a blur runs (+0x100 material, +0xF8 entry). Shake
+// triggers (hits, landings, explosions) pass their own blur power (trigger +0x2C); the script `blur` passes only this.
 inline constexpr PatchSpec kCamShakeAdd{
     "camera.shakeAdd",
     "48 81 EC 98 00 00 00 8A 84 24 08 01 00 00 F3 0F 10 84 24 F8 00 00 00 F3 0F 10 8C 24 F0 00 00 00", 0, 0x989438, 0};
+inline constexpr int kShakeBlurArg = 0x60;
 // Camera: World vtbl[0xF8] GetCameraMatrix(World*, Matrix* out) (0x14011CF18): copies the active camera's final
 // world matrix (camera +0xE0: rows right, up, back, position; Z up). World::GetViewMatrix (render view), picking and
 // the other camera-matrix users read it. The camera states write their own matrix (camera +0xA0), copied to +0xE0
