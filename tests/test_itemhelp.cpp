@@ -363,3 +363,12 @@ TEST_CASE("itemhelp: rarity words only for weapons, armor and talismans") {
         CHECK_FALSE(RarityContainer(c));
     CHECK_FALSE(RarityContainer(nullptr));
 }
+
+TEST_CASE("itemhelp: level too high only against a known level of Death's") {
+    CHECK(LevelTooHigh(31, 30));
+    CHECK_FALSE(LevelTooHigh(30, 30));
+    CHECK_FALSE(LevelTooHigh(12, 30));
+    CHECK_FALSE(LevelTooHigh(0, 30));   // no requirement
+    CHECK_FALSE(LevelTooHigh(31, 0));   // Death's level unknown (no player)
+    CHECK_FALSE(LevelTooHigh(31, -1));
+}

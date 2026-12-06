@@ -320,10 +320,12 @@ void TagName(Value* entry) {
     Release(rar);
     Release(req);
     if (!equipment) return;
-    bool tooHigh = false;
+    // Death's level, read only with the level marker on (the 2026-12-06-6 log's "Death's level 0" was the marker off,
+    // not a failed read; 12-06-5 with it on read 30). Unknown (no player: title menu) marks nothing.
     int level = 0;
     unsigned xp = 0;
-    if (levelOn && required > 0 && leveldefer::PlayerLevel(&level, &xp) && level > 0) tooHigh = required > level;
+    bool haveLevel = levelOn && leveldefer::PlayerLevel(&level, &xp);
+    bool tooHigh = levelOn && itemhelplogic::LevelTooHigh(required, haveLevel ? level : 0);
     std::string name = MemberString(*entry, "name");
     if (!name.empty() && name[0] == '$')
         if (const char* t = Translate(name.c_str())) name = t;
@@ -341,7 +343,9 @@ void TagName(Value* entry) {
     if (g_loggedTags < 5) {
         ++g_loggedTags;
         logger::Info("ItemHelp: item name tagged: \"{}\" (container \"{}\", rarity {:.0f}, level {:.0f}, Death's level {})",
-                     tagged, container, rarity, required, level);
+                     tagged, container, rarity, required,
+                     !levelOn ? std::string("not read, level marker off")
+                              : haveLevel ? std::to_string(level) : std::string("unknown (no player)"));
     }
 }
 

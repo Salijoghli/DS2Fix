@@ -637,6 +637,9 @@ inline bool RarityContainer(const char* container) {
     return false;
 }
 
+// "Level too high": the item needs a level (> 0) above Death's; Death's level unknown (<= 0) marks nothing.
+inline bool LevelTooHigh(double required, int deathLevel) { return deathLevel > 0 && required > 0 && required > deathLevel; }
+
 // The name with the tags in parentheses: "Mace of Ruin (Legendary, level too high)". `rarity` < 0: no rarity word;
 // tooHigh: the level marker. A name that already ends in the same tags (an entry built twice) is returned unchanged.
 inline std::string NameWithTags(const std::string& name, int rarity, bool tooHigh) {
