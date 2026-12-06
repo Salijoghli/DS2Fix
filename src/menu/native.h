@@ -35,6 +35,9 @@ struct PauseInfo {
     std::vector<PauseRow> rows;
     int gameRows = 0;
     double frameBottom = 0, rowStep = 0, seam = 0;
+    // The rows were added at a later draw (SelectionDraw's fallback), not at the game's ShowDialog: the game's calls
+    // into the movie didn't reach DS2Fix.
+    bool late = false;
 };
 PauseInfo GetPauseInfo();
 }
