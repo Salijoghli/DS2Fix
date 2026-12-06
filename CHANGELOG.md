@@ -46,6 +46,10 @@ Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[
   background** and **Background opacity**: larger subtitles that stay on screen, a dark box behind them. `[Subtitles]`
 - **Speaker names in subtitles** (optional): "Death: ..." in front of a line when the speaker is known from its voice
   recording (main characters). `[Subtitles] SpeakerNames`
+- **Larger menu text** (optional): Accessibility → Text → **Menu text size** (100-150 %) for the item description, DS2Fix's
+  item panel text, the Mod Settings tooltips and the pause menu. `[MenuText] Size`
+- **Item rarity and "level too high" in item names** (optional): Accessibility → Text → **Show item rarity** and **Mark
+  too-high levels**. `[ItemPanel]`
 
 ## v0.6.1 (2026-12-06)
 

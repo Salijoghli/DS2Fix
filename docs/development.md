@@ -1608,6 +1608,38 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   The name goes in front of the first word inside the line's opening tags (`subtitlelogic::WithSpeaker`), in the gold
   of legendary item names.
 
+## How the menu text size and the item name tags work
+
+`src/fixes/menutext.cpp` (settings, the list dialog zoom), `src/fixes/itemhelp.cpp` (item screens),
+`src/menu/modpage.cpp` (tooltips).
+
+- **Why not every menu:** the game's menus are fixed layouts of fixed-size text fields (the inventory's property cells
+  236 px wide in two columns, the Options rows, the character stats at the screen's right edge); larger text there is
+  cut or runs into the next element. Scaling whole screens (the inventory page) would push the panel over the grid and
+  the stats off screen. So only these grow: the More Info description (`ScrollingTextBox.m_Text`: after each new text,
+  `setTextFormat` with the TextFormat that `getTextFormat()` gives for the whole text (only what is the same across it,
+  so DS2Fix's coloured spans stay) and size = the first character's size x k; then the component's own reset: `_y` 0,
+  `m_Scrollbar.setScrollProperties(1, 0, height)`, position 0, shown when taller than `m_BaseHeight`); DS2Fix's panel
+  text (`ds2Ability`, `ds2Help`: base size x k, then the usual step down to 75 % of that and the backing); the Mod
+  Settings tooltip (font size and width x k; `TipPlace` keeps it on screen, unit tested at 150 %); and the list dialog
+  `ui_GenericSelection` (pause menu): `m_PageMC` zoomed about its frame's centre, at most as far as the frame stays
+  on the 1280 x 720 stage, once its intro (frames 1-10) has played and not during its outro (18+); the size is read
+  every draw, so a change in Mod Settings or with the dev toolkit's set= applies at the next open. The frame's box is
+  the unnamed clip at depth 3 of `m_PageMC` plus native.cpp's lower piece `ds2fixFrameLow`, not `m_PageMC`'s own
+  bounds: the full-screen dim is `m_PageMC`'s depth 1, so those bounds are the whole screen and nothing was zoomed
+  (2026-12-06 session). Not zoomed: logged once per open with the reason (`MenuText: list dialog NOT zoomed: ...`).
+  With More Info open above 100 %, the item's name line under the box (`m_ItemHeader`, `m_LevelRequirement`), which
+  shows through faded and ran into the larger first line, is hidden until More Info closes.
+- **Item name tags:** in the item list entry builder hook (every item screen), for entries with `isEquipment`: the
+  entry's `name` gets " (<rarity>, level too high)" (`itemhelplogic::NameWithTags`); the rarity word only when the
+  entry's `container` is a weapon, armor or talisman container (`itemhelplogic::RarityContainer`: gear such as
+  Redemption is equipment with rarity 0 and showed "(Common)"; other containers logged once each). Rarity = the entry's `rarity`
+  (item+0x308, else the description's Rarity): 0..3 named after the item generator's tiers `LevelRange_Rarity_Common /
+  Enchanted / Rare / Elite` **[L]** (order not confirmed against the frame colours), 4 = legendary (every legendary's
+  Rarity) **[C]**, 5 = possessed (RarityLevels[5] carries the Possessed pickup title) **[C]**. Too high = the entry's
+  `levelRequirement` above Death's level (`leveldefer::PlayerLevel`); the inventory's own red level text
+  (`m_LevelRequirement`) is unchanged.
+
 ## The game's menus behind the Mod Settings page
 
 Reference for `src/menu/native.cpp` (the rows in the pause and title menus) and `src/menu/modpage.cpp` (the page).
