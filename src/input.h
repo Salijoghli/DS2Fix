@@ -34,6 +34,10 @@ void AddKeyFilter(void (*fn)(RAWKEYBOARD& k));
 // Filters run on every successful XInputGetState result before the game sees it (may clear buttons; up to 8, in the
 // order they were added; not while input is blocked).
 void AddPadFilter(void (*fn)(DWORD user, WORD& buttons));
+// Filters run on every successful XInputGetState result before the button filters above (up to 4, in the order they
+// were added; not while input is blocked): the whole pad (buttons, triggers, sticks), e.g. remapped buttons. The
+// button filters and the game then see what they leave. ReadPad (DS2Fix's own reads) is not filtered.
+void AddPadStateFilter(void (*fn)(DWORD user, XINPUT_GAMEPAD& pad));
 // Filters run on every raw mouse event before the game sees it (game window thread; up to 6, in the order they
 // were added; not while the DS2Fix menu is open). A filter may clear button flags to hide a press from the game.
 void AddMouseFilter(void (*fn)(RAWMOUSE& m));

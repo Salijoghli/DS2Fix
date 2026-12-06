@@ -16,6 +16,7 @@
 #include "narrationlogic.h"
 #include "presetlogic.h"
 
+#include "fixes/accessinput.h"
 #include "fixes/appearance.h"
 #include "fixes/appearancemenu.h"
 #include "fixes/audio.h"
@@ -603,6 +604,115 @@ std::vector<Setting> Build() {
              K::Int, 0, -10, 10, "%.0f", nullptr, {}, false, fixes::narration::Reload});
         add({kNar, L"Narration", L"Volume", "Speech volume", "Loudness of the narration voice. Changing it speaks a sample.",
              K::Int, 100, 0, 100, "%.0f%%", nullptr, {}, false, fixes::narration::Reload});
+    }
+
+    // ---- Accessibility: input (fixes/accessinput.cpp; [Controls], [Controller])
+    {
+        using fixes::accessinput::Reload;
+        constexpr const char* kAcc = "Controls/Accessibility";  // the Accessibility tab is full at 16:9
+        {
+            Setting x{kAcc, L"Controls", L"LockOnToggle", "Lock-on toggle (pad)",
+                      "On a controller, a press of the lock-on button (LT) locks on and the next press lets go, "
+                      "instead of holding it. The keyboard has the game's own Focus Toggle key for this (Key "
+                      "Bindings). Not while riding Despair.",
+                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload};
+            x.tip = "Controller: press LT to lock on, press it again to let go (no holding).";
+            add(x);
+        }
+        {
+            Setting x{kAcc, L"Controls", L"HoldToMash", "Hold instead of mashing",
+                      "When the game asks you to mash a button (grabs, finishers, struggles), holding it counts as "
+                      "pressing it 10 times a second. Pressing it still counts too.",
+                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload};
+            x.tip = "Holding the button the game asks you to mash counts as mashing it.";
+            x.shortLabel = "Hold to mash";
+            add(x);
+        }
+        {
+            Setting x{kAcc, L"Controls", L"AimAssist", "Aim assist",
+                      "While aiming Redemption, Deathgrip, Voidwalker or a gun you picked up, the view is pulled toward "
+                      "the enemy the reticle is on or next to, more the higher the value. 0% = off.",
+                      K::Float, 0, 0, 100, "%.0f%%", nullptr, {}, false, Reload};
+            x.tip = "Pulls the aim toward the enemy the reticle is on or next to. 0% = off.";
+            add(x);
+        }
+        {
+            Setting x{kAcc, L"Controls", L"AutoRunKey", "Auto-run key",
+                      "Starts and stops running forward on its own: steer with left / right, Back stops it. Menus and "
+                      "cutscenes end it. A controller button can do the same (AutoRun in the pad rows).",
+                      K::Key, 0, 0, 0, nullptr, L"", {}, false, Reload};
+            x.shortLabel = "Auto-run";
+            x.tip = "Starts and stops running forward on its own (steer left / right, Back stops it).";
+            add(x);
+        }
+        {
+            Setting x{kAcc, L"Controls", L"CameraLeftKey", "Camera turn left key",
+                      "Turns the camera left while held, like moving the mouse, for playing without the mouse.", K::Key,
+                      0, 0, 0, nullptr, L"", {}, false, Reload};
+            x.shortLabel = "Cam left";
+            add(x);
+        }
+        {
+            Setting x{kAcc, L"Controls", L"CameraRightKey", "Camera turn right key",
+                      "Turns the camera right while held, like moving the mouse, for playing without the mouse.",
+                      K::Key, 0, 0, 0, nullptr, L"", {}, false, Reload};
+            x.shortLabel = "Cam right";
+            add(x);
+        }
+        add({kAcc, L"Controls", L"CameraKeySpeed", "Camera key speed",
+             "How fast the camera keys turn the camera. The game's mouse sensitivity applies too.", K::Float, 1, 0.2f,
+             3.0f, "x%.1f", nullptr, {}, false, Reload});
+        {
+            Setting x{kAcc, L"Controller", L"Remap", "Controller remapping",
+                      "Turns on the controller rows below: what the game gets for each button, and the stick swap. Off "
+                      "= the controller as it is (the rows keep their values).",
+                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload};
+            x.tip = "Shows and turns on the controller button rows (button swaps, stick swap).";
+            add(x);
+        }
+
+        // Controller remapping: what the game gets for each button (accessinputlogic.h padremap). Shown only while
+        // Controller remapping is on (fixes::accessinput::RemapRowsVisible), so the tab fits without scrolling.
+        const std::vector<const wchar_t*> to = {L"Same",     L"A",         L"B",      L"X",        L"Y",
+                                                L"LB",       L"RB",        L"LT",     L"RT",       L"LeftStick",
+                                                L"RightStick", L"Back",    L"Start",  L"DPadUp",   L"DPadDown",
+                                                L"DPadLeft", L"DPadRight", L"None",   L"AutoRun"};
+        const char* kHelp =
+            "What the game gets when you press this controller button: Same = the button itself, another button "
+            "(LeftStick / RightStick = a stick click), None = nothing, AutoRun = auto-run on / off. In gameplay only: "
+            "menus keep the standard buttons.";
+        const char* kTip = "What the game gets for this button (Same = itself). Gameplay only, not menus.";
+        auto row = [&](const char* group, const wchar_t* key, const char* label) {
+            Setting x{group, L"Controller", key, label, kHelp, K::Choice, 0, 0, 0, nullptr, L"Same", to, false, Reload};
+            x.tip = kTip;
+            x.visible = fixes::accessinput::RemapRowsVisible;
+            add(x);
+        };
+        constexpr const char* kButtons = "Controls/Pad buttons";
+        row(kButtons, L"A", "Pad A");
+        row(kButtons, L"B", "Pad B");
+        row(kButtons, L"X", "Pad X");
+        row(kButtons, L"Y", "Pad Y");
+        row(kButtons, L"LB", "Pad LB");
+        row(kButtons, L"RB", "Pad RB");
+        row(kButtons, L"LT", "Pad LT");
+        row(kButtons, L"RT", "Pad RT");
+        constexpr const char* kSticks = "Controls/Pad sticks and D-pad";
+        {
+            Setting x{kSticks, L"Controller", L"SwapSticks", "Swap sticks (pad)",
+                      "Swaps the controller's two sticks in gameplay: move with the right stick, the camera with the "
+                      "left.",
+                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload};
+            x.visible = fixes::accessinput::RemapRowsVisible;
+            add(x);
+        }
+        row(kSticks, L"LeftStick", "Pad LS click");
+        row(kSticks, L"RightStick", "Pad RS click");
+        row(kSticks, L"Back", "Pad Back");
+        row(kSticks, L"DPadUp", "Pad DPadUp");
+        row(kSticks, L"DPadDown", "Pad DPadDown");
+        row(kSticks, L"DPadLeft", "Pad DPadLeft");
+        row(kSticks, L"DPadRight", "Pad DPadRight");
     }
 
     // ---- Menu

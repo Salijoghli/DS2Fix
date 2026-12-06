@@ -142,6 +142,7 @@ add_library(DS2Fix SHARED
     src/fixes/enemyinfo.cpp
     src/fixes/keycombos.cpp
     src/fixes/keymove.cpp
+    src/fixes/accessinput.cpp
     src/fixes/gun.cpp
     src/fixes/sacrifice.cpp
     src/fixes/shop.cpp
@@ -320,6 +321,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_photomode.cpp
         tests/test_accvisual.cpp
         tests/test_subtitles.cpp
+        tests/test_accessinput.cpp
         tests/stubs.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core ds2fix_settings doctest::doctest)
     target_compile_definitions(ds2fix_tests PRIVATE DS2FIX_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
