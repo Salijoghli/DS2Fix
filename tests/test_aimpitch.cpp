@@ -94,3 +94,52 @@ TEST_CASE("aim pitch: above the orbit limit only the view turns") {
         }
     }
 }
+
+TEST_CASE("aim pitch: aiming steeply up, the camera comes in so Death stays in the lower part of the view") {
+    // On-foot distance 200, focus 60 above the feet, vertical FOV 45: the orbit stops at ~100 (10 degrees up).
+    const float focus[3] = {300, -700, 500};
+    const float above = 60.0f, fov = 45.0f, feet = focus[2] - above;
+    const float limit = OrbitLimit(0.0f, 200.0f, above);
+    const float keep = kFrameKeep * 0.5f * fov;
+    float m[16], d[3], o[3];
+    float lastH = 1e9f;
+    bool cameIn = false, atMin = false;
+    for (float p = limit + 0.5f; p <= 175.0f; p += 0.5f) {
+        for (float side : {0.0f, 20.0f}) {
+            GameMatrix(m, 63.0f, p, side, 0, 200, focus);
+            REQUIRE(KeepOrbit(m, focus, limit, o));
+            const float z = m[14];
+            float rows[12];
+            for (int i = 0; i < 12; ++i) rows[i] = m[i];
+            bool moved = KeepInFrame(m, focus, fov, d);
+            for (int i = 0; i < 12; ++i) CHECK(m[i] == rows[i]);  // the view (and so the aim) is untouched
+            CHECK(PitchOf(m) == doctest::Approx(p).epsilon(1e-4));
+            CHECK(m[14] == z);                       // same height: never into the ground
+            CHECK(m[14] >= feet + kFloor - 0.01f);
+            CHECK(d[2] == 0.0f);
+            CHECK(OffsetOf(m, focus).side == doctest::Approx(side).epsilon(1e-3));  // side offset kept
+            // How far behind the focus point (horizontal, along the view) and where it sits in the view.
+            float bx = m[8], by = m[9], bl = std::hypot(bx, by);
+            float h = ((m[12] - focus[0]) * bx + (m[13] - focus[1]) * by) / bl;
+            float below = (p - kLevel) - std::atan2(focus[2] - m[14], h) / kRad;
+            CHECK(h >= kFrameMinDist - 0.01f);
+            if (h > kFrameMinDist + 0.01f) CHECK(below <= keep + 0.01f);  // Death in the lower part of the view
+            if (moved) CHECK(below >= keep - 0.01f);  // ... and no closer than needed for that
+            if (side == 0.0f) {
+                CHECK(h <= lastH + 0.01f);  // the higher the view, the closer (smoothly, no jump back)
+                lastH = h;
+                cameIn |= moved;
+                atMin |= h < kFrameMinDist + 0.01f;
+            }
+        }
+    }
+    CHECK(cameIn);
+    CHECK(atMin);  // at the very top of the range the camera stops at the minimum distance
+    // Just above the orbit limit Death is near the centre: the camera stays where the orbit put it.
+    GameMatrix(m, 0.0f, limit + 5.0f, 0, 0, 200, focus);
+    KeepOrbit(m, focus, limit, o);
+    CHECK_FALSE(KeepInFrame(m, focus, fov, d));
+    // Looking down or level: never.
+    GameMatrix(m, 0.0f, 80.0f, 0, 0, 200, focus);
+    CHECK_FALSE(KeepInFrame(m, focus, fov, d));
+}
