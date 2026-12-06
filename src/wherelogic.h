@@ -6,8 +6,10 @@
 // The level region: the region of the waypoint nearest Death in his world (3D; the region's own spawn / cell centre
 // if the world has no waypoints), the same pick as the toolkit's loadpos. The game itself only keeps the map area
 // (DSMapManager +0x50, e.g. Z1_OS), which is recorded next to it.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -264,14 +266,41 @@ inline double ArrivalSlack(TargetKind k) {
 }
 
 // Whether a toolkit command changes the game (and so must switch the save guard on first). Reads stay reads: flag /
-// objective without "=value", quest, savepos (a file of ours), wait, saves (handled by itself). Anything unknown counts
-// as a change.
+// objective without "=value", quest, savepos (a file of ours), wait, saves (handled by itself), set (a DS2Fix setting
+// in memory, not game state: no save carries it), boss=list. Anything unknown counts as a change.
 inline bool DevChangesGame(const std::string& cmd, const std::string& arg) {
-    static const char* kReads[] = {"quest", "savepos", "wait", "saves"};
+    static const char* kReads[] = {"quest", "savepos", "wait", "saves", "set"};
     for (const char* r : kReads)
         if (IEq(cmd.c_str(), r)) return false;
     if (IEq(cmd.c_str(), "flag") || IEq(cmd.c_str(), "objective")) return arg.find('=') != std::string::npos;
+    if (IEq(cmd.c_str(), "boss")) return !IEq(arg.c_str(), "list");
     return !cmd.empty();
+}
+
+// The dev toolkit's set=<Section>/<Key>[=<value>] argument: the ini section, the key and, after the first '=', the
+// value (hasValue false = a read). Spaces around each part are dropped; the value may be empty and may hold '=' or '/'.
+// False without a '/', with an empty section or key, or with a second '/' before the '='.
+struct SetArg {
+    std::string section, key, value;
+    bool hasValue = false;
+};
+inline bool ParseSetArg(const std::string& arg, SetArg& out) {
+    auto trim = [](const std::string& t) {
+        size_t a = t.find_first_not_of(" \t\r\n"), b = t.find_last_not_of(" \t\r\n");
+        return a == std::string::npos ? std::string() : t.substr(a, b - a + 1);
+    };
+    out = SetArg{};
+    size_t eq = arg.find('=');
+    std::string path = arg.substr(0, eq);
+    size_t slash = path.find('/');
+    if (slash == std::string::npos) return false;
+    out.section = trim(path.substr(0, slash));
+    out.key = trim(path.substr(slash + 1));
+    if (eq != std::string::npos) {
+        out.hasValue = true;
+        out.value = trim(arg.substr(eq + 1));
+    }
+    return !out.section.empty() && !out.key.empty() && out.key.find('/') == std::string::npos;
 }
 
 // Where a goto to `region` should end: the waypoint `waypoint` (>= 0), else the region's spawn point when it has one
@@ -293,6 +322,25 @@ inline bool TravelTarget(int region, int waypoint, float out[3]) {
 inline int FallbackFastTravel(int region, const float target[3]) {
     if (region < 0) return -1;
     return Locate(devplaces::kWorlds[devplaces::kRegions[region].world].script, target).fastTravel;
+}
+
+// walk=<x>,<y>,<z>[/<seconds>]: Death is moved there in a straight line, a small step every frame, so trigger regions
+// on the way see him come in as when he walks (a single pos= jump into a region doesn't start its script). Where he is
+// `elapsed` seconds into a walk of `seconds` from `from` to `to` (at `to` from the end on).
+constexpr double kWalkSeconds = 1.5;
+inline bool WalkArg(const std::string& arg, float to[3], double& seconds) {
+    size_t slash = arg.find('/');
+    seconds = kWalkSeconds;
+    if (slash != std::string::npos) {
+        seconds = std::atof(arg.c_str() + slash + 1);
+        if (!(seconds > 0.05 && seconds <= 30)) return false;
+    }
+    std::string v = arg.substr(0, slash);
+    return std::sscanf(v.c_str(), "%f,%f,%f", &to[0], &to[1], &to[2]) == 3;
+}
+inline void WalkPoint(const float from[3], const float to[3], double elapsed, double seconds, float out[3]) {
+    double t = seconds > 0 ? std::clamp(elapsed / seconds, 0.0, 1.0) : 1.0;
+    for (int i = 0; i < 3; ++i) out[i] = static_cast<float>(from[i] + (to[i] - from[i]) * t);
 }
 
 }  // namespace wherelogic

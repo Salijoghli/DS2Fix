@@ -219,6 +219,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_gearlist.cpp
         tests/test_foundry.cpp
         tests/test_balls.cpp
+        tests/test_probes.cpp
         tests/test_barrier.cpp
         tests/test_arena.cpp
         tests/test_cutsceneskip.cpp
@@ -254,8 +255,10 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_gunpress.cpp
         tests/test_blackbars.cpp
         tests/test_modpage.cpp
+        tests/test_bosses.cpp
         tests/test_lift.cpp
         tests/test_minimap.cpp
+        tests/test_climb.cpp
         tests/test_mapicons.cpp
         tests/test_photomode.cpp
         tests/stubs.cpp)
