@@ -34,8 +34,8 @@
 
   -Cascades checks only the sun shadow cascades: the DLL orbits the camera round Death (mouse look) and at every angle
   checks each cascade's shadow box against its slice of the rendered view (share of the slice outside the box). Runs
-  at the user's settings, then orbits again in the same launch with FOV x1.0 applied live for comparison (x1.0-*
-  lines, not counted). Fails when the run at the user's settings fails.
+  at the player's settings, then orbits again in the same launch with FOV x1.0 applied live for comparison (x1.0-*
+  lines, not counted). Fails when the run at the player's settings fails.
 
   -Places runs the whole test once per place in one launch: the DLL puts Death there with the dev toolkit (saves
   blocked for the session, god mode, then the place's commands, e.g. goto=Z1_OS_01), waits for the travel, then runs
@@ -57,7 +57,7 @@
   powershell -ExecutionPolicy Bypass -File tools\gfxtest.ps1 -Install
 #>
 param(
-    [string]$GameDir = 'E:\Steam\steamapps\common\Darksiders II Deathinitive Edition',
+    [string]$GameDir = (& "$PSScriptRoot\findgame.ps1" -Dir),
     [switch]$Install,
     [switch]$KeepBuild,
     [switch]$ShadowSweep,

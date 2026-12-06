@@ -2,7 +2,7 @@
 
 Usage: python tools/obspdump.py out.txt     (reads the game's scripts.obsp read-only; ~1 s)
 
-Format notes (reverse engineered, see docs/item-property-help.md): the file is a list of packages. Each package
+Format notes (reverse engineered, see docs/development.md, How the item panel explanations work): the file is a list of packages. Each package
 is a string table (entries: 8-byte hash, u32 length, chars; hash 0 + length 0 = empty) followed by
 hash8 u32 hash8 hash8, a u32 member count and members (hash8 name, kind 0x0A + type + typed value, or kind 0x02 +
 u8 flag), then a u32 count of overrides (hash8 name, typed value). Field records inside objects are
@@ -12,8 +12,10 @@ u8 0, u32 name index, u8 type, value. Types: 02 int32, 03 float, 04 bool, 05 inl
 FC reference to another package (u32, hash8), FE null. Script classes (bytecode) don't parse and are listed as
 UNPARSED; their strings can still be read around the package offset.
 """
-import struct,sys,re
-P=r"E:\Steam\steamapps\common\Darksiders II Deathinitive Edition\media\scripts.obsp"
+import os,struct,sys,re
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gamedir import game_dir  # noqa: E402  (DS2_GAME, else the Steam libraries)
+P=os.path.join(game_dir(),"media","scripts.obsp")
 d=open(P,'rb').read()
 N=len(d)
 def entry(p):

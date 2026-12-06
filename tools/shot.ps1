@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Saves a full-resolution screenshot of the primary screen to build\shots\<Name>.png, and nothing else: no key
-  presses, no focus change, no game launch. Use it while the user plays ("take a screenshot now").
+  presses, no focus change, no game launch. Use it while the game is played ("take a screenshot now").
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tools\shot.ps1 shadows_1
 #>

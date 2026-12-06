@@ -30,7 +30,7 @@
 #>
 param(
     [Parameter(Mandatory)] [string]$Steps,
-    [string]$GameDir = 'E:\Steam\steamapps\common\Darksiders II Deathinitive Edition',
+    [string]$GameDir = (& "$PSScriptRoot\findgame.ps1" -Dir),
     [switch]$RequireFresh
 )
 

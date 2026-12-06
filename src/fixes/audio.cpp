@@ -43,6 +43,7 @@
 #include <safetyhook.hpp>
 
 #include "audiologic.h"
+#include "fixes/background.h"
 #include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -481,7 +482,7 @@ void Install() {
         g_voiceLeaving = reinterpret_cast<const int32_t*>(memory::RelTarget(cullAt + patches::kAkVoiceLeavingSub, 2, 6));
     }
     Mid(g_cullCheckHook, patches::kAkVoiceCheckCull, OnCull);
-    if (uintptr_t at = memory::Resolve(patches::kFocusSuspend)) {
+    if (uintptr_t at = background::SuspendAddress()) {  // hooked by then: its entry no longer matches the pattern
         uintptr_t call = at + patches::kFocusSuspendSoundMgrCall;
         if (*reinterpret_cast<const uint8_t*>(call) == 0xE8) {
             uintptr_t getter = memory::RelTarget(call, 1, 5);

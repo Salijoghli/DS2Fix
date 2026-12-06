@@ -33,6 +33,7 @@ FetchContent_Declare(safetyhook
     URL https://github.com/cursey/safetyhook/archive/refs/tags/v0.6.4.tar.gz
     URL_HASH SHA256=57c2a7e23e9e0857eb0f5c6322d97d75147b579ae2b8831c821e6dbf6da04298)
 FetchContent_MakeAvailable(safetyhook)
+include(cmake/safetyhook_serial.cmake)  # one hook write at a time across threads (startup hang fix)
 
 FetchContent_Declare(imgui
     URL https://github.com/ocornut/imgui/archive/refs/tags/v1.91.9.tar.gz

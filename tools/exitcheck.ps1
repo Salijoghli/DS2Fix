@@ -18,7 +18,7 @@
   powershell -ExecutionPolicy Bypass -File tools\exitcheck.ps1 -Log path\to\testsession_A.log
 #>
 param(
-    [string]$Log = 'E:\Steam\steamapps\common\Darksiders II Deathinitive Edition\DS2Fix.log'
+    [string]$Log = (Join-Path (& "$PSScriptRoot\findgame.ps1" -Dir) 'DS2Fix.log')
 )
 
 if (-not (Test-Path $Log)) { Write-Host "FAIL: no log at $Log"; exit 2 }

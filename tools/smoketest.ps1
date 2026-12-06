@@ -15,7 +15,7 @@
 param(
     # Copy build\dinput8.dll into the game folder first (and DS2Fix.ini if the game has none).
     [switch]$Install,
-    [string]$GameDir = 'E:\Steam\steamapps\common\Darksiders II Deathinitive Edition',
+    [string]$GameDir = (& "$PSScriptRoot\findgame.ps1" -Dir),
     [int]$TimeoutSec = 120,
     # Seconds to stay at the main menu before closing.
     [int]$SettleSec = 5,

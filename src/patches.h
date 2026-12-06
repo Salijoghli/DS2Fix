@@ -142,6 +142,15 @@ inline constexpr PatchSpec kIdleHeartbeat{
 // restore and WM_EXITSIZEMOVE) only undoes it while that flag is set. Inline hook at the entry.
 inline constexpr PatchSpec kFocusSuspend{
     "background.focusSuspend", "48 83 EC 28 E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? C6 40 40 01 48 85 C9", 0, 0xA18E0, 0};
+// The suspend's counterpart (0x1400A196C, `void()`): if the inactive flag is set, resumes the sound, lowers the pause
+// (0x140142EB8 with dl = 0) and clears the flag. Not hooked: called on the game thread when the game paused itself
+// before the suspend hook was in (a focus loss in the first second after launch).
+inline constexpr PatchSpec kFocusResume{
+    "background.focusResume", "48 83 EC 28 E8 ?? ?? ?? ?? 80 78 40 00 74 ?? E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 33 D2", 0,
+    0xA196C, 0};
+// Both call the platform object's getter (0x14074F828) at +4 (read from the resume: the suspend's is under the hook's
+// jump); its `mov rax, [rip+X]` at +4 loads the object (null until made), whose byte +0x40 is the inactive flag.
+inline constexpr int kFocusPlatformCall = 4, kPlatformGetterLoad = 4, kPlatformInactiveFlag = 0x40;
 
 // Mouse cursor: in the per-frame player input update, where the game decides whether the Windows cursor shows
 // (0x14011AF42 / 0x14011AFA3): input controller +0x48 = window in front with a mouse mode other than 3 ? mode == 1 :
@@ -1556,7 +1565,7 @@ inline constexpr PatchSpec kFocusTargetCtor{
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
-                                 kGameTick,       kGameTime, kFocusSuspend,   kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kIdleHeartbeat, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
+                                 kGameTick,       kGameTime, kFocusSuspend, kFocusResume, kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kIdleHeartbeat, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kWorldGetNear,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimUpdate, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,

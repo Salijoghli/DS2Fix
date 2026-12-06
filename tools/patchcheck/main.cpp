@@ -145,7 +145,10 @@ int main(int argc, char** argv) {
     std::string path;
     if (argc > 1) path = argv[1];
     else if (const char* env = std::getenv("DS2_EXE")) path = env;
-    else path = R"(E:\Steam\steamapps\common\Darksiders II Deathinitive Edition\Darksiders2.exe)";
+    else {
+        std::printf("usage: patchcheck <path to Darksiders2.exe> (or set DS2_EXE); build.bat finds it in Steam\n");
+        return 2;
+    }
 
     Image img;
     if (!Load(path, img)) {

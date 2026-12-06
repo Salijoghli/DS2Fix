@@ -54,7 +54,7 @@
   powershell -ExecutionPolicy Bypass -File tools\modmenutest.ps1 -Attach -Title
 #>
 param(
-    [string]$GameDir = 'E:\Steam\steamapps\common\Darksiders II Deathinitive Edition',
+    [string]$GameDir = (& "$PSScriptRoot\findgame.ps1" -Dir),
     [string]$Label = 'run',
     [switch]$Install,
     [switch]$Attach,

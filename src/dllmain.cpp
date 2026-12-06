@@ -124,9 +124,12 @@ static DWORD WINAPI InitHooks(LPVOID) {
     crashlog::Install(g_dir);
     // First: the first logo video opens ~1.5 s after launch; one that opens before the video hooks shows frames.
     fixes::introvideos::InstallHooks();
+    // Next: a focus loss before this hook pauses the game (logos, title) until the window is active again; the window
+    // exists ~0.4 s after launch. Its tick also lifts such a pause taken before.
+    fixes::background::Install();
     fixes::resolution::Install();  // if SteamAPI_Init didn't already
     fixes::displaymode::Install();  // live Fullscreen / VSync (Options > Video)
-    fixes::audio::Install();  // before background: finds the sound manager through the window suspend's code
+    fixes::audio::Install();  // after background: finds the sound manager through the window suspend's code
     fixes::worldmap::Install(g_dir);
     fixes::waypoint::Install();
     fixes::damagenumbers::Install(g_dir);
@@ -135,7 +138,6 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::gamestate::Install();  // right after framelimiter: its frame listener runs before the features asking it
     fixes::gametiming::Install();
     fixes::loadtimes::Install();  // after gamestate and gametiming: its frame listener reads both
-    fixes::background::Install();  // after framelimiter: logs focus changes from its frame listener
     fixes::cursor::Install();  // after gamestate and background: its state log reads them
     fixes::fov::Install();
     fixes::camera::Install();  // after fov: uses its cinematic camera check

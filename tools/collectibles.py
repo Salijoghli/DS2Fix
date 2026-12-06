@@ -48,7 +48,9 @@ import re
 import struct
 import sys
 
-MEDIA = r"E:\Steam\steamapps\common\Darksiders II Deathinitive Edition\media"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gamedir import game_dir  # noqa: E402  (DS2_GAME, else the Steam libraries)
+MEDIA = os.path.join(game_dir(), "media")
 WORLDS = os.path.join(MEDIA, "worlds.bin")
 OBSP = os.path.join(MEDIA, "scripts.obsp")
 SKIP_WORLDS = {"z7_world", "ui_death", "shortcuts"}

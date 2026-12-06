@@ -44,8 +44,8 @@
   powershell -ExecutionPolicy Bypass -File tools\appearancetest.ps1 -Attach
 #>
 param(
-    [string]$GameDir = 'E:\Steam\steamapps\common\Darksiders II Deathinitive Edition',
-    [string]$SaveDir = 'E:\Steam\userdata\12345678\388410\remote',
+    [string]$GameDir = (& "$PSScriptRoot\findgame.ps1" -Dir),
+    [string]$SaveDir = (& "$PSScriptRoot\findgame.ps1" -Saves),
     [ValidateSet('Shoulders', 'Chest', 'Gloves', 'Boots')] [string]$Slot = 'Chest',
     [string]$Look = '',
     [ValidateSet('Primary', 'Secondary')] [string]$Weapon = 'Primary',

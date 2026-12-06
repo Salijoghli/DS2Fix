@@ -32,7 +32,9 @@ import os
 import struct
 import sys
 
-DEFAULT_OBSP = r"E:\Steam\steamapps\common\Darksiders II Deathinitive Edition\media\scripts.obsp"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gamedir import game_dir  # noqa: E402  (DS2_GAME, else the Steam libraries)
+DEFAULT_OBSP = os.path.join(game_dir(), "media", "scripts.obsp")
 VERSION = 0x8000000D
 OFF_XP, OFF_XPREQ, OFF_LEVEL = 0x1B, 0x1F, 0x23
 KICK = b"death/flipkick_weapon"

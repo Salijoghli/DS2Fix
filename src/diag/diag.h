@@ -5,8 +5,10 @@
 //            refresh rate, scaling), the game's options file (resolution, fullscreen), DS2Fix.ini settings that differ
 //            from their defaults. Later lines add the Direct3D adapter the game really uses, the modules loaded into
 //            the game (overlays, injectors) and a patch summary.
-//   watchdog a thread that notices the game's frame loop not finishing a frame for kHangSeconds while its window is
-//            active (not loading): logs the main thread's stack (exe offsets) and writes DS2Fix_hang_<date>.dmp once.
+//   watchdog a thread, from DS2Fix's load on, that notices the main thread making no progress (no frame, no file read
+//            on it) for diaglogic::kHangSeconds (kHangLoadingSeconds on a loading screen), also during startup before
+//            the first frame and with the window in the background: logs the main thread's stack and CPU use, every
+//            other thread's stack (exe / module offsets) and writes DS2Fix_hang_<date>.dmp once.
 //   health   every 60 s: frame rate (average / worst second), frame time spikes, memory, game state, device state;
 //            then a "Perf:" line (frame costs per frame, CPU and GPU, see perf.h).
 //   exit     the run's warning / error count (first few listed) when the game closes.
@@ -18,16 +20,18 @@
 struct IDirect3DDevice9;
 
 namespace diag {
-constexpr double kHangSeconds = 10.0;
 constexpr double kHealthSeconds = 60.0;
 
 // DllMain, right after logger::Init and config::Init (cheap calls only: under the loader lock).
 void WriteHeader(const std::wstring& gameDir);
 // The header lines (for the report's summary.txt).
 std::vector<std::string> HeaderLines();
-// DllMain: the Present listener (frame times, adapter info).
+// DllMain: the Present listener (frame times, adapter info); the watchdog thread (watches the startup too).
 void InstallEarly();
-// End of InitHooks: patch summary, watchdog / health thread.
+// Main thread progress besides frames (file reads / opens, from fixes::loadtimes): a thread busy loading isn't hung.
+// Any thread; counts only on the main thread.
+void MainThreadBeat();
+// End of InitHooks: patch summary and the watchdog line.
 void Install(const std::wstring& gameDir);
 // DLL_PROCESS_DETACH: the run summary.
 void OnExit();
@@ -68,6 +72,6 @@ struct WatchdogInfo {
 WatchdogInfo GetWatchdogInfo();
 // The game thread sleeps `seconds` at the start of its next frame (a fake freeze for the watchdog check).
 void TestStall(double seconds);
-// Counts a stall as a hang also while the game window is not active (the probe can't rely on focus).
+// Marks hangs as the probe's own fake freeze (", test" in the HANG line). The watchdog doesn't need focus anyway.
 void SetTestIgnoreFocus(bool on);
 }  // namespace diag

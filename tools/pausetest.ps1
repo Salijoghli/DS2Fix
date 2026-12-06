@@ -22,7 +22,7 @@ param(
     [string]$Label = 'run',
     [string]$Dll,
     [string[]]$Modes = @('raw', 'normal', '3', '4'),
-    [string]$GameDir = 'E:\Steam\steamapps\common\Darksiders II Deathinitive Edition'
+    [string]$GameDir = (& "$PSScriptRoot\findgame.ps1" -Dir)
 )
 
 $ErrorActionPreference = 'Stop'

@@ -39,8 +39,8 @@
   powershell -ExecutionPolicy Bypass -File tools\bgtest.ps1 -Install
 #>
 param(
-    [string]$GameDir = 'E:\Steam\steamapps\common\Darksiders II Deathinitive Edition',
-    [string]$SaveDir = 'E:\Steam\userdata\12345678\388410\remote',
+    [string]$GameDir = (& "$PSScriptRoot\findgame.ps1" -Dir),
+    [string]$SaveDir = (& "$PSScriptRoot\findgame.ps1" -Saves),
     [switch]$Install,
     [switch]$Baseline,
     [switch]$Attach
