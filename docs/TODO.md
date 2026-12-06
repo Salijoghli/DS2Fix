@@ -37,6 +37,10 @@ Released in v0.6.0, F2 test switches still in:
   split: stop first", "Gear wheel with one focus target".
 - [ ] **Right-side HUD medallion**. F2: "Right side: medallion unflipped".
 
+Accessibility (picture), work/acc-visual:
+- [ ] **No blur at 0 % camera shake** (2026-12-06): Camera shake 0 % in a fight (hits, a slam, a heavy landing) and in
+  a cutscene with a shake: no radial blur (log `Camera: shake blur removed`); 50 % = half the blur.
+
 Open decisions:
 - [ ] F2 menu hidden in release builds?
 - [ ] Per-part HUD Hide / Always show: keep applying with every preset (as now) or only with Custom?
@@ -64,7 +68,7 @@ Open decisions:
 - [ ] **Accessibility ideas** (2026-12-01; not started; no damage sliders, no game speed), in order:
   - subtitle size and background box
   - rarity as a word, a "level too high" marker
-  - no blur at 0 % camera shake, a centre dot
+  - no blur at 0 % camera shake (built, In progress), a centre dot
   - mono audio
   - aim as a toggle (and other holds)
   - hold instead of button mashing
