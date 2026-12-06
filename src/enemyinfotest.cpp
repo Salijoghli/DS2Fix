@@ -1,7 +1,8 @@
-// Boss name / level probe (see enemyinfotest.h).
+// Boss name probe (see enemyinfotest.h).
 #include "enemyinfotest.h"
 
 #include <windows.h>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -20,44 +21,26 @@
 namespace enemyinfotest {
 namespace {
 namespace ei = fixes::enemyinfo;
-constexpr double kSampleEvery = 0.5;
+constexpr double kSampleEvery = 0.5, kShownFor = 10;
 
-enum class Step { WaitGameplay, Game, Boss, Never, GameLevel, Done };
-const char* StepName(Step s) {
-    switch (s) {
-        case Step::Game: return "game";
-        case Step::Boss: return "boss";
-        case Step::Never: return "never";
-        case Step::GameLevel: return "game level";
-        default: return "-";
-    }
-}
+enum class Step { WaitGameplay, Game, Boss, Done };
 
 Step g_step = Step::WaitGameplay;
 double g_delay = 0, g_wait = 600, g_timeout = 600;
-double g_start = 0, g_phaseAt = 0, g_nextSample = 0, g_doneAt = 0;
+double g_start = 0, g_phaseAt = 0, g_nextSample = 0, g_firstShown = 0;
 timing::Sustain g_steady;
 uint64_t g_lastFrame = 0;
-bool g_finished = false, g_fail = false;
+bool g_finished = false, g_fail = false, g_seenTopBar = false, g_lineShot = false;
 std::string g_failures;
-int g_samples = 0, g_judged = 0;
-bool g_seenBoss = false, g_seenLevel = false, g_seenNoLevel = false, g_seenLocked = false, g_seenTopBar = false;
-bool g_shot[8] = {};
+int g_samples = 0, g_judged = 0, g_shownSamples = 0;
 
 void Fail(const std::string& why) {
     g_fail = true;
     if (g_failures.size() < 700) g_failures += (g_failures.empty() ? "" : "; ") + why;
 }
 
-void Shot(int i, const char* name) {
-    if (g_shot[i]) return;
-    g_shot[i] = true;
-    logger::Info("EnemyInfoTest: SHOT {}", name);
-}
-
-void SetModes(const wchar_t* name, const wchar_t* level) {
+void SetMode(const wchar_t* name) {
     config::SetOverride(L"HUD", L"BossName", name);
-    config::SetOverride(L"HUD", L"BossLevel", level);
     ei::Reload();
 }
 
@@ -66,114 +49,85 @@ void Finish(const char* verdict, const std::string& why) {
     g_finished = true;
     g_step = Step::Done;
     config::ClearOverride(L"HUD", L"BossName");
-    config::ClearOverride(L"HUD", L"BossLevel");
     config::ClearOverride(L"HUD", L"HideAll");
     config::ClearOverride(L"HUD", L"HideBossHealth");
     ei::Reload();
+    fixes::hud::Reload();
     ei::SetProbe(false);
     logger::Info("EnemyInfoTest: RESULT {} {}", verdict, why);
 }
 
-std::string Squash(const std::string& s) {  // runs of white space as one space
-    std::string o;
-    for (char c : s) {
-        bool ws = c == ' ' || c == '\t' || c == '\r' || c == '\n' || static_cast<unsigned char>(c) == 0xA0;
-        if (ws) {
-            if (!o.empty() && o.back() != ' ') o += ' ';
-        } else {
-            o += c;
-        }
-    }
-    while (!o.empty() && o.back() == ' ') o.pop_back();
-    return o;
-}
-
-void Sample(double t) {
+void Sample(double t, double now) {
     ei::Status s;
     if (!ei::Last(s) || s.frame == g_lastFrame) return;
     g_lastFrame = s.frame;
     ++g_samples;
-    logger::Info("EnemyInfoTest: {} t={:.1f} boss reg={} alive={} bar={} ({:.0f}..{:.0f}) name='{}' lv={} locked={} "
-                 "(reticle vis={} opacity={:.2f}) angle={:.1f} looking={} cam={} showLv={} | label wanted={} y={:.0f} "
-                 "found={} visible={} text='{}' width={:.0f} y={:.0f} font='{}' glyphs={:.2f}",
-                 StepName(g_step), t, s.bossRegistered ? 1 : 0, s.bossAlive ? 1 : 0, s.bossBar ? 1 : 0, s.barTop,
-                 s.barBottom, s.name, s.level, s.locked ? 1 : 0, s.reticleVisible ? 1 : 0, s.reticleOpacity, s.angle,
-                 s.looking ? 1 : 0, s.cameraOk ? 1 : 0, s.showLevel ? 1 : 0, s.labelWanted ? 1 : 0, s.labelY,
-                 s.labelFound ? 1 : 0, s.labelVisible ? 1 : 0, s.labelText, s.labelWidth, s.labelReadY, s.font,
-                 s.glyphRatio);
+    const char* phase = g_step == Step::Game ? "game" : "boss";
+    logger::Info("EnemyInfoTest: {} t={:.1f} boss reg={} alive={} bar={} ({:.0f}..{:.0f}) name='{}' | label wanted={} "
+                 "y={:.0f} scale={:.2f} on {} line {:.0f}{} found={} visible={} text='{}' width={:.0f} y={:.0f} yscale={:.0f} "
+                 "format font='{}' size={:.0f} color={:#08x} | glyphs={:.2f} | x: gap {:.1f}..{:.1f}{} centre {:.1f}, "
+                 "text centre read {:.1f}{}",
+                 phase, t, s.bossRegistered ? 1 : 0, s.bossAlive ? 1 : 0, s.bossBar ? 1 : 0, s.barTop, s.barBottom,
+                 s.name, s.labelWanted ? 1 : 0, s.labelY, s.labelScale, s.aligned, s.alignCentre, s.moved ? " (moved clear)" : "",
+                 s.labelFound ? 1 : 0, s.labelVisible ? 1 : 0, s.labelText,
+                 s.labelWidth, s.labelReadY, s.labelReadScale, s.fmtFont, s.fmtSize, static_cast<long long>(s.fmtColor), s.glyphRatio,
+                 s.gapL, s.gapR, s.gearLastKnown ? " (gear icon's last place)" : "", s.labelCx, s.labelReadCx,
+                 s.lineMetrics ? "" : " (box)");
     if (!fixes::gamestate::InGameplay() || fixes::hud::HiddenNow()) return;  // not judged
     ++g_judged;
-    std::string where = std::format("{} t={:.1f}", StepName(g_step), t);
+    std::string where = std::format("{} t={:.1f}", phase, t);
     if (g_step == Step::Game) {
         if (s.labelVisible) Fail(where + ": label shown with BossName = Game");
         return;
     }
     bool want = s.bossAlive && s.bossBar && !s.name.empty();
-    if (s.labelWanted != want) Fail(std::format("{}: label wanted={} but boss alive={} bar={}", where, s.labelWanted, s.bossAlive, s.bossBar));
+    if (s.labelWanted != want)
+        Fail(std::format("{}: label wanted={} but boss alive={} bar={} name='{}'", where, s.labelWanted, s.bossAlive,
+                         s.bossBar, s.name));
     if (s.labelWanted) {
-        g_seenBoss = true;
-        std::string text = ::enemyinfo::LabelText(s.name, s.level, s.showLevel);
-        if (s.font.empty() || !::enemyinfo::GlyphsDrawn(s.glyphRatio, 1))
-            Fail(std::format("{}: no font draws the label's letters (glyph check {:.2f}: boxes)", where, s.glyphRatio));
-        else if (!s.labelFound || !s.labelVisible) Fail(where + ": label wanted but not shown");
-        else if (Squash(s.labelText) != Squash(text)) Fail(std::format("{}: label says '{}', want '{}'", where, s.labelText, text));
-        else if (!(s.labelWidth > 0)) Fail(where + ": label text not laid out (textWidth 0)");
-        if (s.barTop >= 0) {
-            double top = s.labelReadY, bottom = s.labelReadY + ::enemyinfo::kLabelHeight;
-            if (top < s.barBottom && bottom > s.barTop)
-                Fail(std::format("{}: label ({:.0f}..{:.0f}) overlaps the boss bar ({:.0f}..{:.0f})", where, top, bottom,
-                                 s.barTop, s.barBottom));
-            if (s.barTop < ::enemyinfo::kLabelTop + ::enemyinfo::kLabelHeight) g_seenTopBar = true;
-            else if (s.labelReadY != ::enemyinfo::kLabelTop) Fail(where + ": label not at the top though the bar is below");
+        if (!g_firstShown) {
+            g_firstShown = now;
+            logger::Info("EnemyInfoTest: SHOT boss_name");
         }
-        if (!s.cameraOk) Fail(where + ": camera matrix not read (looking can't work)");
+        ++g_shownSamples;
+        if (s.font.empty() || !::enemyinfo::GlyphsDrawn(s.glyphRatio, 1))
+            Fail(std::format("{}: the reticle font draws no letters here (glyph check {:.2f}: boxes)", where, s.glyphRatio));
+        else if (!s.labelFound || !s.labelVisible) Fail(where + ": label wanted but not shown");
+        else if (s.labelText != s.name) Fail(std::format("{}: label says '{}', want '{}'", where, s.labelText, s.name));
+        else if (!(s.labelWidth > 0)) Fail(where + ": label text not laid out (textWidth 0)");
+        if (s.labelFound && (s.fmtFont != ::enemyinfo::kReticleFont || std::fabs(s.fmtSize - ::enemyinfo::kNameSize) > 0.5 ||
+                             s.fmtColor != ::enemyinfo::kReticleNameColor))
+            Fail(std::format("{}: label format font '{}' size {:.0f} colour {:#08x}, want the reticle name's", where,
+                             s.fmtFont, s.fmtSize, static_cast<long long>(s.fmtColor)));
+        if (s.labelFound) {
+            double sc = s.labelReadScale / 100, top = s.labelReadY, bottom = top + ::enemyinfo::kLabelHeight * sc;
+            if (std::fabs(sc - s.labelScale) > 0.01)
+                Fail(std::format("{}: label scale {:.2f}, want {:.2f} (the {} part's)", where, sc, s.labelScale, s.aligned));
+            // Centred on the top HUD row (health, or the gear icon in the bottom corners) unless moved clear.
+            // Horizontally: the text's middle (read back) where decided: the middle of the gap between the health bars
+            // and the gear icon (or the stage centre without both).
+            if (std::fabs(s.labelReadCx - s.labelCx) > 3)
+                Fail(std::format("{}: text centre x {:.1f}, placed at {:.1f}{}", where, s.labelReadCx, s.labelCx,
+                                 s.lineMetrics ? "" : " (box middle; no line metrics)"));
+            if (s.gapL >= 0 && std::fabs(s.labelCx - (s.gapL + s.gapR) / 2) > 0.5)
+                Fail(std::format("{}: centre x {:.1f} is not the middle of the gap {:.1f}..{:.1f}", where, s.labelCx,
+                                 s.gapL, s.gapR));
+            if (s.alignCentre >= 0 && !s.moved && std::fabs((top + bottom) / 2 - s.alignCentre) > 2)
+                Fail(std::format("{}: label centre y {:.0f}, the {} line is at {:.0f}", where, (top + bottom) / 2, s.aligned,
+                                 s.alignCentre));
+            if (s.barTop >= 0) {
+                if (top < s.barBottom && bottom > s.barTop)
+                    Fail(std::format("{}: label ({:.0f}..{:.0f}) overlaps the boss bar ({:.0f}..{:.0f})", where, top,
+                                     bottom, s.barTop, s.barBottom));
+                if (s.barTop < 360) g_seenTopBar = true;
+            }
+            if (s.alignCentre >= 0 && !g_lineShot) {
+                g_lineShot = true;
+                logger::Info("EnemyInfoTest: SHOT boss_name_{}", s.aligned);
+            }
+        }
     } else if (s.labelVisible) {
         Fail(where + ": label shown without a boss bar");
-    }
-    if (g_step == Step::Boss && s.labelWanted) {
-        if (s.locked) {
-            g_seenLocked = true;
-            Shot(2, "boss_locked");
-        } else if (s.showLevel) {
-            g_seenLevel = true;
-            Shot(0, "boss_level");
-        } else {
-            g_seenNoLevel = true;
-            Shot(1, "boss_nolevel");
-        }
-        if (s.showLevel != (s.locked || s.looking)) Fail(where + ": Looking: level shown != (locked or looking)");
-    }
-    if (g_step == Step::Never && s.labelWanted) {
-        if (s.showLevel) Fail(where + ": Never: level shown");
-        Shot(3, "boss_never");
-    }
-    if (g_step == Step::GameLevel && s.labelWanted && s.showLevel != s.locked) Fail(where + ": Game: level shown != locked on");
-}
-
-void Enter(Step s, double now) {
-    g_step = s;
-    g_phaseAt = now;
-    g_nextSample = now;
-    g_doneAt = 0;
-    switch (s) {
-        case Step::Game:
-            SetModes(L"Game", L"Game");
-            logger::Info("EnemyInfoTest: phase game (6 s): no label");
-            break;
-        case Step::Boss:
-            SetModes(L"Top", L"Looking");
-            logger::Info("EnemyInfoTest: phase boss: start the boss fight, keep the boss in the middle of the screen, "
-                         "turn the camera away from it, lock on (up to {:.0f} s)", g_wait);
-            break;
-        case Step::Never:
-            SetModes(L"Top", L"Never");
-            logger::Info("EnemyInfoTest: phase never (15 s): no level");
-            break;
-        case Step::GameLevel:
-            SetModes(L"Top", L"Game");
-            logger::Info("EnemyInfoTest: phase game level (20 s): level only while locked on (lock on to the boss)");
-            break;
-        default: break;
     }
 }
 
@@ -191,43 +145,36 @@ void OnTick() {
         config::SetOverride(L"HUD", L"HideBossHealth", L"0");
         fixes::hud::Reload();
         ei::SetProbe(true);
-        Enter(Step::Game, now);
+        SetMode(L"Game");
+        g_step = Step::Game;
+        g_phaseAt = g_nextSample = now;
+        logger::Info("EnemyInfoTest: phase game (6 s): no label");
         return;
     }
     double t = now - g_phaseAt;
     if (now >= g_nextSample) {
         g_nextSample = now + kSampleEvery;
-        Sample(t);
+        Sample(t, now);
     }
-    switch (g_step) {
-        case Step::Game:
-            if (t >= 6) Enter(Step::Boss, now);
-            return;
-        case Step::Boss:
-            if (!g_doneAt && g_seenBoss && g_seenLevel && g_seenNoLevel) g_doneAt = now + 2;
-            if ((g_doneAt && now >= g_doneAt) || t >= g_wait) {
-                if (!g_seenBoss) {
-                    Finish("SKIP", "no boss health bar came within the wait (start a boss fight during phase boss)");
-                    return;
-                }
-                Enter(Step::Never, now);
-            }
-            return;
-        case Step::Never:
-            if (t >= 15) Enter(Step::GameLevel, now);
-            return;
-        case Step::GameLevel:
-            if (t < 20) return;
-            if (!g_seenLevel) Fail("never saw the level shown while looking at the boss");
-            if (!g_seenNoLevel) Fail("never saw the name without the level (camera turned away)");
-            if (g_fail) Finish("FAIL", g_failures);
-            else
-                Finish("PASS", std::format("{} samples ({} judged): label matched every time; boss name shown with its "
-                                           "bar, level while looking and not otherwise{}{}",
-                                           g_samples, g_judged, g_seenLocked ? ", lock-on seen" : ", lock-on not tried",
-                                           g_seenTopBar ? ", boss bar at the top: name under it" : ""));
-            return;
-        default: return;
+    if (g_step == Step::Game) {
+        if (t < 6) return;
+        SetMode(L"Top");
+        g_step = Step::Boss;
+        g_phaseAt = g_nextSample = now;
+        logger::Info("EnemyInfoTest: phase boss: start the boss fight (up to {:.0f} s)", g_wait);
+        return;
+    }
+    if (g_step != Step::Boss) return;
+    if (g_firstShown && now - g_firstShown >= kShownFor) {
+        if (g_fail) Finish("FAIL", g_failures);
+        else
+            Finish("PASS", std::format("{} samples ({} judged, {} with the name): the boss name showed with its bar, "
+                                       "exactly the name, in the reticle name's style, in letters{}",
+                                       g_samples, g_judged, g_shownSamples,
+                                       g_seenTopBar ? ", boss bar at the top: kept clear of it" : ", on the top HUD row"));
+    } else if (t >= g_wait) {
+        if (g_fail) Finish("FAIL", g_failures);
+        else Finish("SKIP", "no boss health bar came within the wait (start a boss fight during phase boss)");
     }
 }
 
