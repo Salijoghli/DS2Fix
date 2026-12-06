@@ -24,6 +24,29 @@ Snapshot At(const char* world, float x, float y, float z) {
 }
 }  // namespace
 
+TEST_CASE("Where: walk= moves Death in steps along a straight line") {
+    float to[3];
+    double secs = 0;
+    REQUIRE(WalkArg("5,5608,3460", to, secs));
+    CHECK(to[1] == 5608.0f);
+    CHECK(secs == kWalkSeconds);
+    REQUIRE(WalkArg("5,5608,3460/2.5", to, secs));
+    CHECK(secs == 2.5);
+    CHECK_FALSE(WalkArg("5,5608", to, secs));
+    CHECK_FALSE(WalkArg("5,5608,3460/0", to, secs));
+    CHECK_FALSE(WalkArg("5,5608,3460/99", to, secs));
+    float from[3] = {5, 6900, 3470}, p[3];
+    WalkPoint(from, to, 0.0, 2.0, p);
+    CHECK(p[1] == 6900.0f);
+    WalkPoint(from, to, 1.0, 2.0, p);
+    CHECK(p[1] == doctest::Approx(6254.0f));
+    CHECK(p[2] == doctest::Approx(3465.0f));
+    WalkPoint(from, to, 5.0, 2.0, p);
+    CHECK(p[1] == 5608.0f);
+    WalkPoint(from, to, 1.0, 0.0, p);
+    CHECK(p[1] == 5608.0f);
+}
+
 TEST_CASE("Where: nearest waypoint gives the region, in Death's world only") {
     // Z1_OS_01_Respawn_Wpt (Z1_OS_01, World) at 20066.6, -1169.8, 13034.2
     float p[3] = {20100.f, -1170.f, 13034.f};
@@ -233,4 +256,31 @@ TEST_CASE("Dev toolkit: every command that changes the game arms the save guard"
     CHECK_FALSE(DevChangesGame("objective", "q/o"));
     for (const char* c : {"quest", "savepos", "wait", "saves"}) CHECK_FALSE(DevChangesGame(c, "x"));
     CHECK_FALSE(DevChangesGame("", ""));
+}
+
+TEST_CASE("Dev toolkit: set= parses Section/Key[=value] and never arms the save guard") {
+    SetArg a;
+    REQUIRE(ParseSetArg("PostFX/Bloom=3", a));
+    CHECK(a.section == "PostFX");
+    CHECK(a.key == "Bloom");
+    CHECK(a.value == "3");
+    CHECK(a.hasValue);
+    REQUIRE(ParseSetArg(" HUD / HideAll ", a));  // a read
+    CHECK(a.section == "HUD");
+    CHECK(a.key == "HideAll");
+    CHECK_FALSE(a.hasValue);
+    REQUIRE(ParseSetArg("Menu/Key = PageDown ", a));
+    CHECK(a.value == "PageDown");
+    REQUIRE(ParseSetArg("X/Y=a=b/c", a));  // the value keeps '=' and '/'
+    CHECK(a.value == "a=b/c");
+    REQUIRE(ParseSetArg("X/Y=", a));  // an empty value is still a write
+    CHECK(a.hasValue);
+    CHECK(a.value.empty());
+    CHECK_FALSE(ParseSetArg("Bloom=3", a));       // no section
+    CHECK_FALSE(ParseSetArg("/Bloom=3", a));      // empty section
+    CHECK_FALSE(ParseSetArg("PostFX/=3", a));     // empty key
+    CHECK_FALSE(ParseSetArg("A/B/C=1", a));       // a second '/' before '='
+    CHECK_FALSE(ParseSetArg("", a));
+    CHECK_FALSE(DevChangesGame("set", "PostFX/Bloom=3"));
+    CHECK_FALSE(DevChangesGame("SET", "PostFX/Bloom"));
 }

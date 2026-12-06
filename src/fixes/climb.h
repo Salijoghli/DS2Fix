@@ -1,6 +1,6 @@
 #pragma once
 
-// Climbing at high frame rates (docs/known-bugs.md #32 vine walls lock movement, #33 climbing fails above ~140 FPS):
+// Climbing at high frame rates (docs/development.md, known bug #32 vine walls lock movement, #33 climbing fails above ~140 FPS):
 // the climb state's "stuck against something" check counts frames in which Death moved less than a fixed distance,
 // so at high frame rates (small moves per frame) a normal climb looks stuck and that direction gets blocked. DS2Fix
 // scales the check's distance with the frame time (vanilla at 60 FPS and below). The same check in the generic move
@@ -12,7 +12,13 @@ void Install();
 // Called after every climb update (PlayerClimb, vtable slot 0x90) with the state, its dt and whether the state
 // marked the move as blocked this frame (+0x54). Null = none.
 void SetUpdateListener(void (*fn)(void* state, float dt, bool blocked));
-// Test only: false = the vanilla per-frame distances (to compare in one run). Default true.
+// Test only: false = the vanilla per-frame distances (to compare in one run). Default true. Sets both checks.
 void SetTestEnabled(bool on);
 bool TestEnabled();
+// F2 Dev > Testing: each check on its own (true = scaled with dt, the fix; false = the game's per-frame distance).
+// Not saved; dropped once the fix is confirmed in game. Any thread.
+bool ClimbFix();
+void SetClimbFix(bool on);
+bool MoveFix();
+void SetMoveFix(bool on);
 }  // namespace fixes::climb

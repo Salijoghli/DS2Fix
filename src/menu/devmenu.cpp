@@ -17,6 +17,7 @@
 #include "diag/diag.h"
 #include "devplaces_list.h"
 #include "fixes/camera.h"
+#include "fixes/climb.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/devtools.h"
 #include "fixes/gearscroll.h"
@@ -152,6 +153,21 @@ void Scenes() {
     }
     ImGui::EndChild();
 
+    // Bosses: travel there and start the fight as the level does (boss=, see devtools.h)
+    ImGui::TextDisabled("Bosses (travels, resets the boss's save flags, starts the fight; Skip also skips scenes)");
+    ImGui::BeginChild("bosses", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 5), true);
+    for (auto& b : devplaces::kBosses) {
+        if (!Match(b.key, g_sceneFilter) && !Match(b.label, g_sceneFilter)) continue;
+        ImGui::PushID(&b);
+        if (ImGui::SmallButton("Fight")) Send(std::string("boss=") + b.key);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Skip")) Send(std::string("boss=") + b.key + "/skip");
+        ImGui::SameLine();
+        ImGui::Text("%s  %s  (%s)", b.key, b.label, devplaces::kRegions[b.region].name);
+        ImGui::PopID();
+    }
+    ImGui::EndChild();
+
     float w = ImGui::GetContentRegionAvail().x * 0.25f;
     ImGui::SetNextItemWidth(w);
     ImGui::InputTextWithHint("##evobj", "object", g_eventObj, sizeof g_eventObj);
@@ -228,6 +244,14 @@ void Player() {
 // Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
 // goes once the change is confirmed.
 void Testing() {
+    bool climbFix = fixes::climb::ClimbFix();
+    if (ImGui::Checkbox("Climb: stuck check per time", &climbFix)) fixes::climb::SetClimbFix(climbFix);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: climbing walls (vines) work above 60 FPS; off: the game's per-frame check (#32, #33)");
+    bool moveFix = fixes::climb::MoveFix();
+    if (ImGui::Checkbox("Move: stuck check per time", &moveFix)) fixes::climb::SetMoveFix(moveFix);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: walking / falling / ledges / portal flights the same at any FPS; off: the game's per-frame check");
     bool carry = fixes::sacrifice::AlwaysCarry();
     if (ImGui::Checkbox("Sacrifice: always carry over", &carry)) fixes::sacrifice::SetAlwaysCarry(carry);
     ImGui::SameLine();
@@ -342,7 +366,7 @@ void Draw() {
     if (ImGui::CollapsingHeader("Diagnostics")) Diagnostics();
     ImGui::SeparatorText("Command");
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.7f);
-    bool enter = ImGui::InputTextWithHint("##cmd", "any DS2Fix_devtest line, e.g. goto=Z1_OS_05", g_command,
+    bool enter = ImGui::InputTextWithHint("##cmd", "any DS2Fix_devtest line, e.g. goto=Z1_OS_05 or set=PostFX/Bloom=3", g_command,
                                           sizeof g_command, ImGuiInputTextFlags_EnterReturnsTrue);
     ImGui::SameLine();
     if ((ImGui::Button("Run") || enter) && g_command[0]) {

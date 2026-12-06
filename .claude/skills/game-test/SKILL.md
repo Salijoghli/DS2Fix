@@ -11,7 +11,7 @@ alongside it; that launches the game a second time for nothing.
 
 ## Before launching
 
-1. **Build**: `cmd //c "D:\\dev\\DS2Fix\\build.bat" > build/tmp/build.log 2>&1` must end with `PASSED`.
+1. **Build**: `cmd //c build.bat > build/tmp/build.log 2>&1` (from the repo root) must end with `PASSED`.
 2. **Is the game running?** `tasklist | grep -i darksiders`. If it is, the user is playing: don't install,
    don't launch, don't kill it. Ask them to close it.
 3. **Install**: `cp build/dinput8.dll "/d/steam/steamapps/common/Darksiders II Deathinitive Edition/"`.
@@ -28,12 +28,13 @@ alongside it; that launches the game a second time for nothing.
   agent builds in parallel with a test session.
 - **Back up, then restore by SHA-256**: DS2Fix.ini, DS2Fix.ini.bak, DS2Fix.log and every rotated DS2Fix.N.log,
   both save copies (`Documents\My Games\Darksiders2\<id>\dssave0.dsav` and
-  `E:\Steam\userdata\<id>\388410\remote\dssave0.dsav`), `options.dopt`, the game folder's file list, and a full
+  `<Steam>\userdata\<id>\388410\remote\dssave0.dsav`), `options.dopt`, the game folder's file list, and a full
   **copy** of `Documents\My Games\Darksiders2\DS2Fix backups` (an autosave on Continue rotates it and deletes the
   oldest backup: hashing alone lost one). Remove flag files, dumps and extra logs you created. Desktop report
   zips (`DS2Fix_report_*.zip`): list them before; afterwards MOVE only the ones not in that list into the work dir,
   never delete by name pattern (run30 deleted two of the user's). Redirected dev saves land in
-  `%TEMP%\DS2Fix dev saves\`; leave that folder.
+  `%TEMP%\DS2Fix dev saves\`; leave that folder. `tools/session/backup.py` and `restore.py <tag>` do all of this
+  (restore moves new files into the work dir and prints `ALL MATCH`, `SAME FILE SET`, `BACKUPS SAME`, `SAME ZIPS`).
 - **Never save; Cloud Conflict dialog = stop and report.** Use the dev toolkit early: its first changing command
   turns on the save guard (saves go to a temp folder for the rest of the session).
 - **Set up preconditions yourself, never SKIP for a missing one.** Wrong gear, wrong place, no enemy, menu
@@ -44,10 +45,36 @@ alongside it; that launches the game a second time for nothing.
 - **Startup timings include the title's "press any key" wait** when nobody presses a key; don't read a slow
   "LoadTimes: startup" in a test launch as a regression.
 
+## Make it fast (run34 took 31 min for 9 checks; most of it was avoidable)
+
+Where run34's time went: B 5 min (2 min stuck because a pausetest flag at launch opened Mod Settings on the title),
+E 13 min (finding Vulgrim by looking around, a cutscene recipe worked out by hand, bloom values set by clicking in
+F2), plus reading and rewriting last session's scratch scripts.
+- **Reuse, don't rewrite**: the session scripts live in `tools/session/` (backup, restore + hash check, launch,
+  ingame, watcher that screenshots SHOT lines, contact sheets). Use them as they are; fix them there if they break.
+  Never copy a previous run's scratch folder.
+- **Recipes, not exploring**: `docs/test-recipes.md` has a ready `DS2Fix_devtest` block per check (place, flags,
+  gear, settings). Use the recipe; if a check has none and needs a place, SKIP it and say a recipe is missing.
+- **Settings without the menu**: change settings for a check with the dev toolkit's `set=<Section>/<Key>=<value>`
+  line, not by clicking through F2 or Mod Settings.
+- **Timebox**: 3 minutes per check from "in world". Over that: SKIP with what blocked it, move on.
+- **Fewest launches**: one launch for all self-driving probes that don't fight over keys (several flag files at
+  once); one more for the checks that need a different place or setting. Back up once per session, hash-check after
+  every launch.
+- **Key-pressing probes never share a launch with menu tests** (run34: Space presses toggled Mod Settings
+  rows ~60 times while that page was open).
+- **Never at launch**: probes that open menus at startup (pausetest `modsettings`); start them with `-Attach` once
+  in the world.
+- **Report as you go**: write each check's result line into the work dir as soon as it's known, so an aborted
+  session still has its results.
+
 ## Dev toolkit: put Death anywhere with anything
 
 Flag file `DS2Fix_devtest` in the game folder, read once at launch (one command per line or `;`-separated,
-`delay=<s>` of gameplay first); during a session use F2 > Dev with the same commands. Full list in
+`delay=<s>` of gameplay first); during a session `python -I tools/session/dev.py "<cmd>" ["<cmd>" ...]` with the same
+commands (one at a time through the file `DS2Fix_devcmd`; needs `listen=1` in the launch's DS2Fix_devtest, which
+start.py adds). Never type commands into F2 > Dev by clicking (run35: F2 reopened on the Graphics tab and the click
+moved the Ambient occlusion slider, which F2 saved into DS2Fix.ini). Full list in
 `src/fixes/devtools.h`; places, waypoints and scenes in `src/devplaces_list.h`. The log must say
 `Dev: toolkit ready` (not `NOT installed`).
 
@@ -58,10 +85,13 @@ Flag file `DS2Fix_devtest` in the game folder, read once at launch (one command 
 | gear | `gear=soulsplitter|deathgrip|voidwalker|redemption|interdiction|all`, `give=<item class>` |
 | survive / level | `god=1`, `heal`, `level=<n>` |
 | story state | `scene=<name>`, `event=<object>/<event>`, `flag=<level>/<flag>=<value>`, `objective=<quest>/<obj>=<state>` |
+| a boss fight | `boss=<name>[/skip]` (travels, resets the boss's flags, starts it as the level does; `/skip` skips scenes), `boss=list` |
 | timing | `wait=<s>` |
+| a setting | `set=<Section>/<Key>=<value>` (live, memory only: DS2Fix.ini untouched; no save guard), `set=<Section>/<Key>` reads |
 
 A goto waits for the load (map loader or loading screen; a warp inside the same world shows only the latter) and
-falls back to the world's nearest fast travel point; `travelcases=1` in `DS2Fix_devtest` checks every kind of travel.
+falls back to the world's nearest fast travel point; `travelcases=1` in `DS2Fix_devtest` checks every kind of travel,
+`bosscases=1` starts a few bosses one after the other (look for `boss registered:` lines).
 Graphics at several places and on both renderers: `tools/gfxtest.ps1 -Places default -Renderers DirectX9,Vulkan`
 (one launch per renderer, contact sheets and a setting x place matrix in build\shots\gfx-places-<date>).
 
@@ -83,8 +113,8 @@ check they reached the right window (the pause menu is not the character menu).
   it to the `Camera:` log lines. Try stairs and rolls, not only flat ground, and once with the F2 toggle off.
 - **HUD**: all four corners x all presets; check alignment (gear vs bars on the same edge), overlaps, nothing off
   screen.
-- **Contact sheets** to review many shots: PowerShell System.Drawing grid (scratch `sheet.ps1`), labelled with the
-  file name; read the sheet, then crop details. Send the user the sheets plus a list of what's wrong.
+- **Contact sheets** to review many shots: `python -I tools/session/grid.py <out.jpg> "<shots>/A_*.jpg"`, labelled
+  with the file name; read the sheet, then crop details. Send the user the sheets plus a list of what's wrong.
 - Name files after the SHOT line or `<check>_<n>`; put them in `build\shots\session-<date>\`.
 
 ## Get into the world: always `launch; waitlog:Menu: ready; ingame`
@@ -122,15 +152,26 @@ than guess a key from one test run:
 | LCtrl | bound (check controls.dcon before using it) |
 
 More (run27-29, 2026-12-02):
+- run34: a `DS2Fix_pausetest` set to `modsettings` at launch preselects Mod Settings on the title menu, so the
+  `ingame` Space taps open it and flip rows: run `tools\modmenutest.ps1 -Attach -Title` first, or Esc + Continue.
+- `gear=all` in a devtest file can open an item popup (Interdiction) that halts the queue until Space is pressed.
+- Moving through Mod Settings: use Up/Down; Left/Right on a slider row changes its value.
+- Close the F2 menu before a probe presses keys in the game.
+- Cutscene skips can be held by the scene's script (log: "skip (key) held until N s"): wait past N before checking.
 - Game menus: arrow keys move through the inventory (mouse hover doesn't update the item panel); Space opens the Equip popup.
 - jumptest: pass `weaponkey=0x2` (right mouse, the secondary weapon) and equip a heavy secondary for the slam round.
 - Shot names repeat across launches: prefix screenshots with the launch letter (A_, B_, ...).
 - Defaults can crash: after installing a build, the first launch should have no probe at all except god=1, to catch a crash in default settings before stacking probes.
 - Refocusing the window: use an unbound key such as F24, never Alt (it rolls). The game loses focus after tool
   calls, so keep refocusing while driving it; find the window with Win32 calls (tasklist from Python can hang).
-- The F2 overlay: the cursor moves by raw mouse deltas scaled by screen height/1080 and starts at the centre; the
-  Dev tab's command field moves when the tab scrolls; after a goto, the next Enter in the overlay re-runs the
-  previous command (the Enter release is lost when the menu closes), so clear the field first.
+- The F2 overlay: the cursor moves by raw mouse deltas scaled by screen height/1080 and starts at the centre; F2
+  reopens on the tab it was left on (any click can change a setting, and F2 saves it into DS2Fix.ini): dev commands
+  go through `dev.py` (file), never through clicks.
+- run35 probe pitfalls, fixed in the probes: names compare without case (Where says `world`, worlds.bin `World`:
+  shoptest never found Vulgrim); menustucktest opens the menu with the Chronicle key (O), not I (= pause menu), and
+  Esc's back to gameplay after any result; horsetest checks it really got off (riding flag off 1.5 s and a jump
+  lifts Death, `STILL RIDING` = FAIL); balltest takes a ball only after the devtest travel and never a solved one
+  (`ball=<name>` picks one); `modmenutest.ps1 -Attach -Title` waits for the test mode line instead of failing.
 - A dev `goto` that stays in the same world may log "no level load started ... FAILED" in builds before
   work/gfx-places although Death arrived: check his position (F2 Dev, or the `Where:` line).
 | F2 | DS2Fix menu |
@@ -148,16 +189,9 @@ kill the `play.ps1` PowerShell process, and leave the game alone unless they wan
 
 - **Log**: `grep -E "<Feature>|CRASH|NOT applied|failed" "/d/steam/steamapps/common/Darksiders II Deathinitive Edition/DS2Fix.log"`.
   Add temporary `logger::Info("DBG ...")` lines when a value matters, and remove them before committing.
-- **Screenshots** from play.ps1 are half-size PNGs (1280x720 at 2560x1440). To view several at once, paste them into one grid with PIL:
-  ```
-  cd build/shots && python -c "
-  from PIL import Image
-  ims=[Image.open(f'map_{i}.png').resize((640,360)) for i in range(3)]
-  w=Image.new('RGB',(1920,360*((len(ims)+2)//3)))
-  [w.paste(im,(640*(i%3),360*(i//3))) for i,im in enumerate(ims)]
-  w.save('grid.png')"
-  ```
-  Then Read `build/shots/grid.png`. Crop the relevant part (e.g. the top-right HUD icon) when it's small.
+- **Screenshots** from play.ps1 are half-size PNGs (1280x720 at 2560x1440); the session watcher saves full-size JPGs.
+  To view several at once: `python -I tools/session/grid.py build/shots/grid.jpg "build/shots/map_*.png"`, then Read
+  the sheet. Crop the relevant part (e.g. the top-right HUD icon) when it's small.
 - Report what each screenshot shows against what was expected, and say plainly what wasn't tested (the
   controller can't be driven from the script: XInput isn't simulated).
 

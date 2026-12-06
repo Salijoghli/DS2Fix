@@ -53,6 +53,7 @@ constexpr int kInvContainers = 0x18, kInvCount = 0x20;
 constexpr int kName = 0x10, kNumSlots = 0x18, kItems = 0x30, kCount = 0x38;
 constexpr int kSeen = 0x302;  // Item: byte; 0 = new (the list entry builder 0x1402BD550 sets isNew = (+0x302 == 0))
 constexpr int kEquipped = 0x330;  // EquippableItem: Equipped (byte; see fixes/appearance.cpp)
+constexpr int kNotSaved1 = 0x314, kNotSaved2 = 0x318;  // Item: the save writer leaves an item out if either is set
 constexpr int kMaxContainers = 64, kMaxAdd = 32;
 
 struct Info {
@@ -464,6 +465,8 @@ bool LogLayout(void* root, const char* when, bool check) {
     return true;
 }
 
+void LogItems(void* inv, const char* when);
+
 // Ends the test with the gameplay part's verdict combined with the UI part's. The UI part's SKIP (inventory not
 // opened) keeps the gameplay verdict but is named in the line.
 void FinishAll(const char* uiVerdict, const char* uiWhy) {
@@ -476,6 +479,10 @@ void FinishAll(const char* uiVerdict, const char* uiWhy) {
     if (g_inv) {
         Release(g_inv);
         g_inv = nullptr;
+    }
+    if (void* inv = Inventory()) {
+        LogItems(inv, "at the end");
+        Release(inv);
     }
     char why[900];
     std::snprintf(why, sizeof why, "gameplay: %s; UI %s: %s", g_core, uiVerdict, uiWhy);
@@ -491,6 +498,51 @@ void PressOpenKey() {
         in.ki.dwFlags = KEYEVENTF_SCANCODE | ((scan >> 8) == 0xE0 ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0);
         input::Send(in);
     }
+}
+
+void ReadItemBytes(void* item, int& seen, int& f314, int& f318) {  // SEH only
+    __try {
+        auto* b = static_cast<const uint8_t*>(item);
+        seen = b[kSeen];
+        f314 = *reinterpret_cast<const int32_t*>(b + kNotSaved1);  // width not known: read 4 bytes
+        f318 = *reinterpret_cast<const int32_t*>(b + kNotSaved2);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+// Every item of every container, one line each: container, index, script class, equipped, new, and the two fields the
+// save writer checks (+0x314 / +0x318: an item with either set is left out of the save, see tools/saveinventory.py).
+// So a report of missing items can be checked against what the containers really hold. `when` names the moment.
+void LogItems(void* inv, const char* when) {
+    static Info info[kMaxContainers];
+    int n = ReadContainers(inv, info);
+    if (n < 0) {
+        logger::Info("InvTest: items ({}): inventory unreadable", when);
+        return;
+    }
+    int total = 0;
+    for (int i = 0; i < n; ++i) {
+        const Info& x = info[i];
+        int count = Count(x.container);
+        for (int k = 0; k < count && k < 512; ++k) {
+            void* item = ItemAt(x.container, k);
+            if (!item) {
+                logger::Info("InvTest:   item {}[{}] (null)", x.name, k);
+                continue;
+            }
+            bool bag = x.numSlots > 0 && x.numSlots < inventorylogic::kUnlimited;  // gear: Equipped is readable
+            int eq = bag ? Equipped(item) : -1;
+            int seen = -1, f314 = 0, f318 = 0;
+            ReadItemBytes(item, seen, f314, f318);
+            std::string cls = fixes::itemhelp::ItemClassName(item);
+            logger::Info("InvTest:   item {}[{}] {}{}{}{}", x.name, k, cls.empty() ? "?" : cls, eq == 1 ? " equipped" : "",
+                         seen == 0 ? " new" : "",
+                         (f314 != 0 || f318 != 0) ? std::format(" NOT SAVED (+0x314 {:#x}, +0x318 {:#x})", f314, f318)
+                                                : std::string());
+            ++total;
+        }
+    }
+    logger::Info("InvTest: items ({}): {} in {} containers", when, total, n);
 }
 
 // Part 1, in gameplay: lists the containers and adds / removes copies past the game's size in one frame.
@@ -515,6 +567,7 @@ void RunGameplay() {
                      bag ? std::format("  -> DS2Fix allows {}", eff) : std::string());
         if (bag && x.sample && (pick < 0 || x.count > info[pick].count)) pick = i;
     }
+    LogItems(inv, "at the start");
     if (!fixes::inventory::Installed()) {
         Release(inv);
         return Finish("FAIL", "inventory hooks not installed");

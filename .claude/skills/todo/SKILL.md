@@ -5,7 +5,7 @@ description: Read and update the DS2Fix to-do list (docs/TODO.md). Use whenever 
 
 # DS2Fix to-do list
 
-`docs/TODO.md` (repo <repo>) is the single source of truth for open work. Don't keep to-dos anywhere
+`docs/TODO.md` is the single source of truth for open work. Don't keep to-dos anywhere
 else (not in memory files, not only in chat).
 
 ## Sections

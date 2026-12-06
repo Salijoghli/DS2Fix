@@ -500,6 +500,14 @@ bool Last(Status& out) {
     return true;
 }
 
+bool RegisteredBoss(void*& boss, bool& alive, std::string& name) {
+    boss = ReadBoss();
+    alive = boss && ReadAlive(boss);
+    const char* n = alive ? ReadName(boss) : nullptr;
+    name = n ? n : "";
+    return boss != nullptr;
+}
+
 void SetProbe(bool on) { g_probe = on; }
 
 void Install() {
