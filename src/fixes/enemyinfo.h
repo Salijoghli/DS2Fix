@@ -45,6 +45,9 @@ bool Last(Status& out);
 // The regular lock-on target (the focus reticle's +0x1C8 while that reticle is on screen) as of the last HUD update,
 // nullptr if none. For gearscroll's lock-on wheel. Any thread.
 void* LockedTarget();
+// The boss the boss manager has now (script registerBoss): false if none. alive = health above 0 and in a world; name
+// = its display name ("" if unknown). Game thread (the dev toolkit's boss command, during the HUD update).
+bool RegisteredBoss(void*& boss, bool& alive, std::string& name);
 // Probe: read the label back after every HUD update (costs a few movie reads). Any thread.
 void SetProbe(bool on);
 }  // namespace fixes::enemyinfo

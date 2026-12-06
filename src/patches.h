@@ -811,6 +811,17 @@ inline constexpr PatchSpec kMoveStuckCheck{
     "F3 0F 10 4D C8 F3 0F 59 D2 F3 0F 59 C0 F3 0F 58 D0 F3 0F 10 05 ?? ?? ?? ?? F3 0F 59 C9 F3 0F 58 D1 0F 2F C2 76 08 "
     "FF 83 F4 00 00 00",
     0x19, 0x61A2B0, 0};
+// PlayerPortalExit (a PlayerFall: Death, or his Soul Splitter statue body with the desc "Grabbable_Medium_PortalExit",
+// leaving a Voidwalker portal; vtable 0x1415D62D0, class global 0x141EEEB60 = PlayerPortalExitDesc) update, vtable slot
+// 0x88 (0x140701E9C, (state, float dt)): while +0x180 is clear it pushes the character out of the exit portal along
+// the portal's normal at +0x140 units/s (PortalExitSpeed, desc +0x1A8, times portal ExitSpeed +0x300 / desc ExitSpeed
+// +0x1CC; dt-scaled) until he is half his size past the portal plane (+0x170), then sets +0x180 and runs PlayerFall's
+// update; after that PlayerFall's post update (slot 0x98) runs the move check (kMoveStuckCheck). Inline hook, portal
+// probe only (src/portaltest.cpp, flag file DS2Fix_portaltest): measures the flight at the current frame rate.
+inline constexpr PatchSpec kPortalExitUpdate{
+    "portaltest.portalExitUpdate",
+    "48 8B C4 48 89 58 08 55 48 8D 68 A1 48 81 EC F0 00 00 00 80 B9 80 01 00 00 00 0F 29 70 E8 0F 29 78 D8 48 8B D9",
+    0, 0x701E9C, 0};
 // Player::addExperience(this, int) (script addExperience, vtable slot 0x5F8). Inline hook. Calls at +0x3CA (character
 // desc getter: this, Handle* out) and +0x3E4 (required XP: desc, level) are used for Level up.
 inline constexpr PatchSpec kAddExperience{
@@ -1129,6 +1140,16 @@ inline constexpr PatchSpec kExecuteEvent{
     "48 89 5C 24 10 48 89 6C 24 18 48 89 4C 24 08 56 57 41 56 48 83 EC 20 48 8B EA 48 8B F9 E8 ?? ?? ?? ?? FF 47 78 48 "
     "8B 5F 70",
     0, 0x118E70, 0};
+// Dev toolkit's boss command (src/fixes/devtools.cpp). WorldObject::visScriptCall(object, const Name* script,
+// const Name* call) (script obj.visScriptCall, 0x14095EBD0; the binding at 0x14095B99D): finds the level script
+// (visscriptmodulesystem) named `script` in the object's world (+0x58) with World::findObjectByName, checks its class,
+// and runs the first of its modules whose Name at +0x58 is `call` through that module's vtable +0x110: an
+// ExternalCallModule (EventName at +0x58) fires its output, as a VisScriptCallModule's call does. Not hooked; called.
+inline constexpr PatchSpec kVisScriptCall{
+    "devtools.visScriptCall",
+    "40 56 57 41 56 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 58 4D 8B F0 48 8B 49 58 48 85 C9 0F 84 ?? ?? ?? "
+    "?? E8 ?? ?? ?? ?? 48 8B D8 48 85 C0 0F 84",
+    0, 0x95EBD0, 0};
 // Save flags (what VisScript SaveDataModule checks / sets): get(unused, Name* out, const Name* world, const Name* level,
 // const Name* flag) -> out; set(unused, const Name* world, const Name* level, const Name* flag, const Name* value,
 // bool newGamePlusPersistence). The save stores them under hash(level + flag) in the world's section.
@@ -1783,12 +1804,12 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
-                                 kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck,
+                                 kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck, kPortalExitUpdate,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kLevelUpCheck,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
-                                 kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef,
+                                 kFindObjectByName, kExecuteEvent, kVisScriptCall, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kEventRaise, kEnhancementApply, kItemCanAddTo, kStackCanAddTo,
                                  kCineModuleInput,
