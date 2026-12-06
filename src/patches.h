@@ -777,7 +777,9 @@ inline constexpr PatchSpec kKillCredit{
 inline constexpr int kKillCreditSendCall = -5;
 // Rolleyball update (0x14064B67C, (ball, float dt)): the physics push balls' per-frame update. It holds the game's own
 // put-back for Z1_LD_Rm11_RolleyBall (name check via vtable +0x58, height via +0x70, setPosition +0x68). Inline hook
-// (src/fixes/rolleyball.cpp): the same put-back for the Drenchfort balls.
+// (src/fixes/rolleyball.cpp): the same put-back for the Drenchfort balls, and for the Abyssal Forge balls also when
+// stuck. A ball's +0x330 (PhysicsDraggableActor) holds the object dragging it: set by the player's physics drag state
+// right before onBeginDrag (0x14043BD99), cleared after onEndDrag (0x14064BB80); read there, not hooked.
 inline constexpr PatchSpec kRolleyballUpdate{
     "rolleyball.update",
     "48 8B C4 55 56 57 48 8D 6C 24 80 48 81 EC 80 01 00 00 48 C7 45 F8 FE FF FF FF 48 89 58 18 0F 29 70 D8 0F 29 78 C8 "

@@ -22,6 +22,7 @@
 #include "fixes/gearscroll.h"
 #include "fixes/gun.h"
 #include "fixes/hud.h"
+#include "fixes/rolleyball.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
 #include "log.h"
@@ -274,6 +275,14 @@ void Testing() {
     if (ImGui::Checkbox("Rail cameras: no height/side offset", &railOffset)) fixes::camera::SetRailNoOffset(railOffset);
     ImGui::SameLine();
     ImGui::TextDisabled("on: elevator ride cameras (TrackCameraState) get no [Camera] Height / Side; off: they do");
+    bool helmBall = fixes::rolleyball::ShadowHelmFix();
+    if (ImGui::Checkbox("Ball: Shadow Helm bridge", &helmBall)) fixes::rolleyball::SetShadowHelmFix(helmBall);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the ball wedged on the rotating bridge for 60 s goes back onto its ledge (plate drops it again)");
+    bool forgeBall = fixes::rolleyball::AbyssalForgeFix();
+    if (ImGui::Checkbox("Ball: Abyssal Forge stuck balls", &forgeBall)) fixes::rolleyball::SetAbyssalForgeFix(forgeBall);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a DLC ball that won't move while Death tries at it (90 s) or fell out goes back to its spot");
 }
 // Developer switches kept in DS2Fix.ini but not on the Mod Settings page or the player tabs ([CrashLog] Enabled,
 // [Debug] VerboseLog; missing keys read as the defaults). Saved to the ini.
