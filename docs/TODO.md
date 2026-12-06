@@ -39,6 +39,10 @@ Built on work/acc-gameplay (accessibility, not released):
   push ball; a cutscene and an NPC conversation run at normal speed; the game's own slow motion (finishers) still
   works; sound pitch unchanged; camera turning still feels right; the Speed key switches it. Also at 144+ FPS at
   50 % (the world then steps like at 288 FPS: watch climbing and the known high-FPS spots).
+Accessibility (2026-12-06, off by default):
+- [ ] **Mono audio** (`[Audio] Mono`): with headphones, a sound from one side (an enemy left of Death) is heard in both
+  ears, turning it off brings the stereo back; `Audio: mono on` in the log (no "NOT applied"); also on a 5.1 / 7.1
+  device if one is at hand.
 
 Released in v0.6.0, F2 test switches still in:
 - [ ] **Climbing at high FPS** (#32, #33): `DS2Fix_climbtest` on a vine wall at 60, 144+ and uncapped, once with Caps
@@ -91,6 +95,8 @@ Open decisions:
   - rarity as a word, a "level too high" marker
   - no blur at 0 % camera shake, a centre dot (both built, In progress)
   - mono audio
+  - no blur at 0 % camera shake, a centre dot
+  - mono audio (built, In progress)
   - aim as a toggle (and other holds)
   - hold instead of button mashing
   - captions for important sounds

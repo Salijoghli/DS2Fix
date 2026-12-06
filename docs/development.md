@@ -964,6 +964,20 @@ background fix skips the game's focus-loss suspend as a whole, and its resume on
 nothing is left paused; the UI memory extension is Scaleform's arena, separate from Wwise's pools; the streaming slice
 limit only applies above ~100 fps and Wwise streams its sounds on its own I/O thread.
 
+### Mono audio
+
+Wwise's XAudio2 sink (init `0x140E1C760`) loads XAudio2 2.7, creates the mastering voice with the device's channel
+count (sink `+0x68`) and one source voice (sink `+0x70`, its channel count at `+0x58`, its AkChannelConfig at `+0x10`)
+that the whole Wwise mix is submitted to. Each sink links itself into a list whose head is a global
+(`patches::kAkSinkList`; `+0x50` = next). `[Audio] Mono` sets an output matrix on that source voice from the frame tick
+(IXAudio2Voice vtable slots: GetVoiceDetails 0, SetOutputMatrix 16, GetOutputMatrix 17): every output speaker gets
+the same weighted sum of all input channels (front left / right 0.5, centre 0.707, surround 0.354; the LFE channel
+only feeds the output's LFE; `audiologic::MonoMatrix`, unit-tested). The matrix the voice had is read first and put
+back when Mono is turned off; a new sink (output restarted) is noticed by its voice pointer and gets the matrix again.
+The channel counts are checked against Wwise's own (a mismatch leaves the sound alone and logs `Audio: mono NOT
+applied`). XAudio2 serialises voice calls, so setting the matrix from the game thread while Wwise's audio thread
+submits buffers is safe.
+
 ## How hooks are written safely, and the hang watchdog
 
 Hook writes are serialised. safetyhook writes a hook by making the target's code page and the trampoline's page

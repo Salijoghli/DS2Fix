@@ -1,5 +1,6 @@
 #pragma once
-// Sound: more memory for the Wwise sound engine and a higher voice limit (both always on), and
+// Sound: more memory for the Wwise sound engine and a higher voice limit (both always on), mono output ([Audio] Mono),
+// and
 // diagnostics in DS2Fix.log for sounds that don't play (events the engine refused, voices stopped by the voice limit,
 // nearly full sound memory, sound categories paused / resumed).
 #include <cstdint>
@@ -9,6 +10,8 @@ namespace fixes::audio {
 void InstallEarly();
 // With the other hooks, before fixes::background (resolves the sound manager through the window suspend's code).
 void Install();
+// Re-reads [Audio] Mono (menu); applied at the next frame tick.
+void Reload();
 
 // Roll probe (soundtest.cpp). Listener for every sound event the game posts (name, playing ID; 0 = refused), called on
 // the posting thread; nullptr = none.
@@ -17,6 +20,9 @@ void SetPostListener(void (*fn)(const char* name, uint32_t playingId));
 // nullptr = none. PostHooked: the event post hook is in place (else no listener is ever called).
 void SetPostWatcher(void (*fn)(const char* name, uint32_t playingId));
 bool PostHooked();
+// Sound captions (fixes/captions.cpp): every event that started (playing ID != 0), with its Wwise game object (the
+// emitter; AK::SoundEngine::Query::GetPosition gives its place). Posting thread; nullptr = none.
+void SetCaptionWatcher(void (*fn)(const char* name, uint32_t playingId, uint64_t gameObject));
 // Hooks SoundComponent::playSoundId (animation sound triggers and two other trigger kinds) and calls fn for each call:
 // sound ID, the result (-1 = nothing played), return address (who fired it). Once, at startup.
 void HookSoundTriggers(void (*fn)(int soundId, int result, uintptr_t caller));
