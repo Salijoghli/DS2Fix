@@ -75,8 +75,11 @@
 //                 (flash_tiles.hlsl); each tile's adapted level (two small ping-pong textures, flash_adapt.hlsl) drops
 //                 at once and rises with a time constant; the frame is multiplied (blend, no copy) by allowed / luma
 //                 where a tile got brighter than its adapted level plus a margin (flash_apply.hlsl, bilinear between
-//                 tiles). Five draws on small targets plus one full-screen multiply. A gap of 0.25 s without it
-//                 (menus, loading) starts the levels over from the current picture.
+//                 tiles). A quarter-size copy, two draws on 32x18 targets and one full-screen multiply. A gap of
+//                 0.25 s without it (menus, loading) starts the levels over from the current picture.
+//   Centre dot    A small dot at the screen centre (helps with motion sickness), shaders/dot.hlsl on a small quad,
+//                 last before the HUD; only in gameplay (fixes::gamestate::InGameplay: not in menus, cutscenes, NPC
+//                 dialogue or loading) and not in photo mode.
 
 #include "fixes/postfx.h"
 
@@ -97,6 +100,7 @@
 #include "d3d9hook.h"
 #include "diag/perf.h"
 #include "fixes/fov.h"
+#include "fixes/gamestate.h"
 #include "log.h"
 #include "memory.h"
 #include "accvisuallogic.h"
@@ -109,6 +113,7 @@
 #include "fixes/shaders/ao_ps.h"
 #include "fixes/shaders/bloom_add_ps.h"
 #include "fixes/shaders/colorfilter_ps.h"
+#include "fixes/shaders/dot_ps.h"
 #include "fixes/shaders/flash_adapt_ps.h"
 #include "fixes/shaders/flash_apply_ps.h"
 #include "fixes/shaders/flash_tiles_ps.h"
@@ -136,6 +141,10 @@ std::atomic<bool> g_cvdHud{false};          // at Present (HUD and menus too) in
 std::atomic<uint32_t> g_cvdRuns{0}, g_cvdHudRuns{0};
 std::atomic<float> g_flash{0.0f};           // flash reduction strength 0..1
 std::atomic<uint32_t> g_flashRuns{0};
+std::atomic<bool> g_dot{false};
+std::atomic<float> g_dotSize{3.0f};         // radius in pixels at 1080p
+std::atomic<float> g_dotOpacity{0.8f};      // 0..1
+std::atomic<uint32_t> g_dotRuns{0};
 
 // Hook counters for GetTestState (render thread writes, any thread reads; a relaxed add per hook per frame).
 std::atomic<uint32_t> g_dofHits{0}, g_clutHits{0}, g_clutOn{0}, g_godRayHits{0}, g_godRayOn{0}, g_hazeHits{0},
@@ -160,6 +169,7 @@ bool g_focusWritten = false;
 // Photo mode (SetPhoto): look and grain. Written by photo mode (Present thread, checks), read at Present.
 std::mutex g_photoMx;
 PhotoLook g_photo;
+std::atomic<bool> g_photoActive{false};  // g_photo.active, for the render thread (centre dot)
 std::atomic<uint32_t> g_photoRuns{0};
 
 std::atomic<uint32_t> g_ssaoHits{0}, g_ssaoGameOn{0}, g_ssaoOn{0}, g_aoRuns{0};
@@ -1383,11 +1393,65 @@ bool FlashLimit(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3DSURFA
     return true;
 }
 
+// Centre dot (render thread, last before the HUD).
+IDirect3DPixelShader9* g_dotPS = nullptr;
+std::atomic<bool> g_dotFailed{false};
+bool g_loggedDot = false;
+
+bool DotOn() {
+    return g_dot.load(std::memory_order_relaxed) && !g_dotFailed.load(std::memory_order_relaxed) &&
+           fixes::gamestate::InGameplay() && !g_photoActive.load(std::memory_order_relaxed);
+}
+
+void CenterDot(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3DSURFACE_DESC& d) {
+    if (!MakePS(dev, kDotPS, g_dotPS)) {
+        g_dotFailed = true;
+        logger::Write("PostFX: centre dot shader could not be created, centre dot disabled");
+        return;
+    }
+    float w = static_cast<float>(d.Width), h = static_cast<float>(d.Height);
+    float r = accvisual::DotRadius(g_dotSize.load(std::memory_order_relaxed), h);
+    float rim = accvisual::DotRim(r);
+    float ext = std::ceil(r + rim + 1.0f);  // half the quad: the dot, its rim and the anti-aliased edge
+    float cx = w * 0.5f, cy = h * 0.5f;
+    {
+        SavedState saved(dev, g_chainState);
+        if (!saved.ok()) return;
+        CommonStates(dev, target);
+        dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+        dev->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+        dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);  // premultiplied
+        dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+        dev->SetPixelShader(g_dotPS);
+        float c[4] = {r, rim, std::clamp(g_dotOpacity.load(std::memory_order_relaxed), 0.0f, 1.0f), 0};
+        dev->SetPixelShaderConstantF(0, c, 1);
+        // Pre-transformed corners (pixel centres at whole coordinates, hence -0.5); the texture coordinates are the
+        // offsets from the dot's centre, so each pixel gets its centre's distance.
+        float x0 = cx - ext, y0 = cy - ext, x1 = cx + ext, y1 = cy + ext;
+        Vertex v[4] = {{x0 - 0.5f, y0 - 0.5f, 0, 1, 0xFFFFFFFF, -ext, -ext},
+                       {x1 - 0.5f, y0 - 0.5f, 0, 1, 0xFFFFFFFF, ext, -ext},
+                       {x0 - 0.5f, y1 - 0.5f, 0, 1, 0xFFFFFFFF, -ext, ext},
+                       {x1 - 0.5f, y1 - 0.5f, 0, 1, 0xFFFFFFFF, ext, ext}};
+        InScene(dev, [&] {
+            dev->SetFVF(D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1);
+            dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(Vertex));
+        });
+    }
+    g_dotRuns.fetch_add(1, std::memory_order_relaxed);
+    if (!g_loggedDot) {
+        g_loggedDot = true;
+        logger::Info("PostFX: centre dot drawn (radius {:.1f} px, {}x{})", r, d.Width, d.Height);
+    }
+}
+
 // The accessibility passes that run before the HUD (post chain, render thread), on the full-size target `rt`.
-bool AccessBeforeHudWanted() { return FlashOn() || (ColorFilterOn() && !g_cvdHud.load(std::memory_order_relaxed)); }
+bool AccessBeforeHudWanted() {
+    return FlashOn() || (ColorFilterOn() && !g_cvdHud.load(std::memory_order_relaxed)) || DotOn();
+}
 void AccessBeforeHud(IDirect3DDevice9* dev, IDirect3DSurface9* rt, const D3DSURFACE_DESC& rd) {
     if (FlashOn()) FlashLimit(dev, rt, rd);
     if (ColorFilterOn() && !g_cvdHud.load(std::memory_order_relaxed)) ColorFilter(dev, rt, rd, true);
+    if (DotOn()) CenterDot(dev, rt, rd);
 }
 uint32_t g_lastAccessPresent = ~0u;  // render thread: g_presents when the passes above last ran
 
@@ -1640,6 +1704,9 @@ void LoadSettings() {
     g_cvdStrength = std::clamp(config::GetFloat(kVision, L"ColorBlindStrength", 100.0f), 0.0f, 100.0f) / 100.0f;
     g_cvdHud = config::GetBool(kVision, L"ColorBlindHud", false);
     g_flash = std::clamp(config::GetFloat(kVision, L"FlashReduction", 0.0f), 0.0f, 100.0f) / 100.0f;
+    g_dot = config::GetBool(kVision, L"CenterDot", false);
+    g_dotSize = std::clamp(config::GetFloat(kVision, L"CenterDotSize", 3.0f), accvisual::kDotMin, accvisual::kDotMax);
+    g_dotOpacity = std::clamp(config::GetFloat(kVision, L"CenterDotOpacity", 80.0f), 10.0f, 100.0f) / 100.0f;
 }
 
 bool Hook(SafetyHookMid& out, const PatchSpec& spec, safetyhook::MidHookFn fn) {
@@ -1718,6 +1785,8 @@ TestState GetTestState() {
     t.colorHudRuns = g_cvdHudRuns.load(r);
     t.flashReduction = g_flash.load(r);
     t.flashRuns = g_flashRuns.load(r);
+    t.centerDot = g_dot.load(r);
+    t.dotRuns = g_dotRuns.load(r);
     return t;
 }
 
@@ -1733,6 +1802,7 @@ void SetPhoto(const PhotoLook& look) {
     if (l.grain >= 0.0f) l.grain = std::min(l.grain, 1.0f);
     std::lock_guard lock(g_photoMx);
     g_photo = l;
+    g_photoActive = l.active;
 }
 
 PhotoState GetPhotoState() { return {g_photoRuns.load(std::memory_order_relaxed)}; }

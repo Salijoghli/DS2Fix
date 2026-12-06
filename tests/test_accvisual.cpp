@@ -138,3 +138,12 @@ TEST_CASE("Flash reduction: the adaptation is the same in time at any frame rate
     CHECK(after(30, 0.2f) == doctest::Approx(after(144, 0.2f)).epsilon(0.01));
     CHECK(after(60, 0.5f) == doctest::Approx(after(240, 0.5f)).epsilon(0.01));
 }
+
+TEST_CASE("Centre dot: radius follows the screen height, at least one pixel, with a rim") {
+    CHECK(DotRadius(4, 1080) == doctest::Approx(4.0f));
+    CHECK(DotRadius(4, 2160) == doctest::Approx(8.0f));
+    CHECK(DotRadius(1, 480) == 1.0f);
+    CHECK(DotRadius(100, 1080) == doctest::Approx(kDotMax));
+    CHECK(DotRim(2) >= 1.0f);
+    CHECK(DotRim(10) < 10.0f);
+}

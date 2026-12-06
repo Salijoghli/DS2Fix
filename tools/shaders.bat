@@ -18,3 +18,4 @@ if not exist "%FXC%" (
 "%FXC%" /nologo /O3 /T ps_2_0 /E main /Vn kFlashTilesPS /Fh "%ROOT%\src\fixes\shaders\flash_tiles_ps.h" "%ROOT%\src\fixes\shaders\flash_tiles.hlsl" || exit /b 1
 "%FXC%" /nologo /O3 /T ps_2_0 /E main /Vn kFlashAdaptPS /Fh "%ROOT%\src\fixes\shaders\flash_adapt_ps.h" "%ROOT%\src\fixes\shaders\flash_adapt.hlsl" || exit /b 1
 "%FXC%" /nologo /O3 /T ps_2_0 /E main /Vn kFlashApplyPS /Fh "%ROOT%\src\fixes\shaders\flash_apply_ps.h" "%ROOT%\src\fixes\shaders\flash_apply.hlsl" || exit /b 1
+"%FXC%" /nologo /O3 /T ps_2_0 /E main /Vn kDotPS /Fh "%ROOT%\src\fixes\shaders\dot_ps.h" "%ROOT%\src\fixes\shaders\dot.hlsl" || exit /b 1

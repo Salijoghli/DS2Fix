@@ -1,7 +1,8 @@
 #pragma once
-// Accessibility picture options (src/fixes/postfx.cpp, [Vision]): the colour-blind filter's matrix and the flash
-// reduction's limit curve. Pure, unit tested (tests/test_accvisual.cpp) without a game; the shaders
-// (shaders/colorfilter.hlsl, flash_tiles.hlsl, flash_apply.hlsl, flash_adapt.hlsl) do the same maths per pixel.
+// Accessibility picture options (src/fixes/postfx.cpp, [Vision]): the colour-blind filter's matrix, the flash
+// reduction's limit curve and the centre dot's size. Pure, unit tested (tests/test_accvisual.cpp) without a game; the
+// shaders (shaders/colorfilter.hlsl, flash_tiles.hlsl, flash_apply.hlsl, flash_adapt.hlsl, dot.hlsl) do the same
+// maths per pixel.
 //
 // Colour-blind filter (daltonization). For each type the colours a viewer with that deficiency sees are simulated with
 // Machado, Oliveira and Fernandes' matrices (2009, severity 1.0, linear RGB): Sim. What gets lost is the error
@@ -19,6 +20,9 @@
 // that lights the screen for a few frames is held near the brightness before it; a lasting change (walking out into
 // daylight) comes through within a few tau. Darkening is never limited. Strength 0..1 sets rise (0.5 down to 0.08)
 // and tau (0.1 to 0.5 s): FlashFor.
+//
+// Centre dot: a round dot (with a thin dark rim, so it shows on white too) at the screen centre, radius in pixels
+// scaled from a 1080 p size.
 
 #include <algorithm>
 #include <array>
@@ -126,5 +130,16 @@ inline constexpr double kFlashResetGap = 0.25;
 
 // Gamma-space luma (Rec. 709 weights), as the shaders compute it.
 inline float Luma(float r, float g, float b) { return 0.2126f * r + 0.7152f * g + 0.0722f * b; }
+
+// ---- centre dot
+
+inline constexpr float kDotMin = 1, kDotMax = 10;  // [Vision] CenterDotSize, radius in pixels at 1080 p
+
+// Radius in pixels for a back buffer `height` pixels tall (at least 1).
+inline float DotRadius(float size, float height) {
+    return std::max(1.0f, std::clamp(size, kDotMin, kDotMax) * std::max(height, 1.0f) / 1080.0f);
+}
+// Width of the dark rim around the dot, in pixels.
+inline float DotRim(float radius) { return std::max(1.0f, radius * 0.35f); }
 
 }  // namespace accvisual
