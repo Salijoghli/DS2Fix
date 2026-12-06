@@ -118,6 +118,7 @@
 #include "fixes/menuscroll.h"
 #include "fixes/navbar.h"
 #include "fixes/dialogexit.h"
+#include "fixes/subtitles.h"
 #include "fixes/waypoint.h"
 #include "fixes/minimap.h"
 #include "fixes/worldmap.h"
@@ -169,6 +170,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::gun::Install();
     fixes::navbar::Install(g_dir);  // after keybinds: reads its input map
     fixes::dialogexit::Install();
+    fixes::subtitles::Install();  // after audio (voice events) and hud (draw listener)
     fixes::lightfade::Install();
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
     menu::native::Install(g_dir);

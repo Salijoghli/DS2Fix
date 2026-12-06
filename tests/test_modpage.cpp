@@ -202,6 +202,25 @@ TEST_CASE("Mod Settings: 16:9 has three columns, all on screen, and short tabs u
     }
 }
 
+TEST_CASE("Mod Settings: every tab's icon fits in the tab strip, on screen") {
+    auto tabs = settings::Groups();
+    CHECK(tabs.size() >= 6);  // Graphics, Controls, Interface, General, Accessibility, Cheats
+    CHECK(std::string(tabs.back()) == "Cheats");
+    for (auto& sc : kScreens)
+        for (bool cropped : {false, true}) {
+            Area a = AreaFor(sc, cropped);
+            for (int k = 0; k < static_cast<int>(tabs.size()); ++k) {
+                CAPTURE(k);
+                CHECK(IconRight(k) <= kStripBoxR - 12);  // in the box's dark part, past its ragged end
+                CHECK(kSelX + kSelStep * k >= kStripBoxL);
+                Rect icon{kSelX + kSelStep * k, a.iconY, IconRight(k), a.iconY + kSelSize};
+                CHECK(Inside(icon, a.vis));
+                if (k > 0) CHECK_FALSE(Overlap(IconRect(a, k), IconRect(a, k - 1)));
+            }
+        }
+    CHECK(IconRight(6) > kStripBoxR);  // a 7th tab would need a narrower step
+}
+
 TEST_CASE("Mod Settings: the v0.6.0 layout (rows read at x 0) is caught by the check") {
     Area a = AreaFor({2560, 1440, "16:9"}, false);
     std::vector<Row> rows = TabRows("Graphics", false);
