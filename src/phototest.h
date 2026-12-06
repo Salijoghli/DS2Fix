@@ -14,8 +14,19 @@
 //   4. a screenshot: a PNG in Pictures\DS2Fix photos (signature checked, then deleted);
 //   5. exits as Esc: the pause menu is back, no freeze, shader time running, HUD as before, FOV as before, no filter pass, Death's parts
 //      back in their scenes, free camera off;
-//      then Esc resumes: input free, rendered FOV and camera back where they were. "PhotoTest: RESULT PASS|FAIL|SKIP".
-// Needs: the game window in the foreground (Esc is sent with SendInput), no enemies close by.
+//      then Esc resumes: input free, rendered FOV and camera back where they were.
+//   Effects on Death throughout: the effects in his / his weapons' effect sets are counted at entry; with Death hidden
+//   every one of them is not drawn (each effect's not-drawn byte read back); after G off and after leaving, exactly the
+//   ones the game itself had not drawn at entry are not drawn.
+//   6. with "gear=deathgrip,voidwalker" (also redemption, interdiction): per gear, selects it in gameplay with the game's
+//      own setter, waits 2 s, opens photo mode from the pause menu with the prompts hidden and logs
+//      "PhotoTest: SHOT photo_<gear>_shown", hides Death (effects not drawn) "SHOT photo_<gear>_hidden", the F2 switch
+//      off (effects drawn again, Death still hidden) "SHOT photo_<gear>_effects_only", on again (hidden), as a focus
+//      loss and back (still hidden), leaves (effects as at entry) and resumes: "SHOT photo_<gear>_back". Each SHOT waits
+//      3 s for the session's screenshot. The gear selected at the start is selected again at the end.
+//   "PhotoTest: RESULT PASS|FAIL|SKIP".
+// Needs: the game window in the foreground (Esc is sent with SendInput), no enemies close by; for 6, the gear owned
+// (e.g. a DS2Fix_devtest with gear=all).
 #include <string>
 
 namespace phototest {

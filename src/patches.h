@@ -1458,6 +1458,36 @@ inline constexpr int kAddVisualClassLoads[3] = {0x48, 0x77, 0xA6};  // `mov rdx,
 // at addVisual +0xDE with true) and Scene::remove (0x1409BC7C8 (scene, renderObject): only if [ro+0x78] is that
 // scene, then [ro+0x78] = 0; called at removeVisual +0xD3). Photo mode's "hide Death" calls them directly.
 inline constexpr int kAddVisualSceneAddCall = 0xDE, kRemoveVisualSceneRemoveCall = 0xD3;
+// A visual's effect set (the particle systems played on it: gear hand effects, weapon trails, item ambient effects).
+// Visual::effects (0x1408DD604): returns [visual+0x80], creating it on first use; every effect is played through it
+// (play 0x1409C6F48, stop by id 0x1409C71A4, stop all 0x1409C7234). Not called: DS2Fix reads [visual+0x80] and leaves
+// a missing set alone. Checked so the offset stays right.
+inline constexpr PatchSpec kVisualEffectsGet{
+    "appearance.visualEffects", "48 89 5C 24 08 57 48 83 EC 30 48 83 B9 80 00 00 00 00 48 8B F9 0F 85", 0, 0x8DD604, 0};
+// The effect set's "hide all" (0x1409C72C8 (set, bool)), what the game's own fade of an actor calls (0x14028D2B4):
+// for each weak handle {block, serial} at set+0x20 (count +0x28) whose block word +8 >> 2 is the serial, the effect's
+// render proxy [effect+0x140] gets byte +0x120 = the bool; the proxy's draw (0x140899904) skips it while set. Not
+// called (it sets every effect alike): photo mode's "hide Death" sets the same byte per effect and puts back only
+// its own. Checked so the offsets stay right.
+inline constexpr PatchSpec kVisualEffectsHide{
+    "appearance.visualEffectsHide",
+    "48 63 41 28 44 8A D2 85 C0 7E 06 48 8B 49 20 EB 02 33 C9 48 8B D0 48 C1 E2 04 48 03 D1 EB 3B 4C 8B C9 48 83 C1 10 "
+    "4D 8B 01 4D 85 C0 74 12 41 8B 40 08 C1 E8 02 41 3B 41 08 75 05 49 8B 00 EB 02 33 C0 48 85 C0 74 13 4C 8B 80 40 01 "
+    "00 00 4D 85 C0 74 07 45 88 90 20 01 00 00",
+    0, 0x9C72C8, 0};
+// WorldObject::attachToObject (0x14095F07C, script attachToObject): (child, parent, node, ...) -> the world's ([obj+0x58])
+// attachment manager, a component of the world's component map at World+0x170 (an MSVC std::map: head node at +0,
+// nodes {left, parent, right, color +0x18, isnil +0x19, key +0x20, value +0x28}) under the type key read through the
+// `lea r8, [rip+X]` at +0x30; then attach (0x1408FD864). The manager's own std::map at +0x10 has a node per attached
+// object: key +0x20 the child, +0x30 the object it hangs on (detach 0x1408FDB2C reads the same). Photo mode's "hide
+// Death" reads both maps (nothing called) to hide what hangs on Death's bodies (Soul Splitter's reaper figure).
+inline constexpr PatchSpec kAttachToObject{
+    "appearance.attachToObject",
+    "48 85 D2 0F 84 ?? ?? ?? ?? 48 89 5C 24 08 48 89 6C 24 18 56 57 41 56 48 83 EC 40 48 8B D9 48 8B 49 58 49 8B F1 "
+    "49 8B E8 48 8B FA 48 85 C9 74 ?? 4C 8D 05 ?? ?? ?? ?? 48 8D 54 24 68 48 81 C1 70 01 00 00 E8",
+    0, 0x95F07C, 0};
+inline constexpr int kAttachToObjectTypeLea = 0x30;  // lea r8, [rip+X]: X holds the attachment manager's type key
+
 
 // The player's onHitVictim event (0x140542600 area, script event raised on the attacker with the hit info; weapon
 // scripts get it through attachEventHandler): `mov rcx, r15; call getDescription` (0x14051E4D4: (object) -> its
@@ -1648,6 +1678,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr,
                                  kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor,
+                                 kVisualEffectsGet, kVisualEffectsHide, kAttachToObject,
                                  kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId,
                                  kAkInitSettingsCopy, kAkPlatformSettingsCopy, kAkEngineStartTimer,
                                  kBossManagerRef, kFocusTargetCtor};
