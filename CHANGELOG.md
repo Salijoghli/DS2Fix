@@ -28,6 +28,9 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   and the damage his attacks, summons and Soul Splitter bodies do (50-300 %), at any difficulty. Falls, traps and
   scripted kills are unchanged; the difficulty and its achievements are not touched. `[Assist] DamageTaken`,
   `DamageDealt`
+- **Game speed** (Accessibility → Game speed, 100 %): 50-125 % speed for the game world, for more time to react;
+  menus, cutscenes and dialogue run at normal speed and sound keeps its pitch. An optional **Speed key** switches it
+  on and off while playing. `[Assist] GameSpeed`, `GameSpeedKey`
 
 ## v0.6.1 (2026-12-06)
 

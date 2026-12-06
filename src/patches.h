@@ -130,6 +130,26 @@ inline constexpr PatchSpec kStreamSliceEnd{
     "gametiming.streamSliceEnd", "48 8B 0D ?? ?? ?? ?? 8B D7 E8 ?? ?? ?? ?? 48 8B 03 48 8B CB FF 90 B0 00 00 00",
     0x0E, 0x9E60F1, 0};
 
+// Game speed (src/fixes/assist.cpp). WorldPacer (world component "WorldPacer", vtable 0x1415DB4E8, looked up in the
+// world's component map World+0x170 under the type key 0x141EF86B0) is the game's own world time scale: the script's
+// beginSlowTime / endSlowTime (0x14090DDDC: pacer vtable +0x80) add timed slow-motion entries to it. Its update, vtable
+// +0x78 (0x1408CFE1C, (pacer, float dt) -> float), is called once per frame by the game update (0x1409E69EC) with the
+// frame dt (game+0x40, clamped to 0.1 s) while the world runs: it stores dt at +0x14 / +0x18, multiplies it by every
+// active entry's factor and returns the world dt (also +0x1C; +0x14 = vtable +0x98, +0x20 = vtable +0xB0, the sound
+// update's dt). The game update stores the result at game+0x48 and passes it (with +0x14) to the world update (game
+// vtable +0x88). Menus, the HUD and Scaleform run on game+0x40. Inline hook: dt scaled on the way in.
+inline constexpr PatchSpec kWorldPacerUpdate{
+    "assist.worldPacerUpdate",
+    "48 8B C4 48 89 58 20 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 50 0F 29 70 B8 0F 28 F1 0F 29 78 A8 48 8B D9 F3 0F "
+    "11 71 18 F3 0F 11 71 14",
+    0, 0x8CFE1C, 0};
+// Game speed: right after the pacer update the game update sets the sound engine's global RTPC "Slowmo" to
+// game+0x48 / game+0x40 (world dt / frame dt): sound manager (0x140783944()) vtable +0x100 (0x1407857D4: name, value
+// in xmm2 -> SetRTPCValue). Mid hook on `mov rcx, rax` before that call: xmm2 = the ratio.
+inline constexpr PatchSpec kSlowmoRatio{
+    "assist.slowmoRatio", "F3 0F 10 57 48 F3 0F 5E 57 40 48 8D 15 ?? ?? ?? ?? 48 8B C8 41 FF 90 00 01 00 00", 17,
+    0x9E6A9A, 0};
+
 // Load times: the streaming manager's blocking load (0x1409F173C, `this` = the manager): while packages are pending
 // (+0x154 > 0) it runs a streaming slice with a 1000 ms budget (0x1409F10C8) and then Sleep(10). Called by the game's
 // startup (0x1409E42D4), level transitions (0x1409F0C28) and 0x14011F6DC; the frame waits until it returns.
@@ -1796,7 +1816,7 @@ inline constexpr PatchSpec kWindowPop{
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kMinimapDraw, kMinimapIconPos, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
-                                 kGameTick,       kGameTime, kFocusSuspend, kFocusResume, kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kIdleHeartbeat, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
+                                 kGameTick,       kGameTime, kWorldPacerUpdate, kSlowmoRatio, kFocusSuspend, kFocusResume, kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kIdleHeartbeat, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kWorldGetNear,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimUpdate, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,

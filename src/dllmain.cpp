@@ -173,7 +173,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::postfx::Install();
     fixes::leveldefer::Install();  // after camera / gamestate, before cheats hooks addExperience
     fixes::cheats::Install();
-    fixes::assist::Install();  // after cheats (its damage hooks read the settings)
+    fixes::assist::Install();  // after cheats (its damage hooks read the settings) and gamestate (game speed)
     fixes::collectibles::Install();  // after waypoint, worldmap and cheats (player data)
     fixes::foundry::Install();
     fixes::arena::Install();

@@ -35,6 +35,10 @@ Built on work/acc-gameplay (accessibility, not released):
   ranged attack and a boss (its phases still change); fall into a pit and step on a trap (damage unchanged); use
   Exhume / Murder and Soul Splitter (their hits count). Read the `Assist: damage ...` lines (attacker / victim
   vtables, kept hits). Then 200 % taken / 50 % dealt once.
+- [ ] **Game speed** (2026-12-06): 50 %, 75 % and 125 % in combat, climbing (a vine wall), on the horse and with a
+  push ball; a cutscene and an NPC conversation run at normal speed; the game's own slow motion (finishers) still
+  works; sound pitch unchanged; camera turning still feels right; the Speed key switches it. Also at 144+ FPS at
+  50 % (the world then steps like at 288 FPS: watch climbing and the known high-FPS spots).
 
 Released in v0.6.0, F2 test switches still in:
 - [ ] **Climbing at high FPS** (#32, #33): `DS2Fix_climbtest` on a vine wall at 60, 144+ and uncapped, once with Caps
@@ -81,7 +85,7 @@ Open decisions:
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.
 
 ### After 1.0
-- [ ] **Accessibility ideas** (2026-12-01; damage sliders built on work/acc-gameplay, see In progress; no game speed),
+- [ ] **Accessibility ideas** (2026-12-01; damage sliders and game speed built on work/acc-gameplay, see In progress),
   in order:
   - subtitle size and background box
   - rarity as a word, a "level too high" marker
