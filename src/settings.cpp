@@ -319,6 +319,17 @@ std::vector<Setting> Build() {
              "more and adapt slower (walking out into daylight takes up to a second at 100%). The HUD is never "
              "dimmed.",
              K::Float, 0, 0, 100, "%.0f%%", nullptr, {}, false, Reload});
+        auto dotOn = [] { return config::GetBool(L"Vision", L"CenterDot", false); };
+        constexpr const char* kDotHint = "Turn on Centre dot to use this";
+        add({kVis, L"Vision", L"CenterDot", "Centre dot",
+             "A small dot in the middle of the screen during gameplay, a fixed point for the eyes that helps against "
+             "motion sickness. Hidden in menus, cutscenes, dialogue and photo mode.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload});
+        add({kVis, L"Vision", L"CenterDotSize", "Centre dot size",
+             "Radius of the centre dot in pixels at 1080p (scaled with the resolution).", K::Float, 3, 1, 10, "%.0f px",
+             nullptr, {}, false, Reload, dotOn, kDotHint});
+        add({kVis, L"Vision", L"CenterDotOpacity", "Centre dot opacity", "How solid the centre dot is.", K::Float, 80,
+             10, 100, "%.0f%%", nullptr, {}, false, Reload, dotOn, kDotHint});
     }
     // ---- Startup
     add({"General/Startup", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,
@@ -599,6 +610,7 @@ std::vector<Setting> Build() {
         {L"Vision", L"ColorBlind", "Shifts colours a colour-blind viewer confuses so they differ again."},
         {L"Vision", L"ColorBlindHud", "The colour-blind filter also covers the HUD, the menus and the title screen."},
         {L"Vision", L"FlashReduction", "Holds back sudden bright flashes (white flashes, lightning, explosions)."},
+        {L"Vision", L"CenterDot", "A small dot in the middle of the screen in gameplay, against motion sickness."},
     };
     for (auto& x : s)
         for (auto& k : kTips)

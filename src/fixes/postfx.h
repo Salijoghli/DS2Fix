@@ -2,8 +2,8 @@
 #include <cstdint>
 // Post-processing options: film grain, sharpening and ambient occlusion (DS2Fix's own; the game has none of the first
 // two, and only a weaker SSAO), depth of field strength, bloom strength, on/off for colour grading, god rays and heat
-// haze, and an override of the game's own SSAO option. Accessibility ([Vision]): a colour-blind filter and flash
-// reduction. Defaults leave the game's look unchanged.
+// haze, and an override of the game's own SSAO option. Accessibility ([Vision]): a colour-blind filter, flash
+// reduction and a centre dot. Defaults leave the game's look unchanged.
 
 namespace fixes::postfx {
 void InstallEarly();  // from DllMain, before the device exists: collects the game's render-target textures (depth buffer)
@@ -53,6 +53,8 @@ struct TestState {
     uint32_t colorRuns, colorHudRuns;            // colour-blind filter passes before the HUD / at Present
     float flashReduction;                        // 0..1
     uint32_t flashRuns;                          // flash limiter frames (before the HUD)
+    bool centerDot;                              // the option (shown only in gameplay, not in photo mode)
+    uint32_t dotRuns;                            // frames the centre dot was drawn
 };
 TestState GetTestState();
 

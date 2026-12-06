@@ -21,6 +21,9 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 - **Flash reduction** (off): Accessibility → **Flash reduction** (`[Vision] FlashReduction`, 0-100 %) holds back
   sudden bright flashes of the 3D picture (white flashes, lightning, explosions); lasting changes come through within
   a second. The HUD is never dimmed.
+- **Centre dot** (off): Accessibility → **Centre dot** (`[Vision] CenterDot`) shows a small dot in the middle of the
+  screen during gameplay, against motion sickness, with a size (`CenterDotSize`, 3 px at 1080p) and opacity
+  (`CenterDotOpacity`, 80 %). Hidden in menus, cutscenes, dialogue and photo mode.
 
 ## v0.6.1 (2026-12-06)
 
