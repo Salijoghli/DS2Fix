@@ -37,6 +37,8 @@ arenalogic::Arena g_area;
 Vec3 g_holdAt;
 int g_rescues0 = 0, g_holdFrames = 0;
 bool g_loggedWait = false;
+bool g_afterSpawning = false;  // "done=1": start only once the game emptied the fight's spawn point list
+int g_lastLive = -1;
 
 void Finish(const char* verdict, const std::string& why) {
     arena::SetTestTimes(arenalogic::Watch::kOutsideSeconds, arenalogic::Watch::kStuckSeconds);
@@ -75,6 +77,18 @@ void OnTick() {
                 if (g_waited > g_waitLimit) Finish("SKIP", "no arena fight with Death inside it came up");
                 return;
             }
+            int live = -1, seen = -1;
+            arena::TestSpawnPoints(m, &live, &seen);
+            if (live != g_lastLive) {
+                g_lastLive = live;
+                logger::Info("ArenaTest: fight's spawn points: {} in the game's list, {} kept by DS2Fix{}", live, seen,
+                             g_afterSpawning && live != 0 ? " (waiting for spawning to finish: done=1)" : "");
+            }
+            if (g_afterSpawning && live != 0) {
+                g_steadySince = 0;
+                if (g_waited > g_waitLimit) Finish("SKIP", "the fight never finished spawning (done=1)");
+                return;
+            }
             if (g_steadySince == 0) g_steadySince = now;
             if (now - g_steadySince < kSteady) return;
             g_monster = m;
@@ -86,8 +100,9 @@ void OnTick() {
             g_holdAt = {a.center.x + dx / len * (a.radius + kBeyond), a.center.y + dy / len * (a.radius + kBeyond), pos.z};
             g_rescues0 = arena::Rescues(m);
             arena::SetTestTimes(kTestOutside, kTestStuck);
-            logger::Info("ArenaTest: fight area around {} radius {:.0f}; holding the enemy at {} (was {}) outside it",
-                         Text(a.center), a.radius, Text(g_holdAt), Text(pos));
+            logger::Info("ArenaTest: fight area around {} radius {:.0f} ({} spawn points in the game's list, {} kept); "
+                         "holding the enemy at {} (was {}) outside it",
+                         Text(a.center), a.radius, live, seen, Text(g_holdAt), Text(pos));
             g_t = now;
             g_holdFrames = 0;
             g_step = Step::Hold;
@@ -145,11 +160,13 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
+    g_afterSpawning = std::strstr(buf, "done=1") != nullptr;
     if (const char* s = std::strstr(buf, "wait=")) {
         int n = std::atoi(s + 5);
         if (n >= 30 && n <= 3600) g_waitLimit = n;
     }
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("ArenaTest: probe on, waits up to {:.0f} s for a fight", g_waitLimit);
+    logger::Info("ArenaTest: probe on, waits up to {:.0f} s for a fight{}", g_waitLimit,
+                 g_afterSpawning ? " that has finished spawning (done=1)" : "");
 }
 }  // namespace arenatest
