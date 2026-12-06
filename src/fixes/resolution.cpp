@@ -18,9 +18,9 @@
 // InitHooks is done), so it is installed from the game's own SteamAPI_Init call (import hook), which comes earlier in
 // the same startup function, on the game's main thread.
 //
-// Test sessions: the flag file DS2Fix_restest with "res=<w>x<h>" uses that size instead. That size is never saved:
-// while it (or a probe's live change) is in effect, the options file writer (0x14077F380, hooked) writes the size
-// the file had, until the user picks a resolution in Options > Video (that one is saved, as usual).
+// Test sessions: the flag file DS2Fix_restest (or DS2Fix_minimaptest) with "res=<w>x<h>" uses that size instead.
+// That size is never saved: while it (or a probe's live change) is in effect, the options file writer (0x14077F380, hooked) writes the size
+// the file had, until the player picks a resolution in Options > Video (that one is saved, as usual).
 //
 // Live change. The options screen's Video Resolution slider calls setDisplayResolution (0x1401AB66C) at every step;
 // that only stores the size in the options object, and the movie shows "restart required" (m_VideoRestartText, while
@@ -198,10 +198,10 @@ std::wstring FindOptionsFile(const std::wstring& gameDir) {
     return {};
 }
 
-// "res=<w>x<h>" in the restest flag file (read, not deleted: the probe deletes it later).
+// "res=<w>x<h>" in the restest (or minimaptest) flag file (read, not deleted: the probe deletes it later).
 bool TestOverride(const std::wstring& gameDir, int& w, int& h) {
     std::vector<uint8_t> data;
-    if (!ReadBytes(gameDir + L"DS2Fix_restest", data)) return false;
+    if (!ReadBytes(gameDir + L"DS2Fix_restest", data) && !ReadBytes(gameDir + L"DS2Fix_minimaptest", data)) return false;
     std::string s(data.begin(), data.end());
     auto at = s.find("res=");
     if (at == std::string::npos) return false;
@@ -644,7 +644,7 @@ void InstallEarly(const std::wstring& gameDir) {
     if (TestOverride(gameDir, w, h)) {
         g_wantW = w, g_wantH = h;
         g_testOverride = true;
-        g_source = L"the DS2Fix_restest flag file (res=)";
+        g_source = L"a test flag file (DS2Fix_restest / DS2Fix_minimaptest res=)";
         if (g_fileW > 0 && (g_fileW != w || g_fileH != h)) {
             g_keepW = g_fileW;  // the file keeps its size (see the top)
             g_keepH = g_fileH;
