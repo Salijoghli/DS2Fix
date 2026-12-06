@@ -1,4 +1,4 @@
-// Accessibility input options (Mod Settings > Accessibility; [Controls] and [Controller]). All off by default; the
+// Accessibility input options (Mod Settings > Controls > Accessibility; [Controls] and [Controller]). All off by default; the
 // decisions are in accessinputlogic.h (unit tested).
 //
 // What the game already has (so no option here):
@@ -21,8 +21,8 @@
 // held, DS2Fix sets the pressed byte for the length of one mash update call every mash::kPeriod (10 per second; real
 // presses count as before and restart the wait), so the game's own increment (and its struggle path) runs.
 //
-// Controller remapping, [Controller]. Before the game reads the pad (input::AddPadStateFilter, the XInput hook),
-// each button is replaced by the button its row names (Same = itself, None = nothing, AutoRun = DS2Fix's auto-run
+// Controller remapping, [Controller]; Remap is the master switch (its rows show on the page only while it is on).
+// Before the game reads the pad (input::AddPadStateFilter, the XInput hook), each button is replaced by the button its row names (Same = itself, None = nothing, AutoRun = DS2Fix's auto-run
 // toggle); a trigger stays analog when it is its own target. Sticks can be swapped. Only outside the menus (gameplay,
 // cutscenes, dialogue: !gamestate::InMenu), so the pause menu and the title always have the standard buttons and a bad
 // mapping can't lock anyone out; a button held while that switches is ignored until released. The game's own
@@ -87,6 +87,7 @@ std::atomic<int> g_autoRunKey{0}, g_camLeft{0}, g_camRight{0};
 std::atomic<float> g_camSpeed{1};
 pr::Map g_map;                       // written by Reload (menu / game thread), read by the XInput hook
 std::atomic<bool> g_remapOn{false};  // g_map isn't the identity
+std::atomic<bool> g_remapRows{false};  // [Controller] Remap (the master switch of the rows)
 SRWLOCK g_mapLock = SRWLOCK_INIT;
 
 std::atomic<bool> g_autoRun{false};
@@ -304,8 +305,9 @@ bool TargetFeet(void* obj, float* out) {
 
 void LoadMap() {
     pr::Map m;
-    m.swapSticks = config::GetBool(kController, L"SwapSticks", false);
-    for (int i = 0; i < pr::kCount; ++i) {
+    g_remapRows = config::GetBool(kController, L"Remap", false);
+    m.swapSticks = g_remapRows && config::GetBool(kController, L"SwapSticks", false);
+    for (int i = 0; i < pr::kCount && g_remapRows; ++i) {
         if (i == pr::Start) continue;  // Start always opens the pause menu
         std::wstring v = config::GetString(kController, pr::kNames[i]);
         m.target[i] = pr::Parse(v.c_str());
@@ -335,6 +337,8 @@ void LogSettings() {
                  remap.empty() ? std::string("off") : remap);
 }
 }  // namespace
+
+bool RemapRowsVisible() { return g_remapRows.load(std::memory_order_relaxed); }
 
 void AimAssist(float* yawPitch, const float* prevOut, float dt, float minPitch, float maxPitch) {
     float strength = g_aimAssist.load(std::memory_order_relaxed);

@@ -584,3 +584,31 @@ TEST_CASE("Mod Settings: Cheats and Graphics start without a section title, HUD 
     CHECK(always == 3);
     CHECK(splitter);
 }
+
+TEST_CASE("Mod Settings: the controller remapping rows show only with Controller remapping on") {
+    // Hidden (the default): Controls fits 16:9 without scrolling, the Controller remapping checkbox is shown.
+    Area a = AreaFor(Screen{1920, 1080, "16:9"}, false);
+    std::vector<Row> hidden = TabRows("Controls", false);
+    int pad = 0, shownPad = 0;
+    bool master = false;
+    for (auto& r : hidden) {
+        if (r.kind == Kind::Heading) continue;
+        master |= r.name == "Controller remapping" && !r.hidden;
+        if (r.label.starts_with("Pad ") && r.label != "Pad next gear" && r.label != "Pad prev gear") {
+            ++pad;
+            shownPad += !r.hidden;
+        }
+    }
+    CHECK(master);
+    CHECK(pad == 15);
+    CHECK(shownPad == 0);
+    Fit fit = Arrange(hidden, a.cols, a.Slots());
+    CHECK_FALSE(fit.scrolls);
+    // Shown: all 15 button rows and the stick swap; the tab may scroll then (like Interface with the HUD at Custom).
+    std::vector<Row> shown = TabRows("Controls", true);
+    int now = 0;
+    for (auto& r : shown) now += !r.hidden && r.kind != Kind::Heading;
+    int before = 0;
+    for (auto& r : hidden) before += !r.hidden && r.kind != Kind::Heading;
+    CHECK(now == before + 16);
+}

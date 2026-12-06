@@ -7,15 +7,16 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
-Accessibility, input (work/acc-input, 2026-12-06; Mod Settings > Accessibility, all off by default):
+Accessibility, input (work/acc-input, 2026-12-06; Mod Settings > Controls > Accessibility, all off by default; the
+controller rows show with Controller remapping on):
 - [ ] **Lock-on toggle (pad)**: with a controller, LT press locks on, the next press lets go; off again in menus and
   on Despair. Log: `AccessInput: lock-on on / off (controller toggle)`.
-- [ ] **Hold instead of mashing**: hold the mash button in a grab / finisher / struggle prompt (e.g. a Leg Cut Off
+- [ ] **Hold to mash**: hold the mash button in a grab / finisher / struggle prompt (e.g. a Leg Cut Off
   finisher): it must succeed like mashing. Log: `AccessInput: mash button N held ...`.
 - [ ] **Aim assist** at 50% and 100%: aiming Redemption / a pickup gun near an enemy pulls the view onto it; no pull
   far off. Log: `AccessInput: aim assist pulls ...`; a `... doesn't match its yaw / pitch` line means it can't work.
 - [ ] **Auto-run** key and a pad button set to AutoRun; **camera turn keys** (feel of the speed).
-- [ ] **Controller remap** (swap A / B, LB -> LT, sticks swapped): in gameplay only, menus standard, no stray press
+- [ ] **Controller remap** (Controller remapping on; swap A / B, LB -> LT, sticks swapped): in gameplay only, menus standard, no stray press
   when a menu opens with the button held.
 
 Built for v0.6.1 (CHANGELOG.md):

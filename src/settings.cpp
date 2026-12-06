@@ -609,7 +609,7 @@ std::vector<Setting> Build() {
     // ---- Accessibility: input (fixes/accessinput.cpp; [Controls], [Controller])
     {
         using fixes::accessinput::Reload;
-        constexpr const char* kAcc = "Accessibility/Controls";
+        constexpr const char* kAcc = "Controls/Accessibility";  // the Accessibility tab is full at 16:9
         {
             Setting x{kAcc, L"Controls", L"LockOnToggle", "Lock-on toggle (pad)",
                       "On a controller, a press of the lock-on button (LT) locks on and the next press lets go, "
@@ -625,6 +625,7 @@ std::vector<Setting> Build() {
                       "pressing it 10 times a second. Pressing it still counts too.",
                       K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload};
             x.tip = "Holding the button the game asks you to mash counts as mashing it.";
+            x.shortLabel = "Hold to mash";
             add(x);
         }
         {
@@ -661,8 +662,17 @@ std::vector<Setting> Build() {
         add({kAcc, L"Controls", L"CameraKeySpeed", "Camera key speed",
              "How fast the camera keys turn the camera. The game's mouse sensitivity applies too.", K::Float, 1, 0.2f,
              3.0f, "x%.1f", nullptr, {}, false, Reload});
+        {
+            Setting x{kAcc, L"Controller", L"Remap", "Controller remapping",
+                      "Turns on the controller rows below: what the game gets for each button, and the stick swap. Off "
+                      "= the controller as it is (the rows keep their values).",
+                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload};
+            x.tip = "Shows and turns on the controller button rows (button swaps, stick swap).";
+            add(x);
+        }
 
-        // Controller remapping: what the game gets for each button (accessinputlogic.h padremap).
+        // Controller remapping: what the game gets for each button (accessinputlogic.h padremap). Shown only while
+        // Controller remapping is on (fixes::accessinput::RemapRowsVisible), so the tab fits without scrolling.
         const std::vector<const wchar_t*> to = {L"Same",     L"A",         L"B",      L"X",        L"Y",
                                                 L"LB",       L"RB",        L"LT",     L"RT",       L"LeftStick",
                                                 L"RightStick", L"Back",    L"Start",  L"DPadUp",   L"DPadDown",
@@ -675,9 +685,10 @@ std::vector<Setting> Build() {
         auto row = [&](const char* group, const wchar_t* key, const char* label) {
             Setting x{group, L"Controller", key, label, kHelp, K::Choice, 0, 0, 0, nullptr, L"Same", to, false, Reload};
             x.tip = kTip;
+            x.visible = fixes::accessinput::RemapRowsVisible;
             add(x);
         };
-        constexpr const char* kButtons = "Accessibility/Pad buttons";
+        constexpr const char* kButtons = "Controls/Pad buttons";
         row(kButtons, L"A", "Pad A");
         row(kButtons, L"B", "Pad B");
         row(kButtons, L"X", "Pad X");
@@ -686,10 +697,15 @@ std::vector<Setting> Build() {
         row(kButtons, L"RB", "Pad RB");
         row(kButtons, L"LT", "Pad LT");
         row(kButtons, L"RT", "Pad RT");
-        constexpr const char* kSticks = "Accessibility/Pad sticks and D-pad";
-        add({kSticks, L"Controller", L"SwapSticks", "Swap sticks (pad)",
-             "Swaps the controller's two sticks in gameplay: move with the right stick, the camera with the left.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload});
+        constexpr const char* kSticks = "Controls/Pad sticks and D-pad";
+        {
+            Setting x{kSticks, L"Controller", L"SwapSticks", "Swap sticks (pad)",
+                      "Swaps the controller's two sticks in gameplay: move with the right stick, the camera with the "
+                      "left.",
+                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload};
+            x.visible = fixes::accessinput::RemapRowsVisible;
+            add(x);
+        }
         row(kSticks, L"LeftStick", "Pad LS click");
         row(kSticks, L"RightStick", "Pad RS click");
         row(kSticks, L"Back", "Pad Back");
