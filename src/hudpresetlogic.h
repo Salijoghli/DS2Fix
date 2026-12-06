@@ -63,6 +63,45 @@ struct Rect {
     double h() const { return b - t; }
 };
 
+// Two measured rects the same within `tol` on every edge.
+inline bool Near(const Rect& a, const Rect& b, double tol) {
+    return std::fabs(a.l - b.l) <= tol && std::fabs(a.t - b.t) <= tol && std::fabs(a.r - b.r) <= tol &&
+           std::fabs(a.b - b.b) <= tol;
+}
+
+// A part's measured content, kept steady: a different measurement replaces it only once it has been measured the
+// same (within `tol`) for `hold` seconds in a row. A short animation caught by a measure (the gear icon's ink flash
+// after a gear use, which reaches the movie's stage edges) doesn't move the part, its box or what follows the box.
+// The first measurement is taken at once.
+struct SteadyRect {
+    Rect cur, cand;
+    bool have = false, haveCand = false;
+    double candSince = 0;
+    // One measurement at time `now` (seconds). True when `cur` changed.
+    bool Step(const Rect& m, double now, double hold = 2.0, double tol = 0.5) {
+        if (!have) {
+            cur = m;
+            have = true;
+            haveCand = false;
+            return true;
+        }
+        if (Near(m, cur, tol)) {
+            haveCand = false;
+            return false;
+        }
+        if (!haveCand || !Near(m, cand, tol)) {
+            cand = m;
+            haveCand = true;
+            candSince = now;
+            return false;
+        }
+        if (now - candSince < hold) return false;
+        cur = m;
+        haveCand = false;
+        return true;
+    }
+};
+
 // One part, measured in pixels: `def` = its visible content where the game puts it (no DS2Fix move), (px, py) = the
 // point its Scale is applied about (ScaleAnchor of `def`), `unit` = pixels per HUD unit of its X / Y.
 struct Part {
@@ -737,6 +776,14 @@ inline Rect PlaceCornerExtra(const Extra& x, const Part (&parts)[kParts], const 
 // [a, b] = its text in its own units, `f` = its scale, `sum` = left + right screen edge (mirror line x = sum / 2).
 // Returns the origin that puts the text there.
 inline double MirrorTextOrigin(double x0, double a, double b, double f, double sum) { return sum - x0 - f * (a + b); }
+
+// A clip beside the gear icon (the gun ammo pips, the overheat meter) when the icon is at the top-left: its content
+// spans [lo, hi] about its origin at the original size and sits at `baseX` in the game's layout, beside the icon art
+// centred at `cDef`; with the icon art now centred at `cNow` and everything scaled by `k`, it goes to the mirror image
+// of its place about the icon's centre (same distance from the icon, scaled, on the other side). Returns its origin x.
+inline double MirrorBeside(double baseX, double lo, double hi, double cDef, double cNow, double k) {
+    return cNow + k * (cDef - (baseX + hi)) - k * lo;
+}
 
 // How far `a` (a clip under / beside `b`, e.g. the Soul Splitter prompt's text under the gear icon) has to move
 // sideways, in direction `dir` (+1 right, -1 left), so the two cover each other no more than in the game's layout
