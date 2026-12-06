@@ -106,6 +106,7 @@ add_library(DS2Fix SHARED
     src/fixes/drawdistance.cpp
     src/fixes/hud.cpp
     src/fixes/radialmenu.cpp
+    src/fixes/subtitles.cpp
     src/fixes/menuscroll.cpp
     src/fixes/navbar.cpp
     src/fixes/dialogexit.cpp
@@ -268,6 +269,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_photomode.cpp
         tests/test_accvisual.cpp
         tests/test_assist.cpp
+        tests/test_subtitles.cpp
         tests/stubs.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core ds2fix_settings doctest::doctest)
     target_compile_definitions(ds2fix_tests PRIVATE DS2FIX_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

@@ -43,6 +43,7 @@
 #include "fixes/postfx.h"
 #include "fixes/savebackup.h"
 #include "fixes/shop.h"
+#include "fixes/subtitles.h"
 #include "fixes/randomizer.h"
 #include "fixes/renderer.h"
 #include "menu/cameditor.h"
@@ -473,6 +474,25 @@ std::vector<Setting> Build() {
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});
     }
 
+    // ---- Accessibility: subtitles and menu text (acc-ui block; the other Accessibility sections are added elsewhere)
+    {
+        constexpr const char* kSubs = "Accessibility/Subtitles";
+        add({kSubs, L"Subtitles", L"Size", "Subtitle size",
+             "Size of the subtitles (dialogue and cutscenes) in percent of the game's. Longer lines wrap into more "
+             "lines; the text always stays on screen (it gets smaller again only if it wouldn't fit).",
+             K::Float, 100, 100, 200, "%.0f%%", nullptr, {}, false, fixes::subtitles::Reload});
+        add({kSubs, L"Subtitles", L"Background", "Subtitle background",
+             "A dark box behind every subtitle, so it can be read over bright scenes.", K::Bool, 0, 0, 0, nullptr,
+             nullptr, {}, false, fixes::subtitles::Reload});
+        add({kSubs, L"Subtitles", L"BackgroundOpacity", "Background opacity",
+             "How dark the subtitle background box is (100% = solid black).", K::Float, 60, 10, 100, "%.0f%%", nullptr,
+             {}, false, fixes::subtitles::Reload, fixes::subtitles::BackgroundOn, "Turn on Subtitle background to use this"});
+        add({kSubs, L"Subtitles", L"SpeakerNames", "Speaker names",
+             "Puts the name of who is talking in front of a subtitle (\"Death: ...\") when DS2Fix knows the speaker "
+             "from the line's voice recording (main characters only; other lines stay as they are).",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::subtitles::Reload});
+    }
+
     // ---- Cheats
     {
         using namespace fixes::cheats;
@@ -657,6 +677,7 @@ std::vector<Setting> Build() {
         {L"Appearance", L"Catalog", "Opens the inventory with every look of your armor and weapons to pick from."},
         {L"Appearance", L"AnyLook", "Off: only looks of items you have. On: every armor set and weapon."},
         {L"HUDLayout", L"Preset", "Sets the place and size of every HUD part at once, for your screen."},
+        {L"Subtitles", L"SpeakerNames", "\"Death: ...\" in front of a subtitle when the speaker is known."},
         {L"Lighting", L"StableLights", "Lights no longer switch on and off as you turn the camera."},
         {L"Graphics", L"GameSSAO", "The game's own soft shading in corners and under objects."},
         {L"PostFX", L"AmbientOcclusion", "DS2Fix's own ambient occlusion: darkens creases, corners and contact areas."},
@@ -1142,7 +1163,7 @@ int StepIndex(const Setting& s, float value) {
 std::vector<const char*> Groups() {
     // Tabs in this order; any other tab follows in the order its settings were added.
     static const std::vector<std::string> tabs = [] {
-        std::vector<std::string> t = {"Graphics", "Controls", "Interface", "General", "Cheats"};
+        std::vector<std::string> t = {"Graphics", "Controls", "Interface", "General", "Accessibility", "Cheats"};
         for (auto& s : All()) {
             std::string tab(TabOf(s.group));
             bool seen = false;

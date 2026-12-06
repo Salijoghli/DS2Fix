@@ -8,7 +8,7 @@ How this file is kept:
   (plus the install steps). A new, empty **Unreleased** section starts on top.
 
 Where settings live: **Mod Settings** in the pause / title menu (tabs: Graphics, Controls, Interface, General,
-Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
+Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 
 ## Unreleased
 
@@ -41,6 +41,11 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   Settings, the pause menu, the game's other lists, the title menu and the item highlighted in the inventory with
   Windows text-to-speech; **Narration voice** (the voices installed in Windows), **Speech rate** and **Speech volume**
   speak a sample when changed. `[Narration] Enabled`, `Voice`, `Rate`, `Volume`
+- **Accessibility tab** in Mod Settings (between General and Cheats, with its own icon).
+- **Subtitle size and background** (optional): Accessibility → Subtitles → **Subtitle size** (100-200 %), **Subtitle
+  background** and **Background opacity**: larger subtitles that stay on screen, a dark box behind them. `[Subtitles]`
+- **Speaker names in subtitles** (optional): "Death: ..." in front of a line when the speaker is known from its voice
+  recording (main characters). `[Subtitles] SpeakerNames`
 
 ## v0.6.1 (2026-12-06)
 
