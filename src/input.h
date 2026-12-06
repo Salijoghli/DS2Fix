@@ -31,7 +31,7 @@ long WheelTotal();
 // to 0xFF (the game then doesn't see the event at all). The game reads RAWKEYBOARD.Message (key down / up) and VKey; a filter that turns a release into a press
 // must set Message too.
 void AddKeyFilter(void (*fn)(RAWKEYBOARD& k));
-// Filters run on every successful XInputGetState result before the game sees it (may clear buttons; up to 4, in the
+// Filters run on every successful XInputGetState result before the game sees it (may clear buttons; up to 8, in the
 // order they were added; not while input is blocked).
 void AddPadFilter(void (*fn)(DWORD user, WORD& buttons));
 // Filters run on every raw mouse event before the game sees it (game window thread; up to 4, in the order they
