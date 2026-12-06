@@ -13,6 +13,7 @@
 #include "config.h"
 #include "diag/diag.h"
 #include "hudpresetlogic.h"
+#include "narrationlogic.h"
 #include "presetlogic.h"
 
 #include "fixes/appearance.h"
@@ -20,6 +21,7 @@
 #include "fixes/assist.h"
 #include "fixes/audio.h"
 #include "fixes/captions.h"
+#include "fixes/narration.h"
 #include "fixes/drawdistance.h"
 #include "fixes/blackbars.h"
 #include "fixes/camera.h"
@@ -555,17 +557,39 @@ std::vector<Setting> Build() {
              nullptr, L"", {}, false, Reload});
     }
     // ---- Accessibility: sound (mono audio)
-    add({"Accessibility/Audio", L"Audio", L"Mono", "Mono audio",
+    add({"Accessibility/Sound", L"Audio", L"Mono", "Mono audio",
          "Both ears (or every speaker) hear the whole game sound: left and right are mixed together. For hearing on "
          "one side or a single earbud. Applies at once.",
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::audio::Reload});
     // ---- Accessibility: sound captions
-    add({"Accessibility/Captions", L"Captions", L"Enabled", "Sound captions",
+    add({"Accessibility/Sound", L"Captions", L"Enabled", "Sound captions",
          "Short captions on screen for important sounds: attack warnings, roars, puzzle sounds, pickups, low health "
          "and quest updates, with < or > (or \"behind\") when the sound comes from the side or from behind.",
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::captions::Reload});
-    add({"Accessibility/Captions", L"Captions", L"Size", "Caption size", "Size of the caption text in percent.",
+    add({"Accessibility/Sound", L"Captions", L"Size", "Caption size", "Size of the caption text in percent.",
          K::Float, 100, 75, 250, "%.0f%%", nullptr, {}, false, fixes::captions::Reload});
+    // ---- Accessibility: menu narration
+    {
+        constexpr const char* kNar = "Accessibility/Narration";
+        add({kNar, L"Narration", L"Enabled", "Menu narration",
+             "Reads out menus with Windows text-to-speech: the focused row of Mod Settings, the pause menu, the game's "
+             "other lists and the title menu, and the item highlighted in the inventory. A new focus cuts off what is "
+             "being said.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::narration::Reload});
+        // The voices installed in Windows (their short names), read once when the settings are built.
+        static const std::vector<std::wstring> voices = narrationlogic::InstalledVoices();
+        Setting v{kNar, L"Narration", L"Voice", "Narration voice",
+                  "Default = the voice set in Windows. Lists the voices installed in Windows (more can be added in "
+                  "Windows Settings > Time & language > Speech; restart the game to see them). Changing it speaks a "
+                  "sample.",
+                  K::Choice, 0, 0, 0, nullptr, L"Default", {L"Default"}, false, fixes::narration::Reload};
+        for (auto& n : voices) v.choices.push_back(n.c_str());
+        add(std::move(v));
+        add({kNar, L"Narration", L"Rate", "Speech rate", "-10 = slowest, 0 = normal, 10 = fastest. Changing it speaks a sample.",
+             K::Int, 0, -10, 10, "%.0f", nullptr, {}, false, fixes::narration::Reload});
+        add({kNar, L"Narration", L"Volume", "Speech volume", "Loudness of the narration voice. Changing it speaks a sample.",
+             K::Int, 100, 0, 100, "%.0f%%", nullptr, {}, false, fixes::narration::Reload});
+    }
 
     // ---- Menu
     {
@@ -614,6 +638,7 @@ std::vector<Setting> Build() {
         {L"SaveBackup", L"Enabled", "Back up saves"},
         {L"Vision", L"ColorBlind", "Colourblind"},
         {L"Vision", L"ColorBlindStrength", "Filter strength"},
+        {L"Narration", L"Voice", "Voice"},
     };
     for (auto& x : s)
         for (auto& k : kShort)
@@ -641,6 +666,8 @@ std::vector<Setting> Build() {
         {L"SaveBackup", L"Enabled", "Keeps a copy of a save slot before the game overwrites it (DS2Fix backups folder)."},
         {L"Shop", L"SkipFixedPopup", "The \"Random Item\" popup only for purchases whose result is random."},
         {L"Captions", L"Enabled", "Captions on screen for important sounds, with the side they come from."},
+        {L"Narration", L"Enabled", "Reads out menus and the highlighted item with Windows text-to-speech."},
+        {L"Narration", L"Voice", "The Windows voice that reads out the menus. Changing it speaks a sample."},
         {L"LevelScaling", L"LevelsBelow", "With Below: how many levels under yours enemies are raised to."},
         {L"Cheats", L"NoOverheat", "The guns you pick up never overheat."},
         {L"Cheats", L"CollectBookOfTheDead", "Finishes every Book of the Dead chapter still missing. Changes your save."},

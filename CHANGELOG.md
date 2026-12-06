@@ -32,10 +32,15 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
   menus, cutscenes and dialogue run at normal speed and sound keeps its pitch. An optional **Speed key** switches it
   on and off while playing. `[Assist] GameSpeed`, `GameSpeedKey`
 - **Mono audio** (optional, off): Accessibility → Audio → **Mono audio** mixes left and right together so both ears
+- **Mono audio** (optional, off): Accessibility → Sound → **Mono audio** mixes left and right together so both ears
   (or every speaker) hear the whole game sound. `[Audio] Mono`
-- **Sound captions** (optional, off): Accessibility → Captions → **Sound captions** shows short captions for important
+- **Sound captions** (optional, off): Accessibility → Sound → **Sound captions** shows short captions for important
   sounds (attack warnings, roars, puzzle sounds, pickups, low health, quest updates) with the side they come from;
   **Caption size** 75-250 %. `[Captions] Enabled`, `Size`
+- **Menu narration** (optional, off): Accessibility → Narration → **Menu narration** reads out the focused row of Mod
+  Settings, the pause menu, the game's other lists, the title menu and the item highlighted in the inventory with
+  Windows text-to-speech; **Narration voice** (the voices installed in Windows), **Speech rate** and **Speech volume**
+  speak a sample when changed. `[Narration] Enabled`, `Voice`, `Rate`, `Volume`
 
 ## v0.6.1 (2026-12-06)
 

@@ -7,18 +7,6 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
-Accessibility, input (work/acc-input, 2026-12-06; Mod Settings > Controls > Accessibility, all off by default; the
-controller rows show with Controller remapping on):
-- [ ] **Lock-on toggle (pad)**: with a controller, LT press locks on, the next press lets go; off again in menus and
-  on Despair. Log: `AccessInput: lock-on on / off (controller toggle)`.
-- [ ] **Hold to mash**: hold the mash button in a grab / finisher / struggle prompt (e.g. a Leg Cut Off
-  finisher): it must succeed like mashing. Log: `AccessInput: mash button N held ...`.
-- [ ] **Aim assist** at 50% and 100%: aiming Redemption / a pickup gun near an enemy pulls the view onto it; no pull
-  far off. Log: `AccessInput: aim assist pulls ...`; a `... doesn't match its yaw / pitch` line means it can't work.
-- [ ] **Auto-run** key and a pad button set to AutoRun; **camera turn keys** (feel of the speed).
-- [ ] **Controller remap** (Controller remapping on; swap A / B, LB -> LT, sticks swapped): in gameplay only, menus standard, no stray press
-  when a menu opens with the button held.
-
 Built for v0.6.1 (CHANGELOG.md):
 - [ ] **Pause menu rows** (2026-12-02): Mod Settings / Restart / Photo mode still there after Vulgrim's Sell list;
   the Sell list and the tome open without a crash (item panel search is off there).
@@ -43,6 +31,14 @@ Built for v0.6.1 (CHANGELOG.md):
   check the RideTest RESULT, a normal landing at Z3_LD_Rm01 and the autosave, then switch it on always.
 
 Built on work/acc-gameplay (accessibility, not released):
+- [ ] **Damage taken / dealt** (2026-12-06): at 50 % taken and 200 % dealt, fight a few enemy types, an enemy with a
+  ranged attack and a boss (its phases still change); fall into a pit and step on a trap (damage unchanged); use
+  Exhume / Murder and Soul Splitter (their hits count). Read the `Assist: damage ...` lines (attacker / victim
+  vtables, kept hits). Then 200 % taken / 50 % dealt once.
+- [ ] **Game speed** (2026-12-06): 50 %, 75 % and 125 % in combat, climbing (a vine wall), on the horse and with a
+  push ball; a cutscene and an NPC conversation run at normal speed; the game's own slow motion (finishers) still
+  works; sound pitch unchanged; camera turning still feels right; the Speed key switches it. Also at 144+ FPS at
+  50 % (the world then steps like at 288 FPS: watch climbing and the known high-FPS spots).
 Accessibility (2026-12-06, off by default):
 - [ ] **Mono audio** (`[Audio] Mono`): with headphones, a sound from one side (an enemy left of Death) is heard in both
   ears, turning it off brings the stereo back; `Audio: mono on` in the log (no "NOT applied"); also on a 5.1 / 7.1
@@ -51,15 +47,12 @@ Accessibility (2026-12-06, off by default):
   puzzle (right / wrong), a relic pickup, low health: captions come, `<` / `>` point the right way (swap the side test
   if mirrored), nothing for Death's own sounds; caption size at 75 / 250 %. F2 > Dev > Testing "Captions: log sound
   event names" lists the names heard: add the useful ones to `src/captionlogic.h`, drop rules that caption noise.
-  Log: `Captions: '<text>' for event ...` per rule; with no caption after 2 min of fighting, `Captions: no caption in
-  120 s of fighting; ... events heard` lists the real names (session-2026-12-06-5: no caption in the construct fight;
-  rules from session-2026-12-06-6's list added: enemies appearing, heavy impact, enemy nearby, large enemy moving, Dust
-  caws: check them in that fight, and that the idle / footstep captions don't flood the screen).
 - [ ] **Menu narration** (`[Narration] Enabled`): Mod Settings rows / tab names / changed values, pause menu (title
   "Paused" first), title menu rows (also the DLC / campaign lists), a merchant or load list, inventory item names
   while moving the highlight; each new focus cuts off the last; the Voice / Rate / Volume rows speak a sample (also with
   narration off) and every listed voice works (OneCore voices such as Mark through SAPI: if one fails the log says
-  "could not be used"); no hitch when a row is read (`Narration: Windows text-to-speech started` once).
+  "could not be used"); no hitch when a row is read (`Narration: Windows text-to-speech started` once). What is read is
+  in the log (`Narration: says "..."`, first 30).
 
 Released in v0.6.0, F2 test switches still in:
 - [ ] **Climbing at high FPS** (#32, #33): `DS2Fix_climbtest` on a vine wall at 60, 144+ and uncapped, once with Caps
@@ -106,27 +99,27 @@ Open decisions:
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.
 
 ### After 1.0
-- [ ] **Accessibility** (2026-12-06; Mod Settings > Accessibility; no damage sliders, no game speed: the game's
-  difficulty covers them). Built, waiting for an in-game check (details under In progress): subtitle size and
-  background box, speaker names, larger menu text, rarity word and "level too high" marker, no blur at 0 % shake,
-  centre dot, flash reduction, colour-blind filter, mono audio, sound captions, menu narration. Not started yet:
-  aim as a toggle (and other holds), hold instead of button mashing, controller remapping, aim assist, one-handed
-  play (being built on work/acc-input).
-- [ ] **Accessibility ideas** (2026-12-01; not started; no damage sliders, no game speed), in order:
+- [ ] **Accessibility ideas** (2026-12-01; damage sliders and game speed built on work/acc-gameplay, see In progress),
+  in order:
   - subtitle size and background box
   - rarity as a word, a "level too high" marker
-  - no blur at 0 % camera shake, a centre dot
+  - no blur at 0 % camera shake, a centre dot (both built, In progress)
   - mono audio
-  - aim as a toggle (and other holds): built (work/acc-input, see In progress); aim is a toggle in the game already
-  - hold instead of button mashing: built (work/acc-input)
+  - no blur at 0 % camera shake, a centre dot
+  - mono audio (built, In progress)
+  - aim as a toggle (and other holds)
+  - hold instead of button mashing
   - captions for important sounds
+  - flash reduction (built, In progress)
+  - colour-blind filter (built, In progress)
+  - captions for important sounds (built, In progress)
   - flash reduction
   - colour-blind filter
   - larger menu text
-  - controller remapping: built (work/acc-input)
-  - menu narration
-  - aim assist: built (work/acc-input)
-  - one-handed play: auto-run, camera keys, layouts in features.md (work/acc-input)
+  - controller remapping
+  - menu narration (built, In progress; button prompts not read)
+  - aim assist
+  - one-handed play
 - [ ] **Screen-space graphics**: contact shadows, reflections, global illumination and an "Ultra RT" preset (no
   "RTX" in the name); notes in docs/development.md, "Renderers". (2026-11-28)
 
