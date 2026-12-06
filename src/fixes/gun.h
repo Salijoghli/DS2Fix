@@ -11,6 +11,10 @@ void Reload();  // re-read settings (menu)
 void* HeldGun();
 // The aim camera ran its reticle step in the last 0.25 s (Death is aiming something). Any thread.
 bool AimingNow();
+// Aim target name at lock-on size (F2 Dev > Testing, on by default): while aiming, the lock-on reticle over the aimed
+// target (name, level, health) gets the fixed {1, 1} scale it has when locked on, not the aim camera's UI scale pair.
+bool AimTargetScaleFix();
+void SetAimTargetScaleFix(bool on);
 
 // Earth gun probe only (earthguntest.cpp). Game thread for everything that touches the game.
 namespace test {

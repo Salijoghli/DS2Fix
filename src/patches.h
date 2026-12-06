@@ -1003,6 +1003,13 @@ inline constexpr PatchSpec kGunShotSpread{
 inline constexpr PatchSpec kGunReticleScale{
     "gun.reticleScale", "F3 44 0F 11 44 24 70 F3 44 0F 11 44 24 74 48 8D 54 24 70 48 8B 8F 08 01 00 00 E8", 0,
     0x1C4BDB, 0};
+// Aim target name (TargetCameraState update, 0x1401C45D8, end): while aiming, the camera places the lock-on reticle
+// (reticule_focus: target name, level, health; state +0x100) over the aimed target and scales it by the UIManager's
+// +0x1B0 pair (rcx, stored at [rsp+0x58], also used to centre it), not the fixed {1, 1} the focus (lock-on) camera
+// gives it (0x140217273). Mid hook on that store (mov [rsp+0x58], rcx).
+inline constexpr PatchSpec kAimTargetScale{
+    "gun.aimTargetScale", "E8 ?? ?? ?? ?? 48 8B 88 B0 01 00 00 48 89 4C 24 58 48 8B 8F 00 01 00 00 F3 0F 10 81 1C 01 00 00",
+    12, 0x1C4D1A, 0};
 // Pickup guns: the move state's interact handler (base MoveState 0x140618858) after the player's context manager
 // did nothing (no chest, item, NPC, ... to use): the state's own interact transition (vtable +0xA8 to the state id
 // at desc +0xE0). With a gun held that transition drops the gun. Mid hook on `mov rax,[rbx]`; the skip goes to
@@ -1630,7 +1637,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kLevelUpCheck,
-                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kGunInteractDrop, kGunInteractFirst,
+                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
