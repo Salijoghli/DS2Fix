@@ -228,6 +228,9 @@ void Player() {
 // Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
 // goes once the change is confirmed.
 void Testing() {
+    bool carry = fixes::sacrifice::AlwaysCarry();
+    if (ImGui::Checkbox("Sacrifice: always carry over", &carry)) fixes::sacrifice::SetAlwaysCarry(carry);
+    ImGui::SameLine();
     bool warn = fixes::sacrifice::WarnLegendary();
     if (ImGui::Checkbox("Sacrifice: ask before a legendary", &warn)) fixes::sacrifice::SetWarnLegendary(warn);
     ImGui::SameLine();

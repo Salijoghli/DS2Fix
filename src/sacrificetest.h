@@ -6,7 +6,9 @@
 //   1. lists the inventory: the possessed weapons (with their special abilities) and every item with a special
 //      ability, with the reason when one can't carry over;
 //   1b. checks the sacrifice list filter (the game's canFeed, through DS2Fix's hook): the special ability weapons are
-//      offered (vanilla leaves every legendary out) and no possessed weapon is;
+//      offered (vanilla leaves every legendary out) and possessed weapons get the game's own answer (it offers them,
+//      with its question); the sacrifice question text
+//      (fixes::sacrifice::WarnFor) is DS2Fix's for a legendary and left to the game for possessed weapons;
 //   2. picks the possessed weapon with the fewest special abilities, and up to two abilities it lacks: a data one
 //      (Lich Lightning, ...) and a script one (Fate preferred, else Midas Touch, Execution, ...);
 //   3. for each: logs the panel note, runs the decision and copy a sacrifice runs with the roll forced to win (100 %),

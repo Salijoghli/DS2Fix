@@ -142,6 +142,7 @@ add_library(DS2Fix SHARED
     src/fixes/sacrifice.cpp
     src/fixes/shop.cpp
     src/fixes/sacrificescript.cpp
+    src/fixes/sacrificefire.cpp
     src/fixes/gnomad.cpp
     src/fixes/menustuck.cpp
     src/fixes/savebackup.cpp

@@ -68,7 +68,7 @@ TEST_CASE("sacrifice: ability names and script abilities") {
 }
 
 TEST_CASE("sacrifice: every known special ability can carry over") {
-    // The 25 abilities in the game data (docs/item-property-help.md section 3): data ones carry their effect, the
+    // The 25 abilities in the game data (docs/development.md, "Special abilities: what the data says"): data ones carry their effect, the
     // rest have a script class.
     const char* data[] = {"BheithirsFire", "Demonfire", "Lifebane", "Absolution", "Arcing",
                           "StaticShock",   "LichLightning", "Shielding", "Defile", "Bloodlust"};
@@ -110,14 +110,13 @@ TEST_CASE("sacrifice: roll") {
 }
 
 TEST_CASE("sacrifice: verdicts in order of precedence") {
-    CHECK(Decide(false, true, false, 0, 10, 0) == Verdict::kOff);
-    CHECK(Decide(true, false, false, 0, 10, 0) == Verdict::kNotTransferable);
-    CHECK(Decide(true, true, true, 4, 10, 0) == Verdict::kAlreadyHas);
-    CHECK(Decide(true, true, false, 4, 100, 0) == Verdict::kFull);
-    CHECK(Decide(true, true, false, 5, 100, 0) == Verdict::kFull);
-    CHECK(Decide(true, true, false, 3, 10, 9) == Verdict::kCarriedOver);
-    CHECK(Decide(true, true, false, 3, 10, 10) == Verdict::kLost);
-    CHECK(Decide(true, true, false, 0, 100, 99) == Verdict::kCarriedOver);
+    CHECK(Decide(false, false, 0, 10, 0) == Verdict::kNotTransferable);
+    CHECK(Decide(true, true, 4, 10, 0) == Verdict::kAlreadyHas);
+    CHECK(Decide(true, false, 4, 100, 0) == Verdict::kFull);
+    CHECK(Decide(true, false, 5, 100, 0) == Verdict::kFull);
+    CHECK(Decide(true, false, 3, 10, 9) == Verdict::kCarriedOver);
+    CHECK(Decide(true, false, 3, 10, 10) == Verdict::kLost);
+    CHECK(Decide(true, false, 0, 100, 99) == Verdict::kCarriedOver);
 }
 
 TEST_CASE("sacrifice: panel note") {

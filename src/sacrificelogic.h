@@ -3,7 +3,7 @@
 // texts, pure and unit tested (tests/test_sacrifice.cpp) without a game.
 //
 // When a weapon with a special ability (an item modifier labelled $Item.Attributes.SpecialAbility, ability key
-// $Item.Attributes.Legendary.<Name>) is fed to a possessed weapon, there is a small chance (setting, default 10 %)
+// $Item.Attributes.Legendary.<Name>) is fed to a possessed weapon, there is a small chance (kChance, 10 %)
 // that the possessed weapon gains that ability. Two kinds of abilities:
 //   - data abilities (Lich Lightning, Bheithir's Fire, ...): what they do is in the modifier itself (attributes and
 //     combat effects), so the copied modifier does it;
@@ -24,7 +24,7 @@ constexpr int kMaxAbilities = 4;
 constexpr int kDefaultChance = 10;  // percent
 constexpr int kMinChance = 1, kMaxChance = 100;
 
-// Script abilities: the item class whose script does the work (docs/item-property-help.md section 4, scripts.obsp).
+// Script abilities: the item class whose script does the work (docs/development.md, "Special abilities: what the data says", scripts.obsp).
 // Midas Touch has two sources (Goldbringer, a scythe; Belial's polearm): the class whose weapon slot matches the
 // possessed weapon is used, because those scripts only act on hits made with a weapon of their own type.
 struct ScriptAbility {
@@ -79,7 +79,6 @@ inline int ClampChance(int pct) { return pct < kMinChance ? kMinChance : pct > k
 inline bool RollWins(int roll, int chancePct) { return roll >= 0 && roll < ClampChance(chancePct); }
 
 enum class Verdict {
-    kOff,              // setting off
     kNotTransferable,  // script ability / nothing to copy
     kAlreadyHas,       // the possessed weapon has this ability
     kFull,             // the possessed weapon has kMaxAbilities special abilities
@@ -98,7 +97,6 @@ inline Verdict Decide(bool enabled, bool transferable, bool alreadyHas, int abil
 
 inline const char* VerdictName(Verdict v) {
     switch (v) {
-        case Verdict::kOff: return "off";
         case Verdict::kNotTransferable: return "can't carry over";
         case Verdict::kAlreadyHas: return "already has it";
         case Verdict::kFull: return "weapon full";
@@ -111,7 +109,7 @@ inline const char* VerdictName(Verdict v) {
 // The line in the sacrifice panel for the highlighted item (empty: no line). `ability` is the shown ability name.
 inline std::string NoteText(bool enabled, bool hasAbility, bool transferable, bool alreadyHas, int abilities,
                             const std::string& ability, int chancePct) {
-    if (!enabled || !hasAbility) return {};
+    if (!hasAbility) return {};
     if (!transferable) return ability + " can't carry over";
     if (alreadyHas) return "Your possessed weapon already has " + ability;
     if (abilities >= kMaxAbilities)
@@ -154,7 +152,7 @@ inline std::string HtmlEscape(const std::string& s) {
 }
 
 // Where the panel note goes. The candidate's rows are two columns of three (rows 1-3 left, 4-6 right; the movie fills
-// them in order). Under the rows the panel's dark area ends right below row 3 (user screenshot: the note under three
+// them in order). Under the rows the panel's dark area ends right below row 3 (in-game screenshot: the note under three
 // rows sat on the frame's lower edge), so the note goes into the free right column: beside row 1 when no right row
 // is shown, else under the lowest shown right row, as wide as that column. Only with all six rows shown does it go
 // under them, across both columns (the caller shrinks the font if it runs past the panel). x / y / w of the field.

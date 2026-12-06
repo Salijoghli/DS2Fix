@@ -49,7 +49,6 @@
 
 #include <safetyhook.hpp>
 
-#include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
@@ -110,8 +109,6 @@ uintptr_t g_pickupFn = 0;
 using Pickup_t = void(__fastcall*)(void*);
 uintptr_t g_canFeedFn = 0;
 
-bool g_enabled = true;
-int g_chance = sl::kDefaultChance;
 std::mt19937 g_rng{std::random_device{}()};
 
 template <class T>
@@ -368,8 +365,9 @@ bool HasKey(const std::vector<Ability>& list, const std::string& key) {
 std::string g_flash;
 double g_flashUntil = 0;
 
-void* Decide(void* possessed, const Ability& ab, bool forceWin) {
+void* Decide(void* possessed, const Ability& ab, bool forceWin, bool ignoreLimit = false) {
     auto have = ReadAbilities(possessed);
+    if (ignoreLimit) rows = 0;          // test probe only (the fight check needs an ability on the weapon)
     int roll = forceWin ? 0 : std::uniform_int_distribution<int>(0, 99)(g_rng);
     auto v = sl::Decide(g_enabled || forceWin, ab.transferable, HasKey(have, ab.key), static_cast<int>(have.size()),
                         forceWin ? 100 : g_chance, roll);
@@ -431,14 +429,14 @@ void ReleaseRaw(Captured& c) {
 
 bool __fastcall FeedDetour(void* possessed, void* pending, void* items, void* out) {
     Captured c;
-    if (g_enabled && possessed && items) CaptureRaw(items, c);
+    if (possessed && items) CaptureRaw(items, c);
     bool ok = g_feedHook.call<bool>(possessed, pending, items, out);
     if (c.n) {
         if (ok) {
             for (int i = 0; i < c.n; ++i) {
                 logger::Info("Sacrifice: {} sacrificed to {} (special ability {})", ClassName(c.item[i]),
                              ClassName(possessed), c.ab[i].key);
-                Decide(possessed, MakeAbility(c.ab[i]), false);
+                Decide(possessed, MakeAbility(c.ab[i]), g_alwaysCarry.load(std::memory_order_relaxed));
             }
         } else {
             logger::Write("Sacrifice: the game refused the sacrifice; no roll");
@@ -762,7 +760,7 @@ bool CanFeedAsRarity3Raw(void* item) {
 
 bool __fastcall CanFeedDetour(void* item) {
     bool r = g_canFeedHook.call<bool>(item);
-    if (r || !g_enabled || !item || IsPossessedRaw(item)) return r;
+    if (r || !item || IsPossessedRaw(item)) return r;
     bool carry = false;
     for (auto& a : ReadAbilities(item)) carry = carry || a.transferable;
     if (!carry) return false;
@@ -776,13 +774,6 @@ bool __fastcall CanFeedDetour(void* item) {
 }
 
 // ---- Public -----------------------------------------------------------------------------------------------------------
-void Reload() {
-    g_enabled = config::GetBool(L"Sacrifice", L"Enabled", true);
-    g_chance = sl::ClampChance(config::GetInt(L"Sacrifice", L"Chance", sl::kDefaultChance));
-}
-
-bool Enabled() { return g_enabled; }
-
 bool Ready() {
     return g_alloc && g_modCtor && g_assign && g_push && g_getComponent && g_refresh && g_cstr && g_modVtbl && g_attrVtbl;
 }
@@ -794,12 +785,22 @@ void OnItemDetails(const void* item) {
     SetNote(possessed ? NoteFor(possessed, const_cast<void*>(item)) : std::string());
 }
 
+bool InFeedDetails() { return g_inFeedDetails; }
+
 bool IsPossessed(void* item) { return Ready() && IsPossessedRaw(item); }
 
 bool CanFeed(void* item) {
     if (!g_canFeedFn || !item) return false;
     __try {
         return reinterpret_cast<CanFeed_t>(g_canFeedFn)(item);  // through the hook, as the game calls it
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool GameCanFeed(void* item) {
+    if (!g_canFeedHook || !item) return false;
+    __try {
+        return g_canFeedHook.original<CanFeed_t>()(item);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -849,9 +850,9 @@ std::string NoteFor(void* possessed, void* candidate) {
                         AbilityLabel(pick->key), g_chance);
 }
 
-void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin) {
+void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin, bool ignoreLimit) {
     if (!Ready() || !possessed || !ability.modifier) return nullptr;
-    return Decide(possessed, ability, forceWin);
+    return Decide(possessed, ability, forceWin, ignoreLimit);
 }
 
 bool RemoveCopiedAbility(void* possessed, void* copy) { return Ready() && possessed && copy && RemoveRaw(possessed, copy); }
@@ -874,7 +875,6 @@ bool SimulatePickup(void* item, bool vanilla) {
 }
 
 void Install() {
-    Reload();
     // The pickup fix needs only its own function and the component getter in it, so it goes in first, whatever the
     // carry-over lookups find.
     if (uintptr_t pickup = g_pickupFn = memory::Resolve(patches::kPossessedPickup)) {
