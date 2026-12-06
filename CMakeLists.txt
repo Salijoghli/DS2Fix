@@ -282,6 +282,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_gnomad.cpp
         tests/test_leveldefer.cpp
         tests/test_jumpcam.cpp
+        tests/test_campause.cpp
         tests/test_aimpitch.cpp
         tests/test_padglyphs.cpp
         tests/test_enemyinfo.cpp

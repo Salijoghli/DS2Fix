@@ -1,7 +1,7 @@
 #pragma once
 // Probe for the jump camera hold (fixes/camera.cpp; one section of a combined test session).
 // Inactive unless the flag file DS2Fix_jumptest is in the game folder at launch: then it deletes the flag file and,
-// once Death has been in gameplay for 2 s, turns the hold on (put back afterwards) and runs seven
+// once Death has been in gameplay for 2 s, turns the hold on (put back afterwards) and runs eight
 // rounds itself, logging "JumpTest:" lines:
 //  1. Space jump: Jump only.
 //  2. Space jump attack: Jump, then the primary attack at 0.25 s.
@@ -15,6 +15,9 @@
 //     from take-off to landing (no AirAttack state needed).
 //  6. Secondary, secondary, jump (0.45 s apart): the same with the secondary weapon (SKIP without its key).
 //  7. Two rolls (evade key, 0.9 s apart): must never hold the camera (PASS = no hold at all; no rise needed).
+//  8. Aim, pause, resume: holds the aim key (GAMEPLAY_AIMMODE), samples the rendered camera at 1 s, presses Esc (pause
+//     menu), samples at 2.0 and 2.6 s, Esc again, samples at 3.6 s, lets go (SHOT aimpause_before / _paused /
+//     _paused2 / _resumed). PASS = the view behind the pause menu within 0.5 units / 0.1 degrees of before.
 // Before each round it waits 1.2 s with Death on the ground; a round ends 0.6 s after the hold and its release ease
 // are over (at least 1 s, at most 8 s). Measured is the rendered gameplay camera, the matrix the game draws with:
 // while the camera is held, its height and pitch against the camera at take-off, next to what the game's own matrix
@@ -29,7 +32,7 @@
 // hold turned toward Death to keep him in the picture (KeepInFrame) don't count as pitch changes; they are logged. Phase changes of the first 20 holds of every session are logged too.
 // Needs: Death standing on open, flat ground with headroom (no ledge, water or enemies close by), and the game
 // window in the foreground. Keys come from the gameplay bindings (keyboard key or mouse button; Primary Attack is the
-// left mouse button by default). Flag file content: "rounds=<n>" repeats the seven rounds n times (1-4, default 1),
+// left mouse button by default). Flag file content: "rounds=<n>" repeats the eight rounds n times (1-4, default 1),
 // "delay=<s>" waits that much longer before starting, "jumpkey=0x.." / "attackkey=0x.." / "weaponkey=0x.." /
 // "evadekey=0x.." override the keys (Windows VK codes, 1 = left mouse button, 2 = right), "shot=<s>" sets how often a
 // "JumpTest: SHOT r<round>_<nn> t=<s> held|easing|free" line is logged through each round as a screenshot cue
