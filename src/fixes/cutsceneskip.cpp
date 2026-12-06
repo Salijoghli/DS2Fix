@@ -1135,7 +1135,7 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
     // The prompt hidden: the game's own Skippable scenes are skipped by DS2Fix on a skip key, through the game's skip
     // path (the instance's skipped flag, as the prompt's confirm sets it; their scripts take onSkipped).
     if (s.director && s.main && !g_fastForward &&
-        cutscenelogic::HandlesGameSkippable(g_enabled, g_showPrompt, s.skippable, introvideos::VideoPlaying())) {
+        cutscenelogic::HandlesGameSkippable(g_enabled, g_showPrompt, s.skippable)) {
         if (inst != g_native) {
             g_native = inst;
             g_pressedVk = 0;
@@ -1504,14 +1504,13 @@ void __fastcall StopDetour(uint8_t* inst) {
 // Director's Skippable test: rax = director desc. Enters the game's skip-prompt block for eligible scenes.
 void OnSkippableTest(safetyhook::Context& ctx) {
     if (g_fastForward) return;
-    if (!cutscenelogic::GamePromptAllowed(g_enabled, g_showPrompt, introvideos::VideoPlaying())) {
+    if (!cutscenelogic::GamePromptAllowed(g_enabled, g_showPrompt)) {
         // Skip in-game scenes off, or the prompt hidden: no prompt in any in-game scene, the game's Skippable ones
         // included (their block is jumped over as for a scene without the flag; with skipping on, DS2Fix skips them
-        // on a key itself, in UpdateDetour). Cutscenes that play a pre-rendered video keep it.
+        // on a key itself, in UpdateDetour). The pre-rendered videos are Skippable scenes too and follow the same.
         if (g_skippablePast && DescSkippable(reinterpret_cast<uint8_t*>(ctx.rax))) ctx.rip = g_skippablePast;
         return;
     }
-    if (!g_enabled) return;  // a video scene: the game's own prompt where it has one, none raised by DS2Fix
     // No prompt while a confirmed skip couldn't run (a scene held for its script's timed steps; only without the
     // delays run on with a skip).
     if (reinterpret_cast<void*>(ctx.rdi) == g_cur && !cutscenelogic::PromptNow(g_curNoSkip, g_curTime, g_curSkipFrom))
@@ -1647,7 +1646,7 @@ void LoadSettings() {
     // [CutsceneSkip] Enabled (Mod Settings: Controls > Scenes > Skip in-game scenes), on by default. Off: no skip
     // prompt in any in-game scene (the game's own Skippable ones too: OnSkippableTest jumps past its prompt block),
     // Space / Esc / Enter / a left click never skip one (Esc reaches the game as in the game), no ride skip;
-    // pre-rendered videos keep their skip. Read live.
+    // the pre-rendered videos included. Read live.
     bool on = config::GetBool(L"CutsceneSkip", L"Enabled", true);
     if (g_enabled.exchange(on) != on) logger::Info("CutsceneSkip: skip in-game scenes {}", on ? "on" : "off");
     // [CutsceneSkip] ShowPrompt: off hides the Skip prompt in every in-game scene (DS2Fix's and the game's own) while

@@ -347,11 +347,10 @@ std::vector<Setting> Build() {
     add({"Controls/Scenes", L"CutsceneSkip", L"Enabled", "Skip in-game scenes",
          "The short scenes the game gives no skip for (camera pans, boss intros) can be skipped: Space, Esc or a left "
          "click skips, any key shows the Skip prompt and Enter confirms it. Off: no Skip prompt and no skipping in "
-         "any in-game scene, the story cutscenes the game itself lets you skip included (pre-rendered videos keep "
-         "their skip).",
+         "any scene, the story cutscenes and videos the game itself lets you skip included.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::cutsceneskip::Reload});
     add({"Controls/Scenes", L"CutsceneSkip", L"ShowPrompt", "Show skip prompt",
-         "Shows the Skip prompt in in-game scenes when a key is pressed. Off: no prompt in any in-game scene, but "
+         "Shows the Skip prompt in scenes and videos when a key is pressed. Off: no prompt in any of them, but "
          "skipping still works: Space, Esc, Enter or a left click skips at once.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::cutsceneskip::Reload,
          [] { return config::GetBool(L"CutsceneSkip", L"Enabled", true); }, "Turn on Skip in-game scenes to use this"});
