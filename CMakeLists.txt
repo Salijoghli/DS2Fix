@@ -121,6 +121,7 @@ add_library(DS2Fix SHARED
     src/fixes/lightfade.cpp
     src/fixes/postfx.cpp
     src/fixes/cheats.cpp
+    src/fixes/assist.cpp
     src/fixes/foundry.cpp
     src/fixes/barrier.cpp
     src/fixes/devtools.cpp
@@ -313,6 +314,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_mapicons.cpp
         tests/test_photomode.cpp
         tests/test_accvisual.cpp
+        tests/test_assist.cpp
         tests/stubs.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core ds2fix_settings doctest::doctest)
     target_compile_definitions(ds2fix_tests PRIVATE DS2FIX_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
