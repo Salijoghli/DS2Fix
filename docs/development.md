@@ -1170,6 +1170,54 @@ of taking the shot's ammo (the guns' own scripts then show full ammo pips), no g
 shot code (heat the gun already had still cools as usual), and the XP/gilt multipliers scale what `addExperience` / `addCurrency` receive (selling to a
 merchant is left alone). `DS2Fix.log` lists which cheats were found (`Cheats: installed: ...`) and logs each button.
 
+## How the assist options work (damage, game speed)
+
+`src/fixes/assist.cpp` holds the `[Assist]` settings; the math is in `src/assistlogic.h` (unit tested).
+
+**Damage taken / dealt** reuse the cheats' damage hooks (`cheats.cpp`, "assist"). Damage to Death goes through
+Player::applyDamage (0x14049BEC0): Death's own applyDamage (0x1406D9858) calls it for him and for his Soul Splitter
+bodies (split, it then copies the soul's health to Death and the other soul), so all of them count. The game's damage
+is final there: Player::applyDamage only logs the hit (0x140546E94, a 30-entry history) and sends events before it
+compares and subtracts `[event+0x28]`; armor and difficulty were applied earlier. A hit is scaled as damage taken when
+its attacker (`[event+0x160]`) is a character (the game's class isA against the Player class's parent, "Character")
+and not one of Death's bodies; everything else (falls, kill regions, traps, hazards: no character behind them) keeps
+the game's value. Damage dealt is scaled in Character / Creature applyDamage when the victim isn't one of Death's
+bodies and the attacker is (`+0x160` or `+0x168`, as one-hit kills check) or is a character of Death's faction (the
+game's getFactionID, as enemy level scaling uses it: his summons). Never scaled: hits that aren't positive (no heal,
+0 stays 0), `[event+0x21] = 4` (the player's damage pre-step 0x14049C91C replaces such a hit's damage with one of the
+victim's attributes: a set-to-value hit), and, when the factor lowers damage, hits of at least twice the victim's
+maximum health (scripted kills stay kills). The event's damage is put back after the call unless the game changed it
+(a boss script's onQueryDamage result). Bosses get the scaled hit through their script as usual, so phase gates and
+their Kill state work. One-hit kills raise the already scaled hit and put back the game's value. The first hits are
+logged (`Assist: damage taken / dealt ...`, with the attacker's and victim's vtables, and why a hit was kept).
+Achievements: the game's ending (Absalom's death script) reads `getLowestDifficulty` and unlocks A Stroll in the
+Demonic Park, Four My Brother, A True Horseman and It's Definitive by that record (scripts.obsp); DS2Fix changes
+neither the difficulty nor that record.
+
+**Game speed** uses the game's own world time scale. The game update (0x1409E65AC) works out the frame dt (QPC,
+clamped to 0.1 s, game+0x40) and, while the world runs, looks up the world component **WorldPacer** (vtable
+0x1415DB4E8, world component map World+0x170, type key 0x141EF86B0) and calls its update (vtable +0x78, 0x1408CFE1C,
+`patches::kWorldPacerUpdate`) with dt. The pacer keeps a list of timed slow-motion entries (script `beginSlowTime`,
+0x14090DDDC -> vtable +0x80; `endSlowTime`), multiplies dt by each active entry's factor (eased in and out over the
+entry's times) and returns the world dt (also at +0x1C; +0x14 / +0x20 are two more variants an entry can slow: the
+second world dt the world update gets, and the sound update's dt). The game update stores it at game+0x48 and runs
+the world with it (game vtable +0x88, and the same on game+8); the UI, HUD and Scaleform run on game+0x40. Then it
+sets the sound engine's global RTPC "Slowmo" to game+0x48 / game+0x40 (sound manager vtable +0x100 -> SetRTPCValue):
+the game's slow motion lowers the pitch. DS2Fix scales dt on the way into the pacer (an inline hook), so every world
+consumer, the game's own slow-motion entries and their timers included, sees the slower time, and takes its own
+factor out of the Slowmo ratio again (`patches::kSlowmoRatio`, mid hook before the RTPC call: xmm2 /= DS2Fix's
+factor) so the pitch only follows the game's own slow motion. Sped up (above 100 %), a frame's world dt never goes past
+the game's own 0.1 s limit. The speed applies only while `gamestate::InGameplay()` (not in cutscenes, NPC dialogue,
+other cinematic cameras, menu windows or loading); leaving gameplay drops to 100 % that frame, coming back
+eases in at 2 speed units per second. The shader clock (game+0x38, wall time) is not slowed (rain and water keep
+their speed, as in the game's own slow motion).
+
+Risks and what to watch: a slowed world steps with smaller dt, like a higher frame rate (50 % at 144 FPS is about 288
+FPS for the world). DS2Fix's frame-rate fixes take the world dt the game passes (climbing and move stuck checks,
+push balls), so they follow; game code with per-frame thresholds DS2Fix hasn't fixed (the high-FPS research list,
+e.g. #34) behaves as at that higher rate. Camera turning with a pad may be slower if the camera runs on the world dt
+(to check in game). Script timers in the world (timed challenges, delays) take longer in real time.
+
 ## How the item panel explanations work
 
 `src/fixes/itemhelp.cpp`: the explanation of each named special ability (and "Scales with Death's level.") under

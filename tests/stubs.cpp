@@ -31,3 +31,4 @@ namespace fixes::cheats { void Reload() {} void AddGilt100k() {} void AddSkillPo
 namespace fixes::levelscaling { void Reload() {} bool Enabled() { return false; } bool BelowModeEnabled() { return false; } }
 namespace fixes::appearance { void Reload() {} bool ChoiceAvailable(const wchar_t*, const wchar_t*) { return true; } const char* StatusShoulders() { return ""; } const char* StatusChest() { return ""; } const char* StatusGloves() { return ""; } const char* StatusBoots() { return ""; } const char* StatusPrimary() { return ""; } const char* StatusSecondary() { return ""; } }
 namespace fixes::appearancemenu { void OpenCatalogAction() {} bool CatalogAvailable() { return true; } }
+namespace fixes::assist { void Reload() {} }
