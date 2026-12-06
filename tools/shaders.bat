@@ -14,3 +14,4 @@ if not exist "%FXC%" (
 "%FXC%" /nologo /O3 /T vs_3_0 /E main /Vn kFullscreenVS /Fh "%ROOT%\src\fixes\shaders\fullscreen_vs.h" "%ROOT%\src\fixes\shaders\fullscreen_vs.hlsl" || exit /b 1
 "%FXC%" /nologo /O3 /T ps_3_0 /E main /Vn kAoPS /Fh "%ROOT%\src\fixes\shaders\ao_ps.h" "%ROOT%\src\fixes\shaders\ao.hlsl" || exit /b 1
 "%FXC%" /nologo /O3 /T ps_3_0 /E main /Vn kAoBlurPS /Fh "%ROOT%\src\fixes\shaders\ao_blur_ps.h" "%ROOT%\src\fixes\shaders\ao_blur.hlsl" || exit /b 1
+"%FXC%" /nologo /O3 /T ps_2_0 /E main /Vn kColorFilterPS /Fh "%ROOT%\src\fixes\shaders\colorfilter_ps.h" "%ROOT%\src\fixes\shaders\colorfilter.hlsl" || exit /b 1
