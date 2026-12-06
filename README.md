@@ -18,82 +18,69 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 
 **Fixes for game bugs and crashes**
 - No more freeze in loading screens and menus on high-refresh monitors, and less streaming stutter
-- Faster loading screens, and every load timed in the log
+- No freeze at startup, also when the game starts in the background; faster loading screens
 - Fixes the crash with very high damage numbers, and the game running out of interface memory
 - Missing sound effects in busy moments
-- Known quest bugs: The Foundry's second heartstone, The Bloodless kill credit, the Drenchfort
-  push ball, enemies that get stuck in arena fights
+- Known quest bugs: The Foundry's second heartstone, The Bloodless kill credit, the Drenchfort push ball, enemies
+  that get stuck in arena fights, scenes that never end, a menu left invisible while holding the controls
+- Minimap markers stay on the minimap on ultrawide screens
 - Crash and freeze logs, with a one-click problem report
 
 **Display and graphics**
 - Borderless fullscreen, wider field of view, more draw distance, stable lighting, shadow resolution
-- Graphics presets, ambient occlusion, film grain and other post effects
+- Graphics presets, ambient occlusion, film grain and other post effects; bloom above 1 keeps lava coloured
+- Optional: no black bars when locked on or in cutscenes
 - Optional Vulkan renderer (DXVK, included)
 - The game keeps running when you Alt-Tab away
 
 **Camera and controls**
-- Camera options with a live camera editor
-- A steady jump camera, and aiming up to 80 degrees
-- Photo mode from the pause menu: free camera, filters, PNG screenshots
+- Camera options with a live camera editor; the camera stands still behind the pause menu
+- Aiming up to 80 degrees, beside Death instead of zoomed in, with a small fixed aim circle; also from Despair
+- Photo mode from the pause menu: free camera, filters, PNG screenshots, hide all of Death
 - Free-moving radial menu with the mouse, smooth keyboard movement, gear switching with the mouse wheel
+- Soul Splitter with the wheel: middle click splits, carried objects still get the middle click, a Tab-wheel pick
+  ends it, it comes back after riding Despair; the gear icon and ammo pips stay steady
 - Key combos: bind Shift, Ctrl or Alt + a key (e.g. Shift + 1) on the Key Bindings screen; picking a key that is
-  already taken swaps the two actions
-- Mouse pointer and key binding fixes
-- Pickup guns (Salvation on Earth): no recoil, a small steady aim circle, hold the key to drop
+  already taken swaps the two actions. Alt-Tab and the Windows key never trigger DS2Fix keys
+- Pickup guns (Salvation on Earth): no recoil, steady aim, every attack works on a Soul Splitter body
 
 **Interface and menus**
-- Hide parts of the HUD, choose a HUD layout and corner
-- Keep the health bars, potions and gilt on screen instead of fading out
+- Hide parts of the HUD, choose a HUD layout and corner; keep the health bars, potions and gilt on screen
 - Optional: the boss's name at the top of the screen
-- Scrolling and clickable button prompts in menus, explanations for special abilities, scrolling skill descriptions
+- Item panels explain every special ability of an item and say when it scales with Death's level
+- Menu scrolling (skill tree and descriptions too) and clickable button prompts
 - Right click leaves NPC conversations
-- A Mod Settings page in the pause and title menu
+- A Mod Settings page in the pause and title menu, with a tooltip on every row
 - Restart from checkpoint in the pause menu
-- Skip intro videos and short in-game scenes
+- Skip intro videos (no logo flicker) and short in-game scenes: Space, Esc or a left click
 - Start straight in your last save, without the title screens
 
-**Inventory and appearance**
+**Inventory and shops**
 - Gear categories hold 42 items instead of 21
-- Sacrificed weapons can pass their special abilities to a possessed weapon, and legendary weapons can now be
-  sacrificed too (the game didn't allow it)
+- Sacrificed weapons can pass a special ability to a possessed weapon; legendaries can be sacrificed too
+- Shops: the "Random Item" popup only for boxes that roll their item; merchant lists scroll after a Buy / Sell question
 
-**World map**
-- Zoom, pan, set waypoints, and see collectibles (pages, relics, stonebites and more)
-
-**Saves**
+**World map, saves and extras**
+- Zoom, pan, set waypoints, and see collectibles (pages, relics, stonebites and more) that stay put when zooming
 - Automatic backups before the game overwrites a save, with a way to restore one
-
-**Optional extras (off by default)**
-- Cheats
-
-Full feature list and details: [docs/features.md](docs/features.md)
+- Cheats (off by default)
 
 ## Settings
 
-Press **F2** in the game for the DS2Fix menu, or choose **Mod Settings** in the pause or title menu. Changes are saved to
-`DS2Fix.ini` at once and most apply right away; settings marked *(restart)* apply the next time the game starts. You can
-also edit `DS2Fix.ini` with a text editor while the game is closed; each setting is explained there.
+Choose **Mod Settings** in the pause or title menu: every setting is there. Changes are saved to `DS2Fix.ini` at
+once and most apply right away; settings marked * apply the next time the game starts. You can also edit
+`DS2Fix.ini` with a text editor while the game is closed; each setting is explained there. **F2** opens the developer
+menu (diagnostics and test tools).
 
 ## Reporting a problem
 
-Press **F2** → **General** → **Stability** → **Export problem report**, then send the zip it puts on your Desktop with
-a few words about what happened and when. If the game crashed, start it once more and export then; the logs of the last
-5 sessions are included. Save games are not, and your user and computer name are blanked out.
-
-## Building it yourself
-
-1. Install [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the
-   **Desktop development with C++** workload (it includes CMake and Ninja), and [Git](https://git-scm.com/).
-2. Get the source: `git clone https://github.com/Salijoghli/DS2Fix.git`
-3. In the `DS2Fix` folder run `build.bat`. Libraries are downloaded automatically on the first build. The game is found
-   in your Steam libraries; if it is somewhere else, give its path: `build.bat "E:\Games\Darksiders2.exe"`.
-4. The result is `build\dinput8.dll`; copy it and `DS2Fix.ini` next to `Darksiders2.exe`.
-
-The build also runs the unit tests and checks that every patch still finds its place in your game's exe. Details:
-[docs/development.md](docs/development.md#build).
+Choose **Mod Settings** (pause menu) → **General** → **Stability** → **Export problem report** (or F2 → **Dev** →
+**Diagnostics**), then send the zip it puts on your Desktop with a few words about what happened and when. If the game
+crashed, start it once more and export then; the logs of the last 5 sessions are included. Save games are not, and
+your user and computer name are blanked out.
 
 ## More
 
-- Full feature list and details: [docs/features.md](docs/features.md)
+- Full feature list, known game bugs and workarounds: [docs/features.md](docs/features.md)
 - What changed: [CHANGELOG.md](CHANGELOG.md)
 - For developers (build, tests, how the fixes work): [docs/development.md](docs/development.md)
