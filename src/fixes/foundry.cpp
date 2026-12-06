@@ -27,9 +27,24 @@
 // WaterReturned is True and it's missing, so the Rm06 socket takes the stone whichever way the player walks back.
 // Nothing saves. Tested in game on a stuck save: Karn picked the stone up 3 s after the event.
 //
-// The first (Rm08) and third (Rm12) heartstones start Karn's walk from the stone's onGround event instead, which
-// also drives other things in those rooms (Rm08's room crumble, Rm12's respawn region, VO), so re-firing it isn't a
-// clean retry; they are left alone.
+// The third heartstone (Rm12, the corrupted one; #38 "Karn doesn't pick up the soul stone", S/3374780959384613509)
+// works the same way from the stone's onGround: Youngin_Rm12_VS listens: aifollowpath Youngin_Rm12_HeartStone_Move
+// -> on completion set HasHeartStoneRm12 = True and HasHeartStone = True and executeEvent(Youngin,
+// setBehaviorPickupHeartStone, Youngin_Rm12_HeartStone); besides it the follow / wait regions are switched off and back
+// on 10 s later, the respawn region Z1_LD_Rm12_Respawn_Reg off, Z1_LD_Rm12_HeartstoneOnGround set and Karn's pickup VO
+// played. The other listeners of that event: Z1_LD_Rm12_GHook_Heartstone_VSM (sets Z1_LD_Rm06_FinalHeartstone, marks
+// the objective obj_z1_ld_third_heartstone complete, a camera region off) and Z1_LD_Rm12_Construct Fight_VSM (pathing
+// blocker on, Z1_LD_Rm06_Construct_Ridable.onDisableInteraction). All of them set a state that is already set the
+// second time, so firing onGround again is a clean retry (Karn says his pickup line again). Stuck = Rm12_HeartstoneOnGround
+// and Z1_LD_Rm12_ENC_Complete (the fight in that room is over) True, HasHeartStoneRm12 and Z1_LD_BossConstructed not
+// True, the stone object itself lying on Rm12's floor (Rm06 resets HasHeartStoneRm12 when it takes the stone, so the
+// stone's own position tells "never picked up" from "already in the guardian"), Karn not in an HS_ state.
+//
+// The first heartstone (Rm08) also starts Karn's walk from the stone's onGround, but that event also drives the room's
+// crumble (ModSysContainerModule Z1_LD_Rm08_RoomCrumble) and the lava escape, so re-firing it isn't a clean retry: left
+// alone (docs/development.md, known bug #38).
+//
+// Karn stuck far from Death (#37): logged only (foundrylogic::KarnWatch), see docs/development.md, known game bugs.
 #include "fixes/foundry.h"
 
 #include <windows.h>
@@ -68,16 +83,33 @@ constexpr int kMoveStates = 0x3B0;  // Character: move state machine; [+0x10] = 
 constexpr int kGetPosSlot = 0x70;   // WorldObject vtable: getPosition(this, float out[4]) -> out
 
 constexpr const char* kLevel = "Z1_LD";
-constexpr const char* kStone = "Youngin_Rm11_HeartStone";
 constexpr const char* kKarn = "Youngin";
-constexpr const char* kEvent = "onGhostHookImpactEvent";
-constexpr const char* kOnGround = "Z1_LD_Rm11_HeartstoneOnGround";
-constexpr const char* kObtained = "Z1_LD_Rm11_Second_Heartstone_Obtained";
-constexpr const char* kHasRm11 = "HasHeartStoneRm11";
-constexpr const char* kPlaced = "Z1_LD_Rm06_Heartstone_02_Placed";
 constexpr const char* kWaterReturned = "Z1_LD_Rm06_WaterReturned";
 constexpr const char* kDemo = "Z1_LD_DEMO_PlayerLetKarnOutCorrectly";
 constexpr double kMonitorSeconds = 90;
+
+struct Stone {
+    const char* label;     // for the log
+    const char* name;      // the stone object
+    const char* event;     // what starts Karn's walk to it
+    const char* onGround;  // foundrylogic::State fields, see foundrylogic.h
+    const char* obtained;
+    const char* has;
+    const char* placed;
+    bool checkSpot;        // the stone must lie on its room's floor (hang = where it hangs, worlds.bin)
+    foundrylogic::Vec3 hang;
+    bool demoFlag;         // after the pickup: the Rm06 socket's DEMO flag (second stone only)
+};
+const Stone kStones[] = {
+    {"second", "Youngin_Rm11_HeartStone", "onGhostHookImpactEvent", "Z1_LD_Rm11_HeartstoneOnGround",
+     "Z1_LD_Rm11_Second_Heartstone_Obtained", "HasHeartStoneRm11", "Z1_LD_Rm06_Heartstone_02_Placed", false, {}, true},
+    {"third", "Youngin_Rm12_HeartStone", "onGround", "Z1_LD_Rm12_HeartstoneOnGround", "Z1_LD_Rm12_ENC_Complete",
+     "HasHeartStoneRm12", "Z1_LD_BossConstructed", true, {3200.f, -53056.f, 14012.f}, false},
+};
+constexpr int kNumStones = sizeof(kStones) / sizeof(kStones[0]);
+// Where the game's own catch-up (_Karn_CatchUp_VSM) notes Karn as trapped; logged with a stuck Karn.
+constexpr const char* kTrapped[] = {"Z1_LD_Karn_Is_Trapped_At_Rm01", "Z1_LD_Karn_Is_Trapped_At_Rm02",
+                                    "Z1_LD_Karn_Is_Trapped_At_Tn02", "Z1_LD_Karn_Is_Trapped_At_Tn03"};
 
 NameCtor_t g_nameCtor = nullptr;
 NameDtor_t g_nameDtor = nullptr;
@@ -88,11 +120,18 @@ ExecEvent_t g_exec = nullptr;
 GetFlag_t g_getFlag = nullptr;
 SetFlag_t g_setFlag = nullptr;
 
-foundrylogic::Rescue g_rescue;
+struct StoneState {
+    foundrylogic::Rescue rescue;
+    double firedAt = 0;  // > 0: watching for the pickup
+    bool logged = false;
+    bool on = true;      // F2 Dev > Testing (the third stone until confirmed)
+    int fires = 0, pickups = 0, misses = 0;  // this session (the probe reads them)
+};
+StoneState g_stones[kNumStones];
+foundrylogic::KarnWatch g_karnWatch;
 bool g_wasLoading = false;
 double g_lastPoll = 0;
-double g_firedAt = 0;  // > 0: watching for the pickup
-bool g_loggedFoundry = false;
+double g_testGrace = -1;  // probe: grace seconds, -1 = the fix's own
 
 // ---- guarded game calls (no C++ objects in these: SEH)
 
@@ -208,83 +247,171 @@ std::string ObjText(const char* label, void* obj) {
     return b;
 }
 
-void OnTick() {
-    bool loading = framelimiter::Loading();
-    if (loading && !g_wasLoading) {  // a new level / area load: one more try allowed
-        g_rescue.NewLevel();
-        g_firedAt = 0;
-        g_loggedFoundry = false;
-    }
-    g_wasLoading = loading;
-    if (loading || !gamestate::InGameplay()) return;  // cutscenes, menus, pause: nothing read, the wait is held
-    double now = timing::Seconds();
-    double dt = g_lastPoll > 0 ? now - g_lastPoll : 0;
-    if (dt < 1.0 && g_lastPoll > 0) return;
-    g_lastPoll = now;
-    if (g_rescue.Fired() && g_firedAt == 0) return;  // done for this level load
+bool Vec(void* obj, foundrylogic::Vec3* out) {
+    float p[4] = {};
+    if (!obj || !Pos(obj, p)) return false;
+    *out = {p[0], p[1], p[2]};
+    return true;
+}
 
-    void* player = Player();
-    void* world = player ? WorldOf(player) : nullptr;
-    void* stone = world ? Find(world, kStone) : nullptr;
-    void* karn = stone ? Find(world, kKarn) : nullptr;
+void StepStone(int i, void* world, void* karn, double now, double dt) {
+    const Stone& st = kStones[i];
+    StoneState& ss = g_stones[i];
+    if (!ss.on) {
+        ss.rescue.Step(foundrylogic::State{}, true, dt);  // nothing counts while switched off
+        return;
+    }
+    if (ss.rescue.Fired() && ss.firedAt == 0) return;  // done for this level load
+    void* stone = Find(world, st.name);
     foundrylogic::State s;
     s.inFoundry = stone && karn;
     if (!s.inFoundry) {
-        g_rescue.Step(s, true, dt);
+        ss.rescue.Step(s, true, dt);
         return;
     }
     char onGround[16], obtained[16], has[16], placed[16], move[64];
-    ReadFlag(world, kOnGround, onGround, sizeof onGround);
-    ReadFlag(world, kObtained, obtained, sizeof obtained);
-    ReadFlag(world, kHasRm11, has, sizeof has);
-    ReadFlag(world, kPlaced, placed, sizeof placed);
+    ReadFlag(world, st.onGround, onGround, sizeof onGround);
+    ReadFlag(world, st.obtained, obtained, sizeof obtained);
+    ReadFlag(world, st.has, has, sizeof has);
+    ReadFlag(world, st.placed, placed, sizeof placed);
     MoveState(karn, move, sizeof move);
     s.onGround = IsTrue(onGround);
     s.obtained = IsTrue(obtained);
     s.hasStone = IsTrue(has);
     s.placed = IsTrue(placed);
     s.karnBusy = foundrylogic::KarnBusy(move);
+    if (st.checkSpot) {
+        foundrylogic::Vec3 sp{};
+        s.stoneAtSpot = Vec(stone, &sp) && foundrylogic::StoneDown(sp, st.hang);
+    }
 
-    if (g_firedAt > 0) {  // watching for the pickup
+    if (ss.firedAt > 0) {  // watching for the pickup
         if (s.hasStone && s.karnBusy) {
-            g_firedAt = 0;
-            char water[16], demo[16];
-            ReadFlag(world, kWaterReturned, water, sizeof water);
-            ReadFlag(world, kDemo, demo, sizeof demo);
+            ss.firedAt = 0;
             std::string extra;
-            if (foundrylogic::NeedDemoFlag(true, IsTrue(water), IsTrue(demo))) {
-                bool ok = SetFlag(world, kDemo, "True");
-                char now2[16];
-                ReadFlag(world, kDemo, now2, sizeof now2);
-                extra = std::string("; ") + kDemo + " " + Shown(demo) + " -> " + Shown(now2) +
-                        (ok ? " (what Rm10 sets when Karn walks back, needed by the Rm06 socket)" : " (set FAILED)");
+            if (st.demoFlag) {
+                char water[16], demo[16];
+                ReadFlag(world, kWaterReturned, water, sizeof water);
+                ReadFlag(world, kDemo, demo, sizeof demo);
+                if (foundrylogic::NeedDemoFlag(true, IsTrue(water), IsTrue(demo))) {
+                    bool ok = SetFlag(world, kDemo, "True");
+                    char now2[16];
+                    ReadFlag(world, kDemo, now2, sizeof now2);
+                    extra = std::string("; ") + kDemo + " " + Shown(demo) + " -> " + Shown(now2) +
+                            (ok ? " (what Rm10 sets when Karn walks back, needed by the Rm06 socket)" : " (set FAILED)");
+                }
             }
-            logger::Info("Foundry: Karn picked up the second heartstone ({}; {}={}){}", ObjText("Karn", karn), kHasRm11,
-                         Shown(has), extra);
-        } else if (now - g_firedAt > kMonitorSeconds) {
-            g_firedAt = 0;
-            logger::Info("Foundry: Karn did NOT pick up the second heartstone within {:.0f} s ({}; {}={})",
-                         kMonitorSeconds, ObjText("Karn", karn), kHasRm11, Shown(has));
+            ++ss.pickups;
+            logger::Info("Foundry: Karn picked up the {} heartstone ({}; {}={}){}", st.label, ObjText("Karn", karn),
+                         st.has, Shown(has), extra);
+        } else if (now - ss.firedAt > kMonitorSeconds) {
+            ss.firedAt = 0;
+            ++ss.misses;
+            logger::Info("Foundry: Karn did NOT pick up the {} heartstone within {:.0f} s ({}; {}={})", st.label,
+                         kMonitorSeconds, ObjText("Karn", karn), st.has, Shown(has));
         }
         return;
     }
 
-    if (!g_loggedFoundry && foundrylogic::Stuck(s)) {
-        g_loggedFoundry = true;
-        logger::Info("Foundry: second heartstone on the ground but Karn doesn't have it ({}={}, {}={}, {}={}, {}={}, "
-                     "Karn state {}); asking him again after {:.0f} s of gameplay unless he picks it up himself",
-                     kOnGround, Shown(onGround), kObtained, Shown(obtained), kHasRm11, Shown(has), kPlaced,
-                     Shown(placed), move[0] ? move : "-", foundrylogic::Rescue::kGraceSeconds);
+    if (!ss.logged && foundrylogic::Stuck(s)) {
+        ss.logged = true;
+        logger::Info("Foundry: {} heartstone on the ground but Karn doesn't have it ({}={}, {}={}, {}={}, {}={}, Karn "
+                     "state {}, {}); asking him again after {:.0f} s of gameplay unless he picks it up himself",
+                     st.label, st.onGround, Shown(onGround), st.obtained, Shown(obtained), st.has, Shown(has), st.placed,
+                     Shown(placed), move[0] ? move : "-", ObjText("stone", stone), ss.rescue.grace);
     }
-    if (!g_rescue.Step(s, true, dt)) return;
+    if (!ss.rescue.Step(s, true, dt)) return;
     std::string karnBefore = ObjText("Karn", karn), stoneBefore = ObjText("stone", stone);
-    int r = Fire(stone, kEvent);
-    logger::Info("Foundry: Karn never picked up the second heartstone; asking him again ({} on {}: {}; {}; {})", kEvent,
-                 kStone, r < 0 ? "call FAILED" : "sent", karnBefore, stoneBefore);
-    if (r >= 0) g_firedAt = now;
+    int r = Fire(stone, st.event);
+    logger::Info("Foundry: Karn never picked up the {} heartstone; asking him again ({} on {}: {}; {}; {})", st.label,
+                 st.event, st.name, r < 0 ? "call FAILED" : "sent", karnBefore, stoneBefore);
+    if (r >= 0) ss.firedAt = now;
+    ++ss.fires;
+}
+
+void StepKarn(void* world, void* karn, void* player, double dt) {
+    foundrylogic::Vec3 k{}, d{};
+    if (!Vec(karn, &k) || !Vec(player, &d)) return;
+    if (!g_karnWatch.Step(k, d, true, dt)) return;
+    std::string flags;
+    for (const char* f : kTrapped) {
+        char v[16];
+        ReadFlag(world, f, v, sizeof v);
+        if (v[0]) flags += std::string(flags.empty() ? "" : ", ") + f + "=" + v;
+    }
+    float dist = std::sqrt((k.x - d.x) * (k.x - d.x) + (k.y - d.y) * (k.y - d.y) + (k.z - d.z) * (k.z - d.z));
+    logger::Info("Foundry: Karn hasn't moved for {:.0f} s of play, {:.0f} from Death ({}; Death at ({:.0f}, {:.0f}, "
+                 "{:.0f}); {}). Logged only: if he never comes, see docs/development.md, known bug #37",
+                 g_karnWatch.StillFor(), dist, ObjText("Karn", karn), d.x, d.y, d.z,
+                 flags.empty() ? "no catch-up flag set" : flags);
+}
+
+void OnTick() {
+    bool loading = framelimiter::Loading();
+    if (loading && !g_wasLoading) {  // a new level / area load: one more try allowed
+        for (StoneState& ss : g_stones) {
+            ss.rescue.NewLevel();
+            ss.firedAt = 0;
+            ss.logged = false;
+        }
+        g_karnWatch.NewLevel();
+    }
+    g_wasLoading = loading;
+    if (loading || !gamestate::InGameplay()) return;  // cutscenes, menus, pause: nothing read, the waits are held
+    double now = timing::Seconds();
+    double dt = g_lastPoll > 0 ? now - g_lastPoll : 0;
+    if (dt < 1.0 && g_lastPoll > 0) return;
+    g_lastPoll = now;
+    for (StoneState& ss : g_stones) ss.rescue.grace = g_testGrace > 0 ? g_testGrace : foundrylogic::Rescue::kGraceSeconds;
+
+    void* player = Player();
+    void* world = player ? WorldOf(player) : nullptr;
+    // Only in the Foundry: one of its stones exists (Karn is also "Youngin" elsewhere in the first world).
+    bool foundry = false;
+    for (const Stone& st : kStones) foundry = foundry || (world && Find(world, st.name));
+    void* karn = foundry ? Find(world, kKarn) : nullptr;
+    if (!karn) {
+        for (StoneState& ss : g_stones) ss.rescue.Step(foundrylogic::State{}, true, dt);
+        return;
+    }
+    for (int i = 0; i < kNumStones; ++i) StepStone(i, world, karn, now, dt);
+    StepKarn(world, karn, player, dt);
 }
 
 }  // namespace
+
+bool ThirdStoneFix() { return g_stones[1].on; }
+void SetThirdStoneFix(bool on) {
+    g_stones[1].on = on;
+    logger::Info("Foundry: third heartstone fix {} (F2 Dev > Testing, this session)", on ? "on" : "OFF");
+}
+void SetTestGrace(double seconds) { g_testGrace = seconds; }
+
+bool TestStone(const char* name, void** stone, float pos[3]) {
+    void* player = Player();
+    void* world = player ? WorldOf(player) : nullptr;
+    void* obj = world ? Find(world, name) : nullptr;
+    float p[4] = {};
+    if (!obj || !Pos(obj, p)) return false;
+    *stone = obj;
+    pos[0] = p[0], pos[1] = p[1], pos[2] = p[2];
+    return true;
+}
+
+bool TestMove(void* obj, const float pos[3]) {
+    alignas(16) float buf[4] = {pos[0], pos[1], pos[2], 1.f};
+    __try {
+        (*reinterpret_cast<void(__fastcall***)(void*, const float*)>(obj))[0x68 / 8](obj, buf);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void TestCounts(int stone, int* fires, int* pickups, int* misses) {
+    const StoneState& ss = g_stones[stone < 0 || stone >= kNumStones ? 0 : stone];
+    *fires = ss.fires, *pickups = ss.pickups, *misses = ss.misses;
+}
 
 void Install() {
     auto call = [](uintptr_t insn) -> uintptr_t {  // target of an E8 call, 0 if it isn't one
@@ -308,6 +435,6 @@ void Install() {
         return;
     }
     framelimiter::AddTickListener(OnTick);
-    logger::Write("Foundry: second heartstone fix installed");
+    logger::Write("Foundry: heartstone fix installed (second and third heartstone; Karn watch)");
 }
 }  // namespace fixes::foundry

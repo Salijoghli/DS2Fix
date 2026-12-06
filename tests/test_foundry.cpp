@@ -92,3 +92,47 @@ TEST_CASE("Foundry: the Rm06 socket flag only after the pickup, with the water b
     CHECK_FALSE(NeedDemoFlag(true, false, false));
     CHECK_FALSE(NeedDemoFlag(true, true, true));
 }
+
+TEST_CASE("Foundry: the third stone only counts while it lies on Rm12's floor") {
+    const Vec3 hang{3200, -53056, 14012};
+    CHECK(StoneDown({3226, -52942, 13600}, hang));   // where it falls, by Karn's pickup spot
+    CHECK_FALSE(StoneDown(hang, hang));              // still hanging
+    CHECK_FALSE(StoneDown({3200, -53056, 13900}, hang));  // only 112 lower: not down yet
+    CHECK_FALSE(StoneDown({3200, -45184, 13900}, hang));  // in Rm06 (guardian / carried there)
+    CHECK_FALSE(StoneDown({4500, -53056, 13600}, hang));  // 1300 away: carried off
+    State s;
+    s.inFoundry = s.onGround = s.obtained = true;
+    s.stoneAtSpot = false;  // Rm06 reset HasHeartStoneRm12 after taking it: the stone isn't in Rm12 any more
+    CHECK_FALSE(Stuck(s));
+    s.stoneAtSpot = true;
+    CHECK(Stuck(s));
+}
+
+TEST_CASE("Foundry: the grace can be shortened for the probe") {
+    Rescue r;
+    r.grace = 5;
+    State s;
+    s.inFoundry = s.onGround = s.obtained = true;
+    int at = -1;
+    for (int i = 1; i <= 10 && at < 0; ++i)
+        if (r.Step(s, true, 1.0)) at = i;
+    CHECK(at == 5);
+}
+
+TEST_CASE("Foundry: Karn standing still far from Death is reported once after 2 minutes of play") {
+    KarnWatch w;
+    const Vec3 karn{1000, 0, 0}, farAway{5000, 0, 0}, close{1500, 0, 0};
+    CHECK_FALSE(w.Step(karn, farAway, true, 1.0));  // comes to rest here
+    int at = -1;
+    for (int i = 1; i <= 200 && at < 0; ++i)
+        if (w.Step(karn, farAway, true, 1.0)) at = i;
+    CHECK(at == 120);
+    for (int i = 0; i < 500; ++i) CHECK_FALSE(w.Step(karn, farAway, true, 1.0));  // once per level load
+    w.NewLevel();
+    CHECK_FALSE(w.Step(karn, farAway, true, 1.0));
+    // Death near him, Karn walking, or a scene: not counted.
+    for (int i = 0; i < 300; ++i) CHECK_FALSE(w.Step(karn, close, true, 1.0));
+    CHECK(w.StillFor() == 0.0);
+    for (int i = 0; i < 300; ++i) CHECK_FALSE(w.Step({1000.f + 150.f * static_cast<float>(i % 2), 0, 0}, farAway, true, 1.0));
+    for (int i = 0; i < 300; ++i) CHECK_FALSE(w.Step(karn, farAway, false, 1.0));
+}
