@@ -10,6 +10,7 @@ namespace fixes::hud { void Reload() {} bool PresetLayout(int, float (*)[3]) { r
 namespace fixes::framelimiter { void Reload() {} }
 namespace fixes::audio { void Reload() {} }
 namespace fixes::captions { void Reload() {} }
+namespace fixes::narration { void Reload() {} }
 namespace fixes::gearscroll { void Reload() {} }
 namespace fixes::keycombos { void Reload() {} }
 namespace fixes::keymove { void Reload() {} bool SmoothEnabled() { return false; } }

@@ -87,6 +87,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <cwchar>
 #include <format>
 #include <string>
 #include <string_view>
@@ -95,11 +96,13 @@
 #include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
+#include "fixes/narration.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
 #include "menu/menu.h"
 #include "modpagelogic.h"
+#include "narrationlogic.h"
 #include "settings.h"
 #include "timing.h"
 
@@ -682,6 +685,24 @@ void BarTick() {
     if (g_barDrag) ScrollTab(*t, ml::ScrollAtPointer(g_area, t->fit.cols, t->fit.height, g_mouseY));
 }
 
+// Menu narration (fixes/narration.cpp): the focused row, with the tab's name when the tab changed. Each row once per
+// focus (the movie reports the same focus more than once).
+int g_spokenTab = -1, g_spokenRow = -1;
+
+void NarrateFocus(int k) {
+    if (!fixes::narration::Enabled() || k < 0 || g_focusRow < 0) return;
+    if (k == g_spokenTab && g_focusRow == g_spokenRow) return;
+    const Row& r = g_tabs[k].rows[g_focusRow];
+    const auto& s = SettingOf(r);
+    bool button = s.kind == Kind::Action;
+    std::string text = narrationlogic::RowSpeech(s.label, button ? "" : settings::Format(s, settings::Read(s)), button);
+    if (r.disabled) text += ", unavailable";
+    if (k != g_spokenTab) text = g_tabs[k].name + " tab. " + text;
+    g_spokenTab = k;
+    g_spokenRow = g_focusRow;
+    fixes::narration::Say(text);
+}
+
 // After a focus change: scroll the current tab to the focused row, work out where the keys go.
 void OnFocus() {
     int k = CurrentTab();
@@ -706,6 +727,7 @@ void OnFocus() {
     }
     Layout(t);
     UpdateNav();
+    NarrateFocus(k);
 }
 
 // Makes a key move (game thread, from the tick): the target is worked out again from the focus now.
@@ -1144,6 +1166,11 @@ void Commit(const settings::Setting& s, const settings::Value& v) {
     logger::Info("Mod Settings: '{}' = {} (DS2Fix.ini [{}] {} = {}){}", s.label, settings::Format(s, v),
                  settings::Narrow(s.section), settings::Narrow(s.key), IniText(s), restart ? ", after a restart" : "");
     if (settings::Generation() != gen) RefreshValues();
+    // Narration: the new value; the Voice / Rate / Volume rows speak it with a sample even while narration is off.
+    bool sample = std::wcscmp(s.section, L"Narration") == 0 && std::wcscmp(s.key, L"Enabled") != 0;
+    std::string said = settings::Format(s, v);
+    if (sample) said += ". This is how the menus are read out.";
+    fixes::narration::Say(said, sample);
 }
 
 void RefreshDisabled() {
@@ -1722,6 +1749,7 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
         g_navOn = false;
         g_navPending = -1;
         g_focusRow = -1;
+        g_spokenTab = g_spokenRow = -1;
         return Build(root);  // the query is dropped (see the top of the file); kept if the page couldn't be built
     }
     if (root != g_root) return false;
@@ -1750,6 +1778,7 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
         g_navOn = false;
         g_navPending = -1;
         g_focusRow = -1;
+        g_spokenTab = g_spokenRow = -1;
         g_tipOk = false;  // the tooltip goes with the movie
         g_tipRow = g_tipTab = g_hoverRow = -1;
         g_icons.clear();
