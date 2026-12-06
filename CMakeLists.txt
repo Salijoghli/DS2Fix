@@ -161,6 +161,7 @@ add_library(DS2Fix SHARED
     src/cheattest.cpp
     src/earthguntest.cpp
     src/griptest.cpp
+    src/splitaimtest.cpp
     src/arenatest.cpp
     src/bloodlesstest.cpp
     src/balltest.cpp
@@ -288,6 +289,8 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_padglyphs.cpp
         tests/test_enemyinfo.cpp
         tests/test_where.cpp
+        tests/test_splitteraim.cpp
+        tests/test_splitterclick.cpp
         tests/test_blackbars.cpp
         tests/test_modpage.cpp
         tests/test_lift.cpp

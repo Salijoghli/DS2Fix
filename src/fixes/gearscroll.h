@@ -14,7 +14,18 @@ void SetFocusWheelGear(bool on);
 
 // For the horse test probe (horsetest.cpp).
 bool Riding();           // the gear owner rides Despair (as last seen in gameplay)
-bool InstantSelected();  // DS2Fix has instant gear (Soul Splitter) selected for middle click
+bool InstantSelected();
+// Carried objects win over Soul Splitter (F2 Dev > Testing, on by default): while Death carries something (the game's
+// isCarrying) the middle click / gear key go to the game (throw) instead of Soul Splitter.
+bool CarryWins();
+void SetCarryWins(bool on);
+// Probe: Death carries something (as of the last frame with Soul Splitter selected), and who gets the middle click
+// (splitterclick::Pass).
+bool Carrying();
+int ClickPass();
+// Probe: middle clicks that used Soul Splitter so far; the gear owner's current move state and its desc.
+unsigned SplitterClicks();
+bool MoveState(void** state, void** desc);  // DS2Fix has instant gear (Soul Splitter) selected for middle click
 void* Owner();           // the gear owner (the player), as captured from the game's getActiveGear calls
 // Game thread: radial slot of the active gear (0 Redemption, 1 Deathgrip, 2 Interdiction / Soul Splitter,
 // 3 Voidwalker), -1 none or other gear, -2 no live gear owner.

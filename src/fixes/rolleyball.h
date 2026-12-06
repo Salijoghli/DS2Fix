@@ -6,6 +6,9 @@
 // on. See rolleyball.cpp.
 namespace fixes::rolleyball {
 void Install();
+// Death holds or drags a push ball (any rolleyball: its drag field set, or right at him above his head), seen within
+// the last 0.5 s. Any thread. The gear wheel uses it: the gear button throws the ball, Soul Splitter must not take it.
+bool PlayerHoldsBall();
 
 // ---- For the in-game check (src/balltest.cpp). Game thread.
 struct Seen {
