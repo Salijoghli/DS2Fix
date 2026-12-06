@@ -142,6 +142,7 @@ add_library(DS2Fix SHARED
     src/fixes/shop.cpp
     src/fixes/sacrificescript.cpp
     src/fixes/gnomad.cpp
+    src/fixes/menustuck.cpp
     src/fixes/savebackup.cpp
     src/gfxtest.cpp
     src/horsetest.cpp
@@ -152,6 +153,7 @@ add_library(DS2Fix SHARED
     src/sacrificetest.cpp
     src/possessedtest.cpp
     src/gnomadtest.cpp
+    src/scriptfixtest.cpp
     src/invtest.cpp
     src/cutscenetest.cpp
     src/ridetest.cpp
