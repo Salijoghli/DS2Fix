@@ -63,7 +63,13 @@
 // graphics self-test, gfxtest.cpp.)
 //
 // Motion blur: the D3D9 renderer sets up MotionBlur/CameraBlur materials but never renders them. With the depth buffer
-// found (above) a camera motion blur would be possible; not built.
+// found (above) a camera motion blur would be possible; not built. (The radial blur that comes with camera shakes is
+// the shake manager's own post effect; camera.cpp scales it with [Camera] Shake.)
+//
+// Accessibility ([Vision], accvisuallogic.h; all off by default):
+//   Colour-blind  Daltonization for protanopia, deuteranopia or tritanopia (shaders/colorfilter.hlsl, one 3x3 matrix
+//   filter        in linear light): before the HUD on the post chain's target like sharpening (3D scene only), or
+//                 with ColorBlindHud at Present on the back buffer (HUD, menus and the title screen too).
 
 #include "fixes/postfx.h"
 
@@ -86,6 +92,7 @@
 #include "fixes/fov.h"
 #include "log.h"
 #include "memory.h"
+#include "accvisuallogic.h"
 #include "bloomlogic.h"
 #include "patches.h"
 #include "projmath.h"
@@ -94,6 +101,7 @@
 #include "fixes/shaders/ao_blur_ps.h"
 #include "fixes/shaders/ao_ps.h"
 #include "fixes/shaders/bloom_add_ps.h"
+#include "fixes/shaders/colorfilter_ps.h"
 #include "fixes/shaders/fullscreen_vs.h"
 #include "fixes/shaders/photo_ps.h"
 #include "fixes/shaders/sharpen_ps.h"
@@ -111,6 +119,11 @@ std::atomic<bool> g_godRays{true};
 std::atomic<bool> g_heatHaze{true};
 std::atomic<float> g_ao{0.0f};     // DS2Fix ambient occlusion strength 0..1
 std::atomic<int> g_gameSsao{0};    // [Graphics] GameSSAO: 0 = the game's option, 1 = on, 2 = off
+// [Vision] (accessibility)
+std::atomic<int> g_cvd{0};                  // accvisual::Cvd
+std::atomic<float> g_cvdStrength{1.0f};     // 0..1
+std::atomic<bool> g_cvdHud{false};          // at Present (HUD and menus too) instead of before the HUD
+std::atomic<uint32_t> g_cvdRuns{0}, g_cvdHudRuns{0};
 
 // Hook counters for GetTestState (render thread writes, any thread reads; a relaxed add per hook per frame).
 std::atomic<uint32_t> g_dofHits{0}, g_clutHits{0}, g_clutOn{0}, g_godRayHits{0}, g_godRayOn{0}, g_hazeHits{0},
@@ -1141,6 +1154,101 @@ void RunAo(IDirect3DDevice9* dev, IDirect3DSurface9* rt, const D3DSURFACE_DESC& 
     if (AmbientOcclusion(dev, rt, rd, depth, renderer, strength)) g_lastAoPresent = presents;
 }
 
+// ---- accessibility ([Vision], accvisuallogic.h)
+
+// A DS2Fix copy of a render target (default pool: released before Reset).
+struct CopyTex {
+    IDirect3DTexture9* tex = nullptr;
+    UINT w = 0, h = 0;
+    D3DFORMAT format = D3DFMT_UNKNOWN;
+    void Release() {
+        if (tex) tex->Release();
+        tex = nullptr;
+        w = h = 0;
+    }
+};
+
+// Copies `target` into `c` at w x h (created or re-created to match). False if it can't.
+bool CopyOf(IDirect3DDevice9* dev, IDirect3DSurface9* target, D3DFORMAT format, CopyTex& c, UINT w, UINT h,
+            D3DTEXTUREFILTERTYPE filter) {
+    if (!c.tex || c.w != w || c.h != h || c.format != format) {
+        c.Release();
+        if (FAILED(CreateOwnTexture(dev, w, h, D3DUSAGE_RENDERTARGET, format, &c.tex))) {
+            c.tex = nullptr;
+            return false;
+        }
+        c.w = w;
+        c.h = h;
+        c.format = format;
+    }
+    IDirect3DSurface9* surf = nullptr;
+    if (FAILED(c.tex->GetSurfaceLevel(0, &surf))) return false;
+    HRESULT hr = dev->StretchRect(target, nullptr, surf, nullptr, filter);
+    if (FAILED(hr) && filter != D3DTEXF_NONE) hr = dev->StretchRect(target, nullptr, surf, nullptr, D3DTEXF_NONE);
+    surf->Release();
+    return SUCCEEDED(hr);
+}
+
+// The shader `code` in `out` (created once; shaders survive Reset). False if it can't be created.
+bool MakePS(IDirect3DDevice9* dev, const BYTE* code, IDirect3DPixelShader9*& out) {
+    if (out) return true;
+    if (FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(code), &out))) out = nullptr;
+    return out != nullptr;
+}
+
+// Colour-blind filter: copy the target, draw it back through the daltonize matrix.
+IDirect3DPixelShader9* g_colorPS = nullptr;
+std::atomic<bool> g_colorFailed{false};
+CopyTex g_colorCopy;     // render thread (before the HUD)
+CopyTex g_colorHudCopy;  // Present thread (HUD included)
+bool g_loggedColor = false, g_loggedColorHud = false;
+
+bool ColorFilterOn() {
+    return g_cvd.load(std::memory_order_relaxed) != 0 && g_cvdStrength.load(std::memory_order_relaxed) > 0.0f &&
+           !g_colorFailed.load(std::memory_order_relaxed);
+}
+
+bool ColorFilter(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3DSURFACE_DESC& d, bool beforeHud) {
+    if (!SharpenableFormat(d.Format)) return false;
+    if (!MakePS(dev, kColorFilterPS, g_colorPS)) {
+        g_colorFailed = true;
+        logger::Write("PostFX: colour-blind filter shader could not be created, filter disabled");
+        return false;
+    }
+    CopyTex& copy = beforeHud ? g_colorCopy : g_colorHudCopy;
+    if (!CopyOf(dev, target, d.Format, copy, d.Width, d.Height, D3DTEXF_NONE)) return false;
+    auto type = static_cast<accvisual::Cvd>(g_cvd.load(std::memory_order_relaxed));
+    accvisual::Mat3 m = accvisual::Daltonize(type, g_cvdStrength.load(std::memory_order_relaxed));
+    {
+        SavedState saved(dev, beforeHud ? g_chainState : g_state);
+        if (!saved.ok()) return false;
+        CommonStates(dev, target);
+        dev->SetPixelShader(g_colorPS);
+        dev->SetTexture(0, copy.tex);
+        PointSampler(dev, 0);
+        float c[3][4] = {{m[0][0], m[0][1], m[0][2], 0}, {m[1][0], m[1][1], m[1][2], 0}, {m[2][0], m[2][1], m[2][2], 0}};
+        dev->SetPixelShaderConstantF(0, &c[0][0], 3);
+        InScene(dev, [&] {
+            DrawQuad(dev, static_cast<float>(d.Width), static_cast<float>(d.Height), 0xFFFFFFFF, 0, 0, 1, 1);
+        });
+    }
+    (beforeHud ? g_cvdRuns : g_cvdHudRuns).fetch_add(1, std::memory_order_relaxed);
+    bool& logged = beforeHud ? g_loggedColor : g_loggedColorHud;
+    if (!logged) {
+        logged = true;
+        logger::Info("PostFX: colour-blind filter ({}) running {} ({}x{})", static_cast<int>(type),
+                     beforeHud ? "before the HUD" : "at Present, HUD included", d.Width, d.Height);
+    }
+    return true;
+}
+
+// The accessibility passes that run before the HUD (post chain, render thread), on the full-size target `rt`.
+bool AccessBeforeHudWanted() { return ColorFilterOn() && !g_cvdHud.load(std::memory_order_relaxed); }
+void AccessBeforeHud(IDirect3DDevice9* dev, IDirect3DSurface9* rt, const D3DSURFACE_DESC& rd) {
+    if (ColorFilterOn() && !g_cvdHud.load(std::memory_order_relaxed)) ColorFilter(dev, rt, rd, true);
+}
+uint32_t g_lastAccessPresent = ~0u;  // render thread: g_presents when the passes above last ran
+
 // Detour for the post chain (0x14076BD74, render thread): run it, then sharpen the render target it leaves bound.
 // At most once per presented frame: the render thread may run a frame ahead of Present, so "this frame" is "since
 // the Present count last changed".
@@ -1148,13 +1256,15 @@ void __fastcall PostChainDetour(void* renderer) {
     g_chainHook.call(renderer);
     float s = g_sharpen.load(std::memory_order_relaxed);
     bool ao = g_ao.load(std::memory_order_relaxed) > 0.0f && !g_aoFailed;
-    if ((s <= 0.0f || g_sharpenFailed) && !ao) return;
+    bool access = AccessBeforeHudWanted();
+    if ((s <= 0.0f || g_sharpenFailed) && !ao && !access) return;
     IDirect3DDevice9* dev = g_device.load();
     uint32_t presents = g_presents.load(std::memory_order_relaxed);
     if (!dev) return;
     bool sharpen = s > 0.0f && !g_sharpenFailed && presents != g_lastChainPresent;
     ao = ao && presents != g_lastAoPresent;
-    if (!sharpen && !ao) return;
+    access = access && presents != g_lastAccessPresent;
+    if (!sharpen && !ao && !access) return;
 
     IDirect3DSurface9* rt = nullptr;
     IDirect3DSurface9* back = nullptr;
@@ -1171,6 +1281,10 @@ void __fastcall PostChainDetour(void* renderer) {
             if (sharpen) {
                 diag::perf::GpuScope gpu(dev, diag::perf::kGpuSharpen);
                 done = Sharpen(dev, rt, s, true);
+            }
+            if (access) {  // last: on the finished picture
+                AccessBeforeHud(dev, rt, rd);
+                g_lastAccessPresent = presents;
             }
         } else if (!g_loggedSkip) {
             g_loggedSkip = true;
@@ -1321,7 +1435,8 @@ void OnPresent(IDirect3DDevice9* dev) {
     if (look.active && look.grain >= 0.0f) grain = look.grain;
     bool grainHere = grain > 0.0f && !g_grainFailed;
     bool photoHere = look.active && LookChangesPicture(look) && !g_photoFailed;
-    if (!sharpenHere && !grainHere && !photoHere) return;
+    bool colorHere = ColorFilterOn() && g_cvdHud.load(std::memory_order_relaxed);
+    if (!sharpenHere && !grainHere && !photoHere && !colorHere) return;
     if (g_stateFailed) return;
 
     IDirect3DSurface9* back = nullptr;
@@ -1331,6 +1446,10 @@ void OnPresent(IDirect3DDevice9* dev) {
         Sharpen(dev, back, sharpen, false);
     }
     if (photoHere) PhotoFilter(dev, back, look);
+    if (colorHere) {
+        D3DSURFACE_DESC bd;
+        if (SUCCEEDED(back->GetDesc(&bd))) ColorFilter(dev, back, bd, false);
+    }
     if (grainHere) {
         diag::perf::GpuScope gpu(dev, diag::perf::kGpuGrain);
         DrawGrain(dev, back, grain, look.active);
@@ -1345,6 +1464,8 @@ void OnBeforeReset() {
     g_chainState = nullptr;
     ReleaseCopy();
     ReleasePhotoCopy();
+    g_colorCopy.Release();
+    g_colorHudCopy.Release();
     ReleaseAoTex();
     ReleaseProbe();
     ReleaseCandidates();  // the engine recreates its targets after the Reset (and the listener collects them again)
@@ -1366,6 +1487,15 @@ void LoadSettings() {
     g_ao = std::clamp(config::GetFloat(kSection, L"AmbientOcclusion", 0.0f), 0.0f, 100.0f) / 100.0f;
     std::wstring ssao = config::GetString(L"Graphics", L"GameSSAO");
     g_gameSsao = _wcsicmp(ssao.c_str(), L"On") == 0 ? 1 : _wcsicmp(ssao.c_str(), L"Off") == 0 ? 2 : 0;
+    constexpr const wchar_t* kVision = L"Vision";
+    static const wchar_t* const kCvdNames[accvisual::kCvdCount] = {L"Off", L"Protanopia", L"Deuteranopia", L"Tritanopia"};
+    std::wstring cvd = config::GetString(kVision, L"ColorBlind");
+    int type = 0;
+    for (int i = 0; i < accvisual::kCvdCount; ++i)
+        if (_wcsicmp(cvd.c_str(), kCvdNames[i]) == 0) type = i;
+    g_cvd = type;
+    g_cvdStrength = std::clamp(config::GetFloat(kVision, L"ColorBlindStrength", 100.0f), 0.0f, 100.0f) / 100.0f;
+    g_cvdHud = config::GetBool(kVision, L"ColorBlindHud", false);
 }
 
 bool Hook(SafetyHookMid& out, const PatchSpec& spec, safetyhook::MidHookFn fn) {
@@ -1437,6 +1567,11 @@ TestState GetTestState() {
     t.aoFovSource = g_aoFovSource.load(r);
     t.aoTanX = g_aoTanX.load(r);
     t.aoTanY = g_aoTanY.load(r);
+    t.colorBlind = g_cvd.load(r);
+    t.colorBlindStrength = g_cvdStrength.load(r);
+    t.colorBlindHud = g_cvdHud.load(r);
+    t.colorRuns = g_cvdRuns.load(r);
+    t.colorHudRuns = g_cvdHudRuns.load(r);
     return t;
 }
 

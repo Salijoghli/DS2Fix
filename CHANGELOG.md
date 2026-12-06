@@ -15,6 +15,9 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 ### New
 - **No blur at 0 % camera shake**: Controls → Camera → **Camera shake** (`[Camera] Shake`) now also scales the radial
   screen blur that comes with hits, landings and slams; at 0 % no shake blur plays at all, cutscenes included.
+- **Colour-blind filter** (off): Accessibility → **Colour-blind filter** (`[Vision] ColorBlind`: Protanopia,
+  Deuteranopia or Tritanopia) shifts colours that are hard to tell apart so they differ again, with a strength
+  (`ColorBlindStrength`, 100 %) and optionally over the HUD and menus too (`ColorBlindHud`, off).
 
 ## v0.6.1 (2026-12-06)
 

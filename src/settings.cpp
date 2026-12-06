@@ -295,6 +295,25 @@ std::vector<Setting> Build() {
     add({"Graphics/Effects", L"PostFX", L"HeatHaze", "Heat haze / distortion",
          "Shimmer and refraction effects (heat, fire, magic).", K::Bool, 1, 0, 0, nullptr, nullptr, {}, false,
          fixes::postfx::Reload});
+    // ---- Accessibility: picture ([Vision], fixes/postfx.cpp, accvisuallogic.h)
+    {
+        using fixes::postfx::Reload;
+        constexpr const char* kVis = "Accessibility/Vision";
+        auto filterOn = [] { return _wcsicmp(config::GetString(L"Vision", L"ColorBlind").c_str(), L"Off") != 0; };
+        constexpr const char* kPickFilter = "Pick a colour-blind filter to use this";
+        add({kVis, L"Vision", L"ColorBlind", "Colour-blind filter",
+             "Shifts colours that a colour-blind viewer can't tell apart so they differ again (daltonization). "
+             "Protanopia = red-blind, Deuteranopia = green-blind (the most common), Tritanopia = blue-blind. Applied "
+             "to the 3D picture; with Colour filter on HUD also to the HUD and menus.",
+             K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"Protanopia", L"Deuteranopia", L"Tritanopia"}, false,
+             Reload});
+        add({kVis, L"Vision", L"ColorBlindStrength", "Colour filter strength",
+             "How strongly the colour-blind filter shifts colours. 100% = full correction.", K::Float, 100, 10, 100,
+             "%.0f%%", nullptr, {}, false, Reload, filterOn, kPickFilter});
+        add({kVis, L"Vision", L"ColorBlindHud", "Colour filter on HUD",
+             "The colour-blind filter also covers the HUD, the menus and the title screen. Off = only the 3D picture.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, filterOn, kPickFilter});
+    }
     // ---- Startup
     add({"General/Startup", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,
          nullptr, nullptr, {}, true});
@@ -540,6 +559,8 @@ std::vector<Setting> Build() {
         {L"Appearance", L"Secondary", "Secondary"},
         {L"Shop", L"SkipFixedPopup", "No popup, fixed items"},
         {L"SaveBackup", L"Enabled", "Back up saves"},
+        {L"Vision", L"ColorBlind", "Colourblind"},
+        {L"Vision", L"ColorBlindStrength", "Filter strength"},
     };
     for (auto& x : s)
         for (auto& k : kShort)
@@ -569,6 +590,8 @@ std::vector<Setting> Build() {
         {L"LevelScaling", L"LevelsBelow", "With Below: how many levels under yours enemies are raised to."},
         {L"Cheats", L"NoOverheat", "The guns you pick up never overheat."},
         {L"Cheats", L"CollectBookOfTheDead", "Finishes every Book of the Dead chapter still missing. Changes your save."},
+        {L"Vision", L"ColorBlind", "Shifts colours a colour-blind viewer confuses so they differ again."},
+        {L"Vision", L"ColorBlindHud", "The colour-blind filter also covers the HUD, the menus and the title screen."},
     };
     for (auto& x : s)
         for (auto& k : kTips)
