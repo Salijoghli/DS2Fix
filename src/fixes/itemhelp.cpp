@@ -300,6 +300,9 @@ bool SafeNoteName(const void* item, const Value* entry) {
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
+    }
+}
+
 // Accessibility > Text ([ItemPanel]): the rarity word and "level too high" after the name of weapons and armor
 // (itemhelplogic::NameWithTags), in every item screen (the header of the item panel shows `name`). Death's level from
 // leveldefer (no player, e.g. the title menu: no level marker).
