@@ -27,6 +27,31 @@ std::atomic<void*> g_lastExtSelf{nullptr};
 
 void** Vtbl(void* p) { return *reinterpret_cast<void***>(p); }
 
+// Calls the game's Invoke (unhooked) with g_selfCall set to `self` for its duration. The flag is put back in a
+// __finally: a fault inside the call that a caller's __except takes (the draw listeners guard their movie work) unwinds
+// past a plain restore (/EHsc runs no C++ cleanup for SEH), and a flag left set turned every Invoke filter off for the
+// rest of the session. That is how the pause menu lost Mod Settings, Restart and Photo mode (2026-12-02: ItemHelp's
+// clip walk faulted inside Invoke in the merchant's sell list; every pause menu after it had only the game's rows).
+using Invoke_t = bool(__fastcall*)(void*, const char*, Value*, const Value*, unsigned);
+bool CallInvoke(Invoke_t fn, bool self, void* root, const char* path, Value* result, const Value* args, unsigned n) {
+    bool outer = g_selfCall;
+    g_selfCall = self;
+    bool ok = false;
+    __try {
+        ok = fn(root, path, result, args, n);
+    } __finally {
+        g_selfCall = outer;
+    }
+    return ok;
+}
+
+// TestOwnCallFault's stand-in for the game's Invoke: faults the way ItemHelp's call did (a non-fatal code, so the crash
+// logger neither logs it nor writes a dump).
+bool __fastcall FaultingInvoke(void*, const char*, Value*, const Value*, unsigned) {
+    RaiseException(0xE0D52F01, 0, 0, nullptr);
+    return false;
+}
+
 bool __fastcall InvokeDetour(void* root, const char* path, Value* result, const Value* args, unsigned n) {
     if (path && !g_selfCall)
         for (auto fn : g_filters)
@@ -127,23 +152,29 @@ void AddExternalFilter(ExternalFilter fn) {
 bool InvokeResult(void* root, const char* path, const Value* args, unsigned n, Value& result) {
     result = Value();
     if (!g_invokeHook || !root) return false;
-    bool outer = g_selfCall;
-    g_selfCall = true;
-    bool ok = g_invokeHook.call<bool>(root, path, &result, args, n);
-    g_selfCall = outer;
-    return ok;
+    return CallInvoke(g_invokeHook.original<Invoke_t>(), true, root, path, &result, args, n);
 }
 
 bool ForwardInvoke(void* root, const char* path, const Value* args, unsigned n) {
     if (!g_invokeHook || !root) return false;
     Value result;
-    bool outer = g_selfCall;
-    g_selfCall = false;
-    bool ok = g_invokeHook.call<bool>(root, path, &result, args, n);
-    g_selfCall = outer;
+    bool ok = CallInvoke(g_invokeHook.original<Invoke_t>(), false, root, path, &result, args, n);
     ReleaseValue(result);
     return ok;
 }
+
+bool FiltersOn() { return !g_selfCall; }
+
+bool TestOwnCallFault() {
+    __try {
+        Value result;
+        CallInvoke(&FaultingInvoke, true, nullptr, "", &result, nullptr, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return !g_selfCall;
+}
+
+void TestFiltersOff(bool off) { g_selfCall = off; }
 
 bool Invoke(void* root, const char* path, const Value* args, unsigned n) {
     Value result;
