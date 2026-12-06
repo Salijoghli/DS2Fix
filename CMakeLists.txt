@@ -96,6 +96,7 @@ add_library(DS2Fix SHARED
     src/fixes/background.cpp
     src/fixes/audio.cpp
     src/fixes/captions.cpp
+    src/fixes/narration.cpp
     src/fixes/cursor.cpp
     src/fixes/borderless.cpp
     src/fixes/resolution.cpp
@@ -270,6 +271,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_cursor.cpp
         tests/test_audio.cpp
         tests/test_captions.cpp
+        tests/test_narration.cpp
         tests/test_gearlist.cpp
         tests/test_foundry.cpp
         tests/test_balls.cpp

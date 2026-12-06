@@ -993,6 +993,34 @@ left / right / behind with right = top x front (Wwise's left-handed axes). Lines
 refresh, 2.5 s plus a 0.5 s fade) that the overlay draws in `menu.cpp`'s present (ImGui foreground draw list).
 F2 > Dev > Testing "Captions: log sound event names" logs every event name once, for extending the table.
 
+## How menu narration works
+
+`fixes/narration.cpp` speaks through SAPI 5 (`ISpVoice`, `sapi.h`, no import library: `__uuidof(SpVoice)`) on its own
+worker thread (COM multithreaded, below-normal priority), started the first time something is said. `Say()` only
+stores the newest text (UTF-16) under a mutex and sets an auto-reset event; the worker purges and speaks it with
+`SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_NOT_XML`, so the newest focus cuts off the last and no caller ever waits on
+COM. Rate, volume and voice are applied by the worker before the next text when their generation changed. Voices: the
+Voice setting's choices are built once with the settings (`narrationlogic::InstalledVoices`: the token names under
+`HKLM\SOFTWARE\Microsoft\Speech\Voices\Tokens` and `...\Speech_OneCore\Voices\Tokens`, shortened by
+`ShortVoiceName` to fit the slider row); the worker finds the token again through an `SpObjectTokenCategory` set to
+that registry path (`SetId`, `EnumTokens`; the OneCore voices work through SAPI this way on Windows 10 / 11) and
+falls back to the default voice, logged, if it is gone.
+
+Sources of text:
+- Mod Settings (`menu/modpage.cpp`): `OnFocus` (every focus change ends in the movie's `updateNavigationButton`)
+  speaks the focused row (`narrationlogic::RowSpeech`: label and `settings::Format` value, "button" for actions,
+  ", unavailable" when greyed out), with "<tab> tab." first when the tab changed; `Commit` speaks the new value, and for
+  `[Narration] Voice / Rate / Volume` a sample sentence even while narration is off.
+- The game's list dialogs and the title menu: a `fixes::hud` draw listener (game thread only) reads movies that
+  `menu::native` marked in `_root.ds2fixKind` (1 = genericselection, 2 = DLC_MainMenu): the CLIK list's `selectedIndex`
+  minus `scrollPosition` picks the renderer whose `textField.text` is the row as shown (already translated; empty
+  falls back to the data provider's key as words), the title menu's focused one of `m_MainMenu` / `m_DLCMenu` /
+  `m_CampaignMenu`. A change of that text is spoken; a list dialog seen for the first time (or after a second unseen)
+  says its `m_TitleText` first.
+- Inventory (`fixes/itemhelp.cpp`): the item list entry hook notes each entry's `name` (translated if a `$` key) per
+  item while narration is on; the details hook's highlight in the inventory speaks the highlighted item's name when it
+  moved to another item (or after 3 s).
+
 ## How hooks are written safely, and the hang watchdog
 
 Hook writes are serialised. safetyhook writes a hook by making the target's code page and the trampoline's page

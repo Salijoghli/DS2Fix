@@ -47,6 +47,11 @@ Accessibility (2026-12-06, off by default):
   puzzle (right / wrong), a relic pickup, low health: captions come, `<` / `>` point the right way (swap the side test
   if mirrored), nothing for Death's own sounds; caption size at 75 / 250 %. F2 > Dev > Testing "Captions: log sound
   event names" lists the names heard: add the useful ones to `src/captionlogic.h`, drop rules that caption noise.
+- [ ] **Menu narration** (`[Narration] Enabled`): Mod Settings rows / tab names / changed values, pause menu (title
+  "Paused" first), title menu rows (also the DLC / campaign lists), a merchant or load list, inventory item names
+  while moving the highlight; each new focus cuts off the last; the Voice / Rate / Volume rows speak a sample (also with
+  narration off) and every listed voice works (OneCore voices such as Mark through SAPI: if one fails the log says
+  "could not be used"); no hitch when a row is read (`Narration: Windows text-to-speech started` once).
 
 Released in v0.6.0, F2 test switches still in:
 - [ ] **Climbing at high FPS** (#32, #33): `DS2Fix_climbtest` on a vine wall at 60, 144+ and uncapped, once with Caps
@@ -111,7 +116,7 @@ Open decisions:
   - colour-blind filter
   - larger menu text
   - controller remapping
-  - menu narration
+  - menu narration (built, In progress; button prompts not read)
   - aim assist
   - one-handed play
 - [ ] **Screen-space graphics**: contact shadows, reflections, global illumination and an "Ultra RT" preset (no
