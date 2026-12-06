@@ -1,16 +1,17 @@
 #pragma once
 // Possessed weapon sacrifice: a small chance that a sacrificed weapon's special ability carries over to the possessed
-// weapon ([Sacrifice] Enabled / Chance), with a note in the sacrifice panel. See sacrifice.cpp.
+// weapon (always on, sacrificelogic::kChance), with a note in the sacrifice panel. See sacrifice.cpp.
 #include <string>
 #include <vector>
 
 namespace fixes::sacrifice {
 void Install();
-void Reload();  // re-read settings (menu)
-bool Enabled();  // [Sacrifice] Enabled (the menu greys the chance row out while it is off)
 // From itemhelp's item details builder hook (game thread): rows were just built for `item`. Only used while the
 // possessed helper's getFeedItemDetails runs, i.e. for the highlighted sacrifice candidate.
 void OnItemDetails(const void* item);
+// True while the possessed helper's getFeedItemDetails builds a sacrifice candidate's rows (game thread): itemhelp
+// leaves the inventory panel's explanation alone then (it is the possessed weapon's panel).
+bool InFeedDetails();
 
 // ---- For the in-game check (sacrificetest.cpp). Game thread only. ----
 struct Ability {
@@ -20,9 +21,12 @@ struct Ability {
     const char* why = "";      // why not: "nothing to copy", "scripted modifier class"
     bool script = false;       // a script ability (sacrificescript runs its source class)
 };
+bool AlwaysCarry();                  // F2 Dev > Testing: every special ability carries over (session only)
+void SetAlwaysCarry(bool on);
 bool Ready();                                   // every game function was found
 bool IsPossessed(void* item);                   // has a PossessedItemComponent
 bool CanFeed(void* item);                       // the game's canFeed, through DS2Fix's hook (sacrifice list filter)
+bool GameCanFeed(void* item);                   // the game's canFeed without DS2Fix's change
 std::vector<Ability> Abilities(void* item);     // its special abilities, in modifier order
 int ModifierCount(void* item);                  // item+0x340 (-1 if unreadable)
 std::string ClassName(const void* object);      // script class name, e.g. "weapons/weapon_tonfa_lich_spines"
@@ -35,7 +39,8 @@ bool WarnLegendary();  // F2 Dev > Testing: the game's sacrifice question also b
 void SetWarnLegendary(bool on);
 // The sacrifice decision and copy, exactly as a sacrifice runs them, with the roll forced to win. Returns the copied
 // modifier now attached to `possessed`, or nullptr (verdict logged).
-void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin);
+// `ignoreLimit`: test only, the 4 attribute rows limit is not applied.
+void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin, bool ignoreLimit = false);
 // Test only: takes a copy made by SacrificeAbility off the weapon again (detach, remove, release).
 bool RemoveCopiedAbility(void* possessed, void* copy);
 void* CopyOwner(void* copy);  // the copy's owner item (modifier+0x370)

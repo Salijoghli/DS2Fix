@@ -100,6 +100,7 @@
 #include "fixes/radialmenu.h"
 #include "fixes/sacrifice.h"
 #include "fixes/savebackup.h"
+#include "fixes/sacrificefire.h"
 #include "fixes/sacrificescript.h"
 #include "fixes/gnomad.h"
 #include "fixes/menustuck.h"
@@ -186,6 +187,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::itemhelp::Install();
     fixes::sacrifice::Install();  // after itemhelp: its details hook and window tracking feed the panel note
     fixes::sacrificescript::Install();  // after sacrifice: runs carried-over script abilities
+    fixes::sacrificefire::Install();    // after sacrificescript: logs carried-over abilities firing in combat
     fixes::gnomad::Install();  // lost GnoMAD scythe (#53)
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
