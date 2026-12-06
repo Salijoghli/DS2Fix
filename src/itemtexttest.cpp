@@ -1,6 +1,6 @@
 // Item panel and skill description text probe (see itemtexttest.h).
 //
-// The inventory movie (CharacterMenu_Inventory, dumped: docs/item-property-help.md section 8): the panel is
+// The inventory movie (CharacterMenu_Inventory, dumped: docs/development.md, The inventory movie): the panel is
 // _root.m_PageMC.m_ItemSelection with m_ItemHeader (name), m_LevelRequirement, m_ItemStat1..8 (SubHeader rows:
 // m_TextField label, m_SubTextField value), m_MoreInfoMC.m_DescriptionText (ScrollingTextBox, m_Text) and DS2Fix's
 // ds2Ability field (fixes/itemhelp.cpp). The Skills movie (CharacterMenu_Skills, dumped): nodes _root.m_PageMC.L<row><col>
@@ -10,6 +10,7 @@
 #include "itemtexttest.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -46,17 +47,20 @@ constexpr const char* kDescText = "_root.m_PageMC.m_ItemSelection.m_MoreInfoMC.m
 constexpr const char* kHelp = "_root.m_PageMC.m_ItemSelection.ds2Ability";
 constexpr const char* kHelpBg = "_root.m_PageMC.m_ItemSelection.ds2AbilityBg";
 constexpr const char* kFmtTmp = "_root.ds2TextProbeFmt";
-constexpr double kPanelBottom = 566;  // m_ItemSelection units (itemhelp.cpp, from the SWF)
+constexpr double kPanelBottom = itemhelplogic::kInventoryTextBottom;  // inner area's bottom (inside the frame)
 constexpr const char* kBags[] = {"PrimaryWeapon", "SecondaryWeapon", "Shoulder", "BodyArmor",
                                  "Gauntlet",      "Boot",            "Talisman"};
 constexpr const char* kSkillBox = "_root.m_PageMC.m_Info.m_DescriptionText";
 constexpr const char* kSkillName = "_root.m_PageMC.m_Info.m_SkillNameText";
 
-enum class Phase { WaitGameplay, WaitMenu, Reopen, InvTab, InvSettle, Tab, Item, MoreInfo, SkillsTab, Skills, Close, Done };
+enum class Phase { WaitGameplay, WaitMenu, Reopen, InvTab, InvSettle, Tab, Item, MoreInfo, SkillsTab, Skills, Close, Watch, Done };
 Phase g_phase = Phase::WaitGameplay;
 timing::Sustain g_steady;
 double g_t = 0, g_delay = 0, g_hold = 1.5;
 int g_shots = 2;
+double g_watch = 0;  // "screens=<s>": seconds to watch other item screens (shops, tome) after the menu parts
+std::string g_lastWindow, g_screens;
+int g_screenCount = 0;
 bool g_skillsOn = true, g_manualOpen = false;
 // Keys to try for the character menu, in order: the key bound to GameplayCommandId 0x10 and to 0x11 in the game's
 // input map (controls.dcon; one of them opens the tabbed Character / Chronicle menu, the other can share its key with
@@ -276,8 +280,12 @@ bool CheckPanel(void* root, const std::string& where) {
     for (size_t i = 0; i < rows.size(); ++i)
         if (rows[i].visible && ihl::Overlap(hb, rows[i])) Fail(std::format("{}: DS2Fix help covers row {}", w, i + 1));
     if (hb.y + hb.h > kPanelBottom + 1 && !Visible(root, kHelpBg))
-        Fail(std::format("{}: DS2Fix help runs past the panel ({:.0f} > {:.0f}) without the backing", w, hb.y + hb.h,
+        Fail(std::format("{}: DS2Fix help runs into the panel's frame ({:.0f} > {:.0f}) without the backing", w, hb.y + hb.h,
                          kPanelBottom));
+    double textRight = hb.x + std::max(0.0, std::min(hb.w, Num(root, std::string(kHelp) + ".textWidth", 0) + 4));
+    if (textRight > ihl::kInventoryTextRight + 1)
+        Fail(std::format("{}: DS2Fix help reaches x {:.0f}, into the panel's frame (text ends at {:.0f})", w, textRight,
+                         ihl::kInventoryTextRight));
     return true;
 }
 
@@ -528,7 +536,22 @@ void OnDraw(void* root) {
     }
 }
 
+// Item screens other than the character menu (their panel code had the faulting clip walk).
+bool OtherItemScreen(const std::string& w) {
+    static const char* const kScreens[] = {"ui_merchant/", "ui_vulgrim_menu/", "ui_tome/", "ui_chronicle/",
+                                           "ui_core/inventoryoverlaymenu", "ui_core/genericitempopup"};
+    for (const char* k : kScreens)
+        if (_strnicmp(w.c_str(), k, std::strlen(k)) == 0) return true;
+    return false;
+}
+
 void Finish() {
+    // Any exception caught in DS2Fix's panel code fails the run (it faulted in the game's Invoke in shops / the tome).
+    if (int n = fixes::itemhelp::PanelFaults(true))
+        Fail(std::format("exception in the item panel code of another screen ({}x)", n));
+    if (int n = fixes::itemhelp::PanelFaults(false)) Fail(std::format("exception in the inventory panel code ({}x)", n));
+    if (g_watch > 0)
+        logger::Info("ItemTextTest: other item screens seen: {}", g_screenCount ? g_screens : std::string("none"));
     std::string verdict = g_panels == 0 ? "SKIP" : g_fails ? "FAIL" : "PASS";
     logger::Info("ItemTextTest: RESULT {} - {} item panels ({} with DS2Fix help), {} skills, skill scroll ({}: {}){}{}",
                  verdict, g_panels, g_helpPanels, g_skillsChecked, g_scrollNode.empty() ? "no long description" : g_scrollNode,
@@ -638,7 +661,27 @@ void OnTick() {
             return;
         case Phase::Close:
             if (fixes::gamestate::InMenu()) StartHold(VK_ESCAPE);
+            if (g_watch > 0) {
+                logger::Info("ItemTextTest: watching other item screens for {:.0f} s: open a shop (switch Buy / Sell, "
+                             "highlight items) and the tome",
+                             g_watch);
+                return Go(Phase::Watch);
+            }
             return Finish();
+        case Phase::Watch: {
+            std::string w = fixes::gamestate::ActiveWindowName();
+            if (w != g_lastWindow) {
+                g_lastWindow = w;
+                if (OtherItemScreen(w)) {
+                    ++g_screenCount;
+                    if (g_screens.find(w) == std::string::npos) g_screens += (g_screens.empty() ? "" : ", ") + w;
+                    logger::Info("ItemTextTest: item screen {}", w);
+                    Shot("screen_" + Tag(w));
+                }
+            }
+            if (fixes::itemhelp::PanelFaults(true) || fixes::itemhelp::PanelFaults(false) || t > g_watch) return Finish();
+            return;
+        }
         default:
             return;
     }
@@ -655,6 +698,7 @@ void ParseOptions(const char* buf) {
     g_hold = num("hold=", 1.5, 0.2, 10);
     g_shots = static_cast<int>(num("shots=", 2, 0, 42));
     g_skillsOn = num("skills=", 1, 0, 1) != 0;
+    g_watch = num("screens=", 0, 0, 3600);
 }
 }  // namespace
 

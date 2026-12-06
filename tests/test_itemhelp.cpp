@@ -37,8 +37,8 @@ TEST_CASE("itemhelp: the generated list has item classes only, each once") {
 
 TEST_CASE("itemhelp: scaling line and help paragraphs") {
     std::string load = ScalingText(false), up = ScalingText(true);
-    CHECK(load == "Scales with Death's level (updated on every load).");
-    CHECK(up == "Scales with Death's level (also at every level up).");
+    CHECK(load == "Scales with Death's level.");
+    CHECK(up == "Scales with Death's level.");
     CHECK(JoinHelp("", "") == "");
     CHECK(JoinHelp("Execution: x", "") == "Execution: x");
     CHECK(JoinHelp("", load) == load);
@@ -68,6 +68,112 @@ TEST_CASE("itemhelp: colouring keeps the text and marks the core words") {
     CHECK(AbilityParagraph("Midas Touch", "x").rfind(std::string("<font color=\"") + kGold + "\">Midas Touch</font>: ", 0) == 0);
 }
 
+TEST_CASE("itemhelp: the right column ends inside the panel's frame") {
+    // Row 5 (x 201.3, 232.6 wide): wrapped at 411, not at the cell's edge 433.9 (the frame, in-game screenshot).
+    CHECK(ColumnWidth(201.3, 232.6, kInventoryTextRight) == doctest::Approx(209.7));
+    CHECK(201.3 + ColumnWidth(201.3, 232.6, kInventoryTextRight) <= kInventoryTextRight);
+    CHECK(ColumnWidth(201.3, 100, kInventoryTextRight) == doctest::Approx(100));  // a narrower cell stays
+    CHECK(ColumnWidth(420, 232.6, kInventoryTextRight) == 0);                     // no room
+    CHECK(kFrameTextInset == doctest::Approx(41));
+    CHECK(kPanelCharsPerLine == 29);
+}
+
+static void InventoryRows(Box (&rows)[8], int shown) {
+    for (int i = 0; i < 8; ++i)
+        rows[i] = {i < 4 ? -34.7 : 201.3, 439.4 + 22 * (i % 4), 232.6, 21.9, i < shown};
+}
+
+TEST_CASE("itemhelp: inventory text areas stay inside the frame") {
+    Box rows[8];
+    // 3 rows: the right column from row 5's top, 209.7 x 102.6
+    InventoryRows(rows, 3);
+    auto a = InventoryAreas(rows, kInventoryTextRight, kInventoryTextBottom, 4);
+    REQUIRE(a.size() == 2);
+    CHECK(a[0].column);
+    CHECK(a[0].box.x == doctest::Approx(201.3));
+    CHECK(a[0].box.y == doctest::Approx(439.4));
+    CHECK(a[0].box.w == doctest::Approx(209.7));
+    CHECK(a[0].box.h == doctest::Approx(102.6));
+    // 5 rows (the screenshot: 4 left + Arcane right): the right column under row 5 comes first (76.7 high); under all
+    // rows only 10.7 is left above the frame, the fallback with the backing
+    InventoryRows(rows, 5);
+    a = InventoryAreas(rows, kInventoryTextRight, kInventoryTextBottom, 4);
+    REQUIRE(a.size() == 2);
+    CHECK(a[0].column);
+    CHECK(a[0].box.y == doctest::Approx(439.4 + 21.9 + 4));
+    CHECK(a[0].box.h == doctest::Approx(kInventoryTextBottom - (439.4 + 21.9 + 4)));
+    CHECK_FALSE(a[1].column);
+    CHECK(a[1].box.x == doctest::Approx(-34.7));
+    CHECK(a[1].box.y == doctest::Approx(439.4 + 66 + 21.9 + 4));
+    CHECK(a[1].box.x + a[1].box.w <= kInventoryTextRight);
+    CHECK(a[1].box.y + a[1].box.h <= kInventoryTextBottom);
+    // 8 rows: under them only
+    InventoryRows(rows, 8);
+    a = InventoryAreas(rows, kInventoryTextRight, kInventoryTextBottom, 4);
+    REQUIRE(a.size() == 1);
+    CHECK_FALSE(a[0].column);
+    CHECK(a[0].box.h == doctest::Approx(kInventoryTextBottom - (439.4 + 66 + 21.9 + 4)));  // 10.7: the backing
+    // every area ends inside the frame
+    for (int n = 0; n <= 8; ++n) {
+        InventoryRows(rows, n);
+        for (const auto& t : InventoryAreas(rows, kInventoryTextRight, kInventoryTextBottom, 4)) {
+            CHECK(t.box.x + t.box.w <= kInventoryTextRight + 1e-9);
+            CHECK(t.box.y + t.box.h <= kInventoryTextBottom + 1e-9);
+        }
+    }
+    CHECK(kFrameBottomInset == doctest::Approx(24));
+}
+
+static std::string Spaced(const char* key);  // below: "BheithirsFire" -> "Bheithirs Fire"
+
+TEST_CASE("itemhelp: items with several special abilities explain each one") {
+    // Fists of Elhazar: two "Special Ability" modifiers
+    auto keys = UniqueAbilityKeys({"$Item.Attributes.Legendary.GazeOfSaron", "$Item.Attributes.Legendary.MightOfSaron"});
+    REQUIRE(keys.size() == 2);
+    std::vector<std::string> paras;
+    const char* names[] = {"Elhazar's Glare", "Elhazar's Might"};
+    for (size_t i = 0; i < keys.size(); ++i) {
+        const Ability* a = FindAbility(keys[i].c_str());
+        REQUIRE(a != nullptr);
+        paras.push_back(AbilityParagraph(names[i], a->text));
+    }
+    std::string html = JoinHelp(JoinLines(paras), ScalingParagraph(false));
+    std::vector<ColorSpan> spans;
+    std::string plain = HtmlToSpans(html, spans);
+    CHECK(plain.rfind("Elhazar's Glare: ", 0) == 0);
+    CHECK(plain.find("\nElhazar's Might: ") != std::string::npos);
+    CHECK(plain.find("\nScales with Death's level") != std::string::npos);
+    int gold = 0;
+    for (const auto& s : spans) gold += s.rgb == kGoldRgb;
+    CHECK(gold == 2);  // each ability name in gold
+    // repeats (the same key twice, or a possessed weapon carrying the ability it already has) count once
+    CHECK(UniqueAbilityKeys({"$Item.Attributes.Legendary.Fate", "$Item.Attributes.Legendary.Fate", ""}).size() == 1);
+    CHECK(UniqueAbilityKeys({"$Item.Attributes.Legendary.Fate", "Fate"}).size() == 1);
+    // unknown keys stay (they are logged), in order
+    auto k2 = UniqueAbilityKeys({"$Item.Attributes.Legendary.X", "$Item.Attributes.Legendary.Fate"});
+    REQUIRE(k2.size() == 2);
+    CHECK(k2[0] == "$Item.Attributes.Legendary.X");
+    CHECK(JoinLines({"a", "", "b"}) == "a\nb");
+    CHECK(JoinLines({}).empty());
+}
+
+TEST_CASE("itemhelp: two abilities fit the inventory's right column at 75 %") {
+    // Fists of Elhazar's pair beside four rows: 102.6 px of column; stepped down to 75 % it holds 7 lines of 38
+    // characters (conservative). Longer pairs go under the rows, with the panel's backing (InventoryAreas).
+    std::string glare = std::string("Elhazar's Glare: ") + FindAbility("GazeOfSaron")->text;
+    std::string might = std::string("Elhazar's Might: ") + FindAbility("MightOfSaron")->text;
+    CHECK(WrappedLines(glare + "\n" + might, kPanelCharsPerLineSmall) <= kPanelLinesSmall);
+    // any pair fits the column at 75 %, or takes at most 4 lines across the full width under the rows (445 px, 84
+    // characters at 75 %), so the backing below the panel stays short
+    for (const auto& a : kAbilities)
+        for (const auto& b : kAbilities) {
+            if (&a == &b) continue;
+            std::string t = Spaced(a.name) + ": " + a.text + "\n" + Spaced(b.name) + ": " + b.text;
+            CAPTURE(t);
+            CHECK((WrappedLines(t, kPanelCharsPerLineSmall) <= kPanelLinesSmall || WrappedLines(t, 445 / 7 * 4 / 3) <= 4));
+        }
+}
+
 TEST_CASE("itemhelp: wrapped line count") {
     CHECK(WrappedLines("", 10) == 1);
     CHECK(WrappedLines("aaaa bbbb", 10) == 1);
@@ -87,17 +193,18 @@ static std::string Spaced(const char* key) {
 }
 
 TEST_CASE("itemhelp: every explanation fits the inventory panel without being cut") {
-    // The free right column (4 or fewer rows; measured 232.6 x 120.6 px at the 14 px row font): at a conservative
-    // 7 px per character, 33 characters a line and 6 lines, with the scaling line too (an item can have both).
+    // The free right column (4 or fewer rows; 209.7 x 120.6 px at the 14 px row font, kept inside the frame): at a
+    // conservative 7 px per character, 29 characters a line and 6 lines, with the one-line scaling line too (an item
+    // can have both).
     // (With 5+ rows the text spans both columns and the panel extends below it; More Info scrolls.)
     for (const auto& a : kAbilities) {
         std::string ability = StripTags(AbilityParagraph(Spaced(a.name), a.text));
         CAPTURE(ability);
-        CHECK(WrappedLines(ability, kPanelCharsPerLine) <= kPanelLines - 2);
+        CHECK(WrappedLines(ability, kPanelCharsPerLine) <= kPanelLines);  // full size
         std::string both = JoinHelp(ability, ScalingText(false));
-        CHECK(WrappedLines(both, kPanelCharsPerLine) <= kPanelLines);
+        CHECK(WrappedLines(both, kPanelCharsPerLine) <= kPanelLinesSmall);  // after the 75 % step
         std::string both2 = JoinHelp(ability, ScalingText(true));
-        CHECK(WrappedLines(both2, kPanelCharsPerLine) <= kPanelLines);
+        CHECK(WrappedLines(both2, kPanelCharsPerLine) <= kPanelLinesSmall);
     }
 }
 
