@@ -29,6 +29,7 @@
 #include "fixes/rolleyball.h"
 
 #include <windows.h>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -178,7 +179,10 @@ void Check(void* ball) {
 
 uintptr_t __fastcall UpdateDetour(void* ball, float dt) {
     uintptr_t r = g_hook.call<uintptr_t>(ball, dt);
-    if (ball) Check(ball);
+    if (ball) {
+        NoteHeld(ball);
+        Check(ball);
+    }
     return r;
 }
 

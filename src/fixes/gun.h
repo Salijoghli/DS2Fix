@@ -1,7 +1,7 @@
 #pragma once
 // Pickup guns ([Gun] in DS2Fix.ini; "Controls > Guns"): no recoil kick and steady aim (always on), aim circle
-// size (every aimed gear: Redemption, Deathgrip, Voidwalker, the pickup guns), hold to drop, no aim while Soul
-// Splitter is selected.
+// size (every aimed gear: Redemption, Deathgrip, Voidwalker, the pickup guns), gun keys on a split body, no aim while
+// Soul Splitter is selected.
 // See gun.cpp.
 
 namespace fixes::gun {
@@ -47,6 +47,13 @@ struct AimInfo {
     unsigned steps = 0;    // reticle steps seen
 };
 AimInfo Aim();
+// Aim key presses with Soul Splitter selected (splitaimtest probe; game thread).
+struct SplitAimStats {
+    unsigned aimKeyBlocked = 0;  // held back (no aim up: it would start aim on the gear under Soul Splitter)
+    unsigned aimKeyPassed = 0;   // passed because aim was up (to leave it)
+    double lastPassT = -1;       // timing::Seconds of the last passed press
+};
+SplitAimStats SplitAim();
 // The player's active context type (PlayerContextMan +0xD0: 0 none, 7 pickup item, 12 NPC, 15 pick up the gun, ...),
 // -1 if there is no player.
 int ContextType();

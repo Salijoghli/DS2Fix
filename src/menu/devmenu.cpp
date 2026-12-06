@@ -19,6 +19,7 @@
 #include "fixes/camera.h"
 #include "fixes/devtools.h"
 #include "fixes/gearscroll.h"
+#include "fixes/gun.h"
 #include "fixes/hud.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"

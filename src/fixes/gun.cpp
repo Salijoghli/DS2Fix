@@ -70,6 +70,7 @@
 #include "fixes/gamestate.h"
 #include "fixes/gearscroll.h"
 #include "fixes/itemhelp.h"
+#include "splitteraimlogic.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -107,6 +108,7 @@ std::atomic<int> g_circle{kCircle};
 std::atomic<bool> g_logRecoil{false}, g_logScatter{false};
 test::AimInfo g_aim;                   // game thread: the last aim camera reticle step
 std::atomic<double> g_aimT{-10};       // timing::Seconds of the last aim camera reticle step
+test::SplitAimStats g_splitAim;        // game thread: aim key with Soul Splitter selected (probe)
 
 test::Stats g_stats;  // game thread
 
@@ -229,18 +231,28 @@ void OnReticleScale(safetyhook::Context& ctx) {
 
 // ---- No Soul Splitter aim: the keyboard / mouse map's AIMMODE answer while Soul Splitter is selected on foot.
 bool BlockSplitterAim(int inputContext, bool down) {
-    static bool blocking = false;  // this press is held back (logged once)
+    static int decided = -1;  // this press: -1 not decided yet, 0 passed, 1 held back (decided once per press)
     if (!down) {
-        blocking = false;
+        decided = -1;
         return false;
     }
-    if (GameMode() || inputContext != kFootInputContext ||
-        !fixes::gearscroll::InstantSelected() || !gamestate::InGameplay())
+    if (decided >= 0) return decided == 1;
+    if (GameMode() || inputContext != kFootInputContext || !fixes::gearscroll::InstantSelected() ||
+        !gamestate::InGameplay())
+        return false;  // not decided: asked again next query
+    splitteraim::Input in;
+    in.splitterSelected = true;
+    in.aiming = AimingNow();
+    if (!splitteraim::BlockAimKey(in)) {  // aim is up: the key toggles it off (it must reach the game)
+        decided = 0;
+        ++g_splitAim.aimKeyPassed;
+        g_splitAim.lastPassT = timing::Seconds();
+        logger::Info("Gun: aim key passed with Soul Splitter selected: aim is up, the key leaves it");
         return false;
-    if (!blocking) {
-        blocking = true;
-        logger::Info("Gun: aim key ignored: Soul Splitter is selected (it doesn't aim)");
     }
+    decided = 1;
+    ++g_splitAim.aimKeyBlocked;
+    logger::Info("Gun: aim key ignored: Soul Splitter is selected (it doesn't aim)");
     return true;
 }
 
@@ -410,6 +422,7 @@ int InputContextNow() {
 }
 Stats Get() { return g_stats; }
 AimInfo Aim() { return g_aim; }
+SplitAimStats SplitAim() { return g_splitAim; }
 int ContextType() { return ReadContextType(); }
 bool Interact() {
     auto player = reinterpret_cast<uintptr_t>(CallGetPlayer());
