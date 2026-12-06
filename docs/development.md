@@ -978,6 +978,33 @@ The channel counts are checked against Wwise's own (a mismatch leaves the sound 
 applied`). XAudio2 serialises voice calls, so setting the matrix from the game thread while Wwise's audio thread
 submits buffers is safe.
 
+### Sound captions
+
+`fixes/captions.cpp` listens to the PostEvent hook (`fixes::audio::SetCaptionWatcher`: event name, playing ID and the
+Wwise game object, `r15` at `kAudioPostEventDone`) and looks the name up in `captionlogic::kRules` (unit-tested):
+exact names from the game's UI sound list and SoundDesc tables in `media/scripts.obsp` (`UI_Death_low_health_heartbeat`,
+`UI_quest_objective_complete`, `Pickup_Relic`, `Puzzle_Correct`, ...) and from `DS2Fix.log` (`Barrier_On`,
+`ball_switch_activate`), plus globs for enemy sounds (`*anticipation*`, `*_warning*`, `*_roar*`, ...) that never match
+names starting with Death's, UI, music or voice-over prefixes (enemy SoundDescs are in the compressed `media.upak`, so
+their exact names aren't known offline). Placed rules ask Wwise where the sound is: `AK::SoundEngine::Query::GetPosition`
+(game object) and `GetListenerPosition(0)`, both exported by the exe (called by their mangled names; this Wwise's
+AkSoundPosition is {Position, Orientation}, AkListenerPosition {Front, Top, Position}); `captionlogic::SideOf` gives
+left / right / behind with right = top x front (Wwise's left-handed axes). Lines go on a board (four lines, repeats
+refresh, 2.5 s plus a 0.5 s fade) that the overlay draws in `menu.cpp`'s present (ImGui foreground draw list).
+F2 > Dev > Testing "Captions: log sound event names" logs every event name once, for extending the table.
+Each rule's first caption is logged (`Captions: '<text>' for event '<name>' (<side>)`). Test aid: with captions on, the
+first 50 distinct event names heard while fighting (gameplay with a combat-like sound, `*atk*`, `*whoosh*`, ... in the
+last 5 s) are kept, and after two minutes of fighting without any caption they are logged in one line
+(`Captions: no caption in 120 s of fighting; ... events heard in the fights: ...`, `captionlogic::FightNames`).
+Enemy attack wind-ups are captioned from their `*_Atk_*_Start` / `*_Attack_*Start` sounds (the construct names in
+`scripts.obsp`: `Construct_Melee_Atk_Chop_Start`, `Construct_Boss_Attack_Start`, ...); the swing (`*_Whoosh`) and the
+hit (`*_Strike`, `*_Impact`) get none. The construct fight in the Forge Lands (session 2026-12-06-6) played no such
+sound; from the names it did log: `*_Spawn_Portal` / `*_Spawn*` "Enemies appearing", `*_Impact_Hard_Ground` "Heavy
+impact", `voc_*_Idle*` "Enemy nearby", `footstep_creature_large_*` "Large enemy moving". Enemy rules also skip names containing `player`, `_death_`, `dust` or `despair` and more prefixes
+(Death's footsteps, Dust, melee / throw / scythe whooshes, `hit_`, item actors, chests). Sounds that repeat have a
+`Rule::cooldown`: shown at most once per cooldown and side (`captionlogic::Cooldowns`; idle voices and large footsteps
+5 s).
+
 ## How hooks are written safely, and the hang watchdog
 
 Hook writes are serialised. safetyhook writes a hook by making the target's code page and the trampoline's page

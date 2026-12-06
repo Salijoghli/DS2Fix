@@ -9,6 +9,7 @@ namespace fixes::enemyinfo { void Reload() {} }
 namespace fixes::hud { void Reload() {} bool PresetLayout(int, float (*)[3]) { return false; } }
 namespace fixes::framelimiter { void Reload() {} }
 namespace fixes::audio { void Reload() {} }
+namespace fixes::captions { void Reload() {} }
 namespace fixes::gearscroll { void Reload() {} }
 namespace fixes::keycombos { void Reload() {} }
 namespace fixes::keymove { void Reload() {} bool SmoothEnabled() { return false; } }

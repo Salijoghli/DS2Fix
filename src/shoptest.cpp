@@ -271,6 +271,7 @@ bool OnExternal(void*, const char* method, Value* args, unsigned n) {
     }
     Value sel[3] = {Value::String("this"), Value::String("selectDialogOption"),
                     Value::Number(static_cast<double>(g_merchantOption))};
+    g_wantShop = false;  // once: choosing the option makes the conversation ask for its options again (endless loop)
     bool ok = gfx::CallGame("A", sel, 3);
     logger::Info("ShopTest: selected the conversation's merchant option {} \"{}\": {}", g_merchantOption,
                  g_merchantLabel, ok ? "ok" : "not possible");
