@@ -18,6 +18,8 @@ struct TestState {
     uint32_t dofHits, clutHits, clutGameOn, godRayHits, godRayGameOn, hazeHits, hazeGameOn, bloomHits;
     uint32_t sharpenRuns, grainDraws;
     float lastGameMaxBlur, lastGameBloom;        // the game's own values in the latest frame
+    bool bloomLimit;                             // bloom above 1x goes through the soft limit (its pass works)
+    uint32_t bloomAddRuns;                       // soft-limit passes drawn (bloom above 1x)
     float lastGameBlurStart, lastGameBlurRange;  // the game's DoF focus (view depth where blur starts, ramp length)
     bool sharpenBeforeHud;                       // sharpening runs before the HUD (else at Present)
     uint32_t focusForced;                        // DoF passes run with the test focus (SetTestFocus)
@@ -54,6 +56,7 @@ TestState GetTestState();
 //     refraction objects draw, and the composite is asked for; HeatHaze = 0 still skips it.
 void SetTestFocus(bool on);
 void SetTestDistortion(bool on);
+
 
 // Photo mode (menu/photomode.cpp): a look drawn at Present (one pass, shaders/photo.hlsl) and the film grain. While
 // active the grain pattern holds still (the frozen picture stays the same). A default PhotoLook = off.

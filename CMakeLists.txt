@@ -290,6 +290,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_enemyinfo.cpp
         tests/test_where.cpp
         tests/test_legendrows.cpp
+        tests/test_bloom.cpp
         tests/test_splitteraim.cpp
         tests/test_splitterclick.cpp
         tests/test_gunpress.cpp
