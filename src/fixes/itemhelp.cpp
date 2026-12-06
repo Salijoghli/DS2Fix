@@ -72,6 +72,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
+#include "fixes/narration.h"
 #include "fixes/sacrifice.h"
 #include "gfx.h"
 #include "input.h"
@@ -280,6 +281,23 @@ void MarkEquipped(Value* entry) {
     if (!g_loggedEquipped) {
         g_loggedEquipped = true;
         logger::Write("ItemHelp: marked an equipped item in the inventory grid");
+    }
+}
+
+// Menu narration: the entry's name text (translated if the game left a key) for the item, read when it is highlighted.
+void NoteName(const void* item, const Value* entry) {
+    if ((entry->type & 0x8F) < 8 || !entry->objif) return;
+    std::string name = MemberString(*entry, "name");
+    if (!name.empty() && name[0] == '$')
+        if (const char* t = Translate(name.c_str())) name = t;
+    narration::NoteItemName(item, name.c_str());
+}
+bool SafeNoteName(const void* item, const Value* entry) {
+    __try {
+        NoteName(item, entry);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
     }
 }
 
@@ -1209,6 +1227,7 @@ void __fastcall DetailsDetour(void* owner, void* item, Value* out, void* movie, 
     if (InventoryOpen() && !sacrifice::InFeedDetails()) {
         g_highlighted = item;
         SafeNotePanelItem(item);  // the panel text follows every highlight change
+        narration::ItemHighlighted(item);
     }
     sacrifice::OnItemDetails(item);                 // sacrifice candidate rows: the carry-over note
     static bool logged = false;
@@ -1285,6 +1304,7 @@ void __fastcall EntryDetour(void* item, Value* out, void* movie) {
         logged = true;
         logger::Write("ItemHelp: exception while adding an explanation; entry left as the game built it");
     }
+    if (narration::Enabled()) SafeNoteName(item, out);
 }
 const char* SafeClassName(const void* item) {
     __try {

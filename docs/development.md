@@ -138,7 +138,7 @@ Options choice and takes the screen over as it opens: it copies the Game pane on
 copies of the pane's checkbox / slider rows and of its heading (one row per setting, a heading per section), points
 the tab icons at the copies and lets the movie's own code wire up focus, tabs and listeners. Changes reaching the game
 as `setOption` for DS2Fix's rows are kept from the game and written through the settings registry
-(`settings::Write`). The page is a grid: up to three columns that fit the visible part of the screen, every row of a column with its body (the dark backing) at the same left and right edge (checkbox rows at the game's size, slider rows narrowed to that width and flattened to a slot with `_xscale` / `_yscale`, their pointed ends reaching past the column; a checkbox row can't be narrowed, CLIK's scaled Constraints would shrink its label field), every row and heading one slot (43.75 px) on the same lines in every column, every column's first slot a title slot (a heading, or empty where the column goes on with a section, so every column's rows start on the same line), no lone row of a section in a column, sections whole where they fit (the tab strip without its upper box and raised 36 px, so the list has 9 slots); a tooltip (a `createTextField` with its own TextFormat in `$MenuFontLarge`, as a new field's default font draws boxes) shows a setting's short help (`settings::Tip`) right on its row (its top on the row's top, 12 px in) while the mouse rests on it, and a tab's name above its icon; long tabs scroll with the mouse wheel (the page reads it itself; `fixes/menuscroll` sends no arrow presses then), by dragging the scroll indicator, and with the focus. Tabs past the game's four get one of the character menu's category icons (`CategoryIconMC` from `SH_CLIK_Library`, attached on `m_PageMC`) over an invisible copy of a game icon that does the click. The layout maths (grid, headings, scrolling, tooltip placement, and the on-screen / grid / overlap check the in-game probe also uses) is in `src/modpagelogic.h`, unit tested for every tab at 16:9, 16:10, 21:9 and 4:3; the movie's positions are the SWF's constants, never read back from the copies while they are built. Details in `src/menu/modpage.cpp` and [The game's menus behind the Mod Settings page](#the-games-menus-behind-the-mod-settings-page).
+(`settings::Write`). The page is a grid: up to three columns that fit the visible part of the screen, every row of a column with its body (the dark backing) at the same left and right edge (checkbox rows at the game's size, slider rows narrowed to that width and flattened to a slot with `_xscale` / `_yscale`, their pointed ends reaching past the column; a checkbox row can't be narrowed, CLIK's scaled Constraints would shrink its label field), every row and heading one slot (43.75 px) on the same lines in every column, every column's first slot a title slot (a heading, or empty where the column goes on with a section, so every column's rows start on the same line), no lone row of a section in a column, sections whole where they fit (the tab strip without its upper box and raised 36 px, so the list has 9 slots); a tooltip (a `createTextField` with its own TextFormat in `$MenuFontLarge`, as a new field's default font draws boxes) shows a setting's short help (`settings::Tip`) right on its row (its top on the row's top, 12 px in) while the mouse rests on it, and a tab's name above its icon; long tabs scroll with the mouse wheel (the page reads it itself; `fixes/menuscroll` sends no arrow presses then), by dragging the scroll indicator, and with the focus. Tabs past the game's four get one of the character menu's category icons (`CategoryIconMC` from `SH_CLIK_Library`, attached on `m_PageMC`; Accessibility `character`, Cheats `stats`) over an invisible copy of a game icon that does the click; the strip's box (x 19..531) holds six icons 55 px apart (the last ends at x 500; a seventh would need a smaller step, unit tested). The layout maths (grid, headings, scrolling, tooltip placement, and the on-screen / grid / overlap check the in-game probe also uses) is in `src/modpagelogic.h`, unit tested for every tab at 16:9, 16:10, 21:9 and 4:3; the movie's positions are the SWF's constants, never read back from the copies while they are built. Details in `src/menu/modpage.cpp` and [The game's menus behind the Mod Settings page](#the-games-menus-behind-the-mod-settings-page).
 
 ## How the camera editor works
 
@@ -998,12 +998,84 @@ last 5 s) are kept, and after two minutes of fighting without any caption they a
 (`Captions: no caption in 120 s of fighting; ... events heard in the fights: ...`, `captionlogic::FightNames`).
 Enemy attack wind-ups are captioned from their `*_Atk_*_Start` / `*_Attack_*Start` sounds (the construct names in
 `scripts.obsp`: `Construct_Melee_Atk_Chop_Start`, `Construct_Boss_Attack_Start`, ...); the swing (`*_Whoosh`) and the
-hit (`*_Strike`, `*_Impact`) get none. The construct fight in the Forge Lands (session 2026-12-06-6) played no such
-sound; from the names it did log: `*_Spawn_Portal` / `*_Spawn*` "Enemies appearing", `*_Impact_Hard_Ground` "Heavy
-impact", `voc_*_Idle*` "Enemy nearby", `footstep_creature_large_*` "Large enemy moving". Enemy rules also skip names containing `player`, `_death_`, `dust` or `despair` and more prefixes
-(Death's footsteps, Dust, melee / throw / scythe whooshes, `hit_`, item actors, chests). Sounds that repeat have a
-`Rule::cooldown`: shown at most once per cooldown and side (`captionlogic::Cooldowns`; idle voices and large footsteps
-5 s).
+hit (`*_Strike`, `*_Impact`) get none.
+
+## How menu narration works
+
+`fixes/narration.cpp` speaks through SAPI 5 (`ISpVoice`, `sapi.h`, no import library: `__uuidof(SpVoice)`) on its own
+worker thread (COM multithreaded, below-normal priority), started the first time something is said. `Say()` only
+stores the newest text (UTF-16) under a mutex and sets an auto-reset event; the worker purges and speaks it with
+`SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_NOT_XML`, so the newest focus cuts off the last and no caller ever waits on
+COM. Rate, volume and voice are applied by the worker before the next text when their generation changed. Voices: the
+Voice setting's choices are built once with the settings (`narrationlogic::InstalledVoices`: the token names under
+`HKLM\SOFTWARE\Microsoft\Speech\Voices\Tokens` and `...\Speech_OneCore\Voices\Tokens`, shortened by
+`ShortVoiceName` to fit the slider row); the worker finds the token again through an `SpObjectTokenCategory` set to
+that registry path (`SetId`, `EnumTokens`; the OneCore voices work through SAPI this way on Windows 10 / 11) and
+falls back to the default voice, logged, if it is gone.
+
+Sources of text:
+- Mod Settings (`menu/modpage.cpp`): `OnFocus` (every focus change ends in the movie's `updateNavigationButton`)
+  speaks the focused row (`narrationlogic::RowSpeech`: label and `settings::Format` value, "button" for actions,
+  ", unavailable" when greyed out), with "<tab> tab." first when the tab changed; `Commit` speaks the new value, and for
+  `[Narration] Voice / Rate / Volume` a sample sentence even while narration is off.
+- The game's list dialogs and the title menu: a `fixes::hud` draw listener (game thread only) reads movies that
+  `menu::native` marked in `_root.ds2fixKind` (1 = genericselection, 2 = DLC_MainMenu): the CLIK list's `selectedIndex`
+  minus `scrollPosition` picks the renderer whose `textField.text` is the row as shown (already translated; empty
+  falls back to the data provider's key as words), the title menu's focused one of `m_MainMenu` / `m_DLCMenu` /
+  `m_CampaignMenu`. A change of that text is spoken; a list dialog seen for the first time (or after a second unseen)
+  says its `m_TitleText` first.
+- Inventory (`fixes/itemhelp.cpp`): the item list entry hook notes each entry's `name` (translated if a `$` key) per
+  item while narration is on; the details hook's highlight in the inventory speaks the highlighted item's name when it
+  moved to another item (or after 3 s).
+
+Log: the first 30 texts as `Narration: says "..."` (" (sample)" for a Voice / Rate / Volume sample while narration is
+off), then `Narration: N texts spoken so far` every 5 minutes when it changed and when narration is turned off.
+## How the accessibility input options work
+
+`src/fixes/accessinput.cpp`, decisions in `src/accessinputlogic.h` (unit tested, `tests/test_accessinput.cpp`). All off
+by default (`[Controls]`, `[Controller]`).
+
+**The controller state.** The player controller's update (`0x1402D3A28`) has its active input map build the frame's
+controller state into a local copy (`[rbp-0x70]`, map vtable `+0x68`): the keyboard map asks the input map for each
+GameplayCommandId (`0x14016AFB8`, e.g. AIMMODE 0x17 -> `+0x9F`, FOCUS 0x07 / FOCUS_TOGGLE 0x08 -> `+0x99`), the pad
+map reads its layout's buttons (`0x14023795C`; layout ids at map `+0x38..+0x74`, set by `0x140237500`: LT focus, RT
+`+0x8B`, A jump, X primary attack, Y `+0x8D` gear, B interact, RB evade, LB wrath, RS click aim, LS click Dust, D-pad
+`+0xA1..+0xA7`; the XInput device's button query `0x140752C84` maps the ids 4 / 5 to the triggers, 0x14..0x17 to A B X
+Y, 0x18 / 0x19 to LB / RB, 0x1A.. the stick clicks, Start, Back and the D-pad). Each button has a pair of bytes, "down"
+and before it "pressed"; right after the build the update sets pressed = down now and not down in the previous state
+(`[rsi+0x40]`). The player keeps the state at `+0xA00`, so `+0xA81 / +0xA82` are jump pressed / down, `+0xA83 / +0xA84`
+interact, `+0xA88 / +0xA89` primary attack, `+0xA8C / +0xA8D` gear, `+0xA98 / +0xA99` focus, `+0xA9E / +0xA9F` aim.
+
+**Aim is already a toggle.** Every reader of the aim button uses its pressed byte (`+0xA9E`, seven places), none the
+down byte, so aim mode starts and ends on a press (on foot and on Despair). Focus is read as held (`+0xA99`); the
+keyboard map's FOCUS_TOGGLE (F) flips a latch on the key's release (`0x14016B5FC`) and fills the same byte, the pad
+has no toggle. Despair's dash reads the evade press (`0x1406FAB40`, `+0xA7D`): a press, not a hold.
+
+**Lock-on toggle (controller).** A mid hook right after the build call (`patches::kPlayerInputBuilt`) runs
+`latch::Step` on the focus down byte while the active map is the pad map (its vtable slot `+0x68` is
+`patches::kPadStateBuild`), in gameplay, not riding. Elsewhere the byte passes and the latch drops.
+
+**Hold instead of mashing.** `CharacterDoInteractiveDesc` (grabs, finishers, struggles) has `ButtonMash` (`+0x2A4`
+bit 22), `ButtonMashButton` (`+0x1E0`: 0 interact, 1 jump, 2 primary attack, 3 gear, 5 any), `MashIncrement`
+(`+0x1EC`), `InitialMashValue`, `MashSuccessValue`, `MashDecayArray`. Its state's update calls the mash update
+(`0x1404AF690`, `patches::kMashUpdate`) every frame while ButtonMash is set: decay of the value (`+0x180`), then
+`+MashIncrement` for a press of the button (the player's pressed byte), or the struggle partner's path. DS2Fix hooks
+it: while the button's down byte is set and no real press came this frame, every `mash::kPeriod` (0.1 s) it sets the
+pressed byte for the length of the call and puts it back, so the game counts the press its own way.
+
+**Controller remapping.** `input::AddPadStateFilter` (the XInput import hook, before the button filters and the game):
+`padremap::Apply` builds the pad the game sees from the [Controller] rows, outside the menus (`!gamestate::InMenu`), with
+the held-across-the-switch rule; triggers stay analog on themselves. DS2Fix's own `input::ReadPad` stays physical.
+
+**Auto-run and camera keys.** Auto-run holds the move stick of the device it was started from forward: the keyboard
+through `keymove::SetStickFilter` (the player's GetMoveStick read), the pad in the state filter. Camera keys send
+relative mouse movement (`input::Send`) while held in gameplay (`camkeys::Counts`, 500 counts per second at speed 1).
+
+**Aim assist.** In the aim camera's update hook (`camera.cpp`, before the game's step) `AimAssist` takes the lock-on
+reticle's target (`enemyinfo::LockedTarget`: while aiming the game puts that reticle on the enemy the aim is over; if
+locked on before aiming, that enemy) and its position (WorldObject vtable `+0x70`), checks that the previous camera
+matrix was built from the state's yaw / pitch (`+0xA0 / +0xA4`; back row `(sin p sin y, -sin p cos y, cos p)`), and
+eases them toward it (`aimassist::Step`). The game's look step then adds the player's own input.
 
 ## How hooks are written safely, and the hang watchdog
 
@@ -1210,54 +1282,6 @@ from being subtracted, unlimited horse stamina keeps the pip the game takes from
 of taking the shot's ammo (the guns' own scripts then show full ammo pips), no gun overheat adds no heat in the same
 shot code (heat the gun already had still cools as usual), and the XP/gilt multipliers scale what `addExperience` / `addCurrency` receive (selling to a
 merchant is left alone). `DS2Fix.log` lists which cheats were found (`Cheats: installed: ...`) and logs each button.
-
-## How the assist options work (damage, game speed)
-
-`src/fixes/assist.cpp` holds the `[Assist]` settings; the math is in `src/assistlogic.h` (unit tested).
-
-**Damage taken / dealt** reuse the cheats' damage hooks (`cheats.cpp`, "assist"). Damage to Death goes through
-Player::applyDamage (0x14049BEC0): Death's own applyDamage (0x1406D9858) calls it for him and for his Soul Splitter
-bodies (split, it then copies the soul's health to Death and the other soul), so all of them count. The game's damage
-is final there: Player::applyDamage only logs the hit (0x140546E94, a 30-entry history) and sends events before it
-compares and subtracts `[event+0x28]`; armor and difficulty were applied earlier. A hit is scaled as damage taken when
-its attacker (`[event+0x160]`) is a character (the game's class isA against the Player class's parent, "Character")
-and not one of Death's bodies; everything else (falls, kill regions, traps, hazards: no character behind them) keeps
-the game's value. Damage dealt is scaled in Character / Creature applyDamage when the victim isn't one of Death's
-bodies and the attacker is (`+0x160` or `+0x168`, as one-hit kills check) or is a character of Death's faction (the
-game's getFactionID, as enemy level scaling uses it: his summons). Never scaled: hits that aren't positive (no heal,
-0 stays 0), `[event+0x21] = 4` (the player's damage pre-step 0x14049C91C replaces such a hit's damage with one of the
-victim's attributes: a set-to-value hit), and, when the factor lowers damage, hits of at least twice the victim's
-maximum health (scripted kills stay kills). The event's damage is put back after the call unless the game changed it
-(a boss script's onQueryDamage result). Bosses get the scaled hit through their script as usual, so phase gates and
-their Kill state work. One-hit kills raise the already scaled hit and put back the game's value. The first hits are
-logged (`Assist: damage taken / dealt ...`, with the attacker's and victim's vtables, and why a hit was kept).
-Achievements: the game's ending (Absalom's death script) reads `getLowestDifficulty` and unlocks A Stroll in the
-Demonic Park, Four My Brother, A True Horseman and It's Definitive by that record (scripts.obsp); DS2Fix changes
-neither the difficulty nor that record.
-
-**Game speed** uses the game's own world time scale. The game update (0x1409E65AC) works out the frame dt (QPC,
-clamped to 0.1 s, game+0x40) and, while the world runs, looks up the world component **WorldPacer** (vtable
-0x1415DB4E8, world component map World+0x170, type key 0x141EF86B0) and calls its update (vtable +0x78, 0x1408CFE1C,
-`patches::kWorldPacerUpdate`) with dt. The pacer keeps a list of timed slow-motion entries (script `beginSlowTime`,
-0x14090DDDC -> vtable +0x80; `endSlowTime`), multiplies dt by each active entry's factor (eased in and out over the
-entry's times) and returns the world dt (also at +0x1C; +0x14 / +0x20 are two more variants an entry can slow: the
-second world dt the world update gets, and the sound update's dt). The game update stores it at game+0x48 and runs
-the world with it (game vtable +0x88, and the same on game+8); the UI, HUD and Scaleform run on game+0x40. Then it
-sets the sound engine's global RTPC "Slowmo" to game+0x48 / game+0x40 (sound manager vtable +0x100 -> SetRTPCValue):
-the game's slow motion lowers the pitch. DS2Fix scales dt on the way into the pacer (an inline hook), so every world
-consumer, the game's own slow-motion entries and their timers included, sees the slower time, and takes its own
-factor out of the Slowmo ratio again (`patches::kSlowmoRatio`, mid hook before the RTPC call: xmm2 /= DS2Fix's
-factor) so the pitch only follows the game's own slow motion. Sped up (above 100 %), a frame's world dt never goes past
-the game's own 0.1 s limit. The speed applies only while `gamestate::InGameplay()` (not in cutscenes, NPC dialogue,
-other cinematic cameras, menu windows or loading); leaving gameplay drops to 100 % that frame, coming back
-eases in at 2 speed units per second. The shader clock (game+0x38, wall time) is not slowed (rain and water keep
-their speed, as in the game's own slow motion).
-
-Risks and what to watch: a slowed world steps with smaller dt, like a higher frame rate (50 % at 144 FPS is about 288
-FPS for the world). DS2Fix's frame-rate fixes take the world dt the game passes (climbing and move stuck checks,
-push balls), so they follow; game code with per-frame thresholds DS2Fix hasn't fixed (the high-FPS research list,
-e.g. #34) behaves as at that higher rate. Camera turning with a pad may be slower if the camera runs on the world dt
-(to check in game). Script timers in the world (timed challenges, delays) take longer in real time.
 
 ## How the item panel explanations work
 
@@ -1556,6 +1580,66 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   conservative; about 6 measured) and requires at most 6 lines (5 for the ability alone).
   Demonfire was shortened to fit. Beyond that the field still never cuts: it shrinks to 75 % and the panel's backing
   extends below it; with 5+ rows it spans both columns; More Info scrolls.
+
+## How the subtitle options work
+
+`src/fixes/subtitles.cpp`, layout maths and speaker table in `src/subtitlelogic.h` (unit tested). Tags as above.
+
+- **Movie** `ui_Subtitles` (dump `<dumps>\swf2\subtitles.swf`, AS in `<dumps>\as2\subtitles`): stage 1280 x 150 **[C]**.
+  `_root.subtitleText` (sprite 8, at (144.95, 33.8), scale 1.0 x 0.9577) > `allTxt` (alpha fade on the labels
+  `turnon` / `turnoff`) > `mainTxt` > `txtFld`: multi-line, word wrap, centred, `$MenuFontMedium` 22 px, #CCCCCC, drop
+  shadow; its box in subtitleText units x 0..1000, y 8.7..112.45 **[C]**. The AS also writes `txt1..txt16` (outline
+  copies) and has `bg.turnon` for `showBG`, but this SWF has no `txt<n>` clips and sprite 3 (`bg`) has no shapes, so the
+  game's subtitle background draws nothing **[C]**.
+- **Calls:** `_root.displayText(txt, showBG)`: from C++ (0x140142E56, 0x1401FF750: `MovieRoot::Invoke`, one argument)
+  and from the Subtitles script classes (`ui_core/subtitles`, `videosubtitles` for the Bink cutscenes, `cutscenesubtitle`,
+  `questsubtitles`, ...; scripts.obsp) **[C]**. The text reaches the field at once (`cycleSubtitles` -> `setText`) or,
+  while a line fades out, from sprite 8's frame 14 (`_root.cycleSubtitles()`) **[C]**. So DS2Fix works at the movie's
+  draws (`hud::AddDrawListener`): a line is new when `txtFld.text` differs from what DS2Fix left there.
+- **Size:** `subtitleText` scaled by k and centred; `txtFld._width` = min(1000, visible width / k) so a larger line wraps
+  instead of running off screen; `txtFld._height` = the text's height (no line cut); the first line stays where the game
+  puts it while the block fits `Stage.visibleRect`, else it moves up; if it still doesn't fit, k is lowered for that
+  line (never below the game's) **[C]** maths, **[U]** whether the subtitle viewport shows anything outside the
+  1280 x 150 stage (logged: `Subtitles: layout ...` with the visible area).
+- **Background:** an empty clip `allTxt.ds2fixBg` at depth -16384 (under `mainTxt`; if refused, made on top and
+  swapped under it), a black rectangle around the text block (`textWidth` x `textHeight` + 8 units), alpha = the
+  opacity. Inside `allTxt`, so it fades with the text **[L]**.
+- **Speaker names:** the voice of a dialogue line is a Wwise event named after the line (`DialogVO.LocalizationKey`,
+  e.g. `vo_z1_mq1_dlg04_line02_maker_eld`; scripts.obsp has 4686 `vo_` names; `DialogVO.Speaker` is filled in only 41
+  of them, with `MC` / `Death`, so it is no source) **[C]**; posted through the sound manager's PostEvent wrapper, which
+  `fixes/audio` hooks (`audio::SetVoiceWatcher`, events that started). The speaker is the name's last part before an
+  optional take number and variant letter (`subtitlelogic::SpeakerOf`; only speakers listed in `kSpeakers`). A new line
+  takes the newest voice event posted within 4 s before it (or 0.8 s after it), each event once; the next part of the
+  same line (the text changes without going empty for more than 0.6 s) keeps the speaker **[U]**: the order and timing
+  of voice event and text, and whether the event names carry a prefix, are logged (`Subtitles: voice event ...`,
+  `Subtitles: line ... speaker ...`). The Bink cutscenes' voices are in the video files: no event, no name **[C]**.
+  The name goes in front of the first word inside the line's opening tags (`subtitlelogic::WithSpeaker`), in the gold
+  of legendary item names.
+
+## How the menu text size and the item name tags work
+
+`src/fixes/menutext.cpp` (settings, the list dialog zoom), `src/fixes/itemhelp.cpp` (item screens),
+`src/menu/modpage.cpp` (tooltips).
+
+- **Why not every menu:** the game's menus are fixed layouts of fixed-size text fields (the inventory's property cells
+  236 px wide in two columns, the Options rows, the character stats at the screen's right edge); larger text there is
+  cut or runs into the next element. Scaling whole screens (the inventory page) would push the panel over the grid and
+  the stats off screen. So only these grow: the More Info description (`ScrollingTextBox.m_Text`: after each new text,
+  `setTextFormat` with the TextFormat that `getTextFormat()` gives for the whole text (only what is the same across it,
+  so DS2Fix's coloured spans stay) and size = the first character's size x k; then the component's own reset: `_y` 0,
+  `m_Scrollbar.setScrollProperties(1, 0, height)`, position 0, shown when taller than `m_BaseHeight`); DS2Fix's panel
+  text (`ds2Ability`, `ds2Help`: base size x k, then the usual step down to 75 % of that and the backing); the Mod
+  Settings tooltip (font size and width x k; `TipPlace` keeps it on screen, unit tested at 150 %); and the list dialog
+  `ui_GenericSelection` (pause menu): `m_PageMC` zoomed about its centre (getBounds at 100 %), at most as far as it
+  stays on the 1280 x 720 stage, once its intro (frames 1-10) has played and not during its outro (18+). The dim
+  behind it is `_root`'s and stays.
+- **Item name tags:** in the item list entry builder hook (every item screen), for entries with `isEquipment`: the
+  entry's `name` gets " (<rarity>, level too high)" (`itemhelplogic::NameWithTags`). Rarity = the entry's `rarity`
+  (item+0x308, else the description's Rarity): 0..3 named after the item generator's tiers `LevelRange_Rarity_Common /
+  Enchanted / Rare / Elite` **[L]** (order not confirmed against the frame colours), 4 = legendary (every legendary's
+  Rarity) **[C]**, 5 = possessed (RarityLevels[5] carries the Possessed pickup title) **[C]**. Too high = the entry's
+  `levelRequirement` above Death's level (`leveldefer::PlayerLevel`); the inventory's own red level text
+  (`m_LevelRequirement`) is unchanged.
 
 ## The game's menus behind the Mod Settings page
 

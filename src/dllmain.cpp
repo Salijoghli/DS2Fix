@@ -112,6 +112,7 @@
 #include "fixes/blackbars.h"
 #include "fixes/audio.h"
 #include "fixes/captions.h"
+#include "fixes/narration.h"
 #include "fixes/gearscroll.h"
 #include "fixes/itemhelp.h"
 #include "fixes/menuscroll.h"
@@ -171,6 +172,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::lightfade::Install();
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
     menu::native::Install(g_dir);
+    fixes::narration::Install();  // after native (marks the list movies it reads) and hud (draw listener)
     fixes::title::Install();  // after native (gfx hooks), hud (draw listener) and loadtimes (tick listener order)
     fixes::postfx::Install();
     fixes::leveldefer::Install();  // after camera / gamestate, before cheats hooks addExperience
