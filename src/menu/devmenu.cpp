@@ -21,6 +21,7 @@
 #include "fixes/devtools.h"
 #include "fixes/gearscroll.h"
 #include "fixes/gun.h"
+#include "fixes/foundry.h"
 #include "fixes/hud.h"
 #include "fixes/rolleyball.h"
 #include "fixes/savebackup.h"
@@ -283,6 +284,10 @@ void Testing() {
     if (ImGui::Checkbox("Ball: Abyssal Forge stuck balls", &forgeBall)) fixes::rolleyball::SetAbyssalForgeFix(forgeBall);
     ImGui::SameLine();
     ImGui::TextDisabled("on: a DLC ball that won't move while Death tries at it (90 s) or fell out goes back to its spot");
+    bool thirdStone = fixes::foundry::ThirdStoneFix();
+    if (ImGui::Checkbox("Foundry: third heartstone", &thirdStone)) fixes::foundry::SetThirdStoneFix(thirdStone);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: Karn is asked again when the third heartstone lies in Rm12 and he never picked it up");
 }
 // Developer switches kept in DS2Fix.ini but not on the Mod Settings page or the player tabs ([CrashLog] Enabled,
 // [Debug] VerboseLog; missing keys read as the defaults). Saved to the ini.
