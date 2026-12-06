@@ -12,8 +12,8 @@
 //   2. picks the possessed weapon with the fewest special abilities, and up to two abilities it lacks: a data one
 //      (Lich Lightning, ...) and a script one (Fate preferred, else Midas Touch, Execution, ...);
 //   3. for each: logs the panel note, runs the decision and copy a sacrifice runs with the roll forced to win (100 %),
-//      and checks the copy (one more modifier, ability listed, attached, same attribute / combat effect counts, the
-//      note now says "already has", a second copy refused);
+//      and checks the copy (one more modifier, ability listed, attached, abilities after the stats, same attribute /
+//      combat effect counts, the note now says "already has", a second copy refused);
 //   4. for the script ability also starts its source script for the weapon the way the equip watcher does (stand-in
 //      attached to the weapon's owner, onEquip) and checks that the script's getOwner() is the player; with Fate it
 //      checks the effect too: onEquip puts the Guillotine buff item in the inventory and onUnequip takes it out. Then

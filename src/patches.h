@@ -1572,6 +1572,17 @@ inline constexpr int kAttachToObjectTypeLea = 0x30;  // lea r8, [rip+X]: X holds
 inline constexpr PatchSpec kSacrificeDescCall{
     "sacrifice.descCall", "49 8B CF E8 ?? ?? ?? ?? 8B 88 6C 04 00 00 C1 E9 07", 3, 0x542645, 0};
 
+// Possessed weapon level-up preview: the passive increases (0x14059E68C, (Ref<item>*, Vector* out) -> out; only caller
+// the possessed helper's sacrifice callback 0x14019C292, its "passiveAttributeIncreases"). One 16-byte entry
+// {attributeId, value now, attributeId, value next level} per attribute modifier of every item modifier, also a
+// special ability's label attribute (no attribute: id -2), shown as "INVALID ID -1 > -1". Inline hook: such entries
+// are taken out.
+inline constexpr PatchSpec kPassiveIncreases{
+    "sacrifice.passiveIncreases",
+    "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 88 48 81 EC 40 01 00 00 48 C7 45 88 FE FF FF FF 48 89 58 18 "
+    "0F 29 70 B8 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 20 4C 8B E2 48 89 54 24 60 48 89 55 80",
+    0, 0x59E68C, 0};
+
 // ---- Carried-over abilities in combat (src/fixes/sacrificefire.cpp; logging only, the hooks call the original) ----
 // Raise a script event with one argument on an object and its event handlers (0x14052D718): (object, const Name*
 // event, Handle* arg) -> bool. The attacker's hit raises "onHitVictim" with the HitInfo (0x1405426E5; HitInfo byte
@@ -1779,7 +1790,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
                                  kFindObjectByName, kExecuteEvent, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
-                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kItemCanAddTo, kStackCanAddTo,
+                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kEventRaise, kEnhancementApply, kItemCanAddTo, kStackCanAddTo,
                                  kCineModuleInput,
                                  kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
                                  kCineManagerUpdate, kDelayInput, kTimerTick,
