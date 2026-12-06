@@ -10,6 +10,11 @@
 #include "randomizerlogic.h"
 
 namespace fixes::randomizer {
+// Not tested in game yet: while false the fix is not installed, [Randomizer] in DS2Fix.ini is ignored and the Mod
+// Settings rows are greyed out. Set to true once it has been tested.
+constexpr bool kAvailable = false;
+inline bool Available() { return kAvailable; }
+
 void Install();  // after fixes::arena (shares its encounter spawn step hook)
 void Reload();   // settings changed
 bool Enabled();  // [Randomizer] Enabled as last read

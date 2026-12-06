@@ -6,6 +6,11 @@
 // tables. Never lowers an enemy; bosses only with their own switch. The decision is in src/scalinglogic.h.
 
 namespace fixes::levelscaling {
+// Not tested in game yet: while false the fix is not installed, [LevelScaling] in DS2Fix.ini is ignored and the
+// Mod Settings rows are greyed out. Set to true once it has been tested.
+constexpr bool kAvailable = false;
+inline bool Available() { return kAvailable; }
+
 void Install();
 void Reload();            // re-read settings (menu)
 bool Enabled();           // [LevelScaling] Enabled (menu: the other rows are greyed out while off)

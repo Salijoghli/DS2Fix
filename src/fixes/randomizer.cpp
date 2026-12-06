@@ -396,7 +396,7 @@ uintptr_t CallTarget(uintptr_t insn) {
 }  // namespace
 
 void Reload() {
-    bool enabled = config::GetBool(kSection, L"Enabled", false);
+    bool enabled = kAvailable && config::GetBool(kSection, L"Enabled", false);
     bool stable = config::GetBool(kSection, L"Stable", true);
     int seed = config::GetInt(kSection, L"Seed", 1);
     if (seed < 0 || seed > 9999) seed = 1;
@@ -414,6 +414,10 @@ int Swaps() { return g_swaps; }
 bool Enabled() { return g_enabled; }
 
 void Install() {
+    if (!kAvailable) {
+        logger::Info("Randomizer: not installed: untested, disabled for now ([Randomizer] in DS2Fix.ini is ignored)");
+        return;
+    }
     LARGE_INTEGER qpc;
     QueryPerformanceCounter(&qpc);
     g_nonce = rl::Mix(static_cast<uint64_t>(qpc.QuadPart) ^ GetCurrentProcessId());
