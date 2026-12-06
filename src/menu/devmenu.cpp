@@ -244,6 +244,18 @@ void Testing() {
     if (ImGui::Checkbox("Right side: medallion unflipped", &medallion)) fixes::hud::SetKeepMedallion(medallion);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the medallion glyph reads as in the game (its frame stays mirrored); off: all mirrored");
+    bool liftRide = fixes::camera::LiftRide();
+    if (ImGui::Checkbox("Lift: camera rides along", &liftRide)) fixes::camera::SetLiftRide(liftRide);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: on a moving lift the camera moves with it; off: the game's (drifts with Camera Autocenter off)");
+    bool liftJump = fixes::camera::LiftJumpGame();
+    if (ImGui::Checkbox("Lift: jumps keep the game's camera", &liftJump)) fixes::camera::SetLiftJumpGame(liftJump);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: no jump camera hold for a jump on a moving lift; off: held like any jump");
+    bool railOffset = fixes::camera::RailNoOffset();
+    if (ImGui::Checkbox("Rail cameras: no height/side offset", &railOffset)) fixes::camera::SetRailNoOffset(railOffset);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: elevator ride cameras (TrackCameraState) get no [Camera] Height / Side; off: they do");
 }
 // Developer switches kept in DS2Fix.ini but not on the Mod Settings page or the player tabs ([CrashLog] Enabled,
 // [Debug] VerboseLog; missing keys read as the defaults). Saved to the ini.
