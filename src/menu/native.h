@@ -1,6 +1,6 @@
 #pragma once
 // "Mod Settings" and "Restart from checkpoint" entries in the game's own pause menu, "Mod Settings" in the title menu
-// (see docs/native-mod-menu.md).
+// (see docs/development.md, The game's menus behind the Mod Settings page).
 
 #include <string>
 #include <vector>
@@ -21,6 +21,11 @@ void TestChoosePhotoRow();
 // Test probe (pausetest): the next pause menu leaves out Photo mode (drop 1) or Restart and Photo mode (2), as when
 // photo mode isn't available or in a state without Restart. Any thread.
 void SetTestDrop(int drop);
+// The next genericpopup text the game sends as `key` (its raw "$..." localization key) is shown as `text` (HTML)
+// instead, and the popup is fitted to it as usual. One shot; an empty text clears it. Game thread. For
+// fixes/sacrifice's warning before a legendary is sacrificed (the game's possessed weapon popup, its own title and
+// buttons).
+void SetPopupText(const char* key, const std::string& text);
 // getActiveSaveSlot (int(void*), `this` unused: the active save slot), taken from Save.loadContinueGame before
 // Restart from checkpoint hooks it; 0 if not found. For fixes/title, which must not resolve that hooked pattern again.
 uintptr_t ActiveSaveSlotFunction();

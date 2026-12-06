@@ -195,6 +195,8 @@ void Run() {
               label + ": same attribute and combat effect modifiers as the source");
         check(sac::NoteFor(p, src.item).find("already has") != std::string::npos,
               label + ": the note then says the weapon already has it");
+        check(sac::WarnFor(p, src.item).find("already has") != std::string::npos,
+              label + ": the sacrifice question then says the weapon already has it");
         check(sac::SacrificeAbility(p, src.ab, true) == nullptr, label + ": a second copy is refused");
         if (src.ab.script) {
             std::string cls = scr::ClassFor(p, src.ab.key);
