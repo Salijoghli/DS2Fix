@@ -337,3 +337,20 @@ TEST_CASE("itemhelp: text checks of the item text probe") {
     CHECK(TextIssue("cut \xC3") == "invalid UTF-8");
     CHECK(TextIssue("bell\x07") == "control character 7");
 }
+
+TEST_CASE("itemhelp: rarity word and level marker after the item name") {
+    CHECK(std::string(RarityWord(0)) == "Common");
+    CHECK(std::string(RarityWord(4)) == "Legendary");
+    CHECK(std::string(RarityWord(5)) == "Possessed");
+    CHECK(RarityWord(-1) == nullptr);
+    CHECK(RarityWord(6) == nullptr);
+    CHECK(NameWithTags("Mace of Ruin", 4, false) == "Mace of Ruin (Legendary)");
+    CHECK(NameWithTags("Mace of Ruin", 4, true) == "Mace of Ruin (Legendary, level too high)");
+    CHECK(NameWithTags("Mace of Ruin", -1, true) == "Mace of Ruin (level too high)");
+    CHECK(NameWithTags("Mace of Ruin", -1, false) == "Mace of Ruin");
+    CHECK(NameWithTags("Mace of Ruin", 9, false) == "Mace of Ruin");  // unknown rarity: no word
+    CHECK(NameWithTags("", 2, true) == "");
+    // An entry built twice keeps one set of tags.
+    std::string once = NameWithTags("Axe", 2, true);
+    CHECK(NameWithTags(once, 2, true) == once);
+}

@@ -35,3 +35,4 @@ namespace fixes::appearance { void Reload() {} bool ChoiceAvailable(const wchar_
 namespace fixes::appearancemenu { void OpenCatalogAction() {} bool CatalogAvailable() { return true; } }
 namespace fixes::assist { void Reload() {} }
 namespace fixes::subtitles { void Reload() {} bool BackgroundOn() { return true; } }
+namespace fixes::menutext { void Reload() {} }

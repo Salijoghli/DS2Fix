@@ -102,6 +102,7 @@
 #include "input.h"
 #include "log.h"
 #include "menu/menu.h"
+#include "fixes/menutext.h"
 #include "modpagelogic.h"
 #include "narrationlogic.h"
 #include "settings.h"
@@ -463,6 +464,7 @@ constexpr const char* kTipFont = "$MenuFontLarge";
 constexpr double kTipColor = 0xDDDDDD, kTipSize = 15, kTipPad = 6, kTipDelay = 0.5;
 constexpr int kIconKey = 100000;  // hover / tooltip key of tab icon k: kIconKey + k (rows: their index)
 bool g_tipOk = false;          // the tooltip clip was made and draws letters
+double g_tipScale = 1;         // the text size the tooltip field has (Accessibility > Text, [MenuText] Size)
 int g_tipRow = -1, g_tipTab = -1;  // what the tooltip shows (a row, or kIconKey + icon; -1: hidden)
 int g_hoverRow = -1;           // the row or icon under the mouse, and since when
 double g_hoverSince = 0;
@@ -511,6 +513,7 @@ void MakeTip() {
     std::string f = kTipFmt, t = kTipText;
     SetStr(f + ".font", kTipFont);
     SetNum(f + ".size", kTipSize);
+    g_tipScale = 1;
     SetNum(f + ".color", kTipColor);
     SetStr(f + ".align", "left");
     SetNum(f + ".leading", 1);
@@ -552,11 +555,21 @@ ml::Rect RowBody(const Tab& t, const Row& r) {
 bool ShowTipText(const std::string& text, const ml::Rect& anchor, int key, int tab, bool over) {
     if (text.empty()) return false;
     std::string f = kTipText;
+    // Accessibility > Text: the tooltip's size and, with it, its width (the same words per line).
+    double k = fixes::menutext::TextScale();
+    if (std::fabs(k - g_tipScale) > 0.001) {
+        gfx::Value fmt;
+        SetNum(std::string(kTipFmt) + ".size", kTipSize * k);
+        if (gfx::GetValue(g_root, kTipFmt, fmt) && IsObject(fmt)) gfx::Invoke(g_root, (f + ".setNewTextFormat").c_str(), &fmt, 1);
+        gfx::ReleaseValue(fmt);
+        SetNum(f + "._width", ml::kTipTextW * k);
+        g_tipScale = k;
+    }
     SetStr(f + ".text", text);
     double tw = 0, th = 0;
     Num(f + ".textWidth", tw);
     Num(f + ".textHeight", th);
-    double w = std::min(ml::kTipTextW, tw + 6) + 2 * kTipPad, h = th + 6 + 2 * kTipPad;
+    double w = std::min(ml::kTipTextW * g_tipScale, tw + 6) + 2 * kTipPad, h = th + 6 + 2 * kTipPad;
     SetNum(f + "._height", th + 8);
     g_tipRect = ml::TipPlace(g_area.vis, anchor, w, h, over);
     std::string tip = kTip;

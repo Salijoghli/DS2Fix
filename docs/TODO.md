@@ -109,6 +109,9 @@ Open decisions:
     event" / "line" lines from a conversation: are the voice events named after the line, posted before the text?)
   - rarity as a word, a "level too high" marker
   - no blur at 0 % camera shake, a centre dot (both built, In progress)
+  - rarity as a word, a "level too high" marker: In progress: built, waiting for an in-game check (the rarity words
+    against the name colours; the longer name in the item panel's header)
+  - no blur at 0 % camera shake, a centre dot
   - mono audio
   - no blur at 0 % camera shake, a centre dot
   - mono audio (built, In progress)
@@ -120,7 +123,8 @@ Open decisions:
   - captions for important sounds (built, In progress)
   - flash reduction
   - colour-blind filter
-  - larger menu text
+  - larger menu text: In progress: built, waiting for an in-game check (More Info, DS2Fix's panel text, Mod Settings
+    tooltips, the pause menu zoomed at 150 %); the game's fixed-size fields (property rows, Options, stats) stay
   - controller remapping
   - menu narration (built, In progress; button prompts not read)
   - aim assist

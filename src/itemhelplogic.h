@@ -610,4 +610,27 @@ inline bool Overlap(const Box& a, const Box& b) {
            b.y < a.y + a.h;
 }
 
+// ---- Rarity word and "level too high" after an item's name (Accessibility > Text, [ItemPanel])
+// The item's rarity as the list entry builder sets the entry's `rarity` (item+0x308, else its description's Rarity;
+// index into RarityLevels): 0..3 are the loot tiers the item generator calls Common, Enchanted, Rare and Elite
+// (LevelRange_Rarity_* in scripts.obsp), 4 the legendaries (Rarity = 4 in every legendary's data), 5 the possessed
+// weapons (their RarityLevels[5] carries the "Possessed" pickup title). nullptr for anything else.
+inline const char* RarityWord(int rarity) {
+    static const char* const kWords[] = {"Common", "Enchanted", "Rare", "Elite", "Legendary", "Possessed"};
+    return rarity >= 0 && rarity < 6 ? kWords[rarity] : nullptr;
+}
+
+// The name with the tags in parentheses: "Mace of Ruin (Legendary, level too high)". `rarity` < 0: no rarity word;
+// tooHigh: the level marker. A name that already ends in the same tags (an entry built twice) is returned unchanged.
+inline std::string NameWithTags(const std::string& name, int rarity, bool tooHigh) {
+    std::string tags;
+    if (const char* w = RarityWord(rarity)) tags = w;
+    if (tooHigh) tags += std::string(tags.empty() ? "" : ", ") + "level too high";
+    if (tags.empty() || name.empty()) return name;
+    std::string suffix = " (" + tags + ")";
+    if (name.size() >= suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0)
+        return name;
+    return name + suffix;
+}
+
 }  // namespace itemhelplogic
