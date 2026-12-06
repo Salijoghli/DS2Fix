@@ -1227,30 +1227,6 @@ of taking the shot's ammo (the guns' own scripts then show full ammo pips), no g
 shot code (heat the gun already had still cools as usual), and the XP/gilt multipliers scale what `addExperience` / `addCurrency` receive (selling to a
 merchant is left alone). `DS2Fix.log` lists which cheats were found (`Cheats: installed: ...`) and logs each button.
 
-## How the assist options work (damage)
-
-`src/fixes/assist.cpp` holds the `[Assist]` settings; the math is in `src/assistlogic.h` (unit tested).
-
-**Damage taken / dealt** reuse the cheats' damage hooks (`cheats.cpp`, "assist"). Damage to Death goes through
-Player::applyDamage (0x14049BEC0): Death's own applyDamage (0x1406D9858) calls it for him and for his Soul Splitter
-bodies (split, it then copies the soul's health to Death and the other soul), so all of them count. The game's damage
-is final there: Player::applyDamage only logs the hit (0x140546E94, a 30-entry history) and sends events before it
-compares and subtracts `[event+0x28]`; armor and difficulty were applied earlier. A hit is scaled as damage taken when
-its attacker (`[event+0x160]`) is a character (the game's class isA against the Player class's parent, "Character")
-and not one of Death's bodies; everything else (falls, kill regions, traps, hazards: no character behind them) keeps
-the game's value. Damage dealt is scaled in Character / Creature applyDamage when the victim isn't one of Death's
-bodies and the attacker is (`+0x160` or `+0x168`, as one-hit kills check) or is a character of Death's faction (the
-game's getFactionID, as enemy level scaling uses it: his summons). Never scaled: hits that aren't positive (no heal,
-0 stays 0), `[event+0x21] = 4` (the player's damage pre-step 0x14049C91C replaces such a hit's damage with one of the
-victim's attributes: a set-to-value hit), and, when the factor lowers damage, hits of at least twice the victim's
-maximum health (scripted kills stay kills). The event's damage is put back after the call unless the game changed it
-(a boss script's onQueryDamage result). Bosses get the scaled hit through their script as usual, so phase gates and
-their Kill state work. One-hit kills raise the already scaled hit and put back the game's value. The first hits are
-logged (`Assist: damage taken / dealt ...`, with the attacker's and victim's vtables, and why a hit was kept).
-Achievements: the game's ending (Absalom's death script) reads `getLowestDifficulty` and unlocks A Stroll in the
-Demonic Park, Four My Brother, A True Horseman and It's Definitive by that record (scripts.obsp); DS2Fix changes
-neither the difficulty nor that record.
-
 ## How the item panel explanations work
 
 `src/fixes/itemhelp.cpp`: the explanation of each named special ability (and "Scales with Death's level.") under

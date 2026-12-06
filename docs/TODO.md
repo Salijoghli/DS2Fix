@@ -31,10 +31,6 @@ Built for v0.6.1 (CHANGELOG.md):
   check the RideTest RESULT, a normal landing at Z3_LD_Rm01 and the autosave, then switch it on always.
 
 Built on work/acc-gameplay (accessibility, not released):
-- [ ] **Damage taken / dealt** (2026-12-06): at 50 % taken and 200 % dealt, fight a few enemy types, an enemy with a
-  ranged attack and a boss (its phases still change); fall into a pit and step on a trap (damage unchanged); use
-  Exhume / Murder and Soul Splitter (their hits count). Read the `Assist: damage ...` lines (attacker / victim
-  vtables, kept hits). Then 200 % taken / 50 % dealt once.
 Accessibility (2026-12-06, off by default):
 - [ ] **Mono audio** (`[Audio] Mono`): with headphones, a sound from one side (an enemy left of Death) is heard in both
   ears, turning it off brings the stereo back; `Audio: mono on` in the log (no "NOT applied"); also on a 5.1 / 7.1
@@ -94,37 +90,12 @@ Open decisions:
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.
 
 ### After 1.0
-- [ ] **Accessibility ideas** (2026-12-01; damage sliders built on work/acc-gameplay, see In progress; no game speed),
-  in order:
-  - subtitle size and background box
-- [ ] **Accessibility ideas** (2026-12-01; not started; no damage sliders, no game speed), in order:
-  - subtitle size and background box: In progress: built, waiting for an in-game check (Accessibility > Subtitles;
-    check the size at 100 / 150 / 200 % with a long line, in a dialogue and over a video cutscene, the box, the log's
-    "Subtitles: layout" lines)
-  - speaker names in subtitles: In progress: built, waiting for an in-game check (needs the log's "Subtitles: voice
-    event" / "line" lines from a conversation: are the voice events named after the line, posted before the text?)
-  - rarity as a word, a "level too high" marker
-  - no blur at 0 % camera shake, a centre dot (both built, In progress)
-  - rarity as a word, a "level too high" marker: In progress: built, waiting for an in-game check (the rarity words
-    against the name colours; the longer name in the item panel's header)
-  - no blur at 0 % camera shake, a centre dot
-  - mono audio
-  - no blur at 0 % camera shake, a centre dot
-  - mono audio (built, In progress)
-  - aim as a toggle (and other holds)
-  - hold instead of button mashing
-  - captions for important sounds
-  - flash reduction (built, In progress)
-  - colour-blind filter (built, In progress)
-  - captions for important sounds (built, In progress)
-  - flash reduction
-  - colour-blind filter
-  - larger menu text: In progress: built, waiting for an in-game check (More Info, DS2Fix's panel text, Mod Settings
-    tooltips, the pause menu zoomed at 150 %); the game's fixed-size fields (property rows, Options, stats) stay
-  - controller remapping
-  - menu narration (built, In progress; button prompts not read)
-  - aim assist
-  - one-handed play
+- [ ] **Accessibility** (2026-12-06; Mod Settings > Accessibility; no damage sliders, no game speed: the game's
+  difficulty covers them). Built, waiting for an in-game check (details under In progress): subtitle size and
+  background box, speaker names, larger menu text, rarity word and "level too high" marker, no blur at 0 % shake,
+  centre dot, flash reduction, colour-blind filter, mono audio, sound captions, menu narration. Not started yet:
+  aim as a toggle (and other holds), hold instead of button mashing, controller remapping, aim assist, one-handed
+  play (being built on work/acc-input).
 - [ ] **Screen-space graphics**: contact shadows, reflections, global illumination and an "Ultra RT" preset (no
   "RTX" in the name); notes in docs/development.md, "Renderers". (2026-11-28)
 

@@ -18,7 +18,6 @@
 
 #include "fixes/appearance.h"
 #include "fixes/appearancemenu.h"
-#include "fixes/assist.h"
 #include "fixes/audio.h"
 #include "fixes/captions.h"
 #include "fixes/narration.h"
@@ -571,19 +570,6 @@ std::vector<Setting> Build() {
              nullptr, {}, false, Reload, Enabled, kOff});
     }
 
-    // ---- Accessibility: assist (damage) ([Assist], fixes/assist.cpp)
-    {
-        using fixes::assist::Reload;
-        add({"Accessibility/Assist", L"Assist", L"DamageTaken", "Damage taken",
-             "How much damage Death takes from enemies, whatever the difficulty. 100% = the game's own, 50% = half. "
-             "Falls, traps and the game's scripted kills are unchanged. The difficulty is not changed: the game's "
-             "difficulty achievements go by the difficulty only.",
-             K::Float, 100, 25, 200, "%.0f%%", nullptr, {}, false, Reload});
-        add({"Accessibility/Assist", L"Assist", L"DamageDealt", "Damage dealt",
-             "How much damage Death's attacks do, whatever the difficulty. Counts his summons and Soul Splitter bodies "
-             "too. 100% = the game's own, 200% = double. Bosses still go through their fight phases.",
-             K::Float, 100, 50, 300, "%.0f%%", nullptr, {}, false, Reload});
-    }
     // ---- Accessibility: sound (mono audio)
     add({"Accessibility/Sound", L"Audio", L"Mono", "Mono audio",
          "Both ears (or every speaker) hear the whole game sound: left and right are mixed together. For hearing on "
