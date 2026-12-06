@@ -49,6 +49,7 @@
 #include "collecttest.h"
 #include "loadtest.h"
 #include "titletest.h"
+#include "barstest.h"
 #include "input.h"
 #include "menu/menu.h"
 #include "menu/native.h"
@@ -100,6 +101,7 @@
 #include "fixes/resolution.h"
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
+#include "fixes/blackbars.h"
 #include "fixes/audio.h"
 #include "fixes/gearscroll.h"
 #include "fixes/itemhelp.h"
@@ -143,6 +145,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::cursor::Install();  // after gamestate and background: its state log reads them
     fixes::fov::Install();
     fixes::camera::Install();  // after fov: uses its cinematic camera check
+    fixes::blackbars::Install();  // [Camera] NoLockOnBars / NoCutsceneBars
     fixes::drawdistance::Install();
     fixes::hud::Install();
     fixes::radialmenu::Install();
@@ -224,6 +227,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     pausetest::Install(g_dir);  // pause menu flicker check (DS2Fix_pausetest "delay=<s>"); after menu::native
     loadtest::Install(g_dir);  // load time comparison (Restart from checkpoint); nothing without the flag file
     titletest::Install();  // launch -> title -> gameplay timing; nothing without the flag file
+    barstest::Install(g_dir);  // black bars check; nothing without the flag file
     diag::Install(g_dir);  // last: the patch summary covers every hook above; watchdog / health thread
     diagtest::Install(g_dir);  // diagnostics check (export, fake freeze); nothing without the flag file
     fixes::title::NoteHooksDone();  // Start in your last save picks the save once this is over
