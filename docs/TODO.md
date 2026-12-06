@@ -40,6 +40,9 @@ Released in v0.6.0, F2 test switches still in:
 Accessibility (picture), work/acc-visual:
 - [ ] **No blur at 0 % camera shake** (2026-12-06): Camera shake 0 % in a fight (hits, a slam, a heavy landing) and in
   a cutscene with a shake: no radial blur (log `Camera: shake blur removed`); 50 % = half the blur.
+- [ ] **Colour-blind filter** (2026-12-06): each type at 100 % and 50 % in a colourful scene, screenshots compared with
+  off (greys unchanged, reds / greens shifted); Colour filter on HUD: the HUD, inventory rarity colours and the title
+  screen filtered too, no double filtering; log `PostFX: colour-blind filter (...) running ...`.
 
 Open decisions:
 - [ ] F2 menu hidden in release builds?
@@ -74,7 +77,7 @@ Open decisions:
   - hold instead of button mashing
   - captions for important sounds
   - flash reduction
-  - colour-blind filter
+  - colour-blind filter (built, In progress)
   - larger menu text
   - controller remapping
   - menu narration
