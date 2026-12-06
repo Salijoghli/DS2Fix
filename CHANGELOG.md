@@ -18,6 +18,9 @@ Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 - **Colour-blind filter** (off): Accessibility → **Colour-blind filter** (`[Vision] ColorBlind`: Protanopia,
   Deuteranopia or Tritanopia) shifts colours that are hard to tell apart so they differ again, with a strength
   (`ColorBlindStrength`, 100 %) and optionally over the HUD and menus too (`ColorBlindHud`, off).
+- **Flash reduction** (off): Accessibility → **Flash reduction** (`[Vision] FlashReduction`, 0-100 %) holds back
+  sudden bright flashes of the 3D picture (white flashes, lightning, explosions); lasting changes come through within
+  a second. The HUD is never dimmed.
 
 ## v0.6.1 (2026-12-06)
 

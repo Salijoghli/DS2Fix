@@ -707,6 +707,18 @@ default). The maths is in `src/accvisuallogic.h` (unit tested in `tests/test_acc
   back buffer (HUD, menus, title screen; then not before the HUD as well). Greys are unchanged at any strength; the
   unit tests check that colour pairs each deficiency confuses end up at least 1.5x further apart as that viewer sees
   them.
+- **Flash reduction**: a temporal limit on how fast the 3D picture may brighten, region by region, before the HUD
+  (so the HUD and menus opening are never dimmed), in the post chain after sharpening. Per frame: the frame is
+  copied at a quarter size (StretchRect, linear); `flash_tiles.hlsl` reduces it to 32 x 18 tile lumas (gamma-space
+  luma, 16 bilinear taps per tile; 16-bit float targets, 8-bit if those can't be made); `flash_apply.hlsl` multiplies
+  the frame (blend ZERO / SRCCOLOR, no full-size copy) by `allowed / luma`, where allowed = the tile's adapted level +
+  `rise` (bilinear between tiles, colours kept); `flash_adapt.hlsl` writes the next adapted levels into the other of
+  two ping-pong textures: down to the tile's luma at once, up by `1 - exp(-dt / tau)` of the way (the same in time at
+  any frame rate). Strength sets rise 0.5 -> 0.08 and tau 0.1 -> 0.5 s (`accvisual::FlashFor`). Without a limiter
+  frame for 0.25 s (menus, loading, switched off) it starts over from the current picture. Why tiles and not per
+  pixel: a per-pixel history leaves trails behind anything that moves; per tile, moving lights are a small part of
+  their tile's average and pass, while a flash lights whole tiles. Not covered: flashes the game draws in the HUD
+  layer (its screen fades are HUD movies, `HudScreenFade`); that is for the in-game check.
 
 ## How the damage numbers guard works
 

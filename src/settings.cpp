@@ -313,6 +313,12 @@ std::vector<Setting> Build() {
         add({kVis, L"Vision", L"ColorBlindHud", "Colour filter on HUD",
              "The colour-blind filter also covers the HUD, the menus and the title screen. Off = only the 3D picture.",
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, filterOn, kPickFilter});
+        add({kVis, L"Vision", L"FlashReduction", "Flash reduction",
+             "Holds back sudden bright flashes (white flashes, lightning, explosions): parts of the 3D picture may "
+             "brighten only a little at once and the rest over a fraction of a second. 0 = off. Higher values limit "
+             "more and adapt slower (walking out into daylight takes up to a second at 100%). The HUD is never "
+             "dimmed.",
+             K::Float, 0, 0, 100, "%.0f%%", nullptr, {}, false, Reload});
     }
     // ---- Startup
     add({"General/Startup", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,
@@ -592,6 +598,7 @@ std::vector<Setting> Build() {
         {L"Cheats", L"CollectBookOfTheDead", "Finishes every Book of the Dead chapter still missing. Changes your save."},
         {L"Vision", L"ColorBlind", "Shifts colours a colour-blind viewer confuses so they differ again."},
         {L"Vision", L"ColorBlindHud", "The colour-blind filter also covers the HUD, the menus and the title screen."},
+        {L"Vision", L"FlashReduction", "Holds back sudden bright flashes (white flashes, lightning, explosions)."},
     };
     for (auto& x : s)
         for (auto& k : kTips)
