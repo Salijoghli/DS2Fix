@@ -1,6 +1,7 @@
 #pragma once
-// Accessibility picture options (src/fixes/postfx.cpp, [Vision]): the colour-blind filter's matrix. Pure, unit tested
-// (tests/test_accvisual.cpp) without a game; shaders/colorfilter.hlsl applies it per pixel.
+// Accessibility picture options (src/fixes/postfx.cpp, [Vision]): the colour-blind filter's matrix and the flash
+// reduction's limit curve. Pure, unit tested (tests/test_accvisual.cpp) without a game; the shaders
+// (shaders/colorfilter.hlsl, flash_tiles.hlsl, flash_apply.hlsl, flash_adapt.hlsl) do the same maths per pixel.
 //
 // Colour-blind filter (daltonization). For each type the colours a viewer with that deficiency sees are simulated with
 // Machado, Oliveira and Fernandes' matrices (2009, severity 1.0, linear RGB): Sim. What gets lost is the error
@@ -9,6 +10,15 @@
 //   out = c + s * E * (I - Sim) * c  =  M * c,  M = I + s * E * (I - Sim)
 // one 3x3 matrix per type and strength s (0..1), applied in linear light (the shader linearises with 2.2). Every row
 // of Sim sums to 1, so greys (and black / white) come out unchanged at any strength.
+//
+// Flash reduction. A temporal limit on how fast regions of the picture may brighten. The frame (before the HUD) is
+// reduced to a small grid of tile luminances (kTilesX x kTilesY, gamma-space luma 0..1), and each tile keeps an
+// adapted level A that drops at once when the tile gets darker and rises toward its luminance with time constant
+// `tau` (Adapt). A tile may be at most `rise` brighter than A (Allowed); above that the whole tile region (bilinear
+// between tiles) is scaled down by Gain = allowed / luminance, colours kept. A white flash, lightning or an explosion
+// that lights the screen for a few frames is held near the brightness before it; a lasting change (walking out into
+// daylight) comes through within a few tau. Darkening is never limited. Strength 0..1 sets rise (0.5 down to 0.08)
+// and tau (0.1 to 0.5 s): FlashFor.
 
 #include <algorithm>
 #include <array>
@@ -70,5 +80,51 @@ inline Mat3 Daltonize(Cvd t, float s) {
         for (int j = 0; j < 3; ++j) m[i][j] += s * e[i][j];
     return m;
 }
+
+// ---- flash reduction
+
+inline constexpr int kTilesX = 32, kTilesY = 18;  // the luminance grid (16:9 tiles on a 16:9 screen)
+inline constexpr float kLumaFloor = 1e-3f;        // below this a tile counts as black (no division by ~0)
+
+struct Flash {
+    float rise;  // how much brighter than its adapted level a tile may get at once (gamma-space luma, 0..1)
+    float tau;   // seconds: how fast the adapted level follows a brighter tile
+};
+
+// Strength 0..1 (0 = off: nothing limited).
+inline Flash FlashFor(float strength) {
+    float s = std::clamp(strength, 0.0f, 1.0f);
+    if (s <= 0.0f) return {1.0f, 0.0f};
+    return {0.5f + (0.08f - 0.5f) * s, 0.1f + (0.5f - 0.1f) * s};
+}
+
+// The brightest a tile may be this frame, from its adapted level.
+inline float Allowed(float adapted, const Flash& f) { return std::clamp(adapted, 0.0f, 1.0f) + f.rise; }
+
+// The tile's scale this frame: 1 when within the limit, else allowed / luminance (colours kept).
+inline float Gain(float luma, float adapted, const Flash& f) {
+    float a = Allowed(adapted, f);
+    return luma > a && luma > kLumaFloor ? a / luma : 1.0f;
+}
+
+// Per-frame blend toward a brighter tile for a frame of dt seconds (the shader gets it as a constant).
+inline float AdaptRate(float dt, float tau) {
+    if (!(tau > 0.0f)) return 1.0f;
+    return 1.0f - std::exp(-std::max(dt, 0.0f) / tau);
+}
+
+// The adapted level after this frame: down at once, up by `rate` of the way; rate 1 starts over from this frame
+// (whatever the level was, even undefined).
+inline float Adapt(float adapted, float luma, float rate) {
+    if (rate >= 1.0f || luma <= adapted) return luma;
+    return adapted + (luma - adapted) * std::max(rate, 0.0f);
+}
+
+// A gap this long without a limiter frame (menus, loading, the option switched off) starts the adapted levels over
+// from the current picture, so coming back to the game is not taken for a flash.
+inline constexpr double kFlashResetGap = 0.25;
+
+// Gamma-space luma (Rec. 709 weights), as the shaders compute it.
+inline float Luma(float r, float g, float b) { return 0.2126f * r + 0.7152f * g + 0.0722f * b; }
 
 }  // namespace accvisual
