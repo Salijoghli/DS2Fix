@@ -6,7 +6,8 @@
 // stage's edge; no game art.
 //
 // Usage: modpreview [out_dir]   (default: build/modpreview next to the executable's build folder)
-// Writes <tab>_<W>x<H>_<whole|cropped>.svg (Interface also with the HUD layout preset at Custom: _custom), one
+// Writes <tab>_<W>x<H>_<whole|cropped>.svg (Interface also with the HUD layout preset at Custom, Controls with
+// Controller remapping on: _custom, the rows Setting::visible shows), one
 // index.html showing them all, and prints each tab's layout (columns, slots, how, lone rows) per screen.
 // Built with the unit tests (CMake target modpreview); see docs/development.md.
 
@@ -114,7 +115,7 @@ std::string Draw(const Screen& sc, bool cropped, const std::vector<const char*>&
     }
     o += Text(v.l + 8, v.b - 8, 14, "#ff0",
               std::format("{}x{} {} {} - {}{}: {}", sc.w, sc.h, sc.shape, cropped ? "cropped" : "whole", tabs[tab],
-                          custom ? " (HUD Custom)" : "", summary));
+                          custom ? " (optional rows shown)" : "", summary));
     o += "</svg>\n";
     return o;
 }
@@ -135,7 +136,8 @@ int main(int argc, char** argv) {
             index += std::format("<h2>{}x{} ({}) {}</h2>\n", sc.w, sc.h, sc.shape, cropped ? "cropped" : "whole");
             for (int t = 0; t < static_cast<int>(tabs.size()); ++t)
                 for (bool custom : {false, true}) {
-                    if (custom && std::string_view(tabs[t]) != "Interface") continue;
+                    if (custom && std::string_view(tabs[t]) != "Interface" && std::string_view(tabs[t]) != "Controls")
+                        continue;
                     std::string summary;
                     std::string svg = Draw(sc, cropped, tabs, t, custom, summary);
                     std::string name = std::format("{}{}_{}x{}_{}.svg", tabs[t], custom ? "_custom" : "", sc.w, sc.h,
