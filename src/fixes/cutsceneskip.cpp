@@ -80,6 +80,19 @@
 //      (Game.setEnableCharacterControl). Logged "CutsceneSkip: control given back after the skip ...".
 // Each skip is logged ("CutsceneSkip: skipped <scene> ...") with what the module was told.
 //
+// Scenes stuck at their end (vanilla #19, "the Guardian scene never ends": after the Heart of the Mountain boss the
+// objective stayed and the way on stayed shut): a main scene's instance runs until its director passes its length,
+// then the manager stops it and the CinematicModule fires onCinematicComplete, which the level script's follow-up hangs
+// off (Z1_OS_03_Cinema_9_1_VSM: Z1_Boss_Corruption_Cinematic's complete -> "Cutscene9.1 Done" -> control back, the
+// boss-dead flag, the reward and objective chain). Every scene ends within a frame of its length (the skip above
+// relies on it), so a main scene (any: the game's Skippable ones too) whose update still says "running" after
+// sitting at its end for scenestuck::kStuckAfter (5 s) of its own updates, with no popup or menu window up (an item
+// popup the scene waits for resets the wait), is stuck. DS2Fix then ends it the way a skip does: the stop takes the
+// game's skip path and the skipped flag is cleared again before the listener runs, so the module gets a normal
+// finish and the script carries on as if the scene had ended. Nothing else (no control-back watch). Logged
+// "CutsceneSkip: scene <name> stuck at its end ...".
+// The probe DS2Fix_scenestucktest holds the next main scene at its end as if stuck (scriptfixtest.cpp).
+//
 // Esc / Start after any scene (escguardlogic.h): the game opens its pause menu on the pause key's release. A press made
 // while any scene runs (the game's own skip prompt in its cutscenes or in these, a video, an NPC dialogue camera)
 // reaches the game and does its job there, but when the scene ends before the key is let go, the release used to land
@@ -127,7 +140,9 @@
 #include "log.h"
 #include "memory.h"
 #include "menu/menu.h"
+#include "fixes/gamestate.h"
 #include "patches.h"
+#include "scriptfixlogic.h"
 #include "timing.h"
 
 namespace fixes::cutsceneskip {
@@ -264,6 +279,19 @@ escguard::Guard g_escGuard, g_startGuard[4];
 void NoteSceneEnd() { g_sceneEndMs = static_cast<int64_t>(timing::Ms()); }
 
 void* g_pendingClear[4] = {};  // skipped instances whose skipped flag goes back to 0 after their stop
+
+// ---- scenes stuck at their end (#19; game thread unless noted)
+scriptfix::scenestuck::Watch g_stuck;
+double g_stuckLast = 0;           // the watched instance's previous update
+bool g_stuckNoted = false;        // "sits at its end" logged for the watched instance
+bool g_stuckBlockLogged = false;  // "waits while <window> is up" logged for it
+void* g_rescued = nullptr;        // instance finished by DS2Fix, until its stop
+double g_rescueStop = -100;       // its stop
+std::atomic<unsigned> g_stuckFinished{0}, g_stuckTold{0};
+char g_stuckName[96] = "";
+bool g_simArm = false;      // probe: hold the next main scene at its end
+void* g_simInst = nullptr;  // probe: the instance held there
+double g_simSince = 0;      // probe: held since (let go after 20 s, e.g. with the F2 switch off)
 char g_lastSkipped[96] = "";
 double g_lastStop = -100;
 
@@ -913,7 +941,57 @@ uintptr_t __fastcall ManagerUpdateDetour(uint8_t* mgr, float dt) {
     return g_managerHook.call<uintptr_t>(mgr, dt);
 }
 
+// A main scene's update said "still running" (or the probe holds it): true = DS2Fix finished it now (return false).
+bool StuckCheck(uint8_t* inst, const cutscenelogic::Scene& s) {
+    double now = timing::Seconds();
+    bool same = g_stuck.inst == inst;
+    double dt = same ? now - g_stuckLast : 0;
+    if (!same) g_stuckNoted = g_stuckBlockLogged = false;
+    g_stuckLast = now;
+    const char* window = nullptr;
+    bool blocked = framelimiter::Loading() || gamestate::MenuWindowUpNow(&window);
+    auto act = g_stuck.Step(inst, s.time, s.length, blocked, dt);
+    const char* name = NameOf(inst);
+    if (!name[0]) name = "(unnamed)";
+    if (blocked && scriptfix::scenestuck::AtEnd(s.time, s.length) && !g_stuckBlockLogged) {
+        g_stuckBlockLogged = true;
+        logger::Info("CutsceneSkip: scene {} is at its end ({:.1f} of {:.1f} s) while {} is up: waiting for it", name,
+                     s.time, s.length, window ? window : "a loading screen");
+    }
+    if (g_stuck.atEnd >= 1.0 && !g_stuckNoted) {
+        g_stuckNoted = true;
+        logger::Info("CutsceneSkip: scene {} sits at its end ({:.1f} of {:.1f} s) and still runs; DS2Fix finishes it in "
+                     "{:.0f} s unless it ends",
+                     name, s.time, s.length, scriptfix::scenestuck::kStuckAfter - 1.0);
+    }
+    if (act != scriptfix::scenestuck::Watch::Finish) return false;
+    SkippedFlag(inst) = true;  // the stop takes the game's skip path; cleared again right after it (StopDetour)
+    for (auto& p : g_pendingClear)
+        if (!p || p == inst) {
+            p = inst;
+            break;
+        }
+    g_rescued = inst;
+    if (inst == g_simInst) g_simInst = nullptr;
+    NoteSceneEnd();
+    strncpy_s(g_stuckName, name, _TRUNCATE);
+    ++g_stuckFinished;
+    logger::Info("CutsceneSkip: scene {} stuck at its end ({:.1f} of {:.1f} s) for {:.0f} s with no popup or menu up: "
+                 "finished by DS2Fix as a normal finish (vanilla hang, e.g. the Guardian scene)",
+                 name, s.time, s.length, scriptfix::scenestuck::kStuckAfter);
+    return true;
+}
+
 bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
+    if (inst == g_simInst && !g_fastForward) {  // probe: held at its end as if stuck; the game's update isn't run
+        auto s = Inspect(inst);
+        if (s.director && StuckCheck(inst, s)) return false;
+        if (timing::Seconds() - g_simSince < 20.0) return true;
+        g_simInst = nullptr;  // not finished by DS2Fix: let it end as the game would have
+        NoteSceneEnd();
+        logger::Write("CutsceneSkip: probe: held scene let go after 20 s (normal end)");
+        return false;
+    }
     if (g_fastForward) return g_updateHook.call<bool>(inst, dt);  // not reached (the loop calls the original)
     if (inst == g_ffDone) {  // fast-forwarded at its manager's update entry this frame: it is over
         g_ffDone = nullptr;
@@ -1025,9 +1103,42 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
         }
     }
     bool running = g_updateHook.call<bool>(inst, dt);
-    // The game's own prompt (switched on for these scenes in OnSkippableTest) was confirmed this frame.
-    if (!running && eligible && g_enabled && SkippedFlag(inst) && s.time < s.length) {
-        if (s.time >= g_curSkipFrom && !WalkHold()) return FastForward(inst, s, "skip prompt");
+    if (!running && s.director && s.main && g_simArm && !SkippedFlag(inst)) {  // probe: hold it at its end
+        g_simArm = false;
+        g_simInst = inst;
+        g_simSince = timing::Seconds();
+        logger::Info("CutsceneSkip: probe: scene {} held at its end as if stuck (its normal end is kept back)",
+                     NameOf(inst)[0] ? NameOf(inst) : "(unnamed)");
+        return true;
+    }
+    bool promptSkip = !running && eligible && g_enabled && SkippedFlag(inst) && s.time < s.length;
+    if (!running && s.director && s.main && !promptSkip) NoteSceneEnd();
+    if (running && s.director && s.main && !SkippedFlag(inst)) {
+        auto after = Inspect(inst);  // the time this update reached
+        if (after.director && StuckCheck(inst, after)) return false;
+    }
+    // The game's own prompt (switched on for these scenes in OnSkippableTest) was confirmed this frame. It takes any key
+    // or button, even one still held from the press that showed it: from the keyboard or mouse only DS2Fix's confirm
+    // above counts (Enter), so it is undone: confirmed cleared (or it would be taken again every frame) and the prompt
+    // put back up (the game's confirm took it down), so it stays drawn for the next Enter.
+    if (promptSkip && !cutscenelogic::GameConfirmCounts(input::PadUsedLast())) {
+        SkippedFlag(inst) = false;
+        UndoConfirm(PromptOf(inst));
+        if (!g_promptUndoLogged) {
+            g_promptUndoLogged = true;
+            logger::Info("CutsceneSkip: the game's skip prompt confirm from a key or mouse button undone at {:.1f} s "
+                         "(from the keyboard Enter confirms it; Space, Esc and a left click skip at once)",
+                         s.time);
+        }
+        return true;
+    }
+    if (promptSkip) {
+        if (inst != g_ffInst && s.time >= g_curSkipFrom && !WalkHold()) {
+            if (!g_managerHook) return FastForward(inst, s, "skip prompt");
+            SkippedFlag(inst) = false;  // keeps playing until its manager's next update fast-forwards it
+            Skip(inst, s, "skip prompt");
+            return true;
+        }
         SkippedFlag(inst) = false;  // too early for this scene's script (or its walk): keep playing, skip after
         if (inst == g_ffInst) return true;
         if (s.time < g_curSkipFrom) Hold("skip prompt");
@@ -1317,6 +1428,10 @@ void __fastcall StopDetour(uint8_t* inst) {
         const char* name = NameOf(inst);
         logger::Info("CutsceneSkip: {} stopped (camera back at once); its script is told the scene finished normally",
                      name[0] ? name : "scene");
+        if (inst == g_rescued) {  // a stuck scene finished at its end: nothing of it is left to run
+            g_rescued = nullptr;
+            g_rescueStop = g_lastStop;
+        } else if (g_controlBackOn) {  // until the scene's natural end nothing of its script may hold Death
             g_after.Start(g_lastStop, g_ffLength, g_ffTime);
             g_afterStop = g_lastStop;
             strncpy_s(g_afterScene, name[0] ? name : "scene", _TRUNCATE);
@@ -1327,6 +1442,8 @@ void __fastcall StopDetour(uint8_t* inst) {
     if (inst == g_cur) g_cur = nullptr;
     if (inst == g_ffInst) g_ffInst = nullptr;
     if (inst == g_ffDone) g_ffDone = nullptr;
+    if (inst == g_simInst) g_simInst = nullptr;
+    if (inst == g_stuck.inst) g_stuck = {};
     for (auto& n : g_names)
         if (n.inst == inst) n.inst = nullptr;
 }
@@ -1369,6 +1486,7 @@ void OnModuleDone(safetyhook::Context& ctx) {
     char name[96];
     CopyName(reinterpret_cast<const Name*>(ctx.rcx + kModuleName), name, sizeof name);
     bool skipped = (ctx.r8 & 0xFF) != 0;
+    if (!skipped && timing::Seconds() - g_rescueStop < 1.0) ++g_stuckTold;
     logger::Info("CutsceneSkip: CinematicModule {} got {} -> {}", name[0] ? name : "?",
                  skipped ? "skipped" : "a normal finish", skipped ? "onSkipped (output 3)" : "onCinematicComplete (output 1)");
     Notify({Event::ModuleDone, name, "", 0, 0, 0, 0, 0, true, skipped});
@@ -1558,6 +1676,18 @@ Ride RideNow() {
 void RequestRideSkip() { g_rideRequest = true; }
 
 void EnableRideSkip(bool on) { g_rideSkip = on; }
+
+
+StuckInfo StuckNow() {
+    StuckInfo i;
+    i.finished = g_stuckFinished.load();
+    i.told = g_stuckTold.load();
+    i.name = g_stuckName;
+    i.holding = g_simInst != nullptr;
+    return i;
+}
+
+void HoldNextSceneAtEnd() { g_simArm = true; }
 
 void SetListener(void (*fn)(const Event&)) { g_listener = fn; }
 
