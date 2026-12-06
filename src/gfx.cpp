@@ -124,6 +124,18 @@ bool CallGame(const char* method, Value* args, unsigned n) {
     return true;
 }
 
+bool SetExternalResult(void* root, const Value& v) {
+    // Only for the movie whose call is being filtered (its MovieRoot is the root the filters get).
+    if (!root || !g_extMovie || *reinterpret_cast<void**>(static_cast<char*>(g_extMovie) + 0x18) != root) return false;
+    using SetRetVal_t = void(__fastcall*)(void*, const Value*);
+    __try {
+        reinterpret_cast<SetRetVal_t>(Vtbl(root)[0xE0 / 8])(root, &v);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 bool CallGameOn(void* movie, const char* method, Value* args, unsigned n) {
     void* self = g_lastExtSelf.load();
     if (!g_externalHook || !self || !movie || !method) return false;
