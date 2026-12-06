@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <format>
 #include <string>
 
 #include "config.h"
@@ -36,28 +37,53 @@ std::atomic<bool> g_rarity{false}, g_level{false};
 std::atomic<int> g_serial{1};
 std::atomic<DWORD> g_gameThread{0};
 
-// The list dialog DS2Fix zoomed last.
+// The list dialog DS2Fix zoomed last. One "open" lasts from the intro's start to the next intro (or another root).
 struct Dialog {
     void* root = nullptr;
     double baseX = 0, baseY = 0;  // m_PageMC's place at 100 %
     double applied = 1;           // zoom set
-    int logs = 0;
+    double lastFrame = 0;
+    bool loggedWhy = false;       // why it isn't zoomed, logged once per open
 };
 Dialog g_dlg;
+int g_zoomLogs = 0;
 
 bool Num(void* root, const std::string& path, double& out) { return gfx::GetNumber(root, path.c_str(), out); }
 void SetNum(void* root, const std::string& path, double v) { gfx::SetNumber(root, path.c_str(), v); }
 
-// m_PageMC.getBounds(_root), read through a variable DS2Fix keeps in the movie.
-bool PageBounds(void* root, double& l, double& t, double& r, double& b) {
+void Why(const std::string& why) {
+    if (g_dlg.loggedWhy) return;
+    g_dlg.loggedWhy = true;
+    logger::Info("MenuText: list dialog NOT zoomed: {}", why);
+}
+
+// clip.getBounds(_root), read through a variable DS2Fix keeps in the movie.
+bool StageBounds(void* root, const std::string& clip, double& l, double& t, double& r, double& b) {
     gfx::Value space, res;
     if (!gfx::GetValue(root, "_root", space)) return false;
-    bool ok = gfx::InvokeResult(root, (std::string(kPage) + ".getBounds").c_str(), &space, 1, res) &&
-              (res.type & 0x8F) >= 8 && gfx::SetValue(root, "_root.ds2fixBounds", res);
+    bool ok = gfx::InvokeResult(root, (clip + ".getBounds").c_str(), &space, 1, res) && (res.type & 0x8F) >= 8 &&
+              gfx::SetValue(root, "_root.ds2fixBounds", res);
     gfx::ReleaseValue(space);
     gfx::ReleaseValue(res);
     return ok && Num(root, "_root.ds2fixBounds.xMin", l) && Num(root, "_root.ds2fixBounds.yMin", t) &&
            Num(root, "_root.ds2fixBounds.xMax", r) && Num(root, "_root.ds2fixBounds.yMax", b) && r > l && b > t;
+}
+
+// The dialog's box on the stage: its frame (the unnamed clip at depth 3 of m_PageMC) and, with fixes::native's longer
+// pause menu, the frame's lower piece ds2fixFrameLow. Not m_PageMC's own bounds: the full-screen dim behind the frame
+// is m_PageMC's depth 1 (2026-12-06 session: the bounds were the whole screen, so nothing was zoomed).
+bool FrameBox(void* root, double& l, double& t, double& r, double& b) {
+    gfx::Value depth = gfx::Value::Number(3 - 16384), clip;
+    bool frame = gfx::InvokeResult(root, (std::string(kPage) + ".getInstanceAtDepth").c_str(), &depth, 1, clip) &&
+                 (clip.type & 0x8F) == 10 && gfx::SetValue(root, "_root.m_PageMC.ds2fixZoomFrame", clip);
+    gfx::ReleaseValue(clip);
+    if (!frame || !StageBounds(root, "_root.m_PageMC.ds2fixZoomFrame", l, t, r, b)) return false;
+    double vis = 0, l2, t2, r2, b2;
+    if (Num(root, "_root.m_PageMC.ds2fixFrameLow._visible", vis) && vis != 0 &&
+        StageBounds(root, "_root.m_PageMC.ds2fixFrameLow", l2, t2, r2, b2)) {
+        l = std::min(l, l2), t = std::min(t, t2), r = std::max(r, r2), b = std::max(b, b2);
+    }
+    return true;
 }
 
 void Draw(void* root) {
@@ -67,27 +93,36 @@ void Draw(void* root) {
     double len = 0, frame = 0, sx = 0;
     // The list dialog: its button list (g_ButtonDataProvider) and m_PageMC.m_List.
     if (!Num(root, "_root.g_ButtonDataProvider.length", len) || !Num(root, std::string(kPage) + ".m_List._x", sx)) return;
-    if (!Num(root, std::string(kPage) + "._currentframe", frame) || frame < kIntroEndFrame || frame >= kOutroFrame) return;
-    if (!Num(root, std::string(kPage) + "._xscale", sx)) return;
-    if (root != g_dlg.root) {
-        g_dlg = Dialog{root};
-        g_dlg.applied = sx / 100.0;
+    if (!Num(root, std::string(kPage) + "._currentframe", frame)) return;
+    if (root != g_dlg.root || frame < g_dlg.lastFrame) {  // another dialog, or its intro started again
+        bool same = root == g_dlg.root;
+        Dialog next{root};
+        if (same) next.applied = g_dlg.applied, next.baseX = g_dlg.baseX, next.baseY = g_dlg.baseY;  // still zoomed
+        else next.applied = 0;  // read below
+        g_dlg = next;
     }
-    if (std::fabs(sx / 100.0 - g_dlg.applied) > 0.001) g_dlg.applied = sx / 100.0;  // the movie set it again
-    // Already where it should be (the asked zoom, or the most that fits)?
+    g_dlg.lastFrame = frame;
+    if (frame < kIntroEndFrame || frame >= kOutroFrame) return;  // its intro / outro animates m_PageMC
+    if (!Num(root, std::string(kPage) + "._xscale", sx) || sx <= 0) return Why("m_PageMC's scale not readable");
+    if (g_dlg.applied <= 0 || std::fabs(sx / 100.0 - g_dlg.applied) > 0.001) g_dlg.applied = sx / 100.0;  // the movie's
     double x = 0, y = 0;
-    if (!Num(root, std::string(kPage) + "._x", x) || !Num(root, std::string(kPage) + "._y", y)) return;
+    if (!Num(root, std::string(kPage) + "._x", x) || !Num(root, std::string(kPage) + "._y", y))
+        return Why("m_PageMC's place not readable");
     if (std::fabs(g_dlg.applied - 1) < 0.001) g_dlg.baseX = x, g_dlg.baseY = y;  // the game's place
     double l, t, r, b;
-    if (!PageBounds(root, l, t, r, b)) return;
-    // Bounds at 100 %, from the current ones.
+    if (!FrameBox(root, l, t, r, b)) return Why("its frame (m_PageMC depth 3) not found");
+    // The box at 100 %, from the current one.
     double a = g_dlg.applied;
     double cx0 = g_dlg.baseX + ((l + r) / 2 - x) / a, cy0 = g_dlg.baseY + ((t + b) / 2 - y) / a;
     double w0 = (r - l) / a, h0 = (b - t) / a;
-    double k = std::clamp(want, 1.0, std::min((kStageW - 2 * kMargin) / w0, (kStageH - 2 * kMargin) / h0));
-    k = std::max(1.0, k);
-    if (std::fabs(k - a) < 0.005) return;
-    // Zoom about the dialog's centre, kept on the stage.
+    double most = std::min((kStageW - 2 * kMargin) / w0, (kStageH - 2 * kMargin) / h0);
+    double k = std::max(1.0, std::min(want, most));
+    if (std::fabs(k - a) < 0.005) {
+        if (k < want - 0.005 && k < 1.005)
+            Why(std::format("the dialog ({:.0f} x {:.0f}) already fills the screen", w0, h0));
+        return;
+    }
+    // Zoom about the frame's centre (cx0, cy0 stay put), kept on the stage.
     double nx = cx0 + (g_dlg.baseX - cx0) * k, ny = cy0 + (g_dlg.baseY - cy0) * k;
     double nl = cx0 - w0 * k / 2, nt = cy0 - h0 * k / 2;
     if (nl < kMargin) nx += kMargin - nl;
@@ -99,10 +134,10 @@ void Draw(void* root) {
     SetNum(root, std::string(kPage) + "._x", nx);
     SetNum(root, std::string(kPage) + "._y", ny);
     g_dlg.applied = k;
-    if (g_dlg.logs++ < 6)
-        logger::Info("MenuText: list dialog zoomed to {:.0f}% (asked {:.0f}%; dialog {:.0f} x {:.0f} at 100%, centre "
-                     "({:.0f}, {:.0f}))",
-                     k * 100, want * 100, w0, h0, cx0, cy0);
+    if (g_zoomLogs++ < 8)
+        logger::Info("MenuText: list dialog zoomed to {:.0f}% (asked {:.0f}%; frame {:.0f} x {:.0f} at 100%, centre "
+                     "({:.0f}, {:.0f}); m_PageMC frame {:.0f})",
+                     k * 100, want * 100, w0, h0, cx0, cy0, frame);
 }
 
 bool g_failed = false;

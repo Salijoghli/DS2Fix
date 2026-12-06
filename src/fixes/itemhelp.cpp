@@ -307,6 +307,7 @@ bool SafeNoteName(const void* item, const Value* entry) {
 // (itemhelplogic::NameWithTags), in every item screen (the header of the item panel shows `name`). Death's level from
 // leveldefer (no player, e.g. the title menu: no level marker).
 int g_loggedTags = 0;
+int g_loggedContainers = 0;
 void TagName(Value* entry) {
     bool rarityOn = menutext::RarityName(), levelOn = menutext::LevelMarker();
     if ((!rarityOn && !levelOn) || (entry->type & 0x8F) < 8 || !entry->objif) return;
@@ -326,13 +327,21 @@ void TagName(Value* entry) {
     std::string name = MemberString(*entry, "name");
     if (!name.empty() && name[0] == '$')
         if (const char* t = Translate(name.c_str())) name = t;
-    std::string tagged = itemhelplogic::NameWithTags(name, rarityOn ? static_cast<int>(rarity) : -1, tooHigh);
+    // The rarity word only for weapons, armor and talismans (not gear: always rarity 0).
+    std::string container = MemberString(*entry, "container");
+    bool rarityItem = itemhelplogic::RarityContainer(container.c_str());
+    if (rarityOn && !rarityItem && g_loggedContainers < 6) {
+        ++g_loggedContainers;
+        logger::Info("ItemHelp: no rarity word for \"{}\" (container \"{}\", rarity {:.0f})", name, container, rarity);
+    }
+    std::string tagged =
+        itemhelplogic::NameWithTags(name, rarityOn && rarityItem ? static_cast<int>(rarity) : -1, tooHigh);
     if (tagged == name) return;
     SetMember(*entry, "name", Value::String(tagged.c_str()));
     if (g_loggedTags < 5) {
         ++g_loggedTags;
-        logger::Info("ItemHelp: item name tagged: \"{}\" (rarity {:.0f}, level {:.0f}, Death's level {})", tagged, rarity,
-                     required, level);
+        logger::Info("ItemHelp: item name tagged: \"{}\" (container \"{}\", rarity {:.0f}, level {:.0f}, Death's level {})",
+                     tagged, container, rarity, required, level);
     }
 }
 
@@ -492,10 +501,12 @@ struct MoreInfoSize {
     int logs = 0;
 };
 MoreInfoSize g_mi;
+bool g_headerHidden[2] = {};  // KeepHeaderClear hid m_ItemHeader / m_LevelRequirement
 
 void ResetInventoryRoot() {
     g_invRoot = nullptr;
     g_mi = MoreInfoSize();
+    g_headerHidden[0] = g_headerHidden[1] = false;
     g_ps = PanelState();
     g_grid = GridState();
 }
@@ -1047,6 +1058,31 @@ void OnTick() {
     if (!InventoryOpen()) g_lastWheel = input::WheelTotal();
 }
 
+// With More Info open the description box lies over the item's name line (m_ItemHeader, m_LevelRequirement), which
+// shows through faded; at the larger size the description's first line runs right over it (2026-12-06 session,
+// W3_inv_moreinfo). While More Info is open at a size above 100 %, DS2Fix hides those two and shows them again when More
+// Info closes (the movie sets m_LevelRequirement._visible on every highlight, so it is checked every frame).
+void KeepHeaderClear(void* root) {
+    static const char* const kClips[2] = {"m_ItemHeader", "m_LevelRequirement"};
+    bool hide = menutext::TextScale() > 1.001 && Visible(root, P(kSel, "m_MoreInfoMC"));
+    for (int i = 0; i < 2; ++i) {
+        std::string clip = P(kSel, kClips[i]);
+        if (hide) {
+            if (Visible(root, clip)) {
+                SetBool(root, clip + "._visible", false);
+                if (!g_headerHidden[i] && g_mi.logs < 8) {
+                    ++g_mi.logs;
+                    logger::Info("ItemHelp: {} hidden while the larger More Info text is open", kClips[i]);
+                }
+                g_headerHidden[i] = true;
+            }
+        } else if (g_headerHidden[i]) {
+            SetBool(root, clip + "._visible", true);
+            g_headerHidden[i] = false;
+        }
+    }
+}
+
 void UpdateMoreInfoSize(void* root) {
     double k = menutext::TextScale();
     std::string text;
@@ -1117,6 +1153,7 @@ void InventoryDraw(void* root) {
     UpdateWheel(root);
     UpdatePanel(root);
     UpdateMoreInfoSize(root);
+    KeepHeaderClear(root);
 }
 
 bool SafeInventoryDraw(void* root) {

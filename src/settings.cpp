@@ -499,8 +499,8 @@ std::vector<Setting> Build() {
              "dialog is shown larger). The game's other menus keep their size.",
              K::Float, 100, 100, 150, "%.0f%%", nullptr, {}, false, fixes::menutext::Reload});
         add({kText, L"ItemPanel", L"RarityName", "Show item rarity",
-             "Writes the rarity after the name of weapons and armor (Common, Enchanted, Rare, Elite, Legendary, "
-             "Possessed), so it doesn't depend on the name's colour.",
+             "Writes the rarity after the name of weapons, armor and talismans (Common, Enchanted, Rare, Elite, "
+             "Legendary, Possessed), so it doesn't depend on the name's colour.",
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload});
         add({kText, L"ItemPanel", L"LevelMarker", "Mark too-high levels",
              "Items whose required level is above Death's get \"level too high\" after their name, not only a red "

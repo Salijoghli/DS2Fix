@@ -354,3 +354,12 @@ TEST_CASE("itemhelp: rarity word and level marker after the item name") {
     std::string once = NameWithTags("Axe", 2, true);
     CHECK(NameWithTags(once, 2, true) == once);
 }
+
+TEST_CASE("itemhelp: rarity words only for weapons, armor and talismans") {
+    for (const char* c : {"PrimaryWeapon", "SecondaryWeapon", "BodyArmor", "Boot", "Gauntlet", "Shoulder", "Talisman",
+                          "primaryweapon"})
+        CHECK(RarityContainer(c));
+    for (const char* c : {"Gear", "GearPassive", "Consumables", "Quest", "MiscItem", "", "PrimaryWeapons", "ds2fix_look"})
+        CHECK_FALSE(RarityContainer(c));
+    CHECK_FALSE(RarityContainer(nullptr));
+}

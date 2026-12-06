@@ -1630,11 +1630,18 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   `m_Scrollbar.setScrollProperties(1, 0, height)`, position 0, shown when taller than `m_BaseHeight`); DS2Fix's panel
   text (`ds2Ability`, `ds2Help`: base size x k, then the usual step down to 75 % of that and the backing); the Mod
   Settings tooltip (font size and width x k; `TipPlace` keeps it on screen, unit tested at 150 %); and the list dialog
-  `ui_GenericSelection` (pause menu): `m_PageMC` zoomed about its centre (getBounds at 100 %), at most as far as it
-  stays on the 1280 x 720 stage, once its intro (frames 1-10) has played and not during its outro (18+). The dim
-  behind it is `_root`'s and stays.
+  `ui_GenericSelection` (pause menu): `m_PageMC` zoomed about its frame's centre, at most as far as the frame stays
+  on the 1280 x 720 stage, once its intro (frames 1-10) has played and not during its outro (18+); the size is read
+  every draw, so a change in Mod Settings or with the dev toolkit's set= applies at the next open. The frame's box is
+  the unnamed clip at depth 3 of `m_PageMC` plus native.cpp's lower piece `ds2fixFrameLow`, not `m_PageMC`'s own
+  bounds: the full-screen dim is `m_PageMC`'s depth 1, so those bounds are the whole screen and nothing was zoomed
+  (2026-12-06 session). Not zoomed: logged once per open with the reason (`MenuText: list dialog NOT zoomed: ...`).
+  With More Info open above 100 %, the item's name line under the box (`m_ItemHeader`, `m_LevelRequirement`), which
+  shows through faded and ran into the larger first line, is hidden until More Info closes.
 - **Item name tags:** in the item list entry builder hook (every item screen), for entries with `isEquipment`: the
-  entry's `name` gets " (<rarity>, level too high)" (`itemhelplogic::NameWithTags`). Rarity = the entry's `rarity`
+  entry's `name` gets " (<rarity>, level too high)" (`itemhelplogic::NameWithTags`); the rarity word only when the
+  entry's `container` is a weapon, armor or talisman container (`itemhelplogic::RarityContainer`: gear such as
+  Redemption is equipment with rarity 0 and showed "(Common)"; other containers logged once each). Rarity = the entry's `rarity`
   (item+0x308, else the description's Rarity): 0..3 named after the item generator's tiers `LevelRange_Rarity_Common /
   Enchanted / Rare / Elite` **[L]** (order not confirmed against the frame colours), 4 = legendary (every legendary's
   Rarity) **[C]**, 5 = possessed (RarityLevels[5] carries the Possessed pickup title) **[C]**. Too high = the entry's

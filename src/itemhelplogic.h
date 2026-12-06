@@ -620,6 +620,23 @@ inline const char* RarityWord(int rarity) {
     return rarity >= 0 && rarity < 6 ? kWords[rarity] : nullptr;
 }
 
+// Whether an item's container (the list entry's `container`: the item description's Container in scripts.obsp) is one
+// whose items have a rarity worth naming: weapons, armor and talismans. Gear (Redemption, Deathgrip, Soul Splitter,
+// ...) is equipment too but always rarity 0 ("Common" on them: 2026-12-06 session); consumables, quest items: no.
+inline bool RarityContainer(const char* container) {
+    if (!container) return false;
+    static const char* const kNames[] = {"PrimaryWeapon", "SecondaryWeapon", "BodyArmor", "Boot",
+                                         "Gauntlet",      "Shoulder",        "Talisman"};
+    for (const char* n : kNames) {
+        size_t i = 0;
+        while (n[i] && container[i] && std::tolower(static_cast<unsigned char>(n[i])) ==
+                                           std::tolower(static_cast<unsigned char>(container[i])))
+            ++i;
+        if (!n[i] && !container[i]) return true;
+    }
+    return false;
+}
+
 // The name with the tags in parentheses: "Mace of Ruin (Legendary, level too high)". `rarity` < 0: no rarity word;
 // tooHigh: the level marker. A name that already ends in the same tags (an entry built twice) is returned unchanged.
 inline std::string NameWithTags(const std::string& name, int rarity, bool tooHigh) {
