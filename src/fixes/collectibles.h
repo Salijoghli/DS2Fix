@@ -35,6 +35,7 @@ struct Stats {
     std::string legendNoIcon;    // shown rows without a loaded icon (type labels, "" none)
     std::string legendFallback;  // shown rows showing the fallback quest circle (their own icon didn't load)
     std::string legendSources;   // per type with a loaded legend icon: "<label> <pkg/texture> <w>x<h>"
+    std::string legendNoText, panelNoText;  // shown rows whose text field read back without their text (labels)
     int panelRows, panelIcons;   // hover panel rows shown / of those with a loaded icon
     float zoom;                  // DS2Fix's map zoom (1 = the game's, < 1 zoomed in)
     float badge, marker;         // map badge size drawn last frame / the game's quest marker size (map icon units)

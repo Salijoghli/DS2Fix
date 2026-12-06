@@ -131,6 +131,7 @@ std::atomic<void*> g_map{nullptr};
 std::atomic<float> g_x{0}, g_y{0};
 
 std::vector<IconPassListener> g_iconListeners;  // other modules drawing their own icons on the full map
+std::atomic<unsigned long long> g_lastFullPass{0};  // GetTickCount64 of the last full-map icon pass with map data
 
 void* g_tile = nullptr;  // our MapTileIcon (one reference held for the session)
 bool g_failed = false;   // creating or drawing it failed: waypoint drawing is off
@@ -359,6 +360,8 @@ bool CallListenersSafe(IconPassListener fn, void* map, int level, float dt) {
 // Right after the game drew the map's icons (both full map and minimap).
 void OnIconsDrawn(safetyhook::Context& ctx) {
     void* map = reinterpret_cast<void*>(ctx.rdi);
+    if (At<uint8_t>(map, kMapIsMinimap) == 0 && At<int>(map, kMapIconPass) == 1)
+        g_lastFullPass.store(GetTickCount64(), std::memory_order_relaxed);
     if (!g_iconListeners.empty() && At<uint8_t>(map, kMapIsMinimap) == 0 && At<int>(map, kMapIconPass) == 1) {
         for (auto& fn : g_iconListeners) {
             if (fn && !CallListenersSafe(fn, map, static_cast<int>(ctx.rsi), ctx.xmm10.f32[0])) {
@@ -464,6 +467,7 @@ void Set(void* map, float x, float y) {
 }
 
 void Clear() { g_active = false; }
+unsigned long long LastFullIconPass() { return g_lastFullPass.load(std::memory_order_relaxed); }
 
 bool Get(void*& map, float& x, float& y) {
     if (!g_active) return false;

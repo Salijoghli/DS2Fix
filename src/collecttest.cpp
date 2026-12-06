@@ -118,8 +118,11 @@ col::test::Stats LogStats(const char* when) {
     return s;
 }
 
-// Every legend row shows an icon (its own or the fallback circle); `when` names the check.
+// Every legend row shows an icon (its own or the fallback circle) and its text (read back from its field); `when`
+// names the check.
 void CheckLegendIcons(const col::test::Stats& s, const char* when) {
+    if (!s.legendNoText.empty()) Fail(std::string("legend rows without text (") + when + "): " + s.legendNoText);
+    if (!s.panelNoText.empty()) Fail(std::string("panel rows without text (") + when + "): " + s.panelNoText);
     if (s.legendRows > 0 && (!s.legendNoIcon.empty() || s.legendIcons < s.legendRows))
         Fail(std::string("legend rows without an icon (") + when + "): " +
              (s.legendNoIcon.empty() ? std::to_string(s.legendRows - s.legendIcons) + " rows" : s.legendNoIcon));
