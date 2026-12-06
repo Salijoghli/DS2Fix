@@ -75,7 +75,7 @@ std::string Draw(const Screen& sc, bool cropped, const std::vector<const char*>&
     // Screen title and tab strip (its icon box, the icons, the current one lit).
     o += RectSvg({-3, 60, 470, 150}, "#111", "opacity='0.85'");
     o += Text(106, 118, 37, "#fff", "Mod Settings");
-    o += RectSvg({40, a.iconY + 2, 510, a.iconY + 60}, "#0b0b0b");
+    o += RectSvg({kStripBoxL + 12, a.iconY + 2, kStripBoxR - 12, a.iconY + 60}, "#0b0b0b");
     for (int k = 0; k < static_cast<int>(tabs.size()); ++k) {
         Rect ic{kSelX + kSelStep * k + 12, a.iconY + 12, kSelX + kSelStep * k + 52, a.iconY + 50};
         o += RectSvg(ic, k == tab ? "#3d7bff" : "#555", "rx='6'");

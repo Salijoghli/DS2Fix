@@ -23,6 +23,9 @@ bool PostHooked();
 // Sound captions (fixes/captions.cpp): every event that started (playing ID != 0), with its Wwise game object (the
 // emitter; AK::SoundEngine::Query::GetPosition gives its place). Posting thread; nullptr = none.
 void SetCaptionWatcher(void (*fn)(const char* name, uint32_t playingId, uint64_t gameObject));
+// A third listener of the same kind, for the subtitle speaker names (fixes/subtitles.cpp), called only for events that
+// started (playing ID != 0); nullptr = none.
+void SetVoiceWatcher(void (*fn)(const char* name, uint32_t playingId));
 // Hooks SoundComponent::playSoundId (animation sound triggers and two other trigger kinds) and calls fn for each call:
 // sound ID, the result (-1 = nothing played), return address (who fired it). Once, at startup.
 void HookSoundTriggers(void (*fn)(int soundId, int result, uintptr_t caller));

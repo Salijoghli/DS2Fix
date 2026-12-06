@@ -64,6 +64,10 @@ constexpr double kSlot = 43.75;  // one row or heading; 8 slots fill the game's 
 // strip (sprite 50 at y kStripY: its icon box's dark part ends at y 245) moved up kStripRaise.
 constexpr double kSelX = 161, kSelStep = 55, kSelY = 189, kSelSize = 64;
 constexpr double kStripY = 131.1, kStripRaise = 36, kCategoryButtonY = 198;
+// The strip's icon box across the stage (its 512 px image at x 40 in sprite 50, which sits at x -21): the tab icons stay
+// inside it (6 tabs: the last icon ends at x 500; a 7th would reach 555, past the box).
+constexpr double kStripBoxL = 19, kStripBoxR = 531;
+inline double IconRight(int k) { return kSelX + kSelStep * k + kSelSize; }  // tab icon k's (0-based) right edge
 constexpr double kRaisedListTop = kListBottom - 9 * kSlot;  // 215.25: under the raised box (its dark part ends at 209)
 // A heading text's width when the movie can't be asked (the probe reads textField.textWidth): an estimate.
 inline double HeadingTextW(size_t chars) { return 12.0 * static_cast<double>(chars) + 4; }

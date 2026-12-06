@@ -102,6 +102,12 @@ Open decisions:
 - [ ] **Accessibility ideas** (2026-12-01; damage sliders and game speed built on work/acc-gameplay, see In progress),
   in order:
   - subtitle size and background box
+- [ ] **Accessibility ideas** (2026-12-01; not started; no damage sliders, no game speed), in order:
+  - subtitle size and background box: In progress: built, waiting for an in-game check (Accessibility > Subtitles;
+    check the size at 100 / 150 / 200 % with a long line, in a dialogue and over a video cutscene, the box, the log's
+    "Subtitles: layout" lines)
+  - speaker names in subtitles: In progress: built, waiting for an in-game check (needs the log's "Subtitles: voice
+    event" / "line" lines from a conversation: are the voice events named after the line, posted before the text?)
   - rarity as a word, a "level too high" marker
   - no blur at 0 % camera shake, a centre dot (both built, In progress)
   - mono audio

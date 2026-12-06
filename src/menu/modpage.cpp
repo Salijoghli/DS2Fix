@@ -30,7 +30,8 @@
 //      headings (settings::SectionOf), each with optionName "ds2fix_<index>", in g_OptionLookup, with the movie's own
 //      toggle / change listeners;
 //   3. arranges the tab icons: Graphics = monitor (Video), Controls = controller (Game), Interface = UI, General =
-//      speaker (Audio); the movie has only four, so Cheats gets one of the character menu's category icons
+//      speaker (Audio); the movie has only four, so Accessibility ('character') and Cheats ('stats') get one of the
+//      character menu's category icons
 //      (CategoryIconMC from SH_CLIK_Library, which the movie imports) over an invisible copy of the controller icon
 //      that does the click and the selection (a visible copy if the category icon can't be shown, logged); no tab
 //      title above them, the icons' tooltips name the tabs;
@@ -894,6 +895,7 @@ bool BuildSelectors(const std::vector<const char*>& groups) {
                                   {"Controls", 1, nullptr},
                                   {"Interface", 2, nullptr},
                                   {"General", 3, nullptr},
+                                  {"Accessibility", 0, "character"},
                                   {"Cheats", 0, "stats"}};
     static const char* kNames[] = {"", "controller", "UI", "speaker", "monitor"};
     g_icons.clear();
