@@ -257,6 +257,9 @@ void Hold(const char* reason) {
 // (no pause menu, no jump after the scene), and the press asks for the skip. After a skip, Esc stays DS2Fix's until
 // the keys held at the skip are released + 200 ms (at most 3 s), so a confirming press can't open the pause menu.
 std::atomic<int64_t> g_sceneUntilMs{0};  // an eligible scene updated lately (set each update, game thread)
+// One of the game's own Skippable scenes (story cutscenes, videos) skipped by DS2Fix with the prompt hidden updated
+// lately: Esc goes to the game there, which pauses the scene as in the game; Space / Enter / a click skip.
+std::atomic<int64_t> g_nativeUntilMs{0};
 std::atomic<int64_t> g_quietUntilMs{0};  // post-skip Esc guard
 std::atomic<int> g_pressedVk{0};         // a skip press waiting for the game thread
 std::atomic<bool> g_promptPress{false};  // a key press for the game's skip prompt waiting for the game thread
@@ -1141,6 +1144,7 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
             g_pressedVk = 0;
         }
         g_sceneUntilMs = static_cast<int64_t>(timing::Ms()) + 250;
+        g_nativeUntilMs = g_sceneUntilMs.load();
         int vk = g_pressedVk.load();
         if (vk && s.time >= cutscenelogic::kMinKeyTime && !SkippedFlag(inst)) {
             g_pressedVk = 0;
@@ -1230,10 +1234,11 @@ void OnKey(RAWKEYBOARD& k) {
     if (!up && g_enabled && !input::Blocked()) {
         int64_t now = static_cast<int64_t>(timing::Ms());
         bool scene = now < g_sceneUntilMs.load();
-        bool atOnce = cutscenelogic::SkipsAtOnce(vk, g_showPrompt.load(), g_escToGame.load()) || vk == g_key.load();
+        bool escToGame = g_escToGame.load() || now < g_nativeUntilMs.load();  // the game's own scenes: Esc pauses
+        bool atOnce = cutscenelogic::SkipsAtOnce(vk, g_showPrompt.load(), escToGame) || vk == g_key.load();
         if (scene && fresh && !atOnce) {
             g_promptPress = true;
-            if (cutscenelogic::IsPromptKey(vk, g_escToGame.load())) g_promptKeyPress = true;
+            if (cutscenelogic::IsPromptKey(vk, escToGame)) g_promptKeyPress = true;
         }
         if (scene && atOnce && (fresh || vk != VK_RETURN)) {
             g_swallowUp[vk] = true;

@@ -351,7 +351,8 @@ std::vector<Setting> Build() {
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::cutsceneskip::Reload});
     add({"Controls/Scenes", L"CutsceneSkip", L"ShowPrompt", "Show skip prompt",
          "Shows the Skip prompt in scenes and videos when a key is pressed. Off: no prompt in any of them, but "
-         "skipping still works: Space, Esc, Enter or a left click skips at once.",
+         "skipping still works: Space, Enter or a left click skips at once (Esc too in short scenes; in story "
+         "cutscenes Esc pauses, as in the game).",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::cutsceneskip::Reload,
          [] { return config::GetBool(L"CutsceneSkip", L"Enabled", true); }, "Turn on Skip in-game scenes to use this"});
     add({"General/Startup", L"IntroVideos", L"SkipTitle", "Start in your last save (skip title)",

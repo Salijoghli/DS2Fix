@@ -107,6 +107,10 @@ Open decisions:
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.
 
 ### After 1.0
+- [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
+  Abyssal Armor's shoulder piece. Check whether the horn is a separate part of abyssala01_shoulder's mesh.
+- [ ] **Cut content** (2026-12-07, a Reddit request): find out what of the unused weapons (axes, claws) and cut
+  Death voice lines is still in the game files, and whether it can be made obtainable / played.
 - [ ] **Accessibility** (2026-12-06; Mod Settings > Accessibility; no damage sliders, no game speed: the game's
   difficulty covers them). Built, waiting for an in-game check (details under In progress): subtitle size and
   background box, speaker names, larger menu text, rarity word and "level too high" marker, no blur at 0 % shake,
