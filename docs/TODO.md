@@ -7,6 +7,13 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
+- [x] **Skip in-game scenes off**: no prompt, nothing skips (confirmed 2026-12-07).
+- [x] **Esc in a story cutscene** opens the pause menu (confirmed 2026-12-07).
+- [ ] **Show skip prompt off**: no prompt in short scenes, story cutscenes or videos; Space / Enter / a click skip;
+  Esc skips short scenes and pauses story cutscenes and videos.
+- [ ] **Videos**: both options apply to the 3 pre-rendered videos.
+
 Accessibility, input (work/acc-input, 2026-12-06; Mod Settings > Controls > Accessibility, all off by default; the
 controller rows show with Controller remapping on):
 - [ ] **Lock-on toggle (pad)**: with a controller, LT press locks on, the next press lets go; off again in menus and
