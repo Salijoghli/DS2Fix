@@ -13,9 +13,26 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [x] **Show skip prompt off**: no prompt, and a click or key skips a story cutscene (Z5_WS_Cinema17a, Absalom's
   intro: skipped twice, the fight started with Death in the arena; confirmed 2026-12-07).
 - [ ] **Videos**: both options apply to the 3 pre-rendered videos.
+- [ ] **Esc always pauses** (work/escpause, 2026-12-07), keyboard: in a story cutscene with the prompt shown, in a
+  video and in a short DS2Fix scene (camera pan, boss intro), Esc opens the pause menu once, shows no Skip prompt,
+  skips nothing, and no second pause menu comes after the scene; with the prompt already up (any other key first),
+  Esc pauses without confirming it and Enter still skips afterwards. Space / click / Enter skip as before; pad
+  unchanged. Probe: `DS2Fix_cutscenetest` `first=3` (scenes 3 and 5). Test sessions 2026-12-07: passed in a short
+  scene (prompt shown and hidden) and in Z5_WS_Cinema17a (prompt shown and hidden). Open: a video; the user's feel.
+  Seen once: in a story cutscene a W / Enter press sometimes didn't bring up the prompt (a click did); look into it.
+- [ ] **Skip prompt shows the left click** (keyboard / mouse) instead of Esc, in story cutscenes and the short
+  scenes; the pause menu's Back keeps Esc (work/icons, 2026-12-07: the picture is chosen when the HUD loads; checked
+  by screenshot in a DS2Fix scene, the mouse with its left button lit; menus' footers kept Esc). Log:
+  `CutsceneSkip: UI_CANCEL picture for ui_hud/!button_cancel-nopack.dds: the left click (skip prompt)`. To confirm:
+  how it looks to the user (story cutscene Z5_WS_Cinema17a: shown, test session 2026-12-07-2). F2: "Skip prompt shows the click" (applies at the next level
+  load).
+
+Gear icon after scrolling off Soul Splitter (2026-12-07): back to the gear under it showed Soul Splitter; now
+another gear, then the real one 2 frames later. Test session 2026-12-07-3: 6 of 6 (Deathgrip, Voidwalker).
+- [ ] **Gear icon**: the user's look (a short switch glow shows); with a controller.
 
 Accessibility, input (work/acc-input, 2026-12-06; Mod Settings > Controls > Accessibility, all off by default; the
-controller rows show with Controller remapping on):
+controller rows in the Controller tab, greyed out until Controller remapping is on):
 - [ ] **Lock-on toggle (pad)**: with a controller, LT press locks on, the next press lets go; off again in menus and
   on Despair. Log: `AccessInput: lock-on on / off (controller toggle)`.
 - [ ] **Hold to mash**: hold the mash button in a grab / finisher / struggle prompt (e.g. a Leg Cut Off
@@ -25,6 +42,13 @@ controller rows show with Controller remapping on):
 - [ ] **Auto-run** key and a pad button set to AutoRun; **camera turn keys** (feel of the speed).
 - [ ] **Controller remap** (Controller remapping on; swap A / B, LB -> LT, sticks swapped): in gameplay only, menus standard, no stray press
   when a menu opens with the button held.
+- [ ] **Controller tab** (work/padtab, 2026-12-07): Mod Settings has a Controller tab after Controls (Controls now
+  has the Key Bindings icon: the game's own Key Bindings tab icon in the character menu, the grey pad) with the remap
+  rows, greyed out until Controller remapping is on. No Start row: Start always pauses (other buttons can send it).
+  work/icons (2026-12-07, screenshots): on keyboard the icons are drawn (the game keeps its pad icon package loaded
+  only while it shows pad prompts; log `Mod Settings: controller icons drawn ...`), left: the button, right: what it
+  sends, none for Nothing / Auto-run, dimmed while greyed out; the tab strip's box is stretched so all 7 icons sit
+  inside it. To check: the look; with a pad in use the game's own icons (`controller icons from ui_buttons_x360`).
 
 Built for v0.6.1 (CHANGELOG.md):
 - [ ] **Pause menu rows** (2026-12-02): Mod Settings / Restart / Photo mode still there after Vulgrim's Sell list;
@@ -58,6 +82,10 @@ Accessibility (2026-12-06, off by default):
   puzzle (right / wrong), a relic pickup, low health: captions come, `<` / `>` point the right way (swap the side test
   if mirrored), nothing for Death's own sounds; caption size at 75 / 250 %. F2 > Dev > Testing "Captions: log sound
   event names" lists the names heard: add the useful ones to `src/captionlogic.h`, drop rules that caption noise.
+  Log: `Captions: '<text>' for event ...` per rule; with no caption after 2 min of fighting, `Captions: no caption in
+  120 s of fighting; ... events heard` lists the real names (session-2026-12-06-5: no caption in the construct fight;
+  rules from session-2026-12-06-6's list added: enemies appearing, heavy impact, enemy nearby, large enemy moving, Dust
+  caws: check them in that fight, and that the idle / footstep captions don't flood the screen).
 - [ ] **Menu narration** (`[Narration] Enabled`): Mod Settings rows / tab names / changed values, pause menu (title
   "Paused" first), title menu rows (also the DLC / campaign lists), a merchant or load list, inventory item names
   while moving the highlight; each new focus cuts off the last; the Voice / Rate / Volume rows speak a sample (also with
