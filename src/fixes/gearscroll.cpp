@@ -240,6 +240,9 @@ std::atomic<double> g_ownUseT{-10};  // timing::Seconds when DS2Fix last used So
 // the game lets the gear be set (canSetActiveGear), for up to kRedrawS.
 constexpr double kRedrawS = 3.0;
 std::atomic<bool> g_redrawReq{false};
+void* g_backTo = nullptr;     // game thread: the real gear to set again (a reference held), 2 frames after the detour
+void* g_backOwner = nullptr;  // game thread
+int g_backFrames = 0;
 double g_redrawUntil = 0;  // game thread: 0 = the request wasn't seen yet
 void RequestRedraw() { g_redrawReq.store(true, std::memory_order_relaxed); }
 // The game picked a gear over Soul Splitter (setActiveGear hook): the selection ends at the next tick after
@@ -498,14 +501,15 @@ int OwnedGear(void* owner, Handle (&out)[kMaxGear]) {
 
 // The setter takes its handle argument by value: it consumes one reference (the game's own callers add one for
 // it and never release it).
-void CallSetter(void* owner, void* item) {
+bool CallSetter(void* owner, void* item) {
     Handle arg;
     arg.p = item;
     AddRef(item);
     ++t_ownSetter;
-    g_setActive(owner, &arg, 0);
+    bool ok = g_setActive(owner, &arg, 0);
     --t_ownSetter;
     arg.p = nullptr;  // consumed
+    return ok;
 }
 
 // The item is holdable gear (the real active gear can be it), not instant gear like the selected Soul Splitter.
@@ -605,7 +609,16 @@ void Step(void* owner, int dir) {
         ShowIcon(kInstantIcon);
     } else {
         if (mine) g_virtual = nullptr;
-        CallSetter(owner, item);  // also redraws the HUD icon when coming back to the same gear
+        bool ok = CallSetter(owner, item);
+        // Back from Soul Splitter to the gear that was under it: the set changes nothing the HUD notices, and the
+        // icon kept showing Soul Splitter (2026-12-07). The redraw sets it again from the next tick, retried while
+        // the game refuses gear changes.
+        if (mine && (item == g_virtualOver || !ok)) RequestRedraw();
+        static int backLogs = 0;
+        if (mine && backLogs++ < 20)
+            logger::Info("GearScroll: back from Soul Splitter to gear {} ({}; set {}), icon redraw {}", next + 1,
+                         item == g_virtualOver ? "the gear under it" : "another gear", ok ? "ok" : "refused",
+                         item == g_virtualOver || !ok ? "requested" : "by the set");
     }
     if (g_logged++ < 40)
         logger::Info("GearScroll: gear {} of {}{}", next + 1, n, instant ? " (instant-use, middle click uses it)" : "");
@@ -746,13 +759,44 @@ void Tick(void* owner, long dw, int pad, int use) {
     // comes back to the same gear), which redraws its icon. Picking the gear already under Soul Splitter, or a body
     // switch, changed nothing the HUD would notice. Retried while the game refuses gear changes (canSetActiveGear:
     // mid-attack, ...); it was dropped at the first refusal, and the icon kept showing Soul Splitter (live_1205b report).
+    if (g_backTo && ++g_backFrames >= 2) {  // second half of the icon redraw (above)
+        Handle back;
+        back.p = g_backTo;  // takes over the reference held since the first half
+        g_backTo = nullptr;
+        bool ok = !g_virtual && owner == g_backOwner && g_canSet(owner) && CallSetter(owner, back.p);
+        static int logs = 0;
+        if (logs++ < 20) logger::Info("GearScroll: gear icon redraw: back on the real gear {}", ok ? "ok" : "NOT done");
+    }
     if (g_redrawReq.load(std::memory_order_relaxed) && !g_virtual) {
         double now = timing::Seconds();
         if (g_redrawUntil == 0) g_redrawUntil = now + kRedrawS;
         Handle active;
         g_getActiveHook.call<Handle*>(owner, &active);
         bool done = active.p && g_canSet(owner);
-        if (done) CallSetter(owner, active.p);
+        if (done && !CallSetter(owner, active.p)) {
+            // The game refuses setting the gear that is already active, so nothing redraws (2026-12-07 session: the
+            // icon kept showing Soul Splitter). Another holdable gear now, the real one again two frames later
+            // (both in one frame redrew nothing either): the HUD redraws for each change and ends on the real gear.
+            Handle gear[kMaxGear];
+            int n = OwnedGear(owner, gear);
+            void* holdable = CanActivateFn(active.p);
+            const char* how = "no other gear to go through";
+            for (int i = 0; i < n; ++i) {
+                if (gear[i].p == active.p || CanActivateFn(gear[i].p) != holdable) continue;
+                if (CallSetter(owner, gear[i].p)) {
+                    AddRef(active.p);
+                    g_backTo = active.p;
+                    g_backOwner = owner;
+                    g_backFrames = 0;
+                    how = "through another gear, back in 2 frames";
+                } else {
+                    how = "refused";
+                }
+                break;
+            }
+            static int logs = 0;
+            if (logs++ < 20) logger::Info("GearScroll: gear icon redraw {}", how);
+        }
         if (done || now > g_redrawUntil) {
             static int logs = 0;
             if (!done && logs++ < 10)
