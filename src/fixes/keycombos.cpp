@@ -310,6 +310,14 @@ void Load() {
         }
         g_combos[i] = c;
         list += (n++ ? ", " : "") + Narrow(SpareName(i)) + " = " + ComboText(c);
+        // Combos recorded before the copy existed: write them into it now, not only at the next recording.
+        if (!backup.empty()) {
+            wchar_t have[64] = L"";
+            GetPrivateProfileStringW(kSection, SpareName(i).c_str(), L"", have, 64, backup.c_str());
+            std::string t = ComboText(c);
+            std::wstring w(t.begin(), t.end());
+            if (w != have) WritePrivateProfileStringW(kSection, SpareName(i).c_str(), w.c_str(), backup.c_str());
+        }
     }
     logger::Info("KeyCombos: {} combos from DS2Fix.ini{}{}", n, n ? ": " : "", list);
     if (restored) logger::Info("KeyCombos: {} of them restored from the copy next to controls.dcon", restored);

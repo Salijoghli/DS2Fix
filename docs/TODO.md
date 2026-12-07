@@ -122,6 +122,9 @@ Open decisions:
 ## Open
 
 ### Before 1.0
+- [ ] **Next release ships the user's DS2Fix.ini values as the defaults** (2026-12-08, user request; BossName = Top
+  included). At release: diff the user's game-folder DS2Fix.ini against the repo's, show the user the changed values,
+  carry them into the repo DS2Fix.ini and the code defaults; leave out [KeyCombos] entries and anything personal.
 - [ ] **Test enemy level scaling and the enemy randomizer** in game (2026-12-06: untested, so both are
   disabled for now: `kAvailable = false` in `src/fixes/levelscaling.h` / `randomizer.h`, rows greyed out, ini ignored).
   Test with `DS2Fix_scalingtest` / `DS2Fix_randomizertest`, then set `kAvailable = true` and re-list them.
