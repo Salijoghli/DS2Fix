@@ -1283,7 +1283,7 @@ void OnHudUpdate(void* /*hud*/, void* movie) {
     PollCommandFile(now);
     {
         std::lock_guard lk(g_m);
-        if (g_queue.empty() && g_run.phase == Phase::Idle && !g_probe) return;
+        if (g_queue.empty() && !g_nowReq && g_run.phase == Phase::Idle && !g_probe) return;
     }
     if (!movie) return;
     if (gamestate::InGameplay()) g_played += dt;
