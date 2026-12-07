@@ -136,6 +136,12 @@ Open decisions:
 - [ ] **Controller test**: gear buttons, menu scrolling, XInput, Steam Input in the background, plug / unplug mid-session
   (`Input: controller slot ...` lines); then remove the controller gear-button settings. (2026-11-28)
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.
+- [ ] **Reddit report, 2026-12-08** (v0.6.1 player):
+  - Gun ammo pips show after hiding the whole HUD with H and switching to the pistols (bug).
+  - A gear cross pops up at random: four gear icons around the horse-mask icon, with Tab / Esc / Space bar key
+    labels. Find what the game element is and what triggers it; the key labels look wrong.
+  - Key combos "don't work": maybe the reinstall loss (fixed in Unreleased); ask for a problem report.
+  - Wishes: a separate **Hide gear icon** row under HUD; rotate Death in the inventory by dragging with the mouse.
 
 ### After 1.0
 - [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
