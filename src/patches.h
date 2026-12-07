@@ -1245,6 +1245,17 @@ inline constexpr PatchSpec kCineSkippable{
 // In it, the `je` (+0x0C from the hooked instruction, 0x14030B89D) that a scene without the flag takes past the prompt
 // block (to 0x14030B8B8). With Skip in-game scenes off the hook sends the game's Skippable scenes there too: no prompt.
 inline constexpr int kCineSkippableJe = 0x0C;
+// UITextureReplacementItem's texture (vtable 0x141432848 entry 0x1401F1904; rdi = item: +0x18 texture name, +0x20
+// GameplayAction, +0x28 UIAction). On PC (the PC package; consoles and a pad take the item's own texture) a UI action
+// gets its key picture by name: UI_ACCEPT "button_ui_accept_64", UI_CANCEL "button_ui_cancel_64" (the Esc key), ...;
+// a gameplay action the picture of the key bound to it ("button_attack" for the left mouse button, "button_activate",
+// "button_context", else a generic key with its name). Here, in the UI_CANCEL branch, right after `lea rdx, name`
+// (rdx = "button_ui_cancel_64"), before the Name is built from it and looked up (texture manager vtable +0x80).
+// Mid hook (the skip prompt's key picture becomes the left click).
+inline constexpr PatchSpec kUiCancelPicture{
+    "cutsceneskip.uiCancelPicture",
+    "48 8D 15 ?? ?? ?? ?? 48 8D 4C 24 70 E8 ?? ?? ?? ?? 90 4C 8B 0B 4C 8B C0 48 8D 54 24 20 48 8B CB 41 FF 91 80 00 00 00",
+    7, 0x1F1B16, 0};
 // Trigger tracks' shared update (0x14030F49C; rdi = track desc, rbx = track instance, xmm6 = time): fires each trigger
 // whose time has come through the track's vtable +0x98. At the load of that vtable (rdi = track). Mid hook; skip = past
 // the call (the trigger counts as done without firing).
@@ -1868,7 +1879,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kEventRaise, kEnhancementApply, kItemCanAddTo, kStackCanAddTo,
                                  kCineModuleInput,
-                                 kCineUpdate, kCineStop, kCineSkippable, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
+                                 kCineUpdate, kCineStop, kCineSkippable, kUiCancelPicture, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
                                  kCineManagerUpdate, kDelayInput, kTimerTick,
                                  kCharStateByName, kSetCharacterControl,
                                  kBirdFlightUpdate,

@@ -27,8 +27,12 @@ bool EndGuard();
 void SetEndGuard(bool on);
 // Esc / Start presses and releases kept from the game by that guard so far (probe).
 unsigned EndGuardKept();
-// Probe only: Esc in DS2Fix's scenes goes to the game (as in the game's own cutscenes) instead of skipping at once.
-void SetEscToGame(bool on);
+// The skip prompt's key picture on keyboard / mouse is the left click (the UI_CANCEL picture, the Esc key, while a
+// prompt is up and no menu is). On by default; F2 Dev > Testing switches it until it is confirmed in game. Any thread.
+bool ClickPicture();
+void SetClickPicture(bool on);
+// UI_CANCEL pictures given the click so far (probe / log).
+unsigned ClickPictures();
 
 // Control back after a skip (cutscenelogic::AfterSkip): until the skipped scene's natural end, a scripted walk /
 // cinematic idle on Death with control on is ended ("Idle - Move"), and control switched off after the skip is given
@@ -60,7 +64,7 @@ void HoldNextSceneAtEnd();
 struct Event {
     enum Kind { Skipped, Stopped, ModuleDone } kind;
     const char* name;    // scene (Skipped / Stopped) or the CinematicModule's CinematicName (ModuleDone)
-    const char* reason;  // Skipped: "key", "Esc", "click", "skip prompt", "test"
+    const char* reason;  // Skipped: "key", "Enter", "click", "skip prompt", "test"
     float time, length;  // Skipped: scene time when skipped, its length
     int steps;           // Skipped: fast-forward steps
     int fired, muted;    // Skipped: triggers fired / muted on the way
@@ -79,7 +83,7 @@ struct Ride {
     unsigned serial = 0;    // counts up with every new ride
 };
 Ride RideNow();
-// Jumps the current ride at its next update, as Space / Esc do (when skippable).
+// Jumps the current ride at its next update, as Space / a click do (when skippable).
 void RequestRideSkip();
 // The ride skip is off until confirmed in game; the probe (rideprobe, DS2Fix_ridetest) switches it on.
 void EnableRideSkip(bool on);

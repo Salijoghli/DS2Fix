@@ -284,6 +284,10 @@ void Testing() {
     if (ImGui::Checkbox("Esc / Start after a scene", &endGuard)) fixes::cutsceneskip::SetEndGuard(endGuard);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Esc / Start pressed in any scene and let go after it ended don't open the pause menu");
+    bool clickPic = fixes::cutsceneskip::ClickPicture();
+    if (ImGui::Checkbox("Skip prompt shows the click", &clickPic)) fixes::cutsceneskip::SetClickPicture(clickPic);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the Skip prompt's key picture is the left click (keyboard / mouse); off: the game's (Esc)");
     bool controlBack = fixes::cutsceneskip::ControlBack();
     if (ImGui::Checkbox("Control back after a skip", &controlBack)) fixes::cutsceneskip::SetControlBack(controlBack);
     ImGui::SameLine();

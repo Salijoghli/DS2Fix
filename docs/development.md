@@ -367,7 +367,7 @@ the prompt block, sends scenes with the game's own Skippable flag past it instea
 `test r8b, 1; je` at +0x0C, `kCineSkippableJe`, where a scene without the flag goes), so the prompt never shows and
 never sets the instance's skipped flag. The pre-rendered videos are Skippable scenes and are handled the same.
 `[CutsceneSkip] ShowPrompt` ("Show skip prompt", on, greyed while skipping is off) off hides the prompt the same way
-(`cutscenelogic::GamePromptAllowed`) while skipping stays: Enter joins Space / Esc / a left click as a skip-at-once key
+(`cutscenelogic::GamePromptAllowed`) while skipping stays: Enter joins Space / a left click as a skip-at-once key
 (`SkipsAtOnce`), and the game's own Skippable scenes, whose prompt was their only skip, are skipped by DS2Fix on those
 keys by setting the instance's skipped flag before its update (`HandlesGameSkippable`): the game's own skip path, whose
 onSkipped their scripts handle (logged `skipped <scene> ... with the game's own skip (skip prompt hidden)`).
@@ -397,8 +397,8 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    undone`): the skipped flag is cleared and, since the game's confirm writes the word 0x100 (confirmed set, shown
    cleared), the prompt is put back up with its shown-at time (`cutscenelogic::UndoGameConfirm`), so it stays drawn
    and the next fresh Enter confirms it. Without that, an Enter that opened the prompt (still held the next frame, so
-   the game confirmed it) left no prompt, and every later Enter showed and lost it again (session 4, H). Space, Esc
-   and a left click skip at once as before.
+   the game confirmed it) left no prompt, and every later Enter showed and lost it again (session 4, H). Space and a
+   left click skip at once as before.
 2. A skip fast-forwards the scene to its end within the frame: the sequence's own update runs in ~100 time steps
    until the director says it is over, so every track ends in its final state and every timed event fires in order.
    Sound, VO, rumble and camera shake triggers are muted on the way.
@@ -425,10 +425,42 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    game functions (not found), the skip waits for the table's time as before, and the game's skip prompt isn't shown until then (or at all
    for a scene that can't be skipped).
 5. The skipping press is kept from the game (a raw keyboard filter; a left click, which skips too, by the raw mouse
-   filter): while such a scene plays, Esc, the skip key's and the click's press and release never reach it, and
-   after any skip Esc stays blocked until the keys held at the skip are released plus 200 ms. Without this the game
-   opened its pause menu about 0.1 s after an Esc skip.
-6. Esc / Start after any scene: the game opens its pause menu on the pause key's release, so a press that skips a
+   filter): while such a scene plays, the skip key's and the click's press and release never reach it.
+   **Esc pauses in every scene and never skips** (user decision 2026-12-07). Until then Esc skipped these scenes at
+   once (and after a skip stayed blocked until the keys held at the skip were released + 200 ms, as an Esc skip
+   opened the pause menu 0.1 s later), and in the game's own Skippable scenes with the prompt shown it showed and
+   confirmed the game's prompt instead of pausing (with the prompt hidden it paused, `g_nativeUntilMs`). Now Esc
+   always reaches the game, is never a skip key (`cutscenelogic::SkipsAtOnce`), never shows DS2Fix's prompt
+   (`ShowsPrompt`) nor confirms it (`IsPromptKey` = Enter only), and the post-skip Esc block is gone. The game's own
+   prompt routine (0x14030AF0C) reads the keyboard device itself (0x14026B798: any key pressed shows the prompt,
+   0x14026B72C: any key held confirms it; both ask the keyboard (+0x70) and mouse (+0x68) devices of the input
+   manager, the pad branch only for a non-PC button platform), so the `kCineSkippable` hook passes the prompt block
+   over (for the game's Skippable scenes to the `je` target, DS2Fix's scenes aren't sent into it) while Esc is down
+   and 0.15 s after its release (`cutscenelogic::PromptKeptFromEsc`; Esc state from the raw keyboard filter, checked
+   against the physical key for a release lost to a focus change). The scene then runs that moment as with the prompt
+   hidden, where the game opens its pause menu on Esc's release (user-confirmed with the prompt hidden). Other keys,
+   the click, Enter and Space and the pad work as before.
+   **The prompt's key picture.** The HudButtons movie (not dumped: `media.upak` entries are packed) shows the prompt
+   with fadeIn / fadeOut only (0x14030AF0C invokes `fadeIn` every frame while shown, `fadeOut` on confirm / time-out);
+   the picture is a Scaleform image the game replaces at run time: `UITextureReplacementItem` (vtable entry
+   0x1401F1904; item +0x18 texture name, +0x20 GameplayAction, +0x28 UIAction). The button platform
+   (`PlatformHelper` +0x38, `Platform.getButtonPlatform`, set every frame by 0x14026DD20: 1 = PC unless a pad is the
+   active device, then 4 / 5) picks the package (`ui_buttons_pc` / `_xbox` / `_ps3` / `_steam` / `_x360`); consoles
+   and a pad take the item's own texture, while on PC a UI action gets its key picture by name (UI_ACCEPT
+   `button_ui_accept_64`, UI_CANCEL `button_ui_cancel_64` = the Esc key, UI_CONTEXT1 / 2), and a gameplay action the
+   picture of the key bound to it (`button_attack` for the left mouse button, `button_activate`, `button_context`,
+   else `button_generic_64` with the key's name), which is where the click picture some scenes showed comes from.
+   `kUiCancelPicture` (mid hook right after `lea rdx, "button_ui_cancel_64"`, 0x1401F1B16) hands the lookup
+   `button_attack` instead while a skip prompt is up (any main scene's DSCinematic +0x30 shown, seen in its update in
+   the last 0.25 s) and no menu is (`gamestate::InMenu`: the pause menu's Back keeps Esc)
+   (`cutscenelogic::PromptShowsClick`); logged once `skip prompt key picture: the UI_CANCEL picture of <item> given
+   the left click`. Not confirmed in game: whether the prompt's item is a UI_CANCEL one (the log line shows it; no line
+   while the prompt shows Esc = another item, look up its name with a log in that function), and whether the game
+   asks for the picture each time it draws it or once (then the picture changes only for items looked up while a
+   prompt is up). F2 Dev > Testing "Skip prompt shows the click" switches it until confirmed.
+6. Esc / Start after any scene (Esc now only pauses, so for Esc this covers a press meant for the pause menu whose
+   scene ended before its release, and leaving an NPC dialogue): the game opens its pause menu on the pause key's
+   release, so a press that skips a
    scene the game handles (its own skip prompt, in its cutscenes or in these; a video; leaving an NPC dialogue) and is
    let go after the scene ended opened the pause menu in gameplay (v0.6.0, a scene in Z4_LD_04). A release whose press
    came during a scene (cinematic or NPC dialogue camera, a Bink video) and that arrives after the scene ended is kept
@@ -436,9 +468,9 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    within 0.3 s of that end, when the key was pressed in the scene within 0.5 s of its end, counts as the same skip.
    The game then still thinks the key is held: it gets the release at the next scene or loading screen, or the
    player's next press settles it. Decision logic in `src/escguardlogic.h` (unit tested); F2 Dev > Testing "Esc /
-   Start after a scene" switches it until confirmed. In-game check: `DS2Fix_cutscenetest` with `first=5` (Enter shows
-   the game's prompt, Esc confirms it and is held past the scene's end; the release must be kept and the pause menu
-   must stay closed).
+   Start after a scene" switches it until confirmed. In-game check of Esc: `DS2Fix_cutscenetest` with `first=3`
+   (scene 3: Esc 1.2 s in must open the pause menu and not skip; Esc closes it, Space skips; scene 5: Enter shows the
+   prompt, Esc must open the pause menu without confirming it; Esc closes it, Enter confirms).
 7. Control back after a skip. The table in 4 followed only Delay chains, but the level scripts hang the "walk Death
    into the room" chain off `enablecharactercontrolmodule`'s third output (InputDisabled, fired by the scene start's
    "control off"; its events in `scripts.obsp` are Out, InputEnabled, InputDisabled). v0.6.0, Z4_LD_08 `Intro_Cine`
@@ -472,7 +504,7 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    pos=5,6900,3470
    walk=5,5608,3460/3
    ```
-   Skip at once (Space / Esc / click, from 1 s): the skip runs right away; the log shows `script delay of 5.0 s done
+   Skip at once (Space / click, from 1 s): the skip runs right away; the log shows `script delay of 5.0 s done
    in the fast-forward, at scene time 5.0` before the finish, and Death must stand free at
    `Z4_Boss_DeathStart_Present` (no `control given back` line needed). Without the delay hooks (fallback) the skip
    waits until 5.3 s (`skip (key) held until 5.3 s`).
