@@ -577,20 +577,16 @@ TEST_CASE("Mod Settings: Cheats and Graphics start without a section title, HUD 
         for (auto& r : rows) CHECK(r.name != "Toggles");
         for (auto& r : rows) CHECK(r.name != "Preset");
     }
-    // Interface: the per-part Hide and Always show rows are there with the HUD layout preset at any value; only the
-    // parts' X / Y / size rows wait for Custom.
+    // Interface: the HUD part rows (Auto / Always shown / Hidden) are there with the HUD layout preset at any value;
+    // only the parts' X / Y / size rows wait for Custom.
     std::vector<Row> rows = TabRows("Interface", false);
-    int hide = 0, always = 0;
-    bool splitter = false;
-    for (auto& r : rows) {
-        if (r.hidden) continue;
-        hide += r.name.starts_with("Hide ");
-        always += r.name.starts_with("Always show ");
-        splitter |= r.name == "Hide Soul Splitter prompt";
+    for (const char* name : {"Health bars", "Potions", "Gilt counter", "Gear icon", "Minimap", "Button prompts", "Boss health",
+                             "Combo counter", "Target reticle", "Soul Splitter prompt", "Wrath quick menu"}) {
+        CAPTURE(name);
+        bool shown = false;
+        for (auto& r : rows) shown |= !r.hidden && r.name == name;
+        CHECK(shown);
     }
-    CHECK(hide >= 7);  // minimap, prompts, boss health, combo counter, gilt / XP, reticle, Soul Splitter
-    CHECK(always == 3);
-    CHECK(splitter);
 }
 
 TEST_CASE("Mod Settings: the Controller tab has every remap row with its icons, always shown, and fits 16:9") {

@@ -915,6 +915,29 @@ the heaps in its arena (pGlobalHeap's children, under its lock). It logs a `UIMe
 whenever arena use crosses a new 10% step of the game's block size (above 100% is where the game would have
 crashed), with the live, created (`_root.damageNumberID`) and skipped damage-number counts.
 
+## How HUD hiding works
+
+`src/fixes/hud.cpp`, logic in `src/hudhidelogic.h` (unit tested). The whole HUD (HideAll / the toggle key) is the
+game's own hide-UI flag (UIManager +0x08, what cutscenes use), forced on before `Hud::Update` reads it. Controls with
+their own movie (health bars, gilt counter, gear icon) then are not drawn at all. The clips of the hudcanvas movie are
+different: a FlashMovieRoot control sets its clip's `_visible = !flag` only when the flag changes, and the movie's
+ActionScript sets `_visible` itself: the boss bar's fade-in (`onBossInterval`) and the potion slots' (`onGearInterval`)
+turn it back on, and the ammo pips, overheat meter and Soul Splitter prompt belong to no control. So with the HUD
+hidden a gear change brought the pips back and a boss fight the boss bar. After `Hud::Update`, every frame, these
+clips are kept at `_visible = false` while a reason holds (the flag, or the part's row at Hidden) and given back once
+none does: the boss bar and potion slots as the movie's fade state says (`boss_state.currentState`,
+`currentGearState`: DSConst 0 = invisible), the rest shown.
+
+Per-part rows (`[HUD] <Part> = Auto / Always / Hidden`, `hudhide::kParts`): parts that are a control of the Hud
+(minimap, button prompts, boss health, combo counter, gilt counter, reticle, gear icon: IDs at Hud +0x1D0...+0x21C)
+are hidden with the control's SetVisible(false); the potion slots (`_root.gearmenu`), the wrath quick menu
+(`_root.wrathmenu`, HudWrathMenu, vtable 0x1414306D8; Hud +0x1E8 HudWrathID is logged at the first update) and the
+health bars (HudHealth movie `_root`) with `_visible`. The gear icon takes the pips, the overheat meter and the
+Splitter prompt along. Always = the always-show path (top of hud.cpp). While a row's key is missing, the settings
+registry reads the older `Hide<Part>` / `AlwaysShow<Part>` keys (`hudhide::ResolveMode`; Hide wins); writing the row
+removes them. Dev toolkit for tests: `hudcall=_root.wrathmenu.gotoAndStop(on)` forces the wrath menu on,
+`hudget=_root.wrathmenu._visible` reads it back.
+
 ## How the boss name works
 
 The game shows an enemy's name, level and health only on the lock-on reticle (HUD control `HudFocusTargetID`, movie

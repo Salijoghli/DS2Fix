@@ -311,6 +311,40 @@ TEST_CASE("set= writes in memory only: the ini stays, a menu write wins again") 
     std::filesystem::remove(path);
 }
 
+TEST_CASE("HUD part rows read the older Hide / AlwaysShow keys and replace them when written") {
+    auto path = std::filesystem::temp_directory_path() / "ds2fix_hudparts_test.ini";
+    const char* text = "[HUD]\nHideMinimap = 1\nAlwaysShowHealth = 1\nHideSouls = 1\nAlwaysShowGilt = 1\n"
+                       "AlwaysShowPotions = 0\nBossHealth = Hidden\nHideBossHealth = 0\n";
+    std::ofstream(path, std::ios::binary) << text;
+    config::Init(path.wstring());
+    auto read = [&] {
+        std::ifstream f(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(f), {});
+    };
+    CHECK(settings::Read(Find(L"HUD", L"Minimap")).text == L"Hidden");
+    CHECK(settings::Read(Find(L"HUD", L"HealthBars")).text == L"Always");
+    CHECK(settings::Read(Find(L"HUD", L"Gilt")).text == L"Hidden");      // the older Hide wins over Always
+    CHECK(settings::Read(Find(L"HUD", L"Potions")).text == L"Auto");
+    CHECK(settings::Read(Find(L"HUD", L"BossHealth")).text == L"Hidden");  // the new key wins
+    CHECK(settings::Read(Find(L"HUD", L"WrathMenu")).text == L"Auto");
+    // Event-only parts offer no Always; the faded ones do.
+    CHECK(Find(L"HUD", L"Minimap").choices.size() == 2);
+    CHECK(Find(L"HUD", L"HealthBars").choices.size() == 3);
+    CHECK(settings::Format(Find(L"HUD", L"HealthBars"), settings::Read(Find(L"HUD", L"HealthBars"))) == "Always shown");
+    // Written from a menu: the new key, the older ones gone.
+    settings::Value v;
+    v.text = L"Auto";
+    settings::Write(Find(L"HUD", L"Gilt"), v);
+    std::string now = read();
+    CHECK(now.find("Gilt") != std::string::npos);
+    CHECK(config::GetString(L"HUD", L"Gilt") == L"Auto");
+    CHECK(now.find("HideSouls") == std::string::npos);
+    CHECK(now.find("AlwaysShowGilt") == std::string::npos);
+    CHECK(now.find("HideMinimap = 1") != std::string::npos);  // other parts untouched
+    CHECK(settings::Read(Find(L"HUD", L"Gilt")).text == L"Auto");
+    std::filesystem::remove(path);
+}
+
 TEST_CASE("the Mod Settings page leaves out the F2 menu key and the per-slot appearance lists") {
     int page = 0;
     for (auto& s : settings::All()) {
