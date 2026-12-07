@@ -1,5 +1,5 @@
-// The F2 menu's "Dev" tab (see devmenu.h). Every button queues a dev toolkit command (fixes/devtools.h), so what the
-// tab does is exactly what a DS2Fix_devtest line does, and it is logged the same way.
+// The F2 menu's "Dev" tab (see devmenu.h). Every button runs a dev toolkit command (fixes/devtools.h), so what the
+// tab does is exactly what a DS2Fix_devtest line does, and it is logged the same way. A click ends the one running.
 #include "menu/devmenu.h"
 
 #include <windows.h>
@@ -57,7 +57,11 @@ bool Match(const char* hay, const char* needle) {
     return h.find(n) != std::string::npos;
 }
 
-bool Send(const std::string& cmd) { return dt::Queue(cmd); }
+// A click replaces whatever runs (no queue: clicks used to pile up and run one after the other).
+bool Send(const std::string& cmd) {
+    dt::RunNow(cmd);
+    return true;
+}
 
 void Places() {
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
@@ -155,14 +159,12 @@ void Scenes() {
     ImGui::EndChild();
 
     // Bosses: travel there and start the fight as the level does (boss=, see devtools.h)
-    ImGui::TextDisabled("Bosses (travels, resets the boss's save flags, starts the fight; Skip also skips scenes)");
+    ImGui::TextDisabled("Bosses (travels, resets the boss's save flags, starts the fight, skipping its scenes; Death ends up at the boss)");
     ImGui::BeginChild("bosses", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 5), true);
     for (auto& b : devplaces::kBosses) {
         if (!Match(b.key, g_sceneFilter) && !Match(b.label, g_sceneFilter)) continue;
         ImGui::PushID(&b);
-        if (ImGui::SmallButton("Fight")) Send(std::string("boss=") + b.key);
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Skip")) Send(std::string("boss=") + b.key + "/skip");
+        if (ImGui::SmallButton("Fight")) Send(std::string("boss=") + b.key + "/skip");
         ImGui::SameLine();
         ImGui::Text("%s  %s  (%s)", b.key, b.label, devplaces::kRegions[b.region].name);
         ImGui::PopID();
@@ -379,7 +381,11 @@ void Draw() {
     }
     std::string busy = dt::Busy();
     size_t pending = dt::Pending();
-    if (!busy.empty() || pending) ImGui::Text("Running: %s  (%zu queued)", busy.empty() ? "-" : busy.c_str(), pending);
+    if (!busy.empty() || pending) {
+        ImGui::Text("Running: %s  (%zu queued)", busy.empty() ? "-" : busy.c_str(), pending);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Stop")) dt::Stop();
+    }
     for (auto& line : dt::Recent()) ImGui::TextDisabled("%s", line.c_str());
     ImGui::EndChild();
     ImGui::TextDisabled("Dev only. Actions run while the gameplay HUD is up; each is logged as \"Dev:\".");

@@ -973,7 +973,34 @@ void FinishRun(const std::string& result, bool failed) {
     }
 }
 
+// F2 Dev tab clicks don't queue: a click ends the running action, drops anything queued and runs its own (g_m).
+bool g_nowReq = false;
+std::string g_now;
+
 void Step(void* movie, double dt) {
+    bool nowReq = false;
+    std::string nowCmd;
+    {
+        std::lock_guard lk(g_m);
+        if (g_nowReq) {
+            nowReq = true;
+            nowCmd = std::move(g_now);
+            g_nowReq = false;
+            g_now.clear();
+            g_queue.clear();
+        }
+    }
+    if (nowReq) {
+        if (g_run.phase != Phase::Idle) {
+            g_run.after.clear();
+            FinishRun(g_run.what + ": stopped (" + (nowCmd.empty() ? std::string("F2 Stop") : "F2: " + nowCmd) + ")",
+                      false);
+        }
+        if (!nowCmd.empty()) {
+            std::lock_guard lk(g_m);
+            g_queue.push_back(nowCmd);
+        }
+    }
     double now = timing::Seconds();
     bool gameplay = gamestate::InGameplay();
     switch (g_run.phase) {
@@ -1099,6 +1126,20 @@ void Step(void* movie, double dt) {
                     float bp[4] = {}, pp[4] = {};
                     void* pl = Player();
                     double d = pl && GetPos(boss, bp) && GetPos(pl, pp) ? std::hypot(bp[0] - pp[0], bp[1] - pp[1], bp[2] - pp[2]) : -1;
+                    // Fight means fight: a trigger start whose scene would have taken Death into the arena (skipped,
+                    // or the start chain cut short) can leave him outside it. Put him by the boss's spawn point,
+                    // 600 units towards the trigger.
+                    if (std::string(b.kind) == "trigger" && d > 3000) {
+                        float dx = b.at[0] - b.boss[0], dy = b.at[1] - b.boss[1];
+                        float n = std::hypot(dx, dy);
+                        if (n < 1) dx = 1, dy = 0, n = 1;
+                        float to[3] = {b.boss[0] + dx / n * 600, b.boss[1] + dy / n * 600, b.boss[2] + 100};
+                        std::string moved;
+                        bool ok = SetPlayerPos(to, moved);
+                        Note(g_run.what + ": Death " + std::to_string(static_cast<int>(d)) + " units from the boss: moved " +
+                             moved + (ok ? "" : " FAILED"));
+                        if (ok && GetPos(pl, pp)) d = std::hypot(bp[0] - pp[0], bp[1] - pp[1], bp[2] - pp[2]);
+                    }
                     std::snprintf(t, sizeof t, " (%s, %.0f s after the start, %.0f s of it gameplay%s; Death %.0f units from it)",
                                   b.key, pr.total, pr.played, g_run.bossCalled && std::string(b.kind) != "call" ? ", after the call" : "", d);
                     return FinishRun("boss registered: " + (name.empty() ? std::string("(no name)") : name) + t, false);
@@ -1396,6 +1437,14 @@ std::string Busy() {
     std::lock_guard lk(g_m);
     return g_busy;
 }
+
+void RunNow(const std::string& command) {
+    std::lock_guard lk(g_m);
+    g_nowReq = true;
+    g_now = command;
+}
+
+void Stop() { RunNow(""); }
 
 size_t Pending() {
     std::lock_guard lk(g_m);
