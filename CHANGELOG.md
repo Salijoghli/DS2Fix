@@ -51,8 +51,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   struggles), **Aim assist** (0-100%, pulls the aim toward the enemy the reticle is on or next to), **Auto-run** key,
   **camera turn keys** for playing without the mouse. `[Controls]`
 - **Controller tab** in Mod Settings (right after Controls) for **Controller remapping** (optional, off): a row per
-  controller button with the game's own button icons (the button, and the button the game gets instead: another
-  button, nothing, or auto-run on / off) and **Swap sticks**; greyed out until remapping is on. Gameplay only, menus
+  controller button with button icons (the button, and the button the game gets instead: another button, nothing,
+  or auto-run on / off; the game's own pad icons while it shows pad prompts, else drawn ones) and **Swap sticks**;
+  greyed out until remapping is on. All seven tab icons sit inside the tab strip. Gameplay only, menus
   keep the standard buttons. `[Controller]`
 ### Changed
 - **Esc pauses in every scene**: Esc now always opens the pause menu, in story cutscenes, videos and the short scenes

@@ -34,7 +34,8 @@
 //      Controls ('movelist', the Key Bindings icon), Accessibility ('character') and Cheats ('stats') get one of the
 //      character menu's category icons (CategoryIconMC from SH_CLIK_Library, which the movie imports) over an
 //      invisible copy of the controller icon that does the click and the selection (a visible copy if the category
-//      icon can't be shown, logged); no tab title above them, the icons' tooltips name the tabs;
+//      icon can't be shown, logged); no tab title above them, the icons' tooltips name the tabs; the strip's box is
+//      stretched to hold all seven (WidenTabStrip);
 //   4. drops the query (the game's PC graphics rows stay out: they would point the Video pane's default selection at
 //      a row the copies don't have).
 // The rest of OnPageStart then wires the new tabs, shows the first one and adds the focus listeners, as for its own
@@ -75,8 +76,8 @@
 // Tooltip: while the mouse rests on a row for half a second, a small box right on the row shows the setting's short
 // help (settings::Tip), above a tab icon the tab's name; none for keyboard / pad use. No permanent help text on the page
 // (DS2Fix.ini has the full help). A Choice row with a colour per choice (the waypoint colour) shows the chosen colour as a swatch.
-// The Controller tab's button rows show the game's own controller glyphs: the row's button left of its text, the button
-// it sends at the right end (see PadIconTick).
+// The Controller tab's button rows show controller icons: the row's button left of its text, the button it sends at the
+// right end (the game's own when its pad icon package is loaded, else drawn; see PadIconTick).
 // Back leaves the page like the game's Options: back to the pause menu, or to the title menu.
 
 #include "menu/modpage.h"
@@ -360,22 +361,25 @@ void DrawSwatch(const Row& r) {
 
 // ---- controller button icons (the Controller tab, Setting::padButton). Each such row has two clips of its own,
 // ds2fixPad0 (the row's button, left of its label) and ds2fixPad1 (the button its value names, at the right end of the
-// label line; none for Nothing / Auto-run), made with createEmptyMovieClip and filled with
-// loadMovie("img://<package>/<texture>") (the game's own glyph textures, accessinputlogic.h padremap::kIcons), the way
-// the Key Bindings rows load their skill icons (fixes/keybinds.cpp). As clips of the row they move, scroll, hide and
-// grey out with it. An image's size is known only once it has loaded (_width > 0): PadIconTick then fits it into its
-// square (modpagelogic::PadIconOf), undoing the row's own squashed scale; it stays hidden until then.
-// The game has one icon package per platform with the same texture names in each (ui_buttons_xbox, _x360, _steam, _pc);
-// they are tried in kPadPackages order: when no icon of the page has loaded kPadWait s after they were (re)loaded,
-// all are loaded again from the next package. If none loads, the rows keep their text (the buttons' names), logged.
-constexpr const char* kPadPackages[] = {"ui_buttons_xbox", "ui_buttons_x360", "ui_buttons_steam", "ui_buttons_pc"};
+// label line; none for Nothing / Auto-run), made with createEmptyMovieClip. As clips of the row they move, scroll, hide
+// and grey out with it; FitPadIcon fits each into its square (modpagelogic::PadIconOf), undoing the row's squashed scale.
+// Their picture: the game's own pad icon (loadMovie("img://<package>/<texture>"), accessinputlogic.h padremap::kIcons,
+// the way the Key Bindings rows load their skill icons) when its button package is in memory, else a glyph drawn here
+// (padremap::GlyphOf). The game has one package per platform with the same texture names (ui_buttons_x360 for a pad on
+// PC, _steam with Steam Input, _xbox, _pc) and keeps only the one of the device in use loaded: a texture of a package
+// that isn't loaded comes back as the engine's 1 x 1 stand-in (2026-12-07: all fifteen icons "loaded" 1 x 1 from
+// ui_buttons_xbox on keyboard, nothing drawn). So each time the page is built, one probe clip per package loads the A
+// icon; the first package whose probe is bigger than 1 x 1 within kPadWait s gives the icons, else they are drawn.
+constexpr const char* kPadPackages[] = {"ui_buttons_x360", "ui_buttons_steam", "ui_buttons_xbox", "ui_buttons_pc"};
 constexpr int kPadPackageCount = static_cast<int>(sizeof(kPadPackages) / sizeof(kPadPackages[0]));
 constexpr double kPadWait = 1.0;
-int g_padPackage = 0;      // index into kPadPackages in use / being tried (kPadPackageCount: none loads)
-bool g_padFound = false;   // an icon from g_padPackage has loaded
-double g_padLoadedAt = 0;  // when the icons were last (re)loaded (timing::Seconds)
+constexpr int kPadProbing = -2, kPadDrawn = -1;
+int g_padSource = kPadProbing;  // index into kPadPackages, kPadDrawn, or kPadProbing (not known yet)
+double g_padProbeAt = 0;        // when the probes started loading (timing::Seconds)
+constexpr double kGlyph = 40;   // a drawn glyph's box (its clip's units)
 
 std::string PadClip(const Row& r, int side) { return r.path + ".ds2fixPad" + std::to_string(side); }
+std::string PadProbe(int i) { return std::string(kPage) + ".ds2fixPadProbe" + std::to_string(i); }
 
 // The button the row's icon `side` shows now (-1: none).
 int PadButtonNow(const Row& r, int side) {
@@ -385,21 +389,112 @@ int PadButtonNow(const Row& r, int side) {
     return accessinput::padremap::ShownButton(s.padButton, settings::Read(s).text.c_str());
 }
 
+void Circle(const std::string& clip, double cx, double cy, double r, unsigned color, double alpha) {
+    constexpr int kSeg = 8;
+    constexpr double kPi = 3.14159265358979;
+    const double c = r / std::cos(kPi / kSeg);  // control points of the quadratic arcs
+    gfx::Call(g_root, clip + ".beginFill", {gfx::Value::Number(color), gfx::Value::Number(alpha)});
+    gfx::Call(g_root, clip + ".moveTo", {gfx::Value::Number(cx + r), gfx::Value::Number(cy)});
+    for (int i = 1; i <= kSeg; ++i) {
+        double a0 = (i - 0.5) * 2 * kPi / kSeg, a1 = i * 2 * kPi / kSeg;
+        gfx::Call(g_root, clip + ".curveTo",
+                  {gfx::Value::Number(cx + c * std::cos(a0)), gfx::Value::Number(cy + c * std::sin(a0)),
+                   gfx::Value::Number(cx + r * std::cos(a1)), gfx::Value::Number(cy + r * std::sin(a1))});
+    }
+    gfx::Call(g_root, clip + ".endFill");
+}
+
+// Centred letters over a drawn glyph (the tooltip's font; the text format set up as MakeTip does).
+void GlyphText(const std::string& clip, const char* text, double size, unsigned color) {
+    double h = size * 1.5;
+    gfx::Call(g_root, clip + ".createTextField",
+              {gfx::Value::String("t"), gfx::Value::Number(2), gfx::Value::Number(-10),
+               gfx::Value::Number(kGlyph / 2 - h / 2 + size * 0.06), gfx::Value::Number(kGlyph + 20),
+               gfx::Value::Number(h)});
+    std::string t = clip + ".t", f = std::string(kPage) + ".ds2fixPadFmt";
+    gfx::Value fmt;
+    bool made = gfx::InvokeResult(g_root, (t + ".getTextFormat").c_str(), nullptr, 0, fmt) && IsObject(fmt) &&
+                gfx::SetValue(g_root, f.c_str(), fmt);
+    gfx::ReleaseValue(fmt);
+    if (!made) return;
+    SetStr(f + ".font", "$MenuFontLarge");  // the tooltips' font
+    SetNum(f + ".size", size);
+    SetNum(f + ".color", color);
+    SetStr(f + ".align", "center");
+    SetBool(f + ".bold", false);
+    SetBool(t + ".embedFonts", true);
+    SetBool(t + ".selectable", false);
+    if (gfx::GetValue(g_root, f.c_str(), fmt) && IsObject(fmt)) gfx::Invoke(g_root, (t + ".setNewTextFormat").c_str(), &fmt, 1);
+    gfx::ReleaseValue(fmt);
+    SetStr(t + ".text", text);
+}
+
+// Button b drawn into the empty clip (0..kGlyph square; an invisible fill gives every glyph the same bounds).
+void DrawGlyph(const std::string& clip, int b) {
+    namespace pr = accessinput::padremap;
+    pr::Glyph g = pr::GlyphOf(b);
+    Rect(clip, 0, 0, kGlyph, kGlyph, 0, 0);
+    const double m = kGlyph / 2;
+    switch (g.shape) {
+        case pr::GlyphShape::Face:
+            Circle(clip, m, m, 19, 0x111111, 100);
+            Circle(clip, m, m, 17, g.color, 100);
+            GlyphText(clip, g.text, 24, 0x111111);
+            break;
+        case pr::GlyphShape::DPad: {
+            const double a = 7, e = 19;  // half the arm's width, the arm's reach
+            Rect(clip, m - a - 2, m - e - 2, m + a + 2, m + e + 2, 0x111111, 100);
+            Rect(clip, m - e - 2, m - a - 2, m + e + 2, m + a + 2, 0x111111, 100);
+            Rect(clip, m - a, m - e, m + a, m + e, 0x777777, 100);
+            Rect(clip, m - e, m - a, m + e, m + a, 0x777777, 100);
+            const double arms[4][4] = {{m - a, m - e, m + a, m - a}, {m + a, m - a, m + e, m + a},
+                                       {m - a, m + a, m + a, m + e}, {m - e, m - a, m - a, m + a}};
+            auto& r = arms[g.arm & 3];
+            Rect(clip, r[0], r[1], r[2], r[3], 0xFFFFFF, 100);
+            break;
+        }
+        case pr::GlyphShape::Cap: {
+            size_t n = std::strlen(g.text);
+            Rect(clip, 1, 6, kGlyph - 1, kGlyph - 6, 0xBBBBBB, 100);
+            Rect(clip, 3, 8, kGlyph - 3, kGlyph - 8, 0x262626, 100);
+            GlyphText(clip, g.text, n <= 2 ? 20 : n <= 4 ? 13 : 11, 0xFFFFFF);
+            break;
+        }
+    }
+}
+
+// A picture (w x h in the clip's units at scale 100) fitted into its square, centred, its shape kept on screen.
+void FitPadIcon(Row& r, int side, double w, double h) {
+    const double sx = ml::ClipScale(ml::Kind::Slider), sy = ml::ClipScaleY(ml::Kind::Slider);
+    ml::Rect box = ml::PadIconOf(side == 1);
+    double f = ml::kPadIcon / std::max(w, h);  // stage px per image px
+    double sw = w * f, sh = h * f;             // on the stage
+    std::string clip = PadClip(r, side);
+    SetNum(clip + "._xscale", 100 * f / sx);
+    SetNum(clip + "._yscale", 100 * f / sy);
+    SetNum(clip + "._x", ((box.l + box.r) / 2 - sw / 2) / sx);
+    SetNum(clip + "._y", ((box.t + box.b) / 2 - sh / 2) / sy);
+    SetBool(clip + "._visible", true);
+    r.padFitted[side] = true;
+}
+
 void LoadPadIcon(Row& r, int side, int b) {
     std::string clip = PadClip(r, side);
-    if (!Exists(clip))
-        gfx::Call(g_root, r.path + ".createEmptyMovieClip",
-                  {gfx::Value::String(("ds2fixPad" + std::to_string(side)).c_str()), gfx::Value::Number(1001 + side)});
+    if (Exists(clip)) gfx::Call(g_root, clip + ".removeMovieClip");  // a fresh clip: no picture or drawing left over
+    gfx::Call(g_root, r.path + ".createEmptyMovieClip",
+              {gfx::Value::String(("ds2fixPad" + std::to_string(side)).c_str()), gfx::Value::Number(1001 + side)});
     r.padIcon[side] = b;
     r.padFitted[side] = false;
     SetBool(clip + "._visible", false);  // until it is fitted
-    if (b < 0 || g_padPackage >= kPadPackageCount || !Exists(clip)) return;
-    SetNum(clip + "._xscale", 100);
-    SetNum(clip + "._yscale", 100);
+    if (b < 0 || g_padSource == kPadProbing || !Exists(clip)) return;
     SetNum(clip + "._alpha", r.disabled ? kPadDimAlpha : 100);
-    std::string url = std::string("img://") + kPadPackages[g_padPackage] + "/" + accessinput::padremap::kIcons[b];
+    if (g_padSource == kPadDrawn) {
+        DrawGlyph(clip, b);
+        FitPadIcon(r, side, kGlyph, kGlyph);
+        return;
+    }
+    std::string url = std::string("img://") + kPadPackages[g_padSource] + "/" + accessinput::padremap::kIcons[b];
     gfx::Call(g_root, clip + ".loadMovie", {gfx::Value::String(url.c_str())});
-    g_padLoadedAt = timing::Seconds();
 }
 
 // Row r's icons show its button and the button its value names (after the build and a value change).
@@ -411,57 +506,73 @@ void UpdatePadIcons(Row& r) {
     }
 }
 
-// A loaded icon (w x h in the row's coordinates at scale 100) fitted into its square, centred, its shape kept on screen.
-void FitPadIcon(Row& r, int side, double w, double h) {
-    const double sx = ml::ClipScale(ml::Kind::Slider), sy = ml::ClipScaleY(ml::Kind::Slider);
-    ml::Rect box = ml::PadIconOf(side == 1);
-    double f = ml::kPadIcon / std::max(w, h);  // stage px per image px
-    double sw = w * f, sh = h * f;             // on the stage
-    std::string clip = PadClip(r, side);
-    SetNum(clip + "._width", sw / sx);
-    SetNum(clip + "._height", sh / sy);
-    SetNum(clip + "._x", ((box.l + box.r) / 2 - sw / 2) / sx);
-    SetNum(clip + "._y", ((box.t + box.b) / 2 - sh / 2) / sy);
-    SetBool(clip + "._visible", true);
-    r.padFitted[side] = true;
+// At the build: one hidden probe clip per package loads its A icon (PadIconTick reads their sizes).
+void StartPadProbe() {
+    g_padSource = kPadProbing;
+    g_padProbeAt = timing::Seconds();
+    for (int i = 0; i < kPadPackageCount; ++i) {
+        std::string clip = PadProbe(i);
+        gfx::Call(g_root, std::string(kPage) + ".createEmptyMovieClip",
+                  {gfx::Value::String(("ds2fixPadProbe" + std::to_string(i)).c_str()), gfx::Value::Number(6100 + i)});
+        SetBool(clip + "._visible", false);
+        std::string url = std::string("img://") + kPadPackages[i] + "/" +
+                          accessinput::padremap::kIcons[accessinput::padremap::A];
+        gfx::Call(g_root, clip + ".loadMovie", {gfx::Value::String(url.c_str())});
+    }
 }
 
-// Every tick while the page is up: fits the icons that have loaded; moves on to the next package if none loads.
+// Every tick while the page is up: settles the probe (then (re)loads every row's icons from the package found or
+// draws them) and fits the icons that have loaded.
 void PadIconTick() {
-    if (g_padPackage >= kPadPackageCount) return;
-    bool any = false, waiting = false;
+    if (g_padSource == kPadProbing) {
+        std::string sizes;
+        int found = kPadDrawn;
+        bool pending = false;
+        for (int i = 0; i < kPadPackageCount; ++i) {
+            double w = 0, h = 0;
+            std::string clip = PadProbe(i);
+            Num(clip + "._width", w);
+            Num(clip + "._height", h);
+            sizes += std::format("{}{} {:.0f} x {:.0f}", i ? ", " : "", kPadPackages[i], w, h);
+            if (w > 1 && h > 1) {
+                if (found == kPadDrawn && !pending) found = i;
+            } else if (w <= 0 || h <= 0) {
+                pending = true;  // not loaded yet: an earlier package wins over a later one only once it's known
+            }
+        }
+        bool settled = found >= 0 || !pending || timing::Seconds() - g_padProbeAt >= kPadWait;
+        if (!settled) return;
+        if (found < 0 && pending) {  // timed out: the first package that did load, if any
+            for (int i = 0; i < kPadPackageCount && found < 0; ++i) {
+                double w = 0, h = 0;
+                if (Num(PadProbe(i) + "._width", w) && Num(PadProbe(i) + "._height", h) && w > 1 && h > 1) found = i;
+            }
+        }
+        g_padSource = found;
+        for (int i = 0; i < kPadPackageCount; ++i) gfx::Call(g_root, PadProbe(i) + ".removeMovieClip");
+        logger::Info("Mod Settings: controller icons {} (A icon per package: {})",
+                     found >= 0 ? std::string("from ") + kPadPackages[found] : std::string("drawn (no pad icon package loaded)"),
+                     sizes);
+        for (auto& t : g_tabs)
+            for (auto& r : t.rows)
+                for (int side = 0; side < 2; ++side)
+                    if (r.padIcon[side] >= 0) LoadPadIcon(r, side, r.padIcon[side]);
+        return;
+    }
+    if (g_padSource < 0) return;
     for (auto& t : g_tabs)
         for (auto& r : t.rows)
             for (int side = 0; side < 2; ++side) {
-                if (r.padIcon[side] < 0) continue;
-                if (r.padFitted[side]) {
-                    any = true;
-                    continue;
-                }
+                if (r.padIcon[side] < 0 || r.padFitted[side]) continue;
                 double w = 0, h = 0;
                 std::string clip = PadClip(r, side);
-                if (!Num(clip + "._width", w) || !Num(clip + "._height", h) || w <= 0 || h <= 0) {
-                    waiting = true;
-                    continue;
-                }
+                if (!Num(clip + "._width", w) || !Num(clip + "._height", h) || w <= 1 || h <= 1) continue;
                 FitPadIcon(r, side, w, h);
-                any = true;
-                if (!g_padFound || g_test)
+                if (g_test)
                     logger::Info("Mod Settings: controller icon {} ({}) loaded from {}: {:.0f} x {:.0f}",
                                  accessinput::padremap::kLabels[r.padIcon[side]],
-                                 accessinput::padremap::kIcons[r.padIcon[side]], kPadPackages[g_padPackage], w, h);
+                                 accessinput::padremap::kIcons[r.padIcon[side]], kPadPackages[g_padSource], w, h);
             }
-    if (any) g_padFound = true;
-    if (g_padFound || !waiting || timing::Seconds() - g_padLoadedAt < kPadWait) return;
-    logger::Info("Mod Settings: no controller icon loaded from {} in {:.0f} s", kPadPackages[g_padPackage], kPadWait);
-    if (++g_padPackage >= kPadPackageCount) {
-        logger::Info("Mod Settings: controller icons NOT shown (no icon package loads), the rows name the buttons");
-        return;
-    }
-    for (auto& t : g_tabs)
-        for (auto& r : t.rows)
-            for (int side = 0; side < 2; ++side)
-                if (r.padIcon[side] >= 0) LoadPadIcon(r, side, r.padIcon[side]);
 }
 
 void DrawScrollBar(Tab& t) {
@@ -945,10 +1056,12 @@ void OnPad(DWORD user, WORD& buttons) {
 // hidden, the rest moved up kStripRaise with the icons (BuildSelectors) and the pad's arrow buttons, so the list starts
 // higher (9 slots, modpagelogic::Measure). Left as it is if the clips aren't found (8 slots, logged).
 bool g_stripRaised = false;
+std::string g_stripBox;  // the strip's (lower) box clip, once found
 double IconY() { return ml::kSelY - (g_stripRaised ? ml::kStripRaise : 0); }
 
 void RaiseTabStrip() {
     g_stripRaised = false;
+    g_stripBox.clear();
     std::string strip = InstanceAt(kPage, 1);
     std::string upper = strip.empty() ? std::string() : InstanceAt(strip, 3);
     std::string lower = strip.empty() ? std::string() : InstanceAt(strip, 1);
@@ -962,8 +1075,56 @@ void RaiseTabStrip() {
     for (const char* b : {"m_LeftCategoryButton", "m_RightCategoryButton"})
         SetNum(std::string(kPage) + "." + b + "._y", ml::kCategoryButtonY - ml::kStripRaise);
     g_stripRaised = true;
+    g_stripBox = lower;
     logger::Info("Mod Settings: tab strip raised {:.0f} px without its upper box ({}), icons at y {:.0f}",
                  ml::kStripRaise, upper, IconY());
+}
+
+// A clip's bounds on the stage (getBounds(_root)).
+bool StageBounds(const std::string& clip, double& l, double& r) {
+    gfx::Value root, b;
+    std::string tmp = std::string(kPage) + ".ds2fixBounds";
+    bool ok = gfx::GetValue(g_root, "_root", root) &&
+              gfx::InvokeResult(g_root, (clip + ".getBounds").c_str(), &root, 1, b) && IsObject(b) &&
+              gfx::SetValue(g_root, tmp.c_str(), b);
+    gfx::ReleaseValue(b);
+    gfx::ReleaseValue(root);
+    return ok && Num(tmp + ".xMin", l) && Num(tmp + ".xMax", r) && r > l;
+}
+
+// The strip's box is drawn for the game's four tabs: its dark part ends at modpagelogic::kStripDarkEnd of its image's
+// width (stage x 434; in game 2026-12-07 the seventh icon sat just past it). It is stretched to the right (its left end
+// kept) until the dark part reaches past the last icon and the pad's right arrow button.
+void WidenTabStrip(int tabs) {
+    if (g_stripBox.empty() || tabs < 1) return;
+    double l = 0, r = 0;
+    if (!StageBounds(g_stripBox, l, r)) {
+        logger::Info("Mod Settings: tab strip NOT widened (its box's bounds unknown)");
+        return;
+    }
+    double need = ml::IconRight(tabs - 1) + ml::kStripPad;
+    double bl = 0, br = 0;
+    if (StageBounds(std::string(kPage) + ".m_RightCategoryButton", bl, br)) need = std::max(need, br + ml::kStripPad);
+    double f = ml::StripStretch(l, r, need);
+    double sx = 100;
+    Num(g_stripBox + "._xscale", sx);
+    if (f > 1) {
+        double x = 0;
+        Num(g_stripBox + "._x", x);
+        SetNum(g_stripBox + "._xscale", sx * f);
+        double nl = 0, nr = 0;
+        if (StageBounds(g_stripBox, nl, nr)) {  // keep its left end where it was (the shift in the strip's units)
+            double ss = 100;
+            Num(InstanceAt(kPage, 1) + "._xscale", ss);
+            SetNum(g_stripBox + "._x", x + (l - nl) * 100 / (ss > 1 ? ss : 100));
+        }
+    }
+    double nl = l, nr = r;
+    StageBounds(g_stripBox, nl, nr);
+    logger::Info("Mod Settings: tab strip box {:.0f}..{:.0f} (dark to {:.0f}) {} {:.2f}x: {:.0f}..{:.0f} (dark to "
+                 "{:.0f}), last icon ends {:.0f}, right arrow {:.0f}..{:.0f}",
+                 l, r, ml::StripDarkRight(l, r), f > 1 ? "stretched" : "kept", f, nl, nr, ml::StripDarkRight(nl, nr),
+                 ml::IconRight(tabs - 1), bl, br);
 }
 
 // Shows the character menu's category icon `label` (CategoryIconMC / CategoryIconMC2: normal and lit, from
@@ -1220,7 +1381,6 @@ bool Build(void* root) {
     g_root = root;
     g_tabs.clear();
     g_captureTab = g_captureRow = -1;
-    if (!g_padFound) g_padPackage = 0;  // no controller icon package found yet: try them all again
     const char* window = fixes::gamestate::ActiveWindowName();
     std::string src = Pane(1);
     if (!Exists(src + ".m_Rumble") || !Exists(src + ".m_AimSensitivity") ||
@@ -1242,6 +1402,8 @@ bool Build(void* root) {
         panes += Rename(std::string(kPage) + ".ds2fixPane" + std::to_string(k), "m_OptionPane" + std::to_string(k));
     RaiseTabStrip();
     bool icons = BuildSelectors(groups);
+    WidenTabStrip(static_cast<int>(groups.size()));
+    StartPadProbe();
     Measure();
     gfx::Value rootObj;
     gfx::GetValue(g_root, "_root", rootObj);

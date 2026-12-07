@@ -37,10 +37,12 @@ controller rows in the Controller tab, greyed out until Controller remapping is 
 - [ ] **Controller remap** (Controller remapping on; swap A / B, LB -> LT, sticks swapped): in gameplay only, menus standard, no stray press
   when a menu opens with the button held.
 - [ ] **Controller tab** (work/padtab, 2026-12-07): Mod Settings has a Controller tab after Controls (Controls now
-  has the Key Bindings icon) with the remap rows, greyed out until Controller remapping is on. Check: every row shows
-  the game's pad icons (left: the button, right: what it sends; none for Nothing / Auto-run), not squashed, on the
-  label line, dimmed while greyed out; log `Mod Settings: controller icon ... loaded from ui_buttons_...` (or
-  `controller icons NOT shown`); the 7 tab icons and both pad arrow buttons inside the tab strip.
+  has the Key Bindings icon: the game's own Key Bindings tab icon in the character menu, the grey pad) with the remap
+  rows, greyed out until Controller remapping is on. No Start row: Start always pauses (other buttons can send it).
+  work/icons (2026-12-07, screenshots): on keyboard the icons are drawn (the game keeps its pad icon package loaded
+  only while it shows pad prompts; log `Mod Settings: controller icons drawn ...`), left: the button, right: what it
+  sends, none for Nothing / Auto-run, dimmed while greyed out; the tab strip's box is stretched so all 7 icons sit
+  inside it. To check: the look; with a pad in use the game's own icons (`controller icons from ui_buttons_x360`).
 
 Built for v0.6.1 (CHANGELOG.md):
 - [ ] **Pause menu rows** (2026-12-02): Mod Settings / Restart / Photo mode still there after Vulgrim's Sell list;

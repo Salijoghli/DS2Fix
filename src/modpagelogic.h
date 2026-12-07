@@ -68,10 +68,22 @@ constexpr double kSlot = 43.75;  // one row or heading; 8 slots fill the game's 
 // shows from x 160).
 constexpr double kSelX = 161, kSelStep = 46, kSelY = 189, kSelSize = 64;
 constexpr double kStripY = 131.1, kStripRaise = 36, kCategoryButtonY = 198;
-// The strip's icon box across the stage (its 512 px image at x 40 in sprite 50, which sits at x -21): the tab icons stay
-// inside it (7 tabs: the last icon ends at x 501; an 8th would reach 547, past the box).
+// The strip's icon box across the stage (its 512 px image at x 40 in sprite 50, which sits at x -21); its dark part ends
+// before the image does (kStripDarkEnd), so for seven tabs the box is stretched (WidenTabStrip).
 constexpr double kStripBoxL = 19, kStripBoxR = 531;
 inline double IconRight(int k) { return kSelX + kSelStep * k + kSelSize; }  // tab icon k's (0-based) right edge
+// The strip box's image is wider than its dark part, which ends at this fraction of the image's width (measured in game
+// 2026-12-07: image 19..531 on the stage, dark to 434). The box is stretched (left end kept) so that its dark part
+// reaches kStripPad past the last tab icon's box (and the right arrow button).
+constexpr double kStripDarkEnd = 0.81, kStripPad = 6;
+inline double StripDarkRight(double l, double r) { return l + (r - l) * kStripDarkEnd; }
+// The x scale factor (>= 1) that takes the dark part of a box spanning l..r to `need`.
+inline double StripStretch(double l, double r, double need) {
+    double dark = StripDarkRight(l, r) - l;
+    if (dark <= 0 || need <= l) return 1;
+    double f = (need - l) / dark;
+    return f > 1 ? std::min(f, 1.5) : 1;
+}
 constexpr double kRaisedListTop = kListBottom - 9 * kSlot;  // 215.25: under the raised box (its dark part ends at 209)
 // A heading text's width when the movie can't be asked (the probe reads textField.textWidth): an estimate.
 inline double HeadingTextW(size_t chars) { return 12.0 * static_cast<double>(chars) + 4; }

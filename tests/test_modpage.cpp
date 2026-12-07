@@ -209,16 +209,24 @@ TEST_CASE("Mod Settings: every tab's icon fits in the tab strip, on screen") {
     for (auto& sc : kScreens)
         for (bool cropped : {false, true}) {
             Area a = AreaFor(sc, cropped);
-            for (int k = 0; k < static_cast<int>(tabs.size()); ++k) {
+            // The box stretched for the tabs (WidenTabStrip; the right arrow button left aside here).
+            const int n = static_cast<int>(tabs.size());
+            double f = StripStretch(kStripBoxL, kStripBoxR, IconRight(n - 1) + kStripPad);
+            CHECK(f < 1.5);  // not at the cap: the stretch reaches
+            double dark = StripDarkRight(kStripBoxL, kStripBoxL + (kStripBoxR - kStripBoxL) * f);
+            for (int k = 0; k < n; ++k) {
                 CAPTURE(k);
-                CHECK(IconRight(k) <= kStripBoxR - 12);  // in the box's dark part, past its ragged end
+                CHECK(IconRight(k) + kStripPad <= dark + 1e-9);  // in the box's dark part, before its ragged end
                 CHECK(kSelX + kSelStep * k >= kStripBoxL);
                 Rect icon{kSelX + kSelStep * k, a.iconY, IconRight(k), a.iconY + kSelSize};
                 CHECK(Inside(icon, a.vis));
                 if (k > 0) CHECK_FALSE(Overlap(IconRect(a, k), IconRect(a, k - 1)));
             }
         }
-    CHECK(IconRight(7) > kStripBoxR - 12);  // an 8th tab would need a narrower step
+    // The game's four tabs fit the box as it is (dark to x 434); seven need it stretched.
+    CHECK(StripStretch(kStripBoxL, kStripBoxR, IconRight(3) + kStripPad) == 1);
+    CHECK(StripStretch(kStripBoxL, kStripBoxR, IconRight(6) + kStripPad) > 1);
+    CHECK(StripDarkRight(kStripBoxL, kStripBoxR) == doctest::Approx(433.7).epsilon(0.01));
 }
 
 TEST_CASE("Mod Settings: the v0.6.0 layout (rows read at x 0) is caught by the check") {

@@ -710,6 +710,7 @@ std::vector<Setting> Build() {
             x.choiceText = [](const wchar_t* v) { return pr::ValueText(v); };
             add(x);
         };
+        // No Start row: Start always opens the pause menu (fixes/accessinput.cpp LoadMap), other buttons can send it.
         for (int b : {pr::A, pr::B, pr::X, pr::Y, pr::Back}) row("Controller/Buttons", b);
         for (int b : {pr::LB, pr::RB, pr::LT, pr::RT}) row("Controller/Shoulders and triggers", b);
         constexpr const char* kSticks = "Controller/Sticks and D-pad";

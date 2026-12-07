@@ -1120,15 +1120,25 @@ pressed byte for the length of the call and puts it back, so the game counts the
 `padremap::Apply` builds the pad the game sees from the [Controller] rows, outside the menus (`!gamestate::InMenu`), with
 the held-across-the-switch rule; triggers stay analog on themselves. DS2Fix's own `input::ReadPad` stays physical.
 The rows are the Mod Settings **Controller** tab (greyed out through `Setting::enabled` = `accessinput::RemapOn` while
-Remap is off). Each button row (`Setting::padButton`) shows the game's own controller glyphs: two clips of the row,
-`ds2fixPad0` (the row's button) and `ds2fixPad1` (the value's button), filled with
-`loadMovie("img://<package>/<texture>")`. The texture names are the game's text button replacement table
-(`TextReplacementList` in scripts.obsp, `PlatformButtonTextReplacementItem`: `ui_Button_Face_0..3` = X, Y, B, A
-clockwise from the left, `ui_Button_DPAD_0..3` likewise, `ui_Button_Shoulder_L1_text` ..., `ui_Button_L3` / `R3`,
-`ui_Button_Arrow_0` / `_1` = Back / Start; `padremap::kIcons`); the table names one package per platform (`PackageXB1`
-ui_buttons_xbox, `Package360` ui_buttons_x360, `PackageSteam` ui_buttons_steam, `PackagePC` ui_buttons_pc) with the same
-texture names. The page tries them in that order until one icon loads (`_width > 0` within 1 s), then fits each icon
+Remap is off; Start has no row, it always pauses). Each button row (`Setting::padButton`) shows two icons, clips of the
+row: `ds2fixPad0` (the row's button) and `ds2fixPad1` (the value's button). The game's own pad icons are textures of
+its button packages (`TextReplacementList` / `DSTextureReplacementList` in scripts.obsp: `ui_Button_Face_0..3` = X, Y,
+B, A clockwise from the left, `ui_Button_DPAD_0..3` likewise, `ui_Button_Shoulder_L1_text` ..., `ui_Button_L3` / `R3`,
+`ui_Button_Arrow_0` / `_1` = Back / Start; `padremap::kIcons`; one package per platform, `ui_buttons_x360` for a pad on
+PC, `_steam`, `_xbox`, `_pc`). The game keeps only the package of the device in use loaded (its PlayerContextMan loads
+them by platform), and an `img://` load from a package that isn't loaded gives the engine's 1 x 1 stand-in (texture
+manager +0x80: package index -1 -> +0x88, a 1 x 1 texture): in game 2026-12-07 on keyboard all four packages gave
+1 x 1. So at each build one hidden probe clip per package loads the A icon; the first package bigger than 1 x 1 within
+1 s gives the icons (`loadMovie("img://<package>/<texture>")`), else they are drawn with the movie's drawing API
+(`padremap::GlyphOf`: A / B / X / Y as discs in the Xbox colours with the letter, the D-pad as a cross with the arm lit,
+the rest as key caps with the short name; text in the tooltips' font). Logged once per build: `Mod Settings:
+controller icons from <package>` / `drawn (no pad icon package loaded)` with the probes' sizes. Each icon is scaled
 into a 20 px square on the row's label line (`modpagelogic::PadIconOf`), undoing the row's squashed scale.
+The tab strip's box (sprite 50's lower box) is drawn for the game's four tabs (its dark part ends at x 434 of its
+19..531 image, `modpagelogic::kStripDarkEnd`); `WidenTabStrip` stretches it, left end kept, until the dark part reaches
+6 px past the last tab icon and the pad's right arrow button (seven tabs: 1.33x; logged `tab strip box ...`). The
+Controls tab shows the character menu's 'movelist' category icon, which is the game's own icon of its Key Bindings
+page (the grey pad at the end of the character menu's tabs).
 
 **Auto-run and camera keys.** Auto-run holds the move stick of the device it was started from forward: the keyboard
 through `keymove::SetStickFilter` (the player's GetMoveStick read), the pad in the state filter. Camera keys send

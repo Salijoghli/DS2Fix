@@ -5,6 +5,7 @@
 #include <string>
 
 #include <cmath>
+#include <cstring>
 
 #include "accessinputlogic.h"
 
@@ -345,4 +346,22 @@ TEST_CASE("camkeys: counts per second follow the speed, fractions carry over") {
     CHECK(total >= -camkeys::kCountsPerSecond / 2 - 1);
     CHECK(camkeys::Counts(carry, 0, 1.0f, 1.0f / 60) == 0);
     CHECK(carry == 0);
+}
+
+TEST_CASE("padremap: every button has a drawn glyph") {
+    namespace pr = accessinput::padremap;
+    for (int b = 0; b < pr::kCount; ++b) {
+        CAPTURE(b);
+        pr::Glyph g = pr::GlyphOf(b);
+        if (g.shape == pr::GlyphShape::DPad) {
+            CHECK(g.arm >= 0);
+            CHECK(g.arm <= 3);
+        } else {
+            CHECK(std::strlen(g.text) >= 1);
+            CHECK(std::strlen(g.text) <= 5);  // fits the 40 px cap
+        }
+    }
+    CHECK(pr::GlyphOf(pr::A).shape == pr::GlyphShape::Face);
+    CHECK(pr::GlyphOf(pr::DLeft).arm == 3);
+    CHECK(std::string(pr::GlyphOf(pr::LB).text) == "LB");
 }

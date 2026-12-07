@@ -97,6 +97,33 @@ constexpr const char* kIcons[kCount] = {
     "ui_Button_Arrow_1",          "ui_Button_DPAD_1",           "ui_Button_DPAD_3", "ui_Button_DPAD_0",
     "ui_Button_DPAD_2"};
 
+// The game's pad icons are in memory only while the game shows pad prompts (its button package for the pad in use);
+// on keyboard and mouse an img:// load of them gives the engine's 1 x 1 stand-in texture. The menus then draw a glyph of
+// their own: the face buttons as a disc in the Xbox colour with the letter, the D-pad as a cross with the pressed arm
+// lit, the rest as a key cap with the button's short name.
+enum class GlyphShape { Face, Cap, DPad };
+struct Glyph {
+    GlyphShape shape;
+    const char* text;  // Face / Cap: the letters
+    uint32_t color;    // Face: the disc's colour
+    int arm;           // DPad: 0 up, 1 right, 2 down, 3 left
+};
+inline Glyph GlyphOf(int b) {
+    switch (b) {
+        case A: return {GlyphShape::Face, "A", 0x5DB82E, 0};
+        case B: return {GlyphShape::Face, "B", 0xE0322B, 0};
+        case X: return {GlyphShape::Face, "X", 0x2F7BE0, 0};
+        case Y: return {GlyphShape::Face, "Y", 0xF2B500, 0};
+        case DUp: return {GlyphShape::DPad, "", 0, 0};
+        case DRight: return {GlyphShape::DPad, "", 0, 1};
+        case DDown: return {GlyphShape::DPad, "", 0, 2};
+        case DLeft: return {GlyphShape::DPad, "", 0, 3};
+        case LS: return {GlyphShape::Cap, "LS", 0, 0};
+        case RS: return {GlyphShape::Cap, "RS", 0, 0};
+        default: return {GlyphShape::Cap, b >= 0 && b < kCount ? kLabels[b] : "?", 0, 0};
+    }
+}
+
 // XInput button bits (0 for the triggers, which are analog).
 constexpr uint16_t kBits[kCount] = {0x1000, 0x2000, 0x4000, 0x8000, 0x0100, 0x0200, 0, 0,
                                     0x0040, 0x0080, 0x0020, 0x0010, 0x0001, 0x0002, 0x0004, 0x0008};
