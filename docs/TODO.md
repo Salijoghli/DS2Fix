@@ -138,8 +138,9 @@ Open decisions:
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.
 - [ ] **Reddit report, 2026-12-08** (v0.6.1 player):
   - Gun ammo pips show after hiding the whole HUD with H and switching to the pistols; the gear icon itself hides (bug).
-  - A gear cross pops up at random: four gear icons around the horse-mask icon, with Tab / Esc / Space bar key
-    labels. Find what the game element is and what triggers it; the key labels look wrong.
+  - The wrath ability quick menu (hudcanvas `_root.wrathmenu`, the controller's quick access) pops up at random
+    on mouse and keyboard, labelled Tab / Esc / Space bar. Find what shows it on keyboard (key combos'
+    Shift / Ctrl / Alt?) and keep it off there; no question to the player, reproduce it ourselves.
   - Key combos "don't work": maybe the reinstall loss (fixed in Unreleased); ask for a problem report.
   - Wishes: a separate **Hide gear icon** row under HUD; rotate Death in the inventory by dragging with the mouse.
 
