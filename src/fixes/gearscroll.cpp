@@ -762,7 +762,23 @@ void Tick(void* owner, long dw, int pad, int use) {
         Handle active;
         g_getActiveHook.call<Handle*>(owner, &active);
         bool done = active.p && g_canSet(owner);
-        if (done) CallSetter(owner, active.p);
+        if (done && !CallSetter(owner, active.p)) {
+            // The game refuses setting the gear that is already active, so nothing redraws (2026-12-07 session: the
+            // icon kept showing Soul Splitter). Go through another holdable gear and straight back, in this frame:
+            // the HUD redraws for the change and ends on the real gear.
+            Handle gear[kMaxGear];
+            int n = OwnedGear(owner, gear);
+            void* holdable = CanActivateFn(active.p);
+            const char* how = "no other gear to go through";
+            for (int i = 0; i < n; ++i) {
+                if (gear[i].p == active.p || CanActivateFn(gear[i].p) != holdable) continue;
+                how = CallSetter(owner, gear[i].p) && CallSetter(owner, active.p) ? "through another gear and back"
+                                                                                    : "refused";
+                break;
+            }
+            static int logs = 0;
+            if (logs++ < 20) logger::Info("GearScroll: gear icon redrawn {}", how);
+        }
         if (done || now > g_redrawUntil) {
             static int logs = 0;
             if (!done && logs++ < 10)
