@@ -1,11 +1,11 @@
 #pragma once
-// Probe for [HUD] AlwaysShowHealth / AlwaysShowPotions / AlwaysShowGilt (fixes/hud.cpp; one section of a combined test
+// Probe for [HUD] HealthBars / Potions / Gilt = Always (fixes/hud.cpp; one section of a combined test
 // session). Inactive unless the flag file DS2Fix_hudalwaystest is in the game folder at launch: then it deletes the
 // flag file and, once Death has been in gameplay with the HUD up for 2 s (plus "delay=<s>"), runs four idle phases
-// with in-memory setting overrides (DS2Fix.ini is not written; [HUD] HideAll and HideSouls are held off meanwhile):
+// with in-memory setting overrides (DS2Fix.ini is not written; [HUD] HideAll is held off meanwhile):
 //   off           all three off, 10 s (the game's own fade: reference)
 //   all on        all three on, 10 s
-//   potions only  only AlwaysShowPotions, 10 s (the potion slots without the health bars holding them up)
+//   potions only  only Potions = Always, 10 s (the potion slots without the health bars holding them up)
 //   off again     all off, 12 s (the parts fade out again once the options are off)
 // Every 0.5 s it logs each part's clip _alpha / _visible and state ("HudAlwaysTest:" lines): health bars
 // (HudHealth HealthControl_mc, bar state 0 off .. 3 fading off), potion slots (hudcanvas _root.gearmenu,

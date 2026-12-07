@@ -13,6 +13,7 @@
 #include "appearancelist.h"
 #include "config.h"
 #include "diag/diag.h"
+#include "hudhidelogic.h"
 #include "hudpresetlogic.h"
 #include "narrationlogic.h"
 #include "presetlogic.h"
@@ -214,32 +215,73 @@ std::vector<Setting> Build() {
          nullptr, {}, false, fixes::hud::Reload});
     add({"Interface/HUD", L"HUD", L"ToggleKey", "Show/hide HUD key", "Shows or hides the whole HUD while playing.", K::Key, 0, 0, 0, nullptr,
          L"H", {}, false, fixes::hud::Reload});
-    for (auto [key, label] : {std::pair{L"HideMinimap", "Hide minimap"}, {L"HideButtonPrompts", "Hide button prompts"},
-                              {L"HideBossHealth", "Hide boss health"}, {L"HideComboCounter", "Hide combo counter"},
-                              {L"HideSouls", "Hide gilt and XP pop-ups"}, {L"HideReticle", "Hide target reticle"},
-                              {L"HideSplitterPrompt", "Hide Soul Splitter prompt"}}) {
-        // Per-part rows, their own section: always shown, they apply with every HUD layout preset (only the X / Y /
-        // size rows are Custom's).
-        add({"Interface/HUD parts", L"HUD", key, label, "That part of the HUD is not shown; the rest of the HUD stays.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
+    // One row per HUD part (hudhidelogic.h): Auto (the game's behaviour) / Always (only the parts the game fades out on
+    // a timer) / Hidden. Always shown, they apply with every HUD layout preset. The older Hide* / AlwaysShow* keys are
+    // read while a part's key is missing (Read) and dropped when it is written (Write).
+    {
+        constexpr const char* kAuto = " Auto = the game's own behaviour.";
+        constexpr const char* kKeep = " Cutscenes, dialogue and menus hide it as usual; the HUD key hides it with the rest.";
+        static const std::string help[hudhide::kPartCount] = {
+            std::string("Health, wrath and experience bars (top left). Always shown = they stay up instead of fading out "
+                        "when nothing happens; the potion slots show with them, as in the game. Hidden = never shown.") +
+                kAuto + kKeep,
+            std::string("The potion slots under the health bars. Always shown = they stay up instead of fading out. "
+                        "Hidden = never shown.") + kAuto + kKeep,
+            std::string("The gilt counter and the gilt and XP pop-ups (bottom left). Always shown = it stays up instead "
+                        "of fading out a few seconds after it changes. Hidden = never shown.") + kAuto + kKeep,
+            std::string("Hidden = the gear icon at the top right is not shown, and with it the gun's ammo pips, its "
+                        "overheat meter and the Soul Splitter prompt. The gear still works.") + kAuto,
+            std::string("Hidden = the minimap is not shown.") + kAuto,
+            std::string("Hidden = the button prompts (e.g. to open a chest or climb) are not shown.") + kAuto,
+            std::string("Hidden = the boss health bar is not shown (nor the boss name that comes with it).") + kAuto,
+            std::string("Hidden = the combo counter is not shown.") + kAuto,
+            std::string("Hidden = the target reticle is not shown.") + kAuto,
+            std::string("Hidden = the \"Switch Forms\" prompt under the gear icon while split by Soul Splitter is not "
+                        "shown.") + kAuto,
+            std::string("The cross of wrath abilities the game shows in fights for the controller's quick select. On "
+                        "mouse and keyboard it only shows Tab / Esc / Space labels. Hidden = not shown; the abilities "
+                        "still work.") + kAuto,
+        };
+        // Mod Settings tooltips (at most kTipChars).
+        static const char* const tip[hudhide::kPartCount] = {
+            "Health, wrath and XP bars. Auto: they fade out when idle. Always shown or Hidden.",
+            "Potion slots. Auto: they fade out when idle. Always shown or Hidden.",
+            "Gilt counter and pop-ups. Auto: it fades out when idle. Always shown or Hidden.",
+            "Hidden: no gear icon, ammo pips, overheat meter or Soul Splitter prompt.",
+            "Hidden: no minimap.",
+            "Hidden: no button prompts.",
+            "Hidden: no boss health bar (and no boss name).",
+            "Hidden: no combo counter.",
+            "Hidden: no target reticle.",
+            "Hidden: no \"Switch Forms\" prompt while split by Soul Splitter.",
+            "Hidden: no wrath quick-select cross (controller; on keyboard it shows Tab / Esc / Space).",
+        };
+        static const char* const label[hudhide::kPartCount] = {
+            "Health bars", "Potions", "Gilt counter", "Gear icon", "Minimap", "Button prompts", "Boss health",
+            "Combo counter", "Target reticle", "Soul Splitter prompt", "Wrath quick menu"};
+        for (int i = 0; i < hudhide::kPartCount; ++i) {
+            const hudhide::PartDef& p = hudhide::kParts[i];
+            Setting row{"Interface/HUD", L"HUD", p.key, label[i], help[i].c_str(), K::Choice, 0, 0, 0, nullptr, L"Auto",
+                        p.canAlways ? std::vector<const wchar_t*>{L"Auto", L"Always", L"Hidden"}
+                                    : std::vector<const wchar_t*>{L"Auto", L"Hidden"},
+                        false, fixes::hud::Reload};
+            row.choiceText = [](const wchar_t* v) -> const char* {
+                return std::wcscmp(v, L"Always") == 0 ? "Always shown" : std::wcscmp(v, L"Hidden") == 0 ? "Hidden" : "Auto";
+            };
+            row.tip = tip[i];
+            // Two sections that fit a column each: the parts always on screen, then the ones that come with events
+            // (the boss name row next to the boss bar's).
+            if (i > hudhide::kButtonPrompts) row.group = "Interface/HUD pop-ups";
+            add(row);
+            if (i == hudhide::kBossHealth)
+                add({"Interface/HUD pop-ups", L"HUD", L"BossName", "Boss name",
+                     "The game shows a boss's name nowhere. Top = the name of the boss you're fighting at the top of "
+                     "the screen while its health bar is up, in the style of the lock-on reticle's names (under the bar "
+                     "when your HUD layout puts the bars at the top). Game = none. Other enemies keep the game's own "
+                     "name and level on the lock-on reticle.",
+                     K::Choice, 0, 0, 0, nullptr, L"Game", {L"Game", L"Top"}, false, fixes::enemyinfo::Reload});
+        }
     }
-    for (auto [key, label, help] :
-         {std::tuple{L"AlwaysShowHealth", "Always show health bars",
-                     "Health, wrath and experience bars stay on screen instead of fading out when nothing happens. "
-                     "The potion slots show with them, as in the game. Not during cutscenes, dialogue or menus."},
-          {L"AlwaysShowPotions", "Always show potions",
-           "The potion slots stay on screen instead of fading out. Not during cutscenes, dialogue or menus."},
-          {L"AlwaysShowGilt", "Always show gilt",
-           "The gilt counter stays on screen instead of fading out a few seconds after it changes. Hide gilt "
-           "and XP pop-ups wins. Not during cutscenes, dialogue or menus."}}) {
-        add({"Interface/HUD", L"HUD", key, label, help, K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::hud::Reload});
-    }
-    add({"Interface/HUD", L"HUD", L"BossName", "Boss name",
-         "The game shows a boss's name nowhere. Top = the name of the boss you're fighting at the top of the screen "
-         "while its health bar is up, in the style of the lock-on reticle's names (under the bar when your HUD layout "
-         "puts the bars at the top). Game = none. Other enemies keep the game's own name and level on the lock-on "
-         "reticle.",
-         K::Choice, 0, 0, 0, nullptr, L"Game", {L"Game", L"Top"}, false, fixes::enemyinfo::Reload});
 
     // ---- Display
     add({"Graphics/Display", L"Borderless", L"Enabled", "Borderless fullscreen",
@@ -746,8 +788,8 @@ std::vector<Setting> Build() {
         {L"Gear", L"ControllerNext", "Pad next gear"},
         {L"Gear", L"ControllerPrev", "Pad prev gear"},
         {L"HUD", L"ToggleKey", "HUD key"},
-        {L"HUD", L"HideSouls", "Hide gilt/XP pop-ups"},
-        {L"HUD", L"HideSplitterPrompt", "Hide Splitter prompt"},
+        {L"HUD", L"SplitterPrompt", "Splitter prompt"},
+        {L"HUD", L"Gilt", "Gilt"},
         {L"HUDLayout", L"Preset", "HUD preset"},
         {L"HUDLayout", L"ButtonPromptsX", "Prompts"},
         {L"HUDLayout", L"ButtonPromptsY", "Prompts"},
@@ -906,6 +948,8 @@ bool g_applyingHudPreset = false;  // ApplyHudPreset is writing the members: no 
 
 bool IsHudPreset(const Setting& s) { return _wcsicmp(s.section, L"HUDLayout") == 0 && _wcsicmp(s.key, L"Preset") == 0; }
 bool IsHudCorner(const Setting& s) { return _wcsicmp(s.section, L"HUDLayout") == 0 && _wcsicmp(s.key, L"HealthSide") == 0; }
+// A [HUD] part row (hudhidelogic.h): its index, else -1.
+int HudPart(const Setting& s) { return _wcsicmp(s.section, L"HUD") == 0 ? hudhide::PartIndex(s.key) : -1; }
 
 bool HudLayoutDefault() {
     for (auto& s : All())
@@ -1096,6 +1140,11 @@ Value Read(const Setting& s) {
                 break;
             }
             v.text = config::GetString(s.section, s.key);
+            if (int part = HudPart(s); part >= 0) {  // a part row: its older Hide* / AlwaysShow* keys while it's missing
+                const hudhide::PartDef& p = hudhide::kParts[part];
+                auto old = [&](const wchar_t* k) { return k ? config::GetString(s.section, k) : std::wstring(); };
+                v.text = hudhide::kModeNames[hudhide::ResolveMode(p, v.text, old(p.oldHide), old(p.oldAlways))];
+            }
             if (IsHudCorner(s))  // the older values Left / Right are the top corners
                 if (int c = hudpresets::CornerIndex(v.text.c_str()); c >= 0) v.text = hudpresets::kCornerNames[c];
             if (ChoiceIndex(s, v.text) < 0) v.text = s.defText;
@@ -1114,6 +1163,9 @@ bool Write(const Setting& s, const Value& v) {
         case Kind::Choice: config::SetString(s.section, s.key, v.text); break;
         case Kind::Action: break;
     }
+    if (int part = HudPart(s); part >= 0)  // the part's own key now holds it: its older keys go
+        for (const wchar_t* k : {hudhide::kParts[part].oldHide, hudhide::kParts[part].oldAlways})
+            if (k) config::RemoveKey(s.section, k);
     if (IsPreset(s)) g_presetRestart = false;
     if (s.apply) s.apply();
     if (IsPreset(s)) {

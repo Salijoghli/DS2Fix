@@ -19,7 +19,7 @@
 namespace hudalwaystest {
 namespace {
 namespace hud = fixes::hud;
-constexpr const wchar_t* kKeys[hud::kAlwaysParts] = {L"AlwaysShowHealth", L"AlwaysShowPotions", L"AlwaysShowGilt"};
+constexpr const wchar_t* kKeys[hud::kAlwaysParts] = {L"HealthBars", L"Potions", L"Gilt"};  // [HUD] part rows
 constexpr const char* kNames[hud::kAlwaysParts] = {"health bars", "potion slots", "gilt counter"};
 constexpr double kSampleEvery = 0.5, kJudgeFrom = 3.0, kShownAlpha = 95, kHiddenAlpha = 5;
 
@@ -58,7 +58,7 @@ void Fail(const std::string& why) {
 }
 
 void SetPhaseOverrides(const Phase& p) {
-    for (int i = 0; i < hud::kAlwaysParts; ++i) config::SetOverride(L"HUD", kKeys[i], p.on[i] ? L"1" : L"0");
+    for (int i = 0; i < hud::kAlwaysParts; ++i) config::SetOverride(L"HUD", kKeys[i], p.on[i] ? L"Always" : L"Auto");
     hud::Reload();
 }
 
@@ -68,7 +68,6 @@ void Finish(const char* verdict, const std::string& why) {
     g_step = Step::Done;
     for (auto k : kKeys) config::ClearOverride(L"HUD", k);
     config::ClearOverride(L"HUD", L"HideAll");
-    config::ClearOverride(L"HUD", L"HideSouls");
     hud::Reload();
     hud::SetAlwaysShowSampling(false);
     logger::Info("HudAlwaysTest: RESULT {} {}", verdict, why);
@@ -153,9 +152,8 @@ void OnTick() {
                 if (now - g_start > g_timeout) Finish("SKIP", "no gameplay with the HUD up in time");
                 return;
             }
-            config::SetOverride(L"HUD", L"HideAll", L"0");  // hide wins over always-show: hold the hides off
-            config::SetOverride(L"HUD", L"HideSouls", L"0");
-            hud::SetAlwaysShowSampling(true);
+            config::SetOverride(L"HUD", L"HideAll", L"0");  // hide wins over always-show: hold it off (a part Hidden is overridden by the phases)
+                    hud::SetAlwaysShowSampling(true);
             g_phase = 0;
             SetPhaseOverrides(kPhases[0]);
             g_phaseAt = now;

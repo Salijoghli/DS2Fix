@@ -4,7 +4,7 @@
 // DS2Fix_devtest), or the Crucible's boss waves; the boss only spawns where the save hasn't beaten it yet.
 // Inactive unless the flag file DS2Fix_enemyinfotest is in the game folder at launch: then it deletes the flag file
 // and, once Death has been in gameplay with the HUD up for 2 s (plus "delay=<s>"), runs two phases with in-memory
-// overrides (DS2Fix.ini is not written; HideAll / HideBossHealth held off):
+// overrides (DS2Fix.ini is not written; HideAll held off, BossHealth = Auto):
 //   game  BossName = Game, 6 s: the name label must stay hidden.
 //   boss  BossName = Top: start the boss fight (its health bar shows); ends 10 s after the name first showed, or after
 //         "wait=<s>" (default 600).

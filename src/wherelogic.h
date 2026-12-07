@@ -269,7 +269,7 @@ inline double ArrivalSlack(TargetKind k) {
 // objective without "=value", quest, savepos (a file of ours), wait, saves (handled by itself), set (a DS2Fix setting
 // in memory, not game state: no save carries it), boss=list. Anything unknown counts as a change.
 inline bool DevChangesGame(const std::string& cmd, const std::string& arg) {
-    static const char* kReads[] = {"quest", "savepos", "wait", "saves", "set"};
+    static const char* kReads[] = {"quest", "savepos", "wait", "saves", "set", "hudget", "hudcall"};
     for (const char* r : kReads)
         if (IEq(cmd.c_str(), r)) return false;
     if (IEq(cmd.c_str(), "flag") || IEq(cmd.c_str(), "objective")) return arg.find('=') != std::string::npos;
