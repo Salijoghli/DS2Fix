@@ -9,6 +9,7 @@
 #include <string_view>
 #include <tuple>
 
+#include "accessinputlogic.h"
 #include "appearancelist.h"
 #include "config.h"
 #include "diag/diag.h"
@@ -650,7 +651,7 @@ std::vector<Setting> Build() {
         {
             Setting x{kAcc, L"Controls", L"AutoRunKey", "Auto-run key",
                       "Starts and stops running forward on its own: steer with left / right, Back stops it. Menus and "
-                      "cutscenes end it. A controller button can do the same (AutoRun in the pad rows).",
+                      "cutscenes end it. A controller button can do the same (Auto-run in the Controller tab).",
                       K::Key, 0, 0, 0, nullptr, L"", {}, false, Reload};
             x.shortLabel = "Auto-run";
             x.tip = "Starts and stops running forward on its own (steer left / right, Back stops it).";
@@ -673,57 +674,57 @@ std::vector<Setting> Build() {
         add({kAcc, L"Controls", L"CameraKeySpeed", "Camera key speed",
              "How fast the camera keys turn the camera. The game's mouse sensitivity applies too.", K::Float, 1, 0.2f,
              3.0f, "x%.1f", nullptr, {}, false, Reload});
+    }
+
+    // ---- Controller tab: controller remapping (fixes/accessinput.cpp, accessinputlogic.h padremap; [Controller]).
+    // Every button row shows the game's own icon of the button and of what the game gets (Setting::padButton); the
+    // rows are greyed out while Controller remapping is off (fixes::accessinput::RemapOn).
+    {
+        using fixes::accessinput::Reload;
+        namespace pr = accessinput::padremap;
         {
-            Setting x{kAcc, L"Controller", L"Remap", "Controller remapping",
-                      "Turns on the controller rows below: what the game gets for each button, and the stick swap. Off "
-                      "= the controller as it is (the rows keep their values).",
+            Setting x{"Controller", L"Controller", L"Remap", "Controller remapping",
+                      "Turns on the controller rows of this tab: what the game gets for each button, and the stick "
+                      "swap. Off = the controller as it is (the rows keep their values).",
                       K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload};
-            x.tip = "Shows and turns on the controller button rows (button swaps, stick swap).";
+            x.tip = "Turns on the button rows of this tab (button swaps, stick swap).";
             add(x);
         }
-
-        // Controller remapping: what the game gets for each button (accessinputlogic.h padremap). Shown only while
-        // Controller remapping is on (fixes::accessinput::RemapRowsVisible), so the tab fits without scrolling.
-        const std::vector<const wchar_t*> to = {L"Same",     L"A",         L"B",      L"X",        L"Y",
-                                                L"LB",       L"RB",        L"LT",     L"RT",       L"LeftStick",
-                                                L"RightStick", L"Back",    L"Start",  L"DPadUp",   L"DPadDown",
-                                                L"DPadLeft", L"DPadRight", L"None",   L"AutoRun"};
+        constexpr const char* kOff = "Turn on Controller remapping first";
+        // What the game gets for a button: the ini values (accessinputlogic.h padremap::kNames), Start included.
+        std::vector<const wchar_t*> to = {L"Same"};
+        for (auto* n : pr::kNames) to.push_back(n);
+        to.push_back(L"None");
+        to.push_back(L"AutoRun");
         const char* kHelp =
             "What the game gets when you press this controller button: Same = the button itself, another button "
-            "(LeftStick / RightStick = a stick click), None = nothing, AutoRun = auto-run on / off. In gameplay only: "
-            "menus keep the standard buttons.";
+            "(LS / RS click = pressing a stick in), Nothing, or Auto-run = auto-run on / off. In gameplay only: menus "
+            "keep the standard buttons.";
         const char* kTip = "What the game gets for this button (Same = itself). Gameplay only, not menus.";
-        auto row = [&](const char* group, const wchar_t* key, const char* label) {
-            Setting x{group, L"Controller", key, label, kHelp, K::Choice, 0, 0, 0, nullptr, L"Same", to, false, Reload};
+        auto row = [&](const char* group, int b) {
+            Setting x{group, L"Controller", pr::kNames[b], pr::kLabels[b], kHelp, K::Choice, 0, 0, 0, nullptr, L"Same",
+                      to, false, Reload};
             x.tip = kTip;
-            x.visible = fixes::accessinput::RemapRowsVisible;
+            x.enabled = fixes::accessinput::RemapOn;
+            x.disabledHint = kOff;
+            x.padButton = b;
+            x.choiceText = [](const wchar_t* v) { return pr::ValueText(v); };
             add(x);
         };
-        constexpr const char* kButtons = "Controls/Pad buttons";
-        row(kButtons, L"A", "Pad A");
-        row(kButtons, L"B", "Pad B");
-        row(kButtons, L"X", "Pad X");
-        row(kButtons, L"Y", "Pad Y");
-        row(kButtons, L"LB", "Pad LB");
-        row(kButtons, L"RB", "Pad RB");
-        row(kButtons, L"LT", "Pad LT");
-        row(kButtons, L"RT", "Pad RT");
-        constexpr const char* kSticks = "Controls/Pad sticks and D-pad";
+        // No Start row: Start always opens the pause menu (fixes/accessinput.cpp LoadMap), other buttons can send it.
+        for (int b : {pr::A, pr::B, pr::X, pr::Y, pr::Back}) row("Controller/Buttons", b);
+        for (int b : {pr::LB, pr::RB, pr::LT, pr::RT}) row("Controller/Shoulders and triggers", b);
+        constexpr const char* kSticks = "Controller/Sticks and D-pad";
         {
-            Setting x{kSticks, L"Controller", L"SwapSticks", "Swap sticks (pad)",
+            Setting x{kSticks, L"Controller", L"SwapSticks", "Swap sticks",
                       "Swaps the controller's two sticks in gameplay: move with the right stick, the camera with the "
                       "left.",
                       K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload};
-            x.visible = fixes::accessinput::RemapRowsVisible;
+            x.enabled = fixes::accessinput::RemapOn;
+            x.disabledHint = kOff;
             add(x);
         }
-        row(kSticks, L"LeftStick", "Pad LS click");
-        row(kSticks, L"RightStick", "Pad RS click");
-        row(kSticks, L"Back", "Pad Back");
-        row(kSticks, L"DPadUp", "Pad DPadUp");
-        row(kSticks, L"DPadDown", "Pad DPadDown");
-        row(kSticks, L"DPadLeft", "Pad DPadLeft");
-        row(kSticks, L"DPadRight", "Pad DPadRight");
+        for (int b : {pr::LS, pr::RS, pr::DUp, pr::DDown, pr::DLeft, pr::DRight}) row(kSticks, b);
     }
 
     // ---- Menu
@@ -1013,6 +1014,7 @@ std::string Tip(const Setting& s) {
 }
 
 std::string PageText(const Setting& s, const Value& v, bool capturing) {
+    if (s.padButton >= 0) return kPadIndent + PageLabel(s) + (s.kind == Kind::Choice ? ": " + Format(s, v) : "");
     switch (s.kind) {
         case Kind::Float:
         case Kind::Int:
@@ -1205,7 +1207,7 @@ std::string Format(const Setting& s, const Value& v) {
             auto vk = v.text.empty() ? std::nullopt : config::ParseKey(v.text);
             return vk ? Narrow(config::KeyLabel(*vk)) : v.text.empty() ? std::string("None") : Narrow(v.text);
         }
-        case Kind::Choice: return Narrow(v.text);
+        case Kind::Choice: return s.choiceText ? std::string(s.choiceText(v.text.c_str())) : Narrow(v.text);
         case Kind::Action: return "";
     }
     return "";
@@ -1283,7 +1285,7 @@ int StepIndex(const Setting& s, float value) {
 std::vector<const char*> Groups() {
     // Tabs in this order; any other tab follows in the order its settings were added.
     static const std::vector<std::string> tabs = [] {
-        std::vector<std::string> t = {"Graphics", "Controls", "Interface", "General", "Accessibility", "Cheats"};
+        std::vector<std::string> t = {"Graphics", "Controls", "Controller", "Interface", "General", "Accessibility", "Cheats"};
         for (auto& s : All()) {
             std::string tab(TabOf(s.group));
             bool seen = false;

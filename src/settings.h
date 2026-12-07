@@ -51,6 +51,12 @@ struct Setting {
     unsigned (*swatch)(const std::wstring& choice) = nullptr;
     // Mod Settings tooltip text when the help's first sentence is too long (settings::Tip; set from a table).
     const char* tip = nullptr;
+    // Controller tab: the controller button (accessinputlogic.h padremap::Button) the row is for. The Mod Settings page
+    // shows the game's icon of it at the left of the row (its text starts with kPadIndent to leave room) and, for a
+    // Choice of buttons, the icon of the chosen button at the right (padremap::ShownButton).
+    int padButton = -1;
+    // Optional, Choice only: the text the menus show for a choice (Format), instead of its ini text.
+    const char* (*choiceText)(const wchar_t* choice) = nullptr;
 };
 // Whether choice `k` of a Choice setting is offered (Setting::choiceAvailable; the current value always is).
 bool ChoiceOffered(const Setting& s, size_t k, const std::wstring& current);
@@ -116,6 +122,10 @@ constexpr size_t kTipChars = 100;
 std::string Tip(const Setting& s);
 // Characters that fit a row at the game's font: checkbox / button rows (248 px label field) and slider rows (275 px).
 constexpr size_t kPageCheckChars = 23, kPageSliderChars = 25;  // "Unlimited horse stamina" fit (session 4)
+// The start of a controller button row's text (Setting::padButton): room for the button's icon, and the characters left
+// after it (the chosen button's icon takes the right end of the row).
+constexpr const char* kPadIndent = "   ";
+constexpr size_t kPagePadChars = 21;  // "D-pad right: Auto-run"
 
 // Narrow (ASCII, '?' for anything else) copy for display.
 std::string Narrow(const std::wstring& w);

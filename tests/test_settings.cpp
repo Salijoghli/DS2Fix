@@ -9,6 +9,7 @@
 #include <iterator>
 #include <map>
 #include <set>
+#include <cstring>
 #include <string>
 
 #include "config.h"
@@ -201,7 +202,39 @@ TEST_CASE("every row of the native Mod Settings page fits its fixed width") {
         size_t room = slider ? settings::kPageSliderChars : settings::kPageCheckChars;
         CAPTURE(settings::PageText(s, settings::Default(s), true));
         CHECK(settings::PageTextMax(s) <= room);
+        // Controller button rows: the text after the left icon's room, short of the right icon.
+        if (s.padButton >= 0) {
+            CHECK(settings::PageText(s, settings::Default(s)).starts_with(settings::kPadIndent));
+            CHECK(settings::PageTextMax(s) <= std::strlen(settings::kPadIndent) + settings::kPagePadChars);
+        }
     }
+}
+
+TEST_CASE("controller rows keep their ini keys and values, and show plain button names") {
+    const wchar_t* keys[] = {L"A",        L"B",         L"X",         L"Y",       L"LB",       L"RB",
+                             L"LT",       L"RT",        L"LeftStick", L"RightStick", L"Back", L"DPadUp",
+                             L"DPadDown", L"DPadLeft",  L"DPadRight"};
+    for (auto* k : keys) {
+        CAPTURE(settings::Narrow(k));
+        auto& s = Find(L"Controller", k);
+        CHECK(s.kind == settings::Kind::Choice);
+        CHECK(std::string(s.group).starts_with("Controller/"));
+        CHECK(s.padButton >= 0);
+        CHECK(settings::Default(s).text == L"Same");
+        CHECK(settings::ChoiceIndex(s, L"DPadLeft") >= 0);  // the ini values stay as they were
+        CHECK(settings::ChoiceIndex(s, L"AutoRun") >= 0);
+        CHECK(settings::ChoiceIndex(s, L"None") >= 0);
+        CHECK(settings::ChoiceIndex(s, L"Start") >= 0);
+    }
+    auto& dl = Find(L"Controller", L"DPadLeft");
+    settings::Value v;
+    v.text = L"LeftStick";
+    CHECK(settings::Format(dl, v) == "LS click");
+    CHECK(settings::PageText(dl, v) == std::string(settings::kPadIndent) + "D-pad left: LS click");
+    v.text = L"None";
+    CHECK(settings::Format(dl, v) == "Nothing");
+    CHECK(std::string(Find(L"Controller", L"Remap").group) == "Controller");
+    CHECK(std::string(Find(L"Controller", L"SwapSticks").group) == "Controller/Sticks and D-pad");
 }
 
 TEST_CASE("set= values are parsed per kind and clamped to the range") {
