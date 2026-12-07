@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 #include <string_view>
 
 #include "cutscenetimed.h"
@@ -60,14 +61,15 @@ inline bool PromptNow(bool noSkip, float time, float skipFrom) { return !noSkip 
 // at, shown for 5 s). Its own key check (0x14030AF0C) missed keyboard presses for the show in a test session (Enter at
 // 2.4 s showed nothing), while its confirm takes any key or button still held, so once DS2Fix showed the prompt the
 // same 0.1 s press confirmed it a frame later. DS2Fix therefore decides both for the keyboard:
-//   - show: any fresh key press (not its auto-repeat, not a key held from before the scene) once the prompt delay has
-//     passed and the prompt isn't up;
-//   - confirm: a fresh press of the prompt key (Enter; Esc too when the probe hands Esc to the game) with the prompt up
-//     for kPromptMinShown already, so the press that showed it never confirms it and movement keys never skip;
+//   - show: any fresh key press but Esc (not its auto-repeat, not a key held from before the scene) once the prompt
+//     delay has passed and the prompt isn't up;
+//   - confirm: a fresh press of the prompt key (Enter) with the prompt up for kPromptMinShown already, so the press
+//     that showed it never confirms it and movement keys never skip;
 //   - the game's own confirm counts only when a controller was used last (its pad flow is the game's own); from the
-//     keyboard or mouse it is undone. Space, Esc and a left click skip at once anyway.
+//     keyboard or mouse it is undone. Space and a left click skip at once anyway.
 constexpr double kPromptMinShown = 0.3;
-inline bool IsPromptKey(int vk, bool escToGame) { return vk == 0x0D || (escToGame && vk == 0x1B); }
+constexpr int kSpace = 0x20, kEsc = 0x1B, kEnter = 0x0D;
+inline bool IsPromptKey(int vk) { return vk == kEnter; }
 inline bool PromptShows(bool shown, float time, float delay) {
     return !shown && std::isfinite(time) && std::isfinite(delay) && time > delay;
 }
@@ -76,16 +78,49 @@ inline bool PromptConfirms(bool shown, double shownFor, bool promptKey) {
 }
 inline bool GameConfirmCounts(bool padUsedLast) { return padUsedLast; }
 
+// Esc pauses in every scene and never skips (the user's decision, 2026-12-07): it reaches the game, whose pause menu
+// opens on its release, and it never shows or confirms the skip prompt. The keyboard keys that show DS2Fix's prompt:
+inline bool ShowsPrompt(int vk) { return vk != kEsc; }
+// The game's own prompt check (its key check in 0x14030AF0C reads the keyboard device: any key pressed shows the
+// prompt, any key held confirms it) would take Esc too, and in the game's prompt Esc never opened the pause menu. So
+// the game's prompt block is passed over while Esc is down and for kEscPromptGap after its release (the keyboard
+// device sees the release a frame or two after the raw event): the scene then runs as with the prompt hidden, where
+// Esc pauses. sinceEscUp = seconds since Esc's last release (negative or not finite = never).
+constexpr double kEscPromptGap = 0.15;
+inline bool PromptKeptFromEsc(bool escDown, double sinceEscUp) {
+    return escDown || (std::isfinite(sinceEscUp) && sinceEscUp >= 0 && sinceEscUp < kEscPromptGap);
+}
+
 // The two options ([CutsceneSkip] Enabled = skip in-game scenes, ShowPrompt = show the Skip prompt; both on by
 // default, read live). The game's prompt runs (its own in Skippable scenes, the one DS2Fix raises in the others) only
 // with both on; the pre-rendered videos are Skippable scenes and follow the same.
 inline bool GamePromptAllowed(bool enabled, bool showPrompt) { return enabled && showPrompt; }
-// Keys that skip at once (keyboard; a left click too): Space and Esc always, Enter only with the prompt hidden (there is
-// nothing to show, so it skips directly; with the prompt shown Enter confirms it). Movement and other keys never.
-constexpr int kSpace = 0x20, kEsc = 0x1B, kEnter = 0x0D;
-inline bool SkipsAtOnce(int vk, bool showPrompt, bool escToGame) {
-    return vk == kSpace || (vk == kEsc && !escToGame) || (vk == kEnter && !showPrompt);
+// Keys that skip at once (keyboard; a left click too): Space always, Enter only with the prompt hidden (there is
+// nothing to show, so it skips directly; with the prompt shown Enter confirms it). Esc never (it pauses), movement and
+// other keys never.
+inline bool SkipsAtOnce(int vk, bool showPrompt) { return vk == kSpace || (vk == kEnter && !showPrompt); }
+
+// The skip prompt's key picture on keyboard and mouse. The prompt (hudcanvas.swf, _root.cinemaHelper.internal_mc: the
+// text $UI.HUD.SkipCinema next to the external image "!button_cancel-nopack") gets its picture once, when the movie is
+// loaded: the game's image loader asks its texture replacement list (UITextureReplacementItem, 0x1401F1904) for each
+// external image of the movie, and on PC an item bound to a UI action gets that action's key picture (UI_CANCEL:
+// "button_ui_cancel_64", the Esc key), one bound to a gameplay action the picture of the key bound to it (the left mouse
+// button: "button_attack", the crossed scythes of the attack). Nothing asks again while the prompt shows (checked in game
+// 2026-12-07: no lookup while it was up), so the picture is chosen at the load: the HUD movies' cancel picture (the
+// image's file is "ui_hud/!button_cancel-nopack.dds"; in hudcanvas only the skip prompt shows it, the menus' Back
+// pictures are "ui_core/..." and keep Esc) is the left click, the key that skips: "mouse_button1", the mouse with its
+// left button lit, a texture of the same PC package (ui_buttons_pc; the game's text prompts show it for "M_1"); never
+// for a controller (its pictures come from the platform's own package, not from this branch).
+inline constexpr const char* kClickTexture = "mouse_button1";
+// The image file an external image is loaded from ("<UI category>/!<image>.dds"): a HUD movie's cancel picture.
+inline bool IsHudCancelImage(const char* file) {
+    if (!file) return false;
+    constexpr const char* kHud = "ui_hud/";
+    constexpr const char* kTail = "button_cancel-nopack.dds";
+    size_t n = std::strlen(file), h = std::strlen(kHud), t = std::strlen(kTail);
+    return n >= h + t && _strnicmp(file, kHud, h) == 0 && _stricmp(file + n - t, kTail) == 0;
 }
+inline bool PromptShowsClick(bool on, const char* imageFile) { return on && IsHudCancelImage(imageFile); }
 // With the prompt hidden, DS2Fix skips the game's own Skippable scenes itself (their prompt was the only way): the
 // press sets the instance's skipped flag, the game's own skip path (its scripts expect onSkipped there).
 inline bool HandlesGameSkippable(bool enabled, bool showPrompt, bool skippable) {

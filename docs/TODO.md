@@ -13,6 +13,17 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [x] **Show skip prompt off**: no prompt, and a click or key skips a story cutscene (Z5_WS_Cinema17a, Absalom's
   intro: skipped twice, the fight started with Death in the arena; confirmed 2026-12-07).
 - [ ] **Videos**: both options apply to the 3 pre-rendered videos.
+- [ ] **Esc always pauses** (work/escpause, 2026-12-07), keyboard: in a story cutscene with the prompt shown, in a
+  video and in a short DS2Fix scene (camera pan, boss intro), Esc opens the pause menu once, shows no Skip prompt,
+  skips nothing, and no second pause menu comes after the scene; with the prompt already up (any other key first),
+  Esc pauses without confirming it and Enter still skips afterwards. Space / click / Enter skip as before; pad
+  unchanged. Probe: `DS2Fix_cutscenetest` `first=3` (scenes 3 and 5).
+- [ ] **Skip prompt shows the left click** (keyboard / mouse) instead of Esc, in story cutscenes and the short
+  scenes; the pause menu's Back keeps Esc (work/icons, 2026-12-07: the picture is chosen when the HUD loads; checked
+  by screenshot in a DS2Fix scene, the mouse with its left button lit; menus' footers kept Esc). Log:
+  `CutsceneSkip: UI_CANCEL picture for ui_hud/!button_cancel-nopack.dds: the left click (skip prompt)`. To confirm:
+  how it looks to the user, and in a story cutscene. F2: "Skip prompt shows the click" (applies at the next level
+  load).
 
 Accessibility, input (work/acc-input, 2026-12-06; Mod Settings > Controls > Accessibility, all off by default; the
 controller rows in the Controller tab, greyed out until Controller remapping is on):
