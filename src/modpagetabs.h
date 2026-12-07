@@ -17,6 +17,7 @@ struct TabItem : Item {
     std::string label;  // the setting's label (Setting::label) or the heading
     int setting = -1;   // index in settings::All(); -1 = heading
     bool button = false;  // an Action or Key row (a checkbox row without a checkbox)
+    int padButton = -1;   // a controller button row (Setting::padButton): icons at both ends of its label line
 };
 
 // hudCustom: the HUD layout X / Y / size rows shown (Setting::visible: only with the HUD layout preset Custom), else
@@ -50,6 +51,7 @@ inline std::vector<TabItem> TabItems(std::string_view tab, bool hudCustom) {
             r.setting = i;
             r.name = settings::PageText(s, settings::Default(s));
             r.label = s.label;
+            r.padButton = s.padButton;
             rows.push_back(r);
         }
     }
