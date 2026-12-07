@@ -10,8 +10,8 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
 Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [x] **Skip in-game scenes off**: no prompt, nothing skips (confirmed 2026-12-07).
 - [x] **Esc in a story cutscene** opens the pause menu (confirmed 2026-12-07).
-- [ ] **Show skip prompt off**: no prompt in short scenes, story cutscenes or videos; Space / Enter / a click skip;
-  Esc skips short scenes and pauses story cutscenes and videos.
+- [x] **Show skip prompt off**: no prompt (confirmed 2026-12-07). Still to see: Space / Enter / a click skip a story
+  cutscene with the prompt hidden.
 - [ ] **Videos**: both options apply to the 3 pre-rendered videos.
 
 Accessibility, input (work/acc-input, 2026-12-06; Mod Settings > Controls > Accessibility, all off by default; the
