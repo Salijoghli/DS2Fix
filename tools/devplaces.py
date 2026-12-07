@@ -179,6 +179,8 @@ BOSSES = [
 OVERRIDES = {
     # The platform's trigger is off until the centre scene ran; the Crucible's Wicked K choice calls this.
     "wickedk": {"kind": "call", "call": ("CR_Main_Killington_VSM", "CR_FightKillingtonManual")},
+    # The waypoint nearest the boss is a point on its flight path above the lava: wait on the bridge's respawn point.
+    "bheithir": {"wait": "BridgeRespawn"},
 }
 ROOTS = ("TriggerEventModule", "AttachEventModule", "StartModule")
 # Flags a boss's death sets that are worth clearing (the arena's own load checks read them); debug switches skipped.
@@ -375,7 +377,10 @@ def load_bosses(regions, waypoints, world_list):
             else:
                 cands = [(math.dist(wp[2], at), wp) for wp in mine
                          if math.dist(wp[2][:2], at[:2]) > half + 150 and math.dist(wp[2], at) < 2500]
-            if cands:
+            fixed = [wp for wp in mine if wp[0] == ov.get("wait")]
+            if fixed:
+                spot = tuple(fixed[0][2])
+            elif cands:
                 spot = tuple(min(cands, key=lambda c: c[0])[1][2])
             else:
                 dx, dy = at[0] - boss_pos[0], at[1] - boss_pos[1]
