@@ -6,8 +6,8 @@
 // stage's edge; no game art.
 //
 // Usage: modpreview [out_dir]   (default: build/modpreview next to the executable's build folder)
-// Writes <tab>_<W>x<H>_<whole|cropped>.svg (Interface also with the HUD layout preset at Custom, Controls with
-// Controller remapping on: _custom, the rows Setting::visible shows), one
+// Writes <tab>_<W>x<H>_<whole|cropped>.svg (Interface also with the HUD layout preset at Custom: _custom, the rows
+// Setting::visible shows; the Controller tab's button rows with dots where the game's button icons go), one
 // index.html showing them all, and prints each tab's layout (columns, slots, how, lone rows) per screen.
 // Built with the unit tests (CMake target modpreview); see docs/development.md.
 
@@ -99,7 +99,15 @@ std::string Draw(const Screen& sc, bool cropped, const std::vector<const char*>&
                              "{:.1f},{:.1f}' fill='#0b0b0b'/>\n",
                              s.box.l, my, s.body.l, s.body.t, s.body.r, s.body.t, s.box.r, my, s.body.r, s.body.b,
                              s.body.l, s.body.b);
-            o += Text(s.body.l + 17, s.body.t + 21, 21, "#cfcfcf", r.name);
+            o += Text(s.body.l + 17 + (r.padButton >= 0 ? 15 : 0), s.body.t + 21, 21, "#cfcfcf", r.name);
+            if (r.padButton >= 0) {  // where the controller glyphs go (the game's art: dots here)
+                for (bool chosen : {false, true}) {
+                    Rect ic = Offset(PadIconOf(chosen), s.body.l - BodyOf(Kind::Slider).l,
+                                     s.body.t - BodyOf(Kind::Slider).t);
+                    o += std::format("<circle cx='{:.1f}' cy='{:.1f}' r='{:.1f}' fill='{}'/>\n", (ic.l + ic.r) / 2,
+                                     (ic.t + ic.b) / 2, ic.w() / 2, chosen ? "#2d8a3e" : "#c9a227");
+                }
+            }
             Rect bar{s.body.l + 17, s.body.b - 12, s.body.r - 17, s.body.b - 7};
             o += RectSvg(bar, "#3a3a3a");
             o += RectSvg({bar.l, bar.t, bar.l + bar.w() * 0.4, bar.b}, "#bbb");
@@ -136,8 +144,7 @@ int main(int argc, char** argv) {
             index += std::format("<h2>{}x{} ({}) {}</h2>\n", sc.w, sc.h, sc.shape, cropped ? "cropped" : "whole");
             for (int t = 0; t < static_cast<int>(tabs.size()); ++t)
                 for (bool custom : {false, true}) {
-                    if (custom && std::string_view(tabs[t]) != "Interface" && std::string_view(tabs[t]) != "Controls")
-                        continue;
+                    if (custom && std::string_view(tabs[t]) != "Interface") continue;
                     std::string summary;
                     std::string svg = Draw(sc, cropped, tabs, t, custom, summary);
                     std::string name = std::format("{}{}_{}x{}_{}.svg", tabs[t], custom ? "_custom" : "", sc.w, sc.h,

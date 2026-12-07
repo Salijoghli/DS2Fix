@@ -204,21 +204,29 @@ TEST_CASE("Mod Settings: 16:9 has three columns, all on screen, and short tabs u
 
 TEST_CASE("Mod Settings: every tab's icon fits in the tab strip, on screen") {
     auto tabs = settings::Groups();
-    CHECK(tabs.size() >= 6);  // Graphics, Controls, Interface, General, Accessibility, Cheats
+    CHECK(tabs.size() == 7);  // Graphics, Controls, Controller, Interface, General, Accessibility, Cheats
     CHECK(std::string(tabs.back()) == "Cheats");
     for (auto& sc : kScreens)
         for (bool cropped : {false, true}) {
             Area a = AreaFor(sc, cropped);
-            for (int k = 0; k < static_cast<int>(tabs.size()); ++k) {
+            // The box stretched for the tabs (WidenTabStrip; the right arrow button left aside here).
+            const int n = static_cast<int>(tabs.size());
+            double f = StripStretch(kStripBoxL, kStripBoxR, IconRight(n - 1) + kStripPad);
+            CHECK(f < 1.5);  // not at the cap: the stretch reaches
+            double dark = StripDarkRight(kStripBoxL, kStripBoxL + (kStripBoxR - kStripBoxL) * f);
+            for (int k = 0; k < n; ++k) {
                 CAPTURE(k);
-                CHECK(IconRight(k) <= kStripBoxR - 12);  // in the box's dark part, past its ragged end
+                CHECK(IconRight(k) + kStripPad <= dark + 1e-9);  // in the box's dark part, before its ragged end
                 CHECK(kSelX + kSelStep * k >= kStripBoxL);
                 Rect icon{kSelX + kSelStep * k, a.iconY, IconRight(k), a.iconY + kSelSize};
                 CHECK(Inside(icon, a.vis));
                 if (k > 0) CHECK_FALSE(Overlap(IconRect(a, k), IconRect(a, k - 1)));
             }
         }
-    CHECK(IconRight(6) > kStripBoxR);  // a 7th tab would need a narrower step
+    // The game's four tabs fit the box as it is (dark to x 434); seven need it stretched.
+    CHECK(StripStretch(kStripBoxL, kStripBoxR, IconRight(3) + kStripPad) == 1);
+    CHECK(StripStretch(kStripBoxL, kStripBoxR, IconRight(6) + kStripPad) > 1);
+    CHECK(StripDarkRight(kStripBoxL, kStripBoxR) == doctest::Approx(433.7).epsilon(0.01));
 }
 
 TEST_CASE("Mod Settings: the v0.6.0 layout (rows read at x 0) is caught by the check") {
@@ -585,30 +593,47 @@ TEST_CASE("Mod Settings: Cheats and Graphics start without a section title, HUD 
     CHECK(splitter);
 }
 
-TEST_CASE("Mod Settings: the controller remapping rows show only with Controller remapping on") {
-    // Hidden (the default): Controls fits 16:9 without scrolling, the Controller remapping checkbox is shown.
-    Area a = AreaFor(Screen{1920, 1080, "16:9"}, false);
-    std::vector<Row> hidden = TabRows("Controls", false);
-    int pad = 0, shownPad = 0;
-    bool master = false;
-    for (auto& r : hidden) {
+TEST_CASE("Mod Settings: the Controller tab has every remap row with its icons, always shown, and fits 16:9") {
+    auto tabs = settings::Groups();
+    REQUIRE(tabs.size() >= 3);
+    CHECK(std::string(tabs[1]) == "Controls");
+    CHECK(std::string(tabs[2]) == "Controller");  // right after Controls
+    std::vector<Row> rows = TabRows("Controller", false);
+    REQUIRE(!rows.empty());
+    CHECK(rows[0].name == "Controller remapping");  // first, under no title
+    int pad = 0;
+    bool swap = false;
+    for (auto& r : rows) {
         if (r.kind == Kind::Heading) continue;
-        master |= r.name == "Controller remapping" && !r.hidden;
-        if (r.label.starts_with("Pad ") && r.label != "Pad next gear" && r.label != "Pad prev gear") {
+        CHECK_FALSE(r.hidden);  // greyed out while remapping is off, never hidden
+        swap |= r.name == "Swap sticks";
+        if (r.padButton >= 0) {
             ++pad;
-            shownPad += !r.hidden;
+            CHECK(r.kind == Kind::Slider);
         }
     }
-    CHECK(master);
-    CHECK(pad == 15);
-    CHECK(shownPad == 0);
-    Fit fit = Arrange(hidden, a.cols, a.Slots());
+    CHECK(pad == 15);  // every button but Start
+    CHECK(swap);
+    // Nothing of it left in Controls.
+    for (auto& r : TabRows("Controls", true)) CHECK(r.padButton < 0);
+    for (auto& r : TabRows("Controls", true)) CHECK(r.name != "Controller remapping");
+    Area a = AreaFor(Screen{1920, 1080, "16:9"}, false);
+    Fit fit = Arrange(rows, a.cols, a.Slots());
     CHECK_FALSE(fit.scrolls);
-    // Shown: all 15 button rows and the stick swap; the tab may scroll then (like Interface with the HUD at Custom).
-    std::vector<Row> shown = TabRows("Controls", true);
-    int now = 0;
-    for (auto& r : shown) now += !r.hidden && r.kind != Kind::Heading;
-    int before = 0;
-    for (auto& r : hidden) before += !r.hidden && r.kind != Kind::Heading;
-    CHECK(now == before + 16);
+    CHECK(fit.splits == 0);
+    CHECK(fit.orphans == 0);
+}
+
+TEST_CASE("Mod Settings: a controller row's icons sit on its label line, inside its body, apart") {
+    Rect body = BodyOf(Kind::Slider);
+    Rect own = PadIconOf(false), chosen = PadIconOf(true);
+    for (const Rect& r : {own, chosen}) {
+        CHECK(r.w() == doctest::Approx(kPadIcon));
+        CHECK(Inside(r, body));
+        CHECK(r.t >= body.t);
+    }
+    CHECK(own.r < chosen.l - 200);
+    // The row's text starts after the left icon: the label field (SWF x 18) plus the indent (3 spaces, at least 5 px
+    // each at the label's 24 px font).
+    CHECK(own.r < (18 + 3 * 5) * ClipScale(Kind::Slider));
 }

@@ -60,14 +60,30 @@ constexpr double kToggleScale = (kBodyR - kBodyL) / kToggleBody.w();  // 1: the 
 constexpr double kSliderScaleX = (kBodyR - kBodyL) / kSliderBody.w(), kSliderScaleY = 0.88;
 constexpr double kHeadingTextX = 2.5, kHeadingH = 30;
 constexpr double kSlot = 43.75;  // one row or heading; 8 slots fill the game's list area (350), 9 the raised one
-// The tab icons (m_OptionPaneSelector<k>: 64 x 64 images kSelStep apart from x kSelX, y kSelY in the SWF); the tab
-// strip (sprite 50 at y kStripY: its icon box's dark part ends at y 245) moved up kStripRaise.
-constexpr double kSelX = 161, kSelStep = 55, kSelY = 189, kSelSize = 64;
+// The tab icons (m_OptionPaneSelector<k>: 64 x 64 images, in the SWF 55 px apart from x 161, y kSelY, the pad's left
+// arrow button 49 px before the first at x 112, the right one 64 px after the last); the tab strip (sprite 50 at y
+// kStripY: its icon box's dark part ends at y 245) moved up kStripRaise.
+// Seven tabs: the icons closer together (kSelStep 46), so the right arrow button stays about where six tabs 55 apart
+// had it (x 501, was 500), inside the box; the first icon stays at the game's x (a 4:3 screen filled by the movie
+// shows from x 160).
+constexpr double kSelX = 161, kSelStep = 46, kSelY = 189, kSelSize = 64;
 constexpr double kStripY = 131.1, kStripRaise = 36, kCategoryButtonY = 198;
-// The strip's icon box across the stage (its 512 px image at x 40 in sprite 50, which sits at x -21): the tab icons stay
-// inside it (6 tabs: the last icon ends at x 500; a 7th would reach 555, past the box).
+// The strip's icon box across the stage (its 512 px image at x 40 in sprite 50, which sits at x -21); its dark part ends
+// before the image does (kStripDarkEnd), so for seven tabs the box is stretched (WidenTabStrip).
 constexpr double kStripBoxL = 19, kStripBoxR = 531;
 inline double IconRight(int k) { return kSelX + kSelStep * k + kSelSize; }  // tab icon k's (0-based) right edge
+// The strip box's image is wider than its dark part, which ends at this fraction of the image's width (measured in game
+// 2026-12-07: image 19..531 on the stage, dark to 434). The box is stretched (left end kept) so that its dark part
+// reaches kStripPad past the last tab icon's box (and the right arrow button).
+constexpr double kStripDarkEnd = 0.81, kStripPad = 6;
+inline double StripDarkRight(double l, double r) { return l + (r - l) * kStripDarkEnd; }
+// The x scale factor (>= 1) that takes the dark part of a box spanning l..r to `need`.
+inline double StripStretch(double l, double r, double need) {
+    double dark = StripDarkRight(l, r) - l;
+    if (dark <= 0 || need <= l) return 1;
+    double f = (need - l) / dark;
+    return f > 1 ? std::min(f, 1.5) : 1;
+}
 constexpr double kRaisedListTop = kListBottom - 9 * kSlot;  // 215.25: under the raised box (its dark part ends at 209)
 // A heading text's width when the movie can't be asked (the probe reads textField.textWidth): an estimate.
 inline double HeadingTextW(size_t chars) { return 12.0 * static_cast<double>(chars) + 4; }
@@ -87,6 +103,18 @@ inline Rect BoxOf(Kind k, double textW = 0) {
     Rect b = BodyOf(k, textW);
     if (k == Kind::Slider) b.l = kArtL * kSliderScaleX, b.r = kArtR * kSliderScaleX;
     return b;
+}
+// A controller button row (the Controller tab, Setting::padButton; always a slider / choice row): the game's icon of
+// the button at the left of its label line (the row text starts with settings::kPadIndent there) and the icon of the
+// chosen button at the right end, each fitted into a kPadIcon square, centred on the label line. Relative to the clip,
+// with the clip's scale (stage units), as BodyOf. The label line: the slider row's label field (SWF: x 18, y -5, 24 px
+// text) has its text's middle at y kLabelMidY of the row.
+constexpr double kPadIcon = 20, kLabelMidY = 9.5;
+inline Rect PadIconOf(bool chosen) {
+    Rect body = BodyOf(Kind::Slider);
+    double mid = kLabelMidY * kSliderScaleY;
+    double l = chosen ? body.r - 5 - kPadIcon : body.l + 3;
+    return {l, mid - kPadIcon / 2, l + kPadIcon, mid + kPadIcon / 2};
 }
 inline double ClipOffset(Kind k) { return -BoxOf(k).t; }  // the clip's y below its box's top
 // The clip's x relative to the column's x, and its scale.

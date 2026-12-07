@@ -7,8 +7,8 @@ How this file is kept:
 - At release time **Unreleased** is renamed to the new version, and that section becomes the GitHub release notes
   (plus the install steps). A new, empty **Unreleased** section starts on top.
 
-Where settings live: **Mod Settings** in the pause / title menu (tabs: Graphics, Controls, Interface, General,
-Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
+Where settings live: **Mod Settings** in the pause / title menu (tabs: Graphics, Controls, Controller, Interface,
+General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 
 ## Unreleased
 
@@ -50,8 +50,12 @@ Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[
 - **Accessibility: controls** (optional, all off): Controls → Accessibility → **Lock-on toggle (pad)** (press LT to
   lock on, again to let go), **Hold to mash** (holding the button counts as mashing in grabs, finishers and
   struggles), **Aim assist** (0-100%, pulls the aim toward the enemy the reticle is on or next to), **Auto-run** key,
-  **camera turn keys** for playing without the mouse, and **Controller remapping**: with it on, a row per controller
-  button and **Swap sticks** (gameplay only, menus keep the standard buttons). `[Controls]`, `[Controller]`
+  **camera turn keys** for playing without the mouse. `[Controls]`
+- **Controller tab** in Mod Settings (right after Controls) for **Controller remapping** (optional, off): a row per
+  controller button with button icons (the button, and the button the game gets instead: another button, nothing,
+  or auto-run on / off; the game's own pad icons while it shows pad prompts, else drawn ones) and **Swap sticks**;
+  greyed out until remapping is on. All seven tab icons sit inside the tab strip. Gameplay only, menus
+  keep the standard buttons. `[Controller]`
 ### Fixes
 - **Key combos survive a reinstall**: DS2Fix also keeps the combos (Shift + E, ...) next to the game's own key
   bindings, so deleting and reinstalling the mod no longer leaves rows showing F14 / F15 instead of the combo. Combos

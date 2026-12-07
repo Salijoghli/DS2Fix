@@ -13,23 +13,6 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [x] **Show skip prompt off**: no prompt, and a click or key skips a story cutscene (Z5_WS_Cinema17a, Absalom's
   intro: skipped twice, the fight started with Death in the arena; confirmed 2026-12-07).
 - [ ] **Videos**: both options apply to the 3 pre-rendered videos.
-- [ ] **Esc always pauses** (work/escpause, 2026-12-07), keyboard: in a story cutscene with the prompt shown, in a
-  video and in a short DS2Fix scene (camera pan, boss intro), Esc opens the pause menu once, shows no Skip prompt,
-  skips nothing, and no second pause menu comes after the scene; with the prompt already up (any other key first),
-  Esc pauses without confirming it and Enter still skips afterwards. Space / click / Enter skip as before; pad
-  unchanged. Probe: `DS2Fix_cutscenetest` `first=3` (scenes 3 and 5). Test sessions 2026-12-07: passed in a short
-  scene (prompt shown and hidden) and in Z5_WS_Cinema17a (prompt shown and hidden). Open: a video; the user's feel.
-  Seen once: in a story cutscene a W / Enter press sometimes didn't bring up the prompt (a click did); look into it.
-- [ ] **Skip prompt shows the left click** (keyboard / mouse) instead of Esc, in story cutscenes and the short
-  scenes; the pause menu's Back keeps Esc (work/icons, 2026-12-07: the picture is chosen when the HUD loads; checked
-  by screenshot in a DS2Fix scene, the mouse with its left button lit; menus' footers kept Esc). Log:
-  `CutsceneSkip: UI_CANCEL picture for ui_hud/!button_cancel-nopack.dds: the left click (skip prompt)`. To confirm:
-  how it looks to the user (story cutscene Z5_WS_Cinema17a: shown, test session 2026-12-07-2). F2: "Skip prompt shows the click" (applies at the next level
-  load).
-
-Gear icon after scrolling off Soul Splitter (2026-12-07): back to the gear under it showed Soul Splitter; now
-another gear, then the real one 2 frames later. Test session 2026-12-07-3: 6 of 6 (Deathgrip, Voidwalker).
-- [ ] **Gear icon**: the user's look (a short switch glow shows); with a controller.
 
 Accessibility, input (work/acc-input, 2026-12-06; Mod Settings > Controls > Accessibility, all off by default; the
 controller rows in the Controller tab, greyed out until Controller remapping is on):
@@ -122,9 +105,6 @@ Open decisions:
 ## Open
 
 ### Before 1.0
-- [ ] **Next release ships the user's DS2Fix.ini values as the defaults** (2026-12-08, user request; BossName = Top
-  included). At release: diff the user's game-folder DS2Fix.ini against the repo's, show the user the changed values,
-  carry them into the repo DS2Fix.ini and the code defaults; leave out [KeyCombos] entries and anything personal.
 - [ ] **Test enemy level scaling and the enemy randomizer** in game (2026-12-06: untested, so both are
   disabled for now: `kAvailable = false` in `src/fixes/levelscaling.h` / `randomizer.h`, rows greyed out, ini ignored).
   Test with `DS2Fix_scalingtest` / `DS2Fix_randomizertest`, then set `kAvailable = true` and re-list them.
