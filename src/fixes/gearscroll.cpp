@@ -498,14 +498,15 @@ int OwnedGear(void* owner, Handle (&out)[kMaxGear]) {
 
 // The setter takes its handle argument by value: it consumes one reference (the game's own callers add one for
 // it and never release it).
-void CallSetter(void* owner, void* item) {
+bool CallSetter(void* owner, void* item) {
     Handle arg;
     arg.p = item;
     AddRef(item);
     ++t_ownSetter;
-    g_setActive(owner, &arg, 0);
+    bool ok = g_setActive(owner, &arg, 0);
     --t_ownSetter;
     arg.p = nullptr;  // consumed
+    return ok;
 }
 
 // The item is holdable gear (the real active gear can be it), not instant gear like the selected Soul Splitter.
@@ -605,7 +606,16 @@ void Step(void* owner, int dir) {
         ShowIcon(kInstantIcon);
     } else {
         if (mine) g_virtual = nullptr;
-        CallSetter(owner, item);  // also redraws the HUD icon when coming back to the same gear
+        bool ok = CallSetter(owner, item);
+        // Back from Soul Splitter to the gear that was under it: the set changes nothing the HUD notices, and the
+        // icon kept showing Soul Splitter (2026-12-07). The redraw sets it again from the next tick, retried while
+        // the game refuses gear changes.
+        if (mine && (item == g_virtualOver || !ok)) RequestRedraw();
+        static int backLogs = 0;
+        if (mine && backLogs++ < 20)
+            logger::Info("GearScroll: back from Soul Splitter to gear {} ({}; set {}), icon redraw {}", next + 1,
+                         item == g_virtualOver ? "the gear under it" : "another gear", ok ? "ok" : "refused",
+                         item == g_virtualOver || !ok ? "requested" : "by the set");
     }
     if (g_logged++ < 40)
         logger::Info("GearScroll: gear {} of {}{}", next + 1, n, instant ? " (instant-use, middle click uses it)" : "");
