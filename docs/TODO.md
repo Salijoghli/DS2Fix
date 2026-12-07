@@ -138,9 +138,11 @@ Open decisions:
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.
 - [ ] **Reddit report, 2026-12-08** (v0.6.1 player):
   - Gun ammo pips show after hiding the whole HUD with H and switching to the pistols; the gear icon itself hides (bug).
-  - The wrath ability quick menu (hudcanvas `_root.wrathmenu`, the controller's quick access) pops up at random
-    on mouse and keyboard, labelled Tab / Esc / Space bar. Find what shows it on keyboard (key combos'
-    Shift / Ctrl / Alt?) and keep it off there; no question to the player, reproduce it ourselves.
+  - The wrath ability quick menu (HudWrathMenu, hudcanvas `_root.wrathmenu`) shows on mouse and keyboard too,
+    labelled Tab / Esc / Space bar. Its update (vtable 0x1414306D8 +0x228 = 0x1401E8DCC) plays "on" while Death is
+    in combat (+0x9F0 bit 7, set with StartOfCombat at 0x1404A07D3), while +0xA9B is set, or for ItemActiveDisplayTime
+    (+0x1C8) after a slot is used (0x1401E92E0 from 0x1404A34FA); only with a slot filled (+0x1C0). Game behaviour, not
+    DS2Fix. Plan: a HUD row to hide it (default: hidden on mouse and keyboard?); check which keys really cast the slots.
   - Key combos "don't work": maybe the reinstall loss (fixed in Unreleased); ask for a problem report.
   - Wishes: a separate **Hide gear icon** row under HUD; rotate Death in the inventory by dragging with the mouse.
 
