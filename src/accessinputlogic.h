@@ -79,6 +79,24 @@ constexpr int kSame = -1, kNone = -2, kAutoRun = -3;
 constexpr const wchar_t* kNames[kCount] = {L"A",  L"B",          L"X",         L"Y",    L"LB",     L"RB",
                                            L"LT", L"RT",         L"LeftStick", L"RightStick", L"Back", L"Start",
                                            L"DPadUp", L"DPadDown", L"DPadLeft",  L"DPadRight"};
+// The buttons as the menus name them (the Controller tab's rows, short as on an Xbox pad), and as a row's value.
+constexpr const char* kLabels[kCount] = {"A",        "B",          "X",          "Y",          "LB",      "RB",
+                                         "LT",       "RT",         "LS click",   "RS click",   "Back",    "Start",
+                                         "D-pad up", "D-pad down", "D-pad left", "D-pad right"};
+constexpr const char* kValueNames[kCount] = {"A",  "B",  "X",        "Y",        "LB",   "RB",     "LT",     "RT",
+                                             "LS click", "RS click", "Back", "Start", "D-up", "D-down", "D-left",
+                                             "D-right"};
+// The game's own controller glyph of each button: a texture in its button icon packages (ui_buttons_xbox, _x360,
+// _steam, _pc: one per platform, the same texture names in each), loaded as img://<package>/<texture>. The names are
+// the ones the game's text button replacement (scripts.obsp, PlatformButtonTextReplacementItem) uses: the face buttons
+// and the D-pad are numbered clockwise from the left (Face_0 = X, the primary attack; Face_3 = A, jump; DPAD_0 = left).
+constexpr const char* kIcons[kCount] = {
+    "ui_Button_Face_3",           "ui_Button_Face_2",           "ui_Button_Face_0", "ui_Button_Face_1",
+    "ui_Button_Shoulder_L1_text", "ui_Button_Shoulder_R1_text", "ui_Button_Shoulder_L2_text",
+    "ui_Button_Shoulder_R2_text", "ui_Button_L3",               "ui_Button_R3",     "ui_Button_Arrow_0",
+    "ui_Button_Arrow_1",          "ui_Button_DPAD_1",           "ui_Button_DPAD_3", "ui_Button_DPAD_0",
+    "ui_Button_DPAD_2"};
+
 // XInput button bits (0 for the triggers, which are analog).
 constexpr uint16_t kBits[kCount] = {0x1000, 0x2000, 0x4000, 0x8000, 0x0100, 0x0200, 0, 0,
                                     0x0040, 0x0080, 0x0020, 0x0010, 0x0001, 0x0002, 0x0004, 0x0008};
@@ -92,6 +110,18 @@ inline int Parse(const wchar_t* v) {
     for (int i = 0; i < kCount; ++i)
         if (_wcsicmp(v, kNames[i]) == 0) return i;
     return kSame;
+}
+
+// How the menus show a row's value: "Same", "Nothing", "Auto-run" or the button's short name.
+inline const char* ValueText(const wchar_t* v) {
+    int t = Parse(v);
+    return t == kSame ? "Same" : t == kNone ? "Nothing" : t == kAutoRun ? "Auto-run" : kValueNames[t];
+}
+
+// The button whose icon shows for button `row`'s value: the row's own for Same, -1 for None and AutoRun.
+inline int ShownButton(int row, const wchar_t* v) {
+    int t = Parse(v);
+    return t == kSame ? row : t >= 0 ? t : -1;
 }
 
 struct Map {

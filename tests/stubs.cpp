@@ -14,7 +14,7 @@ namespace fixes::narration { void Reload() {} }
 namespace fixes::gearscroll { void Reload() {} }
 namespace fixes::keycombos { void Reload() {} }
 namespace fixes::keymove { void Reload() {} bool SmoothEnabled() { return false; } }
-namespace fixes::accessinput { void Reload() {} bool RemapRowsVisible() { return false; } }
+namespace fixes::accessinput { void Reload() {} bool RemapOn() { return false; } }
 namespace fixes::gun { void Reload() {} }
 namespace fixes::introvideos { void Reload() {} }
 namespace fixes::savebackup { void Reload() {} bool Enabled() { return true; } }

@@ -21,7 +21,8 @@
 // held, DS2Fix sets the pressed byte for the length of one mash update call every mash::kPeriod (10 per second; real
 // presses count as before and restart the wait), so the game's own increment (and its struggle path) runs.
 //
-// Controller remapping, [Controller]; Remap is the master switch (its rows show on the page only while it is on).
+// Controller remapping, [Controller] (Mod Settings' Controller tab); Remap is the master switch (its rows are greyed
+// out while it is off).
 // Before the game reads the pad (input::AddPadStateFilter, the XInput hook), each button is replaced by the button its row names (Same = itself, None = nothing, AutoRun = DS2Fix's auto-run
 // toggle); a trigger stays analog when it is its own target. Sticks can be swapped. Only outside the menus (gameplay,
 // cutscenes, dialogue: !gamestate::InMenu), so the pause menu and the title always have the standard buttons and a bad
@@ -338,7 +339,7 @@ void LogSettings() {
 }
 }  // namespace
 
-bool RemapRowsVisible() { return g_remapRows.load(std::memory_order_relaxed); }
+bool RemapOn() { return g_remapRows.load(std::memory_order_relaxed); }
 
 void AimAssist(float* yawPitch, const float* prevOut, float dt, float minPitch, float maxPitch) {
     float strength = g_aimAssist.load(std::memory_order_relaxed);

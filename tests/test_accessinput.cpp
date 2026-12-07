@@ -2,6 +2,8 @@
 // aim assist and camera keys.
 #include <doctest/doctest.h>
 
+#include <string>
+
 #include <cmath>
 
 #include "accessinputlogic.h"
@@ -91,6 +93,32 @@ TEST_CASE("padremap: names parse, unknown is Same") {
     CHECK(m.Identity());
     m.target[A] = B;
     CHECK_FALSE(m.Identity());
+}
+
+TEST_CASE("padremap: menu names and the game's glyph per button") {
+    using namespace padremap;
+    CHECK(std::string(ValueText(L"Same")) == "Same");
+    CHECK(std::string(ValueText(L"None")) == "Nothing");
+    CHECK(std::string(ValueText(L"AutoRun")) == "Auto-run");
+    CHECK(std::string(ValueText(L"DPadUp")) == "D-up");
+    CHECK(std::string(ValueText(L"LeftStick")) == "LS click");
+    CHECK(ShownButton(A, L"Same") == A);
+    CHECK(ShownButton(A, L"RB") == RB);
+    CHECK(ShownButton(A, L"None") == -1);
+    CHECK(ShownButton(A, L"AutoRun") == -1);
+    // Face buttons and D-pad clockwise from the left in the game's textures: X 0, Y 1, B 2, A 3.
+    CHECK(std::string(kIcons[X]) == "ui_Button_Face_0");
+    CHECK(std::string(kIcons[Y]) == "ui_Button_Face_1");
+    CHECK(std::string(kIcons[B]) == "ui_Button_Face_2");
+    CHECK(std::string(kIcons[A]) == "ui_Button_Face_3");
+    CHECK(std::string(kIcons[DLeft]) == "ui_Button_DPAD_0");
+    CHECK(std::string(kIcons[DUp]) == "ui_Button_DPAD_1");
+    CHECK(std::string(kIcons[DRight]) == "ui_Button_DPAD_2");
+    CHECK(std::string(kIcons[DDown]) == "ui_Button_DPAD_3");
+    for (int i = 0; i < kCount; ++i) {
+        CHECK(kIcons[i] != nullptr);
+        CHECK(kLabels[i] != nullptr);
+    }
 }
 
 TEST_CASE("padremap: swap A and B, other buttons pass, triggers keep their analog value") {

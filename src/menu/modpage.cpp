@@ -29,12 +29,12 @@
 //      of its slider row (m_AimSensitivity) for Float, Int and Choice settings, and of its Header for the section
 //      headings (settings::SectionOf), each with optionName "ds2fix_<index>", in g_OptionLookup, with the movie's own
 //      toggle / change listeners;
-//   3. arranges the tab icons: Graphics = monitor (Video), Controls = controller (Game), Interface = UI, General =
-//      speaker (Audio); the movie has only four, so Accessibility ('character') and Cheats ('stats') get one of the
-//      character menu's category icons
-//      (CategoryIconMC from SH_CLIK_Library, which the movie imports) over an invisible copy of the controller icon
-//      that does the click and the selection (a visible copy if the category icon can't be shown, logged); no tab
-//      title above them, the icons' tooltips name the tabs;
+//   3. arranges the tab icons (seven: closer together than the game's, modpagelogic kSel*): Graphics = monitor
+//      (Video), Controller = controller (Game), Interface = UI, General = speaker (Audio); the movie has only four, so
+//      Controls ('movelist', the Key Bindings icon), Accessibility ('character') and Cheats ('stats') get one of the
+//      character menu's category icons (CategoryIconMC from SH_CLIK_Library, which the movie imports) over an
+//      invisible copy of the controller icon that does the click and the selection (a visible copy if the category
+//      icon can't be shown, logged); no tab title above them, the icons' tooltips name the tabs;
 //   4. drops the query (the game's PC graphics rows stay out: they would point the Video pane's default selection at
 //      a row the copies don't have).
 // The rest of OnPageStart then wires the new tabs, shows the first one and adds the focus listeners, as for its own
@@ -75,6 +75,8 @@
 // Tooltip: while the mouse rests on a row for half a second, a small box right on the row shows the setting's short
 // help (settings::Tip), above a tab icon the tab's name; none for keyboard / pad use. No permanent help text on the page
 // (DS2Fix.ini has the full help). A Choice row with a colour per choice (the waypoint colour) shows the chosen colour as a swatch.
+// The Controller tab's button rows show the game's own controller glyphs: the row's button left of its text, the button
+// it sends at the right end (see PadIconTick).
 // Back leaves the page like the game's Options: back to the pause menu, or to the title menu.
 
 #include "menu/modpage.h"
@@ -94,6 +96,7 @@
 #include <string_view>
 #include <vector>
 
+#include "accessinputlogic.h"
 #include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -116,14 +119,15 @@ constexpr const char* kPage = "_root.m_PageMC";
 constexpr const char* kPrefix = "ds2fix_";  // optionName of our rows: ds2fix_<index in settings::All()>
 constexpr const char* kTitle = "Mod Settings";
 namespace ml = modpagelogic;
-// Tab icons: the game's four at x 161, 216, 271, 326 (y 189, modpagelogic kSel*); the right arrow button 64 px after
-// the last.
+// Tab icons: the game's four at x 161, 216, 271, 326 (y 189), ours at modpagelogic kSel*; the right arrow button 64 px
+// after the last.
 constexpr double kRightButtonGap = 64;
 // The Game pane's own rows (sprite 69), hidden in our copies.
 constexpr const char* kGameRows[] = {"m_AimSensitivity", "m_AutoCollect", "m_DamageIndicators",
                                      "m_Rumble",         "m_InvertAxis",  "m_Difficulty",
                                      "m_DifficultyText", "m_InvertXAxis", "m_CameraAutoCenter"};
 constexpr ULONGLONG kPendingMs = 20000;  // a Request is used by an Options screen opening within this time
+constexpr double kPadDimAlpha = 35;      // a controller button row's icons while the row is greyed out
 
 // A row or a section heading; its place in the columns (col, y, h, hidden, focusable) is modpagelogic's.
 struct Row : ml::Item {
@@ -134,6 +138,10 @@ struct Row : ml::Item {
     bool disabled = false;
     double shownX = 1e9, shownY = 1e9;  // last placement sent to the movie
     int shown = -1;       // -1 unknown, 0 hidden, 1 shown, 2 focus stand-in (visible at alpha 0)
+    // Controller button rows (Setting::padButton): the button whose icon each icon clip holds (0 the row's button at the
+    // left, 1 the chosen one at the right; -1 none, -2 not made yet) and whether it was fitted to its square yet.
+    int padIcon[2] = {-2, -2};
+    bool padFitted[2] = {false, false};
 };
 
 struct Tab {
@@ -256,6 +264,8 @@ void UpdateDisabled(Row& r, bool force) {
     r.disabled = dis;
     SetBool(r.path + ".disabled", dis);
     if (r.slider) SetBool(r.path + ".m_Slider.disabled", dis);
+    if (s.padButton >= 0)
+        for (const char* c : {".ds2fixPad0", ".ds2fixPad1"}) SetNum(r.path + c + "._alpha", dis ? kPadDimAlpha : 100);
 }
 
 bool Focusable(const Row& r) { return r.setting >= 0 && !r.disabled && !r.hidden; }
@@ -346,6 +356,112 @@ void DrawSwatch(const Row& r) {
     gfx::Call(g_root, clip + ".clear");
     Rect(clip, 283, -4, 307, 18, 0x999999, 100);  // frame
     Rect(clip, 285, -2, 305, 16, s.swatch(settings::Read(s).text), 100);
+}
+
+// ---- controller button icons (the Controller tab, Setting::padButton). Each such row has two clips of its own,
+// ds2fixPad0 (the row's button, left of its label) and ds2fixPad1 (the button its value names, at the right end of the
+// label line; none for Nothing / Auto-run), made with createEmptyMovieClip and filled with
+// loadMovie("img://<package>/<texture>") (the game's own glyph textures, accessinputlogic.h padremap::kIcons), the way
+// the Key Bindings rows load their skill icons (fixes/keybinds.cpp). As clips of the row they move, scroll, hide and
+// grey out with it. An image's size is known only once it has loaded (_width > 0): PadIconTick then fits it into its
+// square (modpagelogic::PadIconOf), undoing the row's own squashed scale; it stays hidden until then.
+// The game has one icon package per platform with the same texture names in each (ui_buttons_xbox, _x360, _steam, _pc);
+// they are tried in kPadPackages order: when no icon of the page has loaded kPadWait s after they were (re)loaded,
+// all are loaded again from the next package. If none loads, the rows keep their text (the buttons' names), logged.
+constexpr const char* kPadPackages[] = {"ui_buttons_xbox", "ui_buttons_x360", "ui_buttons_steam", "ui_buttons_pc"};
+constexpr int kPadPackageCount = static_cast<int>(sizeof(kPadPackages) / sizeof(kPadPackages[0]));
+constexpr double kPadWait = 1.0;
+int g_padPackage = 0;      // index into kPadPackages in use / being tried (kPadPackageCount: none loads)
+bool g_padFound = false;   // an icon from g_padPackage has loaded
+double g_padLoadedAt = 0;  // when the icons were last (re)loaded (timing::Seconds)
+
+std::string PadClip(const Row& r, int side) { return r.path + ".ds2fixPad" + std::to_string(side); }
+
+// The button the row's icon `side` shows now (-1: none).
+int PadButtonNow(const Row& r, int side) {
+    auto& s = SettingOf(r);
+    if (side == 0) return s.padButton;
+    if (s.kind != Kind::Choice) return -1;
+    return accessinput::padremap::ShownButton(s.padButton, settings::Read(s).text.c_str());
+}
+
+void LoadPadIcon(Row& r, int side, int b) {
+    std::string clip = PadClip(r, side);
+    if (!Exists(clip))
+        gfx::Call(g_root, r.path + ".createEmptyMovieClip",
+                  {gfx::Value::String(("ds2fixPad" + std::to_string(side)).c_str()), gfx::Value::Number(1001 + side)});
+    r.padIcon[side] = b;
+    r.padFitted[side] = false;
+    SetBool(clip + "._visible", false);  // until it is fitted
+    if (b < 0 || g_padPackage >= kPadPackageCount || !Exists(clip)) return;
+    SetNum(clip + "._xscale", 100);
+    SetNum(clip + "._yscale", 100);
+    SetNum(clip + "._alpha", r.disabled ? kPadDimAlpha : 100);
+    std::string url = std::string("img://") + kPadPackages[g_padPackage] + "/" + accessinput::padremap::kIcons[b];
+    gfx::Call(g_root, clip + ".loadMovie", {gfx::Value::String(url.c_str())});
+    g_padLoadedAt = timing::Seconds();
+}
+
+// Row r's icons show its button and the button its value names (after the build and a value change).
+void UpdatePadIcons(Row& r) {
+    if (r.setting < 0 || SettingOf(r).padButton < 0) return;
+    for (int side = 0; side < 2; ++side) {
+        int b = PadButtonNow(r, side);
+        if (b != r.padIcon[side]) LoadPadIcon(r, side, b);
+    }
+}
+
+// A loaded icon (w x h in the row's coordinates at scale 100) fitted into its square, centred, its shape kept on screen.
+void FitPadIcon(Row& r, int side, double w, double h) {
+    const double sx = ml::ClipScale(ml::Kind::Slider), sy = ml::ClipScaleY(ml::Kind::Slider);
+    ml::Rect box = ml::PadIconOf(side == 1);
+    double f = ml::kPadIcon / std::max(w, h);  // stage px per image px
+    double sw = w * f, sh = h * f;             // on the stage
+    std::string clip = PadClip(r, side);
+    SetNum(clip + "._width", sw / sx);
+    SetNum(clip + "._height", sh / sy);
+    SetNum(clip + "._x", ((box.l + box.r) / 2 - sw / 2) / sx);
+    SetNum(clip + "._y", ((box.t + box.b) / 2 - sh / 2) / sy);
+    SetBool(clip + "._visible", true);
+    r.padFitted[side] = true;
+}
+
+// Every tick while the page is up: fits the icons that have loaded; moves on to the next package if none loads.
+void PadIconTick() {
+    if (g_padPackage >= kPadPackageCount) return;
+    bool any = false, waiting = false;
+    for (auto& t : g_tabs)
+        for (auto& r : t.rows)
+            for (int side = 0; side < 2; ++side) {
+                if (r.padIcon[side] < 0) continue;
+                if (r.padFitted[side]) {
+                    any = true;
+                    continue;
+                }
+                double w = 0, h = 0;
+                std::string clip = PadClip(r, side);
+                if (!Num(clip + "._width", w) || !Num(clip + "._height", h) || w <= 0 || h <= 0) {
+                    waiting = true;
+                    continue;
+                }
+                FitPadIcon(r, side, w, h);
+                any = true;
+                if (!g_padFound || g_test)
+                    logger::Info("Mod Settings: controller icon {} ({}) loaded from {}: {:.0f} x {:.0f}",
+                                 accessinput::padremap::kLabels[r.padIcon[side]],
+                                 accessinput::padremap::kIcons[r.padIcon[side]], kPadPackages[g_padPackage], w, h);
+            }
+    if (any) g_padFound = true;
+    if (g_padFound || !waiting || timing::Seconds() - g_padLoadedAt < kPadWait) return;
+    logger::Info("Mod Settings: no controller icon loaded from {} in {:.0f} s", kPadPackages[g_padPackage], kPadWait);
+    if (++g_padPackage >= kPadPackageCount) {
+        logger::Info("Mod Settings: controller icons NOT shown (no icon package loads), the rows name the buttons");
+        return;
+    }
+    for (auto& t : g_tabs)
+        for (auto& r : t.rows)
+            for (int side = 0; side < 2; ++side)
+                if (r.padIcon[side] >= 0) LoadPadIcon(r, side, r.padIcon[side]);
 }
 
 void DrawScrollBar(Tab& t) {
@@ -905,7 +1021,8 @@ bool BuildSelectors(const std::vector<const char*>& groups) {
         const char* category;   // else: a category icon's frame label (AttachCategoryIcon)
     };
     static const Icon kIcons[] = {{"Graphics", 4, nullptr},
-                                  {"Controls", 1, nullptr},
+                                  {"Controls", 0, "movelist"},
+                                  {"Controller", 1, nullptr},
                                   {"Interface", 2, nullptr},
                                   {"General", 3, nullptr},
                                   {"Accessibility", 0, "character"},
@@ -1047,6 +1164,7 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
         SetNum(r.path + "._yscale", ml::ClipScaleY(r.kind) * 100);
         SetupRow(r, rootObj);
         DrawSwatch(r);
+        UpdatePadIcons(r);
         r.hidden = HiddenNow(r);
         t.rows.push_back(r);
     }
@@ -1102,6 +1220,7 @@ bool Build(void* root) {
     g_root = root;
     g_tabs.clear();
     g_captureTab = g_captureRow = -1;
+    if (!g_padFound) g_padPackage = 0;  // no controller icon package found yet: try them all again
     const char* window = fixes::gamestate::ActiveWindowName();
     std::string src = Pane(1);
     if (!Exists(src + ".m_Rumble") || !Exists(src + ".m_AimSensitivity") ||
@@ -1169,6 +1288,7 @@ void RefreshValues() {
                 SetStr(r.path + "._label", settings::Format(s, v));
                 SetNum(r.path + ".sliderValue", SliderIndex(s, v));
                 DrawSwatch(r);
+                UpdatePadIcons(r);
             } else if (s.kind == Kind::Bool) {
                 SetBool(r.path + ".toggled", v.f != 0);
             }
@@ -1279,6 +1399,7 @@ void OnChange(const char* name, const gfx::Value* value) {
             SetText(r, settings::PageText(s, v));
             if (settings::Format(s, v) != settings::Format(s, old) || v.text != old.text) Commit(s, v);
             DrawSwatch(r);
+            UpdatePadIcons(r);
             break;
         }
         case Kind::Key:
@@ -1737,6 +1858,7 @@ void OnTick() {
         TipTick();
         WheelTick();
         BarTick();
+        PadIconTick();
     }
     if (g_root && g_focusRow >= 0 && g_navOn == (input::Blocked() || g_captureTab >= 0) && Alive())
         UpdateNav();  // off during a key capture / input hold (the keys are the capture's), on again after

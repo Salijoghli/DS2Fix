@@ -15,7 +15,7 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [ ] **Videos**: both options apply to the 3 pre-rendered videos.
 
 Accessibility, input (work/acc-input, 2026-12-06; Mod Settings > Controls > Accessibility, all off by default; the
-controller rows show with Controller remapping on):
+controller rows in the Controller tab, greyed out until Controller remapping is on):
 - [ ] **Lock-on toggle (pad)**: with a controller, LT press locks on, the next press lets go; off again in menus and
   on Despair. Log: `AccessInput: lock-on on / off (controller toggle)`.
 - [ ] **Hold to mash**: hold the mash button in a grab / finisher / struggle prompt (e.g. a Leg Cut Off
@@ -25,6 +25,11 @@ controller rows show with Controller remapping on):
 - [ ] **Auto-run** key and a pad button set to AutoRun; **camera turn keys** (feel of the speed).
 - [ ] **Controller remap** (Controller remapping on; swap A / B, LB -> LT, sticks swapped): in gameplay only, menus standard, no stray press
   when a menu opens with the button held.
+- [ ] **Controller tab** (work/padtab, 2026-12-07): Mod Settings has a Controller tab after Controls (Controls now
+  has the Key Bindings icon) with the remap rows, greyed out until Controller remapping is on. Check: every row shows
+  the game's pad icons (left: the button, right: what it sends; none for Nothing / Auto-run), not squashed, on the
+  label line, dimmed while greyed out; log `Mod Settings: controller icon ... loaded from ui_buttons_...` (or
+  `controller icons NOT shown`); the 7 tab icons and both pad arrow buttons inside the tab strip.
 
 Built for v0.6.1 (CHANGELOG.md):
 - [ ] **Pause menu rows** (2026-12-02): Mod Settings / Restart / Photo mode still there after Vulgrim's Sell list;
