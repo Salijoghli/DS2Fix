@@ -2,6 +2,7 @@
 # Steps:
 #   focus | unpause (Esc if the pause menu is up) | key:<k> | hold:<k>,<ms> | kdown:<k> | kup:<k> | wheel:<n>
 #   click:[lmb|rmb|mmb] | mdown:<b> | mup:<b> | move:<dx>,<dy>      (keys: see drv.SC / drv.EXT, e.g. space, esc, o)
+#   phover:<x>,<y> (the same without the click: rest the mouse there, e.g. for a tooltip)
 #   pclick:<x>,<y> (the game's own menus: the Windows cursor to window pixel x,y, left click; e.g. the O menu's map tab
 #   at 640,234 and inventory at 456,234 at 2560x1440)
 #   wait:<s> (keeps the window in front) | waitlog:<regex> (120 s, only lines from now on)
@@ -101,6 +102,13 @@ def run(step):
         drv.u.SetCursorPos(int((r[0] if r else 0) + x), int((r[1] if r else 0) + y))
         time.sleep(0.15)
         drv.click('lmb')
+    elif op == 'phover':
+        x, y = xy(arg)
+        drv.focus()
+        _, r = drv.game_hwnd()
+        drv.u.SetCursorPos(int((r[0] if r else 0) + x), int((r[1] if r else 0) + y))
+        time.sleep(0.1)
+        drv.move(2, 0, step=1)
     elif op == 'mclick':
         drv.focus()
         drv.menu_click(*xy(arg))
