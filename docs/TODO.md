@@ -137,7 +137,7 @@ Open decisions:
   (`Input: controller slot ...` lines); then remove the controller gear-button settings. (2026-11-28)
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.
 - [ ] **Reddit report, 2026-12-08** (v0.6.1 player):
-  - Gun ammo pips show after hiding the whole HUD with H and switching to the pistols (bug).
+  - Gun ammo pips show after hiding the whole HUD with H and switching to the pistols; the gear icon itself hides (bug).
   - A gear cross pops up at random: four gear icons around the horse-mask icon, with Tab / Esc / Space bar key
     labels. Find what the game element is and what triggers it; the key labels look wrong.
   - Key combos "don't work": maybe the reinstall loss (fixed in Unreleased); ask for a problem report.
