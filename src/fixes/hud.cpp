@@ -52,8 +52,8 @@
 // Soul Splitter prompt (_root.splitterprompt, a hudcanvas clip): not user-movable. It is pinned under the top-right
 // gear icon (the ActiveGear control's box, as the SetViewport hook last drew it, moved or not), converted into
 // hudcanvas stage units, and scales with that box; with the icon at the top-left (HealthSide = Right) its text is the
-// mirror image (left-aligned under the icon), and it always stays a margin inside the screen. [HUD] HideSplitterPrompt
-// forces it invisible and off screen every frame (dropping the SplitterPrompt_Show call alone did not hide it).
+// mirror image (left-aligned under the icon), and it always stays a margin inside the screen. [HUD] SplitterPrompt =
+// Hidden (and GearIcon = Hidden, and the whole HUD hidden) forces it invisible and off screen every frame (dropping the SplitterPrompt_Show call alone did not hide it).
 //
 // Combo counter (_root.hudcombo): follows the health group like the potion slots (ApplyCombo), so on the right it sits
 // under the bars instead of under the Splitter prompt. The boss health bar is kept clear of the gilt / gem row and the
@@ -70,10 +70,10 @@
 // also swap places there (pip i at pip 9-i's x; the art isn't flipped): the game empties them from pip 9 down, which
 // is the pip farthest from the icon in its layout, so mirrored the farthest one still empties first.
 //
-// Always show ([HUD] AlwaysShowHealth / AlwaysShowPotions / AlwaysShowGilt): the parts the game fades out when nothing
+// Always show ([HUD] HealthBars / Potions / Gilt = Always): the parts the game fades out when nothing
 // happens. Each is kept up through the game's own "show it" path, only in gameplay (gamestate::InGameplay: no menu,
 // NPC dialogue, cutscene or loading screen) and only while the hide-UI flag is clear (the game's cutscene hide, our
-// HideAll / toggle key); outside that the game's fade runs as usual. A DS2Fix Hide* option of the same part wins.
+// HideAll / toggle key); outside that the game's fade runs as usual. Hidden for the same part wins.
 //   - Health, wrath and experience bars (HudHealth.swf, root timeline off / buildOn / on / buildOff). Their
 //     controller (HudHealthWrathControl+0x1D0, update 0x14025977C) plays buildOn when something changed (byte +0x4C
 //     "changed", cleared at the end of each update; health / wrath / combat ...) and the bars are off (+0x53 state:
@@ -110,6 +110,7 @@
 #include "fixes/gamestate.h"
 #include "fixes/gearscroll.h"
 #include "fixes/gun.h"
+#include "hudhidelogic.h"
 #include "hudpresetlogic.h"
 #include "gfx.h"
 #include "input.h"
@@ -125,20 +126,27 @@ constexpr const wchar_t* kSection = L"HUD";
 constexpr int kSoulsIdOffset = 0x1D0;  // Hud: HudSoulsID (the gilt counter)
 
 struct Element {
-    const wchar_t* key;  // ini key
+    int part;            // hudhide::Part (its [HUD] row)
     const char* name;
     int idOffset;        // offset of the widget ID in the Hud object
     bool hide = false;
     bool reshow = false;  // was hidden, now shown again: SetVisible(true) once
 };
-std::atomic<bool> g_hideSplitter{false};  // [HUD] HideSplitterPrompt
+// [HUD] part rows (hudhidelogic.h), in hudhide::Part order: Auto / Always / Hidden.
+std::atomic<int> g_mode[hudhide::kPartCount] = {};
+bool PartHidden(int part) { return g_mode[part].load(std::memory_order_relaxed) == hudhide::kHidden; }
+// Widgets hidden with SetVisible(false) (Hidden). The other parts are hudcanvas / own-movie clips: the Soul Splitter
+// prompt (ApplySplitterPrompt), the wrath quick menu, the potion slots and the health bars (ApplyHiddenClips).
 Element g_elements[] = {
-    {L"HideMinimap", "minimap", 0x210},
-    {L"HideButtonPrompts", "button prompts", 0x20C},
-    {L"HideBossHealth", "boss health", 0x1EC},
-    {L"HideComboCounter", "combo counter", 0x1DC},
-    {L"HideSouls", "gilt and XP pop-ups", 0x1D0},
-    {L"HideReticle", "target reticle", 0x21C},
+    {hudhide::kMinimap, "minimap", 0x210},
+    {hudhide::kButtonPrompts, "button prompts", 0x20C},
+    {hudhide::kBossHealth, "boss health", 0x1EC},
+    {hudhide::kComboCounter, "combo counter", 0x1DC},
+    {hudhide::kGilt, "gilt counter and pop-ups", 0x1D0},
+    {hudhide::kReticle, "target reticle", 0x21C},
+    // The top-right active gear icon (HudActiveGear, own SWF). Its ammo pips, overheat meter and Soul Splitter prompt
+    // are hudcanvas clips: hidden with it by ApplyGearFollowers / ApplySplitterPrompt (hudhide).
+    {hudhide::kGearIcon, "gear icon", 0x1F4},
 };
 
 SafetyHookInline g_hook;
@@ -180,6 +188,20 @@ void ApplyHideAll() {
         ui[0x08] = gameWants ? 1 : 0;  // hand the flag back to the game
         g_weHid = false;
     }
+}
+
+// What hides the hudcanvas clips this frame (hudhidelogic.h): the hide-UI flag as it is now (ours or the game's).
+hudhide::State HideState() {
+    hudhide::State s;
+    auto ui = g_uiManagerPtr ? reinterpret_cast<uint8_t*>(*g_uiManagerPtr) : nullptr;
+    s.hudHidden = ui && ui[0x08] != 0;
+    s.hideGearIcon = PartHidden(hudhide::kGearIcon);
+    s.hideSplitter = PartHidden(hudhide::kSplitterPrompt);
+    s.hideBoss = PartHidden(hudhide::kBossHealth);
+    s.hideWrath = PartHidden(hudhide::kWrathMenu);
+    s.hidePotions = PartHidden(hudhide::kPotions);
+    s.hideHealth = PartHidden(hudhide::kHealthBars);
+    return s;
 }
 
 void ApplyElements(void* hud) {
@@ -988,7 +1010,7 @@ void ApplySplitterPrompt(void* hud) {
         logger::Info("HUD: SplitterPrompt original x {:.1f} y {:.1f} scale {:.1f}/{:.1f} visible {}", g_prompt.baseX,
                      g_prompt.baseY, g_prompt.baseSX, g_prompt.baseSY, g_prompt.baseVisible != 0);
     }
-    if (g_hideSplitter) {
+    if (hudhide::HideSplitterPrompt(HideState())) {
         // Invisible and far off screen: whatever shows it (a call, its own timeline) can't bring it back into view.
         SetBool(root, kPromptPath + "._visible", false);
         SetNumber(root, kPromptPath + "._y", -10000.0);
@@ -1191,12 +1213,20 @@ void ApplyGearFollowers(void* hud) {
         // Soul Splitter shown in the gear icon (DS2Fix's selection; the real active gear under it is often Redemption,
         // whose pips and heat the game keeps showing): hidden until a gear is shown again. Not while the aim camera is
         // up: a pickup gun in hand (it forces the aim camera) shows its own overheat meter.
-        if (bool hide = gearscroll::InstantSelected() && !gun::AimingNow(); hide != f.hidden) {
+        // The whole HUD hidden or Hide gear icon: kept hidden every frame (a gear change plays the pips' fade-on).
+        hudhide::State hs = HideState();
+        hs.splitterInIcon = gearscroll::InstantSelected() && !gun::AimingNow();
+        bool force = hudhide::ForceGearFollowers(hs);
+        if (bool hide = hudhide::HideGearFollowers(hs); hide != f.hidden || force) {
             SetBool(root, p + "._visible", !hide);
+            if (hide != f.hidden) {
+                static int logs = 0;
+                if (logs++ < 10)
+                    logger::Info("HUD: {} {} ({})", f.name, hide ? "hidden" : "shown again",
+                                 force ? (hs.hudHidden ? "HUD hidden" : "Hide gear icon")
+                                       : hs.splitterInIcon ? "Soul Splitter shown in the gear icon" : "nothing hides it now");
+            }
             f.hidden = hide;
-            static int logs = 0;
-            if (logs++ < 10) logger::Info("HUD: {} {} (Soul Splitter {})", f.name, hide ? "hidden" : "shown again",
-                                          hide ? "shown in the gear icon" : "no longer selected");
         }
         if (!follow) {
             if (f.pinned) RestoreFollower(root, f);
@@ -1600,7 +1630,7 @@ void Measure(void* hud) {
             m.dl = dp.l, m.dt = dp.t, m.dr = dp.r, m.db = dp.b;
         }
         m.valid = true;
-        m.visible = ClipVisible(hudRoot, x.path) && !(x.index == kPromptRect && g_hideSplitter);
+        m.visible = ClipVisible(hudRoot, x.path) && !(x.index == kPromptRect && hudhide::HideSplitterPrompt(HideState()));
         if (x.index == kComboRect) {  // faded out between combos (the alpha is on combo_mc)
             double a = 100;
             m.visible = m.visible && (!GetNumber(hudRoot, "_root.hudcombo.all.combo_mc._alpha", a) || a > 0);
@@ -1648,21 +1678,17 @@ void UpdatePresets(void* hud) {
 
 // ---- always show: keep the parts the game fades out when idle on screen (see the top of the file) ----
 constexpr int kHealthControlId = 5000;  // HudHealthWrathControl (ui_core/HudHealth), as in g_layout
-constexpr const wchar_t* kAlwaysKeys[kAlwaysParts] = {L"AlwaysShowHealth", L"AlwaysShowPotions", L"AlwaysShowGilt"};
-std::atomic<bool> g_alwaysOn[kAlwaysParts] = {};  // [HUD] AlwaysShow*, in AlwaysPart order
+constexpr int kAlwaysPartOf[kAlwaysParts] = {hudhide::kHealthBars, hudhide::kPotions, hudhide::kGilt};  // AlwaysPart -> row
 std::atomic<bool> g_alwaysGate{false};  // last HUD update: gameplay, HUD not hidden (always-show may act)
 std::atomic<bool> g_showAll{false};     // hudtest showall: every HUD part forced on screen (ApplyShowAll)
-bool AlwaysOn(int part) { return g_showAll.load(std::memory_order_relaxed) || g_alwaysOn[part].load(std::memory_order_relaxed); }
+bool AlwaysOn(int part) {
+    int mode = g_mode[kAlwaysPartOf[part]].load(std::memory_order_relaxed);
+    return mode != hudhide::kHidden && (g_showAll.load(std::memory_order_relaxed) || mode == hudhide::kAlways);
+}
 uintptr_t g_barVtbl = 0;    // health bar controller vtable (kHealthBarCtor)
 void* g_soulsUpdate = nullptr;  // HudSouls control update (slot 0x228 of the kHudSoulsCtor vtable)
 SafetyHookInline g_gearUpdateHook;
 std::atomic<int> g_gearForced{0};  // gear updates we added the "show" reason to (probe / log)
-
-bool ElementHidden(const wchar_t* key) {
-    for (auto& e : g_elements)
-        if (std::wcscmp(e.key, key) == 0) return e.hide;
-    return false;
-}
 
 // The health / wrath bar controller, checked: its vtable, and its movie (+0x18) is the control's (+0x188).
 uint8_t* HealthBar(void* hud) {
@@ -1695,7 +1721,7 @@ void ApplyAlwaysShow(void* hud) {
     if (!gate) return;
     if (AlwaysOn(kAlwaysHealth))
         if (uint8_t* bar = HealthBar(hud)) bar[0x4C] = 1;  // "changed": buildOn if off, 4.5 s timer restarted
-    if (AlwaysOn(kAlwaysGilt) && !ElementHidden(L"HideSouls"))
+    if (AlwaysOn(kAlwaysGilt))
         if (uint8_t* souls = SoulsControl(hud)) {
             auto& timer = *reinterpret_cast<float*>(souls + 0x1E4);
             if (!(timer >= 1.0f)) timer = 1.0f;  // display timer: the control keeps forceShow on while it runs
@@ -1869,6 +1895,60 @@ bool LiveRoot(void* root) {
     }
 }
 
+// ---- Boss bar and wrath quick menu: kept hidden while hidden (hudhidelogic.h) ----
+// _root.bosshealth: the movie's boss fade-in sets its _visible on, past the hide-UI flag and past BossHealth = Hidden's
+// SetVisible(false). _root.wrathmenu (HudWrathMenu, vtable 0x1414306D8): the controller quick-select cross for wrath
+// abilities; its update plays "on" / "off" on the clip when a slot is filled and Death fights (or just used one), and
+// on mouse and keyboard it shows Tab / Esc / Space labels. Given back as the movie wants them when no reason is left.
+struct HiddenClip {
+    const char* path;
+    void* root = nullptr;  // hudcanvas root it was hidden in
+    bool hidden = false;
+};
+HiddenClip g_bossClip{"_root.bosshealth"};
+HiddenClip g_wrathClip{"_root.wrathmenu"};
+HiddenClip g_potionsClip{"_root.gearmenu"};  // the potion slots: their fade-in sets _visible on (onGearInterval)
+HiddenClip g_healthClip{"_root"};            // HealthBars = Hidden: the HudHealth movie's root
+bool g_wrathIdLogged = false;
+
+void ApplyHiddenClip(void* root, HiddenClip& c, bool hide, bool visibleAfter) {
+    if (root != c.root) c.hidden = false;  // new movie instance: nothing of ours on it
+    c.root = root;
+    if (hide) {
+        SetBool(root, std::string(c.path) + "._visible", false);
+        if (!c.hidden) logger::Info("HUD: {} kept hidden", c.path);
+        c.hidden = true;
+    } else if (c.hidden) {
+        SetBool(root, std::string(c.path) + "._visible", visibleAfter);
+        c.hidden = false;
+        logger::Info("HUD: {} given back ({})", c.path, visibleAfter ? "shown" : "hidden");
+    }
+}
+
+void ApplyHiddenClips(void* hud) {
+    void* root = MainHudRoot(hud);
+    if (!root) return;
+    if (!g_wrathIdLogged) {  // which control the Hud's HudWrathID names (for the notes; the clip path does the hiding)
+        g_wrathIdLogged = true;
+        auto findById = reinterpret_cast<FindById_t>(Vtbl(hud)[0x238 / 8]);
+        int id = *reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(hud) + 0x1E8);
+        void* w = findById(hud, id);
+        uintptr_t vt = w && InImage(Vtbl(w)) ? reinterpret_cast<uintptr_t>(Vtbl(w)) - memory::ModuleBase() + 0x140000000 : 0;
+        logger::Info("HUD: HudWrathID {} -> control vtable {:#x}{}", id, vt, vt == 0x1414306D8 ? " (HudWrathMenu)" : "");
+    }
+    hudhide::State s = HideState();
+    // The movie's fade state (DSConst: 0 = invisible), read only when a clip is given back.
+    auto faded = [&](HiddenClip& c, bool hide, const char* stateVar) {
+        double state = 0;
+        if (!hide && c.hidden) gfx::GetNumber(root, stateVar, state);
+        ApplyHiddenClip(root, c, hide, hudhide::FadedVisibleAfter(s, static_cast<int>(state)));
+    };
+    faded(g_bossClip, hudhide::HideBossBar(s), "_root.boss_state.currentState");
+    faded(g_potionsClip, hudhide::HidePotions(s), "_root.currentGearState");
+    ApplyHiddenClip(root, g_wrathClip, hudhide::HideWrathMenu(s), hudhide::WrathMenuVisibleAfter(s));
+    if (void* health = RootForId(hud, kHealthControlId)) ApplyHiddenClip(health, g_healthClip, hudhide::HideHealth(s), true);
+}
+
 void __fastcall HudUpdateDetour(void* hud, float dt) {
     g_hudFrame.store(framelimiter::Frame(), std::memory_order_relaxed);
     void* gearRoot = RootForId(hud, 5017);
@@ -1894,6 +1974,7 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     ApplyHealthFlip(hud);
     ApplySplitterPrompt(hud);
     ApplyGearFollowers(hud);
+    ApplyHiddenClips(hud);
     ApplyCombo(hud);
     UpdatePresets(hud);
     ApplyDebugHide(hud);
@@ -1908,20 +1989,20 @@ void** RipGlobal(uintptr_t insn) {  // mov rax, [rip+disp32]
 }
 std::string LoadSettings() {
     g_hideAll = config::GetBool(kSection, L"HideAll", false);
-    g_hideSplitter = config::GetBool(kSection, L"HideSplitterPrompt", false);
     g_toggleKey = config::GetKey(kSection, L"ToggleKey", 'H');
-    std::string summary;
+    std::string summary, always;
+    for (int i = 0; i < hudhide::kPartCount; ++i) {  // through the settings registry: it reads the older keys too
+        const settings::Setting* row = settings::Find(kSection, hudhide::kParts[i].key);
+        int m = row ? hudhide::ParseMode(settings::Read(*row).text, hudhide::kParts[i].canAlways) : -1;
+        g_mode[i] = m < 0 ? hudhide::kAuto : m;
+        std::string name = Narrow(hudhide::kParts[i].key);
+        if (g_mode[i] == hudhide::kHidden) summary += (summary.empty() ? "hidden: " : ", ") + name;
+        if (g_mode[i] == hudhide::kAlways) always += (always.empty() ? "" : ", ") + name;
+    }
     for (auto& e : g_elements) {
         bool was = e.hide;
-        e.hide = config::GetBool(kSection, e.key, false);
+        e.hide = PartHidden(e.part);
         if (was && !e.hide) e.reshow = true;
-        if (e.hide) summary += (summary.empty() ? "hidden: " : ", ") + std::string(e.name);
-    }
-    std::string always;
-    for (int i = 0; i < kAlwaysParts; ++i) {
-        bool on = config::GetBool(kSection, kAlwaysKeys[i], false);
-        g_alwaysOn[i] = on;
-        if (on) always += (always.empty() ? "" : ", ") + Narrow(kAlwaysKeys[i] + 10);  // after "AlwaysShow"
     }
     if (!always.empty()) summary += (summary.empty() ? "" : "; ") + std::string("always shown: ") + always;
     std::string moved;
@@ -2065,10 +2146,10 @@ bool AlwaysShowLast(AlwaysShowSample& out) {
 }
 
 // The Soul Splitter "Switch Forms (Hold)" prompt: the game calls SplitterPrompt_Show() on the main HUD movie
-// (hudcanvas: _root.splitterprompt.gotoAndPlay("show")). [HUD] HideSplitterPrompt drops that call; it is not the
+// (hudcanvas: _root.splitterprompt.gotoAndPlay("show")). [HUD] SplitterPrompt = Hidden drops that call; it is not the
 // only way the prompt appears, so ApplySplitterPrompt also keeps the clip hidden every frame.
 bool OnInvoke(void*, const char* path, const gfx::Value*, unsigned) {
-    return g_hideSplitter && std::strcmp(path, "SplitterPrompt_Show") == 0;
+    return PartHidden(hudhide::kSplitterPrompt) && std::strcmp(path, "SplitterPrompt_Show") == 0;
 }
 
 void Install() {

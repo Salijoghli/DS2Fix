@@ -943,6 +943,34 @@ void Execute(void* movie, const std::string& raw) {
         return;
     }
     if (cmd == "set") return SetSetting(arg);
+    if (cmd == "hudget" || cmd == "hudcall") {  // the hudcanvas movie (tests: force a clip on, read it back)
+        void* root = movie ? *reinterpret_cast<void**>(static_cast<uint8_t*>(movie) + 0x18) : nullptr;
+        if (!root) return Fail(cmd + " " + arg + ": no HUD movie");
+        if (cmd == "hudget") {
+            double n = 0;
+            if (!gfx::GetNumber(root, arg.c_str(), n)) return Fail("hudget " + arg + ": not a number");
+            return Note("hudget " + arg + " = " + std::to_string(n));
+        }
+        // hudcall=<path>(<arg>, ...): numbers as numbers, the rest as strings ("..." quotes dropped).
+        size_t open = arg.find('('), close = arg.rfind(')');
+        std::string path = Trim(arg.substr(0, open));
+        std::vector<std::string> texts;
+        if (open != std::string::npos && close != std::string::npos && close > open + 1)
+            for (auto& a : Split(arg.substr(open + 1, close - open - 1), ',')) {
+                std::string t = Trim(a);
+                if (t.size() >= 2 && t.front() == '"' && t.back() == '"') t = t.substr(1, t.size() - 2);
+                texts.push_back(t);
+            }
+        std::vector<gfx::Value> args;
+        for (auto& t : texts) {
+            char* end = nullptr;
+            double n = std::strtod(t.c_str(), &end);
+            args.push_back(!t.empty() && end && *end == 0 ? gfx::Value::Number(n) : gfx::Value::String(t.c_str()));
+        }
+        return gfx::Invoke(root, path.c_str(), args.data(), static_cast<unsigned>(args.size()))
+                   ? Note("hudcall " + arg + " called")
+                   : Fail("hudcall " + arg + ": the movie has no such function");
+    }
     if (cmd == "saves") {
         if (IEq(arg, "allow")) {
             savebackup::SetDevGuard(false, "dev: saves=allow");

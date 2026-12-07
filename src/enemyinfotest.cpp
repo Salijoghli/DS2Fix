@@ -50,7 +50,7 @@ void Finish(const char* verdict, const std::string& why) {
     g_step = Step::Done;
     config::ClearOverride(L"HUD", L"BossName");
     config::ClearOverride(L"HUD", L"HideAll");
-    config::ClearOverride(L"HUD", L"HideBossHealth");
+    config::ClearOverride(L"HUD", L"BossHealth");
     ei::Reload();
     fixes::hud::Reload();
     ei::SetProbe(false);
@@ -142,7 +142,7 @@ void OnTick() {
             return;
         }
         config::SetOverride(L"HUD", L"HideAll", L"0");
-        config::SetOverride(L"HUD", L"HideBossHealth", L"0");
+        config::SetOverride(L"HUD", L"BossHealth", L"Auto");
         fixes::hud::Reload();
         ei::SetProbe(true);
         SetMode(L"Game");

@@ -56,12 +56,22 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   greyed out until remapping is on. All seven tab icons sit inside the tab strip. Gameplay only, menus
   keep the standard buttons. `[Controller]`
 ### Changed
+- **One row per HUD part**: Interface → HUD now has a row for each part (health bars, potions, gilt counter, gear
+  icon, minimap, button prompts, boss health, combo counter, target reticle, Soul Splitter prompt, wrath quick menu)
+  with **Auto** (the game's behaviour), **Hidden** and, for the parts the game fades out, **Always shown**
+  (`[HUD] HealthBars`, `Potions`, `Gilt`, `GearIcon`, `Minimap`, ... = `Auto` / `Always` / `Hidden`). They replace the
+  separate Hide ... and Always show ... rows; older `Hide...` / `AlwaysShow...` lines still count until the row is
+  changed. New: the health bars, the potion slots, the gear icon (with its ammo pips, overheat meter and Soul Splitter
+  prompt) and the controller's wrath quick-select cross (useless on mouse and keyboard) can be hidden.
 - **Esc pauses in every scene**: Esc now always opens the pause menu, in story cutscenes, videos and the short scenes
   DS2Fix makes skippable, and never skips one (it no longer skips the short scenes, and no longer shows or confirms
   the game's Skip prompt). Skip with Space, a left click or Enter; the Skip prompt shows the mouse's left button as its
   key on keyboard and mouse (menus keep Esc for Back). The pad keeps the game's own buttons.
 
 ### Fixes
+- **The HUD stays hidden**: with the whole HUD hidden (H), a gear change no longer brings back the gun's ammo pips, and
+  the boss health bar no longer shows up when a boss fight starts; the overheat meter, Soul Splitter prompt, potion
+  slots and wrath quick menu stay hidden too. Hiding only the boss health bar now also holds during the fight.
 - **Key combos survive a reinstall**: DS2Fix also keeps the combos (Shift + E, ...) next to the game's own key
   bindings, so deleting and reinstalling the mod no longer leaves rows showing F14 / F15 instead of the combo. Combos
   recorded with an older version are copied there at the next start.

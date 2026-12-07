@@ -41,6 +41,9 @@
 //                                registry like F2 / Mod Settings, in memory only: DS2Fix.ini is not written, the value
 //                                lasts until the game closes (or the player changes it in a menu). set=<Section>/<Key>
 //                                reads it. Not game state: it doesn't switch the save guard on.
+//   hudget=<path>                read a number of the hudcanvas movie, e.g. hudget=_root.wrathmenu._visible
+//   hudcall=<path>(<arg>, ...)   call a function of the hudcanvas movie, e.g. hudcall=_root.wrathmenu.gotoAndStop(on)
+//                                (numbers pass as numbers, the rest as strings). UI only: no save guard.
 //   saves=allow                  switch the save guard off again (menu only; logged)
 // Probe (flag file DS2Fix_devtest, read once at launch): its commands run after `delay=<s>` of gameplay, then
 // "DevTest: RESULT PASS|FAIL". `bosscases=1` adds god mode and a few bosses (Archon, Gharn, Wailing Host, Bheithir,
