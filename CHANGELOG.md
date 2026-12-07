@@ -16,8 +16,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Skip in-game scenes can be switched off**: Controls → Scenes → **Skip in-game scenes** (`[CutsceneSkip]
   Enabled`, on). Off: no Skip prompt and no skipping in any scene, the game's own skippable cutscenes and
   pre-rendered videos included. Next to it, **Show skip prompt** (`[CutsceneSkip] ShowPrompt`, on): off hides the
-  Skip prompt in every scene and video while Space, Enter or a left click still skip at once (Esc too in the short
-  scenes; in story cutscenes and videos Esc still pauses, as in the game).
+  Skip prompt in every scene and video while Space, Enter or a left click still skip at once.
 - **No blur at 0 % camera shake**: Controls → Camera → **Camera shake** (`[Camera] Shake`) now also scales the radial
   screen blur that comes with hits, landings and slams; at 0 % no shake blur plays at all, cutscenes included.
 - **Colour-blind filter** (off): Accessibility → **Colour-blind filter** (`[Vision] ColorBlind`: Protanopia,
@@ -56,6 +55,12 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   or auto-run on / off; the game's own pad icons while it shows pad prompts, else drawn ones) and **Swap sticks**;
   greyed out until remapping is on. All seven tab icons sit inside the tab strip. Gameplay only, menus
   keep the standard buttons. `[Controller]`
+### Changed
+- **Esc pauses in every scene**: Esc now always opens the pause menu, in story cutscenes, videos and the short scenes
+  DS2Fix makes skippable, and never skips one (it no longer skips the short scenes, and no longer shows or confirms
+  the game's Skip prompt). Skip with Space, a left click or Enter; the Skip prompt shows the mouse's left button as its
+  key on keyboard and mouse (menus keep Esc for Back). The pad keeps the game's own buttons.
+
 ### Fixes
 - **Key combos survive a reinstall**: DS2Fix also keeps the combos (Shift + E, ...) next to the game's own key
   bindings, so deleting and reinstalling the mod no longer leaves rows showing F14 / F15 instead of the combo. Combos

@@ -127,11 +127,10 @@ TEST_CASE("CutsceneSkip: the skip prompt from the keyboard: any key shows it, on
     CHECK_FALSE(PromptShows(false, std::nanf(""), 2.0f));
     // Confirm: the prompt key only, with the prompt up for a moment already (the press that showed it, still held or
     // not, never confirms it).
-    CHECK(IsPromptKey(0x0D, false));           // Enter
-    CHECK_FALSE(IsPromptKey('W', false));      // movement keys never confirm
-    CHECK_FALSE(IsPromptKey('A', false));
-    CHECK_FALSE(IsPromptKey(0x1B, false));     // Esc skips at once instead
-    CHECK(IsPromptKey(0x1B, true));            // probe: Esc handed to the game confirms the prompt
+    CHECK(IsPromptKey(0x0D));           // Enter
+    CHECK_FALSE(IsPromptKey('W'));      // movement keys never confirm
+    CHECK_FALSE(IsPromptKey('A'));
+    CHECK_FALSE(IsPromptKey(0x1B));     // Esc pauses, never confirms
     CHECK_FALSE(PromptConfirms(false, 0.0, true));           // not up: this press shows it
     CHECK_FALSE(PromptConfirms(true, 0.016, true));          // up since the last frame (the showing press)
     CHECK(PromptConfirms(true, kPromptMinShown, true));
@@ -157,7 +156,7 @@ struct PromptScene {
         if (!f.shown) shownAt = 0;
         else if (shownAt <= 0) shownAt = now;
         bool before = f.shown;
-        if (fresh && PromptConfirms(f.shown, now - shownAt, enter && IsPromptKey(0x0D, false))) skipped = true;
+        if (fresh && PromptConfirms(f.shown, now - shownAt, enter && IsPromptKey(0x0D))) skipped = true;
         if (f.shown && enterDown) f = {false, true};  // the game's confirm
         if (f.confirmed && !GameConfirmCounts(false)) f = UndoGameConfirm(f);
         if (fresh && !before && PromptShows(f.shown, static_cast<float>(now), delay)) f.shown = true;
@@ -201,22 +200,84 @@ TEST_CASE("CutsceneSkip: the two options: skip in-game scenes, show skip prompt"
     CHECK_FALSE(GamePromptAllowed(true, false));   // prompt hidden (videos too)
     CHECK_FALSE(GamePromptAllowed(false, true));   // skipping off: no prompt anywhere, videos included
     CHECK_FALSE(GamePromptAllowed(false, false));
-    // Keys that skip at once: Space, Esc; Enter only with the prompt hidden; movement keys never.
-    CHECK(SkipsAtOnce(kSpace, true, false));
-    CHECK(SkipsAtOnce(kEsc, true, false));
-    CHECK_FALSE(SkipsAtOnce(kEsc, true, true));           // probe: Esc handed to the game
-    CHECK_FALSE(SkipsAtOnce(kEnter, true, false));        // prompt shown: Enter confirms it instead
-    CHECK(SkipsAtOnce(kEnter, false, false));             // prompt hidden: the first Enter skips
-    for (int vk : {int{'W'}, int{'A'}, int{'S'}, int{'D'}, int{'E'}, 0x10})
+    // Keys that skip at once: Space; Enter only with the prompt hidden; Esc and movement keys never.
+    CHECK(SkipsAtOnce(kSpace, true));
+    CHECK(SkipsAtOnce(kSpace, false));
+    CHECK_FALSE(SkipsAtOnce(kEnter, true));  // prompt shown: Enter confirms it instead
+    CHECK(SkipsAtOnce(kEnter, false));       // prompt hidden: the first Enter skips
+    for (int vk : {kEsc, int{'W'}, int{'A'}, int{'S'}, int{'D'}, int{'E'}, 0x10})
         for (bool show : {true, false}) {
             CAPTURE(vk);
-            CHECK_FALSE(SkipsAtOnce(vk, show, false));
+            CHECK_FALSE(SkipsAtOnce(vk, show));
         }
     // The game's own Skippable scenes: DS2Fix skips them only with skipping on and the prompt hidden, never videos.
     CHECK(HandlesGameSkippable(true, false, true));         // a Skippable scene or a pre-rendered video
     CHECK_FALSE(HandlesGameSkippable(true, true, true));    // the game's own prompt does it
     CHECK_FALSE(HandlesGameSkippable(false, false, true));  // skipping off
     CHECK_FALSE(HandlesGameSkippable(true, false, false));  // not Skippable: DS2Fix's own fast-forward
+}
+
+TEST_CASE("CutsceneSkip: Esc pauses in every scene: it never skips, shows or confirms the prompt") {
+    for (bool show : {true, false}) CHECK_FALSE(SkipsAtOnce(kEsc, show));
+    CHECK_FALSE(IsPromptKey(kEsc));
+    CHECK_FALSE(ShowsPrompt(kEsc));
+    CHECK(ShowsPrompt('W'));  // any other key still shows it
+    CHECK(ShowsPrompt(kEnter));
+    // The game's own prompt check is passed over while Esc is down and a moment after its release.
+    CHECK(PromptKeptFromEsc(true, -1));
+    CHECK(PromptKeptFromEsc(true, 5.0));
+    CHECK(PromptKeptFromEsc(false, 0.0));
+    CHECK(PromptKeptFromEsc(false, kEscPromptGap - 0.01));
+    CHECK_FALSE(PromptKeptFromEsc(false, kEscPromptGap));
+    CHECK_FALSE(PromptKeptFromEsc(false, 2.0));
+    CHECK_FALSE(PromptKeptFromEsc(false, -1));  // never released (never pressed)
+    CHECK_FALSE(PromptKeptFromEsc(false, std::nan("")));
+    CHECK_FALSE(PromptKeptFromEsc(false, INFINITY));
+}
+
+TEST_CASE("CutsceneSkip: an Esc in a scene with the prompt shown: no prompt, no confirm, the next Enter still skips") {
+    // Frame by frame as PromptScene, with the game's own check (any key pressed shows, any key held confirms) passed
+    // over while PromptKeptFromEsc says so.
+    PromptFlags f;
+    bool skipped = false;
+    double now = 2.5, escUp = -1;
+    auto frame = [&](double dt, bool escDown, bool otherDown, bool otherFresh) {
+        now += dt;
+        bool kept = PromptKeptFromEsc(escDown, escUp < 0 ? -1 : now - escUp);
+        if (!kept) {
+            if (f.shown && (escDown || otherDown)) f = {false, true};    // the game's confirm
+            else if (!f.shown && (escDown || otherFresh)) f.shown = true;  // the game's show
+        }
+        if (f.confirmed && !GameConfirmCounts(false)) f = UndoGameConfirm(f);
+        if (f.confirmed) skipped = true;
+    };
+    // Esc pressed, held 0.1 s, released: the prompt never shows.
+    for (int i = 0; i < 6; ++i) frame(1.0 / 60, true, false, false);
+    escUp = now;
+    for (int i = 0; i < 6; ++i) frame(1.0 / 60, false, false, false);
+    CHECK_FALSE(f.shown);
+    CHECK_FALSE(skipped);
+    // W shows it; then Esc again: no confirm (and the keyboard confirm would be undone anyway).
+    frame(0.5, false, true, true);
+    CHECK(f.shown);
+    for (int i = 0; i < 6; ++i) frame(1.0 / 60, true, false, false);
+    escUp = now;
+    frame(0.2, false, false, false);
+    CHECK(f.shown);
+    CHECK_FALSE(f.confirmed);
+    CHECK_FALSE(skipped);
+}
+
+TEST_CASE("CutsceneSkip: the HUD's cancel picture (the skip prompt's) is the left click, the menus' keep Esc") {
+    CHECK(std::strcmp(kClickTexture, "mouse_button1") == 0);
+    CHECK(PromptShowsClick(true, "ui_hud/!button_cancel-nopack.dds"));     // hudcanvas: the skip prompt
+    CHECK(PromptShowsClick(true, "UI_HUD/!Button_Cancel-NoPack.DDS"));
+    CHECK_FALSE(PromptShowsClick(true, "ui_core/!button_cancel-nopack.dds"));  // the navigation bars' Back
+    CHECK_FALSE(PromptShowsClick(true, "!button_cancel-nopack.dds"));          // the title's preload, no category
+    CHECK_FALSE(PromptShowsClick(true, "ui_core/!ui_button_cancel-nopack.dds"));
+    CHECK_FALSE(PromptShowsClick(true, "ui_hud/!button_accept-nopack.dds"));
+    CHECK_FALSE(PromptShowsClick(true, nullptr));                              // not found
+    CHECK_FALSE(PromptShowsClick(false, "ui_hud/!button_cancel-nopack.dds"));  // switched off (F2 Dev > Testing)
 }
 
 TEST_CASE("CutsceneSkip: delays due in a step fire earliest first") {

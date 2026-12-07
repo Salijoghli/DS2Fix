@@ -52,7 +52,7 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - Right click leaves NPC conversations
 - A Mod Settings page in the pause and title menu, with a tooltip on every row
 - Restart from checkpoint in the pause menu
-- Skip intro videos (no logo flicker) and short in-game scenes: Space, Esc or a left click
+- Skip intro videos (no logo flicker) and short in-game scenes: Space or a left click (Esc pauses)
 - Start straight in your last save, without the title screens
 
 **Inventory and shops**
