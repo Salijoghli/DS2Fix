@@ -77,6 +77,10 @@ bool ProbeRunning();
 std::vector<std::string> Recent();
 std::string Busy();
 size_t Pending();
+// F2 Dev tab: end the running action, drop the queued ones and run this one (clicks don't queue up). Stop = the
+// same with nothing to run. Any thread; done on the next step.
+void RunNow(const std::string& command);
+void Stop();
 // Death's world (script name, e.g. "World") and position as of the last HUD update; false with no player.
 bool Where(std::string& world, float pos[3]);
 // Where Death is for problem reports and the log (always on, also when the toolkit itself could not install): taken
