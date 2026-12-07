@@ -322,10 +322,18 @@ void OnAimTargetScale(safetyhook::Context& ctx) {
 // ---- No Soul Splitter aim: the keyboard / mouse map's AIMMODE answer while Soul Splitter is selected on foot.
 bool BlockSplitterAim(int inputContext, bool down) {
     static int decided = -1;  // this press: -1 not decided yet, 0 passed, 1 held back (decided once per press)
+    static double lastQuery = 0;
+    double now = timing::Seconds();
+    // The game doesn't ask every frame (not while the key is up in every state), so a release could go unseen and the
+    // "held back" stuck for every later press: aim never worked again (2026-12-07). A gap in the queries starts a
+    // new press, and a hold-back ends as soon as Soul Splitter is no longer selected.
+    if (now - lastQuery > 0.1) decided = -1;
+    lastQuery = now;
     if (!down) {
         decided = -1;
         return false;
     }
+    if (decided == 1 && !fixes::gearscroll::InstantSelected()) decided = -1;
     if (decided >= 0) return decided == 1;
     if (GameMode() || inputContext != kFootInputContext || !fixes::gearscroll::InstantSelected() ||
         !gamestate::InGameplay())
