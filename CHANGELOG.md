@@ -52,6 +52,10 @@ Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[
   struggles), **Aim assist** (0-100%, pulls the aim toward the enemy the reticle is on or next to), **Auto-run** key,
   **camera turn keys** for playing without the mouse, and **Controller remapping**: with it on, a row per controller
   button and **Swap sticks** (gameplay only, menus keep the standard buttons). `[Controls]`, `[Controller]`
+### Fixes
+- **Key combos survive a reinstall**: DS2Fix also keeps the combos (Shift + E, ...) next to the game's own key
+  bindings, so deleting and reinstalling the mod no longer leaves rows showing F14 / F15 instead of the combo. Combos
+  recorded with an older version are copied there at the next start.
 
 ## v0.6.1 (2026-12-06)
 

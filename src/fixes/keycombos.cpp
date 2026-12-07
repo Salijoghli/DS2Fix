@@ -43,6 +43,7 @@
 #include "fixes/keycombos.h"
 
 #include <windows.h>
+#include <shlobj.h>
 #include <atomic>
 #include <cctype>
 #include <cstdint>
@@ -261,11 +262,32 @@ bool RefreshBound() {  // game thread
 
 // ---- ini ----
 
+// A copy of [KeyCombos] next to the game's own controls.dcon (%LOCALAPPDATA%\Darksiders2\DS2Fix_keycombos.ini).
+// The game keeps the spare keys bound when DS2Fix (and its DS2Fix.ini) is deleted and installed again; without the
+// copy those rows then showed a bare F14 / F15. A combo missing from DS2Fix.ini is taken from the copy.
+std::wstring BackupPath() {
+    wchar_t buf[MAX_PATH];
+    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, buf))) return L"";
+    std::wstring dir = std::wstring(buf) + L"\\Darksiders2";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir + L"\\DS2Fix_keycombos.ini";
+}
+
 void Load() {
-    int n = 0;
+    int n = 0, restored = 0;
     std::string list;
+    std::wstring backup = BackupPath();
     for (int i = 0; i < kSpares; ++i) {
         std::wstring s = config::GetString(kSection, SpareName(i).c_str());
+        if (s.empty() && !backup.empty()) {
+            wchar_t buf[64] = L"";
+            GetPrivateProfileStringW(kSection, SpareName(i).c_str(), L"", buf, 64, backup.c_str());
+            s = buf;
+            if (!s.empty()) {
+                config::SetString(kSection, SpareName(i).c_str(), s);
+                ++restored;
+            }
+        }
         if (s.empty()) continue;
         size_t plus = s.find(L'+', 1);
         Combo c;
@@ -288,17 +310,30 @@ void Load() {
         }
         g_combos[i] = c;
         list += (n++ ? ", " : "") + Narrow(SpareName(i)) + " = " + ComboText(c);
+        // Combos recorded before the copy existed: write them into it now, not only at the next recording.
+        if (!backup.empty()) {
+            wchar_t have[64] = L"";
+            GetPrivateProfileStringW(kSection, SpareName(i).c_str(), L"", have, 64, backup.c_str());
+            std::string t = ComboText(c);
+            std::wstring w(t.begin(), t.end());
+            if (w != have) WritePrivateProfileStringW(kSection, SpareName(i).c_str(), w.c_str(), backup.c_str());
+        }
     }
     logger::Info("KeyCombos: {} combos from DS2Fix.ini{}{}", n, n ? ": " : "", list);
+    if (restored) logger::Info("KeyCombos: {} of them restored from the copy next to controls.dcon", restored);
 }
 
 void Save(const Combo (&combos)[kSpares]) {  // game thread
+    std::wstring backup = BackupPath();
     for (int i = 0; i < kSpares; ++i) {
         if (combos[i].mod == kNone) {
             config::RemoveKey(kSection, SpareName(i).c_str());
+            if (!backup.empty()) WritePrivateProfileStringW(kSection, SpareName(i).c_str(), nullptr, backup.c_str());
         } else {
             std::string t = ComboText(combos[i]);
-            config::SetString(kSection, SpareName(i).c_str(), std::wstring(t.begin(), t.end()));
+            std::wstring w(t.begin(), t.end());
+            config::SetString(kSection, SpareName(i).c_str(), w);
+            if (!backup.empty()) WritePrivateProfileStringW(kSection, SpareName(i).c_str(), w.c_str(), backup.c_str());
         }
     }
 }
