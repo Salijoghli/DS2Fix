@@ -57,8 +57,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ### Changed
 - **Esc pauses in every scene**: Esc now always opens the pause menu, in story cutscenes, videos and the short scenes
   DS2Fix makes skippable, and never skips one (it no longer skips the short scenes, and no longer shows or confirms
-  the game's Skip prompt). Skip with Space, a left click or Enter; the Skip prompt shows the left click as its key on
-  keyboard and mouse. The pad keeps the game's own buttons.
+  the game's Skip prompt). Skip with Space, a left click or Enter; the Skip prompt shows the mouse's left button as its
+  key on keyboard and mouse (menus keep Esc for Back). The pad keeps the game's own buttons.
 
 ### Fixes
 - **Key combos survive a reinstall**: DS2Fix also keeps the combos (Shift + E, ...) next to the game's own key

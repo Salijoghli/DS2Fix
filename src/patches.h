@@ -1248,10 +1248,11 @@ inline constexpr int kCineSkippableJe = 0x0C;
 // UITextureReplacementItem's texture (vtable 0x141432848 entry 0x1401F1904; rdi = item: +0x18 texture name, +0x20
 // GameplayAction, +0x28 UIAction). On PC (the PC package; consoles and a pad take the item's own texture) a UI action
 // gets its key picture by name: UI_ACCEPT "button_ui_accept_64", UI_CANCEL "button_ui_cancel_64" (the Esc key), ...;
-// a gameplay action the picture of the key bound to it ("button_attack" for the left mouse button, "button_activate",
-// "button_context", else a generic key with its name). Here, in the UI_CANCEL branch, right after `lea rdx, name`
+// a gameplay action the picture of the key bound to it ("button_context", "button_activate", "button_attack" by key
+// code, else a generic key with its name). Called once per external image when a movie loads (the image
+// loader, 0x140A0D68C, dispatches by image name). Here, in the UI_CANCEL branch, right after `lea rdx, name`
 // (rdx = "button_ui_cancel_64"), before the Name is built from it and looked up (texture manager vtable +0x80).
-// Mid hook (the skip prompt's key picture becomes the left click).
+// Mid hook (the HUD's skip prompt gets the left-click picture; cutscenelogic::PromptShowsClick).
 inline constexpr PatchSpec kUiCancelPicture{
     "cutsceneskip.uiCancelPicture",
     "48 8D 15 ?? ?? ?? ?? 48 8D 4C 24 70 E8 ?? ?? ?? ?? 90 4C 8B 0B 4C 8B C0 48 8D 54 24 20 48 8B CB 41 FF 91 80 00 00 00",

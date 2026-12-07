@@ -268,12 +268,16 @@ TEST_CASE("CutsceneSkip: an Esc in a scene with the prompt shown: no prompt, no 
     CHECK_FALSE(skipped);
 }
 
-TEST_CASE("CutsceneSkip: the prompt's key picture is the left click while a prompt is up, never in a menu") {
-    CHECK(std::strcmp(kClickTexture, "button_attack") == 0);
-    CHECK(PromptShowsClick(true, true, false));
-    CHECK_FALSE(PromptShowsClick(true, false, false));  // no prompt: the menus' Back keeps Esc
-    CHECK_FALSE(PromptShowsClick(true, true, true));    // the pause menu over a scene keeps Esc
-    CHECK_FALSE(PromptShowsClick(false, true, false));  // switched off (F2 Dev > Testing)
+TEST_CASE("CutsceneSkip: the HUD's cancel picture (the skip prompt's) is the left click, the menus' keep Esc") {
+    CHECK(std::strcmp(kClickTexture, "mouse_button1") == 0);
+    CHECK(PromptShowsClick(true, "ui_hud/!button_cancel-nopack.dds"));     // hudcanvas: the skip prompt
+    CHECK(PromptShowsClick(true, "UI_HUD/!Button_Cancel-NoPack.DDS"));
+    CHECK_FALSE(PromptShowsClick(true, "ui_core/!button_cancel-nopack.dds"));  // the navigation bars' Back
+    CHECK_FALSE(PromptShowsClick(true, "!button_cancel-nopack.dds"));          // the title's preload, no category
+    CHECK_FALSE(PromptShowsClick(true, "ui_core/!ui_button_cancel-nopack.dds"));
+    CHECK_FALSE(PromptShowsClick(true, "ui_hud/!button_accept-nopack.dds"));
+    CHECK_FALSE(PromptShowsClick(true, nullptr));                              // not found
+    CHECK_FALSE(PromptShowsClick(false, "ui_hud/!button_cancel-nopack.dds"));  // switched off (F2 Dev > Testing)
 }
 
 TEST_CASE("CutsceneSkip: delays due in a step fire earliest first") {

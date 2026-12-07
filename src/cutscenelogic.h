@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 #include <string_view>
 
 #include "cutscenetimed.h"
@@ -99,14 +100,27 @@ inline bool GamePromptAllowed(bool enabled, bool showPrompt) { return enabled &&
 // other keys never.
 inline bool SkipsAtOnce(int vk, bool showPrompt) { return vk == kSpace || (vk == kEnter && !showPrompt); }
 
-// The skip prompt's key picture on keyboard and mouse. The HudButtons prompt's picture is a UI texture replacement
-// (UITextureReplacementItem, 0x1401F1904): on PC an item bound to a UI action gets that action's key picture (UI_CANCEL:
+// The skip prompt's key picture on keyboard and mouse. The prompt (hudcanvas.swf, _root.cinemaHelper.internal_mc: the
+// text $UI.HUD.SkipCinema next to the external image "!button_cancel-nopack") gets its picture once, when the movie is
+// loaded: the game's image loader asks its texture replacement list (UITextureReplacementItem, 0x1401F1904) for each
+// external image of the movie, and on PC an item bound to a UI action gets that action's key picture (UI_CANCEL:
 // "button_ui_cancel_64", the Esc key), one bound to a gameplay action the picture of the key bound to it (the left mouse
-// button: "button_attack", the left-click picture). While a skip prompt is up the UI_CANCEL picture is the left click,
-// the key that skips; never while a menu is up (the pause menu's Back keeps Esc) and never for a controller (its
-// pictures come from the platform's own package, not from here).
-inline constexpr const char* kClickTexture = "button_attack";
-inline bool PromptShowsClick(bool on, bool promptUp, bool menuUp) { return on && promptUp && !menuUp; }
+// button: "button_attack", the crossed scythes of the attack). Nothing asks again while the prompt shows (checked in game
+// 2026-12-07: no lookup while it was up), so the picture is chosen at the load: the HUD movies' cancel picture (the
+// image's file is "ui_hud/!button_cancel-nopack.dds"; in hudcanvas only the skip prompt shows it, the menus' Back
+// pictures are "ui_core/..." and keep Esc) is the left click, the key that skips: "mouse_button1", the mouse with its
+// left button lit, a texture of the same PC package (ui_buttons_pc; the game's text prompts show it for "M_1"); never
+// for a controller (its pictures come from the platform's own package, not from this branch).
+inline constexpr const char* kClickTexture = "mouse_button1";
+// The image file an external image is loaded from ("<UI category>/!<image>.dds"): a HUD movie's cancel picture.
+inline bool IsHudCancelImage(const char* file) {
+    if (!file) return false;
+    constexpr const char* kHud = "ui_hud/";
+    constexpr const char* kTail = "button_cancel-nopack.dds";
+    size_t n = std::strlen(file), h = std::strlen(kHud), t = std::strlen(kTail);
+    return n >= h + t && _strnicmp(file, kHud, h) == 0 && _stricmp(file + n - t, kTail) == 0;
+}
+inline bool PromptShowsClick(bool on, const char* imageFile) { return on && IsHudCancelImage(imageFile); }
 // With the prompt hidden, DS2Fix skips the game's own Skippable scenes itself (their prompt was the only way): the
 // press sets the instance's skipped flag, the game's own skip path (its scripts expect onSkipped there).
 inline bool HandlesGameSkippable(bool enabled, bool showPrompt, bool skippable) {

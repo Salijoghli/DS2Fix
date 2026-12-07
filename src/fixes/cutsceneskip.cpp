@@ -38,7 +38,8 @@
 //      game, DS2Fix never counts it for the prompt, and the game's own prompt block is passed over while Esc is down
 //      and 0.15 s after its release (cutscenelogic::PromptKeptFromEsc; OnSkippableTest), so its key check can't take
 //      it either. The scene then runs as with the prompt hidden, where Esc opens the pause menu.
-//      The prompt's key picture on keyboard / mouse is the left click while a skip prompt is up (TextureFor below).
+//      The prompt's key picture on keyboard / mouse is the left click: the HUD movie's cancel picture is chosen when the
+//      HUD loads (OnCancelPicture, cutscenelogic::PromptShowsClick); the menus' Back keeps Esc.
 //   2. The skip fast-forwards the scene to its end within the frame: the instance's own update is called with ~100 time
 //      steps until the director says it is over, so every track runs to the end in order (all VisScript events fire,
 //      camera states, fades, slow time, input / attacks switches and curves end in their final state). Sound, VO,
@@ -265,11 +266,8 @@ std::atomic<int64_t> g_sceneUntilMs{0};  // an eligible scene updated lately (se
 // block is passed over meanwhile (cutscenelogic::PromptKeptFromEsc).
 std::atomic<bool> g_escDown{false};
 std::atomic<int64_t> g_escUpMs{0};
-// A skip prompt (the game's own or DS2Fix's) was up in a scene lately (game thread; ms): its key picture is the left
-// click then (TextureFor).
-std::atomic<int64_t> g_promptUpUntilMs{0};
 std::atomic<bool> g_clickPicture{true};       // F2 Dev > Testing "Skip prompt shows the click" (until confirmed)
-std::atomic<unsigned> g_clickPictures{0};     // UI_CANCEL pictures given the click so far
+std::atomic<unsigned> g_clickPictures{0};     // UI_CANCEL picture lookups seen (the first few are logged)
 std::atomic<int> g_pressedVk{0};         // a skip press waiting for the game thread
 std::atomic<bool> g_promptPress{false};  // a key press for the game's skip prompt waiting for the game thread
 std::atomic<bool> g_promptKeyPress{false};  // ... of the prompt key (Enter), which may confirm it
@@ -1151,10 +1149,6 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
                          vk == VK_LBUTTON ? "click" : vk == VK_RETURN ? "Enter" : "key");
         }
     }
-    if (s.director && s.main) {  // a skip prompt up (any main scene's): its key picture is the click (TextureFor)
-        PromptState ps;
-        if (ReadPrompt(PromptOf(inst), ps) && ps.shown) g_promptUpUntilMs = static_cast<int64_t>(timing::Ms()) + 250;
-    }
     bool running = g_updateHook.call<bool>(inst, dt);
     if (!running && s.director && s.main && g_simArm && !SkippedFlag(inst)) {  // probe: hold it at its end
         g_simArm = false;
@@ -1517,18 +1511,68 @@ void OnSkippableTest(safetyhook::Context& ctx) {
     if (DescEligible(reinterpret_cast<uint8_t*>(ctx.rax))) ctx.rip = g_skippableTo;
 }
 
-// UITextureReplacementItem's texture on PC (kUiCancelPicture): rdx = the texture name the UI_CANCEL picture is looked
-// up by ("button_ui_cancel_64", the Esc key), rdi = the item. While a skip prompt is up and no menu is, the left-click
-// picture's name instead ("button_attack", what the game gives a gameplay action bound to the left mouse button).
-void OnCancelPicture(safetyhook::Context& ctx) {
-    bool up = static_cast<int64_t>(timing::Ms()) < g_promptUpUntilMs.load();
-    if (!cutscenelogic::PromptShowsClick(g_clickPicture, up, gamestate::InMenu())) return;
-    ctx.rdx = reinterpret_cast<uintptr_t>(cutscenelogic::kClickTexture);
-    if (g_clickPictures.fetch_add(1) == 0) {
-        char name[96] = "";
-        CopyName(reinterpret_cast<const Name*>(ctx.rdi + 0x18), name, sizeof name);
-        logger::Info("CutsceneSkip: skip prompt key picture: the UI_CANCEL picture of {} given the left click", name[0] ? name : "?");
+// The image file the picture is looked up for: the game's image loader holds it a few frames up the stack as a Scaleform
+// String ("ui_hud/!button_cancel-nopack.dds"), reached through a stack slot that points at a String whose first field is
+// its data pointer (the text at +12; seen at [rsp+0x1E8] of this hook in game 2026-12-07). The first kImageSlots slots
+// are searched; memory off this thread's stack is read only from committed, readable pages (VirtualQuery: no guard
+// page touched), and the text must end in "-nopack.dds".
+constexpr int kImageSlots = 0x100;
+bool PageReadable(uintptr_t p) {
+    MEMORY_BASIC_INFORMATION mi{};
+    if (!VirtualQuery(reinterpret_cast<const void*>(p), &mi, sizeof mi) || mi.State != MEM_COMMIT) return false;
+    if (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) return false;
+    return (mi.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
+                          PAGE_EXECUTE_WRITECOPY)) != 0;
+}
+
+bool ImageFileAt(uintptr_t text, char* out, size_t cap) {
+    if (text < 0x10000 || text > 0x7FFFFFFFFFFF || !PageReadable(text)) return false;
+    __try {
+        const char* c = reinterpret_cast<const char*>(text);
+        size_t n = 0;
+        for (; n + 1 < cap && c[n]; ++n)
+            if (c[n] < 0x20 || c[n] > 0x7E) return false;
+        if (c[n] || n < 12 || _stricmp(c + n - 11, "-nopack.dds") != 0) return false;
+        std::memcpy(out, c, n);
+        out[n] = 0;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
     }
+}
+
+bool FindImageFile(uintptr_t rsp, char* out, size_t cap) {
+    ULONG_PTR low = 0, high = 0;
+    GetCurrentThreadStackLimits(&low, &high);
+    for (int i = 0; i < kImageSlots; ++i) {
+        uintptr_t at = rsp + i * 8;
+        if (at + 8 > high) return false;
+        uintptr_t v = *reinterpret_cast<const uintptr_t*>(at);
+        if (v < 0x10000 || v > 0x7FFFFFFFFFFF || (v & 7)) continue;
+        if (!(v >= rsp && v + 8 <= high) && !PageReadable(v)) continue;  // on this thread's stack, or a readable page
+        uintptr_t d = 0;
+        __try {
+            d = *reinterpret_cast<const uintptr_t*>(v);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            continue;
+        }
+        if (ImageFileAt((d & ~uintptr_t(3)) + 12, out, cap)) return true;
+    }
+    return false;
+}
+
+// UITextureReplacementItem's texture on PC (kUiCancelPicture): rdx = the texture name the UI_CANCEL picture is looked
+// up by ("button_ui_cancel_64", the Esc key), rdi = the item. For the HUD movies' cancel image (the skip prompt's) the
+// left-click picture's name instead (cutscenelogic::PromptShowsClick).
+void OnCancelPicture(safetyhook::Context& ctx) {
+    if (!g_clickPicture) return;
+    char file[128] = "";
+    bool found = FindImageFile(ctx.rsp, file, sizeof file);
+    bool click = cutscenelogic::PromptShowsClick(true, found ? file : nullptr);
+    if (click) ctx.rdx = reinterpret_cast<uintptr_t>(cutscenelogic::kClickTexture);
+    if (g_clickPictures.fetch_add(1) < 6)  // the first few: the title, menus and the HUD's
+        logger::Info("CutsceneSkip: UI_CANCEL picture for {}: {}", found ? file : "(image file not found)",
+                     click ? "the left click (skip prompt)" : "the game's (Esc)");
 }
 
 // Trigger about to fire (rdi = track desc), only acted on during a fast-forward.

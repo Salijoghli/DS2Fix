@@ -440,24 +440,28 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    against the physical key for a release lost to a focus change). The scene then runs that moment as with the prompt
    hidden, where the game opens its pause menu on Esc's release (user-confirmed with the prompt hidden). Other keys,
    the click, Enter and Space and the pad work as before.
-   **The prompt's key picture.** The HudButtons movie (not dumped: `media.upak` entries are packed) shows the prompt
-   with fadeIn / fadeOut only (0x14030AF0C invokes `fadeIn` every frame while shown, `fadeOut` on confirm / time-out);
-   the picture is a Scaleform image the game replaces at run time: `UITextureReplacementItem` (vtable entry
-   0x1401F1904; item +0x18 texture name, +0x20 GameplayAction, +0x28 UIAction). The button platform
-   (`PlatformHelper` +0x38, `Platform.getButtonPlatform`, set every frame by 0x14026DD20: 1 = PC unless a pad is the
-   active device, then 4 / 5) picks the package (`ui_buttons_pc` / `_xbox` / `_ps3` / `_steam` / `_x360`); consoles
-   and a pad take the item's own texture, while on PC a UI action gets its key picture by name (UI_ACCEPT
-   `button_ui_accept_64`, UI_CANCEL `button_ui_cancel_64` = the Esc key, UI_CONTEXT1 / 2), and a gameplay action the
-   picture of the key bound to it (`button_attack` for the left mouse button, `button_activate`, `button_context`,
-   else `button_generic_64` with the key's name), which is where the click picture some scenes showed comes from.
-   `kUiCancelPicture` (mid hook right after `lea rdx, "button_ui_cancel_64"`, 0x1401F1B16) hands the lookup
-   `button_attack` instead while a skip prompt is up (any main scene's DSCinematic +0x30 shown, seen in its update in
-   the last 0.25 s) and no menu is (`gamestate::InMenu`: the pause menu's Back keeps Esc)
-   (`cutscenelogic::PromptShowsClick`); logged once `skip prompt key picture: the UI_CANCEL picture of <item> given
-   the left click`. Not confirmed in game: whether the prompt's item is a UI_CANCEL one (the log line shows it; no line
-   while the prompt shows Esc = another item, look up its name with a log in that function), and whether the game
-   asks for the picture each time it draws it or once (then the picture changes only for items looked up while a
-   prompt is up). F2 Dev > Testing "Skip prompt shows the click" switches it until confirmed.
+   **The prompt's key picture.** The prompt is `_root.cinemaHelper.internal_mc` of hudcanvas.swf (the text
+   `$UI.HUD.SkipCinema` next to the external image `!button_cancel-nopack`; the movie's other use of that image, the
+   DS1 wrath menu, never shows); the HudButtons control runs it with fadeIn / fadeOut only (0x14030AF0C invokes `fadeIn`
+   every frame while shown, `fadeOut` on confirm / time-out). An external image gets its texture once, when the movie
+   loads: the image loader (0x140A0D68C, by image name) asks the texture replacement list's item
+   (`UITextureReplacementItem`, vtable entry 0x1401F1904; item +0x10 image name, +0x18 texture name, +0x20
+   GameplayAction, +0x28 UIAction). The button platform (`PlatformHelper` +0x38, set every frame by 0x14026DD20: 1 = PC
+   unless a pad is the active device, then 4 / 5) picks the package (`ui_buttons_pc` / `_xbox` / `_ps3` / `_x360` /
+   `_steam`); consoles and a pad take the item's own texture, while on PC a UI action gets its key picture by name
+   (UI_ACCEPT `button_ui_accept_64`, UI_CANCEL `button_ui_cancel_64` = the Esc key, UI_CONTEXT1 / 2), and a gameplay
+   action the picture of the key bound to it (`button_context`, `button_activate`, `button_attack` (crossed scythes)
+   by key code, else `button_generic_64` with the key's name). Checked in game 2026-12-07 (a logging build): the item
+   is asked once per movie load (title preload, `ui_core/...` navigation bars, `ui_hud/...` hudcanvas at every level
+   load) and never while the prompt shows, so a choice "while a prompt is up" never applied. `kUiCancelPicture` (mid
+   hook right after `lea rdx, "button_ui_cancel_64"`, 0x1401F1B16) finds the image's file a few frames up the stack (a
+   Scaleform String: a stack slot points at an object whose first field is the String's data, text at +12;
+   `[rsp+0x1E8]` then; the first 0x100 slots are searched for a text ending in `-nopack.dds`, every read guarded) and
+   for `ui_hud/!button_cancel-nopack.dds` (`cutscenelogic::PromptShowsClick`) hands the lookup `mouse_button1` instead
+   (the mouse with its left button lit, in the same PC package: the text prompts' `M_1` icon). The menus' Back
+   (`ui_core/...`) keeps Esc; a pad never reaches this branch. Logged for the first lookups: `CutsceneSkip: UI_CANCEL
+   picture for <file>: the left click (skip prompt)` / `the game's (Esc)`. F2 Dev > Testing "Skip prompt shows the
+   click" switches it (from the next level load) until confirmed.
 6. Esc / Start after any scene (Esc now only pauses, so for Esc this covers a press meant for the pause menu whose
    scene ended before its release, and leaving an NPC dialogue): the game opens its pause menu on the pause key's
    release, so a press that skips a
