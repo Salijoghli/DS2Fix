@@ -87,7 +87,7 @@ void OnDrawCinematic(SafetyHookContext& ctx) { OnDraw(ctx, 0); }
 void OnDrawFocus(SafetyHookContext& ctx) { OnDraw(ctx, 1); }
 
 void LoadSettings() {
-    for (int k = 0; k < 2; ++k) g_hide[k] = config::GetBool(L"Camera", kKey[k], false);
+    for (int k = 0; k < 2; ++k) g_hide[k] = config::GetBool(L"Camera", kKey[k], true);
 }
 
 bool ReadSet(uintptr_t cam, int kind, test::Bars& b) {

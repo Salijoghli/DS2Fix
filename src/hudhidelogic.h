@@ -26,6 +26,7 @@ struct PartDef {
     bool canAlways;           // Always offered (the parts the game fades out on a timer)
     const wchar_t* oldHide;   // older key: Hide<part> = 1 (nullptr: none)
     const wchar_t* oldAlways; // older key: AlwaysShow<part> = 1 (nullptr: none)
+    Mode def = kAuto;         // the default (no key, no older key)
 };
 constexpr PartDef kParts[kPartCount] = {
     {L"HealthBars", true, nullptr, L"AlwaysShowHealth"},
@@ -37,8 +38,8 @@ constexpr PartDef kParts[kPartCount] = {
     {L"BossHealth", false, L"HideBossHealth", nullptr},
     {L"ComboCounter", false, L"HideComboCounter", nullptr},
     {L"Reticle", false, L"HideReticle", nullptr},
-    {L"SplitterPrompt", false, L"HideSplitterPrompt", nullptr},
-    {L"WrathMenu", false, nullptr, nullptr},
+    {L"SplitterPrompt", false, L"HideSplitterPrompt", nullptr, kHidden},
+    {L"WrathMenu", false, nullptr, nullptr, kHidden},
 };
 
 // The part with this [HUD] key, or -1.
@@ -61,12 +62,13 @@ inline bool OldOn(const std::wstring& v) {
 }
 
 // The part's mode from the ini text of its key and of its older keys ("" = missing): the new key when it holds a valid
-// value; otherwise the older keys (Hidden wins over Always); otherwise Auto.
+// value; otherwise the older keys (Hidden wins over Always; an older key set to off = Auto); otherwise the part's default.
 inline Mode ResolveMode(const PartDef& p, const std::wstring& value, const std::wstring& oldHide, const std::wstring& oldAlways) {
     if (int m = ParseMode(value, p.canAlways); m >= 0) return static_cast<Mode>(m);
     if (p.oldHide && OldOn(oldHide)) return kHidden;
     if (p.oldAlways && p.canAlways && OldOn(oldAlways)) return kAlways;
-    return kAuto;
+    if ((p.oldHide && !oldHide.empty()) || (p.oldAlways && p.canAlways && !oldAlways.empty())) return kAuto;
+    return p.def;
 }
 
 // ---- which clips are hidden this frame ----

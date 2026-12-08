@@ -31,7 +31,7 @@
 namespace fixes::lightfade {
 namespace {
 SafetyHookMid g_hook;
-std::atomic<bool> g_enabled{true};
+std::atomic<bool> g_enabled{false};
 std::atomic<uint32_t> g_submissions{0}, g_fadedTotal{0};  // for GetTestState
 std::atomic<float> g_lowestEver{1.0f};
 std::atomic<bool> g_testFadeAll{false};
@@ -69,7 +69,7 @@ void OnFadeFinal(SafetyHookContext& ctx) {
     }
 }
 
-void LoadSettings() { g_enabled = config::GetBool(L"Lighting", L"StableLights", true); }
+void LoadSettings() { g_enabled = config::GetBool(L"Lighting", L"StableLights", false); }
 }  // namespace
 
 void Reload() { LoadSettings(); }

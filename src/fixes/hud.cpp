@@ -2088,7 +2088,9 @@ std::string LoadSettings() {
         if (was && !e.active()) e.restore = true;
         if (e.active()) moved += (moved.empty() ? "" : ", ") + std::string(k.begin(), k.end());
     }
-    g_presetLevel = hudpresets::Index(config::GetString(L"HUDLayout", L"Preset").c_str());
+    bool partsDefault = true;  // every part at the game's place: a missing Preset line is the default preset
+    for (auto& e : g_layout) partsDefault = partsDefault && e.dx == 0 && e.dy == 0 && e.scale == 100;
+    g_presetLevel = hudpresets::LineLevel(config::GetString(L"HUDLayout", L"Preset").c_str(), partsDefault);
     if (!moved.empty()) summary += (summary.empty() ? "" : "; ") + std::string("moved: ") + moved;
     if (corner != hudpresets::kTopLeft)
         summary += (summary.empty() ? "" : "; ") + std::string("HUD corner ") + Narrow(hudpresets::kCornerNames[corner]);

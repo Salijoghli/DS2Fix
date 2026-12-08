@@ -13,7 +13,7 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   log line `DialogSkip: ... cleared`. Check: load `dssave3 2026-12-08 14-12-56 lvl2 (2).dsav` (DS2Fix backups, right
   before Thane's talk), talk to Thane, take the sparring topic, fight, then talk to Alya: the log must show the
   DialogSkip line after Thane's talk, and Space must skip Alya's intro lines.
-- [ ] **Exceptions after the end credits** (2026-12-08, build 54eab70; branch work/creditsexc): the read was the
+- [x] **Exceptions after the end credits** (2026-12-08, build 54eab70; branch work/creditsexc): the read was the (quit to title + reload confirmed 2026-12-08, session 4: no exceptions, no dump)
   wheel gear switch's kept gear owner (the player) after its world was freed (`gearscroll::OwnerAlive`); the 13:58:59
   dump was the gun fix calling into the same stale owner after a save load at the title. Fixed: the owner is dropped
   when getPlayer has no player and re-checked after every load (`gearownerlogic.h`). Check: finish the game (or load
@@ -26,7 +26,7 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [x] **Esc in a story cutscene** opens the pause menu (confirmed 2026-12-07).
 - [x] **Show skip prompt off**: no prompt, and a click or key skips a story cutscene (Z5_WS_Cinema17a, Absalom's
   intro: skipped twice, the fight started with Death in the arena; confirmed 2026-12-07).
-- [ ] **Mouse button combos and the key prompt hint** (2026-12-08; Mouse 4 / 5 combos confirmed by the user, open: the hint's new text fits): Shift / Ctrl / Alt + middle / Mouse 4 / Mouse 5
+- [x] **Mouse button combos and the key prompt hint** (2026-12-08; Mouse 4 / 5 combos confirmed by the user, open: the hint's new text fits): Shift / Ctrl / Alt + middle / Mouse 4 / Mouse 5 (hint fits: confirmed 2026-12-08, session 4)
   record and play (label "Shift + Mouse 4", ini and the copy next to controls.dcon), plain buttons unchanged, Shift +
   left / right still attack, nothing stuck after Alt+Tab; the hint line fits under the prompt.
 - [x] **Skip prompt off the subtitles** (2026-12-08): in a story cutscene with subtitles (Z5_WS_Cinema17a) with the (confirmed 2026-12-08, session 4: moved 51-55 px at 100-200 %; no log line for the move back yet)
@@ -143,11 +143,18 @@ Accessibility (picture), work/acc-visual:
   mode, back after each. Log `PostFX: centre dot drawn`.
 
 Open decisions:
-- [ ] F2 menu hidden in release builds?
-- [ ] Per-part HUD Hide / Always show: keep applying with every preset (as now) or only with Custom?
+- [x] F2 menu hidden in release builds? No: it stays in releases (user decision 2026-12-08).
+- [x] Per-part HUD Hide / Always show: keep applying with every preset, as now (user decision 2026-12-08).
 - [ ] Compile the test probes with less optimization (faster builds)?
 
 ## Open
+
+### Release 0.7.0 (next; user decision 2026-12-08: one big release)
+- [ ] Captions redesign and weapon renaming merged and checked in game (agents running).
+- [ ] A test session over the open In progress items a session can reach (probes: balls, Foundry, climb, Phasewalker,
+  scene skips, no blur at 0 % shake, flash reduction, pause menu rows); the user: controller, feel items.
+- [ ] Drop the F2 Testing switches of confirmed fixes (Skip prompt shows the click, ...).
+- [ ] Unreleased -> 0.7.0 in CHANGELOG, README (confirmed features only), a clean run from the release zip.
 
 ### Before 1.0
 - [ ] **Absalom's fight lines get no speaker name**: vo_player_ko_absalom_* are shared with the DLC Hunter, so
@@ -163,9 +170,6 @@ Open decisions:
   event in the game data with no caption; (3) one fixed place (bottom centre above the subtitles, never over
   them), direction as an arrow in the line ("<- Enemy attack", "Roar (behind)"), at most 3 lines, priority for
   attacks, a continuing sound shown once while it lasts. Test data: the session of 2026-12-08 (event names).
-- [ ] **Next release ships the user's DS2Fix.ini values as the defaults** (2026-12-08, user request; BossName = Top
-  included). At release: diff the user's game-folder DS2Fix.ini against the repo's, show the user the changed values,
-  carry them into the repo DS2Fix.ini and the code defaults; leave out [KeyCombos] entries and anything personal.
 - [ ] **Test enemy level scaling and the enemy randomizer** in game (2026-12-06: untested, so both are
   disabled for now: `kAvailable = false` in `src/fixes/levelscaling.h` / `randomizer.h`, rows greyed out, ini ignored).
   Test with `DS2Fix_scalingtest` / `DS2Fix_randomizertest`, then set `kAvailable = true` and re-list them.
@@ -189,13 +193,12 @@ Open decisions:
   - Key combos "don't work": maybe the reinstall loss (fixed in Unreleased); ask for a problem report.
   - Wishes: a separate **Hide gear icon** row under HUD (done, Unreleased); rotate Death in the inventory by dragging with the mouse.
 
-- [ ] **New Game Plus again after finishing NG+** (2026-12-08, user request): finished Normal, then NG+ on
-  Deathinitive, and the title menu offers no new run. The title menu shows "Continue Game Plus" when the game's
-  getGameClassification answers 2 or 3 (DLC_MainMenu frame_2); the save keeps NG+ as a flag (newGamePlus), with one
-  ScaleLevelInNewGamePlus step. Find what the classification reads and why a finished NG+ save isn't 2 / 3, then
-  offer Continue Game Plus for it (decide: same NG+ scaling again, or a higher tier).
-
-### After 1.0
+- [ ] **New Game Plus again after finishing NG+** (2026-12-08, user): after the final boss the game shows a pop-up
+  "start New Game Plus / continue in the world". It came after the user's first run (Normal), not after the NG+ run
+  (Deathinitive). ("Continue Game+" on the title only continues an NG+ save.) Likely the pop-up's condition is
+  "not NG+ yet" (the save's newGamePlus flag is a yes/no; one ScaleLevelInNewGamePlus step). Find the end-game
+  pop-up and its check (endcreditshandler / the final boss script, saveNewGamePlus), then offer it for an NG+
+  save too (decide: same NG+ scaling again, or a higher tier).
 - [ ] **Rename a fully upgraded possessed weapon** (2026-12-08, user request): the game has no renaming (a
   possessed weapon keeps its generated name). Once all its levels are fed, let the player give it a name (e.g. an
   item-panel / popup row with a text box); kept per weapon by DS2Fix (the save has no field for it: key it by the
