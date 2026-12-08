@@ -18,6 +18,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   Enter accepts, Esc cancels, an empty name brings back the weapon's own name; the editor also opens by itself after
   the level-up that maxes an unnamed weapon. Up to 32 characters; kept in your save and shown on every screen. On a
   controller, Steam's on-screen keyboard (Big Picture / Steam Deck).
+- **Turn Death in the inventory**: press the left mouse button on Death and drag left / right to turn him (a
+  drag across the picture is one full turn), or push the right stick left / right. He faces front again each time the
+  inventory opens. Clicks on items, the grid and the prompts work as before.
 - **Key combos with mouse buttons**: on the Key Bindings screen, hold Shift, Ctrl or Alt and press the middle
   mouse button or Mouse 4 / 5 to bind a combo such as Shift + Mouse 4 (the left / right buttons stay plain, they
   click the menus). While the prompt waits for a key it now says that combos can be bound.

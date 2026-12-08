@@ -7,6 +7,14 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Turn Death in the inventory** (2026-12-08, Reddit wish; branch work/dollrotate): drag with the left button
+  on Death, or right stick left / right (`dollrotate.cpp`). F2: "Inventory: turn Death". Check: open the inventory;
+  log `DollRotate: inventory doll ...` once (note its values for the horns item); press on Death's chest and drag
+  right / left: he turns with the pointer (across the picture = one turn), release stops; a press on an item tile, the
+  scroll bar, the stats panel, a category button or a prompt works as before and never turns him; dragging from a
+  tile across Death does nothing; with the item popup open no drag; right stick left / right turns him, up / down
+  still moves the grid; close and reopen: he faces front. Direction: drag right should turn his front to the right
+  (if it feels reversed, flip the sign in DragYaw / StickYaw).
 - [ ] **Space skips dialogue lines again after a talk that ended at its topic choice** (2026-12-08, report
   14-15-19; branch work/talkskip2): a game bug (docs/development.md, Dialogue line skip with Space). DS2Fix clears the
   dialog manager's "early topic wheel" flag once it has stayed on 0.5 s with no dialog running (`dialogskiplogic.h`),
@@ -208,7 +216,7 @@ Open decisions:
     is in one of its slots (seen with a Shift+E combo cast); Hidden keeps it away. Not seen: the in-combat trigger,
     the pickup guns' overheat meter under H (no pickup gun in the test).
   - Key combos "don't work": maybe the reinstall loss (fixed in Unreleased); ask for a problem report.
-  - Wishes: a separate **Hide gear icon** row under HUD (done, Unreleased); rotate Death in the inventory by dragging with the mouse.
+  - Wishes: a separate **Hide gear icon** row under HUD (done, Unreleased); rotate Death in the inventory by dragging with the mouse (built, In progress).
 
 - [ ] **New Game Plus again after finishing NG+** (2026-12-08, user): after the final boss the game shows a pop-up
   "start New Game Plus / continue in the world". It came after the user's first run (Normal), not after the NG+ run
@@ -265,7 +273,10 @@ Open decisions:
 - [ ] Inventory model cut off at the top (2026-12-08, the user's screenshot): tall horns of Death's look end in a flat
   line, the top edge of the paper doll's render target (quad y 100..612 in m_PageMC, inventorygrid.cpp). Check the
   same look with DS2Fix off (vanilla framing?); then the doll view's camera / target size, together with #76 and the
-  rotate-by-mouse wish.
+  rotate-by-mouse wish. Findings (docs/development.md, "How turning Death in the inventory works"): the doll's
+  camera is level at a height from PaperDollDesc and the zoom (data), so a tall look past the frustum's top is cut;
+  fix = raise the camera / move it back a little after the game's update, once the `DollRotate: inventory doll` log
+  values and a screenshot with a tall look are in (feet must stay in).
 - [ ] Blurry inventory model (#76): capture the doll view's render target / viewport in game, then size it with the
   resolution.
 - [ ] Ash Town doors (#44): the arena fix covers it; edge cases (wave 2 trigger, DLC3_Rm05a legion) need a repro save.

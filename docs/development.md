@@ -917,6 +917,50 @@ containers. Every run also lists every item of every container (`InvTest:   item
 the end, so a report of missing items can be checked against what the containers hold. For a saved game without the
 game running, `tools/saveinventory.py` gives the per-category counts.
 
+## How turning Death in the inventory works
+
+`src/fixes/dollrotate.cpp`, logic in `src/dollrotatelogic.h` (tests `tests/test_dollrotate.cpp`), hook
+`patches::kPaperDollUpdate`.
+
+**The game's own turning.** The inventory's 3D Death is the CharacterMenu's PaperDoll (vtable `0x1415DB718`, made by
+the script native createPaperDoll `0x14019E938`, kept at menu+0x208). createPaperDoll copies the menu's
+`PaperDollInitialZoom` (menu+0x1E0) to doll+0x1D8 and `PaperDollInitialYaw` (menu+0x1E4) to doll+0x1D4. The
+CharacterMenu's update (`0x14019DB78`) calls PaperDoll::update (`0x14071D264`, `(doll, float dt)`; its only caller)
+every frame. If doll+0x1D0 (a byte the constructor sets) is on, the update asks the active input map (the getter
+`0x1404A7C68`) for vtable +0xC8 / +0xD0 / +0xF8: on the pad map (`0x1414419F8`) right stick X / Y and a button, on
+the keyboard map (`0x141414CE0`) GAMEPLAY_XAXIS (0x19) / GAMEPLAY_YAXIS (0x18), the mouse look axes. Yaw +=
+X * desc+0x58 * dt, zoom -= Y * desc+0x5C * dt (clamped 0..1), the button starts a 0.25 s turn back to the front
+(doll+0x29C..0x2B0). After that, always: the yaw goes onto the visual's root node (`[[doll+0x1F0]+0x20]` +0x68, flags
++0x40), and the camera is set to eye (0, lerp(desc+0x48, +0x4C, zoom), h), target (0, 0, h) with
+h = lerp(desc+0x50, +0x54, sin(zoom * k)) (doll+0x20..+0x38): a level camera in front of Death. The desc is the
+PaperDollDesc at doll+0x1E0. The CharacterMenu's activation (vtable +0x28, `0x14019D52C`) clears doll+0x1D0 when the
+platform singleton (`0x141FF7168`, built by `0x14026DCB0`) has mode +0x38 == 1, which its init (`0x14026DD20`) sets
+on PC. So the console's right-stick turn and zoom exist, and PC switches them off; turned on, the keyboard map would
+turn Death with every mouse movement.
+
+**What DS2Fix does.** An inline hook on PaperDoll::update changes doll+0x1D4 before the game's code applies it
+(game thread; the hook checks four instructions of the function for the offsets it uses). The amount comes from:
+- the mouse: a hud draw listener on the inventory movie (itemhelp::InventoryRoot, while itemhelp::InventoryOpen and
+  the DS2Fix menu is closed) follows the primary button (`input::KeyDown`). A press starts a drag only if the pointer
+  (`_root._xmouse` / `_ymouse`) is on the picture (the quad x 490..1002, y 100..612 of m_PageMC, mapped with the
+  page's `_x` / `_y` / `_xscale` / `_yscale`), the item popup is closed and no visible clickable clip is under it
+  (`hitTest(x, y, true)` on m_ItemSelection, m_CategoryList, m_Stats and the header backdrop). While held, the
+  pointer's x movement turns Death: the picture's width (512 page units) is one turn. The press still reaches the
+  game; nothing is under it there.
+- the right stick X (`input::ReadPad(0)`, XInput dead zone 8689, scaled to 0..1) times the desc's own speed
+  (+0x58; pi rad/s if unusable) times dt, only while doll+0x1D0 is off (on, the game would turn him itself). Right
+  stick Y stays with menuscroll (grid up / down); the game's zoom is not used.
+Each open makes a new doll, so Death faces front again. One log line per doll (`DollRotate: inventory doll ...`)
+gives the game's values: input flag, yaw, zoom, the desc's camera distance and height ranges and speeds.
+
+**Horns cut at the top (findings, not fixed).** The picture is the doll view's render target shown on a 512 x 512
+quad; the top edge is the camera frustum's top. The camera is level at height h, so the head's headroom is
+tan(fov / 2) * distance - (head top - h): a tall helmet or shoulder horns past that end in a straight line. The
+framing comes from PaperDollDesc (+0x48..+0x54) and the initial zoom (menu+0x1E0), both data; the FOV is the view's
+(not read yet). A fix would change the camera after the game's update (raise h a little, or move the eye back a
+little at the starting zoom) so the tallest look fits; it needs the logged values and a screenshot with a tall look
+first (the feet must stay in the picture).
+
 ## How the shop popup fix works
 
 `src/fixes/shop.cpp`. The merchant movies (`ui_merchant/MerchantMenu`, Vulgrim's `ui_vulgrim_menu/VenderMenu`) and the

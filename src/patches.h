@@ -1590,6 +1590,25 @@ inline constexpr PatchSpec kPaperDollDtor{
     "?? ?? 48 89 01 48 8B 99 E8 01 00 00",
     0, 0x71C378, 0};
 inline constexpr int kPaperDollSetupAddCall = 0xCF, kPaperDollDtorRemoveCall = 0x6C;
+// PaperDoll::update (0x14071D264, `(doll, float dt)`), called only by the CharacterMenu's update (0x14019DB78, call at
+// 0x14019E2AD). The doll's yaw is the float at doll+0x1D4 (CharacterMenu PaperDollInitialYaw, menu+0x1E4, copied in by
+// createPaperDoll), its zoom 0..1 at +0x1D8 (PaperDollInitialZoom, menu+0x1E0). If the byte at +0x1D0 (set by the
+// constructor) is on, the update reads the active input map: vtable +0xC8 (pad map: right stick X; keyboard map:
+// GAMEPLAY_XAXIS, the mouse look axis) times the desc's (+0x1E0, PaperDollDesc) speed +0x58 times dt is added to the
+// yaw, +0xD0 (right stick Y / GAMEPLAY_YAXIS) times +0x5C changes the zoom (clamped 0..1), and +0xF8 starts a 0.25 s
+// turn back to the front. Then it always puts the yaw on the visual's root node ([[doll+0x1F0]+0x20] +0x68) and the
+// camera at (0, lerp(desc+0x48, +0x4C, zoom), lerp(desc+0x50, +0x54, sin(zoom * k))) looking level at (0, 0, same
+// height) (doll+0x20 .. +0x38). The CharacterMenu's activation (vtable +0x28, 0x14019D52C) clears +0x1D0 when the
+// platform singleton's mode (+0x38, set once at startup) is 1 = PC: on PC neither the stick nor the mouse turns Death.
+// Inline hook (dollrotate.cpp): adds DS2Fix's yaw change before the update. The checked instructions: +0x536 `cmp
+// [rdi+0x1D0], r13b`, +0x7CC `lea rsi, [rdi+0x1D4]`, +0x861 `mov rax, [rdi+0x1E0]`, +0x868 `mulss xmm6, [rax+0x58]`.
+inline constexpr PatchSpec kPaperDollUpdate{
+    "dollrotate.paperDollUpdate",
+    "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 E8 FE FF FF 48 81 EC E0 01 00 00 48 C7 45 70 FE FF FF FF 48 "
+    "89 58 10 0F 29 70 B8 0F 29 78 A8 44 0F 29 40 98 44 0F 29 48 88 44 0F 28 C9 48 8B F9",
+    0, 0x71D264, 0};
+inline constexpr int kDollUpdateFlagCmp = 0x536, kDollUpdateYawLea = 0x7CC, kDollUpdateDescLoad = 0x861,
+                     kDollUpdateSpeedMul = 0x868;
 inline constexpr int kAddVisualClassLoads[3] = {0x48, 0x77, 0xA6};  // `mov rdx, [rip+disp32]` (48 8B 15)
 // The scene calls inside those: Scene::add (0x1409BC1C0 (scene, renderObject, bool) -> sets [ro+0x78] = scene; called
 // at addVisual +0xDE with true) and Scene::remove (0x1409BC7C8 (scene, renderObject): only if [ro+0x78] is that
@@ -1915,7 +1934,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kPlayerInputBuilt, kPadStateBuild, kMashUpdate,
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr,
-                                 kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor,
+                                 kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor, kPaperDollUpdate,
                                  kVisualEffectsGet, kVisualEffectsHide, kAttachToObject,
                                  kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId,
                                  kAkInitSettingsCopy, kAkPlatformSettingsCopy, kAkEngineStartTimer, kAkSinkList, kAkSinkSourceVoice,

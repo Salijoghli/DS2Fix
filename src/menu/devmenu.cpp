@@ -21,6 +21,7 @@
 #include "fixes/climb.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/devtools.h"
+#include "fixes/dollrotate.h"
 #include "fixes/gearscroll.h"
 #include "fixes/gun.h"
 #include "fixes/sacrifice.h"
@@ -337,6 +338,10 @@ void Testing() {
     if (ImGui::Checkbox("Rename: Change Name on maxed possessed weapons", &rename)) fixes::rename::SetEnabled(rename);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the item popup's Change Name row and the name editor; off: the game's PC popup");
+    bool dollTurn = fixes::dollrotate::Enabled();
+    if (ImGui::Checkbox("Inventory: turn Death", &dollTurn)) fixes::dollrotate::SetEnabled(dollTurn);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: drag Death with the left button, or the right stick left / right, turns him; off: the game's");
 }
 // Developer switches kept in DS2Fix.ini but not on the Mod Settings page or the player tabs ([CrashLog] Enabled,
 // [Debug] VerboseLog; missing keys read as the defaults). Saved to the ini.
