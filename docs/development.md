@@ -2376,3 +2376,202 @@ MaxFps = 120` (or 60) is the workaround.
 | 94 | Map icons tiny at 4K | World map icons nearly invisible at 3840x2160 | one; S/3960413699059481584 | partly | DS2Fix's world map zoom; the icon size itself isn't scaled. |
 | 95 | Steam Controller trackpads ignored, d-pad ignored in some menus | | one; S/569289424252267282 | open | |
 | 96 | Maxed possessed weapon levels up again after drop and pickup | Drop a fully levelled possessed weapon, pick it up, and it can be fed to 5 more levels (repeatable; stats stack) | one; forum report 2015 | fixed | EquippableItem::onPickup set the possessed level counter back to the item level (cap = item level + 5) and kept the gained stats. DS2Fix keeps the levels gained through the pickup (src/fixes/sacrifice.cpp, probe DS2Fix_possessedtest). Weapons over-levelled before keep their stats; their counter allows only the levels it still shows. |
+
+## Weapon renaming (findings, 2026-12-08, not built)
+
+The console's possessed-weapon naming is still in the PC game (`UserCustomName` at item+0x358, saved per item; only the popup row and the keyboard are dead on PC). Research notes, unverified in game:
+
+Darksiders2.exe v1.0 Steam (ImageBase 0x140000000), media\scripts.obsp, decompiled movies in D:\dev\re\as2.
+Tags: [C] confirmed from code/data, [L] likely, [U] unverified.
+
+#### Headline: the game already has weapon renaming; only the PC build switches it off
+
+The console version names possessed weapons, and nearly all of it is still in the PC exe and data:
+
+- **Native field** `UserCustomName`: a script property of EquippableItem, a Name handle (64-bit CRC of the string;
+  the string itself sits in the global name table) at **item+0x358** [C]. Property descriptor init 0x14066C6B0 (name
+  "UserCustomName" 0x14159CAB0, default ""), its copy slot 0x140325CB8 (`lea [r8+0x358]` / Name assign
+  0x1400C1A4C), property vtable 0x141599B88, static property object 0x141F4CDA8.
+- **The name getter uses it** [C]: EquippableItem::getName (item vtable slot 0x4F0, 0x140673EE0, in 37 item vtables)
+  returns item+0x358 if it is set (`cmp qword [rdi+0x358],0`); only otherwise the generated name (name generator
+  desc+0x3B0, skipped for possessed items: 0x14059FEF8 = "has a PossessedItemComponent") or the per-rarity PickupTitle
+  (0x14056E53C). Possessed weapons therefore all show the same generic name today ("$Item.Weapons.Doublescythe.Possessed.PickupTitle" etc.).
+- **Saved and loaded by the vanilla game** [C]: EquippableItem::Save (vtable 0x510, 0x140674078) writes, after the
+  base item and bool +0x330, u32 +0x368, u32 +0x334, u32 +0x34C: the save string +0x358 (UserCustomName) and +0x360,
+  then the modifier count and modifiers. The loader (vtable 0x518, 0x1406744A0) reads +0x358 / +0x360 back with
+  0x1400FAB38. So nothing new goes in the save format.
+- **The menu flow is in the inventory movie and script** [C]:
+  - `CharacterMenu_Inventory` frame 2 (D:\dev\re\as2\CharacterMenu_Inventory\scripts\frame_2\DoAction.as):
+    the item popup builder adds `{label:"$UI.Character.Navigation.Popup.ChangeName", id:"changename"}` for every
+    possessed weapon **only `if(!ExternalInterface.call("A","Platform","isPC"))`** (line 321-324);
+    `onSelectionPopupClick` id "changename" -> `showNameWeaponKeyboard(item)` (line 380) ->
+    `ExternalInterface.call("A","parent","nameWeapon",container,containerIndex)` (line 956-960).
+  - After a possessed level-up choice, `onWeaponUpgradeClick` calls `selectPossessedOption`, then, if
+    `g_PossessedItemNeedsCustomName` (from the feed result's `needsCustomName`), `showNameWeaponKeyboard` (line 424-428;
+    set in showPossessedWeaponUpgrade line 943). The C++ feed result handler (CharacterMenu 0x1401A3F28, QuickMenu
+    processFeedItem 0x1402A87D8) sets `needsCustomName = (item+0x358 == 0)` (0x1401A44B7) - no PC check.
+  - Menu script `ui_inventory/charactermenu_inventory` (scripts.obsp package @0x51ED68): `nameWeapon(containerName,
+    containerIndex)`: `mWeaponToName = getItem(...)`, `title = Game.getLocalizedString("UI.Character.Navigation.Popup.ChangeName")`,
+    `Game.showVirtualKeyboard(title)`. `onVirtualKeyboardStatus(keyboardText, status)`: if `mWeaponToName != null &&
+    status == 2` -> `mWeaponToName.UserCustomName = keyboardText`; then `mWeaponToName = null`,
+    `flashMenu.refreshItemInventory()`, `flashMenu.refreshInformation()` (bytecode at 0x521030..0x5211B0).
+  - **The PC stub**: script binding `GameHelper.showVirtualKeyboard` (registered 0x14013AB94, binding object
+    0x141FFED40, native pointer at **0x141FFED68 = 0x14009B670 = `xor al,al; ret`**) does nothing and returns false.
+    The GameHelper tick (0x140141AF4) polls a keyboard object at helper+0x60 (vfuncs +0x10, +0x18 status, +0x20
+    getText(std::string*)) and raises `onVirtualKeyboardStatus` (0x14014B958) for status 2/3/5...; on PC that object is
+    never created.
+  - So on PC today: after every possessed level-up of an unnamed weapon the movie already calls `nameWeapon`, the
+    script calls the stub, nothing happens (`mWeaponToName` stays set until onDeInit). Harmless, but DS2Fix must not
+    turn that into a prompt after every level-up.
+
+Consequence: a renamed weapon keeps its name **without DS2Fix too** (vanilla reads and shows it); DS2Fix is only
+needed to set or clear it.
+
+#### (1) Where the name comes from and where it shows
+
+Source: one function, getName (item vtable 0x4F0 -> 0x140673EE0 for EquippableItems). Setting item+0x358 changes
+every place that asks it; no per-screen substitution is needed. Callers of vtable slot 0x4F0 (19 call sites, scan of
+`ff 9x f0 04 00 00`):
+
+| Where | Code | How the text gets there | Conf. |
+|---|---|---|---|
+| All item lists and item panel headers (inventory, merchant/Vulgrim buy/sell/buyback, chronicle, tome, quick menu) | item list entry builder 0x1402BD550 (`name` = vtable 0x4F0 at 0x1402BD5CB), 17 call sites | inventory movie `OnInventoryItemChange`: `m_ItemHeader.text = name` (DoAction.as:176) | C (builder), L (shop movies not dumped) |
+| Sacrifice / feed screen | same entries | `PossessedFeedInterface.as:92` `m_PossessedName.htmlText = m_PossessedItem.name`, `:288` `m_TitleText.htmlText = ...name`, `:173` candidate header `.text` | C - **htmlText**: `<`, `&` in a name would be markup |
+| Pickup / loot popup on the HUD | 0x140248EE4 ("itemName", "itemTitleMC", "Error: missing HUD item desc") | getName | C (call), U (on screen) |
+| Something with "$UI.None" (equipped-gear / quick slot name) | 0x1406C7550, 0x1406C7B50 | getName | U |
+| Script `getName`, interact prompts, sorting etc. | 0x14065106C ("onActivate"), 0x14053F554, 0x14053F78C, 0x14058F4A0, 0x140434E58, 0x1404CF6E4, 0x1402AAC04, 0x1407168AC, 0x140248EE4 | getName | U (what each is) |
+| DS2Fix itself | narration::NoteItemName (from itemhelp's entry hook), appearance::ItemName (vtable 0x4F0) | follow automatically | C |
+
+The "comparison panel" and stats panel show no item name (rows / player stats only). The equipment wheel shows icons.
+Recommended hook point: **none**: write the native field. (A getName hook with a DS2Fix lookup table would be the
+fallback design if writing the field were impossible; it isn't.)
+
+#### (2) Fully upgraded, and which weapon
+
+- Possessed: `0x14059FEF8(item)` (has PossessedItemComponent, class 0x141EEEA80); component via 0x140673E60(item)
+  (sacrifice.cpp ComponentRaw / patches::kPossessedPickupComponentCall); component +0x18 XP, **+0x1C level, +0x20 cap**
+  (sacrifice.cpp kCompXp/kCompLevel/kCompCap). `possessedLevel` in the entry = 0x14059FFEC (component +0x1C or the
+  item level), `possessedLevelCap` = component +0x20 (entry builder 0x1402BDF26 / 0x1402BE06D).
+- Fully upgraded = `level >= cap`, the same test the movie uses to grey out Upgrade (`possessedLevel <
+  possessedLevelCap`, DoAction.as:313). Vanilla pickup re-sets the cap to item level + 5 (vanilla exploit);
+  DS2Fix's pickup fix keeps a maxed weapon maxed, so "maxed" stays true after drop/pickup with DS2Fix.
+- Identity: **not needed**. The name lives on the item object, so each copy (two of the same weapon) has its own; it
+  moves with the object through equip / container moves and is written per item in the save. NG+ carries the inventory
+  through the same save path. Object copies use the property copy slot (copies +0x358) [C], so a cloned item
+  (merchant buyback, if it clones) keeps it [L]. onPickup (0x14066E54C) does not touch +0x358 [C]. Drop -> world pickup
+  -> pickup again: same object expected [U, test].
+- Save format notes: tools/savelevel.py, tools/saveinventory.py (containers, items "variable length"); the item record
+  layout above (after the class name: base item, bool, 3 x u32, string UserCustomName, string, u32 modifier count,
+  modifiers).
+
+#### (3) Where to store the name
+
+**In the save, in the game's own UserCustomName field (item+0x358).** No DS2Fix file, no identity key. Follows the
+slot when it is copied, deleted, synced by Steam Cloud, carried to NG+, and survives uninstalling DS2Fix.
+
+Hard limits from the string reader/writer (0x1400FAA40 / 0x1400FAB38) [C]: a u16 length, and **a value >= 0x100 is
+read as an index into the save's string table**; the reader also uses a 256-byte stack buffer. A name of 256+ bytes
+would corrupt the load. Cap the name far below that (e.g. 40 bytes UTF-8, also limited by on-screen width).
+Clearing: set the Name to empty (hash 0) - getName falls back to the normal name.
+
+How to set it (game thread only - the name table is global): `Name tmp; 0x1400C183C(&tmp, utf8, 0)` (Name from C
+string, CRC64 of the raw bytes, case-sensitive; flag 0 = keep the string, as the property init does), `0x1400C1A4C(item+0x358, &tmp)`
+(assign), `0x1400C19E4(&tmp)` (release). Then refresh the movie: `_root.refreshItemInventory()` and
+`_root.refreshInformation()` through gfx::ForwardInvoke (what the console script does after the keyboard).
+Alternative: run the script line (`UserCustomName` setter 0x140325C8C) - not needed.
+
+#### (4) Text input
+
+What the game has: no text field anywhere in the dumped PC movies (no CLIK TextInput, no `type="input"`); the only
+text entry is the console virtual keyboard behind `Game.showVirtualKeyboard`, stubbed on PC (above). genericpopup has
+only title/message/two buttons (htmlText fields).
+
+Recommended:
+
+1. **Entry point: the game's own "Change Name" row** in the item popup, with the game's own key
+   `$UI.Character.Navigation.Popup.ChangeName` and id `changename`, shown only for a possessed weapon at
+   level >= cap. Add it from the existing popup-row code (appearancemenu.cpp OnPopupBuilt at the `Platform.isJapaneseBuild`
+   ExternalInterface call; the popup has 5 rows, kPopupRows). Best: **replace the greyed "Upgrade" (id `upgradefail`)
+   row of a maxed weapon** with it, so the row budget doesn't change (unequipped maxed weapon: Equip, Drop, Upgrade,
+   Use this look / All looks, Cancel already fills 5). A click is handled by the movie itself (id "changename" ->
+   `parent.nameWeapon(container, index)`), never reaching doItemAction.
+2. **Take `parent.nameWeapon` in DS2Fix's ExternalInterface filter** (gfx::AddExternalFilter) and drop it (the stub
+   script never runs). Tell the two callers apart: the level-up path calls `parent.selectPossessedOption` right
+   before `nameWeapon` in the same ActionScript call; the row path doesn't. Level-up path: open the editor only if
+   this level-up made the weapon maxed and it has no name yet (a "name your weapon" moment, as on console), else drop
+   silently (today's PC behaviour). Item: look up by (container, index) as the movie passes them (or
+   itemhelp::HighlightedItem, checked against the inventory as appearancemenu does).
+   (Alternative: put a DS2Fix function at 0x141FFED68 and feed `onVirtualKeyboardStatus` through a fake keyboard
+   object at helper+0x60 - more moving parts, same result.)
+3. **The editor: rename in place in the inventory movie**: over `m_PageMC.m_ItemSelection.m_ItemHeader`, a DS2Fix
+   text field with the header's own TextFormat / embedded font (the itemhelp `ds2Ability` technique: createTextField,
+   `getTextFormat()` of the game's field, plain `.text`, never htmlText) plus a backing clip and a caret, and one line
+   of hints ("Enter: accept  Esc: cancel  empty: original name"). Keyboard: characters from WM_CHAR in DS2Fix's
+   WndProc (menu.cpp already subclasses it; needs a small char-listener API), Backspace, Enter, Esc; every key hidden
+   from the game while the editor is open (input::AddKeyFilter, VKey = 0xFF) so I/O/Esc can't close the menu, and the
+   pad filtered (input::AddPadFilter) except DS2Fix's own reads.
+4. **Pad**: Steam's on-screen keyboard. This steam_api64.dll is SteamUtils007 and exports
+   `SteamAPI_ISteamUtils_ShowGamepadTextInput`, `..._GetEnteredGamepadTextLength`, `..._GetEnteredGamepadTextInput`,
+   `SteamAPI_RegisterCallback` / `UnregisterCallback` / `RunCallbacks` [C]; the result comes as callback
+   `GamepadTextInputDismissed_t` (id 714: bool submitted, uint32 length) on a registered CCallbackBase (hand-built
+   vtable). It only opens in Big Picture / on Steam Deck (returns false otherwise). Fallback when it returns false: an
+   arcade-style picker in the same editor (d-pad left/right = position, up/down = character, A accept, B cancel) - optional, can come later.
+   DS2Fix's ImGui (F2) has InputText but is the dev/settings overlay; not recommended for players.
+5. Native Mod Settings: one switch to show the row (or none: a fix-style always-on feature); per memory rules an F2
+   test toggle until the user confirms it.
+
+#### (5) Fonts
+
+`font_default.swf` (D:\dev\re\swf2, the font library for the Latin/Cyrillic languages) embeds 'Ascender Serif' and
+'Ascender Sans', 290 glyphs each [C]: U+0020-007E, U+00A0-00A3, 00A5, 00A9-00AB, 00AE, 00B0, 00B4-00B5, 00BA-00BB,
+00BF-00F6, 00F8-00FF, 0104-0107, 010C-0110, 0118-011B, 0141-0144, 0147-0148, 014D, 014F, 0151-0153, 0158-015B,
+0160-0161, 0164-0165, 016E-016F, 0179-017E, 03BC, 0401, 0410-044F, 0451, 2013, 2018-201A, 201C-201E, 2026, 20AC,
+2122. Japanese uses `font_ja` (name in manifest.bin; not dumped). Accept only characters in this set (a table in
+code); others are refused as typed (with the game's UI_Error sound). Strings are passed as UTF-8 (Name C string ->
+GFx string type 6), so these glyphs display. Also refuse `<`, `>`, `&` (the feed screen uses htmlText) and a leading
+`$` (Scaleform / DS2Fix treat `$...` as a localization key); trim spaces; all-blank = clear. Width: stop accepting
+characters when the header field's `textWidth` would exceed its width (measured live in the header's format), besides
+the byte cap.
+
+#### (6) Risks and tests
+
+Risks:
+- Save corruption only through the length (>= 256 bytes is read as a string-table index): hard cap (40 bytes).
+- Writing +0x358 on a wrong object: check vtable slot 0x4F0 == 0x140673EE0 (EquippableItem) and isPossessed, under SEH.
+- Game thread only (name table); apply from the draw listener / external filter.
+- Keys leaking into the game while typing (I, O, Esc close menus; Space/Enter accept popups): hide all keys while open;
+  close the editor (cancel) when the inventory window changes or the game loses focus.
+- Prompting after every level-up: only the maxed level-up may open the editor (selectPossessedOption marker).
+- HTML in names on the feed screen: refused characters.
+- Popup row budget shared with the appearance rows (5 rows).
+- Steam callback registration: unregister on shutdown; only one dismissed callback at a time.
+- Shop / sacrifice: names don't affect prices, feeding or stacking (getName is display only [L]); sacrificing a named
+  weapon is not possible anyway (possessed weapons are fed, not food? - check whether a possessed weapon can be a
+  sacrifice candidate; if yes, its name shows in the candidate header only).
+- Vanilla without DS2Fix: shows the name, can't change it. Not a risk.
+
+Still unknown, and how to find out (one combined test session, all objective -> probes/screenshots):
+1. The key `UI.Character.Navigation.Popup.ChangeName` exists in the PC language table (all languages): log
+   kLocalize at startup (probe), check each language's text.
+2. Name shows in: inventory header, grid tooltip/More Info, feed screen title/name, Vulgrim sell and buyback lists,
+   HUD pickup popup after drop + pickup, quick menu / tome if reachable: DS2Fix_renametest probe sets a name on the
+   save's first possessed weapon, then screenshot + read back each screen's text fields (test-ui-text rule).
+3. Save round trip: rename, save, back to title, load; the probe reads item+0x358 back; check the dssave bytes
+   (extend tools/saveinventory.py to print each item's UserCustomName).
+4. Drop and pick up, sell and buy back: same object / name kept?
+5. Long names: 40 x "W" and mixed glyphs in header, feed title (htmlText field width), HUD popup, merchant list:
+   screenshots; set the width rule from them.
+6. The level-up path: log the ExternalInterface sequence (`selectPossessedOption` then `nameWeapon`) on a final
+   level-up (dev toolkit: give a possessed weapon one level short of the cap and feed it).
+7. Steam OSK: Big Picture / Steam Deck only; check ShowGamepadTextInput's return value and the 714 callback in Big Picture.
+8. Japanese font coverage (font_ja): dump it if the game runs in Japanese; else restrict to the table above.
+
+#### Size
+
+- renamemenu.cpp/.h (popup row incl. replacing upgradefail, nameWeapon / selectPossessedOption filter, editor clips in
+  the inventory movie, char input, key/pad blocking, validation, apply + refresh, logging): ~600-800 lines.
+- patches.h: Name from C string 0x1400C183C, Name assign 0x1400C1A4C, Name release 0x1400C19E4 (check which are
+  already resolved by appearance/sacrifice), isPossessed 0x14059FEF8, EquippableItem getName 0x140673EE0 (as a check).
+- menu.cpp: WM_CHAR listener API (~30 lines). steam text input (optional): ~150 lines. Pad picker fallback (optional): ~150 lines.
+- Probe DS2Fix_renametest + save-tool column: ~200 lines. Docs/CHANGELOG/features lines.
+- Total about 1000-1300 lines; one build, one combined test session (plus one Big Picture check for the pad keyboard).

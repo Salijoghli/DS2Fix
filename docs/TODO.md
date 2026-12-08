@@ -187,7 +187,10 @@ Open decisions:
   possessed weapon keeps its generated name). Once all its levels are fed, let the player give it a name (e.g. an
   item-panel / popup row with a text box); kept per weapon by DS2Fix (the save has no field for it: key it by the
   item's identity in the save, check it survives save / load, NG+ and selling), shown wherever the game shows the
-  name (inventory, item panel, comparisons, shop). Find first where the name is built (sacrifice.cpp notes).
+  name (inventory, item panel, comparisons, shop). Researched 2026-12-08 (docs/development.md, "Weapon renaming"):
+  the game has it from the console version (UserCustomName, saved per item, shown on every screen); DS2Fix would
+  bring back the popup's ChangeName row for a maxed possessed weapon, take parent.nameWeapon, and edit the name in
+  place (WM_CHAR; Steam keyboard on a pad). Cap ~40 bytes (save length field). ~1,000-1,300 lines + one session.
 - [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
   Abyssal Armor's shoulder piece. Check whether the horn is a separate part of abyssala01_shoulder's mesh.
 - [ ] **Cut content** (2026-12-07, a Reddit request): find out what of the unused weapons (axes, claws) and cut
