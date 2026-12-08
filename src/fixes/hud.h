@@ -49,6 +49,8 @@ struct MeasuredRect {
     double px = 0, py = 0, unit = 0;        // scale anchor (hudpresets::ScaleAnchor of d*) and pixels per HUD unit
     float x = 0, y = 0, scale = 100;        // the [HUDLayout] values in effect when measured (movable parts)
     bool mirrored = false;  // placed as the mirror image of d* (HealthSide = Right: hudpresets::PlaceSide)
+    double artC = 0;        // the gear icon only: its art's centre x where the game puts it (pixels; 0 = not measured).
+                            // The pips and the overheat meter are placed beside the art, not the movie's lopsided content.
 };
 // 6 movable parts, then ammo pips, Soul Splitter prompt (its text), and the two pieces of Souls on their own: the gilt
 // counter and the gem / Boatman coin counter (Souls = both; they move and scale as one row), the health medallion as

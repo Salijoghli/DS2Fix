@@ -830,3 +830,17 @@ TEST_CASE("the gear icon's measured content stays put through its use flash (Ste
     CHECK_FALSE(s.Step({10, 5, 300, 300}, 13.0));
     CHECK(s.cur.t == 30);
 }
+
+TEST_CASE("HUD corner: the pips' allowed overlap with the gear icon on its other side (FollowerRef)") {
+    // Regression suite 2026-12-08 (2560x1440): gear content 2065-2483, art centre 2233, pips 1864-2108, overheat
+    // 1662-2122. Mirrored about the art the game's overlaps are 125 and 139 px (measured in the Top right steps).
+    hp::Rect gear{2065, 29, 2483, 581}, pips{1864, 112, 2108, 176}, heat{1662, 184, 2122, 287};
+    hp::Rect p = hp::FollowerRef(pips, 2233, true), h = hp::FollowerRef(heat, 2233, true);
+    CHECK(hp::Overlap(gear.l, gear.r, p.l, p.r) == doctest::Approx(125));
+    CHECK(hp::Overlap(gear.l, gear.r, h.l, h.r) == doctest::Approx(139));
+    CHECK(p.t == pips.t);
+    CHECK(p.b == pips.b);
+    // Same side as the game's, or art not measured: the game's rect as it is.
+    CHECK(hp::FollowerRef(pips, 2233, false).l == pips.l);
+    CHECK(hp::FollowerRef(pips, 0, true).l == pips.l);
+}

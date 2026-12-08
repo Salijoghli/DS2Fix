@@ -92,6 +92,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   through. Subtitles at large sizes stay fully on screen (the last line of a 200 % subtitle was below it at 1440p).
 
 ### Fixes
+- **Pause menu rows**: Mod Settings, Restart from checkpoint and Photo mode could still go missing on reopening the
+  pause menu in the case v0.6.1 fixed (when the game's calls into the menu don't reach DS2Fix).
 - **No stutter every 10 seconds with ambient occlusion on**: DS2Fix's own ambient occlusion
   (`[PostFX] AmbientOcclusion` above 0) no longer makes the game wait for the graphics card every 10 s (a 40-75 ms
   frame each time, also when leaving menus).
