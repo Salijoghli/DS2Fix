@@ -36,7 +36,7 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   `Exception (first chance)` lines and no crash dump; `GearScroll: no player any more ...` once after the credits;
   the mouse wheel still switches gear after a load, a fast travel and a Soul Splitter split / rejoin.
 
-- [ ] **Rename a fully upgraded possessed weapon** (2026-12-08, user request; branch work/rename): built as the
+- [x] **Rename a fully upgraded possessed weapon** (2026-12-08, user request; branch work/rename): built as the (probe PASS 2026-12-08, session 6)
   game's own UserCustomName (docs/development.md, How weapon renaming works). F2: "Rename: Change Name on maxed
   possessed weapons". Checks: (1) probe `DS2Fix_renametest` (docs/test-recipes.md, Weapon renaming): popup row,
   typing with the menu key in the name, Enter / Esc / empty name, the longest name fits the header (first test
