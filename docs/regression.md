@@ -127,6 +127,7 @@ and the known-bugs table (fixed / verified).
 | Climbing at high FPS (#32, #33) | test_climb | code | U | climbtest needs a wall (recipe "not walked yet") |
 | Smooth keyboard movement | test_smoothmove | code | U | - |
 | Gear wheel order, Soul Splitter aim / click / radial | test_splitteraim, test_splitterclick, test_gearlist | code | U | - |
+| Soul Splitter split counted as the game's time, not DS2Fix's (long frame line) | test_perf (OwnTicks) | code | U | the split needs Death on the Ivory Citadel hatch (test-recipes.md, portaltest block, ~2 min): not in R; checked by hand 2026-12-08 |
 | Pickup guns (tap drops, no recoil, split body keys) | test_gunpress | code | U | earthguntest needs Earth |
 | Photo mode (freeze, hide all of Death, row after leaving) | test_photomode, test_appearance (effect hide); phototest | code + game | U | phototest not in R (~1 min, gear= popups) |
 | Armor and weapon looks | test_appearance; appearancetest.ps1 | code + game | U | own launch |

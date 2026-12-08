@@ -184,10 +184,11 @@ Open decisions:
 - [ ] Unreleased -> 0.7.0 in CHANGELOG, README (confirmed features only), a clean run from the release zip.
 
 ### Before 1.0
-- [ ] **Soul Splitter hitch** (2026-12-08, performance audit): every split / rejoin is a 45-90 ms frame spent in
-  DS2Fix's tick listeners (35 long frames in five reports; candidates GearScroll, Sacrifice, Appearance, Cheats).
-  The long frame line now names the listener (`slowest listener file:line`); find it in the next report or session
-  and make its body-change work cheap (or spread it over frames).
+- [x] **Soul Splitter hitch** (2026-12-08, work/splithitch): not DS2Fix's. The split's 40-60 ms is the game creating
+  the second body inside its own gear setter (game thread profile: ~90 % game code, ~10 % heap, DS2Fix 0-2 of ~400
+  samples), the same call as a Tab radial pick; rejoins cost under 1 ms. DS2Fix can't make it cheaper or spread it.
+  The long frame line now counts it as the game's (`game work started by DS2Fix ... (Soul Splitter split / rejoin)`)
+  instead of `slowest listener gearscroll.cpp`.
 - [ ] **8192 shadow maps cost** (2026-12-08, performance audit): 19-22 ms of GPU per frame against 1-5 ms at 4096
   (RTX 4050 laptop): Ultra+ runs at 33-38 fps instead of 70-95. Decide with the user: keep 8192 in Ultra+ and say
   in the setting's help that it costs about half the frame rate, or make Ultra+ use 4096 (a defaults change).
@@ -248,6 +249,12 @@ Open decisions:
   "not NG+ yet" (the save's newGamePlus flag is a yes/no; one ScaleLevelInNewGamePlus step). Find the end-game
   pop-up and its check (endcreditshandler / the final boss script, saveNewGamePlus), then offer it for an NG+
   save too (decide: same NG+ scaling again, or a higher tier).
+
+### After 1.0
+- [ ] **Soul Splitter split frame** (2026-12-08): each split is one 50-65 ms frame, ~40 ms of it the game building
+  the second body inside its "set active gear" (object tree copy, allocations, ~1,100 fresh pages; vanilla, also
+  from the Tab radial). Idea: prepare that memory ahead in a quiet moment (no change to how the body is built);
+  measure the gain first (maybe 5-15 ms), then decide. Not before 0.7.
 - [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
   Abyssal Armor's shoulder piece. Check whether the horn is a separate part of abyssala01_shoulder's mesh.
 - [ ] **Cut content** (2026-12-07, a Reddit request): find out what of the unused weapons (axes, claws) and cut

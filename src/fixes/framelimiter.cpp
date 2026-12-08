@@ -186,9 +186,10 @@ void __fastcall TickDetour(void* game) {
         diag::perf::CpuScope scope(diag::perf::kOurTick);
         for (const auto& l : g_tickListeners) {
             if (!l.fn) continue;
-            int64_t t0 = diag::perf::Qpc();
+            int64_t t0 = diag::perf::Qpc(), g0 = diag::perf::GameCallTicks();
             l.fn();
-            diag::perf::NoteListener(l.site, l.line, diag::perf::Qpc() - t0);
+            diag::perf::NoteListener(l.site, l.line,
+                                     perflogic::OwnTicks(diag::perf::Qpc() - t0, diag::perf::GameCallTicks() - g0));
         }
     }
     // After the listeners: loadtimes has just decided whether this frame is part of a load.

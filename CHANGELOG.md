@@ -97,6 +97,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Rare crash when closing the game or leaving an area** (a game bug): some lit objects (e.g. the glowing locks and
   keys on the way to Samael) freed their light and then wrote into the freed memory; usually unnoticed, now and then
   a crash on exit. The light is now released once.
+- **Problem reports no longer blame DS2Fix for the Soul Splitter split's hitch**: the 40-60 ms frame of a split is
+  the game creating Death's second body (the same work as picking Soul Splitter in the Tab radial); the report's
+  frame line now counts it as the game's time and names it, instead of as a slow DS2Fix part.
 - **No stutter every 10 seconds with ambient occlusion on**: DS2Fix's own ambient occlusion
   (`[PostFX] AmbientOcclusion` above 0) no longer makes the game wait for the graphics card every 10 s (a 40-75 ms
   frame each time, also when leaving menus).
