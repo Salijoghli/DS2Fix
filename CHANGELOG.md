@@ -19,6 +19,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   without DS2Fix too.
 
 ### Fixes
+- **Errors during a level change right after a Soul Splitter rejoin**: the gear wheel no longer reads Death's body
+  while the game is taking it apart (it caused a few caught errors and a crash dump in the log, no crash).
 - **Shorter Soul Splitter split frame** (a game inefficiency): each split copied Death's inventory, quests and gifts
   into the game's player record three times with the same content (once per soul, and again right after the split).
   The two copies inside the split are gone; the game's own copy right after it stays (DS2Fix makes one a frame later

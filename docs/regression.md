@@ -62,6 +62,7 @@ and the known-bugs table (fixed / verified).
 | Soul Splitter split: Death's data stored after the split (none inside it, a catch-up a frame later if the game's own store doesn't come, skipped stores' in-flight gilt replayed) | test_smallfixes (SplitStoreDefer, FlyingGilt); hooks by patchcheck (`splitter.splitApart`, `splitter.storePlayerData`, `splitter.storeGiltAdd`, `splitter.storeFlyList`) | code | U | the R launch doesn't split: `SplitStore: split #N took .. ms (Death's data stored after the split)` shows only after a split (session 2026-12-09: 24.9-27.0 ms per split, before 32.8-33.5; no catch-up needed, the game stored right after every split); gilt replay with pickups in flight not seen in game (none were in flight) |
 | Many-core CPUs (#72) | test_smallfixes (new: smallfixlogic.h) | code | U | - |
 | Exceptions after the end credits (gear owner) | test_gearowner | code | U | the in-game end-credits path: needs a save before the credits |
+| No exceptions from the gear wheel while a body is taken apart (travel right after a rejoin) | test_gearowner (ComponentsIntact) | code | U | rare in game (1 of 9 travels after rejoins, 2026-12-09); the log line `GearScroll: the gear owner ... is being taken apart` shows when it happens |
 | Crash at startup after VSync off; Alt-Tab during launch | test_borderless (options parse), test_diag (background start) | code | U | in game only by restarting with VSync off: not in R (restart-only) |
 
 ### HUD
