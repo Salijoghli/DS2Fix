@@ -39,6 +39,16 @@
 // keys from the input map, the key DS2Fix just gave the prompt) to RewriteKeyText, which replaces the game's name
 // with the combo ("Shift + 1"), or with the plain F13 name if no combo is known, so a spare key never shows raw.
 // Every remap and Reset Keys reload the list; combos whose spare key no action has any more are dropped then.
+//
+// Mouse buttons. The middle button and Mouse 4 / 5 take a modifier too (Shift + Mouse 4); left / right don't (they
+// click the menus and the prompt itself, see keycombologic::ComboButton). The game reads the mouse through Raw Input
+// as well, so DS2Fix's raw mouse filter (input::AddMouseFilter) does what the key filter does: a combo button's press
+// while its modifier is held (in the prompt: while any is held) has its RAWMOUSE button flag cleared, so the game
+// never sees it, and the spare key's press is sent instead (SendInput, marked, so the key filter lets it through);
+// that button's release is hidden too and becomes the spare key's release. Movement and the wheel in the same event
+// are untouched. A lost release is caught as for keys (the button seen up: the spare key is released). A button with
+// no combo passes unchanged and counts as "another key" for a held-back modifier (Shift + click still works). The ini
+// names the button as DS2Fix's key names do (F13 = Shift+Mouse4, MouseMiddle, Mouse5); rows show "Shift + Mouse 4".
 
 #include "fixes/keycombos.h"
 
@@ -190,8 +200,8 @@ std::string HtmlEscape(const std::string& s) {
     return out;
 }
 
-std::string ComboLabel(const Combo& c) {  // HTML, e.g. "Shift + 1"
-    std::string key = WindowsKeyName(c.vk);
+std::string ComboLabel(const Combo& c) {  // HTML, e.g. "Shift + 1", "Shift + Mouse 4"
+    std::string key = keycombologic::IsMouseVk(c.vk) ? Narrow(config::KeyLabel(c.vk)) : WindowsKeyName(c.vk);
     if (key.empty()) key = Narrow(config::KeyName(c.vk));
     return std::string(kModNames[c.mod]) + " + " + HtmlEscape(key);
 }
@@ -375,7 +385,9 @@ int Record(Mod mod, int vk) {
 
 // Keys that can take a modifier: not modifiers, Windows keys, the spare keys themselves, or keys the game refuses
 // in the prompt (Esc cancels it; Backspace, Pause, Print Screen, Delete, Menu, Num Lock, numpad * + - /).
+// Mouse buttons: middle, 4 and 5 (keycombologic::ComboButton).
 bool Eligible(int vk) {
+    if (keycombologic::IsMouseVk(vk)) return keycombologic::ComboButton(vk);
     switch (vk) {
         case VK_ESCAPE: case VK_BACK: case VK_PAUSE: case VK_SNAPSHOT: case VK_DELETE: case VK_APPS:
         case VK_MULTIPLY: case VK_ADD: case VK_SUBTRACT: case VK_DIVIDE: case VK_NUMLOCK: case VK_LWIN:
@@ -566,6 +578,85 @@ void OnKey(RAWKEYBOARD& k) {
         Lock lock;
         if (side >= 0) ModifierEvent(k, side, up, recording, t);
         else KeyEvent(k, up, recording, now, n, t);
+    }
+    for (int i = 0; i < n; ++i) SendKey(now[i].vk, now[i].up);
+    if (!trace.empty()) logger::Write(trace);
+}
+
+// ---- mouse filter (raw input thread) ----
+
+// One button's press. Returns what the game gets (keycombologic::Btn).
+keycombologic::Btn MouseDown(int vk, bool recording, Send* now, int& n, std::string* trace) {
+    using keycombologic::Btn;
+    int spare = 0;
+    if (Eligible(vk) && !g_active[vk]) {
+        if (recording) {
+            Mod mod = Held(kCtrl) ? kCtrl : Held(kAlt) ? kAlt : Held(kShift) ? kShift : kNone;
+            int i = mod != kNone ? Record(mod, vk) : -1;
+            if (i >= 0) {
+                spare = VK_F13 + i;
+                MarkUsed(kNone);
+            }
+        } else {
+            for (Mod mod : {kCtrl, kAlt, kShift}) {
+                if (!Held(mod)) continue;
+                int i = FindCombo(mod, vk);
+                if (i < 0) continue;
+                spare = VK_F13 + i;
+                MarkUsed(mod);
+                if (trace) *trace = "KeyCombos: " + ComboText(g_combos[i]) + " down: combo, the game gets " + Narrow(SpareName(i));
+                break;
+            }
+        }
+    }
+    Btn b = keycombologic::ButtonDown(g_active[vk], spare);
+    if (b == Btn::kPressSpare) {
+        g_activeUp[vk].Reset();
+        if (n < 8) now[n++] = {static_cast<uint8_t>(spare), false, 0, 0};
+    }
+    if (recording && b != Btn::kHide) g_promptSpare = b == Btn::kPressSpare ? spare : 0;
+    if (b != Btn::kPass || recording) return b;
+    // Not a combo: held-back modifiers are for real (Shift + click), send their presses (right after this button).
+    for (int s = 0; s < 6; ++s) {
+        if (!g_sides[s].gate.OtherKey() || n >= 8) continue;
+        now[n++] = {static_cast<uint8_t>(VK_LSHIFT + s), false, 0, 0};
+        if (trace) *trace += std::string(trace->empty() ? "KeyCombos:" : ";") + " " + Narrow(config::KeyName(vk)) +
+                             " (no combo) while " + SideName(s) + " is held back: " + SideName(s) + " pressed in the game now";
+    }
+    return b;
+}
+
+static_assert(keycombologic::kMouseButtons[0].down == RI_MOUSE_LEFT_BUTTON_DOWN && keycombologic::kMouseButtons[0].vk == VK_LBUTTON);
+static_assert(keycombologic::kMouseButtons[1].up == RI_MOUSE_RIGHT_BUTTON_UP && keycombologic::kMouseButtons[1].vk == VK_RBUTTON);
+static_assert(keycombologic::kMouseButtons[2].down == RI_MOUSE_MIDDLE_BUTTON_DOWN && keycombologic::kMouseButtons[2].vk == VK_MBUTTON);
+static_assert(keycombologic::kMouseButtons[3].up == RI_MOUSE_BUTTON_4_UP && keycombologic::kMouseButtons[3].vk == VK_XBUTTON1);
+static_assert(keycombologic::kMouseButtons[4].down == RI_MOUSE_BUTTON_5_DOWN && keycombologic::kMouseButtons[4].vk == VK_XBUTTON2);
+
+void OnMouse(RAWMOUSE& m) {
+    using keycombologic::Btn;
+    USHORT flags = m.usButtonFlags;
+    bool any = false;
+    for (auto& b : keycombologic::kMouseButtons) any |= (flags & (b.down | b.up)) != 0;
+    if (!any) return;  // movement / wheel only
+    bool recording = g_recording;
+    Send now[8];
+    int n = 0;
+    std::string trace;
+    std::string* t = g_trace ? &trace : nullptr;
+    {
+        Lock lock;
+        for (auto& b : keycombologic::kMouseButtons) {
+            if ((flags & b.down) && MouseDown(b.vk, recording, now, n, t) != Btn::kPass)
+                m.usButtonFlags &= static_cast<USHORT>(~b.down);
+            if (flags & b.up) {
+                uint8_t spare = 0;
+                if (keycombologic::ButtonUp(g_active[b.vk], spare) == Btn::kReleaseSpare) {
+                    m.usButtonFlags &= static_cast<USHORT>(~b.up);
+                    g_activeUp[b.vk].Reset();
+                    if (n < 8) now[n++] = {spare, true, 0, 0};
+                }
+            }
+        }
     }
     for (int i = 0; i < n; ++i) SendKey(now[i].vk, now[i].up);
     if (!trace.empty()) logger::Write(trace);
@@ -792,6 +883,8 @@ void TestEnd() {
 
 bool PromptOpen() { return g_recording; }
 
+bool Enabled() { return static_cast<bool>(g_requestHook); }
+
 namespace {
 // Replaces whole-word occurrences of name (up to max of them) with label. Returns the number replaced.
 int ReplaceWord(std::string& html, const std::string& name, const std::string& label, bool anyCase, int max) {
@@ -866,8 +959,10 @@ void Install(const void* (*inputMap)()) {
     Load();
     ReadSettings();
     input::AddKeyFilter(OnKey);
+    input::AddMouseFilter(OnMouse);
     framelimiter::AddTickListener(OnTick);
-    logger::Info("KeyCombos: hooked at {:#x}, Shift / Ctrl / Alt + key in the key prompt binds a combo (spare keys F13-F24)",
+    logger::Info("KeyCombos: hooked at {:#x}, Shift / Ctrl / Alt + key or middle / 4 / 5 mouse button in the key prompt binds "
+                 "a combo (spare keys F13-F24)",
                  at);
 }
 }  // namespace fixes::keycombos

@@ -126,4 +126,54 @@ private:
     uint64_t since_ = 0;
 };
 
+// ---- mouse buttons ----
+// Combos with a mouse button (Shift + Mouse 4, ...). The game reads the mouse through Raw Input; keycombos.cpp's raw
+// mouse filter hides a combo button's press and release (clears its RAWMOUSE button flags) and sends the combo's
+// spare key's press and release instead. Movement and the wheel are never touched.
+
+// The five raw input buttons (RI_MOUSE_*_DOWN / _UP flags) and their virtual-key codes.
+struct MouseButton {
+    uint16_t down, up;
+    uint8_t vk;
+};
+constexpr MouseButton kMouseButtons[] = {
+    {0x0001, 0x0002, 0x01},  // left    VK_LBUTTON
+    {0x0004, 0x0008, 0x02},  // right   VK_RBUTTON
+    {0x0010, 0x0020, 0x04},  // middle  VK_MBUTTON
+    {0x0040, 0x0080, 0x05},  // 4       VK_XBUTTON1
+    {0x0100, 0x0200, 0x06},  // 5       VK_XBUTTON2
+};
+
+// Mouse buttons that can take a modifier: middle, 4 and 5. Not left / right: they click the menus (the Key Bindings
+// rows and the prompt itself, Ctrl / Shift + click in the menus), attack in play, and are swapped by Windows' "switch
+// primary and secondary buttons" for GetAsyncKeyState but not for raw input, which the lost-release check relies on.
+inline bool ComboButton(int vk) { return vk == 0x04 || vk == 0x05 || vk == 0x06; }
+
+inline bool IsMouseVk(int vk) { return vk == 0x01 || vk == 0x02 || (vk >= 0x04 && vk <= 0x06); }
+
+// What to do with one mouse button event.
+enum class Btn : uint8_t {
+    kPass,          // the game gets the button as itself
+    kPressSpare,    // hide the button; the game gets the spare key's press
+    kReleaseSpare,  // hide the button; the game gets the spare key's release
+    kHide,          // hide the button, nothing else
+};
+
+// A button's press. active: the spare key the game got for this button's last press (0 = none), kept until its
+// release. comboSpare: the spare key of a combo with this button whose modifier is held now (0 = none).
+inline Btn ButtonDown(uint8_t& active, int comboSpare) {
+    if (active) return Btn::kHide;  // its spare key is still down in the game (the release was lost): keep it so
+    if (comboSpare <= 0 || comboSpare > 0xFF) return Btn::kPass;
+    active = static_cast<uint8_t>(comboSpare);
+    return Btn::kPressSpare;
+}
+
+// A button's release: the spare key its press became (whatever the modifier did meanwhile), else the button itself.
+// spare: set to the spare key to release (0 = none).
+inline Btn ButtonUp(uint8_t& active, uint8_t& spare) {
+    spare = active;
+    active = 0;
+    return spare ? Btn::kReleaseSpare : Btn::kPass;
+}
+
 }  // namespace keycombologic

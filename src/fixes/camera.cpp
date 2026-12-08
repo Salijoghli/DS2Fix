@@ -1243,6 +1243,33 @@ void RideStep(uintptr_t state, uintptr_t chr, float* m) {
     bool have = fresh && ObjectZ(obj, &z);
     double now = CamSeconds();
     liftlogic::Ride::Result r = g_ride.Step(have, have ? obj : 0, z, now);
+    // Diagnostic (a lift report, 2026-12-08: no ride seen in an elevator): Death moving up or down steadily on the
+    // on-foot camera without a ride is logged with what the ground object check saw, at most every 3 s.
+    {
+        static float lastZ = NAN;
+        static double lastT = 0, runFrom = 0, logAt = 0;
+        static float runZ = 0;
+        float cz = 0;
+        if (!g_ride.Riding() && ObjectZ(chr, &cz)) {
+            float dz = std::isfinite(lastZ) ? cz - lastZ : 0.0f;
+            double dt = now - lastT;
+            bool moving = dt > 0 && dt < 0.2 && std::fabs(dz) / dt >= 15.0;
+            if (!moving) runFrom = 0;
+            else if (runFrom == 0) runFrom = now, runZ = lastZ;
+            if (runFrom && now - runFrom >= 0.5 && now >= logAt) {
+                logAt = now + 3;
+                char name[96] = "none";
+                if (obj) ObjectClassName(obj, name, sizeof name);
+                logger::Info("Camera: Death moves {} {:.0f} units in {:.1f} s with no lift ride: ground object {} ({}{}), "
+                             "object height {}",
+                             cz > runZ ? "up" : "down", std::fabs(cz - runZ), now - runFrom, obj ? name : "none",
+                             fresh ? "fresh" : "stale", have ? "" : ", no position",
+                             have ? std::to_string(static_cast<int>(z)) : std::string("-"));
+            }
+        }
+        lastZ = cz;
+        lastT = now;
+    }
     if (g_ride.Riding()) g_lastRideAt.store(now, std::memory_order_relaxed);
     if (r.event == liftlogic::Ride::Event::Ended || r.restarted) EndRide(r.why);
     if (r.event == liftlogic::Ride::Event::Started) {

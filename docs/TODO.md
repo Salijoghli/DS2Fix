@@ -12,6 +12,17 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [x] **Esc in a story cutscene** opens the pause menu (confirmed 2026-12-07).
 - [x] **Show skip prompt off**: no prompt, and a click or key skips a story cutscene (Z5_WS_Cinema17a, Absalom's
   intro: skipped twice, the fight started with Death in the arena; confirmed 2026-12-07).
+- [ ] **Mouse button combos and the key prompt hint** (2026-12-08; Mouse 4 / 5 combos confirmed by the user, open: the hint's new text fits): Shift / Ctrl / Alt + middle / Mouse 4 / Mouse 5
+  record and play (label "Shift + Mouse 4", ini and the copy next to controls.dcon), plain buttons unchanged, Shift +
+  left / right still attack, nothing stuck after Alt+Tab; the hint line fits under the prompt.
+- [ ] **Skip prompt off the subtitles** (2026-12-08): in a story cutscene with subtitles (Z5_WS_Cinema17a) with the
+  Compact layout, the Skip prompt sits above the subtitle line, never on it, and goes back down after the last
+  line; same with Original (nothing moves there) and Size 200 %. Log: `HUD: button prompts ... moved ... px off the
+  subtitles`.
+- [ ] **Speaker names for every character** (work/speakers, 2026-12-08): with Speaker names on, Thane's lines in Z1
+  MQ1 ("Hmph. The Reaper...") start with "Thane:", not none; Karn, Muria, Nathaniel, the Chancellor and co. get a
+  name; the log's `Subtitles: speaker name for ...` lines show the game's own text for each key (not "not found").
+- [ ] **Gilt, coins = Hidden** (2026-12-08): the Boatman coin counter goes with the gilt; Always shown keeps both.
 - [ ] **Minimap = Hidden** (2026-12-08): the whole minimap goes (picture, ring, markers), Auto brings it back.
 - [ ] **Mod Settings tooltips below their row** (2026-12-08): every tab, a row's name and value stay readable; near
   the bottom the tooltip goes above.
@@ -20,13 +31,19 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
   video and in a short DS2Fix scene (camera pan, boss intro), Esc opens the pause menu once, shows no Skip prompt,
   skips nothing, and no second pause menu comes after the scene; with the prompt already up (any other key first),
   Esc pauses without confirming it and Enter still skips afterwards. Space / click / Enter skip as before; pad
-  unchanged. Probe: `DS2Fix_cutscenetest` `first=3` (scenes 3 and 5).
-- [ ] **Skip prompt shows the left click** (keyboard / mouse) instead of Esc, in story cutscenes and the short
+  unchanged. Probe: `DS2Fix_cutscenetest` `first=3` (scenes 3 and 5). Test sessions 2026-12-07: passed in a short
+  scene (prompt shown and hidden) and in Z5_WS_Cinema17a (prompt shown and hidden). Open: a video; the user's feel.
+  Seen once: in a story cutscene a W / Enter press sometimes didn't bring up the prompt (a click did); look into it.
+- [x] **Skip prompt shows the left click** (confirmed 2026-12-08, user screenshot; drop the F2 switch) (keyboard / mouse) instead of Esc, in story cutscenes and the short
   scenes; the pause menu's Back keeps Esc (work/icons, 2026-12-07: the picture is chosen when the HUD loads; checked
   by screenshot in a DS2Fix scene, the mouse with its left button lit; menus' footers kept Esc). Log:
   `CutsceneSkip: UI_CANCEL picture for ui_hud/!button_cancel-nopack.dds: the left click (skip prompt)`. To confirm:
-  how it looks to the user, and in a story cutscene. F2: "Skip prompt shows the click" (applies at the next level
+  how it looks to the user (story cutscene Z5_WS_Cinema17a: shown, test session 2026-12-07-2). F2: "Skip prompt shows the click" (applies at the next level
   load).
+
+Gear icon after scrolling off Soul Splitter (2026-12-07): back to the gear under it showed Soul Splitter; now
+another gear, then the real one 2 frames later. Test session 2026-12-07-3: 6 of 6 (Deathgrip, Voidwalker).
+- [ ] **Gear icon**: the user's look (a short switch glow shows); with a controller.
 
 Accessibility, input (work/acc-input, 2026-12-06; Mod Settings > Controls > Accessibility, all off by default; the
 controller rows in the Controller tab, greyed out until Controller remapping is on):
@@ -119,6 +136,19 @@ Open decisions:
 ## Open
 
 ### Before 1.0
+- [ ] **Space doesn't skip some NPC conversations** (2026-12-08, report 14-15-19): Space skips dialogue lines in
+  most talks (the game's own skip), but Alya's first talk in Z1_Twn_Rm02 (z1_mq1 dlg06-08, NPC dialogue camera,
+  14:14:45-14:15:05) didn't skip; the next talk did again. Not one of DS2Fix's scenes there (no CutsceneSkip line,
+  so OnKey / OnMouse didn't take Space). Check the same talk with DS2Fix off (vanilla?) and with it on; if DS2Fix
+  stops it, find what (scene / prompt state left from the scene before, the Esc guard, key filters).
+- [ ] **Exceptions after the end credits** (2026-12-08, build 54eab70): 5 first-chance access violations in DS2Fix
+  (DINPUT8.dll+0x15ddbf, read 0x16c865a0, rbx = rcx = that address) at 13:50:25-26 in Z5_WS_Rm01 right after
+  ui_hud/endcreditshandler closed (next line: "Sacrifice: 1 script ability parked (no player)"). Caught, no crash;
+  find the read (rebuild 54eab70 with a map file) and check the pointer first. A dump at 13:58:59 was a later
+  first-chance exception inside the game exe at the Z0 intro scene, handled by the game (play went on).
+- [ ] **Next release ships the user's DS2Fix.ini values as the defaults** (2026-12-08, user request; BossName = Top
+  included). At release: diff the user's game-folder DS2Fix.ini against the repo's, show the user the changed values,
+  carry them into the repo DS2Fix.ini and the code defaults; leave out [KeyCombos] entries and anything personal.
 - [ ] **Test enemy level scaling and the enemy randomizer** in game (2026-12-06: untested, so both are
   disabled for now: `kAvailable = false` in `src/fixes/levelscaling.h` / `randomizer.h`, rows greyed out, ini ignored).
   Test with `DS2Fix_scalingtest` / `DS2Fix_randomizertest`, then set `kAvailable = true` and re-list them.
@@ -141,6 +171,12 @@ Open decisions:
     the pickup guns' overheat meter under H (no pickup gun in the test).
   - Key combos "don't work": maybe the reinstall loss (fixed in Unreleased); ask for a problem report.
   - Wishes: a separate **Hide gear icon** row under HUD (done, Unreleased); rotate Death in the inventory by dragging with the mouse.
+
+- [ ] **New Game Plus again after finishing NG+** (2026-12-08, user request): finished Normal, then NG+ on
+  Deathinitive, and the title menu offers no new run. The title menu shows "Continue Game Plus" when the game's
+  getGameClassification answers 2 or 3 (DLC_MainMenu frame_2); the save keeps NG+ as a flag (newGamePlus), with one
+  ScaleLevelInNewGamePlus step. Find what the classification reads and why a finished NG+ save isn't 2 / 3, then
+  offer Continue Game Plus for it (decide: same NG+ scaling again, or a higher tier).
 
 ### After 1.0
 - [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
