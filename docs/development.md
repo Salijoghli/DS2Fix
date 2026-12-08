@@ -812,9 +812,49 @@ default). The maths is in `src/accvisuallogic.h` (unit tested in `tests/test_acc
   in green and blue, tritanopia the lost blue in red and green) and added back. All of it is one 3x3 matrix per type
   and strength, `accvisual::Daltonize`, applied in linear light (gamma 2.2) by `shaders/colorfilter.hlsl` on a copy
   of the frame: before the HUD on the post chain's target (the 3D scene), or with `ColorBlindHud` at Present on the
-  back buffer (HUD, menus, title screen; then not before the HUD as well). Greys are unchanged at any strength; the
-  unit tests check that colour pairs each deficiency confuses end up at least 1.5x further apart as that viewer sees
-  them.
+  back buffer (HUD, menus, title screen; then not before the HUD as well). Greys are unchanged at any strength.
+
+  *How it is verified* (nobody on the team is colour-blind, so objectively; 2026-12-08). `tests/test_accvisual.cpp`
+  simulates the viewer with the same Machado matrices (checked against the paper's table) and measures colour
+  differences as CIEDE2000 (dE00; helper checked against Sharma et al.'s published test pairs; ~2 = just noticeable).
+  Display values are linearised with 2.2 like the shader, and a test reads `colorfilter.hlsl` to make sure it still
+  does those steps (2.2, the three rows c0..c2, saturate, 1/2.2). Results at 100 % (dE00 normal / as the viewer sees it
+  / as the viewer sees it with the filter):
+
+  | Type | Pair | normal | seen | seen, filter |
+  |---|---|---|---|---|
+  | Protanopia | red / green | 59.4 | 0.6 | 44.0 |
+  | | orange / yellow-green | 45.9 | 0.1 | 28.2 |
+  | | purple / blue | 25.5 | 3.2 | 19.1 |
+  | Deuteranopia | red / green | 66.9 | 2.2 | 27.0 |
+  | | orange / yellow-green | 39.8 | 1.1 | 13.4 |
+  | | purple / blue | 25.1 | 0.2 | 7.3 |
+  | Tritanopia | blue / green | 34.5 | 10.7 | 35.7 |
+  | | yellow / pink | 48.9 | 11.8 | 30.4 |
+  | | yellow / violet | 55.9 | 11.1 | 30.3 |
+
+  The test asserts seen < 12.5 without and at least 2x and +6 with the filter, 50 % in between. On random confusable
+  pairs (seen dE00 < 5, normal > 10; 4-12 k pairs per type) the mean goes 3.3 -> 8.4 (P), 3.3 -> 6.4 (D), 3.6 -> 5.6
+  (T). Strength is linear (50 % = the halfway matrix, 0 % = identity).
+
+  Clipping: the matrix is a plain linear map, so saturated colours land outside the gamut (at 100 % ~30 % of the RGB
+  cube overshoots by > 0.05 linear for P / D, ~15 % for T; greens get negative blue) and the shader clamps. Measured
+  against a luminance-preserving in-gamut mapping the clamp loses almost nothing (random confusable pairs 8.35 / 6.43 /
+  5.64 vs 8.61 / 6.46 / 5.83 dE00), so it stays; the test keeps the clamp at >= 90 % of the in-gamut result per pair,
+  and low-saturation colours (channels within 0.05) never leave the gamut by more than 0.02.
+
+  The trade-off (inherent to Fidler's method, not a bug): what is gained on the confused axis is taken from others
+  (for protanopia the green row becomes ~(R + G) / 2). Averaged over all random colour pairs the seen difference drops
+  8-11 %, and on the session-4 boss arena (2026-12-08, a dark blue / cyan scene with few reds and greens, CPU
+  emulation on the no-filter shot) the seen local contrast drops 3.36 -> 3.02 (P), 3.25 -> 3.14 (D), 3.57 -> 3.42 (T)
+  and the dominant colours' mean dE00 37.1 -> 34.0 / 36.7 -> 35.2 / 37.2 -> 32.8. Scene pairs that gain: deutan
+  yellow blob / red boss name 27.0 -> 37.1, red / health green 29.8 -> 34.9, protan yellow / health green
+  5.8 -> 11.2, tritan blue beam / cyan glow 38.1 -> 46.1, yellow / red 42.6 -> 56.3. Pairs that lose: protan dark
+  purple blob / blue floor 9.8 -> 3.6, tritan yellow / health green 27.4 -> 14.3. So the filter helps where the
+  game's information is in the confused colours (red vs green bars, markers, rarity colours) and costs a little in
+  scenes without them; that is what the strength slider is for. The in-game shots match the shader's matrix: mapped
+  back through the inverse filter only 0.6-0.9 % of their pixels leave the gamut (0 % expected bar JPEG noise and the
+  unfiltered HUD) against 2.2-28 % for the no-filter shot.
 - **Flash reduction**: a temporal limit on how fast the 3D picture may brighten, region by region, before the HUD
   (so the HUD and menus opening are never dimmed), in the post chain after sharpening. Per frame: the frame is
   copied at a quarter size (StretchRect, linear); `flash_tiles.hlsl` reduces it to 32 x 18 tile lumas (gamma-space
