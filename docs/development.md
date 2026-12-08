@@ -1703,8 +1703,12 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   e.g. `vo_z1_mq1_dlg04_line02_maker_eld`; scripts.obsp has 4686 `vo_` names; `DialogVO.Speaker` is filled in only 41
   of them, with `MC` / `Death`, so it is no source) **[C]**; posted through the sound manager's PostEvent wrapper, which
   `fixes/audio` hooks (`audio::SetVoiceWatcher`, events that started). The speaker is the name's last part before an
-  optional take number and variant letter (`subtitlelogic::SpeakerOf`; only speakers listed in `kSpeakers`). A new line
-  takes the newest voice event posted within 4 s before it (or 0.8 s after it), each event once; the next part of the
+  optional take number and variant letter (`subtitlelogic::SpeakerOf`; only speakers listed in `kSpeakers`). The game
+  posts generic events around a line (`VO_Maker_Warrior_End`, the line, `VO_Maker_Warrior_Start`, lip sync / animation
+  markers, all in the same millisecond) **[C]** (log 2026-12-08), so the newest 8 events are kept and a new line takes,
+  of those posted within 4 s before it (or 0.8 s after it), the line event (`..._lineNN_<tag>`) first, else one with a
+  known speaker, else the newest (`subtitlelogic::PickVoice`); each event once (all up to the newest count as used);
+  the next part of the
   same line (the text changes without going empty for more than 0.6 s) keeps the speaker **[U]**: the order and timing
   of voice event and text, and whether the event names carry a prefix, are logged (`Subtitles: voice event ...`,
   `Subtitles: line ... speaker ...`). The Bink cutscenes' voices are in the video files: no event, no name **[C]**.
@@ -1732,6 +1736,42 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   player chose; the prompts are a small corner part whose place is DS2Fix's to choose already. Logged: `Subtitles: line
   on screen at ...` (first lines), `HUD: button prompts ... moved N px off the subtitles (...)`. Unit tests:
   `tests/test_promptsubs.cpp`.
+- **Who the speaker parts are** (2026-12-08, scripts.obsp): an NPC's description holds `CharacterClass`, `Label` (the
+  text key of the name the game shows, e.g. on its merchant / trainer screen) and its `Emotes` (the bark voice events),
+  which ties a bark part to a character; quest objective names (`z1sq13_obj3b_return_to_karn_ask_stone`) and dialogue
+  stages tie the line parts to the same NPCs **[C]**. Where a key exists the name is the game's text for it, looked up
+  at run time (`patches::kLocalize`, logged once per name: `Subtitles: speaker name for ...`), else the English name in
+  the table. The translated text is in `media.upak` (encrypted), so the English of the keys is not known offline **[U]**.
+
+  | Part(s) | Name | Evidence |
+  |---|---|---|
+  | `death`, `deathbod` | Death | the player; `deathbod` = Book of the Dead variant |
+  | `maker_eld`, `elder`, `maker_elder` | Eideard | the elder's lines in the opening (confirmed in game earlier) |
+  | `maker_sha` | Muria | `MakerShamanQuestGiver` = merchant `base/merchant_shaman`, Label `$Merchant.Muria.Name` |
+  | `forge_sis`, `forge_sister` | Alya | `MakerForgeSisterNPC`, Label `$Merchant.Alya.Name`; her line "The name's Alya" |
+  | `forge_bro`, `forge_brother` | Valus | `MakerFBrotherQuestGiver`; Alya: "that's my brother, Valus" |
+  | `maker_war`, `maker_warrior`, `warrior` | Thane | `MakerWarriorNPC` (`base/trainer_maker_warrior`), Label `$Character.Thane.Name`, emotes `combat_maker_warrior` / `task_*_warrior`; 49 of 60 lines in `DialogStage_Thane_Z1TWN02` |
+  | `maker_you`, `youngin` | Karn | `MakerMaleKillQuestGiver`, Label `$UI.Karn`, emotes `*_youngin`; objectives `return_to_maker_youngin` (SQ9/10) and `return_to_karn` (SQ13, where the `maker_you` lines are) |
+  | `angel_guard` | Nathaniel | `Nathaniel_QUEST` / merchant `base/merchant_nathaniel`, Label `$Merchant.Nathaniel.Name`, emotes `*_angel_guard` |
+  | `blade_mas`, `blade_master` | Draven | trainer `base/trainer_blademaster` (`BladeMaster`), Label `$Merchant.Draven.Name`; `DialogStage_BladeMaster` |
+  | `crunch` | Blackroot | `BlackRoot`, Label `$Creature.Blackroot.Name`, emotes `*_crunch`; SQ11 objective `return_to_blackroot`, `DialogStage_Blackroot_Z1OS01` |
+  | `mad_smith` | Mad Smith | `MadSmith_DLC60_NPC`, Label `$Creature.MadSmith.Name` |
+  | `hunter` | Hunter | `HunterDLC90`, Label `$Creature.Hunter.Name` (DLC 90 lines) |
+  | `crucible_champion`, `defeat_champion`, `complete_stage` | Kargon | `Kargon`, Label `$Creature.Kargon.Name`, the Crucible emotes |
+  | `ostegoth` / `vulgrim` / `uriel` | Ostegoth / Vulgrim / Uriel | merchant Labels `$Merchant.Ostegoth.Name`, `.Vulgrim.Name`, `.UrielDLC90.Name` |
+  | `archon` / `scribe` / `samael` / `crowfather`, `crow_father` / `absalom` | Archon / Scribe / Samael / Crowfather / Absalom | boss name keys `$Boss.Z3_AO_Archon.Name`, `Z3_LD_Scribe`, `Z4_LD_Samael`, `Z0_Crowfather`, `Z5_WS_Absolom` (`archon_npc`, `AbsolomNPC` Labels) |
+  | `phariseer` / `judicator` | Phariseer / Judicator | `Gear_Pharisee` / `Gear_Judicator` Labels `$Boss.Z2_MD2_DeadLord.Name` / `Z2_MD3_DeadLord`; `PhariseersTomb` / `JudicatorsTomb` |
+  | `chancellor` | Chancellor | `Z2_Chancellor`, `DialogStage_Chancellor_Common`; no name key (title) |
+  | `dead_king` | Dead King | `EternalThrone_King`, `DLG_Z2MQ3_THRONE_KING_GREETING`, `DialogStage_DeadKing`; no name key (title) |
+  | `throne_gua`, `throne_guard_1/2` | Throne Guard | `Undead_Guard` / `_v2`, emotes `*_throne_guard_1/2`; no name key (title) |
+  | `sleep_war`, `sleeping_war`, `sleeping_warden` | Warden | `SleepingGuardian`, `DialogStage_SleepingWarden_*`, MQ6 objective `talk_to_warden`; no name key |
+  | `shattered_con` | Shattered Guardian | `DialogStage_ShatteredGuardian_Z1OS05` / `SG_Reformed`, quest items `guardianheart`; no name key |
+  | `forge` | Forge | the DLC 60 boss (`forge_dlc`, `Forge_Intro` plays the `_forge` lines, `vo_combat_forge` its taunt); no name key |
+
+  Barks two NPCs share get no name: the Mad Smith's shop lines are Thane's (`attention_warrior`, `no_info_warrior`,
+  `buy_maker_warrior`, `buy_upgrade_maker_warrior`), the Hunter's fight lines Absalom's (`combat_`, `low_health_`,
+  `player_death_`, `player_ko_`, `reaper_form_absalom`). Generic enemies' taunts (legion, liches, constructs, Wicked K,
+  ...) get none either.
 
 ## How the menu text size and the item name tags work
 
