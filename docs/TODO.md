@@ -349,6 +349,12 @@ Open decisions:
   "RTX" in the name); notes in docs/development.md, "Renderers". (2026-11-28)
 
 - [ ] **Performance follow-ups** (2026-12-08, performance audit; numbers in docs/development.md, Performance):
+  - **Queued next (the user, 2026-12-09), in this order:** (1) loadtimes bookkeeping off outside loads (our code,
+    measure before / after); (2) job workers measured in a heavy scene; (3) a still picture behind the pause menu:
+    draw the frozen world once when it opens and show that image instead of redrawing (world thread and driver near
+    zero while paused); check the menu's darkening / blur, Options resolution changes while paused, Restart from
+    checkpoint, photo mode and the camera editor; (4) measure NVIDIA's threaded optimization on / off (a player
+    setting in the NVIDIA Control Panel; document the result, DS2Fix doesn't change it).
   - Job workers: 7 x 3-8 % of a core in every screen, ~385 semaphore round trips per frame (docs/development.md,
     Performance, CPU per thread). Measure the game tick with fewer workers in a heavy scene (combat, streaming) before
     changing the cap (2026-12-09).
