@@ -197,3 +197,59 @@ TEST_CASE("KeyCombos: reset forgets a held-back press") {
     s.Up();  // release of a key the gate thinks is up: passes (the game ignores it)
     CHECK(s.game == "R");
 }
+
+TEST_CASE("KeyCombos mouse: only the middle button and Mouse 4 / 5 take a modifier") {
+    CHECK(ComboButton(0x04));
+    CHECK(ComboButton(0x05));
+    CHECK(ComboButton(0x06));
+    CHECK_FALSE(ComboButton(0x01));  // left: clicks the menus, attacks
+    CHECK_FALSE(ComboButton(0x02));  // right
+    CHECK_FALSE(ComboButton(0x03));  // VK_CANCEL, not a button
+    CHECK_FALSE(ComboButton('1'));
+    for (auto& b : kMouseButtons) CHECK(IsMouseVk(b.vk));
+    CHECK_FALSE(IsMouseVk(0x03));
+    CHECK_FALSE(IsMouseVk(0x70));
+}
+
+TEST_CASE("KeyCombos mouse: the raw input flags are one down / up pair per button, never the wheel") {
+    uint16_t all = 0;
+    for (auto& b : kMouseButtons) {
+        CHECK(b.up == b.down << 1);
+        CHECK((all & (b.down | b.up)) == 0);
+        all |= b.down | b.up;
+    }
+    CHECK(all == 0x03FF);
+    CHECK((all & 0x0400) == 0);  // RI_MOUSE_WHEEL
+    CHECK((all & 0x0800) == 0);  // RI_MOUSE_HWHEEL
+}
+
+TEST_CASE("KeyCombos mouse: a combo press and its release become the spare key's") {
+    uint8_t active = 0, spare = 0;
+    CHECK(ButtonDown(active, 0x7C) == Btn::kPressSpare);  // Shift held + Mouse 4 -> F13
+    CHECK(active == 0x7C);
+    // The modifier is let go before the button: the release still pairs with the spare key's press.
+    CHECK(ButtonUp(active, spare) == Btn::kReleaseSpare);
+    CHECK(spare == 0x7C);
+    CHECK(active == 0);
+}
+
+TEST_CASE("KeyCombos mouse: without a combo the button is untouched") {
+    uint8_t active = 0, spare = 0;
+    CHECK(ButtonDown(active, 0) == Btn::kPass);
+    CHECK(active == 0);
+    CHECK(ButtonUp(active, spare) == Btn::kPass);
+    CHECK(spare == 0);
+    // A plain press, then the modifier, then the release: still the button's own release.
+    CHECK(ButtonDown(active, 0) == Btn::kPass);
+    CHECK(ButtonUp(active, spare) == Btn::kPass);
+}
+
+TEST_CASE("KeyCombos mouse: a second press before the release keeps the first spare key down") {
+    uint8_t active = 0, spare = 0;
+    CHECK(ButtonDown(active, 0x7D) == Btn::kPressSpare);
+    CHECK(ButtonDown(active, 0) == Btn::kHide);     // release lost: the game still holds F14, no plain press now
+    CHECK(ButtonDown(active, 0x7E) == Btn::kHide);  // nor another spare key
+    CHECK(ButtonUp(active, spare) == Btn::kReleaseSpare);
+    CHECK(spare == 0x7D);
+    CHECK(ButtonDown(active, 0) == Btn::kPass);
+}

@@ -667,6 +667,25 @@ void LayoutWarning(void* root, bool tall) {
     g_errorTall = true;
 }
 
+// Combo hint: while the prompt waits for a key, its empty second warning line (m_ErrorReason2) says how to bind a combo,
+// in the instructions' grey and a little smaller; it may wrap to two lines, so the warning layout makes room as for the
+// swap line. Written when the movie asks for a key (requestKeyRemapping) with that line empty: the prompt has just
+// opened, or a forbidden key cleared it. An "already mapped" message fills the line first and keeps it.
+constexpr const char* kComboHint =
+    "<p align='center'><font size='20' color='#999999'>For a combo, hold Shift / Ctrl / Alt and press a key, middle "
+    "mouse or Mouse 4 / 5</font></p>";
+bool g_comboHint = false;  // the hint was written during the current CallbackKeyRemapResponse (or since the prompt opened)
+
+void ShowComboHint(void* root) {
+    if (!keycombos::Enabled()) return;
+    std::string text;
+    if (!gfx::GetString(root, (std::string(kErrorField) + ".text").c_str(), text) || !text.empty()) return;
+    if (!gfx::SetString(root, (std::string(kErrorField) + ".htmlText").c_str(), kComboHint)) return;
+    g_comboHint = true;
+    LayoutWarning(root, true);
+    logger::Info("KeyBinds: key prompt shows the combo hint ({:.0f} px of text)", Num(root, std::string(kErrorField) + ".textHeight"));
+}
+
 // The game answering getMoveList on the Key Bindings category: forward it, then decorate the rows. Also adds the
 // "press again to swap" line under the game's AlreadyMapped message, and shows a combo's name as the prompt's key.
 bool OnInvoke(void* root, const char* path, const gfx::Value* args, unsigned n) {
@@ -678,6 +697,7 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* args, unsigned n) 
         if (!hint) g_pending = {};  // a remap, Esc or another message: a later press of the same key warns again
         double scroll = -1;  // a remap closes the prompt, which scrolls the list to the top: keep its place
         gfx::GetNumber(root, "_root.m_PageMC.m_List.scrollPosition", scroll);
+        g_comboHint = false;
         // The movie fills in "already mapped to: <action>", or closes the prompt and reloads the list.
         gfx::ForwardInvoke(root, path, args, n);
         if (!hint) g_saveDue = true;  // the game has bound the key (or the prompt was cancelled)
@@ -687,7 +707,7 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* args, unsigned n) 
             html += "<p align='center'><font color='#ffcc66'>Press it again to swap</font></p>";
             gfx::SetString(root, (std::string(kErrorField) + ".htmlText").c_str(), html.c_str());
         }
-        LayoutWarning(root, hint);
+        LayoutWarning(root, hint || g_comboHint);  // a forbidden key asks again: the combo hint is back
         // The key the prompt shows: a combo's spare key reads "Unlocalizable_Key" (or F13); show the combo.
         const char* field = "_root.m_PageMC.m_RemapWindow.m_MoveKey.htmlText";
         std::string key;
@@ -979,6 +999,10 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
     const char* target = a[0].Str();
     const char* fn = a[1].Str();
     if (!target || !fn) return false;
+    if (std::strcmp(fn, "requestKeyRemapping") == 0) {  // the prompt waits for a key
+        ShowComboHint(root);
+        return false;
+    }
     if (std::strcmp(target, "Gamepad") != 0 || std::strcmp(fn, "resetKeyBindings") != 0) return false;
     // Confirmed: the game resets. Every call within the window goes through: the movie makes a second
     // resetKeyBindings call a frame after the first (log: "confirmed", then the question again 16 ms later), and

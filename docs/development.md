@@ -219,6 +219,20 @@ the keys' direction at the turn speed (keeping the keys' length), in `src/smooth
 keys returns zero at once; turns of 135 degrees or more are not eased. An in-game check (an in-game check flag file)
 presses W, W+D, D, W, S with the setting off and on and logs the direction the game gets over time.
 
+## How key combos work
+
+The game binds one key per action, so a combo (Shift + 1, Ctrl + Mouse 4, ...) is bound through a spare key nobody
+can press, F13 to F24: in the Key Bindings prompt DS2Fix hands the game that spare key instead of the key or button
+pressed while a modifier is held, and remembers spare key -> combo in `[KeyCombos]` (and a copy next to
+`controls.dcon`). In play, the raw input key filter turns a combo key's press into the spare key's press while its
+modifier is held and pairs its release with it; the raw mouse filter does the same for the middle button and Mouse 4 /
+5 (their button flag is cleared, the spare key is sent with `SendInput`; movement and the wheel are untouched). Left /
+right are never combos: they click the menus and the prompt, and Windows' swapped buttons would break the lost-release
+check. While the prompt waits for a key, its empty second warning line shows "For a combo, hold Shift / Ctrl / Alt and press
+a key, middle mouse or Mouse 4 / 5" (`keybinds.cpp`; not "mouse button": left / right don't combine). The modifier's own action (Wait: on a tap's release or after 50 ms held) is
+in `src/keycombologic.h`, unit tested with the mouse button pairing in `tests/test_keycombos.cpp`; the details are at
+the top of `src/fixes/keycombos.cpp`.
+
 ## How the sacrifice carry-over works
 
 An item's properties are `ItemModifier` objects in a list on the item; a special ability is the modifier labelled
