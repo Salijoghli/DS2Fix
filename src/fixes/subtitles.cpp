@@ -15,10 +15,13 @@
 // block at the chosen opacity. The movie's own background clip has no shapes in this build (the game's showBG draws
 // nothing), so the box is DS2Fix's for every line.
 // Speaker names: a dialogue line's voice is a sound event named after the line ("vo_z1_mq1_dlg04_line02_maker_eld"),
-// posted when the line starts (fixes::audio::SetVoiceWatcher). A new subtitle line takes the speaker of the newest
-// voice event posted within 4 s before it (or up to 0.8 s after it), each event once; the following parts of the same
-// line (the subtitle stays up) keep that speaker. Known speakers (subtitlelogic::kSpeakers) get "<Name>: " in gold in
-// front of the line. The video cutscenes' voices are in the video files (no event), so their lines get no name.
+// posted when the line starts (fixes::audio::SetVoiceWatcher). The game posts generic events around it too
+// ("VO_Maker_Warrior_Start" / "_End", lip sync markers), so the newest few are kept and a new subtitle line takes the
+// speaker of the line event among those posted within 4 s before it (or up to 0.8 s after it), else of one with a known
+// speaker, else the newest (subtitlelogic::PickVoice); each event once. The following parts of the same line (the
+// subtitle stays up) keep that speaker. Known speakers (subtitlelogic::kSpeakers) get "<Name>: " in gold in front of the
+// line: the game's own text for the name when it has one (its localization lookup, patches::kLocalize), else the
+// table's English name. The video cutscenes' voices are in the video files (no event), so their lines get no name.
 // Logged: the first voice events and the first lines with the speaker found (DS2Fix.log, "Subtitles:").
 // Where the line is on screen (Track, always, whatever the options): handed to the HUD, which keeps the button prompts
 // off it (LineOnScreen; fixes/hud.cpp).
@@ -30,6 +33,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <string>
 
 #include "config.h"
@@ -38,6 +42,8 @@
 #include "fixes/hud.h"
 #include "gfx.h"
 #include "log.h"
+#include "memory.h"
+#include "patches.h"
 #include "subtitlelogic.h"
 #include "timing.h"
 
@@ -61,37 +67,76 @@ std::atomic<int> g_serial{1};  // +1 on every Reload: lay the line out again
 std::atomic<DWORD> g_gameThread{0};
 bool g_installed = false;  // hooks in place (Reload sets the voice watcher)
 
-// The newest voice event (any thread writes, the game thread reads).
+// The newest voice events (any thread writes, the game thread reads): a ring of kVoices.
+constexpr int kVoices = 8;
+struct Posted {
+    char name[96] = {};
+    uint64_t ms = 0, seq = 0;
+};
 SRWLOCK g_voLock = SRWLOCK_INIT;
-char g_voName[96] = {};
-uint64_t g_voMs = 0, g_voSeq = 0;
+Posted g_voRing[kVoices];
+uint64_t g_voSeq = 0;
 std::atomic<int> g_voLogged{0};
 
 struct Voice {
     std::string name;
     uint64_t ms = 0, seq = 0;
 };
-Voice LastVoice() {
-    Voice v;
+
+// The voice event that gives a line its speaker (subtitlelogic::PickVoice) among those not used yet (seq > consumed)
+// posted at or after fromMs; `newest` = the newest event's seq (all up to it count as used once a line took one).
+bool PickVoice(uint64_t consumed, uint64_t fromMs, Voice& out, uint64_t& newest) {
+    Posted copy[kVoices];
     AcquireSRWLockShared(&g_voLock);
-    v.name = g_voName;
-    v.ms = g_voMs;
-    v.seq = g_voSeq;
+    std::memcpy(copy, g_voRing, sizeof copy);
+    newest = g_voSeq;
     ReleaseSRWLockShared(&g_voLock);
-    return v;
+    sl::VoiceEvent ev[kVoices];
+    for (int i = 0; i < kVoices; ++i) ev[i] = {copy[i].name, copy[i].ms, copy[i].seq};
+    int at = sl::PickVoice(ev, kVoices, consumed, fromMs);
+    if (at < 0) return false;
+    out = {copy[at].name, copy[at].ms, copy[at].seq};
+    return true;
 }
 
 void OnVoicePosted(const char* name, uint32_t) {
     if (!name || !sl::IsVoice(name)) return;
     AcquireSRWLockExclusive(&g_voLock);
-    strncpy_s(g_voName, name, _TRUNCATE);
-    g_voMs = timing::Ms();
     ++g_voSeq;
+    Posted& p = g_voRing[g_voSeq % kVoices];
+    strncpy_s(p.name, name, _TRUNCATE);
+    p.ms = timing::Ms();
+    p.seq = g_voSeq;
     ReleaseSRWLockExclusive(&g_voLock);
-    if (g_voLogged.fetch_add(1) < 30) {
+    if (g_voLogged.fetch_add(1) < 60) {
         const char* who = sl::SpeakerOf(name);
         logger::Info("Subtitles: voice event '{}' (speaker {})", name, who ? who : "not known");
     }
+}
+
+// The name shown for a voice event's speaker: the game's text for the entry's key (in the player's language) when the
+// game has it, else the English name; nullptr when not known. Game thread (the lookup reads the game's text table).
+using Localize_t = bool(__fastcall*)(const char*, void**);  // (key with '$', Entry** out); Entry+8 = text
+Localize_t g_localize = nullptr;
+std::string g_names[std::size(sl::kSpeakers)];  // the game's text per entry, "" none (looked up once)
+bool g_looked[std::size(sl::kSpeakers)] = {};
+
+const char* ShownName(const std::string& event) {
+    const sl::Speaker* s = sl::FindSpeaker(event);
+    if (!s || !s->name) return nullptr;
+    size_t i = static_cast<size_t>(s - sl::kSpeakers);
+    if (s->key && g_localize && !g_looked[i]) {
+        g_looked[i] = true;
+        void* entry = nullptr;
+        if (g_localize(s->key, &entry) && entry) {
+            const char* t = *reinterpret_cast<const char* const*>(static_cast<char*>(entry) + 8);
+            if (t && t[0] && t[0] != '$') g_names[i] = t;
+        }
+        logger::Info("Subtitles: speaker name for '{}': {} ({})", s->token, g_names[i].empty() ? s->name : g_names[i],
+                     g_names[i].empty() ? "English, the game's text " + std::string(s->key) + " not found"
+                                        : "the game's text " + std::string(s->key));
+    }
+    return g_names[i].empty() ? s->name : g_names[i].c_str();
 }
 
 // Per subtitle movie (the video cutscenes may use another instance of it).
@@ -185,10 +230,11 @@ void NewLine(void* root, Movie& m, uint64_t now) {
     bool continued = m.current && m.emptySince == 0;
     if (!continued && m.current && m.emptySince && now - m.emptySince <= kChunkGapMs) continued = true;
     m.emptySince = 0;
-    Voice v = LastVoice();
-    if (v.seq > m.consumed && v.ms + kVoiceBeforeMs >= now) {
-        m.consumed = v.seq;
-        ApplySpeaker(root, m, sl::SpeakerOf(v.name));
+    Voice v;
+    uint64_t newest = 0;
+    if (PickVoice(m.consumed, now > kVoiceBeforeMs ? now - kVoiceBeforeMs : 0, v, newest)) {
+        m.consumed = newest;
+        ApplySpeaker(root, m, ShownName(v.name));
         LogLine(m, "voice event", &v, now);
     } else if (continued) {
         ApplySpeaker(root, m, m.current);
@@ -308,11 +354,12 @@ void Draw(void* root) {
             m.awaiting = false;
             if (!m.speaker) LogLine(m, "no voice event", nullptr, now);
         } else {
-            Voice v = LastVoice();
-            if (v.seq > m.consumed && v.ms + kVoiceBeforeMs >= m.lineMs) {
-                m.consumed = v.seq;
+            Voice v;
+            uint64_t newest = 0;
+            if (PickVoice(m.consumed, m.lineMs > kVoiceBeforeMs ? m.lineMs - kVoiceBeforeMs : 0, v, newest)) {
+                m.consumed = newest;
                 m.awaiting = false;
-                ApplySpeaker(root, m, sl::SpeakerOf(v.name));
+                ApplySpeaker(root, m, ShownName(v.name));
                 LogLine(m, "voice event after the text", &v, now);
             }
         }
@@ -430,6 +477,7 @@ void Install() {
     }
     framelimiter::AddTickListener(OnTick);
     hud::AddDrawListener(OnDraw);
+    g_localize = reinterpret_cast<Localize_t>(memory::Resolve(patches::kLocalize));
     g_installed = true;
     Reload();
     logger::Info("Subtitles: installed (size {:.0f}%, background {}, speaker names {}{})", g_size.load(),
