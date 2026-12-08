@@ -26,6 +26,7 @@
 #include "fixes/sacrifice.h"
 #include "fixes/foundry.h"
 #include "fixes/hud.h"
+#include "fixes/rename.h"
 #include "fixes/rolleyball.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
@@ -332,6 +333,10 @@ void Testing() {
     if (ImGui::Checkbox("Foundry: third heartstone", &thirdStone)) fixes::foundry::SetThirdStoneFix(thirdStone);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Karn is asked again when the third heartstone lies in Rm12 and he never picked it up");
+    bool rename = fixes::rename::Enabled();
+    if (ImGui::Checkbox("Rename: Change Name on maxed possessed weapons", &rename)) fixes::rename::SetEnabled(rename);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the item popup's Change Name row and the name editor; off: the game's PC popup");
 }
 // Developer switches kept in DS2Fix.ini but not on the Mod Settings page or the player tabs ([CrashLog] Enabled,
 // [Debug] VerboseLog; missing keys read as the defaults). Saved to the ini.

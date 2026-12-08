@@ -44,6 +44,11 @@ void AddMouseFilter(void (*fn)(RAWMOUSE& m));
 // True while one of the game's windows is the active (foreground) window. No input may reach the game or a DS2Fix
 // feature otherwise; the helpers below are the only way features read keys / the pad or send keys themselves.
 bool IsGameActive();
+// A DS2Fix text entry is open (fixes/rename.cpp: a weapon name being typed): KeyDown, HotkeysAllowed and
+// PressedBindableKey see no key meanwhile, so no DS2Fix hotkey (menu key, HUD key, ...) fires while the player types.
+// Any thread.
+void SetTextEntry(bool on);
+bool TextEntry();
 // GetAsyncKeyState(vk) is down, and the game is active (not a key typed in another app).
 bool KeyDown(int vk);
 // DS2Fix's key bindings (menu key, HUD key) may act now: the game is active, no Alt or Windows key is held (Alt+Tab,

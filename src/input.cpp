@@ -350,16 +350,21 @@ DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
 
 bool IsGameActive() { return GameActive(); }
 
-bool KeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) && GameActive(); }
+std::atomic<bool> g_textEntry{false};
+void SetTextEntry(bool on) { g_textEntry = on; }
+bool TextEntry() { return g_textEntry; }
+
+bool KeyDown(int vk) { return !g_textEntry && (GetAsyncKeyState(vk) & 0x8000) && GameActive(); }
 
 bool HotkeysAllowed() {
-    if (!GameActive()) return false;
+    if (!GameActive() || g_textEntry) return false;
     if (PhysicalKeyDown(VK_MENU) || PhysicalKeyDown(VK_LWIN) || PhysicalKeyDown(VK_RWIN)) return false;
     return GetTickCount64() - g_lastInactive.load() >= 300;
 }
 
 int PressedBindableKey() {
-    if (!GameActive() || PhysicalKeyDown(VK_MENU) || PhysicalKeyDown(VK_LWIN) || PhysicalKeyDown(VK_RWIN)) return 0;
+    if (!GameActive() || g_textEntry || PhysicalKeyDown(VK_MENU) || PhysicalKeyDown(VK_LWIN) || PhysicalKeyDown(VK_RWIN))
+        return 0;
     for (int vk = 3; vk < 255; ++vk) {  // not the left / right mouse buttons (used to click the row)
         if (vk == VK_ESCAPE || !config::KeyBindable(vk)) continue;
         if (GetAsyncKeyState(vk) & 0x8000) return vk;

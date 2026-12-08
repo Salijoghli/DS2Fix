@@ -613,7 +613,8 @@ bool DescriptionShown(bool skills) {
 }
 
 bool MenuOpen() {
-    if (input::Blocked() || radialmenu::Open() || worldmap::IsOpen() || keycombos::PromptOpen()) return false;
+    if (input::Blocked() || input::TextEntry() || radialmenu::Open() || worldmap::IsOpen() || keycombos::PromptOpen())
+        return false;
     // Inventory grid: the wheel would move the grid under "More Info". Except the possessed weapon upgrade's
     // sacrifice list, which has no other wheel use.
     if (itemhelp::InventoryOpen()) return itemhelp::FeedListOpen();
