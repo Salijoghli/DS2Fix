@@ -71,4 +71,13 @@ inline Video VideoStep(VideoWatch& w, const void* bink, unsigned open, double no
     return Video::kTurnSoundOff;
 }
 
+// ---- Actor light released twice (fixes/actorlight.cpp): the exit crash at Darksiders2.exe+0x524B1F ----
+// The game's "remove the actor's omni light" releases the light twice (two decrements of its reference count) though
+// the actor holds one reference: the first frees the light, the second writes into the freed memory. DS2Fix skips
+// the first one when the count it reads is a live one (the actor's reference, maybe others), so the second release,
+// which also clears the actor's pointer, is the only one. A count that is no live count (0 or less, the game's
+// 0xDEADDEAD "destroyed" mark, garbage) is left to the game.
+constexpr int32_t kMaxLiveRefs = 0x100000;
+inline bool SkipFirstLightRelease(bool haveLight, int32_t refs) { return haveLight && refs >= 1 && refs < kMaxLiveRefs; }
+
 }  // namespace smallfix
