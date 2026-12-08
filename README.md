@@ -24,6 +24,7 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - Known quest bugs: The Foundry's second heartstone, The Bloodless kill credit, the Drenchfort push ball, enemies
   that get stuck in arena fights, scenes that never end, a menu left invisible while holding the controls
 - Minimap markers stay on the minimap on ultrawide screens
+- A rare crash when closing the game or leaving an area, errors after the end credits
 - Crash and freeze logs, with a one-click problem report
 
 **Display and graphics**
@@ -40,25 +41,32 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - Free-moving radial menu with the mouse, smooth keyboard movement, gear switching with the mouse wheel
 - Soul Splitter with the wheel: middle click splits, carried objects still get the middle click, a Tab-wheel pick
   ends it, it comes back after riding Despair; the gear icon and ammo pips stay steady
-- Key combos: bind Shift, Ctrl or Alt + a key (e.g. Shift + 1) on the Key Bindings screen; picking a key that is
-  already taken swaps the two actions. Alt-Tab and the Windows key never trigger DS2Fix keys
+- Key combos: bind Shift, Ctrl or Alt + a key or mouse button (e.g. Shift + 1, Shift + Mouse 4) on the Key Bindings
+  screen; picking a key that is already taken swaps the two actions. Alt-Tab and the Windows key never trigger DS2Fix
+  keys
 - Pickup guns (Salvation on Earth): no recoil, steady aim, every attack works on a Soul Splitter body
 
 **Interface and menus**
-- Hide parts of the HUD, choose a HUD layout and corner; keep the health bars, potions and gilt on screen
+- One row per HUD part (Auto, Always shown, Hidden), a HUD layout and corner; H keeps the whole HUD hidden
 - Optional: the boss's name at the top of the screen
 - Item panels explain every special ability of an item and say when it scales with Death's level
 - Menu scrolling (skill tree and descriptions too) and clickable button prompts
 - Right click leaves NPC conversations
-- A Mod Settings page in the pause and title menu, with a tooltip on every row
+- A Mod Settings page in the pause and title menu, with a tooltip under every row
 - Restart from checkpoint in the pause menu
-- Skip intro videos (no logo flicker) and short in-game scenes: Space or a left click (Esc pauses)
+- Skip intro videos (no logo flicker) and short in-game scenes: Space or a left click (Esc pauses); skipping and
+  the Skip prompt can be switched off, and the prompt moves off the subtitles
 - Start straight in your last save, without the title screens
 
 **Inventory and shops**
 - Gear categories hold 42 items instead of 21
+- Name a fully upgraded possessed weapon (Change Name, as on console)
 - Sacrificed weapons can pass a special ability to a possessed weapon; legendaries can be sacrificed too
 - Shops: the "Random Item" popup only for boxes that roll their item; merchant lists scroll after a Buy / Sell question
+
+**Accessibility**
+- Colour-blind filter and a centre dot
+- Larger subtitles with a background box and speaker names; larger menu text
 
 **World map, saves and extras**
 - Zoom, pan, set waypoints, and see collectibles (pages, relics, stonebites and more) that stay put when zooming
