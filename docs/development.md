@@ -1203,30 +1203,64 @@ submits buffers is safe.
 
 ### Sound captions
 
-`fixes/captions.cpp` listens to the PostEvent hook (`fixes::audio::SetCaptionWatcher`: event name, playing ID and the
-Wwise game object, `r15` at `kAudioPostEventDone`) and looks the name up in `captionlogic::kRules` (unit-tested):
-exact names from the game's UI sound list and SoundDesc tables in `media/scripts.obsp` (`UI_Death_low_health_heartbeat`,
-`UI_quest_objective_complete`, `Pickup_Relic`, `Puzzle_Correct`, ...) and from `DS2Fix.log` (`Barrier_On`,
-`ball_switch_activate`), plus globs for enemy sounds (`*anticipation*`, `*_warning*`, `*_roar*`, ...) that never match
-names starting with Death's, UI, music or voice-over prefixes (enemy SoundDescs are in the compressed `media.upak`, so
-their exact names aren't known offline). Placed rules ask Wwise where the sound is: `AK::SoundEngine::Query::GetPosition`
-(game object) and `GetListenerPosition(0)`, both exported by the exe (called by their mangled names; this Wwise's
-AkSoundPosition is {Position, Orientation}, AkListenerPosition {Front, Top, Position}); `captionlogic::SideOf` gives
-left / right / behind with right = top x front (Wwise's left-handed axes). Lines go on a board (four lines, repeats
-refresh, 2.5 s plus a 0.5 s fade) that the overlay draws in `menu.cpp`'s present (ImGui foreground draw list).
-F2 > Dev > Testing "Captions: log sound event names" logs every event name once, for extending the table.
-Each rule's first caption is logged (`Captions: '<text>' for event '<name>' (<side>)`). Test aid: with captions on, the
-first 50 distinct event names heard while fighting (gameplay with a combat-like sound, `*atk*`, `*whoosh*`, ... in the
-last 5 s) are kept, and after two minutes of fighting without any caption they are logged in one line
-(`Captions: no caption in 120 s of fighting; ... events heard in the fights: ...`, `captionlogic::FightNames`).
-Enemy attack wind-ups are captioned from their `*_Atk_*_Start` / `*_Attack_*Start` sounds (the construct names in
-`scripts.obsp`: `Construct_Melee_Atk_Chop_Start`, `Construct_Boss_Attack_Start`, ...); the swing (`*_Whoosh`) and the
-hit (`*_Strike`, `*_Impact`) get none. The construct fight in the Forge Lands (session 2026-12-06-6) played no such
-sound; from the names it did log: `*_Spawn_Portal` / `*_Spawn*` "Enemies appearing", `*_Impact_Hard_Ground` "Heavy
-impact", `voc_*_Idle*` "Enemy nearby", `footstep_creature_large_*` "Large enemy moving". Enemy rules also skip names containing `player`, `_death_`, `dust` or `despair` and more prefixes
-(Death's footsteps, Dust, melee / throw / scythe whooshes, `hit_`, item actors, chests). Sounds that repeat have a
-`Rule::cooldown`: shown at most once per cooldown and side (`captionlogic::Cooldowns`; idle voices and large footsteps
-5 s).
+`fixes/captions.cpp`, logic in `captionlogic.h` (unit-tested, `tests/test_captions.cpp`). Two sources.
+
+**Combat, from the game's AI** (every enemy and boss, no per-enemy names). Monsters act through AI behaviour actions
+(AIBehaviorAction; the creature desc's CombatBehavior ComponentActions in `scripts.obsp`, e.g. Absalom's `AttackSwipe`,
+`AttackJump`, `AttackSwipeEnd`, `TurnR`, `EvadeBack`). Hooks (all mid hooks, `patches.h`):
+- `kCaptionActionBegin`, the entry of AIGenericAction::beginAction (0x1402F6C74): vtable slot 0x278 of AIGenericAction and
+  its subclasses (the script binding `beginAction`, 0x1402FAAFC, is `jmp [vtbl+0x278]`). It registers the action's
+  attack with the combat manager (AttackType +0x1A0, 1/3 melee, 2/4 ranged, Pressure +0x1A4; the same calls as the
+  script `registerMeleeAttack`) and sends OnBeginEvent (+0x210) to the monster (+0x190) and its target. Read: the
+  monster, its current target (Monster +0xA40, the `getCurrentTarget` binding 0x1402EBAD8), the action's ID (+0xD0,
+  AIBehaviorAction) and MoveState (+0x1E0) Names, AttackType. Offsets from the property copy functions (each follows
+  its property's registration, e.g. `lea rcx,[r8+0x1E0]; add rdx,0x1E0; jmp NameAssign` after MoveState's).
+- `kCaptionTargetAcquired`, in the monster's target scan (0x14057DE94): with no target before and one found (+0xC00) it
+  raises onTargetAcquired (`lea rdx` of that event's Name, 0x14057E076, hooked): rbx = monster, rdi = &found target.
+  MonsterDesc's AlertSound is the sound of this moment.
+- `kCaptionScriptAttack`, the script functions registerMeleeAttack / registerRangedAttack (0x1405B7910, rdx = actor),
+  which scripted monsters call themselves (dead_lord_champion).
+- Encounter spawns: `arena::SetSpawnedListener` (the SpawnMonsterEventModule step hook, new entries of its alive list).
+
+The hooks copy the monster (a reference held), the names and the type into a queue; the frame tick (game thread)
+classifies (`ClassifyAction`: the ID's words first, then the MoveState's: attack / atk / swipe / ... = "Enemy attack",
+heavy / slam / jump / leap / charge / ... = "Heavy attack coming", roar / taunt / scream = "Roar", summon = "Summoning",
+spawn / emerge = "Enemies appearing"; end / idle / turn / move / strafe / evade / stunned / ... = nothing; a non-zero
+AttackType makes an otherwise unnamed action an attack). No unblockable / telegraph flag exists on the action
+(IsUnblockable is a HitInfo flag, set per hit), so "Heavy attack coming" comes from the action's name.
+**Hostility**: every combat caption needs the game's isEnemy(actor, Death) (`kIsEnemy`, 0x1407199DC, the target of the
+script binding `isEnemy` 0x1405233C4, also called by the target scan and the AI): false if either is null, the same or
+dead (vtable 0x2A8), else the two faction IDs (0x14052043C: the object's override +0x98, else its description's
+FactionID +0x18; -1 neutral, -2 enemy of all) must differ. For an action / attack / alert Death must also be the
+monster's current target (`CombatShown`). So allies, NPCs, Death's summons and Despair (Death's faction or neutral)
+never get a line. Position: the monster's vtable getPosition (0x70); side from the rendered camera
+(`camera::RenderedCamera` / `RenderedAxes`: the view matrix's right row and -back): `SideOnScreen`, horizontal angle,
+ahead within 35 degrees, behind from 125. The boss manager's registered boss (`enemyinfo::RegisteredBoss`) gets its
+name in front. Log: `Captions: action '<ID>' (move state '<MoveState>', attack type N) of <desc name> -> <caption>`
+once per distinct action.
+
+**Sound names** (`kRules`): only the world and the UI (puzzle right / wrong, switches, barriers, relics, Book of the
+Dead, level up, wrath full, quest updates, low health), from the PostEvent hook (`fixes::audio::SetCaptionWatcher`).
+No enemy sound names: allies, NPCs and Despair play the same footsteps and voices and a sound can't be tied to its
+creature (report 2026-12-08: "every unit says large enemy moving"). Placed world sounds get their side from Wwise
+(`AK::SoundEngine::Query::GetPosition` / `GetListenerPosition(0)`, exported; `SideOf`). `Rule::quiet`: shown once while
+the sound goes on (the heartbeat). Coverage of every sound-like name in the game data: `tools/soundcoverage.py` ->
+`docs/sound-coverage.md` (the Wwise banks are packed in media.upak, so the names are the data names with sound naming
+conventions: an over-count).
+
+**Display**: `Board` (3 lines, newest at the bottom; a repeat of the same text refreshes its line; a full board drops its
+lowest-priority line, the oldest of those, for a new line of the same or higher priority: attacks > alerts / roars >
+world > movement; 2 s hold, 0.5 s fade). Text fields DS2Fix adds to the HUD movie (HUD update listener, game thread):
+`_root.ds2Cap0..2`, depth 15911.., `$MenuFontMedium` 22 (stage units, 1280 x 720 stage) white, `autoSize` centre,
+background box, scaled by Size; glyph check as the boss name's, and an arrow check (`◄►` against U+E000, the missing-glyph
+box): `LineText` puts `◄` / `►` or `<` / `>`, "(behind)". Place (`Anchor`, pixels): bottom of the lowest line at 78 % of
+the screen height; it only moves up, to clear the subtitle line (`subtitles::LineOnScreen`, drawn in the last 250 ms)
+and the boss health bar (`hud::Measured` BossHealth), when they overlap the caption column (middle half of the screen)
+and reach into the lines; never above 50 %; a new screen size starts over. If the fields can't be made, the overlay
+(`Active` / `Draw`, menu.cpp) draws the lines at the same place.
+
+F2 > Dev > Testing "Captions: log sound event names" logs every event name once. Test aid: after two minutes of
+fighting with no caption at all, the sound names heard are logged (`FightNames`).
 
 ## How menu narration works
 

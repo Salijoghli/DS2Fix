@@ -4,6 +4,11 @@
 // world. The table of sound events is captionlogic::kRules. See captions.cpp.
 
 namespace fixes::captions {
+// Being redesigned (combat events instead of sound names, one fixed place): disabled until then, like the enemy
+// randomizer; [Captions] in DS2Fix.ini is ignored and the Mod Settings rows are greyed out.
+constexpr bool kAvailable = false;
+inline bool Available() { return kAvailable; }
+
 void Install();  // after fixes::audio::Install (its sound event hook)
 void Reload();   // re-read [Captions] (menus)
 

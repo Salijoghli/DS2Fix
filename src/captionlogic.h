@@ -1,19 +1,27 @@
 #pragma once
-// Pure logic of the sound captions (src/fixes/captions.cpp), unit-tested: which Wwise sound events get a caption, the
-// side a sound comes from, and the lines on screen.
+// Pure logic of the sound captions (src/fixes/captions.cpp), unit-tested (tests/test_captions.cpp): which game events
+// and sound events get a caption, the side they come from, the lines on screen and where they go.
 //
-// Every sound the game makes is a Wwise event it posts by name (fixes::audio). The names below come from the game's
-// own data: the UI sound list and the SoundDesc tables in media/scripts.obsp (UI_*, Pickup_*, Puzzle_*), and event
-// names seen in DS2Fix.log (Barrier_On / Barrier_Off, ball_switch_activate). Enemy sounds live in the actors' data
-// (media.upak, compressed), so the enemy rules match parts of a name (`*anticipation*`, `*_roar*`) rather than whole
-// names, and only names that are not Death's own, the UI's, music or voice-over.
+// Two sources:
+//  - Combat (the game's own AI, every enemy and boss): an enemy starting an AI action on Death (attacks, roars and
+//    taunts, summons), an enemy acquiring Death as its target (alerted) and an encounter spawning an enemy. Which kind
+//    of action it is comes from the action itself: its AttackType (the combat manager's melee / ranged attack, set in
+//    the action's data) and the words of its ID and MoveState names (data names such as "AttackSwipe",
+//    "Atk_Summon_Start", "Taunt_A"), see ClassifyAction.
+//  - Sound names (kRules) only for the world and the UI: puzzles, switches, barriers, pickups, level-ups, quests, low
+//    health. No enemy sound names at all: a sound can't be tied to the creature that made it (allies, NPCs, Death's
+//    summons and Despair play the same footsteps and voices), so enemy captions come only from actors the game itself
+//    counts as hostile to Death (CombatShown). The names come from the game's data (UI sound list and SoundDesc tables
+//    in media/scripts.obsp) and from DS2Fix.log.
 //
-// To add a caption: one line in kRules (first match wins, so put specific names before general patterns). Event names
-// for a sound can be found in game with F2 > Dev > Testing > "Captions: log sound event names" (every event name, once
-// each, in DS2Fix.log as `Captions: event '<name>'`).
+// To add a sound caption: one line in kRules (first match wins, so put specific names before general patterns). Event
+// names for a sound can be found in game with F2 > Dev > Testing > "Captions: log sound event names". The coverage of
+// every sound event name the game data has: tools/soundcoverage.py, docs/sound-coverage.md.
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <iterator>
 #include <string>
 
@@ -41,20 +49,24 @@ constexpr bool Glob(const char* p, const char* s) {
     return *p == 0;
 }
 
-enum class Group : uint8_t { Ui, World, Enemy };
+// Priority on the board: a full board drops its lowest line for a new one of the same or a higher priority.
+enum class Prio : uint8_t { Movement = 1, World = 2, Alert = 3, Attack = 4 };
+
+enum class Group : uint8_t { Ui, World };
 
 struct Rule {
-    const char* pattern;  // event name or glob (case-insensitive)
-    const char* text;     // the caption
-    Group group;          // World / Enemy: placed (left / right / behind) when the sound has a place
-    float cooldown = 0;   // seconds before the rule shows again for the same side (sounds that repeat); 0 = none
+    const char* pattern;     // event name or glob (case-insensitive)
+    const char* text;        // the caption
+    Group group;             // World: placed (left / right / behind) when the sound has a place
+    Prio prio = Prio::World;
+    float quiet = 0;         // > 0: shown once while the sound goes on; again after this many seconds without it
 };
 
 // clang-format off
 inline constexpr Rule kRules[] = {
     // Health, wrath, level (UI sound list)
-    {"UI_Death_low_health_heartbeat", "Heartbeat (low health)", Group::Ui},
-    {"UI_Death_low_health_ping", "Low health", Group::Ui},
+    {"UI_Death_low_health_heartbeat", "Heartbeat (low health)", Group::Ui, Prio::Alert, 4},
+    {"UI_Death_low_health_ping", "Low health", Group::Ui, Prio::Alert, 4},
     {"UI_HUD_Reaper_Mode_Ready", "Reaper form ready", Group::Ui},
     {"UI_HUD_Wrath_Meter_Full", "Wrath full", Group::Ui},
     {"UI_level_up", "Level up", Group::Ui},
@@ -79,61 +91,329 @@ inline constexpr Rule kRules[] = {
     {"ball_switch_activate*", "Switch activated", Group::World},
     {"Barrier_On", "Barrier up", Group::World},
     {"Barrier_Off", "Barrier down", Group::World},
-    // Dust (Death's crow) caws when enemies are near.
-    // Enemies (parts of names, see the top)
-    {"*_warning*", "Attack warning", Group::Enemy},
-    {"*_warn", "Attack warning", Group::Enemy},
-    {"*anticipation*", "Heavy attack coming", Group::Enemy},
-    {"*buildup*", "Attack charging", Group::Enemy},
-    {"*charge_up*", "Attack charging", Group::Enemy},
-    {"*_roar*", "Roar", Group::Enemy},
-    {"*scream*", "Scream", Group::Enemy},
-    {"*_summon_start*", "Summoning", Group::Enemy},
-    {"*atk_summon*", "Summoning", Group::Enemy},
-    {"*spawn_emerge*", "Enemy emerging", Group::Enemy},
-    // From a construct fight in the Forge Lands (session 2026-12-06-6): the sounds enemies really play there.
-    {"*_spawn_portal*", "Enemies appearing", Group::Enemy, 3},
-    {"*_spawnportal*", "Enemies appearing", Group::Enemy, 3},
-    {"*_spawn", "Enemies appearing", Group::Enemy, 3},
-    {"*_spawn_*", "Enemies appearing", Group::Enemy, 3},
-    {"*_impact_hard_ground*", "Heavy impact", Group::Enemy, 1},
-    {"voc_*_idle*", "Enemy nearby", Group::Enemy, 5},
-    {"footstep_creature_large_*", "Large enemy moving", Group::Enemy, 5},
-    {"*_alert", "Enemy alerted", Group::Enemy},
-    {"*_charge_start*", "Attack charging", Group::Enemy},
-    // An enemy's attack starting (its wind-up sound, e.g. Construct_Melee_Atk_Chop_Start, Construct_Boss_Attack_Start;
-    // the swing itself is a *_Whoosh and the hit a *_Strike, both left out).
-    {"*_atk_*start*", "Enemy attack", Group::Enemy},
-    {"*_attack_*start*", "Enemy attack", Group::Enemy},
 };
-// Names the Enemy rules never match: Death's own sounds, menus, music, voice-over, weapons and impacts.
-inline constexpr const char* kNotEnemy[] = {
-    "ui_", "gui_", "death_", "d_", "voc_death", "vo_", "mus_", "music_", "amb", "gear_", "weapon_", "impact_", "ifx_",
-    "armor_", "cutscene", "global_", "footstep_player", "itemactors", "chest", "dust_", "voc_dust", "melee_",
-    "throw_", "scythe_", "sde_", "hit_",
-};
-// ... nor names containing these anywhere (the player's and Dust's sounds under other prefixes).
-inline constexpr const char* kNotEnemyAnywhere[] = {"player", "_death_", "dust", "despair"};
 // clang-format on
 
 inline const Rule* Match(const char* name) {
     if (!name || !*name) return nullptr;
-    bool enemyOk = true;
-    for (const char* x : kNotEnemy) {
-        size_t n = std::strlen(x);
-        bool prefix = true;
-        for (size_t i = 0; i < n && prefix; ++i) prefix = name[i] && Lower(name[i]) == x[i];
-        if (prefix) enemyOk = false;
-    }
-    for (const char* x : kNotEnemyAnywhere)
-        for (const char* p = name; *p && enemyOk; ++p) {
-            size_t i = 0;
-            while (x[i] && p[i] && Lower(p[i]) == x[i]) ++i;
-            if (!x[i]) enemyOk = false;
-        }
     for (const Rule& r : kRules)
-        if ((r.group != Group::Enemy || enemyOk) && Glob(r.pattern, name)) return &r;
+        if (Glob(r.pattern, name)) return &r;
     return nullptr;
+}
+
+// Rules with `quiet`: shown once while the sound goes on (the low-health heartbeat), again only after
+// `quiet` seconds without it.
+struct Quiet {
+    double last[std::size(kRules)] = {};
+    bool Allow(const Rule* r, double now) {
+        if (!r || r->quiet <= 0) return true;
+        size_t k = static_cast<size_t>(r - kRules);
+        if (k >= std::size(kRules)) return true;
+        double& t = last[k];
+        bool ok = t <= 0 || now - t > r->quiet;
+        t = now;
+        return ok;
+    }
+};
+
+// ---- Combat captions from the game's AI
+
+enum class Combat : uint8_t { None, Attack, Heavy, Roar, Summon, Appear, Alert };
+
+// The words of a data name: split at '_', '-', ' ', digits and lower-to-upper case changes, lower case
+// ("AttackSwipe2_End" -> attack, swipe, end; "Atk_TSlam" -> atk, tslam; "DL_Champ_Summon_Start" -> dl, champ, summon,
+// start). Calls fn(word) for each; stops early when fn returns true and returns true then.
+template <class Fn>
+bool ForEachWord(const char* s, Fn fn) {
+    if (!s) return false;
+    char w[40];
+    int n = 0;
+    auto flush = [&]() {
+        if (!n) return false;
+        w[n] = 0;
+        n = 0;
+        return fn(static_cast<const char*>(w));
+    };
+    for (const char* p = s; *p; ++p) {
+        char c = *p;
+        bool alpha = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+        if (!alpha) {
+            if (flush()) return true;
+            continue;
+        }
+        bool upper = c >= 'A' && c <= 'Z';
+        if (upper && n > 0 && p > s) {
+            char prev = p[-1];
+            bool prevLower = prev >= 'a' && prev <= 'z';
+            bool nextLower = p[1] >= 'a' && p[1] <= 'z';
+            bool prevUpper = prev >= 'A' && prev <= 'Z';
+            if (prevLower || (prevUpper && nextLower)) {  // "attackSwipe" -> attack|Swipe; "HTMLText" -> HTML|Text
+                if (flush()) return true;
+            }
+        }
+        if (n < static_cast<int>(sizeof w) - 1) w[n++] = Lower(c);
+    }
+    return flush();
+}
+
+inline bool WordIs(const char* w, std::initializer_list<const char*> list) {
+    for (const char* x : list)
+        if (std::strcmp(w, x) == 0) return true;
+    return false;
+}
+
+// What an AI action the enemy begins on Death is, from its ID / MoveState names and its AttackType (0 = none; the
+// combat manager's melee / ranged attack types 1..4). Words that mean the end or a non-attack part of a move
+// (end, recover, idle, evade, block, stunned, turn, move, strafe, ...) make it None, so "AttackSwipeEnd" (the follow-up
+// action of "AttackSwipe") or a "Strafe" approach get no line of their own.
+inline Combat ClassifyName(const char* name) {
+    if (!name || !*name) return Combat::None;
+    bool skip = false, attack = false, heavy = false, roar = false, summon = false, appear = false;
+    ForEachWord(name, [&](const char* w) {
+        if (WordIs(w, {"end", "ending", "recover", "recovery", "return", "idle", "evade", "dodge", "block", "parry",
+                       "stun", "stunned", "flinch", "turn", "move", "moveto", "strafe", "walk", "run", "jog", "death",
+                       "die", "dead", "hit", "impact", "knockback", "knockdown", "fall", "land", "loop", "exit",
+                       "retreat", "backoff", "wander", "patrol", "follow", "approach", "close", "reposition", "dash",
+                       "teleport", "fly", "hover", "climb", "flee", "pain", "react", "reaction", "stagger", "despawn",
+                       "desummon", "sleep", "dormant", "wait", "pause", "look", "glance"}))
+            skip = true;
+        else if (WordIs(w, {"summon", "summons", "spawner", "call", "calls", "reinforce", "reinforcements"}))
+            summon = true;
+        else if (WordIs(w, {"spawn", "emerge", "appear", "reveal", "rise", "arrive"}))
+            appear = true;
+        else if (WordIs(w, {"roar", "taunt", "scream", "howl", "shout", "bellow", "screech", "yell", "warcry", "rage",
+                            "enrage", "enraged", "battlecry"}))
+            roar = true;
+        else if (WordIs(w, {"heavy", "slam", "smash", "unblockable", "power", "super", "special", "stomp", "ground",
+                            "leap", "jump", "pounce", "crush", "quake", "earthquake", "shockwave", "nova", "charge",
+                            "charged", "overhead", "uppercut", "explode", "explosion", "ultimate"}))
+            heavy = true;
+        else if (WordIs(w, {"attack", "atk", "swipe", "strike", "shoot", "shot", "throw", "toss", "bite", "lunge",
+                            "stab", "slash", "spin", "grab", "projectile", "fire", "cast", "blast", "punch", "kick",
+                            "combo", "sweep", "jab", "breath", "spit", "melee", "ranged", "claw", "chop", "swing",
+                            "thrust", "backhand", "headbutt", "tail", "beam", "barrage", "volley", "bomb", "spray"}))
+            attack = true;
+        return false;
+    });
+    if (skip) return Combat::None;
+    if (summon) return Combat::Summon;
+    if (roar) return Combat::Roar;
+    if (appear) return Combat::Appear;
+    if (heavy) return Combat::Heavy;
+    if (attack) return Combat::Attack;
+    return Combat::None;
+}
+
+// The action: its ID first (the designer's name for the move), else its MoveState (the state it plays). A non-zero
+// AttackType makes an action with no telling name an attack (the combat manager counts it as one), unless a name says
+// it is something else (a move, the end of a move).
+inline Combat ClassifyAction(const char* id, const char* moveState, int attackType) {
+    Combat c = ClassifyName(id);
+    if (c == Combat::None) c = ClassifyName(moveState);
+    if (c != Combat::None) return c;
+    if (attackType >= 1 && attackType <= 4) {
+        bool skip = false;  // an approach / end action registered as an attack
+        for (const char* n : {id, moveState})
+            if (n && *n)
+                ForEachWord(n, [&](const char* w) {
+                    if (WordIs(w, {"end", "recover", "idle", "evade", "block", "stunned", "turn", "move", "moveto",
+                                   "strafe", "walk", "run", "jog", "retreat", "approach", "follow", "close"}))
+                        skip = true;
+                    return skip;
+                });
+        return skip ? Combat::None : Combat::Attack;
+    }
+    return Combat::None;
+}
+
+inline const char* CombatText(Combat c) {
+    switch (c) {
+        case Combat::Attack: return "Enemy attack";
+        case Combat::Heavy: return "Heavy attack coming";
+        case Combat::Roar: return "Roar";
+        case Combat::Summon: return "Summoning";
+        case Combat::Appear: return "Enemies appearing";
+        case Combat::Alert: return "Enemy alerted";
+        default: return "";
+    }
+}
+inline Prio CombatPrio(Combat c) {
+    return c == Combat::Attack || c == Combat::Heavy ? Prio::Attack : Prio::Alert;
+}
+// With the boss's name (the boss manager's registered boss): "Absalom: attack", "Absalom: heavy attack", ...
+inline std::string CombatCaption(Combat c, const char* boss) {
+    if (!boss || !*boss || c == Combat::None) return CombatText(c);
+    const char* what = c == Combat::Attack   ? "attack"
+                       : c == Combat::Heavy  ? "heavy attack"
+                       : c == Combat::Roar   ? "roar"
+                       : c == Combat::Summon ? "summoning"
+                       : c == Combat::Appear ? "appearing"
+                                             : "alerted";
+    std::string s(boss);
+    if (s.size() > 32) s.resize(32);
+    return s + ": " + what;
+}
+
+// Where a combat event comes from (captions.cpp's hooks).
+enum class Source : uint8_t { Action, ScriptAttack, Alert, Spawn };
+
+// A combat caption only for an actor the game counts as hostile to Death (`hostile`: the game's isEnemy(actor, Death),
+// faction IDs; false for NPCs, allies, Death's summons, Despair, the Soul Splitter body and the dead), and for an
+// action / attack / alert only when Death is its target (`targetsDeath`). An encounter spawn has no target yet.
+inline bool CombatShown(Source s, bool hostile, bool targetsDeath) {
+    if (!hostile) return false;
+    return s == Source::Spawn || targetsDeath;
+}
+
+// ---- Where a source is, relative to the view
+
+enum class Side : uint8_t { None, Left, Right, Behind };  // None = ahead (or no place)
+
+struct Vec {
+    float x = 0, y = 0, z = 0;
+};
+constexpr Vec Sub(Vec a, Vec b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+constexpr float Dot(Vec a, Vec b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+constexpr Vec Cross(Vec a, Vec b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+
+// A source in the game world seen from the rendered camera (game units, Z up): only the horizontal angle counts.
+// `forward` and `right` are the camera's axes (the view matrix's -back and right rows). Ahead within 35 degrees of
+// the view direction (no direction shown), behind from 125 degrees, else left / right.
+inline Side SideOnScreen(Vec cam, Vec forward, Vec right, Vec at) {
+    Vec rel = Sub(at, cam);
+    rel.z = 0;
+    forward.z = 0;
+    right.z = 0;
+    float lr = std::sqrt(Dot(rel, rel)), lf = std::sqrt(Dot(forward, forward)), lright = std::sqrt(Dot(right, right));
+    if (!(lr > 1.0f) || !(lf > 1e-4f) || !(lright > 1e-4f) || !std::isfinite(lr)) return Side::None;
+    float f = Dot(rel, forward) / (lr * lf), r = Dot(rel, right) / (lr * lright);
+    float deg = std::atan2(r, f) * 57.29578f;
+    float a = std::fabs(deg);
+    if (a <= 35) return Side::None;
+    if (a >= 125) return Side::Behind;
+    return deg > 0 ? Side::Right : Side::Left;
+}
+
+// Where a sound is in Wwise's terms (world sounds): listener front / top vectors and positions as the game gave them
+// to Wwise (left-handed: right = top x front). None for a sound in front (or at the listener, or a 2D sound).
+inline Side SideOf(Vec front, Vec top, Vec listener, Vec sound) {
+    Vec rel = Sub(sound, listener);
+    Vec right = Cross(top, front);
+    float lr = std::sqrt(Dot(rel, rel)), lf = std::sqrt(Dot(front, front)), lright = std::sqrt(Dot(right, right));
+    if (!(lr > 1e-3f) || !(lf > 1e-6f) || !(lright > 1e-6f) || !std::isfinite(lr)) return Side::None;
+    float f = Dot(rel, front) / (lr * lf), r = Dot(rel, right) / (lr * lright);
+    if (f < -0.7071f) return Side::Behind;
+    if (r > 0.38f) return Side::Right;
+    if (r < -0.38f) return Side::Left;
+    return f < 0 ? Side::Behind : Side::None;
+}
+
+// The line as shown: the side as an arrow in front (left) or behind (right) the text when the font has the arrow
+// glyphs (U+25C4 / U+25BA, UTF-8), else "<" / ">"; "(behind)" after the text for behind; nothing for ahead.
+inline std::string LineText(const char* text, Side side, bool arrows) {
+    std::string t = text ? text : "";
+    switch (side) {
+        case Side::Left: return (arrows ? "\xE2\x97\x84 " : "< ") + t;
+        case Side::Right: return t + (arrows ? " \xE2\x96\xBA" : " >");
+        case Side::Behind: return t + " (behind)";
+        default: return t;
+    }
+}
+
+// ---- The lines on screen: at most kMax, newest at the bottom. The same caption again refreshes its line (time, side,
+// priority) in place instead of adding one. A full board drops its lowest-priority line (the oldest of those) for a
+// new line of the same or a higher priority; a lower one is not shown. Lines hold kHold seconds, fade in over kFadeIn
+// and out over kFadeOut.
+struct Board {
+    static constexpr int kMax = 3;
+    static constexpr double kHold = 2.0, kFadeIn = 0.15, kFadeOut = 0.5;
+    struct Line {
+        char text[64] = {};
+        Side side = Side::None;
+        Prio prio = Prio::World;
+        double shown = 0, until = 0;
+    };
+    Line lines[kMax] = {};
+    int n = 0;
+
+    // False if the line was not shown (a full board of higher-priority lines).
+    bool Add(const char* text, Side side, Prio prio, double now) {
+        if (!text || !*text) return false;
+        for (int i = 0; i < n; ++i)
+            if (std::strcmp(lines[i].text, text) == 0) {
+                lines[i].side = side;
+                if (prio > lines[i].prio) lines[i].prio = prio;
+                if (now >= lines[i].until) lines[i].shown = now - kFadeIn;  // fading out: back up at once
+                lines[i].until = now + kHold;
+                return true;
+            }
+        if (n == kMax) {
+            int low = 0;
+            for (int i = 1; i < n; ++i)
+                if (lines[i].prio < lines[low].prio) low = i;
+            if (lines[low].prio > prio) return false;
+            for (int i = low + 1; i < n; ++i) lines[i - 1] = lines[i];
+            --n;
+        }
+        Line& l = lines[n++];
+        l = Line{};
+        std::snprintf(l.text, sizeof l.text, "%s", text);
+        l.side = side;
+        l.prio = prio;
+        l.shown = now;
+        l.until = now + kHold;
+        return true;
+    }
+    void Expire(double now) {
+        int k = 0;
+        for (int i = 0; i < n; ++i)
+            if (now < lines[i].until + kFadeOut) lines[k++] = lines[i];
+        n = k;
+    }
+    static float Alpha(const Line& l, double now) {
+        double in = (now - l.shown) / kFadeIn, out = (l.until + kFadeOut - now) / kFadeOut;
+        double a = in < out ? in : out;
+        return a <= 0 ? 0.0f : a >= 1 ? 1.0f : static_cast<float>(a);
+    }
+};
+
+// ---- Where the lines go: one fixed place at the bottom centre. The bottom of the lowest line starts at
+// kDefaultBottom of the screen height and only ever moves up, to clear what is drawn below it there (the subtitle
+// line, the boss health bar): obstacles are the rects (pixels) that overlap the caption column horizontally and reach
+// above the lines' bottom while their own bottom is below the top of the caption area. It never goes above kHighest.
+// A new screen size starts over. So the place is the same all the time, once the subtitles and the boss bar were seen.
+struct Rect {
+    double l = 0, t = 0, r = 0, b = 0;
+};
+struct Anchor {
+    static constexpr double kDefaultBottom = 0.78, kHighest = 0.5, kGap = 0.012;  // of the screen height
+    static constexpr double kColumn = 0.5;  // the caption column: this share of the screen width, centred
+    int w = 0, h = 0;
+    double bottom = 0;  // pixels
+    void Size(int sw, int sh) {
+        if (sw == w && sh == h) return;
+        w = sw;
+        h = sh;
+        bottom = sh * kDefaultBottom;
+    }
+    // `area`: the height the lines take (pixels). True if the place moved.
+    bool Clear(const Rect& o, double area) {
+        if (w <= 0 || h <= 0 || !(o.r > o.l) || !(o.b > o.t)) return false;
+        double cl = w * (1 - kColumn) / 2, cr = w - cl;
+        if (o.r <= cl || o.l >= cr) return false;  // beside the column
+        double gap = h * kGap;
+        if (o.t >= bottom + gap * 0.5) return false;   // below the lines (with room)
+        if (o.b <= bottom - area) return false;        // above the caption area
+        double want = std::fmax(o.t - gap, h * kHighest);
+        if (want >= bottom) return false;
+        bottom = want;
+        return true;
+    }
+};
+
+// Line i (0 = top) of n lines, each `lineH` high with `gap` between them, ending at `bottom`: its top (pixels).
+inline double LineTop(int i, int n, double bottom, double lineH, double gap) {
+    return bottom - (n - i) * lineH - (n - 1 - i) * gap;
 }
 
 // ---- Test aid: the sound event names heard in fights, for a log line when no caption came (to fix the rules from the
@@ -152,7 +432,7 @@ struct FightNames {
     double fought = 0, lastCombat = -1e9;
     bool matched = false, reported = false;
 
-    // Every sound event (`caption`: a rule matched it).
+    // Every sound event (`caption`: a caption came, from a rule or the combat captions).
     void Event(const char* name, bool caption, double now) {
         if (caption) matched = true;
         if (reported || matched || !name) return;
@@ -169,84 +449,6 @@ struct FightNames {
         if (fought < kFightSeconds) return false;
         reported = true;
         return true;
-    }
-};
-
-// ---- Where a sound comes from, in Wwise's terms: listener front / top vectors and positions as the game gave them
-// to Wwise (left-handed: right = top x front). Whatever axes the game uses, this is what Wwise pans by.
-struct Vec {
-    float x = 0, y = 0, z = 0;
-};
-constexpr Vec Sub(Vec a, Vec b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-constexpr float Dot(Vec a, Vec b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-constexpr Vec Cross(Vec a, Vec b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
-
-enum class Side : uint8_t { None, Left, Right, Behind };
-
-// None for a sound in front (or at the listener: Death's own, a 2D sound). Behind wins over left / right from 45
-// degrees behind the side; left / right from about 22 degrees off the front.
-inline Side SideOf(Vec front, Vec top, Vec listener, Vec sound) {
-    Vec rel = Sub(sound, listener);
-    Vec right = Cross(top, front);
-    float lr = std::sqrt(Dot(rel, rel)), lf = std::sqrt(Dot(front, front)), lright = std::sqrt(Dot(right, right));
-    if (!(lr > 1e-3f) || !(lf > 1e-6f) || !(lright > 1e-6f) || !std::isfinite(lr)) return Side::None;
-    float f = Dot(rel, front) / (lr * lf), r = Dot(rel, right) / (lr * lright);
-    if (f < -0.7071f) return Side::Behind;
-    if (r > 0.38f) return Side::Right;
-    if (r < -0.38f) return Side::Left;
-    return f < 0 ? Side::Behind : Side::None;
-}
-
-// Rules with a cooldown show at most once per cooldown and side (a creature's idle voice repeats every few seconds).
-struct Cooldowns {
-    double last[std::size(kRules)][4] = {};
-    bool Allow(const Rule* r, Side side, double now) {
-        if (!r || r->cooldown <= 0) return true;
-        size_t k = static_cast<size_t>(r - kRules);
-        if (k >= std::size(kRules)) return true;
-        double& t = last[k][static_cast<int>(side)];
-        if (t > 0 && now - t < r->cooldown) return false;
-        t = now;
-        return true;
-    }
-};
-
-// ---- The lines on screen: newest at the bottom, at most kMax; the same caption again refreshes its line (time and
-// side) instead of adding one. A line fades in over kFadeIn and out over the last kFadeOut seconds.
-struct Board {
-    static constexpr int kMax = 4;
-    static constexpr double kHold = 2.5, kFadeIn = 0.15, kFadeOut = 0.5;
-    struct Line {
-        const char* text = nullptr;  // a kRules text (static)
-        Side side = Side::None;
-        double shown = 0, until = 0;
-    };
-    Line lines[kMax] = {};
-    int n = 0;
-
-    void Add(const char* text, Side side, double now) {
-        for (int i = 0; i < n; ++i)
-            if (lines[i].text == text || std::strcmp(lines[i].text, text) == 0) {
-                lines[i].side = side;
-                lines[i].until = now + kHold;
-                return;
-            }
-        if (n == kMax) {
-            for (int i = 1; i < n; ++i) lines[i - 1] = lines[i];
-            --n;
-        }
-        lines[n++] = Line{text, side, now, now + kHold};
-    }
-    void Expire(double now) {
-        int k = 0;
-        for (int i = 0; i < n; ++i)
-            if (now < lines[i].until + kFadeOut) lines[k++] = lines[i];
-        n = k;
-    }
-    static float Alpha(const Line& l, double now) {
-        double in = (now - l.shown) / kFadeIn, out = (l.until + kFadeOut - now) / kFadeOut;
-        double a = in < out ? in : out;
-        return a <= 0 ? 0.0f : a >= 1 ? 1.0f : static_cast<float>(a);
     }
 };
 }  // namespace captionlogic
