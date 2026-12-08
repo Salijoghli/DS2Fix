@@ -342,11 +342,29 @@ def wait_log(rx, timeout=120, since=0, poll=0.25):
 
 
 # ---- start the game, get into the world
+TEST_FPS = 60  # every test launch runs capped (less CPU / GPU heat); timings are game work inside the frame
+
+
+def cap_fps(ini=None):
+    """Sets [FrameLimiter] MaxFps to TEST_FPS when it is 0 (no cap) or higher. Only with a session backup in place, so
+    restore.py puts the player's own ini back afterwards."""
+    ini = ini or os.path.join(G, 'DS2Fix.ini')
+    if not os.path.isdir(os.path.join(B, 'backup')) or not os.path.exists(ini):
+        return
+    b = open(ini, 'rb').read()
+    m = re.search(rb'\[FrameLimiter\][^\[]*?^MaxFps\s*=\s*(\d+)', b, re.M)
+    if not m or 0 < int(m.group(1)) <= TEST_FPS:
+        return
+    open(ini, 'wb').write(b[:m.start(1)] + str(TEST_FPS).encode() + b[m.end(1):])
+    note('launch: MaxFps %s -> %d for the test' % (m.group(1).decode(), TEST_FPS))
+
+
 def launch(until=r'Menu: ready', timeout=240):
     """Starts the game through Steam and waits until the fresh log matches `until`. Exit codes as launch.py."""
     if running():
         note('launch: the game is already running')
         return 3
+    cap_fps()
     t0 = time.time()
     os.startfile('steam://rungameid/' + APPID)
     note('launch')
