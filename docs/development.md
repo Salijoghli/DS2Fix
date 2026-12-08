@@ -2248,6 +2248,65 @@ settings, without touching the Options file:
   should ever set the AA level: the Options object copies it from a config int (0x141C3C428, probably Options +0x54)
   and applies changes through `onAntiAliasingChanged` (Options vtable +0xB8); not verified.
 
+## Performance
+
+Where a frame's time goes, from the `Perf:` (every minute), `GameTiming: long frame`, `Health:` and `LoadTimes:` lines
+of the reports and test sessions of 2026-12-03 .. 12-08 (laptop i5-12450HX + RTX 4050 6 GB, 2560x1440 borderless,
+native size: swap effect DISCARD, not the scaled COPY path). `diag/perf.cpp` does the accounting; the GPU numbers are
+D3D9 timestamp queries.
+
+**Steady frame (default settings, ~85-90 fps, 11-12 ms):**
+
+| Part | Time per frame | Whose |
+|---|---|---|
+| Game tick (game thread; waits for the render thread) | 9.4-12.3 ms | game |
+| Present (render thread; the wait for the GPU) | 4.3-7.0 ms | game (GPU bound) |
+| DS2Fix tick listeners | 0.03-0.04 ms | DS2Fix |
+| DS2Fix Present listeners (overlay, film grain, GPU timing) | 0.02-0.08 ms | DS2Fix |
+| DS2Fix render thread (post FX set-up, shadow cascade hooks) | 0.001 ms | DS2Fix |
+| Shadow maps, GPU, at 4096 | 0.9-5.4 ms (varies by area) | game |
+| Shadow maps, GPU, at 8192 (Ultra+) | 19-22 ms | game, DS2Fix's resolution option |
+| Ambient occlusion, GPU (when on) | 1.0-1.5 ms | DS2Fix |
+| Sharpen, GPU (when on) | 0.2-0.3 ms | DS2Fix |
+| Frame limiter spin at the cap | up to 2 ms of busy wait (one core) | DS2Fix (only with a cap) |
+
+- Present is not DS2Fix's: at the native size nothing is scaled and the swap effect is the game's; the render thread
+  sits in Present while the GPU still works on earlier frames (GPU bound at ~85-90 fps). DS2Fix's own Present work is
+  under 0.1 ms.
+- **8192 shadow maps** cost 19-22 ms of GPU per frame against 1-5 ms at 4096: that alone takes the Ultra+ preset from
+  70-95 fps to 33-38 fps on this laptop (game tick 27-30 ms there, Present 5-8 ms).
+- The frame limiter is accurate: 89.5-89.9 fps measured over 100-160 s stretches at a 90 fps cap; it sleeps in 1 ms
+  steps and spins the last 2 ms.
+- Until 2026-12-08 the HUD hooks and the HUD update / draw listeners (they run inside the game's tick) were not
+  counted as DS2Fix time; they are now (`HUD` in both lines).
+
+**Hitches DS2Fix caused or carries:**
+
+1. *Ambient occlusion depth check (fixed 2026-12-08).* With `[PostFX] AmbientOcclusion` on, a 64x64 copy of the depth
+   buffer was read back every 10 s (sky cut, near depth) and every 0.5 s until the encoding was known, with
+   `GetRenderTargetData` + `LockRect` in the same frame: the render thread waited for the GPU to finish everything
+   queued. Each one was a 50-90 ms frame (40-75 ms of it in DS2Fix's render work), exactly every 10.0 s in one report
+   and at menu exits in others. The copy is now queued with an event query behind it and read a frame or more later
+   (`perflogic::ProbeSchedule`, unit tested; after 8 frames without an answer it is read anyway, as before). Values
+   and timing of the check are otherwise the same.
+2. *Soul Splitter split / rejoin (open).* A 45-90 ms frame at each split or rejoin, all of it inside DS2Fix's tick
+   listeners (game thread CPU 50-98 ms, game tick itself 8-22 ms), seen in 35 long-frame lines over five reports. The
+   listener is not known yet: logged around it are GearScroll (instant gear follows the new body), Sacrifice (script
+   abilities parked / started again for the new body, a weapon script started), Appearance (a weapon look re-loaded)
+   and Cheats (player found). Since 2026-12-08 the long frame line names the slowest listener of the frame by its
+   registration site (`slowest listener gearscroll.cpp:1401 62.3 ms`), so the next report says which.
+3. *UI arena growth (another branch):* `UIMemory: UI arena ... extended by 64 MB` frames of 70-140 ms with ~10k page
+   faults.
+
+**Game costs (not DS2Fix):** the first frames at startup (600-750 ms, ~23k page faults, DS2Fix 0.04 ms of them); level
+loads and Continue are short (Continue 0.04-0.18 s). Long frames while paused in menus (50-130 ms, game thread CPU
+3-5 ms) are the menu movies loading.
+
+**What a long frame line says:** `game tick` (the game's update, including the wait for the render thread), `game
+thread CPU` (if much larger than the game tick, the time went to DS2Fix's listeners or the limiter), `DS2Fix ... (tick,
+HUD, Present, render, saves; slowest listener file:line)`, `page faults` (memory being touched for the first time:
+allocation growth, streaming).
+
 ## Research: FPS drop at the Lord of Bones throne climb
 
 A single Reddit comment: on the DirectX 12 `closed` beta branch (the "Gen9" build, put on PC only in that branch in

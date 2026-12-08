@@ -15,6 +15,13 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   tile across Death does nothing; with the item popup open no drag; right stick left / right turns him, up / down
   still moves the grid; close and reopen: he faces front. Direction: drag right should turn his front to the right
   (if it feels reversed, flip the sign in DragYaw / StickYaw).
+- [ ] **No AO stutter every 10 s; listener timing** (2026-12-08, branch work/perf; docs/development.md, Performance):
+  the ambient occlusion depth check no longer waits for the GPU; the long frame line names the slowest DS2Fix listener
+  and the Perf / long frame lines count DS2Fix's HUD work. Check (objective, in one session): AO 100 %, 3 minutes
+  standing and walking in an open area (e.g. Tri-Stone), then Esc twice in and out of the pause menu: no long frames
+  with `render` above 5 ms (before: one every 10.0 s, 50-90 ms), the `PostFX: depth buffer ... ->` line still once,
+  AO still visible; the Perf lines show `HUD` (expected well under 0.1 ms). Then split and rejoin with Soul Splitter
+  five times: the long frame lines must name a `slowest listener` (input for the Soul Splitter item below).
 - [ ] **Space skips dialogue lines again after a talk that ended at its topic choice** (2026-12-08, report
   14-15-19; branch work/talkskip2): a game bug (docs/development.md, Dialogue line skip with Space). DS2Fix clears the
   dialog manager's "early topic wheel" flag once it has stayed on 0.5 s with no dialog running (`dialogskiplogic.h`),
@@ -177,6 +184,13 @@ Open decisions:
 - [ ] Unreleased -> 0.7.0 in CHANGELOG, README (confirmed features only), a clean run from the release zip.
 
 ### Before 1.0
+- [ ] **Soul Splitter hitch** (2026-12-08, performance audit): every split / rejoin is a 45-90 ms frame spent in
+  DS2Fix's tick listeners (35 long frames in five reports; candidates GearScroll, Sacrifice, Appearance, Cheats).
+  The long frame line now names the listener (`slowest listener file:line`); find it in the next report or session
+  and make its body-change work cheap (or spread it over frames).
+- [ ] **8192 shadow maps cost** (2026-12-08, performance audit): 19-22 ms of GPU per frame against 1-5 ms at 4096
+  (RTX 4050 laptop): Ultra+ runs at 33-38 fps instead of 70-95. Decide with the user: keep 8192 in Ultra+ and say
+  in the setting's help that it costs about half the frame rate, or make Ultra+ use 4096 (a defaults change).
 - [ ] **Absalom's fight lines get no speaker name**: vo_player_ko_absalom_* are shared with the DLC Hunter, so
   they stay unnamed; name them by the boss on screen (boss name code) when only one of the two is present.
 - [ ] **Test tools** (session 2026-12-08-4): ingame.py matched an old "HUD: in world" line after a return to the
@@ -251,6 +265,15 @@ Open decisions:
   - one-handed play: auto-run, camera keys, layouts in features.md (work/acc-input)
 - [ ] **Screen-space graphics**: contact shadows, reflections, global illumination and an "Ultra RT" preset (no
   "RTX" in the name); notes in docs/development.md, "Renderers". (2026-11-28)
+
+- [ ] **Performance follow-ups** (2026-12-08, performance audit; numbers in docs/development.md, Performance):
+  - Frame limiter: wait with a high-resolution waitable timer instead of spinning the last 2 ms (up to 2 ms of one
+    core per frame with a cap: laptop battery / heat); keep the 89.9-of-90 fps accuracy.
+  - The HUD hooks re-set some Flash values every frame while a part is hidden (`_visible` of the boss bar, potion
+    slots, wrath menu, minimap, health; a string built per call). Throttle or skip when unchanged if the new `HUD`
+    figure in the Perf line is above ~0.1 ms.
+  - Measure what the FOV shadow cascade fix (camera moved back) and `[Graphics] DrawDistance` 3 cost: the same spot,
+    each on and off, Perf line shadow ms and game tick.
 
 ### Low priority
 - [ ] Jump while holding a pickup gun (vanilla: the gun's move state has no jump); try the player's forceJump on the

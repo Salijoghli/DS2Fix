@@ -103,6 +103,7 @@
 #include <format>
 #include <iterator>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -110,6 +111,7 @@
 #include <safetyhook.hpp>
 
 #include "config.h"
+#include "diag/perf.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/gearscroll.h"
@@ -122,6 +124,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "perflogic.h"
 #include "settings.h"
 #include "timing.h"
 
@@ -576,8 +579,37 @@ void LogViewport(const char* what, const Viewport& v) {
                  v.bufferHeight, full ? " (full screen)" : "");
 }
 
-void (*g_drawListeners[32])(void* root) = {};  // 9 in use on 2026-11-30 (8 dropped the 9th silently)
-void (*g_updateListeners[8])(void* hud, void* movie) = {};  // 5 in use on 2026-12-02
+// Listeners with their registration site (file, line): each call is timed, the slowest of a frame is named in the long
+// frame line (diag/perf).
+template <class Fn>
+struct Listener {
+    Fn fn;
+    const char* site;
+    int line;
+};
+using DrawFn = void (*)(void* root);
+using UpdateFn = void (*)(void* hud, void* movie);
+Listener<DrawFn> g_drawListeners[32] = {};      // 9 in use on 2026-11-30 (8 dropped the 9th silently)
+Listener<UpdateFn> g_updateListeners[8] = {};  // 5 in use on 2026-12-02
+
+template <class Fn, size_t N>
+bool AddTo(Listener<Fn> (&list)[N], Fn fn, const std::source_location& at) {
+    for (auto& slot : list)
+        if (!slot.fn) {
+            slot.site = perflogic::BaseName(at.file_name());
+            slot.line = static_cast<int>(at.line());
+            slot.fn = fn;  // last: the game thread may already be going through the list
+            return true;
+        }
+    return false;
+}
+
+template <class L, class... A>
+void Call(const L& l, A... args) {
+    int64_t t0 = diag::perf::Qpc();
+    l.fn(args...);
+    diag::perf::NoteListener(l.site, l.line, diag::perf::Qpc() - t0);
+}
 
 // The Souls part where the game puts it (pixels): the gilt counter's content `gilt` joined with the gem counter's, when
 // that was drawn on this screen (else the gilt counter alone).
@@ -645,8 +677,9 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
     if (movie)
         if (void* root = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(movie) + 0x18)) {
             g_drawViewport = vp;
-            for (auto fn : g_drawListeners)
-                if (fn) fn(root);
+            diag::perf::CpuScope perfScope(diag::perf::kOurHud);
+            for (const auto& l : g_drawListeners)
+                if (l.fn) Call(l, root);
             g_drawViewport = nullptr;
         }
     if (movie && vp && vp->bufferWidth > 0 && vp->bufferHeight > 0 && vp->bufferHeight < 32768) {
@@ -2016,6 +2049,7 @@ void ApplyHiddenClips(void* hud) {
 }
 
 void __fastcall HudUpdateDetour(void* hud, float dt) {
+    std::optional<diag::perf::CpuScope> perfScope(std::in_place, diag::perf::kOurHud);  // not the game's update itself
     g_hudFrame.store(framelimiter::Frame(), std::memory_order_relaxed);
     void* gearRoot = RootForId(hud, 5017);
     // The gameplay HUD's gear display exists only while a level is loaded: log each arrival, so tests (and
@@ -2031,7 +2065,9 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     PollToggle();
     ApplyHideAll();
     ApplyAlwaysShow(hud);
+    perfScope.reset();
     g_hook.call<void>(hud, dt);
+    perfScope.emplace(diag::perf::kOurHud);
     ApplyElements(hud);
     ApplyShowAll(hud);
     SampleAlwaysShow(hud);
@@ -2045,8 +2081,8 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     UpdatePresets(hud);
     ApplyDebugHide(hud);
     void* movie = g_mainMovie.load(std::memory_order_relaxed);
-    for (auto fn : g_updateListeners)
-        if (fn) fn(hud, movie);
+    for (const auto& l : g_updateListeners)
+        if (l.fn) Call(l, hud, movie);
 }
 
 void** RipGlobal(uintptr_t insn) {  // mov rax, [rip+disp32]
@@ -2104,13 +2140,8 @@ void* ActiveGearRoot() {
     return LiveRoot(root) ? root : nullptr;
 }
 
-void AddDrawListener(void (*fn)(void* root)) {
-    for (auto& slot : g_drawListeners)
-        if (!slot) {
-            slot = fn;
-            return;
-        }
-    logger::Write("HUD: draw listener list full, a listener was NOT added");
+void AddDrawListener(void (*fn)(void* root), std::source_location at) {
+    if (!AddTo(g_drawListeners, fn, at)) logger::Write("HUD: draw listener list full, a listener was NOT added");
 }
 
 bool DrawViewport(int& left, int& top, int& width, int& height, int& bufferWidth, int& bufferHeight) {
@@ -2129,13 +2160,8 @@ bool ClipStageBounds(void* movie, const char* clip, double& l, double& t, double
     return true;
 }
 
-void AddUpdateListener(void (*fn)(void* hud, void* movie)) {
-    for (auto& slot : g_updateListeners)
-        if (!slot) {
-            slot = fn;
-            return;
-        }
-    logger::Write("HUD: update listener list full, a listener was NOT added");
+void AddUpdateListener(void (*fn)(void* hud, void* movie), std::source_location at) {
+    if (!AddTo(g_updateListeners, fn, at)) logger::Write("HUD: update listener list full, a listener was NOT added");
 }
 
 void Reload() { LoadSettings(); }

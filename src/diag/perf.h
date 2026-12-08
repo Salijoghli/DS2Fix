@@ -20,6 +20,7 @@ enum Cpu : int {
     kGameTick,      // the game's Game::Tick (update; waits for the render thread)
     kLimiterWait,   // DS2Fix frame limiter pacing (and the load work done in it)
     kOurTick,       // DS2Fix tick listeners (game thread)
+    kOurHud,        // DS2Fix HUD update work and HUD update / draw listeners (game thread, inside the game's tick)
     kOurPresent,    // DS2Fix Present listeners and overlay (Present thread)
     kOurRender,     // DS2Fix render-thread work: post FX (AO, sharpen), shadow cascade fit
     kOurSave,       // save backup hooks
@@ -37,6 +38,10 @@ struct CpuScope {
     CpuScope(const CpuScope&) = delete;
     CpuScope& operator=(const CpuScope&) = delete;
 };
+
+// A DS2Fix listener (tick, HUD update, HUD draw) registered at `site`:`line` took `qpcTicks` (game thread only; other
+// threads are ignored). The slowest of the frame is named in the long frame line.
+void NoteListener(const char* site, int line, int64_t qpcTicks);
 
 // GPU spans (any thread with the device; nested spans of the same kind are ignored).
 void GpuBegin(IDirect3DDevice9* dev, Gpu g);

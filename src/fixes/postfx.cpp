@@ -49,7 +49,8 @@
 //                   among the render-target textures the game creates (d3d9hook's CreateTexture listener): a
 //                   single-channel float target the size of the frame. Its encoding is not assumed: once per texture,
 //                   a 64x64 copy is read back and its values decide (view depth in world units if any is above 1.5,
-//                   else post-projection z/w if the median is at least 0.75, else view depth / far). Near / far
+//                   else post-projection z/w if the median is at least 0.75, else view depth / far). The read-back
+//                   is queued and read a frame or more later (event query), never waited for. Near / far
 //                   come from the renderer (+0x60 / +0x64), the FOV from the camera projection the renderer holds
 //                   for the frame (+0x110, see ReadView), every frame, so FOV changes and cutscenes apply at once.
 //
@@ -105,6 +106,7 @@
 #include "memory.h"
 #include "accvisuallogic.h"
 #include "bloomlogic.h"
+#include "perflogic.h"
 #include "patches.h"
 #include "projmath.h"
 #include "timing.h"
@@ -790,18 +792,24 @@ std::atomic<float> g_depthMin{0}, g_depthMedian{0}, g_depthMax{0};
 // of the camera doesn't count). Updated by every probe.
 std::atomic<float> g_skyCut{1e30f}, g_nearRaw{0};
 std::atomic<int> g_clearPct{0};
-double g_nextProbe = 0;
-constexpr double kReprobeSec = 10.0;  // the probe runs again this often while AO is on (sky cut, near depth)
+// The probe runs until the encoding is known (every 0.5 s), then every 10 s while AO is on (sky cut, near depth). Its
+// read-back is asynchronous (perflogic::ProbeSchedule): the copy is queued with an event query behind it and read on
+// a later frame, so the CPU doesn't wait for the GPU (that wait was a 40-75 ms frame every 10 s).
+perflogic::ProbeSchedule g_probeSched;
 int g_probes = 0;
 IDirect3DSurface9* g_probeRt = nullptr;   // default pool: released before Reset
 IDirect3DSurface9* g_probeSys = nullptr;  // system memory
+IDirect3DQuery9* g_probeQuery = nullptr;  // event after the queued copy (nullptr: not supported, read at once)
+bool g_probeQueryFailed = false;
 D3DFORMAT g_probeFormat = D3DFMT_UNKNOWN;
 constexpr UINT kProbeSize = 64;
 
 void ReleaseProbe() {
     if (g_probeRt) g_probeRt->Release();
     if (g_probeSys) g_probeSys->Release();
+    if (g_probeQuery) g_probeQuery->Release();
     g_probeRt = g_probeSys = nullptr;
+    g_probeQuery = nullptr;
 }
 
 float HalfToFloat(uint16_t h) {
@@ -820,10 +828,9 @@ float HalfToFloat(uint16_t h) {
 bool g_probeFull = false;  // StretchRect can't shrink this target: read the whole surface back instead
 bool g_loggedProbe = false;
 
-// Reads a 64x64 sample of the depth buffer (a shrunk copy, or every n-th pixel of a full read-back where the driver
-// can't shrink a float target) and decides its encoding. False while the frame has no 3D scene in it yet (too few
-// distinct values), so it is tried again later.
-bool ProbeDepthMode(IDirect3DDevice9* dev, IDirect3DTexture9* depth) {
+// Queues the copy of a 64x64 sample of the depth buffer (a shrunk copy, or the whole surface where the driver can't
+// shrink a float target) into system memory, with an event query behind it. False if nothing was queued.
+bool IssueProbe(IDirect3DDevice9* dev, IDirect3DTexture9* depth) {
     if (g_probeFormat != g_depthFormat) ReleaseProbe();
     g_probeFormat = g_depthFormat;
     UINT size = g_probeFull ? 0 : kProbeSize;
@@ -855,6 +862,26 @@ bool ProbeDepthMode(IDirect3DDevice9* dev, IDirect3DTexture9* depth) {
         }
         return false;
     }
+    if (!g_probeQuery && !g_probeQueryFailed && FAILED(dev->CreateQuery(D3DQUERYTYPE_EVENT, &g_probeQuery))) {
+        g_probeQuery = nullptr;
+        g_probeQueryFailed = true;
+        logger::Info("PostFX: no event queries: the depth buffer check waits for the GPU");
+    }
+    if (g_probeQuery) g_probeQuery->Issue(D3DISSUE_END);
+    return true;
+}
+
+// The queued copy is done (its event query reports it; without one: always, the read waits).
+bool ProbeReady() {
+    if (!g_probeQuery) return true;
+    return g_probeQuery->GetData(nullptr, 0, 0) != S_FALSE;  // S_OK done; an error (device lost): read / drop now
+}
+
+// Reads the queued copy and decides the encoding. False while the frame has no 3D scene in it yet (too few distinct
+// values), so it is tried again later.
+bool ReadProbe() {
+    if (!g_probeSys) return false;
+    UINT pw = g_probeFull ? g_depthW : kProbeSize, ph = g_probeFull ? g_depthH : kProbeSize;
     D3DLOCKED_RECT r;
     if (FAILED(g_probeSys->LockRect(&r, nullptr, D3DLOCK_READONLY))) return false;
     std::vector<float> v;
@@ -1155,24 +1182,28 @@ void RunAo(IDirect3DDevice9* dev, IDirect3DSurface9* rt, const D3DSURFACE_DESC& 
         g_modeFor = depth;
         g_depthMode = kModeUnknown;
         g_probes = 0;
-        g_nextProbe = 0;
+        g_probeSched.Restart();
     }
-    if (g_depthMode.load() != kModeUnknown) {
-        // Known: refresh the sky cut and near depth now and then (new scene), without holding up the frame's AO.
-        double now = timing::Seconds();
-        if (now >= g_nextProbe) {
-            g_nextProbe = now + kReprobeSec;
-            ProbeDepthMode(dev, depth);
-        }
-    } else {
-        double now = timing::Seconds();
-        if (now < g_nextProbe) return;
-        g_nextProbe = now + 0.5;
-        if (!ProbeDepthMode(dev, depth)) {
-            if (++g_probes == 20) logger::Write("PostFX: the depth buffer has no usable scene depth yet (still trying)");
-            return;
-        }
+    // Known: the sky cut and near depth are refreshed now and then (new scene) without holding up the frame's AO.
+    // Unknown: no AO until a probe decides the encoding.
+    bool known = g_depthMode.load() != kModeUnknown;
+    bool pending = g_probeSched.pending;
+    switch (g_probeSched.Next(timing::Seconds(), known, pending && ProbeReady())) {
+        case perflogic::ProbeSchedule::Step::Issue:
+            if (!IssueProbe(dev, depth)) {
+                g_probeSched.Drop();
+                break;
+            }
+            if (g_probeQuery) break;  // read on a later frame
+            g_probeSched.Drop();      // no event queries: read now (waits for the GPU)
+            [[fallthrough]];
+        case perflogic::ProbeSchedule::Step::Read:
+            if (!ReadProbe() && !known && ++g_probes == 20)
+                logger::Write("PostFX: the depth buffer has no usable scene depth yet (still trying)");
+            break;
+        case perflogic::ProbeSchedule::Step::None: break;
     }
+    if (g_depthMode.load() == kModeUnknown) return;
     if (AmbientOcclusion(dev, rt, rd, depth, renderer, strength)) g_lastAoPresent = presents;
 }
 
@@ -1675,6 +1706,7 @@ void OnBeforeReset() {
     ReleaseFlash();
     ReleaseAoTex();
     ReleaseProbe();
+    g_probeSched.Drop();  // a copy queued into the released surfaces is gone with them
     ReleaseCandidates();  // the engine recreates its targets after the Reset (and the listener collects them again)
     g_depth = nullptr;
     g_modeFor = nullptr;
