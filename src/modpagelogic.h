@@ -486,7 +486,7 @@ inline Rect IconRect(const Area& a, int k) {
 // game 2026-12-08: placed on the row it hid the row's own text). A row's (`below`): right below the row, above it when
 // there is no room below. A tab icon's: right above the icon, below it when there is no room above. Always inside the
 // visible stage (kMargin from its edges, when it fits); fitting neither side: at the top.
-constexpr double kTipTextW = 300, kTipGap = 3, kTipInset = 12;
+constexpr double kTipTextW = 300, kTipGap = 3, kTipInset = 0;  // at the row's edge: covers a heading's first letter too
 inline Rect TipPlace(const Rect& vis, const Rect& row, double w, double h, bool below = false) {
     Rect in{vis.l + kMargin, vis.t + kMargin, vis.r - kMargin, vis.b - kMargin};
     double x = std::max(in.l, std::min(row.l + kTipInset, in.r - w));
