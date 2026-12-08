@@ -258,6 +258,12 @@ Open decisions:
   "not NG+ yet" (the save's newGamePlus flag is a yes/no; one ScaleLevelInNewGamePlus step). Find the end-game
   pop-up and its check (endcreditshandler / the final boss script, saveNewGamePlus), then offer it for an NG+
   save too (decide: same NG+ scaling again, or a higher tier).
+
+### After 1.0
+- [ ] **Soul Splitter split frame** (2026-12-08): each split is one 50-65 ms frame, ~40 ms of it the game building
+  the second body inside its "set active gear" (object tree copy, allocations, ~1,100 fresh pages; vanilla, also
+  from the Tab radial). Idea: prepare that memory ahead in a quiet moment (no change to how the body is built);
+  measure the gain first (maybe 5-15 ms), then decide. Not before 0.7.
 - [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
   Abyssal Armor's shoulder piece. Check whether the horn is a separate part of abyssala01_shoulder's mesh.
 - [ ] **Cut content** (2026-12-07, a Reddit request): find out what of the unused weapons (axes, claws) and cut
