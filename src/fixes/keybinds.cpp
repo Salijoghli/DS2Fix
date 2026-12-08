@@ -672,8 +672,8 @@ void LayoutWarning(void* root, bool tall) {
 // swap line. Written when the movie asks for a key (requestKeyRemapping) with that line empty: the prompt has just
 // opened, or a forbidden key cleared it. An "already mapped" message fills the line first and keeps it.
 constexpr const char* kComboHint =
-    "<p align='center'><font size='20' color='#999999'>Hold Shift / Ctrl / Alt and press a key or mouse button for a "
-    "combo</font></p>";
+    "<p align='center'><font size='20' color='#999999'>For a combo, hold Shift / Ctrl / Alt and press a key, middle "
+    "mouse or Mouse 4 / 5</font></p>";
 bool g_comboHint = false;  // the hint was written during the current CallbackKeyRemapResponse (or since the prompt opened)
 
 void ShowComboHint(void* root) {

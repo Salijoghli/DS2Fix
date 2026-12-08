@@ -267,8 +267,8 @@ pressed while a modifier is held, and remembers spare key -> combo in `[KeyCombo
 modifier is held and pairs its release with it; the raw mouse filter does the same for the middle button and Mouse 4 /
 5 (their button flag is cleared, the spare key is sent with `SendInput`; movement and the wheel are untouched). Left /
 right are never combos: they click the menus and the prompt, and Windows' swapped buttons would break the lost-release
-check. While the prompt waits for a key, its empty second warning line shows "Hold Shift / Ctrl / Alt and press a key or
-mouse button for a combo" (`keybinds.cpp`). The modifier's own action (Wait: on a tap's release or after 50 ms held) is
+check. While the prompt waits for a key, its empty second warning line shows "For a combo, hold Shift / Ctrl / Alt and press
+a key, middle mouse or Mouse 4 / 5" (`keybinds.cpp`; not "mouse button": left / right don't combine). The modifier's own action (Wait: on a tap's release or after 50 ms held) is
 in `src/keycombologic.h`, unit tested with the mouse button pairing in `tests/test_keycombos.cpp`; the details are at
 the top of `src/fixes/keycombos.cpp`.
 
