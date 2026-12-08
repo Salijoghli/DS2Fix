@@ -2497,7 +2497,7 @@ D3D9 timestamp queries.
 
    *Not done (risk):* skipping the first store too (~5 ms more): the record would then hold Death's data from the
    last store before the split. Only one call site uses the storing getter (0x1404A22E0, from 0x1406DA9E1); the app's
-   record accessor itself (0x14011D704, app +0x1D0) has 40 callers that read the record without storing first (HUD,
+   record accessor itself (0x14011D704, app +0x1D0) has 101 call sites that read the record without storing first (HUD,
    menus, save), so a reader in or right after the split frame would see the older data: not proven safe, not done.
    Keeping the souls between splits instead of rebuilding them (the inventory clone and add,
    ~20 ms): the pass-on handlers above run only while split (playerdata +0x11 and the stone body set), so between
@@ -2507,6 +2507,55 @@ D3D9 timestamp queries.
    Building them over several frames: the setter must return a split body in the same call (script, HUD, input
    expect it). Pre-touching the ~1,000 pages: page faults are a small part (the allocator and the copy walk
    dominate).
+
+   *Every way to a smoother split, measured (2026-12-09, work/splitsmooth; nothing shipped).* A temporary profiler
+   build (inline hooks with rdtsc and page-fault counts on each step of the split; allocator counting in a first
+   launch only, it costs ~5 ms per split; a sampler thread suspending the game thread every 0.1 ms and unwinding with
+   the modules' `.pdata`) and experiment switches read at each split. Two launches at the Ivory Citadel hatch (432
+   items in 35 bags), splitstore on, ~60 splits; numbers below are launch B (no allocator counting) unless marked.
+   Corrections to the notes above: the record accessor 0x14011D704 has **101** static call sites (not 40; the
+   caller script stopped at 40), 41 distinct ones ran in a 4-minute session, several every frame; and Death's world
+   setup 0x1406D5C6C (with the store) runs inside the soul's world add 0x14095E7B4, which the soul builder 0x1404EF868
+   calls through the body's vtable.
+
+   Where one split's game work goes (splitApart 32.8-33.5 ms, frame 53-62 ms against 11 ms usual; rejoin 0.28 ms):
+
+   | Step | ms | What |
+   |---|---|---|
+   | Record store (once, splitstore) | 7.9-8.1 | 0x1404A19E4: three clones (Inventory, Quests, Gifts) into the app's record, the old copies freed |
+   | Inventory clone, 2 souls | 10.4-10.8 | 0x1400BD9E0, ~5.3 per soul; 16,378 allocations and ~15,400 frees per clone (launch A) |
+   | Inventory add, 2 souls | 7.0-7.7 | addComponent 0x14095F9DC -> onAttach 0x140600E6C -> 0x1405FF6F4 -> per item 0x14066E9E4 (item attachments, some in the D3D driver) |
+   | Death-class world setup without the store | 2.4-2.7 | 0x14049D5D8 (0x14053AFD8 body setup, small clones) |
+   | Generic world add without the above | ~1.9 | 0x14095E7B4 (incl. 0x14049E3A4 -> 0x14053BDBC) |
+   | Template instantiate, transforms, small component | ~2.3 | 0x1404EF868's own calls (vtable +0x30/+0x68/+0x78) |
+   | splitApart's rest (effects, control, stone Death) | 0.17 | 0x1405223E8, 0x1404A79EC, 0x1406DA094 |
+
+   Across those steps (sampler, 1,534 samples over 4 splits): the game allocator 0x1400C2D00 20 % (its best-fit
+   search 0x140107DF8 9 %, its critical section ~6 %: heap 1's flags 0xC088 lack the no-lock bit 0x10) and the free
+   0x1400C2EFC 6 %; the reflection field copy 0x1400FEE44 / 0x1400FF0A8 19 % self; the interned-string table 8.6 %
+   (0x1400FA674 / 0x1400FA71C / 0x1400FA510: 3,001 buckets, fixed at creation in 0x1400FA3D4, for 46,570 strings:
+   8.8 probes per lookup, longest chain 31); page faults ~800 per split at 0.43 us each (measured at startup) = 0.35 ms.
+
+   | Option | Saves (measured) | Evidence | Risk / effort | Verdict |
+   |---|---|---|---|---|
+   | Skip the record store in the split | 8.3 ms (24.1-25.9 vs 33) | experiment `skipstore` (split and rejoin only; plates not tried) | the record keeps Death's data from the last store (map load); 101 accessor call sites, some per frame; the store also *adds* a world-list sum to record player data +0x30 (0x1404A1D95), so the store count matters (vanilla 2, splitstore 1) / small | needs data: which code reads the record's copies (a read watch on them for a session) and that +0x30 sum |
+   | Defer the store one frame | 9.2 ms off the split frame, 6.1-6.7 ms next frame | experiment `deferstore` | same readers, one frame only; the work moves / small | possible with the above data; or run it in the limiter's wait (`SetWaitWork`) when a cap leaves slack |
+   | Prebuild the souls' inventory clones on quiet frames | 13.4 ms (19.2-20.2) | experiment `prebuilt`: clones 4.8-6.6 ms each, one per frame after a rejoin; souls equipped as normal (screenshots) | a clone made before a change to Death's inventory would be stale; no single change signal (container add/remove 0x1405FFC90 / 0x1405FFEF4 cover pickups and drops, not upgrades or equips in menus; stack counts are re-copied at the split by 0x1404EF6EC) / medium-high | do, with invalidation on container add/remove and menu close, rebuilt when Soul Splitter is selected |
+   | Prebuild + skip store | 20 ms (12.8-13.6) | experiment `prebuilt skipstore` | both of the above | the floor without keeping the bodies |
+   | Copy soul 2's inventory a frame later | 11 ms off the split frame, 8.5-8.9 ms next frame | experiment `defercopy` | **soul 2 holds the wrong weapon** (screenshots, both launches): its gear is set up in the split from the inventory it has then / - | don't |
+   | Copy on another thread | unproven | heap 1 locks, refcounts are atomic, the string table spin-locks; but the clone reads Death's live inventory | race with the game thread / high | don't |
+   | Lazy copy | unproven | 154 call sites read a body's Inventory (26 via 0x1401B3E84, 128 via 0x1405471E8), 17 generic getComponent; the add equips items at once | high | don't |
+   | Share Death's items | unproven | onAttach binds each item to its body; equip state lives on the item (+0x3D0) | high | don't |
+   | Keep the souls between splits | up to ~30 ms, unproven | rejoin's teardown hands the soul to the world's +0x150 list (0x14090CC68); souls still have 22-26 references then and memory comes back later | stale inventories, hidden bodies in the world, lifetime change / very high | don't |
+   | Bigger interned-string table | ~2 ms estimated (8.6 % of samples) | fixed 3,001 buckets, never rehashed | global, all threads, under its spinlock / medium | prototype and measure; it would speed the whole game |
+   | Faster allocator | up to ~8.6 ms, unproven | alloc + free 26 % of samples | every thread's memory / high | don't |
+   | Pre-touch pages | 0.35 ms | 0.43 us per fault | - | don't |
+   | Start earlier (animation) | - | the split happens in the frame of the input, no animation first | - | only as the prebuild trigger |
+
+   What stays with every option: the add (~7 ms), the world add and setup (~4.3 ms) and the instantiate (~2.3 ms),
+   ~13 ms for two new bodies. A split without any dropped frame at 60 FPS would need the bodies kept, which is not safe.
+   Recommendation: settle the record readers, then skip (or defer) the store; then the prebuilt clones with
+   invalidation; the string table as a separate, game-wide prototype.
 3. *UI arena growth (another branch):* `UIMemory: UI arena ... extended by 64 MB` frames of 70-140 ms with ~10k page
    faults.
 

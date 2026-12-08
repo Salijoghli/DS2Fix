@@ -275,8 +275,20 @@ Open decisions:
   copy once per split (F2 Testing "Soul Splitter: Death's data stored once per split"): 40 -> 35 ms per split. Check
   in game: split, plates, rejoin, a map load / save after splits feel and work as before. Checked and dropped
   (work/soulinv, docs/development.md): a partial inventory copy for the souls (the menu works while split and an equip
-  there is passed on to the souls by finding the item in their inventories: they need every item), skipping the first
-  record copy (40 direct readers of the record), keeping the souls between splits (nothing keeps them in step).
+  there is passed on to the souls by finding the item in their inventories: they need every item), keeping the souls
+  between splits (nothing keeps them in step).
+  Smoother split (2026-12-09, work/splitsmooth; every option measured, table in docs/development.md Performance item 2;
+  33 ms of game work per split now: record store 8, inventory clones 10.6, inventory add 7.3, bodies ~6.5):
+  - [ ] Record store: find which code reads the record's Inventory / Quests / Gifts copies (101 accessor call sites; a
+    read watch on the copies for a play session) and what the store's +0x30 sum is (0x1404A1D95); then skip it in the
+    split (-8.3 ms measured) or run it a frame later / in the limiter's wait (-9.2 ms off the split frame).
+  - [ ] Prebuilt inventory clones for the souls, made on quiet frames once Soul Splitter is selected and after each
+    rejoin (-13.4 ms measured, 4.8-6.6 ms per clone on its own frame), thrown away on any change to Death's inventory
+    (container add / remove, menu close). With the store skipped too: ~13 ms per split (from 33).
+  - [ ] Interned-string table: 3,001 buckets for 46,570 strings (8.8 probes per lookup); a rehash to a larger table
+    is estimated at ~2 ms per split and helps the whole game. Prototype and measure.
+  - Dropped (measured or read): soul 2's copy a frame later (it holds the wrong weapon), lazy copy, shared items,
+    copying on another thread, keeping the souls, a faster allocator, pre-touching pages (0.35 ms).
 - [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
   Abyssal Armor's shoulder piece. Check whether the horn is a separate part of abyssala01_shoulder's mesh.
 - [ ] **Cut content** (2026-12-07, a Reddit request): find out what of the unused weapons (axes, claws) and cut
