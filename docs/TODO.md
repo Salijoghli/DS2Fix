@@ -151,7 +151,6 @@ Open decisions:
 
 ### Release 0.7.0 (next; user decision 2026-12-08: one big release)
 - [ ] Captions redesign and weapon renaming merged and checked in game (agents running).
-- [ ] New defaults (BossName = Top and the other values picked for 0.7; the changed values reviewed before the release).
 - [ ] A test session over the open In progress items a session can reach (probes: balls, Foundry, climb, Phasewalker,
   scene skips, no blur at 0 % shake, flash reduction, pause menu rows); the user: controller, feel items.
 - [ ] Drop the F2 Testing switches of confirmed fixes (Skip prompt shows the click, ...).
@@ -171,8 +170,6 @@ Open decisions:
   event in the game data with no caption; (3) one fixed place (bottom centre above the subtitles, never over
   them), direction as an arrow in the line ("<- Enemy attack", "Roar (behind)"), at most 3 lines, priority for
   attacks, a continuing sound shown once while it lasts. Test data: the session of 2026-12-08 (event names).
-- [ ] **New defaults for 0.7** (2026-12-08; BossName = Top included): carry the chosen values into DS2Fix.ini and
-  the code defaults, list the changed values for review first; no [KeyCombos].
 - [ ] **Test enemy level scaling and the enemy randomizer** in game (2026-12-06: untested, so both are
   disabled for now: `kAvailable = false` in `src/fixes/levelscaling.h` / `randomizer.h`, rows greyed out, ini ignored).
   Test with `DS2Fix_scalingtest` / `DS2Fix_randomizertest`, then set `kAvailable = true` and re-list them.
