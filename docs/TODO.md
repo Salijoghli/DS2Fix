@@ -155,6 +155,12 @@ Open decisions:
   - Key combos "don't work": maybe the reinstall loss (fixed in Unreleased); ask for a problem report.
   - Wishes: a separate **Hide gear icon** row under HUD (done, Unreleased); rotate Death in the inventory by dragging with the mouse.
 
+- [ ] **New Game Plus again after finishing NG+** (2026-12-08, user request): finished Normal, then NG+ on
+  Deathinitive, and the title menu offers no new run. The title menu shows "Continue Game Plus" when the game's
+  getGameClassification answers 2 or 3 (DLC_MainMenu frame_2); the save keeps NG+ as a flag (newGamePlus), with one
+  ScaleLevelInNewGamePlus step. Find what the classification reads and why a finished NG+ save isn't 2 / 3, then
+  offer Continue Game Plus for it (decide: same NG+ scaling again, or a higher tier).
+
 ### After 1.0
 - [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
   Abyssal Armor's shoulder piece. Check whether the horn is a separate part of abyssala01_shoulder's mesh.
