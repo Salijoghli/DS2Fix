@@ -58,7 +58,6 @@ and the known-bugs table (fixed / verified).
 | Startup freeze (hooks one at a time), hang watchdog, hang dump | test_diag (hang watch, CPU verdict, background start) | code + game (watchdog thread) | U, R (diagtest) | - |
 | Crash log, log rotation, dump pruning, problem report, anonymisation | test_diag | code + game (export) | U, R (diagtest) | - |
 | Exit without a crash (Steam Cloud hook teardown) | exitcheck.ps1 | game | R | - |
-| Exit crash at +0x524B1F (an actor's omni light released twice) | test_smallfixes (SkipFirstLightRelease); the log's `ActorLight: ... released once instead of twice` after the Samael level (its lit door locks / keys) | code + game | U, R | the crash itself is rare (freed memory unmapped by chance); the R row checks the fix ran |
 | Many-core CPUs (#72) | test_smallfixes (new: smallfixlogic.h) | code | U | - |
 | Exceptions after the end credits (gear owner) | test_gearowner | code | U | the in-game end-credits path: needs a save before the credits |
 | Crash at startup after VSync off; Alt-Tab during launch | test_borderless (options parse), test_diag (background start) | code | U | in game only by restarting with VSync off: not in R (restart-only) |
@@ -96,7 +95,6 @@ and the known-bugs table (fixed / verified).
 | Mouse pointer (F2, background) | test_cursor; cursortest | code + game | U | cursortest not in R (Alt+Tab steps take the window away) |
 | Right click leaves a conversation | none | game: needs an NPC | - | **gap**: needs a dialogue; a probe could start one with `event=` (no recipe yet) |
 | Radial menu with the mouse, Tab closes | none | game | - | **gap**: radialmenu.cpp has no logic header (wheel deadband / selection could be extracted) |
-| Turn Death in the inventory (drag, right stick) | test_dollrotate: degrees (the game's unit; radians kept him within 3 degrees), drag right = yaw up, a short drag turns visibly, stick at the desc's 125 deg/s, wrap to (-180, 180], drag only from a press on the picture | code | U | **gap (game)**: that the yaw reaches Death's root node and the picture turns needs the inventory open: a probe in invtest's inventory phase could add a drag's yaw and read the node's +0x68 back the next frame (the 2026-12-08 session measured it by hand with temporary logging) |
 | World map zoom / pan / waypoint; map icons steady; legend rows | test_mapicons, test_legendrows; collecttest | code + game | U | collecttest not in R (opens the map, ~1 min) |
 | Merchant list scrolls after No; no popup for fixed items | shoptest | game: the shop movie | - | not in R (Vulgrim's place depends on the save's story) |
 | Space skips dialogue lines after a topic choice | test_dialogskip | code | U | - |
@@ -198,12 +196,7 @@ SAME FILE SET / BACKUPS SAME / SAME ZIPS both times:
   checks passed, restore ALL MATCH / SAME FILE SET / BACKUPS SAME / SAME ZIPS, installed dll put back.
 - Run 2 only: a crash on WM_CLOSE right after the Samael intro was skipped (0xc0000005 write at Darksiders2.exe+0x524b1f,
   game code, stack +0x5248ba +0x8dd351 +0x519e83 ...; dump kept in the run's `R/new/`). Closing during the boss fight's
-  start; not seen in run 1 at the same spot. **Cause found, fixed (work/exitcrash)**: a game bug, an actor's omni light
-  (Z4_LD's lit door locks and keys) released twice when the actor leaves the world (+0x519e83 -> +0x5248ba -> the
-  second `lock dec` at +0x524b1f on the freed light); measured in game: count 1 before, 0xDEADDEAC after (destroyed,
-  then decremented again). Seen once in ~17 closes at that spot (the freed memory must be unmapped by chance);
-  DS2Fix's skip is not involved (the same release runs on every level unload). Details: docs/development.md, "How the
-  actor light fix works".
+  start; not seen in run 1 at the same spot.
 
 ## Not coverable automatically (needs a save, a controller or the user)
 

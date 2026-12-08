@@ -169,8 +169,8 @@ void Unmirror(MeasuredRect (&m)[kRects], int w) {
 }
 
 // No two visible HUD parts cover each other more than in the game's own layout: the six movable parts, the ammo pips
-// and the Splitter prompt's text (they follow the gear icon), the combo counter (follows the health bars) and the
-// minimap, pairwise, as drawn (hudpresets::Clear, kOverlapTolerance px). The game's layout is the Original step with
+// and the Splitter prompt's text (they follow the gear icon), the combo counter's glyphs (follow the health bars; not
+// measured before the first combo) and the minimap, pairwise, as drawn (hudpresets::Clear, kOverlapTolerance px). The game's layout is the Original step with
 // the health bars on the left (measured first): its overlap of the pair is allowed (the reference), grown with the
 // larger of the two parts' scales above 100% but never less than the game's own; a larger overlap fails. Judged in every preset on both sides (pairs with a part hidden or not measured are not judged); in
 // the Scale steps only Health, Potions and Gear on the right (every part at 150% is not a layout anyone uses).
@@ -203,6 +203,21 @@ void JudgeOverlaps(const MeasuredRect (&m)[kRects], const std::string& step) {
             bool haveRef = GA.valid && GB.valid;
             hp::Rect ga, gb;
             if (haveRef) ga = {GA.l, GA.t, GA.r, GA.b}, gb = {GB.l, GB.t, GB.r, GB.b};
+            // The pips and the overheat meter on the gear icon's other side (HUD corner Top right, the bottom
+            // corners) sit at the mirror image of their place about the icon art's centre (hud.cpp
+            // ApplyGearFollowers), not about the icon movie's lopsided content: their allowed overlap is the game's
+            // overlap with them mirrored the same way (hudpresets::FollowerRef). Judged against the unmirrored rect
+            // this failed every such step by 82 px with the layout right (regression suite 2026-12-08: 125x64 vs
+            // 43x64; mirrored about the art the game's overlap is exactly 125).
+            // The combo counter's glyphs animate (each glyph pulses: 289x166 to 356x255 px at the same scale over one
+            // combo; regression suite 2026-12-08), so the reference step's glyphs are not the ones measured now: its
+            // game's rect is these glyphs at the game's place (MeasuredRect d*, fixes::hud ComboAtRest).
+            if (haveRef && a == fixes::hud::kComboRect && A.dr > A.dl) ga = {A.dl, A.dt, A.dr, A.db};
+            if (haveRef && b == fixes::hud::kComboRect && B.dr > B.dl) gb = {B.dl, B.dt, B.dr, B.db};
+            if (haveRef && a == 2 && (b == fixes::hud::kAmmoRect || b == fixes::hud::kOverheatRect)) {
+                bool refLeft = GB.l + GB.r < GA.l + GA.r, nowLeft = B.l + B.r < A.l + A.r;
+                gb = hp::FollowerRef(gb, GA.artC, refLeft != nowLeft);
+            }
             // The game's own overlap of the pair is always allowed (grown with a larger part, never shrunk with a
             // smaller one); anything larger fails.
             double k = std::max({1.0, ScaleOf(m, a) / 100.0, ScaleOf(m, b) / 100.0});

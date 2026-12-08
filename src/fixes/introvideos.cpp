@@ -60,6 +60,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "smallfixlogic.h"
 #include "timing.h"
 
 namespace fixes::introvideos {
@@ -74,7 +75,7 @@ BinkOpen_t g_BinkOpen;
 BinkHandleInt_t g_BinkPause, g_BinkSetSoundOnOff;
 BinkWait_t g_BinkWait;
 bool g_skipLogos = true;
-constexpr double kStuckSeconds = 2.5;
+constexpr double kStuckSeconds = smallfix::kVideoStuckSeconds;
 SafetyHookMid g_endHook, g_drawHook;
 std::mutex g_hookMutex;
 bool g_hooksTried = false;
@@ -93,13 +94,7 @@ std::atomic<void*> g_paused{nullptr};  // handle the game paused (BinkPause), un
 std::atomic<double> g_waitAt{-100};    // last BinkWait call (VideoPlaying)
 std::atomic<bool> g_logoOpen{false};   // the video opened last is a studio logo (not a scene for VideoPlaying)
 char g_lastName[96] = {};
-struct Watch {
-    void* bink = nullptr;
-    unsigned open = 0;
-    double lastDue = 0;  // BinkWait last said a frame is due (or the video was paused / just opened)
-    double lastCall = 0;  // a gap in the calls (game paused, alt-tab) restarts the count
-    bool soundOff = false, reported = false;
-} g_watch;
+smallfix::VideoWatch g_watch;  // smallfixlogic.h
 
 SafetyHookMid g_recapHook;
 uintptr_t g_recapSkipTo = 0;  // no-storyboard branch of the load-state update
@@ -185,22 +180,10 @@ int __stdcall HookBinkWait(void* bink) {
     if (!bink) return wait;
     double now = timing::Seconds();
     g_waitAt = now;
-    Watch& w = g_watch;
-    unsigned open = g_opens.load();
-    if (w.bink != bink || w.open != open) w = Watch{bink, open, now, now};
-    if (now - w.lastCall > 0.5) w.lastDue = now;
-    w.lastCall = now;
-    if (!wait || g_paused.load() == bink) {
-        if (!wait && w.soundOff && !w.reported) {
-            w.reported = true;
-            logger::Info("IntroVideos: {} plays now (frame {}), without its sound", g_lastName, FrameNum(bink));
-        }
-        w.lastDue = now;
-        return wait;
-    }
-    if (w.soundOff || now - w.lastDue < kStuckSeconds) return wait;
-    w.soundOff = true;
-    w.lastDue = now;
+    smallfix::Video step = smallfix::VideoStep(g_watch, bink, g_opens.load(), now, wait != 0, g_paused.load() == bink);
+    if (step == smallfix::Video::kPlaysNow)
+        logger::Info("IntroVideos: {} plays now (frame {}), without its sound", g_lastName, FrameNum(bink));
+    if (step != smallfix::Video::kTurnSoundOff) return wait;
     if (g_BinkSetSoundOnOff) g_BinkSetSoundOnOff(bink, 0);
     logger::Info("IntroVideos: {} stuck at frame {} for {:.1f} s, its sound output isn't running (unusual Windows output "
                  "format?): {}",

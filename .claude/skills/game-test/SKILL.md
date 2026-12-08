@@ -9,6 +9,14 @@ description: Test a DS2Fix change in the real game - launch, get into the world 
 One gameplay test replaces the smoke test: it checks the same log. Never run `smoketest.ps1` before or
 alongside it; that launches the game a second time for nothing.
 
+## Regression suite (after merges, before releases)
+
+`python -I tools/regress.py` runs the unit tests and the in-game regression launch (one launch, ~10 min, backup /
+restore built in, the shipped DS2Fix.ini, the build installed only for the run); map and gaps in docs/regression.md.
+Run it after every merge into test/v05 (`--unit` is enough when only docs changed) and before every release; any FAIL
+blocks the release. A new confirmed fix gets its check in the same change: a doctest first (decision logic in a
+`*logic.h` header), a probe in the regression launch only for what code can't reach, and a row in docs/regression.md.
+
 ## Before launching
 
 1. **Build**: `cmd //c build.bat > build/tmp/build.log 2>&1` (from the repo root) must end with `PASSED`.
