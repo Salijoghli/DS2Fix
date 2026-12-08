@@ -176,6 +176,11 @@ Accessibility (picture), work/acc-visual:
 - [x] **Colour-blind filter** (2026-12-06): each type at 100 % and 50 % in a colourful scene, screenshots compared with (screenshots 2026-12-08, session 4; the user's look still open)
   off (greys unchanged, reds / greens shifted); Colour filter on HUD: the HUD, inventory rarity colours and the title
   screen filtered too, no double filtering; log `PostFX: colour-blind filter (...) running ...`.
+  Confirmed objectively 2026-12-08 (work/cbcheck, docs/development.md): matrices are Machado 2009, the daltonize
+  is Fidler's, confusable pairs go from dE00 0.1-11.8 to 7.3-44 as the simulated viewer sees them, greys unchanged,
+  the clamp costs nothing measurable, the in-game shots match the matrix. Left: a colour-blind player's opinion; the
+  50 % and ColorBlindHud screenshots; the method's trade-off (seen contrast -3 to -10 % in a dark blue scene without
+  reds / greens) - if players find it too strong, consider a lower default strength.
 - [ ] **Flash reduction** (2026-12-06): at 50 % and 100 %, a white hit flash, lightning (a storm area) and an explosion
   dimmed; walking out of a cave into daylight brightens within about a second; no dark trails behind moving lights
   or when turning the camera; the HUD and opening menus never dimmed; frame time cost (perf overlay); does the
@@ -222,6 +227,14 @@ Open decisions:
 - [ ] **Test tools** (session 2026-12-08-4): ingame.py matched an old "HUD: in world" line after a return to the
   title; a dev set= sent during a cutscene is dropped ("gameplay HUD not up") instead of queued; the Captions
   event log switch has no dev command.
+- [ ] **Turn back on after an in-game check** (2026-12-08): features not checked in game ship disabled ("Being
+  designed, disabled for now": rows greyed out, ini ignored; tests/test_settings.cpp lists them). Check each in game,
+  then set its gate to true and update that test, the ini comment, CHANGELOG and docs/features.md:
+  menu narration (`narration.h` kAvailable), mono audio (`audio.h` kMonoAvailable), flash reduction (`postfx.h`
+  kFlashAvailable), item rarity / "level too high" in item names (`menutext.h` kItemTagsAvailable), and in
+  `accessinput.h`: lock-on toggle (pad) kLockOnToggleAvailable, hold to mash kHoldToMashAvailable, aim assist
+  kAimAssistAvailable, auto-run key / pad button kAutoRunAvailable, camera turn keys kCameraKeysAvailable,
+  controller remapping (the Controller tab) kRemapAvailable.
 - [ ] **Test enemy level scaling and the enemy randomizer** in game (2026-12-06: untested, so both are
   disabled for now: `kAvailable = false` in `src/fixes/levelscaling.h` / `randomizer.h`, rows greyed out, ini ignored).
   Test with `DS2Fix_scalingtest` / `DS2Fix_randomizertest`, then set `kAvailable = true` and re-list them.
