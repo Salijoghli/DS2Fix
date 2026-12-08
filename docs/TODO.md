@@ -213,6 +213,10 @@ Open decisions:
   item level vs Death's / the area's level, gilt, legendaries and set pieces, chests vs enemies, NG+ and difficulty
   effects, merchants' stock and Vulgrim's boxes); write it up in docs/development.md with addresses, then list
   what could be improved (bugs, options) for the user to decide.
+  Player complaints (reviews / Steam posts): lots of junk drops to sift and sell (inventory clutter); few elite /
+  better items outside the Crucible, best gear from vendors; chest contents scale to the level they are opened at
+  (opening early is a waste); loot "too random". Measure the real rates first (drops per rarity over a fight /
+  chests, item levels), then options such as fewer-but-better drops or auto-sell junk.
 - [ ] **Camera pulls closer on a Soul Splitter split** (2026-12-09, the user): when Death splits, the camera moves
   in closer. The game's own behaviour (the user, 2026-12-09; not DS2Fix). Find the split's camera change (a camera
   preset / distance for the souls) and decide: keep the distance as before the split, or a setting.
