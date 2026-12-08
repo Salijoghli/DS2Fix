@@ -1019,6 +1019,18 @@ block of its own with `SysAllocStatic::AddMemSegment` (`0x140A1B6F4`, up to 4 bl
 constructor makes for the game's block. Windows only backs the pages Scaleform touches. The block is reused when the
 game recreates the arena.
 
+Cost (checked 2026-12-08, because hitches showed up right after `UI arena 1 created`): none. `AddMemSegment` is O(1):
+it aligns the range and puts one free-block node into the `SysAllocStatic` object itself (`+0x60` of the segment
+entry, via `0x140ACB800`), so it writes no page of the block. The allocator (`0x140ACB970`) takes the best fit from a
+size tree, so the game's own 10 MB block is used first; arena 1 peaks at ~9.9 MB, so ours stays untouched. A probe
+(QueryWorkingSetEx at arena creation and at the first HUD update) showed 0-1 of our block's 16384 pages resident
+across 13 HUD rebuilds and 3 loads, and the game's block (the top of a game memory stack, `0x140126B90`) stays
+resident (2180 of 2560 pages) from the first load on. Pause menu close -> HUD back: 44-62 ms, ~154 page faults with
+the extension, 46-56 ms, ~147 faults without: the game rebuilding the HUD movie (game thread CPU ~45 ms). After a
+loading screen: 109-124 ms with 11,700-14,800 faults between the arena's creation and the first HUD update, none in
+either arena block: the game's own first frame of the new level (often with its autosave in the same frame; DS2Fix's
+save backup costs 0.2-0.5 ms there). So neither hitch comes from DS2Fix.
+
 Telemetry: about once a second during HUD updates, DS2Fix reads the HUD heap's footprint and the total footprint of
 the heaps in its arena (pGlobalHeap's children, under its lock). It logs a `UIMemory:` line once a minute and
 whenever arena use crosses a new 10% step of the game's block size (above 100% is where the game would have

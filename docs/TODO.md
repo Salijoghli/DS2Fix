@@ -178,7 +178,12 @@ Open decisions:
   corners free to place it (e.g. Bottom right swaps it to the opposite corner). Markers follow through the #20 draw
   hook's placement; check 16:9 / 16:10 / 21:9 with quest markers, Dust and the waypoint in a screenshot test.
 - [ ] **Hitches** of 75-190 ms every minute or two with no streaming (reported at 2560x1440, 2026-12-01):
-  read the long-frame log lines from a new report and fix if it's DS2Fix.
+  read the long-frame log lines from a new report and fix if it's DS2Fix. Checked 2026-12-08: the hitches right after
+  `UI arena 1 created` are not the UI memory extension (its block stays untouched, same times without it) nor the save
+  backup (0.2-0.5 ms): HUD back after the pause menu ~50 ms (game rebuilds the HUD movie), first frame after a loading
+  screen 90-140 ms with 11-16k page faults (game's new-level frame + autosave). Both vanilla; details in
+  docs/development.md (UI memory). Open: what in the game's first frame after a load faults ~45 MB, and whether it
+  can be moved into the loading screen.
 - [ ] **Courtyard shadow black-out** (Tri-Stone, screenshots from play, 2026-11-28): the meadow cause is fixed (v0.5.0); the
   DX9 / Vulkan place sweep didn't show it; needs a look in game there. Same sweep: Bloom 0 and AO off barely visible.
 - [ ] **Controller test**: gear buttons, menu scrolling, XInput, Steam Input in the background, plug / unplug mid-session
