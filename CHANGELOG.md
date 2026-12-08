@@ -67,8 +67,13 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   DS2Fix makes skippable, and never skips one (it no longer skips the short scenes, and no longer shows or confirms
   the game's Skip prompt). Skip with Space, a left click or Enter; the Skip prompt shows the mouse's left button as its
   key on keyboard and mouse (menus keep Esc for Back). The pad keeps the game's own buttons.
+- **Mod Settings tooltips** show right below the row the mouse rests on (above it near the bottom of the screen),
+  so they no longer cover the setting's own name and value.
 
 ### Fixes
+- **Minimap = Hidden** hides the whole minimap, not only the markers on it.
+- **Gilt, coins**: the Gilt row is renamed, and Hidden / Always shown now also covers the Boatman coin counter next
+  to the gilt.
 - **The HUD stays hidden**: with the whole HUD hidden (H), a gear change no longer brings back the gun's ammo pips, and
   the boss health bar no longer shows up when a boss fight starts; the overheat meter, Soul Splitter prompt, potion
   slots and wrath quick menu stay hidden too. Hiding only the boss health bar now also holds during the fight.
