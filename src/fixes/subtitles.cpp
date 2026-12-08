@@ -156,6 +156,7 @@ struct Movie {
     uint64_t emptySince = 0;   // when the text went empty (0: shown)
     bool awaiting = false;     // the line has no speaker yet; a voice event may still come (kVoiceAfterMs)
     double visX = 0, visY = 0, visW = 0, visH = 0;  // Stage.visibleRect the layout used
+    double screenBottom = -1;                       // the on-screen bottom it used (stage units; -1 not known)
 };
 Movie g_movies[3];
 unsigned g_clock = 0;
@@ -257,6 +258,12 @@ void Layout(void* root, Movie& m) {
                  Num(root, "Stage.visibleRect.width", vw) && Num(root, "Stage.visibleRect.height", vh);
     m.visX = vx, m.visY = vy, m.visW = vw, m.visH = vh;
     sl::Rect vis = sl::Visible(known, vx, vy, vw, vh);
+    // Only what is on the screen counts (the movie's viewport can reach below it).
+    int pl = 0, pt = 0, pw = 0, ph = 0, bw = 0, bh = 0;
+    if (hud::DrawViewport(pl, pt, pw, ph, bw, bh)) {
+        vis = sl::OnScreen(vis, pl, pt, pw, ph, bw, bh);
+        m.screenBottom = vis.b;
+    }
     std::string f = kField;
     double fieldW = game ? sl::kBoxW : sl::FieldWidth(vis, k);
     SetNum(root, f + "._width", fieldW);
@@ -369,6 +376,13 @@ void Draw(void* root) {
     bool visChanged = m.touched && Num(root, "Stage.visibleRect.width", vw) && Num(root, "Stage.visibleRect.height", vh) &&
                       Num(root, "Stage.visibleRect.x", vx) && Num(root, "Stage.visibleRect.y", vy) &&
                       (vx != m.visX || vy != m.visY || vw != m.visW || vh != m.visH);
+    if (m.touched && !visChanged) {  // the window or resolution changed the on-screen part
+        int pl = 0, pt = 0, pw = 0, ph = 0, bw = 0, bh = 0;
+        if (hud::DrawViewport(pl, pt, pw, ph, bw, bh)) {
+            double b = sl::OnScreen(sl::Visible(true, m.visX, m.visY, m.visW, m.visH), pl, pt, pw, ph, bw, bh).b;
+            visChanged = std::fabs(b - m.screenBottom) > 0.5;
+        }
+    }
     int serial = g_serial.load();
     if (m.laidSerial != serial || visChanged) {
         m.laidSerial = serial;

@@ -683,7 +683,7 @@ void UpdateNav() {
 // the Options movie's font ($MenuFontLarge, embedded: the only font its fields use; a new field's default format names
 // a font the movie doesn't have and Scaleform then draws a box per letter). Glyph check at the build: "MMMMMMMM" must
 // lay out much wider than "iiiiiiii", else no tooltips (logged). Placed right below the row (above it near the bottom;
-// above a tab icon), a little in from its left edge, never over the row's own text (modpagelogic::TipPlace).
+// above a tab icon), at its left edge, never over the row's own text (modpagelogic::TipPlace).
 constexpr const char* kTip = "_root.m_PageMC.ds2fixTip";
 constexpr const char* kTipText = "_root.m_PageMC.ds2fixTip.txt";
 constexpr const char* kTipFmt = "_root.m_PageMC.ds2fixTipFmt";
@@ -801,7 +801,7 @@ bool ShowTipText(const std::string& text, const ml::Rect& anchor, int key, int t
     g_tipRect = ml::TipPlace(over ? ml::TipRoom(g_area) : g_area.vis, anchor, w, h, over);
     std::string tip = kTip;
     gfx::Call(g_root, tip + ".clear");
-    Rect(tip, 0, 0, w, h, 0x000000, 78);
+    Rect(tip, 0, 0, w, h, 0x000000, 94);  // nearly opaque: rows under it don't show through (session 2026-12-08-4)
     SetNum(tip + "._x", g_tipRect.l);
     SetNum(tip + "._y", g_tipRect.t);
     SetBool(tip + "._visible", true);

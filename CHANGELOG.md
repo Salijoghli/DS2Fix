@@ -71,7 +71,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the game's Skip prompt). Skip with Space, a left click or Enter; the Skip prompt shows the mouse's left button as its
   key on keyboard and mouse (menus keep Esc for Back). The pad keeps the game's own buttons.
 - **Mod Settings tooltips** show right below the row the mouse rests on (above it near the bottom of the screen),
-  so they no longer cover the setting's own name and value.
+  so they no longer cover the setting's own name and value; their box is opaque, so the rows under it don't show
+  through. Subtitles at large sizes stay fully on screen (the last line of a 200 % subtitle was below it at 1440p).
 
 ### Fixes
 - Space skips dialogue lines again after a talk that ended at its topic choice (a game bug).
