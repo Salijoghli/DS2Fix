@@ -115,3 +115,42 @@ TEST_CASE("rename: caret blink") {
     CHECK(CaretOn(1.2));
     CHECK(CaretOn(-1.0));
 }
+
+TEST_CASE("rename: the button bar while the editor is open") {
+    BarPrompt p[4];
+    int n = BarPrompts(false, false, p);  // keyboard: Enter Accept, Esc Cancel, the note
+    REQUIRE(n == 3);
+    CHECK(std::string(p[0].slot) == "accept");
+    CHECK(std::string(p[0].glyph) == "context1");
+    CHECK(p[0].vk == kVkReturn);
+    CHECK(std::string(p[1].slot) == "cancel");
+    CHECK(p[1].glyph == nullptr);
+    CHECK(p[1].vk == kVkEscape);
+    CHECK(std::string(p[2].slot) == "r3");
+    CHECK(std::string(p[2].glyph).empty());
+    CHECK(p[2].vk == 0);
+    CHECK(p[2].label == BarLabel::Note);
+
+    n = BarPrompts(true, false, p);  // pad: the slots' own A / B glyphs; a click still sends the editor's keys
+    REQUIRE(n == 3);
+    CHECK(p[0].glyph == nullptr);
+    CHECK(p[0].vk == kVkReturn);
+    CHECK(p[1].vk == kVkEscape);
+
+    n = BarPrompts(true, true, p);  // Steam's keyboard: only Cancel
+    REQUIRE(n == 1);
+    CHECK(std::string(p[0].slot) == "cancel");
+    CHECK(p[0].label == BarLabel::Cancel);
+}
+
+TEST_CASE("rename: the bar's words come from the language table when it has them") {
+    auto all = [](const char*) { return true; };
+    auto none = [](const char*) { return false; };
+    auto generic = [](const char* k) { return std::string(k).find("GenericPopup") != std::string::npos; };
+    CHECK(std::string(BarText(BarLabel::Accept, all)) == "$UI.GenericPopup.Accept");
+    CHECK(std::string(BarText(BarLabel::Cancel, all)) == "$UI.Character.Navigation.Popup.Cancel");
+    CHECK(std::string(BarText(BarLabel::Cancel, generic)) == "$UI.GenericPopup.Cancel");
+    CHECK(std::string(BarText(BarLabel::Accept, none)) == "Accept");
+    CHECK(std::string(BarText(BarLabel::Cancel, none)) == "Cancel");
+    CHECK(std::string(BarText(BarLabel::Note, all)) == "Empty: original name");
+}

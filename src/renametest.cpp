@@ -4,6 +4,7 @@
 
 #include <windows.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -15,6 +16,7 @@
 #include "fixes/gamestate.h"
 #include "fixes/itemhelp.h"
 #include "fixes/keybinds.h"
+#include "fixes/navbar.h"
 #include "fixes/rename.h"
 #include "fixes/sacrifice.h"
 #include "gfx.h"
@@ -45,7 +47,7 @@ constexpr const char* kNamed = "rename prob";
 enum class Step {
     WaitGameplay, OpenMenu, WaitMenu, InvTab, Settle, Category, Popup, PopupClick, EditorOpen, EditorType, Typed,
     TypedEnter, Accepted, AcceptedNext, EscPopup, EscEditor, EscDone, LongPopup, LongEditor, LongTyped, LongCommitted,
-    LongNext, ClearPopup, ClearEditor, ClearDone, ClearNext, Close, Done
+    LongNext, ClearPopup, ClearEditor, ClearClick, ClearDone, ClearNext, Close, ClickPrompt, Done
 };
 // The session's watcher grabs the screen 0.7-1 s after a SHOT line: the state stays this long after it.
 constexpr double kShotHold = 1.2;
@@ -61,6 +63,92 @@ int g_index = -1, g_grid = -1, g_level0 = 0, g_cap0 = 0, g_closeTries = 0;
 bool g_levelChanged = false, g_prepared = false;
 int g_fails = 0;
 std::string g_failText;
+
+// ---- the bottom bar: the editor's prompts while it is open, the game's back after it
+std::string g_barBefore;  // the game's prompts when the editor took the bar
+void Check(bool ok, const std::string& what);
+
+void CheckEditorBar() {
+    std::string shown = fixes::navbar::PromptsShown();
+    g_barBefore = fixes::navbar::PromptsBefore();
+    logger::Info("RenameTest: bar while editing: {} (the game's before: {})", shown, g_barBefore);
+    Check(fixes::navbar::ShowingPrompts(), "the editor's prompts are on");
+    Check(shown.find("(accept: Enter)") != std::string::npos && shown.find("(cancel: Esc)") != std::string::npos,
+          "the bar shows Accept (Enter) and Cancel (Esc)");
+    Check(shown.find("context1") == std::string::npos && shown.find("context2") == std::string::npos,
+          "the game's other prompts are hidden");
+    Check(!g_barBefore.empty() && g_barBefore != shown, "the game's prompts were saved");
+}
+
+void CheckBarBack(const char* after) {
+    std::string shown = fixes::navbar::PromptsShown();
+    Check(!fixes::navbar::ShowingPrompts() && shown == g_barBefore,
+          std::string("the game's prompts are back after ") + after + " (" + shown + ")");
+}
+
+// ---- clicks on a bar prompt: real mouse input (raw moves steered onto the prompt, left down / up), as a player's
+std::string g_clickSlot;
+Step g_afterClick = Step::Done;
+int g_clickMoves = 0, g_clickPhase = 0, g_clickWait = 0;
+double g_clickAt = 0, g_gainX = 1, g_gainY = 1, g_lastX = 0, g_lastY = 0, g_sentX = 0, g_sentY = 0;
+bool g_moved = false;
+
+void SendMouse(DWORD flags, long dx = 0, long dy = 0) {
+    INPUT in{};
+    in.type = INPUT_MOUSE;
+    in.mi.dx = dx;
+    in.mi.dy = dy;
+    in.mi.dwFlags = flags;
+    input::Send(in);
+}
+
+void Go(Step s);
+void ClickPrompt(const char* slot, Step after) {
+    g_clickSlot = slot;
+    g_afterClick = after;
+    g_clickMoves = g_clickPhase = g_clickWait = 0;
+    g_moved = false;
+    Go(Step::ClickPrompt);
+}
+
+// One frame of the click; returns false while it is still going. `ok`: the click went out.
+bool TickClick(double now, double t, bool& ok) {
+    ok = false;
+    navprompts::Rect r;
+    double px = 0, py = 0;
+    if (g_clickPhase == 1) {
+        if (now - g_clickAt < 0.08) return false;
+        SendMouse(MOUSEEVENTF_LEFTUP);
+        ok = true;
+        return true;
+    }
+    if (!fixes::navbar::PromptGeometry(g_clickSlot.c_str(), r, px, py)) return t > 5;
+    if (r.Contains(px, py, 0) && px > r.xMin + 2 && px < r.xMax - 2 && fixes::navbar::PointerOnPrompt()) {
+        logger::Info("RenameTest: pointer on the bar's {} prompt after {} moves; clicking", g_clickSlot, g_clickMoves);
+        SendMouse(MOUSEEVENTF_LEFTDOWN);
+        g_clickPhase = 1;
+        g_clickAt = now;
+        return false;
+    }
+    if (++g_clickWait < 4) return false;  // a few frames for the pointer to follow
+    g_clickWait = 0;
+    if (g_clickMoves >= 80) return true;
+    if (g_moved) {
+        double ox = px - g_lastX, oy = py - g_lastY;
+        if (std::abs(ox) > 1 && std::abs(g_sentX) > 2) g_gainX = std::clamp(g_sentX / ox, 0.1, 20.0);
+        if (std::abs(oy) > 1 && std::abs(g_sentY) > 2) g_gainY = std::clamp(g_sentY / oy, 0.1, 20.0);
+    }
+    double dx = std::clamp((r.CenterX() - px) * g_gainX, -300.0, 300.0);
+    double dy = std::clamp((r.CenterY() - py) * g_gainY, -300.0, 300.0);
+    g_lastX = px;
+    g_lastY = py;
+    g_sentX = dx;
+    g_sentY = dy;
+    g_moved = true;
+    ++g_clickMoves;
+    SendMouse(MOUSEEVENTF_MOVE, static_cast<long>(dx), static_cast<long>(dy));
+    return false;
+}
 
 // ---- key presses: each held over a few frames (the game reads the keyboard once per frame)
 std::deque<int> g_keys;
@@ -321,6 +409,7 @@ void Run(double now) {
             Check(rn::Editing() && rn::EditedItem() == g_item, "the editor is open on the weapon");
             Check(rn::EditText().empty(), "it starts empty (\"" + rn::EditText() + "\")");
             if (!rn::Editing()) return Finish("FAIL", "the editor did not open");
+            CheckEditorBar();
             Shot("editor");
             return Go(Step::EditorType);
         case Step::EditorType:
@@ -345,6 +434,7 @@ void Run(double now) {
             Check(rn::GridEntryName(g_grid) == kNamed, "grid entry \"" + rn::GridEntryName(g_grid) + "\"");
             Check(Header() == kNamed, "item header \"" + Header() + "\"");
             Check(CharacterMenuInFront() && root, "the inventory is still open");
+            CheckBarBack("Enter");
             Shot("renamed");
             return Go(Step::AcceptedNext);
         case Step::AcceptedNext:
@@ -354,14 +444,14 @@ void Run(double now) {
             if (t < 0.4) return;
             Check(rn::Editing() && rn::EditText() == kNamed, "editor open again with the name (\"" + rn::EditText() + "\")");
             Type("x");
-            Key(VK_ESCAPE);
-            return Go(Step::EscDone);
+            return ClickPrompt("cancel", Step::EscDone);  // a click on the bar's Cancel = Esc
         case Step::EscDone:
             if (!KeysDone() || t < 0.6) return;
-            Check(!rn::Editing(), "Esc closed the editor");
+            Check(!rn::Editing(), "a click on the bar's Cancel closed the editor");
             Check(rn::CustomName(g_item) == kNamed, "Esc kept the name (\"" + rn::CustomName(g_item) + "\")");
             Check(Header() == kNamed, "header back to the name (\"" + Header() + "\")");
-            Check(CharacterMenuInFront() && root, "Esc did not close the inventory");
+            Check(CharacterMenuInFront() && root, "Cancel did not close the inventory");
+            CheckBarBack("Cancel");
             Pick();
             return Go(Step::LongPopup);
         case Step::LongEditor:
@@ -400,17 +490,20 @@ void Run(double now) {
             if (t < 0.4) return;
             Check(rn::Editing(), "editor open a fourth time");
             Key(VK_BACK, 40);
-            Key(VK_RETURN);
-            return Go(Step::ClearDone);
+            return Go(Step::ClearClick);
+        case Step::ClearClick:
+            if (!KeysDone() || t < 0.3) return;
+            return ClickPrompt("accept", Step::ClearDone);  // a click on the bar's Accept = Enter
         case Step::ClearDone:
             if (!KeysDone() || t < 0.6) return;
             g_grid = FindGrid();
-            Check(!rn::Editing(), "Enter on an empty name closed the editor");
+            Check(!rn::Editing(), "a click on the bar's Accept (empty name) closed the editor");
             Check(rn::CustomName(g_item).empty(), "empty name cleared UserCustomName");
             Check(rn::DisplayName(g_item) == g_own, "the weapon shows its own name again (\"" + rn::DisplayName(g_item) + "\")");
             Check(rn::Translate(rn::GridEntryName(g_grid)) == g_own,
                   "grid entry back to the own name (\"" + rn::Translate(rn::GridEntryName(g_grid)) + "\")");
             Check(CharacterMenuInFront() && root, "the inventory is still open");
+            CheckBarBack("Accept");
             Shot("cleared");
             return Go(Step::ClearNext);
         case Step::ClearNext:
@@ -418,6 +511,19 @@ void Run(double now) {
             g_closeTries = 0;
             Key(VK_ESCAPE);
             return Go(Step::Close);
+        case Step::ClickPrompt: {
+            if (g_clickPhase == 0 && g_clickMoves == 0 && !KeysDone()) {  // typing first
+                g_t = now;
+                return;
+            }
+            bool ok = false;
+            if (!TickClick(now, t, ok)) return;
+            Check(ok, "clicked the bar's " + g_clickSlot + " prompt (" + std::to_string(g_clickMoves) + " moves)");
+            if (!ok) {
+                Key(g_clickSlot == "cancel" ? VK_ESCAPE : VK_RETURN);  // the editor still has to close
+            }
+            return Go(g_afterClick);
+        }
         case Step::Close:
             if (!KeysDone() || t < 1.0) return;
             if (fixes::gamestate::InGameplay()) return Finish("PASS", g_container + " " + std::to_string(g_index));

@@ -31,6 +31,11 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   log line `DialogSkip: ... cleared`. Check: load `dssave3 2026-12-08 14-12-56 lvl2 (2).dsav` (DS2Fix backups, right
   before Thane's talk), talk to Thane, take the sparring topic, fight, then talk to Alya: the log must show the
   DialogSkip line after Thane's talk, and Space must skip Alya's intro lines.
+- [ ] **Name editor controls in the game's button bar** (2026-12-08, user decision; branch work/renameprompts): the
+  help line at the top is gone; while the weapon name editor is open the inventory's bottom bar shows only "Enter
+  Accept", "Esc Cancel" (A / B on a pad) and "Empty: original name", clicks on them accept / cancel, and the game's
+  prompts come back when it closes (`navbar::SetPrompts`). Check: the rename probe (now clicks Cancel and Accept in
+  the bar) and its screenshots; by hand with a pad: A / B glyphs.
 - [x] **Exceptions after the end credits** (2026-12-08, build 54eab70; branch work/creditsexc): the read was the (quit to title + reload confirmed 2026-12-08, session 4: no exceptions, no dump)
   wheel gear switch's kept gear owner (the player) after its world was freed (`gearscroll::OwnerAlive`); the 13:58:59
   dump was the gun fix calling into the same stale owner after a save load at the title. Fixed: the owner is dropped

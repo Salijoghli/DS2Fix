@@ -2568,10 +2568,26 @@ the popup row and the keyboard are dead on PC. DS2Fix switches both back on:
   Windows sends them); WM_CHAR adds a character, Backspace (repeats) removes one, Enter accepts, Esc cancels (auto
   repeats ignored); pad A / B (read unfiltered, edges after the editor opened) do the same. Input in the first
   0.15 s is dropped (the press that opened it). While it is open: every raw key press is hidden from the game (and its
-  release, also after the editor closed), mouse buttons, movement and the wheel likewise, the pad reads as idle
-  (pad buttons still held when it closes stay hidden until released), and `input::SetTextEntry` makes
+  release, also after the editor closed), mouse buttons and the wheel likewise (the pointer still moves), the pad reads
+  as idle (pad buttons still held when it closes stay hidden until released), and `input::SetTextEntry` makes
   `input::KeyDown` / `HotkeysAllowed` report nothing, so no DS2Fix hotkey (F2, H, photo mode...) fires. It closes
-  (name unchanged) when the inventory window goes. A hint shows at the top (`menu::Notify`) and narration reads it.
+  (name unchanged) when the inventory window goes. Narration reads the controls.
+- **Controls in the bottom bar** (`navbar::SetPrompts`, `renamelogic::BarPrompts` / `BarText`): while the editor is
+  open the menu's own button bar (SH_NavigationBar) shows only the editor's prompts, in the bar's own clips (glyphs,
+  font, layout): the `accept` prompt labelled Accept (`$UI.GenericPopup.Accept`) wearing the `context1` glyph on
+  the keyboard (Enter; the clip's `m_ButtonActionName` names the frame of its glyph clip `m_Buttons`, then
+  `UpdateButtonImage`), its own glyph on a pad (A); `cancel` labelled Cancel (`$UI.Character.Navigation.Popup.Cancel`,
+  else `$UI.GenericPopup.Cancel`; Esc / B); `r3` with no glyph (`m_Buttons._xscale` 0) labelled "Empty: original
+  name" (no game text for it). English when the language table lacks a key (log `Rename: bar prompts ...`). With
+  Steam's keyboard open only Cancel. navbar "takes" each shown bar: it saves every prompt's state
+  (`m_NavBar.m_ButtonLookup.<name>.visible`, the clip's `_label` = the key the game gave, the glyph's `_xscale`),
+  turns the others off and its own on through `m_NavBar.SetNavigationButton(name, label, enable, false)` +
+  `UpdateButtonPositioning`, and checks that every draw (the glyph follows the last device). The game's own
+  `SetNavigationButton` calls on a taken bar (gfx invoke filter) go into the saved state and are dropped; when the
+  editor closes (`ClearPrompts`) the bar's next draw puts the saved state back through the movie's
+  `_root.SetNavigationButton` (log `NavBar: DS2Fix's prompts in ... (game's were: ...)`). A click on Accept / Cancel
+  is navbar's clickable prompt with the override's key (Enter / Esc, which the editor takes): rename's mouse filter
+  leaves a left press on a prompt (`navbar::PointerOnPrompt`) to navbar.
 - **Rules** (`renamelogic.h`): only the 290 characters font_default.swf draws (below), no `<` `>` `&` (the
   sacrifice screen uses htmlText), no `$` or space first, no non-breaking space, at most 32 characters and 40 bytes
   UTF-8 (the save's string length: >= 256 reads as a string-table index), and no wider than the room the name has. The header

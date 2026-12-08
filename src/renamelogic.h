@@ -175,6 +175,45 @@ inline bool OpenEditor(bool fromLevelUp, int levelBefore, int capBefore, int lev
     return !named && levelBefore < capBefore && OfferRename(true, levelAfter, capAfter);
 }
 
+// The menu's bottom button bar while the editor is open (fixes/navbar.cpp shows only these prompts, the game's own
+// come back when it closes). Slots are the bar's prompt names (navprompts.h), laid out in the bar's own order:
+// accept, cancel, ..., r3. Keyboard: the accept slot wears the context1 glyph (Enter), so it reads "Enter Accept",
+// "Esc Cancel"; pad: the slots' own glyphs (A / B, as the game shows them). A click sends `vk` (the editor's keys).
+// The note has no glyph and no key. Steam's keyboard takes the typing: only Cancel (Esc / B) is left in the bar.
+enum class BarLabel { Accept, Cancel, Note };
+struct BarPrompt {
+    const char* slot;
+    const char* glyph;  // the frame of the glyph clip: nullptr = the slot's own, "" = no glyph
+    int vk;             // key a click sends (0 none)
+    BarLabel label;
+};
+inline constexpr int kVkReturn = 0x0D, kVkEscape = 0x1B;
+inline int BarPrompts(bool pad, bool steam, BarPrompt* out) {
+    int n = 0;
+    if (!steam) out[n++] = {"accept", pad ? nullptr : "context1", kVkReturn, BarLabel::Accept};
+    out[n++] = {"cancel", nullptr, kVkEscape, BarLabel::Cancel};
+    if (!steam) out[n++] = {"r3", "", 0, BarLabel::Note};
+    return n;
+}
+
+// The bar's words: the first localization key the language table has, else English (`has` = the table has a text).
+template <class Has>
+const char* BarText(BarLabel l, Has&& has) {
+    static const char* const kAccept[] = {"$UI.GenericPopup.Accept"};
+    static const char* const kCancel[] = {"$UI.Character.Navigation.Popup.Cancel", "$UI.GenericPopup.Cancel"};
+    if (l == BarLabel::Accept) {
+        for (const char* k : kAccept)
+            if (has(k)) return k;
+        return "Accept";
+    }
+    if (l == BarLabel::Cancel) {
+        for (const char* k : kCancel)
+            if (has(k)) return k;
+        return "Cancel";
+    }
+    return "Empty: original name";
+}
+
 // The editor's caret blinks: shown for the first half of every period.
 inline bool CaretOn(double secondsSinceStart, double period = 1.0) {
     if (secondsSinceStart < 0 || period <= 0) return true;

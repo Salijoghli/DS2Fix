@@ -19,11 +19,15 @@
 //   dropped as the PC game does today.
 // - The editor: in place over the item header (m_ItemSelection.m_ItemHeader, its own font and size): the text typed so
 //   far plus a blinking caret. Characters come from WM_CHAR (menu::SetTextListener), Backspace, Enter accepts, Esc
-//   cancels, pad A / B too. Every key press, mouse button, mouse movement and the pad are kept from the game while it
-//   is open (raw input / XInput filters; a key or button held when it closes stays hidden until released), and DS2Fix's
-//   own hotkeys are off (input::SetTextEntry). Characters the rules refuse (renamelogic: the menu font's glyphs, no
-//   markup, 32 characters / 40 bytes) and ones past the header's width (textWidth measured in the header itself) play
-//   the game's error sound. An empty name clears the field: the weapon shows its own name again.
+//   cancels, pad A / B too. Every key press, mouse button, wheel and the pad are kept from the game while it is open
+//   (raw input / XInput filters; a key or button held when it closes stays hidden until released), and DS2Fix's own
+//   hotkeys are off (input::SetTextEntry). The pointer still moves. Characters the rules refuse (renamelogic: the menu
+//   font's glyphs, no markup, 32 characters / 40 bytes) and ones past the header's width (textWidth measured in the
+//   header itself) play the game's error sound. An empty name clears the field: the weapon shows its own name again.
+// - The controls: the menu's own bottom button bar shows only "Accept" (Enter glyph; A on the pad), "Cancel" (Esc / B)
+//   and a glyph-less "Empty: original name" while the editor is open (navbar::SetPrompts, renamelogic::BarPrompts);
+//   the game's prompts come back as they were when it closes. A click on Accept / Cancel sends Enter / Esc (navbar's
+//   clickable prompts; that left press is let through to it).
 // - With the pad as the last device and Steam's gamepad text input available (Big Picture / Steam Deck: steam_api64's
 //   ShowGamepadTextInput returns false otherwise), Steam's keyboard opens instead; its result (callback
 //   GamepadTextInputDismissed_t, 714) is cleaned with renamelogic::Sanitize and applied the same way.
@@ -44,10 +48,12 @@
 #include <format>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
+#include "fixes/navbar.h"
 #include "fixes/narration.h"
 #include "fixes/sacrifice.h"
 #include "gfx.h"
@@ -450,12 +456,15 @@ void MouseFilter(RAWMOUSE& m) {
     if (!editing && !g_hiddenButtons) return;
     USHORT f = m.usButtonFlags;
     if (editing) {
-        if (!(m.usFlags & MOUSE_MOVE_ABSOLUTE)) m.lLastX = m.lLastY = 0;
+        // The pointer still moves (to reach the bar's Accept / Cancel), and a left press on a prompt is the bar's
+        // (navbar hides it from the game and sends the prompt's key: Enter / Esc, which the editor takes).
+        if ((f & RI_MOUSE_LEFT_BUTTON_DOWN) && fixes::navbar::PointerOnPrompt()) f &= ~RI_MOUSE_LEFT_BUTTON_DOWN;
         if (f & (RI_MOUSE_WHEEL | RI_MOUSE_HWHEEL)) {
             f &= ~static_cast<USHORT>(RI_MOUSE_WHEEL | RI_MOUSE_HWHEEL);
             m.usButtonData = 0;
         }
     }
+    USHORT pass = m.usButtonFlags & ~f & RI_MOUSE_LEFT_BUTTON_DOWN;  // the bar's press: left alone
     for (int i = 0; i < 5; ++i) {
         if ((f & kDown[i]) && editing) {
             g_hiddenButtons |= 1 << i;
@@ -466,7 +475,7 @@ void MouseFilter(RAWMOUSE& m) {
             f &= ~kUp[i];
         }
     }
-    m.usButtonFlags = f;
+    m.usButtonFlags = f | pass;
 }
 
 void PadFilter(DWORD, XINPUT_GAMEPAD& p) {
@@ -525,6 +534,24 @@ void SetHeader(void* root, const std::string& text) {
     gfx::SetString(root, (std::string(kHeader) + ".text").c_str(), text.c_str());
 }
 
+// The bottom bar while the editor is open: Accept / Cancel (and the empty-name note) with the game's key glyphs for
+// the device in use (renamelogic::BarPrompts); clicks send Enter / Esc to the editor. Every frame (device changes).
+void ShowBar() {
+    static const char* text[3] = {};
+    if (!text[0]) {
+        auto has = [](const char* k) { return LocalizeHas(k); };
+        text[0] = rl::BarText(rl::BarLabel::Accept, has);
+        text[1] = rl::BarText(rl::BarLabel::Cancel, has);
+        text[2] = rl::BarText(rl::BarLabel::Note, has);
+        logger::Info("Rename: bar prompts \"{}\", \"{}\", \"{}\"", text[0], text[1], text[2]);
+    }
+    rl::BarPrompt p[4];
+    int n = rl::BarPrompts(input::PadUsedLast(), g_edit.steam, p);
+    std::vector<navbar::Prompt> prompts;
+    for (int i = 0; i < n; ++i) prompts.push_back({p[i].slot, text[static_cast<int>(p[i].label)], p[i].glyph, p[i].vk});
+    navbar::SetPrompts(prompts);
+}
+
 void End() {
     g_edit.on = false;
     g_edit.steam = false;
@@ -532,7 +559,7 @@ void End() {
     g_editing = false;
     input::SetTextEntry(false);
     g_padMask = PadButtons();  // held now: hidden from the game until released
-    menu::Notify("", 0);
+    navbar::ClearPrompts();    // the game's own prompts come back at the bar's next draw
     SteamUnregister();
     std::lock_guard lock(g_queueMutex);
     g_queue.clear();
@@ -704,11 +731,10 @@ bool Start(void* root, void* item, bool fromLevelUp) {
                  cap, fromLevelUp ? "after the level-up that maxed it" : "Change Name row",
                  custom[0] ? std::string(", now \"") + custom + "\"" : std::string(), g_edit.limit,
                  g_edit.steam ? "; Steam's keyboard" : "");
+    ShowBar();
     if (g_edit.steam) {
-        menu::Notify("Name the weapon on Steam's keyboard.", 600);
         narration::Say("Name the weapon on Steam's keyboard.");
     } else {
-        menu::Notify("Name the weapon: type, Enter (A) accepts, Esc (B) cancels. Empty: its own name.", 600);
         narration::Say("Name the weapon. Type a name, Enter to accept, Escape to cancel. An empty name gives it its "
                        "own name back.");
     }
@@ -761,6 +787,7 @@ void Update(void* root) {
         if (pressed & XINPUT_GAMEPAD_A) return Accept(root);
         if (pressed & XINPUT_GAMEPAD_B) return Cancel(root, "pad B");
     }
+    ShowBar();
     bool caret = rl::CaretOn(timing::Seconds() - g_edit.started);
     SetHeader(root, rl::ToUtf8(g_edit.text) + (caret ? "|" : ""));
 }
