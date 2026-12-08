@@ -279,9 +279,10 @@ Open decisions:
   between splits (nothing keeps them in step).
   Smoother split (2026-12-09, work/splitsmooth; every option measured, table in docs/development.md Performance item 2;
   33 ms of game work per split now: record store 8, inventory clones 10.6, inventory add 7.3, bodies ~6.5):
-  - [ ] Record store: find which code reads the record's Inventory / Quests / Gifts copies (101 accessor call sites; a
-    read watch on the copies for a play session) and what the store's +0x30 sum is (0x1404A1D95); then skip it in the
-    split (-8.3 ms measured) or run it a frame later / in the limiter's wait (-9.2 ms off the split frame).
+  - [x] Record store: done (2026-12-09): no store inside the split, a catch-up a frame later only if the game's own
+    store after the split doesn't come, skipped stores' in-flight gilt replayed (F2 "Soul Splitter: Death's data
+    stored after the split"): 32.8-33.5 -> 24.9-27.0 ms per split. Check in game: split / rejoin / plates, the
+    character menu while split, a map load and a save after splits; gilt from pickups in flight at a split.
   - [ ] Prebuilt inventory clones for the souls, made on quiet frames once Soul Splitter is selected and after each
     rejoin (-13.4 ms measured, 4.8-6.6 ms per clone on its own frame), thrown away on any change to Death's inventory
     (container add / remove, menu close). With the store skipped too: ~13 ms per split (from 33).
@@ -289,6 +290,11 @@ Open decisions:
     is estimated at ~2 ms per split and helps the whole game. Prototype and measure.
   - Dropped (measured or read): soul 2's copy a frame later (it holds the wrong weapon), lazy copy, shared items,
     copying on another thread, keeping the souls, a faster allocator, pre-touching pages (0.35 ms).
+- [ ] **GearScroll: exceptions during a travel right after a rejoin** (2026-12-09, seen in the split test session):
+  five first-chance exceptions (read 0x0 in getComponent, Darksiders2.exe+0x95FBAF) during the loading screen of a dev
+  travel started 3 s after a Soul Splitter rejoin, from getActiveGear (0x1404A2B3C) called through GearScroll's "Soul
+  Splitter stays selected on the body you control" handling on a body without components. Caught, the game went on.
+  Check the body GearScroll keeps across a load (vanilla comparison: the same steps with the test/v05 build).
 - [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
   Abyssal Armor's shoulder piece. Check whether the horn is a separate part of abyssala01_shoulder's mesh.
 - [ ] **Cut content** (2026-12-07, a Reddit request): find out what of the unused weapons (axes, claws) and cut

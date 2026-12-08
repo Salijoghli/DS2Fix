@@ -699,6 +699,18 @@ inline constexpr PatchSpec kStorePlayerData{
     "48 89 5C 24 18 57 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 ?? E8 ?? ?? ?? ?? 48 8B 0D "
     "?? ?? ?? ?? 48 8D 54 24 30 E8",
     0, 0x6DA90C, 0};
+// Inside the store's body (0x1404A19E4, also called through the record's vtables): `add [rsi+0x30], r15d`, the gilt of
+// pickups still flying to Death (r15d) added to the player's gilt (rsi = player data). Mid hook: a store ran; the
+// catch-up store's add is held back (r15d = 0) because the skipped stores' adds were replayed.
+inline constexpr PatchSpec kStoreGiltAdd{
+    "splitter.storeGiltAdd", "44 01 7E 30 F3 0F 2C C6 89 46 38 F3 0F 11 7E 3C 48 8B 87 D0 03 00 00", 0, 0x4A1D95, 0};
+// The store's lookup of the world's pickups in flight: `lea r8, [MonsterFlySplineManager class]` then `call` the
+// component lookup (0x1400E3854) on world +0x170; the list is at component +0xD0 (count +0xD8), each pickup's value at
+// +0x90 (float) and category at +0x108 (0 = gilt). Read only (rip-relative targets).
+inline constexpr PatchSpec kStoreFlyList{
+    "splitter.storeFlyList",
+    "48 8B 49 58 41 83 CD FF 48 85 C9 0F 84 ?? ?? ?? ?? 48 81 C1 70 01 00 00 4C 8D 05 ?? ?? ?? ?? 48 8D 55 A0 E8",
+    0x18, 0x4A1A57, 0};
 // Lighting: in the light submit (0x1408BF930), `mov eax, [rsi+0x170]` where all the LOD fade paths join; xmm6 =
 // the final intensity factor about to be multiplied into the light colour (rsi = light component, rdi = record).
 inline constexpr PatchSpec kLightFade{
@@ -1987,7 +1999,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade, kActorLightRelease, kSplitApart, kStorePlayerData,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade, kActorLightRelease, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,

@@ -2538,7 +2538,7 @@ D3D9 timestamp queries.
 
    | Option | Saves (measured) | Evidence | Risk / effort | Verdict |
    |---|---|---|---|---|
-   | Skip the record store in the split | 8.3 ms (24.1-25.9 vs 33) | experiment `skipstore` (split and rejoin only; plates not tried) | the record keeps Death's data from the last store (map load); 101 accessor call sites, some per frame; the store also *adds* a world-list sum to record player data +0x30 (0x1404A1D95), so the store count matters (vanilla 2, splitstore 1) / small | needs data: which code reads the record's copies (a read watch on them for a session) and that +0x30 sum |
+   | Skip the record store in the split (done, see step 1 below) | 8.3 ms (24.1-25.9 vs 33) | experiment `skipstore` (split and rejoin only; plates not tried) | the record keeps Death's data from the last store (map load); 101 accessor call sites, some per frame; the store also *adds* a world-list sum to record player data +0x30 (0x1404A1D95), so the store count matters (vanilla 2, splitstore 1) / small | needs data: which code reads the record's copies (a read watch on them for a session) and that +0x30 sum |
    | Defer the store one frame | 9.2 ms off the split frame, 6.1-6.7 ms next frame | experiment `deferstore` | same readers, one frame only; the work moves / small | possible with the above data; or run it in the limiter's wait (`SetWaitWork`) when a cap leaves slack |
    | Prebuild the souls' inventory clones on quiet frames | 13.4 ms (19.2-20.2) | experiment `prebuilt`: clones 4.8-6.6 ms each, one per frame after a rejoin; souls equipped as normal (screenshots) | a clone made before a change to Death's inventory would be stale; no single change signal (container add/remove 0x1405FFC90 / 0x1405FFEF4 cover pickups and drops, not upgrades or equips in menus; stack counts are re-copied at the split by 0x1404EF6EC) / medium-high | do, with invalidation on container add/remove and menu close, rebuilt when Soul Splitter is selected |
    | Prebuild + skip store | 20 ms (12.8-13.6) | experiment `prebuilt skipstore` | both of the above | the floor without keeping the bodies |
@@ -2556,6 +2556,41 @@ D3D9 timestamp queries.
    ~13 ms for two new bodies. A split without any dropped frame at 60 FPS would need the bodies kept, which is not safe.
    Recommendation: settle the record readers, then skip (or defer) the store; then the prebuilt clones with
    invalidation; the string table as a separate, game-wide prototype.
+
+   *Step 1 done (2026-12-09): no store inside the split.* Data (two launches, a probe build: a mid hook on the store's
+   gilt add, a hardware read/write watch on the record's copies, a census of the stores):
+   - The store's add (0x1404A1D95, `add [rsi+0x30], r15d`) goes to the **player's live gilt**: rsi is the same player
+     data object as `cheats::PlayerDataObject()` (+0x30 = gilt, what addCurrency changes, what the HUD shows and the save
+     keeps). r15d = the summed values (float, truncated) of category-0 entries (+0x108) of the world's
+     MonsterFlySplineManager list (class global 0x141EEDF20, looked up on world +0x170; list +0xD0, count +0xD8, value
+     +0x90): pickups still flying to Death. Category 1 / 2 sums go only into the record's health / wrath (+0x38 / +0x3C,
+     plain copies). Every one of 11 stores logged added 0 (nothing was in flight; one arena kill dropped no gilt).
+   - The game stores **three** times per split, not two: both souls' world setups (through 0x1406DA90C), then once more
+     right after splitApart in the same frame, through the record's vtable (0x1404A19E4 sits in four vtables, e.g.
+     0x1414BAE80; not through 0x1406DA90C). So the merged store-once fix took vanilla from 3 to 2 gilt adds per split:
+     with gilt pickups in flight at a split the player got their value credited once less (whether vanilla's extra
+     credits are a dupe depends on the pickups also paying on arrival: unproven, no gilt was ever in flight). The fix
+     now replays a skipped store's add at once (same list, same sum), so gilt changes exactly as in the game.
+   - Readers of the copies (hardware watch on player data +0x58 Inventory, +0x60 Quests, +0x68 Gifts, +0x38..0x3F
+     health / wrath, all threads, a session with 6 splits / rejoins, the character menu split and not, two map loads
+     and their autosaves): only the stores' own setters (0x140319859.., 0x1402C3521.., 0x1403BD1AD.., 0x1404A1DA0) and
+     the save writer 0x1403C7F90 (from 0x1402C4C64, "DSAV"), twice, each after the map load's store. Statically, of the
+     101 call sites of the accessor 0x14011D704 (95 functions; register tracking from the accessor's result): only
+     0x1404A209C (Death's load from the record, 0x1406DA84D) and 0x1402C3C08 ("Start" / "StartLoadRegion") reach the
+     copies; 30 read other player data fields (gilt, ...), 43 only the record itself, 27 not followed (the watch saw
+     none of them touch the copies).
+   - So the record is only read by saves and map loads, and the game refreshes it right after each split anyway: the
+     two stores inside the split only cost time. `smallfix::SplitStoreDefer` (unit tested): no store inside the split
+     (each skipped one's gilt add replayed); if no store of the game's came by the frame after the split, one catch-up
+     store runs then (its own gilt add held back, `r15d = 0` at 0x1404A1D95). F2 Testing "Soul Splitter: Death's data
+     stored after the split" (on); off falls back to "stored once per split" (also with the gilt replay).
+   - Measured (Ivory Citadel hatch, 5 splits): splitApart 24.9-27.0 ms (before: 32.8-33.5 with store-once, ~40
+     vanilla), no long frame logged for any split (before: 51-63 ms frames each), no catch-up store needed (the game's
+     own came every time), souls, Death's statue, rejoin, the character menu while split and a map load afterwards as
+     before. Seen in the same session, not from this change: five first-chance exceptions during the loading screen of
+     a travel started 3 s after a rejoin, inside getActiveGear (0x1404A2B3C -> getInventory -> getComponent on a body
+     without components) called from GearScroll's "Soul Splitter stays selected" handling (DS2Fix frames on the stack;
+     the store code is not on it); caught, the game went on (TODO item).
 3. *UI arena growth (another branch):* `UIMemory: UI arena ... extended by 64 MB` frames of 70-140 ms with ~10k page
    faults.
 

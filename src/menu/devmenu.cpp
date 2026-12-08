@@ -308,6 +308,11 @@ void Testing() {
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();
     ImGui::TextDisabled("on: movement is held at rest for 3 frames before middle click splits; off: splits at once");
+    bool splitAfter = fixes::splitstore::DeferEnabled();
+    if (ImGui::Checkbox("Soul Splitter: Death's data stored after the split", &splitAfter))
+        fixes::splitstore::SetDeferEnabled(splitAfter);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: no copy of Death's inventory into the player record inside the split (~8 ms less); off: the switch below");
     bool splitOnce = fixes::splitstore::Enabled();
     if (ImGui::Checkbox("Soul Splitter: Death's data stored once per split", &splitOnce))
         fixes::splitstore::SetEnabled(splitOnce);

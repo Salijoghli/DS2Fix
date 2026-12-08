@@ -80,27 +80,63 @@ inline Video VideoStep(VideoWatch& w, const void* bink, unsigned open, double no
 constexpr int32_t kMaxLiveRefs = 0x100000;
 inline bool SkipFirstLightRelease(bool haveLight, int32_t refs) { return haveLight && refs >= 1 && refs < kMaxLiveRefs; }
 
-// ---- Soul Splitter split: Death's data stored once per split (fixes/splitstore.cpp) ----
+// ---- Soul Splitter split: Death's data stored after the split, not inside it (fixes/splitstore.cpp) ----
 // Each split builds two souls; binding each soul to the world calls the body's "store player data", which a soul
-// forwards to Death: Death's Inventory, QuestComponent and GiftComponent are deep-copied into the game's player
-// record. The second call in the same split copies the same, unchanged Death again (~5 ms). Inside one split DS2Fix
-// lets the first store through and skips any further store of the same body; outside a split nothing is skipped.
-struct SplitStoreOnce {
+// forwards to Death: Death's Inventory, QuestComponent and GiftComponent are deep-copied into the game's player record
+// (~8 ms each time). The game stores the same, unchanged Death again right after the split in the same frame (a third
+// store, through the record's own vtable), and only the save writer and the map-load paths read the copies. So:
+//   deferAll (F2 "stored after the split"): no store inside the split; if no store of the game's came by the frame
+//     after the split, one catch-up store runs then.
+//   once (F2 "stored once per split"): the first store inside the split runs, further ones of the same body are skipped.
+// Every skipped store's one side effect that is not a copy, gilt of pickups still flying to Death added to the player's
+// gilt (0x1404A1D95), is replayed when the store is skipped; the catch-up store's own add is held back (it was
+// replayed already), so gilt changes exactly as in the game.
+struct SplitStoreDefer {
     int depth = 0;                  // inside the game's splitApart (nested calls counted)
-    const void* stored = nullptr;   // the body whose data was stored in this split
+    const void* stored = nullptr;   // once: the body whose data was stored in this split
+    const void* pending = nullptr;  // deferAll: the body to store after the split (nullptr: nothing owed)
+    uint64_t leftFrame = 0;         // frame the split ended in
     void Enter() {
         if (depth++ == 0) stored = nullptr;
     }
-    void Leave() {
-        if (depth > 0 && --depth == 0) stored = nullptr;
+    void Leave(uint64_t frame) {
+        if (depth > 0 && --depth == 0) {
+            stored = nullptr;
+            leftFrame = frame;
+        }
     }
-    // true: skip this store (the same body's data was already stored in this split).
-    bool Skip(const void* body, bool enabled) {
-        if (depth == 0 || !body) return false;
-        if (enabled && stored == body) return true;
+    // A store of `body` is about to run. true: skip it (the caller replays its gilt add).
+    bool Skip(const void* body, bool deferAll, bool once) {
+        if (!body) return false;
+        if (depth == 0) return false;
+        if (deferAll) {
+            pending = body;
+            return true;
+        }
+        if (once && stored == body) return true;
         stored = body;
         return false;
     }
+    // Any store of the game's ran (a store body executed outside a split, ours included): nothing owed any more.
+    void StoreRan() {
+        if (depth == 0) pending = nullptr;
+    }
+    // The body to store now (once per split), or nullptr: from the frame after the split, if no store came meanwhile.
+    const void* CatchUp(uint64_t frame) {
+        if (depth != 0 || !pending || frame <= leftFrame) return nullptr;
+        const void* b = pending;
+        pending = nullptr;
+        return b;
+    }
 };
+
+// The gilt a store adds for pickups in flight (0x1404A1A9D..0x1404A1ADD): each pickup's value (float, truncated) summed
+// per category (+0x108); category 0 is gilt. Other categories go to health / wrath, which the store only copies.
+inline int32_t FlyingGilt(const int32_t* categories, const float* values, int count) {
+    int32_t sum = 0;
+    for (int i = 0; i < count; ++i)
+        if (categories[i] == 0) sum += static_cast<int32_t>(values[i]);
+    return sum;
+}
 
 }  // namespace smallfix

@@ -20,8 +20,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ### Fixes
 - **Shorter Soul Splitter split frame** (a game inefficiency): each split copied Death's inventory, quests and gifts
-  into the game's player record twice, once per soul, with the same content. It is now copied once: the split's
-  frame is about 5 ms shorter (40 -> 35 ms of game work in a test). Rejoins were already instant.
+  into the game's player record three times with the same content (once per soul, and again right after the split).
+  The two copies inside the split are gone; the game's own copy right after it stays (DS2Fix makes one a frame later
+  if it ever doesn't come). Gilt from pickups still flying to Death is credited exactly as before. The split's game
+  work went from 40 to about 25 ms in a test, and the split no longer shows as a long frame. Rejoins were already
+  instant.
 
 ## v0.7.0 (2026-12-08)
 
