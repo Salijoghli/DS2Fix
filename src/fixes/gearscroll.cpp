@@ -127,6 +127,7 @@
 #include <safetyhook.hpp>
 
 #include "config.h"
+#include "diag/perf.h"
 #include "gearlist.h"
 #include "gearownerlogic.h"
 #include "splitteraimlogic.h"
@@ -518,6 +519,15 @@ bool CallSetter(void* owner, void* item) {
     return ok;
 }
 
+// Soul Splitter used through the setter (split or rejoin). A split is the game creating the second body: 40-60 ms of
+// its own work inside the setter (2026-12-08 profile of the game thread: ~90% of the samples in game code under the
+// setter, an object-tree walk and its allocator, ~10% heap; DS2Fix's own code under 1%), the same work the game does
+// when Soul Splitter is picked in the Tab radial. It is counted as game time, not as this tick listener's (perf.h).
+void UseInstant(void* owner, void* item) {
+    diag::perf::GameCallScope game("Soul Splitter split / rejoin");
+    CallSetter(owner, item);
+}
+
 // The item is holdable gear (the real active gear can be it), not instant gear like the selected Soul Splitter.
 bool HoldableGuarded(void* item, void* instant) {
     __try {
@@ -742,12 +752,12 @@ void Tick(void* owner, long dw, int pad, int use) {
             g_splitT = timing::Seconds();
         } else if (use > 0 && g_canSet(owner)) {
             g_ownUseT = timing::Seconds();
-            CallSetter(owner, v);  // instant gear: the setter uses it
+            UseInstant(owner, v);  // instant gear: the setter uses it
         }
         if (g_splitPending && (keymove::StillReadsLeft() == 0 || timing::Seconds() - g_splitT > 0.25)) {
             g_splitPending = false;
             g_ownUseT = timing::Seconds();
-            if (g_canSet(owner)) CallSetter(owner, v);
+            if (g_canSet(owner)) UseInstant(owner, v);
             static int logs = 0;
             if (logs++ < 10) logger::Write("GearScroll: Soul Splitter used after the move stick was held at rest");
         }
