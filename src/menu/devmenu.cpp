@@ -266,6 +266,10 @@ void Testing() {
     if (ImGui::Checkbox("Frame limiter: pause menu at 30 FPS", &pauseCap)) fixes::framelimiter::SetPauseMenuCap(pauseCap);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the pause menu (the frozen world behind it is drawn every frame) at 30 FPS, less heat; off: 60");
+    bool hudStart = fixes::hud::StartFix();
+    if (ImGui::Checkbox("HUD: layout from the first frame", &hudStart)) fixes::hud::SetStartFix(hudStart);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the HUD drawn off screen until its layout is known (loads, resolution); off: as in 0.7.0");
     bool ngAgain = fixes::ngplus::Enabled();
     if (ImGui::Checkbox("New Game Plus again", &ngAgain)) fixes::ngplus::SetEnabled(ngAgain);
     ImGui::SameLine();
