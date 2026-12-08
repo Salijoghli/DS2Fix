@@ -1,0 +1,170 @@
+# Regression suite
+
+Rule (2026-12-08): every confirmed fix or feature has an automated check, and one suite runs them all **after every
+merge into test/v05 and before every release**. A FAIL blocks the release.
+
+```
+python -I tools/regress.py            # unit tests + one game launch (~10 min); game must be closed (--wait waits)
+python -I tools/regress.py --unit     # only the doctests (seconds; also part of build.bat)
+python -I tools/regress.py --game     # only the game part; --dll <path> tests another build, --ini user keeps the
+                                      # player's DS2Fix.ini (default: the shipped one), --no-menu / --no-scene leave
+                                      # out the Mod Settings tour / the Samael scene
+```
+
+Exit code 0 = all PASS, 1 = a FAIL (or a check that gave no result), 2 = no FAIL but a SKIP, 3 = the game was running.
+The table is printed and written to `build/session/regress-<date>/regress.txt`.
+
+## How it is split
+
+**Code first.** Most fixes are decisions (when to act, where to place, what to parse) that live in pure `src/*logic.h`
+headers and are tested offline by doctest (`tests/test_*.cpp`, 570+ cases, run by `build.bat` and CI). Patterns /
+hook addresses of every fix are checked by `patchcheck` (build.bat). **The game** is only used for what code can't
+reach: that a hook fires and the game's own movie / renderer reacts (a clip really hidden, a picture really drawn, a
+menu really laid out). Those checks are probes (`DS2Fix_<name>test` flag files, each logging
+`<Name>: RESULT PASS|FAIL|SKIP`) that run by themselves, all in **one launch** at the first world's meadow
+(`goto=`), staggered by their `delay=` values so probes that override the same settings or press keys never overlap.
+
+The game launch (tools/regress.py, launch tag R):
+
+| Order (s of gameplay) | Probe | Checks |
+|---|---|---|
+| startup | introtest, diagtest, backuptest | logo skip without a logo frame / flash; log header, problem report export, hang watchdog (fake 12 s freeze -> `HANG` + dump), Steam Cloud hook; save backup on a fake slot through the game's fopen |
+| after the goto | DevTest | dev toolkit, travel, save guard |
+| 3 | hudalwaystest | HUD rows Always: health bars, potions, gilt stay up; fade again when off |
+| 50 | hudhidetest (new) | with every HUD part forced on as the game's movie does it: H and the Hidden rows keep the boss bar, potion slots, ammo pips, overheat meter and Soul Splitter prompt hidden |
+| 65 | barstest | no black bars (lock-on, cutscene) |
+| 95 | hudtest showall=1 | every HUD preset x 4 corners x scales: parts on screen, where the logic puts them, no new overlaps |
+| 260 | minimaptest | minimap markers at 21:9 / 32:9 / 16:10 (live resolution changes, never saved) |
+| 340 | pausetest | pause menu 7 openings: no row flicker, DS2Fix's rows correct, the rows-missing fallback |
+| then | tools/modmenutest.ps1 -Attach | Mod Settings page: every tab's layout, tooltips below their row, every setting has a row, a toggle written and restored byte for byte, Esc back to the pause menu and to gameplay |
+| then | cutscenetest first=3 (Samael's intro via `walk=`) | Esc in a scene opens the pause menu and doesn't skip; Space then skips with the scene's end events; no slow walk after |
+| end | close.py + exitcheck, the log | clean exit, `patches: N found, 0 missing`, no CRASH / NOT applied / first-chance exception |
+
+restore.py R must print ALL MATCH / SAME FILE SET / BACKUPS SAME / SAME ZIPS; the installed dll is put back.
+
+## Coverage map
+
+"Code" = covered offline; "game" = needs the game (reason given). Suite = run by tools/regress.py (U = unit, R = the
+game launch). Status from TODO.md Done, CHANGELOG released sections and Unreleased items marked confirmed, features.md,
+and the known-bugs table (fixed / verified).
+
+### Crashes, freezes, stability
+
+| Fix | Check | Kind | Suite | Gap |
+|---|---|---|---|---|
+| Damage numbers crash, HUD memory (#1) | none in code (uimemory.cpp, damagenumbers.cpp have no logic header); hooks by patchcheck | game: a crash path needs huge damage in a fight | - | **gap**: extract the number-rate limit / 2147483647 clamp into a logic header (hitches/uimemory area, being worked on: after that merge) |
+| High-FPS menu / loading freeze (#17), loading at 60 FPS | test_timing (Sustain, DeltaTimer); framelimiter has no logic header | game: the cap is a Present-time wait | R (every loading screen of the launch; the log's LoadTimes) | partial: no assertion on the 60 FPS cap itself; gfxtest checks the FPS cap |
+| High-FPS streaming stutter | none (gametiming.cpp) | game | - | **gap**: logic in gametiming.cpp (hitches agent's area) |
+| Startup freeze (hooks one at a time), hang watchdog, hang dump | test_diag (hang watch, CPU verdict, background start) | code + game (watchdog thread) | U, R (diagtest) | - |
+| Crash log, log rotation, dump pruning, problem report, anonymisation | test_diag | code + game (export) | U, R (diagtest) | - |
+| Exit without a crash (Steam Cloud hook teardown) | exitcheck.ps1 | game | R | - |
+| Many-core CPUs (#72) | test_smallfixes (new: smallfixlogic.h) | code | U | - |
+| Exceptions after the end credits (gear owner) | test_gearowner | code | U | the in-game end-credits path: needs a save before the credits |
+| Crash at startup after VSync off; Alt-Tab during launch | test_borderless (options parse), test_diag (background start) | code | U | in game only by restarting with VSync off: not in R (restart-only) |
+
+### HUD
+
+| Fix | Check | Kind | Suite | Gap |
+|---|---|---|---|---|
+| The HUD stays hidden (H keeps ammo pips, boss bar, overheat, Splitter prompt, potions, wrath menu hidden) | test_hudhide (which clips, from which reasons); **hudhidetest** (new) | code + game: that the hide pass runs after the movie's own code every update | U, R | the wrath quick menu isn't measured by the HUD probe (no rect): covered by code only |
+| One row per HUD part (Auto / Always / Hidden, older keys) | test_hudhide, test_settings ("HUD part rows read the older Hide / AlwaysShow keys") | code | U | - |
+| Always shown (health, potions, gilt) | hudalwaystest | game: the game's fade timers | R | - |
+| Gilt, coins = Hidden covers the Boatman counter; Minimap = Hidden hides the whole minimap | test_hudhide (rows) | code; game: hudhidetest judges boss / potions / gear followers only | U | **gap (game)**: gilt / Boatman / minimap clips not measured hidden by a probe; add to hudhidetest's rows phase once the rects are judged reliable |
+| HUD layout presets, HUD corner, scaling in its corner, no part off screen | test_hudpresets; hudtest | code + game (measures the drawn clips) | U, R | - |
+| Gear icon steady, ammo pips at the game's distance in every corner | test_hudpresets; hudtest (ammo / overheat rects) | code + game | U, R | - |
+| Boss name at the top centre | test_enemyinfo; enemyinfotest | code + game | U | enemyinfotest not in R: needs a boss fight (`boss=samael/skip` ~1 min); left out for the 10-minute budget |
+| Minimap markers on wide screens (#20) | test_minimap; minimaptest | code + game | U, R | - |
+| Skip prompt off the subtitles | test_promptsubs (incl. the 2026-12-08 report's numbers) | code | U | - |
+| No black bars | test_blackbars; barstest | code + game | U, R | - |
+
+### Menus, UI, input
+
+| Fix | Check | Kind | Suite | Gap |
+|---|---|---|---|---|
+| Mod Settings page: grid, headings, scroll, icons, tooltips below their row (above near the bottom) | test_modpage (every tab at 16:9 / 16:10 / 21:9 / 4:3), test_settings (every row has a tooltip); modmenutest.ps1 | code + game (the movie's own text fields) | U, R | title-menu section (`-Title`) not in R (needs the title: a second launch) |
+| Settings registry = shipped ini, defaults | test_settings, test_config | code | U | - |
+| Pause and title menus without flicker, 8 rows, rows after the Sell list | pausetest (incl. the rows-missing fallback) | game | R | title menu flicker: no probe |
+| Restart from checkpoint | restarttest.ps1 | game | - | not in R (reloads the checkpoint: +40 s); run before releases that touch native.cpp / title.cpp |
+| Clickable button prompts | test_navprompts | code | U | - |
+| Menu scrolling, skill description scroll, More Info wheel | test_textscroll; itemtexttest | code + game | U | itemtexttest not in R (~3 min, depends on the save's items) |
+| Item panel explanations, fit, several abilities | test_itemhelp; itemtexttest, itemhelptest | code | U | as above |
+| Key combos (keyboard and mouse), prompt hint, reset | test_keycombos | code | U | the Key Bindings screen itself: combotest (not in R) |
+| Key combos survive a reinstall (copy next to controls.dcon) | test_keycombos (partly) | code | U | **gap**: the copy / migration path in keycombos.cpp has no unit test |
+| Key bindings saved after each change (#23) | none | game | - | **gap**: needs the Key Bindings screen; a probe that remaps a key and reads controls.dcon's time |
+| DS2Fix keys never Alt / Win / Shift / Ctrl | test_config | code | U | - |
+| Mouse pointer (F2, background) | test_cursor; cursortest | code + game | U | cursortest not in R (Alt+Tab steps take the window away) |
+| Right click leaves a conversation | none | game: needs an NPC | - | **gap**: needs a dialogue; a probe could start one with `event=` (no recipe yet) |
+| Radial menu with the mouse, Tab closes | none | game | - | **gap**: radialmenu.cpp has no logic header (wheel deadband / selection could be extracted) |
+| World map zoom / pan / waypoint; map icons steady; legend rows | test_mapicons, test_legendrows; collecttest | code + game | U | collecttest not in R (opens the map, ~1 min) |
+| Merchant list scrolls after No; no popup for fixed items | shoptest | game: the shop movie | - | not in R (Vulgrim's place depends on the save's story) |
+| Space skips dialogue lines after a topic choice | test_dialogskip | code | U | - |
+
+### Scenes and videos
+
+| Fix | Check | Kind | Suite | Gap |
+|---|---|---|---|---|
+| In-game scene skip: at once, end events, timed steps, control back, no slow walk | test_cutsceneskip; cutscenetest | code + game | U, R | - |
+| Esc pauses in every scene, never skips / shows / confirms the prompt | test_cutsceneskip ("Esc pauses in every scene", "an Esc ... prompt shown"); cutscenetest first=3 | code + game | U, R | Esc in a pre-rendered video: no probe (videos need the story) |
+| Skip in-game scenes off / Show skip prompt off | test_cutsceneskip ("the two options") | code | U | - |
+| Skip prompt shows the left click | test_cutsceneskip ("the HUD's cancel picture") | code | U | - |
+| Esc / Start that skip don't open the pause menu | test_cutsceneskip (EscGuard) | code | U | - |
+| Stuck scene finished (#19) | test_scriptfixes; scenestucktest | code + game | U | scenestucktest not in R (would share Samael's intro with cutscenetest: a second trigger, +40 s) |
+| Hidden menu closed (#18) | test_scriptfixes; menustucktest | code + game | U | not in R (opens the character menu; ~30 s): candidate for R |
+| Logo skip without a frame / flash | introtest | game | R | - |
+| Stuck cutscene video (#64) | test_smallfixes (new) | code | U | - |
+| Start in your last save | test_title; titletest skip=1 | code + game | U | titletest needs its own launch from the title |
+
+### Camera, movement, gear
+
+| Fix | Check | Kind | Suite | Gap |
+|---|---|---|---|---|
+| Camera options, editor | camedtest | game | - | not in R (~1 min, opens the editor through the pause menu) |
+| Aim higher, aim view, circle size | test_aimpitch; aimpitchtest | code + game | U | aimpitchtest not in R (needs Redemption selected; gear= can open a popup that halts the toolkit) |
+| Horse aim | test_horseaim; horsetest | code + game | U | horsetest not in R (summons Despair, ~45 s) |
+| Camera behind the pause menu | test_campause | code | U | - |
+| Lift / rail cameras, wobbling props | test_lift | code | U | lifttest needs a save past the Kingdom of the Dead and hand steering |
+| Climbing at high FPS (#32, #33) | test_climb | code | U | climbtest needs a wall (recipe "not walked yet") |
+| Smooth keyboard movement | test_smoothmove | code | U | - |
+| Gear wheel order, Soul Splitter aim / click / radial | test_splitteraim, test_splitterclick, test_gearlist | code | U | - |
+| Pickup guns (tap drops, no recoil, split body keys) | test_gunpress | code | U | earthguntest needs Earth |
+| Photo mode (freeze, hide all of Death, row after leaving) | test_photomode, test_appearance (effect hide); phototest | code + game | U | phototest not in R (~1 min, gear= popups) |
+| Armor and weapon looks | test_appearance; appearancetest.ps1 | code + game | U | own launch |
+
+### Game bugs (always on)
+
+| Fix | Check | Kind | Suite | Gap |
+|---|---|---|---|---|
+| Foundry heartstones (#36, #38) | test_foundry | code | U | foundrytest needs a Foundry save |
+| Drenchfort / Abyssal Forge balls (#41-#43) | test_balls, test_probes | code | U | balltest needs DLC rooms in the save's state |
+| Stuck arena enemies (#52), Ash Town (#44) | test_arena | code | U | arenatest ~1-10 min in a fight |
+| The Bloodless (#46) | test_smallfixes (new: who gets the credit) | code | U | the onKilled call itself: bloodlesstest (needs summons) |
+| Level-up during a scene (#2) | test_leveldefer | code | U | leveltest changes the save's level (backup save only) |
+| GnoMAD (#53) | test_gnomad | code | U | - |
+| BFA (#54) | test_smallfixes (new) | code | U | - |
+| Possessed weapon levels (#96), sacrifice carry-over, question before a legendary | test_sacrifice | code | U | possessedtest / sacrificetest need the items in the save |
+| Phasewalker after Lilith (#48) | test_scriptfixes | code | U | gearswaptest needs a save before her scene |
+| Uriel's barriers | test_barrier | code | U | - |
+| Stereo behind 5.1 / 7.1 (#63), missing sounds, voice limit | test_audio | code | U | - |
+| Empty controller slots | test_padcache | code | U | - |
+| Light shafts (#75), FOV shadow cascades | test_projmath | code | U | - |
+| Bloom above 1 | test_bloom | code | U | the picture: gfxtest |
+| Inventory 42 slots | test_inventory | code | U | invtest |
+| Save backups | test_savebackup; backuptest | code + game | U, R | - |
+| Resolution / fullscreen / VSync live and at start, borderless, menu clicks in a window | test_borderless; restest | code + game | U | restest not in R (changes fullscreen / VSync live: own launch) |
+
+### Graphics and accessibility
+
+| Fix | Check | Kind | Suite | Gap |
+|---|---|---|---|---|
+| Graphics presets, draw distance, stable lighting, post effects, AO, SSAO switch | test_presets, test_gfxmetrics; tools/gfxtest.ps1 | code + game (the picture) | U | gfxtest is its own run (~10 min per renderer): run before releases that touch graphics |
+| Vulkan renderer | dxvktest | game | - | own launch (restart-only setting) |
+| Colour-blind filter, flash reduction, centre dot, shake blur | test_accvisual | code | U | the drawn picture: screenshots only |
+| Subtitles size / background, speaker names | test_subtitles | code | U | - |
+| Mono audio, narration, captions, accessibility input | test_audio, test_narration, test_captions, test_accessinput | code | U | not confirmed yet (TODO In progress) |
+
+## Not coverable automatically (needs a save, a controller or the user)
+
+Listed in docs/TODO.md ("Regression suite: remaining gaps"): controller-only behaviour (XInput isn't simulated),
+checks that need a save in a story state (Foundry, Lilith, DLC balls, Archon, Bloodless with summons, end credits),
+feel items (camera, captions, narration voices), and the two code gaps in other agents' areas (damage numbers /
+uimemory, gametiming).

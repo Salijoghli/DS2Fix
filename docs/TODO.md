@@ -192,6 +192,12 @@ Open decisions:
 - [ ] **8192 shadow maps cost** (2026-12-08, performance audit): 19-22 ms of GPU per frame against 1-5 ms at 4096
   (RTX 4050 laptop): Ultra+ runs at 33-38 fps instead of 70-95. Decide with the user: keep 8192 in Ultra+ and say
   in the setting's help that it costs about half the frame rate, or make Ultra+ use 4096 (a defaults change).
+- [ ] **Regression suite: remaining gaps** (2026-12-08, docs/regression.md): code gaps in other areas: damage numbers /
+  HUD memory and the streaming stutter (no logic header: after the hitches / uimemory work), the key combos' copy next
+  to controls.dcon, radial menu selection; game gaps for a probe in the launch: gilt / Boatman / minimap clips in
+  hudhidetest, enemyinfotest via `boss=samael/skip`, menustucktest, right click in a conversation, key bindings saved;
+  need a save in a story state: Foundry, Lilith, DLC balls, Archon level-up, Bloodless by summons, end credits; need
+  a controller: pad gear buttons, lock-on toggle, remapping; need the user: camera / caption / narration feel.
 - [ ] **Absalom's fight lines get no speaker name**: vo_player_ko_absalom_* are shared with the DLC Hunter, so
   they stay unnamed; name them by the boss on screen (boss name code) when only one of the two is present.
 - [ ] **Test tools** (session 2026-12-08-4): ingame.py matched an old "HUD: in world" line after a return to the

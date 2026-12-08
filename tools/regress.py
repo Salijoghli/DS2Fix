@@ -38,13 +38,13 @@ FLAGS = {
     'DS2Fix_hudhidetest': 'delay=50',                     # ~10 s
     'DS2Fix_barstest': 'delay=65\nlockon=0',              # ~25 s
     'DS2Fix_hudtest': 'delay=95\nshowall=1\nshot=1',      # ~2 min
-    'DS2Fix_minimaptest': 'delay=230\nsizes=2560x1080,3840x1080,1920x1200',  # ~45 s, live resolution changes
-    'DS2Fix_pausetest': 'delay=300',                      # Esc x7, ~40 s
+    'DS2Fix_minimaptest': 'delay=260\nsizes=2560x1080,3840x1080,1920x1200',  # ~45 s, live resolution changes
+    'DS2Fix_pausetest': 'delay=340',                      # Esc x7, ~40 s
     'DS2Fix_cutscenetest': 'scenes=1\nfirst=3',           # waits for the Samael intro the runner triggers
 }
 # Expected RESULT lines: name in the log, seconds to wait for it (from the start of the game phase's wait).
 EXPECT = [('BackupTest', 240), ('DiagTest', 240), ('IntroTest', 240), ('DevTest', 300), ('HudAlwaysTest', 300),
-          ('HudHideTest', 300), ('BarsTest', 360), ('HudTest', 600), ('MinimapTest', 600), ('PauseTest', 700)]
+          ('HudHideTest', 300), ('BarsTest', 360), ('HudTest', 600), ('MinimapTest', 650), ('PauseTest', 750)]
 SAMAEL = ['level=30', 'goto=Z4_LD_08/5,6900,3470', 'flag=Z4_LD/Z4_LD_08_BossFightStarted=False', 'pos=5,6900,3470',
           'walk=5,5608,3460/3']
 BAD_LINES = r'CRASH|NOT installed|NOT applied|Exception \(first chance\)|not valid|different game version'
