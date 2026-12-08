@@ -306,12 +306,14 @@ bool TargetFeet(void* obj, float* out) {
 
 void LoadMap() {
     pr::Map m;
-    g_remapRows = config::GetBool(kController, L"Remap", false);
+    // Remapping disabled for now (accessinput.h kRemapAvailable): [Controller] is ignored, the map stays the identity.
+    g_remapRows = kRemapAvailable && config::GetBool(kController, L"Remap", false);
     m.swapSticks = g_remapRows && config::GetBool(kController, L"SwapSticks", false);
     for (int i = 0; i < pr::kCount && g_remapRows; ++i) {
         if (i == pr::Start) continue;  // Start always opens the pause menu
         std::wstring v = config::GetString(kController, pr::kNames[i]);
         m.target[i] = pr::Parse(v.c_str());
+        if (!kAutoRunAvailable && m.target[i] == pr::kAutoRun) m.target[i] = pr::kSame;  // auto-run disabled for now
     }
     AcquireSRWLockExclusive(&g_mapLock);
     g_map = m;
@@ -383,12 +385,15 @@ void AimAssist(float* yawPitch, const float* prevOut, float dt, float minPitch, 
 }
 
 void Reload() {
-    g_lockToggle = config::GetBool(kControls, L"LockOnToggle", false);
-    g_holdMash = config::GetBool(kControls, L"HoldToMash", false);
-    g_aimAssist = std::clamp(config::GetFloat(kControls, L"AimAssist", 0.0f), 0.0f, 100.0f) / 100.0f;
-    g_autoRunKey = config::GetKey(kControls, L"AutoRunKey", 0);
-    g_camLeft = config::GetKey(kControls, L"CameraLeftKey", 0);
-    g_camRight = config::GetKey(kControls, L"CameraRightKey", 0);
+    // Features disabled for now (accessinput.h k*Available) read as off: their ini values are ignored.
+    g_lockToggle = kLockOnToggleAvailable && config::GetBool(kControls, L"LockOnToggle", false);
+    g_holdMash = kHoldToMashAvailable && config::GetBool(kControls, L"HoldToMash", false);
+    g_aimAssist = kAimAssistAvailable
+                      ? std::clamp(config::GetFloat(kControls, L"AimAssist", 0.0f), 0.0f, 100.0f) / 100.0f
+                      : 0.0f;
+    g_autoRunKey = kAutoRunAvailable ? config::GetKey(kControls, L"AutoRunKey", 0) : 0;
+    g_camLeft = kCameraKeysAvailable ? config::GetKey(kControls, L"CameraLeftKey", 0) : 0;
+    g_camRight = kCameraKeysAvailable ? config::GetKey(kControls, L"CameraRightKey", 0) : 0;
     g_camSpeed = std::clamp(config::GetFloat(kControls, L"CameraKeySpeed", 1.0f), 0.2f, 3.0f);
     LoadMap();
     if (!g_autoRunKey.load() && !g_remapOn.load()) SetAutoRun(false, "setting changed");
@@ -398,15 +403,31 @@ void Reload() {
 void Install() {
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
     g_padBuild = memory::Resolve(patches::kPadStateBuild);
-    if (uintptr_t a = memory::Resolve(patches::kPlayerInputBuilt))
+    // Features not checked in game yet (accessinput.h k*Available) get no hook and no per-frame work.
+    auto off = [](const char* name, const char* key) {
+        logger::Info("AccessInput: {}: not installed: being designed, disabled for now ([Controls] {} in DS2Fix.ini is "
+                     "ignored)", name, key);
+    };
+    if (!kLockOnToggleAvailable) off("lock-on toggle", "LockOnToggle");
+    else if (uintptr_t a = memory::Resolve(patches::kPlayerInputBuilt))
         g_builtHook = safetyhook::create_mid(reinterpret_cast<void*>(a), &OnInputBuilt);
-    if (uintptr_t a = memory::Resolve(patches::kMashUpdate))
+    if (!kHoldToMashAvailable) off("hold instead of mashing", "HoldToMash");
+    else if (uintptr_t a = memory::Resolve(patches::kMashUpdate))
         g_mashHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&MashDetour));
-    input::AddPadStateFilter(&OnPad);
-    keymove::SetStickFilter(&OnKeyStick);
-    framelimiter::AddTickListener(&OnTick);
-    logger::Info("AccessInput: hooks: controller state {}{}, button mash {}", g_builtHook ? "ok" : "MISSING",
-                 g_padBuild ? "" : " (pad map not found: no lock-on toggle)", g_mashHook ? "ok" : "MISSING");
+    if (!kAimAssistAvailable) off("aim assist", "AimAssist");
+    if (!kRemapAvailable)
+        logger::Info("AccessInput: controller remapping: not installed: being designed, disabled for now ([Controller] in "
+                     "DS2Fix.ini is ignored)");
+    // The pad filter does the remapping and stops a controller's auto-run: only when one of them is available.
+    if (kRemapAvailable || kAutoRunAvailable) input::AddPadStateFilter(&OnPad);
+    if (!kAutoRunAvailable) off("auto-run", "AutoRunKey and the AutoRun controller target");
+    else keymove::SetStickFilter(&OnKeyStick);
+    if (!kCameraKeysAvailable) off("camera keys", "CameraLeftKey / CameraRightKey / CameraKeySpeed");
+    if (kAutoRunAvailable || kCameraKeysAvailable) framelimiter::AddTickListener(&OnTick);
+    logger::Info("AccessInput: hooks: controller state {}{}, button mash {}",
+                 !kLockOnToggleAvailable ? "off" : g_builtHook ? "ok" : "MISSING",
+                 !kLockOnToggleAvailable || g_padBuild ? "" : " (pad map not found: no lock-on toggle)",
+                 !kHoldToMashAvailable ? "off" : g_mashHook ? "ok" : "MISSING");
     Reload();
 }
 }  // namespace fixes::accessinput

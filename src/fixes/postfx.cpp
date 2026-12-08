@@ -1735,7 +1735,8 @@ void LoadSettings() {
     g_cvd = type;
     g_cvdStrength = std::clamp(config::GetFloat(kVision, L"ColorBlindStrength", 100.0f), 0.0f, 100.0f) / 100.0f;
     g_cvdHud = config::GetBool(kVision, L"ColorBlindHud", false);
-    g_flash = std::clamp(config::GetFloat(kVision, L"FlashReduction", 0.0f), 0.0f, 100.0f) / 100.0f;
+    g_flash = kFlashAvailable ? std::clamp(config::GetFloat(kVision, L"FlashReduction", 0.0f), 0.0f, 100.0f) / 100.0f
+                              : 0.0f;  // being designed: [Vision] FlashReduction is ignored
     g_dot = config::GetBool(kVision, L"CenterDot", false);
     g_dotSize = std::clamp(config::GetFloat(kVision, L"CenterDotSize", 3.0f), accvisual::kDotMin, accvisual::kDotMax);
     g_dotOpacity = std::clamp(config::GetFloat(kVision, L"CenterDotOpacity", 100.0f), 10.0f, 100.0f) / 100.0f;
@@ -1849,6 +1850,9 @@ void InstallEarly() { d3d9hook::SetRenderTargetTextureListener(&OnRenderTargetTe
 void Install() {
     // Always hooked (pass-through at the defaults) so the menu can change everything live.
     LoadSettings();
+    if (!kFlashAvailable)
+        logger::Info("PostFX: flash reduction not installed: being designed, disabled for now ([Vision] FlashReduction "
+                     "in DS2Fix.ini is ignored)");
     std::string ok, missing;
     auto add = [&](bool hooked, const char* name) {
         std::string& list = hooked ? ok : missing;

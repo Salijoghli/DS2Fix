@@ -587,7 +587,9 @@ void Install() {
             g_soundMgr = reinterpret_cast<void* const*>(memory::RelTarget(getter + patches::kSoundMgrGetterLoad, 3, 7));
         }
     }
-    if (uintptr_t at = memory::Resolve(patches::kAkSinkList); at && memory::Resolve(patches::kAkSinkSourceVoice))
+    if (!kMonoAvailable)
+        logger::Info("Audio: mono not installed: being designed, disabled for now ([Audio] Mono in DS2Fix.ini is ignored)");
+    else if (uintptr_t at = memory::Resolve(patches::kAkSinkList); at && memory::Resolve(patches::kAkSinkSourceVoice))
         g_sinkHead = reinterpret_cast<void* const*>(memory::RelTarget(at, 3, 7));
     Reload();
     bool post = g_nameStr && Mid(g_postHook, patches::kAudioPostEventDone, OnPostDone);
@@ -597,10 +599,13 @@ void Install() {
                  post ? "watched" : "NOT watched", g_voiceLimit ? "found" : "NOT found",
                  g_cullStartHook ? "counted" : "NOT counted", g_poolTable ? "watched" : "NOT watched",
                  g_soundMgr ? "watched" : "NOT watched", audiologic::kVoiceLimit,
-                 !g_sinkHead ? "NOT available (output code not found)" : g_monoWanted ? "on" : "off");
+                 !kMonoAvailable ? "disabled for now"
+                 : !g_sinkHead   ? "NOT available (output code not found)"
+                 : g_monoWanted  ? "on"
+                                 : "off");
 }
 
-void Reload() { g_monoWanted = config::GetBool(L"Audio", L"Mono", false); }
+void Reload() { g_monoWanted = kMonoAvailable && config::GetBool(L"Audio", L"Mono", false); }
 
 void SetCaptionWatcher(void (*fn)(const char*, uint32_t, uint64_t)) {
     g_captionWatcher.store(fn, std::memory_order_release);

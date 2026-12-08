@@ -9,6 +9,10 @@ namespace fixes::postfx {
 void InstallEarly();  // from DllMain, before the device exists: collects the game's render-target textures (depth buffer)
 void Install();       // code hooks (off the loader lock)
 void Reload();   // re-read [PostFX] (menu changes apply live)
+// Flash reduction ([Vision] FlashReduction) is not checked in game yet: while false the value is ignored (no flash
+// pass, no shaders or textures for it) and its Mod Settings row is greyed out. Set to true once checked in game.
+constexpr bool kFlashAvailable = false;
+inline bool FlashAvailable() { return kFlashAvailable; }
 
 // For the graphics self-test (gfxtest.cpp): the live values and how often each hook ran. The counters only ever grow,
 // so a caller compares two snapshots. "Game*" = what the game itself had this frame, before DS2Fix changed it: a bit
