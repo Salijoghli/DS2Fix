@@ -129,6 +129,11 @@ Open decisions:
 ## Open
 
 ### Before 1.0
+- [ ] **Skip NPC dialogue** (2026-12-08, user: "I can't skip dialogues?"; report 14-15-19): conversations on the
+  NPC dialogue camera (NPCCutsceneCameraState / AnimCameraState, e.g. Alya's first talk in Z1_Twn_Rm02, z1_mq1
+  dlg06-08) aren't scenes for CutsceneSkip (no "scene started" line), so Space / click skip nothing there. Find
+  whether the game can end a line early (voice stop + next line) or the whole talk, and give it the same keys: skip
+  the current line, and keep quest state / choices intact.
 - [ ] **Exceptions after the end credits** (2026-12-08, build 54eab70): 5 first-chance access violations in DS2Fix
   (DINPUT8.dll+0x15ddbf, read 0x16c865a0, rbx = rcx = that address) at 13:50:25-26 in Z5_WS_Rm01 right after
   ui_hud/endcreditshandler closed (next line: "Sacrifice: 1 script ability parked (no player)"). Caught, no crash;
