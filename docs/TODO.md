@@ -7,14 +7,29 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Exceptions after the end credits** (2026-12-08, build 54eab70; branch work/creditsexc): the read was the
+  wheel gear switch's kept gear owner (the player) after its world was freed (`gearscroll::OwnerAlive`); the 13:58:59
+  dump was the gun fix calling into the same stale owner after a save load at the title. Fixed: the owner is dropped
+  when getPlayer has no player and re-checked after every load (`gearownerlogic.h`). Check: finish the game (or load
+  a save just before the end and watch the credits) and go back to the title, then load a save from the title: no
+  `Exception (first chance)` lines and no crash dump; `GearScroll: no player any more ...` once after the credits;
+  the mouse wheel still switches gear after a load, a fast travel and a Soul Splitter split / rejoin.
+
 Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [x] **Skip in-game scenes off**: no prompt, nothing skips (confirmed 2026-12-07).
 - [x] **Esc in a story cutscene** opens the pause menu (confirmed 2026-12-07).
 - [x] **Show skip prompt off**: no prompt, and a click or key skips a story cutscene (Z5_WS_Cinema17a, Absalom's
   intro: skipped twice, the fight started with Death in the arena; confirmed 2026-12-07).
-- [ ] **Mouse button combos and the key prompt hint** (2026-12-08): Shift / Ctrl / Alt + middle / Mouse 4 / Mouse 5
+- [ ] **Mouse button combos and the key prompt hint** (2026-12-08; Mouse 4 / 5 combos confirmed by the user, open: the hint's new text fits): Shift / Ctrl / Alt + middle / Mouse 4 / Mouse 5
   record and play (label "Shift + Mouse 4", ini and the copy next to controls.dcon), plain buttons unchanged, Shift +
   left / right still attack, nothing stuck after Alt+Tab; the hint line fits under the prompt.
+- [ ] **Skip prompt off the subtitles** (2026-12-08): in a story cutscene with subtitles (Z5_WS_Cinema17a) with the
+  Compact layout, the Skip prompt sits above the subtitle line, never on it, and goes back down after the last
+  line; same with Original (nothing moves there) and Size 200 %. Log: `HUD: button prompts ... moved ... px off the
+  subtitles`.
+- [ ] **Speaker names for every character** (work/speakers, 2026-12-08): with Speaker names on, Thane's lines in Z1
+  MQ1 ("Hmph. The Reaper...") start with "Thane:", not none; Karn, Muria, Nathaniel, the Chancellor and co. get a
+  name; the log's `Subtitles: speaker name for ...` lines show the game's own text for each key (not "not found").
 - [ ] **Gilt, coins = Hidden** (2026-12-08): the Boatman coin counter goes with the gilt; Always shown keeps both.
 - [ ] **Minimap = Hidden** (2026-12-08): the whole minimap goes (picture, ring, markers), Auto brings it back.
 - [ ] **Mod Settings tooltips below their row** (2026-12-08): every tab, a row's name and value stay readable; near
@@ -27,7 +42,7 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
   unchanged. Probe: `DS2Fix_cutscenetest` `first=3` (scenes 3 and 5). Test sessions 2026-12-07: passed in a short
   scene (prompt shown and hidden) and in Z5_WS_Cinema17a (prompt shown and hidden). Open: a video; the user's feel.
   Seen once: in a story cutscene a W / Enter press sometimes didn't bring up the prompt (a click did); look into it.
-- [ ] **Skip prompt shows the left click** (keyboard / mouse) instead of Esc, in story cutscenes and the short
+- [x] **Skip prompt shows the left click** (confirmed 2026-12-08, user screenshot; drop the F2 switch) (keyboard / mouse) instead of Esc, in story cutscenes and the short
   scenes; the pause menu's Back keeps Esc (work/icons, 2026-12-07: the picture is chosen when the HUD loads; checked
   by screenshot in a DS2Fix scene, the mouse with its left button lit; menus' footers kept Esc). Log:
   `CutsceneSkip: UI_CANCEL picture for ui_hud/!button_cancel-nopack.dds: the left click (skip prompt)`. To confirm:
@@ -129,11 +144,17 @@ Open decisions:
 ## Open
 
 ### Before 1.0
-- [ ] **Exceptions after the end credits** (2026-12-08, build 54eab70): 5 first-chance access violations in DS2Fix
-  (DINPUT8.dll+0x15ddbf, read 0x16c865a0, rbx = rcx = that address) at 13:50:25-26 in Z5_WS_Rm01 right after
-  ui_hud/endcreditshandler closed (next line: "Sacrifice: 1 script ability parked (no player)"). Caught, no crash;
-  find the read (rebuild 54eab70 with a map file) and check the pointer first. A dump at 13:58:59 was a later
-  first-chance exception inside the game exe at the Z0 intro scene, handled by the game (play went on).
+- [ ] **Space doesn't skip some NPC conversations** (2026-12-08, report 14-15-19): Space skips dialogue lines in
+  most talks (the game's own skip), but Alya's first talk in Z1_Twn_Rm02 (z1_mq1 dlg06-08, NPC dialogue camera,
+  14:14:45-14:15:05) didn't skip; the next talk did again. Not one of DS2Fix's scenes there (no CutsceneSkip line,
+  so OnKey / OnMouse didn't take Space). Checked 2026-12-08 (exe): vanilla bug, not DS2Fix. No talk is unskippable
+  by data; Space (Jump) skips a line only while the dialog manager's "early topic wheel" flag is off, and a talk
+  that ends while it is on (likely Thane's sparring topic: no line, then DialogExit) leaves it on until the next
+  topic wheel shows. The interact key (E) still skips meanwhile. Details in docs/development.md (Dialogue line skip
+  with Space). Open: (1) decide whether DS2Fix clears the flag when no dialog runs (small, safe; not built);
+  (2) in-game check: load `dssave3 2026-12-08 14-12-56 lvl2 (2).dsav` (DS2Fix backups, right before Thane's talk),
+  talk to Thane, take the sparring topic, fight, then talk to Alya: Space should skip nothing in her intro, E should
+  skip; once with DS2Fix off (dinput8.dll renamed) to confirm vanilla.
 - [ ] **Next release ships the user's DS2Fix.ini values as the defaults** (2026-12-08, user request; BossName = Top
   included). At release: diff the user's game-folder DS2Fix.ini against the repo's, show the user the changed values,
   carry them into the repo DS2Fix.ini and the code defaults; leave out [KeyCombos] entries and anything personal.

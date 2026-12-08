@@ -1792,6 +1792,16 @@ inline constexpr PatchSpec kFocusTargetCtor{
     "D4 01 00 00",
     5, 0x20A982, 0};
 
+// Dialogue line skip: in DialogVO's onButtonUp handler (0x1403DFD70), `mov rax, [rip+X]`: X = the dialog manager
+// singleton pointer (0x141FF7158; created lazily by 0x1405A3F60, null before). The handler skips the line for button 1
+// always and for button 0 (Jump) only while the manager's early topic wheel flag (+0x38, the `cmp [rax+0x38], 0` the
+// pattern ends on) is 0. The manager: +0xB8 dialog frame stack, +0xC0 its count. Not hooked.
+inline constexpr PatchSpec kDialogManagerRef{
+    "dialogskip.managerRef",
+    "41 83 F8 01 74 42 45 85 C0 75 41 48 8B 05 ?? ?? ?? ?? 48 85 C0 75 2B 88 05 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 48 89 "
+    "4C 24 58 E8 ?? ?? ?? ?? 90 48 89 05 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 80 78 38 00 75 04 C6 43 49 01",
+    11, 0x3DFD8D, 0};
+
 // Shops (src/fixes/shop.cpp). The merchant screens' UI control, script class MerchantMenu (natives registered at
 // 0x14024B4BE..0x14024C4BA; Vulgrim's ui_vulgrim_menu/vendermenu holds one): +0x178 the merchant's script object,
 // +0x180 mode (0 = the player buys), +0x190 Item** shown list, +0x198 its count (merchantIndex = position).
@@ -1892,5 +1902,5 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId,
                                  kAkInitSettingsCopy, kAkPlatformSettingsCopy, kAkEngineStartTimer, kAkSinkList, kAkSinkSourceVoice,
                                  kBossManagerRef, kFocusTargetCtor,
-                                 kMerchantCommit, kMerchantLootRoll, kDialogResult, kWindowPop};
+                                 kMerchantCommit, kMerchantLootRoll, kDialogResult, kWindowPop, kDialogManagerRef};
 }  // namespace patches

@@ -527,6 +527,47 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    `Z4_Boss_DeathStart_Present` (no `control given back` line needed). Without the delay hooks (fallback) the skip
    waits until 5.3 s (`skip (key) held until 5.3 s`).
 
+## Dialogue line skip with Space (findings, vanilla)
+
+Report 2026-12-08 14-15-19: Space skipped dialogue lines in Eideard's talk (14:11:55, a line ended 1.3 s in) and in
+Thane's (14:12:59, lines 0.6-0.8 s apart), but no line of Alya's first talk in Z1_Twn_Rm02 (DLG_Z1_FORGE_SISTER_INTRO2,
+z1_mq1 dlg06-08, 14:14:45-14:15:05; the lines ran their natural lengths); after her topic wheel the next talk skipped
+again. No DS2Fix input path was in the way: no CutsceneSkip scene or ride ran (OnKey takes Space only then, and logs
+the scene), the Mod Settings page closed 19 s before ("input blocked 0"), and the other raw key filters only touch
+Esc, Enter, arrows, WASD or combo keys.
+
+How the game skips a line (exe, all vanilla):
+- The skip is per DialogVO action, not per talk. `DialogVO` (class 0x141EEDAC0) has AllowSkip (+0x31), WaitForComplete
+  (+0x30, both 1 by default, ctor 0x1403DF3FD), DisableDialogWheel (+0x38) and a skip request (+0x49). Its update
+  0x1403DFC88 ends the line when AllowSkip and the request are set. No data sets AllowSkip, WaitForComplete or
+  DisableDialogWheel: their name hashes (gearlist::NameHash) appear nowhere in scripts.obsp or worlds.bin, so every
+  line of every talk is skippable by data. Alya's and Thane's dialogs differ in nothing that matters (both OneShot,
+  stage, cameras, VO lines).
+- The request comes from the DialogVO's `onButtonUp` handler 0x1403DFD70 (registered at 0x1403D9DDD). Button 1 always
+  sets it; button 0 only while the dialog manager's "early wheel" flag (+0x38) is 0 (`41 83 F8 01 74 42 45 85 C0 75
+  41 48 8B 05`, unique). The buttons come from the input map (0x14026A008): GameplayCommandId 4 (JUMP, Space / pad A)
+  = button 0, 5 (CONTEXT, the interact key E / pad X) = button 1.
+- The dialog manager is a singleton (pointer 0x141FF7158, ctor 0x1405A3F60; +0x70 the conversation, +0xB8 / +0xC0 the
+  dialog frame stack). Its update 0x1405A6454, after starting the next action of a dialog, shows the topic wheel
+  early when at most one VO line is left (or none) and an enclosing dialog holds the DialogOptions: 0x1405A6A1C sets
+  the flag (0x1405A6AEA) and fires onEarlyShowDialogOptions. While the wheel is up early, Space / A picks a topic, so
+  it doesn't also skip the last line; the interact key still does.
+- The flag is cleared only by DialogOptions' execute (0x1403E0660, at 0x1403E07FC: the wheel step is reached) and
+  by picking a topic (0x1403E0CF4, at 0x1403E0F54). Ending the conversation (0x1405A4DD8, also what the DialogExit
+  action calls, 0x1403E03A8) clears the frames but not the flag.
+
+So a conversation that ends while the flag is set, without reaching the wheel step or a topic pick, leaves it set:
+in every later talk Space / A skips nothing until a topic wheel shows (which clears it); the interact key keeps
+working. Thane's last topic before Alya's talk was the sparring one (DLG_Z1_MAKER_WARRIOR_OPTION_FIGHT_START), whose
+actions are only `onStartDeathFight` and DialogExit: no VO line, so the early-wheel check runs once DialogExit has
+started (its end waits for the stage camera) with the outer topic list still on the stack. That fits the report:
+Thane's talk ended into the fight, Alya's intro (the next talk) didn't skip, her wheel cleared it, the talk after
+skipped. Not yet checked in game (see docs/TODO.md).
+
+DS2Fix could clear it safely: the flag only means something while a dialog runs, so clearing manager +0x38 whenever
+the manager holds no dialog frames (+0xC0 == 0) and logging it would bring Space back without touching the early
+wheel. Not built (vanilla behaviour, waiting for a decision).
+
 ## How the enemy randomizer works
 
 Every enemy comes from a spawn point (`spawnpoint` objects in `worlds.bin`, with a `ClassToSpawn` such as
@@ -1077,6 +1118,18 @@ AkSoundPosition is {Position, Orientation}, AkListenerPosition {Front, Top, Posi
 left / right / behind with right = top x front (Wwise's left-handed axes). Lines go on a board (four lines, repeats
 refresh, 2.5 s plus a 0.5 s fade) that the overlay draws in `menu.cpp`'s present (ImGui foreground draw list).
 F2 > Dev > Testing "Captions: log sound event names" logs every event name once, for extending the table.
+Each rule's first caption is logged (`Captions: '<text>' for event '<name>' (<side>)`). Test aid: with captions on, the
+first 50 distinct event names heard while fighting (gameplay with a combat-like sound, `*atk*`, `*whoosh*`, ... in the
+last 5 s) are kept, and after two minutes of fighting without any caption they are logged in one line
+(`Captions: no caption in 120 s of fighting; ... events heard in the fights: ...`, `captionlogic::FightNames`).
+Enemy attack wind-ups are captioned from their `*_Atk_*_Start` / `*_Attack_*Start` sounds (the construct names in
+`scripts.obsp`: `Construct_Melee_Atk_Chop_Start`, `Construct_Boss_Attack_Start`, ...); the swing (`*_Whoosh`) and the
+hit (`*_Strike`, `*_Impact`) get none. The construct fight in the Forge Lands (session 2026-12-06-6) played no such
+sound; from the names it did log: `*_Spawn_Portal` / `*_Spawn*` "Enemies appearing", `*_Impact_Hard_Ground` "Heavy
+impact", `voc_*_Idle*` "Enemy nearby", `footstep_creature_large_*` "Large enemy moving". Enemy rules also skip names containing `player`, `_death_`, `dust` or `despair` and more prefixes
+(Death's footsteps, Dust, melee / throw / scythe whooshes, `hit_`, item actors, chests). Sounds that repeat have a
+`Rule::cooldown`: shown at most once per cooldown and side (`captionlogic::Cooldowns`; idle voices and large footsteps
+5 s).
 
 ## How menu narration works
 
@@ -1105,6 +1158,9 @@ Sources of text:
 - Inventory (`fixes/itemhelp.cpp`): the item list entry hook notes each entry's `name` (translated if a `$` key) per
   item while narration is on; the details hook's highlight in the inventory speaks the highlighted item's name when it
   moved to another item (or after 3 s).
+
+Log: the first 30 texts as `Narration: says "..."` (" (sample)" for a Voice / Rate / Volume sample while narration is
+off), then `Narration: N texts spoken so far` every 5 minutes when it changed and when narration is turned off.
 ## How the accessibility input options work
 
 `src/fixes/accessinput.cpp`, decisions in `src/accessinputlogic.h` (unit tested, `tests/test_accessinput.cpp`). All off
