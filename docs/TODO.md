@@ -129,6 +129,11 @@ Open decisions:
 ## Open
 
 ### Before 1.0
+- [ ] **Exceptions after the end credits** (2026-12-08, build 54eab70): 5 first-chance access violations in DS2Fix
+  (DINPUT8.dll+0x15ddbf, read 0x16c865a0, rbx = rcx = that address) at 13:50:25-26 in Z5_WS_Rm01 right after
+  ui_hud/endcreditshandler closed (next line: "Sacrifice: 1 script ability parked (no player)"). Caught, no crash;
+  find the read (rebuild 54eab70 with a map file) and check the pointer first. A dump at 13:58:59 was a later
+  first-chance exception inside the game exe at the Z0 intro scene, handled by the game (play went on).
 - [ ] **Next release ships the user's DS2Fix.ini values as the defaults** (2026-12-08, user request; BossName = Top
   included). At release: diff the user's game-folder DS2Fix.ini against the repo's, show the user the changed values,
   carry them into the repo DS2Fix.ini and the code defaults; leave out [KeyCombos] entries and anything personal.
