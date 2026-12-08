@@ -165,6 +165,10 @@ void UpdateWatcher() {
 }  // namespace
 
 void Install() {
+    if (!kAvailable) {
+        logger::Info("Captions: not installed: being redesigned, disabled for now ([Captions] in DS2Fix.ini is ignored)");
+        return;
+    }
     HMODULE exe = GetModuleHandleW(nullptr);
     g_getPosition = reinterpret_cast<GetPosition_t>(
         GetProcAddress(exe, "?GetPosition@Query@SoundEngine@AK@@YA?AW4AKRESULT@@_KAEAUAkSoundPosition@@@Z"));

@@ -634,9 +634,11 @@ std::vector<Setting> Build() {
     add({"Accessibility/Sound", L"Captions", L"Enabled", "Sound captions",
          "Short captions on screen for important sounds: attack warnings, roars, puzzle sounds, pickups, low health "
          "and quest updates, with < or > (or \"behind\") when the sound comes from the side or from behind.",
-         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::captions::Reload});
+         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::captions::Reload, fixes::captions::Available,
+         "Being redesigned, disabled for now"});
     add({"Accessibility/Sound", L"Captions", L"Size", "Caption size", "Size of the caption text in percent.",
-         K::Float, 100, 75, 250, "%.0f%%", nullptr, {}, false, fixes::captions::Reload});
+         K::Float, 100, 75, 250, "%.0f%%", nullptr, {}, false, fixes::captions::Reload, fixes::captions::Available,
+         "Being redesigned, disabled for now"});
     // ---- Accessibility: menu narration
     {
         constexpr const char* kNar = "Accessibility/Narration";
