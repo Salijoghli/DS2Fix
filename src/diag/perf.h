@@ -24,6 +24,7 @@ enum Cpu : int {
     kOurPresent,    // DS2Fix Present listeners and overlay (Present thread)
     kOurRender,     // DS2Fix render-thread work: post FX (AO, sharpen), shadow cascade fit
     kOurSave,       // save backup hooks
+    kGameCall,      // game work a DS2Fix tick listener started (GameCallScope): the game's time, not DS2Fix's
     kCpuCount
 };
 enum Gpu : int { kGpuShadows, kGpuAo, kGpuSharpen, kGpuGrain, kGpuCount };
@@ -37,6 +38,20 @@ struct CpuScope {
     ~CpuScope() { AddCpu(c, Qpc() - t0); }
     CpuScope(const CpuScope&) = delete;
     CpuScope& operator=(const CpuScope&) = delete;
+};
+
+// Game work DS2Fix starts from a tick listener (game thread), such as a Soul Splitter split through the gear setter:
+// its time is moved from DS2Fix's tick to kGameCall and taken out of the listener's own time, and the long frame line
+// names it ("game work started by DS2Fix ... (what)"). On other threads it is only counted in kGameCall.
+void AddGameCall(const char* what, int64_t qpcTicks);
+int64_t GameCallTicks();  // game thread: all game-call ticks so far (a listener's own time = its time - this delta)
+struct GameCallScope {
+    const char* what;
+    int64_t t0;
+    explicit GameCallScope(const char* w) : what(w), t0(Qpc()) {}
+    ~GameCallScope() { AddGameCall(what, Qpc() - t0); }
+    GameCallScope(const GameCallScope&) = delete;
+    GameCallScope& operator=(const GameCallScope&) = delete;
 };
 
 // A DS2Fix listener (tick, HUD update, HUD draw) registered at `site`:`line` took `qpcTicks` (game thread only; other
