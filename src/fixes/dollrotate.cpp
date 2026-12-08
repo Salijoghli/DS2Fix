@@ -20,6 +20,11 @@
 // front again then. Only while the inventory grid page is the active window (itemhelp::InventoryOpen) and the DS2Fix
 // menu is closed.
 //
+// Room above the head: the game's doll camera (level, 45 degree FOV, distance 90 / height 30 at the start) has no room
+// for the Abyssal shoulder's horns on Death's head: their tips ended in a flat line at the picture's top. After the
+// game's update DS2Fix moves the eye back and up so the view shows 10 % more above and the same bottom edge (feet stay
+// where they were; dollrotatelogic.h Headroom). Every frame, after the game set the camera, so it holds at any zoom.
+//
 // Log: one line per doll with the game's values (input on/off, yaw, zoom, the desc's camera distance / height range and
 // speeds; the camera framing behind "horns cut at the top", docs/TODO.md), and the first drags.
 
@@ -52,6 +57,14 @@ constexpr int kYaw = 0x1D4;      // float, radians
 constexpr int kZoom = 0x1D8;     // float 0..1
 constexpr int kDesc = 0x1E0;     // PaperDollDesc
 constexpr int kDescStickSpeed = 0x58;
+// The doll is a View (base constructor 0x1407F31D8): +0x0C vertical FOV in radians (PaperDoll setup 0x14071C84C: desc
+// +0x40 degrees * pi / 180), +0x10 near, +0x14 far, +0x20 eye (x, y, z), +0x30 target, +0x70 render target, +0x170
+// aspect; the view's render (0x1407F4204) builds the projection from them (0x14074F938: cot(fov / 2) vertical).
+constexpr int kViewFov = 0x0C;
+constexpr int kViewEye = 0x20;
+constexpr int kViewTarget = 0x30;
+// Room above the head (dollrotatelogic.h Headroom): a fraction of the game's view height added above it.
+constexpr double kTopExtra = 0.1;
 
 constexpr const char* kPage = "_root.m_PageMC";
 constexpr const char* kPopupVisible = "_root.m_PageMC.m_ItemSelection.m_Inventory.m_SelectionPopup._visible";
@@ -61,6 +74,8 @@ constexpr const char* kBlockers[] = {"_root.m_PageMC.m_ItemSelection", "_root.m_
 
 SafetyHookInline g_updateHook;
 std::atomic<bool> g_enabled{true};
+std::atomic<bool> g_headroom{true};
+bool g_cameraLayout = false;  // the update writes the eye / target where Frame expects them
 std::atomic<DWORD> g_gameThread{0};
 
 // Game thread only.
@@ -157,6 +172,20 @@ void LogDoll(void* doll) {
         logger::Info("DollRotate: inventory doll {} without a desc", doll);
 }
 
+// After the game's update: room above Death's head (the game's camera moved back and up, the bottom edge kept).
+void Frame(void* doll) {
+    __try {
+        if (!g_cameraLayout || !g_headroom.load(std::memory_order_relaxed)) return;
+        float* eye = &Field<float>(doll, kViewEye);
+        float* tgt = &Field<float>(doll, kViewTarget);
+        dl::DollCamera c = dl::Headroom(eye[1], eye[2], Field<float>(doll, kViewFov), kTopExtra);
+        eye[1] = static_cast<float>(c.dist);
+        eye[2] = static_cast<float>(c.height);
+        tgt[2] = static_cast<float>(c.height);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
 // Before the game's update: DS2Fix's turn this frame. SEH: the doll is the game's, read at fixed offsets.
 void Turn(void* doll, float dt) {
     __try {
@@ -187,8 +216,10 @@ void Turn(void* doll, float dt) {
 }
 
 void __fastcall UpdateDetour(void* doll, float dt) {
-    if (doll && GetCurrentThreadId() == g_gameThread.load(std::memory_order_relaxed)) Turn(doll, dt);
+    bool game = doll && GetCurrentThreadId() == g_gameThread.load(std::memory_order_relaxed);
+    if (game) Turn(doll, dt);
     g_updateHook.call<void>(doll, dt);
+    if (game) Frame(doll);
 }
 
 bool BytesAt(uintptr_t at, const char* bytes, size_t n) { return std::memcmp(reinterpret_cast<const void*>(at), bytes, n) == 0; }
@@ -196,6 +227,8 @@ bool BytesAt(uintptr_t at, const char* bytes, size_t n) { return std::memcmp(rei
 
 bool Enabled() { return g_enabled.load(std::memory_order_relaxed); }
 void SetEnabled(bool on) { g_enabled.store(on, std::memory_order_relaxed); }
+bool Headroom() { return g_headroom.load(std::memory_order_relaxed); }
+void SetHeadroom(bool on) { g_headroom.store(on, std::memory_order_relaxed); }
 
 void Install() {
     uintptr_t fn = memory::Resolve(patches::kPaperDollUpdate);
@@ -204,6 +237,10 @@ void Install() {
                   BytesAt(fn + patches::kDollUpdateYawLea, "\x48\x8D\xB7\xD4\x01\x00\x00", 7) &&
                   BytesAt(fn + patches::kDollUpdateDescLoad, "\x48\x8B\x87\xE0\x01\x00\x00", 7) &&
                   BytesAt(fn + patches::kDollUpdateSpeedMul, "\xF3\x0F\x59\x70\x58", 5);
+    // The camera writes (eye y / z at +0x24 / +0x28) the room above the head changes after the update.
+    g_cameraLayout = layout && BytesAt(fn + patches::kDollUpdateEyeWrite, "\xF3\x0F\x11\x4F\x24\xF3\x0F\x11\x47\x28", 10);
+    if (layout && !g_cameraLayout)
+        logger::Write("DollRotate: the inventory doll's camera not found as expected; no room added above Death's head");
     if (!layout) {
         logger::Write("DollRotate: the inventory doll's update not found as expected; Death can't be turned");
         return;

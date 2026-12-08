@@ -1050,18 +1050,48 @@ on a left drag, held on release, front again on reopening.
 Each open makes a new doll, so Death faces front again. One log line per doll (`DollRotate: inventory doll ...`)
 gives the game's values: input flag, yaw, zoom, the desc's camera distance and height ranges and speeds.
 
-**Horns cut at the top (findings, not fixed).** The picture is the doll view's render target shown on a 512 x 512
-quad; the top edge is the camera frustum's top. The camera is level at height h, so the head's headroom is
-tan(fov / 2) * distance - (head top - h): a tall helmet or shoulder horns past that end in a straight line. The
-framing comes from PaperDollDesc (+0x48..+0x54) and the initial zoom (menu+0x1E0), both data; the FOV is the view's
-(not read yet). A fix would change the camera after the game's update (raise h a little, or move the eye back a
-little at the starting zoom) so the tallest look fits; it needs the logged values and a screenshot with a tall look
-first (the feet must stay in the picture). Logged values (every doll so far): input off, yaw 0, zoom 0, distance 90..60, height
-30..45, so the starting camera is at distance 90, height 30. Screenshot 2026-12-08 at 2560x1440 (default look and
-the whole Abyssal set): the tips of Death's own mask horns end exactly at the picture's top edge (stage y 100) and
-look flattened; the boots end about 15 stage units above the bottom edge. So it is not one armor's horn: the zoom-0
-framing has no headroom for the mask. A fix would raise h (or move the eye back) by a few units after the game's
-update; not done yet (the FOV is still unread, the amount needs a check that the feet stay in).
+**Room above the head (horns cut at the top).** The doll is a View (base constructor `0x1407F31D8`): +0x0C vertical
+FOV in radians, +0x10 near (0.1), +0x14 far, +0x20 eye, +0x30 target, +0x70 the render target, +0x170 aspect (1.0).
+PaperDoll setup (`0x14071C84C`) sets the FOV from PaperDollDesc +0x40 (degrees, times pi / 180 at `0x141F0CC20`) and
+far from +0x44; the view's render (`0x1407F4204`) builds the projection with `0x14074F938` (cot(fov / 2) vertical,
+divided by the aspect horizontally) and the viewport from the render target's size. PaperDollDesc's camera fields are
+not in the data (DeathDesc's PaperDollDesc in scripts.obsp sets only the equip animations, HiddenNodes
+`Reaper_Dark_Arms`, item flash, lights and CLUT), so they are the defaults its factory sets (inlined constructor at `0x14039B825`): FOV 45, far 1000,
+distance 90..60, height 30..45, stick speeds 125 / 1. Read in game (2026-12-09, 2560x1440): FOV 0.7854 rad, aspect 1,
+render target 1024 x 1024, viewport 0 0 1024 1024, eye (0, 90, 30), target (0, 0, 30); every doll zoom 0 (the PC
+never changes it). So the picture shows heights 30 +- 90 tan(22.5) = -7.3..67.3 at Death's plane, on the 512 x 512
+quad (1024 pixels at 1440p: one texel per pixel there). The top edge is that frustum's top, not the quad or a mask: a
+camera moved back shows the rest of the same model.
+
+What reaches the top is not Death's own mask: it is a part of the **Abyssal shoulders** (`abyssala01_shoulder` has two
+mesh sub-visuals, one on `Bone_Shoulder_L` (the pauldron) and one on `Bone_Head` (the horns on his head)). Default
+look = the save's equipped items (Abyssal shoulders) and the whole Abyssal set both have them; Angel of Death, Crow,
+Maker and the Darksiders shoulders have no part on the head and nothing reaches the top (head top 41 px below it at
+1440p). With the game's camera the horn tips end exactly at the picture's top (flat); with 25 % more room above they
+end 177 px below the top, so about 3..4 units (5 % of the view) were cut. The fix (`Frame` after the hooked update,
+dollrotatelogic.h Headroom): eye distance and height so that the view's bottom edge stays (h - d tan) and its top
+goes up by 10 % of the view's height (d 90 -> 99, h 30 -> 33.73 at zoom 0); the camera is set again every frame after
+the game's own, so it holds at any zoom. Measured with the fix: horn tips 47 px below the top (front view; turned
+left / right / back they are lower), feet 36 px above the bottom (40 px without), Death 9 % smaller. Checked: default
+look, Abyssal set, Angel of Death, Crow, Maker, Darksiders shoulders; turned right / left / back. The picture is the
+same at every resolution and aspect: the render target is a fixed 1024 x 1024 and the quad is in movie units (a
+2560x1080 test size gives the same 2560x1440 back buffer under borderless, so no other aspect could be shown).
+The camera's writes in the update are checked at +0x916 (`patches::kDollUpdateEyeWrite`); F2 Dev > Testing "Inventory:
+room above Death's head" switches it off.
+
+**Blurry inventory model (#76).** The render target is 1024 x 1024 at 2560x1440 (the quad is 1024 pixels there, so
+sharp); above 1440p (4K: 1536 pixels) it is stretched. Where the target is made (the render manager singleton
+`0x141EEC2C0` +0x210, shared, copied into doll+0x70 by the constructor `0x14071C1E4`) is not found yet; sizing it with
+the resolution needs that.
+
+**Hiding the Abyssal horns (findings).** The horns are their own mesh sub-visual of the shoulder piece's visual (slot
+name `Shoulder` at sub-visual +0x10, attach bone `Bone_Head` at +0x148 / +0x150, mesh `abyssala01_shoulder` at
++0x158; the pauldron is the other sub-visual, on `Bone_Shoulder_L`). Death's node tree is the same 259 nodes with
+every look (no horn bone: the parts are skinned to his bones), so the game's own node hiding (PaperDollDesc
+HiddenNodes: node +0x48 scale set to 0, `0x14071CE29`) can't take only the horns. Taking that sub-visual out of its
+scene (as photo mode's hide does: the render object is embedded at sub-visual +0xA0, its scene at +0xA0 +0x78) should
+hide only them; a first test (2026-12-09) passed the pointer stored at +0xA0 instead of the address and did nothing,
+so it is not shown yet.
 
 ## How the shop popup fix works
 

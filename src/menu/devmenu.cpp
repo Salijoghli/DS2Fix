@@ -369,6 +369,10 @@ void Testing() {
     if (ImGui::Checkbox("Inventory: turn Death", &dollTurn)) fixes::dollrotate::SetEnabled(dollTurn);
     ImGui::SameLine();
     ImGui::TextDisabled("on: drag Death with the left button, or the right stick left / right, turns him; off: the game's");
+    bool dollRoom = fixes::dollrotate::Headroom();
+    if (ImGui::Checkbox("Inventory: room above Death's head", &dollRoom)) fixes::dollrotate::SetHeadroom(dollRoom);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the inventory picture shows the tips of his horns (camera a little back); off: the game's framing");
 }
 // Developer switches kept in DS2Fix.ini but not on the Mod Settings page or the player tabs ([CrashLog] Enabled,
 // [Debug] VerboseLog; missing keys read as the defaults). Saved to the ini.

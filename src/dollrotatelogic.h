@@ -81,4 +81,25 @@ struct Drag {
     }
     void Reset() { *this = Drag(); }
 };
+
+// Room above Death's head in the picture. The game's doll camera (PaperDoll::update) is level: eye (0, dist, height),
+// target (0, 0, height), vertical FOV `fovRad` (PaperDollDesc +0x40, 45 degrees), so at Death's plane it shows the
+// heights height +- dist * tan(fov / 2); with the desc's framing (distance 90, height 30 at the starting zoom) the
+// tips of the horns the Abyssal shoulders put on his head end at the top edge. Headroom adds `topExtra` (a fraction of
+// that view's height) above it and keeps the bottom where it is (the feet stay put): the eye moves back and up. Bad
+// input: unchanged.
+struct DollCamera {
+    double dist = 0, height = 0;
+};
+constexpr double kMaxTopExtra = 0.5;
+inline DollCamera Headroom(double dist, double height, double fovRad, double topExtra) {
+    DollCamera c{dist, height};
+    if (!std::isfinite(dist) || !std::isfinite(height) || !std::isfinite(fovRad) || !std::isfinite(topExtra)) return c;
+    if (!(dist > 0.01 && dist < 100000) || !(fovRad > 0.01 && fovRad < 3.0) || !(topExtra > 0)) return c;
+    if (topExtra > kMaxTopExtra) topExtra = kMaxTopExtra;
+    double t = std::tan(fovRad / 2), half = dist * t, extra = 2 * half * topExtra;
+    c.dist = (half + extra / 2) / t;
+    c.height = height + extra / 2;
+    return c;
+}
 }  // namespace dollrotate
