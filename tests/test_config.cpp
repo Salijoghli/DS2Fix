@@ -76,12 +76,13 @@ TEST_CASE("the shipped DS2Fix.ini parses cleanly") {
     auto ini = std::filesystem::path(DS2FIX_SOURCE_DIR) / "DS2Fix.ini";
     REQUIRE(std::filesystem::exists(ini));
     config::Init(ini.wstring());
-    CHECK(config::GetFloat(L"FOV", L"Scale", 0.f) == doctest::Approx(1.0f));
+    CHECK(config::GetFloat(L"FOV", L"Scale", 0.f) == doctest::Approx(1.7f));
     CHECK_FALSE(config::GetBool(L"HUD", L"HideAll", true));
     CHECK(config::GetKey(L"HUD", L"ToggleKey", 0) == 'H');
     for (auto k : {L"HealthBars", L"Potions", L"Gilt", L"GearIcon", L"Minimap", L"ButtonPrompts", L"BossHealth",
-                   L"ComboCounter", L"Reticle", L"SplitterPrompt", L"WrathMenu"})
+                   L"ComboCounter", L"Reticle"})
         CHECK(config::GetString(L"HUD", k) == L"Auto");
+    for (auto k : {L"SplitterPrompt", L"WrathMenu"}) CHECK(config::GetString(L"HUD", k) == L"Hidden");
     for (auto part : {L"Health", L"Potions", L"ActiveGear", L"BossHealth", L"ButtonPrompts", L"Souls"}) {
         std::wstring p(part);
         CHECK(config::GetFloat(L"HUDLayout", (p + L"X").c_str(), -1.f) == doctest::Approx(0.0f));

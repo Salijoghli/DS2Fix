@@ -10,9 +10,10 @@ TEST_CASE("Boss name: settings text") {
     CHECK(ParseName(L"Top") == NameMode::Top);
     CHECK(ParseName(L"top") == NameMode::Top);
     CHECK(ParseName(L"Game") == NameMode::Game);
-    CHECK(ParseName(L"") == NameMode::Game);
-    CHECK(ParseName(L"Always") == NameMode::Game);  // unknown: the game's own behaviour
-    CHECK(ParseName(nullptr) == NameMode::Game);
+    CHECK(ParseName(L"game") == NameMode::Game);
+    CHECK(ParseName(L"") == NameMode::Top);  // missing: the default
+    CHECK(ParseName(L"Always") == NameMode::Top);  // unknown: the default, as the menu shows it
+    CHECK(ParseName(nullptr) == NameMode::Top);
     for (auto c : kNameChoices) CHECK(std::wcscmp(c, kNameChoices[static_cast<int>(ParseName(c))]) == 0);
 }
 

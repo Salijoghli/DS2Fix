@@ -22,8 +22,8 @@ inline bool SameText(const wchar_t* a, const wchar_t* b) {
     }
     return *a == *b;
 }
-// Unknown text = Game (the game's own behaviour).
-inline NameMode ParseName(const wchar_t* s) { return SameText(s, L"Top") ? NameMode::Top : NameMode::Game; }
+// Game = the game's own behaviour; anything else (Top, a missing key, unknown text) = Top, the default.
+inline NameMode ParseName(const wchar_t* s) { return SameText(s, L"Game") ? NameMode::Game : NameMode::Top; }
 
 // The lock-on reticle's name text (reticule_focus.swf txtName, DefineEditText 15): font $MenuFontMedium, 30 px,
 // #FF0000, centred, no filters, the name as the game has it. In the reticle movie mcCharInfo is scaled 2x and the

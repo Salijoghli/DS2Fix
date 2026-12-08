@@ -111,7 +111,7 @@ std::vector<Setting> Build() {
              K::Action, 0, 0, 0, nullptr, nullptr, {}, false, menu::cameditor::Open, menu::cameditor::Available,
              "Load a game to use the camera editor"});
         add({kCam, L"FOV", L"Scale", "Field of view", "1.0 = game default. 1.2 = 20% wider view. Cutscenes keep their framing.",
-             K::Float, 1, 0.5f, 2.5f, "%.2f", nullptr, {}, false, fixes::fov::Reload});
+             K::Float, 1.7f, 0.5f, 2.5f, "%.2f", nullptr, {}, false, fixes::fov::Reload});
         add({kCam, L"Camera", L"Distance", "Camera distance",
              "How far behind Death the camera follows. 1.0 = game default, 1.5 = half again as far. The camera still "
              "pulls in at walls. Cutscenes, dialogue and the lock-on camera are unchanged.",
@@ -130,12 +130,12 @@ std::vector<Setting> Build() {
         add({kCam, L"Camera", L"NoLockOnBars", "No black bars when locked on",
              "The game slides thin black bars in at the top and bottom while you're locked on to an enemy. On = no "
              "bars; the picture under them is always drawn, so nothing else changes.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::blackbars::Reload});
+             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::blackbars::Reload});
         add({kCam, L"Camera", L"NoCutsceneBars", "No black bars in cutscenes",
              "The game puts black bars at the top and bottom in its in-engine cutscenes and in finishers and other "
              "scripted moves. On = no bars: the full picture shows, a little more than the scenes were framed for. "
              "Pre-rendered videos keep the bars that are in the video. Ultrawide screens have no bars anyway.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::blackbars::Reload});
+             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::blackbars::Reload});
     }
 
     // ---- Graphics: preset (first row of the tab, no section heading: the row names itself; Read shows the preset the
@@ -261,7 +261,8 @@ std::vector<Setting> Build() {
             "Combo counter", "Target reticle", "Soul Splitter prompt", "Wrath quick menu"};
         for (int i = 0; i < hudhide::kPartCount; ++i) {
             const hudhide::PartDef& p = hudhide::kParts[i];
-            Setting row{"Interface/HUD", L"HUD", p.key, label[i], help[i].c_str(), K::Choice, 0, 0, 0, nullptr, L"Auto",
+            Setting row{"Interface/HUD", L"HUD", p.key, label[i], help[i].c_str(), K::Choice, 0, 0, 0, nullptr,
+                        hudhide::kModeNames[p.def],
                         p.canAlways ? std::vector<const wchar_t*>{L"Auto", L"Always", L"Hidden"}
                                     : std::vector<const wchar_t*>{L"Auto", L"Hidden"},
                         false, fixes::hud::Reload};
@@ -279,7 +280,7 @@ std::vector<Setting> Build() {
                      "the screen while its health bar is up, in the style of the lock-on reticle's names (under the bar "
                      "when your HUD layout puts the bars at the top). Game = none. Other enemies keep the game's own "
                      "name and level on the lock-on reticle.",
-                     K::Choice, 0, 0, 0, nullptr, L"Game", {L"Game", L"Top"}, false, fixes::enemyinfo::Reload});
+                     K::Choice, 0, 0, 0, nullptr, L"Top", {L"Game", L"Top"}, false, fixes::enemyinfo::Reload});
         }
     }
 
@@ -309,12 +310,12 @@ std::vector<Setting> Build() {
     add({"Graphics/Detail", L"Lighting", L"StableLights", "Stop lights popping with the camera",
          "The game dims lights by where the camera points (their depth along the view, and their size on screen), so "
          "whole areas switch between lit and dark when you turn the camera. This keeps every light at full brightness.",
-         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::lightfade::Reload});
+         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::lightfade::Reload});
     add({"Graphics/Detail", L"Shadows", L"Resolution", "Shadow resolution",
          "Size of the real-time shadow maps (point lights get half). Game = the game's own "
          "choice (4096 at the highest Shadow quality on most PCs). 8192 is sharper but uses about 3 GB more video "
          "memory. Overrides the in-game Shadow quality. Takes effect after restarting the game.",
-         K::Choice, 0, 0, 0, nullptr, L"4096", {L"Game", L"2048", L"4096", L"8192"}, true});
+         K::Choice, 0, 0, 0, nullptr, L"Game", {L"Game", L"2048", L"4096", L"8192"}, true});
     add({"Graphics/Detail", L"Graphics", L"GameSSAO", "Game's SSAO",
          "The game's own ambient occlusion (soft shading in corners and under objects), the SSAO switch on the game's "
          "Options screen. Game = as set there. On / Off override it.",
@@ -378,7 +379,7 @@ std::vector<Setting> Build() {
         add({kVis, L"Vision", L"CenterDotSize", "Centre dot size",
              "Radius of the centre dot in pixels at 1080p (scaled with the resolution).", K::Float, 3, 1, 10, "%.0f px",
              nullptr, {}, false, Reload, dotOn, kDotHint});
-        add({kVis, L"Vision", L"CenterDotOpacity", "Centre dot opacity", "How solid the centre dot is.", K::Float, 80,
+        add({kVis, L"Vision", L"CenterDotOpacity", "Centre dot opacity", "How solid the centre dot is.", K::Float, 100,
              10, 100, "%.0f%%", nullptr, {}, false, Reload, dotOn, kDotHint});
     }
     // ---- Startup
@@ -386,7 +387,7 @@ std::vector<Setting> Build() {
          nullptr, nullptr, {}, true});
     add({"General/Startup", L"IntroVideos", L"SkipRecap", "Skip story recap on load",
          "Skips the narrated \"story so far\" painting shown when a save loads; the normal loading screen shows instead.",
-         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::introvideos::Reload});
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::introvideos::Reload});
     add({"Controls/Scenes", L"CutsceneSkip", L"Enabled", "Skip in-game scenes",
          "The short scenes the game gives no skip for (camera pans, boss intros) can be skipped: Space or a left "
          "click skips, any other key shows the Skip prompt and Enter confirms it. Esc always pauses. Off: no Skip "
@@ -536,7 +537,7 @@ std::vector<Setting> Build() {
              "lines; the text always stays on screen (it gets smaller again only if it wouldn't fit).",
              K::Float, 100, 100, 200, "%.0f%%", nullptr, {}, false, fixes::subtitles::Reload});
         add({kSubs, L"Subtitles", L"Background", "Subtitle background",
-             "A dark box behind every subtitle, so it can be read over bright scenes.", K::Bool, 0, 0, 0, nullptr,
+             "A dark box behind every subtitle, so it can be read over bright scenes.", K::Bool, 1, 0, 0, nullptr,
              nullptr, {}, false, fixes::subtitles::Reload});
         add({kSubs, L"Subtitles", L"BackgroundOpacity", "Background opacity",
              "How dark the subtitle background box is (100% = solid black).", K::Float, 60, 10, 100, "%.0f%%", nullptr,
@@ -544,7 +545,7 @@ std::vector<Setting> Build() {
         add({kSubs, L"Subtitles", L"SpeakerNames", "Speaker names",
              "Puts the name of who is talking in front of a subtitle (\"Death: ...\") when DS2Fix knows the speaker "
              "from the line's voice recording (main characters only; other lines stay as they are).",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::subtitles::Reload});
+             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::subtitles::Reload});
         constexpr const char* kText = "Accessibility/Text";
         add({kText, L"MenuText", L"Size", "Menu text size",
              "Bigger text where DS2Fix can enlarge it without breaking the layout: the item description (More Info), "
@@ -958,18 +959,19 @@ bool HudLayoutDefault() {
 }
 
 int CurrentHudPreset() {
-    int level = hudpresets::Index(config::GetString(L"HUDLayout", L"Preset").c_str());
-    bool def = HudLayoutDefault();
-    if (level < 0) return def ? hudpresets::kOriginal : hudpresets::kCustom;
-    if (level == hudpresets::kOriginal && !def) return hudpresets::kCustom;  // the line was left at Original by hand
-    return level;
+    return hudpresets::LineLevel(config::GetString(L"HUDLayout", L"Preset").c_str(), HudLayoutDefault());
 }
 
 // apply of [HUDLayout] Preset (and fixes::hud when the screen changed): writes every part's X / Y / Scale of the
 // chosen preset through Write, as if the player had set them. Custom: nothing. No measurements yet (not in the world
 // since the game started): the line is kept and fixes::hud applies it once the parts have been drawn.
 void ApplyHudPreset() {
-    int level = hudpresets::Index(config::GetString(L"HUDLayout", L"Preset").c_str());
+    std::wstring line = config::GetString(L"HUDLayout", L"Preset");
+    int level = hudpresets::Index(line.c_str());
+    if (line.empty()) {  // no line (an ini without it): the default preset while no part was moved, written down
+        level = CurrentHudPreset();
+        config::SetString(L"HUDLayout", L"Preset", hudpresets::kNames[level]);
+    }
     if (level < 0 || level == hudpresets::kCustom) {
         fixes::hud::Reload();
         return;

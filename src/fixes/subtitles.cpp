@@ -60,9 +60,9 @@ constexpr double kBgPad = 8;             // around the text, field units
 constexpr uint64_t kVoiceBeforeMs = 4000, kVoiceAfterMs = 800, kChunkGapMs = 600;
 
 std::atomic<float> g_size{100};
-std::atomic<bool> g_bg{false};
+std::atomic<bool> g_bg{true};
 std::atomic<float> g_bgOpacity{60};
-std::atomic<bool> g_speakers{false};
+std::atomic<bool> g_speakers{true};
 std::atomic<int> g_serial{1};  // +1 on every Reload: lay the line out again
 std::atomic<DWORD> g_gameThread{0};
 bool g_installed = false;  // hooks in place (Reload sets the voice watcher)
@@ -472,13 +472,13 @@ bool LineOnScreen(double& l, double& t, double& r, double& b, int& bufferWidth, 
     return have;
 }
 
-bool BackgroundOn() { return config::GetBool(L"Subtitles", L"Background", false); }
+bool BackgroundOn() { return config::GetBool(L"Subtitles", L"Background", true); }
 
 void Reload() {
     g_size = std::clamp(config::GetFloat(L"Subtitles", L"Size", 100), 100.0f, 200.0f);
-    g_bg = config::GetBool(L"Subtitles", L"Background", false);
+    g_bg = config::GetBool(L"Subtitles", L"Background", true);
     g_bgOpacity = std::clamp(config::GetFloat(L"Subtitles", L"BackgroundOpacity", 60), 10.0f, 100.0f);
-    g_speakers = config::GetBool(L"Subtitles", L"SpeakerNames", false);
+    g_speakers = config::GetBool(L"Subtitles", L"SpeakerNames", true);
     g_serial.fetch_add(1);
     // Voice events are watched only while speaker names are on (each watched post looks its name up).
     if (g_installed) audio::SetVoiceWatcher(g_speakers.load() ? OnVoicePosted : nullptr);

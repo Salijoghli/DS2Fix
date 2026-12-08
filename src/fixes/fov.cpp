@@ -109,7 +109,7 @@ float __fastcall GetNearDetour(void* world) {
 }
 
 void LoadSettings() {
-    g_scale.store(std::clamp(config::GetFloat(kSection, L"Scale", 1.0f), kMinScale, kMaxScale));
+    g_scale.store(std::clamp(config::GetFloat(kSection, L"Scale", 1.7f), kMinScale, kMaxScale));
 }
 }  // namespace
 
