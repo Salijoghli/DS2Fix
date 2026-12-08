@@ -19,6 +19,9 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
   Compact layout, the Skip prompt sits above the subtitle line, never on it, and goes back down after the last
   line; same with Original (nothing moves there) and Size 200 %. Log: `HUD: button prompts ... moved ... px off the
   subtitles`.
+- [ ] **Speaker names for every character** (work/speakers, 2026-12-08): with Speaker names on, Thane's lines in Z1
+  MQ1 ("Hmph. The Reaper...") start with "Thane:", not none; Karn, Muria, Nathaniel, the Chancellor and co. get a
+  name; the log's `Subtitles: speaker name for ...` lines show the game's own text for each key (not "not found").
 - [ ] **Gilt, coins = Hidden** (2026-12-08): the Boatman coin counter goes with the gilt; Always shown keeps both.
 - [ ] **Minimap = Hidden** (2026-12-08): the whole minimap goes (picture, ring, markers), Auto brings it back.
 - [ ] **Mod Settings tooltips below their row** (2026-12-08): every tab, a row's name and value stay readable; near

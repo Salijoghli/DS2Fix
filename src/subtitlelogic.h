@@ -10,6 +10,7 @@
 // this build, so the game's showBG draws nothing. The AS also writes txt1..txt16 (outline copies); this SWF has none.
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <string_view>
@@ -116,18 +117,74 @@ inline Rect StageToPixels(const Rect& r, const Rect& vis, double vpL, double vpT
 // ---- Speaker names
 // A dialogue line's voice event is named after the line ("vo_z1_mq1_dlg04_line02_maker_eld", "vo_z1_mq1_pri_death_03",
 // "Vo_Cut_9a_Death_02", "vo_greet_uriel_01_b"): the speaker is the name's last part, before an optional take number
-// and variant letter. Only speakers DS2Fix is sure of are listed; anything else gets no name.
+// and variant letter. The table covers every speaker part of the game's voice events (scripts.obsp) that belongs to one
+// character; anything else gets no name. `key` is the game's own text key for the name (the NPC's `Label` in its
+// description, e.g. the Maker warrior's `$Character.Thane.Name`): when the game translates it, that text is shown (the
+// player's language); `name` is the English name used when it doesn't. An entry without a name marks a bark the game
+// gives to two characters (the Mad Smith reuses Thane's shop lines, the Hunter Absalom's fight lines): no name for it.
+// docs/development.md, "How the subtitle options work", lists the evidence for each name.
 struct Speaker {
     const char* token;  // the event name's part (lower case)
-    const char* name;   // shown
+    const char* name;   // shown (English); nullptr: no name
+    const char* key;    // the game's text key for the name, nullptr if it has none
 };
 inline constexpr Speaker kSpeakers[] = {
-    {"death", "Death"},         {"ostegoth", "Ostegoth"},     {"vulgrim", "Vulgrim"},
-    {"uriel", "Uriel"},         {"crowfather", "Crowfather"}, {"crow_father", "Crowfather"},
-    {"maker_eld", "Eideard"},   {"elder", "Eideard"},         {"maker_sha", "Muria"},
-    {"forge_sis", "Alya"},      {"forge_sister", "Alya"},     {"forge_bro", "Valus"},
-    {"forge_brother", "Valus"}, {"lilith", "Lilith"},         {"absalom", "Absalom"},
-    {"archon", "Archon"},
+    {"death", "Death", nullptr},
+    {"deathbod", "Death", nullptr},
+    {"ostegoth", "Ostegoth", "$Merchant.Ostegoth.Name"},
+    {"vulgrim", "Vulgrim", "$Merchant.Vulgrim.Name"},
+    {"uriel", "Uriel", "$Merchant.UrielDLC90.Name"},
+    {"crowfather", "Crowfather", "$Boss.Z0_Crowfather.Name"},
+    {"crow_father", "Crowfather", "$Boss.Z0_Crowfather.Name"},
+    {"maker_eld", "Eideard", nullptr},
+    {"elder", "Eideard", nullptr},
+    {"maker_elder", "Eideard", nullptr},
+    {"maker_sha", "Muria", "$Merchant.Muria.Name"},
+    {"forge_sis", "Alya", "$Merchant.Alya.Name"},
+    {"forge_sister", "Alya", "$Merchant.Alya.Name"},
+    {"forge_bro", "Valus", nullptr},
+    {"forge_brother", "Valus", nullptr},
+    {"maker_war", "Thane", "$Character.Thane.Name"},
+    {"maker_warrior", "Thane", "$Character.Thane.Name"},
+    {"warrior", "Thane", "$Character.Thane.Name"},
+    {"attention_warrior", nullptr, nullptr},  // also the Mad Smith's
+    {"no_info_warrior", nullptr, nullptr},
+    {"buy_maker_warrior", nullptr, nullptr},
+    {"buy_upgrade_maker_warrior", nullptr, nullptr},
+    {"maker_you", "Karn", "$UI.Karn"},
+    {"youngin", "Karn", "$UI.Karn"},
+    {"youning", "Karn", "$UI.Karn"},
+    {"angel_guard", "Nathaniel", "$Merchant.Nathaniel.Name"},
+    {"blade_mas", "Draven", "$Merchant.Draven.Name"},
+    {"blade_master", "Draven", "$Merchant.Draven.Name"},
+    {"crunch", "Blackroot", "$Creature.Blackroot.Name"},
+    {"mad_smith", "Mad Smith", "$Creature.MadSmith.Name"},
+    {"hunter", "Hunter", "$Creature.Hunter.Name"},
+    {"crucible_champion", "Kargon", "$Creature.Kargon.Name"},
+    {"defeat_champion", "Kargon", "$Creature.Kargon.Name"},
+    {"complete_stage", "Kargon", "$Creature.Kargon.Name"},
+    {"archon", "Archon", "$Boss.Z3_AO_Archon.Name"},
+    {"scribe", "Scribe", "$Boss.Z3_LD_Scribe.Name"},
+    {"samael", "Samael", "$Boss.Z4_LD_Samael.Name"},
+    {"phariseer", "Phariseer", "$Boss.Z2_MD2_DeadLord.Name"},
+    {"judicator", "Judicator", "$Boss.Z2_MD3_DeadLord.Name"},
+    {"absalom", "Absalom", "$Boss.Z5_WS_Absolom.Name"},
+    {"combat_absalom", nullptr, nullptr},  // also the Hunter's
+    {"low_health_absalom", nullptr, nullptr},
+    {"player_death_absalom", nullptr, nullptr},
+    {"player_ko_absalom", nullptr, nullptr},
+    {"reaper_form_absalom", nullptr, nullptr},
+    {"lilith", "Lilith", nullptr},
+    {"chancellor", "Chancellor", nullptr},
+    {"dead_king", "Dead King", nullptr},
+    {"throne_gua", "Throne Guard", nullptr},
+    {"throne_guard_1", "Throne Guard", nullptr},
+    {"throne_guard_2", "Throne Guard", nullptr},
+    {"sleep_war", "Warden", nullptr},
+    {"sleeping_war", "Warden", nullptr},
+    {"sleeping_warden", "Warden", nullptr},
+    {"shattered_con", "Shattered Guardian", nullptr},
+    {"forge", "Forge", nullptr},
 };
 
 inline std::string Lower(std::string_view s) {
@@ -142,8 +199,8 @@ inline bool IsVoice(std::string_view event) {
     return e.rfind("vo_", 0) == 0 || e.find("_vo_") != std::string::npos;
 }
 
-// The speaker's name for a voice event, nullptr if not known.
-inline const char* SpeakerOf(std::string_view event) {
+// The table entry for a voice event's speaker part, nullptr if none matches.
+inline const Speaker* FindSpeaker(std::string_view event) {
     if (!IsVoice(event)) return nullptr;
     std::string e = Lower(event);
     // Strip the variant letters ("_b", "_ap") and the take number ("_03") at the end.
@@ -166,7 +223,45 @@ inline const char* SpeakerOf(std::string_view event) {
         if (e[e.size() - t.size() - 1] != '_') continue;  // a whole part ("_death"), not "...xdeath"
         if (t.size() > bestLen) best = &s, bestLen = t.size();
     }
-    return best ? best->name : nullptr;
+    return best;
+}
+
+// The speaker's (English) name for a voice event, nullptr if not known.
+inline const char* SpeakerOf(std::string_view event) {
+    const Speaker* s = FindSpeaker(event);
+    return s ? s->name : nullptr;
+}
+
+// Whether a voice event is a scripted dialogue line ("..._dlg12_line02_maker_war", "..._line02a_..."), not one of the
+// generic events the game posts around a line ("VO_Maker_Warrior_Start", "..._End", lip sync and animation markers).
+inline bool IsLineEvent(std::string_view event) {
+    std::string e = Lower(event);
+    for (size_t at = e.find("_line"); at != std::string::npos; at = e.find("_line", at + 1))
+        if (at + 5 < e.size() && std::isdigit(static_cast<unsigned char>(e[at + 5]))) return true;
+    return false;
+}
+
+// A posted voice event (the newest few are kept).
+struct VoiceEvent {
+    std::string_view name;
+    uint64_t ms = 0;   // when posted
+    uint64_t seq = 0;  // post counter (1, 2, ...)
+};
+
+// Which of the voice events posted for a subtitle line gives its speaker: of the events not used yet (seq > consumed)
+// posted at or after `fromMs`, a dialogue line event first, else one whose speaker is known, else the newest; among
+// equals the newest. -1 if none. The game posts its start / end markers right after (and around) the line's own event.
+inline int PickVoice(const VoiceEvent* events, size_t n, uint64_t consumed, uint64_t fromMs) {
+    int best = -1, bestRank = -1;
+    uint64_t bestSeq = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const VoiceEvent& v = events[i];
+        if (v.seq == 0 || v.seq <= consumed || v.ms < fromMs) continue;
+        int rank = IsLineEvent(v.name) ? 2 : SpeakerOf(v.name) ? 1 : 0;
+        if (rank > bestRank || (rank == bestRank && v.seq > bestSeq))
+            best = static_cast<int>(i), bestRank = rank, bestSeq = v.seq;
+    }
+    return best;
 }
 
 // The subtitle's html with "<name>: " in front of its first word, inside its opening paragraph / font tags (so the name
