@@ -7,7 +7,7 @@
 // of field, bloom strength, FOV) stay as the player set them, whatever the preset.
 //
 // Shadow resolution needs a game restart (shadows.cpp sizes the maps when the renderer starts); everything else
-// applies live. Medium is DS2Fix's defaults, so a fresh DS2Fix.ini reads as Medium.
+// applies live. Original is DS2Fix's defaults, so a fresh DS2Fix.ini reads as Original.
 
 #include <cmath>
 #include <cstdlib>
@@ -21,7 +21,7 @@ constexpr int kCustom = kCount;  // the values match no preset
 
 // Ini text of each level, then Custom (Choice values of [Graphics] Preset, in menu order).
 inline constexpr const wchar_t* kNames[kCount + 1] = {L"Original", L"Low", L"Medium", L"High", L"Ultra", L"Ultra+", L"Custom"};
-inline constexpr int kDefault = kMedium;
+inline constexpr int kDefault = kOriginal;
 
 struct Member {
     const wchar_t* section;

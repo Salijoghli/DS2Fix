@@ -169,12 +169,12 @@ void OnSizeComputed(SafetyHookContext& ctx) {
 
 int ReadSetting() {
     std::wstring v = config::GetString(L"Shadows", L"Resolution");
-    if (v.empty() || _wcsicmp(v.c_str(), L"4096") == 0) return 4096;
-    if (_wcsicmp(v.c_str(), L"Game") == 0) return 0;
+    if (v.empty() || _wcsicmp(v.c_str(), L"Game") == 0) return 0;
+    if (_wcsicmp(v.c_str(), L"4096") == 0) return 4096;
     if (_wcsicmp(v.c_str(), L"2048") == 0) return 2048;
     if (_wcsicmp(v.c_str(), L"8192") == 0) return 8192;
-    logger::Write("Shadows: [Shadows] Resolution is not valid (Game, 2048, 4096 or 8192), using 4096");
-    return 4096;
+    logger::Write("Shadows: [Shadows] Resolution is not valid (Game, 2048, 4096 or 8192), using Game");
+    return 0;
 }
 
 void DoInstall() {

@@ -28,7 +28,7 @@ constexpr int kCustom = kCount;  // the player moved or scaled a part himself
 
 // Ini text of each level, then Custom (Choice values of [HUDLayout] Preset, in menu order).
 inline constexpr const wchar_t* kNames[kCount + 1] = {L"Original", L"Compact", L"Centered", L"Large", L"Custom"};
-inline constexpr int kDefault = kOriginal;
+inline constexpr int kDefault = kCompact;
 
 // The movable parts, in [HUDLayout] order: ini keys <Part>X, <Part>Y, <Part>Scale.
 constexpr int kParts = 6;
@@ -43,6 +43,17 @@ inline int Index(const wchar_t* name) {
     for (int i = 0; i <= kCount; ++i)
         if (_wcsicmp(kNames[i], name) == 0) return i;
     return -1;
+}
+
+// The preset in use from the [HUDLayout] Preset line (`line`, "" = missing) and whether every part is at the game's
+// place (X 0, Y 0, Scale 100). A missing line is the default preset (worked out for the screen at first start, as if
+// picked), unless a part was moved (an ini from before the line existed): Custom. A line left at Original with a part
+// moved is Custom; unknown text is Original (Custom with a part moved).
+inline int LineLevel(const wchar_t* line, bool partsDefault) {
+    if (!line || !*line) return partsDefault ? kDefault : kCustom;
+    int level = Index(line);
+    if (level < 0 || level == kOriginal) return partsDefault ? kOriginal : kCustom;
+    return level;
 }
 
 // A [HUDLayout] key that a preset sets (<Part>X / Y / Scale).
