@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <string>
 
 struct IDirect3DDevice9;
@@ -18,4 +19,8 @@ void Close();
 // thread. Used to say where the problem report was saved.
 void Notify(const std::string& text, double seconds = 10);
 void SetAfterDrawListener(void (*fn)(IDirect3DDevice9* device));
+// A text entry in the game's own menus (fixes/rename.cpp: weapon names) takes the keyboard messages: fn gets every
+// WM_KEYDOWN, WM_KEYUP and WM_CHAR of the game window (window thread; not while the DS2Fix menu is open) and returns
+// true to keep the message from the game. One listener.
+void SetTextListener(bool (*fn)(unsigned msg, uintptr_t wp, intptr_t lp));
 }  // namespace menu

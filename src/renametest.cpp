@@ -1,0 +1,579 @@
+// Weapon renaming probe (see renametest.h).
+
+#include "renametest.h"
+
+#include <windows.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <string>
+
+#include "fixes/appearancemenu.h"
+#include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
+#include "fixes/itemhelp.h"
+#include "fixes/keybinds.h"
+#include "fixes/navbar.h"
+#include "fixes/rename.h"
+#include "fixes/sacrifice.h"
+#include "gfx.h"
+#include "input.h"
+#include "log.h"
+#include "memory.h"
+#include "navprompts.h"
+#include "patches.h"
+#include "probelogic.h"
+#include "timing.h"
+
+namespace renametest {
+namespace {
+namespace rn = fixes::rename;
+namespace am = fixes::appearancemenu;
+namespace sac = fixes::sacrifice;
+
+using GetPlayer_t = void*(__fastcall*)(void*);
+using GetInventory_t = void**(__fastcall*)(void*, void**);
+GetPlayer_t g_getPlayer = nullptr;
+GetInventory_t g_getInventory = nullptr;
+constexpr int kInvContainers = 0x18;  // Inventory: Container** (count +0x20)
+constexpr int kContItems = 0x30;      // Container: Item** (count +0x38)
+constexpr const char* kHeaderText = "_root.m_PageMC.m_ItemSelection.m_ItemHeader.text";
+constexpr const char* kTyped = "rename probe";
+constexpr const char* kNamed = "rename prob";
+
+enum class Step {
+    WaitGameplay, OpenMenu, WaitMenu, InvTab, Settle, Category, Popup, PopupClick, EditorOpen, EditorType, Typed,
+    TypedEnter, Accepted, AcceptedNext, EscPopup, EscEditor, EscDone, LongPopup, LongEditor, LongTyped, LongCommitted,
+    LongNext, ClearPopup, ClearEditor, ClearClick, ClearDone, ClearNext, Close, ClickPrompt, Done
+};
+// The session's watcher grabs the screen 0.7-1 s after a SHOT line: the state stays this long after it.
+constexpr double kShotHold = 1.2;
+double g_holdUntil = 0;
+Step g_step = Step::WaitGameplay;
+double g_t = 0, g_delay = 3;
+timing::Sustain g_steady;
+bool g_finished = false;
+
+void* g_item = nullptr;
+std::string g_container, g_original, g_own;
+int g_index = -1, g_grid = -1, g_level0 = 0, g_cap0 = 0, g_closeTries = 0;
+bool g_levelChanged = false, g_prepared = false;
+int g_fails = 0;
+std::string g_failText;
+
+// ---- the bottom bar: the editor's prompts while it is open, the game's back after it
+std::string g_barBefore;  // the game's prompts when the editor took the bar
+void Check(bool ok, const std::string& what);
+
+void CheckEditorBar() {
+    std::string shown = fixes::navbar::PromptsShown();
+    g_barBefore = fixes::navbar::PromptsBefore();
+    logger::Info("RenameTest: bar while editing: {} (the game's before: {})", shown, g_barBefore);
+    Check(fixes::navbar::ShowingPrompts(), "the editor's prompts are on");
+    Check(shown.find("(accept: Enter)") != std::string::npos && shown.find("(cancel: Esc)") != std::string::npos,
+          "the bar shows Accept (Enter) and Cancel (Esc)");
+    Check(shown.find("context1") == std::string::npos && shown.find("context2") == std::string::npos,
+          "the game's other prompts are hidden");
+    Check(!g_barBefore.empty() && g_barBefore != shown, "the game's prompts were saved");
+}
+
+void CheckBarBack(const char* after) {
+    std::string shown = fixes::navbar::PromptsShown();
+    Check(!fixes::navbar::ShowingPrompts() && shown == g_barBefore,
+          std::string("the game's prompts are back after ") + after + " (" + shown + ")");
+}
+
+// ---- clicks on a bar prompt: real mouse input (raw moves steered onto the prompt, left down / up), as a player's
+std::string g_clickSlot;
+Step g_afterClick = Step::Done;
+int g_clickMoves = 0, g_clickPhase = 0, g_clickWait = 0;
+double g_clickAt = 0, g_gainX = 1, g_gainY = 1, g_lastX = 0, g_lastY = 0, g_sentX = 0, g_sentY = 0;
+bool g_moved = false;
+
+void SendMouse(DWORD flags, long dx = 0, long dy = 0) {
+    INPUT in{};
+    in.type = INPUT_MOUSE;
+    in.mi.dx = dx;
+    in.mi.dy = dy;
+    in.mi.dwFlags = flags;
+    input::Send(in);
+}
+
+void Go(Step s);
+void ClickPrompt(const char* slot, Step after) {
+    g_clickSlot = slot;
+    g_afterClick = after;
+    g_clickMoves = g_clickPhase = g_clickWait = 0;
+    g_moved = false;
+    Go(Step::ClickPrompt);
+}
+
+// One frame of the click; returns false while it is still going. `ok`: the click went out.
+bool TickClick(double now, double t, bool& ok) {
+    ok = false;
+    navprompts::Rect r;
+    double px = 0, py = 0;
+    if (g_clickPhase == 1) {
+        if (now - g_clickAt < 0.08) return false;
+        SendMouse(MOUSEEVENTF_LEFTUP);
+        ok = true;
+        return true;
+    }
+    if (!fixes::navbar::PromptGeometry(g_clickSlot.c_str(), r, px, py)) return t > 5;
+    if (r.Contains(px, py, 0) && px > r.xMin + 2 && px < r.xMax - 2 && fixes::navbar::PointerOnPrompt()) {
+        logger::Info("RenameTest: pointer on the bar's {} prompt after {} moves; clicking", g_clickSlot, g_clickMoves);
+        SendMouse(MOUSEEVENTF_LEFTDOWN);
+        g_clickPhase = 1;
+        g_clickAt = now;
+        return false;
+    }
+    if (++g_clickWait < 4) return false;  // a few frames for the pointer to follow
+    g_clickWait = 0;
+    if (g_clickMoves >= 80) return true;
+    if (g_moved) {
+        double ox = px - g_lastX, oy = py - g_lastY;
+        if (std::abs(ox) > 1 && std::abs(g_sentX) > 2) g_gainX = std::clamp(g_sentX / ox, 0.1, 20.0);
+        if (std::abs(oy) > 1 && std::abs(g_sentY) > 2) g_gainY = std::clamp(g_sentY / oy, 0.1, 20.0);
+    }
+    double dx = std::clamp((r.CenterX() - px) * g_gainX, -300.0, 300.0);
+    double dy = std::clamp((r.CenterY() - py) * g_gainY, -300.0, 300.0);
+    g_lastX = px;
+    g_lastY = py;
+    g_sentX = dx;
+    g_sentY = dy;
+    g_moved = true;
+    ++g_clickMoves;
+    SendMouse(MOUSEEVENTF_MOVE, static_cast<long>(dx), static_cast<long>(dy));
+    return false;
+}
+
+// ---- key presses: each held over a few frames (the game reads the keyboard once per frame)
+std::deque<int> g_keys;
+int g_holdVk = 0, g_holdFrames = 0, g_gapFrames = 0;
+double g_holdUpAt = 0;
+
+void SendVk(int vk, bool up) {
+    INPUT in{};
+    UINT scan = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC_EX);
+    in.type = INPUT_KEYBOARD;
+    in.ki.wScan = static_cast<WORD>(scan & 0xFF);
+    in.ki.dwFlags = KEYEVENTF_SCANCODE | ((scan >> 8) == 0xE0 ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0);
+    input::Send(in);
+}
+
+void Type(const char* text) {
+    for (const char* p = text; *p; ++p) {
+        char c = *p;
+        if (c >= 'a' && c <= 'z') g_keys.push_back(c - 'a' + 'A');
+        else if (c >= '0' && c <= '9') g_keys.push_back(c);
+        else if (c == ' ') g_keys.push_back(VK_SPACE);
+    }
+}
+void Key(int vk, int times = 1) {
+    for (int i = 0; i < times; ++i) g_keys.push_back(vk);
+}
+bool KeysDone() { return g_keys.empty() && !g_holdVk && g_gapFrames == 0; }
+
+void TickKeys(double now) {
+    if (g_holdVk) {
+        if (++g_holdFrames < 3 || now < g_holdUpAt) return;
+        SendVk(g_holdVk, true);
+        g_holdVk = 0;
+        g_gapFrames = 2;
+        return;
+    }
+    if (g_gapFrames > 0) {
+        --g_gapFrames;
+        return;
+    }
+    if (g_keys.empty()) return;
+    g_holdVk = g_keys.front();
+    g_keys.pop_front();
+    g_holdFrames = 0;
+    g_holdUpAt = now + 0.06;
+    SendVk(g_holdVk, false);
+}
+
+void Go(Step s) {
+    g_step = s;
+    g_t = timing::Seconds();
+}
+
+void Shot(const char* name) {
+    logger::Info("RenameTest: SHOT {}", name);
+    g_holdUntil = timing::Seconds() + kShotHold;
+}
+
+void Check(bool ok, const std::string& what) {
+    logger::Info("RenameTest:   {} {}", ok ? "ok  " : "FAIL", what);
+    if (!ok) {
+        ++g_fails;
+        if (g_failText.size() < 600) g_failText += (g_failText.empty() ? "" : "; ") + what;
+    }
+}
+
+bool CharacterMenuInFront() {
+    const char* w = fixes::gamestate::ActiveWindowName();
+    return w && _strnicmp(w, "ui_inventory/charactermenu", 26) == 0;
+}
+
+std::string Header() {
+    std::string s;
+    if (void* root = fixes::itemhelp::InventoryRoot()) gfx::GetString(root, kHeaderText, s);
+    return s;
+}
+
+// The weapon's grid entry now (the refresh after a rename may order the grid differently).
+int FindGrid() {
+    int idx[256];
+    int n = am::GridContainerIndices(idx, 256);
+    for (int i = 0; i < n; ++i)
+        if (idx[i] == g_index) return i;
+    return -1;
+}
+
+void Pick() {
+    g_grid = FindGrid();
+    if (g_grid >= 0) am::PickEntry(g_grid);
+}
+
+void Restore() {
+    if (!g_prepared) return;
+    g_prepared = false;
+    if (g_levelChanged) sac::SetPossessedLevel(g_item, g_level0, g_cap0);
+    bool named = rn::SetName(g_item, g_original);
+    int l = -1, c = -1, x = -1;
+    sac::PossessedLevel(g_item, l, c, x);
+    Check(named && rn::CustomName(g_item) == g_original && l == g_level0 && c == g_cap0,
+          "weapon put back (name \"" + rn::CustomName(g_item) + "\", level " + std::to_string(l) + " of " +
+              std::to_string(c) + ")");
+}
+
+void Finish(const char* verdict, const std::string& why) {
+    Restore();
+    std::string v = verdict;
+    if (v == "PASS" && g_fails) v = "FAIL";
+    logger::Info("RenameTest: RESULT {} {}{}", v, why, g_failText.empty() ? "" : " (" + g_failText + ")");
+    g_finished = true;
+    Go(Step::Done);
+}
+
+// Every item in the player's containers (borrowed pointers).
+int CollectRaw(void** out, int max) {
+    int n = 0;
+    __try {
+        void* player = g_getPlayer(nullptr);
+        if (!player) return -1;
+        void* inv = nullptr;
+        g_getInventory(player, &inv);
+        if (!inv) return -2;
+        auto* b = static_cast<char*>(inv);
+        int nc = *reinterpret_cast<int*>(b + kInvContainers + 8);
+        void** cs = *reinterpret_cast<void***>(b + kInvContainers);
+        for (int i = 0; i < nc && i < 64 && cs; ++i) {
+            auto* c = static_cast<char*>(cs[i]);
+            if (!c) continue;
+            int ni = *reinterpret_cast<int*>(c + kContItems + 8);
+            void** items = *reinterpret_cast<void***>(c + kContItems);
+            for (int k = 0; k < ni && k < 1024 && items && n < max; ++k)
+                if (items[k]) out[n++] = items[k];
+        }
+        if (_InterlockedDecrement(reinterpret_cast<volatile long*>(b + 8)) == 0) {
+            *reinterpret_cast<uint32_t*>(b + 8) = 0xDEADDEAD;
+            (*reinterpret_cast<void(__fastcall***)(void*, int)>(inv))[0](inv, 1);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -3;
+    }
+    return n;
+}
+
+bool Prepare() {
+    static void* items[2048];
+    int n = CollectRaw(items, 2048);
+    if (n < 0) {
+        Finish("FAIL", "inventory not readable");
+        return false;
+    }
+    void* first = nullptr;
+    for (int i = 0; i < n && !g_item; ++i) {
+        int level = 0, cap = 0, xp = 0;
+        if (!sac::PossessedLevel(items[i], level, cap, xp)) continue;
+        std::string c;
+        int idx = -1;
+        if (!rn::ItemPlace(items[i], c, idx)) continue;
+        logger::Info("RenameTest: possessed weapon {} {}: level {} of {}, name \"{}\"", c, idx, level, cap,
+                     rn::CustomName(items[i]));
+        if (!first) first = items[i];
+        if (level >= cap) g_item = items[i];
+    }
+    if (!g_item) g_item = first;
+    if (!g_item) {
+        Finish("SKIP", "no possessed weapon in the inventory");
+        return false;
+    }
+    rn::ItemPlace(g_item, g_container, g_index);
+    int xp = 0;
+    sac::PossessedLevel(g_item, g_level0, g_cap0, xp);
+    g_original = rn::CustomName(g_item);
+    g_prepared = true;
+    if (g_level0 < g_cap0) {
+        g_levelChanged = sac::SetPossessedLevel(g_item, g_cap0, g_cap0);
+        logger::Info("RenameTest: no maxed possessed weapon: {} {} set to its cap for the check ({})", g_container,
+                     g_index, g_levelChanged ? "ok" : "FAILED");
+    }
+    if (!g_original.empty()) Check(rn::SetName(g_item, ""), "existing name \"" + g_original + "\" cleared for the check");
+    g_own = rn::DisplayName(g_item);
+    logger::Info("RenameTest: checking {} {} (\"{}\")", g_container, g_index, g_own);
+    return true;
+}
+
+void Run(double now) {
+    TickKeys(now);
+    if (now < g_holdUntil) {  // a screenshot is being taken of this state
+        g_t = now;
+        return;
+    }
+    double t = now - g_t;
+    void* root = fixes::itemhelp::InventoryRoot();
+    switch (g_step) {
+        case Step::WaitGameplay:
+            return;
+        case Step::OpenMenu: {
+            if (!Prepare()) return;
+            int bound = fixes::keybinds::GameplayInput(navprompts::kCmdChronicleMenu);
+            int vk = probelogic::MenuKey(bound, bound && navprompts::IsMouseVk(bound));
+            logger::Info("RenameTest: opening the Character Menu (key {:#x})", vk);
+            Key(vk);
+            return Go(Step::WaitMenu);
+        }
+        case Step::WaitMenu:
+            if (CharacterMenuInFront()) return Go(Step::InvTab);
+            if (t > 8) return Finish("FAIL", "the Character Menu did not open");
+            return;
+        case Step::InvTab: {
+            if (root) return Go(Step::Settle);
+            static const char* const kInv[] = {"inventory"};
+            char tabs[256];
+            int index = -1;
+            int r = am::ClickMenuTab(kInv, 1, tabs, sizeof tabs, &index);
+            if (r < 0 || t > 15) return Finish("FAIL", std::string("no Inventory tab (tabs: ") + tabs + ")");
+            return;
+        }
+        case Step::Settle:
+            if (!root) return t > 15 ? Finish("FAIL", "the inventory did not open") : void();
+            if (!am::PageSettled()) return t > 10 ? Finish("FAIL", "the inventory page did not settle") : void();
+            am::ShowCategory(g_container.c_str());
+            return Go(Step::Category);
+        case Step::Category: {
+            if (t < 1.0) return;
+            int idx[256];
+            int n = am::GridContainerIndices(idx, 256);
+            g_grid = FindGrid();
+            logger::Info("RenameTest: category '{}' (last request '{}'): {} entries, the weapon at {}", g_container,
+                         am::LastCategoryRequest(), n, g_grid);
+            if (g_grid < 0) return Finish("FAIL", "the weapon is not in its category's grid");
+            Check(rn::Translate(rn::GridEntryName(g_grid)) == g_own,
+                  "grid entry shows the weapon's own name (\"" + rn::Translate(rn::GridEntryName(g_grid)) + "\")");
+            am::PickEntry(g_grid);
+            return Go(Step::Popup);
+        }
+        case Step::Popup: {
+            if (t < 0.6) return;
+            std::string ids = rn::PopupRowIds();
+            int rows = ids.empty() ? 0 : 1 + static_cast<int>(std::count(ids.begin(), ids.end(), ','));
+            Check(ids.find("changename") != std::string::npos, "popup has Change Name (rows: " + ids + ")");
+            Check(ids.find("upgradefail") == std::string::npos, "popup has no greyed Upgrade");
+            Check(rows <= 5, "popup has at most 5 rows (" + std::to_string(rows) + ")");
+            Shot("popup");
+            return Go(Step::PopupClick);
+        }
+        case Step::PopupClick:
+        case Step::EscPopup:
+        case Step::LongPopup:
+        case Step::ClearPopup: {
+            if (g_step != Step::PopupClick && t < 0.6) return;
+            bool clicked = rn::ClickPopupRow("changename");
+            Check(clicked, "Change Name clicked");
+            if (!clicked) return Finish("FAIL", "no Change Name row to click");
+            return Go(g_step == Step::PopupClick ? Step::EditorOpen
+                      : g_step == Step::EscPopup ? Step::EscEditor
+                      : g_step == Step::LongPopup ? Step::LongEditor
+                                                  : Step::ClearEditor);
+        }
+        case Step::EditorOpen:
+            if (t < 0.4) return;
+            Check(rn::Editing() && rn::EditedItem() == g_item, "the editor is open on the weapon");
+            Check(rn::EditText().empty(), "it starts empty (\"" + rn::EditText() + "\")");
+            if (!rn::Editing()) return Finish("FAIL", "the editor did not open");
+            CheckEditorBar();
+            Shot("editor");
+            return Go(Step::EditorType);
+        case Step::EditorType:
+            Type(kTyped);
+            Key(VK_BACK);
+            return Go(Step::Typed);
+        case Step::Typed:
+            if (!KeysDone() || t < 0.3) return;
+            Check(rn::EditText() == kNamed, "typed \"" + rn::EditText() + "\" (want \"" + kNamed + "\")");
+            Check(CharacterMenuInFront() && root, "the menu stayed open while typing (the 'o' is the menu key)");
+            Shot("typed");
+            return Go(Step::TypedEnter);
+        case Step::TypedEnter:
+            Key(VK_RETURN);
+            return Go(Step::Accepted);
+        case Step::Accepted:
+            if (!KeysDone() || t < 0.6) return;
+            g_grid = FindGrid();
+            Check(!rn::Editing(), "Enter closed the editor");
+            Check(rn::CustomName(g_item) == kNamed, "UserCustomName \"" + rn::CustomName(g_item) + "\"");
+            Check(rn::DisplayName(g_item) == kNamed, "getName \"" + rn::DisplayName(g_item) + "\"");
+            Check(rn::GridEntryName(g_grid) == kNamed, "grid entry \"" + rn::GridEntryName(g_grid) + "\"");
+            Check(Header() == kNamed, "item header \"" + Header() + "\"");
+            Check(CharacterMenuInFront() && root, "the inventory is still open");
+            CheckBarBack("Enter");
+            Shot("renamed");
+            return Go(Step::AcceptedNext);
+        case Step::AcceptedNext:
+            Pick();
+            return Go(Step::EscPopup);
+        case Step::EscEditor:
+            if (t < 0.4) return;
+            Check(rn::Editing() && rn::EditText() == kNamed, "editor open again with the name (\"" + rn::EditText() + "\")");
+            Type("x");
+            return ClickPrompt("cancel", Step::EscDone);  // a click on the bar's Cancel = Esc
+        case Step::EscDone:
+            if (!KeysDone() || t < 0.6) return;
+            Check(!rn::Editing(), "a click on the bar's Cancel closed the editor");
+            Check(rn::CustomName(g_item) == kNamed, "Esc kept the name (\"" + rn::CustomName(g_item) + "\")");
+            Check(Header() == kNamed, "header back to the name (\"" + Header() + "\")");
+            Check(CharacterMenuInFront() && root, "Cancel did not close the inventory");
+            CheckBarBack("Cancel");
+            Pick();
+            return Go(Step::LongPopup);
+        case Step::LongEditor:
+            if (t < 0.4) return;
+            Check(rn::Editing(), "editor open a third time");
+            Key(VK_BACK, 12);
+            for (int i = 0; i < 40; ++i) Type("w");
+            return Go(Step::LongTyped);
+        case Step::LongTyped: {
+            if (!KeysDone() || t < 0.3) return;
+            std::string s = rn::EditText();
+            logger::Info("RenameTest: 40 'w' typed: {} kept", s.size());
+            Check(!s.empty() && s.size() <= 32 && s.find_first_not_of('w') == std::string::npos,
+                  "long name cut to " + std::to_string(s.size()) + " characters (at most 32)");
+            Key(VK_RETURN);
+            return Go(Step::LongCommitted);
+        }
+        case Step::LongCommitted: {  // the longest name that fits, committed and shown in the header
+            if (!KeysDone() || t < 0.8) return;
+            std::string s = rn::CustomName(g_item);
+            double limit = rn::HeaderLimit(), width = rn::HeaderTextWidth();
+            logger::Info("RenameTest: long name committed: {} characters, header textWidth {:.1f}, room {:.1f}",
+                         s.size(), width, limit);
+            Check(!s.empty() && s.find_first_not_of('w') == std::string::npos && Header() == s,
+                  "the long name is the weapon's name and shown in the header (" + std::to_string(s.size()) + " w)");
+            Check(limit > 0 && width > 0, "the header was measured (room " + std::to_string(limit) + ", text " +
+                                              std::to_string(width) + ")");
+            Check(width <= limit + 0.5, "the long name fits the header's room");
+            Shot("long");
+            return Go(Step::LongNext);
+        }
+        case Step::LongNext:
+            Pick();
+            return Go(Step::ClearPopup);
+        case Step::ClearEditor:
+            if (t < 0.4) return;
+            Check(rn::Editing(), "editor open a fourth time");
+            Key(VK_BACK, 40);
+            return Go(Step::ClearClick);
+        case Step::ClearClick:
+            if (!KeysDone() || t < 0.3) return;
+            return ClickPrompt("accept", Step::ClearDone);  // a click on the bar's Accept = Enter
+        case Step::ClearDone:
+            if (!KeysDone() || t < 0.6) return;
+            g_grid = FindGrid();
+            Check(!rn::Editing(), "a click on the bar's Accept (empty name) closed the editor");
+            Check(rn::CustomName(g_item).empty(), "empty name cleared UserCustomName");
+            Check(rn::DisplayName(g_item) == g_own, "the weapon shows its own name again (\"" + rn::DisplayName(g_item) + "\")");
+            Check(rn::Translate(rn::GridEntryName(g_grid)) == g_own,
+                  "grid entry back to the own name (\"" + rn::Translate(rn::GridEntryName(g_grid)) + "\")");
+            Check(CharacterMenuInFront() && root, "the inventory is still open");
+            CheckBarBack("Accept");
+            Shot("cleared");
+            return Go(Step::ClearNext);
+        case Step::ClearNext:
+            Restore();
+            g_closeTries = 0;
+            Key(VK_ESCAPE);
+            return Go(Step::Close);
+        case Step::ClickPrompt: {
+            if (g_clickPhase == 0 && g_clickMoves == 0 && !KeysDone()) {  // typing first
+                g_t = now;
+                return;
+            }
+            bool ok = false;
+            if (!TickClick(now, t, ok)) return;
+            Check(ok, "clicked the bar's " + g_clickSlot + " prompt (" + std::to_string(g_clickMoves) + " moves)");
+            if (!ok) {
+                Key(g_clickSlot == "cancel" ? VK_ESCAPE : VK_RETURN);  // the editor still has to close
+            }
+            return Go(g_afterClick);
+        }
+        case Step::Close:
+            if (!KeysDone() || t < 1.0) return;
+            if (fixes::gamestate::InGameplay()) return Finish("PASS", g_container + " " + std::to_string(g_index));
+            if (++g_closeTries > 4) return Finish("PASS", "(menus left open) " + g_container + " " + std::to_string(g_index));
+            Key(VK_ESCAPE);
+            g_t = now;
+            return;
+        default:
+            return;
+    }
+}
+
+void OnTick() {
+    if (g_finished) return;
+    double now = timing::Seconds();
+    if (g_step == Step::WaitGameplay) {
+        if (!g_steady.Update(fixes::gamestate::InGameplay(), now, 30, g_delay)) return;
+        if (!rn::Ready()) return Finish("FAIL", "renaming not installed (see the Rename: install line)");
+        Go(Step::OpenMenu);
+    }
+    if (g_step != Step::Done && g_step != Step::WaitGameplay && now - g_t > 60)
+        return Finish("FAIL", "a step took over a minute");
+    Run(now);
+}
+}  // namespace
+
+void Install(const std::wstring& gameDir) {
+    std::wstring flag = gameDir + L"DS2Fix_renametest";
+    if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    char buf[128]{};
+    if (FILE* f = _wfopen(flag.c_str(), L"rb")) {
+        size_t n = std::fread(buf, 1, sizeof buf - 1, f);
+        buf[n] = 0;
+        std::fclose(f);
+    }
+    DeleteFileW(flag.c_str());
+    if (const char* s = std::strstr(buf, "delay=")) {
+        int n = std::atoi(s + 6);
+        if (n >= 0 && n <= 3600) g_delay = n;
+    }
+    g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
+    if (uintptr_t site = memory::Resolve(patches::kInventoryFind))
+        if (*reinterpret_cast<const uint8_t*>(site + 7) == 0xE8)
+            g_getInventory = reinterpret_cast<GetInventory_t>(memory::RelTarget(site + 7, 1, 5));
+    if (!g_getPlayer || !g_getInventory) {
+        logger::Write("RenameTest: player / inventory lookup not found; probe off");
+        return;
+    }
+    fixes::framelimiter::AddTickListener(&OnTick);
+    logger::Info("RenameTest: probe on (after {:.0f} s in gameplay; renaming {})", g_delay,
+                 rn::Ready() ? "ready" : "NOT ready");
+}
+}  // namespace renametest

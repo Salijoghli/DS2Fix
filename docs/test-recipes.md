@@ -282,6 +282,27 @@ question: '<title>' / '<game text>'`, `Sacrifice: <class> is a legendary: the ga
 weapon in the same list keeps the game's own text (no `popup text` line). F2 Dev > Testing "Sacrifice: ask before a
 legendary" off: Sacrifice on the legendary goes through at once (vanilla), so only test that with a throwaway item.
 
+## Weapon renaming (renametest)
+
+```
+DS2Fix_devtest:     god=1
+DS2Fix_renametest:  delay=5
+```
+Needs a save with a possessed weapon in the inventory (a maxed one is used if there is one; otherwise the first one is
+set to its cap for the check and put back). Presses keys (its own launch, no menu tests alongside). The probe opens
+the Character Menu with the Chronicle Menu key, the Inventory tab and the weapon's category, presses Accept on the
+weapon, clicks Change Name, types "rename probe" (real key presses), Backspace, Enter; then a mouse click on the bottom
+bar's Cancel on a second edit, then 40 x 'w' committed (as many as fit the header's room; the header must show them all, `RenameTest: long name
+committed: N characters, header textWidth W, room R`) and an empty name committed with a click on the bar's Accept. While the editor is open the bar must show only
+Accept (Enter) / Cancel (Esc) / the note (`RenameTest: bar while editing: ...`), and after each close the game's prompts
+exactly as before (`the game's prompts are back after ...`). Each SHOT state is held 1.2 s. Screenshots at `RenameTest: SHOT popup / editor / typed / renamed / long / cleared`.
+Expected: `Rename: item popup: Change Name shown`, `Rename: editor open for ...`, `Rename: weapon named "rename prob"`,
+`Rename: editor closed (Esc), name unchanged`, `Rename: weapon name cleared`, every `RenameTest:   ok`, then
+`RenameTest: RESULT PASS <container> <index>`; the weapon's name and level are put back, nothing is saved (the dev
+toolkit's save guard is on from `god=1`). Read the screenshots: the popup's row reads "Change Name" (the game's text
+or English), the typed text with the caret sits in the item header's font, the long name ends before "Level:" with no letter cut.
+FAIL lists the checks that failed; SKIP: no possessed weapon.
+
 ## Carried-over abilities in combat (sacrificetest fight=)
 
 ```

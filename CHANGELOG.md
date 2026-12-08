@@ -13,6 +13,12 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **Name your possessed weapon**: once a possessed weapon has all its levels, its item popup in the inventory shows
+  **Change Name** (the console version's option) in place of the greyed Upgrade. Type the name over the item header,
+  Enter accepts, Esc cancels (shown, and clickable, in the menu's own button bar), an empty name brings back the
+  weapon's own name; the editor also opens by itself after
+  the level-up that maxes an unnamed weapon. Up to 32 characters (as many as fit the item header); kept in your save and shown on every screen. On a
+  controller, Steam's on-screen keyboard (Big Picture / Steam Deck).
 - **Key combos with mouse buttons**: on the Key Bindings screen, hold Shift, Ctrl or Alt and press the middle
   mouse button or Mouse 4 / 5 to bind a combo such as Shift + Mouse 4 (the left / right buttons stay plain, they
   click the menus). While the prompt waits for a key it now says that combos can be bound.

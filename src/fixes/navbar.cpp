@@ -27,6 +27,7 @@
 // Not while the DS2Fix menu is open, the Key Bindings prompt waits for a key (it would bind the key we send), or a
 // popup (genericpopup / InfoDialog) is up: there a key would answer the popup, not the bar behind it. Prompts without
 // a keyboard key (navprompts.h) are not highlighted and their clicks pass to the game as before.
+// DS2Fix's own prompts (SetPrompts, e.g. the weapon name editor's Accept / Cancel): see "Prompts set by DS2Fix" below.
 // The world map: its own click handling (glide / select / double-click fast travel / waypoint, worldmap.cpp) asks
 // PointerOnPrompt() when a button goes down and leaves such presses alone, holding the map still until release.
 //
@@ -46,6 +47,7 @@
 #include <cstring>
 #include <algorithm>
 #include <string>
+#include <vector>
 
 #include "config.h"
 #include "fixes/appearancemenu.h"
@@ -242,8 +244,8 @@ void ClearTint(void* root) {
     g_tint = Tint();
 }
 
-// Logs the bar's prompts when they change (label, name, key).
-void LogPrompts(void* root, const Bar& b) {
+// The bar's prompts as text (label, name, key).
+std::string PromptList(void* root, const Bar& b) {
     std::string list;
     for (int i = 0; i < np::kCount; ++i) {
         if (!b.visible[i]) continue;
@@ -252,12 +254,205 @@ void LogPrompts(void* root, const Bar& b) {
         if (!list.empty()) list += ", ";
         list += "\"" + label + "\" (" + np::kNames[i] + ": " + KeyText(b.key[i]) + ")";
     }
+    return list;
+}
+
+// Logs the bar's prompts when they change.
+void LogPrompts(void* root, const Bar& b) {
+    std::string list = PromptList(root, b);
     if (list == g_lastPrompts) return;
     g_lastPrompts = list;
     if (g_promptLogs >= 40) return;
     if (++g_promptLogs == 40) logger::Write("NavBar: (further prompt changes not logged)");
     else logger::Info("NavBar: prompts in {}: {}", gamestate::ActiveWindowName()[0] ? gamestate::ActiveWindowName() : "?",
                       list.empty() ? "none" : list);
+}
+
+// ---- Prompts set by DS2Fix (SetPrompts; game thread) ---------------------------------------------------------------
+// A bar drawn while DS2Fix's prompts are on is "taken": the state of each prompt is saved (the bar's m_ButtonLookup
+// entry: visible, the label key as the game gave it, the glyph clip's _xscale), the other prompts are turned off and
+// DS2Fix's turned on (the bar's own SetNavigationButton: same clips, glyphs, font and layout). While it is taken, the
+// game's own SetNavigationButton calls on that movie are recorded into the saved state and dropped, so when DS2Fix's
+// prompts go (ClearPrompts) the next draw puts back exactly what the game wants shown then.
+struct SavedPrompt {
+    bool visible = false;
+    std::string label;
+    double xscale = 100;
+};
+struct Taken {
+    void* root = nullptr;
+    uint64_t frame = 0;
+    SavedPrompt slot[np::kCount];
+};
+std::vector<Prompt> g_over;
+bool g_overOn = false;        // DS2Fix's prompts wanted
+bool g_restoring = false;     // DS2Fix's prompts gone, taken bars not yet put back
+uint64_t g_restoreFrame = 0;  // when ClearPrompts ran
+Taken g_taken[4];
+std::string g_before;  // PromptList of the first bar taken, before DS2Fix's prompts
+int g_overLogs = 0;
+
+std::string LookupPath(int i, const char* member) {
+    return std::string(kBar) + ".m_ButtonLookup." + np::kNames[i] + "." + member;
+}
+std::string ClipPath(int i) { return std::string(kBar) + "." + np::ClipName(np::kNames[i]); }
+
+bool LookupVisible(void* root, int i) {
+    double v = 0;
+    return Num(root, LookupPath(i, "visible"), v) && v != 0;
+}
+
+const Prompt* OverFor(int i) {
+    for (const Prompt& p : g_over)
+        if (np::IndexOf(p.slot) == i) return &p;
+    return nullptr;
+}
+
+Taken* FindTaken(void* root) {
+    for (Taken& t : g_taken)
+        if (t.root && t.root == root) return &t;
+    return nullptr;
+}
+
+// The bar's own SetNavigationButton (no layout: UpdateButtonPositioning once afterwards).
+void NavSet(void* root, int i, const char* label, bool enable) {
+    gfx::Value a[4] = {gfx::Value::String(np::kNames[i]), gfx::Value::String(label), gfx::Value::Bool(enable),
+                       gfx::Value::Bool(false)};
+    gfx::Invoke(root, (std::string(kBar) + ".SetNavigationButton").c_str(), a, 4);
+}
+
+void Layout(void* root) { gfx::Invoke(root, (std::string(kBar) + ".UpdateButtonPositioning").c_str(), nullptr, 0); }
+
+// The glyph of prompt i: another prompt's picture (the clip's m_ButtonActionName names the frame of its m_Buttons
+// clip), or none (m_Buttons scaled to 0 wide: NavigationButton puts the label at m_Buttons._width). True if changed.
+bool ApplyGlyph(void* root, int i, const Prompt& p) {
+    std::string clip = ClipPath(i);
+    bool none = p.glyph && !*p.glyph;
+    std::string want = p.glyph && *p.glyph ? p.glyph : np::kNames[i];
+    std::string have;
+    bool changed = false;
+    if (gfx::GetString(root, (clip + ".m_ButtonActionName").c_str(), have) && have != want) {
+        gfx::SetString(root, (clip + ".m_ButtonActionName").c_str(), want.c_str());
+        changed = true;
+    }
+    double xs = 0;
+    if (Num(root, clip + ".m_Buttons._xscale", xs) && (none ? xs != 0 : xs == 0)) {
+        gfx::SetNumber(root, (clip + ".m_Buttons._xscale").c_str(), none ? 0 : 100);
+        changed = true;
+    }
+    if (changed) gfx::Invoke(root, (clip + ".UpdateButtonImage").c_str(), nullptr, 0);
+    return changed;
+}
+
+void Take(void* root, const Bar& b) {
+    Taken* t = nullptr;
+    for (Taken& x : g_taken)
+        if (!x.root || g_frame - x.frame > 60) {
+            t = &x;
+            break;
+        }
+    if (!t) return;
+    *t = Taken();
+    t->root = root;
+    t->frame = g_frame;
+    for (int i = 0; i < np::kCount; ++i) {
+        SavedPrompt& s = t->slot[i];
+        s.visible = LookupVisible(root, i);
+        gfx::GetString(root, LookupPath(i, "movieClip._label").c_str(), s.label);
+        if (!Num(root, ClipPath(i) + ".m_Buttons._xscale", s.xscale) || s.xscale == 0) s.xscale = 100;
+    }
+    std::string before = PromptList(root, b);
+    if (g_before.empty()) g_before = before;
+    if (g_overLogs++ < 20)
+        logger::Info("NavBar: DS2Fix's prompts in {} (game's were: {})",
+                     gamestate::ActiveWindowName()[0] ? gamestate::ActiveWindowName() : "?",
+                     before.empty() ? "none" : before);
+}
+
+void Apply(void* root) {
+    bool changed = false;
+    for (int i = 0; i < np::kCount; ++i) {
+        const Prompt* p = OverFor(i);
+        bool vis = LookupVisible(root, i);
+        if (!p) {
+            if (vis) {
+                NavSet(root, i, "", false);
+                changed = true;
+            }
+            continue;
+        }
+        std::string label;
+        gfx::GetString(root, LookupPath(i, "movieClip._label").c_str(), label);
+        if (!vis || label != p->label) {
+            NavSet(root, i, p->label.c_str(), true);
+            changed = true;
+        }
+        if (ApplyGlyph(root, i, *p)) changed = true;
+    }
+    if (changed) Layout(root);
+}
+
+void Restore(void* root, const Taken& t) {
+    for (int i = 0; i < np::kCount; ++i) {
+        const SavedPrompt& s = t.slot[i];
+        std::string clip = ClipPath(i);
+        double xs = 0;
+        if (Num(root, clip + ".m_Buttons._xscale", xs) && xs != s.xscale)
+            gfx::SetNumber(root, (clip + ".m_Buttons._xscale").c_str(), s.xscale);
+        if (s.visible) {
+            // The movie's own frame function (keeps its PC rule for dpad13), as the game calls it.
+            gfx::Value a[3] = {gfx::Value::String(np::kNames[i]), gfx::Value::String(s.label.c_str()),
+                               gfx::Value::Bool(true)};
+            gfx::Invoke(root, "_root.SetNavigationButton", a, 3);
+        } else if (LookupVisible(root, i) || OverFor(i)) {
+            NavSet(root, i, "", false);  // also gives the clip its own glyph back (buttonAction)
+        }
+    }
+    Layout(root);
+}
+
+// The game's calls on a taken bar (game thread): its SetNavigationButton goes into the saved state.
+bool OnInvoke(void* root, const char* path, const gfx::Value* args, unsigned n) {
+    if (!path || (!g_overOn && !g_restoring)) return false;
+    Taken* t = FindTaken(root);
+    if (!t) return false;
+    const char* name = std::strrchr(path, '.');
+    name = name ? name + 1 : path;
+    if (std::strcmp(name, "SetNavigationButton") == 0 && n >= 2 && args[0].Str()) {
+        int i = np::IndexOf(args[0].Str());
+        if (i < 0) return false;
+        bool enable = true;
+        double v = 0;
+        if (n >= 3 && (args[2].type & 0x8F) == 2) enable = args[2].b;
+        else if (n >= 3 && args[2].Num(v)) enable = v != 0;
+        t->slot[i].visible = enable;
+        t->slot[i].label = args[1].Str() ? args[1].Str() : "";
+        if (g_overLogs++ < 20)
+            logger::Info("NavBar: the game set prompt {} to \"{}\" ({}) while DS2Fix's prompts show: kept for later",
+                         np::kNames[i], t->slot[i].label, enable ? "on" : "off");
+        return true;
+    }
+    if (g_overLogs++ < 20) logger::Info("NavBar: the game calls {} on a bar showing DS2Fix's prompts", path);
+    return false;
+}
+
+// Per bar draw (b built from the bar as it is): take / apply / put back.
+void OverrideDraw(void* root, const Bar& b, bool shown) {
+    Taken* t = FindTaken(root);
+    if (t) t->frame = g_frame;
+    if (g_overOn) {
+        if (!shown) return;
+        if (!t) {
+            Take(root, b);
+            t = FindTaken(root);
+        }
+        if (t) Apply(root);
+        return;
+    }
+    if (!g_restoring || !t) return;
+    if (g_tint.root == root) ClearTint(root);
+    Restore(root, *t);
+    *t = Taken();
 }
 
 void BarDraw(void* root, const MouseSeen* own) {
@@ -280,13 +475,16 @@ void BarDraw(void* root, const MouseSeen* own) {
         if (!b.visible[i]) continue;
         int cmd = np::PromptCommand(np::kNames[i]);
         b.key[i] = np::PromptKey(np::kNames[i], cmd ? keybinds::BoundKey(cmd) : 0);
+        if (g_overOn && FindTaken(root))
+            if (const Prompt* p = OverFor(i)) b.key[i] = p->vk;
     }
+    if (g_overOn || g_restoring) OverrideDraw(root, b, shown);
     LogPrompts(root, b);
 
     // Rectangles only while the pointer is near the bar (or for the test).
     np::Rect barRect;
     bool nearBar = shown && b.havePointer && Bounds(root, kBar, barRect) && barRect.Contains(b.px, b.py, kBarMargin);
-    if (nearBar || (g_testOn && shown)) {
+    if (nearBar || ((g_testOn || g_overOn) && shown)) {
         b.rectsRead = true;
         bool any = false;
         for (int i = 0; i < np::kCount; ++i)
@@ -881,8 +1079,56 @@ void OnTick() {
     }
     KeyTick(now);
     if (g_testOn) RunTest(now);
+    if (g_restoring) {
+        bool left = false;
+        for (Taken& t : g_taken)
+            if (t.root) {
+                if (g_frame - g_restoreFrame > 60) t = Taken();  // its bar was not drawn again: gone
+                else left = true;
+            }
+        if (!left) g_restoring = false;
+    }
 }
 }  // namespace
+
+void SetPrompts(const std::vector<Prompt>& prompts) {
+    bool same = g_overOn && prompts.size() == g_over.size();
+    for (size_t i = 0; same && i < prompts.size(); ++i)
+        same = prompts[i].slot == g_over[i].slot && prompts[i].label == g_over[i].label &&
+               prompts[i].vk == g_over[i].vk && (prompts[i].glyph == nullptr) == (g_over[i].glyph == nullptr) &&
+               (!prompts[i].glyph || std::strcmp(prompts[i].glyph, g_over[i].glyph) == 0);
+    if (same) return;
+    if (!g_overOn && !g_restoring) {
+        g_before.clear();
+        for (Taken& t : g_taken) t = Taken();
+    }
+    g_over = prompts;
+    g_overOn = true;
+    g_restoring = false;
+}
+
+void ClearPrompts() {
+    if (!g_overOn) return;
+    g_overOn = false;
+    g_over.clear();
+    g_restoring = true;
+    g_restoreFrame = g_frame;
+}
+
+bool ShowingPrompts() { return g_overOn; }
+std::string PromptsShown() { return g_lastPrompts; }
+std::string PromptsBefore() { return g_before; }
+
+bool PromptGeometry(const char* slot, navprompts::Rect& rect, double& px, double& py) {
+    int i = np::IndexOf(slot ? slot : "");
+    if (i < 0 || !g_bar.root || g_frame - g_bar.frame > 2 || !g_bar.visible[i] || !g_bar.rect[i].Valid() ||
+        !g_bar.havePointer)
+        return false;
+    rect = g_bar.rect[i];
+    px = g_bar.px;
+    py = g_bar.py;
+    return true;
+}
 
 void Install(const std::wstring& gameDir) {
     std::wstring flag = gameDir + L"DS2Fix_navbartest";
@@ -908,6 +1154,7 @@ void Install(const std::wstring& gameDir) {
     }
     framelimiter::AddTickListener(OnTick);
     hud::AddDrawListener(OnDraw);
+    gfx::AddInvokeFilter(OnInvoke);
     input::AddMouseFilter(OnMouse);
     logger::Write("NavBar: installed (click a navigation bar prompt to press its key)");
 }

@@ -7,12 +7,32 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Turn Death in the inventory** (2026-12-08, Reddit wish; branch work/dollrotate): drag with the left button
+  on Death, or right stick left / right (`dollrotate.cpp`). F2: "Inventory: turn Death". Check: open the inventory;
+  log `DollRotate: inventory doll ...` once (note its values for the horns item); press on Death's chest and drag
+  right / left: he turns with the pointer (across the picture = one turn), release stops; a press on an item tile, the
+  scroll bar, the stats panel, a category button or a prompt works as before and never turns him; dragging from a
+  tile across Death does nothing; with the item popup open no drag; right stick left / right turns him, up / down
+  still moves the grid; close and reopen: he faces front. Direction: drag right should turn his front to the right
+  (if it feels reversed, flip the sign in DragYaw / StickYaw).
+- [ ] **No AO stutter every 10 s; listener timing** (2026-12-08, branch work/perf; docs/development.md, Performance):
+  the ambient occlusion depth check no longer waits for the GPU; the long frame line names the slowest DS2Fix listener
+  and the Perf / long frame lines count DS2Fix's HUD work. Check (objective, in one session): AO 100 %, 3 minutes
+  standing and walking in an open area (e.g. Tri-Stone), then Esc twice in and out of the pause menu: no long frames
+  with `render` above 5 ms (before: one every 10.0 s, 50-90 ms), the `PostFX: depth buffer ... ->` line still once,
+  AO still visible; the Perf lines show `HUD` (expected well under 0.1 ms). Then split and rejoin with Soul Splitter
+  five times: the long frame lines must name a `slowest listener` (input for the Soul Splitter item below).
 - [ ] **Space skips dialogue lines again after a talk that ended at its topic choice** (2026-12-08, report
   14-15-19; branch work/talkskip2): a game bug (docs/development.md, Dialogue line skip with Space). DS2Fix clears the
   dialog manager's "early topic wheel" flag once it has stayed on 0.5 s with no dialog running (`dialogskiplogic.h`),
   log line `DialogSkip: ... cleared`. Check: load `dssave3 2026-12-08 14-12-56 lvl2 (2).dsav` (DS2Fix backups, right
   before Thane's talk), talk to Thane, take the sparring topic, fight, then talk to Alya: the log must show the
   DialogSkip line after Thane's talk, and Space must skip Alya's intro lines.
+- [ ] **Name editor controls in the game's button bar** (2026-12-08, user decision; branch work/renameprompts): the
+  help line at the top is gone; while the weapon name editor is open the inventory's bottom bar shows only "Enter
+  Accept", "Esc Cancel" (A / B on a pad) and "Empty: original name", clicks on them accept / cancel, and the game's
+  prompts come back when it closes (`navbar::SetPrompts`). Check: the rename probe (now clicks Cancel and Accept in
+  the bar) and its screenshots; by hand with a pad: A / B glyphs.
 - [x] **Exceptions after the end credits** (2026-12-08, build 54eab70; branch work/creditsexc): the read was the (quit to title + reload confirmed 2026-12-08, session 4: no exceptions, no dump)
   wheel gear switch's kept gear owner (the player) after its world was freed (`gearscroll::OwnerAlive`); the 13:58:59
   dump was the gun fix calling into the same stale owner after a save load at the title. Fixed: the owner is dropped
@@ -20,6 +40,19 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   a save just before the end and watch the credits) and go back to the title, then load a save from the title: no
   `Exception (first chance)` lines and no crash dump; `GearScroll: no player any more ...` once after the credits;
   the mouse wheel still switches gear after a load, a fast travel and a Soul Splitter split / rejoin.
+
+- [x] **Rename a fully upgraded possessed weapon** (2026-12-08, user request; branch work/rename): built as the (probe PASS 2026-12-08, session 6) Scope confirmed by the user 2026-12-08: possessed weapons at max level only.
+  game's own UserCustomName (docs/development.md, How weapon renaming works). F2: "Rename: Change Name on maxed
+  possessed weapons". Checks: (1) probe `DS2Fix_renametest` (docs/test-recipes.md, Weapon renaming): popup row,
+  typing with the menu key in the name, Enter / Esc / empty name, the longest name fits the header (first test
+  2026-12-08: all passed except a 32 x W name cut off in the header; fixed on work/rename2: measured in the Label's
+  TextField), name read back from the item, grid and header; `RenameTest: RESULT PASS`. (2) By hand: a real name, then save, back to the title, Continue: the
+  name is still there (inventory, sacrifice screen title, Vulgrim's sell list); drop the weapon and pick it up again:
+  name kept. (3) The level-up path: feed a possessed weapon one level short of its cap until the last level-up: the
+  editor opens by itself after the choice (log `Rename: the movie asks for a name (... after a level-up ...): editor
+  opens`); an earlier level-up opens nothing. (4) Long names (32 x W, mixed accents) on the sacrifice screen title and
+  the merchant list: not cut off. (5) Steam Big Picture with a pad: Change Name opens Steam's keyboard and its text
+  is used. Left out: typing a name with a pad without Steam's keyboard (no on-screen picker yet).
 
 Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [x] **Skip in-game scenes off**: no prompt, nothing skips (confirmed 2026-12-07).
@@ -157,6 +190,13 @@ Open decisions:
 - [ ] Unreleased -> 0.7.0 in CHANGELOG, README (confirmed features only), a clean run from the release zip.
 
 ### Before 1.0
+- [ ] **Soul Splitter hitch** (2026-12-08, performance audit): every split / rejoin is a 45-90 ms frame spent in
+  DS2Fix's tick listeners (35 long frames in five reports; candidates GearScroll, Sacrifice, Appearance, Cheats).
+  The long frame line now names the listener (`slowest listener file:line`); find it in the next report or session
+  and make its body-change work cheap (or spread it over frames).
+- [ ] **8192 shadow maps cost** (2026-12-08, performance audit): 19-22 ms of GPU per frame against 1-5 ms at 4096
+  (RTX 4050 laptop): Ultra+ runs at 33-38 fps instead of 70-95. Decide with the user: keep 8192 in Ultra+ and say
+  in the setting's help that it costs about half the frame rate, or make Ultra+ use 4096 (a defaults change).
 - [ ] **Absalom's fight lines get no speaker name**: vo_player_ko_absalom_* are shared with the DLC Hunter, so
   they stay unnamed; name them by the boss on screen (boss name code) when only one of the two is present.
 - [ ] **Test tools** (session 2026-12-08-4): ingame.py matched an old "HUD: in world" line after a return to the
@@ -178,7 +218,12 @@ Open decisions:
   corners free to place it (e.g. Bottom right swaps it to the opposite corner). Markers follow through the #20 draw
   hook's placement; check 16:9 / 16:10 / 21:9 with quest markers, Dust and the waypoint in a screenshot test.
 - [ ] **Hitches** of 75-190 ms every minute or two with no streaming (reported at 2560x1440, 2026-12-01):
-  read the long-frame log lines from a new report and fix if it's DS2Fix.
+  read the long-frame log lines from a new report and fix if it's DS2Fix. Checked 2026-12-08: the hitches right after
+  `UI arena 1 created` are not the UI memory extension (its block stays untouched, same times without it) nor the save
+  backup (0.2-0.5 ms): HUD back after the pause menu ~50 ms (game rebuilds the HUD movie), first frame after a loading
+  screen 90-140 ms with 11-16k page faults (game's new-level frame + autosave). Both vanilla; details in
+  docs/development.md (UI memory). Open: what in the game's first frame after a load faults ~45 MB, and whether it
+  can be moved into the loading screen.
 - [ ] **Courtyard shadow black-out** (Tri-Stone, screenshots from play, 2026-11-28): the meadow cause is fixed (v0.5.0); the
   DX9 / Vulkan place sweep didn't show it; needs a look in game there. Same sweep: Bloom 0 and AO off barely visible.
 - [ ] **Controller test**: gear buttons, menu scrolling, XInput, Steam Input in the background, plug / unplug mid-session
@@ -191,7 +236,7 @@ Open decisions:
     is in one of its slots (seen with a Shift+E combo cast); Hidden keeps it away. Not seen: the in-combat trigger,
     the pickup guns' overheat meter under H (no pickup gun in the test).
   - Key combos "don't work": maybe the reinstall loss (fixed in Unreleased); ask for a problem report.
-  - Wishes: a separate **Hide gear icon** row under HUD (done, Unreleased); rotate Death in the inventory by dragging with the mouse.
+  - Wishes: a separate **Hide gear icon** row under HUD (done, Unreleased); rotate Death in the inventory by dragging with the mouse (built, In progress).
 
 - [ ] **New Game Plus again after finishing NG+** (2026-12-08, user): after the final boss the game shows a pop-up
   "start New Game Plus / continue in the world". It came after the user's first run (Normal), not after the NG+ run
@@ -199,14 +244,6 @@ Open decisions:
   "not NG+ yet" (the save's newGamePlus flag is a yes/no; one ScaleLevelInNewGamePlus step). Find the end-game
   pop-up and its check (endcreditshandler / the final boss script, saveNewGamePlus), then offer it for an NG+
   save too (decide: same NG+ scaling again, or a higher tier).
-- [ ] **Rename a fully upgraded possessed weapon** (2026-12-08, user request): the game has no renaming (a
-  possessed weapon keeps its generated name). Once all its levels are fed, let the player give it a name (e.g. an
-  item-panel / popup row with a text box); kept per weapon by DS2Fix (the save has no field for it: key it by the
-  item's identity in the save, check it survives save / load, NG+ and selling), shown wherever the game shows the
-  name (inventory, item panel, comparisons, shop). Researched 2026-12-08 (docs/development.md, "Weapon renaming"):
-  the game has it from the console version (UserCustomName, saved per item, shown on every screen); DS2Fix would
-  bring back the popup's ChangeName row for a maxed possessed weapon, take parent.nameWeapon, and edit the name in
-  place (WM_CHAR; Steam keyboard on a pad). Cap ~40 bytes (save length field). ~1,000-1,300 lines + one session.
 - [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
   Abyssal Armor's shoulder piece. Check whether the horn is a separate part of abyssala01_shoulder's mesh.
 - [ ] **Cut content** (2026-12-07, a Reddit request): find out what of the unused weapons (axes, claws) and cut
@@ -235,6 +272,15 @@ Open decisions:
 - [ ] **Screen-space graphics**: contact shadows, reflections, global illumination and an "Ultra RT" preset (no
   "RTX" in the name); notes in docs/development.md, "Renderers". (2026-11-28)
 
+- [ ] **Performance follow-ups** (2026-12-08, performance audit; numbers in docs/development.md, Performance):
+  - Frame limiter: wait with a high-resolution waitable timer instead of spinning the last 2 ms (up to 2 ms of one
+    core per frame with a cap: laptop battery / heat); keep the 89.9-of-90 fps accuracy.
+  - The HUD hooks re-set some Flash values every frame while a part is hidden (`_visible` of the boss bar, potion
+    slots, wrath menu, minimap, health; a string built per call). Throttle or skip when unchanged if the new `HUD`
+    figure in the Perf line is above ~0.1 ms.
+  - Measure what the FOV shadow cascade fix (camera moved back) and `[Graphics] DrawDistance` 3 cost: the same spot,
+    each on and off, Perf line shadow ms and game tick.
+
 ### Low priority
 - [ ] Jump while holding a pickup gun (vanilla: the gun's move state has no jump); try the player's forceJump on the
   jump press in game first. (2026-11-30)
@@ -256,7 +302,10 @@ Open decisions:
 - [ ] Inventory model cut off at the top (2026-12-08, the user's screenshot): tall horns of Death's look end in a flat
   line, the top edge of the paper doll's render target (quad y 100..612 in m_PageMC, inventorygrid.cpp). Check the
   same look with DS2Fix off (vanilla framing?); then the doll view's camera / target size, together with #76 and the
-  rotate-by-mouse wish.
+  rotate-by-mouse wish. Findings (docs/development.md, "How turning Death in the inventory works"): the doll's
+  camera is level at a height from PaperDollDesc and the zoom (data), so a tall look past the frustum's top is cut;
+  fix = raise the camera / move it back a little after the game's update, once the `DollRotate: inventory doll` log
+  values and a screenshot with a tall look are in (feet must stay in).
 - [ ] Blurry inventory model (#76): capture the doll view's render target / viewport in game, then size it with the
   resolution.
 - [ ] Ash Town doors (#44): the arena fix covers it; edge cases (wave 2 trigger, DLC3_Rm05a legion) need a repro save.
