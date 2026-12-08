@@ -136,6 +136,7 @@ add_library(DS2Fix SHARED
     src/fixes/leveldefer.cpp
     src/fixes/inventory.cpp
     src/fixes/inventorygrid.cpp
+    src/fixes/dollrotate.cpp
     src/fixes/cutsceneskip.cpp
     src/fixes/randomizer.cpp
     src/fixes/levelscaling.cpp
@@ -290,6 +291,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_sacrifice.cpp
         tests/test_rename.cpp
         tests/test_inventory.cpp
+        tests/test_dollrotate.cpp
         tests/test_scaling.cpp
         tests/test_appearance.cpp
         tests/test_presets.cpp
