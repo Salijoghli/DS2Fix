@@ -175,6 +175,47 @@ inline Rect Place(const Part& p, const Layout& l, double w, double h) {
     return {r.l + sx, r.t + sy, r.r + sx, r.b + sy};
 }
 
+// Button prompts kept off the subtitles (fixes/hud.cpp; the "Skip" prompt in a cutscene with subtitles). The
+// subtitle line sits at the bottom centre and the prompts bottom right; in the game's layout they don't meet, but a
+// layout can put the prompts on the line (Compact moves them down: v0.6 report 2026-12-08, the "Skip" over the line).
+// While a line is up the prompts are moved out of its way, straight up or down, nothing else changes.
+//
+// The area the subtitles took during the current run of lines (pixels): every line's text rect joined since the run
+// began, so the prompts don't jump with each line; the run ends `hold` seconds after the last line left.
+struct SubtitleZone {
+    Rect r;
+    bool have = false;
+    double lastSeen = 0;
+    // One HUD update at `now` (seconds): `shown` = a line is up, at `line`.
+    void Step(bool shown, const Rect& line, double now, double hold = 1.0) {
+        if (shown && line.w() > 0 && line.h() > 0) {
+            r = have ? Union(r, line) : line;
+            have = true;
+            lastSeen = now;
+        } else if (have && now - lastSeen > hold) {
+            have = false;
+        }
+    }
+};
+
+// Content `p` (pixels) moved so it keeps `gap` clear of `zone` on a screen `h` high: unchanged when they don't meet;
+// else moved straight up above the zone or down below it, whichever is the shorter move that stays on screen; when
+// neither fits, to the screen edge on the side with more room (the least overlap there is).
+inline Rect KeepOff(const Rect& p, const Rect& zone, double h, double gap) {
+    bool meetX = p.l < zone.r + gap && p.r > zone.l - gap;
+    bool meetY = p.t < zone.b + gap && p.b > zone.t - gap;
+    if (!meetX || !meetY) return p;
+    double up = zone.t - gap - p.b;    // <= 0
+    double down = zone.b + gap - p.t;  // >= 0
+    bool upFits = p.t + up >= 0, downFits = p.b + down <= h;
+    double dy;
+    if (upFits && downFits) dy = -up <= down ? up : down;
+    else if (upFits) dy = up;
+    else if (downFits) dy = down;
+    else dy = zone.t >= h - zone.b ? -p.t : h - p.b;
+    return {p.l, p.t + dy, p.r, p.b + dy};
+}
+
 // [HUDLayout] HealthSide, shown as "HUD corner": the corner of the health cluster (health medallion and bars, potions,
 // combo counter; the gilt / gem row next to it in the bottom corners). Top left = the game's layout; Top right = its
 // mirror image (art flipped in fixes/hud.cpp, the potions docked under the bars, the gear icon at the top-left); the
