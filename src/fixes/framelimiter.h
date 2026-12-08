@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <source_location>
 
 namespace fixes::framelimiter {
 void Install();
@@ -22,8 +23,9 @@ void SetLoadActive(bool on);
 // Frames started since the hook was installed (counted at the start of Game::Tick, before the tick listeners run).
 // For "did X happen this frame / last frame" checks; any thread.
 uint64_t Frame();
-// Called on the game thread at the start of every frame (up to 64 listeners).
-void AddTickListener(void (*fn)());
+// Called on the game thread at the start of every frame (up to 64 listeners). Each call is timed; the slowest of a
+// frame is named by its registration site in the long frame line (diag/perf).
+void AddTickListener(void (*fn)(), std::source_location site = std::source_location::current());
 // Work for the frame limiter's wait (one callback; loadtimes). Called on the game thread instead of each 1 ms sleep
 // while the limiter waits for the next frame slot, with the QPC time the wait must be over by; returns false to sleep
 // the 1 ms after all. nullptr = none.

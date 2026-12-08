@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <source_location>
 
 namespace fixes::hud {
 void Install();
@@ -19,13 +20,13 @@ void* ActiveGearRoot();
 // fn(root) runs whenever a UI control draws its Scaleform movie (MovieImpl::SetViewport, every frame for every
 // visible control), with that movie's AS2 root, before the movie is drawn. Up to 8. Runs on whatever thread draws:
 // listeners check the thread themselves.
-void AddDrawListener(void (*fn)(void* root));
+void AddDrawListener(void (*fn)(void* root), std::source_location at = std::source_location::current());
 // Inside a draw listener: the viewport (pixels) the movie is about to be drawn into, on a bufferWidth x bufferHeight
 // screen. False outside a listener call.
 bool DrawViewport(int& left, int& top, int& width, int& height, int& bufferWidth, int& bufferHeight);
 // fn(hud, movie) runs on the game thread at the end of every HUD update, with the HUD control and the main HUD
 // movie (hudcanvas, a GFx::MovieImpl; nullptr if not found). Both are alive for the duration of the call. Up to 8.
-void AddUpdateListener(void (*fn)(void* hud, void* movie));
+void AddUpdateListener(void (*fn)(void* hud, void* movie), std::source_location at = std::source_location::current());
 // A hudcanvas clip's MovieClip.getBounds(_root) (stage units), e.g. "_root.hudminimap", for a movie an update
 // listener got. Game thread.
 bool ClipStageBounds(void* movie, const char* clip, double& l, double& t, double& r, double& b);

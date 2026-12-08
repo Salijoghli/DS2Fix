@@ -15,6 +15,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/shadows.h"
 #include "log.h"
+#include "perflogic.h"
 
 namespace diag::perf {
 namespace {
@@ -28,7 +29,10 @@ struct Frame {
     double ms[kCpuCount] = {};
     double gameCpuMs = -1, renderCpuMs = -1, presentCpuMs = -1;
     uint32_t pageFaults = 0;
+    perflogic::Slowest slowest;  // DS2Fix listener that took longest
 };
+perflogic::Slowest g_slowest;  // this frame's so far (game thread)
+DWORD g_gameTid = 0;           // set at EndFrame (start of Game::Tick)
 Frame g_last;  // game thread
 struct Minute {
     double ms[kCpuCount] = {};
@@ -210,6 +214,10 @@ int64_t Qpc() {
 
 void AddCpu(Cpu c, int64_t ticks) { g_acc[c].fetch_add(ticks, std::memory_order_relaxed); }
 
+void NoteListener(const char* site, int line, int64_t ticks) {
+    if (GetCurrentThreadId() == g_gameTid) g_slowest.Note(site, line, ticks);
+}
+
 void GpuBegin(IDirect3DDevice9* dev, Gpu g) {
     if (!dev) return;
     std::lock_guard lock(g_gpuMutex);
@@ -286,7 +294,10 @@ void EndFrame() {
         g_qpc0 = now;
         g_tsc0 = __rdtsc();
     }
+    g_gameTid = GetCurrentThreadId();
     Frame f;
+    f.slowest = g_slowest;
+    g_slowest = perflogic::Slowest{};
     for (int i = 0; i < kCpuCount; ++i) f.ms[i] = g_acc[i].exchange(0, std::memory_order_relaxed) * g_msPerTick;
     double perMs = CyclesPerMs(now);
     f.gameCpuMs = CpuMs(GetCurrentThread(), g_gameCycles, perMs);
@@ -313,14 +324,17 @@ void EndFrame() {
 std::string LastFrameText() {
     const Frame& f = g_last;
     auto cpu = [](double ms) { return ms < 0 ? std::string("?") : std::format("{:.1f}", ms); };
-    double ours = f.ms[kOurTick] + f.ms[kOurPresent] + f.ms[kOurRender] + f.ms[kOurSave];
+    double ours = f.ms[kOurTick] + f.ms[kOurHud] + f.ms[kOurPresent] + f.ms[kOurRender] + f.ms[kOurSave];
     std::string s = std::format(
         "game tick {:.1f} ms (game thread CPU {}), Present {:.1f}, EndScene {:.1f}, limiter wait {:.1f}, render thread "
         "CPU {}",
         f.ms[kGameTick], cpu(f.gameCpuMs), f.ms[kPresent], f.ms[kEndScene], f.ms[kLimiterWait], cpu(f.renderCpuMs));
     if (f.presentCpuMs >= 0) s += std::format(", Present thread CPU {}", cpu(f.presentCpuMs));
-    s += std::format("; DS2Fix {:.2f} ms (tick {:.2f}, Present {:.2f}, render {:.2f}, saves {:.2f}); {} page faults", ours,
-                     f.ms[kOurTick], f.ms[kOurPresent], f.ms[kOurRender], f.ms[kOurSave], f.pageFaults);
+    s += std::format("; DS2Fix {:.2f} ms (tick {:.2f}, HUD {:.2f}, Present {:.2f}, render {:.2f}, saves {:.2f}", ours,
+                     f.ms[kOurTick], f.ms[kOurHud], f.ms[kOurPresent], f.ms[kOurRender], f.ms[kOurSave]);
+    double slowMs = f.slowest.ticks * g_msPerTick;
+    if (f.slowest.site && slowMs >= 1.0) s += std::format("; slowest listener {}:{} {:.1f} ms", f.slowest.site, f.slowest.line, slowMs);
+    s += std::format("); {} page faults", f.pageFaults);
     return s;
 }
 
@@ -346,11 +360,11 @@ void PerfLine() {
     double n = static_cast<double>(m.frames);
     auto avg = [&](Cpu c) { return m.ms[c] / n; };
     std::string text = std::format(
-        "Perf: per frame, last minute ({} frames, {:.1f} ms avg): DS2Fix CPU {:.3f} ms (tick {:.3f}, Present {:.3f}, "
-        "render {:.3f}, saves {:.3f}); game tick {:.1f} ms, Present {:.1f}, EndScene {:.2f}, limiter wait {:.1f}",
-        m.frames, m.frameMs / n, avg(kOurTick) + avg(kOurPresent) + avg(kOurRender) + avg(kOurSave), avg(kOurTick),
-        avg(kOurPresent), avg(kOurRender), avg(kOurSave), avg(kGameTick), avg(kPresent), avg(kEndScene),
-        avg(kLimiterWait));
+        "Perf: per frame, last minute ({} frames, {:.1f} ms avg): DS2Fix CPU {:.3f} ms (tick {:.3f}, HUD {:.3f}, Present "
+        "{:.3f}, render {:.3f}, saves {:.3f}); game tick {:.1f} ms, Present {:.1f}, EndScene {:.2f}, limiter wait {:.1f}",
+        m.frames, m.frameMs / n, avg(kOurTick) + avg(kOurHud) + avg(kOurPresent) + avg(kOurRender) + avg(kOurSave),
+        avg(kOurTick), avg(kOurHud), avg(kOurPresent), avg(kOurRender), avg(kOurSave), avg(kGameTick), avg(kPresent),
+        avg(kEndScene), avg(kLimiterWait));
     if (gpuFrames) {
         auto g = [&](Gpu k) {
             return runs[k] ? std::format("{:.2f} ms ({}% of frames)", gpu[k] / runs[k], runs[k] * 100 / gpuFrames)
