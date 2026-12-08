@@ -209,6 +209,10 @@ Open decisions:
 - [x] Unreleased -> 0.7.0 in CHANGELOG, README (confirmed features only), a clean run from the release zip.
 
 ### Before 1.0
+- [ ] **Regression run: the minimap check's live resolution switches** (2026-12-09): it switches to sizes the
+  display lacks (3840x1080 ended at a 3620x2036 back buffer) and shows a frame of garbage at each switch, which
+  looks like a broken GPU to anyone watching. Use only display modes the monitor has (or windowed sizes that fit),
+  or run it last; keep its coverage (16:9, 16:10, 21:9, 32:9 placement).
 - [ ] **Option to hide the dark fade at the bottom in dialogue** (2026-12-09, the user): when a subtitle shows, the
   bottom of the screen darkens. Not DS2Fix's subtitle background box (the user, a different thing): the game's own
   dialogue / subtitle gradient. Find the clip that draws it (subtitle or conversation movie), then a setting to
