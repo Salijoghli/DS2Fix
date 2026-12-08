@@ -114,6 +114,7 @@
 #include "fixes/resolution.h"
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
+#include "fixes/actorlight.h"
 #include "fixes/blackbars.h"
 #include "fixes/audio.h"
 #include "fixes/captions.h"
@@ -178,6 +179,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::dialogexit::Install();
     fixes::subtitles::Install();  // after audio (voice events) and hud (draw listener)
     fixes::lightfade::Install();
+    fixes::actorlight::Install();  // an actor's omni light released twice (exit crash)
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
     menu::native::Install(g_dir);
     fixes::narration::Install();  // after native (marks the list movies it reads) and hud (draw listener)

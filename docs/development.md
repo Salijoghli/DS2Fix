@@ -842,6 +842,28 @@ cutscenes during combat) that is a null read. DS2Fix mid-hooks before each of th
 (`0x1402A1DFC`, `0x1402A240E`, `0x1402A25CC`, `0x1402A1B61`) and, when the value is invalid, jumps to the game's
 own cleanup path so only that number or digit is skipped. Blocked cases are logged to `DS2Fix.log`.
 
+## How the actor light fix works
+
+Crash on closing the game (0xC0000005, write, at `Darksiders2.exe+0x524B1F`; regression run 2026-12-08, right after
+Samael's intro). A game bug, not tied to the scene skip. Actors whose description has an `OmniLight`
+(`OmniLightOffset`, `OmniLightFadeOutTime`, script call `Actor.enableOmniLight`; in Z4_LD the lit door locks and keys,
+e.g. `Z4_LD_Lock_Key_Rm06`) keep the light at `[actor+0x258]` (`+0x260` = fading out) with **one** reference.
+`0x140524AD4` takes it away (from `enableOmniLight(false, now)` at `0x14052447C`, the end of the fade-out in the actor
+update `0x140524904`, and the actor's removal from the world `0x140519AD0`, which runs for every actor on a level
+unload and on exit): it removes the light from the scene (`0x14095EA14`), then `lock dec [light+8]` (at 0: the
+`0xDEADDEAD` mark and the deleting destructor), then **again** on the same pointer, then clears `[actor+0x258]`. So
+the first release frees the light and the second decrements freed memory. Measured with a temporary hook
+(session 2026-12-08, exitcrash): count 1 before every release; right after it the freed light's count word was
+`0xDEADDEAC` at the exit (destroyed, then decremented) and `0x12A` at a level load (the memory already reused: the
+decrement hit someone else's data). It faults only when the freed light's page is gone, hence ~1 crash in 17 closes
+at that spot. The crash stack (+0x5248BA, +0x519E83) is the world removal path.
+
+Fix (`fixes/actorlight.cpp`, always on): a mid hook on the first release (`patches::kActorLightRelease`, `0x140524AF5`)
+jumps to the second one (`0x140524B13`) while the light's count is a live one (`smallfix::SkipFirstLightRelease`, test
+in `tests/test_smallfixes.cpp`), so the light is released once, by the game's own code that also clears the pointer.
+With the fix the count word read `0xDEADDEAD` after the exit release (destroyed once, untouched afterwards). Logged
+once per run: `ActorLight: an actor's light released once instead of twice`.
+
 ## How the high-damage fix works
 
 Every digit of a floating damage number is its own animated Flash clip, and the HUD movie has a fixed-size
