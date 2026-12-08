@@ -68,3 +68,10 @@ TEST_CASE("Slowest listener of a frame") {
     s.Note("d.cpp", 4, 50);  // a tie keeps the first
     CHECK(s.line == 2);
 }
+
+TEST_CASE("Listener's own time leaves out the game work it started") {
+    CHECK(perflogic::OwnTicks(100, 0) == 100);
+    CHECK(perflogic::OwnTicks(100, 97) == 3);   // a Soul Splitter split: almost all of it is the game's
+    CHECK(perflogic::OwnTicks(100, 100) == 0);
+    CHECK(perflogic::OwnTicks(100, 120) == 0);  // never below 0 (QPC reads in a different order)
+}

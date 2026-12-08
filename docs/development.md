@@ -2327,12 +2327,20 @@ D3D9 timestamp queries.
    and at menu exits in others. The copy is now queued with an event query behind it and read a frame or more later
    (`perflogic::ProbeSchedule`, unit tested; after 8 frames without an answer it is read anyway, as before). Values
    and timing of the check are otherwise the same.
-2. *Soul Splitter split / rejoin (open).* A 45-90 ms frame at each split or rejoin, all of it inside DS2Fix's tick
-   listeners (game thread CPU 50-98 ms, game tick itself 8-22 ms), seen in 35 long-frame lines over five reports. The
-   listener is not known yet: logged around it are GearScroll (instant gear follows the new body), Sacrifice (script
-   abilities parked / started again for the new body, a weapon script started), Appearance (a weapon look re-loaded)
-   and Cheats (player found). Since 2026-12-08 the long frame line names the slowest listener of the frame by its
-   registration site (`slowest listener gearscroll.cpp:1401 62.3 ms`), so the next report says which.
+2. *Soul Splitter split (the game's, 2026-12-08).* A 50-70 ms frame at each split (rejoins: under 1 ms), first logged
+   as `slowest listener gearscroll.cpp:1401 41 ms`: GearScroll uses the selected Soul Splitter by calling the game's
+   gear setter from its tick listener, and the setter does the split right there. A profile of the game thread during
+   that call (a sampler thread suspending it every 0.2 ms and unwinding the stack with the exe's `.pdata`; 6 splits,
+   ~400 samples each) put 87-91 % of the samples in game code under the setter (an object-tree walk with `AddRef`s
+   and the game's own best-fit allocator, 0x140107df8 / 0x1400fee44 / 0x1400fa674 the hottest), ~10 % in ntdll (heap)
+   and 0-2 samples in DS2Fix; ~1100 page faults per split (the new body's memory), every split alike. It is the game
+   creating the second body, the same call the game makes when Soul Splitter is picked in the Tab radial (not
+   measured there: the radial can't be driven by the session scripts yet), so DS2Fix can't make it cheaper or spread it. What changed: game work a DS2Fix listener
+   starts goes through `diag::perf::GameCallScope` (GearScroll's `UseInstant`): its time moves from `DS2Fix ... tick`
+   to the game and out of the listener's own time (`perflogic::OwnTicks`, unit tested), and the long frame line adds
+   `game work started by DS2Fix <ms> (Soul Splitter split / rejoin)`. Before: `DS2Fix 41.48 ms (tick 41.25 ...;
+   slowest listener gearscroll.cpp:1401 41.2 ms)`; after (6 splits, same hatch): `game work started by DS2Fix 40.0-43.1
+   (Soul Splitter split / rejoin); DS2Fix 0.29-1.15 ms`, frames 52-65 ms as before (the game's).
 3. *UI arena growth (another branch):* `UIMemory: UI arena ... extended by 64 MB` frames of 70-140 ms with ~10k page
    faults.
 
@@ -2341,7 +2349,9 @@ loads and Continue are short (Continue 0.04-0.18 s). Long frames while paused in
 3-5 ms) are the menu movies loading.
 
 **What a long frame line says:** `game tick` (the game's update, including the wait for the render thread), `game
-thread CPU` (if much larger than the game tick, the time went to DS2Fix's listeners or the limiter), `DS2Fix ... (tick,
+thread CPU` (if much larger than the game tick, the time went to DS2Fix's listeners, the limiter or game work DS2Fix
+started), `game work started by DS2Fix <ms> (<what>)` (only when there was some: game calls such as a Soul Splitter
+split, counted as the game's), `DS2Fix ... (tick,
 HUD, Present, render, saves; slowest listener file:line)`, `page faults` (memory being touched for the first time:
 allocation growth, streaming).
 

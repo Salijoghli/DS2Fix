@@ -30,7 +30,10 @@ struct Frame {
     double gameCpuMs = -1, renderCpuMs = -1, presentCpuMs = -1;
     uint32_t pageFaults = 0;
     perflogic::Slowest slowest;  // DS2Fix listener that took longest
+    const char* gameCall = nullptr;  // what the last game work started by DS2Fix was (kGameCall)
 };
+int64_t g_gameCallTotal = 0;           // game thread: GameCallTicks
+const char* g_gameCallWhat = nullptr;  // game thread: this frame's so far
 perflogic::Slowest g_slowest;  // this frame's so far (game thread)
 DWORD g_gameTid = 0;           // set at EndFrame (start of Game::Tick)
 Frame g_last;  // game thread
@@ -218,6 +221,16 @@ void NoteListener(const char* site, int line, int64_t ticks) {
     if (GetCurrentThreadId() == g_gameTid) g_slowest.Note(site, line, ticks);
 }
 
+void AddGameCall(const char* what, int64_t ticks) {
+    AddCpu(kGameCall, ticks);
+    if (GetCurrentThreadId() != g_gameTid) return;
+    AddCpu(kOurTick, -ticks);  // inside the tick listeners' CpuScope, which adds the whole span when it closes
+    g_gameCallTotal += ticks;
+    g_gameCallWhat = what;
+}
+
+int64_t GameCallTicks() { return g_gameCallTotal; }
+
 void GpuBegin(IDirect3DDevice9* dev, Gpu g) {
     if (!dev) return;
     std::lock_guard lock(g_gpuMutex);
@@ -298,6 +311,8 @@ void EndFrame() {
     Frame f;
     f.slowest = g_slowest;
     g_slowest = perflogic::Slowest{};
+    f.gameCall = g_gameCallWhat;
+    g_gameCallWhat = nullptr;
     for (int i = 0; i < kCpuCount; ++i) f.ms[i] = g_acc[i].exchange(0, std::memory_order_relaxed) * g_msPerTick;
     double perMs = CyclesPerMs(now);
     f.gameCpuMs = CpuMs(GetCurrentThread(), g_gameCycles, perMs);
@@ -330,6 +345,8 @@ std::string LastFrameText() {
         "CPU {}",
         f.ms[kGameTick], cpu(f.gameCpuMs), f.ms[kPresent], f.ms[kEndScene], f.ms[kLimiterWait], cpu(f.renderCpuMs));
     if (f.presentCpuMs >= 0) s += std::format(", Present thread CPU {}", cpu(f.presentCpuMs));
+    if (f.ms[kGameCall] >= 0.05)
+        s += std::format(", game work started by DS2Fix {:.1f} ({})", f.ms[kGameCall], f.gameCall ? f.gameCall : "?");
     s += std::format("; DS2Fix {:.2f} ms (tick {:.2f}, HUD {:.2f}, Present {:.2f}, render {:.2f}, saves {:.2f}", ours,
                      f.ms[kOurTick], f.ms[kOurHud], f.ms[kOurPresent], f.ms[kOurRender], f.ms[kOurSave]);
     double slowMs = f.slowest.ticks * g_msPerTick;

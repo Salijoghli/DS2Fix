@@ -52,6 +52,9 @@ constexpr const char* BaseName(const char* path) {
     return b;
 }
 
+// A listener's own time: its span minus the game work it started (GameCallScope), never below 0.
+constexpr int64_t OwnTicks(int64_t span, int64_t gameCall) { return span > gameCall ? span - gameCall : 0; }
+
 struct Slowest {
     const char* site = nullptr;  // registration site (file name), nullptr = none this frame
     int line = 0;
