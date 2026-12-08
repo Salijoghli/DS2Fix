@@ -92,6 +92,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   through. Subtitles at large sizes stay fully on screen (the last line of a 200 % subtitle was below it at 1440p).
 
 ### Fixes
+- **No stutter every 10 seconds with ambient occlusion on**: DS2Fix's own ambient occlusion
+  (`[PostFX] AmbientOcclusion` above 0) no longer makes the game wait for the graphics card every 10 s (a 40-75 ms
+  frame each time, also when leaving menus).
 - Space skips dialogue lines again after a talk that ended at its topic choice (a game bug).
 - **After the end credits** and after loading a save from the title, DS2Fix no longer reads the player of the world
   that just closed (errors in the log, and a crash report written while the intro scene loaded; the game went on).

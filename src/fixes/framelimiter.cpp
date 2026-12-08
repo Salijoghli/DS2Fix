@@ -27,6 +27,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "perflogic.h"
 
 namespace fixes::framelimiter {
 namespace {
@@ -123,7 +124,12 @@ std::atomic<bool> g_paused{false}, g_loading{false}, g_loadActive{false};
 std::atomic<uint64_t> g_frame{0};
 std::atomic<double> g_testCap{-1.0};  // test probes: gameplay cap override (< 0: none)
 // 36 call sites register here (fixes and test probes); a full list used to drop the newest listener silently.
-void (*g_tickListeners[64])() = {};
+struct TickListener {
+    void (*fn)();
+    const char* site;  // registration file (no path) and line
+    int line;
+};
+TickListener g_tickListeners[64] = {};
 
 // Camera editor freeze: one pause count of DS2Fix's own, as the game's SetPaused (0x1409E7B44) adds one (pause menu,
 // focus loss), so Game::Tick stops updating the world while it keeps rendering. Taken and given back here, at the start
@@ -178,8 +184,12 @@ void __fastcall TickDetour(void* game) {
     g_frame.fetch_add(1, std::memory_order_relaxed);
     {
         diag::perf::CpuScope scope(diag::perf::kOurTick);
-        for (auto fn : g_tickListeners)
-            if (fn) fn();
+        for (const auto& l : g_tickListeners) {
+            if (!l.fn) continue;
+            int64_t t0 = diag::perf::Qpc();
+            l.fn();
+            diag::perf::NoteListener(l.site, l.line, diag::perf::Qpc() - t0);
+        }
     }
     // After the listeners: loadtimes has just decided whether this frame is part of a load.
     if (s == State::Gameplay && g_loadActive.load(std::memory_order_relaxed)) s = State::Loading;
@@ -220,10 +230,12 @@ double WaitSeconds() {
     return g_freq.QuadPart ? static_cast<double>(g_waitTicks.load(std::memory_order_relaxed)) / g_freq.QuadPart : 0.0;
 }
 uint64_t Frame() { return g_frame.load(std::memory_order_relaxed); }
-void AddTickListener(void (*fn)()) {
+void AddTickListener(void (*fn)(), std::source_location site) {
     for (auto& slot : g_tickListeners)
-        if (!slot) {
-            slot = fn;
+        if (!slot.fn) {
+            slot.site = perflogic::BaseName(site.file_name());
+            slot.line = static_cast<int>(site.line());
+            slot.fn = fn;  // last: the game thread may already be going through the list
             return;
         }
     logger::Write("FrameLimiter: tick listener list full, a listener was NOT added");
