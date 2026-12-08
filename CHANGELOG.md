@@ -12,65 +12,50 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+## v0.7.0 (2026-12-08)
+
 ### New
-- **Name your possessed weapon**: once a possessed weapon has all its levels, its item popup in the inventory shows
-  **Change Name** (the console version's option) in place of the greyed Upgrade. Type the name over the item header,
-  Enter accepts, Esc cancels (shown, and clickable, in the menu's own button bar), an empty name brings back the
-  weapon's own name; the editor also opens by itself after
-  the level-up that maxes an unnamed weapon. Up to 32 characters (as many as fit the item header); kept in your save and shown on every screen. On a
-  controller, Steam's on-screen keyboard (Big Picture / Steam Deck).
-- **Turn Death in the inventory**: press the left mouse button on Death and drag left / right to turn him (a
-  drag across the picture is one full turn), or push the right stick left / right. He faces front again each time the
-  inventory opens. Clicks on items, the grid and the prompts work as before.
-- **Key combos with mouse buttons**: on the Key Bindings screen, hold Shift, Ctrl or Alt and press the middle
-  mouse button or Mouse 4 / 5 to bind a combo such as Shift + Mouse 4 (the left / right buttons stay plain, they
-  click the menus). While the prompt waits for a key it now says that combos can be bound.
-- **Skip in-game scenes can be switched off**: Controls → Scenes → **Skip in-game scenes** (`[CutsceneSkip]
-  Enabled`, on). Off: no Skip prompt and no skipping in any scene, the game's own skippable cutscenes and
-  pre-rendered videos included. Next to it, **Show skip prompt** (`[CutsceneSkip] ShowPrompt`, on): off hides the
-  Skip prompt in every scene and video while Space, Enter or a left click still skip at once.
-- **No blur at 0 % camera shake**: Controls → Camera → **Camera shake** (`[Camera] Shake`) now also scales the radial
-  screen blur that comes with hits, landings and slams; at 0 % no shake blur plays at all, cutscenes included.
+- **Accessibility tab** in Mod Settings (between General and Cheats, with its own icon).
 - **Colour-blind filter** (off): Accessibility → **Colour-blind filter** (`[Vision] ColorBlind`: Protanopia,
   Deuteranopia or Tritanopia) shifts colours that are hard to tell apart so they differ again, with a strength
   (`ColorBlindStrength`, 100 %) and optionally over the HUD and menus too (`ColorBlindHud`, off).
-- **Flash reduction**: disabled for now until it has been checked in game (the row is greyed out,
-  `[Vision] FlashReduction` is ignored). It holds back sudden bright flashes of the 3D picture (white flashes,
-  lightning, explosions); lasting changes come through within a second, and the HUD is never dimmed.
 - **Centre dot** (off): Accessibility → **Centre dot** (`[Vision] CenterDot`) shows a small dot in the middle of the
   screen during gameplay, against motion sickness, with a size (`CenterDotSize`, 3 px at 1080p) and opacity
   (`CenterDotOpacity`, 100 %). Hidden in menus, cutscenes, dialogue and photo mode.
-- **Mono audio**: disabled for now until it has been checked in game (the row is greyed out, `[Audio] Mono` is
-  ignored). It mixes left and right together so both ears (or every speaker) hear the whole game sound.
-- **Sound captions**: disabled for now while they are redesigned (they captioned sounds by name, so any large
-  creature's footsteps showed as "Large enemy moving", allies included); the row is greyed out. The redesign is
-  built and waits for its check in game: enemy captions from the game's own AI for every enemy and boss, only for
-  enemies (never allies, NPCs, summons or Despair): "Enemy attack", "Heavy attack coming", "Roar", "Summoning",
-  "Enemies appearing", "Enemy alerted", the boss's name in front ("Absalom: attack"); puzzles, switches, pickups,
-  quests and low health as before; one fixed place at the bottom centre above the subtitles and the boss bar, in the
-  game's menu font, the direction as an arrow in the line, at most three lines, attacks first.
-- **Menu narration**: disabled for now until it has been checked in game (the rows are greyed out, `[Narration]` is
-  ignored). It reads out the focused row of Mod Settings, the pause menu, the game's other lists, the title menu and
-  the item highlighted in the inventory with Windows text-to-speech, with a voice, speech rate and volume.
-- **Accessibility tab** in Mod Settings (between General and Cheats, with its own icon).
-- **Subtitle size and background** (optional): Accessibility → Subtitles → **Subtitle size** (100-200 %), **Subtitle
-  background** and **Background opacity**: larger subtitles that stay on screen, a dark box behind them. `[Subtitles]`
-- **Speaker names in subtitles** (optional): "Death: ..." in front of a line when the speaker is known from its voice
-  recording (main characters). `[Subtitles] SpeakerNames`
-- **Larger menu text** (optional): Accessibility → Text → **Menu text size** (100-150 %) for the item description, DS2Fix's
-  item panel text, the Mod Settings tooltips and the pause menu. `[MenuText] Size`
-- **Item rarity and "level too high" in item names**: disabled for now until they have been checked in game (the rows
-  **Show item rarity** and **Mark too-high levels** are greyed out, `[ItemPanel]` is ignored).
-- **Accessibility: controls**: disabled for now until they have been checked in game (the rows under Controls →
-  Accessibility are greyed out, `[Controls]` is ignored): **Lock-on toggle (pad)** (press LT to lock on, again to let
-  go), **Hold to mash** (holding the button counts as mashing in grabs, finishers and struggles), **Aim assist**
-  (pulls the aim toward the enemy the reticle is on or next to), **Auto-run** key and controller button, **camera turn
-  keys** for playing without the mouse.
-- **Controller tab** in Mod Settings (right after Controls) for **Controller remapping**: disabled for now until it
-  has been checked in game (every row of the tab is greyed out, `[Controller]` is ignored). A row per controller
-  button with button icons (the button, and the button the game gets instead: another button or nothing; the game's
-  own pad icons while it shows pad prompts, else drawn ones) and **Swap sticks**. All seven tab icons sit inside the
-  tab strip. Gameplay only, menus keep the standard buttons.
+- **Subtitle size and background**: Accessibility → Subtitles → **Subtitle size** (100-200 %), **Subtitle
+  background** and **Background opacity**: larger subtitles that stay on screen, with a dark box behind them.
+  `[Subtitles]`
+- **Speaker names in subtitles**: "Thane: ..." in front of a line, for every character who has dialogue (Death,
+  Thane, Karn, Nathaniel, the Chancellor, the Judicator, ...), in the game's own spelling where it has one.
+  `[Subtitles] SpeakerNames`
+- **Larger menu text**: Accessibility → Text → **Menu text size** (100-150 %) for item descriptions, DS2Fix's item
+  panel text, the Mod Settings tooltips and the pause menu. `[MenuText] Size`
+- **No blur at 0 % camera shake**: Controls → Camera → **Camera shake** (`[Camera] Shake`) now also scales the screen
+  blur that comes with hits, landings and slams; at 0 % there is no shake blur at all, cutscenes included.
+- **Controller tab** in Mod Settings (right after Controls) for **Controller remapping**: give any controller button
+  another button's action or none, and **Swap sticks**; each row shows the button's icon and the icon of what it does
+  now. Gameplay only, menus keep the standard buttons. Disabled for now: its rows are greyed out until it has been
+  checked in game (see below). `[Controller]`
+- **Name your possessed weapon**: once a possessed weapon has all its levels, its item popup in the inventory shows
+  **Change Name** (the console version's option) in place of the greyed Upgrade. Type the name over the item header:
+  Enter accepts, Esc cancels (both also in the menu's button bar, clickable), an empty name brings back the weapon's
+  own name. The editor also opens by itself after the level-up that maxes an unnamed weapon. Up to 32 characters,
+  kept in your save and shown on every screen. On a controller in Big Picture / Steam Deck, Steam's on-screen
+  keyboard opens.
+- **Turn Death in the inventory**: press the left mouse button on Death and drag left / right to turn him (a drag
+  across the picture is one full turn), or push the right stick left / right. He faces front again each time the
+  inventory opens. Clicks on items, the grid and the prompts work as before.
+- **Key combos with mouse buttons**: on the Key Bindings screen, hold Shift, Ctrl or Alt and press the middle mouse
+  button or Mouse 4 / 5 to bind a combo such as Shift + Mouse 4 (the left / right buttons stay plain, they click the
+  menus). While the prompt waits for a key it now says that combos can be bound.
+- **Skipping scenes can be switched off**: Controls → Scenes → **Skip in-game scenes** (`[CutsceneSkip] Enabled`,
+  on). Off: no Skip prompt and no skipping in any scene or video. Next to it, **Show skip prompt** (`[CutsceneSkip]
+  ShowPrompt`, on): off hides the Skip prompt while Space, Enter or a left click still skip at once.
+- **Disabled for now** (built, greyed out until they have been checked in game; their ini lines are ignored):
+  sound captions (being redesigned), menu narration, mono audio, flash reduction, item rarity and "level too high"
+  in item names, the accessibility controls (lock-on toggle on a controller, hold to mash, aim assist, auto-run,
+  camera turn keys) and controller remapping (the Controller tab).
+
 ### Changed
 - **New defaults** (a fresh `DS2Fix.ini`; settings you already have stay as they are): field of view 1.7
   (`[FOV] Scale`); no black bars when locked on and in cutscenes (`[Camera] NoLockOnBars`, `NoCutsceneBars` = 1);
@@ -80,51 +65,40 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   (`[HUD] BossName` = Top); story recap skipped on load (`[IntroVideos] SkipRecap` = 1); subtitle background and
   speaker names on (`[Subtitles] Background`, `SpeakerNames` = 1); centre dot opacity 100 % (`[Vision]
   CenterDotOpacity`; the dot itself stays off).
-- **One row per HUD part**: Interface → HUD now has a row for each part (health bars, potions, gilt counter, gear
-  icon, minimap, button prompts, boss health, combo counter, target reticle, Soul Splitter prompt, wrath quick menu)
-  with **Auto** (the game's behaviour), **Hidden** and, for the parts the game fades out, **Always shown**
-  (`[HUD] HealthBars`, `Potions`, `Gilt`, `GearIcon`, `Minimap`, ... = `Auto` / `Always` / `Hidden`). They replace the
-  separate Hide ... and Always show ... rows; older `Hide...` / `AlwaysShow...` lines still count until the row is
-  changed. New: the health bars, the potion slots, the gear icon (with its ammo pips, overheat meter and Soul Splitter
-  prompt) and the controller's wrath quick-select cross (useless on mouse and keyboard) can be hidden.
-- **Esc pauses in every scene**: Esc now always opens the pause menu, in story cutscenes, videos and the short scenes
-  DS2Fix makes skippable, and never skips one (it no longer skips the short scenes, and no longer shows or confirms
-  the game's Skip prompt). Skip with Space, a left click or Enter; the Skip prompt shows the mouse's left button as its
-  key on keyboard and mouse (menus keep Esc for Back). The pad keeps the game's own buttons.
-- **Mod Settings tooltips** show right below the row the mouse rests on (above it near the bottom of the screen),
-  so they no longer cover the setting's own name and value; their box is opaque, so the rows under it don't show
-  through. Subtitles at large sizes stay fully on screen (the last line of a 200 % subtitle was below it at 1440p).
+- **One row per HUD part**: Interface → HUD has a row for each part (health bars, potions, gilt and coins, gear icon,
+  minimap, button prompts, boss health, combo counter, target reticle, Soul Splitter prompt, wrath quick menu) with
+  **Auto** (the game's behaviour), **Hidden** and, for the parts the game fades out, **Always shown** (`[HUD]
+  HealthBars`, `Potions`, `Gilt`, `GearIcon`, `Minimap`, ... = `Auto` / `Always` / `Hidden`). They replace the
+  separate Hide ... and Always show ... rows; your older settings still count until you change the row. New: the
+  health bars, the potion slots, the gear icon (with its ammo pips, overheat meter and Soul Splitter prompt) and the
+  controller's wrath quick-select cross can be hidden; Minimap = Hidden hides the whole minimap, and Gilt also covers
+  the Boatman coin counter.
+- **Esc pauses in every scene**: Esc always opens the pause menu, in story cutscenes, videos and the short scenes
+  DS2Fix makes skippable, and never skips one. Skip with Space, a left click or Enter; on keyboard and mouse the Skip
+  prompt shows the left mouse button as its key (menus keep Esc for Back). A controller keeps the game's buttons.
+- **Mod Settings tooltips** show right below the row the mouse rests on (above it near the bottom of the screen), so
+  they no longer cover the setting's name and value, and the rows under them no longer show through.
 
 ### Fixes
-- **Pause menu rows**: Mod Settings, Restart from checkpoint and Photo mode could still go missing on reopening the
-  pause menu in the case v0.6.1 fixed (when the game's calls into the menu don't reach DS2Fix).
 - **Rare crash when closing the game or leaving an area** (a game bug): some lit objects (e.g. the glowing locks and
-  keys on the way to Samael) freed their light and then wrote into the freed memory; usually unnoticed, now and then
-  a crash on exit. The light is now released once.
-- **Problem reports no longer blame DS2Fix for the Soul Splitter split's hitch**: the 40-60 ms frame of a split is
-  the game creating Death's second body (the same work as picking Soul Splitter in the Tab radial); the report's
-  frame line now counts it as the game's time and names it, instead of as a slow DS2Fix part.
-- **No stutter every 10 seconds with ambient occlusion on**: DS2Fix's own ambient occlusion
-  (`[PostFX] AmbientOcclusion` above 0) no longer makes the game wait for the graphics card every 10 s (a 40-75 ms
-  frame each time, also when leaving menus).
-- Space skips dialogue lines again after a talk that ended at its topic choice (a game bug).
+  keys on the way to Samael) released their light twice; now and then that crashed the game on exit.
 - **After the end credits** and after loading a save from the title, DS2Fix no longer reads the player of the world
-  that just closed (errors in the log, and a crash report written while the intro scene loaded; the game went on).
-- **Skip prompt over the subtitles**: while a subtitle line is up, the button prompts (the cutscene "Skip" prompt
-  among them) move straight up or down out of its way, with every HUD layout preset, HUD corner and subtitle size.
-  Compact had moved them down onto the line.
-- **Speaker names in subtitles** name every character who has dialogue (Thane, Karn, Nathaniel, the Chancellor, the
-  Judicator, the Blademaster Draven, ...), not only a dozen, in the game's own spelling where it has one; the speaker
-  of a line is no longer lost to the start / end markers the game plays around it.
-- **Minimap = Hidden** hides the whole minimap, not only the markers on it.
-- **Gilt, coins**: the Gilt row is renamed, and Hidden / Always shown now also covers the Boatman coin counter next
-  to the gilt.
-- **The HUD stays hidden**: with the whole HUD hidden (H), a gear change no longer brings back the gun's ammo pips, and
-  the boss health bar no longer shows up when a boss fight starts; the overheat meter, Soul Splitter prompt, potion
-  slots and wrath quick menu stay hidden too. Hiding only the boss health bar now also holds during the fight.
-- **Key combos survive a reinstall**: DS2Fix also keeps the combos (Shift + E, ...) next to the game's own key
-  bindings, so deleting and reinstalling the mod no longer leaves rows showing F14 / F15 instead of the combo. Combos
-  recorded with an older version are copied there at the next start.
+  that just closed (errors in the log, and a needless crash report).
+- **Pause menu rows**: Mod Settings, Restart from checkpoint and Photo mode could still go missing on reopening the
+  pause menu in a rare case.
+- **The HUD stays hidden**: with the whole HUD hidden (H), a gear change no longer brings back the gun's ammo pips,
+  and the boss health bar no longer shows up when a boss fight starts; the overheat meter, Soul Splitter prompt,
+  potion slots and wrath quick menu stay hidden too. Hiding only the boss health bar now holds during the fight.
+- **Skip prompt over the subtitles**: while a subtitle line is up, the button prompts (the Skip prompt among them)
+  move out of its way, with every HUD layout, corner and subtitle size.
+- **Large subtitles** stay fully on screen (the last line of a 200 % subtitle was below the screen at 1440p).
+- **No stutter every 10 seconds with ambient occlusion on**: DS2Fix's ambient occlusion no longer makes the game
+  wait for the graphics card every 10 s (a short freeze each time, also when leaving menus).
+- **Space skips dialogue lines again** after a talk that ended at its topic choice (a game bug).
+- **Key combos survive a reinstall**: DS2Fix also keeps the combos next to the game's own key bindings, so deleting
+  and reinstalling the mod no longer leaves rows showing F14 / F15 instead of the combo.
+- **Problem reports** no longer count the Soul Splitter split's short hitch (the game creating Death's second body)
+  as DS2Fix's time.
 
 ## v0.6.1 (2026-12-06)
 
