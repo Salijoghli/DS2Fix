@@ -201,12 +201,12 @@ Open decisions:
 
 ## Open
 
-### Release 0.7.0 (next; user decision 2026-12-08: one big release)
-- [ ] Captions redesign and weapon renaming merged and checked in game (agents running).
-- [ ] A test session over the open In progress items a session can reach (probes: balls, Foundry, climb, Phasewalker,
+### Release 0.7.0 (released 2026-12-08)
+- [x] Weapon renaming merged and checked in game; the captions redesign is merged but stays disabled (in-game test later).
+- [x] A test session over the open In progress items a session can reach (probes: balls, Foundry, climb, Phasewalker,
   scene skips, no blur at 0 % shake, flash reduction, pause menu rows); the user: controller, feel items.
-- [ ] Drop the F2 Testing switches of confirmed fixes (Skip prompt shows the click, ...).
-- [ ] Unreleased -> 0.7.0 in CHANGELOG, README (confirmed features only), a clean run from the release zip.
+- [x] Drop the F2 Testing switches of confirmed fixes (Skip prompt shows the click, ...).
+- [x] Unreleased -> 0.7.0 in CHANGELOG, README (confirmed features only), a clean run from the release zip.
 
 ### Before 1.0
 - [x] **Soul Splitter hitch** (2026-12-08, work/splithitch): not DS2Fix's. The split's 40-60 ms is the game creating
