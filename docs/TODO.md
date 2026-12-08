@@ -12,16 +12,13 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [x] **Esc in a story cutscene** opens the pause menu (confirmed 2026-12-07).
 - [x] **Show skip prompt off**: no prompt, and a click or key skips a story cutscene (Z5_WS_Cinema17a, Absalom's
   intro: skipped twice, the fight started with Death in the arena; confirmed 2026-12-07).
-- [ ] **Mouse button combos and the key prompt hint** (2026-12-08; Mouse 4 / 5 combos confirmed by the user, open: the hint's new text fits): Shift / Ctrl / Alt + middle / Mouse 4 / Mouse 5
+- [ ] **Mouse button combos and the key prompt hint** (2026-12-08): Shift / Ctrl / Alt + middle / Mouse 4 / Mouse 5
   record and play (label "Shift + Mouse 4", ini and the copy next to controls.dcon), plain buttons unchanged, Shift +
   left / right still attack, nothing stuck after Alt+Tab; the hint line fits under the prompt.
 - [ ] **Skip prompt off the subtitles** (2026-12-08): in a story cutscene with subtitles (Z5_WS_Cinema17a) with the
   Compact layout, the Skip prompt sits above the subtitle line, never on it, and goes back down after the last
   line; same with Original (nothing moves there) and Size 200 %. Log: `HUD: button prompts ... moved ... px off the
   subtitles`.
-- [ ] **Speaker names for every character** (work/speakers, 2026-12-08): with Speaker names on, Thane's lines in Z1
-  MQ1 ("Hmph. The Reaper...") start with "Thane:", not none; Karn, Muria, Nathaniel, the Chancellor and co. get a
-  name; the log's `Subtitles: speaker name for ...` lines show the game's own text for each key (not "not found").
 - [ ] **Gilt, coins = Hidden** (2026-12-08): the Boatman coin counter goes with the gilt; Always shown keeps both.
 - [ ] **Minimap = Hidden** (2026-12-08): the whole minimap goes (picture, ring, markers), Auto brings it back.
 - [ ] **Mod Settings tooltips below their row** (2026-12-08): every tab, a row's name and value stay readable; near
@@ -34,7 +31,7 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
   unchanged. Probe: `DS2Fix_cutscenetest` `first=3` (scenes 3 and 5). Test sessions 2026-12-07: passed in a short
   scene (prompt shown and hidden) and in Z5_WS_Cinema17a (prompt shown and hidden). Open: a video; the user's feel.
   Seen once: in a story cutscene a W / Enter press sometimes didn't bring up the prompt (a click did); look into it.
-- [x] **Skip prompt shows the left click** (confirmed 2026-12-08, user screenshot; drop the F2 switch) (keyboard / mouse) instead of Esc, in story cutscenes and the short
+- [ ] **Skip prompt shows the left click** (keyboard / mouse) instead of Esc, in story cutscenes and the short
   scenes; the pause menu's Back keeps Esc (work/icons, 2026-12-07: the picture is chosen when the HUD loads; checked
   by screenshot in a DS2Fix scene, the mouse with its left button lit; menus' footers kept Esc). Log:
   `CutsceneSkip: UI_CANCEL picture for ui_hud/!button_cancel-nopack.dds: the left click (skip prompt)`. To confirm:

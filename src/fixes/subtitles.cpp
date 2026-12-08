@@ -20,6 +20,8 @@
 // line (the subtitle stays up) keep that speaker. Known speakers (subtitlelogic::kSpeakers) get "<Name>: " in gold in
 // front of the line. The video cutscenes' voices are in the video files (no event), so their lines get no name.
 // Logged: the first voice events and the first lines with the speaker found (DS2Fix.log, "Subtitles:").
+// Where the line is on screen (Track, always, whatever the options): handed to the HUD, which keeps the button prompts
+// off it (LineOnScreen; fixes/hud.cpp).
 #include "fixes/subtitles.h"
 
 #include <windows.h>
@@ -327,10 +329,61 @@ void Draw(void* root) {
     }
 }
 
+// Where the line is on screen (LineOnScreen; fixes/hud.cpp keeps the button prompts off it): the text block through
+// the clips' transforms (subtitlelogic::TextOnStage) and the movie's viewport (hud::DrawViewport), every draw while a
+// line is up, whether DS2Fix changed the layout or not.
+SRWLOCK g_lineLock = SRWLOCK_INIT;
+sl::Rect g_linePx;
+int g_lineBufW = 0, g_lineBufH = 0;
+uint64_t g_lineMs = 0;
+int g_lineRectLogs = 0;
+sl::Rect g_lineLogged;
+
+void Track(void* root) {
+    std::string text;
+    if (!gfx::GetString(root, (std::string(kField) + ".text").c_str(), text) || text.empty()) return;
+    std::string label;
+    if (gfx::GetString(root, (std::string(kClip) + "._currentlabel").c_str(), label) && label == "off") return;
+    int vl = 0, vt = 0, vw = 0, vh = 0, bw = 0, bh = 0;
+    if (!hud::DrawViewport(vl, vt, vw, vh, bw, bh)) return;
+    double fieldW = 0, textW = 0, textH = 0;
+    if (!Num(root, std::string(kField) + "._width", fieldW) || !Num(root, std::string(kField) + ".textWidth", textW) ||
+        !Num(root, std::string(kField) + ".textHeight", textH) || fieldW <= 0 || textH <= 0)
+        return;
+    sl::Xform chain[4];
+    const char* paths[4] = {kField, kMain, kAll, kClip};
+    for (int i = 0; i < 4; ++i) {
+        std::string c = paths[i];
+        Num(root, c + "._x", chain[i].x);
+        Num(root, c + "._y", chain[i].y);
+        if (i == 0) continue;  // the field's _width is its width (not a scale)
+        Num(root, c + "._xscale", chain[i].sx);
+        Num(root, c + "._yscale", chain[i].sy);
+    }
+    double vx = 0, vy = 0, vw2 = 0, vh2 = 0;
+    bool known = Num(root, "Stage.visibleRect.x", vx) && Num(root, "Stage.visibleRect.y", vy) &&
+                 Num(root, "Stage.visibleRect.width", vw2) && Num(root, "Stage.visibleRect.height", vh2);
+    sl::Rect stage = sl::TextOnStage(chain, 4, fieldW, textW, textH);
+    sl::Rect px = sl::StageToPixels(stage, sl::Visible(known, vx, vy, vw2, vh2), vl, vt, vw, vh);
+    if (px.w() <= 0 || px.h() <= 0) return;
+    AcquireSRWLockExclusive(&g_lineLock);
+    g_linePx = px;
+    g_lineBufW = bw, g_lineBufH = bh;
+    g_lineMs = timing::Ms();
+    ReleaseSRWLockExclusive(&g_lineLock);
+    if (g_lineRectLogs < 12 && (std::fabs(px.t - g_lineLogged.t) > 2 || std::fabs(px.b - g_lineLogged.b) > 2)) {
+        ++g_lineRectLogs;
+        g_lineLogged = px;
+        logger::Info("Subtitles: line on screen at {:.0f},{:.0f} - {:.0f},{:.0f} px (viewport {},{} {}x{} on {}x{})", px.l,
+                     px.t, px.r, px.b, vl, vt, vw, vh, bw, bh);
+    }
+}
+
 bool g_failed = false;
 bool SafeDraw(void* root) {
     __try {
         Draw(root);
+        Track(root);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -347,6 +400,16 @@ void OnDraw(void* root) {
 
 void OnTick() { g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed); }
 }  // namespace
+
+bool LineOnScreen(double& l, double& t, double& r, double& b, int& bufferWidth, int& bufferHeight, uint64_t& ms) {
+    AcquireSRWLockShared(&g_lineLock);
+    bool have = g_lineMs != 0;
+    l = g_linePx.l, t = g_linePx.t, r = g_linePx.r, b = g_linePx.b;
+    bufferWidth = g_lineBufW, bufferHeight = g_lineBufH;
+    ms = g_lineMs;
+    ReleaseSRWLockShared(&g_lineLock);
+    return have;
+}
 
 bool BackgroundOn() { return config::GetBool(L"Subtitles", L"Background", false); }
 

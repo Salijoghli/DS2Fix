@@ -1710,6 +1710,28 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   `Subtitles: line ... speaker ...`). The Bink cutscenes' voices are in the video files: no event, no name **[C]**.
   The name goes in front of the first word inside the line's opening tags (`subtitlelogic::WithSpeaker`), in the gold
   of legendary item names.
+- **Button prompts kept off the line** (2026-12-08 report: the cutscene "Skip" prompt drawn over "...and rot in the
+  grip of"). Where things are on 2560x1440: the subtitle movie's viewport is the screen width, 2560 x ~299 px from
+  y ~1192 (Stage.visibleRect -2,0 1284x150 in the logs, ~2 px per stage unit; the top from the 150 % screenshots)
+  **[L]**, so a line's text starts at y ~1282 (stage y ~45) and runs ~46 px a line, x ~317..2279 for a full-width
+  line. The prompts (hudcanvas `_root.cinemaHelper` at 981.8, 561: icon 32 x 32, then the "Skip" field 304 units wide;
+  content 981.8,557.6 - 1321.75,595.1 units **[C]**) are at y 1115..1190 px in the game's layout: 90 px above the
+  line, they never meet it. Compact (X -42, Y 62, Scale 80: the preset's own values on this screen, scaled about the
+  bottom-right and half as far from the bottom edge) puts them at x 2016.., y 1254..1314: on the first line, over any
+  line longer than ~1470 px. So it was DS2Fix's layout, not the game's. Fix: `subtitles.cpp` (`Track`, every draw of
+  the movie while a line is up, whatever the subtitle options) works out the line's text rect: the field's text
+  (`textWidth` x `textHeight`, centred, 2 px inside) through `txtFld` / `mainTxt` / `allTxt` / `subtitleText`'s
+  transforms (`subtitlelogic::TextOnStage`), then into pixels through the movie's viewport (`hud::DrawViewport`, the
+  viewport the SetViewport hook was given) and the visible area (`StageToPixels`); `subtitles::LineOnScreen` hands it
+  out. The HUD update (`hud.cpp` ApplyLayout) joins the lines of a run (`hudpresets::SubtitleZone`: every line since
+  the first, until 1 s after the last went; so the prompts don't jump with each line) and places the prompts as the
+  layout says, then moves them straight up above the run's area, or down below it when that is the shorter move,
+  with a gap of 4 HUD units (`hudpresets::KeepOff`). Also with the game's layout (Original, prompts not otherwise
+  touched): placed, moved, and put back once the run ends. The measure for the presets takes the move off as it does
+  the layout's. Why move the prompts and not the subtitles: the line is what the player reads, centred, at a size the
+  player chose; the prompts are a small corner part whose place is DS2Fix's to choose already. Logged: `Subtitles: line
+  on screen at ...` (first lines), `HUD: button prompts ... moved N px off the subtitles (...)`. Unit tests:
+  `tests/test_promptsubs.cpp`.
 
 ## How the menu text size and the item name tags work
 
