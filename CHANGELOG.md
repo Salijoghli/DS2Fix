@@ -28,6 +28,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   Testing "Items: possessed names in red" while it is being checked).
 
 ### Fixes
+- **Speaker names for Absalom's fight lines** (`[Subtitles] SpeakerNames`): his taunts in the fight had no name
+  because the DLC's Hunter has the same recordings; they are now named by where you are: Absalom in his fight and the
+  Crucible, the Hunter in the Demon Lord Belial DLC. The same for Thane's shop lines, which the Mad Smith shares. Also
+  named now: Wicked K, Ghorn, the Guardian, the Wailing Host, Belial and the Ice Dragon in their fights, Kargon's and
+  Wicked K's Crucible lines, and a few of Vulgrim's lines (one about Samael showed "Samael").
 - **Less heat with a frame cap**: the frame limiter (`[FrameLimiter] MaxFps`, and the 60 FPS cap on loading screens
   and in menus) now waits for the next frame on a high-resolution Windows timer instead of busy-waiting the last 2 ms
   of every frame: the main thread uses about 2 ms less CPU per frame at the same, exact frame rate. On Windows older

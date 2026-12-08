@@ -21,7 +21,9 @@
 // speaker, else the newest (subtitlelogic::PickVoice); each event once. The following parts of the same line (the
 // subtitle stays up) keep that speaker. Known speakers (subtitlelogic::kSpeakers) get "<Name>: " in gold in front of the
 // line: the game's own text for the name when it has one (its localization lookup, patches::kLocalize), else the
-// table's English name. The video cutscenes' voices are in the video files (no event), so their lines get no name.
+// table's English name. A bark two characters share (Absalom's fight lines are also the Hunter's, Thane's shop lines the
+// Mad Smith's) goes to the one placed in the world Death is in (subtitlelogic::SpeakerIn). The video cutscenes' voices
+// are in the video files (no event), so their lines get no name.
 // Logged: the first voice events and the first lines with the speaker found (DS2Fix.log, "Subtitles:").
 // Where the line is on screen (Track, always, whatever the options): handed to the HUD, which keeps the button prompts
 // off it (LineOnScreen; fixes/hud.cpp).
@@ -38,6 +40,7 @@
 
 #include "config.h"
 #include "fixes/audio.h"
+#include "fixes/devtools.h"
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "gfx.h"
@@ -120,9 +123,23 @@ using Localize_t = bool(__fastcall*)(const char*, void**);  // (key with '$', En
 Localize_t g_localize = nullptr;
 std::string g_names[std::size(sl::kSpeakers)];  // the game's text per entry, "" none (looked up once)
 bool g_looked[std::size(sl::kSpeakers)] = {};
+int g_sharedLogs = 0;
+std::atomic<bool> g_sharedByWorld{true};  // F2 Dev > Testing
 
+// A bark two characters share goes to the one placed in Death's world (subtitlelogic::SpeakerIn; devtools' Where
+// snapshot, taken once a second).
 const char* ShownName(const std::string& event) {
     const sl::Speaker* s = sl::FindSpeaker(event);
+    if (s && s->shared && !g_sharedByWorld.load()) return nullptr;
+    if (s && s->shared) {
+        wherelogic::Snapshot w = devtools::WhereNow();
+        s = sl::SpeakerIn(event, w.ok ? w.world : std::string());
+        if (g_sharedLogs < 10) {
+            ++g_sharedLogs;
+            logger::Info("Subtitles: shared bark '{}' in world '{}': speaker {}", event, w.ok ? w.world : "(not known)",
+                         s && s->name ? s->name : "none");
+        }
+    }
     if (!s || !s->name) return nullptr;
     size_t i = static_cast<size_t>(s - sl::kSpeakers);
     if (s->key && g_localize && !g_looked[i]) {
@@ -498,4 +515,10 @@ void Install() {
                  g_bg.load() ? "on" : "off", g_speakers.load() ? "on" : "off",
                  audio::PostHooked() ? "" : "; sound events NOT watched, so no speaker names");
 }
+
+void SetSharedByWorld(bool on) {
+    g_sharedByWorld = on;
+    logger::Info("Subtitles: shared barks named by world {} (F2 Dev > Testing)", on ? "on" : "off");
+}
+bool SharedByWorld() { return g_sharedByWorld.load(); }
 }  // namespace fixes::subtitles

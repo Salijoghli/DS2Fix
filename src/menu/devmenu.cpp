@@ -34,6 +34,7 @@
 #include "fixes/rename.h"
 #include "fixes/rolleyball.h"
 #include "fixes/savebackup.h"
+#include "fixes/subtitles.h"
 #include "fixes/worldmap.h"
 #include "log.h"
 
@@ -271,6 +272,10 @@ void Testing() {
     if (ImGui::Checkbox("HUD: layout from the first frame", &hudStart)) fixes::hud::SetStartFix(hudStart);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the HUD drawn off screen until its layout is known (loads, resolution); off: as in 0.7.0");
+    bool sharedBarks = fixes::subtitles::SharedByWorld();
+    if (ImGui::Checkbox("Subtitles: shared lines named by area", &sharedBarks)) fixes::subtitles::SetSharedByWorld(sharedBarks);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: Absalom's / the Hunter's and Thane's / the Mad Smith's shared lines named by the world; off: no name");
     bool ngAgain = fixes::ngplus::Enabled();
     if (ImGui::Checkbox("New Game Plus again", &ngAgain)) fixes::ngplus::SetEnabled(ngAgain);
     ImGui::SameLine();

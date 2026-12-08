@@ -7,6 +7,15 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Absalom's fight lines get a speaker name** (2026-12-09, branch work/absalom): his fight lines are also the DLC
+  Hunter's (same recordings), so they had no name; now named by the world Death is in (the Hunter only in the Belial
+  DLC, Absalom in his fight, the Crucible and World); Thane's shop lines / the Mad Smith's the same way. Also named
+  now: Wicked K, Ghorn, the Guardian, the Wailing Host, Belial, the Ice Dragon, Kargon's / Wicked K's Crucible lines,
+  Vulgrim's `vo_vulgrim_*` lines. Unit tested; seen in game (session 2026-12-09, `boss=absalom/skip`): his
+  `vo_player_ko_absalom_02` showed "Avatar of Chaos: Feel the power you birthed!" (the game's own boss name). Check
+  in game: the name feels right; the Hunter's side (Belial DLC) isn't reachable by the tools. F2: "Subtitles: shared
+  lines named by area".
+
 - [ ] **Room above Death's head in the inventory** (2026-12-09, branch work/dollcam): the Abyssal shoulders' horns on
   his head were cut flat at the picture's top by the game's own camera framing. The camera now moves back and
   up after the game's update (10 % more room on top, same bottom). Checked by screenshots (default look, Abyssal,
@@ -272,8 +281,6 @@ Open decisions:
   hudhidetest, enemyinfotest via `boss=samael/skip`, menustucktest, right click in a conversation, key bindings saved;
   need a save in a story state: Foundry, Lilith, DLC balls, Archon level-up, Bloodless by summons, end credits; need
   a controller: pad gear buttons, lock-on toggle, remapping; need the user: camera / caption / narration feel.
-- [ ] **Absalom's fight lines get no speaker name**: vo_player_ko_absalom_* are shared with the DLC Hunter, so
-  they stay unnamed; name them by the boss on screen (boss name code) when only one of the two is present.
 - [ ] **Test tools** (session 2026-12-08-4): ingame.py matched an old "HUD: in world" line after a return to the
   title; a dev set= sent during a cutscene is dropped ("gameplay HUD not up") instead of queued; the Captions
   event log switch has no dev command.
