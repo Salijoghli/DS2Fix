@@ -136,7 +136,8 @@ struct Element {
 std::atomic<int> g_mode[hudhide::kPartCount] = {};
 bool PartHidden(int part) { return g_mode[part].load(std::memory_order_relaxed) == hudhide::kHidden; }
 // Widgets hidden with SetVisible(false) (Hidden). The other parts are hudcanvas / own-movie clips: the Soul Splitter
-// prompt (ApplySplitterPrompt), the wrath quick menu, the potion slots and the health bars (ApplyHiddenClips).
+// prompt (ApplySplitterPrompt), the wrath quick menu, the potion slots, the health bars and the minimap's picture
+// (ApplyHiddenClips).
 Element g_elements[] = {
     {hudhide::kMinimap, "minimap", 0x210},
     {hudhide::kButtonPrompts, "button prompts", 0x20C},
@@ -1909,6 +1910,9 @@ HiddenClip g_bossClip{"_root.bosshealth"};
 HiddenClip g_wrathClip{"_root.wrathmenu"};
 HiddenClip g_potionsClip{"_root.gearmenu"};  // the potion slots: their fade-in sets _visible on (onGearInterval)
 HiddenClip g_healthClip{"_root"};            // HealthBars = Hidden: the HudHealth movie's root
+// Minimap = Hidden: the map picture and its ring. Hiding the HudMinimap widget (g_elements) only stops its marker
+// pass; the picture is this hudcanvas clip, faded by its own timeline (alpha, never _visible).
+HiddenClip g_minimapClip{"_root.hudminimap"};
 bool g_wrathIdLogged = false;
 
 void ApplyHiddenClip(void* root, HiddenClip& c, bool hide, bool visibleAfter) {
@@ -1946,6 +1950,7 @@ void ApplyHiddenClips(void* hud) {
     faded(g_bossClip, hudhide::HideBossBar(s), "_root.boss_state.currentState");
     faded(g_potionsClip, hudhide::HidePotions(s), "_root.currentGearState");
     ApplyHiddenClip(root, g_wrathClip, hudhide::HideWrathMenu(s), hudhide::WrathMenuVisibleAfter(s));
+    ApplyHiddenClip(root, g_minimapClip, PartHidden(hudhide::kMinimap), true);
     if (void* health = RootForId(hud, kHealthControlId)) ApplyHiddenClip(health, g_healthClip, hudhide::HideHealth(s), true);
 }
 
