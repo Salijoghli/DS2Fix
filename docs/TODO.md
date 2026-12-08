@@ -210,8 +210,8 @@ Open decisions:
 
 ### Before 1.0
 - [ ] **Camera pulls closer on a Soul Splitter split** (2026-12-09, the user): when Death splits, the camera moves
-  in closer. Find out whether it is the game's own split camera (a camera preset for the souls) or DS2Fix's (FOV
-  scale, camera fixes), compare with DS2Fix off, then decide: keep the distance as before the split, or a setting.
+  in closer. The game's own behaviour (the user, 2026-12-09; not DS2Fix). Find the split's camera change (a camera
+  preset / distance for the souls) and decide: keep the distance as before the split, or a setting.
 - [x] **Soul Splitter hitch** (2026-12-08, work/splithitch): not DS2Fix's. The split's 40-60 ms is the game creating
   the second body inside its own gear setter (game thread profile: ~90 % game code, ~10 % heap, DS2Fix 0-2 of ~400
   samples), the same call as a Tab radial pick; rejoins cost under 1 ms. DS2Fix can't make it cheaper or spread it.
