@@ -498,6 +498,10 @@ inline Rect TipPlace(const Rect& vis, const Rect& row, double w, double h, bool 
     return {x, in.t, x + w, in.t + h};
 }
 
+// Where a row's tooltip may go: the visible stage down to the list area's bottom (below it the page's bottom band,
+// with the nav prompts, draws over the tooltip; review in game 2026-12-08: the last row's went under it).
+inline Rect TipRoom(const Area& a) { return {a.vis.l, a.vis.t, a.vis.r, std::min(a.vis.b, a.bottom + kMargin)}; }
+
 // What a tab shows (stage rects): from the layout (tests) or read back from the movie (the probe), in any order.
 struct Shown {
     Kind kind = Kind::Toggle;

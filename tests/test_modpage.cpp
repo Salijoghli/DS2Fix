@@ -489,14 +489,16 @@ TEST_CASE("Mod Settings: the tooltip goes right below its row (above near the bo
                     for (double h : {30.0, 60.0, 110.0}) {
                         Rect row{a.ColX(c) + kBodyL, a.top + slot * kSlot + 5, a.ColX(c) + kBodyR,
                                  a.top + (slot + 1) * kSlot - 5};
-                        Rect tip = TipPlace(a.vis, row, kTipTextW + 12, h, true);
+                        Rect tip = TipPlace(TipRoom(a), row, kTipTextW + 12, h, true);
                         CAPTURE(c);
                         CAPTURE(slot);
                         CAPTURE(h);
                         CHECK(Inside(tip, in));
+                        CHECK(tip.b <= a.bottom + 0.01);  // never under the page's bottom band
                         CHECK_FALSE(Overlap(tip, row));  // the row's own text stays readable
                         CHECK(tip.w() == doctest::Approx(kTipTextW + 12));
-                        if (row.b + kTipGap + h <= in.b) CHECK(tip.t == doctest::Approx(row.b + kTipGap));  // below
+                        if (row.b + kTipGap + h <= std::min(in.b, a.bottom))
+                            CHECK(tip.t == doctest::Approx(row.b + kTipGap));  // below
                         else CHECK(tip.b == doctest::Approx(row.t - kTipGap));  // near the bottom: above
                         if (row.l + kTipInset + tip.w() <= in.r) CHECK(tip.l == doctest::Approx(row.l + kTipInset));
                         else CHECK(tip.r == doctest::Approx(in.r));  // the last column: moved in
@@ -530,8 +532,9 @@ TEST_CASE("Mod Settings: tooltips at the largest menu text size (150 %) stay ins
                 for (int slot = 0; slot < a.Slots(); ++slot) {
                     Rect row{a.ColX(c) + kBodyL, a.top + slot * kSlot + 5, a.ColX(c) + kBodyR,
                              a.top + (slot + 1) * kSlot - 5};
-                    Rect tip = TipPlace(a.vis, row, kTipTextW * 1.5 + 12, 120, true);
+                    Rect tip = TipPlace(TipRoom(a), row, kTipTextW * 1.5 + 12, 120, true);
                     CHECK(Inside(tip, in));
+                    CHECK(tip.b <= a.bottom + 0.01);
                     CHECK_FALSE(Overlap(tip, row));
                 }
         }
@@ -581,7 +584,7 @@ TEST_CASE("Mod Settings: Cheats and Graphics start without a section title, HUD 
     // Interface: the HUD part rows (Auto / Always shown / Hidden) are there with the HUD layout preset at any value;
     // only the parts' X / Y / size rows wait for Custom.
     std::vector<Row> rows = TabRows("Interface", false);
-    for (const char* name : {"Health bars", "Potions", "Gilt counter", "Gear icon", "Minimap", "Button prompts", "Boss health",
+    for (const char* name : {"Health bars", "Potions", "Gilt and Boatman coins", "Gear icon", "Minimap", "Button prompts", "Boss health",
                              "Combo counter", "Target reticle", "Soul Splitter prompt", "Wrath quick menu"}) {
         CAPTURE(name);
         bool shown = false;

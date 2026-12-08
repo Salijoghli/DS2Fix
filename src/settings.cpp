@@ -246,7 +246,7 @@ std::vector<Setting> Build() {
         static const char* const tip[hudhide::kPartCount] = {
             "Health, wrath and XP bars. Auto: they fade out when idle. Always shown or Hidden.",
             "Potion slots. Auto: they fade out when idle. Always shown or Hidden.",
-            "Gilt counter and pop-ups. Auto: it fades out when idle. Always shown or Hidden.",
+            "Gilt, Boatman coins and pop-ups. Auto: they fade out when idle. Always shown or Hidden.",
             "Hidden: no gear icon, ammo pips, overheat meter or Soul Splitter prompt.",
             "Hidden: no minimap.",
             "Hidden: no button prompts.",
@@ -257,7 +257,7 @@ std::vector<Setting> Build() {
             "Hidden: no wrath quick-select cross (controller; on keyboard it shows Tab / Esc / Space).",
         };
         static const char* const label[hudhide::kPartCount] = {
-            "Health bars", "Potions", "Gilt counter", "Gear icon", "Minimap", "Button prompts", "Boss health",
+            "Health bars", "Potions", "Gilt and Boatman coins", "Gear icon", "Minimap", "Button prompts", "Boss health",
             "Combo counter", "Target reticle", "Soul Splitter prompt", "Wrath quick menu"};
         for (int i = 0; i < hudhide::kPartCount; ++i) {
             const hudhide::PartDef& p = hudhide::kParts[i];
@@ -789,7 +789,7 @@ std::vector<Setting> Build() {
         {L"Gear", L"ControllerPrev", "Pad prev gear"},
         {L"HUD", L"ToggleKey", "HUD key"},
         {L"HUD", L"SplitterPrompt", "Splitter prompt"},
-        {L"HUD", L"Gilt", "Gilt"},
+        {L"HUD", L"Gilt", "Gilt, coins"},  // fits with ": Always shown"
         {L"HUDLayout", L"Preset", "HUD preset"},
         {L"HUDLayout", L"ButtonPromptsX", "Prompts"},
         {L"HUDLayout", L"ButtonPromptsY", "Prompts"},

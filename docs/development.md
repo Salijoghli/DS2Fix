@@ -984,7 +984,7 @@ Per-part rows (`[HUD] <Part> = Auto / Always / Hidden`, `hudhide::kParts`): part
 are hidden with the control's SetVisible(false); the potion slots (`_root.gearmenu`), the wrath quick menu
 (`_root.wrathmenu`, HudWrathMenu, vtable 0x1414306D8; Hud +0x1E8 HudWrathID is logged at the first update) and the
 health bars (HudHealth movie `_root`) with `_visible`. The gear icon takes the pips, the overheat meter and the
-Splitter prompt along. The minimap control's SetVisible only stops its marker pass (HudMinimap draw); the map picture and ring are the hudcanvas clip `_root.hudminimap` (faded by its timeline's alpha), so Hidden also keeps that clip at `_visible = false`. Always = the always-show path (top of hud.cpp). While a row's key is missing, the settings
+Splitter prompt along; the gilt row takes the gem / Boatman coin counter along (a second HudSouls control, found as the HUD layout finds it: `FindBoatman`), for Hidden and Always. The minimap control's SetVisible only stops its marker pass (HudMinimap draw); the map picture and ring are the hudcanvas clip `_root.hudminimap` (faded by its timeline's alpha), so Hidden also keeps that clip at `_visible = false`. Always = the always-show path (top of hud.cpp). While a row's key is missing, the settings
 registry reads the older `Hide<Part>` / `AlwaysShow<Part>` keys (`hudhide::ResolveMode`; Hide wins); writing the row
 removes them. Dev toolkit for tests: `hudcall=_root.wrathmenu.gotoAndStop(on)` forces the wrath menu on,
 `hudget=_root.wrathmenu._visible` reads it back.

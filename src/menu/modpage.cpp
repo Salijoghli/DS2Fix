@@ -798,7 +798,7 @@ bool ShowTipText(const std::string& text, const ml::Rect& anchor, int key, int t
     Num(f + ".textHeight", th);
     double w = std::min(ml::kTipTextW * g_tipScale, tw + 6) + 2 * kTipPad, h = th + 6 + 2 * kTipPad;
     SetNum(f + "._height", th + 8);
-    g_tipRect = ml::TipPlace(g_area.vis, anchor, w, h, over);
+    g_tipRect = ml::TipPlace(over ? ml::TipRoom(g_area) : g_area.vis, anchor, w, h, over);
     std::string tip = kTip;
     gfx::Call(g_root, tip + ".clear");
     Rect(tip, 0, 0, w, h, 0x000000, 78);
@@ -1734,7 +1734,7 @@ Probe ProbeTab(Tab& t) {
 
 // The tooltip, "hovered" on the first, a middle and the last row shown (ShowTip, as the mouse would) and on the tab's
 // icon (ShowIconTip): on screen and drawing letters; a row's right below the row (above it near the bottom, never over
-// it; its left edge kTipInset in, moved in only to stay on screen), the icon's above the icon (not over it); hidden again after.
+// it, never under the page's bottom band; its left edge kTipInset in, moved in only to stay on screen), the icon's above the icon (not over it); hidden again after.
 void ProbeTips(int k, Probe& p) {
     Tab& t = g_tabs[k];
     if (!g_tipOk) {
@@ -1763,7 +1763,7 @@ void ProbeTips(int k, Probe& p) {
         if (ml::Overlap(r, row))
             p.bad.push_back(std::format("tooltip of '{}' over its row ({}, row {})", name, ml::Str(r), ml::Str(row)));
         // Right below the row; right above it only when there is no room below.
-        bool roomBelow = row.b + ml::kTipGap + r.h() <= in.b;
+        bool roomBelow = row.b + ml::kTipGap + r.h() <= std::min(in.b, g_area.bottom);
         double wantT = roomBelow ? row.b + ml::kTipGap : row.t - ml::kTipGap - r.h();
         if (std::fabs(r.t - wantT) > 1)
             p.bad.push_back(std::format("tooltip of '{}' not right {} its row ({}, row {})", name,

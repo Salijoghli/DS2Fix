@@ -72,6 +72,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ### Fixes
 - **Minimap = Hidden** hides the whole minimap, not only the markers on it.
+- **Gilt, coins**: the Gilt row is renamed, and Hidden / Always shown now also covers the Boatman coin counter next
+  to the gilt.
 - **The HUD stays hidden**: with the whole HUD hidden (H), a gear change no longer brings back the gun's ammo pips, and
   the boss health bar no longer shows up when a boss fight starts; the overheat meter, Soul Splitter prompt, potion
   slots and wrath quick menu stay hidden too. Hiding only the boss health bar now also holds during the fight.
