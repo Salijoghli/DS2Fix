@@ -306,7 +306,8 @@ bool TargetFeet(void* obj, float* out) {
 
 void LoadMap() {
     pr::Map m;
-    g_remapRows = config::GetBool(kController, L"Remap", false);
+    // Remapping disabled for now (accessinput.h kRemapAvailable): [Controller] is ignored, the map stays the identity.
+    g_remapRows = kRemapAvailable && config::GetBool(kController, L"Remap", false);
     m.swapSticks = g_remapRows && config::GetBool(kController, L"SwapSticks", false);
     for (int i = 0; i < pr::kCount && g_remapRows; ++i) {
         if (i == pr::Start) continue;  // Start always opens the pause menu
@@ -414,7 +415,11 @@ void Install() {
     else if (uintptr_t a = memory::Resolve(patches::kMashUpdate))
         g_mashHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&MashDetour));
     if (!kAimAssistAvailable) off("aim assist", "AimAssist");
-    input::AddPadStateFilter(&OnPad);  // controller remapping
+    if (!kRemapAvailable)
+        logger::Info("AccessInput: controller remapping: not installed: being designed, disabled for now ([Controller] in "
+                     "DS2Fix.ini is ignored)");
+    // The pad filter does the remapping and stops a controller's auto-run: only when one of them is available.
+    if (kRemapAvailable || kAutoRunAvailable) input::AddPadStateFilter(&OnPad);
     if (!kAutoRunAvailable) off("auto-run", "AutoRunKey and the AutoRun controller target");
     else keymove::SetStickFilter(&OnKeyStick);
     if (!kCameraKeysAvailable) off("camera keys", "CameraLeftKey / CameraRightKey / CameraKeySpeed");

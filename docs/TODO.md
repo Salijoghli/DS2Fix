@@ -231,7 +231,8 @@ Open decisions:
   menu narration (`narration.h` kAvailable), mono audio (`audio.h` kMonoAvailable), flash reduction (`postfx.h`
   kFlashAvailable), item rarity / "level too high" in item names (`menutext.h` kItemTagsAvailable), and in
   `accessinput.h`: lock-on toggle (pad) kLockOnToggleAvailable, hold to mash kHoldToMashAvailable, aim assist
-  kAimAssistAvailable, auto-run key / pad button kAutoRunAvailable, camera turn keys kCameraKeysAvailable.
+  kAimAssistAvailable, auto-run key / pad button kAutoRunAvailable, camera turn keys kCameraKeysAvailable,
+  controller remapping (the Controller tab) kRemapAvailable.
 - [ ] **Test enemy level scaling and the enemy randomizer** in game (2026-12-06: untested, so both are
   disabled for now: `kAvailable = false` in `src/fixes/levelscaling.h` / `randomizer.h`, rows greyed out, ini ignored).
   Test with `DS2Fix_scalingtest` / `DS2Fix_randomizertest`, then set `kAvailable = true` and re-list them.

@@ -6,22 +6,25 @@
 namespace fixes::accessinput {
 // Not checked in game yet: while false a feature's hook / per-frame work is not installed, its [Controls] values in
 // DS2Fix.ini are ignored and its Mod Settings rows are greyed out. Set each to true once it has been checked in game.
-// Controller remapping (the Controller tab) is not gated here; its AutoRun target follows kAutoRunAvailable.
+// Controller remapping (the Controller tab, [Controller]) follows kRemapAvailable; its AutoRun target also needs
+// kAutoRunAvailable.
 constexpr bool kLockOnToggleAvailable = false;  // [Controls] LockOnToggle (controller)
 constexpr bool kHoldToMashAvailable = false;    // [Controls] HoldToMash
 constexpr bool kAimAssistAvailable = false;     // [Controls] AimAssist
 constexpr bool kAutoRunAvailable = false;       // [Controls] AutoRunKey, the AutoRun target of a controller button
 constexpr bool kCameraKeysAvailable = false;    // [Controls] CameraLeftKey / CameraRightKey / CameraKeySpeed
+constexpr bool kRemapAvailable = false;         // [Controller]: the master switch, every button row, SwapSticks
 inline bool LockOnToggleAvailable() { return kLockOnToggleAvailable; }
 inline bool HoldToMashAvailable() { return kHoldToMashAvailable; }
 inline bool AimAssistAvailable() { return kAimAssistAvailable; }
 inline bool AutoRunAvailable() { return kAutoRunAvailable; }
 inline bool CameraKeysAvailable() { return kCameraKeysAvailable; }
+inline bool RemapAvailable() { return kRemapAvailable; }
 
 void Install();  // after gamestate, gearscroll, keymove and enemyinfo
 void Reload();   // re-read the settings (menu)
-// [Controller] Remap is on: the Controller tab's button rows can be changed (else greyed out, Setting::enabled). Any
-// thread.
+// [Controller] Remap is on (and remapping is available): the Controller tab's button rows can be changed (else greyed
+// out, Setting::enabled). Any thread.
 bool RemapOn();
 
 // Aim assist, called by the aim camera's update (camera.cpp) before the game's step: eases the aim camera's yaw /

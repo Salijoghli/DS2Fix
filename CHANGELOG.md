@@ -32,9 +32,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   panel text, the Mod Settings tooltips and the pause menu. `[MenuText] Size`
 - **No blur at 0 % camera shake**: Controls → Camera → **Camera shake** (`[Camera] Shake`) now also scales the screen
   blur that comes with hits, landings and slams; at 0 % there is no shake blur at all, cutscenes included.
-- **Controller tab** in Mod Settings (right after Controls) for **Controller remapping** (off): give any controller
-  button another button's action or none, and **Swap sticks**; each row shows the button's icon and the icon of what
-  it does now. Gameplay only, menus keep the standard buttons. `[Controller]`
+- **Controller tab** in Mod Settings (right after Controls) for **Controller remapping**: give any controller button
+  another button's action or none, and **Swap sticks**; each row shows the button's icon and the icon of what it does
+  now. Gameplay only, menus keep the standard buttons. Disabled for now: its rows are greyed out until it has been
+  checked in game (see below). `[Controller]`
 - **Name your possessed weapon**: once a possessed weapon has all its levels, its item popup in the inventory shows
   **Change Name** (the console version's option) in place of the greyed Upgrade. Type the name over the item header:
   Enter accepts, Esc cancels (both also in the menu's button bar, clickable), an empty name brings back the weapon's
@@ -52,8 +53,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   ShowPrompt`, on): off hides the Skip prompt while Space, Enter or a left click still skip at once.
 - **Disabled for now** (built, greyed out until they have been checked in game; their ini lines are ignored):
   sound captions (being redesigned), menu narration, mono audio, flash reduction, item rarity and "level too high"
-  in item names, and the accessibility controls (lock-on toggle on a controller, hold to mash, aim assist, auto-run,
-  camera turn keys).
+  in item names, the accessibility controls (lock-on toggle on a controller, hold to mash, aim assist, auto-run,
+  camera turn keys) and controller remapping (the Controller tab).
 
 ### Changed
 - **New defaults** (a fresh `DS2Fix.ini`; settings you already have stay as they are): field of view 1.7
