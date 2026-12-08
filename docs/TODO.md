@@ -143,7 +143,7 @@ Accessibility (picture), work/acc-visual:
   mode, back after each. Log `PostFX: centre dot drawn`.
 
 Open decisions:
-- [ ] F2 menu hidden in release builds?
+- [x] F2 menu hidden in release builds? No: it stays in releases (user decision 2026-12-08).
 - [ ] Per-part HUD Hide / Always show: keep applying with every preset (as now) or only with Custom?
 - [ ] Compile the test probes with less optimization (faster builds)?
 
