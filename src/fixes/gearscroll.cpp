@@ -128,6 +128,7 @@
 
 #include "config.h"
 #include "gearlist.h"
+#include "gearownerlogic.h"
 #include "splitteraimlogic.h"
 #include "splitterclicklogic.h"
 #include "fixes/audio.h"
@@ -197,6 +198,9 @@ int g_mountedOff = 0;          // gear owner field with the "mounted on Despair"
 uint32_t g_mountedMask = 0;
 
 std::atomic<void*> g_owner{nullptr};
+using GetPlayer_t = void*(__fastcall*)(void*);
+GetPlayer_t g_getPlayer = nullptr;  // the world's player: the owner's lifetime (gearownerlogic.h)
+gearowner::Watch g_ownerWatch;      // game thread
 std::atomic<WORD> g_padNext{XINPUT_GAMEPAD_DPAD_RIGHT}, g_padPrev{XINPUT_GAMEPAD_DPAD_LEFT};
 std::atomic<int> g_padSteps{0};  // pending controller steps (+ = next)
 WORD g_padLast = 0;              // XInput thread
@@ -341,10 +345,12 @@ bool InImage(const void* p) {
 }
 
 // The gear owner still looks like a live game object: a ref-counted script object, vtable in the exe and the
-// refcount not the 0xdeaddead the game writes when it frees one. It is captured from the game's calls and could be
-// left over from before a level load.
+// refcount not the 0xdeaddead the game writes when it frees one. It is captured from the game's calls; DropGoneOwner
+// drops it when its world goes, this is the check for what is left (its memory is looked up before it is read: a
+// freed world's pages faulted here, logged as first-chance exceptions after the end credits; the guard stays for a
+// page that goes between the look-up and the read).
 bool OwnerAlive(void* owner) {
-    if (!owner) return false;
+    if (!owner || !memory::Readable(owner, 12)) return false;
     __try {
         auto* p = static_cast<char*>(owner);
         return InImage(*reinterpret_cast<void**>(p)) && *reinterpret_cast<uint32_t*>(p + 8) != 0xdeaddeadu;
@@ -820,8 +826,33 @@ bool TickGuarded(void* owner, long dw, int pad, int use) {
     }
 }
 
+void* PlayerRaw() {
+    __try {
+        return g_getPlayer(nullptr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+// No player in the game (its world is gone), a load running or done: the captured owner is dropped or put aside
+// before anything reads it (gearownerlogic.h). The game's getPlayer is only asked outside loads, with an owner.
+void DropGoneOwner() {
+    if (!g_getPlayer) return;  // not found: OwnerAlive is the only check, as before
+    void* owner = g_owner;
+    bool loading = framelimiter::Loading();
+    const void* player = g_ownerWatch.NeedsPlayer(owner, loading) ? PlayerRaw() : nullptr;
+    const void* kept = owner;
+    bool dropped = g_ownerWatch.Frame(kept, loading, player);
+    if (kept != owner) g_owner.compare_exchange_strong(owner, const_cast<void*>(kept));  // a newer call wins
+    static int logs = 0;
+    if (dropped && logs++ < 5)
+        logger::Write(player ? "GearScroll: the gear owner didn't survive the load, waiting for the new one"
+                             : "GearScroll: no player any more (the world went), gear owner dropped");
+}
+
 // Game thread, start of every frame.
 void OnTick() {
+    DropGoneOwner();
     GearRefreshTick();  // also outside gameplay: the swap happens in a scene
     long wheel = input::WheelTotal();
     long dw = wheel - g_lastWheel;
@@ -988,7 +1019,7 @@ int ClickPass() { return g_pass.load(std::memory_order_relaxed); }
 unsigned SplitterClicks() { return g_splitterClicksTotal.load(std::memory_order_relaxed); }
 bool MoveState(void** state, void** desc) {
     void* owner = g_owner;
-    if (!owner || !g_stateOff) return false;
+    if (!g_stateOff || !OwnerAlive(owner)) return false;
     __try {
         auto* st = *reinterpret_cast<char* const*>(static_cast<const char*>(owner) + g_stateOff);
         *state = st;
@@ -1010,7 +1041,10 @@ void SetFocusWheelGear(bool on) {
         logger::Info("GearScroll: wheel during focus with one target {} (F2 Dev > Testing)",
                      on ? "switches gear" : "left to the game (target switch only)");
 }
-void* Owner() { return g_owner; }
+void* Owner() {
+    void* o = g_owner;
+    return OwnerAlive(o) ? o : nullptr;
+}
 
 bool GearRefresh() { return g_refreshOn.load(); }
 void SetGearRefresh(bool on) {
@@ -1297,6 +1331,8 @@ void Reload() {
 void Install() {
     Reload();
     uintptr_t get = memory::Resolve(patches::kGetActiveGear);
+    g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
+    if (!g_getPlayer) logger::Write("GearScroll: getPlayer not found (a gear owner left from a gone world isn't dropped)");
     g_getByHotKey = reinterpret_cast<GetGearByHotKey_t>(memory::Resolve(patches::kGetGearByHotKey));
     g_setActive = reinterpret_cast<SetActiveGear_t>(memory::Resolve(patches::kSetActiveGear));
     g_canSet = reinterpret_cast<CanSetActiveGear_t>(memory::Resolve(patches::kCanSetActiveGear));

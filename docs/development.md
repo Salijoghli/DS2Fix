@@ -1208,6 +1208,19 @@ found through the suspend's getter call) every frame and, while it is set, calls
 on the game thread, as the window procedure does on activation (`Background: the game had paused itself ...`, once).
 fixes::audio takes the suspend's address from fixes::background (the hooked entry no longer matches the pattern).
 
+Game objects DS2Fix keeps between frames die with their world. The wheel gear switch (`gearscroll.cpp`) keeps the
+gear owner (the player, captured from the game's getActiveGear calls) as a raw pointer; when the end credits went back
+to the title it was freed and the four-times-a-second gear check read it (`DINPUT8.dll+0x15ddbf` in build 54eab70 =
+`gearscroll::OwnerAlive`, read of the freed page, 2026-12-08: five first-chance access violations 255 ms apart, the
+log only keeps five), and after a save load at the title the gun fix's input-context hook called the game's item
+lookup on the old owner (`gun::BodyHoldsGun` from `InputContextDetour`; the fault was inside the exe, so the crash
+log wrote a dump, `Darksiders2.exe+0x95fb91` reading owner + 0x48). Both were caught by guards. Now the owner's
+lifetime is the world's (`gearownerlogic.h`, unit tested in `tests/test_gearowner.cpp`): at the start of every frame
+it is dropped when the game's getPlayer has no player, put aside while a load runs and taken back after it only if it
+is still the player (log: `GearScroll: no player any more (the world went), gear owner dropped` / `... didn't survive
+the load ...`, five times a run at most); the game hands the new one with its next getActiveGear call.
+`gearscroll::OwnerAlive` / `Owner()` look the memory up (`memory::Readable`) before reading it, for what is left.
+
 ## How the Where lines work
 
 Once a second during the HUD update (`devtools.cpp` OnWhere, installed even when the rest of the dev toolkit is not)
