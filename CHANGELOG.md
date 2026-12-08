@@ -30,7 +30,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   a second. The HUD is never dimmed.
 - **Centre dot** (off): Accessibility → **Centre dot** (`[Vision] CenterDot`) shows a small dot in the middle of the
   screen during gameplay, against motion sickness, with a size (`CenterDotSize`, 3 px at 1080p) and opacity
-  (`CenterDotOpacity`, 80 %). Hidden in menus, cutscenes, dialogue and photo mode.
+  (`CenterDotOpacity`, 100 %). Hidden in menus, cutscenes, dialogue and photo mode.
 - **Mono audio** (optional, off): Accessibility → Sound → **Mono audio** mixes left and right together so both ears
   (or every speaker) hear the whole game sound. `[Audio] Mono`
 - **Sound captions** (optional, off): Accessibility → Sound → **Sound captions** shows short captions for important
@@ -59,6 +59,14 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   greyed out until remapping is on. All seven tab icons sit inside the tab strip. Gameplay only, menus
   keep the standard buttons. `[Controller]`
 ### Changed
+- **New defaults** (a fresh `DS2Fix.ini`; settings you already have stay as they are): field of view 1.7
+  (`[FOV] Scale`); no black bars when locked on and in cutscenes (`[Camera] NoLockOnBars`, `NoCutsceneBars` = 1);
+  graphics preset Original (`[Graphics] Preset`: stable lighting off, shadow resolution Game, the rest as before);
+  HUD layout preset Compact, worked out for your screen the first time the HUD shows (`[HUDLayout] Preset`); Soul
+  Splitter prompt and wrath quick menu hidden (`[HUD] SplitterPrompt`, `WrathMenu` = Hidden); boss name at the top
+  (`[HUD] BossName` = Top); story recap skipped on load (`[IntroVideos] SkipRecap` = 1); subtitle background and
+  speaker names on (`[Subtitles] Background`, `SpeakerNames` = 1); centre dot opacity 100 % (`[Vision]
+  CenterDotOpacity`; the dot itself stays off).
 - **One row per HUD part**: Interface → HUD now has a row for each part (health bars, potions, gilt counter, gear
   icon, minimap, button prompts, boss health, combo counter, target reticle, Soul Splitter prompt, wrath quick menu)
   with **Auto** (the game's behaviour), **Hidden** and, for the parts the game fades out, **Always shown**

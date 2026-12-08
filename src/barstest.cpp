@@ -323,8 +323,8 @@ void OnTick() {
             g_played += dt;
             if (g_played < g_delay) return;
             logger::Info("BarsTest: start; settings in DS2Fix.ini: NoLockOnBars={} NoCutsceneBars={} (not written)",
-                         config::GetBool(L"Camera", L"NoLockOnBars", false) ? 1 : 0,
-                         config::GetBool(L"Camera", L"NoCutsceneBars", false) ? 1 : 0);
+                         config::GetBool(L"Camera", L"NoLockOnBars", true) ? 1 : 0,
+                         config::GetBool(L"Camera", L"NoCutsceneBars", true) ? 1 : 0);
             if (g_force) {
                 g_queue.push_back({0, Src::Forced});
                 g_queue.push_back({1, Src::Forced});

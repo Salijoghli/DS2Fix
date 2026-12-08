@@ -1,5 +1,5 @@
 // Graphics presets (presetlogic.h): every member is a real setting with valid values, each preset is recognised from
-// its own values, one changed value reads as Custom, and the defaults are Medium.
+// its own values, one changed value reads as Custom, and the defaults are Original.
 #include <doctest/doctest.h>
 
 #include <cwchar>
@@ -95,7 +95,7 @@ TEST_CASE("one changed value reads as Custom") {
     }
 }
 
-TEST_CASE("the menu defaults are the Medium preset") {
+TEST_CASE("the menu defaults are the Original preset") {
     Values v;
     for (auto& m : presets::kMembers) {
         const settings::Setting* s = Find(m.section, m.key);
@@ -104,7 +104,8 @@ TEST_CASE("the menu defaults are the Medium preset") {
         if (s->kind == settings::Kind::Choice) v[Id(m)] = d.text;
         else v[Id(m)] = std::to_wstring(d.f);
     }
-    CHECK(MatchOf(v) == presets::kMedium);
+    CHECK(MatchOf(v) == presets::kOriginal);
+    CHECK(presets::kDefault == presets::kOriginal);
 }
 
 TEST_CASE("values compare as numbers when both are numbers, else as text") {

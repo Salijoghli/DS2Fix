@@ -105,7 +105,7 @@ SafetyHookMid g_recapHook;
 uintptr_t g_recapSkipTo = 0;  // no-storyboard branch of the load-state update
 std::atomic<bool> g_skipRecap{true};
 
-void LoadSettings() { g_skipRecap = config::GetBool(kSection, L"SkipRecap", false); }
+void LoadSettings() { g_skipRecap = config::GetBool(kSection, L"SkipRecap", true); }
 
 // At `mov byte [rbx+0x72], 1` (show storyboard); r14 = storyboard object, [r14+0x30] = its ID.
 void OnStoryboardLoad(safetyhook::Context& ctx) {

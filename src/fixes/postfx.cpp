@@ -143,7 +143,7 @@ std::atomic<float> g_flash{0.0f};           // flash reduction strength 0..1
 std::atomic<uint32_t> g_flashRuns{0};
 std::atomic<bool> g_dot{false};
 std::atomic<float> g_dotSize{3.0f};         // radius in pixels at 1080p
-std::atomic<float> g_dotOpacity{0.8f};      // 0..1
+std::atomic<float> g_dotOpacity{1.0f};      // 0..1
 std::atomic<uint32_t> g_dotRuns{0};
 
 // Hook counters for GetTestState (render thread writes, any thread reads; a relaxed add per hook per frame).
@@ -1706,7 +1706,7 @@ void LoadSettings() {
     g_flash = std::clamp(config::GetFloat(kVision, L"FlashReduction", 0.0f), 0.0f, 100.0f) / 100.0f;
     g_dot = config::GetBool(kVision, L"CenterDot", false);
     g_dotSize = std::clamp(config::GetFloat(kVision, L"CenterDotSize", 3.0f), accvisual::kDotMin, accvisual::kDotMax);
-    g_dotOpacity = std::clamp(config::GetFloat(kVision, L"CenterDotOpacity", 80.0f), 10.0f, 100.0f) / 100.0f;
+    g_dotOpacity = std::clamp(config::GetFloat(kVision, L"CenterDotOpacity", 100.0f), 10.0f, 100.0f) / 100.0f;
 }
 
 bool Hook(SafetyHookMid& out, const PatchSpec& spec, safetyhook::MidHookFn fn) {

@@ -29,7 +29,7 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 **Display and graphics**
 - Borderless fullscreen, wider field of view, more draw distance, stable lighting, shadow resolution
 - Graphics presets, ambient occlusion, film grain and other post effects; bloom above 1 keeps lava coloured
-- Optional: no black bars when locked on or in cutscenes
+- No black bars when locked on or in cutscenes
 - Optional Vulkan renderer (DXVK, included)
 - The game keeps running when you Alt-Tab away
 

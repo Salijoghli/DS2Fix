@@ -399,7 +399,7 @@ TEST_CASE("the HUD layout Preset setting lists the presets and Custom, and its m
     REQUIRE(p != nullptr);
     REQUIRE(p->choices.size() == hp::kCount + 1);
     for (int i = 0; i <= hp::kCount; ++i) CHECK(std::wstring(p->choices[i]) == hp::kNames[i]);
-    CHECK(std::wstring(p->defText) == L"Original");
+    CHECK(std::wstring(p->defText) == L"Compact");
     CHECK(p->apply != nullptr);
     CHECK(std::string(p->group) == "Interface/HUD layout");
     for (auto* part : hp::kPartKeys)
@@ -410,6 +410,56 @@ TEST_CASE("the HUD layout Preset setting lists the presets and Custom, and its m
         }
     CHECK_FALSE(hp::IsMember(L"HUDLayout", L"Preset"));
     CHECK_FALSE(hp::IsMember(L"HUD", L"HealthX"));
+}
+
+TEST_CASE("the preset line: a missing line is the default preset while no part was moved") {
+    CHECK(hp::kDefault == hp::kCompact);
+    CHECK(hp::LineLevel(L"Compact", true) == hp::kCompact);
+    CHECK(hp::LineLevel(L"compact", false) == hp::kCompact);  // a preset's own values (fixes/hud.cpp keeps it up to date)
+    CHECK(hp::LineLevel(L"Large", true) == hp::kLarge);
+    CHECK(hp::LineLevel(L"Custom", true) == hp::kCustom);
+    CHECK(hp::LineLevel(L"", true) == hp::kDefault);
+    CHECK(hp::LineLevel(nullptr, true) == hp::kDefault);
+    CHECK(hp::LineLevel(L"", false) == hp::kCustom);  // an older ini with a part moved: kept as it is
+    CHECK(hp::LineLevel(L"Original", true) == hp::kOriginal);
+    CHECK(hp::LineLevel(L"Original", false) == hp::kCustom);
+    CHECK(hp::LineLevel(L"bogus", true) == hp::kOriginal);
+    CHECK(hp::LineLevel(L"bogus", false) == hp::kCustom);
+}
+
+// First start with the shipped ini (Preset = Compact, no part values worked out yet): the menu shows Compact, the part
+// rows read the game's place (0 / 0 / 100) and stay hidden, and fixes/hud.cpp works Compact out for the screen once
+// the parts are first measured (LineLevel is Compact, so UpdatePresets applies it). Without the line the same.
+TEST_CASE("a fresh ini comes out as Compact at first start") {
+    auto path = std::filesystem::temp_directory_path() / "ds2fix_hudpreset_fresh.ini";
+    const settings::Setting* preset = Find(L"HUDLayout", L"Preset");
+    const settings::Setting* x = Find(L"HUDLayout", L"HealthX");
+    const settings::Setting* sc = Find(L"HUDLayout", L"HealthScale");
+    REQUIRE(preset != nullptr);
+    REQUIRE(x != nullptr);
+    REQUIRE(sc != nullptr);
+    for (const char* text : {"[HUDLayout]\nPreset = Compact\n",
+                             "[HUDLayout]\nPreset = Compact\nHealthX = 0\nHealthY = 0\nHealthScale = 100\n",
+                             "[HUDLayout]\n", ""}) {
+        CAPTURE(text);
+        std::ofstream(path, std::ios::trunc) << text;
+        config::Init(path.wstring());
+        CHECK(settings::Read(*preset).text == L"Compact");
+        CHECK(hp::LineLevel(config::GetString(L"HUDLayout", L"Preset").c_str(), true) == hp::kCompact);
+        CHECK(settings::Read(*x).f == doctest::Approx(0.0f));
+        CHECK(settings::Read(*sc).f == doctest::Approx(100.0f));
+        CHECK_FALSE(settings::Visible(*x));
+        // fixes/hud.cpp applies the line (here without measurements: values kept); a missing line is written down so
+        // the preset stays Compact once its values are in.
+        settings::ApplyHudLayoutPreset();
+        CHECK(config::GetString(L"HUDLayout", L"Preset") == L"Compact");
+        CHECK(settings::Read(*preset).text == L"Compact");
+    }
+    // An older ini without the line but with a part moved keeps its layout (Custom), nothing is worked out.
+    std::ofstream(path, std::ios::trunc) << "[HUDLayout]\nHealthX = 40\n";
+    config::Init(path.wstring());
+    CHECK(settings::Read(*preset).text == L"Custom");
+    std::filesystem::remove(path);
 }
 
 TEST_CASE("moving a part by hand turns the HUD preset into Custom (it stays Custom back at the default)") {
