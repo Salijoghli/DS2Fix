@@ -290,6 +290,10 @@ double g_lastItemAt = 0;
 }  // namespace
 
 void Install() {
+    if (!kAvailable) {
+        logger::Info("Narration: not installed: being designed, disabled for now ([Narration] in DS2Fix.ini is ignored)");
+        return;
+    }
     Reload();
     framelimiter::AddTickListener(&OnTick);
     hud::AddDrawListener(&OnDraw);
@@ -297,6 +301,7 @@ void Install() {
 }
 
 void Reload() {
+    if (!kAvailable) return;
     bool was = g_enabled.load();
     bool on = config::GetBool(L"Narration", L"Enabled", false);
     std::wstring voice = config::GetString(L"Narration", L"Voice");
@@ -322,6 +327,7 @@ void Reload() {
 bool Enabled() { return g_enabled.load(std::memory_order_relaxed); }
 
 void Say(const std::string& text, bool always) {
+    if (!kAvailable) return;
     if (!always && !g_enabled.load(std::memory_order_relaxed)) return;
     if (g_failed.load(std::memory_order_relaxed)) return;
     std::string clean = nl::CleanText(text);
