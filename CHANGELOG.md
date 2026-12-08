@@ -102,7 +102,6 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   potion slots and wrath quick menu stay hidden too. Hiding only the boss health bar now holds during the fight.
 - **Skip prompt over the subtitles**: while a subtitle line is up, the button prompts (the Skip prompt among them)
   move out of its way, with every HUD layout, corner and subtitle size.
-- **Large subtitles** stay fully on screen (the last line of a 200 % subtitle was below the screen at 1440p).
 - **No stutter every 10 seconds with ambient occlusion on**: DS2Fix's ambient occlusion no longer makes the game
   wait for the graphics card every 10 s (a short freeze each time, also when leaving menus).
 - **Space skips dialogue lines again** after a talk that ended at its topic choice (a game bug).
