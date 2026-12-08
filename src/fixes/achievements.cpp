@@ -25,6 +25,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "smallfixlogic.h"
 #include "timing.h"
 
 namespace fixes::achievements {
@@ -55,25 +56,13 @@ void CheckAll() {
     __try {
         void* s = g_api.stats();
         if (!s) return;
+        smallfix::Bfa v = smallfix::BfaVerdict(g_api.num(s), [&](uint32_t i, const char*& name, bool& got) {
+            name = g_api.name(s, i);
+            return name && *name && g_api.get(s, name, &got);
+        });
+        if (v == smallfix::Bfa::kDone) g_done = true;
+        if (v != smallfix::Bfa::kUnlock) return;
         uint32_t n = g_api.num(s);
-        if (n < 2 || n > 1000) return;
-        bool found = false;
-        for (uint32_t i = 0; i < n; ++i) {
-            const char* name = g_api.name(s, i);
-            if (!name || !*name) return;
-            bool got = false;
-            if (!g_api.get(s, name, &got)) return;
-            if (std::strcmp(name, kAll) == 0) {
-                if (got) {  // already unlocked
-                    g_done = true;
-                    return;
-                }
-                found = true;
-            } else if (!got) {
-                return;  // something left to do
-            }
-        }
-        if (!found) return;
         bool ok = g_api.set(s, kAll) && g_api.store(s);
         g_done = ok;
         logger::Info("Achievements: all {} others unlocked on Steam, BFA unlocked{}", n - 1, ok ? "" : " (Steam refused)");

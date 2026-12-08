@@ -41,6 +41,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "smallfixlogic.h"
 
 namespace fixes::bloodless {
 namespace {
@@ -148,9 +149,9 @@ void OnKillSent(safetyhook::Context& ctx) {
     void* player = Player();
     bool credited = false, ok = false;
     // Death's own kills and his horse's already reach him; anything else (summons, other enemies, no attacker) doesn't.
-    bool notDeath = player && attacker != player && !(attacker && IsA(attacker, kHorseHash));
     bool shapeOk = ctx.r15 == ctx.rbx + kHitHandle;  // the function's own layout; never call with anything else
-    if ((bloodless || testAll) && notDeath && shapeOk) {
+    if (smallfix::CreditToDeath(bloodless, testAll, player != nullptr, attacker && attacker == player,
+                                attacker && attacker != player && IsA(attacker, kHorseHash), shapeOk)) {
         ok = Send(player, victim, hit);
         credited = true;
         ++g_credited;

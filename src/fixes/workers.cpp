@@ -20,17 +20,18 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "smallfixlogic.h"
 
 namespace fixes::workers {
 namespace {
-constexpr DWORD kMaxProcessors = 8;
+constexpr DWORD kMaxProcessors = smallfix::kMaxProcessors;
 constexpr int kCountSlot = 0x20 / 8;
 
 int __fastcall ProcessorCount(void*) {
     SYSTEM_INFO si{};
     GetSystemInfo(&si);
     DWORD n = si.dwNumberOfProcessors;
-    if (n <= kMaxProcessors) return static_cast<int>(n);
+    if (smallfix::CappedProcessors(n) == n) return static_cast<int>(n);
     static LONG logged = 0;
     if (!InterlockedExchange(&logged, 1))
         logger::Info("Workers: {} logical processors, job system capped at {} (so {} worker threads)", n,
