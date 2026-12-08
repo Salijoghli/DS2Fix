@@ -196,6 +196,11 @@ def finish(drv, gdll, orig):
     pat = re.search(r'patches: (\d+) found, (\d+) missing', log)
     row('Startup log', 'game', 'PASS' if pat and pat.group(2) == '0' and not bad else 'FAIL',
         (pat.group(0) if pat else 'no patches: line') + ('; ' + bad[0][:120] if bad else ''))
+    # Actor light released once (the exit crash at +0x524B1F): Samael's level unloads lit door locks / keys.
+    if 'Intro_Cine' in log:
+        once = re.search(r'ActorLight: an actor.s light released once instead of twice.*', log)
+        row('Actor light released once', 'game', 'PASS' if once else 'FAIL',
+            once.group(0)[:120] if once else 'no "ActorLight: ... released once" line after the Samael level')
     if not drv.running():
         rc, out = run([PY, '-I', os.path.join(SESSION, 'restore.py'), 'R'], timeout=600)
         tail = [l for l in out.splitlines() if re.search(r'ALL MATCH|MISMATCH|FILE SET|BACKUPS|ZIPS', l)]

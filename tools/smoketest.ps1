@@ -55,7 +55,8 @@ $required = @(
     'KeyMove: keyboard move stick hooked at',
     'HUD: hooked at',
     'Shadows: hooked at',
-    'Lighting: hooked at'
+    'Lighting: hooked at',
+    'ActorLight: installed'
 ) + $Expect
 
 # Lines that mean something is wrong. Matched case-sensitively, so "Crash logger installed" doesn't trip "CRASH:".

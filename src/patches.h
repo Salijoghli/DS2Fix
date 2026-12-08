@@ -673,6 +673,15 @@ inline constexpr PatchSpec kSunCascadeEye{
 inline constexpr PatchSpec kSunCascadeFitDone{
     "shadows.sunCascadeFitDone", "44 89 B8 A4 02 00 00 48 8B 0E E8 ?? ?? ?? ?? 41 FF C7 48 83 C6 08 44 0F 28 CE 44 3B BB A0 02 00 00",
     15, 0x7CCBDD, 0};
+// Actor omni light removal (0x140524AD4, Actor::enableOmniLight(false, now) and the end of the light's fade-out):
+// `mov rcx, [rbx+0x258]` right after the light is taken out of the scene, the first of its two releases (rbx = actor,
+// [rbx+0x258] = the light). Skip = the second release (`mov rcx, [rbx+0x258]` at 0x140524B13), which also clears the
+// pointer. The second `lock dec` (0x140524B1F) was the exit crash.
+inline constexpr PatchSpec kActorLightRelease{
+    "actorlight.release",
+    "40 53 48 83 EC 20 48 8B D9 C6 81 60 02 00 00 00 48 8B 89 58 02 00 00 48 85 C9 74 ?? E8 ?? ?? ?? ?? 48 8B 8B 58 02 "
+    "00 00 F0 FF 49 08 75 ?? C7 41 08 AD DE AD DE 48 8B 01 BA 01 00 00 00 FF 10 48 8B 8B 58 02 00 00",
+    0x21, 0x524AF5, 0x1E};
 // Lighting: in the light submit (0x1408BF930), `mov eax, [rsi+0x170]` where all the LOD fade paths join; xmm6 =
 // the final intensity factor about to be multiplied into the light colour (rsi = light component, rdi = record).
 inline constexpr PatchSpec kLightFade{
@@ -1914,7 +1923,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade, kActorLightRelease,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
