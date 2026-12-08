@@ -35,6 +35,17 @@ inline Rect Visible(bool known, double x, double y, double w, double h) {
     return {x, y, x + w, y + h};
 }
 
+// The part of the visible area that is on the screen: the subtitle movie's viewport (vpL, vpT, vpW x vpH pixels,
+// showing `vis`) can reach past the back buffer (bufW x bufH): at 2560x1440 it runs from y ~1192 to ~1491, so a block
+// that fit Stage.visibleRect still lost its last line below the screen (session 2026-12-08-4, size 200 %).
+inline Rect OnScreen(const Rect& vis, double vpL, double vpT, double vpW, double vpH, double bufW, double bufH) {
+    if (vis.w() <= 0 || vis.h() <= 0 || vpW <= 0 || vpH <= 0 || bufW <= 0 || bufH <= 0) return vis;
+    double kx = vis.w() / vpW, ky = vis.h() / vpH;  // stage units per pixel
+    Rect r{std::max(vis.l, vis.l + (0 - vpL) * kx), std::max(vis.t, vis.t + (0 - vpT) * ky),
+           std::min(vis.r, vis.l + (bufW - vpL) * kx), std::min(vis.b, vis.t + (bufH - vpT) * ky)};
+    return r.w() > 0 && r.h() > 0 ? r : vis;
+}
+
 // The field width (subtitleText units) for size factor k: the game's 1000, narrower when k times it wouldn't fit the
 // visible width, so a larger text wraps into more lines instead of running off the screen.
 inline double FieldWidth(const Rect& vis, double k) {
