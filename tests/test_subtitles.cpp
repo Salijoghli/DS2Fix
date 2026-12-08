@@ -99,13 +99,135 @@ TEST_CASE("subtitles: the speaker comes from the voice event's last part") {
     // Someone else's line about Death, unknown speakers, not a voice.
     CHECK(SpeakerOf("vo_player_death_wicked_killington_03_a") == nullptr);
     CHECK(SpeakerOf("vo_player_death_skeleton_general_03") == nullptr);
-    CHECK(SpeakerOf("vo_z3_mqx_dlg40_line02_scribe") == nullptr);
     CHECK(SpeakerOf("vo_combat_legion_04") == nullptr);
     CHECK(SpeakerOf("UI_item_select") == nullptr);
     CHECK(SpeakerOf("play_deathgrip") == nullptr);
     CHECK(SpeakerOf("") == nullptr);
     CHECK(IsVoice("vo_greet_uriel_01_b"));
     CHECK_FALSE(IsVoice("Play_Footstep_Stone"));
+}
+
+TEST_CASE("subtitles: every speaker part of the game's dialogue lines has a name") {
+    struct Case {
+        const char* event;
+        const char* name;
+    };
+    // One line event per speaker part after "lineNN_" in scripts.obsp.
+    const Case lines[] = {
+        {"vo_z1_mq1_dlg13_line01_death", "Death"},
+        {"vo_z1_mq3_dlg01_line01_deathbod", "Death"},
+        {"vo_z2_mq5_dlg06_line04_ostegoth", "Ostegoth"},
+        {"vo_z1_sq5_dlg02_line02_forge_sis", "Alya"},
+        {"vo_z1_sq12_dlg01_line02_maker_sha", "Muria"},
+        {"vo_z1_sq9_dlg01_line02_maker_you", "Karn"},
+        {"vo_z2_sq1_dlg01_line02_chancellor", "Chancellor"},
+        {"vo_z3_mq1_dlg09c_line02_uriel", "Uriel"},
+        {"vo_z1_mq1_dlg12_line02_maker_war", "Thane"},
+        {"vo_z2_mq5_dlg01_line02_crowfather", "Crowfather"},
+        {"vo_z1_mq1_dlg04_line02_maker_eld", "Eideard"},
+        {"vo_z3_sq3_dlg01_line02_angel_guard", "Nathaniel"},
+        {"vo_dlc_90_dlg01_line02_hunter", "Hunter"},
+        {"vo_z2_sq6_dlg01_line02_blade_mas", "Draven"},
+        {"vo_z1_sq6_dlg01_line02_shattered_con", "Shattered Guardian"},
+        {"vo_dlc_60_dlg01_line02_mad_smith", "Mad Smith"},
+        {"vo_z3_mq1_dlg08b_line02_archon", "Archon"},
+        {"vo_z2_mq3_dlg02b_line03_dead_king", "Dead King"},
+        {"vo_z1_sq11_dlg01_line02_crunch", "Blackroot"},
+        {"vo_z2_mq3_dlg01_line02_judicator", "Judicator"},
+        {"vo_z4_mq2_dlg01_line02_lilith", "Lilith"},
+        {"vo_zx_sq1_dlg01_line02_vulgrim", "Vulgrim"},
+        {"vo_z3_mqx_dlg40_line02_scribe", "Scribe"},
+        {"vo_z1_mq6_dlg01_line02_sleep_war", "Warden"},
+        {"vo_dlc_60_dlg08_line01_forge", "Forge"},
+        {"vo_z1_sq6_dlg01_line02_sleeping_war", "Warden"},
+        {"vo_z2_mq3_dlg01_line02_phariseer", "Phariseer"},
+        {"vo_z2_mq1_dlg01_line02_throne_gua", "Throne Guard"},
+    };
+    for (const Case& c : lines) {
+        INFO(c.event);
+        const char* who = SpeakerOf(c.event);
+        REQUIRE(who != nullptr);
+        CHECK(std::string(who) == c.name);
+    }
+    // The barks and cutscene events of the same characters.
+    const Case barks[] = {
+        {"vo_pickup_heartstone_youngin_03_a", "Karn"},
+        {"vo_combat_maker_warrior_02", "Thane"},
+        {"vo_task_incomplete_warrior_01_b", "Thane"},
+        {"Vo_Cut_05_Maker_Elder_05", "Eideard"},
+        {"vo_greet_elder_01", "Eideard"},
+        {"vo_farewell_forge_brother_01", "Valus"},
+        {"vo_greet_blade_master_01_a", "Draven"},
+        {"vo_greet_sleep_war_01", "Warden"},
+        {"vo_cut_07_1_sleeping_warden_04", "Warden"},
+        {"vo_attention_throne_guard_1_01_a", "Throne Guard"},
+        {"vo_greet_throne_guard_2_02", "Throne Guard"},
+        {"vo_greet_shattered_con_01", "Shattered Guardian"},
+        {"vo_task_accept_crunch_01", "Blackroot"},
+        {"vo_buy_angel_guard_02_b", "Nathaniel"},
+        {"vo_welcome_crucible_champion_12", "Kargon"},
+        {"vo_combat_samael_03", "Samael"},
+        {"vo_summon_judicator_01_a", "Judicator"},
+        {"vo_combat_phariseer_02", "Phariseer"},
+        {"vo_cut_9a_absalom_01", "Absalom"},
+        {"vo_greet_dead_king_01", "Dead King"},
+        {"vo_combat_forge_03", "Forge"},
+    };
+    for (const Case& c : barks) {
+        INFO(c.event);
+        const char* who = SpeakerOf(c.event);
+        REQUIRE(who != nullptr);
+        CHECK(std::string(who) == c.name);
+    }
+    // Barks two characters share (the Mad Smith's shop, the Hunter's fight): no name. Generic markers: none.
+    CHECK(SpeakerOf("vo_buy_maker_warrior_01") == nullptr);
+    CHECK(SpeakerOf("vo_no_info_warrior_02_a") == nullptr);
+    CHECK(SpeakerOf("vo_combat_absalom_03_a") == nullptr);
+    CHECK(SpeakerOf("vo_player_ko_absalom_02_b") == nullptr);
+    CHECK(SpeakerOf("VO_Maker_Warrior_Start") == nullptr);
+    CHECK(SpeakerOf("VO_Maker_Warrior_End") == nullptr);
+    CHECK(SpeakerOf("vo_maker_youngin_stop") == nullptr);
+    // The game's text keys for the names it has.
+    CHECK(std::string(FindSpeaker("vo_z1_mq1_dlg12_line02_maker_war")->key) == "$Character.Thane.Name");
+    CHECK(std::string(FindSpeaker("vo_greet_youngin_01")->key) == "$UI.Karn");
+    CHECK(FindSpeaker("vo_z1_mq1_dlg04_line02_maker_eld")->key == nullptr);
+}
+
+TEST_CASE("subtitles: the line's own voice event wins over the markers around it") {
+    CHECK(IsLineEvent("vo_z1_mq1_dlg12_line02_maker_war"));
+    CHECK(IsLineEvent("vo_z1_mq1_dlg08_line02a_forge_sis"));
+    CHECK_FALSE(IsLineEvent("VO_Maker_Warrior_Start"));
+    CHECK_FALSE(IsLineEvent("vo_greet_uriel_01_b"));
+    CHECK_FALSE(IsLineEvent("vo_lineup_x"));
+    // As the game posts them (DS2Fix.log): the previous line's end markers, the line, its start marker, all at once.
+    VoiceEvent ev[8] = {
+        {"VO_Maker_Warrior_End", 1000, 1},
+        {"VO_Maker_Warrior_End", 1000, 2},
+        {"vo_z1_mq1_dlg12_line02_maker_war", 1000, 3},
+        {"VO_Maker_Warrior_Start", 1000, 4},
+    };
+    int at = PickVoice(ev, 8, 0, 0);
+    REQUIRE(at == 2);
+    CHECK(std::string(SpeakerOf(ev[at].name)) == "Thane");
+    // Used events don't count again; a newer line event is taken.
+    ev[4] = {"VO_Maker_Warrior_End", 5000, 5};
+    ev[5] = {"vo_z1_mq1_dlg13_line01_death", 5000, 6};
+    ev[6] = {"VO_Maker_Warrior_Start", 5010, 7};
+    CHECK(PickVoice(ev, 8, 4, 1000) == 5);
+    // Too old (before the window): none. Only markers: the newest.
+    CHECK(PickVoice(ev, 8, 4, 6000) == -1);
+    CHECK(PickVoice(ev, 8, 6, 1000) == 6);
+    // No line event: a known speaker beats a newer marker.
+    VoiceEvent barks[3] = {{"vo_greet_uriel_01_b", 100, 1}, {"VO_Uriel_Start", 110, 2}, {}};
+    CHECK(PickVoice(barks, 3, 0, 0) == 0);
+    // A line event beats a newer bark with a known speaker.
+    VoiceEvent mixed[3] = {{"vo_z3_mq1_dlg09c_line02_uriel", 100, 1}, {"vo_ko_death_02", 120, 2}, {}};
+    CHECK(PickVoice(mixed, 3, 0, 0) == 0);
+    // Two line events: the newest.
+    VoiceEvent two[2] = {{"vo_z1_mq1_dlg13_line01_death", 100, 1}, {"vo_z1_mq1_dlg13_line02_maker_war", 120, 2}};
+    CHECK(PickVoice(two, 2, 0, 0) == 1);
+    VoiceEvent none[1] = {};
+    CHECK(PickVoice(none, 1, 0, 0) == -1);
 }
 
 TEST_CASE("subtitles: the name goes in front of the first word, inside the line's tags") {
