@@ -58,6 +58,7 @@ bool g_holdBlock = false;
 std::atomic<bool> g_eatEscRelease{false};
 ULONGLONG g_closedAt = 0;
 UINT g_cursorMsg = 0;  // registered message: the window thread sets the Windows cursor (wParam 1 = menu open: none)
+bool (*g_textListener)(unsigned, uintptr_t, intptr_t) = nullptr;  // SetTextListener
 
 using settings::Narrow;
 
@@ -99,6 +100,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetWindowsCursor(g_initialized && g_open);
         return TRUE;  // as the game does (it sets no shape)
     }
+    if (g_textListener && !g_open && (msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_CHAR) &&
+        g_textListener(msg, static_cast<uintptr_t>(wp), static_cast<intptr_t>(lp)))
+        return 0;
     if (g_initialized && (g_open || cameditor::Active() || photomode::Active())) {
         // Mouse comes from raw input (see FeedMouse); only keyboard/char/focus messages go to ImGui (the camera
         // editor's panel reads its keys itself; the pointer stays as in gameplay).
@@ -310,6 +314,8 @@ void InstallEarly() {
     cb.onPresent = &OnPresent;
     d3d9hook::SetCallbacks(cb);
 }
+
+void SetTextListener(bool (*fn)(unsigned, uintptr_t, intptr_t)) { g_textListener = fn; }
 
 void Reload() { g_menuKey = config::GetKey(L"Menu", L"Key", VK_F2); }
 

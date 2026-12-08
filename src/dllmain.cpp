@@ -51,6 +51,7 @@
 #include "fixes/postfx.h"
 #include "fixes/radialmenu.h"
 #include "fixes/sacrifice.h"
+#include "fixes/rename.h"
 #include "fixes/savebackup.h"
 #include "fixes/sacrificefire.h"
 #include "fixes/sacrificescript.h"
@@ -155,6 +156,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
     fixes::inventorygrid::Install();   // after appearancemenu: pads the grid list after the catalog filled it
+    fixes::rename::Install();  // after itemhelp, sacrifice and appearancemenu (popup rows): possessed weapon names
     fixes::menustuck::Install();  // after gamestate and hud: an invisible menu holding the input (#18)
     fixes::shop::Install();  // after itemhelp (window lookups feed gamestate) and gamestate
     fixes::devtools::Install(g_dir);   // dev toolkit (F2 Dev tab, DS2Fix_devtest); after cheats, hud and worldmap
