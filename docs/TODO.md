@@ -150,6 +150,14 @@ Open decisions:
 ## Open
 
 ### Before 1.0
+- [ ] **Sound captions redesign** (2026-12-08, user): in a large-enemy fight only "Large enemy moving" (footsteps)
+  showed, nothing for attacks, all "(ahead / no place)"; captions moving around the screen read badly. Plan:
+  (1) combat captions from the game's own combat events (an enemy starting an attack on Death, heavy / unblockable
+  wind-up, roar, summon, spawn, alerted), so every enemy and boss is covered without per-enemy names, with the
+  actor's position for direction; (2) sound-name rules only for world / UI sounds, plus a tool listing every sound
+  event in the game data with no caption; (3) one fixed place (bottom centre above the subtitles, never over
+  them), direction as an arrow in the line ("<- Enemy attack", "Roar (behind)"), at most 3 lines, priority for
+  attacks, a continuing sound shown once while it lasts. Test data: the session of 2026-12-08 (event names).
 - [ ] **Next release ships the user's DS2Fix.ini values as the defaults** (2026-12-08, user request; BossName = Top
   included). At release: diff the user's game-folder DS2Fix.ini against the repo's, show the user the changed values,
   carry them into the repo DS2Fix.ini and the code defaults; leave out [KeyCombos] entries and anything personal.
