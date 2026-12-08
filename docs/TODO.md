@@ -14,7 +14,10 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   scroll bar, the stats panel, a category button or a prompt works as before and never turns him; dragging from a
   tile across Death does nothing; with the item popup open no drag; right stick left / right turns him, up / down
   still moves the grid; close and reopen: he faces front. Direction: drag right should turn his front to the right
-  (if it feels reversed, flip the sign in DragYaw / StickYaw).
+  (if it feels reversed, flip the sign in DragYaw / StickYaw). 2026-12-08: first test FAIL (no visible turn: the game's
+  yaw is in degrees, DS2Fix added radians); fixed on work/dollrotate2 and checked by agent in game (drag right / left
+  turns him, release holds, reopen faces front, refusals as before). Open for the user: the feel (speed, direction)
+  and the right stick (the session can't drive a pad).
 - [ ] **No AO stutter every 10 s; listener timing** (2026-12-08, branch work/perf; docs/development.md, Performance):
   the ambient occlusion depth check no longer waits for the GPU; the long frame line names the slowest DS2Fix listener
   and the Perf / long frame lines count DS2Fix's HUD work. Check (objective, in one session): AO 100 %, 3 minutes
@@ -310,7 +313,11 @@ Open decisions:
   rotate-by-mouse wish. Findings (docs/development.md, "How turning Death in the inventory works"): the doll's
   camera is level at a height from PaperDollDesc and the zoom (data), so a tall look past the frustum's top is cut;
   fix = raise the camera / move it back a little after the game's update, once the `DollRotate: inventory doll` log
-  values and a screenshot with a tall look are in (feet must stay in).
+  values and a screenshot with a tall look are in (feet must stay in). 2026-12-08 findings: every doll logs zoom 0, camera distance
+  90..60, height 30..45 (start: distance 90, height 30); at 2560x1440 the tips of Death's own mask horns end exactly
+  at the picture's top edge and look flattened, with the default look and the whole Abyssal set alike (not the armor);
+  the boots end ~12 stage units above the bottom. Fix idea: raise the camera height a few units after the game's update
+  (check feet); the view's FOV not read yet.
 - [ ] Blurry inventory model (#76): capture the doll view's render target / viewport in game, then size it with the
   resolution.
 - [ ] Ash Town doors (#44): the arena fix covers it; edge cases (wave 2 trigger, DLC3_Rm05a legion) need a repro save.

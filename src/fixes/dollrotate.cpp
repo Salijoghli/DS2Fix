@@ -4,16 +4,16 @@
 // visual into a render target the inventory movie shows as the bitmap "!paperdoll-nopack" (shape 136 at depth 1 of
 // _root.m_PageMC, the quad x 490..1002, y 100..612). The game has the turning built in: PaperDoll::update adds the
 // active input map's right stick X (keyboard map: the mouse look axis) times the desc's turn speed to the doll's yaw
-// (doll+0x1D4) and puts the yaw on Death's root node each frame. On PC the CharacterMenu switches that input off when
-// it opens (the platform mode is PC), so neither the stick nor the mouse turned Death; letting the game read its input
-// again would turn him with every mouse movement (the mouse look axis) and zoom him with the right stick's up / down,
-// which DS2Fix already uses to move through the grid (menuscroll). So DS2Fix changes the yaw itself, before the
-// game's update applies it:
+// (doll+0x1D4, in degrees) and puts the yaw on Death's root node each frame. On PC the CharacterMenu switches that
+// input off when it opens (the platform mode is PC), so neither the stick nor the mouse turned Death; letting the game
+// read its input again would turn him with every mouse movement (the mouse look axis) and zoom him with the right
+// stick's up / down, which DS2Fix already uses to move through the grid (menuscroll). So DS2Fix changes the yaw itself,
+// before the game's update applies it:
 //   - Mouse: a left button press on the picture that is not on a clickable clip (the item panel and grid,
 //     m_ItemSelection; the category list; the stats panel m_Stats; the header backdrop: AS2 hitTest with the shape
 //     flag, visible clips only) and not while the item popup is open starts a drag; moving left / right turns Death
-//     (dollrotatelogic.h: across the whole picture = one turn), the release ends it. The press itself still reaches the
-//     game (nothing clickable is under it). The wheel is left to the grid.
+//     (dollrotatelogic.h: across the whole picture = one turn, drag right = his front turns right), release ends it.
+//     The press itself still reaches the game (nothing clickable is under it). The wheel is left to the grid.
 //   - Right stick left / right turns him at the desc's own turn speed (PaperDollDesc +0x58, the console's speed), only
 //     while the game's own input stays off (if it were on, the game turns him itself).
 // The game makes a new doll each time the inventory opens (createPaperDoll copies PaperDollInitialYaw), so Death faces
@@ -180,7 +180,7 @@ void Turn(void* doll, float dt) {
                 add += dl::StickYaw(st.Gamepad.sThumbRX, speed, dt);
             }
         }
-        if (add != 0) Field<float>(doll, kYaw) = static_cast<float>(dl::WrapAngle(Field<float>(doll, kYaw) + add));
+        if (add != 0) Field<float>(doll, kYaw) = static_cast<float>(dl::WrapDegrees(Field<float>(doll, kYaw) + add));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_pendingYaw = 0;
     }

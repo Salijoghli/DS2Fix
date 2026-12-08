@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include <cmath>
+
 #include "dollrotatelogic.h"
 
 using namespace dollrotate;
@@ -22,38 +24,43 @@ TEST_CASE("doll rotate: the picture's place follows m_PageMC") {
     CHECK_FALSE(Inside(PictureRect(0, 0, 100, 100), 1002, 356));
 }
 
-TEST_CASE("doll rotate: a drag across the picture is one turn, at any page scale") {
-    CHECK(DragYaw(512, 100) == doctest::Approx(2 * kPi));
-    CHECK(DragYaw(-256, 100) == doctest::Approx(-kPi));
-    CHECK(DragYaw(256, 50) == doctest::Approx(2 * kPi));  // half-size page: half the stage units for the same turn
+TEST_CASE("doll rotate: a drag across the picture is one turn (degrees, the game's unit), at any page scale") {
+    // The yaw is in degrees (2026-12-08: radians kept it within +-3.14 degrees, Death never turned).
+    CHECK(DragYaw(512, 100) == doctest::Approx(kDragSign * 360));
+    CHECK(DragYaw(-256, 100) == doctest::Approx(kDragSign * -180));
+    CHECK(DragYaw(256, 50) == doctest::Approx(kDragSign * 360));  // half-size page: half the stage units, same turn
     CHECK(DragYaw(100, 0) == 0);
+    // A short drag still turns visibly (not a fraction of a degree): 50 units = ~35 degrees.
+    CHECK(std::abs(DragYaw(50, 100)) > 30);
 }
 
-TEST_CASE("doll rotate: right stick dead zone, scale and speed") {
-    CHECK(StickYaw(0, 2, 0.016) == 0);
-    CHECK(StickYaw(8000, 2, 0.016) == 0);
-    CHECK(StickYaw(-8689, 2, 0.016) == 0);
+TEST_CASE("doll rotate: right stick dead zone, scale and speed (degrees a second)") {
+    CHECK(StickYaw(0, 125, 0.016) == 0);
+    CHECK(StickYaw(8000, 125, 0.016) == 0);
+    CHECK(StickYaw(-8689, 125, 0.016) == 0);
+    // The game's desc speed (125, logged in game): full tilt for 0.1 s = 12.5 degrees, the game's own sign.
+    CHECK(StickYaw(32767, 125, 0.1) == doctest::Approx(12.5));
+    CHECK(StickYaw(-32768, 125, 0.1) == doctest::Approx(-12.5));
     CHECK(StickYaw(32767, 2, 0.5 - 1e-9) == doctest::Approx(1.0).epsilon(1e-6));
-    CHECK(StickYaw(-32768, 2, 0.25) == doctest::Approx(-0.5));
-    CHECK(StickYaw(32767, 2, 0.1) > 0);
     // Halfway past the dead zone: half speed.
     int half = kStickDeadZone + (32767 - kStickDeadZone) / 2;
-    CHECK(StickYaw(half, 1, 0.1) == doctest::Approx(0.05).epsilon(0.01));
+    CHECK(StickYaw(half, 100, 0.1) == doctest::Approx(5).epsilon(0.01));
     // An unusable speed falls back; an odd frame time turns nothing.
     CHECK(StickYaw(32767, 0, 0.1) == doctest::Approx(kFallbackStickSpeed * 0.1));
     CHECK(StickYaw(32767, 1e9, 0.1) == doctest::Approx(kFallbackStickSpeed * 0.1));
-    CHECK(StickYaw(32767, 2, 0) == 0);
-    CHECK(StickYaw(32767, 2, 3) == 0);
+    CHECK(StickYaw(32767, 125, 0) == 0);
+    CHECK(StickYaw(32767, 125, 3) == 0);
 }
 
-TEST_CASE("doll rotate: angles stay in (-pi, pi]") {
-    CHECK(WrapAngle(0) == 0);
-    CHECK(WrapAngle(kPi) == doctest::Approx(kPi));
-    CHECK(WrapAngle(-kPi) == doctest::Approx(kPi));
-    CHECK(WrapAngle(3 * kPi / 2) == doctest::Approx(-kPi / 2));
-    CHECK(WrapAngle(-5 * kPi / 2) == doctest::Approx(-kPi / 2));
-    CHECK(WrapAngle(40 * kPi + 0.5) == doctest::Approx(0.5));
-    CHECK(WrapAngle(NAN) == 0);
+TEST_CASE("doll rotate: angles stay in (-180, 180] degrees") {
+    CHECK(WrapDegrees(0) == 0);
+    CHECK(WrapDegrees(90) == doctest::Approx(90));  // a real turn is kept (radians wrapping would cut it to ~-4.25)
+    CHECK(WrapDegrees(180) == doctest::Approx(180));
+    CHECK(WrapDegrees(-180) == doctest::Approx(180));
+    CHECK(WrapDegrees(270) == doctest::Approx(-90));
+    CHECK(WrapDegrees(-450) == doctest::Approx(-90));
+    CHECK(WrapDegrees(40 * 360 + 0.5) == doctest::Approx(0.5));
+    CHECK(WrapDegrees(NAN) == 0);
 }
 
 TEST_CASE("doll rotate: a drag starts only on a press on the picture and ends on the release") {
