@@ -482,22 +482,25 @@ inline Rect IconRect(const Area& a, int k) {
     return {cx - kSelStep / 2, a.iconY + 4, cx + kSelStep / 2, a.iconY + kSelSize - 4};
 }
 
-// The tooltip (a box of w x h). A row's (`over`): right on the row, its top on the row's top and its left edge
-// kTipInset in from the row's (review in game 2026-12-03: "right on them", not next to or above the row); moved up only
-// as far as it must to stay on screen. A tab icon's: right above the icon, kTipInset in (below it when there is no
-// room above). Always inside the visible stage (kMargin from its edges, when it fits).
+// The tooltip (a box of w x h), its left edge kTipInset in from the anchor's, never over the anchor itself (review in
+// game 2026-12-08: placed on the row it hid the row's own text). A row's (`below`): right below the row, above it when
+// there is no room below. A tab icon's: right above the icon, below it when there is no room above. Always inside the
+// visible stage (kMargin from its edges, when it fits); fitting neither side: at the top.
 constexpr double kTipTextW = 300, kTipGap = 3, kTipInset = 12;
-inline Rect TipPlace(const Rect& vis, const Rect& row, double w, double h, bool over = false) {
+inline Rect TipPlace(const Rect& vis, const Rect& row, double w, double h, bool below = false) {
     Rect in{vis.l + kMargin, vis.t + kMargin, vis.r - kMargin, vis.b - kMargin};
     double x = std::max(in.l, std::min(row.l + kTipInset, in.r - w));
-    if (over) {
-        double y = std::max(in.t, std::min(row.t, in.b - h));
-        return {x, y, x + w, y + h};
-    }
-    if (row.t - kTipGap - h >= in.t) return {x, row.t - kTipGap - h, x + w, row.t - kTipGap};
-    if (row.b + kTipGap + h <= in.b) return {x, row.b + kTipGap, x + w, row.b + kTipGap + h};
+    Rect up{x, row.t - kTipGap - h, x + w, row.t - kTipGap}, down{x, row.b + kTipGap, x + w, row.b + kTipGap + h};
+    bool upFits = up.t >= in.t, downFits = down.b <= in.b;
+    if (below && downFits) return down;
+    if (upFits) return up;
+    if (downFits) return down;
     return {x, in.t, x + w, in.t + h};
 }
+
+// Where a row's tooltip may go: the visible stage down to the list area's bottom (below it the page's bottom band,
+// with the nav prompts, draws over the tooltip; review in game 2026-12-08: the last row's went under it).
+inline Rect TipRoom(const Area& a) { return {a.vis.l, a.vis.t, a.vis.r, std::min(a.vis.b, a.bottom + kMargin)}; }
 
 // What a tab shows (stage rects): from the layout (tests) or read back from the movie (the probe), in any order.
 struct Shown {

@@ -73,7 +73,7 @@
 // to the nearest row of the column beside it, except on a slider, which keeps Left / Right for its value. A move is taken from the key /
 // pad filter (the movie never sees that press or its release) and made on the next tick (`focused` = 1, the movie's own
 // focus path: sound, nav prompts).
-// Tooltip: while the mouse rests on a row for half a second, a small box right on the row shows the setting's short
+// Tooltip: while the mouse rests on a row for half a second, a small box right below the row shows the setting's short
 // help (settings::Tip), above a tab icon the tab's name; none for keyboard / pad use. No permanent help text on the page
 // (DS2Fix.ini has the full help). A Choice row with a colour per choice (the waypoint colour) shows the chosen colour as a swatch.
 // The Controller tab's button rows show controller icons: the row's button left of its text, the button it sends at the
@@ -682,8 +682,8 @@ void UpdateNav() {
 // again). One clip on m_PageMC above the panes: a dark translucent backing and a text field with its own TextFormat in
 // the Options movie's font ($MenuFontLarge, embedded: the only font its fields use; a new field's default format names
 // a font the movie doesn't have and Scaleform then draws a box per letter). Glyph check at the build: "MMMMMMMM" must
-// lay out much wider than "iiiiiiii", else no tooltips (logged). Placed right on the row (above a tab icon), a little in
-// from its left edge (modpagelogic::TipPlace).
+// lay out much wider than "iiiiiiii", else no tooltips (logged). Placed right below the row (above it near the bottom;
+// above a tab icon), a little in from its left edge, never over the row's own text (modpagelogic::TipPlace).
 constexpr const char* kTip = "_root.m_PageMC.ds2fixTip";
 constexpr const char* kTipText = "_root.m_PageMC.ds2fixTip.txt";
 constexpr const char* kTipFmt = "_root.m_PageMC.ds2fixTipFmt";
@@ -798,7 +798,7 @@ bool ShowTipText(const std::string& text, const ml::Rect& anchor, int key, int t
     Num(f + ".textHeight", th);
     double w = std::min(ml::kTipTextW * g_tipScale, tw + 6) + 2 * kTipPad, h = th + 6 + 2 * kTipPad;
     SetNum(f + "._height", th + 8);
-    g_tipRect = ml::TipPlace(g_area.vis, anchor, w, h, over);
+    g_tipRect = ml::TipPlace(over ? ml::TipRoom(g_area) : g_area.vis, anchor, w, h, over);
     std::string tip = kTip;
     gfx::Call(g_root, tip + ".clear");
     Rect(tip, 0, 0, w, h, 0x000000, 78);
@@ -1606,7 +1606,7 @@ bool PadB() {
 // modpagelogic::Check (on screen, inside the list area, on the grid, every column's rows with the same edges, nothing
 // over anything else, every heading right above a row), each row's art (getBounds) must be on screen too, nothing else
 // may show in the pane, and the tooltip is shown for the first, a middle and the last row ("hovered" through the same
-// ShowTip the mouse uses): on screen, right on its row (top on the row's top, kTipInset in), in a font that draws
+// ShowTip the mouse uses): on screen, right below its row (above it near the bottom, kTipInset in), in a font that draws
 // letters; the tab icon's tooltip above the icon. "ModMenuTest: tab k/N ..." ends
 // in "layout ok" or "layout BAD: ...",
 // then "ModMenuTest: SHOT tab<k>" for the test session's screenshot. A tab that scrolls is then scrolled to its end
@@ -1733,8 +1733,8 @@ Probe ProbeTab(Tab& t) {
 }
 
 // The tooltip, "hovered" on the first, a middle and the last row shown (ShowTip, as the mouse would) and on the tab's
-// icon (ShowIconTip): on screen and drawing letters; a row's right on the row (its top on the row's top, its left edge
-// kTipInset in, moved up / in only to stay on screen), the icon's above the icon (not over it); hidden again after.
+// icon (ShowIconTip): on screen and drawing letters; a row's right below the row (above it near the bottom, never over
+// it, never under the page's bottom band; its left edge kTipInset in, moved in only to stay on screen), the icon's above the icon (not over it); hidden again after.
 void ProbeTips(int k, Probe& p) {
     Tab& t = g_tabs[k];
     if (!g_tipOk) {
@@ -1760,13 +1760,14 @@ void ProbeTips(int k, Probe& p) {
         if (!read || std::fabs(x - r.l) > 1 || std::fabs(y - r.t) > 1)
             p.bad.push_back(std::format("tooltip of '{}' not where it was put ({})", name, ml::Str(r)));
         if (!ml::Inside(r, g_area.vis)) p.bad.push_back(std::format("tooltip of '{}' off the screen ({})", name, ml::Str(r)));
-        if (!ml::Overlap(r, row))
-            p.bad.push_back(std::format("tooltip of '{}' not on its row ({}, row {})", name, ml::Str(r), ml::Str(row)));
-        // Its top on the row's top, unless moved up to stay on screen (then its bottom at the screen's).
-        bool movedUp = r.t < row.t - 0.5 && std::fabs(r.b - in.b) <= 1;
-        if (std::fabs(r.t - row.t) > 1 && !movedUp)
-            p.bad.push_back(std::format("tooltip of '{}' top not on its row's top ({}, row {})", name, ml::Str(r),
-                                        ml::Str(row)));
+        if (ml::Overlap(r, row))
+            p.bad.push_back(std::format("tooltip of '{}' over its row ({}, row {})", name, ml::Str(r), ml::Str(row)));
+        // Right below the row; right above it only when there is no room below.
+        bool roomBelow = row.b + ml::kTipGap + r.h() <= std::min(in.b, g_area.bottom);
+        double wantT = roomBelow ? row.b + ml::kTipGap : row.t - ml::kTipGap - r.h();
+        if (std::fabs(r.t - wantT) > 1)
+            p.bad.push_back(std::format("tooltip of '{}' not right {} its row ({}, row {})", name,
+                                        roomBelow ? "below" : "above", ml::Str(r), ml::Str(row)));
         // Its left edge kTipInset in from the row's, unless moved in to stay on screen (then its right at the screen's).
         bool movedIn = r.l < row.l + ml::kTipInset - 0.5 && std::fabs(r.r - in.r) <= 1;
         if (std::fabs(r.l - (row.l + ml::kTipInset)) > 1 && !movedIn)
