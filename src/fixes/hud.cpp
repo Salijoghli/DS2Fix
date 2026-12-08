@@ -59,6 +59,10 @@
 // under the bars instead of under the Splitter prompt. The boss health bar is kept clear of the gilt / gem row and the
 // button prompts by the presets (hudpresets::KeepClear).
 //
+// Button prompts and subtitles: while a subtitle line is up (subtitles::LineOnScreen, pixels), the prompts (the
+// cutscene "Skip" prompt among them) are placed as the layout says and then moved straight up or down off the area
+// the current run of lines takes (hudpresets::SubtitleZone / KeepOff; ApplyLayout), with the game's layout too.
+//
 // Gun ammo pips (_root.gunPipsContainer, "IIIIIIIIII" left of the icon) and the gun overheat meter
 // (_root.hudGunOverheat) are hudcanvas clips too, placed next to the gear icon but not part of its movie, so moving
 // the ActiveGear box left them behind. They follow the box: shifted by the box's move and scaled with it about its
@@ -110,6 +114,7 @@
 #include "fixes/gamestate.h"
 #include "fixes/gearscroll.h"
 #include "fixes/gun.h"
+#include "fixes/subtitles.h"
 #include "hudhidelogic.h"
 #include "hudpresetlogic.h"
 #include "gfx.h"
@@ -360,6 +365,7 @@ struct LayoutElem {
                           // bottom corners: hudpresets::CornerMirrorX)
     bool corner = false;  // HUD corner Bottom left / right: placed from its corner place (hudpresets::CornerDef)
     bool docked = false;  // Potions while the health bars are moved: placed under them (PlacePotions)
+    bool offSubs = false;  // ButtonPrompts: moved off the subtitle line this frame (SubtitleZoneNow)
     bool active() const { return dx != 0 || dy != 0 || scale != 100 || mirror || docked || corner; }
 };
 // In hudpresets::kPartKeys order (the presets index both the same way).
@@ -376,6 +382,7 @@ static_assert(std::size(g_layout) == hudpresets::kParts);
 constexpr int kHealthPart = 0;
 constexpr int kPotionsPart = 1;
 constexpr int kSoulsPart = 5;  // g_layout / kPartKeys index of Souls: gilt counter + gem counter
+constexpr int kPromptsPart = 4;  // ButtonPrompts
 constexpr int kSoulsControlId = 5005;
 
 // HealthSide = Right: the health movie's root is flipped (ApplyHealthFlip, game thread). SetViewportDetour and Measure
@@ -632,11 +639,16 @@ void BoatmanViewport(void* movie, const Viewport* vp) {
     g_viewportHook.call<void>(movie, &v);
 }
 
+thread_local const Viewport* g_drawViewport = nullptr;  // the viewport while the draw listeners run (DrawViewport)
+
 void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
     if (movie)
-        if (void* root = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(movie) + 0x18))
+        if (void* root = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(movie) + 0x18)) {
+            g_drawViewport = vp;
             for (auto fn : g_drawListeners)
                 if (fn) fn(root);
+            g_drawViewport = nullptr;
+        }
     if (movie && vp && vp->bufferWidth > 0 && vp->bufferHeight > 0 && vp->bufferHeight < 32768) {
         if (movie == g_mainMovie.load(std::memory_order_relaxed)) {
             StoreBox(g_mainBox, *vp);
@@ -770,11 +782,40 @@ void UpdateLayoutMovies(void* hud) {
     g_boatman.movie = FindBoatman(hud);
 }
 
+// Button prompts kept off the subtitles (hudpresets::SubtitleZone / KeepOff): the area the current run of subtitle
+// lines takes on this screen (pixels), false while no line is up (and for 1 s after the last one).
+hudpresets::SubtitleZone g_subZone;
+int g_offSubsLogs = 0;
+bool SubtitleZoneNow(const Box& main, hudpresets::Rect& out) {
+    double l = 0, t = 0, r = 0, b = 0;
+    int bw = 0, bh = 0;
+    uint64_t ms = 0;
+    bool up = subtitles::LineOnScreen(l, t, r, b, bw, bh, ms) && bw == main.bufferWidth && bh == main.bufferHeight &&
+              timing::Ms() - ms < 250;  // drawn in the last frames (the movie stops drawing when hidden)
+    g_subZone.Step(up, {l, t, r, b}, timing::Seconds());
+    out = g_subZone.r;
+    return g_subZone.have;
+}
+
 void ApplyLayout(void* hud) {
+    Box mainNow;
+    {
+        std::lock_guard lock(g_boxMutex);
+        mainNow = g_mainBox;
+    }
+    hudpresets::Rect subZone;
+    bool subUp = mainNow.valid && SubtitleZoneNow(mainNow, subZone);
     for (auto& e : g_layout) {
         if (e.controlId != 0 && g_setViewport) {  // moved through its viewport (SetViewportDetour)
             e.restore = false;
             continue;
+        }
+        // The button prompts while a subtitle line is up: placed (also with the game's layout) and kept off the line.
+        bool keepOff = &e == &g_layout[kPromptsPart] && subUp;
+        bool wasOff = e.offSubs;
+        if (!keepOff && e.offSubs) {
+            e.offSubs = false;
+            if (!e.active()) e.restore = true;  // back where the game puts them
         }
         if (e.restore) {
             if (void* root = RootForId(hud, e.controlId); root && root == e.cachedRoot) {
@@ -787,7 +828,7 @@ void ApplyLayout(void* hud) {
             e.restore = false;
             e.cachedRoot = nullptr;
         }
-        if (!e.active()) continue;
+        if (!e.active() && !keepOff) continue;
         void* root = RootForId(hud, e.controlId);
         if (!root) continue;
         std::string p(e.path);
@@ -814,10 +855,26 @@ void ApplyLayout(void* hud) {
             hudpresets::Rect n = &e == &g_layout[kPotionsPart]
                                      ? PlacePotions(e, d, ms, main.bufferWidth, main.bufferHeight)
                                      : PlaceElem(e, d, ms, main.bufferWidth, main.bufferHeight);
+            if (keepOff) {
+                hudpresets::Rect k = hudpresets::KeepOff(n, subZone, main.bufferHeight, 4 * ms);
+                bool off = k.t != n.t;
+                if (off && !wasOff && g_offSubsLogs < 20) {
+                    ++g_offSubsLogs;
+                    logger::Info("HUD: button prompts {:.0f},{:.0f} - {:.0f},{:.0f} moved {:.0f} px off the subtitles "
+                                 "({:.0f},{:.0f} - {:.0f},{:.0f}) on {}x{}", n.l, n.t, n.r, n.b, k.t - n.t, subZone.l,
+                                 subZone.t, subZone.r, subZone.b, main.bufferWidth, main.bufferHeight);
+                }
+                e.offSubs = off;
+                n = k;
+            }
             hudpresets::Rect o = StageToBox({}, main, kStageW, kStageH);  // stage origin in pixels
             x = (n.l - o.l) / ms + s * (e.baseX - e.content.l);
             y = (n.t - o.t) / ms + s * (e.baseY - e.content.t);
+        } else if (!e.active()) {
+            continue;  // not measured yet: left where the game puts it
         }
+        // The game's layout and nothing in the way: left alone (written once more when it was just moved off a line).
+        if (!e.active() && !e.offSubs && !wasOff) continue;
         SetNumber(root, p + "._x", x);
         SetNumber(root, p + "._y", y);
         SetNumber(root, p + "._xscale", e.baseSX * e.scale / 100.0);
@@ -1579,7 +1636,7 @@ void Measure(void* hud) {
             std::string p(e.path);
             if (!CanvasContent(hudRoot, e, c) || !GetNumber(hudRoot, p + "._x", x) || !GetNumber(hudRoot, p + "._y", y)) continue;
             double bx = x, by = y, k = 1;
-            if (e.active()) {  // our move is on the clip (ApplyLayout this frame): take it off again
+            if (e.active() || e.offSubs) {  // our move is on the clip (ApplyLayout this frame): take it off again
                 if (e.cachedRoot != hudRoot) continue;
                 bx = e.baseX;
                 by = e.baseY;
@@ -2052,6 +2109,14 @@ void AddDrawListener(void (*fn)(void* root)) {
             return;
         }
     logger::Write("HUD: draw listener list full, a listener was NOT added");
+}
+
+bool DrawViewport(int& left, int& top, int& width, int& height, int& bufferWidth, int& bufferHeight) {
+    const Viewport* v = g_drawViewport;
+    if (!v || v->width <= 0 || v->height <= 0 || v->bufferWidth <= 0 || v->bufferHeight <= 0) return false;
+    left = v->left, top = v->top, width = v->width, height = v->height;
+    bufferWidth = v->bufferWidth, bufferHeight = v->bufferHeight;
+    return true;
 }
 
 bool ClipStageBounds(void* movie, const char* clip, double& l, double& t, double& r, double& b) {

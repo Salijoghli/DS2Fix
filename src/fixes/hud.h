@@ -20,6 +20,9 @@ void* ActiveGearRoot();
 // visible control), with that movie's AS2 root, before the movie is drawn. Up to 8. Runs on whatever thread draws:
 // listeners check the thread themselves.
 void AddDrawListener(void (*fn)(void* root));
+// Inside a draw listener: the viewport (pixels) the movie is about to be drawn into, on a bufferWidth x bufferHeight
+// screen. False outside a listener call.
+bool DrawViewport(int& left, int& top, int& width, int& height, int& bufferWidth, int& bufferHeight);
 // fn(hud, movie) runs on the game thread at the end of every HUD update, with the HUD control and the main HUD
 // movie (hudcanvas, a GFx::MovieImpl; nullptr if not found). Both are alive for the duration of the call. Up to 8.
 void AddUpdateListener(void (*fn)(void* hud, void* movie));

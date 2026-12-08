@@ -15,6 +15,10 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [ ] **Mouse button combos and the key prompt hint** (2026-12-08): Shift / Ctrl / Alt + middle / Mouse 4 / Mouse 5
   record and play (label "Shift + Mouse 4", ini and the copy next to controls.dcon), plain buttons unchanged, Shift +
   left / right still attack, nothing stuck after Alt+Tab; the hint line fits under the prompt.
+- [ ] **Skip prompt off the subtitles** (2026-12-08): in a story cutscene with subtitles (Z5_WS_Cinema17a) with the
+  Compact layout, the Skip prompt sits above the subtitle line, never on it, and goes back down after the last
+  line; same with Original (nothing moves there) and Size 200 %. Log: `HUD: button prompts ... moved ... px off the
+  subtitles`.
 - [ ] **Gilt, coins = Hidden** (2026-12-08): the Boatman coin counter goes with the gilt; Always shown keeps both.
 - [ ] **Minimap = Hidden** (2026-12-08): the whole minimap goes (picture, ring, markers), Auto brings it back.
 - [ ] **Mod Settings tooltips below their row** (2026-12-08): every tab, a row's name and value stay readable; near

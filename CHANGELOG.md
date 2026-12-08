@@ -74,6 +74,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   so they no longer cover the setting's own name and value.
 
 ### Fixes
+- **Skip prompt over the subtitles**: while a subtitle line is up, the button prompts (the cutscene "Skip" prompt
+  among them) move straight up or down out of its way, with every HUD layout preset, HUD corner and subtitle size.
+  Compact had moved them down onto the line.
 - **Minimap = Hidden** hides the whole minimap, not only the markers on it.
 - **Gilt, coins**: the Gilt row is renamed, and Hidden / Always shown now also covers the Boatman coin counter next
   to the gilt.

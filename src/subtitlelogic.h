@@ -86,6 +86,33 @@ inline Rect BackgroundBox(double fieldW, double textW, double textH, double boxL
     return {cx - half, boxT + kGutter - pad, cx + half, boxT + kGutter + textH + pad};
 }
 
+// ---- Where the line is on screen (fixes/hud.cpp keeps the button prompts off it)
+// One clip's transform in its parent (_x, _y, _xscale, _yscale).
+struct Xform {
+    double x = 0, y = 0, sx = 100, sy = 100;
+};
+
+// The text of a line on the movie's stage: the field (`fieldW` wide, its text `textW` x `textH`, centred, kGutter
+// inside its box) through its clips' transforms, `chain` innermost first (txtFld, mainTxt, allTxt, subtitleText).
+inline Rect TextOnStage(const Xform* chain, int n, double fieldW, double textW, double textH) {
+    double half = std::min(fieldW, textW + 2 * kGutter) / 2;
+    double l = fieldW / 2 - half, r = fieldW / 2 + half, t = 0, b = textH + 2 * kGutter;
+    for (int i = 0; i < n; ++i) {
+        const Xform& c = chain[i];
+        double kx = c.sx / 100, ky = c.sy / 100;
+        double l2 = c.x + kx * l, r2 = c.x + kx * r, t2 = c.y + ky * t, b2 = c.y + ky * b;
+        l = std::min(l2, r2), r = std::max(l2, r2), t = std::min(t2, b2), b = std::max(t2, b2);
+    }
+    return {l, t, r, b};
+}
+
+// A stage rect in pixels: the visible area `vis` (Stage.visibleRect) is what the movie shows in its viewport.
+inline Rect StageToPixels(const Rect& r, const Rect& vis, double vpL, double vpT, double vpW, double vpH) {
+    if (vis.w() <= 0 || vis.h() <= 0) return {};
+    double kx = vpW / vis.w(), ky = vpH / vis.h();
+    return {vpL + (r.l - vis.l) * kx, vpT + (r.t - vis.t) * ky, vpL + (r.r - vis.l) * kx, vpT + (r.b - vis.t) * ky};
+}
+
 // ---- Speaker names
 // A dialogue line's voice event is named after the line ("vo_z1_mq1_dlg04_line02_maker_eld", "vo_z1_mq1_pri_death_03",
 // "Vo_Cut_9a_Death_02", "vo_greet_uriel_01_b"): the speaker is the name's last part, before an optional take number
