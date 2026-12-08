@@ -31,7 +31,6 @@ PY = sys.executable
 # probe's header); the order keeps probes that override the same settings or press keys apart.
 DEVTEST = 'delay=3\ngod=1\ngoto=Z1_OS_03/12956,-4499,13042\n'
 FLAGS = {
-    'DS2Fix_backuptest': 'delay=0',                       # no gameplay needed; never saves
     'DS2Fix_diagtest': 'delay=0',                         # header, report export, fake 12 s freeze -> HANG
     'DS2Fix_introtest': '',                               # startup frames: no logo frame or flash
     'DS2Fix_hudalwaystest': 'delay=3',                    # ~42 s
@@ -43,7 +42,7 @@ FLAGS = {
     'DS2Fix_cutscenetest': 'scenes=1\nfirst=3',           # waits for the Samael intro the runner triggers
 }
 # Expected RESULT lines: name in the log, seconds to wait for it (from the start of the game phase's wait).
-EXPECT = [('BackupTest', 240), ('DiagTest', 240), ('IntroTest', 240), ('DevTest', 300), ('HudAlwaysTest', 300),
+EXPECT = [('DiagTest', 240), ('IntroTest', 240), ('DevTest', 300), ('HudAlwaysTest', 300),
           ('HudHideTest', 300), ('BarsTest', 360), ('HudTest', 600), ('MinimapTest', 650), ('PauseTest', 750)]
 SAMAEL = ['level=30', 'goto=Z4_LD_08/5,6900,3470', 'flag=Z4_LD/Z4_LD_08_BossFightStarted=False', 'pos=5,6900,3470',
           'walk=5,5608,3460/3']

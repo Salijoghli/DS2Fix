@@ -28,7 +28,7 @@ The game launch (tools/regress.py, launch tag R):
 
 | Order (s of gameplay) | Probe | Checks |
 |---|---|---|
-| startup | introtest, diagtest, backuptest | logo skip without a logo frame / flash; log header, problem report export, hang watchdog (fake 12 s freeze -> `HANG` + dump), Steam Cloud hook; save backup on a fake slot through the game's fopen |
+| startup | introtest, diagtest | logo skip without a logo frame / flash; log header, problem report export, hang watchdog (fake 12 s freeze -> `HANG` + dump), Steam Cloud hook |
 | after the goto | DevTest | dev toolkit, travel, save guard |
 | 3 | hudalwaystest | HUD rows Always: health bars, potions, gilt stay up; fade again when off |
 | 50 | hudhidetest (new) | with every HUD part forced on as the game's movie does it: H and the Hidden rows keep the boss bar, potion slots, ammo pips, overheat meter and Soul Splitter prompt hidden |
@@ -149,7 +149,7 @@ and the known-bugs table (fixed / verified).
 | Light shafts (#75), FOV shadow cascades | test_projmath | code | U | - |
 | Bloom above 1 | test_bloom | code | U | the picture: gfxtest |
 | Inventory 42 slots | test_inventory | code | U | invtest |
-| Save backups | test_savebackup; backuptest | code + game | U, R | - |
+| Save backups | test_savebackup; backuptest | code + game | U | backuptest can't share a launch with the dev toolkit: the save guard (on from a DS2Fix_devtest at launch) redirects its fake slot's writes, so every step FAILs (run 2026-12-08); run it in a launch without DS2Fix_devtest |
 | Resolution / fullscreen / VSync live and at start, borderless, menu clicks in a window | test_borderless; restest | code + game | U | restest not in R (changes fullscreen / VSync live: own launch) |
 
 ### Graphics and accessibility
@@ -161,6 +161,25 @@ and the known-bugs table (fixed / verified).
 | Colour-blind filter, flash reduction, centre dot, shake blur | test_accvisual | code | U | the drawn picture: screenshots only |
 | Subtitles size / background, speaker names | test_subtitles | code | U | - |
 | Mono audio, narration, captions, accessibility input | test_audio, test_narration, test_captions, test_accessinput | code | U | not confirmed yet (TODO In progress) |
+
+## Runs
+
+2026-12-08 (build of work/regress on test/v05 32ebd4b, shipped DS2Fix.ini), 2 runs, ~8.5 min each, restore ALL MATCH /
+SAME FILE SET / BACKUPS SAME / SAME ZIPS both times:
+- PASS: unit tests (586 cases), launch, IntroTest, DevTest, DiagTest, HudAlwaysTest, HudHideTest (run 2, after its
+  sampling fix), BarsTest, MinimapTest, Mod Settings page (modmenutest), CutsceneTest (Esc pauses, Space skips), restore.
+- FAIL both runs, **to triage (possible regressions)**:
+  - PauseTest opening 7 (the game's calls hidden, the 2026-12-02 rows-missing case): the list was drawn without
+    ShowDialog with the game's 5 rows and DS2Fix's rows were not added ("a draw without ShowDialog", no "pause rows
+    added there"). `PauseRowsLate` returns at once when the movie root equals `g_pauseRoot` from the opening before;
+    the UI arena now hands the pause movie the same address again, so the fallback never runs.
+  - HudTest: overlaps against the Original layout: Compact / Large TopLeft health and potions vs the combo counter,
+    TopRight gear icon vs ammo pips / overheat meter. The screenshots look right (pips beside the icon, combo under the
+    potions): likely the probe's overlap rule predates the v0.6.1 pip placement and doesn't scale the allowance down
+    for Compact; needs a look by the HUD owner before it is loosened.
+- Run 2 only: a crash on WM_CLOSE right after the Samael intro was skipped (0xc0000005 write at Darksiders2.exe+0x524b1f,
+  game code, stack +0x5248ba +0x8dd351 +0x519e83 ...; dump kept in the run's `R/new/`). Closing during the boss fight's
+  start; not seen in run 1 at the same spot.
 
 ## Not coverable automatically (needs a save, a controller or the user)
 

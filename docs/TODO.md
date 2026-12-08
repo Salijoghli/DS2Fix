@@ -192,6 +192,10 @@ Open decisions:
 - [ ] **8192 shadow maps cost** (2026-12-08, performance audit): 19-22 ms of GPU per frame against 1-5 ms at 4096
   (RTX 4050 laptop): Ultra+ runs at 33-38 fps instead of 70-95. Decide with the user: keep 8192 in Ultra+ and say
   in the setting's help that it costs about half the frame rate, or make Ultra+ use 4096 (a defaults change).
+- [ ] **Regression suite findings** (2026-12-08, docs/regression.md "Runs"): PauseTest opening 7 fails (the
+  rows-missing fallback is skipped when the pause movie comes back at the same address: `PauseRowsLate` /
+  `g_pauseRoot`); HudTest overlap FAILs (probe rule vs the v0.6.1 pip placement / Compact scale?); one crash on
+  WM_CLOSE right after the Samael intro skip (Darksiders2.exe+0x524b1f).
 - [ ] **Regression suite: remaining gaps** (2026-12-08, docs/regression.md): code gaps in other areas: damage numbers /
   HUD memory and the streaming stutter (no logic header: after the hitches / uimemory work), the key combos' copy next
   to controls.dcon, radial menu selection; game gaps for a probe in the launch: gilt / Boatman / minimap clips in

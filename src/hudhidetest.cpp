@@ -19,7 +19,7 @@
 namespace hudhidetest {
 namespace {
 namespace hud = fixes::hud;
-constexpr double kPhaseSeconds = 3.0, kJudgeFrom = 1.0, kSampleEvery = 0.25;
+constexpr double kPhaseSeconds = 4.0, kJudgeFrom = 1.0, kSampleEvery = 0.25;
 constexpr int kBoss = 3, kPotions = 1;  // movable part rects (hud.h, hudpresets::kPartKeys order)
 
 struct Judge {
@@ -49,7 +49,7 @@ Step g_step = Step::WaitGameplay;
 double g_delay = 0, g_timeout = 600, g_start = 0, g_phaseAt = 0, g_nextSample = 0;
 timing::Sustain g_steady;
 int g_phase = 0;
-uint64_t g_askedFrame = 0;
+uint64_t g_askedFrame = 0, g_lastFrame = 0;
 bool g_asked = false, g_shot = false, g_fail = false;
 std::string g_failures;
 int g_samples[kPhaseCount] = {};
@@ -112,7 +112,9 @@ void Sample() {
     hud::MeasuredRect rects[hud::kMeasuredRects];
     int w = 0, h = 0;
     uint64_t frame = 0;
-    if (!hud::Measured(rects, w, h, frame) || frame <= g_askedFrame) return;  // not measured since asked yet
+    // Measured at or after the frame it was asked in (the HUD update can follow the tick in the same frame), once each.
+    if (!hud::Measured(rects, w, h, frame) || frame < g_askedFrame || frame == g_lastFrame) return;
+    g_lastFrame = frame;
     g_asked = false;
     if (!fixes::gamestate::InGameplay() || !hud::ActiveGearRoot()) return;
     ++g_samples[g_phase];
