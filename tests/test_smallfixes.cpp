@@ -115,3 +115,30 @@ TEST_CASE("smallfix: an actor's light is released once, not twice (exit crash at
     CHECK_FALSE(SkipFirstLightRelease(true, static_cast<int32_t>(0xDEADDEADu)));  // already destroyed: left to the game
     CHECK_FALSE(SkipFirstLightRelease(true, kMaxLiveRefs));
 }
+
+TEST_CASE("smallfix: Death's data is stored once per Soul Splitter split") {
+    int death = 0, other = 0;
+    SplitStoreOnce s;
+    CHECK_FALSE(s.Skip(&death, true));  // outside a split: every store runs (level loads, map loads, saves)
+    CHECK_FALSE(s.Skip(&death, true));
+    s.Enter();
+    CHECK_FALSE(s.Skip(&death, true));  // the first soul: Death's data stored as in the game
+    CHECK(s.Skip(&death, true));        // the second soul: the same Death again, skipped
+    CHECK_FALSE(s.Skip(&other, true));  // another body: stored (and remembered)
+    CHECK_FALSE(s.Skip(nullptr, true));
+    s.Leave();
+    CHECK_FALSE(s.Skip(&death, true));  // after the split: stored again
+    s.Enter();
+    CHECK_FALSE(s.Skip(&death, true));  // a new split starts fresh
+    s.Enter();                          // nested: still the same split
+    CHECK(s.Skip(&death, true));
+    s.Leave();
+    CHECK(s.Skip(&death, true));
+    s.Leave();
+    s.Leave();                          // an extra leave is harmless
+    CHECK(s.depth == 0);
+    s.Enter();
+    CHECK_FALSE(s.Skip(&death, false));  // switched off: nothing skipped
+    CHECK_FALSE(s.Skip(&death, false));
+    s.Leave();
+}

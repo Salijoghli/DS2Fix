@@ -270,10 +270,12 @@ Open decisions:
   save too (decide: same NG+ scaling again, or a higher tier).
 
 ### After 1.0
-- [ ] **Soul Splitter split frame** (2026-12-08): each split is one 50-65 ms frame, ~40 ms of it the game building
-  the second body inside its "set active gear" (object tree copy, allocations, ~1,100 fresh pages; vanilla, also
-  from the Tab radial). Idea: prepare that memory ahead in a quiet moment (no change to how the body is built);
-  measure the gain first (maybe 5-15 ms), then decide. Not before 0.7.
+- [ ] **Soul Splitter split frame** (2026-12-08, work/splitread): read in full (docs/development.md Performance, item
+  2): each split builds both souls anew; per soul Death's inventory is deep-copied onto it, and binding it to the
+  world copied Death's inventory, quests and gifts into the game's player record, twice per split. Done: that record
+  copy once per split (F2 Testing "Soul Splitter: Death's data stored once per split"): 40 -> 35 ms per split. Check
+  in game: split, plates, rejoin, a map load / save after splits feel and work as before. Left (riskier): skip the
+  first record copy too (~5 ms), keep the souls between splits (~20 ms).
 - [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
   Abyssal Armor's shoulder piece. Check whether the horn is a separate part of abyssala01_shoulder's mesh.
 - [ ] **Cut content** (2026-12-07, a Reddit request): find out what of the unused weapons (axes, claws) and cut

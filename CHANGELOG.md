@@ -104,6 +104,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Problem reports no longer blame DS2Fix for the Soul Splitter split's hitch**: the 40-60 ms frame of a split is
   the game creating Death's second body (the same work as picking Soul Splitter in the Tab radial); the report's
   frame line now counts it as the game's time and names it, instead of as a slow DS2Fix part.
+- **Shorter Soul Splitter split frame** (a game inefficiency): each split copied Death's inventory, quests and gifts
+  into the game's player record twice, once per soul, with the same content. It is now copied once: the split's
+  frame is about 5 ms shorter (40 -> 35 ms of game work in a test). Rejoins were already instant.
 - **No stutter every 10 seconds with ambient occlusion on**: DS2Fix's own ambient occlusion
   (`[PostFX] AmbientOcclusion` above 0) no longer makes the game wait for the graphics card every 10 s (a 40-75 ms
   frame each time, also when leaving menus).

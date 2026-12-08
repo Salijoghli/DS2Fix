@@ -2428,12 +2428,57 @@ D3D9 timestamp queries.
    and the game's own best-fit allocator, 0x140107df8 / 0x1400fee44 / 0x1400fa674 the hottest), ~10 % in ntdll (heap)
    and 0-2 samples in DS2Fix; ~1100 page faults per split (the new body's memory), every split alike. It is the game
    creating the second body, the same call the game makes when Soul Splitter is picked in the Tab radial (not
-   measured there: the radial can't be driven by the session scripts yet), so DS2Fix can't make it cheaper or spread it. What changed: game work a DS2Fix listener
+   measured there: the radial can't be driven by the session scripts yet). What changed: game work a DS2Fix listener
    starts goes through `diag::perf::GameCallScope` (GearScroll's `UseInstant`): its time moves from `DS2Fix ... tick`
    to the game and out of the listener's own time (`perflogic::OwnTicks`, unit tested), and the long frame line adds
    `game work started by DS2Fix <ms> (Soul Splitter split / rejoin)`. Before: `DS2Fix 41.48 ms (tick 41.25 ...;
    slowest listener gearscroll.cpp:1401 41.2 ms)`; after (6 splits, same hatch): `game work started by DS2Fix 40.0-43.1
    (Soul Splitter split / rejoin); DS2Fix 0.29-1.15 ms`, frames 52-65 ms as before (the game's).
+
+   *How the split works (read 2026-12-08, work/splitread).* splitApart (0x1404EFA08; this = the DeathSplitter) looks
+   up the soul class's template (0x1400AAB38, by the name at the splitter desc +0x448) and builds the two souls with
+   0x1404EF868 (they go to DeathSplitter +0x28 / +0x20; Death himself, turned to stone, stays at +0x18). Per soul:
+   the template's vtable +0x30 instantiates it (cheap: 0.4 % of the samples), 0x1406DA3C8 hands it Death's player
+   data (+0xE18) and his VisScriptEventHandlers and sets body +0xE24 bit 0 ("split clone"), vtable +0x1B0 binds it to
+   the world (Death's world setup 0x1406D5C6C, which calls 0x14049D5D8), then 0x1404EF630 deep-copies Death's
+   **Inventory** component onto it (0x1400BD9E0, the engine's generic clone: a clone context with an old -> new
+   std::map, a new object of each node's class, then the node's vtable +0x50 copies its fields and recurses: the
+   AddRef / map lookup / best-fit allocator samples) and adds it (0x14095F9DC, which registers every item). Nothing is
+   loaded from disk and nothing is kept: each split builds both souls anew, every time alike (~1,000 fresh pages).
+   The rejoin (0x1406DD008, under 1 ms) builds nothing; the next split instantiates two new souls (whether the old
+   ones are freed at the rejoin or later was not traced).
+
+   A body's "store player data" (vtable slot 0x748, 0x1406DA8E4) forwards to Death for a split clone (+0xE24 bit 0:
+   +0xE18 -> +0x18 -> +0x78), and Death's store (0x1406DA90C -> 0x1404A19E4) deep-copies his Inventory,
+   QuestComponent and GiftComponent into the game app's player record (app singleton 0x141EEC2C0 -> 0x14011D704 ->
+   record class 0x1414BCA18; level / XP / stats with them): the record that carries Death across map loads. It runs
+   when a body is bound to the world (0x14049D5D8 ends with it, so once per soul), from a controller (0x14058EC8C,
+   +0xE08 = the body) and from the record's getter (0x1404A22E0, which stores before it returns the record; its
+   readers are the map loader "LoadMap" and "StartLoadRegion"). The binding reads the record only for a body with
+   +0x9C4 set (vtable +0x730), not for the souls.
+
+   Where a split's time goes (stack samples every 0.1 ms, 5 splits, ~440 samples each, times scaled to the sampled
+   48-55 ms): the record store ~9.5 ms for the first soul and ~8 ms for the second (the same Death copied twice, back
+   to back), Death's Inventory cloned onto each soul ~6 + 5.5 ms and added ~4 + 4 ms, the rest of each soul's world
+   setup ~2.5 + 2 ms, splitApart's own rest (effects, prompts) ~4 ms.
+
+   *Fix (fixes/splitstore.cpp, F2 Dev > Testing "Soul Splitter: Death's data stored once per split", on):* inline
+   hooks on splitApart (`patches::kSplitApart`) and the store (`patches::kStorePlayerData`, 0x1406DA90C): inside one
+   splitApart the first store runs, a second store of the same body is skipped (`smallfix::SplitStoreOnce`, unit
+   tested); outside a split nothing changes. The record ends with the same content (Death's, copied once, at the same
+   moment of the same frame); any later read stores again first. Measured in one launch (Ivory Citadel hatch, no
+   sampler): on 34.1-36.7 ms per split (858-968 page faults), off 39.5-41.1 ms (1027-1048); sampled with it on, the
+   second soul's store is gone and the first one's is unchanged. Split, both souls, switching body, the pressure plate
+   (the hatch scene starts), rejoin, the wheel afterwards, a map load (gear, level, gilt as before) and a clean exit
+   checked.
+
+   *Not done (risk):* skipping the first store too (~5 ms more): the record would then hold Death's data from the
+   last store before the split; every getter read stores again first, but the app record has other direct readers
+   that were not traced. Keeping the souls between splits instead of rebuilding them (the inventory clone and add,
+   ~20 ms): their inventory copies would go stale against Death's, and the game's rejoin / soul lifetime would change.
+   Building them over several frames: the setter must return a split body in the same call (script, HUD, input
+   expect it). Pre-touching the ~1,000 pages: page faults are a small part (the allocator and the copy walk
+   dominate).
 3. *UI arena growth (another branch):* `UIMemory: UI arena ... extended by 64 MB` frames of 70-140 ms with ~10k page
    faults.
 

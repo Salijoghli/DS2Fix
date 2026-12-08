@@ -23,6 +23,7 @@
 #include "fixes/devtools.h"
 #include "fixes/dollrotate.h"
 #include "fixes/gearscroll.h"
+#include "fixes/splitstore.h"
 #include "fixes/gun.h"
 #include "fixes/sacrifice.h"
 #include "fixes/foundry.h"
@@ -302,6 +303,11 @@ void Testing() {
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();
     ImGui::TextDisabled("on: movement is held at rest for 3 frames before middle click splits; off: splits at once");
+    bool splitOnce = fixes::splitstore::Enabled();
+    if (ImGui::Checkbox("Soul Splitter: Death's data stored once per split", &splitOnce))
+        fixes::splitstore::SetEnabled(splitOnce);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a split copies Death's inventory into the player record once (~5 ms less); off: once per soul");
     bool focusGear = fixes::gearscroll::FocusWheelGear();
     if (ImGui::Checkbox("Gear wheel with one focus target", &focusGear)) fixes::gearscroll::SetFocusWheelGear(focusGear);
     ImGui::SameLine();

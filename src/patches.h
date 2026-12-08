@@ -682,6 +682,23 @@ inline constexpr PatchSpec kActorLightRelease{
     "40 53 48 83 EC 20 48 8B D9 C6 81 60 02 00 00 00 48 8B 89 58 02 00 00 48 85 C9 74 ?? E8 ?? ?? ?? ?? 48 8B 8B 58 02 "
     "00 00 F0 FF 49 08 75 ?? C7 41 08 AD DE AD DE 48 8B 01 BA 01 00 00 00 FF 10 48 8B 8B 58 02 00 00",
     0x21, 0x524AF5, 0x1E};
+// Soul Splitter (fixes/splitstore.cpp). splitApart (0x1404EFA08; this = DeathSplitter): builds the two souls, each
+// with 0x1404EF868 (the soul class instantiated from its template, bound to the world, Death's Inventory cloned onto
+// it). Entry, inline hook.
+inline constexpr PatchSpec kSplitApart{
+    "splitter.splitApart",
+    "40 55 53 56 57 41 54 41 55 41 56 48 8B EC 48 83 EC 50 48 C7 45 F0 FE FF FF FF 4C 8B F2 48 8B D9 E8 ?? ?? ?? ?? 48 "
+    "8B 7B 38",
+    0, 0x4EFA08, 0};
+// The body's "store player data" (0x1406DA90C; this = the body): deep-copies its Inventory, QuestComponent and
+// GiftComponent into the game app's player record (0x1404A19E4). Reached through vtable slot 0x748 (0x1406DA8E4), which
+// for a split soul (body +0xE24 bit 0) forwards to Death; called when a body is bound to the world (0x14049D5D8, so
+// once per soul) and by the record's getter before every read (0x1404A22E0). Entry, inline hook.
+inline constexpr PatchSpec kStorePlayerData{
+    "splitter.storePlayerData",
+    "48 89 5C 24 18 57 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 ?? E8 ?? ?? ?? ?? 48 8B 0D "
+    "?? ?? ?? ?? 48 8D 54 24 30 E8",
+    0, 0x6DA90C, 0};
 // Lighting: in the light submit (0x1408BF930), `mov eax, [rsi+0x170]` where all the LOD fade paths join; xmm6 =
 // the final intensity factor about to be multiplied into the light colour (rsi = light component, rdi = record).
 inline constexpr PatchSpec kLightFade{
@@ -1960,7 +1977,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade, kActorLightRelease,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade, kActorLightRelease, kSplitApart, kStorePlayerData,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,

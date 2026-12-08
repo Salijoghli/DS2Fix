@@ -80,4 +80,27 @@ inline Video VideoStep(VideoWatch& w, const void* bink, unsigned open, double no
 constexpr int32_t kMaxLiveRefs = 0x100000;
 inline bool SkipFirstLightRelease(bool haveLight, int32_t refs) { return haveLight && refs >= 1 && refs < kMaxLiveRefs; }
 
+// ---- Soul Splitter split: Death's data stored once per split (fixes/splitstore.cpp) ----
+// Each split builds two souls; binding each soul to the world calls the body's "store player data", which a soul
+// forwards to Death: Death's Inventory, QuestComponent and GiftComponent are deep-copied into the game's player
+// record. The second call in the same split copies the same, unchanged Death again (~5 ms). Inside one split DS2Fix
+// lets the first store through and skips any further store of the same body; outside a split nothing is skipped.
+struct SplitStoreOnce {
+    int depth = 0;                  // inside the game's splitApart (nested calls counted)
+    const void* stored = nullptr;   // the body whose data was stored in this split
+    void Enter() {
+        if (depth++ == 0) stored = nullptr;
+    }
+    void Leave() {
+        if (depth > 0 && --depth == 0) stored = nullptr;
+    }
+    // true: skip this store (the same body's data was already stored in this split).
+    bool Skip(const void* body, bool enabled) {
+        if (depth == 0 || !body) return false;
+        if (enabled && stored == body) return true;
+        stored = body;
+        return false;
+    }
+};
+
 }  // namespace smallfix
