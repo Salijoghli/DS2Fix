@@ -9,9 +9,9 @@ void Reload();  // re-read the settings (menu)
 double TextScale();   // [MenuText] Size / 100: 1.0 (the game's) .. 1.5
 bool RarityName();    // [ItemPanel] RarityName
 bool LevelMarker();   // [ItemPanel] LevelMarker
-// The item name tags are not checked in game yet: while false RarityName / LevelMarker are always off ([ItemPanel] in
-// DS2Fix.ini is ignored) and their Mod Settings rows are greyed out. Set to true once checked in game.
-constexpr bool kItemTagsAvailable = false;
+// The item name tags' gate: false keeps RarityName / LevelMarker off ([ItemPanel] in DS2Fix.ini ignored). Checked in
+// game 2026-12-09 (inventory, sacrifice screen, rename): on.
+constexpr bool kItemTagsAvailable = true;
 inline bool ItemTagsAvailable() { return kItemTagsAvailable; }
 // Counts up whenever Reload changed something: screens that applied the size re-apply it.
 int Serial();

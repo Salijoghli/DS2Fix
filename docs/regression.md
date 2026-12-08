@@ -171,7 +171,8 @@ and the known-bugs table (fixed / verified).
 | Colour-blind filter, flash reduction, centre dot, shake blur | test_accvisual | code | U | the drawn picture: screenshots only; flash reduction disabled for now (`kFlashAvailable`) |
 | Colour-blind filter: simulated viewer (Machado 2009 matrices vs the paper, CIEDE2000 vs Sharma's test data), 9 confusable pairs per type (seen dE00 < 12.5 without, >= 2x and +6 with, 50 % in between), greys / black / white unchanged, clamp keeps >= 90 % of an in-gamut mapping, strength linear, shader steps match the maths | test_accvisual | code | U | how a colour-blind player finds it (nobody on the team is) |
 | Subtitles size / background, speaker names | test_subtitles | code | U | - |
-| Mono audio, narration, captions, accessibility input, item name tags | test_audio, test_narration, test_captions, test_accessinput; test_settings (gates) | code | U | not checked in game: disabled for now (k*Available = false, TODO "Turn back on after an in-game check") |
+| Mono audio, narration, captions, accessibility input | test_audio, test_narration, test_captions, test_accessinput; test_settings (gates) | code | U | not checked in game: disabled for now (k*Available = false, TODO "Turn back on after an in-game check") |
+| Item name tags (rarity word, "level too high", the doubled "Possessed" dropped, names shrunk to fit) | test_itemhelp (RarityWord, DropRarityPrefix, NameWithTags, LevelTooHigh, RarityContainer, FitSize), test_settings (available, defaults); itemtexttest (every inventory panel: name wider than its field = FAIL), renametest (renamed weapon + tag fits the header) | code + game | U | itemtexttest / renametest are not in R (they open the menu and press keys for minutes): run them with `set=ItemPanel/RarityName=1` / `LevelMarker=1` after changes to item names; shops not covered (merchant movies not dumped) |
 
 ## Runs
 
