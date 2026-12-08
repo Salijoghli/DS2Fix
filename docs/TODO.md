@@ -15,13 +15,6 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [ ] **Mouse button combos and the key prompt hint** (2026-12-08): Shift / Ctrl / Alt + middle / Mouse 4 / Mouse 5
   record and play (label "Shift + Mouse 4", ini and the copy next to controls.dcon), plain buttons unchanged, Shift +
   left / right still attack, nothing stuck after Alt+Tab; the hint line fits under the prompt.
-- [ ] **Skip prompt off the subtitles** (2026-12-08): in a story cutscene with subtitles (Z5_WS_Cinema17a) with the
-  Compact layout, the Skip prompt sits above the subtitle line, never on it, and goes back down after the last
-  line; same with Original (nothing moves there) and Size 200 %. Log: `HUD: button prompts ... moved ... px off the
-  subtitles`.
-- [ ] **Speaker names for every character** (work/speakers, 2026-12-08): with Speaker names on, Thane's lines in Z1
-  MQ1 ("Hmph. The Reaper...") start with "Thane:", not none; Karn, Muria, Nathaniel, the Chancellor and co. get a
-  name; the log's `Subtitles: speaker name for ...` lines show the game's own text for each key (not "not found").
 - [ ] **Gilt, coins = Hidden** (2026-12-08): the Boatman coin counter goes with the gilt; Always shown keeps both.
 - [ ] **Minimap = Hidden** (2026-12-08): the whole minimap goes (picture, ring, markers), Auto brings it back.
 - [ ] **Mod Settings tooltips below their row** (2026-12-08): every tab, a row's name and value stay readable; near
@@ -136,11 +129,6 @@ Open decisions:
 ## Open
 
 ### Before 1.0
-- [ ] **Space doesn't skip some NPC conversations** (2026-12-08, report 14-15-19): Space skips dialogue lines in
-  most talks (the game's own skip), but Alya's first talk in Z1_Twn_Rm02 (z1_mq1 dlg06-08, NPC dialogue camera,
-  14:14:45-14:15:05) didn't skip; the next talk did again. Not one of DS2Fix's scenes there (no CutsceneSkip line,
-  so OnKey / OnMouse didn't take Space). Check the same talk with DS2Fix off (vanilla?) and with it on; if DS2Fix
-  stops it, find what (scene / prompt state left from the scene before, the Esc guard, key filters).
 - [ ] **Exceptions after the end credits** (2026-12-08, build 54eab70): 5 first-chance access violations in DS2Fix
   (DINPUT8.dll+0x15ddbf, read 0x16c865a0, rbx = rcx = that address) at 13:50:25-26 in Z5_WS_Rm01 right after
   ui_hud/endcreditshandler closed (next line: "Sacrifice: 1 script ability parked (no player)"). Caught, no crash;
