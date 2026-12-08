@@ -799,6 +799,9 @@ Options for colour blindness, motion sickness and light sensitivity (`[Vision]`,
 default). The maths is in `src/accvisuallogic.h` (unit tested in `tests/test_accvisual.cpp`), the passes in
 `src/fixes/postfx.cpp` next to sharpening.
 
+Gate (2026-12-08): flash reduction is disabled until checked in game: `fixes::postfx::kFlashAvailable = false`
+(`postfx.h`) keeps `g_flash` at 0 (no flash pass, shaders or textures), the row is greyed out ("Being designed").
+
 - **No blur at 0 % camera shake.** The game has no motion blur pass (the D3D9 renderer sets up MotionBlur / CameraBlur
   materials but never draws them). The blur players see on hits, landings and slams is the camera shake manager's own:
   every shake goes through its add-shake function (`patches::kCamShakeAdd`), whose 12th argument is a blur power
@@ -1229,6 +1232,9 @@ limit only applies above ~100 fps and Wwise streams its sounds on its own I/O th
 
 ### Mono audio
 
+Gate (2026-12-08): disabled until checked in game: `fixes::audio::kMonoAvailable = false` (`audio.h`): the sink list
+isn't looked up, `[Audio] Mono` reads as off, the row is greyed out ("Being designed"); the rest of the sound fix runs.
+
 Wwise's XAudio2 sink (init `0x140E1C760`) loads XAudio2 2.7, creates the mastering voice with the device's channel
 count (sink `+0x68`) and one source voice (sink `+0x70`, its channel count at `+0x58`, its AkChannelConfig at `+0x10`)
 that the whole Wwise mix is submitted to. Each sink links itself into a list whose head is a global
@@ -1304,6 +1310,9 @@ fighting with no caption at all, the sound names heard are logged (`FightNames`)
 
 ## How menu narration works
 
+Gate (2026-12-08): disabled until checked in game: `fixes::narration::kAvailable = false` (`narration.h`): Install()
+returns at once (no draw / tick listener), Reload() and Say() do nothing (samples included), the rows are greyed out.
+
 `fixes/narration.cpp` speaks through SAPI 5 (`ISpVoice`, `sapi.h`, no import library: `__uuidof(SpVoice)`) on its own
 worker thread (COM multithreaded, below-normal priority), started the first time something is said. `Say()` only
 stores the newest text (UTF-16) under a mutex and sets an auto-reset event; the worker purges and speaks it with
@@ -1333,6 +1342,12 @@ Sources of text:
 Log: the first 30 texts as `Narration: says "..."` (" (sample)" for a Voice / Rate / Volume sample while narration is
 off), then `Narration: N texts spoken so far` every 5 minutes when it changed and when narration is turned off.
 ## How the accessibility input options work
+
+Gate (2026-12-08): each `[Controls]` feature is disabled until checked in game (`accessinput.h`, rows greyed out,
+values read as off): `kLockOnToggleAvailable` (no controller state hook), `kHoldToMashAvailable` (no mash hook),
+`kAimAssistAvailable` (strength 0, AimAssist() returns at once), `kAutoRunAvailable` (no stick filter; a controller
+button's `AutoRun` counts as Same and isn't offered), `kCameraKeysAvailable` (no tick listener while auto-run is off
+too). Controller remapping (the pad state filter) is not gated.
 
 `src/fixes/accessinput.cpp`, decisions in `src/accessinputlogic.h` (unit tested, `tests/test_accessinput.cpp`). All off
 by default (`[Controls]`, `[Controller]`).
@@ -2014,6 +2029,10 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   ...) get none either.
 
 ## How the menu text size and the item name tags work
+
+Gate (2026-12-08): the item name tags are disabled until checked in game: `fixes::menutext::kItemTagsAvailable =
+false` (`menutext.h`) keeps RarityName() / LevelMarker() false (TagName() returns at once), rows greyed out. The menu
+text size is not gated.
 
 `src/fixes/menutext.cpp` (settings, the list dialog zoom), `src/fixes/itemhelp.cpp` (item screens),
 `src/menu/modpage.cpp` (tooltips).

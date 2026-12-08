@@ -11,8 +11,14 @@
 #include <set>
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include "config.h"
+#include "fixes/accessinput.h"
+#include "fixes/audio.h"
+#include "fixes/menutext.h"
+#include "fixes/narration.h"
+#include "fixes/postfx.h"
 #include "settings.h"
 
 namespace {
@@ -382,4 +388,44 @@ TEST_CASE("every Mod Settings row has a short tooltip (the help's first sentence
         CHECK(tip.size() <= settings::kTipChars);
         CHECK_FALSE(tip.ends_with("..."));  // cut: give the setting its own tip
     }
+}
+
+// Features not checked in game yet ship disabled (2026-12-08): the module reports Available() == false and every one
+// of its Mod Settings rows is greyed out with the "Being designed" hint. Flip a test here when a gate is lifted.
+TEST_CASE("features not checked in game yet are disabled and their rows greyed out") {
+    CHECK_FALSE(fixes::narration::Available());
+    CHECK_FALSE(fixes::audio::MonoAvailable());
+    CHECK_FALSE(fixes::postfx::FlashAvailable());
+    CHECK_FALSE(fixes::menutext::ItemTagsAvailable());
+    CHECK_FALSE(fixes::accessinput::LockOnToggleAvailable());
+    CHECK_FALSE(fixes::accessinput::HoldToMashAvailable());
+    CHECK_FALSE(fixes::accessinput::AimAssistAvailable());
+    CHECK_FALSE(fixes::accessinput::AutoRunAvailable());
+    CHECK_FALSE(fixes::accessinput::CameraKeysAvailable());
+    const std::pair<const wchar_t*, const wchar_t*> rows[] = {
+        {L"Narration", L"Enabled"},     {L"Narration", L"Voice"},        {L"Narration", L"Rate"},
+        {L"Narration", L"Volume"},      {L"Audio", L"Mono"},             {L"Vision", L"FlashReduction"},
+        {L"ItemPanel", L"RarityName"},  {L"ItemPanel", L"LevelMarker"},  {L"Controls", L"LockOnToggle"},
+        {L"Controls", L"HoldToMash"},   {L"Controls", L"AimAssist"},     {L"Controls", L"AutoRunKey"},
+        {L"Controls", L"CameraLeftKey"}, {L"Controls", L"CameraRightKey"}, {L"Controls", L"CameraKeySpeed"},
+    };
+    for (auto& [section, key] : rows) {
+        CAPTURE(settings::Narrow(section));
+        CAPTURE(settings::Narrow(key));
+        auto& s = Find(section, key);
+        REQUIRE(s.enabled);
+        CHECK_FALSE(s.enabled());
+        REQUIRE(s.disabledHint);
+        CHECK(std::string(s.disabledHint) == "Being designed, disabled for now");
+    }
+    // Auto-run is not offered as a controller button's target (the ini value stays valid, it is just ignored).
+    auto& a = Find(L"Controller", L"A");
+    int autoRun = settings::ChoiceIndex(a, L"AutoRun");
+    REQUIRE(autoRun >= 0);
+    CHECK_FALSE(settings::ChoiceOffered(a, static_cast<size_t>(autoRun), L"Same"));
+    CHECK(settings::ChoiceOffered(a, static_cast<size_t>(settings::ChoiceIndex(a, L"None")), L"Same"));
+    // Confirmed features nearby stay as they are.
+    CHECK_FALSE(Find(L"MenuText", L"Size").enabled);
+    CHECK_FALSE(Find(L"Vision", L"CenterDot").enabled);
+    CHECK_FALSE(Find(L"Controller", L"Remap").enabled);
 }

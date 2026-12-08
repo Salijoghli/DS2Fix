@@ -60,6 +60,9 @@ void ApplyPreset();
 void ApplyHudPreset();
 bool HudPartRowsVisible();
 
+// The hint of the rows of a feature not checked in game yet (its module's Available() is false: disabled for now).
+constexpr const char* kDesigned = "Being designed, disabled for now";
+
 std::vector<Setting> Build() {
     std::vector<Setting> s;
     auto add = [&](Setting x) { s.push_back(std::move(x)); };
@@ -369,7 +372,7 @@ std::vector<Setting> Build() {
              "brighten only a little at once and the rest over a fraction of a second. 0 = off. Higher values limit "
              "more and adapt slower (walking out into daylight takes up to a second at 100%). The HUD is never "
              "dimmed.",
-             K::Float, 0, 0, 100, "%.0f%%", nullptr, {}, false, Reload});
+             K::Float, 0, 0, 100, "%.0f%%", nullptr, {}, false, Reload, fixes::postfx::FlashAvailable, kDesigned});
         auto dotOn = [] { return config::GetBool(L"Vision", L"CenterDot", false); };
         constexpr const char* kDotHint = "Turn on Centre dot to use this";
         add({kVis, L"Vision", L"CenterDot", "Centre dot",
@@ -555,11 +558,13 @@ std::vector<Setting> Build() {
         add({kText, L"ItemPanel", L"RarityName", "Show item rarity",
              "Writes the rarity after the name of weapons, armor and talismans (Common, Enchanted, Rare, Elite, "
              "Legendary, Possessed), so it doesn't depend on the name's colour.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload});
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload, fixes::menutext::ItemTagsAvailable,
+             kDesigned});
         add({kText, L"ItemPanel", L"LevelMarker", "Mark too-high levels",
              "Items whose required level is above Death's get \"level too high\" after their name, not only a red "
              "level number.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload});
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload, fixes::menutext::ItemTagsAvailable,
+             kDesigned});
     }
 
     // ---- Cheats
@@ -629,7 +634,7 @@ std::vector<Setting> Build() {
     add({"Accessibility/Sound", L"Audio", L"Mono", "Mono audio",
          "Both ears (or every speaker) hear the whole game sound: left and right are mixed together. For hearing on "
          "one side or a single earbud. Applies at once.",
-         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::audio::Reload});
+         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::audio::Reload, fixes::audio::MonoAvailable, kDesigned});
     // ---- Accessibility: sound captions
     add({"Accessibility/Sound", L"Captions", L"Enabled", "Sound captions",
          "Short captions at the bottom of the screen: enemy attacks, heavy attacks, roars, summons, enemies appearing "
@@ -647,20 +652,24 @@ std::vector<Setting> Build() {
              "Reads out menus with Windows text-to-speech: the focused row of Mod Settings, the pause menu, the game's "
              "other lists and the title menu, and the item highlighted in the inventory. A new focus cuts off what is "
              "being said.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::narration::Reload});
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::narration::Reload, fixes::narration::Available,
+             kDesigned});
         // The voices installed in Windows (their short names), read once when the settings are built.
         static const std::vector<std::wstring> voices = narrationlogic::InstalledVoices();
         Setting v{kNar, L"Narration", L"Voice", "Narration voice",
                   "Default = the voice set in Windows. Lists the voices installed in Windows (more can be added in "
                   "Windows Settings > Time & language > Speech; restart the game to see them). Changing it speaks a "
                   "sample.",
-                  K::Choice, 0, 0, 0, nullptr, L"Default", {L"Default"}, false, fixes::narration::Reload};
+                  K::Choice, 0, 0, 0, nullptr, L"Default", {L"Default"}, false, fixes::narration::Reload,
+                  fixes::narration::Available, kDesigned};
         for (auto& n : voices) v.choices.push_back(n.c_str());
         add(std::move(v));
         add({kNar, L"Narration", L"Rate", "Speech rate", "-10 = slowest, 0 = normal, 10 = fastest. Changing it speaks a sample.",
-             K::Int, 0, -10, 10, "%.0f", nullptr, {}, false, fixes::narration::Reload});
+             K::Int, 0, -10, 10, "%.0f", nullptr, {}, false, fixes::narration::Reload, fixes::narration::Available,
+             kDesigned});
         add({kNar, L"Narration", L"Volume", "Speech volume", "Loudness of the narration voice. Changing it speaks a sample.",
-             K::Int, 100, 0, 100, "%.0f%%", nullptr, {}, false, fixes::narration::Reload});
+             K::Int, 100, 0, 100, "%.0f%%", nullptr, {}, false, fixes::narration::Reload, fixes::narration::Available,
+             kDesigned});
     }
 
     // ---- Accessibility: input (fixes/accessinput.cpp; [Controls], [Controller])
@@ -672,7 +681,8 @@ std::vector<Setting> Build() {
                       "On a controller, a press of the lock-on button (LT) locks on and the next press lets go, "
                       "instead of holding it. The keyboard has the game's own Focus Toggle key for this (Key "
                       "Bindings). Not while riding Despair.",
-                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload};
+                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload,
+                      fixes::accessinput::LockOnToggleAvailable, kDesigned};
             x.tip = "Controller: press LT to lock on, press it again to let go (no holding).";
             add(x);
         }
@@ -680,7 +690,8 @@ std::vector<Setting> Build() {
             Setting x{kAcc, L"Controls", L"HoldToMash", "Hold instead of mashing",
                       "When the game asks you to mash a button (grabs, finishers, struggles), holding it counts as "
                       "pressing it 10 times a second. Pressing it still counts too.",
-                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload};
+                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload,
+                      fixes::accessinput::HoldToMashAvailable, kDesigned};
             x.tip = "Holding the button the game asks you to mash counts as mashing it.";
             x.shortLabel = "Hold to mash";
             add(x);
@@ -689,7 +700,8 @@ std::vector<Setting> Build() {
             Setting x{kAcc, L"Controls", L"AimAssist", "Aim assist",
                       "While aiming Redemption, Deathgrip, Voidwalker or a gun you picked up, the view is pulled toward "
                       "the enemy the reticle is on or next to, more the higher the value. 0% = off.",
-                      K::Float, 0, 0, 100, "%.0f%%", nullptr, {}, false, Reload};
+                      K::Float, 0, 0, 100, "%.0f%%", nullptr, {}, false, Reload,
+                      fixes::accessinput::AimAssistAvailable, kDesigned};
             x.tip = "Pulls the aim toward the enemy the reticle is on or next to. 0% = off.";
             add(x);
         }
@@ -697,7 +709,7 @@ std::vector<Setting> Build() {
             Setting x{kAcc, L"Controls", L"AutoRunKey", "Auto-run key",
                       "Starts and stops running forward on its own: steer with left / right, Back stops it. Menus and "
                       "cutscenes end it. A controller button can do the same (Auto-run in the Controller tab).",
-                      K::Key, 0, 0, 0, nullptr, L"", {}, false, Reload};
+                      K::Key, 0, 0, 0, nullptr, L"", {}, false, Reload, fixes::accessinput::AutoRunAvailable, kDesigned};
             x.shortLabel = "Auto-run";
             x.tip = "Starts and stops running forward on its own (steer left / right, Back stops it).";
             add(x);
@@ -705,20 +717,21 @@ std::vector<Setting> Build() {
         {
             Setting x{kAcc, L"Controls", L"CameraLeftKey", "Camera turn left key",
                       "Turns the camera left while held, like moving the mouse, for playing without the mouse.", K::Key,
-                      0, 0, 0, nullptr, L"", {}, false, Reload};
+                      0, 0, 0, nullptr, L"", {}, false, Reload, fixes::accessinput::CameraKeysAvailable, kDesigned};
             x.shortLabel = "Cam left";
             add(x);
         }
         {
             Setting x{kAcc, L"Controls", L"CameraRightKey", "Camera turn right key",
                       "Turns the camera right while held, like moving the mouse, for playing without the mouse.",
-                      K::Key, 0, 0, 0, nullptr, L"", {}, false, Reload};
+                      K::Key, 0, 0, 0, nullptr, L"", {}, false, Reload,
+                      fixes::accessinput::CameraKeysAvailable, kDesigned};
             x.shortLabel = "Cam right";
             add(x);
         }
         add({kAcc, L"Controls", L"CameraKeySpeed", "Camera key speed",
              "How fast the camera keys turn the camera. The game's mouse sensitivity applies too.", K::Float, 1, 0.2f,
-             3.0f, "x%.1f", nullptr, {}, false, Reload});
+             3.0f, "x%.1f", nullptr, {}, false, Reload, fixes::accessinput::CameraKeysAvailable, kDesigned});
     }
 
     // ---- Controller tab: controller remapping (fixes/accessinput.cpp, accessinputlogic.h padremap; [Controller]).
@@ -753,6 +766,10 @@ std::vector<Setting> Build() {
             x.enabled = fixes::accessinput::RemapOn;
             x.disabledHint = kOff;
             x.padButton = b;
+            // Auto-run is disabled for now (accessinput.h kAutoRunAvailable): its target isn't offered.
+            x.choiceAvailable = [](const Setting&, const wchar_t* c) {
+                return fixes::accessinput::AutoRunAvailable() || _wcsicmp(c, L"AutoRun") != 0;
+            };
             x.choiceText = [](const wchar_t* v) { return pr::ValueText(v); };
             add(x);
         };

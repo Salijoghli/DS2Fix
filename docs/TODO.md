@@ -227,6 +227,13 @@ Open decisions:
 - [ ] **Test tools** (session 2026-12-08-4): ingame.py matched an old "HUD: in world" line after a return to the
   title; a dev set= sent during a cutscene is dropped ("gameplay HUD not up") instead of queued; the Captions
   event log switch has no dev command.
+- [ ] **Turn back on after an in-game check** (2026-12-08): features not checked in game ship disabled ("Being
+  designed, disabled for now": rows greyed out, ini ignored; tests/test_settings.cpp lists them). Check each in game,
+  then set its gate to true and update that test, the ini comment, CHANGELOG and docs/features.md:
+  menu narration (`narration.h` kAvailable), mono audio (`audio.h` kMonoAvailable), flash reduction (`postfx.h`
+  kFlashAvailable), item rarity / "level too high" in item names (`menutext.h` kItemTagsAvailable), and in
+  `accessinput.h`: lock-on toggle (pad) kLockOnToggleAvailable, hold to mash kHoldToMashAvailable, aim assist
+  kAimAssistAvailable, auto-run key / pad button kAutoRunAvailable, camera turn keys kCameraKeysAvailable.
 - [ ] **Test enemy level scaling and the enemy randomizer** in game (2026-12-06: untested, so both are
   disabled for now: `kAvailable = false` in `src/fixes/levelscaling.h` / `randomizer.h`, rows greyed out, ini ignored).
   Test with `DS2Fix_scalingtest` / `DS2Fix_randomizertest`, then set `kAvailable = true` and re-list them.

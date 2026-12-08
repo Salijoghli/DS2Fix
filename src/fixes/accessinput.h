@@ -4,6 +4,20 @@
 #include <cstdint>
 
 namespace fixes::accessinput {
+// Not checked in game yet: while false a feature's hook / per-frame work is not installed, its [Controls] values in
+// DS2Fix.ini are ignored and its Mod Settings rows are greyed out. Set each to true once it has been checked in game.
+// Controller remapping (the Controller tab) is not gated here; its AutoRun target follows kAutoRunAvailable.
+constexpr bool kLockOnToggleAvailable = false;  // [Controls] LockOnToggle (controller)
+constexpr bool kHoldToMashAvailable = false;    // [Controls] HoldToMash
+constexpr bool kAimAssistAvailable = false;     // [Controls] AimAssist
+constexpr bool kAutoRunAvailable = false;       // [Controls] AutoRunKey, the AutoRun target of a controller button
+constexpr bool kCameraKeysAvailable = false;    // [Controls] CameraLeftKey / CameraRightKey / CameraKeySpeed
+inline bool LockOnToggleAvailable() { return kLockOnToggleAvailable; }
+inline bool HoldToMashAvailable() { return kHoldToMashAvailable; }
+inline bool AimAssistAvailable() { return kAimAssistAvailable; }
+inline bool AutoRunAvailable() { return kAutoRunAvailable; }
+inline bool CameraKeysAvailable() { return kCameraKeysAvailable; }
+
 void Install();  // after gamestate, gearscroll, keymove and enemyinfo
 void Reload();   // re-read the settings (menu)
 // [Controller] Remap is on: the Controller tab's button rows can be changed (else greyed out, Setting::enabled). Any

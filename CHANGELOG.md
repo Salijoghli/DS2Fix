@@ -34,14 +34,14 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Colour-blind filter** (off): Accessibility → **Colour-blind filter** (`[Vision] ColorBlind`: Protanopia,
   Deuteranopia or Tritanopia) shifts colours that are hard to tell apart so they differ again, with a strength
   (`ColorBlindStrength`, 100 %) and optionally over the HUD and menus too (`ColorBlindHud`, off).
-- **Flash reduction** (off): Accessibility → **Flash reduction** (`[Vision] FlashReduction`, 0-100 %) holds back
-  sudden bright flashes of the 3D picture (white flashes, lightning, explosions); lasting changes come through within
-  a second. The HUD is never dimmed.
+- **Flash reduction**: disabled for now until it has been checked in game (the row is greyed out,
+  `[Vision] FlashReduction` is ignored). It holds back sudden bright flashes of the 3D picture (white flashes,
+  lightning, explosions); lasting changes come through within a second, and the HUD is never dimmed.
 - **Centre dot** (off): Accessibility → **Centre dot** (`[Vision] CenterDot`) shows a small dot in the middle of the
   screen during gameplay, against motion sickness, with a size (`CenterDotSize`, 3 px at 1080p) and opacity
   (`CenterDotOpacity`, 100 %). Hidden in menus, cutscenes, dialogue and photo mode.
-- **Mono audio** (optional, off): Accessibility → Sound → **Mono audio** mixes left and right together so both ears
-  (or every speaker) hear the whole game sound. `[Audio] Mono`
+- **Mono audio**: disabled for now until it has been checked in game (the row is greyed out, `[Audio] Mono` is
+  ignored). It mixes left and right together so both ears (or every speaker) hear the whole game sound.
 - **Sound captions**: disabled for now while they are redesigned (they captioned sounds by name, so any large
   creature's footsteps showed as "Large enemy moving", allies included); the row is greyed out. The redesign is
   built and waits for its check in game: enemy captions from the game's own AI for every enemy and boss, only for
@@ -49,10 +49,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   "Enemies appearing", "Enemy alerted", the boss's name in front ("Absalom: attack"); puzzles, switches, pickups,
   quests and low health as before; one fixed place at the bottom centre above the subtitles and the boss bar, in the
   game's menu font, the direction as an arrow in the line, at most three lines, attacks first.
-- **Menu narration** (optional, off): Accessibility → Narration → **Menu narration** reads out the focused row of Mod
-  Settings, the pause menu, the game's other lists, the title menu and the item highlighted in the inventory with
-  Windows text-to-speech; **Narration voice** (the voices installed in Windows), **Speech rate** and **Speech volume**
-  speak a sample when changed. `[Narration] Enabled`, `Voice`, `Rate`, `Volume`
+- **Menu narration**: disabled for now until it has been checked in game (the rows are greyed out, `[Narration]` is
+  ignored). It reads out the focused row of Mod Settings, the pause menu, the game's other lists, the title menu and
+  the item highlighted in the inventory with Windows text-to-speech, with a voice, speech rate and volume.
 - **Accessibility tab** in Mod Settings (between General and Cheats, with its own icon).
 - **Subtitle size and background** (optional): Accessibility → Subtitles → **Subtitle size** (100-200 %), **Subtitle
   background** and **Background opacity**: larger subtitles that stay on screen, a dark box behind them. `[Subtitles]`
@@ -60,15 +59,16 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   recording (main characters). `[Subtitles] SpeakerNames`
 - **Larger menu text** (optional): Accessibility → Text → **Menu text size** (100-150 %) for the item description, DS2Fix's
   item panel text, the Mod Settings tooltips and the pause menu. `[MenuText] Size`
-- **Item rarity and "level too high" in item names** (optional): Accessibility → Text → **Show item rarity** and **Mark
-  too-high levels**. `[ItemPanel]`
-- **Accessibility: controls** (optional, all off): Controls → Accessibility → **Lock-on toggle (pad)** (press LT to
-  lock on, again to let go), **Hold to mash** (holding the button counts as mashing in grabs, finishers and
-  struggles), **Aim assist** (0-100%, pulls the aim toward the enemy the reticle is on or next to), **Auto-run** key,
-  **camera turn keys** for playing without the mouse. `[Controls]`
+- **Item rarity and "level too high" in item names**: disabled for now until they have been checked in game (the rows
+  **Show item rarity** and **Mark too-high levels** are greyed out, `[ItemPanel]` is ignored).
+- **Accessibility: controls**: disabled for now until they have been checked in game (the rows under Controls →
+  Accessibility are greyed out, `[Controls]` is ignored): **Lock-on toggle (pad)** (press LT to lock on, again to let
+  go), **Hold to mash** (holding the button counts as mashing in grabs, finishers and struggles), **Aim assist**
+  (pulls the aim toward the enemy the reticle is on or next to), **Auto-run** key and controller button, **camera turn
+  keys** for playing without the mouse.
 - **Controller tab** in Mod Settings (right after Controls) for **Controller remapping** (optional, off): a row per
-  controller button with button icons (the button, and the button the game gets instead: another button, nothing,
-  or auto-run on / off; the game's own pad icons while it shows pad prompts, else drawn ones) and **Swap sticks**;
+  controller button with button icons (the button, and the button the game gets instead: another button or nothing;
+  auto-run on / off is disabled for now; the game's own pad icons while it shows pad prompts, else drawn ones) and **Swap sticks**;
   greyed out until remapping is on. All seven tab icons sit inside the tab strip. Gameplay only, menus
   keep the standard buttons. `[Controller]`
 ### Changed
