@@ -48,7 +48,7 @@ uintptr_t RelTarget(uintptr_t insn, int dispOffset, int insnLength) {
 
 namespace {
 // [p, p + n) is committed, readable, no guard page; type: the region's MEM_IMAGE / MEM_PRIVATE / MEM_MAPPED.
-bool Readable(const void* p, size_t n, DWORD* type = nullptr) {
+bool Readable(const void* p, size_t n, DWORD* type) {
     MEMORY_BASIC_INFORMATION mbi{};
     if (!p || !VirtualQuery(p, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) return false;
     if (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) return false;
@@ -60,6 +60,8 @@ bool Readable(const void* p, size_t n, DWORD* type = nullptr) {
     return static_cast<const char*>(p) + n <= end;
 }
 }  // namespace
+
+bool Readable(const void* p, size_t n) { return Readable(p, n, nullptr); }
 
 bool LooksLikeObject(const void* p) {
     auto v = reinterpret_cast<uintptr_t>(p);

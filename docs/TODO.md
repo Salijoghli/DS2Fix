@@ -7,6 +7,14 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Exceptions after the end credits** (2026-12-08, build 54eab70; branch work/creditsexc): the read was the
+  wheel gear switch's kept gear owner (the player) after its world was freed (`gearscroll::OwnerAlive`); the 13:58:59
+  dump was the gun fix calling into the same stale owner after a save load at the title. Fixed: the owner is dropped
+  when getPlayer has no player and re-checked after every load (`gearownerlogic.h`). Check: finish the game (or load
+  a save just before the end and watch the credits) and go back to the title, then load a save from the title: no
+  `Exception (first chance)` lines and no crash dump; `GearScroll: no player any more ...` once after the credits;
+  the mouse wheel still switches gear after a load, a fast travel and a Soul Splitter split / rejoin.
+
 Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [x] **Skip in-game scenes off**: no prompt, nothing skips (confirmed 2026-12-07).
 - [x] **Esc in a story cutscene** opens the pause menu (confirmed 2026-12-07).
@@ -141,11 +149,6 @@ Open decisions:
   14:14:45-14:15:05) didn't skip; the next talk did again. Not one of DS2Fix's scenes there (no CutsceneSkip line,
   so OnKey / OnMouse didn't take Space). Check the same talk with DS2Fix off (vanilla?) and with it on; if DS2Fix
   stops it, find what (scene / prompt state left from the scene before, the Esc guard, key filters).
-- [ ] **Exceptions after the end credits** (2026-12-08, build 54eab70): 5 first-chance access violations in DS2Fix
-  (DINPUT8.dll+0x15ddbf, read 0x16c865a0, rbx = rcx = that address) at 13:50:25-26 in Z5_WS_Rm01 right after
-  ui_hud/endcreditshandler closed (next line: "Sacrifice: 1 script ability parked (no player)"). Caught, no crash;
-  find the read (rebuild 54eab70 with a map file) and check the pointer first. A dump at 13:58:59 was a later
-  first-chance exception inside the game exe at the Z0 intro scene, handled by the game (play went on).
 - [ ] **Next release ships the user's DS2Fix.ini values as the defaults** (2026-12-08, user request; BossName = Top
   included). At release: diff the user's game-folder DS2Fix.ini against the repo's, show the user the changed values,
   carry them into the repo DS2Fix.ini and the code defaults; leave out [KeyCombos] entries and anything personal.

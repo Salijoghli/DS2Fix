@@ -20,4 +20,7 @@ uintptr_t RelTarget(uintptr_t insn, int dispOffset, int insnLength);
 // loaded module image. For pointers read out of game structures whose layout is a guess (test probes): a value that
 // is not an object is refused here instead of faulting (and logging a first-chance exception) inside a guarded call.
 bool LooksLikeObject(const void* p);
+// [p, p + n) is committed readable memory (no guard page): reading it doesn't fault. For game objects DS2Fix keeps a
+// pointer to between frames (freed with their world): checked before the read instead of faulting inside a guard.
+bool Readable(const void* p, size_t n);
 }  // namespace memory

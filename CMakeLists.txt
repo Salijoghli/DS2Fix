@@ -311,6 +311,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_bloom.cpp
         tests/test_splitteraim.cpp
         tests/test_splitterclick.cpp
+        tests/test_gearowner.cpp
         tests/test_gunpress.cpp
         tests/test_blackbars.cpp
         tests/test_modpage.cpp
