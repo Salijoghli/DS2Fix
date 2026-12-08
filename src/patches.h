@@ -1812,6 +1812,43 @@ inline constexpr PatchSpec kAkSinkSourceVoice{
     0, 0xE1CA4B, 0};
 inline constexpr int kAkSinkMaster = 0x68, kAkSinkVoice = 0x70, kAkSinkChannelConfig = 0x10, kAkSinkNext = 0x50;
 
+// Sound captions, combat (src/fixes/captions.cpp). Monsters act through AI behaviour actions (AIBehaviorAction; data
+// in the creature's desc: ComponentActions of its CombatBehavior). AIGenericAction::beginAction (0x1402F6C74; vtable
+// slot 0x278 of AIGenericAction and its subclasses, the slot the script binding "beginAction" calls, 0x1402FAAFC) runs
+// when a monster starts one: rcx = the action; +0x190 the monster (Monster::getCurrentTarget = +0xA40), +0x1A0
+// AttackType (int; 1..4 register a melee / ranged attack with the combat manager in this function), +0xD0 ID (Name,
+// AIBehaviorAction's), +0x1E0 MoveState (Name), +0x210 OnBeginEvent (sent to the monster and its target here). Offsets
+// from the properties' copy functions (each follows its property's registration). Mid hook at the entry.
+inline constexpr PatchSpec kCaptionActionBegin{
+    "captions.actionBegin",
+    "48 8B C4 56 57 41 56 48 81 EC 80 00 00 00 48 C7 40 88 FE FF FF FF 48 89 58 18 48 89 68 20 0F 29 70 D8 0F 29 78 C8 "
+    "44 0F 29 40 B8 44 0F 29 48 A8",
+    0, 0x2F6C74, 0};
+// Monster target scan (0x14057DE94, its aggro scan; the found target is kept at +0xC00): with no target before and
+// one found, it raises onTargetAcquired on the monster (`lea rdx, [rip+X]` X = that event's Name, then jmp to the send
+// with r8 = +0xC00). Mid hook on that lea: rbx = the monster, rdi = &found target (MonsterDesc AlertSound plays then).
+inline constexpr PatchSpec kCaptionTargetAcquired{
+    "captions.targetAcquired",
+    "48 8B CB E8 ?? ?? ?? ?? 84 C0 75 0F 48 83 3F 00 74 3D 48 8D 15 ?? ?? ?? ?? EB 29",
+    0x12, 0x57E076, 0};
+// The script functions registerMeleeAttack / registerRangedAttack (both bound to 0x1405B7910: rdx = the attacking
+// actor), which scripted monsters call when they start an attack (e.g. dead_lord_champion). Mid hook at the entry.
+inline constexpr PatchSpec kCaptionScriptAttack{
+    "captions.scriptAttack",
+    "48 85 D2 0F 84 C5 00 00 00 48 8B C4 57 48 83 EC 30 48 C7 40 E8 FE FF FF FF 48 89 58 08 48 89 70 20 48 8B F2 4C 8B "
+    "C2 48 8D 50 10 E8",
+    0, 0x5B7910, 0};
+
+// isEnemy(a, b) (0x1407199DC; the script binding "isEnemy", 0x1405233C4, jumps here; the monster target scan, the
+// lock-on and the AI call it too): false if either is null, the same, or dead (vtable slot 0x2A8), else compares their
+// faction IDs (0x14052043C: the object's override at +0x98, else its description's FactionID at +0x18; -1 = neutral,
+// never an enemy; -2 = enemy of all). The sound captions ask it for every enemy caption. Called, not hooked.
+inline constexpr PatchSpec kIsEnemy{
+    "captions.isEnemy",
+    "40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 40 48 89 74 24 48 48 8B FA 48 8B F1 48 85 C9 0F 84 9C 00 "
+    "00 00 48 85 D2 0F 84 93 00 00 00 48 3B CA 0F 84 8A 00 00 00 48 8B 01 FF 90 A8 02 00 00",
+    0, 0x7199DC, 0};
+
 // Boss name (src/fixes/enemyinfo.cpp): inside Monster::registerBoss (0x14057D998, after its bts and the handle set-up)
 // `mov rcx, [rip+X]`, X = the boss manager singleton's global (0x141EEC368; null until made). registerBoss stores the
 // boss there at +0x70 (0x1401435C0, which also raises onRegisterBoss); getBoss (0x1401436B4) reads it, and the lock-on
@@ -1947,6 +1984,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kVisualEffectsGet, kVisualEffectsHide, kAttachToObject,
                                  kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId,
                                  kAkInitSettingsCopy, kAkPlatformSettingsCopy, kAkEngineStartTimer, kAkSinkList, kAkSinkSourceVoice,
-                                 kBossManagerRef, kFocusTargetCtor,
+                                 kBossManagerRef, kFocusTargetCtor, kCaptionActionBegin, kCaptionTargetAcquired, kCaptionScriptAttack, kIsEnemy,
                                  kMerchantCommit, kMerchantLootRoll, kDialogResult, kWindowPop, kDialogManagerRef};
 }  // namespace patches
