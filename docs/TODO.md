@@ -13,7 +13,7 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   log line `DialogSkip: ... cleared`. Check: load `dssave3 2026-12-08 14-12-56 lvl2 (2).dsav` (DS2Fix backups, right
   before Thane's talk), talk to Thane, take the sparring topic, fight, then talk to Alya: the log must show the
   DialogSkip line after Thane's talk, and Space must skip Alya's intro lines.
-- [ ] **Exceptions after the end credits** (2026-12-08, build 54eab70; branch work/creditsexc): the read was the
+- [x] **Exceptions after the end credits** (2026-12-08, build 54eab70; branch work/creditsexc): the read was the (quit to title + reload confirmed 2026-12-08, session 4: no exceptions, no dump)
   wheel gear switch's kept gear owner (the player) after its world was freed (`gearscroll::OwnerAlive`); the 13:58:59
   dump was the gun fix calling into the same stale owner after a save load at the title. Fixed: the owner is dropped
   when getPlayer has no player and re-checked after every load (`gearownerlogic.h`). Check: finish the game (or load
@@ -26,7 +26,7 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [x] **Esc in a story cutscene** opens the pause menu (confirmed 2026-12-07).
 - [x] **Show skip prompt off**: no prompt, and a click or key skips a story cutscene (Z5_WS_Cinema17a, Absalom's
   intro: skipped twice, the fight started with Death in the arena; confirmed 2026-12-07).
-- [ ] **Mouse button combos and the key prompt hint** (2026-12-08; Mouse 4 / 5 combos confirmed by the user, open: the hint's new text fits): Shift / Ctrl / Alt + middle / Mouse 4 / Mouse 5
+- [x] **Mouse button combos and the key prompt hint** (2026-12-08; Mouse 4 / 5 combos confirmed by the user, open: the hint's new text fits): Shift / Ctrl / Alt + middle / Mouse 4 / Mouse 5 (hint fits: confirmed 2026-12-08, session 4)
   record and play (label "Shift + Mouse 4", ini and the copy next to controls.dcon), plain buttons unchanged, Shift +
   left / right still attack, nothing stuck after Alt+Tab; the hint line fits under the prompt.
 - [x] **Skip prompt off the subtitles** (2026-12-08): in a story cutscene with subtitles (Z5_WS_Cinema17a) with the (confirmed 2026-12-08, session 4: moved 51-55 px at 100-200 %; no log line for the move back yet)
@@ -149,6 +149,14 @@ Open decisions:
 
 ## Open
 
+### Release 0.7.0 (next; user decision 2026-12-08: one big release)
+- [ ] Captions redesign and weapon renaming merged and checked in game (agents running).
+- [ ] The user's DS2Fix.ini values as the defaults (diff shown to the user first; no [KeyCombos], nothing personal).
+- [ ] A test session over the open In progress items a session can reach (probes: balls, Foundry, climb, Phasewalker,
+  scene skips, no blur at 0 % shake, flash reduction, pause menu rows); the user: controller, feel items.
+- [ ] Drop the F2 Testing switches of confirmed fixes (Skip prompt shows the click, ...).
+- [ ] Unreleased -> 0.7.0 in CHANGELOG, README (confirmed features only), a clean run from the release zip.
+
 ### Before 1.0
 - [ ] **Absalom's fight lines get no speaker name**: vo_player_ko_absalom_* are shared with the DLC Hunter, so
   they stay unnamed; name them by the boss on screen (boss name code) when only one of the two is present.
@@ -189,7 +197,7 @@ Open decisions:
   - Key combos "don't work": maybe the reinstall loss (fixed in Unreleased); ask for a problem report.
   - Wishes: a separate **Hide gear icon** row under HUD (done, Unreleased); rotate Death in the inventory by dragging with the mouse.
 
-- [ ] **New Game Plus again after finishing NG+** (2026-12-08, user request): finished Normal, then NG+ on
+- [ ] **New Game Plus again after finishing NG+** (session 4, 2026-12-08: the title menu showed "Continue Game+" for the user's saves; check with the user before any work)
   Deathinitive, and the title menu offers no new run. The title menu shows "Continue Game Plus" when the game's
   getGameClassification answers 2 or 3 (DLC_MainMenu frame_2); the save keeps NG+ as a flag (newGamePlus), with one
   ScaleLevelInNewGamePlus step. Find what the classification reads and why a finished NG+ save isn't 2 / 3, then
