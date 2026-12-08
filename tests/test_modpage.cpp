@@ -510,7 +510,7 @@ TEST_CASE("Mod Settings: the tooltip goes right below its row (above near the bo
                 CAPTURE(k);
                 CHECK(Inside(tip, in));
                 CHECK(tip.b == doctest::Approx(icon.t - kTipGap));
-                CHECK(tip.l == doctest::Approx(icon.l + kTipInset));
+                CHECK(tip.l == doctest::Approx(std::max(in.l, icon.l + kTipInset)));  // the first icon: kept off the edge
                 if (k > 0) CHECK_FALSE(Overlap(icon, IconRect(a, k - 1)));
             }
         }

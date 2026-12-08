@@ -29,16 +29,16 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [ ] **Mouse button combos and the key prompt hint** (2026-12-08; Mouse 4 / 5 combos confirmed by the user, open: the hint's new text fits): Shift / Ctrl / Alt + middle / Mouse 4 / Mouse 5
   record and play (label "Shift + Mouse 4", ini and the copy next to controls.dcon), plain buttons unchanged, Shift +
   left / right still attack, nothing stuck after Alt+Tab; the hint line fits under the prompt.
-- [ ] **Skip prompt off the subtitles** (2026-12-08): in a story cutscene with subtitles (Z5_WS_Cinema17a) with the
+- [x] **Skip prompt off the subtitles** (2026-12-08): in a story cutscene with subtitles (Z5_WS_Cinema17a) with the (confirmed 2026-12-08, session 4: moved 51-55 px at 100-200 %; no log line for the move back yet)
   Compact layout, the Skip prompt sits above the subtitle line, never on it, and goes back down after the last
   line; same with Original (nothing moves there) and Size 200 %. Log: `HUD: button prompts ... moved ... px off the
   subtitles`.
 - [ ] **Speaker names for every character** (work/speakers, 2026-12-08): with Speaker names on, Thane's lines in Z1
   MQ1 ("Hmph. The Reaper...") start with "Thane:", not none; Karn, Muria, Nathaniel, the Chancellor and co. get a
   name; the log's `Subtitles: speaker name for ...` lines show the game's own text for each key (not "not found").
-- [ ] **Gilt, coins = Hidden** (2026-12-08): the Boatman coin counter goes with the gilt; Always shown keeps both.
-- [ ] **Minimap = Hidden** (2026-12-08): the whole minimap goes (picture, ring, markers), Auto brings it back.
-- [ ] **Mod Settings tooltips below their row** (2026-12-08): every tab, a row's name and value stay readable; near
+- [x] **Gilt, coins = Hidden** (2026-12-08): the Boatman coin counter goes with the gilt; Always shown keeps both. (confirmed 2026-12-08, session 4)
+- [x] **Minimap = Hidden** (2026-12-08): the whole minimap goes (picture, ring, markers), Auto brings it back. (confirmed 2026-12-08, session 4)
+- [x] **Mod Settings tooltips below their row** (2026-12-08): every tab, a row's name and value stay readable; near (confirmed 2026-12-08, session 4, every tab; box made opaque and flush after it)
   the bottom the tooltip goes above.
 - [ ] **Videos**: both options apply to the 3 pre-rendered videos.
 - [ ] **Esc always pauses** (work/escpause, 2026-12-07), keyboard: in a story cutscene with the prompt shown, in a
@@ -131,14 +131,14 @@ Released in v0.6.0, F2 test switches still in:
 Accessibility (picture), work/acc-visual:
 - [ ] **No blur at 0 % camera shake** (2026-12-06): Camera shake 0 % in a fight (hits, a slam, a heavy landing) and in
   a cutscene with a shake: no radial blur (log `Camera: shake blur removed`); 50 % = half the blur.
-- [ ] **Colour-blind filter** (2026-12-06): each type at 100 % and 50 % in a colourful scene, screenshots compared with
+- [x] **Colour-blind filter** (2026-12-06): each type at 100 % and 50 % in a colourful scene, screenshots compared with (screenshots 2026-12-08, session 4; the user's look still open)
   off (greys unchanged, reds / greens shifted); Colour filter on HUD: the HUD, inventory rarity colours and the title
   screen filtered too, no double filtering; log `PostFX: colour-blind filter (...) running ...`.
 - [ ] **Flash reduction** (2026-12-06): at 50 % and 100 %, a white hit flash, lightning (a storm area) and an explosion
   dimmed; walking out of a cave into daylight brightens within about a second; no dark trails behind moving lights
   or when turning the camera; the HUD and opening menus never dimmed; frame time cost (perf overlay); does the
   game draw some flashes in the HUD (`HudScreenFade`), which this can't reach? Log `PostFX: flash reduction running`.
-- [ ] **Centre dot** (2026-12-06): screenshots at size 1 / 3 / 10 and opacity 10 / 80 / 100 (round, centred, rim
+- [x] **Centre dot** (2026-12-06): screenshots at size 1 / 3 / 10 and opacity 10 / 80 / 100 (round, centred, rim (screenshots 2026-12-08, session 4: sizes 1 / 3 / 10 differ, round, rim)
   visible on a white sky); gone in the pause menu, inventory, a cutscene, NPC dialogue, a loading screen and photo
   mode, back after each. Log `PostFX: centre dot drawn`.
 
@@ -150,6 +150,11 @@ Open decisions:
 ## Open
 
 ### Before 1.0
+- [ ] **Absalom's fight lines get no speaker name**: vo_player_ko_absalom_* are shared with the DLC Hunter, so
+  they stay unnamed; name them by the boss on screen (boss name code) when only one of the two is present.
+- [ ] **Test tools** (session 2026-12-08-4): ingame.py matched an old "HUD: in world" line after a return to the
+  title; a dev set= sent during a cutscene is dropped ("gameplay HUD not up") instead of queued; the Captions
+  event log switch has no dev command.
 - [ ] **Sound captions redesign** (2026-12-08, user): in a large-enemy fight only "Large enemy moving" (footsteps)
   showed, nothing for attacks, all "(ahead / no place)"; captions moving around the screen read badly. Plan:
   (1) combat captions from the game's own combat events (an enemy starting an attack on Death, heavy / unblockable

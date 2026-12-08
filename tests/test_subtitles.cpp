@@ -242,3 +242,23 @@ TEST_CASE("subtitles: the name goes in front of the first word, inside the line'
     CHECK_FALSE(HasSpeaker("Deathly quiet", "Death"));
     CHECK_FALSE(HasSpeaker("Hello", ""));
 }
+
+TEST_CASE("subtitles: a viewport reaching below the screen counts only its on-screen part (200 %, 2560x1440)") {
+    // Session 2026-12-08-4: the subtitle movie's viewport ran from y ~1192 to ~1491 on a 1440 px screen.
+    Rect vis = Visible(true, -2, 0, 1284, 150);
+    Rect on = OnScreen(vis, 0, 1192, 2560, 299, 2560, 1440);
+    CHECK(on.l == doctest::Approx(vis.l));
+    CHECK(on.r == doctest::Approx(vis.r));
+    CHECK(on.t == doctest::Approx(vis.t));
+    CHECK(on.b == doctest::Approx((1440.0 - 1192) * 150 / 299));  // ~124 of 150 stage units are on screen
+    for (int lines = 1; lines <= 4; ++lines) {
+        CAPTURE(lines);
+        double w = FieldWidth(on, 2.0);
+        Placement p = Place(on, 2.0, w, Lines(lines));
+        Rect px = StageToPixels(p.text, vis, 0, 1192, 2560, 299);
+        CHECK(px.b <= 1440.0 + 0.5);  // no line below the screen
+    }
+    // A viewport inside the screen: unchanged.
+    Rect same = OnScreen(vis, 0, 1000, 2560, 299, 2560, 1440);
+    CHECK(same.b == doctest::Approx(vis.b));
+}
