@@ -58,6 +58,7 @@ and the known-bugs table (fixed / verified).
 | Startup freeze (hooks one at a time), hang watchdog, hang dump | test_diag (hang watch, CPU verdict, background start) | code + game (watchdog thread) | U, R (diagtest) | - |
 | Crash log, log rotation, dump pruning, problem report, anonymisation | test_diag | code + game (export) | U, R (diagtest) | - |
 | Exit without a crash (Steam Cloud hook teardown) | exitcheck.ps1 | game | R | - |
+| Exit crash at +0x524B1F (an actor's omni light released twice) | test_smallfixes (SkipFirstLightRelease); the log's `ActorLight: ... released once instead of twice` after the Samael level (its lit door locks / keys) | code + game | U, R | the crash itself is rare (freed memory unmapped by chance); the R row checks the fix ran |
 | Many-core CPUs (#72) | test_smallfixes (new: smallfixlogic.h) | code | U | - |
 | Exceptions after the end credits (gear owner) | test_gearowner | code | U | the in-game end-credits path: needs a save before the credits |
 | Crash at startup after VSync off; Alt-Tab during launch | test_borderless (options parse), test_diag (background start) | code | U | in game only by restarting with VSync off: not in R (restart-only) |
@@ -196,7 +197,12 @@ SAME FILE SET / BACKUPS SAME / SAME ZIPS both times:
   checks passed, restore ALL MATCH / SAME FILE SET / BACKUPS SAME / SAME ZIPS, installed dll put back.
 - Run 2 only: a crash on WM_CLOSE right after the Samael intro was skipped (0xc0000005 write at Darksiders2.exe+0x524b1f,
   game code, stack +0x5248ba +0x8dd351 +0x519e83 ...; dump kept in the run's `R/new/`). Closing during the boss fight's
-  start; not seen in run 1 at the same spot.
+  start; not seen in run 1 at the same spot. **Cause found, fixed (work/exitcrash)**: a game bug, an actor's omni light
+  (Z4_LD's lit door locks and keys) released twice when the actor leaves the world (+0x519e83 -> +0x5248ba -> the
+  second `lock dec` at +0x524b1f on the freed light); measured in game: count 1 before, 0xDEADDEAC after (destroyed,
+  then decremented again). Seen once in ~17 closes at that spot (the freed memory must be unmapped by chance);
+  DS2Fix's skip is not involved (the same release runs on every level unload). Details: docs/development.md, "How the
+  actor light fix works".
 
 ## Not coverable automatically (needs a save, a controller or the user)
 

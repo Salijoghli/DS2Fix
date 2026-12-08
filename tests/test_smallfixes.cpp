@@ -105,3 +105,13 @@ TEST_CASE("smallfix: a video stuck on its sound plays without it after 2.5 s (#6
         for (double t = 2.0; t < 4.0; t += 1.0 / 60) CHECK(VideoStep(w, bink, 2, t, true, false) == Video::kNone);
     }
 }
+
+TEST_CASE("smallfix: an actor's light is released once, not twice (exit crash at +0x524B1F)") {
+    CHECK(SkipFirstLightRelease(true, 1));   // the case seen in game: the actor's own reference only
+    CHECK(SkipFirstLightRelease(true, 2));   // another holder: still one release for the actor's one reference
+    CHECK_FALSE(SkipFirstLightRelease(false, 1));  // no light: the game's code returns before the releases
+    CHECK_FALSE(SkipFirstLightRelease(true, 0));
+    CHECK_FALSE(SkipFirstLightRelease(true, -1));
+    CHECK_FALSE(SkipFirstLightRelease(true, static_cast<int32_t>(0xDEADDEADu)));  // already destroyed: left to the game
+    CHECK_FALSE(SkipFirstLightRelease(true, kMaxLiveRefs));
+}

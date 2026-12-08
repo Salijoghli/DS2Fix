@@ -93,6 +93,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ### Fixes
 - **Pause menu rows**: Mod Settings, Restart from checkpoint and Photo mode could still go missing on reopening the
   pause menu in the case v0.6.1 fixed (when the game's calls into the menu don't reach DS2Fix).
+- **Rare crash when closing the game or leaving an area** (a game bug): some lit objects (e.g. the glowing locks and
+  keys on the way to Samael) freed their light and then wrote into the freed memory; usually unnoticed, now and then
+  a crash on exit. The light is now released once.
 - **No stutter every 10 seconds with ambient occlusion on**: DS2Fix's own ambient occlusion
   (`[PostFX] AmbientOcclusion` above 0) no longer makes the game wait for the graphics card every 10 s (a 40-75 ms
   frame each time, also when leaving menus).
