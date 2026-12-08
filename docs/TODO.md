@@ -217,9 +217,10 @@ Open decisions:
   samples), the same call as a Tab radial pick; rejoins cost under 1 ms. DS2Fix can't make it cheaper or spread it.
   The long frame line now counts it as the game's (`game work started by DS2Fix ... (Soul Splitter split / rejoin)`)
   instead of `slowest listener gearscroll.cpp`.
-- [ ] **8192 shadow maps cost** (2026-12-08, performance audit): 19-22 ms of GPU per frame against 1-5 ms at 4096
+- [x] **8192 shadow maps cost** (2026-12-08, performance audit): 19-22 ms of GPU per frame against 1-5 ms at 4096
   (RTX 4050 laptop): Ultra+ runs at 33-38 fps instead of 70-95. Decide with the user: keep 8192 in Ultra+ and say
   in the setting's help that it costs about half the frame rate, or make Ultra+ use 4096 (a defaults change).
+  Decided 2026-12-09 (the user): keep as is, no change and no extra text; players pick by their PC.
 - [x] **Regression suite findings** (2026-12-08, docs/regression.md "Runs"): PauseTest opening 7 fixed (rows told
   apart by a marker in the movie, not its address); HudTest overlap FAILs were stale probe rules, fixed; suite 16/16
   PASS. The crash on WM_CLOSE after the Samael intro (+0x524b1f) was a game bug (an actor light released twice),
