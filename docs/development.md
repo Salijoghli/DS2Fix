@@ -2389,9 +2389,67 @@ MaxFps = 120` (or 60) is the workaround.
 | 95 | Steam Controller trackpads ignored, d-pad ignored in some menus | | one; S/569289424252267282 | open | |
 | 96 | Maxed possessed weapon levels up again after drop and pickup | Drop a fully levelled possessed weapon, pick it up, and it can be fed to 5 more levels (repeatable; stats stack) | one; forum report 2015 | fixed | EquippableItem::onPickup set the possessed level counter back to the item level (cap = item level + 5) and kept the gained stats. DS2Fix keeps the levels gained through the pickup (src/fixes/sacrifice.cpp, probe DS2Fix_possessedtest). Weapons over-levelled before keep their stats; their counter allows only the levels it still shows. |
 
-## Weapon renaming (findings, 2026-12-08, not built)
+## How weapon renaming works
 
-The console's possessed-weapon naming is still in the PC game (`UserCustomName` at item+0x358, saved per item; only the popup row and the keyboard are dead on PC). Research notes, unverified in game:
+Built 2026-12-08 (`src/fixes/rename.cpp`, rules in `src/renamelogic.h` with doctests, probe `src/renametest.cpp`).
+The console's possessed-weapon naming is still in the PC game (`UserCustomName` at item+0x358, saved per item); only
+the popup row and the keyboard are dead on PC. DS2Fix switches both back on:
+
+- **Popup row**: at the inventory movie's `Platform.isJapaneseBuild` call (from `fixPopupColors`, right after the
+  popup array is built; the same point appearancemenu adds its rows at) the greyed **Upgrade** row (id `upgradefail`,
+  which the movie adds only when `possessedLevel >= possessedLevelCap`) becomes `{label: "$UI.Character.Navigation.Popup.ChangeName",
+  id: "changename", white, allow 1}`, after checking the selected grid entry's item (container / containerIndex looked
+  up in the player's containers) is an EquippableItem with a PossessedItemComponent at level >= cap. The row count
+  doesn't change, so the 5-row budget with appearancemenu's rows stays as it was. If the language table has no
+  text for the key (`patches::kLocalize`), the label is plain "Change Name" (logged once: `Rename: popup row label`).
+- **nameWeapon**: a click on the row is the movie's own path (`onSelectionPopupClick` -> `showNameWeaponKeyboard` ->
+  ExternalInterface `parent.nameWeapon(container, containerIndex)`). DS2Fix's external filter takes that call (the
+  script's keyboard stub never runs). It also sees `parent.selectPossessedOption(this, cb, container, index, choice)`
+  right before the movie's automatic `nameWeapon` after a level-up choice of an unnamed weapon; it notes the item's
+  level and cap then, and opens the editor only when that level-up made the weapon maxed
+  (`renamelogic::OpenEditor`: level before < cap, level after >= cap, no name yet). The level-up itself
+  (0x1405A0964) sets the component level from the chosen level record, so the level before the choice is the old one.
+  Every other automatic call is dropped (today's PC behaviour: nothing happens).
+- **Editor** (next inventory draw, game thread): the item header (`m_ItemSelection.m_ItemHeader`, its own font and
+  size) shows the text plus a blinking `|`; the header's old text is kept for Esc. It starts with the current name
+  (empty for an unnamed weapon). Keys: `menu::SetTextListener` hands the game window's WM_KEYDOWN / WM_KEYUP /
+  WM_CHAR to the editor and keeps them from the game (the game's raw keyboard registration has no RIDEV_NOLEGACY, so
+  Windows sends them); WM_CHAR adds a character, Backspace (repeats) removes one, Enter accepts, Esc cancels (auto
+  repeats ignored); pad A / B (read unfiltered, edges after the editor opened) do the same. Input in the first
+  0.15 s is dropped (the press that opened it). While it is open: every raw key press is hidden from the game (and its
+  release, also after the editor closed), mouse buttons, movement and the wheel likewise, the pad reads as idle
+  (pad buttons still held when it closes stay hidden until released), and `input::SetTextEntry` makes
+  `input::KeyDown` / `HotkeysAllowed` report nothing, so no DS2Fix hotkey (F2, H, photo mode...) fires. It closes
+  (name unchanged) when the inventory window goes. A hint shows at the top (`menu::Notify`) and narration reads it.
+- **Rules** (`renamelogic.h`): only the 290 characters font_default.swf draws (below), no `<` `>` `&` (the
+  sacrifice screen uses htmlText), no `$` or space first, no non-breaking space, at most 32 characters and 40 bytes
+  UTF-8 (the save's string length: >= 256 reads as a string-table index), and not past the header's width (the
+  candidate text is set into the header and its `textWidth` compared with `_width * 100 / _xscale - 4` when the field
+  isn't auto-sized). A refused character plays the movie's `UI_Error`. On accept the text is trimmed; empty clears
+  the field (the weapon shows its own name again).
+- **Writing** (`SetName`): the object must be an EquippableItem (vtable slot 0x4F0 == getName, `patches::kItemGetName`,
+  whose `lea rdx, [rdi+0x358]` gives the field offset) with a PossessedItemComponent, and the UTF-8 must pass
+  `renamelogic::Valid` and the byte cap again. Then, under SEH: `Name tmp; ctor(&tmp, utf8, false)` (kInventoryFind
+  +0x4A, 0x1400C183C; skipped for ""), `assign(item+0x358, &tmp)` (`patches::kNameAssign`, 0x1400C1A4C: releases the
+  old name, references the new), `dtor(&tmp)` (kInventoryFind +0xB9, 0x1400C19E4), read back. Then the movie's own
+  `refreshItemInventory` and `refreshInformation` (gfx::ForwardInvoke), the header set to the selected entry's new
+  name, `UI_inventory_item_activation`, and narration says the name. Every screen asks getName, so lists, headers,
+  the sacrifice screen and the HUD pickup show it; narration's item names come from the same entries.
+- **Pad**: with the pad as the last device (`input::PadUsedLast`), `SteamAPI_ISteamUtils_ShowGamepadTextInput`
+  (steam_api64, `SteamUtils()`; single line, 32 characters, the current name) is tried first; it opens only in Big
+  Picture / on Steam Deck. The result comes as callback 714 (GamepadTextInputDismissed_t) on a `CCallbackBase`-shaped
+  object registered with `SteamAPI_RegisterCallback` only while the keyboard is open (unregistered when it answers or
+  the editor closes; it is a static object, so a game exit while it is open leaves nothing dangling). The text
+  (GetEnteredGamepadTextInput) goes through `renamelogic::Sanitize` and the same write. When Steam's keyboard isn't
+  available the in-place editor opens: a pad-only player can open and close it (A / B) but can't type a name; an
+  on-screen picker for the pad is left out for now.
+- **F2 Dev > Testing** "Rename: Change Name on maxed possessed weapons" (on; session only) turns the row and the
+  editor off (the game's PC popup) until the feature is confirmed.
+- Log lines: `Rename: installed (...)`, `Rename: item popup: Change Name shown (row N, level L of C)`, `Rename: the
+  movie asks for a name (...)`, `Rename: editor open for <container> <index> (...)`, `Rename: character U+XXXX
+  refused (...)`, `Rename: weapon named "..." (now shown as "...")` / `name cleared`, `Rename: editor closed (...)`.
+
+The research notes below (2026-12-08) are what this is built on.
 
 Darksiders2.exe v1.0 Steam (ImageBase 0x140000000), media\scripts.obsp, decompiled movies in D:\dev\re\as2.
 Tags: [C] confirmed from code/data, [L] likely, [U] unverified.
@@ -2577,13 +2635,3 @@ Still unknown, and how to find out (one combined test session, all objective -> 
    level-up (dev toolkit: give a possessed weapon one level short of the cap and feed it).
 7. Steam OSK: Big Picture / Steam Deck only; check ShowGamepadTextInput's return value and the 714 callback in Big Picture.
 8. Japanese font coverage (font_ja): dump it if the game runs in Japanese; else restrict to the table above.
-
-#### Size
-
-- renamemenu.cpp/.h (popup row incl. replacing upgradefail, nameWeapon / selectPossessedOption filter, editor clips in
-  the inventory movie, char input, key/pad blocking, validation, apply + refresh, logging): ~600-800 lines.
-- patches.h: Name from C string 0x1400C183C, Name assign 0x1400C1A4C, Name release 0x1400C19E4 (check which are
-  already resolved by appearance/sacrifice), isPossessed 0x14059FEF8, EquippableItem getName 0x140673EE0 (as a check).
-- menu.cpp: WM_CHAR listener API (~30 lines). steam text input (optional): ~150 lines. Pad picker fallback (optional): ~150 lines.
-- Probe DS2Fix_renametest + save-tool column: ~200 lines. Docs/CHANGELOG/features lines.
-- Total about 1000-1300 lines; one build, one combined test session (plus one Big Picture check for the pad keyboard).

@@ -1130,6 +1130,24 @@ inline constexpr PatchSpec kLocalize{
     "48 8B C4 55 57 41 56 48 8B EC 48 81 EC 80 00 00 00 48 C7 45 B0 FE FF FF FF 48 89 58 18",
     0, 0xBAB90, 0};
 
+// Weapon renaming (src/fixes/rename.cpp). Both called / read, not hooked.
+// EquippableItem::getName (0x140673EE0, item vtable slot 0x4F0): (item, Name* out) -> out. Returns the item's
+// UserCustomName when it is set (`lea rdx, [rdi+0x358]; cmp qword [rdx], 0` at +0x63: the field's offset is read from
+// there), otherwise the generated name or the per-rarity pickup title. Every item list, header and popup asks it. Also
+// the check that an object is an EquippableItem (its vtable slot 0x4F0 is this function).
+inline constexpr PatchSpec kItemGetName{
+    "rename.itemGetName",
+    "48 8B C4 55 57 41 56 48 8B EC 48 83 EC 70 48 C7 45 C8 FE FF FF FF 48 89 58 18 48 89 70 20 48 8B 05 ?? ?? ?? ?? 48 "
+    "33 C4 48 89 45 F8 48 8B DA 48 8B F9 83 65 C0 00 48 8D 55 B8 E8 ?? ?? ?? ?? 4C 8B 30 48 8B 4D B8 48 85 C9 74 18 F0 "
+    "FF 49 08 75 12 C7 41 08 AD DE AD DE 4C 8B 01 BA 01 00 00 00 41 FF 10 48 8D 97 58 03 00 00 48 83 3A 00",
+    0, 0x673EE0, 0};
+inline constexpr int kItemGetNameField = 0x63;  // `lea rdx, [rdi+disp32]` (48 8D 97): disp32 = UserCustomName offset
+// Name assign (0x1400C1A4C): (Name* dst, const Name* src); releases dst's old name, takes a reference on src's.
+inline constexpr PatchSpec kNameAssign{
+    "rename.nameAssign",
+    "4C 8B DC 57 48 83 EC 30 49 C7 43 E8 FE FF FF FF 49 89 5B 10 49 89 73 18 48 8B FA 48 8B D9 48 8B 01 48 39 02 0F 84",
+    0, 0xC1A4C, 0};
+
 // Foundry second heartstone fix (src/fixes/foundry.cpp). All called, not hooked.
 // World::findObjectByName(world, const Name* name) -> WorldObject* (script World.findObjectByName; borrowed pointer).
 inline constexpr PatchSpec kFindObjectByName{
@@ -1885,7 +1903,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kLevelUpCheck,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,
-                                 kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate,
+                                 kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate, kItemGetName, kNameAssign,
                                  kFindObjectByName, kExecuteEvent, kVisScriptCall, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kEventRaise, kEnhancementApply, kItemCanAddTo, kStackCanAddTo,

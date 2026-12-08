@@ -39,6 +39,7 @@
 #include "lifttest.h"
 #include "movetest.h"
 #include "possessedtest.h"
+#include "renametest.h"
 #include "sacrificetest.h"
 #include "gnomadtest.h"
 #include "scriptfixtest.h"
@@ -101,6 +102,7 @@
 #include "fixes/postfx.h"
 #include "fixes/radialmenu.h"
 #include "fixes/sacrifice.h"
+#include "fixes/rename.h"
 #include "fixes/savebackup.h"
 #include "fixes/sacrificefire.h"
 #include "fixes/sacrificescript.h"
@@ -205,6 +207,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
     fixes::inventorygrid::Install();   // after appearancemenu: pads the grid list after the catalog filled it
+    fixes::rename::Install();  // after itemhelp, sacrifice and appearancemenu (popup rows): possessed weapon names
     fixes::menustuck::Install();  // after gamestate and hud: an invisible menu holding the input (#18)
     fixes::shop::Install();  // after itemhelp (window lookups feed gamestate) and gamestate
     fixes::devtools::Install(g_dir);   // dev toolkit (F2 Dev tab, DS2Fix_devtest); after cheats, hud and worldmap
@@ -228,6 +231,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     bloodlesstest::Install(g_dir);  // Bloodless kill credit check; nothing without the flag file
     movetest::Install(g_dir);   // smooth keyboard movement test; nothing without the flag file
     sacrificetest::Install(g_dir);  // sacrifice carry-over test; nothing without the flag file
+    renametest::Install(g_dir);  // possessed weapon renaming check; nothing without the flag file
     possessedtest::Install(g_dir);  // possessed level through drop and pickup test; nothing without the flag file
     gnomadtest::Install(g_dir);  // GnoMAD lost-scythe check; nothing without the flag file
     scriptfixtest::Install(g_dir);  // gear swap / stuck scene / hidden menu checks; nothing without the flag files

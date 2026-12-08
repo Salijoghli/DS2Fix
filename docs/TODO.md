@@ -21,6 +21,18 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   `Exception (first chance)` lines and no crash dump; `GearScroll: no player any more ...` once after the credits;
   the mouse wheel still switches gear after a load, a fast travel and a Soul Splitter split / rejoin.
 
+- [ ] **Rename a fully upgraded possessed weapon** (2026-12-08, user request; branch work/rename): built as the
+  game's own UserCustomName (docs/development.md, How weapon renaming works). F2: "Rename: Change Name on maxed
+  possessed weapons". Checks: (1) probe `DS2Fix_renametest` (docs/test-recipes.md, Weapon renaming): popup row,
+  typing with the menu key in the name, Enter / Esc / empty name, 32-character cap, name read back from the item,
+  grid and header; `RenameTest: RESULT PASS`. (2) By hand: a real name, then save, back to the title, Continue: the
+  name is still there (inventory, sacrifice screen title, Vulgrim's sell list); drop the weapon and pick it up again:
+  name kept. (3) The level-up path: feed a possessed weapon one level short of its cap until the last level-up: the
+  editor opens by itself after the choice (log `Rename: the movie asks for a name (... after a level-up ...): editor
+  opens`); an earlier level-up opens nothing. (4) Long names (32 x W, mixed accents) on the sacrifice screen title and
+  the merchant list: not cut off. (5) Steam Big Picture with a pad: Change Name opens Steam's keyboard and its text
+  is used. Left out: typing a name with a pad without Steam's keyboard (no on-screen picker yet).
+
 Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [x] **Skip in-game scenes off**: no prompt, nothing skips (confirmed 2026-12-07).
 - [x] **Esc in a story cutscene** opens the pause menu (confirmed 2026-12-07).
@@ -204,14 +216,6 @@ Open decisions:
   "not NG+ yet" (the save's newGamePlus flag is a yes/no; one ScaleLevelInNewGamePlus step). Find the end-game
   pop-up and its check (endcreditshandler / the final boss script, saveNewGamePlus), then offer it for an NG+
   save too (decide: same NG+ scaling again, or a higher tier).
-- [ ] **Rename a fully upgraded possessed weapon** (2026-12-08, user request): the game has no renaming (a
-  possessed weapon keeps its generated name). Once all its levels are fed, let the player give it a name (e.g. an
-  item-panel / popup row with a text box); kept per weapon by DS2Fix (the save has no field for it: key it by the
-  item's identity in the save, check it survives save / load, NG+ and selling), shown wherever the game shows the
-  name (inventory, item panel, comparisons, shop). Researched 2026-12-08 (docs/development.md, "Weapon renaming"):
-  the game has it from the console version (UserCustomName, saved per item, shown on every screen); DS2Fix would
-  bring back the popup's ChangeName row for a maxed possessed weapon, take parent.nameWeapon, and edit the name in
-  place (WM_CHAR; Steam keyboard on a pad). Cap ~40 bytes (save length field). ~1,000-1,300 lines + one session.
 - [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
   Abyssal Armor's shoulder piece. Check whether the horn is a separate part of abyssala01_shoulder's mesh.
 - [ ] **Cut content** (2026-12-07, a Reddit request): find out what of the unused weapons (axes, claws) and cut

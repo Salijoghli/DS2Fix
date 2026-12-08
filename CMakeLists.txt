@@ -145,6 +145,7 @@ add_library(DS2Fix SHARED
     src/fixes/accessinput.cpp
     src/fixes/gun.cpp
     src/fixes/sacrifice.cpp
+    src/fixes/rename.cpp
     src/fixes/shop.cpp
     src/fixes/sacrificescript.cpp
     src/fixes/sacrificefire.cpp
@@ -160,6 +161,7 @@ add_library(DS2Fix SHARED
     src/movetest.cpp
     src/sacrificetest.cpp
     src/possessedtest.cpp
+    src/renametest.cpp
     src/gnomadtest.cpp
     src/scriptfixtest.cpp
     src/invtest.cpp
@@ -286,6 +288,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_keycombos.cpp
         tests/test_smoothmove.cpp
         tests/test_sacrifice.cpp
+        tests/test_rename.cpp
         tests/test_inventory.cpp
         tests/test_scaling.cpp
         tests/test_appearance.cpp
