@@ -144,7 +144,7 @@ Accessibility (picture), work/acc-visual:
 
 Open decisions:
 - [x] F2 menu hidden in release builds? No: it stays in releases (user decision 2026-12-08).
-- [ ] Per-part HUD Hide / Always show: keep applying with every preset (as now) or only with Custom?
+- [x] Per-part HUD Hide / Always show: keep applying with every preset, as now (user decision 2026-12-08).
 - [ ] Compile the test probes with less optimization (faster builds)?
 
 ## Open
