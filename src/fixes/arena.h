@@ -12,6 +12,9 @@ void Install();
 // The enemy randomizer (src/fixes/randomizer.cpp) shares the hook on the encounter spawn step: `fn` runs on the game
 // thread right before (before = true) and after each step of a SpawnMonsterEventModule. One listener.
 void SetSpawnStepListener(void (*fn)(void* module, bool before));
+// The sound captions: `fn(enemy)` runs on the game thread for each enemy a SpawnMonsterEventModule step added to its
+// alive list (an encounter wave spawning). One listener; may be set before Install.
+void SetSpawnedListener(void (*fn)(void* enemy));
 
 // Moves a Monster (an NPC spawned by an encounter or spawn point) to pos with the game's Monster.warp, game thread.
 // False if obj isn't a Monster or the call failed. Also used by the cutscene skip (a walk completed at once).

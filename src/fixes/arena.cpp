@@ -240,6 +240,7 @@ void* Player() {
 // ---- hook (game thread)
 
 void (*g_stepListener)(void*, bool) = nullptr;
+void (*g_spawnedListener)(void*) = nullptr;
 void NoteSpawnPoints(void* module);  // below
 
 // Tracks the module (from its first step on) and keeps its spawn points: read before the step, which may be the last
@@ -257,8 +258,16 @@ void __fastcall SpawnStepDetour(void* module, void* a, void* b, void* c) {
         NoteSpawnPoints(module);
     }
     if (g_stepListener) g_stepListener(module, true);
+    void* before[kMaxList];
+    int nBefore = g_spawnedListener && module ? ReadList(module, kAlive, before, kMaxList) : -1;
     g_spawnHook.call<void>(module, a, b, c);
     if (g_stepListener) g_stepListener(module, false);
+    if (nBefore >= 0) {  // the step's new enemies, for the sound captions ("Enemies appearing")
+        void* after[kMaxList];
+        int n = ReadList(module, kAlive, after, kMaxList);
+        for (int i = nBefore; i < n; ++i)
+            if (after[i]) g_spawnedListener(after[i]);
+    }
     if (module) NoteSpawnPoints(module);
 }
 
@@ -470,6 +479,7 @@ bool TestPick(void** monster, Arena* area) {
 }
 
 void SetSpawnStepListener(void (*fn)(void* module, bool before)) { g_stepListener = fn; }
+void SetSpawnedListener(void (*fn)(void* enemy)) { g_spawnedListener = fn; }
 
 
 bool TestSpawnPoints(void* monster, int* live, int* seen) {

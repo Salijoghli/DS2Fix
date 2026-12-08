@@ -69,6 +69,9 @@ unsigned FreeCamApplied();  // rendered gameplay frames the free camera replaced
 // The rendered gameplay camera (after offsets and orbit, before the free camera) as of the last frame without the
 // free camera: position, view yaw / pitch in degrees. False until one was seen. Any thread.
 bool RenderedCamera(float* pos, float& yawDeg, float& pitchDeg);
+// The same camera's right row and forward (-back) axis, as rendered (the sound captions' left / right). False until
+// one was seen. Any thread.
+bool RenderedAxes(float* right, float* forward);
 // The platform camera's focus point (Death + focus height), false until seen. Any thread.
 bool FocusPoint(float* p);
 // Camera editor / its check: what the gameplay camera matrix hook saw last frame while probing.
