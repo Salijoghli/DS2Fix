@@ -146,3 +146,95 @@ TEST_CASE("Randomizer: the original takes part even when not seen") {
     CHECK(kept > 20);
     CHECK(kept < 80);
 }
+
+TEST_CASE("Randomizer: hard variants only swap with hard variants") {
+    // The region table gives *_hard types (and ice_skeleton) their own high level in early areas.
+    CHECK(TierOf("construct_guardian_melee_hard/construct_melee_hard") == Tier::Hard);
+    CHECK(TierOf("prowler_hard/prowler_ice") == Tier::Hard);
+    CHECK(TierOf("stalker_hard/stalker_ice") == Tier::Hard);
+    CHECK(TierOf("ice_skeleton/ice_skeleton") == Tier::Hard);
+    CHECK(TierOf("skeleton/skeleton_hard") == Tier::Hard);
+    CHECK(TierOf("construct_guardian_melee_med/construct_melee_medium") == Tier::Normal);
+    CHECK(TierOf("skeleton/skeleton") == Tier::Normal);
+    // Every entry named *_hard is in the hard tier.
+    for (const ClassEntry& e : kClasses)
+        if (std::string(e.cls).find("_hard") != std::string::npos) CHECK_MESSAGE(e.tier == Tier::Hard, e.cls);
+
+    CHECK(Compatible("skeleton/skeleton", "skeleton_soldier/skeleton_soldier"));
+    CHECK_FALSE(Compatible("skeleton/skeleton", "skeleton/skeleton_hard"));
+    CHECK_FALSE(Compatible("prowler/prowler", "prowler_hard/prowler_hard"));
+    CHECK(Compatible("prowler_hard/prowler_hard", "prowler_hard/prowler_ice"));
+    CHECK_FALSE(Compatible("skeleton/skeleton", "stinger/stinger"));
+    CHECK_FALSE(Compatible("skeleton/skeleton", "boss/boss"));
+
+    // Forge Lands: constructs, stalkers, prowlers at level 2-4 and their hard variants at 17-18 in the same area.
+    std::vector<Candidate> c = {C("construct_guardian_melee/construct_melee"),
+                                C("construct_guardian_melee_hard/construct_melee_hard"),
+                                C("stalker/stalker"), C("stalker_hard/stalker_hard"),
+                                C("prowler/prowler"), C("prowler_hard/prowler_hard")};
+    for (uint64_t k = 0; k < 300; ++k) {
+        Decision d = Pick(R("construct_guardian_melee/construct_melee", k), c);
+        if (d.index >= 0) CHECK(TierOf(c[d.index].cls) == Tier::Normal);
+        Decision h = Pick(R("stalker_hard/stalker_hard", k), c);
+        if (h.index >= 0) CHECK(TierOf(c[h.index].cls) == Tier::Hard);
+        Decision p = Pick(R("prowler/prowler", k), c);
+        CHECK(p.outcome == Outcome::NoAlternative);  // the only other small type here is hard
+    }
+}
+
+TEST_CASE("Randomizer: every pick is a legal stand-in") {
+    // All listed types around, every emerge state the same: whatever is picked keeps group, tier and emerge state,
+    // is resident and listed.
+    std::vector<Candidate> all;
+    for (const ClassEntry& e : kClasses) all.push_back(C(e.cls, "", true));
+    all.push_back(C("construct_boss/construct_boss"));       // never listed
+    all.push_back(C("mummy/mummy", "spawnvertical"));        // other emerge state
+    for (const ClassEntry& e : kClasses)
+        for (uint64_t k = 0; k < 20; ++k) {
+            Decision d = Pick(R(e.cls, StableKey(static_cast<uint32_t>(k), e.cls)), all);
+            REQUIRE(d.index >= 0);
+            const Candidate& p = all[d.index];
+            CHECK(GroupOf(p.cls) == e.group);
+            CHECK(TierOf(p.cls) == e.tier);
+            CHECK(p.emerge.empty());
+            CHECK(p.resident);
+            CHECK((d.outcome == Outcome::Swap) == !SameText(p.cls, e.cls));
+        }
+}
+
+TEST_CASE("Randomizer: unloaded types are never picked") {
+    std::vector<Candidate> c = {C("skeleton_soldier/skeleton_soldier", "", false), C("mummy/mummy", "", false)};
+    for (uint64_t k = 0; k < 50; ++k) CHECK(Pick(R("skeleton/skeleton", k), c).outcome == Outcome::NoAlternative);
+}
+
+TEST_CASE("Randomizer: emerge states must match, case aside") {
+    std::vector<Candidate> c = {C("skeleton_soldier/skeleton_soldier", "SpawnFromAir"),
+                                C("mummy/mummy", "spawnvertical")};
+    for (uint64_t k = 0; k < 100; ++k) {
+        Decision d = Pick(R("skeleton/skeleton", k, "spawnfromair"), c);
+        if (d.outcome == Outcome::Swap) CHECK(c[d.index].cls == "skeleton_soldier/skeleton_soldier");
+        CHECK(d.eligible == 2);
+        // A default-emerge spawn never gets a type only seen rising or dropping.
+        CHECK(Pick(R("skeleton/skeleton", k), c).outcome == Outcome::NoAlternative);
+    }
+}
+
+TEST_CASE("Randomizer: seed determinism") {
+    std::vector<Candidate> c = {C("skeleton/skeleton"), C("skeleton_soldier/skeleton_soldier"),
+                                C("skeleton_ranged/skeleton_ranged"), C("mummy/mummy")};
+    // Same seed and spawn point: same pick, also with the candidates in another order (the pool is a hash map).
+    std::vector<Candidate> rev(c.rbegin(), c.rend());
+    int differs = 0;
+    for (int i = 0; i < 200; ++i) {
+        std::string point = "Z2_SpnPnt_" + std::to_string(i);
+        Decision a = Pick(R("skeleton/skeleton", StableKey(7, point)), c);
+        Decision b = Pick(R("skeleton/skeleton", StableKey(7, point)), rev);
+        CHECK(Lower(c[a.index].cls) == Lower(rev[b.index].cls));
+        Decision other = Pick(R("skeleton/skeleton", StableKey(8, point)), c);
+        differs += other.index != a.index;
+    }
+    CHECK(differs > 50);  // another seed gives other swaps
+    // Fixed values: the same seed must give the same swaps in every build (FNV-1a + the final mix).
+    CHECK(Hash("a") == Mix((0xCBF29CE484222325ull ^ 'a') * 0x100000001B3ull));
+    CHECK(StableKey(0, "x") == Hash("x", Mix(1)));
+}
