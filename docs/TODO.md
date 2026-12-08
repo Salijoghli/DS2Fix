@@ -197,13 +197,12 @@ Open decisions:
   - Key combos "don't work": maybe the reinstall loss (fixed in Unreleased); ask for a problem report.
   - Wishes: a separate **Hide gear icon** row under HUD (done, Unreleased); rotate Death in the inventory by dragging with the mouse.
 
-- [ ] **New Game Plus again after finishing NG+** (session 4, 2026-12-08: the title menu showed "Continue Game+" for the user's saves; check with the user before any work)
-  Deathinitive, and the title menu offers no new run. The title menu shows "Continue Game Plus" when the game's
-  getGameClassification answers 2 or 3 (DLC_MainMenu frame_2); the save keeps NG+ as a flag (newGamePlus), with one
-  ScaleLevelInNewGamePlus step. Find what the classification reads and why a finished NG+ save isn't 2 / 3, then
-  offer Continue Game Plus for it (decide: same NG+ scaling again, or a higher tier).
-
-### After 1.0
+- [ ] **New Game Plus again after finishing NG+** (2026-12-08, user): after the final boss the game shows a pop-up
+  "start New Game Plus / continue in the world". It came after the user's first run (Normal), not after the NG+ run
+  (Deathinitive). ("Continue Game+" on the title only continues an NG+ save.) Likely the pop-up's condition is
+  "not NG+ yet" (the save's newGamePlus flag is a yes/no; one ScaleLevelInNewGamePlus step). Find the end-game
+  pop-up and its check (endcreditshandler / the final boss script, saveNewGamePlus), then offer it for an NG+
+  save too (decide: same NG+ scaling again, or a higher tier).
 - [ ] **Rename a fully upgraded possessed weapon** (2026-12-08, user request): the game has no renaming (a
   possessed weapon keeps its generated name). Once all its levels are fed, let the player give it a name (e.g. an
   item-panel / popup row with a text box); kept per weapon by DS2Fix (the save has no field for it: key it by the
