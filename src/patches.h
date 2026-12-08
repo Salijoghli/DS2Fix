@@ -1445,6 +1445,16 @@ inline constexpr PatchSpec kScalingInitLevel{
 inline constexpr PatchSpec kRegisterBoss{
     "scaling.registerBoss",
     "4C 8B DC 48 83 EC 38 49 C7 43 E8 FE FF FF FF 0F BA A9 E4 0C 00 00 0A 49 8D 43 08", 0, 0x57D998, 0};
+// New Game Plus again (src/fixes/ngplus.cpp). Game.isNewGamePlus() (script binding, 0x1401430A4; registered at
+// 0x14013DF0D): the loaded save's header +0x11 (game object 0x141EEC2C0 -> save manager -> header, 0x1400BDBF0). The
+// end-game handler ui_hud/endcreditshandler (onInitTimer and the Nightmare popup's result) offers New Game Plus only
+// when it is false. Also called from C++ (NG+ enemy level scale 0x1405193D8, 0x140225A23 and three more), which keep
+// the real value: the fix answers "no" only while that window is the active one. Inline hook.
+inline constexpr PatchSpec kIsNewGamePlus{
+    "ngplus.isNewGamePlus",
+    "40 53 55 56 57 41 56 48 83 EC 30 33 DB 89 5C 24 68 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 0C E8 ?? ?? ?? ?? 48 8B 0D ?? "
+    "?? ?? ?? 48 8D 54 24 68 E8",
+    0, 0x1430A4, 0};
 // getFactionID(character) (script getFactionID, 0x14052043C): [this+0x98] unless -1 (-3 = -1), else the desc's FactionID
 // (+0x18); -1 none, -2 enemy of all. The game's isEnemy (0x1407199DC) compares two of these. Called, not hooked.
 inline constexpr PatchSpec kGetFactionId{
@@ -1996,7 +2006,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kBirdFlightUpdate,
                                  kPlayerInputBuilt, kPadStateBuild, kMashUpdate,
                                  kSpawnPointSpawn, kSpawnPointTick,
-                                 kScalingInitLevel, kRegisterBoss, kGetFactionId, kExperienceGiven, kStatColumnAttr,
+                                 kScalingInitLevel, kRegisterBoss, kIsNewGamePlus, kGetFactionId, kExperienceGiven, kStatColumnAttr,
                                  kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor, kPaperDollUpdate,
                                  kVisualEffectsGet, kVisualEffectsHide, kAttachToObject,
                                  kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId,

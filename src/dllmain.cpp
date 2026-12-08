@@ -43,6 +43,7 @@
 #include "renametest.h"
 #include "sacrificetest.h"
 #include "gnomadtest.h"
+#include "ngplustest.h"
 #include "scriptfixtest.h"
 #include "cutscenetest.h"
 #include "ridetest.h"
@@ -109,6 +110,7 @@
 #include "fixes/sacrificefire.h"
 #include "fixes/sacrificescript.h"
 #include "fixes/gnomad.h"
+#include "fixes/ngplus.h"
 #include "fixes/dialogskip.h"
 #include "fixes/menustuck.h"
 #include "fixes/resolution.h"
@@ -209,6 +211,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::sacrificescript::Install();  // after sacrifice: runs carried-over script abilities
     fixes::sacrificefire::Install();    // after sacrificescript: logs carried-over abilities firing in combat
     fixes::gnomad::Install();  // lost GnoMAD scythe (#53)
+    fixes::ngplus::Install();  // the end-game NG+ pop-up on an NG+ save too; after itemhelp (window names)
     fixes::dialogskip::Install();  // Space line skip lost after a talk (game bug)
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
@@ -241,6 +244,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     renametest::Install(g_dir);  // possessed weapon renaming check; nothing without the flag file
     possessedtest::Install(g_dir);  // possessed level through drop and pickup test; nothing without the flag file
     gnomadtest::Install(g_dir);  // GnoMAD lost-scythe check; nothing without the flag file
+    ngplustest::Install(g_dir);  // NG+ again check (end-game pop-up on an NG+ save); nothing without the flag file
     scriptfixtest::Install(g_dir);  // gear swap / stuck scene / hidden menu checks; nothing without the flag files
     invtest::Install(g_dir);    // inventory size test; nothing without the flag file
     cutscenetest::Install(g_dir);  // in-game scene skip test; nothing without the flag file

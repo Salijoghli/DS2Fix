@@ -28,6 +28,7 @@
 #include "fixes/sacrifice.h"
 #include "fixes/foundry.h"
 #include "fixes/hud.h"
+#include "fixes/ngplus.h"
 #include "fixes/rename.h"
 #include "fixes/rolleyball.h"
 #include "fixes/savebackup.h"
@@ -254,6 +255,10 @@ void Testing() {
     if (ImGui::Checkbox("Captions: log sound event names", &captionLog)) fixes::captions::SetLogEvents(captionLog);
     ImGui::SameLine();
     ImGui::TextDisabled("every sound event name once in DS2Fix.log (Captions: event ...), to add captions (captionlogic.h)");
+    bool ngAgain = fixes::ngplus::Enabled();
+    if (ImGui::Checkbox("New Game Plus again", &ngAgain)) fixes::ngplus::SetEnabled(ngAgain);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the end-game pop-up offers New Game Plus after an NG+ run too; off: only after a first run");
     bool climbFix = fixes::climb::ClimbFix();
     if (ImGui::Checkbox("Climb: stuck check per time", &climbFix)) fixes::climb::SetClimbFix(climbFix);
     ImGui::SameLine();

@@ -13,6 +13,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **New Game Plus again**: after finishing a New Game Plus run, the pop-up at the end ("start New Game Plus?") now
+  comes again, so you can start another NG+ run with your level, gear and skills (before, the game offered it only
+  after a first run). The new run is the game's own NG+ (same enemy scaling; you pick the difficulty again) and loads
+  without DS2Fix too.
 - **Name your possessed weapon**: once a possessed weapon has all its levels, its item popup in the inventory shows
   **Change Name** (the console version's option) in place of the greyed Upgrade. Type the name over the item header,
   Enter accepts, Esc cancels (shown, and clickable, in the menu's own button bar), an empty name brings back the
