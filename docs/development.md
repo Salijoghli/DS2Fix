@@ -65,6 +65,8 @@ without optimisation (`DS2FIX_NO_OPTIMIZE`).
 
 | Check | Where | What it catches |
 |---|---|---|
+| Regression suite (`python -I tools/regress.py`, map in `docs/regression.md`) | Local, after every merge into test/v05 and before every release (a FAIL blocks the release) | Every confirmed fix: the unit tests, then ONE game launch (~10 min, session scripts, shipped DS2Fix.ini, never saves) with the regression probes staggered by `delay=` at the meadow, the Mod Settings tour, the Samael intro with Esc, the exit check and the restore hash check; one table, exit code non-zero on any FAIL |
+| HUD hidden check (flag file `DS2Fix_hudhidetest`, optional `delay=<s>`, `timeout=<s>`) | Local, in a running game session, part of the regression launch (see `src/hudhidetest.h`) | Every HUD part forced on as the game's movie does it, then `[HUD] HideAll` on (the H key) and the Hidden rows: the boss bar, potion slots, ammo pips, overheat meter and Soul Splitter prompt must stay hidden in every sample (`HudHideTest: RESULT PASS/FAIL/SKIP`) |
 | Unit tests (`ds2fix_tests`) | `build.bat` and GitHub Actions | Pattern parsing/scanning, ini parsing, a malformed or overlapping patch table, graphics preset table (valid values, each preset recognised, one change = Custom) |
 | Patch check (`patchcheck`) | `build.bat` (needs the game exe, so not on CI) | A pattern that no longer matches or matches twice, a hook at the wrong address, a skip target that isn't an instruction boundary or leaves the function |
 | Game driver (`tools/play.ps1`) | Local, launches the game | Scripted launch, key presses (DirectInput-visible scan codes), mouse clicks and screenshots, e.g. to load the save and compare a setting visually |

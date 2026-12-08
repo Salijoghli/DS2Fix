@@ -198,6 +198,7 @@ add_library(DS2Fix SHARED
     src/idletest.cpp
     src/hudtest.cpp
     src/hudalwaystest.cpp
+    src/hudhidetest.cpp
     src/enemyinfotest.cpp
     src/backuptest.cpp
     src/collecttest.cpp
@@ -293,6 +294,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_inventory.cpp
         tests/test_dollrotate.cpp
         tests/test_scaling.cpp
+        tests/test_smallfixes.cpp
         tests/test_appearance.cpp
         tests/test_presets.cpp
         tests/test_hudpresets.cpp
@@ -309,6 +311,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_leveldefer.cpp
         tests/test_jumpcam.cpp
         tests/test_campause.cpp
+        tests/test_pauserows.cpp
         tests/test_aimpitch.cpp
         tests/test_horseaim.cpp
         tests/test_padglyphs.cpp

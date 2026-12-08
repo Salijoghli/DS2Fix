@@ -29,6 +29,7 @@
 #include "gfxtest.h"
 #include "horsetest.h"
 #include "hudalwaystest.h"
+#include "hudhidetest.h"
 #include "enemyinfotest.h"
 #include "hudtest.h"
 #include "invtest.h"
@@ -255,6 +256,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     idletest::Install(g_dir);   // idle footstep check; nothing without the flag file
     hudtest::Install(g_dir);    // HUD layout preset check; nothing without the flag file
     hudalwaystest::Install(g_dir);  // HUD always-show check; nothing without the flag file
+    hudhidetest::Install(g_dir);  // the HUD stays hidden (regression suite); nothing without the flag file
     enemyinfotest::Install(g_dir);  // enemy name / level check; nothing without the flag file
     backuptest::Install(g_dir);  // save backup check; nothing without the flag file
     collecttest::Install(g_dir);  // collectibles on the map check; nothing without the flag file

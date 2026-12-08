@@ -1385,6 +1385,29 @@ void RestoreCombo(void* root) {
     g_combo.pinned = false;
 }
 
+// The combo counter's glyphs (hudtest's measure) at their rest place, in hudcanvas stage units: as hudcombo shows them
+// now (`game` false) or where the game puts them (`game`: hudcombo's original transform). Measured in combo_sub's own
+// units and placed through the rest offsets as ApplyCombo does: the bounds as drawn also include the counter's own
+// pulse and fade frames (295x174 to 454x331 px at the same scale over one combo; regression suite 2026-12-08). The
+// glyphs still pulse on their own, so hudtest compares them with the same glyphs at the game's place (`game`), not with
+// another moment's. False without glyphs (no combo shown yet).
+bool ComboAtRest(void* root, bool game, hudpresets::Rect& out) {
+    hudpresets::Rect g;
+    if (!ClipBoundsIn(root, kComboGlyphs, kComboGlyphs, g) || !(g.w() > 0.5 && g.h() > 0.5 && g.w() < 1e5 && g.h() < 1e5))
+        return false;
+    double x = 0, y = 0, sx = 100, sy = 100;
+    if (game) {
+        x = g_combo.baseX, y = g_combo.baseY, sx = g_combo.baseSX, sy = g_combo.baseSY;
+    } else if (!GetNumber(root, kComboPath + "._x", x) || !GetNumber(root, kComboPath + "._y", y) ||
+               !GetNumber(root, kComboPath + "._xscale", sx) || !GetNumber(root, kComboPath + "._yscale", sy)) {
+        return false;
+    }
+    double l = x + sx / 100 * (g.l + kComboRestX), r = x + sx / 100 * (g.r + kComboRestX);
+    double t = y + sy / 100 * (g.t + kComboRestY), b = y + sy / 100 * (g.b + kComboRestY);
+    out = {std::min(l, r), std::min(t, b), std::max(l, r), std::max(t, b)};
+    return true;
+}
+
 void ApplyCombo(void* hud) {
     void* root = MainHudRoot(hud);
     if (!root) {
@@ -1600,6 +1623,13 @@ void Measure(void* hud) {
             // change: the burst reaches the stage edges) moved the box by a unit or two for a second, and the pips,
             // the overheat meter and the Splitter prompt with it (v0.6.0-90 report: "the icon moves 2-5 pixels after
             // using it"). Its content is only replaced once a new one has held for 2 s (hudpresets::SteadyRect).
+            if (i == kGearPart) {  // the icon art's centre at the game's place (hudtest: the pips sit beside it)
+                hudpresets::Rect art;
+                if (GearIconArt(hud, art)) {
+                    hudpresets::Rect ad = StageToBox(art, def, sw, sh);
+                    m.artC = (ad.l + ad.r) / 2;
+                }
+            }
             if (bounds && i == kGearPart) {
                 if (e.steady.Step(c, timing::Seconds()))
                     logger::Info("HUD: gear icon content {:.1f},{:.1f} {:.1f}x{:.1f} (stage units)", e.steady.cur.l,
@@ -1701,8 +1731,12 @@ void Measure(void* hud) {
         MeasuredRect& m = snap.rects[x.index];
         m.name = x.name;
         hudpresets::Rect c;
-        // The prompt: its text, not the far wider text field (PromptText).
-        if (!(x.index == kPromptRect ? PromptText(hudRoot, c) : ClipBounds(hudRoot, x.path, c))) continue;
+        // The prompt: its text, not the far wider text field (PromptText). The combo counter: its glyphs at their rest
+        // place (ComboAtRest), the content ApplyCombo docks; no glyphs (no combo yet): not measured.
+        if (!(x.index == kPromptRect ? PromptText(hudRoot, c)
+              : x.index == kComboRect ? ComboAtRest(hudRoot, false, c)
+                                      : ClipBounds(hudRoot, x.path, c)))
+            continue;
         hudpresets::Rect n = StageToBox(c, main, kStageW, kStageH);
         // Where the game puts it: its own content at the transform the game gave the clip (we only change _x / _y /
         // scale; the minimap is never moved).
@@ -1710,13 +1744,17 @@ void Measure(void* hud) {
         const double* base = nullptr;  // x, y, xscale, yscale
         double pips[4] = {g_followers[0].baseX, g_followers[0].baseY, g_followers[0].baseSX, g_followers[0].baseSY};
         double prompt[4] = {g_prompt.baseX, g_prompt.baseY, g_prompt.baseSX, g_prompt.baseSY};
-        double combo[4] = {g_combo.baseX, g_combo.baseY, g_combo.baseSX, g_combo.baseSY};
         double heat[4] = {g_followers[1].baseX, g_followers[1].baseY, g_followers[1].baseSX, g_followers[1].baseSY};
         if (x.index == kAmmoRect && g_followers[0].root == hudRoot) base = pips;
         if (x.index == kOverheatRect && g_followers[1].root == hudRoot) base = heat;
         if (x.index == kPromptRect && g_prompt.root == hudRoot) base = prompt;
-        if (x.index == kComboRect && g_combo.root == hudRoot) base = combo;
         bool haveLocal = x.index == kPromptRect ? PromptTextLocal(hudRoot, local) : ClipBoundsIn(hudRoot, x.path, x.path, local);
+        if (x.index == kComboRect) {  // the glyphs at rest at the game's transform (ComboAtRest)
+            if (g_combo.root == hudRoot && ComboAtRest(hudRoot, true, d)) {
+                hudpresets::Rect dp = StageToBox(d, main, kStageW, kStageH);
+                m.dl = dp.l, m.dt = dp.t, m.dr = dp.r, m.db = dp.b;
+            }
+        }
         if (base && haveLocal)
             d = {base[0] + base[2] / 100 * local.l, base[1] + base[3] / 100 * local.t, base[0] + base[2] / 100 * local.r,
                  base[1] + base[3] / 100 * local.b};
