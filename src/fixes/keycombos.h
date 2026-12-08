@@ -25,6 +25,8 @@ int PromptSpare();
 // True while the Key Bindings prompt waits for a key (from requestKeyRemapping until the game answers it). Nothing
 // may send keys then: the prompt would take them (menuscroll's W / S -> arrow presses).
 bool PromptOpen();
+// The combo hook is in place (the Key Bindings prompt takes combos).
+bool Enabled();
 // Wait: how long a modifier is held back at most when no combo key comes (50 ms).
 uint32_t HoldMs();
 

@@ -258,6 +258,20 @@ The pause menu row is added like Mod Settings (`src/menu/native.cpp`). Choosing 
 
 The player controller's update (`0x1402D3A28`) asks its active input map for the move stick (vtable slot `0x70`), then applies a 0.35 radial dead zone and turns it into a camera-relative move. With a controller that is the pad map, which reads the left stick. With keyboard and mouse it is the keyboard input map's `GetMoveStick` (`0x14016B66C`), which builds a digital stick from the bound keys: x = Move Right - Move Left, y = Move Back - Move Forward, each -1, 0 or +1. DS2Fix hooks that function and, only when it is called from the player controller, turns the direction it returns toward the keys' direction at the turn speed (keeping the keys' length), in `src/smoothmove.h` (unit tested). Releasing the keys returns zero at once; turns of 135 degrees or more are not eased. An in-game check (`DS2Fix_movetest` flag file, `src/movetest.h`) presses W, W+D, D, W, S with the setting off and on and logs the direction the game gets over time.
 
+## How key combos work
+
+The game binds one key per action, so a combo (Shift + 1, Ctrl + Mouse 4, ...) is bound through a spare key nobody
+can press, F13 to F24: in the Key Bindings prompt DS2Fix hands the game that spare key instead of the key or button
+pressed while a modifier is held, and remembers spare key -> combo in `[KeyCombos]` (and a copy next to
+`controls.dcon`). In play, the raw input key filter turns a combo key's press into the spare key's press while its
+modifier is held and pairs its release with it; the raw mouse filter does the same for the middle button and Mouse 4 /
+5 (their button flag is cleared, the spare key is sent with `SendInput`; movement and the wheel are untouched). Left /
+right are never combos: they click the menus and the prompt, and Windows' swapped buttons would break the lost-release
+check. While the prompt waits for a key, its empty second warning line shows "Hold Shift / Ctrl / Alt and press a key or
+mouse button for a combo" (`keybinds.cpp`). The modifier's own action (Wait: on a tap's release or after 50 ms held) is
+in `src/keycombologic.h`, unit tested with the mouse button pairing in `tests/test_keycombos.cpp`; the details are at
+the top of `src/fixes/keycombos.cpp`.
+
 ## How the sacrifice carry-over works
 
 An item's properties are `ItemModifier` objects in a list on the item; a special ability is the modifier labelled
