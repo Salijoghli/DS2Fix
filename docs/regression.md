@@ -96,6 +96,7 @@ and the known-bugs table (fixed / verified).
 | Mouse pointer (F2, background) | test_cursor; cursortest | code + game | U | cursortest not in R (Alt+Tab steps take the window away) |
 | Right click leaves a conversation | none | game: needs an NPC | - | **gap**: needs a dialogue; a probe could start one with `event=` (no recipe yet) |
 | Radial menu with the mouse, Tab closes | none | game | - | **gap**: radialmenu.cpp has no logic header (wheel deadband / selection could be extracted) |
+| Turn Death in the inventory (drag, right stick) | test_dollrotate: degrees (the game's unit; radians kept him within 3 degrees), drag right = yaw up, a short drag turns visibly, stick at the desc's 125 deg/s, wrap to (-180, 180], drag only from a press on the picture | code | U | **gap (game)**: that the yaw reaches Death's root node and the picture turns needs the inventory open: a probe in invtest's inventory phase could add a drag's yaw and read the node's +0x68 back the next frame (the 2026-12-08 session measured it by hand with temporary logging) |
 | World map zoom / pan / waypoint; map icons steady; legend rows | test_mapicons, test_legendrows; collecttest | code + game | U | collecttest not in R (opens the map, ~1 min) |
 | Merchant list scrolls after No; no popup for fixed items | shoptest | game: the shop movie | - | not in R (Vulgrim's place depends on the save's story) |
 | Space skips dialogue lines after a topic choice | test_dialogskip | code | U | - |
