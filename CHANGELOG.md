@@ -74,6 +74,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   so they no longer cover the setting's own name and value.
 
 ### Fixes
+- Space skips dialogue lines again after a talk that ended at its topic choice (a game bug).
 - **After the end credits** and after loading a save from the title, DS2Fix no longer reads the player of the world
   that just closed (errors in the log, and a crash report written while the intro scene loaded; the game went on).
 - **Skip prompt over the subtitles**: while a subtitle line is up, the button prompts (the cutscene "Skip" prompt

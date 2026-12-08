@@ -564,9 +564,12 @@ started (its end waits for the stage camera) with the outer topic list still on 
 Thane's talk ended into the fight, Alya's intro (the next talk) didn't skip, her wheel cleared it, the talk after
 skipped. Not yet checked in game (see docs/TODO.md).
 
-DS2Fix could clear it safely: the flag only means something while a dialog runs, so clearing manager +0x38 whenever
-the manager holds no dialog frames (+0xC0 == 0) and logging it would bring Space back without touching the early
-wheel. Not built (vanilla behaviour, waiting for a decision).
+The fix (`src/fixes/dialogskip.cpp`, always on): the flag only means something while a dialog runs, so every frame
+(game thread) DS2Fix reads the manager (pointer from `dialogskip.managerRef`, the `mov rax, [rip+X]` in the onButtonUp
+handler; the pattern ends on its `cmp [rax+0x38], 0`) and, once the flag has been on for 0.5 s with no dialog frames
+(+0xC0 == 0), sets it back to 0 (`dialogskiplogic::Watch`), logging `DialogSkip: ... cleared` (at most one line a
+minute, the clears in between counted). While a dialog runs it is never touched, so the early wheel works as in the
+game. Not checked in game yet (docs/TODO.md, In progress).
 
 ## How the enemy randomizer works
 

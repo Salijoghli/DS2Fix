@@ -7,6 +7,12 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Space skips dialogue lines again after a talk that ended at its topic choice** (2026-12-08, report
+  14-15-19; branch work/talkskip2): a game bug (docs/development.md, Dialogue line skip with Space). DS2Fix clears the
+  dialog manager's "early topic wheel" flag once it has stayed on 0.5 s with no dialog running (`dialogskiplogic.h`),
+  log line `DialogSkip: ... cleared`. Check: load `dssave3 2026-12-08 14-12-56 lvl2 (2).dsav` (DS2Fix backups, right
+  before Thane's talk), talk to Thane, take the sparring topic, fight, then talk to Alya: the log must show the
+  DialogSkip line after Thane's talk, and Space must skip Alya's intro lines.
 - [ ] **Exceptions after the end credits** (2026-12-08, build 54eab70; branch work/creditsexc): the read was the
   wheel gear switch's kept gear owner (the player) after its world was freed (`gearscroll::OwnerAlive`); the 13:58:59
   dump was the gun fix calling into the same stale owner after a save load at the title. Fixed: the owner is dropped
@@ -144,17 +150,6 @@ Open decisions:
 ## Open
 
 ### Before 1.0
-- [ ] **Space doesn't skip some NPC conversations** (2026-12-08, report 14-15-19): Space skips dialogue lines in
-  most talks (the game's own skip), but Alya's first talk in Z1_Twn_Rm02 (z1_mq1 dlg06-08, NPC dialogue camera,
-  14:14:45-14:15:05) didn't skip; the next talk did again. Not one of DS2Fix's scenes there (no CutsceneSkip line,
-  so OnKey / OnMouse didn't take Space). Checked 2026-12-08 (exe): vanilla bug, not DS2Fix. No talk is unskippable
-  by data; Space (Jump) skips a line only while the dialog manager's "early topic wheel" flag is off, and a talk
-  that ends while it is on (likely Thane's sparring topic: no line, then DialogExit) leaves it on until the next
-  topic wheel shows. The interact key (E) still skips meanwhile. Details in docs/development.md (Dialogue line skip
-  with Space). Open: (1) decide whether DS2Fix clears the flag when no dialog runs (small, safe; not built);
-  (2) in-game check: load `dssave3 2026-12-08 14-12-56 lvl2 (2).dsav` (DS2Fix backups, right before Thane's talk),
-  talk to Thane, take the sparring topic, fight, then talk to Alya: Space should skip nothing in her intro, E should
-  skip; once with DS2Fix off (dinput8.dll renamed) to confirm vanilla.
 - [ ] **Next release ships the user's DS2Fix.ini values as the defaults** (2026-12-08, user request; BossName = Top
   included). At release: diff the user's game-folder DS2Fix.ini against the repo's, show the user the changed values,
   carry them into the repo DS2Fix.ini and the code defaults; leave out [KeyCombos] entries and anything personal.
