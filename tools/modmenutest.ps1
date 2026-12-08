@@ -11,8 +11,8 @@
   tooltips, and "layout ok" when every row and heading read back from the movie is where the layout put it, on
   screen, inside the list area, on the grid (one slot each, the same Y lines in every column), not over each other,
   every row of a column with the same left and right edge, each heading at that edge right above a row, the pane shows
-  nothing else, and the tooltip of the first, a middle and the last row is on screen, right on its row (its top on
-  the row's top, its left edge 12 px in, moved up / in only to stay on screen) and draws letters (not boxes), the tab
+  nothing else, and the tooltip of the first, a middle and the last row is on screen, right below its row (above
+  it near the bottom, never over it; its left edge 12 px in, moved in only to stay on screen) and draws letters (not boxes), the tab
   icon's tooltip above the icon; then "ModMenuTest: SHOT tab<k>", the screenshot; a tab that scrolls is then
   scrolled to its end and checked again: "... scrolled to the end ...", SHOT tab<k>_end), checks that every setting has a row ("ModMenuTest: N of N settings have a row", plus where the HUD
   layout preset row is) and then focuses the Skip intro logo videos row (General tab; the setting is only read at startup, so

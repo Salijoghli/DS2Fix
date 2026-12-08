@@ -136,13 +136,14 @@ struct Element {
 std::atomic<int> g_mode[hudhide::kPartCount] = {};
 bool PartHidden(int part) { return g_mode[part].load(std::memory_order_relaxed) == hudhide::kHidden; }
 // Widgets hidden with SetVisible(false) (Hidden). The other parts are hudcanvas / own-movie clips: the Soul Splitter
-// prompt (ApplySplitterPrompt), the wrath quick menu, the potion slots and the health bars (ApplyHiddenClips).
+// prompt (ApplySplitterPrompt), the wrath quick menu, the potion slots, the health bars and the minimap's picture
+// (ApplyHiddenClips).
 Element g_elements[] = {
     {hudhide::kMinimap, "minimap", 0x210},
     {hudhide::kButtonPrompts, "button prompts", 0x20C},
     {hudhide::kBossHealth, "boss health", 0x1EC},
     {hudhide::kComboCounter, "combo counter", 0x1DC},
-    {hudhide::kGilt, "gilt counter and pop-ups", 0x1D0},
+    {hudhide::kGilt, "gilt counter and pop-ups", 0x1D0},  // and the gem / Boatman coin counter (ApplyElements)
     {hudhide::kReticle, "target reticle", 0x21C},
     // The top-right active gear icon (HudActiveGear, own SWF). Its ammo pips, overheat meter and Soul Splitter prompt
     // are hudcanvas clips: hidden with it by ApplyGearFollowers / ApplySplitterPrompt (hudhide).
@@ -202,23 +203,6 @@ hudhide::State HideState() {
     s.hidePotions = PartHidden(hudhide::kPotions);
     s.hideHealth = PartHidden(hudhide::kHealthBars);
     return s;
-}
-
-void ApplyElements(void* hud) {
-    auto findById = reinterpret_cast<FindById_t>(Vtbl(hud)[0x238 / 8]);
-    for (auto& e : g_elements) {
-        if (!e.hide && !e.reshow) continue;
-        int id = *reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(hud) + e.idOffset);
-        void* w = findById(hud, id);
-        if (!w) continue;
-        if (e.reshow) {
-            reinterpret_cast<SetVisible_t>(Vtbl(w)[0x68 / 8])(w, true);
-            e.reshow = false;
-            continue;
-        }
-        if (reinterpret_cast<IsVisible_t>(Vtbl(w)[0x70 / 8])(w))
-            reinterpret_cast<SetVisible_t>(Vtbl(w)[0x68 / 8])(w, false);
-    }
 }
 
 // ---- diagnostic: log the Flash paths the game reads/calls ([HUD] LogClipPaths = 1, undocumented) ----
@@ -742,6 +726,27 @@ void* FindBoatman(void* hud) {
                      giltId);
     }
     return CheckedMovie(*reinterpret_cast<void**>(c + 0x188));
+}
+
+void ApplyElements(void* hud) {
+    auto findById = reinterpret_cast<FindById_t>(Vtbl(hud)[0x238 / 8]);
+    auto apply = [&](int id, bool reshow) {
+        void* w = findById(hud, id);
+        if (!w) return;
+        if (reshow) reinterpret_cast<SetVisible_t>(Vtbl(w)[0x68 / 8])(w, true);
+        else if (reinterpret_cast<IsVisible_t>(Vtbl(w)[0x70 / 8])(w))
+            reinterpret_cast<SetVisible_t>(Vtbl(w)[0x68 / 8])(w, false);
+    };
+    for (auto& e : g_elements) {
+        if (!e.hide && !e.reshow) continue;
+        apply(*reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(hud) + e.idOffset), e.reshow);
+        // Gilt: the gem / Boatman coin counter beside it is a second HudSouls control (see the top of the file).
+        if (e.part == hudhide::kGilt) {
+            if (e.hide && !g_boatman.id) FindBoatman(hud);
+            if (g_boatman.id) apply(g_boatman.id, e.reshow);
+        }
+        e.reshow = false;
+    }
 }
 
 // Each frame on the game thread: publish the movies whose viewport the SetViewport hook adjusts.
@@ -1726,7 +1731,7 @@ void ApplyAlwaysShow(void* hud) {
             auto& timer = *reinterpret_cast<float*>(souls + 0x1E4);
             if (!(timer >= 1.0f)) timer = 1.0f;  // display timer: the control keeps forceShow on while it runs
         }
-    if (g_showAll.load(std::memory_order_relaxed) && g_boatman.id) {  // the gem counter: same class, same timer
+    if ((g_showAll.load(std::memory_order_relaxed) || AlwaysOn(kAlwaysGilt)) && g_boatman.id) {  // the gem counter: same class, same timer
         auto findById = reinterpret_cast<FindById_t>(Vtbl(hud)[0x238 / 8]);
         auto gem = reinterpret_cast<uint8_t*>(findById(hud, g_boatman.id));
         if (gem && InImage(Vtbl(gem)) && Vtbl(gem)[0x228 / 8] == g_soulsUpdate) {
@@ -1909,6 +1914,9 @@ HiddenClip g_bossClip{"_root.bosshealth"};
 HiddenClip g_wrathClip{"_root.wrathmenu"};
 HiddenClip g_potionsClip{"_root.gearmenu"};  // the potion slots: their fade-in sets _visible on (onGearInterval)
 HiddenClip g_healthClip{"_root"};            // HealthBars = Hidden: the HudHealth movie's root
+// Minimap = Hidden: the map picture and its ring. Hiding the HudMinimap widget (g_elements) only stops its marker
+// pass; the picture is this hudcanvas clip, faded by its own timeline (alpha, never _visible).
+HiddenClip g_minimapClip{"_root.hudminimap"};
 bool g_wrathIdLogged = false;
 
 void ApplyHiddenClip(void* root, HiddenClip& c, bool hide, bool visibleAfter) {
@@ -1946,6 +1954,7 @@ void ApplyHiddenClips(void* hud) {
     faded(g_bossClip, hudhide::HideBossBar(s), "_root.boss_state.currentState");
     faded(g_potionsClip, hudhide::HidePotions(s), "_root.currentGearState");
     ApplyHiddenClip(root, g_wrathClip, hudhide::HideWrathMenu(s), hudhide::WrathMenuVisibleAfter(s));
+    ApplyHiddenClip(root, g_minimapClip, PartHidden(hudhide::kMinimap), true);
     if (void* health = RootForId(hud, kHealthControlId)) ApplyHiddenClip(health, g_healthClip, hudhide::HideHealth(s), true);
 }
 

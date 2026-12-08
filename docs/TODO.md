@@ -12,6 +12,9 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [x] **Esc in a story cutscene** opens the pause menu (confirmed 2026-12-07).
 - [x] **Show skip prompt off**: no prompt, and a click or key skips a story cutscene (Z5_WS_Cinema17a, Absalom's
   intro: skipped twice, the fight started with Death in the arena; confirmed 2026-12-07).
+- [ ] **Minimap = Hidden** (2026-12-08): the whole minimap goes (picture, ring, markers), Auto brings it back.
+- [ ] **Mod Settings tooltips below their row** (2026-12-08): every tab, a row's name and value stay readable; near
+  the bottom the tooltip goes above.
 - [ ] **Videos**: both options apply to the 3 pre-rendered videos.
 - [ ] **Esc always pauses** (work/escpause, 2026-12-07), keyboard: in a story cutscene with the prompt shown, in a
   video and in a short DS2Fix scene (camera pan, boss intro), Esc opens the pause menu once, shows no Skip prompt,
@@ -137,7 +140,7 @@ Open decisions:
     is in one of its slots (seen with a Shift+E combo cast); Hidden keeps it away. Not seen: the in-combat trigger,
     the pickup guns' overheat meter under H (no pickup gun in the test).
   - Key combos "don't work": maybe the reinstall loss (fixed in Unreleased); ask for a problem report.
-  - Wishes: a separate **Hide gear icon** row under HUD; rotate Death in the inventory by dragging with the mouse.
+  - Wishes: a separate **Hide gear icon** row under HUD (done, Unreleased); rotate Death in the inventory by dragging with the mouse.
 
 ### After 1.0
 - [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
@@ -186,6 +189,10 @@ Open decisions:
   Foundry construct wedged in a corner (#40). Each needs a save in that state.
 - [ ] Minimap door icons stay red (#21): no report found; needs a save with such a door.
 - [ ] Argul's Tomb crashes (#3 Frostwyrm stagger, #4): need a DS2Fix crash dump from there.
+- [ ] Inventory model cut off at the top (2026-12-08, the user's screenshot): tall horns of Death's look end in a flat
+  line, the top edge of the paper doll's render target (quad y 100..612 in m_PageMC, inventorygrid.cpp). Check the
+  same look with DS2Fix off (vanilla framing?); then the doll view's camera / target size, together with #76 and the
+  rotate-by-mouse wish.
 - [ ] Blurry inventory model (#76): capture the doll view's render target / viewport in game, then size it with the
   resolution.
 - [ ] Ash Town doors (#44): the arena fix covers it; edge cases (wave 2 trigger, DLC3_Rm05a legion) need a repro save.
