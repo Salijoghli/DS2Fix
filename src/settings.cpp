@@ -736,7 +736,8 @@ std::vector<Setting> Build() {
 
     // ---- Controller tab: controller remapping (fixes/accessinput.cpp, accessinputlogic.h padremap; [Controller]).
     // Every button row shows the game's own icon of the button and of what the game gets (Setting::padButton); the
-    // rows are greyed out while Controller remapping is off (fixes::accessinput::RemapOn).
+    // rows are greyed out while Controller remapping is off (fixes::accessinput::RemapOn). Remapping is disabled for now
+    // (accessinput.h kRemapAvailable): the tab stays, every row of it greyed out with the "Being designed" hint.
     {
         using fixes::accessinput::Reload;
         namespace pr = accessinput::padremap;
@@ -744,11 +745,13 @@ std::vector<Setting> Build() {
             Setting x{"Controller", L"Controller", L"Remap", "Controller remapping",
                       "Turns on the controller rows of this tab: what the game gets for each button, and the stick "
                       "swap. Off = the controller as it is (the rows keep their values).",
-                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload};
+                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, fixes::accessinput::RemapAvailable,
+                      kDesigned};
             x.tip = "Turns on the button rows of this tab (button swaps, stick swap).";
             add(x);
         }
-        constexpr const char* kOff = "Turn on Controller remapping first";
+        constexpr const char* kOff =
+            fixes::accessinput::kRemapAvailable ? "Turn on Controller remapping first" : kDesigned;
         // What the game gets for a button: the ini values (accessinputlogic.h padremap::kNames), Start included.
         std::vector<const wchar_t*> to = {L"Same"};
         for (auto* n : pr::kNames) to.push_back(n);

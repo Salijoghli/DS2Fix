@@ -1347,7 +1347,9 @@ Gate (2026-12-08): each `[Controls]` feature is disabled until checked in game (
 values read as off): `kLockOnToggleAvailable` (no controller state hook), `kHoldToMashAvailable` (no mash hook),
 `kAimAssistAvailable` (strength 0, AimAssist() returns at once), `kAutoRunAvailable` (no stick filter; a controller
 button's `AutoRun` counts as Same and isn't offered), `kCameraKeysAvailable` (no tick listener while auto-run is off
-too). Controller remapping (the pad state filter) is not gated.
+too). `kRemapAvailable` gates controller remapping (`[Controller]`): `Remap` reads as off, the map stays the identity,
+the pad state filter isn't added (it is also auto-run's, so it comes back with either gate), every Controller tab row
+is greyed out (the tab itself stays, so the tab strip and its layout tests are unchanged).
 
 `src/fixes/accessinput.cpp`, decisions in `src/accessinputlogic.h` (unit tested, `tests/test_accessinput.cpp`). All off
 by default (`[Controls]`, `[Controller]`).

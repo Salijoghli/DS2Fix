@@ -402,12 +402,14 @@ TEST_CASE("features not checked in game yet are disabled and their rows greyed o
     CHECK_FALSE(fixes::accessinput::AimAssistAvailable());
     CHECK_FALSE(fixes::accessinput::AutoRunAvailable());
     CHECK_FALSE(fixes::accessinput::CameraKeysAvailable());
+    CHECK_FALSE(fixes::accessinput::RemapAvailable());
     const std::pair<const wchar_t*, const wchar_t*> rows[] = {
         {L"Narration", L"Enabled"},     {L"Narration", L"Voice"},        {L"Narration", L"Rate"},
         {L"Narration", L"Volume"},      {L"Audio", L"Mono"},             {L"Vision", L"FlashReduction"},
         {L"ItemPanel", L"RarityName"},  {L"ItemPanel", L"LevelMarker"},  {L"Controls", L"LockOnToggle"},
         {L"Controls", L"HoldToMash"},   {L"Controls", L"AimAssist"},     {L"Controls", L"AutoRunKey"},
         {L"Controls", L"CameraLeftKey"}, {L"Controls", L"CameraRightKey"}, {L"Controls", L"CameraKeySpeed"},
+        {L"Controller", L"Remap"},      {L"Controller", L"SwapSticks"},
     };
     for (auto& [section, key] : rows) {
         CAPTURE(settings::Narrow(section));
@@ -418,6 +420,18 @@ TEST_CASE("features not checked in game yet are disabled and their rows greyed o
         REQUIRE(s.disabledHint);
         CHECK(std::string(s.disabledHint) == "Being designed, disabled for now");
     }
+    // Every row of the Controller tab (the master switch, each button, Swap sticks) is greyed out the same way.
+    int controllerRows = 0;
+    for (auto& s : settings::All()) {
+        if (std::wstring(s.section) != L"Controller") continue;
+        CAPTURE(settings::Narrow(s.key));
+        ++controllerRows;
+        REQUIRE(s.enabled);
+        CHECK_FALSE(s.enabled());
+        REQUIRE(s.disabledHint);
+        CHECK(std::string(s.disabledHint) == "Being designed, disabled for now");
+    }
+    CHECK(controllerRows == 17);  // Remap, 15 buttons (no Start), SwapSticks
     // Auto-run is not offered as a controller button's target (the ini value stays valid, it is just ignored).
     auto& a = Find(L"Controller", L"A");
     int autoRun = settings::ChoiceIndex(a, L"AutoRun");
@@ -427,5 +441,4 @@ TEST_CASE("features not checked in game yet are disabled and their rows greyed o
     // Confirmed features nearby stay as they are.
     CHECK_FALSE(Find(L"MenuText", L"Size").enabled);
     CHECK_FALSE(Find(L"Vision", L"CenterDot").enabled);
-    CHECK_FALSE(Find(L"Controller", L"Remap").enabled);
 }

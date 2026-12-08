@@ -70,11 +70,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   go), **Hold to mash** (holding the button counts as mashing in grabs, finishers and struggles), **Aim assist**
   (pulls the aim toward the enemy the reticle is on or next to), **Auto-run** key and controller button, **camera turn
   keys** for playing without the mouse.
-- **Controller tab** in Mod Settings (right after Controls) for **Controller remapping** (optional, off): a row per
-  controller button with button icons (the button, and the button the game gets instead: another button or nothing;
-  auto-run on / off is disabled for now; the game's own pad icons while it shows pad prompts, else drawn ones) and **Swap sticks**;
-  greyed out until remapping is on. All seven tab icons sit inside the tab strip. Gameplay only, menus
-  keep the standard buttons. `[Controller]`
+- **Controller tab** in Mod Settings (right after Controls) for **Controller remapping**: disabled for now until it
+  has been checked in game (every row of the tab is greyed out, `[Controller]` is ignored). A row per controller
+  button with button icons (the button, and the button the game gets instead: another button or nothing; the game's
+  own pad icons while it shows pad prompts, else drawn ones) and **Swap sticks**. All seven tab icons sit inside the
+  tab strip. Gameplay only, menus keep the standard buttons.
 ### Changed
 - **New defaults** (a fresh `DS2Fix.ini`; settings you already have stay as they are): field of view 1.7
   (`[FOV] Scale`); no black bars when locked on and in cutscenes (`[Camera] NoLockOnBars`, `NoCutsceneBars` = 1);
