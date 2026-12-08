@@ -12,6 +12,10 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
 - [x] **Esc in a story cutscene** opens the pause menu (confirmed 2026-12-07).
 - [x] **Show skip prompt off**: no prompt, and a click or key skips a story cutscene (Z5_WS_Cinema17a, Absalom's
   intro: skipped twice, the fight started with Death in the arena; confirmed 2026-12-07).
+- [ ] **Mouse button combos and the key prompt hint** (2026-12-08): Shift / Ctrl / Alt + middle / Mouse 4 / Mouse 5
+  record and play (label "Shift + Mouse 4", ini and the copy next to controls.dcon), plain buttons unchanged, Shift +
+  left / right still attack, nothing stuck after Alt+Tab; the hint line fits under the prompt.
+- [ ] **Gilt, coins = Hidden** (2026-12-08): the Boatman coin counter goes with the gilt; Always shown keeps both.
 - [ ] **Minimap = Hidden** (2026-12-08): the whole minimap goes (picture, ring, markers), Auto brings it back.
 - [ ] **Mod Settings tooltips below their row** (2026-12-08): every tab, a row's name and value stay readable; near
   the bottom the tooltip goes above.
