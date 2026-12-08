@@ -11,6 +11,7 @@
 //   - unknown levels (not 1..kMaxLevel) are left alone.
 #include <cmath>
 #include <cstdint>
+#include <unordered_map>
 
 namespace scalinglogic {
 
@@ -77,6 +78,35 @@ inline Decision Decide(const Config& c, const Input& in) {
 // it spawned): put it back to its own level when bosses aren't scaled. `current` is its level now; when it differs
 // from the level DS2Fix gave it, something else changed it since, and it is left alone.
 inline bool RevertOnBoss(const Config& c, int scaledTo, int current) { return !c.bosses && current == scaledTo; }
+
+// The enemies DS2Fix raised, by object address, for the registerBoss revert. The game reuses the memory of a dead
+// enemy for a new one, so every enemy that goes through the init hook forgets whatever was recorded for its address
+// first (Spawned): otherwise a boss created where a scaled enemy used to be, and already at that enemy's new level,
+// would be "put back" to the old enemy's level, i.e. lowered.
+template <class Key>
+struct ScaledTracker {
+    struct Entry {
+        int from = 0, to = 0;
+    };
+    std::unordered_map<Key, Entry> entries;
+    size_t cap = 4096;  // a safety bound; the hook clears it at every loading screen anyway
+
+    void Spawned(Key k) { entries.erase(k); }
+    void Record(Key k, int from, int to) {
+        if (entries.size() >= cap) entries.clear();
+        entries[k] = {from, to};
+    }
+    // registerBoss: the level to put the enemy back to, or 0 to leave it. The entry is used up either way.
+    int TakeForBoss(Key k, const Config& c, int current) {
+        auto it = entries.find(k);
+        if (it == entries.end()) return 0;
+        Entry e = it->second;
+        entries.erase(it);
+        return RevertOnBoss(c, e.to, current) ? e.from : 0;
+    }
+    bool Has(Key k) const { return entries.count(k) != 0; }
+    void Clear() { entries.clear(); }
+};
 
 // Current health after a level change of a live enemy (one that was already initialised): a full enemy stays full,
 // a damaged one keeps its share of health.
