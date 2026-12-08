@@ -14,7 +14,10 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   scroll bar, the stats panel, a category button or a prompt works as before and never turns him; dragging from a
   tile across Death does nothing; with the item popup open no drag; right stick left / right turns him, up / down
   still moves the grid; close and reopen: he faces front. Direction: drag right should turn his front to the right
-  (if it feels reversed, flip the sign in DragYaw / StickYaw).
+  (if it feels reversed, flip the sign in DragYaw / StickYaw). 2026-12-08: first test FAIL (no visible turn: the game's
+  yaw is in degrees, DS2Fix added radians); fixed on work/dollrotate2 and checked by agent in game (drag right / left
+  turns him, release holds, reopen faces front, refusals as before). Open for the user: the feel (speed, direction)
+  and the right stick (the session can't drive a pad).
 - [ ] **No AO stutter every 10 s; listener timing** (2026-12-08, branch work/perf; docs/development.md, Performance):
   the ambient occlusion depth check no longer waits for the GPU; the long frame line names the slowest DS2Fix listener
   and the Perf / long frame lines count DS2Fix's HUD work. Check (objective, in one session): AO 100 %, 3 minutes
@@ -28,11 +31,6 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   log line `DialogSkip: ... cleared`. Check: load `dssave3 2026-12-08 14-12-56 lvl2 (2).dsav` (DS2Fix backups, right
   before Thane's talk), talk to Thane, take the sparring topic, fight, then talk to Alya: the log must show the
   DialogSkip line after Thane's talk, and Space must skip Alya's intro lines.
-- [ ] **Name editor controls in the game's button bar** (2026-12-08, user decision; branch work/renameprompts): the
-  help line at the top is gone; while the weapon name editor is open the inventory's bottom bar shows only "Enter
-  Accept", "Esc Cancel" (A / B on a pad) and "Empty: original name", clicks on them accept / cancel, and the game's
-  prompts come back when it closes (`navbar::SetPrompts`). Check: the rename probe (now clicks Cancel and Accept in
-  the bar) and its screenshots; by hand with a pad: A / B glyphs.
 - [x] **Exceptions after the end credits** (2026-12-08, build 54eab70; branch work/creditsexc): the read was the (quit to title + reload confirmed 2026-12-08, session 4: no exceptions, no dump)
   wheel gear switch's kept gear owner (the player) after its world was freed (`gearscroll::OwnerAlive`); the 13:58:59
   dump was the gun fix calling into the same stale owner after a save load at the title. Fixed: the owner is dropped
@@ -197,6 +195,16 @@ Open decisions:
 - [ ] **8192 shadow maps cost** (2026-12-08, performance audit): 19-22 ms of GPU per frame against 1-5 ms at 4096
   (RTX 4050 laptop): Ultra+ runs at 33-38 fps instead of 70-95. Decide with the user: keep 8192 in Ultra+ and say
   in the setting's help that it costs about half the frame rate, or make Ultra+ use 4096 (a defaults change).
+- [x] **Regression suite findings** (2026-12-08, docs/regression.md "Runs"): PauseTest opening 7 fixed (rows told
+  apart by a marker in the movie, not its address); HudTest overlap FAILs were stale probe rules, fixed; suite 16/16
+  PASS. The crash on WM_CLOSE after the Samael intro (+0x524b1f) was a game bug (an actor light released twice),
+  fixed (actorlight.cpp).
+- [ ] **Regression suite: remaining gaps** (2026-12-08, docs/regression.md): code gaps in other areas: damage numbers /
+  HUD memory and the streaming stutter (no logic header: after the hitches / uimemory work), the key combos' copy next
+  to controls.dcon, radial menu selection; game gaps for a probe in the launch: gilt / Boatman / minimap clips in
+  hudhidetest, enemyinfotest via `boss=samael/skip`, menustucktest, right click in a conversation, key bindings saved;
+  need a save in a story state: Foundry, Lilith, DLC balls, Archon level-up, Bloodless by summons, end credits; need
+  a controller: pad gear buttons, lock-on toggle, remapping; need the user: camera / caption / narration feel.
 - [ ] **Absalom's fight lines get no speaker name**: vo_player_ko_absalom_* are shared with the DLC Hunter, so
   they stay unnamed; name them by the boss on screen (boss name code) when only one of the two is present.
 - [ ] **Test tools** (session 2026-12-08-4): ingame.py matched an old "HUD: in world" line after a return to the
@@ -305,7 +313,11 @@ Open decisions:
   rotate-by-mouse wish. Findings (docs/development.md, "How turning Death in the inventory works"): the doll's
   camera is level at a height from PaperDollDesc and the zoom (data), so a tall look past the frustum's top is cut;
   fix = raise the camera / move it back a little after the game's update, once the `DollRotate: inventory doll` log
-  values and a screenshot with a tall look are in (feet must stay in).
+  values and a screenshot with a tall look are in (feet must stay in). 2026-12-08 findings: every doll logs zoom 0, camera distance
+  90..60, height 30..45 (start: distance 90, height 30); at 2560x1440 the tips of Death's own mask horns end exactly
+  at the picture's top edge and look flattened, with the default look and the whole Abyssal set alike (not the armor);
+  the boots end ~12 stage units above the bottom. Fix idea: raise the camera height a few units after the game's update
+  (check feet); the view's FOV not read yet.
 - [ ] Blurry inventory model (#76): capture the doll view's render target / viewport in game, then size it with the
   resolution.
 - [ ] Ash Town doors (#44): the arena fix covers it; edge cases (wave 2 trigger, DLC3_Rm05a legion) need a repro save.

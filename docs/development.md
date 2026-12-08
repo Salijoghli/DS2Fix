@@ -945,11 +945,20 @@ turn Death with every mouse movement.
   (`_root._xmouse` / `_ymouse`) is on the picture (the quad x 490..1002, y 100..612 of m_PageMC, mapped with the
   page's `_x` / `_y` / `_xscale` / `_yscale`), the item popup is closed and no visible clickable clip is under it
   (`hitTest(x, y, true)` on m_ItemSelection, m_CategoryList, m_Stats and the header backdrop). While held, the
-  pointer's x movement turns Death: the picture's width (512 page units) is one turn. The press still reaches the
-  game; nothing is under it there.
+  pointer's x movement turns Death: the picture's width (512 page units) is one turn (360 degrees), drag right = the
+  yaw grows = his front turns to the screen's right. The press still reaches the game; nothing is under it there.
 - the right stick X (`input::ReadPad(0)`, XInput dead zone 8689, scaled to 0..1) times the desc's own speed
-  (+0x58; pi rad/s if unusable) times dt, only while doll+0x1D0 is off (on, the game would turn him itself). Right
-  stick Y stays with menuscroll (grid up / down); the game's zoom is not used.
+  (+0x58, 125 degrees a second; 180 if unusable) times dt, the game's own sign, only while doll+0x1D0 is off (on, the
+  game would turn him itself). Right stick Y stays with menuscroll (grid up / down); the game's zoom is not used.
+
+**The yaw is in degrees.** The update's turn back to the front multiplies doll+0x1D4 by the float at `0x141F0CC20`
+(set at startup by `0x140002B34` to `[0x141F0CC10]` (4 * atan(1) = pi) / 180), and the yaw goes onto the root node
+(+0x68, next to +0x60 / +0x64 cleared) as is; the desc's stick speed is 125. The first version added radians and
+wrapped the yaw to (-pi, pi], so Death never turned more than about 3 degrees (2026-12-08 test: the press was seen,
+no visible turn). Measured with per-frame logging in game: `_root._xmouse` follows the pointer while the button is
+held (700.5 -> 842 stage units in a drag), the added yaw stays through the game's update and is on the root node the
+same frame (0 -> 99.5 degrees for 141.5 units), and screenshots show the front turning right on a right drag and left
+on a left drag, held on release, front again on reopening.
 Each open makes a new doll, so Death faces front again. One log line per doll (`DollRotate: inventory doll ...`)
 gives the game's values: input flag, yaw, zoom, the desc's camera distance and height ranges and speeds.
 
@@ -959,7 +968,12 @@ tan(fov / 2) * distance - (head top - h): a tall helmet or shoulder horns past t
 framing comes from PaperDollDesc (+0x48..+0x54) and the initial zoom (menu+0x1E0), both data; the FOV is the view's
 (not read yet). A fix would change the camera after the game's update (raise h a little, or move the eye back a
 little at the starting zoom) so the tallest look fits; it needs the logged values and a screenshot with a tall look
-first (the feet must stay in the picture).
+first (the feet must stay in the picture). Logged values (every doll so far): input off, yaw 0, zoom 0, distance 90..60, height
+30..45, so the starting camera is at distance 90, height 30. Screenshot 2026-12-08 at 2560x1440 (default look and
+the whole Abyssal set): the tips of Death's own mask horns end exactly at the picture's top edge (stage y 100) and
+look flattened; the boots end about 15 stage units above the bottom edge. So it is not one armor's horn: the zoom-0
+framing has no headroom for the mask. A fix would raise h (or move the eye back) by a few units after the game's
+update; not done yet (the FOV is still unread, the amount needs a check that the feet stay in).
 
 ## How the shop popup fix works
 

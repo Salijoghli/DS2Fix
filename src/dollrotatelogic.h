@@ -1,0 +1,84 @@
+#pragma once
+// Turning Death in the inventory (src/fixes/dollrotate.cpp): the picture's place on the stage, the mouse drag and the
+// right stick turned into a yaw change for the game's PaperDoll. Pure logic, unit tested (tests/test_dollrotate.cpp).
+// The doll's yaw (doll+0x1D4) is in degrees: PaperDoll::update's turn back to the front multiplies it by pi / 180
+// (the constant at 0x141F0CC20, set at startup to pi / 180.0), puts it on the root node as is, and the desc's own stick
+// speed is 125 (degrees a second).
+#include <cmath>
+
+namespace dollrotate {
+// The paper doll's picture: shape 136 at depth 1 of _root.m_PageMC (the bitmap "!paperdoll-nopack"), in m_PageMC units.
+constexpr double kDollL = 490, kDollR = 1002, kDollT = 100, kDollB = 612;
+// A drag across the whole picture's width turns Death once around.
+constexpr double kDegPerUnit = 360.0 / (kDollR - kDollL);
+// Drag right = the yaw grows: his front turns to the right, following the pointer (measured in game 2026-12-08).
+constexpr double kDragSign = 1;
+// Right stick: XInput's dead zone, and the turn speed when the game's own (PaperDollDesc +0x58) is unusable.
+constexpr int kStickDeadZone = 8689;
+constexpr double kFallbackStickSpeed = 180;  // degrees a second at full tilt
+constexpr double kMaxStickSpeed = 3600;
+
+struct Rect {
+    double l = 0, r = 0, t = 0, b = 0;
+};
+// The picture in _root (stage) coordinates, from m_PageMC's _x / _y / _xscale / _yscale (percent).
+inline Rect PictureRect(double pageX, double pageY, double xscale, double yscale) {
+    double sx = xscale / 100, sy = yscale / 100;
+    return Rect{pageX + kDollL * sx, pageX + kDollR * sx, pageY + kDollT * sy, pageY + kDollB * sy};
+}
+inline bool Inside(const Rect& r, double x, double y) { return x >= r.l && x < r.r && y >= r.t && y < r.b; }
+
+// Stage units moved by the pointer -> degrees (the page may be scaled: a drag across the picture is one turn).
+inline double DragYaw(double dxStage, double xscale) {
+    double sx = xscale / 100;
+    return sx > 0.01 ? kDragSign * dxStage / sx * kDegPerUnit : 0;
+}
+
+// Right stick X (XInput, -32768..32767) -> degrees this frame: past the dead zone, scaled to 0..1, times the speed
+// (degrees a second), the same sign as the game's own turn (yaw += stick X * speed * dt).
+inline double StickYaw(int thumbX, double speed, double dt) {
+    if (!(speed > 0 && speed < kMaxStickSpeed)) speed = kFallbackStickSpeed;
+    if (!(dt > 0 && dt < 0.5)) return 0;
+    int mag = thumbX < 0 ? -thumbX : thumbX;
+    if (mag <= kStickDeadZone) return 0;
+    double v = static_cast<double>(mag - kStickDeadZone) / (32767 - kStickDeadZone);
+    if (v > 1) v = 1;
+    return (thumbX < 0 ? -v : v) * speed * dt;
+}
+
+// Keeps an angle in degrees in (-180, 180] (the game adds to its yaw without wrapping).
+inline double WrapDegrees(double a) {
+    if (!std::isfinite(a)) return 0;
+    a = std::fmod(a, 360.0);
+    if (a > 180) a -= 360;
+    if (a <= -180) a += 360;
+    return a;
+}
+
+// The left button drag. A drag starts only on a press (button down now, up the frame before) that `startHere` allows
+// (asked only on that press: pointer on the picture, not on a clickable clip); it moves while the button is held and
+// ends on the release. A press that started elsewhere never turns into a drag when the pointer reaches the picture.
+struct Drag {
+    bool active = false;
+    bool wasDown = false;
+    double lastX = 0;
+
+    // Stage units the pointer moved this frame while dragging (0 otherwise).
+    template <class StartHere>
+    double Step(bool down, double x, StartHere&& startHere) {
+        double dx = 0;
+        if (!down) {
+            active = false;
+        } else if (!wasDown) {
+            active = startHere();
+            lastX = x;
+        } else if (active) {
+            dx = x - lastX;
+            lastX = x;
+        }
+        wasDown = down;
+        return dx;
+    }
+    void Reset() { *this = Drag(); }
+};
+}  // namespace dollrotate
