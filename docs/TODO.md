@@ -342,12 +342,18 @@ Open decisions:
   - menu narration
   - aim assist: built (work/acc-input)
   - one-handed play: auto-run, camera keys, layouts in features.md (work/acc-input)
+- [ ] **Less heat: frame limiter timer wait, pause menu at 30 FPS** (2026-12-09, branch work/cpuheat): F2: "Frame
+  limiter: timer wait", "Frame limiter: pause menu at 30 FPS" (both on). Check in game: play capped (MaxFps 60) and see
+  frame pacing feel the same as before; open the pause menu, move through it and resume: it should feel normal at 30.
 - [ ] **Screen-space graphics**: contact shadows, reflections, global illumination and an "Ultra RT" preset (no
   "RTX" in the name); notes in docs/development.md, "Renderers". (2026-11-28)
 
 - [ ] **Performance follow-ups** (2026-12-08, performance audit; numbers in docs/development.md, Performance):
-  - Frame limiter: wait with a high-resolution waitable timer instead of spinning the last 2 ms (up to 2 ms of one
-    core per frame with a cap: laptop battery / heat); keep the 89.9-of-90 fps accuracy.
+  - Job workers: 7 x 3-8 % of a core in every screen, ~385 semaphore round trips per frame (docs/development.md,
+    Performance, CPU per thread). Measure the game tick with fewer workers in a heavy scene (combat, streaming) before
+    changing the cap (2026-12-09).
+  - loadtimes' Sleep / wait hooks time ~90,000 game calls per second outside loads; skip the bookkeeping outside loads
+    (and the CPU probe) once its cost is measured (2026-12-09).
   - The HUD hooks re-set some Flash values every frame while a part is hidden (`_visible` of the boss bar, potion
     slots, wrath menu, minimap, health; a string built per call). Throttle or skip when unchanged if the new `HUD`
     figure in the Perf line is above ~0.1 ms.
