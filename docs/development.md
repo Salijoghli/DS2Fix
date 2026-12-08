@@ -2447,8 +2447,10 @@ D3D9 timestamp queries.
    std::map, a new object of each node's class, then the node's vtable +0x50 copies its fields and recurses: the
    AddRef / map lookup / best-fit allocator samples) and adds it (0x14095F9DC, which registers every item). Nothing is
    loaded from disk and nothing is kept: each split builds both souls anew, every time alike (~1,000 fresh pages).
-   The rejoin (0x1406DD008, under 1 ms) builds nothing; the next split instantiates two new souls (whether the old
-   ones are freed at the rejoin or later was not traced).
+   The rejoin (0x1404F0900, under 1 ms; the DeathSplitter's) builds nothing: it tears each soul down (0x1404F0AE4: control
+   back to Death, the soul taken out of the world, no inventory read), drops both soul references and then walks only
+   Death's Inventory, re-raising each equipped item's equip (item slot 0x558 for items with +0x3D0 bit 2). Nothing of a
+   soul's inventory is merged back. The next split instantiates two new souls.
 
    A body's "store player data" (vtable slot 0x748, 0x1406DA8E4) forwards to Death for a split clone (+0xE24 bit 0:
    +0xE18 -> +0x18 -> +0x78), and Death's store (0x1406DA90C -> 0x1404A19E4) deep-copies his Inventory,
@@ -2474,10 +2476,34 @@ D3D9 timestamp queries.
    (the hatch scene starts), rejoin, the wheel afterwards, a map load (gear, level, gilt as before) and a clean exit
    checked.
 
+   *The souls' inventories (read 2026-12-08, work/soulinv): a partial copy is not safe.* While split the game keeps the
+   three bodies' equipment in step. Death's class handles an inventory's "item added" / "item removed" (the Inventory
+   container calls its owner's vtable slot 0x558 from 0x1405FFC90 / 0x560 from 0x1405FFEF4; Death's 0x1406DCBC0 /
+   0x1406DD008, only while split, for items whose description has +0x263 set): an item added to one body is cloned into
+   the others (0x1406DD40C, or the stack count matched, 0x1406DD4B4), a removed one is looked up by class / name in the
+   others and removed there (0x1406DD5E0 / 0x1406DD698). Slots 0x650, 0x658, 0x700 and 0x790 (0x1406DD9EC, 0x1406DDD38,
+   0x1406DE064, 0x1406DD748) pass item actions on the same way: each finds the matching item in the other bodies'
+   inventories (by class or name) and skips a body that has none. In game (Ivory Citadel hatch, 432 items in 35 bags,
+   all of Death's weapons / armor / talismans / gear with +0x263 set): the character menu opens while split and shows
+   Death's inventory; Equip, Drop and Upgrade work there, and equipping the Possessed Double Scythes on Death while split
+   put them into the controlled soul's hands at once (the soul's own copy found by the equip pass-on). A soul without
+   Death's spare weapons and armor would keep its old weapon or armor after such an equip (and its stats with it). So
+   every equippable item is needed in each soul; the copy cost (measured per soul, hook around 0x1404EF630: 7.8-10.0 ms,
+   ~17-18 ms of a ~36 ms split) stays. Other readers of a soul's inventory seen while split (getInventory / the
+   Inventory getComponent hooked, souls only): the copy's own addComponent (0x14095FAAC), the counted-item pass after it
+   (0x1404EF6EC, via the wrapper 0x1405471E8) and 0x14053AFD8; the save and the player record read only Death's (the
+   store forwards a soul to Death). Left out: a lazy copy (clone an item into a soul only when a pass-on misses it, as
+   0x1406DD40C does for adds) would have to cover every pass-on slot above and the menu's direct readers; not attempted.
+
    *Not done (risk):* skipping the first store too (~5 ms more): the record would then hold Death's data from the
-   last store before the split; every getter read stores again first, but the app record has other direct readers
-   that were not traced. Keeping the souls between splits instead of rebuilding them (the inventory clone and add,
-   ~20 ms): their inventory copies would go stale against Death's, and the game's rejoin / soul lifetime would change.
+   last store before the split. Only one call site uses the storing getter (0x1404A22E0, from 0x1406DA9E1); the app's
+   record accessor itself (0x14011D704, app +0x1D0) has 40 callers that read the record without storing first (HUD,
+   menus, save), so a reader in or right after the split frame would see the older data: not proven safe, not done.
+   Keeping the souls between splits instead of rebuilding them (the inventory clone and add,
+   ~20 ms): the pass-on handlers above run only while split (playerdata +0x11 and the stone body set), so between
+   splits nothing keeps a parked soul's inventory in step with Death's (pickups, equips, upgrades, consumed potions); a
+   resync would be the same clone, and the rejoin's teardown (0x1404F0AE4) takes the soul out of the world and drops it,
+   so keeping it would change its lifetime: not done.
    Building them over several frames: the setter must return a split body in the same call (script, HUD, input
    expect it). Pre-touching the ~1,000 pages: page faults are a small part (the allocator and the copy walk
    dominate).
