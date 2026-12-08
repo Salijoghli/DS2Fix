@@ -198,6 +198,10 @@ Open decisions:
   Foundry construct wedged in a corner (#40). Each needs a save in that state.
 - [ ] Minimap door icons stay red (#21): no report found; needs a save with such a door.
 - [ ] Argul's Tomb crashes (#3 Frostwyrm stagger, #4): need a DS2Fix crash dump from there.
+- [ ] Inventory model cut off at the top (2026-12-08, the user's screenshot): tall horns of Death's look end in a flat
+  line, the top edge of the paper doll's render target (quad y 100..612 in m_PageMC, inventorygrid.cpp). Check the
+  same look with DS2Fix off (vanilla framing?); then the doll view's camera / target size, together with #76 and the
+  rotate-by-mouse wish.
 - [ ] Blurry inventory model (#76): capture the doll view's render target / viewport in game, then size it with the
   resolution.
 - [ ] Ash Town doors (#44): the arena fix covers it; edge cases (wave 2 trigger, DLC3_Rm05a legion) need a repro save.
