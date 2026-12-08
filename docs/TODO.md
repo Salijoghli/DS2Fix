@@ -209,6 +209,10 @@ Open decisions:
 - [x] Unreleased -> 0.7.0 in CHANGELOG, README (confirmed features only), a clean run from the release zip.
 
 ### Before 1.0
+- [ ] **Option to hide the dark fade at the bottom in dialogue** (2026-12-09, the user): when a subtitle shows, the
+  bottom of the screen darkens. Find what draws it: the game's own dialogue / subtitle gradient (a clip in the
+  subtitle or conversation movie) or DS2Fix's subtitle background box ([Subtitles] Background, on by default since
+  0.7.0); then a setting to hide it (Accessibility > Subtitles), keeping the text readable.
 - [ ] **Loot system** (2026-12-09, the user: investigate): how the game rolls drops (loot tables, rarity chances,
   item level vs Death's / the area's level, gilt, legendaries and set pieces, chests vs enemies, NG+ and difficulty
   effects, merchants' stock and Vulgrim's boxes); write it up in docs/development.md with addresses, then list
