@@ -82,7 +82,15 @@ constexpr double kPendingSeconds = 3;  // a requested editor waits this long for
 #define DS2_SEL "_root.m_PageMC.m_ItemSelection"
 #define DS2_INV DS2_SEL ".m_Inventory"
 constexpr const char* kSelVisible = DS2_SEL "._visible";
-constexpr const char* kHeader = DS2_SEL ".m_ItemHeader";
+constexpr const char* kHeader = DS2_SEL ".m_ItemHeader";             // a CLIK Label: .text sets it at its next draw
+constexpr const char* kHeaderField = DS2_SEL ".m_ItemHeader.textField";  // its TextField (measured)
+constexpr const char* kFmtTmp = "_root.ds2RenameFmt";                    // the header field's TextFormat, read once
+// The sacrifice screen's weapon name field (PossessedFeedInterface m_PossessedName, CharacterMenu_Inventory.swf
+// DefineEditText: 332.9 wide, font size 24, no auto-size): a name must fit there too.
+constexpr double kFeedNameWidth = 332.9, kFeedNameSize = 24;
+// When the header can't be measured: a cap that fits in both fields for the widest glyph (W). In game (2026-12-08,
+// 2560x1440) the header showed 21.5 W.
+constexpr size_t kUnmeasuredChars = 18;
 constexpr const char* kProvider = DS2_INV ".m_SelectionPopupDataProvider";
 constexpr const char* kPopupVisible = DS2_INV ".m_SelectionPopup._visible";
 constexpr const char* kPopupClick = DS2_INV ".onInventoryPopupItemClick";
@@ -259,6 +267,18 @@ bool LocalizeHas(const char* key) {
         return t && *t;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
+    }
+}
+
+void LocalizeRaw(const char* key, char* out, size_t cap) {
+    out[0] = 0;
+    __try {
+        void* entry = nullptr;
+        if (!g_localize || !g_localize(key, &entry) || !entry) return;
+        const char* t = *reinterpret_cast<const char* const*>(static_cast<char*>(entry) + 8);
+        if (t) std::snprintf(out, cap, "%s", t);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out[0] = 0;
     }
 }
 
@@ -476,7 +496,8 @@ struct Edit {
     int serial = -1;
     std::u16string text;
     std::string savedHeader;
-    double limit = 0;  // header width for the text (0: not measured)
+    double limit = 0;  // room for the text in the header field's own units (0: not measured)
+    size_t charCap = 0;  // 0: renamelogic's cap; else this lower one (the header couldn't be measured)
     double started = 0;
     WORD padPrev = 0;
 } g_edit;
@@ -576,13 +597,61 @@ void Accept(void* root) {
     narration::Say(utf8.empty() ? std::string(shown) : utf8);
 }
 
+// The width of `text` in the header's TextField (its own units), set straight into the field (the Label would only
+// pass it on at its next draw); -1 if unreadable. The next Update puts the shown text back through the Label.
+double MeasureText(void* root, const std::string& text) {
+    if (!gfx::SetString(root, (std::string(kHeaderField) + ".text").c_str(), text.c_str())) return -1;
+    double w = -1;
+    if (!Num(root, std::string(kHeaderField) + ".textWidth", w)) return -1;
+    return w;
+}
+
+// The header's room for a name (game thread, at Start): the TextField's box in its own units minus the 2-unit
+// gutters, and what fits into the sacrifice screen's name field at its size (scaled to the header's font size).
+// 0 when it can't be measured (then g_edit.charCap applies).
+double MeasureRoom(void* root) {
+    double width = 0, xscale = 100, size = 0;
+    std::string f = kHeaderField;
+    if (!Num(root, f + "._width", width) || width <= 8 || !Num(root, f + "._xscale", xscale) || xscale <= 1) return 0;
+    double room = width * 100.0 / xscale - 4;
+    Value fmt;
+    if (gfx::InvokeResult(root, (f + ".getTextFormat").c_str(), nullptr, 0, fmt) && (fmt.type & 0x8F) >= 8 &&
+        gfx::SetValue(root, kFmtTmp, fmt))
+        Num(root, std::string(kFmtTmp) + ".size", size);
+    gfx::ReleaseValue(fmt);
+    double feed = size > 0 ? (kFeedNameWidth - 4) * size / kFeedNameSize : 0;
+    double probe = MeasureText(root, "WWWW");
+    std::string shown;
+    gfx::GetString(root, (std::string(kHeader) + ".text").c_str(), shown);
+    MeasureText(root, shown);
+    if (probe <= 0) return 0;
+    double limit = feed > 0 && feed < room ? feed : room;
+    static int logs = 0;
+    if (logs++ < 5)
+        logger::Info("Rename: header room {:.0f} (field {:.0f} wide, font size {:.0f}; sacrifice screen name {:.0f}); "
+                     "\"WWWW\" is {:.1f} wide",
+                     limit, room, size, feed, probe);
+    return limit;
+}
+
+// Text from Steam's keyboard (already sanitized): cut to the editor's caps and the header's room.
+std::u16string FitText(void* root, std::u16string text) {
+    if (g_edit.charCap && text.size() > g_edit.charCap) text.resize(g_edit.charCap);
+    while (!text.empty() && g_edit.limit > 0) {
+        double w = MeasureText(root, rl::ToUtf8(text));
+        if (w >= 0 && w <= g_edit.limit) break;
+        text.pop_back();
+    }
+    return rl::Trim(text);
+}
+
 void TryAppend(void* root, char16_t c) {
     rl::Refuse r = rl::CanAppend(g_edit.text, c);
     bool wide = false;
+    if (r == rl::Refuse::None && g_edit.charCap && g_edit.text.size() >= g_edit.charCap) r = rl::Refuse::TooManyChars;
     if (r == rl::Refuse::None && g_edit.limit > 0) {
-        SetHeader(root, rl::ToUtf8(g_edit.text + c));
-        double w = 0;
-        wide = Num(root, std::string(kHeader) + ".textWidth", w) && w > g_edit.limit;
+        double w = MeasureText(root, rl::ToUtf8(g_edit.text + c));
+        wide = w < 0 || w > g_edit.limit;  // unreadable now: refused (the cap must hold)
     }
     if (r == rl::Refuse::None && !wide) {
         g_edit.text += c;
@@ -611,17 +680,16 @@ bool Start(void* root, void* item, bool fromLevelUp) {
     g_edit.root = root;
     g_edit.serial = itemhelp::WindowSerial();
     gfx::GetString(root, (std::string(kHeader) + ".text").c_str(), g_edit.savedHeader);
-    // The header's width for the text: its box (autoSize "none") in its own units, minus the 2-unit gutters.
-    std::string autoSize;
-    gfx::GetString(root, (std::string(kHeader) + ".autoSize").c_str(), autoSize);
-    double width = 0, xscale = 100;
-    Num(root, std::string(kHeader) + "._width", width);
-    Num(root, std::string(kHeader) + "._xscale", xscale);
-    if ((autoSize.empty() || autoSize == "none") && width > 8 && xscale > 1) g_edit.limit = width * 100.0 / xscale - 4;
+    g_edit.limit = MeasureRoom(root);
+    if (g_edit.limit <= 0) {
+        g_edit.charCap = kUnmeasuredChars;
+        logger::Info("Rename: the item header could not be measured; names capped at {} characters", kUnmeasuredChars);
+    }
     g_lastLimit = g_edit.limit;
     char custom[96];
     ReadCustom(item, custom, sizeof custom);
     g_edit.text = rl::Sanitize(rl::FromUtf8(custom));
+    if (g_edit.charCap && g_edit.text.size() > g_edit.charCap) g_edit.text.resize(g_edit.charCap);
     g_edit.started = timing::Seconds();
     g_edit.padPrev = PadButtons();
     {
@@ -663,7 +731,7 @@ void Update(void* root) {
         if (done) {
             SteamUnregister();
             if (!submitted) return Cancel(root, "Steam's keyboard cancelled");
-            g_edit.text = rl::Sanitize(rl::FromUtf8(text));
+            g_edit.text = FitText(root, rl::Sanitize(rl::FromUtf8(text)));
             return Accept(root);
         }
     }
@@ -880,7 +948,7 @@ double HeaderLimit() { return g_lastLimit; }
 double HeaderTextWidth() {
     void* root = itemhelp::InventoryRoot();
     double w = -1;
-    if (root) gfx::GetNumber(root, (std::string(kHeader) + ".textWidth").c_str(), w);
+    if (root) gfx::GetNumber(root, (std::string(kHeaderField) + ".textWidth").c_str(), w);
     return w;
 }
 
@@ -976,6 +1044,13 @@ std::string PopupRowIds() {
     int n = ReadRowIds(root, ids, 16);
     for (int i = 0; i < n; ++i) out += (i ? "," : "") + std::string(ids[i]);
     return out;
+}
+
+std::string Translate(const std::string& text) {
+    if (text.empty() || text[0] != '$') return text;
+    char buf[300];
+    LocalizeRaw(text.c_str(), buf, sizeof buf);
+    return buf[0] ? std::string(buf) : text;
 }
 
 std::string GridEntryName(int index) {

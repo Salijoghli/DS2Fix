@@ -27,7 +27,8 @@ bool SetName(void* item, const std::string& utf8);  // checked write, as the edi
 // way the popup list's own click goes (the component hides the popup and the movie handles the click).
 std::string PopupRowIds();
 bool ClickPopupRow(const char* id);
-std::string GridEntryName(int index);  // the inventory grid entry's name (what its tile and the header show)
+std::string GridEntryName(int index);
+std::string Translate(const std::string& text);  // a "$..." localization key in the game's language, else as is  // the inventory grid entry's name (what its tile and the header show)
 // The header field's measured limit for the name (text width units; 0: not measured, only the character / byte
 // caps apply) and its textWidth now.
 double HeaderLimit();

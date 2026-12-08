@@ -39,8 +39,9 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
 - [ ] **Rename a fully upgraded possessed weapon** (2026-12-08, user request; branch work/rename): built as the
   game's own UserCustomName (docs/development.md, How weapon renaming works). F2: "Rename: Change Name on maxed
   possessed weapons". Checks: (1) probe `DS2Fix_renametest` (docs/test-recipes.md, Weapon renaming): popup row,
-  typing with the menu key in the name, Enter / Esc / empty name, 32-character cap, name read back from the item,
-  grid and header; `RenameTest: RESULT PASS`. (2) By hand: a real name, then save, back to the title, Continue: the
+  typing with the menu key in the name, Enter / Esc / empty name, the longest name fits the header (first test
+  2026-12-08: all passed except a 32 x W name cut off in the header; fixed on work/rename2: measured in the Label's
+  TextField), name read back from the item, grid and header; `RenameTest: RESULT PASS`. (2) By hand: a real name, then save, back to the title, Continue: the
   name is still there (inventory, sacrifice screen title, Vulgrim's sell list); drop the weapon and pick it up again:
   name kept. (3) The level-up path: feed a possessed weapon one level short of its cap until the last level-up: the
   editor opens by itself after the choice (log `Rename: the movie asks for a name (... after a level-up ...): editor

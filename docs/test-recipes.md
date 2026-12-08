@@ -292,12 +292,13 @@ Needs a save with a possessed weapon in the inventory (a maxed one is used if th
 set to its cap for the check and put back). Presses keys (its own launch, no menu tests alongside). The probe opens
 the Character Menu with the Chronicle Menu key, the Inventory tab and the weapon's category, presses Accept on the
 weapon, clicks Change Name, types "rename probe" (real key presses), Backspace, Enter; then Esc on a second edit, then
-40 x 'w' and an empty name. Screenshots at `RenameTest: SHOT popup / editor / typed / renamed / long / cleared`.
+40 x 'w' committed (as many as fit the header's room; the header must show them all, `RenameTest: long name
+committed: N characters, header textWidth W, room R`) and an empty name. Each SHOT state is held 1.2 s. Screenshots at `RenameTest: SHOT popup / editor / typed / renamed / long / cleared`.
 Expected: `Rename: item popup: Change Name shown`, `Rename: editor open for ...`, `Rename: weapon named "rename prob"`,
 `Rename: editor closed (Esc), name unchanged`, `Rename: weapon name cleared`, every `RenameTest:   ok`, then
 `RenameTest: RESULT PASS <container> <index>`; the weapon's name and level are put back, nothing is saved (the dev
 toolkit's save guard is on from `god=1`). Read the screenshots: the popup's row reads "Change Name" (the game's text
-or English), the typed text with the caret sits in the item header's font, the long name stays inside the panel.
+or English), the typed text with the caret sits in the item header's font, the long name ends before "Level:" with no letter cut.
 FAIL lists the checks that failed; SKIP: no possessed weapon.
 
 ## Carried-over abilities in combat (sacrificetest fight=)

@@ -9,7 +9,7 @@
 // - no '<', '>', '&' (the sacrifice screen shows item names as htmlText: they would be markup), no '$' first (a
 //   leading '$' makes Scaleform and the game read the text as a localization key), no space first (leading and
 //   trailing spaces are trimmed on accept), no non-breaking space;
-// - the editor also stops at the item header's width (measured in the game, not here).
+// - the editor also stops at the item header's room (measured in the game, not here; rename.cpp MeasureRoom).
 #include <cstddef>
 #include <cstdint>
 #include <string>

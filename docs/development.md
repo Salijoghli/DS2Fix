@@ -2526,9 +2526,15 @@ the popup row and the keyboard are dead on PC. DS2Fix switches both back on:
   (name unchanged) when the inventory window goes. A hint shows at the top (`menu::Notify`) and narration reads it.
 - **Rules** (`renamelogic.h`): only the 290 characters font_default.swf draws (below), no `<` `>` `&` (the
   sacrifice screen uses htmlText), no `$` or space first, no non-breaking space, at most 32 characters and 40 bytes
-  UTF-8 (the save's string length: >= 256 reads as a string-table index), and not past the header's width (the
-  candidate text is set into the header and its `textWidth` compared with `_width * 100 / _xscale - 4` when the field
-  isn't auto-sized). A refused character plays the movie's `UI_Error`. On accept the text is trimmed; empty clears
+  UTF-8 (the save's string length: >= 256 reads as a string-table index), and no wider than the room the name has. The header
+  `m_ItemHeader` is a CLIK Label (its `.text` reaches its TextField only at the Label's next draw, and the Label has
+  no `textWidth`: the first build read nothing there and a 32 x W name ran out of the header, 21.5 W shown at
+  2560x1440). The candidate text is put straight into `m_ItemHeader.textField` and its `textWidth` compared with the
+  room: the field's `_width * 100 / _xscale - 4`, or less if the sacrifice screen's name field (PossessedFeedInterface
+  `m_PossessedName`, DefineEditText 332.9 wide at font size 24 in CharacterMenu_Inventory.swf) is narrower at the
+  header's font size (from the field's `getTextFormat().size`). Logged once: `Rename: header room ...`. If the field
+  can't be measured, names are capped at 18 characters (logged). Steam's keyboard text is cut to the same room.
+  Merchant lists (movies not dumped) aren't measured. A refused character plays the movie's `UI_Error`. On accept the text is trimmed; empty clears
   the field (the weapon shows its own name again).
 - **Writing** (`SetName`): the object must be an EquippableItem (vtable slot 0x4F0 == getName, `patches::kItemGetName`,
   whose `lea rdx, [rdi+0x358]` gives the field offset) with a PossessedItemComponent, and the UTF-8 must pass

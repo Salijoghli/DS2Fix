@@ -43,9 +43,13 @@ constexpr const char* kTyped = "rename probe";
 constexpr const char* kNamed = "rename prob";
 
 enum class Step {
-    WaitGameplay, OpenMenu, WaitMenu, InvTab, Settle, Category, Popup, PopupCheck, EditorOpen, Typed, Accepted,
-    EscOpen, EscPopup, EscEditor, EscDone, LongOpen, LongPopup, LongEditor, LongTyped, ClearDone, Close, Done
+    WaitGameplay, OpenMenu, WaitMenu, InvTab, Settle, Category, Popup, PopupClick, EditorOpen, EditorType, Typed,
+    TypedEnter, Accepted, AcceptedNext, EscPopup, EscEditor, EscDone, LongPopup, LongEditor, LongTyped, LongCommitted,
+    LongNext, ClearPopup, ClearEditor, ClearDone, ClearNext, Close, Done
 };
+// The session's watcher grabs the screen 0.7-1 s after a SHOT line: the state stays this long after it.
+constexpr double kShotHold = 1.2;
+double g_holdUntil = 0;
 Step g_step = Step::WaitGameplay;
 double g_t = 0, g_delay = 3;
 timing::Sustain g_steady;
@@ -110,7 +114,10 @@ void Go(Step s) {
     g_t = timing::Seconds();
 }
 
-void Shot(const char* name) { logger::Info("RenameTest: SHOT {}", name); }
+void Shot(const char* name) {
+    logger::Info("RenameTest: SHOT {}", name);
+    g_holdUntil = timing::Seconds() + kShotHold;
+}
 
 void Check(bool ok, const std::string& what) {
     logger::Info("RenameTest:   {} {}", ok ? "ok  " : "FAIL", what);
@@ -237,8 +244,12 @@ bool Prepare() {
 }
 
 void Run(double now) {
-    double t = now - g_t;
     TickKeys(now);
+    if (now < g_holdUntil) {  // a screenshot is being taken of this state
+        g_t = now;
+        return;
+    }
+    double t = now - g_t;
     void* root = fixes::itemhelp::InventoryRoot();
     switch (g_step) {
         case Step::WaitGameplay:
@@ -277,55 +288,66 @@ void Run(double now) {
             logger::Info("RenameTest: category '{}' (last request '{}'): {} entries, the weapon at {}", g_container,
                          am::LastCategoryRequest(), n, g_grid);
             if (g_grid < 0) return Finish("FAIL", "the weapon is not in its category's grid");
-            Check(rn::GridEntryName(g_grid) == g_own, "grid entry shows the weapon's own name (\"" +
-                                                         rn::GridEntryName(g_grid) + "\")");
+            Check(rn::Translate(rn::GridEntryName(g_grid)) == g_own,
+                  "grid entry shows the weapon's own name (\"" + rn::Translate(rn::GridEntryName(g_grid)) + "\")");
             am::PickEntry(g_grid);
             return Go(Step::Popup);
         }
-        case Step::Popup:
-        case Step::EscPopup:
-        case Step::LongPopup: {
+        case Step::Popup: {
             if (t < 0.6) return;
             std::string ids = rn::PopupRowIds();
             int rows = ids.empty() ? 0 : 1 + static_cast<int>(std::count(ids.begin(), ids.end(), ','));
-            if (g_step == Step::Popup) {
-                Shot("popup");
-                Check(ids.find("changename") != std::string::npos, "popup has Change Name (rows: " + ids + ")");
-                Check(ids.find("upgradefail") == std::string::npos, "popup has no greyed Upgrade");
-                Check(rows <= 5, "popup has at most 5 rows (" + std::to_string(rows) + ")");
-            }
+            Check(ids.find("changename") != std::string::npos, "popup has Change Name (rows: " + ids + ")");
+            Check(ids.find("upgradefail") == std::string::npos, "popup has no greyed Upgrade");
+            Check(rows <= 5, "popup has at most 5 rows (" + std::to_string(rows) + ")");
+            Shot("popup");
+            return Go(Step::PopupClick);
+        }
+        case Step::PopupClick:
+        case Step::EscPopup:
+        case Step::LongPopup:
+        case Step::ClearPopup: {
+            if (g_step != Step::PopupClick && t < 0.6) return;
             bool clicked = rn::ClickPopupRow("changename");
             Check(clicked, "Change Name clicked");
             if (!clicked) return Finish("FAIL", "no Change Name row to click");
-            return Go(g_step == Step::Popup ? Step::EditorOpen : g_step == Step::EscPopup ? Step::EscEditor
-                                                                                          : Step::LongEditor);
+            return Go(g_step == Step::PopupClick ? Step::EditorOpen
+                      : g_step == Step::EscPopup ? Step::EscEditor
+                      : g_step == Step::LongPopup ? Step::LongEditor
+                                                  : Step::ClearEditor);
         }
         case Step::EditorOpen:
             if (t < 0.4) return;
-            Shot("editor");
             Check(rn::Editing() && rn::EditedItem() == g_item, "the editor is open on the weapon");
             Check(rn::EditText().empty(), "it starts empty (\"" + rn::EditText() + "\")");
             if (!rn::Editing()) return Finish("FAIL", "the editor did not open");
+            Shot("editor");
+            return Go(Step::EditorType);
+        case Step::EditorType:
             Type(kTyped);
             Key(VK_BACK);
             return Go(Step::Typed);
         case Step::Typed:
             if (!KeysDone() || t < 0.3) return;
-            Shot("typed");
             Check(rn::EditText() == kNamed, "typed \"" + rn::EditText() + "\" (want \"" + kNamed + "\")");
             Check(CharacterMenuInFront() && root, "the menu stayed open while typing (the 'o' is the menu key)");
+            Shot("typed");
+            return Go(Step::TypedEnter);
+        case Step::TypedEnter:
             Key(VK_RETURN);
             return Go(Step::Accepted);
         case Step::Accepted:
             if (!KeysDone() || t < 0.6) return;
             g_grid = FindGrid();
-            Shot("renamed");
             Check(!rn::Editing(), "Enter closed the editor");
             Check(rn::CustomName(g_item) == kNamed, "UserCustomName \"" + rn::CustomName(g_item) + "\"");
             Check(rn::DisplayName(g_item) == kNamed, "getName \"" + rn::DisplayName(g_item) + "\"");
             Check(rn::GridEntryName(g_grid) == kNamed, "grid entry \"" + rn::GridEntryName(g_grid) + "\"");
             Check(Header() == kNamed, "item header \"" + Header() + "\"");
             Check(CharacterMenuInFront() && root, "the inventory is still open");
+            Shot("renamed");
+            return Go(Step::AcceptedNext);
+        case Step::AcceptedNext:
             Pick();
             return Go(Step::EscPopup);
         case Step::EscEditor:
@@ -350,25 +372,48 @@ void Run(double now) {
             return Go(Step::LongTyped);
         case Step::LongTyped: {
             if (!KeysDone() || t < 0.3) return;
-            Shot("long");
             std::string s = rn::EditText();
-            double limit = rn::HeaderLimit(), width = rn::HeaderTextWidth();
-            logger::Info("RenameTest: 40 'w' typed: {} kept, header textWidth {:.1f}, limit {:.1f}", s.size(), width, limit);
+            logger::Info("RenameTest: 40 'w' typed: {} kept", s.size());
             Check(!s.empty() && s.size() <= 32 && s.find_first_not_of('w') == std::string::npos,
                   "long name cut to " + std::to_string(s.size()) + " characters (at most 32)");
-            Check(limit <= 0 || width <= limit + 12, "the name stays within the header's width");
+            Key(VK_RETURN);
+            return Go(Step::LongCommitted);
+        }
+        case Step::LongCommitted: {  // the longest name that fits, committed and shown in the header
+            if (!KeysDone() || t < 0.8) return;
+            std::string s = rn::CustomName(g_item);
+            double limit = rn::HeaderLimit(), width = rn::HeaderTextWidth();
+            logger::Info("RenameTest: long name committed: {} characters, header textWidth {:.1f}, room {:.1f}",
+                         s.size(), width, limit);
+            Check(!s.empty() && s.find_first_not_of('w') == std::string::npos && Header() == s,
+                  "the long name is the weapon's name and shown in the header (" + std::to_string(s.size()) + " w)");
+            Check(limit > 0 && width > 0, "the header was measured (room " + std::to_string(limit) + ", text " +
+                                              std::to_string(width) + ")");
+            Check(width <= limit + 0.5, "the long name fits the header's room");
+            Shot("long");
+            return Go(Step::LongNext);
+        }
+        case Step::LongNext:
+            Pick();
+            return Go(Step::ClearPopup);
+        case Step::ClearEditor:
+            if (t < 0.4) return;
+            Check(rn::Editing(), "editor open a fourth time");
             Key(VK_BACK, 40);
             Key(VK_RETURN);
             return Go(Step::ClearDone);
-        }
         case Step::ClearDone:
             if (!KeysDone() || t < 0.6) return;
             g_grid = FindGrid();
-            Shot("cleared");
             Check(!rn::Editing(), "Enter on an empty name closed the editor");
             Check(rn::CustomName(g_item).empty(), "empty name cleared UserCustomName");
             Check(rn::DisplayName(g_item) == g_own, "the weapon shows its own name again (\"" + rn::DisplayName(g_item) + "\")");
-            Check(rn::GridEntryName(g_grid) == g_own, "grid entry back to the own name");
+            Check(rn::Translate(rn::GridEntryName(g_grid)) == g_own,
+                  "grid entry back to the own name (\"" + rn::Translate(rn::GridEntryName(g_grid)) + "\")");
+            Check(CharacterMenuInFront() && root, "the inventory is still open");
+            Shot("cleared");
+            return Go(Step::ClearNext);
+        case Step::ClearNext:
             Restore();
             g_closeTries = 0;
             Key(VK_ESCAPE);
