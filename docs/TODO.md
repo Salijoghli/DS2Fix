@@ -7,6 +7,20 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Sound captions redesign** (2026-12-08, user; branch work/captions2; `[Captions] Enabled` on for the checks):
+  enemy captions now come from the game's AI, only for actors it counts as hostile to Death (isEnemy); no enemy sound
+  names; one fixed place at the bottom centre in the menu font. Check in game:
+  - a fight with a large enemy (e.g. Absalom, Z5_WS): "Absalom: attack" / "Absalom: heavy attack" as each attack
+    starts (not "Large enemy moving"), with `◄` / `►` (or `<` / `>`) on the side the enemy really is (swap the side
+    test in `captionlogic::SideOnScreen` if mirrored), "(behind)" when it is behind the camera;
+  - small enemies (a group): "Enemy alerted" once when they notice Death, "Enemy attack" per attack; an arena wave:
+    "Enemies appearing"; with an ally / NPC / summoned ghouls / on Despair nearby: no enemy line for them;
+  - a puzzle (right / wrong), a relic, low health: their lines as before;
+  - the lines stay in one place, above the subtitles and the boss bar, never over them; at most three; fade after 2 s;
+    Size 75 / 250 %; screenshot each.
+  Log: `Captions: HUD text in $MenuFontMedium ... arrows drawn / not in the font`, `Captions: action '<id>' (move
+  state ..., attack type N) of <creature> -> <caption>` once per distinct action: read it after the fights and fix
+  `captionlogic::ClassifyAction` words for actions that got the wrong line or none.
 - [ ] **Turn Death in the inventory** (2026-12-08, Reddit wish; branch work/dollrotate): drag with the left button
   on Death, or right stick left / right (`dollrotate.cpp`). F2: "Inventory: turn Death". Check: open the inventory;
   log `DollRotate: inventory doll ...` once (note its values for the horns item); press on Death's chest and drag
@@ -142,14 +156,6 @@ Accessibility (2026-12-06, off by default):
 - [ ] **Mono audio** (`[Audio] Mono`): with headphones, a sound from one side (an enemy left of Death) is heard in both
   ears, turning it off brings the stereo back; `Audio: mono on` in the log (no "NOT applied"); also on a 5.1 / 7.1
   device if one is at hand.
-- [ ] **Sound captions** (`[Captions] Enabled`): a fight with telegraphing enemies (Absalom's slam, Legion roars), a
-  puzzle (right / wrong), a relic pickup, low health: captions come, `<` / `>` point the right way (swap the side test
-  if mirrored), nothing for Death's own sounds; caption size at 75 / 250 %. F2 > Dev > Testing "Captions: log sound
-  event names" lists the names heard: add the useful ones to `src/captionlogic.h`, drop rules that caption noise.
-  Log: `Captions: '<text>' for event ...` per rule; with no caption after 2 min of fighting, `Captions: no caption in
-  120 s of fighting; ... events heard` lists the real names (session-2026-12-06-5: no caption in the construct fight;
-  rules from session-2026-12-06-6's list added: enemies appearing, heavy impact, enemy nearby, large enemy moving, Dust
-  caws: check them in that fight, and that the idle / footstep captions don't flood the screen).
 - [ ] **Menu narration** (`[Narration] Enabled`): Mod Settings rows / tab names / changed values, pause menu (title
   "Paused" first), title menu rows (also the DLC / campaign lists), a merchant or load list, inventory item names
   while moving the highlight; each new focus cuts off the last; the Voice / Rate / Volume rows speak a sample (also with
@@ -216,14 +222,6 @@ Open decisions:
 - [ ] **Test tools** (session 2026-12-08-4): ingame.py matched an old "HUD: in world" line after a return to the
   title; a dev set= sent during a cutscene is dropped ("gameplay HUD not up") instead of queued; the Captions
   event log switch has no dev command.
-- [ ] **Sound captions redesign** (2026-12-08, user): in a large-enemy fight only "Large enemy moving" (footsteps)
-  showed, nothing for attacks, all "(ahead / no place)"; captions moving around the screen read badly. Plan:
-  (1) combat captions from the game's own combat events (an enemy starting an attack on Death, heavy / unblockable
-  wind-up, roar, summon, spawn, alerted), so every enemy and boss is covered without per-enemy names, with the
-  actor's position for direction; (2) sound-name rules only for world / UI sounds, plus a tool listing every sound
-  event in the game data with no caption; (3) one fixed place (bottom centre above the subtitles, never over
-  them), direction as an arrow in the line ("<- Enemy attack", "Roar (behind)"), at most 3 lines, priority for
-  attacks, a continuing sound shown once while it lasts. Test data: the session of 2026-12-08 (event names).
 - [ ] **Test enemy level scaling and the enemy randomizer** in game (2026-12-06: untested, so both are
   disabled for now: `kAvailable = false` in `src/fixes/levelscaling.h` / `randomizer.h`, rows greyed out, ini ignored).
   Test with `DS2Fix_scalingtest` / `DS2Fix_randomizertest`, then set `kAvailable = true` and re-list them.

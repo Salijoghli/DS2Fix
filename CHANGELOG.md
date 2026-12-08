@@ -43,7 +43,12 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Mono audio** (optional, off): Accessibility → Sound → **Mono audio** mixes left and right together so both ears
   (or every speaker) hear the whole game sound. `[Audio] Mono`
 - **Sound captions**: disabled for now while they are redesigned (they captioned sounds by name, so any large
-  creature's footsteps showed as "Large enemy moving", allies included); the row is greyed out.
+  creature's footsteps showed as "Large enemy moving", allies included); the row is greyed out. The redesign is
+  built and waits for its check in game: enemy captions from the game's own AI for every enemy and boss, only for
+  enemies (never allies, NPCs, summons or Despair): "Enemy attack", "Heavy attack coming", "Roar", "Summoning",
+  "Enemies appearing", "Enemy alerted", the boss's name in front ("Absalom: attack"); puzzles, switches, pickups,
+  quests and low health as before; one fixed place at the bottom centre above the subtitles and the boss bar, in the
+  game's menu font, the direction as an arrow in the line, at most three lines, attacks first.
 - **Menu narration** (optional, off): Accessibility → Narration → **Menu narration** reads out the focused row of Mod
   Settings, the pause menu, the game's other lists, the title menu and the item highlighted in the inventory with
   Windows text-to-speech; **Narration voice** (the voices installed in Windows), **Speech rate** and **Speech volume**

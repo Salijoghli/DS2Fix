@@ -858,8 +858,14 @@ FreeCam g_free;                            // under g_freeMx
 std::atomic<unsigned> g_freeApplied{0};
 std::atomic<float> g_rendered[6] = {NAN, NAN, NAN, 0.0f, 0.0f, 0.0f};  // position, yaw, pitch (deg) as rendered
 
+std::atomic<float> g_renderedAxes[6] = {NAN, NAN, NAN, NAN, NAN, NAN};  // right row, forward (-back) as rendered
+
 void NoteRendered(const float* m) {
     for (int i = 0; i < 3; ++i) g_rendered[i].store(m[12 + i], std::memory_order_relaxed);
+    for (int i = 0; i < 3; ++i) {
+        g_renderedAxes[i].store(m[i], std::memory_order_relaxed);
+        g_renderedAxes[3 + i].store(-m[8 + i], std::memory_order_relaxed);
+    }
     float fx = -m[8], fy = -m[9], fz = -m[10];
     g_rendered[3].store(std::atan2(fy, fx) * 57.29578f, std::memory_order_relaxed);
     g_rendered[4].store(std::asin(std::clamp(fz, -1.0f, 1.0f)) * 57.29578f, std::memory_order_relaxed);
@@ -1641,6 +1647,14 @@ bool RenderedCamera(float* pos, float& yawDeg, float& pitchDeg) {
     yawDeg = g_rendered[3].load(std::memory_order_relaxed);
     pitchDeg = g_rendered[4].load(std::memory_order_relaxed);
     return std::isfinite(pos[0]);
+}
+
+bool RenderedAxes(float* right, float* forward) {
+    for (int i = 0; i < 3; ++i) {
+        right[i] = g_renderedAxes[i].load(std::memory_order_relaxed);
+        forward[i] = g_renderedAxes[3 + i].load(std::memory_order_relaxed);
+    }
+    return std::isfinite(right[0]) && std::isfinite(forward[0]);
 }
 
 bool FocusPoint(float* p) {

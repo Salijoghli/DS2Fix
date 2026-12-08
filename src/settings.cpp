@@ -632,8 +632,9 @@ std::vector<Setting> Build() {
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::audio::Reload});
     // ---- Accessibility: sound captions
     add({"Accessibility/Sound", L"Captions", L"Enabled", "Sound captions",
-         "Short captions on screen for important sounds: attack warnings, roars, puzzle sounds, pickups, low health "
-         "and quest updates, with < or > (or \"behind\") when the sound comes from the side or from behind.",
+         "Short captions at the bottom of the screen: enemy attacks, heavy attacks, roars, summons, enemies appearing "
+         "or noticing Death (enemies only), puzzle sounds, pickups, low health and quest updates, with an arrow (or "
+         "\"behind\") when the source is to the side or behind.",
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::captions::Reload, fixes::captions::Available,
          "Being redesigned, disabled for now"});
     add({"Accessibility/Sound", L"Captions", L"Size", "Caption size", "Size of the caption text in percent.",
@@ -851,7 +852,7 @@ std::vector<Setting> Build() {
         {L"Randomizer", L"Enabled", "Regular enemies spawn as another type of the same size from the area."},
         {L"SaveBackup", L"Enabled", "Keeps a copy of a save slot before the game overwrites it (DS2Fix backups folder)."},
         {L"Shop", L"SkipFixedPopup", "The \"Random Item\" popup only for purchases whose result is random."},
-        {L"Captions", L"Enabled", "Captions on screen for important sounds, with the side they come from."},
+        {L"Captions", L"Enabled", "Captions for enemy attacks and important sounds, with the side they come from."},
         {L"Narration", L"Enabled", "Reads out menus and the highlighted item with Windows text-to-speech."},
         {L"Narration", L"Voice", "The Windows voice that reads out the menus. Changing it speaks a sample."},
         {L"LevelScaling", L"LevelsBelow", "With Below: how many levels under yours enemies are raised to."},

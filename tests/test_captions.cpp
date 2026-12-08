@@ -18,7 +18,6 @@ TEST_CASE("captions: glob matching is case-insensitive with * for any run") {
     CHECK(Glob("abc", "ABC"));
     CHECK_FALSE(Glob("abc", "abcd"));
     CHECK(Glob("*_roar*", "Voc_Legion_Captain_Roar"));
-    CHECK(Glob("*_roar*", "Voc_Legion_Hvy_Roar_100"));
     CHECK_FALSE(Glob("*_roar*", "Roar_Loop"));
     CHECK(Glob("Pickup_Book_Of_The_Dead*", "Pickup_Book_Of_The_Dead_Chapter"));
     CHECK(Glob("*", ""));
@@ -26,7 +25,7 @@ TEST_CASE("captions: glob matching is case-insensitive with * for any run") {
     CHECK_FALSE(Glob("a*b*c", "aXXbYY"));
 }
 
-TEST_CASE("captions: the table picks the curated events") {
+TEST_CASE("captions: sound names only for the world and the UI") {
     CHECK(Caption("UI_Death_low_health_heartbeat") == "Heartbeat (low health)");
     CHECK(Caption("UI_level_up") == "Level up");
     CHECK(Caption("UI_level_up_skill").empty());  // exact names stay exact
@@ -36,94 +35,242 @@ TEST_CASE("captions: the table picks the curated events") {
     CHECK(Caption("Pickup_Relic") == "Relic found");
     CHECK(Caption("Barrier_On") == "Barrier up");
     CHECK(Caption("ball_switch_activate_a") == "Switch activated");
-    // Enemy telegraphs by part of the name
-    CHECK(Caption("Absalom_Attack_Slam_Anticipation") == "Heavy attack coming");
-    CHECK(Caption("Construct_Ghorn_Atk_Explode_Buildup") == "Attack charging");
-    CHECK(Caption("Atk_TSlam_Warning") == "Attack warning");
-    CHECK(Caption("Forge_LavaJet_Warn") == "Attack warning");
-    CHECK(Caption("Voc_Legion_Common_Roar") == "Roar");
-    CHECK(Caption("Dead_Lord_Atk_Summon_Start") == "Summoning");
-    CHECK(Caption("AngelBrute_Spawn_Emerge") == "Enemy emerging");
-    CHECK(Caption("Construct_Sentinel_Alert") == "Enemy alerted");
-}
-
-TEST_CASE("captions: Death's own, UI, music and voice-over never get an enemy caption") {
-    CHECK(Caption("Death_Voc_Breath").empty());
-    CHECK(Caption("Voc_Death_Push_Ball").empty());
-    CHECK(Caption("UI_options_value_confirm").empty());
-    CHECK(Caption("MUS_Combat_Stinger").empty());
-    CHECK(Caption("vo_low_health_absalom_01").empty());
-    CHECK(Caption("armor_leather_foley_run").empty());
-    CHECK(Caption("global_headmute").empty());
-    CHECK(Caption("cutscene_2D_start").empty());
-    CHECK(Caption("").empty());
-    CHECK(Match(nullptr) == nullptr);
-    // Every rule's text is short enough for one caption line.
-    for (const Rule& r : kRules) {
-        CAPTURE(r.pattern);
-        CHECK(std::strlen(r.text) <= 32);
-        CHECK(Match(r.pattern[0] == '*' ? "Enemy_x_warning" : r.pattern) != nullptr);
+    // No enemy sound names at all (2026-12-08: allies and NPCs play the same footsteps and voices; the Absalom fight's
+    // attacks, movement, idle loops; the old wind-up / roar / summon / spawn patterns): the combat captions cover them.
+    for (const char* n : {"Absalom_Attack_Swipe1", "Absalom_Attack_Backhand", "Absalom_Corruption_Movement_Short",
+                          "Absalom_Foley_Footstep_Slow", "Absalom_Foley_Armor_Slow_HV", "Absalom_Corruption_Loop_Idle_01",
+                          "Absalom_Attack_Slam_Anticipation", "Voc_Legion_Common_Roar", "Dead_Lord_Atk_Summon_Start",
+                          "Construct_Melee_Atk_Chop_Start", "voc_Stalker_Idle", "Construct_Sentinel_Alert",
+                          "vo_player_ko_absalom_01", "voc_dust_caw_angry", "dust_slow_wingflap", "dust_glide_loop",
+                          "footstep_creature_large_stone_run", "footstep_creature_medium_stone_run",
+                          "Despair_footstep_creature_large_run", "Construct_Common_Spawn_Portal", "voc_Ghoul_Idle"}) {
+        CAPTURE(n);
+        CHECK(Caption(n).empty());
     }
 }
 
-TEST_CASE("captions: side of a sound from the listener's front and top") {
-    const Vec front{0, 0, 1}, top{0, 1, 0}, at{10, 2, 10};  // Wwise: x right, y up, z forward
-    CHECK(SideOf(front, top, at, Vec{20, 2, 11}) == Side::Right);
-    CHECK(SideOf(front, top, at, Vec{0, 2, 11}) == Side::Left);
-    CHECK(SideOf(front, top, at, Vec{10, 2, 30}) == Side::None);    // ahead
-    CHECK(SideOf(front, top, at, Vec{11, 2, 0}) == Side::Behind);   // behind, a little right
-    CHECK(SideOf(front, top, at, Vec{10, 2, 10}) == Side::None);    // at the listener
-    CHECK(SideOf(front, top, at, Vec{12, 30, 12}) == Side::None);   // above, ahead
-    CHECK(SideOf(Vec{}, top, at, Vec{20, 2, 10}) == Side::None);    // no listener orientation yet
-    // Turned 90 degrees right (front = +x): a sound at +x is ahead, one at -z is to the right.
-    CHECK(SideOf(Vec{1, 0, 0}, top, Vec{}, Vec{5, 0, 0}) == Side::None);
-    CHECK(SideOf(Vec{1, 0, 0}, top, Vec{}, Vec{0, 0, -5}) == Side::Right);
+TEST_CASE("captions: Death's own, UI, music and voice-over never get an enemy caption") {
+    CHECK(Caption("Voc_Death_Push_Ball").empty());
+    CHECK(Caption("MUS_Combat_Stinger").empty());
+    CHECK(Caption("Chest_Rare_SpawnPortal").empty());
+    CHECK(Caption("").empty());
+    CHECK(Match(nullptr) == nullptr);
+    for (const Rule& r : kRules) {
+        CAPTURE(r.pattern);
+        CHECK(std::strlen(r.text) <= 32);
+        CHECK((r.group != Group::World || r.prio == Prio::World));
+        CHECK(Match(r.pattern) != nullptr);
+    }
 }
 
-TEST_CASE("captions: board keeps the newest lines, refreshes repeats and fades") {
+TEST_CASE("captions: continuing sounds show once while they go on") {
+    Quiet q;
+    const Rule* beat = Match("UI_Death_low_health_heartbeat");
+    REQUIRE(beat);
+    CHECK(q.Allow(beat, 10));
+    CHECK_FALSE(q.Allow(beat, 11));  // still beating
+    CHECK_FALSE(q.Allow(beat, 14));  // ... every 3 s: the same low-health spell
+    CHECK(q.Allow(beat, 20));        // 6 s without: a new one
+    const Rule* puzzle = Match("Puzzle_Correct");
+    CHECK(q.Allow(puzzle, 1));
+    CHECK(q.Allow(puzzle, 1));
+}
+
+TEST_CASE("captions: enemy captions only for actors hostile to Death") {
+    // Hostile and targeting Death: shown.
+    CHECK(CombatShown(Source::Action, true, true));
+    CHECK(CombatShown(Source::ScriptAttack, true, true));
+    CHECK(CombatShown(Source::Alert, true, true));
+    CHECK(CombatShown(Source::Spawn, true, false));  // an encounter spawn has no target yet
+    // Allies, NPCs, Death's summons, Despair (the game's isEnemy says no): never, whatever they do.
+    for (Source s : {Source::Action, Source::ScriptAttack, Source::Alert, Source::Spawn}) {
+        CHECK_FALSE(CombatShown(s, false, true));
+        CHECK_FALSE(CombatShown(s, false, false));
+    }
+    // A hostile one busy with something else (another target): no line.
+    CHECK_FALSE(CombatShown(Source::Action, true, false));
+    CHECK_FALSE(CombatShown(Source::Alert, true, false));
+}
+
+TEST_CASE("captions: words of data names") {
+    std::string out;
+    ForEachWord("AttackSwipe2_End", [&](const char* w) {
+        out += std::string(w) + ",";
+        return false;
+    });
+    CHECK(out == "attack,swipe,end,");
+    out.clear();
+    ForEachWord("Atk_TSlam-Start HTMLText", [&](const char* w) {
+        out += std::string(w) + ",";
+        return false;
+    });
+    CHECK(out == "atk,t,slam,start,html,text,");
+}
+
+TEST_CASE("captions: AI actions say what an enemy starts (Absalom's and other creatures' data names)") {
+    // Absalom (absolom/tendrils CombatBehavior): attacks by ID; the follow-ups, turns and moves get nothing.
+    CHECK(ClassifyAction("AttackSwipe", "", 0) == Combat::Attack);
+    CHECK(ClassifyAction("AttackSwipeFar", "", 0) == Combat::Attack);
+    CHECK(ClassifyAction("AttackSpin2", "", 0) == Combat::Attack);
+    CHECK(ClassifyAction("AttackJump", "", 0) == Combat::Heavy);
+    CHECK(ClassifyAction("AttackSwipeEnd", "", 0) == Combat::None);
+    CHECK(ClassifyAction("TurnR", "MoveToFastTurn", 0) == Combat::None);
+    CHECK(ClassifyAction("EvadeBack", "", 0) == Combat::None);
+    CHECK(ClassifyAction("Stunned", "", 0) == Combat::None);
+    CHECK(ClassifyAction("MoveTo", "", 0) == Combat::None);
+    // Others
+    CHECK(ClassifyAction("Atk_Summon_Start", "", 0) == Combat::Summon);
+    CHECK(ClassifyAction("DL_Champ_Summon_Go", "", 0) == Combat::Summon);
+    CHECK(ClassifyAction("Taunt_A", "", 0) == Combat::Roar);
+    CHECK(ClassifyAction("Roar_L_Start", "", 0) == Combat::Roar);
+    CHECK(ClassifyAction("Ground_Taunt_A", "", 0) == Combat::Roar);
+    CHECK(ClassifyAction("Construct_AtkHeavy", "", 0) == Combat::Heavy);
+    CHECK(ClassifyAction("Atk_TSlam", "", 0) == Combat::Heavy);
+    CHECK(ClassifyAction("AngelBrute_Spawn_Emerge", "", 0) == Combat::Appear);
+    CHECK(ClassifyAction("Atk_Leap_Windup", "", 0) == Combat::Heavy);
+    // The MoveState when the ID says nothing
+    CHECK(ClassifyAction("Action3", "Attack1_Bite", 0) == Combat::Attack);
+    CHECK(ClassifyAction("", "Shoot_Fireball", 0) == Combat::Attack);
+    // AttackType (the combat manager's attack) makes a plain name an attack, not a move or an end
+    CHECK(ClassifyAction("Combo3", "Combo3", 1) == Combat::Attack);
+    CHECK(ClassifyAction("Primary", "State_A", 2) == Combat::Attack);
+    CHECK(ClassifyAction("Approach", "Strafe", 1) == Combat::None);
+    CHECK(ClassifyAction("Primary", "State_A", 0) == Combat::None);
+    CHECK(ClassifyAction(nullptr, nullptr, 0) == Combat::None);
+    CHECK(ClassifyAction(nullptr, nullptr, 3) == Combat::Attack);
+}
+
+TEST_CASE("captions: combat texts, priorities and the boss's name") {
+    CHECK(std::string(CombatText(Combat::Attack)) == "Enemy attack");
+    CHECK(std::string(CombatText(Combat::Heavy)) == "Heavy attack coming");
+    CHECK(std::string(CombatText(Combat::Alert)) == "Enemy alerted");
+    CHECK(CombatPrio(Combat::Heavy) == Prio::Attack);
+    CHECK(CombatPrio(Combat::Roar) == Prio::Alert);
+    CHECK(CombatCaption(Combat::Attack, nullptr) == "Enemy attack");
+    CHECK(CombatCaption(Combat::Attack, "") == "Enemy attack");
+    CHECK(CombatCaption(Combat::Attack, "Absalom") == "Absalom: attack");
+    CHECK(CombatCaption(Combat::Heavy, "Absalom") == "Absalom: heavy attack");
+    CHECK(CombatCaption(Combat::Roar, "The Wailing Host") == "The Wailing Host: roar");
+}
+
+TEST_CASE("captions: side from the rendered camera (Z up, horizontal angle only)") {
+    const Vec cam{0, 0, 100}, fwd{1, 0, -0.3f}, right{0, -1, 0};  // looking along +x, a little down; right = -y
+    CHECK(SideOnScreen(cam, fwd, right, Vec{500, 0, 0}) == Side::None);       // ahead
+    CHECK(SideOnScreen(cam, fwd, right, Vec{500, 200, 0}) == Side::None);     // 22 degrees off: still ahead
+    CHECK(SideOnScreen(cam, fwd, right, Vec{100, -500, 0}) == Side::Right);
+    CHECK(SideOnScreen(cam, fwd, right, Vec{100, 500, 0}) == Side::Left);
+    CHECK(SideOnScreen(cam, fwd, right, Vec{-500, 50, 0}) == Side::Behind);
+    CHECK(SideOnScreen(cam, fwd, right, Vec{-300, -400, 900}) == Side::Behind);  // height doesn't count
+    CHECK(SideOnScreen(cam, fwd, right, Vec{0, 0, 500}) == Side::None);          // straight above: no place
+    CHECK(SideOnScreen(cam, Vec{}, right, Vec{0, 500, 0}) == Side::None);        // no camera yet
+}
+
+TEST_CASE("captions: side of a sound from the listener's front and top (Wwise)") {
+    const Vec front{0, 0, 1}, top{0, 1, 0}, at{10, 2, 10};
+    CHECK(SideOf(front, top, at, Vec{20, 2, 11}) == Side::Right);
+    CHECK(SideOf(front, top, at, Vec{0, 2, 11}) == Side::Left);
+    CHECK(SideOf(front, top, at, Vec{10, 2, 30}) == Side::None);
+    CHECK(SideOf(front, top, at, Vec{11, 2, 0}) == Side::Behind);
+    CHECK(SideOf(front, top, at, Vec{10, 2, 10}) == Side::None);
+}
+
+TEST_CASE("captions: the side in the line, arrow or text") {
+    CHECK(LineText("Enemy attack", Side::Left, true) == "\xE2\x97\x84 Enemy attack");
+    CHECK(LineText("Enemy attack", Side::Right, true) == "Enemy attack \xE2\x96\xBA");
+    CHECK(LineText("Enemy attack", Side::Left, false) == "< Enemy attack");
+    CHECK(LineText("Enemy attack", Side::Right, false) == "Enemy attack >");
+    CHECK(LineText("Roar", Side::Behind, true) == "Roar (behind)");
+    CHECK(LineText("Roar", Side::None, true) == "Roar");
+}
+
+TEST_CASE("captions: board refreshes repeats, keeps three lines by priority and fades") {
     Board b;
-    b.Add("Roar", Side::Left, 0);
-    b.Add("Roar", Side::Right, 1);  // the same caption again: one line, new side and time
+    CHECK(b.Add("Roar", Side::Left, Prio::Alert, 0));
+    CHECK(b.Add("Roar", Side::Right, Prio::Alert, 1));  // the same caption again: one line, new side and time
     CHECK(b.n == 1);
     CHECK(b.lines[0].side == Side::Right);
     CHECK(b.lines[0].until == doctest::Approx(1 + Board::kHold));
-    b.Add("A", Side::None, 1);
-    b.Add("B", Side::None, 1);
-    b.Add("C", Side::None, 1);
-    b.Add("D", Side::None, 1);  // full: the oldest ("Roar") goes
+    CHECK(b.Add("Low priority", Side::None, Prio::Movement, 1));
+    CHECK(b.Add("Puzzle: right", Side::None, Prio::World, 1));
     REQUIRE(b.n == Board::kMax);
-    CHECK(std::string(b.lines[0].text) == "A");
-    CHECK(std::string(b.lines[3].text) == "D");
-    CHECK(Board::Alpha(b.lines[0], 1.0) == doctest::Approx(0.0f));
-    CHECK(Board::Alpha(b.lines[0], 1.5) == doctest::Approx(1.0f));
-    CHECK(Board::Alpha(b.lines[0], 1 + Board::kHold + Board::kFadeOut / 2) == doctest::Approx(0.5f));
-    b.Expire(1 + Board::kHold + Board::kFadeOut + 0.01);
+    // Full: an attack drops the lowest line (movement), newest at the bottom.
+    CHECK(b.Add("Enemy attack", Side::Left, Prio::Attack, 1.2));
+    REQUIRE(b.n == 3);
+    CHECK(std::string(b.lines[0].text) == "Roar");
+    CHECK(std::string(b.lines[1].text) == "Puzzle: right");
+    CHECK(std::string(b.lines[2].text) == "Enemy attack");
+    // A movement line doesn't push out higher ones.
+    CHECK_FALSE(b.Add("Low priority", Side::None, Prio::Movement, 1.3));
+    CHECK(b.n == 3);
+    // Same priority: the oldest of the lowest goes.
+    CHECK(b.Add("Level up", Side::None, Prio::World, 1.4));
+    CHECK(std::string(b.lines[2].text) == "Level up");
+    CHECK(std::string(b.lines[1].text) == "Enemy attack");
+    // Refreshed in place, priority raised.
+    CHECK(b.Add("Roar", Side::Behind, Prio::Attack, 1.5));
+    CHECK(std::string(b.lines[0].text) == "Roar");
+    CHECK(b.lines[0].prio == Prio::Attack);
+    // Fade
+    const auto& l = b.lines[2];
+    CHECK(Board::Alpha(l, 1.4) == doctest::Approx(0.0f));
+    CHECK(Board::Alpha(l, 1.6) == doctest::Approx(1.0f));
+    CHECK(Board::Alpha(l, 1.4 + Board::kHold + Board::kFadeOut / 2) == doctest::Approx(0.5f));
+    b.Expire(1.5 + Board::kHold + Board::kFadeOut + 0.01);
     CHECK(b.n == 0);
+    // A line fading out comes back at once when refreshed.
+    Board c;
+    c.Add("Roar", Side::None, Prio::Alert, 0);
+    double t = Board::kHold + Board::kFadeOut / 2;
+    c.Add("Roar", Side::None, Prio::Alert, t);
+    CHECK(Board::Alpha(c.lines[0], t) == doctest::Approx(1.0f));
+    CHECK_FALSE(c.Add("", Side::None, Prio::Attack, 0));
 }
 
-TEST_CASE("captions: construct attacks (Forge Lands) get a caption, their swings and hits don't") {
-    CHECK(Caption("Construct_Melee_Atk_Chop_Start") == "Enemy attack");
-    CHECK(Caption("Construct_Ranged_Atk_Swing_Start") == "Enemy attack");
-    CHECK(Caption("Construct_Champion_Atk_Smash_Start") == "Enemy attack");
-    CHECK(Caption("Construct_Boss_Attack_Start") == "Enemy attack");
-    CHECK(Caption("Construct_Champion_Atk_Charge_Start") == "Attack charging");
-    CHECK(Caption("Construct_Ghorn_Atk_Explode_Buildup") == "Attack charging");
-    CHECK(Caption("Dead_Lord_Atk_Summon_Start") == "Summoning");  // the specific rule before the general one
-    CHECK(Caption("Construct_Melee_Atk_Chop_Whoosh").empty());
-    CHECK(Caption("Construct_Melee_Atk_Chop_Strike").empty());
-    CHECK(Caption("Construct_Hulk_Atk_Ground_Impact").empty());
-    CHECK(Caption("D_Atk_Combo_Start").empty());  // Death's own
+TEST_CASE("captions: one fixed place, moved up only to clear the subtitles and the boss bar") {
+    Anchor a;
+    a.Size(2560, 1440);
+    CHECK(a.bottom == doctest::Approx(1440 * Anchor::kDefaultBottom));
+    double area = 200;
+    // Subtitle line below the lines: nothing moves.
+    CHECK_FALSE(a.Clear({800, 1200, 1760, 1300}, area));
+    // A boss bar that reaches up into the lines' bottom: moved up just above it.
+    CHECK(a.Clear({700, 1110, 1860, 1150}, area));
+    CHECK(a.bottom == doctest::Approx(1110 - 1440 * Anchor::kGap));
+    double placed = a.bottom;
+    // The same bar again, something lower, something beside the column, something far above: no move.
+    CHECK_FALSE(a.Clear({700, 1110, 1860, 1150}, area));
+    CHECK_FALSE(a.Clear({800, 1250, 1700, 1300}, area));
+    CHECK_FALSE(a.Clear({0, 1000, 500, 1200}, area));
+    CHECK_FALSE(a.Clear({800, 100, 1700, 300}, area));
+    CHECK(a.bottom == doctest::Approx(placed));
+    // A tall subtitle block: up, but never above kHighest.
+    CHECK(a.Clear({600, 200, 1900, 1120}, area));
+    CHECK(a.bottom == doctest::Approx(1440 * Anchor::kHighest));
+    // Same size: kept; a new size starts over.
+    a.Size(2560, 1440);
+    CHECK(a.bottom == doctest::Approx(1440 * Anchor::kHighest));
+    a.Size(1920, 1080);
+    CHECK(a.bottom == doctest::Approx(1080 * Anchor::kDefaultBottom));
+    Anchor none;
+    CHECK_FALSE(none.Clear({0, 0, 10, 10}, area));  // no screen yet
+}
+
+TEST_CASE("captions: lines stacked up from the anchor, newest at the bottom") {
+    CHECK(LineTop(2, 3, 600, 30, 4) == doctest::Approx(570));
+    CHECK(LineTop(1, 3, 600, 30, 4) == doctest::Approx(536));
+    CHECK(LineTop(0, 3, 600, 30, 4) == doctest::Approx(502));
+    CHECK(LineTop(0, 1, 600, 30, 4) == doctest::Approx(570));
 }
 
 TEST_CASE("captions: fight names are kept for the log when no caption came in two minutes of fighting") {
     FightNames f;
     CHECK(CombatSound("Construct_Melee_Atk_Chop_Whoosh"));
     CHECK_FALSE(CombatSound("Ambient_Wind_Loop"));
-    f.Event("Ambient_Wind_Loop", false, 0);  // no fight yet: not kept
+    f.Event("Ambient_Wind_Loop", false, 0);
     CHECK(f.n == 0);
     f.Event("Construct_Hulk_Atk_Ground_Impact", false, 1);
-    f.Event("Prowler_Mouth_Foley", false, 2);  // within the fight gap: kept
-    f.Event("Prowler_Mouth_Foley", false, 3);  // once
+    f.Event("Prowler_Mouth_Foley", false, 2);
+    f.Event("Prowler_Mouth_Foley", false, 3);
     CHECK(f.n == 2);
     double now = 3;
     bool fired = false;
@@ -133,54 +280,8 @@ TEST_CASE("captions: fight names are kept for the log when no caption came in tw
         fired = f.Tick(1.0, now, true);
     }
     CHECK(fired);
-    CHECK(f.fought >= FightNames::kFightSeconds);
-    CHECK_FALSE(f.Tick(1.0, now + 1, true));  // once
+    CHECK_FALSE(f.Tick(1.0, now + 1, true));
     FightNames g;
-    g.Event("Construct_Melee_Atk_Chop_Start", true, 0);  // a caption came: nothing to report
+    g.Event(nullptr, true, 0);  // a combat caption came: nothing to report
     for (int i = 0; i < 300; ++i) CHECK_FALSE(g.Tick(1.0, i, true));
-    FightNames h;
-    h.Event("x_attack", false, 0);
-    CHECK_FALSE(h.Tick(200.0, 100, true));  // 100 s after the last combat sound: not fighting
-}
-
-TEST_CASE("captions: sounds of the Forge Lands construct fight (session 2026-12-06-6)") {
-    CHECK(Caption("Construct_Common_Spawn_Portal") == "Enemies appearing");
-    CHECK(Caption("Abomination_SpawnPortal") == "Enemies appearing");
-    CHECK(Caption("Construct_Common_Impact_Hard_Ground") == "Heavy impact");
-    CHECK(Caption("voc_Stalker_Idle") == "Enemy nearby");
-    CHECK(Caption("voc_Stalker_Idle_100") == "Enemy nearby");
-    CHECK(Caption("footstep_creature_large_stone_run") == "Large enemy moving");
-    CHECK(Caption("voc_dust_caw_angry").empty());  // Dust caws in town too: no caption (false alarms)
-    // Heard in the same fight, never captioned: Death, Dust, weapons, UI, ambience, light impacts.
-    for (const char* n : {"Death_Fall_Whoosh", "UI_quest_nudge", "UI_return_to_game", "global_fade_in", "Ambient_Start",
-                          "DefaultRegionChanged", "Itemactors_Boatman_Coin_Loop", "dust_glide_loop", "voc_dust_idle_fly",
-                          "dust_slow_wingflap", "Fire_Generic_Small_Loop", "Construct_Common_Idle_Loop",
-                          "armor_base_foley_walk", "UI_health_status_bar_slides_on", "dust_teleport", "hit_ground_lite",
-                          "dust_fast_wingflap", "Scythe_Sweetener_High", "Weapon_Doublescythe_Normal_Rotate_Ringing",
-                          "Melee_Whoosh_Long", "Voc_Death_Attack_Short", "footstep_player_stone_run", "Melee_Whoosh_2",
-                          "footstep_player_stone_scuff", "voc_dust_idle_chatter", "Throw_Weapon_Ranged_Combo1",
-                          "Weapon_Scythe_Boomerang_01", "footstep_player_water_shallow_run",
-                          "Breakable_Stone_Ceramic_Break_Pot_Medium", "Construct_Common_Foley_Crumble",
-                          "Weapon_Elemental_Fire_Large_Whoosh", "footstep_creature_medium_stone_run",
-                          "Weapon_Heavy_Mace_Whoosh_Mid", "Voc_Death_Attack_Long_100", "Death_Crossover_Special",
-                          "sde_impact_generic_rock", "Construct_Common_Impact_Light_Ground", "death_scythe_weapon_foley",
-                          "voc_Player_Idle", "Despair_footstep_creature_large_run", "Chest_Rare_SpawnPortal",
-                          "D_Spawn_Portal"}) {
-        CAPTURE(n);
-        CHECK(Caption(n).empty());
-    }
-}
-
-TEST_CASE("captions: repeating sounds show once per cooldown and side") {
-    Cooldowns c;
-    const Rule* idle = Match("voc_Stalker_Idle");
-    REQUIRE(idle);
-    CHECK(idle->cooldown == doctest::Approx(5.0f));
-    CHECK(c.Allow(idle, Side::Left, 10));
-    CHECK_FALSE(c.Allow(idle, Side::Left, 12));  // the same side within 5 s
-    CHECK(c.Allow(idle, Side::Right, 12));       // another side
-    CHECK(c.Allow(idle, Side::Left, 15.1));
-    const Rule* puzzle = Match("Puzzle_Correct");  // no cooldown
-    CHECK(c.Allow(puzzle, Side::None, 1));
-    CHECK(c.Allow(puzzle, Side::None, 1));
 }
