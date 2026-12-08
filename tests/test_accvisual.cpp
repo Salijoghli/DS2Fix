@@ -256,7 +256,7 @@ TEST_CASE("Colour-blind filter: the simulation matrices are Machado et al. 2009 
             CHECK(Simulate(Cvd::Tritanopia)[i][j] == tr[i][j]);
         }
     // Each type loses the right axis: protan/deutan see pure red and green as close, tritan pure blue and green.
-    auto seenDiff = [](Cvd t, Rgb a, Rgb b) { return DeltaE2000(Seen(t, a), Seen(t, b)); };
+    auto seenDiff = [](Cvd t, Rgb a, Rgb b) { return DeltaE2000(Seen(t, Lin(a)), Seen(t, Lin(b))); };
     CHECK(seenDiff(Cvd::Protanopia, {0.8f, 0.15f, 0.10f}, {0.15f, 0.35f, 0.10f}) < 2.5);
     CHECK(seenDiff(Cvd::Tritanopia, {0.8f, 0.15f, 0.10f}, {0.15f, 0.35f, 0.10f}) > 20);
 }
