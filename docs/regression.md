@@ -83,7 +83,7 @@ and the known-bugs table (fixed / verified).
 |---|---|---|---|---|
 | Mod Settings page: grid, headings, scroll, icons, tooltips below their row (above near the bottom) | test_modpage (every tab at 16:9 / 16:10 / 21:9 / 4:3), test_settings (every row has a tooltip); modmenutest.ps1 | code + game (the movie's own text fields) | U, R | title-menu section (`-Title`) not in R (needs the title: a second launch) |
 | Settings registry = shipped ini, defaults | test_settings, test_config | code | U | - |
-| Pause and title menus without flicker, 8 rows, rows after the Sell list | pausetest (incl. the rows-missing fallback) | game | R | title menu flicker: no probe |
+| Pause and title menus without flicker, 8 rows, rows after the Sell list | pausetest (incl. the rows-missing fallback); test_pauserows (a new pause movie at the last one's address is a new opening) | code + game | U, R | title menu flicker: no probe |
 | Restart from checkpoint | restarttest.ps1 | game | - | not in R (reloads the checkpoint: +40 s); run before releases that touch native.cpp / title.cpp |
 | Clickable button prompts | test_navprompts | code | U | - |
 | Menu scrolling, skill description scroll, More Info wheel | test_textscroll; itemtexttest | code + game | U | itemtexttest not in R (~3 min, depends on the save's items) |
@@ -168,7 +168,7 @@ and the known-bugs table (fixed / verified).
 SAME FILE SET / BACKUPS SAME / SAME ZIPS both times:
 - PASS: unit tests (586 cases), launch, IntroTest, DevTest, DiagTest, HudAlwaysTest, HudHideTest (run 2, after its
   sampling fix), BarsTest, MinimapTest, Mod Settings page (modmenutest), CutsceneTest (Esc pauses, Space skips), restore.
-- FAIL both runs, **to triage (possible regressions)**:
+- FAIL both runs, triaged 2026-12-08 (work/pauserows, see below):
   - PauseTest opening 7 (the game's calls hidden, the 2026-12-02 rows-missing case): the list was drawn without
     ShowDialog with the game's 5 rows and DS2Fix's rows were not added ("a draw without ShowDialog", no "pause rows
     added there"). `PauseRowsLate` returns at once when the movie root equals `g_pauseRoot` from the opening before;
@@ -177,6 +177,23 @@ SAME FILE SET / BACKUPS SAME / SAME ZIPS both times:
     TopRight gear icon vs ammo pips / overheat meter. The screenshots look right (pips beside the icon, combo under the
     potions): likely the probe's overlap rule predates the v0.6.1 pip placement and doesn't scale the allowance down
     for Compact; needs a look by the HUD owner before it is loosened.
+- Triage (work/pauserows):
+  - PauseTest opening 7: a real regression, fixed. The log of the fixed build shows the case: "a new list movie at the
+    last pause menu's address; that opening is forgotten", then "pause rows added there". The opening is now told by a
+    marker DS2Fix sets inside the movie with its rows (`_root.ds2fixPauseRows`, src/pauserowslogic.h), not by the
+    address; a new movie at the last one's address also drops the old opening's rows at its first draw.
+  - HudTest: both stale probe rules, the layout is right (the screenshots agree). (1) The combo counter (forced on
+    by showall) was measured as the whole `hudcombo` clip, whose bounds include its pulse and fade frames (295x174 to
+    454x331 px at the same scale), and its glyphs pulse on their own too (289x166 to 356x255 px): any reference taken
+    at another moment was the wrong size. It is now measured as its glyphs at rest (`ComboAtRest` in hud.cpp, the
+    content the layout docks) and compared with the same glyphs at the game's place, not the reference step's. (2) On
+    the gear icon's other side (Top right, bottom corners) the pips and the overheat meter sit at the mirror image of
+    their place about the icon art's centre, and the icon movie's content is lopsided about the art: the allowed
+    overlap is now the game's with the follower mirrored about the art (`hudpresets::FollowerRef`, unit tested with the
+    measured numbers: exactly the 125 / 139 px the run measured).
+- Rerun on work/pauserows (4 launches while the probe rules were worked out; the last one): 16 of 16 PASS, PauseTest 7
+  of 7 (opening 7: "a new list movie at the last pause menu's address", then "pause rows added there"), HudTest 890
+  checks passed, restore ALL MATCH / SAME FILE SET / BACKUPS SAME / SAME ZIPS, installed dll put back.
 - Run 2 only: a crash on WM_CLOSE right after the Samael intro was skipped (0xc0000005 write at Darksiders2.exe+0x524b1f,
   game code, stack +0x5248ba +0x8dd351 +0x519e83 ...; dump kept in the run's `R/new/`). Closing during the boss fight's
   start; not seen in run 1 at the same spot.

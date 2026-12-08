@@ -837,6 +837,16 @@ inline double MirrorBeside(double baseX, double lo, double hi, double cDef, doub
     return cNow + k * (cDef - (baseX + hi)) - k * lo;
 }
 
+// The game's rect `f` of a clip that follows the gear icon (ammo pips, overheat meter), as it is placed on the icon's
+// other side (MirrorBeside: the mirror image about the icon art's centre `artC`), for judging its overlap with the gear
+// icon's content: that content is lopsided about the art (ink frame, Ruin bar), so beside the icon's other side the
+// pips cover more of the content's box than in the game's layout while sitting at the game's distance from the art.
+// `onOtherSide`: the follower is now on the other side of the icon than in the game's layout.
+inline Rect FollowerRef(const Rect& f, double artC, bool onOtherSide) {
+    if (!onOtherSide || artC <= 0) return f;
+    return {2 * artC - f.r, f.t, 2 * artC - f.l, f.b};
+}
+
 // How far `a` (a clip under / beside `b`, e.g. the Soul Splitter prompt's text under the gear icon) has to move
 // sideways, in direction `dir` (+1 right, -1 left), so the two cover each other no more than in the game's layout
 // (Clear with `ga` / `gb` = their game's rects, `k` = scale), plus `gap` once a move is needed; 0 if they are clear.

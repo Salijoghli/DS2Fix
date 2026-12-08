@@ -101,6 +101,7 @@
 #include "menu/modpage.h"
 #include "menu/photomode.h"
 #include "patches.h"
+#include "pauserowslogic.h"
 
 namespace menu::native {
 namespace {
@@ -125,7 +126,14 @@ struct Dialog {
     int def = -1;
 };
 Dialog g_dlg;                 // the list the game last set up in a genericselection movie (game thread)
-void* g_pauseRoot = nullptr;  // the pause menu movie while it shows our entry
+void* g_pauseRoot = nullptr;  // the pause menu movie while it shows our entry (an address: see PauseMarked)
+// Set inside the pause movie with DS2Fix's rows: the opening is told by it, not by g_pauseRoot's address
+// (pauserowslogic.h).
+constexpr const char* kPauseMark = "_root.ds2fixPauseRows";
+bool PauseMarked(void* root) {
+    double v = 0;
+    return gfx::GetNumber(root, kPauseMark, v) && v != 0;
+}
 // The pause list as the movie shows it: per row the game's index, or one of ours. Empty while it isn't our list.
 constexpr int kRowMod = -1, kRowRestart = -2, kRowPhoto = -3;
 std::atomic<bool> g_photoShown{false};  // the last pause menu offered Photo mode (phototest)
@@ -839,6 +847,7 @@ void OnShowDialog(void* root) {
     EnsureRows(root, rows);
     LayoutRows(root, rows);
     g_pauseRoot = root;
+    gfx::SetNumber(root, kPauseMark, 1);  // this movie has DS2Fix's rows (pauserowslogic.h)
     Call(root, "_root.Callback_SetButtonCount", {gfx::Value::Number(rows)});
     for (int j = 0; j < rows; ++j)
         SetText(root, j,
@@ -960,7 +969,7 @@ bool ReadButtonTexts(void* root, int count, std::vector<std::string>& texts) {
 // Invoke filters were off, 2026-12-02, see gfx::CallInvoke): DS2Fix's rows are added now, from the game's texts and
 // default row read back from the movie, as OnShowDialog does at ShowDialog. True when they were.
 bool PauseRowsLate(void* root) {
-    if (root == g_pauseRoot) return false;
+    if (PauseMarked(root)) return false;  // by the movie's marker, not its address (pauserowslogic.h)
     double count = 0, sel = -1;
     if (!gfx::GetNumber(root, "_root.g_ButtonDataProvider.length", count) || count <= 0 || count >= 64) return false;
     Dialog d{root};
@@ -969,7 +978,8 @@ bool PauseRowsLate(void* root) {
                      count);
         return false;
     }
-    if (std::find(d.texts.begin(), d.texts.end(), kQuitText) == d.texts.end()) return false;  // not the pause menu
+    bool quit = std::find(d.texts.begin(), d.texts.end(), kQuitText) != d.texts.end();
+    if (!pauserows::AddLate(false, static_cast<int>(count), quit)) return false;  // not the pause menu
     if (gfx::GetNumber(root, "_root.m_PageMC.m_List.selectedIndex", sel) && sel >= 0 && sel < count)
         d.def = static_cast<int>(sel);
     gfx::GetString(root, "_root.m_PageMC.m_TitleText.text", d.title);
@@ -987,6 +997,13 @@ bool PauseRowsLate(void* root) {
 
 // Every draw of a genericselection movie (game thread, before the movie is drawn).
 void SelectionDraw(void* root) {
+    if (root == g_pauseRoot && !pauserows::SameOpening(true, PauseMarked(root))) {
+        // A new movie at the address of the last opening's (its calls into the movie, which would have said so, were
+        // not seen): that opening is over, its rows don't belong to this list.
+        logger::Info("Native menu: a new list movie at the last pause menu's address; that opening is forgotten");
+        g_pauseRoot = nullptr;
+        g_rows.clear();
+    }
     double shown = 0;
     if (gfx::GetNumber(root, "_root.ds2fixListShown", shown) && shown != 0) {
         double settle = 0;
@@ -1100,7 +1117,10 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
         int count = ArgInt(a, n, 0, 0);
         g_dlg.texts.assign(count > 0 && count < 64 ? count : 0, std::string());
         g_dlg.def = -1;
-        if (root == g_pauseRoot) g_pauseRoot = nullptr;  // the game sets the list up again
+        if (root == g_pauseRoot) {  // the game sets the list up again
+            g_pauseRoot = nullptr;
+            gfx::SetNumber(root, kPauseMark, 0);
+        }
         return false;
     }
     if (std::strcmp(fn, "ShowDialog") == 0 && IsSelection(root)) {
