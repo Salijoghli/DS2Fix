@@ -44,7 +44,7 @@ when only docs changed. Any FAIL blocks the release. A new confirmed fix gets it
   touches that area; list what you left out instead.
 - **60 fps for every launch** (CPU heat): `drv.launch` caps `[FrameLimiter] MaxFps` at 60 for the session
   (`drv.cap_fps`); a new launcher must call it too.
-- **Build in a worktree** with the full path: `cmd //c "D:\dev\DS2Fix-wt-<name>uild.bat" > build/tmp/build.log 2>&1`
+- **Build in a worktree** with the full path: `cmd //c "D:/dev/DS2Fix-wt-<name>/build.bat" > build/tmp/build.log 2>&1`
   (a bare `build.bat` isn't found from Git Bash's cmd).
 - **Clicks in F2**: `drv.mclick` can miss a second click on the same row; use cursor + mdown + 0.25 s + mup.
 
