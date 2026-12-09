@@ -332,6 +332,12 @@ Open decisions:
   better items outside the Crucible, best gear from vendors; chest contents scale to the level they are opened at
   (opening early is a waste); loot "too random". Measure the real rates first (drops per rarity over a fight /
   chests, item levels), then options such as fewer-but-better drops or auto-sell junk.
+  Researched 2026-12-10 (work/research, docs/development.md "How the game rolls loot"; static, rates computed from
+  the tables and the generator code, not counted in game): every drop is rolled at Death's level at that moment
+  (chests too), no difficulty / NG+ input; stats are table values at each modifier's level (the "random" part is which
+  attributes, 0-3 by rarity, and a level walk of +0..~33 %); shops and Vulgrim's boxes roll modifiers 2-3 levels
+  higher; chests at levels 21-30 use copies of the 1-20 bands (worse than at 17-20). Open: the user picks from the
+  options there (fixed stats per item, fewer-but-better, chest bands, auto-sell junk, chests at the area's level).
 - [ ] **Camera pulls closer on a Soul Splitter split** (2026-12-09, the user): when Death splits, the camera moves
   in closer. The game's own behaviour (the user, 2026-12-09; not DS2Fix). Find the split's camera change (a camera
   preset / distance for the souls) and decide: keep the distance as before the split, or a setting.
@@ -405,6 +411,10 @@ Open decisions:
   screen 90-140 ms with 11-16k page faults (game's new-level frame + autosave). Both vanilla; details in
   docs/development.md (UI memory). Open: what in the game's first frame after a load faults ~45 MB, and whether it
   can be moved into the loading screen.
+  Answered 2026-12-10 (work/research, probe DS2Fix_loadfaulttest, docs/development.md "the first frame after a loading
+  screen"): the HUD movie rebuilt by Scaleform on fresh UI arena pages, and the NVIDIA driver compiling the new area's
+  shaders on its thread; faults are 1-3 ms of a 150-440 ms frame, the cost is the work. Nothing worth moving into the
+  loading screen; no fix. Open only: the every-minute hitches without a load (need a new report).
 - [ ] **Courtyard shadow black-out** (Tri-Stone, screenshots from play, 2026-11-28): the meadow cause is fixed (v0.5.0); the
   DX9 / Vulkan place sweep didn't show it; needs a look in game there. Same sweep: Bloom 0 and AO off barely visible.
   2026-12-10 player report: "sudden shadow and AO pop-in / pop-out at certain viewing angles", e.g. the Weeping Crag
@@ -413,6 +423,11 @@ Open decisions:
   Player follow-up: there since the remaster's launch (so likely the game's, not FOV), in that area and a few others;
   "looking in certain directions the shadows disappear drastically and everything becomes flat". They offered to
   send spots: a problem report exported at each spot (it has Death's place) plus a screenshot each way.
+  2026-12-10 (work/research): Weeping Crag spot added (tools/gfxplaces.txt weepingcrag; gfxtest -Cascades -Places
+  orbits there). Orbit at FOV x1.7 and x1.0: sun cascades fitted at every angle, full coverage with DS2Fix's fix,
+  sun setup has no view-direction check (docs/development.md "shadows vanishing ... Weeping Crag"). Not reproduced
+  there, no fix. Next: ask the player for the report exports + screenshots they offered, orbit at those spots; the
+  game's SSAO isn't measured by the orbit yet.
 - [ ] **Controller test**: gear buttons, menu scrolling, XInput, Steam Input in the background, plug / unplug mid-session
   (`Input: controller slot ...` lines); then remove the controller gear-button settings. (2026-11-28)
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.
@@ -456,6 +471,11 @@ Open decisions:
   check that `GearScroll: the gear owner ... is being taken apart` replaces the exceptions if it comes again.
 - [ ] **Cut content** (2026-12-07, a Reddit request): find out what of the unused weapons (axes, claws) and cut
   Death voice lines is still in the game files, and whether it can be made obtainable / played.
+  Researched 2026-12-10 (docs/development.md "Cut content"): unused complete weapons `weapon_axe_l01`,
+  `weapon_claws_l01`, `weapon_noss_hammer_c01`, `weapon_noss_polearm_a01`, `weapon_noss_tonfa_a01` (their looks are
+  already in the appearance catalog with Offer every look); cut move trainers (per-weapon specials), Mistwalk, Lore
+  Stones, two enhancements, gun ammo items. Voice lines (packed in media.upak) not looked at. Open: the user decides
+  whether to make the weapons drop (added to the loaded loot tables) or sell at Vulgrim.
 - [ ] **Accessibility** (2026-12-06; Mod Settings > Accessibility; no damage sliders, no game speed: the game's
   difficulty covers them). Built, waiting for an in-game check (details under In progress): subtitle size and
   background box, speaker names, larger menu text, rarity word and "level too high" marker, no blur at 0 % shake,

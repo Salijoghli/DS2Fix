@@ -205,6 +205,7 @@ add_library(DS2Fix SHARED
     src/soundtest.cpp
     src/idletest.cpp
     src/cputest.cpp
+    src/loadfaulttest.cpp
     src/stilltest.cpp
     src/hudtest.cpp
     src/hudalwaystest.cpp

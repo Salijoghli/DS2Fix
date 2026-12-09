@@ -1747,6 +1747,11 @@ std::vector<SunSample> g_sun;  // the current orbit pass
 void SampleSun(float camYaw) {
     auto s = fixes::shadows::GetSunState();
     SunSample v{camYaw, s.fits, {NAN, NAN, NAN}, s.angle1, s.angle2};
+    // The sun's cascades are fitted every frame it casts shadows: no new fit since the last angle (several frames)
+    // means the game drew this view without sun shadows (the Weeping Crag "everything goes flat" report).
+    if (!g_sun.empty() && s.fits == g_sun.back().fits)
+        logger::Info("GfxTest: no sun cascade fit between camera yaw {:.0f} and {:.0f} (no sun shadows drawn there?)",
+                     g_sun.back().camYaw, camYaw);
     for (int r = 0; r < 3; ++r) {
         float x = s.rows[r][0], y = s.rows[r][1];
         if (std::sqrt(x * x + y * y) > 0.2f) v.azimuth[r] = std::atan2(y, x) * 57.29578f;

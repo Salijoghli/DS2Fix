@@ -57,6 +57,7 @@
 #include "soundtest.h"
 #include "idletest.h"
 #include "cputest.h"
+#include "loadfaulttest.h"
 #include "backuptest.h"
 #include "collecttest.h"
 #include "loadtest.h"
@@ -273,6 +274,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     idletest::Install(g_dir);   // idle footstep check; nothing without the flag file
     stilltest::Install(g_dir);  // pause menu still picture check; nothing without the flag file
     cputest::Install(g_dir);    // CPU per thread and the limiter wait; nothing without the flag file
+    loadfaulttest::Install(g_dir);  // page faults of the first frames after a load; nothing without the flag file
     hudtest::Install(g_dir);    // HUD layout preset check; nothing without the flag file
     hudalwaystest::Install(g_dir);  // HUD always-show check; nothing without the flag file
     hudhidetest::Install(g_dir);  // the HUD stays hidden (regression suite); nothing without the flag file

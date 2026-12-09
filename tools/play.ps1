@@ -162,7 +162,7 @@ foreach ($raw in $Steps -split ';') {
                 }
                 $launchTime = Get-Date
                 Start-Process 'steam://rungameid/388410'
-                $deadline = $launchTime.AddSeconds(120)
+                $deadline = $launchTime.AddSeconds(240)  # Steam can take minutes to start the game (2026-12-10: 3 min)
                 try {
                     while ((Get-Date) -lt $deadline) {
                         Start-Sleep -Milliseconds 500
@@ -171,7 +171,7 @@ foreach ($raw in $Steps -split ';') {
                 } finally {
                     if ($tempFlag) { Remove-Item -LiteralPath $tempFlag -ErrorAction SilentlyContinue }
                 }
-                if ((Get-Date) -ge $deadline) { throw 'main menu not reached in 120 s' }
+                if ((Get-Date) -ge $deadline) { throw 'main menu not reached in 240 s' }
                 Start-Sleep -Seconds 2
             }
             'wait' { Start-Sleep -Milliseconds ([int]([double]$parts[1] * 1000)) }

@@ -2756,6 +2756,146 @@ settings, without touching the Options file:
   should ever set the AA level: the Options object copies it from a config int (0x141C3C428, probably Options +0x54)
   and applies changes through `onAntiAliasingChanged` (Options vtable +0xB8); not verified.
 
+## How the game rolls loot (research, 2026-12-10)
+
+Read from the exe and `media/scripts.obsp` (no DS2Fix change). The loot data are `BOD` records in scripts.obsp (an
+inline-string object format that `tools/obspdump.py` doesn't parse: `<u8 flag><class string><u32 n><fields>`, strings
+`01 <hash8> <u16 len> <chars>` = new, `00 <u32 index>` = seen before; their names come from the directory after the
+name table at the file's start, which maps each record's offset to its package name). A parser for them
+(`D:\dev\re\loot\bod.py`, dump `bod.txt`, the tables in `tables.txt`, the rates in `rates.py`) is in the RE folder, not
+the repo.
+
+**Who rolls and at which level.** Every drop is a script call `dropLoot(<generator id>, <level>, ...)` (or
+`generateItemsWithAttributeLevelTable` for shops): enemies (`dropLoot(lootTable, MainPlayer.Level)`, the table picked
+by the enemy's class, `ItemGeneratorIDOverride` on a spawn), chests (`onDerivedOpen`: `dropLoot(this.ItemGenerator,
+getPlayer().Level)`), breakables, merchants (`generateInventory`: `LootTableName`, `MainPlayer.Level`,
+`AttributeLevelRangeTable`), Vulgrim's boxes (Gilded / Jeweled / Ornate / Possessed box ->
+`Vulgrim_Enchanted_Loot` / `Vulgrim_Rare_Loot` / `Vulgrim_Elite_Loot` / `Vulgrim_Possessed_Wepaon_Loot` at
+`MainPlayer.Level` with the merchant attribute table). So the level is always **Death's level at the moment of the
+drop / the opening**: a chest opened early holds early gear, and nothing ties loot to the area's level. Difficulty and
+New Game Plus don't enter the loot code (no input for them in the generator; NG+ only through Death's higher level;
+difficulty scales enemy health / damage, `DifficultyLevel*Scales`).
+
+**The tables** (`ItemGeneratorTable`, 159 of them; `base/itemgenerators` lists them, `extended_base/itemgeneratorsex`
+the DLC ones). Entries are links to other tables (`ItemGeneratorLink`), items (`ItemGeneratorItem`: an item class
+plus its `ModifierTable`) or nested tables. Every entry has `MinLevel` (default 0) / `MaxLevel` (100), `MinRarity` /
+`MaxRarity`, `Rarity` (-1 = inherit: sets the rarity passed down), `PossessionChance`, `Chance` (default 100),
+`Filters` (e.g. "has no health potion"), `ExclusiveGenerationKey` (boss legendaries: given once).
+Entry constructor 0x140597498 (fields +0x18 MinLevel, +0x1C MaxLevel, +0x20 / +0x24 Min/MaxRarity, +0x28 Rarity,
++0x2C PossessionChance, +0x50 Chance; item: +0x68 sub-generator, +0x70 ModifierTable, +0x7C / +0x80 quantity).
+- Table generate 0x14059B6AC: first every entry decides if it is valid for this roll (0x140599514: level inside its
+  Min/MaxLevel, rarity inside Min/MaxRarity, filters pass). **Type 0** (the default): every valid entry rolls on its
+  own, `int(rand * 101) <= Chance`, i.e. (Chance + 1) / 101 (no Chance = always). **Type 1**: one valid entry, picked by
+  weight among the valid ones only (`r = int(rand * (sum + 1))`, the first entry whose running sum reaches r), so
+  entries filtered out by level don't leave a "nothing" gap: their share goes to the rest.
+- Item generate 0x14059A300 -> item creation 0x14059A87C. Up to 5 tries: a result equal to an item Death already has
+  or one made in the same batch (0x140599FB8: same class, same +0x1D8, ...) is rolled again.
+- **Item level** (0x14059A87C, when the description's `UseGeneratedLevel` is set): the drop level clamped into the
+  rarity's `LevelRange_Rarity_*` row and the container's `LevelRange_Container_*` row (0x14059BC10). The rows are
+  level-1 .. level+1 and cap at 30, so the item gets **exactly Death's level** (30 at most). If the player's own level
+  is 20 or lower, the item level is also capped at 20. Legendaries (`UseGeneratedLevel = False`) keep their
+  template level. The item's rarity goes to item+0x308.
+- **Rarity** is set by the tables (0 Common, 1 Enchanted, 2 Rare, 3 Elite; 4 Legendary and 5 Possessed come from
+  the item data / PossessionChance).
+- **Which base item** (Weapon_Axe etc., Type 1): every model has a level band (`weapon_axe_d01..f01` 1-8,
+  `g01..i01` 9-16, `j01/k01` 17-23, `m01..o01` 24-30); armor likewise (Wanderer / Slayer / Necromancer, the latter two
+  from level 3-6 on). Everything stops at 30.
+- `Weapons`: double scythe 60, each of the 8 secondary kinds 10, each with PossessionChance 5 (about 6 % of generated
+  weapons are possessed). `Gear`: armor 50, weapons 40, talismans 10 (from level 2). `Gear_Common`: armor 50, the
+  common weapons 40 (levels 1-2 only).
+
+**Modifiers (the "random stats").** The item's `ModifierTable` (`base/mod_weapon_axe`, `base/mod_armor_body`,
+`base/mod_talisman`, ...) is a FloatTable: one column per attribute (Damage, DamageRange, Cost, Strength, Arcane,
+Defense, Resistance, CriticalChance, the elemental damages, the on-hit / on-kill / on-crit gains, Health, Wrath, ...),
+rows `<ModType>`, `<Chance>`, `<MinLevel>`, `<MaxLevel>`, `<LevelOffsetChance>`, then **the value at each level 1..40**.
+- Columns with Chance -1 (Damage, DamageRange, Cost on weapons) are always added (0x14059AF38 loop).
+- Then `min(rarity, 3)` random ones (0x14059B096): Common none, Enchanted 1, Rare 2, Elite 3. Each is a weighted pick
+  (the Chance row) among the columns whose Min/MaxLevel contain the item level, never the same column twice.
+- Each modifier gets a **level** (0x140599A80): it starts at the item's level; with 75/101 it walks up, else down;
+  each further step happens with LevelOffsetChance/101 (80 in the shipped tables, so ~79 % per step) while it stays
+  inside the attribute level range for the item level. That range is `LevelRange_Attributes` for drops and chests
+  (Low = the item level, High about 1.33x: 10 -> 10..14, 20 -> 20..27, 30 -> 30..40), so a "down" walk stops at once
+  and about a quarter of the modifiers stay at the item level; the rest average about +3.5 levels. Shops and Vulgrim's
+  boxes pass `LevelRange_Attributes_Merchant` (Low = level + 2..3, High about 1.33x + 3: 10 -> 12..16, 30 -> 33..40):
+  their modifiers start 2-3 levels higher, which is why the best gear tends to come from vendors.
+- The **value** is the table's cell for that modifier level: no random number within a range. Two items of the same
+  base, level and rarity differ only in which attributes they got and how many levels each walked up.
+
+**Rates** (per kill / chest, from the tables and the code above; gear = weapons, armor, talismans):
+
+| Source (table) | gear per kill / chest at Death level 15 (Common / Enchanted / Rare / Elite) | gilt piles |
+|---|---|---|
+| fodder (`Loot_Enemy_Fodder`) | 0.05 (0.027 / 0.015 / 0.005 / 0.002) | 0.40 |
+| soldier | 0.10 (0.054 / 0.030 / 0.011 / 0.005) | 0.50 |
+| elite enemy | 0.21 (0.114 / 0.063 / 0.022 / 0.009) | 0.52 |
+| brute | 0.75 (0 / 0.38 / 0.30 / 0.075) | 2.8 |
+| mini boss | 1.23 (0 / 0.67 / 0.41 / 0.145) | 4.8 |
+| small chest | 0.46 (0.38 / 0.055 / 0.02 / 0) | 2.5 |
+| medium chest | 1 (0 / 0.85 / 0.11 / 0.03) | 2.8 |
+| large chest | 1 (0 / 0.06 / 0.74 / 0.20) | 2.9 |
+| Death Tomb large chest | 3 (0 / 0 / 2.26 / 0.74) | 3 |
+
+Below level 3 / 6-10 the low tiers' entries are invalid and Type 1 hands their share to Common. Common / plain gear
+from the many fodder and soldier kills is what fills the inventory.
+
+**Data oddities (possible bugs, for the user to decide):**
+- Chest level bands repeat: in `Loot_ChestSmall` / `Medium` / `Large` the bands 21-25, 26-28 and 29-30 are copies of
+  1-9, 10-16 and 17-20. A medium chest opened at level 21-25 is 85 % Common (at 17-20: 75 % Rare), a large one 75 %
+  Enchanted (at 17-20: 60 % Rare / 40 % Elite); `Loot_ChestSmall` 26-28 has no Enchanted entry. Late chests are worse
+  than mid-game ones.
+- `LevelRange_Rarity_Default` rows 31-40 have Low > High (31 / 30, ...); harmless while levels stop at 30.
+- Base-item bands skip `weapon_axe_l01` and `weapon_claws_l01` (see Cut content).
+- `Merchant_Vulgrim_Z1` (Links valid at 3-13 only) is not what Vulgrim sells: his `genInventory` only lists
+  `Vulgrim_LootBoxes` (respec, the boxes).
+
+**What could be changed** (none built; effort / risk):
+- *Fixed stats per item* (the player's question): every modifier at the item's level (no walk): same base + level +
+  rarity + attributes = the same numbers. A mid-hook in 0x140599A80 after LevelOffsetChance is read (0x140599BFC,
+  r13d = 0). Variant "always the best roll": also force the direction up and the chance to 101 (walk to the range's
+  top). Small (one PatchSpec, a setting, a doctest), low risk; only items rolled after it change. The attribute
+  choice stays random unless also fixed (e.g. take the heaviest-weighted valid columns): medium.
+- *Fewer but better drops*: scale Chance of the Gear sub-tables down and shift rarity weights up (patch the loaded
+  ItemGeneratorTable entries in memory after load, or hook 0x14059B6AC's roll). Medium effort, low risk; a balance
+  decision.
+- *Chest bands fixed*: make 21-25 / 26-28 / 29-30 follow the 17-20 band's rarity (memory patch of the three tables'
+  entries). Small, low risk.
+- *Auto-sell junk*: on pickup of Common gear (item+0x308 = 0) sell it for its price (the merchant sell path) or mark
+  it; medium effort (needs the sell call outside a shop), low-medium risk (an item lost by mistake can't be bought
+  back).
+- *Chests at the area's level*: the chest script passes `getPlayer().Level`; using the area level from
+  `base/enemy_levels_by_region` (see enemy level scaling) would need a hook on dropLoot's level for chest callers.
+  Medium.
+
+## Cut content (research, 2026-12-10)
+
+Items in `media/scripts.obsp` that no loot table, script or level (`worlds.bin`) refers to (references counted
+outside the item's own package):
+- **Weapons**: `weapons/weapon_axe_l01` (model `axel01`, icon `AxeL01`, axe name generator: a full generic axe, left
+  out of `Weapon_Axe`'s level bands), `weapons/weapon_claws_l01` (`clawsl01`, only in the test potion
+  `consumable_loot_claws`), `weapons/weapon_noss_hammer_c01` (`Noss_HammerC01`, icon `DLCHammer_Noss_C01_legend`),
+  `weapons/weapon_noss_polearm_a01` (`Noss_PoleArmA01`, the model the legendary Belial uses),
+  `weapons/weapon_noss_tonfa_a01` (`Noss_TonfaA01`, the Ice Dragon model). All have a description, name generator,
+  rarity icons and an item actor; the generic ones get their stats only from a ModifierTable (a plain `give=` makes
+  one without modifiers). Their looks are already in DS2Fix's appearance catalog with **Offer every look** ("Axe
+  L01", "Claws L01", "Hammer NC01", Belial, Ice Dragon).
+- **Move trainers**: `items/item_trainer_heavy_sp_{axe,hammer,mace,polearm}_basic`,
+  `item_trainer_melee_sp_{buckler,claw,gauntlet,tonfa}_basic`, `item_trainer_{heavy,melee,scythe}_crossover_special` /
+  `_temporary`, `item_trainer_sp_{heavy,melee}_advanced_temporary`: per-weapon special moves bought from the trainers
+  (container `Trainer`, text keys `$Items.Trainer.*`; one still has the placeholder label "Kickin Some Ass"). Whether
+  the moves' animations / move lists exist is not checked.
+- **Gear / collectibles**: `items/item_mistwalk` (`$MistWalk.*`, container GearPassive, icon `ui_hudicon_mistwalker`),
+  `items/item_healthstone` ("Lore Stone", container HealthStones, up to 11), `items/enhancement_unending_fury`,
+  `items/enhancement_elemental_gaze_of_saron`, `items/consumable_bonus_{health,wrath}_increase`,
+  `items/consumable_weapon_unlock`, the gun ammo types `items/ammo_type_{basic,fire,ice,lightning}`, breakable gilt
+  pots `items/item_z{1,2}_breakable_gilt_{small,large}`.
+- Death's cut voice lines are in the Wwise banks inside `media.upak` (packed), not looked at.
+
+**How they could be made obtainable** (none built): the four generic / Noss weapons by adding an
+`ItemGeneratorItem` (class + the kind's ModifierTable + a level band) to the loaded `Weapon_Axe` / `Weapon_Claws` /
+... tables after load (they then drop and sell like the others; small-medium, low risk), or as fixed stock at Vulgrim
+(the shop's generated list, medium). The trainers and Mistwalk need their moves / gear behaviour to exist first
+(unknown; research before any promise).
+
 ## Performance
 
 Where a frame's time goes, from the `Perf:` (every minute), `GameTiming: long frame`, `Health:` and `LoadTimes:` lines
@@ -3078,6 +3218,54 @@ started), `game work started by DS2Fix <ms> (<what>)` (only when there was some:
 split, counted as the game's), `DS2Fix ... (tick,
 HUD, Present, render, saves; slowest listener file:line)`, `page faults` (memory being touched for the first time:
 allocation growth, streaming).
+
+## Research: the first frame after a loading screen (2026-12-10)
+
+What the game does in the first frames after a load, measured with the probe `DS2Fix_loadfaulttest`
+(`src/loadfaulttest.h`: the working set watch, `GetWsChangesEx`, drained every ~1 ms, from the last loading tick to 3
+ticks after it, plus 1 ms stack samples of the game thread). One launch, three loads (Continue, a same-world warp to
+Z1_OS_06, a travel to Z1_Twn_Rm01), RTX 4050 laptop, 60 fps cap:
+
+| Load | First tick | Page faults (window) | Where |
+|---|---|---|---|
+| Continue (save load) | 35 ms | 2.8k | 84 % on another thread (ntdll+0xCF381, nvgpucomp64.dll = the NVIDIA shader compiler) in a 15.8 MB driver allocation; 3 % game thread |
+| warp in the same world | 437 ms (CPU 73 ms) | 2.5k | 98 % game thread: Scaleform's allocator (0x140ACB800 free-node insert, 0x140ACF194, 0x140ACEC28) in the game's 1 GB memory stack (UI arena pages touched for the first time) |
+| travel to another area | 158 ms (CPU 82 ms) | 7.3k | 55 % the driver thread (shader compiler, two 15.8 MB driver heaps), 38 % game thread (allocator, 0x140107A28) |
+
+Game thread stacks in those frames: the frame (0x1409E40CC -> 0x1409E5A5C -> 0x1409E65AC), about a third in the UI
+(Scaleform 0x140A104C8 / 0x140A30A54 / 0x140AE2498: the HUD movie built again) and a fifth in 0x14011AE40 /
+0x140125B78. So the "45 MB" is two things: the HUD movie's heap touching fresh arena pages, and the NVIDIA driver
+compiling shaders for the new area's materials on its own thread when they are first drawn.
+
+**Can it move into the loading screen?** Not usefully. Page faults themselves are cheap (about 0.4 us each: 2-7k
+faults = 1-3 ms of a 150-440 ms frame); the cost is the work (UI rebuild, first draws). Pre-touching the arena during
+the loading screen would save those 1-3 ms at most; building the HUD or drawing the new area during the loading screen
+would change the game's load sequence (risky, not proven to help). The long tick after a same-world warp (437 ms) is
+the biggest; it is the game's warp path, not DS2Fix (DS2Fix 1.1 ms in that tick). No fix.
+
+## Research: shadows vanishing at some view angles, Weeping Crag (2026-12-10)
+
+Player report (2026-12-10): before Vulgrim's first serpent hole in the Weeping Crag (Z1_OS_06; `$Environment.Z1_OS6.
+TheWeepingCrag`), shadows and AO vanish and everything goes flat when looking in some directions; since the
+remaster's launch. Spot: `goto=Z1_OS_06/18694,764,13090` (Vulgrim's Z1_OS_06 spot; `tools/gfxplaces.txt`
+weepingcrag). `tools/gfxtest.ps1 -Cascades -Places <line>` now orbits there (the place's commands go into
+DS2Fix_devtest, the orbit starts after 45 s).
+
+Measured there (camera orbit by mouse look, 90 angles: 6 deg level, 12 deg 15 deg down; FOV x1.7 = the player's,
+then x1.0 live):
+- The sun's cascades were fitted at every angle (8188 fits, no angle without a new fit: the new check
+  `GfxTest: no sun cascade fit between camera yaw ...` never fired), the sun direction stayed fixed. The game draws
+  its sun shadows in every direction there.
+- With DS2Fix's shadow camera fix every cascade covers its slice of the view at every angle (0.0 % outside) at both
+  FOVs. Without the fix (the game's own 20000-unit distance) at FOV x1.7 the last cascade misses up to 100 % of its
+  slice depending on the yaw (over about half of the turn): that is the wide-FOV case the fix exists for; at FOV
+  x1.0 the game's fit covers everything.
+- The sun setup (vtable slot 0x68 of the sun object, 0x1407CC8C8) only checks enabled (+0x18), intensity > 0.01
+  (+0x24), the view's flag and that the view's one sun light slot is free (0x1407EDADC); shadows need +0x19. Nothing
+  view-direction based.
+So at this spot nothing in the sun shadow path drops out with the view direction, at FOV x1.0 or x1.7. Not
+reproduced; no fix. Next: the player's own spots (a problem report exported at each, with a screenshot each way:
+they offered), then the same orbit at those positions; also the game's SSAO, which this orbit doesn't measure.
 
 ## Research: FPS drop at the Lord of Bones throne climb
 
