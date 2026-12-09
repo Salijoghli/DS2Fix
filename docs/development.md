@@ -312,6 +312,25 @@ state flickering 1 / 3), and no pull happens. The Swarm is not among the creatur
 game sees the phantom as a candidate but never validates it: vanilla behaviour; DS2Fix doesn't touch Deathgrip
 targeting.
 
+Only two places run the targeting pass (0x14044AC5C): GhostHookConditional (the contextual Deathgrip of any gear, with
+its condition's flag +0x30) and the Deathgrip state's enter (0x140454210, flag 0: the active gear's own Deathgrip).
+The conditional needs type and valid; a creature candidate leaves valid clear. So with Soul Splitter selected over
+Deathgrip next to a large enemy (report 2026-12-09, Samael's arena Z4_LD_08Pst: the log never said "Deathgrip target
+in reach") DS2Fix took the click for Soul Splitter although the gear under it would have pulled. Now
+`splitterclick::EnemyTarget`: Deathgrip under Soul Splitter (the real active gear's radial slot) and a record type
+with valid clear give the click to the game (`kEnemyTarget`, F2 Dev > Testing "Splitter: Deathgrip enemy targets
+win"). GearScroll logs the record (type, valid, Deathgrip under it) on every change while Soul Splitter is selected.
+Seen in game 2026-12-10 (session s1210 B, `boss=samael/skip`, griptest `pull=12`): at Samael the record is type 4,
+valid 0, objects samael/samael + PhantomBody, the same values as the Swarm. It fills only while the camera faces him
+within Deathgrip's reach (the targeting pass looks along the camera) and clears within ~0.5 s when it turns away. With
+Deathgrip itself active, a middle click on that record runs `GhostHook - Grab` -> `GhostHook - Zip` (vanilla pulls to a
+type 4 / valid 0 creature); with Soul Splitter selected over Deathgrip the click now goes to the game
+(`kEnemyTarget`) and does the same (5 of 5 pulls zipped; 2 more were cut by Samael's knockback); facing away, the click
+splits as before. So a creature without a "grabbed" state (Samael, and by the same record the Swarm) is still pulled to:
+the zip doesn't need one. The Swarm itself wasn't reachable (its Z2_MD1_Rm12 encounter is done in the test save).
+Trade-off: with Deathgrip under Soul Splitter, the camera on any enemy in reach gives the click to Deathgrip, so a
+split then needs the camera off the enemy (or another gear under Soul Splitter).
+
 ## Deathgrip swing points at low frame rates (findings, vanilla, 2026-12-09)
 
 Player report: with the frame rate jumping between 20 and 40, "as soon as I try to swing, Death either does a wall run or

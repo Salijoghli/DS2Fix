@@ -19,6 +19,10 @@ bool InstantSelected();
 // isCarrying) the middle click / gear key go to the game (throw) instead of Soul Splitter.
 bool CarryWins();
 void SetCarryWins(bool on);
+// Deathgrip enemy targets win (F2 Dev > Testing, on by default): with Deathgrip the gear under Soul Splitter and a
+// creature in its target record, the middle click / gear key go to the game (Deathgrip) instead of Soul Splitter.
+bool EnemyWins();
+void SetEnemyWins(bool on);
 // Probe: Death carries something (as of the last frame with Soul Splitter selected), and who gets the middle click
 // (splitterclick::Pass).
 bool Carrying();
