@@ -13,6 +13,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **Hide head piece** (**General > Appearance**, `[Appearance] HideHeadPiece`, off by default): hides the part some
+  shoulder armor puts on Death's head, such as the horns of the Abyssal shoulders, while the rest of the shoulder piece
+  stays. Works with the armor's own look and with a look picked in Appearance..., in the game, in the inventory and in
+  the catalog of looks, also on both souls after a Soul Split; applies at once.
 - **New Game Plus again**: after finishing a New Game Plus run, the pop-up at the end ("start New Game Plus?") now
   comes again, so you can start another NG+ run with your level, gear and skills (before, the game offered it only
   after a first run). The new run is the game's own NG+ (same enemy scaling; you pick the difficulty again) and loads

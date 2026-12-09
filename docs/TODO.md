@@ -15,7 +15,10 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   `vo_player_ko_absalom_02` showed "Avatar of Chaos: Feel the power you birthed!" (the game's own boss name). Check
   in game: the name feels right; the Hunter's side (Belial DLC) isn't reachable by the tools. F2: "Subtitles: shared
   lines named by area".
-
+- [ ] **Hide head piece** (2026-12-07 Reddit request "Abyssal shoulders without the horn"; branch work/headhide):
+  General > Appearance "Hide head piece" (`[Appearance] HideHeadPiece`, off) takes the shoulder parts on Bone_Head
+  (the Abyssal horns) out of the scene on every body of Death's; the pauldron stays. Checked by probe and screenshots
+  (headpiecetest). Check in game: the Abyssal shoulders with it on and off, in the inventory too.
 - [ ] **Room above Death's head in the inventory** (2026-12-09, branch work/dollcam): the Abyssal shoulders' horns on
   his head were cut flat at the picture's top by the game's own camera framing. The camera now moves back and
   up after the game's update (10 % more room on top, same bottom). Checked by screenshots (default look, Abyssal,
@@ -375,11 +378,6 @@ Open decisions:
   owner with a torn-down component list not read, `gearowner::ComponentsIntact`). Seen once (5 exceptions + a crash
   dump); not reproduced in 8 more travels after rejoins (4 with the build before the store change, 4 with the fix):
   check that `GearScroll: the gear owner ... is being taken apart` replaces the exceptions if it comes again.
-- [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
-  Abyssal Armor's shoulder piece. 2026-12-09: abyssala01_shoulder is two mesh sub-visuals, the pauldron on
-  Bone_Shoulder_L and the horns on Death's head on Bone_Head (no own bones: node hiding can't do it). Next: take the
-  Bone_Head part out of its scene (render object embedded at sub-visual +0xA0) and screenshot; waiting for the user's
-  go (docs/development.md, "Hiding the Abyssal horns").
 - [ ] **Cut content** (2026-12-07, a Reddit request): find out what of the unused weapons (axes, claws) and cut
   Death voice lines is still in the game files, and whether it can be made obtainable / played.
 - [ ] **Accessibility** (2026-12-06; Mod Settings > Accessibility; no damage sliders, no game speed: the game's

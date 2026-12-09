@@ -35,6 +35,7 @@ The game launch (tools/regress.py, launch tag R):
 | 65 | barstest | no black bars (lock-on, cutscene) |
 | from launch | hudtest's HudStartTest | every world entry (Continue), load / travel (the goto) and resolution change (minimaptest): no HUD frame drawn in a wrong layout before the finished one; pause-menu windows logged as INFO; RESULT at 420 s |
 | 95 | hudtest showall=1 | every HUD preset x 4 corners x scales: parts on screen, where the logic puts them, no new overlaps |
+| 225 | headpiecetest quick=1 (new) | Hide head piece: Abyssal shoulders (memory), off: the head piece drawn; on: out of the scene, the pauldron drawn; off again: back |
 | 260 | minimaptest | minimap markers at 21:9 / 32:9 / 16:10 (live resolution changes, never saved) |
 | 340 | pausetest | pause menu 7 openings: no row flicker, DS2Fix's rows correct, the rows-missing fallback |
 | then | tools/modmenutest.ps1 -Attach | Mod Settings page: every tab's layout, tooltips below their row, every setting has a row, a toggle written and restored byte for byte, Esc back to the pause menu and to gameplay |
@@ -138,6 +139,7 @@ and the known-bugs table (fixed / verified).
 | Pickup guns (tap drops, no recoil, split body keys) | test_gunpress | code | U | earthguntest needs Earth |
 | Photo mode (freeze, hide all of Death, row after leaving) | test_photomode, test_appearance (effect hide); phototest | code + game | U | phototest not in R (~1 min, gear= popups) |
 | Armor and weapon looks | test_appearance; appearancetest.ps1 | code + game | U | own launch |
+| Hide head piece (Abyssal horns out, pauldron stays) | test_appearance (which parts are head pieces; take out / put back); **headpiecetest** quick=1 (new) | code + game: that the parts leave the scene | U, R | look change, photo mode, catalog, split, map load: headpiecetest sweep / catalog / watch in a session (2026-12-09), not in R |
 
 ### Game bugs (always on)
 

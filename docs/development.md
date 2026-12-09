@@ -1087,14 +1087,42 @@ sharp); above 1440p (4K: 1536 pixels) it is stretched. Where the target is made 
 `0x141EEC2C0` +0x210, shared, copied into doll+0x70 by the constructor `0x14071C1E4`) is not found yet; sizing it with
 the resolution needs that.
 
-**Hiding the Abyssal horns (findings).** The horns are their own mesh sub-visual of the shoulder piece's visual (slot
-name `Shoulder` at sub-visual +0x10, attach bone `Bone_Head` at +0x148 / +0x150, mesh `abyssala01_shoulder` at
-+0x158; the pauldron is the other sub-visual, on `Bone_Shoulder_L`). Death's node tree is the same 259 nodes with
-every look (no horn bone: the parts are skinned to his bones), so the game's own node hiding (PaperDollDesc
-HiddenNodes: node +0x48 scale set to 0, `0x14071CE29`) can't take only the horns. Taking that sub-visual out of its
-scene (as photo mode's hide does: the render object is embedded at sub-visual +0xA0, its scene at +0xA0 +0x78) should
-hide only them; a first test (2026-12-09) passed the pointer stored at +0xA0 instead of the address and did nothing,
-so it is not shown yet.
+**Hide head piece (`[Appearance] HideHeadPiece`, `fixes/appearance.cpp`, `headpiecelogic.h`).** An armor piece is
+merged into Death's visual (SkinMeshVisual::merge `0x1408DBEDC`, `(deathVisual, pieceVisual, Name* mergeSlot, Name*
+attach)`): every mesh sub-visual of the piece's visual is cloned (`0x14023F938`), the clone gets the merge slot Name at
++0x10 (`Shoulder` for every shoulder piece) and, when the merge has an attach name, that node at +0x148 (static mesh
+`0x1404AC5D0` cast; skin mesh `0x140465AAC` cast also +0x150; cloth through `0x14093CFA8`, also +0x148); otherwise the
+clone keeps the source's node. The clone is appended to Death's visual's sub-visual list (+0x28, count +0x30;
+`0x1408DB910`). So the Abyssal horns are a direct mesh part of Death's visual with slot `Shoulder` and node `Bone_Head`
+(+0x158: its mesh, `abyssala01_shoulder`); the pauldron is the other part, on `Bone_Shoulder_L`. Death's node tree is
+the same 259 nodes with every look (the parts are skinned to his bones), so the game's node hiding (PaperDollDesc
+HiddenNodes: node +0x48 scale 0, `0x14071CE29`) can't take only the horns.
+
+The hide takes those parts out of their scene, as photo mode's hide does (Scene::remove `(scene, renderObject)`, the
+render object embedded at part +0xA0, its scene at +0xA0 +0x78; a first test on 2026-12-09 passed the pointer stored at
++0xA0 instead of the address and did nothing). Every frame (tick listener, and right after the inventory doll's setup
+and DS2Fix's preview refresh) for each of Death's bodies (`deathbodies`: split, both souls and his stone body): each
+mesh part whose slot is `Shoulder` and whose node is `Bone_Head` (names compared without case through the name table,
+else by hash) is taken out of the scene it is in. The inventory's 3D Death (addVisual / removeVisual move every part
+into the doll's scene and back) and a rebuilt visual (re-load, look change, map load, a new player after death) put
+parts back or make new ones: the next frame takes them out again (`Appearance: head piece: ... taken out, ... again
+after the game put them back`). Only pointers of the parts it took out are kept (no references); one is touched only
+when found in a body's list again. Off: those parts go back with Scene::add into the scene the rest of that body is
+drawn in (world or doll), not while photo mode hides Death (photo mode's own put-back then leaves them out). With the
+setting off and nothing taken out the pass costs nothing. The inventory preview's part count (appearancetest's check)
+leaves the hidden head piece out. Probe: `DS2Fix_headpiecetest` (`src/headpiecetest.h`; `sweep=1` lists the head
+pieces of every shoulder look).
+
+Which looks have a head piece (sweep, 2026-12-09, all 51 shoulder looks of `appearancelist.h`): only **Abyssal**
+(`Shoulder/Bone_Head/abyssala01_shoulder` beside `Shoulder/Bone_Shoulder_L/abyssala01_shoulder`). The others hang on
+Bone_Shoulder_L (Angel of Death, Ghoul, Crow, Maker, DLC F), Bone_Clavicle_L (Darksiders, Slayer D, Wanderer D),
+Bone_Spine2 (Slayer A-C, Necromancer, Wanderer B-C, DLC E, DLC G) or their own cloth / cape nodes (Necromancer A / D,
+Wanderer A / B, DLC E / G). Death's own head is merge slot `head` on Bone_Head (`death_head`, four parts): not a
+shoulder part, so it stays. Checked in game (session 2026-12-09, headpiecetest sweep / catalog / watch): on / off live
+in gameplay and in the catalog's 3D Death (19 of 19 other parts in the preview, the head piece back in it when off),
+Crow and back to Abyssal, photo mode's hide and put-back, inventory opened / closed (the game puts the part back, it is
+taken out again in the same frame through the doll hooks or the next), a map load (new visual), a Soul Splitter split
+(3 bodies, 3 head pieces out, the pauldrons drawn; off / on live split) and a map load after it; no crash on exit.
 
 ## How the shop popup fix works
 

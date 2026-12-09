@@ -12,6 +12,7 @@
 #include "appearanceicons_list.h"
 #include "appearancelist.h"
 #include "effecthidelogic.h"
+#include "headpiecelogic.h"
 #include "settings.h"
 
 using namespace appearancelist;
@@ -338,4 +339,42 @@ TEST_CASE("appearance: reading the game's std::map (effecthidelogic.h stdmap)") 
     MapObj bogus{reinterpret_cast<MapNode*>(uintptr_t{0x25}), 0};
     CHECK(stdmap::Find(&bogus, 10) == nullptr);
     CHECK(stdmap::ForEach(&bogus, 8, [](const void*) {}) == 0);
+}
+
+TEST_CASE("appearance: hide head piece: which parts are head pieces") {
+    using namespace headpiece;
+    const uint64_t shoulder = gearlist::NameHash("Shoulder"), head = gearlist::NameHash("Bone_Head");
+    const uint64_t pauldron = gearlist::NameHash("Bone_Shoulder_L"), body = gearlist::NameHash("BodyArmor");
+    // Abyssal shoulders: the horns on Bone_Head are one, the pauldron on Bone_Shoulder_L is not.
+    CHECK(IsHeadPiece(true, shoulder, "Shoulder", head, "Bone_Head"));
+    CHECK_FALSE(IsHeadPiece(true, shoulder, "Shoulder", pauldron, "Bone_Shoulder_L"));
+    // Names compare without case when the name table has the text; by the exact hash when it hasn't.
+    CHECK(IsHeadPiece(true, shoulder, "shoulder", head, "BONE_HEAD"));
+    CHECK(IsHeadPiece(true, shoulder, nullptr, head, nullptr));
+    CHECK_FALSE(IsHeadPiece(true, shoulder, nullptr, gearlist::NameHash("bone_head"), nullptr));
+    // Only the shoulder slot: another piece on the head, or no merge slot (Death's own body), stays.
+    CHECK_FALSE(IsHeadPiece(true, body, "BodyArmor", head, "Bone_Head"));
+    CHECK_FALSE(IsHeadPiece(true, 0, nullptr, head, "Bone_Head"));
+    // Not a mesh (a sub-visual that is no static / skin / cloth mesh): never.
+    CHECK_FALSE(IsHeadPiece(false, shoulder, "Shoulder", head, "Bone_Head"));
+    // Other bones near the head are not the head.
+    CHECK_FALSE(IsHeadBone(gearlist::NameHash("Bone_Neck"), "Bone_Neck"));
+    CHECK_FALSE(IsHeadBone(gearlist::NameHash("Bone_Head_Helper"), "Bone_Head_Helper"));
+    CHECK_FALSE(IsHeadBone(0, nullptr));
+}
+
+TEST_CASE("appearance: hide head piece: take out, put back") {
+    using namespace headpiece;
+    // On: a drawn head piece goes out (also one the game put back: the inventory's Death, a rebuilt visual).
+    CHECK(Decide(true, true, false, true, false) == Act::TakeOut);
+    CHECK(Decide(true, true, true, true, false) == Act::TakeOut);
+    CHECK(Decide(true, true, false, false, true) == Act::TakeOut);
+    CHECK(Decide(true, false, true, true, false) == Act::None);
+    // Off: only the parts DS2Fix took out go back, into the scene the rest of the body is drawn in.
+    CHECK(Decide(false, false, true, true, false) == Act::PutBack);
+    CHECK(Decide(false, false, false, true, false) == Act::None);  // out by someone else (photo mode)
+    CHECK(Decide(false, true, true, true, false) == Act::None);    // the game drew it already
+    // Nothing to put it back into (photo mode hides Death, or the body is in no scene): wait.
+    CHECK(Decide(false, false, true, false, false) == Act::None);
+    CHECK(Decide(false, false, true, true, true) == Act::None);
 }

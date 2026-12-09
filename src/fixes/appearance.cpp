@@ -83,6 +83,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/itemhelp.h"
 #include "gearlist.h"
+#include "headpiecelogic.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -157,6 +158,8 @@ constexpr int kRenderScene = 0x78;
 ViewVisual_t g_viewAdd = nullptr, g_viewRemove = nullptr;
 void** g_meshClasses[3] = {};  // globals holding the StaticMeshVisual / SkinMeshVisual / ClothVisual class objects
 void* g_dolls[4] = {};
+void HeadTick();  // hide head piece (below): also right after the inventory preview took Death's parts
+bool HiddenHeadPiece(void* sub);  // a head piece DS2Fix keeps out of the scene (not counted as missing)
 
 // ---- settings (any thread writes, game thread reads)
 std::atomic<int> g_want[al::kSlotCount] = {-1, -1, -1, -1, -1, -1};  // kLooks index, -1 = own look
@@ -561,7 +564,7 @@ bool CountInScene(void* visual, void* scene, int& parts, int& inScene) {
         void** subs = n > 0 ? At<void**>(visual, kVisualSubs) : nullptr;
         for (int i = 0; i < n && i < 256 && subs; ++i) {
             void* sub = subs[i];
-            if (!sub || !IsMeshVisual(sub)) continue;
+            if (!sub || !IsMeshVisual(sub) || HiddenHeadPiece(sub)) continue;
             ++parts;
             if (At<void*>(static_cast<char*>(sub) + kSubRenderObject, kRenderScene) == scene) ++inScene;
         }
@@ -604,6 +607,7 @@ void RefreshPreview(void* item, int slot) {
     void* scene = At<void*>(doll, kDollScene);
     CountInScene(visual, scene, parts, before);
     bool ok = RefreshDollRaw(doll, visual);
+    HeadTick();
     CountInScene(visual, At<void*>(doll, kDollScene), parts, in);
     logger::Info("Appearance: {}: inventory preview {} ({} of {} mesh parts of Death in it, {} before)",
                  al::kSlots[slot].label, ok ? "updated" : "update FAILED (exception)", in, parts, before);
@@ -1068,6 +1072,7 @@ int EffectsDrawn(void* heldGun) {
 
 void __fastcall DollSetupDetour(void* doll, void* visual, void* desc) {
     g_dollSetupHook.call<void>(doll, visual, desc);
+    HeadTick();  // the doll took Death's parts into its scene: the head piece out again before it is drawn
     for (void* d : g_dolls)
         if (d == doll) return;
     for (void*& d : g_dolls)
@@ -1165,8 +1170,197 @@ bool ScanGuarded(void* player, double now, unsigned gen, uint64_t (&owned)[al::k
     });
 }
 
+// ---- Hide head piece ([Appearance] HideHeadPiece; game thread)
+// The part a shoulder piece puts on Death's head (headpiecelogic.h: merge slot Shoulder, attached to Bone_Head; the
+// Abyssal horns) is taken out of the scene it is drawn in (Scene::remove, as photo mode's hide), the rest of the piece
+// stays. Every frame for each of Death's bodies (split: both souls and his stone body): a part the game puts back
+// (the inventory's 3D Death takes his parts into its own scene and gives them back when it closes) or a new one (a
+// re-load, a look change, a map load, a new player after death) is taken out again. With the setting off, the parts
+// DS2Fix took out go back into the scene the rest of that body is drawn in (not while photo mode hides Death).
+// Only pointers are kept (no references): a recorded part is touched only when it is found in a body's list again.
+constexpr int kSubSlot = 0x10;         // merged mesh part: the piece's merge slot (Name)
+constexpr int kSubAttachNode = 0x148;  // the node it is attached to (Name; static, skin and cloth meshes)
+constexpr int kSubMesh = 0x158;        // its mesh (Name; logs only)
+std::atomic<bool> g_hideHead{false};
+constexpr int kMaxHeadOut = 32;
+void* g_headOut[kMaxHeadOut] = {};  // parts DS2Fix took out (and hasn't put back)
+int g_headOutCount = 0;
+std::atomic<unsigned> g_headTaken{0}, g_headRetaken{0}, g_headPutBack{0}, g_headFaults{0};
+double g_headLogAt = -10;
+int g_headLogs = 0;
+bool g_headUnavailableLogged = false;
+
+struct NameClass {
+    uint64_t hash = 0;
+    bool shoulder = false, head = false;
+};
+NameClass g_nameClass[64] = {};
+int g_nameClassCount = 0;
+
+const char* NameText(uint64_t hash) {
+    __try {
+        return g_cstr && hash ? g_cstr(&hash) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+const NameClass& ClassOf(uint64_t hash) {
+    for (int i = 0; i < g_nameClassCount; ++i)
+        if (g_nameClass[i].hash == hash) return g_nameClass[i];
+    const char* text = NameText(hash);
+    NameClass c{hash, headpiece::IsShoulderSlot(hash, text), headpiece::IsHeadBone(hash, text)};
+    if (g_nameClassCount < 64) return g_nameClass[g_nameClassCount++] = c;
+    static NameClass last;
+    return last = c;
+}
+
+struct PartKind {
+    bool mesh = false, shoulder = false, head = false;
+    void* scene = nullptr;
+};
+PartKind KindOf(void* sub) {  // SEH by the caller
+    PartKind k;
+    k.mesh = IsMeshVisual(sub);
+    if (!k.mesh) return k;
+    k.shoulder = ClassOf(At<uint64_t>(sub, kSubSlot)).shoulder;
+    k.head = k.shoulder && ClassOf(At<uint64_t>(sub, kSubAttachNode)).head;
+    k.scene = At<void*>(RenderObject(sub), kRenderScene);
+    return k;
+}
+
+int FindHeadOut(void* sub) {
+    for (int i = 0; i < g_headOutCount; ++i)
+        if (g_headOut[i] == sub) return i;
+    return -1;
+}
+
+struct HeadScan {
+    int bodies = 0, parts = 0, drawn = 0, shoulder = 0, shoulderDrawn = 0, ours = 0;
+    int taken = 0, retaken = 0, putBack = 0;
+};
+
+// One body's visual: counts its head pieces and, with `act`, takes them out / puts them back. `seen` marks the
+// g_headOut entries found. SEH inside.
+void HeadVisual(void* visual, bool act, bool hide, bool (&seen)[kMaxHeadOut], HeadScan& sc) {
+    __try {
+        int n = At<int>(visual, kVisualSubs + 8);
+        void** subs = n > 0 ? At<void**>(visual, kVisualSubs) : nullptr;
+        if (n > 256) n = 256;
+        void* sibling = nullptr;  // the scene the rest of this body is drawn in
+        for (int i = 0; i < n && subs; ++i) {
+            void* sub = subs[i];
+            if (!sub) continue;
+            PartKind k = KindOf(sub);
+            if (!k.mesh) continue;
+            if (k.head) {
+                ++sc.parts;
+                sc.drawn += k.scene != nullptr;
+            } else {
+                if (k.shoulder) {
+                    ++sc.shoulder;
+                    sc.shoulderDrawn += k.scene != nullptr;
+                }
+                if (k.scene && !sibling) sibling = k.scene;
+            }
+        }
+        for (int i = 0; i < n && subs; ++i) {
+            void* sub = subs[i];
+            if (!sub) continue;
+            PartKind k = KindOf(sub);
+            if (!k.head) continue;
+            int at = FindHeadOut(sub);
+            if (at >= 0) {
+                seen[at] = true;
+                ++sc.ours;
+            }
+            if (!act) continue;
+            switch (headpiece::Decide(hide, k.scene != nullptr, at >= 0, sibling != nullptr, g_hiding)) {
+                case headpiece::Act::TakeOut:
+                    g_sceneRemove(k.scene, RenderObject(sub));
+                    --sc.drawn;
+                    if (at >= 0) {
+                        ++sc.retaken;
+                    } else if (g_headOutCount < kMaxHeadOut) {
+                        seen[g_headOutCount] = true;
+                        g_headOut[g_headOutCount++] = sub;
+                        ++sc.taken;
+                        ++sc.ours;
+                    }
+                    break;
+                case headpiece::Act::PutBack:
+                    g_sceneAdd(sibling, RenderObject(sub), true);
+                    ++sc.drawn;
+                    --sc.ours;
+                    ++sc.putBack;
+                    g_headOut[at] = g_headOut[--g_headOutCount];
+                    seen[at] = seen[g_headOutCount];
+                    seen[g_headOutCount] = false;
+                    break;
+                default:
+                    break;
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_headFaults.fetch_add(1);
+    }
+}
+
+// Every body of Death's (deathbodies): `act` = take out / put back as the setting wants. Game thread.
+HeadScan HeadPass(bool act) {
+    HeadScan sc;
+    void* player = Player();
+    if (!player) return sc;
+    void* bodies[deathbodies::kMax] = {};
+    int role[deathbodies::kMax] = {};
+    bool split = false;
+    int nb = FindBodies(player, bodies, role, split);
+    bool hide = g_hideHead.load();
+    bool seen[kMaxHeadOut] = {};
+    for (int b = 0; b < nb; ++b) {
+        void* visual = ActorVisual(bodies[b]);
+        if (!visual) continue;
+        ++sc.bodies;
+        HeadVisual(visual, act, hide, seen, sc);
+    }
+    // While hiding, the list is what is out now (a part gone with a rebuilt visual is dropped); with the setting off,
+    // the parts not found stay listed (nothing to put back into yet).
+    if (act && hide && sc.bodies)
+        for (int i = g_headOutCount - 1; i >= 0; --i)
+            if (!seen[i]) g_headOut[i] = g_headOut[--g_headOutCount];
+    return sc;
+}
+
+bool HiddenHeadPiece(void* sub) { return FindHeadOut(sub) >= 0; }
+
+void HeadTick() {
+    bool hide = g_hideHead.load();
+    if (!hide && !g_headOutCount) return;
+    if (!g_sceneAdd || !g_sceneRemove) {
+        if (!g_headUnavailableLogged) {
+            g_headUnavailableLogged = true;
+            logger::Write("Appearance: hide head piece: the scene calls were not found; the head piece stays");
+        }
+        return;
+    }
+    HeadScan sc = HeadPass(true);
+    g_headTaken.fetch_add(sc.taken);
+    g_headRetaken.fetch_add(sc.retaken);
+    g_headPutBack.fetch_add(sc.putBack);
+    if (!sc.taken && !sc.putBack && !sc.retaken) return;
+    double now = timing::Seconds();
+    if (now - g_headLogAt < 2 || g_headLogs >= 60) return;
+    g_headLogAt = now;
+    ++g_headLogs;
+    logger::Info("Appearance: head piece: {} part(s) taken out, {} again after the game put them back, {} put back "
+                 "({} bod{}, {} head part(s), {} drawn; {} other shoulder part(s), {} drawn)",
+                 sc.taken, sc.retaken, sc.putBack, sc.bodies, sc.bodies == 1 ? "y" : "ies", sc.parts, sc.drawn,
+                 sc.shoulder, sc.shoulderDrawn);
+}
+
 void OnTick() {
     if (!g_ready || framelimiter::Loading()) return;
+    HeadTick();
     double now = timing::Seconds();
     if (now < g_nextScan) return;
     g_nextScan = now + 0.25;
@@ -1232,6 +1426,8 @@ void Reload() {
         }
     }
     // AnyLook (weapons too); the older name AnyArmor is still read when AnyLook isn't there.
+    bool head = config::GetBool(L"Appearance", L"HideHeadPiece", false);
+    if (g_hideHead.exchange(head) != head) logger::Info("Appearance: hide head piece {}", head ? "on" : "off");
     if (!config::GetString(L"Appearance", L"AnyLook").empty()) g_any = config::GetBool(L"Appearance", L"AnyLook", false);
     else g_any = config::GetBool(L"Appearance", L"AnyArmor", false);
     if (changed) ++g_generation;
@@ -1495,6 +1691,80 @@ HideState GetHideState() {
     s.effectsRestored = g_fxBack.load();
     s.effectsGone = g_fxGone.load();
     return s;
+}
+
+HeadPieceState GetHeadPieceState() {
+    HeadPieceState s;
+    s.available = g_ready && g_sceneAdd && g_sceneRemove;
+    s.on = g_hideHead.load();
+    if (g_ready) {
+        HeadScan sc = HeadPass(false);
+        s.bodies = sc.bodies;
+        s.parts = sc.parts;
+        s.drawn = sc.drawn;
+        s.shoulder = sc.shoulder;
+        s.shoulderDrawn = sc.shoulderDrawn;
+        s.ours = sc.ours;
+    }
+    s.taken = g_headTaken.load();
+    s.retaken = g_headRetaken.load();
+    s.putBack = g_headPutBack.load();
+    s.faults = g_headFaults.load();
+    return s;
+}
+
+namespace {
+struct PartInfo {
+    PartKind k;
+    uint64_t slot = 0, node = 0, mesh = 0;
+};
+int CopySubs(void* visual, void* (&subs)[256]) {
+    __try {
+        int n = std::min(At<int>(visual, kVisualSubs + 8), 256);
+        void** list = n > 0 ? At<void**>(visual, kVisualSubs) : nullptr;
+        for (int i = 0; i < n && list; ++i) subs[i] = list[i];
+        return list ? n : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+bool ReadPart(void* sub, PartInfo& p) {
+    __try {
+        p.k = KindOf(sub);
+        if (p.k.mesh) {
+            p.slot = At<uint64_t>(sub, kSubSlot);
+            p.node = At<uint64_t>(sub, kSubAttachNode);
+            p.mesh = At<uint64_t>(sub, kSubMesh);
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+std::string NameOrHash(uint64_t h) {
+    const char* t = NameText(h);
+    if (t && *t) return t;
+    char buf[24];
+    std::snprintf(buf, sizeof buf, "%016llx", static_cast<unsigned long long>(h));
+    return buf;
+}
+}  // namespace
+
+std::string DescribeParts(bool shoulderOnly) {
+    void* visual = g_ready ? ActorVisual(Player()) : nullptr;
+    if (!visual) return "no visual";
+    void* subs[256] = {};
+    int n = CopySubs(visual, subs);
+    if (n < 0) return "unreadable";
+    std::string out;
+    for (int i = 0; i < n; ++i) {
+        PartInfo p;
+        if (!subs[i] || !ReadPart(subs[i], p) || !p.k.mesh || (shoulderOnly && !p.k.shoulder)) continue;
+        if (!out.empty()) out += "; ";
+        out += NameOrHash(p.slot) + "/" + NameOrHash(p.node) + "/" + NameOrHash(p.mesh) + (p.k.scene ? " drawn" : " out") +
+               (p.k.head ? " (head piece)" : "");
+    }
+    return out.empty() ? "none" : out;
 }
 
 int DeathEffects(int& hidden) {
