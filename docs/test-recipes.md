@@ -520,7 +520,65 @@ the game looks for pads only at startup. `camoff=40` for the camera 40 degrees o
 Rounds in one launch: after `SwingTest: RESULT`, drop a new `DS2Fix_swingtest` into the game folder (for another
 place first `python -I tools/session/dev.py "goto=<region>/<x>,<y>,<z>"`); it starts with its own options after its
 `delay` (default 3 s). Wall hooks (`z*_trv_gh_nub`) are no Deathgrip target from the ground or a fall (RN06c, RN06d:
-target type 0 at 180-600 units); a wall-run spot reachable by goto is still missing.
+target type 0 at 180-600 units): they are taken during a vertical wall run (next recipe).
+
+The hook chain into the pillar (RN02a): `mash=1` presses the gear button in the third hook's jump too, which stops
+Death in the air (`GhostHook - Grab Air` -> `Grab Air Miss`, at every cap); add `stopafter=3` (no presses after the
+third hook) and Death flies into the climbable pillar between hooks 3 and 4: expected `Traversal PoleClimb From Jump`
+at about (-8608, 23328, 1340-1380). One cap per round (`caps=20`, `runs=1`, `runtime=8`): a try that ends on the pole
+leaves the next try in `PoleClimb Idle` in mid air (a teleport doesn't take him off the pole); between rounds
+`dev.py "goto=Z2_OS_RN06c/6592,-3100,-1900"` and back to `Z2_OS_RN02a/-8608,21430,1490` clears it.
+
+## Traversal at low frame rates: jumps, wall runs, wall hooks (swingtest movement rounds)
+
+Same probe without `nubs=`: `jumpat=<s>` presses Jump, each try logs `SwingTest: measure try ...` (takeoff, apex,
+landing, distance; the first wall run: in, up, along, the state after it; ledge grab states) and the RESULT compares
+the caps. `click=60` keeps it off the gear button. Rounds in one launch as above (`dev.py goto` between places).
+
+Running jump on flat ground (Z1_OS_03 meadow, ~45 s):
+```
+DS2Fix_devtest:    god=1
+                   goto=Z1_OS_03/12956,-4499,13042
+DS2Fix_swingtest:  delay=1
+                   place=12956,-4499,13047
+                   face=11456,-4499,13047
+                   forward=1
+                   camera=1
+                   jumpat=1.0
+                   runtime=3
+                   caps=60,30,20,alt
+                   runs=3
+                   click=60
+```
+Expected (2026-12-10): apex 59 / 56 / 53 / 55, distance 164 / 160 / 156 / 156 (the jump's Euler step), RESULT PASS.
+Hitches: `caps=60,20`, `hitch=100,300,500`, `hitchat=air` (3rd jump frame): apex 4 units lower.
+
+Vertical wall run with two wall hooks (Z2_OS_RN06c, the pit floor under the wall hooks; ~65 s for 8 tries):
+```
+DS2Fix_devtest:    god=1
+                   gear=deathgrip
+                   goto=Z2_OS_RN06c/6592,-1750,-2100
+DS2Fix_swingtest:  delay=3
+                   place=6592,-1850,-2560
+                   face=6592,-1000,-2560
+                   forward=1
+                   camera=1
+                   jumpat=1.1
+                   runtime=6
+                   caps=60,30,20,alt
+                   runs=2
+                   click=60
+```
+Expected per try: `Jump > Traversal WallRunV > [WallRunV Reach >] Traversal BeamNub Grab From WallRunV > Traversal
+WallRunV > Traversal WallRunV Reach > Traversal BeamNub Grab From WallRunV > Traversal WallRunV > Traversal WallRunV
+Cling` (cling at z -1840), apex +689..698. The RESULT line can read FAIL on "up" alone: the first wall run segment
+ends at the first hook either straight (up ~54) or after `WallRunV Reach` (up ~96), which differs from try to try;
+compare the chains and the end height. Hitches: `hitch=100,300,500`, `hitchat=wallrun,grab`, `caps=60,20`,
+`runtime=5`. Horizontal wall run at the same wall (`place=6350,-1850,-2560`, `face=7350,-850,-2560`, `jumpat=1.55`;
+the mirror `place=6834,...`, `face=5834,-850,...`): `WallRunR` / `WallRunL` ends after ~0.25 s without moving at
+every cap (a vertical-only wall). Finding walls: `scan=<radius>` + `scanstep=<units>` lists what the wall-run query
+(layer 0x16) finds around Death (objects, their box, their steep faces); it doesn't tell which walls carry a run, a
+try does.
 
 ## Abyssal Forge balls (balltest stuck=1)
 

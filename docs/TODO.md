@@ -296,9 +296,18 @@ Open decisions:
   XInput pad (RT = gear) behaves like the keyboard at 60 / 20 / alternating 20 / 40 (stick free, stick forward with the
   camera along the chain or 37 degrees off, every-frame 20 / 40 plus a 200 ms frame); hooks next to a wall
   (Z2_OS_RN06c) give no wall run at any rate or hitch; the ceiling / wall choice is the hook's own orientation
-  (0x1404BA75B), not the approach or the frame step. Left: wall runs at low frame rates (the wall hooks tried were no
-  Deathgrip target from the ground or a fall; no wall-run spot reachable by goto yet: needs a recipe or the user's
-  hand check), and the user's feel check above.
+  (0x1404BA75B), not the approach or the frame step.
+  Third pass on work/lowfps3 (2026-12-10; docs/development.md "Third pass: traversal and platforming at low frame
+  rates"): static audit of the traversal states and conditionals (table there): the only per-frame thresholds are the
+  climb / move stuck checks (more lenient at low FPS); grab zones and the wall-run query are per-frame point samples
+  (no miss measured). Measured at 60 / 30 / 20 / alternating 20 / 40 and with 100-500 ms frames: a vertical wall run
+  with its two wall hooks (Z2_OS_RN06c, the wall hooks are taken during the run) is the same at every rate; the RN02a
+  gap after the third hook is crossed by a climbable pillar (caught at every rate) and pressing Deathgrip in that jump
+  with no hook in reach stops Death in the air and drops him (any rate); a running jump peaks 6 units (10%) lower and
+  lands 8 units (5%) shorter at 20 fps (the jump's Euler step), the only frame-rate effect found. No fix. Left: the
+  user's feel check above, a jump to a ledge grab and a long horizontal wall run (no spot reachable by goto yet), and
+  the reply to the player (no direction held or the camera along the hooks; don't press Deathgrip between hooks
+  without a target).
 - [ ] **Map icon size** (2026-12-09, player comment: "the icons on the map are veeeery tiny"): the world map draws
   its icons at a fixed pixel size (`size * IconScreenSizeScale^2 / 2` px, docs/development.md, map icons), so they
   get small at 1440p / 4K. Fix: scale MapParams IconScreenSizeScale (+0x30, read in worldmap.cpp OnMapZoom) or the icon draw; DS2Fix's

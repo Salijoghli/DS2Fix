@@ -313,7 +313,74 @@ docs/test-recipes.md; 5 launches): **still nothing frame-rate dependent.**
   a wall-run spot reachable by goto is still missing. Static hint for that check: the wall-run state class is
   PlayerTraversalWallRun (desc PlayerTraversalWallRunDesc, condition WallRunConditional); the model of a frame-rate bug
   in traversal is the climb stuck check (per-frame distance threshold), which a wall run would show as falling off
-  early at high frame rates, not low ones.
+  early at high frame rates, not low ones. (Found in the third pass, below: the wall hooks of RN06c are reached by a
+  vertical wall run from the pit floor under them.)
+
+### Third pass: traversal and platforming at low frame rates (2026-12-10, work/lowfps3)
+
+Player report (same player): at 20-40 FPS Death Grip hooks send Death into a wall run or backwards / sideways, and they
+got "stuck permanently in a lot of places" (a trainer's super jump got them out). Result: **still nothing that breaks
+at low frame rates.** The only frame-rate effect measured is the jump's integration error (a jump at 20 fps peaks 6
+units lower than at 60, 10%, and lands 8 units shorter, 5%); every traversal path (vertical wall run with wall hooks,
+the hook chain into the pillar, hitches of 100-500 ms) is the same at 60, 30, 20 and alternating 20 / 40. No fix.
+
+**Static audit** (Steam exe). The state classes were mapped from their class-id getters (vtable slot 0x08): PlayerClimb
+0x141570B30, PlayerTraversalWallRun 0x141592160, PlayerTraversalLedgeGrab 0x1414EE100, PlayerTraversalGrab
+0x141591100, PlayerJump 0x1415A2F48, PlayerFall 0x1414E37A8, PlayerLand 0x141523400, PlayerMove 0x1414B0C20,
+PlayerGhostHookZip 0x141585800 (slots: 0x70 enter, 0x88 pre-update, 0x90 update(dt), 0x98 post-update, 0xF8
+transitions); conditionals evaluate at slot 0x60 (TraversalConditional vtable 0x14150CE30, WallRunConditional
+0x14150CFE0, ...). The float compares in those functions and their callees with at most 3 callers were listed by a script
+(scratch, capstone) and the ones against constants or parameters read in context.
+Death has no glide, long jump or on-foot double jump (`Jump - Double Jump` transitions belong to the zip and the rope
+crawl; a second Jump press in the air does nothing at any cap); jumps and falls are PlayerJump / PlayerFall states run
+by the shared PlayerState update 0x1406195E8 (the velocity goes to the character proxy, which moves with collision).
+
+| What | Where | Compared | Scales with dt? | Bigger frame step (low FPS) |
+|---|---|---|---|---|
+| Climb stuck check | 0x14060B0DC (PlayerClimb update 0x140609F84) | distance moved this frame^2 < 1.5, 11 frames in a row locks the direction | no (per frame) | more lenient; the bug is at high FPS (#32/#33, fixed) |
+| Move stuck check (walk, fall, jump, land, ledge) | 0x14061A0A0 (slot 0x98) | distance moved this frame^2 < 0.1, 11 frames | no | more lenient (fixed above 60 FPS) |
+| Grab zones: hooks, ledges, poles, beams (TraversalConditional) | evaluate 0x1404BA358, overlap 0x140694478 | one sphere (radius cond +0x34, 25 for the hooks) at a fixed offset from Death (+0x28..+0x30, 10 ahead) each frame, first phantom of the wanted type (+0x20); not swept | the zone doesn't, the step does | can step over a zone thinner than the step: a 0.1 s step of a 1100 u/s zip is 110 units; measured hook grabs 90-217 units before the hook, the pole catch at 20 fps and with a 500 ms frame: no miss seen |
+| Wall to run on (WallRunConditional) | evaluate 0x1404B9DD4 (query 0x140695C54 layer 0x16, hit filter 0x1404B9B78, 5-unit probe 0x1404B9AD0) | per-frame sphere at an offset point; hit normal z in -0.05..0.25 (a steep face), angle between Death and the wall in [cond +0x30, +0x34]; hits on objects of one class are also checked (+0x8C >= 0.5, +0x53 != 7; likely the CanSupportWallRun actors, not traced) | point sampled | entry spot measured the same at every cap (y -1523) |
+| Wall run turn blend | WallRun update 0x1406570FC (0x14065777A) | dot(wall direction now, last frame's) < 0.9961 (~5 degrees) -> character vtable +0x3E8 with 0.1 | no | fires more often (a 0.1 s blend, cosmetic) |
+| Wall run start side | WallRun enter 0x140656B94 | heading vs wall normal +-90 | n/a (once) | none |
+| Ledge hand check | LedgeGrab update 0x140458BE4 (0x1404598CA) | each hand / foot node vs its grab point > 15 units (225 squared) clears +0x182 | positions, not steps | none found |
+| Ledge enter | 0x140458360 | heading difference vs +-20 degrees | once | none |
+| Zip arrival | slot 0xF8 0x14063A590, speed slot 0x98 0x14063A4D0 | measured speed (distance / dt) < 0.75 x zip speed = done; target type 3 within 60 or passed, type 4 radius + 30, others 5 units or the stall | yes (speed) | none (the 5 units can't be hit with 55-unit steps; the stall / pass branches end the zip) |
+| Jump / fall "hanging in the air" | 0x1406808B8 (jump slot 0x88), 0x14043E080 (fall) | vertical speed dz / dt below desc +0x560 for 0.25 s (time summed from dt) | yes | none |
+| JumpApexConditional / PlayerVelocityConditional / CharacterMoveBlockedConditional | 0x140362BE8 / 0x14036327C / 0x1403636F4 | velocities (+0x474, +0x90..) against their parameters | yes (velocities) | none (only the frame the apex is seen moves) |
+| DistanceToLedgeEdgeConditional | 0x1404BAE14 | stored hand distance (+0x1C0) vs parameter | positions | none |
+| Gravity | 0x14051E4FC | v -= gravity x scale x dt, then the move by v x dt (semi-implicit Euler) | yes, with a step error | the apex is lower by about v0 x dt / 2: measured below |
+
+**Measurements** (`DS2Fix_swingtest` movement rounds, 3 launches, recipes in docs/test-recipes.md "Traversal at low
+frame rates"):
+- Running jump on flat ground (Z1_OS_03 meadow, 3 tries per cap, all identical within 1 unit): apex 59 / 56 / 53 / 55
+  units, distance 164 / 160 / 156 / 156, air time 0.68 / 0.67 / 0.65 / 0.65 s at 60 / 30 / 20 / alternating 20 / 40.
+  One 100 / 300 / 500 ms frame (one 0.1 s step) in the rising jump: apex -4 units at 60 and 20, distance -3. Death's
+  jump is small (59 units); 6 units less at 20 fps is the whole effect.
+- Vertical wall run with two wall hooks (Z2_OS_RN06c pit floor under the wall hooks, run + jump at the wall): `Jump ->
+  Traversal WallRunV -> (WallRunV Reach) -> Traversal BeamNub Grab From WallRunV` (hook at z -2304, taken by itself, no
+  button) `-> WallRunV -> Reach -> Grab From WallRunV` (hook -2048) `-> WallRunV -> WallRunV Cling` at z -1840 `->
+  ClingSlide -> Fall`, then the hooks catch him on the way down (`BeamNub Pushoff`, `Fall From Nub Dismount`). The same
+  at 60 / 30 / 20 / alternating (2 tries each, apex +689..698 above the takeoff) and with a 100 / 300 / 500 ms frame in
+  the wall run or at the hook grab at 60 and 20 (12 tries: both hooks, cling at -1840 / -1841). The only difference:
+  at 60 fps the first hook is sometimes taken straight from WallRunV, at 20 / 30 after the `WallRunV Reach` state; same
+  height (-2362), same outcome. Wall hooks are taken during a vertical wall run, which explains why they are no
+  Deathgrip target from the ground.
+- Horizontal wall run at the same wall (run at it diagonally): `WallRunL` / `WallRunR` starts and ends after 0.23-0.28 s
+  without moving (`Traversal Fall`), at 60, 20 and alternating alike: that wall only carries vertical runs. The pit's
+  side wall (x 6853) gives no wall run at all (`Jump -> Land`).
+- The Z2_OS_RN02a gap after the third ceiling hook (1024 units to the fourth) is crossed by the climbable pillar
+  `Z2_TRV_896_PillarClimb_NC_01` (-8608, 23360, base 928, 896 high) between them: from the third hook's CeilingJump,
+  with no further gear press, Death flies into it (`Traversal PoleClimb From Jump` at y 23328, z 1336-1378) at 60, 20,
+  alternating and with a 500 ms frame in that jump. Pressing the gear button in the jump with no hook in reach (the
+  earlier probes' `mash=1`) starts `GhostHook - Grab Air`, which stops Death in the air (horizontal speed 0), then
+  `Grab Air Miss` and a straight fall 215 units short of the pillar, at every cap: that is why the first two passes
+  never reached the fourth hook. A player mashing the Deathgrip button between hooks falls the same way at any frame
+  rate (worth saying in the reply).
+- Probe artefacts: a teleport (setPosition) while Death is on a pole leaves him in `Traversal PoleClimb Idle` in mid
+  air at the new spot, deaf to Jump; a dev goto to another region and back clears it. Not reachable without a teleport.
+- Not covered: a jump to a ledge grab (no ledge spot reachable by goto found; the wall run tops out in a cling here),
+  a long horizontal wall run, frame rates under 20, a real pad.
 
 ## How the lift, horse aim and arena fixes work (reported in play, 2026-12-02)
 

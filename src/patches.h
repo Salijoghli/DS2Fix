@@ -875,6 +875,12 @@ inline constexpr PatchSpec kHeadingOfDir{
 // +0x4A0, switch on its type). Called by the swing probe only.
 inline constexpr PatchSpec kHookTargetPos{
     "swingtest.hookTargetPos", "48 89 5C 24 08 48 89 7C 24 10 55 48 8B EC 48 83 EC 70 83 39", 0, 0x446DA8, 0};
+// Sphere overlap query on one collision layer (0x140695C54, int(world, int layer, float radius, const Vector3* centre,
+// Result* out, int max, bool); world = character +0x58; results 0x50 bytes each: +0x00 object (traversal type word
+// +0x50), +0x10 body, +0x40 normal). WallRunConditional (evaluate 0x1404B9DD4) runs it on layer 0x16 each frame to
+// find a wall to run on. Called by the swing probe's `scan=` only, to list wall-run walls near a spot.
+inline constexpr PatchSpec kLayerOverlap{
+    "swingtest.layerOverlap", "48 8B C4 55 56 57 48 8D A8 18 FE FF FF 48 81 EC D0 02 00 00", 0, 0x695C54, 0};
 // Player::addExperience(this, int) (script addExperience, vtable slot 0x5F8). Inline hook. Calls at +0x3CA (character
 // desc getter: this, Handle* out) and +0x3E4 (required XP: desc, level) are used for Level up.
 inline constexpr PatchSpec kAddExperience{
@@ -2016,7 +2022,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
-                                 kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck, kPortalExitUpdate, kHeadingOfDir, kHookTargetPos,
+                                 kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck, kPortalExitUpdate, kHeadingOfDir, kHookTargetPos, kLayerOverlap,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kLevelUpCheck,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,
