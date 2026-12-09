@@ -235,6 +235,15 @@ Open decisions:
 
 ## Open
 
+- [ ] **Startup crash in the camera code while its hooks go in** (2026-12-10, regression launch, test build with the
+  test input layer, game in the background): access violation (read 0x0) at Darksiders2.exe+0x151CD8 (a matrix copy
+  from a null pointer) on the game thread, stack through 0x14011C990 / 0x14011C9D0, in the same millisecond the hook
+  thread logged `Camera: height/side offset hooked at 0x14011cf18` (FOV at 0x14011cb58 just before), during the title
+  load. The game thread stopped there. Every log has the camera hooks going in during the title load, so the window is
+  there in foreground runs too; this start was ~0.3 s quicker than usual. Look at installing the camera hooks before
+  the game thread can run that code (or with the game thread held), log: build/session/regress-2026-12-10-2/R in
+  the work/bgtests worktree.
+
 - [ ] **Name editor after a sacrifice-screen level-up** (2026-12-09, user: "maxed out the weapon but there was no
   popup for the name change"): the sacrifice screen (PossessedFeedInterface) commits level-ups with
   `parent.mPossessedHelper.chooseLevelUpAndCommit` and never calls `nameWeapon`; DS2Fix only watched the inventory

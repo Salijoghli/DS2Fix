@@ -56,6 +56,7 @@ struct Video {
 Video g_videos[16];
 int g_logos = 0, g_logosFinished = 0, g_logoFramesDrawn = 0;
 double g_firstLogo = -1, g_lastLogoDone = -1;
+std::atomic<double> g_loadingAt{-1};  // the loading screen after the logos came (ends the logo phase)
 bool g_hooksBeforeLogo = false;
 std::atomic<bool> g_hooksIn{false};
 int g_logoPhasePresents = 0, g_logoPhaseLit = 0, g_changes = 0, g_resets = 0, g_windowChanges = 0;
@@ -80,6 +81,9 @@ Video* Find(void* bink) {
 bool LogoPhase(double t) {
     if (g_firstLogo < 0 || t < g_firstLogo) return false;
     if (g_logosFinished < g_logos) return true;
+    // 0.3 s after the last logo, unless the loading screen came first: its fade-in is the game's own picture (a quick
+    // start, 2026-12-10: the fade reached peak 25 within the 0.3 s).
+    if (g_loadingAt >= g_lastLogoDone && g_lastLogoDone >= 0 && t >= g_loadingAt) return false;
     return g_lastLogoDone >= 0 && t < g_lastLogoDone + 0.3;
 }
 
@@ -162,7 +166,11 @@ void OnTick() {
     int loading = fixes::framelimiter::Loading() ? 1 : 0;
     if (loading != g_loading) {
         logger::Info("IntroTest: loading {} t {:.3f}", loading, t);
-        if (loading && g_loading == 0) logger::Info("IntroTest: PHASE loading screen t {:.3f}", t);
+        // Also when the first tick already sees it (a quick start: the logos were skipped before the probe's first tick).
+        if (loading && g_loading != 1) {
+            logger::Info("IntroTest: PHASE loading screen t {:.3f}", t);
+            if (g_firstLogo >= 0 && g_loadingAt < 0) g_loadingAt = t;
+        }
         if (!loading && g_loading == 1 && g_startScreenAt < 0 && g_firstLogo >= 0) {
             g_startScreenAt = t;  // the title map is loaded: "Start Game" (waits for a key; not a menu window)
             logger::Info("IntroTest: PHASE Start Game screen t {:.3f}", t);
