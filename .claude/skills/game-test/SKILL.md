@@ -13,21 +13,40 @@ alongside it; that launches the game a second time for nothing.
 
 `python -I tools/regress.py` runs the unit tests and the in-game regression launch (one launch, ~10 min, backup /
 restore built in, the shipped DS2Fix.ini, the build installed only for the run); map and gaps in docs/regression.md.
-Run it after every merge into test/v05 (`--unit` is enough when only docs changed) and before every release; any FAIL
-blocks the release. A new confirmed fix gets its check in the same change: a doctest first (decision logic in a
+Run the full run before every release and when the user asks; not after every merge (user, 2026-12-09: it takes too
+long). After a merge, run only the probes the change touches (alone, in one launch) plus the unit tests; `--unit`
+when only docs changed. Any FAIL blocks the release. A new confirmed fix gets its check in the same change: a doctest first (decision logic in a
 `*logic.h` header), a probe in the regression launch only for what code can't reach, and a row in docs/regression.md.
 
 ## Before launching
 
 1. **Build**: `cmd //c build.bat > build/tmp/build.log 2>&1` (from the repo root) must end with `PASSED`.
-2. **Is the game running?** `tasklist | grep -i darksiders`. If it is, the user is playing: don't install,
-   don't launch, don't kill it. Ask them to close it.
+2. **Is the game running?** `tasklist | grep -i darksiders`. With the gamelock dir present it is another agent's
+   session: wait for the lock. Without it, the user is playing: don't install, don't launch, don't kill it. Ask them
+   to close it.
 3. **Install**: `cp build/dinput8.dll "/d/steam/steamapps/common/Darksiders II Deathinitive Edition/"`.
    Never overwrite the user's `DS2Fix.ini`; add a new section to it only when a new feature needs one.
 4. **Tell the user in one line** that the game will take over the screen, unless they asked for the test.
    The user may be watching: keep the test short and the input purposeful.
 
 ## Rules learned the hard way (2026-11/12)
+
+- **Several agents, one game: the lock.** Before a launch AND before a build: `mkdir D:\dev\DS2Fixuild\session\gamelock`
+  (fails = another agent holds it: wait with a background wait, retry every 60 s, never a tight loop); `rmdir` it
+  after restore. A running Darksiders2.exe with the lock held is another agent's session, not the user's.
+- **The user may play in your game.** They sometimes pick up the game a test session launched (2026-12-09). A report
+  they export there stays on the Desktop (restore.py prints `USER EXPORT ... kept`, copies it to the work dir): say
+  so in your report, it is a user report to read. Nothing they do there is saved (save guard).
+- **Time limit for every wait.** A probe gets at most twice its expected time (regress EXPECT, the probe's header);
+  no new line from it for 3 min = stuck: stop it, note the last section reached, restore. Never wait open-ended
+  (2026-12-09: cursortest sat 6+ min before its first section).
+- **Only the probes the change needs.** Don't add slow or off-suite probes (cursortest: Alt+Tab) unless the change
+  touches that area; list what you left out instead.
+- **60 fps for every launch** (CPU heat): `drv.launch` caps `[FrameLimiter] MaxFps` at 60 for the session
+  (`drv.cap_fps`); a new launcher must call it too.
+- **Build in a worktree** with the full path: `cmd //c "D:\dev\DS2Fix-wt-<name>uild.bat" > build/tmp/build.log 2>&1`
+  (a bare `build.bat` isn't found from Git Bash's cmd).
+- **Clicks in F2**: `drv.mclick` can miss a second click on the same row; use cursor + mdown + 0.25 s + mup.
 
 - **One session, many checks.** Bundle every pending probe into as few launches as possible; don't launch once
   per feature. A fresh test agent per session with a short brief; ask for a short report.
