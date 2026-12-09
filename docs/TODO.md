@@ -384,6 +384,9 @@ Open decisions:
   2026-12-10 player report: "sudden shadow and AO pop-in / pop-out at certain viewing angles", e.g. the Weeping Crag
   before Vulgrim's first serpent hole. Add that spot to tools/gfxplaces.txt and run the camera-turn sweep there at FOV
   1.0 (vanilla?) and wider, AO on / off, to see if it is the game's or still a cascade / AO edge case.
+  Player follow-up: there since the remaster's launch (so likely the game's, not FOV), in that area and a few others;
+  "looking in certain directions the shadows disappear drastically and everything becomes flat". They offered to
+  send spots: a problem report exported at each spot (it has Death's place) plus a screenshot each way.
 - [ ] **Controller test**: gear buttons, menu scrolling, XInput, Steam Input in the background, plug / unplug mid-session
   (`Input: controller slot ...` lines); then remove the controller gear-button settings. (2026-11-28)
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.

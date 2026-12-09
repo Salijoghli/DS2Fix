@@ -16,6 +16,7 @@
 #include "diag/diag.h"
 #include "diag/internal.h"
 #include "diaglogic.h"
+#include "fixes/camera.h"
 #include "fixes/devtools.h"
 #include "log.h"
 #include "menu/menu.h"
@@ -257,9 +258,12 @@ const char* kReadme =
 bool ExportReport(std::wstring& zipPath, std::string& summaryOut) {
     std::lock_guard exportLock(g_exportMutex);
     // Where Death is (the game thread's last snapshot): logged first, so the log copy in the zip carries it too.
-    const wherelogic::Snapshot where = fixes::devtools::WhereNow();
+    wherelogic::Snapshot where = fixes::devtools::WhereNow();
+    // The camera too: some problems show only from one direction (shadows gone at some view angles, ...).
+    if (where.ok) where.camOk = fixes::camera::RenderedCamera(where.camPos, where.camYaw, where.camPitch);
     const wherelogic::Spot spot = where.ok ? wherelogic::Locate(where.world, where.pos) : wherelogic::Spot{};
     logger::Info("Diagnostics: report {}", wherelogic::LogLine(where, spot));
+    if (where.camOk) logger::Info("Diagnostics: report camera {}", wherelogic::CameraText(where));
     logger::Commit();  // the current log up to this moment
     const std::wstring dir = GameDir();
     const Anon anon = MakeAnon();
