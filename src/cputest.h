@@ -15,6 +15,9 @@
 // Each window also lists the game's busiest Sleep / wait call sites (fixes::loadtimes' import hooks: calls per second and
 // time per call). `pauseab=<n>`: after the phases, the pause menu cap switch (framelimiter::SetPauseMenuCap) flips every
 // n windows, so the pause menu can be measured with and without it in one launch; it is on again at the end.
+// The call sites need loadtimes to time the game's calls outside loads, which it doesn't do otherwise: on during the
+// probe (`calls=0`: off, no call site list); `callsab=<n>` flips that every n windows (its cost, A/B in one launch).
+// Each window also gives the game tick, Present and limiter wait per frame (diag::perf, frames outside loads).
 // Ends after `total=<s>` (default 900) with "CpuTest: RESULT PASS" (or SKIP when gameplay never came).
 #include <string>
 

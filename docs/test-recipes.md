@@ -690,3 +690,9 @@ pause menu, `key:o` + `pclick:640,234` map), ~30 s each so a whole 10 s window f
 process CPU, the threads over 0.5 % of a core (cycles, user / kernel ms/s, switches/s, start address), and the game's
 busiest Sleep / wait call sites. `pauseab=2` flips the pause menu cap every 2 windows after the phases (stay ~80 s in the
 pause menu to get both). Session 2026-12-09: docs/development.md, Performance, CPU per thread.
+
+Job workers and the call timing (session 2026-12-09): `DS2Fix_cputest` with `delay=10`, `win=15`, `phases=` (none),
+`callsab=2` (loadtimes' call timing on / off every 2 windows; `calls=0` keeps it off) and a `DS2Fix_workerstest` with
+`cap=4` (3 job workers, that launch only) in a second launch; devtest `goto=Z1_OS_03/12956,-4499,13042`, after 9
+windows `dev.py "boss=samael/skip"` and 10 more windows standing in the fight. Each window logs `per frame (...): game
+tick .. ms, Present .., limiter wait ..; Sleep / wait timing outside loads on|off`.

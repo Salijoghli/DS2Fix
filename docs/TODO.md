@@ -419,11 +419,11 @@ Open decisions:
     zero while paused); check the menu's darkening / blur, Options resolution changes while paused, Restart from
     checkpoint, photo mode and the camera editor; (4) measure NVIDIA's threaded optimization on / off (a player
     setting in the NVIDIA Control Panel; document the result, DS2Fix doesn't change it).
-  - Job workers: 7 x 3-8 % of a core in every screen, ~385 semaphore round trips per frame (docs/development.md,
-    Performance, CPU per thread). Measure the game tick with fewer workers in a heavy scene (combat, streaming) before
-    changing the cap (2026-12-09).
-  - loadtimes' Sleep / wait hooks time ~90,000 game calls per second outside loads; skip the bookkeeping outside loads
-    (and the CPU probe) once its cost is measured (2026-12-09).
+  - Done 2026-12-09 (docs/development.md, CPU per thread): (1) loadtimes' call timing only during loads (its cost was
+    below the probe's noise); (2) 3 instead of 7 job workers measured in the meadow and the Samael fight: no win (the
+    game thread takes the work over, tick +0.15-0.5 ms), cap left at 8; (4) NVIDIA threaded optimization not measured:
+    no scriptable way to switch it on this machine. Open: a crowded fight / streaming while running for (2), if the
+    dev toolkit ever spawns enemies.
   - The HUD hooks re-set some Flash values every frame while a part is hidden (`_visible` of the boss bar, potion
     slots, wrath menu, minimap, health; a string built per call). Throttle or skip when unchanged if the new `HUD`
     figure in the Perf line is above ~0.1 ms.

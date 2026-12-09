@@ -30,6 +30,8 @@ namespace fl = fixes::framelimiter;
 
 double g_delay = 5, g_win = 10, g_phaseSecs = 70, g_total = 900;
 int g_pauseAb = 0;  // flip the pause menu cap switch every this many windows after the phases (0 = never)
+bool g_calls = true;  // loadtimes times the game's Sleep / wait calls outside loads too (for the call site list)
+int g_callsAb = 0;    // flip that every this many windows (its cost: A/B in one launch)
 std::vector<std::pair<std::string, pacelogic::Phase>> g_phases;
 
 // ---- game thread -> probe thread: screens seen in the window
@@ -287,6 +289,8 @@ DWORD WINAPI Run(LPVOID) {
     SYSTEM_INFO si{};
     GetSystemInfo(&si);
     fl::SetPaceStats(true);
+    fixes::loadtimes::SetTestTimeCalls(g_calls);
+    diag::perf::Totals lastTot = diag::perf::RunningTotals();
     Sample();
     TakeLabels();
     fl::TakePaceStats();
@@ -356,6 +360,17 @@ DWORD WINAPI Run(LPVOID) {
                      "menu cap {}",
                      window, secs, t, lab.empty() ? "?" : lab, moved, procPct, PaceText(pace, secs, perMs),
                      fl::PauseMenuCap() ? "on" : "off");
+        diag::perf::Totals tot = diag::perf::RunningTotals();
+        {
+            namespace dp = diag::perf;
+            double n = static_cast<double>(tot.frames - lastTot.frames);
+            auto per = [&](dp::Cpu c) { return n > 0 ? (tot.ms[c] - lastTot.ms[c]) / n : 0.0; };
+            logger::Info("CpuTest:   per frame ({:.0f} frames outside loads, {:.2f} ms avg): game tick {:.2f} ms, Present "
+                         "{:.2f}, limiter wait {:.2f}; Sleep / wait timing outside loads {}",
+                         n, n > 0 ? (tot.frameMs - lastTot.frameMs) / n : 0.0, per(dp::kGameTick), per(dp::kPresent),
+                         per(dp::kLimiterWait), fixes::loadtimes::TestTimeCalls() ? "on" : "off");
+        }
+        lastTot = tot;
         logger::Info("CpuTest:   Sleep / wait call sites: {}", SitesText(secs));
         if (!ok || perMs <= 0) {
             logger::Info("CpuTest: thread query failed");
@@ -384,6 +399,13 @@ DWORD WINAPI Run(LPVOID) {
                          th.dKernel / 1e4 / secs, th.dSwitches / secs, StateName(th.state), th.waitReason, th.priority);
         }
         logger::Info("CpuTest:   {:5.1f}% in {} other threads (each under 0.5%)", restPct, rest);
+        if (g_callsAb) {
+            static int since = 0;
+            if (++since >= g_callsAb) {
+                since = 0;
+                fixes::loadtimes::SetTestTimeCalls(!fixes::loadtimes::TestTimeCalls());
+            }
+        }
         if (g_pauseAb && phase >= g_phases.size()) {
             static int since = 0;
             if (++since >= g_pauseAb) {
@@ -431,6 +453,7 @@ DWORD WINAPI Run(LPVOID) {
     }
     fl::SetPaceStats(false);
     fl::SetPauseMenuCap(true);
+    fixes::loadtimes::SetTestTimeCalls(false);
     logger::Write("CpuTest: RESULT PASS");
     return 0;
 }
@@ -458,6 +481,8 @@ void Install(const std::wstring& gameDir) {
     g_phaseSecs = Opt(buf, "phase=", 70, 10, 600);
     g_total = Opt(buf, "total=", 900, 30, 7200);
     g_pauseAb = static_cast<int>(Opt(buf, "pauseab=", 0, 0, 100));
+    g_calls = Opt(buf, "calls=", 1, 0, 1) != 0;
+    g_callsAb = static_cast<int>(Opt(buf, "callsab=", 0, 0, 100));
     std::string list = "sleep,timer";
     if (const char* s = std::strstr(buf, "phases=")) {
         s += 7;

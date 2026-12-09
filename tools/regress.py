@@ -200,6 +200,12 @@ def finish(drv, gdll, orig):
     pat = re.search(r'patches: (\d+) found, (\d+) missing', log)
     row('Startup log', 'game', 'PASS' if pat and pat.group(2) == '0' and not bad else 'FAIL',
         (pat.group(0) if pat else 'no patches: line') + ('; ' + bad[0][:120] if bad else ''))
+    # Sleep / wait timing only during loads: every load after the startup still names its wait call sites.
+    detail = [l for l in log.splitlines() if 'LoadTimes:   files read:' in l]
+    after = detail[1:]  # the first is the startup
+    blind = [l for l in after if 'waits by call site: none' in l]
+    row('Load times: call sites during loads', 'game', 'PASS' if after and not blind else 'FAIL',
+        '%d loads after the startup, %d without wait call sites' % (len(after), len(blind)))
     # Actor light released once (the exit crash at +0x524B1F): Samael's level unloads lit door locks / keys.
     if 'Intro_Cine' in log:
         once = re.search(r'ActorLight: an actor.s light released once instead of twice.*', log)
