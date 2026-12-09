@@ -235,6 +235,13 @@ Open decisions:
 
 ## Open
 
+- [ ] **Faster regression runs** (2026-12-09, user: "takes much time, don't need it every time"): the full run is
+  ~10 min of game (594 s) plus build / backup / restore. (1) `regress.py --changed`: pick the game checks from the
+  files changed since the last full run (a file -> probe map), unit tests always; the full run only before a release
+  or after a change to shared parts (limiter, menus, startup). (2) Shorter full run: start each probe when the one
+  before ends instead of fixed delays, a faster boss setup for the cutscene check, a time limit per probe (a stuck
+  step fails and the run goes on; cursortest hung 6+ min outside R on 2026-12-09).
+
 - [ ] **Hide Upgrade on a fully upgraded possessed weapon** (2026-12-09, user): the popup's greyed "Upgrade" row
   goes away when the weapon is at its level cap (today it stays, and since naming is once it is back after naming).
   Remove the row from the popup's array (rename.cpp OnPopupBuilt finds it as id "upgradefail"); check the popup's
