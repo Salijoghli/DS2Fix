@@ -235,12 +235,14 @@ Open decisions:
 
 ## Open
 
-- [ ] **Faster regression runs** (2026-12-09, user: "takes much time, don't need it every time"): the full run is
-  ~10 min of game (594 s) plus build / backup / restore. (1) `regress.py --changed`: pick the game checks from the
-  files changed since the last full run (a file -> probe map), unit tests always; the full run only before a release
-  or after a change to shared parts (limiter, menus, startup). (2) Shorter full run: start each probe when the one
-  before ends instead of fixed delays, a faster boss setup for the cutscene check, a time limit per probe (a stuck
-  step fails and the run goes on; cursortest hung 6+ min outside R on 2026-12-09).
+- [ ] **Faster regression runs** (2026-12-09, user: "takes much time, don't need it every time"): done in
+  tools/regress.py, waiting for its first real run: `--changed` (file -> probe map, unit tests always, docs only =
+  unit only, shared parts = full run; base = the last full run's commit), `--dry-run`, delays computed from measured
+  durations (full run planned 444 s of game, was 589 s), per-probe limits (2 x expected, 3 min silent = STUCK FAIL,
+  the run goes on). To confirm in game: one full run (all PASS, no probe overlapping the next; `--measure` on its log
+  against the table) and one `--changed` run of a single probe (renametest at delay=12 right after the goto). Later,
+  if wanted: a start signal the probes read mid-session (C++ in every probe) so each starts on the previous RESULT
+  instead of on a computed delay.
 
 - [ ] **Hide Upgrade on a fully upgraded possessed weapon** (2026-12-09, user): the popup's greyed "Upgrade" row
   goes away when the weapon is at its level cap (today it stays, and since naming is once it is back after naming).

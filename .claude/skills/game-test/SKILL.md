@@ -11,12 +11,19 @@ alongside it; that launches the game a second time for nothing.
 
 ## Regression suite (after merges, before releases)
 
-`python -I tools/regress.py` runs the unit tests and the in-game regression launch (one launch, ~10 min, backup /
+`python -I tools/regress.py` runs the unit tests and the in-game regression launch (one launch, ~7.5 min, backup /
 restore built in, the shipped DS2Fix.ini, the build installed only for the run); map and gaps in docs/regression.md.
-Run the full run before every release and when the user asks; not after every merge (user, 2026-12-09: it takes too
-long). After a merge, run only the probes the change touches (alone, in one launch) plus the unit tests; `--unit`
-when only docs changed. Any FAIL blocks the release. A new confirmed fix gets its check in the same change: a doctest first (decision logic in a
-`*logic.h` header), a probe in the regression launch only for what code can't reach, and a row in docs/regression.md.
+The full run before every release, after a change to shared parts and when the user asks; not after every merge
+(user, 2026-12-09: it takes too long). After a merge: `python -I tools/regress.py --changed` = the unit tests plus
+only the probes the changed files need (since the last full run; it prints which file picked what), docs only = unit
+only. Check the plan first with `--dry-run` (probes, flag files, timeline). Any FAIL blocks the release.
+- The delays are computed from measured durations (`PROBES` in regress.py): a probe that changes how long it runs
+  gets its new duration there (`--measure` reads it from the run's log); a new probe gets an entry and a `FILEMAP` line.
+- A probe over twice its expected time (or 3 min silent) is a FAIL `STUCK` with its last line; the run goes on.
+  `--replay <log>` shows what the watcher flags for a finished log.
+
+A new confirmed fix gets its check in the same change: a doctest first (decision logic in a `*logic.h` header), a
+probe in the regression launch only for what code can't reach, and a row in docs/regression.md.
 
 ## Before launching
 
@@ -37,7 +44,7 @@ when only docs changed. Any FAIL blocks the release. A new confirmed fix gets it
 - **The user may play in your game.** They sometimes pick up the game a test session launched (2026-12-09). A report
   they export there stays on the Desktop (restore.py prints `USER EXPORT ... kept`, copies it to the work dir): say
   so in your report, it is a user report to read. Nothing they do there is saved (save guard).
-- **Time limit for every wait.** A probe gets at most twice its expected time (regress EXPECT, the probe's header);
+- **Time limit for every wait.** A probe gets at most twice its expected time (`PROBES` in regress.py, the probe's header);
   no new line from it for 3 min = stuck: stop it, note the last section reached, restore. Never wait open-ended
   (2026-12-09: cursortest sat 6+ min before its first section).
 - **Only the probes the change needs.** Don't add slow or off-suite probes (cursortest: Alt+Tab) unless the change
