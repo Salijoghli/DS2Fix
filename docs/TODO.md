@@ -235,6 +235,11 @@ Open decisions:
 
 ## Open
 
+- [ ] **Hide Upgrade on a fully upgraded possessed weapon** (2026-12-09, user): the popup's greyed "Upgrade" row
+  goes away when the weapon is at its level cap (today it stays, and since naming is once it is back after naming).
+  Remove the row from the popup's array (rename.cpp OnPopupBuilt finds it as id "upgradefail"); check the popup's
+  size / layout with fewer rows and that appearancemenu's look rows still fit.
+
 ### Release 0.7.0 (released 2026-12-08)
 - [x] Weapon renaming merged and checked in game; the captions redesign is merged but stays disabled (in-game test later).
 - [x] A test session over the open In progress items a session can reach (probes: balls, Foundry, climb, Phasewalker,
