@@ -31,7 +31,7 @@ when only docs changed. Any FAIL blocks the release. A new confirmed fix gets it
 
 ## Rules learned the hard way (2026-11/12)
 
-- **Several agents, one game: the lock.** Before a launch AND before a build: `mkdir D:\dev\DS2Fixuild\session\gamelock`
+- **Several agents, one game: the lock.** Before a launch AND before a build: `mkdir D:/dev/DS2Fix/build/session/gamelock`
   (fails = another agent holds it: wait with a background wait, retry every 60 s, never a tight loop); `rmdir` it
   after restore. A running Darksiders2.exe with the lock held is another agent's session, not the user's.
 - **The user may play in your game.** They sometimes pick up the game a test session launched (2026-12-09). A report
