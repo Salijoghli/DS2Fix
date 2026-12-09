@@ -18,6 +18,10 @@
 // The call sites need loadtimes to time the game's calls outside loads, which it doesn't do otherwise: on during the
 // probe (`calls=0`: off, no call site list); `callsab=<n>` flips that every n windows (its cost, A/B in one launch).
 // Each window also gives the game tick, Present and limiter wait per frame (diag::perf, frames outside loads).
+// `stillab=<n>` flips the pause menu still picture switch (fixes::pausestill) every n windows the same way. Each window
+// also gives the GPU load (nvml, NVIDIA only) and the still picture's counters. `profile=1`: a sampling profiler (every
+// ~1 ms the game thread and the two busiest other exe threads are suspended, their stacks unwound with the modules'
+// unwind data) logs per window each thread's top functions, inclusive and self.
 // Ends after `total=<s>` (default 900) with "CpuTest: RESULT PASS" (or SKIP when gameplay never came).
 #include <string>
 

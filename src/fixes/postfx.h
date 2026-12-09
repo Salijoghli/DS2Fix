@@ -1,5 +1,7 @@
 #pragma once
 #include <cstdint>
+struct IDirect3DDevice9;
+struct IDirect3DTexture9;
 // Post-processing options: film grain, sharpening and ambient occlusion (DS2Fix's own; the game has none of the first
 // two, and only a weaker SSAO), depth of field strength, bloom strength, on/off for colour grading, god rays and heat
 // haze, and an override of the game's own SSAO option. Accessibility ([Vision]): a colour-blind filter, flash
@@ -9,6 +11,8 @@ namespace fixes::postfx {
 void InstallEarly();  // from DllMain, before the device exists: collects the game's render-target textures (depth buffer)
 void Install();       // code hooks (off the loader lock)
 void Reload();   // re-read [PostFX] (menu changes apply live)
+// A default-pool render-target texture for DS2Fix's own use (kept out of the depth buffer search). format: D3DFORMAT.
+long CreateOwnRenderTexture(IDirect3DDevice9* dev, unsigned w, unsigned h, int format, IDirect3DTexture9** out);
 // Flash reduction ([Vision] FlashReduction) is not checked in game yet: while false the value is ignored (no flash
 // pass, no shaders or textures for it) and its Mod Settings row is greyed out. Set to true once checked in game.
 constexpr bool kFlashAvailable = false;

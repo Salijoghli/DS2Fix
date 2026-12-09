@@ -2602,6 +2602,23 @@ at the Tree of Life meadow, 10 s windows. % = of one core.
   at 30 FPS" (on) the window `ui_core/pausemenu` is paced at 30 fps (pacelogic::PausedCap: not its sub-screens, the
   inventory, radial menu, photo mode or the camera editor, never above a lower player cap, not with F2 open): process CPU
   127-130 % -> 79-80 % of a core. The menu moves and resumes normally at 30.
+- *Pause menu still picture (new, 2026-12-09; F2 Testing "Pause menu: still picture", on while tried out).* The
+  heavy "world thread" (0x1400ffdf8 start, the one at 46-50 %) is the game's render thread: a sampling profile of it in
+  the pause menu (cputest `profile=1`) has 25 % of its time in the renderer's view render (vtable +0x98,
+  0x14076BD74, called from 0x1409E77E8: shadows 0x1407645E4, scene pass 0x14076B5D8, post chain) and the rest waiting
+  for the game thread, i.e. all of its work is drawing the frozen world; the NVIDIA thread is the driver executing those
+  D3D9 calls. `fixes/pausestill.cpp` (decision in pausestilllogic.h, unit tested) hooks in through postfx's detour of
+  that function: once the window `ui_core/pausemenu` alone has been in front 600 ms (and 6 frames; F2, photo mode, the
+  camera editor, the freeze and loads excluded) the picture the view render leaves bound (the back buffer, 2560x1440
+  format 21 here, after DS2Fix's AO / sharpen) is copied with StretchRect into an own render-target texture; from then
+  on the view render is not called and the copy is StretchRect'ed into the back buffer instead, so the menu movie
+  draws over the same picture. Any other window (Options, Mod Settings, the Quit / Restart confirmations, loading
+  screen), the switch, a device reset or a new back buffer size: live frames at once, the copy released, a new one
+  after the settle time. Measured (cputest `stillab=3`, Tree of Life meadow, pause menu at 30 fps, 10 s windows): render
+  thread 25-27 % -> 0-2.4 %, driver thread 27-29 % -> 3.5-5 %, game thread 9.7 % -> 14 % (more frames of UI work in
+  the same time slot), process 83-93 % -> 57-61 % of a core, GPU (nvml) 38-39 % -> 8-14 % (one window 30 %). The
+  `stilltest` probe compares the presented frame (menu included) with the still and live: mean difference 0.6-0.8 of
+  255, also after a resolution change while paused (1920x1080 and back: a new copy at each size).
 - *Job workers (not changed).* Seven workers (the job system capped at 8 processors, workers.cpp) use 3-8 % each
   in every screen, mostly kernel time, with 3,500-9,000 context switches per second each. Their waits are per frame:
   ~385 semaphore waits per frame at 0x1400c3331 (the barrier in the task group function 0x1400C3204: the last worker in

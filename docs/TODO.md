@@ -421,10 +421,10 @@ Open decisions:
 
 - [ ] **Performance follow-ups** (2026-12-08, performance audit; numbers in docs/development.md, Performance):
   - **Queued next (the user, 2026-12-09), in this order:** (1) loadtimes bookkeeping off outside loads (our code,
-    measure before / after); (2) job workers measured in a heavy scene; (3) a still picture behind the pause menu:
-    draw the frozen world once when it opens and show that image instead of redrawing (world thread and driver near
-    zero while paused); check the menu's darkening / blur, Options resolution changes while paused, Restart from
-    checkpoint, photo mode and the camera editor; (4) measure NVIDIA's threaded optimization on / off (a player
+    measure before / after); (2) job workers measured in a heavy scene; (3) a still picture behind the pause menu: built (work/pausestill, F2 Testing "Pause menu: still picture", on;
+    stilltest PASS incl. a resolution change while paused, camera editor PASS); still to check in game: Restart from
+    checkpoint and Quit from the pause menu with the still on, photo mode entered from the pause menu, alt-tab in the
+    pause menu (cursortest), Options / Mod Settings and back, exclusive fullscreen; (4) measure NVIDIA's threaded optimization on / off (a player
     setting in the NVIDIA Control Panel; document the result, DS2Fix doesn't change it).
   - Done 2026-12-09 (docs/development.md, CPU per thread): (1) loadtimes' call timing only during loads (its cost was
     below the probe's noise); (2) 3 instead of 7 job workers measured in the meadow and the Samael fight: no win (the

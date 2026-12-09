@@ -83,6 +83,7 @@
 //                 dialogue or loading) and not in photo mode.
 
 #include "fixes/postfx.h"
+#include "fixes/pausestill.h"
 
 #include <windows.h>
 #include <d3d9.h>
@@ -408,6 +409,12 @@ HRESULT CreateOwnTexture(IDirect3DDevice9* dev, UINT w, UINT h, DWORD usage, D3D
     t_ownTexture = false;
     return hr;
 }
+
+}  // namespace
+long CreateOwnRenderTexture(IDirect3DDevice9* dev, unsigned w, unsigned h, int format, IDirect3DTexture9** out) {
+    return CreateOwnTexture(dev, w, h, D3DUSAGE_RENDERTARGET, static_cast<D3DFORMAT>(format), out);
+}
+namespace {
 
 // ---- bloom above 1x
 
@@ -1486,10 +1493,10 @@ void AccessBeforeHud(IDirect3DDevice9* dev, IDirect3DSurface9* rt, const D3DSURF
 }
 uint32_t g_lastAccessPresent = ~0u;  // render thread: g_presents when the passes above last ran
 
-// Detour for the post chain (0x14076BD74, render thread): run it, then sharpen the render target it leaves bound.
-// At most once per presented frame: the render thread may run a frame ahead of Present, so "this frame" is "since
-// the Present count last changed".
-void __fastcall PostChainDetour(void* renderer) {
+// The post chain (0x14076BD74, render thread; really the whole view render, see pausestill.h): run it, then sharpen
+// the render target it leaves bound. At most once per presented frame: the render thread may run a frame ahead of
+// Present, so "this frame" is "since the Present count last changed".
+void RunChain(void* renderer) {
     g_chainHook.call(renderer);
     float s = g_sharpen.load(std::memory_order_relaxed);
     bool ao = g_ao.load(std::memory_order_relaxed) > 0.0f && !g_aoFailed;
@@ -1535,6 +1542,14 @@ void __fastcall PostChainDetour(void* renderer) {
         g_lastChainPresent = presents;
         g_chainWorks = true;
     }
+}
+
+// Detour: the pause menu's still picture (pausestill) may stand in for the whole view render.
+void __fastcall PostChainDetour(void* renderer) {
+    IDirect3DDevice9* dev = g_device.load();
+    if (fixes::pausestill::BeforeView(dev)) return;
+    RunChain(renderer);
+    fixes::pausestill::AfterView(dev);
 }
 
 // ---- film grain
