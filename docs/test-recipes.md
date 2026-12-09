@@ -473,6 +473,35 @@ then `PortalTest: RESULT PASS|FAIL`. Compare distance per second, the stuck coun
 144+: a counter above 10 / `blocked yes` only at 144+ points at the move check; same speeds but a shorter flight
 point at the fall physics. Any other portal flight (Death through charged portals anywhere) is measured too (`RESULT
 SKIP ... none near the grate` with the numbers).
+## Deathgrip swing points at low and changing frame rates (swingtest)
+
+```
+DS2Fix_devtest:    god=1
+                   gear=deathgrip
+                   goto=Z2_OS_RN02a/-8608,21430,1490
+DS2Fix_swingtest:  delay=20
+                   place=-8608,21430,1490
+                   face=-8608,25408,1728
+                   nubs=-8608,21824,1728;-8608,22336,1728;-8608,22848,1728;-8608,23872,1728;-8608,24384,1728;-8608,24896,1728;-8608,25408,1728
+                   caps=60,20,alt
+                   runs=4
+                   runtime=7
+                   click=0.4
+                   mash=1
+                   forward=both
+                   camera=1
+```
+The ledge before the Kingdom of the Dead ceiling hook chain (seven `z2_trv_gh_nub_c` along +y at z 1728, 512 apart, a
+1024 gap after the third). Self-driving, ~3.5 min: per cap two tries pressing only the gear button and two holding
+Forward; `camera=1` turns the camera along the chain first (`camoff=40` puts it 40 degrees off: Death then jumps 40
+degrees sideways and misses, at every cap). Expected per try: `SwingTest: try <n> at <cap> ended ... 3 nub grab(s)
+[nubs 1,2,3]` (the third hook's jump never reaches the fourth: `GhostHook - Grab Air Miss`, at every cap) and
+`SwingTest: RESULT PASS`. A try that starts while Death is still in a hook state can turn him away (0 zips): look at
+its state chain before reading it as a failure. A second spot with a wall hook next to ceiling hooks:
+`goto=Z2_OS_RN06c/6592,-3100,-1900`, `place=6592,-3100,-1900`, `face=6592,-1504,-1900`,
+`nubs=6592,-2880,-1728;6592,-2368,-1728;6592,-1856,-1728;6592,-1504,-2048;6592,-1504,-2304;6080,-2368,-1728;7104,-2368,-1728`
+(three ceiling hooks, then the wall hook is out of reach).
+
 ## Abyssal Forge balls (balltest stuck=1)
 
 Shadow Helm bridge (#42), launch 1:

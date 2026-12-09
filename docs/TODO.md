@@ -283,13 +283,14 @@ Open decisions:
   dialogue / subtitle gradient. Find the clip that draws it (subtitle or conversation movie), then a setting to
   hide it (Accessibility > Subtitles), keeping the text readable.
 - [ ] **Death Grip swings at low frame rates** (2026-12-09, player question: "my pc is laggy so death grip swing
-  points are a nightmare"): reproduce with `[FrameLimiter] MaxFps` 20 / 25 / 30 against 60 at a few swing points
-  (grab misses, swing arc, release height, falling off), find whether the swing / grab code steps with the frame time
-  (variable step) and fix it to a fixed step or a frame-rate-independent formula, as with the climbing fix (#
-  climbing at high FPS). Nothing known yet. Player's details: FPS jumping between 20 and 40; on a swing Death
-  wall-runs or swings backwards / sideways, never forward; they had to use a trainer's super jump to get past
-  places where they were stuck. So test with a frame rate that changes (e.g. cap alternating 20 / 40) as well as
-  steady low caps.
+  points are a nightmare"; FPS jumping between 20 and 40, Death wall-runs or swings backwards / sideways, never
+  forward). Investigated on work/lowfps (2026-12-09): **not reproduced, nothing frame-rate dependent found**
+  (docs/development.md "Deathgrip swing points at low frame rates"). `DS2Fix_swingtest` at the Z2_OS_RN02a ceiling hook
+  chain and the Z2_OS_RN06c cross, at 60 / 30 / 20 fps and a cap alternating 20 / 40: same states, same grabs, jump path
+  within 2%. Backwards / sideways happens at every frame rate when Forward is held with the camera not along the
+  chain (the hook jump faces the stick, camera-relative); a wall hook ends in a wall run by design. Left: the user
+  tries a swing chain by hand at a 20 / 30 cap (feel, and with a pad), and the reply to the player (hold no direction
+  or point the camera along the hooks; the press during the jump grabs the next hook).
 - [ ] **Map icon size** (2026-12-09, player comment: "the icons on the map are veeeery tiny"): the world map draws
   its icons at a fixed pixel size (`size * IconScreenSizeScale^2 / 2` px, docs/development.md, map icons), so they
   get small at 1440p / 4K. Fix: scale MapParams IconScreenSizeScale (+0x30, read in worldmap.cpp OnMapZoom) or the icon draw; DS2Fix's

@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 // Skip in-game scenes the game gives no skip for (camera pans to a door, boss intros, ...). See cutsceneskip.cpp.
 
 namespace fixes::cutsceneskip {
@@ -95,4 +96,8 @@ void SetListener(void (*fn)(const Event&));
 // One listener (barrier.cpp): a scene of cutscenetimed::kWalks finished (its CinematicModule fires output 1,
 // onCinematicComplete), right before its script runs. Game thread.
 void SetWalkSceneDoneListener(void (*fn)(const char* scene));
+
+// Probes (swingtest): a character's current move state name (the state desc's Name, e.g. "GhostHook - Zip") into out;
+// "" if none, "?" if unreadable. Game thread.
+void MoveStateNameOf(void* character, char* out, size_t cap);
 }  // namespace fixes::cutsceneskip
