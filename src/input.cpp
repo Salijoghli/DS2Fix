@@ -321,7 +321,42 @@ DWORD Throttled(DWORD user, Fn&& call) {
     return r;
 }
 
+// SetFakePad (test probes): the virtual pad's state and whether it is plugged in (slot 0).
+std::atomic<bool> g_fakeOn{false};
+std::atomic<uint64_t> g_fakePacked{0};  // wButtons | LX << 16 | LY << 32 | LT << 48 | RT << 56
+std::atomic<uint32_t> g_fakeRight{0};   // RX | RY << 16
+std::atomic<DWORD> g_fakePacket{0};
+
+bool FakePad(DWORD user, XINPUT_STATE* state) {
+    if (user != 0 || !g_fakeOn.load(std::memory_order_relaxed)) return false;
+    if (state) {
+        uint64_t v = g_fakePacked.load(std::memory_order_relaxed);
+        std::memset(state, 0, sizeof(*state));
+        state->dwPacketNumber = ++g_fakePacket;
+        state->Gamepad.wButtons = static_cast<WORD>(v);
+        state->Gamepad.sThumbLX = static_cast<SHORT>(v >> 16);
+        state->Gamepad.sThumbLY = static_cast<SHORT>(v >> 32);
+        state->Gamepad.bLeftTrigger = static_cast<BYTE>(v >> 48);
+        state->Gamepad.bRightTrigger = static_cast<BYTE>(v >> 56);
+        uint32_t r = g_fakeRight.load(std::memory_order_relaxed);
+        state->Gamepad.sThumbRX = static_cast<SHORT>(r & 0xFFFF);
+        state->Gamepad.sThumbRY = static_cast<SHORT>(r >> 16);
+    }
+    return true;
+}
+
 DWORD WINAPI HookXInputGetCapabilities(DWORD user, DWORD flags, XINPUT_CAPABILITIES* caps) {
+    if (user == 0 && g_fakeOn.load(std::memory_order_relaxed)) {
+        if (caps) {
+            std::memset(caps, 0, sizeof(*caps));
+            caps->Type = XINPUT_DEVTYPE_GAMEPAD;
+            caps->SubType = XINPUT_DEVSUBTYPE_GAMEPAD;
+            caps->Gamepad.wButtons = 0xF3FF;
+            caps->Gamepad.bLeftTrigger = caps->Gamepad.bRightTrigger = 0xFF;
+            caps->Gamepad.sThumbLX = caps->Gamepad.sThumbLY = caps->Gamepad.sThumbRX = caps->Gamepad.sThumbRY = -64;
+        }
+        return ERROR_SUCCESS;
+    }
     return Throttled(user, [&] { return g_XInputGetCapabilities(user, flags, caps); });
 }
 
@@ -330,7 +365,7 @@ DWORD WINAPI HookXInputSetState(DWORD user, XINPUT_VIBRATION* vibration) {
 }
 
 DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
-    DWORD r = Throttled(user, [&] { return g_XInputGetState(user, state); });
+    DWORD r = FakePad(user, state) ? ERROR_SUCCESS : Throttled(user, [&] { return g_XInputGetState(user, state); });
     if (r == ERROR_DEVICE_NOT_CONNECTED && state) std::memset(state, 0, sizeof(*state));
     if (r == ERROR_SUCCESS && state && !GameActive()) {  // another window is active: the pad looks idle
         std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
@@ -349,6 +384,19 @@ DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
 }  // namespace
 
 bool IsGameActive() { return GameActive(); }
+
+void SetFakePad(const XINPUT_GAMEPAD* pad) {
+    if (!pad) {
+        g_fakeOn = false;
+        return;
+    }
+    uint64_t v = pad->wButtons | static_cast<uint64_t>(static_cast<uint16_t>(pad->sThumbLX)) << 16 |
+                 static_cast<uint64_t>(static_cast<uint16_t>(pad->sThumbLY)) << 32 |
+                 static_cast<uint64_t>(pad->bLeftTrigger) << 48 | static_cast<uint64_t>(pad->bRightTrigger) << 56;
+    g_fakePacked = v;
+    g_fakeRight = static_cast<uint16_t>(pad->sThumbRX) | static_cast<uint32_t>(static_cast<uint16_t>(pad->sThumbRY)) << 16;
+    g_fakeOn = true;
+}
 
 std::atomic<bool> g_textEntry{false};
 void SetTextEntry(bool on) { g_textEntry = on; }

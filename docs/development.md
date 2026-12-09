@@ -97,7 +97,7 @@ without optimisation (`DS2FIX_NO_OPTIMIZE`).
 | Foundry third heartstone check (flag file `DS2Fix_foundrytest`, optional `delay=<s>`, `wait=<s>`, `karn=1`) | Local, on a Foundry save with Karn, with the recipe's flags (`docs/test-recipes.md`; see `src/foundrytest.h`) | Puts the third heartstone on Rm12's floor (and Karn by his wait spot), shortens the fix's wait to 5 s and checks that Karn is asked again and picks it up (`FoundryTest: RESULT PASS`, `SHOT foundry_karn_pickup`) |
 | Level-up hold check (flag file `DS2Fix_leveltest`, optional `delay=<s>`, `wait=<s>`, `scene=1`) | Local, in a running game session on a backup save (it gains a level; see `src/leveldefertest.h`) | Holds level-ups as a scene would (or waits for a real NPC dialogue with `scene=1`), gives the XP the level needs, checks the level stays until the hold ends and then goes up by one (`LevelTest: RESULT PASS`) |
 | Climb check (flag file `DS2Fix_climbtest`, optional `delay=<s>`, `wait=<s>`, `step=<s>`, `fps=60,240,0`, `vanilla=0`) | Local, in a running game session with Death on a climbable wall (see `src/climbtest.h`, recipe in `docs/test-recipes.md`) | Holds Forward / Back on the wall at each frame cap and compares the climbing speed; logs the dt the climb code gets, its per-frame snaps, how often the stuck check refused the move and its counter; then the last cap once more with the fix off (`ClimbTest: RESULT PASS` = same speed at every cap with the fix; "the fix is what helps" when the run without it is slower) |
-| Deathgrip swing check (flag file `DS2Fix_swingtest`, `place=x,y,z`, optional `face=`, `nubs=`, `caps=60,20,alt`, `alt=20/40`, `altframes=<n>`, `runs=<n>`, `runtime=<s>`, `click=<s>`, `mash=1`, `forward=0\|1\|both`, `camera=1`, `camoff=<deg>`, `delay=<s>`) | Local, at a Deathgrip hook (recipe in `docs/test-recipes.md`; see `src/swingtest.h`) | Puts Death at `place`, presses the gear button through the hooks at each frame cap (an alternating cap for a frame rate that jumps), logs every move state change and, per frame in the hook states, dt, position, heading, camera yaw and the distance to the Deathgrip target; `SwingTest: RESULT PASS` = as many hooks grabbed at every cap as at the first |
+| Deathgrip swing check (flag file `DS2Fix_swingtest`, `place=x,y,z`, optional `face=`, `nubs=`, `caps=60,20,alt`, `alt=20/40`, `altframes=<n>`, `runs=<n>`, `runtime=<s>`, `click=<s>`, `mash=1`, `forward=0\|1\|both`, `camera=1`, `camoff=<deg>`, `delay=<s>`, `hitch=<ms>,..`, `hitchat=zip\|pregrab\|grab\|jump\|wallrun`, `jumpat=<s>`, `pad=1`, `padgear=rt`) | Local, at a Deathgrip hook (recipe in `docs/test-recipes.md`; see `src/swingtest.h`) | Puts Death at `place`, presses the gear button through the hooks at each frame cap (an alternating cap for a frame rate that jumps), logs every move state change and, per frame in the hook states, dt, position, heading, camera yaw and the distance to the Deathgrip target, the move and speed per frame; optionally one long frame per try at a chosen moment, a jump, or a virtual XInput pad instead of keyboard / mouse; a new flag file after the RESULT starts another round in the same launch; `SwingTest: RESULT PASS` = as many hooks grabbed at every cap as at the first |
 | Portal flight check (flag file `DS2Fix_portaltest`, optional `count=<n>`, `wait=<s>`, `fps=<cap>`) | Local, in a running game session; the Ivory Citadel statue puzzle (Z3_LD_Rm02) for a verdict, any portal flight for numbers (see `src/portaltest.h`, recipe in `docs/test-recipes.md`) | Hooks the portal exit state (only with the flag file) and logs each flight at the current frame rate: push-out speed, the exit point, distance and speed per second, the stick and the move check's stuck counter, where it stopped and the closest it came to the grate (`PortalTest: RESULT PASS` = reached the grate, FAIL = stopped short, SKIP = no flight near it). Run at 60 and 144+ FPS and with F2 "Move: stuck check per time" off to compare |
 | Diagnostics check (flag file `DS2Fix_diagtest`, optional `delay=<s>`, `stall=<s>`) | Local, any game session, no gameplay or focus needed (see `src/diagtest.h`) | Header lines, patch summary and adapter line in `DS2Fix.log`; Export problem report (zip on the Desktop, left there: summary.txt first, README, the current log up to the export, DS2Fix.ini, CRCs, no Windows user name in text files, the Where block; with a save loaded, a `DS2Fix_devtest` with the summary's `goto=` line: start the probe with `delay=` long enough to load a save); a fake 12 s freeze of the game thread must give a `HANG` line with the stack, a hang dump and `Hang over`; a `Health:` line; hooks the Steam Cloud write in `steamclient64.dll` (passes every write through), a module the game unloads before DS2Fix's teardown, so closing the game afterwards and running `tools/exitcheck.ps1` checks a clean exit with such a hook (`DiagTest: RESULT PASS/FAIL`, with the run's error count not counting the probe's own `HANG` error) |
 | Shop check (flag file `DS2Fix_shoptest`, optional `wait=<s>`, `talk=0`, `fixed=<text>`, `rolled=<text>`) | Local, in a running game session with a `DS2Fix_devtest` that puts Death next to Vulgrim (see `src/shoptest.h`): `goto=Z1_OS_RN_5B/-15637,-19585,12720` (first world, his Z1_OS_05 spot), `goto=Z1_OS_06/18694,764,13090` (first world, Z1_OS_06 spot), `goto=Z2_OS_Cave/-18297,-7108,2950` (second world), `goto=Z3_AO_01/2671,-42671,-700` (third world); each ~250 units from his spawn point (media/worlds.bin) on the way in, no facing (goto sets none). `fasttravel=Z1_OS_05_Vulgrim_Icon_01` is no good: it arrives at Z1_OS_05's Start, far from him. Vulgrim is only at a spot once the story brought him there | Switches the save guard on for the session (box purchases autosave). Within 700 units of a spot it does the interact key's action (the context manager, `fixes::gun::test::Interact`) until the conversation opens and selects its merchant option itself (the movie's own `getDialogOptions` / `selectDialogOption` calls); gives gilt and coins; highlights the Legacy Artifact (row names from the game's `CallbackItemDetails` answers, Up / Down presses) and buys one: fixed result, item popup recognised and answered (`SHOT shop_fixed`); then the Gilded Box: rolled result, item popup open (`SHOT shop_rolled`), closed with Space. `ShopTest: RESULT PASS/FAIL/SKIP` |
@@ -256,8 +256,64 @@ Z2_OS_RN02a chain and the Z2_OS_RN06c cross, at 60, 30, 20 fps and a cap alterna
   the camera 40 degrees off (or behind Death) Death walks / jumps 40 degrees sideways (or backwards) and misses, at
   60 fps exactly as at 20. That is the reported "backwards or to the side": the jump goes where the stick points
   relative to the camera, at any frame rate. A wall run is what a wall hook does.
-Not covered: a pad (the probe drives keyboard and mouse), places other than these two, frame rates below 20, and the
-exact spots of the report (no save or location in it).
+Not covered then: a pad, places other than these two, frame rates below 20, and the exact spots of the report (no save
+or location in it).
+
+Second pass (2026-12-10, work/lowfps2; `DS2Fix_swingtest` with the new `hitch=`, `pad=`, `jumpat=` options, recipe in
+docs/test-recipes.md; 5 launches): **still nothing frame-rate dependent.**
+- **Single long frames** (a Sleep of 100 / 300 / 500 ms on the game thread) mid-zip, right before the grab switch
+  (target 167-217 units away), on the hook grab and in the CeilingJump, at 60 / 30 / 20 fps base (36 tries): the engine
+  clamps dt to 0.1 s (see the climb fix), so a hitch of any length is one 0.1 s step: the zip moves exactly 110 units
+  in it (1100 units/s), the jump 37.5 (375 units/s). Before the switch the next frame is already `Grab Ceiling` (the
+  overlap sphere still finds the hook; snap 170-217 units); on the grab nothing moves; in the jump the path goes on and
+  the next hook is grabbed. Every injected try grabbed hooks 1-3 (2 when the try started inside the chain), no zip
+  ended without a grab, no wall run, Death's heading stayed within 7 degrees of the chain in every hook state.
+- A probe artefact worth knowing: a try that started while Death was still in `GhostHook - Grab Air` from the previous
+  try (teleported back to the start) turned him 158 degrees back toward where he had been and he never zipped (3 of
+  12 tries at 60 fps). The grab keeps its direction from before the move. Not a player case (it needs a teleport
+  during the grab); the probe now holds Death at the start until he is out of every hook / traversal state.
+- **Controller**: DS2Fix can fake an XInput pad for the probe (`input::SetFakePad`, slot 0). The game looks for pads
+  only at startup (0x140744D25: XInputGetState per slot, a pad device object for each answer that isn't "not
+  connected"), so the pad must be plugged in before that (`swingtest::InstallEarly`); then the HUD shows the pad glyphs
+  and the gear button is **RT** (RB does nothing). With RT and the stick free: hooks 1-3 at 60, 20 and alternating
+  20 / 40, same chain as the keyboard. With the left stick held forward and the camera 90 degrees off the chain (the
+  pad's right stick could not turn it in that launch: the probe dropped the right stick, fixed since), Death ran 90
+  degrees sideways (heading 271 / 268) and never zipped, at 60 and at 20 alike: the same camera-relative behaviour
+  as the keyboard.
+  With the right stick passed through and the camera turned along the chain with it: stick forward + RT gives hooks
+  1-3 at 60, 20 and alternating 20 / 40 (2 tries each, heading within 7 degrees); with the camera 37 degrees off,
+  Death heads 41 degrees sideways and falls at 60 and at 20 alike; alternating every frame between 20 and 40 plus one
+  200 ms frame mid-zip / before the switch / on the grab / in the jump, stick forward: hooks 1-3 in all 4 tries.
+- **Ceiling or wall: decided by the hook, not by the approach.** The OnBeamNub / OnBeamNubCeiling conditional
+  (0x1404BA358) runs the overlap (0x140694478: sphere radius conditional +0x34 at the point 10 units ahead), keeps the
+  first phantom of the wanted traversal type (+0x20), stores it on the character (+0xDC8 / +0xDD0 / +0xDD8) and then,
+  for the ceiling / wall variants (+0x24 = 1 / 2), reads the hook phantom's own world transform (0x14014E710 on
+  phantom +0x60) and tests -axis.z > 0.7 (0x1404BA766..0x1404BA794: constants -0, -0, 1 and 0.7): the hook's axis
+  pointing down = ceiling. No contact normal and nothing from the approach, the frame step or Death's position enters
+  it, so a ceiling hook cannot turn into a wall run because of a big step: the same hook always gives the same
+  branch. (Ceiling hooks are placed with rotation (0, 90, x): the axis points down; wall hooks (0, 0, yaw): flat.)
+  The state data (scripts.obsp) lists the zip's transitions as `--(OnBeamNubCeiling)` (its parameter is named
+  `Orientation`), `--(OnBeamNub)-(OnWallRunL)` / `-(OnWallRunR)` (a WallRunConditional picks the side of a horizontal
+  wall run at a wall hook), `--(OnBeamNubLeft)` and `--(OnBeamNub From WallRunV)`: every wall run that follows a zip
+  starts at a wall hook (the CeilingJump's own transitions were not traced; no try ever left it into a wall run).
+- **Hooks next to a wall** (Z2_OS_RN06c: three ceiling hooks along +y, the third 350 units before the wall that holds
+  two wall hooks): the chain from the ledge with the stick free grabs hooks 1-3 and jumps from the third toward the
+  wall at 60 / 30 / 20 / alternating 20 / 40 (2 tries each); Death stops 150 units before it (y -1652..-1664) and
+  falls straight down: no wall contact, no wall run. Put in the air under the third hook (zip straight at the hook
+  that sits 350 units from the wall; 9 tries per cap: no hitch, 200 ms and 500 ms frames mid-zip, before the switch
+  and in the following jump): Grab Ceiling in 36 of 36 tries, 0 wall runs, heading within 9 degrees. From the side
+  and below (230 units off, 270 lower, Death turned 36 degrees; with and without a 500 ms frame before the switch):
+  Grab Ceiling at 60 / 20 / alternating, snap 187-217 units. With the stick held forward from the ledge Death walks
+  off it before a hook is in reach (0 zips, every cap).
+- **Wall hooks** (`z*_trv_gh_nub`, `_nub_d`): no Deathgrip target from the ground or a fall (target type 0 at 180-600
+  units, facing them, at Z2_OS_RN06c (6592,-1504,-2048/-2304) and Z2_OS_RN06d (19808,-20672,-1728/-1472)); the
+  state names (`Grab From WallRunV / L / R`) suggest they are meant to be reached during a wall run. A plain run + jump at the RN06d wall gives `Jump`, not a wall run
+  (enemies there knock Death about), and Z1_MD2_Rm07 (the wall run tutorial scene's room, hooks at
+  (288 / 608,-30784,15776)) puts Death into water at the goto point. So wall runs at low frame rates are not measured:
+  a wall-run spot reachable by goto is still missing. Static hint for that check: the wall-run state class is
+  PlayerTraversalWallRun (desc PlayerTraversalWallRunDesc, condition WallRunConditional); the model of a frame-rate bug
+  in traversal is the climb stuck check (per-frame distance threshold), which a wall run would show as falling off
+  early at high frame rates, not low ones.
 
 ## How the lift, horse aim and arena fixes work (reported in play, 2026-12-02)
 

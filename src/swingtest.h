@@ -18,10 +18,27 @@
 //      nubs grabbed ("Traversal BeamNub Grab Ceiling" entered next to them) and how many zips ended some other way.
 // "SwingTest: RESULT PASS" when every cap grabbed as many nubs as the first cap, FAIL otherwise (with the numbers),
 // SKIP when no try at the first cap grabbed a nub. Zero cost without the flag file.
+// More options (2026-12-10):
+//   hitch=<ms>[,..] + hitchat=zip|pregrab|grab|jump|wallrun[,..]: one long frame (Sleep on the game thread) per try at
+//      that moment (mid-zip = 3rd zip frame, pregrab = zipping with the target within `pregrab=<units>` (220), grab =
+//      first hook grab frame, jump = 3rd CeilingJump frame, wallrun = 5th wall run frame); try n uses hitch
+//      n % count and moment n / count; `runs` defaults to hitches x moments; `hitchnth=<n>`: at the n-th time
+//      the moment comes (3 = the third hook's zip / jump). The engine clamps dt to 0.1 s, so any
+//      hitch is one 0.1 s step for the game.
+//   jumpat=<s>: press Jump that long into each try (run at a wall with forward=1: a wall run where the wall allows one).
+//   pad=1 (+ padgear=rt|lt|rb|lb|a|b|x|y, default rt, the game's gear button; padstick=<0..1>): a virtual
+//      XInput pad in slot 0 instead of keyboard / mouse (input::SetFakePad). Plugged in at startup (InstallEarly)
+//      because the game looks for pads only then; the camera is turned with its right stick.
+// Before each try Death is held at `place` until he is out of any hook / traversal state (max 4 s): a try started in
+// one carries the old state's target direction over. A new DS2Fix_swingtest dropped in the game folder after the
+// RESULT line starts another round with its own options (other places: dev.py goto first).
 // Example (Kingdom of the Dead ceiling hook chain, Z2_OS_RN02a): see docs/test-recipes.md "Deathgrip swing points".
 #include <string>
 
 namespace swingtest {
 // After fixes::gearscroll, fixes::cutsceneskip and fixes::framelimiter.
 void Install(const std::wstring& gameDir);
+// In DllMain right after input::InstallEarly: with `pad=1` in the flag file, plugs the virtual pad in before the game
+// looks for pads (it does so once at startup, 0x140744D25). Reads the file only.
+void InstallEarly(const std::wstring& gameDir);
 }  // namespace swingtest

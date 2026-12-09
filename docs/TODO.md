@@ -291,6 +291,14 @@ Open decisions:
   chain (the hook jump faces the stick, camera-relative); a wall hook ends in a wall run by design. Left: the user
   tries a swing chain by hand at a 20 / 30 cap (feel, and with a pad), and the reply to the player (hold no direction
   or point the camera along the hooks; the press during the jump grabs the next hook).
+  Second pass on work/lowfps2 (2026-12-10): single long frames (100-500 ms mid-zip, before the grab switch, on the
+  grab, in the jump; 60 / 30 / 20 base) change nothing (the engine clamps dt to 0.1 s: one 0.1 s step); a virtual
+  XInput pad (RT = gear) behaves like the keyboard at 60 / 20 / alternating 20 / 40 (stick free, stick forward with the
+  camera along the chain or 37 degrees off, every-frame 20 / 40 plus a 200 ms frame); hooks next to a wall
+  (Z2_OS_RN06c) give no wall run at any rate or hitch; the ceiling / wall choice is the hook's own orientation
+  (0x1404BA75B), not the approach or the frame step. Left: wall runs at low frame rates (the wall hooks tried were no
+  Deathgrip target from the ground or a fall; no wall-run spot reachable by goto yet: needs a recipe or the user's
+  hand check), and the user's feel check above.
 - [ ] **Map icon size** (2026-12-09, player comment: "the icons on the map are veeeery tiny"): the world map draws
   its icons at a fixed pixel size (`size * IconScreenSizeScale^2 / 2` px, docs/development.md, map icons), so they
   get small at 1440p / 4K. Fix: scale MapParams IconScreenSizeScale (+0x30, read in worldmap.cpp OnMapZoom) or the icon draw; DS2Fix's

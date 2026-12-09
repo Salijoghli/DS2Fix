@@ -502,6 +502,26 @@ its state chain before reading it as a failure. A second spot with a wall hook n
 `nubs=6592,-2880,-1728;6592,-2368,-1728;6592,-1856,-1728;6592,-1504,-2048;6592,-1504,-2304;6080,-2368,-1728;7104,-2368,-1728`
 (three ceiling hooks, then the wall hook is out of reach).
 
+Long single frames (hitches), same place, ~4.5 min: add `hitch=100,300,500`, `hitchat=zip,pregrab,grab,jump`,
+`caps=60,30,20`, `runtime=6`, `forward=0` (runs default to 12 = every hitch at every moment). Each try logs
+`SwingTest: +<t> s HITCH <ms> ms <moment> in '<state>'` and the frame after it (`moved 110.0` in the zip, `37.5` in the
+jump: the engine clamps dt to 0.1 s, so every hitch is one 0.1 s step), then `try <n> at <cap>: <ms> ms frame <moment>
+injected`. Expected: 3 nub grabs per try (2 when the try started inside the chain), 0 wall runs, heading within ~7
+degrees of the chain in every hook state, `RESULT PASS`. `hitchnth=<n>` puts the hitch at the n-th time the moment
+comes (3 = the third hook). Next to a wall: Z2_OS_RN06c with `place=6592,-2200,-1880` (in the air under the third
+ceiling hook, 350 units before the wall), `face=6592,-1504,-1880`, `click=0.05`, `runtime=4`: every try zips to that
+hook; expected `Grab Ceiling` and 0 wall runs at every cap and hitch.
+
+Controller (virtual XInput pad, no real pad needed), same place: `pad=1`, `padgear=rt` (the game's gear button on the
+pad; the HUD's gear icon shows "RT" once the game has the pad), `forward=both`, `camera=1` (turned with the right
+stick: the game ignores the mouse once a pad is in), `caps=60,20,alt`, `runs=4`. Needs `pad=1` in the file at launch:
+the game looks for pads only at startup. `camoff=40` for the camera 40 degrees off.
+
+Rounds in one launch: after `SwingTest: RESULT`, drop a new `DS2Fix_swingtest` into the game folder (for another
+place first `python -I tools/session/dev.py "goto=<region>/<x>,<y>,<z>"`); it starts with its own options after its
+`delay` (default 3 s). Wall hooks (`z*_trv_gh_nub`) are no Deathgrip target from the ground or a fall (RN06c, RN06d:
+target type 0 at 180-600 units); a wall-run spot reachable by goto is still missing.
+
 ## Abyssal Forge balls (balltest stuck=1)
 
 Shadow Helm bridge (#42), launch 1:

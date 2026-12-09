@@ -81,4 +81,8 @@ bool PlayStationPad();
 // XInputGetState without DS2Fix's pad filter (what the pad really does), idle while another window is active.
 // An empty slot is answered from the same cache as the game's calls (re-checked every 2 s).
 DWORD ReadPad(DWORD user, XINPUT_STATE* state);
+// Test probes only (swingtest): a virtual pad in slot 0. While set, the game's XInputGetState / GetCapabilities for
+// slot 0 answer "connected" with this state (the pad filters still run on it); nullptr takes it away again (slot 0
+// then answers as before). Any thread.
+void SetFakePad(const XINPUT_GAMEPAD* pad);
 }  // namespace input
