@@ -41,15 +41,19 @@ void AddPadStateFilter(void (*fn)(DWORD user, XINPUT_GAMEPAD& pad));
 // Filters run on every raw mouse event before the game sees it (game window thread; up to 6, in the order they
 // were added; not while the DS2Fix menu is open). A filter may clear button flags to hide a press from the game.
 void AddMouseFilter(void (*fn)(RAWMOUSE& m));
-// True while one of the game's windows is the active (foreground) window. No input may reach the game or a DS2Fix
+// True while one of the game's windows is the active (foreground) window, or in a test session (testinput.h: probes
+// and the session tools drive the game, also from the background). No real input may reach the game or a DS2Fix
 // feature otherwise; the helpers below are the only way features read keys / the pad or send keys themselves.
 bool IsGameActive();
+// True only while one of the game's windows really is the active window (test session or not).
+bool IsForeground();
 // A DS2Fix text entry is open (fixes/rename.cpp: a weapon name being typed): KeyDown, HotkeysAllowed and
 // PressedBindableKey see no key meanwhile, so no DS2Fix hotkey (menu key, HUD key, ...) fires while the player types.
 // Any thread.
 void SetTextEntry(bool on);
 bool TextEntry();
-// GetAsyncKeyState(vk) is down, and the game is active (not a key typed in another app).
+// GetAsyncKeyState(vk) is down and the game is in front (not a key typed in another app), or the test input layer
+// has the key down (test session).
 bool KeyDown(int vk);
 // DS2Fix's key bindings (menu key, HUD key) may act now: the game is active, no Alt or Windows key is held (Alt+Tab,
 // Win+... belong to Windows), and the game has been the active window for 0.3 s (not the press that brought it back).
@@ -59,17 +63,22 @@ bool HotkeysAllowed();
 // For a key row waiting for a key: the first key held now that config::KeyBindable accepts (not Esc, which cancels),
 // or 0; always 0 while Alt or a Windows key is held (Alt+Tab is never taken) or another app is active.
 int PressedBindableKey();
-// The physical key state, also while another app is active. Only for noticing keys that are up (lost releases),
-// never to act on a press.
+// The physical key state, also while another app is active (test session: the test input layer's keys, and real keys
+// only while the game is in front). Only for noticing keys that are up (lost releases), never to act on a press.
 bool PhysicalKeyDown(int vk);
-// SendInput of one event, only while the game is active (it would go to the other app). True if sent.
+// One key / mouse event into the game. Normally SendInput, only while the game is in front (it would go to the other
+// app). In a test session the test input layer (testinput.h) instead: never SendInput, works in the background. True
+// if sent.
 bool Send(const INPUT& in);
-// Test probes only (cursortest): Alt+Tab, also while another window is active, to switch away from the game and back
-// the way a player does. True if sent.
+// Test probes only (cursortest): Alt+Tab, to switch away from the game and back the way a player does. Real input to
+// Windows: in a test session only while the game is in front (else it would switch the user's windows). True if sent.
 bool SendAltTab();
-// The Windows cursor position (screen), whatever window is active. Only for mapping positions (borderless maps the
-// game's own reads between window and back buffer pixels; probes check that), never to act on input.
+// The cursor position the game reads (screen pixels), whatever window is active: the Windows cursor, or in a test
+// session with the game in the background the test cursor. Only for mapping positions (borderless maps the game's own
+// reads between window and back buffer pixels; probes check that), never to act on input.
 bool CursorPos(POINT& p);
+// Probes only (restest): puts that cursor at screen x, y (the Windows cursor unless the test cursor is in use).
+void MoveCursor(int x, int y);
 // Hooks the exe's GetCursorPos import (borderless); returns the original, or null.
 void* HookCursorPosImport(void* replacement);
 // The device the player used last: true = the pad (a button, stick or trigger), false = keyboard / mouse (a key or
@@ -82,7 +91,8 @@ bool PlayStationPad();
 // An empty slot is answered from the same cache as the game's calls (re-checked every 2 s).
 DWORD ReadPad(DWORD user, XINPUT_STATE* state);
 // Test probes only (swingtest): a virtual pad in slot 0. While set, the game's XInputGetState / GetCapabilities for
-// slot 0 answer "connected" with this state (the pad filters still run on it); nullptr takes it away again (slot 0
-// then answers as before). Any thread.
+// slot 0 answer "connected" with this state (the pad filters still run on it; never blanked while another window is
+// active, so it drives the game in the background); nullptr takes it away again (slot 0 then answers as before). Any
+// thread.
 void SetFakePad(const XINPUT_GAMEPAD* pad);
 }  // namespace input

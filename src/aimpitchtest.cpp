@@ -1,4 +1,4 @@
-// Aim pitch probe (see aimpitchtest.h). Input goes in through SendInput like a real mouse / keyboard, on the game
+// Aim pitch probe (see aimpitchtest.h). Input goes in through input::Send like a real mouse / keyboard, on the game
 // thread at the start of a frame (framelimiter tick), so the game reads it through its normal raw input path.
 
 #include "aimpitchtest.h"

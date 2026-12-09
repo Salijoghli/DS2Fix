@@ -20,7 +20,7 @@
 //      ones, the rendered FOV and offsets are back, the HUD, freeze and input block are released, and DS2Fix.ini is
 //      unchanged byte for byte. "CamEdTest: RESULT PASS|FAIL|SKIP".
 // Needs: Death standing on open ground (no wall right behind the camera, no rail camera), no enemies close by, and the
-// game window in the foreground (Esc is sent with SendInput).
+// game window in the foreground or a test session (Esc is sent with input::Send).
 #include <string>
 
 namespace camedtest {

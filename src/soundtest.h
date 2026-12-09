@@ -10,7 +10,7 @@
 // roll's own sounds) the rolls it was missing from, plus voices stopped by the voice limit and refused events during
 // the phase. Then "SoundTest: RESULT PASS|FAIL|SKIP": PASS = every such event came with every performed roll in every
 // phase; SKIP = no roll seen. The trigger callers (return addresses) are logged once, to find the animation trigger code.
-// Needs: Death on open, flat ground with room ahead (rolls go forward), no enemies, the game window in the foreground.
+// Needs: Death on open, flat ground with room ahead (rolls go forward), no enemies, the game window in the foreground or a test session.
 // Flag file content: "delay=<s>" waits that much longer before starting, "rolls=<n>" rolls per phase (2-32,
 // default 8), "fps=60,0,30" the gameplay caps of the phases (0 = uncapped; default 60,0), "rollkey=0x.." /
 // "forwardkey=0x.." override the keys (Windows VK codes). The frame rate cap goes back to [FrameLimiter] MaxFps after.

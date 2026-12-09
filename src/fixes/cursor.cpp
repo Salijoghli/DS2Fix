@@ -67,7 +67,7 @@ void Note(int c, int corrections) {
 
 int WINAPI HookShowCursor(BOOL show) {
     int corrections = 0;
-    if (cursorlogic::KeepVisible(show != FALSE, input::IsGameActive())) {
+    if (cursorlogic::KeepVisible(show != FALSE, input::IsForeground())) {
         Note(cursorlogic::Shown(RealShowCursor, corrections), corrections);
         g_hidesSkipped.fetch_add(1, std::memory_order_relaxed);
         return cursorlogic::kSkippedHideResult;

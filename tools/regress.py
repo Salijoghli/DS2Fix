@@ -490,7 +490,6 @@ def in_game(drv, parts, tl, extra):
     if not drv.running():
         return watch
     if 'menu' in parts:
-        drv.focus()
         rc, out = run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
                        os.path.join(REPO, 'tools', 'modmenutest.ps1'), '-Attach', '-Label', 'R'],
                       timeout=limit(MENU_DUR))
@@ -504,7 +503,6 @@ def in_game(drv, parts, tl, extra):
         rc, out = run([PY, '-I', os.path.join(SESSION, 'dev.py')] + SAMAEL + ['--timeout', str(limit(SCENE_DUR))],
                       timeout=limit(SCENE_DUR) * 2)
         print(out.strip()[-600:], flush=True)
-        drv.focus()
         follow(drv, watch, ['CutsceneTest'], max(t1 + limit(SCENE_DUR), time.time() + 30))
         if not (watch.st.get('CutsceneTest') or {}).get('result'):
             watch.stuck.setdefault('CutsceneTest', 'no RESULT within %d s of the Samael setup (dev.py exit %d)' %

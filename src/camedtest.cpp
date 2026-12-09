@@ -521,7 +521,7 @@ void Install(const std::wstring& gameDir) {
     g_dir = gameDir;
     g_outDir = gameDir + L"DS2Fix_camedtest_captures\\";
     CreateDirectoryW(g_outDir.c_str(), nullptr);
-    menu::SetAfterDrawListener(&AfterDraw);
+    menu::AddAfterDrawListener(&AfterDraw);
     fixes::framelimiter::AddTickListener(&OnTick);
     logger::Info("CamEdTest: probe on ({}; delay {:.0f} s)", g_fromMenu ? "opened from the pause menu" : "opened from gameplay",
                  g_delay);

@@ -229,7 +229,7 @@ DWORD WINAPI Run(LPVOID) {
         WaitFor(true, 3);
     }
     if (!g_pauseMenu.load()) {
-        logger::Write("StillTest: RESULT SKIP the pause menu didn't open (game window not in front?)");
+        logger::Write("StillTest: RESULT SKIP the pause menu didn't open");
         return 0;
     }
     logger::Info("StillTest: pause menu open (GPU {} in gameplay before)", GpuText(gpuPlay));

@@ -69,14 +69,22 @@ without optimisation (`DS2FIX_NO_OPTIMIZE`).
 
 ## Testing
 
+**Every test runs with the game in the background** (2026-12-10): the user keeps using the PC while a session runs.
+In a test session (a probe flag file `DS2Fix_<name>test`, `DS2Fix_devtest` included, in the game folder at launch) the
+game window opens without the focus behind the other windows and never takes it, probes and the session tools drive it
+through DS2Fix's test input layer (no SendInput: nothing lands in the user's window), the user's real input never
+reaches it while it is in the background, and screenshots are the game's own picture. No tool brings the game to the
+front. Details: [How background test sessions work](#how-background-test-sessions-work). The only foreground checks
+are `cursortest` (Alt+Tab; it SKIPs in a background session) and `tools/bgtest.ps1` (real input across focus changes).
+
 | Check | Where | What it catches |
 |---|---|---|
 | Regression suite (`python -I tools/regress.py`, map in `docs/regression.md`) | Local, after every merge into test/v05 and before every release (a FAIL blocks the release) | Every confirmed fix: the unit tests, then ONE game launch (~10 min, session scripts, shipped DS2Fix.ini, never saves) with the regression probes staggered by `delay=` at the meadow, the Mod Settings tour, the Samael intro with Esc, the exit check and the restore hash check; one table, exit code non-zero on any FAIL |
 | HUD hidden check (flag file `DS2Fix_hudhidetest`, optional `delay=<s>`, `timeout=<s>`) | Local, in a running game session, part of the regression launch (see `src/hudhidetest.h`) | Every HUD part forced on as the game's movie does it, then `[HUD] HideAll` on (the H key) and the Hidden rows: the boss bar, potion slots, ammo pips, overheat meter and Soul Splitter prompt must stay hidden in every sample (`HudHideTest: RESULT PASS/FAIL/SKIP`) |
 | Unit tests (`ds2fix_tests`) | `build.bat` and GitHub Actions | Pattern parsing/scanning, ini parsing, a malformed or overlapping patch table, graphics preset table (valid values, each preset recognised, one change = Custom) |
 | Patch check (`patchcheck`) | `build.bat` (needs the game exe, so not on CI) | A pattern that no longer matches or matches twice, a hook at the wrong address, a skip target that isn't an instruction boundary or leaves the function |
-| Game driver (`tools/play.ps1`) | Local, launches the game | Scripted launch, key presses (DirectInput-visible scan codes), mouse clicks and screenshots, e.g. to load the save and compare a setting visually |
-| Test session scripts (`tools/session/`, README there; recipes in `docs/test-recipes.md`) | Local, a combined in-game session: one backup, several launches | Backup once, launch into the world with a watcher that screenshots every probe `SHOT` line, drive keys / mouse / F2, close with the exit check, then restore: the launch's logs kept, new files moved aside (never deleted), every backed-up file, the game folder's file set, the DS2Fix backups folder and the Desktop zips checked against the backup (`ALL MATCH`, `SAME FILE SET`, `BACKUPS SAME`, `SAME ZIPS`) |
+| Game driver (`tools/play.ps1`) | Local, launches the game (in the background) | Scripted launch, key presses (scan codes), mouse moves / clicks / wheel and screenshots (the game's own picture), all through DS2Fix's test input layer, e.g. to load the save and compare a setting visually |
+| Test session scripts (`tools/session/`, README there; recipes in `docs/test-recipes.md`) | Local, a combined in-game session: one backup, several launches; the game in the background | Backup once, launch into the world with a watcher that screenshots (the game's own picture) every probe `SHOT` line, drive keys / mouse / F2 through the test input layer, close with the exit check, then restore: the launch's logs kept, new files moved aside (never deleted), every backed-up file, the game folder's file set, the DS2Fix backups folder and the Desktop zips checked against the backup (`ALL MATCH`, `SAME FILE SET`, `BACKUPS SAME`, `SAME ZIPS`) |
 | Smoke test (`tools/smoketest.ps1`) | Local, launches the game | Launches via Steam, waits for the main menu, closes the game, and checks `DS2Fix.log` for every expected hook/startup line and for crash or failure lines, and the exit (`tools/exitcheck.ps1`) |
 | Exit check (`tools/exitcheck.ps1`, optional `-Log <path>`) | Local, after a game run closed normally (the smoke test runs it) | The last run in the log has `DS2Fix: the game is closing`, then `DS2Fix: closed cleanly` (logged after DS2Fix's static teardown), and no new `CRASH`, first-chance exception or `HANG` line in between (the run summary's indented repeats of earlier ones don't count) |
 | Mod Settings layout preview (`build/modpreview.exe [out_dir]`, built with the tests from `tools/modpreview`) | Local, no game | Draws every Mod Settings tab with the page's own layout maths (`src/modpagelogic.h`, rows from the registry via `src/modpagetabs.h`) for every screen of the unit tests, whole and cropped, as `build/modpreview/<tab>_<W>x<H>_<whole\|cropped>.svg` plus `index.html`, and prints each tab's columns, slots and lone rows. Placement only (boxes, text, tab strip, list area, scroll bar), no game art |
@@ -108,6 +116,44 @@ without optimisation (`DS2FIX_NO_OPTIMIZE`).
 | Black bars check (flag file `DS2Fix_barstest`, optional `delay=<s>`, `hold=<s>`, `watch=<s>`, `force=0`, `lockon=0`, plus dev toolkit lines) | Local, in a running game session with Death in gameplay (see `src/barstest.h`) | For each bar set (cutscene, lock-on) and source (`forced`: the probe sets the camera's flag; `lockon`: it holds the Focus key, needs an enemy in reach; `scene`: cutscene bars the game switches on while it watches, e.g. after `goto=<region>` + `scene=<name>` lines in the flag file): the game's draw (bar height against `blackbarslogic::BarHeight`, back buffer top rows black), then hidden (no draw, kept height 0, the scene visible in the top rows); per-0.25 s lines, `SHOT bars_<set>_<source>_<game|hidden>` and `BarsTest: RESULT PASS/FAIL/SKIP`; settings switched in memory only |
 | Minimap markers check (flag file `DS2Fix_minimaptest`, optional `delay=<s>`, `hold=<s>`, `sizes=<w>x<h>,...`, `res=<w>x<h>`) | Local, in a running game session with the minimap up (see `src/minimaptest.h`; recipe in test-recipes.md) | At the start size and each live size (default 21:9 2560x1080, 32:9 3840x1080, 16:10 1920x1200, then back; never saved), the game's marker placement (fix off) and DS2Fix's (on): every minimap draw's marker ring and each marker's place on screen against the minimap clip as the movie draws it (getBounds through Stage.visibleRect); per phase the offset in stage units, markers outside, `SHOT minimap_<W>x<H>_<game|fixed>`; `MinimapTest: RESULT PASS/FAIL/SKIP` (PASS: no marker outside with the fix at every size, its ring where the game has it at 16:9, at 16:9-or-narrower sizes exactly the game's placement for that size started fresh) |
 | Graphics test (`tools/gfxtest.ps1`) | Local, launches the game | Switches every graphics setting in game (DS2Fix.ini untouched) and checks that the picture changes and comes back and that each module reports the value: post effects, ambient occlusion (and the depth buffer it found), the game's SSAO override, stable lighting, draw distance, FPS cap; applies each graphics preset and checks every value it sets, Custom after one change, and Original against Ultra+ on screen. `-ShadowSweep` adds the restart-only shadow resolutions. `-Places default` (tools/gfxplaces.txt) runs it at several places in one launch, Death put there by the dev toolkit (meadow, Tri-Stone, lava inside and out, Psychameron rune doors): the natural effects along a camera turn count there (heat haze, the game's light fades, depth of field, draw distance), Death's shadow is checked by taking him out of the scene with StableLights on and off, and frame times from each arrival are reported; `-Renderers DirectX9,Vulkan` repeats it per renderer (session-only switch), with stability lines, DXVK errors, contact sheets per place and a setting x place matrix (tools/gfxsheets.py) |
+
+### How background test sessions work
+
+`src/testinput.cpp` (pure parts in `src/testinputlogic.h`, unit tested in `tests/test_testinput.cpp`). Installed in
+DllMain before borderless (its window / cursor import hooks sit under borderless's) and only when a probe flag file
+(`DS2Fix_<name>test`) is in the game folder: players never get any of it. What the game reads, and what answers it:
+- **Keyboard and mouse** come from Raw Input. The window procedure (0x1400A19E4) handles WM_INPUT (0x1400A1CD7) only
+  while `GetForegroundWindow` is its window, the input system (0x1407450B4) only while `GetFocus` is, then calls
+  `GetRawInputData`. A test event is a WM_INPUT posted to the window with a made-up handle (high bits `0x7E57`) that
+  input.cpp's `GetRawInputData` hook answers from a ring of 512 events; while the game is in the background its
+  `GetForegroundWindow` / `GetFocus` imports answer with its window; `DefWindowProcA` never sees the made-up handle.
+  input.cpp still blanks every real event while the game isn't the active window (no `RIDEV_INPUTSINK` anyway).
+- **Left / right Shift, Ctrl, Alt**: the key handler (0x140751B38) asks `GetAsyncKeyState` for the side: the test key
+  state answers (and `input::KeyDown`, so DS2Fix's own hotkeys such as F2 see test keys).
+- **The menus' pointer**: `GetCursorPos` (0x140752660, only while `GetFocus` is the window) and the gameplay recentring
+  (`SetCursorPos`, 0x140752700) use a test cursor while the game is in the background (moved by test mouse moves,
+  clamped to the client area; borderless's mapping wraps it as before). The Windows cursor never moves. While the game
+  is the active window (the user clicked into it) the test cursor follows the Windows cursor and test moves move it.
+- **Text**: the layer posts WM_KEYDOWN / WM_KEYUP like the legacy messages (lParam bit 25 marks them) and the WM_CHAR
+  itself (`ToUnicodeEx` with the test key state); the `TranslateMessage` hook skips marked messages. No legacy mouse
+  messages: the window procedure and its subclass (0x140DA43A0) ignore them, DS2Fix's menu reads raw input.
+- **Pad**: the virtual pad (`input::SetFakePad`) is never blanked in the background; a real pad is.
+- **DirectInput**: this build of the game creates no DirectInput device, so there is nothing to answer there.
+- **Focus**: the game creates its window visible and Windows activated it at once (seen in the first try): the main
+  window is created without `WS_VISIBLE` and shown with `SW_SHOWNOACTIVATE` at the bottom of the Z order; `ShowWindow`
+  shows without activation, `SetForegroundWindow` / `SetFocus` do nothing and `SetWindowPos` never changes the Z order
+  while the game is in the background. Steam's own launch window may still take the focus for a moment.
+- **Power throttling** of the background process is turned off (`SetProcessInformation`), so timings match the front.
+- **Session tools**: `drv.py` / `play.ps1` post the registered message `DS2Fix.TestInput` to the game window (wParam =
+  kind | SendInput flags << 8 | data << 32, lParam = x | y << 32; kinds key, mouse, screenshot, cursor). A screenshot
+  request is answered after the overlay is drawn (menu after-draw listener): the full back buffer as
+  `%LOCALAPPDATA%\DS2Fix test shots\<id>.bmp`, which the tool reads and deletes.
+- `input::Send` (every probe, and DS2Fix's features that send keys) goes into the layer in a test session;
+  `input::IsGameActive` is true there, `input::IsForeground` says whether the window really is in front.
+Log lines: `TestInput: test session (<flag file>) ...`, `TestInput: game window ... created hidden, shown without taking
+the focus, behind the other windows`, `Background: (test session) first frame with the game window in the background`,
+`TestInput: the game asked for the focus (...) ... not given`, and `Input: (test session) real <keyboard|mouse> event #n
+reached the game window` for the first 3 real events (none while the game stays in the background).
 
 ### Code layout
 

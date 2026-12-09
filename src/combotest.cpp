@@ -1,6 +1,6 @@
 // Key combo modifier test probe (see combotest.h).
 //
-// The keys are sent with SendInput like a real keyboard, on the game thread at the start of a frame, so they take the
+// The keys are sent with input::Send like a real keyboard, on the game thread at the start of a frame, so they take the
 // game's normal raw input path through DS2Fix's key combo filter. The probe's own key filter is added after that one
 // (when the check starts, long after keycombos installed its filter), so it sees exactly the key events the game gets:
 // rewritten (combo key -> spare key, a tap's release -> the modifier's press), hidden ones (VKey 0xFF) left out, and

@@ -11,6 +11,10 @@ Writing the flag files (Git Bash, game folder in `$G`): `printf 'god=1\ngoto=Z1_
 check: `set=<Section>/<Key>=<value>` lines (live, through the same path as F2 / Mod Settings, never written to
 DS2Fix.ini; logged `Dev: set [Section] Key: <old> -> <new> (this session only, DS2Fix.ini unchanged)`).
 
+The game runs in the background in every recipe (see docs/development.md "How background test sessions work"): it
+opens behind the other windows, the probes and `tools/session/` drive it through DS2Fix, screenshots are its own
+picture. Never bring it to the front; "the game window in front" in a probe's header means "or a test session".
+
 Planning launches: after a new build the first launch is **Plain** (it catches a crash in default settings). Then
 bundle: probes that only watch can share a launch with anything; at most one key-pressing probe per launch unless their
 `delay=` keeps them apart (jumptest ~1 min, phototest ~1 min, aimpitchtest ~30 s, itemtexttest ~3 min); menu tests
@@ -694,7 +698,7 @@ Simulated (default `mode=sim`): the probe opens the character menu with the inpu
 0x10, O by default; never the key of command 0x11, I, which opens the PAUSE menu: session 2026-12-02 pressed I and left
 the game paused for 3 min), then lets the fix see it as drawing nothing. A key that opens the pause menu ends in
 `RESULT menu SKIP the key opened the PAUSE menu ...`; after any result the probe presses Esc (held, up to 5 times)
-until gameplay is back. The game window must be in front; nothing else presses keys. Expected: `ScriptFixTest: menu: sim (keys ...)`,
+until gameplay is back. Nothing else presses keys in the game (the game may be in the background). Expected: `ScriptFixTest: menu: sim (keys ...)`,
 `ScriptFixTest: menu menu open: active ui_inventory/..., under it ui_hud/hud..., ...`, `ScriptFixTest: SHOT
 menustuck_1_menu_open`, `MenuStuck: probe: the active menu window now counts as drawing nothing`, `MenuStuck: <window>
 is the active window but none of its N movie(s) drew for 1.0 s while the gameplay HUD shows (probe: simulated) (...);

@@ -2,6 +2,13 @@
 # Run every script with `python -I` (isolated: no imports from the current folder); each one puts its own folder on
 # sys.path to find this module.
 #
+# The game runs in the background: the user keeps using the PC while a session runs. Nothing here brings the game to
+# the front, sends real input (SendInput) or grabs the screen. Keys, mouse and screenshots go to DS2Fix's test input
+# layer (src/testinput.h) as the registered window message "DS2Fix.TestInput" posted to the game window; DS2Fix turns
+# them into the input the game reads and answers screenshot requests with the game's own picture. That layer is on in
+# a test session only: a probe flag file (DS2Fix_<name>test) in the game folder at launch. launch() writes a plain
+# DS2Fix_devtest (god=1) when there is none, and deletes it again once the game is up.
+#
 # Paths (environment variables override the discovered defaults):
 #   DS2_WORK   the session's work dir (backup, logs per launch, moved files, driver.log). Default: the dir the last
 #              backup.py chose (build/session/current names it), else build/session/session-<date>.
@@ -120,22 +127,47 @@ def note(*a):
     print(s, flush=True)
 
 
-# ---- keyboard / mouse (SendInput scan codes: DirectInput sees them)
-class KI(ctypes.Structure):
-    _fields_ = [('wVk', W.WORD), ('wScan', W.WORD), ('dwFlags', W.DWORD), ('time', W.DWORD), ('extra', ctypes.c_void_p)]
+# ---- keyboard / mouse: messages to DS2Fix's test input layer (never SendInput: the game may be in the background)
+# Message layout (src/testinputlogic.h): wParam = kind | SendInput dwFlags << 8 | data << 32; lParam = x | y << 32.
+K_KEY, K_MOUSE, K_SHOT, K_CURSOR = 1, 2, 3, 4
+u.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
+u.RegisterWindowMessageW.argtypes = [W.LPCWSTR]
+u.RegisterWindowMessageW.restype = W.UINT
+TEST_MSG = u.RegisterWindowMessageW('DS2Fix.TestInput')
+_hwnd = [None, 0.0]
 
 
-class INP(ctypes.Structure):
-    _fields_ = [('type', W.DWORD), ('ki', KI), ('pad', ctypes.c_byte * 8)]
+def _game_window():
+    if _hwnd[0] and time.time() - _hwnd[1] < 2 and u.IsWindow(_hwnd[0]):
+        return _hwnd[0]
+    h, _ = game_hwnd()
+    _hwnd[:] = [h, time.time()]
+    return h
+
+
+def post(kind, flags=0, data=0, x=0, y=0):
+    """One message to the test input layer. False if there is no game window."""
+    h = _game_window()
+    if not h:
+        return False
+    wp = (kind & 0xFF) | (flags & 0xFFFFFF) << 8 | (data & 0xFFFFFFFF) << 32
+    lp = (x & 0xFFFFFFFF) | (y & 0xFFFFFFFF) << 32
+    if lp >= 1 << 63:
+        lp -= 1 << 64
+    return bool(u.PostMessageW(h, TEST_MSG, wp, lp))
 
 
 def _send(vk=0, sc=0, flags=0):
-    i = INP()
-    i.type = 1
-    i.ki.wVk = vk
-    i.ki.wScan = sc
-    i.ki.dwFlags = flags
-    u.SendInput(1, ctypes.byref(i), ctypes.sizeof(INP))
+    post(K_KEY, flags, (sc & 0xFFFF) | (vk & 0xFFFF) << 16)
+
+
+def _mouse(flags, dx=0, dy=0, data=0):
+    post(K_MOUSE, flags, data, dx, dy)
+
+
+def cursor_at(x, y):
+    """The game's cursor (the test cursor while it is in the background) to screen pixel x, y."""
+    post(K_CURSOR, 0, 0, int(x), int(y))
 
 
 SC = {'esc': 0x01, 'enter': 0x1C, 'space': 0x39, 'tab': 0x0F, 'lshift': 0x2A, 'lctrl': 0x1D, 'alt': 0x38,
@@ -179,11 +211,11 @@ BTN = {'lmb': (2, 4), 'rmb': (8, 0x10), 'mmb': (0x20, 0x40)}
 
 
 def mdown(b):
-    u.mouse_event(BTN[b][0], 0, 0, 0, 0)
+    _mouse(BTN[b][0])
 
 
 def mup(b):
-    u.mouse_event(BTN[b][1], 0, 0, 0, 0)
+    _mouse(BTN[b][1])
 
 
 def click(b='lmb', ms=80):
@@ -195,7 +227,7 @@ def click(b='lmb', ms=80):
 
 def wheel(n):
     for _ in range(abs(n)):
-        u.mouse_event(0x800, 0, 0, ctypes.c_uint32(120 if n > 0 else (-120) & 0xFFFFFFFF).value, 0)
+        _mouse(0x800, data=120 if n > 0 else -120)
         time.sleep(0.25)
 
 
@@ -205,7 +237,7 @@ def move(dx, dy, step=20, delay=0.01):
     ax = ay = 0
     for k in range(1, n + 1):
         tx, ty = int(round(dx * k / n)), int(round(dy * k / n))
-        u.mouse_event(1, tx - ax, ty - ay, 0, 0)
+        _mouse(1, tx - ax, ty - ay)
         ax, ay = tx, ty
         time.sleep(delay)
 
@@ -284,25 +316,32 @@ def running():
     return bool(pids())
 
 
-def focus():
-    """Brings the game window to the front. F24 (unbound) gives this process the last input; never Alt (it rolls)."""
-    h, _ = game_hwnd()
-    if not h:
-        return False
-    if u.GetForegroundWindow() != h:
-        _send(vk=0x87)
-        _send(vk=0x87, flags=2)
-        u.SetForegroundWindow(h)
-        time.sleep(0.3)
-    return u.GetForegroundWindow() == h
+# No focus(): the game stays in the background; never bring it to the front or call SetForegroundWindow in a test.
+SHOT_DIR = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'DS2Fix test shots')
 
 
-def grab_image():
-    from PIL import ImageGrab
-    _, r = game_hwnd()
-    r = r or (0, 0, u.GetSystemMetrics(0), u.GetSystemMetrics(1))
-    vx, vy = u.GetSystemMetrics(76), u.GetSystemMetrics(77)
-    return ImageGrab.grab(all_screens=True).convert('RGB').crop((r[0] - vx, r[1] - vy, r[2] - vx, r[3] - vy))
+def grab_image(timeout=5.0):
+    """The game's own picture (its back buffer after DS2Fix's overlay, full resolution) as an RGB PIL image, taken by
+    DS2Fix at the next frame: no screen grab, so other windows in front don't matter. Raises RuntimeError if no
+    picture comes (no game, or not a test session)."""
+    from PIL import Image
+    import random
+    sid = random.randrange(1, 1 << 31)
+    path = os.path.join(SHOT_DIR, '%d.bmp' % sid)
+    if not post(K_SHOT, 0, sid):
+        raise RuntimeError('drv: no game window for a screenshot')
+    end = time.time() + timeout
+    while time.time() < end:
+        if os.path.exists(path):
+            try:
+                with Image.open(path) as im:
+                    out = im.convert('RGB')
+                os.remove(path)
+                return out
+            except OSError:
+                pass  # still being renamed into place
+        time.sleep(0.03)
+    raise RuntimeError('drv: no picture from the game in %.0f s (DS2Fix not in a test session?)' % timeout)
 
 
 def grab(name, half=False, q=85):
@@ -359,12 +398,34 @@ def cap_fps(ini=None):
     note('launch: MaxFps %s -> %d for the test' % (m.group(1).decode(), TEST_FPS))
 
 
+def probe_flags():
+    return sorted(n for n in os.listdir(G) if re.match(r'DS2Fix_\w+test$', n, re.I))
+
+
 def launch(until=r'Menu: ready', timeout=240):
-    """Starts the game through Steam and waits until the fresh log matches `until`. Exit codes as launch.py."""
+    """Starts the game through Steam (in the background: it opens without the focus, behind the other windows) and
+    waits until the fresh log matches `until`. Exit codes as launch.py."""
     if running():
         note('launch: the game is already running')
         return 3
     cap_fps()
+    temp_flag = None
+    if not probe_flags():  # the test input layer needs a test session: a plain dev toolkit file, gone once started
+        temp_flag = os.path.join(G, 'DS2Fix_devtest')
+        with open(temp_flag, 'w') as f:
+            f.write('god=1\n')
+        note('launch: no probe flag file: wrote DS2Fix_devtest (god=1) for the test input layer')
+    try:
+        return _launch(until, timeout)
+    finally:
+        if temp_flag:
+            try:
+                os.remove(temp_flag)
+            except OSError:
+                pass
+
+
+def _launch(until, timeout):
     t0 = time.time()
     os.startfile('steam://rungameid/' + APPID)
     note('launch')
@@ -422,7 +483,6 @@ def ingame(timeout=150):
             note('ingame: CRASH')
             return 4
         if time.time() - last > 1.5:
-            focus()
             tap('space', 120)
             last = time.time()
         time.sleep(0.2)
@@ -461,7 +521,6 @@ def menu(want):
     for _ in range(4):
         if menu_state() == want:
             return True
-        focus()
         tap('f2', 100)
         time.sleep(1.0)
     return menu_state() == want

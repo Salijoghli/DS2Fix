@@ -1,7 +1,8 @@
 // Mouse cursor check (see cursortest.h).
 //
-// Each section is a list of steps run from the frame tick on the game thread. Input goes out with SendInput like a
-// real keyboard / mouse (input::Send; Alt+Tab with input::SendAltTab, which also works while another window is active).
+// Each section is a list of steps run from the frame tick on the game thread. Input goes out through input::Send (in a
+// test session DS2Fix's test input layer); Alt+Tab with input::SendAltTab, real input to Windows. The one probe that
+// needs the game in front: it SKIPs when a test session starts it with the game in the background.
 // A wait step that times out ends its section ("not run"), and the test gets back to gameplay (DS2Fix menu closed, the
 // game in front, Esc until the menus are gone) before the next section.
 
@@ -24,6 +25,7 @@
 #include "fixes/radialmenu.h"
 #include "fixes/worldmap.h"
 #include "input.h"
+#include "testinput.h"
 #include "log.h"
 #include "menu/menu.h"
 #include "navprompts.h"
@@ -390,6 +392,13 @@ void OnTick() {
     switch (g_phase) {
         case Phase::WaitGameplay:
             if (!g_steady.Update(gs::InGameplay() && input::IsGameActive(), now, 30, 2.0 + g_delay)) return;
+            if (testinput::Active() && !input::IsForeground()) {
+                // Its point is the real focus change (Alt+Tab, the Windows cursor): never on the user's windows.
+                logger::Write("CursorTest: RESULT SKIP needs the game in front (it switches windows with Alt+Tab); "
+                              "the game is in the background in this test session");
+                g_phase = Phase::Done;
+                return;
+            }
             g_keys[kCharacter] = fixes::keybinds::BoundKey(navprompts::kCmdCharacterMenu);
             g_keys[kChronicle] = fixes::keybinds::BoundKey(navprompts::kCmdChronicleMenu);
             g_keys[kRadial] = fixes::keybinds::GameplayInput(kCmdGearDisplay);

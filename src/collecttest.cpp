@@ -1,4 +1,4 @@
-// Collectibles on the world map probe (see collecttest.h). Keys are sent with SendInput like a real keyboard, from
+// Collectibles on the world map probe (see collecttest.h). Keys are sent with input::Send like a real keyboard, from
 // the frame tick on the game thread (as cursortest).
 
 #include "collecttest.h"

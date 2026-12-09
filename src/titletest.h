@@ -12,7 +12,7 @@
 // "skip=1" (this run only, DS2Fix.ini untouched): Start in your last save; the probe presses nothing and times launch
 // -> gameplay; PASS only when skip title itself got into the game (Shift / Esc must not be held). "settle=<s>" (with
 // skip=1): how long after DS2Fix's startup is over skip title picks the save (default 1; compare 0, 1, 2).
-// Keys go through SendInput: the game window must be in front. Loads the save in the first slot of the save list (the
+// Keys go through input::Send: the game window must be in front, or a test session (also in the background). Loads the save in the first slot of the save list (the
 // highlighted one) and Continues it, which autosaves: use a test save. Zero cost without the flag file.
 #include <string>
 

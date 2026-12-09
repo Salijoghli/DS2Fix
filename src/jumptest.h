@@ -35,7 +35,7 @@
 // Nothing is pressed while the game isn't in gameplay (pause menu, Mod Settings, other menus, scenes, loading) or the
 // F2 menu is open: the round in progress is dropped and runs again after 2 s back in gameplay ("JumpTest: paused").
 // Needs: Death standing on open, flat ground with headroom (no ledge, water or enemies close by), and the game
-// window in the foreground. Keys come from the gameplay bindings (keyboard key or mouse button; Primary Attack is the
+// window in the foreground or a test session (the game may be in the background). Keys come from the gameplay bindings (keyboard key or mouse button; Primary Attack is the
 // left mouse button by default). Flag file content: "rounds=<n>" repeats the eight rounds n times (1-4, default 1),
 // "delay=<s>" waits that much longer before starting, "jumpkey=0x.." / "attackkey=0x.." / "weaponkey=0x.." /
 // "evadekey=0x.." override the keys (Windows VK codes, 1 = left mouse button, 2 = right), "shot=<s>" sets how often a

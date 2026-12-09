@@ -9,6 +9,29 @@ description: Test a DS2Fix change in the real game - launch, get into the world 
 One gameplay test replaces the smoke test: it checks the same log. Never run `smoketest.ps1` before or
 alongside it; that launches the game a second time for nothing.
 
+## The game runs in the background (the standard since 2026-12-10)
+
+Every test runs with the game in the background: the user keeps using the PC (other windows in front, typing, the
+mouse) while a session runs. In a test session (any probe flag file `DS2Fix_<name>test` in the game folder at launch,
+`DS2Fix_devtest` included) DS2Fix's test input layer (`src/testinput.h`) is on:
+- the game window opens without the focus, behind the other windows, and never takes the focus;
+- probes (`input::Send`) and the session tools (`drv.py`, `play.ps1`: the registered message `DS2Fix.TestInput`) put
+  keys, mouse and the virtual pad in inside DS2Fix; nothing calls SendInput, so nothing lands in the user's window;
+- the user's real keyboard / mouse / pad never reach the game while it is in the background;
+- screenshots are the game's own picture (DS2Fix captures the back buffer: `drv.grab`, `play.ps1 shot:`, the watcher),
+  not a screen grab, so windows in front don't matter.
+Rules: **never call `drv.focus()` / SetForegroundWindow / Alt+Tab or bring the game to the front** in a test (focus()
+is gone from drv.py); never use SendInput, `mouse_event`, `SetCursorPos` or a screen grab in session tooling (pclick /
+click:x,y set the game's own test cursor). `drv.launch` / `play.ps1 launch` write a plain `DS2Fix_devtest` (god=1)
+when no flag file is there, so even a probe-less launch is a test session. The log says `TestInput: test session (...)`,
+`TestInput: game window ... created hidden, shown without taking the focus` and `Background: (test session) first frame
+with the game window in the background`; a line `Input: (test session) real ... event` means the user's own input
+reached the game (only when they clicked into it).
+Foreground only (run them only when nobody uses the PC, and say so): `cursortest` (switches windows with Alt+Tab; it
+SKIPs in a background session), `tools/bgtest.ps1` (sends real input across focus changes on purpose).
+If the user clicks into the test game it becomes the active window: then their real input reaches it too (they may
+play there), and the test cursor follows the Windows cursor.
+
 ## Regression suite (after merges, before releases)
 
 `python -I tools/regress.py` runs the unit tests and the in-game regression launch (one launch, ~7.5 min, backup /
@@ -33,8 +56,8 @@ probe in the regression launch only for what code can't reach, and a row in docs
    to close it.
 3. **Install**: `cp build/dinput8.dll "/d/steam/steamapps/common/Darksiders II Deathinitive Edition/"`.
    Never overwrite the user's `DS2Fix.ini`; add a new section to it only when a new feature needs one.
-4. **Tell the user in one line** that the game will take over the screen, unless they asked for the test.
-   The user may be watching: keep the test short and the input purposeful.
+4. **Tell the user in one line** that a test session runs (the game opens in the background and never takes the
+   screen or the keyboard), unless they asked for the test.
 
 ## Rules learned the hard way (2026-11/12)
 
@@ -166,6 +189,7 @@ check they reached the right window (the pause menu is not the character menu).
 
 The steps are in the header of `tools/play.ps1`: `key:`, `hold:<key>:<ms>`, `wheel:<n>`, `mmid`,
 `mmove:`, `drag:`, `mclick`, `click:`, `wait:`, `shot:<name>`, `waitlog:<regex>`, `close`. Always end with `close`.
+All of them go through DS2Fix's test input layer (the game stays in the background).
 
 Useful in-game keys (the user's bindings, from `%LOCALAPPDATA%\Darksiders2\controls.dcon`). Ask the user rather
 than guess a key from one test run:
@@ -196,8 +220,8 @@ More (run27-29, 2026-12-02):
 - jumptest: pass `weaponkey=0x2` (right mouse, the secondary weapon) and equip a heavy secondary for the slam round.
 - Shot names repeat across launches: prefix screenshots with the launch letter (A_, B_, ...).
 - Defaults can crash: after installing a build, the first launch should have no probe at all except god=1, to catch a crash in default settings before stacking probes.
-- Refocusing the window: use an unbound key such as F24, never Alt (it rolls). The game loses focus after tool
-  calls, so keep refocusing while driving it; find the window with Win32 calls (tasklist from Python can hang).
+- Never refocus the game window (the game runs in the background; see the top). Find the window with Win32 calls
+  (tasklist from Python can hang).
 - The F2 overlay: the cursor moves by raw mouse deltas scaled by screen height/1080 and starts at the centre; F2
   reopens on the tab it was left on (any click can change a setting, and F2 saves it into DS2Fix.ini): dev commands
   go through `dev.py` (file), never through clicks.
@@ -223,11 +247,12 @@ kill the `play.ps1` PowerShell process, and leave the game alone unless they wan
 
 - **Log**: `grep -E "<Feature>|CRASH|NOT applied|failed" "/d/steam/steamapps/common/Darksiders II Deathinitive Edition/DS2Fix.log"`.
   Add temporary `logger::Info("DBG ...")` lines when a value matters, and remove them before committing.
-- **Screenshots** from play.ps1 are half-size PNGs (1280x720 at 2560x1440); the session watcher saves full-size JPGs.
+- **Screenshots** are the game's own picture (back buffer after DS2Fix's overlay, captured by DS2Fix): play.ps1 saves
+  half-size PNGs (1280x720 at 2560x1440), the session watcher full-size JPGs.
   To view several at once: `python -I tools/session/grid.py build/shots/grid.jpg "build/shots/map_*.png"`, then Read
   the sheet. Crop the relevant part (e.g. the top-right HUD icon) when it's small.
-- Report what each screenshot shows against what was expected, and say plainly what wasn't tested (the
-  controller can't be driven from the script: XInput isn't simulated).
+- Report what each screenshot shows against what was expected, and say plainly what wasn't tested (a controller:
+  only probes with a virtual pad, e.g. swingtest `pad=1` / `input::SetFakePad`; the session scripts have no pad).
 
 ## Clean up
 

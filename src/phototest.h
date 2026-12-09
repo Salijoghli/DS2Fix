@@ -25,7 +25,7 @@
 //      loss and back (still hidden), leaves (effects as at entry) and resumes: "SHOT photo_<gear>_back". Each SHOT waits
 //      3 s for the session's screenshot. The gear selected at the start is selected again at the end.
 //   "PhotoTest: RESULT PASS|FAIL|SKIP".
-// Needs: the game window in the foreground (Esc is sent with SendInput), no enemies close by; for 6, the gear owned
+// Needs: the game window in the foreground or a test session (Esc is sent with input::Send), no enemies close by; for 6, the gear owned
 // (e.g. a DS2Fix_devtest with gear=all).
 #include <string>
 

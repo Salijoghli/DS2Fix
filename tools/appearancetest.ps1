@@ -9,7 +9,7 @@
   deletes it at startup). Once Death has been in gameplay for 2 s (plus the flag file's delay) the probe runs two
   rounds, an armor slot (default Chest) and a weapon slot (default Primary): it logs the equipped item, sets the
   override in memory only (DS2Fix.ini is never written), waits until the game shows the new look, checks the item and
-  the stats, drops the override and waits for the old look. This script takes a screenshot of the screen at each
+  the stats, drops the override and waits for the old look. This script takes a screenshot of the game's picture at each
   "AppearanceTest: SHOT <slot>_<what>" line (build\appearancetest\<slot>_<what>.png) and reads DS2Fix.log after its
   starting mark. PASS needs, for each round the probe ran (a skipped round is named in the result):
 
@@ -72,14 +72,11 @@ function Read-Log {
     $fs = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
     try { (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Close() }
 }
+# The game's own picture (play.ps1 shot: DS2Fix captures it, half size), so the game may stay in the background.
 function Save-Shot([string]$name) {
-    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $play -Steps "shot:appearancetest_$name" | Out-Null
     $path = Join-Path $outDir "$name.png"
-    $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-    $g.Dispose(); $bmp.Dispose()
+    Move-Item -Force (Join-Path $root "build\shots\appearancetest_$name.png") $path
     return $path
 }
 # Mean absolute difference (0-255) of the centre third of two screenshots, sampled every 4th pixel.

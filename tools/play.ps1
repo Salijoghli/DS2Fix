@@ -7,7 +7,7 @@
     launch          start the game via Steam (if not running) and wait for the main menu (log: loading -> gameplay)
     wait:<sec>      sleep
     click:<x>,<y>   left-click at full-resolution screen coordinates (screenshots are half size)
-    mmove:<dx>,<dy> relative mouse move (seen by DirectInput; use this in game, e.g. for the DS2Fix menu)
+    mmove:<dx>,<dy> relative mouse move (raw input; use this in game, e.g. for the DS2Fix menu)
     mclick          left-click at the current position
     drag:<dx>,<dy>  hold the left button, move the mouse relatively, release
     mmid            middle-click at the current position
@@ -20,8 +20,12 @@
     waitlog:<regex> wait (up to 120 s) until DS2Fix.log has a line matching <regex> after launch
     close           close the game (gracefully, then forced)
 
-  Keys are sent as hardware scan codes with SendInput, which DirectInput picks up. The game window must be
-  in the foreground; the script brings it there before each key.
+  The game runs in the background: the user keeps using the PC. Nothing here brings the game to the front, sends
+  real input (SendInput) or grabs the screen. Keys (as scan codes), mouse and screenshots are posted to the game
+  window as the registered message "DS2Fix.TestInput" (layout: src\testinputlogic.h); DS2Fix's test input layer
+  (src\testinput.h) feeds them to the game and answers a screenshot with the game's own picture. The layer is on in a
+  test session only (a probe flag file DS2Fix_<name>test at launch): 'launch' writes a plain DS2Fix_devtest (god=1)
+  when there is none and deletes it once the game is up.
 
   Exit codes: 0 ok, 1 a step failed, 3 game already running when 'launch' was requested with -RequireFresh.
 
@@ -48,30 +52,22 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class Native {
-    [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
-    [StructLayout(LayoutKind.Explicit, Size = 40)] public struct INPUT { [FieldOffset(0)] public uint type; [FieldOffset(8)] public KEYBDINPUT ki; }
-    [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
-    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
-    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
-    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, IntPtr extra);
-    public static void Click(int x, int y) {
-        SetCursorPos(x, y);
-        System.Threading.Thread.Sleep(80);
-        mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);  // left down
-        System.Threading.Thread.Sleep(80);
-        mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);  // left up
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessageW(string name);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, UIntPtr wp, IntPtr lp);
+    static readonly uint Msg = RegisterWindowMessageW("DS2Fix.TestInput");
+    // DS2Fix's test input layer (src/testinputlogic.h): wParam = kind | SendInput dwFlags << 8 | data << 32,
+    // lParam = x | y << 32. Kinds: 1 key (data: scan | vk << 16), 2 mouse (data: mouseData), 3 screenshot (data: id),
+    // 4 cursor to screen x, y.
+    public static bool Post(IntPtr h, uint kind, uint flags, uint data, int x, int y) {
+        ulong wp = kind | ((ulong)(flags & 0xFFFFFF) << 8) | ((ulong)data << 32);
+        long lp = (long)((ulong)(uint)x | ((ulong)(uint)y << 32));
+        return PostMessageW(h, Msg, new UIntPtr(wp), new IntPtr(lp));
     }
     public const uint KEYEVENTF_EXTENDEDKEY = 1, KEYEVENTF_KEYUP = 2, KEYEVENTF_SCANCODE = 8;
-    public static void Key(ushort scan, bool extended, bool up) {
-        var i = new INPUT[1];
-        i[0].type = 1;
-        i[0].ki.wScan = scan;
-        i[0].ki.dwFlags = KEYEVENTF_SCANCODE | (extended ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0);
-        SendInput(1, i, Marshal.SizeOf(typeof(INPUT)));
+    public static void Key(IntPtr h, ushort scan, bool extended, bool up) {
+        Post(h, 1, KEYEVENTF_SCANCODE | (extended ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0), scan, 0, 0);
     }
+    public static void Mouse(IntPtr h, uint flags, int dx, int dy, uint data) { Post(h, 2, flags, data, dx, dy); }
 }
 '@
 
@@ -94,46 +90,53 @@ function Read-Log {
     try { (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Close() }
 }
 
-function Focus-Game {
+# The game window, to post DS2Fix's test input messages to (the game is never brought to the front).
+function Get-GameWindow {
     $p = Get-Game
     if (-not $p) { throw 'game is not running' }
     $p.Refresh()
     $h = $p.MainWindowHandle
     if ($h -eq [IntPtr]::Zero) { throw 'game has no main window' }
-    if ([Native]::GetForegroundWindow() -ne $h) {
-        # Alt tap lets SetForegroundWindow succeed from a background process.
-        [Native]::keybd_event(0x12, 0, 0, [IntPtr]::Zero); [Native]::keybd_event(0x12, 0, 2, [IntPtr]::Zero)
-        [void][Native]::ShowWindow($h, 9)
-        [void][Native]::SetForegroundWindow($h)
-        Start-Sleep -Milliseconds 300
-    }
+    $h
 }
 
 function Send-Key([string]$name, [int]$holdMs = 60) {
-    Focus-Game
+    $h = Get-GameWindow
     if ($scan.ContainsKey($name)) { $code = $scan[$name]; $ext = $false }
     elseif ($extended.ContainsKey($name)) { $code = $extended[$name]; $ext = $true }
     else { throw "unknown key '$name'" }
-    [Native]::Key([uint16]$code, $ext, $false)
+    [Native]::Key($h, [uint16]$code, $ext, $false)
     Start-Sleep -Milliseconds $holdMs
-    [Native]::Key([uint16]$code, $ext, $true)
+    [Native]::Key($h, [uint16]$code, $ext, $true)
     Start-Sleep -Milliseconds 120
 }
 
+function Send-Mouse([uint32]$flags, [int]$dx = 0, [int]$dy = 0, [uint32]$data = 0) {
+    [Native]::Mouse((Get-GameWindow), $flags, $dx, $dy, $data)
+}
+
+# The game's own picture (DS2Fix captures its back buffer at the next frame), half size: other windows in front of the
+# game don't matter.
+$shotDir = Join-Path $env:LOCALAPPDATA 'DS2Fix test shots'
 function Save-Shot([string]$name) {
-    Focus-Game
-    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+    $id = Get-Random -Minimum 1 -Maximum 2147483647
+    $file = Join-Path $shotDir "$id.bmp"
+    if (-not [Native]::Post((Get-GameWindow), 3, 0, [uint32]$id, 0, 0)) { throw 'screenshot request not posted' }
+    $deadline = (Get-Date).AddSeconds(5)
+    $bmp = $null
+    while (-not $bmp -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 50
+        if (Test-Path $file) { try { $bmp = [System.Drawing.Bitmap]::FromFile($file) } catch { $bmp = $null } }
+    }
+    if (-not $bmp) { throw 'no picture from the game in 5 s (DS2Fix not in a test session?)' }
     # Half size keeps files small enough to inspect quickly.
-    $small = New-Object System.Drawing.Bitmap $bmp, ([int]($b.Width / 2)), ([int]($b.Height / 2))
+    $small = New-Object System.Drawing.Bitmap $bmp, ([int]($bmp.Width / 2)), ([int]($bmp.Height / 2))
     $path = Join-Path $shots "$name.png"
     $small.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-    $g.Dispose(); $bmp.Dispose(); $small.Dispose()
+    $bmp.Dispose(); $small.Dispose()
+    Remove-Item $file -ErrorAction SilentlyContinue
     Write-Host "shot: $path"
 }
-Add-Type -AssemblyName System.Windows.Forms
 
 $launchTime = $null
 foreach ($raw in $Steps -split ';') {
@@ -149,12 +152,24 @@ foreach ($raw in $Steps -split ';') {
                     Write-Host 'game already running, attaching'
                     break
                 }
+                # The test input layer needs a test session (a probe flag file at launch): a plain dev toolkit file
+                # when there is none, deleted again once the game is up (the flags are read at launch).
+                $tempFlag = $null
+                if (-not (Get-ChildItem -LiteralPath $GameDir -File | Where-Object { $_.Name -match '^DS2Fix_\w+test$' })) {
+                    $tempFlag = Join-Path $GameDir 'DS2Fix_devtest'
+                    Set-Content -LiteralPath $tempFlag -Value 'god=1' -Encoding ascii
+                    Write-Host 'no probe flag file: wrote DS2Fix_devtest (god=1) for the test input layer'
+                }
                 $launchTime = Get-Date
                 Start-Process 'steam://rungameid/388410'
                 $deadline = $launchTime.AddSeconds(120)
-                while ((Get-Date) -lt $deadline) {
-                    Start-Sleep -Milliseconds 500
-                    if ((Test-Path $log) -and (Get-Item $log).LastWriteTime -gt $launchTime -and (Read-Log) -match 'FrameLimiter: loading -> gameplay') { break }
+                try {
+                    while ((Get-Date) -lt $deadline) {
+                        Start-Sleep -Milliseconds 500
+                        if ((Test-Path $log) -and (Get-Item $log).LastWriteTime -gt $launchTime -and (Read-Log) -match 'FrameLimiter: loading -> gameplay') { break }
+                    }
+                } finally {
+                    if ($tempFlag) { Remove-Item -LiteralPath $tempFlag -ErrorAction SilentlyContinue }
                 }
                 if ((Get-Date) -ge $deadline) { throw 'main menu not reached in 120 s' }
                 Start-Sleep -Seconds 2
@@ -164,41 +179,41 @@ foreach ($raw in $Steps -split ';') {
             'hold' { Send-Key $parts[1] ([int]$parts[2]) }
             'drag' {
                 # drag:dx,dy hold the left button while moving the mouse relatively, then release
-                Focus-Game
                 $xy = $parts[1] -split ','
                 $dx = [int]$xy[0]; $dy = [int]$xy[1]; $steps = [Math]::Max(1, [int]([Math]::Max([Math]::Abs($dx), [Math]::Abs($dy)) / 10))
-                [Native]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 100
-                for ($k = 0; $k -lt $steps; $k++) { [Native]::mouse_event(0x0001, [int]($dx / $steps), [int]($dy / $steps), 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 15 }
+                Send-Mouse 0x0002; Start-Sleep -Milliseconds 100
+                for ($k = 0; $k -lt $steps; $k++) { Send-Mouse 0x0001 ([int]($dx / $steps)) ([int]($dy / $steps)); Start-Sleep -Milliseconds 15 }
                 Start-Sleep -Milliseconds 100
-                [Native]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 150
+                Send-Mouse 0x0004; Start-Sleep -Milliseconds 150
             }
             'mmove' {
-                # mmove:dx,dy relative mouse movement in small steps (what DirectInput sees)
-                Focus-Game
+                # mmove:dx,dy relative mouse movement in small steps (raw input deltas)
                 $xy = $parts[1] -split ','
                 $dx = [int]$xy[0]; $dy = [int]$xy[1]; $steps = [Math]::Max(1, [int]([Math]::Max([Math]::Abs($dx), [Math]::Abs($dy)) / 20))
-                for ($k = 0; $k -lt $steps; $k++) { [Native]::mouse_event(0x0001, [int]($dx / $steps), [int]($dy / $steps), 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 10 }
+                for ($k = 0; $k -lt $steps; $k++) { Send-Mouse 0x0001 ([int]($dx / $steps)) ([int]($dy / $steps)); Start-Sleep -Milliseconds 10 }
                 Start-Sleep -Milliseconds 150
             }
             'mmid' {
-                [Native]::mouse_event(0x0020, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80
-                [Native]::mouse_event(0x0040, 0, 0, 0, [IntPtr]::Zero)
+                Send-Mouse 0x0020; Start-Sleep -Milliseconds 80
+                Send-Mouse 0x0040
             }
             'wheel' {
                 # wheel:N scrolls N notches (positive = up/away), one notch at a time
                 $n = [int]$parts[1]; $d = if ($n -lt 0) { [uint32]4294967176 } else { [uint32]120 }  # -120 as an unsigned DWORD
-                for ($k = 0; $k -lt [Math]::Abs($n); $k++) { [Native]::mouse_event(0x0800, 0, 0, $d, [IntPtr]::Zero); Start-Sleep -Milliseconds 150 }
+                for ($k = 0; $k -lt [Math]::Abs($n); $k++) { Send-Mouse 0x0800 0 0 $d; Start-Sleep -Milliseconds 150 }
             }
             'mclick' {
-                Focus-Game
-                [Native]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80
-                [Native]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 150
+                Send-Mouse 0x0002; Start-Sleep -Milliseconds 80
+                Send-Mouse 0x0004; Start-Sleep -Milliseconds 150
             }
             'click' {
-                # click:x,y in full-resolution screen pixels (screenshots are half size: double their coords)
-                Focus-Game
+                # click:x,y in full-resolution screen pixels (screenshots are half size: double their coords): the
+                # game's cursor there (the test cursor; the Windows cursor stays where the user has it), left click
                 $xy = $parts[1] -split ','
-                [Native]::Click([int]$xy[0], [int]$xy[1])
+                [void][Native]::Post((Get-GameWindow), 4, 0, 0, [int]$xy[0], [int]$xy[1])
+                Start-Sleep -Milliseconds 80
+                Send-Mouse 0x0002; Start-Sleep -Milliseconds 80
+                Send-Mouse 0x0004
                 Start-Sleep -Milliseconds 150
             }
             'shot' { Save-Shot $parts[1] }

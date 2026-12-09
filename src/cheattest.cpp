@@ -1,6 +1,6 @@
 // Cheats test probe (see cheattest.h).
 //
-// Runs on the game thread at the start of each frame (framelimiter tick listener). Input is sent with SendInput like
+// Runs on the game thread at the start of each frame (framelimiter tick listener). Input is sent with input::Send like
 // a real keyboard / mouse, so the game sees it through its normal raw input path. Riding is gearscroll's mounted flag
 // (the gear owner's flag the game's setActiveGear checks). The numbers come from the cheats' own hooks
 // (fixes::cheats::test), which see every pip the game takes, with the cheat on or off.
