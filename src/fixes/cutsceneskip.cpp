@@ -137,6 +137,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "cutscenelogic.h"
 #include "escguardlogic.h"
 #include "fixes/arena.h"
@@ -1727,7 +1729,7 @@ void InstallDelays() {
         g_delayFire = reinterpret_cast<DelayFire_t>(lea(make + patches::kTimerCallbackLea));
     }
     if (mgr && g_timerVt && g_delayFire && tick && g_getPlayer)
-        g_managerHook = safetyhook::create_inline(reinterpret_cast<void*>(mgr), reinterpret_cast<void*>(&ManagerUpdateDetour));
+        hooks::Inline(g_managerHook, reinterpret_cast<void*>(mgr), reinterpret_cast<void*>(&ManagerUpdateDetour));
     g_delaysOn = static_cast<bool>(g_managerHook);
     if (g_delaysOn)
         logger::Write("CutsceneSkip: a skip runs the script's delays on with the scene (skippable at once)");
@@ -1881,8 +1883,8 @@ void Install() {
                      g_stateByName != nullptr, g_setControl != nullptr, g_nameCtor != nullptr, g_getPlayer != nullptr);
     if (!Mid(g_fireHook, patches::kModuleFireOutput, OnFireOutput))
         logger::Write("CutsceneSkip: module output hook missing; scenes whose finish cancels a walk won't be skipped");
-    g_updateHook = safetyhook::create_inline(reinterpret_cast<void*>(upd), reinterpret_cast<void*>(&UpdateDetour));
-    g_stopHook = safetyhook::create_inline(reinterpret_cast<void*>(stop), reinterpret_cast<void*>(&StopDetour));
+    hooks::Inline(g_updateHook, reinterpret_cast<void*>(upd), reinterpret_cast<void*>(&UpdateDetour));
+    hooks::Inline(g_stopHook, reinterpret_cast<void*>(stop), reinterpret_cast<void*>(&StopDetour));
     if (!g_updateHook || !g_stopHook) {
         logger::Info("CutsceneSkip: failed to hook the cinematic update {:#x} / stop {:#x}", upd, stop);
         g_updateHook = {};
@@ -1891,7 +1893,7 @@ void Install() {
     }
     InstallDelays();
     if (uintptr_t fly = memory::Resolve(patches::kBirdFlightUpdate)) {
-        g_flightHook = safetyhook::create_inline(reinterpret_cast<void*>(fly), reinterpret_cast<void*>(&FlightDetour));
+        hooks::Inline(g_flightHook, reinterpret_cast<void*>(fly), reinterpret_cast<void*>(&FlightDetour));
         if (!g_flightHook) logger::Info("CutsceneSkip: failed to hook the ride update {:#x} (no ride skip)", fly);
     }
     logger::Info("CutsceneSkip: installed ({}, key {:#x}{})", g_enabled ? "on" : "off", g_key.load(),

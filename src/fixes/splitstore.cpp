@@ -31,6 +31,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "fixes/cheats.h"
 #include "fixes/framelimiter.h"
 #include "log.h"
@@ -206,8 +208,8 @@ void Install() {
     g_flyClass = memory::RelTarget(fly, 3, 7);        // lea r8, [rip + class]
     g_flyLookup = memory::RelTarget(fly + 11, 1, 5);  // call lookup
     g_addHook = safetyhook::create_mid(reinterpret_cast<void*>(add), &OnGiltAdd);
-    g_storeHook = safetyhook::create_inline(reinterpret_cast<void*>(store), reinterpret_cast<void*>(&StoreDetour));
-    g_splitHook = safetyhook::create_inline(reinterpret_cast<void*>(split), reinterpret_cast<void*>(&SplitApartDetour));
+    hooks::Inline(g_storeHook, reinterpret_cast<void*>(store), reinterpret_cast<void*>(&StoreDetour));
+    hooks::Inline(g_splitHook, reinterpret_cast<void*>(split), reinterpret_cast<void*>(&SplitApartDetour));
     if (g_storeHook && g_splitHook && g_addHook) {
         framelimiter::AddTickListener(OnTick);
         logger::Info("SplitStore: installed (Soul Splitter: Death's data copied after the split, not inside it)");

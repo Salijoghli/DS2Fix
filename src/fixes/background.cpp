@@ -38,6 +38,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "fixes/framelimiter.h"
 #include "input.h"
 #include "testinput.h"
@@ -126,7 +128,7 @@ void Install() {
     }
     // fixes::audio reads the suspend's sound manager call at +0x54 later (SuspendAddress); the hook only rewrites the
     // first two instructions (9 bytes), so that call stays as it is.
-    g_hook = safetyhook::create_inline(reinterpret_cast<void*>(addr), reinterpret_cast<void*>(&SuspendDetour));
+    hooks::Inline(g_hook, reinterpret_cast<void*>(addr), reinterpret_cast<void*>(&SuspendDetour));
     if (!g_hook) {
         logger::Info("Background: failed to hook {:#x}", addr);
         g_resume = nullptr;

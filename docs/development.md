@@ -169,6 +169,32 @@ the unloaded module. The logger's statics live in the library init segment (`#pr
 `src/log.cpp`), so they outlive every other file's, and its last one logs `DS2Fix: closed cleanly` once the
 teardown is done (`tools/exitcheck.ps1`).
 
+Hooks go in while the game runs (the hook thread `InitHooks` runs beside the game thread from the first logo on),
+so a hooked function can be called the moment its jump is written. Two rules follow, both kept by helpers:
+- **Inline hooks**: `hooks::Inline(g_hook, target, detour)` (`src/inlinehook.h`), never
+  `g_hook = safetyhook::create_inline(...)`. safetyhook writes the jump inside `create_inline`, before the hook
+  object is moved into `g_hook`; a detour that runs in between calls `g_hook.call(...)` on the still-empty object,
+  which returns 0 / nullptr instead of calling the game. The helper creates the hook disabled, stores it, then enables
+  it. (Mid hooks are safe: safetyhook builds them disabled and enables them after their stub knows the trampoline.)
+- **Import hooks**: `iat::Hook(dll, function, replacement, original)` stores the original pointer before it writes
+  the import slot.
+
+The startup crash this came from (2026-12-10, regression launch, test build, a start ~0.3 s quicker than usual):
+access violation reading 0x0 at `Darksiders2.exe+0x151CD8` (a 4x4 matrix inverse, `mov eax, [rcx]`, rcx = 0) on the
+game thread during the title load, in the same millisecond the hook thread logged `Camera: height/side offset hooked
+at 0x14011cf18`. Windows' dump (`CrashDumps\Darksiders2.exe.13752.dmp`) shows the chain: the view code at
+0x14011C9CB calls World::GetViewMatrix 0x1409E7EF8, which calls the world's vtbl[0xF8] GetCameraMatrix (0x14011CF18,
+DS2Fix's `camera::MatrixDetour`) and hands the returned pointer to the inverse at 0x140151CD8. The game's
+GetCameraMatrix always returns its `out` argument (`mov rax, rdx`); the detour returned what `g_matrixHook.call()`
+gave, and on the empty hook object that is nullptr. `tests/test_hookrace.cpp` reproduces it: a thread calls a hooked
+function while the hook goes in, 300 rounds; the old create-then-assign gives ~20000 calls with the empty hook's
+result, `hooks::Inline` none. (Its target is code in its own allocation, as the game's is in another module than
+safetyhook: only then does safetyhook make the page non-executable while it writes, so a thread inside the first
+bytes waits and is moved to the trampoline.)
+In the game (2026-12-10): the old pattern with the matrix hook's window widened to 300 ms crashed on the first launch
+at the same address with the same registers and stack, 12 ms after the jump went in; the fixed build then started
+15 times in a row in the background (title ready, camera hooks in, closed) without a crash.
+
 GitHub Actions builds and tests every push. Pushing a tag like `v0.1.0` also publishes a release with
 `DS2Fix.zip`.
 

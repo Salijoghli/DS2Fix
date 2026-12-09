@@ -352,8 +352,9 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_perf.cpp
         tests/test_pace.cpp
         tests/test_pausestill.cpp
+        tests/test_hookrace.cpp
         tests/stubs.cpp)
-    target_link_libraries(ds2fix_tests PRIVATE ds2fix_core ds2fix_settings doctest::doctest)
+    target_link_libraries(ds2fix_tests PRIVATE ds2fix_core ds2fix_settings doctest::doctest safetyhook)
     target_compile_definitions(ds2fix_tests PRIVATE DS2FIX_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     # The tests run in a second: built without optimisation (see DS2FIX_NO_OPTIMIZE above); the code they link from
     # ds2fix_core and ds2fix_settings is the optimised build the DLL uses. doctest and common standard headers are

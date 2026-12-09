@@ -89,6 +89,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
@@ -1512,7 +1514,7 @@ void Install(const std::wstring& gameDir) {
         // no longer matches after it; the call at +9 stays as it is).
         auto* b = reinterpret_cast<const uint8_t*>(at + 9);
         if (b[0] == 0xE8) g_activeSlotFn = memory::RelTarget(at + 9, 1, 5);
-        g_loadHook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&LoadContinueDetour));
+        hooks::Inline(g_loadHook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&LoadContinueDetour));
     }
     fixes::framelimiter::AddTickListener(&OnTick);
     fixes::hud::AddDrawListener(&OnDraw);

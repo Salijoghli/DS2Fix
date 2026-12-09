@@ -159,6 +159,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "aimpitchlogic.h"
 #include "horseaimlogic.h"
 #include "config.h"
@@ -1580,7 +1582,7 @@ bool HookInline(const PatchSpec& spec, SafetyHookInline& hook, void* detour, con
         logger::Info("Camera: {} NOT applied (code not found)", what);
         return false;
     }
-    hook = safetyhook::create_inline(reinterpret_cast<void*>(at), detour);
+    hooks::Inline(hook, reinterpret_cast<void*>(at), detour);
     if (!hook) {
         logger::Info("Camera: {} failed to hook {:#x}", what, at);
         return false;

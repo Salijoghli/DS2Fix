@@ -530,22 +530,17 @@ bool PlayStationPad() {
 }
 
 void InstallEarly() {
-    g_GetRawInputData = reinterpret_cast<GetRawInputData_t>(
-        iat::Hook("USER32.dll", "GetRawInputData", reinterpret_cast<void*>(&HookGetRawInputData)));
+    iat::Hook("USER32.dll", "GetRawInputData", reinterpret_cast<void*>(&HookGetRawInputData), g_GetRawInputData);
     if (!g_GetRawInputData) logger::Write("Input: import USER32.dll!GetRawInputData not found");
-    g_RegisterRawInputDevices = reinterpret_cast<RegisterRawInputDevices_t>(
-        iat::Hook("USER32.dll", "RegisterRawInputDevices", reinterpret_cast<void*>(&HookRegisterRawInputDevices)));
+    iat::Hook("USER32.dll", "RegisterRawInputDevices", reinterpret_cast<void*>(&HookRegisterRawInputDevices), g_RegisterRawInputDevices);
     if (!g_RegisterRawInputDevices) logger::Write("Input: import USER32.dll!RegisterRawInputDevices not found");
     // The exe imports XInputGetState by ordinal (#2), not by name.
-    g_XInputGetState = reinterpret_cast<XInputGetState_t>(
-        iat::Hook("XINPUT1_3.dll", "XInputGetState", reinterpret_cast<void*>(&HookXInputGetState), 2));
+    iat::Hook("XINPUT1_3.dll", "XInputGetState", reinterpret_cast<void*>(&HookXInputGetState), g_XInputGetState, 2);
     if (!g_XInputGetState) logger::Write("Input: import XINPUT1_3.dll!XInputGetState not found");
     // Also by ordinal: XInputSetState (#3, rumble) and XInputGetCapabilities (#4) take the same empty-slot path.
-    g_XInputSetState = reinterpret_cast<XInputSetState_t>(
-        iat::Hook("XINPUT1_3.dll", "XInputSetState", reinterpret_cast<void*>(&HookXInputSetState), 3));
+    iat::Hook("XINPUT1_3.dll", "XInputSetState", reinterpret_cast<void*>(&HookXInputSetState), g_XInputSetState, 3);
     if (!g_XInputSetState) logger::Write("Input: import XINPUT1_3.dll!XInputSetState not found");
-    g_XInputGetCapabilities = reinterpret_cast<XInputGetCapabilities_t>(
-        iat::Hook("XINPUT1_3.dll", "XInputGetCapabilities", reinterpret_cast<void*>(&HookXInputGetCapabilities), 4));
+    iat::Hook("XINPUT1_3.dll", "XInputGetCapabilities", reinterpret_cast<void*>(&HookXInputGetCapabilities), g_XInputGetCapabilities, 4);
     if (!g_XInputGetCapabilities) logger::Write("Input: import XINPUT1_3.dll!XInputGetCapabilities not found");
     logger::Info("Input: empty controller slots answered from a cache (re-checked every {} s, at most one check per "
                  "{} ms); connected controllers read directly",
@@ -610,5 +605,7 @@ void AddKeyFilter(void (*fn)(RAWKEYBOARD& k)) {
 bool CursorPos(POINT& p) { return testinput::CursorPos(p); }
 void MoveCursor(int x, int y) { testinput::MoveCursor(x, y); }
 
-void* HookCursorPosImport(void* replacement) { return iat::Hook("USER32.dll", "GetCursorPos", replacement); }
+void* HookCursorPosImport(void* replacement, void** original) {
+    return iat::Hook("USER32.dll", "GetCursorPos", replacement, original);
+}
 }  // namespace input

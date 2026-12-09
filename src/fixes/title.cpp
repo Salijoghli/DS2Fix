@@ -48,6 +48,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -434,8 +436,7 @@ void Install() {
     if (uintptr_t ref = memory::Resolve(patches::kSaveManagerRef))
         g_saveMgrRef = reinterpret_cast<void**>(memory::RelTarget(ref, 3, 7));
     if (uintptr_t at = memory::Resolve(patches::kTitleLoadGame))
-        g_loadGameHook =
-            safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&LoadGameDetour));
+        hooks::Inline(g_loadGameHook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&LoadGameDetour));
     bool gfxOk = gfx::Install() && gfx::InstallExternal();
     if (gfxOk) gfx::AddExternalFilter(&OnExternal);
     // The screens are followed (log timeline, probe) even when skip title can't run.

@@ -21,6 +21,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "fixes/framelimiter.h"
 #include "log.h"
 #include "memory.h"
@@ -114,8 +116,8 @@ void Install() {
         logger::Write("Achievements: BFA check NOT applied");
         return;
     }
-    g_statsHook = safetyhook::create_inline(reinterpret_cast<void*>(stats), reinterpret_cast<void*>(&StatsDetour));
-    g_unlockHook = safetyhook::create_inline(reinterpret_cast<void*>(unlock), reinterpret_cast<void*>(&UnlockDetour));
+    hooks::Inline(g_statsHook, reinterpret_cast<void*>(stats), reinterpret_cast<void*>(&StatsDetour));
+    hooks::Inline(g_unlockHook, reinterpret_cast<void*>(unlock), reinterpret_cast<void*>(&UnlockDetour));
     framelimiter::AddTickListener(OnTick);
     logger::Info("Achievements: BFA checked against Steam after stats load, each unlock and once a minute ({})",
                  std::string(g_statsHook && g_unlockHook ? "on" : "partly"));

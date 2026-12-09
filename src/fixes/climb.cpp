@@ -40,6 +40,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "climblogic.h"
 #include "log.h"
 #include "memory.h"
@@ -104,7 +106,7 @@ void Install() {
     uintptr_t climb = memory::Resolve(patches::kClimbStuckCheck);
     uintptr_t move = memory::Resolve(patches::kMoveStuckCheck);
     if (upd && climb) {
-        g_update = safetyhook::create_inline(reinterpret_cast<void*>(upd), reinterpret_cast<void*>(&UpdateDetour));
+        hooks::Inline(g_update, reinterpret_cast<void*>(upd), reinterpret_cast<void*>(&UpdateDetour));
         if (g_update) g_climbCheck = safetyhook::create_mid(reinterpret_cast<void*>(climb), &OnClimbCheck);
     }
     if (move) g_moveCheck = safetyhook::create_mid(reinterpret_cast<void*>(move), &OnMoveCheck);

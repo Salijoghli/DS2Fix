@@ -38,6 +38,8 @@
 #include <string>
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "dollrotatelogic.h"
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
@@ -249,7 +251,7 @@ void Install() {
         logger::Write("DollRotate: Scaleform hooks missing; Death can't be turned with the mouse");
         return;
     }
-    g_updateHook = safetyhook::create_inline(reinterpret_cast<void*>(fn), reinterpret_cast<void*>(&UpdateDetour));
+    hooks::Inline(g_updateHook, reinterpret_cast<void*>(fn), reinterpret_cast<void*>(&UpdateDetour));
     if (!g_updateHook) {
         logger::Write("DollRotate: hook on the inventory doll's update failed; Death can't be turned");
         return;

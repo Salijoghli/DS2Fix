@@ -77,6 +77,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "appearancelist.h"
 #include "config.h"
 #include "effecthidelogic.h"
@@ -1806,8 +1808,8 @@ void InstallPreview() {
                      setup != 0, dtor != 0, add != 0, remove != 0, classes);
         return;
     }
-    g_dollSetupHook = safetyhook::create_inline(reinterpret_cast<void*>(setup), reinterpret_cast<void*>(&DollSetupDetour));
-    g_dollDtorHook = safetyhook::create_inline(reinterpret_cast<void*>(dtor), reinterpret_cast<void*>(&DollDtorDetour));
+    hooks::Inline(g_dollSetupHook, reinterpret_cast<void*>(setup), reinterpret_cast<void*>(&DollSetupDetour));
+    hooks::Inline(g_dollDtorHook, reinterpret_cast<void*>(dtor), reinterpret_cast<void*>(&DollDtorDetour));
     if (!g_dollSetupHook || !g_dollDtorHook) {
         g_dollSetupHook = {};
         g_dollDtorHook = {};
@@ -1878,10 +1880,9 @@ void Install() {
         return;
     }
     g_createVisual = create;
-    g_createHook = safetyhook::create_inline(reinterpret_cast<void*>(create), reinterpret_cast<void*>(&CreateVisualDetour));
+    hooks::Inline(g_createHook, reinterpret_cast<void*>(create), reinterpret_cast<void*>(&CreateVisualDetour));
     if (g_createHook)
-        g_requestHook =
-            safetyhook::create_inline(reinterpret_cast<void*>(request), reinterpret_cast<void*>(&RequestDetour));
+        hooks::Inline(g_requestHook, reinterpret_cast<void*>(request), reinterpret_cast<void*>(&RequestDetour));
     if (!g_createHook || !g_requestHook) {
         g_createHook = {};
         g_requestHook = {};

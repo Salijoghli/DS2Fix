@@ -110,6 +110,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "config.h"
 #include "diag/perf.h"
 #include "fixes/framelimiter.h"
@@ -2011,7 +2013,7 @@ void InstallAlwaysShow() {
     if (uintptr_t a = memory::Resolve(patches::kHealthBarCtor)) g_barVtbl = LeaTarget(a);
     if (uintptr_t a = memory::Resolve(patches::kHudSoulsCtor)) g_soulsUpdate = reinterpret_cast<void**>(LeaTarget(a))[0x228 / 8];
     if (uintptr_t a = memory::Resolve(patches::kHudGearUpdate))
-        g_gearUpdateHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&GearUpdateDetour));
+        hooks::Inline(g_gearUpdateHook, reinterpret_cast<void*>(a), reinterpret_cast<void*>(&GearUpdateDetour));
     logger::Info("HUD: always show: health bars {}, potions {}, gilt {}", g_barVtbl ? "ready" : "NOT available",
                  g_gearUpdateHook ? "ready" : "NOT available", g_soulsUpdate ? "ready" : "NOT available");
 }
@@ -2132,9 +2134,9 @@ void ApplyShowAll(void* hud) {
 
 void InstallPathLogging() {
     if (uintptr_t a = memory::Resolve(patches::kGfxGetVariable))
-        g_getVarHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&GetVariableDetour));
+        hooks::Inline(g_getVarHook, reinterpret_cast<void*>(a), reinterpret_cast<void*>(&GetVariableDetour));
     if (uintptr_t a = memory::Resolve(patches::kGfxInvoke))
-        g_invokeHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&InvokeDetour));
+        hooks::Inline(g_invokeHook, reinterpret_cast<void*>(a), reinterpret_cast<void*>(&InvokeDetour));
     logger::Write("HUD: logging Flash paths (diagnostic)");
 }
 
@@ -2491,11 +2493,11 @@ void Install() {
     }
     g_uiManagerPtr = RipGlobal(ref);
     if (uintptr_t vp = memory::Resolve(patches::kGfxSetViewport)) {
-        g_viewportHook = safetyhook::create_inline(reinterpret_cast<void*>(vp), reinterpret_cast<void*>(&SetViewportDetour));
+        hooks::Inline(g_viewportHook, reinterpret_cast<void*>(vp), reinterpret_cast<void*>(&SetViewportDetour));
         if (g_viewportHook) g_setViewport = vp;
     }
     if (!g_setViewport) logger::Write("HUD: viewport hook missing, health/souls/top-right icon move inside their box only");
-    g_hook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&HudUpdateDetour));
+    hooks::Inline(g_hook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&HudUpdateDetour));
     if (!g_hook) {
         logger::Info("HUD: failed to hook {:#x}", at);
         return;

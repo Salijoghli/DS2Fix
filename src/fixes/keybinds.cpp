@@ -99,6 +99,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/keycombos.h"
@@ -1118,7 +1120,7 @@ void Install() {
     g_inputOwner = reinterpret_cast<void**>(memory::RelTarget(at + 0x32, 3, 7));
     g_setBinding = reinterpret_cast<SetBinding_t>(set);
     g_saveFn = memory::Resolve(patches::kKeyBindingsSave);
-    g_hook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&FindConflictDetour));
+    hooks::Inline(g_hook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&FindConflictDetour));
     if (!g_hook) {
         logger::Info("KeyBinds: failed to hook {:#x}", at);
         return;
@@ -1127,8 +1129,7 @@ void Install() {
 
     uintptr_t list = memory::Resolve(patches::kKeyRemapGetMoveList);
     if (list && gfx::Install())
-        g_moveListHook =
-            safetyhook::create_inline(reinterpret_cast<void*>(list), reinterpret_cast<void*>(&GetMoveListDetour));
+        hooks::Inline(g_moveListHook, reinterpret_cast<void*>(list), reinterpret_cast<void*>(&GetMoveListDetour));
     if (gfx::Install()) gfx::AddInvokeFilter(OnInvoke);
     if (gfx::InstallExternal()) gfx::AddExternalFilter(OnExternal);
     framelimiter::AddTickListener(OnTick);
