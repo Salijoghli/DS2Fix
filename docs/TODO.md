@@ -294,8 +294,8 @@ Open decisions:
 - [ ] **Map icon size** (2026-12-09, player comment: "the icons on the map are veeeery tiny"): the world map draws
   its icons at a fixed pixel size (`size * IconScreenSizeScale^2 / 2` px, docs/development.md, map icons), so they
   get small at 1440p / 4K. Fix: scale MapParams IconScreenSizeScale (+0x30, read in worldmap.cpp OnMapZoom) or the icon draw; DS2Fix's
-  collectible and waypoint icons must follow (mapiconlogic). Check the minimap's icons too (which map they meant
-  is not said). Screenshots at 1080p / 1440p / 4K.
+  collectible and waypoint icons must follow (mapiconlogic). The player answered (2026-12-10): the world map, at 4K
+  (icons half their 1080p share of the screen). Minimap: check too. Screenshots at 1080p / 1440p / 4K.
   User decision 2026-12-09: no setting, the size is calculated: icons keep the share of the screen they have at
   1080p (scale by viewport height / 1080, never below 1), at every resolution and after a resolution change.
 - [ ] **Loot system** (2026-12-09, the user: investigate): how the game rolls drops (loot tables, rarity chances,
@@ -381,6 +381,9 @@ Open decisions:
   can be moved into the loading screen.
 - [ ] **Courtyard shadow black-out** (Tri-Stone, screenshots from play, 2026-11-28): the meadow cause is fixed (v0.5.0); the
   DX9 / Vulkan place sweep didn't show it; needs a look in game there. Same sweep: Bloom 0 and AO off barely visible.
+  2026-12-10 player report: "sudden shadow and AO pop-in / pop-out at certain viewing angles", e.g. the Weeping Crag
+  before Vulgrim's first serpent hole. Add that spot to tools/gfxplaces.txt and run the camera-turn sweep there at FOV
+  1.0 (vanilla?) and wider, AO on / off, to see if it is the game's or still a cascade / AO edge case.
 - [ ] **Controller test**: gear buttons, menu scrolling, XInput, Steam Input in the background, plug / unplug mid-session
   (`Input: controller slot ...` lines); then remove the controller gear-button settings. (2026-11-28)
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.
