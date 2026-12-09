@@ -188,6 +188,9 @@ struct Candidate {
     std::string cls;
     std::string emerge;     // SpawnEmergeState of the spawn point it was seen on ("" = the class's own default)
     bool resident = false;  // in the class registry without loading anything
+    // A ClassToSpawn of the encounter that is spawning now: the game creates (and loads) it in this step anyway, so it
+    // counts as available whatever order the step spawns in (the same swaps on every load).
+    bool encounter = false;
 };
 
 struct Request {
@@ -222,11 +225,11 @@ struct Decision {
     int eligible = 0;  // distinct types it was drawn from (the original included)
 };
 
-// A candidate qualifies when it is listed in the same group and tier (Compatible), uses the same emerge state (a spawn that rises out of
-// the ground or drops from the air plays that state on the new type, so the new type must be one the level uses it
-// with), and is resident. Duplicates (same type) count once. The original type takes part in the draw, so some
-// spawns keep it. Rendezvous hashing: each type scores Mix(key ^ Hash(type)) and the highest wins, so a type coming
-// or going only changes the spawns it wins.
+// A candidate qualifies when it is listed in the same group and tier (Compatible), uses the same emerge state (a spawn
+// that rises out of the ground or drops from the air plays that state on the new type, so the new type must be one the
+// level uses it with), and is resident or used by the encounter spawning now. Duplicates (same type) count once. The
+// original type takes part in the draw, so some spawns keep it. Rendezvous hashing: each type scores
+// Mix(key ^ Hash(type)) and the highest wins, so a type coming or going only changes the spawns it wins.
 inline Decision Pick(const Request& r, const std::vector<Candidate>& cands) {
     Decision d;
     if (r.named) {
@@ -242,7 +245,7 @@ inline Decision Pick(const Request& r, const std::vector<Candidate>& cands) {
     bool originalIn = false;
     for (int i = 0; i < static_cast<int>(cands.size()); ++i) {
         const Candidate& c = cands[i];
-        if (!c.resident || !Compatible(c.cls, r.cls) || !SameText(c.emerge, r.emerge)) continue;
+        if (!(c.resident || c.encounter) || !Compatible(c.cls, r.cls) || !SameText(c.emerge, r.emerge)) continue;
         bool dup = false;
         for (int k : picked) dup |= SameText(cands[k].cls, c.cls);
         if (dup) continue;

@@ -292,34 +292,35 @@ Open decisions:
   `accessinput.h`: lock-on toggle (pad) kLockOnToggleAvailable, hold to mash kHoldToMashAvailable, aim assist
   kAimAssistAvailable, auto-run key / pad button kAutoRunAvailable, camera turn keys kCameraKeysAvailable,
   controller remapping (the Controller tab) kRemapAvailable.
-- [ ] **Test enemy level scaling and the enemy randomizer** in game (2026-12-06: untested, so both are
-  disabled for now: `kAvailable = false` in `src/fixes/levelscaling.h` / `randomizer.h`, rows greyed out, ini ignored).
-  Reviewed 2026-12-09 (work/scalerand): the probe flag files now install them while disabled, so no code change is
-  needed for the test. Plan (one launch each, `god=1` in `DS2Fix_devtest`; all lines in `DS2Fix.log`):
-  1. **Scaling, arena** (`level=30`, `goto=Z1_OS_06_01/Z1_OS_06_01_Enc01_Home_Wpt`; `DS2Fix_scalingtest`: `count=5
-     raise=0 wait=600`; stand in the fight until its waves are out): `LevelScaling: untested, installed only for the
-     in-game check`, `LevelScaling: N enemies that spawned during loading checked against player level 30`,
-     `LevelScaling: <enemy> level 6 -> 30 (player 30; XP a -> b)` (b > a), per enemy `ScalingTest: ... Health ...
-     OK`, `first frame after the change: health X of max X (full)`, `2 s later: level 30 (kept) ... PASS`, both
-     `(at spawn)` and `(after loading)` cases, `ScalingTest: RESULT PASS 5 of 5`. A `level ... (CHANGED)` would mean
-     the game sets the level after the init (then the hook is in the wrong place).
-  2. **Scaling, boss put back** (`level=30`, `boss=samael/skip`; `DS2Fix_scalingtest`: `count=1 raise=0`;
-     `DS2Fix_enemyinfotest`: `delay=5`): `LevelScaling: <Samael> registered as a boss: back to its own level 30 -> X`
-     (or `... is a boss, left at level X` if his script registers him before the init), `ScalingTest: boss ... PASS`;
-     the boss bar's level in the `EnemyInfoTest: SHOT boss_name` screenshot is X, not 30.
-  3. **Randomizer, arena** (same goto as 1; `DS2Fix_randomizertest`: `wait=600 seed=1`): `Randomizer: untested,
-     installed only for the test probe`, `Randomizer: <point>: stalker/stalker -> construct_guardian_... (humanoid, ...)
-     enemy 0x... level N, spawned in X ms` (no `SLOW`, no `NOT a Monster`), `RandomizerTest: level at ...: OK`,
-     `RandomizerTest: SHOT swapped_enemies` (the screenshot shows the new types drawn, not invisible),
-     `RandomizerTest: RESULT PASS ... 0 off by more than 3; slowest swapped spawn < 250 ms`. Kills (the user, or left
-     alive: PASS then only shows the fight tracks them): `... left the alive list` and the gates open after the last one.
-  4. **Seed**: repeat launch 3 with the same seed: the `Randomizer: <point>: A -> B` lines are the same (diff the two
-     logs); `seed=2`: other swaps.
-  5. **Both together** (launch 1's lines plus `DS2Fix_randomizertest`): a swapped enemy is scaled too (`LevelScaling:
-     <new type> level N -> 30`).
-  6. **DLC** (`goto=Cave_Rm07/56174,-18952,-2850`, randomizer probe): DLC types swap only among DLC types of the
-     area; levels OK.
-  Then the user plays a while with both on (feel, XP, loot, NG+ save, a quest fight) and they get `kAvailable = true`.
+- [ ] **Enemy level scaling and the enemy randomizer: the user plays a while with both on** (feel, XP, loot, NG+ save,
+  a quest fight), then they get `kAvailable = true` (`src/fixes/levelscaling.h` / `randomizer.h`). Still disabled
+  (rows greyed out, ini ignored); the probe flag files install them for a test session.
+  In-game check done 2026-12-09 (work/scaletest, 2 launches, god=1, level 30; logs and shots in
+  build/session/session-2026-12-09, build/shots/session-2026-12-09):
+  - Scaling, arena `Z1_OS_06_01` (`DS2Fix_scalingtest count=5 raise=0`): PASS. `06_01_Final_Stalker level 23 -> 30
+    (XP 444 -> 865)`, `Transformer` / `Enc01_Breaker 23 -> 30 (XP 148 -> 288)`, Health / Damage exact against the
+    class table, first frame full health, 2 s later `level 30 (kept) ... PASS`, `RESULT PASS 5 of 5 (5 at spawn, 0
+    after loading)`; lock-on shows the red level 30 (A_lockon_scaled_1). Not reached: the `(after loading)` case (needs
+    a save that loads into an area with enemies; this save starts at the Tree).
+  - Boss put back (`boss=samael/skip`): PASS. `Samael_Boss level 29 -> 30`, `registered as a boss: back to its own
+    level 30 -> 29 (health 84393 -> 80437)`, `ScalingTest: boss ... level now 29 ... PASS`. The boss bar shows no level
+    number (A_enemyinfo_boss_name, A_samael_lockon).
+  - Randomizer: the plan's arena `Z1_OS_06_01` can't test it: all its spawn points have an NPCName (`kept (named by
+    the level's scripts)`). Fights that swap (worlds.bin: no NPCName, 2+ types of one group): `goto=Z2_MD2_Rm06` +
+    `walk=7100,-9900,-6225/5` (mummies / skeleton soldiers, Z2MD2_Rm06_CombatRtn) and `goto=Z2_MD2_Rm14` +
+    `walk=6973,-3300,-8271/4` (skeletons / skeleton soldiers, visible: B_rm14_swapped). `RandomizerTest: RESULT PASS`
+    both launches (`levels: 4 swaps ... 0 off by more than 3; slowest swapped spawn 5.3 ms`), no SLOW / NOT a Monster.
+    The Rm06 ambush enemies (originals too) are created at (0, 0, 0) and unseen; DS2Fix's arena rescue brings them
+    into the room (same with the randomizer off? not checked).
+  - Seed: bug found and fixed. A type counted only once its class was loaded, so the first spawns of a fight (whose
+    order changes per load) kept their type on one load and swapped on the next. Now the encounter's own types count
+    from its first spawn: seed 1 gave the same 4 swaps (Spwnr_02/03/05/06) on a fresh launch and on a reload; seed 2
+    (`set=Randomizer/Seed=2`) other swaps (Rm14: 04 and 02 instead of 04, 01, 03).
+  - Both together: PASS, swapped enemies are scaled (`Z2MD2_Rm06_CombatRtn_Spwnr_05 ... level 27 -> 30 (XP 217 ->
+    288)`, the skeleton soldier's XP).
+  - DLC: not tested: `Cave_Rm07`, `DLC2_Rm01`, `DLC3_Rm05a`, `Spire_Rm07` spawn nothing in this save (cleared).
+    Candidates (worlds.bin): Spire_Rm07 (ice skeleton soldiers with skeletons), DLC2_Rm01 ambient constructs,
+    DLC3_Rm05a legion fights.
 - [ ] README screenshots for the 1.0 release (2026-12-03): a few images of the main features (photo mode, HUD layouts / corners, Mod Settings page, world map collectibles, item panel explanations), taken in game by a test session at 2560x1440 and stored in docs/images/.
 - [ ] **Movable minimap** (2026-12-02): MinimapX / MinimapY / MinimapScale in [HUDLayout] (Custom); presets and HUD
   corners free to place it (e.g. Bottom right swaps it to the opposite corner). Markers follow through the #20 draw
