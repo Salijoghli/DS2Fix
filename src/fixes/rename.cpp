@@ -707,6 +707,7 @@ bool Start(void* root, void* item, bool fromLevelUp) {
     g_edit.root = root;
     g_edit.serial = itemhelp::WindowSerial();
     gfx::GetString(root, (std::string(kHeader) + ".text").c_str(), g_edit.savedHeader);
+    itemhelp::HeaderToGameSize(root);  // a tagged name may have been made smaller to fit: measure at the game's size
     g_edit.limit = MeasureRoom(root);
     if (g_edit.limit <= 0) {
         g_edit.charCap = kUnmeasuredChars;

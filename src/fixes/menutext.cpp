@@ -168,7 +168,7 @@ int Serial() { return g_serial.load(); }
 
 void Reload() {
     g_scale = std::clamp(config::GetFloat(L"MenuText", L"Size", 100), 100.0f, 150.0f) / 100.0f;
-    g_rarity = kItemTagsAvailable && config::GetBool(L"ItemPanel", L"RarityName", false);
+    g_rarity = kItemTagsAvailable && config::GetBool(L"ItemPanel", L"RarityName", true);
     g_level = kItemTagsAvailable && config::GetBool(L"ItemPanel", L"LevelMarker", false);
     g_serial.fetch_add(1);
 }

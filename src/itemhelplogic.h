@@ -7,6 +7,7 @@
 //     holds the property rows, and where the help text goes under them.
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -613,10 +614,11 @@ inline bool Overlap(const Box& a, const Box& b) {
 // ---- Rarity word and "level too high" after an item's name (Accessibility > Text, [ItemPanel])
 // The item's rarity as the list entry builder sets the entry's `rarity` (item+0x308, else its description's Rarity;
 // index into RarityLevels): 0..3 are the loot tiers the item generator calls Common, Enchanted, Rare and Elite
+// (shown as Uncommon and Epic for tiers 1 and 3: the players' words, user's choice 2026-12-09)
 // (LevelRange_Rarity_* in scripts.obsp), 4 the legendaries (Rarity = 4 in every legendary's data), 5 the possessed
 // weapons (their RarityLevels[5] carries the "Possessed" pickup title). nullptr for anything else.
 inline const char* RarityWord(int rarity) {
-    static const char* const kWords[] = {"Common", "Enchanted", "Rare", "Elite", "Legendary", "Possessed"};
+    static const char* const kWords[] = {"Common", "Uncommon", "Rare", "Epic", "Legendary", "Possessed"};
     return rarity >= 0 && rarity < 6 ? kWords[rarity] : nullptr;
 }
 
@@ -640,6 +642,22 @@ inline bool RarityContainer(const char* container) {
 // "Level too high": the item needs a level (> 0) above Death's; Death's level unknown (<= 0) marks nothing.
 inline bool LevelTooHigh(double required, int deathLevel) { return deathLevel > 0 && required > 0 && required > deathLevel; }
 
+// The game names some items after their rarity ("Possessed Double Scythes"): with the rarity word after the name the
+// word in front is dropped ("Double Scythes (Possessed)"). Only the same word as the tag (any case), as a whole word
+// followed by a space, with something left after it; `rarity` < 0 or an unknown one: the name as it is. Never for a
+// name the player gave (the caller passes no rarity then).
+inline std::string DropRarityPrefix(const std::string& name, int rarity) {
+    const char* w = RarityWord(rarity);
+    if (!w) return name;
+    size_t n = std::strlen(w);
+    if (name.size() <= n + 1 || name[n] != ' ') return name;
+    for (size_t i = 0; i < n; ++i)
+        if (std::tolower(static_cast<unsigned char>(name[i])) != std::tolower(static_cast<unsigned char>(w[i])))
+            return name;
+    size_t rest = name.find_first_not_of(' ', n);
+    return rest == std::string::npos ? name : name.substr(rest);
+}
+
 // The name with the tags in parentheses: "Mace of Ruin (Legendary, level too high)". `rarity` < 0: no rarity word;
 // tooHigh: the level marker. A name that already ends in the same tags (an entry built twice) is returned unchanged.
 inline std::string NameWithTags(const std::string& name, int rarity, bool tooHigh) {
@@ -651,6 +669,18 @@ inline std::string NameWithTags(const std::string& name, int rarity, bool tooHig
     if (name.size() >= suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0)
         return name;
     return name + suffix;
+}
+
+// A name with its tags is longer than the game's name fields were made for (the inventory header: 379 units at size
+// 24, the sacrifice screen's 333): the font size that makes `textWidth` (measured at `base`) fit into `room`, rounded
+// down to a whole size, at least kMinFitScale x base (a shorter text would clip a little rather than be unreadable).
+// `base` when it fits or nothing can be measured.
+constexpr double kMinFitScale = 0.6;
+inline double FitSize(double base, double textWidth, double room) {
+    if (base <= 0 || textWidth <= 0 || room <= 0 || textWidth <= room) return base;
+    double size = std::floor(base * room / textWidth);
+    double low = std::ceil(base * kMinFitScale);
+    return size < low ? low : size;
 }
 
 }  // namespace itemhelplogic

@@ -372,3 +372,56 @@ TEST_CASE("itemhelp: level too high only against a known level of Death's") {
     CHECK_FALSE(LevelTooHigh(31, 0));   // Death's level unknown (no player)
     CHECK_FALSE(LevelTooHigh(31, -1));
 }
+
+TEST_CASE("itemhelp: rarity words in the game's RarityLevels order") {
+    // RarityLevels of every weapon in scripts.obsp: Common, Enchanted, Rare, Elite, Legendary, Possessed PickupTitles;
+    // tiers 1 (Enchanted) and 3 (Elite) are shown as "Uncommon" and "Epic".
+    const char* const words[] = {"Common", "Uncommon", "Rare", "Epic", "Legendary", "Possessed"};
+    for (int i = 0; i < 6; ++i) CHECK(std::string(RarityWord(i)) == words[i]);
+}
+
+TEST_CASE("itemhelp: tags after a renamed possessed weapon's name") {
+    // A custom name (UserCustomName, up to 32 characters) gets the tags like any name; the stored name is not touched.
+    std::string custom = "Grimfang";
+    CHECK(NameWithTags(custom, 5, false) == "Grimfang (Possessed)");
+    CHECK(NameWithTags(custom, 5, true) == "Grimfang (Possessed, level too high)");
+    std::string longest(32, 'W');
+    CHECK(NameWithTags(longest, 5, true) == longest + " (Possessed, level too high)");
+    // A name that happens to end in a different tag set still gets its own.
+    CHECK(NameWithTags("Axe (Rare)", 4, false) == "Axe (Rare) (Legendary)");
+    // Level marker alone on an item without a rarity word (gear never gets the word: RarityContainer).
+    CHECK(NameWithTags("Redemption", RarityContainer("Gear") ? 0 : -1, true) == "Redemption (level too high)");
+    CHECK(NameWithTags("Redemption", RarityContainer("Gear") ? 0 : -1, false) == "Redemption");
+}
+
+TEST_CASE("itemhelp: a tagged name too wide for its field gets a smaller size") {
+    CHECK(FitSize(24, 300, 375) == 24);                    // fits
+    CHECK(FitSize(24, 375, 375) == 24);                    // exactly
+    CHECK(FitSize(24, 450, 375) == doctest::Approx(20));   // 24 * 375 / 450 = 20
+    CHECK(FitSize(24, 451, 375) == doctest::Approx(19));   // rounded down: never wider than the room
+    CHECK(FitSize(24, 1000, 375) == doctest::Approx(15));  // at least 60 % (14.4 -> 15)
+    CHECK(FitSize(24, 0, 375) == 24);                      // unmeasured: the game's size
+    CHECK(FitSize(24, 450, 0) == 24);
+    CHECK(FitSize(0, 450, 375) == 0);
+}
+
+TEST_CASE("itemhelp: a name that starts with its rarity word loses it in front") {
+    CHECK(DropRarityPrefix("Possessed Double Scythes", 5) == "Double Scythes");
+    CHECK(NameWithTags(DropRarityPrefix("Possessed Double Scythes", 5), 5, false) == "Double Scythes (Possessed)");
+    CHECK(DropRarityPrefix("possessed axe", 5) == "axe");                 // any case
+    CHECK(DropRarityPrefix("Legendary Blade", 4) == "Blade");             // every rarity
+    CHECK(DropRarityPrefix("Epic Hammer", 3) == "Hammer");
+    CHECK(DropRarityPrefix("Rare Cowl", 2) == "Cowl");
+    CHECK(DropRarityPrefix("Common Boots", 0) == "Boots");
+    CHECK(DropRarityPrefix("Uncommon Wraps", 1) == "Wraps");
+    CHECK(DropRarityPrefix("Enchanted Wraps", 1) == "Enchanted Wraps");  // tier 1 is shown as "Uncommon"
+    CHECK(DropRarityPrefix("Possessed Axe", 4) == "Possessed Axe");       // another rarity's word stays
+    CHECK(DropRarityPrefix("Possessedaxe", 5) == "Possessedaxe");         // whole word only
+    CHECK(DropRarityPrefix("Possessed", 5) == "Possessed");               // nothing would be left
+    CHECK(DropRarityPrefix("Possessed ", 5) == "Possessed ");
+    CHECK(DropRarityPrefix("Rusanov's Axe", 5) == "Rusanov's Axe");
+    CHECK(DropRarityPrefix("Possessed Axe", -1) == "Possessed Axe");      // no rarity word shown: unchanged
+    CHECK(DropRarityPrefix("Elite Guard Helm", 3) == "Elite Guard Helm"); // tier 3 is shown as "Epic"
+    CHECK(DropRarityPrefix("Murderous Hammer", 3) == "Murderous Hammer");
+    CHECK(DropRarityPrefix("Hache possédée", 5) == "Hache possédée");     // other languages: nothing dropped
+}

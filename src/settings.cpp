@@ -556,15 +556,13 @@ std::vector<Setting> Build() {
              "dialog is shown larger). The game's other menus keep their size.",
              K::Float, 100, 100, 150, "%.0f%%", nullptr, {}, false, fixes::menutext::Reload});
         add({kText, L"ItemPanel", L"RarityName", "Show item rarity",
-             "Writes the rarity after the name of weapons, armor and talismans (Common, Enchanted, Rare, Elite, "
+             "Writes the rarity after the name of weapons, armor and talismans (Common, Uncommon, Rare, Epic, "
              "Legendary, Possessed), so it doesn't depend on the name's colour.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload, fixes::menutext::ItemTagsAvailable,
-             kDesigned});
+             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload});
         add({kText, L"ItemPanel", L"LevelMarker", "Mark too-high levels",
              "Items whose required level is above Death's get \"level too high\" after their name, not only a red "
              "level number.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload, fixes::menutext::ItemTagsAvailable,
-             kDesigned});
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload});
     }
 
     // ---- Cheats
