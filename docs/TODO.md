@@ -7,6 +7,12 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Room above Death's head in the inventory** (2026-12-09, branch work/dollcam): the Abyssal shoulders' horns on
+  his head were cut flat at the picture's top by the game's own camera framing. The camera now moves back and
+  up after the game's update (10 % more room on top, same bottom). Checked by screenshots (default look, Abyssal,
+  Angel of Death, Crow, Maker, Darksiders shoulders; turned left / right / back): horn tips 47 px below the top at
+  1440p, feet in. Check in game: the picture with your look; Death is about 9 % smaller. F2: "Inventory: room above
+  Death's head".
 - [ ] **Sound captions redesign** (2026-12-08, user; branch work/captions2; `[Captions] Enabled` on for the checks):
   enemy captions now come from the game's AI, only for actors it counts as hostile to Death (isEnemy); no enemy sound
   names; one fixed place at the bottom centre in the menu font. Check in game:
@@ -343,7 +349,10 @@ Open decisions:
   dump); not reproduced in 8 more travels after rejoins (4 with the build before the store change, 4 with the fix):
   check that `GearScroll: the gear owner ... is being taken apart` replaces the exceptions if it comes again.
 - [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
-  Abyssal Armor's shoulder piece. Check whether the horn is a separate part of abyssala01_shoulder's mesh.
+  Abyssal Armor's shoulder piece. 2026-12-09: abyssala01_shoulder is two mesh sub-visuals, the pauldron on
+  Bone_Shoulder_L and the horns on Death's head on Bone_Head (no own bones: node hiding can't do it). Next: take the
+  Bone_Head part out of its scene (render object embedded at sub-visual +0xA0) and screenshot; waiting for the user's
+  go (docs/development.md, "Hiding the Abyssal horns").
 - [ ] **Cut content** (2026-12-07, a Reddit request): find out what of the unused weapons (axes, claws) and cut
   Death voice lines is still in the game files, and whether it can be made obtainable / played.
 - [ ] **Accessibility** (2026-12-06; Mod Settings > Accessibility; no damage sliders, no game speed: the game's
@@ -409,18 +418,8 @@ Open decisions:
   Foundry construct wedged in a corner (#40). Each needs a save in that state.
 - [ ] Minimap door icons stay red (#21): no report found; needs a save with such a door.
 - [ ] Argul's Tomb crashes (#3 Frostwyrm stagger, #4): need a DS2Fix crash dump from there.
-- [ ] Inventory model cut off at the top (2026-12-08, the user's screenshot): tall horns of Death's look end in a flat
-  line, the top edge of the paper doll's render target (quad y 100..612 in m_PageMC, inventorygrid.cpp). Check the
-  same look with DS2Fix off (vanilla framing?); then the doll view's camera / target size, together with #76 and the
-  rotate-by-mouse wish. Findings (docs/development.md, "How turning Death in the inventory works"): the doll's
-  camera is level at a height from PaperDollDesc and the zoom (data), so a tall look past the frustum's top is cut;
-  fix = raise the camera / move it back a little after the game's update, once the `DollRotate: inventory doll` log
-  values and a screenshot with a tall look are in (feet must stay in). 2026-12-08 findings: every doll logs zoom 0, camera distance
-  90..60, height 30..45 (start: distance 90, height 30); at 2560x1440 the tips of Death's own mask horns end exactly
-  at the picture's top edge and look flattened, with the default look and the whole Abyssal set alike (not the armor);
-  the boots end ~12 stage units above the bottom. Fix idea: raise the camera height a few units after the game's update
-  (check feet); the view's FOV not read yet.
-- [ ] Blurry inventory model (#76): capture the doll view's render target / viewport in game, then size it with the
+- [ ] Blurry inventory model (#76): the doll's render target is a fixed 1024 x 1024 (read 2026-12-09; sharp at 1440p,
+  stretched above). Find where the shared target (render manager `0x141EEC2C0` +0x210) is made, then size it with the
   resolution.
 - [ ] Ash Town doors (#44): the arena fix covers it; edge cases (wave 2 trigger, DLC3_Rm05a legion) need a repro save.
 - [ ] Space jump from beams on a French layout (#29): no layout path found; needs the reporter's bindings.

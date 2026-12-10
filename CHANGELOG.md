@@ -28,6 +28,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   game about 130 % -> 80 % of a core, GPU load about 80 % -> 40 % in a test); its sub-screens (Options, Mod Settings,
   ...), the inventory, map, radial menu and photo mode keep their frame rate. Testing switch in F2 > Dev > Testing
   until confirmed.
+- **Horns cut off in the inventory picture** (the game's own camera): the tips of the horns the Abyssal shoulders put on
+  Death's head ended in a flat line at the top of the 3D Death. The inventory camera now leaves room above his head;
+  his feet stay where they were (F2 Dev > Testing has a switch until it is checked in game).
 - **Errors during a level change right after a Soul Splitter rejoin**: the gear wheel no longer reads Death's body
   while the game is taking it apart (it caused a few caught errors and a crash dump in the log, no crash).
 - **Shorter Soul Splitter split frame** (a game inefficiency): each split copied Death's inventory, quests and gifts
