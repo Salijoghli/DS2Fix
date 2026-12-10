@@ -358,7 +358,7 @@ TEST_CASE("the Mod Settings page leaves out the F2 menu key and the per-slot app
         CAPTURE(N(std::wstring(s.section) + L"." + s.key));
         bool off = (std::wstring(s.section) == L"Menu" && std::wstring(s.key) == L"Key") ||
                    (std::wstring(s.section) == L"Appearance" && std::wstring(s.key) != L"Catalog" &&
-                    std::wstring(s.key) != L"AnyLook");
+                    std::wstring(s.key) != L"AnyLook" && std::wstring(s.key) != L"HideHeadPiece");
         CHECK(s.page == !off);
         page += s.page;
         if (s.swatch) CHECK(s.kind == settings::Kind::Choice);
