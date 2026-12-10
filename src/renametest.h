@@ -20,6 +20,9 @@
 //   7. puts the weapon back (name, level) and closes the menus with Esc.
 // "RenameTest: SHOT <name>" lines mark the moments to screenshot (popup, editor, typed, renamed, long, cleared); each
 // state is held 1.2 s after its line (the watcher grabs 0.7-1 s later).
+// `feed=1` instead: the sacrifice-screen path (rename.cpp chooseLevelUpAndCommit): the weapon is set one level below its
+// cap, unnamed, the popup's Upgrade opens its sacrifice screen ("SHOT feed-popup", "SHOT feed-screen") and the probe ends
+// "RESULT LOGGED feed: ..." there; the session feeds it to the cap and closes the screen (the editor must open).
 // Nothing is saved (run it with the dev toolkit's save guard on); "RenameTest: RESULT PASS|FAIL|SKIP ..." at the end.
 #include <string>
 
