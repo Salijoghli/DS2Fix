@@ -256,12 +256,13 @@ Open decisions:
   inventory shows that weapon (60 s, else Change Name stays). Not built yet (game was running). Check: build, then a
   weapon one level below its cap, sacrifice to max it, close the sacrifice screen: log `Rename: the sacrifice screen's
   level-up maxed ...` and the editor opens; renametest should drive this path too.
-- [ ] **Reset Keys popup: faint rectangle line** (2026-12-09, user screenshot at 2560x1440): a 1 px lighter line runs
-  round a large rectangle behind the popup (top and left edge visible). It is the seam where the copy's own dimmer
-  (shape 51, shrunk with the copy to about 0.64 x 0.61) meets DS2Fix's dimmer around it (`BuildResetFrame`, the
-  stage rect with a hole at +-kDimX / kDimY): two anti-aliased edges on the same line let light through. Fix so no two
-  dimmer edges meet on screen (e.g. one dimmer of DS2Fix's own under an undimmed band, or the copy's dimmer edges kept
-  off screen), then screenshot the popup at 1080p and 1440p.
+- [ ] **Reset Keys popup: faint rectangle line** (2026-12-09, user screenshot at 2560x1440; fixed on work/uibatch
+  2026-12-10): the popup no longer copies the window (whose own shrunk dimmer met DS2Fix's dimmer edge to edge): ONE
+  dimmer of DS2Fix's over the stage and the ink frame band drawn from the movie's exported bitmap
+  (`BitmapData.loadBitmap`, the shape's fill matrices, an explicit flash.geom.Matrix: without one Scaleform maps it in
+  twips and the band came out as a plain black box). Screenshots `build/shots/session-2026-12-10/B_reset_1440.png`,
+  `B_reset_1080.png`; the per-row / per-column dim ratio against the page without the popup is flat (no 1 px line;
+  only the nav bar's edge, which is drawn above every dimmer). Check in game: the frame's look.
 - [ ] **Faster regression runs** (2026-12-09, user: "takes much time, don't need it every time"): done in
   tools/regress.py, waiting for its first real run: `--changed` (file -> probe map, unit tests always, docs only =
   unit only, shared parts = full run; base = the last full run's commit), `--dry-run`, delays computed from measured
