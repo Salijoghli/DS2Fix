@@ -235,6 +235,20 @@ Open decisions:
 
 ## Open
 
+- [ ] **Name editor after a sacrifice-screen level-up** (2026-12-09, user: "maxed out the weapon but there was no
+  popup for the name change"): the sacrifice screen (PossessedFeedInterface) commits level-ups with
+  `parent.mPossessedHelper.chooseLevelUpAndCommit` and never calls `nameWeapon`; DS2Fix only watched the inventory
+  popup's `selectPossessedOption`, which the probe drove. rename.cpp now snapshots the possessed weapons below their
+  cap at that call and, when one reaches its cap unnamed, opens the editor once the sacrifice screen is closed and the
+  inventory shows that weapon (60 s, else Change Name stays). Not built yet (game was running). Check: build, then a
+  weapon one level below its cap, sacrifice to max it, close the sacrifice screen: log `Rename: the sacrifice screen's
+  level-up maxed ...` and the editor opens; renametest should drive this path too.
+- [ ] **Reset Keys popup: faint rectangle line** (2026-12-09, user screenshot at 2560x1440): a 1 px lighter line runs
+  round a large rectangle behind the popup (top and left edge visible). It is the seam where the copy's own dimmer
+  (shape 51, shrunk with the copy to about 0.64 x 0.61) meets DS2Fix's dimmer around it (`BuildResetFrame`, the
+  stage rect with a hole at +-kDimX / kDimY): two anti-aliased edges on the same line let light through. Fix so no two
+  dimmer edges meet on screen (e.g. one dimmer of DS2Fix's own under an undimmed band, or the copy's dimmer edges kept
+  off screen), then screenshot the popup at 1080p and 1440p.
 - [ ] **Faster regression runs** (2026-12-09, user: "takes much time, don't need it every time"): done in
   tools/regress.py, waiting for its first real run: `--changed` (file -> probe map, unit tests always, docs only =
   unit only, shared parts = full run; base = the last full run's commit), `--dry-run`, delays computed from measured
@@ -268,6 +282,22 @@ Open decisions:
   bottom of the screen darkens. Not DS2Fix's subtitle background box (the user, a different thing): the game's own
   dialogue / subtitle gradient. Find the clip that draws it (subtitle or conversation movie), then a setting to
   hide it (Accessibility > Subtitles), keeping the text readable.
+- [ ] **Death Grip swings at low frame rates** (2026-12-09, player question: "my pc is laggy so death grip swing
+  points are a nightmare"; FPS jumping between 20 and 40, Death wall-runs or swings backwards / sideways, never
+  forward). Investigated on work/lowfps (2026-12-09): **not reproduced, nothing frame-rate dependent found**
+  (docs/development.md "Deathgrip swing points at low frame rates"). `DS2Fix_swingtest` at the Z2_OS_RN02a ceiling hook
+  chain and the Z2_OS_RN06c cross, at 60 / 30 / 20 fps and a cap alternating 20 / 40: same states, same grabs, jump path
+  within 2%. Backwards / sideways happens at every frame rate when Forward is held with the camera not along the
+  chain (the hook jump faces the stick, camera-relative); a wall hook ends in a wall run by design. Left: the user
+  tries a swing chain by hand at a 20 / 30 cap (feel, and with a pad), and the reply to the player (hold no direction
+  or point the camera along the hooks; the press during the jump grabs the next hook).
+- [ ] **Map icon size** (2026-12-09, player comment: "the icons on the map are veeeery tiny"): the world map draws
+  its icons at a fixed pixel size (`size * IconScreenSizeScale^2 / 2` px, docs/development.md, map icons), so they
+  get small at 1440p / 4K. Fix: scale MapParams IconScreenSizeScale (+0x30, read in worldmap.cpp OnMapZoom) or the icon draw; DS2Fix's
+  collectible and waypoint icons must follow (mapiconlogic). The player answered (2026-12-10): the world map, at 4K
+  (icons half their 1080p share of the screen). Minimap: check too. Screenshots at 1080p / 1440p / 4K.
+  User decision 2026-12-09: no setting, the size is calculated: icons keep the share of the screen they have at
+  1080p (scale by viewport height / 1080, never below 1), at every resolution and after a resolution change.
 - [ ] **Loot system** (2026-12-09, the user: investigate): how the game rolls drops (loot tables, rarity chances,
   item level vs Death's / the area's level, gilt, legendaries and set pieces, chests vs enemies, NG+ and difficulty
   effects, merchants' stock and Vulgrim's boxes); write it up in docs/development.md with addresses, then list
@@ -351,6 +381,9 @@ Open decisions:
   can be moved into the loading screen.
 - [ ] **Courtyard shadow black-out** (Tri-Stone, screenshots from play, 2026-11-28): the meadow cause is fixed (v0.5.0); the
   DX9 / Vulkan place sweep didn't show it; needs a look in game there. Same sweep: Bloom 0 and AO off barely visible.
+  2026-12-10 player report: "sudden shadow and AO pop-in / pop-out at certain viewing angles", e.g. the Weeping Crag
+  before Vulgrim's first serpent hole. Add that spot to tools/gfxplaces.txt and run the camera-turn sweep there at FOV
+  1.0 (vanilla?) and wider, AO on / off, to see if it is the game's or still a cascade / AO edge case.
 - [ ] **Controller test**: gear buttons, menu scrolling, XInput, Steam Input in the background, plug / unplug mid-session
   (`Input: controller slot ...` lines); then remove the controller gear-button settings. (2026-11-28)
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.

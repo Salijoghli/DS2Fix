@@ -866,6 +866,15 @@ inline constexpr PatchSpec kPortalExitUpdate{
     "portaltest.portalExitUpdate",
     "48 8B C4 48 89 58 08 55 48 8D 68 A1 48 81 EC F0 00 00 00 80 B9 80 01 00 00 00 0F 29 70 E8 0F 29 78 D8 48 8B D9",
     0, 0x701E9C, 0};
+// Heading in degrees of a direction (x, y of a Vector3*; 0x1409C418C, float(const Vector3*)): what the move states
+// turn Death to (the GhostHook zip update passes it to the character's setHeading, vtable +0x270). Called by the
+// swing probe only (src/swingtest.cpp) to face Death toward a Deathgrip point.
+inline constexpr PatchSpec kHeadingOfDir{
+    "swingtest.headingOfDir", "48 83 EC 58 0F 29 74 24 40 F3 0F 10 71 04", 0, 0x9C418C, 0};
+// Deathgrip target record: its target position (0x140446DA8, (record, Vector3* out); the record is the gear's
+// +0x4A0, switch on its type). Called by the swing probe only.
+inline constexpr PatchSpec kHookTargetPos{
+    "swingtest.hookTargetPos", "48 89 5C 24 08 48 89 7C 24 10 55 48 8B EC 48 83 EC 70 83 39", 0, 0x446DA8, 0};
 // Player::addExperience(this, int) (script addExperience, vtable slot 0x5F8). Inline hook. Calls at +0x3CA (character
 // desc getter: this, Handle* out) and +0x3E4 (required XP: desc, level) are used for Level up.
 inline constexpr PatchSpec kAddExperience{
@@ -2007,7 +2016,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, 
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
-                                 kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck, kPortalExitUpdate,
+                                 kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck, kPortalExitUpdate, kHeadingOfDir, kHookTargetPos,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kLevelUpCheck,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,

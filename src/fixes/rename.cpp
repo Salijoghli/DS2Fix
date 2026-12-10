@@ -523,6 +523,23 @@ struct LevelUp {  // the last parent.selectPossessedOption: which item, and its 
     double at = -1;
 } g_levelUp;
 
+// The sacrifice screen's level-up (PossessedFeedInterface: parent.mPossessedHelper.chooseLevelUpAndCommit) never
+// calls nameWeapon, unlike the inventory's upgrade popup: the possessed weapons below their cap before the call, to
+// see a few frames later which one it maxed.
+struct FeedWatch {
+    struct Entry {
+        void* item = nullptr;
+        int level = 0, cap = 0;
+    } e[8];
+    int n = 0;
+    double at = -1;
+} g_feedWatch;
+
+struct FeedMaxed {  // a weapon the sacrifice screen maxed: its editor opens once the inventory shows it again
+    void* item = nullptr;
+    double at = 0;
+} g_feedMaxed;
+
 void Sound(void* root, const char* name) {
     Value a[3] = {Value::Bool(true), Value::String(name), Value::String("")};
     gfx::Invoke(root, "_root.PlaySound", a, 3);
@@ -897,6 +914,17 @@ bool OnExternal(void* root, const char* method, Value* args, unsigned n) {
         OnPopupBuilt(root);
         return false;
     }
+    if (IsStr(args[0], "parent.mPossessedHelper") && IsStr(args[1], "chooseLevelUpAndCommit")) {
+        g_feedWatch = {};
+        WalkInventory([](const char*, int, void* item) {
+            int level = 0, cap = 0;
+            if (g_feedWatch.n < 8 && PossessedWeapon(item, level, cap) && level < cap)
+                g_feedWatch.e[g_feedWatch.n++] = {item, level, cap};
+            return false;
+        });
+        if (g_feedWatch.n) g_feedWatch.at = timing::Seconds();
+        return false;
+    }
     if (!IsStr(args[0], "parent")) return false;
     if (IsStr(args[1], "selectPossessedOption") && n >= 6) {
         // (this, callback, container, containerIndex, choice): the level-up runs in the game's handler after this.
@@ -933,6 +961,31 @@ bool OnExternal(void* root, const char* method, Value* args, unsigned n) {
 void OnDraw(void* root) {
     if (!root || GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return;
     if (root != itemhelp::InventoryRoot()) return;
+    double now = timing::Seconds();
+    for (int i = 0; i < g_feedWatch.n; ++i) {
+        const FeedWatch::Entry& w = g_feedWatch.e[i];
+        int level = 0, cap = 0;
+        if (!PossessedWeapon(w.item, level, cap)) continue;
+        char custom[96];
+        ReadCustom(w.item, custom, sizeof custom);
+        if (!rl::OpenEditor(true, w.level, w.cap, level, cap, custom[0] != 0)) continue;
+        g_feedMaxed = {w.item, now};
+        logger::Info("Rename: the sacrifice screen's level-up maxed an unnamed weapon (level {} -> {} of {}): the "
+                     "editor opens back in the inventory", w.level, level, cap);
+        g_feedWatch = {};
+        break;
+    }
+    if (g_feedWatch.n && now - g_feedWatch.at > 3.0) g_feedWatch = {};
+    if (g_feedMaxed.item && !g_edit.on && !g_pending.item && !itemhelp::FeedListOpen()) {
+        if (itemhelp::HighlightedItem() == g_feedMaxed.item) {
+            g_pending = {g_feedMaxed.item, true, now};
+            g_feedMaxed = {};
+        } else if (now - g_feedMaxed.at > 60.0) {
+            logger::Info("Rename: the maxed weapon wasn't shown in the inventory within 60 s; no editor (Change Name "
+                         "is in its popup)");
+            g_feedMaxed = {};
+        }
+    }
     if (g_pending.item && !g_edit.on) {
         if (Start(root, g_pending.item, g_pending.fromLevelUp)) g_pending = {};
     }

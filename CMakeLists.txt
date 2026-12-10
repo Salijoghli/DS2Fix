@@ -187,6 +187,7 @@ add_library(DS2Fix SHARED
     src/foundrytest.cpp
     src/leveldefertest.cpp
     src/climbtest.cpp
+    src/swingtest.cpp
     src/portaltest.cpp
     src/randomizertest.cpp
     src/scalingtest.cpp
