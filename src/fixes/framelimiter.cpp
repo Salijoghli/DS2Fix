@@ -24,9 +24,12 @@
 
 #include "config.h"
 #include "diag/perf.h"
+#include "fixes/gamestate.h"
+#include "menu/menu.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "pacelogic.h"
 #include "perflogic.h"
 
 namespace fixes::framelimiter {
@@ -41,7 +44,6 @@ SafetyHookInline g_hook;
 double g_maxFps = 0;   // gameplay cap, 0 = none
 double g_safeFps = 60; // loading/paused cap, 0 = none
 LARGE_INTEGER g_freq;
-int64_t g_next = 0;  // QPC time the next frame may start
 
 // Stats for the log: average fps per state stretch.
 State g_state = State::Gameplay;
@@ -74,32 +76,69 @@ int64_t Now() {
 std::atomic<int64_t> g_waitTicks{0};               // QPC ticks spent waiting in Pace (load time measurement)
 std::atomic<bool (*)(int64_t)> g_waitWork{nullptr};  // work for the wait (loadtimes: streaming on loading screens)
 
-// Waits until the next frame slot for `fps`. Sleeps in 1 ms steps (the game sets timeBeginPeriod(1)) and
-// spins for the last stretch for accuracy. A wait-work callback (SetWaitWork) may use the sleeping part instead.
+// High-resolution waitable timer for the wait (pacelogic::Method::Timer); nullptr = not available (before Windows 10
+// 1803), the Sleep(1) + spin wait then. F2 Testing can switch back to the old wait (g_timerWanted).
+HANDLE g_timer = nullptr;
+std::atomic<bool> g_timerWanted{true};
+std::atomic<int> g_timerSpinUs{0};  // timer method: final spin (test probes)
+pacelogic::Schedule g_sched;
+std::atomic<bool> g_pauseMenuCap{true};  // F2 Testing: the pause menu at pacelogic::kPauseMenuFps
+
+// Wait measurements for the CPU probe (cputest): off unless it asks.
+std::atomic<bool> g_statsOn{false};
+SRWLOCK g_statsLock = SRWLOCK_INIT;
+pacelogic::Stats g_stats;
+bool g_statsTimer = false;  // the last frame's method
+
+// Waits until the next frame slot for `fps` (pacelogic: Sleep(1) steps + a 2 ms spin, or one high-resolution timer
+// wait). A wait-work callback (SetWaitWork) may use the sleeping / timer part instead.
 void Pace(double fps) {
     if (fps <= 0) {
-        g_next = 0;
+        g_sched.Off();
         return;
     }
-    const int64_t period = static_cast<int64_t>(g_freq.QuadPart / fps);
-    const int64_t spinWindow = g_freq.QuadPart * 2 / 1000;  // 2 ms
+    const int64_t freq = g_freq.QuadPart;
+    const int64_t period = static_cast<int64_t>(freq / fps);
+    const bool timer = g_timer && g_timerWanted.load(std::memory_order_relaxed);
+    const auto method = timer ? pacelogic::Method::Timer : pacelogic::Method::SleepSpin;
+    const int64_t spin = pacelogic::SpinTicks(method, freq, g_timerSpinUs.load(std::memory_order_relaxed));
+    const int64_t minTimer = pacelogic::MinTimerTicks(freq);
+    const bool stats = g_statsOn.load(std::memory_order_relaxed);
+    ULONG64 c0 = 0;
+    if (stats) QueryThreadCycleTime(GetCurrentThread(), &c0);
     int64_t now = Now();
     const int64_t start = now;
-    // First frame, cap just enabled, or a frame ran long (hitch, alt-tab, a slow frame): restart the schedule instead
-    // of running back-to-back uncapped frames to catch up, which shows as uneven frame pacing right after the slow
-    // frame. Up to one period late is still caught up, so small jitter doesn't lower the average.
-    if (g_next == 0 || now - g_next > period) g_next = now;
+    const int64_t target = g_sched.Begin(now, period);
     auto work = g_waitWork.load(std::memory_order_relaxed);
-    while (g_next - now > spinWindow) {
-        if (!work || !work(g_next - spinWindow)) Sleep(1);
+    for (;;) {
+        pacelogic::Step st = pacelogic::Next(now, target, method, spin, minTimer);
+        if (st.kind == pacelogic::Kind::Done) break;
+        if (st.kind == pacelogic::Kind::Spin) {
+            YieldProcessor();
+        } else if (work && work(st.until)) {
+            // the wait work used the time
+        } else if (st.kind == pacelogic::Kind::Sleep1) {
+            Sleep(1);
+        } else {
+            LARGE_INTEGER due;
+            due.QuadPart = pacelogic::DueTime100ns(now, st.until, freq);
+            if (SetWaitableTimerEx(g_timer, &due, 0, nullptr, nullptr, nullptr, 0))
+                WaitForSingleObject(g_timer, static_cast<DWORD>((st.until - now) * 1000 / freq) + 50);
+            else
+                Sleep(1);
+        }
         now = Now();
     }
-    while (now < g_next) {
-        YieldProcessor();
-        now = Now();
-    }
-    g_next += period;
+    g_sched.End(period);
     if (now > start) g_waitTicks.fetch_add(now - start, std::memory_order_relaxed);
+    if (stats) {
+        ULONG64 c1 = 0;
+        QueryThreadCycleTime(GetCurrentThread(), &c1);
+        AcquireSRWLockExclusive(&g_statsLock);
+        g_stats.Add(now, target, period, now - start, c1 - c0);
+        g_statsTimer = timer;
+        ReleaseSRWLockExclusive(&g_statsLock);
+    }
 }
 
 void TrackState(State s, int64_t now) {
@@ -198,7 +237,13 @@ void __fastcall TickDetour(void* game) {
     double testCap = g_testCap.load(std::memory_order_relaxed);
     {
         diag::perf::CpuScope scope(diag::perf::kLimiterWait);
-        Pace(s == State::Gameplay ? (testCap >= 0 ? testCap : g_maxFps) : g_safeFps);
+        double cap = s == State::Gameplay ? (testCap >= 0 ? testCap : g_maxFps) : g_safeFps;
+        if (s == State::Paused) {
+            const char* w = gamestate::ActiveWindowName();
+            bool pauseMenu = w && _stricmp(w, "ui_core/pausemenu") == 0;
+            cap = pacelogic::PausedCap(cap, g_pauseMenuCap.load(std::memory_order_relaxed), pauseMenu, ::menu::IsOpen());
+        }
+        Pace(cap);
     }
     diag::perf::CpuScope scope(diag::perf::kGameTick);
     g_hook.call<void>(game);
@@ -244,9 +289,49 @@ void AddTickListener(void (*fn)(), std::source_location site) {
 
 void Reload() { LoadSettings(); }
 
+bool TimerWait() { return g_timer && g_timerWanted.load(std::memory_order_relaxed); }
+bool TimerAvailable() { return g_timer != nullptr; }
+void SetTimerWait(bool on) {
+    if (g_timerWanted.exchange(on) != on)
+        logger::Info("FrameLimiter: wait {}", on ? (g_timer ? "high-resolution timer" : "Sleep(1) + spin (no timer)")
+                                                 : "Sleep(1) + 2 ms spin (the old wait)");
+}
+bool PauseMenuCap() { return g_pauseMenuCap.load(std::memory_order_relaxed); }
+void SetPauseMenuCap(bool on) {
+    if (g_pauseMenuCap.exchange(on) != on)
+        logger::Info("FrameLimiter: pause menu at {}", on ? std::format("{:g} fps", pacelogic::kPauseMenuFps) : std::string("the paused cap"));
+}
+void SetTestTimerSpin(int us) { g_timerSpinUs = us < 0 ? 0 : us > 2000 ? 2000 : us; }
+int TestTimerSpin() { return g_timerSpinUs.load(std::memory_order_relaxed); }
+void SetPaceStats(bool on) { g_statsOn = on; }
+PaceStats TakePaceStats() {
+    AcquireSRWLockExclusive(&g_statsLock);
+    pacelogic::Stats s = g_stats;
+    g_stats.Reset();
+    bool timer = g_statsTimer;
+    ReleaseSRWLockExclusive(&g_statsLock);
+    PaceStats r;
+    double perMs = static_cast<double>(g_freq.QuadPart) / 1000.0;
+    r.frames = s.frames;
+    r.timer = timer;
+    if (s.frames && perMs > 0) {
+        double n = static_cast<double>(s.frames);
+        r.waitMs = s.waitTicks / perMs / n;
+        r.cycles = static_cast<double>(s.cycles) / n;
+        r.lateUs = s.lateSum / perMs * 1000.0 / n;
+        r.lateMaxUs = s.lateMax / perMs * 1000.0;
+        r.intervalMs = s.Mean() / perMs;
+        r.intervalSdMs = s.Sd() / perMs;
+        r.longIntervals = s.longIntervals;
+    }
+    return r;
+}
+
 void Install() {
     LoadSettings();
     QueryPerformanceFrequency(&g_freq);
+    g_timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    if (!g_timer) logger::Info("FrameLimiter: no high-resolution timer (before Windows 10 1803), waits with Sleep(1) + spin");
 
     uintptr_t addr = memory::Resolve(patches::kGameTick);
     if (!addr) {

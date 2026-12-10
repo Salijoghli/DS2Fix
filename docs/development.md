@@ -2401,17 +2401,59 @@ D3D9 timestamp queries.
 | Shadow maps, GPU, at 8192 (Ultra+) | 19-22 ms | game, DS2Fix's resolution option |
 | Ambient occlusion, GPU (when on) | 1.0-1.5 ms | DS2Fix |
 | Sharpen, GPU (when on) | 0.2-0.3 ms | DS2Fix |
-| Frame limiter spin at the cap | up to 2 ms of busy wait (one core) | DS2Fix (only with a cap) |
+| Frame limiter wait at the cap | 0.01 ms CPU (high-resolution timer); was 1.25 ms of Sleep(1) + 2 ms spin | DS2Fix (only with a cap) |
 
 - Present is not DS2Fix's: at the native size nothing is scaled and the swap effect is the game's; the render thread
   sits in Present while the GPU still works on earlier frames (GPU bound at ~85-90 fps). DS2Fix's own Present work is
   under 0.1 ms.
 - **8192 shadow maps** cost 19-22 ms of GPU per frame against 1-5 ms at 4096: that alone takes the Ultra+ preset from
   70-95 fps to 33-38 fps on this laptop (game tick 27-30 ms there, Present 5-8 ms).
-- The frame limiter is accurate: 89.5-89.9 fps measured over 100-160 s stretches at a 90 fps cap; it sleeps in 1 ms
-  steps and spins the last 2 ms.
+- The frame limiter is accurate: 89.5-89.9 fps measured over 100-160 s stretches at a 90 fps cap, 60.00 fps over 70 s at
+  60 (2026-12-09). Since 2026-12-09 it waits on a high-resolution waitable timer (see "CPU per thread" below).
 - Until 2026-12-08 the HUD hooks and the HUD update / draw listeners (they run inside the game's tick) were not
   counted as DS2Fix time; they are now (`HUD` in both lines).
+
+**CPU per thread (2026-12-09, the heat report).** Measured with the `cputest` probe (`DS2Fix_cputest`: per thread
+QueryThreadCycleTime, user / kernel time and context switches from NtQuerySystemInformation, start addresses; the
+game's Sleep / wait call sites from loadtimes' import hooks; no sampling profiler) at the 60 fps cap, 2560x1440, standing
+at the Tree of Life meadow, 10 s windows. % = of one core.
+
+| Thread (start address) | Still | Moving / attacking | Inventory | Pause menu 60 | Pause menu 30 | Map |
+|---|---|---|---|---|---|---|
+| Game thread (main; also EndScene / Present) | 31-35 (43 with the old wait) | 49 | 18-29 | 12 | 8.5 | 24 |
+| NVIDIA driver thread (nvd3dumx.dll+0x52f9f0, threaded optimization) | 52-55 | 56 | 7-11 | 48 | 27 | 8 |
+| Engine world thread (0x1400ffdf8, the heavy one) | 48-50 | 51 | <1 | 46 | 26 | <1 |
+| 7 job workers (0x1400ffdf8), each | 4.1-4.3 | 5.0 | 4.2-8 | 2.9-3.4 | 2.1 | 7.3 |
+| Audio? (0x140df5df0) | 2.8 | 3.2 | 2-3.8 | 2.0 | 2.3 | 3.5 |
+| Process total | 164-172 | 187 | 53-106 | 127-130 | 79-80 | 81-91 |
+
+- *Frame limiter wait (changed).* The old wait (Sleep(1) steps, a busy spin for the last 2 ms) cost the game thread 1.25 ms
+  of CPU per frame (7.2 ms -> 5.1 ms game thread CPU per frame with the timer, 70 s each, same spot). The wait is now
+  one `CreateWaitableTimerExW(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)` wait per frame (pacelogic.h, test_pace.cpp; the
+  old wait where the timer can't be made, before Windows 10 1803; F2 Testing "Frame limiter: timer wait"). 60.00 fps in
+  both; CPU in the wait 0.010 ms/frame; the timer wakes 250 us late on average (interval spread 0.39 ms against 0.15 ms
+  with the spin, invisible at 16.7 ms frames). A 200 us final spin (probe phase `timer200`) gave 0.26 ms spread for
+  0.056 ms CPU: not worth it, no spin.
+- *Pause menu (changed).* The pause menu draws the whole frozen world every frame: the world thread and the driver thread
+  work as in gameplay (GPU load 81 % in the overlay against 39 % at 30 fps). With F2 Testing "Frame limiter: pause menu
+  at 30 FPS" (on) the window `ui_core/pausemenu` is paced at 30 fps (pacelogic::PausedCap: not its sub-screens, the
+  inventory, radial menu, photo mode or the camera editor, never above a lower player cap, not with F2 open): process CPU
+  127-130 % -> 79-80 % of a core. The menu moves and resumes normally at 30.
+- *Job workers (not changed).* Seven workers (the job system capped at 8 processors, workers.cpp) use 3-8 % each
+  in every screen, mostly kernel time, with 3,500-9,000 context switches per second each. Their waits are per frame:
+  ~385 semaphore waits per frame at 0x1400c3331 (the barrier in the task group function 0x1400C3204: the last worker in
+  releases the others), ~210 at 0x1400c313d, ~220 at 0x1400c31f2 and ~110 at 0x1400c3114, plus ~450 Sleep(0) per frame
+  at 0x1400c31d2 (0.3-0.5 us each); all halve at 30 fps. That is the engine splitting each frame into many tiny job
+  batches; the workers do little work (user time 10-20 ms/s each). Fewer workers would cut this roughly in proportion,
+  but whether the game thread then waits longer in heavy scenes (combat, streaming) was not measured: left as is.
+- *Driver thread (not DS2Fix's).* NVIDIA's threaded optimization runs the D3D9 calls on its own thread (about half a
+  core while the world is drawn); it follows the frame rate (pause menu 30 fps: 48 -> 27 %).
+- *Game thread kernel time.* 230-415 ms/s of the game thread's time is kernel time in gameplay (25-30 in menus), with
+  ~2,500 switches/s (37 job waits per frame at 0x1400c3a48, ~35 us each). Where the rest of the kernel time goes (D3D9
+  runtime / driver calls are likely) can't be told without a profiler.
+- *DS2Fix's import hooks.* loadtimes times every game Sleep / wait call (~90,000 per second in gameplay, 2 QPC reads and
+  shared atomics each) to name call sites in the load lines; outside loads that bookkeeping only serves the probe. Its
+  cost wasn't measured (it's inside the workers' kernel-heavy loop); a candidate to switch off outside loads.
 
 **Hitches DS2Fix caused or carries:**
 

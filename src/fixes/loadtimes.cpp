@@ -721,6 +721,21 @@ void OnFrame() {
 
 bool Active() { return g_active; }
 
+std::vector<CallSite> CallSites() {
+    std::vector<CallSite> r;
+    auto add = [&](const SleepSite (&sites)[kSites], bool wait) {
+        for (const auto& s : sites) {
+            void* at = s.at.load(std::memory_order_relaxed);
+            if (!at) continue;
+            r.push_back({reinterpret_cast<uintptr_t>(at), wait, s.main.load(std::memory_order_relaxed),
+                         s.calls.load(std::memory_order_relaxed), s.ticks.load(std::memory_order_relaxed)});
+        }
+    };
+    add(g_sites, false);
+    add(g_waitSites, true);
+    return r;
+}
+
 void NoteTitleScreen() { g_titleShown = true; }
 void SetTitleLoad(bool on) { g_titleLoad = on; }
 double SinceStart() { return g_freq.QuadPart ? Sec(Now() - g_processStart) : 0.0; }
