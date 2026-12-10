@@ -7,6 +7,17 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Soul Splitter on the controller** (2026-12-11, 0.7 report "Soul Splitter: nothing works"; branch
+  work/padsplit): with Soul Splitter selected by the D-pad, RT went to the game, which can't use it, so a pad never
+  split. RT now splits / rejoins as middle click does (same rules: carried objects, Deathgrip targets, aim, the horse,
+  menus keep RT), hidden from the game for that press only (gearscroll.cpp OnPadState, splitterclicklogic.h PadStep,
+  test_splitterclick; probe splitaimtest `pad=1` in the R launch). Check in game with a real pad: D-pad to Soul
+  Splitter, RT splits, RT rejoins, B (Switch Forms) between the souls, RT with Redemption / Deathgrip / Voidwalker as
+  before; whether B (Switch Forms, Hold) switches souls after a pad split: holding B on the virtual pad didn't
+  (2026-12-11). The probe's round was tightened after its only run (waits for a free state before RT; rejoin judged
+  by the body): rerun it once. Open: a keyboard player who bound the gear key to a key (not middle click) has the same gap. F2:
+  "Controller gear button: Soul Splitter".
+
 - [ ] **Chests from level 21 on** (2026-12-10, the user chose "chest bands" from the loot research; branch
   work/chestbands): Loot_ChestSmall / Medium / Large's 21-25 / 26-28 / 29-30 bands copy 1-9 / 10-16 / 17-20; the
   loaded tables are changed in memory so 21-30 roll the 17-20 band (src/fixes/chestbands.cpp, chestbandslogic.h,

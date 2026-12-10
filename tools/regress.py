@@ -89,6 +89,11 @@ PROBES = [
           'possessed weapon renaming (editor, names in item / grid / header, named once)'),
     Probe('chestbands', 'DS2Fix_chestbandstest', '', 'played', 3, 'ChestBandsTest',
           'chest tables in memory: 21-30 roll the 17-20 band; switch off puts the shipped bands back'),
+    # the virtual pad (DS2Fix_padtest at launch, Soul Splitter and Deathgrip given by the devtest): D-pad to Soul
+    # Splitter, RT splits, RT rejoins, RT with another gear is the game's; ends rejoined
+    Probe('splitpad', 'DS2Fix_splitaimtest', 'pad=1\ntimeout=120', 'played', 22, 'SplitAimTest',
+          'Soul Splitter on the controller: D-pad selects it, RT splits / rejoins (hidden from the game), RT '
+          'with another gear is the game\'s'),
     # last: it travels to Vulgrim (Z1_OS_05; the save must have him there, else SKIP) and leaves Death there
     Probe('shop', 'DS2Fix_shoptest', 'keys=1\ngo=1\nwait=60', 'first', 25, 'ShopTest',
           'shop keys: Q / E switch Buy / Sell, A / D the categories (Vulgrim\'s shop), nothing with the switch off'),
@@ -145,6 +150,8 @@ FILEMAP = [
       'src/savebackuplogic.h', 'src/patches.h', 'tools/regress.py', 'tools/session/*', 'tools/exitcheck.ps1',
       'CMakeLists.txt', 'build.bat', 'tools/patchcheck/*', 'tools/version.cmake'],
      'base', 'startup probes / log checks / the runner'),
+    (['src/splitaimtest.*', 'src/splitterclicklogic.h', 'src/splitteraimlogic.h', 'src/fixes/gearscroll.*',
+      'src/fixes/splitstore.*'], 'splitpad', 'Soul Splitter / gear switching (the controller round)'),
     (['src/chestbandstest.*', 'src/chestbandslogic.h', 'src/fixes/chestbands.*'], 'chestbands', 'its probe'),
     (['src/*test.cpp', 'src/*test.h'], '', 'a probe not in the regression launch'),
     (['src/*'], 'base', 'no regression probe covers it: startup and log checks only'),
@@ -228,6 +235,9 @@ def plan(parts):
         tl.append((p, start, start + p.dur, delay))
         flags[p.flag] = ('delay=%d\n' % delay) + p.body
         t = start + p.dur + GAP
+    if 'splitpad' in parts:  # the virtual pad must be plugged in at launch; the gear it steps through
+        flags['DS2Fix_padtest'] = ''
+        flags['DS2Fix_devtest'] += 'gear=soulsplitter\ngear=deathgrip\n'
     if 'hud' in parts and hudstart is None:
         hudstart = max(t - GAP + 3, FIRST + 5)
     if hudstart is not None:
