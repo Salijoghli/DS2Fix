@@ -22,6 +22,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "config.h"
 #include "log.h"
 #include "memory.h"
@@ -148,13 +150,13 @@ void Install() {
         logger::Write("FOV: cinematic camera classes not found, cutscenes will be scaled too");
 
     if (uintptr_t n = memory::Resolve(patches::kWorldGetNear)) {  // after the class refs above (they are inside it)
-        g_nearHook = safetyhook::create_inline(reinterpret_cast<void*>(n), reinterpret_cast<void*>(&GetNearDetour));
+        hooks::Inline(g_nearHook, reinterpret_cast<void*>(n), reinterpret_cast<void*>(&GetNearDetour));
         if (!g_nearHook) logger::Info("FOV: failed to hook the near plane at {:#x}", n);
     } else {
         logger::Write("FOV: near plane getter not found, photo mode close-ups keep the game's near plane");
     }
 
-    g_hook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&GetFovDetour));
+    hooks::Inline(g_hook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&GetFovDetour));
     if (!g_hook) {
         logger::Info("FOV: failed to hook {:#x}", at);
         return;

@@ -6,6 +6,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -102,7 +104,7 @@ bool Install() {
     if (g_installed) return static_cast<bool>(g_invokeHook);
     g_installed = true;
     uintptr_t at = memory::Resolve(patches::kGfxInvoke);
-    if (at) g_invokeHook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&InvokeDetour));
+    if (at) hooks::Inline(g_invokeHook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&InvokeDetour));
     if (!g_invokeHook) logger::Write("Gfx: failed to hook Invoke");
     return static_cast<bool>(g_invokeHook);
 }
@@ -112,8 +114,7 @@ bool InstallExternal() {
     g_externalInstalled = true;
     uintptr_t at = memory::Resolve(patches::kGfxExternalCall);
     if (at)
-        g_externalHook =
-            safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&ExternalDetour));
+        hooks::Inline(g_externalHook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&ExternalDetour));
     if (!g_externalHook) logger::Write("Gfx: failed to hook the ExternalInterface handler");
     return static_cast<bool>(g_externalHook);
 }

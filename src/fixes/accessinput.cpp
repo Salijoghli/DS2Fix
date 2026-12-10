@@ -57,6 +57,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "accessinputlogic.h"
 #include "config.h"
 #include "fixes/enemyinfo.h"
@@ -413,7 +415,7 @@ void Install() {
         g_builtHook = safetyhook::create_mid(reinterpret_cast<void*>(a), &OnInputBuilt);
     if (!kHoldToMashAvailable) off("hold instead of mashing", "HoldToMash");
     else if (uintptr_t a = memory::Resolve(patches::kMashUpdate))
-        g_mashHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&MashDetour));
+        hooks::Inline(g_mashHook, reinterpret_cast<void*>(a), reinterpret_cast<void*>(&MashDetour));
     if (!kAimAssistAvailable) off("aim assist", "AimAssist");
     if (!kRemapAvailable)
         logger::Info("AccessInput: controller remapping: not installed: being designed, disabled for now ([Controller] in "

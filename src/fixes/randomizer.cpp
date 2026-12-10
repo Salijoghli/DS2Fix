@@ -46,6 +46,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "config.h"
 #include "fixes/arena.h"
 #include "fixes/framelimiter.h"
@@ -479,8 +481,8 @@ void Install(const std::wstring& gameDir) {
                      g_findClass != nullptr);
         return;
     }
-    g_spawnHook = safetyhook::create_inline(reinterpret_cast<void*>(spawn), reinterpret_cast<void*>(&SpawnDetour));
-    g_tickHook = safetyhook::create_inline(reinterpret_cast<void*>(tick), reinterpret_cast<void*>(&TickDetour));
+    hooks::Inline(g_spawnHook, reinterpret_cast<void*>(spawn), reinterpret_cast<void*>(&SpawnDetour));
+    hooks::Inline(g_tickHook, reinterpret_cast<void*>(tick), reinterpret_cast<void*>(&TickDetour));
     if (!g_spawnHook || !g_tickHook) {
         logger::Info("Randomizer: NOT installed (hook on the spawn {}, on the spawn point update {})",
                      g_spawnHook ? "ok" : "FAILED", g_tickHook ? "ok" : "FAILED");

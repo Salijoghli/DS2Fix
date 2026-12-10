@@ -35,6 +35,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "fixes/barrier.h"
 #include "fixes/framelimiter.h"
 #include "fixes/sacrifice.h"
@@ -411,9 +413,9 @@ void Install() {
                      g_cstr != nullptr, raise != 0, handler != 0, enhance != 0);
         return;
     }
-    g_raiseHook = safetyhook::create_inline(reinterpret_cast<void*>(raise), reinterpret_cast<void*>(&RaiseDetour));
-    g_handlerHook = safetyhook::create_inline(reinterpret_cast<void*>(handler), reinterpret_cast<void*>(&HandlerDetour));
-    g_enhanceHook = safetyhook::create_inline(reinterpret_cast<void*>(enhance), reinterpret_cast<void*>(&EnhanceDetour));
+    hooks::Inline(g_raiseHook, reinterpret_cast<void*>(raise), reinterpret_cast<void*>(&RaiseDetour));
+    hooks::Inline(g_handlerHook, reinterpret_cast<void*>(handler), reinterpret_cast<void*>(&HandlerDetour));
+    hooks::Inline(g_enhanceHook, reinterpret_cast<void*>(enhance), reinterpret_cast<void*>(&EnhanceDetour));
     g_actsVisible = g_handlerHook && barrier::SetScriptCallListener(&OnScriptCall);
     framelimiter::AddTickListener(OnTick);
     logger::Info("Sacrifice: ability fire log {} (hits {}, script calls {}, enhancements {}, what scripts do {})",

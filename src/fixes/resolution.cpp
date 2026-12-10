@@ -62,6 +62,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "d3d9hook.h"
 #include "fixes/displaymode.h"
 #include "fixes/framelimiter.h"
@@ -583,7 +585,7 @@ void InstallLive() {
     uintptr_t setSize = memory::Resolve(patches::kDisplaySetSize);
     uintptr_t write = memory::Resolve(patches::kOptionsWrite);
     if (write) {
-        g_writeHook = safetyhook::create_inline(reinterpret_cast<void*>(write), reinterpret_cast<void*>(&OptionsWriteDetour));
+        hooks::Inline(g_writeHook, reinterpret_cast<void*>(write), reinterpret_cast<void*>(&OptionsWriteDetour));
         if (!g_writeHook) logger::Write("Resolution: failed to hook the options writer (a test size could be saved)");
     }
     if (!setRes || !setSize) {
@@ -596,10 +598,8 @@ void InstallLive() {
     uintptr_t movieReInit = memory::Resolve(patches::kUiMovieReInit);
     g_movieGetter = memory::Resolve(patches::kUiMovieGetter);
     if (ctlReInit && movieReInit && g_movieGetter) {
-        g_ctlReInitHook =
-            safetyhook::create_inline(reinterpret_cast<void*>(ctlReInit), reinterpret_cast<void*>(&ControlReInitDetour));
-        g_movieReInitHook =
-            safetyhook::create_inline(reinterpret_cast<void*>(movieReInit), reinterpret_cast<void*>(&MovieReInitDetour));
+        hooks::Inline(g_ctlReInitHook, reinterpret_cast<void*>(ctlReInit), reinterpret_cast<void*>(&ControlReInitDetour));
+        hooks::Inline(g_movieReInitHook, reinterpret_cast<void*>(movieReInit), reinterpret_cast<void*>(&MovieReInitDetour));
     }
     if (!g_ctlReInitHook || !g_movieReInitHook) {
         logger::Write("Resolution: UI re-init hooks missing: resolution changes need a restart (as in the game)");
@@ -607,7 +607,7 @@ void InstallLive() {
     }
     g_appGlobal = reinterpret_cast<void**>(memory::RelTarget(setRes + 0xF, 3, 7));  // mov rcx, [rip+disp]
     g_displaySetSize = reinterpret_cast<DisplaySetSize_t>(setSize);
-    g_setResHook = safetyhook::create_inline(reinterpret_cast<void*>(setRes), reinterpret_cast<void*>(&SetDisplayResolutionDetour));
+    hooks::Inline(g_setResHook, reinterpret_cast<void*>(setRes), reinterpret_cast<void*>(&SetDisplayResolutionDetour));
     if (!g_setResHook) {
         logger::Write("Resolution: failed to hook setDisplayResolution: resolution changes need a restart");
         return;
@@ -651,8 +651,7 @@ void InstallEarly(const std::wstring& gameDir) {
         }
     }
     // Also with no size to apply: the startup hook finds the options object for the options writer hook.
-    g_SteamAPI_Init = reinterpret_cast<SteamAPI_Init_t>(
-        iat::Hook("steam_api64.dll", "SteamAPI_Init", reinterpret_cast<void*>(&HookSteamAPI_Init)));
+    iat::Hook("steam_api64.dll", "SteamAPI_Init", reinterpret_cast<void*>(&HookSteamAPI_Init), g_SteamAPI_Init);
     if (!g_SteamAPI_Init) logger::Write("Resolution: steam_api64.dll!SteamAPI_Init import not found (hooked late)");
 }
 

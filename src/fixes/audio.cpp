@@ -46,6 +46,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "audiologic.h"
 #include "config.h"
 #include "fixes/background.h"
@@ -530,8 +532,7 @@ void InstallOutput() {
     g_mainChannelConfig =
         reinterpret_cast<uint32_t*>(memory::RelTarget(init, 3, 7) + patches::kAkMainOutputChannelConfig);
     g_refills = reinterpret_cast<uint16_t*>(memory::RelTarget(plat, 3, 7) + patches::kAkPlatformRefills);
-    g_qpf = reinterpret_cast<Qpf_t>(
-        iat::Hook("KERNEL32.dll", "QueryPerformanceFrequency", reinterpret_cast<void*>(&HookQpf)));
+    iat::Hook("KERNEL32.dll", "QueryPerformanceFrequency", reinterpret_cast<void*>(&HookQpf), g_qpf);
     if (!g_qpf) logger::Write("Audio: Wwise output setup NOT applied (QueryPerformanceFrequency import not found)");
 }
 
@@ -622,7 +623,7 @@ void HookSoundTriggers(void (*fn)(int, int, uintptr_t)) {
     if (!g_playIdHook) {
         uintptr_t at = memory::Resolve(patches::kSoundPlayId);
         if (!at) return;
-        g_playIdHook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&PlayIdDetour));
+        hooks::Inline(g_playIdHook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&PlayIdDetour));
         if (!g_playIdHook) {
             logger::Info("Audio: failed to hook the sound trigger play at {:#x}", at);
             return;

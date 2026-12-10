@@ -1,0 +1,84 @@
+// Inline hooks put in while another thread runs the hooked function (src/inlinehook.h). The detour calls the game's
+// function through its hook object, as camera.cpp's matrix hook does; it must find that object filled in from the
+// first call on. The 2026-12-10 startup crash: World::GetCameraMatrix got hooked while the game thread drew the title,
+// the detour ran before its hook object was assigned, safetyhook's call() on the empty object returned null and the
+// game read the camera matrix from address 0 (Darksiders2.exe+0x151CD8).
+#include <doctest/doctest.h>
+
+#include <windows.h>
+
+#include <atomic>
+#include <cstring>
+#include <thread>
+
+#include "inlinehook.h"
+
+namespace {
+SafetyHookInline g_hook;
+std::atomic<bool> g_stop{false};
+std::atomic<long long> g_calls{0};
+std::atomic<long long> g_wrong{0};
+
+using Fn = long long (*)(long long);
+
+// The hooked function lives in its own executable allocation, like the game's code is in another module than
+// safetyhook: only then does safetyhook make the page non-executable while it writes the jump (a thread running there
+// waits and is moved to the trampoline). In the test exe's own image it leaves the page executable, and a thread
+// stopped between the first instructions would run the half-written jump.
+// x * 2 + 1: mov rax, rcx / add rax, rax / inc rax / ret (the 5-byte jump covers the first two instructions).
+Fn MakeTarget() {
+    static const unsigned char kCode[] = {0x48, 0x89, 0xC8, 0x48, 0x01, 0xC0, 0x48, 0xFF, 0xC0, 0xC3};
+    void* p = VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!p) return nullptr;
+    std::memcpy(p, kCode, sizeof(kCode));
+    DWORD old;
+    VirtualProtect(p, 0x1000, PAGE_EXECUTE_READ, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, sizeof(kCode));
+    return reinterpret_cast<Fn>(p);
+}
+
+Fn g_target = nullptr;
+
+long long Detour(long long x) { return g_hook.call<long long>(x); }
+
+void Caller() {
+    const Fn fn = g_target;
+    while (!g_stop.load(std::memory_order_relaxed)) {
+        const long long x = g_calls.fetch_add(1, std::memory_order_relaxed) & 0xFFFF;
+        if (fn(x) != x * 2 + 1) g_wrong.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+// One round: a thread calls Target in a loop, the hook goes in (by `install`), a few more calls through it, then the
+// thread stops and the hook comes out. Returns the calls that got a wrong result.
+template <class Install>
+long long Rounds(int rounds, Install install) {
+    if (!g_target) g_target = MakeTarget();
+    REQUIRE(g_target != nullptr);
+    g_wrong = 0;
+    for (int i = 0; i < rounds; ++i) {
+        g_stop = false;
+        g_calls = 0;
+        std::thread t(Caller);
+        while (g_calls.load() < 50) std::this_thread::yield();
+        install();
+        const long long at = g_calls.load();
+        while (g_calls.load() < at + 50) std::this_thread::yield();
+        g_stop = true;
+        t.join();
+        g_hook = {};
+    }
+    return g_wrong.load();
+}
+}  // namespace
+
+TEST_CASE("inline hook: the detour never runs before its hook object is filled in") {
+    const long long wrong = Rounds(300, [] { REQUIRE(hooks::Inline(g_hook, g_target, &Detour)); });
+    CHECK(wrong == 0);
+}
+
+TEST_CASE("inline hook: the old way (assigned after the jump went in) for comparison") {
+    // Not asserted (a race): shows how often the window is hit on this PC. Any count above 0 is the crash's cause.
+    const long long wrong = Rounds(300, [] { g_hook = safetyhook::create_inline(g_target, &Detour); });
+    MESSAGE("old create-then-assign: " << wrong << " calls in 300 rounds got the empty hook's result");
+}

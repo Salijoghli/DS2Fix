@@ -61,6 +61,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -526,7 +528,7 @@ void Install() {
                      roll != 0, g_dialogResult != nullptr);
         return;
     }
-    g_commitHook = safetyhook::create_inline(reinterpret_cast<void*>(commit), reinterpret_cast<void*>(&CommitDetour));
+    hooks::Inline(g_commitHook, reinterpret_cast<void*>(commit), reinterpret_cast<void*>(&CommitDetour));
     g_rollHook = safetyhook::create_mid(reinterpret_cast<void*>(roll), &OnRoll);
     if (!g_commitHook || !g_rollHook || !gfx::Install()) {
         logger::Write("Shop: not installed: a hook could not be placed");
