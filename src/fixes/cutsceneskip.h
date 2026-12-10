@@ -28,7 +28,10 @@ void SetEndGuard(bool on);
 // Esc / Start presses and releases kept from the game by that guard so far (probe).
 unsigned EndGuardKept();
 // The skip prompt's key picture on keyboard / mouse is the left click (the HUD movie's UI_CANCEL picture, chosen when
-// the HUD loads; the menus' Back keeps Esc).
+// the HUD loads; the menus' Back keeps Esc). On by default; F2 Dev > Testing switches it until it is confirmed in game
+// (it takes effect at the next HUD load: a level load or a save loaded). Any thread.
+bool ClickPicture();
+void SetClickPicture(bool on);
 // UI_CANCEL picture lookups seen so far (probe / log).
 unsigned ClickPictures();
 

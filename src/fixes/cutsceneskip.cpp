@@ -266,6 +266,7 @@ std::atomic<int64_t> g_sceneUntilMs{0};  // an eligible scene updated lately (se
 // block is passed over meanwhile (cutscenelogic::PromptKeptFromEsc).
 std::atomic<bool> g_escDown{false};
 std::atomic<int64_t> g_escUpMs{0};
+std::atomic<bool> g_clickPicture{true};       // F2 Dev > Testing "Skip prompt shows the click" (until confirmed)
 std::atomic<unsigned> g_clickPictures{0};     // UI_CANCEL picture lookups seen (the first few are logged)
 std::atomic<int> g_pressedVk{0};         // a skip press waiting for the game thread
 std::atomic<bool> g_promptPress{false};  // a key press for the game's skip prompt waiting for the game thread
@@ -1564,6 +1565,7 @@ bool FindImageFile(uintptr_t rsp, char* out, size_t cap) {
 // up by ("button_ui_cancel_64", the Esc key), rdi = the item. For the HUD movies' cancel image (the skip prompt's) the
 // left-click picture's name instead (cutscenelogic::PromptShowsClick).
 void OnCancelPicture(safetyhook::Context& ctx) {
+    if (!g_clickPicture) return;
     char file[128] = "";
     bool found = FindImageFile(ctx.rsp, file, sizeof file);
     bool click = cutscenelogic::PromptShowsClick(true, found ? file : nullptr);
@@ -1768,6 +1770,13 @@ void SetEndGuard(bool on) {
 }
 
 unsigned EndGuardKept() { return g_endKept.load(); }
+
+bool ClickPicture() { return g_clickPicture.load(); }
+
+void SetClickPicture(bool on) {
+    if (g_clickPicture.exchange(on) != on)
+        logger::Info("CutsceneSkip: skip prompt shows the click {} (F2 Dev > Testing)", on ? "on" : "off");
+}
 
 unsigned ClickPictures() { return g_clickPictures.load(); }
 
