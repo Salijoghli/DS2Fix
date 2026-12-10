@@ -976,6 +976,23 @@ jumps). Zoomed in, spread icons sit further apart; zoomed out, they may overlap.
 scale (1.00 on Z3_Earth at 2560 px: the quest marker is 24 px), the viewport, the quest marker's size in pixels and
 world units, the map's ViewWidth and the game's own zoom (Zoom * ZoomMultiplier).
 
+Icon size at high resolutions (a player at 4K: "the icons on the map are veeeery tiny"): `size * scale^2 / 2` pixels is
+the same number of pixels at every resolution, so at 1440p the icons had 3/4 and at 4K half their 1080p share of the
+screen. A mid hook in the quad drawer (`patches::kMapIconSize`, `0x14091A253`, right after `xmm6 = MapParams +0x30`;
+rcx = rsi = the map object, rdx = rdi = the icon; the viewport rect the drawer just fetched is at `[rsp+0x50]` left,
+`[rsp+0x30]` top, `[rsp+0x40]` right, `[rsp+0x58]` bottom) multiplies that scale by `sqrt(viewport height / 1080)`,
+never below 1 (`mapiconlogic::ResolutionFactor` / `ScaledIconScale`), on the full map only (map `+0x10 == 0`): every
+icon drawn there (the game's markers, Death, the fast travel points, DS2Fix's collectibles and waypoint) keeps its
+1080p share at any size, read per draw, so a resolution change applies at once. The zoom hook stores the same scaled
+value (`ecx` = viewport height there) for the collectibles' spread and the log, so the spread grows with the icons
+(the same share of the screen apart). The map state line names both (in game 2026-12-10, Z1_OS: `icon scale 1.00 (game's 1.00),
+viewport 1920 x 1080 px (quest marker 24 px`, `1.15 ... 2560 x 1440 px (quest marker 32 px`, `1.41 ... 3840 x 2160
+px (quest marker 48 px`: 2.2 % of the height each). The minimap has no such problem (screenshots at 1080p / 1440p /
+4K: the quest marker, Death and the waypoint keep their share): its in-picture icons are drawn into the minimap's
+render (map `+0x10 != 0`: left alone) and the indicator icons in the HUD pass (vtbl[0x250]) in the hudcanvas movie's
+pixels, which scale with the HUD. (A 3840x2160 Video Resolution on a 2560x1440 monitor gets a 3620x2036 back buffer
+while the game's viewport says 3840x2160: Windows caps the window the game sizes; the game's own, not this fix's.)
+
 Log lines for map reports: `WorldMap: opened (zoom Z)`; a second later `WorldMap: map shown: ...` or `WorldMap: the game
 shows NO map here: ...` with the map area (`+0x50`), the map region the view draws (`+0x110`) and its tile count,
 whether the game drew the full map's icons with map data (the waypoint icon pass hook sees `+0x160 == 1`), the view

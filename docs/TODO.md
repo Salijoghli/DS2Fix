@@ -321,13 +321,13 @@ Open decisions:
   user's feel check above, a jump to a ledge grab and a long horizontal wall run (no spot reachable by goto yet), and
   the reply to the player (no direction held or the camera along the hooks; don't press Deathgrip between hooks
   without a target).
-- [ ] **Map icon size** (2026-12-09, player comment: "the icons on the map are veeeery tiny"): the world map draws
-  its icons at a fixed pixel size (`size * IconScreenSizeScale^2 / 2` px, docs/development.md, map icons), so they
-  get small at 1440p / 4K. Fix: scale MapParams IconScreenSizeScale (+0x30, read in worldmap.cpp OnMapZoom) or the icon draw; DS2Fix's
-  collectible and waypoint icons must follow (mapiconlogic). The player answered (2026-12-10): the world map, at 4K
-  (icons half their 1080p share of the screen). Minimap: check too. Screenshots at 1080p / 1440p / 4K.
-  User decision 2026-12-09: no setting, the size is calculated: icons keep the share of the screen they have at
-  1080p (scale by viewport height / 1080, never below 1), at every resolution and after a resolution change.
+- [ ] **Map icon size** (2026-12-09, player comment: "the icons on the map are veeeery tiny"; built on work/uibatch
+  2026-12-10): a mid hook in the quad drawer scales IconScreenSizeScale by sqrt(viewport height / 1080, at least 1) on
+  the full map, so every icon there (the game's, the collectibles, the waypoint) keeps its 1080p share; the
+  collectibles' spread follows (mapiconlogic, unit tested). In game: quest marker 24 / 32 / 48 px at 1080 / 1440 /
+  2160 viewport height (2.2 % each); screenshots `build/shots/session-2026-12-10/A_map_1080/1440/4k.png`. The minimap
+  already keeps its share (A_world_*.png), unchanged. 4K on this 2560x1440 monitor is a 3620x2036 back buffer (Windows
+  caps the window). Check in game: the map at your resolution. F2: none (always on; the decision was no setting).
 - [ ] **Loot system** (2026-12-09, the user: investigate): how the game rolls drops (loot tables, rarity chances,
   item level vs Death's / the area's level, gilt, legendaries and set pieces, chests vs enemies, NG+ and difficulty
   effects, merchants' stock and Vulgrim's boxes); write it up in docs/development.md with addresses, then list
