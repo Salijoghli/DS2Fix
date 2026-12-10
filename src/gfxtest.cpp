@@ -91,6 +91,8 @@
 #include "presetlogic.h"
 #include "projmath.h"
 #include "input.h"
+#include "fixes/gearscroll.h"
+#include "fixes/keybinds.h"
 #include "log.h"
 #include "settings.h"
 #include "timing.h"
@@ -137,6 +139,9 @@ bool g_shadowsOnly = false;  // flag file says "shadows": only the shadow-map st
 // Flag file says "cascades" (tools/gfxtest.ps1 -Cascades): only the camera orbit with the sun cascade coverage check
 // (also sets g_shadowsOnly: no setting cases, nothing compared with a Game launch).
 bool g_cascadesOnly = false;
+// Flag file says "mount": the orbit runs with Death on Despair (the horse camera; the mount key pressed first).
+bool g_mount = false;
+int g_mountTries = 0;
 // Flag file also says "fov1": after the orbit at the player's FOV, the same orbit again with FOV x1.0 applied live (the
 // FOV setting applies without a restart), reported with an "x1.0" prefix that doesn't count towards the result.
 bool g_cascadeFov1 = false, g_fov1Pass = false;
@@ -249,6 +254,8 @@ void ClearTestOverrides() {
     fixes::lightfade::SetTestFadeAll(false);
     fixes::camera::SetTestView(false);
     fixes::shadows::SetTestGameEye(false);
+    fixes::shadows::SetTestPullNear(false);
+    fixes::shadows::SetTestNoCasters(false);
 }
 
 const settings::Setting* Find(const wchar_t* section, const wchar_t* key) {
@@ -1873,6 +1880,98 @@ float g_fixDarkerNearMax = 0, g_fixDarkerSceneMax = 0;
 OrbitPose g_fixDarkerPose{};
 uint32_t g_cascadeSerial = 0;
 
+// -Cascades: sun shadow at every angle (the Weeping Crag / Z1_OS_06 reports: "looking in some directions the shadows
+// vanish and everything goes flat"). Two more frames per angle: the near plane pulled back to the shadow camera
+// (shadows::SetTestPullNear: casters on the sun side of the view slice that the game's depth range clips come back)
+// and no caster in range (shadows::SetTestNoCasters: the frame without sun shadows, the reference). Sun shadow at an
+// angle = blocks of the scene clearly darker than without sun shadows (and the mean luma drop). Checked: the pulled
+// near plane adds no shadow the rendered frame lacks (beyond the frame-to-frame noise, i.e. the reverse difference),
+// and the shadow share never drops abruptly from one angle to the next on a ring (a vanish).
+struct NearSample {
+    OrbitPose p;
+    float shade, shadePull;  // % of the scene's blocks in sun shadow (darker than the no-caster frame)
+    float drop, dropPull;    // mean scene luma drop against the no-caster frame (%)
+    float clipped, noise;    // blocks darker with the pulled near plane than as rendered, and the reverse
+};
+std::vector<NearSample> g_near;
+Capture g_nearPullCap;
+fixes::shadows::FitSnapshot g_nearSnap{};  // the fit of the angle's main frame (the later frames refit)
+constexpr float kNearClipMarginPct = 8.0f;  // clipped above the reverse difference by this much = casters clipped
+constexpr float kShadowPopPct = 30.0f;      // the shadow share dropping this much between neighbouring angles = a vanish
+
+float SceneLuma(const Image& img) {
+    if (img.empty()) return 0;
+    double l = 0;
+    size_t n = 0;
+    for (int y = static_cast<int>(kSceneY0 * img.h); y < static_cast<int>(kSceneY1 * img.h); ++y)
+        for (int x = static_cast<int>(kSceneX0 * img.w); x < static_cast<int>(kSceneX1 * img.w); ++x, ++n)
+            l += Luma(&img.rgb[(static_cast<size_t>(y) * img.w + x) * 3]);
+    return n ? static_cast<float>(l / n) : 0;
+}
+float ShadeBlocks(const Image& ref, const Image& img) {
+    return DarkBlocksPct(ref, img, kSceneX0, kSceneY0, kSceneX1, kSceneY1, 16, 0.85f, 6.0f);
+}
+
+// One angle into DS2Fix.log: the camera, the sun direction, the shadow measures and each cascade as rendered (split
+// distances, near and far plane from the shadow camera, half-size of its box).
+void LogNearAngle(const NearSample& n) {
+    const fixes::shadows::FitSnapshot& s = g_nearSnap;
+    std::string cas;
+    if (s.serial)
+        for (int i = 0; i < s.count; ++i) {
+            const auto& c = s.c[i];
+            char b[160];
+            std::snprintf(b, sizeof b, "%sc%d %.0f..%.0f near %.0f far %.0f half %.0f", i ? "; " : "", i, c.splitNear, c.splitFar,
+                          c.gameNearZ, c.farZ, c.width * 0.5f);
+            cas += b;
+        }
+    float yaw = 0, pitch = 0;
+    fixes::camera::GameView(yaw, pitch);
+    char b[420];
+    std::snprintf(b, sizeof b,
+                  "GfxTest: sun shadow at yaw %.0f%s (camera yaw %.1f pitch %.1f, at %.0f,%.0f,%.0f; sun dir %.3f,%.3f,%.3f): %.1f%% "
+                  "of the scene, %.1f%% with the near plane pulled back (luma drop %.1f%% / %.1f%%), clipped %.1f%%, reverse %.1f%%; ",
+                  n.p.yaw, n.p.pitch < 0 ? " down" : "", yaw, pitch, s.cam[3][0], s.cam[3][1], s.cam[3][2], s.c[0].rows[2][0],
+                  s.c[0].rows[2][1], s.c[0].rows[2][2], n.shade, n.shadePull, n.drop, n.dropPull, n.clipped, n.noise);
+    logger::Write(b + cas);
+}
+
+void ReportNear() {
+    if (g_near.empty()) return;
+    const char* name = "Sun shadow at every camera angle";
+    auto st = fixes::shadows::GetNearStats();
+    float clipMax = 0, popMax = 0, minShade = 1e9f;
+    OrbitPose clipPose{}, popPose{}, minPose{};
+    std::vector<float> shade, clipped;
+    std::string clipAt;
+    const NearSample* prev[2] = {nullptr, nullptr};  // per ring: level, down
+    for (auto& n : g_near) {
+        shade.push_back(n.shade), clipped.push_back(n.clipped);
+        float c = n.clipped - n.noise;
+        if (c > clipMax) clipMax = c, clipPose = n.p;
+        if (c > kNearClipMarginPct) clipAt += (clipAt.empty() ? "" : " ") + OrbitTag(n.p);
+        if (n.shade < minShade) minShade = n.shade, minPose = n.p;
+        const NearSample*& pr = prev[n.p.pitch < 0 ? 1 : 0];
+        if (pr && pr->shade - n.shade > popMax) popMax = pr->shade - n.shade, popPose = n.p;
+        pr = &n;
+    }
+    char b[700];
+    std::snprintf(b, sizeof b,
+                  "%zu angles, near plane probe %s (pulled back in %u fits, up to %.0f units); least sun shadow %.1f%% of the scene "
+                  "(yaw %.0f%s), largest drop between neighbouring angles %.1f points (at yaw %.0f%s; fail above %.0f); the pulled "
+                  "near plane adds up to %.1f%% shadowed blocks beyond the reverse difference (yaw %.0f%s; fail above %.0f%%; "
+                  "near_*_worst.bmp)%s%s; per angle, sun shadow %%: ",
+                  g_near.size(), fixes::shadows::CascadeNearHooked() ? "hooked" : "NOT hooked", st.pulls, st.pullMax, minShade,
+                  minPose.yaw, minPose.pitch < 0 ? " down" : "", popMax, popPose.yaw, popPose.pitch < 0 ? " down" : "", kShadowPopPct,
+                  clipMax, clipPose.yaw, clipPose.pitch < 0 ? " down" : "", kNearClipMarginPct,
+                  clipAt.empty() ? "" : ", casters clipped at ", clipAt.c_str());
+    std::string text = b + Series(shade) + "; added by the pulled near plane %: " + Series(clipped);
+    bool bad = !fixes::shadows::CascadeNearHooked() || popMax > kShadowPopPct || !clipAt.empty();
+    if (popMax > kShadowPopPct) text += "; the sun shadow vanishes between two neighbouring angles";
+    if (!clipAt.empty()) text += "; the cascades' near plane clips casters (shadows missing at those angles)";
+    Report(bad ? "FAIL" : "PASS", name, text);
+}
+
 void SampleCascades(CascadeRun& run, const OrbitPose& p) {
     fixes::shadows::FitSnapshot s{};
     if (!fixes::shadows::GetFitSnapshot(s) || s.serial == g_cascadeSerial || s.count <= 0) return;
@@ -2827,6 +2926,7 @@ void Tick(IDirect3DDevice9* dev) {
                            SunText(sun) + "; camera yaw:light azimuth per angle: " + SunSeries());
                 }
                 if (!g_bisect) ReportCascades();
+                if (g_cascadesOnly) ReportNear();
                 if (g_bisect || g_cascadesOnly) {
                 } else if (g_shadowsOnly) ReportShadowTurn();
                 else {
@@ -2845,6 +2945,7 @@ void Tick(IDirect3DDevice9* dev) {
                     g_relitMissAngles = g_relitCoveredAngles = 0;
                     g_fixDarkerNear.clear();
                     g_fixDarkerNearMax = g_fixDarkerSceneMax = 0;
+                    g_near.clear();
                     g_sun.clear();
                     g_orbitIdx = 0;
                     g_orbitReturning = false;
@@ -2863,6 +2964,23 @@ void Tick(IDirect3DDevice9* dev) {
             };
             switch (g_sub) {
                 case 0:  // where the camera is now
+                    if (g_mount && !g_orbitStarted && !fixes::gearscroll::Riding() && g_mountTries < 3) {
+                        int vk = fixes::keybinds::BoundKey(0x1D);  // Mount
+                        if (vk > 0) {
+                            ++g_mountTries;
+                            INPUT in{};
+                            UINT scan = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC_EX);
+                            in.type = INPUT_KEYBOARD;
+                            in.ki.wScan = static_cast<WORD>(scan & 0xFF);
+                            in.ki.dwFlags = KEYEVENTF_SCANCODE | ((scan >> 8) == 0xE0 ? KEYEVENTF_EXTENDEDKEY : 0);
+                            input::Send(in);
+                            g_framesLeft = 12;
+                            g_sub = 11;
+                            return;
+                        }
+                    }
+                    if (g_mount && !g_orbitStarted && g_sub == 0 && g_mountTries)
+                        Note(fixes::gearscroll::Riding() ? "orbit on Despair (mounted)" : "orbit: Despair did NOT come, on foot");
                     ApplyBisectPass();
                     g_framesLeft = kTurnPoseFrames;
                     g_sub = g_orbitStarted ? 4 : 1;
@@ -2942,6 +3060,7 @@ void Tick(IDirect3DDevice9* dev) {
                     g_orbitBase = Grab(dev);
                     SampleSun(yaw);
                     SampleCascades(g_cascadeFixed, g_orbit[g_orbitIdx]);
+                    if (!fixes::shadows::GetFitSnapshot(g_nearSnap)) g_nearSnap = {};
                     if (g_bisect) {
                         float black = g_orbitBase.ok() ? BlackPctAt(g_orbitBase.thumb, kBlackLuma) : 0;
                         g_bisectPassBlack.push_back(black);
@@ -3013,9 +3132,52 @@ void Tick(IDirect3DDevice9* dev) {
                         }
                     }
                 }
+                    // and the near plane pulled back, then no caster at all, at this angle
+                    fixes::shadows::SetTestPullNear(true);
+                    g_framesLeft = kTurnSwitchFrames;
+                    g_sub = 9;
+                    return;
+                case 9:  // -Cascades: the near plane pulled back at this angle
+                    if (!WaitFrames()) return;
+                    g_nearPullCap = Grab(dev);
+                    fixes::shadows::SetTestPullNear(false);
+                    fixes::shadows::SetTestNoCasters(true);
+                    g_framesLeft = kTurnSwitchFrames;
+                    g_sub = 10;
+                    return;
+                case 10: {  // -Cascades: no sun shadows (the reference), then the angle's sun shadow measures
+                    if (!WaitFrames()) return;
+                    Capture unlit = Grab(dev);
+                    fixes::shadows::SetTestNoCasters(false);
+                    if (g_orbitBase.ok() && g_nearPullCap.ok() && unlit.ok()) {
+                        const Image &base = g_orbitBase.thumb, &pull = g_nearPullCap.thumb, &un = unlit.thumb;
+                        NearSample n{g_orbit[g_orbitIdx]};
+                        n.shade = ShadeBlocks(un, base);
+                        n.shadePull = ShadeBlocks(un, pull);
+                        float lu = SceneLuma(un);
+                        n.drop = lu > 0 ? 100.0f * (1.0f - SceneLuma(base) / lu) : 0;
+                        n.dropPull = lu > 0 ? 100.0f * (1.0f - SceneLuma(pull) / lu) : 0;
+                        n.clipped = ShadeBlocks(base, pull);
+                        n.noise = ShadeBlocks(pull, base);
+                        float worst = -1e9f;
+                        for (auto& o : g_near) worst = std::max(worst, o.clipped - o.noise);
+                        const std::string pre = g_fov1Pass ? "x1_near_" : "near_";
+                        if (g_near.empty() || n.clipped - n.noise > worst) {
+                            SaveBmp(base, pre + "rendered_worst");
+                            SaveBmp(pull, pre + "pulled_worst");
+                            SaveBmp(un, pre + "unlit_worst");
+                        }
+                        const std::string tag = pre + OrbitTag(n.p);
+                        SaveBmp(base, tag + "_rendered");
+                        SaveBmp(pull, tag + "_pulled");
+                        SaveBmp(un, tag + "_unlit");
+                        g_near.push_back(n);
+                        LogNearAngle(n);
+                    }
                     g_framesLeft = kTurnSwitchFrames;
                     g_sub = 7;
                     return;
+                }
                 default:  // next angle
                     if (!WaitFrames()) return;
                     g_steps = 0;
@@ -3084,8 +3246,10 @@ void Install(const std::wstring& gameDir) {
         double d = std::atof(s + 6);
         if (d >= 0 && d <= 1200) g_startDelay = d;
     }
+    if (const char* s = std::strstr(buf, "nearpull=")) fixes::shadows::SetTestNearPull(static_cast<float>(std::atof(s + 9)));
     g_cascadesOnly = std::strstr(buf, "cascades") != nullptr;
     g_cascadeFov1 = g_cascadesOnly && std::strstr(buf, "fov1") != nullptr;
+    g_mount = std::strstr(buf, "mount") != nullptr;
     g_shadowsOnly = g_cascadesOnly || std::strstr(buf, "shadows") != nullptr;
     g_bisect = std::strstr(buf, "bisect") != nullptr;
     g_bisectBaselineOnly = std::strstr(buf, "bisect-baseline") != nullptr;

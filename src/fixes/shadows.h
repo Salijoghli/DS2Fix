@@ -33,6 +33,7 @@ struct CascadeFit {
     float rows[3][3];
     float eye[3];
     float nearZ, farZ, width, height;
+    float gameNearZ;  // the near plane the game fitted (nearZ differs only in the self-test's comparison frames)
 };
 struct FitSnapshot {
     uint32_t serial;     // counts up per completed set of fits
@@ -51,4 +52,18 @@ struct EyeStats {
     float extraMax;   // the largest move (world units)
 };
 EyeStats GetEyeStats();
+
+// Sun cascade near plane probe (graphics self-test only, see shadows.cpp): the game fits each cascade's depth range to
+// the view slice; the self-test pulls the near plane back toward the shadow camera for a comparison frame
+// (SetTestPullNear; SetTestNearPull: how far in units, <= 0 = all the way), or empties the range (SetTestNoCasters:
+// no caster drawn, the frame without sun shadows). Any thread.
+bool CascadeNearHooked();
+void SetTestNearPull(float units);
+void SetTestPullNear(bool on);
+void SetTestNoCasters(bool on);
+struct NearStats {
+    uint32_t pulls;   // cascade fits whose near plane was moved
+    float pullMax;    // the largest move (world units)
+};
+NearStats GetNearStats();
 }

@@ -673,6 +673,10 @@ inline constexpr PatchSpec kSunCascadeFit{
 inline constexpr PatchSpec kSunCascadeEye{
     "shadows.sunCascadeEye", "F3 0F 5C D1 F3 0F 5C D8 F3 44 0F 5C CC F3 0F 11 55 04 F3 0F 11 5D 00 F3 44 0F 11 4D 08 E8",
     13, 0x821914, 0};
+// Sun cascade fit (0x140821400): `movss [rdi+0xDC], xmm0`, the store of the cascade's near plane (xmm0 = the nearest
+// slice corner's depth - 18, clamped at 0; rdi = cascade light), right before 0x140821244 builds the projection.
+inline constexpr PatchSpec kSunCascadeNear{
+    "shadows.sunCascadeNear", "F3 41 0F 59 C0 F3 0F 11 87 DC 00 00 00 E8", 5, 0x821C1E, 0};
 // Sun shadow setup (0x1407CC8C8): right after each cascade's fit returns (`inc r15d`); [rsi] = cascade light, r14 = view,
 // r15d = cascade index.
 inline constexpr PatchSpec kSunCascadeFitDone{
@@ -2034,7 +2038,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade, kActorLightRelease, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,

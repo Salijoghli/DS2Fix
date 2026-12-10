@@ -3422,6 +3422,42 @@ So at this spot nothing in the sun shadow path drops out with the view direction
 reproduced; no fix. Next: the player's own spots (a problem report exported at each, with a screenshot each way:
 they offered), then the same orbit at those positions; also the game's SSAO, which this orbit doesn't measure.
 
+### The user's spot, the cascade near plane and a shadow-only measure (2026-12-10, work/shadowdir)
+
+The user's screenshots (test game, `Z1_OS_06/14970,-1754,13066`, on Despair): looking down the canyon the right-hand
+rock wall is in shade; turned right at the same spot the rock face in front is sunlit and flat. Place `shadowdir` in
+`tools/gfxplaces.txt`.
+
+Suspect: the sun cascade's depth range. After placing the shadow camera 20000 units sunward of the slice's centre,
+the fit (0x140821400) transforms the slice's 8 corners with an orthographic matrix (x / y scale 1/5000, z 1/40000)
+and keeps min / max: near = min z - 0.00045 (18 units; 0x1416B4298), clamped at 0, times 40000 -> light+0xDC
+(0x140821C1E); far = max z -> +0xE0; 0x140821244 builds the projection from them. The caster culling box built after
+(0x140821C2B..0x1408222BF -> light+0x1F0) reaches from the slice's far side to 20000 behind the shadow camera, so
+casters on the sun side of the slice's nearest corner are culled in but would be outside the depth range. Measured
+near planes at the spot (sun dir 0.760, -0.307, -0.574: 35 deg up): c0 ~18300-20100 (only ~1700 units sunward of the
+slice centre), c1 14500-21800, c2 5500-25300, c3 ~480 (FOV x1.7, shadow camera fix) / 2900-20000 (FOV x1.0).
+
+New probe (`gfxtest -Cascades`, hook `shadows.sunCascadeNear` at the near plane store, test only): at every orbit
+angle two more frames, the near plane pulled back to the shadow camera (0) and no caster in range (near = far: the
+frame without sun shadows). Sun shadow share = 16-px scene blocks at least 15 % / 6 luma darker than the no-caster
+frame. Launches (60 FPS, background):
+- A, on foot, FOV x1.7 then x1.0, 60 level angles (6 deg) + 30 at -15 deg: the pulled near plane changed at most
+  2.5 % of blocks (both ways, noise); sun shadow 43-100 % of the scene, neighbouring angles at most 16.5 points apart
+  (the view moving from canyon floor to sunlit rock). Cascade fit covers the view at every angle (0.0 % outside).
+- B, on Despair (horse camera, pitch +12 / -3): pulled near plane at most 12.5 % "more shadow" with up to 11 % in
+  the reverse direction at the same angle (Despair's flames / idle animation): no clipping beyond the noise. Lowest
+  share 8.5 % at FOV x1.0 camera yaw ~151: the camera faces a sunlit rock face (probably the view of the user's shot
+  3); it is as bright in the rendered frame as in the no-caster frame (no sun shadow reaches it in any mode), and the
+  shade on the walls round it changes smoothly from angle to angle (no pop).
+- C, on foot, the final check: PASS at both FOVs (largest drop 21.5 points at one angle: a bush in front of the camera).
+So at this spot the cascade near plane clips nothing (pulling it back 18000 units changes no pixel beyond noise:
+either no caster there lies sunward of the range, or the caster pass keeps them), the cascades cover the view, the sun
+is fixed, and no angle loses its sun shadow. The lit rock face of the user's shot 3 is lit at every angle it is in
+view here; whether it should be shaded (the user saw it shaded from the canyon view in shots 2 / 4, maybe another part
+of the wall) is not settled. Not reproduced, no fix; the near plane stays the game's.
+Open: the game's SSAO and exposure (eye adaptation after looking at the sunlit wall) are not measured by the orbit;
+the player's other spots (report exports) are still to come.
+
 ## Research: FPS drop at the Lord of Bones throne climb
 
 A single Reddit comment: on the DirectX 12 `closed` beta branch (the "Gen9" build, put on PC only in that branch in

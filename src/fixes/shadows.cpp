@@ -29,6 +29,15 @@
 // just far enough that the slice's nearest corner is 500 units in front of it (the corners are on the fit's stack);
 // the depth range then follows the slice as it does at the game's FOV, and nothing changes while the slice fits
 // (game FOV, cutscenes, and the near cascades at any FOV).
+//
+// Sun cascade near plane (graphics self-test probe only; measured 2026-12-10, no fix). After placing the shadow camera
+// the fit transforms the slice's corners into light space and sets the depth range to them: near = the nearest
+// corner's depth - 18 units (0.00045 of the 40000-unit depth scale at 0x1416B4298), clamped at 0, stored at
+// light+0xDC (0x140821C1E); far = the farthest corner (+0xE0); 0x140821244 turns both into the projection. Casters on
+// the sun side of the slice's nearest corner looked like they would be clipped (a suspect for shadows vanishing at
+// some view angles), so the self-test can pull the near plane back to the shadow camera for one frame and compare:
+// at the reported Weeping Crag spot the picture did not change at any angle (docs/development.md), so the game keeps
+// its own near plane. The probe also empties the depth range (no caster: the frame without sun shadows).
 
 #include "fixes/shadows.h"
 
@@ -46,10 +55,11 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "shadowlogic.h"
 
 namespace fixes::shadows {
 namespace {
-SafetyHookMid g_hook, g_sunAnglesHook, g_sunFitHook, g_fitDoneHook, g_eyeHook;
+SafetyHookMid g_hook, g_sunAnglesHook, g_sunFitHook, g_fitDoneHook, g_eyeHook, g_nearHook;
 
 // Sun probes (GetSunState). Written by the game / render thread, read by the self-test; a torn read only blurs one
 // sample, so plain atomics per value are enough.
@@ -97,6 +107,51 @@ void OnCascadeEye(SafetyHookContext& ctx) {
     if (extra > g_eyeExtraMax.load(std::memory_order_relaxed)) g_eyeExtraMax.store(extra, std::memory_order_relaxed);
 }
 
+// ---- near plane
+constexpr float kNearPullAll = 1e30f;  // back to the shadow camera
+std::atomic<bool> g_testPull{false}, g_testNoCasters{false};
+std::atomic<float> g_testNearPull{kNearPullAll};
+std::atomic<uint32_t> g_nearPulls{0};
+std::atomic<float> g_nearPullMax{0};
+// The game's near plane per cascade light (the fit-done probe reads it); 8 slots, keyed by the light's address.
+struct GameNear {
+    std::atomic<uintptr_t> light{0};
+    std::atomic<float> value{0};
+};
+GameNear g_gameNear[8];
+
+void RememberGameNear(uintptr_t light, float v) {
+    for (auto& g : g_gameNear) {
+        uintptr_t cur = g.light.load(std::memory_order_relaxed);
+        if (cur == light || (cur == 0 && g.light.compare_exchange_strong(cur, light))) {
+            g.value.store(v, std::memory_order_relaxed);
+            return;
+        }
+    }
+}
+float GameNearOf(uintptr_t light, float fallback) {
+    for (auto& g : g_gameNear)
+        if (g.light.load(std::memory_order_relaxed) == light) return g.value.load(std::memory_order_relaxed);
+    return fallback;
+}
+
+// At the store of the near plane (`movss [rdi+0xDC], xmm0`, rdi = cascade light, xmm0 = the game's near plane).
+void OnCascadeNear(SafetyHookContext& ctx) {
+    diag::perf::CpuScope perfScope(diag::perf::kOurRender);
+    const float game = ctx.xmm0.f32[0];
+    RememberGameNear(ctx.rdi, game);
+    if (g_testNoCasters.load(std::memory_order_relaxed)) {  // xmm9 = the far plane (stored just before)
+        ctx.xmm0.f32[0] = ctx.xmm9.f32[0];
+        return;
+    }
+    if (!g_testPull.load(std::memory_order_relaxed)) return;
+    const float n = shadowlogic::PulledNear(game, g_testNearPull.load(std::memory_order_relaxed));
+    if (n == game) return;
+    ctx.xmm0.f32[0] = n;
+    g_nearPulls.fetch_add(1, std::memory_order_relaxed);
+    if (game - n > g_nearPullMax.load(std::memory_order_relaxed)) g_nearPullMax.store(game - n, std::memory_order_relaxed);
+}
+
 // Fit results per cascade, copied after each fit; published as a whole set once the last cascade is done.
 std::mutex g_fitMutex;
 FitSnapshot g_fitWork{}, g_fitDone{};
@@ -116,6 +171,7 @@ void OnSunCascadeFitDone(SafetyHookContext& ctx) {
         for (int k = 0; k < 3; ++k) c.rows[r][k] = f(light, 0x40 + r * 0x10 + k * 4);
     for (int k = 0; k < 3; ++k) c.eye[k] = f(light, 0x70 + k * 4);
     c.nearZ = f(light, 0xDC);
+    c.gameNearZ = GameNearOf(light, c.nearZ);
     c.farZ = f(light, 0xE0);
     c.width = f(light, 0xF0);
     c.height = f(light, 0xF8);
@@ -182,6 +238,9 @@ void DoInstall() {
     if (uintptr_t a = memory::Resolve(patches::kSunCascadeEye)) g_eyeHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnCascadeEye);
     logger::Write(g_eyeHook ? "Shadows: sun cascade shadow camera kept behind the whole view slice (wide FOV)"
                             : "Shadows: sun cascade fix NOT applied (wide FOV can lose far shadows)");
+    if (uintptr_t a = memory::Resolve(patches::kSunCascadeNear)) g_nearHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnCascadeNear);
+    logger::Write(g_nearHook ? "Shadows: sun cascade near plane probe hooked (graphics self-test)"
+                             : "Shadows: sun cascade near plane probe NOT hooked (graphics self-test only)");
     g_size = ReadSetting();
     uintptr_t at = memory::Resolve(patches::kShadowSize);
     if (!at) {
@@ -217,6 +276,12 @@ SunState GetSunState() {
 void SetTestGameEye(bool on) { g_testGameEye.store(on); }
 bool CascadeEyeHooked() { return static_cast<bool>(g_eyeHook); }
 EyeStats GetEyeStats() { return {g_eyeMoves.load(), g_eyeExtraMax.load()}; }
+
+bool CascadeNearHooked() { return static_cast<bool>(g_nearHook); }
+void SetTestNearPull(float units) { g_testNearPull.store(units > 0 ? units : kNearPullAll); }
+void SetTestPullNear(bool on) { g_testPull.store(on); }
+void SetTestNoCasters(bool on) { g_testNoCasters.store(on); }
+NearStats GetNearStats() { return {g_nearPulls.load(), g_nearPullMax.load()}; }
 
 bool GetFitSnapshot(FitSnapshot& out) {
     std::lock_guard lock(g_fitMutex);

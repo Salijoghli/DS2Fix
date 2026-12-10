@@ -482,6 +482,11 @@ Open decisions:
   sun setup has no view-direction check (docs/development.md "shadows vanishing ... Weeping Crag"). Not reproduced
   there, no fix. Next: ask the player for the report exports + screenshots they offered, orbit at those spots; the
   game's SSAO isn't measured by the orbit yet.
+  2026-12-10 (work/shadowdir): the user's own spot (screenshots, Z1_OS_06/14970,-1754,13066, place `shadowdir`),
+  orbits on foot and on Despair at FOV x1.7 / x1.0 with a new shadow-only measure (no-caster frame) and the cascade
+  near plane pulled back for comparison: no angle loses its sun shadow, the near plane clips nothing (development.md
+  "The user's spot, the cascade near plane"). Not reproduced. Regression check: `gfxtest -Cascades -Places shadowdir`
+  ("Sun shadow at every camera angle"). Next: the game's SSAO / eye adaptation by angle; the player's spots.
 - [ ] **Controller test**: gear buttons, menu scrolling, XInput, Steam Input in the background, plug / unplug mid-session
   (`Input: controller slot ...` lines); then remove the controller gear-button settings. (2026-11-28)
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.
