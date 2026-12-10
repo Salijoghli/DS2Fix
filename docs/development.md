@@ -3550,6 +3550,13 @@ the popup row and the keyboard are dead on PC. DS2Fix switches both back on:
   up in the player's containers) is an EquippableItem with a PossessedItemComponent at level >= cap. The row count
   doesn't change, so the 5-row budget with appearancemenu's rows stays as it was. If the language table has no
   text for the key (`patches::kLocalize`), the label is plain "Change Name" (logged once: `Rename: popup row label`).
+  A weapon is named once: on a named weapon at its cap the greyed row is taken out of the array instead (the rows
+  after it move up, the array is one shorter; `renamelogic::UpgradeFailRow`, logged `Rename: item popup: greyed
+  Upgrade removed (named weapon, ...; N rows)`). The component hands the array to its list only after the movie's
+  handler (`showInventoryPopupCallback`: `dataProvider = m_SelectionPopupDataProvider`, then `validateNow`), so the
+  popup is built and sized for the rows left; appearancemenu's rows then have one more slot of the five. F2 Dev >
+  Testing "Rename: no greyed Upgrade on a named maxed weapon" (on) keeps the row for comparison. renametest checks
+  the named popup: no Change Name, no greyed Upgrade, one row less than the unnamed popup, Cancel last.
 - **nameWeapon**: a click on the row is the movie's own path (`onSelectionPopupClick` -> `showNameWeaponKeyboard` ->
   ExternalInterface `parent.nameWeapon(container, containerIndex)`). DS2Fix's external filter takes that call (the
   script's keyboard stub never runs). It also sees `parent.selectPossessedOption(this, cb, container, index, choice)`

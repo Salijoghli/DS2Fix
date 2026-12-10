@@ -271,10 +271,11 @@ Open decisions:
   if wanted: a start signal the probes read mid-session (C++ in every probe) so each starts on the previous RESULT
   instead of on a computed delay.
 
-- [ ] **Hide Upgrade on a fully upgraded possessed weapon** (2026-12-09, user): the popup's greyed "Upgrade" row
-  goes away when the weapon is at its level cap (today it stays, and since naming is once it is back after naming).
-  Remove the row from the popup's array (rename.cpp OnPopupBuilt finds it as id "upgradefail"); check the popup's
-  size / layout with fewer rows and that appearancemenu's look rows still fit.
+- [ ] **Hide Upgrade on a fully upgraded possessed weapon** (2026-12-09, user; built on work/uibatch 2026-12-10): a
+  named weapon at its cap loses the greyed Upgrade row (taken out of the popup array before the list gets it, so the
+  popup is one row shorter; appearancemenu's rows get the slot). renametest checks it (no Change Name, no greyed
+  Upgrade, one row less, Cancel last; SHOT named-popup: the popup drawn with its two rows, regress 2026-12-10). Check in game: the popup of a
+  named maxed weapon. F2: "Rename: no greyed Upgrade on a named maxed weapon".
 
 ### Release 0.7.0 (released 2026-12-08)
 - [x] Weapon renaming merged and checked in game; the captions redesign is merged but stays disabled (in-game test later).

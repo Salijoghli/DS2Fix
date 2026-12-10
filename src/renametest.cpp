@@ -61,6 +61,7 @@ bool g_finished = false;
 void* g_item = nullptr;
 std::string g_container, g_original, g_own;
 int g_index = -1, g_grid = -1, g_level0 = 0, g_cap0 = 0, g_closeTries = 0;
+int g_firstRows = 0;  // the unnamed weapon's popup rows (Change Name in place of the greyed Upgrade)
 bool g_levelChanged = false, g_prepared = false;
 int g_fails = 0;
 std::string g_failText;
@@ -410,6 +411,7 @@ void Run(double now) {
             Check(ids.find("changename") != std::string::npos, "popup has Change Name (rows: " + ids + ")");
             Check(ids.find("upgradefail") == std::string::npos, "popup has no greyed Upgrade");
             Check(rows <= 5, "popup has at most 5 rows (" + std::to_string(rows) + ")");
+            g_firstRows = rows;
             Shot("popup");
             return Go(Step::PopupClick);
         }
@@ -462,20 +464,24 @@ void Run(double now) {
         case Step::AcceptedNext:
             Pick();
             return Go(Step::OncePopup);
-        case Step::OncePopup: {  // named once: the popup keeps the greyed Upgrade, and picking it opens no editor
+        case Step::OncePopup: {  // named once: no Change Name, and the greyed Upgrade is gone (one row less)
             if (t < 0.6) return;
             std::string ids = rn::PopupRowIds();
+            int rows = ids.empty() ? 0 : 1 + static_cast<int>(std::count(ids.begin(), ids.end(), ','));
             Check(ids.find("changename") == std::string::npos, "named: no Change Name (rows: " + ids + ")");
-            Check(ids.find("upgradefail") != std::string::npos, "named: the greyed Upgrade is back");
+            Check(ids.find("upgradefail") == std::string::npos, "named: no greyed Upgrade");
+            Check(rows == g_firstRows - 1, "named: one row less (" + std::to_string(rows) + " of " +
+                                                std::to_string(g_firstRows) + ")");
+            Check(ids.size() >= 6 && ids.compare(ids.size() - 6, 6, "cancel") == 0, "named: Cancel is still last");
             Shot("named-popup");  // held before the click (a click in this tick would close it before the grab)
             return Go(Step::OncePick);
         }
         case Step::OncePick:
-            rn::ClickPopupRow("upgradefail");
+            rn::ClickPopupRow("cancel");
             return Go(Step::OnceClosed);
         case Step::OnceClosed:
             if (t < 0.6) return;
-            Check(!rn::Editing(), "the greyed Upgrade opens no editor");
+            Check(!rn::Editing(), "Cancel on the named weapon's popup opens no editor");
             Check(rn::SetName(g_item, ""), "name cleared by the probe for the next steps");
             Pick();
             return Go(Step::EscPopup);

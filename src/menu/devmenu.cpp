@@ -380,6 +380,11 @@ void Testing() {
     if (ImGui::Checkbox("Rename: Change Name on maxed possessed weapons", &rename)) fixes::rename::SetEnabled(rename);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the item popup's Change Name row and the name editor; off: the game's PC popup");
+    bool hideUpgrade = fixes::rename::HideUpgrade();
+    if (ImGui::Checkbox("Rename: no greyed Upgrade on a named maxed weapon", &hideUpgrade))
+        fixes::rename::SetHideUpgrade(hideUpgrade);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a named possessed weapon at its cap has no greyed Upgrade row in its popup; off: it stays");
     bool possRed = fixes::itemhelp::PossessedRed();
     if (ImGui::Checkbox("Items: possessed names in red", &possRed)) fixes::itemhelp::SetPossessedRed(possRed);
     ImGui::SameLine();
