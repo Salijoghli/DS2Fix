@@ -82,7 +82,7 @@ struct Listener {
     void (*onPresent)(IDirect3DDevice9*);
     void (*onBeforeReset)();
 };
-constexpr int kMaxListeners = 8;
+constexpr int kMaxListeners = 12;
 Listener g_listeners[kMaxListeners];
 std::atomic<int> g_listenerCount{0};
 

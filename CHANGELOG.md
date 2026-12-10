@@ -54,6 +54,12 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   game about 130 % -> 80 % of a core, GPU load about 80 % -> 40 % in a test); its sub-screens (Options, Mod Settings,
   ...), the inventory, map, radial menu and photo mode keep their frame rate. Testing switch in F2 > Dev > Testing
   until confirmed.
+- **Still picture behind the pause menu** (less heat while paused): once the pause menu has been open for a moment,
+  the frozen world behind it is drawn once and shown as a picture instead of being drawn again every frame. In a test
+  at 30 FPS: GPU load about 38 % -> 10 %, the game's render thread 26 % -> 0-2 % and the graphics driver's thread
+  27 % -> 4 % of a core (process 85 % -> 58 %). The menu, its darkening and DS2Fix's picture effects look the same;
+  Options, Mod Settings, photo mode, the camera editor and a resolution change draw the world live again. Testing
+  switch in F2 > Dev > Testing ("Pause menu: still picture") until confirmed.
 - **Horns cut off in the inventory picture** (the game's own camera): the tips of the horns the Abyssal shoulders put on
   Death's head ended in a flat line at the top of the 3D Death. The inventory camera now leaves room above his head;
   his feet stay where they were (F2 Dev > Testing has a switch until it is checked in game).

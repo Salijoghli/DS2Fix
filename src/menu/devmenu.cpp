@@ -28,6 +28,7 @@
 #include "fixes/sacrifice.h"
 #include "fixes/foundry.h"
 #include "fixes/framelimiter.h"
+#include "fixes/pausestill.h"
 #include "fixes/hud.h"
 #include "fixes/ngplus.h"
 #include "fixes/itemhelp.h"
@@ -268,6 +269,10 @@ void Testing() {
     if (ImGui::Checkbox("Frame limiter: pause menu at 30 FPS", &pauseCap)) fixes::framelimiter::SetPauseMenuCap(pauseCap);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the pause menu (the frozen world behind it is drawn every frame) at 30 FPS, less heat; off: 60");
+    bool still = fixes::pausestill::Enabled();
+    if (ImGui::Checkbox("Pause menu: still picture", &still)) fixes::pausestill::SetEnabled(still);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the world behind the pause menu drawn once and shown as a picture (GPU / CPU near idle); off: drawn every frame");
     bool hudStart = fixes::hud::StartFix();
     if (ImGui::Checkbox("HUD: layout from the first frame", &hudStart)) fixes::hud::SetStartFix(hudStart);
     ImGui::SameLine();
