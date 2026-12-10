@@ -96,8 +96,8 @@ TEST_CASE("subtitles: the speaker comes from the voice event's last part") {
     CHECK(std::string(SpeakerOf("vo_z1_sq5_dlg02_line02_forge_sis")) == "Alya");
     CHECK(std::string(SpeakerOf("vo_warning_uriel_01_ap")) == "Uriel");
     CHECK(std::string(SpeakerOf("Play_vo_z1_mq1_dlg04_line01_death")) == "Death");
-    // Someone else's line about Death, unknown speakers, not a voice.
-    CHECK(SpeakerOf("vo_player_death_wicked_killington_03_a") == nullptr);
+    // Someone else's line about Death (Wicked K's when Death dies), unknown speakers, not a voice.
+    CHECK(std::string(SpeakerOf("vo_player_death_wicked_killington_03_a")) == "Wicked K");
     CHECK(SpeakerOf("vo_player_death_skeleton_general_03") == nullptr);
     CHECK(SpeakerOf("vo_combat_legion_04") == nullptr);
     CHECK(SpeakerOf("UI_item_select") == nullptr);
@@ -172,6 +172,23 @@ TEST_CASE("subtitles: every speaker part of the game's dialogue lines has a name
         {"vo_cut_9a_absalom_01", "Absalom"},
         {"vo_greet_dead_king_01", "Dead King"},
         {"vo_combat_forge_03", "Forge"},
+        {"vo_player_maker_02_b", "Thane"},
+        {"vo_onsight_wicked_killington_05_a", "Wicked K"},
+        {"CR_Killington_VO_TeaTime", "Wicked K"},
+        {"CR_kargon_vo_fight_from_start", "Kargon"},
+        {"vo_combat_belial_01", "Belial"},
+        {"vo_pound_fail_ghorn_01", "Ghorn"},
+        {"vo_low_health_ghorn_01", "Ghorn"},
+        {"vo_combat_construct_boss_01", "The Guardian"},
+        {"vo_combat_cotd_boss_01", "The Wailing Host"},
+        {"vo_combat_dragon_01", "Ice Dragon"},
+        // Vulgrim's lines named after him at the front (one about Samael is his, not Samael's).
+        {"vo_vulgrim_samael_01", "Vulgrim"},
+        {"Vo_Vulgrim_Artifact_Return_02", "Vulgrim"},
+        {"vo_Vulgrim_Straga", "Vulgrim"},
+        // A take number with a letter.
+        {"Vo_Cut_03_Death_10a", "Death"},
+        {"vo_bag_full_sha", "Muria"},
     };
     for (const Case& c : barks) {
         INFO(c.event);
@@ -187,10 +204,58 @@ TEST_CASE("subtitles: every speaker part of the game's dialogue lines has a name
     CHECK(SpeakerOf("VO_Maker_Warrior_Start") == nullptr);
     CHECK(SpeakerOf("VO_Maker_Warrior_End") == nullptr);
     CHECK(SpeakerOf("vo_maker_youngin_stop") == nullptr);
+    // Generic enemies' taunts stay unnamed (many creatures share them).
+    CHECK(SpeakerOf("vo_combat_undead_rider_01") == nullptr);
+    CHECK(SpeakerOf("vo_reaper_form_litch") == nullptr);
+    CHECK(SpeakerOf("Quest_Z2_MQ1_Chamberlain_VO_01") == nullptr);
     // The game's text keys for the names it has.
+    CHECK(std::string(FindSpeaker("vo_combat_belial_01")->key) == "$Creature.Belial.Name");
     CHECK(std::string(FindSpeaker("vo_z1_mq1_dlg12_line02_maker_war")->key) == "$Character.Thane.Name");
     CHECK(std::string(FindSpeaker("vo_greet_youngin_01")->key) == "$UI.Karn");
     CHECK(FindSpeaker("vo_z1_mq1_dlg04_line02_maker_eld")->key == nullptr);
+}
+
+TEST_CASE("subtitles: a bark two characters share is named by the world Death is in") {
+    auto name = [](const char* event, const char* world) {
+        const Speaker* s = SpeakerIn(event, world);
+        return std::string(s && s->name ? s->name : "");
+    };
+    // Absalom's fight lines: the Hunter's in the Demon Lord Belial DLC, Absalom's in his fight, the Crucible and World.
+    for (const char* ev : {"vo_combat_absalom_03_a", "vo_low_health_absalom_02", "vo_player_death_absalom_01_b",
+                           "vo_player_ko_absalom_02_b", "vo_reaper_form_absalom_03"}) {
+        INFO(ev);
+        CHECK(name(ev, "Z5_World") == "Absalom");
+        CHECK(name(ev, "Z7_World") == "Absalom");
+        CHECK(name(ev, "World") == "Absalom");
+        CHECK(name(ev, "DLC3_World") == "Hunter");
+        CHECK(name(ev, "dlc3_world") == "Hunter");  // any case
+        CHECK(name(ev, "Z2_World") == "");          // neither is there
+        CHECK(name(ev, "") == "");                  // world not known
+    }
+    CHECK(std::string(SpeakerIn("vo_combat_absalom_01", "Z5_World")->key) == "$Boss.Z5_WS_Absolom.Name");
+    CHECK(std::string(SpeakerIn("vo_combat_absalom_01", "DLC3_World")->key) == "$Creature.Hunter.Name");
+    // Thane's shop lines: the Mad Smith's in the Abyssal Forge DLC.
+    CHECK(name("vo_buy_maker_warrior_01", "World") == "Thane");
+    CHECK(name("vo_attention_warrior_01_a", "DLC2_World") == "Mad Smith");
+    CHECK(name("vo_no_info_warrior_02_a", "Z3_World") == "");
+    // Not shared: the world doesn't matter.
+    CHECK(name("vo_combat_samael_03", "DLC3_World") == "Samael");
+    CHECK(name("vo_dlc_90_dlg01_line02_hunter", "") == "Hunter");
+    CHECK(SpeakerIn("UI_item_select", "World") == nullptr);
+    // Every shared group's worlds name an entry of the table, and every shared entry has worlds.
+    for (auto& w : kSharedWorlds) {
+        INFO(w.token);
+        REQUIRE(ByToken(w.token) != nullptr);
+        CHECK(ByToken(w.token)->name != nullptr);
+    }
+    for (auto& s : kSpeakers) {
+        if (!s.shared) continue;
+        INFO(s.token);
+        bool any = false;
+        for (auto& w : kSharedWorlds) any = any || std::string_view(w.group) == s.shared;
+        CHECK(any);
+    }
+    for (auto& p : kPrefixes) CHECK(ByToken(p.token) != nullptr);
 }
 
 TEST_CASE("subtitles: the line's own voice event wins over the markers around it") {
