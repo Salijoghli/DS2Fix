@@ -238,3 +238,30 @@ TEST_CASE("Randomizer: seed determinism") {
     CHECK(Hash("a") == Mix((0xCBF29CE484222325ull ^ 'a') * 0x100000001B3ull));
     CHECK(StableKey(0, "x") == Hash("x", Mix(1)));
 }
+
+TEST_CASE("Randomizer: an encounter's own types count whatever order it spawns in") {
+    // Seen in game (Z2MD2_Rm06_CombatRtn, mummies and skeleton soldiers): the step spawns its points in another order
+    // on every load, and a type counted only once the first of its kind had loaded it, so the first spawns kept their
+    // type on one load and swapped on the next. The encounter's own types now count from its first spawn.
+    const std::vector<std::string> points = {"Spwnr_01", "Spwnr_02", "Spwnr_03", "Spwnr_04", "Spwnr_05"};
+    auto run = [&](std::vector<int> order) {
+        std::vector<int> picks(points.size());
+        bool soldierLoaded = false, mummyLoaded = false;
+        for (int i : order) {
+            Candidate m = C("mummy/mummy", "", mummyLoaded);
+            Candidate s = C("skeleton_soldier/skeleton_soldier", "", soldierLoaded);
+            m.encounter = s.encounter = true;
+            std::vector<Candidate> c = {m, s};
+            Decision d = Pick(R("mummy/mummy", StableKey(1, points[i])), c);
+            REQUIRE(d.index >= 0);
+            picks[i] = d.index;
+            (d.index == 0 ? mummyLoaded : soldierLoaded) = true;
+        }
+        return picks;
+    };
+    auto a = run({0, 1, 2, 3, 4}), b = run({4, 2, 0, 3, 1});
+    CHECK(a == b);
+    // Not the encounter's and not loaded: still never picked.
+    std::vector<Candidate> c = {C("skeleton_soldier/skeleton_soldier", "", false)};
+    for (uint64_t k = 0; k < 50; ++k) CHECK(Pick(R("mummy/mummy", k), c).outcome == Outcome::NoAlternative);
+}

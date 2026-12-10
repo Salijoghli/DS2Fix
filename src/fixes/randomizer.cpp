@@ -20,7 +20,8 @@
 //     update while their part of the world is loaded) or of the same encounter, seen with the same SpawnEmergeState
 //     (rise out of the ground, drop from the air, ...), so the new type knows that emerge;
 //   - already in the game's class registry (looked up without loading), so nothing is loaded for it: no missing assets
-//     and no hitch.
+//     and no hitch; or a type of the encounter that is spawning, which the game loads in that step anyway (else the
+//     first spawns of a load, whose order changes, would keep their type on one load and swap on the next).
 // The original type takes part in the draw, so some spawns keep it. "Same swaps every time" (default) draws from the
 // seed and the spawn point's name: the same spawn point gets the same type on every load as long as the same types are
 // around. Otherwise every spawn draws anew.
@@ -31,6 +32,7 @@
 #include "fixes/randomizer.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -114,6 +116,7 @@ struct PointCache {  // per spawn point: its ClassToSpawn and emerge state as la
 };
 std::unordered_map<void*, PointCache> g_points;
 void* g_module = nullptr;  // the encounter whose spawn step is running
+std::vector<std::string> g_moduleTypes;  // its spawn points' listed types (lower case), read before the step
 std::unordered_set<std::string> g_skipLogged;
 bool g_wasLoading = false;
 double g_lastPrune = 0;
@@ -287,8 +290,17 @@ void Observe(void* sp, double now) {
 void ObserveModule(void* module, double now) {
     void* pts[kMaxModulePoints];
     int n = ReadHandles(module, kModuleSpawnPoints, pts, kMaxModulePoints);
-    for (int i = 0; i < n; ++i)
-        if (pts[i]) Observe(pts[i], now);
+    g_moduleTypes.clear();
+    for (int i = 0; i < n; ++i) {
+        if (!pts[i]) continue;
+        Observe(pts[i], now);
+        Name cls = 0;
+        if (!ReadName(pts[i], kClassToSpawn, &cls) || !cls) continue;
+        std::string c = rl::Lower(Text(&cls));
+        bool listed = rl::GroupOf(c) != rl::Group::None;
+        if (listed && std::find(g_moduleTypes.begin(), g_moduleTypes.end(), c) == g_moduleTypes.end())
+            g_moduleTypes.push_back(c);
+    }
 }
 
 void LogSkip(const std::string& point, const std::string& cls, rl::Outcome o) {
@@ -327,7 +339,9 @@ void* __fastcall SpawnDetour(void* sp, void** out) {
     if (!req.named) {
         for (auto& [k, s] : g_pool) {
             if (now - s.lastSeen > kFresh || rl::GroupOf(s.cls) != group) continue;
-            cands.push_back({s.cls, s.emerge, Resident(s.name)});
+            bool inEncounter =
+                g_module && std::find(g_moduleTypes.begin(), g_moduleTypes.end(), s.cls) != g_moduleTypes.end();
+            cands.push_back({s.cls, s.emerge, Resident(s.name), inEncounter});
             from.push_back(&s);
         }
     }
@@ -388,6 +402,7 @@ void __fastcall TickDetour(void* sp, float dt) {
 void OnStep(void* module, bool before) {
     if (!before) {
         g_module = nullptr;
+        g_moduleTypes.clear();
         return;
     }
     g_module = module;
