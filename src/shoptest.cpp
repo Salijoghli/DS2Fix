@@ -17,12 +17,14 @@
 #include "shoptest.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <iterator>
 #include <string>
 
 #include "fixes/devtools.h"
@@ -51,27 +53,38 @@ using Value = gfx::Value;
 GetPlayer_t g_getPlayer = nullptr;
 AddCurrency_t g_addCurrency = nullptr;
 uintptr_t g_addBoatmanFn = 0;
-double g_wait = 600;
-bool g_talk = true, g_skipOn = true;
+double g_wait = 600, g_delay = 0;
+bool g_talk = true, g_skipOn = true, g_buy = true, g_trace = false, g_keys = false, g_go = false, g_travelled = false;
+int g_opens = 0;
+const void* g_talkSpot = nullptr;
 std::string g_fixedText = "artifact", g_rolledText = "gilded";
 
-// Vulgrim's spots (spawn points in media/worlds.bin; docs/development.md "Shop check" has a goto= for each).
+// Merchants' spots (spawn points in media/worlds.bin; docs/test-recipes.md has a goto= for each). Which one is there
+// depends on the save's story.
 struct Spot {
     const char* world;
     const char* label;
     float pos[3];
 };
-constexpr Spot kVulgrim[] = {
+constexpr Spot kSpots[] = {
     {"World", "Z1_OS_05_Vulgrim_SpwnPnt", {-15424.5f, -19716.5f, 12682.9f}},
     {"World", "Z1_OS_06_Vulgrim_SpwnPnt", {18795.3f, 992.4f, 13084.1f}},
     {"Z2_World", "Z2_05_Vulgrim_SpwnPt", {-18452.2f, -7304.5f, 2945.7f}},
     {"Z2_World", "Z2_OS_09_Vulgrim_SpwnPnt", {26884.7f, -20524.6f, -1756.9f}},
     {"Z3_World", "Z3_AO_01_Vulgrim_SpwnPnt", {2710.1f, -42424.3f, -741.0f}},
+    // Tri-Stone (Z1_Twn): Alya (maker_forge_sister: ui_merchant/merchantmenu) at the forge later in the story, in the
+    // street before; Muria (maker_shaman) in her garden; Thane (maker_warrior_quest, the trainer)
+    {"World", "Z1_Twn_Rm04_forge_sis (Alya)", {3022.0f, -23482.0f, 13950.0f}},
+    {"World", "Z1_Twn_Rm02_forge_sister_spawner (Alya)", {5904.0f, -18945.0f, 14469.0f}},
+    {"World", "Z1_Twn_Rm02_maker_shaman_spawn (Muria)", {622.0f, -19085.0f, 14469.0f}},
+    {"World", "Z1_Twn_Rm01_makermale_warrior_quest_spawn (Thane)", {3199.0f, -14944.0f, 14081.0f}},
+    {"World", "Z1_Twn_Rm01_makermale_warrior_quest_spawn_01 (Thane)", {3483.0f, -13571.0f, 14335.0f}},
+    {"Z2_World", "Z2_Town_Hld_NPC_Ostegoth_Spawn (Ostegoth)", {-25936.0f, 13344.0f, 5123.0f}},
 };
 constexpr double kReach = 700, kTalkEvery = 3;
 constexpr int kMaxTalks = 6, kMaxNav = 10;
 
-enum class Step { WaitShop, FindFixed, BuyFixed, CheckFixed, FindRolled, BuyRolled, CheckRolled, CloseRolled, Done };
+enum class Step { WaitShop, Open, Keys, CloseShop, FindFixed, BuyFixed, CheckFixed, FindRolled, BuyRolled, CheckRolled, CloseRolled, Done };
 Step g_step = Step::WaitShop;
 double g_start = -1, g_stepAt = 0, g_talkAt = -100, g_closeStart = 0;
 bool g_inWorld = false, g_funded = false, g_wantShop = false, g_inOptions = false, g_asked = false;
@@ -163,15 +176,17 @@ bool GiveCoins(int n) {
     }
 }
 
+// A merchant screen in front (ui_merchant/..., ui_vulgrim_menu/...; not the popups over them).
 bool ShopOpen() {
     std::string w = fixes::gamestate::ActiveWindowName();
     for (char& c : w) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return w == "ui_vulgrim_menu/vendermenu" || w == "ui_merchant/merchantmenu";
+    bool shop = w.rfind("ui_merchant/", 0) == 0 || w.rfind("ui_vulgrim_menu/", 0) == 0;
+    return shop && w.find("popup") == std::string::npos;
 }
 bool Overlay() { return fixes::gamestate::OverlayWindowNow() != nullptr; }
 
 // ---- Opening the shop ---------------------------------------------------------------------------------------------
-// Within reach of a Vulgrim spot: the interact key's action, every kTalkEvery s (at most kMaxTalks).
+// Within reach of a merchant spot: the interact key's action, every kTalkEvery s (at most kMaxTalks).
 void TryTalk(double now) {
     if (!g_talk || g_talks >= kMaxTalks || now - g_talkAt < kTalkEvery || !fixes::gamestate::InGameplay()) return;
     std::string world;
@@ -179,7 +194,7 @@ void TryTalk(double now) {
     if (!fixes::devtools::Where(world, pos)) return;
     const Spot* best = nullptr;
     double dist = 1e18;
-    for (const auto& v : kVulgrim) {
+    for (const auto& v : kSpots) {
         if (!probelogic::SameName(world, v.world)) continue;  // Where says "world", worlds.bin "World"
         double d = std::sqrt(std::pow(pos[0] - v.pos[0], 2) + std::pow(pos[1] - v.pos[1], 2) +
                              std::pow(pos[2] - v.pos[2], 2));
@@ -189,10 +204,14 @@ void TryTalk(double now) {
         }
     }
     if (!best || dist > kReach) return;
+    if (best != g_talkSpot) {  // another merchant: its own tries
+        g_talkSpot = best;
+        g_talks = 0;
+    }
     g_talkAt = now;
     ++g_talks;
     bool used = fixes::gun::test::Interact();
-    logger::Info("ShopTest: Death {:.0f} units from Vulgrim ({}): interact {} (context type {})", dist, best->label,
+    logger::Info("ShopTest: Death {:.0f} units from a merchant spot ({}): interact {} (context type {})", dist, best->label,
                  used ? "used" : "did nothing", fixes::gun::test::ContextType());
 }
 
@@ -213,7 +232,39 @@ bool Member(const Value& obj, const char* name, Value& out) {
 
 // The game's answers: the conversation's options (to the probe's own getDialogOptions) and the shop's item details
 // (the highlighted row's name). Only the call's arguments are read.
-bool OnInvoke(void*, const char* path, const Value* args, unsigned n) {
+// trace=1: what the merchant screen and the game say to each other while it is in front (names and plain values).
+std::string Arg(const Value& v) {
+    uint32_t t = v.type & 0x8F;
+    double d = 0;
+    if (t == 2) return v.b ? "true" : "false";
+    if ((t == 3 || t == 4 || t == 5) && v.Num(d)) return std::format("{}", d);
+    if (t == 6) return std::format("\"{}\"", v.Str() ? v.Str() : "");
+    return std::format("<t{}>", t);
+}
+std::string Args(const Value* args, unsigned n, unsigned from) {
+    std::string a;
+    for (unsigned i = from; i < n && i < from + 6; ++i) a += (i > from ? ", " : "") + Arg(args[i]);
+    return a;
+}
+int g_traceLines = 0;
+struct Seen {
+    std::string path;
+    int count;
+};
+Seen g_seen[64];
+int g_seenCount = 0;
+bool TraceOnce(const char* path) {  // first 3 calls of each function name
+    for (int i = 0; i < g_seenCount; ++i)
+        if (g_seen[i].path == path) return ++g_seen[i].count <= 3;
+    if (g_seenCount < 64) g_seen[g_seenCount++] = {path, 1};
+    return true;
+}
+
+bool OnInvoke(void* root, const char* path, const Value* args, unsigned n) {
+    if (g_trace && g_traceLines < 600 && ShopOpen() && TraceOnce(path)) {
+        ++g_traceLines;
+        logger::Info("ShopTest: game -> movie {}: {}({})", root, path, Args(args, n, 0));
+    }
     if (std::strstr(path, "CallbackItemDetails") && g_step != Step::Done) {
         for (unsigned i = 0; i < n; ++i) {
             Value name;
@@ -254,7 +305,11 @@ bool OnInvoke(void*, const char* path, const Value* args, unsigned n) {
 }
 
 // The conversation asks for its options: the probe asks itself and picks the merchant option, as a click on it would.
-bool OnExternal(void*, const char* method, Value* args, unsigned n) {
+bool OnExternal(void* root, const char* method, Value* args, unsigned n) {
+    if (g_trace && g_traceLines < 600 && ShopOpen()) {
+        ++g_traceLines;
+        logger::Info("ShopTest: movie {} -> game: {}({})", root, method, Args(args, n, 0));
+    }
     if (!g_wantShop || std::strcmp(method, "A") != 0 || n < 2) return false;
     const char* target = args[0].Str();
     const char* fn = args[1].Str();
@@ -298,6 +353,85 @@ bool Navigate(const std::string& text, double now) {
     return false;
 }
 
+// ---- keys=1: the shop keys (fixes/shop.cpp) --------------------------------------------------------------------
+// Q / E / A / D presses (scan codes, as a player's) and what the merchant movie shows after each (fixes::shop::
+// ShopShown: its g_Mode and the category list's index). The keys go through input::Send like the probe's other keys.
+constexpr WORD kQ = 0x10, kE = 0x12, kA = 0x1E, kD = 0x20, kEsc = 0x01;
+struct KeyCheck {
+    WORD scan;
+    char key;
+    const char* expectMode;  // nullptr: unchanged
+    int categoryStep;        // expected category change (wrapping), 0 = unchanged
+    bool keysOff;            // with the F2 switch off: nothing may change
+    const char* shot;
+};
+constexpr KeyCheck kKeyChecks[] = {
+    {kQ, 'Q', "buy", 0, false, nullptr},  // start from Buy (nothing happens when already there)
+    {kE, 'E', "sell", 0, false, "shop_keys_sell"},
+    {kD, 'D', nullptr, 1, false, nullptr},
+    {kD, 'D', nullptr, 1, false, "shop_keys_category"},
+    {kA, 'A', nullptr, -1, false, nullptr},
+    {kD, 'D', nullptr, 0, true, nullptr},   // switch off: D does nothing (the game's keyboard alone)
+    {kE, 'E', nullptr, 0, false, nullptr},  // already on Sell: nothing
+    {kQ, 'Q', "buy", 0, false, "shop_keys_buy"},
+};
+size_t g_keyCheck = 0;
+bool g_keyPressed = false;
+fixes::shop::Shown g_before;
+int g_keyChecks = 0, g_categoryChecks = 0;
+
+// One check per call sequence: press, wait, compare. True when every check ran.
+bool KeysStep(double now, double inStep) {
+    if (g_keyCheck >= std::size(kKeyChecks)) return true;
+    const KeyCheck& c = kKeyChecks[g_keyCheck];
+    if (!g_keyPressed) {
+        if (inStep < 0.8) return false;
+        if (!g_keyDown) {
+            g_before = fixes::shop::ShopShown();
+            if (!g_before.valid) {
+                if (inStep > 5) Fail("the merchant movie's mode / category could not be read");
+                return inStep > 5;
+            }
+            if (c.categoryStep && g_before.categories < 2) {  // nothing to step through on this side
+                Note(std::format("{}: skipped (only {} category on the {} side)", c.key, g_before.categories,
+                                 g_before.mode));
+                ++g_keyCheck;
+                g_stepAt = now;
+                return false;
+            }
+            if (c.keysOff && fixes::shop::ShopKeys()) fixes::shop::SetShopKeys(false);
+        }
+        if (Tap(c.scan, false, now)) {
+            g_keyPressed = true;
+            g_stepAt = now;
+        }
+        return false;
+    }
+    if (inStep < 0.8) return false;
+    fixes::shop::Shown after = fixes::shop::ShopShown();
+    if (c.keysOff) fixes::shop::SetShopKeys(true);
+    std::string wantMode = c.expectMode ? c.expectMode : g_before.mode;
+    int n = std::max(1, g_before.categories);
+    int wantCat = g_before.mode != wantMode ? -2 : ((g_before.category + c.categoryStep) % n + n) % n;
+    bool modeOk = after.mode == wantMode;
+    bool catOk = wantCat == -2 || after.category == wantCat;  // a mode change reloads the categories
+    bool countOk = c.keysOff ? after.keyActions == g_before.keyActions : after.keyActions == g_before.keyActions + 1;
+    std::string line = std::format("{}{}: mode {} -> {}, category {} -> {} (of {}){}", c.key,
+                                   c.keysOff ? " with the switch off" : "", g_before.mode, after.mode,
+                                   g_before.category, after.category, after.categories,
+                                   modeOk && catOk && countOk ? "" : " WRONG");
+    ++g_keyChecks;
+    if (c.categoryStep) ++g_categoryChecks;
+    if (modeOk && catOk && countOk) Note(line);
+    else Fail(line + std::format(" (want mode {}, category {}, key actions {} -> {})", wantMode, wantCat,
+                                 g_before.keyActions, after.keyActions));
+    if (c.shot) logger::Info("ShopTest: SHOT {}", c.shot);
+    ++g_keyCheck;
+    g_keyPressed = false;
+    g_stepAt = now;
+    return g_keyCheck >= std::size(kKeyChecks);
+}
+
 void OnTick() {
     double now = timing::Seconds();
     if (g_step == Step::Done) return;
@@ -311,33 +445,88 @@ void OnTick() {
         g_inWorld = true;
         g_start = now;
     }
+    if (now - g_start < g_delay) return;  // delay=: the regression launch's slot
+    if (g_go && !g_travelled) {  // go=1: Vulgrim's first-world spot, ~70 units in front of him (interact reach)
+        g_travelled = true;
+        g_start = now - g_delay;
+        bool ok = fixes::devtools::Queue("goto=Z1_OS_RN_5B/-15637,-19585,12720") &&
+                  fixes::devtools::Queue("pos=-15490,-19700,12680");
+        Note(std::format("travel to Vulgrim (Z1_OS_05) {}", ok ? "queued" : "NOT queued (dev toolkit)"));
+    }
     double inStep = now - g_stepAt;
     auto go = [&](Step s) {
         g_step = s;
         g_stepAt = now;
         g_navPresses = 0;
     };
+    if (g_step == Step::Open) {  // buy=0: the shop stays open for the session's own steps
+        if (ShopOpen()) return;
+        logger::Info("ShopTest: shop closed (now {})", fixes::gamestate::ActiveWindowName());
+        g_talks = 0;
+        g_talkSpot = nullptr;
+        g_asked = false;
+        return go(Step::WaitShop);
+    }
+    if (g_step == Step::CloseShop) {  // keys=1: Esc leaves the shop (the next checks run in the world)
+        if (!ShopOpen() && !Overlay()) {
+            Note("shop closed with Esc");
+            return Finish(g_fail ? "FAIL" : "PASS",
+                          g_fail ? g_failures
+                                 : std::format("{} key checks ({} of them categories) as expected", g_keyChecks,
+                                               g_categoryChecks));
+        }
+        if (g_keyDown || (inStep > 1.0 && inStep < 8)) {
+            if (Tap(kEsc, false, now)) g_stepAt = now - 0.5;
+            return;
+        }
+        if (inStep >= 8) return Finish("FAIL", (g_fail ? g_failures + "; " : std::string()) + "Esc left the shop open");
+        return;
+    }
     if (g_step != Step::WaitShop && !ShopOpen() && g_step != Step::CheckRolled && g_step != Step::CloseRolled)
         return Finish(g_fail ? "FAIL" : "SKIP", (g_fail ? g_failures + "; " : std::string()) + "the shop closed");
     switch (g_step) {
         case Step::WaitShop:
             if (!g_asked) {
                 g_asked = true;
-                logger::Info("ShopTest: waiting for Vulgrim's shop (up to {:.0f} s): stand next to him", g_wait);
+                logger::Info("ShopTest: waiting for a merchant's shop (up to {:.0f} s): stand next to one", g_wait);
             }
-            if (now - g_start > g_wait) return Finish("SKIP", "Vulgrim's shop was not opened");
+            if (now - g_start > g_delay + g_wait)
+                return g_opens ? Finish("PASS", std::format("shop opened {} time(s)", g_opens))
+                               : Finish("SKIP", "no merchant's shop was opened");
             g_wantShop = !ShopOpen();
             if (g_wantShop) {
                 TryTalk(now);
                 return;
             }
             if (Overlay() || inStep < 1.0) return;
+            if (g_keys) {
+                Note(std::format("shop open: {}", fixes::gamestate::ActiveWindowName()));
+                return go(Step::Keys);
+            }
             if (!g_funded) {
                 g_funded = true;
                 Note(std::format("gave 100000 gilt ({}) and 30 Boatman coins ({})", GiveGilt(100000) ? "ok" : "no",
                                  GiveCoins(30) ? "ok" : "no"));
             }
+            if (!g_buy) {
+                ++g_opens;
+                logger::Info("ShopTest: shop open: {} (buy=0: nothing bought; the session drives it)",
+                             fixes::gamestate::ActiveWindowName());
+                logger::Info("ShopTest: SHOT shop_open{}", g_opens);
+                return go(Step::Open);
+            }
             go(Step::FindFixed);
+            return;
+        case Step::Open:
+            return;
+        case Step::Keys:
+            if (Overlay()) {
+                if (inStep > 10) return Finish("FAIL", "a dialog stayed over the shop");
+                return;
+            }
+            if (KeysStep(now, inStep)) go(Step::CloseShop);
+            return;
+        case Step::CloseShop:
             return;
         case Step::FindFixed:
             if (inStep > 60) return Finish("FAIL", "no row with \"" + g_fixedText + "\" (the Legacy Artifact)");
@@ -446,6 +635,12 @@ void Install(const std::wstring& gameDir) {
     };
     text("fixed=", g_fixedText);
     text("rolled=", g_rolledText);
+    g_buy = Option(buf, "buy=", 0, 1, 1) != 0;
+    g_trace = Option(buf, "trace=", 0, 1, 0) != 0;
+    g_keys = Option(buf, "keys=", 0, 1, 0) != 0;
+    g_go = Option(buf, "go=", 0, 1, 0) != 0;
+    g_delay = Option(buf, "delay=", 0, 3600, 0);
+    if (g_keys) g_buy = false;
     g_skipOn = config::GetBool(L"Shop", L"SkipFixedPopup", true);
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
     if (uintptr_t ret = memory::Resolve(patches::kSellGoldReturn))
@@ -454,8 +649,10 @@ void Install(const std::wstring& gameDir) {
     if (gfx::Install()) gfx::AddInvokeFilter(&OnInvoke);
     if (gfx::InstallExternal()) gfx::AddExternalFilter(&OnExternal);
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("ShopTest: probe on: wait {:.0f} s, fixed row \"{}\", rolled row \"{}\", talk to Vulgrim {}, popup "
-                 "skip {}; this session's saves go to a temp folder",
-                 g_wait, g_fixedText, g_rolledText, g_talk ? "on" : "off", g_skipOn ? "on" : "off");
+    logger::Info("ShopTest: probe on: wait {:.0f} s, fixed row \"{}\", rolled row \"{}\", talk to merchants {}, popup "
+                 "skip {}, buy {}, trace {}, keys {}, travel {}, delay {:.0f} s; this session's saves go to a temp folder",
+                 g_wait, g_fixedText, g_rolledText, g_talk ? "on" : "off", g_skipOn ? "on" : "off",
+                 g_buy ? "on" : "off (open only)", g_trace ? "on" : "off", g_keys ? "on" : "off", g_go ? "on" : "off",
+                 g_delay);
 }
 }  // namespace shoptest
