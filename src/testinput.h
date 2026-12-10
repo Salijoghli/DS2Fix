@@ -30,6 +30,9 @@ namespace testinput {
 // DllMain, before fixes::borderless::Install (the window / cursor hooks here sit under borderless's): decides from
 // the flag files whether this is a test session and, if so, installs the import hooks.
 void InstallEarly(const std::wstring& gameDir);
+// DllMain after input::InstallEarly: with a DS2Fix_padtest flag file (test session) the virtual pad is plugged in at
+// rest; the session tools set its buttons / sticks / triggers (drv.pad).
+void InstallPad(const std::wstring& gameDir);
 // A test session (see the top).
 bool Active();
 // The game's own window is the active (foreground) window for real.

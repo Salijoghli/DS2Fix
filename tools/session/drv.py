@@ -129,7 +129,7 @@ def note(*a):
 
 # ---- keyboard / mouse: messages to DS2Fix's test input layer (never SendInput: the game may be in the background)
 # Message layout (src/testinputlogic.h): wParam = kind | SendInput dwFlags << 8 | data << 32; lParam = x | y << 32.
-K_KEY, K_MOUSE, K_SHOT, K_CURSOR = 1, 2, 3, 4
+K_KEY, K_MOUSE, K_SHOT, K_CURSOR, K_PAD = 1, 2, 3, 4, 5
 u.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
 u.RegisterWindowMessageW.argtypes = [W.LPCWSTR]
 u.RegisterWindowMessageW.restype = W.UINT
@@ -163,6 +163,49 @@ def _send(vk=0, sc=0, flags=0):
 
 def _mouse(flags, dx=0, dy=0, data=0):
     post(K_MOUSE, flags, data, dx, dy)
+
+
+PAD_BUTTONS = {'up': 0x1, 'down': 0x2, 'left': 0x4, 'right': 0x8, 'start': 0x10, 'back': 0x20, 'ls': 0x40,
+               'rs': 0x80, 'lb': 0x100, 'rb': 0x200, 'a': 0x1000, 'b': 0x2000, 'x': 0x4000, 'y': 0x8000}
+
+
+def pad(spec=''):
+    """The virtual pad's whole state (needs DS2Fix_padtest at launch). spec: '+'-joined buttons (a, b, x, y, lb, rb,
+    start, back, ls, rs, up, down, left, right), triggers lt / rt (full) and sticks lx= / ly= / rx= / ry= in -1..1,
+    e.g. 'a', 'lt', 'rx=1', 'lb+ly=-0.5'; '' or 'none' = at rest."""
+    buttons, lt, rt, axes = 0, 0, 0, {'lx': 0, 'ly': 0, 'rx': 0, 'ry': 0}
+    for part in spec.lower().replace(' ', '').split('+'):
+        if not part or part == 'none':
+            continue
+        if '=' in part:
+            k, v = part.split('=', 1)
+            if k in axes:
+                axes[k] = max(-32768, min(32767, int(round(float(v) * 32767))))
+            elif k in ('lt', 'rt'):
+                val = max(0, min(255, int(round(float(v) * 255))))
+                lt, rt = (val, rt) if k == 'lt' else (lt, val)
+            else:
+                raise ValueError('drv.pad: unknown ' + k)
+        elif part == 'lt':
+            lt = 255
+        elif part == 'rt':
+            rt = 255
+        elif part in PAD_BUTTONS:
+            buttons |= PAD_BUTTONS[part]
+        else:
+            raise ValueError('drv.pad: unknown ' + part)
+    data = buttons | lt << 16 | rt << 24
+    x = (axes['lx'] & 0xFFFF) | (axes['ly'] & 0xFFFF) << 16
+    y = (axes['rx'] & 0xFFFF) | (axes['ry'] & 0xFFFF) << 16
+    post(K_PAD, 0, data, x, y)
+
+
+def ptap(spec, ms=150):
+    """Press a pad state for ms (held across frames), then back to rest."""
+    pad(spec)
+    time.sleep(ms / 1000)
+    pad('')
+    time.sleep(0.1)
 
 
 def cursor_at(x, y):

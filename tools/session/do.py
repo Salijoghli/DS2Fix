@@ -9,6 +9,8 @@
 #   shot:<name> (<shots>/<name>.jpg) | half:<name> (<work>/<name>.jpg, half size)
 #   aim:<name>,<s> (hold Q for s seconds, screenshot, release) | raim:<name>,<s> (the same with the right mouse button)
 #   f2:open|closed | mclick:<x>,<y> | cursor:<x>,<y> (F2 overlay, window pixels) | type:<text>
+#   pad:<spec> (the virtual pad's state until the next pad step; needs DS2Fix_padtest at launch; spec as drv.pad:
+#   'a', 'lt', 'lb+ly=-0.5', 'rx=1', 'none') | ptap:<spec>[,ms] (press, hold ms (150), back to rest)
 #   dev:<command> (one dev toolkit command through dev.py: the DS2Fix_devcmd file, no F2 clicks)
 # Every step is logged to <work>/driver.log; the last game menu window is printed at the end.
 # The game stays in the background: every key, click and screenshot goes through DS2Fix's test input layer (drv.py).
@@ -57,6 +59,11 @@ def run(step):
         drv.kdown(arg)
     elif op == 'kup':
         drv.kup(arg)
+    elif op == 'pad':
+        drv.pad(arg)
+    elif op == 'ptap':
+        spec, _, ms = arg.partition(',')
+        drv.ptap(spec, int(ms or 150))
     elif op == 'wheel':
         drv.wheel(int(arg))
     elif op == 'click':

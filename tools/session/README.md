@@ -23,7 +23,7 @@ python -I tools/session/close.py && python -I tools/session/restore.py A    # mu
 | `start.py <tag> [--menu]` | Writes a `god=1` DS2Fix_devtest if none, starts `watch.py`, launches through Steam, taps into the world only until `HUD: in world`, screenshot `<tag>_inworld`, prints the key log lines |
 | `watch.py <tag>` | Background (start.py starts it): a screenshot at every `<Probe>Test: SHOT <name>` line (`<tag>_<probe>_<name>.jpg`), one per file dropped into `<work>/snap/` (the game's own picture), ends with the game |
 | `launch.py`, `ingame.py` | The two halves of start.py on their own |
-| `do.py "<steps>"` | Keys, holds, mouse, waits, screenshots, F2 clicks, `waitlog:` on the running game (list in its header) |
+| `do.py "<steps>"` | Keys, holds, mouse, the virtual pad (`pad:` / `ptap:`, with `DS2Fix_padtest` at launch), waits, screenshots, F2 clicks, `waitlog:` on the running game (list in its header) |
 | `waitfor.py <regex> [s] [now]` | Waits for a log line (only new ones with `now`) |
 | `menu.py open\|closed`, `dev.py "<cmd>" ["<cmd>" ...]`, `pos.py` | F2 menu state; dev toolkit commands mid-session, one at a time, through the file `DS2Fix_devcmd` (start.py puts `listen=1` into DS2Fix_devtest; no F2 clicks: run35's click hit a Graphics slider and wrote DS2Fix.ini), each waiting for `Dev: DS2Fix_devcmd done`; where Death is (last `Where:` line, F2 crop) |
 | `grid.py <out> <globs>` | Contact sheet with file names, to review many shots in one picture |

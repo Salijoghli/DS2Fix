@@ -128,6 +128,20 @@ TEST_CASE("testinput: the tools' message round-trips and has the documented layo
     CHECK(d.x == 2559);
     CHECK(d.y == -10);
 
+    // The virtual pad, as drv.pad packs it by hand: A + LB, LT 255, RT 0, LX -32768, LY 32767, RX 0, RY -1.
+    uint64_t pwp = 5ull | (uint64_t(0x1100) | uint64_t(255) << 16) << 32;
+    uint64_t plp = uint64_t(0x8000) | uint64_t(0x7FFF) << 16 | uint64_t(0) << 32 | uint64_t(0xFFFF) << 48;
+    d = Decode(pwp, plp);
+    CHECK(d.kind == kPad);
+    PadState p = PadOf(d);
+    CHECK(p.buttons == 0x1100);
+    CHECK(p.lt == 255);
+    CHECK(p.rt == 0);
+    CHECK(p.lx == -32768);
+    CHECK(p.ly == 32767);
+    CHECK(p.rx == 0);
+    CHECK(p.ry == -1);
+
     CHECK(Decode(9, 0).kind == kNone);
     CHECK(Decode(0, 0).kind == kNone);
 }
