@@ -202,10 +202,10 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::inventory::Install();
     fixes::cutsceneskip::Install();
     fixes::barrier::Install(g_dir);  // after cutsceneskip (its walk-scene listener); DS2Fix_barriertest probe
-    fixes::randomizer::Install();  // after arena: shares its encounter spawn step hook
+    fixes::randomizer::Install(g_dir);  // after arena: shares its encounter spawn step hook
     fixes::enemyinfo::Install();  // after hud (update listener)
     fixes::accessinput::Install();  // after gamestate, gearscroll, keymove and enemyinfo
-    fixes::levelscaling::Install();  // before itemhelp: resolves its item list entry pattern before that is hooked
+    fixes::levelscaling::Install(g_dir);  // before itemhelp: resolves its item list entry pattern before that is hooked
     fixes::menutext::Install();  // before itemhelp: the item name tags and text size it reads
     fixes::itemhelp::Install();
     fixes::sacrifice::Install();  // after itemhelp: its details hook and window tracking feed the panel note

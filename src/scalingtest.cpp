@@ -32,11 +32,13 @@ struct Case {
     int a0[lt::kColumns] = {}, a1[lt::kColumns] = {};
     bool measured0 = false, measured1 = false;
     bool atChangeOk = false;
+    bool firstDone = false, firstOk = false;  // the first frame after the change: full health at the new maximum
     double checkAt = 0;
     bool done = false, pass = false;
 };
 
 int g_count = 5, g_raise = 3;
+int g_reverts = 0, g_revertsBad = 0;  // bosses put back to their own level (registerBoss, boss scaling off)
 double g_waitLimit = 600, g_waited = 0, g_last = 0;
 std::vector<Case> g_cases;
 bool g_finished = false, g_loggedWait = false;
@@ -94,6 +96,31 @@ void After(void* enemy, int from, int to, bool deferred) {
     c->checkAt = timing::Seconds() + kSettle;
 }
 
+// The next frame: the game's init has filled the health by now (spawn: to the new maximum; after loading: DS2Fix
+// raised it with the maximum).
+void FirstLook(Case& c) {
+    c.firstDone = true;
+    float health = lt::Health(c.enemy);
+    int max = lt::MaxHealth(c.enemy);
+    bool full = max > 0 && health >= static_cast<float>(max) - 1.f && health <= static_cast<float>(max) + 1.f;
+    c.firstOk = health > 0.f && max > 0 && health <= static_cast<float>(max) + 1.f && (c.deferred || full);
+    logger::Info("ScalingTest: {} first frame after the change: health {:.0f} of max {} ({})", c.name, health, max,
+                 c.firstOk ? (full ? "full" : "its share kept") : health <= 0.f ? "NO HEALTH" : "NOT FULL");
+}
+
+void Reverted(void* enemy, int from, int to) {
+    char name[80] = {};
+    lt::EnemyName(enemy, name, sizeof name);
+    int level = lt::Level(enemy);
+    float health = lt::Health(enemy);
+    int max = lt::MaxHealth(enemy);
+    bool ok = level == to && max > 0 && health > 0.f && health <= static_cast<float>(max) + 1.f;
+    ++g_reverts;
+    if (!ok) ++g_revertsBad;
+    logger::Info("ScalingTest: boss {} put back from level {} to its own {}: level now {}, health {:.0f} of max {}: {}",
+                 name, from, to, level, health, max, ok ? "PASS" : "FAIL");
+}
+
 void Look(Case& c) {
     c.done = true;
     int level = lt::Level(c.enemy);
@@ -107,7 +134,7 @@ void Look(Case& c) {
     bool alive = health > 0.f;
     bool full = alive && max > 0 && health >= static_cast<float>(max) - 1.f && health <= static_cast<float>(max) + 1.f;
     bool overMax = max > 0 && health > static_cast<float>(max) + 1.f;
-    c.pass = c.atChangeOk && levelOk && stable && !overMax;
+    c.pass = c.atChangeOk && c.firstOk && levelOk && stable && !overMax;
     logger::Info("ScalingTest: {} {:.0f} s later: level {} ({}), health {:.0f} of max {} ({}), attributes {} -> {}",
                  c.name, kSettle, level, levelOk ? "kept" : "CHANGED", health, max,
                  !alive ? "dead or gone, not judged" : full ? "full" : overMax ? "ABOVE MAX" : "hit meanwhile",
@@ -126,11 +153,13 @@ void Evaluate(bool timedOut) {
         }
     if (!timedOut && done < g_count) return;
     if (done == 0) return Finish("SKIP", "no enemy was scaled (none spawned, or all were left alone by the rules)");
-    std::string why = std::format("{} of {} scaled enemies passed ({} at spawn, {} after loading){}", passed, done,
-                                  done - deferred, deferred,
+    std::string why = std::format("{} of {} scaled enemies passed ({} at spawn, {} after loading){}; {} boss(es) put "
+                                  "back to their own level, {} wrong",
+                                  passed, done, done - deferred, deferred,
                                   done < g_count ? std::format("; only {} of the {} wanted came up in time", done, g_count)
-                                                 : std::string());
-    Finish(passed == done ? "PASS" : "FAIL", why);
+                                                 : std::string(),
+                                  g_reverts, g_revertsBad);
+    Finish(passed == done && g_revertsBad == 0 ? "PASS" : "FAIL", why);
 }
 
 void OnTick() {
@@ -145,7 +174,8 @@ void OnTick() {
         logger::Info("ScalingTest: waiting up to {:.0f} s of play for {} enemies to be scaled", g_waitLimit, g_count);
     }
     for (auto& c : g_cases)
-        if (c.measured1 && !c.done && now >= c.checkAt) Look(c);
+        if (c.measured1 && !c.done && !c.firstDone) FirstLook(c);
+        else if (c.measured1 && !c.done && now >= c.checkAt) Look(c);
         else if (!c.measured1 && !c.done && c.enemy) {  // `after` never came (setLevel failed)
             c.done = true;
             c.enemy = nullptr;
@@ -181,6 +211,7 @@ void Install(const std::wstring& gameDir) {
     lt::Hooks h;
     h.before = &Before;
     h.after = &After;
+    h.reverted = &Reverted;
     lt::Force(g_raise, h);
     fixes::framelimiter::AddTickListener(&OnTick);
     logger::Info("ScalingTest: probe on: {} enemies, test raise {}, wait {:.0f} s", g_count, g_raise, g_waitLimit);

@@ -5,13 +5,16 @@
 // computed), so health, damage, defense, resistance and the XP they give all come from the game's own per-level
 // tables. Never lowers an enemy; bosses only with their own switch. The decision is in src/scalinglogic.h.
 
+#include <string>
+
 namespace fixes::levelscaling {
 // Not tested in game yet: while false the fix is not installed, [LevelScaling] in DS2Fix.ini is ignored and the
-// Mod Settings rows are greyed out. Set to true once it has been tested.
+// Mod Settings rows are greyed out. Set to true once it has been tested. The in-game check's flag file
+// (DS2Fix_scalingtest) installs it anyway for that session, so it can be tested before (the ini is still ignored).
 constexpr bool kAvailable = false;
 inline bool Available() { return kAvailable; }
 
-void Install();
+void Install(const std::wstring& gameDir);
 void Reload();            // re-read settings (menu)
 bool Enabled();           // [LevelScaling] Enabled (menu: the other rows are greyed out while off)
 bool BelowModeEnabled();  // Enabled and Mode = Below (menu: the LevelsBelow row)
@@ -24,6 +27,9 @@ namespace test {
 struct Hooks {
     void (*before)(void* enemy, int from, int to, bool deferred) = nullptr;
     void (*after)(void* enemy, int from, int to, bool deferred) = nullptr;
+    // registerBoss put an enemy DS2Fix had raised back to its own level (bosses not scaled): from = the raised level,
+    // to = its own; attributes recomputed and health rescaled already.
+    void (*reverted)(void* enemy, int from, int to) = nullptr;
 };
 // Scaling on regardless of the ini (mode and bosses from the ini). raise > 0: an enemy the rules leave alone because
 // it is already at or above the target is raised by `raise` levels anyway, so the check has something to measure.

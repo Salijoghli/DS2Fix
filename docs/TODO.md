@@ -262,7 +262,32 @@ Open decisions:
   controller remapping (the Controller tab) kRemapAvailable.
 - [ ] **Test enemy level scaling and the enemy randomizer** in game (2026-12-06: untested, so both are
   disabled for now: `kAvailable = false` in `src/fixes/levelscaling.h` / `randomizer.h`, rows greyed out, ini ignored).
-  Test with `DS2Fix_scalingtest` / `DS2Fix_randomizertest`, then set `kAvailable = true` and re-list them.
+  Reviewed 2026-12-09 (work/scalerand): the probe flag files now install them while disabled, so no code change is
+  needed for the test. Plan (one launch each, `god=1` in `DS2Fix_devtest`; all lines in `DS2Fix.log`):
+  1. **Scaling, arena** (`level=30`, `goto=Z1_OS_06_01/Z1_OS_06_01_Enc01_Home_Wpt`; `DS2Fix_scalingtest`: `count=5
+     raise=0 wait=600`; stand in the fight until its waves are out): `LevelScaling: untested, installed only for the
+     in-game check`, `LevelScaling: N enemies that spawned during loading checked against player level 30`,
+     `LevelScaling: <enemy> level 6 -> 30 (player 30; XP a -> b)` (b > a), per enemy `ScalingTest: ... Health ...
+     OK`, `first frame after the change: health X of max X (full)`, `2 s later: level 30 (kept) ... PASS`, both
+     `(at spawn)` and `(after loading)` cases, `ScalingTest: RESULT PASS 5 of 5`. A `level ... (CHANGED)` would mean
+     the game sets the level after the init (then the hook is in the wrong place).
+  2. **Scaling, boss put back** (`level=30`, `boss=samael/skip`; `DS2Fix_scalingtest`: `count=1 raise=0`;
+     `DS2Fix_enemyinfotest`: `delay=5`): `LevelScaling: <Samael> registered as a boss: back to its own level 30 -> X`
+     (or `... is a boss, left at level X` if his script registers him before the init), `ScalingTest: boss ... PASS`;
+     the boss bar's level in the `EnemyInfoTest: SHOT boss_name` screenshot is X, not 30.
+  3. **Randomizer, arena** (same goto as 1; `DS2Fix_randomizertest`: `wait=600 seed=1`): `Randomizer: untested,
+     installed only for the test probe`, `Randomizer: <point>: stalker/stalker -> construct_guardian_... (humanoid, ...)
+     enemy 0x... level N, spawned in X ms` (no `SLOW`, no `NOT a Monster`), `RandomizerTest: level at ...: OK`,
+     `RandomizerTest: SHOT swapped_enemies` (the screenshot shows the new types drawn, not invisible),
+     `RandomizerTest: RESULT PASS ... 0 off by more than 3; slowest swapped spawn < 250 ms`. Kills (the user, or left
+     alive: PASS then only shows the fight tracks them): `... left the alive list` and the gates open after the last one.
+  4. **Seed**: repeat launch 3 with the same seed: the `Randomizer: <point>: A -> B` lines are the same (diff the two
+     logs); `seed=2`: other swaps.
+  5. **Both together** (launch 1's lines plus `DS2Fix_randomizertest`): a swapped enemy is scaled too (`LevelScaling:
+     <new type> level N -> 30`).
+  6. **DLC** (`goto=Cave_Rm07/56174,-18952,-2850`, randomizer probe): DLC types swap only among DLC types of the
+     area; levels OK.
+  Then the user plays a while with both on (feel, XP, loot, NG+ save, a quest fight) and they get `kAvailable = true`.
 - [ ] README screenshots for the 1.0 release (2026-12-03): a few images of the main features (photo mode, HUD layouts / corners, Mod Settings page, world map collectibles, item panel explanations), taken in game by a test session at 2560x1440 and stored in docs/images/.
 - [ ] **Movable minimap** (2026-12-02): MinimapX / MinimapY / MinimapScale in [HUDLayout] (Custom); presets and HUD
   corners free to place it (e.g. Bottom right swaps it to the opposite corner). Markers follow through the #20 draw
@@ -349,6 +374,12 @@ Open decisions:
   "RTX" in the name); notes in docs/development.md, "Renderers". (2026-11-28)
 
 - [ ] **Performance follow-ups** (2026-12-08, performance audit; numbers in docs/development.md, Performance):
+  - **Queued next (the user, 2026-12-09), in this order:** (1) loadtimes bookkeeping off outside loads (our code,
+    measure before / after); (2) job workers measured in a heavy scene; (3) a still picture behind the pause menu:
+    draw the frozen world once when it opens and show that image instead of redrawing (world thread and driver near
+    zero while paused); check the menu's darkening / blur, Options resolution changes while paused, Restart from
+    checkpoint, photo mode and the camera editor; (4) measure NVIDIA's threaded optimization on / off (a player
+    setting in the NVIDIA Control Panel; document the result, DS2Fix doesn't change it).
   - Job workers: 7 x 3-8 % of a core in every screen, ~385 semaphore round trips per frame (docs/development.md,
     Performance, CPU per thread). Measure the game tick with fewer workers in a heavy scene (combat, streaming) before
     changing the cap (2026-12-09).
