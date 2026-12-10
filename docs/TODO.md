@@ -256,6 +256,18 @@ Open decisions:
 
 ## Open
 
+- [ ] **Dust gets stuck when Death rides off** (2026-12-10 ~14:09-14:12, the user, Z1_OS_06 near 16238,275,12737;
+  2 screenshots, reports 14-12-09 / 14-12-24 made while stuck): Dust (not called, Z not pressed) lands on Death while
+  he sits on Despair; every time Death starts moving, Dust stays stuck in place (on Death / on the ground) instead of
+  flying along, and comes back to Death a few seconds later. The log has nothing about it (camera state
+  FocusCameraState at 14:09:28 / :36 / :40, cause unknown). Find whether the game does it without DS2Fix; reproduce
+  with a probe: mount, stay idle until Dust lands, push the stick, track Dust's position against Death's.
+  Found 2026-12-10 (work/dust, scripts.obsp bytecode): the landing is the game's own idle perch (DustWanderBehavior
+  checkPlayerIdle: 30 s of dust/dust isOwnerIdling -> DustPlayerIdleBehavior lands on Death); DS2Fix's background fix
+  lets that count run while another window is active (the game would pause). Dust leaves when isOwnerIdling turns
+  false (checkPlayerMove every 0.1 s -> OwnerTakeOff, detach after 0.33 s, then a fly to a wander perch). On a mount
+  that is not a Construct only Death's own Speed > 0 counts as moving. Lead: Death's Speed while Despair carries him.
+  Probe DS2Fix_dusttest added (rounds: W smoothed, W raw, pad); not run to the end yet (two launches cut short).
 - [ ] **Skeleton bones block Death after a kill** (2026-12-10, the user): killed skeletons leave bones that still have
   collision and stop Death when he touches them. Find where a skeleton's death leaves its bone pieces (physics debris /
   ragdoll / breakable spawn) and their collision against Death; fix by letting Death pass through them (collision

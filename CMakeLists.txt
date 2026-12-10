@@ -162,6 +162,7 @@ add_library(DS2Fix SHARED
     src/fixes/savebackup.cpp
     src/gfxtest.cpp
     src/horsetest.cpp
+    src/dusttest.cpp
     src/combotest.cpp
     src/jumptest.cpp
     src/lifttest.cpp

@@ -30,6 +30,7 @@
 #include "splitaimtest.h"
 #include "gfxtest.h"
 #include "horsetest.h"
+#include "dusttest.h"
 #include "hudalwaystest.h"
 #include "hudhidetest.h"
 #include "enemyinfotest.h"
@@ -235,6 +236,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     gfxtest::Install(g_dir);  // after postfx: its capture must see the film grain; nothing without the flag file
     bgtest::Install(g_dir);   // background-running test probe; nothing without the flag file
     horsetest::Install(g_dir);  // horse / Redemption test; nothing without the flag file
+    dusttest::Install(g_dir);   // Dust while riding Despair; nothing without the flag file
     combotest::Install(g_dir);  // key combo modifier test; nothing without the flag file
     jumptest::Install(g_dir);   // jump camera hold test; nothing without the flag file
     lifttest::Install(g_dir);   // moving platform camera test; nothing without the flag file
