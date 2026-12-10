@@ -79,3 +79,11 @@ TEST_CASE("gear owner: one handed right after the load wins over the parked one"
     CHECK_FALSE(w.Frame(owner, false, kNew));  // nothing parked any more
     CHECK(owner == kNew);
 }
+
+TEST_CASE("gearowner: an owner being taken apart is not read") {
+    using gearowner::ComponentsIntact;
+    CHECK(ComponentsIntact(0, false));    // no components: nothing to read
+    CHECK(ComponentsIntact(12, true));    // a live body
+    CHECK_FALSE(ComponentsIntact(12, false));  // seen in game: count kept, list gone (getComponent read address 0)
+    CHECK(ComponentsIntact(-1, false));
+}
