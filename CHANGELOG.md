@@ -56,6 +56,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   doesn't use).
 - **Less background work in gameplay**: the load timing no longer times the game's waits outside loads (tens of
   thousands of calls a second); the load lines in DS2Fix.log are unchanged.
+- **Deathgrip on large enemies with Soul Splitter selected** (being tested, F2 Dev > Testing "Splitter: Deathgrip
+  enemy targets win"): with Deathgrip as the gear under Soul Splitter, middle click (or the gear key) next to an enemy
+  Deathgrip can reach now Deathgrips it instead of splitting; with no enemy in reach it splits as before.
 - **Speaker names for Absalom's fight lines** (`[Subtitles] SpeakerNames`): his taunts in the fight had no name
   because the DLC's Hunter has the same recordings; they are now named by where you are: Absalom in his fight and the
   Crucible, the Hunter in the Demon Lord Belial DLC. The same for Thane's shop lines, which the Mad Smith shares. Also

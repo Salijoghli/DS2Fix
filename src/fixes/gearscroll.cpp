@@ -57,6 +57,10 @@
 // the same two fields at the start of each frame (the Deathgrip gear found with the same lookup the conditional
 // calls) and while one is set a middle click is left to the game unchanged (press and its release). Interdiction is
 // holdable gear (real active gear), so its targets never went through this path.
+// Enemies too, when the gear under Soul Splitter is Deathgrip. A creature in reach fills the record's type but not the
+// valid flag (the conditional's contextual pull ignores it), while the active gear's own Deathgrip (its state's enter
+// runs the same targeting pass) pulls to it: next to a large enemy (Samael's arena, 2026-12-09 report) the click
+// split instead (splitterclicklogic.h EnemyTarget). F2 Dev > Testing "Splitter: Deathgrip enemy targets win".
 //
 // Carried objects win too. Carrying a big object (the bomb balls in the DLC caves, Karn's stones, lanterns, a held
 // bomb, a pickup gun) the game throws / uses it with the gear button, and some of those carry states allow gear, so the
@@ -265,7 +269,8 @@ int g_hookTargetOff = 0, g_hookValidOff = 0;
 int g_stateOff = 0, g_descOff = 0, g_flagsOff = 0;
 uint32_t g_allowGearMask = 0;
 // Why a middle click goes to the game instead of Soul Splitter (game thread -> window thread).
-using splitterclick::kTake, splitterclick::kHookTarget, splitterclick::kNoGearState, splitterclick::kCarrying;
+using splitterclick::kTake, splitterclick::kHookTarget, splitterclick::kNoGearState, splitterclick::kCarrying,
+    splitterclick::kEnemyTarget;
 std::atomic<int> g_pass{kTake};
 std::atomic<int> g_clicksToGame[splitterclick::kCount] = {}, g_clicksToSplitter{0};  // window -> game thread (log)
 // Carried objects win over Soul Splitter (F2 Dev > Testing "Splitter: carried objects win").
@@ -273,6 +278,9 @@ using IsCarrying_t = bool(__fastcall*)(void* character);
 IsCarrying_t g_isCarrying = nullptr;
 std::atomic<bool> g_carryWins{true};
 std::atomic<bool> g_carrying{false};  // game thread -> probe
+// Deathgrip enemy targets win over Soul Splitter when Deathgrip is the gear under it (F2 Dev > Testing "Splitter:
+// Deathgrip enemy targets win").
+std::atomic<bool> g_enemyWins{true};
 std::atomic<unsigned> g_splitterClicksTotal{0};  // middle clicks that used Soul Splitter (probe)
 
 struct PadButton {
@@ -425,16 +433,31 @@ void NoteMounted(bool mounted) {
                               : "GearScroll: off the horse, gear switching back on");
 }
 
-// The player has a Deathgrip target in reach (what the game's GhostHookConditional checks).
-bool HookTargetAvailable(void* owner) {
+// The Deathgrip gear's target record: type (0 = none) and target-valid flag; false if there is no Deathgrip gear.
+bool HookRecord(void* owner, int* type, bool* valid) {
     if (!g_hookGear) return false;
     __try {
         auto* gear = static_cast<const char*>(g_hookGear(owner, false));
-        return gear && *reinterpret_cast<const int32_t*>(gear + g_hookTargetOff) != 0 &&
-               *reinterpret_cast<const uint8_t*>(gear + g_hookValidOff) != 0;
+        if (!gear) return false;
+        *type = *reinterpret_cast<const int32_t*>(gear + g_hookTargetOff);
+        *valid = *reinterpret_cast<const uint8_t*>(gear + g_hookValidOff) != 0;
+        return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+
+int SlotOfItemGuarded(void* item);
+
+// Game thread: the gear under Soul Splitter (the real active gear) is Deathgrip. Cached per item.
+bool DeathgripUnder() {
+    static void* item = nullptr;
+    static bool is = false;
+    if (g_virtualOver != item) {
+        item = g_virtualOver;
+        is = item && g_isAName && SlotOfItemGuarded(item) == 1;
+    }
+    return is;
 }
 
 // 1 = the player's current move state lets the gear button use the active gear, 0 = it doesn't (holding or carrying
@@ -454,6 +477,7 @@ int StateAllowsGear(void* owner) {
 
 const char* PassReason(int pass) {
     if (pass == kHookTarget) return "Deathgrip target in reach";
+    if (pass == kEnemyTarget) return "an enemy in Deathgrip's reach, Deathgrip under Soul Splitter";
     if (pass == kCarrying) return "Death carries something: the gear button throws / uses it";
     return "the move state uses the button itself: holding, carrying, grabbing, ...";
 }
@@ -938,8 +962,26 @@ void OnTick() {
         // attach points: isCarrying says no, v0.6.0-80 report).
         bool carrying = CarryingNow(owner) || rolleyball::PlayerHoldsBall();
         g_carrying.store(carrying, std::memory_order_relaxed);
-        pass = splitterclick::Decide(StateAllowsGear(owner), carrying, HookTargetAvailable(owner),
-                                     g_carryWins.load(std::memory_order_relaxed));
+        int type = 0;
+        bool valid = false;
+        bool record = HookRecord(owner, &type, &valid);
+        bool under = DeathgripUnder();
+        bool enemy = record && g_enemyWins.load(std::memory_order_relaxed) &&
+                     splitterclick::EnemyTarget(type, valid, under);
+        pass = splitterclick::Decide(StateAllowsGear(owner), carrying, record && type != 0 && valid,
+                                     g_carryWins.load(std::memory_order_relaxed), enemy);
+        // What Deathgrip's record holds while Soul Splitter is selected (the large-enemy report, 2026-12-09).
+        static int lastType = -1, logs = 0;
+        static bool lastValid = false, lastUnder = false;
+        if ((type != lastType || valid != lastValid || under != lastUnder) && logs < 60) {
+            ++logs;
+            logger::Info("GearScroll: Soul Splitter selected, Deathgrip target record type {} valid {}, Deathgrip under "
+                         "it {}",
+                         type, valid ? 1 : 0, under ? 1 : 0);
+        }
+        lastType = type;
+        lastValid = valid;
+        lastUnder = under;
     }
     if (pass != g_pass.exchange(pass) && g_virtual) {
         static int logs = 0;
@@ -1081,6 +1123,12 @@ bool MoveState(void** state, void** desc) {
         return false;
     }
 }
+bool EnemyWins() { return g_enemyWins.load(); }
+void SetEnemyWins(bool on) {
+    if (g_enemyWins.exchange(on) != on)
+        logger::Info("GearScroll: with Deathgrip under Soul Splitter, an enemy in Deathgrip's reach {} (F2 Dev > Testing)",
+                     on ? "gets the middle click (Deathgrip)" : "doesn't change the middle click (Soul Splitter)");
+}
 bool SplitStill() { return g_splitStill.load(); }
 void SetSplitStill(bool on) {
     if (g_splitStill.exchange(on) != on)
@@ -1136,6 +1184,14 @@ int SlotOfItem(void* item) {
             if (g_isAName(cls, &h)) return slot;
         }
     return -1;
+}
+
+int SlotOfItemGuarded(void* item) {
+    __try {
+        return SlotOfItem(item);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -2;
+    }
 }
 
 // ---- gear refresh after a story swap (#48; see the top of the file). Game thread.

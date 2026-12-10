@@ -330,6 +330,10 @@ void Testing() {
     if (ImGui::Checkbox("Gear refresh after a story swap", &gearRefresh)) fixes::gearscroll::SetGearRefresh(gearRefresh);
     ImGui::SameLine();
     ImGui::TextDisabled("on: gear a script swaps (Voidwalker -> Phasewalker) is equipped and selected as a load does (#48)");
+    bool enemyWins = fixes::gearscroll::EnemyWins();
+    if (ImGui::Checkbox("Splitter: Deathgrip enemy targets win", &enemyWins)) fixes::gearscroll::SetEnemyWins(enemyWins);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: Deathgrip under Soul Splitter and an enemy in its reach: middle click Deathgrips");
     bool splitStill = fixes::gearscroll::SplitStill();
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();
