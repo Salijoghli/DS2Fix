@@ -2149,6 +2149,16 @@ rows). Disabled 2026-12-08 until checked in game; on since the 2026-12-09 check.
   default, LevelMarker off. Only the list
   entry's `name` changes: a renamed possessed weapon's UserCustomName (item+0x358, 32 characters) is not touched, and
   the rename editor starts from UserCustomName, not from the shown name.
+- **Possessed names in red** (F2 Dev > Testing "Items: possessed names in red", on): the game colours names from
+  ActorGlobals (scripts.obsp, package base/actorglobals) `ItemNameRarityColors` = Common (0.8, 0.8, 0.8), Enchanted
+  (0.25, 1, 0.25), Rare (0.3, 0.6, 1), Elite (0.6, 0.25, 1), Legendary (0.93, 0.89, 0.49), Possessed (1.0, 0.89, 0.63)
+  **[C]**: ActorGlobals+0xC8, read by 0x140717D2C (rarity -> colour), which the list entry builder (written as
+  `0x%02x%02x%02x` of value x 255 into the entry's `color`) and the HUD item pickup popup's title (HudItemPopup,
+  itemTitleMC) both call. The red is `ItemEdgeRarityColors[5]` = (1.5, 0.25, 0.25) (ActorGlobals+0xE8, read by
+  0x140717DF0 for the outline of a pickup on the ground); `ItemActorRarityColors` (+0xD8) has (1.5, 0.35, 0.25). The
+  translated pickup titles have no colour markup ("Possessed Double Scythes", session 2026-12-09). itemhelp sets the
+  entry's `color` to "0xff3f3f" (the edge colour clamped) for rarity 5 (`itemhelplogic::EntryNameColour`); the movies
+  colour the header and rows with it. The pickup popup is native and left as it is.
 - **Fitting a tagged name:** the name fields have no auto-size and cut a longer text (inventory header
   `m_ItemSelection.m_ItemHeader.textField` 379 units at size 24; sacrifice screen `m_PossessedFeedInterface.m_ItemHeader`,
   `m_PossessedName` 333, `m_TitleText`). With a tag setting on, itemhelp's inventory draw listener measures each of
