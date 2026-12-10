@@ -256,18 +256,17 @@ Open decisions:
 
 ## Open
 
-- [ ] **Dust gets stuck when Death rides off** (2026-12-10 ~14:09-14:12, the user, Z1_OS_06 near 16238,275,12737;
-  2 screenshots, reports 14-12-09 / 14-12-24 made while stuck): Dust (not called, Z not pressed) lands on Death while
-  he sits on Despair; every time Death starts moving, Dust stays stuck in place (on Death / on the ground) instead of
-  flying along, and comes back to Death a few seconds later. The log has nothing about it (camera state
-  FocusCameraState at 14:09:28 / :36 / :40, cause unknown). Find whether the game does it without DS2Fix; reproduce
-  with a probe: mount, stay idle until Dust lands, push the stick, track Dust's position against Death's.
-  Found 2026-12-10 (work/dust, scripts.obsp bytecode): the landing is the game's own idle perch (DustWanderBehavior
-  checkPlayerIdle: 30 s of dust/dust isOwnerIdling -> DustPlayerIdleBehavior lands on Death); DS2Fix's background fix
-  lets that count run while another window is active (the game would pause). Dust leaves when isOwnerIdling turns
-  false (checkPlayerMove every 0.1 s -> OwnerTakeOff, detach after 0.33 s, then a fly to a wander perch). On a mount
-  that is not a Construct only Death's own Speed > 0 counts as moving. Lead: Death's Speed while Despair carries him.
-  Probe DS2Fix_dusttest added (rounds: W smoothed, W raw, pad); not run to the end yet (two launches cut short).
+- [ ] **Dust frozen in the air when Death rides off** (2026-12-10 ~14:09-14:12, the user, Z1_OS_06 near
+  16238,275,12737; screenshots, reports 14-12-09 / 14-12-24): fix built, waiting for the user's confirmation (F2 Dev >
+  Testing "Dust: back to Death when frozen"); then drop the switch and add a regression check.
+  Cause (game MCP tracks, 2026-12-10): after the take-off from Death his wander behavior (Filter e.g.
+  OS_06_Wander_A) finds no waypoint of its filter near Death (getValidTargets empty, Behavior.Target null), so he holds
+  his take-off pose at one spot in mid-air (TravelToTarget): 1.0 s / 1.4 s while Death rode into range, over 10 s
+  with Death stopped. Vanilla script; DS2Fix's background mode is not involved. In the meadow (Z1_OS_03) the target is
+  set at once and the game's own 0.5 s teleport hover (Teleport_DLC) to his far wander area follows instead: not a bug.
+  Fix (src/fixes/dust.cpp): after 1 s of that, his own forceIdleOnPlayer(): he lands on Death; checked 2026-12-10 at
+  the user's spot (switch on: sent back after 1.1 s, perched at once, took off normally on the next ride; off: frozen
+  5.9 s and on) and in the meadow (teleport unchanged, nothing sent).
 - [ ] **Skeleton bones block Death after a kill** (2026-12-10, the user): killed skeletons leave bones that still have
   collision and stop Death when he touches them. Find where a skeleton's death leaves its bone pieces (physics debris /
   ragdoll / breakable spawn) and their collision against Death; fix by letting Death pass through them (collision

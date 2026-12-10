@@ -1906,6 +1906,32 @@ its own. A `Where:` line goes to the log when world / region / map area changed 
 `DS2Fix_devtest` runs `level=`, `gear=` and `goto=<region>/<x>,<y>,<z>` (equipped items, quests and save flags are
 not recreated).
 
+## How the Dust fix works (frozen in the air)
+
+Dust is the script class dust/dust (Crow < Monster < NPC < Character). His Behavior member holds his behavior object:
+dust/dustwanderbehavior by default (Filter = the perch label of the area, Target = the dust/dustwaypoint he flies to),
+dust/dustplayeridlebehavior after 30 s of Death standing still (he perches on Death), dust/dustplayerforceidlebehavior
+from his own forceIdleOnPlayer(). When Death moves, the idle behavior hands back to the wander behavior: OwnerTakeOff,
+then TravelToTargetIntro / TravelToTarget to Behavior.Target. The wander behavior picks it from getValidTargets =
+CrowManager.getObjectsInSphere(Filter, Owner.Position, radius) (the world component CrowManager; scripts.obsp,
+dust/dustwanderbehavior). A far target makes TravelToTarget teleport him (TeleportStart, Teleport_DLC: a 0.5 s hover,
+then the Crow native teleportTo 0x1405549E0 moves him; `Behavior._shouldTeleport(distance)` or
+`hasForwardCollisionActor()`).
+**The bug**: with no waypoint of the filter near Death the list is empty, Target stays null, and in TravelToTarget he
+holds the "TakeOff Player" pose at one point in mid-air until Death comes within range of one (2026-12-10, Z1_OS_06
+16238,275,12737 on Despair, game MCP tracks every frame: frozen 1.0 s and 1.4 s while riding on, over 10 s with Death
+stopped after 0.7 s of riding).
+**The fix** (src/fixes/dust.cpp, decision src/dustlogic.h, unit tests tests/test_dust.cpp): Dust is found when he
+perches on Death (a dust/dust child in the world attachment map, appearance::AttachmentPairs; the one perched last is
+kept, a reference held while Death stays in that world). Every 0.1 s in gameplay his getScriptState and his Behavior's
+Target are read through the script VM (src/scriptvm.cpp: patches.h kScriptExternalA / kScriptCallArgs, the Name
+constructor, the function lookup, the argument stack of the movies' ExternalInterface call). TravelToTarget(Intro)
+with a null Target for 1 s in a row -> forceIdleOnPlayer() (dust/DustPlayerForceIdleBehavior: ForceLandOnOwner, he
+lands on Death), once per freeze, not again within 3 s. Measured: sent back 1.1 s after the freeze began and perched
+at once; the next ride he took off as usual and found a target (FlyTo - Medium); switch off: frozen 5.9 s until the
+track ended; meadow ride-off: TeleportStart -> TeleportEnd as before, nothing sent. F2 Dev > Testing "Dust: back to
+Death when frozen" (on, not saved) until the user confirms it.
+
 ## How the stuck puzzle rescues work (push balls, Karn)
 
 Push balls (`src/fixes/rolleyball.cpp`, rules in `src/balllogic.h`, unit tested in `tests/test_balls.cpp`): an inline

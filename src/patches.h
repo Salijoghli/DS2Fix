@@ -1234,6 +1234,23 @@ inline constexpr PatchSpec kFindObjectByName{
     "48 89 5C 24 08 48 89 6C 24 18 56 57 41 56 48 83 EC 20 48 83 3A 00 48 8B FA 48 8B F1 75 04 33 C0 EB 64 8B 69 38 33 "
     "DB 85 ED",
     0, 0x90D244, 0};
+// The script VM from C++ (src/scriptvm.cpp: Dust's frozen-in-the-air fix). Not hooked. ExternalInterface "A"
+// (0x140A137A0): the Name constructor (call at +0xA2), the script function by name (+0xAF, 0x1400FC418: object vtable
+// +0x48 lookup, borrowed), the Name destructor (+0xCC).
+inline constexpr PatchSpec kScriptExternalA{
+    "script.externalA",
+    "48 8B C4 48 89 48 08 55 57 41 56 48 8B EC 48 83 EC 70 48 C7 45 F0 FE FF FF FF 48 89 58 10 48 89 70 18 41 8B F1 49 "
+    "8B F8 4C 8B F2 41 83 F9 01 7C 1A 41 8B 40 08 C1 E8 06 A8 01 74 09 49 8B 40 10 4C 8B 00 EB 09 4D 8B 40 10",
+    0, 0xA137A0, 0};
+// The call of a script function with GFx arguments (0x140A1486C): the argument stack's alloc (call +0x73) and
+// constructor (+0x85), push (+0xDF: consumes the reference), GFx -> script value typed (+0x19C: (Value** out,
+// GFx::Value*, type, movie)), pop (+0x298), the stack's destructor (+0x502) and free (+0x50A, also the game's free for
+// its std::string buffers). The function: vtable +8 parameter count, +0x30 untyped, +0x38 invoke(fn, object, stack, 0).
+inline constexpr PatchSpec kScriptCallArgs{
+    "script.callArgs",
+    "48 8B C4 44 89 48 20 4C 89 40 18 48 89 50 10 48 89 48 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 68 B9 48 81 EC "
+    "E8 00 00 00 48 C7 45 DF FE FF FF FF 41 8B D9 4D 8B E0 4C 8B FA 48 8B 75 77",
+    0, 0xA1486C, 0};
 // WorldObject::executeEvent(object, const Name* event) -> bool (script obj.executeEvent): runs the object's own script
 // handler and every listener attached to the object (VisScript AttachEventModules), as the objects' scripts do.
 // Its first call (+0x1D, E8) is the script-function call by name (0x140105480: obj, const Name* function -> true when
@@ -2064,7 +2081,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kLevelUpCheck,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate, kItemGetName, kNameAssign,
-                                 kFindObjectByName, kExecuteEvent, kVisScriptCall, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef,
+                                 kFindObjectByName, kScriptExternalA, kScriptCallArgs, kExecuteEvent, kVisScriptCall, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kEventRaise, kEnhancementApply, kItemCanAddTo, kStackCanAddTo,
                                  kCineModuleInput,

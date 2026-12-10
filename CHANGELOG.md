@@ -42,6 +42,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   view angles.
 
 ### Fixes
+- **Dust frozen in the air** (being tested, F2 Dev > Testing "Dust: back to Death when frozen"): when Dust took off
+  from Death in a spot with none of his perches nearby (the Weeping Crag road, Z1_OS_06), he hung motionless in
+  mid-air in his take-off pose until Death rode close to one, or for as long as Death stood there. After 1 s of that
+  he is now sent back to land on Death (the game's own "idle on the player"); he flies off as usual once Death moves on.
 - **Chests from level 21 on** (being tested, F2 Dev > Testing "Chests: 17-20 odds from level 21"): in the game's loot
   tables the small, medium and large chests' bands for levels 21-25, 26-28 and 29-30 were copies of the 1-9, 10-16 and
   17-20 ones, so a chest opened at level 21 or later fell back to early-game rarities (a medium chest at 21-25 was
