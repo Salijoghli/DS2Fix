@@ -64,6 +64,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -75,6 +76,7 @@
 #include "fixes/narration.h"
 #include "fixes/leveldefer.h"
 #include "fixes/menutext.h"
+#include "fixes/rename.h"
 #include "fixes/sacrifice.h"
 #include "gfx.h"
 #include "input.h"
@@ -308,7 +310,7 @@ bool SafeNoteName(const void* item, const Value* entry) {
 // leveldefer (no player, e.g. the title menu: no level marker).
 int g_loggedTags = 0;
 int g_loggedContainers = 0;
-void TagName(Value* entry) {
+void TagName(const void* item, Value* entry) {
     bool rarityOn = menutext::RarityName(), levelOn = menutext::LevelMarker();
     if ((!rarityOn && !levelOn) || (entry->type & 0x8F) < 8 || !entry->objif) return;
     Value eq, rar, req;
@@ -336,11 +338,15 @@ void TagName(Value* entry) {
         ++g_loggedContainers;
         logger::Info("ItemHelp: no rarity word for \"{}\" (container \"{}\", rarity {:.0f})", name, container, rarity);
     }
-    std::string tagged =
-        itemhelplogic::NameWithTags(name, rarityOn && rarityItem ? static_cast<int>(rarity) : -1, tooHigh);
+    int word = rarityOn && rarityItem ? static_cast<int>(rarity) : -1;
+    // "Possessed Double Scythes" + "(Possessed)": the word in front goes, unless the player named the weapon (rename's
+    // UserCustomName; not readable yet: left as it is).
+    bool named = !rename::Ready() || !rename::CustomName(const_cast<void*>(item)).empty();
+    std::string shown = named ? name : itemhelplogic::DropRarityPrefix(name, word);
+    std::string tagged = itemhelplogic::NameWithTags(shown, word, tooHigh);
     if (tagged == name) return;
     SetMember(*entry, "name", Value::String(tagged.c_str()));
-    if (g_loggedTags < 5) {
+    if (g_loggedTags < 12) {
         ++g_loggedTags;
         logger::Info("ItemHelp: item name tagged: \"{}\" (container \"{}\", rarity {:.0f}, level {:.0f}, Death's level {})",
                      tagged, container, rarity, required,
@@ -351,7 +357,7 @@ void TagName(Value* entry) {
 
 bool SafeAugment(const void* item, Value* entry) {
     __try {
-        TagName(entry);
+        TagName(item, entry);
         Augment(static_cast<const char*>(item), entry);
         if (InventoryOpen()) MarkEquipped(entry);
         return true;
@@ -507,12 +513,15 @@ struct MoreInfoSize {
 MoreInfoSize g_mi;
 bool g_headerHidden[2] = {};  // KeepHeaderClear hid m_ItemHeader / m_LevelRequirement
 
+void ResetFits();  // the name fit (below)
+
 void ResetInventoryRoot() {
     g_invRoot = nullptr;
     g_mi = MoreInfoSize();
     g_headerHidden[0] = g_headerHidden[1] = false;
     g_ps = PanelState();
     g_grid = GridState();
+    ResetFits();
 }
 
 // Entries in the grid's list and how many fit on screen (rows x columns of the TileList; 21 if unreadable).
@@ -1134,6 +1143,111 @@ void UpdateMoreInfoSize(void* root) {
                      g_mi.base, th, boxH);
 }
 
+// Accessibility > Text ([ItemPanel]): a name with its rarity / level tags can be wider than the movie's name fields
+// (no auto-size; they would cut it). Each field's text is measured when it changes, at the game's size; too wide: the
+// whole text gets the size that fits (itemhelplogic::FitSize, at least 60 %), and the field's new-text format too. The
+// movie may set the same text again with its own format (the sacrifice screen's m_PossessedName.htmlText on every
+// highlight, which brings back size 24): so the text's width is read every frame too, and a width other than the one
+// DS2Fix left measures it again. Only with a tag setting on (both off: the game's sizes), never while the rename editor
+// owns the header (it measures the header itself).
+struct NameFit {
+    const char* path;      // the TextField
+    bool header;           // the inventory's item header (the rename editor's field)
+    std::string text;      // last text measured
+    double width = -1;     // its textWidth as DS2Fix left it
+    double base = 0;       // the game's size (first character, read before DS2Fix changed it)
+    double applied = 0;    // size DS2Fix set (0: none)
+    int logs = 0;
+};
+NameFit g_fits[] = {
+    {"_root.m_PageMC.m_ItemSelection.m_ItemHeader.textField", true},
+    {"_root.m_PossessedFeedInterface.m_ItemHeader.textField", false},  // the sacrifice list's highlighted item
+    {"_root.m_PossessedFeedInterface.m_PossessedName", false},         // the possessed weapon, screen title (htmlText)
+};
+constexpr const char* kFitFmt = "_root.ds2FitFmt";
+
+void ResetFits() {
+    for (auto& f : g_fits) {
+        f.text.clear();
+        f.width = -1;
+        f.base = 0;
+        f.applied = 0;
+    }
+}
+
+bool ApplySize(void* root, const std::string& field, double size) {
+    Value whole;
+    bool ok = gfx::InvokeResult(root, (field + ".getTextFormat").c_str(), nullptr, 0, whole) && (whole.type & 0x8F) >= 8 &&
+              gfx::SetValue(root, kFitFmt, whole);
+    gfx::ReleaseValue(whole);
+    if (!ok) return false;
+    SetNum(root, std::string(kFitFmt) + ".size", size);
+    Value fmt;
+    if (!gfx::GetValue(root, kFitFmt, fmt)) return false;
+    gfx::Invoke(root, (field + ".setTextFormat").c_str(), &fmt, 1);
+    gfx::Invoke(root, (field + ".setNewTextFormat").c_str(), &fmt, 1);
+    gfx::ReleaseValue(fmt);
+    return true;
+}
+
+void ApplySizeRaw(void* root, const char* field, double size) { ApplySize(root, field, size); }
+
+void FitName(void* root, NameFit& f, bool on) {
+    std::string field = f.path, text;
+    if (!gfx::GetString(root, (field + ".text").c_str(), text)) return;
+    bool editing = f.header && rename::Editing();
+    if (!on || editing) {  // the game's size back
+        if (f.applied > 0 && f.base > 0) ApplySize(root, field, f.base);
+        f.applied = 0;
+        f.text.clear();
+        f.width = -1;
+        return;
+    }
+    double tw = 0;
+    if (!Num(root, field + ".textWidth", tw)) return;
+    if (text == f.text && std::fabs(tw - f.width) < 1) return;  // as DS2Fix left it
+    bool again = text == f.text;  // the movie set the same text again (its own size)
+    f.text = text;
+    f.width = tw;
+    if (text.empty()) return;
+    if (f.applied > 0) {  // back to the game's size to measure
+        ApplySize(root, field, f.base);
+        f.applied = 0;
+    } else {  // the game's size, read before DS2Fix changes it
+        Value a[2] = {Value::Number(0), Value::Number(1)}, first;
+        double size = 0;
+        if (gfx::InvokeResult(root, (field + ".getTextFormat").c_str(), a, 2, first) && (first.type & 0x8F) >= 8 &&
+            gfx::SetValue(root, kFitFmt, first))
+            Num(root, std::string(kFitFmt) + ".size", size);
+        gfx::ReleaseValue(first);
+        if (size > 0) f.base = size;
+    }
+    if (f.base <= 0) return;
+    double width = 0, xscale = 100;
+    if (!Num(root, field + ".textWidth", tw) || !Num(root, field + "._width", width)) return;
+    Num(root, field + "._xscale", xscale);
+    double room = (xscale > 1 ? width * 100 / xscale : width) - 4;  // the field's 2-unit gutters
+    double size = itemhelplogic::FitSize(f.base, tw, room);
+    double after = tw;
+    if (size < f.base && ApplySize(root, field, size)) {
+        f.applied = size;
+        Num(root, field + ".textWidth", after);
+    }
+    f.width = after;
+    if (f.logs < (f.header ? 40 : 12)) {
+        ++f.logs;
+        logger::Info("ItemHelp: name \"{}\" in {}{}: {:.0f} wide, room {:.0f}{}", text, field,
+                     again ? " (set again by the movie)" : "", tw, room,
+                     f.applied > 0 ? std::format(", size {:.0f} -> {:.0f} ({:.0f} wide)", f.base, size, after)
+                                   : std::string());
+    }
+}
+
+void FitNames(void* root) {
+    bool on = menutext::RarityName() || menutext::LevelMarker();
+    for (auto& f : g_fits) FitName(root, f, on);
+}
+
 void InventoryDraw(void* root) {
     if (!g_invRoot) {
         double v;
@@ -1158,6 +1272,7 @@ void InventoryDraw(void* root) {
     UpdatePanel(root);
     UpdateMoreInfoSize(root);
     KeepHeaderClear(root);
+    FitNames(root);
 }
 
 bool SafeInventoryDraw(void* root) {
@@ -1477,6 +1592,18 @@ void* InventoryRoot() { return InventoryOpen() ? g_invRoot : nullptr; }
 void* HighlightedItem() { return InventoryOpen() ? g_highlighted : nullptr; }
 
 int WindowSerial() { return g_windowSerial; }
+
+void HeaderToGameSize(void* root) {
+    NameFit& f = g_fits[0];
+    if (!root || f.applied <= 0 || f.base <= 0) return;
+    __try {
+        ApplySizeRaw(root, f.path, f.base);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    f.applied = 0;
+    f.text.clear();
+    f.width = -1;
+}
 
 std::string HelpText(const void* item) {
     std::string out;

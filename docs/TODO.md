@@ -33,6 +33,12 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   Log: `Captions: HUD text in $MenuFontMedium ... arrows drawn / not in the font`, `Captions: action '<id>' (move
   state ..., attack type N) of <creature> -> <caption>` once per distinct action: read it after the fights and fix
   `captionlogic::ClassifyAction` words for actions that got the wrong line or none.
+- [ ] **Rarity and level in item names** (2026-12-09, branch work/itemtags; enabled, `[ItemPanel] RarityName` on by
+  default, `LevelMarker` off): checked by agent in game (inventory every rarity, all four on/off combinations, level 40
+  talismans "level too high", longest names shrunk to fit, 150 % text size, renamed possessed weapon, sacrifice screen).
+  For the user: the look (words Common / Uncommon / Rare / Epic / Legendary / Possessed, "Double Scythes (Possessed)",
+  a long name slightly smaller). Not checked: a shop (Vulgrim's shop didn't open in the test save: interact gave no
+  context at all three spots) and the tome; the merchant movies' name fields are unknown, so no shrink there.
 - [ ] **New Game Plus again** (2026-12-08, user; branch work/ngplus): the end-game pop-up ("start New Game Plus?")
   now also comes after an NG+ run (`ngplus.cpp`; the handler's isNewGamePlus check is answered "no"; the game's own
   NG+ save does the rest). F2: "New Game Plus again". Check: finish an NG+ run (or use the recipe in
@@ -271,7 +277,7 @@ Open decisions:
   designed, disabled for now": rows greyed out, ini ignored; tests/test_settings.cpp lists them). Check each in game,
   then set its gate to true and update that test, the ini comment, CHANGELOG and docs/features.md:
   menu narration (`narration.h` kAvailable), mono audio (`audio.h` kMonoAvailable), flash reduction (`postfx.h`
-  kFlashAvailable), item rarity / "level too high" in item names (`menutext.h` kItemTagsAvailable), and in
+  kFlashAvailable), and in
   `accessinput.h`: lock-on toggle (pad) kLockOnToggleAvailable, hold to mash kHoldToMashAvailable, aim assist
   kAimAssistAvailable, auto-run key / pad button kAutoRunAvailable, camera turn keys kCameraKeysAvailable,
   controller remapping (the Controller tab) kRemapAvailable.

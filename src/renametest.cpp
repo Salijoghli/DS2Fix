@@ -21,6 +21,7 @@
 #include "fixes/sacrifice.h"
 #include "gfx.h"
 #include "input.h"
+#include "itemhelplogic.h"
 #include "log.h"
 #include "memory.h"
 #include "navprompts.h"
@@ -226,6 +227,27 @@ std::string Header() {
     return s;
 }
 
+// The name as the item screens show it: itself, or with Accessibility > Text's tags on ([ItemPanel] RarityName /
+// LevelMarker) followed by " (Possessed[, level too high])".
+bool ShownWithTags(const std::string& shown, const std::string& name) {
+    if (shown == name) return true;
+    return !name.empty() && shown.size() > name.size() + 3 && shown.compare(0, name.size(), name) == 0 &&
+           shown.compare(name.size(), 2, " (") == 0 && shown.back() == ')';
+}
+// The game's own name may also have lost its "Possessed" in front (itemhelplogic::DropRarityPrefix).
+bool ShownAs(const std::string& shown, const std::string& name) {
+    return ShownWithTags(shown, name) || ShownWithTags(shown, itemhelplogic::DropRarityPrefix(name, 5));
+}
+
+// The header field's inner width (its box minus the gutters), 0 if unreadable.
+double HeaderFieldRoom() {
+    double w = 0, xs = 100;
+    void* root = fixes::itemhelp::InventoryRoot();
+    if (!root || !gfx::GetNumber(root, "_root.m_PageMC.m_ItemSelection.m_ItemHeader.textField._width", w)) return 0;
+    gfx::GetNumber(root, "_root.m_PageMC.m_ItemSelection.m_ItemHeader.textField._xscale", xs);
+    return (xs > 1 ? w * 100 / xs : w) - 4;
+}
+
 // The weapon's grid entry now (the refresh after a rename may order the grid differently).
 int FindGrid() {
     int idx[256];
@@ -376,7 +398,7 @@ void Run(double now) {
             logger::Info("RenameTest: category '{}' (last request '{}'): {} entries, the weapon at {}", g_container,
                          am::LastCategoryRequest(), n, g_grid);
             if (g_grid < 0) return Finish("FAIL", "the weapon is not in its category's grid");
-            Check(rn::Translate(rn::GridEntryName(g_grid)) == g_own,
+            Check(ShownAs(rn::Translate(rn::GridEntryName(g_grid)), g_own),
                   "grid entry shows the weapon's own name (\"" + rn::Translate(rn::GridEntryName(g_grid)) + "\")");
             am::PickEntry(g_grid);
             return Go(Step::Popup);
@@ -431,8 +453,8 @@ void Run(double now) {
             Check(!rn::Editing(), "Enter closed the editor");
             Check(rn::CustomName(g_item) == kNamed, "UserCustomName \"" + rn::CustomName(g_item) + "\"");
             Check(rn::DisplayName(g_item) == kNamed, "getName \"" + rn::DisplayName(g_item) + "\"");
-            Check(rn::GridEntryName(g_grid) == kNamed, "grid entry \"" + rn::GridEntryName(g_grid) + "\"");
-            Check(Header() == kNamed, "item header \"" + Header() + "\"");
+            Check(ShownAs(rn::GridEntryName(g_grid), kNamed), "grid entry \"" + rn::GridEntryName(g_grid) + "\"");
+            Check(ShownAs(Header(), kNamed), "item header \"" + Header() + "\"");
             Check(CharacterMenuInFront() && root, "the inventory is still open");
             CheckBarBack("Enter");
             Shot("renamed");
@@ -449,7 +471,7 @@ void Run(double now) {
             if (!KeysDone() || t < 0.6) return;
             Check(!rn::Editing(), "a click on the bar's Cancel closed the editor");
             Check(rn::CustomName(g_item) == kNamed, "Esc kept the name (\"" + rn::CustomName(g_item) + "\")");
-            Check(Header() == kNamed, "header back to the name (\"" + Header() + "\")");
+            Check(ShownAs(Header(), kNamed), "header back to the name (\"" + Header() + "\")");
             Check(CharacterMenuInFront() && root, "Cancel did not close the inventory");
             CheckBarBack("Cancel");
             Pick();
@@ -475,11 +497,14 @@ void Run(double now) {
             double limit = rn::HeaderLimit(), width = rn::HeaderTextWidth();
             logger::Info("RenameTest: long name committed: {} characters, header textWidth {:.1f}, room {:.1f}",
                          s.size(), width, limit);
-            Check(!s.empty() && s.find_first_not_of('w') == std::string::npos && Header() == s,
+            Check(!s.empty() && s.find_first_not_of('w') == std::string::npos && ShownAs(Header(), s),
                   "the long name is the weapon's name and shown in the header (" + std::to_string(s.size()) + " w)");
             Check(limit > 0 && width > 0, "the header was measured (room " + std::to_string(limit) + ", text " +
                                               std::to_string(width) + ")");
-            Check(width <= limit + 0.5, "the long name fits the header's room");
+            // With the tags the header holds more than the name: it must fit the field (itemhelp makes it smaller).
+            double room = Header() == s ? limit : HeaderFieldRoom();
+            Check(width <= room + 0.5, "the long name fits the header's room (" + std::to_string(width) + " in " +
+                                           std::to_string(room) + ")");
             Shot("long");
             return Go(Step::LongNext);
         }
@@ -500,7 +525,7 @@ void Run(double now) {
             Check(!rn::Editing(), "a click on the bar's Accept (empty name) closed the editor");
             Check(rn::CustomName(g_item).empty(), "empty name cleared UserCustomName");
             Check(rn::DisplayName(g_item) == g_own, "the weapon shows its own name again (\"" + rn::DisplayName(g_item) + "\")");
-            Check(rn::Translate(rn::GridEntryName(g_grid)) == g_own,
+            Check(ShownAs(rn::Translate(rn::GridEntryName(g_grid)), g_own),
                   "grid entry back to the own name (\"" + rn::Translate(rn::GridEntryName(g_grid)) + "\")");
             Check(CharacterMenuInFront() && root, "the inventory is still open");
             CheckBarBack("Accept");

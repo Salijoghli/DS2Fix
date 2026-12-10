@@ -390,13 +390,25 @@ TEST_CASE("every Mod Settings row has a short tooltip (the help's first sentence
     }
 }
 
+// The item name tags were checked in game (2026-12-09): available, rows editable; the rarity word on by default (user's
+// choice), the level marker off.
+TEST_CASE("item name tags are available; rarity on, level marker off by default") {
+    CHECK(fixes::menutext::ItemTagsAvailable());
+    for (const wchar_t* key : {L"RarityName", L"LevelMarker"}) {
+        CAPTURE(settings::Narrow(key));
+        auto& s = Find(L"ItemPanel", key);
+        CHECK(s.enabled == nullptr);
+        CHECK(s.disabledHint == nullptr);
+        CHECK(s.def == (std::wstring(key) == L"RarityName" ? 1 : 0));
+    }
+}
+
 // Features not checked in game yet ship disabled (2026-12-08): the module reports Available() == false and every one
 // of its Mod Settings rows is greyed out with the "Being designed" hint. Flip a test here when a gate is lifted.
 TEST_CASE("features not checked in game yet are disabled and their rows greyed out") {
     CHECK_FALSE(fixes::narration::Available());
     CHECK_FALSE(fixes::audio::MonoAvailable());
     CHECK_FALSE(fixes::postfx::FlashAvailable());
-    CHECK_FALSE(fixes::menutext::ItemTagsAvailable());
     CHECK_FALSE(fixes::accessinput::LockOnToggleAvailable());
     CHECK_FALSE(fixes::accessinput::HoldToMashAvailable());
     CHECK_FALSE(fixes::accessinput::AimAssistAvailable());
@@ -406,7 +418,7 @@ TEST_CASE("features not checked in game yet are disabled and their rows greyed o
     const std::pair<const wchar_t*, const wchar_t*> rows[] = {
         {L"Narration", L"Enabled"},     {L"Narration", L"Voice"},        {L"Narration", L"Rate"},
         {L"Narration", L"Volume"},      {L"Audio", L"Mono"},             {L"Vision", L"FlashReduction"},
-        {L"ItemPanel", L"RarityName"},  {L"ItemPanel", L"LevelMarker"},  {L"Controls", L"LockOnToggle"},
+        {L"Controls", L"LockOnToggle"},
         {L"Controls", L"HoldToMash"},   {L"Controls", L"AimAssist"},     {L"Controls", L"AutoRunKey"},
         {L"Controls", L"CameraLeftKey"}, {L"Controls", L"CameraRightKey"}, {L"Controls", L"CameraKeySpeed"},
         {L"Controller", L"Remap"},      {L"Controller", L"SwapSticks"},

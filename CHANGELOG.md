@@ -17,6 +17,12 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   comes again, so you can start another NG+ run with your level, gear and skills (before, the game offered it only
   after a first run). The new run is the game's own NG+ (same enemy scaling; you pick the difficulty again) and loads
   without DS2Fix too.
+- **Rarity and level in item names** (now available): Accessibility → Text → **Show item rarity** (`[ItemPanel]
+  RarityName`, on) writes the rarity after the name of weapons, armor and talismans: Common, Uncommon, Rare, Epic,
+  Legendary, Possessed ("Possessed Double Scythes" shows as "Double Scythes (Possessed)"; a weapon you renamed keeps
+  its name). **Mark too-high levels** (`LevelMarker`, off) adds "level too high" after the name of an item above
+  Death's level. In the inventory, shops and the sacrifice screen; a name too long for its field is shown a little
+  smaller instead of being cut.
 
 ### Fixes
 - **Less heat with a frame cap**: the frame limiter (`[FrameLimiter] MaxFps`, and the 60 FPS cap on loading screens
