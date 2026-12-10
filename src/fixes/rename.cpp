@@ -116,7 +116,6 @@ HandleOut_t g_getInventory = nullptr;
 Localize_t g_localize = nullptr;
 int g_field = 0;  // UserCustomName's offset in the item
 bool g_ready = false;
-std::atomic<bool> g_enabled{true};
 std::atomic<bool> g_hideUpgrade{true};  // F2 Testing "Rename: no greyed Upgrade on a maxed weapon"
 std::atomic<DWORD> g_gameThread{0};
 int g_accepted = 0, g_rowsShown = 0;
@@ -967,7 +966,7 @@ void OnPopupBuilt(void* root) {
 
 bool OnExternal(void* root, const char* method, Value* args, unsigned n) {
     if (!g_ready || !method || std::strcmp(method, "A") != 0 || n < 2 || !root) return false;
-    if (root != itemhelp::InventoryRoot() || !g_enabled) return false;
+    if (root != itemhelp::InventoryRoot()) return false;
     if (IsStr(args[0], "Platform") && IsStr(args[1], "isJapaneseBuild")) {
         OnPopupBuilt(root);
         return false;
@@ -1061,7 +1060,6 @@ void OnTick() {
     const char* why = nullptr;
     if (!itemhelp::InventoryOpen() || itemhelp::InventoryRoot() != g_edit.root) why = "the inventory closed";
     else if (itemhelp::WindowSerial() != g_edit.serial) why = "the menu window changed";
-    else if (!g_enabled) why = "switched off";
     if (why) {
         logger::Info("Rename: editor closed ({}), name unchanged", why);
         End();
@@ -1079,11 +1077,6 @@ bool HideUpgrade() { return g_hideUpgrade; }
 void SetHideUpgrade(bool on) {
     g_hideUpgrade = on;
     logger::Info("Rename: greyed Upgrade on a named maxed weapon {}", on ? "removed" : "kept (the game's popup)");
-}
-bool Enabled() { return g_enabled; }
-void SetEnabled(bool on) {
-    g_enabled = on;
-    logger::Info("Rename: Change Name row {}", on ? "on" : "off");
 }
 
 bool Ready() { return g_ready; }
