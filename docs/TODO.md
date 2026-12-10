@@ -33,6 +33,10 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   Log: `Captions: HUD text in $MenuFontMedium ... arrows drawn / not in the font`, `Captions: action '<id>' (move
   state ..., attack type N) of <creature> -> <caption>` once per distinct action: read it after the fights and fix
   `captionlogic::ClassifyAction` words for actions that got the wrong line or none.
+- [ ] **Possessed names in red** (2026-12-09, user; branch work/itemtags): possessed weapons' names in every item list
+  use the possessed red (0xff3f3f = the game's ItemEdgeRarityColors[5], the outline of the item on the ground) instead
+  of the name table's cream gold (0xffe2a0, legendary 0xede27c). F2: "Items: possessed names in red". Checked by agent
+  in game (inventory header, sacrifice list header); the pickup popup keeps the game's colour. For the user: the look.
 - [ ] **Rarity and level in item names** (2026-12-09, branch work/itemtags; enabled, `[ItemPanel] RarityName` on by
   default, `LevelMarker` off): checked by agent in game (inventory every rarity, all four on/off combinations, level 40
   talismans "level too high", longest names shrunk to fit, 150 % text size, renamed possessed weapon, sacrifice screen).

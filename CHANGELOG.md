@@ -23,6 +23,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   its name). **Mark too-high levels** (`LevelMarker`, off) adds "level too high" after the name of an item above
   Death's level. In the inventory, shops and the sacrifice screen; a name too long for its field is shown a little
   smaller instead of being cut.
+- **Possessed weapons' names in red**: in the inventory, shops and the sacrifice screen a possessed weapon's name is
+  now shown in the red of its outline on the ground, no longer in nearly the same gold as legendaries (F2 Dev →
+  Testing "Items: possessed names in red" while it is being checked).
 
 ### Fixes
 - **Less heat with a frame cap**: the frame limiter (`[FrameLimiter] MaxFps`, and the 60 FPS cap on loading screens

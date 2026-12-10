@@ -20,6 +20,10 @@ void* InventoryRoot();
 void* HighlightedItem();
 // Changes on every menu window switch (game thread): a movie root found by probing drawn movies must be found again.
 int WindowSerial();
+// F2 Dev > Testing "Possessed names in red" (session only, on until confirmed): possessed weapons' names in the
+// possessed red in every item list (itemhelplogic::PossessedNameColour) instead of the game's cream gold.
+bool PossessedRed();
+void SetPossessedRed(bool on);
 // The inventory's item header back at the game's size (a tagged name may have been made smaller to fit), for the rename
 // editor before it measures the header. Game thread, inventory movie root.
 void HeaderToGameSize(void* root);

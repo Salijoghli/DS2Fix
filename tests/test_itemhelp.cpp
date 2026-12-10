@@ -405,6 +405,15 @@ TEST_CASE("itemhelp: a tagged name too wide for its field gets a smaller size") 
     CHECK(FitSize(0, 450, 375) == 0);
 }
 
+TEST_CASE("itemhelp: possessed names in the possessed red") {
+    CHECK(PossessedNameColour() == "0xff3f3f");                  // ItemEdgeRarityColors[5] (1.5, 0.25, 0.25), clamped
+    CHECK(NameColour(1.0, 0.89, 0.63) == "0xffe2a0");            // the game's own possessed name colour
+    CHECK(NameColour(0.93, 0.89, 0.49) == "0xede27c");           // legendary: unchanged
+    CHECK(EntryNameColour(5, true) == "0xff3f3f");
+    CHECK(EntryNameColour(5, false).empty());
+    for (int r : {-1, 0, 1, 2, 3, 4, 6}) CHECK(EntryNameColour(r, true).empty());
+}
+
 TEST_CASE("itemhelp: a name that starts with its rarity word loses it in front") {
     CHECK(DropRarityPrefix("Possessed Double Scythes", 5) == "Double Scythes");
     CHECK(NameWithTags(DropRarityPrefix("Possessed Double Scythes", 5), 5, false) == "Double Scythes (Possessed)");
