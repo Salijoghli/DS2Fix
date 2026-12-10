@@ -329,6 +329,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_ngplus.cpp
         tests/test_chestbands.cpp
         tests/test_dust.cpp
+        tests/test_introlo.cpp
         tests/test_dialogskip.cpp
         tests/test_scriptfixes.cpp
         tests/test_leveldefer.cpp
