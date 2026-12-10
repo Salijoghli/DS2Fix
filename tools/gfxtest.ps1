@@ -42,6 +42,8 @@
   every case there. Give a file (one "place=<name>[ shadow]: <commands>" line each, '#' comments; "default" =
   tools\gfxplaces.txt) or the lines themselves. A "shadow" place runs only the baseline and Death's shadow check.
   Captures go to one folder per place; DS2Fix_gfxtest_results.tsv has one line per verdict (place, status, check).
+  With -Bisect or -Cascades, -Places gives the spot for the orbit instead: the first place's commands go into a
+  DS2Fix_devtest flag file (god=1 first) and the orbit starts after 45 s of play there.
 
   -Renderers DirectX9,Vulkan repeats the run (one launch each) with [Graphics] Renderer set for that launch only (the
   DS2Fix_dxvktest flag file's renderer=, never written to DS2Fix.ini) and checks which d3d9.dll drew it.
@@ -95,6 +97,10 @@ function Read-Log {
 function Invoke-Run([string]$mode, [string]$renderer = '') {
     if (Get-Game) { throw 'the game is running; close it first' }
     Remove-Item $report, $results -ErrorAction SilentlyContinue
+    if ($script:orbitPlace) {
+        Set-Content -Path (Join-Path $GameDir 'DS2Fix_devtest') -Value ("god=1;" + $script:orbitPlace) -NoNewline -Encoding ascii
+        $mode += ' delay=45'
+    }
     Set-Content -Path $flag -Value $mode -NoNewline -Encoding ascii
     if ($renderer) { Set-Content -Path $dxvkFlag -Value "renderer=$renderer" -NoNewline -Encoding ascii }
     & powershell -NoProfile -ExecutionPolicy Bypass -File $play -RequireFresh -Steps 'launch;waitlog:Menu: ready;ingame' | Out-Host
@@ -186,6 +192,7 @@ function Get-RunProblems([string]$text) {
 # powershell -File passes "DirectX9,Vulkan" as one string.
 $Renderers = @($Renderers | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $placeLines = @(Get-PlaceLines $Places)
+$script:orbitPlace = ''
 
 if (Get-Game) { Write-Host 'The game is running; close it first.'; exit 3 }
 
@@ -202,7 +209,7 @@ try {
         Write-Host "installed $build"
     }
 
-    if ($placeLines.Count -or $Renderers) {
+    if (($placeLines.Count -and -not ($Bisect -or $Cascades)) -or $Renderers) {
         # Places / renderers: one launch per renderer, every place in it; everything kept in -OutDir.
         Copy-Item $ini $iniBackup -Force
         $iniSaved = $true
@@ -254,7 +261,14 @@ try {
         exit $exit  # the finally block below still runs
     }
 
-    $text = Invoke-Run $(if ($Bisect) { 'bisect' } elseif ($Cascades) { 'cascades fov1' } else { '' })
+    # -Bisect / -Cascades with -Places: those modes orbit where Death stands, so the first place's commands go into a
+    # DS2Fix_devtest flag file (god mode, saves blocked, the travel) and the orbit starts after 45 s of play there.
+    $orbitMode = $(if ($Bisect) { 'bisect' } elseif ($Cascades) { 'cascades fov1' } else { '' })
+    if ($orbitMode -and $placeLines.Count) {
+        $script:orbitPlace = ($placeLines[0] -replace '^place=[^:]*:', '').Trim()
+        Write-Host "orbit at $($placeLines[0])"
+    }
+    $text = Invoke-Run $orbitMode
     $problems = Get-RunProblems $text
     if (-not (Test-Path $report)) { throw 'no DS2Fix_gfxtest.txt written' }
     $main = Get-Content $report -Raw

@@ -2,7 +2,7 @@
 //
 // What the player sees is measured: fixes::camera's recorder compares every rendered gameplay camera matrix while the
 // camera is held with the camera as it was at take-off (height and pitch), next to what the game's own matrix did.
-// Input is sent with SendInput like a real keyboard / mouse, from the frame tick on the game thread, so the game sees
+// Input is sent with input::Send like a real keyboard / mouse, from the frame tick on the game thread, so the game sees
 // it through its normal raw input path.
 
 #include "jumptest.h"

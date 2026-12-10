@@ -32,6 +32,7 @@
 #include "d3d9hook.h"
 #include "fixes/captions.h"
 #include "input.h"
+#include "testinput.h"
 #include "log.h"
 #include "menu/cameditor.h"
 #include "menu/devmenu.h"
@@ -92,6 +93,7 @@ void SetWindowsCursor(bool menuOpen) { SetCursor(menuOpen ? nullptr : LoadCursor
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     // Broadcast to top-level windows when a device (e.g. a controller) is added or removed.
     if (msg == WM_DEVICECHANGE) input::DevicesChanged();
+    if (testinput::OnMessage(hwnd, msg, wp, lp)) return 0;  // the session tools' input / screenshot (test session)
     if (g_cursorMsg && msg == g_cursorMsg) {
         SetWindowsCursor(wp != 0 && g_open);
         return 0;
@@ -196,7 +198,7 @@ void OnAfterReset(IDirect3DDevice9*) {
 }
 
 float g_appliedScale = 0;
-void (*g_afterDraw)(IDirect3DDevice9*) = nullptr;
+void (*g_afterDraw[4])(IDirect3DDevice9*) = {};  // AddAfterDrawListener
 
 void PresentImpl(IDirect3DDevice9* device);
 
@@ -228,7 +230,8 @@ void DrawToast() {
 
 void OnPresent(IDirect3DDevice9* device) {
     PresentImpl(device);
-    if (g_afterDraw) g_afterDraw(device);
+    for (auto fn : g_afterDraw)
+        if (fn) fn(device);
 }
 
 void PresentImpl(IDirect3DDevice9* device) {
@@ -327,5 +330,11 @@ void Close() {
     if (g_open) SetOpen(false);
 }
 
-void SetAfterDrawListener(void (*fn)(IDirect3DDevice9* device)) { g_afterDraw = fn; }
+void AddAfterDrawListener(void (*fn)(IDirect3DDevice9* device)) {
+    for (auto& slot : g_afterDraw)
+        if (!slot || slot == fn) {
+            slot = fn;
+            return;
+        }
+}
 }  // namespace menu

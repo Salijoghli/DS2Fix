@@ -57,12 +57,14 @@
 #include "soundtest.h"
 #include "idletest.h"
 #include "cputest.h"
+#include "loadfaulttest.h"
 #include "backuptest.h"
 #include "collecttest.h"
 #include "loadtest.h"
 #include "titletest.h"
 #include "barstest.h"
 #include "input.h"
+#include "testinput.h"
 #include "menu/menu.h"
 #include "menu/native.h"
 #include "fixes/appearance.h"
@@ -272,6 +274,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     idletest::Install(g_dir);   // idle footstep check; nothing without the flag file
     stilltest::Install(g_dir);  // pause menu still picture check; nothing without the flag file
     cputest::Install(g_dir);    // CPU per thread and the limiter wait; nothing without the flag file
+    loadfaulttest::Install(g_dir);  // page faults of the first frames after a load; nothing without the flag file
     hudtest::Install(g_dir);    // HUD layout preset check; nothing without the flag file
     hudalwaystest::Install(g_dir);  // HUD always-show check; nothing without the flag file
     hudhidetest::Install(g_dir);  // the HUD stays hidden (regression suite); nothing without the flag file
@@ -300,7 +303,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
 
         // Import-table hooks must be in place before the game creates its window, D3D9 device and first video, so they're
         // installed here, synchronously. They only rewrite pointers, which is safe under the loader lock.
-        fixes::borderless::Install();      // window hooks; asks d3d9hook for a windowed device
+        testinput::InstallEarly(g_dir);    // test session only (a probe flag file): input from inside DS2Fix, background
+        fixes::borderless::Install();      // window hooks (over testinput's); asks d3d9hook for a windowed device
         fixes::resolution::InstallEarly(g_dir);  // the Video Resolution from the options file at startup
         dxvktest::InstallEarly(g_dir);     // renderer probe; its renderer= override before the setting is read
         fixes::renderer::InstallEarly(g_dir);  // [Graphics] Renderer: Vulkan hands Direct3DCreate9 to DXVK
@@ -308,6 +312,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         // The shadow maps are created right after the device, possibly before InitHooks gets to it.
         d3d9hook::SetBeforeCreateDevice(&fixes::shadows::Install);
         input::InstallEarly();             // XInput; DirectInput is wrapped by the dinput8 proxy
+        swingtest::InstallEarly(g_dir);    // its virtual pad, before the game looks for pads
         diag::InstallEarly();              // Present listener: frame statistics, the adapter line
         menu::InstallEarly();              // overlay draws at Present
         fixes::postfx::InstallEarly();     // CreateTexture listener: finds the engine's depth buffer

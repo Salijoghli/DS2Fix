@@ -275,7 +275,7 @@ void BuildPoints() {
 // Puts the Windows cursor on the point and checks the game's GetCursorPos at once.
 void SetPoint(const Point& p) {
     POINT o = Origin();
-    SetCursorPos(o.x + p.cx, o.y + p.cy);  // DS2Fix's import: the real one
+    input::MoveCursor(o.x + p.cx, o.y + p.cy);  // the Windows cursor (in a test session in the background: the test cursor)
     POINT real{};
     input::CursorPos(real);
     long gx = 0, gy = 0;
@@ -650,7 +650,7 @@ void OnTick() {
             if (g_warm) {  // the pointer may already sit on the first point (the game centres it): move it away first
                 if (!g_pointSet) {
                     POINT o = Origin();
-                    SetCursorPos(o.x + g_st.fitX + g_st.fitW / 3, o.y + g_st.fitY + g_st.fitH / 3);
+                    input::MoveCursor(o.x + g_st.fitX + g_st.fitW / 3, o.y + g_st.fitY + g_st.fitH / 3);
                     g_pointSet = true;
                     g_t = now;
                     return;

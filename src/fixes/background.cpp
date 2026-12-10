@@ -40,6 +40,7 @@
 
 #include "fixes/framelimiter.h"
 #include "input.h"
+#include "testinput.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -84,8 +85,11 @@ void OnTick() {
                          "(frame {}); resumed it, so the start goes on with the window in the background",
                          framelimiter::Frame());
     }
-    int active = input::IsGameActive() ? 1 : 0;
+    int active = input::IsForeground() ? 1 : 0;
     if (active == g_lastActive) return;
+    if (g_lastActive < 0 && testinput::Active())  // a test session: whether the game opened in the background
+        logger::Info("Background: (test session) first frame with the game window {}",
+                     active ? "ACTIVE" : "in the background");
     if (g_lastActive >= 0)
         logger::Write(active ? "Background: game window active again"
                              : "Background: another window is active; the game keeps running, input stays blocked");

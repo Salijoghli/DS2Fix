@@ -1,7 +1,7 @@
 // Smooth keyboard movement test probe (see movetest.h).
 //
 // The samples come from fixes::keymove's recorder: every read of the player's keyboard move stick, with the keys'
-// vector and the vector sent on. Keys are sent with SendInput like a real keyboard, from the frame tick on the game
+// vector and the vector sent on. Keys are sent with input::Send like a real keyboard, from the frame tick on the game
 // thread, so the game sees them through its normal raw input path.
 
 #include "movetest.h"

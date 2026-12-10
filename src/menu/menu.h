@@ -13,12 +13,12 @@ bool IsOpen();
 void Open();
 // Closes the menu now (Present thread: the camera editor closes it before returning to gameplay).
 void Close();
-// In-game checks only: fn runs at every Present after the overlay (F2 menu, camera editor panel) was drawn, so a
-// capture of the back buffer shows what the player sees. One listener.
 // Shows `text` in a small box at the top of the screen for `seconds`, menu open or not (Mod Settings, gameplay). Any
 // thread. Used to say where the problem report was saved.
 void Notify(const std::string& text, double seconds = 10);
-void SetAfterDrawListener(void (*fn)(IDirect3DDevice9* device));
+// In-game checks only: fn runs at every Present after the overlay (F2 menu, camera editor panel) was drawn, so a
+// capture of the back buffer shows what the player sees. Up to 4 listeners (the test input layer's screenshots, a probe).
+void AddAfterDrawListener(void (*fn)(IDirect3DDevice9* device));
 // A text entry in the game's own menus (fixes/rename.cpp: weapon names) takes the keyboard messages: fn gets every
 // WM_KEYDOWN, WM_KEYUP and WM_CHAR of the game window (window thread; not while the DS2Fix menu is open) and returns
 // true to keep the message from the game. One listener.

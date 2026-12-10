@@ -249,7 +249,7 @@ void LogFireDesc(uintptr_t f) {
                  Rd<float>(f + 0x98, NAN));
 }
 
-// ---- auto driver (SendInput, like a player)
+// ---- auto driver (input::Send, like a player)
 bool IsMouseVk(int vk) { return vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2; }
 
 void SendVk(int vk, bool up) {

@@ -271,6 +271,7 @@ void SetTestGameplayCap(double fps) {
 }
 bool Loading() { return g_loading; }
 void SetLoadActive(bool on) { g_loadActive.store(on, std::memory_order_relaxed); }
+bool LoadActive() { return g_loadActive.load(std::memory_order_relaxed); }
 void SetWaitWork(bool (*fn)(int64_t untilQpc)) { g_waitWork = fn; }
 double WaitSeconds() {
     return g_freq.QuadPart ? static_cast<double>(g_waitTicks.load(std::memory_order_relaxed)) / g_freq.QuadPart : 0.0;

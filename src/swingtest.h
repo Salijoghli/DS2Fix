@@ -18,10 +18,41 @@
 //      nubs grabbed ("Traversal BeamNub Grab Ceiling" entered next to them) and how many zips ended some other way.
 // "SwingTest: RESULT PASS" when every cap grabbed as many nubs as the first cap, FAIL otherwise (with the numbers),
 // SKIP when no try at the first cap grabbed a nub. Zero cost without the flag file.
+// More options (2026-12-10):
+//   hitch=<ms>[,..] + hitchat=zip|pregrab|grab|jump|wallrun[,..]: one long frame (Sleep on the game thread) per try at
+//      that moment (mid-zip = 3rd zip frame, pregrab = zipping with the target within `pregrab=<units>` (220), grab =
+//      first hook grab frame, jump = 3rd CeilingJump frame, wallrun = 5th wall run frame); try n uses hitch
+//      n % count and moment n / count; `runs` defaults to hitches x moments; `hitchnth=<n>`: at the n-th time
+//      the moment comes (3 = the third hook's zip / jump). The engine clamps dt to 0.1 s, so any
+//      hitch is one 0.1 s step for the game.
+//   jumpat=<s>: press Jump that long into each try (run at a wall with forward=1: a wall run where the wall allows one).
+//   pad=1 (+ padgear=rt|lt|rb|lb|a|b|x|y, default rt, the game's gear button; padstick=<0..1>): a virtual
+//      XInput pad in slot 0 instead of keyboard / mouse (input::SetFakePad). Plugged in at startup (InstallEarly)
+//      because the game looks for pads only then; the camera is turned with its right stick.
+//   stopafter=<n>: no gear presses once n hooks were grabbed (with `mash=1`, a press with no hook in reach starts
+//      `GhostHook - Grab Air`, which stops Death in the air and drops him: RN02a's third hook jump reaches the pillar
+//      only without it).
+// Movement rounds (2026-12-10, work/lowfps3; no `nubs=`): `jumpat=<s>[,<s>..]` presses Jump at each time (Death has
+// no double jump on foot: a second press in the air does nothing), `logall=1` logs every frame in every state, and each try logs "measure": takeoff, apex above
+// it, landing time / place / distance, the first wall run (in, how high, how long, how far along, the state after it),
+// ledge grab states. The RESULT compares the caps (counts equal, averages within 10% + 10 units). Hitch moments `air`
+// (3rd frame of a jump) and `fall` (3rd frame of a fall) join the list.
+//   scan=<radius> (+ scanlayer=<n>[,..], default 0x16; scanat=x,y,z, default Death's position): sphere queries per
+//   layer when the round starts (the wall run's own query, layer 0x16), logging each object found: type (+0x50; the
+//   wall run takes 0 and 5), byte +0x53 (7 = refused), float +0x8C (below 0.5 = refused), the box of its hits and the
+//   first hit on a steep face (normal z in -0.05..0.25, what the wall run takes). One sphere returns 40 hits at most,
+//   so `scanstep=<units>` covers the square +-radius with small spheres instead, at heights `scanz=<dz>[,..]`
+//   (default 0,300,600 above the centre). Without `place=` the round only scans ("RESULT SCAN done").
+// Before each try Death is held at `place` until he is out of any hook / traversal state (max 4 s): a try started in
+// one carries the old state's target direction over. A new DS2Fix_swingtest dropped in the game folder after the
+// RESULT line starts another round with its own options (other places: dev.py goto first).
 // Example (Kingdom of the Dead ceiling hook chain, Z2_OS_RN02a): see docs/test-recipes.md "Deathgrip swing points".
 #include <string>
 
 namespace swingtest {
 // After fixes::gearscroll, fixes::cutsceneskip and fixes::framelimiter.
 void Install(const std::wstring& gameDir);
+// In DllMain right after input::InstallEarly: with `pad=1` in the flag file, plugs the virtual pad in before the game
+// looks for pads (it does so once at startup, 0x140744D25). Reads the file only.
+void InstallEarly(const std::wstring& gameDir);
 }  // namespace swingtest

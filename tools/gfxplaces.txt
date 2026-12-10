@@ -13,3 +13,5 @@ place=lava_outdoor: goto=Z1_OS_08_BN/Z1_OS_08_BN_KillRegWaypoint_01
 # Psychameron room 12: point lights by the round rune (portal) doors, where Death was reported to cast no shadow.
 place=runedoor: goto=Z3_LD_Rm12/Z3_LD_Rm12_KillRegion_Spwn_12
 place=runedoor2 shadow: goto=Z3_LD_Rm12/Z3_LD_Rm12_KillRegion_Spwn_11
+# Weeping Crag (Z1_OS_06), by Vulgrim's first serpent hole: shadows and AO reported to vanish at some view angles (TODO).
+place=weepingcrag: goto=Z1_OS_06/18694,764,13090

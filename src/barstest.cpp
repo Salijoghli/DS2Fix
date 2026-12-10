@@ -1,7 +1,7 @@
 // Black bars probe (see barstest.h).
 //
 // Runs on the game thread at the start of each frame (framelimiter tick listener); the back buffer is read at Present
-// (d3d9hook listener) when a phase asks for it. Input is sent with SendInput like a real keyboard / mouse.
+// (d3d9hook listener) when a phase asks for it. Input is sent with input::Send like a real keyboard / mouse.
 #include "barstest.h"
 
 #include <windows.h>

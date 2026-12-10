@@ -3,6 +3,11 @@
 One session = one backup, any number of launches (A, B, ...), each restored and hash-checked. Run every script with
 `python -I` from the repo root; ready flag-file blocks per check are in `docs/test-recipes.md`.
 
+The game runs in the background: the user keeps using the PC. Keys, mouse and screenshots go to DS2Fix's test input
+layer (`drv.post`: the registered message `DS2Fix.TestInput`); nothing here sends real input, grabs the screen or brings
+the game to the front (there is no `focus()`). Needs a test session: a probe flag file at launch (start.py always writes
+`DS2Fix_devtest`; `drv.launch` writes a temporary one when none is there).
+
 ```
 python -I tools/session/backup.py                 # once, game closed: prints the work dir and shots dir
 # write the launch's flag files into the game folder (DS2Fix_devtest, DS2Fix_<probe>test)
@@ -16,7 +21,7 @@ python -I tools/session/close.py && python -I tools/session/restore.py A    # mu
 | `backup.py` | Refuses while the game runs or when the work dir already has a backup. Copies DS2Fix.ini / .bak / .log and the rotated logs, both save slot folders, `%LOCALAPPDATA%\Darksiders2` (options.dopt, controls), the whole `DS2Fix backups` folder; hashes them plus dinput8.dll and DS2Fix_crash.dmp; lists the game folder and the Desktop zips |
 | `restore.py <tag>` | Game closed: stops this session's watchers, keeps the launch's logs in `<work>/<tag>/`, **moves** (never deletes) new game-folder files, save slots, DS2Fix backups and `DS2Fix_report_*.zip` into `<work>/<tag>/new/`, puts everything back, prints `ALL MATCH`, `SAME FILE SET`, `BACKUPS SAME`, `SAME ZIPS` (exit 0 only if all four) |
 | `start.py <tag> [--menu]` | Writes a `god=1` DS2Fix_devtest if none, starts `watch.py`, launches through Steam, taps into the world only until `HUD: in world`, screenshot `<tag>_inworld`, prints the key log lines |
-| `watch.py <tag>` | Background (start.py starts it): a screenshot at every `<Probe>Test: SHOT <name>` line (`<tag>_<probe>_<name>.jpg`), one per file dropped into `<work>/snap/`, keeps the game in front unless `<work>/nofocus` exists, ends with the game |
+| `watch.py <tag>` | Background (start.py starts it): a screenshot at every `<Probe>Test: SHOT <name>` line (`<tag>_<probe>_<name>.jpg`), one per file dropped into `<work>/snap/` (the game's own picture), ends with the game |
 | `launch.py`, `ingame.py` | The two halves of start.py on their own |
 | `do.py "<steps>"` | Keys, holds, mouse, waits, screenshots, F2 clicks, `waitlog:` on the running game (list in its header) |
 | `waitfor.py <regex> [s] [now]` | Waits for a log line (only new ones with `now`) |

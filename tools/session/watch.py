@@ -1,8 +1,8 @@
 # python -I tools/session/watch.py <tag> : background watcher for one launch (start.py starts it).
 #   - a screenshot at every probe "<Name>Test: SHOT <name>" line: <shots>/<tag>_<probe>_<name>.jpg
 #   - a screenshot for every file put into <work>/snap/ (named after the file; the file is removed)
-#   - keeps the game window in front while the game runs, unless <work>/nofocus exists (create it to drive the
-#     desktop yourself)
+#   Screenshots are the game's own picture (drv.grab_image: DS2Fix captures it), so the game stays in the background
+#   and other windows in front don't matter. It never brings the game to the front.
 #   - exits on its own a few seconds after the game is gone; writes <work>/watcher_<tag>.pid (restore.py stops it)
 import os
 import queue
@@ -17,6 +17,14 @@ import drv  # noqa: E402
 # Seconds to wait after a SHOT line before grabbing, per probe (the frame the probe set up must be on screen).
 DELAY = {'JumpTest': 0.0, 'BarsTest': 0.8}
 DEFAULT_DELAY = 0.5
+
+
+def grab(saveq, name, what):
+    try:
+        saveq.put((name, drv.grab_image()))
+        drv.note(what, name)
+    except RuntimeError as e:
+        drv.note(what, name, 'FAILED:', e)
 
 
 def main():
@@ -49,7 +57,7 @@ def main():
     pos = 0
     buf = ''
     seen_game = False
-    lastchk = lastfocus = 0
+    lastchk = 0
     t_start = time.time()
     while time.time() < t_end:
         try:
@@ -72,21 +80,11 @@ def main():
                 if d:
                     time.sleep(d)
                 name = '%s_%s_%s' % (tag, m.group(1)[:-4].lower(), m.group(2))
-                saveq.put((name, drv.grab_image()))
-                drv.note('shot', name)
+                grab(saveq, name, 'shot')
         for fn in sorted(os.listdir(snapdir)):
             os.remove(os.path.join(snapdir, fn))
-            saveq.put(('%s_%s' % (tag, fn), drv.grab_image()))
-            drv.note('snap', fn)
+            grab(saveq, '%s_%s' % (tag, fn), 'snap')
         now = time.time()
-        if now - lastfocus > 0.7 and seen_game and not os.path.exists(os.path.join(drv.B, 'nofocus')):
-            lastfocus = now
-            try:
-                h, _ = drv.game_hwnd()
-                if h and drv.u.GetForegroundWindow() != h:
-                    drv.focus()
-            except Exception:
-                pass
         if now - lastchk > 3:
             lastchk = now
             if drv.running():
