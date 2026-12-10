@@ -65,6 +65,29 @@ constexpr int kAmmoRect = 6, kPromptRect = 7, kGiltRect = 8, kBoatmanRect = 9, k
 bool Measured(MeasuredRect (&out)[kMeasuredRects], int& screenW, int& screenH, uint64_t& frame);
 void RequestMeasure();
 
+// For the hudtest probe (first frames after a world entry or a screen change, hudstartlogic.h): every draw of the HUD
+// movies the layout handles: the six parts' own movies (0-5, kPartKeys order; only Health 0, Gear 2 and Souls 5 have
+// one), the hudcanvas movie (kTraceMain: potions, boss health, prompts, pips, minimap) and the gem counter (kTraceGem).
+// left..height: where the layout puts it; def*: the game's viewport; held: drawn off screen instead (layout not known).
+// fn runs on the drawing thread inside the draw; nullptr stops it.
+struct DrawTrace {
+    uint64_t frame;
+    int movie;
+    bool held;
+    int left, top, width, height;
+    int defLeft, defTop, defWidth, defHeight;
+    int bufferWidth, bufferHeight;
+    unsigned long thread;
+};
+constexpr int kTraceMain = 6, kTraceGem = 7;
+void SetDrawTrace(void (*fn)(const DrawTrace&));
+// The last HUD update wants the HUD held off screen (game thread).
+bool HoldWanted();
+// F2 Dev > Testing: the HUD in its layout from the first frame (hudstartlogic.h); off = as before (the game's layout
+// or the parts placed from their whole stage until the next once-a-second measure). On by default. Any thread.
+void SetStartFix(bool on);
+bool StartFix();
+
 // [HUD] AlwaysShow*: parts the game fades out when nothing happens, kept on screen in gameplay.
 enum AlwaysPart { kAlwaysHealth, kAlwaysPotions, kAlwaysGilt, kAlwaysParts };
 // For the hudalwaystest probe: each part's clip as of the last HUD update.
