@@ -2100,10 +2100,39 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   | `shattered_con` | Shattered Guardian | `DialogStage_ShatteredGuardian_Z1OS05` / `SG_Reformed`, quest items `guardianheart`; no name key |
   | `forge` | Forge | the DLC 60 boss (`forge_dlc`, `Forge_Intro` plays the `_forge` lines, `vo_combat_forge` its taunt); no name key |
 
-  Barks two NPCs share get no name: the Mad Smith's shop lines are Thane's (`attention_warrior`, `no_info_warrior`,
-  `buy_maker_warrior`, `buy_upgrade_maker_warrior`), the Hunter's fight lines Absalom's (`combat_`, `low_health_`,
-  `player_death_`, `player_ko_`, `reaper_form_absalom`). Generic enemies' taunts (legion, liches, constructs, Wicked K,
-  ...) get none either.
+  | `player_maker` | Thane | in his Emotes (after `Label $Character.Thane.Name`), no other description has it |
+  | `bag_full_sha` | Muria | a typo in her sound list, next to `vo_bag_full_maker_sha` |
+  | `wicked_killington`; prefix `cr_killington_vo_` | Wicked K | BossTitle `$Creature.WickedKillington.Name`, the only description with these emotes; the `CR_Killington_VO_*` events sit with the `wicked_k` classes |
+  | `belial` / `ghorn` / `construct_boss` / `cotd_boss` / `dragon` | Belial / Ghorn / The Guardian / The Wailing Host / Ice Dragon | each in one boss description only, its BossTitle (the boss bar's name) `$Creature.Belial.Name`, `$Boss.Z1_SD2_ConstructChampionGhorn.Name`, `$Boss.Z1_OS3_ConstructBoss.Name` (boss and its cinema copy), `$Boss.Z2_LD_WailingHost.Name`, `$CreatureDLC.IceDragon` |
+  | prefix `cr_kargon_vo_` | Kargon | `CR_kargon_vo_prize` etc. in the Crucible's talk script with Kargon's `$UI.TalkOption.Z5CR.*` |
+  | prefix `vo_vulgrim_` | Vulgrim | one list of his (`vo_vulgrim_artifact_return_01`, `Vo_Vulgrim_Greaver_01`, `vo_vulgrim_samael_01`, ...): named after him at the front, so `vo_vulgrim_samael_01` was "Samael" before |
+
+  A take number with a letter (`Vo_Cut_03_Death_10a`) is stripped like a take number.
+
+  **Barks two characters share** (2026-12-09): the Hunter's description (`HunterDLC90`, two copies) has Absalom's fight
+  lines in its Emotes, as do Absalom's (`absolom/absolom`, the Crucible's `absolom_crucible`, `AbsolomNPC`): the same
+  45 events `vo_combat_absalom_*` (18), `vo_low_health_` / `vo_player_death_` / `vo_player_ko_` /
+  `vo_reaper_form_absalom_*` (9 each). Thane's (`MakerWarriorNPC`) and the Mad Smith's (`MadSmith_DLC60_NPC`) share
+  `attention_warrior`, `no_info_warrior`, `buy_maker_warrior`, `buy_upgrade_maker_warrior` (26). No other event is in
+  two characters' descriptions with different Labels except generic enemies'. Where each is placed (worlds.bin, every
+  world's packages): the Hunter only in `dlc3_world` (`hunter_dlc90_npc`, `_rm09`, `_rm14`), Absalom in `world` (his
+  NPC scenes), `z5_world` (the fight, `absolom/absolom`) and `z7_world` (the Crucible, `absolom/absolom_crucible`), never
+  in `dlc3_world`; the Mad Smith only in `dlc2_world` (and the test world `monstervend`), Thane only in `world`. So the
+  world Death is in decides (`subtitlelogic::kSharedWorlds`, `SpeakerIn`; `subtitles.cpp` reads it from devtools'
+  Where snapshot, `WhereNow().world`), a world with neither (or not known yet) gives no name. The registered boss was
+  not used: the Hunter is no boss (no BossTitle), and the barks also play outside a boss fight. F2 Dev > Testing
+  "Subtitles: shared lines named by area" turns it off (no name, as in 0.7.0) until confirmed. Logged:
+  `Subtitles: shared bark '<event>' in world '<world>': speaker <name>` (first 10). Seen in game (2026-12-09,
+  `boss=absalom/skip`): `vo_player_ko_absalom_02` in `z5_world` (the Where world is lower case there) -> the game's
+  text for `$Boss.Z5_WS_Absolom.Name`, "Avatar of Chaos" (also his scene lines' name).
+
+  **Still unnamed** (scan of all 4670 voice event names in scripts.obsp, 2026-12-09: 4145 named, 80 shared and
+  resolved by world, 445 unnamed): generic enemies' taunts, each in several creatures' descriptions (skeleton general
+  60, the ice skeleton champion too; undead general 57; undead rider 57, also the Dead Lord champion; corrupted angel
+  51; hellguard 69, two creatures; legion 54, the Legion champion and the DLC's Warmaster; lich 70, also the ice lich;
+  crow nephilim 9; chain spider 6), the start / end markers (`VO_Maker_Warrior_Start`, ...), `UI_VO_Slider`,
+  `vo_sounds`, `vo_player_land`, `vo_crow_reminder`, `vo_level_locked_door`, and `Quest_Z2_MQ1_Chamberlain_VO_01..09`
+  (in a description with no Label; who the Chamberlain is isn't in the data).
 
 ## How the menu text size and the item name tags work
 

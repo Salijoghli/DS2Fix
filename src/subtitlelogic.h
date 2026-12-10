@@ -10,6 +10,7 @@
 // this build, so the game's showBG draws nothing. The AS also writes txt1..txt16 (outline copies); this SWF has none.
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -130,14 +131,17 @@ inline Rect StageToPixels(const Rect& r, const Rect& vis, double vpL, double vpT
 // "Vo_Cut_9a_Death_02", "vo_greet_uriel_01_b"): the speaker is the name's last part, before an optional take number
 // and variant letter. The table covers every speaker part of the game's voice events (scripts.obsp) that belongs to one
 // character; anything else gets no name. `key` is the game's own text key for the name (the NPC's `Label` in its
-// description, e.g. the Maker warrior's `$Character.Thane.Name`): when the game translates it, that text is shown (the
-// player's language); `name` is the English name used when it doesn't. An entry without a name marks a bark the game
-// gives to two characters (the Mad Smith reuses Thane's shop lines, the Hunter Absalom's fight lines): no name for it.
+// description, e.g. the Maker warrior's `$Character.Thane.Name`, or a boss's `BossTitle`, the boss bar's name): when
+// the game translates it, that text is shown (the player's language); `name` is the English name used when it doesn't.
+// An entry without a name marks a bark the game gives to two characters (`shared`: the Mad Smith reuses Thane's shop
+// lines, the Hunter Absalom's fight lines): each of the two is placed in its own worlds only (worlds.bin), so the world
+// Death is in tells which one speaks (kSharedWorlds, SpeakerIn); elsewhere no name.
 // docs/development.md, "How the subtitle options work", lists the evidence for each name.
 struct Speaker {
     const char* token;  // the event name's part (lower case)
     const char* name;   // shown (English); nullptr: no name
     const char* key;    // the game's text key for the name, nullptr if it has none
+    const char* shared = nullptr;  // a bark two characters share: the group in kSharedWorlds
 };
 inline constexpr Speaker kSpeakers[] = {
     {"death", "Death", nullptr},
@@ -151,6 +155,7 @@ inline constexpr Speaker kSpeakers[] = {
     {"elder", "Eideard", nullptr},
     {"maker_elder", "Eideard", nullptr},
     {"maker_sha", "Muria", "$Merchant.Muria.Name"},
+    {"bag_full_sha", "Muria", "$Merchant.Muria.Name"},  // in her sound list beside vo_bag_full_maker_sha
     {"forge_sis", "Alya", "$Merchant.Alya.Name"},
     {"forge_sister", "Alya", "$Merchant.Alya.Name"},
     {"forge_bro", "Valus", nullptr},
@@ -158,10 +163,11 @@ inline constexpr Speaker kSpeakers[] = {
     {"maker_war", "Thane", "$Character.Thane.Name"},
     {"maker_warrior", "Thane", "$Character.Thane.Name"},
     {"warrior", "Thane", "$Character.Thane.Name"},
-    {"attention_warrior", nullptr, nullptr},  // also the Mad Smith's
-    {"no_info_warrior", nullptr, nullptr},
-    {"buy_maker_warrior", nullptr, nullptr},
-    {"buy_upgrade_maker_warrior", nullptr, nullptr},
+    {"player_maker", "Thane", "$Character.Thane.Name"},  // his Emotes (vo_player_maker_01_a ...)
+    {"attention_warrior", nullptr, nullptr, "thane_madsmith"},  // also the Mad Smith's
+    {"no_info_warrior", nullptr, nullptr, "thane_madsmith"},
+    {"buy_maker_warrior", nullptr, nullptr, "thane_madsmith"},
+    {"buy_upgrade_maker_warrior", nullptr, nullptr, "thane_madsmith"},
     {"maker_you", "Karn", "$UI.Karn"},
     {"youngin", "Karn", "$UI.Karn"},
     {"youning", "Karn", "$UI.Karn"},
@@ -180,11 +186,18 @@ inline constexpr Speaker kSpeakers[] = {
     {"phariseer", "Phariseer", "$Boss.Z2_MD2_DeadLord.Name"},
     {"judicator", "Judicator", "$Boss.Z2_MD3_DeadLord.Name"},
     {"absalom", "Absalom", "$Boss.Z5_WS_Absolom.Name"},
-    {"combat_absalom", nullptr, nullptr},  // also the Hunter's
-    {"low_health_absalom", nullptr, nullptr},
-    {"player_death_absalom", nullptr, nullptr},
-    {"player_ko_absalom", nullptr, nullptr},
-    {"reaper_form_absalom", nullptr, nullptr},
+    {"combat_absalom", nullptr, nullptr, "absalom_hunter"},  // also the Hunter's
+    {"low_health_absalom", nullptr, nullptr, "absalom_hunter"},
+    {"player_death_absalom", nullptr, nullptr, "absalom_hunter"},
+    {"player_ko_absalom", nullptr, nullptr, "absalom_hunter"},
+    {"reaper_form_absalom", nullptr, nullptr, "absalom_hunter"},
+    // Bosses' fight barks, each in one boss's description only; the key is its BossTitle (the boss bar's name).
+    {"wicked_killington", "Wicked K", "$Creature.WickedKillington.Name"},
+    {"belial", "Belial", "$Creature.Belial.Name"},
+    {"ghorn", "Ghorn", "$Boss.Z1_SD2_ConstructChampionGhorn.Name"},
+    {"construct_boss", "The Guardian", "$Boss.Z1_OS3_ConstructBoss.Name"},
+    {"cotd_boss", "The Wailing Host", "$Boss.Z2_LD_WailingHost.Name"},
+    {"dragon", "Ice Dragon", "$CreatureDLC.IceDragon"},
     {"lilith", "Lilith", nullptr},
     {"chancellor", "Chancellor", nullptr},
     {"dead_king", "Dead King", nullptr},
@@ -210,10 +223,49 @@ inline bool IsVoice(std::string_view event) {
     return e.rfind("vo_", 0) == 0 || e.find("_vo_") != std::string::npos;
 }
 
+// The table entry for a token, nullptr if none.
+inline const Speaker* ByToken(std::string_view token) {
+    for (auto& s : kSpeakers)
+        if (token == s.token) return &s;
+    return nullptr;
+}
+
+// Events named after the speaker at the front, not the end: Vulgrim's lines about the bosses and relics
+// ("vo_vulgrim_samael_01", "Vo_Vulgrim_Artifact_Return_02": one list of his), the Crucible's Kargon and Wicked K lines
+// ("CR_kargon_vo_prize" in the Crucible's talk script, "CR_Killington_VO_TeaTime" with the wicked_k classes).
+struct SpeakerPrefix {
+    const char* prefix;  // lower case
+    const char* token;   // its kSpeakers entry
+};
+inline constexpr SpeakerPrefix kPrefixes[] = {
+    {"vo_vulgrim_", "vulgrim"},
+    {"cr_kargon_vo_", "crucible_champion"},
+    {"cr_killington_vo_", "wicked_killington"},
+};
+
+// Where each of two characters who share barks is placed (worlds.bin; the world's script name, as WhereNow gives it):
+// the Hunter only in the Demon Lord Belial DLC's world, Absalom in World (his scenes), Z5_World (his fight) and Z7_World
+// (the Crucible's floor 100); the Mad Smith only in the Abyssal Forge DLC's world, Thane only in World.
+struct SharedWorld {
+    const char* group;
+    const char* world;
+    const char* token;  // the kSpeakers entry who speaks there
+};
+inline constexpr SharedWorld kSharedWorlds[] = {
+    {"absalom_hunter", "DLC3_World", "hunter"},
+    {"absalom_hunter", "World", "absalom"},
+    {"absalom_hunter", "Z5_World", "absalom"},
+    {"absalom_hunter", "Z7_World", "absalom"},
+    {"thane_madsmith", "DLC2_World", "mad_smith"},
+    {"thane_madsmith", "World", "warrior"},
+};
+
 // The table entry for a voice event's speaker part, nullptr if none matches.
 inline const Speaker* FindSpeaker(std::string_view event) {
     if (!IsVoice(event)) return nullptr;
     std::string e = Lower(event);
+    for (auto& p : kPrefixes)
+        if (e.rfind(p.prefix, 0) == 0) return ByToken(p.token);
     // Strip the variant letters ("_b", "_ap") and the take number ("_03") at the end.
     auto stripTail = [&](bool digits) {
         size_t u = e.rfind('_');
@@ -225,7 +277,14 @@ inline const Speaker* FindSpeaker(std::string_view event) {
         return ok;
     };
     stripTail(false);
-    stripTail(true);
+    if (!stripTail(true)) {  // a take number with a letter on it ("Vo_Cut_03_Death_10a")
+        size_t u = e.rfind('_');
+        size_t n = u == std::string::npos ? 0 : e.size() - u - 1;
+        if (n >= 2 && n <= 4 && std::isalpha(static_cast<unsigned char>(e.back())) &&
+            std::all_of(e.begin() + static_cast<std::ptrdiff_t>(u) + 1, e.end() - 1,
+                        [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; }))
+            e.resize(u);
+    }
     const Speaker* best = nullptr;
     size_t bestLen = 0;
     for (auto& s : kSpeakers) {
@@ -241,6 +300,20 @@ inline const Speaker* FindSpeaker(std::string_view event) {
 inline const char* SpeakerOf(std::string_view event) {
     const Speaker* s = FindSpeaker(event);
     return s ? s->name : nullptr;
+}
+
+inline bool SameText(std::string_view a, std::string_view b) {
+    return a.size() == b.size() && Lower(a) == Lower(b);
+}
+
+// The entry for a voice event's speaker with Death in `world` (script name, "" not known): a bark two characters share
+// is the one placed in that world (kSharedWorlds); nullptr when none is (or the world isn't known).
+inline const Speaker* SpeakerIn(std::string_view event, std::string_view world) {
+    const Speaker* s = FindSpeaker(event);
+    if (!s || !s->shared) return s;
+    for (auto& w : kSharedWorlds)
+        if (std::string_view(w.group) == s->shared && SameText(w.world, world)) return ByToken(w.token);
+    return nullptr;
 }
 
 // Whether a voice event is a scripted dialogue line ("..._dlg12_line02_maker_war", "..._line02a_..."), not one of the
