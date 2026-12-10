@@ -1657,6 +1657,10 @@ inline constexpr PatchSpec kPaperDollUpdate{
     0, 0x71D264, 0};
 inline constexpr int kDollUpdateFlagCmp = 0x536, kDollUpdateYawLea = 0x7CC, kDollUpdateDescLoad = 0x861,
                      kDollUpdateSpeedMul = 0x868;
+// +0x916 `movss [rdi+0x24], xmm1; movss [rdi+0x28], xmm0`: the camera's eye distance / height (the doll is a View: +0x0C
+// vertical FOV in radians from PaperDollDesc +0x40 (45 degrees), +0x20 eye, +0x30 target; render target 1024 x 1024).
+// dollrotate's room above the head moves the eye after the update (dollrotatelogic.h Headroom).
+inline constexpr int kDollUpdateEyeWrite = 0x916;
 inline constexpr int kAddVisualClassLoads[3] = {0x48, 0x77, 0xA6};  // `mov rdx, [rip+disp32]` (48 8B 15)
 // The scene calls inside those: Scene::add (0x1409BC1C0 (scene, renderObject, bool) -> sets [ro+0x78] = scene; called
 // at addVisual +0xDE with true) and Scene::remove (0x1409BC7C8 (scene, renderObject): only if [ro+0x78] is that
