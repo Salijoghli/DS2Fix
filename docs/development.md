@@ -2608,15 +2608,39 @@ at the Tree of Life meadow, 10 s windows. % = of one core.
   releases the others), ~210 at 0x1400c313d, ~220 at 0x1400c31f2 and ~110 at 0x1400c3114, plus ~450 Sleep(0) per frame
   at 0x1400c31d2 (0.3-0.5 us each); all halve at 30 fps. That is the engine splitting each frame into many tiny job
   batches; the workers do little work (user time 10-20 ms/s each). Fewer workers would cut this roughly in proportion,
-  but whether the game thread then waits longer in heavy scenes (combat, streaming) was not measured: left as is.
+  and the game thread then does more of the work itself. Measured 2026-12-09 (60 fps cap, 15 s windows, the
+  `DS2Fix_workerstest` probe `cap=4` = 3 workers against the normal 7; same save, the snowy meadow Z1_OS_03 standing
+  still, then the Samael fight `boss=samael/skip` in god mode; means of 9-10 windows each):
+
+  | | 7 workers: meadow | 3 workers: meadow | 7 workers: Samael | 3 workers: Samael |
+  |---|---|---|---|---|
+  | Game tick, ms per frame | 9.2 | 9.35 | 9.9 | 10.4 |
+  | Game thread, % of a core | 55 | 58 | 59 | 66 |
+  | World thread | 36 | 38 | 33 | 34 |
+  | Driver thread | 42 | 44 | 39 | 41 |
+  | Workers, all together (each) | 18 (2.6) | 10 (3.4) | 20 (2.8) | 13 (4.4) |
+  | Process | 155-160 | 154 | 160 | 161 |
+
+  Fewer workers save their own ~7-8 % of a core but the game thread gains about as much (it runs jobs itself while it
+  waits), the game tick gets 0.15-0.5 ms longer and the process total doesn't move: no win, the cap stays at 8. The
+  fight was the heaviest scene the dev toolkit can set up (no enemy spawning; the Forge Lands arena had its one enemy
+  out of sight); a crowded fight or streaming while running wasn't measured. Window-to-window noise is +-5 % of a core
+  for the process (the laptop's CPU ran at 82-92 C).
 - *Driver thread (not DS2Fix's).* NVIDIA's threaded optimization runs the D3D9 calls on its own thread (about half a
-  core while the world is drawn); it follows the frame rate (pause menu 30 fps: 48 -> 27 %).
+  core while the world is drawn); it follows the frame rate (pause menu 30 fps: 48 -> 27 %). Threaded optimization off
+  was not measured (2026-12-09): nothing on the test machine can switch that driver profile setting from a script
+  (no Profile Inspector; the NVIDIA app is GUI-only), and DS2Fix doesn't change it.
 - *Game thread kernel time.* 230-415 ms/s of the game thread's time is kernel time in gameplay (25-30 in menus), with
   ~2,500 switches/s (37 job waits per frame at 0x1400c3a48, ~35 us each). Where the rest of the kernel time goes (D3D9
   runtime / driver calls are likely) can't be told without a profiler.
-- *DS2Fix's import hooks.* loadtimes times every game Sleep / wait call (~90,000 per second in gameplay, 2 QPC reads and
-  shared atomics each) to name call sites in the load lines; outside loads that bookkeeping only serves the probe. Its
-  cost wasn't measured (it's inside the workers' kernel-heavy loop); a candidate to switch off outside loads.
+- *DS2Fix's import hooks (changed).* loadtimes timed every game Sleep / wait call (50,000-90,000 per second in
+  gameplay, 2 QPC reads and shared atomics each) to name call sites in the load lines; outside loads that served only
+  the probe. Its cost is below what the probe can see: with the timing on / off every 2 windows in one launch
+  (cputest `callsab=2`, meadow, 5 / 4 windows) the workers used 18.2 / 18.0 % of a core together, the game tick
+  9.20 / 9.25 ms, the process 155 / 160 % (noise +-5 %). It is now done only while a load or the startup is followed
+  (loadtimeslogic::TimeCalls, test_loadtimes): outside loads the hooks call straight through. A side effect: a wait
+  that began before a load no longer counts whole in the load's line ("other threads waited" 50 s instead of 309 s for
+  a 4.5 s load). cputest turns it on for its call site list (`calls=0`: off) and gives the game tick per window.
 
 **Hitches DS2Fix caused or carries:**
 

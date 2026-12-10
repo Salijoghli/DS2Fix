@@ -44,6 +44,7 @@ struct Minute {
 };
 std::mutex g_minMutex;
 Minute g_min;
+Totals g_totals;  // since startup (RunningTotals), under g_minMutex
 
 std::atomic<DWORD> g_renderTid{0}, g_presentTid{0};
 HANDLE g_renderThread = nullptr, g_presentThread = nullptr;  // game thread (EndFrame)
@@ -331,9 +332,16 @@ void EndFrame() {
     g_last = f;
     if (fixes::framelimiter::Loading() || frameMs <= 0 || frameMs > 1000) return;
     std::lock_guard lock(g_minMutex);
-    for (int i = 0; i < kCpuCount; ++i) g_min.ms[i] += f.ms[i];
+    for (int i = 0; i < kCpuCount; ++i) g_min.ms[i] += f.ms[i], g_totals.ms[i] += f.ms[i];
     ++g_min.frames;
     g_min.frameMs += frameMs;
+    ++g_totals.frames;
+    g_totals.frameMs += frameMs;
+}
+
+Totals RunningTotals() {
+    std::lock_guard lock(g_minMutex);
+    return g_totals;
 }
 
 void ThreadIds(unsigned long& game, unsigned long& render, unsigned long& present) {

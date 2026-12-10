@@ -10,12 +10,19 @@
 // DS2Fix replaces that vtable slot (a pointer in .rdata, before WinMain runs) with one that reports at most
 // kMaxProcessors, so the ThreadSystem starts at most kMaxProcessors - 1 workers. Nothing else changes: the same
 // code runs as on an 8-thread CPU. Logs once when it caps.
+//
+// Measurement probe: a flag file DS2Fix_workerstest with `cap=<n>` (2..8) caps the job system at n processors for that
+// launch (n - 1 workers), to measure the game tick with fewer workers (docs/development.md, CPU per thread). The flag
+// file is deleted when read.
 
 #include "fixes/workers.h"
 
 #include <windows.h>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "log.h"
 #include "memory.h"
@@ -25,22 +32,33 @@
 namespace fixes::workers {
 namespace {
 constexpr DWORD kMaxProcessors = smallfix::kMaxProcessors;
+DWORD g_cap = kMaxProcessors;  // the probe's cap
 constexpr int kCountSlot = 0x20 / 8;
 
 int __fastcall ProcessorCount(void*) {
     SYSTEM_INFO si{};
     GetSystemInfo(&si);
     DWORD n = si.dwNumberOfProcessors;
-    if (smallfix::CappedProcessors(n) == n) return static_cast<int>(n);
+    DWORD c = smallfix::CappedProcessors(n, g_cap);
+    if (c == n) return static_cast<int>(n);
     static LONG logged = 0;
     if (!InterlockedExchange(&logged, 1))
-        logger::Info("Workers: {} logical processors, job system capped at {} (so {} worker threads)", n,
-                     kMaxProcessors, kMaxProcessors - 1);
-    return static_cast<int>(kMaxProcessors);
+        logger::Info("Workers: {} logical processors, job system capped at {} (so {} worker threads)", n, c, c - 1);
+    return static_cast<int>(c);
 }
 }  // namespace
 
-void InstallEarly() {
+void InstallEarly(const std::wstring& gameDir) {
+    std::wstring flag = gameDir + L"DS2Fix_workerstest";
+    if (FILE* f = _wfopen(flag.c_str(), L"rb")) {
+        char buf[128]{};
+        size_t got = std::fread(buf, 1, sizeof buf - 1, f);
+        buf[got] = 0;
+        std::fclose(f);
+        DeleteFileW(flag.c_str());
+        if (const char* c = std::strstr(buf, "cap=")) g_cap = smallfix::CappedProcessors(64, static_cast<uint32_t>(std::atoi(c + 4)));
+        logger::Info("Workers: test cap {} processors (DS2Fix_workerstest)", g_cap);
+    }
     uintptr_t at = memory::Resolve(patches::kPlatformVtable);
     if (!at) {
         logger::Write("Workers: NOT applied (platform vtable not found)");
@@ -57,6 +75,6 @@ void InstallEarly() {
     if (!VirtualProtect(&vt[kCountSlot], sizeof(void*), PAGE_READWRITE, &old)) return;
     vt[kCountSlot] = reinterpret_cast<void*>(&ProcessorCount);
     VirtualProtect(&vt[kCountSlot], sizeof(void*), old, &old);
-    logger::Info("Workers: job system uses at most {} logical processors", kMaxProcessors);
+    logger::Info("Workers: job system uses at most {} logical processors", g_cap);
 }
 }  // namespace fixes::workers

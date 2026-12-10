@@ -13,6 +13,11 @@ TEST_CASE("smallfix: many-core CPUs: the job system sees at most 8 processors (#
         uint32_t in, out;
     } cases[] = {{1, 1}, {4, 4}, {8, 8}, {9, 8}, {16, 8}, {32, 8}, {128, 8}};
     for (auto c : cases) CHECK(CappedProcessors(c.in) == c.out);
+    // the measurement probe's lower cap; out-of-range caps fall back to the normal one
+    CHECK(CappedProcessors(12, 4) == 4);
+    CHECK(CappedProcessors(3, 4) == 3);
+    CHECK(CappedProcessors(12, 1) == 8);
+    CHECK(CappedProcessors(12, 9) == 8);
 }
 
 namespace {
