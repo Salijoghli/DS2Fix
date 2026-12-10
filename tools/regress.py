@@ -657,8 +657,19 @@ def replay(path):
     return w
 
 
+KNOWN_FLAGS = {'--unit', '--game', '--changed', '--dry-run', '--dll', '--ini', '--measure', '--replay',
+               '--no-menu', '--no-scene'}
+
+
 def main():
     args = sys.argv[1:]
+    # An unknown option (or --help) must not start a game: print the usage line and stop.
+    unknown = [a for a in args if a.startswith('-') and a not in KNOWN_FLAGS]
+    if unknown:
+        with open(__file__, encoding='utf-8') as f:
+            print(f.readline().lstrip('# ').rstrip())
+        print('unknown option(s): %s (nothing was run)' % ' '.join(unknown))
+        sys.exit(2)
     if '--measure' in args:
         measure([a for a in args if not a.startswith('--')] or default_logs())
         return
