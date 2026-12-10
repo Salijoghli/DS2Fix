@@ -33,6 +33,18 @@ void SetTestWaitStreaming(bool on);
 bool WaitStreaming();
 bool BufferedReads();  // the game's archive reads go through the Windows file cache this run
 
+// The game's Sleep / SleepEx and WaitForSingleObject / WaitForMultipleObjectsEx calls (waits with a timeout of 0 are
+// not counted) by call site (return address in the exe; the first 24 sites of each kind), totals since startup: for the
+// CPU probe (cputest). Any thread.
+struct CallSite {
+    uintptr_t at;
+    bool wait;  // a wait (else a Sleep)
+    bool main;  // seen first on the game thread
+    uint32_t calls;
+    int64_t qpcTicks;
+};
+std::vector<CallSite> CallSites();
+
 // Finished loads, oldest first (the last 64). Any thread.
 std::vector<loadtimeslogic::Record> Records();
 size_t RecordCount();  // loads finished since startup
