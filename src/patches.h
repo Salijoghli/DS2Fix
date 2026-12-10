@@ -20,6 +20,11 @@ inline constexpr PatchSpec kWorldMapZoom{
 // World map: right after the map center is fetched (rax = center x, y), before it is added to the view origin.
 inline constexpr PatchSpec kWorldMapCenter{
     "worldmap.center", "F3 0F 58 38 F3 44 0F 58 58 04 F3 0F 11 BD 80 00 00 00", 0, 0x918E01, 0};
+// Map icon size: in the map's quad drawer (0x140919E94; rcx = rsi = map, rdx = rdi = icon), right after
+// xmm6 = MapParams IconScreenSizeScale (+0x30) is loaded, before it scales the icon size by scale^2 / viewport. The
+// viewport rect is at [rsp+0x50] left, [rsp+0x30] top, [rsp+0x40] right, [rsp+0x58] bottom.
+inline constexpr PatchSpec kMapIconSize{
+    "worldmap.iconSize", "48 8B 45 C0 F3 0F 10 70 30 8B 44 24 40 2B 44 24 50", 9, 0x91A253, 0};
 // Waypoint: in the map view function, right after the icon list at +0x70 is drawn (`mov rax,[rdi]` before the
 // map's vtbl[0xC8] overlay call). Also reached when there is no map data (then the icon pass flag is 0).
 inline constexpr PatchSpec kWaypointDraw{
@@ -2006,7 +2011,7 @@ inline constexpr PatchSpec kMashUpdate{
     "18 8B 97 F8 01 00 00",
     0, 0x4AF690, 0};
 
-inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kWaypointDraw, kMapTileCreate, kWaypointHud, kMinimapDraw, kMinimapIconPos, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
+inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, kWaypointDraw, kMapTileCreate, kWaypointHud, kMinimapDraw, kMinimapIconPos, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kGameTime, kFocusSuspend, kFocusResume, kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kIdleHeartbeat, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kWorldGetNear,

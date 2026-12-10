@@ -15,6 +15,12 @@
 // SpreadAtGameZoom therefore measures it once, at the map's own scale (MapParams ViewWidth, without any zoom): the
 // groups and the offsets are fixed in world units, the same at every zoom and pan, so an icon never moves against
 // the map. Zoomed in, spread icons sit further apart on screen; zoomed out, they may overlap again.
+//
+// Resolution: a fixed pixel size made the icons half their 1080p share of the screen at 4K ("veeeery tiny", a player
+// at 2160p). DS2Fix scales IconScreenSizeScale in the quad drawer (worldmap.cpp, full map only) by
+// sqrt(ResolutionFactor), so an icon is ResolutionFactor times its pixel size: the share of the screen it has at
+// 1080p (viewport height / 1080, never below 1), at any resolution and right after a resolution change (read each
+// draw). Everything that measures icons (the spread, the log) uses that scaled value.
 
 #include <cmath>
 #include <cstddef>
@@ -22,6 +28,18 @@
 
 namespace mapiconlogic {
 constexpr float kStageWidth = 1280.0f;  // the fallback: map icon units as the map movie's stage units
+
+constexpr float kRefHeight = 1080.0f;  // icons keep the share of the screen they have at this viewport height
+
+// How much bigger than the game's fixed pixel size icons are drawn at a viewport `vpH` pixels high: vpH / 1080,
+// never below 1 (nothing changes at 1080p and below); 1 for an unknown height.
+inline float ResolutionFactor(float vpH) {
+    if (!(vpH > 0) || !std::isfinite(vpH)) return 1.0f;
+    return vpH > kRefHeight ? vpH / kRefHeight : 1.0f;
+}
+
+// The IconScreenSizeScale DS2Fix gives the quad drawer: the size goes with the scale squared.
+inline float ScaledIconScale(float scale, float vpH) { return scale * std::sqrt(ResolutionFactor(vpH)); }
 
 // Screen pixels across of an icon `units` map icon units square.
 inline float IconPixels(float units, float scale) { return units * scale * scale * 0.5f; }

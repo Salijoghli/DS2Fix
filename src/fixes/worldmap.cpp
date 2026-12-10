@@ -101,7 +101,7 @@ constexpr float kGlideRate = 24.0f;  // click glide speed, 1/s (exponential; the
 constexpr float kStageW = 1280, kStageH = 720;  // the map screen movie's stage
 constexpr double kWaypointHit = 20;  // right click this close to the waypoint (stage pixels) removes it
 
-SafetyHookMid g_zoomHook, g_centerHook;
+SafetyHookMid g_zoomHook, g_centerHook, g_iconSizeHook;
 std::atomic<float> g_scale{1.0f};
 std::atomic<float> g_pendX{0}, g_pendY{0};  // key pan not yet applied to the map (world units)
 std::atomic<bool> g_glide{false};           // gliding the center to a clicked point
@@ -110,8 +110,11 @@ std::atomic<float> g_view[4] = {};          // last visible world rect (min x, m
 std::atomic<void*> g_mapMovie{nullptr};     // the map screen movie root (ChronicleMenu_Quest)
 std::atomic<void*> g_mapObject{nullptr};    // the map object last seen rendering the full map
 std::atomic<void*> g_anyMapObject{nullptr};  // the map object last seen rendering (full map or minimap)
-std::atomic<float> g_iconScale{0};          // full map: MapParams IconScreenSizeScale last frame
+std::atomic<float> g_iconScale{0};          // full map: the icon scale drawn (MapParams +0x30, resolution scaled)
+std::atomic<float> g_gameIconScale{0};      // full map: MapParams IconScreenSizeScale last frame (the game's)
 std::atomic<int> g_viewportW{0};            // full map: the viewport width (pixels) last frame
+std::atomic<int> g_viewportH{0};            // full map: the viewport height (pixels) last frame
+std::atomic<bool> g_iconSizeOn{false};      // the quad drawer hook scales the full map's icons
 std::atomic<float> g_refWidth{0};           // full map: MapParams ViewWidth (+0x50) last frame
 std::atomic<float> g_gameZoom{0};           // full map: MapParams Zoom * ZoomMultiplier (+0x14 * +0x18) last frame
 bool g_travel = false;                      // game thread: press Enter once the glide has arrived
@@ -153,11 +156,30 @@ void OnMapZoom(safetyhook::Context& ctx) {
     if (ctx.rax) {
         auto params = reinterpret_cast<const uint8_t*>(ctx.rax);
         auto f = [params](int off) { return *reinterpret_cast<const float*>(params + off); };
-        g_iconScale.store(f(0x30), std::memory_order_relaxed);
+        g_gameIconScale.store(f(0x30), std::memory_order_relaxed);
+        float vpH = static_cast<float>(static_cast<uint32_t>(ctx.rcx));
+        g_iconScale.store(g_iconSizeOn.load(std::memory_order_relaxed) ? mapiconlogic::ScaledIconScale(f(0x30), vpH)
+                                                                       : f(0x30),
+                          std::memory_order_relaxed);
         g_refWidth.store(f(0x50), std::memory_order_relaxed);
         g_gameZoom.store(f(0x14) * f(0x18), std::memory_order_relaxed);
     }
     g_viewportW.store(static_cast<int>(static_cast<uint32_t>(ctx.rdx)), std::memory_order_relaxed);
+    g_viewportH.store(static_cast<int>(static_cast<uint32_t>(ctx.rcx)), std::memory_order_relaxed);
+}
+
+// Map icon size (mapiconlogic.h): the quad drawer draws icons a fixed number of pixels across (size * scale^2 / 2),
+// so they shrink on screen at 1440p / 4K. On the full map DS2Fix scales the IconScreenSizeScale it just loaded
+// (xmm6) by sqrt(viewport height / 1080, at least 1): every icon drawn there (the game's, the collectibles, the
+// waypoint) keeps its 1080p share of the screen. Read each draw, so a resolution change applies at once. The
+// minimap's picture is left alone (rsi +0x10 != 0).
+void OnIconSize(safetyhook::Context& ctx) {
+    auto map = reinterpret_cast<const uint8_t*>(ctx.rsi);
+    if (!map || map[0x10] != 0) return;
+    auto stack = reinterpret_cast<const int32_t*>(ctx.rsp);
+    int top = stack[0x30 / 4], bottom = stack[0x58 / 4];
+    float k = mapiconlogic::ResolutionFactor(static_cast<float>(bottom - top));
+    if (k != 1.0f) ctx.xmm6.f32[0] *= std::sqrt(k);
 }
 
 void OnMapCenter(safetyhook::Context& ctx) {
@@ -1011,11 +1033,12 @@ std::string MapStateText(ULONGLONG now) {
     char buf[512];
     std::snprintf(buf, sizeof(buf),
                   "area %s, map region %s (%d tiles), game's map icons %s; view %.0f x %.0f world units around "
-                  "(%.0f, %.0f), zoom %.2f; icon scale %.2f, viewport %d px (quest marker %.0f px, %.0f world units); "
+                  "(%.0f, %.0f), zoom %.2f; icon scale %.2f (game's %.2f), viewport %d x %d px (quest marker %.0f px, "
+                  "%.0f world units); "
                   "map ViewWidth %.0f, game zoom %.2f",
                   st.area[0] ? st.area : "(none)", st.region ? "set" : "NONE", st.tiles,
                   GameMapShown(now) ? "drawn" : "NOT drawn (no map data for this view)", st.w, st.h, st.cx, st.cy,
-                  g_scale.load(), g_iconScale.load(), g_viewportW.load(),
+                  g_scale.load(), g_iconScale.load(), g_gameIconScale.load(), g_viewportW.load(), g_viewportH.load(),
                   mapiconlogic::IconPixels(waypoint::kMarkerSize, g_iconScale.load()),
                   waypoint::kMarkerSize * IconUnitWorld(), g_refWidth.load(), g_gameZoom.load());
     return buf;
@@ -1203,6 +1226,11 @@ void Install(const std::wstring& gameDir) {
         logger::Write("WorldMap: failed to create hooks");
         return;
     }
+    if (uintptr_t iconSize = memory::Resolve(patches::kMapIconSize)) {
+        g_iconSizeHook = safetyhook::create_mid(reinterpret_cast<void*>(iconSize), OnIconSize);
+        g_iconSizeOn = static_cast<bool>(g_iconSizeHook);
+    }
+    if (!g_iconSizeOn) logger::Write("WorldMap: icon size NOT applied (icons stay the game's pixel size)");
     framelimiter::AddTickListener(OnTick);
     input::AddKeyFilter(OnKey);
     gfx::AddInvokeFilter(OnInvoke);
