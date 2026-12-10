@@ -15,6 +15,7 @@
 
 #include "modpagelogic.h"
 #include "modpagetabs.h"
+#include "padbindslogic.h"
 #include "settings.h"
 
 using namespace modpagelogic;
@@ -617,6 +618,12 @@ TEST_CASE("Mod Settings: the Controller tab has the master switch, a row per act
     CHECK(swap);
     CHECK(reset);
     CHECK(actions == 3);
+    // An action row's text stays left of its button icon: the action names and the gear stepping texts.
+    for (auto& i : padbinds::kInfo) {
+        CAPTURE(i.label);
+        CHECK(std::string_view(i.label).size() <= kPadActionChars);
+    }
+    for (const char* t : kGearStepText) CHECK(std::string_view(t).size() <= kPadActionChars);
     for (auto& r : TabRows("Controls", true)) CHECK(r.name != "Controller remapping");
     Area a = AreaFor(Screen{1920, 1080, "16:9"}, false);
     Fit fit = Arrange(rows, a.cols, a.Slots());

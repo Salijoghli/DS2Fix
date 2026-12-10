@@ -12,6 +12,8 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   action rows. To check: the look of the rows and the popup with a pad in use; a taken button twice swaps; in
   gameplay the moved actions work; menus keep A / B; Reset controller buttons; the Move List's icons follow;
   Soul Splitter on a moved gear button. Not done: gameplay button prompts still show the game's default buttons.
+  Session 2026-12-11 (virtual pad): rows, icons, swap popup, X/A swap in gameplay, ini keys, Move List icons, Reset,
+  Soul Splitter on LB all pass, no crash; the user: the look and feel with a real pad.
 - [ ] **Soul Splitter on the controller** (2026-12-11, 0.7 report "Soul Splitter: nothing works"; branch
   work/padsplit): with Soul Splitter selected by the D-pad, RT went to the game, which can't use it, so a pad never
   split. RT now splits / rejoins as middle click does (same rules: carried objects, Deathgrip targets, aim, the horse,

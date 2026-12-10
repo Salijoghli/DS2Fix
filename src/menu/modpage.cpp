@@ -254,7 +254,7 @@ std::string RowText(const Row& r, bool capturing = false) {
     auto& s = SettingOf(r);
     if (s.padAction >= 0 && !capturing) {  // a row on a gear stepping button says so (its icon: the button)
         int step = fixes::padbinds::GearStep(s.padAction);
-        if (step) return step > 0 ? "DS2Fix: next gear" : "DS2Fix: previous gear";
+        if (step) return modpagelogic::kGearStepText[step > 0 ? 1 : 0];
     }
     return settings::PageText(s, settings::Read(s), capturing);
 }
@@ -320,7 +320,8 @@ void SetupRow(Row& r, const gfx::Value& rootObj) {
         if (s.kind == Kind::Bool) SetBool(r.path + ".toggled", v.f != 0);
         Listen(r.path, "toggle", "onToggleOptionChange", rootObj);
     }
-    SetText(r, settings::PageText(s, v));
+    // An action row on a gear stepping button names DS2Fix's use from the start, not only after a refresh.
+    SetText(r, s.padAction >= 0 ? RowText(r) : settings::PageText(s, v));
     UpdateDisabled(r, true);
 }
 

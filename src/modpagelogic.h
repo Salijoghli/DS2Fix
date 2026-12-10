@@ -123,6 +123,10 @@ inline Rect PadIconOfToggle() {
     double l = kToggleBody.l + 248 - 6 - size;
     return {l, mid - size / 2, l + size, mid + size / 2};
 }
+// The text left of that icon: "DS2Fix: next gear" (17) fits, "DS2Fix: previous gear" (21) ran into the icon (game,
+// 2026-12-11). The text of an action row on a button DS2Fix's gear stepping takes: [0] previous, [1] next.
+constexpr size_t kPadActionChars = 17;
+constexpr const char* kGearStepText[2] = {"DS2Fix: prev gear", "DS2Fix: next gear"};
 inline double ClipOffset(Kind k) { return -BoxOf(k).t; }  // the clip's y below its box's top
 // The clip's x relative to the column's x, and its scale.
 inline double ClipDX(Kind k) { return kBodyL - BodyOf(k).l; }

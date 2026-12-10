@@ -1856,7 +1856,8 @@ Reserved shows a popup saying why, Taken shows "X is used by Attack. Press X aga
 look: a dimmer, a dark box with a light edge, the tooltip's text format at 22 px, centred on the visible stage); the
 same button again calls `padbinds::Assign` (ini written, layout stored, applied on the next game tick). Back / Esc
 cancel. The pad buttons down at the end stay blocked until released. Rows on a gear stepping button read "DS2Fix:
-next / previous gear" and are greyed out (`padbinds::Changeable`). The first version of this (2026-12-11) put the
+next gear" / "DS2Fix: prev gear" (`modpagelogic::kGearStepText`, at most `kPadActionChars` so the text
+stays left of the icon) from the page's first draw and are greyed out (`padbinds::Changeable`). The first version of this (2026-12-11) put the
 screen into the Move List (CharacterMenu_MoveList) as a fifth category; the user preferred Mod Settings, and the
 game's getMoveList for that category crashed with controller prompts (no keyboard list: null read at `0x1401A7F69`).
 With a controller plugged in the pause menu has no Key Bindings row at all.
