@@ -9,6 +9,7 @@
 #include <cstring>
 #include <format>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "arenalogic.h"
@@ -31,6 +32,8 @@ constexpr double kWatch = 120.0;     // seconds of play to watch them die
 constexpr double kLeaveList = 10.0;  // a dead enemy must be off the alive list by then
 constexpr float kNearSpawn = 2500.f;
 constexpr int kMaxKept = 16;
+constexpr int kLevelGap = 3;        // a swapped enemy's level may differ this much from its original type's in the area
+constexpr double kStallFail = 250;  // ms: a swapped spawn this slow is a visible hitch (a type that had to load)
 
 enum class Step { Wait, Collect, Watch, Done };
 Step g_step = Step::Wait;
@@ -50,6 +53,28 @@ struct Kept {
 };
 std::vector<Kept> g_kept;
 void* g_module = nullptr;  // the encounter under test
+// The level the area gave each type that spawned as itself (spawn level, before NG+ / DS2Fix scaling), since the last
+// loading screen; the level check compares swapped enemies against their original type's.
+std::unordered_map<std::string, int> g_areaLevel;
+struct LevelCase {
+    std::string point, from, to;
+    int level = -1;
+};
+std::vector<LevelCase> g_levelCases;  // swapped spawns whose original type's level wasn't known yet
+int g_levelChecked = 0, g_levelBad = 0;
+double g_maxSwapMs = 0, g_maxKeptMs = 0;
+std::string g_slowest;
+
+void CheckLevel(const LevelCase& c) {
+    auto it = g_areaLevel.find(c.from);
+    if (it == g_areaLevel.end() || c.level < 0) return;
+    ++g_levelChecked;
+    int gap = c.level - it->second;
+    bool ok = gap <= kLevelGap && gap >= -kLevelGap;
+    if (!ok) ++g_levelBad;
+    logger::Info("RandomizerTest: level at {}: {} -> {} got level {}, {} spawns at level {} here: {}", c.point, c.from,
+                 c.to, c.level, c.from, it->second, ok ? "OK" : "LEVEL MISMATCH");
+}
 
 void AddRef(void* p) { _InterlockedIncrement(reinterpret_cast<volatile long*>(static_cast<char*>(p) + 8)); }
 
@@ -71,8 +96,15 @@ void Finish(const char* verdict, const std::string& why) {
         if (k.monster) Release(k.monster);
     g_kept.clear();
     rz::SetTestListener(nullptr);
-    logger::Info("RandomizerTest: RESULT {} {} (spawns of listed types seen {}, swaps {}, randomizer swaps in total {})",
-                 verdict, why, g_spawns, g_swapsSeen, rz::Swaps());
+    // The level and hitch checks run over every spawn seen, not only the encounter's.
+    std::string extra = std::format("; levels: {} swaps compared with their original type in the area, {} off by more "
+                                    "than {}; slowest swapped spawn {:.1f} ms{}, slowest kept {:.1f} ms",
+                                    g_levelChecked, g_levelBad, kLevelGap, g_maxSwapMs,
+                                    g_slowest.empty() ? "" : " at " + g_slowest, g_maxKeptMs);
+    if (std::strcmp(verdict, "PASS") == 0 && g_levelBad > 0) verdict = "FAIL";
+    if (std::strcmp(verdict, "PASS") == 0 && g_maxSwapMs > kStallFail) verdict = "FAIL";
+    logger::Info("RandomizerTest: RESULT {} {}{} (spawns of listed types seen {}, swaps {}, randomizer swaps in total {})",
+                 verdict, why, extra, g_spawns, g_swapsSeen, rz::Swaps());
     logger::Write("RandomizerTest: the randomizer stays on until the game is restarted (DS2Fix.ini unchanged)");
     g_step = Step::Done;
 }
@@ -83,9 +115,31 @@ void OnSpawn(const rz::Spawn& s) {
     bool swapped = s.outcome == randomizerlogic::Outcome::Swap;
     if (swapped) ++g_swapsSeen;
     if (s.module) ++g_encounterSpawns;
-    logger::Info("RandomizerTest: spawn at {} {}: {}{} -> {}{}", s.spawnPointName, Text(s.at), s.from,
-                 swapped ? "" : std::string(" ") + randomizerlogic::OutcomeText(s.outcome), s.to,
-                 s.module ? std::format(" (encounter {:#x})", reinterpret_cast<uintptr_t>(s.module)) : std::string());
+    logger::Info("RandomizerTest: spawn at {} {}: {}{} -> {}{}, level {}, {:.1f} ms", s.spawnPointName, Text(s.at),
+                 s.from, swapped ? "" : std::string(" ") + randomizerlogic::OutcomeText(s.outcome), s.to,
+                 s.module ? std::format(" (encounter {:#x})", reinterpret_cast<uintptr_t>(s.module)) : std::string(),
+                 s.level, s.ms);
+    if (s.monster) {
+        double& worst = swapped ? g_maxSwapMs : g_maxKeptMs;
+        if (s.ms > worst) {
+            worst = s.ms;
+            if (swapped) g_slowest = s.spawnPointName + " (" + s.from + " -> " + s.to + ")";
+        }
+        if (!swapped && s.level > 0) {
+            g_areaLevel[s.from] = s.level;
+            for (auto it = g_levelCases.begin(); it != g_levelCases.end();)
+                if (it->from == s.from) {
+                    CheckLevel(*it);
+                    it = g_levelCases.erase(it);
+                } else {
+                    ++it;
+                }
+        } else if (swapped) {
+            LevelCase c{s.spawnPointName, s.from, s.to, s.level};
+            if (g_areaLevel.count(s.from)) CheckLevel(c);
+            else if (g_levelCases.size() < 64) g_levelCases.push_back(c);
+        }
+    }
     if (!s.module || !s.monster) return;
     if (g_step == Step::Wait) {
         if (!swapped) return;
@@ -132,6 +186,7 @@ void Check() {
     if (bad) return Finish("FAIL", std::format("{} of {} swapped enemies not a Monster or not on the alive list", bad, swapped));
     logger::Info("RandomizerTest: {} enemies kept ({} swapped), all tracked; watching them die for up to {:.0f} s",
                  g_kept.size(), swapped, kWatch);
+    logger::Info("RandomizerTest: SHOT swapped_enemies");  // the session screenshots it: are the new types visible?
     g_t = g_played;
     g_step = Step::Watch;
 }
@@ -174,6 +229,10 @@ void OnTick() {
     double dt = g_last > 0 ? std::min(now - g_last, 0.25) : 0;
     g_last = now;
     bool loading = fixes::framelimiter::Loading();
+    if (loading && !g_wasLoading) {  // another area: its types and levels
+        g_areaLevel.clear();
+        g_levelCases.clear();
+    }
     if (loading && !g_wasLoading && g_step != Step::Wait) {
         g_wasLoading = loading;
         return Finish("SKIP", "level load during the check");

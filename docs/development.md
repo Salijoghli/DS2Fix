@@ -26,8 +26,12 @@ level (and the game cuts it for enemies below Death's level), so scaled enemies 
 isn't touched: the monster scripts drop it at the player's level (`dropLoot(..., getPlayer().Level, ...)`).
 
 Only enemies of the game's Monster class that are hostile to Death (the game's faction rule) are scaled. Boss scripts
-register their boss (`registerBoss`, the boss health bar) after it has spawned; with **Scale bosses too** off, DS2Fix
-then puts it back to its own level (its health rescaled to the same share). Enemies that spawn during a loading screen,
+register their boss (`registerBoss`, the boss health bar; the only caller of the HUD's boss setup) after it has
+spawned; with **Scale bosses too** off, DS2Fix puts it back to its own level (its health rescaled to the same share)
+before the game's `registerBoss` runs, so the boss bar and the script event `onRegisterBoss` see the boss's own level.
+The enemies DS2Fix raised are remembered by address, and an address is forgotten whenever a new object is initialised
+there: the game reuses a dead enemy's memory, and a boss created where a scaled enemy used to be must not be "put back"
+to that enemy's old level. Enemies that spawn during a loading screen,
 before Death's level is known, are scaled on the first frame after loading (their health raised to the new maximum).
 The decision itself is in `src/scalinglogic.h` (unit tested in `tests/test_scaling.cpp`).
 
@@ -36,8 +40,10 @@ session and logs `ScalingTest:` lines for the next 5 enemies scaled: their level
 game computes at both levels against the class table's values (read with the game's own table lookup), the XP at both
 levels, and two seconds later that the level held and health is full; then `ScalingTest: RESULT PASS|FAIL|SKIP`.
 Enemies already at or above Death's level are raised by 3 levels for the check. Options in the file: `count=1-20`,
-`raise=0-10`, `wait=30-3600` (seconds of play). It needs a save where enemies spawn (walk into a fight or re-enter an
-area). See `src/scalingtest.h`.
+`raise=0-10`, `wait=30-3600` (seconds of play). It also checks the health on the first frame after the change (full,
+at the new maximum) and every boss put back to its own level. It needs a save where enemies spawn (walk into a fight or
+re-enter an area). The flag file also installs the scaling while it is still disabled (`kAvailable = false`). See
+`src/scalingtest.h`.
 
 ## Build
 
@@ -588,7 +594,14 @@ The replacement has to be:
 - a listed regular enemy type (`src/randomizerlogic.h`), like the original: no bosses (no type whose script calls
   `registerBoss`), NPCs, quest, cinematic, stationary, no-XP or spawner variants;
 - from a spawn point without an `NPCName`: the level's scripts know those enemies by name;
-- of the same size group (small, humanoid, elite, large, flying);
+- of the same size group (small, humanoid, elite, large, flying) and the same tier: the "hard" variants (`*_hard`, the
+  ice prowler and stalker, `ice_skeleton`) only stand in for each other. The spawn point looks the new enemy's level up
+  in the region table `base/enemy_levels_by_region` (`media/scripts.obsp`: 370 rows, one per area / room, 61 columns,
+  one per enemy class) for the class it created, and the hard variants have their own, much higher level there (Forge
+  Lands `Z1_OS_01`-`Z1_OS_08_06`: constructs, stalkers and prowlers 2-6, `construct_hard` 17, `stalker_hard` 18,
+  `prowler_hard` 17; Kingdom of the Dead overworld: skeletons 13-14, the `_hard` skeletons 17; the crypts: skeletons 13,
+  `ice_skeleton` 16), so a swap across tiers would put a level 17 enemy into a level 2 area. Within a tier the area's
+  levels differ by at most 3 (stalkers a level or two above constructs);
 - used by the loaded area: the `ClassToSpawn` of a spawn point that updated in the last 3 seconds (`0x14050378C`,
   spawn points update while their part of the world is loaded) or of the same arena fight, seen there with the same
   `SpawnEmergeState`;
@@ -598,18 +611,26 @@ The original type takes part in the draw, so some enemies stay as they are; a sp
 type of its group keeps its type. With **Same swaps every time** the draw comes from the seed and the spawn point's
 name, so the same spawn point gets the same type on every load as long as the same types are around.
 
-**XP and loot** are the new type's: its class sets the base XP and the loot table, and the spawn point's level, XP
-scale and loot override (where it has one) still apply. Since the new enemy is of the same size group at the same
-level, it gives about the same.
+**XP and loot** are the new type's: its class sets the base XP and the loot table, and the spawn point's XP scale and
+loot override (where it has one) still apply. Its level is the one the area gives its own type (the spawn point's
+`LevelOverride`, else the region table's column for its class, else its template level), so it can differ by a level
+or two from the original's; the hard tier rule keeps out the big jumps. Each swap logs the new enemy's level and how
+long the spawn took. Quest kill counts are unaffected: the only shipped kill objective (`The Bloodless`) asks for the
+Bloodless types, which are not listed (the other `questkillobjective`s with a listed type are test quests).
 
 Limits: an area with only one regular type (many are) stays as it is; types never mix across areas (a Forge Lands
 construct won't show up in the Kingdom of the Dead). The few enemies placed in a level as objects of their own
 rather than through a spawn point (in `worlds.bin`: some prowlers, a stalker and undead guards, one level each) stay
 as they are.
 
-Developer test: a file `DS2Fix_randomizertest` in the game folder turns the randomizer on for that session and checks
-the next swapped arena fight: the swapped enemies are Monsters on the fight's list of living enemies, and each one
-killed leaves that list (`RandomizerTest: RESULT ...` in `DS2Fix.log`; details in `src/randomizertest.h`).
+Not randomized: enemies placed as objects of their own (above) and the horde spawners' enemies (`0x140740838` creates
+them directly, not through `AISpawnPoint::spawn`).
+
+Developer test: a file `DS2Fix_randomizertest` in the game folder turns the randomizer on for that session (it also
+installs it while it is still disabled, `kAvailable = false`) and checks the next swapped arena fight: the swapped
+enemies are Monsters on the fight's list of living enemies, and each one killed leaves that list; over every spawn, a
+swapped enemy's level against its original type's in the same area and the time the spawn took
+(`RandomizerTest: RESULT ...` in `DS2Fix.log`; details in `src/randomizertest.h`).
 
 ## How the armor and weapon appearance works
 
