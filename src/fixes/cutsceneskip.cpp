@@ -1897,4 +1897,10 @@ void Install() {
     logger::Info("CutsceneSkip: installed ({}, key {:#x}{})", g_enabled ? "on" : "off", g_key.load(),
                  prompt ? ", game's skip prompt" : ", no skip prompt (hook missing)");
 }
+
+void MoveStateNameOf(void* character, char* out, size_t cap) {
+    if (!cap) return;
+    out[0] = 0;
+    if (character) MoveStateName(character, out, cap);
+}
 }  // namespace fixes::cutsceneskip

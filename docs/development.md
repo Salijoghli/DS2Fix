@@ -169,6 +169,48 @@ no pull happens. The Swarm is not among the creatures with a "grabbed by Deathgr
 scripts.obsp: constructs, skeletons, makers, human ghosts, vengeful spirits, ...), so the game sees the phantom as a
 candidate but never validates it: vanilla behaviour; DS2Fix doesn't touch Deathgrip targeting.
 
+## Deathgrip swing points at low frame rates (findings, vanilla, 2026-12-09)
+
+Player report: with the frame rate jumping between 20 and 40, "as soon as I try to swing, Death either does a wall run or
+swings backwards or to the side, never forward". Result: **not reproduced; the swing doesn't depend on the frame
+rate.** Nothing changed in the game.
+
+How a swing works (static, Steam exe, and `scripts.obsp` state data). The "swing points" are the Deathgrip hooks placed
+in the levels as `z*_trv_gh_nub_c` (ceiling hooks, e.g. the chain in Z2_OS_RN02a); `_nub` / `_nub_d` are wall hooks.
+The swing point classes `gear_ghosthook/ghosthookpoint_swing` / `_mosswing` (visual GH_Swing, SwingPhantom) are placed
+nowhere, and the grab states' `OnSwing` (state 5004) names no state: the old swing is unused. The chain is all state
+machine data (Death's GhostHook / Traversal state lists):
+- gear button with a target (gear target record +0x4A0, type 7 for a hook): `GhostHook - Grab` / `Grab Air`
+  (PlayerGhostHookGrab, vtable 0x1415D5670: update 0x1406FE818, transitions 0x1406FEAEC) turn Death to the hook, then
+  `OnZip` -> `GhostHook - Zip` (PlayerGhostHookZip, vtable 0x141585800: enter 0x140639C94, update 0x14063A17C sets the
+  velocity to the target direction times the zip speed each frame, its slot 0x98 0x14063A4D0 measures the speed
+  actually moved (distance / dt), slot 0xF8 0x14063A590 decides arrival by target type: type 3 within 60 units or
+  passed, type 4 the creature's radius + 30, else 5 units or a stall);
+- during the zip the transition `--(OnBeamNub)` (TraversalConditional, evaluate 0x1404BA358: an overlap sphere of
+  radius 25, 10 units ahead of Death, against traversal type 69 phantoms) leads to `Traversal BeamNub - ZipSwitch`:
+  `--(OnBeamNubCeiling)` (the same sphere, hit normal facing down, dot > 0.7) -> `Traversal BeamNub Grab Ceiling`, any
+  other hook -> `Traversal BeamNub Grab From WallRunV` -> `Traversal WallRunV` (a wall hook ends in a wall run by
+  design); a zip that ends without a hook -> `Jump - Double - No Speed`;
+- `Grab Ceiling` -> `Traversal BeamNub - CeilingJump` (PlayerJumpDesc: Impulse 375, JumpImpulse 350, MoveControl
+  false, FaceOnStart 1: Death faces the stick direction, which is camera-relative, when the jump starts; with the
+  stick free he keeps the zip's heading, i.e. along the chain). The next hook is grabbed by pressing the gear button
+  during the jump (the press is kept until the next hook is in reach).
+
+Measured with an in-game check (5 launches, recipe "Deathgrip swing points" in docs/test-recipes.md) on the Z2_OS_RN02a
+chain and the Z2_OS_RN06c cross, at 60, 30, 20 fps and a cap alternating 20 / 40 every 3 frames:
+- the same state chain at every cap (`Grab` -> `Zip` -> `Traversal BeamNub Grab Ceiling` -> `CeilingJump` ->
+  `Grab Air` -> ...), three hooks in a row at every cap; no zip ended without a grab, no wall run at a ceiling hook;
+- the zip switches to the hook grab 90-130 units before the hook at every cap (20 fps moves ~55 units a frame), so
+  the overlap tests never miss;
+- the CeilingJump path is the same within ~2% (after 1 s: 364-375 units forward, 1509-1529 high at 20 / 30 / 60 fps;
+  ~375 units/s forward), and the camera doesn't auto-turn during the chain at any cap;
+- holding Forward with the camera along the chain: forward through the hooks at 20 fps and alternating 20 / 40; with
+  the camera 40 degrees off (or behind Death) Death walks / jumps 40 degrees sideways (or backwards) and misses, at
+  60 fps exactly as at 20. That is the reported "backwards or to the side": the jump goes where the stick points
+  relative to the camera, at any frame rate. A wall run is what a wall hook does.
+Not covered: a pad (the probe drives keyboard and mouse), places other than these two, frame rates below 20, and the
+exact spots of the report (no save or location in it).
+
 ## How the lift, horse aim and arena fixes work (reported in play, 2026-12-02)
 
 - **Lifts** (`src/fixes/camera.cpp` "Moving platforms", decision in `src/liftlogic.h`, unit tested): the on-foot camera
