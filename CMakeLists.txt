@@ -190,6 +190,7 @@ add_library(DS2Fix SHARED
     src/randomizertest.cpp
     src/scalingtest.cpp
     src/appearancetest.cpp
+    src/headpiecetest.cpp
     src/cursortest.cpp
     src/restest.cpp
     src/camedtest.cpp

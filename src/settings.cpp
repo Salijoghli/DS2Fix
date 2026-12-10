@@ -530,6 +530,11 @@ std::vector<Setting> Build() {
              "Off = the catalog offers only looks of items you have (equipped or in the inventory). On = every armor set and weapon in the game, including ones you haven't found (weapons "
              "still only of the kind you hold).",
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});
+        add({kApp, L"Appearance", L"HideHeadPiece", "Hide head piece",
+             "Hides the part some shoulder armor puts on Death's head (the horns of the Abyssal shoulders); the rest "
+             "of the shoulder piece stays. Works with the armor's own look and with a look picked in Appearance..., "
+             "in the game, the inventory and the catalog.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});
     }
 
     // ---- Accessibility: subtitles and menu text (acc-ui block; the other Accessibility sections are added elsewhere)
@@ -855,6 +860,7 @@ std::vector<Setting> Build() {
         {L"Graphics", L"Preset", "Sets the detail and effect settings at once."},
         {L"Appearance", L"Catalog", "Opens the inventory with every look of your armor and weapons to pick from."},
         {L"Appearance", L"AnyLook", "Off: only looks of items you have. On: every armor set and weapon."},
+        {L"Appearance", L"HideHeadPiece", "Hides what some shoulder armor puts on Death's head (the Abyssal horns)."},
         {L"HUDLayout", L"Preset", "Sets the place and size of every HUD part at once, for your screen."},
         {L"Subtitles", L"SpeakerNames", "\"Death: ...\" in front of a subtitle when the speaker is known."},
         {L"MenuText", L"Size", "Bigger item descriptions, item panel text, these tooltips and pause menu."},
