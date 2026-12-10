@@ -159,6 +159,7 @@ add_library(DS2Fix SHARED
     src/fixes/ngplus.cpp
     src/fixes/chestbands.cpp
     src/fixes/dust.cpp
+    src/fixes/envvolume.cpp
     src/scriptvm.cpp
     src/fixes/dialogskip.cpp
     src/fixes/menustuck.cpp
@@ -330,6 +331,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_ngplus.cpp
         tests/test_chestbands.cpp
         tests/test_dust.cpp
+        tests/test_envvolume.cpp
         tests/test_introlo.cpp
         tests/test_dialogskip.cpp
         tests/test_scriptfixes.cpp
