@@ -11,6 +11,9 @@
 // Use: load a save next to the creatures (or any Deathgrip point to compare), walk up to one, aim at it with Deathgrip
 // (right mouse), pull it; also stand next to a normal Deathgrip point. "timeout=<s>" (default 600). Ends with
 // "GripTest: RESULT LOGGED <summary>" (target types seen with their classes).
+// "pull=<n>": the probe itself middle-clicks (up to n times, 4 s apart) as soon as the record holds a target with
+// Deathgrip or Soul Splitter selected, and logs whether Death zipped (a "GhostHook - ..." move state within 3 s), split
+// (Soul Splitter used) or neither ("GripTest: pull N result DEATHGRIP|SPLIT|NOTHING", "SHOT pull_N").
 #include <string>
 
 namespace griptest {
