@@ -170,7 +170,7 @@ struct TickListener {
     const char* site;  // registration file (no path) and line
     int line;
 };
-TickListener g_tickListeners[64] = {};
+TickListener g_tickListeners[256] = {};  // was 64: full with the 0.7 features, a 65th silently pushed one out
 
 // Camera editor freeze: one pause count of DS2Fix's own, as the game's SetPaused (0x1409E7B44) adds one (pause menu,
 // focus loss), so Game::Tick stops updating the world while it keeps rendering. Taken and given back here, at the start
@@ -287,7 +287,7 @@ void AddTickListener(void (*fn)(), std::source_location site) {
             slot.fn = fn;  // last: the game thread may already be going through the list
             return;
         }
-    logger::Write("FrameLimiter: tick listener list full, a listener was NOT added");
+    logger::Write("FrameLimiter: tick listener list full (" + std::to_string(std::size(g_tickListeners)) + "), a listener was NOT added");
 }
 
 void Reload() { LoadSettings(); }

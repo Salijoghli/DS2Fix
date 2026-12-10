@@ -1,6 +1,7 @@
 // Startup probe (see introtest.h).
 
 #include "introtest.h"
+#include "introlologic.h"
 
 #include <windows.h>
 #include <d3d9.h>
@@ -79,12 +80,7 @@ Video* Find(void* bink) {
 }
 
 bool LogoPhase(double t) {
-    if (g_firstLogo < 0 || t < g_firstLogo) return false;
-    if (g_logosFinished < g_logos) return true;
-    // 0.3 s after the last logo, unless the loading screen came first: its fade-in is the game's own picture (a quick
-    // start, 2026-12-10: the fade reached peak 25 within the 0.3 s).
-    if (g_loadingAt >= g_lastLogoDone && g_lastLogoDone >= 0 && t >= g_loadingAt) return false;
-    return g_lastLogoDone >= 0 && t < g_lastLogoDone + 0.3;
+    return introlologic::LogoPhase(t, g_firstLogo, g_logos, g_logosFinished, g_lastLogoDone, g_loadingAt.load());
 }
 
 void Release() {
