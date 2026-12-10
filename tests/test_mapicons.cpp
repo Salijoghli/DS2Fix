@@ -105,3 +105,38 @@ TEST_CASE("Spread: a dense field (more than 8 together) is left as is") {
     Spread(v, 50, 10);
     for (size_t i = 0; i < v.size(); ++i) CHECK(v[i].x == before[i].x);
 }
+
+TEST_CASE("icons keep their 1080p share of the screen at every resolution") {
+    // The share of the viewport height an icon covers, as the quad drawer draws it with the scale DS2Fix passes.
+    auto share = [](float scale, float vpH) { return IconPixels(kMarker, ScaledIconScale(scale, vpH)) / vpH; };
+    for (float scale : {0.8f, 1.0f, 1.5f}) {
+        const float at1080 = share(scale, 1080);
+        CHECK(at1080 == doctest::Approx(IconPixels(kMarker, scale) / 1080));  // 1080p: the game's own size
+        for (float vpH : {1200.0f, 1440.0f, 1600.0f, 2160.0f, 2880.0f, 4320.0f}) CHECK(share(scale, vpH) == doctest::Approx(at1080));
+        // Below 1080 nothing shrinks: the game's pixel size (a bigger share of a small window).
+        for (float vpH : {480.0f, 720.0f, 900.0f, 1079.0f}) {
+            CHECK(ScaledIconScale(scale, vpH) == doctest::Approx(scale));
+            CHECK(share(scale, vpH) >= at1080);
+        }
+    }
+    CHECK(ResolutionFactor(2160) == doctest::Approx(2));
+    CHECK(ResolutionFactor(1440) == doctest::Approx(1440.0f / 1080));
+    CHECK(IconPixels(kMarker, ScaledIconScale(1, 2160)) == doctest::Approx(48));  // the quest marker: 24 px -> 48 px
+    // Unknown height (0, negative, NaN, inf): the game's size.
+    for (float bad : {0.0f, -1.0f, NAN, INFINITY}) CHECK(ResolutionFactor(bad) == 1);
+}
+
+TEST_CASE("the spread follows the icon size: one (bigger) icon apart at 4K, the same share of the screen") {
+    // The same pair spread at 1080p and at 2160p (with the scaled icon scale) sits the same share of the screen apart.
+    const std::vector<Pt> spots = {{1000, 1000}, {1000, 1000}};
+    float shares[2];
+    int i = 0;
+    for (float vpH : {1080.0f, 2160.0f}) {
+        float vpW = vpH * 16 / 9;
+        std::vector<Pt> v = spots;
+        REQUIRE(SpreadAtGameZoom(v, kRef, ScaledIconScale(kScale, vpH), vpW, kMarker, kNear, kRadius));
+        shares[i++] = Px(Dist(v[0], v[1]), kRef, vpW) / vpH;
+        CHECK(Px(Dist(v[0], v[1]), kRef, vpW) == doctest::Approx(2 * kRadius * IconPixels(kMarker, ScaledIconScale(kScale, vpH))));
+    }
+    CHECK(shares[0] == doctest::Approx(shares[1]));
+}
