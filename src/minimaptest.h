@@ -2,7 +2,8 @@
 // Probe for the minimap markers on wide screens (src/fixes/minimap.cpp, #20). Inactive unless the flag file
 // DS2Fix_minimaptest is in the game folder at launch: then it deletes the flag file and, once Death is in gameplay
 // with the minimap drawn (plus "delay=<s>", default 5), runs at the start size and then at each "sizes=" size
-// (default 2560x1080,3840x1080,1920x1200: 21:9, 32:9, 16:10; "sizes=none" for the start size only), changed live
+// (default 2560x1080,3840x1080,1920x1200: 21:9, 32:9, 16:10; "sizes=none" for the start size only; a size larger
+// than the monitor becomes the largest of its shape that fits, minimaplogic::FitToMonitor), changed live
 // through the options screen's own call (fixes/resolution.cpp, never saved), then back to the start size. At each size:
 //   game   the fix off (the game's own marker placement), "hold=<s>" (default 3) of minimap draws;
 //   fixed  the fix on, the same.

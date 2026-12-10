@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "fixes/borderless.h"
 #include "fixes/devtools.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -228,6 +229,30 @@ void Finish() {
     g_step = Step::Done;
 }
 
+// Only sizes the monitor holds (minimaplogic::FitToMonitor): a size larger than the screen gave a strange back buffer
+// and a garbage frame at the switch. Each keeps its shape (21:9, 32:9, 16:10 coverage stays), duplicates go.
+void FitSizes() {
+    HWND wnd = fixes::borderless::Window();
+    MONITORINFO mi{sizeof mi};
+    int monW = 0, monH = 0;
+    if (wnd && GetMonitorInfoW(MonitorFromWindow(wnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+        monW = mi.rcMonitor.right - mi.rcMonitor.left;
+        monH = mi.rcMonitor.bottom - mi.rcMonitor.top;
+    }
+    std::vector<Size> fit;
+    for (const Size& z : g_sizes) {
+        ml::FitSize f = ml::FitToMonitor(z.w, z.h, monW, monH);
+        if (f.changed)
+            logger::Info("MinimapTest: {} is larger than the {}x{} monitor: {} instead (same shape)", SizeName(z.w, z.h),
+                         monW, monH, SizeName(f.w, f.h));
+        bool dup = false;
+        for (const Size& y : fit) dup = dup || (y.w == f.w && y.h == f.h);
+        if (!dup) fit.push_back({f.w, f.h});
+    }
+    if (!monW) logger::Info("MinimapTest: monitor size unknown, the sizes as asked");
+    g_sizes = fit;
+}
+
 bool RequestSize(const Size& z) {
     bool ok = fixes::resolution::ProbeSetResolution(z.w, z.h);
     logger::Info("MinimapTest: live change to {} {}", SizeName(z.w, z.h), ok ? "asked for" : "NOT possible (no hook / not the game thread)");
@@ -255,6 +280,7 @@ void OnTick() {
             }
             if (g_t < g_delay) return;
             PlaceWaypoint(s);
+            FitSizes();
             g_sizes.insert(g_sizes.begin(), Size{s.w, s.h});
             logger::Info("MinimapTest: start size {}, then {} more", SizeName(s.w, s.h), g_sizes.size() - 1);
             g_sizeIdx = 0;

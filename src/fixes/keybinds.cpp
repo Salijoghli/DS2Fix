@@ -54,10 +54,12 @@
 // (review in game: the full-size prompt had far too much empty space around three short lines; a plain black box didn't match
 // the game's theme). The prompt window stays hidden. Its art is shape 51 of sprite 58: a black dimmer (alpha 91)
 // over the whole stage plus the ink-brush frame band (bitmap "ui_Master_ink_frame_texturesheet", two mirrored
-// halves, x -390..397, y -166..194). DS2Fix duplicates the window (duplicateMovieClip), hides the copy's text fields
-// and scales the copy so the band fits the three lines with some padding (about 0.6-0.7, so the brush edges keep
-// their look); the copy's dimmer shrinks with it, so a clip inside the copy draws the same dimmer around it (a
-// stage-sized rect with a hole exactly on the shape's dimmer rect, in the copy's coordinates, so the edges meet).
+// halves, x -390..397, y -166..194). DS2Fix draws that band itself from the movie's exported bitmap (BitmapData.loadBitmap
+// "ui_Master_ink_frame_texturesheet", the shape's own fill matrices), scaled so it fits the three lines with some
+// padding (about 0.6-0.7, so the brush edges keep their look), over ONE dimmer of its own that covers the stage
+// (BuildResetBand). Before (until 2026-12-10) it duplicated the window and scaled the copy: the copy's dimmer shrank
+// with it and a second dimmer drawn around it met it edge to edge, and the two anti-aliased edges let a 1 px lighter
+// line through round a large rectangle. That copy (BuildResetFrame) is now only the fallback if the bitmap can't load.
 // A clip on m_PageMC above it, placed where the window is, holds three text fields copying the text formats of the
 // prompt's header, action name and instructions fields (the header and the instructions are unnamed text fields,
 // reached with getInstanceAtDepth at their timeline depths). If the copy can't be made, that clip draws a dimmer
@@ -860,9 +862,99 @@ bool BuildResetFrame(void* root, double depth, double l, double t, double r, dou
     return true;
 }
 
+constexpr const char* kPopup = "_root.m_PageMC.ds2RkPopup";
+
+// The popup's frame drawn by DS2Fix from the band's own bitmap (no copy of the window): ONE dimmer over the stage
+// (pp.bg's own fill) and the two band halves as bitmap fills on top (children of pp.bg). The copy of the window
+// (BuildResetFrame) brought its own dimmer, shrunk with it, so two anti-aliased dimmer edges met on screen and let a
+// 1 px lighter line through round a large rectangle (2026-12-09, user screenshot at 2560x1440). Each half is a clip
+// whose local coordinates are the bitmap's pixels (the shape's bitmap fill matrix, ffdec: a = +-1.6996, d = 1), placed
+// and scaled so the band spans l..r, t..btm of the popup's (= the window's) coordinates. False if the bitmap can't be
+// loaded (exported by the movie as "ui_Master_ink_frame_texturesheet") or a step fails.
+struct BandHalf {
+    double a, tx, ty;   // bitmap fill matrix (x = a * u + tx, y = v + ty), shape coordinates
+    int n;              // corners
+    double pts[6][2];   // the half's outline in shape coordinates
+};
+constexpr const char* kBandBitmap = "ui_Master_ink_frame_texturesheet";
+// MovieRoot::CreateObject (vtable 0x108): (root, out, class name, args, n), as appearancemenu uses it. SEH.
+bool NewObject(void* root, const char* cls, gfx::Value& out) {
+    using Fn = void(__fastcall*)(void*, gfx::Value*, const char*, const gfx::Value*, unsigned);
+    __try {
+        reinterpret_cast<Fn>((*reinterpret_cast<void***>(root))[0x108 / 8])(root, &out, cls, nullptr, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out = gfx::Value();
+    }
+    return out.objif != nullptr && (out.type & 0x8F) >= 8;
+}
+bool BuildResetBand(void* root, double l, double t, double r, double btm) {
+    std::string pp(kPopup), bg = pp + ".bg";
+    gfx::Value name = gfx::Value::String(kBandBitmap), bmp;
+    bool loaded = false;
+    for (const char* fn : {"flash.display.BitmapData.loadBitmap", "_global.flash.display.BitmapData.loadBitmap"}) {
+        if (gfx::InvokeResult(root, fn, &name, 1, bmp) && (bmp.type & 0x8F) >= 8) {
+            loaded = true;
+            break;
+        }
+        gfx::ReleaseValue(bmp);
+        bmp = {};
+    }
+    if (!loaded) {
+        logger::Info("KeyBinds: Reset Keys popup: the band bitmap {} did not load (the window copy instead)",
+                     kBandBitmap);
+        return false;
+    }
+    bool ok = gfx::SetValue(root, (pp + ".ds2Bmp").c_str(), bmp);
+    gfx::ReleaseValue(bmp);
+    double bw = 0;
+    if (!ok || !gfx::GetNumber(root, (pp + ".ds2Bmp.width").c_str(), bw) || bw <= 0) return false;
+    // The one dimmer, over the whole stage (no inner edge anywhere on screen).
+    Draw(root, bg, "beginFill", {0x000000, kDimAlpha});
+    Path(root, bg, {{-4000, -4000}, {4000, -4000}, {4000, 4000}, {-4000, 4000}});
+    gfx::Invoke(root, (bg + ".endFill").c_str(), nullptr, 0);
+    double sx = (r - l) / (kBandR - kBandL), sy = (btm - t) / (kBandB - kBandT);
+    // Shape 51's two halves (left mirrored), outlines and fill matrices as in the SWF.
+    const BandHalf halves[2] = {
+        {-1.6996, 1182.2, -773.95, 5, {{-30.55, -166}, {7.6, -166}, {7.6, 193.95}, {-389.95, 193.95}, {-389.95, -166}}},
+        {1.6996, -1175.2, -774.95, 6,
+         {{-30.55, -167}, {396.95, -167}, {396.95, 193.95}, {7.6, 193.95}, {7.6, -166}, {-30.55, -166}}}};
+    for (int i = 0; i < 2; ++i) {
+        const BandHalf& h = halves[i];
+        std::string hn = "ds2Band" + std::to_string(i), hc = bg + "." + hn;
+        gfx::Value mk[2] = {gfx::Value::String(hn.c_str()), gfx::Value::Number(10 + i)};
+        if (!gfx::Invoke(root, (bg + ".createEmptyMovieClip").c_str(), mk, 2)) return false;
+        gfx::SetNumber(root, (hc + "._xscale").c_str(), h.a * sx * 100);
+        gfx::SetNumber(root, (hc + "._yscale").c_str(), sy * 100);
+        gfx::SetNumber(root, (hc + "._x").c_str(), l + (h.tx - kBandL) * sx);
+        gfx::SetNumber(root, (hc + "._y").c_str(), t + (h.ty - kBandT) * sy);
+        // An explicit identity flash.geom.Matrix: without one Scaleform maps the bitmap in twips (a texel per 1/20 px:
+        // seen 2026-12-10 as a plain black box, the clamped edge texel), with one as Flash does (a texel per unit).
+        gfx::Value fill[4] = {gfx::Value(), gfx::Value(), gfx::Value::Bool(false), gfx::Value::Bool(true)};
+        if (!gfx::GetValue(root, (pp + ".ds2Bmp").c_str(), fill[0])) return false;
+        if (!NewObject(root, "flash.geom.Matrix", fill[1])) {
+            gfx::ReleaseValue(fill[0]);
+            logger::Info("KeyBinds: Reset Keys popup: no flash.geom.Matrix (the window copy instead)");
+            return false;
+        }
+        bool filled = gfx::Invoke(root, (hc + ".beginBitmapFill").c_str(), fill, 4);
+        gfx::ReleaseValue(fill[0]);
+        gfx::ReleaseValue(fill[1]);
+        if (!filled) return false;
+        auto u = [&](int k) { return (h.pts[k][0] - h.tx) / h.a; };
+        auto v = [&](int k) { return h.pts[k][1] - h.ty; };
+        Draw(root, hc, "moveTo", {u(0), v(0)});
+        for (int k = 1; k < h.n; ++k) Draw(root, hc, "lineTo", {u(k), v(k)});
+        Draw(root, hc, "lineTo", {u(0), v(0)});
+        gfx::Invoke(root, (hc + ".endFill").c_str(), nullptr, 0);
+    }
+    logger::Info("KeyBinds: Reset Keys popup: one dimmer and the ink frame band from its bitmap ({:.0f} px), scaled "
+                 "{:.3f} x {:.3f} to {:.0f} x {:.0f} at ({:.0f}, {:.0f}) (window coordinates)",
+                 bw, sx, sy, r - l, btm - t, l, t);
+    return true;
+}
+
 // Builds the popup (clip _root.m_PageMC.ds2RkPopup at the window's position, so the window's coordinates apply,
 // above the frame copy). False if any step fails (the caller then removes what was made).
-constexpr const char* kPopup = "_root.m_PageMC.ds2RkPopup";
 bool BuildResetPopup(void* root) {
     std::string w(kWindow), pp(kPopup);
     double frameDepth = NextDepth(root), depth = frameDepth + 1;
@@ -925,6 +1017,7 @@ bool BuildResetPopup(void* root) {
     double fw = std::clamp(textW + 2 * kPopupPadX, bandW * kFrameScaleMin, bandW * kFrameScaleMax);
     double fh = std::clamp(textH + 2 * kPopupPadY, bandH * kFrameScaleMin, bandH * kFrameScaleMax);
     double l = cx - fw / 2, r = cx + fw / 2, t = cy - fh / 2, btm = cy + fh / 2;
+    if (BuildResetBand(root, l, t, r, btm)) return true;
     if (BuildResetFrame(root, frameDepth, l, t, r, btm)) return true;
     // No copy of the window: a dimmer and a plain black box of DS2Fix's own.
     gfx::Invoke(root, (std::string(kFrame) + ".removeMovieClip").c_str(), nullptr, 0);
