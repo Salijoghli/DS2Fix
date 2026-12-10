@@ -11,7 +11,8 @@
 //   asks the game "Platform.isJapaneseBuild" (where appearancemenu adds its rows, too). For a possessed weapon at its
 //   level cap the movie added a greyed "Upgrade" (id "upgradefail"); that row becomes "Change Name" (the game's own
 //   key $UI.Character.Navigation.Popup.ChangeName when the language table has it, else English), id "changename".
-//   A weapon is named once: with a name (UserCustomName set) the greyed Upgrade stays. The row count stays the same (five rows at most, shared with appearancemenu's look rows).
+//   A weapon is named once: with a name (UserCustomName set) the greyed Upgrade row is taken out of the array (it only
+//   played the error sound), so the popup has one row less (renamelogic::UpgradeFailRow). The row count stays the same (five rows at most, shared with appearancemenu's look rows).
 // - A click on it: the movie itself calls ExternalInterface parent.nameWeapon(container, containerIndex). DS2Fix takes
 //   that call (the stub script never runs) and opens the editor for that item. The movie also calls nameWeapon after
 //   every possessed level-up choice of an unnamed weapon (right after parent.selectPossessedOption for the same item);
@@ -116,6 +117,7 @@ Localize_t g_localize = nullptr;
 int g_field = 0;  // UserCustomName's offset in the item
 bool g_ready = false;
 std::atomic<bool> g_enabled{true};
+std::atomic<bool> g_hideUpgrade{true};  // F2 Testing "Rename: no greyed Upgrade on a maxed weapon"
 std::atomic<DWORD> g_gameThread{0};
 int g_accepted = 0, g_rowsShown = 0;
 double g_lastLimit = 0;
@@ -144,6 +146,12 @@ bool SetMember(const Value& obj, const char* name, const Value& v) {
 unsigned ArraySize(const Value& arr) { return Slot<unsigned(__fastcall*)(void*, void*)>(arr, 0x50)(arr.objif, Data(arr)); }
 bool GetElement(const Value& arr, unsigned i, Value& out) {
     return Slot<bool(__fastcall*)(void*, void*, unsigned, Value*)>(arr, 0x60)(arr.objif, Data(arr), i, &out);
+}
+bool SetElement(const Value& arr, unsigned i, const Value& v) {
+    return Slot<bool(__fastcall*)(void*, void*, unsigned, const Value*)>(arr, 0x68)(arr.objif, Data(arr), i, &v);
+}
+bool SetArraySize(const Value& arr, unsigned n) {
+    return Slot<bool(__fastcall*)(void*, void*, unsigned)>(arr, 0x58)(arr.objif, Data(arr), n);
 }
 bool CreateObject(void* root, Value& out) {  // MovieRoot::CreateObject (vtable 0x108)
     using Fn = void(__fastcall*)(void*, Value*, const char*, const Value*, unsigned);
@@ -857,6 +865,44 @@ int FindRow(void* root, const char* id) {
     return found;
 }
 
+// The popup array's length; -1 if unreadable. SEH.
+int PopupRows(void* root) {
+    Value arr;
+    int n = -1;
+    __try {
+        if (gfx::GetValue(root, kProvider, arr) && IsArray(arr)) n = static_cast<int>(ArraySize(arr));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        n = -1;
+    }
+    gfx::ReleaseValue(arr);
+    return n;
+}
+
+// Takes row `row` out of the popup array (the rows after it move up). The list gets the array after the movie's
+// handler, so the popup is built (and sized) with the rows left. SEH.
+bool RemoveRow(void* root, int row) {
+    Value arr;
+    bool ok = false;
+    __try {
+        if (gfx::GetValue(root, kProvider, arr) && IsArray(arr)) {
+            unsigned n = ArraySize(arr);
+            if (row >= 0 && static_cast<unsigned>(row) < n) {
+                ok = true;
+                for (unsigned i = static_cast<unsigned>(row); ok && i + 1 < n; ++i) {
+                    Value e;
+                    ok = GetElement(arr, i + 1, e) && SetElement(arr, i, e);
+                    Release(e);
+                }
+                ok = ok && SetArraySize(arr, n - 1) && ArraySize(arr) == n - 1;
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    gfx::ReleaseValue(arr);
+    return ok;
+}
+
 // Turns row `row` into the Change Name row ({label, id "changename", white, allowed}). SEH.
 bool MakeRenameRow(void* root, int row, const char* label) {
     Value arr;
@@ -887,17 +933,29 @@ void OnPopupBuilt(void* root) {
     if (row < 0) return;
     void* item = SelectedItem(root);
     int level = 0, cap = 0;
-    if (PossessedWeapon(item, level, cap) && !CustomName(item).empty()) {  // named once: the greyed Upgrade stays
-        static int logs = 0;
-        if (logs++ < 5) logger::Info("Rename: greyed Upgrade row kept (the weapon already has its name)");
-        return;
-    }
-    if (!PossessedWeapon(item, level, cap) || !rl::OfferRename(true, level, cap)) {
+    bool possessed = PossessedWeapon(item, level, cap);
+    bool named = possessed && !CustomName(item).empty();
+    switch (rl::UpgradeFailRow(possessed, level, cap, named, g_hideUpgrade.load(std::memory_order_relaxed))) {
+    case rl::UpgradeRow::Keep: {
         static int logs = 0;
         if (logs++ < 5)
             logger::Info("Rename: greyed Upgrade row kept (the popup's item {}, level {} of {})",
-                         item ? "is no maxed possessed weapon" : "was not found in the inventory", level, cap);
+                         !item ? "was not found in the inventory"
+                         : named ? "already has its name (F2 switch off)"
+                                 : "is no maxed possessed weapon",
+                         level, cap);
         return;
+    }
+    case rl::UpgradeRow::Remove: {
+        bool ok = RemoveRow(root, row);
+        static int logs = 0;
+        if (logs++ < 20 || !ok)
+            logger::Info("Rename: item popup: greyed Upgrade {} (named weapon, level {} of {}; {} rows)",
+                         ok ? "removed" : "could NOT be removed", level, cap, PopupRows(root));
+        return;
+    }
+    case rl::UpgradeRow::Rename:
+        break;
     }
     bool ok = MakeRenameRow(root, row, RowLabel());
     if (ok) ++g_rowsShown;
@@ -1017,6 +1075,11 @@ bool Proc(HMODULE m, const char* name, T& out) {
 }
 }  // namespace
 
+bool HideUpgrade() { return g_hideUpgrade; }
+void SetHideUpgrade(bool on) {
+    g_hideUpgrade = on;
+    logger::Info("Rename: greyed Upgrade on a named maxed weapon {}", on ? "removed" : "kept (the game's popup)");
+}
 bool Enabled() { return g_enabled; }
 void SetEnabled(bool on) {
     g_enabled = on;

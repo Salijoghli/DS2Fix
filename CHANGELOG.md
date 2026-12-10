@@ -31,8 +31,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   now shown in the red of its outline on the ground, no longer in nearly the same gold as legendaries (F2 Dev →
   Testing "Items: possessed names in red" while it is being checked). The weapon's name at the top of the sacrifice
   screen too.
-- **A possessed weapon is named once**: after it has a name, its popup keeps the greyed Upgrade instead of
-  **Change Name**. The editor still opens by itself after the last level-up; leaving the name empty keeps the offer.
+- **A possessed weapon is named once**: after it has a name, its popup no longer offers **Change Name**, and the greyed
+  Upgrade row (which only played an error sound) is gone too, so the popup is one row shorter. The editor still opens
+  by itself after the last level-up; leaving the name empty keeps the offer.
 - **Problem reports say where the camera looked**: next to Death's place, summary.txt now has the camera's position
   and direction (yaw / pitch), for problems that show only from one direction, such as shadows that vanish at some
   view angles.
