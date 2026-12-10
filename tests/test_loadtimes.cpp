@@ -109,3 +109,10 @@ TEST_CASE("loadtimes: title loads") {
     CHECK_FALSE(IsTitleLoadKind("Restart from checkpoint"));
     CHECK_FALSE(IsTitleLoadKind("level load (fast travel / area change)"));
 }
+
+TEST_CASE("loadtimes: the game's Sleep / wait calls are timed only during loads, the startup or the CPU probe") {
+    CHECK_FALSE(TimeCalls(false, false, false));  // gameplay: the hooks pass straight through
+    CHECK(TimeCalls(true, false, false));         // a load
+    CHECK(TimeCalls(false, true, false));         // the startup
+    CHECK(TimeCalls(false, false, true));         // cputest lists the call sites
+}

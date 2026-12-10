@@ -255,6 +255,8 @@ struct SleepSite {
 SleepSite g_sites[kSites];      // Sleep / SleepEx
 SleepSite g_waitSites[kSites];  // WaitForSingleObject / WaitForMultipleObjectsEx
 std::atomic<int64_t> g_otherWaitTicks{0};
+std::atomic<bool> g_timeCalls{true};    // the hooks below time the calls (loadtimeslogic::TimeCalls; set on the game thread)
+std::atomic<bool> g_probeCalls{false};  // cputest wants them timed outside loads too
 
 void NoteSite(SleepSite (&sites)[kSites], void* ret, bool main, int64_t ticks) {
     for (auto& s : sites) {
@@ -281,6 +283,7 @@ void NoteSleep(void* ret, int64_t dt) {
 }
 
 void WINAPI HookSleep(DWORD ms) {
+    if (!g_timeCalls.load(std::memory_order_relaxed)) return g_sleep(ms);
     void* ret = _ReturnAddress();
     int64_t t0 = Now();
     g_sleep(ms);
@@ -288,6 +291,7 @@ void WINAPI HookSleep(DWORD ms) {
 }
 
 DWORD WINAPI HookSleepEx(DWORD ms, BOOL alertable) {
+    if (!g_timeCalls.load(std::memory_order_relaxed)) return g_sleepEx(ms, alertable);
     void* ret = _ReturnAddress();
     int64_t t0 = Now();
     DWORD r = g_sleepEx(ms, alertable);
@@ -302,7 +306,7 @@ void NoteWait(void* ret, int64_t dt) {
 }
 
 DWORD WINAPI HookWaitOne(HANDLE h, DWORD ms) {
-    if (ms == 0) return g_waitOne(h, 0);  // a poll, not a wait
+    if (ms == 0 || !g_timeCalls.load(std::memory_order_relaxed)) return g_waitOne(h, ms);  // ms 0: a poll, not a wait
     void* ret = _ReturnAddress();
     int64_t t0 = Now();
     DWORD r = g_waitOne(h, ms);
@@ -311,7 +315,7 @@ DWORD WINAPI HookWaitOne(HANDLE h, DWORD ms) {
 }
 
 DWORD WINAPI HookWaitMany(DWORD n, const HANDLE* hs, BOOL all, DWORD ms, BOOL alertable) {
-    if (ms == 0) return g_waitMany(n, hs, all, 0, alertable);
+    if (ms == 0 || !g_timeCalls.load(std::memory_order_relaxed)) return g_waitMany(n, hs, all, ms, alertable);
     void* ret = _ReturnAddress();
     int64_t t0 = Now();
     DWORD r = g_waitMany(n, hs, all, ms, alertable);
@@ -528,6 +532,7 @@ std::string Variant() {
 }
 
 void Begin(Load& l, int64_t start, const std::string& kind, bool trigger) {
+    g_timeCalls.store(true, std::memory_order_relaxed);
     l = Load{};
     l.on = true;
     l.start = start;
@@ -695,6 +700,7 @@ void OnFrame() {
             Finish(g_startup, now, Snapshot(), t > 600);
         }
         if (!screen && !window.empty()) g_lastWindow = window;
+        g_timeCalls.store(ll::TimeCalls(g_load.on, g_startup.on, g_probeCalls.load()), std::memory_order_relaxed);
         return;
     }
 
@@ -714,6 +720,7 @@ void OnFrame() {
         else if (Sec(now - g_load.start) > 300) Finish(g_load, now, Snapshot(), true);
     }
     g_active = g_load.on;
+    g_timeCalls.store(ll::TimeCalls(g_load.on, g_startup.on, g_probeCalls.load()), std::memory_order_relaxed);
     framelimiter::SetLoadActive(active);  // not a blocking load in gameplay: no loading screen, keep the gameplay cap
     if (!screen && !window.empty()) g_lastWindow = window;
 }
@@ -735,6 +742,12 @@ std::vector<CallSite> CallSites() {
     add(g_waitSites, true);
     return r;
 }
+
+void SetTestTimeCalls(bool always) {
+    g_probeCalls = always;
+    if (always) g_timeCalls = true;  // else from the next frame
+}
+bool TestTimeCalls() { return g_probeCalls.load(); }
 
 void NoteTitleScreen() { g_titleShown = true; }
 void SetTitleLoad(bool on) { g_titleLoad = on; }

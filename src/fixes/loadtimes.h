@@ -34,8 +34,9 @@ bool WaitStreaming();
 bool BufferedReads();  // the game's archive reads go through the Windows file cache this run
 
 // The game's Sleep / SleepEx and WaitForSingleObject / WaitForMultipleObjectsEx calls (waits with a timeout of 0 are
-// not counted) by call site (return address in the exe; the first 24 sites of each kind), totals since startup: for the
-// CPU probe (cputest). Any thread.
+// not counted) by call site (return address in the exe; the first 24 sites of each kind), totals: for the CPU probe
+// (cputest). Timed only during loads and the startup (loadtimeslogic::TimeCalls), unless the probe asks for it
+// outside loads too (SetTestTimeCalls). Any thread.
 struct CallSite {
     uintptr_t at;
     bool wait;  // a wait (else a Sleep)
@@ -44,6 +45,8 @@ struct CallSite {
     int64_t qpcTicks;
 };
 std::vector<CallSite> CallSites();
+void SetTestTimeCalls(bool always);  // cputest: time the calls outside loads too (in memory)
+bool TestTimeCalls();
 
 // Finished loads, oldest first (the last 64). Any thread.
 std::vector<loadtimeslogic::Record> Records();
