@@ -169,9 +169,9 @@ inline bool OfferRename(bool possessed, int level, int cap) { return possessed &
 // The movie asks for a name (parent.nameWeapon) after every level-up of an unnamed possessed weapon. The editor opens
 // only when that level-up made the weapon maxed and it still has no name. `fromLevelUp`: the call came right after
 // the level-up choice (parent.selectPossessedOption for the same item); otherwise it is the popup row (only shown on
-// a maxed weapon).
+// a maxed weapon). A weapon is named once: with a name, neither opens the editor again.
 inline bool OpenEditor(bool fromLevelUp, int levelBefore, int capBefore, int levelAfter, int capAfter, bool named) {
-    if (!fromLevelUp) return OfferRename(true, levelAfter, capAfter);
+    if (!fromLevelUp) return !named && OfferRename(true, levelAfter, capAfter);
     return !named && levelBefore < capBefore && OfferRename(true, levelAfter, capAfter);
 }
 
