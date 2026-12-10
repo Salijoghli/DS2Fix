@@ -61,7 +61,7 @@ probe in the regression launch only for what code can't reach, and a row in docs
 
 ## Rules learned the hard way (2026-11/12)
 
-- **Several agents, one game: the lock.** Before a launch AND before a build: `mkdir D:/dev/DS2Fix/build/session/gamelock`
+- **Several agents, one game: the lock.** Before a launch AND before a build: `mkdir <repo>/build/session/gamelock`
   (fails = another agent holds it: wait with a background wait, retry every 60 s, never a tight loop); `rmdir` it
   after restore. A running Darksiders2.exe with the lock held is another agent's session, not the user's.
 - **The user may play in your game.** They sometimes pick up the game a test session launched (2026-12-09). A report
@@ -77,7 +77,7 @@ probe in the regression launch only for what code can't reach, and a row in docs
   touches that area; list what you left out instead.
 - **60 fps for every launch** (CPU heat): `drv.launch` caps `[FrameLimiter] MaxFps` at 60 for the session
   (`drv.cap_fps`); a new launcher must call it too.
-- **Build in a worktree** with the full path: `cmd //c "D:/dev/DS2Fix-wt-<name>/build.bat" > build/tmp/build.log 2>&1`
+- **Build in a worktree** with the full path: `cmd //c "<repo>-wt-<name>/build.bat" > build/tmp/build.log 2>&1`
   (a bare `build.bat` isn't found from Git Bash's cmd).
 - **Clicks in F2**: `drv.mclick` can miss a second click on the same row; use cursor + mdown + 0.25 s + mup.
 

@@ -53,9 +53,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   17-20 ones, so a chest opened at level 21 or later fell back to early-game rarities (a medium chest at 21-25 was
   mostly Common, at 17-20 mostly Rare). From level 21 on every chest now rolls the rarities of its own 17-20 band.
   Item level, stats, gilt and enemy drops stay as they are; no game file or save is changed.
-- **Startup crash while DS2Fix's hooks went in**: now and then the game could crash during the title load (more
-  likely on a fast start). A hooked game function could run in the instant between DS2Fix writing its hook and
-  storing the way back to the game's own code; every hook now goes in only once that is stored.
+
 - **World map icons at high resolutions**: the map's icons (quests, Death, fast travel points, DS2Fix's collectibles
   and waypoint) were drawn the same number of pixels at every resolution, so at 1440p they were 3/4 and at 4K half
   their size at 1080p ("the icons on the map are very tiny"). They now keep the share of the screen they have at
