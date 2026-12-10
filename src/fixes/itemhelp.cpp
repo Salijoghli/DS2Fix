@@ -1269,6 +1269,30 @@ void FitNames(void* root) {
     for (auto& f : g_fits) FitName(root, f, on);
 }
 
+// The sacrifice screen's title (m_PossessedName: the movie sets htmlText = the weapon's name, white from the field's
+// own format) in the possessed red too, with "Possessed names in red". Read every frame: the movie's next htmlText (on
+// every highlight) brings its white back. Off: the game's colour, as first read, back.
+constexpr const char* kTitleColour = "_root.m_PossessedFeedInterface.m_PossessedName.textColor";
+double g_titleBase = -1;
+bool g_titleLogged = false;
+void TitleColour(void* root) {
+    double now = 0;
+    if (!Num(root, kTitleColour, now)) return;
+    double red = static_cast<double>(std::stoul(itemhelplogic::PossessedNameColour(), nullptr, 16));
+    if (g_possessedRed.load()) {
+        if (now == red) return;
+        g_titleBase = now;
+        SetNum(root, kTitleColour, red);
+        if (!g_titleLogged) {
+            g_titleLogged = true;
+            logger::Info("ItemHelp: sacrifice title colour 0x{:06x} -> 0x{:06x}", static_cast<unsigned>(now),
+                         static_cast<unsigned>(red));
+        }
+    } else if (now == red && g_titleBase >= 0) {
+        SetNum(root, kTitleColour, g_titleBase);
+    }
+}
+
 void InventoryDraw(void* root) {
     if (!g_invRoot) {
         double v;
@@ -1294,6 +1318,7 @@ void InventoryDraw(void* root) {
     UpdateMoreInfoSize(root);
     KeepHeaderClear(root);
     FitNames(root);
+    TitleColour(root);
 }
 
 bool SafeInventoryDraw(void* root) {
