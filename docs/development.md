@@ -221,6 +221,29 @@ the tab icons at the copies and lets the movie's own code wire up focus, tabs an
 as `setOption` for DS2Fix's rows are kept from the game and written through the settings registry
 (`settings::Write`). The page is a grid: up to three columns that fit the visible part of the screen, every row of a column with its body (the dark backing) at the same left and right edge (checkbox rows at the game's size, slider rows narrowed to that width and flattened to a slot with `_xscale` / `_yscale`, their pointed ends reaching past the column; a checkbox row can't be narrowed, CLIK's scaled Constraints would shrink its label field), every row and heading one slot (43.75 px) on the same lines in every column, every column's first slot a title slot (a heading, or empty where the column goes on with a section, so every column's rows start on the same line), no lone row of a section in a column, sections whole where they fit (the tab strip without its upper box and raised 36 px, so the list has 9 slots); a tooltip (a `createTextField` with its own TextFormat in `$MenuFontLarge`, as a new field's default font draws boxes) shows a setting's short help (`settings::Tip`) right below its row (above it near the bottom, never over the row's text; at its left edge) while the mouse rests on it, and a tab's name above its icon; long tabs scroll with the mouse wheel (the page reads it itself; `fixes/menuscroll` sends no arrow presses then), by dragging the scroll indicator, and with the focus. Tabs past the game's four get one of the character menu's category icons (`CategoryIconMC` from `SH_CLIK_Library`, attached on `m_PageMC`; Controls `movelist`, Accessibility `character`, Cheats `stats`; the Controller tab has the game's controller icon) over an invisible copy of a game icon that does the click; the strip's box (x 19..531) holds the seven icons 46 px apart (the game's are 55; the last ends at x 501, where six 55 px apart ended; an eighth would need a smaller step, unit tested). The Controller tab's button rows show the game's controller glyphs (see Controller remapping). The layout maths (grid, headings, scrolling, tooltip placement, and the on-screen / grid / overlap check the in-game probe also uses) is in `src/modpagelogic.h`, unit tested for every tab at 16:9, 16:10, 21:9 and 4:3; the movie's positions are the SWF's constants, never read back from the copies while they are built. Details in `src/menu/modpage.cpp` and [The game's menus behind the Mod Settings page](#the-games-menus-behind-the-mod-settings-page).
 
+## Soul Splitter split and the camera distance (investigation, 2026-12-10)
+
+Report (the user, 2026-12-09): when Death splits, the camera moves in closer. Measured in game (work/uibatch, temporary
+logging in `camera.cpp` MaxDistDetour: the PlatformCameraState, its desc `+0x40`, the desc's Max / Min
+FocusActorDistance `+0x44` / `+0x48` and focus height `+0x74`, the focus point `+0x140` and the rendered camera's
+distance to it, every 0.2 s for 4 s after any state / desc change):
+- Each split gives the controlled soul a **new PlatformCameraState** (a new object: 0x3f45190 -> 0x11cd76e0 at Z1_OS_Tree,
+  0x15dc74b0 -> 0x167dce60 in the Z1_OS_01 meadow). For the first camera update after the split one state with a
+  **different desc** is read (desc `0x1197d750`: MinFocusActorDistance **150**, Max 200, focus height 60; logged
+  `Camera: on-foot camera distance (game) 150..200 (desc)`), then the soul's state with Death's own desc (`0x118c4c28`:
+  120..200, height 60) for good (`... 120..200 (desc)` a second later).
+- The rendered distance did **not** change: 200.0 to the focus point before and after the split in the open meadow
+  (pitch 0), 103.8 -> 101.2 -> 103.8 next to a rock at the tree (obstructed, the clamp's collision). The focus point
+  stayed Death's place. Screenshots `build/shots/session-2026-12-10/A_meadow0..3`, `A_split0..2`: the camera
+  re-frames (Death from left of centre to the centre and back within ~2 s) but keeps its size on screen.
+- So "closer" is not the max distance or a desc of the split form in these two spots. Candidates left: the new state
+  starts from its own initial pose (the re-frame above: yaw / pitch / position rebuilt behind the soul), which may
+  start near the min distance when Death stands close to geometry; and the soul you control after a split is the
+  other body (the camera then follows it from its spawn offset, `MinDistanceToSpawnClones` / `MaxDistanceToSpawnClones`
+  in PlayerGearSplitterDesc). Not changed: the user decides (keep the distance as before the split = carry the old
+  state's distance / pose into the new state at the first update; or a setting). A report export from a spot where it
+  shows (Desktop zip) would give the place to measure.
+
 ## How the camera editor works
 
 `src/menu/cameditor.cpp`, drawn by the F2 menu's ImGui overlay. Opening sets a request; the overlay's Present tick then
@@ -2280,6 +2303,16 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   shadow; its box in subtitleText units x 0..1000, y 8.7..112.45 **[C]**. The AS also writes `txt1..txt16` (outline
   copies) and has `bg.turnon` for `showBG`, but this SWF has no `txt<n>` clips and sprite 3 (`bg`) has no shapes, so the
   game's subtitle background draws nothing **[C]**.
+- **The dark fade at the bottom in dialogue** (to-do, 2026-12-10, not found yet): not in this movie (sprite 3 `bg` is
+  empty; `txtFld`'s only filter is a 5 px drop shadow), not in NPCDialog.swf (its art is the option wheel:
+  `m_RadialBackground` at (655, 578) and the option buttons, no gradient fill) and not in hudcanvas.swf (no gradient
+  fill at all: fill styles 0x40-0x43 bitmaps and solids only). In game (Vulgrim at Z1_OS_RN_5B) his attention line
+  showed a subtitle with no dark fade, and interacting opens his shop directly, so no conversation was reached. Drawn
+  in that session (dev `movies`): hudcanvas, HudHealth, HudActiveGear, HudQuestText (0,799 2560x800), HudAutoSave,
+  subtitles (0,1187 2560x299). Next: in a real conversation (an NPC with dialogue options), dev `movies` to list the
+  movies drawn and `movieset=<swf>|<clip>._visible=0` to find the clip; if no movie has it, it is the conversation
+  camera's post effect (depth of field / vignette). These dev commands also run in menus and conversations (from the
+  frame tick when the HUD doesn't update).
 - **Calls:** `_root.displayText(txt, showBG)`: from C++ (0x140142E56, 0x1401FF750: `MovieRoot::Invoke`, one argument)
   and from the Subtitles script classes (`ui_core/subtitles`, `videosubtitles` for the Bink cutscenes, `cutscenesubtitle`,
   `questsubtitles`, ...; scripts.obsp) **[C]**. The text reaches the field at once (`cycleSubtitles` -> `setText`) or,
@@ -2354,6 +2387,12 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   was known (...)`. F2 Dev > Testing "HUD: layout from the first frame" turns it off (as in 0.7.0) until confirmed.
   Probe: hudtest's HudStartTest (every world entry and screen change, frame by frame). Unit tests:
   `tests/test_hudstart.cpp`.
+  Known (to-do "Gear icon 2 px"): the gear box is placed from the icon movie's measured content (`Measure`, getBounds
+  of `_root`, kept by `hudpresets::SteadyRect` once a new value held 2 s), which is 91,4 209x276 stage units at rest and
+  76.8,0 223x280 for a few seconds after a menu closes; when that state lasts past the hold the box moves 2 px (y 57 ->
+  55 at 1440p) and back ~20 s later (HudStartTest INFO "Gear 2041,57 ... finished layout 2041,55" after a pause
+  opening). A hold on HUD update time didn't help (the state outlasts it in gameplay); the fix is to anchor on the
+  icon art's box (`GearIconArt`) instead.
 - **Who the speaker parts are** (2026-12-08, scripts.obsp): an NPC's description holds `CharacterClass`, `Label` (the
   text key of the name the game shows, e.g. on its merchant / trainer screen) and its `Emotes` (the bark voice events),
   which ties a bark part to a character; quest objective names (`z1sq13_obj3b_return_to_karn_ask_stone`) and dialogue

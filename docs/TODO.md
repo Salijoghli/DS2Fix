@@ -309,7 +309,11 @@ Open decisions:
 - [ ] **Option to hide the dark fade at the bottom in dialogue** (2026-12-09, the user): when a subtitle shows, the
   bottom of the screen darkens. Not DS2Fix's subtitle background box (the user, a different thing): the game's own
   dialogue / subtitle gradient. Find the clip that draws it (subtitle or conversation movie), then a setting to
-  hide it (Accessibility > Subtitles), keeping the text readable.
+  hide it (Accessibility > Subtitles), keeping the text readable. 2026-12-10 (work/uibatch): not in subtitles.swf,
+  NPCDialog.swf or hudcanvas.swf (no gradient there; docs/development.md, subtitle options); Vulgrim's attention line
+  showed no fade and his interact opens the shop, so no conversation was reached. No setting built yet. Next: a
+  conversation with options (recipe needed), dev `movies` / `movieset=<swf>|<clip>._visible=0` there (they now run in
+  menus and conversations).
 - [ ] **Death Grip swings at low frame rates** (2026-12-09, player question: "my pc is laggy so death grip swing
   points are a nightmare"; FPS jumping between 20 and 40, Death wall-runs or swings backwards / sideways, never
   forward). Investigated on work/lowfps (2026-12-09): **not reproduced, nothing frame-rate dependent found**
@@ -360,6 +364,11 @@ Open decisions:
 - [ ] **Camera pulls closer on a Soul Splitter split** (2026-12-09, the user): when Death splits, the camera moves
   in closer. The game's own behaviour (the user, 2026-12-09; not DS2Fix). Find the split's camera change (a camera
   preset / distance for the souls) and decide: keep the distance as before the split, or a setting.
+  Investigated 2026-12-10 (docs/development.md "Soul Splitter split and the camera distance"): each split makes a new
+  PlatformCameraState for the soul (one update reads a desc with min 150 instead of 120, then Death's 120..200);
+  the measured distance stayed 200 in the open meadow and ~104 next to a rock, the focus stayed Death; the camera
+  re-frames for ~2 s. Not reproduced as "closer" there. Decide: carry the old state's distance / pose into the new
+  state (a fix), or a setting; a report export from a spot where it shows would help.
 - [x] **Soul Splitter hitch** (2026-12-08, work/splithitch): not DS2Fix's. The split's 40-60 ms is the game creating
   the second body inside its own gear setter (game thread profile: ~90 % game code, ~10 % heap, DS2Fix 0-2 of ~400
   samples), the same call as a Tab radial pick; rejoins cost under 1 ms. DS2Fix can't make it cheaper or spread it.

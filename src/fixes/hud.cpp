@@ -745,7 +745,33 @@ void BoatmanViewport(void* movie, const Viewport* vp, bool hold, bool odd) {
 
 thread_local const Viewport* g_drawViewport = nullptr;  // the viewport while the draw listeners run (DrawViewport)
 
+// Every Scaleform movie given a viewport lately (any movie, not only the HUD's): for the dev toolkit's `movies` /
+// `movieget` / `movieset` commands (finding which movie draws something on screen). Drawing thread writes.
+constexpr int kSeenMovies = 48;
+struct SeenMovie {
+    void* movie = nullptr;
+    int l = 0, t = 0, w = 0, h = 0;
+    uint64_t frame = 0;
+};
+SeenMovie g_seen[kSeenMovies];
+std::mutex g_seenMutex;
+void NoteMovie(void* movie, const Viewport* vp) {
+    std::lock_guard lock(g_seenMutex);
+    uint64_t f = framelimiter::Frame();
+    int slot = -1, oldest = 0;
+    for (int i = 0; i < kSeenMovies; ++i) {
+        if (g_seen[i].movie == movie) {
+            slot = i;
+            break;
+        }
+        if (g_seen[i].frame < g_seen[oldest].frame) oldest = i;
+    }
+    if (slot < 0) slot = oldest;
+    g_seen[slot] = {movie, vp->left, vp->top, vp->width, vp->height, f};
+}
+
 void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
+    if (movie && vp) NoteMovie(movie, vp);
     if (movie)
         if (void* root = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(movie) + 0x18)) {
             g_drawViewport = vp;
@@ -2343,6 +2369,16 @@ void* ActiveGearRoot() {
 
 void AddDrawListener(void (*fn)(void* root), std::source_location at) {
     if (!AddTo(g_drawListeners, fn, at)) logger::Write("HUD: draw listener list full, a listener was NOT added");
+}
+
+std::vector<MovieSeen> RecentMovies(int frames) {
+    std::vector<MovieSeen> out;
+    std::lock_guard lock(g_seenMutex);
+    uint64_t now = framelimiter::Frame();
+    for (const SeenMovie& m : g_seen)
+        if (m.movie && now - m.frame <= static_cast<uint64_t>(frames))
+            out.push_back({m.movie, *reinterpret_cast<void**>(static_cast<uint8_t*>(m.movie) + 0x18), m.l, m.t, m.w, m.h});
+    return out;
 }
 
 bool DrawViewport(int& left, int& top, int& width, int& height, int& bufferWidth, int& bufferHeight) {

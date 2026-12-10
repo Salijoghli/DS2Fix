@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 #include <cstdint>
 #include <source_location>
 
@@ -24,6 +25,14 @@ void AddDrawListener(void (*fn)(void* root), std::source_location at = std::sour
 // Inside a draw listener: the viewport (pixels) the movie is about to be drawn into, on a bufferWidth x bufferHeight
 // screen. False outside a listener call.
 bool DrawViewport(int& left, int& top, int& width, int& height, int& bufferWidth, int& bufferHeight);
+// Dev toolkit: the Scaleform movies (any, not only the HUD's) given a viewport in the last `frames` frames, with their
+// root and that viewport. Game thread; a movie may go away right after (read it under SEH).
+struct MovieSeen {
+    void* movie = nullptr;
+    void* root = nullptr;
+    int l = 0, t = 0, w = 0, h = 0;
+};
+std::vector<MovieSeen> RecentMovies(int frames);
 // fn(hud, movie) runs on the game thread at the end of every HUD update, with the HUD control and the main HUD
 // movie (hudcanvas, a GFx::MovieImpl; nullptr if not found). Both are alive for the duration of the call. Up to 8.
 void AddUpdateListener(void (*fn)(void* hud, void* movie), std::source_location at = std::source_location::current());
