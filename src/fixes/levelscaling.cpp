@@ -66,7 +66,6 @@ struct AttrScale {
 constexpr AttrScale kAttrScales[] = {{0x1E, 0x4C}, {0x07, 0x48}, {0x3F, 0x50}, {0x40, 0x54}};
 
 constexpr size_t kMaxPending = 1024;
-constexpr size_t kMaxTracked = 4096;
 constexpr int kLogEach = 300;  // scaled enemies logged one by one per session; then a summary every 100
 
 using GameName = uint64_t;  // the game's interned name handle
@@ -119,10 +118,9 @@ test::Hooks g_testHooks;
 
 // Game thread (the init hook and registerBoss run there too; a lock in case an object is ever initialised elsewhere).
 SRWLOCK g_lock = SRWLOCK_INIT;
-struct Scaled {
-    int from, to;
-};
-std::unordered_map<void*, Scaled> g_scaled;  // enemies DS2Fix raised (for registerBoss), cleared at each loading screen
+// Enemies DS2Fix raised (for registerBoss), cleared at each loading screen; an address is forgotten when a new enemy
+// is initialised there (scalinglogic::ScaledTracker).
+scalinglogic::ScaledTracker<void*> g_scaled;
 std::vector<void*> g_pending;                // spawned without a player level, referenced until scaled
 int g_playerFaction = scalinglogic::kFactionNone;
 bool g_wasLoading = false;
@@ -380,8 +378,7 @@ void Apply(void* obj, const PlayerInfo& player, bool deferred) {
     }
     {
         Lock l;
-        if (g_scaled.size() >= kMaxTracked) g_scaled.clear();
-        g_scaled[obj] = {level, d.level};
+        g_scaled.Record(obj, level, d.level);
     }
     ++g_scaledCount;
     if (g_scaledCount <= kLogEach || g_testForce)
@@ -395,7 +392,12 @@ void Apply(void* obj, const PlayerInfo& player, bool deferred) {
 }
 
 void OnInit(void* obj) {
-    if (!(g_enabled || g_testForce) || !obj) return;
+    if (!obj) return;
+    {
+        Lock l;  // a new object at this address: whatever was recorded for it was another one (also while off)
+        g_scaled.Spawned(obj);
+    }
+    if (!(g_enabled || g_testForce)) return;
     if (!IsA(obj, g_monsterClass)) return;
     int level = ReadLevel(obj);
     if (level < 1 || level > scalinglogic::kMaxLevel) return;
@@ -413,33 +415,36 @@ void OnInit(void* obj) {
 
 void InitDetour(SafetyHookContext& ctx) { OnInit(reinterpret_cast<void*>(ctx.r14)); }
 
+// Puts a scaled enemy back to its own level before the game makes it the boss (registerBoss also raises the script
+// event onRegisterBoss and sets up the boss health bar, which then see the boss's own level and health).
 uintptr_t __fastcall RegisterBossDetour(void* self) {
-    uintptr_t r = g_bossHook.call<uintptr_t>(self);
-    Scaled s{};
-    {
-        Lock l;
-        auto it = g_scaled.find(self);
-        if (it == g_scaled.end()) return r;
-        s = it->second;
-        g_scaled.erase(it);
-    }
     Config cfg = Current();
     int now = ReadLevel(self);
-    if (!scalinglogic::RevertOnBoss(cfg, s.to, now)) {
-        logger::Info("LevelScaling: {} registered as a boss, keeps level {} (boss scaling {}, level {} when scaled)",
-                     NameOf(self), now, cfg.bosses ? "on" : "off", s.to);
-        return r;
+    int back = 0;
+    bool had = false;
+    {
+        Lock l;
+        had = g_scaled.Has(self);
+        back = g_scaled.TakeForBoss(self, cfg, now);
     }
-    float health = ReadHealth(self);
-    int oldMax = CallMaxHealth(self);
-    if (!CallSetLevel(self, s.from)) return r;
-    CallRecompute(self);
-    int newMax = CallMaxHealth(self);
-    float h = scalinglogic::RescaleHealth(health, static_cast<float>(oldMax), static_cast<float>(newMax));
-    WriteHealth(self, h);
-    logger::Info("LevelScaling: {} registered as a boss: back to its own level {} -> {} (health {:.0f}/{} -> {:.0f}/{})",
-                 NameOf(self), s.to, s.from, health, oldMax, h, newMax);
-    return r;
+    if (had && !back)
+        logger::Info("LevelScaling: {} registered as a boss, keeps level {} (boss scaling {})", NameOf(self), now,
+                     cfg.bosses ? "on" : "off, but its level was changed since");
+    if (back) {
+        float health = ReadHealth(self);
+        int oldMax = CallMaxHealth(self);
+        if (CallSetLevel(self, back)) {
+            CallRecompute(self);
+            int newMax = CallMaxHealth(self);
+            float h = scalinglogic::RescaleHealth(health, static_cast<float>(oldMax), static_cast<float>(newMax));
+            WriteHealth(self, h);
+            logger::Info("LevelScaling: {} registered as a boss: back to its own level {} -> {} (health {:.0f}/{} -> "
+                         "{:.0f}/{})",
+                         NameOf(self), now, back, health, oldMax, h, newMax);
+            if (g_testHooks.reverted) g_testHooks.reverted(self, now, back);
+        }
+    }
+    return g_bossHook.call<uintptr_t>(self);
 }
 
 void OnTick() {
@@ -448,7 +453,7 @@ void OnTick() {
     std::vector<void*> todo;
     {
         Lock l;
-        if (loading && !g_wasLoading) g_scaled.clear();  // the area's enemies go away with it
+        if (loading && !g_wasLoading) g_scaled.Clear();  // the area's enemies go away with it
         g_wasLoading = loading;
         if (g_pending.empty()) return;
         if (!active) todo.swap(g_pending);
@@ -498,10 +503,15 @@ void Reload() {
                      bosses ? "scaled" : "not scaled");
 }
 
-void Install() {
+void Install(const std::wstring& gameDir) {
     if (!kAvailable) {
-        logger::Info("LevelScaling: not installed: untested, disabled for now ([LevelScaling] in DS2Fix.ini is ignored)");
-        return;
+        if (GetFileAttributesW((gameDir + L"DS2Fix_scalingtest").c_str()) == INVALID_FILE_ATTRIBUTES) {
+            logger::Info("LevelScaling: not installed: untested, disabled for now ([LevelScaling] in DS2Fix.ini is "
+                         "ignored)");
+            return;
+        }
+        logger::Info("LevelScaling: untested, installed only for the in-game check (DS2Fix_scalingtest; [LevelScaling] "
+                     "Enabled in DS2Fix.ini is still ignored)");
     }
     auto call = [](uintptr_t insn) -> uintptr_t {  // target of an E8 call, 0 if it isn't one
         return insn && *reinterpret_cast<const uint8_t*>(insn) == 0xE8 ? memory::RelTarget(insn, 1, 5) : 0;

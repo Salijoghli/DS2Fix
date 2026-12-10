@@ -76,6 +76,8 @@ constexpr int kModuleSpawnPoints = 0xB8;  // handles, count at +8
 constexpr int kMaxModulePoints = 64;
 // Creature
 constexpr int kBossFlags = 0xCE4;  // bit 10: registerBoss
+constexpr int kGetLevelSlot = 0x250;
+constexpr double kStallMs = 50.0;  // a spawn this slow is logged (a type that had to be loaded)
 
 constexpr double kFresh = 3.0;  // a spawn point that updated this recently is loaded
 constexpr int kMaxSkipLines = 400;
@@ -87,6 +89,7 @@ FindClass_t g_findClass = nullptr;
 void** g_registry = nullptr;
 
 std::atomic<bool> g_enabled{false}, g_stable{true};
+bool g_forTest = false;  // installed for the probe while not available
 std::atomic<uint32_t> g_seed{1};
 uint64_t g_nonce = 0, g_spawnCounter = 0;
 std::atomic<int> g_swaps{0};
@@ -206,6 +209,15 @@ void* HandleTarget(void** out) {
         return out ? *out : nullptr;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return nullptr;
+    }
+}
+
+int ReadLevel(void* creature) {  // Character getLevel (vtable slot 0x250)
+    __try {
+        auto fn = *reinterpret_cast<int(__fastcall**)(void*)>(*reinterpret_cast<char**>(creature) + kGetLevelSlot);
+        return fn(creature);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
     }
 }
 
@@ -331,12 +343,14 @@ void* __fastcall SpawnDetour(void* sp, void** out) {
     info.at = at;
 
     void* result;
+    double t0 = timing::Seconds();
     if (d.outcome == rl::Outcome::Swap) {
         Seen* to = from[d.index];
         Name replacement = *to->name;
         WriteName(sp, kClassToSpawn, replacement);  // for this call only; the spawn point keeps its own reference
         result = g_spawnHook.call<void*>(sp, out);
         WriteName(sp, kClassToSpawn, cls);
+        info.ms = (timing::Seconds() - t0) * 1000.0;
         void* monster = HandleTarget(out);
         if (!monster) {
             logger::Info("Randomizer: {}: {} -> {} created nothing; spawning the original type", point, req.cls,
@@ -346,15 +360,20 @@ void* __fastcall SpawnDetour(void* sp, void** out) {
             info.to = to->cls;
             ++g_swaps;
             bool monsterClass = arena::TestIsMonster(monster);
-            logger::Info("Randomizer: {}: {} -> {} ({}, emerge {}, drawn from {} types{}), enemy {}{}{}", point, req.cls,
-                         to->cls, rl::GroupName(group), req.emerge.empty() ? "default" : "'" + req.emerge + "'",
-                         d.eligible, g_module ? ", encounter " + Hex(g_module) : std::string(), Hex(monster),
-                         monsterClass ? "" : " (NOT a Monster)", IsBoss(monster) ? " (BOSS flag set)" : "");
+            info.level = ReadLevel(monster);
+            logger::Info("Randomizer: {}: {} -> {} ({}, emerge {}, drawn from {} types{}), enemy {} level {}, spawned "
+                         "in {:.1f} ms{}{}{}",
+                         point, req.cls, to->cls, rl::GroupName(group), req.emerge.empty() ? "default" : "'" + req.emerge + "'",
+                         d.eligible, g_module ? ", encounter " + Hex(g_module) : std::string(), Hex(monster), info.level,
+                         info.ms, info.ms > kStallMs ? " (SLOW)" : "", monsterClass ? "" : " (NOT a Monster)",
+                         IsBoss(monster) ? " (BOSS flag set)" : "");
         }
         info.monster = HandleTarget(out);
     } else {
         result = g_spawnHook.call<void*>(sp, out);
+        info.ms = (timing::Seconds() - t0) * 1000.0;
         info.monster = HandleTarget(out);
+        if (info.monster) info.level = ReadLevel(info.monster);
         LogSkip(point, req.cls, d.outcome);
     }
     if (g_testListener) g_testListener(info);
@@ -396,7 +415,7 @@ uintptr_t CallTarget(uintptr_t insn) {
 }  // namespace
 
 void Reload() {
-    bool enabled = kAvailable && config::GetBool(kSection, L"Enabled", false);
+    bool enabled = (kAvailable || g_forTest) && config::GetBool(kSection, L"Enabled", false);
     bool stable = config::GetBool(kSection, L"Stable", true);
     int seed = config::GetInt(kSection, L"Seed", 1);
     if (seed < 0 || seed > 9999) seed = 1;
@@ -413,10 +432,14 @@ void SetTestListener(void (*fn)(const Spawn&)) { g_testListener = fn; }
 int Swaps() { return g_swaps; }
 bool Enabled() { return g_enabled; }
 
-void Install() {
+void Install(const std::wstring& gameDir) {
     if (!kAvailable) {
-        logger::Info("Randomizer: not installed: untested, disabled for now ([Randomizer] in DS2Fix.ini is ignored)");
-        return;
+        if (GetFileAttributesW((gameDir + L"DS2Fix_randomizertest").c_str()) == INVALID_FILE_ATTRIBUTES) {
+            logger::Info("Randomizer: not installed: untested, disabled for now ([Randomizer] in DS2Fix.ini is ignored)");
+            return;
+        }
+        logger::Info("Randomizer: untested, installed only for the test probe (DS2Fix_randomizertest)");
+        g_forTest = true;
     }
     LARGE_INTEGER qpc;
     QueryPerformanceCounter(&qpc);

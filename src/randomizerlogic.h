@@ -36,9 +36,18 @@ inline const char* GroupName(Group g) {
     }
 }
 
+// The game gives the "hard" variants their own, much higher level in its region table (base/enemy_levels_by_region,
+// one column per enemy class: e.g. Forge Lands Z1_OS_03 has constructs, stalkers and prowlers at 2-4 but
+// construct_hard 17, stalker_hard 18, prowler_hard 17; Kingdom of the Dead Z2_OS_RN03b skeletons 13, skeleton_hard /
+// _soldier_hard / _general_hard 17; the crypts Z2_Crypt_* skeletons 13, ice_skeleton 16). The spawn point looks the
+// level up for the class it created, so a swap across tiers would put a level 17 enemy into a level 2 area (or the
+// other way round). A type is only swapped for one of the same tier.
+enum class Tier { Normal, Hard };
+
 struct ClassEntry {
     const char* cls;  // ClassToSpawn, lower case
     Group group;
+    Tier tier = Tier::Normal;
 };
 
 // From the ClassToSpawn values of the spawn points in worlds.bin (3901 spawn points), each one a class package in
@@ -51,54 +60,54 @@ inline constexpr ClassEntry kClasses[] = {
     {"scarab_undead/scarab_undead", Group::Small},
     {"prowler/prowler", Group::Small},
     {"prowler_med/prowler_med", Group::Small},
-    {"prowler_hard/prowler_hard", Group::Small},
-    {"prowler_hard/prowler_ice", Group::Small},
+    {"prowler_hard/prowler_hard", Group::Small, Tier::Hard},
+    {"prowler_hard/prowler_ice", Group::Small, Tier::Hard},
     {"prowler_undead/prowler_undead", Group::Small},
     {"prowler_common/prowler_common", Group::Small},
     // humanoid
     {"skeleton/skeleton", Group::Humanoid},
-    {"skeleton/skeleton_hard", Group::Humanoid},
+    {"skeleton/skeleton_hard", Group::Humanoid, Tier::Hard},
     {"skeleton_soldier/skeleton_soldier", Group::Humanoid},
-    {"skeleton_soldier/skeleton_soldier_hard", Group::Humanoid},
+    {"skeleton_soldier/skeleton_soldier_hard", Group::Humanoid, Tier::Hard},
     {"skeleton_ranged/skeleton_ranged", Group::Humanoid},
     {"skeleton_ghost/skeleton_ghost", Group::Humanoid},
     {"skeleton_ghost/wh_skeleton", Group::Humanoid},
     {"iceskeleton_dlc/iceskeleton_dlc", Group::Humanoid},
     {"iceskeleton_dlc/iceskeleton_soldier_dlc", Group::Humanoid},
-    {"ice_skeleton/ice_skeleton", Group::Humanoid},
+    {"ice_skeleton/ice_skeleton", Group::Humanoid, Tier::Hard},
     {"mummy/mummy", Group::Humanoid},
     {"legion/legion_soldier", Group::Humanoid},
     {"legionsoldier_dlc90/legionsoldier_dlc90", Group::Humanoid},
-    {"legionsoldier_dlc90/legionsoldier_hard_dlc90", Group::Humanoid},
+    {"legionsoldier_dlc90/legionsoldier_hard_dlc90", Group::Humanoid, Tier::Hard},
     {"legionranged_dlc90/legion_ranged", Group::Humanoid},
-    {"legionranged_dlc90/legion_ranged_hard", Group::Humanoid},
+    {"legionranged_dlc90/legion_ranged_hard", Group::Humanoid, Tier::Hard},
     {"construct_guardian_melee/construct_melee", Group::Humanoid},
     {"construct_guardian_melee_med/construct_melee_medium", Group::Humanoid},
-    {"construct_guardian_melee_hard/construct_melee_hard", Group::Humanoid},
+    {"construct_guardian_melee_hard/construct_melee_hard", Group::Humanoid, Tier::Hard},
     {"construct_guardian_range/construct_range", Group::Humanoid},
     {"construct_guardian_range_med/construct_range_medium", Group::Humanoid},
-    {"construct_guardian_range_hard/construct_range_hard", Group::Humanoid},
+    {"construct_guardian_range_hard/construct_range_hard", Group::Humanoid, Tier::Hard},
     {"construct_guardian_common/construct_guardian_common", Group::Humanoid},
     {"constructsoldier_dlc60/construct_soldier", Group::Humanoid},
-    {"constructsoldier_dlc60/construct_soldier_hard", Group::Humanoid},
+    {"constructsoldier_dlc60/construct_soldier_hard", Group::Humanoid, Tier::Hard},
     {"constructrange_dlc60/construct_range_dlc60", Group::Humanoid},
-    {"constructrange_dlc60/construct_range_hard_dlc60", Group::Humanoid},
+    {"constructrange_dlc60/construct_range_hard_dlc60", Group::Humanoid, Tier::Hard},
     {"stalker/stalker", Group::Humanoid},
     {"stalker_med/stalker_med", Group::Humanoid},
-    {"stalker_hard/stalker_hard", Group::Humanoid},
-    {"stalker_hard/stalker_ice", Group::Humanoid},
+    {"stalker_hard/stalker_hard", Group::Humanoid, Tier::Hard},
+    {"stalker_hard/stalker_ice", Group::Humanoid, Tier::Hard},
     {"stalker_undead/stalker_undead", Group::Humanoid},
     {"stalker_common/stalker_common", Group::Humanoid},
     // elite
     {"skeleton_general/skeleton_general", Group::Elite},
-    {"skeleton_general/skeleton_general_hard", Group::Elite},
+    {"skeleton_general/skeleton_general_hard", Group::Elite, Tier::Hard},
     {"undead_general/undead_general", Group::Elite},
     {"construct_guardian_champion/construct_champion", Group::Elite},
     {"construct_guardian_champion_med/construct_champion_medium", Group::Elite},
-    {"construct_guardian_champion_hard/construct_champion_hard", Group::Elite},
+    {"construct_guardian_champion_hard/construct_champion_hard", Group::Elite, Tier::Hard},
     {"legion_champion/legion_champion", Group::Elite},
     {"legionguard_dlc90/legion_guard", Group::Elite},
-    {"legionguard_dlc90/legion_guard_hard", Group::Elite},
+    {"legionguard_dlc90/legion_guard_hard", Group::Elite, Tier::Hard},
     {"iceskeleton_dlc/iceskeleton_champion_dlc", Group::Elite},
     // large
     {"scarab_hulk/scarab_hulk", Group::Large},
@@ -106,7 +115,7 @@ inline constexpr ClassEntry kClasses[] = {
     {"undead_abomination/undead_abomination", Group::Large},
     // flying
     {"stinger/stinger", Group::Flying},
-    {"stinger_hard/stinger_hard", Group::Flying},
+    {"stinger_hard/stinger_hard", Group::Flying, Tier::Hard},
     {"stinger_dlc60/stinger_dlc60", Group::Flying},
     {"vengeful_spirit/vengeful_spirit", Group::Flying},
 };
@@ -126,10 +135,27 @@ inline bool SameText(std::string_view a, std::string_view b) {
     return true;
 }
 
-inline Group GroupOf(std::string_view cls) {
+inline const ClassEntry* Find(std::string_view cls) {
     for (const ClassEntry& e : kClasses)
-        if (SameText(cls, e.cls)) return e.group;
-    return Group::None;
+        if (SameText(cls, e.cls)) return &e;
+    return nullptr;
+}
+
+inline Group GroupOf(std::string_view cls) {
+    const ClassEntry* e = Find(cls);
+    return e ? e->group : Group::None;
+}
+
+inline Tier TierOf(std::string_view cls) {
+    const ClassEntry* e = Find(cls);
+    return e ? e->tier : Tier::Normal;
+}
+
+// Two listed types that may stand in for each other: same size group and same tier.
+inline bool Compatible(std::string_view a, std::string_view b) {
+    const ClassEntry* x = Find(a);
+    const ClassEntry* y = Find(b);
+    return x && y && x->group == y->group && x->tier == y->tier;
 }
 
 // FNV-1a over the lower-case text, then a final mix. Stable across runs and builds (the "same swaps" option).
@@ -176,7 +202,7 @@ enum class Outcome {
     Kept,           // the draw picked the original type (index = its candidate, or -1)
     Named,          // scripted enemy (NPCName): never touched
     NotListed,      // not a regular enemy type in kClasses (bosses, NPCs, ...)
-    NoAlternative,  // no other loaded type of the same group with the same emerge state
+    NoAlternative,  // no other loaded type of the same group and tier with the same emerge state
 };
 
 inline const char* OutcomeText(Outcome o) {
@@ -185,7 +211,7 @@ inline const char* OutcomeText(Outcome o) {
         case Outcome::Kept: return "kept (drawn)";
         case Outcome::Named: return "kept (named by the level's scripts)";
         case Outcome::NotListed: return "kept (not a listed regular enemy)";
-        case Outcome::NoAlternative: return "kept (no other loaded type of its size and emerge state)";
+        case Outcome::NoAlternative: return "kept (no other loaded type of its size, tier and emerge state)";
     }
     return "?";
 }
@@ -196,7 +222,7 @@ struct Decision {
     int eligible = 0;  // distinct types it was drawn from (the original included)
 };
 
-// A candidate qualifies when it is listed in the same group, uses the same emerge state (a spawn that rises out of
+// A candidate qualifies when it is listed in the same group and tier (Compatible), uses the same emerge state (a spawn that rises out of
 // the ground or drops from the air plays that state on the new type, so the new type must be one the level uses it
 // with), and is resident. Duplicates (same type) count once. The original type takes part in the draw, so some
 // spawns keep it. Rendezvous hashing: each type scores Mix(key ^ Hash(type)) and the highest wins, so a type coming
@@ -216,7 +242,7 @@ inline Decision Pick(const Request& r, const std::vector<Candidate>& cands) {
     bool originalIn = false;
     for (int i = 0; i < static_cast<int>(cands.size()); ++i) {
         const Candidate& c = cands[i];
-        if (!c.resident || GroupOf(c.cls) != g || !SameText(c.emerge, r.emerge)) continue;
+        if (!c.resident || !Compatible(c.cls, r.cls) || !SameText(c.emerge, r.emerge)) continue;
         bool dup = false;
         for (int k : picked) dup |= SameText(cands[k].cls, c.cls);
         if (dup) continue;
