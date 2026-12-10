@@ -82,7 +82,7 @@ PROBES = [
     Probe('headpiece', 'DS2Fix_headpiecetest', 'quick=1', 'steady', 13, 'HeadPieceTest',
           'Hide head piece on / off on the Abyssal shoulders'),
     Probe('minimap', 'DS2Fix_minimaptest', 'sizes=2560x1080,3840x1080,1920x1200', 'played', 43, 'MinimapTest',
-          'minimap markers at 21:9 / 32:9 / 16:10 (live resolution changes)'),
+          'minimap markers at 21:9 / 32:9 / 16:10 (live resolution changes, sizes that fit the monitor)'),
     Probe('pause', 'DS2Fix_pausetest', '', 'pause', 18, 'PauseTest',
           'pause menu 7 openings: no row flicker, DS2Fix rows, the rows-missing fallback'),
     Probe('rename', 'DS2Fix_renametest', '', 'first', 32, 'RenameTest',

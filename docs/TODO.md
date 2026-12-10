@@ -289,10 +289,23 @@ Open decisions:
 - [ ] **Gear icon 2 px (y 57 vs 55) for 8 frames after a pause menu opens** (2026-12-09, regress-2026-12-09-2, after
   pause open 3): reproducible in both runs; compare with the F2 switch of the HUD-start fix off to see whether it's
   older; log the game's own gear box frame by frame around the pause menu. (HudStartTest logs these windows as INFO.)
-- [ ] **Regression run: the minimap check's live resolution switches** (2026-12-09): it switches to sizes the
-  display lacks (3840x1080 ended at a 3620x2036 back buffer) and shows a frame of garbage at each switch, which
-  looks like a broken GPU to anyone watching. Use only display modes the monitor has (or windowed sizes that fit),
-  or run it last; keep its coverage (16:9, 16:10, 21:9, 32:9 placement).
+  2026-12-10 (work/uibatch): not seen with the user's DS2Fix.ini (3 pause openings, no gear viewport change); the gear
+  box follows its measured content (c 76.75,0 -> 91,4.01 right after Continue moved it 57 -> 59). Cause found
+  (regress-2026-12-10-2 / -3, temporary per-frame log of the gear box inputs): DS2Fix's. The gear box is placed from
+  the icon movie's measured content (Measure, getBounds of _root), which has two states: 91,4 209x276 stage units at
+  rest and 76.8,0 223x280 for a few seconds after a menu closes (and after Continue). SteadyRect takes a new one after
+  2 s, so after some pause openings the anchor switches and the box moves 2 px (y 57 -> 55 at 1440p), and back about
+  20 s later. Tried: the hold on HUD update time instead of the wall clock (a pause no longer counts as held): the
+  after-menu state still lasts over 2 s of gameplay, so it only moved the switch later (62 wrong frames instead of 2):
+  reverted. The fix that would hold: anchor the gear icon on a part of its art that doesn't change with that state
+  (GearIconArt: the icon art's box, already measured for the pips) instead of the movie's whole bounds; that moves
+  every gear placement (presets, corners, followers), so it needs its own change and a full HUD regression run.
+- [ ] **Regression run: the minimap check's live resolution switches** (2026-12-09; built on work/uibatch 2026-12-10):
+  minimaptest now uses only sizes the monitor holds (minimaplogic::FitToMonitor, unit tested): a larger one becomes
+  the largest of its shape that fits (3840x1080 -> 2560x720 on a 2560x1440 monitor; logged `MinimapTest: ... is larger
+  than the ... monitor`), so 16:9, 16:10, 21:9 and 32:9 placement stay covered. (A size larger than the monitor gave
+  the 3620x2036 back buffer: Windows caps the window the game sizes.) Left: whether a frame of garbage still shows at
+  a switch to a size that fits (only visible to someone watching the game).
 - [ ] **Option to hide the dark fade at the bottom in dialogue** (2026-12-09, the user): when a subtitle shows, the
   bottom of the screen darkens. Not DS2Fix's subtitle background box (the user, a different thing): the game's own
   dialogue / subtitle gradient. Find the clip that draws it (subtitle or conversation movie), then a setting to

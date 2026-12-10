@@ -88,7 +88,7 @@ The game launch (tools/regress.py, launch tag R; times from the launch, planned)
 | from launch, RESULT ~311 | hudtest's HudStartTest | every world entry (Continue), load / travel (the goto) and resolution change (minimaptest): no HUD frame drawn in a wrong layout before the finished one; pause-menu windows logged as INFO |
 | 132-215 | hudtest showall=1 | every HUD preset x 4 corners x scales: parts on screen, where the logic puts them, no new overlaps |
 | 221-234 | headpiecetest quick=1 | Hide head piece: Abyssal shoulders (memory), off: the head piece drawn; on: out of the scene, the pauldron drawn; off again: back |
-| 241-284 | minimaptest | minimap markers at 21:9 / 32:9 / 16:10 (live resolution changes, never saved) |
+| 241-284 | minimaptest | minimap markers at 21:9 / 32:9 / 16:10 (live resolution changes, never saved; only sizes the monitor holds: a larger one becomes the largest of its shape that fits, e.g. 3840x1080 -> 2560x720 on a 2560x1440 monitor) |
 | 290-308 | pausetest | pause menu 7 openings: no row flicker, DS2Fix's rows correct, the rows-missing fallback |
 | 317-349 | renametest | possessed weapon renaming: Change Name in the popup, the editor (typed keys, the menu key stays text), the name in item, grid and header; named once (greyed Upgrade, no Change Name), Cancel, the longest name that fits the header, an empty name back to the weapon's own; name and level put back |
 | 350-410 | tools/modmenutest.ps1 -Attach | Mod Settings page: every tab's layout, tooltips below their row, every setting has a row, a toggle written and restored byte for byte, Esc back to the pause menu and to gameplay |

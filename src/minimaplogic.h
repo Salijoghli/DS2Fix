@@ -125,4 +125,21 @@ inline StageMap ShowAll(double w, double h) {
 inline bool Outside(double x, double y, const Circle& c, double tol) {
     return std::hypot(x - c.x, y - c.y) > c.r + tol;
 }
+// The probe's live sizes (minimaptest.cpp) on the monitor it runs on: a size the monitor holds (w <= monW, h <= monH)
+// stays; a larger one (3840x1080 on a 2560x1440 monitor ended at a 3620x2036 back buffer and showed a garbage frame
+// at the switch) becomes the largest size of the same shape that fits, both sides even (32:9 on 2560x1440: 2560x720).
+// Unknown monitor (0): as asked.
+struct FitSize {
+    int w = 0, h = 0;
+    bool changed = false;
+};
+inline FitSize FitToMonitor(int w, int h, int monW, int monH) {
+    FitSize f{w, h, false};
+    if (w <= 0 || h <= 0 || monW <= 0 || monH <= 0 || (w <= monW && h <= monH)) return f;
+    double k = std::min(static_cast<double>(monW) / w, static_cast<double>(monH) / h);
+    f.w = static_cast<int>(std::floor(w * k / 2)) * 2;
+    f.h = static_cast<int>(std::floor(h * k / 2)) * 2;
+    f.changed = true;
+    return f;
+}
 }  // namespace minimaplogic
