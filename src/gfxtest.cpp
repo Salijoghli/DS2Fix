@@ -150,7 +150,7 @@ bool g_cascadesOnly = false;
 // a hold or a sweep step is logged: scene luma, draw calls / clears into the sun shadow atlas
 // (d3d9hook::LastAtlasFrame), the sun shadow setup's counters (shadows::GetSetupStats) and the cascades as fitted; a
 // luma step with the camera still is logged as a TOGGLE with both frames saved.
-bool g_watch = false, g_watchMove = false;
+bool g_watch = false, g_watchMove = false, g_watchHw = false;
 int g_watchHold = 600;
 struct WatchPose {
     float yaw, pitch;  // absolute
@@ -2100,7 +2100,32 @@ void WatchFrame(const Capture& cap, const OrbitPose& p) {
                   at.clears, at.binds, st.entries - g_prevSetup.entries, st.offDisabled - g_prevSetup.offDisabled,
                   st.offIntensity - g_prevSetup.offIntensity, st.offView - g_prevSetup.offView, st.setups - g_prevSetup.setups,
                   st.fits - g_prevSetup.fits, st.lastEnabled, st.lastShadows, st.lastIntensity, st.lastViewFlag, fs.serial, fs.count);
-    logger::Write(b + cas + "; setups " + fixes::shadows::SetupEntriesSince(g_prevSetup.entries));
+    // Words of the sun data (0x00..0x100) and of the view (0x00..0x200) that changed since the last frame (watch only).
+    static uint32_t prevSun[64], prevView[128];
+    static uintptr_t prevSunPtr = 0, prevViewPtr = 0;
+    std::string diff;
+    auto diffWords = [&diff](const char* what, uintptr_t base, uint32_t* prev, int n, uintptr_t& prevPtr) {
+        if (!base) return;
+        __try {
+            for (int i = 0; i < n; ++i) {
+                uint32_t v = reinterpret_cast<const uint32_t*>(base)[i];
+                if (prevPtr == base && v != prev[i]) {
+                    char t[64];
+                    std::snprintf(t, sizeof t, " %s+%#x %#x->%#x", what, i * 4, prev[i], v);
+                    if (diff.size() < 900) diff += t;
+                }
+                prev[i] = v;
+            }
+            prevPtr = base;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    };
+    diffWords("sun", fixes::shadows::LastSetupSun(), prevSun, 64, prevSunPtr);
+    diffWords("view", fixes::shadows::LastSetupView(), prevView, 128, prevViewPtr);
+    auto zs = fixes::shadows::GetZoneStats();
+    char z[120];
+    std::snprintf(z, sizeof z, "; zone types %#x combined %d", zs.lastMask, zs.lastCombined);
+    logger::Write(b + cas + z + "; setups " + fixes::shadows::SetupEntriesSince(g_prevSetup.entries) + "; changed:" + diff);
     g_prevSetup = st;
     if (!cap.ok()) return;  // a frame without a capture: logged only
     const float turned = std::max(std::fabs(WrapDeg(yaw - g_prevYaw)), std::fabs(pitch - g_prevPitch));
@@ -2109,8 +2134,8 @@ void WatchFrame(const Capture& cap, const OrbitPose& p) {
     if (g_prevLuma >= 0 && lu >= 0 && (still ? std::fabs(lu - g_prevLuma) >= 5.0f : turned < 3.0f && std::fabs(lu - g_prevLuma) >= 7.0f)) {
         ++g_toggles;
         char t[200];
-        std::snprintf(t, sizeof t, "GfxTest: TOGGLE at %s frame %d: luma %.1f -> %.1f (%s), camera turned %.2f deg", OrbitTag(p).c_str(),
-                      g_holdTotal - g_holdLeft, g_prevLuma, lu, lu > g_prevLuma ? "lit: shadow OFF" : "shadow ON", turned);
+        std::snprintf(t, sizeof t, "GfxTest: TOGGLE at %s frame %d: luma %.1f -> %.1f (%s), camera turned %.2f deg",
+                      OrbitTag(p).c_str(), g_holdTotal - g_holdLeft, g_prevLuma, lu, lu > g_prevLuma ? "lit: shadow OFF" : "shadow ON", turned);
         logger::Write(t);
         if (g_toggleShots < 12) {
             ++g_toggleShots;
@@ -3078,7 +3103,7 @@ void Tick(IDirect3DDevice9* dev) {
                 if (!g_bisect && !g_watch) ReportCascades();
                 if (g_cascadesOnly) ReportNear();
                 if (g_watch)
-                    Report(g_toggles ? "FAIL" : "PASS", "Sun shadow steady with the camera still (watch)",
+                    Report(g_toggles ? "FAIL" : "PASS", "Sun shadow steady (watch)",
                            std::to_string(g_toggles) + " toggle(s) (TOGGLE lines in DS2Fix.log, toggle*_a/_b.bmp) over " +
                                std::to_string(g_watchAbs.size()) + " pose(s)");
                 if (g_bisect || g_cascadesOnly) {
@@ -3225,7 +3250,7 @@ void Tick(IDirect3DDevice9* dev) {
                         g_prevSetup = fixes::shadows::GetSetupStats();
                         d3d9hook::SetAtlasSize(static_cast<unsigned>(fixes::shadows::GetTestState().usedSize * 2));
                         if (g_watchPlan[g_orbitIdx].gameEyeHalf)
-                            if (uintptr_t v = fixes::shadows::LastSetupView()) HwArm(v + 0x14);
+                            if (uintptr_t v = fixes::shadows::LastSetupView(); v && g_watchHw) HwArm(v + 0x14);
                         g_sub = 14;
                         return;
                     }
@@ -3311,7 +3336,9 @@ void Tick(IDirect3DDevice9* dev) {
                     return;
                 case 14: {  // watch: one frame of the hold
                     const WatchPose& w = g_watchPlan[g_orbitIdx];
-                    if (w.gameEyeHalf && g_holdLeft == g_holdTotal / 2) fixes::shadows::SetTestGameEye(true);
+                    if (w.gameEyeHalf && g_holdLeft == g_holdTotal / 2) {
+                        fixes::shadows::SetTestGameEye(true);
+                    }
                     // A capture every 4th frame only: one every frame halves the frame rate (the user plays at 60).
                     const int fi = g_holdTotal - g_holdLeft;
                     if (w.gameEyeHalf && g_hwAddr.load() && fi == 60) {  // who reads the flag: 3 frames of read/write hits
@@ -3489,6 +3516,7 @@ void Install(const std::wstring& gameDir) {
     g_shadowsOnly = g_cascadesOnly || std::strstr(buf, "shadows") != nullptr;
     g_watch = std::strstr(buf, "watch") != nullptr;
     g_watchMove = std::strstr(buf, " move") != nullptr;
+    g_watchHw = std::strstr(buf, "hwwatch") != nullptr;     // the data breakpoint on the view's zone type
     if (g_watch) {
         if (const char* h = std::strstr(buf, "hold=")) g_watchHold = std::clamp(std::atoi(h + 5), 10, 6000);
         bool sweep = std::strstr(buf, "sweep") != nullptr;

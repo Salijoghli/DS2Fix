@@ -491,6 +491,9 @@ Open decisions:
   exactly when the view's zone type (view+0x14, written at 0x1409BBE25 from the camera's zones) is 2 instead of 1;
   shadow map still drawn every frame. Next: find the reader of view+0x14 that drops the shadow (read breakpoint, now
   safe), then the fix behind an F2 Testing switch (development.md "Whole sun shadow on / off").
+  Follow-up: the shadow is off exactly while the camera is also inside one type-2 zone; forcing the type to 1 (view,
+  manager, the zone's environment) does not stop it. Next: what that zone's membership switches (its lights / light
+  mask), development.md.
 - [ ] **Controller test**: gear buttons, menu scrolling, XInput, Steam Input in the background, plug / unplug mid-session
   (`Input: controller slot ...` lines); then remove the controller gear-button settings. (2026-11-28)
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.

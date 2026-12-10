@@ -76,7 +76,16 @@ SetupStats GetSetupStats();
 // "[sun <addr> view <addr> en <0/1> sh <0/1> in <intensity> SLOT|no slot]" each (SLOT = it got the view's one sun slot
 // and set up its shadow cascades).
 std::string SetupEntriesSince(uint32_t afterSeq);
-uintptr_t LastSetupView();  // the view of the last sun setup call (0 before one)
+uintptr_t LastSetupView();
+uintptr_t LastSetupSun();   // the sun data of the last sun setup call (0 before one)  // the view of the last sun setup call (0 before one)
+// Zone types round the camera (graphics self-test probe, see shadows.cpp). Any thread.
+struct ZoneStats {
+    bool hooked;
+    uint32_t frames;    // zone updates given to the view
+    int lastCombined;   // the combined type the game gave the view (1 = sun with shadow, 2 = without, 0 = no sun)
+    unsigned lastMask;  // zone types round the camera at the last update (bit per type)
+};
+ZoneStats GetZoneStats();
 struct NearStats {
     uint32_t pulls;   // cascade fits whose near plane was moved
     float pullMax;    // the largest move (world units)

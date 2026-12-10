@@ -678,6 +678,18 @@ inline constexpr PatchSpec kSunCascadeEye{
 inline constexpr PatchSpec kSunSetup{
     "shadows.sunSetup", "48 8B C4 48 89 58 10 48 89 70 18 55 57 41 54 41 56 41 57 48 8D 68 A1 48 81 EC B0 00 00 00 80 79 18 00",
     0, 0x7CC8C8, 0};
+// Zone lighting (fixes/shadows.cpp, the sun shadow at zone edges). The per-frame zone update (0x1409BB778) finds the
+// zones round the camera and combines their types into [mgr+0x18] (0x1409BBEAC, once per zone: the first zone's type,
+// a zone of another type makes it 2), then gives it to the view at +0x14: 1 = the sun with its shadow, 2 = the sun
+// without it (also the value with no zone), 0 = no sun. Start of the combine: `or dword ptr [rdi+0x18], -1`.
+inline constexpr PatchSpec kZoneCombineStart{
+    "shadows.zoneCombineStart", "83 4F 18 FF 45 8B FC 44 39 67 38", 0, 0x9BBCBE, 0};
+// The combine of one zone (0x1409BBEAC, rcx = zone manager, r8 = zone; the zone's type = its vtable +8): entry.
+inline constexpr PatchSpec kZoneCombine{
+    "shadows.zoneCombine", "4C 89 4C 24 20 4C 89 44 24 18 48 89 54 24 10 53 55 56 57 48 83 EC 58 8B 41 10", 0, 0x9BBEAC, 0};
+// The combined type given to the view: `mov [r14+0x14], eax` (r14 = view).
+inline constexpr PatchSpec kZoneToView{
+    "shadows.zoneToView", "8B 47 18 48 8D 55 D0 4D 8B CE 41 89 46 14 4C 8B 47 28", 10, 0x9BBE25, 0};
 // Sun cascade fit (0x140821400): `movss [rdi+0xDC], xmm0`, the store of the cascade's near plane (xmm0 = the nearest
 // slice corner's depth - 18, clamped at 0; rdi = cascade light), right before 0x140821244 builds the projection.
 inline constexpr PatchSpec kSunCascadeNear{
@@ -2043,7 +2055,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,

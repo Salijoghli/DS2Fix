@@ -30,6 +30,13 @@
 // the depth range then follows the slice as it does at the game's FOV, and nothing changes while the slice fits
 // (game FOV, cutscenes, and the near cascades at any FOV).
 //
+// Zone types round the camera (graphics self-test probe, no fix). Each frame the zone update (0x1409BB778) combines
+// the types of the zones round the camera (0x1409BBEAC: zone vtable +8, which reads the zone environment's +0x102;
+// the first zone's type, 2 as soon as one of another type is there too) and gives it to the view (+0x14, 0x1409BBE25).
+// At the Tree of Death entrance the whole sun shadow goes off exactly while the camera is also inside one type-2 zone
+// (2026-12-10). Forcing the view's value, the manager's value, or that zone's environment type to 1 did not stop it:
+// the switch comes from the zone's membership itself, not from the type (docs/development.md).
+//
 // Sun cascade near plane (graphics self-test probe only; measured 2026-12-10, no fix). After placing the shadow camera
 // the fit transforms the slice's corners into light space and sets the depth range to them: near = the nearest
 // corner's depth - 18 units (0.00045 of the 40000-unit depth scale at 0x1416B4298), clamped at 0, stored at
@@ -60,7 +67,8 @@
 
 namespace fixes::shadows {
 namespace {
-SafetyHookMid g_hook, g_sunAnglesHook, g_sunFitHook, g_fitDoneHook, g_eyeHook, g_nearHook, g_setupHook;
+SafetyHookMid g_hook, g_sunAnglesHook, g_sunFitHook, g_fitDoneHook, g_eyeHook, g_nearHook, g_setupHook, g_zoneStartHook,
+    g_zoneCombineHook, g_zoneViewHook;
 
 // Sun probes (GetSunState). Written by the game / render thread, read by the self-test; a torn read only blurs one
 // sample, so plain atomics per value are enough.
@@ -154,6 +162,52 @@ void MarkReached(uintptr_t sun) {
             return;
         }
     }
+}
+
+// ---- zone types round the camera (graphics self-test probe; render thread: the zone update)
+unsigned g_zoneMask = 0;  // zone types seen since the combine started (render thread only)
+std::atomic<uint32_t> g_zoneFrames{0};
+std::atomic<int> g_zoneLastCombined{-1};
+std::atomic<unsigned> g_zoneLastMask{0};
+void OnZoneCombineStart(SafetyHookContext&) { g_zoneMask = 0; }
+void OnZoneCombine(SafetyHookContext& ctx) {
+    const uintptr_t zone = ctx.r8;
+    if (!zone) return;
+    // The zone's type, as the combine itself asks it (vtable +8, a getter).
+    auto getType = *reinterpret_cast<int (**)(uintptr_t)>(*reinterpret_cast<const uintptr_t*>(zone) + 8);
+    const int t = getType(zone);
+    if (t >= 0 && t < 8) g_zoneMask |= 1u << t;
+    // Self-test diagnosis: the zones seen and their environment (vtable +0x40), first few of each kind.
+    static std::atomic<int> logged{0};
+    static uintptr_t seenZones[64] = {};
+    for (auto& z : seenZones) {
+        if (z == zone) return;
+        if (!z) {
+            z = zone;
+            break;
+        }
+    }
+    if (t != 1 && logged.fetch_add(1) < 8) {
+        auto getEnv = *reinterpret_cast<uintptr_t (**)(uintptr_t)>(*reinterpret_cast<const uintptr_t*>(zone) + 0x40);
+        const uintptr_t env = getEnv(zone);
+        const uintptr_t mgrVt = *reinterpret_cast<const uintptr_t*>(ctx.rcx);
+        const uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+        std::string bytes;
+        if (env)
+            for (int o = 0xF0; o < 0x120; ++o) bytes += std::to_string(*reinterpret_cast<const uint8_t*>(env + o)) + " ";
+        logger::Info("Shadows: zone {:#x} type {} vtable {:#x} env {:#x} (vtable {:#x}) env+0xf0..0x11f: {}env+0x108 {:#x}; manager "
+                     "vtable {:#x} (+0x28 -> {:#x})",
+                     zone & 0xFFFFFFF, t, *reinterpret_cast<const uintptr_t*>(zone) - base + 0x140000000, env & 0xFFFFFFF,
+                     env ? *reinterpret_cast<const uintptr_t*>(env) - base + 0x140000000 : 0, bytes,
+                     env ? *reinterpret_cast<const uint32_t*>(env + 0x108) : 0, mgrVt - base + 0x140000000,
+                     *reinterpret_cast<const uintptr_t*>(mgrVt + 0x28) - base + 0x140000000);
+    }
+}
+void OnZoneToView(SafetyHookContext& ctx) {
+    const int combined = static_cast<int>(ctx.rax & 0xFFFFFFFF);
+    g_zoneFrames.fetch_add(1, std::memory_order_relaxed);
+    g_zoneLastCombined.store(combined, std::memory_order_relaxed);
+    g_zoneLastMask.store(g_zoneMask, std::memory_order_relaxed);
 }
 
 // ---- near plane
@@ -287,6 +341,18 @@ void DoInstall() {
     if (uintptr_t a = memory::Resolve(patches::kSunCascadeEye)) g_eyeHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnCascadeEye);
     logger::Write(g_eyeHook ? "Shadows: sun cascade shadow camera kept behind the whole view slice (wide FOV)"
                             : "Shadows: sun cascade fix NOT applied (wide FOV can lose far shadows)");
+    {
+        uintptr_t a1 = memory::Resolve(patches::kZoneCombineStart), a2 = memory::Resolve(patches::kZoneCombine),
+                  a3 = memory::Resolve(patches::kZoneToView);
+        if (a1 && a2 && a3) {
+            g_zoneStartHook = safetyhook::create_mid(reinterpret_cast<void*>(a1), OnZoneCombineStart);
+            g_zoneCombineHook = safetyhook::create_mid(reinterpret_cast<void*>(a2), OnZoneCombine);
+            g_zoneViewHook = safetyhook::create_mid(reinterpret_cast<void*>(a3), OnZoneToView);
+        }
+        logger::Write(g_zoneStartHook && g_zoneCombineHook && g_zoneViewHook
+                          ? "Shadows: zone type probe hooked (graphics self-test)"
+                          : "Shadows: zone type probe NOT hooked (graphics self-test only)");
+    }
     if (uintptr_t a = memory::Resolve(patches::kSunCascadeNear)) g_nearHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnCascadeNear);
     logger::Write(g_nearHook ? "Shadows: sun cascade near plane probe hooked (graphics self-test)"
                              : "Shadows: sun cascade near plane probe NOT hooked (graphics self-test only)");
@@ -353,6 +419,13 @@ std::string SetupEntriesSince(uint32_t afterSeq) {
 uintptr_t LastSetupView() {
     const uint32_t last = g_setupEntries.load(std::memory_order_acquire);
     return last ? g_entries[last % 16].view.load(std::memory_order_relaxed) : 0;
+}
+ZoneStats GetZoneStats() {
+    return {g_zoneStartHook && g_zoneCombineHook && g_zoneViewHook, g_zoneFrames.load(), g_zoneLastCombined.load(), g_zoneLastMask.load()};
+}
+uintptr_t LastSetupSun() {
+    const uint32_t last = g_setupEntries.load(std::memory_order_acquire);
+    return last ? g_entries[last % 16].sun.load(std::memory_order_relaxed) : 0;
 }
 NearStats GetNearStats() { return {g_nearPulls.load(), g_nearPullMax.load()}; }
 

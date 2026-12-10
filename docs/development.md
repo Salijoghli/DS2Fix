@@ -3474,8 +3474,20 @@ zone of another type makes it 2. So view+0x14 = the camera's zone type, 2 = "mix
 orbit camera's position moves in and out of a second zone (its type differs) as the camera turns, and the game then
 renders the sun without its shadow. The sun setup only checks view+0x14 != 0. Not yet found: the reader that skips the
 sun shadow when it is 2 (a read/write breakpoint run crashed: the probe's handler read the watched address and recursed
-into a stack overflow; fixed in the probe, the dump is in the session folder). Fix direction once the reader is known:
-keep the sun's shadow when the camera's zone type is mixed (2) and the sun is set up with shadows.
+into a stack overflow; fixed in the probe, the dump is in the session folder).
+Follow-up (T7-T13, same spot, slow turn):
+- Readers of view+0x14 in 3 frames: only the sun setup's own check (0x1407CC91E) and a copy in a system DLL
+  (0x7FFF21B43E1D, memcpy of the view): nothing else reads it in place.
+- Zone types round the camera (new probe at 0x1409BBCBE / 0x1409BBEAC / 0x1409BBE25): shadowed frames have only
+  outdoor zones (mask 0x2), flat ones have one more zone of type 2 (mask 0x6). The type comes from the zone
+  environment's +0x102 (outdoor ones: 1; the extra zone: 2, environment id 2, light mask +0x108 = 4).
+- Tried as fixes, each with the slow turn, half the hold on / half off: the view's value forced to 1 (16 toggles on,
+  20 off), plus the manager's [mgr+0x18] (9 on, 14 off), plus that zone's environment type set to 1 (9 on, 14 off).
+  None stops it: the switch comes from the camera being inside that zone (what the zone does when the camera enters
+  it), not from the type value. No fix shipped; the probe stays (gfxtest watch logs the zone mask per frame).
+Next: what entering the type-2 zone switches (its environment's lights, +0x98 list, and light mask +0x108 = 4: the
+zone update clears flag 4 at light+0x70 of other zones' lights and calls their vtable +0x10, 0x1409BBD71..), e.g. the
+sun's own light in the outdoor environment being dropped while the camera is in that zone.
 
 ## Research: FPS drop at the Lord of Bones throne climb
 

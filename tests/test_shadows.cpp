@@ -21,3 +21,4 @@ TEST_CASE("sun cascade near plane: the game's value kept when there is nothing t
     CHECK(std::isnan(PulledNear(nan, 1e30f)));      // a bad fit is left to the game
     CHECK(PulledNear(19500.0f, nan) == 19500.0f);
 }
+
