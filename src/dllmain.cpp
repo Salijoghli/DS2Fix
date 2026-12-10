@@ -300,6 +300,27 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         logger::SetVerbose(config::GetBool(L"Debug", L"VerboseLog", false));
         diag::WriteHeader(g_dir);  // version, PC, game, settings: the top of the log
         logger::Info("DS2Fix loaded");
+        // A launch the test driver gave up on (tools/session/drv.py: Steam started the game only after its wait): quit
+        // at once instead of running unattended. Only while the file is under 5 minutes old, so a later real launch
+        // is never affected; it is deleted either way.
+        {
+            std::wstring cancel = g_dir + L"DS2Fix_cancelledlaunch";
+            WIN32_FILE_ATTRIBUTE_DATA fa;
+            if (GetFileAttributesExW(cancel.c_str(), GetFileExInfoStandard, &fa)) {
+                FILETIME nowFt;
+                GetSystemTimeAsFileTime(&nowFt);
+                ULARGE_INTEGER now{{nowFt.dwLowDateTime, nowFt.dwHighDateTime}},
+                    at{{fa.ftLastWriteTime.dwLowDateTime, fa.ftLastWriteTime.dwHighDateTime}};
+                double age = (static_cast<double>(now.QuadPart) - static_cast<double>(at.QuadPart)) / 1e7;
+                DeleteFileW(cancel.c_str());
+                if (age >= 0 && age < 300) {
+                    logger::Info("DS2Fix: a test launch that was given up {:.0f} s ago started late: quitting", age);
+                    logger::Commit();
+                    TerminateProcess(GetCurrentProcess(), 0);
+                }
+                logger::Info("DS2Fix: an old DS2Fix_cancelledlaunch ({:.0f} s) removed", age);
+            }
+        }
 
         // Import-table hooks must be in place before the game creates its window, D3D9 device and first video, so they're
         // installed here, synchronously. They only rewrite pointers, which is safe under the loader lock.

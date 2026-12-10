@@ -55,7 +55,8 @@ def mirrored_dirs():
 
 
 def game_list():
-    return sorted(os.listdir(drv.G))
+    # drv.CANCEL_FLAG stays where it is (a launch the driver gave up on: a late start must still find it).
+    return sorted(n for n in os.listdir(drv.G) if n != drv.CANCEL_FLAG)
 
 
 def desktop_zips():
