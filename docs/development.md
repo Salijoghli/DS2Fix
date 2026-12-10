@@ -3458,6 +3458,25 @@ of the wall) is not settled. Not reproduced, no fix; the near plane stays the ga
 Open: the game's SSAO and exposure (eye adaptation after looking at the sunlit wall) are not measured by the orbit;
 the player's other spots (report exports) are still to come.
 
+### Whole sun shadow on / off: the camera's zone type (2026-12-10, user's videos, work/shadowdir)
+
+The user's videos (Tree of Death entrance Z2_OS_Tree/-8662,53725,6335 and Z1_OS_06): the entire sun shadow switches
+off and on in one frame. Reproduced in a test session at the Tree spot with `gfxtest -Cascades -OrbitExtra "watch
+move ..."` (camera at the report's angle yaw -83 / pitch -48, turned slowly back and forth): 51 toggles in 40 s, luma
+steps of 10-12 (user: 11-13); with the camera held still (no turn) none. Per frame through every toggle: the sun
+setup runs once (one sun, intensity 0.70, shadows flag 1, it gets the view's sun slot), 4 cascade fits, ~1800-1900
+draw calls into the sun shadow atlas, 6-7 clears: the shadow map is drawn every frame. What flips is the view's
++0x14: 1 in every shadowed frame, 2 in every flat one (52 changes, each at a luma step).
+Writers (hardware write breakpoint on view+0x14, render thread, once per frame each): 0x1409BB888 sets 2, then
+0x1409BBE25 sets [mgr+0x18] when the zone manager (function 0x1409BB778) found zones round the camera. 0x1409BBEAC
+combines the types (zone vtable +8: 0 / 1 / 2) of every zone containing the camera: the first zone's type, a second
+zone of another type makes it 2. So view+0x14 = the camera's zone type, 2 = "mixed / none": at the Tree entrance the
+orbit camera's position moves in and out of a second zone (its type differs) as the camera turns, and the game then
+renders the sun without its shadow. The sun setup only checks view+0x14 != 0. Not yet found: the reader that skips the
+sun shadow when it is 2 (a read/write breakpoint run crashed: the probe's handler read the watched address and recursed
+into a stack overflow; fixed in the probe, the dump is in the session folder). Fix direction once the reader is known:
+keep the sun's shadow when the camera's zone type is mixed (2) and the sun is set up with shadows.
+
 ## Research: FPS drop at the Lord of Bones throne climb
 
 A single Reddit comment: on the DirectX 12 `closed` beta branch (the "Gen9" build, put on PC only in that branch in

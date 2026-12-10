@@ -28,7 +28,23 @@ constexpr int kDevicePresent = 17;
 constexpr int kDeviceCreateTexture = 23;
 constexpr int kDeviceSetDepthStencil = 39;
 constexpr int kDeviceEndScene = 42;
+constexpr int kDeviceClear = 43;
+constexpr int kDeviceDrawPrimitive = 81;
+constexpr int kDeviceDrawIndexedPrimitive = 82;
 
+using Clear_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, DWORD, const D3DRECT*, DWORD, D3DCOLOR, float, DWORD);
+using DrawPrimitive_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT);
+using DrawIndexedPrimitive_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
+Clear_t g_Clear;
+DrawPrimitive_t g_DrawPrimitive;
+DrawIndexedPrimitive_t g_DrawIndexedPrimitive;
+// Sun atlas counting (graphics self-test): render thread writes, Present publishes.
+bool g_atlasCounting = false;
+std::atomic<unsigned> g_atlasSize{0};
+bool g_atlasBound = false;
+int g_atlasDraws = 0, g_atlasClears = 0, g_atlasBinds = 0;
+std::atomic<int> g_pubDraws{0}, g_pubClears{0}, g_pubBinds{0};
+std::atomic<unsigned long long> g_pubFrame{0};
 Direct3DCreate9_t g_Direct3DCreate9;
 CreateDevice_t g_CreateDevice;
 Reset_t g_Reset;
@@ -173,6 +189,11 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMET
 HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* src, const RECT* dst, HWND wnd,
                                       const RGNDATA* dirty) {
     g_presents.fetch_add(1, std::memory_order_relaxed);
+    if (g_atlasCounting) {
+        g_pubDraws.store(g_atlasDraws), g_pubClears.store(g_atlasClears), g_pubBinds.store(g_atlasBinds);
+        g_pubFrame.store(g_presents.load());
+        g_atlasDraws = g_atlasClears = g_atlasBinds = 0;
+    }
     {
         diag::perf::CpuScope scope(diag::perf::kOurPresent);
         for (int i = 0, n = g_listenerCount.load(); i < n; ++i)
@@ -195,7 +216,27 @@ HRESULT STDMETHODCALLTYPE HookEndScene(IDirect3DDevice9* device) {
 // Shadow map spans for the GPU timing (diag/perf).
 HRESULT STDMETHODCALLTYPE HookSetDepthStencil(IDirect3DDevice9* device, IDirect3DSurface9* surface) {
     diag::perf::OnSetDepthStencil(device, surface);
+    if (g_atlasCounting) {
+        D3DSURFACE_DESC d{};
+        unsigned want = g_atlasSize.load(std::memory_order_relaxed);
+        g_atlasBound = surface && want && SUCCEEDED(surface->GetDesc(&d)) && d.Width == want && d.Height == want;
+        if (g_atlasBound) ++g_atlasBinds;
+    }
     return g_SetDepthStencil(device, surface);
+}
+
+HRESULT STDMETHODCALLTYPE HookClear(IDirect3DDevice9* device, DWORD n, const D3DRECT* r, DWORD flags, D3DCOLOR c, float z, DWORD st) {
+    if (g_atlasBound) ++g_atlasClears;
+    return g_Clear(device, n, r, flags, c, z, st);
+}
+HRESULT STDMETHODCALLTYPE HookDrawPrimitive(IDirect3DDevice9* device, D3DPRIMITIVETYPE t, UINT start, UINT count) {
+    if (g_atlasBound) ++g_atlasDraws;
+    return g_DrawPrimitive(device, t, start, count);
+}
+HRESULT STDMETHODCALLTYPE HookDrawIndexedPrimitive(IDirect3DDevice9* device, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
+                                                   UINT start, UINT count) {
+    if (g_atlasBound) ++g_atlasDraws;
+    return g_DrawIndexedPrimitive(device, t, base, minIdx, nv, start, count);
 }
 
 // Only render-target textures are reported (the engine's screen buffers); everything else passes straight through.
@@ -245,6 +286,14 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
             g_EndScene = reinterpret_cast<EndScene_t>(o);
         if (auto o = SwapVtable(*out, kDeviceSetDepthStencil, reinterpret_cast<void*>(&HookSetDepthStencil)))
             g_SetDepthStencil = reinterpret_cast<SetDepthStencil_t>(o);
+        if (g_atlasCounting) {
+            if (auto o = SwapVtable(*out, kDeviceClear, reinterpret_cast<void*>(&HookClear))) g_Clear = reinterpret_cast<Clear_t>(o);
+            if (auto o = SwapVtable(*out, kDeviceDrawPrimitive, reinterpret_cast<void*>(&HookDrawPrimitive)))
+                g_DrawPrimitive = reinterpret_cast<DrawPrimitive_t>(o);
+            if (auto o = SwapVtable(*out, kDeviceDrawIndexedPrimitive, reinterpret_cast<void*>(&HookDrawIndexedPrimitive)))
+                g_DrawIndexedPrimitive = reinterpret_cast<DrawIndexedPrimitive_t>(o);
+            logger::Write("D3D9: sun shadow atlas draw counting on (graphics self-test)");
+        }
         std::wstring mod = ModuleOf(*reinterpret_cast<void**>(*out));  // the module holding the device's vtable
         logger::Info("D3D9: device from {}", mod.empty() ? std::string("no module (the vtable is an overlay's copy?)") : Narrow(mod));
         if (!g_haveDeviceModule.load()) {
@@ -326,4 +375,7 @@ void AddListener(void (*onPresent)(IDirect3DDevice9*), void (*onBeforeReset)()) 
     g_listeners[i] = {onPresent, onBeforeReset};
     g_listenerCount.fetch_add(1);  // published after the slot is written
 }
+void EnableAtlasCounting() { g_atlasCounting = true; }
+void SetAtlasSize(unsigned atlasSize) { g_atlasSize.store(atlasSize); }
+AtlasFrame LastAtlasFrame() { return {g_pubFrame.load(), g_pubDraws.load(), g_pubClears.load(), g_pubBinds.load()}; }
 }  // namespace d3d9hook

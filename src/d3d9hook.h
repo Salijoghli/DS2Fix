@@ -69,4 +69,15 @@ void AddListener(void (*onPresent)(IDirect3DDevice9* device), void (*onBeforeRes
 // format / pool: D3DFORMAT / D3DPOOL values.
 void SetRenderTargetTextureListener(void (*fn)(IDirect3DTexture9* tex, unsigned width, unsigned height, unsigned long usage,
                                                int format, int pool));
+
+// Graphics self-test only (DS2Fix_gfxtest "watch"; call before the device exists): counts, per frame, the draw calls
+// and clears made while a square depth surface of `atlasSize` (the sun cascades' shadow atlas) is bound. Hooks
+// DrawPrimitive / DrawIndexedPrimitive / Clear on the device only when enabled.
+void EnableAtlasCounting();
+void SetAtlasSize(unsigned atlasSize);
+struct AtlasFrame {
+    unsigned long long frame;  // Present count the numbers belong to (the frame before it)
+    int draws, clears, binds;  // draw calls / clears with the atlas bound, times it was bound
+};
+AtlasFrame LastAtlasFrame();
 }  // namespace d3d9hook

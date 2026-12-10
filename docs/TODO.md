@@ -487,6 +487,10 @@ Open decisions:
   near plane pulled back for comparison: no angle loses its sun shadow, the near plane clips nothing (development.md
   "The user's spot, the cascade near plane"). Not reproduced. Regression check: `gfxtest -Cascades -Places shadowdir`
   ("Sun shadow at every camera angle"). Next: the game's SSAO / eye adaptation by angle; the player's spots.
+  2026-12-10 user videos: REPRODUCED at the Tree spot (gfxtest watch with a slow turn): the whole sun shadow goes off
+  exactly when the view's zone type (view+0x14, written at 0x1409BBE25 from the camera's zones) is 2 instead of 1;
+  shadow map still drawn every frame. Next: find the reader of view+0x14 that drops the shadow (read breakpoint, now
+  safe), then the fix behind an F2 Testing switch (development.md "Whole sun shadow on / off").
 - [ ] **Controller test**: gear buttons, menu scrolling, XInput, Steam Input in the background, plug / unplug mid-session
   (`Input: controller slot ...` lines); then remove the controller gear-button settings. (2026-11-28)
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.

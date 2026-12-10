@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 
 namespace fixes::shadows {
 // Idempotent; called from the hook thread and from the D3D9 CreateDevice hook (whichever runs first), so the hook
@@ -61,6 +62,21 @@ bool CascadeNearHooked();
 void SetTestNearPull(float units);
 void SetTestPullNear(bool on);
 void SetTestNoCasters(bool on);
+// Sun shadow setup probe (graphics self-test): counters since the start (any thread reads). entries = calls of the
+// sun shadow setup; the early-outs are counted by the first check that fails (disabled +0x18, intensity <= 0.01
+// +0x24, the view's flag +0x14 zero); setups = reached the light rotation (a view sun slot was free); fits = cascade
+// fits; last* = the values at the last entry (the sun's flags and intensity, its shadow flag +0x19).
+struct SetupStats {
+    uint32_t entries, offDisabled, offIntensity, offView, setups, fits;
+    int lastEnabled, lastShadows, lastViewFlag;
+    float lastIntensity;
+};
+SetupStats GetSetupStats();
+// The sun setup calls after sequence number `afterSeq` (= SetupStats::entries at an earlier read; the last 16 at most):
+// "[sun <addr> view <addr> en <0/1> sh <0/1> in <intensity> SLOT|no slot]" each (SLOT = it got the view's one sun slot
+// and set up its shadow cascades).
+std::string SetupEntriesSince(uint32_t afterSeq);
+uintptr_t LastSetupView();  // the view of the last sun setup call (0 before one)
 struct NearStats {
     uint32_t pulls;   // cascade fits whose near plane was moved
     float pullMax;    // the largest move (world units)

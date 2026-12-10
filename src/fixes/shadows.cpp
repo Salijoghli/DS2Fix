@@ -45,6 +45,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <mutex>
 #include <string>
 
@@ -59,7 +60,7 @@
 
 namespace fixes::shadows {
 namespace {
-SafetyHookMid g_hook, g_sunAnglesHook, g_sunFitHook, g_fitDoneHook, g_eyeHook, g_nearHook;
+SafetyHookMid g_hook, g_sunAnglesHook, g_sunFitHook, g_fitDoneHook, g_eyeHook, g_nearHook, g_setupHook;
 
 // Sun probes (GetSunState). Written by the game / render thread, read by the self-test; a torn read only blurs one
 // sample, so plain atomics per value are enough.
@@ -67,11 +68,13 @@ std::atomic<uint32_t> g_sunSetups{0}, g_sunFits{0};
 std::atomic<float> g_sunA1{0}, g_sunA2{0};
 std::atomic<float> g_sunRows[9];
 
+void (*g_markReached)(uintptr_t sun) = nullptr;  // set below (the setup entry ring)
 void OnSunAngles(SafetyHookContext& ctx) {
     const uintptr_t sun = ctx.rdi;
     g_sunA1.store(*reinterpret_cast<const float*>(sun + 0x1C), std::memory_order_relaxed);
     g_sunA2.store(*reinterpret_cast<const float*>(sun + 0x20), std::memory_order_relaxed);
     g_sunSetups.fetch_add(1, std::memory_order_relaxed);
+    if (g_markReached) g_markReached(sun);
 }
 
 void OnSunCascadeFit(SafetyHookContext& ctx) {
@@ -105,6 +108,52 @@ void OnCascadeEye(SafetyHookContext& ctx) {
     ctx.xmm9.f32[0] -= dir[2] * extra;
     g_eyeMoves.fetch_add(1, std::memory_order_relaxed);
     if (extra > g_eyeExtraMax.load(std::memory_order_relaxed)) g_eyeExtraMax.store(extra, std::memory_order_relaxed);
+}
+
+// ---- sun shadow setup entry (self-test probe)
+std::atomic<uint32_t> g_setupEntries{0}, g_offDisabled{0}, g_offIntensity{0}, g_offView{0};
+std::atomic<int> g_lastEnabled{0}, g_lastShadows{0}, g_lastViewFlag{0};
+std::atomic<float> g_lastIntensity{0};
+// The last 16 entries (which sun light, its flags, whether it got the view's sun slot), for the self-test's per-frame log.
+struct SetupEntry {
+    std::atomic<uint32_t> seq{0};
+    std::atomic<uintptr_t> sun{0}, view{0};
+    std::atomic<int> en{0}, sh{0}, reached{0};
+    std::atomic<float> in{0};
+};
+SetupEntry g_entries[16];
+void OnSunSetup(SafetyHookContext& ctx) {
+    const uintptr_t sun = ctx.rcx, view = ctx.rdx;
+    const uint32_t seq = g_setupEntries.fetch_add(1, std::memory_order_relaxed) + 1;
+    SetupEntry& e = g_entries[seq % 16];
+    e.sun.store(sun, std::memory_order_relaxed);
+    e.view.store(view, std::memory_order_relaxed);
+    e.en.store(*reinterpret_cast<const uint8_t*>(sun + 0x18), std::memory_order_relaxed);
+    e.sh.store(*reinterpret_cast<const uint8_t*>(sun + 0x19), std::memory_order_relaxed);
+    e.in.store(*reinterpret_cast<const float*>(sun + 0x24), std::memory_order_relaxed);
+    e.reached.store(0, std::memory_order_relaxed);
+    e.seq.store(seq, std::memory_order_release);
+    const int en = *reinterpret_cast<const uint8_t*>(sun + 0x18), sh = *reinterpret_cast<const uint8_t*>(sun + 0x19);
+    const float in = *reinterpret_cast<const float*>(sun + 0x24);
+    const int vf = view ? *reinterpret_cast<const int*>(view + 0x14) : 0;
+    g_lastEnabled.store(en, std::memory_order_relaxed);
+    g_lastShadows.store(sh, std::memory_order_relaxed);
+    g_lastIntensity.store(in, std::memory_order_relaxed);
+    g_lastViewFlag.store(vf, std::memory_order_relaxed);
+    if (!en) g_offDisabled.fetch_add(1, std::memory_order_relaxed);
+    else if (!(in > 0.01f)) g_offIntensity.fetch_add(1, std::memory_order_relaxed);
+    else if (!vf) g_offView.fetch_add(1, std::memory_order_relaxed);
+}
+
+void MarkReached(uintptr_t sun) {
+    const uint32_t last = g_setupEntries.load(std::memory_order_relaxed);
+    for (uint32_t k = 0; k < 4 && k < last; ++k) {
+        SetupEntry& e = g_entries[(last - k) % 16];
+        if (e.sun.load(std::memory_order_relaxed) == sun) {
+            e.reached.store(1, std::memory_order_relaxed);
+            return;
+        }
+    }
 }
 
 // ---- near plane
@@ -256,6 +305,8 @@ void DoInstall() {
     // Read-only probes for the graphics self-test (sun direction during a camera orbit).
     if (uintptr_t a = memory::Resolve(patches::kSunAngles)) g_sunAnglesHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnSunAngles);
     if (uintptr_t a = memory::Resolve(patches::kSunCascadeFit)) g_sunFitHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnSunCascadeFit);
+    g_markReached = &MarkReached;
+    if (uintptr_t a = memory::Resolve(patches::kSunSetup)) g_setupHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnSunSetup);
     if (uintptr_t a = memory::Resolve(patches::kSunCascadeFitDone)) g_fitDoneHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnSunCascadeFitDone);
 }
 }  // namespace
@@ -281,6 +332,28 @@ bool CascadeNearHooked() { return static_cast<bool>(g_nearHook); }
 void SetTestNearPull(float units) { g_testNearPull.store(units > 0 ? units : kNearPullAll); }
 void SetTestPullNear(bool on) { g_testPull.store(on); }
 void SetTestNoCasters(bool on) { g_testNoCasters.store(on); }
+SetupStats GetSetupStats() {
+    return {g_setupEntries.load(), g_offDisabled.load(), g_offIntensity.load(), g_offView.load(), g_sunSetups.load(),
+            g_sunFits.load(),     g_lastEnabled.load(), g_lastShadows.load(),  g_lastViewFlag.load(), g_lastIntensity.load()};
+}
+std::string SetupEntriesSince(uint32_t afterSeq) {
+    std::string out;
+    const uint32_t last = g_setupEntries.load(std::memory_order_acquire);
+    for (uint32_t q = std::max(afterSeq + 1, last > 15 ? last - 15 : 1u); q <= last; ++q) {
+        SetupEntry& e = g_entries[q % 16];
+        if (e.seq.load(std::memory_order_acquire) != q) continue;
+        char b[160];
+        std::snprintf(b, sizeof b, "%s[sun %llx view %llx en %d sh %d in %.2f %s]", out.empty() ? "" : " ",
+                      static_cast<unsigned long long>(e.sun.load() & 0xFFFFFF), static_cast<unsigned long long>(e.view.load() & 0xFFFFFF),
+                      e.en.load(), e.sh.load(), e.in.load(), e.reached.load() ? "SLOT" : "no slot");
+        out += b;
+    }
+    return out;
+}
+uintptr_t LastSetupView() {
+    const uint32_t last = g_setupEntries.load(std::memory_order_acquire);
+    return last ? g_entries[last % 16].view.load(std::memory_order_relaxed) : 0;
+}
 NearStats GetNearStats() { return {g_nearPulls.load(), g_nearPullMax.load()}; }
 
 bool GetFitSnapshot(FitSnapshot& out) {

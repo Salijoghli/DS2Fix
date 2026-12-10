@@ -85,6 +85,9 @@
 #include <vector>
 
 #include "config.h"
+#include <tlhelp32.h>
+#include <thread>
+
 #include "d3d9hook.h"
 #include "gfxmetrics.h"
 #include "hudpresetlogic.h"
@@ -139,6 +142,27 @@ bool g_shadowsOnly = false;  // flag file says "shadows": only the shadow-map st
 // Flag file says "cascades" (tools/gfxtest.ps1 -Cascades): only the camera orbit with the sun cascade coverage check
 // (also sets g_shadowsOnly: no setting cases, nothing compared with a Game launch).
 bool g_cascadesOnly = false;
+// Flag file says "watch" (tools/gfxtest.ps1 -OrbitExtra "watch pose=..."): the sun shadow switching off and on as a
+// whole with the camera still (the user's videos, 2026-12-10). The camera is steered to each "pose=<yaw>,<pitch>"
+// (absolute, the game camera's degrees as camera::GameView and the problem report give them) and held there
+// "hold=<frames>" frames (default 600), the first half with DS2Fix's shadow camera fix, the second with the game's
+// distance; "sweep" adds a slow pitch sweep 0..-60 deg before each pose (3 deg steps, 20 frames each). Every frame of
+// a hold or a sweep step is logged: scene luma, draw calls / clears into the sun shadow atlas
+// (d3d9hook::LastAtlasFrame), the sun shadow setup's counters (shadows::GetSetupStats) and the cascades as fitted; a
+// luma step with the camera still is logged as a TOGGLE with both frames saved.
+bool g_watch = false, g_watchMove = false;
+int g_watchHold = 600;
+struct WatchPose {
+    float yaw, pitch;  // absolute
+    int hold;
+    bool gameEyeHalf;  // second half with the game's shadow camera distance
+};
+std::vector<WatchPose> g_watchAbs;
+std::vector<WatchPose> g_watchPlan;  // per g_orbit entry
+int g_holdLeft = 0, g_holdTotal = 0, g_toggles = 0, g_toggleShots = 0;
+float g_prevLuma = -1, g_prevYaw = 0, g_prevPitch = 0;
+Image g_prevThumb;
+fixes::shadows::SetupStats g_prevSetup{};
 // Flag file says "mount": the orbit runs with Death on Despair (the horse camera; the mount key pressed first).
 bool g_mount = false;
 int g_mountTries = 0;
@@ -1972,6 +1996,132 @@ void ReportNear() {
     Report(bad ? "FAIL" : "PASS", name, text);
 }
 
+// Watch: who writes the sun's view flag (view+0x14, 1 with sun shadows, 2 without in the user's spot). A hardware
+// write breakpoint (DR0) on it in every thread of the process while a hold runs; the vectored handler notes where each
+// write came from (the instruction after it) and continues. Test only.
+std::atomic<uintptr_t> g_hwAddr{0};
+std::atomic<bool> g_hwReads{false};  // read/write mode: the handler must not read the address itself (it would re-trigger)
+struct HwHit {
+    std::atomic<uintptr_t> rip{0};
+    std::atomic<uint32_t> count{0};
+    std::atomic<int> value{0};
+    std::atomic<DWORD> tid{0};
+};
+HwHit g_hwHits[24];
+PVOID g_hwVeh = nullptr;
+LONG CALLBACK HwVeh(EXCEPTION_POINTERS* ep) {
+    if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP) return EXCEPTION_CONTINUE_SEARCH;
+    CONTEXT* c = ep->ContextRecord;
+    if (!(c->Dr6 & 1)) return EXCEPTION_CONTINUE_SEARCH;
+    const uintptr_t a = g_hwAddr.load(std::memory_order_relaxed);
+    const uintptr_t rip = c->Rip;
+    for (auto& h : g_hwHits) {
+        uintptr_t cur = h.rip.load(std::memory_order_relaxed);
+        if (cur == rip || (cur == 0 && h.rip.compare_exchange_strong(cur, rip))) {
+            h.count.fetch_add(1, std::memory_order_relaxed);
+            if (a && !g_hwReads.load(std::memory_order_relaxed)) h.value.store(*reinterpret_cast<const int*>(a), std::memory_order_relaxed);
+            h.tid.store(GetCurrentThreadId(), std::memory_order_relaxed);
+            break;
+        }
+    }
+    c->Dr6 = 0;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+// Sets (addr != 0) or clears DR0 in every thread but the helper's own (the caller included: a helper thread does it).
+void HwArm(uintptr_t addr, bool reads = false) {
+    if (!g_hwVeh) g_hwVeh = AddVectoredExceptionHandler(1, HwVeh);
+    g_hwAddr.store(addr);
+    g_hwReads.store(addr && reads);
+    std::thread t([addr, reads] {
+        const DWORD self = GetCurrentThreadId(), pid = GetCurrentProcessId();
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if (snap == INVALID_HANDLE_VALUE) return;
+        THREADENTRY32 te{sizeof te};
+        int n = 0;
+        for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te)) {
+            if (te.th32OwnerProcessID != pid || te.th32ThreadID == self) continue;
+            HANDLE h = OpenThread(THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_SUSPEND_RESUME, FALSE, te.th32ThreadID);
+            if (!h) continue;
+            if (SuspendThread(h) != static_cast<DWORD>(-1)) {
+                CONTEXT c{};
+                c.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+                if (GetThreadContext(h, &c)) {
+                    c.Dr0 = addr;
+                    c.Dr7 = (c.Dr7 & ~0x000F0003ull) | (addr ? (1ull | ((reads ? 3ull : 1ull) << 16) | (3ull << 18)) : 0);  // L0, write (or read/write), 4 bytes
+                    if (SetThreadContext(h, &c)) ++n;
+                }
+                ResumeThread(h);
+            }
+            CloseHandle(h);
+        }
+        CloseHandle(snap);
+        logger::Info("GfxTest: watch: data breakpoint {} in {} thread(s){}", addr ? "set" : "cleared", n,
+                     addr ? (reads ? " on the view flag (view+0x14), reads and writes" : " on the view flag (view+0x14)") : "");
+    });
+    t.join();
+}
+std::string HwHitsText() {
+    std::string o;
+    for (auto& h : g_hwHits) {
+        uintptr_t r = h.rip.load();
+        if (!r) continue;
+        char b[120];
+        std::snprintf(b, sizeof b, "%s%#llx x%u (last value %d, thread %lu)", o.empty() ? "" : "; ", static_cast<unsigned long long>(r),
+                      h.count.load(), h.value.load(), h.tid.load());
+        o += b;
+    }
+    return o.empty() ? "none" : o;
+}
+
+// One frame of a watch hold: measure, log, detect a toggle.
+void WatchFrame(const Capture& cap, const OrbitPose& p) {
+    float yaw = 0, pitch = 0;
+    fixes::camera::GameView(yaw, pitch);
+    float lu = cap.ok() ? SceneLuma(cap.thumb) : -1;
+    auto at = d3d9hook::LastAtlasFrame();
+    auto st = fixes::shadows::GetSetupStats();
+    fixes::shadows::FitSnapshot fs{};
+    bool haveFit = fixes::shadows::GetFitSnapshot(fs);
+    std::string cas;
+    if (haveFit)
+        for (int i = 0; i < fs.count; ++i) {
+            const auto& c = fs.c[i];
+            char b[200];
+            std::snprintf(b, sizeof b, " c%d %.0f..%.0f n%.0f f%.0f h%.0f eye %.0f,%.0f,%.0f", i, c.splitNear, c.splitFar, c.nearZ, c.farZ,
+                          c.width * 0.5f, c.eye[0], c.eye[1], c.eye[2]);
+            cas += b;
+        }
+    char b[640];
+    std::snprintf(b, sizeof b,
+                  "GfxTest: watch %s frame %d: cam yaw %.2f pitch %.2f at %.0f,%.0f,%.0f, luma %.2f; atlas draws %d clears %d binds %d; "
+                  "sun setup +%u (off: disabled +%u, intensity +%u, view +%u; reached +%u) fits +%u, enabled %d shadows %d "
+                  "intensity %.3f view %d; fit serial %u n%d;",
+                  OrbitTag(p).c_str(), g_holdTotal - g_holdLeft, yaw, pitch, fs.cam[3][0], fs.cam[3][1], fs.cam[3][2], lu, at.draws,
+                  at.clears, at.binds, st.entries - g_prevSetup.entries, st.offDisabled - g_prevSetup.offDisabled,
+                  st.offIntensity - g_prevSetup.offIntensity, st.offView - g_prevSetup.offView, st.setups - g_prevSetup.setups,
+                  st.fits - g_prevSetup.fits, st.lastEnabled, st.lastShadows, st.lastIntensity, st.lastViewFlag, fs.serial, fs.count);
+    logger::Write(b + cas + "; setups " + fixes::shadows::SetupEntriesSince(g_prevSetup.entries));
+    g_prevSetup = st;
+    if (!cap.ok()) return;  // a frame without a capture: logged only
+    const float turned = std::max(std::fabs(WrapDeg(yaw - g_prevYaw)), std::fabs(pitch - g_prevPitch));
+    const bool still = turned < 0.3f;
+    // Still: a step of 5 luma; turning slowly (under 3 deg between captures): 7, more than the view change makes here.
+    if (g_prevLuma >= 0 && lu >= 0 && (still ? std::fabs(lu - g_prevLuma) >= 5.0f : turned < 3.0f && std::fabs(lu - g_prevLuma) >= 7.0f)) {
+        ++g_toggles;
+        char t[200];
+        std::snprintf(t, sizeof t, "GfxTest: TOGGLE at %s frame %d: luma %.1f -> %.1f (%s), camera turned %.2f deg", OrbitTag(p).c_str(),
+                      g_holdTotal - g_holdLeft, g_prevLuma, lu, lu > g_prevLuma ? "lit: shadow OFF" : "shadow ON", turned);
+        logger::Write(t);
+        if (g_toggleShots < 12) {
+            ++g_toggleShots;
+            SaveBmp(g_prevThumb, "toggle" + std::to_string(g_toggleShots) + "_a");
+            SaveBmp(cap.thumb, "toggle" + std::to_string(g_toggleShots) + "_b");
+        }
+    }
+    g_prevLuma = lu, g_prevYaw = yaw, g_prevPitch = pitch;
+    if (cap.ok()) g_prevThumb = cap.thumb;
+}
+
 void SampleCascades(CascadeRun& run, const OrbitPose& p) {
     fixes::shadows::FitSnapshot s{};
     if (!fixes::shadows::GetFitSnapshot(s) || s.serial == g_cascadeSerial || s.count <= 0) return;
@@ -2925,10 +3075,14 @@ void Tick(IDirect3DDevice9* dev) {
                     Report(sun.rowSpread > kSunLockedSpread ? "FAIL" : "PASS", "Sun direction (camera orbit)",
                            SunText(sun) + "; camera yaw:light azimuth per angle: " + SunSeries());
                 }
-                if (!g_bisect) ReportCascades();
+                if (!g_bisect && !g_watch) ReportCascades();
                 if (g_cascadesOnly) ReportNear();
+                if (g_watch)
+                    Report(g_toggles ? "FAIL" : "PASS", "Sun shadow steady with the camera still (watch)",
+                           std::to_string(g_toggles) + " toggle(s) (TOGGLE lines in DS2Fix.log, toggle*_a/_b.bmp) over " +
+                               std::to_string(g_watchAbs.size()) + " pose(s)");
                 if (g_bisect || g_cascadesOnly) {
-                } else if (g_shadowsOnly) ReportShadowTurn();
+                } else if (g_shadowsOnly && !g_watch) ReportShadowTurn();
                 else {
                     g_orbitFov.original = Original(kFovCheck);
                     ReportFovShadows(g_orbitFov, !g_orbitFailed);
@@ -3018,6 +3172,14 @@ void Tick(IDirect3DDevice9* dev) {
                     // Pitch may sit at a limit; then use the yaw gain's size and a guess at the sign (mouse down = look down).
                     g_gainY = std::fabs(dpitch) > 0.3f ? 30.0f / dpitch : -std::fabs(g_gainX);
                     g_orbitStarted = true;
+                    if (g_watch) {
+                        g_orbit.clear();
+                        g_watchPlan.clear();
+                        for (auto& w : g_watchAbs) {
+                            g_orbit.push_back({WrapDeg(w.yaw - g_orbitYaw0), w.pitch - g_orbitPitch0});
+                            g_watchPlan.push_back(w);
+                        }
+                    }
                     g_sub = 4;
                     g_steps = 0;
                     return;
@@ -3057,6 +3219,16 @@ void Tick(IDirect3DDevice9* dev) {
                 }
                 case 5:  // at the angle: the frame at the player's settings
                     if (!WaitFrames()) return;
+                    if (g_watch) {
+                        g_holdTotal = g_holdLeft = g_watchPlan[g_orbitIdx].hold;
+                        g_prevLuma = -1;
+                        g_prevSetup = fixes::shadows::GetSetupStats();
+                        d3d9hook::SetAtlasSize(static_cast<unsigned>(fixes::shadows::GetTestState().usedSize * 2));
+                        if (g_watchPlan[g_orbitIdx].gameEyeHalf)
+                            if (uintptr_t v = fixes::shadows::LastSetupView()) HwArm(v + 0x14);
+                        g_sub = 14;
+                        return;
+                    }
                     g_orbitBase = Grab(dev);
                     SampleSun(yaw);
                     SampleCascades(g_cascadeFixed, g_orbit[g_orbitIdx]);
@@ -3137,6 +3309,58 @@ void Tick(IDirect3DDevice9* dev) {
                     g_framesLeft = kTurnSwitchFrames;
                     g_sub = 9;
                     return;
+                case 14: {  // watch: one frame of the hold
+                    const WatchPose& w = g_watchPlan[g_orbitIdx];
+                    if (w.gameEyeHalf && g_holdLeft == g_holdTotal / 2) fixes::shadows::SetTestGameEye(true);
+                    // A capture every 4th frame only: one every frame halves the frame rate (the user plays at 60).
+                    const int fi = g_holdTotal - g_holdLeft;
+                    if (w.gameEyeHalf && g_hwAddr.load() && fi == 60) {  // who reads the flag: 3 frames of read/write hits
+                        uintptr_t a = g_hwAddr.load();
+                        HwArm(0);
+                        logger::Info("GfxTest: watch: writes to the view flag so far: {}", HwHitsText());
+                        for (auto& h : g_hwHits) h.rip = 0, h.count = 0;
+                        HwArm(a, true);
+                    } else if (w.gameEyeHalf && g_hwAddr.load() && fi == 63) {
+                        uintptr_t a = g_hwAddr.load();
+                        HwArm(0);
+                        logger::Info("GfxTest: watch: reads and writes of the view flag in 3 frames: {}", HwHitsText());
+                        for (auto& h : g_hwHits) h.rip = 0, h.count = 0;
+                        HwArm(a);
+                    }
+                    if (g_watchMove && w.gameEyeHalf) {  // "move": a slow turn back and forth round the pose, as a player looks round
+                        long mx = (fi / 90) % 2 ? 3 : -3, my = (fi / 45) % 2 ? 2 : -2;
+                        SendMouse(mx, my);
+                    }
+                    Capture c;
+                    if (fi % 4 == 0) c = Grab(dev);
+                    WatchFrame(c, g_orbit[g_orbitIdx]);
+                    if (--g_holdLeft > 0) return;
+                    fixes::shadows::SetTestGameEye(false);
+                    if (g_hwAddr.load()) {
+                        HwArm(0);
+                        logger::Info("GfxTest: watch: writes to the view flag during the hold: {}", HwHitsText());
+                    }
+                    g_framesLeft = 1;
+                    g_sub = 7;
+                    return;
+                }
+                case 11: {  // mount key up, then wait for Despair
+                    if (!WaitFrames()) return;
+                    int vk = fixes::keybinds::BoundKey(0x1D);
+                    INPUT in{};
+                    UINT scan = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC_EX);
+                    in.type = INPUT_KEYBOARD;
+                    in.ki.wScan = static_cast<WORD>(scan & 0xFF);
+                    in.ki.dwFlags = KEYEVENTF_SCANCODE | ((scan >> 8) == 0xE0 ? KEYEVENTF_EXTENDEDKEY : 0) | KEYEVENTF_KEYUP;
+                    input::Send(in);
+                    g_framesLeft = 240;
+                    g_sub = 12;
+                    return;
+                }
+                case 12:
+                    if (!WaitFrames()) return;
+                    g_sub = 0;
+                    return;
                 case 9:  // -Cascades: the near plane pulled back at this angle
                     if (!WaitFrames()) return;
                     g_nearPullCap = Grab(dev);
@@ -3205,6 +3429,18 @@ void OnPresent(IDirect3DDevice9* dev) {
 }
 }  // namespace
 
+void InstallEarly(const std::wstring& gameDir) {
+    std::string text;
+    if (FILE* f = _wfopen((gameDir + L"DS2Fix_gfxtest").c_str(), L"rb")) {
+        char buf[4096];
+        size_t n = std::fread(buf, 1, sizeof buf - 1, f);
+        buf[n] = 0;
+        text = buf;
+        std::fclose(f);
+    }
+    if (text.find("watch") != std::string::npos) d3d9hook::EnableAtlasCounting();
+}
+
 void Install(const std::wstring& gameDir) {
     g_dir = gameDir;
     g_flag = gameDir + L"DS2Fix_gfxtest";
@@ -3251,6 +3487,21 @@ void Install(const std::wstring& gameDir) {
     g_cascadeFov1 = g_cascadesOnly && std::strstr(buf, "fov1") != nullptr;
     g_mount = std::strstr(buf, "mount") != nullptr;
     g_shadowsOnly = g_cascadesOnly || std::strstr(buf, "shadows") != nullptr;
+    g_watch = std::strstr(buf, "watch") != nullptr;
+    g_watchMove = std::strstr(buf, " move") != nullptr;
+    if (g_watch) {
+        if (const char* h = std::strstr(buf, "hold=")) g_watchHold = std::clamp(std::atoi(h + 5), 10, 6000);
+        bool sweep = std::strstr(buf, "sweep") != nullptr;
+        for (const char* q = std::strstr(buf, "pose="); q; q = std::strstr(q + 5, "pose=")) {
+            float y = 0, pt = 0;
+            if (std::sscanf(q + 5, "%f,%f", &y, &pt) != 2) continue;
+            if (sweep)
+                for (float sp = 0; sp >= -60.0f; sp -= 3.0f) g_watchAbs.push_back({y, sp, 20, false});
+            g_watchAbs.push_back({y, pt, g_watchHold, true});
+        }
+        if (g_watchAbs.empty()) g_watch = false;
+        else g_cascadesOnly = false, g_cascadeFov1 = false, g_shadowsOnly = true;  // the watch replaces the orbit's checks
+    }
     g_bisect = std::strstr(buf, "bisect") != nullptr;
     g_bisectBaselineOnly = std::strstr(buf, "bisect-baseline") != nullptr;
     if (!g_places.empty() && (g_shadowsOnly || g_bisect)) g_places.clear();  // those modes stay at the start spot
