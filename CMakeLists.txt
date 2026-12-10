@@ -154,6 +154,7 @@ add_library(DS2Fix SHARED
     src/fixes/sacrificefire.cpp
     src/fixes/gnomad.cpp
     src/fixes/ngplus.cpp
+    src/fixes/chestbands.cpp
     src/fixes/dialogskip.cpp
     src/fixes/menustuck.cpp
     src/fixes/savebackup.cpp
@@ -261,6 +262,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_padcache.cpp
         tests/test_gnomad.cpp
         tests/test_ngplus.cpp
+        tests/test_chestbands.cpp
         tests/test_dialogskip.cpp
         tests/test_scriptfixes.cpp
         tests/test_leveldefer.cpp

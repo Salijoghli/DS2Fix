@@ -60,6 +60,7 @@
 #include "fixes/sacrificescript.h"
 #include "fixes/gnomad.h"
 #include "fixes/ngplus.h"
+#include "fixes/chestbands.h"
 #include "fixes/dialogskip.h"
 #include "fixes/menustuck.h"
 #include "fixes/resolution.h"
@@ -162,6 +163,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::sacrificefire::Install();    // after sacrificescript: logs carried-over abilities firing in combat
     fixes::gnomad::Install();  // lost GnoMAD scythe (#53)
     fixes::ngplus::Install();  // the end-game NG+ pop-up on an NG+ save too; after itemhelp (window names)
+    fixes::chestbands::Install();  // chests from level 21 roll their 17-20 band (loaded loot tables, in memory)
     fixes::dialogskip::Install();  // Space line skip lost after a talk (game bug)
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
