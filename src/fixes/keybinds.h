@@ -2,6 +2,9 @@
 
 namespace fixes::keybinds {
 void Install();
+// The game's input owner (global 0x141FF71A0: +0x58 the keyboard map, +0x60 the pad map), nullptr if not found.
+// Any thread.
+void* InputOwner();
 // The keyboard / mouse key (Windows VK code) bound to a GameplayCommandId (first binding found, any context), 0 if
 // none or the input map isn't readable. Any thread (plain reads under SEH).
 int BoundKey(int command);

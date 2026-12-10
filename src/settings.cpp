@@ -10,6 +10,7 @@
 #include <tuple>
 
 #include "accessinputlogic.h"
+#include "padbindslogic.h"
 #include "appearancelist.h"
 #include "config.h"
 #include "diag/diag.h"
@@ -19,6 +20,7 @@
 #include "presetlogic.h"
 
 #include "fixes/accessinput.h"
+#include "fixes/padbinds.h"
 #include "fixes/appearance.h"
 #include "fixes/appearancemenu.h"
 #include "fixes/audio.h"
@@ -737,62 +739,71 @@ std::vector<Setting> Build() {
              3.0f, "x%.1f", nullptr, {}, false, Reload, fixes::accessinput::CameraKeysAvailable, kDesigned});
     }
 
-    // ---- Controller tab: controller remapping (fixes/accessinput.cpp, accessinputlogic.h padremap; [Controller]).
-    // Every button row shows the game's own icon of the button and of what the game gets (Setting::padButton); the
-    // rows are greyed out while Controller remapping is off (fixes::accessinput::RemapOn). Remapping is disabled for now
-    // (accessinput.h kRemapAvailable): the tab stays, every row of it greyed out with the "Being designed" hint.
+    // ---- Controller tab: controller remapping (fixes/padbinds.cpp, fixes/accessinput.cpp; [Controller]). The master
+    // switch (off by default), one row per game action (Setting::padAction: choose it, press a controller button; the
+    // page asks before a swap), Reset and Swap sticks.
     {
-        using fixes::accessinput::Reload;
+        namespace pb = ::padbinds;
         namespace pr = accessinput::padremap;
+        auto reload = [] { fixes::accessinput::Reload(); };  // reloads the controller bindings too
         {
             Setting x{"Controller", L"Controller", L"Remap", "Controller remapping",
-                      "Turns on the controller rows of this tab: what the game gets for each button, and the stick "
-                      "swap. Off = the controller as it is (the rows keep their values).",
-                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, fixes::accessinput::RemapAvailable,
+                      "Turns on your own controller buttons, set in the rows below: choose an action, press the "
+                      "button you want; picking a button another action has swaps the two. Off = the game's "
+                      "buttons. Menus always keep the standard buttons; Start and Back never move.",
+                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, reload, fixes::accessinput::RemapAvailable,
                       kDesigned};
-            x.tip = "Turns on the button rows of this tab (button swaps, stick swap).";
+            x.tip = "Your own controller buttons: choose an action below, then press a button.";
             add(x);
         }
-        constexpr const char* kOff =
-            fixes::accessinput::kRemapAvailable ? "Turn on Controller remapping first" : kDesigned;
-        // What the game gets for a button: the ini values (accessinputlogic.h padremap::kNames), Start included.
-        std::vector<const wchar_t*> to = {L"Same"};
-        for (auto* n : pr::kNames) to.push_back(n);
-        to.push_back(L"None");
-        to.push_back(L"AutoRun");
-        const char* kHelp =
-            "What the game gets when you press this controller button: Same = the button itself, another button "
-            "(LS / RS click = pressing a stick in), Nothing, or Auto-run = auto-run on / off. In gameplay only: menus "
-            "keep the standard buttons.";
-        const char* kTip = "What the game gets for this button (Same = itself). Gameplay only, not menus.";
-        auto row = [&](const char* group, int b) {
-            Setting x{group, L"Controller", pr::kNames[b], pr::kLabels[b], kHelp, K::Choice, 0, 0, 0, nullptr, L"Same",
-                      to, false, Reload};
-            x.tip = kTip;
+        constexpr const char* kOff = "Turn on Controller remapping first";
+        // One row per action: the button it is on (its ini key). Greyed out while remapping is off, and the rows
+        // whose button DS2Fix's gear stepping takes (D-pad left / right by default; the page names them).
+        std::vector<const wchar_t*> buttons;
+        for (int b = 0; b < pr::kCount; ++b)
+            if (pb::Assignable(b)) buttons.push_back(pr::kNames[b]);
+        static bool (*const kEnabled[pb::kActions])() = {
+            [] { return fixes::padbinds::Changeable(0); },  [] { return fixes::padbinds::Changeable(1); },
+            [] { return fixes::padbinds::Changeable(2); },  [] { return fixes::padbinds::Changeable(3); },
+            [] { return fixes::padbinds::Changeable(4); },  [] { return fixes::padbinds::Changeable(5); },
+            [] { return fixes::padbinds::Changeable(6); },  [] { return fixes::padbinds::Changeable(7); },
+            [] { return fixes::padbinds::Changeable(8); },  [] { return fixes::padbinds::Changeable(9); },
+            [] { return fixes::padbinds::Changeable(10); }, [] { return fixes::padbinds::Changeable(11); },
+            [] { return fixes::padbinds::Changeable(12); }, [] { return fixes::padbinds::Changeable(13); }};
+        static_assert(pb::kActions == 14);
+        for (int a = 0; a < pb::kActions; ++a) {
+            auto& i = pb::kInfo[a];
+            // Two sections that fit a column each: face buttons, shoulders and triggers; D-pad and sticks.
+            const char* group = a < pb::GearUp ? "Controller/Buttons" : "Controller/D-pad and sticks";
+            Setting x{group, L"Controller", i.key, i.label,
+                      "The controller button of this action: choose the row, then press the button. If another "
+                      "action has it, press it again to swap the two. Back or Esc cancels.",
+                      K::Choice, 0, 0, 0, nullptr, pr::kNames[i.def], buttons, false, reload};
+            x.tip = "Choose, then press a controller button (Back cancels).";
+            x.padAction = a;
+            x.enabled = kEnabled[a];
+            x.disabledHint = kOff;
+            add(x);
+        }
+        {
+            Setting x{"Controller/D-pad and sticks", L"Controller", L"ResetButtons", "Reset controller buttons",
+                      "Puts every action back on the game's own controller button.", K::Action, 0, 0, 0, nullptr,
+                      nullptr, {}, false, fixes::padbinds::Reset};
             x.enabled = fixes::accessinput::RemapOn;
             x.disabledHint = kOff;
-            x.padButton = b;
-            // Auto-run is disabled for now (accessinput.h kAutoRunAvailable): its target isn't offered.
-            x.choiceAvailable = [](const Setting&, const wchar_t* c) {
-                return fixes::accessinput::AutoRunAvailable() || _wcsicmp(c, L"AutoRun") != 0;
-            };
-            x.choiceText = [](const wchar_t* v) { return pr::ValueText(v); };
+            x.shortLabel = "Reset buttons";
+            x.pageStatus = [] { return "Buttons reset"; };
             add(x);
-        };
-        // No Start row: Start always opens the pause menu (fixes/accessinput.cpp LoadMap), other buttons can send it.
-        for (int b : {pr::A, pr::B, pr::X, pr::Y, pr::Back}) row("Controller/Buttons", b);
-        for (int b : {pr::LB, pr::RB, pr::LT, pr::RT}) row("Controller/Shoulders and triggers", b);
-        constexpr const char* kSticks = "Controller/Sticks and D-pad";
+        }
         {
-            Setting x{kSticks, L"Controller", L"SwapSticks", "Swap sticks",
+            Setting x{"Controller/D-pad and sticks", L"Controller", L"SwapSticks", "Swap sticks",
                       "Swaps the controller's two sticks in gameplay: move with the right stick, the camera with the "
                       "left.",
-                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload};
+                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, reload};
             x.enabled = fixes::accessinput::RemapOn;
             x.disabledHint = kOff;
             add(x);
         }
-        for (int b : {pr::LS, pr::RS, pr::DUp, pr::DDown, pr::DLeft, pr::DRight}) row(kSticks, b);
     }
 
     // ---- Menu
@@ -1085,7 +1096,10 @@ std::string Tip(const Setting& s) {
     return t;
 }
 
+std::string PadActionWaitText(const Setting&) { return "Press a button"; }
+
 std::string PageText(const Setting& s, const Value& v, bool capturing) {
+    if (s.padAction >= 0) return capturing ? PadActionWaitText(s) : PageLabel(s);  // the button: its icon
     if (s.padButton >= 0) return kPadIndent + PageLabel(s) + (s.kind == Kind::Choice ? ": " + Format(s, v) : "");
     switch (s.kind) {
         case Kind::Float:

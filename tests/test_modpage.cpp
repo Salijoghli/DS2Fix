@@ -593,7 +593,7 @@ TEST_CASE("Mod Settings: Cheats and Graphics start without a section title, HUD 
     }
 }
 
-TEST_CASE("Mod Settings: the Controller tab has every remap row with its icons, always shown, and fits 16:9") {
+TEST_CASE("Mod Settings: the Controller tab has the master switch, a row per action, reset and stick swap, and fits 16:9") {
     auto tabs = settings::Groups();
     REQUIRE(tabs.size() >= 3);
     CHECK(std::string(tabs[1]) == "Controls");
@@ -601,21 +601,22 @@ TEST_CASE("Mod Settings: the Controller tab has every remap row with its icons, 
     std::vector<Row> rows = TabRows("Controller", false);
     REQUIRE(!rows.empty());
     CHECK(rows[0].name == "Controller remapping");  // first, under no title
-    int pad = 0;
-    bool swap = false;
+    bool swap = false, reset = false;
+    int actions = 0;
     for (auto& r : rows) {
         if (r.kind == Kind::Heading) continue;
-        CHECK_FALSE(r.hidden);  // greyed out while remapping is off, never hidden
-        swap |= r.name == "Swap sticks";
-        if (r.padButton >= 0) {
-            ++pad;
-            CHECK(r.kind == Kind::Slider);
+        CHECK_FALSE(r.hidden);
+        CHECK(r.padButton < 0);
+        if (r.name == "Jump" || r.name == "Dust" || r.name == "Secondary weapon") {
+            ++actions;
+            CHECK(r.kind == Kind::Toggle);  // a checkbox-style row: choose, then press a button
         }
+        swap |= r.name == "Swap sticks";
+        reset |= r.name == "Reset controller buttons";
     }
-    CHECK(pad == 15);  // every button but Start
     CHECK(swap);
-    // Nothing of it left in Controls.
-    for (auto& r : TabRows("Controls", true)) CHECK(r.padButton < 0);
+    CHECK(reset);
+    CHECK(actions == 3);
     for (auto& r : TabRows("Controls", true)) CHECK(r.name != "Controller remapping");
     Area a = AreaFor(Screen{1920, 1080, "16:9"}, false);
     Fit fit = Arrange(rows, a.cols, a.Slots());

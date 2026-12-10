@@ -106,6 +106,8 @@
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/keycombos.h"
+#include "fixes/padbinds.h"
+#include "padbindslogic.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -1121,6 +1123,44 @@ void OnTick() {
     if (g_saveDue.exchange(false) && SaveBindings()) logger::Info("KeyBinds: key bindings saved (controls.dcon)");
 }
 
+// ---- Move guides follow the controller bindings (fixes/padbinds.cpp). The Move List's rows (CharacterMenu_MoveList,
+// the character menu's controller tab) show each move's buttons through the game's text button replacement, which
+// gives every token a fixed pad icon (Btn_Jump -> ui_Button_Face_3, ...), not the button in the pad map. While
+// controller remapping is on, every frame the movie is drawn each row renderer's move text (m_Item<k>.m_MoveText)
+// gets its pad icons rewritten for the layout (padbindslogic.h RemapIcons: the icon of an action's default button
+// becomes the icon of the button it is on now). Only text the movie wrote since: a renderer's text as DS2Fix left it
+// is remembered and skipped, so swapped icons never swap back.
+constexpr int kMoveRows = 16;
+void* g_moveRoot = nullptr;
+std::string g_moveHtml[kMoveRows];
+unsigned g_moveRewrites = 0;
+
+void MoveGuideIcons(void* root) {
+    if (!padbinds::On()) return;
+    const ::padbinds::Layout l = padbinds::Current();
+    if (l.IsDefault() && root != g_moveRoot) return;
+    double sel = 0;
+    if (!gfx::GetNumber(root, "_root.g_MoveListSelectedIndex", sel)) return;  // not the Move List
+    if (root != g_moveRoot) {
+        g_moveRoot = root;
+        for (auto& h : g_moveHtml) h.clear();
+    }
+    char path[96];
+    for (int k = 1; k <= kMoveRows; ++k) {
+        std::snprintf(path, sizeof path, "_root.m_PageMC.m_Item%d.m_MoveText.htmlText", k);
+        std::string html;
+        if (!gfx::GetString(root, path, html)) break;
+        std::string& done = g_moveHtml[k - 1];
+        if (html == done) continue;
+        std::string out = ::padbinds::RemapIcons(html, l);
+        if (out != html && gfx::SetString(root, path, out.c_str())) {
+            gfx::GetString(root, path, out);  // as the field keeps it
+            if (g_moveRewrites++ < 10) logger::Info("KeyBinds: Move List row {} shows the controller bindings' buttons", k);
+        }
+        done = out;
+    }
+}
+
 // A UI control draws its movie (every frame). ActionScript may only be touched on the game thread.
 void OnDraw(void* root) {
     if (GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return;
@@ -1136,6 +1176,7 @@ void OnDraw(void* root) {
     *slot = {root, now};
     if (root == g_iconRoot) UpdateIconClips(root);
     if (root == g_reset.root) PollResetQuestion();
+    MoveGuideIcons(root);
 }
 }  // namespace
 
@@ -1186,6 +1227,14 @@ int ContextInput(int command, int context) {
 }
 
 int GameplayInput(int command) { return ContextInput(command, 0); }
+
+void* InputOwner() {
+    __try {
+        return g_inputOwner ? *g_inputOwner : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
 
 unsigned BoundContexts(int command) {
     unsigned mask = 0;

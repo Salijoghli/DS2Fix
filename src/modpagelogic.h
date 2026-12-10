@@ -116,6 +116,13 @@ inline Rect PadIconOf(bool chosen) {
     double l = chosen ? body.r - 5 - kPadIcon : body.l + 3;
     return {l, mid - kPadIcon / 2, l + kPadIcon, mid + kPadIcon / 2};
 }
+// A controller action row (Setting::padAction, a checkbox row): the button's icon at the right end of its label field
+// (248 px from x 2), left of the checkbox, centred on the row's 28 px body. Relative to the clip (scale 1).
+inline Rect PadIconOfToggle() {
+    constexpr double size = 22, mid = 14;
+    double l = kToggleBody.l + 248 - 6 - size;
+    return {l, mid - size / 2, l + size, mid + size / 2};
+}
 inline double ClipOffset(Kind k) { return -BoxOf(k).t; }  // the clip's y below its box's top
 // The clip's x relative to the column's x, and its scale.
 inline double ClipDX(Kind k) { return kBodyL - BodyOf(k).l; }

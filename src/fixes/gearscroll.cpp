@@ -126,6 +126,8 @@
 // Every call into the game is guarded: the owner and the HUD movie are checked first and the calls run under SEH.
 
 #include "fixes/gearscroll.h"
+#include "fixes/padbinds.h"
+#include "padbindslogic.h"
 
 #include <windows.h>
 #include <intrin.h>
@@ -1125,7 +1127,10 @@ void OnMouse(RAWMOUSE& m) {
 // the trigger reads 0 to the game until it is released (splitterclicklogic.h PadStep). Anything else: untouched.
 void OnPadState(DWORD user, XINPUT_GAMEPAD& pad) {
     if (user != 0) return;
-    bool down = pad.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
+    // The gear button: the one the game's Use gear action (GEAR_DISPLAY) is on now (RT unless the controller bindings
+    // moved it; padbinds::GearButton).
+    const int gearButton = padbinds::GearButton();
+    bool down = ::padbinds::Down(pad.wButtons, pad.bLeftTrigger, pad.bRightTrigger, gearButton);
     bool take = down && !g_padGear.last && g_virtual && g_owner == g_virtualOwner && !g_mounted && InGameplay() &&
                 TakeForSplitter();
     auto o = splitterclick::PadStep(g_padGear, down, g_padSplit.load(std::memory_order_relaxed), take, g_pass);
@@ -1135,11 +1140,17 @@ void OnPadState(DWORD user, XINPUT_GAMEPAD& pad) {
         ++g_padUsesTotal;
     }
     if (o.passed) ++g_padToGame;
-    if (o.hide) pad.bRightTrigger = 0;
+    if (o.hide) {
+        uint16_t buttons = pad.wButtons;
+        ::padbinds::Clear(buttons, pad.bLeftTrigger, pad.bRightTrigger, gearButton);
+        pad.wButtons = buttons;
+    }
 }
 }  // namespace
 
 bool PadSplitter() { return g_padSplit.load(); }
+unsigned short PadStepButtons() { return static_cast<unsigned short>(g_padNext.load() | g_padPrev.load()); }
+unsigned short PadNextButton() { return g_padNext.load(); }
 void SetPadSplitter(bool on) {
     if (g_padSplit.exchange(on) != on)
         logger::Info("GearScroll: with Soul Splitter selected, the controller gear button {} (F2 Dev > Testing)",

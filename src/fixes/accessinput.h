@@ -6,14 +6,13 @@
 namespace fixes::accessinput {
 // Not checked in game yet: while false a feature's hook / per-frame work is not installed, its [Controls] values in
 // DS2Fix.ini are ignored and its Mod Settings rows are greyed out. Set each to true once it has been checked in game.
-// Controller remapping (the Controller tab, [Controller]) follows kRemapAvailable; its AutoRun target also needs
-// kAutoRunAvailable.
+// Controller remapping (the Controller tab, [Controller]) follows kRemapAvailable.
 constexpr bool kLockOnToggleAvailable = false;  // [Controls] LockOnToggle (controller)
 constexpr bool kHoldToMashAvailable = false;    // [Controls] HoldToMash
 constexpr bool kAimAssistAvailable = false;     // [Controls] AimAssist
 constexpr bool kAutoRunAvailable = false;       // [Controls] AutoRunKey, the AutoRun target of a controller button
 constexpr bool kCameraKeysAvailable = false;    // [Controls] CameraLeftKey / CameraRightKey / CameraKeySpeed
-constexpr bool kRemapAvailable = false;         // [Controller]: the master switch, every button row, SwapSticks
+constexpr bool kRemapAvailable = true;          // [Controller]: the master switch (off by default), the buttons, SwapSticks
 inline bool LockOnToggleAvailable() { return kLockOnToggleAvailable; }
 inline bool HoldToMashAvailable() { return kHoldToMashAvailable; }
 inline bool AimAssistAvailable() { return kAimAssistAvailable; }

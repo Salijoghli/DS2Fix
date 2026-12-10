@@ -55,6 +55,11 @@ struct Setting {
     // shows the game's icon of it at the left of the row (its text starts with kPadIndent to leave room) and, for a
     // Choice of buttons, the icon of the chosen button at the right (padremap::ShownButton).
     int padButton = -1;
+    // Controller tab: the game action (padbindslogic.h padbinds::Action) whose controller button this row sets. The Mod
+    // Settings page shows it as a checkbox-style row (the label, the button's icon at the right); choosing it waits
+    // for a controller button (fixes::padbinds::Assign; a taken one asks first, then swaps). Its value is the button's
+    // ini name (a Choice).
+    int padAction = -1;
     // Optional, Choice only: the text the menus show for a choice (Format), instead of its ini text.
     const char* (*choiceText)(const wchar_t* choice) = nullptr;
 };
@@ -126,6 +131,9 @@ constexpr size_t kPageCheckChars = 23, kPageSliderChars = 25;  // "Unlimited hor
 // after it (the chosen button's icon takes the right end of the row).
 constexpr const char* kPadIndent = "   ";
 constexpr size_t kPagePadChars = 21;  // "D-pad right: Auto-run"
+// A controller action row (Setting::padAction) waiting for a button: its text (the row's own name goes, it is the
+// row the player chose).
+std::string PadActionWaitText(const Setting& s);
 
 // Narrow (ASCII, '?' for anything else) copy for display.
 std::string Narrow(const std::wstring& w);
