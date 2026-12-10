@@ -41,6 +41,9 @@ struct Snapshot {
     bool gearKnown = false;              // the inventory could be read
     std::vector<std::string> equipped;   // "<slot>: <text>" lines
     double age = 0;                      // seconds since it was taken
+    bool camOk = false;                  // the rendered camera below was read (problem reports only)
+    float camPos[3] = {};
+    float camYaw = 0, camPitch = 0;      // view yaw around world Z / pitch above the horizon, degrees
 };
 
 struct Spot {
@@ -157,6 +160,13 @@ inline std::string LogLine(const Snapshot& w, const Spot& s) {
     return out;
 }
 
+// "at x,y,z, yaw Y, pitch P (degrees)": where the camera stood and looked ("" unread). For spots where something
+// shows only from one direction (shadows that vanish at some view angles, ...).
+inline std::string CameraText(const Snapshot& w) {
+    if (!w.camOk) return "";
+    return "at " + Coords(w.camPos) + ", yaw " + Num(w.camYaw) + ", pitch " + Num(w.camPitch) + " (degrees)";
+}
+
 // The "Where" block of summary.txt (lines without a line break).
 inline std::vector<std::string> Block(const Snapshot& w, const Spot& s) {
     std::vector<std::string> v;
@@ -170,6 +180,7 @@ inline std::vector<std::string> Block(const Snapshot& w, const Spot& s) {
     v.push_back("  Region:     " + std::string(s.region >= 0 ? devplaces::kRegions[s.region].name : "(none known in this world)") +
                 (w.mapArea.empty() ? "" : "   map area " + w.mapArea));
     v.push_back("  Position:   " + Coords(w.pos));
+    if (w.camOk) v.push_back("  Camera:     " + CameraText(w));
     if (s.waypoint >= 0)
         v.push_back("  Waypoint:   " + std::string(devplaces::kWaypoints[s.waypoint].name) + " (" +
                     devplaces::kRegions[devplaces::kWaypoints[s.waypoint].region].name + "), " +

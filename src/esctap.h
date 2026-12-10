@@ -6,7 +6,7 @@
 // never sees the key (session 2026-12-01: five taps, the page stayed). So each tap holds Esc for kHold, and the next
 // tap waits until the menu reacted: the caller's state signature (whatever it can see: page shown, paused, gameplay)
 // changed and then kSettle passed (the next menu is up and takes input), or kRetry passed without a change.
-// Pure timing apart from the key events (input::Send, refused while another window is active); any thread, one
+// Pure timing apart from the key events (input::Send; refused in the background outside a test session); any thread, one
 // instance per user.
 
 #include <windows.h>

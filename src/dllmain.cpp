@@ -6,6 +6,7 @@
 #include "d3d9hook.h"
 #include "diag/diag.h"
 #include "input.h"
+#include "testinput.h"
 #include "menu/menu.h"
 #include "menu/native.h"
 #include "fixes/appearance.h"
@@ -187,7 +188,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
 
         // Import-table hooks must be in place before the game creates its window, D3D9 device and first video, so they're
         // installed here, synchronously. They only rewrite pointers, which is safe under the loader lock.
-        fixes::borderless::Install();      // window hooks; asks d3d9hook for a windowed device
+        testinput::InstallEarly(g_dir);    // test session only (a probe flag file): input from inside DS2Fix, background
+        fixes::borderless::Install();      // window hooks (over testinput's); asks d3d9hook for a windowed device
         fixes::resolution::InstallEarly(g_dir);  // the Video Resolution from the options file at startup
         fixes::renderer::InstallEarly(g_dir);  // [Graphics] Renderer: Vulkan hands Direct3DCreate9 to DXVK
         d3d9hook::InstallEarly();          // Direct3DCreate9 -> CreateDevice/Reset/Present

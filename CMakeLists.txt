@@ -70,6 +70,7 @@ add_library(DS2Fix SHARED
     src/d3d9hook.cpp
     src/fixes/renderer.cpp
     src/input.cpp
+    src/testinput.cpp
     src/menu/menu.cpp
     src/menu/native.cpp
     src/menu/modpage.cpp
@@ -239,6 +240,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_cutsceneskip.cpp
         tests/test_randomizer.cpp
         tests/test_keycombos.cpp
+        tests/test_testinput.cpp
         tests/test_smoothmove.cpp
         tests/test_sacrifice.cpp
         tests/test_rename.cpp

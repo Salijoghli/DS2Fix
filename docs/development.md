@@ -208,8 +208,131 @@ chain and the Z2_OS_RN06c cross, at 60, 30, 20 fps and a cap alternating 20 / 40
   the camera 40 degrees off (or behind Death) Death walks / jumps 40 degrees sideways (or backwards) and misses, at
   60 fps exactly as at 20. That is the reported "backwards or to the side": the jump goes where the stick points
   relative to the camera, at any frame rate. A wall run is what a wall hook does.
-Not covered: a pad (the probe drives keyboard and mouse), places other than these two, frame rates below 20, and the
-exact spots of the report (no save or location in it).
+Not covered then: a pad, places other than these two, frame rates below 20, and the exact spots of the report (no save
+or location in it).
+
+Second pass (2026-12-10, work/lowfps2 with the new `hitch=`, `pad=`, `jumpat=` options, recipe in docs/test-recipes.md;
+5 launches): **still nothing frame-rate dependent.**
+- **Single long frames** (a Sleep of 100 / 300 / 500 ms on the game thread) mid-zip, right before the grab switch
+  (target 167-217 units away), on the hook grab and in the CeilingJump, at 60 / 30 / 20 fps base (36 tries): the engine
+  clamps dt to 0.1 s (see the climb fix), so a hitch of any length is one 0.1 s step: the zip moves exactly 110 units
+  in it (1100 units/s), the jump 37.5 (375 units/s). Before the switch the next frame is already `Grab Ceiling` (the
+  overlap sphere still finds the hook; snap 170-217 units); on the grab nothing moves; in the jump the path goes on and
+  the next hook is grabbed. Every injected try grabbed hooks 1-3 (2 when the try started inside the chain), no zip
+  ended without a grab, no wall run, Death's heading stayed within 7 degrees of the chain in every hook state.
+- A probe artefact worth knowing: a try that started while Death was still in `GhostHook - Grab Air` from the previous
+  try (teleported back to the start) turned him 158 degrees back toward where he had been and he never zipped (3 of
+  12 tries at 60 fps). The grab keeps its direction from before the move. Not a player case (it needs a teleport
+  during the grab); the probe now holds Death at the start until he is out of every hook / traversal state.
+- **Controller**: DS2Fix can fake an XInput pad for the probe (`input::SetFakePad`, slot 0). The game looks for pads
+  only at startup (0x140744D25: XInputGetState per slot, a pad device object for each answer that isn't "not
+  connected"), so the pad must be plugged in before that (an in-game check::InstallEarly`); then the HUD shows the pad
+  glyphs and the gear button is **RT** (RB does nothing). With RT and the stick free: hooks 1-3 at 60, 20 and
+  alternating 20 / 40, same chain as the keyboard. With the left stick held forward and the camera 90 degrees off the
+  chain (the pad's right stick could not turn it in that launch: the probe dropped the right stick, fixed since), Death
+  ran 90 degrees sideways (heading 271 / 268) and never zipped, at 60 and at 20 alike: the same camera-relative
+  behaviour as the keyboard. With the right stick passed through and the camera turned along the chain with it: stick
+  forward + RT gives hooks 1-3 at 60, 20 and alternating 20 / 40 (2 tries each, heading within 7 degrees); with the
+  camera 37 degrees off, Death heads 41 degrees sideways and falls at 60 and at 20 alike; alternating every frame
+  between 20 and 40 plus one 200 ms frame mid-zip / before the switch / on the grab / in the jump, stick forward: hooks
+  1-3 in all 4 tries.
+- **Ceiling or wall: decided by the hook, not by the approach.** The OnBeamNub / OnBeamNubCeiling conditional
+  (0x1404BA358) runs the overlap (0x140694478: sphere radius conditional +0x34 at the point 10 units ahead), keeps the
+  first phantom of the wanted traversal type (+0x20), stores it on the character (+0xDC8 / +0xDD0 / +0xDD8) and then,
+  for the ceiling / wall variants (+0x24 = 1 / 2), reads the hook phantom's own world transform (0x14014E710 on
+  phantom +0x60) and tests -axis.z > 0.7 (0x1404BA766..0x1404BA794: constants -0, -0, 1 and 0.7): the hook's axis
+  pointing down = ceiling. No contact normal and nothing from the approach, the frame step or Death's position enters
+  it, so a ceiling hook cannot turn into a wall run because of a big step: the same hook always gives the same
+  branch. (Ceiling hooks are placed with rotation (0, 90, x): the axis points down; wall hooks (0, 0, yaw): flat.)
+  The state data (scripts.obsp) lists the zip's transitions as `--(OnBeamNubCeiling)` (its parameter is named
+  `Orientation`), `--(OnBeamNub)-(OnWallRunL)` / `-(OnWallRunR)` (a WallRunConditional picks the side of a horizontal
+  wall run at a wall hook), `--(OnBeamNubLeft)` and `--(OnBeamNub From WallRunV)`: every wall run that follows a zip
+  starts at a wall hook (the CeilingJump's own transitions were not traced; no try ever left it into a wall run).
+- **Hooks next to a wall** (Z2_OS_RN06c: three ceiling hooks along +y, the third 350 units before the wall that holds
+  two wall hooks): the chain from the ledge with the stick free grabs hooks 1-3 and jumps from the third toward the
+  wall at 60 / 30 / 20 / alternating 20 / 40 (2 tries each); Death stops 150 units before it (y -1652..-1664) and
+  falls straight down: no wall contact, no wall run. Put in the air under the third hook (zip straight at the hook
+  that sits 350 units from the wall; 9 tries per cap: no hitch, 200 ms and 500 ms frames mid-zip, before the switch
+  and in the following jump): Grab Ceiling in 36 of 36 tries, 0 wall runs, heading within 9 degrees. From the side
+  and below (230 units off, 270 lower, Death turned 36 degrees; with and without a 500 ms frame before the switch):
+  Grab Ceiling at 60 / 20 / alternating, snap 187-217 units. With the stick held forward from the ledge Death walks
+  off it before a hook is in reach (0 zips, every cap).
+- **Wall hooks** (`z*_trv_gh_nub`, `_nub_d`): no Deathgrip target from the ground or a fall (target type 0 at 180-600
+  units, facing them, at Z2_OS_RN06c (6592,-1504,-2048/-2304) and Z2_OS_RN06d (19808,-20672,-1728/-1472)); the
+  state names (`Grab From WallRunV / L / R`) suggest they are meant to be reached during a wall run. A plain run + jump at the RN06d wall gives `Jump`, not a wall run
+  (enemies there knock Death about), and Z1_MD2_Rm07 (the wall run tutorial scene's room, hooks at
+  (288 / 608,-30784,15776)) puts Death into water at the goto point. So wall runs at low frame rates are not measured:
+  a wall-run spot reachable by goto is still missing. Static hint for that check: the wall-run state class is
+  PlayerTraversalWallRun (desc PlayerTraversalWallRunDesc, condition WallRunConditional); the model of a frame-rate bug
+  in traversal is the climb stuck check (per-frame distance threshold), which a wall run would show as falling off
+  early at high frame rates, not low ones. (Found in the third pass, below: the wall hooks of RN06c are reached by a
+  vertical wall run from the pit floor under them.)
+
+### Third pass: traversal and platforming at low frame rates (2026-12-10, work/lowfps3)
+
+Player report (same player): at 20-40 FPS Death Grip hooks send Death into a wall run or backwards / sideways, and they
+got "stuck permanently in a lot of places" (a trainer's super jump got them out). Result: **still nothing that breaks
+at low frame rates.** The only frame-rate effect measured is the jump's integration error (a jump at 20 fps peaks 6
+units lower than at 60, 10%, and lands 8 units shorter, 5%); every traversal path (vertical wall run with wall hooks,
+the hook chain into the pillar, hitches of 100-500 ms) is the same at 60, 30, 20 and alternating 20 / 40. No fix.
+
+**Static audit** (Steam exe). The state classes were mapped from their class-id getters (vtable slot 0x08): PlayerClimb
+0x141570B30, PlayerTraversalWallRun 0x141592160, PlayerTraversalLedgeGrab 0x1414EE100, PlayerTraversalGrab
+0x141591100, PlayerJump 0x1415A2F48, PlayerFall 0x1414E37A8, PlayerLand 0x141523400, PlayerMove 0x1414B0C20,
+PlayerGhostHookZip 0x141585800 (slots: 0x70 enter, 0x88 pre-update, 0x90 update(dt), 0x98 post-update, 0xF8
+transitions); conditionals evaluate at slot 0x60 (TraversalConditional vtable 0x14150CE30, WallRunConditional
+0x14150CFE0, ...). The float compares in those functions and their callees with at most 3 callers were listed by a script
+(scratch, capstone) and the ones against constants or parameters read in context.
+Death has no glide, long jump or on-foot double jump (`Jump - Double Jump` transitions belong to the zip and the rope
+crawl; a second Jump press in the air does nothing at any cap); jumps and falls are PlayerJump / PlayerFall states run
+by the shared PlayerState update 0x1406195E8 (the velocity goes to the character proxy, which moves with collision).
+
+| What | Where | Compared | Scales with dt? | Bigger frame step (low FPS) |
+|---|---|---|---|---|
+| Climb stuck check | 0x14060B0DC (PlayerClimb update 0x140609F84) | distance moved this frame^2 < 1.5, 11 frames in a row locks the direction | no (per frame) | more lenient; the bug is at high FPS (#32/#33, fixed) |
+| Move stuck check (walk, fall, jump, land, ledge) | 0x14061A0A0 (slot 0x98) | distance moved this frame^2 < 0.1, 11 frames | no | more lenient (fixed above 60 FPS) |
+| Grab zones: hooks, ledges, poles, beams (TraversalConditional) | evaluate 0x1404BA358, overlap 0x140694478 | one sphere (radius cond +0x34, 25 for the hooks) at a fixed offset from Death (+0x28..+0x30, 10 ahead) each frame, first phantom of the wanted type (+0x20); not swept | the zone doesn't, the step does | can step over a zone thinner than the step: a 0.1 s step of a 1100 u/s zip is 110 units; measured hook grabs 90-217 units before the hook, the pole catch at 20 fps and with a 500 ms frame: no miss seen |
+| Wall to run on (WallRunConditional) | evaluate 0x1404B9DD4 (query 0x140695C54 layer 0x16, hit filter 0x1404B9B78, 5-unit probe 0x1404B9AD0) | per-frame sphere at an offset point; hit normal z in -0.05..0.25 (a steep face), angle between Death and the wall in [cond +0x30, +0x34]; hits on objects of one class are also checked (+0x8C >= 0.5, +0x53 != 7; likely the CanSupportWallRun actors, not traced) | point sampled | entry spot measured the same at every cap (y -1523) |
+| Wall run turn blend | WallRun update 0x1406570FC (0x14065777A) | dot(wall direction now, last frame's) < 0.9961 (~5 degrees) -> character vtable +0x3E8 with 0.1 | no | fires more often (a 0.1 s blend, cosmetic) |
+| Wall run start side | WallRun enter 0x140656B94 | heading vs wall normal +-90 | n/a (once) | none |
+| Ledge hand check | LedgeGrab update 0x140458BE4 (0x1404598CA) | each hand / foot node vs its grab point > 15 units (225 squared) clears +0x182 | positions, not steps | none found |
+| Ledge enter | 0x140458360 | heading difference vs +-20 degrees | once | none |
+| Zip arrival | slot 0xF8 0x14063A590, speed slot 0x98 0x14063A4D0 | measured speed (distance / dt) < 0.75 x zip speed = done; target type 3 within 60 or passed, type 4 radius + 30, others 5 units or the stall | yes (speed) | none (the 5 units can't be hit with 55-unit steps; the stall / pass branches end the zip) |
+| Jump / fall "hanging in the air" | 0x1406808B8 (jump slot 0x88), 0x14043E080 (fall) | vertical speed dz / dt below desc +0x560 for 0.25 s (time summed from dt) | yes | none |
+| JumpApexConditional / PlayerVelocityConditional / CharacterMoveBlockedConditional | 0x140362BE8 / 0x14036327C / 0x1403636F4 | velocities (+0x474, +0x90..) against their parameters | yes (velocities) | none (only the frame the apex is seen moves) |
+| DistanceToLedgeEdgeConditional | 0x1404BAE14 | stored hand distance (+0x1C0) vs parameter | positions | none |
+| Gravity | 0x14051E4FC | v -= gravity x scale x dt, then the move by v x dt (semi-implicit Euler) | yes, with a step error | the apex is lower by about v0 x dt / 2: measured below |
+
+**Measurements** (an in-game check movement rounds, 3 launches, recipes in docs/test-recipes.md "Traversal at low frame
+rates"):
+- Running jump on flat ground (Z1_OS_03 meadow, 3 tries per cap, all identical within 1 unit): apex 59 / 56 / 53 / 55
+  units, distance 164 / 160 / 156 / 156, air time 0.68 / 0.67 / 0.65 / 0.65 s at 60 / 30 / 20 / alternating 20 / 40.
+  One 100 / 300 / 500 ms frame (one 0.1 s step) in the rising jump: apex -4 units at 60 and 20, distance -3. Death's
+  jump is small (59 units); 6 units less at 20 fps is the whole effect.
+- Vertical wall run with two wall hooks (Z2_OS_RN06c pit floor under the wall hooks, run + jump at the wall): `Jump ->
+  Traversal WallRunV -> (WallRunV Reach) -> Traversal BeamNub Grab From WallRunV` (hook at z -2304, taken by itself, no
+  button) `-> WallRunV -> Reach -> Grab From WallRunV` (hook -2048) `-> WallRunV -> WallRunV Cling` at z -1840 `->
+  ClingSlide -> Fall`, then the hooks catch him on the way down (`BeamNub Pushoff`, `Fall From Nub Dismount`). The same
+  at 60 / 30 / 20 / alternating (2 tries each, apex +689..698 above the takeoff) and with a 100 / 300 / 500 ms frame in
+  the wall run or at the hook grab at 60 and 20 (12 tries: both hooks, cling at -1840 / -1841). The only difference:
+  at 60 fps the first hook is sometimes taken straight from WallRunV, at 20 / 30 after the `WallRunV Reach` state; same
+  height (-2362), same outcome. Wall hooks are taken during a vertical wall run, which explains why they are no
+  Deathgrip target from the ground.
+- Horizontal wall run at the same wall (run at it diagonally): `WallRunL` / `WallRunR` starts and ends after 0.23-0.28 s
+  without moving (`Traversal Fall`), at 60, 20 and alternating alike: that wall only carries vertical runs. The pit's
+  side wall (x 6853) gives no wall run at all (`Jump -> Land`).
+- The Z2_OS_RN02a gap after the third ceiling hook (1024 units to the fourth) is crossed by the climbable pillar
+  `Z2_TRV_896_PillarClimb_NC_01` (-8608, 23360, base 928, 896 high) between them: from the third hook's CeilingJump,
+  with no further gear press, Death flies into it (`Traversal PoleClimb From Jump` at y 23328, z 1336-1378) at 60, 20,
+  alternating and with a 500 ms frame in that jump. Pressing the gear button in the jump with no hook in reach (the
+  earlier probes' `mash=1`) starts `GhostHook - Grab Air`, which stops Death in the air (horizontal speed 0), then
+  `Grab Air Miss` and a straight fall 215 units short of the pillar, at every cap: that is why the first two passes
+  never reached the fourth hook. A player mashing the Deathgrip button between hooks falls the same way at any frame
+  rate (worth saying in the reply).
+- Probe artefacts: a teleport (setPosition) while Death is on a pole leaves him in `Traversal PoleClimb Idle` in mid
+  air at the new spot, deaf to Jump; a dev goto to another region and back clears it. Not reachable without a teleport.
+- Not covered: a jump to a ledge grab (no ledge spot reachable by goto found; the wall run tops out in a cling here),
+  a long horizontal wall run, frame rates under 20, a real pad.
 
 ## How the lift, horse aim and arena fixes work (reported in play, 2026-12-02)
 
@@ -2524,6 +2647,146 @@ settings, without touching the Options file:
   should ever set the AA level: the Options object copies it from a config int (0x141C3C428, probably Options +0x54)
   and applies changes through `onAntiAliasingChanged` (Options vtable +0xB8); not verified.
 
+## How the game rolls loot (research, 2026-12-10)
+
+Read from the exe and `media/scripts.obsp` (no DS2Fix change). The loot data are `BOD` records in scripts.obsp (an
+inline-string object format that `tools/obspdump.py` doesn't parse: `<u8 flag><class string><u32 n><fields>`, strings
+`01 <hash8> <u16 len> <chars>` = new, `00 <u32 index>` = seen before; their names come from the directory after the
+name table at the file's start, which maps each record's offset to its package name). A parser for them
+(`D:\dev\re\loot\bod.py`, dump `bod.txt`, the tables in `tables.txt`, the rates in `rates.py`) is in the RE folder, not
+the repo.
+
+**Who rolls and at which level.** Every drop is a script call `dropLoot(<generator id>, <level>, ...)` (or
+`generateItemsWithAttributeLevelTable` for shops): enemies (`dropLoot(lootTable, MainPlayer.Level)`, the table picked
+by the enemy's class, `ItemGeneratorIDOverride` on a spawn), chests (`onDerivedOpen`: `dropLoot(this.ItemGenerator,
+getPlayer().Level)`), breakables, merchants (`generateInventory`: `LootTableName`, `MainPlayer.Level`,
+`AttributeLevelRangeTable`), Vulgrim's boxes (Gilded / Jeweled / Ornate / Possessed box ->
+`Vulgrim_Enchanted_Loot` / `Vulgrim_Rare_Loot` / `Vulgrim_Elite_Loot` / `Vulgrim_Possessed_Wepaon_Loot` at
+`MainPlayer.Level` with the merchant attribute table). So the level is always **Death's level at the moment of the
+drop / the opening**: a chest opened early holds early gear, and nothing ties loot to the area's level. Difficulty and
+New Game Plus don't enter the loot code (no input for them in the generator; NG+ only through Death's higher level;
+difficulty scales enemy health / damage, `DifficultyLevel*Scales`).
+
+**The tables** (`ItemGeneratorTable`, 159 of them; `base/itemgenerators` lists them, `extended_base/itemgeneratorsex`
+the DLC ones). Entries are links to other tables (`ItemGeneratorLink`), items (`ItemGeneratorItem`: an item class
+plus its `ModifierTable`) or nested tables. Every entry has `MinLevel` (default 0) / `MaxLevel` (100), `MinRarity` /
+`MaxRarity`, `Rarity` (-1 = inherit: sets the rarity passed down), `PossessionChance`, `Chance` (default 100),
+`Filters` (e.g. "has no health potion"), `ExclusiveGenerationKey` (boss legendaries: given once).
+Entry constructor 0x140597498 (fields +0x18 MinLevel, +0x1C MaxLevel, +0x20 / +0x24 Min/MaxRarity, +0x28 Rarity,
++0x2C PossessionChance, +0x50 Chance; item: +0x68 sub-generator, +0x70 ModifierTable, +0x7C / +0x80 quantity).
+- Table generate 0x14059B6AC: first every entry decides if it is valid for this roll (0x140599514: level inside its
+  Min/MaxLevel, rarity inside Min/MaxRarity, filters pass). **Type 0** (the default): every valid entry rolls on its
+  own, `int(rand * 101) <= Chance`, i.e. (Chance + 1) / 101 (no Chance = always). **Type 1**: one valid entry, picked by
+  weight among the valid ones only (`r = int(rand * (sum + 1))`, the first entry whose running sum reaches r), so
+  entries filtered out by level don't leave a "nothing" gap: their share goes to the rest.
+- Item generate 0x14059A300 -> item creation 0x14059A87C. Up to 5 tries: a result equal to an item Death already has
+  or one made in the same batch (0x140599FB8: same class, same +0x1D8, ...) is rolled again.
+- **Item level** (0x14059A87C, when the description's `UseGeneratedLevel` is set): the drop level clamped into the
+  rarity's `LevelRange_Rarity_*` row and the container's `LevelRange_Container_*` row (0x14059BC10). The rows are
+  level-1 .. level+1 and cap at 30, so the item gets **exactly Death's level** (30 at most). If the player's own level
+  is 20 or lower, the item level is also capped at 20. Legendaries (`UseGeneratedLevel = False`) keep their
+  template level. The item's rarity goes to item+0x308.
+- **Rarity** is set by the tables (0 Common, 1 Enchanted, 2 Rare, 3 Elite; 4 Legendary and 5 Possessed come from
+  the item data / PossessionChance).
+- **Which base item** (Weapon_Axe etc., Type 1): every model has a level band (`weapon_axe_d01..f01` 1-8,
+  `g01..i01` 9-16, `j01/k01` 17-23, `m01..o01` 24-30); armor likewise (Wanderer / Slayer / Necromancer, the latter two
+  from level 3-6 on). Everything stops at 30.
+- `Weapons`: double scythe 60, each of the 8 secondary kinds 10, each with PossessionChance 5 (about 6 % of generated
+  weapons are possessed). `Gear`: armor 50, weapons 40, talismans 10 (from level 2). `Gear_Common`: armor 50, the
+  common weapons 40 (levels 1-2 only).
+
+**Modifiers (the "random stats").** The item's `ModifierTable` (`base/mod_weapon_axe`, `base/mod_armor_body`,
+`base/mod_talisman`, ...) is a FloatTable: one column per attribute (Damage, DamageRange, Cost, Strength, Arcane,
+Defense, Resistance, CriticalChance, the elemental damages, the on-hit / on-kill / on-crit gains, Health, Wrath, ...),
+rows `<ModType>`, `<Chance>`, `<MinLevel>`, `<MaxLevel>`, `<LevelOffsetChance>`, then **the value at each level 1..40**.
+- Columns with Chance -1 (Damage, DamageRange, Cost on weapons) are always added (0x14059AF38 loop).
+- Then `min(rarity, 3)` random ones (0x14059B096): Common none, Enchanted 1, Rare 2, Elite 3. Each is a weighted pick
+  (the Chance row) among the columns whose Min/MaxLevel contain the item level, never the same column twice.
+- Each modifier gets a **level** (0x140599A80): it starts at the item's level; with 75/101 it walks up, else down;
+  each further step happens with LevelOffsetChance/101 (80 in the shipped tables, so ~79 % per step) while it stays
+  inside the attribute level range for the item level. That range is `LevelRange_Attributes` for drops and chests
+  (Low = the item level, High about 1.33x: 10 -> 10..14, 20 -> 20..27, 30 -> 30..40), so a "down" walk stops at once
+  and about a quarter of the modifiers stay at the item level; the rest average about +3.5 levels. Shops and Vulgrim's
+  boxes pass `LevelRange_Attributes_Merchant` (Low = level + 2..3, High about 1.33x + 3: 10 -> 12..16, 30 -> 33..40):
+  their modifiers start 2-3 levels higher, which is why the best gear tends to come from vendors.
+- The **value** is the table's cell for that modifier level: no random number within a range. Two items of the same
+  base, level and rarity differ only in which attributes they got and how many levels each walked up.
+
+**Rates** (per kill / chest, from the tables and the code above; gear = weapons, armor, talismans):
+
+| Source (table) | gear per kill / chest at Death level 15 (Common / Enchanted / Rare / Elite) | gilt piles |
+|---|---|---|
+| fodder (`Loot_Enemy_Fodder`) | 0.05 (0.027 / 0.015 / 0.005 / 0.002) | 0.40 |
+| soldier | 0.10 (0.054 / 0.030 / 0.011 / 0.005) | 0.50 |
+| elite enemy | 0.21 (0.114 / 0.063 / 0.022 / 0.009) | 0.52 |
+| brute | 0.75 (0 / 0.38 / 0.30 / 0.075) | 2.8 |
+| mini boss | 1.23 (0 / 0.67 / 0.41 / 0.145) | 4.8 |
+| small chest | 0.46 (0.38 / 0.055 / 0.02 / 0) | 2.5 |
+| medium chest | 1 (0 / 0.85 / 0.11 / 0.03) | 2.8 |
+| large chest | 1 (0 / 0.06 / 0.74 / 0.20) | 2.9 |
+| Death Tomb large chest | 3 (0 / 0 / 2.26 / 0.74) | 3 |
+
+Below level 3 / 6-10 the low tiers' entries are invalid and Type 1 hands their share to Common. Common / plain gear
+from the many fodder and soldier kills is what fills the inventory.
+
+**Data oddities (possible bugs, for the player to decide):**
+- Chest level bands repeat: in `Loot_ChestSmall` / `Medium` / `Large` the bands 21-25, 26-28 and 29-30 are copies of
+  1-9, 10-16 and 17-20. A medium chest opened at level 21-25 is 85 % Common (at 17-20: 75 % Rare), a large one 75 %
+  Enchanted (at 17-20: 60 % Rare / 40 % Elite); `Loot_ChestSmall` 26-28 has no Enchanted entry. Late chests are worse
+  than mid-game ones.
+- `LevelRange_Rarity_Default` rows 31-40 have Low > High (31 / 30, ...); harmless while levels stop at 30.
+- Base-item bands skip `weapon_axe_l01` and `weapon_claws_l01` (see Cut content).
+- `Merchant_Vulgrim_Z1` (Links valid at 3-13 only) is not what Vulgrim sells: his `genInventory` only lists
+  `Vulgrim_LootBoxes` (respec, the boxes).
+
+**What could be changed** (none built; effort / risk):
+- *Fixed stats per item* (the player's question): every modifier at the item's level (no walk): same base + level +
+  rarity + attributes = the same numbers. A mid-hook in 0x140599A80 after LevelOffsetChance is read (0x140599BFC,
+  r13d = 0). Variant "always the best roll": also force the direction up and the chance to 101 (walk to the range's
+  top). Small (one PatchSpec, a setting, a doctest), low risk; only items rolled after it change. The attribute
+  choice stays random unless also fixed (e.g. take the heaviest-weighted valid columns): medium.
+- *Fewer but better drops*: scale Chance of the Gear sub-tables down and shift rarity weights up (patch the loaded
+  ItemGeneratorTable entries in memory after load, or hook 0x14059B6AC's roll). Medium effort, low risk; a balance
+  decision.
+- *Chest bands fixed*: make 21-25 / 26-28 / 29-30 follow the 17-20 band's rarity (memory patch of the three tables'
+  entries). Small, low risk.
+- *Auto-sell junk*: on pickup of Common gear (item+0x308 = 0) sell it for its price (the merchant sell path) or mark
+  it; medium effort (needs the sell call outside a shop), low-medium risk (an item lost by mistake can't be bought
+  back).
+- *Chests at the area's level*: the chest script passes `getPlayer().Level`; using the area level from
+  `base/enemy_levels_by_region` (see enemy level scaling) would need a hook on dropLoot's level for chest callers.
+  Medium.
+
+## Cut content (research, 2026-12-10)
+
+Items in `media/scripts.obsp` that no loot table, script or level (`worlds.bin`) refers to (references counted
+outside the item's own package):
+- **Weapons**: `weapons/weapon_axe_l01` (model `axel01`, icon `AxeL01`, axe name generator: a full generic axe, left
+  out of `Weapon_Axe`'s level bands), `weapons/weapon_claws_l01` (`clawsl01`, only in the test potion
+  `consumable_loot_claws`), `weapons/weapon_noss_hammer_c01` (`Noss_HammerC01`, icon `DLCHammer_Noss_C01_legend`),
+  `weapons/weapon_noss_polearm_a01` (`Noss_PoleArmA01`, the model the legendary Belial uses),
+  `weapons/weapon_noss_tonfa_a01` (`Noss_TonfaA01`, the Ice Dragon model). All have a description, name generator,
+  rarity icons and an item actor; the generic ones get their stats only from a ModifierTable (a plain `give=` makes
+  one without modifiers). Their looks are already in DS2Fix's appearance catalog with **Offer every look** ("Axe
+  L01", "Claws L01", "Hammer NC01", Belial, Ice Dragon).
+- **Move trainers**: `items/item_trainer_heavy_sp_{axe,hammer,mace,polearm}_basic`,
+  `item_trainer_melee_sp_{buckler,claw,gauntlet,tonfa}_basic`, `item_trainer_{heavy,melee,scythe}_crossover_special` /
+  `_temporary`, `item_trainer_sp_{heavy,melee}_advanced_temporary`: per-weapon special moves bought from the trainers
+  (container `Trainer`, text keys `$Items.Trainer.*`; one still has the placeholder label "Kickin Some Ass"). Whether
+  the moves' animations / move lists exist is not checked.
+- **Gear / collectibles**: `items/item_mistwalk` (`$MistWalk.*`, container GearPassive, icon `ui_hudicon_mistwalker`),
+  `items/item_healthstone` ("Lore Stone", container HealthStones, up to 11), `items/enhancement_unending_fury`,
+  `items/enhancement_elemental_gaze_of_saron`, `items/consumable_bonus_{health,wrath}_increase`,
+  `items/consumable_weapon_unlock`, the gun ammo types `items/ammo_type_{basic,fire,ice,lightning}`, breakable gilt
+  pots `items/item_z{1,2}_breakable_gilt_{small,large}`.
+- Death's cut voice lines are in the Wwise banks inside `media.upak` (packed), not looked at.
+
+**How they could be made obtainable** (none built): the four generic / Noss weapons by adding an
+`ItemGeneratorItem` (class + the kind's ModifierTable + a level band) to the loaded `Weapon_Axe` / `Weapon_Claws` /
+... tables after load (they then drop and sell like the others; small-medium, low risk), or as fixed stock at Vulgrim
+(the shop's generated list, medium). The trainers and Mistwalk need their moves / gear behaviour to exist first
+(unknown; research before any promise).
+
 ## Performance
 
 Where a frame's time goes, from the `Perf:` (every minute), `GameTiming: long frame`, `Health:` and `LoadTimes:` lines
@@ -2846,6 +3109,54 @@ started), `game work started by DS2Fix <ms> (<what>)` (only when there was some:
 split, counted as the game's), `DS2Fix ... (tick,
 HUD, Present, render, saves; slowest listener file:line)`, `page faults` (memory being touched for the first time:
 allocation growth, streaming).
+
+## Research: the first frame after a loading screen (2026-12-10)
+
+What the game does in the first frames after a load, measured with an in-game check (an in-game check: the working set
+watch, `GetWsChangesEx`, drained every ~1 ms, from the last loading tick to 3 ticks after it, plus 1 ms stack samples of
+the game thread). One launch, three loads (Continue, a same-world warp to Z1_OS_06, a travel to Z1_Twn_Rm01), RTX 4050
+laptop, 60 fps cap:
+
+| Load | First tick | Page faults (window) | Where |
+|---|---|---|---|
+| Continue (save load) | 35 ms | 2.8k | 84 % on another thread (ntdll+0xCF381, nvgpucomp64.dll = the NVIDIA shader compiler) in a 15.8 MB driver allocation; 3 % game thread |
+| warp in the same world | 437 ms (CPU 73 ms) | 2.5k | 98 % game thread: Scaleform's allocator (0x140ACB800 free-node insert, 0x140ACF194, 0x140ACEC28) in the game's 1 GB memory stack (UI arena pages touched for the first time) |
+| travel to another area | 158 ms (CPU 82 ms) | 7.3k | 55 % the driver thread (shader compiler, two 15.8 MB driver heaps), 38 % game thread (allocator, 0x140107A28) |
+
+Game thread stacks in those frames: the frame (0x1409E40CC -> 0x1409E5A5C -> 0x1409E65AC), about a third in the UI
+(Scaleform 0x140A104C8 / 0x140A30A54 / 0x140AE2498: the HUD movie built again) and a fifth in 0x14011AE40 /
+0x140125B78. So the "45 MB" is two things: the HUD movie's heap touching fresh arena pages, and the NVIDIA driver
+compiling shaders for the new area's materials on its own thread when they are first drawn.
+
+**Can it move into the loading screen?** Not usefully. Page faults themselves are cheap (about 0.4 us each: 2-7k
+faults = 1-3 ms of a 150-440 ms frame); the cost is the work (UI rebuild, first draws). Pre-touching the arena during
+the loading screen would save those 1-3 ms at most; building the HUD or drawing the new area during the loading screen
+would change the game's load sequence (risky, not proven to help). The long tick after a same-world warp (437 ms) is
+the biggest; it is the game's warp path, not DS2Fix (DS2Fix 1.1 ms in that tick). No fix.
+
+## Research: shadows vanishing at some view angles, Weeping Crag (2026-12-10)
+
+Player report (2026-12-10): before Vulgrim's first serpent hole in the Weeping Crag (Z1_OS_06; `$Environment.Z1_OS6.
+TheWeepingCrag`), shadows and AO vanish and everything goes flat when looking in some directions; since the remaster's
+launch. Spot: `goto=Z1_OS_06/18694,764,13090` (Vulgrim's Z1_OS_06 spot; `tools/gfxplaces.txt` weepingcrag). `tools/an
+in-game check.ps1 -Cascades -Places <line>` now orbits there (the place's commands go into DS2Fix_devtest, the orbit
+starts after 45 s).
+
+Measured there (camera orbit by mouse look, 90 angles: 6 deg level, 12 deg 15 deg down; FOV x1.7 = the player's,
+then x1.0 live):
+- The sun's cascades were fitted at every angle (8188 fits, no angle without a new fit: the new check `Check: no sun
+  cascade fit between camera yaw ...` never fired), the sun direction stayed fixed. The game draws its sun shadows in
+  every direction there.
+- With DS2Fix's shadow camera fix every cascade covers its slice of the view at every angle (0.0 % outside) at both
+  FOVs. Without the fix (the game's own 20000-unit distance) at FOV x1.7 the last cascade misses up to 100 % of its
+  slice depending on the yaw (over about half of the turn): that is the wide-FOV case the fix exists for; at FOV
+  x1.0 the game's fit covers everything.
+- The sun setup (vtable slot 0x68 of the sun object, 0x1407CC8C8) only checks enabled (+0x18), intensity > 0.01
+  (+0x24), the view's flag and that the view's one sun light slot is free (0x1407EDADC); shadows need +0x19. Nothing
+  view-direction based.
+So at this spot nothing in the sun shadow path drops out with the view direction, at FOV x1.0 or x1.7. Not
+reproduced; no fix. Next: the player's own spots (a problem report exported at each, with a screenshot each way:
+they offered), then the same orbit at those positions; also the game's SSAO, which this orbit doesn't measure.
 
 ## Research: FPS drop at the Lord of Bones throne climb
 
