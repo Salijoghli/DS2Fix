@@ -50,7 +50,24 @@
 //     CLIK's FocusHandler hears (onSetFocus); FocusHandler.setFocus(list, 0) when only CLIK lost it. Retried up to 2 s.
 //     After Yes the game has refocused the list already and nothing is done;
 //   - the same at any wheel notch in the merchant with the focus off the list (a row clicked without a question).
-// Nothing else in the merchant movie is read or written (see above: a clip walk there crashed).
+// Nothing else in the merchant movie is read or written (see above: a clip walk there crashed), but for the shop
+// keys below.
+//
+// Shop keys (requested: the keyboard could not switch Buy / Sell or the item categories; the pad's LB / RB and LT /
+// RT do). The merchant screens (merchant, Vulgrim, the trainer: all ui_merchant/MerchantMenu.swf, dumped 2026-12-10,
+// decompiled in <dumps>\as2\MerchantMenu) read the pad as com.darksiders.DSNavigationCode values: L1 81 / R1 87 on key
+// up switch to Buy / Sell (_root.handleInput -> setMode, only when not already there and m_Merchant is visible), L2
+// 69 / R2 82 on key up step the category list (the SH_CLIK_Library Inventory component m_PageMC.m_Merchant.m_Inventory,
+// its handleInputEvent -> onCategoryButtonClick, wrapping; not while its selection popup is open); handleInput's key
+// down of L2 / R2 sets g_CategoryChange as the pad does. No keyboard key reaches them (session 2026-12-10: Q, E, A, D,
+// W, R, Left / Right, Page Down changed neither the mode nor the category). Q / E / A / D (shopkeyslogic.h) are not
+// bound in the menus' input context by default (controls.dcon), so DS2Fix gives them those four pad events: at the
+// list movie's next draw (game thread, no dialog up) one key event object (an empty clip _root.ds2fixKeyEvt whose
+// .details is itself, with .code and .value "keyDown" / "keyUp") goes to both handlers, as a pad press reaches them.
+// A key the player bound to an action of the menus' context (keybinds::ContextInput, context 1) is left alone; so is
+// everything while a dialog is over the shop (the Buy? / Sell? question, an item popup, the trainer's message) or a
+// DS2Fix text entry is open, and key repeat. The movie's mode and category are read every 10 frames for the log and
+// the probe (ShopShown).
 
 #include "fixes/shop.h"
 
@@ -67,11 +84,13 @@
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
+#include "fixes/keybinds.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "shopkeyslogic.h"
 #include "textscroll.h"
 #include "timing.h"
 
@@ -209,6 +228,20 @@ constexpr const char* kMerchantMovies[] = {"merchantmenu", "vendermenu", "blackr
 
 uint64_t g_frame = 0;
 
+// Shop keys (see the top of the file).
+namespace sk = shopkeyslogic;
+std::atomic<bool> g_keysOn{true};
+std::atomic<bool> g_merchantFront{false};  // the merchant movie is known and its window in front (game thread sets)
+std::atomic<bool> g_overlayUp{false};      // a dialog over it
+std::atomic<int> g_pendingKey{0};          // sk::Action to pass at the movie's next draw
+sk::Keys g_keyState;                       // window thread
+int g_keyLogs = 0, g_boundLogs = 0;
+Shown g_shown;
+constexpr const char* kKeyEvt = "_root.ds2fixKeyEvt";
+constexpr double kKeyEvtDepth = 16321;
+constexpr int kMaxKeyLogs = 40;
+constexpr int kMenuCommands = 56;  // GameplayCommandId 0..55 (table at 0x1402685F8)
+
 struct Focus {
     bool read = false;     // Selection.getFocus could be called
     std::string sel;       // its answer ("" = no focus)
@@ -219,6 +252,7 @@ struct Focus {
 struct DialogWatch {
     void* window = nullptr;    // merchant window in front (compared only)
     void* movie = nullptr;     // its list movie's root, once found (compared only)
+    bool swf = false;          // the movie is MerchantMenu.swf (the shop keys' handlers are known)
     void* notMovie[8] = {};    // other movies of the window (navigation bar), not asked again
     int notCount = 0;
     Focus focus;               // last read while no dialog was up
@@ -348,6 +382,7 @@ bool IsMerchantMovie(void* root) {
     std::string key = textscroll::UrlKey(url);
     for (const char* m : kMerchantMovies)
         if (key.find(m) != std::string::npos) {
+            g_dw.swf = key.find("merchantmenu") != std::string::npos;
             DialogLog("Shop: merchant list movie {} (window {})", key, NameOr(g_dw.window, "?"));
             return true;
         }
@@ -355,14 +390,66 @@ bool IsMerchantMovie(void* root) {
     return false;
 }
 
+// What the merchant movie shows now (mode, category). Game thread, in its draw.
+void ReadShown(void* root) {
+    Shown s = g_shown;
+    s.valid = gfx::GetString(root, "_root.g_Mode", s.mode);
+    double n = -1;
+    if (gfx::GetNumber(root, "_root.m_PageMC.m_Merchant.m_Inventory.selectedCategory", n)) s.category = static_cast<int>(n);
+    n = 0;
+    if (gfx::GetNumber(root, "_root.m_PageMC.m_Merchant.m_Inventory.categoryDataProvider.length", n))
+        s.categories = static_cast<int>(n);
+    g_shown = s;
+}
+
+// A shop key: the pad button's key down and key up, to the two handlers that read it (see the top of the file).
+void PassKey(void* root, sk::Action a) {
+    Value evt;
+    bool have = gfx::GetValue(root, kKeyEvt, evt) && IsObject(evt);
+    if (!have) {
+        gfx::ReleaseValue(evt);
+        gfx::Call(root, "_root.createEmptyMovieClip", {Value::String("ds2fixKeyEvt"), Value::Number(kKeyEvtDepth)});
+        have = gfx::GetValue(root, kKeyEvt, evt) && IsObject(evt);
+    }
+    if (!have) {
+        gfx::ReleaseValue(evt);
+        if (g_keyLogs < kMaxKeyLogs) {
+            ++g_keyLogs;
+            logger::Write("Shop: key event object could not be made; shop key not passed");
+        }
+        return;
+    }
+    ReadShown(root);
+    Shown before = g_shown;
+    std::string path = std::string(kKeyEvt);
+    gfx::SetValue(root, (path + ".details").c_str(), evt);  // the Inventory's handler reads e.details
+    gfx::SetNumber(root, (path + ".code").c_str(), sk::NavCode(a));
+    for (const char* v : {"keyDown", "keyUp"}) {
+        gfx::SetString(root, (path + ".value").c_str(), v);
+        gfx::Invoke(root, "_root.handleInput", &evt, 1);
+        gfx::Invoke(root, "_root.m_PageMC.m_Merchant.m_Inventory.handleInputEvent", &evt, 1);
+    }
+    gfx::ReleaseValue(evt);
+    ReadShown(root);
+    ++g_shown.keyActions;
+    if (g_keyLogs < kMaxKeyLogs) {
+        ++g_keyLogs;
+        logger::Info("Shop: key {}: mode {} -> {}, category {} -> {} (of {})", sk::Name(a), before.mode, g_shown.mode,
+                     before.category, g_shown.category, g_shown.categories);
+    }
+}
+
 void DialogDraw(void* root) {
     if (!g_dw.window) return;
     if (!g_dw.movie) {
         if (!IsMerchantMovie(root)) return;
         g_dw.movie = root;
+        if (g_dw.swf) ReadShown(root);
     }
     if (root != g_dw.movie) return;
     double now = timing::Seconds();
+    int key = g_pendingKey.exchange(0);
+    if (key && !g_dw.overlay && g_dw.swf && g_keysOn) PassKey(root, static_cast<sk::Action>(key));
     if (g_dw.overlay) {
         if (!g_dw.openRead) {  // the first draw with the dialog up
             g_dw.openRead = true;
@@ -423,6 +510,7 @@ void DialogDraw(void* root) {
             DialogLog("Shop: list focus {}", Describe(f));
         }
         g_dw.focus = f;
+        if (g_dw.swf) ReadShown(root);
         if (IsList(f.sel)) g_dw.listSel = f.sel;
         if (!f.clik.empty()) g_dw.hadClik = true;
     }
@@ -473,7 +561,11 @@ void DialogTick() {
         g_dw = DialogWatch();
         g_dw.window = merchant;
         g_dw.wheelSeen = input::WheelTotal();
+        g_pendingKey.store(0);
+        g_shown.valid = false;
     }
+    g_merchantFront.store(g_dw.window && g_dw.movie && g_dw.swf, std::memory_order_relaxed);
+    g_overlayUp.store(g_dw.window && gamestate::OverlayWindowNow(), std::memory_order_relaxed);
     if (!g_dw.window) return;
     double now = timing::Seconds();
     void* overlay = gamestate::OverlayWindowNow();
@@ -501,8 +593,41 @@ void DialogTick() {
     if (w != g_dw.wheelSeen && !g_dw.overlay) g_dw.wheelNote = true;
     g_dw.wheelSeen = w;
 }
+// Window thread: Q / E / A / D in the merchant screen queue their pad event for the movie's next draw.
+void OnKey(RAWKEYBOARD& k) {
+    int vk = k.VKey;
+    sk::Action a = sk::ForKey(vk);
+    if (a == sk::Action::None) return;
+    bool pressed = !(k.Flags & RI_KEY_BREAK);
+    bool fresh = g_keyState.Event(vk, pressed);
+    if (!pressed) return;
+    sk::State s;
+    s.enabled = g_keysOn.load(std::memory_order_relaxed);
+    s.merchantFront = g_merchantFront.load(std::memory_order_relaxed);
+    s.overlay = g_overlayUp.load(std::memory_order_relaxed);
+    s.textEntry = input::TextEntry();
+    s.repeat = !fresh;
+    if (!sk::ShouldAct(a, s) || !input::IsGameActive()) return;
+    for (int cmd = 0; cmd < kMenuCommands; ++cmd) {  // the player's own binding in the menus wins
+        if (keybinds::ContextInput(cmd, 1) != vk) continue;
+        if (g_boundLogs < 4) {
+            ++g_boundLogs;
+            logger::Info("Shop: key {} is bound to menu command {}: not used for the shop tabs", static_cast<char>(vk),
+                         cmd);
+        }
+        return;
+    }
+    g_pendingKey.store(static_cast<int>(a));
+}
 }  // namespace
 
+
+bool ShopKeys() { return g_keysOn.load(); }
+void SetShopKeys(bool on) {
+    g_keysOn.store(on);
+    logger::Info("Shop: Q / E (Buy / Sell) and A / D (categories) in the merchant screens {}", on ? "on" : "off");
+}
+Shown ShopShown() { return g_shown; }
 
 void Reload() { g_skipFixed = config::GetBool(L"Shop", L"SkipFixedPopup", true); }
 
@@ -515,7 +640,9 @@ void Install() {
         framelimiter::AddTickListener(&DialogTick);
         hud::AddDrawListener(&OnDraw);
         gfx::AddExternalFilter(&OnExternal);
-        logger::Write("Shop: merchant dialog watch installed (dialogs logged, list focus given back after them)");
+        input::AddKeyFilter(&OnKey);
+        logger::Write("Shop: merchant dialog watch installed (dialogs logged, list focus given back after them); "
+                      "Q / E (Buy / Sell) and A / D (categories) in the merchant screens on");
     } else {
         logger::Write("Shop: merchant dialog watch NOT installed (no Scaleform hook)");
     }

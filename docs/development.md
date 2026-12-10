@@ -1319,8 +1319,10 @@ split (3 bodies, 3 head pieces out, the pauldrons drawn; off / on live split) an
 
 ## How the shop popup fix works
 
-`src/fixes/shop.cpp`. The merchant movies (`ui_merchant/MerchantMenu`, Vulgrim's `ui_vulgrim_menu/VenderMenu`) and the
-item popup are not dumped; everything below is from the exe and the scripts in `media/scripts.obsp`.
+`src/fixes/shop.cpp`. Until 2026-12-10 the merchant movie and the item popup were not dumped and everything below
+up to "Shop keys" is from the exe and the scripts in `media/scripts.obsp`. Since then `MerchantMenu.swf` is dumped
+(`<dumps>\swf2\MerchantMenu.swf`, AS2 in `<dumps>\as2\MerchantMenu`): Vulgrim's shop (window
+`ui_merchant/merchantmenu`, not a VenderMenu) and the trainer (`ui_merchant/trainermenu`) load that same movie.
 
 **A purchase.** The merchant screens' UI control is the native script class `MerchantMenu` (natives registered at
 `0x14024B4BE..0x14024C4BA`): `+0x178` the merchant's script object, `+0x180` mode (0 = the player buys), `+0x190` the
@@ -1365,6 +1367,31 @@ own `commitTransaction` n times with `canTransactionCommit`'s checks in between,
 
 Logged: `Shop: item popup for a fixed / rolled result[: skipped]`, `Shop: item popup answered ...`, `Shop: no item
 popup after the purchase ...`.
+
+**Shop keys** (requested 2026-12-10: Q / E for the Buy / Sell tabs "as the controller does", A / D for the item
+categories). What the controller does, from the movie (`frame_2` script, `com.darksiders.DSNavigationCode`) and checked
+in a session with the virtual pad: `_root.handleInput` on key up of **L1 (81) / R1 (87)** calls `setMode("buy")` /
+`setMode("sell")` (only when not already there and `m_Merchant` is visible; LB / RB in the prompts beside the tabs);
+**L2 (69) / R2 (82)** (LT / RT, on the category bar) reach the shared `Inventory` component (`SH_CLIK_Library`,
+`m_PageMC.m_Merchant.m_Inventory`), whose `handleInputEvent` (an InputDelegate listener) on key up calls
+`onCategoryButtonClick` with the left / right arrow button: one category back / on, wrapping, not while its selection
+popup is open; `handleInput`'s key down of L2 / R2 sets `g_CategoryChange`. CONTEXT2 (83) is More Info, CANCEL (8)
+leaves. The keyboard reaches none of it: Q, E, A, D, W, R, Left / Right and Page Down changed neither `_root.g_Mode` nor
+`selectedCategory` (dev `movieget`), the pad's LB / RB / LT / RT did (Vulgrim: Buy has 1 category, Sell 9). The game
+passes the movie its own codes, not raw keys (81 is also VK Q, but Q does nothing). In `controls.dcon` none of Q / E / A
+/ D is bound in the menus' context (1): the movement keys have the arrows there, Q (aim) and E (interact) have 0xFB /
+Esc. DS2Fix (`shop.cpp`, `shopkeyslogic.h`): a raw keyboard filter on the window thread takes a new press (not key
+repeat) of Q / E / A / D while the merchant movie is known, its window is the active one, no overlay window (the Buy? /
+Sell? question, an item popup, the trainer's message) is up, no DS2Fix text entry is open and the key is not bound to
+any command in the menus' context (`keybinds::ContextInput(cmd, 1)`, commands 0..55); at the movie's next draw (game
+thread) it sends the pad button's key down and key up to both handlers: an empty clip `_root.ds2fixKeyEvt` (created
+once, depth 16321) serves as the event, its `details` is itself and it carries `code` and `value`, so
+`_root.handleInput(evt)` and `m_Inventory.handleInputEvent(evt)` read it as they read a pad press. The keys still reach
+the game (it ignores them there). The mode and category are read every 10 frames and around each key
+(`fixes::shop::ShopShown`). F2 Testing switch "Shop: Q / E and A / D switch tabs" (on). Blackroot's window
+(`blackrootmenu`) was not opened in a session; it is handled the same way only if it loads `MerchantMenu.swf`. Logged:
+`Shop: key Sell (as RB): mode buy -> sell, category 0 -> 0 (of 9)`, `Shop: key <X> is bound to menu command N: not used
+for the shop tabs`.
 
 **Merchant dialogs and the list's focus** (reported in play, DLC3 merchant and Vulgrim, mouse: after
 an item was clicked in Buy or Sell and the question answered with No, the wheel no longer scrolled the list).

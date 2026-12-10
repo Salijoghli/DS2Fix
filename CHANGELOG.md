@@ -13,6 +13,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **Shop tabs on the keyboard**: in the merchant screens (merchants, Vulgrim, trainers) **Q / E** switch between Buy
+  and Sell and **A / D** step through the item categories, as the controller's bumpers and triggers do. Keys you bound
+  to a menu action yourself keep that action.
 - **Hide head piece** (**General > Appearance**, `[Appearance] HideHeadPiece`, off by default): hides the part some
   shoulder armor puts on Death's head, such as the horns of the Abyssal shoulders, while the rest of the shoulder piece
   stays. Works with the armor's own look and with a look picked in Appearance..., in the game, in the inventory and in
