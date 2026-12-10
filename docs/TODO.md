@@ -13,6 +13,14 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   test_chestbands; probe chestbandstest in the R launch). Check in game: chests opened at level 21+ give
   Enchanted / Rare / Elite gear as at 17-20 (feel). F2: "Chests: 17-20 odds from level 21".
 
+- [ ] **Shop keys: Q / E switch Buy / Sell, A / D the item categories** (2026-12-10, branch work/shopkeys; replaces
+  "Q / R switch the shop's Buy / Sell tabs": the user now wants Q / E, plus A / D for the categories). The pad does it
+  with LB / RB (tabs) and LT / RT (categories); no keyboard key did. DS2Fix gives Q / E / A / D those pad events in
+  the merchant screens (merchants, Vulgrim, the trainer: one movie), not while a question / popup is open, not for a
+  key the player bound in the menus. Passed in game (regression launch, Vulgrim: Q E D D A, D with the switch off, E,
+  Q read back as expected; shots). Check by hand: the keys feel right in a few shops (Tri-Stone, Vulgrim); the pad
+  prompt boxes beside the tabs show no key letter with the keyboard (could show Q / E / A / D later). F2: "Shop: Q / E
+  and A / D switch tabs".
 - [ ] **Absalom's fight lines get a speaker name** (2026-12-09, branch work/absalom): his fight lines are also the DLC
   Hunter's (same recordings), so they had no name; now named by the world Death is in (the Hunter only in the Belial
   DLC, Absalom in his fight, the Crucible and World); Thane's shop lines / the Mad Smith's the same way. Also named
@@ -248,6 +256,10 @@ Open decisions:
 
 ## Open
 
+- [ ] **Skeleton bones block Death after a kill** (2026-12-10, the user): killed skeletons leave bones that still have
+  collision and stop Death when he touches them. Find where a skeleton's death leaves its bone pieces (physics debris /
+  ragdoll / breakable spawn) and their collision against Death; fix by letting Death pass through them (collision
+  filter) without changing how they look. Reproduce first with a skeleton spot from the randomizer notes (Z2_MD2_Rm14).
 - [ ] **Startup crash in the camera code while its hooks go in** (2026-12-10, regression launch, test build with the
   test input layer, game in the background): access violation (read 0x0) at Darksiders2.exe+0x151CD8 (a matrix copy
   from a null pointer) on the game thread, stack through 0x14011C990 / 0x14011C9D0, in the same millisecond the hook

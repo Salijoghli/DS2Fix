@@ -26,7 +26,7 @@ Places used below (all from `src/devplaces_list.h` or a session's `Where:` line)
 |---|---|---|
 | Snowy meadow, first world | `Z1_OS_03/12956,-4499,13042` | open flat ground, no enemies: jumps, aiming, photo mode |
 | Forge lava hall | `Z1_OS_08_BN/Z1_OS_08_BN_KillRegWaypoint_01` | lava in view on arrival (bloom) |
-| Vulgrim, first world | `Z1_OS_RN_5B/-15637,-19585,12720` | ~250 units from his spawn point (-15424,-19716,12683) |
+| Vulgrim, first world | `Z1_OS_RN_5B/-15637,-19585,12720`, then `pos=-15490,-19700,12680` | the goto is ~250 units from his spawn point (-15424,-19716,12683); the pos 68 (interact reach) |
 | Samael's arena door | `Z4_LD_08/5,6900,3470` | in front of `Z4_LD_08_StartFight_Trig` (box around -5,5251,3517) |
 | Root climbing wall (Kingdom of the Dead, Z2_LD room 3) | `Z2_LD_Rm03/12560,5380,-2880` | the room's floor, ~180 in front of the foot of the root wall `Z2_TRV_WC_Roots_A_03` / `_B_01` / `_B_02` (12570-12590, 5557-5602, -2880; `_A_05` higher up at 5790, -2446): a `_WC_` (wall climb) mesh from worlds.bin. Not walked yet |
 | Ivory Citadel statue hatch | `Z3_LD_Rm02/Z3_LD_Rm02_StatueDownGrate_Waypoint` | on the hatch (25815,41827,1000) the statue drops through; target grate at Z3_LD_Rm08's entrance (29517,42141,983) |
@@ -255,15 +255,22 @@ settings the same way (`set=PostFX/Sharpen=...`); the full sweep is `tools/gfxte
 ```
 DS2Fix_devtest:   god=1
                   goto=Z1_OS_RN_5B/-15637,-19585,12720
-DS2Fix_shoptest:  qty=3
+                  pos=-15490,-19700,12680
+DS2Fix_shoptest:  (empty: buys the Legacy Artifact and a Gilded Box)
 ```
-Other spots (see `src/shoptest.h`): `Z1_OS_06/18694,764,13090`, `Z2_OS_Cave/-18297,-7108,2950`,
-`Z3_AO_01/2671,-42671,-700`. Not `fasttravel=Z1_OS_05_Vulgrim_Icon_01`: it arrives at Z1_OS_05's Start, far from him.
-The probe interacts and picks Shop itself: within 700 of a spot it logs `ShopTest: Death N units from Vulgrim (<spawn
-point>): interact used` every 3 s until the conversation opens. No such line at all = the probe didn't match the world
-(session 2026-12-02: Where says `world`, the table `World`; names now compare without case). Expected: `ShopTest: SHOT shop_quantity`, `ShopTest: SHOT shop_summary`,
-`ShopTest: SHOT shop_fixed`, `ShopTest: RESULT PASS`. "interact did nothing": Vulgrim isn't at that spot in this save's
-story; try the next spot.
+The `pos=` matters: the interact reaches only ~70 units, and the goto spot is ~250 from him ("interact did nothing",
+sessions 2026-12-06 / 10, with Vulgrim there). Other spots (see `src/shoptest.h`): `Z1_OS_06/18694,764,13090`,
+`Z2_OS_Cave/-18297,-7108,2950`, `Z3_AO_01/2671,-42671,-700` (each also needs Death moved next to him). Not
+`fasttravel=Z1_OS_05_Vulgrim_Icon_01`: it arrives at Z1_OS_05's Start, far from him. The probe interacts and picks Shop
+itself: within 700 of a spot it logs `ShopTest: Death N units from a merchant spot (<spawn point>): interact used`
+every 3 s until the conversation opens. Expected: `ShopTest: SHOT shop_fixed`, `ShopTest: SHOT shop_rolled`,
+`ShopTest: RESULT PASS`.
+
+Variants (flag file lines): `buy=0` opens the shop and leaves it to `do.py` (pad: `DS2Fix_padtest` at launch, then
+`ptap:rb` ...); `trace=1` logs the movie's calls; `keys=1 go=1` is the regression launch's shop keys check (travels
+itself, see docs/regression.md). Read what the shop shows mid-session: `dev.py "movieget=merchantmenu|_root.g_Mode"`
+and `"movieget=merchantmenu|_root.m_PageMC.m_Merchant.m_Inventory.selectedCategory"`. Tri-Stone's trainer (same
+movie): `goto=Z1_Twn_Rm02/3130,-14944,14085` (Thane; the test save shows his "no moves" message at once).
 
 ## Sacrifice carry-over and the question before a legendary (sacrificetest)
 

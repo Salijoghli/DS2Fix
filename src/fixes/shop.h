@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 namespace fixes::shop {
 // Shops: no "Random Item" popup for purchases whose result is not rolled ([Shop] SkipFixedPopup). See shop.cpp.
 void Install();
@@ -8,7 +10,20 @@ void Reload();  // re-read settings (menus)
 // Merchant dialogs: the list's focus is given back after a Buy? / Sell? question if the movie lost it. The dialogs and
 // the focus are logged.
 
+// Shop keys: Q / E switch the merchant screen's Buy / Sell tabs and A / D its item categories, as the pad's LB / RB
+// and LT / RT do (the movie's own input handlers get the same key events). F2 Testing switch, on by default.
+bool ShopKeys();
+void SetShopKeys(bool on);
+
 // ---- For the in-game check (shoptest.cpp). Game thread. ----
+struct Shown {
+    bool valid = false;     // a merchant movie was read since it opened
+    std::string mode;       // its g_Mode: "buy" / "sell"
+    int category = -1;      // the category list's selected index
+    int categories = 0;     // how many categories it lists
+    int keyActions = 0;     // presses of the shop keys passed to the movie (whole session)
+};
+Shown ShopShown();
 struct LastBuy {
     int serial = 0;              // +1 per purchase (commitTransaction while buying)
     bool rolled = false;         // its result was rolled from a loot table
