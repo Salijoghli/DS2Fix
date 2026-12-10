@@ -447,13 +447,30 @@ def probe_flags():
 
 CANCEL_FLAG = 'DS2Fix_cancelledlaunch'  # DS2Fix quits at startup while this is under 5 minutes old (dllmain.cpp)
 
+# One session dir for every checkout: worktrees (DS2Fix-wt-<name>) share the main checkout's build/session.
+_MAIN = REPO if not os.path.basename(REPO).startswith('DS2Fix-wt-') else os.path.join(os.path.dirname(REPO), 'DS2Fix')
+SESSION_DIR = os.path.join(_MAIN, 'build', 'session')
+GAMELOCK = os.path.join(SESSION_DIR, 'gamelock')  # one game session at a time (agents, regress, MCP)
+# The user said "stop testing": while this file exists no launch happens, whoever asks (2026-12-11: messages to agents
+# came too late and two test games still started).
+NO_LAUNCH = os.path.join(SESSION_DIR, 'NO_LAUNCH')
+
 
 def launch(until=r'Menu: ready', timeout=240):
     """Starts the game through Steam (in the background: it opens without the focus, behind the other windows) and
-    waits until the fresh log matches `until`. Exit codes as launch.py."""
+    waits until the fresh log matches `until`. Exit codes as launch.py (5: refused, NO_LAUNCH)."""
+    if os.path.exists(NO_LAUNCH):
+        note('launch: REFUSED: %s exists (the user stopped game tests)' % NO_LAUNCH)
+        return 5
     if running():
         note('launch: the game is already running')
         return 3
+    if not os.path.isdir(GAMELOCK):  # callers take the lock first; a caller that didn't gets it here
+        try:
+            os.mkdir(GAMELOCK)
+            note('launch: took the gamelock (the caller had not); rmdir it after the session')
+        except OSError:
+            pass
     cap_fps()
     temp_flag = None
     if not probe_flags():  # the test input layer needs a test session: a plain dev toolkit file, gone once started
