@@ -2590,7 +2590,23 @@ D3D9 timestamp queries.
      before. Seen in the same session, not from this change: five first-chance exceptions during the loading screen of
      a travel started 3 s after a rejoin, inside getActiveGear (0x1404A2B3C -> getInventory -> getComponent on a body
      without components) called from GearScroll's "Soul Splitter stays selected" handling (DS2Fix frames on the stack;
-     the store code is not on it); caught, the game went on (TODO item).
+     the store code is not on it); caught, the game went on. Cause (the crash dump's stack: getComponent <- getInventory
+     <- 0x140715330 <- getActiveGear <- GearScroll's GearRefreshTick, every 0.25 s): the gear owner had its component
+     count (+0x48 > 0, getComponent went into its loop) but no list (+0x40 = 0: rbx = 0 at the fault), an entity being taken apart before `framelimiter::Loading()` says
+     so; `OwnerAlive` only checks the vtable and the reference count. Fixed: GearScroll doesn't read an owner whose list
+     is gone (`gearowner::ComponentsIntact`, unit tested) and logs it once. Not reproduced in 8 more travels right
+     after rejoins (4 with the build before step 1, 4 with the fix; same steps and timing as the one that showed it),
+     so neither proven nor ruled out that step 1 makes it likelier; the guard covers either case.
+
+   *Step 2 (prebuilt inventory clones) not built (2026-12-09).* Measured gain 13.4 ms per split, but a stale clone
+   must never reach a soul, and nothing proves one fresh: changes to Death's inventory come through the container's
+   add / remove (0x1405FFC90 / 0x1405FFEF4, calling the owner's slots 0x558 / 0x560: pickups, drops, buying, selling,
+   sacrifice, quest items) and also without it (equip flags on the item +0x3D0, possessed weapon upgrades, item level
+   scaling, stack counts, which 0x1404EF6EC re-copies at the split anyway, and any property a script sets). A complete
+   fingerprint would have to walk every property the clone copies (0x1400FEE44 over the class's list, 0x1400FF0A8 per
+   property with boxed values per type: 2-6 values, 9-10 collections, 11 / 15 objects), so its cost at the split is of
+   the same kind as the clone's own walk (5.3 ms per soul, a quarter of it allocation): unmeasured, and only worth
+   building if far below that.
 3. *UI arena growth (another branch):* `UIMemory: UI arena ... extended by 64 MB` frames of 70-140 ms with ~10k page
    faults.
 
