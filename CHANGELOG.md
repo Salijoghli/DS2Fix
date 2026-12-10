@@ -35,6 +35,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   **Change Name**. The editor still opens by itself after the last level-up; leaving the name empty keeps the offer.
 
 ### Fixes
+- **Name editor after the last level-up**: maxing an unnamed possessed weapon on the sacrifice screen now opens the
+  name editor once you are back in the inventory with the weapon selected (before, only Change Name in its popup
+  offered it; the editor only came after the inventory's own upgrade popup, which this edition's sacrifice screen
+  doesn't use).
 - **Less background work in gameplay**: the load timing no longer times the game's waits outside loads (tens of
   thousands of calls a second); the load lines in DS2Fix.log are unchanged.
 - **Speaker names for Absalom's fight lines** (`[Subtitles] SpeakerNames`): his taunts in the fight had no name
