@@ -39,4 +39,7 @@ struct Watch {
         return false;
     }
 };
+// The owner's component list (+0x40 list, +0x48 count) is intact: no components, or a readable list. An entity being
+// taken apart keeps its count with the list gone; the game's getComponent would read address 0.
+inline bool ComponentsIntact(int count, bool listReadable) { return count <= 0 || listReadable; }
 }  // namespace gearowner

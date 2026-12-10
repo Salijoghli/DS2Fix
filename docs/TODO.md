@@ -209,6 +209,9 @@ Open decisions:
 - [x] Unreleased -> 0.7.0 in CHANGELOG, README (confirmed features only), a clean run from the release zip.
 
 ### Before 1.0
+- [ ] **Camera pulls closer on a Soul Splitter split** (2026-12-09, the user): when Death splits, the camera moves
+  in closer. The game's own behaviour (the user, 2026-12-09; not DS2Fix). Find the split's camera change (a camera
+  preset / distance for the souls) and decide: keep the distance as before the split, or a setting.
 - [x] **Soul Splitter hitch** (2026-12-08, work/splithitch): not DS2Fix's. The split's 40-60 ms is the game creating
   the second body inside its own gear setter (game thread profile: ~90 % game code, ~10 % heap, DS2Fix 0-2 of ~400
   samples), the same call as a Tab radial pick; rejoins cost under 1 ms. DS2Fix can't make it cheaper or spread it.
@@ -283,18 +286,20 @@ Open decisions:
     store after the split doesn't come, skipped stores' in-flight gilt replayed (F2 "Soul Splitter: Death's data
     stored after the split"): 32.8-33.5 -> 24.9-27.0 ms per split. Check in game: split / rejoin / plates, the
     character menu while split, a map load and a save after splits; gilt from pickups in flight at a split.
-  - [ ] Prebuilt inventory clones for the souls, made on quiet frames once Soul Splitter is selected and after each
-    rejoin (-13.4 ms measured, 4.8-6.6 ms per clone on its own frame), thrown away on any change to Death's inventory
-    (container add / remove, menu close). With the store skipped too: ~13 ms per split (from 33).
+  - [ ] Prebuilt inventory clones for the souls (-13.4 ms measured): not built (2026-12-09). No change signal covers
+    every change to Death's inventory (container add / remove catch pickups, drops, buying, selling, sacrifice and quest
+    items; equips, upgrades, item level scaling and property edits by script don't go through it), and a complete
+    fingerprint needs a walk over every reflected property (the clone's own walk, 0x1400FEE44 / 0x1400FF0A8, boxed
+    values per type), cost unmeasured. Next step if wanted: a read-only property walk hashing what the clone copies,
+    timed at the split; worth it only if it stays well under the 5.3 ms a clone costs.
   - [ ] Interned-string table: 3,001 buckets for 46,570 strings (8.8 probes per lookup); a rehash to a larger table
     is estimated at ~2 ms per split and helps the whole game. Prototype and measure.
   - Dropped (measured or read): soul 2's copy a frame later (it holds the wrong weapon), lazy copy, shared items,
     copying on another thread, keeping the souls, a faster allocator, pre-touching pages (0.35 ms).
-- [ ] **GearScroll: exceptions during a travel right after a rejoin** (2026-12-09, seen in the split test session):
-  five first-chance exceptions (read 0x0 in getComponent, Darksiders2.exe+0x95FBAF) during the loading screen of a dev
-  travel started 3 s after a Soul Splitter rejoin, from getActiveGear (0x1404A2B3C) called through GearScroll's "Soul
-  Splitter stays selected on the body you control" handling on a body without components. Caught, the game went on.
-  Check the body GearScroll keeps across a load (vanilla comparison: the same steps with the test/v05 build).
+- [ ] **GearScroll: exceptions during a travel right after a rejoin** (2026-12-09): fixed on work/splitsmooth (gear
+  owner with a torn-down component list not read, `gearowner::ComponentsIntact`). Seen once (5 exceptions + a crash
+  dump); not reproduced in 8 more travels after rejoins (4 with the build before the store change, 4 with the fix):
+  check that `GearScroll: the gear owner ... is being taken apart` replaces the exceptions if it comes again.
 - [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
   Abyssal Armor's shoulder piece. Check whether the horn is a separate part of abyssala01_shoulder's mesh.
 - [ ] **Cut content** (2026-12-07, a Reddit request): find out what of the unused weapons (axes, claws) and cut

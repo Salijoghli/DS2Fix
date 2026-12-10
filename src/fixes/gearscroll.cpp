@@ -360,6 +360,41 @@ bool OwnerAlive(void* owner) {
     }
 }
 
+// The owner's component list is intact: an entity being taken apart (its world unloading) keeps a component count
+// (+0x48) with the list (+0x40) already gone, and the game's getComponent (0x14095FB78, under getActiveGear and the
+// inventory reads) then reads address 0 (a first-chance exception and a crash dump each time, 2026-12-09 session).
+bool OwnerComponentsOk(void* owner) {
+    if (!memory::Readable(static_cast<char*>(owner) + 0x40, 12)) return false;
+    __try {
+        auto* p = static_cast<char*>(owner);
+        int count = *reinterpret_cast<int*>(p + 0x48);
+        auto* list = *reinterpret_cast<void**>(p + 0x40);
+        return gearowner::ComponentsIntact(count, count > 0 && list &&
+                                                      memory::Readable(list, static_cast<size_t>(count) * 8));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+void NoteBrokenOwner(void* owner) {
+    static void* logged = nullptr;
+    if (logged == owner) return;
+    logged = owner;
+    int count = -1, refs = -1;
+    void* list = nullptr;
+    uintptr_t vt = 0;
+    __try {
+        auto* p = static_cast<char*>(owner);
+        vt = *reinterpret_cast<uintptr_t*>(p);
+        refs = *reinterpret_cast<int*>(p + 8);
+        list = *reinterpret_cast<void**>(p + 0x40);
+        count = *reinterpret_cast<int*>(p + 0x48);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    logger::Info("GearScroll: the gear owner {} is being taken apart (component list {}, count {}, references {}, class "
+                 "+{:#x}): not read until the game hands over a live one",
+                 owner, list, count, refs, vt ? vt - memory::ModuleBase() : 0);
+}
+
 // The gear owner rides Despair (the flag the game's setActiveGear checks).
 bool Mounted(void* owner) {
     if (!g_mountedOff) return false;
@@ -880,6 +915,11 @@ void OnTick() {
         g_lastWheel = wheel;
         return;
     }
+    if (OwnerAlive(owner) && !OwnerComponentsOk(owner)) {  // being taken apart: wait for the game's next call
+        NoteBrokenOwner(owner);
+        g_lastWheel = wheel;
+        return;
+    }
     if (!OwnerAlive(owner)) {
         g_lastWheel = wheel;
         g_owner.compare_exchange_strong(owner, nullptr);  // the game hands us the new one with its next call
@@ -1208,8 +1248,10 @@ void GearRefreshTick() {
     double dt = g_gearLook > 0 ? now - g_gearLook : 0;
     g_gearLook = now;
     void* owner = g_owner;
-    if (framelimiter::Loading() || !owner || !OwnerAlive(owner) || !g_invGet || !g_containerGet || !g_isAName ||
-        !g_gearClass) {
+    bool broken = owner && OwnerAlive(owner) && !OwnerComponentsOk(owner);
+    if (broken) NoteBrokenOwner(owner);
+    if (framelimiter::Loading() || !owner || !OwnerAlive(owner) || broken || !g_invGet || !g_containerGet ||
+        !g_isAName || !g_gearClass) {
         g_gearSnap = {};  // a load equips everything afresh itself
         g_gearPending.active = false;
         return;
