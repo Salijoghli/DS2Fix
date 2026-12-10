@@ -7,6 +7,7 @@
 #include "diag/diag.h"
 #include "diagtest.h"
 #include "appearancetest.h"
+#include "headpiecetest.h"
 #include "arenatest.h"
 #include "bloodlesstest.h"
 #include "balltest.h"
@@ -253,6 +254,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     randomizertest::Install(g_dir);  // enemy randomizer test; nothing without the flag file
     scalingtest::Install(g_dir);  // enemy level scaling check; nothing without the flag file
     appearancetest::Install(g_dir);  // armor appearance test; nothing without the flag file
+    headpiecetest::Install(g_dir);   // hide head piece check; nothing without the flag file
     cursortest::Install(g_dir);  // mouse cursor check; nothing without the flag file
     restest::Install(g_dir);  // resolution / borderless scaling check; nothing without the flag file
     camedtest::Install(g_dir);  // live camera editor check; nothing without the flag file

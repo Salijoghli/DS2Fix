@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 
 namespace fixes::appearance {
 // Armor and weapon appearance override ("transmog"): per slot (shoulders, chest, gloves, boots, primary and secondary
@@ -99,6 +100,23 @@ struct HideState {
     int effectsRestored = 0, effectsGone = 0;
 };
 HideState GetHideState();  // game thread
+// Hide head piece ([Appearance] HideHeadPiece, headpiecelogic.h): the part a shoulder piece puts on Death's head (the
+// Abyssal horns) is kept out of the scene on every body of his, the rest of the piece stays. For the in-game check
+// (headpiecetest.cpp): a fresh read of his bodies now. Game thread.
+struct HeadPieceState {
+    bool available = false;  // the scene calls were found
+    bool on = false;         // the setting
+    int bodies = 0;          // Death's bodies with a visual (3 while split)
+    int parts = 0, drawn = 0;            // head pieces on them, of those in a scene (drawn)
+    int shoulder = 0, shoulderDrawn = 0; // the other parts of the shoulder pieces (the pauldron), of those drawn
+    int ours = 0;            // head pieces DS2Fix took out
+    unsigned taken = 0, retaken = 0, putBack = 0, faults = 0;  // counts since startup
+};
+HeadPieceState GetHeadPieceState();
+// The mesh parts of the visual of the body in control: "<slot>/<node>/<mesh> drawn|out" per part, "; "-separated
+// (shoulderOnly: merge slot Shoulder only). Game thread.
+std::string DescribeParts(bool shoulderOnly);
+
 // The effects played on Death now (his visual, equipped weapons; -1: not available / no player) and how many of them
 // are kept from being drawn (by DS2Fix or the game). Game thread.
 int DeathEffects(int& hidden);
