@@ -1,18 +1,26 @@
 # Regression suite
 
-Rule (2026-12-08): every confirmed fix or feature has an automated check, and one suite runs them all **after every
-merge into test/v05 and before every release**. A FAIL blocks the release.
+Rule (2026-12-08, 2026-12-09): every confirmed fix or feature has an automated check. **The full run before every
+release** (and after a change to shared parts); **after a merge, `--changed`**: the unit tests plus only the game
+checks the changed files need. A FAIL blocks the release.
 
 ```
-python -I tools/regress.py            # unit tests + one game launch (~10 min); game must be closed (--wait waits)
-python -I tools/regress.py --unit     # only the doctests (seconds; also part of build.bat)
-python -I tools/regress.py --game     # only the game part; --dll <path> tests another build, --ini user keeps the
-                                      # player's DS2Fix.ini (default: the shipped one), --no-menu / --no-scene leave
-                                      # out the Mod Settings tour / the Samael scene
+python -I tools/regress.py                 # the full run: unit tests + one game launch (~7.5 min); game must be closed
+                                           # (--wait waits)
+python -I tools/regress.py --changed [<base>|<A>..<B>]
+                                           # unit tests + the probes the files changed since <base> need (see below)
+python -I tools/regress.py --dry-run ...   # print the plan (probes and why, flag files, timeline, limits) and stop
+python -I tools/regress.py --unit          # only the doctests (seconds; also part of build.bat)
+python -I tools/regress.py --game          # only the game part; --dll <path> tests another build, --ini user keeps the
+                                           # player's DS2Fix.ini (default: the shipped one), --no-menu / --no-scene
+                                           # leave out the Mod Settings tour / the Samael scene
+python -I tools/regress.py --measure [<log> ...]  # probe durations and clock offsets from earlier runs' logs
+python -I tools/regress.py --replay <log>  # run the time-limit watcher over a finished log (what it would flag)
 ```
 
 Exit code 0 = all PASS, 1 = a FAIL (or a check that gave no result), 2 = no FAIL but a SKIP, 3 = the game was running.
-The table is printed and written to `build/session/regress-<date>/regress.txt`.
+The table is printed and written to `build/session/regress-<date>/regress.txt`. A full run with every check PASS
+writes its build's commit (from the log header) to `build/session/last-full-regress.txt` of the main checkout.
 
 ## How it is split
 
@@ -22,26 +30,70 @@ hook addresses of every fix are checked by `patchcheck` (build.bat). **The game*
 reach: that a hook fires and the game's own movie / renderer reacts (a clip really hidden, a picture really drawn, a
 menu really laid out). Those checks are probes (`DS2Fix_<name>test` flag files, each logging
 `<Name>: RESULT PASS|FAIL|SKIP`) that run by themselves, all in **one launch** at the first world's meadow
-(`goto=`), staggered by their `delay=` values so probes that override the same settings or press keys never overlap.
+(`goto=`), one after the other by their computed `delay=` values so probes that override the same settings or press
+keys never overlap.
 
-The game launch (tools/regress.py, launch tag R):
+### --changed: which probes a change needs
 
-| Order (s of gameplay) | Probe | Checks |
+The base is the last full run's commit (`last-full-regress.txt`), else the merge base with origin/test/v05; the files
+are `git diff --name-only <base>` plus uncommitted and untracked ones (`A..B`: that range only). Each file goes
+through `FILEMAP` in tools/regress.py (first match wins; derived from what each probe covers and its #includes):
+
+| Files | Picks |
+|---|---|
+| `*.md`, docs/, .claude/, .github/, tests/, tools outside the launch, probes not in the launch (`src/*test.*`) | nothing (unit tests only) |
+| dllmain, framelimiter, menu/menu, menu/native, d3d9hook, gamestate, title, devtools, config, log, memory, pattern, iat, input, gfx, timing, probelogic, renderer, DS2Fix.ini | **the full run** |
+| hudalwaystest / hudhidetest (+hudhidelogic) / hudtest (+hudpreset, hudstart, preset logic) | that probe |
+| fixes/hud, uimemory, damagenumbers | hudalways, hudhide, hud, minimap |
+| barstest, blackbars | bars; fixes/camera: bars + the scene |
+| headpiece (test, logic, appearancelist, fixes/appearance); fixes/appearancemenu | headpiece; + rename |
+| minimap, waypoint; resolution, displaymode, borderless | minimap; + hud (HudStartTest judges resolution changes) |
+| pausetest, pauserowslogic; pausestill | pause + the Mod Settings tour; pausestill: pause, tour, scene |
+| rename, itemhelp, sacrifice, navbar, navprompts, keybinds | rename |
+| menu/modpage, modpage logic / tabs, settings, tools/modmenutest.ps1 | the Mod Settings tour |
+| cutscene test / logic / skip, actorlight, escguard, esctap | the Samael scene |
+| startup probes (intro, title logic, diag, crashlog), loadtimes, savebackup, patches.h, the runner (regress.py, tools/session), CMakeLists, build.bat, any other src file | a base launch: startup probes, goto, log checks, exit, restore |
+
+Every game launch has the startup probes (IntroTest, DiagTest: they run on the title, no extra time), DevTest (the
+goto) and the log rows. It prints which file picked what and why. Examples: c6cdf88 (itemhelp.cpp) -> rename, 80 s
+of game; 9b424e5 (rename + docs + regress.py) -> rename, 80 s; 35cf20f (dllmain, d3d9hook) -> the full run.
+
+### Timing and time limits
+
+The probes read their flag files at launch only (none can be started mid-session), so each one's `delay=` is computed
+by `plan()`: it starts 6 s (`GAP`) after the one before is expected to end. Expected = the measured duration from its
+first line to its RESULT (`PROBES` table, `--measure` over the 2026-12-08 / 09 runs: spread under 1 s). The delays
+count from different moments (`CLOCK`: steady HUD-up gameplay +2 s, gameplay played -3.1 s, pausetest 0, renametest
+-6.9 s from Z, the gameplay after the goto; measured to 0.1 s in every run). HudStartTest's `startcheck=` is set to
+report 3 s after the last probe before renametest; renametest comes after it. `--changed` lays out only the chosen
+probes, back to back from Z + 5 s.
+
+Each probe gets twice its expected duration (at least 30 s) from its first line, 60 s past its planned start to
+begin, and 3 min of silence at most; over that it is a FAIL `STUCK` with its last line, and the run goes on (the probe
+itself can't be stopped from outside). The Mod Settings tour and the Samael setup get 2 x their measured 60 s / 27 s.
+
+Full run: 2026-12-09's launch took 589 s of game (log start to exit) with fixed worst-case delays; planned now 444 s
+(`--dry-run`). The Samael setup stays as it is: 12 s, half of it the travel's load; the rest is the probe's own
+waits.
+
+The game launch (tools/regress.py, launch tag R; times from the launch, planned):
+
+| Planned (s) | Probe | Checks |
 |---|---|---|
-| startup | introtest, diagtest | logo skip without a logo frame / flash; log header, problem report export, hang watchdog (fake 12 s freeze -> `HANG` + dump), Steam Cloud hook |
-| after the goto | DevTest | dev toolkit, travel, save guard |
-| 3 | hudalwaystest | HUD rows Always: health bars, potions, gilt stay up; fade again when off |
-| 50 | hudhidetest (new) | with every HUD part forced on as the game's movie does it: H and the Hidden rows keep the boss bar, potion slots, ammo pips, overheat meter and Soul Splitter prompt hidden |
-| 65 | barstest | no black bars (lock-on, cutscene) |
-| from launch | hudtest's HudStartTest | every world entry (Continue), load / travel (the goto) and resolution change (minimaptest): no HUD frame drawn in a wrong layout before the finished one; pause-menu windows logged as INFO; RESULT at 420 s |
-| 95 | hudtest showall=1 | every HUD preset x 4 corners x scales: parts on screen, where the logic puts them, no new overlaps |
-| 225 | headpiecetest quick=1 (new) | Hide head piece: Abyssal shoulders (memory), off: the head piece drawn; on: out of the scene, the pauldron drawn; off again: back |
-| 260 | minimaptest | minimap markers at 21:9 / 32:9 / 16:10 (live resolution changes, never saved) |
-| 340 | pausetest | pause menu 7 openings: no row flicker, DS2Fix's rows correct, the rows-missing fallback |
-| 430 from the first gameplay | renametest | possessed weapon renaming: Change Name in the popup, the editor (typed keys, the menu key stays text), the name in item, grid and header; named once (greyed Upgrade, no Change Name), Cancel, the longest name that fits the header, an empty name back to the weapon's own; name and level put back |
-| then | tools/modmenutest.ps1 -Attach | Mod Settings page: every tab's layout, tooltips below their row, every setting has a row, a toggle written and restored byte for byte, Esc back to the pause menu and to gameplay |
-| then | cutscenetest first=3 (Samael's intro via `walk=`) | Esc in a scene opens the pause menu and doesn't skip; Space then skips with the scene's end events; no slow walk after |
-| end | close.py + exitcheck, the log | clean exit, `patches: N found, 0 missing`, no CRASH / NOT applied / first-chance exception |
+| startup | introtest, diagtest | logo skip without a logo frame / flash; log header, problem report export, hang watchdog (fake 12 s freeze on the title -> `HANG` + dump), Steam Cloud hook |
+| ~37 | DevTest | dev toolkit, travel, save guard |
+| 42-84 | hudalwaystest | HUD rows Always: health bars, potions, gilt stay up; fade again when off |
+| 90-102 | hudhidetest | with every HUD part forced on as the game's movie does it: H and the Hidden rows keep the boss bar, potion slots, ammo pips, overheat meter and Soul Splitter prompt hidden |
+| 109-126 | barstest | no black bars (lock-on, cutscene) |
+| from launch, RESULT ~311 | hudtest's HudStartTest | every world entry (Continue), load / travel (the goto) and resolution change (minimaptest): no HUD frame drawn in a wrong layout before the finished one; pause-menu windows logged as INFO |
+| 132-215 | hudtest showall=1 | every HUD preset x 4 corners x scales: parts on screen, where the logic puts them, no new overlaps |
+| 221-234 | headpiecetest quick=1 | Hide head piece: Abyssal shoulders (memory), off: the head piece drawn; on: out of the scene, the pauldron drawn; off again: back |
+| 241-284 | minimaptest | minimap markers at 21:9 / 32:9 / 16:10 (live resolution changes, never saved) |
+| 290-308 | pausetest | pause menu 7 openings: no row flicker, DS2Fix's rows correct, the rows-missing fallback |
+| 317-349 | renametest | possessed weapon renaming: Change Name in the popup, the editor (typed keys, the menu key stays text), the name in item, grid and header; named once (greyed Upgrade, no Change Name), Cancel, the longest name that fits the header, an empty name back to the weapon's own; name and level put back |
+| 350-410 | tools/modmenutest.ps1 -Attach | Mod Settings page: every tab's layout, tooltips below their row, every setting has a row, a toggle written and restored byte for byte, Esc back to the pause menu and to gameplay |
+| 411-438 | cutscenetest first=3 (Samael's intro via `walk=`) | Esc in a scene opens the pause menu and doesn't skip; Space then skips with the scene's end events; no slow walk after |
+| ~444 | close.py + exitcheck, the log | clean exit, `patches: N found, 0 missing`, no CRASH / NOT applied / first-chance exception |
 
 restore.py R must print ALL MATCH / SAME FILE SET / BACKUPS SAME / SAME ZIPS; the installed dll is put back.
 
@@ -58,6 +110,7 @@ and the known-bugs table (fixed / verified).
 | Damage numbers crash, HUD memory (#1) | none in code (uimemory.cpp, damagenumbers.cpp have no logic header); hooks by patchcheck | game: a crash path needs huge damage in a fight | - | **gap**: extract the number-rate limit / 2147483647 clamp into a logic header (hitches/uimemory area, being worked on: after that merge) |
 | High-FPS menu / loading freeze (#17), loading at 60 FPS | test_timing (Sustain, DeltaTimer); test_pace (slot schedule, wait steps) | game: the cap is a Present-time wait | R (every loading screen of the launch; the log's LoadTimes) | partial: no assertion on the 60 FPS cap itself; gfxtest checks the FPS cap |
 | Frame limiter: timer wait (no busy spin), pause menu at 30 FPS | test_pace (timer / sleep steps, due times, slot schedule, wait stats, PausedCap); cputest (`phases=sleep,timer`, `pauseab=2`: fps, CPU in the wait, per-thread CPU) | code + game (CPU numbers) | U | cputest not in R (~4 min standing still + a pause menu stretch); run it when the limiter or menus change |
+| Pause menu still picture | test_pausestill (settle, copy, show, drop on another window / new size / failed copy); stilltest (`DS2Fix_stilltest`: copy taken and shown, the presented frame against live, a resolution change while paused, Esc back to live frames, GPU % logged) | code + game | U | stilltest not in R yet (not confirmed by the user; add it to `PROBES` in tools/regress.py after pausetest once confirmed, with its measured duration) |
 | High-FPS streaming stutter | none (gametiming.cpp) | game | - | **gap**: logic in gametiming.cpp (hitches agent's area) |
 | Startup freeze (hooks one at a time), hang watchdog, hang dump | test_diag (hang watch, CPU verdict, background start) | code + game (watchdog thread) | U, R (diagtest) | - |
 | Crash log, log rotation, dump pruning, problem report, anonymisation | test_diag | code + game (export) | U, R (diagtest) | - |

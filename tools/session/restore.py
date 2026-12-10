@@ -13,6 +13,7 @@
 import ctypes
 import glob
 import json
+import zipfile
 import os
 import re
 import shutil
@@ -48,6 +49,17 @@ def kill_watchers():
                 ctypes.windll.kernel32.CloseHandle(h)
                 print('stopped watcher', pid)
         os.remove(pf)
+
+
+def user_export(path):
+    """A report the user exported (F2 / Mod Settings) while playing in the test's game, not the diagtest probe's
+    (the only probe that exports): its DS2Fix.log has no DiagTest line."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            log = z.read('DS2Fix.log').decode('utf-8', 'replace')
+    except Exception:
+        return False
+    return 'DiagTest:' not in log
 
 
 def main():
@@ -89,10 +101,18 @@ def main():
     if 'ds2fixbackups' not in man['dirs'] and os.path.isdir(drv.SAVE_BACKUPS):
         move_aside(drv.SAVE_BACKUPS, new)  # the folder itself is new
     zips_before = set(man['desktop_zips'])
+    user_zips = set()
     for n in desktop_zips():
         if n not in zips_before:
-            if n.startswith('DS2Fix_report_'):
+            if n.startswith('DS2Fix_report_') and not user_export(os.path.join(drv.DESKTOP, n)):
                 move_aside(os.path.join(drv.DESKTOP, n), os.path.join(new, 'desktop'))
+            elif n.startswith('DS2Fix_report_'):
+                # The user played in the test's game and exported a report (2026-12-09): it stays on the Desktop,
+                # a copy goes to the work dir. Tell the coordinator: it is a user report to read.
+                os.makedirs(os.path.join(new, 'desktop'), exist_ok=True)
+                shutil.copy2(os.path.join(drv.DESKTOP, n), os.path.join(new, 'desktop', n))
+                user_zips.add(n)
+                print('USER EXPORT (the user played in this session; kept on the Desktop, read it):', n)
             else:
                 print('NEW ZIP on the Desktop, not ours (left there):', n)
 
@@ -136,8 +156,9 @@ def main():
         print('BACKUPS SAME (no DS2Fix backups folder before or after)' if not os.path.isdir(drv.SAVE_BACKUPS)
               else 'BACKUPS DIFFER: the folder is new')
         ok &= not os.path.isdir(drv.SAVE_BACKUPS)
-    zips = desktop_zips()
-    print('SAME ZIPS' if zips == man['desktop_zips'] else 'ZIPS DIFFER: %s' % sorted(set(zips) ^ zips_before))
+    zips = [z for z in desktop_zips() if z not in user_zips]
+    print('SAME ZIPS' + (' (plus %d user export(s), kept)' % len(user_zips) if user_zips else '')
+          if zips == man['desktop_zips'] else 'ZIPS DIFFER: %s' % sorted(set(zips) ^ zips_before))
     ok &= zips == man['desktop_zips']
     drv.note('restore %s: %s' % (tag, 'OK' if ok else 'PROBLEMS (see above)'))
     sys.exit(0 if ok else 1)

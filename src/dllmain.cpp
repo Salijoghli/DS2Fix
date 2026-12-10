@@ -49,6 +49,7 @@
 #include "cutscenetest.h"
 #include "ridetest.h"
 #include "pausetest.h"
+#include "stilltest.h"
 #include "cursortest.h"
 #include "restest.h"
 #include "dxvktest.h"
@@ -105,6 +106,7 @@
 #include "fixes/loadtimes.h"
 #include "fixes/title.h"
 #include "fixes/postfx.h"
+#include "fixes/pausestill.h"
 #include "fixes/radialmenu.h"
 #include "fixes/sacrifice.h"
 #include "fixes/rename.h"
@@ -191,6 +193,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::narration::Install();  // after native (marks the list movies it reads) and hud (draw listener)
     fixes::title::Install();  // after native (gfx hooks), hud (draw listener) and loadtimes (tick listener order)
     fixes::postfx::Install();
+    fixes::pausestill::Install();  // after postfx (its view render detour), framelimiter and gamestate
     fixes::leveldefer::Install();  // after camera / gamestate, before cheats hooks addExperience
     fixes::cheats::Install();
     fixes::collectibles::Install();  // after waypoint, worldmap and cheats (player data)
@@ -265,6 +268,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     itemtexttest::Install(g_dir);  // item panel / skill description text check; nothing without the flag file
     soundtest::Install(g_dir);  // roll sound check; nothing without the flag file
     idletest::Install(g_dir);   // idle footstep check; nothing without the flag file
+    stilltest::Install(g_dir);  // pause menu still picture check; nothing without the flag file
     cputest::Install(g_dir);    // CPU per thread and the limiter wait; nothing without the flag file
     hudtest::Install(g_dir);    // HUD layout preset check; nothing without the flag file
     hudalwaystest::Install(g_dir);  // HUD always-show check; nothing without the flag file

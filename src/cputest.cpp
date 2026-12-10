@@ -21,6 +21,8 @@
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/loadtimes.h"
+#include "fixes/pausestill.h"
+#include "gpuload.h"
 #include "log.h"
 #include "pacelogic.h"
 
@@ -29,7 +31,9 @@ namespace {
 namespace fl = fixes::framelimiter;
 
 double g_delay = 5, g_win = 10, g_phaseSecs = 70, g_total = 900;
-int g_pauseAb = 0;  // flip the pause menu cap switch every this many windows after the phases (0 = never)
+bool g_profile = false;  // `profile=1`: sampling profiler of the busiest game threads
+int g_pauseAb = 0;   // flip the pause menu cap switch every this many windows after the phases (0 = never)
+int g_stillAb = 0;  // flip the pause menu still picture switch every this many windows (0 = never)
 bool g_calls = true;  // loadtimes times the game's Sleep / wait calls outside loads too (for the call site list)
 int g_callsAb = 0;    // flip that every this many windows (its cost: A/B in one launch)
 std::vector<std::pair<std::string, pacelogic::Phase>> g_phases;
@@ -255,6 +259,135 @@ std::string SitesText(double secs) {
     return out.empty() ? "none" : out;
 }
 
+// ---- sampling profiler (`profile=1`): the busiest game threads' stacks, every ~1 ms. While a thread is suspended
+// only its context and up to kDepth return addresses are read (no allocation, no logging: it may hold the heap lock).
+constexpr int kDepth = 40;
+struct ProfThread {
+    DWORD tid = 0;
+    HANDLE h = nullptr;
+    uint32_t samples = 0;
+    std::map<uint64_t, uint32_t> incl, self;  // function start (exe: its 0x14... address; else module+rva) -> count
+};
+SRWLOCK g_profLock = SRWLOCK_INIT;
+std::vector<ProfThread> g_prof;  // targets of this window
+std::atomic<bool> g_profOn{false};
+uintptr_t g_exeBase = 0;
+
+// The function an address is in: exe functions by their 0x14... start, others as (1 << 63) | the address of the
+// function start (logged as module+rva).
+uint64_t FuncOf(uint64_t pc) {
+    DWORD64 base = 0;
+    PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(pc, &base, nullptr);
+    uint64_t start = f ? base + f->BeginAddress : pc;
+    if (base == g_exeBase) return 0x140000000ull + (start - g_exeBase);
+    return (1ull << 63) | start;
+}
+
+int Walk(HANDLE h, uint64_t* pcs) {
+    CONTEXT c{};
+    c.ContextFlags = CONTEXT_FULL;
+    if (!GetThreadContext(h, &c)) return 0;
+    int n = 0;
+    for (; n < kDepth && c.Rip; ++n) {
+        pcs[n] = c.Rip;
+        DWORD64 base = 0;
+        PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(c.Rip, &base, nullptr);
+        if (!f) {
+            // leaf without unwind data: the return address is on top of the stack
+            if (c.Rsp & 7) break;
+            c.Rip = *reinterpret_cast<DWORD64*>(c.Rsp);
+            c.Rsp += 8;
+        } else {
+            void* hd = nullptr;
+            DWORD64 est = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, &c, &hd, &est, nullptr);
+        }
+    }
+    return n;
+}
+
+DWORD WINAPI Sampler(LPVOID) {
+    uint64_t pcs[kDepth];
+    for (;;) {
+        Sleep(1);
+        if (!g_profOn.load(std::memory_order_relaxed)) continue;
+        AcquireSRWLockExclusive(&g_profLock);
+        for (auto& t : g_prof) {
+            if (!t.h || SuspendThread(t.h) == static_cast<DWORD>(-1)) continue;
+            int n = Walk(t.h, pcs);
+            ResumeThread(t.h);
+            if (!n) continue;
+            ++t.samples;
+            ++t.self[FuncOf(pcs[0])];
+            uint64_t seen[kDepth];
+            int ns = 0;
+            for (int i = 0; i < n; ++i) {
+                uint64_t fn = FuncOf(i ? pcs[i] - 1 : pcs[i]);
+                bool dup = false;
+                for (int j = 0; j < ns; ++j) dup |= seen[j] == fn;
+                if (dup) continue;
+                seen[ns++] = fn;
+                ++t.incl[fn];
+            }
+        }
+        ReleaseSRWLockExclusive(&g_profLock);
+    }
+}
+
+std::string FuncName(uint64_t fn) {
+    if (!(fn >> 63)) return std::format("{:#x}", fn);
+    return Where(static_cast<uintptr_t>(fn & ~(1ull << 63)));
+}
+
+// Logs the last window's profiles and picks the next targets: the game thread and the two busiest other threads
+// started in the exe.
+void ProfileWindow(const std::vector<std::pair<uint64_t, DWORD>>& order, unsigned long gameTid) {
+    AcquireSRWLockExclusive(&g_profLock);
+    std::vector<ProfThread> done;
+    done.swap(g_prof);
+    std::vector<DWORD> next;
+    if (gameTid) next.push_back(gameTid);
+    for (auto& [cyc, tid] : order) {
+        if (next.size() >= 3) break;
+        if (tid == gameTid) continue;
+        const Thread& th = g_threads[tid];
+        if (_strnicmp(th.ident.c_str(), "Darksiders2.exe", 15) == 0) next.push_back(tid);
+    }
+    for (DWORD tid : next) {
+        ProfThread p;
+        p.tid = tid;
+        p.h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, tid);
+        g_prof.push_back(std::move(p));
+    }
+    ReleaseSRWLockExclusive(&g_profLock);
+    for (auto& t : done) {
+        if (t.h) CloseHandle(t.h);
+        if (!t.samples) continue;
+        auto top = [&](const std::map<uint64_t, uint32_t>& m, size_t k) {
+            std::vector<std::pair<uint32_t, uint64_t>> v;
+            for (auto& [f, c] : m) v.push_back({c, f});
+            std::sort(v.rbegin(), v.rend());
+            std::string out;
+            for (size_t i = 0; i < v.size() && i < k; ++i)
+                out += std::format("{}{} {:.1f}%", i ? ", " : "", FuncName(v[i].second), v[i].first * 100.0 / t.samples);
+            return out;
+        };
+        logger::Info("CpuTest:   profile tid {} ({} samples) inclusive: {}", t.tid, t.samples, top(t.incl, 40));
+        logger::Info("CpuTest:   profile tid {} self: {}", t.tid, top(t.self, 15));
+    }
+}
+
+// The still picture's counters since the last window.
+fixes::pausestill::Stats g_lastStill;
+std::string StillText() {
+    auto s = fixes::pausestill::GetStats();
+    std::string out = std::format("{} frames shown, {} copies, {} failures{}", s.shown - g_lastStill.shown,
+                                  s.captures - g_lastStill.captures, s.failures - g_lastStill.failures,
+                                  s.showing ? ", showing" : "");
+    g_lastStill = s;
+    return out;
+}
+
 struct PhaseSum {
     uint64_t frames = 0;
     double secs = 0, waitMs = 0, cycles = 0, lateUs = 0, lateMaxUs = 0, sdMs = 0, intervalMs = 0, gameCpu = 0;
@@ -304,6 +437,14 @@ DWORD WINAPI Run(LPVOID) {
         logger::Info("CpuTest: game thread {}, EndScene thread {}, Present thread {}", g, r, p);
     }
     for (auto& [tid, t] : g_threads) logger::Info("CpuTest: thread {} {} {}", tid, t.ident, Role(tid, t));
+    logger::Info("CpuTest: GPU load {}", gpuload::Available() ? "from nvml" : "not available");
+    if (g_profile) {
+        g_exeBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+        if (HANDLE h = CreateThread(nullptr, 0, &Sampler, nullptr, 0, nullptr)) {
+            SetThreadPriority(h, THREAD_PRIORITY_HIGHEST);
+            CloseHandle(h);
+        }
+    }
 
     FILETIME c0, e0, k0, u0;
     GetProcessTimes(GetCurrentProcess(), &c0, &e0, &k0, &u0);
@@ -328,8 +469,10 @@ DWORD WINAPI Run(LPVOID) {
     int64_t lastQ = q.QuadPart;
     while (t < g_total) {
         double moved = 0;
+        int gpuSum = 0, gpuN = 0;
         for (int s = 0; s < static_cast<int>(g_win); ++s) {
             Sleep(1000);
+            if (int g = gpuload::Load(); g >= 0) gpuSum += g, ++gpuN;
             float pos[3];
             if (fixes::devtools::Where(world, pos)) {
                 if (havePos)
@@ -357,9 +500,10 @@ DWORD WINAPI Run(LPVOID) {
         std::string lab;
         for (auto& l : labels) lab += (lab.empty() ? "" : " | ") + l;
         logger::Info("CpuTest: window {} ({:.1f} s, t={:.0f} s): {}; moved {:.1f}; process CPU {:.1f}% of a core; {}; pause "
-                     "menu cap {}",
+                     "menu cap {}; still picture {} ({}); GPU {}",
                      window, secs, t, lab.empty() ? "?" : lab, moved, procPct, PaceText(pace, secs, perMs),
-                     fl::PauseMenuCap() ? "on" : "off");
+                     fl::PauseMenuCap() ? "on" : "off", fixes::pausestill::Enabled() ? "on" : "off", StillText(),
+                     gpuN ? std::format("{:.0f}%", static_cast<double>(gpuSum) / gpuN) : std::string("?"));
         diag::perf::Totals tot = diag::perf::RunningTotals();
         {
             namespace dp = diag::perf;
@@ -399,6 +543,17 @@ DWORD WINAPI Run(LPVOID) {
                          th.dKernel / 1e4 / secs, th.dSwitches / secs, StateName(th.state), th.waitReason, th.priority);
         }
         logger::Info("CpuTest:   {:5.1f}% in {} other threads (each under 0.5%)", restPct, rest);
+        if (g_profile) {
+            ProfileWindow(order, gameTid);
+            g_profOn = true;
+        }
+        if (g_stillAb && phase >= g_phases.size()) {
+            static int sinceStill = 0;
+            if (++sinceStill >= g_stillAb) {
+                sinceStill = 0;
+                fixes::pausestill::SetEnabled(!fixes::pausestill::Enabled());
+            }
+        }
         if (g_callsAb) {
             static int since = 0;
             if (++since >= g_callsAb) {
@@ -454,6 +609,7 @@ DWORD WINAPI Run(LPVOID) {
     fl::SetPaceStats(false);
     fl::SetPauseMenuCap(true);
     fixes::loadtimes::SetTestTimeCalls(false);
+    fixes::pausestill::SetEnabled(true);
     logger::Write("CpuTest: RESULT PASS");
     return 0;
 }
@@ -483,6 +639,8 @@ void Install(const std::wstring& gameDir) {
     g_pauseAb = static_cast<int>(Opt(buf, "pauseab=", 0, 0, 100));
     g_calls = Opt(buf, "calls=", 1, 0, 1) != 0;
     g_callsAb = static_cast<int>(Opt(buf, "callsab=", 0, 0, 100));
+    g_stillAb = static_cast<int>(Opt(buf, "stillab=", 0, 0, 100));
+    g_profile = Opt(buf, "profile=", 0, 0, 1) > 0;
     std::string list = "sleep,timer";
     if (const char* s = std::strstr(buf, "phases=")) {
         s += 7;

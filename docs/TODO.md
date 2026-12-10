@@ -235,12 +235,14 @@ Open decisions:
 
 ## Open
 
-- [ ] **Faster regression runs** (2026-12-09, user: "takes much time, don't need it every time"): the full run is
-  ~10 min of game (594 s) plus build / backup / restore. (1) `regress.py --changed`: pick the game checks from the
-  files changed since the last full run (a file -> probe map), unit tests always; the full run only before a release
-  or after a change to shared parts (limiter, menus, startup). (2) Shorter full run: start each probe when the one
-  before ends instead of fixed delays, a faster boss setup for the cutscene check, a time limit per probe (a stuck
-  step fails and the run goes on; cursortest hung 6+ min outside R on 2026-12-09).
+- [ ] **Faster regression runs** (2026-12-09, user: "takes much time, don't need it every time"): done in
+  tools/regress.py, waiting for its first real run: `--changed` (file -> probe map, unit tests always, docs only =
+  unit only, shared parts = full run; base = the last full run's commit), `--dry-run`, delays computed from measured
+  durations (full run planned 444 s of game, was 589 s), per-probe limits (2 x expected, 3 min silent = STUCK FAIL,
+  the run goes on). To confirm in game: one full run (all PASS, no probe overlapping the next; `--measure` on its log
+  against the table) and one `--changed` run of a single probe (renametest at delay=12 right after the goto). Later,
+  if wanted: a start signal the probes read mid-session (C++ in every probe) so each starts on the previous RESULT
+  instead of on a computed delay.
 
 - [ ] **Hide Upgrade on a fully upgraded possessed weapon** (2026-12-09, user): the popup's greyed "Upgrade" row
   goes away when the weapon is at its level cap (today it stays, and since naming is once it is back after naming).
@@ -421,10 +423,10 @@ Open decisions:
 
 - [ ] **Performance follow-ups** (2026-12-08, performance audit; numbers in docs/development.md, Performance):
   - **Queued next (the user, 2026-12-09), in this order:** (1) loadtimes bookkeeping off outside loads (our code,
-    measure before / after); (2) job workers measured in a heavy scene; (3) a still picture behind the pause menu:
-    draw the frozen world once when it opens and show that image instead of redrawing (world thread and driver near
-    zero while paused); check the menu's darkening / blur, Options resolution changes while paused, Restart from
-    checkpoint, photo mode and the camera editor; (4) measure NVIDIA's threaded optimization on / off (a player
+    measure before / after); (2) job workers measured in a heavy scene; (3) a still picture behind the pause menu: built (work/pausestill, F2 Testing "Pause menu: still picture", on;
+    stilltest PASS incl. a resolution change while paused, camera editor PASS); still to check in game: Restart from
+    checkpoint and Quit from the pause menu with the still on, photo mode entered from the pause menu, alt-tab in the
+    pause menu (cursortest), Options / Mod Settings and back, exclusive fullscreen; (4) measure NVIDIA's threaded optimization on / off (a player
     setting in the NVIDIA Control Panel; document the result, DS2Fix doesn't change it).
   - Done 2026-12-09 (docs/development.md, CPU per thread): (1) loadtimes' call timing only during loads (its cost was
     below the probe's noise); (2) 3 instead of 7 job workers measured in the meadow and the Samael fight: no win (the

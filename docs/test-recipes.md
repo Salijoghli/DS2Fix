@@ -696,3 +696,15 @@ Job workers and the call timing (session 2026-12-09): `DS2Fix_cputest` with `del
 `cap=4` (3 job workers, that launch only) in a second launch; devtest `goto=Z1_OS_03/12956,-4499,13042`, after 9
 windows `dev.py "boss=samael/skip"` and 10 more windows standing in the fight. Each window logs `per frame (...): game
 tick .. ms, Present .., limiter wait ..; Sleep / wait timing outside loads on|off`.
+## Pause menu still picture (stilltest)
+
+```
+DS2Fix_devtest:     god=1
+DS2Fix_stilltest:   delay=10
+                    res=1920x1080
+```
+No other key-pressing probe in the same time. Expected: `StillTest: ok` lines for open / again / newsize / backsize
+(copy taken and shown, ~30 frames from the copy per second at the 30 FPS pause cap, `still against live ... mean
+difference` under 2), `GPU x% with the still, y% live`, `Esc: the menu closed, live frames`, `StillTest: RESULT PASS`;
+SHOT still_on_* / still_off_* pairs look the same. CPU per thread with and without: `DS2Fix_cputest` with
+`phases=` (none), `stillab=3`, `profile=1`, ~60 s in the pause menu.
