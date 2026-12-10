@@ -303,6 +303,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_appearance.cpp
         tests/test_presets.cpp
         tests/test_hudpresets.cpp
+        tests/test_hudstart.cpp
         tests/test_hudhide.cpp
         tests/test_itemhelp.cpp
         tests/test_savebackup.cpp

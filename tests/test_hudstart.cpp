@@ -1,0 +1,63 @@
+// The HUD in its chosen layout from the first frame (hudstartlogic.h): when the HUD is held off screen.
+#include <doctest/doctest.h>
+
+#include "hudstartlogic.h"
+
+namespace hs = hudstart;
+
+TEST_CASE("hudstart: a preset is pending until worked out for this screen and corner") {
+    constexpr int kCount = 4;  // hudpresets::kCount (Custom)
+    CHECK(hs::PresetPending(1, kCount, 0, 0, -1, 2560, 1440, 0));         // never worked out (game start)
+    CHECK_FALSE(hs::PresetPending(1, kCount, 2560, 1440, 0, 2560, 1440, 0));
+    CHECK(hs::PresetPending(1, kCount, 2560, 1440, 0, 1920, 1080, 0));    // resolution change
+    CHECK(hs::PresetPending(3, kCount, 2560, 1440, 0, 2560, 1440, 1));    // HUD corner change
+    CHECK_FALSE(hs::PresetPending(0, kCount, 0, 0, -1, 2560, 1440, 0));   // Original: nothing to work out
+    CHECK_FALSE(hs::PresetPending(kCount, kCount, 0, 0, -1, 2560, 1440, 0));  // Custom: the values as they are
+}
+
+TEST_CASE("hudstart: held for the first update, a pending or just applied preset, unknown content") {
+    hs::UpdateState s;
+    CHECK_FALSE(hs::HoldFor(s));
+    s.firstUpdate = true;
+    CHECK(hs::HoldFor(s));
+    s = {};
+    s.presetPending = true;
+    CHECK(hs::HoldFor(s));
+    s = {};
+    s.presetApplied = true;
+    CHECK(hs::HoldFor(s));
+    s = {};
+    s.contentMissing = true;
+    CHECK(hs::HoldFor(s));
+}
+
+TEST_CASE("hudstart: the gate holds while wanted, at most maxFrames, then shows until the want clears") {
+    hs::HoldGate g;
+    CHECK_FALSE(g.Step(false, 100, 30));
+    // First world entry: held for the frames the layout is not known (several draws per frame count once).
+    CHECK(g.Step(true, 101, 30));
+    CHECK(g.Step(true, 101, 30));
+    CHECK(g.Step(true, 102, 30));
+    CHECK(g.held == 2);
+    CHECK_FALSE(g.Step(false, 103, 30));
+    CHECK_FALSE(g.on);
+    // Never known (a part never drawn): shown anyway after maxFrames, and stays shown while the want lasts.
+    for (uint64_t f = 200; f < 230; ++f) CHECK(g.Step(true, f, 30));
+    CHECK_FALSE(g.Step(true, 230, 30));
+    CHECK(g.gaveUp);
+    CHECK_FALSE(g.Step(true, 500, 30));
+    // Cleared, then wanted again: a new run holds again.
+    CHECK_FALSE(g.Step(false, 501, 30));
+    CHECK(g.Step(true, 502, 30));
+}
+
+TEST_CASE("hudstart: a part's set-up viewport is held, but not for ever") {
+    hs::OddRun r;
+    CHECK_FALSE(r.Step(false, 10, 30));
+    CHECK(r.Step(true, 11, 30));   // the 1280x720 set-up viewport after a load: off screen
+    CHECK(r.Step(true, 11, 30));   // drawn twice in the frame: still one frame
+    CHECK_FALSE(r.Step(false, 12, 30));
+    CHECK(r.Step(true, 50, 30));   // the next load: a new run
+    for (uint64_t f = 51; f < 80; ++f) CHECK(r.Step(true, f, 30));
+    CHECK_FALSE(r.Step(true, 80, 30));  // 31 frames in a row: a screen where it never ends shows the part
+}

@@ -9,12 +9,15 @@
 #include <cstring>
 #include <format>
 #include <iterator>
+#include <mutex>
 #include <string>
+#include <vector>
 
 #include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
+#include "gfx.h"
 #include "hudpresetlogic.h"
 #include "log.h"
 #include "timing.h"
@@ -498,6 +501,234 @@ void OnTick() {
     }
 }
 
+// ---- HudStartTest: the first frames after a world entry or a screen change (hudstartlogic.h, see hudtest.h) ----
+namespace start {
+constexpr uint64_t kWindow = 150;  // frames recorded per episode
+constexpr int kMovies = 8;         // fixes::hud::DrawTrace::movie
+constexpr const char* kMovieNames[kMovies] = {"Health", "-", "Gear", "-", "-", "Souls", "hudcanvas", "Gem counter"};
+// hudcanvas clips the layout moves (ApplyLayout, the gear followers, the Splitter prompt, the combo counter).
+constexpr const char* kClips[] = {"_root.gearmenu",          "_root.bosshealth",      "_root.cinemaHelper",
+                                  "_root.gunPipsContainer", "_root.hudGunOverheat", "_root.splitterprompt",
+                                  "_root.hudcombo"};
+constexpr int kClipN = static_cast<int>(std::size(kClips));
+struct Mov {
+    bool seen = false, held = false;
+    int l = 0, t = 0, w = 0, h = 0, dl = 0, dt = 0, dw = 0, dh = 0;
+    int bw = 0, bh = 0;
+};
+struct ClipRec {
+    bool have = false, visible = false;
+    double x = 0, y = 0, sx = 0, sy = 0;
+};
+struct FrameRec {
+    bool update = false;
+    Mov mov[kMovies];
+    ClipRec clip[kClipN];
+};
+std::mutex g_mutex;
+std::vector<FrameRec> g_recs;  // the current episode, index = frame - g_epStart
+bool g_active = false, g_wasInWorld = false, g_reported = false;
+uint64_t g_epStart = 0;
+int g_epW = 0, g_epH = 0, g_lastW = 0, g_lastH = 0;
+std::string g_epWhy;
+int g_episodes = 0, g_wrongEpisodes = 0, g_judged = 0;
+int g_judgedW = 0, g_judgedH = 0;  // screen of the last episode of 30+ frames
+bool g_sawLoad = false;            // a loading screen since then
+std::string g_summary;
+double g_firstWorld = 0, g_reportAfter = 420;
+unsigned long g_drawThread = 0, g_updateThread = 0;
+
+FrameRec* At(uint64_t frame) {
+    if (!g_active || frame < g_epStart || frame - g_epStart >= kWindow) return nullptr;
+    size_t i = static_cast<size_t>(frame - g_epStart);
+    if (i >= g_recs.size()) g_recs.resize(i + 1);
+    return &g_recs[i];
+}
+
+bool Near(int a, int b) { return std::abs(a - b) <= 1; }
+bool SameBox(const Mov& a, const Mov& b) { return Near(a.l, b.l) && Near(a.t, b.t) && Near(a.w, b.w) && Near(a.h, b.h); }
+bool SameDef(const Mov& a, const Mov& b) { return Near(a.dl, b.dl) && Near(a.dt, b.dt) && Near(a.dw, b.dw) && Near(a.dh, b.dh); }
+bool SameClip(const ClipRec& a, const ClipRec& b) {
+    return std::fabs(a.x - b.x) <= 0.75 && std::fabs(a.y - b.y) <= 0.75 && std::fabs(a.sx - b.sx) <= 0.75 &&
+           std::fabs(a.sy - b.sy) <= 0.75;
+}
+
+// Judges the recorded episode: every frame drawn on screen (not held) must show each movie / clip where it is at the
+// end of the window (the finished layout). Under g_mutex.
+void Judge() {
+    if (!g_active) return;
+    g_active = false;
+    size_t n = g_recs.size();
+    if (n < 30) {
+        logger::Info("HudStartTest: episode {} ({}) ended after {} frames: not judged", g_episodes, g_epWhy, n);
+        return;
+    }
+    Mov refM[kMovies];
+    ClipRec refC[kClipN];
+    bool haveM[kMovies] = {}, haveC[kClipN] = {};
+    for (size_t i = n; i-- > 0;) {
+        for (int m = 0; m < kMovies; ++m)
+            if (!haveM[m] && g_recs[i].mov[m].seen) refM[m] = g_recs[i].mov[m], haveM[m] = true;
+        for (int c = 0; c < kClipN; ++c)
+            if (!haveC[c] && g_recs[i].update && g_recs[i].clip[c].have) refC[c] = g_recs[i].clip[c], haveC[c] = true;
+    }
+    // Settled: the last 20 recorded frames already show the reference (else the window ended mid-change).
+    bool settled = true;
+    for (size_t i = n - std::min<size_t>(n, 20); i < n; ++i) {
+        const FrameRec& r = g_recs[i];
+        for (int m = 0; m < kMovies; ++m)
+            if (r.mov[m].seen && !r.mov[m].held && haveM[m] && !SameBox(r.mov[m], refM[m])) settled = false;
+        for (int c = 0; c < kClipN; ++c)
+            if (r.update && r.clip[c].have && haveC[c] && !SameClip(r.clip[c], refC[c])) settled = false;
+    }
+    int held = 0, wrong = 0, firstShown = -1, settledAt = 0;
+    std::string firstWrong;
+    for (size_t i = 0; i < n; ++i) {
+        const FrameRec& r = g_recs[i];
+        bool shown = false, anyHeld = false, bad = false, differs = false;
+        std::string why;
+        for (int m = 0; m < kMovies; ++m) {
+            const Mov& v = r.mov[m];
+            if (!v.seen) continue;
+            anyHeld = anyHeld || v.held;
+            bool off = haveM[m] && SameDef(v, refM[m]) && !SameBox(v, refM[m]);
+            // A part's movie drawn on screen with its set-up viewport (the whole buffer: not the part's place).
+            bool setup = m != fixes::hud::kTraceMain && v.dl <= 0 && v.dt <= 0 && v.dw >= v.bw && v.dh >= v.bh;
+            differs = differs || off || setup;
+            if (v.held) continue;
+            shown = true;
+            if (setup) {
+                bad = true;
+                if (why.empty())
+                    why = std::format("{} drawn with its set-up viewport {},{} {}x{} on {}x{}", kMovieNames[m], v.dl, v.dt,
+                                      v.dw, v.dh, v.bw, v.bh);
+            }
+            if (off) {
+                bad = true;
+                if (why.empty())
+                    why = std::format("{} {},{} {}x{} (finished layout {},{} {}x{})", kMovieNames[m], v.l, v.t, v.w, v.h,
+                                      refM[m].l, refM[m].t, refM[m].w, refM[m].h);
+            }
+        }
+        bool canvasShown = r.mov[fixes::hud::kTraceMain].seen && !r.mov[fixes::hud::kTraceMain].held;
+        for (int c = 0; c < kClipN && r.update; ++c) {
+            const ClipRec& v = r.clip[c];
+            if (!v.have || !haveC[c] || SameClip(v, refC[c])) continue;
+            differs = true;
+            if (!canvasShown || !v.visible) continue;
+            bad = true;
+            if (why.empty())
+                why = std::format("{} x {:.1f} y {:.1f} scale {:.1f} (finished layout x {:.1f} y {:.1f} scale {:.1f})",
+                                  kClips[c], v.x, v.y, v.sx, refC[c].x, refC[c].y, refC[c].sx);
+        }
+        if (anyHeld) ++held;
+        if (shown && firstShown < 0) firstShown = static_cast<int>(i);
+        if (differs) settledAt = static_cast<int>(i) + 1;
+        if (bad) {
+            ++wrong;
+            if (firstWrong.empty()) firstWrong = std::format("frame +{}: {}", i, why);
+        }
+    }
+    // What started it: judged are world entries, loads / travels and resolution changes; a window that starts when a
+    // menu closes or opens (the pause menu: the hudcanvas movie drawn once at another size, no load, same screen) is
+    // logged as INFO only.
+    bool entry = g_epWhy.find("world entry") != std::string::npos;
+    bool resized = g_judgedW && (g_epW != g_judgedW || g_epH != g_judgedH);
+    if (!entry) g_epWhy = resized ? "resolution change" : g_sawLoad ? "load or travel" : "menu window";
+    bool scored = entry || resized || g_sawLoad || !g_judgedW;
+    g_judgedW = g_epW;
+    g_judgedH = g_epH;
+    g_sawLoad = false;
+    if (scored) {
+        ++g_judged;
+        if (wrong) ++g_wrongEpisodes;
+    }
+    std::string line = std::format("episode {} ({} on {}x{}): {} frame(s) held off screen, first shown at frame +{}, "
+                                   "layout final from frame +{}, {} frame(s) shown in a wrong layout{}{}",
+                                   g_episodes, g_epWhy, g_epW, g_epH, held, firstShown, settledAt, wrong,
+                                   firstWrong.empty() ? "" : ", first: " + firstWrong,
+                                   settled ? "" : " (the window ended while still changing)");
+    logger::Info("HudStartTest: {}{}", scored ? "" : "INFO (not judged) ", line);
+    if (!scored) return;
+    if (g_summary.size() < 700)
+        g_summary += std::format("{}{}: held {}, wrong {}", g_summary.empty() ? "" : "; ", g_epWhy, held, wrong);
+}
+
+void Begin(uint64_t frame, const char* why, int w, int h) {
+    Judge();
+    g_active = true;
+    g_epStart = frame;
+    g_epW = w;
+    g_epH = h;
+    g_epWhy = why;
+    g_recs.clear();
+    ++g_episodes;
+}
+
+void OnDraw(const fixes::hud::DrawTrace& d) {
+    std::lock_guard lock(g_mutex);
+    if (g_reported || d.movie < 0 || d.movie >= kMovies) return;
+    if (!g_drawThread) g_drawThread = d.thread;
+    if (d.movie == fixes::hud::kTraceMain) {
+        if (g_lastW && (d.bufferWidth != g_lastW || d.bufferHeight != g_lastH))
+            Begin(d.frame, "screen change", d.bufferWidth, d.bufferHeight);
+        g_lastW = d.bufferWidth;
+        g_lastH = d.bufferHeight;
+        if (g_active && !g_epW) g_epW = d.bufferWidth, g_epH = d.bufferHeight;
+    }
+    FrameRec* r = At(d.frame);
+    if (!r) return;
+    r->mov[d.movie] = {true,       d.held,      d.left,      d.top,          d.width,         d.height,
+                       d.defLeft,  d.defTop,    d.defWidth,  d.defHeight,    d.bufferWidth,   d.bufferHeight};
+}
+
+void OnTickStart() {
+    if (fixes::framelimiter::Loading()) {
+        std::lock_guard lock(g_mutex);
+        g_sawLoad = true;
+    }
+}
+
+void OnUpdate(void*, void* movie) {
+    std::lock_guard lock(g_mutex);
+    if (g_reported) return;
+    if (!g_updateThread) g_updateThread = GetCurrentThreadId();
+    uint64_t frame = fixes::framelimiter::Frame();
+    bool inWorld = fixes::hud::ActiveGearRoot() != nullptr;
+    if (inWorld && !g_wasInWorld) {
+        if (g_firstWorld == 0) {
+            g_firstWorld = timing::Seconds();
+            logger::Info("HudStartTest: first HUD update in the world; draw thread {}, update thread {}", g_drawThread,
+                         g_updateThread);
+        }
+        Begin(frame, g_episodes ? "world entry" : "first world entry", g_lastW, g_lastH);
+    }
+    g_wasInWorld = inWorld;
+    if (g_active && frame - g_epStart >= kWindow) Judge();
+    if (FrameRec* r = At(frame); r && movie) {
+        void* root = *reinterpret_cast<void**>(static_cast<uint8_t*>(movie) + 0x18);
+        r->update = true;
+        for (int c = 0; c < kClipN && root; ++c) {
+            ClipRec& k = r->clip[c];
+            std::string p = kClips[c];
+            double v = 1;
+            k.have = gfx::GetNumber(root, (p + "._x").c_str(), k.x) && gfx::GetNumber(root, (p + "._y").c_str(), k.y) &&
+                     gfx::GetNumber(root, (p + "._xscale").c_str(), k.sx) &&
+                     gfx::GetNumber(root, (p + "._yscale").c_str(), k.sy);
+            k.visible = !gfx::GetNumber(root, (p + "._visible").c_str(), v) || v != 0;
+        }
+    }
+    if (g_firstWorld > 0 && timing::Seconds() - g_firstWorld > g_reportAfter) {
+        Judge();
+        g_reported = true;
+        fixes::hud::SetDrawTrace(nullptr);
+        const char* verdict = g_wrongEpisodes ? "FAIL" : g_judged ? "PASS" : "SKIP";
+        logger::Info("HudStartTest: RESULT {} {} episode(s) judged, {} with a frame in a wrong layout: {}", verdict,
+                     g_judged, g_wrongEpisodes, g_summary.empty() ? "none" : g_summary);
+    }
+}
+}  // namespace start
+
 double Option(const char* buf, const char* key, double lo, double hi, double def) {
     const char* s = std::strstr(buf, key);
     if (!s) return def;
@@ -522,6 +753,12 @@ void Install(const std::wstring& gameDir) {
     g_showAll = Option(buf, "showall=", 0, 1, 0) != 0;
     g_shotHold = Option(buf, "shot=", 1, 30, 2);
     fixes::framelimiter::AddTickListener(&OnTick);
+    start::g_reportAfter = Option(buf, "startcheck=", 10, 3600, 420);
+    fixes::hud::SetDrawTrace(&start::OnDraw);
+    fixes::hud::AddUpdateListener(&start::OnUpdate);
+    fixes::framelimiter::AddTickListener(&start::OnTickStart);
+    logger::Info("HudStartTest: probe on: every world entry and screen change judged, RESULT {:.0f} s after the first "
+                 "world entry", start::g_reportAfter);
     logger::Info("HudTest: probe on: delay {:.0f} s, hold {:.0f} s per preset, timeout {:.0f} s{}", g_delay, g_hold, g_timeout,
                  g_showAll ? std::format(", every HUD part shown, SHOT lines held {:.0f} s", g_shotHold) : std::string());
 }
