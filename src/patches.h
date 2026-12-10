@@ -152,6 +152,28 @@ inline constexpr PatchSpec kIdleHeartbeat{
     "?? ?? ?? B9 64 00 00 00 FF 15 ?? ?? ?? ?? 80 7B 18 00 75 D5",
     0x34, 0xA175DC, 0};
 
+// Faster unpacking (fastunpack.cpp): the zlib 1.2.5 inflate built into the exe. The game calls only these three
+// (inflateReset is called from inflateInit alone): inflateInit(strm) 0x140D300B4 (windowBits 15, no version / size
+// arguments; callers: the archive stream reader 0x1401056E4 and 0x140AACE74), inflate(strm, flush) 0x140D30290 (the
+// reader 0x1401057D4 and 0x140AACE74) and inflateEnd(strm) 0x140D319B0. Inline hooks at the entries.
+inline constexpr PatchSpec kInflateInit{
+    "fastunpack.inflateInit",
+    "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B D9 48 85 C9 75 08 8D 79 FE E9 ?? ?? ?? ?? 48 83 61 20 00 48 83 "
+    "79 30 00 75 10 48 83 61 40 00 48 8D 05 ?? ?? ?? ?? 48 89 41 30 48 83 79 38 00 75 0B 48 8D 05 ?? ?? ?? ?? 48 89 41 "
+    "38 48 8B 49 40 BA 01 00 00 00 41 B8 E8 1B 00 00 FF 53 30",
+    0, 0xD300B4, 0};
+inline constexpr PatchSpec kInflate{
+    "fastunpack.inflate",
+    "89 54 24 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 58 33 C0 4C 8B E1 48 85 C9 0F 84 ?? ?? ?? ?? 48 "
+    "8B 79 28 48 85 FF 0F 84 ?? ?? ?? ?? 48 39 41 10 0F 84 ?? ?? ?? ?? 48 39 01 75 09 39 41 08 0F 85 ?? ?? ?? ?? 83 3F "
+    "0B 75 06 C7",
+    0, 0xD30290, 0};
+inline constexpr PatchSpec kInflateEnd{
+    "fastunpack.inflateEnd",
+    "40 53 48 83 EC 20 48 8B D9 48 85 C9 74 36 48 8B 41 28 48 85 C0 74 2D 4C 8B 41 38 4D 85 C0 74 24 48 8B 50 38 48 85 "
+    "D2 74 07 48 8B 49 40 41 FF D0 48 8B 53 28 48 8B 4B 40 FF 53 38 48 83 63 28 00 33 C0",
+    0, 0xD319B0, 0};
+
 // Background running: the game window's "suspend" (0x1400A18E0), called by the window procedure (0x1400A19E4) on
 // WM_ACTIVATEAPP (deactivate), WM_SIZE (minimized), WM_MOVE and WM_ENTERSIZEMOVE. It sets the inactive flag
 // (0x14074F828()->+0x40), pauses the game through the script pause object (0x140142EB8 -> Game::SetPaused
@@ -2062,7 +2084,7 @@ inline constexpr PatchSpec kMashUpdate{
 
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, kWaypointDraw, kMapTileCreate, kWaypointHud, kMinimapDraw, kMinimapIconPos, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
-                                 kGameTick,       kGameTime, kFocusSuspend, kFocusResume, kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kIdleHeartbeat, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
+                                 kGameTick,       kGameTime, kFocusSuspend, kFocusResume, kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kIdleHeartbeat, kInflateInit, kInflate, kInflateEnd, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kWorldGetNear,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimUpdate, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,

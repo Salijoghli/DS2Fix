@@ -20,6 +20,10 @@ bool Loading(); // loading screen (level load / fast travel) as of the last fram
 // loadtimes, from its tick listener: a load is under way (any loading screen). Such frames are paced at the
 // loading cap even when the map loader isn't running (Restart from checkpoint, death reloads).
 void SetLoadActive(bool on);
+// loadtimes, from its tick listener: the cap for loading / paused frames during a load's frame-paced start (0 = the
+// normal loading cap). See loadtimeslogic::StartBoost.
+void SetLoadBoost(double fps);
+double LoadingCap();  // the normal loading / paused cap (60, or the player's MaxFps when lower)
 bool LoadActive();  // that flag (any thread)
 // Frames started since the hook was installed (counted at the start of Game::Tick, before the tick listeners run).
 // For "did X happen this frame / last frame" checks; any thread.

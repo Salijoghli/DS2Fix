@@ -49,6 +49,20 @@ add_library(imgui STATIC
 target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR})
 target_compile_definitions(imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 
+# zlib-ng (zlib licence) in zlib-compatible mode: the faster inflate behind the game's own (src/fixes/fastunpack.cpp).
+# A static library with the zlib API and z_stream layout; no tests, no shared library, nothing installed.
+set(ZLIB_COMPAT ON CACHE BOOL "" FORCE)
+set(WITH_GTEST OFF CACHE BOOL "" FORCE)
+set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
+set(_ds2_build_testing ${BUILD_TESTING})
+set(BUILD_TESTING OFF)
+set(BUILD_SHARED_LIBS OFF)
+FetchContent_Declare(zlibng
+    URL https://github.com/zlib-ng/zlib-ng/archive/refs/tags/2.3.3.tar.gz
+    URL_HASH SHA256=f9c65aa9c852eb8255b636fd9f07ce1c406f061ec19a2e7d508b318ca0c907d1)
+FetchContent_MakeAvailable(zlibng)
+set(BUILD_TESTING ${_ds2_build_testing})
+
 # Code with no game/hook dependencies, shared by the DLL, tests and tools.
 add_library(ds2fix_core STATIC
     src/pattern.cpp
@@ -93,6 +107,7 @@ add_library(DS2Fix SHARED
     src/fixes/gamestate.cpp
     src/fixes/gametiming.cpp
     src/fixes/loadtimes.cpp
+    src/fixes/fastunpack.cpp
     src/fixes/title.cpp
     src/fixes/background.cpp
     src/fixes/audio.cpp
@@ -224,7 +239,7 @@ add_library(DS2Fix SHARED
     src/titletest.cpp
     src/barstest.cpp
     src/dinput8.def)
-target_link_libraries(DS2Fix PRIVATE ds2fix_core ds2fix_settings safetyhook imgui dbghelp psapi dwmapi winmm version)
+target_link_libraries(DS2Fix PRIVATE ds2fix_core ds2fix_settings safetyhook imgui zlibstatic dbghelp psapi dwmapi winmm version)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm windowscodecs ole32 shell32)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")
 # Precompiled header: the system and library headers nearly every file includes (parsed once, not ~120 times).
@@ -325,6 +340,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_savebackup.cpp
         tests/test_diag.cpp
         tests/test_loadtimes.cpp
+        tests/test_fastunpack.cpp
         tests/test_title.cpp
         tests/test_padcache.cpp
         tests/test_gnomad.cpp
@@ -368,7 +384,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_pausestill.cpp
         tests/test_hookrace.cpp
         tests/stubs.cpp)
-    target_link_libraries(ds2fix_tests PRIVATE ds2fix_core ds2fix_settings doctest::doctest safetyhook)
+    target_link_libraries(ds2fix_tests PRIVATE ds2fix_core ds2fix_settings doctest::doctest safetyhook zlibstatic)
     target_compile_definitions(ds2fix_tests PRIVATE DS2FIX_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     # The tests run in a second: built without optimisation (see DS2FIX_NO_OPTIMIZE above); the code they link from
     # ds2fix_core and ds2fix_settings is the optimised build the DLL uses. doctest and common standard headers are

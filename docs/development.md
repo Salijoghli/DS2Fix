@@ -53,7 +53,7 @@ source with `git clone https://github.com/Salijoghli/DS2Fix.git`. The game is fo
 is somewhere else, pass the path of `Darksiders2.exe`. Copy the resulting `build\dinput8.dll` and `DS2Fix.ini` next
 to `Darksiders2.exe`. Dependencies
 ([safetyhook](https://github.com/cursey/safetyhook), Zydis, [Dear ImGui](https://github.com/ocornut/imgui),
-doctest) are fetched by CMake.
+[zlib-ng](https://github.com/zlib-ng/zlib-ng) (zlib licence), doctest) are fetched by CMake.
 
 ```
 build.bat [path\to\Darksiders2.exe]
@@ -3583,6 +3583,48 @@ started), `game work started by DS2Fix <ms> (<what>)` (only when there was some:
 split, counted as the game's), `DS2Fix ... (tick,
 HUD, Present, render, saves; slowest listener file:line)`, `page faults` (memory being touched for the first time:
 allocation growth, streaming).
+
+## How the faster loads work (unpacking, fast start; 2026-12-11)
+
+Where a travel's loading screen went (external thread sampler `tools/loadprof` on work/loadmcp, then in-process
+probes on a local experiment branch; 60 FPS loading cap, files in the Windows cache): a ~1.5-1.9 s stretch at the
+start with nothing busy, then ~3 s with the loader thread 60-75 % busy, two thirds of that in the exe's zlib 1.2.5
+inflate (0x140D30290 / inflate_fast 0x140D31D4C), then ~0.4 s for the first frames of the new area.
+
+**Unpacking** (`src/fixes/fastunpack.cpp`, `src/unpacklogic.h`). The game calls inflateInit 0x140D300B4 (no version /
+size arguments, windowBits 15), inflate and inflateEnd 0x140D319B0 (inflateReset only from inflateInit). Callers: the
+archive stream reader (vtable 0x141408610: a 4-byte uncompressed size, then the zlib stream inside the archive's file
+stream; Read 0x1401057D4 drains inflate into the caller's buffer, its refill 0x14010585C reads 2 KB at a time, and at
+Z_STREAM_END 0x1401058EC seeks the file stream back by avail_in) and 0x140AACE74. DS2Fix hooks the three entries;
+streams opened while the switch is on are set up by zlib-ng 2.3.3 (ZLIB_COMPAT: the same 0x58-byte z_stream, uLong
+32-bit, checked by test_fastunpack; the game's zalloc / zfree kept), and inflate / inflateEnd pick the implementation
+by the stream's state: zlib-ng's inflate_state starts with a pointer back to its stream, the game's with mode and last
+(small ints). Offline proof with the game's own data (246 zlib streams, 838 MB, from maps.upak and media.upak, fed and
+drained as the reader does, followed by other data): output identical byte for byte and the same input used at the
+stream end (the seek back depends on it). MSVC builds, 2 KB input pieces: zlib 1.2.5 5.68 s, zlib-ng 3.86 s (1.47x);
+64 KB pieces 7.19 / 4.26 s. libdeflate 1.27 unpacked the same streams whole in 2.35 s (3.1x), but it needs a whole
+stream in memory: the reader only learns where a stream ends by inflating it, from a file stream that other data
+follows, so that would mean replacing the reader. In game a travel's unpacking went from 2.2-2.5 s to 1.5-1.7 s.
+
+**Fast start** (`loadtimeslogic::StartBoost`, loadtimes' frame listener, `framelimiter::SetLoadBoost`). The quiet
+stretch at the start is counted in frames, not time: the loader's first unpack came after 3.67 s at a 30 FPS loading
+cap, 1.6-1.9 s at 60, 1.0 s at 120, 0.4 s uncapped (~110-120 frames each time; same warps, 2026-12-11). Meanwhile the
+main thread only draws the loading screen, and the loader posts requests to the main thread's streaming step
+(0x1409F10C8: mgr+0x180 listener notices, ~30 in the stretch) and waits; from the first unpack on it posts mgr+0x168
+work requests. The counter itself wasn't found (the streaming step's per-group countdown at +0x2C is set to 2 at
+most). So from the start of a load, while a loading screen is in front and until the first inflate call off the game
+thread (at most 4 s), loading / paused frames are paced at 240 FPS instead of 60; then 60 again. Tried: 240 gave
+0.46-0.65 s (travels 3.2-3.4 s, Restart from checkpoint 2.8-3.0 s), uncapped 0.31-0.48 s (3.0-3.1 / 2.7-2.9 s); 240
+keeps the stretch short and bounded. Screenshots of the stretch at 60 and at 240 look the same (the loading screen's
+own brightening is time-based). Not used when `[FrameLimiter] MaxFps` holds loading screens under 60.
+
+Before / after (one launch, the same loads, both switches off then on, 60 FPS cap): same-world travel Z1_OS_06 5.27
+-> 3.26 s, Z1_Twn_Rm01 5.55 / 5.41 -> 3.38 / 3.29 s, another world Z3_LD_Rm12 4.48 -> 2.65 s, Restart from checkpoint
+after the travel 4.91 -> 2.92 s, again in place 4.77 -> 2.88 s.
+
+The LoadTimes line has `| unpacking: <MB> in <s> (zlib-ng | the game's zlib)` and the phases `first read`, `first
+unpack` (the loader's first inflate) and `(start at 240 FPS)`. Dev commands `fastunpack=0|1` and `faststart=0|1` flip
+the two F2 switches for comparisons.
 
 ## Research: the first frame after a loading screen (2026-12-10)
 

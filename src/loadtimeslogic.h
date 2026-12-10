@@ -24,6 +24,10 @@ struct Counters {
     double ioBusy = 0;         // wall time with at least one file read in flight
     double ioReadTime = 0;     // the reads' own times added up (overlapping reads count each)
     uint64_t reads = 0, bytes = 0, opens = 0;
+    double unpack = 0;         // time in the game's inflate calls (zlib streams of the archives; all threads)
+    uint64_t unpackOut = 0;    // bytes those calls unpacked
+    uint64_t unpackCalls = 0, unpackNgCalls = 0;  // inflate calls, and of them calls on zlib-ng streams (fastunpack)
+    uint64_t unpackWorkerCalls = 0;               // inflate calls off the game thread (the loader's)
 };
 
 inline Counters operator-(const Counters& a, const Counters& b) {
@@ -41,6 +45,11 @@ inline Counters operator-(const Counters& a, const Counters& b) {
     r.reads = a.reads - b.reads;
     r.bytes = a.bytes - b.bytes;
     r.opens = a.opens - b.opens;
+    r.unpack = a.unpack - b.unpack;
+    r.unpackOut = a.unpackOut - b.unpackOut;
+    r.unpackCalls = a.unpackCalls - b.unpackCalls;
+    r.unpackNgCalls = a.unpackNgCalls - b.unpackNgCalls;
+    r.unpackWorkerCalls = a.unpackWorkerCalls - b.unpackWorkerCalls;
     return r;
 }
 
@@ -60,6 +69,8 @@ struct Record {
     double mapLoadFrom = -1, mapLoadTo = -1;  // the map loader's request (frame limiter "loading")
     double screenFrom = -1, screenTo = -1;    // a loading screen window in front
     double queueBusyTo = -1;                  // the streaming queue last had pending packages
+    double firstRead = -1, firstUnpack = -1;  // the first file read / loader inflate call of the load (per frame)
+    double boostFps = 0;                      // the start ran at this cap until firstUnpack (StartBoost; 0 = no)
     bool cutOff = false;                      // ended by the time limit, not by the game
     std::vector<FileShare> files;             // most read files, largest first
 };
@@ -117,6 +128,27 @@ inline std::string Span(double from, double to) {
     return b;
 }
 
+// The start of a load is paced by frames, not time: after a travel or restart the game's loader waits about 110
+// frames before it starts unpacking the new area (measured 2026-12-11: 3.7 s at 30 FPS, 1.7-1.9 s at 60, 1.0 s at 120,
+// 0.4 s uncapped; nothing runs meanwhile, the main thread only draws the loading screen). So that stretch runs at a
+// higher cap: from the load's start while a loading screen is up, until the loader's first unpack, at most kBoostMax
+// seconds. Then the normal loading cap (60) again.
+inline constexpr double kBoostFps = 240.0;
+inline constexpr double kBoostMax = 4.0;
+inline bool StartBoost(bool on, bool loadOn, bool screen, double firstUnpack, double sinceStart) {
+    return on && loadOn && screen && firstUnpack < 0 && sinceStart < kBoostMax;
+}
+// The cap for that stretch: kBoostFps; none (0) when the player's MaxFps holds loading screens under 60 (a cap
+// chosen for a weak or hot PC is kept). A MaxFps of 60 or more only paces gameplay, so the stretch still gets the boost.
+inline double BoostCap(double loadingCap) { return loadingCap > 0 && loadingCap < 60.0 ? 0.0 : kBoostFps; }
+
+// Which inflate unpacked a load's streams: zlib-ng (fastunpack), the game's own zlib, or some of each (switched
+// during the load, or streams opened before the switch).
+inline const char* UnpackedBy(uint64_t calls, uint64_t ngCalls) {
+    if (ngCalls == 0) return "the game's zlib";
+    return ngCalls >= calls ? "zlib-ng" : "zlib-ng and the game's zlib";
+}
+
 // The main log line for a load (without the "LoadTimes: " prefix).
 inline std::string Format(const Record& r) {
     std::string s = r.kind;
@@ -139,10 +171,27 @@ inline std::string Format(const Record& r) {
     std::snprintf(b, sizeof b, " | loader threads: Sleep %s, CPU %s; other threads waited %s",
                   Secs(r.d.workerSleep).c_str(), Secs(r.d.loaderCpu).c_str(), Secs(r.d.otherWait).c_str());
     s += b;
+    if (r.d.unpackCalls) {
+        std::snprintf(b, sizeof b, " | unpacking: %s in %s (%s)", Megabytes(r.d.unpackOut).c_str(),
+                      Secs(r.d.unpack).c_str(), UnpackedBy(r.d.unpackCalls, r.d.unpackNgCalls));
+        s += b;
+    }
     std::string phases = " | phases: map loader " + Span(r.mapLoadFrom, r.mapLoadTo) + ", loading screen " +
                          Span(r.screenFrom, r.screenTo);
     if (r.queueBusyTo >= 0) {
         std::snprintf(b, sizeof b, ", streaming queue empty from %.2f s", r.queueBusyTo);
+        phases += b;
+    }
+    if (r.firstRead >= 0) {
+        std::snprintf(b, sizeof b, ", first read %.2f s", r.firstRead);
+        phases += b;
+    }
+    if (r.firstUnpack >= 0) {
+        std::snprintf(b, sizeof b, ", first unpack %.2f s", r.firstUnpack);
+        phases += b;
+    }
+    if (r.boostFps > 0) {
+        std::snprintf(b, sizeof b, " (start at %.0f FPS)", r.boostFps);
         phases += b;
     }
     s += phases;

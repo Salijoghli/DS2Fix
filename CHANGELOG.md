@@ -13,6 +13,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **Faster loading screens**: fast travel, area changes and Restart from checkpoint load about 2 seconds sooner
+  (a travel took 5.3-5.6 s, now 3.3-3.4 s; Restart from checkpoint 4.8-4.9 s, now 2.9 s, measured at 60 FPS). The
+  game's archives are unpacked by the faster zlib-ng (the same data), and the first stretch of each loading screen,
+  where the game only counts frames before it starts loading, runs at 240 FPS.
 - **Controller Bindings**: your own controller buttons, one per action (jump, attack, interact, evade, lock on, wrath,
   gear, aim, Dust and the rest), in Mod Settings > **Controller**: turn on **Controller remapping** (off by default),
   choose an action and press the button you want; if another action has it, press it again to swap the two. The

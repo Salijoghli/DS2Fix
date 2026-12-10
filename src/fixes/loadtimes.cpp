@@ -32,6 +32,11 @@
 //     DS2Fix drops that flag for read-only opens; the data and the reads are the same, Windows can keep what was read
 //     in its standby memory (given back to programs when they need it). Set at startup (the archives stay open); the
 //     probe's flag content "unbuffered" keeps the game's flag for a comparison run.
+//   - fast start (F2 Testing switch, on): a travel's or restart's loader waits ~110 frames before it unpacks anything
+//     (frame-counted: 1.7-1.9 s at 60 FPS); from a load's start, while a loading screen is in front and until the first
+//     inflate call off the game thread (at most 4 s), loading frames are paced at 240 FPS (loadtimeslogic::StartBoost,
+//     framelimiter::SetLoadBoost). Travels 5.3-5.6 s -> 3.3-3.4 s together with fastunpack (docs/development.md, How
+//     the faster loads work).
 // Tried and dropped (titletest, run 30): the title load (the save loaded behind the main menu) without a frame cap. It
 // looked frame-paced (4.86 s, 282 frames, main thread idle 79% in the limiter's wait) but uncapped it took longer:
 // 5.36 s / 728 frames against 4.37 s / 258 frames at the 60 fps loading cap.
@@ -70,6 +75,7 @@
 #include "inlinehook.h"
 
 #include "diag/diag.h"
+#include "fixes/fastunpack.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/gametiming.h"
@@ -93,6 +99,8 @@ double Sec(int64_t ticks) { return g_freq.QuadPart ? static_cast<double>(ticks) 
 // ---- speed-up switch (probe only; on in normal play)
 std::atomic<bool> g_waitStreaming{true};
 std::atomic<bool> g_testMode{false};
+std::atomic<bool> g_startBoost{true};  // F2 Testing switch "Loads: fast start" (loadtimeslogic::StartBoost)
+bool g_boosting = false;               // game thread
 bool g_buffered = true;  // decided in InstallEarly
 
 // ---- counters
@@ -493,6 +501,12 @@ ll::Counters Snapshot() {
     c.reads = g_reads.load();
     c.bytes = g_bytes.load();
     c.opens = g_opens.load();
+    fastunpack::Totals u = fastunpack::Get();
+    c.unpack = u.seconds;
+    c.unpackOut = u.bytesOut;
+    c.unpackCalls = u.calls;
+    c.unpackNgCalls = u.ngCalls;
+    c.unpackWorkerCalls = u.workerCalls;
     return c;
 }
 
@@ -656,6 +670,8 @@ int QueueCount() {
 void Track(Load& l, int64_t now, double frameMs, bool map, bool screen, int queue) {
     double t = Sec(now - l.start);
     ++l.rec.frames;
+    if (l.rec.firstRead < 0 && g_reads.load(std::memory_order_relaxed) != l.base.reads) l.rec.firstRead = t;
+    if (l.rec.firstUnpack < 0 && fastunpack::Get().workerCalls != l.base.unpackWorkerCalls) l.rec.firstUnpack = t;
     if (frameMs > l.rec.maxFrameMs) l.rec.maxFrameMs = frameMs;
     if (map) {
         if (l.rec.mapLoadFrom < 0) l.rec.mapLoadFrom = t;
@@ -677,6 +693,7 @@ void Track(Load& l, int64_t now, double frameMs, bool map, bool screen, int queu
 void OnFrame() {
     int64_t now = Now();
     g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
+    fastunpack::SetGameThread(GetCurrentThreadId());
     double frameMs = g_lastFrame ? Sec(now - g_lastFrame) * 1000.0 : 0.0;
     g_lastFrame = now;
     if (g_firstFrame < 0) g_firstFrame = Sec(now - g_processStart);
@@ -718,8 +735,20 @@ void OnFrame() {
             g_load.quietSince = now;
             g_load.quietSnap = Snapshot();
         }
+        bool boost = ll::StartBoost(g_startBoost.load(std::memory_order_relaxed), g_load.on, screen,
+                                    g_load.rec.firstUnpack, Sec(now - g_load.start));
+        if (boost && !g_boosting) g_load.rec.boostFps = ll::BoostCap(framelimiter::LoadingCap());
+        if (g_load.rec.boostFps <= 0) boost = false;
+        if (boost != g_boosting) {
+            g_boosting = boost;
+            framelimiter::SetLoadBoost(boost ? g_load.rec.boostFps : 0);
+        }
         if (g_load.quiet >= 3) Finish(g_load, g_load.quietSince, g_load.quietSnap, false);
         else if (Sec(now - g_load.start) > 300) Finish(g_load, now, Snapshot(), true);
+    }
+    if (!g_load.on && g_boosting) {
+        g_boosting = false;
+        framelimiter::SetLoadBoost(0);
     }
     g_active = g_load.on;
     g_timeCalls.store(ll::TimeCalls(g_load.on, g_startup.on, g_probeCalls.load()), std::memory_order_relaxed);
@@ -768,6 +797,12 @@ void SetTestWaitStreaming(bool on) {
 }
 
 bool WaitStreaming() { return g_waitStreaming.load(); }
+bool StartBoost() { return g_startBoost.load(); }
+void SetStartBoost(bool on) {
+    g_startBoost = on;
+    logger::Info("LoadTimes: fast start (loading screens at {:g} FPS until the loader unpacks) {}", ll::kBoostFps,
+                 on ? "on" : "off");
+}
 
 bool BufferedReads() { return g_buffered; }
 

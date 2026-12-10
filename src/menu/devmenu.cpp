@@ -19,6 +19,8 @@
 #include "fixes/camera.h"
 #include "fixes/captions.h"
 #include "fixes/climb.h"
+#include "fixes/fastunpack.h"
+#include "fixes/loadtimes.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/devtools.h"
 #include "fixes/dollrotate.h"
@@ -293,6 +295,16 @@ void Testing() {
     if (ImGui::Checkbox("Chests: 17-20 odds from level 21", &chestBands)) fixes::chestbands::SetEnabled(chestBands);
     ImGui::SameLine();
     ImGui::TextDisabled("on: from level 21 chests roll their 17-20 band's rarities; off: the shipped (early-game) bands");
+    bool fastStart = fixes::loadtimes::StartBoost();
+    if (ImGui::Checkbox("Loads: fast start (240 FPS until unpacking)", &fastStart)) fixes::loadtimes::SetStartBoost(fastStart);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a load's first ~110 loading screen frames (the loader waits for them) at 240 FPS; off: at 60");
+    bool unpack = fixes::fastunpack::Enabled();
+    if (ImGui::Checkbox("Loads: faster unpacking (zlib-ng)", &unpack)) fixes::fastunpack::SetEnabled(unpack);
+    ImGui::SameLine();
+    ImGui::TextDisabled(fixes::fastunpack::Installed()
+                            ? "on: the game's archives unpacked by zlib-ng (same data, ~1.7x as fast); off: the game's zlib"
+                            : "not installed (see FastUnpack in DS2Fix.log)");
     bool dustFix = fixes::dust::Enabled();
     if (ImGui::Checkbox("Dust: back to Death when frozen", &dustFix)) fixes::dust::SetEnabled(dustFix);
     ImGui::SameLine();
