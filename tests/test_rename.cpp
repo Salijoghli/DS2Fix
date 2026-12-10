@@ -96,6 +96,18 @@ TEST_CASE("rename: the row shows on maxed possessed weapons only") {
     CHECK_FALSE(OfferRename(true, 0, 0));  // unreadable component
 }
 
+TEST_CASE("rename: the greyed Upgrade row on a maxed weapon becomes Change Name, or goes once it is named") {
+    CHECK(UpgradeFailRow(true, 30, 30, false) == UpgradeRow::Rename);
+    CHECK(UpgradeFailRow(true, 30, 30, true) == UpgradeRow::Remove);
+    CHECK(UpgradeFailRow(true, 31, 30, true) == UpgradeRow::Remove);       // past the cap
+    CHECK(UpgradeFailRow(true, 30, 30, true, false) == UpgradeRow::Keep);  // F2 switch off: the game's row
+    CHECK(UpgradeFailRow(true, 30, 30, false, false) == UpgradeRow::Rename);
+    // Not a maxed possessed weapon (or unreadable): the game's row stays.
+    CHECK(UpgradeFailRow(true, 29, 30, true) == UpgradeRow::Keep);
+    CHECK(UpgradeFailRow(false, 30, 30, true) == UpgradeRow::Keep);
+    CHECK(UpgradeFailRow(true, 0, 0, true) == UpgradeRow::Keep);
+}
+
 TEST_CASE("rename: the editor opens after the level-up that maxes an unnamed weapon only") {
     // level-up path
     CHECK(OpenEditor(true, 29, 30, 30, 30, false));       // the last level
