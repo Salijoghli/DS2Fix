@@ -209,6 +209,22 @@ Open decisions:
 - [x] Unreleased -> 0.7.0 in CHANGELOG, README (confirmed features only), a clean run from the release zip.
 
 ### Before 1.0
+- [ ] **Regression run: the minimap check's live resolution switches** (2026-12-09): it switches to sizes the
+  display lacks (3840x1080 ended at a 3620x2036 back buffer) and shows a frame of garbage at each switch, which
+  looks like a broken GPU to anyone watching. Use only display modes the monitor has (or windowed sizes that fit),
+  or run it last; keep its coverage (16:9, 16:10, 21:9, 32:9 placement).
+- [ ] **Option to hide the dark fade at the bottom in dialogue** (2026-12-09, the user): when a subtitle shows, the
+  bottom of the screen darkens. Not DS2Fix's subtitle background box (the user, a different thing): the game's own
+  dialogue / subtitle gradient. Find the clip that draws it (subtitle or conversation movie), then a setting to
+  hide it (Accessibility > Subtitles), keeping the text readable.
+- [ ] **Loot system** (2026-12-09, the user: investigate): how the game rolls drops (loot tables, rarity chances,
+  item level vs Death's / the area's level, gilt, legendaries and set pieces, chests vs enemies, NG+ and difficulty
+  effects, merchants' stock and Vulgrim's boxes); write it up in docs/development.md with addresses, then list
+  what could be improved (bugs, options) for the user to decide.
+  Player complaints (reviews / Steam posts): lots of junk drops to sift and sell (inventory clutter); few elite /
+  better items outside the Crucible, best gear from vendors; chest contents scale to the level they are opened at
+  (opening early is a waste); loot "too random". Measure the real rates first (drops per rarity over a fight /
+  chests, item levels), then options such as fewer-but-better drops or auto-sell junk.
 - [ ] **Camera pulls closer on a Soul Splitter split** (2026-12-09, the user): when Death splits, the camera moves
   in closer. The game's own behaviour (the user, 2026-12-09; not DS2Fix). Find the split's camera change (a camera
   preset / distance for the souls) and decide: keep the distance as before the split, or a setting.
@@ -217,9 +233,10 @@ Open decisions:
   samples), the same call as a Tab radial pick; rejoins cost under 1 ms. DS2Fix can't make it cheaper or spread it.
   The long frame line now counts it as the game's (`game work started by DS2Fix ... (Soul Splitter split / rejoin)`)
   instead of `slowest listener gearscroll.cpp`.
-- [ ] **8192 shadow maps cost** (2026-12-08, performance audit): 19-22 ms of GPU per frame against 1-5 ms at 4096
+- [x] **8192 shadow maps cost** (2026-12-08, performance audit): 19-22 ms of GPU per frame against 1-5 ms at 4096
   (RTX 4050 laptop): Ultra+ runs at 33-38 fps instead of 70-95. Decide with the user: keep 8192 in Ultra+ and say
   in the setting's help that it costs about half the frame rate, or make Ultra+ use 4096 (a defaults change).
+  Decided 2026-12-09 (the user): keep as is, no change and no extra text; players pick by their PC.
 - [x] **Regression suite findings** (2026-12-08, docs/regression.md "Runs"): PauseTest opening 7 fixed (rows told
   apart by a marker in the movie, not its address); HudTest overlap FAILs were stale probe rules, fixed; suite 16/16
   PASS. The crash on WM_CLOSE after the Samael intro (+0x524b1f) was a game bug (an actor light released twice),
@@ -325,12 +342,18 @@ Open decisions:
   - menu narration
   - aim assist: built (work/acc-input)
   - one-handed play: auto-run, camera keys, layouts in features.md (work/acc-input)
+- [ ] **Less heat: frame limiter timer wait, pause menu at 30 FPS** (2026-12-09, branch work/cpuheat): F2: "Frame
+  limiter: timer wait", "Frame limiter: pause menu at 30 FPS" (both on). Check in game: play capped (MaxFps 60) and see
+  frame pacing feel the same as before; open the pause menu, move through it and resume: it should feel normal at 30.
 - [ ] **Screen-space graphics**: contact shadows, reflections, global illumination and an "Ultra RT" preset (no
   "RTX" in the name); notes in docs/development.md, "Renderers". (2026-11-28)
 
 - [ ] **Performance follow-ups** (2026-12-08, performance audit; numbers in docs/development.md, Performance):
-  - Frame limiter: wait with a high-resolution waitable timer instead of spinning the last 2 ms (up to 2 ms of one
-    core per frame with a cap: laptop battery / heat); keep the 89.9-of-90 fps accuracy.
+  - Job workers: 7 x 3-8 % of a core in every screen, ~385 semaphore round trips per frame (docs/development.md,
+    Performance, CPU per thread). Measure the game tick with fewer workers in a heavy scene (combat, streaming) before
+    changing the cap (2026-12-09).
+  - loadtimes' Sleep / wait hooks time ~90,000 game calls per second outside loads; skip the bookkeeping outside loads
+    (and the CPU probe) once its cost is measured (2026-12-09).
   - The HUD hooks re-set some Flash values every frame while a part is hidden (`_visible` of the boss bar, potion
     slots, wrath menu, minimap, health; a string built per call). Throttle or skip when unchanged if the new `HUD`
     figure in the Perf line is above ~0.1 ms.

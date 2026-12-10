@@ -672,3 +672,21 @@ nothing saved. With F2 "New Game Plus again" off (`set=` is not available for it
 straight to the title (vanilla) and the probe FAILs with "no pop-up". The real save is untouched: check with
 `restore.py` (ALL MATCH). Offline afterwards: `python -I tools/saveinventory.py "%TEMP%\DS2Fix dev saves\dssave0.dsav"`
 against the real slot (same gear counts).
+
+## CPU per thread and the frame limiter wait (cputest)
+
+```
+DS2Fix_cputest:     delay=5
+                    win=10
+                    phase=70
+                    phases=sleep,timer
+                    pauseab=2
+                    total=600
+```
+Stand still during the phases (sleep = the old Sleep(1) + 2 ms spin, timer = the high-resolution timer; `timer200`
+adds a 200 us spin): `CpuTest: phase N (...)` summary lines (fps, CPU in the wait per frame, lateness, interval spread,
+game thread CPU per frame). Then drive the screens (`do.py`: move, `key:o` + `pclick:456,234` inventory, `key:esc`
+pause menu, `key:o` + `pclick:640,234` map), ~30 s each so a whole 10 s window falls in. Each window: the screens seen,
+process CPU, the threads over 0.5 % of a core (cycles, user / kernel ms/s, switches/s, start address), and the game's
+busiest Sleep / wait call sites. `pauseab=2` flips the pause menu cap every 2 windows after the phases (stay ~80 s in the
+pause menu to get both). Session 2026-12-09: docs/development.md, Performance, CPU per thread.

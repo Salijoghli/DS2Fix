@@ -30,6 +30,30 @@ void AddTickListener(void (*fn)(), std::source_location site = std::source_locat
 // while the limiter waits for the next frame slot, with the QPC time the wait must be over by; returns false to sleep
 // the 1 ms after all. nullptr = none.
 void SetWaitWork(bool (*fn)(int64_t untilQpc));
+// The wait: a high-resolution waitable timer (default) or the old Sleep(1) steps + 2 ms busy spin (F2 Testing switch
+// "Frame limiter: timer wait"; also when the timer isn't available, before Windows 10 1803). Any thread.
+bool TimerWait();
+bool TimerAvailable();
+void SetTimerWait(bool on);
+// The pause menu window at 30 fps (pacelogic::PausedCap; F2 Testing switch, on by default). Any thread.
+bool PauseMenuCap();
+void SetPauseMenuCap(bool on);
+// Test probes: the timer wait's final spin in microseconds (0 = none, the default; at most 2000).
+void SetTestTimerSpin(int us);
+int TestTimerSpin();
+// Wait measurements (cputest): SetPaceStats(true) starts them; TakePaceStats returns the frames paced since the last
+// call (averages per frame) and starts a new window. Any thread.
+struct PaceStats {
+    uint64_t frames = 0;
+    bool timer = false;          // method of the last frame
+    double waitMs = 0;           // wall time in the wait
+    double cycles = 0;           // game thread CPU cycles in the wait
+    double lateUs = 0, lateMaxUs = 0;  // wait end after the slot
+    double intervalMs = 0, intervalSdMs = 0;  // between wait ends (frames slower than 1.5 periods left out)
+    uint64_t longIntervals = 0;
+};
+void SetPaceStats(bool on);
+PaceStats TakePaceStats();
 // Seconds the limiter has waited for frame slots since startup (wait work included). Any thread.
 double WaitSeconds();
 }

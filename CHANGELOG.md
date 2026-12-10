@@ -19,6 +19,15 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   without DS2Fix too.
 
 ### Fixes
+- **Less heat with a frame cap**: the frame limiter (`[FrameLimiter] MaxFps`, and the 60 FPS cap on loading screens
+  and in menus) now waits for the next frame on a high-resolution Windows timer instead of busy-waiting the last 2 ms
+  of every frame: the main thread uses about 2 ms less CPU per frame at the same, exact frame rate. On Windows older
+  than 10 (1803) it waits as before. Testing switch in F2 > Dev > Testing until confirmed.
+- **Pause menu at 30 FPS** (less heat while the game sits paused): behind the pause menu the game kept drawing the whole
+  frozen world 60 times a second, as much CPU and GPU work as playing. The pause menu now runs at 30 FPS (CPU use of the
+  game about 130 % -> 80 % of a core, GPU load about 80 % -> 40 % in a test); its sub-screens (Options, Mod Settings,
+  ...), the inventory, map, radial menu and photo mode keep their frame rate. Testing switch in F2 > Dev > Testing
+  until confirmed.
 - **Errors during a level change right after a Soul Splitter rejoin**: the gear wheel no longer reads Death's body
   while the game is taking it apart (it caused a few caught errors and a crash dump in the log, no crash).
 - **Shorter Soul Splitter split frame** (a game inefficiency): each split copied Death's inventory, quests and gifts

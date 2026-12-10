@@ -53,7 +53,8 @@ and the known-bugs table (fixed / verified).
 | Fix | Check | Kind | Suite | Gap |
 |---|---|---|---|---|
 | Damage numbers crash, HUD memory (#1) | none in code (uimemory.cpp, damagenumbers.cpp have no logic header); hooks by patchcheck | game: a crash path needs huge damage in a fight | - | **gap**: extract the number-rate limit / 2147483647 clamp into a logic header (hitches/uimemory area, being worked on: after that merge) |
-| High-FPS menu / loading freeze (#17), loading at 60 FPS | test_timing (Sustain, DeltaTimer); framelimiter has no logic header | game: the cap is a Present-time wait | R (every loading screen of the launch; the log's LoadTimes) | partial: no assertion on the 60 FPS cap itself; gfxtest checks the FPS cap |
+| High-FPS menu / loading freeze (#17), loading at 60 FPS | test_timing (Sustain, DeltaTimer); test_pace (slot schedule, wait steps) | game: the cap is a Present-time wait | R (every loading screen of the launch; the log's LoadTimes) | partial: no assertion on the 60 FPS cap itself; gfxtest checks the FPS cap |
+| Frame limiter: timer wait (no busy spin), pause menu at 30 FPS | test_pace (timer / sleep steps, due times, slot schedule, wait stats, PausedCap); cputest (`phases=sleep,timer`, `pauseab=2`: fps, CPU in the wait, per-thread CPU) | code + game (CPU numbers) | U | cputest not in R (~4 min standing still + a pause menu stretch); run it when the limiter or menus change |
 | High-FPS streaming stutter | none (gametiming.cpp) | game | - | **gap**: logic in gametiming.cpp (hitches agent's area) |
 | Startup freeze (hooks one at a time), hang watchdog, hang dump | test_diag (hang watch, CPU verdict, background start) | code + game (watchdog thread) | U, R (diagtest) | - |
 | Crash log, log rotation, dump pruning, problem report, anonymisation | test_diag | code + game (export) | U, R (diagtest) | - |

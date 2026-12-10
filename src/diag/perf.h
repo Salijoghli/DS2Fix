@@ -77,6 +77,10 @@ void OnEndScene();
 void OnSetDepthStencil(IDirect3DDevice9* dev, IDirect3DSurface9* surface);
 void OnBeforeReset();
 
+// Thread ids as last seen, 0 = not yet: the game thread (Game::Tick), the render thread (EndScene), Present's thread.
+// Any thread (the CPU probe names threads with them).
+void ThreadIds(unsigned long& game, unsigned long& render, unsigned long& present);
+
 // framelimiter: start of every Game::Tick (closes the previous frame's numbers).
 void EndFrame();
 // The frame that just ended, as text for the long frame line: "game tick .. ms (game thread CPU ..), Present ..".

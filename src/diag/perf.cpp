@@ -35,7 +35,7 @@ struct Frame {
 int64_t g_gameCallTotal = 0;           // game thread: GameCallTicks
 const char* g_gameCallWhat = nullptr;  // game thread: this frame's so far
 perflogic::Slowest g_slowest;  // this frame's so far (game thread)
-DWORD g_gameTid = 0;           // set at EndFrame (start of Game::Tick)
+std::atomic<DWORD> g_gameTid{0};  // set at EndFrame (start of Game::Tick)
 Frame g_last;  // game thread
 struct Minute {
     double ms[kCpuCount] = {};
@@ -334,6 +334,12 @@ void EndFrame() {
     for (int i = 0; i < kCpuCount; ++i) g_min.ms[i] += f.ms[i];
     ++g_min.frames;
     g_min.frameMs += frameMs;
+}
+
+void ThreadIds(unsigned long& game, unsigned long& render, unsigned long& present) {
+    game = g_gameTid.load(std::memory_order_relaxed);
+    render = g_renderTid.load(std::memory_order_relaxed);
+    present = g_presentTid.load(std::memory_order_relaxed);
 }
 
 std::string LastFrameText() {
