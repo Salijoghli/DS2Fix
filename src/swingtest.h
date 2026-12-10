@@ -32,6 +32,9 @@
 //   stopafter=<n>: no gear presses once n hooks were grabbed (with `mash=1`, a press with no hook in reach starts
 //      `GhostHook - Grab Air`, which stops Death in the air and drops him: RN02a's third hook jump reaches the pillar
 //      only without it).
+//   polejump=<s>: press Jump once that long after Death catches a climbable pole / pillar (RN02a: the pillar between
+//      hooks 3 and 4, the one after hook 7), to go on along the chain; the try counts pole catches. Between tries a
+//      Death still on a pole is jumped off it before the teleport (a teleport on a pole leaves him stuck in mid air).
 // Movement rounds (2026-12-10, work/lowfps3; no `nubs=`): `jumpat=<s>[,<s>..]` presses Jump at each time (Death has
 // no double jump on foot: a second press in the air does nothing), `logall=1` logs every frame in every state, and each try logs "measure": takeoff, apex above
 // it, landing time / place / distance, the first wall run (in, how high, how long, how far along, the state after it),

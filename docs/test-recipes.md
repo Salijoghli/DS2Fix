@@ -538,7 +538,41 @@ Death in the air (`GhostHook - Grab Air` -> `Grab Air Miss`, at every cap); add 
 third hook) and Death flies into the climbable pillar between hooks 3 and 4: expected `Traversal PoleClimb From Jump`
 at about (-8608, 23328, 1340-1380). One cap per round (`caps=20`, `runs=1`, `runtime=8`): a try that ends on the pole
 leaves the next try in `PoleClimb Idle` in mid air (a teleport doesn't take him off the pole); between rounds
-`dev.py "goto=Z2_OS_RN06c/6592,-3100,-1900"` and back to `Z2_OS_RN02a/-8608,21430,1490` clears it.
+`dev.py "goto=Z2_OS_RN06c/6592,-3100,-1900"` and back to `Z2_OS_RN02a/-8608,21430,1490` clears it. (Since
+work/swingkotd the probe jumps Death off a pole before the next try's teleport, so several caps fit in one round.)
+
+### The whole RN02a section: the player's spot (hooks 4-7, both pillars)
+
+Report 2026-12-10 (20-40 fps): every swing fails except short ones, "a lot on the swing section from when you enter the
+world of the dead, the one that's hidden at the end of the bridge". That is Z2_OS_RN02a: the Kingdom of the Dead
+overworld path (Z2_OS_01, along x -8608 at z ~2300, respawn point (-8608, 22336, 2304)) runs right above it, and the
+section is a hidden spot under it: ledge (-8651, 21424, 1471) -> ceiling hooks 1-3 (y 21824 / 22336 / 22848, z 1728)
+-> climbable pillar `Z2_TRV_896_PillarClimb_NC_01` (y 23360, base 928, 896 high) -> hooks 4-7 (y 23872 / 24384 /
+24896 / 25408) -> pillar `Z2_TRV_640_PillarClimb_NC_01` (y 25920, base 1248, 640 high) -> platform at y 26336 z 1376
+with two chests, a rope and a rare chest (y 27488). The earlier rounds covered only hooks 1-3 and the first pillar.
+(Found with a worlds.bin listing of every `*gh_nub*` object in z2_world: RN02a holds the only long ceiling hook chain
+on the Kingdom of the Dead overworld.)
+
+Second half (hooks 4-7, from the air just past the first pillar):
+```
+DS2Fix_devtest:    god=1
+                   gear=deathgrip
+                   goto=Z2_OS_RN02a/-8608,21430,1490
+DS2Fix_swingtest:  delay=20
+                   place=-8608,23500,1760
+                   face=-8608,25408,1728
+                   nubs=-8608,21824,1728;-8608,22336,1728;-8608,22848,1728;-8608,23872,1728;-8608,24384,1728;-8608,24896,1728;-8608,25408,1728
+                   caps=60,30,20,alt
+                   runs=3
+                   runtime=7
+                   click=0.05
+                   camera=1
+```
+Whole section from the ledge (next round, same place): `place=-8608,21430,1490`, `caps=60,20,alt`, `runs=2`,
+`runtime=14`, `click=0.4`, `polejump=0.8` (Jump once 0.8 s after catching a pillar), `forward=both`, no `mash` (the
+gear button only with a hook in reach: a press with none stops Death in the air). Per try look at the nubs grabbed,
+`pole catch(es)`, the `pole jump` line (heading, camera) and where the jump off the pillar goes. Not run yet
+(2026-12-10: the game was in use).
 
 ## Traversal at low frame rates: jumps, wall runs, wall hooks (swingtest movement rounds)
 
