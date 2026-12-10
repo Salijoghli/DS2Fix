@@ -605,7 +605,10 @@ The replacement has to be:
 - used by the loaded area: the `ClassToSpawn` of a spawn point that updated in the last 3 seconds (`0x14050378C`,
   spawn points update while their part of the world is loaded) or of the same arena fight, seen there with the same
   `SpawnEmergeState`;
-- already in the game's class registry (looked up without loading), so nothing has to be loaded for it.
+- already in the game's class registry (looked up without loading), so nothing has to be loaded for it, or used by
+  the encounter that is spawning (the game loads its types in that step anyway; without this the first spawns of a
+  load, whose order changes from load to load, kept their type on one load and swapped on the next: seen in game
+  2026-12-09).
 
 The original type takes part in the draw, so some enemies stay as they are; a spawn point whose area has no other
 type of its group keeps its type. With **Same swaps every time** the draw comes from the seed and the spawn point's
