@@ -119,8 +119,7 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   the mouse wheel still switches gear after a load, a fast travel and a Soul Splitter split / rejoin.
 
 - [x] **Rename a fully upgraded possessed weapon** (2026-12-08, user request; branch work/rename): built as the (probe PASS 2026-12-08, session 6) Scope confirmed by the user 2026-12-08: possessed weapons at max level only.
-  game's own UserCustomName (docs/development.md, How weapon renaming works). F2: "Rename: Change Name on maxed
-  possessed weapons". Checks: (1) probe `DS2Fix_renametest` (docs/test-recipes.md, Weapon renaming): popup row,
+  game's own UserCustomName (docs/development.md, How weapon renaming works). F2 switch dropped (v0.7.1). Checks: (1) probe `DS2Fix_renametest` (docs/test-recipes.md, Weapon renaming): popup row,
   typing with the menu key in the name, Enter / Esc / empty name, the longest name fits the header (first test
   2026-12-08: all passed except a 32 x W name cut off in the header; fixed on work/rename2: measured in the Label's
   TextField), name read back from the item, grid and header; `RenameTest: RESULT PASS`. (2) By hand: a real name, then save, back to the title, Continue: the
@@ -162,8 +161,7 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
   scenes; the pause menu's Back keeps Esc (work/icons, 2026-12-07: the picture is chosen when the HUD loads; checked
   by screenshot in a DS2Fix scene, the mouse with its left button lit; menus' footers kept Esc). Log:
   `CutsceneSkip: UI_CANCEL picture for ui_hud/!button_cancel-nopack.dds: the left click (skip prompt)`. To confirm:
-  how it looks to the user (story cutscene Z5_WS_Cinema17a: shown, test session 2026-12-07-2). F2: "Skip prompt shows the click" (applies at the next level
-  load).
+  how it looks to the user (story cutscene Z5_WS_Cinema17a: shown, test session 2026-12-07-2). F2 switch dropped (v0.7.1).
 
 Gear icon after scrolling off Soul Splitter (2026-12-07): back to the gear under it showed Soul Splitter; now
 another gear, then the real one 2 frames later. Test session 2026-12-07-3: 6 of 6 (Deathgrip, Voidwalker).
@@ -320,6 +318,14 @@ Open decisions:
   scene skips, no blur at 0 % shake, flash reduction, pause menu rows); the user: controller, feel items.
 - [x] Drop the F2 Testing switches of confirmed fixes (Skip prompt shows the click, ...).
 - [x] Unreleased -> 0.7.0 in CHANGELOG, README (confirmed features only), a clean run from the release zip.
+
+### Release 0.7.1 (prepared 2026-12-10, waiting for the tag)
+- [x] Unreleased -> 0.7.1 in CHANGELOG (the randomizer seed line left out: the randomizer is still disabled).
+- [x] README unchanged: nothing since 0.7.0 is confirmed by the user yet; the untested items ship behind their F2
+  Testing switches (In progress above). The two switches 0.7.0 dropped on main only (Skip prompt shows the click,
+  Rename: Change Name) dropped here too.
+- [ ] Full regression run and a clean run from the release zip (`regress.py --dll` with the zip's dll does both in one
+  launch): both tries on 2026-12-10 never got a game, Steam stayed on "Launching..." for 240 s. Run it again.
 
 ### Before 1.0
 - [ ] **Gear icon 2 px (y 57 vs 55) for 8 frames after a pause menu opens** (2026-12-09, regress-2026-12-09-2, after

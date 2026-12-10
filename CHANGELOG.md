@@ -12,6 +12,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+## v0.7.1 (2026-12-10)
+
 ### New
 - **Shop tabs on the keyboard**: in the merchant screens (merchants, Vulgrim, trainers) **Q / E** switch between Buy
   and Sell and **A / D** step through the item categories, as the controller's bumpers and triggers do. Keys you bound
@@ -76,9 +78,6 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   Crucible, the Hunter in the Demon Lord Belial DLC. The same for Thane's shop lines, which the Mad Smith shares. Also
   named now: Wicked K, Ghorn, the Guardian, the Wailing Host, Belial and the Ice Dragon in their fights, Kargon's and
   Wicked K's Crucible lines, and a few of Vulgrim's lines (one about Samael showed "Samael").
-- **Enemy randomizer: the same swaps on every load** (still disabled until tested more): the first enemies of a fight
-  could keep their type on one load and swap on the next, depending on the order the game spawned them in. The fight's
-  own types now count from its first spawn.
 - **Less heat with a frame cap**: the frame limiter (`[FrameLimiter] MaxFps`, and the 60 FPS cap on loading screens
   and in menus) now waits for the next frame on a high-resolution Windows timer instead of busy-waiting the last 2 ms
   of every frame: the main thread uses about 2 ms less CPU per frame at the same, exact frame rate. On Windows older
