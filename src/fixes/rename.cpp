@@ -11,7 +11,7 @@
 //   asks the game "Platform.isJapaneseBuild" (where appearancemenu adds its rows, too). For a possessed weapon at its
 //   level cap the movie added a greyed "Upgrade" (id "upgradefail"); that row becomes "Change Name" (the game's own
 //   key $UI.Character.Navigation.Popup.ChangeName when the language table has it, else English), id "changename".
-//   The row count stays the same (five rows at most, shared with appearancemenu's look rows).
+//   A weapon is named once: with a name (UserCustomName set) the greyed Upgrade stays. The row count stays the same (five rows at most, shared with appearancemenu's look rows).
 // - A click on it: the movie itself calls ExternalInterface parent.nameWeapon(container, containerIndex). DS2Fix takes
 //   that call (the stub script never runs) and opens the editor for that item. The movie also calls nameWeapon after
 //   every possessed level-up choice of an unnamed weapon (right after parent.selectPossessedOption for the same item);
@@ -870,6 +870,11 @@ void OnPopupBuilt(void* root) {
     if (row < 0) return;
     void* item = SelectedItem(root);
     int level = 0, cap = 0;
+    if (PossessedWeapon(item, level, cap) && !CustomName(item).empty()) {  // named once: the greyed Upgrade stays
+        static int logs = 0;
+        if (logs++ < 5) logger::Info("Rename: greyed Upgrade row kept (the weapon already has its name)");
+        return;
+    }
     if (!PossessedWeapon(item, level, cap) || !rl::OfferRename(true, level, cap)) {
         static int logs = 0;
         if (logs++ < 5)
