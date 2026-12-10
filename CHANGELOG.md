@@ -12,6 +12,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+## v0.7.1 (2026-12-10)
+
 ### New
 - **Shop tabs on the keyboard**: in the merchant screens (merchants, Vulgrim, trainers) **Q / E** switch between Buy
   and Sell and **A / D** step through the item categories, as the controller's bumpers and triggers do. Keys you bound
@@ -51,9 +53,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   17-20 ones, so a chest opened at level 21 or later fell back to early-game rarities (a medium chest at 21-25 was
   mostly Common, at 17-20 mostly Rare). From level 21 on every chest now rolls the rarities of its own 17-20 band.
   Item level, stats, gilt and enemy drops stay as they are; no game file or save is changed.
-- **Startup crash while DS2Fix's hooks went in**: now and then the game could crash during the title load (more
-  likely on a fast start). A hooked game function could run in the instant between DS2Fix writing its hook and
-  storing the way back to the game's own code; every hook now goes in only once that is stored.
+
 - **World map icons at high resolutions**: the map's icons (quests, Death, fast travel points, DS2Fix's collectibles
   and waypoint) were drawn the same number of pixels at every resolution, so at 1440p they were 3/4 and at 4K half
   their size at 1080p ("the icons on the map are very tiny"). They now keep the share of the screen they have at
@@ -76,9 +76,6 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   Crucible, the Hunter in the Demon Lord Belial DLC. The same for Thane's shop lines, which the Mad Smith shares. Also
   named now: Wicked K, Ghorn, the Guardian, the Wailing Host, Belial and the Ice Dragon in their fights, Kargon's and
   Wicked K's Crucible lines, and a few of Vulgrim's lines (one about Samael showed "Samael").
-- **Enemy randomizer: the same swaps on every load** (still disabled until tested more): the first enemies of a fight
-  could keep their type on one load and swap on the next, depending on the order the game spawned them in. The fight's
-  own types now count from its first spawn.
 - **Less heat with a frame cap**: the frame limiter (`[FrameLimiter] MaxFps`, and the 60 FPS cap on loading screens
   and in menus) now waits for the next frame on a high-resolution Windows timer instead of busy-waiting the last 2 ms
   of every frame: the main thread uses about 2 ms less CPU per frame at the same, exact frame rate. On Windows older

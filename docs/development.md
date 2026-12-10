@@ -2938,7 +2938,7 @@ Read from the exe and `media/scripts.obsp` (no DS2Fix change). The loot data are
 inline-string object format that `tools/obspdump.py` doesn't parse: `<u8 flag><class string><u32 n><fields>`, strings
 `01 <hash8> <u16 len> <chars>` = new, `00 <u32 index>` = seen before; their names come from the directory after the
 name table at the file's start, which maps each record's offset to its package name). A parser for them
-(`D:\dev\re\loot\bod.py`, dump `bod.txt`, the tables in `tables.txt`, the rates in `rates.py`) is in the RE folder, not
+(`<RE folder>\loot\bod.py`, dump `bod.txt`, the tables in `tables.txt`, the rates in `rates.py`) is in the RE folder, not
 the repo.
 
 **Who rolls and at which level.** Every drop is a script call `dropLoot(<generator id>, <level>, ...)` (or
@@ -3101,7 +3101,7 @@ outside the item's own package):
 ## Performance
 
 Where a frame's time goes, from the `Perf:` (every minute), `GameTiming: long frame`, `Health:` and `LoadTimes:` lines
-of the reports and test sessions of 2026-12-03 .. 12-08 (laptop i5-12450HX + RTX 4050 6 GB, 2560x1440 borderless,
+of the reports and test sessions of 2026-12-03 .. 12-08 (a test laptop, 2560x1440 borderless,
 native size: swap effect DISCARD, not the scaled COPY path). `diag/perf.cpp` does the accounting; the GPU numbers are
 D3D9 timestamp queries.
 
@@ -3426,7 +3426,7 @@ allocation growth, streaming).
 What the game does in the first frames after a load, measured with the probe `DS2Fix_loadfaulttest`
 (`src/loadfaulttest.h`: the working set watch, `GetWsChangesEx`, drained every ~1 ms, from the last loading tick to 3
 ticks after it, plus 1 ms stack samples of the game thread). One launch, three loads (Continue, a same-world warp to
-Z1_OS_06, a travel to Z1_Twn_Rm01), RTX 4050 laptop, 60 fps cap:
+Z1_OS_06, a travel to Z1_Twn_Rm01), test laptop, 60 fps cap:
 
 | Load | First tick | Page faults (window) | Where |
 |---|---|---|---|
@@ -3852,7 +3852,7 @@ the popup row and the keyboard are dead on PC. DS2Fix switches both back on:
 
 The research notes below (2026-12-08) are what this is built on.
 
-Darksiders2.exe v1.0 Steam (ImageBase 0x140000000), media\scripts.obsp, decompiled movies in D:\dev\re\as2.
+Darksiders2.exe v1.0 Steam (ImageBase 0x140000000), media\scripts.obsp, decompiled movies in the RE folder (as2).
 Tags: [C] confirmed from code/data, [L] likely, [U] unverified.
 
 #### Headline: the game already has weapon renaming; only the PC build switches it off
@@ -3872,7 +3872,7 @@ The console version names possessed weapons, and nearly all of it is still in th
   then the modifier count and modifiers. The loader (vtable 0x518, 0x1406744A0) reads +0x358 / +0x360 back with
   0x1400FAB38. So nothing new goes in the save format.
 - **The menu flow is in the inventory movie and script** [C]:
-  - `CharacterMenu_Inventory` frame 2 (D:\dev\re\as2\CharacterMenu_Inventory\scripts\frame_2\DoAction.as):
+  - `CharacterMenu_Inventory` frame 2 (as2\CharacterMenu_Inventory\scripts\frame_2\DoAction.as in the RE folder):
     the item popup builder adds `{label:"$UI.Character.Navigation.Popup.ChangeName", id:"changename"}` for every
     possessed weapon **only `if(!ExternalInterface.call("A","Platform","isPC"))`** (line 321-324);
     `onSelectionPopupClick` id "changename" -> `showNameWeaponKeyboard(item)` (line 380) ->
@@ -3993,7 +3993,7 @@ Recommended:
 
 #### (5) Fonts
 
-`font_default.swf` (D:\dev\re\swf2, the font library for the Latin/Cyrillic languages) embeds 'Ascender Serif' and
+`font_default.swf` (the RE folder's swf2, the font library for the Latin/Cyrillic languages) embeds 'Ascender Serif' and
 'Ascender Sans', 290 glyphs each [C]: U+0020-007E, U+00A0-00A3, 00A5, 00A9-00AB, 00AE, 00B0, 00B4-00B5, 00BA-00BB,
 00BF-00F6, 00F8-00FF, 0104-0107, 010C-0110, 0118-011B, 0141-0144, 0147-0148, 014D, 014F, 0151-0153, 0158-015B,
 0160-0161, 0164-0165, 016E-016F, 0179-017E, 03BC, 0401, 0410-044F, 0451, 2013, 2018-201A, 201C-201E, 2026, 20AC,
