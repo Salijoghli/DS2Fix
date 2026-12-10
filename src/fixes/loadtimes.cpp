@@ -67,6 +67,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "diag/diag.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -802,21 +804,14 @@ void InstallEarly(const std::wstring& gameDir) {
         if (std::strstr(buf, "unbuffered")) g_buffered = false;
     }
 
-    g_sleep = reinterpret_cast<Sleep_t>(iat::Hook("KERNEL32.dll", "Sleep", reinterpret_cast<void*>(&HookSleep)));
-    g_sleepEx =
-        reinterpret_cast<SleepEx_t>(iat::Hook("KERNEL32.dll", "SleepEx", reinterpret_cast<void*>(&HookSleepEx)));
-    g_waitOne = reinterpret_cast<WaitOne_t>(
-        iat::Hook("KERNEL32.dll", "WaitForSingleObject", reinterpret_cast<void*>(&HookWaitOne)));
-    g_waitMany = reinterpret_cast<WaitMany_t>(
-        iat::Hook("KERNEL32.dll", "WaitForMultipleObjectsEx", reinterpret_cast<void*>(&HookWaitMany)));
-    g_readFile =
-        reinterpret_cast<ReadFile_t>(iat::Hook("KERNEL32.dll", "ReadFile", reinterpret_cast<void*>(&HookReadFile)));
-    g_readFileEx = reinterpret_cast<ReadFileEx_t>(
-        iat::Hook("KERNEL32.dll", "ReadFileEx", reinterpret_cast<void*>(&HookReadFileEx)));
-    g_createW = reinterpret_cast<CreateFileW_t>(
-        iat::Hook("KERNEL32.dll", "CreateFileW", reinterpret_cast<void*>(&HookCreateFileW)));
-    g_createA = reinterpret_cast<CreateFileA_t>(
-        iat::Hook("KERNEL32.dll", "CreateFileA", reinterpret_cast<void*>(&HookCreateFileA)));
+    iat::Hook("KERNEL32.dll", "Sleep", reinterpret_cast<void*>(&HookSleep), g_sleep);
+    iat::Hook("KERNEL32.dll", "SleepEx", reinterpret_cast<void*>(&HookSleepEx), g_sleepEx);
+    iat::Hook("KERNEL32.dll", "WaitForSingleObject", reinterpret_cast<void*>(&HookWaitOne), g_waitOne);
+    iat::Hook("KERNEL32.dll", "WaitForMultipleObjectsEx", reinterpret_cast<void*>(&HookWaitMany), g_waitMany);
+    iat::Hook("KERNEL32.dll", "ReadFile", reinterpret_cast<void*>(&HookReadFile), g_readFile);
+    iat::Hook("KERNEL32.dll", "ReadFileEx", reinterpret_cast<void*>(&HookReadFileEx), g_readFileEx);
+    iat::Hook("KERNEL32.dll", "CreateFileW", reinterpret_cast<void*>(&HookCreateFileW), g_createW);
+    iat::Hook("KERNEL32.dll", "CreateFileA", reinterpret_cast<void*>(&HookCreateFileA), g_createA);
     logger::Info("LoadTimes: file, Sleep and wait imports {} (Sleep {}, SleepEx {}, WaitForSingleObject {}, "
                  "WaitForMultipleObjectsEx {}, ReadFile {}, ReadFileEx {}, CreateFileW {}, CreateFileA {}); archive "
                  "reads {}",
@@ -831,7 +826,7 @@ void InstallEarly(const std::wstring& gameDir) {
 void Install() {
     if (uintptr_t at = memory::Resolve(patches::kIdleHeartbeat)) g_heartbeatRet = reinterpret_cast<void*>(at);
     if (uintptr_t at = memory::Resolve(patches::kBlockingLoad)) {
-        g_blockHook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&BlockingDetour));
+        hooks::Inline(g_blockHook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&BlockingDetour));
         if (!g_blockHook) logger::Info("LoadTimes: failed to hook the blocking load at {:#x}", at);
     }
     framelimiter::AddTickListener(OnFrame);

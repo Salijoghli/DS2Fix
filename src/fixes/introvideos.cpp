@@ -279,7 +279,7 @@ void InstallEarly(const std::wstring& gameDir) {
     g_skipLogos = config::GetBool(kSection, L"Skip", true);
     introtest::InstallEarly(gameDir);
     d3d9hook::AddListener(&OnPresent, &OnBeforeReset);
-    g_BinkOpen = reinterpret_cast<BinkOpen_t>(iat::Hook("binkw64.dll", "BinkOpen", reinterpret_cast<void*>(&HookBinkOpen)));
+    iat::Hook("binkw64.dll", "BinkOpen", reinterpret_cast<void*>(&HookBinkOpen), g_BinkOpen);
     if (!g_BinkOpen) {
         logger::Write("IntroVideos: import binkw64.dll!BinkOpen not found, NOT applied");
         return;
@@ -288,11 +288,9 @@ void InstallEarly(const std::wstring& gameDir) {
     if (HMODULE bink = GetModuleHandleW(L"binkw64.dll"))
         g_BinkSetSoundOnOff = reinterpret_cast<BinkHandleInt_t>(GetProcAddress(bink, "BinkSetSoundOnOff"));
     if (g_BinkSetSoundOnOff) {
-        g_BinkPause = reinterpret_cast<BinkHandleInt_t>(
-            iat::Hook("binkw64.dll", "BinkPause", reinterpret_cast<void*>(&HookBinkPause)));
+        iat::Hook("binkw64.dll", "BinkPause", reinterpret_cast<void*>(&HookBinkPause), g_BinkPause);
         if (g_BinkPause)
-            g_BinkWait = reinterpret_cast<BinkWait_t>(
-                iat::Hook("binkw64.dll", "BinkWait", reinterpret_cast<void*>(&HookBinkWait)));
+            iat::Hook("binkw64.dll", "BinkWait", reinterpret_cast<void*>(&HookBinkWait), g_BinkWait);
     }
     logger::Info("IntroVideos: installed ({}; stuck-video watch {})",
                  g_skipLogos ? "skipping logo videos" : "skip off, logo videos play", g_BinkWait ? "on" : "NOT available");

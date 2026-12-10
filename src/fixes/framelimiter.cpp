@@ -22,6 +22,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "config.h"
 #include "diag/perf.h"
 #include "fixes/gamestate.h"
@@ -339,7 +341,7 @@ void Install() {
         logger::Info("FrameLimiter: NOT applied");
         return;
     }
-    g_hook = safetyhook::create_inline(reinterpret_cast<void*>(addr), reinterpret_cast<void*>(&TickDetour));
+    hooks::Inline(g_hook, reinterpret_cast<void*>(addr), reinterpret_cast<void*>(&TickDetour));
     if (!g_hook) {
         logger::Info("FrameLimiter: failed to hook {:#x}", addr);
         return;

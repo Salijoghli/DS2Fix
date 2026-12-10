@@ -1,6 +1,7 @@
 #include "iat.h"
 
 #include <windows.h>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 
@@ -32,10 +33,13 @@ ULONG_PTR* FindSlot(const char* dll, const char* function, unsigned ordinal) {
 }
 }  // namespace
 
-void* Hook(const char* dll, const char* function, void* replacement, unsigned ordinal) {
+void* Hook(const char* dll, const char* function, void* replacement, void** originalOut, unsigned ordinal) {
     ULONG_PTR* slot = FindSlot(dll, function, ordinal);
     if (!slot) return nullptr;
     void* original = reinterpret_cast<void*>(*slot);
+    // The original first: the replacement may run on another thread as soon as the slot is written.
+    *reinterpret_cast<void* volatile*>(originalOut) = original;
+    std::atomic_thread_fence(std::memory_order_seq_cst);
     DWORD old;
     VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &old);
     *slot = reinterpret_cast<ULONG_PTR>(replacement);

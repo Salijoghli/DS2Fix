@@ -242,7 +242,11 @@ Open decisions:
   load. The game thread stopped there. Every log has the camera hooks going in during the title load, so the window is
   there in foreground runs too; this start was ~0.3 s quicker than usual. Look at installing the camera hooks before
   the game thread can run that code (or with the game thread held), log: build/session/regress-2026-12-10-2/R in
-  the work/bgtests worktree.
+  the work/bgtests worktree. **Cause found, fixed on work/startcrash** (2026-12-10): the dump shows GetViewMatrix
+  0x1409E7EF8 got null back from the hooked GetCameraMatrix 0x14011CF18: the detour ran between safetyhook writing
+  the jump and `g_matrixHook` being assigned, and `call()` on the empty hook returns nullptr. Every inline hook now
+  goes in through `hooks::Inline` (created disabled, stored, then enabled) and every import hook stores its original
+  first (docs/development.md "Code layout", tests/test_hookrace.cpp).
 
 - [ ] **Name editor after a sacrifice-screen level-up** (2026-12-09, user: "maxed out the weapon but there was no
   popup for the name change"): the sacrifice screen (PossessedFeedInterface) commits level-ups with

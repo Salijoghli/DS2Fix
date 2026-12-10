@@ -17,6 +17,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "config.h"
 #include "diag/perf.h"
 #include "iat.h"
@@ -460,7 +462,7 @@ void HookSteamWrite() {
     static int s_failLogged = 0;
     void* rs = SteamRemoteStorageNow();
     void* fn = rs ? (*reinterpret_cast<void***>(rs))[0] : nullptr;
-    if (fn) g_steamWriteHook = safetyhook::create_inline(fn, reinterpret_cast<void*>(&SteamFileWriteDetour));
+    if (fn) hooks::Inline(g_steamWriteHook, fn, reinterpret_cast<void*>(&SteamFileWriteDetour));
     if (g_steamWriteHook || s_failLogged++ < 2)  // retried at each guarded save until Steam is up
         logger::Info("SaveBackup: dev mode Steam Cloud write block {}",
                      g_steamWriteHook ? "armed" : rs ? "NOT armed (hook failed)" : "not armed yet (no Steam remote storage)");
@@ -480,7 +482,7 @@ std::string g_armed;
 
 template <class T>
 void HookOne(const char* dll, const char* fn, T& original, T replacement) {
-    original = reinterpret_cast<T>(iat::Hook(dll, fn, reinterpret_cast<void*>(replacement)));
+    iat::Hook(dll, fn, reinterpret_cast<void*>(replacement), original);
     if (!original) return;
     if (!g_armed.empty()) g_armed += ", ";
     g_armed += fn;
@@ -507,8 +509,7 @@ void Install() {
     HookOne("KERNEL32.dll", "CopyFileA", g_copyA, &HookCopyFileA);
     HookOne("KERNEL32.dll", "DeleteFileA", g_deleteA, &HookDeleteFileA);
     HookOne("KERNEL32.dll", "DeleteFileW", g_deleteW, &HookDeleteFileW);
-    g_remoteStorage = reinterpret_cast<SteamRemoteStorage_t>(
-        iat::Hook("steam_api64.dll", "SteamRemoteStorage", reinterpret_cast<void*>(&HookRemoteStorage)));
+    iat::Hook("steam_api64.dll", "SteamRemoteStorage", reinterpret_cast<void*>(&HookRemoteStorage), g_remoteStorage);
     logger::Info("SaveBackup: {} (keep {} per slot); watching {}", g_enabled.load() ? "on" : "off", sbl::kKeep,
                  g_armed.empty() ? std::string("nothing (imports not found)") : g_armed);
     if (!g_fopen) logger::Info("SaveBackup: WARNING fopen import not found; the game's save writes are not seen");

@@ -38,6 +38,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   view angles.
 
 ### Fixes
+- **Startup crash while DS2Fix's hooks went in**: now and then the game could crash during the title load (more
+  likely on a fast start). A hooked game function could run in the instant between DS2Fix writing its hook and
+  storing the way back to the game's own code; every hook now goes in only once that is stored.
 - **Name editor after the last level-up**: maxing an unnamed possessed weapon on the sacrifice screen now opens the
   name editor once you are back in the inventory with the weapon selected (before, only Change Name in its popup
   offered it; the editor only came after the inventory's own upgrade popup, which this edition's sacrifice screen

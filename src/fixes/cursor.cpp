@@ -184,8 +184,7 @@ std::string Describe(const State& s) {
 }
 
 void Install() {
-    g_ShowCursor = reinterpret_cast<ShowCursor_t>(
-        iat::Hook("USER32.dll", "ShowCursor", reinterpret_cast<void*>(&HookShowCursor)));
+    iat::Hook("USER32.dll", "ShowCursor", reinterpret_cast<void*>(&HookShowCursor), g_ShowCursor);
     uintptr_t ref = memory::Resolve(patches::kCursorControllerRef);
     auto* b = reinterpret_cast<const uint8_t*>(ref);
     if (ref && b[0] == 0x48 && b[1] == 0x8B && b[2] == 0x0D)

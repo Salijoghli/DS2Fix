@@ -70,6 +70,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
@@ -1711,20 +1713,18 @@ void Install() {
     }
     g_cstr = reinterpret_cast<CStr_t>(memory::RelTarget(call, 1, 5));
     g_localize = reinterpret_cast<Localize_t>(loc);
-    g_hook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&EntryDetour));
+    hooks::Inline(g_hook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&EntryDetour));
     if (!g_hook) logger::Info("ItemHelp: failed to hook {:#x}", at);
 
     if (uintptr_t d = memory::Resolve(patches::kItemDetails)) {
-        g_detailsHook = safetyhook::create_inline(reinterpret_cast<void*>(d), reinterpret_cast<void*>(&DetailsDetour));
+        hooks::Inline(g_detailsHook, reinterpret_cast<void*>(d), reinterpret_cast<void*>(&DetailsDetour));
         if (!g_detailsHook) logger::Info("ItemHelp: failed to hook {:#x}", d);
     }
     uintptr_t byName = memory::Resolve(patches::kWindowByName), activate = memory::Resolve(patches::kWindowActivate);
     if (byName && activate) {
-        g_byNameHook =
-            safetyhook::create_inline(reinterpret_cast<void*>(byName), reinterpret_cast<void*>(&WindowByNameDetour));
+        hooks::Inline(g_byNameHook, reinterpret_cast<void*>(byName), reinterpret_cast<void*>(&WindowByNameDetour));
         if (g_byNameHook)
-            g_activateHook = safetyhook::create_inline(reinterpret_cast<void*>(activate),
-                                                       reinterpret_cast<void*>(&WindowActivateDetour));
+            hooks::Inline(g_activateHook, reinterpret_cast<void*>(activate), reinterpret_cast<void*>(&WindowActivateDetour));
     }
     if (g_activateHook) {
         framelimiter::AddTickListener(OnTick);

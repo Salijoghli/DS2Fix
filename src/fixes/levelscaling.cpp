@@ -32,6 +32,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "config.h"
 #include "fixes/framelimiter.h"
 #include "log.h"
@@ -559,7 +561,7 @@ void Install(const std::wstring& gameDir) {
         return;
     }
     if (uintptr_t boss = memory::Resolve(patches::kRegisterBoss))
-        g_bossHook = safetyhook::create_inline(reinterpret_cast<void*>(boss), reinterpret_cast<void*>(&RegisterBossDetour));
+        hooks::Inline(g_bossHook, reinterpret_cast<void*>(boss), reinterpret_cast<void*>(&RegisterBossDetour));
     if (!g_bossHook) logger::Write("LevelScaling: registerBoss hook not installed; bosses scaled at spawn stay scaled");
     g_installed = true;
     framelimiter::AddTickListener(OnTick);

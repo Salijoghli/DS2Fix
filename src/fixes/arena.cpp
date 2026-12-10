@@ -50,6 +50,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "log.h"
@@ -543,7 +545,7 @@ void Install() {
                      step != 0);
         return;
     }
-    g_spawnHook = safetyhook::create_inline(reinterpret_cast<void*>(step), reinterpret_cast<void*>(&SpawnStepDetour));
+    hooks::Inline(g_spawnHook, reinterpret_cast<void*>(step), reinterpret_cast<void*>(&SpawnStepDetour));
     if (!g_spawnHook) {
         logger::Info("Arena: stuck-enemy fix NOT installed (hook on the spawn step at {:#x} failed)", step);
         return;

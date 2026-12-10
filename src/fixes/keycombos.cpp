@@ -61,6 +61,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -951,7 +953,7 @@ void Install(const void* (*inputMap)()) {
     g_inputMap = inputMap;
     uintptr_t at = memory::Resolve(patches::kKeyRemapRequest);
     if (at)
-        g_requestHook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&RequestDetour));
+        hooks::Inline(g_requestHook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&RequestDetour));
     if (!g_requestHook) {
         logger::Write("KeyCombos: NOT applied (key prompt not found)");
         return;

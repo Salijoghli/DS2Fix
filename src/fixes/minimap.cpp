@@ -35,6 +35,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "fixes/framelimiter.h"
 #include "log.h"
 #include "memory.h"
@@ -236,7 +238,7 @@ void Install() {
         logger::Write("Minimap: marker placement NOT applied (HudMinimap draw not found)");
         return;
     }
-    g_drawHook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&DrawDetour));
+    hooks::Inline(g_drawHook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&DrawDetour));
     if (!g_drawHook) {
         logger::Write("Minimap: marker placement NOT applied (hook failed)");
         return;

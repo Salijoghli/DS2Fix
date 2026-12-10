@@ -98,6 +98,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "config.h"
 #include "d3d9hook.h"
 #include "diag/perf.h"
@@ -1896,7 +1898,7 @@ void Install() {
 
     bool chain = false;
     if (uintptr_t at = memory::Resolve(patches::kPostChain)) {
-        g_chainHook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&PostChainDetour));
+        hooks::Inline(g_chainHook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&PostChainDetour));
         chain = static_cast<bool>(g_chainHook);
         if (!chain) logger::Info("PostFX: failed to hook {} at {:#x}", patches::kPostChain.name, at);
     }
