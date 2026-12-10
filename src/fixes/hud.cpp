@@ -119,6 +119,7 @@
 #include "fixes/subtitles.h"
 #include "hudhidelogic.h"
 #include "hudpresetlogic.h"
+#include "hudstartlogic.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -369,6 +370,7 @@ struct LayoutElem {
     bool corner = false;  // HUD corner Bottom left / right: placed from its corner place (hudpresets::CornerDef)
     bool docked = false;  // Potions while the health bars are moved: placed under them (PlacePotions)
     bool offSubs = false;  // ButtonPrompts: moved off the subtitle line this frame (SubtitleZoneNow)
+    std::atomic<bool> drawnWithoutContent{false};  // own-SWF parts: last drawn moved from its whole stage (no content)
     bool active() const { return dx != 0 || dy != 0 || scale != 100 || mirror || docked || corner; }
 };
 // In hudpresets::kPartKeys order (the presets index both the same way).
@@ -493,6 +495,23 @@ std::atomic<void*> g_mainMovie{nullptr};  // hudcanvas movie (parent movie of th
 void* g_loggedMainMovie = nullptr;
 
 std::mutex g_boxMutex;
+
+std::atomic<int> g_presetLevel{hudpresets::kOriginal};  // [HUDLayout] Preset line (LoadSettings)
+std::atomic<int> g_presetW{0}, g_presetH{0};           // screen the preset was last worked out for
+std::atomic<int> g_presetCorner{-1};                   // and the HUD corner
+
+// ---- the first frames in the world (hudstartlogic.h): the HUD's movies are drawn off screen until the layout is known
+constexpr uint64_t kMaxHoldFrames = 30;
+std::atomic<bool> g_startFix{true};          // F2 Dev > Testing: off = before (no hold, measured once a second)
+std::atomic<bool> g_holdUpdate{false};       // the last HUD update wants the HUD held (hudstart::HoldFor)
+std::atomic<unsigned> g_holdReasons{0};      // what held it in this run (bits: first update, preset, content, screen)
+std::atomic<int> g_layoutW{0}, g_layoutH{0};  // main HUD screen the last HUD update placed the hudcanvas parts on
+std::atomic<bool> g_anyActive{false};         // some part is moved or scaled ([HUDLayout] values, corner)
+std::atomic<uint64_t> g_hudFrame{0};          // framelimiter frame of the last Hud::Update
+hudstart::HoldGate g_gate;                    // drawing thread
+hudstart::OddRun g_partOdd[hudpresets::kParts], g_boatmanOdd;  // drawing thread (OddViewport)
+int g_oddLogs = 0;
+std::atomic<void (*)(const DrawTrace&)> g_drawTrace{nullptr};  // hudtest
 Box g_mainBox;  // hudcanvas movie
 Box g_gearBox;  // ActiveGear control, after our move/scale
 Box g_gearDefaultBox;  // ActiveGear control, as the game draws it
@@ -643,8 +662,59 @@ Viewport MovedViewport(const Viewport& vp, const hudpresets::Rect& d, const hudp
     return v;
 }
 
+// A part's own movie given a viewport that is not its place on the screen: the whole buffer (a movie made again on a
+// level load first gets its full size, e.g. the gear icon 0,0 1280x720 or Souls 0,0 550x85 on 550x85) or another
+// buffer than the hudcanvas movie's. Not where the game puts the part: not stored (the followers would follow it).
+bool OddViewport(const Viewport& vp) {
+    if (vp.left <= 0 && vp.top <= 0 && vp.width >= vp.bufferWidth && vp.height >= vp.bufferHeight) return true;
+    std::lock_guard lock(g_boxMutex);
+    return g_mainBox.valid && (vp.bufferWidth != g_mainBox.bufferWidth || vp.bufferHeight != g_mainBox.bufferHeight);
+}
+
+// Is the HUD held off screen for this draw (hudstartlogic.h)? Drawing thread; once per draw of one of our movies.
+bool HoldNow(const Viewport& vp) {
+    int w = vp.bufferWidth, h = vp.bufferHeight;
+    // Only while the gameplay HUD updates (a movie pointer kept from the last level is never held).
+    bool live = framelimiter::Frame() - g_hudFrame.load(std::memory_order_relaxed) <= 2;
+    bool pending = live && hudstart::PresetPending(g_presetLevel.load(std::memory_order_relaxed), hudpresets::kCount,
+                                                   g_presetW, g_presetH, g_presetCorner, w, h,
+                                                   g_corner.load(std::memory_order_relaxed));
+    // A new screen size: the hudcanvas parts were placed for the old one (the last HUD update).
+    bool screen = live && g_anyActive.load(std::memory_order_relaxed) && (g_layoutW != w || g_layoutH != h);
+    bool want = live && (g_holdUpdate.load(std::memory_order_relaxed) || pending || screen);
+    if (pending) g_holdReasons |= 2;
+    if (screen) g_holdReasons |= 8;
+    bool was = g_gate.on, gaveUp = g_gate.gaveUp;
+    uint64_t held = g_gate.held;
+    bool hold = g_gate.Step(want, framelimiter::Frame(), kMaxHoldFrames);
+    if (was && !g_gate.on) {
+        unsigned r = g_holdReasons.exchange(0);
+        logger::Info("HUD: shown after {} frame(s) off screen until its layout was known ({}{}{}{}) on {}x{}", held,
+                     r & 1 ? "first frame in the world " : "", r & 2 ? "preset worked out " : "",
+                     r & 4 ? "part content measured " : "", r & 8 ? "new screen size " : "", w, h);
+    }
+    if (g_gate.gaveUp && !gaveUp)
+        logger::Info("HUD: layout still not known after {} frames on {}x{}: the HUD is shown anyway", kMaxHoldFrames, w, h);
+    return hold;
+}
+
+// Hands the viewport to the game; held: moved past the screen's right edge (nothing of the movie is drawn; the movie,
+// its show / hide state and the viewport the layout worked out are untouched). `which`: hudtest trace id.
+void Forward(void* movie, const Viewport& def, const Viewport& v, bool hold, int which) {
+    Viewport out = v;
+    if (hold) out.left = v.bufferWidth + 16;
+    if (auto trace = g_drawTrace.load(std::memory_order_relaxed))
+        trace({framelimiter::Frame(), which, hold, v.left, v.top, v.width, v.height, def.left, def.top, def.width,
+               def.height, v.bufferWidth, v.bufferHeight, GetCurrentThreadId()});
+    g_viewportHook.call<void>(movie, &out);
+}
+
 // The gem counter's viewport: moved and scaled with the Souls part (the gilt counter's box as the game last gave it).
-void BoatmanViewport(void* movie, const Viewport* vp) {
+void BoatmanViewport(void* movie, const Viewport* vp, bool hold, bool odd) {
+    if (odd) {  // its full-size set-up viewport: kept off screen, not stored
+        Forward(movie, *vp, *vp, true, kTraceGem);
+        return;
+    }
     StoreBox(g_boatman.defBox, *vp);
     LayoutElem& e = g_layout[kSoulsPart];
     Box souls;
@@ -658,7 +728,7 @@ void BoatmanViewport(void* movie, const Viewport* vp) {
     }
     if (!e.active() || !souls.valid || souls.bufferWidth != vp->bufferWidth || souls.bufferHeight != vp->bufferHeight) {
         StoreBox(g_boatman.drawnBox, *vp);
-        g_viewportHook.call<void>(movie, vp);
+        Forward(movie, *vp, *vp, hold, kTraceGem);
         return;
     }
     double sw = 0, sh = 0;
@@ -668,7 +738,7 @@ void BoatmanViewport(void* movie, const Viewport* vp) {
     hudpresets::Rect n = PlaceElem(e, d, vp->bufferHeight / 720.0, vp->bufferWidth, vp->bufferHeight);
     Viewport v = MovedViewport(*vp, d, n, e.scale);
     StoreBox(g_boatman.drawnBox, v);
-    g_viewportHook.call<void>(movie, &v);
+    Forward(movie, *vp, v, hold, kTraceGem);
 }
 
 thread_local const Viewport* g_drawViewport = nullptr;  // the viewport while the draw listeners run (DrawViewport)
@@ -683,19 +753,46 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
             g_drawViewport = nullptr;
         }
     if (movie && vp && vp->bufferWidth > 0 && vp->bufferHeight > 0 && vp->bufferHeight < 32768) {
-        if (movie == g_mainMovie.load(std::memory_order_relaxed)) {
+        bool main = movie == g_mainMovie.load(std::memory_order_relaxed);
+        bool boatman = movie == g_boatman.movie.load(std::memory_order_relaxed);
+        LayoutElem* part = nullptr;
+        for (auto& e : g_layout)
+            if (e.controlId != 0 && movie == e.movie.load(std::memory_order_relaxed)) part = &e;
+        if (!main && !boatman && !part) {
+            g_viewportHook.call<void>(movie, vp);
+            return;
+        }
+        // A part's set-up viewport: off screen and not stored, also while the HUD doesn't update (a load, a menu).
+        hudstart::OddRun* run = boatman ? &g_boatmanOdd : part ? &g_partOdd[part - g_layout] : nullptr;
+        bool startFix = g_startFix.load(std::memory_order_relaxed);
+        bool odd = startFix && run && run->Step(OddViewport(*vp), framelimiter::Frame(), kMaxHoldFrames);
+        if (odd && g_oddLogs < 10) {
+            ++g_oddLogs;
+            logger::Info("HUD: {} movie given its set-up viewport {},{} {}x{} on {}x{}: drawn off screen, not taken as its "
+                         "place", boatman ? "gem counter" : Narrow(part->key), vp->left, vp->top, vp->width, vp->height,
+                         vp->bufferWidth, vp->bufferHeight);
+        }
+        bool hold = (startFix && HoldNow(*vp)) || odd;
+        if (main) {
             StoreBox(g_mainBox, *vp);
             if (movie != g_loggedMainMovie) {
                 g_loggedMainMovie = movie;
                 LogViewport("main HUD movie", *vp);
             }
-        }
-        if (movie == g_boatman.movie.load(std::memory_order_relaxed)) {
-            BoatmanViewport(movie, vp);
+            Forward(movie, *vp, *vp, hold, kTraceMain);
             return;
         }
-        for (auto& e : g_layout) {
-            if (e.controlId == 0 || movie != e.movie.load(std::memory_order_relaxed)) continue;
+        if (boatman) {
+            BoatmanViewport(movie, vp, hold, odd);
+            return;
+        }
+        {
+            LayoutElem& e = *part;
+            int which = static_cast<int>(part - g_layout);
+            if (odd) {  // its set-up viewport (OddViewport): kept off screen, not stored
+                Forward(movie, *vp, *vp, true, which);
+                return;
+            }
             if (e.loggedMovie != movie) {
                 e.loggedMovie = movie;
                 LogViewport(Narrow(e.key).c_str(), *vp);
@@ -706,7 +803,9 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
             if (!e.active()) {
                 if (gear) StoreBox(g_gearBox, *vp);
                 StoreBox(e.drawnBox, *vp);
-                break;
+                e.drawnWithoutContent = false;
+                Forward(movie, *vp, *vp, hold, which);
+                return;
             }
             // HUD units: 1 unit = 1 pixel at 720p. The content is scaled about its anchor (the corner / edge nearest
             // the screen edge it sits at) and kept on screen; the box moves with it (same scale, same shift). Souls:
@@ -718,6 +817,7 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
             {
                 std::lock_guard lock(g_boxMutex);
                 if (e.haveContent) c = e.content;
+                e.drawnWithoutContent = !e.haveContent;
             }
             Box gameBox{vp->left, vp->top, vp->width, vp->height, vp->bufferWidth, vp->bufferHeight, true};
             hudpresets::Rect d = StageToBox(c, gameBox, sw, sh);
@@ -730,7 +830,7 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
             Viewport v = MovedViewport(*vp, from, n, e.scale);
             if (gear) StoreBox(g_gearBox, v);
             StoreBox(e.drawnBox, v);
-            g_viewportHook.call<void>(movie, &v);
+            Forward(movie, *vp, v, hold, which);
             return;
         }
     }
@@ -811,6 +911,31 @@ void UpdateLayoutMovies(void* hud) {
             logger::Info("HUD: {} control has no recognised movie at +0x188, it can't be moved", Narrow(e.key));
         }
         e.movie = movie;
+        // Not measured since the game started: its content now, so the first draw already places the content (Measure
+        // needs a drawn frame and refines it).
+        bool have;
+        {
+            std::lock_guard lock(g_boxMutex);
+            have = e.haveContent;
+        }
+        if (movie && !have && g_startFix) {
+            hudpresets::Rect c;
+            double sw = 0, sh = 0;
+            StageSizeOf(e.controlId, sw, sh);
+            void* root = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(movie) + 0x18);
+            if (root && ClipBounds(root, "_root", c)) {
+                c = {std::max(c.l, 0.0), std::max(c.t, 0.0), std::min(c.r, sw), std::min(c.b, sh)};
+                if (c.w() > 0 && c.h() > 0) {
+                    {
+                        std::lock_guard lock(g_boxMutex);
+                        e.content = c;
+                        e.haveContent = true;
+                    }
+                    logger::Info("HUD: {} content before its first draw {:.1f},{:.1f} {:.1f}x{:.1f} (stage units)",
+                                 Narrow(e.key), c.l, c.t, c.w(), c.h());
+                }
+            }
+        }
     }
     g_boatman.movie = FindBoatman(hud);
 }
@@ -1485,9 +1610,6 @@ std::mutex g_snapMutex;
 Snapshot g_snap;
 std::atomic<bool> g_measureNow{false};
 uint64_t g_lastMeasure = 0;
-int g_presetLevel = hudpresets::kOriginal;    // [HUDLayout] Preset line (LoadSettings)
-std::atomic<int> g_presetW{0}, g_presetH{0};  // screen the preset was last worked out for
-std::atomic<int> g_presetCorner{-1};          // and the HUD corner
 
 // What the bottom corners' places depend on (hudpresets::CornerScene), on a w x h screen: the health part where the game
 // puts it (live), the potion slots and the minimap as last measured. Any thread.
@@ -1790,23 +1912,26 @@ hudpresets::Part PartOf(const MeasuredRect& m) {
 
 // Each HUD update: measure about once a second, and work the preset out again when the screen changed (resolution,
 // window size) or the parts are measured for the first time since the game started.
-void UpdatePresets(void* hud) {
+// `now`: measure in this update (the HUD is held off screen until the layout is known: hudstartlogic.h). Returns true
+// when a preset was applied.
+bool UpdatePresets(void* hud, bool now) {
     uint64_t frame = framelimiter::Frame();
-    if (!g_measureNow.exchange(false) && frame - g_lastMeasure < 60) return;
+    if (!g_measureNow.exchange(false) && !now && frame - g_lastMeasure < 60) return false;
     g_lastMeasure = frame;
     Measure(hud);
     int w, h;
     {
         std::lock_guard lock(g_snapMutex);
-        if (!g_snap.valid) return;
+        if (!g_snap.valid) return false;
         w = g_snap.w;
         h = g_snap.h;
     }
-    if (g_presetLevel <= hudpresets::kOriginal || g_presetLevel >= hudpresets::kCount) return;
-    if (w == g_presetW && h == g_presetH && g_corner == g_presetCorner) return;
-    logger::Info("HUD: layout preset {} to be worked out for {}x{}, HUD corner {}", Narrow(hudpresets::kNames[g_presetLevel]),
+    int level = g_presetLevel;
+    if (!hudstart::PresetPending(level, hudpresets::kCount, g_presetW, g_presetH, g_presetCorner, w, h, g_corner)) return false;
+    logger::Info("HUD: layout preset {} to be worked out for {}x{}, HUD corner {}", Narrow(hudpresets::kNames[level]),
                  w, h, Narrow(hudpresets::kCornerNames[g_corner.load()]));
     settings::ApplyHudLayoutPreset();
+    return true;
 }
 
 // ---- always show: keep the parts the game fades out when idle on screen (see the top of the file) ----
@@ -2014,7 +2139,6 @@ void InstallPathLogging() {
 }
 
 std::atomic<void*> g_activeGearRoot{nullptr};
-std::atomic<uint64_t> g_hudFrame{0};  // framelimiter frame of the last Hud::Update
 
 // The root is only good while the HUD keeps updating: menus that take over the screen (merchant, Vulgrim, ...)
 // stop Hud::Update, and the gear display's movie can be released meanwhile (a gear change rebuilds it), which left a
@@ -2092,7 +2216,8 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     void* gearRoot = RootForId(hud, 5017);
     // The gameplay HUD's gear display exists only while a level is loaded: log each arrival, so tests (and
     // anyone reading the log) know when the player is in the world.
-    if (gearRoot && !g_activeGearRoot) logger::Write("HUD: in world");
+    bool firstUpdate = gearRoot && !g_activeGearRoot;
+    if (firstUpdate) logger::Write("HUD: in world");
     if (!gearRoot) {  // left the world: the next gear box comes from the next level's control
         std::lock_guard lock(g_boxMutex);
         g_gearBox.valid = g_gearDefaultBox.valid = false;
@@ -2116,7 +2241,40 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     ApplyGearFollowers(hud);
     ApplyHiddenClips(hud);
     ApplyCombo(hud);
-    UpdatePresets(hud);
+    // The first frames in the world / on a new screen: measured every update while the HUD is held off screen, and
+    // held until every part is drawn where its layout puts it (hudstartlogic.h).
+    Box mainNow;
+    {
+        std::lock_guard lock(g_boxMutex);
+        mainNow = g_mainBox;
+    }
+    int corner = g_corner;
+    auto pendingNow = [&] {
+        return mainNow.valid && hudstart::PresetPending(g_presetLevel, hudpresets::kCount, g_presetW, g_presetH,
+                                                        g_presetCorner, mainNow.bufferWidth, mainNow.bufferHeight, corner);
+    };
+    hudstart::UpdateState st;
+    st.firstUpdate = firstUpdate;
+    static uint64_t enterFrame = 0;
+    uint64_t frameNow = framelimiter::Frame();
+    if (firstUpdate) enterFrame = frameNow;
+    // Every update while the layout is not known: while a draw is held, and in the first second in the world (the HUD
+    // may be hidden then: nothing drawn, nothing held). Not after the gate gave up: a part that is never drawn must
+    // not make it measure every frame for good.
+    bool fast = gearRoot && g_startFix && ((g_gate.on && !g_gate.gaveUp) ||
+                             (frameNow - enterFrame < 60 && (firstUpdate || g_holdUpdate || pendingNow())));
+    st.presetApplied = gearRoot && UpdatePresets(hud, fast);
+    st.presetPending = gearRoot && pendingNow();
+    if (gearRoot)
+        for (auto& e : g_layout) {
+            if (e.controlId == 0 || !e.movie.load(std::memory_order_relaxed) || !e.active()) continue;
+            std::lock_guard lock(g_boxMutex);
+            if (!e.haveContent || e.drawnWithoutContent) st.contentMissing = true;
+        }
+    g_holdReasons |= (st.firstUpdate ? 1u : 0u) | (st.presetPending || st.presetApplied ? 2u : 0u) | (st.contentMissing ? 4u : 0u);
+    g_holdUpdate = hudstart::HoldFor(st);
+    g_layoutW = mainNow.valid ? mainNow.bufferWidth : 0;
+    g_layoutH = mainNow.valid ? mainNow.bufferHeight : 0;
     ApplyDebugHide(hud);
     void* movie = g_mainMovie.load(std::memory_order_relaxed);
     for (const auto& l : g_updateListeners)
@@ -2162,6 +2320,9 @@ std::string LoadSettings() {
         if (was && !e.active()) e.restore = true;
         if (e.active()) moved += (moved.empty() ? "" : ", ") + std::string(k.begin(), k.end());
     }
+    bool anyActive = false;
+    for (auto& e : g_layout) anyActive = anyActive || e.active();
+    g_anyActive = anyActive;
     bool partsDefault = true;  // every part at the game's place: a missing Preset line is the default preset
     for (auto& e : g_layout) partsDefault = partsDefault && e.dx == 0 && e.dy == 0 && e.scale == 100;
     g_presetLevel = hudpresets::LineLevel(config::GetString(L"HUDLayout", L"Preset").c_str(), partsDefault);
@@ -2266,6 +2427,16 @@ bool Measured(MeasuredRect (&out)[kMeasuredRects], int& screenW, int& screenH, u
 }
 
 void RequestMeasure() { g_measureNow = true; }
+
+void SetDrawTrace(void (*fn)(const DrawTrace&)) { g_drawTrace = fn; }
+
+bool HoldWanted() { return g_holdUpdate; }
+
+void SetStartFix(bool on) {
+    g_startFix = on;
+    logger::Info("HUD: layout from the first frame {} (F2 Dev > Testing)", on ? "on" : "off");
+}
+bool StartFix() { return g_startFix; }
 
 void SetEditorOverride(int mode) {
     int old = g_editorHide.exchange(mode);

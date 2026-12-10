@@ -33,6 +33,7 @@ The game launch (tools/regress.py, launch tag R):
 | 3 | hudalwaystest | HUD rows Always: health bars, potions, gilt stay up; fade again when off |
 | 50 | hudhidetest (new) | with every HUD part forced on as the game's movie does it: H and the Hidden rows keep the boss bar, potion slots, ammo pips, overheat meter and Soul Splitter prompt hidden |
 | 65 | barstest | no black bars (lock-on, cutscene) |
+| from launch | hudtest's HudStartTest | every world entry (Continue), load / travel (the goto) and resolution change (minimaptest): no HUD frame drawn in a wrong layout before the finished one; pause-menu windows logged as INFO; RESULT at 420 s |
 | 95 | hudtest showall=1 | every HUD preset x 4 corners x scales: parts on screen, where the logic puts them, no new overlaps |
 | 260 | minimaptest | minimap markers at 21:9 / 32:9 / 16:10 (live resolution changes, never saved) |
 | 340 | pausetest | pause menu 7 openings: no row flicker, DS2Fix's rows correct, the rows-missing fallback |
@@ -75,6 +76,7 @@ and the known-bugs table (fixed / verified).
 | Always shown (health, potions, gilt) | hudalwaystest | game: the game's fade timers | R | - |
 | Gilt, coins = Hidden covers the Boatman counter; Minimap = Hidden hides the whole minimap | test_hudhide (rows) | code; game: hudhidetest judges boss / potions / gear followers only | U | **gap (game)**: gilt / Boatman / minimap clips not measured hidden by a probe; add to hudhidetest's rows phase once the rects are judged reliable |
 | HUD layout presets, HUD corner, scaling in its corner, no part off screen | test_hudpresets; hudtest | code + game (measures the drawn clips) | U, R | - |
+| HUD in its layout from the first frame (Continue, loads, travel, resolution change; preset and Custom) | test_hudstart; hudtest's HudStartTest (each HUD movie's draw and the moved clips, frame by frame from the first HUD update) | code + game (the draw order) | U, R | a death / checkpoint reload is not in R (no dev command to die): same world-entry path as a travel; HUD corner changes only by test_hudstart; pause-menu windows not judged (gear icon 2 px case, TODO) |
 | Gear icon steady, ammo pips at the game's distance in every corner | test_hudpresets; hudtest (ammo / overheat rects) | code + game | U, R | - |
 | Boss name at the top centre | test_enemyinfo; enemyinfotest | code + game | U | enemyinfotest not in R: needs a boss fight (`boss=samael/skip` ~1 min); left out for the 10-minute budget |
 | Minimap markers on wide screens (#20) | test_minimap; minimaptest | code + game | U, R | - |

@@ -13,6 +13,12 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   Angel of Death, Crow, Maker, Darksiders shoulders; turned left / right / back): horn tips 47 px below the top at
   1440p, feet in. Check in game: the picture with your look; Death is about 9 % smaller. F2: "Inventory: room above
   Death's head".
+- [ ] **HUD in its layout from the first frame** (2026-12-09, report after 0.7.0; branch work/hudstart): after
+  Continue, a load / travel or a resolution change the HUD appears in the chosen preset / Custom layout at once (no
+  game layout for a second, no jump). Regress HudStartTest: 0 wrong frames on Continue, travel and 4 resolution
+  changes (1-2 frames off screen each). Check in game: Continue and a death reload with Compact and with Custom.
+  F2: "HUD: layout from the first frame".
+
 - [ ] **Sound captions redesign** (2026-12-08, user; branch work/captions2; `[Captions] Enabled` on for the checks):
   enemy captions now come from the game's AI, only for actors it counts as hostile to Death (isEnemy); no enemy sound
   names; one fixed place at the bottom centre in the menu font. Check in game:
@@ -215,6 +221,9 @@ Open decisions:
 - [x] Unreleased -> 0.7.0 in CHANGELOG, README (confirmed features only), a clean run from the release zip.
 
 ### Before 1.0
+- [ ] **Gear icon 2 px (y 57 vs 55) for 8 frames after a pause menu opens** (2026-12-09, regress-2026-12-09-2, after
+  pause open 3): reproducible in both runs; compare with the F2 switch of the HUD-start fix off to see whether it's
+  older; log the game's own gear box frame by frame around the pause menu. (HudStartTest logs these windows as INFO.)
 - [ ] **Regression run: the minimap check's live resolution switches** (2026-12-09): it switches to sizes the
   display lacks (3840x1080 ended at a 3620x2036 back buffer) and shows a frame of garbage at each switch, which
   looks like a broken GPU to anyone watching. Use only display modes the monitor has (or windowed sizes that fit),

@@ -2044,6 +2044,30 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   player chose; the prompts are a small corner part whose place is DS2Fix's to choose already. Logged: `Subtitles: line
   on screen at ...` (first lines), `HUD: button prompts ... moved N px off the subtitles (...)`. Unit tests:
   `tests/test_promptsubs.cpp`.
+- **The HUD in its layout from the first frame** (report after 0.7.0: after Continue the HUD showed in the game's
+  layout, then jumped to the preset about a second later; also with Custom). Cause: the layout needs things the game
+  gives only once its HUD movies were drawn: the viewports the game passes to SetViewport (where it puts each part) and,
+  with a preset, the X / Y / Scale worked out from those for this screen (`hud::PresetLayout`, from `Measure`, which
+  needs Health and the gear icon drawn). `UpdatePresets` measured once every 60 frames: the measure in the first HUD
+  update failed (nothing drawn yet) and the next came 60 frames later (log: `HUD: in world` 03.594, `layout preset
+  Compact to be worked out` 04.617). Until then a preset not yet worked out showed the game's layout, and the own-SWF
+  parts (health, gear icon, Souls) were placed from their whole stage, not their content (not measured yet); the
+  potion slots and ammo pips follow where the health bars / gear icon were drawn the frame before. Fix
+  (`hudstartlogic.h`, `hud.cpp` HoldNow / Forward): the content of each own-SWF part is read in the first HUD update
+  (`UpdateLayoutMovies`, before its first draw); the parts are measured every update while the layout is not known;
+  and the HUD's movies (hudcanvas, the own-SWF parts, the gem counter) are drawn off screen (viewport moved past the
+  right edge: nothing drawn, the movies' show / hide state untouched, so H and the hide rows are not touched) for the
+  first update in the world, while a preset is pending for the screen being drawn (also a resolution or HUD corner
+  change), in the update that applied it, while a moved part has no content yet, and on a new screen size; at most
+  30 frames in a row (then shown anyway, logged). On a travel and when the pause menu closes the HUD keeps updating
+  (no `HUD: in world`), but the parts' movies are set up again: their first SetViewport is their full size (gear icon
+  0,0 1280x720, Souls 0,0 550x85 on 550x85, Health 0,0 2560x1440), not their place; stored as "where the game puts
+  it", the ammo pips followed that box for a frame and Souls lost the gem counter's box (22 px jump). Such a viewport
+  (`OddViewport`: the whole buffer, or another buffer than the hudcanvas movie's) is drawn off screen and not stored,
+  whether the HUD updates or not (`hudstart::OddRun`, also at most 30 frames in a row). Logged: `HUD: shown after N frame(s) off screen until its layout
+  was known (...)`. F2 Dev > Testing "HUD: layout from the first frame" turns it off (as in 0.7.0) until confirmed.
+  Probe: hudtest's HudStartTest (every world entry and screen change, frame by frame). Unit tests:
+  `tests/test_hudstart.cpp`.
 - **Who the speaker parts are** (2026-12-08, scripts.obsp): an NPC's description holds `CharacterClass`, `Label` (the
   text key of the name the game shows, e.g. on its merchant / trainer screen) and its `Emotes` (the bark voice events),
   which ties a bark part to a character; quest objective names (`z1sq13_obj3b_return_to_karn_ask_stone`) and dialogue
