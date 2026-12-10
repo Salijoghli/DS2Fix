@@ -3,7 +3,7 @@
 // Inactive unless the flag file DS2Fix_pausetest holds "delay=<s>" at launch (the file's other contents are the pause
 // menu test modes of menu/native.cpp, read by tools/pausetest.ps1 and restarttest.ps1; those leave this probe off).
 // Then it deletes the flag file, waits for gameplay plus <s> seconds (default 5) and opens and closes the pause menu 7
-// times with Esc (SendInput, like a real keyboard). Each time, from the first draw of the movie after DS2Fix set the
+// times with Esc (input::Send, like a real keyboard). Each time, from the first draw of the movie after DS2Fix set the
 // list up, it logs 10 draws in a row (game thread, right before each draw):
 //   "PauseTest: open <k> draw <d>: [1] y 256.0 a 100 v 1 'Resume' [2] ... pending <n>"
 // (per row clip: _y, _alpha, _visible, the label text; pending = redraws the list or a row still has queued), then
@@ -23,7 +23,7 @@
 // game's calls are hidden from DS2Fix (gfx::TestFiltersOff, the bug itself) and the rows must be added at the list's
 // draw instead (menu::native's fallback, "pause rows added there"; Restart left out there). After the seventh:
 // "PauseTest: RESULT PASS|FAIL <n> of 7 openings steady with correct rows".
-// Needs: a save in gameplay and the game window in the foreground. Nothing is chosen in the menu.
+// Needs: a save in gameplay and the game window in the foreground or a test session. Nothing is chosen in the menu.
 #include <string>
 
 namespace pausetest {

@@ -111,6 +111,16 @@ TEST_CASE("Where: goto command, log line and summary block") {
     CHECK(all.find("  Primary: held: Scythe (look)\n") != std::string::npos);
     CHECK(all.find("  Go there:   goto=Z1_OS_01/20100,-1171,13034") != std::string::npos);
     CHECK(all.find("as of") == std::string::npos);  // fresh
+    CHECK(all.find("Camera:") == std::string::npos);  // not read: no line
+    w.camOk = true;
+    w.camPos[0] = 20000.4f, w.camPos[1] = -1300.f, w.camPos[2] = 13200.f;
+    w.camYaw = 135.4f, w.camPitch = -12.6f;
+    CHECK(CameraText(w) == "at 20000,-1300,13200, yaw 135, pitch -13 (degrees)");
+    all.clear();
+    for (auto& l : Block(w, s)) all += l + "\n";
+    CHECK(all.find("  Position:   20100,-1171,13034\n  Camera:     at 20000,-1300,13200, yaw 135, pitch -13 (degrees)\n") !=
+          std::string::npos);
+    w.camOk = false;
     w.age = 40;
     CHECK(Block(w, s)[0] == "  World:      World (as of 40 s before the export)");
     // Negative zero prints as 0.

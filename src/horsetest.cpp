@@ -3,7 +3,7 @@
 // Riding: gearscroll's mounted flag (the gear owner's flag the game's setActiveGear checks). Active gear: its radial
 // slot (0 = Redemption). Shots: the gun's script updates the HUD after each shot (gear_gun updateHudAmmo ->
 // hud updateGearGunAmmo -> hudcanvas GunPips_SetAmmo(ammo)); every drop of that value is a shot. Input is sent with
-// SendInput like a real mouse / keyboard, on the game thread at the start of a frame, so the game sees it through
+// input::Send like a real mouse / keyboard, on the game thread at the start of a frame, so the game sees it through
 // its normal raw input path (and DS2Fix's own filters see it too, as they must for the wheel check).
 
 #include "horsetest.h"

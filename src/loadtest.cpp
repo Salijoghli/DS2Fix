@@ -1,4 +1,4 @@
-// Load time probe (see loadtest.h). Runs on its own thread; keys go through SendInput like a real keyboard.
+// Load time probe (see loadtest.h). Runs on its own thread; keys go through input::Send like a real keyboard.
 
 #include "loadtest.h"
 
@@ -91,7 +91,7 @@ bool Restart(const std::string& variant, ll::Record& out, std::string& why) {
     bool paused = false;
     for (int i = 0; i < 2 && !paused; ++i) {
         if (!Tap(VK_ESCAPE)) {
-            why = "the game window is not in front (keys can't be sent)";
+            why = "the game window is not active (keys can't be sent; no test session)";
             return false;
         }
         paused = Wait([] { return fixes::framelimiter::Paused(); }, 5);

@@ -14,7 +14,7 @@
 // 45 / 480 s = 94 ms (0.5x to 1.5x, plus 50 ms), always between the old and the new direction, at the keys' length.
 // Needs: Death standing on open, flat ground with about 5 m free ahead and to the right (no ledge, water, ladder or
 // enemies), the game's keyboard bindings for Move Forward / Back / Right (read from the input map), keyboard and
-// mouse as the active input (no controller in use), the game window in the foreground, and nobody touching the
+// mouse as the active input (no controller in use), the game window in the foreground or a test session, and nobody touching the
 // keyboard during the check (about 6 s per round). Flag file content "rounds=<n>" sets the number of off/on round
 // pairs (1-3, default 1).
 #include <string>

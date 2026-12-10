@@ -15,7 +15,7 @@
 //      the measurement, not a pass condition. The speed-up is on again afterwards.
 // "unbuffered" in the flag file keeps the game's unbuffered archive reads for this launch (fixes/loadtimes
 // InstallEarly reads it before the game opens its archives): run once with and once without it to compare the file
-// cache. Keys are sent with SendInput: the game window must be in front. Restarting reloads the last checkpoint, so
+// cache. Keys are sent with input::Send: the game window must be in front, or a test session (also in the background). Restarting reloads the last checkpoint, so
 // progress since then is lost: use a test save. Zero cost without the flag file.
 #include <string>
 

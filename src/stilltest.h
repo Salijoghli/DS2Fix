@@ -14,7 +14,7 @@
 //      live frames, a new copy at the new size (back buffer size), shown; then back to the first size and the same;
 //   5. Esc closes the menu: live frames at once, nothing shown from the copy.
 // Logs "StillTest:" lines, "StillTest: RESULT PASS|FAIL|SKIP". Leaves the switch on. Needs a save in gameplay and the
-// game window in front.
+// game window in front, or a test session (the game may be in the background).
 #include <string>
 
 namespace stilltest {

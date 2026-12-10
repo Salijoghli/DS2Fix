@@ -22,7 +22,7 @@
 // Needs: a scene to be triggered while the probe runs (it waits as long as it takes; the test save is in a Kingdom
 // of the Dead dungeon, Z2_MD2, whose rooms have many: e.g. the chain elevator in room 3, Z2_MD2_Rm03_Elevator_Lift_Cine
 // 11 s, or the room 2 wall, the room 5 bridge, the room 7 general reveal), [CutsceneSkip] Enabled = 1 and the game
-// window in the foreground. Flag file content "scenes=<n>" sets the number of scenes (1-5, default 3), "first=<n>" the
+// window in the foreground or a test session (the game may be in the background). Flag file content "scenes=<n>" sets the number of scenes (1-5, default 3), "first=<n>" the
 // mode of the first one (1-5, default 1; "first=5" runs only the Esc-with-the-prompt-up scene).
 #include <string>
 

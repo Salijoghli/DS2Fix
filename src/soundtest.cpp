@@ -1,6 +1,6 @@
 // Roll sound probe (see soundtest.h).
 //
-// Input is sent with SendInput like a real keyboard, from the frame tick on the game thread (as jumptest). Sound
+// Input is sent with input::Send like a real keyboard, from the frame tick on the game thread (as jumptest). Sound
 // events come from fixes::audio's PostEvent watch (posting thread), animation sound triggers from its playSoundId hook;
 // both only count while a roll's window is open. Death's move states come from fixes::camera's recorder.
 

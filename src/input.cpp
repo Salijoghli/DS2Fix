@@ -16,6 +16,7 @@
 #include "log.h"
 #include "padcache.h"
 #include "padglyphs.h"
+#include "testinput.h"
 
 namespace input {
 namespace {
@@ -72,11 +73,18 @@ void NoteKeyboardMouse(const RAWINPUT* in) {
 // between checks counts as possibly away too (nothing checked while the game wasn't running its frames).
 std::atomic<ULONGLONG> g_lastInactive{0}, g_lastCheck{0};
 
-// True while one of the game's windows is the active (foreground) window.
-bool GameActive() {
+// True while one of the game's windows is the active (foreground) window for real: only then may real keyboard, mouse
+// and pad input reach the game.
+bool Foreground() {
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-    bool active = pid == GetCurrentProcessId();
+    return pid == GetCurrentProcessId();
+}
+
+// The game takes input now: its window is the active window, or this is a test session (testinput.h: probes and the
+// session tools drive it, also from the background).
+bool GameActive() {
+    bool active = Foreground() || testinput::Active();
     ULONGLONG now = GetTickCount64();
     if (!active || now - g_lastCheck.exchange(now) > 250) g_lastInactive = now;
     return active;
@@ -96,7 +104,7 @@ void* SwapVtable(void* object, int slot, void* replacement) {
 
 HRESULT STDMETHODCALLTYPE HookGetDeviceState(void* dev, DWORD size, void* data) {
     HRESULT hr = g_GetDeviceState(dev, size, data);
-    if (data && !GameActive()) {  // another window is active: nothing pressed (the game's pads are foreground-only anyway)
+    if (data && !Foreground()) {  // another window is active: nothing pressed (the game's pads are foreground-only anyway)
         std::memset(data, 0, size);
         return hr;
     }
@@ -194,11 +202,28 @@ void KeepReleasesOnly(RAWINPUT* in) {
     }
 }
 
+// Test session: the first few real keyboard / mouse events the game window gets (the user's own input; none should
+// come while the game is in the background), so a test log shows whether any did.
+std::atomic<int> g_realInTest{0};
+void NoteRealInTest(const RAWINPUT* in) {
+    int n = g_realInTest.fetch_add(1);
+    if (n >= 3) return;
+    bool kb = in->header.dwType == RIM_TYPEKEYBOARD;
+    logger::Info("Input: (test session) real {} event #{} reached the game window ({}; game window active: {}){}",
+                 kb ? "keyboard" : "mouse", n + 1,
+                 kb ? std::format("key {:#x}", in->data.keyboard.VKey)
+                    : std::format("move {},{} buttons {:#x}", in->data.mouse.lLastX, in->data.mouse.lLastY,
+                                  in->data.mouse.usButtonFlags),
+                 Foreground() ? "yes" : "no", n == 2 ? "; no more of these lines" : "");
+}
+
 UINT FilterRawInput(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT header) {
-    UINT r = g_GetRawInputData(h, cmd, data, size, header);
+    bool test = testinput::IsFake(h);  // an event of the test input layer (test session): honoured in the background
+    UINT r = test ? testinput::FakeRawData(h, cmd, data, size, header) : g_GetRawInputData(h, cmd, data, size, header);
     if (cmd != RID_INPUT || !data || r == static_cast<UINT>(-1)) return r;
     auto* in = static_cast<RAWINPUT*>(data);
-    if (!GameActive()) {  // input for another window (shouldn't arrive without INPUTSINK): the game sees only releases
+    if (!test && testinput::Active()) NoteRealInTest(in);
+    if (!test && !Foreground()) {  // input for another window (shouldn't arrive without INPUTSINK): only releases
         KeepReleasesOnly(in);
         if (in->header.dwType == RIM_TYPEKEYBOARD && (in->data.keyboard.Flags & RI_KEY_BREAK))
             for (auto fn : g_keyFilters)  // releases still pass the filters (a remapped key must be released too)
@@ -321,7 +346,42 @@ DWORD Throttled(DWORD user, Fn&& call) {
     return r;
 }
 
+// SetFakePad (test probes): the virtual pad's state and whether it is plugged in (slot 0).
+std::atomic<bool> g_fakeOn{false};
+std::atomic<uint64_t> g_fakePacked{0};  // wButtons | LX << 16 | LY << 32 | LT << 48 | RT << 56
+std::atomic<uint32_t> g_fakeRight{0};   // RX | RY << 16
+std::atomic<DWORD> g_fakePacket{0};
+
+bool FakePad(DWORD user, XINPUT_STATE* state) {
+    if (user != 0 || !g_fakeOn.load(std::memory_order_relaxed)) return false;
+    if (state) {
+        uint64_t v = g_fakePacked.load(std::memory_order_relaxed);
+        std::memset(state, 0, sizeof(*state));
+        state->dwPacketNumber = ++g_fakePacket;
+        state->Gamepad.wButtons = static_cast<WORD>(v);
+        state->Gamepad.sThumbLX = static_cast<SHORT>(v >> 16);
+        state->Gamepad.sThumbLY = static_cast<SHORT>(v >> 32);
+        state->Gamepad.bLeftTrigger = static_cast<BYTE>(v >> 48);
+        state->Gamepad.bRightTrigger = static_cast<BYTE>(v >> 56);
+        uint32_t r = g_fakeRight.load(std::memory_order_relaxed);
+        state->Gamepad.sThumbRX = static_cast<SHORT>(r & 0xFFFF);
+        state->Gamepad.sThumbRY = static_cast<SHORT>(r >> 16);
+    }
+    return true;
+}
+
 DWORD WINAPI HookXInputGetCapabilities(DWORD user, DWORD flags, XINPUT_CAPABILITIES* caps) {
+    if (user == 0 && g_fakeOn.load(std::memory_order_relaxed)) {
+        if (caps) {
+            std::memset(caps, 0, sizeof(*caps));
+            caps->Type = XINPUT_DEVTYPE_GAMEPAD;
+            caps->SubType = XINPUT_DEVSUBTYPE_GAMEPAD;
+            caps->Gamepad.wButtons = 0xF3FF;
+            caps->Gamepad.bLeftTrigger = caps->Gamepad.bRightTrigger = 0xFF;
+            caps->Gamepad.sThumbLX = caps->Gamepad.sThumbLY = caps->Gamepad.sThumbRX = caps->Gamepad.sThumbRY = -64;
+        }
+        return ERROR_SUCCESS;
+    }
     return Throttled(user, [&] { return g_XInputGetCapabilities(user, flags, caps); });
 }
 
@@ -330,9 +390,10 @@ DWORD WINAPI HookXInputSetState(DWORD user, XINPUT_VIBRATION* vibration) {
 }
 
 DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
-    DWORD r = Throttled(user, [&] { return g_XInputGetState(user, state); });
+    bool fake = FakePad(user, state);  // the virtual pad (test probes) also drives the game in the background
+    DWORD r = fake ? ERROR_SUCCESS : Throttled(user, [&] { return g_XInputGetState(user, state); });
     if (r == ERROR_DEVICE_NOT_CONNECTED && state) std::memset(state, 0, sizeof(*state));
-    if (r == ERROR_SUCCESS && state && !GameActive()) {  // another window is active: the pad looks idle
+    if (r == ERROR_SUCCESS && state && !fake && !Foreground()) {  // another window is active: a real pad looks idle
         std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
         return r;
     }
@@ -349,12 +410,29 @@ DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
 }  // namespace
 
 bool IsGameActive() { return GameActive(); }
+bool IsForeground() { return Foreground(); }
+
+void SetFakePad(const XINPUT_GAMEPAD* pad) {
+    if (!pad) {
+        g_fakeOn = false;
+        return;
+    }
+    uint64_t v = pad->wButtons | static_cast<uint64_t>(static_cast<uint16_t>(pad->sThumbLX)) << 16 |
+                 static_cast<uint64_t>(static_cast<uint16_t>(pad->sThumbLY)) << 32 |
+                 static_cast<uint64_t>(pad->bLeftTrigger) << 48 | static_cast<uint64_t>(pad->bRightTrigger) << 56;
+    g_fakePacked = v;
+    g_fakeRight = static_cast<uint16_t>(pad->sThumbRX) | static_cast<uint32_t>(static_cast<uint16_t>(pad->sThumbRY)) << 16;
+    g_fakeOn = true;
+}
 
 std::atomic<bool> g_textEntry{false};
 void SetTextEntry(bool on) { g_textEntry = on; }
 bool TextEntry() { return g_textEntry; }
 
-bool KeyDown(int vk) { return !g_textEntry && (GetAsyncKeyState(vk) & 0x8000) && GameActive(); }
+// A real key only while the game is in front; a key of the test input layer always (test session).
+static bool Down(int vk) { return testinput::KeyDown(vk) || ((GetAsyncKeyState(vk) & 0x8000) && Foreground()); }
+
+bool KeyDown(int vk) { return !g_textEntry && GameActive() && Down(vk); }
 
 bool HotkeysAllowed() {
     if (!GameActive() || g_textEntry) return false;
@@ -367,20 +445,28 @@ int PressedBindableKey() {
         return 0;
     for (int vk = 3; vk < 255; ++vk) {  // not the left / right mouse buttons (used to click the row)
         if (vk == VK_ESCAPE || !config::KeyBindable(vk)) continue;
-        if (GetAsyncKeyState(vk) & 0x8000) return vk;
+        if (Down(vk)) return vk;
     }
     return 0;
 }
 
-bool PhysicalKeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+bool PhysicalKeyDown(int vk) {
+    if (testinput::Active()) return Down(vk);  // test session: the user's typing in another window doesn't count
+    return (GetAsyncKeyState(vk) & 0x8000) != 0;
+}
 
 bool Send(const INPUT& in) {
-    if (!GameActive()) return false;  // it would go to the other app
+    if (testinput::Active()) return testinput::Send(in);  // test session: inside DS2Fix, never SendInput
+    if (!Foreground()) return false;  // it would go to the other app
     INPUT copy = in;
     return SendInput(1, &copy, sizeof(INPUT)) == 1;
 }
 
 bool SendAltTab() {
+    if (testinput::Active() && !Foreground()) {  // it would switch the user's windows
+        logger::Write("Input: (test) Alt+Tab not sent: the game is in the background");
+        return false;
+    }
     INPUT in[4] = {};
     const WORD keys[4] = {VK_MENU, VK_TAB, VK_TAB, VK_MENU};
     for (int i = 0; i < 4; ++i) {
@@ -401,7 +487,7 @@ DWORD ReadPad(DWORD user, XINPUT_STATE* state) {
     if (!getState) return ERROR_DEVICE_NOT_CONNECTED;
     DWORD r = Throttled(user, [&] { return getState(user, state); });
     if (r == ERROR_DEVICE_NOT_CONNECTED && state) std::memset(state, 0, sizeof(*state));
-    if (r == ERROR_SUCCESS && state && !GameActive()) std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
+    if (r == ERROR_SUCCESS && state && !Foreground()) std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
     else if (r == ERROR_SUCCESS && state) NotePad(state->Gamepad);
     return r;
 }
@@ -521,7 +607,8 @@ void AddKeyFilter(void (*fn)(RAWKEYBOARD& k)) {
         }
 }
 
-bool CursorPos(POINT& p) { return GetCursorPos(&p) != FALSE; }
+bool CursorPos(POINT& p) { return testinput::CursorPos(p); }
+void MoveCursor(int x, int y) { testinput::MoveCursor(x, y); }
 
 void* HookCursorPosImport(void* replacement) { return iat::Hook("USER32.dll", "GetCursorPos", replacement); }
 }  // namespace input

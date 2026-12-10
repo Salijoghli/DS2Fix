@@ -7,7 +7,7 @@
 //   1. waits (up to `wait` seconds of gameplay, default 900) until Death is climbing (the PlayerClimb move state's
 //      update runs, patches.h kClimbUpdate) for 1 s, plus `delay` seconds (default 0);
 //   2. for each gameplay frame cap in `fps` (default 60,240,0; 0 = uncapped) it holds Forward for `step` seconds
-//      (default 2), then Back for `step` seconds, with the keyboard keys bound to them (SendInput), and measures
+//      (default 2), then Back for `step` seconds, with the keyboard keys bound to them (input::Send), and measures
 //      Death's climbing speed (path length per second while the climb update runs), the dt the climb update gets
 //      (average / min / max), how many frames it snapped (+0x263: move above 0.5 units in one frame), how many
 //      updates refused the move as stuck (+0x54) and the stuck counter's maximum (+0xF4), and how often the climb

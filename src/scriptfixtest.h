@@ -16,7 +16,7 @@
 //   (default 600). Start a scene with the dev toolkit (scene= / boss= / the Samael intro walk).
 //
 // DS2Fix_menustucktest (#18 an invisible menu holding the input, fixes/menustuck.cpp). After `delay` s of gameplay
-//   (default 5), with the game window in front:
+//   (default 5), with the game window in front or a test session:
 //   mode=sim (default): opens the character menu with its key, waits until it draws, then lets the fix see it as
 //     drawing nothing (menustuck::TestSimulateHidden). PASS when the fix closed it and gameplay came back (the HUD
 //     active window, not paused) within 8 s; FAIL otherwise; SKIP when the key opened nothing.

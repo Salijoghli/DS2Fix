@@ -1,4 +1,4 @@
-// Title timing probe (see titletest.h). Runs on its own thread; keys go through SendInput like a real keyboard.
+// Title timing probe (see titletest.h). Runs on its own thread; keys go through input::Send like a real keyboard.
 
 #include "titletest.h"
 
@@ -71,7 +71,7 @@ template <class F>
 bool Press(F reacted, std::string& why, const char* step) {
     for (int i = 0; i < 3; ++i) {
         if (!HoldSpace()) {
-            why = std::format("{}: the game window is not in front (keys can't be sent)", step);
+            why = std::format("{}: the game window is not active (keys can't be sent; no test session)", step);
             return false;
         }
         if (WaitFor(reacted, 3)) return true;

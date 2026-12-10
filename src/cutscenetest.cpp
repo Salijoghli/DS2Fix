@@ -1,7 +1,7 @@
 // In-game scene skip test probe (see cutscenetest.h).
 //
-// Keys are sent with SendInput like a real keyboard, on the game thread, so they reach the game through its raw input
-// (the game's skip prompt reads its keyboard device) and DS2Fix's skip key check (GetAsyncKeyState) alike.
+// Keys are sent with input::Send like a real keyboard, on the game thread, so they reach the game through its raw input
+// (the game's skip prompt reads its keyboard device) and DS2Fix's skip key check (input::KeyDown) alike.
 
 #include "cutscenetest.h"
 

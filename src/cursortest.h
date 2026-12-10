@@ -20,7 +20,8 @@
 // "CursorTest: ShowCursor count range <min>..<max> (within -2..1|OUT OF -2..1), <n> corrections" and
 // "CursorTest: RESULT PASS|FAIL|SKIP": PASS needs no failed check and the count, inventory, f2 and countend sections
 // run; a section whose menu never came up is skipped (logged).
-// Needs: the game window in the foreground and another window to Alt+Tab to.
+// Needs: the game window in the foreground and another window to Alt+Tab to (the only probe that does: it switches
+// windows for real, so it SKIPs in a test session with the game in the background; run it while nobody uses the PC).
 #include <string>
 
 namespace cursortest {

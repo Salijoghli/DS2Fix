@@ -33,6 +33,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   screen too.
 - **A possessed weapon is named once**: after it has a name, its popup keeps the greyed Upgrade instead of
   **Change Name**. The editor still opens by itself after the last level-up; leaving the name empty keeps the offer.
+- **Problem reports say where the camera looked**: next to Death's place, summary.txt now has the camera's position
+  and direction (yaw / pitch), for problems that show only from one direction, such as shadows that vanish at some
+  view angles.
 
 ### Fixes
 - **Name editor after the last level-up**: maxing an unnamed possessed weapon on the sacrifice screen now opens the
