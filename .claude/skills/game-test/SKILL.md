@@ -81,6 +81,9 @@ probe in the regression launch only for what code can't reach, and a row in docs
   (a bare `build.bat` isn't found from Git Bash's cmd).
 - **Clicks in F2**: `drv.mclick` can miss a second click on the same row; use cursor + mdown + 0.25 s + mup.
 
+- **A controller without the user**: `DS2Fix_padtest` (empty) at launch, then `do.py "ptap:a"`, `"pad:rx=1; wait:1;
+  pad:none"` (the game only looks for pads at startup, so it must be there at launch). Touching the pad makes the
+  game show pad prompts (it follows the device used last).
 - **One session, many checks.** Bundle every pending probe into as few launches as possible; don't launch once
   per feature. A fresh test agent per session with a short brief; ask for a short report.
 - **Never build while Darksiders2.exe runs** - any instance, the user's game or a test session (CPU heat). Check
@@ -255,7 +258,10 @@ kill the `play.ps1` PowerShell process, and leave the game alone unless they wan
   To view several at once: `python -I tools/session/grid.py build/shots/grid.jpg "build/shots/map_*.png"`, then Read
   the sheet. Crop the relevant part (e.g. the top-right HUD icon) when it's small.
 - Report what each screenshot shows against what was expected, and say plainly what wasn't tested (a controller:
-  only probes with a virtual pad, e.g. swingtest `pad=1` / `input::SetFakePad`; the session scripts have no pad).
+  the virtual pad: an empty `DS2Fix_padtest` flag file at launch plugs it in (log `TestInput: virtual pad plugged in at
+  start`), then `do.py "pad:<spec>; ptap:<spec>[,ms]"` sets it (`drv.pad`: a, b, x, y, lb, rb, lt, rt, start, back,
+  ls, rs, up/down/left/right, lx= ly= rx= ry= in -1..1); Steam Input, plugging / unplugging and Steam's keyboard stay
+  user-only).
 
 ## Clean up
 

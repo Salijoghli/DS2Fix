@@ -24,6 +24,7 @@
 
 #include <atomic>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <mutex>
 #include <thread>
@@ -31,6 +32,7 @@
 
 #include "gfxmetrics.h"
 #include "iat.h"
+#include "input.h"
 #include "log.h"
 #include "menu/menu.h"
 #include "testinputlogic.h"
@@ -40,6 +42,7 @@ namespace {
 namespace tl = testinputlogic;
 
 std::atomic<bool> g_active{false};
+std::atomic<bool> g_padPlugged{false};  // DS2Fix_padtest: the virtual pad is in (InstallPad)
 std::atomic<HWND> g_window{nullptr};  // the game's main window (first top-level window it creates)
 UINT g_toolMsg = 0;                   // "DS2Fix.TestInput"
 
@@ -455,6 +458,17 @@ void InstallEarly(const std::wstring& gameDir) {
                  name, ok ? "" : " (see above)");
 }
 
+// DllMain after input::InstallEarly: a DS2Fix_padtest flag file plugs the virtual pad in (slot 0, at rest) before the
+// game looks for pads; the session tools then set its state (kPad messages: drv.pad, do.py pad: / ptap:).
+void InstallPad(const std::wstring& gameDir) {
+    std::wstring flag = gameDir + L"DS2Fix_padtest";
+    if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES || !Active()) return;
+    XINPUT_GAMEPAD g{};
+    input::SetFakePad(&g);
+    g_padPlugged = true;
+    logger::Info("TestInput: virtual pad plugged in at start (slot 0); the session tools drive it (DS2Fix_padtest)");
+}
+
 bool Active() { return g_active.load(std::memory_order_relaxed); }
 bool Foreground() { return ForegroundNow(); }
 
@@ -531,6 +545,26 @@ bool OnMessage(HWND, UINT msg, WPARAM wp, LPARAM lp) {
         case tl::kCursor:
             MoveCursor(m.x, m.y);
             break;
+        case tl::kPad: {
+            if (!g_padPlugged) break;  // the game looks for pads at startup only: DS2Fix_padtest at launch
+            tl::PadState p = tl::PadOf(m);
+            XINPUT_GAMEPAD g{};
+            g.wButtons = p.buttons;
+            g.bLeftTrigger = p.lt;
+            g.bRightTrigger = p.rt;
+            g.sThumbLX = p.lx;
+            g.sThumbLY = p.ly;
+            g.sThumbRX = p.rx;
+            g.sThumbRY = p.ry;
+            input::SetFakePad(&g);
+            static int logs = 0;
+            if (logs < 200) {
+                ++logs;
+                logger::Write(std::format("TestInput: virtual pad buttons {:#06x} LT {} RT {} L {},{} R {},{}",
+                                          p.buttons, p.lt, p.rt, p.lx, p.ly, p.rx, p.ry));
+            }
+            break;
+        }
         default:
             break;
     }

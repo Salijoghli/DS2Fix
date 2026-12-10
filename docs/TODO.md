@@ -31,6 +31,13 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   changes (1-2 frames off screen each). Check in game: Continue and a death reload with Compact and with Custom.
   F2: "HUD: layout from the first frame".
 
+- [ ] **Deathgrip under Soul Splitter pulls to enemies** (2026-12-09 report, branch work/gripenemy): checked by probe
+  2026-12-10 (session s1210 B, griptest `pull=12` at `boss=samael/skip`): with Soul Splitter selected over Deathgrip and
+  the camera on Samael, 5 of 5 middle clicks zipped to him (`GripTest: pull N result DEATHGRIP`, shots
+  B_grip_pull_3/4/6/7/8), facing away the click split (A: `middle click used Soul Splitter`). The Swarm's encounter
+  isn't reachable (done in the test save); its record is the same as Samael's. For the user: the feel in a fight (the
+  split needs the camera off the enemy while Deathgrip is under Soul Splitter). F2: "Splitter: Deathgrip enemy targets
+  win".
 - [ ] **Sound captions redesign** (2026-12-08, user; branch work/captions2; `[Captions] Enabled` on for the checks):
   enemy captions now come from the game's AI, only for actors it counts as hostile to Death (isEnemy); no enemy sound
   names; one fixed place at the bottom centre in the menu font. Check in game:

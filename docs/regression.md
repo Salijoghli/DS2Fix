@@ -189,7 +189,7 @@ and the known-bugs table (fixed / verified).
 | Lift / rail cameras, wobbling props | test_lift | code | U | lifttest needs a save past the Kingdom of the Dead and hand steering |
 | Climbing at high FPS (#32, #33) | test_climb | code | U | climbtest needs a wall (recipe "not walked yet") |
 | Smooth keyboard movement | test_smoothmove | code | U | - |
-| Gear wheel order, Soul Splitter aim / click / radial | test_splitteraim, test_splitterclick, test_gearlist | code | U | - |
+| Gear wheel order, Soul Splitter aim / click / radial (also: Deathgrip under Soul Splitter + an enemy in its record = the game's Deathgrip) | test_splitteraim, test_splitterclick, test_gearlist | code | U | in game by griptest `pull=` at Samael (`boss=samael/skip`, 2026-12-10: type 4 valid 0, the click zips); not in R (needs the boss fight and the camera on him) |
 | Soul Splitter split counted as the game's time, not DS2Fix's (long frame line) | test_perf (OwnTicks) | code | U | the split needs Death on the Ivory Citadel hatch (test-recipes.md, portaltest block, ~2 min): not in R; checked by hand 2026-12-08 |
 | Pickup guns (tap drops, no recoil, split body keys) | test_gunpress | code | U | earthguntest needs Earth |
 | Photo mode (freeze, hide all of Death, row after leaving) | test_photomode, test_appearance (effect hide); phototest | code + game | U | phototest not in R (~1 min, gear= popups) |

@@ -484,6 +484,10 @@ DWORD ReadPad(DWORD user, XINPUT_STATE* state) {
         HMODULE m = LoadLibraryW(L"xinput1_3.dll");
         return m ? reinterpret_cast<XInputGetState_t>(GetProcAddress(m, MAKEINTRESOURCEA(2))) : nullptr;
     }();
+    if (FakePad(user, state)) {  // the virtual pad of a test session is this session's physical pad
+        if (state) NotePad(state->Gamepad);
+        return ERROR_SUCCESS;
+    }
     if (!getState) return ERROR_DEVICE_NOT_CONNECTED;
     DWORD r = Throttled(user, [&] { return getState(user, state); });
     if (r == ERROR_DEVICE_NOT_CONNECTED && state) std::memset(state, 0, sizeof(*state));

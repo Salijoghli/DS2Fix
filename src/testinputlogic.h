@@ -43,9 +43,11 @@ inline bool IsProbeFlag(std::wstring_view name) {
 //   kMouse   data: mouseData (wheel delta / X button), 32 bits
 //   kShot    data: request id (the picture goes to %LOCALAPPDATA%\DS2Fix test shots\<id>.bmp)
 //   kCursor  no data
+//   kPad     data: XInput wButtons (bits 32-47) | left trigger (48-55) | right trigger (56-63): the virtual pad's state
+//            (input::SetFakePad; plugged in at launch by a DS2Fix_padtest flag file)
 // lParam (64 bits): kMouse: dx (low 32 bits, signed) | dy (high 32 bits, signed); kCursor: screen x | screen y the
-// same way; otherwise 0.
-enum Kind : uint8_t { kNone = 0, kKey = 1, kMouse = 2, kShot = 3, kCursor = 4 };
+// same way; kPad: thumb LX | LY | RX | RY, 16 bits each (signed), from the low bits up; otherwise 0.
+enum Kind : uint8_t { kNone = 0, kKey = 1, kMouse = 2, kShot = 3, kCursor = 4, kPad = 5 };
 
 struct Msg {
     Kind kind = kNone;
@@ -62,7 +64,25 @@ inline uint64_t PackXY(int32_t x, int32_t y) {
 inline void Encode(const Msg& m, uint64_t& wp, uint64_t& lp) {
     uint64_t data = m.kind == kKey ? (static_cast<uint64_t>(m.scan) | static_cast<uint64_t>(m.vk) << 16) : m.data;
     wp = static_cast<uint64_t>(m.kind) | static_cast<uint64_t>(m.flags & 0xFFFFFF) << 8 | data << 32;
-    lp = (m.kind == kMouse || m.kind == kCursor) ? PackXY(m.x, m.y) : 0;
+    lp = (m.kind == kMouse || m.kind == kCursor || m.kind == kPad) ? PackXY(m.x, m.y) : 0;
+}
+
+// kPad: the pad state of a decoded message (x = LX | LY << 16, y = RX | RY << 16).
+struct PadState {
+    uint16_t buttons = 0;
+    uint8_t lt = 0, rt = 0;
+    int16_t lx = 0, ly = 0, rx = 0, ry = 0;
+};
+inline PadState PadOf(const Msg& m) {
+    PadState p;
+    p.buttons = static_cast<uint16_t>(m.data & 0xFFFF);
+    p.lt = static_cast<uint8_t>((m.data >> 16) & 0xFF);
+    p.rt = static_cast<uint8_t>(m.data >> 24);
+    p.lx = static_cast<int16_t>(static_cast<uint32_t>(m.x) & 0xFFFF);
+    p.ly = static_cast<int16_t>(static_cast<uint32_t>(m.x) >> 16);
+    p.rx = static_cast<int16_t>(static_cast<uint32_t>(m.y) & 0xFFFF);
+    p.ry = static_cast<int16_t>(static_cast<uint32_t>(m.y) >> 16);
+    return p;
 }
 
 inline Msg Decode(uint64_t wp, uint64_t lp) {
@@ -76,11 +96,11 @@ inline Msg Decode(uint64_t wp, uint64_t lp) {
     } else {
         m.data = data;
     }
-    if (m.kind == kMouse || m.kind == kCursor) {
+    if (m.kind == kMouse || m.kind == kCursor || m.kind == kPad) {
         m.x = static_cast<int32_t>(static_cast<uint32_t>(lp & 0xFFFFFFFF));
         m.y = static_cast<int32_t>(static_cast<uint32_t>(lp >> 32));
     }
-    if (m.kind < kKey || m.kind > kCursor) m.kind = kNone;
+    if (m.kind < kKey || m.kind > kPad) m.kind = kNone;
     return m;
 }
 
