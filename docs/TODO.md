@@ -21,6 +21,11 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   Log: `Captions: HUD text in $MenuFontMedium ... arrows drawn / not in the font`, `Captions: action '<id>' (move
   state ..., attack type N) of <creature> -> <caption>` once per distinct action: read it after the fights and fix
   `captionlogic::ClassifyAction` words for actions that got the wrong line or none.
+- [ ] **New Game Plus again** (2026-12-08, user; branch work/ngplus): the end-game pop-up ("start New Game Plus?")
+  now also comes after an NG+ run (`ngplus.cpp`; the handler's isNewGamePlus check is answered "no"; the game's own
+  NG+ save does the rest). F2: "New Game Plus again". Check: finish an NG+ run (or use the recipe in
+  docs/test-recipes.md): the pop-up comes, Yes -> title shows Continue Game+, Continue asks the difficulty and starts
+  the new run at your level with your gear. One NG+ step only (no higher tier).
 - [ ] **Turn Death in the inventory** (2026-12-08, Reddit wish; branch work/dollrotate): drag with the left button
   on Death, or right stick left / right (`dollrotate.cpp`). F2: "Inventory: turn Death". Check: open the inventory;
   log `DollRotate: inventory doll ...` once (note its values for the horns item); press on Death's chest and drag
@@ -260,13 +265,6 @@ Open decisions:
     the pickup guns' overheat meter under H (no pickup gun in the test).
   - Key combos "don't work": maybe the reinstall loss (fixed in Unreleased); ask for a problem report.
   - Wishes: a separate **Hide gear icon** row under HUD (done, Unreleased); rotate Death in the inventory by dragging with the mouse (built, In progress).
-
-- [ ] **New Game Plus again after finishing NG+** (2026-12-08, user): after the final boss the game shows a pop-up
-  "start New Game Plus / continue in the world". It came after the user's first run (Normal), not after the NG+ run
-  (Deathinitive). ("Continue Game+" on the title only continues an NG+ save.) Likely the pop-up's condition is
-  "not NG+ yet" (the save's newGamePlus flag is a yes/no; one ScaleLevelInNewGamePlus step). Find the end-game
-  pop-up and its check (endcreditshandler / the final boss script, saveNewGamePlus), then offer it for an NG+
-  save too (decide: same NG+ scaling again, or a higher tier).
 
 ### After 1.0
 - [ ] **Soul Splitter split frame** (2026-12-08): each split is one 50-65 ms frame, ~40 ms of it the game building

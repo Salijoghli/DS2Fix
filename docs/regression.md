@@ -143,6 +143,7 @@ and the known-bugs table (fixed / verified).
 | The Bloodless (#46) | test_smallfixes (new: who gets the credit) | code | U | the onKilled call itself: bloodlesstest (needs summons) |
 | Level-up during a scene (#2) | test_leveldefer | code | U | leveltest changes the save's level (backup save only) |
 | GnoMAD (#53) | test_gnomad | code | U | - |
+| New Game Plus again (end-game pop-up on an NG+ save) | test_ngplus | code | U | ngplustest needs an NG+ save (not in the R launch) |
 | BFA (#54) | test_smallfixes (new) | code | U | - |
 | Possessed weapon levels (#96), sacrifice carry-over, question before a legendary | test_sacrifice | code | U | possessedtest / sacrificetest need the items in the save |
 | Phasewalker after Lilith (#48) | test_scriptfixes | code | U | gearswaptest needs a save before her scene |

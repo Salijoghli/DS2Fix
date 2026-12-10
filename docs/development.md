@@ -2634,6 +2634,48 @@ MaxFps = 120` (or 60) is the workaround.
 | 95 | Steam Controller trackpads ignored, d-pad ignored in some menus | | one; S/569289424252267282 | open | |
 | 96 | Maxed possessed weapon levels up again after drop and pickup | Drop a fully levelled possessed weapon, pick it up, and it can be fed to 5 more levels (repeatable; stats stack) | one; forum report 2015 | fixed | EquippableItem::onPickup set the possessed level counter back to the item level (cap = item level + 5) and kept the gained stats. DS2Fix keeps the levels gained through the pickup (src/fixes/sacrifice.cpp, probe DS2Fix_possessedtest). Weapons over-levelled before keep their stats; their counter allows only the levels it still shows. |
 
+## How New Game Plus again works
+
+Built 2026-12-08 (`src/fixes/ngplus.cpp`, rule and save header in `src/ngpluslogic.h` with doctests, probe
+`src/ngplustest.cpp`, hook `kIsNewGamePlus`). User report: the end-game pop-up came after the first run but not after
+the NG+ run, so no second NG+.
+
+- **Where the pop-up comes from** (worlds.bin, Z6_Epilogue_VSM): Z6_Epilogue_Cine -> ShowCredits
+  (`base/showcredits`, window `ui_credits/endgamecredits`) -> "Show New Game Plus Prompt" (`base/shownewgameplus`,
+  `WindowManager.setWindow("ui_hud/endcreditshandler")`) -> Commit Save Data -> character control. No
+  "Is New Game Plus" module on the way: the handler's own script is the only check.
+- **The check** (scripts.obsp bytecode of `ui_hud/endcreditshandler.onInitTimer`, opcodes: `23 n` argument count,
+  `2C` global, `38` call, `19` not, `0D` / `0E` and / or, `10` jump if false, `12` jump):
+  `if (Save.getDisableSave() || Game.isNewGamePlus() && Game.getNightmareMode()) gotoStartMenu(); else if
+  (getNightmareMode()) { if (!isNewGamePlus()) doNewGamePlusPopup(); else gotoStartMenu(); } else
+  { setNightmareMode(true); doNightmareModePopup(); }`, and after the Nightmare pop-up again
+  `!isNewGamePlus() ? doNewGamePlusPopup() : gotoStartMenu()`. getNightmareMode is the saved "Nightmare unlocked"
+  flag (options object +0x3D). The pop-up is `ui_core/genericpopup` with `$UI.PostGame.NewGamePlus.Header` /
+  `.Confirmation`; Yes: `Save.saveNewGamePlus()` and the HudAutoSave movie, then the title; No: the title.
+- **Game.isNewGamePlus** (binding 0x1401430A4, registered at 0x14013DF0D) returns the loaded save header's +0x11.
+  C++ callers (call the function directly, not through the binding): the NG+ enemy level scale 0x1405193D8,
+  0x140225A23 (picks NG+ variants of three values), 0x1403EDCEB, 0x1404A78C3, 0x1406D6DC1.
+- **The save header** (writer 0x1403C6978; file offsets after "DSAV", byte order, version): 0x09 u8 6, 0x0A difficulty
+  (0-3, 4 = Nightmare; getNightmareModeGame = difficulty 4), 0x0B NG+ (+0x11), 0x0C +0x12, 0x0D +0x13, 0x0E 0;
+  level at 0x23. getGameClassification (0x140292684): NG+ ? 2 + (+0x13) : (+0x13); the title's first row is Continue
+  Game+ for 2 and 3. displayNewGamePlusDifficulty(slot) (0x1401AAE48) = NG+ and not +0x13.
+- **saveNewGamePlus** (0x1402B1C1C): save manager +0x4F = +0x50 = 1 and the normal save (0x1402B1C3C ->
+  writer 0x1402C3C08 with both flags). The writer on that path: +0x12 = 1 if the save is already NG+ **or** was played
+  on Nightmare; +0x11 = 1; difficulty to root +0xE8; run statistics reset (0x1406C6CE4) keeping a counter at +0x7C
+  that goes up by one and the completion time (+0x80; +0x84 on Nightmare); the world's saved data cleared except what
+  NewGamePlusPersistence keeps; +0x13 = 0. Any other save sets +0x13 = 1. Death (level, inventory, skills, gilt) is
+  written as is. The loader (0x1402B1A78, flag = +0x13) starts the new run from a header with +0x13 = 0.
+  So the native code expects NG+ from an NG+ save (the +0x12 branch); nothing refuses it.
+- **The fix**: an inline hook on isNewGamePlus answers false while the active window (WindowManager +0x50, named by
+  itemhelp's get-window-by-name hook) is `ui_hud/endcreditshandler` (`ngpluslogic::Answer`). The handler pauses the game
+  (onInit setPaused), so no enemy spawns meanwhile; every other caller sees the real value. Saves without the flag
+  are not touched (vanilla already offers the pop-up). F2 Testing "New Game Plus again" switches it off.
+- **No higher tier**: NG+ is one flag and one level scale step (ScaleLevelInNewGamePlus: level = MaxPlayerLevel +
+  level / MaxPlayerLevel * (MaxNGPPlayerLevel - MaxPlayerLevel), capped; the player cap is MaxNGPPlayerLevel). A
+  second tier would need a tier number of its own (the +0x7C counter could serve), a new enemy formula (the level
+  scaling hook `kScalingInitLevel` is the place), a higher player level cap with XP table rows past it, and loot
+  levels above the current tables. Not built.
+
 ## How weapon renaming works
 
 Built 2026-12-08 (`src/fixes/rename.cpp`, rules in `src/renamelogic.h` with doctests, probe `src/renametest.cpp`).

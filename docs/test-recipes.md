@@ -653,3 +653,22 @@ game, also next to a chest (session 2026-12-06 on the build before: the chest ta
 "chest" / "tap keeps" steps of the auto script report that behaviour. Drop the gun before using Soul Splitter: the auto script's charged shots are
 middle clicks, which split Death once the gun is gone. A split body picks the gun up with the same tap (log
 `Gun: the body you control holds a gun but the game's input context is 0 ... gun keys (context 6) for it`).
+
+## New Game Plus again (ngplustest)
+
+```
+DS2Fix_devtest:     god=1
+DS2Fix_ngplustest:  delay=5
+                    choose=yes
+```
+Needs an NG+ save (the user's dssave0: NG+, level 30, Z5_WS). Presses one key (its own launch, or the last check of
+one). After 5 s in the world the probe switches the save guard on and opens the end-game handler the way the epilogue's
+"Show New Game Plus Prompt" module does (`WindowManager.setWindow(ui_hud/endcreditshandler)`). Expected:
+`NewGamePlus: the end-game handler asked on an NG+ save: answered 'not NG+' ...`, `NgplusTest: SHOT ngplus_popup` (the
+pop-up reads "New Game+" with its question), Space (Yes; Enter does nothing there), `SaveBackup: dev mode, save (fopen) ... redirected`,
+`NgplusTest: save written to the dev folder: difficulty d, NG+ true, NG+ again true, played false, level <same>`, the
+title (`SHOT ngplus_title`, first row Continue Game+), `NgplusTest: RESULT PASS`. `choose=no`: Escape, the title,
+nothing saved. With F2 "New Game Plus again" off (`set=` is not available for it; switch it in F2) the handler goes
+straight to the title (vanilla) and the probe FAILs with "no pop-up". The real save is untouched: check with
+`restore.py` (ALL MATCH). Offline afterwards: `python -I tools/saveinventory.py "%TEMP%\DS2Fix dev saves\dssave0.dsav"`
+against the real slot (same gear counts).
