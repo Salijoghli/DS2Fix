@@ -304,6 +304,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_testinput.cpp
         tests/test_smoothmove.cpp
         tests/test_sacrifice.cpp
+        tests/test_shopkeys.cpp
         tests/test_rename.cpp
         tests/test_inventory.cpp
         tests/test_dollrotate.cpp

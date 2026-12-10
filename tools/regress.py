@@ -89,6 +89,9 @@ PROBES = [
           'possessed weapon renaming (editor, names in item / grid / header, named once)'),
     Probe('chestbands', 'DS2Fix_chestbandstest', '', 'played', 3, 'ChestBandsTest',
           'chest tables in memory: 21-30 roll the 17-20 band; switch off puts the shipped bands back'),
+    # last: it travels to Vulgrim (Z1_OS_05; the save must have him there, else SKIP) and leaves Death there
+    Probe('shop', 'DS2Fix_shoptest', 'keys=1\ngo=1\nwait=60', 'first', 25, 'ShopTest',
+          'shop keys: Q / E switch Buy / Sell, A / D the categories (Vulgrim\'s shop), nothing with the switch off'),
 ]
 BYKEY = {p.key: p for p in PROBES}
 MENU_DUR, SCENE_DUR, LAUNCH_Z, CLOSE_DUR = 60, 27, 37, 6  # measured: modmenutest.ps1, Samael phase, launch -> Z, close
@@ -132,6 +135,7 @@ FILEMAP = [
     (['src/renametest.*', 'src/renamelogic.h', 'src/fixes/rename.*', 'src/fixes/itemhelp.*', 'src/itemhelplogic.h',
       'src/fixes/sacrifice.*', 'src/fixes/navbar.*', 'src/navprompts.h', 'src/fixes/keybinds.*'], 'rename',
      'renaming / item panel text'),
+    (['src/shoptest.*', 'src/shopkeyslogic.h', 'src/fixes/shop.*'], 'shop', 'the shop keys (shoptest keys=1)'),
     (['src/menu/modpage.*', 'src/modpagelogic.h', 'src/modpagetabs.h', 'src/settings.*', 'tools/modmenutest.ps1'],
      'menu', 'Mod Settings page'),
     (['src/cutscenetest.*', 'src/cutscenelogic.h', 'src/cutscenetimed.h', 'src/fixes/cutsceneskip.*',
