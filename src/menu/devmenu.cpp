@@ -30,6 +30,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/ngplus.h"
+#include "fixes/itemhelp.h"
 #include "fixes/rename.h"
 #include "fixes/rolleyball.h"
 #include "fixes/savebackup.h"
@@ -369,6 +370,10 @@ void Testing() {
     if (ImGui::Checkbox("Rename: Change Name on maxed possessed weapons", &rename)) fixes::rename::SetEnabled(rename);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the item popup's Change Name row and the name editor; off: the game's PC popup");
+    bool possRed = fixes::itemhelp::PossessedRed();
+    if (ImGui::Checkbox("Items: possessed names in red", &possRed)) fixes::itemhelp::SetPossessedRed(possRed);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: possessed weapons' names in the possessed red (reopen the menu); off: the game's cream gold");
     bool dollTurn = fixes::dollrotate::Enabled();
     if (ImGui::Checkbox("Inventory: turn Death", &dollTurn)) fixes::dollrotate::SetEnabled(dollTurn);
     ImGui::SameLine();

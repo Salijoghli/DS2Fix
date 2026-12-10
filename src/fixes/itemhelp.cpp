@@ -355,9 +355,30 @@ void TagName(const void* item, Value* entry) {
     }
 }
 
+// Possessed names in the possessed red (F2 Dev > Testing): the entry's `color` (the game's "0xRRGGBB" from
+// ItemNameRarityColors) for rarity 5, whatever the tag settings. The movies colour the header / rows with it.
+std::atomic<bool> g_possessedRed{true};
+bool g_loggedRed = false;
+void ColourName(Value* entry) {
+    if ((entry->type & 0x8F) < 8 || !entry->objif) return;
+    Value rar;
+    double rarity = -1;
+    if (GetMember(*entry, "rarity", rar)) rar.Num(rarity);
+    Release(rar);
+    std::string colour = itemhelplogic::EntryNameColour(static_cast<int>(rarity), g_possessedRed.load());
+    if (colour.empty()) return;
+    std::string before = MemberString(*entry, "color");
+    SetMember(*entry, "color", Value::String(colour.c_str()));
+    if (!g_loggedRed) {
+        g_loggedRed = true;
+        logger::Info("ItemHelp: possessed name colour {} -> {} ({})", before, colour, MemberString(*entry, "name"));
+    }
+}
+
 bool SafeAugment(const void* item, Value* entry) {
     __try {
         TagName(item, entry);
+        ColourName(entry);
         Augment(static_cast<const char*>(item), entry);
         if (InventoryOpen()) MarkEquipped(entry);
         return true;
@@ -1592,6 +1613,12 @@ void* InventoryRoot() { return InventoryOpen() ? g_invRoot : nullptr; }
 void* HighlightedItem() { return InventoryOpen() ? g_highlighted : nullptr; }
 
 int WindowSerial() { return g_windowSerial; }
+
+bool PossessedRed() { return g_possessedRed.load(); }
+void SetPossessedRed(bool on) {
+    g_possessedRed = on;
+    logger::Info("ItemHelp: possessed names in red {}", on ? "on" : "off");
+}
 
 void HeaderToGameSize(void* root) {
     NameFit& f = g_fits[0];
