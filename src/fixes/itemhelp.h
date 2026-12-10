@@ -20,6 +20,9 @@ void* InventoryRoot();
 void* HighlightedItem();
 // Changes on every menu window switch (game thread): a movie root found by probing drawn movies must be found again.
 int WindowSerial();
+// The inventory's item header back at the game's size (a tagged name may have been made smaller to fit), for the rename
+// editor before it measures the header. Game thread, inventory movie root.
+void HeaderToGameSize(void* root);
 
 // ---- For the in-game check (itemhelptest.cpp). Game thread. ----
 std::string HelpText(const void* item);                        // the help DS2Fix adds for the item ("" none)

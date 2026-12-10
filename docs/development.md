@@ -2107,9 +2107,8 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
 
 ## How the menu text size and the item name tags work
 
-Gate (2026-12-08): the item name tags are disabled until checked in game: `fixes::menutext::kItemTagsAvailable =
-false` (`menutext.h`) keeps RarityName() / LevelMarker() false (TagName() returns at once), rows greyed out. The menu
-text size is not gated.
+Gate: `fixes::menutext::kItemTagsAvailable` (`menutext.h`; false keeps RarityName() / LevelMarker() off and greys the
+rows). Disabled 2026-12-08 until checked in game; on since the 2026-12-09 check. The menu text size was never gated.
 
 `src/fixes/menutext.cpp` (settings, the list dialog zoom), `src/fixes/itemhelp.cpp` (item screens),
 `src/menu/modpage.cpp` (tooltips).
@@ -2139,7 +2138,26 @@ text size is not gated.
   Enchanted / Rare / Elite` **[L]** (order not confirmed against the frame colours), 4 = legendary (every legendary's
   Rarity) **[C]**, 5 = possessed (RarityLevels[5] carries the Possessed pickup title) **[C]**. Too high = the entry's
   `levelRequirement` above Death's level (`leveldefer::PlayerLevel`); the inventory's own red level text
-  (`m_LevelRequirement`) is unchanged.
+  (`m_LevelRequirement`) is unchanged. Order of the rarity words **[C]**: every weapon's `RarityLevels` in
+  scripts.obsp lists the PickupTitles `...Common`, `...Enchanted`, `...Rare`, `...Elite`, `...Legendary`,
+  `...Possessed` in that order (index = the entry's `rarity`). The game has no localized rarity words (only whole
+  per-item PickupTitles like `$Item.Weapons.Heavy.Hammer.Rare.PickupTitle`), so the words are DS2Fix's English ones;
+  tiers 1 and 3 are shown as Uncommon and Epic (the user's choice, 2026-12-09). A name that starts with the same word
+  (any case, whole word + space: the game's "Possessed Double Scythes") loses it in front
+  (`itemhelplogic::DropRarityPrefix`), never a UserCustomName (`rename::CustomName`; rename not ready: nothing dropped);
+  in other languages the game's names don't start with the English word, so nothing is dropped. RarityName is on by
+  default, LevelMarker off. Only the list
+  entry's `name` changes: a renamed possessed weapon's UserCustomName (item+0x358, 32 characters) is not touched, and
+  the rename editor starts from UserCustomName, not from the shown name.
+- **Fitting a tagged name:** the name fields have no auto-size and cut a longer text (inventory header
+  `m_ItemSelection.m_ItemHeader.textField` 379 units at size 24; sacrifice screen `m_PossessedFeedInterface.m_ItemHeader`,
+  `m_PossessedName` 333, `m_TitleText`). With a tag setting on, itemhelp's inventory draw listener measures each of
+  these fields when its text changes, at the game's size (the first character's size, read before DS2Fix changed it);
+  wider than the field minus its 2-unit gutters: `setTextFormat` + `setNewTextFormat` with the size
+  `itemhelplogic::FitSize` gives (base x room / width, rounded down, at least 60 %). The next text is measured at the
+  game's size again. Logged: `ItemHelp: name "<text>" in <field>: W wide, room R[, size a -> b (W' wide)]` (40 per
+  session). Not while the rename editor is open (it measures the header itself; `itemhelp::HeaderToGameSize` puts the
+  size back before it measures). The merchant movies are not dumped (their name fields unknown): no fitting there.
 
 ## The game's menus behind the Mod Settings page
 

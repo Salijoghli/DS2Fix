@@ -225,6 +225,8 @@ bool CheckPanel(void* root, const std::string& where) {
     std::string name = Str(root, std::string(kSel) + ".m_ItemHeader.text");
     std::string w = where + " '" + name + "'";
     if (std::string issue = ihl::TextIssue(name); !issue.empty()) Fail(w + " name: " + issue);
+    // The name (with DS2Fix's rarity / level tags it can be longer than the game's): clipped = FAIL.
+    CheckField(root, w + " name", std::string(kSel) + ".m_ItemHeader.textField", false, true);
     CheckField(root, w + " level", std::string(kSel) + ".m_LevelRequirement", true, false);
     std::vector<ihl::Box> rows;
     std::string labelFont;
@@ -250,7 +252,10 @@ bool CheckPanel(void* root, const std::string& where) {
     CheckField(root, w + " description", kDescText, true, false);
     std::string desc = Str(root, std::string(kDescText) + ".text");
     bool help = Visible(root, kHelp) && Visible(root, kSel);
-    logger::Info("ItemTextTest: {}: rows {} {}; description {} chars; DS2Fix help {}", w, shown, rowLog, desc.size(),
+    logger::Info("ItemTextTest: {}: {}; name {:.0f} wide in {:.0f}; rows {} {}; description {} chars; DS2Fix help {}", w,
+                 Str(root, std::string(kSel) + ".m_LevelRequirement.text"),
+                 Num(root, std::string(kSel) + ".m_ItemHeader.textField.textWidth", 0),
+                 Num(root, std::string(kSel) + ".m_ItemHeader.textField._width", 0), shown, rowLog, desc.size(),
                  help ? "shown" : "not shown");
     if (!help) return false;
     ++g_helpPanels;
