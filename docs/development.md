@@ -401,6 +401,28 @@ rates"):
 - Not covered: a jump to a ledge grab (no ledge spot reachable by goto found; the wall run tops out in a cling here),
   a long horizontal wall run, frame rates under 20, a real pad.
 
+### Fourth pass: the player's spot, the whole RN02a section (2026-12-10, work/swingkotd)
+
+Player report (same player): every swing fails except short ones, mostly "on the swing section from when you enter the
+world of the dead, hidden at the end of the bridge" = Z2_OS_RN02a under the Z2_OS_01 path (spot and recipe in
+docs/test-recipes.md "The whole RN02a section"). 3 launches, caps 60 / 30 / 20 / alternating 20 / 40. **Not reproduced:
+the same at every cap.**
+- Hook 4 from the air past the first pillar: 20 of 20 tries at every cap (5 per cap), state chain `Fall > Grab Air >
+  Zip > Grab Ceiling > CeilingJump` everywhere. Hook 5 is never a Deathgrip target from hook 4's jump (Grab Air at
+  y ~24052, 330 short of it, then `Grab Air Miss`, at every cap): corruption crystals cover it in vanilla until broken.
+- Hooks 6 -> 7 -> second pillar: nubs 6,7 at 60 / 30 / 20 / alternating (3 + 3 + 3 tries at 60 / 20 / alt, 1 at 30),
+  pillar caught (`PoleClimb From Jump`) at z 1410 / 1402 / 1361 / 1390 (20 fps 49 lower: the known jump Euler step).
+- Whole section from the ledge (2 tries per cap at 60 / 20 / alt): hooks 1-3 and the first pillar every time; the jump
+  off the pillar with the stick free is `PoleClimb JumpBack` and he flies back through hooks 3, 2, 1 to the ledge at
+  every cap. Death going backwards here is the pole jump's design (go round the pole first), not the frame rate.
+- The only frame-rate difference was a probe artefact: tries teleported while Death was still in the last try's
+  CeilingJump / Grab Air Miss turned him ~160 degrees (heading 0 -> 200 within 6 frames of Grab Air) or missed hook 4,
+  in 16 of 27 tries at 20 / 30 / alternating against 0 of 9 at 60 (the press came 1-2 frames after the teleport at
+  20 fps, 3-4 at 60). With `rest=` (stand still on the ledge between tries) it never happened. A player can't teleport
+  mid-jump, so no fix.
+- The probe without `mash` doesn't press in the CeilingJump: the gear target record only changes on a press, so "a
+  hook in reach" never shows mid-chain.
+
 ## How the lift, horse aim and arena fixes work (reported in play, 2026-12-02)
 
 - **Lifts** (`src/fixes/camera.cpp` "Moving platforms", decision in `src/liftlogic.h`, unit tested): the on-foot camera
@@ -1778,6 +1800,31 @@ its own. A `Where:` line goes to the log when world / region / map area changed 
 `HANG` line (a try-lock: never blocks) and at a report export, whose `summary.txt` gets the block and whose
 `DS2Fix_devtest` runs `level=`, `gear=` and `goto=<region>/<x>,<y>,<z>` (equipped items, quests and save flags are
 not recreated).
+
+## How the Dust fix works (frozen in the air)
+
+Dust is the script class dust/dust (Crow < Monster < NPC < Character). His Behavior member holds his behavior object:
+dust/dustwanderbehavior by default (Filter = the perch label of the area, Target = the dust/dustwaypoint he flies to),
+dust/dustplayeridlebehavior after 30 s of Death standing still (he perches on Death), dust/dustplayerforceidlebehavior
+from his own forceIdleOnPlayer(). When Death moves, the idle behavior hands back to the wander behavior: OwnerTakeOff,
+then TravelToTargetIntro / TravelToTarget to Behavior.Target. The wander behavior picks it from getValidTargets =
+CrowManager.getObjectsInSphere(Filter, Owner.Position, radius) (the world component CrowManager; scripts.obsp,
+dust/dustwanderbehavior). A far target makes TravelToTarget teleport him (TeleportStart, Teleport_DLC: a 0.5 s hover,
+then the Crow native teleportTo 0x1405549E0 moves him; `Behavior._shouldTeleport(distance)` or
+`hasForwardCollisionActor()`). **The bug**: with no waypoint of the filter near Death the list is empty, Target stays
+null, and in TravelToTarget he holds the "TakeOff Player" pose at one point in mid-air until Death comes within range of
+one (2026-12-10, Z1_OS_06 16238,275,12737 on Despair, game MCP tracks every frame: frozen 1.0 s and 1.4 s while riding
+on, over 10 s with Death stopped after 0.7 s of riding). **The fix** (src/fixes/dust.cpp, decision src/dustlogic.h, unit
+tests tests/test_dust.cpp): Dust is found when he perches on Death (a dust/dust child in the world attachment map,
+appearance::AttachmentPairs; the one perched last is kept, a reference held while Death stays in that world). Every 0.1
+s in gameplay his getScriptState and his Behavior's Target are read through the script VM (src/scriptvm.cpp: patches.h
+kScriptExternalA / kScriptCallArgs, the Name constructor, the function lookup, the argument stack of the movies'
+ExternalInterface call). TravelToTarget(Intro) with a null Target for 1 s in a row -> forceIdleOnPlayer()
+(dust/DustPlayerForceIdleBehavior: ForceLandOnOwner, he lands on Death), once per freeze, not again within 3 s.
+Measured: sent back 1.1 s after the freeze began and perched at once; the next ride he took off as usual and found a
+target (FlyTo - Medium); switch off: frozen 5.9 s until the track ended; meadow ride-off: TeleportStart -> TeleportEnd
+as before, nothing sent. F2 Dev > Testing "Dust: back to Death when frozen" (on, not saved) until the player confirms
+it.
 
 ## How the stuck puzzle rescues work (push balls, Karn)
 
@@ -3306,6 +3353,72 @@ then x1.0 live):
 So at this spot nothing in the sun shadow path drops out with the view direction, at FOV x1.0 or x1.7. Not
 reproduced; no fix. Next: the player's own spots (a problem report exported at each, with a screenshot each way:
 they offered), then the same orbit at those positions; also the game's SSAO, which this orbit doesn't measure.
+
+### The user's spot, the cascade near plane and a shadow-only measure (2026-12-10, work/shadowdir)
+
+The player's screenshots (test game, `Z1_OS_06/14970,-1754,13066`, on Despair): looking down the canyon the right-hand
+rock wall is in shade; turned right at the same spot the rock face in front is sunlit and flat. Place `shadowdir` in
+`tools/gfxplaces.txt`.
+
+Suspect: the sun cascade's depth range. After placing the shadow camera 20000 units sunward of the slice's centre,
+the fit (0x140821400) transforms the slice's 8 corners with an orthographic matrix (x / y scale 1/5000, z 1/40000)
+and keeps min / max: near = min z - 0.00045 (18 units; 0x1416B4298), clamped at 0, times 40000 -> light+0xDC
+(0x140821C1E); far = max z -> +0xE0; 0x140821244 builds the projection from them. The caster culling box built after
+(0x140821C2B..0x1408222BF -> light+0x1F0) reaches from the slice's far side to 20000 behind the shadow camera, so
+casters on the sun side of the slice's nearest corner are culled in but would be outside the depth range. Measured
+near planes at the spot (sun dir 0.760, -0.307, -0.574: 35 deg up): c0 ~18300-20100 (only ~1700 units sunward of the
+slice centre), c1 14500-21800, c2 5500-25300, c3 ~480 (FOV x1.7, shadow camera fix) / 2900-20000 (FOV x1.0).
+
+New probe (an in-game check -Cascades`, hook `shadows.sunCascadeNear` at the near plane store, test only): at every
+orbit angle two more frames, the near plane pulled back to the shadow camera (0) and no caster in range (near = far: the
+frame without sun shadows). Sun shadow share = 16-px scene blocks at least 15 % / 6 luma darker than the no-caster
+frame. Launches (60 FPS, background):
+- A, on foot, FOV x1.7 then x1.0, 60 level angles (6 deg) + 30 at -15 deg: the pulled near plane changed at most
+  2.5 % of blocks (both ways, noise); sun shadow 43-100 % of the scene, neighbouring angles at most 16.5 points apart
+  (the view moving from canyon floor to sunlit rock). Cascade fit covers the view at every angle (0.0 % outside).
+- B, on Despair (horse camera, pitch +12 / -3): pulled near plane at most 12.5 % "more shadow" with up to 11 % in the
+  reverse direction at the same angle (Despair's flames / idle animation): no clipping beyond the noise. Lowest share
+  8.5 % at FOV x1.0 camera yaw ~151: the camera faces a sunlit rock face (probably the view of the player's shot 3); it
+  is as bright in the rendered frame as in the no-caster frame (no sun shadow reaches it in any mode), and the shade on
+  the walls round it changes smoothly from angle to angle (no pop).
+- C, on foot, the final check: PASS at both FOVs (largest drop 21.5 points at one angle: a bush in front of the camera).
+  So at this spot the cascade near plane clips nothing (pulling it back 18000 units changes no pixel beyond noise:
+  either no caster there lies sunward of the range, or the caster pass keeps them), the cascades cover the view, the sun
+  is fixed, and no angle loses its sun shadow. The lit rock face of the player's shot 3 is lit at every angle it is in
+  view here; whether it should be shaded (the player saw it shaded from the canyon view in shots 2 / 4, maybe another
+  part of the wall) is not settled. Not reproduced, no fix; the near plane stays the game's. Open: the game's SSAO and
+  exposure (eye adaptation after looking at the sunlit wall) are not measured by the orbit; the player's other spots
+  (report exports) are still to come.
+
+### Whole sun shadow on / off: the camera's zone type (2026-12-10, user's videos, work/shadowdir)
+
+The player's videos (Tree of Death entrance Z2_OS_Tree/-8662,53725,6335 and Z1_OS_06): the entire sun shadow switches
+off and on in one frame. Reproduced in a test session at the Tree spot with an in-game check -Cascades -OrbitExtra
+"watch move ..."` (camera at the report's angle yaw -83 / pitch -48, turned slowly back and forth): 51 toggles in 40 s,
+luma steps of 10-12 (user: 11-13); with the camera held still (no turn) none. Per frame through every toggle: the sun
+setup runs once (one sun, intensity 0.70, shadows flag 1, it gets the view's sun slot), 4 cascade fits, ~1800-1900 draw
+calls into the sun shadow atlas, 6-7 clears: the shadow map is drawn every frame. What flips is the view's +0x14: 1 in
+every shadowed frame, 2 in every flat one (52 changes, each at a luma step). Writers (hardware write breakpoint on
+view+0x14, render thread, once per frame each): 0x1409BB888 sets 2, then 0x1409BBE25 sets [mgr+0x18] when the zone
+manager (function 0x1409BB778) found zones round the camera. 0x1409BBEAC combines the types (zone vtable +8: 0 / 1 / 2)
+of every zone containing the camera: the first zone's type, a second zone of another type makes it 2. So view+0x14 = the
+camera's zone type, 2 = "mixed / none": at the Tree entrance the orbit camera's position moves in and out of a second
+zone (its type differs) as the camera turns, and the game then renders the sun without its shadow. The sun setup only
+checks view+0x14 != 0. Not yet found: the reader that skips the sun shadow when it is 2 (a read/write breakpoint run
+crashed: the probe's handler read the watched address and recursed into a stack overflow; fixed in the probe, the dump
+is in the session folder). Follow-up (T7-T13, same spot, slow turn):
+- Readers of view+0x14 in 3 frames: only the sun setup's own check (0x1407CC91E) and a copy in a system DLL
+  (0x7FFF21B43E1D, memcpy of the view): nothing else reads it in place.
+- Zone types round the camera (new probe at 0x1409BBCBE / 0x1409BBEAC / 0x1409BBE25): shadowed frames have only
+  outdoor zones (mask 0x2), flat ones have one more zone of type 2 (mask 0x6). The type comes from the zone
+  environment's +0x102 (outdoor ones: 1; the extra zone: 2, environment id 2, light mask +0x108 = 4).
+- Tried as fixes, each with the slow turn, half the hold on / half off: the view's value forced to 1 (16 toggles on, 20
+  off), plus the manager's [mgr+0x18] (9 on, 14 off), plus that zone's environment type set to 1 (9 on, 14 off). None
+  stops it: the switch comes from the camera being inside that zone (what the zone does when the camera enters it), not
+  from the type value. No fix shipped; the probe stays (an in-game check watch logs the zone mask per frame). Next: what
+  entering the type-2 zone switches (its environment's lights, +0x98 list, and light mask +0x108 = 4: the zone update
+  clears flag 4 at light+0x70 of other zones' lights and calls their vtable +0x10, 0x1409BBD71..), e.g. the sun's own
+  light in the outdoor environment being dropped while the camera is in that zone.
 
 ## Research: FPS drop at the Lord of Bones throne climb
 
