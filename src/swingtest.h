@@ -29,7 +29,7 @@
 //   pad=1 (+ padgear=rt|lt|rb|lb|a|b|x|y, default rt, the game's gear button; padstick=<0..1>): a virtual
 //      XInput pad in slot 0 instead of keyboard / mouse (input::SetFakePad). Plugged in at startup (InstallEarly)
 //      because the game looks for pads only then; the camera is turned with its right stick.
-//   stopafter=<n>: no gear presses once n hooks were grabbed (with `mash=1`, a press with no hook in reach starts
+//   stopafter=<n>: no gear presses once n hooks were grabbed since the start or the last pole catch (with `mash=1`, a press with no hook in reach starts
 //      `GhostHook - Grab Air`, which stops Death in the air and drops him: RN02a's third hook jump reaches the pillar
 //      only without it).
 //   polejump=<s>: press Jump once that long after Death catches a climbable pole / pillar (RN02a: the pillar between
@@ -46,6 +46,10 @@
 //   first hit on a steep face (normal z in -0.05..0.25, what the wall run takes). One sphere returns 40 hits at most,
 //   so `scanstep=<units>` covers the square +-radius with small spheres instead, at heights `scanz=<dz>[,..]`
 //   (default 0,300,600 above the centre). Without `place=` the round only scans ("RESULT SCAN done").
+// rest=x,y,z: before each try Death is put there (a spot on the ground) and stands still out of every jump / fall / hook
+// state for 0.5 s before the teleport to `place`: nothing of the last try carries over (2026-12-10: a try teleported
+// while Death was still in a CeilingJump / Grab Air Miss turned him around or missed at 20 / 30 fps, never at 60).
+// A try ends when Death falls into a kill region (state `KillRegion - ...`); the next one waits for the respawn.
 // Before each try Death is held at `place` until he is out of any hook / traversal state (max 4 s): a try started in
 // one carries the old state's target direction over. A new DS2Fix_swingtest dropped in the game folder after the
 // RESULT line starts another round with its own options (other places: dev.py goto first).

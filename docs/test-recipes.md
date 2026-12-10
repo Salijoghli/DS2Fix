@@ -559,20 +559,31 @@ DS2Fix_devtest:    god=1
                    gear=deathgrip
                    goto=Z2_OS_RN02a/-8608,21430,1490
 DS2Fix_swingtest:  delay=20
+                   rest=-8651,21424,1474
                    place=-8608,23500,1760
                    face=-8608,25408,1728
                    nubs=-8608,21824,1728;-8608,22336,1728;-8608,22848,1728;-8608,23872,1728;-8608,24384,1728;-8608,24896,1728;-8608,25408,1728
-                   caps=60,30,20,alt
-                   runs=3
-                   runtime=7
+                   caps=60,20,30,alt
+                   runs=5
+                   runtime=4
                    click=0.05
+                   mash=1
+                   stopafter=2
                    camera=1
 ```
+`rest=` (the ledge) is needed: without it a try is teleported while Death is still in the last try's CeilingJump /
+Grab Air Miss, and at 20 / 30 fps (never at 60) that turned him ~160 degrees around or missed hook 4. Expected
+(2026-12-10): hook 4 in 20 of 20 tries at every cap, then `Grab Air Miss` from hook 4 at every cap (hook 5 never becomes
+a target: corruption crystals sit on it, `Z2_OS_Rn02_corruptionBreakable_09..11` at z 1872; the player breaks them
+first). Hooks 6-7 and the second pillar: `place=-8608,24500,1700`, `stopafter=2`, `runtime=7`, one cap per round
+(`runs=1`; between rounds `dev.py "goto=Z2_OS_RN06c/6592,-3100,-1900"` then `"goto=Z2_OS_RN02a/-8651,21424,1474"`:
+the probe's jump off the pole doesn't always work): expected nubs 6,7 then `Traversal PoleClimb From Jump`.
 Whole section from the ledge (next round, same place): `place=-8608,21430,1490`, `caps=60,20,alt`, `runs=2`,
-`runtime=14`, `click=0.4`, `polejump=0.8` (Jump once 0.8 s after catching a pillar), `forward=both`, no `mash` (the
-gear button only with a hook in reach: a press with none stops Death in the air). Per try look at the nubs grabbed,
-`pole catch(es)`, the `pole jump` line (heading, camera) and where the jump off the pillar goes. Not run yet
-(2026-12-10: the game was in use).
+`runtime=16`, `click=0.4`, `mash=1`, `stopafter=3` (counted again after each pole catch), `polejump=0.8` (Jump 0.8 s
+after catching a pillar). Without `mash` the probe never presses in the CeilingJump: the target record only changes on
+a press, so the next hook never shows as a target. Expected (2026-12-10, identical at 60 / 20 / alternating): hooks
+1-3, `Traversal PoleClimb From Jump`, `PoleClimb JumpBack Launch` (the jump off a pillar with the stick free goes
+backwards), then hooks 3, 2, 1 back to the ledge.
 
 ## Traversal at low frame rates: jumps, wall runs, wall hooks (swingtest movement rounds)
 
