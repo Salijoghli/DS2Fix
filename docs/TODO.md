@@ -256,6 +256,17 @@ Open decisions:
 
 ## Open
 
+- [ ] **Dust frozen in the air when Death rides off** (2026-12-10 ~14:09-14:12, the user, Z1_OS_06 near
+  16238,275,12737; screenshots, reports 14-12-09 / 14-12-24): fix built, waiting for the user's confirmation (F2 Dev >
+  Testing "Dust: back to Death when frozen"); then drop the switch and add a regression check.
+  Cause (game MCP tracks, 2026-12-10): after the take-off from Death his wander behavior (Filter e.g.
+  OS_06_Wander_A) finds no waypoint of its filter near Death (getValidTargets empty, Behavior.Target null), so he holds
+  his take-off pose at one spot in mid-air (TravelToTarget): 1.0 s / 1.4 s while Death rode into range, over 10 s
+  with Death stopped. Vanilla script; DS2Fix's background mode is not involved. In the meadow (Z1_OS_03) the target is
+  set at once and the game's own 0.5 s teleport hover (Teleport_DLC) to his far wander area follows instead: not a bug.
+  Fix (src/fixes/dust.cpp): after 1 s of that, his own forceIdleOnPlayer(): he lands on Death; checked 2026-12-10 at
+  the user's spot (switch on: sent back after 1.1 s, perched at once, took off normally on the next ride; off: frozen
+  5.9 s and on) and in the meadow (teleport unchanged, nothing sent).
 - [ ] **Skeleton bones block Death after a kill** (2026-12-10, the user): killed skeletons leave bones that still have
   collision and stop Death when he touches them. Find where a skeleton's death leaves its bone pieces (physics debris /
   ragdoll / breakable spawn) and their collision against Death; fix by letting Death pass through them (collision
@@ -482,6 +493,18 @@ Open decisions:
   sun setup has no view-direction check (docs/development.md "shadows vanishing ... Weeping Crag"). Not reproduced
   there, no fix. Next: ask the player for the report exports + screenshots they offered, orbit at those spots; the
   game's SSAO isn't measured by the orbit yet.
+  2026-12-10 (work/shadowdir): the user's own spot (screenshots, Z1_OS_06/14970,-1754,13066, place `shadowdir`),
+  orbits on foot and on Despair at FOV x1.7 / x1.0 with a new shadow-only measure (no-caster frame) and the cascade
+  near plane pulled back for comparison: no angle loses its sun shadow, the near plane clips nothing (development.md
+  "The user's spot, the cascade near plane"). Not reproduced. Regression check: `gfxtest -Cascades -Places shadowdir`
+  ("Sun shadow at every camera angle"). Next: the game's SSAO / eye adaptation by angle; the player's spots.
+  2026-12-10 user videos: REPRODUCED at the Tree spot (gfxtest watch with a slow turn): the whole sun shadow goes off
+  exactly when the view's zone type (view+0x14, written at 0x1409BBE25 from the camera's zones) is 2 instead of 1;
+  shadow map still drawn every frame. Next: find the reader of view+0x14 that drops the shadow (read breakpoint, now
+  safe), then the fix behind an F2 Testing switch (development.md "Whole sun shadow on / off").
+  Follow-up: the shadow is off exactly while the camera is also inside one type-2 zone; forcing the type to 1 (view,
+  manager, the zone's environment) does not stop it. Next: what that zone's membership switches (its lights / light
+  mask), development.md.
 - [ ] **Controller test**: gear buttons, menu scrolling, XInput, Steam Input in the background, plug / unplug mid-session
   (`Input: controller slot ...` lines); then remove the controller gear-button settings. (2026-11-28)
 - [ ] No "untested" rows in docs/features.md; a clean run from the release zip, ideally on another PC.

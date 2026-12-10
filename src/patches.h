@@ -673,6 +673,27 @@ inline constexpr PatchSpec kSunCascadeFit{
 inline constexpr PatchSpec kSunCascadeEye{
     "shadows.sunCascadeEye", "F3 0F 5C D1 F3 0F 5C D8 F3 44 0F 5C CC F3 0F 11 55 04 F3 0F 11 5D 00 F3 44 0F 11 4D 08 E8",
     13, 0x821914, 0};
+// Sun shadow setup (0x1407CC8C8, vtable slot 0x68 of the sun light; rcx = sun data, rdx = view): entry (graphics
+// self-test probe: why a frame has no sun shadow).
+inline constexpr PatchSpec kSunSetup{
+    "shadows.sunSetup", "48 8B C4 48 89 58 10 48 89 70 18 55 57 41 54 41 56 41 57 48 8D 68 A1 48 81 EC B0 00 00 00 80 79 18 00",
+    0, 0x7CC8C8, 0};
+// Zone lighting (fixes/shadows.cpp, the sun shadow at zone edges). The per-frame zone update (0x1409BB778) finds the
+// zones round the camera and combines their types into [mgr+0x18] (0x1409BBEAC, once per zone: the first zone's type,
+// a zone of another type makes it 2), then gives it to the view at +0x14: 1 = the sun with its shadow, 2 = the sun
+// without it (also the value with no zone), 0 = no sun. Start of the combine: `or dword ptr [rdi+0x18], -1`.
+inline constexpr PatchSpec kZoneCombineStart{
+    "shadows.zoneCombineStart", "83 4F 18 FF 45 8B FC 44 39 67 38", 0, 0x9BBCBE, 0};
+// The combine of one zone (0x1409BBEAC, rcx = zone manager, r8 = zone; the zone's type = its vtable +8): entry.
+inline constexpr PatchSpec kZoneCombine{
+    "shadows.zoneCombine", "4C 89 4C 24 20 4C 89 44 24 18 48 89 54 24 10 53 55 56 57 48 83 EC 58 8B 41 10", 0, 0x9BBEAC, 0};
+// The combined type given to the view: `mov [r14+0x14], eax` (r14 = view).
+inline constexpr PatchSpec kZoneToView{
+    "shadows.zoneToView", "8B 47 18 48 8D 55 D0 4D 8B CE 41 89 46 14 4C 8B 47 28", 10, 0x9BBE25, 0};
+// Sun cascade fit (0x140821400): `movss [rdi+0xDC], xmm0`, the store of the cascade's near plane (xmm0 = the nearest
+// slice corner's depth - 18, clamped at 0; rdi = cascade light), right before 0x140821244 builds the projection.
+inline constexpr PatchSpec kSunCascadeNear{
+    "shadows.sunCascadeNear", "F3 41 0F 59 C0 F3 0F 11 87 DC 00 00 00 E8", 5, 0x821C1E, 0};
 // Sun shadow setup (0x1407CC8C8): right after each cascade's fit returns (`inc r15d`); [rsi] = cascade light, r14 = view,
 // r15d = cascade index.
 inline constexpr PatchSpec kSunCascadeFitDone{
@@ -1213,6 +1234,23 @@ inline constexpr PatchSpec kFindObjectByName{
     "48 89 5C 24 08 48 89 6C 24 18 56 57 41 56 48 83 EC 20 48 83 3A 00 48 8B FA 48 8B F1 75 04 33 C0 EB 64 8B 69 38 33 "
     "DB 85 ED",
     0, 0x90D244, 0};
+// The script VM from C++ (src/scriptvm.cpp: Dust's frozen-in-the-air fix). Not hooked. ExternalInterface "A"
+// (0x140A137A0): the Name constructor (call at +0xA2), the script function by name (+0xAF, 0x1400FC418: object vtable
+// +0x48 lookup, borrowed), the Name destructor (+0xCC).
+inline constexpr PatchSpec kScriptExternalA{
+    "script.externalA",
+    "48 8B C4 48 89 48 08 55 57 41 56 48 8B EC 48 83 EC 70 48 C7 45 F0 FE FF FF FF 48 89 58 10 48 89 70 18 41 8B F1 49 "
+    "8B F8 4C 8B F2 41 83 F9 01 7C 1A 41 8B 40 08 C1 E8 06 A8 01 74 09 49 8B 40 10 4C 8B 00 EB 09 4D 8B 40 10",
+    0, 0xA137A0, 0};
+// The call of a script function with GFx arguments (0x140A1486C): the argument stack's alloc (call +0x73) and
+// constructor (+0x85), push (+0xDF: consumes the reference), GFx -> script value typed (+0x19C: (Value** out,
+// GFx::Value*, type, movie)), pop (+0x298), the stack's destructor (+0x502) and free (+0x50A, also the game's free for
+// its std::string buffers). The function: vtable +8 parameter count, +0x30 untyped, +0x38 invoke(fn, object, stack, 0).
+inline constexpr PatchSpec kScriptCallArgs{
+    "script.callArgs",
+    "48 8B C4 44 89 48 20 4C 89 40 18 48 89 50 10 48 89 48 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 68 B9 48 81 EC "
+    "E8 00 00 00 48 C7 45 DF FE FF FF FF 41 8B D9 4D 8B E0 4C 8B FA 48 8B 75 77",
+    0, 0xA1486C, 0};
 // WorldObject::executeEvent(object, const Name* event) -> bool (script obj.executeEvent): runs the object's own script
 // handler and every listener attached to the object (VisScript AttachEventModules), as the objects' scripts do.
 // Its first call (+0x1D, E8) is the script-function call by name (0x140105480: obj, const Name* function -> true when
@@ -2034,7 +2072,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunCascadeFitDone, kLightFade, kActorLightRelease, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
@@ -2043,7 +2081,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kLevelUpCheck,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate, kItemGetName, kNameAssign,
-                                 kFindObjectByName, kExecuteEvent, kVisScriptCall, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef,
+                                 kFindObjectByName, kScriptExternalA, kScriptCallArgs, kExecuteEvent, kVisScriptCall, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kEventRaise, kEnhancementApply, kItemCanAddTo, kStackCanAddTo,
                                  kCineModuleInput,

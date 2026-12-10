@@ -58,6 +58,9 @@ void* AssetFor(void* item, uint64_t visualHash);
 // cloth sub-visuals) Death's visual has and how many of them are in the preview's scene, i.e. drawn there. false: no
 // preview of Death is open (or the preview hooks aren't installed). Game thread.
 bool PreviewParts(int& parts, int& inPreview);
+// The world attachment map of obj's world: up to `cap` {child, parent} pairs into out; -1 if it can't be read. Test
+// probes (dusttest: Dust perched on Death). Game thread.
+int AttachmentPairs(void* obj, void* (*out)[2], int cap);
 
 // Photo mode (menu/photomode.cpp): hide Death. Every body of his: the player character and, while Soul Splitter has
 // him split, the other soul and his stone body too (the split's DeathSplitter, effecthidelogic.h deathbodies). Of each,

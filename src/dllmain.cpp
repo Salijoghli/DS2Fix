@@ -30,6 +30,7 @@
 #include "splitaimtest.h"
 #include "gfxtest.h"
 #include "horsetest.h"
+#include "dusttest.h"
 #include "hudalwaystest.h"
 #include "hudhidetest.h"
 #include "enemyinfotest.h"
@@ -120,6 +121,7 @@
 #include "fixes/gnomad.h"
 #include "fixes/ngplus.h"
 #include "fixes/chestbands.h"
+#include "fixes/dust.h"
 #include "fixes/dialogskip.h"
 #include "fixes/menustuck.h"
 #include "fixes/resolution.h"
@@ -222,6 +224,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::sacrificefire::Install();    // after sacrificescript: logs carried-over abilities firing in combat
     fixes::gnomad::Install();  // lost GnoMAD scythe (#53)
     fixes::ngplus::Install();  // the end-game NG+ pop-up on an NG+ save too; after itemhelp (window names)
+    fixes::dust::Install();  // Dust frozen in the air with no wander target: sent back to Death
     fixes::chestbands::Install();  // chests from level 21 roll their 17-20 band (loaded loot tables, in memory)
     fixes::dialogskip::Install();  // Space line skip lost after a talk (game bug)
     fixes::appearance::Install();
@@ -235,6 +238,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     gfxtest::Install(g_dir);  // after postfx: its capture must see the film grain; nothing without the flag file
     bgtest::Install(g_dir);   // background-running test probe; nothing without the flag file
     horsetest::Install(g_dir);  // horse / Redemption test; nothing without the flag file
+    dusttest::Install(g_dir);   // Dust while riding Despair; nothing without the flag file
     combotest::Install(g_dir);  // key combo modifier test; nothing without the flag file
     jumptest::Install(g_dir);   // jump camera hold test; nothing without the flag file
     lifttest::Install(g_dir);   // moving platform camera test; nothing without the flag file
@@ -334,6 +338,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         dxvktest::InstallEarly(g_dir);     // renderer probe; its renderer= override before the setting is read
         fixes::renderer::InstallEarly(g_dir);  // [Graphics] Renderer: Vulkan hands Direct3DCreate9 to DXVK
         d3d9hook::InstallEarly();          // Direct3DCreate9 -> CreateDevice/Reset/Present
+        gfxtest::InstallEarly(g_dir);      // DS2Fix_gfxtest "watch": sun atlas draw counting (test only)
         // The shadow maps are created right after the device, possibly before InitHooks gets to it.
         d3d9hook::SetBeforeCreateDevice(&fixes::shadows::Install);
         input::InstallEarly();             // XInput; DirectInput is wrapped by the dinput8 proxy

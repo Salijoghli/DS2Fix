@@ -15,3 +15,5 @@ place=runedoor: goto=Z3_LD_Rm12/Z3_LD_Rm12_KillRegion_Spwn_12
 place=runedoor2 shadow: goto=Z3_LD_Rm12/Z3_LD_Rm12_KillRegion_Spwn_11
 # Weeping Crag (Z1_OS_06), by Vulgrim's first serpent hole: shadows and AO reported to vanish at some view angles (TODO).
 place=weepingcrag: goto=Z1_OS_06/18694,764,13090
+# The user's screenshots 2026-12-10: the canyon wall's shade gone when the camera turns (Z1_OS_06; TODO).
+place=shadowdir: goto=Z1_OS_06/14970,-1754,13066

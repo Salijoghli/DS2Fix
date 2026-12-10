@@ -197,7 +197,19 @@ int g_numJumps = 0, g_jumpKey = 0, g_jumpFrames = 0;
 bool g_logAll = false;
 // `stopafter=<n>`: no more gear presses once n hooks were grabbed (a press with no hook in reach halts Death in the
 // air: `GhostHook - Grab Air` -> `Grab Air Miss` -> Fall, so mashing past the last hook drops him).
-int g_stopAfter = 0;  // `logall=1`: a line per frame in every state (jumps, falls, ledges), not only traversal ones
+int g_stopAfter = 0;
+// `polejump=<s>`: press Jump once that long after Death got onto a climbable pole / pillar (RN02a: the pillars between
+// hooks 3 and 4 and after hook 7); Forward stays as the try has it. Between tries Death is taken off a pole with Jump
+// presses before the teleport (a teleport while on a pole leaves him in `PoleClimb Idle` in mid air, deaf to Jump).
+double g_poleJump = 0, g_poleT = 0;
+bool g_poleJumped = false;
+int g_poles = 0, g_capPoles[kMaxCaps] = {};
+int g_grabsSincePole = 0;
+// `rest=x,y,z`: before each try Death is put there (on the ground) and the try waits until he has stood out of every
+// jump / fall / hook / traversal state for 0.5 s, so no state of the last try carries over into the teleport to `place`.
+float g_rest[3] = {};
+bool g_haveRest = false, g_restPlaced = false, g_restDone = false;
+double g_restT = 0, g_restOk = 0;  // `stopafter` counts the hooks since the last pole catch (presses go on after a pillar)  // `logall=1`: a line per frame in every state (jumps, falls, ledges), not only traversal ones
 // `scan=<radius>` (+ `scanlayer=<n>[,..]`, default 0x16 = the wall-run query's layer; `scanat=x,y,z`, default Death's
 // position): one overlap query per layer when the round starts; logs every object found (type, point, normal).
 float g_scanRadius = 0, g_scanAt[3] = {}, g_scanStep = 0, g_scanZ[8] = {0, 300, 600};
@@ -341,6 +353,7 @@ void StartRun(void* chr) {
     g_minDist = 1e9f;
     g_altHighNow = false;
     g_hitchDone = false, g_momentFrames = 0, g_prevOk = false, g_jumpFrames = 0, g_hitchSeen = 0;
+    g_poleT = 0, g_poleJumped = false, g_poles = 0, g_grabsSincePole = 0;
     g_m = Measure{};
     g_tryHitch = g_numHitch ? g_hitchMs[g_run % g_numHitch] : 0;
     if (g_numMoments) g_moment = g_moments[(g_numHitch ? g_run / g_numHitch : g_run) % g_numMoments];
@@ -367,8 +380,9 @@ void Finish() {
     bool ok = true;
     for (int i = 0; i < g_numCaps; ++i) {
         char b[200];
-        std::snprintf(b, sizeof b, "%s%s: %d nub grab(s) in %d tries, %d zip(s), %d wall run(s)", i ? "; " : "",
-                      CapName(g_caps[i]).c_str(), g_capGrabs[i], g_capTries[i], g_capZips[i], g_capWall[i]);
+        std::snprintf(b, sizeof b, "%s%s: %d nub grab(s) in %d tries, %d zip(s), %d wall run(s), %d pole catch(es)",
+                      i ? "; " : "", CapName(g_caps[i]).c_str(), g_capGrabs[i], g_capTries[i], g_capZips[i],
+                      g_capWall[i], g_capPoles[i]);
         why += b;
         if (i && g_capGrabs[i] < g_capGrabs[0]) ok = false;
     }
@@ -414,10 +428,10 @@ void EndRun(const char* why, const float p[3]) {
     for (int i = 0; i < g_numNubs; ++i)
         if (g_grabbed[i]) grabbed += (grabbed.empty() ? "" : ",") + std::to_string(i + 1);
     logger::Info("SwingTest: try {} at {} ended ({}) at ({:.0f}, {:.0f}, {:.0f}) after {:.2f} s, {} frames: {} click(s), "
-                 "{} zip(s), {} nub grab(s) [nubs {}], {} zip(s) ended without a grab, {} wall run(s), closest to a "
-                 "nub {:.0f}; states: {}",
+                 "{} zip(s), {} nub grab(s) [nubs {}], {} zip(s) ended without a grab, {} wall run(s), {} pole "
+                 "catch(es), closest to a nub {:.0f}; states: {}",
                  g_run + 1, CapName(g_caps[g_cap]), why, p[0], p[1], p[2], g_t, g_frames, g_clicks, g_zips, g_grabs,
-                 grabbed.empty() ? "none" : grabbed, g_zipOther, g_wallRuns, g_minDist, g_chain);
+                 grabbed.empty() ? "none" : grabbed, g_zipOther, g_wallRuns, g_poles, g_minDist, g_chain);
     MeasureEnd(p);
     if (g_tryHitch)
         logger::Info("SwingTest: try {} at {}: {} ms frame {} {}", g_run + 1, CapName(g_caps[g_cap]), g_tryHitch,
@@ -425,6 +439,7 @@ void EndRun(const char* why, const float p[3]) {
     g_capGrabs[g_cap] += g_grabs;
     g_capZips[g_cap] += g_zips;
     g_capWall[g_cap] += g_wallRuns;
+    g_capPoles[g_cap] += g_poles;
     ++g_capTries[g_cap];
     g_capChains[g_cap] += (g_capChains[g_cap].empty() ? "" : " || ") + g_chain;
     if (++g_run >= g_runs) {
@@ -434,8 +449,11 @@ void EndRun(const char* why, const float p[3]) {
     void* chr = fixes::cheats::dev::Player();
     g_step = Step::Align;  // settles (and turns the camera with camera=1) before the next try
     g_alignT = 0, g_alignLast = NAN, g_settleT = 0;
+    g_restPlaced = g_restDone = false, g_restT = g_restOk = 0;
     fixes::framelimiter::SetTestGameplayCap(60);
-    if (chr) SetPos(chr, g_place);
+    char cur[96] = "";
+    if (chr) fixes::cutsceneskip::MoveStateNameOf(chr, cur, sizeof cur);
+    if (chr && !std::strstr(cur, "Pole")) SetPos(chr, g_place);  // on a pole: Align jumps him off first
 }
 
 // `scan=`: what the wall-run query (layer 0x16) and other layers find around a spot. Logs each object once: its type
@@ -638,6 +656,7 @@ void OnTick() {
         }
         g_step = Step::Align;
         g_alignT = 0, g_alignLast = NAN, g_settleT = 0;
+        g_restPlaced = g_restDone = false, g_restT = g_restOk = 0;
         SetPos(chr, g_place);
         return;
     }
@@ -648,6 +667,34 @@ void OnTick() {
         // direction over (the grab turned Death back toward where he was before the move, 2026-12-10).
         char cur[96];
         fixes::cutsceneskip::MoveStateNameOf(chr, cur, sizeof cur);
+        if (StartsWith(cur, "KillRegion") && g_settleT < 10) {  // the respawn moves Death: no teleport until it's over
+            g_settleT += dt;
+            return;
+        }
+        if (g_haveRest && !g_restDone && !std::strstr(cur, "Pole") && !StartsWith(cur, "KillRegion")) {
+            g_restT += dt;
+            if (!g_restPlaced) SetPos(chr, g_rest), g_restPlaced = true;
+            bool busy = HookState(cur) || std::strstr(cur, "Traversal") || std::strstr(cur, "WallRun") ||
+                        std::strstr(cur, "Jump") || std::strstr(cur, "Fall") || std::strstr(cur, "Land");
+            g_restOk = busy ? 0 : g_restOk + dt;
+            if (g_restOk >= 0.5 || g_restT > 8) {
+                g_restDone = true;
+                logger::Info("SwingTest: at rest in '{}' after {:.2f} s{}", cur, g_restT, g_restOk >= 0.5 ? "" : " (NOT settled)");
+            }
+            return;
+        }
+        if (std::strstr(cur, "Pole") && g_settleT < 6) {  // off the pole with Jump presses, then the teleport
+            static double s_lastJump = -1;
+            if (g_settleT == 0) s_lastJump = -1;
+            g_settleT += dt;
+            if (g_jumpFrames > 0 && --g_jumpFrames == 0) Jump(false);
+            if (g_jumpFrames == 0 && g_settleT - s_lastJump > 0.6 && input::IsGameActive()) {
+                Jump(true), g_jumpFrames = 3, s_lastJump = g_settleT;
+                logger::Info("SwingTest: in '{}' between tries: Jump to get off the pole", cur);
+            }
+            return;
+        }
+        if (g_jumpFrames > 0) Jump(false), g_jumpFrames = 0;
         if ((HookState(cur) || std::strstr(cur, "Traversal") || std::strstr(cur, "WallRun")) && g_settleT < 4) {
             g_settleT += dt;
             SetPos(chr, g_place);
@@ -729,10 +776,12 @@ void OnTick() {
         g_chain += (g_chain.empty() ? "" : " > ") + std::string(st);
         if (StartsWith(st, "GhostHook - Zip")) ++g_zips;
         if (g_clicks && (std::strstr(st, "Grab Ceiling") || std::strstr(st, "BeamNub Grab"))) {
-            ++g_grabs;
+            ++g_grabs, ++g_grabsSincePole;
             if (nub >= 0) g_grabbed[nub] = true;
         }
         if (std::strstr(st, "WallRun") && !StartsWith(st, "GhostHook")) ++g_wallRuns;
+        if (std::strstr(st, "Pole") && !std::strstr(g_state, "Pole"))
+            ++g_poles, g_poleT = 0, g_poleJumped = false, g_grabsSincePole = 0;
         if (StartsWith(g_state, "GhostHook - Zip") && !std::strstr(st, "BeamNub") && !StartsWith(st, "GhostHook - Zip"))
             ++g_zipOther;
         strncpy_s(g_state, st, _TRUNCATE);
@@ -749,10 +798,10 @@ void OnTick() {
     if (g_logAll || HookState(st) || std::strstr(st, "WallRun") || std::strstr(st, "Traversal") ||
         (g_zips && (std::strstr(st, "Jump") || std::strstr(st, "Fall"))))
         logger::Info("SwingTest:   f{} dt {:.4f} '{}' pos ({:.0f}, {:.0f}, {:.0f}) moved {:.1f} ({:.0f} u/s, horizontal "
-                     "{:.0f}, up {:.0f}) heading {:.0f} camera {:.0f} target {:.0f}",
+                     "{:.0f}, up {:.0f}) heading {:.0f} camera {:.0f} target {:.0f} (type {} valid {})",
                      g_frames, dt, st, p[0], p[1], p[2], moved, gdt > 0 ? moved / gdt : 0.0,
                      gdt > 0 ? hmoved / gdt : 0.0, gdt > 0 ? dz / gdt : 0.0, Heading(chr), CamYaw(),
-                     std::isfinite(tpos[0]) ? Dist(p, tpos) : -1.f);
+                     std::isfinite(tpos[0]) ? Dist(p, tpos) : -1.f, ttype, tvalid ? 1 : 0);
     // One long frame at the try's moment.
     if (g_tryHitch && !g_hitchDone) {
         bool at = false;
@@ -784,7 +833,7 @@ void OnTick() {
     }
     // Press the gear button when a target is in reach.
     if (g_t >= g_click && g_clickFrames == 0 && (g_mash || (tvalid && ttype)) && !BusyState(st) && g_t - g_lastClick > 0.35 &&
-        (!g_stopAfter || g_grabs < g_stopAfter) && input::IsGameActive()) {
+        (!g_stopAfter || g_grabsSincePole < g_stopAfter) && input::IsGameActive()) {
         Gear(true);
         g_clickFrames = 3;
         g_lastClick = g_t;
@@ -793,6 +842,16 @@ void OnTick() {
                      std::isfinite(tpos[0]) ? Dist(p, tpos) : -1.f);
     }
     if (g_jumpFrames > 0 && --g_jumpFrames == 0) Jump(false);
+    if (std::strstr(st, "Pole")) {
+        g_poleT += dt;
+        if (g_poleJump > 0 && !g_poleJumped && g_poleT >= g_poleJump && g_jumpFrames == 0 && input::IsGameActive()) {
+            g_poleJumped = true;
+            Jump(true);
+            g_jumpFrames = 3;
+            logger::Info("SwingTest: +{:.3f} s pole jump in state '{}' at ({:.0f}, {:.0f}, {:.0f}) heading {:.0f} camera "
+                         "{:.0f}", g_t, st, p[0], p[1], p[2], Heading(chr), CamYaw());
+        }
+    }
     for (int j = 0; j < g_numJumps; ++j)
         if (g_t >= g_jumpAts[j] && g_t - dt < g_jumpAts[j] && input::IsGameActive()) {
             if (g_jumpFrames > 0) Jump(false);
@@ -803,6 +862,7 @@ void OnTick() {
         }
     if (g_t >= g_runtime) return EndRun("time", p);
     if (p[2] < g_place[2] - 1500) return EndRun("fell", p);
+    if (StartsWith(st, "KillRegion")) return EndRun("fell into a kill region", p);
 }
 
 bool ParseVec(const char* s, float v[3]) {
@@ -830,7 +890,8 @@ bool Parse(const char* buf) {
     g_alignKnown = false, g_padRX = 0;
     g_padStick = 1, g_padButton = 0, g_padTrigger = 2, g_padFwd = g_padGear = false;  // the game's gear button: RT
     g_cap = g_run = 0;
-    for (int i = 0; i < kMaxCaps; ++i) g_capGrabs[i] = g_capTries[i] = g_capZips[i] = g_capWall[i] = 0, g_capChains[i].clear();
+    for (int i = 0; i < kMaxCaps; ++i)
+        g_capGrabs[i] = g_capTries[i] = g_capZips[i] = g_capWall[i] = g_capPoles[i] = 0, g_capChains[i].clear();
     if (const char* s = std::strstr(buf, "delay=")) g_delay = std::clamp(std::atof(s + 6), 0.0, 1200.0);
     if (const char* s = std::strstr(buf, "click=")) g_click = std::clamp(std::atof(s + 6), 0.0, 10.0);
     if (const char* s = std::strstr(buf, "runtime=")) g_runtime = std::clamp(std::atof(s + 8), 1.0, 60.0);
@@ -845,6 +906,8 @@ bool Parse(const char* buf) {
     if (const char* s = std::strstr(buf, "camera=")) g_align = std::atoi(s + 7) != 0;
     if (const char* s = std::strstr(buf, "camoff=")) g_camOff = static_cast<float>(std::clamp(std::atof(s + 7), -180.0, 180.0));
     bool placeOk = false;
+    g_haveRest = false;
+    if (const char* s = std::strstr(buf, "rest=")) g_haveRest = ParseVec(s + 5, g_rest);
     if (const char* s = std::strstr(buf, "place=")) placeOk = ParseVec(s + 6, g_place);
     if (const char* s = std::strstr(buf, "face=")) g_haveFace = ParseVec(s + 5, g_face);
     if (const char* s = std::strstr(buf, "nubs=")) {
@@ -925,6 +988,8 @@ bool Parse(const char* buf) {
     g_logAll = false;
     g_stopAfter = 0;
     if (const char* s = std::strstr(buf, "stopafter=")) g_stopAfter = std::clamp(std::atoi(s + 10), 0, 20);
+    g_poleJump = 0;
+    if (const char* s = std::strstr(buf, "polejump=")) g_poleJump = std::clamp(std::atof(s + 9), 0.0, 30.0);
     if (const char* s = std::strstr(buf, "logall=")) g_logAll = std::atoi(s + 7) != 0;
     g_scanRadius = 0, g_haveScanAt = false, g_numScanLayers = 0;
     if (const char* s = std::strstr(buf, "scan=")) g_scanRadius = static_cast<float>(std::clamp(std::atof(s + 5), 0.0, 20000.0));

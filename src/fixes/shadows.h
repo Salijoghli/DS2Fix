@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 
 namespace fixes::shadows {
 // Idempotent; called from the hook thread and from the D3D9 CreateDevice hook (whichever runs first), so the hook
@@ -33,6 +34,7 @@ struct CascadeFit {
     float rows[3][3];
     float eye[3];
     float nearZ, farZ, width, height;
+    float gameNearZ;  // the near plane the game fitted (nearZ differs only in the self-test's comparison frames)
 };
 struct FitSnapshot {
     uint32_t serial;     // counts up per completed set of fits
@@ -51,4 +53,42 @@ struct EyeStats {
     float extraMax;   // the largest move (world units)
 };
 EyeStats GetEyeStats();
+
+// Sun cascade near plane probe (graphics self-test only, see shadows.cpp): the game fits each cascade's depth range to
+// the view slice; the self-test pulls the near plane back toward the shadow camera for a comparison frame
+// (SetTestPullNear; SetTestNearPull: how far in units, <= 0 = all the way), or empties the range (SetTestNoCasters:
+// no caster drawn, the frame without sun shadows). Any thread.
+bool CascadeNearHooked();
+void SetTestNearPull(float units);
+void SetTestPullNear(bool on);
+void SetTestNoCasters(bool on);
+// Sun shadow setup probe (graphics self-test): counters since the start (any thread reads). entries = calls of the
+// sun shadow setup; the early-outs are counted by the first check that fails (disabled +0x18, intensity <= 0.01
+// +0x24, the view's flag +0x14 zero); setups = reached the light rotation (a view sun slot was free); fits = cascade
+// fits; last* = the values at the last entry (the sun's flags and intensity, its shadow flag +0x19).
+struct SetupStats {
+    uint32_t entries, offDisabled, offIntensity, offView, setups, fits;
+    int lastEnabled, lastShadows, lastViewFlag;
+    float lastIntensity;
+};
+SetupStats GetSetupStats();
+// The sun setup calls after sequence number `afterSeq` (= SetupStats::entries at an earlier read; the last 16 at most):
+// "[sun <addr> view <addr> en <0/1> sh <0/1> in <intensity> SLOT|no slot]" each (SLOT = it got the view's one sun slot
+// and set up its shadow cascades).
+std::string SetupEntriesSince(uint32_t afterSeq);
+uintptr_t LastSetupView();
+uintptr_t LastSetupSun();   // the sun data of the last sun setup call (0 before one)  // the view of the last sun setup call (0 before one)
+// Zone types round the camera (graphics self-test probe, see shadows.cpp). Any thread.
+struct ZoneStats {
+    bool hooked;
+    uint32_t frames;    // zone updates given to the view
+    int lastCombined;   // the combined type the game gave the view (1 = sun with shadow, 2 = without, 0 = no sun)
+    unsigned lastMask;  // zone types round the camera at the last update (bit per type)
+};
+ZoneStats GetZoneStats();
+struct NearStats {
+    uint32_t pulls;   // cascade fits whose near plane was moved
+    float pullMax;    // the largest move (world units)
+};
+NearStats GetNearStats();
 }

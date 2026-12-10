@@ -9,4 +9,7 @@
 namespace gfxtest {
 // After postfx::Install, so the capture runs after the film grain is drawn. Zero cost without the flag file.
 void Install(const std::wstring& gameDir);
+// From DllMain, before the device exists: the "watch" mode's sun atlas draw counting (d3d9hook). Nothing without the
+// flag file.
+void InstallEarly(const std::wstring& gameDir);
 }  // namespace gfxtest

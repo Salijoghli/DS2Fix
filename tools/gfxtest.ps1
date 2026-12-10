@@ -33,7 +33,10 @@
   up and restored byte for byte, as for -ShadowSweep.
 
   -Cascades checks only the sun shadow cascades: the DLL orbits the camera round Death (mouse look) and at every angle
-  checks each cascade's shadow box against its slice of the rendered view (share of the slice outside the box). Runs
+  checks each cascade's shadow box against its slice of the rendered view (share of the slice outside the box), and
+  the sun shadow share of the scene against a frame without sun shadows (no caster in range) plus a frame with the
+  cascades' near plane pulled back ("Sun shadow at every camera angle": fails on a sudden drop between neighbouring
+  angles or casters clipped by the near plane; near_*_rendered / _pulled / _unlit.bmp per angle). Runs
   at the player's settings, then orbits again in the same launch with FOV x1.0 applied live for comparison (x1.0-*
   lines, not counted). Fails when the run at the player's settings fails.
 
@@ -44,6 +47,8 @@
   Captures go to one folder per place; DS2Fix_gfxtest_results.tsv has one line per verdict (place, status, check).
   With -Bisect or -Cascades, -Places gives the spot for the orbit instead: the first place's commands go into a
   DS2Fix_devtest flag file (god=1 first) and the orbit starts after 45 s of play there.
+  -OrbitExtra adds words to the orbit's flag file: "mount" (orbit on Despair, the horse camera), "nearpull=<units>"
+  (-Cascades: how far the near plane fix pulls the sun cascades' near plane back; default to the shadow camera).
 
   -Renderers DirectX9,Vulkan repeats the run (one launch each) with [Graphics] Renderer set for that launch only (the
   DS2Fix_dxvktest flag file's renderer=, never written to DS2Fix.ini) and checks which d3d9.dll drew it.
@@ -68,6 +73,7 @@ param(
     [string[]]$Places,
     [string[]]$Renderers,
     [string]$OutDir,
+    [string]$OrbitExtra = '',
     [int]$TimeoutSec = 600
 )
 
@@ -264,6 +270,7 @@ try {
     # -Bisect / -Cascades with -Places: those modes orbit where Death stands, so the first place's commands go into a
     # DS2Fix_devtest flag file (god mode, saves blocked, the travel) and the orbit starts after 45 s of play there.
     $orbitMode = $(if ($Bisect) { 'bisect' } elseif ($Cascades) { 'cascades fov1' } else { '' })
+    if ($orbitMode -and $OrbitExtra) { $orbitMode += " $OrbitExtra" }
     if ($orbitMode -and $placeLines.Count) {
         $script:orbitPlace = ($placeLines[0] -replace '^place=[^:]*:', '').Trim()
         Write-Host "orbit at $($placeLines[0])"
