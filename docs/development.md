@@ -784,8 +784,7 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    for `ui_hud/!button_cancel-nopack.dds` (`cutscenelogic::PromptShowsClick`) hands the lookup `mouse_button1` instead
    (the mouse with its left button lit, in the same PC package: the text prompts' `M_1` icon). The menus' Back
    (`ui_core/...`) keeps Esc; a pad never reaches this branch. Logged for the first lookups: `CutsceneSkip: UI_CANCEL
-   picture for <file>: the left click (skip prompt)` / `the game's (Esc)`. F2 Dev > Testing "Skip prompt shows the
-   click" switches it (from the next level load) until confirmed.
+   picture for <file>: the left click (skip prompt)` / `the game's (Esc)`.
 6. Esc / Start after any scene (Esc now only pauses, so for Esc this covers a press meant for the pause menu whose
    scene ended before its release, and leaving an NPC dialogue): the game opens its pause menu on the pause key's
    release, so a press that skips a
@@ -3847,8 +3846,6 @@ the popup row and the keyboard are dead on PC. DS2Fix switches both back on:
   (GetEnteredGamepadTextInput) goes through `renamelogic::Sanitize` and the same write. When Steam's keyboard isn't
   available the in-place editor opens: a pad-only player can open and close it (A / B) but can't type a name; an
   on-screen picker for the pad is left out for now.
-- **F2 Dev > Testing** "Rename: Change Name on maxed possessed weapons" (on; session only) turns the row and the
-  editor off (the game's PC popup) until the feature is confirmed.
 - Log lines: `Rename: installed (...)`, `Rename: item popup: Change Name shown (row N, level L of C)`, `Rename: the
   movie asks for a name (...)`, `Rename: editor open for <container> <index> (...)`, `Rename: character U+XXXX
   refused (...)`, `Rename: weapon named "..." (now shown as "...")` / `name cleared`, `Rename: editor closed (...)`.
