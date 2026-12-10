@@ -166,6 +166,17 @@ inline bool Valid(const std::u16string& name) {
 // Upgrade row: possessedLevel < possessedLevelCap is upgradable).
 inline bool OfferRename(bool possessed, int level, int cap) { return possessed && cap > 0 && level >= cap; }
 
+// The popup's greyed Upgrade row (id "upgradefail", the movie's own row for a possessed weapon at its cap) on a
+// possessed weapon at its level cap: Rename = it becomes "Change Name" (no name yet), Remove = it goes (named: naming
+// is once, and a greyed row that only plays the error sound tells nothing), Keep = not a maxed possessed weapon (left
+// as the game built it). `hide`: the F2 switch "Rename: no greyed Upgrade on a maxed weapon" (off = the row stays).
+enum class UpgradeRow { Keep, Rename, Remove };
+inline UpgradeRow UpgradeFailRow(bool possessed, int level, int cap, bool named, bool hide = true) {
+    if (!OfferRename(possessed, level, cap)) return UpgradeRow::Keep;
+    if (!named) return UpgradeRow::Rename;
+    return hide ? UpgradeRow::Remove : UpgradeRow::Keep;
+}
+
 // The movie asks for a name (parent.nameWeapon) after every level-up of an unnamed possessed weapon. The editor opens
 // only when that level-up made the weapon maxed and it still has no name. `fromLevelUp`: the call came right after
 // the level-up choice (parent.selectPossessedOption for the same item); otherwise it is the popup row (only shown on
