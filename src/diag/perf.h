@@ -81,6 +81,13 @@ void OnBeforeReset();
 // Any thread (the CPU probe names threads with them).
 void ThreadIds(unsigned long& game, unsigned long& render, unsigned long& present);
 
+// Running totals since startup, frames outside loads only (the CPU probe takes per-window deltas). Any thread.
+struct Totals {
+    uint64_t frames = 0;
+    double frameMs = 0, ms[kCpuCount] = {};
+};
+Totals RunningTotals();
+
 // framelimiter: start of every Game::Tick (closes the previous frame's numbers).
 void EndFrame();
 // The frame that just ended, as text for the long frame line: "game tick .. ms (game thread CPU ..), Present ..".

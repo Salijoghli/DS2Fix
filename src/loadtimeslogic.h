@@ -191,6 +191,10 @@ inline std::string BaseName(const std::string& path) {
 
 // A window name that is one of the game's loading screens (ui_core/loadingscreen, ui_core/loadingscreenmainmenu,
 // ui_core/loadingscreen_white, ui_core/loadingscreen_loadgame, ui_dlc/dlc_loadingscreen).
+// The Sleep / wait import hooks time the game's calls only while a load (or the startup) is followed, or the CPU probe
+// lists the call sites; outside loads that bookkeeping served nobody (~90,000 calls a second in gameplay).
+inline bool TimeCalls(bool loadOn, bool startupOn, bool probe) { return loadOn || startupOn || probe; }
+
 inline bool IsLoadingScreen(const std::string& window) { return window.find("loadingscreen") != std::string::npos; }
 // The title screens: the start screen ("press any key", ui_shell/startmenu*) and the main menu (ui_shell/mainmenu).
 inline bool IsTitleScreen(const std::string& window) {

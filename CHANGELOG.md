@@ -35,6 +35,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   **Change Name**. The editor still opens by itself after the last level-up; leaving the name empty keeps the offer.
 
 ### Fixes
+- **Less background work in gameplay**: the load timing no longer times the game's waits outside loads (tens of
+  thousands of calls a second); the load lines in DS2Fix.log are unchanged.
 - **Speaker names for Absalom's fight lines** (`[Subtitles] SpeakerNames`): his taunts in the fight had no name
   because the DLC's Hunter has the same recordings; they are now named by where you are: Absalom in his fight and the
   Crucible, the Hunter in the Demon Lord Belial DLC. The same for Thane's shop lines, which the Mad Smith shares. Also

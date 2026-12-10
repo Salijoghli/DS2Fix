@@ -201,7 +201,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         fixes::loadtimes::InstallEarly(g_dir);  // file / Sleep imports (load times, buffered archive reads)
         // Data only (no hook), before the game starts its sound engine.
         fixes::audio::InstallEarly();
-        fixes::workers::InstallEarly();  // before WinMain starts the job system
+        fixes::workers::InstallEarly(g_dir);  // before WinMain starts the job system
 
         if (HANDLE t = CreateThread(nullptr, 0, InitHooks, nullptr, 0, nullptr)) CloseHandle(t);
     } else if (reason == DLL_PROCESS_DETACH) {

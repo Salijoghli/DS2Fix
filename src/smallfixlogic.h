@@ -8,7 +8,11 @@ namespace smallfix {
 
 // ---- many-core CPUs (fixes/workers.cpp, known bug #72): the job system sees at most this many processors ----
 constexpr uint32_t kMaxProcessors = 8;
-inline uint32_t CappedProcessors(uint32_t n) { return n <= kMaxProcessors ? n : kMaxProcessors; }
+// cap: the measurement probe's lower cap (DS2Fix_workerstest, 2..8); anything else means the normal cap.
+inline uint32_t CappedProcessors(uint32_t n, uint32_t cap = kMaxProcessors) {
+    if (cap < 2 || cap > kMaxProcessors) cap = kMaxProcessors;
+    return n <= cap ? n : cap;
+}
 
 // ---- BFA (fixes/achievements.cpp, #54): unlock "BFA" once every other achievement on Steam is unlocked ----
 enum class Bfa { kWait, kDone, kUnlock };  // something left / BFA already unlocked (stop checking) / unlock it now
