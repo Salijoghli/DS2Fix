@@ -64,7 +64,8 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   the mouse wheel still switches gear after a load, a fast travel and a Soul Splitter split / rejoin.
 
 - [x] **Rename a fully upgraded possessed weapon** (2026-12-08, user request; branch work/rename): built as the (probe PASS 2026-12-08, session 6) Scope confirmed by the user 2026-12-08: possessed weapons at max level only.
-  game's own UserCustomName (docs/development.md, How weapon renaming works). F2 switch dropped (v0.7.0). Checks: (1) probe `DS2Fix_renametest` (docs/test-recipes.md, Weapon renaming): popup row,
+  game's own UserCustomName (docs/development.md, How weapon renaming works). F2: "Rename: Change Name on maxed
+  possessed weapons". Checks: (1) probe `DS2Fix_renametest` (docs/test-recipes.md, Weapon renaming): popup row,
   typing with the menu key in the name, Enter / Esc / empty name, the longest name fits the header (first test
   2026-12-08: all passed except a 32 x W name cut off in the header; fixed on work/rename2: measured in the Label's
   TextField), name read back from the item, grid and header; `RenameTest: RESULT PASS`. (2) By hand: a real name, then save, back to the title, Continue: the
@@ -102,11 +103,12 @@ Cutscene skip options (2026-12-06/07; Mod Settings > Controls > Scenes):
   unchanged. Probe: `DS2Fix_cutscenetest` `first=3` (scenes 3 and 5). Test sessions 2026-12-07: passed in a short
   scene (prompt shown and hidden) and in Z5_WS_Cinema17a (prompt shown and hidden). Open: a video; the user's feel.
   Seen once: in a story cutscene a W / Enter press sometimes didn't bring up the prompt (a click did); look into it.
-- [x] **Skip prompt shows the left click** (confirmed 2026-12-08, user screenshot) (keyboard / mouse) instead of Esc, in story cutscenes and the short
+- [x] **Skip prompt shows the left click** (confirmed 2026-12-08, user screenshot; drop the F2 switch) (keyboard / mouse) instead of Esc, in story cutscenes and the short
   scenes; the pause menu's Back keeps Esc (work/icons, 2026-12-07: the picture is chosen when the HUD loads; checked
   by screenshot in a DS2Fix scene, the mouse with its left button lit; menus' footers kept Esc). Log:
   `CutsceneSkip: UI_CANCEL picture for ui_hud/!button_cancel-nopack.dds: the left click (skip prompt)`. To confirm:
-  how it looks to the user (story cutscene Z5_WS_Cinema17a: shown, test session 2026-12-07-2). F2 switch dropped (v0.7.0).
+  how it looks to the user (story cutscene Z5_WS_Cinema17a: shown, test session 2026-12-07-2). F2: "Skip prompt shows the click" (applies at the next level
+  load).
 
 Gear icon after scrolling off Soul Splitter (2026-12-07): back to the gear under it showed Soul Splitter; now
 another gear, then the real one 2 frames later. Test session 2026-12-07-3: 6 of 6 (Deathgrip, Voidwalker).
@@ -199,12 +201,12 @@ Open decisions:
 
 ## Open
 
-### Release 0.7.0 (next; user decision 2026-12-08: one big release)
-- [ ] Captions redesign and weapon renaming merged and checked in game (agents running).
-- [ ] A test session over the open In progress items a session can reach (probes: balls, Foundry, climb, Phasewalker,
+### Release 0.7.0 (released 2026-12-08)
+- [x] Weapon renaming merged and checked in game; the captions redesign is merged but stays disabled (in-game test later).
+- [x] A test session over the open In progress items a session can reach (probes: balls, Foundry, climb, Phasewalker,
   scene skips, no blur at 0 % shake, flash reduction, pause menu rows); the user: controller, feel items.
-- [x] Drop the F2 Testing switches of confirmed fixes (Skip prompt shows the click, weapon renaming).
-- [ ] Unreleased -> 0.7.0 in CHANGELOG, README (confirmed features only), a clean run from the release zip.
+- [x] Drop the F2 Testing switches of confirmed fixes (Skip prompt shows the click, ...).
+- [x] Unreleased -> 0.7.0 in CHANGELOG, README (confirmed features only), a clean run from the release zip.
 
 ### Before 1.0
 - [x] **Soul Splitter hitch** (2026-12-08, work/splithitch): not DS2Fix's. The split's 40-60 ms is the game creating
@@ -267,10 +269,32 @@ Open decisions:
   - Wishes: a separate **Hide gear icon** row under HUD (done, Unreleased); rotate Death in the inventory by dragging with the mouse (built, In progress).
 
 ### After 1.0
-- [ ] **Soul Splitter split frame** (2026-12-08): each split is one 50-65 ms frame, ~40 ms of it the game building
-  the second body inside its "set active gear" (object tree copy, allocations, ~1,100 fresh pages; vanilla, also
-  from the Tab radial). Idea: prepare that memory ahead in a quiet moment (no change to how the body is built);
-  measure the gain first (maybe 5-15 ms), then decide. Not before 0.7.
+- [ ] **Soul Splitter split frame** (2026-12-08, work/splitread): read in full (docs/development.md Performance, item
+  2): each split builds both souls anew; per soul Death's inventory is deep-copied onto it, and binding it to the
+  world copied Death's inventory, quests and gifts into the game's player record, twice per split. Done: that record
+  copy once per split (F2 Testing "Soul Splitter: Death's data stored once per split"): 40 -> 35 ms per split. Check
+  in game: split, plates, rejoin, a map load / save after splits feel and work as before. Checked and dropped
+  (work/soulinv, docs/development.md): a partial inventory copy for the souls (the menu works while split and an equip
+  there is passed on to the souls by finding the item in their inventories: they need every item), keeping the souls
+  between splits (nothing keeps them in step).
+  Smoother split (2026-12-09, work/splitsmooth; every option measured, table in docs/development.md Performance item 2;
+  33 ms of game work per split now: record store 8, inventory clones 10.6, inventory add 7.3, bodies ~6.5):
+  - [x] Record store: done (2026-12-09): no store inside the split, a catch-up a frame later only if the game's own
+    store after the split doesn't come, skipped stores' in-flight gilt replayed (F2 "Soul Splitter: Death's data
+    stored after the split"): 32.8-33.5 -> 24.9-27.0 ms per split. Check in game: split / rejoin / plates, the
+    character menu while split, a map load and a save after splits; gilt from pickups in flight at a split.
+  - [ ] Prebuilt inventory clones for the souls, made on quiet frames once Soul Splitter is selected and after each
+    rejoin (-13.4 ms measured, 4.8-6.6 ms per clone on its own frame), thrown away on any change to Death's inventory
+    (container add / remove, menu close). With the store skipped too: ~13 ms per split (from 33).
+  - [ ] Interned-string table: 3,001 buckets for 46,570 strings (8.8 probes per lookup); a rehash to a larger table
+    is estimated at ~2 ms per split and helps the whole game. Prototype and measure.
+  - Dropped (measured or read): soul 2's copy a frame later (it holds the wrong weapon), lazy copy, shared items,
+    copying on another thread, keeping the souls, a faster allocator, pre-touching pages (0.35 ms).
+- [ ] **GearScroll: exceptions during a travel right after a rejoin** (2026-12-09, seen in the split test session):
+  five first-chance exceptions (read 0x0 in getComponent, Darksiders2.exe+0x95FBAF) during the loading screen of a dev
+  travel started 3 s after a Soul Splitter rejoin, from getActiveGear (0x1404A2B3C) called through GearScroll's "Soul
+  Splitter stays selected on the body you control" handling on a body without components. Caught, the game went on.
+  Check the body GearScroll keeps across a load (vanilla comparison: the same steps with the test/v05 build).
 - [ ] **Abyssal shoulders without the horn** (2026-12-07, a Reddit request): an option to hide only the horn on the
   Abyssal Armor's shoulder piece. Check whether the horn is a separate part of abyssala01_shoulder's mesh.
 - [ ] **Cut content** (2026-12-07, a Reddit request): find out what of the unused weapons (axes, claws) and cut

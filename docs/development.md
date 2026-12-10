@@ -476,7 +476,8 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    for `ui_hud/!button_cancel-nopack.dds` (`cutscenelogic::PromptShowsClick`) hands the lookup `mouse_button1` instead
    (the mouse with its left button lit, in the same PC package: the text prompts' `M_1` icon). The menus' Back
    (`ui_core/...`) keeps Esc; a pad never reaches this branch. Logged for the first lookups: `CutsceneSkip: UI_CANCEL
-   picture for <file>: the left click (skip prompt)` / `the game's (Esc)`.
+   picture for <file>: the left click (skip prompt)` / `the game's (Esc)`. F2 Dev > Testing "Skip prompt shows the
+   click" switches it (from the next level load) until confirmed.
 6. Esc / Start after any scene (Esc now only pauses, so for Esc this covers a press meant for the pause menu whose
    scene ended before its release, and leaving an NPC dialogue): the game opens its pause menu on the pause key's
    release, so a press that skips a
@@ -2429,12 +2430,167 @@ D3D9 timestamp queries.
    and the game's own best-fit allocator, 0x140107df8 / 0x1400fee44 / 0x1400fa674 the hottest), ~10 % in ntdll (heap)
    and 0-2 samples in DS2Fix; ~1100 page faults per split (the new body's memory), every split alike. It is the game
    creating the second body, the same call the game makes when Soul Splitter is picked in the Tab radial (not
-   measured there: the radial can't be driven by the session scripts yet), so DS2Fix can't make it cheaper or spread it. What changed: game work a DS2Fix listener
+   measured there: the radial can't be driven by the session scripts yet). What changed: game work a DS2Fix listener
    starts goes through `diag::perf::GameCallScope` (GearScroll's `UseInstant`): its time moves from `DS2Fix ... tick`
    to the game and out of the listener's own time (`perflogic::OwnTicks`, unit tested), and the long frame line adds
    `game work started by DS2Fix <ms> (Soul Splitter split / rejoin)`. Before: `DS2Fix 41.48 ms (tick 41.25 ...;
    slowest listener gearscroll.cpp:1401 41.2 ms)`; after (6 splits, same hatch): `game work started by DS2Fix 40.0-43.1
    (Soul Splitter split / rejoin); DS2Fix 0.29-1.15 ms`, frames 52-65 ms as before (the game's).
+
+   *How the split works (read 2026-12-08, work/splitread).* splitApart (0x1404EFA08; this = the DeathSplitter) looks
+   up the soul class's template (0x1400AAB38, by the name at the splitter desc +0x448) and builds the two souls with
+   0x1404EF868 (they go to DeathSplitter +0x28 / +0x20; Death himself, turned to stone, stays at +0x18). Per soul:
+   the template's vtable +0x30 instantiates it (cheap: 0.4 % of the samples), 0x1406DA3C8 hands it Death's player
+   data (+0xE18) and his VisScriptEventHandlers and sets body +0xE24 bit 0 ("split clone"), vtable +0x1B0 binds it to
+   the world (Death's world setup 0x1406D5C6C, which calls 0x14049D5D8), then 0x1404EF630 deep-copies Death's
+   **Inventory** component onto it (0x1400BD9E0, the engine's generic clone: a clone context with an old -> new
+   std::map, a new object of each node's class, then the node's vtable +0x50 copies its fields and recurses: the
+   AddRef / map lookup / best-fit allocator samples) and adds it (0x14095F9DC, which registers every item). Nothing is
+   loaded from disk and nothing is kept: each split builds both souls anew, every time alike (~1,000 fresh pages).
+   The rejoin (0x1404F0900, under 1 ms; the DeathSplitter's) builds nothing: it tears each soul down (0x1404F0AE4: control
+   back to Death, the soul taken out of the world, no inventory read), drops both soul references and then walks only
+   Death's Inventory, re-raising each equipped item's equip (item slot 0x558 for items with +0x3D0 bit 2). Nothing of a
+   soul's inventory is merged back. The next split instantiates two new souls.
+
+   A body's "store player data" (vtable slot 0x748, 0x1406DA8E4) forwards to Death for a split clone (+0xE24 bit 0:
+   +0xE18 -> +0x18 -> +0x78), and Death's store (0x1406DA90C -> 0x1404A19E4) deep-copies his Inventory,
+   QuestComponent and GiftComponent into the game app's player record (app singleton 0x141EEC2C0 -> 0x14011D704 ->
+   record class 0x1414BCA18; level / XP / stats with them): the record that carries Death across map loads. It runs
+   when a body is bound to the world (0x14049D5D8 ends with it, so once per soul), from a controller (0x14058EC8C,
+   +0xE08 = the body) and from the record's getter (0x1404A22E0, which stores before it returns the record; its
+   readers are the map loader "LoadMap" and "StartLoadRegion"). The binding reads the record only for a body with
+   +0x9C4 set (vtable +0x730), not for the souls.
+
+   Where a split's time goes (stack samples every 0.1 ms, 5 splits, ~440 samples each, times scaled to the sampled
+   48-55 ms): the record store ~9.5 ms for the first soul and ~8 ms for the second (the same Death copied twice, back
+   to back), Death's Inventory cloned onto each soul ~6 + 5.5 ms and added ~4 + 4 ms, the rest of each soul's world
+   setup ~2.5 + 2 ms, splitApart's own rest (effects, prompts) ~4 ms.
+
+   *Fix (fixes/splitstore.cpp, F2 Dev > Testing "Soul Splitter: Death's data stored once per split", on):* inline
+   hooks on splitApart (`patches::kSplitApart`) and the store (`patches::kStorePlayerData`, 0x1406DA90C): inside one
+   splitApart the first store runs, a second store of the same body is skipped (`smallfix::SplitStoreOnce`, unit
+   tested); outside a split nothing changes. The record ends with the same content (Death's, copied once, at the same
+   moment of the same frame); any later read stores again first. Measured in one launch (Ivory Citadel hatch, no
+   sampler): on 34.1-36.7 ms per split (858-968 page faults), off 39.5-41.1 ms (1027-1048); sampled with it on, the
+   second soul's store is gone and the first one's is unchanged. Split, both souls, switching body, the pressure plate
+   (the hatch scene starts), rejoin, the wheel afterwards, a map load (gear, level, gilt as before) and a clean exit
+   checked.
+
+   *The souls' inventories (read 2026-12-08, work/soulinv): a partial copy is not safe.* While split the game keeps the
+   three bodies' equipment in step. Death's class handles an inventory's "item added" / "item removed" (the Inventory
+   container calls its owner's vtable slot 0x558 from 0x1405FFC90 / 0x560 from 0x1405FFEF4; Death's 0x1406DCBC0 /
+   0x1406DD008, only while split, for items whose description has +0x263 set): an item added to one body is cloned into
+   the others (0x1406DD40C, or the stack count matched, 0x1406DD4B4), a removed one is looked up by class / name in the
+   others and removed there (0x1406DD5E0 / 0x1406DD698). Slots 0x650, 0x658, 0x700 and 0x790 (0x1406DD9EC, 0x1406DDD38,
+   0x1406DE064, 0x1406DD748) pass item actions on the same way: each finds the matching item in the other bodies'
+   inventories (by class or name) and skips a body that has none. In game (Ivory Citadel hatch, 432 items in 35 bags,
+   all of Death's weapons / armor / talismans / gear with +0x263 set): the character menu opens while split and shows
+   Death's inventory; Equip, Drop and Upgrade work there, and equipping the Possessed Double Scythes on Death while split
+   put them into the controlled soul's hands at once (the soul's own copy found by the equip pass-on). A soul without
+   Death's spare weapons and armor would keep its old weapon or armor after such an equip (and its stats with it). So
+   every equippable item is needed in each soul; the copy cost (measured per soul, hook around 0x1404EF630: 7.8-10.0 ms,
+   ~17-18 ms of a ~36 ms split) stays. Other readers of a soul's inventory seen while split (getInventory / the
+   Inventory getComponent hooked, souls only): the copy's own addComponent (0x14095FAAC), the counted-item pass after it
+   (0x1404EF6EC, via the wrapper 0x1405471E8) and 0x14053AFD8; the save and the player record read only Death's (the
+   store forwards a soul to Death). Left out: a lazy copy (clone an item into a soul only when a pass-on misses it, as
+   0x1406DD40C does for adds) would have to cover every pass-on slot above and the menu's direct readers; not attempted.
+
+   *Not done (risk):* skipping the first store too (~5 ms more): the record would then hold Death's data from the
+   last store before the split. Only one call site uses the storing getter (0x1404A22E0, from 0x1406DA9E1); the app's
+   record accessor itself (0x14011D704, app +0x1D0) has 101 call sites that read the record without storing first (HUD,
+   menus, save), so a reader in or right after the split frame would see the older data: not proven safe, not done.
+   Keeping the souls between splits instead of rebuilding them (the inventory clone and add,
+   ~20 ms): the pass-on handlers above run only while split (playerdata +0x11 and the stone body set), so between
+   splits nothing keeps a parked soul's inventory in step with Death's (pickups, equips, upgrades, consumed potions); a
+   resync would be the same clone, and the rejoin's teardown (0x1404F0AE4) takes the soul out of the world and drops it,
+   so keeping it would change its lifetime: not done.
+   Building them over several frames: the setter must return a split body in the same call (script, HUD, input
+   expect it). Pre-touching the ~1,000 pages: page faults are a small part (the allocator and the copy walk
+   dominate).
+
+   *Every way to a smoother split, measured (2026-12-09, work/splitsmooth; nothing shipped).* A temporary profiler
+   build (inline hooks with rdtsc and page-fault counts on each step of the split; allocator counting in a first
+   launch only, it costs ~5 ms per split; a sampler thread suspending the game thread every 0.1 ms and unwinding with
+   the modules' `.pdata`) and experiment switches read at each split. Two launches at the Ivory Citadel hatch (432
+   items in 35 bags), splitstore on, ~60 splits; numbers below are launch B (no allocator counting) unless marked.
+   Corrections to the notes above: the record accessor 0x14011D704 has **101** static call sites (not 40; the
+   caller script stopped at 40), 41 distinct ones ran in a 4-minute session, several every frame; and Death's world
+   setup 0x1406D5C6C (with the store) runs inside the soul's world add 0x14095E7B4, which the soul builder 0x1404EF868
+   calls through the body's vtable.
+
+   Where one split's game work goes (splitApart 32.8-33.5 ms, frame 53-62 ms against 11 ms usual; rejoin 0.28 ms):
+
+   | Step | ms | What |
+   |---|---|---|
+   | Record store (once, splitstore) | 7.9-8.1 | 0x1404A19E4: three clones (Inventory, Quests, Gifts) into the app's record, the old copies freed |
+   | Inventory clone, 2 souls | 10.4-10.8 | 0x1400BD9E0, ~5.3 per soul; 16,378 allocations and ~15,400 frees per clone (launch A) |
+   | Inventory add, 2 souls | 7.0-7.7 | addComponent 0x14095F9DC -> onAttach 0x140600E6C -> 0x1405FF6F4 -> per item 0x14066E9E4 (item attachments, some in the D3D driver) |
+   | Death-class world setup without the store | 2.4-2.7 | 0x14049D5D8 (0x14053AFD8 body setup, small clones) |
+   | Generic world add without the above | ~1.9 | 0x14095E7B4 (incl. 0x14049E3A4 -> 0x14053BDBC) |
+   | Template instantiate, transforms, small component | ~2.3 | 0x1404EF868's own calls (vtable +0x30/+0x68/+0x78) |
+   | splitApart's rest (effects, control, stone Death) | 0.17 | 0x1405223E8, 0x1404A79EC, 0x1406DA094 |
+
+   Across those steps (sampler, 1,534 samples over 4 splits): the game allocator 0x1400C2D00 20 % (its best-fit
+   search 0x140107DF8 9 %, its critical section ~6 %: heap 1's flags 0xC088 lack the no-lock bit 0x10) and the free
+   0x1400C2EFC 6 %; the reflection field copy 0x1400FEE44 / 0x1400FF0A8 19 % self; the interned-string table 8.6 %
+   (0x1400FA674 / 0x1400FA71C / 0x1400FA510: 3,001 buckets, fixed at creation in 0x1400FA3D4, for 46,570 strings:
+   8.8 probes per lookup, longest chain 31); page faults ~800 per split at 0.43 us each (measured at startup) = 0.35 ms.
+
+   | Option | Saves (measured) | Evidence | Risk / effort | Verdict |
+   |---|---|---|---|---|
+   | Skip the record store in the split (done, see step 1 below) | 8.3 ms (24.1-25.9 vs 33) | experiment `skipstore` (split and rejoin only; plates not tried) | the record keeps Death's data from the last store (map load); 101 accessor call sites, some per frame; the store also *adds* a world-list sum to record player data +0x30 (0x1404A1D95), so the store count matters (vanilla 2, splitstore 1) / small | needs data: which code reads the record's copies (a read watch on them for a session) and that +0x30 sum |
+   | Defer the store one frame | 9.2 ms off the split frame, 6.1-6.7 ms next frame | experiment `deferstore` | same readers, one frame only; the work moves / small | possible with the above data; or run it in the limiter's wait (`SetWaitWork`) when a cap leaves slack |
+   | Prebuild the souls' inventory clones on quiet frames | 13.4 ms (19.2-20.2) | experiment `prebuilt`: clones 4.8-6.6 ms each, one per frame after a rejoin; souls equipped as normal (screenshots) | a clone made before a change to Death's inventory would be stale; no single change signal (container add/remove 0x1405FFC90 / 0x1405FFEF4 cover pickups and drops, not upgrades or equips in menus; stack counts are re-copied at the split by 0x1404EF6EC) / medium-high | do, with invalidation on container add/remove and menu close, rebuilt when Soul Splitter is selected |
+   | Prebuild + skip store | 20 ms (12.8-13.6) | experiment `prebuilt skipstore` | both of the above | the floor without keeping the bodies |
+   | Copy soul 2's inventory a frame later | 11 ms off the split frame, 8.5-8.9 ms next frame | experiment `defercopy` | **soul 2 holds the wrong weapon** (screenshots, both launches): its gear is set up in the split from the inventory it has then / - | don't |
+   | Copy on another thread | unproven | heap 1 locks, refcounts are atomic, the string table spin-locks; but the clone reads Death's live inventory | race with the game thread / high | don't |
+   | Lazy copy | unproven | 154 call sites read a body's Inventory (26 via 0x1401B3E84, 128 via 0x1405471E8), 17 generic getComponent; the add equips items at once | high | don't |
+   | Share Death's items | unproven | onAttach binds each item to its body; equip state lives on the item (+0x3D0) | high | don't |
+   | Keep the souls between splits | up to ~30 ms, unproven | rejoin's teardown hands the soul to the world's +0x150 list (0x14090CC68); souls still have 22-26 references then and memory comes back later | stale inventories, hidden bodies in the world, lifetime change / very high | don't |
+   | Bigger interned-string table | ~2 ms estimated (8.6 % of samples) | fixed 3,001 buckets, never rehashed | global, all threads, under its spinlock / medium | prototype and measure; it would speed the whole game |
+   | Faster allocator | up to ~8.6 ms, unproven | alloc + free 26 % of samples | every thread's memory / high | don't |
+   | Pre-touch pages | 0.35 ms | 0.43 us per fault | - | don't |
+   | Start earlier (animation) | - | the split happens in the frame of the input, no animation first | - | only as the prebuild trigger |
+
+   What stays with every option: the add (~7 ms), the world add and setup (~4.3 ms) and the instantiate (~2.3 ms),
+   ~13 ms for two new bodies. A split without any dropped frame at 60 FPS would need the bodies kept, which is not safe.
+   Recommendation: settle the record readers, then skip (or defer) the store; then the prebuilt clones with
+   invalidation; the string table as a separate, game-wide prototype.
+
+   *Step 1 done (2026-12-09): no store inside the split.* Data (two launches, a probe build: a mid hook on the store's
+   gilt add, a hardware read/write watch on the record's copies, a census of the stores):
+   - The store's add (0x1404A1D95, `add [rsi+0x30], r15d`) goes to the **player's live gilt**: rsi is the same player
+     data object as `cheats::PlayerDataObject()` (+0x30 = gilt, what addCurrency changes, what the HUD shows and the save
+     keeps). r15d = the summed values (float, truncated) of category-0 entries (+0x108) of the world's
+     MonsterFlySplineManager list (class global 0x141EEDF20, looked up on world +0x170; list +0xD0, count +0xD8, value
+     +0x90): pickups still flying to Death. Category 1 / 2 sums go only into the record's health / wrath (+0x38 / +0x3C,
+     plain copies). Every one of 11 stores logged added 0 (nothing was in flight; one arena kill dropped no gilt).
+   - The game stores **three** times per split, not two: both souls' world setups (through 0x1406DA90C), then once more
+     right after splitApart in the same frame, through the record's vtable (0x1404A19E4 sits in four vtables, e.g.
+     0x1414BAE80; not through 0x1406DA90C). So the merged store-once fix took vanilla from 3 to 2 gilt adds per split:
+     with gilt pickups in flight at a split the player got their value credited once less (whether vanilla's extra
+     credits are a dupe depends on the pickups also paying on arrival: unproven, no gilt was ever in flight). The fix
+     now replays a skipped store's add at once (same list, same sum), so gilt changes exactly as in the game.
+   - Readers of the copies (hardware watch on player data +0x58 Inventory, +0x60 Quests, +0x68 Gifts, +0x38..0x3F
+     health / wrath, all threads, a session with 6 splits / rejoins, the character menu split and not, two map loads
+     and their autosaves): only the stores' own setters (0x140319859.., 0x1402C3521.., 0x1403BD1AD.., 0x1404A1DA0) and
+     the save writer 0x1403C7F90 (from 0x1402C4C64, "DSAV"), twice, each after the map load's store. Statically, of the
+     101 call sites of the accessor 0x14011D704 (95 functions; register tracking from the accessor's result): only
+     0x1404A209C (Death's load from the record, 0x1406DA84D) and 0x1402C3C08 ("Start" / "StartLoadRegion") reach the
+     copies; 30 read other player data fields (gilt, ...), 43 only the record itself, 27 not followed (the watch saw
+     none of them touch the copies).
+   - So the record is only read by saves and map loads, and the game refreshes it right after each split anyway: the
+     two stores inside the split only cost time. `smallfix::SplitStoreDefer` (unit tested): no store inside the split
+     (each skipped one's gilt add replayed); if no store of the game's came by the frame after the split, one catch-up
+     store runs then (its own gilt add held back, `r15d = 0` at 0x1404A1D95). F2 Testing "Soul Splitter: Death's data
+     stored after the split" (on); off falls back to "stored once per split" (also with the gilt replay).
+   - Measured (Ivory Citadel hatch, 5 splits): splitApart 24.9-27.0 ms (before: 32.8-33.5 with store-once, ~40
+     vanilla), no long frame logged for any split (before: 51-63 ms frames each), no catch-up store needed (the game's
+     own came every time), souls, Death's statue, rejoin, the character menu while split and a map load afterwards as
+     before. Seen in the same session, not from this change: five first-chance exceptions during the loading screen of
+     a travel started 3 s after a rejoin, inside getActiveGear (0x1404A2B3C -> getInventory -> getComponent on a body
+     without components) called from GearScroll's "Soul Splitter stays selected" handling (DS2Fix frames on the stack;
+     the store code is not on it); caught, the game went on (TODO item).
 3. *UI arena growth (another branch):* `UIMemory: UI arena ... extended by 64 MB` frames of 70-140 ms with ~10k page
    faults.
 
@@ -2752,6 +2908,8 @@ the popup row and the keyboard are dead on PC. DS2Fix switches both back on:
   (GetEnteredGamepadTextInput) goes through `renamelogic::Sanitize` and the same write. When Steam's keyboard isn't
   available the in-place editor opens: a pad-only player can open and close it (A / B) but can't type a name; an
   on-screen picker for the pad is left out for now.
+- **F2 Dev > Testing** "Rename: Change Name on maxed possessed weapons" (on; session only) turns the row and the
+  editor off (the game's PC popup) until the feature is confirmed.
 - Log lines: `Rename: installed (...)`, `Rename: item popup: Change Name shown (row N, level L of C)`, `Rename: the
   movie asks for a name (...)`, `Rename: editor open for <container> <index> (...)`, `Rename: character U+XXXX
   refused (...)`, `Rename: weapon named "..." (now shown as "...")` / `name cleared`, `Rename: editor closed (...)`.

@@ -115,3 +115,52 @@ TEST_CASE("smallfix: an actor's light is released once, not twice (exit crash at
     CHECK_FALSE(SkipFirstLightRelease(true, static_cast<int32_t>(0xDEADDEADu)));  // already destroyed: left to the game
     CHECK_FALSE(SkipFirstLightRelease(true, kMaxLiveRefs));
 }
+
+TEST_CASE("smallfix: Soul Splitter split stores Death's data after the split") {
+    int death = 0, other = 0;
+    SplitStoreDefer s;
+    CHECK_FALSE(s.Skip(&death, true, true));  // outside a split: every store runs (map loads, saves)
+    s.StoreRan();
+    CHECK(s.CatchUp(10) == nullptr);
+    // deferAll: nothing stored inside the split, one catch-up from the next frame unless the game stored first
+    s.Enter();
+    CHECK(s.Skip(&death, true, true));
+    CHECK(s.Skip(&death, true, true));
+    s.StoreRan();                       // a store inside the split doesn't count (none runs there anyway)
+    CHECK(s.CatchUp(100) == nullptr);   // still inside
+    s.Leave(100);
+    CHECK(s.CatchUp(100) == nullptr);   // the split's own frame: the game's store after the split may still come
+    CHECK(s.CatchUp(101) == &death);    // none came: catch up once
+    CHECK(s.CatchUp(102) == nullptr);
+    s.Enter();
+    CHECK(s.Skip(&death, true, true));
+    s.Leave(200);
+    s.StoreRan();                       // the game stored right after the split (seen in game): nothing owed
+    CHECK(s.CatchUp(201) == nullptr);
+    CHECK_FALSE(s.Skip(nullptr, true, true));
+    // once: the first store of the split runs, the same body again is skipped
+    s.Enter();
+    CHECK_FALSE(s.Skip(&death, false, true));
+    CHECK(s.Skip(&death, false, true));
+    CHECK_FALSE(s.Skip(&other, false, true));
+    s.Enter();                          // nested: the same split
+    CHECK(s.Skip(&other, false, true));
+    s.Leave(300);
+    s.Leave(300);
+    s.Leave(300);                       // an extra leave is harmless
+    CHECK(s.depth == 0);
+    CHECK(s.CatchUp(301) == nullptr);   // once never owes a store
+    CHECK_FALSE(s.Skip(&death, false, true));  // after the split: stored again
+    s.Enter();
+    CHECK_FALSE(s.Skip(&death, false, false));  // both off: the game's stores
+    CHECK_FALSE(s.Skip(&death, false, false));
+    s.Leave(400);
+}
+
+TEST_CASE("smallfix: the gilt a store adds for pickups in flight") {
+    const int32_t cats[] = {0, 1, 2, 0, 0};
+    const float vals[] = {125.9f, 50.f, 30.f, 10.f, 0.5f};
+    CHECK(FlyingGilt(cats, vals, 5) == 135);  // truncated per pickup, as cvttss2si: 125 + 10 + 0
+    CHECK(FlyingGilt(cats, vals, 0) == 0);
+    CHECK(FlyingGilt(cats + 1, vals + 1, 2) == 0);  // health / wrath only
+}

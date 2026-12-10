@@ -23,6 +23,7 @@
 #include "fixes/devtools.h"
 #include "fixes/dollrotate.h"
 #include "fixes/gearscroll.h"
+#include "fixes/splitstore.h"
 #include "fixes/gun.h"
 #include "fixes/sacrifice.h"
 #include "fixes/foundry.h"
@@ -291,6 +292,10 @@ void Testing() {
     if (ImGui::Checkbox("Esc / Start after a scene", &endGuard)) fixes::cutsceneskip::SetEndGuard(endGuard);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Esc / Start pressed in any scene and let go after it ended don't open the pause menu");
+    bool clickPic = fixes::cutsceneskip::ClickPicture();
+    if (ImGui::Checkbox("Skip prompt shows the click", &clickPic)) fixes::cutsceneskip::SetClickPicture(clickPic);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the Skip prompt's key picture is the left click (keyboard / mouse); off: the game's (Esc)");
     bool controlBack = fixes::cutsceneskip::ControlBack();
     if (ImGui::Checkbox("Control back after a skip", &controlBack)) fixes::cutsceneskip::SetControlBack(controlBack);
     ImGui::SameLine();
@@ -303,6 +308,16 @@ void Testing() {
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();
     ImGui::TextDisabled("on: movement is held at rest for 3 frames before middle click splits; off: splits at once");
+    bool splitAfter = fixes::splitstore::DeferEnabled();
+    if (ImGui::Checkbox("Soul Splitter: Death's data stored after the split", &splitAfter))
+        fixes::splitstore::SetDeferEnabled(splitAfter);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: no copy of Death's inventory into the player record inside the split (~8 ms less); off: the switch below");
+    bool splitOnce = fixes::splitstore::Enabled();
+    if (ImGui::Checkbox("Soul Splitter: Death's data stored once per split", &splitOnce))
+        fixes::splitstore::SetEnabled(splitOnce);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a split copies Death's inventory into the player record once (~5 ms less); off: once per soul");
     bool focusGear = fixes::gearscroll::FocusWheelGear();
     if (ImGui::Checkbox("Gear wheel with one focus target", &focusGear)) fixes::gearscroll::SetFocusWheelGear(focusGear);
     ImGui::SameLine();
@@ -335,6 +350,10 @@ void Testing() {
     if (ImGui::Checkbox("Foundry: third heartstone", &thirdStone)) fixes::foundry::SetThirdStoneFix(thirdStone);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Karn is asked again when the third heartstone lies in Rm12 and he never picked it up");
+    bool rename = fixes::rename::Enabled();
+    if (ImGui::Checkbox("Rename: Change Name on maxed possessed weapons", &rename)) fixes::rename::SetEnabled(rename);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the item popup's Change Name row and the name editor; off: the game's PC popup");
     bool dollTurn = fixes::dollrotate::Enabled();
     if (ImGui::Checkbox("Inventory: turn Death", &dollTurn)) fixes::dollrotate::SetEnabled(dollTurn);
     ImGui::SameLine();

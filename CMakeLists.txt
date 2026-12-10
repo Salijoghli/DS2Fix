@@ -124,6 +124,7 @@ add_library(DS2Fix SHARED
     src/fixes/shadows.cpp
     src/fixes/lightfade.cpp
     src/fixes/actorlight.cpp
+    src/fixes/splitstore.cpp
     src/fixes/postfx.cpp
     src/fixes/cheats.cpp
     src/fixes/foundry.cpp

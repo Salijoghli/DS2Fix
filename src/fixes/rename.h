@@ -9,6 +9,10 @@
 namespace fixes::rename {
 void Install();  // after itemhelp, sacrifice and appearancemenu
 
+// F2 Dev > Testing (session only, on by default until the feature is confirmed): the Change Name row and the editor.
+bool Enabled();
+void SetEnabled(bool on);
+
 // ---- For the in-game check (renametest.cpp). Game thread. ----
 bool Ready();                                 // every game function was found
 bool Editing();                               // the name editor (or Steam's keyboard) is open
