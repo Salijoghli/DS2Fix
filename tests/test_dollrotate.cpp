@@ -97,3 +97,38 @@ TEST_CASE("doll rotate: a drag starts only on a press on the picture and ends on
     CHECK(d.active);
     CHECK(d.Step(true, 730, yes) == 10);
 }
+
+TEST_CASE("doll camera: room above the head keeps the bottom edge, at every zoom") {
+    const double fov = 45 * 3.14159265358979 / 180, t = std::tan(fov / 2);
+    // The game's framing from distance 90 / height 30 (zoom 0) to 60 / 45 (zoom 1).
+    for (double z = 0; z <= 1.0; z += 0.25) {
+        double d = 90 + (60 - 90) * z, h = 30 + (45 - 30) * z;
+        DollCamera c = Headroom(d, h, fov, 0.1);
+        CHECK(c.height - c.dist * t == doctest::Approx(h - d * t));                      // bottom (feet) unchanged
+        CHECK(c.height + c.dist * t == doctest::Approx(h + d * t + 0.2 * d * t));        // top 10 % of the view higher
+        CHECK(c.dist > d);
+        CHECK(c.height > h);
+    }
+    // Zoom 0: distance 90, height 30 -> the view's top 67.28 -> 74.74, bottom -7.28 stays.
+    DollCamera c = Headroom(90, 30, fov, 0.1);
+    CHECK(c.height + c.dist * t == doctest::Approx(74.737).epsilon(0.001));
+    CHECK(c.height - c.dist * t == doctest::Approx(-7.279).epsilon(0.001));
+}
+
+TEST_CASE("doll camera: bad input leaves the game's camera") {
+    const double fov = 0.785398;
+    DollCamera c = Headroom(90, 30, fov, 0);
+    CHECK(c.dist == 90);
+    CHECK(c.height == 30);
+    c = Headroom(90, 30, NAN, 0.1);
+    CHECK(c.dist == 90);
+    c = Headroom(0, 30, fov, 0.1);
+    CHECK(c.dist == 0);
+    c = Headroom(90, 30, 3.2, 0.1);  // not a FOV in radians
+    CHECK(c.dist == 90);
+    c = Headroom(90, 30, fov, -1);
+    CHECK(c.height == 30);
+    // Clamped to half the view.
+    DollCamera big = Headroom(90, 30, fov, 5), half = Headroom(90, 30, fov, kMaxTopExtra);
+    CHECK(big.dist == doctest::Approx(half.dist));
+}
