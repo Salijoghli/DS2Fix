@@ -104,7 +104,7 @@ TEST_CASE("rename: the editor opens after the level-up that maxes an unnamed wea
     CHECK_FALSE(OpenEditor(true, 30, 30, 30, 30, false)); // was maxed before (no level gained)
     // popup row path
     CHECK(OpenEditor(false, 0, 0, 30, 30, false));
-    CHECK(OpenEditor(false, 0, 0, 30, 30, true));  // renaming again
+    CHECK_FALSE(OpenEditor(false, 0, 0, 30, 30, true));  // named once: no renaming again
     CHECK_FALSE(OpenEditor(false, 0, 0, 28, 30, false));
 }
 

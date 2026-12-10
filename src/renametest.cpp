@@ -47,14 +47,14 @@ constexpr const char* kNamed = "rename prob";
 
 enum class Step {
     WaitGameplay, OpenMenu, WaitMenu, InvTab, Settle, Category, Popup, PopupClick, EditorOpen, EditorType, Typed,
-    TypedEnter, Accepted, AcceptedNext, EscPopup, EscEditor, EscDone, LongPopup, LongEditor, LongTyped, LongCommitted,
+    TypedEnter, Accepted, AcceptedNext, OncePopup, OncePick, OnceClosed, EscPopup, EscEditor, EscDone, LongPopup, LongEditor, LongTyped, LongCommitted,
     LongNext, ClearPopup, ClearEditor, ClearClick, ClearDone, ClearNext, Close, ClickPrompt, Done
 };
 // The session's watcher grabs the screen 0.7-1 s after a SHOT line: the state stays this long after it.
 constexpr double kShotHold = 1.2;
 double g_holdUntil = 0;
 Step g_step = Step::WaitGameplay;
-double g_t = 0, g_delay = 3;
+double g_t = 0, g_delay = 3, g_firstPlay = -1;
 timing::Sustain g_steady;
 bool g_finished = false;
 
@@ -461,17 +461,33 @@ void Run(double now) {
             return Go(Step::AcceptedNext);
         case Step::AcceptedNext:
             Pick();
+            return Go(Step::OncePopup);
+        case Step::OncePopup: {  // named once: the popup keeps the greyed Upgrade, and picking it opens no editor
+            if (t < 0.6) return;
+            std::string ids = rn::PopupRowIds();
+            Check(ids.find("changename") == std::string::npos, "named: no Change Name (rows: " + ids + ")");
+            Check(ids.find("upgradefail") != std::string::npos, "named: the greyed Upgrade is back");
+            Shot("named-popup");  // held before the click (a click in this tick would close it before the grab)
+            return Go(Step::OncePick);
+        }
+        case Step::OncePick:
+            rn::ClickPopupRow("upgradefail");
+            return Go(Step::OnceClosed);
+        case Step::OnceClosed:
+            if (t < 0.6) return;
+            Check(!rn::Editing(), "the greyed Upgrade opens no editor");
+            Check(rn::SetName(g_item, ""), "name cleared by the probe for the next steps");
+            Pick();
             return Go(Step::EscPopup);
         case Step::EscEditor:
             if (t < 0.4) return;
-            Check(rn::Editing() && rn::EditText() == kNamed, "editor open again with the name (\"" + rn::EditText() + "\")");
+            Check(rn::Editing() && rn::EditText().empty(), "editor open again, empty (\"" + rn::EditText() + "\")");
             Type("x");
             return ClickPrompt("cancel", Step::EscDone);  // a click on the bar's Cancel = Esc
         case Step::EscDone:
             if (!KeysDone() || t < 0.6) return;
             Check(!rn::Editing(), "a click on the bar's Cancel closed the editor");
-            Check(rn::CustomName(g_item) == kNamed, "Esc kept the name (\"" + rn::CustomName(g_item) + "\")");
-            Check(ShownAs(Header(), kNamed), "header back to the name (\"" + Header() + "\")");
+            Check(rn::CustomName(g_item).empty(), "Esc wrote no name (\"" + rn::CustomName(g_item) + "\")");
             Check(CharacterMenuInFront() && root, "Cancel did not close the inventory");
             CheckBarBack("Cancel");
             Pick();
@@ -479,7 +495,6 @@ void Run(double now) {
         case Step::LongEditor:
             if (t < 0.4) return;
             Check(rn::Editing(), "editor open a third time");
-            Key(VK_BACK, 12);
             for (int i = 0; i < 40; ++i) Type("w");
             return Go(Step::LongTyped);
         case Step::LongTyped: {
@@ -509,11 +524,13 @@ void Run(double now) {
             return Go(Step::LongNext);
         }
         case Step::LongNext:
+            Check(rn::SetName(g_item, ""), "name cleared by the probe for the next step");
             Pick();
             return Go(Step::ClearPopup);
         case Step::ClearEditor:
             if (t < 0.4) return;
             Check(rn::Editing(), "editor open a fourth time");
+            Type("abc");
             Key(VK_BACK, 40);
             return Go(Step::ClearClick);
         case Step::ClearClick:
@@ -565,7 +582,12 @@ void OnTick() {
     if (g_finished) return;
     double now = timing::Seconds();
     if (g_step == Step::WaitGameplay) {
-        if (!g_steady.Update(fixes::gamestate::InGameplay(), now, 30, g_delay)) return;
+        // delay counts from the first gameplay frame (other probes' menus and pauses in between don't restart it),
+        // then a second of steady gameplay
+        bool play = fixes::gamestate::InGameplay();
+        if (play && g_firstPlay < 0) g_firstPlay = now;
+        if (g_firstPlay < 0 || now - g_firstPlay < g_delay) return;
+        if (!g_steady.Update(play, now, 30, 1.0)) return;
         if (!rn::Ready()) return Finish("FAIL", "renaming not installed (see the Rename: install line)");
         Go(Step::OpenMenu);
     }

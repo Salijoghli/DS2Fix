@@ -29,7 +29,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   smaller instead of being cut.
 - **Possessed weapons' names in red**: in the inventory, shops and the sacrifice screen a possessed weapon's name is
   now shown in the red of its outline on the ground, no longer in nearly the same gold as legendaries (F2 Dev →
-  Testing "Items: possessed names in red" while it is being checked).
+  Testing "Items: possessed names in red" while it is being checked). The weapon's name at the top of the sacrifice
+  screen too.
+- **A possessed weapon is named once**: after it has a name, its popup keeps the greyed Upgrade instead of
+  **Change Name**. The editor still opens by itself after the last level-up; leaving the name empty keeps the offer.
 
 ### Fixes
 - **Speaker names for Absalom's fight lines** (`[Subtitles] SpeakerNames`): his taunts in the fight had no name
