@@ -2958,7 +2958,7 @@ from the many fodder and soldier kills is what fills the inventory.
 - *Fewer but better drops*: scale Chance of the Gear sub-tables down and shift rarity weights up (patch the loaded
   ItemGeneratorTable entries in memory after load, or hook 0x14059B6AC's roll). Medium effort, low risk; a balance
   decision.
-- *Chest bands fixed*: make 21-25 / 26-28 / 29-30 follow the 17-20 band's rarity (memory patch of the three tables'
+- *Chest bands fixed* (chosen and built 2026-12-10: "Chest loot bands" below): make 21-25 / 26-28 / 29-30 follow the 17-20 band's rarity (memory patch of the three tables'
   entries). Small, low risk.
 - *Auto-sell junk*: on pickup of Common gear (item+0x308 = 0) sell it for its price (the merchant sell path) or mark
   it; medium effort (needs the sell call outside a shop), low-medium risk (an item lost by mistake can't be bought
@@ -2966,6 +2966,32 @@ from the many fodder and soldier kills is what fills the inventory.
 - *Chests at the area's level*: the chest script passes `getPlayer().Level`; using the area level from
   `base/enemy_levels_by_region` (see enemy level scaling) would need a hook on dropLoot's level for chest callers.
   Medium.
+
+## Chest loot bands (src/fixes/chestbands.cpp)
+
+The fix for the copied chest bands above. Every chest calls `dropLoot(this.ItemGenerator, getPlayer().Level)`; the
+generator is found by ID with the item generator lookup 0x140599680 (`(Handle* out, const Name* id)`; PatchSpec
+`chestbands.generatorLookup`, called, not hooked; every ItemGeneratorLink resolves its target the same way). A loaded
+`ItemGeneratorTable` (nested tables are the same class, same vtable) has the entry fields (+0x18 MinLevel, +0x1C
+MaxLevel, +0x28 Rarity, +0x50 Chance), +0x58 Type and its entries at +0x60 (pointer array) / +0x68 (count).
+- A tick listener (in gameplay, every 3 s and at once when the F2 switch changes) looks up `Loot_ChestSmall`,
+  `Loot_ChestMedium` and `Loot_ChestLarge`, reads their bands (nested tables and their entries) and hands them to
+  `chestbandslogic` (doctest `test_chestbands`): the band whose levels end at 20 (Small: the range on the nested table;
+  Medium / Large: on each link) is stretched to the top of the bands from 21 on (30), wherever its 20 bound sits, and
+  those bands are switched off (the nested table's MaxLevel = MinLevel - 1, so 0x140599514 never counts it). The
+  bands from 21 on must start at 21 and be contiguous, and exactly one band must end at 20, or the table is left as it
+  is (logged `ChestBands: <table>: left as it is (<why>)`). No odds are in the code: from 21 on the chest rolls the very
+  entries it rolls at 20.
+- Only ints of the loaded objects change (Small 4, Medium 6, Large 5); nothing is allocated or freed. The old values are
+  kept and go back when the switch is turned off. Every level load loads the tables anew (seen in game: after the
+  goto and every travel); the first gameplay frame after a load looks again, so the new copy is changed before a chest
+  can be opened. Game files and saves are untouched.
+- Log once per table: `ChestBands: Loot_ChestMedium: levels 21-30 now roll the 17-20 band [100 | Enchanted 3, Rare
+  75, Elite 10] (were 21-25 [...], 26-28 [...], 29-30 [...]); 6 values changed` (`[band chance | rarity weight, ...]`).
+- Probe `DS2Fix_chestbandstest` (R launch, ~3 s, no place or key): reads the three tables at levels 0-31 and checks
+  21-30 roll exactly what 20 rolls and 0-16 / 20 / 31 what they rolled before; switch off: everything as shipped
+  (21 again not as 20); switch on again: as before. A real chest opened at 21+ is not part of it (the rolls go through
+  the same entries the probe reads).
 
 ## Cut content (research, 2026-12-10)
 

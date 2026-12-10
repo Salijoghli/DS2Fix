@@ -48,8 +48,12 @@ constexpr const char* kNamed = "rename prob";
 enum class Step {
     WaitGameplay, OpenMenu, WaitMenu, InvTab, Settle, Category, Popup, PopupClick, EditorOpen, EditorType, Typed,
     TypedEnter, Accepted, AcceptedNext, OncePopup, OncePick, OnceClosed, EscPopup, EscEditor, EscDone, LongPopup, LongEditor, LongTyped, LongCommitted,
-    LongNext, ClearPopup, ClearEditor, ClearClick, ClearDone, ClearNext, Close, ClickPrompt, Done
+    LongNext, ClearPopup, ClearEditor, ClearClick, ClearDone, ClearNext, Close, ClickPrompt, FeedClick, FeedOpen, Done
 };
+// `feed=1`: the sacrifice-screen level-up path instead of the rename checks: the weapon is set one level below its
+// cap, unnamed, and the probe opens its sacrifice screen (popup Upgrade) and stops there; the session drives the feed
+// (an item, Yes, the level-up choice), closes the screen and checks the editor opens by itself.
+bool g_feed = false;
 // The session's watcher grabs the screen 0.7-1 s after a SHOT line: the state stays this long after it.
 constexpr double kShotHold = 1.2;
 double g_holdUntil = 0;
@@ -343,7 +347,11 @@ bool Prepare() {
     sac::PossessedLevel(g_item, g_level0, g_cap0, xp);
     g_original = rn::CustomName(g_item);
     g_prepared = true;
-    if (g_level0 < g_cap0) {
+    if (g_feed) {
+        g_levelChanged = g_cap0 >= 2 && sac::SetPossessedLevel(g_item, g_cap0 - 1, g_cap0);
+        logger::Info("RenameTest: feed: {} {} set to level {} of {} for the sacrifice screen's last level-up ({}, xp {})",
+                     g_container, g_index, g_cap0 - 1, g_cap0, g_levelChanged ? "ok" : "FAILED", xp);
+    } else if (g_level0 < g_cap0) {
         g_levelChanged = sac::SetPossessedLevel(g_item, g_cap0, g_cap0);
         logger::Info("RenameTest: no maxed possessed weapon: {} {} set to its cap for the check ({})", g_container,
                      g_index, g_levelChanged ? "ok" : "FAILED");
@@ -407,6 +415,11 @@ void Run(double now) {
         case Step::Popup: {
             if (t < 0.6) return;
             std::string ids = rn::PopupRowIds();
+            if (g_feed) {
+                logger::Info("RenameTest: feed: popup rows {}", ids);
+                Shot("feed-popup");
+                return Go(Step::FeedClick);
+            }
             int rows = ids.empty() ? 0 : 1 + static_cast<int>(std::count(ids.begin(), ids.end(), ','));
             Check(ids.find("changename") != std::string::npos, "popup has Change Name (rows: " + ids + ")");
             Check(ids.find("upgradefail") == std::string::npos, "popup has no greyed Upgrade");
@@ -572,6 +585,30 @@ void Run(double now) {
             }
             return Go(g_afterClick);
         }
+        case Step::FeedClick: {
+            std::string ids = rn::PopupRowIds();
+            // the Upgrade row: "upgrade..." but not the greyed "upgradefail"
+            std::string id;
+            for (size_t a = 0; a <= ids.size();) {
+                size_t b = ids.find(',', a);
+                if (b == std::string::npos) b = ids.size();
+                std::string one = ids.substr(a, b - a);
+                while (!one.empty() && one.front() == ' ') one.erase(0, 1);
+                if (one.rfind("upgrade", 0) == 0 && one != "upgradefail" && id.empty()) id = one;
+                a = b + 1;
+            }
+            if (id.empty() || !rn::ClickPopupRow(id.c_str())) return Finish("FAIL", "feed: no Upgrade row to click (rows: " + ids + ")");
+            logger::Info("RenameTest: feed: clicked popup row {}", id);
+            return Go(Step::FeedOpen);
+        }
+        case Step::FeedOpen:
+            if (!fixes::itemhelp::FeedListOpen()) return t > 6 ? Finish("FAIL", "feed: the sacrifice screen did not open") : void();
+            if (t < 1.0) return;
+            Shot("feed-screen");
+            g_prepared = false;  // keep the weapon at cap - 1 and unnamed for the feed (nothing is saved)
+            return Finish("LOGGED", "feed: the sacrifice screen is open on " + g_container + " " + std::to_string(g_index) +
+                                        " (level " + std::to_string(g_cap0 - 1) + " of " + std::to_string(g_cap0) +
+                                        "); feed it to its cap, close the screen: the editor must open by itself");
         case Step::Close:
             if (!KeysDone() || t < 1.0) return;
             if (fixes::gamestate::InGameplay()) return Finish("PASS", g_container + " " + std::to_string(g_index));
@@ -617,6 +654,7 @@ void Install(const std::wstring& gameDir) {
         int n = std::atoi(s + 6);
         if (n >= 0 && n <= 3600) g_delay = n;
     }
+    if (const char* s = std::strstr(buf, "feed=")) g_feed = std::atoi(s + 5) != 0;
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
     if (uintptr_t site = memory::Resolve(patches::kInventoryFind))
         if (*reinterpret_cast<const uint8_t*>(site + 7) == 0xE8)
@@ -626,7 +664,7 @@ void Install(const std::wstring& gameDir) {
         return;
     }
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("RenameTest: probe on (after {:.0f} s in gameplay; renaming {})", g_delay,
-                 rn::Ready() ? "ready" : "NOT ready");
+    logger::Info("RenameTest: probe on (after {:.0f} s in gameplay; renaming {}){}", g_delay,
+                 rn::Ready() ? "ready" : "NOT ready", g_feed ? "; feed: the sacrifice screen's level-up path" : "");
 }
 }  // namespace renametest

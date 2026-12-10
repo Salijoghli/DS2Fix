@@ -1477,6 +1477,17 @@ inline constexpr PatchSpec kScalingInitLevel{
 inline constexpr PatchSpec kRegisterBoss{
     "scaling.registerBoss",
     "4C 8B DC 48 83 EC 38 49 C7 43 E8 FE FF FF FF 0F BA A9 E4 0C 00 00 0A 49 8D 43 08", 0, 0x57D998, 0};
+// Chest loot bands (src/fixes/chestbands.cpp). The item generator lookup (0x140599680): (Handle* out, const Name* id)
+// -> out = the loaded ItemGeneratorTable / generator with that ID (ref counted at +8; base generators, then the
+// extended_base/ItemGeneratorsEx package). Script dropLoot (0x14052342C) and every ItemGeneratorLink (0x140599570)
+// resolve their generator here. Tables (ItemGeneratorTable, one vtable for nested tables too): the entry fields
+// (+0x18 MinLevel, +0x1C MaxLevel, +0x28 Rarity, +0x50 Chance; constructor 0x140597498), +0x58 Type, +0x60 entry
+// pointer array, +0x68 count; links: +0x58 the generator Name. Called, not hooked.
+inline constexpr PatchSpec kItemGeneratorLookup{
+    "chestbands.generatorLookup",
+    "48 89 4C 24 08 55 53 56 57 41 54 41 55 41 57 48 8B EC 48 83 EC 50 48 C7 45 E8 FE FF FF FF 48 8B F2 48 8B D9 83 65 "
+    "D0 00 48 83 21 00 41 BC 01 00 00 00 44 89 65 D0 E8",
+    0, 0x599680, 0};
 // New Game Plus again (src/fixes/ngplus.cpp). Game.isNewGamePlus() (script binding, 0x1401430A4; registered at
 // 0x14013DF0D): the loaded save's header +0x11 (game object 0x141EEC2C0 -> save manager -> header, 0x1400BDBF0). The
 // end-game handler ui_hud/endcreditshandler (onInitTimer and the Nightmare popup's result) offers New Game Plus only
@@ -2042,7 +2053,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kBirdFlightUpdate,
                                  kPlayerInputBuilt, kPadStateBuild, kMashUpdate,
                                  kSpawnPointSpawn, kSpawnPointTick,
-                                 kScalingInitLevel, kRegisterBoss, kIsNewGamePlus, kGetFactionId, kExperienceGiven, kStatColumnAttr,
+                                 kScalingInitLevel, kRegisterBoss, kIsNewGamePlus, kItemGeneratorLookup, kGetFactionId, kExperienceGiven, kStatColumnAttr,
                                  kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor, kPaperDollUpdate,
                                  kVisualEffectsGet, kVisualEffectsHide, kAttachToObject,
                                  kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId,
