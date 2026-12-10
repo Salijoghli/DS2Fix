@@ -1532,6 +1532,26 @@ bool PreviewParts(int& parts, int& inPreview) {
     return doll && CountInScene(visual, At<void*>(doll, kDollScene), parts, inPreview);
 }
 
+// The world's attachment map of `obj`'s world, {child, parent} pairs (dusttest: Dust perched on Death). Game thread.
+int AttachmentPairs(void* obj, void* (*out)[2], int cap) {
+    if (!obj || !g_attachType || g_attachOff || cap <= 0) return -1;
+    int n = 0;
+    __try {
+        void* world = At<void*>(obj, kObjWorld);
+        if (!memory::LooksLikeObject(world)) return -1;
+        void* mgr = MapFind(static_cast<char*>(world) + kWorldComponents, *g_attachType);
+        if (!memory::LooksLikeObject(mgr)) return -1;
+        stdmap::ForEach(static_cast<char*>(mgr) + kAttachMap, cap, [&n, out](const void* node) {
+            out[n][0] = stdmap::Read<void*>(node, stdmap::kKey);
+            out[n][1] = stdmap::Read<void*>(node, kAttachParent);
+            ++n;
+        });
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+    return n;
+}
+
 // Once per hide: what hangs on Death's bodies, by script class and what it hangs on; split, also every attachment of a
 // Soul Splitter object (to find what is still drawn if something of it isn't hung on a body).
 std::string ObjLabel(void* obj) {

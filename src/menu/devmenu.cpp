@@ -33,6 +33,7 @@
 #include "fixes/hud.h"
 #include "fixes/ngplus.h"
 #include "fixes/chestbands.h"
+#include "fixes/dust.h"
 #include "fixes/itemhelp.h"
 #include "fixes/rename.h"
 #include "fixes/rolleyball.h"
@@ -291,6 +292,10 @@ void Testing() {
     if (ImGui::Checkbox("Chests: 17-20 odds from level 21", &chestBands)) fixes::chestbands::SetEnabled(chestBands);
     ImGui::SameLine();
     ImGui::TextDisabled("on: from level 21 chests roll their 17-20 band's rarities; off: the shipped (early-game) bands");
+    bool dustFix = fixes::dust::Enabled();
+    if (ImGui::Checkbox("Dust: back to Death when frozen", &dustFix)) fixes::dust::SetEnabled(dustFix);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: Dust frozen in the air for 1 s with no wander target flies back to Death; off: he hangs there");
     bool climbFix = fixes::climb::ClimbFix();
     if (ImGui::Checkbox("Climb: stuck check per time", &climbFix)) fixes::climb::SetClimbFix(climbFix);
     ImGui::SameLine();

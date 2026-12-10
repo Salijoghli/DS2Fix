@@ -29,6 +29,22 @@
 // just far enough that the slice's nearest corner is 500 units in front of it (the corners are on the fit's stack);
 // the depth range then follows the slice as it does at the game's FOV, and nothing changes while the slice fits
 // (game FOV, cutscenes, and the near cascades at any FOV).
+//
+// Zone types round the camera (graphics self-test probe, no fix). Each frame the zone update (0x1409BB778) combines
+// the types of the zones round the camera (0x1409BBEAC: zone vtable +8, which reads the zone environment's +0x102;
+// the first zone's type, 2 as soon as one of another type is there too) and gives it to the view (+0x14, 0x1409BBE25).
+// At the Tree of Death entrance the whole sun shadow goes off exactly while the camera is also inside one type-2 zone
+// (2026-12-10). Forcing the view's value, the manager's value, or that zone's environment type to 1 did not stop it:
+// the switch comes from the zone's membership itself, not from the type (docs/development.md).
+//
+// Sun cascade near plane (graphics self-test probe only; measured 2026-12-10, no fix). After placing the shadow camera
+// the fit transforms the slice's corners into light space and sets the depth range to them: near = the nearest
+// corner's depth - 18 units (0.00045 of the 40000-unit depth scale at 0x1416B4298), clamped at 0, stored at
+// light+0xDC (0x140821C1E); far = the farthest corner (+0xE0); 0x140821244 turns both into the projection. Casters on
+// the sun side of the slice's nearest corner looked like they would be clipped (a suspect for shadows vanishing at
+// some view angles), so the self-test can pull the near plane back to the shadow camera for one frame and compare:
+// at the reported Weeping Crag spot the picture did not change at any angle (docs/development.md), so the game keeps
+// its own near plane. The probe also empties the depth range (no caster: the frame without sun shadows).
 
 #include "fixes/shadows.h"
 
@@ -36,6 +52,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <mutex>
 #include <string>
 
@@ -46,10 +63,12 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "shadowlogic.h"
 
 namespace fixes::shadows {
 namespace {
-SafetyHookMid g_hook, g_sunAnglesHook, g_sunFitHook, g_fitDoneHook, g_eyeHook;
+SafetyHookMid g_hook, g_sunAnglesHook, g_sunFitHook, g_fitDoneHook, g_eyeHook, g_nearHook, g_setupHook, g_zoneStartHook,
+    g_zoneCombineHook, g_zoneViewHook;
 
 // Sun probes (GetSunState). Written by the game / render thread, read by the self-test; a torn read only blurs one
 // sample, so plain atomics per value are enough.
@@ -57,11 +76,13 @@ std::atomic<uint32_t> g_sunSetups{0}, g_sunFits{0};
 std::atomic<float> g_sunA1{0}, g_sunA2{0};
 std::atomic<float> g_sunRows[9];
 
+void (*g_markReached)(uintptr_t sun) = nullptr;  // set below (the setup entry ring)
 void OnSunAngles(SafetyHookContext& ctx) {
     const uintptr_t sun = ctx.rdi;
     g_sunA1.store(*reinterpret_cast<const float*>(sun + 0x1C), std::memory_order_relaxed);
     g_sunA2.store(*reinterpret_cast<const float*>(sun + 0x20), std::memory_order_relaxed);
     g_sunSetups.fetch_add(1, std::memory_order_relaxed);
+    if (g_markReached) g_markReached(sun);
 }
 
 void OnSunCascadeFit(SafetyHookContext& ctx) {
@@ -97,6 +118,143 @@ void OnCascadeEye(SafetyHookContext& ctx) {
     if (extra > g_eyeExtraMax.load(std::memory_order_relaxed)) g_eyeExtraMax.store(extra, std::memory_order_relaxed);
 }
 
+// ---- sun shadow setup entry (self-test probe)
+std::atomic<uint32_t> g_setupEntries{0}, g_offDisabled{0}, g_offIntensity{0}, g_offView{0};
+std::atomic<int> g_lastEnabled{0}, g_lastShadows{0}, g_lastViewFlag{0};
+std::atomic<float> g_lastIntensity{0};
+// The last 16 entries (which sun light, its flags, whether it got the view's sun slot), for the self-test's per-frame log.
+struct SetupEntry {
+    std::atomic<uint32_t> seq{0};
+    std::atomic<uintptr_t> sun{0}, view{0};
+    std::atomic<int> en{0}, sh{0}, reached{0};
+    std::atomic<float> in{0};
+};
+SetupEntry g_entries[16];
+void OnSunSetup(SafetyHookContext& ctx) {
+    const uintptr_t sun = ctx.rcx, view = ctx.rdx;
+    const uint32_t seq = g_setupEntries.fetch_add(1, std::memory_order_relaxed) + 1;
+    SetupEntry& e = g_entries[seq % 16];
+    e.sun.store(sun, std::memory_order_relaxed);
+    e.view.store(view, std::memory_order_relaxed);
+    e.en.store(*reinterpret_cast<const uint8_t*>(sun + 0x18), std::memory_order_relaxed);
+    e.sh.store(*reinterpret_cast<const uint8_t*>(sun + 0x19), std::memory_order_relaxed);
+    e.in.store(*reinterpret_cast<const float*>(sun + 0x24), std::memory_order_relaxed);
+    e.reached.store(0, std::memory_order_relaxed);
+    e.seq.store(seq, std::memory_order_release);
+    const int en = *reinterpret_cast<const uint8_t*>(sun + 0x18), sh = *reinterpret_cast<const uint8_t*>(sun + 0x19);
+    const float in = *reinterpret_cast<const float*>(sun + 0x24);
+    const int vf = view ? *reinterpret_cast<const int*>(view + 0x14) : 0;
+    g_lastEnabled.store(en, std::memory_order_relaxed);
+    g_lastShadows.store(sh, std::memory_order_relaxed);
+    g_lastIntensity.store(in, std::memory_order_relaxed);
+    g_lastViewFlag.store(vf, std::memory_order_relaxed);
+    if (!en) g_offDisabled.fetch_add(1, std::memory_order_relaxed);
+    else if (!(in > 0.01f)) g_offIntensity.fetch_add(1, std::memory_order_relaxed);
+    else if (!vf) g_offView.fetch_add(1, std::memory_order_relaxed);
+}
+
+void MarkReached(uintptr_t sun) {
+    const uint32_t last = g_setupEntries.load(std::memory_order_relaxed);
+    for (uint32_t k = 0; k < 4 && k < last; ++k) {
+        SetupEntry& e = g_entries[(last - k) % 16];
+        if (e.sun.load(std::memory_order_relaxed) == sun) {
+            e.reached.store(1, std::memory_order_relaxed);
+            return;
+        }
+    }
+}
+
+// ---- zone types round the camera (graphics self-test probe; render thread: the zone update)
+unsigned g_zoneMask = 0;  // zone types seen since the combine started (render thread only)
+std::atomic<uint32_t> g_zoneFrames{0};
+std::atomic<int> g_zoneLastCombined{-1};
+std::atomic<unsigned> g_zoneLastMask{0};
+void OnZoneCombineStart(SafetyHookContext&) { g_zoneMask = 0; }
+void OnZoneCombine(SafetyHookContext& ctx) {
+    const uintptr_t zone = ctx.r8;
+    if (!zone) return;
+    // The zone's type, as the combine itself asks it (vtable +8, a getter).
+    auto getType = *reinterpret_cast<int (**)(uintptr_t)>(*reinterpret_cast<const uintptr_t*>(zone) + 8);
+    const int t = getType(zone);
+    if (t >= 0 && t < 8) g_zoneMask |= 1u << t;
+    // Self-test diagnosis: the zones seen and their environment (vtable +0x40), first few of each kind.
+    static std::atomic<int> logged{0};
+    static uintptr_t seenZones[64] = {};
+    for (auto& z : seenZones) {
+        if (z == zone) return;
+        if (!z) {
+            z = zone;
+            break;
+        }
+    }
+    if (t != 1 && logged.fetch_add(1) < 8) {
+        auto getEnv = *reinterpret_cast<uintptr_t (**)(uintptr_t)>(*reinterpret_cast<const uintptr_t*>(zone) + 0x40);
+        const uintptr_t env = getEnv(zone);
+        const uintptr_t mgrVt = *reinterpret_cast<const uintptr_t*>(ctx.rcx);
+        const uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+        std::string bytes;
+        if (env)
+            for (int o = 0xF0; o < 0x120; ++o) bytes += std::to_string(*reinterpret_cast<const uint8_t*>(env + o)) + " ";
+        logger::Info("Shadows: zone {:#x} type {} vtable {:#x} env {:#x} (vtable {:#x}) env+0xf0..0x11f: {}env+0x108 {:#x}; manager "
+                     "vtable {:#x} (+0x28 -> {:#x})",
+                     zone & 0xFFFFFFF, t, *reinterpret_cast<const uintptr_t*>(zone) - base + 0x140000000, env & 0xFFFFFFF,
+                     env ? *reinterpret_cast<const uintptr_t*>(env) - base + 0x140000000 : 0, bytes,
+                     env ? *reinterpret_cast<const uint32_t*>(env + 0x108) : 0, mgrVt - base + 0x140000000,
+                     *reinterpret_cast<const uintptr_t*>(mgrVt + 0x28) - base + 0x140000000);
+    }
+}
+void OnZoneToView(SafetyHookContext& ctx) {
+    const int combined = static_cast<int>(ctx.rax & 0xFFFFFFFF);
+    g_zoneFrames.fetch_add(1, std::memory_order_relaxed);
+    g_zoneLastCombined.store(combined, std::memory_order_relaxed);
+    g_zoneLastMask.store(g_zoneMask, std::memory_order_relaxed);
+}
+
+// ---- near plane
+constexpr float kNearPullAll = 1e30f;  // back to the shadow camera
+std::atomic<bool> g_testPull{false}, g_testNoCasters{false};
+std::atomic<float> g_testNearPull{kNearPullAll};
+std::atomic<uint32_t> g_nearPulls{0};
+std::atomic<float> g_nearPullMax{0};
+// The game's near plane per cascade light (the fit-done probe reads it); 8 slots, keyed by the light's address.
+struct GameNear {
+    std::atomic<uintptr_t> light{0};
+    std::atomic<float> value{0};
+};
+GameNear g_gameNear[8];
+
+void RememberGameNear(uintptr_t light, float v) {
+    for (auto& g : g_gameNear) {
+        uintptr_t cur = g.light.load(std::memory_order_relaxed);
+        if (cur == light || (cur == 0 && g.light.compare_exchange_strong(cur, light))) {
+            g.value.store(v, std::memory_order_relaxed);
+            return;
+        }
+    }
+}
+float GameNearOf(uintptr_t light, float fallback) {
+    for (auto& g : g_gameNear)
+        if (g.light.load(std::memory_order_relaxed) == light) return g.value.load(std::memory_order_relaxed);
+    return fallback;
+}
+
+// At the store of the near plane (`movss [rdi+0xDC], xmm0`, rdi = cascade light, xmm0 = the game's near plane).
+void OnCascadeNear(SafetyHookContext& ctx) {
+    diag::perf::CpuScope perfScope(diag::perf::kOurRender);
+    const float game = ctx.xmm0.f32[0];
+    RememberGameNear(ctx.rdi, game);
+    if (g_testNoCasters.load(std::memory_order_relaxed)) {  // xmm9 = the far plane (stored just before)
+        ctx.xmm0.f32[0] = ctx.xmm9.f32[0];
+        return;
+    }
+    if (!g_testPull.load(std::memory_order_relaxed)) return;
+    const float n = shadowlogic::PulledNear(game, g_testNearPull.load(std::memory_order_relaxed));
+    if (n == game) return;
+    ctx.xmm0.f32[0] = n;
+    g_nearPulls.fetch_add(1, std::memory_order_relaxed);
+    if (game - n > g_nearPullMax.load(std::memory_order_relaxed)) g_nearPullMax.store(game - n, std::memory_order_relaxed);
+}
+
 // Fit results per cascade, copied after each fit; published as a whole set once the last cascade is done.
 std::mutex g_fitMutex;
 FitSnapshot g_fitWork{}, g_fitDone{};
@@ -116,6 +274,7 @@ void OnSunCascadeFitDone(SafetyHookContext& ctx) {
         for (int k = 0; k < 3; ++k) c.rows[r][k] = f(light, 0x40 + r * 0x10 + k * 4);
     for (int k = 0; k < 3; ++k) c.eye[k] = f(light, 0x70 + k * 4);
     c.nearZ = f(light, 0xDC);
+    c.gameNearZ = GameNearOf(light, c.nearZ);
     c.farZ = f(light, 0xE0);
     c.width = f(light, 0xF0);
     c.height = f(light, 0xF8);
@@ -182,6 +341,21 @@ void DoInstall() {
     if (uintptr_t a = memory::Resolve(patches::kSunCascadeEye)) g_eyeHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnCascadeEye);
     logger::Write(g_eyeHook ? "Shadows: sun cascade shadow camera kept behind the whole view slice (wide FOV)"
                             : "Shadows: sun cascade fix NOT applied (wide FOV can lose far shadows)");
+    {
+        uintptr_t a1 = memory::Resolve(patches::kZoneCombineStart), a2 = memory::Resolve(patches::kZoneCombine),
+                  a3 = memory::Resolve(patches::kZoneToView);
+        if (a1 && a2 && a3) {
+            g_zoneStartHook = safetyhook::create_mid(reinterpret_cast<void*>(a1), OnZoneCombineStart);
+            g_zoneCombineHook = safetyhook::create_mid(reinterpret_cast<void*>(a2), OnZoneCombine);
+            g_zoneViewHook = safetyhook::create_mid(reinterpret_cast<void*>(a3), OnZoneToView);
+        }
+        logger::Write(g_zoneStartHook && g_zoneCombineHook && g_zoneViewHook
+                          ? "Shadows: zone type probe hooked (graphics self-test)"
+                          : "Shadows: zone type probe NOT hooked (graphics self-test only)");
+    }
+    if (uintptr_t a = memory::Resolve(patches::kSunCascadeNear)) g_nearHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnCascadeNear);
+    logger::Write(g_nearHook ? "Shadows: sun cascade near plane probe hooked (graphics self-test)"
+                             : "Shadows: sun cascade near plane probe NOT hooked (graphics self-test only)");
     g_size = ReadSetting();
     uintptr_t at = memory::Resolve(patches::kShadowSize);
     if (!at) {
@@ -197,6 +371,8 @@ void DoInstall() {
     // Read-only probes for the graphics self-test (sun direction during a camera orbit).
     if (uintptr_t a = memory::Resolve(patches::kSunAngles)) g_sunAnglesHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnSunAngles);
     if (uintptr_t a = memory::Resolve(patches::kSunCascadeFit)) g_sunFitHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnSunCascadeFit);
+    g_markReached = &MarkReached;
+    if (uintptr_t a = memory::Resolve(patches::kSunSetup)) g_setupHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnSunSetup);
     if (uintptr_t a = memory::Resolve(patches::kSunCascadeFitDone)) g_fitDoneHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnSunCascadeFitDone);
 }
 }  // namespace
@@ -217,6 +393,41 @@ SunState GetSunState() {
 void SetTestGameEye(bool on) { g_testGameEye.store(on); }
 bool CascadeEyeHooked() { return static_cast<bool>(g_eyeHook); }
 EyeStats GetEyeStats() { return {g_eyeMoves.load(), g_eyeExtraMax.load()}; }
+
+bool CascadeNearHooked() { return static_cast<bool>(g_nearHook); }
+void SetTestNearPull(float units) { g_testNearPull.store(units > 0 ? units : kNearPullAll); }
+void SetTestPullNear(bool on) { g_testPull.store(on); }
+void SetTestNoCasters(bool on) { g_testNoCasters.store(on); }
+SetupStats GetSetupStats() {
+    return {g_setupEntries.load(), g_offDisabled.load(), g_offIntensity.load(), g_offView.load(), g_sunSetups.load(),
+            g_sunFits.load(),     g_lastEnabled.load(), g_lastShadows.load(),  g_lastViewFlag.load(), g_lastIntensity.load()};
+}
+std::string SetupEntriesSince(uint32_t afterSeq) {
+    std::string out;
+    const uint32_t last = g_setupEntries.load(std::memory_order_acquire);
+    for (uint32_t q = std::max(afterSeq + 1, last > 15 ? last - 15 : 1u); q <= last; ++q) {
+        SetupEntry& e = g_entries[q % 16];
+        if (e.seq.load(std::memory_order_acquire) != q) continue;
+        char b[160];
+        std::snprintf(b, sizeof b, "%s[sun %llx view %llx en %d sh %d in %.2f %s]", out.empty() ? "" : " ",
+                      static_cast<unsigned long long>(e.sun.load() & 0xFFFFFF), static_cast<unsigned long long>(e.view.load() & 0xFFFFFF),
+                      e.en.load(), e.sh.load(), e.in.load(), e.reached.load() ? "SLOT" : "no slot");
+        out += b;
+    }
+    return out;
+}
+uintptr_t LastSetupView() {
+    const uint32_t last = g_setupEntries.load(std::memory_order_acquire);
+    return last ? g_entries[last % 16].view.load(std::memory_order_relaxed) : 0;
+}
+ZoneStats GetZoneStats() {
+    return {g_zoneStartHook && g_zoneCombineHook && g_zoneViewHook, g_zoneFrames.load(), g_zoneLastCombined.load(), g_zoneLastMask.load()};
+}
+uintptr_t LastSetupSun() {
+    const uint32_t last = g_setupEntries.load(std::memory_order_acquire);
+    return last ? g_entries[last % 16].sun.load(std::memory_order_relaxed) : 0;
+}
+NearStats GetNearStats() { return {g_nearPulls.load(), g_nearPullMax.load()}; }
 
 bool GetFitSnapshot(FitSnapshot& out) {
     std::lock_guard lock(g_fitMutex);
