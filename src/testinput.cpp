@@ -401,7 +401,7 @@ LRESULT WINAPI HookDefWindowProcA(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 
 template <class T>
 bool HookImport(const char* fn, void* replacement, T& original) {
-    original = reinterpret_cast<T>(iat::Hook("USER32.dll", fn, replacement));
+    iat::Hook("USER32.dll", fn, replacement, original);
     if (!original) logger::Info("TestInput: import USER32.dll!{} not found", fn);
     return original != nullptr;
 }

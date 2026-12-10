@@ -12,6 +12,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "fixes/cheats.h"
 #include "fixes/climb.h"
 #include "fixes/framelimiter.h"
@@ -248,7 +250,7 @@ void Install(const std::wstring& gameDir) {
     double cap = -1;
     if (const char* s = std::strstr(buf, "fps=")) cap = std::max(0.0, std::atof(s + 4));
     uintptr_t upd = memory::Resolve(patches::kPortalExitUpdate);
-    if (upd) g_hook = safetyhook::create_inline(reinterpret_cast<void*>(upd), reinterpret_cast<void*>(&UpdateDetour));
+    if (upd) hooks::Inline(g_hook, reinterpret_cast<void*>(upd), reinterpret_cast<void*>(&UpdateDetour));
     if (!g_hook) {
         logger::Info("PortalTest: RESULT SKIP the portal exit update was not found / hooked");
         return;

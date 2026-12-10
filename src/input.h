@@ -79,8 +79,8 @@ bool SendAltTab();
 bool CursorPos(POINT& p);
 // Probes only (restest): puts that cursor at screen x, y (the Windows cursor unless the test cursor is in use).
 void MoveCursor(int x, int y);
-// Hooks the exe's GetCursorPos import (borderless); returns the original, or null.
-void* HookCursorPosImport(void* replacement);
+// Hooks the exe's GetCursorPos import (borderless); the original goes to *original before the import is redirected.
+void* HookCursorPosImport(void* replacement, void** original);
 // The device the player used last: true = the pad (a button, stick or trigger), false = keyboard / mouse (a key or
 // button press, the wheel, or a real mouse movement). Followed on every input the game window gets. Any thread.
 bool PadUsedLast();

@@ -36,6 +36,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "fixes/gamestate.h"
 #include "log.h"
 #include "memory.h"
@@ -76,7 +78,7 @@ int Answers() { return g_answers.load(std::memory_order_relaxed); }
 
 void Install() {
     uintptr_t fn = memory::Resolve(patches::kIsNewGamePlus);
-    if (fn) g_hook = safetyhook::create_inline(reinterpret_cast<void*>(fn), reinterpret_cast<void*>(&IsNewGamePlusDetour));
+    if (fn) hooks::Inline(g_hook, reinterpret_cast<void*>(fn), reinterpret_cast<void*>(&IsNewGamePlusDetour));
     if (!g_hook) {
         logger::Write("NewGamePlus: NOT installed (isNewGamePlus not found); the end-game pop-up stays first-run only");
         return;

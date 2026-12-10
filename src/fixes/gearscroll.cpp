@@ -126,6 +126,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "config.h"
 #include "diag/perf.h"
 #include "gearlist.h"
@@ -1434,7 +1436,7 @@ void Install() {
         logger::Write("GearScroll: NOT applied");
         return;
     }
-    g_getActiveHook = safetyhook::create_inline(reinterpret_cast<void*>(get), reinterpret_cast<void*>(&GetActiveGearDetour));
+    hooks::Inline(g_getActiveHook, reinterpret_cast<void*>(get), reinterpret_cast<void*>(&GetActiveGearDetour));
     if (!g_getActiveHook) {
         logger::Info("GearScroll: failed to hook {:#x}", get);
         return;
@@ -1443,11 +1445,11 @@ void Install() {
     static constexpr uint8_t kNoGear[] = {0x49, 0x8B, 0x46, 0x10, 0x8B, 0x80};
     if (input && std::memcmp(reinterpret_cast<const void*>(input + 0x250), kNoGear, sizeof kNoGear) == 0) {
         g_gearDefaultOff = *reinterpret_cast<const int32_t*>(input + 0x256);
-        g_gearButtonHook = safetyhook::create_inline(reinterpret_cast<void*>(input), reinterpret_cast<void*>(&GearButtonDetour));
+        hooks::Inline(g_gearButtonHook, reinterpret_cast<void*>(input), reinterpret_cast<void*>(&GearButtonDetour));
     }
     if (!g_gearButtonHook)
         logger::Write("GearScroll: gear-button handler not hooked (the gear key can aim the gear under Soul Splitter)");
-    g_setActiveHook = safetyhook::create_inline(reinterpret_cast<void*>(g_setActive), reinterpret_cast<void*>(&SetActiveGearDetour));
+    hooks::Inline(g_setActiveHook, reinterpret_cast<void*>(g_setActive), reinterpret_cast<void*>(&SetActiveGearDetour));
     if (!g_setActiveHook)
         logger::Write("GearScroll: setActiveGear not hooked (a gear picked in the radial keeps a Soul Splitter selection)");
     framelimiter::AddTickListener(OnTick);

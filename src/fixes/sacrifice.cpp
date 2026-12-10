@@ -52,6 +52,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
@@ -1067,7 +1069,7 @@ void Install() {
         g_getComponent =
             reinterpret_cast<ItemFn_t>(CallTarget(pickup + patches::kPossessedPickupComponentCall));
         if (g_getComponent) {
-            g_pickupHook = safetyhook::create_inline(reinterpret_cast<void*>(pickup), reinterpret_cast<void*>(&PickupDetour));
+            hooks::Inline(g_pickupHook, reinterpret_cast<void*>(pickup), reinterpret_cast<void*>(&PickupDetour));
             logger::Info("Possessed: level count kept through drop and pickup ({})",
                          g_pickupHook ? "on" : "NOT hooked");
         }
@@ -1111,13 +1113,13 @@ void Install() {
         return;
     }
     if (uintptr_t feed = memory::Resolve(patches::kFeedItems))
-        g_feedHook = safetyhook::create_inline(reinterpret_cast<void*>(feed), reinterpret_cast<void*>(&FeedDetour));
+        hooks::Inline(g_feedHook, reinterpret_cast<void*>(feed), reinterpret_cast<void*>(&FeedDetour));
     if (uintptr_t det = memory::Resolve(patches::kFeedItemDetails))
-        g_detailsHook = safetyhook::create_inline(reinterpret_cast<void*>(det), reinterpret_cast<void*>(&FeedDetailsDetour));
+        hooks::Inline(g_detailsHook, reinterpret_cast<void*>(det), reinterpret_cast<void*>(&FeedDetailsDetour));
     if ((g_canFeedFn = memory::Resolve(patches::kCanFeed)))
-        g_canFeedHook = safetyhook::create_inline(reinterpret_cast<void*>(g_canFeedFn), reinterpret_cast<void*>(&CanFeedDetour));
+        hooks::Inline(g_canFeedHook, reinterpret_cast<void*>(g_canFeedFn), reinterpret_cast<void*>(&CanFeedDetour));
     if (uintptr_t passive = memory::Resolve(patches::kPassiveIncreases))
-        g_passiveHook = safetyhook::create_inline(reinterpret_cast<void*>(passive), reinterpret_cast<void*>(&PassiveDetour));
+        hooks::Inline(g_passiveHook, reinterpret_cast<void*>(passive), reinterpret_cast<void*>(&PassiveDetour));
     bool warn = false;
     if (g_detailsHook) {
         framelimiter::AddTickListener(OnTick);

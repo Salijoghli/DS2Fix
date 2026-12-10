@@ -279,8 +279,7 @@ IDirect3D9* WINAPI HookDirect3DCreate9(UINT sdk) {
 }  // namespace
 
 void InstallEarly() {
-    g_Direct3DCreate9 =
-        reinterpret_cast<Direct3DCreate9_t>(iat::Hook("d3d9.dll", "Direct3DCreate9", reinterpret_cast<void*>(&HookDirect3DCreate9)));
+    iat::Hook("d3d9.dll", "Direct3DCreate9", reinterpret_cast<void*>(&HookDirect3DCreate9), g_Direct3DCreate9);
     logger::Write(g_Direct3DCreate9 ? "D3D9: hooks installed" : "D3D9: import d3d9.dll!Direct3DCreate9 not found");
 }
 

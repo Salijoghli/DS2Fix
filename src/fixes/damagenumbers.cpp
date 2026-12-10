@@ -44,6 +44,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -211,7 +213,7 @@ void Install(const std::wstring& gameDir) {
         g_test = true;
         g_budgetOn = text.find("nofix") == std::string::npos;
         if (uintptr_t at = memory::Resolve(patches::kDmgSpawn))
-            g_spawnHook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&TestSpawnDetour));
+            hooks::Inline(g_spawnHook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&TestSpawnDetour));
         logger::Info("DamageNumbers TEST MODE: {} numbers per damage event, all 5 digits, spawn budget {}{}",
                      kTestSpawnsPerEvent, g_budgetOn ? "ON" : "OFF (expect a crash)",
                      g_spawnHook ? "" : " - spawn hook FAILED");

@@ -62,6 +62,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "d3d9hook.h"
 #include "fixes/borderless.h"
 #include "fixes/framelimiter.h"
@@ -479,13 +481,12 @@ void Install() {
     }
     if (appSetFs) {
         g_appSetFullscreen = reinterpret_cast<Toggle_t>(appSetFs);
-        g_fsHook = safetyhook::create_inline(reinterpret_cast<void*>(g_fsAddr),
-                                             reinterpret_cast<void*>(&SetDisplayFullscreenDetour));
+        hooks::Inline(g_fsHook, reinterpret_cast<void*>(g_fsAddr), reinterpret_cast<void*>(&SetDisplayFullscreenDetour));
     }
     g_fsLive = g_fsHook && g_appSetFullscreen;
     if (!g_fsLive.load()) logger::Write("Display: Fullscreen hooks missing: Fullscreen changes need a restart");
     if (g_vsAddr)
-        g_vsHook = safetyhook::create_inline(reinterpret_cast<void*>(g_vsAddr), reinterpret_cast<void*>(&UpdateVSyncDetour));
+        hooks::Inline(g_vsHook, reinterpret_cast<void*>(g_vsAddr), reinterpret_cast<void*>(&UpdateVSyncDetour));
     // VSync applies without the hook too (the renderer's setting is compared each frame); the hook is for the
     // settle time and for keeping the probe's values out of the options file.
     g_vsLive = true;

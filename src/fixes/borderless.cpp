@@ -382,7 +382,7 @@ bool PresentDest(RECT* dest) {
 
 template <class T>
 bool HookImport(const char* dll, const char* fn, void* replacement, T& original) {
-    original = reinterpret_cast<T>(iat::Hook(dll, fn, replacement));
+    iat::Hook(dll, fn, replacement, original);
     if (!original) logger::Info("Borderless: import {}!{} not found", dll, fn);
     return original != nullptr;
 }
@@ -446,7 +446,7 @@ void Install() {
     ok &= HookImport("USER32.dll", "SetWindowLongPtrW", &HookSetWindowLongPtrW, g_SetWindowLongPtrW);
     ok &= HookImport("USER32.dll", "SetWindowPos", &HookSetWindowPos, g_SetWindowPos);
     ok &= HookImport("USER32.dll", "GetClientRect", &HookGetClientRect, g_GetClientRect);
-    g_GetCursorPos = reinterpret_cast<GetCursorPos_t>(input::HookCursorPosImport(reinterpret_cast<void*>(&HookGetCursorPos)));
+    input::HookCursorPosImport(reinterpret_cast<void*>(&HookGetCursorPos), reinterpret_cast<void**>(&g_GetCursorPos));
     if (!g_GetCursorPos) logger::Write("Borderless: import USER32.dll!GetCursorPos not found");
     ok &= g_GetCursorPos != nullptr;
     ok &= HookImport("USER32.dll", "SetCursorPos", &HookSetCursorPos, g_SetCursorPos);

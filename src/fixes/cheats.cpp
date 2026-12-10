@@ -87,6 +87,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/leveldefer.h"
@@ -1675,7 +1677,7 @@ void Install() {
     auto inl = [](SafetyHookInline& hook, const PatchSpec& spec, void* detour) -> uintptr_t {
         uintptr_t addr = memory::Resolve(spec);
         if (!addr) return 0;
-        hook = safetyhook::create_inline(reinterpret_cast<void*>(addr), detour);
+        hooks::Inline(hook, reinterpret_cast<void*>(addr), detour);
         if (!hook) {
             logger::Info("Cheats: failed to hook {} at {:#x}", spec.name, addr);
             return 0;

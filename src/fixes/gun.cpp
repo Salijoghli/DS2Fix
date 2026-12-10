@@ -99,6 +99,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -651,7 +653,7 @@ void Install() {
     Reload();
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
     if (uintptr_t a = memory::Resolve(patches::kGunStartRecoil)) {
-        g_recoilHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&StartRecoilDetour));
+        hooks::Inline(g_recoilHook, reinterpret_cast<void*>(a), reinterpret_cast<void*>(&StartRecoilDetour));
         g_stats.hooked[0] = static_cast<bool>(g_recoilHook);
     }
     if (uintptr_t a = memory::Resolve(patches::kGunMoveScatter)) {
@@ -663,8 +665,7 @@ void Install() {
     // Its BFG item lookup: call 0x1404A2BB4 at +0xC1 (rcx = the player, rdx = the out handle).
     if (auto* c = reinterpret_cast<const uint8_t*>(g_inputContext); c && c[0xC1] == 0xE8) {
         g_bfgItem = reinterpret_cast<BfgItem_t>(c + 0xC6 + *reinterpret_cast<const int32_t*>(c + 0xC2));
-        g_ctxHook = safetyhook::create_inline(reinterpret_cast<void*>(g_inputContext),
-                                              reinterpret_cast<void*>(&InputContextDetour));
+        hooks::Inline(g_ctxHook, reinterpret_cast<void*>(g_inputContext), reinterpret_cast<void*>(&InputContextDetour));
     }
     if (!g_ctxHook)
         logger::Write("Gun: input context not hooked (a gun on a Soul Splitter body keeps the on-foot keys)");
@@ -690,7 +691,7 @@ void Install() {
     }
     framelimiter::AddTickListener(&OnTick);
     if (uintptr_t a = memory::Resolve(patches::kInputCommandDown)) {
-        g_cmdHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&CommandDownDetour));
+        hooks::Inline(g_cmdHook, reinterpret_cast<void*>(a), reinterpret_cast<void*>(&CommandDownDetour));
         g_stats.hooked[2] = static_cast<bool>(g_cmdHook);
     }
     logger::Info("Gun: hooks: recoil {}, movement spread {}, shot spread {}, aim circle {}, interact key {}, drop {}, "

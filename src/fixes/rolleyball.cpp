@@ -54,6 +54,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "balllogic.h"
 #include "fixes/gamestate.h"
 #include "gearlist.h"
@@ -419,7 +421,7 @@ void Install() {
         logger::Write("Rolleyball: put-back fix NOT installed (rolleyball update not found)");
         return;
     }
-    g_hook = safetyhook::create_inline(reinterpret_cast<void*>(at), reinterpret_cast<void*>(&UpdateDetour));
+    hooks::Inline(g_hook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&UpdateDetour));
     if (!g_hook) {
         logger::Info("Rolleyball: put-back fix NOT installed (hook at {:#x} failed)", at);
         return;

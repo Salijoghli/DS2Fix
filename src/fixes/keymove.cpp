@@ -27,6 +27,8 @@
 
 #include <safetyhook.hpp>
 
+#include "inlinehook.h"
+
 #include "config.h"
 #include "log.h"
 #include "memory.h"
@@ -134,7 +136,7 @@ void Install() {
         logger::Write("KeyMove: smooth keyboard movement NOT applied (code not found)");
         return;
     }
-    g_hook = safetyhook::create_inline(reinterpret_cast<void*>(fn), reinterpret_cast<void*>(&GetMoveStickDetour));
+    hooks::Inline(g_hook, reinterpret_cast<void*>(fn), reinterpret_cast<void*>(&GetMoveStickDetour));
     if (!g_hook) {
         logger::Info("KeyMove: failed to hook the keyboard move stick at {:#x}", fn);
         return;
