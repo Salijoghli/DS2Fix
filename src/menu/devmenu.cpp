@@ -333,10 +333,6 @@ void Testing() {
     if (ImGui::Checkbox("Esc / Start after a scene", &endGuard)) fixes::cutsceneskip::SetEndGuard(endGuard);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Esc / Start pressed in any scene and let go after it ended don't open the pause menu");
-    bool clickPic = fixes::cutsceneskip::ClickPicture();
-    if (ImGui::Checkbox("Skip prompt shows the click", &clickPic)) fixes::cutsceneskip::SetClickPicture(clickPic);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: the Skip prompt's key picture is the left click (keyboard / mouse); off: the game's (Esc)");
     bool controlBack = fixes::cutsceneskip::ControlBack();
     if (ImGui::Checkbox("Control back after a skip", &controlBack)) fixes::cutsceneskip::SetControlBack(controlBack);
     ImGui::SameLine();
@@ -395,10 +391,6 @@ void Testing() {
     if (ImGui::Checkbox("Foundry: third heartstone", &thirdStone)) fixes::foundry::SetThirdStoneFix(thirdStone);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Karn is asked again when the third heartstone lies in Rm12 and he never picked it up");
-    bool rename = fixes::rename::Enabled();
-    if (ImGui::Checkbox("Rename: Change Name on maxed possessed weapons", &rename)) fixes::rename::SetEnabled(rename);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: the item popup's Change Name row and the name editor; off: the game's PC popup");
     bool hideUpgrade = fixes::rename::HideUpgrade();
     if (ImGui::Checkbox("Rename: no greyed Upgrade on a named maxed weapon", &hideUpgrade))
         fixes::rename::SetHideUpgrade(hideUpgrade);
