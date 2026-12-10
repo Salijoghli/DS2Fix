@@ -256,12 +256,13 @@ Open decisions:
   inventory shows that weapon (60 s, else Change Name stays). Not built yet (game was running). Check: build, then a
   weapon one level below its cap, sacrifice to max it, close the sacrifice screen: log `Rename: the sacrifice screen's
   level-up maxed ...` and the editor opens; renametest should drive this path too.
-- [ ] **Reset Keys popup: faint rectangle line** (2026-12-09, user screenshot at 2560x1440): a 1 px lighter line runs
-  round a large rectangle behind the popup (top and left edge visible). It is the seam where the copy's own dimmer
-  (shape 51, shrunk with the copy to about 0.64 x 0.61) meets DS2Fix's dimmer around it (`BuildResetFrame`, the
-  stage rect with a hole at +-kDimX / kDimY): two anti-aliased edges on the same line let light through. Fix so no two
-  dimmer edges meet on screen (e.g. one dimmer of DS2Fix's own under an undimmed band, or the copy's dimmer edges kept
-  off screen), then screenshot the popup at 1080p and 1440p.
+- [ ] **Reset Keys popup: faint rectangle line** (2026-12-09, user screenshot at 2560x1440; fixed on work/uibatch
+  2026-12-10): the popup no longer copies the window (whose own shrunk dimmer met DS2Fix's dimmer edge to edge): ONE
+  dimmer of DS2Fix's over the stage and the ink frame band drawn from the movie's exported bitmap
+  (`BitmapData.loadBitmap`, the shape's fill matrices, an explicit flash.geom.Matrix: without one Scaleform maps it in
+  twips and the band came out as a plain black box). Screenshots `build/shots/session-2026-12-10/B_reset_1440.png`,
+  `B_reset_1080.png`; the per-row / per-column dim ratio against the page without the popup is flat (no 1 px line;
+  only the nav bar's edge, which is drawn above every dimmer). Check in game: the frame's look.
 - [ ] **Faster regression runs** (2026-12-09, user: "takes much time, don't need it every time"): done in
   tools/regress.py, waiting for its first real run: `--changed` (file -> probe map, unit tests always, docs only =
   unit only, shared parts = full run; base = the last full run's commit), `--dry-run`, delays computed from measured
@@ -288,14 +289,31 @@ Open decisions:
 - [ ] **Gear icon 2 px (y 57 vs 55) for 8 frames after a pause menu opens** (2026-12-09, regress-2026-12-09-2, after
   pause open 3): reproducible in both runs; compare with the F2 switch of the HUD-start fix off to see whether it's
   older; log the game's own gear box frame by frame around the pause menu. (HudStartTest logs these windows as INFO.)
-- [ ] **Regression run: the minimap check's live resolution switches** (2026-12-09): it switches to sizes the
-  display lacks (3840x1080 ended at a 3620x2036 back buffer) and shows a frame of garbage at each switch, which
-  looks like a broken GPU to anyone watching. Use only display modes the monitor has (or windowed sizes that fit),
-  or run it last; keep its coverage (16:9, 16:10, 21:9, 32:9 placement).
+  2026-12-10 (work/uibatch): not seen with the user's DS2Fix.ini (3 pause openings, no gear viewport change); the gear
+  box follows its measured content (c 76.75,0 -> 91,4.01 right after Continue moved it 57 -> 59). Cause found
+  (regress-2026-12-10-2 / -3, temporary per-frame log of the gear box inputs): DS2Fix's. The gear box is placed from
+  the icon movie's measured content (Measure, getBounds of _root), which has two states: 91,4 209x276 stage units at
+  rest and 76.8,0 223x280 for a few seconds after a menu closes (and after Continue). SteadyRect takes a new one after
+  2 s, so after some pause openings the anchor switches and the box moves 2 px (y 57 -> 55 at 1440p), and back about
+  20 s later. Tried: the hold on HUD update time instead of the wall clock (a pause no longer counts as held): the
+  after-menu state still lasts over 2 s of gameplay, so it only moved the switch later (62 wrong frames instead of 2):
+  reverted. The fix that would hold: anchor the gear icon on a part of its art that doesn't change with that state
+  (GearIconArt: the icon art's box, already measured for the pips) instead of the movie's whole bounds; that moves
+  every gear placement (presets, corners, followers), so it needs its own change and a full HUD regression run.
+- [ ] **Regression run: the minimap check's live resolution switches** (2026-12-09; built on work/uibatch 2026-12-10):
+  minimaptest now uses only sizes the monitor holds (minimaplogic::FitToMonitor, unit tested): a larger one becomes
+  the largest of its shape that fits (3840x1080 -> 2560x720 on a 2560x1440 monitor; logged `MinimapTest: ... is larger
+  than the ... monitor`), so 16:9, 16:10, 21:9 and 32:9 placement stay covered. (A size larger than the monitor gave
+  the 3620x2036 back buffer: Windows caps the window the game sizes.) Left: whether a frame of garbage still shows at
+  a switch to a size that fits (only visible to someone watching the game).
 - [ ] **Option to hide the dark fade at the bottom in dialogue** (2026-12-09, the user): when a subtitle shows, the
   bottom of the screen darkens. Not DS2Fix's subtitle background box (the user, a different thing): the game's own
   dialogue / subtitle gradient. Find the clip that draws it (subtitle or conversation movie), then a setting to
-  hide it (Accessibility > Subtitles), keeping the text readable.
+  hide it (Accessibility > Subtitles), keeping the text readable. 2026-12-10 (work/uibatch): not in subtitles.swf,
+  NPCDialog.swf or hudcanvas.swf (no gradient there; docs/development.md, subtitle options); Vulgrim's attention line
+  showed no fade and his interact opens the shop, so no conversation was reached. No setting built yet. Next: a
+  conversation with options (recipe needed), dev `movies` / `movieset=<swf>|<clip>._visible=0` there (they now run in
+  menus and conversations).
 - [ ] **Death Grip swings at low frame rates** (2026-12-09, player question: "my pc is laggy so death grip swing
   points are a nightmare"; FPS jumping between 20 and 40, Death wall-runs or swings backwards / sideways, never
   forward). Investigated on work/lowfps (2026-12-09): **not reproduced, nothing frame-rate dependent found**
@@ -346,6 +364,11 @@ Open decisions:
 - [ ] **Camera pulls closer on a Soul Splitter split** (2026-12-09, the user): when Death splits, the camera moves
   in closer. The game's own behaviour (the user, 2026-12-09; not DS2Fix). Find the split's camera change (a camera
   preset / distance for the souls) and decide: keep the distance as before the split, or a setting.
+  Investigated 2026-12-10 (docs/development.md "Soul Splitter split and the camera distance"): each split makes a new
+  PlatformCameraState for the soul (one update reads a desc with min 150 instead of 120, then Death's 120..200);
+  the measured distance stayed 200 in the open meadow and ~104 next to a rock, the focus stayed Death; the camera
+  re-frames for ~2 s. Not reproduced as "closer" there. Decide: carry the old state's distance / pose into the new
+  state (a fix), or a setting; a report export from a spot where it shows would help.
 - [x] **Soul Splitter hitch** (2026-12-08, work/splithitch): not DS2Fix's. The split's 40-60 ms is the game creating
   the second body inside its own gear setter (game thread profile: ~90 % game code, ~10 % heap, DS2Fix 0-2 of ~400
   samples), the same call as a Tab radial pick; rejoins cost under 1 ms. DS2Fix can't make it cheaper or spread it.

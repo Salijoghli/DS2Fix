@@ -47,6 +47,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   their size at 1080p ("the icons on the map are very tiny"). They now keep the share of the screen they have at
   1080p at any resolution, also right after a resolution change; collectibles that sit close together are spread
   apart by the same share. Nothing changes at 1080p and below.
+- **Reset Keys popup: no faint line round it**: a 1 px lighter line ran round a large rectangle behind the Reset Key
+  Bindings question (where two darkening layers met). The popup now has one darkening layer and draws the game's ink
+  frame itself.
 - **Name editor after the last level-up**: maxing an unnamed possessed weapon on the sacrifice screen now opens the
   name editor once you are back in the inventory with the weapon selected (before, only Change Name in its popup
   offered it; the editor only came after the inventory's own upgrade popup, which this edition's sacrifice screen

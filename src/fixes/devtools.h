@@ -44,6 +44,13 @@
 //   hudget=<path>                read a number of the hudcanvas movie, e.g. hudget=_root.wrathmenu._visible
 //   hudcall=<path>(<arg>, ...)   call a function of the hudcanvas movie, e.g. hudcall=_root.wrathmenu.gotoAndStop(on)
 //                                (numbers pass as numbers, the rest as strings). UI only: no save guard.
+//   res=<w>x<h>                  the Video Resolution, live like the options slider, not saved (resolution.cpp)
+//   moviecall=<swf>|<path>(<arg>, ...)   call a function of a drawn movie (e.g. moviecall=movelist|_root.x())
+//   movies                       log every Scaleform movie drawn lately: its SWF (_root._url) and viewport
+//                                (movies / movieget / movieset / moviecall also run in menus, the pause menu and
+//                                conversations: a DS2Fix_devcmd of only these is run from the frame tick there)
+//   movieget=<swf>|<path>        read a number / string of a drawn movie whose SWF name contains <swf>
+//   movieset=<swf>|<path>=<n>    set a number there (e.g. movieset=npcdialog|_root.m_PageMC._alpha=0). UI only.
 //   saves=allow                  switch the save guard off again (menu only; logged)
 // Probe (flag file DS2Fix_devtest, read once at launch): its commands run after `delay=<s>` of gameplay, then
 // "DevTest: RESULT PASS|FAIL". `bosscases=1` adds god mode and a few bosses (Archon, Gharn, Wailing Host, Bheithir,

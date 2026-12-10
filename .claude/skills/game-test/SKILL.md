@@ -67,6 +67,9 @@ probe in the regression launch only for what code can't reach, and a row in docs
 - **The user may play in your game.** They sometimes pick up the game a test session launched (2026-12-09). A report
   they export there stays on the Desktop (restore.py prints `USER EXPORT ... kept`, copies it to the work dir): say
   so in your report, it is a user report to read. Nothing they do there is saved (save guard).
+- **A launch waits up to 240 s for the game** (`drv.launch`; Steam's "Launching... Running install script" took ~90 s
+  on 2026-12-10). If it gives up it writes `DS2Fix_cancelledlaunch`: a game Steam starts after that quits at once in
+  DllMain (only while the file is under 5 minutes old; restore.py leaves it in place), so no test game runs unattended.
 - **Time limit for every wait.** A probe gets at most twice its expected time (`PROBES` in regress.py, the probe's header);
   no new line from it for 3 min = stuck: stop it, note the last section reached, restore. Never wait open-ended
   (2026-12-09: cursortest sat 6+ min before its first section).

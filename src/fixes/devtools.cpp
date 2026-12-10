@@ -34,6 +34,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -51,6 +52,7 @@
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
 #include "fixes/loadtimes.h"
+#include "fixes/resolution.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
 #include "gfx.h"
@@ -162,6 +164,18 @@ std::string Trim(std::string s) {
     return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
 }
 bool IEq(const std::string& a, const char* b) { return _stricmp(a.c_str(), b) == 0; }
+std::string Lower(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+// A movie's SWF file name (its _root._url), "" if unreadable.
+std::string MovieUrl(void* root) {
+    if (!root) return "";
+    std::string u;
+    if (!gfx::GetString(root, "_root._url", u)) return "";
+    size_t slash = u.find_last_of("/\\");
+    return slash == std::string::npos ? u : u.substr(slash + 1);
+}
 std::vector<std::string> Split(const std::string& s, char sep) {
     std::vector<std::string> out;
     size_t p = 0;
@@ -943,6 +957,70 @@ void Execute(void* movie, const std::string& raw) {
         return;
     }
     if (cmd == "set") return SetSetting(arg);
+    if (cmd == "movies") {  // every movie drawn in the last frames: its SWF (_root._url) and viewport
+        std::string all;
+        for (const auto& m : hud::RecentMovies(30)) {
+            std::string url = MovieUrl(m.root);
+            all += std::format("{}{} {},{} {}x{}", all.empty() ? "" : "; ", url.empty() ? "?" : url, m.l, m.t, m.w, m.h);
+        }
+        return Note("movies: " + (all.empty() ? std::string("none") : all));
+    }
+    if (cmd == "res") {  // res=<w>x<h>: the Video Resolution, live, as the options screen's slider (not saved)
+        int w = 0, h = 0;
+        if (std::sscanf(arg.c_str(), "%dx%d", &w, &h) != 2 || w < 640 || h < 480 || w > 8192 || h > 4320)
+            return Fail("res " + arg + ": needs <width>x<height>");
+        return resolution::ProbeSetResolution(w, h) ? Note("res " + arg + " asked for (not saved)")
+                                                    : Fail("res " + arg + ": no live resolution hook");
+    }
+    if (cmd == "hudstartfix") {  // the F2 Testing switch "HUD: layout from the first frame" (comparisons)
+        hud::SetStartFix(arg != "0");
+        return Note(std::string("hudstartfix ") + (hud::StartFix() ? "on" : "off"));
+    }
+    if (cmd == "moviecall") {  // moviecall=<swf>|<path>(<arg>, ...): a function of a drawn movie
+        size_t bar = arg.find('|');
+        if (bar == std::string::npos) return Fail("moviecall " + arg + ": needs <movie>|<path>(...)");
+        std::string which = Trim(arg.substr(0, bar)), call = Trim(arg.substr(bar + 1));
+        void* root = nullptr;
+        for (const auto& m : hud::RecentMovies(30))
+            if (Lower(MovieUrl(m.root)).find(Lower(which)) != std::string::npos) root = m.root;
+        if (!root) return Fail("moviecall " + arg + ": no such movie drawn now");
+        size_t open = call.find('('), close = call.rfind(')');
+        std::string path = Trim(call.substr(0, open));
+        std::vector<std::string> texts;
+        if (open != std::string::npos && close != std::string::npos && close > open + 1)
+            for (auto& a : Split(call.substr(open + 1, close - open - 1), ',')) texts.push_back(Trim(a));
+        std::vector<gfx::Value> args;
+        for (auto& t : texts) {
+            char* end = nullptr;
+            double n = std::strtod(t.c_str(), &end);
+            args.push_back(!t.empty() && end && *end == 0 ? gfx::Value::Number(n) : gfx::Value::String(t.c_str()));
+        }
+        return gfx::Invoke(root, path.c_str(), args.data(), static_cast<unsigned>(args.size()))
+                   ? Note("moviecall " + arg + " called")
+                   : Fail("moviecall " + arg + ": no such function");
+    }
+    if (cmd == "movieget" || cmd == "movieset") {  // <part of the SWF url>|<path>[=<number>]
+        size_t bar = arg.find('|');
+        if (bar == std::string::npos) return Fail(cmd + " " + arg + ": needs <movie>|<path>");
+        std::string which = Trim(arg.substr(0, bar)), path = Trim(arg.substr(bar + 1));
+        void* root = nullptr;
+        for (const auto& m : hud::RecentMovies(30))
+            if (Lower(MovieUrl(m.root)).find(Lower(which)) != std::string::npos) root = m.root;
+        if (!root) return Fail(cmd + " " + arg + ": no such movie drawn now");
+        if (cmd == "movieget") {
+            double n = 0;
+            std::string str;
+            if (gfx::GetNumber(root, path.c_str(), n)) return Note("movieget " + arg + " = " + std::to_string(n));
+            if (gfx::GetString(root, path.c_str(), str)) return Note("movieget " + arg + " = \"" + str + "\"");
+            return Fail("movieget " + arg + ": no value");
+        }
+        size_t eq = path.rfind('=');
+        if (eq == std::string::npos) return Fail("movieset " + arg + ": needs <path>=<number>");
+        double v = std::atof(path.substr(eq + 1).c_str());
+        std::string p = Trim(path.substr(0, eq));
+        return gfx::SetNumber(root, p.c_str(), v) ? Note("movieset " + which + "|" + p + " = " + std::to_string(v))
+                                                  : Fail("movieset " + arg + ": not set");
+    }
     if (cmd == "hudget" || cmd == "hudcall") {  // the hudcanvas movie (tests: force a clip on, read it back)
         void* root = movie ? *reinterpret_cast<void**>(static_cast<uint8_t*>(movie) + 0x18) : nullptr;
         if (!root) return Fail(cmd + " " + arg + ": no HUD movie");
@@ -1197,9 +1275,21 @@ void Step(void* movie, double dt) {
 
 // ---- listeners
 
+// UI-only commands (they read or call Scaleform movies; no game state, no HUD movie needed) also run while the gameplay
+// HUD doesn't update (a menu, the pause menu, a conversation): a DS2Fix_devcmd file of only those is run from the frame
+// tick once the HUD has not updated for a second. Anything else waits for the HUD as before.
+bool UiOnly(const std::string& c) {
+    std::string name = c.substr(0, c.find('='));
+    for (const char* u : {"movies", "movieget", "movieset", "moviecall"})
+        if (IEq(Trim(name), u)) return true;
+    return false;
+}
+void PollUiCommands(double now);
+
 void OnTick() {
     // Level loads (map loader) and loading screens: a warp inside Death's world shows only the latter.
     if (framelimiter::Loading() || loadtimes::Active()) g_loadSeen = true;
+    PollUiCommands(timing::Seconds());
 }
 
 // The game's map area (DSMapManager +0x50 Name, see collectibles.cpp) into out; "" if no map was drawn yet.
@@ -1302,6 +1392,21 @@ void PollCommandFile(double now) {
     g_listenBatch = queued > 0 ? queued : 0;
     logger::Info("Dev: DS2Fix_devcmd: {} of {} command(s) queued", queued, cmds.size());
     if (!queued) logger::Info("Dev: DS2Fix_devcmd done (0 command(s), 0 failure(s))");
+}
+
+double g_uiNext = 0;
+void PollUiCommands(double now) {
+    if (!g_listen || g_listenBatch > 0 || now < g_uiNext || now - g_lastHud < 1.0) return;
+    g_uiNext = now + 0.5;
+    std::wstring file = g_dir + L"DS2Fix_devcmd";
+    if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    std::vector<std::string> cmds = ProbeCommands(file, nullptr);
+    for (auto& c : cmds)
+        if (!UiOnly(c)) return;  // needs the gameplay HUD: the HUD update's poll takes it
+    DeleteFileW(file.c_str());
+    unsigned fails = g_failCount.load();
+    for (auto& c : cmds) Execute(nullptr, c);
+    logger::Info("Dev: DS2Fix_devcmd done ({} command(s), {} failure(s))", cmds.size(), g_failCount.load() - fails);
 }
 
 void OnHudUpdate(void* /*hud*/, void* movie) {

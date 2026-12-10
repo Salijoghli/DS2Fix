@@ -402,6 +402,9 @@ def probe_flags():
     return sorted(n for n in os.listdir(G) if re.match(r'DS2Fix_\w+test$', n, re.I))
 
 
+CANCEL_FLAG = 'DS2Fix_cancelledlaunch'  # DS2Fix quits at startup while this is under 5 minutes old (dllmain.cpp)
+
+
 def launch(until=r'Menu: ready', timeout=240):
     """Starts the game through Steam (in the background: it opens without the focus, behind the other windows) and
     waits until the fresh log matches `until`. Exit codes as launch.py."""
@@ -427,6 +430,10 @@ def launch(until=r'Menu: ready', timeout=240):
 
 def _launch(until, timeout):
     t0 = time.time()
+    try:
+        os.remove(os.path.join(G, CANCEL_FLAG))  # this launch is wanted
+    except OSError:
+        pass
     os.startfile('steam://rungameid/' + APPID)
     note('launch')
     rx = re.compile(until)
@@ -447,9 +454,16 @@ def _launch(until, timeout):
         if m:
             note('launch: %.1f s: %s' % (time.time() - t0, m.group(0)[:300]))
             return 0
-        if time.time() - t0 > 60 and not r:  # Steam starts the exe twice; the first one exits early
-            note('launch: no game after 60 s (Cloud Conflict dialog?) windows:', ascii(window_titles()[:20]))
-            return 2
+    if not seen:
+        # Never started within `timeout` (Steam's "Launching..." / "Running install script" took ~90 s on 2026-12-10,
+        # longer than the old 60 s limit: the game then started after the driver had given up and was left running).
+        # A game Steam still starts after this must not run on its own: DS2Fix quits at once when it finds this file
+        # (ignored when older than 5 minutes, so a later real launch is never affected).
+        with open(os.path.join(G, CANCEL_FLAG), 'w') as f:
+            f.write('launch given up by the test driver at %s\n' % time.strftime('%Y-%m-%d %H:%M:%S'))
+        note('launch: no game after %.0f s (Cloud Conflict dialog?); wrote %s so a late start quits; windows:'
+             % (timeout, CANCEL_FLAG), ascii(window_titles()[:20]))
+        return 2
     note('launch: TIMEOUT; last lines:\n' + '\n'.join(logtext().splitlines()[-8:]))
     return 1
 

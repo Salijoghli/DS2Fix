@@ -186,3 +186,26 @@ TEST_CASE("Minimap markers: after a live change to 16:10 the fix gives the game'
         CHECK_FALSE(Differs(fresh, fixed, 1e-3));
     }
 }
+
+TEST_CASE("the probe's live sizes fit the monitor and keep their shape") {
+    // The regression run's sizes on a 2560x1440 monitor: 21:9 and 16:10 fit, 32:9 becomes 2560x720.
+    FitSize a = FitToMonitor(2560, 1080, 2560, 1440), b = FitToMonitor(3840, 1080, 2560, 1440),
+            c = FitToMonitor(1920, 1200, 2560, 1440);
+    CHECK((a.w == 2560 && a.h == 1080 && !a.changed));
+    CHECK((b.w == 2560 && b.h == 720 && b.changed));
+    CHECK((c.w == 1920 && c.h == 1200 && !c.changed));
+    // A 1920x1080 monitor: every size shrinks to fit, the aspect within 1 %.
+    for (auto [w, h] : {std::pair{2560, 1080}, {3840, 1080}, {1920, 1200}, {2560, 1440}}) {
+        FitSize f = FitToMonitor(w, h, 1920, 1080);
+        CAPTURE(w);
+        CHECK(f.w <= 1920);
+        CHECK(f.h <= 1080);
+        CHECK(f.w % 2 == 0);
+        CHECK(f.h % 2 == 0);
+        CHECK(static_cast<double>(f.w) / f.h == doctest::Approx(static_cast<double>(w) / h).epsilon(0.01));
+        CHECK(f.changed);
+    }
+    // Unknown monitor: as asked.
+    FitSize u = FitToMonitor(3840, 1080, 0, 0);
+    CHECK((u.w == 3840 && u.h == 1080 && !u.changed));
+}
