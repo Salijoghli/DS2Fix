@@ -50,6 +50,7 @@ through `FILEMAP` in tools/regress.py (first match wins; derived from what each 
 | minimap, waypoint; resolution, displaymode, borderless | minimap; + hud (HudStartTest judges resolution changes) |
 | pausetest, pauserowslogic; pausestill | pause + the Mod Settings tour; pausestill: pause, tour, scene |
 | rename, itemhelp, sacrifice, navbar, navprompts, keybinds | rename |
+| chestbands (fix, logic, test) | chestbands |
 | menu/modpage, modpage logic / tabs, settings, tools/modmenutest.ps1 | the Mod Settings tour |
 | cutscene test / logic / skip, actorlight, escguard, esctap | the Samael scene |
 | startup probes (intro, title logic, diag, crashlog), loadtimes, savebackup, patches.h, the runner (regress.py, tools/session), CMakeLists, build.bat, any other src file | a base launch: startup probes, goto, log checks, exit, restore |
@@ -91,6 +92,7 @@ The game launch (tools/regress.py, launch tag R; times from the launch, planned)
 | 241-284 | minimaptest | minimap markers at 21:9 / 32:9 / 16:10 (live resolution changes, never saved; only sizes the monitor holds: a larger one becomes the largest of its shape that fits, e.g. 3840x1080 -> 2560x720 on a 2560x1440 monitor) |
 | 290-308 | pausetest | pause menu 7 openings: no row flicker, DS2Fix's rows correct, the rows-missing fallback |
 | 317-349 | renametest | possessed weapon renaming: Change Name in the popup, the editor (typed keys, the menu key stays text), the name in item, grid and header; named once (greyed Upgrade, no Change Name), Cancel, the longest name that fits the header, an empty name back to the weapon's own; name and level put back |
+| 356-359 | chestbandstest | chest loot bands: the three chest tables in memory roll the 17-20 band at 21-30, the rest as shipped; F2 switch off puts the shipped bands back, on again |
 | 350-410 | tools/modmenutest.ps1 -Attach | Mod Settings page: every tab's layout, tooltips below their row, every setting has a row, a toggle written and restored byte for byte, Esc back to the pause menu and to gameplay |
 | 411-438 | cutscenetest first=3 (Samael's intro via `walk=`) | Esc in a scene opens the pause menu and doesn't skip; Space then skips with the scene's end events; no slow walk after |
 | ~444 | close.py + exitcheck, the log | clean exit, `patches: N found, 0 missing`, no CRASH / NOT applied / first-chance exception |
@@ -207,6 +209,7 @@ and the known-bugs table (fixed / verified).
 | Level-up during a scene (#2) | test_leveldefer | code | U | leveltest changes the save's level (backup save only) |
 | GnoMAD (#53) | test_gnomad | code | U | - |
 | New Game Plus again (end-game pop-up on an NG+ save) | test_ngplus | code | U | ngplustest needs an NG+ save (not in the R launch) |
+| Chests from level 21 on (21-30 roll the 17-20 band; being tested) | test_chestbands; **chestbandstest** (the loaded tables in memory: 21-30 = 20, the rest unchanged, off puts the shipped bands back) | code + game | U, R | a real chest opened at 21+ (the rolls use the entries the probe reads) |
 | BFA (#54) | test_smallfixes (new) | code | U | - |
 | Possessed weapon levels (#96), sacrifice carry-over, question before a legendary | test_sacrifice | code | U | possessedtest / sacrificetest need the items in the save |
 | Phasewalker after Lilith (#48) | test_scriptfixes | code | U | gearswaptest needs a save before her scene |

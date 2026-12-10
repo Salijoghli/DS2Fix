@@ -87,6 +87,8 @@ PROBES = [
           'pause menu 7 openings: no row flicker, DS2Fix rows, the rows-missing fallback'),
     Probe('rename', 'DS2Fix_renametest', '', 'first', 32, 'RenameTest',
           'possessed weapon renaming (editor, names in item / grid / header, named once)'),
+    Probe('chestbands', 'DS2Fix_chestbandstest', '', 'played', 3, 'ChestBandsTest',
+          'chest tables in memory: 21-30 roll the 17-20 band; switch off puts the shipped bands back'),
 ]
 BYKEY = {p.key: p for p in PROBES}
 MENU_DUR, SCENE_DUR, LAUNCH_Z, CLOSE_DUR = 60, 27, 37, 6  # measured: modmenutest.ps1, Samael phase, launch -> Z, close
@@ -139,6 +141,7 @@ FILEMAP = [
       'src/savebackuplogic.h', 'src/patches.h', 'tools/regress.py', 'tools/session/*', 'tools/exitcheck.ps1',
       'CMakeLists.txt', 'build.bat', 'tools/patchcheck/*', 'tools/version.cmake'],
      'base', 'startup probes / log checks / the runner'),
+    (['src/chestbandstest.*', 'src/chestbandslogic.h', 'src/fixes/chestbands.*'], 'chestbands', 'its probe'),
     (['src/*test.cpp', 'src/*test.h'], '', 'a probe not in the regression launch'),
     (['src/*'], 'base', 'no regression probe covers it: startup and log checks only'),
     (['tools/*'], '', 'a tool outside the launch'),

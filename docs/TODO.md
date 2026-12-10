@@ -7,6 +7,12 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Chests from level 21 on** (2026-12-10, the user chose "chest bands" from the loot research; branch
+  work/chestbands): Loot_ChestSmall / Medium / Large's 21-25 / 26-28 / 29-30 bands copy 1-9 / 10-16 / 17-20; the
+  loaded tables are changed in memory so 21-30 roll the 17-20 band (src/fixes/chestbands.cpp, chestbandslogic.h,
+  test_chestbands; probe chestbandstest in the R launch). Check in game: chests opened at level 21+ give
+  Enchanted / Rare / Elite gear as at 17-20 (feel). F2: "Chests: 17-20 odds from level 21".
+
 - [ ] **Absalom's fight lines get a speaker name** (2026-12-09, branch work/absalom): his fight lines are also the DLC
   Hunter's (same recordings), so they had no name; now named by the world Death is in (the Hunter only in the Belial
   DLC, Absalom in his fight, the Crucible and World); Thane's shop lines / the Mad Smith's the same way. Also named
@@ -368,6 +374,7 @@ Open decisions:
   attributes, 0-3 by rarity, and a level walk of +0..~33 %); shops and Vulgrim's boxes roll modifiers 2-3 levels
   higher; chests at levels 21-30 use copies of the 1-20 bands (worse than at 17-20). Open: the user picks from the
   options there (fixed stats per item, fewer-but-better, chest bands, auto-sell junk, chests at the area's level).
+  Chest bands chosen and built (2026-12-10, In progress "Chests from level 21 on"); the other options still open.
 - [ ] **Camera pulls closer on a Soul Splitter split** (2026-12-09, the user): when Death splits, the camera moves
   in closer. The game's own behaviour (the user, 2026-12-09; not DS2Fix). Find the split's camera change (a camera
   preset / distance for the souls) and decide: keep the distance as before the split, or a setting.
