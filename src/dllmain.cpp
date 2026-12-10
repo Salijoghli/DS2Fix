@@ -50,6 +50,7 @@
 #include "fixes/loadtimes.h"
 #include "fixes/title.h"
 #include "fixes/postfx.h"
+#include "fixes/pausestill.h"
 #include "fixes/radialmenu.h"
 #include "fixes/sacrifice.h"
 #include "fixes/rename.h"
@@ -136,6 +137,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::narration::Install();  // after native (marks the list movies it reads) and hud (draw listener)
     fixes::title::Install();  // after native (gfx hooks), hud (draw listener) and loadtimes (tick listener order)
     fixes::postfx::Install();
+    fixes::pausestill::Install();  // after postfx (its view render detour), framelimiter and gamestate
     fixes::leveldefer::Install();  // after camera / gamestate, before cheats hooks addExperience
     fixes::cheats::Install();
     fixes::collectibles::Install();  // after waypoint, worldmap and cheats (player data)
