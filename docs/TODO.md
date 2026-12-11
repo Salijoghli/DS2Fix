@@ -44,6 +44,10 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   Soul Splitter on a moved gear button. Not done: gameplay button prompts still show the game's default buttons.
   Session 2026-12-11 (virtual pad): rows, icons, swap popup, X/A swap in gameplay, ini keys, Move List icons, Reset,
   Soul Splitter on LB all pass, no crash; the user: the look and feel with a real pad.
+- [ ] **Gear buttons in the Controller tab** (2026-12-11, branch work/gearrows): the Gear section's "Pad next / prev
+  gear" rows are gone; the Controller tab's "DS2Fix: next / prev gear" rows take a button like the action rows (swap
+  popup; the game action goes to the old gear button), also with Controller remapping off (then only those rows).
+  Writes `[Gear] ControllerNext / ControllerPrev`; Reset puts D-pad right / left back. To check: the user with a pad.
 - [ ] **Whole picture darkening inside an ambient volume** (2026-12-11, the user's Weeping Crag shadow bug; branch
   work/shadowzone). Checked by the game MCP (2026-12-11): the crag ride's drop is gone with the switch on and back
   with it off; courtyard, Tree area and a dungeon room unchanged. Open: the user's look in game; the Tree entrance

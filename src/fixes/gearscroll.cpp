@@ -1261,6 +1261,7 @@ void OnPadState(DWORD user, XINPUT_GAMEPAD& pad) {
 bool PadSplitter() { return g_padSplit.load(); }
 unsigned short PadStepButtons() { return static_cast<unsigned short>(g_padNext.load() | g_padPrev.load()); }
 unsigned short PadNextButton() { return g_padNext.load(); }
+unsigned short PadPrevButton() { return g_padPrev.load(); }
 void SetPadSplitter(bool on) {
     if (g_padSplit.exchange(on) != on)
         logger::Info("GearScroll: with Soul Splitter selected, the controller gear button {} (F2 Dev > Testing)",

@@ -20,6 +20,7 @@ bool PadSplitter();
 // button bits; 0 = none). Any thread.
 unsigned short PadStepButtons();
 unsigned short PadNextButton();  // the next-gear one of them
+unsigned short PadPrevButton();  // the previous-gear one
 void SetPadSplitter(bool on);
 // Gear inputs follow Key Bindings (F2 Dev > Testing, on by default): every keyboard key / mouse button bound to the
 // game's "use gear" command (gameplay context) splits / rejoins a selected Soul Splitter as middle click did, and the

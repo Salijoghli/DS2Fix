@@ -88,36 +88,92 @@ inline bool Valid(const Layout& l) {
     return true;
 }
 
-// Pressing button b for action a on the screen.
-enum class Press {
-    Same,      // a is already on b: nothing changes
-    Taken,     // another action has b: the screen asks first; Assign swaps
-    Reserved,  // b is DS2Fix's gear stepping (or Start / Back): refused
+// DS2Fix's gear stepping buttons (gearscroll, [Gear] ControllerNext / ControllerPrev) as pr::Button; kNoButton = none
+// (also a hand-edited value no action has, e.g. Back). The action that sits on one of them in the layout never reaches
+// the game in gameplay (gearscroll takes the button first): its row on the Controller tab is DS2Fix's gear stepping
+// ("DS2Fix: next gear"), and moving that row moves both the gear stepping and that hidden action.
+constexpr int kNoButton = -1;
+struct Gear {
+    int next = pr::DRight, prev = pr::DLeft;
+    bool operator==(const Gear& o) const { return next == o.next && prev == o.prev; }
+    bool IsDefault() const { return *this == Gear(); }
 };
-// reserved: bit pr::Button set = DS2Fix takes that button in gameplay (gear stepping, gearscroll). other: the action on b.
-inline Press Check(const Layout& l, int a, int b, unsigned reserved, int* other = nullptr) {
+constexpr Gear kNoGear{kNoButton, kNoButton};  // the layout alone (no gear stepping)
+
+// Gear stepping can sit on button b: an assignable button with an XInput bit (not a trigger, Start or Back).
+constexpr bool GearCan(int b) { return Assignable(b) && pr::kBits[b] != 0; }
+
+// Button b is DS2Fix's next (1) or previous (-1) gear button, 0 if neither.
+constexpr int StepOn(const Gear& g, int b) { return b < 0 ? 0 : b == g.next ? 1 : b == g.prev ? -1 : 0; }
+// Action a's row stands for gear stepping (its button is a gear stepping button): 1 next, -1 previous, 0 no.
+inline int StepOf(const Layout& l, const Gear& g, int a) { return a >= 0 && a < kActions ? StepOn(g, l.button[a]) : 0; }
+
+// Pressing button b for action a's row on the screen.
+enum class Press {
+    Same,     // a is already on b: nothing changes
+    Taken,    // another action (or gear stepping) has b: the screen asks first; Assign swaps
+    Menu,     // b is Start / Back (the menus' buttons): refused
+    Trigger,  // the swap would put gear stepping on a trigger (it reads buttons only): refused
+};
+// other: the action on b (-1 if none); the screen names it "DS2Fix: next gear" when StepOf says so.
+inline Press Check(const Layout& l, const Gear& g, int a, int b, int* other = nullptr) {
     if (other) *other = -1;
-    if (a < 0 || a >= kActions || !Assignable(b) || (reserved & (1u << b))) return Press::Reserved;
+    if (a < 0 || a >= kActions || !Assignable(b)) return Press::Menu;
     if (l.button[a] == b) return Press::Same;
-    if (other) *other = ActionOn(l, b);
+    const int o = ActionOn(l, b);
+    if (other) *other = o;
+    if ((StepOf(l, g, a) && !GearCan(b)) || (o >= 0 && StepOf(l, g, o) && !GearCan(l.button[a]))) return Press::Trigger;
     return Press::Taken;
 }
+inline Press Check(const Layout& l, int a, int b, int* other = nullptr) { return Check(l, kNoGear, a, b, other); }
 
-// Puts action a on button b; the action that had b gets a's old button (a swap). False if refused.
-inline bool Assign(Layout& l, int a, int b, unsigned reserved) {
+// Puts action a on button b; the action that had b gets a's old button (a swap). Gear stepping moves with the action it
+// hides: a's row was "DS2Fix: next gear" -> next gear is on b now; the other action's was -> on a's old button. False if
+// refused (Menu, Trigger).
+inline bool Assign(Layout& l, Gear& g, int a, int b) {
     int other = -1;
-    Press p = Check(l, a, b, reserved, &other);
-    if (p == Press::Reserved) return false;
+    Press p = Check(l, g, a, b, &other);
+    if (p == Press::Menu || p == Press::Trigger) return false;
     if (p == Press::Same) return true;
-    if (other >= 0) l.button[other] = l.button[a];
+    const int old = l.button[a], sa = StepOf(l, g, a), so = other >= 0 ? StepOf(l, g, other) : 0;
+    if (other >= 0) l.button[other] = old;
     l.button[a] = b;
+    if (sa) (sa > 0 ? g.next : g.prev) = b;
+    if (so) (so > 0 ? g.next : g.prev) = old;
     return true;
 }
+inline bool Assign(Layout& l, int a, int b) {
+    Gear g = kNoGear;
+    return Assign(l, g, a, b);
+}
 
-// An action whose button DS2Fix takes in gameplay (gear stepping): the game never sees it; the screen says so and
-// doesn't let it be changed there.
-inline bool Shadowed(const Layout& l, int a, unsigned reserved) {
-    return a >= 0 && a < kActions && (reserved & (1u << l.button[a])) != 0;
+// With Controller remapping off the game keeps its own buttons, except where DS2Fix's gear stepping was moved: the
+// game's Gear right / Gear left actions (hidden under next / previous gear by default) go with it, and the action that
+// had the gear button by default takes their place (D-pad right / left), so no game action is lost under gear stepping.
+// A gear button no action has, or none, leaves the game's action where it is.
+inline Layout GearOnly(const Gear& g) {
+    Layout l;
+    if (GearCan(g.next)) Assign(l, GearRight, g.next);
+    if (GearCan(g.prev) && g.prev != g.next) Assign(l, GearLeft, g.prev);
+    return l;
+}
+
+// The layout in use and on the screen: the player's with remapping on, else the game's with the gear moves (GearOnly).
+inline Layout Shown(const Layout& stored, bool on, const Gear& g) { return on ? stored : GearOnly(g); }
+
+// A row can be changed: remapping is on, or it is a gear stepping row (DS2Fix's own feature, remapping or not).
+inline bool Changeable(const Layout& shown, const Gear& g, bool on, int a) {
+    return a >= 0 && a < kActions && (on || StepOf(shown, g, a) != 0);
+}
+
+// A gear row changed with remapping off: the same move in the player's stored layout, so turning remapping on later
+// keeps the gear stepping's hidden action under it (and no game action under a gear button). `shownAction` is the row's
+// action in the shown layout; the stored layout's action on that button moves. g: the gear before the move (unchanged
+// here; the move's new gear is the one Assign on the shown layout gave).
+inline void FollowInStored(Layout& stored, const Gear& g, const Layout& shown, int shownAction, int b) {
+    if (shownAction < 0 || shownAction >= kActions) return;
+    Gear tmp = g;
+    Assign(stored, tmp, ActionOn(stored, shown.button[shownAction]), b);
 }
 
 // The button whose name an ini value is (pr::kNames, case-insensitive), -1 if none.

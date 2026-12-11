@@ -163,13 +163,18 @@ std::vector<Setting> Build() {
 
     // ---- Controls
     {
+        // Set on the Controller tab's "DS2Fix: next / prev gear" rows (fixes::padbinds::Assign), so not page rows:
+        // DS2Fix.ini and the dev toolkit's set= only.
         const std::vector<const wchar_t*> pad = {L"None", L"DPadUp", L"DPadDown", L"DPadLeft", L"DPadRight", L"LB", L"RB", L"LeftStick", L"RightStick", L"Back", L"A", L"B", L"X", L"Y"};
-        add({"Controls/Gear", L"Gear", L"ControllerNext", "Controller: next gear",
-             "Button that picks the next gear during gameplay (it does nothing else then; menus are unaffected).",
-             K::Choice, 0, 0, 0, nullptr, L"DPadRight", pad, false, fixes::gearscroll::Reload});
-        add({"Controls/Gear", L"Gear", L"ControllerPrev", "Controller: previous gear",
-             "Button that picks the previous gear during gameplay.", K::Choice, 0, 0, 0, nullptr, L"DPadLeft", pad,
-             false, fixes::gearscroll::Reload});
+        Setting next{"Controls/Gear", L"Gear", L"ControllerNext", "Controller: next gear",
+                     "Button that picks the next gear during gameplay (it does nothing else then; menus are unaffected).",
+                     K::Choice, 0, 0, 0, nullptr, L"DPadRight", pad, false, fixes::gearscroll::Reload};
+        Setting prev{"Controls/Gear", L"Gear", L"ControllerPrev", "Controller: previous gear",
+                     "Button that picks the previous gear during gameplay.", K::Choice, 0, 0, 0, nullptr, L"DPadLeft",
+                     pad, false, fixes::gearscroll::Reload};
+        next.page = prev.page = false;
+        add(next);
+        add(prev);
 
     }
 
@@ -750,15 +755,17 @@ std::vector<Setting> Build() {
             Setting x{"Controller", L"Controller", L"Remap", "Controller remapping",
                       "Turns on your own controller buttons, set in the rows below: choose an action, press the "
                       "button you want; picking a button another action has swaps the two. Off = the game's "
-                      "buttons. Menus always keep the standard buttons; Start and Back never move.",
+                      "buttons (the DS2Fix gear rows work either way). Menus always keep the standard buttons; Start and Back never "
+                      "move.",
                       K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, reload, fixes::accessinput::RemapAvailable,
                       kDesigned};
             x.tip = "Your own controller buttons: choose an action below, then press a button.";
             add(x);
         }
         constexpr const char* kOff = "Turn on Controller remapping first";
-        // One row per action: the button it is on (its ini key). Greyed out while remapping is off, and the rows
-        // whose button DS2Fix's gear stepping takes (D-pad left / right by default; the page names them).
+        // One row per action: the button it is on (its ini key). Greyed out while remapping is off, except the rows
+        // whose button DS2Fix's gear stepping takes (D-pad left / right by default; the page names them "DS2Fix: next
+        // gear"): they set [Gear] ControllerNext / ControllerPrev and can be changed with remapping off too.
         std::vector<const wchar_t*> buttons;
         for (int b = 0; b < pr::kCount; ++b)
             if (pb::Assignable(b)) buttons.push_back(pr::kNames[b]);
@@ -787,11 +794,10 @@ std::vector<Setting> Build() {
         }
         {
             Setting x{"Controller/D-pad and sticks", L"Controller", L"ResetButtons", "Reset controller buttons",
-                      "Puts every action back on the game's own controller button.", K::Action, 0, 0, 0, nullptr,
-                      nullptr, {}, false, fixes::padbinds::Reset};
-            x.enabled = fixes::accessinput::RemapOn;
-            x.disabledHint = kOff;
+                      "Puts every action back on the game's own controller button, and DS2Fix's gear stepping back on "
+                      "D-pad right / left.", K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::padbinds::Reset};
             x.shortLabel = "Reset buttons";
+            x.tip = "Every action back on the game's button, gear stepping on D-pad right / left.";
             x.pageStatus = [] { return "Buttons reset"; };
             add(x);
         }
@@ -823,8 +829,6 @@ std::vector<Setting> Build() {
         {L"Collectibles", L"Collected", "Found collectibles"},
         {L"Camera", L"NoLockOnBars", "No lock-on black bars"},
         {L"Camera", L"NoCutsceneBars", "No cutscene black bars"},
-        {L"Gear", L"ControllerNext", "Pad next gear"},
-        {L"Gear", L"ControllerPrev", "Pad prev gear"},
         {L"HUD", L"ToggleKey", "HUD key"},
         {L"HUD", L"SplitterPrompt", "Splitter prompt"},
         {L"HUD", L"Gilt", "Gilt, coins"},  // fits with ": Always shown"
