@@ -62,6 +62,7 @@ double g_watch = 0;  // "screens=<s>": seconds to watch other item screens (shop
 std::string g_lastWindow, g_screens;
 int g_screenCount = 0;
 bool g_skillsOn = true, g_manualOpen = false;
+std::string g_onlyTabs;  // "tabs=<a,b>": only these gear categories (e.g. SecondaryWeapon); empty = all
 // Keys to try for the character menu, in order: the key bound to GameplayCommandId 0x10 and to 0x11 in the game's
 // input map (controls.dcon; one of them opens the tabbed Character / Chronicle menu, the other can share its key with
 // the pause menu: in run27 0x11 was I + Esc and I opened the pause menu, 0x10 was O + F1), then O (the default).
@@ -325,9 +326,16 @@ void RunInventory(void* root, double now) {
             }
             g_nTabs = fixes::appearancemenu::ReadCategories(g_tabs, 16);
             g_tabOrder.clear();
-            for (const char* b : kBags)
+            for (const char* b : kBags) {
+                if (!g_onlyTabs.empty()) {  // case-insensitive match of a whole comma-separated name
+                    std::string want = "," + g_onlyTabs + ",", name = std::string(",") + b + ",";
+                    for (auto* str : {&want, &name})
+                        for (char& c : *str) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    if (want.find(name) == std::string::npos) continue;
+                }
                 for (int k = 0; k < g_nTabs; ++k)
                     if (_stricmp(g_tabs[k], b) == 0) g_tabOrder.push_back(k);
+            }
             logger::Info("ItemTextTest: inventory open, {} tabs, {} gear categories", g_nTabs, g_tabOrder.size());
             if (g_tabOrder.empty()) {
                 Fail("no gear category tab in the inventory");
@@ -704,6 +712,10 @@ void ParseOptions(const char* buf) {
     g_shots = static_cast<int>(num("shots=", 2, 0, 42));
     g_skillsOn = num("skills=", 1, 0, 1) != 0;
     g_watch = num("screens=", 0, 0, 3600);
+    if (const char* k = std::strstr(buf, "tabs=")) {
+        k += 5;
+        while (*k && *k != '\n' && *k != '\r' && *k != ' ' && *k != ';') g_onlyTabs += *k++;
+    }
 }
 }  // namespace
 
@@ -720,7 +732,7 @@ void Install(const std::wstring& gameDir) {
     ParseOptions(buf);
     fixes::framelimiter::AddTickListener(&OnTick);
     fixes::hud::AddDrawListener(&OnDraw);
-    logger::Info("ItemTextTest: probe on (delay {:.0f} s, {} shots per tab, hold {:.1f} s, skills {})", g_delay, g_shots,
-                 g_hold, g_skillsOn ? "on" : "off");
+    logger::Info("ItemTextTest: probe on (delay {:.0f} s, {} shots per tab, hold {:.1f} s, skills {}, tabs {})", g_delay,
+                 g_shots, g_hold, g_skillsOn ? "on" : "off", g_onlyTabs.empty() ? "all" : g_onlyTabs);
 }
 }  // namespace itemtexttest

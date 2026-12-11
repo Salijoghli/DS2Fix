@@ -24,6 +24,7 @@
 //   The run FAILs on any exception caught in DS2Fix's item panel code (itemhelp::PanelFaults), whatever part.
 // Options in the flag file (one per line or ';'-separated): delay=<s> (0-600), shots=<n> per tab (default 2),
 // hold=<s> per SHOT (default 1.5), skills=0 (skip part 3), screens=<s> (0-3600, default 0: no watch).
+// tabs=<a,b> only these gear categories (e.g. tabs=SecondaryWeapon), default all.
 #include <string>
 
 namespace itemtexttest {

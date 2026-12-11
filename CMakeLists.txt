@@ -183,6 +183,7 @@ add_library(DS2Fix SHARED
     src/fixes/gnomad.cpp
     src/fixes/ngplus.cpp
     src/fixes/chestbands.cpp
+    src/fixes/cutweapons.cpp
     src/fixes/dust.cpp
     src/fixes/envvolume.cpp
     src/scriptvm.cpp
@@ -202,6 +203,7 @@ add_library(DS2Fix SHARED
     src/gnomadtest.cpp
     src/ngplustest.cpp
     src/chestbandstest.cpp
+    src/cutweaponstest.cpp
     src/scriptfixtest.cpp
     src/invtest.cpp
     src/cutscenetest.cpp
@@ -362,6 +364,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_gnomad.cpp
         tests/test_ngplus.cpp
         tests/test_chestbands.cpp
+        tests/test_cutweapons.cpp
         tests/test_dust.cpp
         tests/test_envvolume.cpp
         tests/test_introlo.cpp

@@ -36,6 +36,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   far darker than the area was for a few seconds, DS2Fix.log notes where (camera, Death's place, the area's ambient
   light boxes around the camera, the frame rate), and the report's `summary.txt` lists the last few under "Screen
   darkening events". Always on, costs next to nothing.
+- **Cut weapons in chests** (off by default; Mod Settings > General > Loot, `[Loot] CutWeapons`): five finished
+  weapons the game never hands out, an axe and claws (from level 17) and a Noss hammer, polearm and tonfa (from level
+  24; the polearm and tonfa are the models of the legendaries Belial and the Ice Dragon weapon), can come out of chests, with
+  the same chance as the other models of their kind and level and random stats like them.
 
 ### Fixes
 - **Faster name lookups (Soul Splitter split ~2 ms shorter)** (F2 Dev > Testing "Interned-string table: more

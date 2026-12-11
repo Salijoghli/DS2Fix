@@ -3567,7 +3567,7 @@ from the many fodder and soldier kills is what fills the inventory.
   Enchanted (at 17-20: 60 % Rare / 40 % Elite); `Loot_ChestSmall` 26-28 has no Enchanted entry. Late chests are worse
   than mid-game ones.
 - `LevelRange_Rarity_Default` rows 31-40 have Low > High (31 / 30, ...); harmless while levels stop at 30.
-- Base-item bands skip `weapon_axe_l01` and `weapon_claws_l01` (see Cut content).
+- Base-item bands skip `weapon_axe_l01` and `weapon_claws_l01` (see Cut content; the option "Cut weapons in chests" adds them to chest rolls).
 - `Merchant_Vulgrim_Z1` (Links valid at 3-13 only) is not what Vulgrim sells: his `genInventory` only lists
   `Vulgrim_LootBoxes` (respec, the boxes).
 
@@ -3639,11 +3639,86 @@ outside the item's own package):
   pots `items/item_z{1,2}_breakable_gilt_{small,large}`.
 - Death's cut voice lines are in the Wwise banks inside `media.upak` (packed), not looked at.
 
-**How they could be made obtainable** (none built): the four generic / Noss weapons by adding an
-`ItemGeneratorItem` (class + the kind's ModifierTable + a level band) to the loaded `Weapon_Axe` / `Weapon_Claws` /
-... tables after load (they then drop and sell like the others; small-medium, low risk), or as fixed stock at Vulgrim
-(the shop's generated list, medium). The trainers and Mistwalk need their moves / gear behaviour to exist first
-(unknown; research before any promise).
+**How they could be made obtainable**: the five weapons are built (below, "Cut weapons in chests"). The trainers and
+Mistwalk need their moves / gear behaviour to exist first (unknown; research before any promise).
+
+**Legendary or generic? (2026-12-11)** All five are **generic** base models. Field by field against real legendaries
+(`weapon_polearm_belial`, `weapon_tonfa_icedragon`, `weapon_noss_hammer_b01` = Masher of Karkinos) and generic models
+(`weapon_axe_m01`, the Weapon_Axe / Weapon_Claws entries):
+
+| | the five cut weapons | generic (axe_m01, ...) | legendaries (Belial, Ice Dragon, Masher) |
+|---|---|---|---|
+| Rarity | not set (rolled: Common..Elite, possessed) | not set | `Rarity = 4` |
+| Modifiers | none; stats only from a ModifierTable | none | fixed `Modifiers` list (Damage, ..., `$Item.Attributes.SpecialAbility` with a `$Item.Attributes.Legendary.*` ability; Belial Midas Touch, Ice Dragon freeze) |
+| Name | `NameGenerator` (base/NameGenerator_Weapon<Kind>) | NameGenerator | none: fixed PickupTitle / Description keys |
+| Icons | one icon per rarity level (6); the Noss ones' default icon is the `_legend` DLC icon | per rarity | per rarity, legendary title |
+| Cost / actor | 43, the kind's item actor | 43, the kind's actor | 1112-1483, `ItemActor_LegendaryAutoPickup`, `CanPlayerDrop/Delete = False`, `DisallowGift = True` |
+| Granted by | nothing | Weapon_<kind> level bands | boss tables with `ExclusiveGenerationKey` (Masher: Loot_Boss_Karkinos), world pickups (`legd_pickup_*`, Belial in worlds.bin), scripts |
+
+So they go into chests (no legendary among them). `weapon_noss_hammer_c01` is not the Masher (that is `_b01`).
+
+**Cut armor and talismans (2026-12-11).** Scan of every item package whose description's `Container` is BodyArmor,
+Boot, Gauntlet, Shoulder, Talisman, PrimaryWeapon or SecondaryWeapon (463 packages): references to the package name
+(whole name, any case) anywhere in scripts.obsp outside the item's own package and the first package (the 1 MB
+string list `sh_plinth/plinth_animations`, which names everything), references to the name's hash from the string
+tables outside the same two, and the name in worlds.bin. Unreferenced: the four cut weapons above (claws_l01 is
+referenced only by the test potion `consumable_loot_claws`) and test items only (`weapons/doublescythe_di_testing`
+"DI Test Scythe", `items/item_testquestheavyweapon` "Vulgrim's Caring Axe", `items/item_gloves` "Gloves of DOOM!",
+`items/consumable_super_{system,video}_memory_items`, memory-test potions in the Talisman container). **No cut armor or
+talisman.** Limits: maps.upak / media.upak are packed and not searched (levels are in worlds.bin); an item reached
+only by a name built at run time (string concatenation in a script) would look unreferenced, none was found that way.
+
+**The gift letters ("anonymous messages"?).** The game's gifts are a `GiftComponent` on the player (player record:
+Inventory, Quests, Gifts; GiftComponent +0x20 Gift** / +0x28 count; Gift +0x30 GifterName, +0x38 Location, +0x40
+Letter, +0x48 Item** Items; `addGift` 0x140369970). Scripts build one (`Gift.GifterName / Location / Letter`,
+`Items.addElement(item)`) and call `MainPlayer.getComponent(GiftComponent).addGift(gift)`; the player opens the letter
+at a mailbox / the Serpent Tome and gets the items. Users: the Gnomad scythe (GnoMAD letter), the fourth tarot card,
+Absolution in New Game Plus, and every legendary world pickup when the inventory is full
+(`itemactor_legendaryautopickup`, `legd_pickup_*`: `IsLegendaryFromFullInventory`, GifterName
+`$Item.Tome_Legendary_Giver.TomeGifterName`). Their English (read in game by the cutweapons probe, 2026-12-11):
+legendary giver "Vulgrim", letter "Careful what you leave behind, rider. If an item this powerful were to fall into
+the wrong hands...", location "Tri-Stone"; the fourth tarot card's letter (`$Item.Tome_TarotCard_04_Devil.
+TomeGifterName`) comes from **"Anonymous"**; GnoMAD's from "GnoMAD". So the "anonymous message" is the tarot card
+gift letter; legendaries arrive as letters from Vulgrim. Not used for the cut weapons (none is a legendary).
+
+## Cut weapons in chests (src/fixes/cutweapons.cpp)
+
+Option `[Loot] CutWeapons` (off by default; Mod Settings > General > Loot). Decision logic in
+`src/cutweaponslogic.h` (doctest `test_cutweapons`).
+- **Chest rolls only**: an inline hook on the table generate 0x14059B6AC (`patches::kItemTableGenerate`, vtable +0x68;
+  every table, link target and nested table of a roll goes through it) counts the depth inside one of the six chest
+  generators (Loot_ChestSmall / Medium / Large, Loot_DeathTomb_Chest*), whose loaded objects are looked up by ID
+  (0x140599680) every 3 s and on the first gameplay frame after a load (each load makes new table objects).
+- **The swap**: a mid hook in the ItemGeneratorItem generate 0x14059A300 right after `lea rdx, [r14+0x60]` (the
+  entry's item class Name, passed to findClass with load; `patches::kItemEntryClass`): when the entry is a sibling of a
+  cut weapon's band (`cutweaponslogic::CutFor`) and the roll is a chest's, with 1 / (siblings + 1) rdx points at the
+  cut weapon's class Name (made once with the Name constructor, kept) for this call. The entry's ModifierTable,
+  rarity, possession and level rules stay; the loaded tables are not written.
+- **Bands** (a choice, not data): axe_l01 / claws_l01 with J01 / K01 (17-23: hammer, polearm and tonfa already have an
+  L01 there); the Noss hammer / polearm / tonfa with M01..O01 (24-30). Each model of the band, the cut one included,
+  then comes out 1 / (n + 1) of the band's picks.
+- Rates: a chest weapon is an axe 10 / 140 of the time (`Weapons`: double scythe 60, each secondary kind 10), so a
+  large chest at 17-23 gives an axe L01 about 1 % of the time (one gear roll x 40 % weapons x 7 % axe x 1/3).
+- Logged: `CutWeapons: installed (...)`, the first 20 swaps `CutWeapons: Axe L01 instead of weapons/
+  weapon_axe_k01 in a chest roll (3 of the band's base models)`.
+- Probe `DS2Fix_cutweaponstest` (src/cutweaponstest.h): rolls the loaded tables as dropLoot does (the generator's
+  generate with the drop's attribute range Name and out array, `patches::kLootDropRoll`): off = nothing, the share in
+  the band (not forced, every roll), a direct Weapon_Axe roll untouched, a forced Loot_ChestLarge run until each of the
+  five came out (given to the inventory), 400 plain chest rolls; then equips each (item vtable +0x538 equipExclusive),
+  taps the secondary attack and logs SHOT lines. With `DS2Fix_itemtexttest` `tabs=SecondaryWeapon` for the panels.
+- **In game (2026-12-11, one launch, level 30 save)**: off 0 of 50; share axe 51/150 (34 %), claws 53/150 (35 %),
+  Noss hammer 40/150 (27 %), polearm 36/150 (24 %), tonfa 34/150 (23 %), each one that took a place came out; a
+  direct Weapon_Axe roll 0 looked at; forced chest run: all five in 92 Loot_ChestLarge rolls; 400 plain chest rolls:
+  36 band picks, 13 replaced. Given and shown in the inventory with rolled names, rarity, level and stats, e.g.
+  "Punishing Axe of Frost (Rare)" level 20 [Damage (Slow) 406-454, Frost 63, Piercing 41], "Murderous Hammer of
+  Inferno (Epic)" level 27, "Murderous Armblades of Shock (Epic)"; icons AxeL01 / Claws_L01 / Noss_*. equipExclusive
+  equipped the axe; the swing check failed in that run (the probe pressed the input map's command 0x0E = Tab, the gear
+  radial menu; fixed to right mouse).
+- **Second launch (2026-12-11, `boss=gharn/skip`, `fight=8`)**: all five equipped with equipExclusive and swung with the
+  secondary attack (right mouse, the user's controls.dcon: mouse 0x15 in context 0); each shows in Death's hand mid-swing
+  (shots B_cutweapons_cut_<n>_swing1). The fight part did not get an enemy: the Gharn start found neither its trigger
+  nor its level script ("no boss after 12 s"), so the hits counted (claws 13, hammer 16, polearm 20, tonfa 60, axe 0)
+  are not proven to be on an enemy, and damage numbers created 0. A fight check needs another enemy source.
 
 ## Performance
 
