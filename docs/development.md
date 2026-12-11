@@ -1804,8 +1804,11 @@ pictures the game swaps per platform (`!button_catleft` / `catright` / `subcatle
 PlatformButtonReplacement in `scripts.obsp`: UI_CAT_LEFT / RIGHT, UI_CAT_SUB_LEFT / RIGHT = LB / RB / LT / RT). With
 keyboard prompts the game draws a key cap with the key of that UI action, and on PC none has one: empty caps. Every 10
 draws of the merchant movie DS2Fix keeps a text field `ds2fixKey` (depth 16300) in each cap clip: the movie's small
-sans font (`$MenuFontSmall`), centred on the cap's face, the key letter. The category bar shows only its right box
-(the Inventory component hides `m_LeftCategoryButton`): D gets a letter, A has no box. Shown while the shop keys are on, the keyboard /
+sans font (`$MenuFontSmall`), centred on the cap's face, the key letter. On PC the Inventory component hides the
+category bar's left box (`getButtonPlatform` = PC: `m_LeftCategoryButton._visible = false`, twice; the right one
+stays); while A goes on it DS2Fix shows that box, moved to the mirror image of the right box about the centre of
+the category icons (`m_CategoryListRenderer1..9`), and hides it again when the letter goes (pad prompts, switch
+off); a box the game shows itself is left alone. Shown while the shop keys are on, the keyboard /
 mouse is the device used last (`input::PadUsedLast`) and the key is not bound in the menus' context; hidden otherwise
 (`Shop: key Q on its cap shown (keyboard prompts)` / `hidden (pad prompts)`). Check: `test_shopkeys`, shoptest `keys=1` in the regression launch (opens the shop directly).
 

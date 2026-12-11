@@ -274,6 +274,8 @@ struct DialogWatch {
     bool wheelNote = false;
     uint64_t capFrame = 0;     // the key letters on the caps were last updated then
     int capShown[4] = {-1, -1, -1, -1};  // per cap: -1 not yet, 0 hidden, 1 letter shown
+    bool leftRevealed = false;           // DS2Fix shows the category bar's left box (RevealLeftCap)
+    bool leftRevealFailed = false;       // logged once
 };
 DialogWatch g_dw;
 int g_dialogLogs = 0;
@@ -414,8 +416,8 @@ void ReadShown(void* root) {
 // keys are on and the keyboard is the device used last, DS2Fix puts the key that really switches there (Q / E / A /
 // D; none for a key the player bound in the menus, which the shop keys leave alone) as a text field on the cap: the
 // movie's small sans font ($MenuFontSmall, as the game's own key caps), centred on the cap's face. The category bar
-// shows only its right box (Inventory hides m_LeftCategoryButton): D gets a letter, A has no box. With pad prompts
-// the field is hidden and the game's LB / RB / LT / RT show as before.
+// hides its left box on PC (Inventory, PLATFORM_PC): DS2Fix shows it for A (RevealLeftCap). With pad prompts the
+// field is hidden and the game's LB / RB / LT / RT show as before.
 struct Cap {
     const char* clip;
     int vk;
@@ -489,6 +491,66 @@ bool MakeCapField(void* root, const Cap& c) {
     return true;
 }
 
+// clip.getBounds(space) into x0..y1. False if not readable.
+bool CapBounds(void* root, const std::string& clip, const char* space, double& x0, double& y0, double& x1, double& y1) {
+    Value target, box;
+    bool ok = gfx::GetValue(root, space, target) && IsObject(target) &&
+              gfx::InvokeResult(root, (clip + ".getBounds").c_str(), &target, 1, box) && IsObject(box) &&
+              gfx::SetValue(root, kCapTmp, box);
+    gfx::ReleaseValue(box);
+    gfx::ReleaseValue(target);
+    std::string t = kCapTmp;
+    return ok && CapNum(root, t + ".xMin", x0) && CapNum(root, t + ".yMin", y0) && CapNum(root, t + ".xMax", x1) &&
+           CapNum(root, t + ".yMax", y1) && x1 > x0 && y1 > y0;
+}
+
+// The category bar's left box (A): on PC the Inventory component hides it (its own code means both boxes, but hides
+// the left one twice). DS2Fix shows it while A goes on it, placed as the mirror image of the right box (D) about the
+// category icons' centre, and hides it again (the game's PC state) when the letter goes. Only a box the game hid is
+// shown; one the game shows (pad prompts when the movie opened) is left as it is.
+constexpr int kRevealCap = 2;
+constexpr const char* kInventory = "_root.m_PageMC.m_Merchant.m_Inventory";
+constexpr const char* kCategoryIcon = "_root.m_PageMC.m_Merchant.m_Inventory.m_CategoryListRenderer";  // 1..9
+
+// The category icons' extent (their renderers' bounds; the CategoryList clip itself has none).
+bool IconsBounds(void* root, double& x0, double& x1) {
+    bool any = false;
+    for (int i = 1; i <= 9; ++i) {
+        double a, b, c, d, v = 0;
+        std::string r = kCategoryIcon + std::to_string(i);
+        if (!CapNum(root, r + "._visible", v) || v == 0 || !CapBounds(root, r, kInventory, a, b, c, d)) continue;
+        x0 = any ? std::min(x0, a) : a;
+        x1 = any ? std::max(x1, c) : c;
+        any = true;
+    }
+    return any;
+}
+
+bool RevealLeftCap(void* root) {
+    std::string left = kCaps[kRevealCap].clip, right = kCaps[kRevealCap + 1].clip;
+    double lx0, ly0, lx1, ly1, rx0, ry0, rx1, ry1, cx0 = 0, cx1 = 0, x = 0, y = 0;
+    gfx::SetBool(root, (left + "._visible").c_str(), true);  // a hidden clip has no bounds
+    bool l = CapBounds(root, left, kInventory, lx0, ly0, lx1, ly1);
+    bool r = CapBounds(root, right, kInventory, rx0, ry0, rx1, ry1);
+    bool c = IconsBounds(root, cx0, cx1);
+    if (!l || !r || !c || !CapNum(root, left + "._x", x) || !CapNum(root, left + "._y", y)) {
+        gfx::SetBool(root, (left + "._visible").c_str(), false);
+        if (!g_dw.leftRevealFailed) {
+            g_dw.leftRevealFailed = true;
+            DialogLog("Shop: category bar's left box could not be placed (bounds: left {}, right {}, icons {})",
+                      l ? "ok" : "no", r ? "ok" : "no", c ? "ok" : "no");
+        }
+        return false;
+    }
+    double mid = (cx0 + cx1) / 2;
+    gfx::SetNumber(root, (left + "._x").c_str(), x + (2 * mid - rx1) - lx0);
+    gfx::SetNumber(root, (left + "._y").c_str(), y + ry0 - ly0);
+    DialogLog("Shop: category bar's left box shown for A (at {:.0f},{:.0f}; the right box at {:.0f},{:.0f}; icons "
+              "{:.0f}..{:.0f})",
+              2 * mid - rx1, ry0, rx0, ry0, cx0, cx1);
+    return true;
+}
+
 void UpdateCaps(void* root) {
     bool keyboard = !input::PadUsedLast();
     for (int i = 0; i < 4; ++i) {
@@ -496,7 +558,21 @@ void UpdateCaps(void* root) {
         std::string clip = c.clip, f = clip + "." + kCapField;
         double visible = 0;
         bool there = CapNum(root, clip + "._visible", visible);
-        bool want = there && visible != 0 && g_keysOn && keyboard && !BoundInMenus(c.vk);
+        bool letter = g_keysOn && keyboard && !BoundInMenus(c.vk);
+        if (i == kRevealCap && there) {
+            if (letter && visible == 0 && !g_dw.leftRevealed && !g_dw.leftRevealFailed && RevealLeftCap(root)) {
+                g_dw.leftRevealed = true;
+                visible = 1;
+            } else if (!letter && g_dw.leftRevealed) {
+                gfx::SetBool(root, (clip + "._visible").c_str(), false);
+                g_dw.leftRevealed = false;
+                visible = 0;
+            } else if (letter && visible == 0 && g_dw.leftRevealed) {
+                gfx::SetBool(root, (clip + "._visible").c_str(), true);  // the game hid it again
+                visible = 1;
+            }
+        }
+        bool want = there && visible != 0 && letter;
         double probe = 0;
         bool have = CapNum(root, f + "._x", probe);
         if (want && !have) {

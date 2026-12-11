@@ -14,8 +14,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ### New
 - **Shop key icons**: with keyboard prompts, the empty key boxes beside the Buy / Sell tabs and the item category bar
-  in the merchant screens now show the keys that switch them: **Q** / **E** for Buy / Sell, **D** for the next
-  category (the game has no box for the previous one, A). A key you bound to a menu action yourself (which then keeps that action) is not shown. With a controller
+  in the merchant screens now show the keys that switch them: **Q** / **E** for Buy / Sell, **A** / **D** for the
+  categories (the box left of the category bar, which the game hides on PC, is shown for A). A key you bound to a menu action yourself (which then keeps that action) is not shown. With a controller
   the game's LB / RB / LT / RT stay. Part of the shop keys (F2 Testing switch "Shop: Q / E and A / D switch tabs").
 - **Problem reports show Death Grip swings and wall runs**: DS2Fix.log now notes every Death Grip hook, zip, catch
   and miss, wall run, pole, fall and fall out of the level in one short line (where Death was, which way he moved,
