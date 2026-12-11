@@ -288,6 +288,10 @@ using DefWindowProcA_t = LRESULT(WINAPI*)(HWND, UINT, WPARAM, LPARAM);
 DefWindowProcA_t g_DefWindowProcA;
 std::atomic<bool> g_shortOn{true};
 std::atomic<unsigned> g_keptRaw{0}, g_keptPad{0};
+// Presses the game got and how many of them the latch kept, per VK (mouse buttons at their VK) and per pad button bit
+// (16 = LT, 17 = RT), for the traversal log (KeyPresses / PadPresses).
+std::atomic<uint32_t> g_keyPress[256], g_keyKept[256], g_padPress[18], g_padKept[18];
+constexpr int kMouseVk[5] = {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2};
 constexpr uint64_t kLatchTag = 0x1A7C000000000000ull, kLatchMask = 0xFFFF000000000000ull;
 bool IsLatch(HRAWINPUT h) { return (reinterpret_cast<uint64_t>(h) & kLatchMask) == kLatchTag; }
 struct Held {
@@ -372,7 +376,9 @@ void LatchRaw(RAWINPUT* in) {
         bool down = k.Message == WM_KEYDOWN || k.Message == WM_SYSKEYDOWN;
         bool up = k.Message == WM_KEYUP || k.Message == WM_SYSKEYUP;
         if (k.VKey == 0 || k.VKey >= 0xFF || (!down && !up)) return;
+        if (down && !g_keys[k.VKey].down) g_keyPress[k.VKey].fetch_add(1, std::memory_order_relaxed);
         if (inputlatch::OnRaw(g_keys[k.VKey], down, frame) == inputlatch::RawAct::Defer && on) {
+            g_keyKept[k.VKey].fetch_add(1, std::memory_order_relaxed);
             Hold(*in);
             k.Message = 0;  // the game's key handler skips it (see below)
         }
@@ -380,9 +386,13 @@ void LatchRaw(RAWINPUT* in) {
         auto& m = in->data.mouse;
         for (int b = 0; b < 5; ++b) {
             uint16_t upBit = inputlatch::kMouseUps[b], downBit = upBit >> 1;
-            if (m.usButtonFlags & downBit) inputlatch::OnRaw(g_buttons[b], true, frame);
+            if (m.usButtonFlags & downBit) {
+                if (!g_buttons[b].down) g_keyPress[kMouseVk[b]].fetch_add(1, std::memory_order_relaxed);
+                inputlatch::OnRaw(g_buttons[b], true, frame);
+            }
             if (!(m.usButtonFlags & upBit)) continue;
             if (inputlatch::OnRaw(g_buttons[b], false, frame) == inputlatch::RawAct::Defer && on) {  // the press stays
+                g_keyKept[kMouseVk[b]].fetch_add(1, std::memory_order_relaxed);
                 RAWINPUT rel = *in;
                 rel.data.mouse.usFlags = MOUSE_MOVE_RELATIVE;
                 rel.data.mouse.usButtonFlags = upBit;
@@ -529,15 +539,38 @@ DWORD WINAPI HookXInputSetState(DWORD user, XINPUT_VIBRATION* vibration) {
 // game's next read gets a press made and let go since its last read.
 std::mutex g_padMx;
 inputlatch::PadLatch g_padLatch[4];
+inputlatch::PadState g_padGame[4];  // what the game's last read got (press counts)
 std::atomic<uint64_t> g_padReadMs[4] = {};  // the game's last successful read of the slot (0 = never)
 
 inputlatch::PadState Packed(const XINPUT_GAMEPAD& g) { return {g.wButtons, g.bLeftTrigger, g.bRightTrigger}; }
 
+// Press counts (traversal log): buttons / triggers down in this read and not in the last; kept = down only by the latch.
+void CountPad(DWORD user, const inputlatch::PadState& real, const inputlatch::PadState& seen) {
+    inputlatch::PadState& prev = g_padGame[user];
+    uint16_t fresh = static_cast<uint16_t>(seen.buttons & ~prev.buttons);
+    for (int i = 0; fresh && i < 16; ++i, fresh >>= 1) {
+        if (!(fresh & 1)) continue;
+        g_padPress[i].fetch_add(1, std::memory_order_relaxed);
+        if (!(real.buttons & (1u << i))) g_padKept[i].fetch_add(1, std::memory_order_relaxed);
+    }
+    constexpr uint8_t t = inputlatch::kTrigger;
+    const uint8_t now[2] = {seen.lt, seen.rt}, was[2] = {prev.lt, prev.rt}, raw[2] = {real.lt, real.rt};
+    for (int i = 0; i < 2; ++i) {
+        if (now[i] <= t || was[i] > t) continue;
+        g_padPress[16 + i].fetch_add(1, std::memory_order_relaxed);
+        if (raw[i] <= t) g_padKept[16 + i].fetch_add(1, std::memory_order_relaxed);
+    }
+    prev = seen;
+}
+
 void LatchPadRead(DWORD user, XINPUT_GAMEPAD& g) {
     g_padReadMs[user].store(GetTickCount64(), std::memory_order_relaxed);
     std::lock_guard lock(g_padMx);
-    inputlatch::PadState got = g_padLatch[user].OnGameRead(Packed(g));
-    if (!g_shortOn.load(std::memory_order_relaxed)) return;
+    const inputlatch::PadState real = Packed(g);
+    inputlatch::PadState got = g_padLatch[user].OnGameRead(real);
+    const bool on = g_shortOn.load(std::memory_order_relaxed);
+    CountPad(user, real, on ? got : real);
+    if (!on) return;
     if (got.buttons != g.wButtons || got.lt != g.bLeftTrigger || got.rt != g.bRightTrigger) {
         g_keptPad.fetch_add(1, std::memory_order_relaxed);
         g.wButtons = got.buttons, g.bLeftTrigger = got.lt, g.bRightTrigger = got.rt;
@@ -588,6 +621,14 @@ void SetShortPresses(bool on) {
                      on ? "kept for one frame" : "as the game reads them (vanilla)");
 }
 ShortPressCounts ShortPressesKept() { return {g_keptRaw.load(), g_keptPad.load()}; }
+PressCount KeyPresses(int vk) {
+    if (vk <= 0 || vk > 0xFF) return {};
+    return {g_keyPress[vk].load(std::memory_order_relaxed), g_keyKept[vk].load(std::memory_order_relaxed)};
+}
+PressCount PadPresses(int index) {
+    if (index < 0 || index >= 18) return {};
+    return {g_padPress[index].load(std::memory_order_relaxed), g_padKept[index].load(std::memory_order_relaxed)};
+}
 bool IsForeground() { return Foreground(); }
 
 void SetFakePad(const XINPUT_GAMEPAD* pad) {

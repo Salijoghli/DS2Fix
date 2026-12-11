@@ -916,11 +916,13 @@ inline constexpr PatchSpec kPortalExitUpdate{
     0, 0x701E9C, 0};
 // Heading in degrees of a direction (x, y of a Vector3*; 0x1409C418C, float(const Vector3*)): what the move states
 // turn Death to (the GhostHook zip update passes it to the character's setHeading, vtable +0x270). Called by the
-// swing probe only (src/swingtest.cpp) to face Death toward a Deathgrip point.
+// swing probe (src/swingtest.cpp) to face Death toward a Deathgrip point, and by the traversal log
+// (src/diag/traversal.cpp) twice, to learn the heading's zero and sense.
 inline constexpr PatchSpec kHeadingOfDir{
     "swingtest.headingOfDir", "48 83 EC 58 0F 29 74 24 40 F3 0F 10 71 04", 0, 0x9C418C, 0};
 // Deathgrip target record: its target position (0x140446DA8, (record, Vector3* out); the record is the gear's
-// +0x4A0, switch on its type). Called by the swing probe only.
+// +0x4A0, switch on its type). Called by the swing probe and the traversal log (src/diag/traversal.cpp, on a hook
+// state change only).
 inline constexpr PatchSpec kHookTargetPos{
     "swingtest.hookTargetPos", "48 89 5C 24 08 48 89 7C 24 10 55 48 8B EC 48 83 EC 70 83 39", 0, 0x446DA8, 0};
 // Sphere overlap query on one collision layer (0x140695C54, int(world, int layer, float radius, const Vector3* centre,
