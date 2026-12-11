@@ -126,6 +126,7 @@ bool Lumas(IDirect3DSurface9* sys, int n, Cell* cells) {
         }
         smp.luma = sum / (kW * kH);
         smp.hasTiles = true;
+        darkenlogic::SetShade(smp);
     }
     sys->UnlockRect();
     return true;
@@ -160,15 +161,22 @@ void Report(const darkenlogic::Event& e, const Cell& after, const Meta* before) 
         boxes += "; the frame before: " + BoxesText(before->boxes, before->boxN);
     const auto& b = e.before;
     double frames = a.frame > b.frame ? static_cast<double>(a.frame - b.frame) : 1.0;
-    std::string tiles = e.tiles.ok ? std::format("{:.0f}% of {} tiles {} by 25%+ (old picture shifted {},{})",
+    std::string tiles = e.tiles.ok ? std::format("{:.0f}% of {} {}tiles {} by {}%+ (old picture shifted {},{})",
                                                  e.tiles.share * 100, e.tiles.compared,
-                                                 e.dir < 0 ? "darker" : "brighter", e.tiles.dx, e.tiles.dy)
+                                                 e.kind == darkenlogic::kShaded ? "shaded " : "",
+                                                 e.dir < 0 ? "darker" : "brighter",
+                                                 e.kind == darkenlogic::kShaded ? 20 : 25, e.tiles.dx, e.tiles.dy)
                                    : std::string("tiles not compared");
     std::string what;
     if (e.kind == darkenlogic::kStuck)
         what = std::format("stayed dark: {:.1f} against the area's running level {:.1f} (x{:.2f}) for {} samples since "
                            "it went {:.1f} -> {:.1f} in {} frame{}", a.luma, e.level, a.luma / e.level, e.heldSamples,
                            b.luma, a.luma, a.frame - b.frame, a.frame - b.frame == 1 ? "" : "s");
+    else if (e.kind == darkenlogic::kShaded)
+        what = std::format("'s shaded half went {} {:.1f} -> {:.1f} (x{:.2f}) in {} frame{} and held {} frames (whole "
+                           "picture {:.1f} -> {:.1f})", e.dir < 0 ? "darker" : "brighter", b.shade, a.shade,
+                           a.shade / b.shade, a.frame - b.frame, a.frame - b.frame == 1 ? "" : "s", e.heldSamples,
+                           b.luma, a.luma);
     else
         what = std::format("went {} {:.1f} -> {:.1f} (x{:.2f}) in {} frame{}{} and held {} frames",
                            e.dir < 0 ? "darker" : "brighter", b.luma, a.luma, a.luma / b.luma, a.frame - b.frame, a.frame - b.frame == 1 ? "" : "s",
