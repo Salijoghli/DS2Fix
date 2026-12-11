@@ -37,6 +37,7 @@
 #include "fixes/pausestill.h"
 #include "input.h"
 #include "menu/cameditor.h"
+#include "fixes/appearancemenu.h"
 #include "fixes/hud.h"
 #include "fixes/ngplus.h"
 #include "fixes/chestbands.h"
@@ -306,6 +307,11 @@ void Testing() {
     ImGui::SameLine();
     ImGui::TextDisabled("on: from Mod Settings the menus close by their own Back, the pause menu never drawn; off: Esc "
                         "presses (the pause menu shows for a moment)");
+    bool appDirect = fixes::appearancemenu::DirectClose();
+    if (ImGui::Checkbox("Appearance: no pause menu on the way", &appDirect)) fixes::appearancemenu::SetDirectClose(appDirect);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: \"Appearance...\" from Mod Settings closes the menus by their own Back, the pause menu never "
+                        "drawn; off: Esc presses (the pause menu shows for a moment)");
     bool chestBands = fixes::chestbands::Enabled();
     if (ImGui::Checkbox("Chests: 17-20 odds from level 21", &chestBands)) fixes::chestbands::SetEnabled(chestBands);
     ImGui::SameLine();
