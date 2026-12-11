@@ -52,6 +52,8 @@
 //   movieget=<swf>|<path>        read a number / string of a drawn movie whose SWF name contains <swf>
 //   movieset=<swf>|<path>=<n>    set a number there (e.g. movieset=npcdialog|_root.m_PageMC._alpha=0). UI only.
 //   saves=allow                  switch the save guard off again (menu only; logged)
+//   faststart=<0|1>              the F2 Testing switch "Loads: fast start (240 FPS until unpacking)" (comparisons)
+//   fastunpack=<0|1>             the F2 Testing switch "Loads: faster unpacking (zlib-ng)" (load time comparisons)
 // Probe (flag file DS2Fix_devtest, read once at launch): its commands run after `delay=<s>` of gameplay, then
 // "DevTest: RESULT PASS|FAIL". `bosscases=1` adds god mode and a few bosses (Archon, Gharn, Wailing Host, Bheithir,
 // scenes skipped), each until it is registered, then travels back. `travelcases=1` adds every kind of travel (another world, a dungeon room in the same

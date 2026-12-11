@@ -162,6 +162,7 @@ void TrackState(State s, int64_t now) {
 }
 
 std::atomic<bool> g_paused{false}, g_loading{false}, g_loadActive{false};
+std::atomic<double> g_loadBoost{0};  // loadtimes: a load's frame-paced start runs at this cap (0 = none)
 std::atomic<uint64_t> g_frame{0};
 std::atomic<double> g_testCap{-1.0};  // test probes: gameplay cap override (< 0: none)
 // 36 call sites register here (fixes and test probes); a full list used to drop the newest listener silently.
@@ -240,6 +241,8 @@ void __fastcall TickDetour(void* game) {
     {
         diag::perf::CpuScope scope(diag::perf::kLimiterWait);
         double cap = s == State::Gameplay ? (testCap >= 0 ? testCap : g_maxFps) : g_safeFps;
+        double boost = g_loadBoost.load(std::memory_order_relaxed);
+        if (s != State::Gameplay && boost > 0 && g_safeFps > 0) cap = boost;
         if (s == State::Paused) {
             const char* w = gamestate::ActiveWindowName();
             bool pauseMenu = w && _stricmp(w, "ui_core/pausemenu") == 0;
@@ -274,6 +277,8 @@ void SetTestGameplayCap(double fps) {
 bool Loading() { return g_loading; }
 void SetLoadActive(bool on) { g_loadActive.store(on, std::memory_order_relaxed); }
 bool LoadActive() { return g_loadActive.load(std::memory_order_relaxed); }
+void SetLoadBoost(double fps) { g_loadBoost.store(fps, std::memory_order_relaxed); }
+double LoadingCap() { return g_safeFps; }
 void SetWaitWork(bool (*fn)(int64_t untilQpc)) { g_waitWork = fn; }
 double WaitSeconds() {
     return g_freq.QuadPart ? static_cast<double>(g_waitTicks.load(std::memory_order_relaxed)) / g_freq.QuadPart : 0.0;
