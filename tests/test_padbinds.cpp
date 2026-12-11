@@ -65,36 +65,155 @@ TEST_CASE("padbinds: the game's slots and device ids (0x140237500 / 0x140752C84)
 TEST_CASE("padbinds: pressing a taken button asks, then swaps the two actions") {
     Layout l;
     int other = -1;
-    CHECK(Check(l, Jump, pr::X, 0, &other) == Press::Taken);
+    CHECK(Check(l, Jump, pr::X, &other) == Press::Taken);
     CHECK(other == Attack);
-    CHECK(Check(l, Jump, pr::A, 0, &other) == Press::Same);
-    CHECK(Assign(l, Jump, pr::X, 0));
+    CHECK(Check(l, Jump, pr::A, &other) == Press::Same);
+    CHECK(Assign(l, Jump, pr::X));
     CHECK(l.button[Jump] == pr::X);
     CHECK(l.button[Attack] == pr::A);
     CHECK(Valid(l));
     // And back.
-    CHECK(Assign(l, Attack, pr::X, 0));
+    CHECK(Assign(l, Attack, pr::X));
     CHECK(l.IsDefault());
     // The same button is no change.
-    CHECK(Assign(l, Jump, pr::A, 0));
+    CHECK(Assign(l, Jump, pr::A));
     CHECK(l.IsDefault());
 }
 
-TEST_CASE("padbinds: Start, Back and DS2Fix's gear stepping buttons are refused") {
+TEST_CASE("padbinds: Start and Back are refused") {
     Layout l;
-    unsigned reserved = (1u << pr::DLeft) | (1u << pr::DRight);
-    CHECK(Check(l, Jump, pr::Start, reserved) == Press::Reserved);
-    CHECK(Check(l, Jump, pr::Back, reserved) == Press::Reserved);
-    CHECK(Check(l, Jump, pr::DLeft, reserved) == Press::Reserved);
-    CHECK_FALSE(Assign(l, Jump, pr::DRight, reserved));
+    Gear g;
+    CHECK(Check(l, g, Jump, pr::Start) == Press::Menu);
+    CHECK(Check(l, g, Jump, pr::Back) == Press::Menu);
+    CHECK(Check(l, g, GearRight, pr::Start) == Press::Menu);  // a gear stepping row too
+    CHECK_FALSE(Assign(l, g, GearRight, pr::Back));
     CHECK(l.IsDefault());
-    CHECK(Shadowed(l, GearLeft, reserved));
-    CHECK(Shadowed(l, GearRight, reserved));
-    CHECK_FALSE(Shadowed(l, Jump, reserved));
-    // Gear stepping moved to LB: Wrath on LB is shadowed, D-pad left is free for the game again.
-    reserved = 1u << pr::LB;
-    CHECK(Shadowed(l, Wrath, reserved));
-    CHECK(Check(l, Jump, pr::DLeft, reserved) == Press::Taken);
+    CHECK(g.IsDefault());
+}
+
+TEST_CASE("padbinds: the gear stepping rows are the actions under the gear buttons") {
+    Layout l;
+    Gear g;
+    CHECK(StepOf(l, g, GearRight) == 1);
+    CHECK(StepOf(l, g, GearLeft) == -1);
+    CHECK(StepOf(l, g, Jump) == 0);
+    CHECK(StepOf(l, g, Secondary) == 0);
+    // Gear stepping on LB (a hand-edited [Gear]): Wrath is under it.
+    g.next = pr::LB;
+    CHECK(StepOf(l, g, Wrath) == 1);
+    CHECK(StepOf(l, g, GearRight) == 0);
+    // None: no row.
+    CHECK(StepOf(l, kNoGear, GearRight) == 0);
+}
+
+TEST_CASE("padbinds: next gear onto a game action's button swaps it to the old D-pad button") {
+    Layout l;
+    Gear g;
+    int other = -1;
+    CHECK(Check(l, g, GearRight, pr::DDown, &other) == Press::Taken);
+    CHECK(other == Secondary);
+    CHECK(Assign(l, g, GearRight, pr::DDown));
+    CHECK(g.next == pr::DDown);  // D-pad down steps gear now
+    CHECK(g.prev == pr::DLeft);
+    CHECK(l.button[GearRight] == pr::DDown);  // the hidden action moved with it
+    CHECK(l.button[Secondary] == pr::DRight);  // the secondary switch on the old D-pad button
+    CHECK(Valid(l));
+    CHECK(StepOf(l, g, Secondary) == 0);
+    CHECK(StepOf(l, g, GearRight) == 1);
+    // Next gear onto A: Jump moves to D-pad down.
+    CHECK(Assign(l, g, GearRight, pr::A));
+    CHECK(g.next == pr::A);
+    CHECK(l.button[Jump] == pr::DDown);
+    // Next gear onto previous gear's button: the two gear buttons swap.
+    CHECK(Check(l, g, GearRight, pr::DLeft, &other) == Press::Taken);
+    CHECK(other == GearLeft);
+    CHECK(Assign(l, g, GearRight, pr::DLeft));
+    CHECK(g.next == pr::DLeft);
+    CHECK(g.prev == pr::A);
+    CHECK(StepOf(l, g, GearLeft) == -1);
+    CHECK(Valid(l));
+}
+
+TEST_CASE("padbinds: a game action onto a gear button takes it; gear stepping goes to its old button") {
+    Layout l;
+    Gear g;
+    int other = -1;
+    CHECK(Check(l, g, Jump, pr::DRight, &other) == Press::Taken);
+    CHECK(other == GearRight);
+    CHECK(Assign(l, g, Jump, pr::DRight));
+    CHECK(l.button[Jump] == pr::DRight);
+    CHECK(g.next == pr::A);  // next gear followed its hidden action to A
+    CHECK(StepOf(l, g, GearRight) == 1);
+    CHECK(StepOf(l, g, Jump) == 0);
+}
+
+TEST_CASE("padbinds: gear stepping never goes on a trigger") {
+    Layout l;
+    Gear g;
+    int other = -1;
+    CHECK(Check(l, g, GearRight, pr::LT, &other) == Press::Trigger);
+    CHECK(other == LockOn);
+    CHECK_FALSE(Assign(l, g, GearRight, pr::RT));
+    // Lock on (LT) onto D-pad right would push next gear onto LT.
+    CHECK(Check(l, g, LockOn, pr::DRight) == Press::Trigger);
+    CHECK_FALSE(Assign(l, g, UseGear, pr::DLeft));
+    CHECK(l.IsDefault());
+    CHECK(g.IsDefault());
+    // Without gear stepping the same swaps are plain swaps.
+    CHECK(Check(l, LockOn, pr::DRight) == Press::Taken);
+}
+
+TEST_CASE("padbinds: remapping off: the game's buttons with only the gear moves") {
+    CHECK(GearOnly(Gear()).IsDefault());
+    CHECK(GearOnly(kNoGear).IsDefault());
+    Gear g;
+    g.next = pr::DDown;
+    Layout l = GearOnly(g);
+    CHECK(l.button[GearRight] == pr::DDown);
+    CHECK(l.button[Secondary] == pr::DRight);
+    CHECK(Valid(l));
+    // Both moved: nothing lost under a gear button, every other action on the game's button.
+    g.prev = pr::A;
+    l = GearOnly(g);
+    CHECK(l.button[GearLeft] == pr::A);
+    CHECK(l.button[Jump] == pr::DLeft);
+    CHECK(l.button[Attack] == pr::X);
+    CHECK(Valid(l));
+    // Swapped gear buttons.
+    l = GearOnly(Gear{pr::DLeft, pr::DRight});
+    CHECK(l.button[GearRight] == pr::DLeft);
+    CHECK(l.button[GearLeft] == pr::DRight);
+    // Back / none: the game's action stays (Back has no action).
+    CHECK(GearOnly(Gear{pr::Back, kNoButton}).IsDefault());
+    // Shown: the stored layout with remapping on.
+    Layout stored;
+    CHECK(Assign(stored, Jump, pr::X));
+    CHECK(Shown(stored, true, g) == stored);
+    CHECK(Shown(stored, false, g) == GearOnly(g));
+}
+
+TEST_CASE("padbinds: with remapping off only the gear rows change; the stored layout follows") {
+    Gear g;
+    Layout stored;
+    CHECK(Assign(stored, Jump, pr::X));  // the player's own layout: Jump on X, Attack on A (not applied: off)
+    Layout shown = Shown(stored, false, g);
+    CHECK(Changeable(shown, g, false, GearRight));
+    CHECK(Changeable(shown, g, false, GearLeft));
+    CHECK_FALSE(Changeable(shown, g, false, Jump));
+    CHECK_FALSE(Changeable(shown, g, false, Secondary));
+    for (int a = 0; a < kActions; ++a) CHECK(Changeable(stored, g, true, a));
+    // Next gear onto D-pad down, remapping off.
+    Layout l = shown;
+    Gear ng = g;
+    CHECK(Assign(l, ng, GearRight, pr::DDown));
+    FollowInStored(stored, g, shown, GearRight, pr::DDown);
+    CHECK(ng.next == pr::DDown);
+    CHECK(GearOnly(ng) == l);  // what the game gets
+    CHECK(stored.button[GearRight] == pr::DDown);
+    CHECK(stored.button[Secondary] == pr::DRight);
+    CHECK(stored.button[Jump] == pr::X);  // the player's own moves kept
+    CHECK(Valid(stored));
+    CHECK(StepOf(stored, ng, GearRight) == 1);  // turning remapping on keeps the same gear row
 }
 
 TEST_CASE("padbinds: ini values load case-insensitively; missing keys keep the default; clashes fall back") {
@@ -115,8 +234,8 @@ TEST_CASE("padbinds: ini values load case-insensitively; missing keys keep the d
     CHECK(l.IsDefault());
     // Round trip through the names the ini is written with.
     Layout s;
-    Assign(s, Aim, pr::LB, 0);
-    Assign(s, UseGear, pr::Y, 0);
+    Assign(s, Aim, pr::LB);
+    Assign(s, UseGear, pr::Y);
     std::map<std::wstring, std::wstring> ini;
     for (int a = 0; a < kActions; ++a) ini[kInfo[a].key] = pr::kNames[s.button[a]];
     CHECK(FromIni(ini) == s);
@@ -159,7 +278,7 @@ TEST_CASE("padbinds: the old per-button keys convert when they are a rearrangeme
 TEST_CASE("padbinds: the Soul Splitter gear button follows Use gear (gearscroll's pad filter)") {
     Layout l;
     CHECK(ButtonNow(l, UseGear, true) == pr::RT);
-    CHECK(Assign(l, UseGear, pr::Y, 0));  // Use gear on Y, Power attack on RT
+    CHECK(Assign(l, UseGear, pr::Y));  // Use gear on Y, Power attack on RT
     CHECK(ButtonNow(l, UseGear, true) == pr::Y);
     CHECK(ButtonNow(l, UseGear, false) == pr::RT);  // menus / remapping off: the game's RT
     // The filter reads and hides that button on the raw pad.
@@ -185,7 +304,7 @@ TEST_CASE("padbinds: move guides show the icon of the button each action is on")
     const std::string combo =
         "<img src=\"img://ui_buttons_x360/ui_button_face_0\"> + <img src=\"img://ui_buttons_x360/ui_Button_Face_3\">";
     CHECK(RemapIcons(jumpA, l) == jumpA);  // the defaults: nothing changes
-    CHECK(Assign(l, Jump, pr::X, 0));       // Jump on X, Attack on A
+    CHECK(Assign(l, Jump, pr::X));       // Jump on X, Attack on A
     CHECK(RemapIcons(jumpA, l) == "<img src='img://ui_buttons_x360/ui_Button_Face_0' width='26'> jump");
     // One pass: X (attack) and A (jump) swap places, not back.
     CHECK(RemapIcons(combo, l) ==
@@ -197,7 +316,7 @@ TEST_CASE("padbinds: move guides show the icon of the button each action is on")
     CHECK(RemapIcons("<img src='img://ui_icons_small/ui_hudicon_splitter'>", l) ==
           "<img src='img://ui_icons_small/ui_hudicon_splitter'>");
     // Sticks' movement and Start keep their icons; a moved trigger follows.
-    CHECK(Assign(l, UseGear, pr::LB, 0));  // Use gear on LB, Wrath on RT
+    CHECK(Assign(l, UseGear, pr::LB));  // Use gear on LB, Wrath on RT
     CHECK(RemapIcons("<img src='img://ui_buttons_steam/ui_Button_Shoulder_R2_text'>", l) ==
           "<img src='img://ui_buttons_steam/ui_Button_Shoulder_L1_text'>");
     CHECK(RemapIcons("<img src='img://ui_buttons_x360/ui_Button_LS'>", l) == "<img src='img://ui_buttons_x360/ui_Button_LS'>");

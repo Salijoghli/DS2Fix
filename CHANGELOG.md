@@ -37,6 +37,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   Move List's button pictures follow. Menus always use the standard buttons; Start and Back never move.
   **Reset controller buttons** in the Controller tab puts them back. Soul Splitter's gear button follows the gear
   action to its new button.
+- **Gear buttons set in the Controller tab**: the controller buttons that step through gear (D-pad right / left) are
+  now set in Mod Settings > Controller, rows **DS2Fix: next gear** / **DS2Fix: prev gear** (choose, press a button),
+  also with Controller remapping off; the Gear section's "Pad next / prev gear" rows are gone. Picking a button a game
+  action uses swaps them (next gear on D-pad down puts Secondary weapon on D-pad right). Your `[Gear]` settings are
+  kept.
 
 ### Fixes
 - **Death Grip swings hanging at low frame rates** (F2 Dev > Testing "Moves: windows crossed in one frame count"):
