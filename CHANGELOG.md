@@ -31,6 +31,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   rejoins, as middle click does with the mouse. Before, RT did nothing there, so a controller could never split from
   the gear selection. As with middle click, a carried object, a Deathgrip target in reach or an aim already up still
   get RT; with any other gear selected RT works as before.
+- **Soul Splitter rejoin with Deathgrip under it** (F2 Dev > Testing "Splitter: Deathgrip enemy targets win"): while
+  split, RT or middle click rejoins again. With Deathgrip as the gear under Soul Splitter, the other body in view
+  counted as a Deathgrip target, so the press went to Deathgrip and the souls didn't rejoin until the camera turned
+  away. Unsplit, an enemy in Deathgrip's reach still gets the press.
 - **Soul Splitter with Use Gear on another key**: with Soul Splitter selected (mouse wheel), the key or mouse button
   bound to **Use Gear** in Key Bindings now splits and rejoins. Before, only middle click did, so a player who had
   moved Use Gear to a key pressed it and nothing happened, while middle click split anyway. With Use Gear moved,

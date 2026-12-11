@@ -361,6 +361,24 @@ the button itself ...)`), and with Deathgrip under Soul Splitter an enemy in rea
 for middle click. Holding B for 1.5 s after a pad split did **not** switch the controlled soul (same body before and
 after) and left a state that keeps the gear button for ~2 s: which pad button is "Switch Forms (Hold)" is not known
 here; untested by hand.
+Rejoin blocked with Deathgrip under Soul Splitter (fix, 2026-12-11, from the logs; not seen in game yet). Every
+regression launch of 2026-12-11 failed the pad round's rejoin: after holding B the next RT went to the game for 4+ s.
+The log says why: from the B hold on, `middle click goes to the game (an enemy in Deathgrip's reach, Deathgrip under
+Soul Splitter)`, the Deathgrip record `type 3 valid 0`. Type 3 (valid 0) fills 0.1-0.5 s after every split in those
+logs (8 splits, keyboard round included, there with Voidwalker under it, so harmless) and clears to 0 at every rejoin;
+never while unsplit. So the "enemy" was what Deathgrip sees of the split (the other body / the stone form in view),
+and with Deathgrip under Soul Splitter (the pad round starts on it) the rejoin press went to Deathgrip whenever the
+camera faced it: a player with Deathgrip as their gear couldn't rejoin with RT or middle click until the camera turned
+away. The B hold matters only for the camera: it is the pad's Switch Forms (the game's player changed: Cheats
+`player found`, Sacrifice `the body in control changed`, the camera's FocusObjectCameraState), which turned the view
+onto the other body; the gear owner DS2Fix captures (the last getActiveGear caller) didn't change, so the probe's
+"B didn't switch" read the wrong thing. One missed rejoin then failed the next two checks (one split behind). Also,
+`controller gear button left to the game (...)` named the reason at log time, not at the press (it said "the move
+state uses the button", the state the passed RT had just started): counted per reason now.
+Fix: `splitterclick::EnemyTarget` ignores the record while split (the player data's split flag, +0xE18 -> +0x11, as
+photo mode reads it): the press rejoins; unsplit, an enemy still wins (behind the same F2 switch). The probe judges
+split / rejoin by that flag (`gs::SplitNow`) instead of the gear owner, and names the click pass when it presses after
+the 4 s wait.
 Probe: `DS2Fix_splitaimtest` `pad=1` (with `DS2Fix_padtest`): D-pad to Soul Splitter, RT splits (a new `splitApart`),
 hold B (logged only), RT rejoins (no new split, control back on the first body), RT with another gear doesn't split,
 back to Soul Splitter and RT splits again, RT rejoins; each RT waits for a free state. In the regression launch

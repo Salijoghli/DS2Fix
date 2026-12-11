@@ -21,8 +21,12 @@ enum Pass : int {
 // Splitter. The game's GhostHookConditional (the contextual Deathgrip of any gear) pulls only with both set; a
 // creature in reach fills the type but leaves the flag clear (the Swarm's phantoms: type 4, valid 0). The active gear
 // Deathgrip itself still pulls to such a target, so with Deathgrip under Soul Splitter the target counts.
-inline bool EnemyTarget(int recordType, bool valid, bool deathgripUnder) {
-    return deathgripUnder && recordType != 0 && !valid;
+// Not while split (the player data's split flag): then the record fills with type 3, valid 0 a moment after every split
+// and clears at the rejoin (regression launches 2026-12-11: 8 splits, never unsplit), so the press that should rejoin
+// went to Deathgrip whenever the other body was in view (pad RT after Switch Forms: more than 4 s, no rejoin). While
+// split the gear button rejoins, as it did before the enemy rule.
+inline bool EnemyTarget(int recordType, bool valid, bool deathgripUnder, bool split = false) {
+    return deathgripUnder && !split && recordType != 0 && !valid;
 }
 
 // stateAllowsGear: 1 the move state allows gear, 0 it doesn't, -1 unknown. carrying: the game's isCarrying.
