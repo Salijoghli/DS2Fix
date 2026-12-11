@@ -36,6 +36,13 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   light boxes around the camera, the frame rate), and the report's `summary.txt` lists the last few under "Screen
   darkening events". Always on, costs next to nothing.
 
+### Fixes
+- **Sun shadow and lighting flicker at doorways** (F2 Dev > Testing "Shadows: zones seen through a doorway"): at the
+  Tree of Death entrance (Z2_OS_Tree) the whole picture switched between shaded and flat, several times a second,
+  while the camera turned. Turning brought the Tree's doorway in and out of view, and the game then mixed the
+  interior's lighting into the whole outdoor view: its ambient light (about twice as bright) and no sun shadow. An
+  interior seen through its doorway from outside (or the outside seen from inside) now keeps its lighting to itself.
+
 ### Changes
 - **Confirmed in play**: the shop keys (Q / E, A / D, with their key letters) no
   longer have an F2 Testing switch; they're simply on.
@@ -86,11 +93,6 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   game's stencil marking of the box missed most of the screen at some camera positions, so the area's ambient light
   dropped out. With the camera inside an ambient box, DS2Fix now draws that box's light without the stencil test (it
   covers everything the camera sees from inside), for every area.
-- **Sun shadow and lighting flicker at doorways** (F2 Dev > Testing "Shadows: zones seen through a doorway"): at the
-  Tree of Death entrance (Z2_OS_Tree) the whole picture switched between shaded and flat, several times a second,
-  while the camera turned. Turning brought the Tree's doorway in and out of view, and the game then mixed the
-  interior's lighting into the whole outdoor view: its ambient light (about twice as bright) and no sun shadow. An
-  interior seen through its doorway from outside (or the outside seen from inside) now keeps its lighting to itself.
 - **Soul Splitter on the controller**: with Soul Splitter selected (D-pad), **RT** now splits, and pressed again
   rejoins, as middle click does with the mouse. Before, RT did nothing there, so a controller could never split from
   the gear selection. As with middle click, a carried object, a Deathgrip target in reach or an aim already up still
