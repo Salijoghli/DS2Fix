@@ -320,10 +320,13 @@ Open decisions:
 
 ## Open
 
-- [ ] **Window names without itemhelp** (found 2026-12-11, work/buildwarn): on Steam's publicbeta exe (itemhelp.localize
-  missing) itemhelp doesn't install, and with it the window-name hooks gamestate uses: the Mod Settings page then
-  counts as open only while its movie calls DS2Fix (5 s), so its tooltips / wheel can stop when idle. Install the
-  window hooks on their own patterns.
+- [ ] **Frame capture** (2026-12-11, the user: "frame capture would be cool"; local only, like the game MCP): one
+  command writes a whole D3D9 frame to disk (every draw: shaders, constants, states, textures, targets), and a diff
+  of two captures (normal vs bad frame) lists what changed. For darkening / flicker bugs in fewer launches.
+- [ ] **Route replay** (2026-12-11): the problem report records the path (position, camera, input); test agents
+  replay it frame by frame to reach a spot as the user did (the Despair ride to Vulgrim got stuck by teleports).
+- Not supported: Steam's publicbeta branch (2026-12-11, the user). The game version notice stays; no fixes for it.
+
 - [ ] **Dust frozen in the air when Death rides off** (2026-12-10 ~14:09-14:12, the user, Z1_OS_06 near
   16238,275,12737; screenshots, reports 14-12-09 / 14-12-24): fix built, waiting for the user's confirmation (F2 Dev >
   Testing "Dust: back to Death when frozen"); then drop the switch and add a regression check.
@@ -346,6 +349,10 @@ Open decisions:
   collision and stop Death when he touches them. Find where a skeleton's death leaves its bone pieces (physics debris /
   ragdoll / breakable spawn) and their collision against Death; fix by letting Death pass through them (collision
   filter) without changing how they look. Reproduce first with a skeleton spot from the randomizer notes (Z2_MD2_Rm14).
+  Not reproduced (2026-12-11, 6 launches, work/skelbones): the death pieces are ragdoll bones that vanish after
+  ~10 s; Death walked / ran through the spot from 4 sides at full speed and touched only the dead skeleton's own
+  body (layer 2, no slowdown), never a bone. Untested: a skeleton killed while rising (SpawnVertical), and the
+  user's own spot. Next step needs a problem report exported there.
 - [ ] **Startup crash in the camera code while its hooks go in** (2026-12-10, regression launch, test build with the
   test input layer, game in the background): access violation (read 0x0) at Darksiders2.exe+0x151CD8 (a matrix copy
   from a null pointer) on the game thread, stack through 0x14011C990 / 0x14011C9D0, in the same millisecond the hook
