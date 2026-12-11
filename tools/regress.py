@@ -684,7 +684,7 @@ def replay(path):
 
 
 KNOWN_FLAGS = {'--unit', '--game', '--changed', '--dry-run', '--dll', '--ini', '--measure', '--replay',
-               '--no-menu', '--no-scene'}
+               '--no-menu', '--no-scene', '--wait'}
 
 
 def main():
