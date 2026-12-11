@@ -615,6 +615,52 @@ reproduced: the same at every cap.**
 - The probe without `mash` doesn't press in the CeilingJump: the gear target record only changes on a press, so "a
   hook in reach" never shows mid-chain.
 
+## How the pole jump help works (2026-12-11, work/polejump)
+
+`src/fixes/polejump.cpp`, decision in `src/polejumplogic.h` (unit tested, tests/test_polejump.cpp). What the game does
+(static, Steam v1.0 exe; found in the Deathgrip swing passes, the fifth and sixth on work/swingmcp): on a pole (Traversal PoleClimb, vertical pillars
+and chains) the only jump off is `--(OnPoleClimb)-(JumpBack)`: DirectionalStickConditional (vtable 0x14148EED8,
+evaluate 0x1403602F0) direction 5 = the controller's stick quadrant (its input state +0x110) is 3, the stick's
+camera-relative world direction 135..225 degrees from Death's facing, i.e. away from the pole, with the stick past the
+0.75 dead zone (+0x2C), plus Jump. The pole update (0x140653230, the vtable entry at 0x141590448) reads the character's
+copy of the state (+0xA00 x, +0xA04 y) in the same frame: |y| > 0.5 climbs (byte +0x105 = 1 / 2 and the move along the
+pole), |x| > 0.9 moves around the pole (bytes 4..7 after a sweep test, which `PoleClimbTransStateConditional` matches
+for the side jumps SwingLeft / SwingRight = quadrants 2 / 1 + Jump). With the camera along the chain "away" is stick
+up, which climbs; Jump with the stick at rest matches no transition at all.
+
+Two mid hooks:
+- `polejump.inputBuilt` (0x1402D43DE): the player controller's update (0x1402D3A28) after its input map built this
+  frame's controller state at [rbp-0x70] (+0 / +4 dead-zoned stick, +8 / +0xC the map's stick, +0x14 its length,
+  +0x82 jump down, +0x110 quadrant) and after the press suppression counter (+0x988). The camera basis the stick was
+  turned with is still on the stack: [rbp-0x90] right, [rbp-0x80] forward (both horizontal, unit; world = x * right +
+  y * forward); Death = [rsi+0x10], his facing vector +0x510 (the quadrant's reference); the previous state
+  [rsi+0x40]. `polejumplogic::Step` runs here: "on a pole" = the pole update ran for this Death in the previous
+  controller frame; a Jump press there opens a 0.25 s window. B: a press with the stick at rest (dead-zoned length
+  below 0.2) writes the stick that points behind Death into +0 / +4 / +8 / +0xC, length 1 and quadrant 3, every frame
+  while Jump stays held in the window and the stick stays at rest. With the stick at rest the game skips its camera
+  basis (the dead zone branch at 0x1402D3F4E jumps past it and sets quadrant 4 = none; the stack slots hold stale
+  values), so the fed stick is turned with the rendered camera's axes (`camera::RenderedAxes`, made horizontal):
+  `AwayStick`: x = dot(-facing, right), y = dot(-facing, back), unit length (stick y = -1 is forward, as W). A: in the window, a frame whose quadrant is 3 (the real stick away, or the fed
+  one) is marked.
+- `polejump.poleStick` (0x140653317): the pole update right after it loaded the stick (xmm11 = y, xmm1 = x;
+  rbx = character): in a marked frame both read 0, so no climb / move around starts and the game's JumpBack fires.
+  Every other direction is left alone (the side jumps need quadrants 1 / 2), and nothing happens without a fresh Jump
+  press, so stick-only climbing and the game's stick + Jump moves are unchanged.
+Keyboard and controller share the controller state (the keyboard map's GetMoveStick fills +8 / +0xC like the pad's
+stick), so both get the help. F2 Dev > Testing "Pole jump: stick away + Jump jumps" (A) and "Pole jump: Jump alone
+jumps off" (B), dev toolkit `polejump=<A><B>` (e.g. `polejump=00`); log lines `PoleJump: ...` (first 40 presses).
+
+Checked in game (2026-12-11, two background launches, virtual pad, RN02a pillar 1 reached from the ledge by hooks 1-3,
+then climbed to z ~1290-1343 of 928-1695, camera along the chain, Death facing the pillar; state by the game MCP on a
+local test build): Jump alone -> `PoleClimb JumpBack Launch` (fed stick (0.04, -1.00) / (0.01, -1.00), facing
+(0, 1, 0)) at 30 and 60 fps; stick away + Jump in the same pad write -> `PoleClimb JumpBack` (log: quadrant 3, climb
+blocked) at 30 and 60 fps, where with `polejump=00` the same input gave `PoleClimb MoveUp`; stick up alone ->
+`MoveUp` at 30 and 60 fps; `polejump=00` + Jump alone -> stays in `Idle` (quadrant 4 = stick at rest). The first build
+fed nothing: with the stick at rest the controller never builds its camera basis (stale stack values), hence the
+rendered camera's axes. Not checked in game: the keyboard (the test layer's keys did not reach gameplay while the
+virtual pad was plugged in, not even Space on the ground; the keyboard map fills the same controller state, so the
+same hooks see it), and pillar 2 / other poles.
+
 ## How the lift, horse aim and arena fixes work (reported in play, 2026-12-02)
 
 - **Lifts** (`src/fixes/camera.cpp` "Moving platforms", decision in `src/liftlogic.h`, unit tested): the on-foot camera
