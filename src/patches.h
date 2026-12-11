@@ -1579,6 +1579,35 @@ inline constexpr PatchSpec kItemGeneratorLookup{
     "48 89 4C 24 08 55 53 56 57 41 54 41 55 41 57 48 8B EC 48 83 EC 50 48 C7 45 E8 FE FF FF FF 48 8B F2 48 8B D9 83 65 "
     "D0 00 48 83 21 00 41 BC 01 00 00 00 44 89 65 D0 E8",
     0, 0x599680, 0};
+// ItemGeneratorTable generate (0x14059B6AC, vtable +0x68): (table, int level, int rarity, int possession, owner,
+// player, attribute range, Array* out). Every roll of a table and of the tables its links and nested tables reach goes
+// through it (a chest's dropLoot calls it on the chest's generator). Inline hook (cutweapons: is this a chest roll).
+inline constexpr PatchSpec kItemTableGenerate{
+    "cutweapons.tableGenerate",
+    "48 8B C4 89 50 10 48 89 48 08 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 50 48 C7 40 C0 FE FF FF FF 48 89 58 18 41 "
+    "8B C1 45 8B E0 48 8B D9 83 79 28 FF 44 0F 45 61 28 83 79 2C FF 0F 45 41 2C",
+    0, 0x59B6AC, 0};
+// ItemGeneratorItem generate (0x14059A300; r14 = the entry): `lea rdx, [r14+0x60]` (the entry's item class Name),
+// then findClass(registry, Name*, load) (call at +0x10 from the hooked instruction) creates the class the item is
+// made from; the entry's ModifierTable (+0x70) and the rest of the roll stay the entry's. Mid hook on the instruction
+// after the lea: rdx can point at another class Name for this one call (cutweapons).
+inline constexpr PatchSpec kItemEntryClass{
+    "cutweapons.entryClass",
+    "E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 49 8D 56 60 48 89 74 24 20 41 B0 01 E8 ?? ?? ?? ?? 48 89 45 A7 48 85 C0 74 04",
+    0x10, 0x59A4A8, 0};
+// dropLoot's roll (0x140716620, called by the script binding 0x14052342C): `lea r8, [attribute range Name]` (the
+// hooked instruction; the Name every drop passes as the generator's attribute range argument), the generator's
+// generate (vtable +0x68: level, -1, -1, owner, player, &range, Array* out {Item** data, int count, int capacity}),
+// and the out array's destructor (call at +0x8B: releases the items, frees the data). Not hooked (the cutweapons
+// probe rolls a chest's table with these pieces).
+inline constexpr PatchSpec kLootDropRoll{
+    "cutweapons.dropRoll",
+    "44 8B E1 4C 8D 05 ?? ?? ?? ?? 48 83 64 24 48 00 83 64 24 50 00 C7 44 24 54 00 00 00 80 49 8B 4D 00 49 8B 07 48 8B "
+    "16 4C 8B 11 4C 8D 4C 24 48 4C 89 4C 24 38 4C 89 44 24 30 48 89 44 24 28 48 89 54 24 20 44 8B CF 44 8B C7 41 8B D3 "
+    "41 FF 52 68 45 33 F6 44 39 74 24 50 4C 0F 4F 74 24 48 48 63 44 24 50 49 8D 04 C6 4C 3B F0 74 1D 4C 8B E8 49 8B D6 "
+    "48 8D 4D 90 E8 ?? ?? ?? ?? 49 83 C6 08 4D 3B F5 75 EB 4C 8B 6C 24 40 48 8D 4C 24 48 E8 ?? ?? ?? ??",
+    3, 0x7166AB, 0};
+inline constexpr int kLootDropRollDtorCall = 0x8B;
 // New Game Plus again (src/fixes/ngplus.cpp). Game.isNewGamePlus() (script binding, 0x1401430A4; registered at
 // 0x14013DF0D): the loaded save's header +0x11 (game object 0x141EEC2C0 -> save manager -> header, 0x1400BDBF0). The
 // end-game handler ui_hud/endcreditshandler (onInitTimer and the Nightmare popup's result) offers New Game Plus only
@@ -2195,7 +2224,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kBirdFlightUpdate,
                                  kPlayerInputBuilt, kPadStateBuild, kMashUpdate, kPoleInputBuilt, kPoleStick, kAnimWindowSample, kAnimWindowFire,
                                  kSpawnPointSpawn, kSpawnPointTick,
-                                 kScalingInitLevel, kRegisterBoss, kIsNewGamePlus, kItemGeneratorLookup, kGetFactionId, kExperienceGiven, kStatColumnAttr,
+                                 kScalingInitLevel, kRegisterBoss, kIsNewGamePlus, kItemGeneratorLookup, kItemTableGenerate, kItemEntryClass, kLootDropRoll, kGetFactionId, kExperienceGiven, kStatColumnAttr,
                                  kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor, kPaperDollUpdate,
                                  kVisualEffectsGet, kVisualEffectsHide, kAttachToObject,
                                  kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId,

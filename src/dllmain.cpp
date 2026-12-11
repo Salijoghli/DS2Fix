@@ -67,6 +67,7 @@
 #include "fixes/gnomad.h"
 #include "fixes/ngplus.h"
 #include "fixes/chestbands.h"
+#include "fixes/cutweapons.h"
 #include "fixes/dust.h"
 #include "fixes/envvolume.h"
 #include "fixes/dialogskip.h"
@@ -183,6 +184,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::ngplus::Install();  // the end-game NG+ pop-up on an NG+ save too; after itemhelp (window names)
     fixes::dust::Install();  // Dust with no wander waypoint in range: kept on Death (or sent back to him)
     fixes::chestbands::Install();  // chests from level 21 roll their 17-20 band (loaded loot tables, in memory)
+    fixes::cutweapons::Install();  // cut weapons in chests ([Loot] CutWeapons, off by default; item roll hooks)
     fixes::dialogskip::Install();  // Space line skip lost after a talk (game bug)
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance

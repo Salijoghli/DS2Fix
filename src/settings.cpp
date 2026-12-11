@@ -51,6 +51,7 @@
 #include "fixes/shop.h"
 #include "fixes/subtitles.h"
 #include "fixes/randomizer.h"
+#include "fixes/cutweapons.h"
 #include "fixes/renderer.h"
 #include "menu/cameditor.h"
 #include "menu/menu.h"
@@ -473,6 +474,13 @@ std::vector<Setting> Build() {
          "The \"Random Item\" popup only comes for purchases whose result is random (Vulgrim's Gilded, Jeweled and "
          "other boxes). An item that is always the same (the Legacy Artifact, ...) just goes to the inventory.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::shop::Reload});
+    // ---- Loot
+    add({"General/Loot", L"Loot", L"CutWeapons", "Cut weapons in chests",
+         "Five finished weapons the game never hands out can come out of chests: an axe and claws (from level 17) "
+         "and a Noss hammer, polearm and tonfa (from level 24). Each has the same chance as the other models of its "
+         "kind and level, with random stats like them. Enemy drops and shops stay as they are. Applies to chests "
+         "opened from now on.",
+         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::cutweapons::Reload});
     // ---- Enemy level scaling
     {
         using namespace fixes::levelscaling;
@@ -868,6 +876,7 @@ std::vector<Setting> Build() {
         {L"Appearance", L"Primary", "Primary"},
         {L"Appearance", L"Secondary", "Secondary"},
         {L"Shop", L"SkipFixedPopup", "No popup, fixed items"},
+        {L"Loot", L"CutWeapons", "Cut weapons"},
         {L"SaveBackup", L"Enabled", "Back up saves"},
         {L"Vision", L"ColorBlind", "Colourblind"},
         {L"Vision", L"ColorBlindStrength", "Filter strength"},
@@ -905,6 +914,7 @@ std::vector<Setting> Build() {
         {L"Randomizer", L"Enabled", "Regular enemies spawn as another type of the same size from the area."},
         {L"SaveBackup", L"Enabled", "Keeps a copy of a save slot before the game overwrites it (DS2Fix backups folder)."},
         {L"Shop", L"SkipFixedPopup", "The \"Random Item\" popup only for purchases whose result is random."},
+        {L"Loot", L"CutWeapons", "Five unused weapons (axe, claws, three Noss models) can come out of chests."},
         {L"Captions", L"Enabled", "Captions for enemy attacks and important sounds, with the side they come from."},
         {L"Narration", L"Enabled", "Reads out menus and the highlighted item with Windows text-to-speech."},
         {L"Narration", L"Voice", "The Windows voice that reads out the menus. Changing it speaks a sample."},
