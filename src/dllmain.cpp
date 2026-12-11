@@ -5,6 +5,7 @@
 #include "crashlog.h"
 #include "d3d9hook.h"
 #include "diag/diag.h"
+#include "diag/traversal.h"
 #include "diagtest.h"
 #include "appearancetest.h"
 #include "headpiecetest.h"
@@ -224,6 +225,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::enemyinfo::Install();  // after hud (update listener)
     fixes::accessinput::Install();  // after gamestate, gearscroll, keymove and enemyinfo
     fixes::padbinds::Install();     // after keybinds, gearscroll and accessinput
+    diag::traversal::Install();     // traversal log: after framelimiter, gearscroll, keybinds, padbinds, cutsceneskip
     fixes::levelscaling::Install(g_dir);  // before itemhelp: resolves its item list entry pattern before that is hooked
     fixes::menutext::Install();  // before itemhelp: the item name tags and text size it reads
     fixes::itemhelp::Install();
