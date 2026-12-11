@@ -249,6 +249,41 @@ void* MemberObject(void* obj, const char* name, bool* hasMember, bool* isNull) {
     return o;
 }
 
+namespace {
+void* FindMemberOf(void* obj, const char* name) {
+    if (!Ready() || !obj) return nullptr;
+    void* cls = ClassOf(obj);
+    if (!cls) return nullptr;
+    NameBuf n;
+    if (!MakeName(&n, name)) return nullptr;
+    void* m = FindMemberRaw(cls, &n);
+    FreeName(&n);
+    return m;
+}
+}  // namespace
+
+void* MemberValue(void* obj, const char* name) {
+    void* m = FindMemberOf(obj, name);
+    return m ? MemberGet(m, obj) : nullptr;
+}
+
+bool SetMemberValue(void* obj, const char* name, void* value) {
+    void* m = FindMemberOf(obj, name);
+    if (m) {
+        __try {
+            if (!V<bool(__fastcall*)(void*)>(m, 0x28)(m)) {  // not read-only
+                void* h = value;
+                V<void(__fastcall*)(void*, void*, void**)>(m, 0x58)(m, obj, &h);  // consumes the value
+                return true;
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+    }
+    Release(value);
+    return false;
+}
+
 int Call0(void* obj, const char* function, std::string* result) {
     if (result) result->clear();
     if (!Ready() || !obj) return -1;

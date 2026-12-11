@@ -72,6 +72,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   moved Use Gear to a key pressed it and nothing happened, while middle click split anyway. With Use Gear moved,
   middle click no longer splits and does what you bound it to. The mouse wheel likewise switches gear only while no
   other game action is bound to it.
+- **Dust taking off and landing again in a loop** (F2 Dev > Testing "Dust: back to Death when frozen"): 0.7.1 sent
+  Dust back to Death when he hung frozen in the air with none of his perches nearby, but while Death rode on there he
+  took off again, froze and was sent back, over and over. He now stays on Death where no perch is in range and takes
+  off as usual once one is.
 - The **Soul Splitter prompt** ("Switch Forms (Hold)" while split) is shown by default again (`[HUD] SplitterPrompt
   = Auto`), so new players see how to switch souls. An existing `DS2Fix.ini` keeps its value.
 

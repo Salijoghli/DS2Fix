@@ -316,7 +316,7 @@ void Testing() {
     bool dustFix = fixes::dust::Enabled();
     if (ImGui::Checkbox("Dust: back to Death when frozen", &dustFix)) fixes::dust::SetEnabled(dustFix);
     ImGui::SameLine();
-    ImGui::TextDisabled("on: Dust frozen in the air for 1 s with no wander target flies back to Death; off: he hangs there");
+    ImGui::TextDisabled("on: Dust stays on Death while no wander perch is in range (and flies back if frozen in the air); off: he hangs there");
     bool envFix = fixes::envvolume::Enabled();
     if (ImGui::Checkbox("Shadows: ambient volume around the camera", &envFix)) fixes::envvolume::SetEnabled(envFix);
     ImGui::SameLine();
