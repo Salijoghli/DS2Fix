@@ -19,6 +19,11 @@ std::string ClassName(void* obj);
 // Whether obj's class chain has member `name`; if so, *isNull tells whether its value is null / not an object and the
 // object it holds is returned (an owned reference: Release it), else nullptr.
 void* MemberObject(void* obj, const char* name, bool* hasMember, bool* isNull);
+// A member's value object (an owned reference: Release it, or hand it to SetMemberValue), nullptr if none.
+void* MemberValue(void* obj, const char* name);
+// Sets a member to a value from MemberValue (consumed in any case). False if there is no such member, it is read-only,
+// or the set faulted. Member: +0x28 read-only, +0x58 set(member, obj, Value** consumed).
+bool SetMemberValue(void* obj, const char* name, void* value);
 // Calls a script function without arguments; its result as text into *result (may be nullptr). 0 = ran, 1 = no such
 // function, 2 = it takes arguments, 3 = the VM refused, -1 = exception.
 int Call0(void* obj, const char* function, std::string* result);
