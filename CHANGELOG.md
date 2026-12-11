@@ -46,6 +46,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Camera editor without the pause menu** (F2 Dev > Testing "Camera editor: no pause menu on the way"): choosing
   Camera editor on the Mod Settings page no longer shows the pause menu for a moment on the way back to the game.
   The menus now close by their own Back instead of Esc presses, and the pause menu is never drawn in between.
+- **Appearance... without the pause menu** (F2 Dev > Testing "Appearance: no pause menu on the way"): choosing
+  Appearance... on the Mod Settings page no longer shows the pause menu for a moment on the way to the inventory; the
+  menus close the same way as for the camera editor.
 - **Sun shadow and lighting flicker at doorways** (F2 Dev > Testing "Shadows: zones seen through a doorway"): at the
   Tree of Death entrance (Z2_OS_Tree) the whole picture switched between shaded and flat, several times a second,
   while the camera turned. Turning brought the Tree's doorway in and out of view, and the game then mixed the

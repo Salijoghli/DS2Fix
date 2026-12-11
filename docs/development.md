@@ -278,7 +278,8 @@ distance to it, every 0.2 s for 4 s after any state / desc change):
 
 `src/menu/cameditor.cpp`, drawn by the F2 menu's ImGui overlay. Opening sets a request; the overlay's Present tick then
 closes the F2 menu and gets the game back to gameplay; once it has been there for a quarter of a second the panel
-opens (logged as `CameraEditor: ...`). Direct closing (`src/camedopenlogic.h`, F2 Dev > Testing "Camera editor: no
+opens (logged as `CameraEditor: ...`). Direct closing (`src/menu/menuclose.h` / `src/menucloselogic.h`, shared with
+"Appearance...", which has its own switch "Appearance: no pause menu on the way"; F2 Dev > Testing "Camera editor: no
 pause menu on the way", on by default): the menus get the Back their own Esc runs, called in the movies on the game
 thread with no key event (`gfx::SendKeyUp`: `_root.handleInput` with a `keyUp` details object made from an empty movie
 clip; the Mod Settings page (Options movie) gets code 27 `DSConst.KEYBOARD_ESCAPE`, which plays its sound and calls
@@ -292,7 +293,10 @@ release reaching the pause list would choose its highlighted row), the F2 menu i
 held (native.cpp drops `returnCancel` then); each is retried after a second if its menu stays. If neither the page nor
 a pause list is seen for 1.5 s (2 s after the request) while the game is still paused, Esc taps take over (the old
 way). With the switch off: Esc taps once a second as a player would (Back on the page, then resume; at most 5 taps in
-12 s), which showed the pause menu (with its intro) for about a second. Values are applied live without the ini: `fov::SetScaleLive` and
+12 s), which showed the pause menu (with its intro) for about a second. Each user has a `menuclose::Closer` (Arm at
+the click, Begin when the request is taken, Step every frame, End when back in gameplay or given up); one closes
+directly at a time (`menuclose::Owner`; a second one meanwhile gets the Esc presses). "Appearance..."
+(fixes/appearancemenu.cpp, game thread) ends it once back in gameplay, before it presses the Chronicle Menu key. Values are applied live without the ini: `fov::SetScaleLive` and
 `camera::SetLive` change what the existing hooks use, so the camera reacts exactly as it does with those settings
 (distance through the camera state, height / side offset through the rendered camera matrix). The orbit preview turns
 only the rendered copy of the camera matrix around the platform camera's focus point (Death), like the height / side
@@ -306,7 +310,9 @@ In-game check: an empty file `DS2Fix_camedtest` in the game folder (deleted at l
 Settings row and then the Camera editor row's action, first with Esc taps (switch off, the reference) and then
 directly, logging and capturing every frame of the hand-off (`burst_<tag>_NNN.bmp`; no visible pause list draw
 allowed with direct closing, the same window / pause / input / cursor state as the Esc way), later also from the F2
-menu over the pause menu and over the page (`frommenu=0` opens it from gameplay instead),
+menu over the pause menu and over the page (`frommenu=0` opens it from gameplay instead), and at the end
+"Appearance..." the same four ways (pause list draws counted until it stops closing the menus, the inventory with
+the catalog as the end state, then closed with Esc; `appear=0` leaves it out),
 moves each value to its minimum and maximum with the editor's own steps and checks what the game uses (the rendered
 FOV against the camera's own FOV scaled, the camera's distance to Death, the rendered camera position against the
 game's own for height and side, the factors the aim and shake hooks read), tries the orbit and the freeze, then

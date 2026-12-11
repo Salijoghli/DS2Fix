@@ -101,9 +101,9 @@
 #include "input.h"
 #include "log.h"
 #include "memory.h"
-#include "camedopenlogic.h"
-#include "menu/cameditor.h"
+#include "menucloselogic.h"
 #include "menu/menu.h"
+#include "menu/menuclose.h"
 #include "menu/modpage.h"
 #include "menu/photomode.h"
 #include "patches.h"
@@ -1437,14 +1437,14 @@ bool SelectionUrl(void* root) {
     return url.find("genericselection") != std::string::npos;
 }
 
-// The camera editor closing the menus directly (camedopenlogic.h, menu/cameditor.cpp): a list drawn meanwhile (the
+// The camera editor / Appearance... closing the menus directly (menu/menuclose.h, menucloselogic.h): a list drawn meanwhile (the
 // pause menu coming back after the Mod Settings page, or the one under the F2 menu) is not drawn (its root hidden)
 // and, once set up (rows shown), gets the release of Cancel its own handleInput takes ("A parent returnCancel", what
 // the player's Esc runs; no key event), again after a second if it stays. Shown again if it outlives the closing.
 double g_edBackAt = -1;
-void CamEdDraw(void* root, int kind) {
-    using MC = menu::cameditor::MenuClose;
-    const MC mc = menu::cameditor::MenuCloseNow();
+void DirectCloseDraw(void* root, int kind) {
+    using MC = menu::menuclose::Do;
+    const MC mc = menu::menuclose::Now();
     double hidden = 0;
     gfx::GetNumber(root, "_root.ds2fixEdHidden", hidden);
     if (mc == MC::None) {
@@ -1452,7 +1452,7 @@ void CamEdDraw(void* root, int kind) {
         if (hidden != 0) {
             gfx::SetBool(root, "_root._visible", true);
             gfx::SetNumber(root, "_root.ds2fixEdHidden", 0);
-            logger::Write("Native menu: list shown again (the camera editor's closing is over)");
+            logger::Write("Native menu: list shown again (the direct closing is over)");
         }
         return;
     }
@@ -1461,7 +1461,7 @@ void CamEdDraw(void* root, int kind) {
     gfx::SetBool(root, "_root._visible", false);
     if (hidden == 0) {
         gfx::SetNumber(root, "_root.ds2fixEdHidden", 1);
-        logger::Write("Native menu: list hidden while the camera editor closes the menus");
+        logger::Info("Native menu: list hidden while {} closes the menus", menu::menuclose::Who());
     }
     // Back only once the list takes input: set up (rows shown) and its intro over (OnPageLoop sets g_AllowSound at
     // the end of m_PageMC's intro). A Cancel during the intro resumed the game but left the list on screen for good,
@@ -1470,13 +1470,14 @@ void CamEdDraw(void* root, int kind) {
     bool ready = kind == 1 && gfx::GetNumber(root, "_root.ds2fixListShown", shown) && shown != 0 &&
                  gfx::GetNumber(root, "_root.g_AllowSound", allow) && allow != 0;
     bool sent = false;
-    if (mc == MC::HideAndBack && ready && camedopen::BackDue(timing::Seconds(), g_edBackAt)) {
+    if (mc == MC::HideAndBack && ready && ::menuclose::BackDue(timing::Seconds(), g_edBackAt)) {
         g_edBackAt = timing::Seconds();
-        logger::Write("Native menu: the camera editor closes the menus: the list's own Back (its Cancel release, no key)");
+        logger::Info("Native menu: {} closes the menus: the list's own Back (its Cancel release, no key)",
+                     menu::menuclose::Who());
         sent = gfx::SendKeyUp(root, 8);  // DSNavigationCode.CANCEL
         if (!sent) logger::Write("Native menu: the list's Back could not be called");
     }
-    menu::cameditor::NoteMenu(1, sent);
+    menu::menuclose::NoteMenu(1, sent);
 }
 
 void DrawBody(void* root) {
@@ -1488,7 +1489,7 @@ void DrawBody(void* root) {
     if (kind == 1 && root == g_pauseRoot && !g_rows.empty() && g_chooseMod.exchange(false)) ChooseRow(root, kRowMod, kLabel);
     bool selection = kind == 1 || (kind < 0 && SelectionUrl(root));
     if (!selection) return;
-    CamEdDraw(root, kind);
+    DirectCloseDraw(root, kind);
     double visible = 1;
     gfx::GetNumber(root, "_root._visible", visible);
     ++g_selDrawn;

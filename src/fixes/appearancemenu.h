@@ -14,6 +14,10 @@ void Install();
 void OpenCatalog();
 void OpenCatalogAction();
 bool CatalogAvailable();
+// Direct closing (menu/menuclose.h): F2 Dev > Testing switch "Appearance: no pause menu on the way" (on by default,
+// not saved); off = Esc presses as before. Any thread.
+bool DirectClose();
+void SetDirectClose(bool on);
 
 // ---- For the in-game check (appearancetest.cpp). Game thread. ----
 struct CatalogEntry {
@@ -55,6 +59,12 @@ bool ItemAction(int index, const char* id);
 int CatalogPicks();
 // The inventory page finished opening (its OnPageLoop ran, 1 s ago): category switches now stay.
 bool PageSettled();
+// The opening under way / the last one: closing the menus (before the menu key), how it closed them.
+struct OpenStatus {
+    bool busy = false, closing = false, direct = false;
+    int escTaps = 0, pageBacks = 0, listBacks = 0;
+};
+OpenStatus GetOpenStatus();
 // The last "Appearance..." got to the Inventory page by itself (key + tab switch, or it was already in front).
 bool OpenedInventory();
 // The game's tabbed menu (Chronicle / Character menu, any page) is in front: clicks the first tab whose category or

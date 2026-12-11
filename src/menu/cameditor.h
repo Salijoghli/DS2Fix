@@ -16,16 +16,10 @@ bool Available();
 bool Active();
 bool Busy();
 
-// Direct closing (camedopenlogic.h): F2 Dev > Testing switch "Camera editor: no pause menu on the way" (on by
+// Direct closing (menu/menuclose.h): F2 Dev > Testing switch "Camera editor: no pause menu on the way" (on by
 // default, not saved); off = Esc presses as before. Any thread.
 bool DirectClose();
 void SetDirectClose(bool on);
-// For the menu hooks on the game thread (menu/modpage.cpp, menu/native.cpp) while the editor closes the menus
-// directly: Hide = the pause list is not drawn; HideAndBack = also the page / pause list get their own Back now.
-enum class MenuClose { None, Hide, HideAndBack };
-MenuClose MenuCloseNow();
-// The hook saw its menu while closing (kind 0 the Mod Settings page, 1 a pause list), and whether it sent its Back.
-void NoteMenu(int kind, bool backSent);
 
 // For menu.cpp, on the Present thread: Update runs the editor every frame and returns true when the panel is to be
 // drawn this frame; Draw draws it inside the overlay's ImGui frame.

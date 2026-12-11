@@ -24,7 +24,12 @@
 //      ones, the rendered FOV and offsets are back, the HUD, freeze and input block are released, and DS2Fix.ini is
 //      unchanged byte for byte;
 //   5. direct closing from the F2 menu's row, over the pause menu and over the Mod Settings page (each cancelled
-//      again). "CamEdTest: RESULT PASS|FAIL|SKIP".
+//      again);
+//   6. (unless "appear=0") "Appearance..." the same four ways (Esc presses from the page as the reference, then direct
+//      closing from the page, the F2 menu over the pause menu and over the page): no visible pause list frame on the
+//      way, no Esc, the page / list closed by their own Back, the inventory with the catalog open by itself and the
+//      same state as the Esc way's; then the inventory is closed with Esc and the state compared again.
+//   "CamEdTest: RESULT PASS|FAIL|SKIP".
 // Needs: Death standing on open ground (no wall right behind the camera, no rail camera), no enemies close by, and the
 // game window in the foreground or a test session (Esc is sent with input::Send).
 #include <string>

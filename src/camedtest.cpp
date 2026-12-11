@@ -23,11 +23,13 @@
 
 #include "config.h"
 #include "fixes/camera.h"
+#include "fixes/appearancemenu.h"
 #include "fixes/cursor.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
+#include "fixes/itemhelp.h"
 #include "gfxmetrics.h"
 #include "input.h"
 #include "log.h"
@@ -54,6 +56,7 @@ constexpr double kSettle = 1.2, kDistanceSettle = 2.0;
 std::wstring g_dir, g_outDir;
 double g_delay = 0;
 bool g_fromMenu = true;
+bool g_appear = true;  // also the hand-offs into "Appearance..." (appear=0: not)
 
 // ---- capture (Present thread)
 std::mutex g_capMx;
@@ -323,11 +326,13 @@ void SendEsc() {
     input::Send(in);
 }
 
-const settings::Setting* EditorRow() {
+const settings::Setting* FindRow(const wchar_t* section, const wchar_t* key) {
     for (auto& s : settings::All())
-        if (std::wcscmp(s.section, L"Camera") == 0 && std::wcscmp(s.key, L"Editor") == 0) return &s;
+        if (std::wcscmp(s.section, section) == 0 && std::wcscmp(s.key, key) == 0) return &s;
     return nullptr;
 }
+const settings::Setting* EditorRow() { return FindRow(L"Camera", L"Editor"); }
+namespace am = fixes::appearancemenu;
 
 // What a player's way back to gameplay leaves behind, compared between the Esc presses and direct closing.
 struct Snap {
@@ -361,29 +366,38 @@ std::string Describe(const Snap& s) {
                   s.cursorWants, s.cursorShowing);
     return b;
 }
+// Window names compared without case: the game names the inventory window 'CharacterMenu_Inventory' the first time and
+// 'charactermenu_inventory' later in a session (run on 2026-12-11, Esc way first, then direct closing).
 bool Same(const Snap& a, const Snap& b) {
-    return a.window == b.window && a.overlay == b.overlay && a.paused == b.paused && a.gameplay == b.gameplay &&
+    return _stricmp(a.window.c_str(), b.window.c_str()) == 0 && a.overlay == b.overlay && a.paused == b.paused && a.gameplay == b.gameplay &&
            a.blocked == b.blocked && a.menu == b.menu && a.page == b.page && a.cursorCount == b.cursorCount &&
            a.cursorWants == b.cursorWants && a.cursorShowing == b.cursorShowing;
 }
 
-Snap g_snapOld;  // the editor just opened by Esc presses (switch off), the reference
-bool g_haveSnapOld = false;
-Snap g_snapIdleOld;  // after its cancel
-menu::native::SelectionDraws g_draws0;
+// The Esc way's state (switch off), the reference; [0] the camera editor, [1] Appearance...
+Snap g_snapOld[2];  // the editor / the inventory just opened
+bool g_haveSnapOld[2] = {};
+Snap g_snapIdleOld[2];  // after its cancel / the inventory closed again
+menu::native::SelectionDraws g_draws0, g_drawsClosed;  // at the row; when Appearance... stopped closing the menus
+bool g_closedSeen = false, g_closingSeen = false;
 double g_handT0 = 0;
 uint64_t g_handF0 = 0;
 int g_handFrames = 0;
 
-// One way from a menu to the open editor, frame by frame. `where`: "page" (the Mod Settings page, its row), "f2pause"
-// (the F2 menu over the pause menu), "f2page" (the F2 menu over the Mod Settings page). `direct`: the Testing switch.
-// Every frame from the row's action until the editor is open is logged (pause list draws, how many visible) and
-// captured (burst_<tag>_NNN.bmp). `keepOpen`: the editor stays open for the value checks (else cancelled and checked).
-void AddHandoff(const std::string& tag, const std::string& where, bool direct, bool keepOpen) {
-    g_steps.push_back([tag, where, direct] {
-        ed::SetDirectClose(direct);
-        logger::Info("CamEdTest: hand-off '{}': from {} with {}", tag, where,
-                     direct ? "direct closing (switch on)" : "Esc presses (switch off)");
+// One way from a menu to the open editor (or, `app`, to the inventory opened by "Appearance..."), frame by frame.
+// `where`: "page" (the Mod Settings page, its row), "f2pause" (the F2 menu over the pause menu), "f2page" (the F2
+// menu over the Mod Settings page). `direct`: the Testing switch. Every frame from the row's action until the editor /
+// inventory is open is logged (pause list draws, how many visible) and captured (burst_<tag>_NNN.bmp). For
+// Appearance... the pause list draws are counted until it stops closing the menus (then it opens the game menu with
+// its key). `keepOpen`: the editor stays open for the value checks (else cancelled / the inventory closed, and checked).
+void AddHandoff(const std::string& tag, const std::string& where, bool direct, bool keepOpen, bool app = false) {
+    const int ti = app ? 1 : 0;
+    const char* what = app ? "Appearance..." : "the editor";
+    g_steps.push_back([tag, where, direct, app] {
+        if (app) am::SetDirectClose(direct);
+        else ed::SetDirectClose(direct);
+        logger::Info("CamEdTest: hand-off '{}' ({}): from {} with {}", tag, app ? "Appearance..." : "Camera editor",
+                     where, direct ? "direct closing (switch on)" : "Esc presses (switch off)");
         SendEsc();
         return 0.0;
     });
@@ -415,13 +429,14 @@ void AddHandoff(const std::string& tag, const std::string& where, bool direct, b
             return 0.0;
         });
     }
-    g_steps.push_back([tag] {
-        auto* row = EditorRow();
+    g_steps.push_back([tag, app] {
+        auto* row = app ? FindRow(L"Appearance", L"Catalog") : EditorRow();
+        const char* name = app ? "Appearance..." : "Camera editor";
         if (!row || !row->apply) {
-            Fail("the Camera editor row is not in the settings");
+            Fail(std::string("the ") + name + " row is not in the settings");
             return 1e9;
         }
-        Check(!row->enabled || row->enabled(), "the Camera editor row is enabled (a game is loaded)");
+        Check(!row->enabled || row->enabled(), std::string("the ") + name + " row is enabled (a game is loaded)");
         {
             std::lock_guard lock(g_capMx);
             g_burstTag = tag;
@@ -429,89 +444,132 @@ void AddHandoff(const std::string& tag, const std::string& where, bool direct, b
         }
         g_burst = true;
         g_draws0 = menu::native::GetSelectionDraws();
+        g_closedSeen = false;
+        g_closingSeen = false;
         g_handT0 = timing::Seconds();
         g_handF0 = fixes::framelimiter::Frame();
         g_handFrames = 0;
-        logger::Info("CamEdTest: Camera editor row chosen ({}; page {}, F2 menu {}, paused {})", tag,
+        logger::Info("CamEdTest: {} row chosen ({}; page {}, F2 menu {}, paused {})", name, tag,
                      menu::modpage::Shown() ? 1 : 0, menu::IsOpen() ? 1 : 0, fixes::framelimiter::Paused() ? 1 : 0);
         row->apply();
         return 0.0;
     });
-    g_steps.push_back([tag] {
+    g_steps.push_back([tag, app, what] {
         auto d = menu::native::GetSelectionDraws();
         const char* w = fixes::gamestate::ActiveWindowName();
         ++g_handFrames;
+        bool done;
+        const char* state;
+        if (app) {
+            auto os = am::GetOpenStatus();
+            if (os.closing) g_closingSeen = true;
+            if (!g_closedSeen && !os.closing && g_closingSeen) {
+                g_closedSeen = true;
+                g_drawsClosed = d;
+            }
+            done = fixes::itemhelp::InventoryOpen() && !os.busy;
+            state = done ? "inventory" : os.closing ? "closing" : os.busy ? "game menu" : "-";
+        } else {
+            done = ed::GetStatus().active;
+            state = done ? "open" : "closing";
+        }
         logger::Info("CamEdTest:   {} frame {:3d} +{:.3f} s: pause list draws {} (visible {}), page {}, F2 {}, paused {}, "
-                     "gameplay {}, window '{}', editor {}",
+                     "gameplay {}, window '{}', {} {}",
                      tag, static_cast<int>(fixes::framelimiter::Frame() - g_handF0), timing::Seconds() - g_handT0,
                      d.drawn - g_draws0.drawn, d.shown - g_draws0.shown, menu::modpage::Shown() ? 1 : 0,
                      menu::IsOpen() ? 1 : 0, fixes::framelimiter::Paused() ? 1 : 0,
-                     fixes::gamestate::InGameplay() ? 1 : 0, w ? w : "", ed::GetStatus().active ? "open" : "closing");
-        if (ed::GetStatus().active) return 0.0;
+                     fixes::gamestate::InGameplay() ? 1 : 0, w ? w : "", app ? "appearance" : "editor", state);
+        if (done) return 0.0;
         if (timing::Seconds() - g_handT0 < 20.0) return kPoll;
         g_burst = false;
-        Fail("hand-off " + tag + ": the editor did not open within 20 s");
+        Fail("hand-off " + tag + ": " + what + " did not open within 20 s");
         return 1e9;
     });
-    g_steps.push_back([tag, where, direct] {
+    g_steps.push_back([tag, where, direct, app, ti] {
         g_burst = false;
         auto d = menu::native::GetSelectionDraws();
-        auto st = ed::GetStatus();
-        uint32_t drawn = d.drawn - g_draws0.drawn, shown = d.shown - g_draws0.shown;
+        int escTaps, pageBacks, listBacks;
+        if (app) {
+            auto os = am::GetOpenStatus();
+            escTaps = os.escTaps, pageBacks = os.pageBacks, listBacks = os.listBacks;
+            if (!g_closedSeen) g_drawsClosed = d;
+        } else {
+            auto st = ed::GetStatus();
+            escTaps = st.escTaps, pageBacks = st.pageBacks, listBacks = st.listBacks;
+            g_drawsClosed = d;
+        }
+        uint32_t drawn = g_drawsClosed.drawn - g_draws0.drawn, shown = g_drawsClosed.shown - g_draws0.shown;
         int burst;
         {
             std::lock_guard lock(g_capMx);
             burst = g_burstNo;
         }
         logger::Info("CamEdTest: hand-off '{}' done in {:.2f} s, {} game frames, {} captured (burst_{}_NNN.bmp): pause list "
-                     "drawn {} times, {} of them visible; {} Esc tap(s), {} page Back(s), {} list Back(s)",
+                     "drawn {} times, {} of them visible{} (all frames: {} / {}); {} Esc tap(s), {} page Back(s), {} list "
+                     "Back(s)",
                      tag, timing::Seconds() - g_handT0, static_cast<int>(fixes::framelimiter::Frame() - g_handF0), burst,
-                     tag, drawn, shown, st.escTaps, st.pageBacks, st.listBacks);
+                     tag, drawn, shown, app ? " while closing the menus" : "", d.drawn - g_draws0.drawn,
+                     d.shown - g_draws0.shown, escTaps, pageBacks, listBacks);
         Snap now = TakeSnap();
-        logger::Info("CamEdTest:   state with the editor open: {}", Describe(now));
+        logger::Info("CamEdTest:   state with {} open: {}", app ? "the inventory" : "the editor", Describe(now));
         if (direct) {
-            Check(shown == 0, tag + F(": no pause menu frame drawn between the row and the editor (%.0f list draws, "
+            Check(shown == 0, tag + F(": no pause menu frame drawn between the row and gameplay (%.0f list draws, "
                                       "%.0f visible)", drawn, shown));
+            if (app) {
+                uint32_t allShown = d.shown - g_draws0.shown;
+                Check(allShown == 0, tag + F(": no visible pause list frame up to the open inventory (%.0f)", allShown));
+            }
             if (where != "f2pause")
                 Check(drawn > 0, tag + ": the pause menu came back on the way and was hidden (not skipped unseen)");
-            Check(st.escTaps == 0, tag + F(": no Esc key sent (%.0f)", st.escTaps));
-            if (where == "page" || where == "f2page") Check(st.pageBacks >= 1, tag + ": the page closed by its own Back");
-            Check(st.listBacks >= 1, tag + ": the pause menu closed by its own Back");
-            if (g_haveSnapOld)
-                Check(Same(now, g_snapOld), tag + ": same state as after the Esc presses (" + Describe(g_snapOld) + ")");
+            Check(escTaps == 0, tag + F(": no Esc key sent (%.0f)", escTaps));
+            if (where == "page" || where == "f2page") Check(pageBacks >= 1, tag + ": the page closed by its own Back");
+            Check(listBacks >= 1, tag + ": the pause menu closed by its own Back");
+            if (g_haveSnapOld[ti])
+                Check(Same(now, g_snapOld[ti]), tag + ": same state as after the Esc presses (" + Describe(g_snapOld[ti]) + ")");
         } else {
             if (shown > 0)
                 logger::Info("CamEdTest:   ok   {}: the Esc presses show the pause menu ({} frames): the detector sees it",
                              tag, shown);
             else
                 Note(tag + ": the Esc presses showed no pause menu frame (the detector may miss it)");
-            g_snapOld = now;
-            g_haveSnapOld = true;
+            g_snapOld[ti] = now;
+            g_haveSnapOld[ti] = true;
         }
-        Check(fixes::gamestate::InGameplay() && !fixes::framelimiter::Paused(), tag + ": in gameplay, not paused");
-        Check(input::Blocked(), tag + ": game input blocked while the editor is open");
+        if (app) {
+            int slot = -1;
+            Check(fixes::itemhelp::InventoryOpen() && am::OpenedInventory(), tag + ": the inventory opened by itself");
+            Check(am::CatalogOn(), tag + ": the catalog is on");
+            am::CatalogShown(slot);
+            logger::Info("CamEdTest:   {}: catalog slot shown {}", tag, slot);
+        } else {
+            Check(fixes::gamestate::InGameplay() && !fixes::framelimiter::Paused(), tag + ": in gameplay, not paused");
+            Check(input::Blocked(), tag + ": game input blocked while the editor is open");
+        }
         Check(!menu::modpage::Shown() && !menu::IsOpen(), tag + ": no Mod Settings page, no F2 menu");
-        return 1.0;
+        return app ? 1.5 : 1.0;
     });
     if (keepOpen) return;
-    g_steps.push_back([] {
-        ed::TestClose(false);
+    g_steps.push_back([app] {
+        if (app) SendEsc();  // closes the game menu (the player's Back)
+        else ed::TestClose(false);
         return 0.0;
     });
-    g_steps.push_back([tag] {
-        if (ed::Busy() && timing::Seconds() - g_stepStart < 5.0) return kPoll;
-        if (ed::Busy()) {
-            Fail(tag + ": the editor did not close");
+    g_steps.push_back([tag, app] {
+        bool busy = app ? fixes::itemhelp::InventoryOpen() || !fixes::gamestate::InGameplay() : ed::Busy();
+        if (busy && timing::Seconds() - g_stepStart < 8.0) return kPoll;
+        if (busy) {
+            Fail(tag + (app ? ": the inventory did not close" : ": the editor did not close"));
             return 1e9;
         }
-        return 1.0;
+        return app ? 1.5 : 1.0;
     });
-    g_steps.push_back([tag, direct] {
+    g_steps.push_back([tag, direct, app, ti] {
         Snap now = TakeSnap();
-        logger::Info("CamEdTest:   {} after cancel: {}", tag, Describe(now));
-        Check(now.gameplay && !now.paused && !now.blocked, tag + ": after cancel the game has its input, in gameplay");
-        if (!direct) g_snapIdleOld = now;
-        else if (g_haveSnapOld) Check(Same(now, g_snapIdleOld), tag + ": after cancel the same state as the Esc way's");
+        logger::Info("CamEdTest:   {} after {}: {}", tag, app ? "closing the inventory" : "cancel", Describe(now));
+        Check(now.gameplay && !now.paused && !now.blocked, tag + ": afterwards the game has its input, in gameplay");
+        if (app) Check(!am::CatalogOn(), tag + ": the catalog is off again");
+        if (!direct) g_snapIdleOld[ti] = now;
+        else if (g_haveSnapOld[ti]) Check(Same(now, g_snapIdleOld[ti]), tag + ": afterwards the same state as the Esc way's");
         return 0.0;
     });
 }
@@ -694,8 +752,16 @@ void BuildSteps() {
         AddHandoff("direct_f2pause", "f2pause", true, false);
         AddHandoff("direct_f2page", "f2page", true, false);
     }
+    if (g_fromMenu && g_appear) {
+        // "Appearance..." the same ways (Esc presses first, the reference), each ending with the inventory closed.
+        AddHandoff("app_esc_page", "page", false, false, true);
+        AddHandoff("app_direct_page", "page", true, false, true);
+        AddHandoff("app_direct_f2pause", "f2pause", true, false, true);
+        AddHandoff("app_direct_f2page", "f2page", true, false, true);
+    }
     g_steps.push_back([] {
         ed::SetDirectClose(true);
+        am::SetDirectClose(true);
         return 0.0;
     });
 }
@@ -741,6 +807,7 @@ void Install(const std::wstring& gameDir) {
         if (d >= 0 && d <= 1200) g_delay = d;
     }
     if (std::strstr(buf, "frommenu=0")) g_fromMenu = false;
+    if (std::strstr(buf, "appear=0")) g_appear = false;
     g_dir = gameDir;
     g_outDir = gameDir + L"DS2Fix_camedtest_captures\\";
     CreateDirectoryW(g_outDir.c_str(), nullptr);
