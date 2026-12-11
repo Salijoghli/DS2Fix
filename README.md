@@ -24,7 +24,6 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - Known quest bugs: The Foundry's second heartstone, The Bloodless kill credit, the Drenchfort push ball, enemies
   that get stuck in arena fights, scenes that never end, a menu left invisible while holding the controls
 - Minimap markers stay on the minimap on ultrawide screens
-- No sudden darkening of the whole picture for a moment in some areas (riding through the Weeping Crag)
 - A rare crash when closing the game or leaving an area, errors after the end credits
 - Crash and freeze logs, with a one-click problem report
 
