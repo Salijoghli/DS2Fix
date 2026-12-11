@@ -221,6 +221,36 @@ the tab icons at the copies and lets the movie's own code wire up focus, tabs an
 as `setOption` for DS2Fix's rows are kept from the game and written through the settings registry
 (`settings::Write`). The page is a grid: up to three columns that fit the visible part of the screen, every row of a column with its body (the dark backing) at the same left and right edge (checkbox rows at the game's size, slider rows narrowed to that width and flattened to a slot with `_xscale` / `_yscale`, their pointed ends reaching past the column; a checkbox row can't be narrowed, CLIK's scaled Constraints would shrink its label field), every row and heading one slot (43.75 px) on the same lines in every column, every column's first slot a title slot (a heading, or empty where the column goes on with a section, so every column's rows start on the same line), no lone row of a section in a column, sections whole where they fit (the tab strip without its upper box and raised 36 px, so the list has 9 slots); a tooltip (a `createTextField` with its own TextFormat in `$MenuFontLarge`, as a new field's default font draws boxes) shows a setting's short help (`settings::Tip`) right below its row (above it near the bottom, never over the row's text; at its left edge) while the mouse rests on it, and a tab's name above its icon; long tabs scroll with the mouse wheel (the page reads it itself; `fixes/menuscroll` sends no arrow presses then), by dragging the scroll indicator, and with the focus. Tabs past the game's four get one of the character menu's category icons (`CategoryIconMC` from `SH_CLIK_Library`, attached on `m_PageMC`; Controls `movelist`, Accessibility `character`, Cheats `stats`; the Controller tab has the game's controller icon) over an invisible copy of a game icon that does the click; the strip's box (x 19..531) holds the seven icons 46 px apart (the game's are 55; the last ends at x 501, where six 55 px apart ended; an eighth would need a smaller step, unit tested). The Controller tab's button rows show the game's controller glyphs (see Controller remapping). The layout maths (grid, headings, scrolling, tooltip placement, and the on-screen / grid / overlap check the in-game probe also uses) is in `src/modpagelogic.h`, unit tested for every tab at 16:9, 16:10, 21:9 and 4:3; the movie's positions are the SWF's constants, never read back from the copies while they are built. Details in `src/menu/modpage.cpp` and [The game's menus behind the Mod Settings page](#the-games-menus-behind-the-mod-settings-page).
 
+## How the game version notice works
+
+DS2Fix is made for one exe (Steam's default branch: 33637376 bytes, PE time stamp 0x56414237). Another exe (Steam's
+publicbeta branch: 32141312 bytes, 0x564b4fba, 16 patterns missing) loads DS2Fix fine, but features whose patterns
+aren't found stay off. `src/buildchecklogic.h` (unit tested in `tests/test_buildcheck.cpp`) holds the table: per
+feature the player-facing name, the `patches.h` names its Install can't do without (`needs`), and the Mod Settings
+rows that belong to it (`kSettingLinks`, by ini section and key prefix). `src/buildcheck.cpp` puts together what is
+off: the features whose needs are in `diag::GetPatchStats().missing` plus those whose Install called
+`buildcheck::MarkOff` (a lookup inside a found pattern failed). The exe is classified in `diag::WriteHeader`
+(`buildcheck::SetExe`). The Mod Settings page greys out a row of a feature that is off and replaces its disabled hint
+with "Not available in this game version" (`modpage.cpp` UpdateDisabled / ShowTip); the General tab gets a "Game
+version" row (an Action, `visible` only while `NoticeActive`, its tooltip the full notice via `Setting::tipText`,
+choosing it shows the notice as a toast); the F2 menu shows the notice above its tabs; the first title or pause menu
+shows a short toast (`menu::Notify`, once per session); `summary.txt` starts with `ReportLine` ("Game build: ...")
+and the log has a `BuildCheck:` warning after the patch summary. The Steam branch comes from
+`<library>\steamapps\appmanifest_388410.acf` next to the game's `steamapps\common` folder (`ParseManifest`): a beta
+branch puts `"BetaKey" "<name>"` into the `UserConfig` block (picked in Properties > Betas) and `MountedConfig`
+(installed); no key = the default branch. Only the branch name (letters, digits, `.`, `_`, `-`) and the build id are
+used: never the library path or the Steam user id in the manifest. It is read on first use (menus, report, the log line
+after the patch summary), not in DllMain; so is the exe's file version (`GetFileVersionInfoW`). A new feature that can be lost this way gets a
+`kFeatures` entry (and `kSettingLinks` rows) and a `MarkOff` at its "NOT installed" line.
+
+Test without the other exe: an empty flag file `DS2Fix_buildtest` in the game folder at launch pretends the exe is the
+publicbeta one (Steam branch "publicbeta", `branch=<name>` sets another) and makes `memory::Resolve` report the report's 16 patterns as missing (or the names listed in the
+file), so those features really don't install (log `BuildCheck: TEST (DS2Fix_buildtest) ...`). The Mod Settings tab tour (`tools/modmenutest.ps1`, pausetest
+`modsettings`) logs every notice / unavailable row it shows (`ModMenuTest: build row '<label>' (...): tip '...'`). With
+the publicbeta patterns missing the page's window name is unknown (it comes from itemhelp's window hooks), so the page
+counts as open only while the movie calls DS2Fix (5 s): the unattended tour stops after the first tab unless keys keep
+coming (a Down press every 1.5 s does).
+
 ## Soul Splitter split and the camera distance (investigation, 2026-12-10)
 
 Report (the user, 2026-12-09): when Death splits, the camera moves in closer. Measured in game (work/uibatch, temporary

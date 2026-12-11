@@ -62,6 +62,9 @@ struct Setting {
     int padAction = -1;
     // Optional, Choice only: the text the menus show for a choice (Format), instead of its ini text.
     const char* (*choiceText)(const wchar_t* choice) = nullptr;
+    // Optional: a tooltip built at run time (the Game version notice), shown whole instead of `tip` / the help's first
+    // sentence when it returns text.
+    std::string (*tipText)() = nullptr;
 };
 // Whether choice `k` of a Choice setting is offered (Setting::choiceAvailable; the current value always is).
 bool ChoiceOffered(const Setting& s, size_t k, const std::wstring& current);

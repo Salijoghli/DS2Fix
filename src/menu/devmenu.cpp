@@ -342,10 +342,6 @@ void Testing() {
     if (ImGui::Checkbox("Move: stuck check per time", &moveFix)) fixes::climb::SetMoveFix(moveFix);
     ImGui::SameLine();
     ImGui::TextDisabled("on: walking / falling / ledges / portal flights the same at any FPS; off: the game's per-frame check");
-    bool shopKeys = fixes::shop::ShopKeys();
-    if (ImGui::Checkbox("Shop: Q / E and A / D switch tabs", &shopKeys)) fixes::shop::SetShopKeys(shopKeys);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: in merchant screens Q / E = Buy / Sell (pad LB / RB), A / D = categories (LT / RT); off: the game's keys");
     bool carry = fixes::sacrifice::AlwaysCarry();
     if (ImGui::Checkbox("Sacrifice: always carry over", &carry)) fixes::sacrifice::SetAlwaysCarry(carry);
     ImGui::SameLine();

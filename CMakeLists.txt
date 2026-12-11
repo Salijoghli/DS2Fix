@@ -80,6 +80,7 @@ add_library(DS2Fix SHARED
     src/dllmain.cpp
     src/proxy.cpp
     src/memory.cpp
+    src/buildcheck.cpp
     src/iat.cpp
     src/d3d9hook.cpp
     src/fixes/renderer.cpp
@@ -322,6 +323,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_probes.cpp
         tests/test_barrier.cpp
         tests/test_arena.cpp
+        tests/test_buildcheck.cpp
         tests/test_cutsceneskip.cpp
         tests/test_randomizer.cpp
         tests/test_keycombos.cpp

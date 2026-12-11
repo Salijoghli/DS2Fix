@@ -51,6 +51,7 @@
 #include <string>
 #include <vector>
 
+#include "buildcheck.h"
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
@@ -1248,6 +1249,7 @@ void Install() {
         logger::Info("Rename: weapon renaming NOT installed (name {}/{}/{}, getName {}, player {}/{}, sacrifice {})",
                      g_ctor != nullptr, g_dtor != nullptr, g_assign != nullptr, g_getName != nullptr,
                      g_getPlayer != nullptr, g_getInventory != nullptr, sacrifice::Ready());
+        buildcheck::MarkOff(buildcheck::Feature::Rename);
         return;
     }
     g_ready = true;

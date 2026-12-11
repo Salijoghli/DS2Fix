@@ -136,6 +136,7 @@
 // Every call into the game is guarded: the owner and the HUD movie are checked first and the calls run under SEH.
 
 #include "fixes/gearscroll.h"
+#include "buildcheck.h"
 #include "fixes/padbinds.h"
 #include "padbindslogic.h"
 
@@ -1670,6 +1671,7 @@ void Install() {
     }
     if (!get || !g_getByHotKey || !g_setActive || !g_canSet || !g_invGet || !g_isAName || !gfx::Install()) {
         logger::Write("GearScroll: NOT applied");
+        buildcheck::MarkOff(buildcheck::Feature::GearScroll);
         return;
     }
     hooks::Inline(g_getActiveHook, reinterpret_cast<void*>(get), reinterpret_cast<void*>(&GetActiveGearDetour));

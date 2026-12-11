@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "buildcheck.h"
 #include "d3d9hook.h"
 #include "diag/diag.h"
 #include "diag/internal.h"
@@ -614,6 +615,8 @@ void Install(const std::wstring&) {
     else
         logger::Warn("{}", summary);
     AddLateInfo(summary);
+    if (buildcheck::NoticeActive()) logger::Warn("BuildCheck: {}", buildcheck::ReportText());
+    logger::Info("BuildCheck: {}", buildcheck::BranchText());
     logger::Info("Diagnostics: watchdog on since launch (the main thread making no progress for {:.0f} s, {:.0f} s on a "
                  "loading screen, is logged with every thread's stack and a hang dump, also before the first frame and "
                  "in the background), health line every {:.0f} s",

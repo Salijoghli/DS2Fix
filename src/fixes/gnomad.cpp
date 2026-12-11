@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "buildcheck.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "gnomadlogic.h"
@@ -303,6 +304,7 @@ void Install() {
         g_getObjective = reinterpret_cast<FindByName_t>(CallTarget(site + 0xE));
     if (!Ready()) {
         logger::Write("GnoMAD: game functions not found; the lost-scythe fix is off");
+        buildcheck::MarkOff(buildcheck::Feature::Gnomad);
         return;
     }
     framelimiter::AddTickListener(OnTick);

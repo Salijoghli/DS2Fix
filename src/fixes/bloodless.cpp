@@ -37,6 +37,7 @@
 
 #include <safetyhook.hpp>
 
+#include "buildcheck.h"
 #include "gearlist.h"
 #include "log.h"
 #include "memory.h"
@@ -194,11 +195,13 @@ void Install() {
     if (!g_isAName || !g_getPlayer || !at || !g_sendKilled) {
         logger::Info("Bloodless: kill credit fix NOT installed (class check {}, player {}, death site {}, onKilled {})",
                      g_isAName != nullptr, g_getPlayer != nullptr, at != 0, g_sendKilled != nullptr);
+        buildcheck::MarkOff(buildcheck::Feature::Bloodless);
         return;
     }
     g_hook = safetyhook::create_mid(reinterpret_cast<void*>(at), &OnKillSent);
     if (!g_hook) {
         logger::Info("Bloodless: kill credit fix NOT installed (hook at {:#x} failed)", at);
+        buildcheck::MarkOff(buildcheck::Feature::Bloodless);
         return;
     }
     logger::Write("Bloodless: kill credit fix installed (kills of the Bloodless by summons count for Death)");
