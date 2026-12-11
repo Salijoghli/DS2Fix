@@ -3153,6 +3153,29 @@ rows). Disabled 2026-12-08 until checked in game; on since the 2026-12-09 check.
   translated pickup titles have no colour markup ("Possessed Double Scythes", session 2026-12-09). itemhelp sets the
   entry's `color` to "0xff3f3f" (the edge colour clamped) for rarity 5 (`itemhelplogic::EntryNameColour`); the movies
   colour the header and rows with it. The pickup popup is native and left as it is.
+- **Possessed tile frames in red** (`fixes/possessedframe.cpp`, `possessedframelogic.h`; F2 Dev > Testing "Inventory:
+  possessed frames in red", on): every item tile is SH_CLIK_Library's `InventorySlot` (sprite 253; dump
+  `<dumps>\swf2\SH_CLIK_Library.swf`, AS `<dumps>\as2\SH_CLIK_Library\...\InventorySlot.as`). Its
+  `updateAfterStateChange` sends `m_Frame` (ui_IconFrameMC, sprite 251), `m_HL` (HighLightMC, sprite 172, placed on the
+  button's "over" frame only) and `m_Equipped` (sprite 244) to frame `rarity + 2`; labels 1 blank, 2 common, 3
+  enchanted, 4 rare, 5 elite, 6 legendary, 7 possessed **[C]** (SWF). `m_Frame`'s frames are one shape each (245..250),
+  all bitmap fills of the same texture (bitmap 2); 6 and 7 are the same gold (outline pixels ~(172, 134, 31), user
+  screenshot 2026-12-12). `m_Equipped` colours its border by timeline colour offsets (legendary 255/204/0, possessed
+  255/102/0); `m_HL` by multipliers (possessed 256/64/3: already orange-red, left alone). Neither `m_Frame` nor
+  `m_Equipped` is moved by the slot's timeline after frame 1, so a scripted transform stays. DS2Fix: every draw of
+  the inventory movie (`itemhelp::InventoryRoot`) or the merchant movie (`shop::MerchantRoot`) reads each shown tile's
+  `m_Frame._currentframe`; on 7 it sets `m_Frame` and `m_Equipped`'s `transform.colorTransform` to `_root.ds2PossRed`
+  (multipliers = the names' red 0xff3f3f / the frame gold: ~1.48, 0.47, 2.03; offsets 0), on any other frame back to
+  `_root.ds2PossPlain` (identity) if DS2Fix had tinted it. The movie never tells the game when a tile changes item
+  (CLIK lists hand renderers new data on scroll / refresh in ActionScript), hence the per-draw read; state per tile in
+  C++ plus a marker `m_Frame.ds2Red` for a movie seen again after a window switch. Tile lists: inventory grid
+  `m_PageMC.m_ItemSelection.m_Inventory.m_InventoryListRenderer1..21.m_Slot` (gate `m_ItemSelection._visible`),
+  overview `m_PageMC.m_CategoryList.m_Renderer1..8.m_Slot` (LargeCategoryButton; gate `m_CategoryList._visible`),
+  sacrifice `_root.m_FeedableInventory.m_InventoryListRenderer1..21.m_Slot` (gate its `_visible`), merchant
+  `m_PageMC.m_Renderer1..N.m_Item` (MerchantListItemRenderer, 4 in the SWF). `EquipSelectorDropDown` also holds
+  InventorySlots but is placed in none of the dumped movies. Not covered: HUD gear icons (HudActiveGear /
+  hudcanvas `frame.gotoAndStop(rarity + 2)` on their own clips). Logged: `PossessedFrame: colour transform ready`,
+  `first red frame ...`, per tile changes (16), and per screen `closed: N draws, X us per draw (max Y)`.
 - **Fitting a tagged name:** the name fields have no auto-size and cut a longer text (inventory header
   `m_ItemSelection.m_ItemHeader.textField` 379 units at size 24; sacrifice screen `m_PossessedFeedInterface.m_ItemHeader`,
   `m_PossessedName` 333, `m_TitleText`). With a tag setting on, itemhelp's inventory draw listener measures each of

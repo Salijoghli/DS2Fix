@@ -165,6 +165,7 @@ add_library(DS2Fix SHARED
     src/fixes/leveldefer.cpp
     src/fixes/inventory.cpp
     src/fixes/inventorygrid.cpp
+    src/fixes/possessedframe.cpp
     src/fixes/dollrotate.cpp
     src/fixes/cutsceneskip.cpp
     src/fixes/randomizer.cpp
@@ -351,6 +352,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_hudstart.cpp
         tests/test_hudhide.cpp
         tests/test_itemhelp.cpp
+        tests/test_possessedframe.cpp
         tests/test_savebackup.cpp
         tests/test_diag.cpp
         tests/test_software.cpp
