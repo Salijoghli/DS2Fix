@@ -13,6 +13,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **Faster loading**: the game's archives are unpacked by the faster zlib-ng (the same data, byte for byte), so loads
+  take less time (the unpacking part about a third less). A further speed-up of the first stretch of each loading
+  screen (F2 Dev > Testing "Loads: fast start", up to about 2 s per travel) is off by default until it has been
+  checked on slower PCs.
 - **Controller Bindings**: your own controller buttons, one per action (jump, attack, interact, evade, lock on, wrath,
   gear, aim, Dust and the rest), in Mod Settings > **Controller**: turn on **Controller remapping** (off by default),
   choose an action and press the button you want; if another action has it, press it again to swap the two. The
