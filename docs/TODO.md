@@ -14,6 +14,13 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   alone jumps off". Session 2026-12-11 (virtual pad, pillar 1 halfway, 30 and 60 fps): Jump alone jumps off, stick
   away + Jump jumps off where it climbed before, stick alone climbs, switches off = the game's; keyboard not checked
   (test keys didn't reach gameplay with the virtual pad plugged in): the user tries Space alone / W + Space on a pole.
+- [ ] **Death Grip hook swings at low frame rates** (2026-12-11, branch work/gripwindow; eighth pass in
+  docs/development.md): the ceiling hook's release into the swing (frames 13..15 of the grab) is lost when one frame
+  steps over it (spike of 100+ ms, steady 12 FPS): Death hangs 2 s, turns round, falls. DS2Fix takes the release in
+  that frame. Measured in a test session (switch off / on): spiked grabs 3 of 7 -> 0 of 24 hangs, steady 12 FPS 1 of 3
+  -> 0 of 4, human-like play at 20-40 FPS with spikes 0 of 15. Check in game at a low cap (`[FrameLimiter] MaxFps`
+  15, or with spikes): hook chains swing on, combos and other moves feel the same. F2: "Moves: windows crossed in
+  one frame count".
 - [ ] **Quick presses at low frame rates** (2026-12-11, branch work/gripfps; Death Grip swings at 20-40 FPS, seventh
   pass in docs/development.md): the game drops a press let go before its next once-per-frame input read; DS2Fix keeps
   it for one frame (keyboard, mouse, controller). Measured: 20 FPS taps 1-5 of 6 -> 6 of 6, RN02a hook chain with

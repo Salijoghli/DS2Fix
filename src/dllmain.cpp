@@ -79,6 +79,7 @@
 #include "fixes/collectibles.h"
 #include "fixes/climb.h"
 #include "fixes/polejump.h"
+#include "fixes/animwindow.h"
 #include "fixes/rolleyball.h"
 #include "fixes/leveldefer.h"
 #include "fixes/randomizer.h"
@@ -215,6 +216,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::arena::Install();
     fixes::rolleyball::Install();
     fixes::polejump::Install();  // pole jump help: Jump alone / stick away + Jump jump off poles
+    fixes::animwindow::Install();  // move windows crossed in one frame (low FPS): the Deathgrip hook swing release
     fixes::climb::Install();  // before climbtest: the probe listens through its climb update hook
     fixes::achievements::Install();
     fixes::bloodless::Install();  // before itemhelp: resolves the item list entry pattern before that is hooked

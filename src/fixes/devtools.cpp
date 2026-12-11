@@ -54,6 +54,7 @@
 #include "fixes/loadtimes.h"
 #include "fixes/fastunpack.h"
 #include "fixes/polejump.h"
+#include "fixes/animwindow.h"
 #include "fixes/resolution.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
@@ -994,6 +995,11 @@ void Execute(void* movie, const std::string& raw) {
         return Note(std::format("polejump block {} feed {} (presses {}, feeds {}, blocked frames {})",
                                 polejump::BlockEnabled() ? "on" : "off", polejump::FeedEnabled() ? "on" : "off",
                                 polejump::Presses(), polejump::Feeds(), polejump::Blocks()));
+    }
+    if (cmd == "animwindow") {  // the F2 Testing switch "Moves: windows crossed in one frame count" (comparisons)
+        animwindow::SetEnabled(arg != "0");
+        return Note(std::format("animwindow {} (stepped over {}, taken {})", animwindow::Enabled() ? "on" : "off",
+                                animwindow::Crossed(), animwindow::Applied()));
     }
     if (cmd == "hudstartfix") {  // the F2 Testing switch "HUD: layout from the first frame" (comparisons)
         hud::SetStartFix(arg != "0");
