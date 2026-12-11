@@ -96,6 +96,7 @@ add_library(DS2Fix SHARED
     src/diag/monitor.cpp
     src/diag/report.cpp
     src/diag/perf.cpp
+    src/diag/traversal.cpp
     src/fixes/worldmap.cpp
     src/fixes/waypoint.cpp
     src/fixes/collectibles.cpp
@@ -284,6 +285,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_title.cpp
         tests/test_padcache.cpp
         tests/test_inputlatch.cpp
+        tests/test_traversallog.cpp
         tests/test_gnomad.cpp
         tests/test_ngplus.cpp
         tests/test_chestbands.cpp

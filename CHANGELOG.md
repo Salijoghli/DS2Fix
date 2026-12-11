@@ -13,6 +13,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **Problem reports show Death Grip swings and wall runs**: DS2Fix.log now notes every Death Grip hook, zip, catch
+  and miss, wall run, pole, fall and fall out of the level in one short line (where Death was, which way he moved,
+  the hook he aimed at, the camera, the frame rate and whether the button press arrived), and marks Death moving
+  backwards in a swing or wall-running right after a hook. Export a problem report right after a bad swing: its
+  `summary.txt` lists the last two minutes. Always on, costs next to nothing.
 - **Easier jump off poles** (F2 Dev > Testing "Pole jump: stick away + Jump jumps" and "Pole jump: Jump alone jumps
   off", on while tested): on a pole or climbable pillar, Jump with the stick at rest now jumps off backwards, away from
   the pole (before: nothing happened), and pushing the stick away from the pole with Jump jumps off anywhere on it
