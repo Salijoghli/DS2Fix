@@ -8,7 +8,7 @@
 #include "loadtimeslogic.h"
 
 namespace fixes::loadtimes {
-// F2 Testing switch "Loads: fast start" (on by default; not saved): a load's frame-paced start (the loader waits
+// F2 Testing switch "Loads: fast start" (off by default; not saved): a load's frame-paced start (the loader waits
 // about 110 frames before it unpacks) runs at 240 FPS instead of the loading cap. loadtimeslogic::StartBoost.
 bool StartBoost();
 void SetStartBoost(bool on);
