@@ -741,6 +741,63 @@ driven by the virtual pad as a player (`tools/mcp/play/` on work/gamemcp: `grip.
   a straight swing; the 923-unit hook is 56 degrees off the swing line), a real pad's timing (the virtual pad's
   `padset` from the channel thread stands in for it), keyboard / mouse with a real device.
 
+### Eighth pass: played like a person, the hook's release window (2026-12-11, work/gripwindow)
+
+Goal: reproduce the player's wall runs and "Death going backwards" with human-like input. Method: the game MCP (local)
+driving the virtual pad like a person (`tools/mcp/play/human.py` on local/gripwindow-mcp: 80-150 ms presses after a
+180-320 ms reaction to what was on screen, the left stick held toward the next hook as seen through the camera and
+refreshed every 0.12-0.25 s with +-10 degrees of noise, the camera left alone or nudged with the right stick, a random
+start offset of the camera), per-frame tracks with the Deathgrip target's position (`grip.pos`), the stick the
+character got (+0xA00 / +0xA04) and the XInput state. Data: `build/session/gripwall/L<n>`.
+- Launch 1 (24 runs, RN02a ledge -> hooks 1-3): a wall-run scan (swingtest `scan=`) finds wall-run walls on both
+  sides of the chain (+0x8C 0.5 objects, steep faces at x about -9150 and -8070, y 22050-24700, z 1040-1890), about 540
+  units to each side of the hooks. In the runs: **no wall run; one "backwards" kind found, and it depends on frame
+  spikes**: Death stays in `Traversal BeamNub Grab Ceiling` for the whole 2.3 s animation instead of being released
+  into the `CeilingJump` (normally 0.45 s after the grab), then `Traversal Fall` -> `Pushoff FaceAway` turns him round
+  (heading 0 -> 180) and he falls backwards into the pit (`Fall From Nub Dismount`, KillRegion). Hangs: 0 of 33 grabs
+  at a steady 60 / 40 / 30 / 20 fps, 4 of 21 grabs at 20-40 fps with 8% spikes of 80-200 ms (2 of 12 with the input
+  latch off, 2 of 9 with it on: the latch doesn't matter). Every hang had a frame of 118-194 ms (one 0.1 s step after
+  the engine's dt clamp) across 0.38-0.50 s of the grab; grabs with a 85 or 104 ms frame there were released.
+- Cause (static, confirmed in launch 3 with a debug log of every windowed transition): the release is a transition
+  with an input window. A window (CharTransitionDesc InputWindowID) has a transition frame +0x20, start +0x24, end
+  +0x2C and fire frame +0x30, in 30 fps frames. The conditional update (0x14035F864) evaluates the condition until it
+  is true inside [start, end] (+0x11 "seen", 0x14035F97C..0x14035F9B3); once seen it counts as true without
+  evaluating while the state animation's time is at most the fire frame (0x14035F93B..0x14035F95C), and the
+  transition's evaluate (0x14035FB70) takes it only in a frame whose time is at least the transition frame. So a seen
+  transition fires only in a frame whose time falls in [transition, fire]; past the fire frame the update evaluates
+  again, fails the window check and the transition is gone. `Traversal BeamNub Grab Ceiling` has two windowed
+  transitions: 0 = the `CeilingJump` (window 0..15, seen in the grab's first frame, fires in frames 13..15 =
+  0.433-0.5 s) and 1 = `Traversal Fall From Nub Ceiling Dismount` (window 14..15, a fallback that normally never
+  comes: transition 0 fires first). A frame longer than 0.067 s that starts before 0.433 s and ends after 0.5 s loses
+  both, and the grab runs to its animation end (`OnActionComplete`, PlayerTraversalGrab transitions 0x140655C44: time
+  >= length -> desc +0x78 = `Traversal Fall`), then `Pushoff FaceAway`. A steady 10 fps lands on 0.5 exactly (no
+  hang, 0 of 3); a steady 12 fps steps 0.419 -> 0.502 (hangs 2 of 3, 1 of 3); spikes of 100 ms or more (dt clamped to
+  0.1) do it whenever they fall there. Other states use the same windows (combos, other traversal): the fix covers
+  all of them.
+- First fix attempt (launch 2-3, discarded): accepting a window [start, end] stepped over in one frame let the
+  fallback (transition 1, window 14..15) through: Death dropped off the hook (`Fall From Nub Ceiling Dismount`) in 4 of
+  5 spiked crossings instead of hanging.
+- Fix (work/gripwindow, `src/fixes/animwindow.cpp`, decision in `src/animwindowlogic.h`, unit tested): two mid hooks
+  in the conditional update. `animwindow.windowCheck` (0x14035F97C) notes each windowed conditional's animation time;
+  `animwindow.fireCheck` (0x14035F946, the fire check of a seen conditional) compares this frame's time with the last
+  frame's: stepped from before the transition frame to past the fire frame inside one frame -> the game is shown the
+  fire frame's time, keeps the transition true and takes it in this frame (one frame later than a smooth frame rate
+  would). Nothing changes for a frame that lands in the range. F2 Dev > Testing "Moves: windows crossed in one frame
+  count" (on), dev toolkit `animwindow=0|1`, log `AnimWindow: transition frames 13..15 (window 0..15) of ... stepped
+  over in one frame (time 0.501, dt 0.100): taken|lost (switch off)` (first 40).
+- Launch 4 (the fix, same session switched off / on; `tools/mcp/play/window.py` on local/gripwindow-mcp): one 150 ms
+  frame at 0.33-0.39 s into each grab at 30 fps: off 3 hangs in 7 grabs, on 0 in 24 (4 steps over the range caught,
+  all `CeilingJump`); a steady 12 fps: off 1 hang in 3, on 0 in 4 (3 caught); human-like runs at 20-40 fps with 8%
+  spikes of 80-200 ms, fix on: 0 hangs in 15 grabs (1 caught). Every caught one went into the `CeilingJump`.
+- What a player does in the hang (launch 2, fix off): stick toward either side wall, back or forward + A, + RT:
+  nothing reaches the game's grab state; the hang ends the same way (`Pushoff FaceAway`, fall).
+- **Not reproduced: wall runs.** 0 wall-run states in 64 human-like runs (20 / 30 / 40 / 60 fps, 20-40 with spikes,
+  latch on and off, camera off by up to 50 degrees, stick toward the next hook or straight up) and the forced hangs,
+  although wall-run walls stand 540 units to both sides of the chain. "Backwards" reproduced only as the hang's
+  push-off (and, from the earlier passes, the pole jump's design and camera-relative stick directions).
+- The input latch (seventh pass) doesn't matter here: hangs with it off 2 of 12, on 2 of 9 grabs (launch 1); the
+  presses were ordinary (80-150 ms) and the release needs no press at all.
+
 ## How the lift, horse aim and arena fixes work (reported in play, 2026-12-02)
 
 - **Lifts** (`src/fixes/camera.cpp` "Moving platforms", decision in `src/liftlogic.h`, unit tested): the on-foot camera
